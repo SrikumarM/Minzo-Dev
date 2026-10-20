@@ -1,0 +1,45 @@
+#cloud-config
+# SPDX-License-Identifier: Apache-2.0
+#
+# Linux agent bootstrap: download ci-agent from the server, auto-register into a pool and
+# (optionally) an environment, install as a systemd service. No SSH keys or passwords
+# are given to the server; the agent connects outbound only.
+#
+# Use a registration token with a short expiry and max-uses, scoped to the pool and
+# environment below: instance user-data is readable by anything on the instance that can
+# reach the metadata service.
+groups:
+  - docker                             # created up front so the ci-agent user can join it
+
+users:
+  - default
+  - name: ci-agent
+    system: true
+    shell: /usr/sbin/nologin
+    groups: [ docker ]                   # only needed for container jobs / Docker deploys
+
+write_files:
+  - path: /etc/ci-agent/bootstrap.env
+    permissions: '0600'
+    owner: root:root
+    content: |
+      CI_URL=https://ci.example.internal
+      CI_REG_TOKEN=rt_REPLACE_ME
+      CI_POOL=linux-docker-prod
+      CI_ENVIRONMENT=production
+      CI_TAGS=docker,orders
+
+runcmd:
+  - set -eu
+  - set -a; . /etc/ci-agent/bootstrap.env; set +a
+  - curl -fsSL "$CI_URL/download/ci-agent-linux-amd64" -o /usr/local/bin/ci-agent
+  - chmod 0755 /usr/local/bin/ci-agent
+  - install -d -o ci-agent -g ci-agent -m 0750 /var/lib/ci-agent
+  - >-
+    ci-agent configure --url "$CI_URL" --token "$CI_REG_TOKEN"
+    --pool "$CI_POOL" --environment "$CI_ENVIRONMENT" --tags "$CI_TAGS"
+    --work /var/lib/ci-agent
+  - chown -R ci-agent:ci-agent /etc/ci-agent
+  - shred -u /etc/ci-agent/bootstrap.env
+  - ci-agent service install             # writes /etc/systemd/system/ci-agent.service
+  - systemctl enable --now ci-agent

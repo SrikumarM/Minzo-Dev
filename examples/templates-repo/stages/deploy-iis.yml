@@ -1,0 +1,101 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Deploy stage: rolling deployment to IIS servers registered as environment VM resources.
+# Checks (approval, branch control, required template, exclusive lock) are configured on
+# the environment in the server, never here.
+#
+# Convention: the IIS site and its app pool are both named after appName.
+parameters:
+  - name: appName
+    type: string
+  - name: environment
+    type: string
+  - name: tags
+    type: string
+  - name: dependsOn
+    type: object
+    default: [ Build ]
+  - name: maxParallel
+    type: string
+    default: '1'
+  - name: healthCheckUrl
+    type: string
+    default: ''
+  - name: backupRoot
+    type: string
+    default: 'D:\ci-backups'
+
+stages:
+  - stage: Deploy_${{ parameters.environment }}
+    displayName: Deploy to ${{ parameters.environment }}
+    dependsOn: ${{ parameters.dependsOn }}   # edges to removed stages are dropped on redeploy
+    condition: and(succeeded(), eq(variables['isReleaseBranch'], 'True'))
+    lockBehavior: sequential                 # one deployment per environment at a time
+    jobs:
+      - deployment: DeployIIS
+        displayName: IIS ${{ parameters.environment }}
+        environment:
+          name: ${{ parameters.environment }}
+          resourceType: virtualMachine
+          tags: ${{ parameters.tags }}
+        strategy:
+          rolling:
+            maxParallel: ${{ parameters.maxParallel }}   # '1' = one server at a time
+
+            preDeploy:
+              steps:
+                - powershell: |
+                    Write-Host "Pre-flight on $(Environment.ResourceName) for build $(Build.BuildNumber)"
+                    if (-not (Get-Module -ListAvailable WebAdministration)) { throw 'IIS is not installed' }
+                  displayName: Pre-flight
+
+            deploy:
+              steps:
+                # Artifacts are auto-downloaded to $(Pipeline.Workspace)/drop:
+                #   fresh run -> this run's package; redeploy -> the historic run's package.
+                - checkout: templates
+                  path: templates
+                - task: PowerShell@1
+                  displayName: Deploy via repo script
+                  inputs:
+                    targetType: filePath
+                    filePath: $(Pipeline.Workspace)/templates/scripts/windows/iis-standard-deploy.ps1
+                    arguments: >-
+                      -AppName '${{ parameters.appName }}'
+                      -PackagePath '$(Pipeline.Workspace)/drop/${{ parameters.appName }}.zip'
+                      -BackupRoot '${{ parameters.backupRoot }}'
+
+            routeTraffic:
+              steps:
+                - task: IISWebAppManage@1
+                  displayName: Start app pool
+                  inputs:
+                    action: startAppPool
+                    appPoolName: ${{ parameters.appName }}
+
+            postRouteTraffic:
+              steps:
+                - ${{ if ne(parameters.healthCheckUrl, '') }}:
+                  - task: InvokeREST@1
+                    displayName: Health check
+                    inputs:
+                      method: GET
+                      url: ${{ parameters.healthCheckUrl }}
+                      expectedStatus: '200'
+                      retries: 10
+                      retryIntervalSeconds: 6
+
+            on:
+              failure:                  # runs on each server whose lifecycle failed
+                steps:
+                  - checkout: templates
+                    path: templates
+                  - powershell: |
+                      Write-Warning "Deployment failed on $(Environment.ResourceName). Rolling back..."
+                      & "$(Pipeline.Workspace)/templates/scripts/windows/iis-standard-rollback.ps1" `
+                        -AppName '${{ parameters.appName }}' -BackupRoot '${{ parameters.backupRoot }}'
+                    displayName: Emergency rollback
+              success:
+                steps:
+                  - powershell: Write-Host "$(Environment.ResourceName) now runs $(Build.BuildNumber)"
+                    displayName: Record success

@@ -1,0 +1,31 @@
+[
+  {
+    "kind": "branch_control",
+    "config": {
+      "allowedBranches": ["refs/heads/main", "refs/heads/release/*"]
+    }
+  },
+  {
+    "kind": "required_template",
+    "config": {
+      "repository": "platform/pipeline-templates",
+      "paths": ["pipelines/dotnet-iis.yml", "stages/deploy-docker.yml"],
+      "refs": ["refs/tags/v*"]
+    }
+  },
+  {
+    "kind": "approval",
+    "config": {
+      "approverRoles": ["release_manager", "admin"],
+      "approverUsers": [],
+      "minApprovals": 1,
+      "allowRequester": false,
+      "timeoutMinutes": 1440,
+      "instructions": "Check the change ticket before releasing to production."
+    }
+  },
+  {
+    "kind": "exclusive_lock",
+    "config": {}
+  }
+]

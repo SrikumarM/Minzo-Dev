@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Deploy stage for Docker hosts registered as environment VM resources.
+# strategy: runOnce = all matching hosts at once; rolling = maxParallel hosts per batch.
+parameters:
+  - name: environment
+    type: string
+  - name: tags
+    type: string
+  - name: strategy
+    type: string
+    default: rolling
+    values: [ runOnce, rolling ]
+  - name: maxParallel
+    type: string
+    default: '1'
+
+stages:
+  - stage: Deploy_${{ parameters.environment }}
+    displayName: Deploy to ${{ parameters.environment }}
+    lockBehavior: sequential
+    jobs:
+      - deployment: Containers
+        environment:
+          name: ${{ parameters.environment }}
+          resourceType: virtualMachine
+          tags: ${{ parameters.tags }}
+        strategy:
+          ${{ if eq(parameters.strategy, 'runOnce') }}:
+            runOnce:
+              deploy:
+                steps:
+                  - checkout: templates          # single checkout -> $(Build.SourcesDirectory)
+                  - bash: $(Build.SourcesDirectory)/scripts/linux/docker-deploy.sh "$(Pipeline.Workspace)/image-ref/image.txt"
+                    displayName: Deploy container
+                    env:
+                      REGISTRY_TOKEN: $(REGISTRY_TOKEN)   # secrets are never mapped implicitly
+          ${{ else }}:
+            rolling:
+              maxParallel: ${{ parameters.maxParallel }}
+              deploy:
+                steps:
+                  - checkout: templates
+                  - bash: $(Build.SourcesDirectory)/scripts/linux/docker-deploy.sh "$(Pipeline.Workspace)/image-ref/image.txt"
+                    displayName: Deploy container
+                    env:
+                      REGISTRY_TOKEN: $(REGISTRY_TOKEN)
+              on:
+                failure:
+                  steps:
+                    - checkout: templates
+                    - bash: $(Build.SourcesDirectory)/scripts/linux/docker-rollback.sh
+                      displayName: Roll back container

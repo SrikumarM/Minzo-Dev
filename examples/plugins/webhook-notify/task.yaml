@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Example plugin task. Package this folder as a zip and import it:
+#   ci-server task import ./examples/plugins/webhook-notify
+# Then use it in a pipeline as:  - task: WebhookNotify@1
+id: 7f3c2a64-8c0e-4b8a-9d38-5b8f0d1c2e11     # stable UUID across versions
+name: WebhookNotify
+version: 1.0.0                               # referenced as WebhookNotify@1
+friendlyName: Webhook notify
+description: Post a JSON message to an incoming-webhook URL held in a generic connection.
+category: Utility
+minimumAgentVersion: 1.0.0
+demands: []
+inputs:
+  - name: webhook
+    type: connection:generic                 # resolved to CI_CONNECTION_WEBHOOK_* env vars
+    label: Webhook connection
+    required: true
+  - name: message
+    type: multiLine
+    label: Message text
+    required: true
+  - name: severity
+    type: pickList
+    label: Severity
+    options:
+      info: Info
+      warning: Warning
+      error: Error
+    default: info
+outputs:
+  - name: statusCode
+execution:
+  node:
+    target: index.js                         # runs on the agent's bundled node24

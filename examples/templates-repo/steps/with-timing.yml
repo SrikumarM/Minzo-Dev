@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Step template: wraps caller steps with start/end sections and reports timing.
+# Shows: stepList parameter, ${{ each }}, ${{ insert }}, setvariable.
+parameters:
+  - name: steps
+    type: stepList
+    default: []
+  - name: extraEnv              # extra env vars for the report step
+    type: object
+    default: {}
+
+steps:
+  - bash: |
+      echo "##[section]start"
+      echo "##ci[task.setvariable variable=startedAt]$(date -u +%FT%TZ)"
+    displayName: Start timer
+
+  - ${{ each step in parameters.steps }}:
+    - ${{ step }}
+
+  - bash: |
+      echo "##[section]end"
+      echo "started at $STARTED_AT, finished at $(date -u +%FT%TZ)"
+    displayName: Report timing
+    env:
+      STARTED_AT: $(startedAt)
+      ${{ insert }}: ${{ parameters.extraEnv }}

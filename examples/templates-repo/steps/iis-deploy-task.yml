@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Step template: the same IIS deployment using built-in tasks instead of repo scripts.
+parameters:
+  - name: appName
+    type: string
+  - name: packagePath
+    type: string
+  - name: backupRoot
+    type: string
+    default: 'D:\ci-backups'
+
+steps:
+  - task: IISWebAppDeploy@1
+    displayName: Deploy ${{ parameters.appName }}
+    name: iis
+    inputs:
+      websiteName: ${{ parameters.appName }}
+      package: ${{ parameters.packagePath }}
+      takeAppOffline: true
+      removeAdditionalFiles: true
+      jsonVariableSubstitution: appsettings.json
+      backupPath: ${{ parameters.backupRoot }}\${{ parameters.appName }}
+      retainBackups: 5
+
+  - powershell: Write-Host "Backup written to $(iis.backupFile)"
+    displayName: Show backup location

@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Build stage: restore, test, publish, zip, and upload one immutable artifact.
+# Runs directly on a build agent that has the .NET SDK installed (container jobs are
+# post-v1; see docs/roadmap.md).
+parameters:
+  - name: appName
+    type: string
+  - name: projectPath
+    type: string
+
+stages:
+  - stage: Build
+    displayName: Build & publish
+    # Belt only: on a redeploy the server removes this stage before it can run.
+    condition: and(succeeded(), ne(variables['Build.IsRedeploy'], 'True'))
+    jobs:
+      - job: Compile
+        displayName: Compile ${{ parameters.appName }}
+        pool:
+          name: linux-docker-builds
+          demands: [ dotnet ]            # agent capability: .NET SDK on PATH
+        steps:
+          - checkout: self
+            fetchDepth: 0
+
+          - script: dotnet restore ${{ parameters.projectPath }}
+            displayName: Restore
+
+          - script: dotnet test ${{ parameters.projectPath }} -c $(dotnetConfiguration) --logger trx
+            displayName: Unit tests
+
+          - script: >-
+              dotnet publish ${{ parameters.projectPath }}
+              -c $(dotnetConfiguration)
+              -o $(Build.ArtifactStagingDirectory)/site
+            displayName: Publish
+
+          # The package name is fixed (<appName>.zip) on purpose: deploy stages must not
+          # depend on Build-stage output variables, because a redeploy removes this stage.
+          - task: Archive@1
+            displayName: Zip site
+            inputs:
+              rootFolderOrFile: $(Build.ArtifactStagingDirectory)/site
+              includeRootFolder: false
+              archiveType: zip
+              archiveFile: $(Build.ArtifactStagingDirectory)/pkg/${{ parameters.appName }}.zip
+
+          - publish: $(Build.ArtifactStagingDirectory)/pkg
+            artifact: $(artifactName)
+            displayName: Publish artifact (immutable)

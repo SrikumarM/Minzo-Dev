@@ -1,0 +1,55 @@
+# Trademarks and naming
+
+> Status: design specification (Phase A). Not implemented yet.
+
+This page states the platform's position on third-party names and sets the naming rules every
+contributor follows. Read it before you name a task, variable, YAML key, environment variable or
+UI label.
+
+## Statement
+
+- The platform's pipeline language uses a stage / job / step / deployment YAML style, a template
+  system, an expression syntax and deployment strategies that are widely known in the CI/CD
+  field. These concepts are **implemented independently** from the platform's own specification
+  ([docs/yaml-reference.md](yaml-reference.md)). No code, documentation text or SDK is copied
+  from any third-party product.
+- All product names, logos and trademarks mentioned anywhere in this repository belong to their
+  respective owners. Technology names (for example PowerShell, IIS, Docker, .NET, Git,
+  PostgreSQL, GitHub, GitLab) are used only to describe what a feature operates on or connects
+  to.
+- The platform is **not affiliated with, sponsored by or endorsed by any CI/CD vendor**.
+- The platform's own name is not final (open item O1 in [roadmap](roadmap.md#open-items)). The
+  working names `ci-server`, `ci-agent`, `ci-migrate` and `github.com/batikair/pipelines` carry
+  no trademark claim.
+
+## Naming rules for contributors
+
+| Rule | Detail |
+|---|---|
+| No foreign CI brand | No third-party CI product name, brand, abbreviation or SDK name in code identifiers, YAML keys, task names, variables, environment variables, docs or UI. The exact banned-word list is the regex in `internal/lint/brand_test.go`. |
+| Technology names allowed | A task may name the technology it operates on: `PowerShell`, `IIS`, `Docker`, `DotNet`, `NuGet`, `Npm`, `Maven`, `MSBuild`. This is descriptive use, not branding. |
+| Interop names only where unavoidable | A git-host connection kind needs an identifier: `ms-git-repos` (final spelling is open item O2). It is allowlisted in one file, `internal/server/gitprovider/kinds.go`, plus the separate `tools/migrate/` module. |
+| Own docs | Every document is written fresh. Nothing is copied from third-party documentation (including CC-BY licensed text) or SDKs. |
+| License hygiene | `LICENSE` (Apache-2.0), `NOTICE`, an SPDX header on every source file, and this page. Dependency licenses are checked in CI with `go-licenses` (Go) and `license-checker` (SPA). Allowed licenses: Apache-2.0, MIT, BSD, ISC. |
+| Enforced by test | `internal/lint/brand_test.go` walks the repo and fails on the banned-word regex, case-insensitive. |
+
+## Where third-party names may appear
+
+Only two places may name the third-party pipeline format that `ci-migrate` converts:
+
+| Path | Why |
+|---|---|
+| `tools/migrate/` | The converter must read the foreign file names, logging commands, variables and task names. |
+| [docs/migration/README.md](migration/README.md) | Users need the mapping to migrate. |
+
+The brand lint test excludes `tools/migrate/`, `internal/server/gitprovider/kinds.go` and
+`docs/migration/`. It does **not** exclude this page, so this page names no product.
+
+## Examples
+
+| Instead of | Write |
+|---|---|
+| A task named after a vendor product | A task named after what it does or the technology it drives: `IISWebAppDeploy@1`, `Docker@1` |
+| A vendor-specific variable prefix | The platform's prefixes: `Build.*`, `System.*`, `Agent.*`, `CI_*` (see [variables.md](variables.md)) |
+| A vendor logging prefix | `##ci[area.action ...]` (see [logging-commands.md](logging-commands.md)) |
+| A vendor default pipeline file name | `pipeline.yml` |

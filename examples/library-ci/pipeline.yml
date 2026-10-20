@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Library CI: no deployment.
+# Shows: jobs-root shape, matrix + maxParallel, matrix variables in pool and steps,
+# job dependencies, output variables across jobs, runtime expression, explicit condition.
+trigger: [ main ]
+pr: [ main ]
+
+pool: linux-docker-builds               # default for jobs that do not set a pool
+
+jobs:
+  - job: Test
+    strategy:
+      matrix:
+        linux_unit:        { poolName: linux-docker-builds, suite: unit }
+        linux_integration: { poolName: linux-docker-builds, suite: integration }
+        windows_unit:      { poolName: windows-builds,      suite: unit }
+      maxParallel: 2
+    pool:
+      name: $(poolName)                  # resolved per matrix leg
+      demands: [ npm ]                   # agents need node + npm installed
+    steps:
+      - checkout: self
+      - script: npm ci && npm run test:$(suite)
+        displayName: Install & test ($(suite))
+
+  - job: Version
+    dependsOn: Test
+    steps:
+      - bash: echo "##ci[task.setvariable variable=semver;isOutput=true]1.4.$(Build.BuildId)"
+        name: calc
+        displayName: Compute version
+
+  - job: Release
+    dependsOn: [ Test, Version ]
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    variables:
+      semver: $[ dependencies.Version.outputs['calc.semver'] ]
+    steps:
+      - script: echo "Releasing $(semver)"
+        displayName: Release

@@ -1,0 +1,65 @@
+# Examples
+
+> Status: design specification (Phase A). Not implemented yet. These files are the
+> acceptance corpus: when the engine exists, every pipeline here must compile, and the
+> end-to-end suite runs them.
+
+These examples show the pipeline language and the deployment model end to end. They are
+written for engineers who are moving a team's pipelines onto the platform or writing
+central templates.
+
+## Layout
+
+The examples model **two git repositories**. Application repos (`dotnet-iis-app/`,
+`docker-api-app/`, …) stay thin. The central **template repo** (`templates-repo/`) holds the
+reusable stages, steps and scripts. App pipelines reference it through
+`resources.repositories` with the alias `templates`.
+
+| Path | Shape | What it demonstrates |
+|---|---|---|
+| [hello-world/pipeline.yml](hello-world/pipeline.yml) | `steps:` root | Smallest pipeline, macros, `##ci[task.setvariable]`, log groups |
+| [dotnet-iis-app/pipeline.yml](dotnet-iis-app/pipeline.yml) | `extends:` | Thin app pipeline, template repo pinned to a tag, runtime parameter that picks the rollout size |
+| [templates-repo/pipelines/dotnet-iis.yml](templates-repo/pipelines/dotnet-iis.yml) | extends template | Typed `object` parameter, `${{ each }}` over environments, variable template + library group |
+| [templates-repo/stages/build-dotnet.yml](templates-repo/stages/build-dotnet.yml) | stage template | Build on a host agent selected by `demands`, `Archive@1`, immutable `publish` |
+| [templates-repo/stages/deploy-iis.yml](templates-repo/stages/deploy-iis.yml) | stage template | Deployment job on environment VM resources, **rolling** `maxParallel`, all lifecycle hooks, `on.failure` rollback, `lockBehavior` |
+| [templates-repo/steps/iis-deploy-task.yml](templates-repo/steps/iis-deploy-task.yml) | step template | The same deploy with built-in `IISWebAppDeploy@1` and its output variable |
+| [templates-repo/steps/with-timing.yml](templates-repo/steps/with-timing.yml) | step template | `stepList` parameter, `${{ insert }}` |
+| [templates-repo/stages/deploy-docker.yml](templates-repo/stages/deploy-docker.yml) | stage template | `${{ if }}/${{ else }}` choosing **runOnce** or **rolling**, explicit secret mapping |
+| [templates-repo/scripts/](templates-repo/scripts/) | scripts | Git-versioned deploy and rollback scripts (`.ps1` for IIS, `.sh` for Docker) |
+| [docker-api-app/pipeline.yml](docker-api-app/pipeline.yml) | `stages:` root | Stage-template form `- template: …@templates`, `Docker@1`, runOnce to staging, `25%` rolling to production |
+| [library-ci/pipeline.yml](library-ci/pipeline.yml) | `jobs:` root | Matrix + `maxParallel` with matrix variables in `pool`, output variables across jobs, `$[ ]` runtime expression |
+| [nightly-db-maintenance/pipeline.yml](nightly-db-maintenance/pipeline.yml) | `stages:` root | `schedules`, pipeline-resource trigger, `pool: server` with `ManualValidation@1` + `Delay@1`, demands |
+| [plugins/webhook-notify/](plugins/webhook-notify/) | plugin bundle | **Post-v1 (plugin SDK deferred).** `task.yaml` manifest + Node handler using the task SDK |
+| [environment-checks/production.json](environment-checks/production.json) | admin API payload | Production checks: branch control, required template, **approval**, exclusive lock |
+| [../deploy/cloud-init.yaml](../deploy/cloud-init.yaml), [../deploy/user-data.ps1](../deploy/user-data.ps1) | bootstrap | Linux and Windows agent auto-registration into a pool + environment |
+
+## How the production flow works with these files
+
+1. A push to `main` in the app repo fires the webhook. The server pins `templates` to the
+   SHA of `refs/tags/v3.2.0` and compiles `pipeline.yml` together with the template files.
+2. **Build** runs on a `linux-docker-builds` agent that has the .NET SDK (`demands: [ dotnet ]`) and
+   publishes `drop/MyProdDotNetApp.zip` to object storage. The artifact is immutable.
+3. **Deploy_staging** rolls out to every agent registered in environment `staging` with tag
+   `iis`.
+4. **Deploy_production** waits in **Pending Approval** because of the checks in
+   `environment-checks/production.json`. A Release Manager clicks **Approve & Release**.
+5. The rolling deployment updates `maxParallel` servers at a time. On each server it runs
+   `preDeploy`, `deploy` (repo script), `routeTraffic` (start app pool) and
+   `postRouteTraffic` (health check).
+6. If any server fails, the remaining batches are skipped and `on.failure` runs
+   `iis-standard-rollback.ps1` on the failed server.
+7. To roll back later, **Redeploy** an earlier successful run from the dashboard. The server
+   removes the Build stage and the app-source checkout, then deploys that run's historic
+   `drop` package. Approval is still required.
+
+## Conventions used
+
+- The default pipeline file name is `pipeline.yml`. It is configurable per pipeline.
+- Secrets (`REGISTRY_TOKEN`, `MaintenanceDbUrl`) live in library variable
+  groups. They reach a script only through an explicit `env:` mapping.
+- Image references point at an internal registry (`registry.internal/*`).
+- Every pipeline here uses only v1 features. Post-v1 items (container jobs, plugin tasks,
+  tier-2/3 tasks) are listed in [../docs/roadmap.md](../docs/roadmap.md).
+- The IIS site and its app pool share the application name.
+- Deploy stages never read Build-stage output variables. A redeploy removes the Build stage,
+  so deploy-time inputs must come from the artifact or from parameters.

@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Pipeline "orders-api": Linux Docker fleet.
+# Shows: stage-template form (`- template: ...@templates`), runOnce to staging,
+# percentage rolling to production, variable groups, Docker@1, two artifacts.
+trigger: [ main ]
+
+resources:
+  repositories:
+    - repository: templates
+      type: git
+      name: platform/pipeline-templates
+      ref: refs/tags/v3.2.0            # production's required_template check accepts tags only
+      endpoint: templates-repo
+
+variables:
+  - group: docker-api-secrets          # library group; contains REGISTRY_TOKEN (secret)
+  - name: image
+    value: registry.internal/acme/orders-api
+
+stages:
+  - stage: Build
+    jobs:
+      - job: Image
+        pool: linux-docker-builds
+        steps:
+          - checkout: self
+          - task: Docker@1
+            displayName: Build & push image
+            inputs:
+              command: buildAndPush
+              containerRegistry: internal-registry
+              repository: acme/orders-api
+              dockerfile: Dockerfile
+              tags: |
+                $(Build.BuildNumber)
+                latest
+          - bash: echo "$(image):$(Build.BuildNumber)" > "$(Build.ArtifactStagingDirectory)/image.txt"
+            displayName: Write image reference
+          - publish: $(Build.ArtifactStagingDirectory)
+            artifact: image-ref
+          - publish: $(Build.SourcesDirectory)/db
+            artifact: db-scripts        # consumed by the nightly-db-maintenance pipeline
+
+  - template: stages/deploy-docker.yml@templates
+    parameters:
+      environment: staging
+      tags: docker
+      strategy: runOnce                 # all staging hosts at once
+
+  - template: stages/deploy-docker.yml@templates
+    parameters:
+      environment: production
+      tags: docker,orders
+      strategy: rolling
+      maxParallel: '25%'                # a quarter of the fleet per batch; halts on first failure

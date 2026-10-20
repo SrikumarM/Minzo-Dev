@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Variable template shared by all pipelines that use this template repo.
+variables:
+  - name: dotnetConfiguration
+    value: Release
+  - name: artifactName
+    value: drop
+  - name: isReleaseBranch
+    value: ${{ or(eq(variables['Build.SourceBranch'], 'refs/heads/main'), startsWith(variables['Build.SourceBranch'], 'refs/heads/release/')) }}

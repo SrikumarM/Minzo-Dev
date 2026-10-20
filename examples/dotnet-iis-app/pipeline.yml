@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Thin application pipeline: .NET web app -> IIS fleet.
+# Everything except the app-specific parameters lives in the central template repo.
+# Shows: resources.repositories, runtime parameters, extends.
+name: $(Date:yyyyMMdd)$(Rev:.r)
+
+trigger:
+  branches:
+    include: [ main, release/* ]
+  paths:
+    exclude: [ docs/*, README.md ]
+
+pr:
+  branches:
+    include: [ main ]
+
+resources:
+  repositories:
+    - repository: templates
+      type: git
+      name: platform/pipeline-templates
+      ref: refs/tags/v3.2.0            # pin templates to a release tag
+      endpoint: templates-repo         # service connection (GitHub / GitLab / generic git)
+
+parameters:
+  - name: maxParallel
+    displayName: Servers updated at a time
+    type: string
+    default: '1'
+    values: [ '1', '2', '25%', '50%' ]
+
+extends:
+  template: pipelines/dotnet-iis.yml@templates   # production's required-template check expects this file
+  parameters:
+    appName: MyProdDotNetApp
+    projectPath: src/MyProdDotNetApp/MyProdDotNetApp.csproj
+    variableGroup: my-prod-dotnet-app            # library group with the app's secret variables
+    healthCheckUrl: http://localhost:8080/health
+    maxParallel: ${{ parameters.maxParallel }}
+    environments:
+      - name: staging
+        tags: iis
+        dependsOn: [ Build ]
+      - name: production
+        tags: iis,web
+        dependsOn: [ Deploy_staging ]            # production only after staging succeeded

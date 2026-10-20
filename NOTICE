@@ -1,0 +1,9 @@
+[PRODUCT NAME] (working name "pipelines"; final name TBD, see open item O1 in docs/roadmap.md)
+Copyright 2026 Batik Air Malaysia and contributors
+
+This product includes software developed at Batik Air Malaysia.
+
+Licensed under the Apache License, Version 2.0. See the LICENSE file.
+
+Third-party dependency notices will be listed in this file, one entry per bundled dependency
+that requires attribution, as dependencies are added.

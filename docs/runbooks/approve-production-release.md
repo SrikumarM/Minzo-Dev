@@ -1,0 +1,88 @@
+# Runbook: approve a production release
+
+> Status: design specification (Phase A). Not implemented yet.
+
+Use this runbook when a run waits in **Pending Approval** for the production environment. It lists what to check before you click **Approve & Release**, how to reject, and what to do after.
+
+Background: [../environments-and-approvals.md](../environments-and-approvals.md), [../rbac.md](../rbac.md).
+
+## When to use
+
+- The **Approvals** inbox shows a pending approval for `production`.
+- A requester asks you to release a run that is in "Pending Approval".
+
+## Prerequisites and access
+
+- The `releases.approve` permission: Release Manager or Admin, globally or in this project.
+- Your role or user is listed in the check's `approverRoles` or `approverUsers`.
+- You did **not** queue this run yourself, unless the check sets `allowRequester: true`.
+- Access to the change record that the check's instructions ask for (for example the CAB ticket).
+
+## Steps
+
+1. **Open the card.** In the SPA, open **Approvals** and find the card. Read the check's **instructions**, for example "Check the change ticket before releasing to production." Note the expiry time.
+
+2. **Review the run.** Open the run from the card and check:
+
+   | Check | Where |
+   |---|---|
+   | Build number, branch and commit are the ones in the change record | Card, run header |
+   | Changes since the last production release are the expected ones | Git host compare view between the two commits |
+   | The build stage `Succeeded` and the artifacts are present | Run, Artifacts |
+   | Staging finished and `Succeeded`. In the example pipelines, staging and production both depend only on the build, so staging can still be running | Stage graph |
+   | **Redeploy** badge: the source build number is the one you intend | Card |
+   | The change window is open and the ticket is approved | Change system |
+   | Every production target agent is `online`. An offline one fails the job at once | Environments, production, Resources |
+   | Another deployment holds the environment lock. After approval this run waits for it | Environments, production |
+
+3. **Approve.** Click **Approve & Release** and add a comment with the ticket id. Or use the API:
+
+   ```bash
+   curl -sS -X POST https://ci.example.internal/api/approvals/512/approve \
+     -H "Authorization: Bearer $CI_API_TOKEN" -H "X-Requested-With: ci" \
+     -H "Content-Type: application/json" \
+     -d '{"comment": "CAB-2291 approved. Releasing 20261020.3."}'
+   ```
+
+4. **More approvals.** If the card shows "1 of 2 approvals", ask the next approver.
+
+5. **Watch the start.** The stage leaves "Pending Approval". It may wait for the environment lock, then it runs. Follow the first batch in the dispatch grid.
+
+6. **Or reject.** If anything is wrong, click **Reject** with the reason. The stage fails and so does the run; the requester must queue a new run.
+
+   ```bash
+   curl -sS -X POST https://ci.example.internal/api/approvals/512/reject \
+     -H "Authorization: Bearer $CI_API_TOKEN" -H "X-Requested-With: ci" \
+     -H "Content-Type: application/json" \
+     -d '{"comment": "CAB-2291 not approved yet."}'
+   ```
+
+## Verify
+
+- The approval shows `approved` with your comment.
+- The audit log has an `approval.approve` entry with your user and comment.
+- The stage is `running`, batches progress, and the `postRouteTraffic` health checks pass.
+- The run ends `Succeeded`.
+
+## Rollback
+
+- **Before deployment starts** (the stage waits for the lock): cancel the run. This needs `runs.cancel`.
+
+  ```bash
+  curl -sS -X POST https://ci.example.internal/api/runs/1234/cancel \
+    -H "Authorization: Bearer $CI_API_TOKEN" -H "X-Requested-With: ci"
+  ```
+
+- **During deployment:** cancel the run the same way. Running dispatches receive the cancel flag in their next heartbeat. Check the dispatch grid afterwards: whether `on.failure` runs after a cancel is not yet decided.
+- **After a bad release:** redeploy the previous good build with [redeploy-previous-build.md](redeploy-previous-build.md).
+- An approval cannot be withdrawn once given.
+
+## Escalation
+
+| Situation | Escalate to |
+|---|---|
+| `403 forbidden`: you are not an approver for this environment | Another listed approver. Admins manage approver lists |
+| `409 conflict`: you requested this run | Another approver |
+| The approval is close to expiry and no approver is available | Release Manager on duty, or an Admin. After expiry the stage is skipped and a new run or a redeploy is needed |
+| You suspect an approval was given without authority | Security team; start from the audit log |
+| Contacts | TBD |

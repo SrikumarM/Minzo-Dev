@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Smallest useful pipeline: steps-root shape (one implicit stage, one implicit job).
+trigger: [ main ]
+
+pool: linux-docker-builds
+
+steps:
+  - checkout: self
+  - script: echo "Hello from $(Agent.Name) building $(Build.SourceBranchName) @ $(Build.SourceVersion)"
+    displayName: Say hello
+  - bash: |
+      echo "##ci[task.setvariable variable=greeting]hello"
+      echo "##[group]Environment"
+      env | sort
+      echo "##[endgroup]"
+    displayName: Set a variable
+  - script: echo "greeting is $(greeting)"
+    displayName: Read it in the next step

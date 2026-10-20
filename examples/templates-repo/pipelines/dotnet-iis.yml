@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Extends template for .NET web apps deployed to IIS.
+# Environments can require this exact template (environment check: required_template).
+parameters:
+  - name: appName
+    type: string
+  - name: projectPath
+    type: string
+  - name: variableGroup
+    type: string
+  - name: healthCheckUrl
+    type: string
+    default: ''
+  - name: maxParallel
+    type: string
+    default: '1'
+  - name: environments          # list of { name, tags, dependsOn }
+    type: object
+    default: []
+
+variables:
+  - template: ../variables/common.yml
+  - group: ${{ parameters.variableGroup }}
+
+stages:
+  - template: ../stages/build-dotnet.yml
+    parameters:
+      appName: ${{ parameters.appName }}
+      projectPath: ${{ parameters.projectPath }}
+
+  - ${{ each env in parameters.environments }}:
+    - template: ../stages/deploy-iis.yml
+      parameters:
+        appName: ${{ parameters.appName }}
+        environment: ${{ env.name }}
+        tags: ${{ env.tags }}
+        dependsOn: ${{ env.dependsOn }}
+        maxParallel: ${{ parameters.maxParallel }}
+        healthCheckUrl: ${{ parameters.healthCheckUrl }}

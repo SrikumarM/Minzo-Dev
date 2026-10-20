@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Database maintenance.
+# Shows: schedules (cron, UTC), pipeline-resource trigger, agentless job (pool: server)
+# with ManualValidation@1 + Delay@1, demands, downloading another pipeline's artifact.
+trigger: none
+
+schedules:
+  - cron: '30 18 * * 0'                  # Sundays 18:30 UTC = Mondays 02:30 MYT
+    displayName: Weekly maintenance
+    branches:
+      include: [ main ]
+    always: true                         # run even when there are no new commits
+
+resources:
+  pipelines:
+    - pipeline: api                      # alias used by `download: api`
+      source: orders-api                 # examples/docker-api-app
+      trigger:
+        branches:
+          include: [ main ]
+        stages: [ Deploy_production ]    # only after production deploy completed
+
+stages:
+  - stage: Confirm
+    jobs:
+      - job: Approve
+        pool: server
+        timeoutInMinutes: 120
+        steps:
+          - task: ManualValidation@1
+            inputs:
+              notifyUsers: ops.lead
+              approvers: ops.lead, dba.oncall
+              instructions: Confirm the maintenance window before the index rebuild.
+              onTimeout: reject
+          - task: Delay@1
+            inputs:
+              delayForMinutes: 5
+
+  - stage: Run
+    jobs:
+      - job: Maintain
+        pool:
+          name: linux-docker-prod
+          demands:
+            - Agent.OS -equals Linux
+            - psql                       # user capability: ci-agent configure --capability psql=16
+        steps:
+          - download: api
+            artifact: db-scripts
+          - bash: psql "$DB_URL" -v ON_ERROR_STOP=1 -f "$(Pipeline.Workspace)/api/db-scripts/maintenance.sql"
+            displayName: Run maintenance.sql
+            env:
+              DB_URL: $(MaintenanceDbUrl)  # secret from a library group linked to this pipeline
