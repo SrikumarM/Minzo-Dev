@@ -61,9 +61,9 @@ substitution such as `$(date -u +%FT%TZ)` reach the shell unchanged.
 |---|---|---|
 | Boolean | `true`, `false`, `True`, `FALSE` | Case-insensitive. |
 | Null | `null` | |
-| Number | `0`, `42`, `-3`, `2.5` | TBD: exponent and hex forms. |
+| Number | `0`, `42`, `-3`, `2.5` | Decimal only: no exponent (`1e3`) and no hex (`0x1F`). A number converts to text in its shortest decimal form, with no exponent and no decimal point for whole numbers (`10`, `2.5`). |
 | String | `'refs/heads/main'`, `'it''s'` | Single quotes only. Two single quotes (`''`) stand for one. |
-| Version | `1.2.3`, `1.2.3.4` | Unquoted dotted numbers with at least three parts. TBD: two-part form. |
+| Version | `1.2.3`, `1.2.3.4` | Unquoted dotted numbers with three or four parts. `1.2` is the number 1.2, not a version. |
 
 ```yaml
 condition: and(eq(parameters.deploy, true), ne(variables['owner'], 'o''brien'))
@@ -83,7 +83,9 @@ condition: and(eq(parameters.deploy, true), ne(variables['owner'], 'o''brien'))
 | Filtered array | `parameters.environments.*.name` | See below. |
 
 A missing property or index gives an undefined value. At the end of evaluation an undefined
-value becomes `''` (for `${{ }}` and `$[ ]`).
+value becomes `''` (for `${{ }}` and `$[ ]`). A bare name that is not a known value is an
+error, so a typo such as `parameter.appName` for `parameters.appName` fails instead of reading
+as `''`.
 
 ### Filtered arrays
 
@@ -145,7 +147,7 @@ All functions work in `${{ }}` and in runtime expressions, except where the note
 | `lower` | `lower(text)` | Lower-case copy. | `lower(parameters.appName)` |
 | `upper` | `upper(text)` | Upper-case copy. | `upper(parameters.env)` |
 | `trim` | `trim(text)` | Copy without leading and trailing whitespace. | `trim(variables['rawTag'])` |
-| `replace` | `replace(text, old, new)` | Replaces every occurrence of `old` with `new`. TBD: case sensitivity. | `replace(parameters.appName, '.', '-')` |
+| `replace` | `replace(text, old, new)` | Replaces every occurrence of `old` with `new`. Case-sensitive. An empty `old` leaves `text` unchanged. | `replace(parameters.appName, '.', '-')` |
 | `split` | `split(text, delimiter)` | Array of the parts of `text` between delimiters. | `split(parameters.tags, ',')` |
 | `join` | `join(separator, array)` | Joins the array's elements into one string. | `join(';', parameters.regions)` |
 | `format` | `format(pattern, a0, a1, ...)` | Replaces `{0}`, `{1}`, ... with the arguments. `{{` and `}}` give literal braces. | `format('{0}-{1}', parameters.appName, variables['Build.BuildId'])` |
@@ -156,7 +158,7 @@ All functions work in `${{ }}` and in runtime expressions, except where the note
 |---|---|---|---|
 | `length` | `length(x)` | Characters of a string, elements of an array, or properties of an object. | `length(parameters.environments)` |
 | `coalesce` | `coalesce(a, b, ...)` | First argument that is neither `null` nor `''`. | `coalesce(variables['overrideUrl'], parameters.healthCheckUrl, 'http://localhost/health')` |
-| `convertToJson` | `convertToJson(x)` | JSON text of any value. | `convertToJson(parameters.settings)` |
+| `convertToJson` | `convertToJson(x)` | Compact JSON text of any value; object keys keep their declared order. | `convertToJson(parameters.settings)` |
 | `iif` | `iif(condition, whenTrue, whenFalse)` | `whenTrue` when `condition` is truthy, else `whenFalse`. | `iif(eq(parameters.env, 'production'), 'Release', 'Debug')` |
 | `counter` | `counter(prefix, seed)` | Per-pipeline counter. Runtime only. See [counter()](#counter). | `counter(variables['Build.SourceBranchName'], 0)` |
 
@@ -225,21 +227,24 @@ Rules:
 
 1. In a comparison (`eq`, `ne`, `gt`, `ge`, `lt`, `le`, and `in` / `notIn` per candidate), the
    **right** operand converts to the **left** operand's type.
-2. Strings compare case-insensitively, by ordinal (character code) order.
+2. Strings compare case-insensitively, by ordinal (character code) order. Only the ASCII
+   letters `a`-`z` fold to upper case. Every other character must match exactly, so a
+   lookalike branch name such as `refs/heads/maın` (dotless `ı`) never equals
+   `refs/heads/main`. `contains`, `startsWith`, `endsWith` and property names fold the same way.
 3. When the conversion fails, `eq` is `false`, `ne` is `true`, and `gt` / `ge` / `lt` / `le`
    raise an error.
 4. `''`, `0` and `null` are falsy. Every other value is truthy.
 
 Conversions:
 
-| From \ To | boolean | number | string | version |
-|---|---|---|---|---|
-| string | `''` → `false`, else `true` | parsed as a decimal number; fails if not numeric (`''`: TBD) | itself | parsed as `a.b.c[.d]`; fails otherwise |
-| number | `0` → `false`, else `true` | itself | decimal text | TBD |
-| boolean | itself | `true` → `1`, `false` → `0` | `True` / `False` | fails |
-| null | `false` | `0` | `''` | fails |
-| array / object | `true` | fails | fails (use `convertToJson`) | fails |
-| version | `true` | fails | dotted text | itself |
+| From \ To | boolean | number | string | version | null |
+|---|---|---|---|---|---|
+| string | `''` → `false`, else `true` | parsed as a decimal number; `''` is `0`; fails if not numeric | itself | parsed as `a.b.c[.d]`; fails otherwise | `''` → null; fails otherwise |
+| number | `0` → `false`, else `true` | itself | decimal text | fails | fails |
+| boolean | itself | `true` → `1`, `false` → `0` | `True` / `False` | fails | fails |
+| null | `false` | `0` | `''` | fails | itself |
+| array / object | `true` | fails | fails (use `convertToJson`) | fails | fails |
+| version | `true` | fails | dotted text | itself | fails |
 
 Consequences worth knowing:
 
@@ -251,6 +256,9 @@ Consequences worth knowing:
   `gt(variables['count'], 5)` is a string comparison (`'10'` is less than `'5'`).
   `lt(5, variables['count'])` is a number comparison.
 - Versions compare as versions only when the left operand is a version.
+- A variable that is not set is null, and `''` converts to null, so
+  `ne(variables['overrideUrl'], '')` is `false` both when the variable is unset and when it
+  is empty.
 
 ## Default condition rules
 
@@ -454,7 +462,10 @@ expression contains `: ` or starts with a YAML indicator character:
 condition: "eq(variables['label'], 'env: prod')"   # ': ' would break a plain scalar
 ```
 
-TBD: how to write a literal `${{`, `$[` or `$(name)` that must not be evaluated.
+To write a literal `${{`, `$[` or `$(` that must not be evaluated, double the `$`: `$${{`, `$$[`,
+`$$(`. The stage that would evaluate the form removes the extra `$`: the compiler for `$${{` and
+`$$[` (a variable written `$$[ ... ]` is a plain string, not a runtime expression), and the
+agent's macro expansion for `$$(`, so `$$(` reaches the stored Plan unchanged.
 
 Logging commands have their own escapes (`%3B`, `%25`, ...), see
 [logging-commands.md](logging-commands.md).

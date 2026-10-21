@@ -42,6 +42,7 @@ Sorted by priority, highest first.
 | TD-09 | Logs stored in PostgreSQL (`log_lines`) | architecture | 4 | 3 | 3 | 21 | Estimated ~1.5 GB/day at target scale; table bloat, vacuum load and backup size grow with retention. Move to compressed chunks in object storage with an index in PostgreSQL. | H1 |
 | TD-10 | Session authentication only; no OIDC / SSO | architecture | 4 | 3 | 3 | 21 | A separate user store with local passwords; no central offboarding. OIDC provider support is planned as an add-on. | H1 |
 | TD-33 | No automated dependency license check | dependency | 2 | 2 | 1 | 20 | `make lint` runs `go vet` and `staticcheck` but not `go-licenses`, which the roadmap's static checks list. M1–M3 add one dependency (`go.yaml.in/yaml/v3`, MIT and Apache-2.0), checked by hand. Add the check when the server milestones add more dependencies, and `license-checker` with the SPA. | M4, M14 |
+| TD-34 | Expression evaluation has no total work budget | code | 2 | 2 | 1 | 20 | The expanded text cap applies to each string a function builds, not to one evaluation. A 10,000-character expression of nested `replace` calls can build about 50 strings near the 20 MB cap, about 1 GB of allocation and a second of CPU, before its result is checked. Many such expressions in one pipeline hold a compile for a long time. Give the template expander one budget for all text built during a compile. | M3 |
 | TD-05 | Bundled Node runtime must track a supported LTS line | dependency | 2 | 3 | 2 | 20 | Node plugins (post-v1) run on a bundled runtime. The design now names `node24` (LTS until April 2028) instead of node20 (end-of-life April 2026). Re-check the line when the plugin SDK is built, and every year after. | Post-v1 |
 | TD-11 | Approval notifications only in the UI inbox | architecture | 3 | 2 | 2 | 20 | Release Managers must watch the inbox; approvals expire unnoticed. Email or webhook notification is an optional add-on. | H1 |
 | TD-12 | Documentation written ahead of code (Phase A) | documentation | 3 | 3 | 3 | 18 | Every doc describes intended behaviour. Until code catches up, docs and implementation can drift. Each milestone updates the docs it touches; M15 reconciles the full set and removes the Phase A status line. | M1–M15, M15 |
@@ -72,7 +73,7 @@ Sorted by priority, highest first.
 
 | Milestone | Items |
 |---|---|
-| M3 | TD-17 |
+| M3 | TD-17, TD-34 |
 | M4 | TD-14, TD-33 (Go dependencies) |
 | M5 | TD-01 |
 | M6 | TD-08, TD-21 (`poll` and `both` modes catch up, [ADR 0010](adr/0010-poll-git-hosts-for-triggers.md)) |
