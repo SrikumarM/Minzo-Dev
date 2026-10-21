@@ -30,6 +30,7 @@ This page lists every setting of `ci-server` and `ci-agent`: server environment 
 | `CI_S3_BUCKET` | — | Yes | Bucket for artifacts, plugin bundles and `PipelineCache@1` entries. |
 | `CI_S3_REGION` | — | Depends on the storage service | Bucket region. |
 | `CI_GIT_CACHE_DIR` | `/var/lib/ci/git` | No | Bare git mirrors. Per replica. Needs space for every connected repo. |
+| `CI_GIT_POLL_WORKERS` | `4` | No | Concurrent git host polls per replica, for connections with `triggerMode` `poll` or `both`. See [git-hosts.md](git-hosts.md#35-interval-and-rate-limits). |
 | `CI_EXTERNALS_DIR` | TBD (M12) | No | Downloads served to agents: `mingit-x64.zip` (v1); `node24-linux-x64.tar.gz`, `node24-win-x64.zip` (post-v1, plugin tasks). Filled by `tools/fetch-externals.sh`. |
 | `CI_LOG_RETENTION_DAYS` | TBD (M8) | No | Days to keep `log_lines` rows. |
 | `CI_ALLOW_REMOTE_LOGIN_TASKS` | `false` | No | When `true`, the compiler accepts Gated tasks (SSH, WinRM and other remote-login tasks; `CloudFileCopy@1` with `CloudVMs`). Called `allowRemoteLoginTasks` in the task docs. Changing it is audited. |
@@ -57,6 +58,7 @@ CI_S3_ENDPOINT=https://objects.example.internal
 CI_S3_BUCKET=ci-artifacts
 CI_S3_REGION=us-east-1
 CI_GIT_CACHE_DIR=/var/lib/ci/git
+CI_GIT_POLL_WORKERS=4
 CI_HEARTBEAT_TIMEOUT=45s
 CI_SESSION_TTL=12h
 ```
@@ -188,5 +190,11 @@ Work folder layout:
 - **Object storage.** Use an `https://` `CI_S3_ENDPOINT`. Agents connect to it directly with
   presigned URLs, so it must be reachable from agent networks.
 - **Webhooks.** Git hosts must reach `CI_PUBLIC_URL` at `/api/hooks/{connectionId}` over HTTPS.
+  When they cannot, publish only the webhook path through a DMZ proxy
+  ([git-hosts.md](git-hosts.md#8-reaching-the-server-through-a-dmz-proxy)), or set the
+  connection's `triggerMode` to `poll` ([git-hosts.md](git-hosts.md#2-trigger-modes)).
+- **Git hosts, outbound.** The server needs outbound HTTPS to each git host: git for mirrors and
+  polling, and the host API for pull request polling and status reporting
+  ([git-hosts.md](git-hosts.md#3-polling), [git-hosts.md](git-hosts.md#5-status-reporting)).
 
 Security background: [security.md](security.md).

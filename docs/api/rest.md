@@ -54,11 +54,11 @@ Every error has the same body:
 
 | HTTP | `code` | When |
 |---|---|---|
-| 400 | `bad_request` | Malformed JSON, missing field, invalid query parameter |
+| 400 | `bad_request` | Malformed JSON, missing field, invalid query parameter, a connection field that breaks its rule ([/api/connections](#apiconnections)) |
 | 401 | `unauthorized` | No session or token, expired session or token, wrong login, failed webhook verification |
 | 403 | `forbidden` | Permission missing, or the user is not an approver for this check |
 | 404 | `not_found` | Unknown id, or an object the caller may not see |
-| 409 | `conflict` | Self-approval, second decision by the same user, approval no longer pending, duplicate name, duplicate artifact, redeploy precondition not met |
+| 409 | `conflict` | Self-approval, second decision by the same user, approval no longer pending, duplicate name, duplicate `statusName`, duplicate artifact, redeploy precondition not met |
 | 422 | `unprocessable` | The request is valid JSON but cannot be processed: pipeline compile errors, invalid check config |
 | 429 | `rate_limited` | Login rate limit (5 per minute per user and per IP) |
 
@@ -146,7 +146,8 @@ Permission: `pipelines.read`.
 {
   "items": [
     {"id": 12, "name": "dotnet-iis-app", "connection": "app-repos",
-     "repo": "platform/dotnet-iis-app", "defaultBranch": "main", "yamlPath": "pipeline.yml"}
+     "repo": "platform/dotnet-iis-app", "defaultBranch": "main", "yamlPath": "pipeline.yml",
+     "statusName": "dotnet-iis-app"}
   ],
   "nextCursor": null
 }
@@ -163,11 +164,14 @@ Permission: `pipelines.manage`.
   "repo": "platform/dotnet-iis-app",
   "defaultBranch": "main",
   "yamlPath": "pipeline.yml",
+  "statusName": "dotnet-iis-app",
   "settings": {"variables": {"appTier": "web"}}
 }
 ```
 
-Response `201 Created`: the pipeline object, as in the list. Errors: `409 conflict` (name exists in the project), `422 unprocessable`.
+`statusName` is optional. It defaults to `name`. The server posts run statuses to the git host as `ci/<statusName>` ([../git-hosts.md](../git-hosts.md#51-what-is-reported)). It is unique among the pipelines that build the same host repository, through any connection. A later pipeline rename does not change it.
+
+Response `201 Created`: the pipeline object, as in the list. Errors: `409 conflict` (name exists in the project, or another pipeline on the same host repository uses the `statusName`), `422 unprocessable`.
 
 ### POST /api/projects/{p}/pipelines/{id}/runs
 
@@ -224,12 +228,27 @@ Permission: `runs.read`. Returns the run, its pinned resources and its plan. The
   "parameters": {"maxParallel": "1"},
   "tags": [],
   "artifacts": [{"name": "drop", "sha256": "5f1c0d…e9", "size": 48213377}],
+  "gitStatus": [
+    {"target": "commit", "sha": "9f1c2e7…", "name": "ci/dotnet-iis-app",
+     "state": "pending", "delivery": "delivered", "lastError": null}
+  ],
   "plan": {"stages": [ "…" ]},
   "createdAt": "2026-10-20T08:30:00Z",
   "startedAt": "2026-10-20T08:30:04Z",
   "finishedAt": null
 }
 ```
+
+`gitStatus` is the status this run reports to the git host, one entry per target. It is empty when the connection does not report status. Delivery goes through an outbox ([../git-hosts.md](../git-hosts.md#54-delivery-through-an-outbox)).
+
+| Field | Meaning |
+|---|---|
+| `target` | `commit` or `pullRequest`. `ms-git-repos` pull request runs have both |
+| `sha` | Commit the status is on |
+| `name` | Check name, `ci/<statusName>` |
+| `state` | Newest state for this target ([../git-hosts.md](../git-hosts.md#6-status-states-and-apis-per-host)) |
+| `delivery` | `pending` (not posted yet, or retrying), `delivered`, or `failed` (the server stopped retrying) |
+| `lastError` | Why the last post failed, else `null` |
 
 ### GET /api/runs/{id}/timeline
 
@@ -615,7 +634,10 @@ X-Requested-With: ci
   "kind": "github",
   "url": "https://github.com/platform/pipeline-templates",
   "auth": {"token": "…"},
-  "webhookSecret": "…"
+  "webhookSecret": "…",
+  "triggerMode": "both",
+  "pollIntervalSeconds": 60,
+  "reportStatus": true
 }
 ```
 
@@ -626,11 +648,29 @@ X-Requested-With: ci
   "name": "templates-repo",
   "kind": "github",
   "url": "https://github.com/platform/pipeline-templates",
-  "webhookUrl": "https://ci.example.internal/api/hooks/5"
+  "webhookUrl": "https://ci.example.internal/api/hooks/5",
+  "triggerMode": "both",
+  "pollIntervalSeconds": 60,
+  "reportStatus": true,
+  "pollState": {"lastPollAt": null, "nextPollAt": null, "lastResult": null, "lastError": null},
+  "statusState": {"lastDeliveredAt": null, "failing": 0, "lastError": null}
 }
 ```
 
 `auth` and `webhookSecret` are encrypted at rest and never returned.
+
+Git connection fields. They exist on `github`, `gitlab`, `ms-git-repos` and `generic-git`, not on `registry` or `generic`.
+
+| Field | Default | Rule |
+|---|---|---|
+| `triggerMode` | `webhook` | `webhook`, `poll` or `both`. How pushes and pull requests reach the server ([../git-hosts.md](../git-hosts.md#2-trigger-modes)) |
+| `pollIntervalSeconds` | `60` | Used in `poll` and `both`. Minimum 30. A lower value returns `400 bad_request` |
+| `reportStatus` | `true`; `false` on `generic-git` | Post run statuses to the git host ([../git-hosts.md](../git-hosts.md#51-what-is-reported)). Always `false` on `generic-git`. Setting it `true` there returns `400 bad_request` |
+| `webhookSecret` | — | Required when `triggerMode` is `webhook` or `both`. Without it the request returns `400 bad_request` |
+| `pollState` | read-only | Last and next poll, and the last poll's result and error ([../git-hosts.md](../git-hosts.md#3-polling)) |
+| `statusState` | read-only | Last delivered status, the count of failing deliveries, and the last error ([../git-hosts.md](../git-hosts.md#54-delivery-through-an-outbox)) |
+
+The `auth` token needs the scopes for the connection's mode: read for git, pull request read for polling, status write when `reportStatus` is `true` ([../git-hosts.md](../git-hosts.md#71-tokens)).
 
 ### /api/variable-groups
 
@@ -701,7 +741,9 @@ X-Hub-Signature-256: sha256=3b7f…
 | Response | When |
 |---|---|
 | `202 Accepted` | Verified. Runs were created, or no trigger matched |
-| `401 unauthorized` | Verification failed. No run is created |
+| `401 unauthorized` | Verification failed, the connection's `triggerMode` is `poll`, or the connection has no webhook secret. No run is created |
+
+In `poll` mode the endpoint rejects every delivery for the connection. A connection without a webhook secret never accepts a delivery, in any mode ([../git-hosts.md](../git-hosts.md#2-trigger-modes)).
 
 A delivery id seen in the last 10 minutes is acknowledged and ignored. See [../security.md](../security.md#webhook-verification).
 
@@ -720,3 +762,8 @@ A delivery id seen in the last 10 minutes is acknowledged and ignored. See [../s
 - **TBD:** a generic `500` error code.
 - **TBD:** read-permission names per area (`pipelines.read`, `runs.read`, … as shown). The matrix defines `*.read` for every role.
 - **TBD:** the endpoints and fields the web UI needs (A1–A13), listed in [../web-ui.md](../web-ui.md#16-api-additions-this-ui-needs).
+- **TBD:** editing `statusName` after creation. It needs the pipeline edit endpoint (A6, proposed `PATCH /api/projects/{p}/pipelines/{id}`), which also returns `409 conflict` on a duplicate `statusName`.
+- **TBD:** allowed characters and maximum length of `statusName`. The hosts limit the check name ([../git-hosts.md](../git-hosts.md#6-status-states-and-apis-per-host)).
+- **TBD:** the exact shape of `pollState` and `statusState`: the value set of `lastResult`, and whether `pollState` is given per repository of the connection.
+- **TBD:** whether `gitStatus.state` uses each host's state names or one platform-wide set.
+- **TBD:** what `gitStatus` shows for a run that does not own its commit's status ([../git-hosts.md](../git-hosts.md#53-one-status-when-several-runs-share-a-commit)).

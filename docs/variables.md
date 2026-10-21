@@ -145,6 +145,7 @@ Available in jobs that run on an agent. Not available in `pool: server` jobs.
 | `System.Debug` | `false` | yes | `true` turns on debug output, including `##[debug]` lines. Exact effect TBD. |
 | `System.PullRequest.PullRequestId` | `57` | yes | Pull request number. Pull-request runs only. |
 | `System.PullRequest.SourceBranch` | `refs/heads/feature/login` | yes | Pull request source branch. |
+| `System.PullRequest.SourceCommitId` | `3c8d51fa…` (40 hex chars) | yes | Head commit of the pull request. Pull-request runs only. The run's status is reported on this commit ([git-hosts.md](git-hosts.md#51-what-is-reported)). |
 | `System.PullRequest.TargetBranch` | `refs/heads/main` | yes | Pull request target branch. |
 | `System.PullRequest.IsFork` | `False` | yes | `True` when the source branch is in a fork. |
 
@@ -278,6 +279,7 @@ Every non-secret variable becomes a process environment variable for each step:
 |---|---|
 | `Build.SourcesDirectory` | `BUILD_SOURCESDIRECTORY` |
 | `System.PullRequest.TargetBranch` | `SYSTEM_PULLREQUEST_TARGETBRANCH` |
+| `System.PullRequest.SourceCommitId` | `SYSTEM_PULLREQUEST_SOURCECOMMITID` |
 | `dotnetConfiguration` | `DOTNETCONFIGURATION` |
 | `resources.pipeline.api.runID` | `RESOURCES_PIPELINE_API_RUNID` |
 

@@ -216,6 +216,10 @@ TBD: whether `*` matches across `/`, whether full refs (`refs/heads/main`) are a
 short names, the rule when a branch matches both `include` and `exclude`, and whether tag pushes
 start runs when `tags` is absent.
 
+When the repository's connection polls (`triggerMode` `poll` or `both`), the same filters apply.
+Runs start up to one poll interval later, and pushes within one interval start one run of the
+newest SHA ([git-hosts.md](git-hosts.md#34-polling-compared-with-webhooks)).
+
 Repository resources have their own `trigger` (see [Repository resources](#repository-resources)).
 
 ## pr
@@ -248,6 +252,12 @@ pr:
 | `drafts` | boolean | `true` | When `false`, draft pull requests do not start runs. |
 | `branches.include` / `branches.exclude` | list | `*` when only `exclude` is set | Patterns matched against the pull request's **target** branch. |
 | `paths.include` / `paths.exclude` | list | all paths | Same rules as in [trigger](#trigger). |
+
+Webhooks and polling start the same pull request runs. Path filters always use the whole pull
+request diff, from the merge base with the target branch to the head commit
+([git-hosts.md](git-hosts.md#34-polling-compared-with-webhooks)). A pull request that matches
+`branches` but is excluded by its path filters starts no run. When the connection reports status,
+it gets a neutral-pass status instead ([git-hosts.md](git-hosts.md#52-when-statuses-are-posted)).
 
 TBD: the secret and approval policy for runs from forks (`System.PullRequest.IsFork` = `True`).
 
