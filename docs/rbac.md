@@ -209,6 +209,8 @@ Events. The names are proposed; the final list is fixed in milestone M4.
 | Approvals | `approval.approve`, `approval.reject`, `approval.expire` (system) |
 | Denials | `access.denied` (any mutation refused with `403` or `409`, with the route and reason) |
 
+Git host settings use the existing events ([git-hosts.md](git-hosts.md#2-trigger-modes)). A change to a connection's `triggerMode`, `pollIntervalSeconds` or `reportStatus` is recorded as `connection.update`. A change to a pipeline's `statusName` is recorded as `pipeline.update`. No new permission covers them: connection fields need `connections.manage`, and `statusName` needs `pipelines.manage`.
+
 ## Open items
 
 - **TBD:** whether a project-scoped role can *lower* a global role (for example a global Admin who is a Viewer in one project). The rule says project roles override global ones.
