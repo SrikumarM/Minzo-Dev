@@ -1,0 +1,7 @@
+pool: linux-docker-builds
+variables:
+  mode: fast
+  ${{ if eq(variables['Build.SourceBranchName'], 'main') }}:
+    mode: full
+steps:
+  - script: make $(mode)

@@ -52,7 +52,7 @@ both `stages:` and `jobs:`) is a compile error.
 | `steps:` | One implicit stage with one implicit job. This shape also accepts the job-level keys (see [jobs](#jobs)). |
 | `extends:` | The whole pipeline body comes from a template. See [templates](#templates). |
 
-The names of the implicit stage and the implicit job are TBD.
+The implicit stage and the implicit job are both named `__default`. The Plan writes them out under that name.
 
 `stages:` shape:
 
@@ -116,7 +116,10 @@ extends:
 
 ## Root keys
 
-These keys sit at the top of the pipeline file, next to the root shape key.
+These keys sit at the top of the pipeline file, next to the root shape key. `name`, `trigger`,
+`pr`, `schedules`, `resources` and `parameters` must be written directly at the root, not inside
+a `${{ if }}`, `${{ each }}` or `${{ insert }}`, because the server reads them before templates
+expand.
 
 | Key | Type | Default | Notes |
 |---|---|---|---|
@@ -129,7 +132,7 @@ These keys sit at the top of the pipeline file, next to the root shape key.
 | `resources` | mapping | — | `repositories`, `pipelines`, `containers`. See [resources](#resources). |
 | `variables` | mapping \| list | — | Root-scope variables. See [variables](#variables). |
 | `pool` | string \| mapping | — | Pool for every job that does not set one. See [pool](#pool). |
-| `lockBehavior` | `sequential` \| `runLatest` | TBD | Default for every stage. See below. |
+| `lockBehavior` | `sequential` \| `runLatest` | `sequential` | Default for every stage. See below. |
 | `stages` \| `jobs` \| `steps` \| `extends` | list \| mapping | — | Exactly one root shape. |
 
 ```yaml
@@ -323,10 +326,10 @@ steps:
 | Key | Type | Default | Notes |
 |---|---|---|---|
 | `repository` | string | required | Alias used by `@alias` and `checkout: <alias>`. Must not be `self` or `none`, which `checkout` uses. |
-| `type` | `git` \| `github` \| `gitlab` | TBD | With `type: git`, the kind of the service connection in `endpoint` decides the git host. |
+| `type` | `git` \| `github` \| `gitlab` | `git` | With `type: git`, the kind of the service connection in `endpoint` decides the git host. |
 | `name` | string | required | Repository path on the git host, for example `platform/pipeline-templates`. |
 | `ref` | string | `refs/heads/main` | Branch, tag or 40-character commit SHA. `${{ }}` is allowed here. |
-| `endpoint` | string | TBD | Name of the service connection that gives access to the repository. When it is required is TBD. |
+| `endpoint` | string | — | Name of the service connection that gives access to the repository. Optional: without it, the server picks the connection that serves the repository. |
 | `trigger` | `none` \| list \| mapping | — | Pushes to this repository can start a run. Shape TBD (expected to follow root [trigger](#trigger)). The `Build.Reason` for such runs is TBD. |
 
 Pinning: at compile time the server resolves every `ref` to a commit SHA on its mirror and
@@ -464,7 +467,7 @@ parameters:
 |---|---|---|---|
 | `name` | string | required | Referenced as `${{ parameters.<name> }}`. |
 | `displayName` | string | `name` | Label in the queue form. |
-| `type` | see table below | TBD | |
+| `type` | see table below | `string` | |
 | `default` | any (matches `type`) | — | No `default` makes the parameter required. |
 | `values` | list | — | Allowed values. A value outside the list is a compile error. |
 
@@ -492,8 +495,8 @@ Rules:
   (see [expressions.md](expressions.md)).
 - The compiler checks every template call: value types, membership in `values`, missing required
   parameters, and unknown parameter names. Each failure is a compile error with `file:line:col`.
-- A root parameter with no `default` must be filled in the queue form. TBD: what happens when
-  such a pipeline is started by a trigger.
+- A root parameter with no `default` must be filled in the queue form. A run that does not set
+  it, such as a triggered run, fails to compile with an error at the parameter's declaration.
 
 Template with `object` and `stepList` parameters:
 
@@ -575,7 +578,7 @@ List item keys:
 | Key | Type | Default | Notes |
 |---|---|---|---|
 | `name` | string | required with `value` | Variable name. Names that start with `secret` are rejected (see [variables.md](variables.md#secret-variables)). |
-| `value` | string | TBD | May use `${{ }}` (compile time) or be a whole `$[ ]` (runtime). |
+| `value` | string | `''` (empty) | May use `${{ }}` (compile time) or be a whole `$[ ]` (runtime). |
 | `readonly` | boolean | `false` | The variable cannot be overwritten later, for example by `task.setvariable`. |
 | `group` | string | — | Pulls in every variable of a library variable group. Values load at runtime. |
 | `template` | string | — | A variable template: `file.yml` or `file.yml@alias`. |
@@ -702,7 +705,7 @@ stages:
 
 | Key | Type | Default | Notes |
 |---|---|---|---|
-| `stage` | string | required | Stage name, unique in the pipeline. Allowed characters TBD. |
+| `stage` | string | required | Stage name, unique in the pipeline (compared without case). Letters, digits and `_`, not starting with a digit. |
 | `displayName` | string | `stage` | Label in the UI. |
 | `dependsOn` | string \| list | the previous stage | `[]` means no dependencies, so the stage starts in parallel with the first ones. |
 | `condition` | expression | `succeeded()` | See [expressions.md](expressions.md#default-condition-rules). |
@@ -785,7 +788,7 @@ jobs:
 
 | Key | Type | Default | Notes |
 |---|---|---|---|
-| `job` | string | required | Job name, unique in the stage. |
+| `job` | string | required | Job name, unique in the stage (compared without case). Letters, digits and `_`, not starting with a digit. |
 | `displayName` | string | `job` | Label in the UI. |
 | `dependsOn` | string \| list | none | Jobs in the same stage that must finish first. |
 | `condition` | expression | `succeeded()` | See [expressions.md](expressions.md#default-condition-rules). |
@@ -795,14 +798,14 @@ jobs:
 | `variables` | mapping \| list | — | Job-scope variables. |
 | `pool` | string \| mapping | stage, then root `pool` | See [pool](#pool). |
 | `strategy.matrix` | mapping | — | Named legs; each leg is a mapping of variables. One copy of the job per leg. |
-| `strategy.maxParallel` | number | TBD | Most legs running at the same time. |
+| `strategy.maxParallel` | number | all legs | Most legs running at the same time. The Plan writes the leg count when it is not set. |
 | `strategy.parallel` | number | — | Runs N identical copies (slots) of the job. |
 | `container` | string | — | **Post-v1.** Alias from `resources.containers`. All steps run inside it by default. Linux agents only. Inline container definitions TBD. |
 | `services` | mapping | — | **Post-v1.** `name: containerAlias`. Each service starts on the job network with `name` as its host name. |
 | `workspace.clean` | `outputs` \| `resources` \| `all` | — | What to delete before the job starts. See below. |
 | `steps` | list | required | See [steps](#steps). |
 | `templateContext` | mapping | — | Free-form data for `extends` templates. Details TBD. |
-| `uses` | any | — | Parsed and ignored (no effect). |
+| `uses` | any | — | Parsed and ignored, with one warning. |
 | `template` | string | — | Job template reference instead of an inline job. |
 | `parameters` | mapping | — | Parameters for `template`. |
 
@@ -832,8 +835,9 @@ jobs:
 ```
 
 Each leg's variables are job variables for that copy. The compiler checks the matrix shape (each
-leg is a mapping of scalar values). TBD: leg name rules, how other jobs reference one leg, and
-precedence between leg variables and job `variables`.
+leg is a mapping of scalar values). Leg names follow the job name rules: letters, digits and
+`_`, not starting with a digit. TBD: how other jobs reference one leg, and precedence between leg
+variables and job `variables`.
 
 ### Parallel slots
 
@@ -906,9 +910,9 @@ jobs:
 
 | Key | Type | Default | Notes |
 |---|---|---|---|
-| `deployment` | string | required | Job name, unique in the stage. |
+| `deployment` | string | required | Job name, unique in the stage. Same rules as `job`. |
 | `environment` | string \| mapping | required | See below. |
-| `strategy` | mapping | required (TBD) | `runOnce` or `rolling`. |
+| `strategy` | mapping | required | `runOnce` or `rolling`. |
 | `displayName`, `dependsOn`, `condition`, `continueOnError`, `timeoutInMinutes`, `cancelTimeoutInMinutes`, `variables`, `pool`, `container`, `services`, `workspace`, `templateContext`, `uses` | | | Same as in [jobs](#jobs). |
 | `steps` | — | — | Not allowed. Steps go in the strategy hooks. |
 | `strategy.matrix`, `strategy.parallel` | — | — | Not allowed on a deployment. |
@@ -955,7 +959,7 @@ environment:
 |---|---|---|---|
 | `strategy.runOnce` | mapping of hooks | — | All targets at once (the same as `rolling` with `maxParallel: 100%`). |
 | `strategy.rolling` | mapping of hooks | — | Targets in batches. |
-| `strategy.rolling.maxParallel` | number \| `"x%"` | TBD | Batch size. A percentage is `ceil(targets × x / 100)`. The result is clamped to 1..number of targets. |
+| `strategy.rolling.maxParallel` | number \| `"x%"` | `1` | Batch size. A percentage is `ceil(targets × x / 100)`. The result is clamped to 1..number of targets. |
 
 `canary` is rejected. Rolling halts on the first failed batch: `on.failure` runs on each failed
 target, later batches are marked `Skipped`, and the job fails. After all batches succeed,
@@ -1091,7 +1095,7 @@ execution path.
 | Key | Type | Default | Notes |
 |---|---|---|---|
 | `publish` | string | required | Folder or file to upload. Becomes the `targetPath` input. |
-| `artifact` | string | TBD | Artifact name. Publishing the same name twice in a run fails. |
+| `artifact` | string | required | Artifact name. Publishing the same name twice in a run fails. |
 
 ### download
 
@@ -1104,7 +1108,7 @@ execution path.
 | Key | Type | Default | Notes |
 |---|---|---|---|
 | `download` | `current` \| pipeline alias \| `none` | required | `current`: this run. Alias: the run of a [pipeline resource](#pipeline-resources). `none`: opt out of the deployment auto-download. |
-| `artifact` | string | TBD | Artifact to download. |
+| `artifact` | string | all artifacts | Artifact to download. Without it, every artifact of the run is downloaded. |
 | `patterns` | string | `**` | File patterns inside the artifact. |
 
 `current` downloads to `$(Pipeline.Workspace)/<artifact>`; a pipeline alias downloads to
@@ -1157,13 +1161,15 @@ Plugin tasks use the same syntax (see [plugin-sdk.md](plugin-sdk.md)).
 | `lfs` | — | — | Rejected. |
 
 Path rules: a job with one checkout puts it in `s/` (`Build.SourcesDirectory`). A job with
-several checkouts puts each in `s/<repoName>`. `path` overrides both.
+several checkouts puts each in `s/<repoName>`. `path` overrides both. Checkouts are counted by
+distinct repositories, so two checkouts of `self` still put it in `s/`.
 
 Agents fetch through the server's git proxy with a short-lived job token, and only the commit
 SHA pinned for the run (see [agents.md](agents.md)).
 
-Deployment jobs have an implicit `checkout: none`. TBD: whether a regular job with no `checkout`
-step checks out `self` implicitly.
+A regular job on an agent pool with no `checkout` step checks out `self` first. The Plan writes
+that step out. Deployment jobs and `pool: server` jobs have an implicit `checkout: none`.
+`checkout: none` in a regular job turns the implicit checkout off.
 
 ### Common step properties
 
@@ -1171,8 +1177,8 @@ Every step accepts these keys.
 
 | Key | Type | Default | Notes |
 |---|---|---|---|
-| `displayName` | string | generated (TBD) | Label in the log and timeline. |
-| `name` | string | — | Step identifier. Needed to read the step's output variables as `$(name.var)` or `outputs['name.var']`. Rules TBD. |
+| `displayName` | string | generated | Label in the log and timeline. See [Generated step names](#generated-step-names). |
+| `name` | string | — | Step identifier. Needed to read the step's output variables as `$(name.var)` or `outputs['name.var']`. Letters, digits and `_`, not starting with a digit; unique in the job (in each hook of a deployment). |
 | `condition` | expression | `succeeded()` | See [expressions.md](expressions.md#default-condition-rules). |
 | `continueOnError` | boolean | `false` | A failure gives `SucceededWithIssues` and the job goes on. |
 | `enabled` | boolean | `true` | `false` skips the step. |
@@ -1193,6 +1199,18 @@ Every step accepts these keys.
   env:
     API_TOKEN: $(ApiToken)
 ```
+
+### Generated step names
+
+A step with no `displayName` gets one in the Plan:
+
+| Step | Generated `displayName` |
+|---|---|
+| `script`, `bash`, `pwsh`, `powershell` | The first line of the script, cut at 60 characters with `...` added |
+| `publish` | `Publish <artifact>` |
+| `download` | `Download <artifact>`, or `Download all artifacts` without `artifact` |
+| `checkout` | `Checkout <repository>`, for example `Checkout self` |
+| `task` | The task reference as written, for example `FileCopy@1` |
 
 ### Script properties
 
@@ -1226,7 +1244,7 @@ app repositories thin: the shared logic lives in a central template repository.
 | Job template | an item of `jobs:` | `parameters` + `jobs` |
 | Step template | an item of `steps:` | `parameters` + `steps` |
 | Variable template | an item of list-form `variables:` | `parameters` + `variables` |
-| Extends template | root `extends:` | `parameters`, `variables`, and one of `stages` / `jobs` / `steps`. Other root keys in an extends template are TBD. |
+| Extends template | root `extends:` | `parameters`, `variables`, `pool`, `lockBehavior`, and one of `stages` / `jobs` / `steps`. Any other key is an error. |
 
 Stage template call:
 
@@ -1294,6 +1312,11 @@ extends:
 |---|---|---|---|
 | `template` | string | required | `path` or `path@alias`. |
 | `parameters` | mapping | — | Checked against the template's `parameters`. |
+
+A file with `extends` may hold only `name`, `trigger`, `pr`, `schedules`, `resources`,
+`parameters` and `appendCommitMessageToRunName` next to it; any other key is an error that says
+to move it into the template. `extends` is one level deep: an extends template cannot extend
+another template.
 
 An environment's `required_template` check can demand that a run extends a specific template at
 a specific ref (see [environments-and-approvals.md](environments-and-approvals.md)).
@@ -1381,13 +1404,29 @@ Functions and value rules for these directives are in [expressions.md](expressio
 
 | Limit | Value |
 |---|---|
-| Template files per run | 100 |
-| Nesting depth | 100 |
-| YAML size | 20 MB (TBD: total or per file) |
-| YAML anchor/alias expansion | capped; value TBD |
-| Expression length | capped; value TBD |
+| Template files per run | 100 distinct files |
+| Nesting depth | 100 levels of template inclusion |
+| YAML size | 20 MB across all files of a run |
+| YAML anchor/alias expansion | 10,000 nodes produced by aliases per run |
+| Expression length | 10,000 characters |
+| Expanded tree | 100,000 nodes after expansion |
+| Expanded text | 20 MB of scalar text across the expanded tree |
+| Expansion steps | 1,000,000 `each` iterations and `${{ }}` evaluations |
 
-Exceeding a limit is a compile error.
+Exceeding a limit is a compile error, and the compile stops there. The expanded text is counted
+as aliases, substitutions and expression results are produced. Functions spend a second 20 MB
+budget on all the text they read and build in one compile, intermediate strings included. A
+function such as `replace` or `format` that would build a string over what is left fails before
+it builds it.
+
+### YAML surface
+
+- One document per file. A second `---` document is an error.
+- Anchors and aliases are allowed, under the alias cap above.
+- Merge keys (`<<`) and explicit tags (`!!str`, `!custom`) are rejected.
+- Keys are text. A duplicate key in one mapping is an error.
+- A UTF-8 byte order mark is removed. A file that is not UTF-8 is an error.
+- A tab in indentation is reported with a hint to use spaces.
 
 ### Expansion order
 
@@ -1406,8 +1445,8 @@ Exceeding a limit is a compile error.
 
 ## Unsupported keys
 
-The compiler rejects these with a precise error at `file:line:col`. Nothing is silently ignored
-except `uses` on a job.
+The compiler rejects these with a precise error at `file:line:col`. Nothing is silently ignored:
+`uses` on a job is parsed and ignored with one warning.
 
 | Construct | Why |
 |---|---|
@@ -1420,13 +1459,20 @@ except `uses` on a job.
 | Unknown keys | Rejected with a did-you-mean suggestion. |
 | Unknown tasks or versions | Rejected with a did-you-mean suggestion. |
 
-Example diagnostics (wording illustrative, exact text TBD):
+Example diagnostics. Each has a severity (`error` or `warning`), a position and a message. An
+error inside a template names the line that included it.
 
 ```text
 pipeline.yml:14:7: unknown key 'dependOn' in job 'Release'; did you mean 'dependsOn'?
 pipeline.yml:22:9: unknown task 'CopyFile@1'; did you mean 'FileCopy@1'?
 pipeline.yml:5:3: 'pool.vmImage' is not supported: there are no hosted agents; use 'pool.name'
+pipeline.yml:9:5: warning: 'uses' is ignored
+steps/bad.yml:3:5: unknown key 'workingDir' in a 'script' step (included from pipeline.yml:3)
 ```
+
+A compile reports at most 100 diagnostics. Each distinct diagnostic is reported once, even when
+the template that holds it is included several times. The compiler's own test fixtures, in
+`internal/server/compiler/testdata/negative/`, pin the exact text of each error case.
 
 See also: [examples/dotnet-iis-app/pipeline.yml](../examples/dotnet-iis-app/pipeline.yml),
 [examples/docker-api-app/pipeline.yml](../examples/docker-api-app/pipeline.yml),

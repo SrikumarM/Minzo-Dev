@@ -163,13 +163,18 @@ The compiler rejects input that exceeds these limits, with a diagnostic:
 |---|---|
 | Template files per run | 100 |
 | Template nesting depth | 100 |
-| Total YAML size | 20 MB |
-| YAML alias expansion | capped (value TBD) |
-| Expression length | capped (value TBD) |
+| Total YAML size | 20 MB across all files of a run |
+| YAML alias expansion | 10,000 nodes produced by aliases per run |
+| Expression length | 10,000 characters |
+| Expanded tree | 100,000 nodes after expansion |
+| Expanded text | 20 MB of scalar text, counted while it is produced |
+| Expression functions | 20 MB of text read and built per compile |
+| Expansion steps | 1,000,000 `each` iterations and `${{ }}` evaluations |
 | Jobs per stage | 256 |
 | `PowerShellScript@1` inline `script` | 20000 characters |
 
-YAML anchors and aliases deeper than the limits are rejected while parsing.
+Alias expansion past its cap is rejected while parsing, at the alias that passed it. The other
+limits stop the compile as soon as they are passed, so an oversized pipeline is never fully built.
 
 ## Hardening checklist for operators
 
@@ -233,7 +238,6 @@ Report suspected vulnerabilities privately. Do **not** open a public issue.
 
 - **TBD:** security contact, `SECURITY.md`, disclosure timelines.
 - **TBD:** rotation procedure for `CI_MASTER_KEY` (re-encryption of stored secrets).
-- **TBD:** values of the alias-expansion and expression-length caps.
 - **TBD:** presigned URL lifetime.
 - **TBD:** the verification header name for `generic-git`, the delivery id source for `ms-git-repos` and `generic-git`, and the identifier of the `ms-git-repos` kind (O2).
 - **TBD:** secrets policy for pull requests from forks (`System.PullRequest.IsFork`).

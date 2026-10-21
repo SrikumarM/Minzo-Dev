@@ -91,7 +91,7 @@ Available in jobs that run on an agent. Not available in `pool: server` jobs.
 | `Build.ArtifactStagingDirectory` | `D:\ci\_work\7\a` | no | Staging folder `a/`, recreated for every run. Same as `Build.StagingDirectory`. |
 | `Build.StagingDirectory` | `D:\ci\_work\7\a` | no | Same folder as `Build.ArtifactStagingDirectory`. |
 | `Build.BinariesDirectory` | `D:\ci\_work\7\b` | no | Binaries folder `b/`. |
-| `Build.IsRedeploy` | `False` | yes | `True` when the run is a redeploy of an older run, else `False`. |
+| `Build.IsRedeploy` | `False` | yes | `True` when the run is a redeploy of an older run, else `False`. Always `False` at compile time, because a redeploy reuses the stored Plan; test it in a runtime condition. |
 | `Build.RedeployOfBuildId` | `1201` | no | Run id of the source run of a redeploy. Value in a normal run: TBD (expected empty). |
 
 #### Build.Reason values

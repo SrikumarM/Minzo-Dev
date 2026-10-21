@@ -1,0 +1,1 @@
+error pipeline.yml:5:7: duplicate key 'FOO' after template expansion

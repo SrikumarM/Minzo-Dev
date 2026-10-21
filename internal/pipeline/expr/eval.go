@@ -17,7 +17,8 @@ const (
 	Runtime
 )
 
-// DefaultMaxText is the longest string one evaluation may build: the expanded text cap.
+// DefaultMaxText is the most text the functions of one evaluation may read and build: the
+// expanded text cap.
 const DefaultMaxText = 20 << 20
 
 // MaxItems is the most elements split() may produce: the expanded tree cap.
@@ -30,8 +31,12 @@ type Env struct {
 	Names   func(name string) (Value, bool)
 	Status  StatusProvider
 	Counter CounterProvider
-	// MaxText caps the length of any string a function builds; 0 means DefaultMaxText.
+	// MaxText caps the text the functions of one evaluation may read and build, summed over
+	// every argument they take and every string they return; 0 means DefaultMaxText.
 	MaxText int
+	// Built is set by Eval to the text its functions read and built, so a caller can carry one
+	// budget across evaluations.
+	Built int
 }
 
 // Eval evaluates n. A missing name or property yields an undefined value. Every call is
@@ -44,7 +49,10 @@ func Eval(n Node, env *Env) (Value, error) {
 	if max == 0 {
 		max = DefaultMaxText
 	}
-	return (&evaluator{env: env, maxText: max}).eval(n)
+	ev := &evaluator{env: env, maxText: max}
+	v, err := ev.eval(n)
+	env.Built = max - ev.maxText
+	return v, err
 }
 
 // Check verifies function names, argument counts and the mode of every call in n without
@@ -167,7 +175,46 @@ func (ev *evaluator) call(c *Call) (Value, error) {
 			return Value{}, err
 		}
 	}
-	return fn.eager(ev, c, args)
+	// Reading spends the budget as building does, so an expression evaluated many times over a
+	// long value cannot scan text for free.
+	n := size(args, ev.maxText)
+	if n > ev.maxText {
+		return Value{}, errorf(c.At, "%s() would read more than the %d characters left under the expanded text limit", c.Name, ev.maxText)
+	}
+	ev.maxText -= n
+	v, err := fn.eager(ev, c, args)
+	if err == nil && v.kind == KindString {
+		ev.maxText = max(0, ev.maxText-len(v.s)) // every built string spends the budget
+	}
+	return v, err
+}
+
+// size measures the text in vs: one per value plus the length of every string and key. It
+// stops once the total passes limit, so measuring costs no more than the budget it checks.
+func size(vs []Value, limit int) int {
+	n := 0
+	for _, v := range vs {
+		if n > limit {
+			return n
+		}
+		n++
+		switch v.kind {
+		case KindString:
+			n += len(v.s)
+		case KindArray:
+			n += size(v.a, limit-n)
+		case KindObject:
+			if v.o == nil {
+				break
+			}
+			for i, k := range v.o.keys {
+				if n += len(k) + size(v.o.vals[i:i+1], limit-n-len(k)); n > limit {
+					return n
+				}
+			}
+		}
+	}
+	return n
 }
 
 func lookupFunction(c *Call, mode Mode) (*function, error) {

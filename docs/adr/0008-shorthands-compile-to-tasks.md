@@ -22,9 +22,9 @@ The compiler's normalize step rewrites shorthands to tasks:
 | Shorthand | Compiles to |
 |---|---|
 | `script` | `CommandLine@1` (bash on Linux, cmd on Windows) |
-| `bash` | `BashScript@1` |
-| `pwsh` | `PowerShellScript@1` with `pwsh: true` |
-| `powershell` | `PowerShellScript@1` (Windows PowerShell 5.1 on Windows, pwsh elsewhere) |
+| `bash` | `BashScript@1` with `targetType: inline` |
+| `pwsh` | `PowerShellScript@1` with `targetType: inline` and `pwsh: true` |
+| `powershell` | `PowerShellScript@1` with `targetType: inline` (Windows PowerShell 5.1 on Windows, pwsh elsewhere) |
 | `publish` + `artifact` | `ArtifactPublish@1` |
 | `download` + `artifact` + `patterns` | `ArtifactDownload@1` |
 | `template: steps.yml[@alias]` | expanded inline at compile time |

@@ -1,0 +1,212 @@
+{
+  "planVersion": 1,
+  "appendCommitMessageToRunName": true,
+  "lockBehavior": "sequential",
+  "parameters": [],
+  "resources": {
+    "self": {
+      "ref": "refs/heads/main",
+      "sha": "1111111111111111111111111111111111111111"
+    },
+    "repositories": [],
+    "pipelines": []
+  },
+  "variables": [],
+  "templatesUsed": [],
+  "stages": [
+    {
+      "name": "__default",
+      "displayName": "__default",
+      "dependsOn": [],
+      "condition": "succeeded()",
+      "lockBehavior": "sequential",
+      "trigger": "automatic",
+      "variables": [],
+      "jobs": [
+        {
+          "name": "Test",
+          "kind": "job",
+          "displayName": "Test",
+          "dependsOn": [],
+          "condition": "succeeded()",
+          "continueOnError": false,
+          "timeoutInMinutes": 60,
+          "cancelTimeoutInMinutes": 5,
+          "pool": {
+            "name": "$(poolName)",
+            "demands": [
+              "npm"
+            ]
+          },
+          "variables": [],
+          "strategy": {
+            "matrix": [
+              {
+                "name": "linux_unit",
+                "variables": [
+                  {
+                    "name": "poolName",
+                    "value": "linux-docker-builds"
+                  },
+                  {
+                    "name": "suite",
+                    "value": "unit"
+                  }
+                ]
+              },
+              {
+                "name": "linux_integration",
+                "variables": [
+                  {
+                    "name": "poolName",
+                    "value": "linux-docker-builds"
+                  },
+                  {
+                    "name": "suite",
+                    "value": "integration"
+                  }
+                ]
+              },
+              {
+                "name": "windows_unit",
+                "variables": [
+                  {
+                    "name": "poolName",
+                    "value": "windows-builds"
+                  },
+                  {
+                    "name": "suite",
+                    "value": "unit"
+                  }
+                ]
+              }
+            ],
+            "maxParallel": 2
+          },
+          "steps": [
+            {
+              "kind": "checkout",
+              "displayName": "Checkout self",
+              "condition": "succeeded()",
+              "continueOnError": false,
+              "enabled": true,
+              "timeoutInMinutes": 0,
+              "retryCountOnTaskFailure": 0,
+              "repository": "self"
+            },
+            {
+              "kind": "task",
+              "displayName": "Install & test ($(suite))",
+              "condition": "succeeded()",
+              "continueOnError": false,
+              "enabled": true,
+              "timeoutInMinutes": 0,
+              "retryCountOnTaskFailure": 0,
+              "task": "CommandLine",
+              "major": 1,
+              "version": "1.0.0",
+              "inputs": {
+                "script": "npm ci && npm run test:$(suite)"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Version",
+          "kind": "job",
+          "displayName": "Version",
+          "dependsOn": [
+            "Test"
+          ],
+          "condition": "succeeded()",
+          "continueOnError": false,
+          "timeoutInMinutes": 60,
+          "cancelTimeoutInMinutes": 5,
+          "pool": {
+            "name": "linux-docker-builds"
+          },
+          "variables": [],
+          "steps": [
+            {
+              "kind": "checkout",
+              "displayName": "Checkout self",
+              "condition": "succeeded()",
+              "continueOnError": false,
+              "enabled": true,
+              "timeoutInMinutes": 0,
+              "retryCountOnTaskFailure": 0,
+              "repository": "self"
+            },
+            {
+              "kind": "task",
+              "name": "calc",
+              "displayName": "Compute version",
+              "condition": "succeeded()",
+              "continueOnError": false,
+              "enabled": true,
+              "timeoutInMinutes": 0,
+              "retryCountOnTaskFailure": 0,
+              "task": "BashScript",
+              "major": 1,
+              "version": "1.0.0",
+              "inputs": {
+                "script": "echo \"##ci[task.setvariable variable=semver;isOutput=true]1.4.$(Build.BuildId)\"",
+                "targetType": "inline"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Release",
+          "kind": "job",
+          "displayName": "Release",
+          "dependsOn": [
+            "Test",
+            "Version"
+          ],
+          "condition": "and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))",
+          "continueOnError": false,
+          "timeoutInMinutes": 60,
+          "cancelTimeoutInMinutes": 5,
+          "pool": {
+            "name": "linux-docker-builds"
+          },
+          "variables": [
+            {
+              "name": "semver",
+              "value": "$[ dependencies.Version.outputs['calc.semver'] ]",
+              "runtime": true
+            }
+          ],
+          "steps": [
+            {
+              "kind": "checkout",
+              "displayName": "Checkout self",
+              "condition": "succeeded()",
+              "continueOnError": false,
+              "enabled": true,
+              "timeoutInMinutes": 0,
+              "retryCountOnTaskFailure": 0,
+              "repository": "self"
+            },
+            {
+              "kind": "task",
+              "displayName": "Release",
+              "condition": "succeeded()",
+              "continueOnError": false,
+              "enabled": true,
+              "timeoutInMinutes": 0,
+              "retryCountOnTaskFailure": 0,
+              "task": "CommandLine",
+              "major": 1,
+              "version": "1.0.0",
+              "inputs": {
+                "script": "echo \"Releasing $(semver)\""
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

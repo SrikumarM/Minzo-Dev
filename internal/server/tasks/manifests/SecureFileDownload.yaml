@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/SecureFileDownload.md. Keep the two in step.
+name: SecureFileDownload
+version: 1.0.0
+friendlyName: Download secure file
+description: Downloads a file from the secure-files library into the agent's temp folder and gives its path to later steps.
+category: Utility
+pools: [agent]
+inputs:
+  - name: secureFile
+    type: secureFile
+    required: true
+  - name: retryCount
+    type: string
+    default: '8'
+  - name: socketTimeout
+    type: string
+outputs:
+  - name: secureFilePath

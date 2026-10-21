@@ -1,0 +1,1 @@
+error pipeline.yml:3:16: '${{ }}' is not allowed in 'trigger': the server reads it before it has a trigger context

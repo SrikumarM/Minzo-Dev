@@ -300,7 +300,7 @@ The server removes the build stage anyway. The condition only documents intent.
 | `Build.RedeployOfBuildId` | empty | Source run id, for example `1180` |
 | `Build.SourceBranch`, `Build.SourceVersion` | This run's | Copied from the source run |
 
-`Build.IsRedeploy` is in the compile-time ("template-safe") set, so templates can branch on it. See [variables.md](variables.md) and [expressions.md](expressions.md).
+`Build.IsRedeploy` is in the compile-time ("template-safe") set, but at compile time it is always `False`: a redeploy reuses the stored Plan and does not compile again. Branch on it in a runtime condition, as in the example above. See [variables.md](variables.md) and [expressions.md](expressions.md).
 
 ## Before and after
 

@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/PipelineCache.md. Keep the two in step.
+name: PipelineCache
+version: 1.0.0
+friendlyName: Cache folder
+description: Restores a folder, such as a package cache, from object storage by key, and saves it under that key when there was no exact hit.
+category: Utility
+pools: [agent]
+inputs:
+  - name: key
+    type: string
+    required: true
+  - name: path
+    type: string
+    required: true
+  - name: cacheHitVar
+    type: string
+  - name: restoreKeys
+    type: multiLine

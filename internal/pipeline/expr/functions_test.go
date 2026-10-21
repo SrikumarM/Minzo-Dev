@@ -327,7 +327,7 @@ func TestExpandedTextCap(t *testing.T) {
 				t.Fatal(err)
 			}
 			_, err = Eval(n, &Env{Names: names, MaxText: 2500})
-			if err == nil || !strings.Contains(err.Error(), "expanded text limit is 2500") {
+			if err == nil || !strings.Contains(err.Error(), "left under the expanded text limit") {
 				t.Fatalf("got %v, want the expanded text limit error", err)
 			}
 		})
@@ -344,22 +344,37 @@ func TestExpandedTextCap(t *testing.T) {
 		}
 		return names(n)
 	}
-	for src, want := range map[string]string{
-		"split(commas, ',')":          "split() would make 100001 items; the limit is 100000",
-		"convertToJson(split(x, ''))": "expanded text limit is 1001",
-		"convertToJson(parameters)":   "unrecognized value 'parameters'",
+	// split reads 1,002 (x, '' and one per value) and convertToJson reads the 1,002 of the
+	// one-element array, which leaves 996 for its 1,002-character result.
+	for src, tt := range map[string]struct {
+		max  int
+		want string
+	}{
+		"split(commas, ',')":          {0, "split() would make 100001 items; the limit is 100000"},
+		"convertToJson(split(x, ''))": {3000, "convertToJson() would build more than the 996 characters left under the expanded text limit"},
+		"convertToJson(parameters)":   {1001, "unrecognized value 'parameters'"},
 	} {
 		n, err := Parse(src)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Eval(n, &Env{Names: both, MaxText: 1001}); err == nil || !strings.Contains(err.Error(), want) {
-			t.Errorf("%s: got %v, want %q", src, err, want)
+		if _, err := Eval(n, &Env{Names: both, MaxText: tt.max}); err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: got %v, want %q", src, err, tt.want)
 		}
 	}
-	// Two 1000-character elements and one separator land exactly on the cap.
-	n, _ = Parse("join('-', split(format('{0},{0}', x), ','))")
-	if v, err := Eval(n, &Env{Names: names, MaxText: 2001}); err != nil || len(v.StringValue()) != 2001 {
-		t.Fatalf("a join exactly at the cap must pass: %v", err)
+	// Every argument a function reads and every string it builds spend the budget: upper(x)
+	// reads 1,001 (x and one per value) and builds 1,000, so 2,001 passes and 2,000 fails.
+	n, _ = Parse("upper(x)")
+	env := &Env{Names: names, MaxText: 2001}
+	if v, err := Eval(n, env); err != nil || len(v.StringValue()) != 1000 || env.Built != 2001 {
+		t.Fatalf("upper exactly at the budget must pass: %v, built %d", err, env.Built)
+	}
+	if _, err := Eval(n, &Env{Names: names, MaxText: 2000}); err == nil || !strings.Contains(err.Error(), "upper() would build 1000 characters, more than the 999 left") {
+		t.Fatalf("got %v, want upper to pass the budget", err)
+	}
+	// A comparison that only reads still spends the budget.
+	n, _ = Parse("contains(x, 'b')")
+	if _, err := Eval(n, &Env{Names: names, MaxText: 1000}); err == nil || !strings.Contains(err.Error(), "contains() would read more than the 1000 characters left") {
+		t.Fatalf("got %v, want contains to pass the budget", err)
 	}
 }

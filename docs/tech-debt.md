@@ -42,7 +42,6 @@ Sorted by priority, highest first.
 | TD-09 | Logs stored in PostgreSQL (`log_lines`) | architecture | 4 | 3 | 3 | 21 | Estimated ~1.5 GB/day at target scale; table bloat, vacuum load and backup size grow with retention. Move to compressed chunks in object storage with an index in PostgreSQL. | H1 |
 | TD-10 | Session authentication only; no OIDC / SSO | architecture | 4 | 3 | 3 | 21 | A separate user store with local passwords; no central offboarding. OIDC provider support is planned as an add-on. | H1 |
 | TD-33 | No automated dependency license check | dependency | 2 | 2 | 1 | 20 | `make lint` runs `go vet` and `staticcheck` but not `go-licenses`, which the roadmap's static checks list. M1–M3 add one dependency (`go.yaml.in/yaml/v3`, MIT and Apache-2.0), checked by hand. Add the check when the server milestones add more dependencies, and `license-checker` with the SPA. | M4, M14 |
-| TD-34 | Expression evaluation has no total work budget | code | 2 | 2 | 1 | 20 | The expanded text cap applies to each string a function builds, not to one evaluation. A 10,000-character expression of nested `replace` calls can build about 50 strings near the 20 MB cap, about 1 GB of allocation and a second of CPU, before its result is checked. Many such expressions in one pipeline hold a compile for a long time. Give the template expander one budget for all text built during a compile. | M3 |
 | TD-05 | Bundled Node runtime must track a supported LTS line | dependency | 2 | 3 | 2 | 20 | Node plugins (post-v1) run on a bundled runtime. The design now names `node24` (LTS until April 2028) instead of node20 (end-of-life April 2026). Re-check the line when the plugin SDK is built, and every year after. | Post-v1 |
 | TD-11 | Approval notifications only in the UI inbox | architecture | 3 | 2 | 2 | 20 | Release Managers must watch the inbox; approvals expire unnoticed. Email or webhook notification is an optional add-on. | H1 |
 | TD-12 | Documentation written ahead of code (Phase A) | documentation | 3 | 3 | 3 | 18 | Every doc describes intended behaviour. Until code catches up, docs and implementation can drift. Each milestone updates the docs it touches; M15 reconciles the full set and removes the Phase A status line. | M1–M15, M15 |
@@ -50,9 +49,9 @@ Sorted by priority, highest first.
 | TD-14 | In-house migrations runner instead of a migration library | dependency | 2 | 2 | 2 | 16 | About 40 lines, forward-only. Two replicas running `migrate` at once need a lock; there is no down-migration. Revisit if migrations become complex. | M4 |
 | TD-15 | No multipart artifact upload; artifacts are limited to 5 GB | code | 2 | 2 | 2 | 16 | One presigned PUT per artifact. Large packages or images fail. Add presigned multipart upload. | H2 |
 | TD-16 | No agent self-update | infrastructure | 3 | 2 | 3 | 15 | Fleet upgrades are manual. Tasks with a higher `minimumAgentVersion` fail on old agents. | H1 |
-| TD-17 | `uses` job key is parsed and ignored | code | 1 | 2 | 1 | 15 | Authors may assume it has an effect. At least emit a compile warning. | M3 |
 | TD-32 | `scripts/dev.sh` does not mirror deletions | infrastructure | 1 | 2 | 1 | 15 | The script streams the tree into the Go container with `tar` and streams back only files the command created or changed, because Docker Desktop on the first development host does not share the repository drive. A file the command deletes (for example a stale expected Plan) stays on the host until removed by hand, and symlinks and empty directories are not copied back. Switch to a bind mount once every developer host shares the drive. | H1 |
 | TD-31 | `ms-git-repos`: pull requests from forks are not polled; pull request statuses have no iteration | code | 2 | 3 | 3 | 15 | Polling builds a pull request from its source branch, so a pull request from a fork gets no run from a poll. Whether the host exposes fetchable pull request refs is TBD. Pull request statuses are posted without an iteration, so a pass from an earlier push can complete a pull request whose new commits were never built, unless the policy resets on new changes. A late post for an older commit is dropped, but a pass already delivered stays until the new run's `pending` lands. Whether that reset applies to a status without an iteration is TBD. See [git-hosts.md](git-hosts.md#72-requiring-the-check). | M7, H1 |
+| TD-35 | Task inputs that are required only under a condition are not enforced | code | 2 | 1 | 2 | 12 | Task manifests record when an input is required (for example `targetType: filePath` needs `filePath`), but the compiler checks only inputs that are always required. A missing conditional input fails when the task runs, not at compile time. Enforce the conditions when the Tier 1 tasks are implemented. | M12 |
 | TD-18 | No git LFS | code | 2 | 2 | 3 | 12 | `checkout.lfs` is rejected at compile time; repos with LFS assets cannot build. The git proxy and externals would need LFS support. | H2 |
 | TD-19 | One job per agent | architecture | 3 | 1 | 3 | 12 | Build pools need one agent process per concurrent job. Multi-slot agents would need workspace isolation per slot. | H2 |
 | TD-20 | Uploaded but uncommitted artifacts leave orphan objects | infrastructure | 1 | 2 | 2 | 12 | A failed upload or a lost agent before `commit` leaves an object with no row. Add a sweep or a bucket lifecycle rule for objects with no row. | M9 |
@@ -73,7 +72,7 @@ Sorted by priority, highest first.
 
 | Milestone | Items |
 |---|---|
-| M3 | TD-17, TD-34 |
+| M3 | TD-17, TD-34 (both resolved) |
 | M4 | TD-14, TD-33 (Go dependencies) |
 | M5 | TD-01 |
 | M6 | TD-08, TD-21 (`poll` and `both` modes catch up, [ADR 0010](adr/0010-poll-git-hosts-for-triggers.md)) |
@@ -81,7 +80,7 @@ Sorted by priority, highest first.
 | M8 | TD-03 (agent side) |
 | M9 | TD-04, TD-20 |
 | M11 | TD-03 (server side) |
-| M12 | TD-05, TD-13 (unit-level Windows tests) |
+| M12 | TD-05, TD-13 (unit-level Windows tests), TD-35 |
 | M1–M15 | TD-12 (each milestone updates its docs; M15 reconciles) |
 
 ### Phase H1: first post-v1 hardening release
@@ -107,6 +106,8 @@ metrics added in TD-02.
 | ID | Item | Resolved | Change |
 |---|---|---|---|
 | TD-06 | `go.mod` targets Go 1.23 | 2026-10-21 | M1 commit: `go.mod` targets Go 1.27, the release in the `golang:1.27` toolchain image. |
+| TD-17 | `uses` job key is parsed and ignored | 2026-10-21 | M3 commit: `uses` on a job or the root still has no effect, but the compiler reports one warning at the key. |
+| TD-34 | Expression evaluation has no total work budget | 2026-10-21 | M3 commit: functions spend one 20 MB budget per compile on every argument they read and every string they build, intermediate ones included, and the expander stops after 1,000,000 `each` iterations and `${{ }}` evaluations. Nested `replace` calls and long scans repeated in a loop stop before they run away. |
 
 ## Rules
 

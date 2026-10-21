@@ -158,12 +158,10 @@ func textMap(f func(string) string) func(*evaluator, *Call, []Value) (Value, err
 	}
 }
 
-// checkText fails when a function is about to build a string longer than the cap.
-// shortcut: the cap is per string, not per evaluation; add a compile-wide budget in the
-// template expander (TD-34).
+// checkText fails when a function is about to build a string longer than the text budget left.
 func (ev *evaluator) checkText(c *Call, n int) error {
 	if n > ev.maxText {
-		return errorf(c.At, "%s() would build %d characters; the expanded text limit is %d", c.Name, n, ev.maxText)
+		return errorf(c.At, "%s() would build %d characters, more than the %d left under the expanded text limit", c.Name, n, ev.maxText)
 	}
 	return nil
 }
@@ -341,7 +339,7 @@ func fnCoalesce(_ *evaluator, _ *Call, a []Value) (Value, error) {
 func fnConvertToJSON(ev *evaluator, c *Call, a []Value) (Value, error) {
 	var b bytes.Buffer
 	if !writeJSON(&b, a[0], ev.maxText) {
-		return Value{}, errorf(c.At, "%s() would build over %d characters; the expanded text limit is %d", c.Name, ev.maxText, ev.maxText)
+		return Value{}, errorf(c.At, "%s() would build more than the %d characters left under the expanded text limit", c.Name, ev.maxText)
 	}
 	return String(b.String()), nil
 }

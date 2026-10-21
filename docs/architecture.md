@@ -420,3 +420,4 @@ is in [git-hosts.md](git-hosts.md#10-metrics-and-alerts).
 | [0008](adr/0008-shorthands-compile-to-tasks.md) | All YAML shorthands compile to tasks |
 | [0009](adr/0009-report-run-status-to-git-hosts.md) | The server reports run status to git hosts through an outbox |
 | [0010](adr/0010-poll-git-hosts-for-triggers.md) | Poll git hosts for triggers when webhooks cannot reach the server |
+| [0011](adr/0011-plan-format.md) | The Plan is versioned JSON with every default written out |

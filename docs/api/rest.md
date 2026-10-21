@@ -62,7 +62,9 @@ Every error has the same body:
 | 422 | `unprocessable` | The request is valid JSON but cannot be processed: pipeline compile errors, invalid check config |
 | 429 | `rate_limited` | Login rate limit (5 per minute per user and per IP) |
 
-A compile error carries a `diagnostics` array. Each entry has `file`, `line`, `col` and `message`:
+A compile error carries a `diagnostics` array. Each entry has `severity` (`error` or `warning`),
+`file`, `line`, `col` and `message`. Warnings never fail a compile; they are returned with the
+errors when a compile fails:
 
 ```json
 {
@@ -70,10 +72,12 @@ A compile error carries a `diagnostics` array. Each entry has `file`, `line`, `c
     "code": "unprocessable",
     "message": "pipeline did not compile",
     "diagnostics": [
-      {"file": "pipeline.yml", "line": 14, "col": 5,
-       "message": "pool.vmImage is not supported: there are no hosted agents"},
-      {"file": "stages/deploy-iis.yml@templates", "line": 31, "col": 24,
-       "message": "parameter 'maxParallel': value '30%' is not one of '1', '2', '25%', '50%'"}
+      {"severity": "error", "file": "pipeline.yml", "line": 14, "col": 5,
+       "message": "'pool.vmImage' is not supported: there are no hosted agents; use 'pool.name'"},
+      {"severity": "error", "file": "stages/caller.yml@templates", "line": 4, "col": 20,
+       "message": "parameter 'maxParallel' must be one of '1', '2', '25%', '50%', not '30%'"},
+      {"severity": "warning", "file": "pipeline.yml", "line": 9, "col": 5,
+       "message": "'uses' is ignored"}
     ]
   }
 }

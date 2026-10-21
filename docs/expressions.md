@@ -24,7 +24,7 @@ accept expressions are listed in [yaml-reference.md](yaml-reference.md).
 
 | Syntax | When evaluated | Where usable | Undefined value |
 |---|---|---|---|
-| `${{ <expr> }}` | Compile time, on the server, while templates expand. | Keys or values inside `stages`, `jobs`, `steps`, `variables`, `resources.containers`, and in `resources.repositories[].ref`. Also in template-call `parameters`, including `extends.parameters`. Other root keys: TBD. | `''` |
+| `${{ <expr> }}` | Compile time, on the server, while templates expand. | Keys or values inside `stages`, `jobs`, `steps`, `variables`, `resources.containers`, and in `resources.repositories[].ref`. Also in template-call `parameters`, including `extends.parameters`, and in root `pool`, `lockBehavior` and `appendCommitMessageToRunName`. An error in `trigger`, `pr`, `schedules`, `name` and `resources.pipelines`, which the server reads before it has a trigger context. | `''` |
 | `$[ <expr> ]` | Runtime, on the server, when the stage or job is about to start. | The **whole** value of a variable. `condition` values are runtime expressions as well and are written without the wrapper. | `''` |
 | `$(name)` | Runtime, on the agent, just before each step. | A macro inside step inputs: task inputs, inline script text, `env` values. Also pool names fed by matrix variables. | Left literal |
 
@@ -410,19 +410,24 @@ jobs:
   `System.*`
 
 Everything else is undefined at compile time and evaluates to `''`: agent variables, environment
-variables, outputs, `dependencies`, `counter()`, secrets, and variable-group values (TBD:
-confirm group values). The compile-time column in [variables.md](variables.md) marks each
+variables, outputs, `dependencies`, `counter()`, secrets, and variable-group values. The
+compile-time column in [variables.md](variables.md) marks each
 predefined variable.
 
 ```yaml
 steps:
   - ${{ if eq(variables['Build.Reason'], 'PullRequest') }}:
     - script: ./lint-changed-files.sh
-  - ${{ if eq(variables['Build.IsRedeploy'], 'True') }}:
-    - script: echo "Redeploy of $(Build.RedeployOfBuildId)"
+  - script: echo "Redeploy of $(Build.RedeployOfBuildId)"
+    condition: eq(variables['Build.IsRedeploy'], 'True')
 ```
 
-TBD: what `${{ variables.x }}` returns when `x` is defined with a `$[ ]` value.
+`Build.IsRedeploy` is always `False` at compile time, because a redeploy reuses the stored Plan
+and does not compile again. Branch on it in a runtime condition, as the second step does.
+
+`${{ variables.x }}` returns `''` when `x` is defined with a `$[ ]` value, because that value
+exists only at runtime. A variable defined later in the file, or in a variable group, also reads
+as `''`.
 
 ## counter()
 

@@ -1,0 +1,1 @@
+error pipeline.yml:3:3: variable 'Build.SourceBranch' uses the reserved prefix 'Build.'; predefined variables cannot be set in YAML

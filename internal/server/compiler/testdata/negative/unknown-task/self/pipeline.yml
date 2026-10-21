@@ -1,0 +1,5 @@
+pool: linux-docker-builds
+steps:
+  - task: CopyFile@1
+    inputs:
+      SourceFolder: src

@@ -1,0 +1,1 @@
+error pipeline.yml:6:35: alias '*c' passes the limit of 10000 nodes made by aliases in one run
