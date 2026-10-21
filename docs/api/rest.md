@@ -719,3 +719,4 @@ A delivery id seen in the last 10 minutes is acknowledged and ignored. See [../s
 - **TBD:** whether `branch` in the queue body takes `main` as well as `refs/heads/main`.
 - **TBD:** a generic `500` error code.
 - **TBD:** read-permission names per area (`pipelines.read`, `runs.read`, … as shown). The matrix defines `*.read` for every role.
+- **TBD:** the endpoints and fields the web UI needs (A1–A13), listed in [../web-ui.md](../web-ui.md#16-api-additions-this-ui-needs).

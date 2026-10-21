@@ -206,6 +206,7 @@ Component-level detail is in [docs/architecture.md](docs/architecture.md).
 | [docs/rbac.md](docs/rbac.md) | Roles and permissions |
 | [docs/configuration.md](docs/configuration.md) | Server environment variables, agent flags, file locations, TLS |
 | [docs/runbooks/](docs/runbooks/) | Operational runbooks |
+| [docs/web-ui.md](docs/web-ui.md) | Web UI screens, the Dashboard, and the API each screen calls |
 | [docs/api/rest.md](docs/api/rest.md) | REST API used by the UI and scripts |
 | [docs/api/agent-protocol.md](docs/api/agent-protocol.md) | Agent ⇄ server protocol (`/api/agent/v1`) |
 | [docs/plugin-sdk.md](docs/plugin-sdk.md) | Writing task plugins (`task.yaml`, Node and PowerShell SDKs) |

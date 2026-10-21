@@ -187,8 +187,10 @@ Container jobs were deferred on 2026-10-21. See [Post-v1](#post-v1-deferred-2026
 ### M14: Web UI (React SPA)
 
 1. Apply the brand kit and the front-end design guidelines before writing any markup.
-2. Screens:
+2. Screens (specified in [web-ui.md](web-ui.md)):
    - Login
+   - **Dashboard** (home): failing pipelines, pending approvals, what is deployed where, agents
+     and recent runs
    - Pipelines (and queue run with the runtime-parameters form)
    - Run: stage graph, per-target dispatch grid by batch, live SSE logs, artifacts,
      **Redeploy**
@@ -278,7 +280,9 @@ WebAdministration module when IIS is not installed.
 ### UI checks
 
 Browser tests cover login, the approvals inbox, live logs, redeploy, and the agent list showing
-an agent going offline.
+an agent going offline. On the Dashboard they cover a failed run listed under failing pipelines,
+a pending approval approved from its panel, and the deployed-where grid after a successful deploy
+and after a halted rolling deploy (shown as mixed).
 
 ## Open items
 

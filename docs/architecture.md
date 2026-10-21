@@ -40,7 +40,7 @@ item O6), cloud-vendor tasks. See [tech-debt.md](tech-debt.md) for the deliberat
 | FR8 | Publish and download immutable artifacts; redeploy a historic run without building or checking out app source. | [artifacts-and-redeploy.md](artifacts-and-redeploy.md) |
 | FR9 | Store secrets encrypted; mask them in logs on the agent and again on the server. | [security.md](security.md) |
 | FR10 | Native task catalogue plus plugin tasks (Node, PowerShell, native process). | [tasks/README.md](tasks/README.md), [plugin-sdk.md](plugin-sdk.md) |
-| FR11 | Web UI with live logs, approvals inbox, environments, agents and admin screens. | [roadmap.md](roadmap.md) (M14) |
+| FR11 | Web UI with a dashboard, live logs, approvals inbox, environments, agents and admin screens. | [web-ui.md](web-ui.md), [roadmap.md](roadmap.md) (M14) |
 
 ## 3. Non-functional requirements and assumptions
 
