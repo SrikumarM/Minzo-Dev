@@ -48,7 +48,7 @@ Each connection has a `triggerMode` ([api/rest.md](api/rest.md#apiconnections)).
 Rules:
 
 - In `poll` mode, `POST /api/hooks/{connectionId}` rejects every delivery for that connection with `401 unauthorized`. No host webhook should exist for it.
-- A connection without a webhook secret never accepts a delivery, in any mode. `webhook` and `both` need `webhookSecret`. The API rejects such a connection without one (`400 validation_failed`).
+- A connection without a webhook secret never accepts a delivery, in any mode. `webhook` and `both` need `webhookSecret`. The API rejects such a connection without one (`400 bad_request`).
 - In `webhook` mode a delivery that never arrives is lost, unless the host redelivers it or a user queues the run by hand. This is [TD-21](tech-debt.md#register). `both` mode closes the gap.
 - A run started from a poll is the same as one started from a webhook: same filters, same `Build.Reason`, same variables. The only differences are latency and batching ([section 3.4](#34-polling-compared-with-webhooks)).
 
@@ -165,12 +165,12 @@ The webhook receiver and the poller share one table, `trigger_events`. Each inse
 
 ### 5.1 What is reported
 
-For each run on a `github`, `gitlab` or `ms-git-repos` connection with `reportStatus` on, the server posts the run's state to the host. `reportStatus` is on by default and can be switched off per connection with `connections.manage`. `generic-git` never reports; setting `reportStatus` on it returns `400 validation_failed`.
+For each run on a `github`, `gitlab` or `ms-git-repos` connection with `reportStatus` on, the server posts the run's state to the host. `reportStatus` is on by default and can be switched off per connection with `connections.manage`. `generic-git` never reports; setting `reportStatus` on it returns `400 bad_request`.
 
 | Item | Rule |
 |---|---|
 | Check name | `ci/<statusName>`. `statusName` is a pipeline field. It defaults to the pipeline name at creation and is editable with `pipelines.manage`. Renaming the pipeline does not change it |
-| Uniqueness | `statusName` is unique among the pipelines that report to the same host repository. A create or edit that collides returns `409 conflict`, so two pipelines never write one required check |
+| Uniqueness | `statusName` is unique among the pipelines that build the same host repository (same host URL and repository path), through any connection and whether or not that connection reports. A create or edit that collides returns `409 conflict`, so two pipelines never write one required check, even after reporting is switched on later |
 | Commit | A pull request run reports on the pull request's head commit, `System.PullRequest.SourceCommitId` ([variables.md](variables.md)). Every other run reports on the commit it built, `Build.SourceVersion` |
 | Repository | The pipeline's own repository only. Repository resources get no status |
 | Link | `<CI_PUBLIC_URL>/runs/{id}`, the run page ([web-ui.md](web-ui.md#6-run)) |
@@ -230,7 +230,7 @@ Several runs of one pipeline can build the same commit: a push run and a pull re
 
 Coalescing keeps posts far under GitHub's limit of 1,000 statuses per commit and context.
 
-A failed delivery shows in the run's `gitStatus` and the connection's `statusState` ([api/rest.md](api/rest.md#apiconnections)) and on the run page ([web-ui.md](web-ui.md#6-run)).
+A failed delivery shows in the run's `gitStatus` ([api/rest.md](api/rest.md#get-apirunsid)), the connection's `statusState` ([api/rest.md](api/rest.md#apiconnections)) and on the run page ([web-ui.md](web-ui.md#6-run)).
 
 ### 5.5 Switching reporting off
 
@@ -253,7 +253,7 @@ GitLab's `skipped` is not used for the neutral pass. With "Pipelines must succee
 |---|---|---|
 | `github` | `POST /repos/{owner}/{repo}/statuses/{sha}` with `state`, `target_url`, `description`, `context` | `context` = `ci/<statusName>`. At most 1,000 statuses per commit and context. Length limits of `description` and `context`: **TBD** |
 | `gitlab` | `POST /projects/:id/statuses/:sha` with `state`, `name`, `target_url`, `description`, `ref` | `name` = `ci/<statusName>`. `ref` = the source branch. `name`, `target_url`, `description` and `ref` are at most 255 characters each. Each post creates or updates an external pipeline, which "Pipelines must succeed" counts |
-| `ms-git-repos` | Pull request runs: `POST …/pullRequests/{id}/statuses` **and** `POST …/commits/{sha}/statuses`. Other runs: the commit only. `api-version=7.1` | `context` = `{"genre": "ci", "name": "<statusName>"}`, so the policy reads it as `ci/<statusName>`. The merge policy reads pull request statuses; whether a commit status alone satisfies it: **TBD**. Pull request statuses are posted without an iteration ([TD-27](tech-debt.md#register)) |
+| `ms-git-repos` | Pull request runs: `POST …/pullRequests/{id}/statuses` **and** `POST …/commits/{sha}/statuses`. Other runs: the commit only. `api-version=7.1` | `context` = `{"genre": "ci", "name": "<statusName>"}`, so the policy reads it as `ci/<statusName>`. The merge policy reads pull request statuses; whether a commit status alone satisfies it: **TBD**. Pull request statuses are posted without an iteration ([TD-31](tech-debt.md#register)) |
 
 ## 7. Host setup
 
@@ -282,7 +282,12 @@ Run the pipeline once first, so the host has seen the check name.
 | `gitlab` | Settings, Merge requests: turn on "Pipelines must succeed". GitLab does not select by name: every status on the head commit must pass |
 | `ms-git-repos` | Branch policies, Status checks, add a policy for `ci/<statusName>` (genre/name). Set: Required; Policy applicability "Apply by default", so a pull request cannot complete before a status arrives; Reset conditions "Reset status whenever there are new changes"; Authorized account = the connection's account, so no other account can satisfy the policy |
 
-Without "Reset status whenever there are new changes", a pass from an earlier push can complete a pull request whose new commits were never built. Whether the reset applies to a status posted without an iteration: **TBD** ([TD-27](tech-debt.md#register)).
+Without "Reset status whenever there are new changes", a pass from an earlier push can complete a pull request whose new commits were never built. Whether the reset applies to a status posted without an iteration: **TBD** ([TD-31](tech-debt.md#register)).
+
+Two limits apply on every host:
+
+- On GitHub and GitLab, any account with status write access on the repository can post a status with the same name. Only `ms-git-repos` can restrict who posts (Authorized account). On GitHub, tying a check to one poster needs check runs from an app ([TD-29](tech-debt.md#register)). Keep status write access to the connection's account and the repository's maintainers.
+- A pull request can change the pipeline YAML that checks it, for example to skip its tests. Require code-owner review on the pipeline files (`pipeline.yml` and local templates) on the host.
 
 ## 8. Reaching the server through a DMZ proxy
 
@@ -350,11 +355,11 @@ Run the connection in `webhook` mode, or in `both` mode to also catch deliveries
 - **TBD:** GitHub length limits for status `description` and `context`.
 - **TBD:** conditional requests (ETag) on the GitLab REST API.
 - **TBD:** whether an `ms-git-repos` commit status alone satisfies its merge policy (the design posts both statuses).
-- **TBD:** whether `ms-git-repos` exposes fetchable pull request refs. Until then, polling builds from the source branch, and pull requests from forks are skipped ([TD-27](tech-debt.md#register)).
+- **TBD:** whether `ms-git-repos` exposes fetchable pull request refs. Until then, polling builds from the source branch, and pull requests from forks are skipped ([TD-31](tech-debt.md#register)).
 - **TBD:** whether GitLab needs the Maintainer role to post statuses on protected branches.
 - **TBD:** the source address ranges of the `ms-git-repos` cloud host.
 - **TBD:** paging of the pull request list for repositories with more than 100 open pull requests.
 - **TBD:** host rate limits on git protocol traffic.
 - **TBD:** whether a pull request run builds the head commit or a merge result. Statuses always go on the head commit.
 - **TBD:** whether closing a pull request cancels its running run.
-- Tracked in [tech-debt.md](tech-debt.md#register): TD-21 (webhook-mode catch-up), TD-26 (`generic-git` reports no status), TD-27 (`ms-git-repos` fork pull requests and iteration statuses), TD-28 (polling latency and batching), TD-29 (no GitHub check runs).
+- Tracked in [tech-debt.md](tech-debt.md#register): TD-21 (webhook-mode catch-up), TD-28 (polling latency and batching), TD-29 (no GitHub check runs), TD-30 (`generic-git` reports no status), TD-31 (`ms-git-repos` fork pull requests and iteration statuses).
