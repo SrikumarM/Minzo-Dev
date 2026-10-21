@@ -48,10 +48,10 @@ ADRs: [adr/](adr/).
 | Artifact replaced after build | Insert-only rows with a trigger. sha256 verified on every download. Bucket versioning and object lock recommended |
 | Unsafe XML transform | `ConfigTransform@1` rejects `xdt:Import` unless `CI_ALLOW_UNSAFE_XDT=true` |
 | Job code runs on targets | Anyone who can change the YAML that deploys to an environment can run code on its targets. `branch_control` and `required_template` limit which YAML may deploy; `approval` adds a human |
-| Git host token over-scoped | Each connection token has only the scopes in [git-hosts.md](git-hosts.md#71-tokens): read, plus commit-status write when `reportStatus` is on. Tokens are limited to the connected repositories. Classic GitHub `repo` tokens and personal GitLab `api` tokens are not recommended. The polling and status connection stays on the server. Pipeline steps that call the host use a separate connection, because a job receives every connection its steps reference |
+| Git host token over-scoped | Each connection token has only the scopes in [git-hosts.md](git-hosts.md#71-tokens): read, plus commit-status write when `reportStatus` is on. Tokens are limited to the connected repositories. Classic GitHub `repo` tokens and personal GitLab `api` tokens are not recommended. The compiler rejects a step that references a connection with `reportStatus` on or `triggerMode` `poll` or `both`, so that token never reaches a job, even from YAML a pull request author edited. Pipeline steps that call the host use a separate connection |
 | Secret leaks through a status description | Status descriptions come from fixed templates ([git-hosts.md](git-hosts.md#51-what-is-reported)). They never contain variable values, parameters or log text |
 | Webhook path exposed through a DMZ | The proxy publishes only `POST /api/hooks/`, allows only the host's source addresses, caps the body, forwards over TLS and logs no headers ([git-hosts.md](git-hosts.md#8-reaching-the-server-through-a-dmz-proxy)). The server still verifies every delivery. Where no inbound path is allowed, use `poll` mode: it rejects every delivery |
-| Required check forged or bypassed | `statusName` is unique per host repository, so two pipelines never write one check. A pull request run outranks other runs on its commit ([git-hosts.md](git-hosts.md#53-one-status-when-several-runs-share-a-commit)). Pull request path filters use the whole pull request diff, so a later push to an excluded path cannot turn a failed check green ([git-hosts.md](git-hosts.md#34-polling-compared-with-webhooks)). An expired approval in a pull request run reports failure ([git-hosts.md](git-hosts.md#52-when-statuses-are-posted)). On `ms-git-repos`, the policy's Authorized account is the connection's account, and the status resets on new changes ([git-hosts.md](git-hosts.md#72-requiring-the-check)) |
+| Required check forged or bypassed | `statusName` is unique per host repository, so two pipelines never write one check. Pull request results outrank other runs on their head commit, and when several pull requests share it the worst result is posted ([git-hosts.md](git-hosts.md#53-one-status-when-several-runs-share-a-commit)). On `ms-git-repos`, a pull request status is posted only while its commit is the pull request's head ([git-hosts.md](git-hosts.md#54-delivery-through-an-outbox)). Pull request path filters use the whole pull request diff, so a later push to an excluded path cannot turn a failed check green ([git-hosts.md](git-hosts.md#34-polling-compared-with-webhooks)). An expired approval in a pull request run reports failure ([git-hosts.md](git-hosts.md#52-when-statuses-are-posted)). On `ms-git-repos`, the policy's Authorized account is the connection's account and the policy resets on new changes; whether the reset applies to a status without an iteration is TBD ([TD-31](tech-debt.md#register)). Limits: on GitHub and GitLab, any account with status write access can post the same check name, and a pull request can change the YAML that checks it ([git-hosts.md](git-hosts.md#72-requiring-the-check)) |
 
 ## Secret handling end to end
 
@@ -75,7 +75,7 @@ flowchart LR
 
 ### 2. Delivery to the job
 
-- A JobMessage carries only the secrets its job references: variable groups linked to the pipeline, plus the connections its steps use.
+- A JobMessage carries only the secrets its job references: variable groups linked to the pipeline, plus the connections its steps use. A connection that reports status or polls is never one of them ([git-hosts.md](git-hosts.md#71-tokens)).
 - Secrets are never written to the plan, the timeline or the audit log.
 - Secure files (`SecureFileDownload@1`) go to the agent temp folder and are deleted at job end.
 
@@ -149,7 +149,7 @@ A job token covers one dispatch, the SHAs pinned in its run, and its artifacts. 
 - **Replay window.** Delivery ids are cached for 10 minutes. A repeated id inside that window is acknowledged and ignored.
 - A failed verification returns `401 unauthorized` and creates no run.
 - Use a different, random secret per connection.
-- A connection without a webhook secret never accepts a delivery. `webhook` and `both` modes require a secret.
+- A connection without a webhook secret never accepts a delivery.
 - In `poll` mode, the endpoint rejects every delivery for that connection with `401 unauthorized` ([git-hosts.md](git-hosts.md#2-trigger-modes)).
 - **DMZ.** When the git host cannot reach the server, publish only this path through a DMZ reverse proxy ([git-hosts.md](git-hosts.md#8-reaching-the-server-through-a-dmz-proxy)). The proxy's address allowlist is a second layer. The server still verifies every delivery.
 
@@ -214,8 +214,8 @@ YAML anchors and aliases deeper than the limits are rejected while parsing.
 
 - [ ] A unique random webhook secret per connection.
 - [ ] Git host tokens with only the scopes in [git-hosts.md](git-hosts.md#71-tokens): read, plus commit-status write when `reportStatus` is on.
-- [ ] A separate connection for pipeline steps that call the git host. The polling and status connection stays on the server.
-- [ ] A DMZ proxy, if used, publishes only `POST /api/hooks/` and allows only the host's source addresses ([git-hosts.md](git-hosts.md#8-reaching-the-server-through-a-dmz-proxy)).
+- [ ] A separate connection for pipeline steps that call the git host. The compiler rejects steps that reference the polling and status connection.
+- [ ] A DMZ proxy, if used, publishes only `POST /api/hooks/`, allows only the host's source addresses and verifies the server's certificate ([git-hosts.md](git-hosts.md#8-reaching-the-server-through-a-dmz-proxy)).
 
 **Monitoring**
 
@@ -242,4 +242,5 @@ Report suspected vulnerabilities privately. Do **not** open a public issue.
 - **TBD:** the service account the agent runs as.
 - **TBD:** whether GitLab needs the Maintainer role to post statuses on protected branches. Developers reportedly get `403` ([git-hosts.md](git-hosts.md#11-open-items)).
 - **TBD:** the source address ranges of the `ms-git-repos` cloud host, for the DMZ allowlist ([git-hosts.md](git-hosts.md#11-open-items)).
+- **TBD:** whether the `ms-git-repos` policy reset applies to a pull request status posted without an iteration ([TD-31](tech-debt.md#register)).
 - Tracked in [tech-debt.md](tech-debt.md): TD-03 (masking gaps for partial or transformed secrets and `##ci` command payloads), TD-07 (master key from an environment variable, no KMS or rotation), TD-05 (bundled node24 past end-of-life).

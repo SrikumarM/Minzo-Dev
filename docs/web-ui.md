@@ -423,11 +423,11 @@ Git kinds (`github`, `gitlab`, `ms-git-repos`, `generic-git`) add these fields (
 |---|---|---|
 | `triggerMode` | Always | `webhook` (default), `poll` or `both`. Hint: "Use `poll` only when the git host cannot reach this server." ([git-hosts.md](git-hosts.md#2-trigger-modes)) |
 | `pollIntervalSeconds` | `triggerMode` is `poll` or `both` | Default 60, minimum 30 ([git-hosts.md](git-hosts.md#35-interval-and-rate-limits)). |
-| Webhook secret | `triggerMode` is `webhook` or `both` | Required in those modes. |
+| Webhook secret | `triggerMode` is `webhook` or `both` | Without it the connection accepts no delivery, so the form warns when it is empty. |
 | `reportStatus` | Kind is not `generic-git` | On by default. Hidden for `generic-git`, which has no status API. Switching it off shows a hint: "Remove the check from branch protection, or pending checks block merges." ([git-hosts.md](git-hosts.md#55-switching-reporting-off)) |
 
 - **Webhook URL** shows only when `triggerMode` is `webhook` or `both`. In `poll` mode the host must have no webhook for the connection.
-- **Switching to `poll` or `both`** shows: "The first poll records the current branches and pull requests and starts no runs." ([git-hosts.md](git-hosts.md#33-baseline-on-the-first-poll))
+- **Switching from `webhook` to `poll` or `both`** shows: "The first poll records the current branches and pull requests and starts no runs." Switching to `poll` also shows: "Pushes before the first poll are not built. Switch to `both` first." ([git-hosts.md](git-hosts.md#33-baseline-on-the-first-poll))
 - **Poll health** comes from `pollState`: the last poll, and its error when it failed.
 - **Status health** comes from `statusState`: the last delivery, and its error when the host rejected a post.
 - A row with a poll or status error shows the error with a warning label. [git-hosts.md](git-hosts.md#9-failure-modes) lists the causes and fixes.

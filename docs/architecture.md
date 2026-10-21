@@ -263,8 +263,8 @@ sequenceDiagram
 | Plan JSON, pinned resources, parameters, outputs | PostgreSQL `jsonb` on the run | The stored Plan is the input for a redeploy. |
 | Timeline and log lines | PostgreSQL (`timeline`, `log_lines`) | Simple to query and stream. Moves to object storage at scale ([tech-debt.md](tech-debt.md)). |
 | Secret variables, connection auth | PostgreSQL `bytea`, AES-256-GCM | Master key from `CI_MASTER_KEY`. |
-| Trigger events (`trigger_events`) | PostgreSQL | One dedup key shared by the webhook receiver and the poller ([git-hosts.md](git-hosts.md#4-deduplication)). |
-| Last seen refs and pull requests (`repo_refs`) | PostgreSQL | A poll compares the host's refs with it to find changes. |
+| Trigger events (`trigger_events`) | PostgreSQL | One row per recorded change, from the webhook receiver or the poller. Also the trigger work queue: claimed with `SKIP LOCKED` and a lease; a run is unique per event and pipeline ([git-hosts.md](git-hosts.md#4-deduplication)). |
+| Last recorded refs and pull requests (`repo_refs`) | PostgreSQL | Webhooks and polls compare each sighting with it under a row lock, so a change seen by both is recorded once. |
 | Poll schedule (`repo_poll_state`) | PostgreSQL | Any replica claims due repositories with `SKIP LOCKED` and a lease ([git-hosts.md](git-hosts.md#3-polling)). |
 | Status outbox (`git_status_outbox`) | PostgreSQL | Run-state writes never wait on the host. Any replica posts with `SKIP LOCKED` and a lease ([git-hosts.md](git-hosts.md#54-delivery-through-an-outbox)). |
 | Artifacts | S3-compatible object storage | Immutable; the `artifacts` row is insert-only (a trigger rejects update and delete). |

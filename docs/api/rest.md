@@ -169,7 +169,7 @@ Permission: `pipelines.manage`.
 }
 ```
 
-`statusName` is optional. It defaults to `name`. The server posts run statuses to the git host as `ci/<statusName>` ([../git-hosts.md](../git-hosts.md#51-what-is-reported)). It is unique among the pipelines that build the same host repository, through any connection. A later pipeline rename does not change it.
+`statusName` is optional. It defaults to `name`. The server posts run statuses to the git host as `ci/<statusName>` ([../git-hosts.md](../git-hosts.md#51-what-is-reported)). It is unique among the pipelines that build the same host repository through a `github`, `gitlab` or `ms-git-repos` connection; a collision returns `409 conflict` ([../git-hosts.md](../git-hosts.md#51-what-is-reported)). A later pipeline rename does not change it.
 
 Response `201 Created`: the pipeline object, as in the list. Errors: `409 conflict` (name exists in the project, or another pipeline on the same host repository uses the `statusName`), `422 unprocessable`.
 
@@ -666,7 +666,7 @@ Git connection fields. They exist on `github`, `gitlab`, `ms-git-repos` and `gen
 | `triggerMode` | `webhook` | `webhook`, `poll` or `both`. How pushes and pull requests reach the server ([../git-hosts.md](../git-hosts.md#2-trigger-modes)) |
 | `pollIntervalSeconds` | `60` | Used in `poll` and `both`. Minimum 30. A lower value returns `400 bad_request` |
 | `reportStatus` | `true`; `false` on `generic-git` | Post run statuses to the git host ([../git-hosts.md](../git-hosts.md#51-what-is-reported)). Always `false` on `generic-git`. Setting it `true` there returns `400 bad_request` |
-| `webhookSecret` | — | Required when `triggerMode` is `webhook` or `both`. Without it the request returns `400 bad_request` |
+| `webhookSecret` | — | Write-only. Needed for deliveries in `webhook` and `both` modes. A connection without it accepts no delivery |
 | `pollState` | read-only | Last and next poll, and the last poll's result and error ([../git-hosts.md](../git-hosts.md#3-polling)) |
 | `statusState` | read-only | Last delivered status, the count of failing deliveries, and the last error ([../git-hosts.md](../git-hosts.md#54-delivery-through-an-outbox)) |
 

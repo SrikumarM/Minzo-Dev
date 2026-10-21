@@ -18,7 +18,7 @@ This record explains why each connection can poll its git host for pushes and pu
 
 - Each connection has a `triggerMode`: `webhook` (default), `poll` or `both`.
 - Polling uses `git ls-remote --heads --tags` for branches and tags on every connection kind. It lists open pull requests through the host API on `github`, `gitlab` and `ms-git-repos`.
-- A poll change enters the same trigger path as a webhook. Webhook and poller share one dedup table, `trigger_events`, so a change seen by both starts one run.
+- A poll change enters the same trigger path as a webhook. Webhook and poller record changes through the same `repo_refs` compare and `trigger_events` queue, so a change seen by both starts one run.
 - The first poll of a repository records a baseline and starts no runs.
 - `pollIntervalSeconds` defaults to 60 with a floor of 30. Any replica claims due repositories with `SKIP LOCKED` ([ADR 0006](0006-scheduler-leader-skip-locked.md)).
 - Where inbound traffic is allowed, the documented first choice is a DMZ reverse proxy that publishes only `/api/hooks/` ([git-hosts.md](../git-hosts.md#8-reaching-the-server-through-a-dmz-proxy)). Polling is the fallback.

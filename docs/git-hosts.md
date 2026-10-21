@@ -48,7 +48,7 @@ Each connection has a `triggerMode` ([api/rest.md](api/rest.md#apiconnections)).
 Rules:
 
 - In `poll` mode, `POST /api/hooks/{connectionId}` rejects every delivery for that connection with `401 unauthorized`. No host webhook should exist for it.
-- A connection without a webhook secret never accepts a delivery, in any mode. `webhook` and `both` need `webhookSecret`. The API rejects such a connection without one (`400 bad_request`).
+- A connection without a webhook secret never accepts a delivery, in any mode. The connection form warns when `triggerMode` is `webhook` or `both` and no secret is set.
 - In `webhook` mode a delivery that never arrives is lost, unless the host redelivers it or a user queues the run by hand. This is [TD-21](tech-debt.md#register). `both` mode closes the gap.
 - A run started from a poll is the same as one started from a webhook: same filters, same `Build.Reason`, same variables. The only differences are latency and batching ([section 3.4](#34-polling-compared-with-webhooks)).
 
@@ -63,6 +63,8 @@ The poll set is every repository that meets both conditions:
 - its connection has `triggerMode` `poll` or `both`;
 - a pipeline uses it as its own repository, or a repository resource with a `trigger` uses it ([yaml-reference.md](yaml-reference.md#repository-resources)).
 
+Which YAML revision defines the repository resources in the poll set is **TBD**. Until it is settled, only the pipeline file on the default branch should count, so a branch or pull request cannot add repositories to the poll set and spend the connection's API budget.
+
 Each repository in the set has one `repo_poll_state` row: connection, repository, `next_poll_at`, `claimed_until`, last result and last error.
 
 ### 3.2 One poll
@@ -73,43 +75,46 @@ sequenceDiagram
     participant P as Poller (any replica)
     participant DB as PostgreSQL
     participant H as Git host
+    participant W as Trigger worker (any replica)
     participant M as Git mirror
-    participant C as Compiler
     P->>DB: claim due repo_poll_state row (SKIP LOCKED), set lease
     P->>H: git ls-remote --heads --tags (outbound HTTPS)
     P->>H: list open pull requests (host API)
-    P->>DB: compare with repo_refs
-    loop each change
-        P->>DB: insert trigger_events row (dedup)
-        alt new event
-            P->>M: fetch the ref or pull request head
-            P->>C: same trigger path as a webhook
-        end
+    loop each ref or pull request whose state differs from repo_refs
+        P->>DB: record the change (repo_refs + trigger_events, section 4)
     end
-    P->>DB: update repo_refs, next_poll_at = now + interval ± 10 %
+    P->>DB: next_poll_at = now + interval ± 10 %
+    W->>DB: claim trigger_events row (SKIP LOCKED), set lease
+    W->>M: fetch the ref or pull request head
+    W->>DB: compile, match filters, create runs, mark row processed
 ```
 
 1. **Claim.** Any replica claims a row whose `next_poll_at` has passed, with `FOR UPDATE SKIP LOCKED` ([ADR 0006](adr/0006-scheduler-leader-skip-locked.md) pattern). It sets a lease (`claimed_until`) and commits. If the replica dies, the lease expires and another replica polls the repository.
 2. **Branches and tags.** `git ls-remote --heads --tags <url>` with the connection's credentials. It lists refs and their SHAs and fetches no objects. The result is compared with `repo_refs`. A new, moved or deleted ref is a change.
-3. **Pull requests.** On `github`, `gitlab` and `ms-git-repos`, the server lists open pull requests through the host API (table below). A pull request change is one of:
+3. **Pull requests.** On `github`, `gitlab` and `ms-git-repos`, the server lists open pull requests through the host API (table below), reading every page. A pull request change is one of:
    - a new pull request;
    - a new head SHA;
    - a draft marked ready;
-   - a new target branch.
+   - a new target branch;
+   - a pull request missing from the complete list, which is recorded as closed. A reopened pull request then counts as new.
 
-   A pull request that leaves the open list is dropped from `repo_refs`, so a reopened pull request counts as new.
-4. **Start runs.** Each change is inserted into `trigger_events` ([section 4](#4-deduplication)). A new event fetches the mirror and enters the same trigger path as a webhook: compile at the SHA, match `trigger`, `pr` and resource filters, create runs. A deleted branch or tag starts no run.
-5. **Finish.** `repo_refs` and `repo_poll_state` are updated and the next poll is set to `now + pollIntervalSeconds ± 10 %`. The jitter spreads polls of many repositories over the interval.
+   A poll that cannot read every page records no closed pull requests in that poll.
+4. **Record changes.** Each change is recorded as [section 4](#4-deduplication) describes. Any replica then processes the new `trigger_events` row: it fetches the mirror and enters the same trigger path as a webhook (compile at the SHA, match `trigger`, `pr` and resource filters, create runs). A deleted branch or tag, and a closed pull request, start no run.
+5. **Finish.** `repo_poll_state` is updated and the next poll is set to `now + pollIntervalSeconds ± 10 %`. The jitter spreads polls of many repositories over the interval.
+
+Each host call and each git command has a timeout shorter than the lease, so a hung host frees its worker. A poll that times out counts as a failed poll ([section 9](#9-failure-modes)).
 
 | Host | Pull request list | Fields used | Source commit fetched through |
 |---|---|---|---|
-| `github` | `GET /repos/{owner}/{repo}/pulls?state=open` with `If-None-Match` | `number`, `head.sha`, `head.ref`, `base.ref`, `draft`, `head.repo` | `refs/pull/<number>/head` |
-| `gitlab` | `GET /projects/:id/merge_requests?state=opened` | `iid`, `sha`, `source_branch`, `target_branch`, `draft`, `source_project_id`, `target_project_id` | `refs/merge-requests/<iid>/head` |
-| `ms-git-repos` | `GET …/pullrequests?searchCriteria.status=active` | `pullRequestId`, `lastMergeSourceCommit`, `sourceRefName`, `targetRefName`, `isDraft`, `forkSource` | The source branch. Same-repository pull requests only; pull requests from forks are skipped. Whether the host exposes fetchable pull request refs is **TBD** |
+| `github` | `GET /repos/{owner}/{repo}/pulls?state=open&per_page=100` with `If-None-Match`; follow the `Link` header to the last page | `number`, `head.sha`, `head.ref`, `base.ref`, `draft`, `head.repo` | `refs/pull/<number>/head` |
+| `gitlab` | `GET /projects/:id/merge_requests?state=opened&per_page=100`; follow `x-next-page` to the last page | `iid`, `sha`, `source_branch`, `target_branch`, `draft`, `source_project_id`, `target_project_id` | `refs/merge-requests/<iid>/head` |
+| `ms-git-repos` | `GET …/pullrequests?searchCriteria.status=active`, paged with `$top` and `$skip` | `pullRequestId`, `lastMergeSourceCommit`, `sourceRefName`, `targetRefName`, `isDraft`, `forkSource` | The source branch. Same-repository pull requests only; pull requests from forks are skipped. Whether the host exposes fetchable pull request refs is **TBD** |
 
 ### 3.3 Baseline on the first poll
 
-The first poll of a repository records its refs and open pull requests and starts no runs. This happens when a connection switches to `poll` or `both`, and when a new pipeline adds a repository to the poll set. So turning polling on never builds changes made before it was on. In `both` mode, webhooks keep starting runs before and during the baseline.
+The first poll of a repository records its refs and open pull requests and starts no runs. This happens when a connection switches from `webhook` to `poll` or `both`, and when a new pipeline adds a repository to the poll set. So turning polling on never builds changes made before it was on. A switch between `poll` and `both` keeps the recorded state and takes no new baseline. In `both` mode, webhooks keep starting runs before and during the baseline.
+
+In `poll` mode, deliveries are rejected at once. A push made between the switch and the first poll is therefore recorded in the baseline and not built. To switch from `webhook` to `poll` without that gap, switch to `both`, wait for the first poll, then switch to `poll`.
 
 ### 3.4 Polling compared with webhooks
 
@@ -142,24 +147,26 @@ A response is rate-limited when it is a `429`, or a GitHub `403` that carries `x
 
 ## 4. Deduplication
 
-The webhook receiver and the poller share one table, `trigger_events`. Each inserts an event before it starts a run, and only the first insert starts one.
+The webhook receiver and the poller record changes the same way, so a change seen by both starts one run.
 
-| Event | Key |
-|---|---|
-| Branch or tag | connection, repository, ref, new SHA |
-| Pull request | connection, repository, pull request number, head SHA, draft flag, target branch |
+`repo_refs` holds the last recorded state of each branch, tag and open pull request. For a branch or tag the state is its SHA, or deleted. For a pull request it is the head SHA, the draft flag and the target branch, or closed. Each webhook delivery and each poll sighting is handled in one transaction that locks that ref's row, inserting it when absent:
 
-- The key is unique only within the webhook replay window (10 minutes) plus two poll intervals. A second sighting inside that window is a no-op. A ref that returns later to an earlier SHA, such as a rollback of `main` or a deleted tag pushed again, is a new change and starts a run.
-- A webhook also advances `repo_refs` when its `before` SHA equals the stored SHA. The next poll then sees no change. A webhook whose `before` does not match leaves `repo_refs` alone, so a late delivery never moves a ref backwards.
-- A `trigger_events` row stays unprocessed until its runs are created or no trigger matched. Any replica processes again a row left unprocessed for more than two poll intervals. A crash between the insert and the run therefore does not lose the change.
+1. **Same state.** The new state equals the stored state. This is a duplicate, and nothing happens.
+2. **Late delivery.** A webhook whose `before` SHA differs from the stored SHA, and whose new SHA is an ancestor of the stored SHA on the mirror. For a pull request, `before` is the previous head when the host sends one. The ref has already moved past it, so the delivery is dropped. A late delivery never moves a ref backwards or starts a second run. A rollback still counts, because its `before` equals the stored SHA. When the mirror lacks the stored SHA, the server fetches it first, outside the transaction, then handles the delivery.
+3. **Otherwise.** The stored state becomes the new state, and a `trigger_events` row records the change.
+
+`trigger_events` is also the work queue. Any replica claims an unprocessed row with `FOR UPDATE SKIP LOCKED` and a lease (`claimed_until`), and renews the lease while it fetches and compiles. Creating the runs and marking the row processed happen in one transaction, and a run is unique per event and pipeline. If a replica dies mid-way, its lease expires and another replica processes the row; the uniqueness rule stops a second set of runs. This works the same in `webhook` mode.
 
 | Sequence | Result |
 |---|---|
 | Webhook for `main` at `B`, then a poll sees `B` | One run |
-| A poll sees `B`, then the webhook for `B` arrives late | One run |
+| A poll sees `B`, then the webhook for `B` arrives late | One run (same state) |
+| Pushes `B` then `C`; a poll records `C` before the webhook for `B` arrives | One run of `C`. The `B` delivery is late and dropped |
 | The webhook is lost; the server was down | In `both` mode, the next poll after restart starts a run of the newest SHA. In `webhook` mode, the push is lost |
-| `main` is force-pushed back to an earlier SHA `A` | A run of `A` |
+| `main` is force-pushed back to an earlier SHA `A`, even within minutes | A run of `A` |
+| A tag is deleted and pushed again at the same SHA | A run: the deletion was recorded, so the push is a new state |
 | A draft pull request is marked ready, same head SHA | A run, when `pr.drafts` is `false` |
+| A pull request is retargeted, then retargeted back | A run each time |
 
 ## 5. Status reporting
 
@@ -170,7 +177,7 @@ For each run on a `github`, `gitlab` or `ms-git-repos` connection with `reportSt
 | Item | Rule |
 |---|---|
 | Check name | `ci/<statusName>`. `statusName` is a pipeline field. It defaults to the pipeline name at creation and is editable with `pipelines.manage`. Renaming the pipeline does not change it |
-| Uniqueness | `statusName` is unique among the pipelines that build the same host repository (same host URL and repository path), through any connection and whether or not that connection reports. A create or edit that collides returns `409 conflict`, so two pipelines never write one required check, even after reporting is switched on later |
+| Uniqueness | `statusName` is unique among the pipelines that build the same host repository through a `github`, `gitlab` or `ms-git-repos` connection, whether or not that connection reports. Repositories are compared after normalizing: lowercase host and path, no trailing `.git`. A create or edit that collides returns `409 conflict`, so two pipelines never write one required check, even after reporting is switched on later |
 | Commit | A pull request run reports on the pull request's head commit, `System.PullRequest.SourceCommitId` ([variables.md](variables.md)). Every other run reports on the commit it built, `Build.SourceVersion` |
 | Repository | The pipeline's own repository only. Repository resources get no status |
 | Link | `<CI_PUBLIC_URL>/runs/{id}`, the run page ([web-ui.md](web-ui.md#6-run)) |
@@ -191,7 +198,7 @@ Changing `statusName` changes the check name on the host. Branch protection that
 | An approval expires in a pull request run | failure, `Approval expired` |
 
 - **Compile failure.** The server records a failed run with the diagnostics, so the status links to a page that shows them. If the root file cannot be parsed far enough to read `trigger` or `pr`, the event counts as a match for that pipeline. The author then sees the failure instead of a check that never appears.
-- **Neutral pass.** No run is created. The status lets the pull request merge, so a required check does not block a change it does not apply to.
+- **Neutral pass.** No run is created. The status lets the pull request merge, so a required check does not block a change it does not apply to. For status ownership, a neutral pass counts as that pull request's result ([section 5.3](#53-one-status-when-several-runs-share-a-commit)).
 - **Expired approval.** An expired approval skips its stage ([environments-and-approvals.md](environments-and-approvals.md#6-reject-and-timeout)). In a pull request run that reports `failure`, so waiting out an approval never turns the required check green. Push runs report their result as usual.
 - **Drafts.** With `pr.drafts: false`, a draft pull request gets no run and no status. Marking it ready starts the run.
 
@@ -199,26 +206,34 @@ Reporting never delays or changes a run. Runs move on whether or not a post succ
 
 ### 5.3 One status when several runs share a commit
 
-Several runs of one pipeline can build the same commit: a push run and a pull request run from one push, a manual run, a re-run. They all write `ci/<statusName>` on that commit, so one run owns the status:
+Several runs of one pipeline can build the same commit: a push run and a pull request run from one push, a manual run, a re-run. Several pull requests can also share one head commit. On GitHub and GitLab they all write the same `ci/<statusName>` on that commit, so the server computes one status for it:
 
-1. A pull request run outranks every other run of the pipeline on the same commit.
-2. Among runs of the same rank, the newest started run owns the status. A re-run can therefore clear an earlier failure.
-3. A state change from a run that does not own the status is not posted.
+1. **Pull request result.** For each open pull request whose head is the commit, its result is its newest started pull request run, or its neutral pass when that is newer. A re-run replaces only its own pull request's earlier result, so a re-run can clear an earlier failure.
+2. **Pull requests outrank other runs.** When at least one pull request has a result on the commit, the status is the worst of those results: failure over pending over success. Push and manual runs on that commit are not posted.
+3. **No pull request result.** Otherwise the newest started run of the pipeline on the commit owns the status.
+4. A state change that does not change the computed status is not posted.
 
 | Example on one commit | Status shows |
 |---|---|
-| Push run fails, then the pull request run passes | The pull request run: success |
-| Pull request run fails, then a later push run passes | The pull request run: failure |
-| Pull request run fails; a user re-runs it and it passes | The re-run: success |
+| Push run fails, then the pull request run passes | success, from the pull request run |
+| Pull request run fails, then a later push run passes | failure, from the pull request run |
+| Pull request run fails; a user re-runs it and it passes | success, from the re-run |
+| Push run fails; the pull request gets a neutral pass | success, from the neutral pass |
+| Two pull requests share the head; one run fails, the other passes later | failure, the worse of the two |
+
+The pull request status on `ms-git-repos` belongs to one pull request, so rule 2's worst-of applies only to the commit target there.
+
+Until a pull request run or neutral pass exists, a push run's status on the head commit is what the host sees. In `poll` mode that lasts up to one interval. If a pull request delivery is lost in `webhook` mode, it lasts until the next change ([TD-21](tech-debt.md#register)).
 
 ### 5.4 Delivery through an outbox
 
 `git_status_outbox` holds one row per connection, repository, commit, `statusName` and target. The target is the commit, or for `ms-git-repos` also the pull request.
 
-1. Each state change of the owning run upserts the row with the newest state and increments `state_version`. Older states that were never posted are dropped.
-2. Status workers on every replica claim due rows with `FOR UPDATE SKIP LOCKED`, set a lease (`claimed_until`) and commit. No row lock is held while the host answers, so run-state writes never wait on a slow host.
+1. Each change of the computed status upserts the row with the newest state and increments `state_version`. Older states that were never posted are dropped. The upsert also makes a stopped row due again.
+2. Status workers on every replica claim due rows with `FOR UPDATE SKIP LOCKED`, set a lease (`claimed_until`) and commit. No row lock is held while the host answers, so run-state writes never wait on a slow host. Each post has a timeout shorter than the lease, so a post never lands after another worker has taken the row.
 3. The worker posts the state. After the post, it marks the row delivered only if `state_version` is unchanged. Otherwise the row stays due and the newer state is posted next.
-4. Retries:
+4. **Pull request target on `ms-git-repos`.** A row whose target is a pull request is posted only while its commit is still that pull request's head, as last recorded by a webhook or poll. When a newer head is recorded, the server drops the due pull request target rows of older commits. Their commit target rows are still posted. So a late success for an older commit never lands on the pull request after a newer commit was pushed.
+5. Retries:
 
 | Response | Action |
 |---|---|
@@ -226,7 +241,9 @@ Several runs of one pipeline can build the same commit: a push run and a pull re
 | `409` (GitLab: concurrent update), `429`, `5xx`, network error | Retry with backoff from 10 s to 10 min, after `retry-after` when present |
 | GitHub `403` with `x-ratelimit-remaining: 0` or `retry-after` | Rate limit: retry after `retry-after`, else `x-ratelimit-reset`, else 60 s |
 | Other `4xx` (bad token, missing scope, unknown commit) | Stop. Record the error on the run and the connection |
-| No success for 24 hours | Stop. Record the error |
+| No success for 24 hours since the first failed attempt for the current `state_version` | Stop. Record the error |
+
+A stopped row becomes due again on the next state change, and when the connection's token is replaced.
 
 Coalescing keeps posts far under GitHub's limit of 1,000 statuses per commit and context.
 
@@ -246,6 +263,8 @@ With `reportStatus` off, the server writes no outbox rows and drops due rows for
 | `Failed`, compile failure, approval expired in a pull request run | `failure` | `failed` | `failed` |
 | `Canceled` | `error` | `canceled` | `error` |
 | Neutral pass | `success` | `success` | `notApplicable` |
+
+GitLab external statuses move only forward: `pending`, then `running`, then a final state. GitLab rejects `running` to `pending` and `pending` to `pending`. So the server posts GitLab `pending` only as the first state. Once `running` has been posted, GitLab stays at `running` while the run waits for an approval or a lock, and the description still changes. A post whose GitLab state and description equal the last delivered ones is skipped. This was read from GitLab's source, not tested against every supported version: **TBD**.
 
 GitLab's `skipped` is not used for the neutral pass. With "Pipelines must succeed" on, a skipped pipeline blocks the merge unless a maintainer also turns on "Skipped pipelines are considered successful".
 
@@ -270,7 +289,7 @@ Give each connection the token with the least reach that still does the job.
 - Do not use classic GitHub tokens. Reading a private repository needs the full `repo` scope, which can also push to every repository the user can reach.
 - Do not use a personal GitLab token with `api` scope for a real user. It can write through the API to every project that user can reach.
 - On GitLab, Developers reportedly get `403` when posting statuses on protected branches. Whether Maintainer is required there: **TBD**.
-- Keep the token used for polling and status reporting on the server. Pipeline steps that call the host, such as `PullRequestComment@1` and `GitReleaseManage@1`, use a separate connection with only the scopes they need. A job receives every connection its steps reference ([security.md](security.md#secret-handling-end-to-end)). A step given the polling connection would receive a token that can forge `ci/<statusName>`.
+- The token used for polling and status reporting stays on the server. The compiler rejects, with a diagnostic, any step input that references a connection with `reportStatus` on or `triggerMode` `poll` or `both`, and the server never places such a connection in a job. A pull request author can edit the pipeline YAML, so without this rule a step could carry out a token that forges `ci/<statusName>`. Pipeline steps that call the host, such as `PullRequestComment@1` and `GitReleaseManage@1`, use a separate connection with only the scopes they need.
 
 ### 7.2 Requiring the check
 
@@ -304,7 +323,7 @@ Where the network allows inbound traffic through a DMZ, publish only the webhook
 | Self-hosted git server | The server's own egress addresses |
 
 - Cap the request body at 25 MiB, the largest webhook payload GitHub sends.
-- Forward to the server over TLS, and do not log request headers. GitLab and `ms-git-repos` deliveries carry their secret in a header.
+- Forward to the server over TLS and verify its certificate. Do not log request headers. GitLab and `ms-git-repos` deliveries carry their secret in a header.
 - The server still verifies every delivery ([security.md](security.md#webhook-verification)). The address allowlist is a second layer, not a replacement.
 
 ```nginx
@@ -315,6 +334,10 @@ location /api/hooks/ {
     deny all;
     client_max_body_size 25m;
     proxy_pass https://ci.example.internal;
+    proxy_ssl_verify on;
+    proxy_ssl_trusted_certificate /etc/nginx/ci-internal-ca.pem;
+    proxy_ssl_server_name on;
+    proxy_ssl_name ci.example.internal;
 }
 location / { return 404; }
 ```
@@ -329,9 +352,9 @@ Run the connection in `webhook` mode, or in `both` mode to also catch deliveries
 | Git host down or unreachable | Polls fail and are retried at the next interval. Status posts retry with backoff. Runs already compiled continue from the mirror | Automatic once the host is back |
 | Token revoked, expired or missing a scope | Polls and posts get `401` or `403`. Posts stop for that row; the connection shows the error | Replace the token on the connection |
 | Rate limit reached | Polls and posts wait for the reset time | Automatic. Raise the interval if it repeats |
-| Replica dies during a poll or a post | Its lease expires; another replica takes the row | Automatic |
+| Replica dies during a poll, a post or trigger processing | Its lease expires; another replica takes the row. A run is unique per trigger event and pipeline, so no second run starts | Automatic |
 | Commit no longer exists on the host (force push) | The post gets `404` or `422` and stops | None needed |
-| Two replicas see the same change | One `trigger_events` insert wins; one run starts | Automatic |
+| Two replicas see the same change | The `repo_refs` row lock orders them; the second sees the same state and records nothing. One run starts | Automatic |
 
 ## 10. Metrics and alerts
 
@@ -339,7 +362,7 @@ Run the connection in `webhook` mode, or in `both` mode to also catch deliveries
 |---|---|---|---|
 | `ci_git_polls_total` | counter | `connection`, `outcome` | `outcome`: `changed`, `unchanged`, `rate_limited`, `error` |
 | `ci_git_poll_lag_seconds` | gauge | `connection` | Now minus the oldest due `next_poll_at`. Grows when workers cannot keep up |
-| `ci_trigger_events_total` | counter | `source`, `outcome` | `source`: `webhook`, `poll`. `outcome`: `new`, `duplicate` |
+| `ci_trigger_events_total` | counter | `source`, `outcome` | `source`: `webhook`, `poll`. `outcome`: `new`, `duplicate`, `late` |
 | `ci_git_status_posts_total` | counter | `kind`, `outcome` | `outcome`: `delivered`, `retry`, `failed` |
 | `ci_git_status_outbox_oldest_seconds` | gauge | — | Age of the oldest due outbox row |
 
@@ -358,7 +381,9 @@ Run the connection in `webhook` mode, or in `both` mode to also catch deliveries
 - **TBD:** whether `ms-git-repos` exposes fetchable pull request refs. Until then, polling builds from the source branch, and pull requests from forks are skipped ([TD-31](tech-debt.md#register)).
 - **TBD:** whether GitLab needs the Maintainer role to post statuses on protected branches.
 - **TBD:** the source address ranges of the `ms-git-repos` cloud host.
-- **TBD:** paging of the pull request list for repositories with more than 100 open pull requests.
+- **TBD:** the default and largest page size of the `ms-git-repos` pull request list.
+- **TBD:** whether a status posted to the target project of a GitLab merge request from a fork counts toward "Pipelines must succeed".
+- **TBD:** which YAML revision defines the repository resources in the poll set ([section 3.1](#31-what-is-polled)).
 - **TBD:** host rate limits on git protocol traffic.
 - **TBD:** whether a pull request run builds the head commit or a merge result. Statuses always go on the head commit.
 - **TBD:** whether closing a pull request cancels its running run.
