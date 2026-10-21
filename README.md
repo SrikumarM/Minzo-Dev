@@ -143,7 +143,7 @@ Next steps: a production deployment with a rolling strategy and an approval gate
 
 ## Repository layout
 
-The target layout. Only `docs/`, `examples/` and `deploy/` exist in Phase A.
+The target layout. So far the Go module, `cmd/`, `internal/version/`, `internal/lint/`, `scripts/`, `docs/`, `examples/` and `deploy/` exist; the rest arrives milestone by milestone ([docs/roadmap.md](docs/roadmap.md)).
 
 ```
 LICENSE  NOTICE  README.md  Makefile  go.mod
@@ -171,6 +171,20 @@ test/e2e/             compose-based end-to-end scenario runner
 ```
 
 Component-level detail is in [docs/architecture.md](docs/architecture.md).
+
+## Development
+
+The `Makefile` targets need Go 1.27: `make build`, `make test`, `make lint` (`go vet` and
+`staticcheck`) and `make cross` (Linux and Windows `ci-agent` binaries in `bin/`). On a host
+without Go, run any of them in the `golang:1.27` Docker image:
+
+```sh
+scripts/dev.sh make test
+```
+
+The script copies the working tree into the container and copies back the files the command
+writes, so it works even when Docker cannot mount the repository's drive. On Windows, run it
+from Git Bash.
 
 ## Documentation
 
@@ -232,7 +246,7 @@ interoperability belong to their owners; see [docs/TRADEMARKS.md](docs/TRADEMARK
 
 ## Contributing
 
-The project is in Phase A: design documents and examples, no code yet. Comments on the design
+The project is being built milestone by milestone (see [docs/roadmap.md](docs/roadmap.md)). Comments on the design
 are welcome as issues. Before you send code:
 
 - Follow the naming rules in [docs/TRADEMARKS.md](docs/TRADEMARKS.md). The brand lint test

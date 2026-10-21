@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+#
+# Runs one command inside the Go toolchain image, for hosts without Go:
+#   scripts/dev.sh make test
+#
+# The working tree (without .git/ and bin/) is streamed into the container with tar instead of a
+# bind mount, because Docker Desktop may not share the drive the repository is on. Files the
+# command creates or changes are streamed back. Module and build caches live in named volumes.
+# shortcut: a file the command deletes stays on the host, and symlinks and empty directories are
+# not copied back, switch to a bind mount once every developer host can share the repository
+# drive (TD-32).
+set -euo pipefail
+export MSYS_NO_PATHCONV=1 # stops Git Bash from rewriting container paths such as /src
+
+if [ "$#" -eq 0 ]; then
+	echo "usage: scripts/dev.sh <command> [args...]" >&2
+	exit 2
+fi
+
+image="${CI_DEV_IMAGE:-golang:1.27}"
+root="$(cd "$(dirname "$0")/.." && pwd)"
+
+# Inside the container the command's stdout goes to stderr, so stdout carries only the tar
+# stream of changed files.
+tar -C "$root" --exclude=./.git --exclude=./bin -cf - . |
+	docker run --rm -i \
+		-v pipelines-gomod:/go/pkg/mod \
+		-v pipelines-gocache:/root/.cache/go-build \
+		"$image" sh -c '
+			mkdir -p /src && tar -xf - -C /src && touch /tmp/.start && cd /src || exit 125
+			"$@" 1>&2
+			rc=$?
+			# ctime, not mtime: a command can set an old mtime, but not an old ctime.
+			find . -cnewer /tmp/.start -type f -print0 | tar --null -T - -cf - || [ "$rc" -ne 0 ] || rc=125
+			exit $rc' sh "$@" |
+	tar -xf - -C "$root"

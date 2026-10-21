@@ -38,8 +38,8 @@ No Go, SPA or SQL code. The output is the design documents and example files.
 **Checks**
 
 1. Every `*.yml` / `*.yaml` file parses as YAML (a one-off check; no repo tooling is added).
-2. A case-insensitive brand-word grep over everything except `docs/migration/` and
-   `docs/TRADEMARKS.md` returns 0 hits.
+2. A case-insensitive brand-word grep over everything except `docs/migration/` returns 0 hits.
+   `docs/TRADEMARKS.md` names no product, so it is checked too.
 3. Cross-references hold: every task used in the examples has a page in `docs/tasks/`, every
    variable used is listed in [variables.md](variables.md), and every YAML key used is in
    [yaml-reference.md](yaml-reference.md).

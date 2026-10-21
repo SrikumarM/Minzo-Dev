@@ -37,11 +37,11 @@ Sorted by priority, highest first.
 | TD-02 | No metrics or tracing | infrastructure | 4 | 4 | 2 | 32 | Queue depth, dispatch wait, agents online, approval age and leader health are invisible, so incidents are found by users. Suggested metrics and alerts are in [architecture.md](architecture.md#11-monitoring-and-alerting-to-add). Exposition format TBD. | H1 |
 | TD-03 | Secret masking gaps: partial or transformed secrets, and `##ci` command payloads | code | 4 | 3 | 2 | 28 | The masker matches whole secret values plus their base64 and URL-encoded forms. A substring of a secret, or another encoding, is not masked. The agent runs the `##ci` parser before the masker, so values carried inside `##ci[...]` commands (issue messages, build number, tags, uploaded summaries) need their own masking; confirm the behaviour in M8 and document it in [logging-commands.md](logging-commands.md). | M8, M11 |
 | TD-04 | Redeploy depends on the pinned template-repo SHA still existing on the mirror (O3) | architecture | 4 | 3 | 2 | 28 | A force-push and garbage collection on the template repo makes historic redeploys fail exactly when a rollback is needed. Options: keep a ref per pinned SHA on the mirror so it is never pruned, or decide O3 for "zero git on redeploy". See [ADR 0005](adr/0005-redeploy-guard-plan-rewrite.md). | M9 |
-| TD-06 | `go.mod` targets Go 1.23 | dependency | 2 | 3 | 1 | 25 | Go supports only the two latest releases; 1.23 is out of support, so toolchain security fixes stop. Pick the current release when `go.mod` is created. | M1 |
 | TD-07 | Master key from an environment variable; no KMS, no rotation | infrastructure | 4 | 4 | 3 | 24 | `CI_MASTER_KEY` sits in the process environment; anyone who reads it decrypts every secret. There is no key rotation, and losing the key loses every secret. Add a KMS-backed key provider and envelope re-encryption. | H1 |
 | TD-08 | Git mirror cache is per server replica | architecture | 3 | 3 | 2 | 24 | With several replicas, a git proxy request can reach a replica that has not fetched the pinned SHA. Fetch-on-demand or dispatch-affine routing must be chosen. See [ADR 0002](adr/0002-git-creds-job-token-proxy.md). | M6 |
 | TD-09 | Logs stored in PostgreSQL (`log_lines`) | architecture | 4 | 3 | 3 | 21 | Estimated ~1.5 GB/day at target scale; table bloat, vacuum load and backup size grow with retention. Move to compressed chunks in object storage with an index in PostgreSQL. | H1 |
 | TD-10 | Session authentication only; no OIDC / SSO | architecture | 4 | 3 | 3 | 21 | A separate user store with local passwords; no central offboarding. OIDC provider support is planned as an add-on. | H1 |
+| TD-33 | No automated dependency license check | dependency | 2 | 2 | 1 | 20 | `make lint` runs `go vet` and `staticcheck` but not `go-licenses`, which the roadmap's static checks list. M1–M3 add one dependency (`go.yaml.in/yaml/v3`, MIT and Apache-2.0), checked by hand. Add the check when the server milestones add more dependencies, and `license-checker` with the SPA. | M4, M14 |
 | TD-05 | Bundled Node runtime must track a supported LTS line | dependency | 2 | 3 | 2 | 20 | Node plugins (post-v1) run on a bundled runtime. The design now names `node24` (LTS until April 2028) instead of node20 (end-of-life April 2026). Re-check the line when the plugin SDK is built, and every year after. | Post-v1 |
 | TD-11 | Approval notifications only in the UI inbox | architecture | 3 | 2 | 2 | 20 | Release Managers must watch the inbox; approvals expire unnoticed. Email or webhook notification is an optional add-on. | H1 |
 | TD-12 | Documentation written ahead of code (Phase A) | documentation | 3 | 3 | 3 | 18 | Every doc describes intended behaviour. Until code catches up, docs and implementation can drift. Each milestone updates the docs it touches; M15 reconciles the full set and removes the Phase A status line. | M1–M15, M15 |
@@ -50,6 +50,7 @@ Sorted by priority, highest first.
 | TD-15 | No multipart artifact upload; artifacts are limited to 5 GB | code | 2 | 2 | 2 | 16 | One presigned PUT per artifact. Large packages or images fail. Add presigned multipart upload. | H2 |
 | TD-16 | No agent self-update | infrastructure | 3 | 2 | 3 | 15 | Fleet upgrades are manual. Tasks with a higher `minimumAgentVersion` fail on old agents. | H1 |
 | TD-17 | `uses` job key is parsed and ignored | code | 1 | 2 | 1 | 15 | Authors may assume it has an effect. At least emit a compile warning. | M3 |
+| TD-32 | `scripts/dev.sh` does not mirror deletions | infrastructure | 1 | 2 | 1 | 15 | The script streams the tree into the Go container with `tar` and streams back only files the command created or changed, because Docker Desktop on the first development host does not share the repository drive. A file the command deletes (for example a stale expected Plan) stays on the host until removed by hand, and symlinks and empty directories are not copied back. Switch to a bind mount once every developer host shares the drive. | H1 |
 | TD-31 | `ms-git-repos`: pull requests from forks are not polled; pull request statuses have no iteration | code | 2 | 3 | 3 | 15 | Polling builds a pull request from its source branch, so a pull request from a fork gets no run from a poll. Whether the host exposes fetchable pull request refs is TBD. Pull request statuses are posted without an iteration, so a pass from an earlier push can complete a pull request whose new commits were never built, unless the policy resets on new changes. A late post for an older commit is dropped, but a pass already delivered stays until the new run's `pending` lands. Whether that reset applies to a status without an iteration is TBD. See [git-hosts.md](git-hosts.md#72-requiring-the-check). | M7, H1 |
 | TD-18 | No git LFS | code | 2 | 2 | 3 | 12 | `checkout.lfs` is rejected at compile time; repos with LFS assets cannot build. The git proxy and externals would need LFS support. | H2 |
 | TD-19 | One job per agent | architecture | 3 | 1 | 3 | 12 | Build pools need one agent process per concurrent job. Multi-slot agents would need workspace isolation per slot. | H2 |
@@ -71,9 +72,8 @@ Sorted by priority, highest first.
 
 | Milestone | Items |
 |---|---|
-| M1 | TD-06 |
 | M3 | TD-17 |
-| M4 | TD-14 |
+| M4 | TD-14, TD-33 (Go dependencies) |
 | M5 | TD-01 |
 | M6 | TD-08, TD-21 (`poll` and `both` modes catch up, [ADR 0010](adr/0010-poll-git-hosts-for-triggers.md)) |
 | M7 | TD-31 (check whether the policy reset covers a status without an iteration) |
@@ -86,7 +86,8 @@ Sorted by priority, highest first.
 ### Phase H1: first post-v1 hardening release
 
 TD-02 metrics and tracing, TD-07 KMS and key rotation, TD-09 logs to object storage, TD-10 OIDC,
-TD-11 approval notifications, TD-13 Windows end-to-end runner, TD-16 agent self-update, TD-21
+TD-11 approval notifications, TD-13 Windows end-to-end runner, TD-16 agent self-update, TD-32
+deletions in `scripts/dev.sh`, TD-21
 catch-up for `webhook`-mode connections, TD-31 `ms-git-repos` iteration statuses and polling of
 pull requests from forks.
 
@@ -99,6 +100,12 @@ TD-29 GitHub check runs, TD-30 status on plain git servers.
 
 Re-score H1 and H2 items after the first production quarter, using real numbers from the
 metrics added in TD-02.
+
+## Resolved
+
+| ID | Item | Resolved | Change |
+|---|---|---|---|
+| TD-06 | `go.mod` targets Go 1.23 | 2026-10-21 | M1 commit: `go.mod` targets Go 1.27, the release in the `golang:1.27` toolchain image. |
 
 ## Rules
 

@@ -26,12 +26,12 @@ UI label.
 
 | Rule | Detail |
 |---|---|
-| No foreign CI brand | No third-party CI product name, brand, abbreviation or SDK name in code identifiers, YAML keys, task names, variables, environment variables, docs or UI. The exact banned-word list is the regex in `internal/lint/brand_test.go`. |
+| No foreign CI brand | No third-party CI product name, brand, abbreviation or SDK name in code identifiers, YAML keys, task names, variables, environment variables, docs or UI. The exact banned-word list is the regex in `internal/lint/brand_test.go`, built from word fragments so the test file never matches itself. |
 | Technology names allowed | A task may name the technology it operates on: `PowerShell`, `IIS`, `Docker`, `DotNet`, `NuGet`, `Npm`, `Maven`, `MSBuild`. This is descriptive use, not branding. |
 | Interop names only where unavoidable | A git-host connection kind needs an identifier: `ms-git-repos` (final spelling is open item O2). It is allowlisted in one file, `internal/server/gitprovider/kinds.go`, plus the separate `tools/migrate/` module. |
 | Own docs | Every document is written fresh. Nothing is copied from third-party documentation (including CC-BY licensed text) or SDKs. |
-| License hygiene | `LICENSE` (Apache-2.0), `NOTICE`, an SPDX header on every source file, and this page. Dependency licenses are checked in CI with `go-licenses` (Go) and `license-checker` (SPA). Allowed licenses: Apache-2.0, MIT, BSD, ISC. |
-| Enforced by test | `internal/lint/brand_test.go` walks the repo and fails on the banned-word regex, case-insensitive. |
+| License hygiene | `LICENSE` (Apache-2.0), `NOTICE`, an SPDX header on every source file, and this page. Allowed licenses: Apache-2.0, MIT, BSD, ISC. A dependency license check (`go-licenses` for Go, `license-checker` for the SPA) is planned and arrives with the server milestones (TD-33); until then each new dependency's license is checked in review. |
+| Enforced by test | `internal/lint/brand_test.go` walks the repo and fails on the banned-word regex, case-insensitive. `internal/lint/spdx_test.go` fails on a source file without the SPDX header. Both skip `.git/`, `bin/` and binary files. |
 
 ## Where third-party names may appear
 

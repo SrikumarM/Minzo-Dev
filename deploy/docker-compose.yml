@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Local server stack: PostgreSQL 16, S3-compatible object storage and ci-server.
+#   docker compose -f deploy/docker-compose.yml up -d
+# Settings are described in docs/configuration.md. The server image and its TLS setup arrive
+# with milestone M4; until then this file only describes the stack.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ci
+      POSTGRES_PASSWORD: change-me
+      POSTGRES_DB: ci
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ci -d ci"]
+      interval: 5s
+      retries: 10
+
+  # SeaweedFS (Apache-2.0) serves the S3 API on port 8333.
+  objects:
+    image: chrislusf/seaweedfs:3.97
+    command: server -s3 -dir=/data
+    volumes:
+      - objects-data:/data
+
+  server:
+    build:
+      context: ..
+      dockerfile: deploy/server.Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      objects:
+        condition: service_started
+    ports:
+      - "8443:8443"
+    environment:
+      CI_DATABASE_URL: postgres://ci:change-me@postgres:5432/ci?sslmode=disable
+      CI_LISTEN: ":8443"
+      CI_PUBLIC_URL: https://localhost:8443
+      CI_TLS_CERT: /etc/ci/tls/server.crt
+      CI_TLS_KEY: /etc/ci/tls/server.key
+      CI_MASTER_KEY: ${CI_MASTER_KEY:?set CI_MASTER_KEY to 32 random bytes, base64}
+      CI_S3_ENDPOINT: http://objects:8333
+      CI_S3_BUCKET: ci-artifacts
+      CI_S3_REGION: us-east-1
+    volumes:
+      - git-cache:/var/lib/ci/git
+
+volumes:
+  postgres-data:
+  objects-data:
+  git-cache:

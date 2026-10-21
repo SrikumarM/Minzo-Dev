@@ -1,0 +1,3 @@
+# Store and check out text with LF line endings on every host, so stored expected Plans and
+# SPDX first lines are byte-identical whatever core.autocrlf says.
+* text=auto eol=lf
