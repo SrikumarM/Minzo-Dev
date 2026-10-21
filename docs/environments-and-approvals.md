@@ -360,7 +360,7 @@ curl -sS -X POST https://ci.example.internal/api/approvals/512/reject \
 
 **Timeout.** The watchdog runs every 15 s. An approval past `expires_at` becomes `expired`, and the stage becomes `skipped`. Stages that depend on it are skipped by the default `succeeded()` condition. To release later, queue a new run, or redeploy the run. See [runbooks/redeploy-previous-build.md](runbooks/redeploy-previous-build.md).
 
-`timeoutMinutes` is separate from `ManualValidation@1`. That task pauses a `pool: server` job, is written in YAML, and has its own `onTimeout` input. See [tasks/ManualValidation.md](tasks/ManualValidation.md).
+`timeoutMinutes` is separate from `ManualApproval@1`. That task pauses a `pool: server` job, is written in YAML, and has its own `onTimeout` input. See [tasks/ManualApproval.md](tasks/ManualApproval.md).
 
 ## 7. The "Approve & Release" UI flow
 
@@ -421,7 +421,7 @@ Checks live on the environment, in server configuration (ADR 0004, see [adr/](ad
 - **Required template stops custom deploy logic.** Teams cannot replace the vetted template with their own steps and still deploy to production.
 - **The redeploy guard is server-side too.** Redeploys go through the same checks. See [artifacts-and-redeploy.md](artifacts-and-redeploy.md).
 
-`ManualValidation@1` is a YAML task. It is useful for a pause in an agentless job, but it is not a control: whoever edits the YAML can remove it. Use the environment `approval` check for production gates.
+`ManualApproval@1` is a YAML task. It is useful for a pause in an agentless job, but it is not a control: whoever edits the YAML can remove it. Use the environment `approval` check for production gates.
 
 ## 10. Open items
 

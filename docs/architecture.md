@@ -138,7 +138,7 @@ first production quarter.
 | Artifacts | `artifacts` | Presign PUT/GET, verify on commit, insert-only rows. | every replica |
 | Secrets | `secrets` | AES-256-GCM envelope; server-side log scrub before every `log_lines` insert. | every replica |
 | Task registry | `tasks` | Built-in manifests and imported plugin bundles; `Name@Major` resolution. | every replica |
-| Server tasks | `servertasks` | `ManualValidation@1`, `Delay@1`, `InvokeREST@1` for `pool: server` jobs. | leader only |
+| Server tasks | `servertasks` | `ManualApproval@1`, `Wait@1`, `HttpRequest@1` for `pool: server` jobs. | leader only |
 | Externals | `externals` | Serve MinGit (and node24 for post-v1 plugins) from `CI_EXTERNALS_DIR`. | every replica |
 | Cron runner | `cronrunner` | Fire `schedules`. Assumed leader-only to avoid double firing; confirm in M6. | leader only |
 | Web | `web` | Embedded React SPA. | every replica |
@@ -251,7 +251,7 @@ sequenceDiagram
 | Secret variables, connection auth | PostgreSQL `bytea`, AES-256-GCM | Master key from `CI_MASTER_KEY`. |
 | Artifacts | S3-compatible object storage | Immutable; the `artifacts` row is insert-only (a trigger rejects update and delete). |
 | Plugin task bundles | Object storage | `ci-server task import` stores the zip and inserts a `tasks` row. |
-| `Cache@1` entries | Object storage | Scoped by pipeline and branch. |
+| `PipelineCache@1` entries | Object storage | Scoped by pipeline and branch. |
 | Secure files | TBD (M11) | Table `secure_files` exists; content location not decided. |
 | Git mirrors | Server local disk, `CI_GIT_CACHE_DIR` | The git CLI needs a filesystem. Per replica. |
 | Externals (MinGit; node24 post-v1) | Server local disk, `CI_EXTERNALS_DIR` | Served to agents at startup. |

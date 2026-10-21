@@ -308,7 +308,7 @@ Write-Host "##ci[task.uploadsummary]$PWD\summary.md"
 ## artifact.upload
 
 Uploads a folder or file as a run artifact. The message is the path. It follows the same rules
-as `PublishArtifact@1`: artifacts are immutable, and a second upload with the same name in the
+as `ArtifactPublish@1`: artifacts are immutable, and a second upload with the same name in the
 same run fails (see [artifacts-and-redeploy.md](artifacts-and-redeploy.md)).
 
 | Property | Type | Default | Notes |

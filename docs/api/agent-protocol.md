@@ -243,7 +243,7 @@ There are exactly two step kinds:
 - `checkout`: fetch a pinned SHA through the git proxy. See [Git smart-HTTP proxy](#git-smart-http-proxy).
 - `task`: run a task with a handler.
 
-Every YAML shorthand (`script`, `bash`, `pwsh`, `powershell`, `publish`, `download`) has already been compiled to a task (ADR 0008). Step templates have been expanded. Server tasks (`ManualValidation@1`, `Delay@1`, and `InvokeREST@1` in `pool: server`) run on the server and never reach an agent.
+Every YAML shorthand (`script`, `bash`, `pwsh`, `powershell`, `publish`, `download`) has already been compiled to a task (ADR 0008). Step templates have been expanded. Server tasks (`ManualApproval@1`, `Wait@1`, and `HttpRequest@1` in `pool: server`) run on the server and never reach an agent.
 
 ## POST /dispatches/{id}/timeline
 

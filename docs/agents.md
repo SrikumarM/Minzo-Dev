@@ -46,7 +46,7 @@ Demands come from three places:
    ```
 
 2. Task manifests (`demands:` in `task.yaml`). See [plugin-sdk.md](plugin-sdk.md).
-3. Automatic demands. For example, `Bash@1` on Windows adds a `bash` demand (Git Bash or WSL). See [tasks/Bash.md](tasks/Bash.md).
+3. Automatic demands. For example, `BashScript@1` on Windows adds a `bash` demand (Git Bash or WSL). See [tasks/BashScript.md](tasks/BashScript.md).
 
 Admins edit user capabilities and enable or disable an agent with `PATCH /api/agents/{id}`. See [api/rest.md](api/rest.md#agents-and-pools).
 
@@ -249,7 +249,7 @@ Restart-Service ci-agent
 & C:\ci-agent\ci-agent.exe version
 ```
 
-`deploy/install-agent.ps1` wraps the manual install. On Windows the agent downloads MinGit from the server at startup, so the host does not need git installed. Install Git Bash or WSL and add the `bash` capability if pipelines use `Bash@1` there.
+`deploy/install-agent.ps1` wraps the manual install. On Windows the agent downloads MinGit from the server at startup, so the host does not need git installed. Install Git Bash or WSL and add the `bash` capability if pipelines use `BashScript@1` there.
 
 ## Credentials storage
 
@@ -320,7 +320,7 @@ Known gap: after a server or database outage longer than 45 s, every heartbeat i
 
 - `checkout` with `path:` is relative to `$(Pipeline.Workspace)`.
 - `workspace.clean` (`outputs` | `resources` | `all`) is honoured. See [yaml-reference.md](yaml-reference.md).
-- Secure files from `DownloadSecureFile@1` go to the agent temp folder and are deleted at job end.
+- Secure files from `SecureFileDownload@1` go to the agent temp folder and are deleted at job end.
 - Variables for these paths: [variables.md](variables.md).
 
 ## Running jobs
@@ -398,7 +398,7 @@ If a secret may have leaked, first disable the agent (`PATCH /api/agents/{id}` w
 | Artifact upload or download hangs | Agent cannot reach the object-storage endpoint | Allow outbound HTTPS to the `CI_S3_ENDPOINT` host |
 | Artifact download fails sha256 verification | Object changed or damaged in storage | Do not bypass. Investigate the bucket (versioning, object lock) |
 | Checkout fails with `401` / `403` from the git proxy | Job token expired, or the SHA is not pinned in the run | Check the job timeout. Only SHAs pinned at compile time can be fetched |
-| `Bash@1` never runs on a Windows agent | Missing `bash` capability | Install Git Bash or WSL, then add `--capability bash=<path>` |
+| `BashScript@1` never runs on a Windows agent | Missing `bash` capability | Install Git Bash or WSL, then add `--capability bash=<path>` |
 | Container job fails on a Windows agent | Not supported in v1 | Use a Linux agent with Docker |
 | Task bundle download returns `404` | Plugin not imported, or version missing | `ci-server task import <dir-or-zip>`. See [plugin-sdk.md](plugin-sdk.md) |
 | Agent requests return `401` after a while | Secret rotated by a second `configure`, or agent deleted | Re-run `configure` on this host with a valid token |

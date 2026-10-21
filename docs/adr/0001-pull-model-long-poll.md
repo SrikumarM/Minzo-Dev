@@ -43,8 +43,9 @@ model.
 - Targets open no inbound ports. The server holds no credentials for targets.
 - Works through NAT and standard HTTP forward proxies.
 - Server replicas are interchangeable for agents; any replica can answer a poll.
-- Push-into-target tasks (SSH, WinRM file copy, remote PowerShell) are dropped; the equivalent is
-  a deployment job on the target's own agent.
+- Push-into-target tasks (SSH, WinRM file copy, remote PowerShell) are documented but **Gated**:
+  the server rejects them unless an admin sets `CI_ALLOW_REMOTE_LOGIN_TASKS=true`. The preferred
+  equivalent is a deployment job on the target's own agent.
 
 **Negative**
 

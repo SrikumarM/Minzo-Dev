@@ -40,11 +40,13 @@ ADRs: [adr/](adr/).
 | Gate bypassed through YAML | Checks live on the environment. Required-template check. The redeploy guard is server-side |
 | Secret leaks into logs or storage | Two-pass masking. No automatic env mapping. Never in the plan, timeline or audit log. Encrypted at rest |
 | Privilege escalation | RBAC on every route. Self-approval blocked. Audit log for every privileged action |
+| Remote-login credentials | Gated tasks (SSH, WinRM, remote PowerShell) are rejected at compile time unless `CI_ALLOW_REMOTE_LOGIN_TASKS=true`; their `ssh`/`winrm` connections are encrypted like every connection |
+| Job token sent to third parties | `HttpRequest@1` and `FunctionInvoke@1` default headers never include `System.AccessToken`; callback mode uses a single-use, step-scoped token |
 | Transport interception | TLS required (`CI_TLS_CERT` / `CI_TLS_KEY`, or a reverse proxy). The agent refuses `http://` unless `--insecure-dev` |
 | Agent pushes to git through the proxy | The proxy serves `upload-pack` only. `receive-pack` is refused |
 | Agent fetches code it should not see | The proxy serves only SHAs pinned in the run |
 | Artifact replaced after build | Insert-only rows with a trigger. sha256 verified on every download. Bucket versioning and object lock recommended |
-| Unsafe XML transform | `FileTransform@1` rejects `xdt:Import` unless `CI_ALLOW_UNSAFE_XDT=true` |
+| Unsafe XML transform | `ConfigTransform@1` rejects `xdt:Import` unless `CI_ALLOW_UNSAFE_XDT=true` |
 | Job code runs on targets | Anyone who can change the YAML that deploys to an environment can run code on its targets. `branch_control` and `required_template` limit which YAML may deploy; `approval` adds a human |
 
 ## Secret handling end to end
@@ -71,7 +73,7 @@ flowchart LR
 
 - A JobMessage carries only the secrets its job references: variable groups linked to the pipeline, plus the connections its steps use.
 - Secrets are never written to the plan, the timeline or the audit log.
-- Secure files (`DownloadSecureFile@1`) go to the agent temp folder and are deleted at job end.
+- Secure files (`SecureFileDownload@1`) go to the agent temp folder and are deleted at job end.
 
 ### 3. Into the step
 
@@ -158,7 +160,7 @@ The compiler rejects input that exceeds these limits, with a diagnostic:
 | YAML alias expansion | capped (value TBD) |
 | Expression length | capped (value TBD) |
 | Jobs per stage | 256 |
-| `PowerShell@1` inline `script` | 20000 characters |
+| `PowerShellScript@1` inline `script` | 20000 characters |
 
 YAML anchors and aliases deeper than the limits are rejected while parsing.
 

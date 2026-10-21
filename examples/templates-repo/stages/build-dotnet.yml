@@ -38,7 +38,7 @@ stages:
 
           # The package name is fixed (<appName>.zip) on purpose: deploy stages must not
           # depend on Build-stage output variables, because a redeploy removes this stage.
-          - task: Archive@1
+          - task: FileArchive@1
             displayName: Zip site
             inputs:
               rootFolderOrFile: $(Build.ArtifactStagingDirectory)/site

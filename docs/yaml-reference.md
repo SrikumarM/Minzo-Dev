@@ -38,7 +38,7 @@ and in template files, with its type, default and behaviour. Expression syntax i
 - `TBD` marks a value or rule that is not decided yet.
 - Every compile diagnostic carries `file:line:col`.
 - Task names in examples link to [tasks/README.md](tasks/README.md); each task has its own page,
-  for example [tasks/CmdLine.md](tasks/CmdLine.md).
+  for example [tasks/CommandLine.md](tasks/CommandLine.md).
 
 ## Root shapes
 
@@ -633,10 +633,10 @@ pool: server                            # agentless: runs on the server
 
 Demands are matched against each agent's capabilities: the detected ones plus user capabilities
 set with `ci-agent configure --capability key=value` or in the UI (see [agents.md](agents.md)).
-Some tasks add demands on their own; for example `Bash@1` on Windows adds a `bash` demand. TBD:
+Some tasks add demands on their own; for example `BashScript@1` on Windows adds a `bash` demand. TBD:
 whether `-equals` is case-sensitive, and the list of detected capabilities.
 
-`pool: server` jobs run server tasks only: `ManualValidation@1`, `Delay@1` and `InvokeREST@1`
+`pool: server` jobs run server tasks only: `ManualApproval@1`, `Wait@1` and `HttpRequest@1`
 (see [tasks/README.md](tasks/README.md)).
 
 ```yaml
@@ -645,12 +645,12 @@ jobs:
     pool: server
     timeoutInMinutes: 120
     steps:
-      - task: ManualValidation@1
+      - task: ManualApproval@1
         inputs:
           approvers: dba-team
           instructions: Confirm the maintenance window.
           onTimeout: reject
-      - task: Delay@1
+      - task: Wait@1
         inputs:
           delayForMinutes: 5
 ```
@@ -841,7 +841,7 @@ jobs:
 | Kind | How you get it | Runs |
 |---|---|---|
 | job | `job:` with an agent pool | One dispatch per matrix leg or parallel slot, on any matching agent. |
-| server job | `job:` with `pool: server` | On the server: `ManualValidation@1`, `Delay@1`, `InvokeREST@1`. |
+| server job | `job:` with `pool: server` | On the server: `ManualApproval@1`, `Wait@1`, `HttpRequest@1`. |
 | deployment | `deployment:` | See [Deployment jobs](#deployment-jobs). |
 
 ## Deployment jobs
@@ -867,19 +867,20 @@ jobs:
             - powershell: Write-Host "Pre-flight on $(Environment.ResourceName)"
         deploy:
           steps:
-            - task: IISWebAppDeploy@1
+            - task: IISSiteDeploy@1
               inputs:
-                websiteName: MyApp
-                package: $(Pipeline.Workspace)/drop/MyApp.zip
+                WebSiteName: MyApp
+                Package: $(Pipeline.Workspace)/drop/MyApp.zip
         routeTraffic:
           steps:
-            - task: IISWebAppManage@1
+            - task: IISSiteManage@1
               inputs:
-                action: startAppPool
-                appPoolName: MyApp
+                IISDeploymentType: IISApplicationPool
+                ActionIISApplicationPool: StartAppPool
+                StartStopRecycleAppPoolName: MyApp
         postRouteTraffic:
           steps:
-            - task: InvokeREST@1
+            - task: HttpRequest@1
               inputs:
                 method: GET
                 url: http://localhost:8080/health
@@ -1024,12 +1025,12 @@ execution path.
 
 | Shorthand | Compiles to | Notes |
 |---|---|---|
-| `script` | `CmdLine@1` | bash on Linux, cmd on Windows. |
-| `bash` | `Bash@1` | On Windows the job gets a `bash` demand. |
-| `pwsh` | `PowerShell@1` with `pwsh: true` | PowerShell 7+ on every OS. |
-| `powershell` | `PowerShell@1` | Windows PowerShell 5.1 on Windows, `pwsh` elsewhere. |
-| `publish` + `artifact` | `PublishArtifact@1` | Immutable upload. |
-| `download` + `artifact` + `patterns` | `DownloadArtifact@1` | |
+| `script` | `CommandLine@1` | bash on Linux, cmd on Windows. |
+| `bash` | `BashScript@1` | On Windows the job gets a `bash` demand. |
+| `pwsh` | `PowerShellScript@1` with `pwsh: true` | PowerShell 7+ on every OS. |
+| `powershell` | `PowerShellScript@1` | Windows PowerShell 5.1 on Windows, `pwsh` elsewhere. |
+| `publish` + `artifact` | `ArtifactPublish@1` | Immutable upload. |
+| `download` + `artifact` + `patterns` | `ArtifactDownload@1` | |
 | `checkout` | native checkout | Not a catalogue task. |
 | `task: Name@1` + `inputs` | the task | |
 | `template: steps.yml[@alias]` + `parameters` | expanded inline | See [templates](#templates). |
@@ -1102,7 +1103,7 @@ execution path.
 ### task
 
 ```yaml
-- task: CopyFiles@1
+- task: FileCopy@1
   displayName: Stage config
   inputs:
     sourceFolder: config
@@ -1115,7 +1116,7 @@ execution path.
 | Key | Type | Default | Notes |
 |---|---|---|---|
 | `task` | string | required | `Name@Major`. The compiler picks the highest installed `Major.x.y` and pins it in the plan. |
-| `inputs` | mapping | — | Task inputs. Names are camelCase and matched case-insensitively. See the task's page under [tasks/](tasks/README.md). |
+| `inputs` | mapping | — | Task inputs. Names are as listed on each task page and matched case-insensitively. See the task's page under [tasks/](tasks/README.md). |
 
 Plugin tasks use the same syntax (see [plugin-sdk.md](plugin-sdk.md)).
 
@@ -1190,9 +1191,9 @@ the same name.
 
 | Key | Type | Default | Applies to | Notes |
 |---|---|---|---|---|
-| `workingDirectory` | string | per task (`CmdLine@1`: `$(Build.SourcesDirectory)`) | all four | Folder the script runs in. |
+| `workingDirectory` | string | per task (`CommandLine@1`: `$(Build.SourcesDirectory)`) | all four | Folder the script runs in. |
 | `failOnStderr` | boolean | `false` | all four | Any stderr output fails the step. |
-| `errorActionPreference` | string | `stop` | `pwsh`, `powershell` | Prepended as `$ErrorActionPreference`. Allowed values: see [tasks/PowerShell.md](tasks/PowerShell.md). |
+| `errorActionPreference` | string | `stop` | `pwsh`, `powershell` | Prepended as `$ErrorActionPreference`. Allowed values: see [tasks/PowerShellScript.md](tasks/PowerShellScript.md). |
 | `ignoreLASTEXITCODE` | boolean | `false` | `pwsh`, `powershell` | Skips the final `$LASTEXITCODE` check. |
 
 ```yaml
@@ -1331,7 +1332,7 @@ Conditional list item:
 ```yaml
 steps:
   - ${{ if ne(parameters.healthCheckUrl, '') }}:
-    - task: InvokeREST@1
+    - task: HttpRequest@1
       inputs:
         method: GET
         url: ${{ parameters.healthCheckUrl }}
@@ -1413,7 +1414,7 @@ Example diagnostics (wording illustrative, exact text TBD):
 
 ```text
 pipeline.yml:14:7: unknown key 'dependOn' in job 'Release'; did you mean 'dependsOn'?
-pipeline.yml:22:9: unknown task 'CopyFile@1'; did you mean 'CopyFiles@1'?
+pipeline.yml:22:9: unknown task 'CopyFile@1'; did you mean 'FileCopy@1'?
 pipeline.yml:5:3: 'pool.vmImage' is not supported: there are no hosted agents; use 'pool.name'
 ```
 

@@ -651,7 +651,7 @@ In responses, secret variables appear as `{"isSecret": true}` with no value.
 
 ### /api/secure-files
 
-Permission: `secrets.read` to list, `secrets.manage` to upload or delete. Upload is `multipart/form-data` with the file and a `name`. Responses hold metadata only (id, name, size, uploaded at). Agents fetch secure files through `DownloadSecureFile@1`.
+Permission: `secrets.read` to list, `secrets.manage` to upload or delete. Upload is `multipart/form-data` with the file and a `name`. Responses hold metadata only (id, name, size, uploaded at). Agents fetch secure files through `SecureFileDownload@1`.
 
 ### /api/tasks
 

@@ -19,8 +19,8 @@ platform's own manifest and SDK. It is for anyone adding a task or working on th
 ## Decision
 
 - Built-in tasks are implemented natively in Go in the agent (`internal/agent/tasks/`, one file
-  per task), plus server-side tasks for `pool: server` (`ManualValidation@1`, `Delay@1`,
-  `InvokeREST@1`).
+  per task), plus server-side tasks for `pool: server` (`ManualApproval@1`, `Wait@1`,
+  `HttpRequest@1`).
 - Every task version starts at `@1`. `Name@Major` resolves to the highest `Major.x.y` and is
   pinned in the Plan.
 - Each task has a `task.yaml` manifest. Built-in tasks use `execution.native: {}`.
@@ -28,8 +28,10 @@ platform's own manifest and SDK. It is for anyone adding a task or working on th
   as `INPUT_<NAME>` environment variables; outputs come back through `##ci[...]` commands.
 - SDKs for Node (`sdk/node`) and PowerShell (`sdk/powershell`), each under 300 lines.
 - `ci-server task import <dir|zip>` validates and stores a plugin bundle.
-- Cloud-vendor tasks are dropped; use scripts with connections and secret variables mapped
-  through `env`.
+- Amended 2026-10-21: the catalogue now covers all 167 source tasks under platform names, with
+  inputs cloned from the latest source versions. Cloud-vendor tasks are a backlog tier
+  (provider adapter behind a `cloud` connection). Until then, use scripts with connections and
+  secret variables mapped through `env`.
 - Details: [tasks/README.md](../tasks/README.md), [plugin-sdk.md](../plugin-sdk.md).
 
 ## Alternatives considered

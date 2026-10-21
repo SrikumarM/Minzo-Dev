@@ -136,7 +136,7 @@ a service.
 ### M8: Agent executor
 
 1. Step loop, conditions and macros.
-2. `CmdLine@1`, `Bash@1`, `PowerShell@1`, `Python@1`.
+2. `CommandLine@1`, `BashScript@1`, `PowerShellScript@1`, `PythonRun@1`.
 3. `##ci` parser and masker.
 4. Log batching with disk spill.
 5. Checkout through the proxy.
@@ -147,7 +147,7 @@ a service.
 ### M9: Artifacts and redeploy guard
 
 1. Presign and commit endpoints, plus insert-only rows.
-2. `PublishArtifact@1`, `DownloadArtifact@1`, and the deploy-hook auto-download.
+2. `ArtifactPublish@1`, `ArtifactDownload@1`, and the deploy-hook auto-download.
 3. Redeploy endpoint with the plan rewrite ([ADR 0005](adr/0005-redeploy-guard-plan-rewrite.md)).
 
 **Accept when:** guard unit tests pass, and end-to-end a redeploy of run N-2 deploys the N-2
@@ -224,6 +224,7 @@ room for them. Until then, the compiler rejects their keys with a "not supported
 | Plugin SDK: `task.yaml` import, node/pwsh/process handlers, `sdk/node`, `sdk/powershell`, node externals | [plugin-sdk.md](plugin-sdk.md) | No third-party tasks exist yet; `script`/`powershell` steps cover custom logic |
 | `ci-migrate` tool (old M15 step 1) | [migration/README.md](migration/README.md) | Hand-convert a few pipelines with the mapping tables |
 | Tier 2 and Tier 3 tasks | [tasks/README.md](tasks/README.md) | A `script` step does the same; add a task when a team asks for it |
+| Cloud, Svc, Gated and Dep tier tasks (93 of the 167) | [tasks/README.md](tasks/README.md), [migration/task-map.md](migration/task-map.md) | Cloud needs provider adapters, Svc needs platform services, Gated breaks the pull model (admin opt-in), Dep is not planned |
 
 ## Verification
 

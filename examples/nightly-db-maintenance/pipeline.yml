@@ -2,7 +2,7 @@
 #
 # Database maintenance.
 # Shows: schedules (cron, UTC), pipeline-resource trigger, agentless job (pool: server)
-# with ManualValidation@1 + Delay@1, demands, downloading another pipeline's artifact.
+# with ManualApproval@1 + Wait@1, demands, downloading another pipeline's artifact.
 trigger: none
 
 schedules:
@@ -28,13 +28,13 @@ stages:
         pool: server
         timeoutInMinutes: 120
         steps:
-          - task: ManualValidation@1
+          - task: ManualApproval@1
             inputs:
               notifyUsers: ops.lead
               approvers: ops.lead, dba.oncall
               instructions: Confirm the maintenance window before the index rebuild.
               onTimeout: reject
-          - task: Delay@1
+          - task: Wait@1
             inputs:
               delayForMinutes: 5
 

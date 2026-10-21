@@ -20,15 +20,15 @@ reusable stages, steps and scripts. App pipelines reference it through
 | [hello-world/pipeline.yml](hello-world/pipeline.yml) | `steps:` root | Smallest pipeline, macros, `##ci[task.setvariable]`, log groups |
 | [dotnet-iis-app/pipeline.yml](dotnet-iis-app/pipeline.yml) | `extends:` | Thin app pipeline, template repo pinned to a tag, runtime parameter that picks the rollout size |
 | [templates-repo/pipelines/dotnet-iis.yml](templates-repo/pipelines/dotnet-iis.yml) | extends template | Typed `object` parameter, `${{ each }}` over environments, variable template + library group |
-| [templates-repo/stages/build-dotnet.yml](templates-repo/stages/build-dotnet.yml) | stage template | Build on a host agent selected by `demands`, `Archive@1`, immutable `publish` |
+| [templates-repo/stages/build-dotnet.yml](templates-repo/stages/build-dotnet.yml) | stage template | Build on a host agent selected by `demands`, `FileArchive@1`, immutable `publish` |
 | [templates-repo/stages/deploy-iis.yml](templates-repo/stages/deploy-iis.yml) | stage template | Deployment job on environment VM resources, **rolling** `maxParallel`, all lifecycle hooks, `on.failure` rollback, `lockBehavior` |
-| [templates-repo/steps/iis-deploy-task.yml](templates-repo/steps/iis-deploy-task.yml) | step template | The same deploy with built-in `IISWebAppDeploy@1` and its output variable |
+| [templates-repo/steps/iis-deploy-task.yml](templates-repo/steps/iis-deploy-task.yml) | step template | The same deploy with built-in `IISSiteDeploy@1` and its output variable |
 | [templates-repo/steps/with-timing.yml](templates-repo/steps/with-timing.yml) | step template | `stepList` parameter, `${{ insert }}` |
 | [templates-repo/stages/deploy-docker.yml](templates-repo/stages/deploy-docker.yml) | stage template | `${{ if }}/${{ else }}` choosing **runOnce** or **rolling**, explicit secret mapping |
 | [templates-repo/scripts/](templates-repo/scripts/) | scripts | Git-versioned deploy and rollback scripts (`.ps1` for IIS, `.sh` for Docker) |
-| [docker-api-app/pipeline.yml](docker-api-app/pipeline.yml) | `stages:` root | Stage-template form `- template: …@templates`, `Docker@1`, runOnce to staging, `25%` rolling to production |
+| [docker-api-app/pipeline.yml](docker-api-app/pipeline.yml) | `stages:` root | Stage-template form `- template: …@templates`, `ContainerImage@1`, runOnce to staging, `25%` rolling to production |
 | [library-ci/pipeline.yml](library-ci/pipeline.yml) | `jobs:` root | Matrix + `maxParallel` with matrix variables in `pool`, output variables across jobs, `$[ ]` runtime expression |
-| [nightly-db-maintenance/pipeline.yml](nightly-db-maintenance/pipeline.yml) | `stages:` root | `schedules`, pipeline-resource trigger, `pool: server` with `ManualValidation@1` + `Delay@1`, demands |
+| [nightly-db-maintenance/pipeline.yml](nightly-db-maintenance/pipeline.yml) | `stages:` root | `schedules`, pipeline-resource trigger, `pool: server` with `ManualApproval@1` + `Wait@1`, demands |
 | [plugins/webhook-notify/](plugins/webhook-notify/) | plugin bundle | **Post-v1 (plugin SDK deferred).** `task.yaml` manifest + Node handler using the task SDK |
 | [environment-checks/production.json](environment-checks/production.json) | admin API payload | Production checks: branch control, required template, **approval**, exclusive lock |
 | [../deploy/cloud-init.yaml](../deploy/cloud-init.yaml), [../deploy/user-data.ps1](../deploy/user-data.ps1) | bootstrap | Linux and Windows agent auto-registration into a pool + environment |

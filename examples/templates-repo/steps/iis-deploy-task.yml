@@ -11,15 +11,15 @@ parameters:
     default: 'D:\ci-backups'
 
 steps:
-  - task: IISWebAppDeploy@1
+  - task: IISSiteDeploy@1
     displayName: Deploy ${{ parameters.appName }}
     name: iis
     inputs:
-      websiteName: ${{ parameters.appName }}
-      package: ${{ parameters.packagePath }}
-      takeAppOffline: true
-      removeAdditionalFiles: true
-      jsonVariableSubstitution: appsettings.json
+      WebSiteName: ${{ parameters.appName }}
+      Package: ${{ parameters.packagePath }}
+      TakeAppOfflineFlag: true
+      RemoveAdditionalFilesFlag: true
+      JSONFiles: appsettings.json
       backupPath: ${{ parameters.backupRoot }}\${{ parameters.appName }}
       retainBackups: 5
 

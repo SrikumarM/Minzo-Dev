@@ -98,7 +98,7 @@ Input fields:
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
-| `name` | string | yes | Input name, camelCase. YAML matches it case-insensitively |
+| `name` | string | yes | Input name. Built-in tasks keep the source catalogue's casing; plugins may use any casing. YAML matches it case-insensitively |
 | `type` | string | yes | One of the [input types](#input-types) |
 | `label` | string | no | Label shown in the UI (used by the example) |
 | `required` | bool | no | Compilation fails if a required input is missing |
@@ -120,7 +120,19 @@ Outputs are set at runtime with `setVariable(name, value, {output: true})`. Late
 | `secureFile` | Name of a secure file in the library | `INPUT_<NAME>` |
 | `connection:<kind>` | Name of a service connection of that kind | `INPUT_<NAME>` plus `CI_CONNECTION_<INPUTNAME>_*` |
 
-Connection kinds: `github`, `gitlab`, `ms-git-repos`, `generic-git`, `registry`, `generic`.
+Connection kinds:
+
+| Kind | Used for |
+|---|---|
+| `github`, `gitlab`, `ms-git-repos`, `generic-git` | Git hosts. A task input typed `connection:git` accepts any of these four. |
+| `registry` | Container registries |
+| `package-feed` | npm, NuGet, Maven, Gradle, pip, twine and cargo feeds |
+| `kubernetes` | A kubeconfig or cluster token |
+| `ssh`, `winrm` | Remote-login tasks only (Gated tier, `allowRemoteLoginTasks`) |
+| `cloud` | Cloud-provider tasks. A provider adapter decides the service (backlog) |
+| `code-quality` | A code-quality server |
+| `external-ci` | Another CI server whose jobs or artifacts a task uses |
+| `generic` | URL plus credentials for anything else (webhooks, REST) |
 
 ## Execution handlers
 

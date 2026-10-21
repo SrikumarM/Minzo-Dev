@@ -37,7 +37,7 @@ approvals or environment administration.
 
 | Alternative | Why rejected |
 |---|---|
-| Approval steps in YAML (`ManualValidation@1` only) | Removable by a YAML edit. Kept for optional human pauses, not as the production gate. |
+| Approval steps in YAML (`ManualApproval@1` only) | Removable by a YAML edit. Kept for optional human pauses, not as the production gate. |
 | Per-pipeline gate settings | Every pipeline must be configured correctly; Developers can edit pipeline settings. |
 | Protect YAML through git branch rules alone | Depends on each git host's settings; does not cover template content or redeploys. |
 

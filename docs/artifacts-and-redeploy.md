@@ -4,7 +4,7 @@
 
 This document describes how build artifacts are stored, verified and kept immutable in S3-compatible object storage. It also covers the redeploy guard, which deploys a historic build's exact artifacts without rebuilding or checking out the app source.
 
-Related: [deployment-strategies.md](deployment-strategies.md), [environments-and-approvals.md](environments-and-approvals.md), [api/agent-protocol.md](api/agent-protocol.md), [tasks/PublishArtifact.md](tasks/PublishArtifact.md), [tasks/DownloadArtifact.md](tasks/DownloadArtifact.md), [configuration.md](configuration.md), [runbooks/redeploy-previous-build.md](runbooks/redeploy-previous-build.md).
+Related: [deployment-strategies.md](deployment-strategies.md), [environments-and-approvals.md](environments-and-approvals.md), [api/agent-protocol.md](api/agent-protocol.md), [tasks/ArtifactPublish.md](tasks/ArtifactPublish.md), [tasks/ArtifactDownload.md](tasks/ArtifactDownload.md), [configuration.md](configuration.md), [runbooks/redeploy-previous-build.md](runbooks/redeploy-previous-build.md).
 
 ## Contents
 
@@ -55,7 +55,7 @@ Each artifact has one row in the `artifacts` table:
 
 ## Publish
 
-`PublishArtifact@1` and the `publish:` shorthand use the same flow:
+`ArtifactPublish@1` and the `publish:` shorthand use the same flow:
 
 ```yaml
 - publish: $(Build.ArtifactStagingDirectory)/pkg
@@ -72,7 +72,7 @@ Steps:
 ```mermaid
 sequenceDiagram
     autonumber
-    participant A as Agent (PublishArtifact@1)
+    participant A as Agent (ArtifactPublish@1)
     participant S as ci-server
     participant D as PostgreSQL
     participant O as Object storage
@@ -115,7 +115,7 @@ Agents reach the object-storage endpoint directly with the presigned URL. Allow 
 
 ## Download
 
-`DownloadArtifact@1`, the `download:` shorthand and the automatic download in a deployment's `deploy` hook use the same flow:
+`ArtifactDownload@1`, the `download:` shorthand and the automatic download in a deployment's `deploy` hook use the same flow:
 
 1. The agent asks for a presigned GET for (run, artifact).
 2. The server returns the URL and the stored sha256.
@@ -125,7 +125,7 @@ Agents reach the object-storage endpoint directly with the presigned URL. Allow 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant A as Agent (DownloadArtifact@1 / deploy hook)
+    participant A as Agent (ArtifactDownload@1 / deploy hook)
     participant S as ci-server
     participant D as PostgreSQL
     participant O as Object storage
@@ -178,7 +178,7 @@ Log retention is a separate setting (`CI_LOG_RETENTION_DAYS`, see [configuration
 | Variable | Purpose |
 |---|---|
 | `CI_S3_ENDPOINT` | S3-compatible endpoint URL. Empty means the default service endpoint |
-| `CI_S3_BUCKET` | Bucket for artifacts. Task bundles and `Cache@1` entries also live in object storage; their key layout is TBD |
+| `CI_S3_BUCKET` | Bucket for artifacts. Task bundles and `PipelineCache@1` entries also live in object storage; their key layout is TBD |
 | `CI_S3_REGION` | Region |
 | Credentials | From the standard S3 SDK environment variables or an instance role. They are never sent to agents |
 
@@ -260,7 +260,7 @@ The rules as a list:
 4. **Drop `checkout: self`.** Every `checkout: self` step is removed from every hook. App source is never checked out.
 5. **Drop empty stages.** A stage with no deployment job left is removed. The build stage disappears.
 6. **Prune `dependsOn`.** Each stage's `dependsOn` keeps only stages that still exist. A deploy stage that depended on `Build` now has no dependency. This stops `succeeded()` from skipping it because `Build` never ran.
-7. **Point downloads at the source run.** `DownloadArtifact@1` with `source: current` is rewritten to `runId = src.id`.
+7. **Point downloads at the source run.** `ArtifactDownload@1` with `source: current`, and `BuildArtifactDownload@1` with `buildType: current`, are rewritten to `runId = src.id`.
 8. **Point auto-download at the source run.** The `deploy` hook auto-download fetches the source run's artifacts.
 9. **Pin template checkouts.** `checkout: <alias>` of a template repository uses the source run's pinned SHA, `src.resources[alias].sha`. The deploy and rollback scripts are the exact versions that deployed the original build.
 
@@ -312,9 +312,9 @@ Source run 1180 (abridged plan, field names illustrative):
     {"name": "Build", "dependsOn": [], "jobs": [
       {"name": "Compile", "kind": "job", "steps": [
         {"kind": "checkout", "alias": "self"},
-        {"kind": "task", "task": "CmdLine@1", "displayName": "Restore"},
-        {"kind": "task", "task": "Archive@1", "displayName": "Zip site"},
-        {"kind": "task", "task": "PublishArtifact@1", "inputs": {"artifact": "drop"}}
+        {"kind": "task", "task": "CommandLine@1", "displayName": "Restore"},
+        {"kind": "task", "task": "FileArchive@1", "displayName": "Zip site"},
+        {"kind": "task", "task": "ArtifactPublish@1", "inputs": {"artifact": "drop"}}
       ]}
     ]},
     {"name": "Deploy_staging", "dependsOn": ["Build"], "jobs": [
@@ -322,8 +322,8 @@ Source run 1180 (abridged plan, field names illustrative):
        "strategy": {"rolling": {"maxParallel": "1"}},
        "hooks": {
          "deploy":    [{"kind": "checkout", "alias": "templates", "path": "templates"},
-                       {"kind": "task", "task": "PowerShell@1", "displayName": "Deploy via repo script"}],
-         "on.failure":[{"kind": "checkout", "alias": "templates"}, {"kind": "task", "task": "PowerShell@1"}]
+                       {"kind": "task", "task": "PowerShellScript@1", "displayName": "Deploy via repo script"}],
+         "on.failure":[{"kind": "checkout", "alias": "templates"}, {"kind": "task", "task": "PowerShellScript@1"}]
        }}
     ]},
     {"name": "Deploy_production", "dependsOn": ["Build"], "jobs": [ "…same shape, environment production…" ]}
@@ -346,8 +346,8 @@ Redeploy run 1240 of run 1180:
        "artifacts": [{"name": "drop", "runId": 1180}],
        "hooks": {
          "deploy":    [{"kind": "checkout", "alias": "templates", "path": "templates", "sha": "a41d03b…"},
-                       {"kind": "task", "task": "PowerShell@1", "displayName": "Deploy via repo script"}],
-         "on.failure":[{"kind": "checkout", "alias": "templates", "sha": "a41d03b…"}, {"kind": "task", "task": "PowerShell@1"}]
+                       {"kind": "task", "task": "PowerShellScript@1", "displayName": "Deploy via repo script"}],
+         "on.failure":[{"kind": "checkout", "alias": "templates", "sha": "a41d03b…"}, {"kind": "task", "task": "PowerShellScript@1"}]
        }}
     ]},
     {"name": "Deploy_production", "dependsOn": [], "jobs": [ "…same shape, artifacts from run 1180…" ]}
@@ -376,4 +376,4 @@ What changed:
 - **TBD:** values of N (successful runs kept) and X (days), and their configuration variables.
 - **TBD:** presigned URL lifetime.
 - **TBD:** whether the agent spools the archive to a temp file before the PUT, to send `Content-Length`.
-- **TBD:** which other runs a dispatch may download from (`DownloadArtifact@1` with `source: specific` or a pipeline resource), and how the server authorises that presign.
+- **TBD:** which other runs a dispatch may download from (`ArtifactDownload@1` with `source: specific` or a pipeline resource), and how the server authorises that presign.

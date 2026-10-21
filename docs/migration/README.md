@@ -21,7 +21,6 @@ Related: [../yaml-reference.md](../yaml-reference.md), [../variables.md](../vari
   - [Agent.OS values](#agentos-values)
   - [Repository type and provider](#repository-type-and-provider)
   - [Tasks](#tasks)
-  - [Dropped tasks](#dropped-tasks)
   - [Unsupported keys](#unsupported-keys)
 - [Exit codes](#exit-codes)
 - [Limitations](#limitations)
@@ -66,13 +65,13 @@ Commit the output on a branch and review every `# TODO(ci-migrate):` line before
 1. File names (`azure-pipelines.yml` to `pipeline.yml`).
 2. Logging commands inside inline scripts (`##vso[` to `##ci[`), and the `%AZP25` escape to `%25`.
 3. Predefined variable names, from the [variables table](#variables).
-4. Task names and versions (`CopyFiles@2` to `CopyFiles@1`), with the per-task input renames.
+4. Task names and versions (`CopyFiles@2` to `FileCopy@1`), with the per-task input renames.
 5. `Agent.OS` comparisons (`Windows_NT` to `Windows`).
 6. Repository `type`.
 
 It reports, as `# TODO(ci-migrate):` comments:
 
-- dropped tasks (cloud tasks, tasks that push into targets), each with a `script:` stub
+- tasks that cannot run in v1 (Cloud, Svc, Gated, Dep, or a later tier), each with a TODO comment
 - `vmImage` and other unsupported keys
 
 When any TODO remains, the tool exits with code `2`.
@@ -145,140 +144,24 @@ Rewritten in conditions (`eq(variables['Agent.OS'], 'Windows_NT')`) and in deman
 
 ### Tasks
 
-The tool matches tasks by name, for any major version, unless a version is shown. Input renames are per task and live in `tools/migrate`. Inputs are camelCase on the platform and matched case-insensitively, so most inputs need no rename.
+Every one of the 167 source tasks has a platform task. The canonical list is
+[task-map.md](task-map.md), which gives the platform name, category and tier of each.
+Inputs keep the source names, casing, aliases, defaults and allowed values. The exception is
+an input or value that carries a vendor brand: it gets a generic replacement, listed in
+[input-renames.md](input-renames.md).
 
-Tier: **T1** is in v1. **T2** comes after the v1 core is stable. **T3** is backlog. A converted T2 or T3 task gives an "unknown task" compile error until that task ships.
+What the tool does per tier:
 
-Exact renames:
-
-| Source | Platform | Tier |
+| Tier | Conversion | After conversion |
 |---|---|---|
-| `PowerShell@2` | `PowerShell@1` | T1 |
-| `AzurePowerShell@5` | `PowerShell@1` (credentials: TODO, use a connection and `env`) | T1 |
-| `CopyFiles@2` | `CopyFiles@1` | T1 |
-| `ArchiveFiles@2` | `Archive@1` | T1 |
-| `ExtractFiles@1` | `Extract@1` | T1 |
-| `PublishPipelineArtifact@1` | `PublishArtifact@1` | T1 |
-| `DownloadPipelineArtifact@2` | `DownloadArtifact@1` | T1 |
-| `InvokeRESTAPI@1` | `InvokeREST@1` | T1 |
-| `IISWebAppDeploymentOnMachineGroup@0` | `IISWebAppDeploy@1` | T1 |
-| `IISWebAppManagementOnMachineGroup@0` | `IISWebAppManage@1` | T1 |
-| `DotNetCoreCLI@2` | `DotNet@1` | T2 |
-| `UseDotNet@2` | `UseDotNet@1` | T2 |
+| T1 | Rename the task to `<Platform>@1` and apply the input renames | Runs in v1 |
+| T2, T3 | Same | Compile error "task not implemented yet" until that tier ships |
+| Cloud | Same, plus a `# TODO(ci-migrate):` noting that it needs a cloud provider adapter (backlog) | Compile error until an adapter exists |
+| Svc | Same, plus a TODO naming the platform service it needs | Compile error until that service exists |
+| Gated | Same, plus a TODO warning that it logs in to another machine | Rejected unless an admin enables `allowRemoteLoginTasks` |
+| Dep | Rename to the deprecated twin **and** add a TODO naming the replacement task | Compile error (not planned) |
 
-By category:
-
-**Utility**
-
-| Source | Platform | Tier |
-|---|---|---|
-| `CmdLine`, `BatchScript` | `CmdLine@1` | T1 |
-| `Bash`, `ShellScript` | `Bash@1` | T1 |
-| `PowerShell`, `AzurePowerShell` | `PowerShell@1` | T1 |
-| `PythonScript` | `Python@1` | T1 |
-| `CopyFiles`, `DeleteFiles` | `CopyFiles@1`, `DeleteFiles@1` | T1 |
-| `ArchiveFiles`, `ExtractFiles`, `FileTransform` | `Archive@1`, `Extract@1`, `FileTransform@1` | T1 |
-| `PublishPipelineArtifact`, `PublishBuildArtifacts`, `CopyPublishBuildArtifacts` | `PublishArtifact@1` | T1 |
-| `DownloadPipelineArtifact`, `DownloadBuildArtifacts`, `DownloadFileshareArtifacts` | `DownloadArtifact@1` | T1 |
-| `DownloadSecureFile` | `DownloadSecureFile@1` | T1 |
-| `Cache` | `Cache@1` | T1 |
-| `Delay` | `Delay@1` | T1 |
-| `DecryptFile` | `DecryptFile@1` | T2 |
-| `cURLUploader`, `FtpUpload` | `HttpUpload@1`, `FtpUpload@1` | T3 |
-| `GitHubRelease`, `GitHubComment`, `DownloadGitHubRelease` | `GitRelease@1` | T3 |
-| `InstallSSHKey` | `InstallSshKey@1` | T3 |
-| `InstallAppleCertificate`, `InstallAppleProvisioningProfile` | `InstallAppleCertificate@1`, `InstallProvisioningProfile@1` | T3 |
-| `Notation` | `ImageSign@1` | T3 |
-
-**Build**
-
-| Source | Platform | Tier |
-|---|---|---|
-| `Docker`, `ContainerBuild` | `Docker@1` | T1 |
-| `DockerCompose` | `DockerCompose@1` | T1 |
-| `DotNetCoreCLI` | `DotNet@1` | T2 |
-| `Go` | `Go@1` | T2 |
-| `Gradle` | `Gradle@1` | T2 |
-| `Maven` | `Maven@1` | T2 |
-| `MSBuild`, `VSBuild` | `MSBuild@1` | T2 |
-| `CMake` | `CMake@1` | T2 |
-| `Ant` | `Ant@1` | T3 |
-| `Xcode`, Xcode package | `Xcode@1` | T3 |
-| `AndroidSigning` | `AndroidSigning@1` | T3 |
-
-**Deploy**
-
-| Source | Platform | Tier |
-|---|---|---|
-| `IISWebAppDeploymentOnMachineGroup` | `IISWebAppDeploy@1` | T1 |
-| `IISWebAppManagementOnMachineGroup` | `IISWebAppManage@1` | T1 |
-| `InvokeRESTAPI` | `InvokeREST@1` | T1 |
-| `ManualValidation` | `ManualValidation@1` | T1 |
-| `SqlDacpacDeploymentOnMachineGroup` | `SqlDacpacDeploy@1` (local `sqlpackage`) | T2 |
-| `MysqlDeploymentOnMachineGroup` | `MySqlScript@1` | T3 |
-| `KubernetesManifest`, `Kubernetes`, `HelmDeploy` | `Kubectl@1`, `Helm@1` (kubeconfig connection only) | T3 |
-
-**Package**
-
-| Source | Platform | Tier |
-|---|---|---|
-| `Npm` | `Npm@1` | T2 |
-| `NuGetCommand`, NuGet restore, installer, packager and publisher tasks | `NuGet@1` (prefer `DotNet@1`) | T2 |
-| Feed authenticate tasks (cargo, gradle, maven, npm, nuget, pip, twine) | `PackageFeedAuth@1` with `type:` | T3 |
-| `CocoaPods` | `CocoaPods@1` | T3 |
-
-**Test**
-
-| Source | Platform | Tier |
-|---|---|---|
-| `PublishTestResults` | `PublishTestResults@1` | T2 |
-| `PublishCodeCoverageResults` | `PublishCodeCoverage@1` | T2 |
-| `ContainerStructureTest` | `ContainerStructureTest@1` | T3 |
-
-**Tool installers**
-
-| Source | Platform | Tier |
-|---|---|---|
-| `UseDotNet`, `DotNetCoreInstaller` | `UseDotNet@1` | T2 |
-| `UseNode`, `NodeTool` | `UseNode@1` | T2 |
-| `UsePythonVersion` | `UsePython@1` | T2 |
-| `GoTool` | `UseGo@1` | T2 |
-| `JavaToolInstaller` | `UseJava@1` | T2 |
-| `UseRubyVersion`, `NuGetToolInstaller`, `DockerInstaller`, `HelmInstaller`, `KubectlInstaller` | `UseRuby@1`, `UseNuGet@1`, `UseDocker@1`, `UseHelm@1`, `UseKubectl@1` | T3 |
-
-### Dropped tasks
-
-These tasks have no platform equivalent. The tool replaces each one with a TODO comment and a `script:` stub.
-
-| Source | Reason | Use instead |
-|---|---|---|
-| Every `Azure*` cloud task (CLI, resource templates, Bicep, web apps, functions, container apps, key vault, cloud databases, file copy, app configuration, monitor, policy, service bus) except `AzurePowerShell` | cloud | A `script` that uses a service connection or secret variables mapped through `env` |
-| `SSH`, `CopyFilesOverSSH`, `WindowsMachineFileCopy`, `PowerShellOnTargetMachines`, IIS deploy over WinRM, remote DACPAC, remote test agent | push into targets | A `deployment` job on the target VM's own agent. See [../deployment-strategies.md](../deployment-strategies.md) |
-| `ManualIntervention` | classic releases only | `ManualValidation@1`, or an environment `approval` check |
-| `Grunt`, `gulp` | not needed | `script` |
-| `VSTest` | IDE-branded test runner | `DotNet@1` with `command: test` |
-| Code-scanning tasks, `PublishSymbols`, `UniversalPackages`, `DownloadPackage`, work-item query, test plans, load testing, review app, dependency scanning | needs the source product's hosted services | `script`, or a plugin |
-| `JenkinsQueueJob`, SonarQube tasks, `Chef`, `ChefKnife` | third-party product integration | A plugin task. See [../plugin-sdk.md](../plugin-sdk.md) |
-| IoT Edge, Service Fabric, mobile distribution, cloud function and monitor tasks | cloud | `script` |
-| `AndroidBuild`, `CondaEnvironment`, GitHub NuGet and npm package download | deprecated | `script` |
-| `PyPIPublisher` | not needed | `script` with `twine`, plus `PackageFeedAuth@1` |
-| `DuffleInstaller`, `FuncToolsInstaller`, `KubeloginInstaller`, `VisualStudioTestPlatformInstaller`, `NodeTaskRunnerInstaller` | deprecated, cloud, or not needed (node is bundled) | none |
-
-What the tool emits for a dropped task (illustrative):
-
-```yaml
-  # TODO(ci-migrate): task AzureCLI@2 has no equivalent (cloud task, dropped).
-  #   Replace it with a script that uses a service connection or secret variables mapped via env.
-  #   Original inputs:
-  #     azureSubscription: prod-subscription
-  #     scriptType: pscore
-  #     scriptLocation: inlineScript
-  #     inlineScript: az webapp restart --name app --resource-group rg
-  - script: |
-      echo "TODO(ci-migrate): replace AzureCLI@2"
-      exit 1
-    displayName: 'TODO(ci-migrate): replace AzureCLI@2'
-```
+A TODO left in the output makes the exit code `2`.
 
 ### Unsupported keys
 
@@ -288,7 +171,7 @@ The platform rejects these with a precise compile error. The tool reports each o
 |---|---|---|
 | `pool.vmImage` | No hosted agents | `pool: <self-hosted pool name>` |
 | `strategy.canary` | Not supported | `rolling` with a small `maxParallel` |
-| `environment.resourceType: Kubernetes` | Not supported | `virtualMachine` resources, or `Kubectl@1` (T3) |
+| `environment.resourceType: Kubernetes` | Not supported | `virtualMachine` resources, or `KubectlRun@1` (T3) |
 | `resources.builds`, `resources.packages`, `resources.webhooks` | Not supported | `resources.pipelines`, or a script |
 | `checkout.lfs` | Not supported | A `script` step that runs git-lfs |
 | Container jobs on Windows agents | Later milestone | A Linux agent with Docker |
@@ -344,7 +227,7 @@ resources:
   repositories:
     - repository: templates
       type: git
-      name: Platform/devops-templates
+      name: Platform/pipeline-templates
       ref: refs/tags/v3.2.0
 
 steps:
@@ -411,19 +294,19 @@ resources:
   repositories:
     - repository: templates
       type: git
-      name: Platform/devops-templates
+      name: Platform/pipeline-templates
       ref: refs/tags/v3.2.0
       # TODO(ci-migrate): set the service connection that hosts this repository.
       endpoint: TODO-connection
 
 steps:
   - checkout: self
-  - task: DotNet@1                      # tier 2
+  - task: DotNetCli@1                      # tier 2
     inputs:
       command: publish
       projects: src/App/App.csproj
       arguments: -c Release -o $(Build.ArtifactStagingDirectory)/site
-  - task: PowerShell@1
+  - task: PowerShellScript@1
     displayName: Stamp version
     inputs:
       targetType: inline
@@ -432,27 +315,23 @@ steps:
         Write-Host "##ci[task.setvariable variable=appVersion]$v"
         Write-Host "##ci[task.logissue type=warning]Built for $(System.Project) with 100%25 tests"
         Write-Host "Server: $(System.ServerUri)"
-  - task: Archive@1
+  - task: FileArchive@1
     inputs:
       rootFolderOrFile: $(Build.ArtifactStagingDirectory)/site
       includeRootFolder: false
       archiveType: zip
       archiveFile: $(Build.ArtifactStagingDirectory)/pkg/app.zip
-  - task: PublishArtifact@1
+  - task: ArtifactPublish@1
     inputs:
       targetPath: $(Build.ArtifactStagingDirectory)/pkg
       artifact: drop
-  # TODO(ci-migrate): task AzureCLI@2 has no equivalent (cloud task, dropped).
-  #   Replace it with a script that uses a service connection or secret variables mapped via env.
-  #   Original inputs:
-  #     azureSubscription: prod-subscription
-  #     scriptType: pscore
-  #     scriptLocation: inlineScript
-  #     inlineScript: az webapp restart --name app --resource-group rg
-  - script: |
-      echo "TODO(ci-migrate): replace AzureCLI@2"
-      exit 1
-    displayName: 'TODO(ci-migrate): replace AzureCLI@2'
+  # TODO(ci-migrate): CloudCli@1 needs a cloud provider adapter (backlog); it will not compile yet.
+  - task: CloudCli@1
+    inputs:
+      cloudConnection: prod-subscription     # renamed input, see input-renames.md
+      scriptType: pscore
+      scriptLocation: inlineScript
+      inlineScript: az webapp restart --name app --resource-group rg
   - script: echo Windows build
     condition: eq(variables['Agent.OS'], 'Windows')
 ```
@@ -463,11 +342,11 @@ What changed:
 |---|---|
 | `pool.vmImage` | Reported; placeholder pool |
 | `resources.repositories[templates]` | `endpoint` placeholder added |
-| `DotNetCoreCLI@2` | `DotNet@1` (tier 2) |
-| `PowerShell@2` | `PowerShell@1`; `##vso[` to `##ci[`; `%AZP25` to `%25`; `System.TeamProject` to `System.Project`; `System.CollectionUri` to `System.ServerUri` |
-| `ArchiveFiles@2` | `Archive@1` |
-| `PublishPipelineArtifact@1` | `PublishArtifact@1` |
-| `AzureCLI@2` | Dropped; TODO comment and a failing `script` stub |
+| `DotNetCoreCLI@2` | `DotNetCli@1` (tier 2) |
+| `PowerShell@2` | `PowerShellScript@1`; `##vso[` to `##ci[`; `%AZP25` to `%25`; `System.TeamProject` to `System.Project`; `System.CollectionUri` to `System.ServerUri` |
+| `ArchiveFiles@2` | `FileArchive@1` |
+| `PublishPipelineArtifact@1` | `ArtifactPublish@1` |
+| `AzureCLI@2` | `CloudCli@1`; `azureSubscription` to `cloudConnection`; TODO: Cloud tier (backlog) |
 | `Agent.OS` | `Windows_NT` to `Windows` |
 
 Three TODOs remain, so the exit code is `2`.

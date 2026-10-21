@@ -21,12 +21,12 @@ The compiler's normalize step rewrites shorthands to tasks:
 
 | Shorthand | Compiles to |
 |---|---|
-| `script` | `CmdLine@1` (bash on Linux, cmd on Windows) |
-| `bash` | `Bash@1` |
-| `pwsh` | `PowerShell@1` with `pwsh: true` |
-| `powershell` | `PowerShell@1` (Windows PowerShell 5.1 on Windows, pwsh elsewhere) |
-| `publish` + `artifact` | `PublishArtifact@1` |
-| `download` + `artifact` + `patterns` | `DownloadArtifact@1` |
+| `script` | `CommandLine@1` (bash on Linux, cmd on Windows) |
+| `bash` | `BashScript@1` |
+| `pwsh` | `PowerShellScript@1` with `pwsh: true` |
+| `powershell` | `PowerShellScript@1` (Windows PowerShell 5.1 on Windows, pwsh elsewhere) |
+| `publish` + `artifact` | `ArtifactPublish@1` |
+| `download` + `artifact` + `patterns` | `ArtifactDownload@1` |
 | `template: steps.yml[@alias]` | expanded inline at compile time |
 
 `checkout` stays a native step kind, because it needs the job token and the git proxy. The Plan

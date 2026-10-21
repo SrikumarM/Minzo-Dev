@@ -219,7 +219,7 @@ Component-level detail is in [docs/architecture.md](docs/architecture.md).
 | [examples/templates-repo/](examples/templates-repo/) | Central template repo: `pipelines/`, `stages/`, `steps/`, `variables/`, `scripts/` |
 | [examples/docker-api-app/](examples/docker-api-app/pipeline.yml) | Linux Docker fleet, stage templates, `runOnce` and percentage `rolling` |
 | [examples/library-ci/](examples/library-ci/pipeline.yml) | Matrix, dependencies, output variables, conditions |
-| [examples/nightly-db-maintenance/](examples/nightly-db-maintenance/pipeline.yml) | Agentless job, `ManualValidation@1`, schedules, pipeline resource trigger |
+| [examples/nightly-db-maintenance/](examples/nightly-db-maintenance/pipeline.yml) | Agentless job, `ManualApproval@1`, schedules, pipeline resource trigger |
 | [examples/plugins/webhook-notify/](examples/plugins/webhook-notify/) | Plugin task bundle |
 | [deploy/](deploy/) | Agent bootstrap: `cloud-init.yaml`, `user-data.ps1`, `ci-agent.service` |
 

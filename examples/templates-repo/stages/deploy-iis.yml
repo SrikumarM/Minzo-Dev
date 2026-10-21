@@ -55,7 +55,7 @@ stages:
                 #   fresh run -> this run's package; redeploy -> the historic run's package.
                 - checkout: templates
                   path: templates
-                - task: PowerShell@1
+                - task: PowerShellScript@1
                   displayName: Deploy via repo script
                   inputs:
                     targetType: filePath
@@ -67,16 +67,17 @@ stages:
 
             routeTraffic:
               steps:
-                - task: IISWebAppManage@1
+                - task: IISSiteManage@1
                   displayName: Start app pool
                   inputs:
-                    action: startAppPool
-                    appPoolName: ${{ parameters.appName }}
+                    IISDeploymentType: IISApplicationPool
+                    ActionIISApplicationPool: StartAppPool
+                    StartStopRecycleAppPoolName: ${{ parameters.appName }}
 
             postRouteTraffic:
               steps:
                 - ${{ if ne(parameters.healthCheckUrl, '') }}:
-                  - task: InvokeREST@1
+                  - task: HttpRequest@1
                     displayName: Health check
                     inputs:
                       method: GET

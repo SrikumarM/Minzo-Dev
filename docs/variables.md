@@ -63,7 +63,7 @@ Available in jobs that run on an agent. Not available in `pool: server` jobs.
 | `Agent.HomeDirectory` | `C:\ci-agent` | no | Folder that holds the agent binary. |
 | `Agent.WorkFolder` | `D:\ci\_work` | no | Root work folder (`--work`). |
 | `Agent.BuildDirectory` | `D:\ci\_work\7` | no | Workspace of this pipeline on this agent: `_work/<pipelineId>/`. |
-| `Agent.TempDirectory` | TBD | no | Temporary folder for the job. `DownloadSecureFile@1` writes here; the files are deleted at job end. Path TBD. |
+| `Agent.TempDirectory` | TBD | no | Temporary folder for the job. `SecureFileDownload@1` writes here; the files are deleted at job end. Path TBD. |
 | `Agent.ToolsDirectory` | TBD | no | Folder where tool-installer tasks put tools. Path TBD. |
 | `Agent.JobName` | `Compile` | no | Name of the running job. |
 | `Agent.JobStatus` | `Succeeded` | no | Status of the job so far: `Succeeded`, `SucceededWithIssues`, `Failed` or `Canceled`. Step status functions use it. |
@@ -136,6 +136,10 @@ Available in jobs that run on an agent. Not available in `pool: server` jobs.
 | `System.StageAttempt` | `1` | TBD¹ | Attempt number of the stage, starting at 1. |
 | `System.PhaseName` | `Compile` | TBD¹ | Name of the job as declared in YAML, shared by its matrix legs and parallel slots. TBD: confirm. |
 | `System.PlanId` | TBD | TBD¹ | Id of the run's plan. |
+| `System.HostType` | `build` | No | Kind of run that hosts the step. Always `build` on this platform. |
+| `System.TaskInstanceId` | `6f1c…` | No | Id of the current step instance in the run timeline. Used by callback-style tasks. |
+| `System.TimelineId` | `9d2e…` | No | Id of the run's timeline. Used by callback-style tasks. |
+| `System.ArtifactsDirectory` | `D:\ci\_work\7\a` | No | Default download folder of the build-artifact download tasks. Same folder as `Build.ArtifactStagingDirectory`. |
 | `System.DefaultWorkingDirectory` | `D:\ci\_work\7\s` | TBD¹ | Default working folder of steps. TBD: effect of `checkout.workspaceRepo`. |
 | `System.AccessToken` | `***` | no | Short-lived token scoped to the job. Secret: map it through `env` to use it. Secrets are never written into the plan, so it is never available at compile time. Allowed API calls TBD. |
 | `System.Debug` | `false` | yes | `true` turns on debug output, including `##[debug]` lines. Exact effect TBD. |
@@ -306,8 +310,8 @@ Set it with `isOutput=true` in a step that has a `name`:
   name: meta
 ```
 
-Tasks declare outputs in their manifest (for example `IISWebAppDeploy@1` sets `backupFile`, and
-`DownloadArtifact@1` sets `runId`). They are read the same way.
+Tasks declare outputs in their manifest (for example `IISSiteDeploy@1` sets `backupFile`, and
+`ArtifactDownload@1` sets `runId`). They are read the same way.
 
 | Reader | Syntax |
 |---|---|
@@ -320,11 +324,12 @@ Same job, task output:
 
 ```yaml
 steps:
-  - task: IISWebAppDeploy@1
+  - task: IISSiteDeploy@1
     name: iis
     inputs:
-      websiteName: MyApp
-      package: $(Pipeline.Workspace)/drop/MyApp.zip
+      WebSiteName: MyApp
+      Package: $(Pipeline.Workspace)/drop/MyApp.zip
+      backupPath: D:\ci-backups\MyApp      # extension; without it no backup is taken
   - powershell: Write-Host "Backup at $(iis.backupFile)"
 ```
 

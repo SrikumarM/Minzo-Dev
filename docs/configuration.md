@@ -27,11 +27,12 @@ This page lists every setting of `ci-server` and `ci-agent`: server environment 
 | `CI_TLS_KEY` | empty | No* | Path to the TLS private key (PEM). |
 | `CI_MASTER_KEY` | — | Yes | Secrets master key: 32 random bytes, base64. Encrypts secret variables and connection auth with AES-256-GCM. |
 | `CI_S3_ENDPOINT` | empty | No | S3-compatible endpoint URL. Empty means the default service endpoint. |
-| `CI_S3_BUCKET` | — | Yes | Bucket for artifacts, plugin bundles and `Cache@1` entries. |
+| `CI_S3_BUCKET` | — | Yes | Bucket for artifacts, plugin bundles and `PipelineCache@1` entries. |
 | `CI_S3_REGION` | — | Depends on the storage service | Bucket region. |
 | `CI_GIT_CACHE_DIR` | `/var/lib/ci/git` | No | Bare git mirrors. Per replica. Needs space for every connected repo. |
 | `CI_EXTERNALS_DIR` | TBD (M12) | No | Downloads served to agents: `mingit-x64.zip` (v1); `node24-linux-x64.tar.gz`, `node24-win-x64.zip` (post-v1, plugin tasks). Filled by `tools/fetch-externals.sh`. |
 | `CI_LOG_RETENTION_DAYS` | TBD (M8) | No | Days to keep `log_lines` rows. |
+| `CI_ALLOW_REMOTE_LOGIN_TASKS` | `false` | No | When `true`, the compiler accepts Gated tasks (SSH, WinRM and other remote-login tasks; `CloudFileCopy@1` with `CloudVMs`). Called `allowRemoteLoginTasks` in the task docs. Changing it is audited. |
 | `CI_HEARTBEAT_TIMEOUT` | `45s` | No | An agent with no heartbeat for this long is marked offline and its running dispatches fail with `AgentLost`. |
 | `CI_SESSION_TTL` | `12h` | No | UI session lifetime (idle timeout). |
 
@@ -73,7 +74,7 @@ openssl rand -base64 32
 
 | Variable | Default | Where it is read | Description |
 |---|---|---|---|
-| `CI_ALLOW_UNSAFE_XDT` | `false` | `FileTransform@1` on the agent. Whether it is an agent environment variable or a pipeline variable is TBD (M12). | When `true`, allows `xdt:Import` in XML transforms. See [tasks/FileTransform.md](tasks/FileTransform.md). |
+| `CI_ALLOW_UNSAFE_XDT` | `false` | `ConfigTransform@1` on the agent. Whether it is an agent environment variable or a pipeline variable is TBD (M12). | When `true`, allows `xdt:Import` in XML transforms. See [tasks/ConfigTransform.md](tasks/ConfigTransform.md). |
 
 ### Values fixed by the design
 
@@ -166,7 +167,7 @@ Work folder layout:
 - `workspace.clean: outputs | resources | all` on a job controls what is cleaned. See
   [yaml-reference.md](yaml-reference.md).
 - A `checkout` `path:` is relative to `Pipeline.Workspace`.
-- `DownloadSecureFile@1` writes to the agent temp folder and deletes the file at job end.
+- `SecureFileDownload@1` writes to the agent temp folder and deletes the file at job end.
 - Locations of the externals cache, the temp and tools folders, and the log spill folder (used
   when the server is unreachable) are TBD (M5/M8). Their variables are listed in
   [variables.md](variables.md).

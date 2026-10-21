@@ -28,7 +28,7 @@ run's stored Plan and rewrites it on the server:
 3. Keep only deployment jobs. Remove every `checkout: self` step from their hooks. Drop stages
    that are left empty.
 4. Prune each stage's `dependsOn` to the remaining stages, so `succeeded()` does not skip them.
-5. Point `DownloadArtifact@1 source=current` and the deploy-hook auto-download at the source
+5. Point `ArtifactDownload@1 source=current` and the deploy-hook auto-download at the source
    run's artifacts.
 6. Keep template-repo checkouts at the source run's pinned SHA (open item O3).
 7. Environment checks still apply: approval, branch control against the source branch, lock.
