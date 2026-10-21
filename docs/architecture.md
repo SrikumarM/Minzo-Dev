@@ -30,7 +30,7 @@ item O6), cloud-vendor tasks. See [tech-debt.md](tech-debt.md) for the deliberat
 
 | ID | Requirement | Detail in |
 |---|---|---|
-| FR1 | Trigger runs from push and PR webhooks (GitHub, GitLab, `ms-git-repos`, generic git), from cron schedules, from other pipelines' completion, and manually with runtime parameters. | [yaml-reference.md](yaml-reference.md) |
+| FR1 | Trigger runs from push and PR webhooks (GitHub, GitLab, `ms-git-repos`, generic git), or by polling the git host when it cannot reach the server; from cron schedules, from other pipelines' completion, and manually with runtime parameters. | [yaml-reference.md](yaml-reference.md), [git-hosts.md](git-hosts.md#2-trigger-modes) |
 | FR2 | Compile `pipeline.yml` with templates (`template`, `extends`, `@alias`), typed parameters and `${{ }}` expressions into a stored Plan. | [yaml-reference.md](yaml-reference.md), [expressions.md](expressions.md) |
 | FR3 | Schedule the stage and job DAG with conditions, matrix, parallel and output variables. | [expressions.md](expressions.md) |
 | FR4 | Run deployment jobs against environment `virtualMachine` resources selected by tags, with `runOnce` and `rolling` strategies and lifecycle hooks. | [deployment-strategies.md](deployment-strategies.md) |
@@ -41,6 +41,7 @@ item O6), cloud-vendor tasks. See [tech-debt.md](tech-debt.md) for the deliberat
 | FR9 | Store secrets encrypted; mask them in logs on the agent and again on the server. | [security.md](security.md) |
 | FR10 | Native task catalogue plus plugin tasks (Node, PowerShell, native process). | [tasks/README.md](tasks/README.md), [plugin-sdk.md](plugin-sdk.md) |
 | FR11 | Web UI with a dashboard, live logs, approvals inbox, environments, agents and admin screens. | [web-ui.md](web-ui.md), [roadmap.md](roadmap.md) (M14) |
+| FR12 | Report each run's state to GitHub, GitLab and `ms-git-repos` as a commit or pull request status, so a run can be a required check before a merge. | [git-hosts.md](git-hosts.md#5-status-reporting) |
 
 ## 3. Non-functional requirements and assumptions
 
@@ -93,9 +94,11 @@ first production quarter.
 ```
  Git host (GitHub | GitLab | ms-git-repos | generic)
    │ push / PR webhook  (HMAC / token verified per connection)
-   ▼
-┌──────────────────────────────── ci-server (Go) ────────────────────────────────────────┐
-│ [webhook] ─► trigger/pr/repo-trigger filter ─► [compiler]                              │
+   │                                                          ▲ poll refs, PRs  ▲ post status
+   ▼                                                          │ (outbound)      │ (outbound)
+┌──────────────────────────────── ci-server (Go) ─────────────┴─────────────────┴────────┐
+│ [webhook] ─┬─► trigger_events (dedup) ─► trigger/pr/repo-trigger filter ─► [compiler]  │
+│ [poller] ──┘   poll / both connections · any replica claims due repos (SKIP LOCKED)    │
 │   fetch pipeline.yml @sha (git mirror) ─► pin every resources.repositories to a SHA    │
 │   ─► expand templates (@alias, extends, typed params, if/elseif/else/each/insert)      │
 │   ─► ${{ }} ─► validate (schema + task registry) ─► Plan JSON (stored on run)          │
@@ -109,6 +112,8 @@ first production quarter.
 │ [watchdog] heartbeat loss ⇒ AgentLost ⇒ rolling halt · timeouts · approval expiry      │
 │ [artifacts] S3-compatible presigned PUT/GET (server-held creds/IAM role)               │
 │ [secrets] AES-256-GCM at rest · second-pass log scrub   [cron] schedules               │
+│ [status reporter] run state ─► git_status_outbox ─► any replica claims (SKIP LOCKED)   │
+│   ─► post ci/<statusName> to the host · retry with backoff                             │
 │ [web] React SPA (go:embed) + SSE live logs                                             │
 └───────────────┬───────────────────────────────────────────────────────▲────────────────┘
                 ▼ PostgreSQL                                              │ HTTPS, outbound only
@@ -124,7 +129,9 @@ first production quarter.
 
 | Component | Package | Responsibility | Runs on |
 |---|---|---|---|
-| Webhook receiver | `gitprovider` | Verify signature per connection (constant-time compare, 10 min delivery-id replay window); normalize push and PR events per kind. | every replica |
+| Webhook receiver | `gitprovider` | Verify signature per connection (constant-time compare, 10 min delivery-id replay window); normalize push and PR events per kind; record each change in `trigger_events` ([dedup](git-hosts.md#4-deduplication)). | every replica |
+| Trigger poller | `gitprovider` | For `poll` and `both` connections: claim due repositories (`FOR UPDATE SKIP LOCKED` plus a lease), list refs with `git ls-remote` and open pull requests through the host API, and record each change in `trigger_events`. See [git-hosts.md](git-hosts.md#3-polling). | every replica |
+| Status reporter | `gitprovider` | Claim due `git_status_outbox` rows (`FOR UPDATE SKIP LOCKED` plus a lease), post the newest state as `ci/<statusName>`, retry with backoff. See [git-hosts.md](git-hosts.md#54-delivery-through-an-outbox). | every replica |
 | Git mirror cache | `gitprovider` | Bare mirrors via the git CLI (`clone --mirror`, `fetch`, `rev-parse`, `show`) in `CI_GIT_CACHE_DIR`. | every replica |
 | Compiler | `compiler`, `internal/pipeline/*` | Trigger matching; fetch YAML at a SHA; pin repository resources; expand templates; evaluate `${{ }}`; normalize shorthands to tasks; validate; emit Plan JSON and `templates_used`. | every replica |
 | Auth and RBAC | `auth`, `rbac` | argon2id passwords, sessions, API tokens, `bootstrap-admin`; `rbac.Require(perm)` on every `/api/*` route; audit log. | every replica |
@@ -162,7 +169,10 @@ first production quarter.
 ## 7. End-to-end data flow
 
 1. **Webhook.** A developer pushes. The git host calls `POST /api/hooks/{connectionId}`. The
-   server verifies the signature with the connection's secret and rejects replays.
+   server verifies the signature with the connection's secret and rejects replays. On a `poll` or
+   `both` connection, the poller finds the push on its next poll instead
+   ([git-hosts.md](git-hosts.md#3-polling)). Both paths record the change in `trigger_events`, so
+   a change seen by both starts one run.
 2. **Trigger match.** The compiler fetches the mirror, resolves the pushed ref to a SHA, reads
    `git show <sha>:<yaml_path>` and checks `trigger` (or `pr`) branch, path and tag filters. No
    match means no run.
@@ -195,6 +205,10 @@ first production quarter.
     job token. The scheduler then starts the next rolling batch, runs `on.failure` / `on.success`
     hooks, moves to the next stage, releases the environment lock, and finally sets the run
     result.
+13. **Status.** From queue to result, each state change of the run is written to
+    `git_status_outbox` when its connection has `reportStatus` on. A status worker posts it to the
+    host as `ci/<statusName>` ([git-hosts.md](git-hosts.md#5-status-reporting)). Posting never
+    delays the run.
 
 ```mermaid
 sequenceDiagram
@@ -249,6 +263,10 @@ sequenceDiagram
 | Plan JSON, pinned resources, parameters, outputs | PostgreSQL `jsonb` on the run | The stored Plan is the input for a redeploy. |
 | Timeline and log lines | PostgreSQL (`timeline`, `log_lines`) | Simple to query and stream. Moves to object storage at scale ([tech-debt.md](tech-debt.md)). |
 | Secret variables, connection auth | PostgreSQL `bytea`, AES-256-GCM | Master key from `CI_MASTER_KEY`. |
+| Trigger events (`trigger_events`) | PostgreSQL | One dedup key shared by the webhook receiver and the poller ([git-hosts.md](git-hosts.md#4-deduplication)). |
+| Last seen refs and pull requests (`repo_refs`) | PostgreSQL | A poll compares the host's refs with it to find changes. |
+| Poll schedule (`repo_poll_state`) | PostgreSQL | Any replica claims due repositories with `SKIP LOCKED` and a lease ([git-hosts.md](git-hosts.md#3-polling)). |
+| Status outbox (`git_status_outbox`) | PostgreSQL | Run-state writes never wait on the host. Any replica posts with `SKIP LOCKED` and a lease ([git-hosts.md](git-hosts.md#54-delivery-through-an-outbox)). |
 | Artifacts | S3-compatible object storage | Immutable; the `artifacts` row is insert-only (a trigger rejects update and delete). |
 | Plugin task bundles | Object storage | `ci-server task import` stores the zip and inserts a `tasks` row. |
 | `PipelineCache@1` entries | Object storage | Scoped by pipeline and branch. |
@@ -271,6 +289,8 @@ sequenceDiagram
 | Redeploy as a server-side plan rewrite ([0005](adr/0005-redeploy-guard-plan-rewrite.md)) | YAML conditions on `Build.IsRedeploy` | Templates cannot bypass it. | Depends on the stored Plan and on pinned template SHAs still existing (O3). |
 | Native task catalogue and own SDK ([0007](adr/0007-native-task-catalogue-plugin-sdk.md)) | Run a foreign task runtime | License-clean; no foreign contract. | Every task is written from scratch; smaller catalogue at launch. |
 | All shorthands compile to tasks ([0008](adr/0008-shorthands-compile-to-tasks.md)) | Separate script execution path | One code path for conditions, retries, timeouts, env, logs. | Shorthand behaviour is bound to the task's inputs. |
+| Server-side status reporting through an outbox ([0009](adr/0009-report-run-status-to-git-hosts.md)) | A pipeline step that posts the status | Covers queued, waiting, canceled and compile-failed states. No host token on agents. A slow host never delays a run. | The connection token needs status write access. Statuses lag run states by the worker poll and retries. |
+| Polling as an opt-in trigger mode ([0010](adr/0010-poll-git-hosts-for-triggers.md)) | Webhooks only, behind a DMZ proxy or a relay | Runs start when the host cannot reach the server. `both` recovers lost webhooks. | Up to one interval of latency. Pushes within one interval start one run. Polls spend host API budget. |
 | Logs in PostgreSQL | Log chunks in object storage | One store, simple SSE, simple masking. | Table growth, vacuum and backup size. |
 | One job per agent | Multi-slot agents | Simple isolation; rolling targets map 1:1 to agents. | More agents needed for build throughput. |
 | Master key from env var | KMS | No cloud dependency for v1. | Key lives in process env; manual rotation. |
@@ -282,7 +302,8 @@ sequenceDiagram
 ### Horizontal server replicas
 
 - Run N identical `ci-server` replicas behind a load balancer. Every replica serves the UI API,
-  webhooks, the agent API (including held long-polls and claims), the git proxy and SSE.
+  webhooks, the agent API (including held long-polls and claims), the git proxy and SSE. Every
+  replica also runs the trigger poller and the status workers.
 - Leader-only work: scheduler, checks, watchdog, server tasks, cron runner. The leader holds
   `pg_try_advisory_lock(1)`. Replicas that fail to take the lock retry periodically.
 - The advisory lock is a **session** lock. The leader must hold it on a dedicated database
@@ -322,7 +343,8 @@ The partial index `dispatches (pool_id, status) where status = 'queued'` keeps t
 | DB failover | Connections drop; open transactions roll back; the leader loses its lock and `LISTEN`. | Replicas reconnect; a leader is re-elected; the 2 s tick covers missed `NOTIFY`s. | Same stale-heartbeat risk if failover takes more than 45 s. |
 | Agent lost (crash, network, power) | Offline 45–60 s after the last heartbeat. Its running dispatches fail with `AgentLost`; a rolling deployment halts. `on.failure` is queued for that agent and runs if it returns before `timeout_at`, otherwise it is `Skipped` with an issue. Queued dispatches pinned to the agent fail after 5 minutes. | Operator replaces or restarts the agent. | Non-deployment jobs are not re-queued automatically. |
 | Object storage outage | Artifact publish and download steps fail (step `retryCountOnTaskFailure` applies). Uncached plugin task bundles cannot download. A redeploy cannot fetch its package and fails. | Re-run after recovery. No `artifacts` row exists for an upload that was never committed. | Cleanup of uploaded-but-uncommitted objects: TBD (M9). |
-| Git host outage | Webhooks stop; new runs cannot compile. Runs already compiled continue, because the proxy serves pinned SHAs from the mirror. | Git host redelivers or the user queues manually. | Catch-up for missed webhooks: TBD (M6). |
+| Git host outage | Webhooks stop; polls fail; new runs cannot compile. Runs already compiled continue, because the proxy serves pinned SHAs from the mirror. | Git host redelivers, the next poll catches up, or the user queues manually ([git-hosts.md](git-hosts.md#9-failure-modes)). | `poll` and `both` modes recover missed changes on the next poll. In `webhook` mode a delivery that never arrives is still lost ([TD-21](tech-debt.md#register)). |
+| Git host status API down or rejecting posts | Status posts fail. Runs continue; `git_status_outbox` rows stay due. | Status workers retry from the outbox; a rejected post records its error on the run and the connection ([git-hosts.md](git-hosts.md#54-delivery-through-an-outbox)). | Retries stop after 24 h. The host keeps the last delivered state, so a required check can stay pending. |
 | Leader alive but stuck | Lock held, nothing scheduled. | Alert on scheduler tick age (§11); restart the replica. | — |
 
 ## 11. Monitoring and alerting to add
@@ -346,6 +368,8 @@ format and endpoint are TBD. Suggested metrics:
 | `ci_compile_errors_total` | counter | — | YAML and template errors. |
 | `ci_log_lines_ingested_total` | counter | — | Log volume and DB growth. |
 | `ci_git_mirror_fetch_seconds` | histogram | `connection` | Git host latency. |
+| `ci_git_poll_lag_seconds` | gauge | `connection` | Polls falling behind their interval. |
+| `ci_git_status_outbox_oldest_seconds` | gauge | — | Status posts stuck in the outbox. |
 | `ci_gitproxy_bytes_total` | counter | — | Server bandwidth. |
 | `ci_artifact_bytes_total` | counter | `op` | Storage traffic. |
 | `ci_db_pool_in_use` | gauge | — | Connection pressure. |
@@ -361,6 +385,10 @@ Suggested alerts (thresholds are starting points):
 | Approval waiting | `ci_approval_pending_age_seconds > 4h` | notify |
 | Webhook signature failures | more than 10 in 5 min for one connection | ticket |
 | Log growth | `log_lines` table larger than the planned budget | ticket |
+
+The full set of polling and status reporting metrics (`ci_git_polls_total`,
+`ci_trigger_events_total`, `ci_git_status_posts_total` and the two gauges above) and their alerts
+is in [git-hosts.md](git-hosts.md#10-metrics-and-alerts).
 
 ## 12. What we would revisit as the system grows
 
@@ -390,3 +418,5 @@ Suggested alerts (thresholds are starting points):
 | [0006](adr/0006-scheduler-leader-skip-locked.md) | Single scheduler leader (advisory lock); claims via `SKIP LOCKED` |
 | [0007](adr/0007-native-task-catalogue-plugin-sdk.md) | Native Go task catalogue and own plugin SDK |
 | [0008](adr/0008-shorthands-compile-to-tasks.md) | All YAML shorthands compile to tasks |
+| [0009](adr/0009-report-run-status-to-git-hosts.md) | The server reports run status to git hosts through an outbox |
+| [0010](adr/0010-poll-git-hosts-for-triggers.md) | Poll git hosts for triggers when webhooks cannot reach the server |

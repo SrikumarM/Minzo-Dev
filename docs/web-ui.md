@@ -4,7 +4,7 @@
 
 The web UI is the React SPA that `ci-server` serves (milestone M14). This document lists every screen: what it is for, what it shows, which actions it offers, the permission each action needs, and the REST call behind it. It starts with the **Dashboard**, the home screen that shows in one view what is failing, what waits for approval, what is deployed where, and whether the agents can take work.
 
-Related: [api/rest.md](api/rest.md), [rbac.md](rbac.md), [environments-and-approvals.md](environments-and-approvals.md), [deployment-strategies.md](deployment-strategies.md), [artifacts-and-redeploy.md](artifacts-and-redeploy.md), [agents.md](agents.md), [roadmap.md](roadmap.md#m14-web-ui-react-spa).
+Related: [api/rest.md](api/rest.md), [rbac.md](rbac.md), [environments-and-approvals.md](environments-and-approvals.md), [deployment-strategies.md](deployment-strategies.md), [artifacts-and-redeploy.md](artifacts-and-redeploy.md), [agents.md](agents.md), [git-hosts.md](git-hosts.md), [roadmap.md](roadmap.md#m14-web-ui-react-spa).
 
 Calls marked **TBD** do not exist in [api/rest.md](api/rest.md) yet. [Section 16](#16-api-additions-this-ui-needs) lists them all.
 
@@ -111,7 +111,7 @@ Only the log stream needs the 3 s live-log target ([architecture.md](architectur
 | Response | What the UI does |
 |---|---|
 | `401` | Go to Login, then back to the same page after sign-in. |
-| `403`, `409` | Show the server's `message` next to the action that failed. |
+| `400`, `403`, `409` | Show the server's `message` next to the action that failed. |
 | `422` | Show the message. When `diagnostics` are present, list each as `file:line:col  message`. |
 | Network error or `5xx` | Show an error with **Retry** inside the panel or table that failed. The rest of the screen keeps working. |
 
@@ -238,13 +238,15 @@ Route `/p/{project}/pipelines`. Two tabs.
 
 Route `/p/{project}/pipelines/{id}`.
 
-- **Header:** name, connection, repository, default branch, YAML path.
+- **Header:** name, connection, repository, default branch, YAML path, and the status check name `ci/<statusName>` when the connection reports status ([git-hosts.md](git-hosts.md#51-what-is-reported)).
 - **Run history:** the Runs table filtered to this pipeline.
 
 | Action | Permission | Calls |
 |---|---|---|
 | **Run pipeline** | `runs.queue` | Opens the queue dialog below |
-| **Edit**: connection, repository, default branch, YAML path, pipeline-settings variables | `pipelines.manage` | `PATCH /api/projects/{p}/pipelines/{id}` (**TBD**) |
+| **Edit**: connection, repository, default branch, YAML path, status name, pipeline-settings variables | `pipelines.manage` | `PATCH /api/projects/{p}/pipelines/{id}` (**TBD**) |
+
+The status name field carries a hint: "Changing this renames the required check on the git host. Update branch protection at the same time, or pull requests wait for the old name."
 
 ### Queue dialog
 
@@ -287,6 +289,7 @@ Status, build number, commit message, pipeline (link), reason, requester, branch
 - **Parameters** the run was queued with.
 - **Artifacts:** name, size, SHA-256. **Download** calls `GET /api/runs/{id}/artifacts/{name}/download`, which redirects to a presigned URL (**TBD**).
 - **Errors:** every error issue in the timeline as `stage > job > step: message`. Each links to its log line.
+- **Git status:** shown when the run reports status, from `gitStatus` on [`GET /api/runs/{id}`](api/rest.md#get-apirunsid). One line: the check name `ci/<statusName>`, the state last posted, and the delivery state: delivered, pending, or failed with the host's error. See [git-hosts.md](git-hosts.md#5-status-reporting).
 
 ### Stage graph
 
@@ -410,9 +413,25 @@ After create, the token value shows once, with **Copy** and the warning "This to
 
 Route `/p/{project}/connections`.
 
-- **Table:** name, kind, URL, webhook URL with **Copy**. Data: `GET /api/connections`.
+- **Table:** name, kind, URL, trigger mode, webhook URL with **Copy**, poll health, status health. Data: `GET /api/connections`.
 - **Create and edit** (`connections.manage`): `POST /api/connections`. The form has kind, URL, the auth fields for that kind, and the webhook secret. The full field shapes are open in [api/rest.md](api/rest.md#open-items).
 - **Write-only secrets.** `auth` and `webhookSecret` are never returned. The edit form shows "Set" with a **Replace** button and never a value.
+
+Git kinds (`github`, `gitlab`, `ms-git-repos`, `generic-git`) add these fields ([api/rest.md](api/rest.md#apiconnections)):
+
+| Field | Shown when | Notes |
+|---|---|---|
+| `triggerMode` | Always | `webhook` (default), `poll` or `both`. Hint: "Use `poll` only when the git host cannot reach this server." ([git-hosts.md](git-hosts.md#2-trigger-modes)) |
+| `pollIntervalSeconds` | `triggerMode` is `poll` or `both` | Default 60, minimum 30 ([git-hosts.md](git-hosts.md#35-interval-and-rate-limits)). |
+| Webhook secret | `triggerMode` is `webhook` or `both` | Required in those modes. |
+| `reportStatus` | Kind is not `generic-git` | On by default. Hidden for `generic-git`, which has no status API. Switching it off shows a hint: "Remove the check from branch protection, or pending checks block merges." ([git-hosts.md](git-hosts.md#55-switching-reporting-off)) |
+
+- **Webhook URL** shows only when `triggerMode` is `webhook` or `both`. In `poll` mode the host must have no webhook for the connection.
+- **Switching to `poll` or `both`** shows: "The first poll records the current branches and pull requests and starts no runs." ([git-hosts.md](git-hosts.md#33-baseline-on-the-first-poll))
+- **Poll health** comes from `pollState`: the last poll, and its error when it failed.
+- **Status health** comes from `statusState`: the last delivery, and its error when the host rejected a post.
+- A row with a poll or status error shows the error with a warning label. [git-hosts.md](git-hosts.md#9-failure-modes) lists the causes and fixes.
+- Host setup (tokens, required checks, DMZ proxy) is in [git-hosts.md](git-hosts.md#7-host-setup).
 
 ## 12. Library
 
@@ -467,7 +486,7 @@ New endpoints and fields. Each is **TBD** until it is added to [api/rest.md](api
 | A3 | `GET /api/runs?project=&pipelineId=&branch=&result=&reason=&requestedBy=&limit=&cursor=`, each item with a stage summary (name, status, result) | Runs tab; pipeline page; Recent runs |
 | A4 | `project`, `sourceMessage` (first line of the head commit message) and `waitedSeconds` ([definition](#durations-ran-and-waited)) on run objects | Every run list; run header; permissions on `/runs/{id}` |
 | A5 | `GET /api/projects/{p}/pipelines/{id}/parameters?branch=`: the root parameters compiled at that branch | Queue dialog |
-| A6 | `PATCH /api/projects/{p}/pipelines/{id}` | Pipeline edit |
+| A6 | `PATCH /api/projects/{p}/pipelines/{id}`, including `statusName` | Pipeline edit |
 | A7 | `GET /api/runs/{id}/artifacts/{name}/download`, a redirect to a presigned GET URL | Run summary |
 | A8 | On `GET /api/approvals`: `project` and `runId` filters; per item `project`, `canApprove` and `cannotApproveReason` ([rules](#permissions-in-the-ui)) | Approvals inbox; Pending approvals; run page |
 | A9 | `GET /api/environments/{id}/deployments` | Environment Deployments tab |
@@ -499,3 +518,4 @@ Already open in [api/rest.md](api/rest.md#open-items) and needed here:
 - **TBD:** whether polling (15 s lists, 5 s run timeline) is enough at target scale, or the run page needs its own SSE stream.
 - **TBD:** whether `SucceededWithIssues` should count as failing on the Dashboard. Default: no.
 - **TBD:** how the stage graph labels a stage skipped by a condition versus by an expired approval. This depends on the timeline carrying a skip reason.
+- **TBD:** whether the run page refreshes `gitStatus` after the run is final. A status post can still be pending then, and the timeline poll stops.

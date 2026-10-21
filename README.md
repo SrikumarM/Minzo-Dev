@@ -179,7 +179,7 @@ Component-level detail is in [docs/architecture.md](docs/architecture.md).
 | Document | Contents |
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | Requirements, components, end-to-end flow, storage, trade-offs, scale and failure modes |
-| [docs/adr/](docs/adr/) | Architecture decision records: [0001 pull model](docs/adr/0001-pull-model-long-poll.md), [0002 git proxy](docs/adr/0002-git-creds-job-token-proxy.md), [0003 presigned URLs](docs/adr/0003-presigned-object-storage-urls.md), [0004 checks on environments](docs/adr/0004-checks-on-environments.md), [0005 redeploy guard](docs/adr/0005-redeploy-guard-plan-rewrite.md), [0006 scheduler leader](docs/adr/0006-scheduler-leader-skip-locked.md), [0007 task catalogue](docs/adr/0007-native-task-catalogue-plugin-sdk.md), [0008 shorthands](docs/adr/0008-shorthands-compile-to-tasks.md) |
+| [docs/adr/](docs/adr/) | Architecture decision records: [0001 pull model](docs/adr/0001-pull-model-long-poll.md), [0002 git proxy](docs/adr/0002-git-creds-job-token-proxy.md), [0003 presigned URLs](docs/adr/0003-presigned-object-storage-urls.md), [0004 checks on environments](docs/adr/0004-checks-on-environments.md), [0005 redeploy guard](docs/adr/0005-redeploy-guard-plan-rewrite.md), [0006 scheduler leader](docs/adr/0006-scheduler-leader-skip-locked.md), [0007 task catalogue](docs/adr/0007-native-task-catalogue-plugin-sdk.md), [0008 shorthands](docs/adr/0008-shorthands-compile-to-tasks.md), [0009 git host status](docs/adr/0009-report-run-status-to-git-hosts.md), [0010 trigger polling](docs/adr/0010-poll-git-hosts-for-triggers.md) |
 | [docs/security.md](docs/security.md) | Threat model, secrets, masking, transport |
 | [docs/roadmap.md](docs/roadmap.md) | Phase A, milestones M1–M15, open items |
 | [docs/tech-debt.md](docs/tech-debt.md) | Deliberate shortcuts and their remediation plan |
@@ -205,6 +205,7 @@ Component-level detail is in [docs/architecture.md](docs/architecture.md).
 | [docs/agents.md](docs/agents.md) | Pools, environments, auto-registration, install, heartbeat |
 | [docs/rbac.md](docs/rbac.md) | Roles and permissions |
 | [docs/configuration.md](docs/configuration.md) | Server environment variables, agent flags, file locations, TLS |
+| [docs/git-hosts.md](docs/git-hosts.md) | Webhook and polling triggers, run status as a required check, host tokens, DMZ proxy |
 | [docs/runbooks/](docs/runbooks/) | Operational runbooks |
 | [docs/web-ui.md](docs/web-ui.md) | Web UI screens, the Dashboard, and the API each screen calls |
 | [docs/api/rest.md](docs/api/rest.md) | REST API used by the UI and scripts |
