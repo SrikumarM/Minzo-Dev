@@ -46,10 +46,10 @@ This record explains why the server, not a pipeline step, posts each run's state
 - Statuses lag run states by the worker poll and any retry backoff.
 - Status names and branch protection must be kept in step by hand when `statusName` changes.
 - Commit statuses give no annotations or re-run button. That needs GitHub check runs (TD-29).
-- `generic-git` users get no merge gate (TD-26).
+- `generic-git` users get no merge gate (TD-30).
 
 ## Revisit when
 
 - Teams need line annotations or re-run buttons on the pull request.
 - A host retires its commit status API.
-- `ms-git-repos` iteration statuses become needed to stop stale passes (TD-27).
+- `ms-git-repos` iteration statuses become needed to stop stale passes (TD-31).

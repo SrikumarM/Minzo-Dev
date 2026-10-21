@@ -47,7 +47,7 @@ This record explains why each connection can poll its git host for pushes and pu
 - Pushes within one interval start one run of the newest SHA, not one run per push (TD-28).
 - Polling spends host API budget. Repositories that share a token share its rate limit.
 - Poll tokens need pull request read access as well as code read.
-- Pull requests from forks on `ms-git-repos` are not polled (TD-27).
+- Pull requests from forks on `ms-git-repos` are not polled (TD-31).
 - In `webhook` mode, missed deliveries are still lost (TD-21).
 
 ## Revisit when

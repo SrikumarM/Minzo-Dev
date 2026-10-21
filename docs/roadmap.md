@@ -25,7 +25,7 @@ No Go, SPA or SQL code. The output is the design documents and example files.
 |---|---|
 | `README.md` | Overview, quick start, documentation index |
 | `LICENSE`, `NOTICE`, [TRADEMARKS.md](TRADEMARKS.md) | Licensing and naming rules |
-| [architecture.md](architecture.md), [adr/](adr/) 0001–0008 | Architecture and decisions |
+| [architecture.md](architecture.md), [git-hosts.md](git-hosts.md), [adr/](adr/) 0001–0010 | Architecture and decisions |
 | [yaml-reference.md](yaml-reference.md), [expressions.md](expressions.md), [variables.md](variables.md), [logging-commands.md](logging-commands.md) | Pipeline language |
 | [deployment-strategies.md](deployment-strategies.md), [environments-and-approvals.md](environments-and-approvals.md), [artifacts-and-redeploy.md](artifacts-and-redeploy.md) | Deployments, gates, artifacts |
 | [agents.md](agents.md), [rbac.md](rbac.md), [security.md](security.md), [configuration.md](configuration.md) | Operations and security |
@@ -56,7 +56,7 @@ No Go, SPA or SQL code. The output is the design documents and example files.
 2. Add `LICENSE` (Apache-2.0), `NOTICE`, `docs/TRADEMARKS.md`, SPDX headers, and
    `internal/lint/brand_test.go`.
 3. Add `deploy/docker-compose.yml` (PostgreSQL 16, S3-compatible storage, server).
-4. Add the `docs/adr/0001…0008` records.
+4. Add the `docs/adr/0001…0010` records.
 
 **Accept when:** `make test` passes and `make cross` builds the Windows and Linux agent binaries.
 
@@ -116,10 +116,17 @@ a service.
 3. Smart-HTTP proxy with job-token auth and a SHA allow-list
    ([ADR 0002](adr/0002-git-creds-job-token-proxy.md)).
 4. Webhook verifiers for 4 kinds, with a replay cache.
-5. Trigger, PR, path and tag matching; the schedules cron runner; resource-pipeline triggers.
-6. Manual queue with runtime parameters.
+5. Trigger modes (`webhook`, `poll`, `both`) and the poller, with a baseline on the first poll
+   ([git-hosts.md](git-hosts.md#3-polling)).
+6. `trigger_events` deduplication shared by webhooks and polls
+   ([git-hosts.md](git-hosts.md#4-deduplication)).
+7. Trigger, PR, path and tag matching; the schedules cron runner; resource-pipeline triggers.
+8. Manual queue with runtime parameters.
 
-**Accept when:** a push to a local bare repo creates a run with pinned SHAs.
+**Accept when:** a push to a local bare repo creates a run with pinned SHAs. With
+`triggerMode: poll` and no inbound path, a push starts a run within one interval plus jitter. A
+change seen by both a webhook and a poll starts one run. The first poll of a repository starts no
+runs. Reference: [git-hosts.md](git-hosts.md).
 
 ### M7: Scheduler and deployment strategies
 
@@ -128,10 +135,14 @@ a service.
 3. `pool: server` tasks.
 4. Deployment without a resource; the rolling engine and `runOnce`.
 5. Hooks, output variables, `lockBehavior`, cancel cascade.
+6. Git status reporter: the outbox, the run that owns a status, and retries
+   ([git-hosts.md](git-hosts.md#5-status-reporting)).
 
 **Accept when:** simulation tests with fake agents cover the halt rule, percentage batch sizing,
-`AgentLost`, and `on.failure` / `on.success` placement. Reference:
-[deployment-strategies.md](deployment-strategies.md).
+`AgentLost`, and `on.failure` / `on.success` placement. Against a fake git host, a pull request
+run posts pending then success on the pull request head under `ci/<statusName>`, a `5xx` is
+retried, and a `401` stops and shows on the run. Reference:
+[deployment-strategies.md](deployment-strategies.md), [git-hosts.md](git-hosts.md#5-status-reporting).
 
 ### M8: Agent executor
 
