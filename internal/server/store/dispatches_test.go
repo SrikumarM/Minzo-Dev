@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -483,6 +484,131 @@ func TestClaimTargetMembership(t *testing.T) {
 	}
 	if d := mustDispatch(t, pool, targets["web-02"]); d.Status != "running" {
 		t.Fatalf("claimed target %+v", d)
+	}
+}
+
+// TestClaimForkRule covers AE14, R35 and KTD10: a fork run's dispatch is offered and claimed only
+// by an agent that is a resource of no environment outside its stage's, and the watchdog statement
+// fails one pinned to an agent the rule now bars. Other dispatches are claimed as before.
+func TestClaimForkRule(t *testing.T) {
+	pool := storetest.New(t)
+	p := mustPool(t, pool, "p")
+	staging := mustEnvironment(t, pool, "platform", "staging")
+	mustEnvironment(t, pool, "platform", "production")
+	tok := mustRegToken(t, pool, store.RegToken{Name: "t", AllowedPools: []string{"p"},
+		AllowedEnvironments: []string{"platform/staging", "platform/production"}})
+	agents, secrets := map[string]int64{}, map[string]string{}
+	for name, envs := range map[string][]protocol.EnvironmentRequest{"b-01": nil, "web-01": nil,
+		"s-01": {env("staging")}, "s-02": {env("staging"), env("production")}} {
+		r, secret := mustRegister(t, pool, tok, name, "p", envs...)
+		beat(t, pool, secret, nil)
+		agents[name], secrets[name] = r.AgentID, secret
+	}
+	queue := func(d store.NewDispatch) int64 {
+		t.Helper()
+		d.PoolID = p.ID
+		id, err := store.CreateDispatch(ctx, pool, d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	job := queue(store.NewDispatch{ForkEnvironments: []int64{}})
+
+	// AE14: web-01 registers into production while the fork job is queued.
+	if got := candidates(t, pool, p.ID, agents["web-01"]); !slices.Equal(got, []int64{job}) {
+		t.Fatalf("web-01 before joining production offered %v, want [%d]", got, job)
+	}
+	_, secrets["web-01"] = mustRegister(t, pool, tok, "web-01", "p", env("production"))
+	beat(t, pool, secrets["web-01"], nil)
+	if got := candidates(t, pool, p.ID, agents["web-01"]); len(got) != 0 {
+		t.Fatalf("web-01 in production offered %v", got)
+	}
+	if got := claim(t, pool, agents["web-01"], secrets["web-01"], job); got != 0 {
+		t.Fatalf("web-01 in production claimed the fork job %d", got)
+	}
+	if got := candidates(t, pool, p.ID, agents["b-01"]); !slices.Equal(got, []int64{job}) {
+		t.Fatalf("b-01 offered %v, want [%d]", got, job)
+	}
+	if got := claim(t, pool, agents["b-01"], secrets["b-01"], job); got != job {
+		t.Fatalf("b-01 claimed %d, want the fork job %d", got, job)
+	}
+
+	// A dispatch of any other run is claimed by an environment's agent as before.
+	plain := queue(store.NewDispatch{})
+	if got := claim(t, pool, agents["web-01"], secrets["web-01"], plain); got != plain {
+		t.Fatalf("web-01 claimed %d, want the dispatch of a run not from a fork %d", got, plain)
+	}
+
+	// A fork deployment to staging: s-02 is also in production, s-01 is not.
+	deploy := queue(store.NewDispatch{ForkEnvironments: []int64{staging.ID}, Hook: "lifecycle"})
+	if got := claim(t, pool, agents["s-02"], secrets["s-02"], deploy); got != 0 {
+		t.Fatalf("s-02, also in production, claimed the fork deployment %d", got)
+	}
+	if got := claim(t, pool, agents["s-01"], secrets["s-01"], deploy); got != deploy {
+		t.Fatalf("s-01 claimed %d, want the fork deployment %d", got, deploy)
+	}
+
+	// The watchdog fails a queued fork dispatch pinned to an agent that joined another environment,
+	// and leaves an unpinned one and one pinned to an allowed agent queued.
+	pinned := queue(store.NewDispatch{ForkEnvironments: []int64{staging.ID}, Hook: "lifecycle", PinnedAgentID: ptr(agents["s-02"])})
+	allowed := queue(store.NewDispatch{ForkEnvironments: []int64{staging.ID}, Hook: "lifecycle", PinnedAgentID: ptr(agents["s-01"])})
+	unpinned := queue(store.NewDispatch{ForkEnvironments: []int64{}})
+	if n, err := store.FailTargetRemoved(ctx, pool); err != nil || n != 1 {
+		t.Fatalf("failed %d, %v; want 1", n, err)
+	}
+	if d := mustDispatch(t, pool, pinned); d.Status != "finished" || *d.Result != protocol.Failed ||
+		d.Issues[0].Code != protocol.IssueTargetRemoved || !strings.Contains(d.Issues[0].Message, "for a run from a fork") {
+		t.Fatalf("pinned to a barred agent %+v, want failed with the fork rule named", d)
+	}
+	for _, id := range []int64{allowed, unpinned} {
+		if d := mustDispatch(t, pool, id); d.Status != "queued" {
+			t.Fatalf("dispatch %+v, want queued", d)
+		}
+	}
+}
+
+// TestRegisterWaitsForClaim covers R35's ordering: a registration that commits while a claim
+// holds the agent row waits for it, then fails the claimed work as any re-registration does.
+func TestRegisterWaitsForClaim(t *testing.T) {
+	pool := storetest.New(t)
+	p := mustPool(t, pool, "p")
+	mustEnvironment(t, pool, "platform", "production")
+	tok := mustRegToken(t, pool, store.RegToken{Name: "t", AllowedPools: []string{"p"}, AllowedEnvironments: []string{"platform/production"}})
+	r, secret := mustRegister(t, pool, tok, "web-01", "p")
+	beat(t, pool, secret, nil)
+	job, err := store.CreateDispatch(ctx, pool, store.NewDispatch{PoolID: p.ID, ForkEnvironments: []int64{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	token, h := auth.NewJobToken()
+	if _, err := store.Claim(ctx, tx, r.AgentID, auth.Hash(secret), []int64{job}, h, token); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := register(pool, tok, "web-01", "p", env("production"))
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("the registration committed while the claim held the agent row: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if d := mustDispatch(t, pool, job); d.Status != "finished" || *d.Result != protocol.Failed || d.Issues[0].Code != protocol.IssueAgentLost {
+		t.Fatalf("claimed fork job %+v, want failed by the registration", d)
 	}
 }
 

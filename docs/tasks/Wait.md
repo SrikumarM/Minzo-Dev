@@ -48,7 +48,7 @@ None.
 
 ## Examples
 
-Wait five minutes after a manual confirmation (`ManualApproval@1` runs from M10):
+Wait five minutes after a manual confirmation (`ManualApproval@1` runs since M10):
 
 ```yaml
 jobs:
@@ -57,7 +57,8 @@ jobs:
     steps:
       - task: ManualApproval@1
         inputs:
-          approvers: dba-team
+          notifyUsers: dba-team
+          approvers: dba.lim
           instructions: Confirm the maintenance window.
       - task: Wait@1
         inputs: { delayForMinutes: 5 }

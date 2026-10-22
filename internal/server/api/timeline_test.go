@@ -16,7 +16,8 @@ import (
 // TestTimeline covers R41 and KTD4: the stages in Plan order with their job instances and
 // dispatches, each dispatch with its hook, batch, target and agent, and canceling for a running
 // dispatch asked to cancel, and the step records of each dispatch (R29), where a running record of
-// a finished dispatch shows completed with no result.
+// a finished dispatch shows completed with no result. A job instance shows its issues, such as a
+// stage gate's check that stopped it (R40).
 func TestTimeline(t *testing.T) {
 	e, _, _ := queueEnv(t)
 	r := runOf(e, nil, true)
@@ -53,7 +54,8 @@ func TestTimeline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	exec(`UPDATE run_jobs SET status = 'completed', result = 'Succeeded' WHERE id = $1`, jobs[0].ID)
+	exec(`UPDATE run_jobs SET status = 'completed', result = 'Succeeded',
+		issues = '[{"type": "warning", "message": "environment ''production'': approval 3 expired"}]' WHERE id = $1`, jobs[0].ID)
 	exec(`UPDATE run_jobs SET status = 'running' WHERE id = $1`, jobs[1].ID)
 
 	dispatch := func(d store.NewDispatch) int64 {
@@ -92,6 +94,7 @@ func TestTimeline(t *testing.T) {
 	want := fmt.Sprintf(`{"runId": %d, "stages": [
 		{"id": %d, "name": "Build", "status": "completed", "result": "Succeeded", "jobs": [
 			{"id": %d, "name": "Compile", "instance": "linux", "kind": "job", "status": "completed", "result": "Succeeded",
+			 "issues": [{"type": "warning", "message": "environment 'production': approval 3 expired"}],
 			 "dispatches": [{"id": %d, "hook": "job", "agent": "build-01", "status": "completed", "result": "Succeeded",
 			   "steps": [{"seq": 1, "name": "Build", "status": "completed"}]}]}]},
 		{"id": %d, "name": "Deploy", "status": "running", "result": null, "jobs": [

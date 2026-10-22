@@ -69,10 +69,15 @@ type repository struct {
 
 // dispatch queues d for instance in and stores its job message in the same transaction (KTD7). d
 // is inserted first, because the message's repository URLs carry its id. vars are the instance's
-// variables; hooks and d.TargetName are as for jobMessage. ErrConflict as store.CreateDispatch.
+// variables; hooks and d.TargetName are as for jobMessage. A fork run's dispatch carries its
+// stage's environments for the claim's fork rule (KTD10). ErrConflict as store.CreateDispatch.
 func (rc *runCtx) dispatch(ctx context.Context, in *instance, d store.NewDispatch, vars map[string]string, hooks []string) (int64, error) {
 	run := rc.run.ID
 	d.RunID, d.JobID = &run, &in.ID
+	var err error
+	if d.ForkEnvironments, err = rc.forkEnvironments(ctx, in); err != nil {
+		return 0, err
+	}
 	id, err := store.CreateDispatch(ctx, rc.tx, d)
 	if err != nil {
 		return 0, err

@@ -74,4 +74,17 @@ func TestStages(t *testing.T) {
 	if _, err := store.StartManualStage(ctx, pool, run.ID, "Deploy", u.ID); !errors.Is(err, store.ErrConflict) {
 		t.Fatalf("second start: err = %v", err)
 	}
+
+	// A stage that waits for an approval names its environment, and no user can start it (KTD13).
+	env := mustEnvironment(t, pool, "platform", "production").ID
+	smoke.Status, smoke.WaitingReason, smoke.WaitingEnvironmentID, smoke.StartedAt = "waiting", "approval", &env, nil
+	if err := store.SetStage(ctx, pool, smoke); err != nil {
+		t.Fatal(err)
+	}
+	if stages, _ = store.StagesOfRun(ctx, pool, run.ID); stages[2].WaitingEnvironmentID == nil || *stages[2].WaitingEnvironmentID != env {
+		t.Fatalf("smoke %+v", stages[2])
+	}
+	if _, err := store.StartManualStage(ctx, pool, run.ID, "Smoke", u.ID); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("start of a stage waiting for approval: err = %v", err)
+	}
 }

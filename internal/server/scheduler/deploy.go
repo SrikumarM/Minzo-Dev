@@ -40,14 +40,11 @@ type target struct {
 	Pool     int64  `json:"poolId"`
 }
 
-// startDeployment starts deployment instance in (KTD11). A fork run's fails (R47). One without VM
-// resources queues its lifecycle dispatch in its pool. A VM deployment snapshots its targets,
-// fails when none is left or one is offline (R14, R15), and queues its first batch. The instance
-// runs until its timeout (KTD8), and the step connections are checked first (R28).
+// startDeployment starts deployment instance in (KTD11). One without VM resources queues its
+// lifecycle dispatch in its pool. A VM deployment snapshots its targets, fails when none is left
+// or one is offline (R14, R15), and queues its first batch. The instance runs until its timeout
+// (KTD8), and the step connections are checked first (R28).
 func startDeployment(ctx context.Context, rc *runCtx, in *instance) error {
-	if rc.run.IsFork() {
-		return rc.fail(ctx, in, forkEnvironment)
-	}
 	vars, ok, err := rc.variables(ctx, in, deployVars(in, store.NewDispatch{}))
 	if err != nil || !ok {
 		return err

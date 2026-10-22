@@ -3,7 +3,7 @@
 > Status: design specification (Phase A). A pipeline's tasks are checked against this catalogue
 > when it compiles. `Wait@1` runs in `pool: server` jobs since milestone M7. Since M8 the agent
 > runs `CommandLine@1`, `BashScript@1`, `PowerShellScript@1` and `PythonRun@1`, and the
-> shorthands that compile to them. `ManualApproval@1` runs in `pool: server` from M10. The other
+> shorthands that compile to them. `ManualApproval@1` runs in `pool: server` since M10. The other
 > T1 tasks, `HttpRequest@1` in `pool: server` included, arrive with the Tier 1 catalogue (M12)
 > and their milestones; until then a step that uses one fails on the agent.
 

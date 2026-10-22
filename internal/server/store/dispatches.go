@@ -41,6 +41,7 @@ type NewDispatch struct {
 	EnvironmentResourceID *int64     // a VM deployment's target resource
 	TargetName            string     // a VM deployment's target name; "": no target
 	WaitUntil             *time.Time // how long a queued outcome hook waits for its agent
+	ForkEnvironments      []int64    // a fork run's: the environments its stage deploys to, never nil; nil: not a fork run's
 }
 
 // CreateDispatch queues d and returns its id. ErrConflict: the job instance already has a
@@ -73,11 +74,12 @@ func insertDispatch(ctx context.Context, db DB, d NewDispatch, status, result st
 	var id int64
 	err := db.QueryRow(ctx, `INSERT INTO dispatches (pool_id, run_id, pinned_agent_id, demands, timeout_minutes,
 			cancel_timeout_minutes, message, job_id, hook, batch_no, environment_resource_id, target_name, wait_until,
-			status, result, issues, finished_at)
+			status, result, issues, finished_at, fork_environments)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, coalesce(nullif($9, ''), 'job'), $10, $11, nullif($12, ''), $13, $14,
-			nullif($15, ''), $16, CASE WHEN $14 = 'finished' THEN now() END) RETURNING id`,
+			nullif($15, ''), $16, CASE WHEN $14 = 'finished' THEN now() END, $17) RETURNING id`,
 		d.PoolID, d.RunID, d.PinnedAgentID, nonNil(d.Demands), d.TimeoutMinutes, d.CancelTimeoutMinutes, d.Message,
-		d.JobID, d.Hook, d.BatchNo, d.EnvironmentResourceID, d.TargetName, d.WaitUntil, status, result, issues).Scan(&id)
+		d.JobID, d.Hook, d.BatchNo, d.EnvironmentResourceID, d.TargetName, d.WaitUntil, status, result, issues,
+		d.ForkEnvironments).Scan(&id)
 	return id, conflict(err)
 }
 
@@ -190,9 +192,24 @@ type Candidate struct {
 // with lock. It tests target_name, which never changes, because deleting the resource clears
 // environment_resource_id: a target whose resource is gone fails the test until the watchdog fails
 // the dispatch with TargetRemoved.
+// It also holds the fork rule (R35, KTD10): a fork run's dispatch only for an agent that is a
+// resource of no environment outside fork_environments. That part takes no row lock: the claim's
+// FOR SHARE on the agent row orders it against Register, which upserts that row before it rewrites
+// the agent's environments.
+// shortcut: a fork deployment to a VM that also belongs to another environment is not left out
+// when its targets are snapshotted, so it fails at the watchdog's next pass, after other targets of
+// its batch may have run; fail it at the snapshot if fork deployments to shared VMs are seen (TD-62).
 func targetOf(agent, lock string) string {
-	return `(dispatches.target_name IS NULL OR EXISTS (SELECT 1 FROM environment_resources r
-		WHERE r.id = dispatches.environment_resource_id AND r.agent_id = ` + agent + ` ` + lock + `))`
+	return `((dispatches.target_name IS NULL OR EXISTS (SELECT 1 FROM environment_resources r
+		WHERE r.id = dispatches.environment_resource_id AND r.agent_id = ` + agent + ` ` + lock + `))
+		AND (dispatches.fork_environments IS NULL OR ` + forkAllows(agent, "dispatches.fork_environments") + `))`
+}
+
+// forkAllows is the fork rule as an SQL condition: agent (an SQL expression) is a resource of no
+// environment outside envs (an SQL bigint[] expression).
+func forkAllows(agent, envs string) string {
+	return `NOT EXISTS (SELECT 1 FROM environment_resources f WHERE f.agent_id = ` + agent + `
+		AND NOT f.environment_id = ANY(` + envs + `))`
 }
 
 // QueuedCandidates returns up to limit queued dispatches of pool, oldest first, that are
@@ -369,9 +386,11 @@ func FailPinnedToDisabled(ctx context.Context, db DB) (int64, error) {
 
 // FailTargetRemoved fails, with TargetRemoved, every queued dispatch whose target is no longer a
 // resource of the agent it is pinned to: the resource was removed, or its agent re-registered
-// without the environment (R18). It is the claim's membership test against the pinned agent.
+// without the environment (R18). It also fails a fork run's dispatch pinned to an agent the fork
+// rule now bars (KTD10, TD-62). It is the claim's membership test against the pinned agent.
 func FailTargetRemoved(ctx context.Context, db DB) (int64, error) {
-	return failWhere(ctx, db, protocol.IssueTargetRemoved, "the deployment target is no longer a resource of its environment on its agent",
+	return failWhere(ctx, db, protocol.IssueTargetRemoved, "the deployment target is no longer a resource of its environment on its agent, "+
+		"or, for a run from a fork, its agent is now also a resource of an environment the stage does not deploy to",
 		"status = 'queued' AND NOT "+targetOf("dispatches.pinned_agent_id", ""))
 }
 

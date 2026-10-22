@@ -2,7 +2,7 @@
 
 > Status: connections, webhooks, polling, deduplication and the trigger queue (sections 1 to 4,
 > 7.1 and 8) are implemented in milestone M6. Status reporting (sections 5 and 6) is implemented
-> in M7; the approval and lock descriptions are posted from M10. Metrics (section 10) are not
+> in M7; the approval and lock descriptions are posted since M10. Metrics (section 10) are not
 > implemented yet.
 
 This document covers how the server works with each git host. It says how pushes and pull requests start runs, through webhooks, polling or both. It also says how run results go back to the host as commit and pull request statuses, so that a run can be a required check before a merge. It is for platform engineers building M6 and M7, and for admins who connect a git host.
@@ -244,7 +244,7 @@ For each run on a `github`, `gitlab` or `ms-git-repos` connection with `reportSt
 | Commit | A pull request run reports on the pull request's head commit, `System.PullRequest.SourceCommitId` ([variables.md](variables.md)). Every other run reports on the commit it built, `Build.SourceVersion`. A run without a commit is never reported |
 | Repository | The pipeline's own repository only. Repository resources get no status |
 | Link | `<CI_PUBLIC_URL>/runs/<id>`, the run page of the run that owns the status ([web-ui.md](web-ui.md#6-run)). A neutral pass has no link |
-| Description | A fixed template: `Queued`, `Running`, `Waiting for approval: <environment>`, `Waiting for lock: <environment>`, `Succeeded`, `Succeeded with issues`, `Failed: <stage>`, `Failed`, `Canceled`, `Approval expired`, `Compile failed`, `No changed path matched the filters`. Never variable values, parameters or log text. Cut to 140 characters (GitHub's limit: **TBD**; GitLab allows 255). The approval and lock descriptions are posted from M10, which creates those states |
+| Description | A fixed template: `Queued`, `Running`, `Waiting for approval: <environment>`, `Waiting for lock: <environment>`, `Succeeded`, `Succeeded with issues`, `Failed: <stage>`, `Failed`, `Canceled`, `Approval expired`, `Compile failed`, `No changed path matched the filters`. Never variable values, parameters or log text. Cut to 140 characters (GitHub's limit: **TBD**; GitLab allows 255). The approval and lock descriptions are posted since M10 |
 
 Changing `statusName` changes the check name on the host. Branch protection that requires the old name then waits forever, so the admin updates both together.
 
@@ -256,11 +256,11 @@ Changing `statusName` changes the check name on the host. Branch protection that
 | Run started, no job started yet | pending, `Queued` |
 | First job starts | running (pending on GitHub and `ms-git-repos`), `Running` |
 | Only waiting manual stages, and the stages after them, are left | pending, `Running` once a job has started, else `Queued` |
-| Stage waits for an approval or an exclusive lock (M10) | pending, `Waiting for approval: production` |
+| No job of the run is running, and a stage waits for an approval or an exclusive lock | pending, `Waiting for approval: <environment>` when any stage waits for an approval, else `Waiting for lock: <environment>`. The first such stage in plan order names the environment |
 | Run completes | The final state ([section 6](#6-status-states-and-apis-per-host)): `Failed: <stage>` names the first failed stage in plan order. A run that failed outside its stages, such as an internal scheduler error, posts plain `Failed` |
 | The pipeline fails to compile on a trigger | failure, `Compile failed` |
 | A pull request matches `pr` branches, but its path filters exclude it | neutral pass, `No changed path matched the filters` |
-| An approval expires in a pull request run (M10) | failure, `Approval expired` |
+| A pull request run in which an environment approval expired completes, and was not canceled | failure, `Approval expired` |
 
 - **First job.** `Running` is posted when the scheduler starts the run's first job, not when an agent claims it, so no status write sits on the claim path.
 - **Manual stages.** A run held only by manual stages stays `running` until a user starts them or cancels the run ([yaml-reference.md](yaml-reference.md#stages)). It posts pending, so a required check does not pass while a stage still waits.

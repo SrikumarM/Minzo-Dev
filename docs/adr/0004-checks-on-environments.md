@@ -1,6 +1,6 @@
 # ADR 0004: Checks live on environments, never in YAML
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: implemented in milestone M10. [ADR 0018](0018-environment-checks-approvals-and-locks.md) records the mechanism: the stage gate, approval records and lock rows.
 
 This record explains why approvals, branch control, required templates and locks are configured
 on environments in the server, not in pipeline YAML. It is for anyone working on checks,
@@ -27,7 +27,7 @@ approvals or environment administration.
   |---|---|
   | `branch_control` | `Build.SourceBranch` must match an allowed pattern, or the stage fails. |
   | `required_template` | The run's `templates_used` must include an allowed repository, path and ref, or the stage fails. |
-  | `approval` | The stage waits (`waiting_approval`) until enough approvers decide; reject fails, expiry skips. |
+  | `approval` | The stage waits (status `waiting`, `waitingReason: approval`) until enough approvers decide; reject fails, expiry skips. |
   | `exclusive_lock` | One run at a time per environment; `lockBehavior` decides whether later runs wait or older waiting runs are cancelled. |
 
 - The scheduler evaluates the checks of every environment a stage uses before the stage starts.

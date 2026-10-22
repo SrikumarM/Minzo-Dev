@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/batikair/pipelines/internal/server/checks"
 	"github.com/batikair/pipelines/internal/server/rbac"
 	"github.com/batikair/pipelines/internal/server/store"
 	"github.com/jackc/pgx/v5"
@@ -199,5 +200,74 @@ func (s *Server) deleteResource(c *call) error {
 		return err
 	}
 	c.w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// checks returns an environment's checks in order (R1).
+func (s *Server) checks(c *call) error {
+	e, err := s.pathEnvironment(c, rbac.Read)
+	if err != nil {
+		return err
+	}
+	cs, err := store.ChecksOfEnvironment(c.ctx(), s.pool, e.ID)
+	if err != nil {
+		return err
+	}
+	writeJSON(c.w, http.StatusOK, cs)
+	return nil
+}
+
+// replaceChecks replaces an environment's checks with the posted list, whose order becomes theirs
+// (R1, R2, R4). A list that breaks a rule, or names an approver user who does not exist, leaves the
+// stored list as it was.
+func (s *Server) replaceChecks(c *call) error {
+	var b []checks.Check
+	if err := decode(c, &b); err != nil {
+		return err
+	}
+	e, err := s.pathEnvironment(c, rbac.EnvironmentsManage)
+	if err != nil {
+		return err
+	}
+	list, err := checks.Validate(b, s.m.Known)
+	if err != nil {
+		return unprocessable(nil, "%v", err)
+	}
+	kinds, configs := make([]string, len(list)), make([]string, len(list))
+	for i, ch := range list {
+		kinds[i], configs[i] = ch.Kind, string(ch.Config)
+	}
+	var stored []store.Check
+	err = s.tx(c, func(tx pgx.Tx) error {
+		for i, ch := range list {
+			if ch.Kind != checks.ApprovalKind {
+				continue
+			}
+			a, _ := checks.DecodeApproval(ch.Config)
+			for _, name := range a.ApproverUsers {
+				_, err := store.UserByName(c.ctx(), tx, name)
+				if errors.Is(err, store.ErrNotFound) {
+					return unprocessable(nil, "check %d (approval): approverUsers: no user %q", i, name)
+				}
+				if err != nil {
+					return err
+				}
+			}
+		}
+		old, cs, err := store.ReplaceChecks(c.ctx(), tx, e.ID, kinds, configs)
+		if err != nil {
+			return err
+		}
+		stored = cs
+		return c.audit(tx, "environment.checks.update", "environment", itoa(e.ID), map[string]any{
+			"project": e.Project, "environment": e.Name, "old": old, "new": cs})
+	})
+	if errors.Is(err, store.ErrNotFound) {
+		return notFound("environment")
+	}
+	if err != nil {
+		return err
+	}
+	writeJSON(c.w, http.StatusOK, stored)
 	return nil
 }

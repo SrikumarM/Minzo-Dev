@@ -40,6 +40,15 @@ func (p *Principal) Can(perm Permission, project string) bool {
 	return p.m.grants[role][perm]
 }
 
+// RoleIn returns the caller's effective role in project, by the rule Can uses: their role there,
+// else their global role, else "".
+func (p *Principal) RoleIn(project string) string {
+	if r, ok := p.projects[project]; ok {
+		return r
+	}
+	return p.global
+}
+
 // CanSomewhere reports whether the caller holds perm globally or in at least one project. Routes
 // keyed by an object id use it before the object is loaded; the handler then calls Can with the
 // object's project.

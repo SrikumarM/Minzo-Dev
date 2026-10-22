@@ -179,8 +179,8 @@ A step can change the number later with `build.updatebuildnumber`
 
 | Value | When another run holds the lock |
 |---|---|
-| `sequential` | The stage waits until the lock is released. |
-| `runLatest` | Older runs that are waiting for the lock are canceled; the newest run goes next. |
+| `sequential` | The stage waits until the lock is released; waiting stages take it oldest run first. |
+| `runLatest` | Older runs of the same pipeline that are waiting for the lock are canceled; the newest run goes next. |
 
 The root value is the default; a stage can override it with its own `lockBehavior`.
 
@@ -760,9 +760,9 @@ operator and values ignore case. A demand in any other form never matches.
 Some tasks add demands on their own; for example `BashScript@1` on Windows adds a `bash` demand.
 
 `pool: server` jobs run server tasks only: `ManualApproval@1`, `Wait@1` and `HttpRequest@1`
-(see [tasks/README.md](tasks/README.md)). Since M7 the server runs `Wait@1`. `ManualApproval@1`
-runs there from M10 and `HttpRequest@1` from M12; until then a server job that reaches one of them
-fails with the message `<task> runs in pool: server from milestone M10` (or `M12`). See
+(see [tasks/README.md](tasks/README.md)). Since M7 the server runs `Wait@1`, and since M10
+`ManualApproval@1`. `HttpRequest@1` runs there from M12; until then a server job that reaches it
+fails with the message `HttpRequest@1 runs in pool: server from milestone M12`. See
 [Server jobs](#server-jobs).
 
 ```yaml
@@ -773,7 +773,8 @@ jobs:
     steps:
       - task: ManualApproval@1
         inputs:
-          approvers: dba-team
+          notifyUsers: dba-team
+          approvers: dba.lim
           instructions: Confirm the maintenance window.
           onTimeout: reject
       - task: Wait@1
@@ -1008,7 +1009,8 @@ A `pool: server` job runs in the server. It never reaches an agent and has no di
   than the waits of its steps.
 - A run cancel ends a running server job `Canceled` at once, unless its condition still holds
   under `canceled()`, as with `always()`.
-- Only `Wait@1` runs in M7 ([tasks/Wait.md](tasks/Wait.md)). Any other task fails the job with a
+- `Wait@1` runs since M7 ([tasks/Wait.md](tasks/Wait.md)) and `ManualApproval@1` since M10
+  ([tasks/ManualApproval.md](tasks/ManualApproval.md)). Any other task fails the job with a
   message that names the milestone that adds it.
 
 ## Deployment jobs

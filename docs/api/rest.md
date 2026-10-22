@@ -5,14 +5,15 @@
 > manual queue, `GET /api/runs/{id}` and webhook routes in M6; the run cancel, authorize, stage
 > start and timeline routes, `gitStatus` and the connection `statusState` in M7; the timeline step
 > records and `GET /api/dispatches/{id}/logs` in M8; `POST /api/runs/{id}/redeploy`, the run
-> `artifacts` and the real `isRedeploy` and `redeployOfRunId` values in M9. The other routes are
-> design specification (M10 and later).
+> `artifacts` and the real `isRedeploy` and `redeployOfRunId` values in M9; the approvals and
+> environment checks routes, the `approval` and `lock` waiting reasons and the job instance
+> `issues` in the timeline in M10. The other routes are design specification (M11 and later).
 
 This is the JSON API that the web UI and automation scripts use. It lists every endpoint with its required permission and example requests and responses. The agent API is separate: see [agent-protocol.md](agent-protocol.md).
 
 Related: [../rbac.md](../rbac.md), [../security.md](../security.md), [../environments-and-approvals.md](../environments-and-approvals.md), [../artifacts-and-redeploy.md](../artifacts-and-redeploy.md).
 
-Field names in the response examples follow the data model. The final shapes are fixed in milestones M4 to M10.
+Field names in the response examples follow the data model. The final shapes are fixed in milestones M4 to M14.
 
 ## Contents
 
@@ -335,8 +336,8 @@ The scheduler (M7) moves every run, stage, job instance and dispatch through fix
 
 | Object | `status` | Notes |
 |---|---|---|
-| Run | `queued`, `running`, `completed` | `waitingReason` says when all the run waits for is a person: `fork` on a queued pull request run from a fork that no user has authorized yet, `manual` on a running run whose only unfinished work is waiting manual stages and the stages after them |
-| Stage | `pending`, `waiting`, `running`, `completed` | `waiting` is a `trigger: manual` stage whose dependencies are final and whose condition is true, until a user starts it. It has `waitingReason: manual` |
+| Run | `queued`, `running`, `completed` | `waitingReason` says when all the run waits for is a person: `fork` on a queued pull request run from a fork that no user has authorized yet; on a running run whose only unfinished work is stages that wait for a person and the stages after them, `approval` when one of those stages waits for an environment approval, else `manual` |
+| Stage | `pending`, `waiting`, `running`, `completed` | `waiting` is a stage whose dependencies are final and whose condition is true, but which cannot start yet. Its `waitingReason` is `manual` (a `trigger: manual` stage, until a user starts it), `approval` (an environment approval is pending) or `lock` (another stage holds, or an older run waits for, an environment's exclusive lock) ([../environments-and-approvals.md](../environments-and-approvals.md#3-checks)) |
 | Job instance | `pending`, `running`, `completed` | One per job, matrix leg or parallel slot. `kind` is `job`, `deployment` or `server` (`pool: server`) |
 | Dispatch | `queued`, `running`, `canceling`, `completed` | `canceling` is a running dispatch whose agent was asked to stop: by a run cancel or because it passed its timeout |
 
@@ -389,7 +390,7 @@ Permission: `*.read` in the run's project. A run of a project the caller cannot 
 | Field | Meaning |
 |---|---|
 | `status`, `result` | A run is created `queued` with `result` `null`, or, when the pipeline could not be compiled, `completed` with `result` `Failed`, no `plan` and the reasons in `diagnostics`. The scheduler starts a queued run, unless it waits for fork authorization, and completes it with one result ([Status values](#status-values)). A queued run whose plan cannot be read, or a run that hits 10 scheduler errors in a row, completes `Failed` with a diagnostic that starts `internal scheduler error:` |
-| `waitingReason` | `fork` or `manual` ([Status values](#status-values)). Left out when the run waits for no person |
+| `waitingReason` | `fork`, `manual` or `approval` ([Status values](#status-values)). Left out when the run waits for no person; a run that waits only for a lock has none |
 | `cancelRequested` | `true` once the run was asked to cancel. Its work then stops, and the run completes `Canceled` once all of it is final |
 | `reason` | `Build.Reason`: `Manual`, `IndividualCI`, `BatchedCI`, `Schedule`, `PullRequest`, `ResourceTrigger` or `Redeploy` ([../variables.md](../variables.md#buildreason-values)) |
 | `isRedeploy`, `redeployOfRunId` | `true` and the source run's id for a redeploy run ([POST /api/runs/{id}/redeploy](#post-apirunsidredeploy)); `false` and `null` for every other run |
@@ -465,10 +466,22 @@ Permission: `*.read` in the run's project. A run of a project the caller cannot 
 }
 ```
 
+A stage stopped by an environment check shows the reason on its job instances:
+
+```json
+{"id": 504, "name": "Deploy_production", "status": "completed", "result": "Failed",
+ "jobs": [
+   {"id": 905, "name": "DeployIIS", "kind": "deployment", "status": "completed", "result": "Skipped",
+    "issues": [{"type": "error", "message": "environment 'production': branch_control: refs/heads/feature/x matches none of refs/heads/main, refs/heads/release/*"}],
+    "dispatches": []}
+ ]}
+```
+
 | Field | Meaning |
 |---|---|
 | `status`, `result` | See [Status values](#status-values) |
-| `waitingReason` | `manual` on a waiting stage. Left out otherwise |
+| `waitingReason` | `manual`, `approval` or `lock` on a waiting stage. Left out otherwise |
+| `jobs[].issues` | The job instance's own errors and warnings, which no step reported: a stage condition error, an environment check that stopped the stage, an expired approval, a failure before any dispatch, or a `pool: server` step's message. Left out when there are none |
 | `instance` | The matrix leg name or the parallel slot number of a job instance. Left out for a job with one instance |
 | `kind` | `job`, `deployment` or `server`. A `server` job runs in the server and has no dispatches |
 | `hook` | `job` for a plain job's dispatch; `lifecycle`, `on_failure` or `on_success` for a deployment's ([../deployment-strategies.md](../deployment-strategies.md)) |
@@ -519,7 +532,7 @@ Permission: `runs.queue` in the run's project. Starts a waiting `trigger: manual
 |---|---|
 | The run has no stage `{name}`. A queued run has no stages yet | `404 not_found` |
 | The run is completed or was asked to cancel | `409 conflict` |
-| The stage is not `waiting`, or a user already started it | `409 conflict` |
+| The stage is not waiting for a manual start (`waitingReason: manual`), or a user already started it. A stage that waits for an approval or a lock cannot be started this way | `409 conflict` |
 
 Audited as `run.stage.start`, with the project, pipeline, run number and stage.
 
@@ -636,15 +649,19 @@ On reconnect the browser sends `Last-Event-ID`. The server resumes after that li
 
 ## Approvals
 
+An approval is created by a stage's environment `approval` check (`kind: environment`) or by a `ManualApproval@1` step of a `pool: server` job (`kind: manual`). Both are listed and decided through these routes.
+
 ### GET /api/approvals?status=pending
 
-Permission: `*.read`. The approvals inbox.
+Permission: `*.read`. The approvals inbox: the approvals of runs in the projects the caller can read, newest first. Paginated (`limit`, `cursor`). `status` filters by `pending`, `approved`, `rejected`, `expired` or `canceled`; without it every status is listed.
 
 ```json
 {
   "items": [
     {
       "id": 512,
+      "kind": "environment",
+      "project": "platform",
       "runId": 1234,
       "buildNumber": "20261020.3",
       "pipeline": "dotnet-iis-app",
@@ -665,43 +682,64 @@ Permission: `*.read`. The approvals inbox.
 }
 ```
 
-`status` values: `pending`, `approved`, `rejected`, `expired`.
+| Field | Meaning |
+|---|---|
+| `kind` | `environment` for an environment check's approval, `manual` for a `ManualApproval@1` step's |
+| `environment`, `job` | The environment of an `environment` approval, or the job of a `manual` one. The other is left out |
+| `status` | `pending`, `approved`, `rejected`, `expired`, or `canceled` (the run was canceled, `runLatest` canceled it, the check was removed, or its stage completed) |
+| `requestedBy` | The run's requester: the user who queued it by hand or asked for the redeploy. `null` for a run started by a trigger (TD-59 in [../tech-debt.md](../tech-debt.md)) |
+| `requestedAt`, `expiresAt` | When the approval was created, and when it expires: `timeoutMinutes` after creation for an environment approval; the step's timeout, capped by the job's, for a manual one |
+| `minApprovals`, `approvals` | Approves needed and approves given. A manual approval needs 1 |
+| `instructions` | The check's or the step's `instructions` |
+| `notifyUsers` | A manual approval's `notifyUsers` input, shown as given. Nothing is sent. Left out for an environment approval |
 
 ### POST /api/approvals/{id}/approve
 
-Permission: `releases.approve`, plus the approval rules: the caller is in `approverRoles` or `approverUsers`, and is not the requester unless `allowRequester`. See [../environments-and-approvals.md](../environments-and-approvals.md#5-who-can-approve).
+Permission: the route needs `*.read`; the handler then applies the rules of the approval's kind. A caller who cannot read the run's project gets `404 not_found`. See [../environments-and-approvals.md](../environments-and-approvals.md#5-who-can-approve) and [../tasks/ManualApproval.md](../tasks/ManualApproval.md).
 
 ```json
 {"comment": "CAB-2291 approved. Releasing 20261020.3."}
 ```
 
-Response `200 OK`:
+Response `200 OK` with the approval, as in the list, and its decisions:
 
 ```json
 {
   "id": 512,
+  "kind": "environment",
+  "project": "platform",
+  "runId": 1234,
+  "stage": "Deploy_production",
+  "environment": "production",
   "status": "approved",
   "minApprovals": 1,
+  "approvals": 1,
   "decisions": [
-    {"user": "rm.lee", "decision": "approve", "comment": "CAB-2291 approved. Releasing 20261020.3.",
+    {"user": "rm.ong", "decision": "approve", "comment": "CAB-2291 approved. Releasing 20261020.3.",
      "at": "2026-10-20T09:12:44Z"}
   ]
 }
 ```
 
-Errors:
+The example shows some of the fields. Errors, in the order they are checked:
 
 | Case | Response |
 |---|---|
-| No `releases.approve` (Developer, Viewer) | `403 forbidden` |
-| Not in `approverRoles` / `approverUsers` | `403 forbidden` |
+| Unknown approval, or one in a project the caller cannot read | `404 not_found` |
+| A reject without a comment | `400 bad_request` |
+| The approval is not pending, is past `expiresAt`, or its run was asked to cancel | `409 conflict` |
+| Environment approval: no `releases.approve` in the run's project (Developer, Viewer) | `403 forbidden` |
+| Environment approval: the caller's effective role in the run's project is not in `approverRoles`, and their username is not in `approverUsers` | `403 forbidden` |
+| Manual approval: no `releases.approve` and not in `approvers` | `403 forbidden` |
 | Caller requested the run, `allowRequester: false` | `409 conflict`: `{"error":{"code":"conflict","message":"self-approval is not allowed for this environment"}}` |
+| Manual approval: caller requested the run, `allowApproversToApproveTheirOwnRuns: false` | `409 conflict`: `self-approval is not allowed for this step` |
 | Caller already decided | `409 conflict` |
-| Approval not pending | `409 conflict` |
+
+Each decision is audited as `approval.approve` or `approval.reject`, each refusal as `access.denied`. The approval becomes `approved` when the approves reach `minApprovals`; the scheduler acts on it within about 2 s.
 
 ### POST /api/approvals/{id}/reject
 
-Same permission and rules. One reject fails the stage and the run.
+Same permission and rules; the comment is required. One reject makes the approval `rejected`, whatever approves came before: an environment approval's stage and run fail, and a `ManualApproval@1` step fails.
 
 ```json
 {"comment": "CAB-2291 not approved yet."}
@@ -721,7 +759,7 @@ Permission: `*.read`, globally or in some project. A caller with a global role s
 {"items": [{"id": 7, "project": "platform", "name": "production", "resources": 12, "createdAt": "2026-10-20T08:40:02Z"}], "nextCursor": null}
 ```
 
-`resources` counts the environment's resources. A count of checks arrives with the checks in M10.
+`resources` counts the environment's resources. A count of checks arrives with the environment badge of the web UI (M14).
 
 ### POST /api/environments
 
@@ -735,7 +773,7 @@ A name follows the project name rule: 1 to 64 characters from `a-z`, `0-9`, `.`,
 
 ### GET /api/environments/{id}/checks
 
-Arrives with the checks in M10. Permission: `*.read`.
+Permission: `*.read` in the environment's project. Returns the checks in their stored order, `ordinal` from 1, each config as the server normalized it.
 
 ```json
 [
@@ -748,7 +786,7 @@ Arrives with the checks in M10. Permission: `*.read`.
 
 ### POST /api/environments/{id}/checks
 
-Arrives with the checks in M10. Permission: `environments.manage`. The body is the ordered list of checks; array position becomes `ordinal`.
+Permission: `environments.manage` in the environment's project. The body is the ordered list of checks; it replaces the whole list, and array position becomes `ordinal`. `[]` removes every check.
 
 ```json
 [
@@ -763,7 +801,7 @@ Arrives with the checks in M10. Permission: `environments.manage`. The body is t
 ]
 ```
 
-Response `200 OK` with the stored list. Error: `422 unprocessable` for an unknown `kind` or an invalid `config`. Config schemas: [../environments-and-approvals.md](../environments-and-approvals.md#3-checks).
+Response `200 OK` with the stored list. The server fills the approval defaults (`minApprovals` 1, `allowRequester` false, `timeoutMinutes` 1440) and writes a `branch_control` entry without `refs/` as `refs/heads/<entry>`. Error: `422 unprocessable`, with the stored list unchanged, for an unknown `kind`, a `config` that breaks its kind's schema or has an unknown field, two checks of one kind, an `approval` with no `approverRoles` and no `approverUsers`, an unknown role, an `approverUsers` entry that names no user, or `timeoutMinutes` outside 1 to 43200. Audited as `environment.checks.update` with the old and the new list. Config schemas: [../environments-and-approvals.md](../environments-and-approvals.md#3-checks).
 
 ### GET /api/environments/{id}/resources
 
@@ -1183,7 +1221,7 @@ A delivery id seen on that connection in the last 10 minutes, on any replica, is
 
 ## Open items
 
-- **TBD:** whether the checks routes (M10) take an environment name as well as an id (the check example posts to `/api/environments/production/checks`). The M5 environment routes take only the numeric id. `{p}` is the project name.
+- `{p}` is the project name.
 - **TBD:** the SSE event names (proposed above) and resume behaviour.
 - **TBD:** CRUD shapes for variable groups (pipeline linking), secure files and tasks.
 - **TBD:** the identifier `ms-git-repos` itself (O2).
@@ -1192,3 +1230,4 @@ A delivery id seen on that connection in the last 10 minutes, on any replica, is
 - Settled in M6: the connection routes and `auth` per kind, `pollState` as a summary over the connection's repositories, the webhook headers, delivery ids and answers (`202` for a repeated delivery), `branch` as `main` or `refs/heads/main`, and `statusName` as 1 to 100 characters of any kind (the hosts limit the check name: [../git-hosts.md](../git-hosts.md#6-status-states-and-apis-per-host)).
 - Settled in M7: the status values of runs, stages, job instances and dispatches ([Status values](#status-values)); the timeline shape, with step records left to M8; `gitStatus.state` as one platform-wide set that each host maps to its own names; `gitStatus` listing only the statuses the run owns, so a run that does not own its commit's status shows none; the shape of `statusState`; the cancel, authorize and stage start routes and their `409` cases.
 - Settled in M8: the step records in the timeline; the logs route's query parameters, only `limit` and `cursor`, with no filter by step or start line.
+- Settled in M10: the checks routes take only the numeric environment id; the approval answer with `kind`, `project` and the `canceled` status; the `approval` and `lock` waiting reasons; job instance `issues` in the timeline. `GET /api/approvals/{id}`, the inbox's `project` and `runId` filters, and `canApprove` wait for the web UI (M14).

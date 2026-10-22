@@ -58,7 +58,7 @@ first production quarter.
 | Loss detection | The watchdog runs every 15 s, so an agent is declared lost between 45 s and 60 s after its last heartbeat, once the watchdog has run without a gap for one heartbeat timeout ([ADR 0013](adr/0013-agent-registration-claims-and-liveness.md)). |
 | Long-poll | `GET /jobs/next?wait=30`: the server holds the request up to 30 s. Agent back-off on errors: 1 s up to 60 s with jitter. |
 | Dispatch pickup | p95 under 5 s from "queued" to "claimed" when an idle matching agent exists. A database notification wakes held polls on every replica ([ADR 0013](adr/0013-agent-registration-claims-and-liveness.md)). |
-| Approval to running | p95 under 3 s after the deciding approval (`LISTEN/NOTIFY`, plus a 2 s scheduler tick as a fallback). |
+| Approval to running | p95 under 3 s after the deciding approval: the 2 s scheduler tick acts on it ([TD-60](tech-debt.md#register)). |
 | Live logs | Under 3 s from agent stdout to the browser (agent batches every 1 s or 200 lines; SSE to the UI). |
 | Durability | PostgreSQL with point-in-time recovery: RPO 5 min, RTO 1 h (operator responsibility). Object storage with bucket versioning and object lock recommended. |
 | Security | TLS on every connection. Secrets encrypted at rest (AES-256-GCM). See [security.md](security.md). |
@@ -111,7 +111,7 @@ first production quarter.
 │   deployment runOnce | rolling(maxParallel) ─► dispatches (per agent / per batch)      │
 │ [agent api] register · heartbeat · long-poll claim · timeline · logs · vars ·          │
 │             artifacts presign · task bundles · externals · git smart-HTTP proxy        │
-│ [watchdog] heartbeat loss ⇒ AgentLost ⇒ rolling halt · timeouts · approval expiry      │
+│ [watchdog] heartbeat loss ⇒ AgentLost ⇒ rolling halt · timeouts · removed targets      │
 │ [artifacts] S3-compatible presigned PUT/GET (server-held creds/IAM role)               │
 │ [secrets] AES-256-GCM at rest · second-pass log scrub   [cron] schedules               │
 │ [status reporter] run state ─► git_status_outbox ─► any replica claims (SKIP LOCKED)   │
@@ -143,18 +143,18 @@ first production quarter.
 | REST API and SSE | `api` | UI and script API, declared as one route table that the RBAC matrix test walks; live log stream. See [api/rest.md](api/rest.md). | every replica |
 | Commands | `cli` | `ci-server serve`, `migrate`, `bootstrap-admin` (advisory lock 3) and `version`; `serve` migrates, loads the role matrix, starts housekeeping, the wake-up listener, the leader election, the trigger poller, the trigger queue workers and the status workers, then listens; the git proxy sits on the same listener outside the API's gates. It also serves the agent binaries at `/download/` without sign-in, from `CI_AGENT_DIR`. | every replica |
 | Leader | `leader` | Holds `pg_try_advisory_lock(1)` on a dedicated connection with `idle_session_timeout = 15s`, pings it every 5 s, retries every 5 s when another replica leads; runs the watchdog, since M6 the cron runner, and since M7 the scheduler, only while leading. Each term starts them anew. | every replica competes |
-| Scheduler | `scheduler` | Since M7: the reconcile loop (see [The reconcile loop](#the-reconcile-loop)). Carries each run from `queued` to one result: stage and job graph, server-side conditions and `$[ ]` values with their dependency contexts, variables and `counter()`, matrix and parallel copies with `maxParallel`, job messages, the deployment engine (targets, batches, the halt rule, outcome hooks), server jobs, the cancel cascade, fork authorization and the fork rules. See [ADR 0015](adr/0015-scheduler-reconcile-deployments-and-status-outbox.md). | leader only |
-| Checks | `checks` | From M10: `branch_control`, `required_template`, `approval`, `exclusive_lock`, in the environment's configured order. In M7 the scheduler's stage gate passes every stage. | leader only |
+| Scheduler | `scheduler` | Since M7: the reconcile loop (see [The reconcile loop](#the-reconcile-loop)). Carries each run from `queued` to one result: stage and job graph, server-side conditions and `$[ ]` values with their dependency contexts, variables and `counter()`, matrix and parallel copies with `maxParallel`, job messages, the deployment engine (targets, batches, the halt rule, outcome hooks), server jobs, the cancel cascade, fork authorization and the fork rules. Since M10 the stage gate: environment checks, approvals and their expiry, and exclusive locks; and `ManualApproval@1`. See [ADR 0015](adr/0015-scheduler-reconcile-deployments-and-status-outbox.md) and [ADR 0018](adr/0018-environment-checks-approvals-and-locks.md). | leader only |
+| Checks | `checks` | Since M10: validates an environment's check list (`branch_control`, `required_template`, `approval`, `exclusive_lock`) for the checks routes, and evaluates `branch_control` and `required_template` for the scheduler's stage gate, which runs each environment's checks in their stored order. Pure, no database. | every replica (validation), leader (evaluation) |
 | Dispatcher | `dispatcher` | Demand matching in Go, then the claim (`FOR UPDATE SKIP LOCKED`) for `jobs/next`; the wake-up hub, one `LISTEN ci_dispatch` connection per replica that wakes the polls held on a pool. See [ADR 0013](adr/0013-agent-registration-claims-and-liveness.md). | every replica |
 | Agent API | `api` | `/api/agent/v1`, with its own route table and gate that accept only agent credentials: register, heartbeat, poll and complete since M5; timeline, logs and variables since M8; artifact presign, commit and resolve since M9; task bundles and externals later. See [api/agent-protocol.md](api/agent-protocol.md). | every replica |
 | Git proxy | `gitproxy` | Since M6: `git http-backend` through `net/http/cgi`; job-token auth; protocol v2 `fetch` only, only for SHAs pinned in the run; no ref listing. See [api/agent-protocol.md](api/agent-protocol.md#git-smart-http-proxy). | every replica |
-| Watchdog | `watchdog` | Every 15 s: mark agents offline (after a grace of one heartbeat timeout following any gap), fail their dispatches with `AgentLost`, fail queued dispatches pinned to an agent offline for 5 min (outcome hooks excepted: they wait for their agent until their `wait_until`), request cancel past `timeout_at` and fail with `TimedOut` after the cancel grace. Since M7 it also fails queued lifecycle dispatches pinned to a disabled agent (`AgentDisabled`) and queued dispatches whose deployment target is no longer the pinned agent's resource (`TargetRemoved`); expire approvals from M10. Failing a dispatch clears its job token. | leader only |
+| Watchdog | `watchdog` | Every 15 s: mark agents offline (after a grace of one heartbeat timeout following any gap), fail their dispatches with `AgentLost`, fail queued dispatches pinned to an agent offline for 5 min (outcome hooks excepted: they wait for their agent until their `wait_until`), request cancel past `timeout_at` and fail with `TimedOut` after the cancel grace. Since M7 it also fails queued lifecycle dispatches pinned to a disabled agent (`AgentDisabled`) and queued dispatches whose deployment target is no longer the pinned agent's resource (`TargetRemoved`); since M10 that step also fails a fork run's queued dispatch pinned to an agent the fork rule now bars. Failing a dispatch clears its job token. | leader only |
 | Artifacts | `api`, `objects` | Since M9: presign PUT and GET through the S3 SDK, check the stored size on commit, insert-only rows, and resolve which run a download reads, with the project, fork and redeploy rules ([ADR 0017](adr/0017-artifact-records-resolve-and-redeploy-runs.md)). | every replica |
 | Artifact retention | `retention` | Since M9, at each leader term start and then daily: prune artifacts past `CI_ARTIFACT_RETENTION_DAYS` outside the keep set, then delete the objects of pruned artifacts and of uploads never committed, from `object_deletions`. | leader only |
 | Redeploy | `runs` | Since M9: check the source run, rewrite its stored Plan, make sure pinned checkout commits are on the mirror, and create the run ([ADR 0005](adr/0005-redeploy-guard-plan-rewrite.md)). | every replica |
 | Secrets | `secrets` | AES-256-GCM sealing with `CI_MASTER_KEY`, bound to a purpose such as `connection.auth`, since M6; server-side log scrub before every `log_lines` insert from M11. | every replica |
 | Task registry | `tasks` | Built-in manifests and imported plugin bundles; `Name@Major` resolution. | every replica |
-| Server tasks | `servertasks` | Since M7: one step function the scheduler calls for each step of a `pool: server` job on every reconcile, with the step's stored progress and the database time. `Wait@1` runs; `ManualApproval@1` (M10) and `HttpRequest@1` (M12) fail the step with the milestone that adds them. | leader only |
+| Server tasks | `servertasks` | Since M7: one step function the scheduler calls for each step of a `pool: server` job on every reconcile, with the step's stored progress and the database time. `Wait@1` runs; `ManualApproval@1` runs since M10, in the scheduler itself because it reads and writes approvals; `HttpRequest@1` (M12) fails the step with the milestone that adds it. | leader only |
 | Externals | `externals` | Serve MinGit (and node24 for post-v1 plugins) from `CI_EXTERNALS_DIR`. | every replica |
 | Cron runner | `cronrunner` | Since M6, every 15 s on the database clock: queue one `schedule` event per schedule for each minute it matches since the last pass of this term (the current minute only on a term's first pass), keyed by pipeline, schedule and minute, so a new leader never fires a minute twice ([ADR 0014](adr/0014-git-mirrors-proxy-and-trigger-queue.md)). | leader only |
 | Web | `web` | Embedded React SPA. | every replica |
@@ -208,10 +208,11 @@ and `scheduler` share them without an import cycle.
    the run row, starts every stage whose dependencies are final and whose `condition` (default
    `succeeded()`) is true, and writes the result in one transaction
    ([The reconcile loop](#the-reconcile-loop)).
-7. **Checks and approval.** For each environment the stage uses, checks run in order. An approval
-   check sets the stage to `waiting_approval` ("Pending Approval") and creates an `approvals`
-   row. A Release Manager or Admin approves; the scheduler gets a `NOTIFY`. The exclusive lock is
-   taken last.
+7. **Checks and approval.** For each environment the stage's deployment jobs name, checks run in
+   their stored order. An approval check creates an `approvals` row and sets the stage to
+   `waiting` with `waitingReason: approval` ("Pending Approval"). A Release Manager or Admin
+   approves; the scheduler acts on it at its next 2 s tick. The exclusive lock is taken last, once
+   every other check passed ([ADR 0018](adr/0018-environment-checks-approvals-and-locks.md)).
 8. **Strategy expansion.** Jobs become dispatches: one per matrix leg or parallel slot, one for a
    deployment without resources, or one per target per batch for `runOnce` / `rolling`.
 9. **Dispatch.** An idle agent's `GET /api/agent/v1/jobs/next?wait=30` claims a matching queued
@@ -255,10 +256,11 @@ sequenceDiagram
     API->>DB: insert run with Plan JSON
     DB-->>Sch: NOTIFY
     Sch->>DB: stage DAG, conditions, checks
-    Sch->>DB: approvals row, stage waiting_approval
+    Sch->>DB: approvals row, stage waiting (approval)
     RM->>API: POST /api/approvals/{id}/approve
     API->>API: releases.approve, approver list, self-approval rule
-    API->>DB: decision, NOTIFY
+    API->>DB: decision
+    Sch->>DB: 2 s tick: approval approved
     Sch->>DB: exclusive lock, insert dispatches for batch 1
     Ag->>API: GET /api/agent/v1/jobs/next?wait=30
     API->>DB: claim with FOR UPDATE SKIP LOCKED
@@ -371,7 +373,9 @@ runs on the leader and reconciles one run at a time.
 - **Tick.** Every 2 s it reconciles each unfinished run that does not wait for a person, and each
   run whose git status is stale, finished or not ([TD-47](tech-debt.md#register)). A run that
   waits for fork authorization or a manual stage has no timer; the authorize, stage-start and
-  cancel triggers wake it. The tick is also what moves `Wait@1` steps and expires outcome hooks.
+  cancel triggers wake it. The tick is also what moves `Wait@1` steps, expires outcome hooks,
+  and, since M10, acts on approval decisions, expires approvals and hands on freed locks: a run
+  that waits for an approval or a lock stays on it ([TD-60](tech-debt.md#register)).
 - **One reconcile** is one transaction: read the database clock, lock the run row `FOR UPDATE`,
   stop if the run is completed, read its stages, job instances and dispatches, decide the next
   actions with a pure function of those rows and the clock, and write them. It decides and
@@ -411,6 +415,9 @@ select id
    and (target_name is null                          -- a deployment target: still this agent's resource
         or exists (select 1 from environment_resources r
                     where r.id = environment_resource_id and r.agent_id = $2 for share))
+   and (fork_environments is null                    -- a fork run's: the agent is in no other environment
+        or not exists (select 1 from environment_resources f
+                        where f.agent_id = $2 and not f.environment_id = any(fork_environments)))
  order by id
  limit 1
  for update skip locked;
@@ -514,3 +521,5 @@ is in [git-hosts.md](git-hosts.md#10-metrics-and-alerts).
 | [0014](adr/0014-git-mirrors-proxy-and-trigger-queue.md) | Per-replica mirrors fetched on demand, a git proxy that serves only pinned commits, and one `trigger_events` queue that turns changes into runs |
 | [0015](adr/0015-scheduler-reconcile-deployments-and-status-outbox.md) | The leader reconciles each run from its rows, deployments roll out as pinned dispatches, and statuses leave through an outbox |
 | [0016](adr/0016-agent-executor-spool-and-job-reports.md) | The agent runs each step in a killable process tree, spools every masked line to disk, and reports through job-token routes |
+| [0017](adr/0017-artifact-records-resolve-and-redeploy-runs.md) | Artifacts are insert-only records of per-dispatch objects, downloads resolve on the server, and a redeploy is a new run of a rewritten stored Plan |
+| [0018](adr/0018-environment-checks-approvals-and-locks.md) | Environment checks gate a stage inside the reconcile, approvals are records with their own decisions, and an environment lock is one row per holder |

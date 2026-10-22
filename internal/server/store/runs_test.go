@@ -207,7 +207,7 @@ func TestManualWaitCountsAsFinished(t *testing.T) {
 	for _, c := range []struct {
 		reason   any
 		finished bool
-	}{{nil, false}, {"fork", false}, {"manual", true}} {
+	}{{nil, false}, {"fork", false}, {"manual", true}, {"approval", true}} {
 		pool.Exec(ctx, "UPDATE runs SET waiting_reason = $2 WHERE id = $1", run.ID, c.reason)
 		unfinished, err := store.HasUnfinishedCIRun(ctx, pool, p.ID, main)
 		if err != nil {
@@ -395,25 +395,27 @@ func TestTickRunIDs(t *testing.T) {
 	pool := storetest.New(t)
 	p := runPipeline(t, pool)
 	ids := map[string]int64{}
-	for _, name := range []string{"queued", "manual", "fork", "staleDone", "done", "running"} {
+	for _, name := range []string{"queued", "manual", "fork", "staleDone", "done", "running", "approval"} {
 		r, err := createRun(t, pool, store.NewRun{PipelineID: p.ID, Reason: "Manual", SourceBranch: "refs/heads/main"})
 		if err != nil {
 			t.Fatal(err)
 		}
 		ids[name] = r.ID
 	}
-	pool.Exec(ctx, "UPDATE runs SET status = 'running' WHERE id = ANY($1)", []int64{ids["manual"], ids["running"]})
+	pool.Exec(ctx, "UPDATE runs SET status = 'running' WHERE id = ANY($1)", []int64{ids["manual"], ids["running"], ids["approval"]})
+	pool.Exec(ctx, "UPDATE runs SET waiting_reason = 'approval' WHERE id = $1", ids["approval"])
 	pool.Exec(ctx, "UPDATE runs SET waiting_reason = 'manual' WHERE id = $1", ids["manual"])
 	pool.Exec(ctx, "UPDATE runs SET waiting_reason = 'fork' WHERE id = $1", ids["fork"])
 	pool.Exec(ctx, "UPDATE runs SET status = 'completed', result = 'Succeeded' WHERE id = ANY($1)", []int64{ids["staleDone"], ids["done"]})
 	pool.Exec(ctx, "UPDATE runs SET status_stale = true WHERE id = $1", ids["staleDone"])
 
 	tick, err := store.TickRunIDs(ctx, pool)
-	if want := []int64{ids["queued"], ids["staleDone"], ids["running"]}; err != nil || !slices.Equal(tick, want) {
+	if want := []int64{ids["queued"], ids["staleDone"], ids["running"], ids["approval"]}; err != nil || !slices.Equal(tick, want) {
 		t.Fatalf("tick %v, %v; want %v", tick, err, want)
 	}
 	all, err := store.ActiveRunIDs(ctx, pool)
-	if want := []int64{ids["queued"], ids["manual"], ids["fork"], ids["staleDone"], ids["running"]}; err != nil || !slices.Equal(all, want) {
+	if want := []int64{ids["queued"], ids["manual"], ids["fork"], ids["staleDone"], ids["running"], ids["approval"]}; err != nil ||
+		!slices.Equal(all, want) {
 		t.Fatalf("active %v, %v; want %v", all, err, want)
 	}
 }

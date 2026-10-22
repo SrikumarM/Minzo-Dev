@@ -1,6 +1,6 @@
 # Runbook: approve a production release
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: the approval, its rules and the lock are implemented in milestone M10. The SPA steps (the **Approvals** inbox, cards and buttons) need the screens of M14; until then find the approval with `GET /api/approvals?status=pending` and use the API calls below.
 
 Use this runbook when a run waits in **Pending Approval** for the production environment. It lists what to check before you click **Approve & Release**, how to reject, and what to do after.
 
@@ -14,8 +14,8 @@ Background: [../environments-and-approvals.md](../environments-and-approvals.md)
 ## Prerequisites and access
 
 - The `releases.approve` permission: Release Manager or Admin, globally or in this project.
-- Your role or user is listed in the check's `approverRoles` or `approverUsers`.
-- You did **not** queue this run yourself, unless the check sets `allowRequester: true`.
+- Your role in this project (your project role, else your global role) is listed in the check's `approverRoles`, or your username in `approverUsers`.
+- You did **not** queue this run, or ask for this redeploy, yourself, unless the check sets `allowRequester: true`. A run started by a push or another trigger has no requester, so the server cannot refuse you there: do not approve the release of your own push.
 - Access to the change record that the check's instructions ask for (for example the CAB ticket).
 
 ## Steps
@@ -46,9 +46,9 @@ Background: [../environments-and-approvals.md](../environments-and-approvals.md)
 
 4. **More approvals.** If the card shows "1 of 2 approvals", ask the next approver.
 
-5. **Watch the start.** The stage leaves "Pending Approval". It may wait for the environment lock, then it runs. Follow the first batch in the dispatch grid.
+5. **Watch the start.** Within about 2 s the stage leaves "Pending Approval". It may wait for the environment lock (`waitingReason: lock`, git status `Waiting for lock: production`), then it runs. Follow the first batch in the dispatch grid.
 
-6. **Or reject.** If anything is wrong, click **Reject** with the reason. The stage fails and so does the run; the requester must queue a new run.
+6. **Or reject.** If anything is wrong, click **Reject** with the reason; a reject without a comment is refused. The stage fails and so does the run; the requester must queue a new run.
 
    ```bash
    curl -sS -X POST https://ci.example.internal/api/approvals/512/reject \
@@ -66,7 +66,7 @@ Background: [../environments-and-approvals.md](../environments-and-approvals.md)
 
 ## Rollback
 
-- **Before deployment starts** (the stage waits for the lock): cancel the run. This needs `runs.cancel`.
+- **Before deployment starts** (the stage waits for the lock): cancel the run. This needs `runs.cancel`. A lock wait has no timeout of its own: it ends when the holding run's stage finishes or that run is canceled. A holding run whose job still waits in the queue for an agent keeps the lock until it is canceled ([TD-48](../tech-debt.md#register)), so cancel the run that holds the stage.
 
   ```bash
   curl -sS -X POST https://ci.example.internal/api/runs/1234/cancel \
@@ -82,7 +82,7 @@ Background: [../environments-and-approvals.md](../environments-and-approvals.md)
 | Situation | Escalate to |
 |---|---|
 | `403 forbidden`: you are not an approver for this environment | Another listed approver. Admins manage approver lists |
-| `409 conflict`: you requested this run | Another approver |
+| `409 conflict`: you requested this run, you already decided, or the approval is no longer pending | Another approver; check the approval's `status` |
 | The approval is close to expiry and no approver is available | Release Manager on duty, or an Admin. After expiry the stage is skipped and a new run or a redeploy is needed |
 | You suspect an approval was given without authority | Security team; start from the audit log |
 | Contacts | TBD |

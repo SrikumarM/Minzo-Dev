@@ -36,7 +36,7 @@ const (
 	opWait          op = "wait"          // set the run's waiting reason
 	opStartRun      op = "startRun"      // rows for every stage and instance, run running
 	opWaitStage     op = "waitStage"     // a manual stage waits for a user
-	opStartStage    op = "startStage"    // through the check step, then running
+	opStartStage    op = "startStage"    // through the stage gate, then running
 	opSkipStage     op = "skipStage"     // the stage and its instances Skipped
 	opFailStage     op = "failStage"     // its condition failed to evaluate: msg
 	opCompleteStage op = "completeStage" // every instance is final: result
@@ -116,8 +116,9 @@ func decideQueued(s *snapshot) []action {
 }
 
 // decideStage moves stage st on (R2, R43): a pending stage whose dependencies are final is
-// skipped, waits for a user, or starts by its condition; a waiting one starts once a user started
-// it; a running one moves its instances on.
+// skipped, waits for a user, or starts by its condition; a waiting one goes back to the stage gate
+// once a user started it, or on every pass while it waits for an approval or a lock (KTD2); a
+// running one moves its instances on.
 func (s *snapshot) decideStage(st *store.RunStage) []action {
 	ps := s.planStage(st.Name)
 	manual := ps.Trigger == "manual" && st.StartedByUserID == nil
@@ -143,7 +144,7 @@ func (s *snapshot) decideStage(st *store.RunStage) []action {
 		if s.canceled() {
 			return []action{{op: opSkipStage, stage: st.Name}}
 		}
-		if st.StartedByUserID != nil {
+		if st.StartedByUserID != nil || st.WaitingReason == "approval" || st.WaitingReason == "lock" {
 			return []action{{op: opStartStage, stage: st.Name}}
 		}
 	case "running":
@@ -203,12 +204,21 @@ func (s *snapshot) decideJobs(st *store.RunStage, ps *plan.Stage) []action {
 	return acts
 }
 
-// waitingReason is manual when the run's only unfinished work is waiting manual stages and the
-// stages after them (R43, AS1), else "".
+// waitingReason is approval when the run's only unfinished work is stages that wait for an
+// approval or a user and the stages after them, with at least one approval among them (R39);
+// manual when they all wait for a user (R43, AS1); else "". A stage that waits for a lock keeps
+// the run on the tick (KTD2).
+// shortcut: a ManualApproval@1 step is not a stage wait, so its run holds a batched CI run or a
+// schedule until the step ends; give server steps a waiting reason when that blocks teams (TD-63).
 func (s *snapshot) waitingReason() string {
 	blocked := map[string]bool{}
+	reason := "manual"
 	for _, st := range s.stages {
-		if st.Status == "waiting" && st.StartedByUserID == nil && !s.canceled() {
+		switch {
+		case st.Status != "waiting" || s.canceled() || st.WaitingReason == "lock":
+		case st.WaitingReason == "approval":
+			blocked[st.Name], reason = true, "approval"
+		case st.StartedByUserID == nil:
 			blocked[st.Name] = true
 		}
 	}
@@ -231,7 +241,7 @@ func (s *snapshot) waitingReason() string {
 	}
 	// shortcut: a waiting manual stage holds its run open, let the run end and the stage start
 	// later once stage re-runs exist (TD-50).
-	return "manual"
+	return reason
 }
 
 // nothingDeployed reports whether s is a redeploy run in which no deployment job instance ran:
@@ -428,10 +438,6 @@ var kinds = map[string]kind{
 	"deployment": {start: startDeployment, advance: advanceDeployment},
 }
 
-// checkStage is the stage gate that M10 fills with environment checks, approvals and the
-// exclusive lock. No environment has checks in M7, so every stage passes.
-func checkStage(context.Context, *runCtx, *store.RunStage) (bool, error) { return true, nil }
-
 // apply writes acts.
 func (rc *runCtx) apply(ctx context.Context, acts []action) error {
 	for _, a := range acts {
@@ -457,7 +463,8 @@ func (rc *runCtx) do(ctx context.Context, a action) error {
 		if err := store.SetRunWaiting(ctx, tx, id, a.reason); err != nil {
 			return err
 		}
-		if a.reason == "manual" && rc.run.WaitingReason != "manual" {
+		person := func(r string) bool { return r == "manual" || r == "approval" }
+		if person(a.reason) && !person(rc.run.WaitingReason) { // a batch or schedule behind the run moves on (KTD7)
 			_, err := store.QueueEvent(ctx, tx, store.NewEvent{Kind: "run_waiting", RunID: id})
 			return err
 		}
@@ -476,18 +483,13 @@ func (rc *runCtx) do(ctx context.Context, a action) error {
 		st.Status, st.WaitingReason = "waiting", "manual"
 		return store.SetStage(ctx, tx, st)
 	case opStartStage:
-		st := *rc.stageByName(a.stage)
-		if ok, err := checkStage(ctx, rc, &st); err != nil || !ok {
-			return err
-		}
-		st.Status, st.WaitingReason, st.StartedAt = "running", "", &rc.now
-		return store.SetStage(ctx, tx, st)
+		return rc.gate(ctx, *rc.stageByName(a.stage))
 	case opSkipStage:
-		return rc.completeStage(ctx, a.stage, protocol.Skipped)
+		return rc.completeStage(ctx, a.stage, protocol.Skipped, protocol.Skipped)
 	case opFailStage:
-		return rc.completeStage(ctx, a.stage, protocol.Failed, protocol.Issue{Type: "error", Message: a.msg})
+		return rc.completeStage(ctx, a.stage, protocol.Failed, protocol.Failed, protocol.Issue{Type: "error", Message: a.msg})
 	case opCompleteStage:
-		return rc.completeStage(ctx, a.stage, a.result)
+		return rc.completeStage(ctx, a.stage, a.result, a.result)
 	case opSkipJob:
 		return rc.complete(ctx, rc.instance(a.job), protocol.Skipped)
 	case opFailJob:
@@ -532,17 +534,22 @@ func (rc *runCtx) createStages(ctx context.Context) (map[string]int64, error) {
 	return ids, err
 }
 
-// completeStage completes stage name and its unfinished instances with result: a skipped parent
-// skips its children; a stage whose condition failed fails them with issue.
-func (rc *runCtx) completeStage(ctx context.Context, name, result string, issues ...protocol.Issue) error {
+// completeStage completes stage name with result and its unfinished instances with jobResult and
+// issues (KTD3): a skipped parent skips its children; a stage whose condition failed fails them; a
+// stage stopped at the gate skips them with the check's issue. It releases the stage's pending
+// approvals and locks (KTD6).
+func (rc *runCtx) completeStage(ctx context.Context, name, result, jobResult string, issues ...protocol.Issue) error {
 	st := *rc.stageByName(name)
 	for _, j := range rc.jobs {
 		if j.StageID == st.ID && j.Status != "completed" {
-			if err := rc.complete(ctx, rc.instance(j.ID), result, issues...); err != nil {
+			if err := rc.complete(ctx, rc.instance(j.ID), jobResult, issues...); err != nil {
 				return err
 			}
 		}
 	}
-	st.Status, st.WaitingReason, st.Result, st.FinishedAt = "completed", "", &result, &rc.now
+	if err := store.Release(ctx, rc.tx, rc.run.ID, st.ID); err != nil {
+		return err
+	}
+	st.Status, st.WaitingReason, st.WaitingEnvironmentID, st.Result, st.FinishedAt = "completed", "", nil, &result, &rc.now
 	return store.SetStage(ctx, rc.tx, st)
 }

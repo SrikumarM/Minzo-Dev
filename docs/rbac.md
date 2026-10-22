@@ -1,6 +1,6 @@
 # Access control (RBAC)
 
-> Status: implemented in milestone M4, with the pool, agent, registration token and environment routes added in M5, the connection, pipeline, manual queue and run routes in M6, the run cancel, authorize, stage start and timeline routes in M7, the dispatch logs route in M8, and the run redeploy route in M9. The approval rules (M10) and the permissions of objects that later milestones add are not implemented yet.
+> Status: implemented in milestone M4, with the pool, agent, registration token and environment routes added in M5, the connection, pipeline, manual queue and run routes in M6, the run cancel, authorize, stage start and timeline routes in M7, the dispatch logs route in M8, the run redeploy route in M9, and the approvals and environment checks routes with the approval rules in M10. The permissions of objects that later milestones add are not implemented yet.
 
 This document describes the four roles, the permission matrix, project-scoped roles, authentication (passwords, sessions, API tokens) and the audit log.
 
@@ -68,7 +68,7 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `POST /api/runs/{id}/cancel` | `runs.cancel`, in the run's project |
 | `POST /api/runs/{id}/authorize`, `POST /api/runs/{id}/stages/{name}/start` | `runs.queue`, in the run's project |
 | `POST /api/runs/{id}/redeploy` | `runs.redeploy`, in the run's project |
-| `POST /api/approvals/{id}/approve`, `…/reject` | `releases.approve` + approval rules |
+| `POST /api/approvals/{id}/approve`, `…/reject` | `*.read`, in the run's project, then the approval rules below in the handler |
 | `POST /api/environments`, `POST …/{id}/checks`, `PATCH` and `DELETE …/{id}/resources/{resourceId}` | `environments.manage`, in the environment's project |
 | `POST /api/pools` | `pools.manage` |
 | `PATCH /api/agents/{id}`, `DELETE /api/agents/{id}` | `agents.manage` |
@@ -118,12 +118,12 @@ Environments belong to a project, so their routes are judged in the environment'
 
   A database error at any gate gives `500 internal`, never a pass.
 - A route under `/api/projects/{p}/` is judged in project `{p}`. A route keyed by an object id (for example `/api/runs/{id}`) first checks that the caller holds the permission globally or in some project; the handler then checks the object's own project. The environment routes work this way since M5, the connection routes and `GET /api/runs/{id}` since M6, and the other `/api/runs/{id}…` routes since M7: a caller who cannot read the object's project gets `404 not_found`, as if it did not exist, and one who can read it but lacks the permission gets `403 forbidden`. The pipeline routes (`/api/projects/{p}/pipelines…`) are judged in project `{p}`.
-- Approvals add three rules on top of `releases.approve`:
-  1. the user is in the check's `approverRoles` or `approverUsers`
-  2. the user is not the run's requester, unless `allowRequester` is set
-  3. one decision per user per approval
+- The approve and reject routes are gated at `*.read` in the run's project, so a listed user without `releases.approve` can answer a `ManualApproval@1` step. The handler applies the rules of the approval's kind, after a `409` for an approval that is no longer pending, is past its expiry, or whose run was asked to cancel:
+  - environment approval: `releases.approve` in the run's project (`403` without it); the user's effective role in that project (their project role, else their global role) in the check's `approverRoles`, or their username in `approverUsers` (`403`); not the run's requester, unless `allowRequester` is set (`409`)
+  - `ManualApproval@1` approval: `releases.approve` in the run's project, or the username in `approvers` (`403`); not the run's requester when `allowApproversToApproveTheirOwnRuns` is `false` (`409`)
+  - one decision per user per approval (`409`)
 
-  See [environments-and-approvals.md](environments-and-approvals.md#5-who-can-approve).
+  See [environments-and-approvals.md](environments-and-approvals.md#5-who-can-approve) and [tasks/ManualApproval.md](tasks/ManualApproval.md).
 - Every mutation refused with `403` or `409` by a signed-in caller writes one `access.denied` row, in its own transaction. Refused reads, `401` and `429` write none.
 - The agent API (`/api/agent/v1`) does not use RBAC. It has its own route table and gate, which read only the `Authorization` header: the agent secret (`cas_…`), plus the job token (`X-Job-Token`) on job-scoped calls. Cookies are ignored and no CSRF header is needed. An API token gets `401` there, and the user API gives `401` to an agent secret. See [api/agent-protocol.md](api/agent-protocol.md#authentication).
 - The webhook endpoint (`/api/hooks/{connectionId}`) has no session and sits outside both route tables. It is verified with the connection's webhook secret. See [security.md](security.md#webhook-verification).
@@ -239,7 +239,7 @@ Example:
 
 A success row commits in the same transaction as the action it records, so there is never a row for an action that did not happen.
 
-Events. The auth, user, role, API token, project and denial events are written since milestone M4. The pool, agent, registration token and environment events, except `environment.checks.update`, are written since M5. The connection events, `pipeline.create` and `run.queue` are written since M6, and `run.cancel`, `run.authorize` and `run.stage.start` since M7. Later milestones write the events of their areas.
+Events. The auth, user, role, API token, project and denial events are written since milestone M4. The pool, agent, registration token and environment events, except `environment.checks.update`, are written since M5. The connection events, `pipeline.create` and `run.queue` are written since M6, `run.cancel`, `run.authorize` and `run.stage.start` since M7, `run.redeploy` since M9, and `environment.checks.update`, `approval.approve`, `approval.reject` and `approval.expire` since M10. Later milestones write the events of their areas.
 
 | Area | Events |
 |---|---|
@@ -264,7 +264,7 @@ Events. The auth, user, role, API token, project and denial events are written s
 
 `GET /api/audit` lists the log newest first, filtered by actor, action, target and time range ([api/rest.md](api/rest.md#audit-log)). It needs `*.read` in a global role.
 
-`connection.create` and `connection.update` record the fields the request set; `connection.create` also records the name, kind and URL. A changed `auth` or `webhookSecret`, cleared ones included, shows as `"***"`, so a secret change is visible without its value. `pipeline.create` records the names of the pipeline-settings variables, not their values. `run.queue` records the project, pipeline, run number, build number, branch and commit; only manual runs write it, because triggered runs have no actor. `run.cancel` and `run.authorize` record the project, pipeline and run number, and `run.stage.start` also the stage. `run.redeploy` records the project, pipeline, the new run's number and build number, and `redeployOfRunId`, the source run; its target is the new run. A repeated cancel writes no row, and neither does a `pr.autoCancel` cancel, which has no actor.
+`connection.create` and `connection.update` record the fields the request set; `connection.create` also records the name, kind and URL. A changed `auth` or `webhookSecret`, cleared ones included, shows as `"***"`, so a secret change is visible without its value. `pipeline.create` records the names of the pipeline-settings variables, not their values. `run.queue` records the project, pipeline, run number, build number, branch and commit; only manual runs write it, because triggered runs have no actor. `run.cancel` and `run.authorize` record the project, pipeline and run number, and `run.stage.start` also the stage. `run.redeploy` records the project, pipeline, the new run's number and build number, and `redeployOfRunId`, the source run; its target is the new run. A repeated cancel writes no row, and neither does a `pr.autoCancel` cancel or a `runLatest` cancel, which have no actor. `environment.checks.update` records the project, the environment and the old and new lists. `approval.approve` and `approval.reject` record the run, project, pipeline, stage, the environment (or the job of a `ManualApproval@1` approval), the decision and the comment; the target is the approval. `approval.expire` has no actor.
 
 Git host settings use the existing events ([git-hosts.md](git-hosts.md#2-trigger-modes)). A change to a connection's `triggerMode`, `pollIntervalSeconds` or `reportStatus` is recorded as `connection.update`. A change to a pipeline's `statusName` is recorded as `pipeline.update`. No new permission covers them: connection fields need `connections.manage`, and `statusName` needs `pipelines.manage`.
 

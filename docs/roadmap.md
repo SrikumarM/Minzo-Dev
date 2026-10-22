@@ -173,7 +173,8 @@ Done. What shipped:
 9. `runs.Finished` is called in the transaction that sets a run's final status.
 10. The fork policy: a run from a fork waits until a user with `runs.queue` authorizes it
     (`POST /api/runs/{id}/authorize`), and its jobs get no secrets or connections. Its deployment
-    jobs, and jobs whose pool holds an environment's agent, fail until M10 adds environment checks.
+    jobs, and jobs whose pool holds an environment's agent, failed; M10 replaced this rule with
+    the environment checks.
 11. The connection used as a step input is checked again when the job starts.
 12. Pipeline triggers with a `stages` filter fire when every listed stage succeeded, checked when
     the upstream run finishes ([TD-51](tech-debt.md#register)). Pull request runs fire no
@@ -284,21 +285,52 @@ pinned template commit after the template branch moved. It uses the SeaweedFS te
 
 ### M10: Environment checks and approvals
 
-1. `branch_control`, `required_template`, `approval`, `exclusive_lock`, in the stage gate the
-   M7 scheduler passes every stage through; `lockBehavior` with the lock.
-2. Approvals API and expiry.
-3. `ManualApproval@1` in `pool: server` jobs, with the approvals inbox and its response API
-   (moved from M7).
-4. Deployments of runs from forks: replace the M7 rule that fails a fork run's deployment jobs,
-   and its jobs on an environment's agents, with the environment checks. Check at claim time too,
-   so an agent that joins an environment after the job started cannot take a fork run's job
-   ([TD-53](tech-debt.md#register)).
-5. The status descriptions `Waiting for approval`, `Waiting for lock` and `Approval expired`
-   ([git-hosts.md](git-hosts.md#51-what-is-reported)).
+Done. What shipped:
+
+1. `0007_checks.sql` and the checks routes: `GET` and `POST /api/environments/{id}/checks`
+   replace an environment's whole list, validated by `internal/server/checks` (one check per
+   kind, approval defaults, approvers by username) and audited as `environment.checks.update`
+   ([ADR 0018](adr/0018-environment-checks-approvals-and-locks.md)).
+2. The stage gate in the scheduler's reconcile: `branch_control`, `required_template`, `approval`
+   and `exclusive_lock`, for every environment a stage deploys to, in stored order. A failed check
+   fails the stage and the run, with the reason on the stage's jobs. A waiting stage keeps the
+   status `waiting` with the reason `approval` or `lock`; a run whose only work waits for a person
+   has `waitingReason: approval`. `lockBehavior` takes effect with the lock: `runLatest` cancels
+   older waiting runs of the same pipeline only.
+3. The approvals API: `GET /api/approvals` and `POST /api/approvals/{id}/approve` and `…/reject`,
+   with `kind`, `project` and the `canceled` status. The routes are gated at `*.read`; the handler
+   applies `releases.approve`, the approver lists, the self-approval rule and one decision per
+   user. Approvals expire in the leader's reconcile, audited as `approval.expire`. A trigger-started
+   run has no requester ([TD-59](tech-debt.md#register)).
+4. `ManualApproval@1` in `pool: server` jobs, on the same approval records and routes, with
+   `onTimeout` and the self-approval input ([tasks/ManualApproval.md](tasks/ManualApproval.md)).
+5. Runs from forks deploy through the environment checks. The claim offers a fork run's dispatch
+   only to an agent that is a resource of no environment other than those its stage deploys to,
+   so an agent that joins an environment after the job started cannot take it
+   ([TD-53](tech-debt.md#register) resolved; [TD-62](tech-debt.md#register) added).
+6. The git status descriptions `Waiting for approval: <environment>`,
+   `Waiting for lock: <environment>` and `Approval expired`
+   ([git-hosts.md](git-hosts.md#51-what-is-reported)), and the job instance `issues` in the
+   timeline.
+7. Approval and lock waits move on the scheduler's 2 s tick ([TD-60](tech-debt.md#register)); a
+   stage that needs several locks queues on one at a time ([TD-61](tech-debt.md#register)).
+8. Deferred: the `checks` count on `GET /api/environments` and the inbox screens move to the web
+   UI (M14).
 
 **Accept when:** end-to-end shows that a Developer's approve gets 403, self-approval is refused,
 a Release Manager's approve releases the stage, and a feature branch is blocked by branch
 control. Reference: [environments-and-approvals.md](environments-and-approvals.md).
+
+How it is met: `TestApprovalAcceptance` (`internal/server/cli/approvals_e2e_test.go`) runs
+`serve` and an agent, with `production` given a `branch_control` check on `refs/heads/main` and
+an approval for `release_manager` through the API. Release Manager `rm.lee` queues a run of
+`main` by hand; the stage waits for approval and the run's `waitingReason` is `approval`.
+Developer `dev.tan`'s approve gets `403`, `rm.lee`'s own approve gets `409` with the
+self-approval message, and Release Manager `rm.ong`'s approve releases the stage: the deployment
+runs on the agent and the run succeeds. A run of `feature/x` fails at branch control, with the
+issue on its deployment job, no dispatch and no approval. Store, API and scheduler tests cover the
+other rules against the `pipelines-testdb` container, a leader change while a stage waits
+included.
 
 ### M11: Secrets, library, secure files
 

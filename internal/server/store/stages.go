@@ -12,24 +12,25 @@ import (
 
 // RunStage is the scheduler's row of one stage of a run.
 type RunStage struct {
-	ID              int64
-	RunID           int64
-	Name            string
-	Position        int    // the stage's place in the Plan, from 0
-	Status          string // pending, waiting, running or completed
-	WaitingReason   string // "": none; manual
-	Result          *string
-	StartedByUserID *int64 // the user who started a manual stage
-	StartedAt       *time.Time
-	FinishedAt      *time.Time
+	ID                   int64
+	RunID                int64
+	Name                 string
+	Position             int    // the stage's place in the Plan, from 0
+	Status               string // pending, waiting, running or completed
+	WaitingReason        string // "": none; manual, approval or lock
+	WaitingEnvironmentID *int64 // the environment a stage that waits for an approval or a lock waits on
+	Result               *string
+	StartedByUserID      *int64 // the user who started a manual stage
+	StartedAt            *time.Time
+	FinishedAt           *time.Time
 }
 
-const stageCols = `id, run_id, name, position, status, coalesce(waiting_reason, ''), result, started_by_user_id, started_at,
-	finished_at`
+const stageCols = `id, run_id, name, position, status, coalesce(waiting_reason, ''), waiting_environment_id, result,
+	started_by_user_id, started_at, finished_at`
 
 func scanStage(row pgx.Row) (RunStage, error) {
 	var s RunStage
-	err := row.Scan(&s.ID, &s.RunID, &s.Name, &s.Position, &s.Status, &s.WaitingReason, &s.Result, &s.StartedByUserID,
+	err := row.Scan(&s.ID, &s.RunID, &s.Name, &s.Position, &s.Status, &s.WaitingReason, &s.WaitingEnvironmentID, &s.Result, &s.StartedByUserID,
 		&s.StartedAt, &s.FinishedAt)
 	return s, err
 }
@@ -51,19 +52,21 @@ func StagesOfRun(ctx context.Context, db DB, run int64) ([]RunStage, error) {
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (RunStage, error) { return scanStage(row) })
 }
 
-// SetStage writes the status, waiting reason, result and times of stage s.ID. ErrNotFound: no
-// such stage.
+// SetStage writes the status, waiting reason and environment, result and times of stage s.ID.
+// ErrNotFound: no such stage.
 func SetStage(ctx context.Context, db DB, s RunStage) error {
 	return affected(db.Exec(ctx, `UPDATE run_stages SET status = $2, waiting_reason = nullif($3, ''), result = $4,
-		started_at = $5, finished_at = $6 WHERE id = $1`, s.ID, s.Status, s.WaitingReason, s.Result, s.StartedAt, s.FinishedAt))
+		started_at = $5, finished_at = $6, waiting_environment_id = $7 WHERE id = $1`, s.ID, s.Status, s.WaitingReason, s.Result,
+		s.StartedAt, s.FinishedAt, s.WaitingEnvironmentID))
 }
 
-// StartManualStage records that user started the waiting stage name of run, which wakes the
-// scheduler, and returns the stage. ErrNotFound: the run has no such stage. ErrConflict: the stage
-// is not waiting, or someone already started it.
+// StartManualStage records that user started the stage name of run that waits for a user, which
+// wakes the scheduler, and returns the stage. ErrNotFound: the run has no such stage. ErrConflict:
+// the stage does not wait for a user (KTD13), or someone already started it.
 func StartManualStage(ctx context.Context, db DB, run int64, name string, user int64) (RunStage, error) {
 	s, err := scanStage(db.QueryRow(ctx, `UPDATE run_stages SET started_by_user_id = $3
-		WHERE run_id = $1 AND name = $2 AND status = 'waiting' AND started_by_user_id IS NULL
+		WHERE run_id = $1 AND name = $2 AND status = 'waiting' AND waiting_reason = 'manual'
+			AND started_by_user_id IS NULL
 		RETURNING `+stageCols, run, name, user))
 	if err = one(err); !errors.Is(err, ErrNotFound) {
 		return s, err

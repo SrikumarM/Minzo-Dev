@@ -193,11 +193,11 @@ type ScheduleState struct {
 
 // ScheduleStateOf returns the state of schedule key of pipeline id on branch, or the zero
 // ScheduleState when the schedule never ran there. A last run whose only unfinished work is a
-// manual stage counts as finished (AS1).
+// manual stage or an approval counts as finished (AS1, KTD7).
 func ScheduleStateOf(ctx context.Context, db DB, id int64, key, branch string) (ScheduleState, error) {
 	var s ScheduleState
 	err := db.QueryRow(ctx, `SELECT s.last_sha, s.last_run_id,
-			r.status = 'completed' OR r.waiting_reason IS NOT DISTINCT FROM 'manual' FROM schedule_state s
+			r.status = 'completed' OR coalesce(r.waiting_reason IN ('manual', 'approval'), false) FROM schedule_state s
 		JOIN runs r ON r.id = s.last_run_id WHERE s.pipeline_id = $1 AND s.schedule_key = $2 AND s.branch = $3`,
 		id, key, branch).Scan(&s.LastSHA, &s.LastRunID, &s.LastRunFinished)
 	if errors.Is(err, pgx.ErrNoRows) {

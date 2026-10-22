@@ -183,6 +183,8 @@ func (s *Server) table() []route {
 		r("DELETE", "/api/agents/{id}", rbac.AgentsManage, s.deleteAgent),
 		project(r("GET", "/api/environments", rbac.Read, s.environments)),
 		project(r("POST", "/api/environments", rbac.EnvironmentsManage, s.createEnvironment)),
+		project(r("GET", "/api/environments/{id}/checks", rbac.Read, s.checks)),
+		project(r("POST", "/api/environments/{id}/checks", rbac.EnvironmentsManage, s.replaceChecks)),
 		project(r("GET", "/api/environments/{id}/resources", rbac.Read, s.resources)),
 		project(r("PATCH", "/api/environments/{id}/resources/{resourceId}", rbac.EnvironmentsManage, s.updateResource)),
 		project(r("DELETE", "/api/environments/{id}/resources/{resourceId}", rbac.EnvironmentsManage, s.deleteResource)),
@@ -200,6 +202,11 @@ func (s *Server) table() []route {
 		project(r("POST", "/api/runs/{id}/authorize", rbac.RunsQueue, s.authorizeRun)),
 		project(r("POST", "/api/runs/{id}/stages/{name}/start", rbac.RunsQueue, s.startStage)),
 		project(r("GET", "/api/dispatches/{id}/logs", rbac.Read, s.dispatchLogs)),
+		// approve and reject apply their per-kind rules in the handler: a ManualApproval@1 approver
+		// needs no releases.approve (KTD8).
+		project(r("GET", "/api/approvals", rbac.Read, s.approvals)),
+		project(r("POST", "/api/approvals/{id}/approve", rbac.Read, s.approve)),
+		project(r("POST", "/api/approvals/{id}/reject", rbac.Read, s.reject)),
 	}
 }
 

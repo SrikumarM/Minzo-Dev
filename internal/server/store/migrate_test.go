@@ -4,6 +4,7 @@ package store_test
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -42,7 +43,8 @@ func TestMigrateEmptyThenAgain(t *testing.T) {
 		"connections", "repositories", "pipelines", "pipeline_rules", "repo_poll_state", "repo_refs", "trigger_events",
 		"webhook_deliveries", "runs", "run_name_counters", "schedule_state",
 		"run_stages", "run_jobs", "pipeline_counters", "run_counter_values", "git_status_outbox", "pull_neutral_passes",
-		"timeline", "log_lines", "run_variables"} {
+		"timeline", "log_lines", "run_variables", "artifacts", "object_deletions",
+		"environment_checks", "approvals", "approval_decisions", "environment_locks"} {
 		var ok bool
 		if err := pool.QueryRow(ctx, "SELECT to_regclass($1) IS NOT NULL", table).Scan(&ok); err != nil || !ok {
 			t.Errorf("table %s missing (%v)", table, err)
@@ -137,6 +139,78 @@ func TestMigrateBadFiles(t *testing.T) {
 		// The files are checked before the database is touched, so no pool is needed.
 		if _, err := store.Migrate(context.Background(), nil, files); err == nil {
 			t.Errorf("%s: no error", name)
+		}
+	}
+}
+
+// TestMigrateChecks covers U1: migration 0007 restricts the queued dispatches of fork runs that
+// M7 created, and a stage names an environment exactly when it waits for an approval or a lock.
+func TestMigrateChecks(t *testing.T) {
+	pool := emptyPool(t)
+	upTo6 := fstest.MapFS{}
+	for _, name := range mustList(t) {
+		if name < "0007" {
+			b, err := migrations.FS.ReadFile(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			upTo6[name] = &fstest.MapFile{Data: b}
+		}
+	}
+	if _, err := store.Migrate(ctx, pool, upTo6); err != nil {
+		t.Fatal(err)
+	}
+	pl := runPipeline(t, pool)
+	p, err := store.CreatePool(ctx, pool, "linux", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dispatch := func(pr any, status string) int64 {
+		t.Helper()
+		r, err := createRun(t, pool, store.NewRun{PipelineID: pl.ID, Reason: "PullRequest", SourceBranch: "refs/pull/7/head", PullRequest: pr})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var id int64
+		if err := pool.QueryRow(ctx, "INSERT INTO dispatches (pool_id, run_id, status) VALUES ($1, $2, $3) RETURNING id",
+			p.ID, r.ID, status).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	fork := map[string]any{"number": 7, "isFork": true}
+	queuedFork, runningFork, queuedOwn := dispatch(fork, "queued"), dispatch(fork, "running"), dispatch(map[string]any{"number": 8}, "queued")
+	if applied, err := store.Migrate(ctx, pool, migrations.FS); err != nil || len(applied) != len(mustList(t))-len(upTo6) {
+		t.Fatalf("applied %v, %v", applied, err)
+	}
+	for id, want := range map[int64]string{queuedFork: "{}", runningFork: "", queuedOwn: ""} {
+		var got *string
+		if err := pool.QueryRow(ctx, "SELECT fork_environments::text FROM dispatches WHERE id = $1", id).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if (got == nil) != (want == "") || got != nil && *got != want {
+			t.Errorf("dispatch %d: fork_environments %v, want %q", id, got, want)
+		}
+	}
+
+	env, err := store.CreateEnvironment(ctx, pool, "platform", "production")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var run int64
+	pool.QueryRow(ctx, "SELECT run_id FROM dispatches WHERE id = $1", queuedOwn).Scan(&run)
+	for i, c := range []struct {
+		reason string
+		env    *int64
+		ok     bool
+	}{
+		{"", nil, true}, {"manual", nil, true}, {"approval", &env.ID, true}, {"lock", &env.ID, true},
+		{"lock", nil, false}, {"approval", nil, false}, {"manual", &env.ID, false}, {"", &env.ID, false},
+	} {
+		_, err := pool.Exec(ctx, `INSERT INTO run_stages (run_id, name, position, status, waiting_reason, waiting_environment_id)
+			VALUES ($1, $2, $3, 'waiting', nullif($4, ''), $5)`, run, fmt.Sprint("S", i), i, c.reason, c.env)
+		if (err == nil) != c.ok {
+			t.Errorf("stage waiting for %q on %v: err %v, want ok %v", c.reason, c.env, err, c.ok)
 		}
 	}
 }

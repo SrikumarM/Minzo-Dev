@@ -67,16 +67,17 @@ platform implements that language independently under its own vendor-neutral nam
 
 ## 5-minute quick start (target UX)
 
-> **This is the intended flow once the UI screens (M14) are implemented.** Today, after M9, the
+> **This is the intended flow once the UI screens (M14) are implemented.** Today, after M10, the
 > server, `bootstrap-admin`, registration tokens (through the API) and agent registration work.
 > Connections and pipelines can be created through the API, and webhooks, polling, schedules,
 > pipeline triggers and the manual queue create runs with pinned commits
 > ([docs/git-hosts.md](docs/git-hosts.md)). The scheduler carries each run through its stages,
-> jobs and rolling deployments, runs `Wait@1` server jobs, and reports the run's status to the
-> git host. Agents run the jobs: checkout and the script tasks (`CommandLine@1`, `BashScript@1`,
+> jobs and rolling deployments, runs `Wait@1` and `ManualApproval@1` server jobs, and reports the
+> run's status to the git host. Environment checks (branch control, required template, approval,
+> exclusive lock) gate each deployment stage, and approvals are decided through the API. Agents run the jobs: checkout and the script tasks (`CommandLine@1`, `BashScript@1`,
 > `PowerShellScript@1`, `PythonRun@1`), with logs, step records and output variables read through
 > the API. Jobs publish and download artifacts (`ArtifactPublish@1`, `ArtifactDownload@1`), and
-> `POST /api/runs/{id}/redeploy` deploys an older run's artifacts again. The other tasks (M10–M12)
+> `POST /api/runs/{id}/redeploy` deploys an older run's artifacts again. The other tasks (M11–M12)
 > and the UI screens (M14) do not exist yet.
 
 **1. Start the server stack** (PostgreSQL, S3-compatible storage, `ci-server`):

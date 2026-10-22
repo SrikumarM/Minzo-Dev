@@ -31,7 +31,7 @@ type runJSON struct {
 	RedeployOfRunID *int64  `json:"redeployOfRunId"`
 	RequestedBy     string  `json:"requestedBy"`
 	CreatedAt       string  `json:"createdAt"`
-	// WaitingReason is fork or manual while all the run waits for is a person (KTD4).
+	// WaitingReason is fork, manual or approval while all the run waits for is a person (KTD4, R39).
 	WaitingReason   string `json:"waitingReason,omitempty"`
 	CancelRequested bool   `json:"cancelRequested"`
 }

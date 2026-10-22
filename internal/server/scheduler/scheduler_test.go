@@ -254,6 +254,7 @@ func TestForkRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := newPlan(stage("Build", nil, job("Compile")), stage("Test", []string{"Build"}, job("Unit")))
+	f.agent(f.pool, "b-01") // a fork run's job needs an agent the fork rule allows (R36)
 	forkRun := func(t *testing.T) store.Run {
 		t.Helper()
 		f.t = t

@@ -3,6 +3,7 @@
 package servertasks
 
 import (
+	"reflect"
 	"testing"
 	"time"
 )
@@ -38,8 +39,6 @@ func TestStep(t *testing.T) {
 			now: now, err: "delayForMinutes '-1' must be a whole number of minutes from 0 to 86400"},
 		{name: "a wait that is not a number fails", task: "Wait", major: 1, inputs: map[string]string{"delayForMinutes": "abc"},
 			now: now, err: "delayForMinutes 'abc' must be a whole number of minutes from 0 to 86400"},
-		{name: "a manual approval comes in M10", task: "ManualApproval", major: 1, now: now,
-			err: "ManualApproval@1 runs in pool: server from milestone M10"},
 		{name: "an HTTP request comes in M12", task: "HttpRequest", major: 1, now: now,
 			err: "HttpRequest@1 runs in pool: server from milestone M12"},
 		{name: "another version of Wait comes in M12", task: "Wait", major: 2, now: now,
@@ -56,6 +55,39 @@ func TestStep(t *testing.T) {
 				t.Fatal(err)
 			case done != c.done || !done && !got.Until.Equal(c.want.Until):
 				t.Fatalf("Step = %+v, done %v; want %+v, done %v", got, done, c.want, c.done)
+			}
+		})
+	}
+}
+
+func TestNewManualApproval(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		inputs map[string]string
+		want   ManualApproval
+		err    string
+	}{
+		{name: "defaults", inputs: map[string]string{"notifyUsers": ""},
+			want: ManualApproval{Approvers: []string{}, AllowApproversToApproveTheirOwnRuns: true, OnTimeout: "reject"}},
+		{name: "values compare without case", inputs: map[string]string{"approvers": " dba.lim, ,rm.ong ",
+			"allowApproversToApproveTheirOwnRuns": "FALSE", "onTimeout": "Resume", "notifyUsers": "ops", "instructions": "go"},
+			want: ManualApproval{Approvers: []string{"dba.lim", "rm.ong"}, OnTimeout: "resume", NotifyUsers: "ops", Instructions: "go"}},
+		{name: "a boolean that is neither", inputs: map[string]string{"allowApproversToApproveTheirOwnRuns": "$(own)"},
+			err: "allowApproversToApproveTheirOwnRuns '$(own)' must be true or false"},
+		{name: "an option that does not exist", inputs: map[string]string{"onTimeout": "later"},
+			err: "onTimeout 'later' must be reject or resume"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := NewManualApproval(c.inputs)
+			switch {
+			case c.err != "":
+				if err == nil || err.Error() != c.err {
+					t.Fatalf("err %v, want %q", err, c.err)
+				}
+			case err != nil:
+				t.Fatal(err)
+			case !reflect.DeepEqual(got, c.want):
+				t.Fatalf("got %+v, want %+v", got, c.want)
 			}
 		})
 	}

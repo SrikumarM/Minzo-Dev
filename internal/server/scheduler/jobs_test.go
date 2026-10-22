@@ -208,7 +208,19 @@ func TestStepConnectionRecheck(t *testing.T) {
 	f.wantFailed(f.instance(run.ID, "Image", ""), "connection 'repos' polls its host or reports status, so a step cannot use it")
 }
 
-// Covers R47 and AS2 for plain jobs, and R27.
+// forkEnvironments returns the names of the environments dispatch id holds for the fork rule, in
+// name order, or nil when it holds none (not a fork run's).
+func (f *fixture) forkEnvironments(id int64) []string {
+	f.t.Helper()
+	var names []string
+	if err := f.db.QueryRow(ctx, `SELECT CASE WHEN fork_environments IS NOT NULL THEN array(SELECT e.name FROM environments e
+		WHERE e.id = ANY(fork_environments) ORDER BY e.name) END FROM dispatches WHERE id = $1`, id).Scan(&names); err != nil {
+		f.t.Fatal(err)
+	}
+	return names
+}
+
+// Covers R36 for plain jobs, KTD10 and R27.
 func TestForkRunEnvironmentAgents(t *testing.T) {
 	f := newFixture(t)
 	user, err := store.CreateUser(ctx, f.db, "maintainer", "", "", "hash", false)
@@ -231,7 +243,12 @@ func TestForkRunEnvironmentAgents(t *testing.T) {
 	}
 	onClean := job("Unit")
 	onClean.Pool = &plan.Pool{Name: "clean"}
-	run := f.newRun(newPlan(stage("Build", nil, job("Compile"), onClean)), func(r *store.NewRun) {
+	if _, err := store.CreatePool(ctx, f.db, "empty", "", false); err != nil {
+		t.Fatal(err)
+	}
+	onEmpty := job("Lint")
+	onEmpty.Pool = &plan.Pool{Name: "empty"}
+	run := f.newRun(newPlan(stage("Build", nil, job("Compile"), onClean, onEmpty)), func(r *store.NewRun) {
 		r.Reason = "PullRequest"
 		r.PullRequest = map[string]any{"number": 7, "source": "refs/heads/feature", "target": "refs/heads/main", "isFork": true}
 	})
@@ -241,11 +258,18 @@ func TestForkRunEnvironmentAgents(t *testing.T) {
 	}
 	f.reconcile(run.ID)
 
-	f.wantFailed(f.instance(run.ID, "Compile", ""), forkEnvironment)
+	f.wantFailed(f.instance(run.ID, "Compile", ""), "pool 'linux' has no agent a run from a fork may use")
 	unit := f.instance(run.ID, "Unit", "")
 	ds := f.dispatchOf(run.ID, unit.ID)
 	if unit.Status != "running" || len(ds) != 1 || ds[0].PoolID != clean.ID {
 		t.Fatalf("Unit: %+v with dispatches %+v", unit, ds)
+	}
+	if got := f.forkEnvironments(ds[0].ID); got == nil || len(got) != 0 {
+		t.Fatalf("Unit's dispatch holds fork environments %v, want none and not NULL", got)
+	}
+	// An empty pool bars no agent: the job waits for one, as any job does.
+	if lint := f.instance(run.ID, "Lint", ""); lint.Status != "running" || len(f.dispatchOf(run.ID, lint.ID)) != 1 {
+		t.Fatalf("Lint in an empty pool: %+v", lint)
 	}
 	m := f.message(ds[0].ID)
 	if s, c := m["secrets"].(map[string]any), m["connections"].(map[string]any); s == nil || len(s) != 0 || c == nil || len(c) != 0 {

@@ -114,6 +114,14 @@ func TestProjectRoles(t *testing.T) {
 			t.Errorf("%s: Can = %v, want %v", c.name, got, c.want)
 		}
 	}
+	for p, want := range map[*rbac.Principal]string{rmLee: "release_manager", lowered: "viewer", opsWong: "viewer"} {
+		if got := p.RoleIn("platform"); got != want {
+			t.Errorf("RoleIn(platform) = %q, want %q", got, want)
+		}
+	}
+	if got := principal(m).RoleIn("platform"); got != "" {
+		t.Errorf("no role: RoleIn = %q", got)
+	}
 	if !rmLee.CanSomewhere(rbac.ReleasesApprove) || opsWong.CanSomewhere(rbac.ReleasesApprove) {
 		t.Error("CanSomewhere")
 	}

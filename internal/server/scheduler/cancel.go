@@ -10,8 +10,8 @@ import (
 )
 
 // The cancel cascade (KTD14, R23, R49). With a cancel request, every stage or instance that has
-// not started is evaluated with canceled() true and skipped when its condition is false; a waiting
-// manual stage is skipped. A running instance whose condition is false under canceled() stops: when
+// not started is evaluated with canceled() true and skipped when its condition is false; a stage
+// that waits for a user, an approval or a lock is skipped (R19). A running instance whose condition is false under canceled() stops: when
 // all its dispatches are still queued it never started, so they are canceled and it ends Canceled;
 // otherwise its running dispatches are asked to stop on every pass, and it ends when they finish.
 

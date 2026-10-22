@@ -305,6 +305,8 @@ func Create(ctx context.Context, tx pgx.Tx, p *Prepared) (store.Run, error) {
 		r.PullRequest = pullRequest{Number: pr.Number, Source: pr.Source, Target: pr.Target, IsFork: pr.Fork}
 		r.AutoCancel = p.Plan == nil || !p.noAutoCancel
 	}
+	// shortcut: a run started by a trigger has no requester, so the self-approval rule refuses
+	// nobody for it, give it one once git identities map to users (TD-59).
 	if p.User != nil {
 		r.RequestedByUserID = p.User.ID
 	}

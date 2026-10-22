@@ -16,9 +16,8 @@ import (
 	"github.com/batikair/pipelines/internal/server/store"
 )
 
-// forkEnvironment fails the work of a fork run that would reach an environment: a deployment, or a
-// job whose pool holds an environment's agent (R47, AS2).
-const forkEnvironment = "a run from a fork cannot deploy or run on an environment's agent: environment checks are needed first (milestone M10)"
+// forkAgent fails a fork run's job whose pool has no agent the claim's fork rule allows (R36).
+const forkAgent = "pool '%s' has no agent a run from a fork may use: its jobs run only on an agent that is a resource of no environment other than those its stage deploys to"
 
 // startJob queues one dispatch, with its job message, for a plain job instance and marks it running
 // until its timeout (KTD8). A matrix leg or parallel slot waits while maxParallel instances of its
@@ -76,7 +75,7 @@ func (rc *runCtx) throttled(in *instance) bool {
 }
 
 // pool returns the pool of plain job instance in, its name expanded with vars (KTD9). An unknown
-// pool fails in, and so does a fork run's pool that holds an environment's agent (R47); ok is
+// pool fails in, and so does a fork run's pool with no agent the fork rule allows (R36); ok is
 // false then.
 func (rc *runCtx) pool(ctx context.Context, in *instance, vars map[string]string) (id int64, ok bool, err error) {
 	p := in.job.Pool
@@ -91,16 +90,33 @@ func (rc *runCtx) pool(ctx context.Context, in *instance, vars map[string]string
 	if err != nil || !rc.run.IsFork() {
 		return id, err == nil, err
 	}
-	// shortcut: an agent of the pool that joins an environment after this check can still claim the
-	// fork run's dispatch, check again at claim time when M10 adds environment checks (TD-53).
-	held, err := store.PoolHasEnvironmentAgent(ctx, rc.tx, id)
+	envs, err := rc.forkEnvironments(ctx, in)
+	if err != nil {
+		return 0, false, err
+	}
+	allowed, err := store.PoolHasForkAgent(ctx, rc.tx, id, envs)
 	switch {
 	case err != nil:
 		return 0, false, err
-	case held:
-		return 0, false, rc.fail(ctx, in, forkEnvironment)
+	case !allowed:
+		return 0, false, rc.fail(ctx, in, fmt.Sprintf(forkAgent, name))
 	}
 	return id, true, nil
+}
+
+// forkEnvironments returns, for a fork run, the ids of the environments that the deployments of
+// in's stage use, never nil; nil for any other run. The claim bars a fork run's dispatch from an
+// agent that is a resource of any other environment (KTD10).
+func (rc *runCtx) forkEnvironments(ctx context.Context, in *instance) ([]int64, error) {
+	if !rc.run.IsFork() {
+		return nil, nil
+	}
+	es, err := store.ChecksOf(ctx, rc.tx, rc.run.Project, environmentNames(in.stage))
+	ids := []int64{}
+	for _, e := range es {
+		ids = append(ids, e.ID)
+	}
+	return ids, err
 }
 
 // checkConnections re-checks the connections that the inputs of the enabled task steps of steps

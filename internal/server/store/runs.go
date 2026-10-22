@@ -65,7 +65,7 @@ type Run struct {
 	AuthorizedByUserID *int64
 	AutoCancel         bool
 	ReconcileFailures  int    // reconciles that failed in a row
-	WaitingReason      string // "": none; fork or manual: all the run waits for is a person
+	WaitingReason      string // "": none; fork, manual or approval: all the run waits for is a person
 	StatusStale        bool   // its git status must be recomputed
 	RedeployOfRunID    *int64 // the source run of a redeploy run
 }
@@ -149,12 +149,15 @@ func StartRun(ctx context.Context, db DB, id int64) error {
 		WHERE id = $1 AND status = 'queued'`, id))
 }
 
-// FinishRun completes unfinished run id with result and clears its waiting reason. The caller then
-// queues its run_finished event (runs.Finished) in the same transaction. ErrNotFound: no unfinished
-// run id.
+// FinishRun completes unfinished run id with result, clears its waiting reason and releases what
+// it holds (Release, KTD6). The caller then queues its run_finished event (runs.Finished) in the
+// same transaction. ErrNotFound: no unfinished run id.
 func FinishRun(ctx context.Context, db DB, id int64, result string) error {
-	return affected(db.Exec(ctx, `UPDATE runs SET status = 'completed', result = $2, finished_at = now(),
-		waiting_reason = NULL WHERE id = $1 AND status <> 'completed'`, id, result))
+	if err := affected(db.Exec(ctx, `UPDATE runs SET status = 'completed', result = $2, finished_at = now(),
+		waiting_reason = NULL WHERE id = $1 AND status <> 'completed'`, id, result)); err != nil {
+		return err
+	}
+	return Release(ctx, db, id, 0)
 }
 
 // AddRunDiagnostic appends an error diagnostic without a position to run id, for a failure the
@@ -180,7 +183,7 @@ func AuthorizeRun(ctx context.Context, db DB, id, user int64) error {
 		WHERE id = $1 AND authorized_at IS NULL`, id, user))
 }
 
-// SetRunWaiting sets the waiting reason of run id: fork, manual, or "" for none. An unchanged
+// SetRunWaiting sets the waiting reason of run id: fork, manual, approval, or "" for none. An unchanged
 // reason is not written.
 func SetRunWaiting(ctx context.Context, db DB, id int64, reason string) error {
 	_, err := db.Exec(ctx, `UPDATE runs SET waiting_reason = nullif($2, '')
@@ -211,12 +214,16 @@ func ResetReconcileFailures(ctx context.Context, db DB, id int64) error {
 }
 
 // TickRunIDs returns, in id order, the runs the scheduler's tick reconciles: every unfinished run
-// that does not wait for a person, and every run whose git status is stale, finished or not.
+// that does not wait for a fork authorization or a manual stage, and every run whose git status is
+// stale, finished or not. A run that waits for an approval stays, so a decision or an expiry takes
+// effect on the next tick (KTD7).
 // shortcut: every active run is swept, not only those with a due timer, switch to a due-timer
 // sweep when one tick nears 2 s (TD-47).
+// shortcut: approval and lock waits poll on this tick, add an approval status trigger and a lock
+// release notification when the sweep nears 2 s or a hand-off under 1 s matters (TD-60).
 func TickRunIDs(ctx context.Context, db DB) ([]int64, error) {
-	return runIDs(db.Query(ctx, `SELECT id FROM runs WHERE (status <> 'completed' AND waiting_reason IS NULL)
-		OR status_stale ORDER BY id`))
+	return runIDs(db.Query(ctx, `SELECT id FROM runs WHERE (status <> 'completed'
+		AND (waiting_reason IS NULL OR waiting_reason = 'approval')) OR status_stale ORDER BY id`))
 }
 
 // ActiveRunIDs returns, in id order, every unfinished run, those waiting for a person included,
@@ -244,12 +251,12 @@ func UnfinishedPullRuns(ctx context.Context, tx pgx.Tx, pipeline int64, pull int
 }
 
 // HasUnfinishedCIRun reports whether pipeline id has an unfinished IndividualCI or BatchedCI run on
-// branch, which makes a batched push wait. A run whose only unfinished work is a manual stage
-// counts as finished (AS1).
+// branch, which makes a batched push wait. A run whose only unfinished work is a manual stage or an
+// approval counts as finished (AS1, KTD7).
 func HasUnfinishedCIRun(ctx context.Context, db DB, id int64, branch string) (bool, error) {
 	var ok bool
 	err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM runs WHERE pipeline_id = $1 AND source_branch = $2
-		AND status <> 'completed' AND waiting_reason IS DISTINCT FROM 'manual' AND reason IN ('IndividualCI', 'BatchedCI'))`,
+		AND status <> 'completed' AND coalesce(waiting_reason NOT IN ('manual', 'approval'), true) AND reason IN ('IndividualCI', 'BatchedCI'))`,
 		id, branch).Scan(&ok)
 	return ok, err
 }

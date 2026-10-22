@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"reflect"
+	"slices"
 	"time"
 
 	"github.com/batikair/pipelines/internal/pipeline/plan"
@@ -142,10 +143,11 @@ func (s *Scheduler) reconcile(ctx context.Context, id int64) error {
 			}
 		}
 		last := rc.snapshot
-		// The status changes when the run starts, its first instance starts, its waiting reason
-		// changes or it completes (KTD15, AS10); a stale one is recomputed too.
+		// The status changes when the run starts, its first instance starts, its waiting reason or
+		// the approval or lock wait it shows changes, or it completes (KTD15, AS10, KTD12); a stale
+		// one is recomputed too.
 		if first.run.Status != last.run.Status || first.run.WaitingReason != last.run.WaitingReason ||
-			!started(first.jobs) && started(last.jobs) || last.run.StatusStale {
+			!started(first.jobs) && started(last.jobs) || first.statusWait() != last.statusWait() || last.run.StatusStale {
 			if recomputed, err = s.recompute(ctx, tx, last.run); err != nil {
 				return err
 			}
@@ -175,6 +177,23 @@ func started(jobs []store.RunJob) bool {
 		}
 	}
 	return false
+}
+
+// statusWait is the wait the git status shows, as reason:environment id: the first stage that
+// waits for an approval, else for a lock, in plan order, while no job instance runs; "" for none
+// (KTD12, the rule of store.StatusRuns).
+func (s *snapshot) statusWait() string {
+	if slices.ContainsFunc(s.jobs, func(j store.RunJob) bool { return j.Status == "running" }) {
+		return ""
+	}
+	for _, reason := range []string{"approval", "lock"} {
+		for _, st := range s.stages {
+			if st.Status == "waiting" && st.WaitingReason == reason {
+				return fmt.Sprintf("%s:%d", reason, *st.WaitingEnvironmentID)
+			}
+		}
+	}
+	return ""
 }
 
 // load reads the rows of run, each in one statement, into a snapshot at now.

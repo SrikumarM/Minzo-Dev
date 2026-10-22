@@ -24,7 +24,7 @@ type timelineStage struct {
 	Name          string        `json:"name"`
 	Status        string        `json:"status"` // pending, waiting, running or completed
 	Result        *string       `json:"result"`
-	WaitingReason string        `json:"waitingReason,omitempty"` // manual
+	WaitingReason string        `json:"waitingReason,omitempty"` // manual, approval or lock
 	Jobs          []timelineJob `json:"jobs"`
 }
 
@@ -35,6 +35,7 @@ type timelineJob struct {
 	Kind       string             `json:"kind"`               // job, deployment or server
 	Status     string             `json:"status"`             // pending, running or completed
 	Result     *string            `json:"result"`
+	Issues     []protocol.Issue   `json:"issues,omitempty"` // such as a stage gate's check that stopped it (R40)
 	Dispatches []timelineDispatch `json:"dispatches"`
 }
 
@@ -104,7 +105,7 @@ func (s *Server) timeline(c *call) error {
 	byStage := map[int64][]timelineJob{}
 	for _, j := range jobs {
 		byStage[j.StageID] = append(byStage[j.StageID], timelineJob{ID: j.ID, Name: j.Name, Instance: j.Instance, Kind: j.Kind,
-			Status: j.Status, Result: j.Result, Dispatches: append([]timelineDispatch{}, byJob[j.ID]...)})
+			Status: j.Status, Result: j.Result, Issues: j.Issues, Dispatches: append([]timelineDispatch{}, byJob[j.ID]...)})
 	}
 	out := timelineJSON{RunID: r.ID, Stages: []timelineStage{}}
 	for _, st := range stages {

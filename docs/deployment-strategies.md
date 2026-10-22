@@ -1,6 +1,6 @@
 # Deployment strategies
 
-> Status: implemented in milestone M7: target selection, batches, the halt rule, outcome hooks, lost, disabled and removed targets, and cancel. The agent runs the hooks' steps since M8, and the `deploy` hook's artifact auto-download since M9. Environment checks and locks (M10) are design specification.
+> Status: implemented in milestone M7: target selection, batches, the halt rule, outcome hooks, lost, disabled and removed targets, and cancel. The agent runs the hooks' steps since M8, and the `deploy` hook's artifact auto-download since M9, and the environment checks and locks since M10.
 
 This document explains how the platform turns a `deployment` job into dispatches. It covers which targets a job selects, how targets are batched, the order lifecycle hooks run in, and what happens when a target fails (the halt rule).
 
@@ -45,13 +45,13 @@ environment:                            # full form
 
 Both shapes share these rules:
 
-- The environment checks run before the stage starts: branch control, required template, approval, exclusive lock. See [environments-and-approvals.md](environments-and-approvals.md). They arrive in M10; until then every stage passes the check step.
+- The environment checks run before the stage starts, for every environment its deployment jobs name: branch control, required template, approval, exclusive lock, in each environment's stored order. See [environments-and-approvals.md](environments-and-approvals.md#3-checks). A stage whose environments have no checks starts at once.
 - `checkout` is implicitly `none`. Add `checkout: self` or `checkout: <alias>` to a hook when you need sources.
 - Since M9 the `deploy` hook starts with a visible step, "Download artifacts", that downloads every artifact of the run into `$(Pipeline.Workspace)/<artifact>`. A run without artifacts makes that step succeed with nothing downloaded. In a redeploy it downloads the source run's artifacts. Put `download: none` in the hook to opt out. See [artifacts-and-redeploy.md](artifacts-and-redeploy.md#download).
 - Steps can read `Environment.Name`, `Environment.ResourceName`, `Environment.ResourceId`, `Strategy.Name` and `Strategy.CycleName`. `Environment.Id` is not set yet. See [variables.md](variables.md#environment).
 - Every dispatch of the job takes the job's `timeoutInMinutes` (`0` gives 360) and `cancelTimeoutInMinutes` (`0` gives 60). Each counts for one dispatch from its claim, not for the whole rollout.
 - When the job starts, the scheduler checks the connections that the steps of all its hooks name, as for any job ([git-hosts.md](git-hosts.md#71-tokens)).
-- A deployment job of a run from a fork fails before any dispatch is created, until environment checks exist (M10). See [security.md](security.md#pull-requests-from-forks).
+- A deployment job of a run from a fork passes through its stage's checks like any other. Its dispatches go only to agents that are a resource of no environment other than those the stage deploys to. See [security.md](security.md#pull-requests-from-forks).
 
 ### Deployment without resources
 
@@ -363,7 +363,7 @@ The `hook` column of a dispatch is one of `job`, `lifecycle`, `on_failure`, `on_
 | Agent | Any pool agent that meets the demands | Any pool agent that meets the demands | Any pool agent that meets the demands; the outcome hook on the same agent | Pinned: the target's own agent |
 | `maxParallel` means | n/a | Cap on concurrent legs | n/a | Batch size |
 | One unit fails | Job fails | That leg fails; no halt rule | Job fails | Halt rule: skip later batches, `on.failure` per failed target |
-| Environment checks (M10) | No | No | Yes | Yes |
+| Environment checks (since M10) | No | No | Yes | Yes |
 | Artifact auto-download (since M9) | No | No | Yes, in `deploy` | Yes, in `deploy` |
 | Rollback hook | No | No | `on.failure` | `on.failure` per failed target |
 
@@ -371,13 +371,13 @@ The `hook` column of a dispatch is one of `job`, `lifecycle`, `on_failure`, `on_
 
 ## 10. lockBehavior interplay
 
-`lockBehavior` (`sequential` | `runLatest`) is a root or stage key. It defaults to `sequential`. It is stored in the Plan and takes effect when the environment has an `exclusive_lock` check, which arrives in M10. See [environments-and-approvals.md](environments-and-approvals.md#exclusive_lock).
+`lockBehavior` (`sequential` | `runLatest`) is a root or stage key. It defaults to `sequential`. It is stored in the Plan and takes effect when the environment has an `exclusive_lock` check. See [environments-and-approvals.md](environments-and-approvals.md#exclusive_lock).
 
-- In the reference check order (branch control, required template, approval, exclusive lock) a run is approved first, then it takes the lock. An approved run can still wait for the lock.
+- A stage takes its locks only after every other check passed, so a run is approved first, then it takes the lock. An approved run can still wait for the lock (`waitingReason: lock`).
 - The lock is per environment. The stage takes it when it starts and releases it when all its jobs are final. A rolling job holds the lock for every batch, through the halt and the `on.failure` dispatches.
-- When another run holds the lock:
-  - `sequential`: the stage waits its turn.
-  - `runLatest`: older runs that are waiting for the same lock are canceled, and the newest run waits. Approvals given to those older runs are discarded with them.
+- When another stage holds the lock:
+  - `sequential`: the stage waits its turn; a freed lock goes to the waiting stage of the oldest run.
+  - `runLatest`: older runs of the same pipeline that are waiting for the same lock are canceled, and the newest run waits. Their pending approvals become `canceled`. Runs of other pipelines that deploy to the environment, and the run that holds the lock, are not canceled.
 - A target agent runs one job at a time. If a target is busy with another job, its dispatch stays queued and its batch waits.
 
 ```yaml

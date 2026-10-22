@@ -1,6 +1,6 @@
 # Artifacts and redeploy
 
-> Status: implemented in milestone M9 ([ADR 0017](adr/0017-artifact-records-resolve-and-redeploy-runs.md)). Environment checks on a redeploy arrive with the checks in M10. A person cannot download an artifact through the REST API or the UI yet.
+> Status: implemented in milestone M9 ([ADR 0017](adr/0017-artifact-records-resolve-and-redeploy-runs.md)). Since M10 a redeploy passes the environment checks like any run. A person cannot download an artifact through the REST API or the UI yet.
 
 This document describes how build artifacts are stored, verified and kept immutable in S3-compatible object storage. It also covers the redeploy guard, which deploys a historic build's exact artifacts without rebuilding or checking out the app source.
 
@@ -267,7 +267,7 @@ Required permission: `runs.redeploy` in the run's project (Admin, Release Manage
 }
 ```
 
-Each request makes a new run: there is no idempotency key, and two redeploys of one environment are not serialised before the locks of M10. Each redeploy is audited as `run.redeploy`, with the new run as target and `redeployOfRunId` naming the source.
+Each request makes a new run: there is no idempotency key, and two redeploys of one environment are serialised only by an `exclusive_lock` check on it. Each redeploy is audited as `run.redeploy`, with the new run as target and `redeployOfRunId` naming the source.
 
 ## Preconditions
 
@@ -342,10 +342,10 @@ The server removes the build stage anyway. The condition only documents intent.
 | Template repo checkout (`checkout: templates`) | Runs at the source run's pinned commit (open item O3, settled in M9) |
 | Artifact download | Source run's artifacts, sha256 verified |
 | Outputs and results of removed stages and jobs | Read as `''`. A status function that names one, such as `succeeded('Build')`, is `false`, not an error |
-| `branch_control` (from M10) | Runs, against the **source run's branch** |
-| `required_template` (from M10) | Runs against the copied `templatesUsed` |
-| `approval` (from M10) | Runs again. A new approval is needed. Until M10 a redeploy deploys without approval, like any run |
-| `exclusive_lock` (from M10) | Runs |
+| `branch_control` | Runs, against the **source run's branch** |
+| `required_template` | Runs against the copied `templatesUsed` |
+| `approval` | Runs again. A new approval is needed, and the user who asked for the redeploy is its requester |
+| `exclusive_lock` | Runs |
 | Target selection, offline rule, halt rule, `on.failure` | Unchanged. See [deployment-strategies.md](deployment-strategies.md) |
 | Git status and pipeline triggers | None |
 
@@ -428,7 +428,7 @@ What changed:
 - `Deploy_staging.dependsOn` and `Deploy_production.dependsOn` went from `["Build"]` to `[]`.
 - The auto-download in each `deploy` hook resolves `current` to run 1180 and fetches `drop` from it.
 - Template checkouts use `a41d03b…`, the commit pinned by run 1180, even if `v3.2.0` moved since.
-- From M10, `Deploy_production` still stops at its approval check.
+- `Deploy_production` still stops at its approval check.
 
 ## Open items
 

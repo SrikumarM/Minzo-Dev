@@ -89,8 +89,8 @@ func TestGlob(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.pattern+"~"+tt.name, func(t *testing.T) {
-			if got := glob(tt.pattern, tt.name); got != tt.want {
-				t.Fatalf("glob(%q, %q) = %v, want %v", tt.pattern, tt.name, got, tt.want)
+			if got := Glob(tt.pattern, tt.name); got != tt.want {
+				t.Fatalf("Glob(%q, %q) = %v, want %v", tt.pattern, tt.name, got, tt.want)
 			}
 		})
 	}

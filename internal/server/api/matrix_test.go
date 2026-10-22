@@ -117,6 +117,15 @@ func (f *fixtures) run(pr any, start bool) int64 {
 	return createRun(f.e.t, f.e.pool, f.app().ID, pr, start).ID
 }
 
+// approval returns a new pending approval of environment matrix/production that Admins and
+// Release Managers may decide.
+func (f *fixtures) approval() int64 {
+	_, env := f.agent()
+	id, _ := pendingApproval(f.e.t, f.e.pool, f.app().ID, env, "environment", `{"approverRoles": ["admin", "release_manager"]}`,
+		time.Now().Add(time.Hour))
+	return id
+}
+
 func static(path string, body any) func(*fixtures, store.User) (string, any) {
 	return func(*fixtures, store.User) (string, any) { return path, body }
 }
@@ -191,6 +200,14 @@ func matrixRows() []matrixRow {
 			f.agent() // creates project matrix
 			return "/api/environments", map[string]string{"project": "matrix", "name": "e" + f.next()}
 		}},
+		{"GET", "/api/environments/{id}/checks", "yyyynh", func(f *fixtures, _ store.User) (string, any) {
+			_, env := f.agent()
+			return "/api/environments/" + itoa(env) + "/checks", nil
+		}},
+		{"POST", "/api/environments/{id}/checks", "ynnnnh", func(f *fixtures, _ store.User) (string, any) {
+			_, env := f.agent()
+			return "/api/environments/" + itoa(env) + "/checks", []any{}
+		}},
 		{"GET", "/api/environments/{id}/resources", "yyyynh", func(f *fixtures, _ store.User) (string, any) {
 			_, env := f.agent()
 			return "/api/environments/" + itoa(env) + "/resources", nil
@@ -255,6 +272,13 @@ func matrixRows() []matrixRow {
 				f.e.t.Fatal(err)
 			}
 			return "/api/dispatches/" + itoa(id) + "/logs", nil
+		}},
+		{"GET", "/api/approvals", "yyyyny", static("/api/approvals", nil)},
+		{"POST", "/api/approvals/{id}/approve", "yynnnh", func(f *fixtures, _ store.User) (string, any) {
+			return "/api/approvals/" + itoa(f.approval()) + "/approve", map[string]string{}
+		}},
+		{"POST", "/api/approvals/{id}/reject", "yynnnh", func(f *fixtures, _ store.User) (string, any) {
+			return "/api/approvals/" + itoa(f.approval()) + "/reject", map[string]string{"comment": "no"}
 		}},
 	}
 }

@@ -547,15 +547,21 @@ func TestRemovedTarget(t *testing.T) {
 	}
 }
 
-// Covers R47 and AS2 for deployments.
+// Covers R34 and KTD10: an authorized fork run's deployments dispatch like any run's, each
+// dispatch holding the environments its stage deploys to, for the claim's fork rule. A run not from
+// a fork holds none.
 func TestForkRunDeployment(t *testing.T) {
 	f := newFixture(t)
-	f.fleet("web-01")
+	vms := f.fleet("web-01")
+	f.environment("platform", "staging")
+	f.online(f.pool, "b-01")
 	user, err := store.CreateUser(ctx, f.db, "maintainer", "", "", "hash", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	run := f.newRun(newPlan(stage("Deploy", nil, deployment("Web", vmEnv("iis"), "runOnce", ""))), func(r *store.NewRun) {
+	p := newPlan(stage("Deploy", nil, deployment("Web", vmEnv("iis"), "runOnce", ""),
+		deployment("Site", plan.Environment{Name: "staging"}, "runOnce", "")))
+	run := f.newRun(p, func(r *store.NewRun) {
 		r.Reason = "PullRequest"
 		r.PullRequest = map[string]any{"number": 7, "source": "refs/heads/feature", "target": "refs/heads/main", "isFork": true}
 	})
@@ -564,7 +570,26 @@ func TestForkRunDeployment(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.reconcile(run.ID)
-	f.wantFailed(f.instance(run.ID, "Web", ""), forkEnvironment)
+	ds := f.hook(run.ID, "lifecycle")
+	if len(ds) != 2 {
+		t.Fatalf("dispatches %+v, want one per deployment", f.dispatches(run.ID))
+	}
+	for _, d := range ds {
+		if d.TargetName != "" {
+			f.wantTarget(d, vms["web-01"], "lifecycle", 1)
+		}
+		if got := f.forkEnvironments(d.ID); !slices.Equal(got, []string{"production", "staging"}) {
+			t.Fatalf("dispatch %d holds fork environments %v, want [production staging]", d.ID, got)
+		}
+	}
+
+	other := f.newRun(p)
+	f.reconcile(other.ID)
+	for _, d := range f.hook(other.ID, "lifecycle") {
+		if got := f.forkEnvironments(d.ID); got != nil {
+			t.Fatalf("a run not from a fork: dispatch %d holds fork environments %v", d.ID, got)
+		}
+	}
 }
 
 // Covers R49, AS4 and KTD14: after a cancel no outcome hook is created. A deployment whose work

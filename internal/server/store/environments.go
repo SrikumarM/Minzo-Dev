@@ -158,11 +158,13 @@ func EnvironmentTargets(ctx context.Context, db DB, project, env string) ([]Targ
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[Target])
 }
 
-// PoolHasEnvironmentAgent reports whether an agent of pool is a resource of any environment, which
-// a fork run must not reach (R47).
-func PoolHasEnvironmentAgent(ctx context.Context, db DB, pool int64) (bool, error) {
+// PoolHasForkAgent reports whether pool has an agent that the claim's fork rule allows for a fork
+// run's dispatch whose stage deploys to envs: one that is a resource of no other environment (R36).
+// An empty pool reports true, so the dispatch waits for an agent as any other does.
+func PoolHasForkAgent(ctx context.Context, db DB, pool int64, envs []int64) (bool, error) {
 	var ok bool
-	err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agents a JOIN environment_resources r ON r.agent_id = a.id
-		WHERE a.pool_id = $1)`, pool).Scan(&ok)
+	err := db.QueryRow(ctx, `SELECT NOT EXISTS (SELECT 1 FROM agents WHERE pool_id = $1)
+		OR EXISTS (SELECT 1 FROM agents a WHERE a.pool_id = $1 AND `+forkAllows("a.id", "coalesce($2::bigint[], '{}')")+`)`,
+		pool, envs).Scan(&ok)
 	return ok, err
 }

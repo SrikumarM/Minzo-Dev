@@ -60,7 +60,7 @@ This record explains how the server carries a queued run to its result: how the 
 
 - A cancel marks the run. The reconcile skips not-started work whose condition does not allow it, cancels the queued dispatches of work it stops, asks running ones to stop through the heartbeat, and ends server jobs; work whose condition holds under `canceled()` goes on. No outcome hook is created after a cancel. The watchdog's cancel grace still fails a dispatch that does not stop.
 - With `pr.autoCancel` on, a new pull request run, a close and a merge mark the pipeline's unfinished earlier runs of that pull request canceled.
-- A run from a fork is not started until a user with `runs.queue` authorizes it. Its jobs receive no secrets and no service connections, and until M10 none of them runs on an environment's agent: its deployment jobs fail before any dispatch, and so does a job whose pool holds an environment's agent when the job starts. Its result never overrides another pull request's status on a shared commit before it is authorized.
+- A run from a fork is not started until a user with `runs.queue` authorizes it. Its jobs receive no secrets and no service connections, and until M10 none of them ran on an environment's agent: its deployment jobs failed before any dispatch, and so did a job whose pool held an environment's agent when the job started. ADR 0018 replaced this rule with the environment checks and a fork rule in the claim. Its result never overrides another pull request's status on a shared commit before it is authorized.
 
 ## Alternatives considered
 
@@ -98,5 +98,5 @@ This record explains how the server carries a queued run to its result: how the 
 
 - The sweep or one reconcile approaches the 2 s tick: sweep only runs with a due timer, or partition the scheduler by project.
 - Stage or job re-runs are added: attempts need new instance rows and an attempt column.
-- Approvals and locks arrive (M10): new waiting reasons and lock release when a stage's jobs are final.
+- Approvals and locks arrived in M10 (ADR 0018): the waiting reasons `approval` and `lock`, and lock release when a stage's jobs are final.
 - GitHub check runs replace commit statuses on GitHub (TD-29).

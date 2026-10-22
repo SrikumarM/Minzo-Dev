@@ -3,8 +3,8 @@
 > Status: the leader lock, the watchdog and the claim are implemented in milestone M5
 > (`internal/server/leader`, `internal/server/watchdog`, `internal/server/dispatcher`). The cron
 > runner is implemented in M6 (`internal/server/cronrunner`), and the scheduler and server tasks
-> in M7 (`internal/server/scheduler`, `internal/server/servertasks`; ADR 0015). Checks arrive in
-> M10.
+> in M7 (`internal/server/scheduler`, `internal/server/servertasks`; ADR 0015). Checks run in the
+> scheduler since M10 (ADR 0018).
 
 This record explains how several `ci-server` replicas share work without double scheduling or
 double claiming. It is for anyone working on the scheduler, dispatcher, watchdog or deployment

@@ -99,7 +99,8 @@ func EndUnfinished(ctx context.Context, db DB, run int64, msg string) error {
 		WHERE run_id = $1 AND status <> 'completed'`, run, msg); err != nil {
 		return err
 	}
-	_, err := db.Exec(ctx, `UPDATE run_stages SET status = 'completed', waiting_reason = NULL, finished_at = now(),
+	_, err := db.Exec(ctx, `UPDATE run_stages SET status = 'completed', waiting_reason = NULL, waiting_environment_id = NULL,
+			finished_at = now(),
 			result = CASE status WHEN 'running' THEN 'Failed' ELSE 'Skipped' END
 		WHERE run_id = $1 AND status <> 'completed'`, run)
 	return err

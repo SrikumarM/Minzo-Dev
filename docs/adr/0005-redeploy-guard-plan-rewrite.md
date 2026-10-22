@@ -3,7 +3,7 @@
 > Status: implemented in milestone M9 (`internal/server/runs`, `internal/server/scheduler`,
 > `internal/server/api`), with the refinements of
 > [ADR 0017](0017-artifact-records-resolve-and-redeploy-runs.md). Environment checks on a
-> redeploy (step 7) arrive with the checks in M10.
+> redeploy (step 7) run since M10 ([ADR 0018](0018-environment-checks-approvals-and-locks.md)).
 
 This record explains how a redeploy of a historic run is guaranteed to deploy the stored package
 without building or checking out app source. It is for anyone working on redeploy, the scheduler
@@ -42,7 +42,7 @@ run's stored Plan and rewrites it on the server:
 6. Keep template-repo checkouts at the source run's pinned SHA (open item O3, settled in M9 for
    this option). The server fetches each pinned commit onto the mirror before it creates the run.
 7. Environment checks still apply: approval, branch control against the source branch, lock
-   (from M10).
+   (since M10).
 
 Unit tests (`TestRewriteForRedeploy`) assert that a redeploy plan has no non-deployment job, no
 `checkout: self`, no empty stage, and no `dependsOn` on a removed stage or job. Details:
@@ -64,7 +64,7 @@ Unit tests (`TestRewriteForRedeploy`) assert that a redeploy plan has no non-dep
 
 - Templates cannot bypass the guard; it is applied after compilation.
 - The historic package is deployed with the historic deploy and rollback scripts.
-- Approvals and other checks are required again for the redeploy, once M10 builds them.
+- Approvals and other checks are required again for the redeploy (since M10).
 
 **Negative**
 

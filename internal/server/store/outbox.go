@@ -113,7 +113,7 @@ type StatusRun struct {
 	ID            int64
 	Status        string // queued, running or completed
 	Result        string // "" until completed
-	WaitingReason string // "", fork or manual
+	WaitingReason string // "", fork, manual or approval
 	SourceBranch  string
 	Pull          int    // the pull request number; 0: not a pull request run
 	PullSource    string // the pull request's source branch
@@ -123,6 +123,11 @@ type StatusRun struct {
 	Started       bool   // one of its job instances started
 	FailedStage   string // its first Failed stage by position; "": none
 	CreatedAt     time.Time
+	// Wait and WaitEnvironment are the reason and environment of its first stage that waits for an
+	// approval, else for a lock, in plan order, while none of its job instances runs (R37).
+	Wait            string // "", approval or lock
+	WaitEnvironment string
+	ApprovalExpired bool // an environment approval of the run expired (R38)
 }
 
 // StatusRuns returns the runs of pipeline on commit sha, newest first. A redeploy run is not a
@@ -133,8 +138,14 @@ func StatusRuns(ctx context.Context, db DB, pipeline int64, sha string) ([]Statu
 			coalesce((r.pull_request ->> 'isFork')::boolean, false), r.authorized_at IS NOT NULL, r.plan IS NOT NULL,
 			EXISTS (SELECT 1 FROM run_jobs j WHERE j.run_id = r.id AND j.status <> 'pending'),
 			coalesce((SELECT s.name FROM run_stages s WHERE s.run_id = r.id AND s.result = 'Failed' ORDER BY s.position LIMIT 1), ''),
-			r.created_at
-		FROM runs r WHERE r.pipeline_id = $1 AND r.source_sha = $2 AND r.redeploy_of_run_id IS NULL ORDER BY r.id DESC`, pipeline, sha)
+			r.created_at, coalesce(w.waiting_reason, ''), coalesce(w.name, ''),
+			EXISTS (SELECT 1 FROM approvals a WHERE a.run_id = r.id AND a.kind = 'environment' AND a.status = 'expired')
+		FROM runs r LEFT JOIN LATERAL (SELECT s.waiting_reason, e.name FROM run_stages s
+			JOIN environments e ON e.id = s.waiting_environment_id
+			WHERE s.run_id = r.id AND s.status = 'waiting'
+				AND NOT EXISTS (SELECT 1 FROM run_jobs j WHERE j.run_id = r.id AND j.status = 'running')
+			ORDER BY s.waiting_reason = 'lock', s.position LIMIT 1) w ON true
+		WHERE r.pipeline_id = $1 AND r.source_sha = $2 AND r.redeploy_of_run_id IS NULL ORDER BY r.id DESC`, pipeline, sha)
 	if err != nil {
 		return nil, err
 	}

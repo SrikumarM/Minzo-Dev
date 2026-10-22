@@ -22,10 +22,9 @@ const (
 	DescCanceled            = "Canceled"
 	DescCompileFailed       = "Compile failed"
 	DescNeutral             = "No changed path matched the filters"
-	// The approval and lock descriptions (R37). M10 creates those states; nothing posts them yet.
-	DescWaitingForApproval = "Waiting for approval: " // followed by the environment
-	DescWaitingForLock     = "Waiting for lock: "     // followed by the environment
-	DescApprovalExpired    = "Approval expired"
+	DescWaitingForApproval  = "Waiting for approval: " // followed by the environment
+	DescWaitingForLock      = "Waiting for lock: "     // followed by the environment
+	DescApprovalExpired     = "Approval expired"
 )
 
 // maxDescription is the longest description posted, in characters (docs/git-hosts.md section 5.1).
@@ -117,6 +116,10 @@ func (r result) describe() (state, desc string) {
 		return "neutral", DescNeutral
 	case run.Status == "queued":
 		return "pending", DescQueued
+	case run.Status == "running" && run.Wait == "approval":
+		return "pending", DescWaitingForApproval + run.WaitEnvironment
+	case run.Status == "running" && run.Wait == "lock":
+		return "pending", DescWaitingForLock + run.WaitEnvironment
 	case run.Status == "running" && !run.Started:
 		return "pending", DescQueued
 	case run.Status == "running" && run.WaitingReason == "manual":
@@ -125,12 +128,14 @@ func (r result) describe() (state, desc string) {
 		return "running", DescRunning
 	}
 	switch {
+	case run.Result == "Canceled":
+		return "canceled", DescCanceled
+	case run.Pull != 0 && run.ApprovalExpired:
+		return "failed", DescApprovalExpired
 	case run.Result == "Succeeded":
 		return "succeeded", DescSucceeded
 	case run.Result == "SucceededWithIssues":
 		return "succeeded", DescSucceededWithIssues
-	case run.Result == "Canceled":
-		return "canceled", DescCanceled
 	case !run.Compiled:
 		return "failed", DescCompileFailed
 	case run.FailedStage != "":

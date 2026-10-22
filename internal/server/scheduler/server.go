@@ -6,10 +6,12 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/batikair/pipelines/internal/pipeline/expr"
+	"github.com/batikair/pipelines/internal/pipeline/plan"
 	"github.com/batikair/pipelines/internal/pipeline/schema"
 	"github.com/batikair/pipelines/internal/protocol"
 	"github.com/batikair/pipelines/internal/server/servertasks"
@@ -49,7 +51,9 @@ func startServer(ctx context.Context, rc *runCtx, in *instance) error {
 // the database time (KTD10). A run cancel ends it Canceled at once unless its condition still holds
 // under canceled() (R23, KTD14), its deadline
 // fails it TimedOut (KTD8), and it completes with the worst step result once every step is done.
-// A step that waits is looked at again on the tick, which reconciles every running run.
+// A step that waits is looked at again on the tick, which reconciles every running run. A
+// ManualApproval@1 step is looked at before the cancel and the deadline, so its approval is
+// canceled or expired first (KTD9).
 func advanceServer(ctx context.Context, rc *runCtx, in *instance) error {
 	var st serverState
 	if err := json.Unmarshal(in.ServerState, &st); err != nil {
@@ -66,6 +70,37 @@ func advanceServer(ctx context.Context, rc *runCtx, in *instance) error {
 		vars = v
 		return ok, err
 	}
+	inputsOf := func(ps *plan.Step) map[string]string {
+		inputs := make(map[string]string, len(ps.Inputs))
+		for k, v := range ps.Inputs {
+			inputs[k] = expr.ExpandMacros(v, lookup(vars))
+		}
+		return inputs
+	}
+	// stepped records what a look at step ps returned: err fails the step, done succeeds it, and new
+	// progress is written. wait reports that the step still runs.
+	stepped := func(ps *plan.Step, cur *stepRecord, p servertasks.Progress, done bool, err error) (wait bool, _ error) {
+		switch {
+		case err != nil:
+			result, kind := protocol.Failed, protocol.IssueError
+			if ps.ContinueOnError {
+				result, kind = protocol.SucceededWithIssues, protocol.IssueWarning
+			}
+			cur.Result, cur.FinishedAt, cur.Message = result, rc.now, err.Error()
+			in.Issues = append(in.Issues, protocol.Issue{Type: kind, Message: err.Error()})
+		case done:
+			cur.Result, cur.FinishedAt = protocol.Succeeded, rc.now
+		case p == cur.Progress:
+			return true, nil // it still waits: nothing to write
+		default:
+			cur.Progress = p
+			if err := st.encode(in); err != nil {
+				return true, err
+			}
+			return true, store.SetJob(ctx, rc.tx, in.RunJob)
+		}
+		return false, nil
+	}
 	for {
 		n := len(st.Steps)
 		var cur *stepRecord // the step that runs
@@ -73,6 +108,29 @@ func advanceServer(ctx context.Context, rc *runCtx, in *instance) error {
 			cur = &st.Steps[n-1]
 		}
 		switch {
+		case cur != nil && in.job.Steps[n-1].Task == "ManualApproval" && in.job.Steps[n-1].Major == 1:
+			ps := in.job.Steps[n-1]
+			if rc.canceled() { // whatever the job's condition (R32)
+				if err := store.CancelApproval(ctx, rc.tx, cur.ApprovalID); err != nil {
+					return err
+				}
+				cur.Result, cur.FinishedAt, cur.Message = protocol.Canceled, rc.now, "the run was canceled"
+				continue
+			}
+			var inputs map[string]string
+			if cur.ApprovalID == 0 {
+				if ok, err := varsOf(); !ok || err != nil {
+					return err
+				}
+				inputs = inputsOf(ps)
+			}
+			p, done, failed, err := rc.manualApproval(ctx, in, cur, n-1, inputs)
+			if err != nil {
+				return err
+			}
+			if wait, err := stepped(ps, cur, p, done, failed); wait || err != nil {
+				return err
+			}
 		case in.stop:
 			return rc.endServer(ctx, in, &st, cur, protocol.Canceled, "the run was canceled")
 		case !rc.now.Before(*in.DeadlineAt):
@@ -84,29 +142,9 @@ func advanceServer(ctx context.Context, rc *runCtx, in *instance) error {
 				return err
 			}
 			ps := in.job.Steps[n-1]
-			inputs := make(map[string]string, len(ps.Inputs))
-			for k, v := range ps.Inputs {
-				inputs[k] = expr.ExpandMacros(v, lookup(vars))
-			}
-			p, done, err := servertasks.Step(ps.Task, ps.Major, inputs, cur.Progress, rc.now)
-			switch {
-			case err != nil:
-				result, kind := protocol.Failed, protocol.IssueError
-				if ps.ContinueOnError {
-					result, kind = protocol.SucceededWithIssues, protocol.IssueWarning
-				}
-				cur.Result, cur.FinishedAt, cur.Message = result, rc.now, err.Error()
-				in.Issues = append(in.Issues, protocol.Issue{Type: kind, Message: err.Error()})
-			case done:
-				cur.Result, cur.FinishedAt = protocol.Succeeded, rc.now
-			case p == cur.Progress:
-				return nil // it still waits: nothing to write
-			default:
-				cur.Progress = p
-				if err := st.encode(in); err != nil {
-					return err
-				}
-				return store.SetJob(ctx, rc.tx, in.RunJob)
+			p, done, err := servertasks.Step(ps.Task, ps.Major, inputsOf(ps), cur.Progress, rc.now)
+			if wait, err := stepped(ps, cur, p, done, err); wait || err != nil {
+				return err
 			}
 		case n == len(in.job.Steps):
 			return rc.endServer(ctx, in, &st, nil, st.result(), "")
@@ -129,6 +167,67 @@ func advanceServer(ctx context.Context, rc *runCtx, in *instance) error {
 			st.Steps = append(st.Steps, rec)
 		}
 	}
+}
+
+// manualApproval looks at the running ManualApproval@1 step index of in, whose expanded inputs are
+// given on its first look (R27 to R31, KTD9). The first look creates the approval, which expires at
+// the step's start plus its timeout, capped by the job's deadline; an approvers entry that names no
+// user is left out with a warning issue (R28). Later looks succeed once it is approved, fail once
+// it is rejected, and once it is due expire it and apply onTimeout. failed fails the step; err is a
+// database error.
+func (rc *runCtx) manualApproval(ctx context.Context, in *instance, cur *stepRecord, index int,
+	inputs map[string]string) (p servertasks.Progress, done bool, failed, err error) {
+	p = cur.Progress
+	if p.ApprovalID == 0 {
+		m, failed := servertasks.NewManualApproval(inputs)
+		if failed != nil {
+			return p, false, failed, nil
+		}
+		names := m.Approvers
+		m.Approvers = []string{}
+		for _, name := range names {
+			u, err := store.UserByName(ctx, rc.tx, name)
+			switch {
+			case errors.Is(err, store.ErrNotFound):
+				in.Issues = append(in.Issues, protocol.Issue{Type: protocol.IssueWarning,
+					Message: fmt.Sprintf("approvers: '%s' names no user, so it is ignored", name)})
+			case err != nil:
+				return p, false, nil, err
+			default:
+				m.Approvers = append(m.Approvers, u.Username)
+			}
+		}
+		expires := *in.DeadlineAt
+		if t := in.job.Steps[index].TimeoutInMinutes; t > 0 && cur.StartedAt.Add(time.Duration(t)*time.Minute).Before(expires) {
+			expires = cur.StartedAt.Add(time.Duration(t) * time.Minute)
+		}
+		p.ApprovalID, err = store.CreateApproval(ctx, rc.tx, store.NewApproval{RunID: rc.run.ID, StageID: in.StageID,
+			Kind: "manual", JobID: in.ID, Step: index, Config: m, ExpiresAt: expires})
+		return p, false, nil, err
+	}
+	a, err := store.ApprovalByID(ctx, rc.tx, p.ApprovalID)
+	switch {
+	case err != nil:
+		return p, false, nil, err
+	case a.Status == "approved":
+		return p, true, nil, nil
+	case a.Status == "rejected":
+		why, err := rc.rejection(ctx, a.ID)
+		return p, false, fmt.Errorf("approval %d was rejected by %s", a.ID, why), err
+	case a.Status == "pending" && rc.now.Before(a.ExpiresAt):
+		return p, false, nil, nil
+	}
+	if err := store.ExpireApproval(ctx, rc.tx, a.ID); err != nil {
+		return p, false, nil, err
+	}
+	var m servertasks.ManualApproval
+	if err := json.Unmarshal(a.Config, &m); err != nil {
+		return p, false, nil, err
+	}
+	if m.OnTimeout == "resume" {
+		return p, true, nil, nil
+	}
+	return p, false, fmt.Errorf("approval %d expired: nobody responded in time", a.ID), nil
 }
 
 // endServer ends the step that runs, if any, with result and msg, and completes in with result

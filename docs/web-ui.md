@@ -62,7 +62,7 @@ Every status shows an icon **and** a text label. Colour is never the only signal
 |---|---|
 | run or stage `queued` | Queued |
 | run or stage `running` | Running |
-| stage `waiting_approval` | Pending approval |
+| stage `waiting`, reason `approval` | Pending approval |
 | stage waiting for the environment lock | Waiting for lock |
 | result `Succeeded` | Succeeded |
 | result `SucceededWithIssues` | Succeeded with issues |
@@ -76,7 +76,7 @@ The final status enums are open in [api/rest.md](api/rest.md#open-items). This t
 
 A run that holds at an approval gate for two days did not build for two days. Every run duration is shown as two numbers:
 
-- **Waited**: wall-clock time during which at least one stage was in `waiting_approval` or waiting for the environment lock, and no job of the run was queued or running. Parallel waiting stages are not added together.
+- **Waited**: wall-clock time during which at least one stage was `waiting` for approval or waiting for the environment lock, and no job of the run was queued or running. Parallel waiting stages are not added together.
 - **Ran**: total time minus waited time.
 
 Example: `4m 11s ran · 17h 2m waited`. The server returns `waitedSeconds` on run objects (**TBD**).
@@ -179,7 +179,7 @@ A grid: one row per pipeline that has a deployment job, one column per environme
   |---|---|
   | MIXED: n of m targets on `<build>` | Targets run different builds, for any reason: a `rolling` deployment halted after a failed batch, a run was canceled mid-deployment, or a target was added later. It stays until one run deploys every target ([deployment-strategies.md](deployment-strategies.md)). |
   | DEPLOYING `<build>` | A deployment job targeting the environment is running. |
-  | PENDING APPROVAL `<build>` | A stage that deploys here is in `waiting_approval`. |
+  | PENDING APPROVAL `<build>` | A stage that deploys here is `waiting` for approval. |
   | WAITING FOR LOCK `<build>` | A stage that deploys here was approved and waits for the environment lock. |
   | LAST ATTEMPT FAILED `<build>` | A deployment job targeting the environment ran and failed after the live build was deployed. A stage stopped by a rejected approval or a failed check does not set it. |
 
@@ -299,7 +299,7 @@ Drawn from the plan's stages and their dependencies. Each stage box shows its na
 
 | Stage state | Extra line in the box |
 |---|---|
-| `waiting_approval` | One line per pending approval of the stage: "Pending approval: `<environment>`, n of m". Links to the approval. **Approve & Release** shows when `canApprove`. Data: `GET /api/approvals?runId={id}&status=pending` (**TBD**, A8). |
+| `waiting`, reason `approval` | One line per pending approval of the stage: "Pending approval: `<environment>`, n of m". Links to the approval. **Approve & Release** shows when `canApprove`. Data: `GET /api/approvals?runId={id}&status=pending` (**TBD**, A8). |
 | Waiting for the lock | "Waiting for lock on `<environment>`" |
 | `skipped` | The reason when known, for example "approval expired" |
 

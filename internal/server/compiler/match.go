@@ -54,7 +54,7 @@ func matchAny(patterns []string, name string, ref bool) bool {
 		if ref {
 			p = shortRef(p)
 		}
-		if glob(p, name) {
+		if Glob(p, name) {
 			return true
 		}
 	}
@@ -68,9 +68,9 @@ func shortRef(s string) string {
 	return strings.TrimPrefix(s, "refs/tags/")
 }
 
-// glob matches name against a pattern where * is any run of characters, / included, and ? is
+// Glob matches name against a pattern where * is any run of characters, / included, and ? is
 // one character. It backtracks only to the last *, so the work is at most pattern × name.
-func glob(pattern, name string) bool {
+func Glob(pattern, name string) bool {
 	p, s := []rune(pattern), []rune(name)
 	pi, si, star, mark := 0, 0, -1, 0
 	for si < len(s) {

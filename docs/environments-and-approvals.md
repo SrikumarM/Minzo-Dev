@@ -1,6 +1,6 @@
 # Environments and approvals
 
-> Status: environments and their VM resources are implemented in milestone M5, and deployments select their targets from them since M7. Checks, approvals and locks are design specification (M10).
+> Status: environments and their VM resources are implemented in milestone M5, and deployments select their targets from them since M7. Checks, approvals and locks are implemented in milestone M10 ([ADR 0018](adr/0018-environment-checks-approvals-and-locks.md)). The SPA inbox and checks editor (sections 4 and 7) arrive with the web UI in M14; until then use the API.
 
 Environments are server-side deployment targets. Each one holds VM resources (agents with tags) and an ordered list of checks. This document covers resources, the four check kinds, the "Pending Approval" gate and the "Approve & Release" flow.
 
@@ -44,7 +44,7 @@ curl -sS https://ci.example.internal/api/environments \
 {"id": 7, "project": "platform", "name": "production", "resources": 0, "createdAt": "2026-10-20T08:40:02Z"}
 ```
 
-The environment name follows the project name rule: 1 to 64 characters from `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit. A count of checks is added with the checks in M10.
+The environment name follows the project name rule: 1 to 64 characters from `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit. A count of checks in this answer arrives with the environment badge of the web UI (M14).
 
 ## 2. VM resources
 
@@ -105,9 +105,7 @@ Since M7 a VM deployment takes its targets from the environment's resources when
 - **Disabled agents.** A resource whose agent is disabled is left out, with a warning on the job that names it. When an agent is disabled while its target's lifecycle dispatch is queued, the watchdog fails that dispatch with `AgentDisabled`, and the rollout halts.
 - **Membership at claim.** A target's dispatch is pinned to the target's agent and is offered only while the resource still belongs to that agent. The claim checks it under a lock in the same statement. An agent that re-registers without the environment loses the resource, and with it the pinned work. So a token without `production` cannot take over a production target's dispatches by re-registering its name.
 - **Removed targets.** A resource removed, or moved to another agent, while its dispatch is queued fails that dispatch with `TargetRemoved`. One removed before its batch is created gets a `Failed` row with `TargetRemoved`. Either way the target counts as failed and the rollout halts.
-- **Forks.** A run from a fork cannot deploy, and none of its jobs runs on an agent that is a resource of any environment, until the checks of M10 exist ([security.md](security.md#pull-requests-from-forks)).
-
-The stage gate exists since M7, but no environment has checks yet, so every stage passes it. Checks, approvals, the exclusive lock and `lockBehavior` take effect in M10 ([section 3](#3-checks)).
+- **Forks.** A run from a fork deploys through its stage's checks like any run. Its dispatches are offered only to an agent that is a resource of no environment other than those its stage deploys to; the claim checks it in the same statement, so an agent that joins another environment while the dispatch waits cannot take it. A queued fork dispatch pinned to an agent that the rule now bars fails with `TargetRemoved` at the watchdog's next pass ([security.md](security.md#pull-requests-from-forks)).
 
 ## 3. Checks
 
@@ -115,25 +113,31 @@ Checks are server configuration. Admins set them through the API or the UI check
 
 ### When checks run
 
-The scheduler runs the checks when a stage is ready to start: its dependencies are final, its condition is true, and a manual trigger (if set) has fired. It evaluates the checks of **every environment used by the stage**, in order:
+The scheduler runs the checks when a stage is ready to start: its dependencies are final, its condition is true, and a manual trigger (if set) has fired. It evaluates the checks of **every environment that the stage's deployment jobs name**, environment by environment in the order the jobs first name them, and each environment's checks in their stored order. It reads the current checks on every evaluation, so a check edit applies to stages that have not started. A started stage is never checked again. A stage that names no environment, or whose environments have no checks, starts at once.
 
 ```
-for check in checks(environments used by stage) ordered:
+for env in environments named by the stage's deployment jobs:
+  for check in checks(env) by ordinal:
     branch_control:    Build.SourceBranch must match the allowed list        -> fail => stage failed
-    required_template: plan.templates_used must include an allowed entry     -> fail => stage failed
-    approval:          ensure approvals row; pending => waiting_approval ("Pending Approval");
+    required_template: the pipeline must extend an allowed template          -> fail => stage failed
+    approval:          ensure an approvals row; pending => stage waiting, waitingReason approval;
                        rejected => stage failed; expired => stage skipped
-    exclusive_lock:    INSERT environment_locks ON CONFLICT DO NOTHING;
-                       held => lockBehavior: sequential = wait, runLatest = cancel older waiting runs
+    exclusive_lock:    noted; probed after every other check passed
+take every noted lock in one step, or wait (waitingReason lock) on the first one that is not free;
+  runLatest: also cancel older runs of the same pipeline that wait for that lock
 -> stage running; its ready jobs start
 ```
 
-Checks are ordered by `ordinal`, which is their position in the array you POST. The reference order is `branch_control`, `required_template`, `approval`, `exclusive_lock`. With it, a rejected branch never asks a human, and nobody holds the lock while waiting for approval.
+A waiting stage keeps the status `waiting`; its `waitingReason` is `approval` or `lock`. There is no `waiting_approval` status: "Pending Approval" is a UI label. The scheduler looks at a waiting stage again on its 2 s tick, so a decision, an expiry, a check change or a lock release takes effect within about 2 s (TD-60 in [tech-debt.md](tech-debt.md)). When the stage's environment no longer has an approval check, its pending approval becomes `canceled` and the stage moves on.
 
-The production configuration from the examples. The same payload ships as [examples/environment-checks/production.json](../examples/environment-checks/production.json):
+Checks run in the order of their `ordinal`, which is their position in the array you POST. The server never reorders them by kind. The reference order is `branch_control`, `required_template`, `approval`, `exclusive_lock`: with it, a rejected branch never asks a human. Whatever the order, a stage takes its locks only after every other check passed, so nobody holds a lock while waiting for approval.
+
+`POST /api/environments/{id}/checks` replaces the whole list in one transaction and writes one `environment.checks.update` audit row with the old and the new list. `{id}` is the numeric environment id. A list is refused with `422 unprocessable`, and the stored list is left as it was, when it holds an unknown kind, a config that breaks its kind's schema below (unknown fields included), two checks of one kind, or an `approverUsers` entry that names no user. Reading the list needs `*.read`: `GET /api/environments/{id}/checks`.
+
+The production configuration from the examples, for environment 7. The same payload ships as [examples/environment-checks/production.json](../examples/environment-checks/production.json):
 
 ```http
-POST /api/environments/production/checks
+POST /api/environments/7/checks
 Content-Type: application/json
 X-Requested-With: ci
 
@@ -154,12 +158,12 @@ Outcome vocabulary used in the tables below:
 
 - **pass**: the check is satisfied; the next check runs.
 - **fail**: the stage fails, so the run fails.
-- **pending**: the stage waits; the scheduler re-evaluates on the next event or 2 s tick.
+- **pending**: the stage waits; the scheduler re-evaluates on its 2 s tick.
 - **expired**: the wait timed out.
 
 ### branch_control
 
-Allows the stage only for runs built from listed branches. It matches `Build.SourceBranch` (the full ref, for example `refs/heads/main`). `*` is a wildcard, as in triggers.
+Allows the stage only for runs built from listed branches. It matches `Build.SourceBranch` (the full ref, for example `refs/heads/main`). `*` is a wildcard, as in triggers. An entry without `refs/` is stored as `refs/heads/<entry>`, so `GET` returns `refs/heads/main` for `main`. The full ref is matched, so a tag named `main` does not pass `refs/heads/main`. A pull request run's branch is `refs/pull/<n>/head`, which passes only when an entry such as `refs/pull/*/head` matches it.
 
 Config schema:
 
@@ -183,17 +187,17 @@ Example:
 | Outcome | When | Effect |
 |---|---|---|
 | pass | `Build.SourceBranch` matches an entry | Next check |
-| fail | No entry matches (for example `refs/heads/feature/x`) | Stage `failed`, run `failed` |
+| fail | No entry matches (for example `refs/heads/feature/x`) | Stage `failed`, run `failed`. The stage's jobs end `Skipped` with the issue `environment 'production': branch_control: refs/heads/feature/x matches none of refs/heads/main, refs/heads/release/*` |
 | pending | n/a | n/a |
 | expired | n/a | n/a |
 
-On a redeploy, the branch is the source run's branch. See [artifacts-and-redeploy.md](artifacts-and-redeploy.md#what-still-runs).
+A stored config that no longer decodes fails the check: the gate fails closed. On a redeploy, the branch is the source run's branch. See [artifacts-and-redeploy.md](artifacts-and-redeploy.md#what-still-runs).
 
 ### required_template
 
-Allows the stage only if the run's compiled plan used an approved template. The compiler records every template file it expanded as `templates_used[] {alias, path, sha}`, together with the pinned ref of each repository.
+Allows the stage only if the run's pipeline extends an approved template. The compiler records every template file it expanded as `templates_used[] {alias, path, sha, extends}`, together with the pinned ref of each repository.
 
-The check passes when `templates_used` holds an entry from repository `repository`, with a path in `paths`, at a ref that matches one of `refs`.
+The check passes when the pipeline extends (`extends:`) a template at a path in `paths`, read from the repository resource whose `name` is `repository` and whose `endpoint` is `connection`, pinned to a ref that matches one of `refs`. `connection` is optional; leave it out when the templates live on the pipeline's own connection, so the resource must not name an `endpoint`. The connection is compared because two connections can each hold a repository with the same name. A template that is only included, a template from the pipeline's own repository, and a repository pinned to a commit never pass. A short `ref` such as `main` is read as `refs/heads/main`.
 
 Config schema:
 
@@ -203,6 +207,7 @@ Config schema:
   "required": ["repository", "paths", "refs"],
   "properties": {
     "repository": {"type": "string"},
+    "connection": {"type": "string"},
     "paths": {"type": "array", "items": {"type": "string"}, "minItems": 1},
     "refs":  {"type": "array", "items": {"type": "string"}, "minItems": 1}
   },
@@ -221,7 +226,7 @@ Example:
 | Outcome | When | Effect |
 |---|---|---|
 | pass | The app pipeline extends `pipelines/dotnet-iis.yml@templates` with `ref: refs/tags/v3.2.0` | Next check |
-| fail | Template not used, wrong repository, or ref not allowed (for example `refs/heads/main`) | Stage `failed`, run `failed` |
+| fail | Template not extended, wrong repository, or ref not allowed (for example `refs/heads/main`) | Stage `failed`, run `failed`; the issue names the closest miss |
 | pending | n/a | n/a |
 | expired | n/a | n/a |
 
@@ -250,12 +255,14 @@ Config schema:
 
 | Field | Meaning |
 |---|---|
-| `approverRoles` | Roles whose members may approve |
-| `approverUsers` | Individual users who may approve |
-| `minApprovals` | Distinct approvals needed |
-| `allowRequester` | `true` lets the user who queued the run approve it |
-| `timeoutMinutes` | Time until the approval expires. `expires_at = requested_at + timeoutMinutes` |
+| `approverRoles` | Roles whose members may approve, judged by the caller's effective role in the run's project |
+| `approverUsers` | Individual users who may approve, by username. Each must name an existing user when the list is posted |
+| `minApprovals` | Distinct approvals needed. Default 1 |
+| `allowRequester` | `true` lets the user who queued the run approve it. Default `false` |
+| `timeoutMinutes` | Time until the approval expires, from 1 to 43200 (30 days). Default 1440. `expires_at = requested_at + timeoutMinutes` |
 | `instructions` | Shown to approvers in the inbox |
+
+At least one of `approverRoles` and `approverUsers` must name someone. The stored config has the defaults filled. A pending approval keeps the config it was created with: a check edit applies to the next stage that reaches the check.
 
 Example:
 
@@ -270,8 +277,8 @@ Example:
 |---|---|---|
 | pass | Approvals reach `minApprovals` | Approval `approved`; next check |
 | fail | Any authorised approver rejects | Approval `rejected`; stage `failed`, run `failed` |
-| pending | Fewer than `minApprovals`, not expired | Stage `waiting_approval` ("Pending Approval") |
-| expired | `expires_at` passed | Approval `expired`; stage `skipped` |
+| pending | Fewer than `minApprovals`, not expired | Stage `waiting`, `waitingReason: approval` ("Pending Approval") |
+| expired | `expires_at` passed | Approval `expired`; stage `skipped`; its jobs carry the warning `environment 'production': approval 512 expired` |
 
 ### exclusive_lock
 
@@ -289,15 +296,17 @@ Example:
 {"kind": "exclusive_lock", "config": {}}
 ```
 
-The stage takes the lock with `INSERT INTO environment_locks ... ON CONFLICT DO NOTHING`. It releases the lock when all its jobs are final.
+`environment_locks` holds one row per held lock: the holder's run and stage. Waiters are the stages themselves, with `waitingReason: lock` and the environment they wait on. The lock is free for a stage when no other stage holds it and no stage of an older unfinished run waits for it, so a freed lock goes to the waiting stage of the oldest run. After every other check of every environment passed, the stage takes all the locks it needs in one step, or none. It releases them when all its jobs are final, or when its run ends.
 
 | Outcome | When | Effect |
 |---|---|---|
-| pass | No holder: the insert succeeds | Stage `running`; it holds the lock |
+| pass | The lock is free for this stage | Stage `running`; it holds the lock |
 | fail | n/a | n/a |
-| pending | Another run holds the lock, `lockBehavior: sequential` | Stage waits until the lock is free |
-| pending | Another run holds the lock, `lockBehavior: runLatest` | Older runs waiting for this lock are canceled; this run waits |
+| pending | Another stage holds the lock, or an older run waits for it, `lockBehavior: sequential` | Stage waits, `waitingReason: lock`, until the lock is free for it |
+| pending | The same, `lockBehavior: runLatest` | Older runs of the same pipeline that wait for this lock are canceled; this run waits. A run of another pipeline, and the run that holds the lock, are not canceled |
 | expired | n/a | n/a |
+
+A lock wait has no timeout of its own. It ends when the lock is free, when the run is canceled, or when `runLatest` cancels it. The holder's job timeouts bound it once its jobs are claimed; a holder job still waiting in the queue is not timed (TD-48 in [tech-debt.md](tech-debt.md)), so cancel the holding run. A stage that needs several locked environments waits on one lock at a time (TD-61).
 
 See [deployment-strategies.md](deployment-strategies.md#10-lockbehavior-interplay).
 
@@ -305,11 +314,13 @@ See [deployment-strategies.md](deployment-strategies.md#10-lockbehavior-interpla
 
 When the scheduler reaches an `approval` check:
 
-1. It inserts an `approvals` row: run, stage, environment, check, `status = pending`, `requested_by` (the run's requester), `expires_at`.
-2. It sets the stage status to `waiting_approval`. The UI shows "Pending Approval".
-3. It notifies the SPA approvals inbox. Email and webhook notification are a later add-on.
-4. Approvers decide through the inbox or the API.
-5. When the approval reaches `minApprovals`, it becomes `approved` and the scheduler gets a `NOTIFY`. The stage moves on to the next check.
+1. It inserts an `approvals` row: run, stage, environment, a snapshot of the check's config, `status = pending`, `expires_at`. The requester is read from the run when someone decides.
+2. It sets the stage status to `waiting` with `waitingReason: approval`. The UI shows "Pending Approval". While nothing else of the run is queued or running, the run's `waitingReason` is `approval` and its git status reads `Waiting for approval: <environment>`.
+3. The approval appears in `GET /api/approvals?status=pending`. Email and webhook notification are a later add-on (TD-11).
+4. Approvers decide through the API (the SPA inbox arrives in M14).
+5. When the approval reaches `minApprovals`, it becomes `approved`. On its next 2 s tick the scheduler moves the stage on to the next check.
+
+A run cancel skips a stage that waits for approval, whatever its condition, and its pending approval becomes `canceled`. A completed stage and a finished run cancel theirs too.
 
 ```mermaid
 stateDiagram-v2
@@ -317,21 +328,28 @@ stateDiagram-v2
     pending --> pending: approve (count < minApprovals)
     pending --> approved: approve (count reaches minApprovals)
     pending --> rejected: any authorised reject
-    pending --> expired: watchdog, now > expires_at
+    pending --> expired: leader reconcile, now > expires_at
+    pending --> canceled: run canceled, runLatest, check removed, or stage completed
     approved --> [*]: stage continues to next check
     rejected --> [*]: stage failed, run failed
     expired --> [*]: stage skipped
+    canceled --> [*]: stage skipped or check gone
 ```
 
-Stage status as seen in the UI:
+Stage status and waiting reason:
 
 ```mermaid
 stateDiagram-v2
+    state "waiting (approval)" as waitApproval
+    state "waiting (lock)" as waitLock
     [*] --> pending
-    pending --> waiting_approval: approval check reached
-    waiting_approval --> running: approved (and lock acquired)
-    waiting_approval --> failed: rejected
-    waiting_approval --> skipped: expired
+    pending --> waitApproval: approval check reached
+    waitApproval --> waitLock: approved, lock not free
+    waitApproval --> running: approved, lock free or none
+    waitLock --> running: lock free
+    waitApproval --> failed: rejected
+    waitApproval --> skipped: expired or run canceled
+    waitLock --> skipped: run canceled
     running --> [*]
     failed --> [*]
     skipped --> [*]
@@ -339,14 +357,15 @@ stateDiagram-v2
 
 ## 5. Who can approve
 
-`POST /api/approvals/{id}/approve` runs these checks in order:
+`POST /api/approvals/{id}/approve` runs these checks in order. A caller who cannot read the run's project gets `404 not_found` first.
 
-1. The caller has the RBAC permission `releases.approve` (Admin, Release Manager). Otherwise `403 forbidden`.
-2. The caller is in the check's `approverRoles` or `approverUsers`. Otherwise `403 forbidden`.
-3. The caller is not the run's requester (`runs.requested_by`), unless `allowRequester` is `true`. Otherwise `409 conflict`.
-4. The decision is inserted. One decision per user per approval; a second one gets `409 conflict`.
-5. If the approval count reaches `minApprovals`, the approval becomes `approved` and the scheduler is notified.
-6. The audit log entry is written.
+1. The approval is still pending, not past `expires_at`, and its run has no cancel request. Otherwise `409 conflict`, for every caller.
+2. The caller has the RBAC permission `releases.approve` (Admin, Release Manager) in the run's project. Otherwise `403 forbidden`.
+3. The caller's effective role in the run's project is in the check's `approverRoles`, or their username is in `approverUsers`. Otherwise `403 forbidden`.
+4. The caller is not the run's requester, unless `allowRequester` is `true`. Otherwise `409 conflict` with "self-approval is not allowed for this environment".
+5. The decision is inserted. One decision per user per approval; a second one gets `409 conflict`.
+6. If the approval count reaches `minApprovals`, the approval becomes `approved`. The scheduler acts on it at its next tick.
+7. The audit log entry is written in the same transaction.
 
 Both conditions 1 and 2 must hold. Listing `developer` in `approverRoles`, or a Developer user in `approverUsers`, has no effect: that user lacks `releases.approve`.
 
@@ -362,11 +381,11 @@ Both conditions 1 and 2 must hold. Listing `developer` in `approverRoles`, or a 
 
 Project-scoped roles override global roles. A user who is a Release Manager in project `platform` can approve `platform` releases even if their global role is Developer. See [rbac.md](rbac.md#project-scoped-vs-global-roles).
 
-For a redeploy, the requester is the user who clicked Redeploy: since M9 the redeploy run's `requestedBy` and `Build.RequestedFor` name that user. The approval runs again; a previous approval of the source run does not carry over. Until M10 builds the checks, a redeploy deploys without approval, like any run.
+The requester is the user who queued the run by hand. For a redeploy, it is the user who clicked Redeploy: the redeploy run's `requestedBy` and `Build.RequestedFor` name that user. The approval runs again; a previous approval of the source run does not carry over. A run started by a push, pull request, schedule or pipeline trigger has no requester, because git identities are not mapped to users, so the self-approval rule refuses nobody for it (TD-59 in [tech-debt.md](tech-debt.md)). Queue protected releases by hand, or list approvers who do not push to the branch.
 
 ## 6. Reject and timeout
 
-**Reject.** `POST /api/approvals/{id}/reject` with a comment. The same rules 1 to 3 apply. One authorised reject sets the approval to `rejected`, even if `minApprovals` is above 1 and others already approved. The stage fails, so the run fails.
+**Reject.** `POST /api/approvals/{id}/reject` with a comment. A reject without a comment gets `400 bad_request`. The same rules 1 to 5 apply. One authorised reject sets the approval to `rejected`, even if `minApprovals` is above 1 and others already approved. The stage fails, so the run fails.
 
 ```bash
 curl -sS -X POST https://ci.example.internal/api/approvals/512/reject \
@@ -375,7 +394,7 @@ curl -sS -X POST https://ci.example.internal/api/approvals/512/reject \
   -d '{"comment": "CAB-2291 not approved yet."}'
 ```
 
-**Timeout.** The watchdog runs every 15 s. An approval past `expires_at` becomes `expired`, and the stage becomes `skipped`. Stages that depend on it are skipped by the default `succeeded()` condition. To release later, queue a new run, or redeploy the run. See [runbooks/redeploy-previous-build.md](runbooks/redeploy-previous-build.md).
+**Timeout.** The leader's reconcile looks at every run that waits for approval on its 2 s tick. An approval past `expires_at` becomes `expired`, and the stage becomes `skipped`; its jobs carry the warning `environment '<name>': approval <id> expired`. Stages that depend on it are skipped by the default `succeeded()` condition. A pull request run in which an approval expired posts failure with `Approval expired` when it completes. To release later, queue a new run, or redeploy the run. See [runbooks/redeploy-previous-build.md](runbooks/redeploy-previous-build.md).
 
 `timeoutMinutes` is separate from `ManualApproval@1`. That task pauses a `pool: server` job, is written in YAML, and has its own `onTimeout` input. See [tasks/ManualApproval.md](tasks/ManualApproval.md).
 
@@ -425,7 +444,7 @@ X-Requested-With: ci
 
 ## 8. Audit
 
-Every decision writes an `audit_log` row: actor, action, target type `approval`, target id, and data (run, stage, environment, decision, comment). Every denied mutation is logged as well, so a Developer's `403` attempt and a requester's `409` attempt both leave a trace. Expiry is recorded with the system as actor. See [rbac.md](rbac.md#audit-log) for the event list.
+Every decision writes an `approval.approve` or `approval.reject` row in `audit_log`: actor, target type `approval`, target id, and data (run, project, pipeline, stage, environment or job, decision, comment). Every refused attempt is logged as `access.denied`, so a Developer's `403` attempt and a requester's `409` attempt both leave a trace. Expiry is recorded as `approval.expire` with no actor. See [rbac.md](rbac.md#audit-log) for the event list.
 
 Changes to checks and resources are audited too: who changed which check of which environment, with the old and new config.
 
@@ -442,13 +461,7 @@ Checks live on the environment, in server configuration (ADR 0004, see [adr/](ad
 
 ## 10. Open items
 
-- **TBD:** whether the server enforces the kind order (`branch_control`, `required_template`, `approval`, `exclusive_lock`) or follows `ordinal` as given.
-- **TBD:** whether `POST /api/environments/{id}/checks` replaces the whole list (assumed here) or appends. The §12.13 example addresses the environment by name; whether `{id}` also accepts a name is TBD.
-- **TBD:** defaults and required fields of the `approval` config (proposed: at least one of `approverRoles` / `approverUsers`; `minApprovals` default 1).
-- **TBD:** whether `approverUsers` holds usernames (as shown) or user ids.
+- **Settled in M10:** the server follows `ordinal` as given and never reorders by kind; `POST /api/environments/{id}/checks` replaces the whole list and takes only the numeric id; the `approval` defaults and limits are in [section 3](#approval); `approverUsers` holds usernames; a run cancel cancels a pending approval; a lock wait has no timeout of its own; a pull request run passes `branch_control` only through an entry that matches `refs/pull/<n>/head`.
 - **TBD:** creating an environment at agent registration. M5 refuses an environment that does not exist with `404`.
 - **TBD:** joining several environments from the CLI. M5's `ci-agent configure` takes one `--environment`; the register API takes a list.
-- **TBD:** what happens to a pending approval when the run is canceled.
-- **TBD:** the requester of a webhook-triggered run, for the self-approval rule (`requested_by` mapping from the git host user).
-- **TBD:** a timeout for stages that wait on `exclusive_lock`.
-- **TBD:** whether `Build.SourceBranch` of a pull-request run can ever pass `branch_control`.
+- **TBD:** the requester of a trigger-started run, for the self-approval rule: mapping a git host identity to a user (TD-59).

@@ -347,6 +347,22 @@ func TestRecomputeRunStates(t *testing.T) {
 		e.tx(func(tx pgx.Tx) error { return store.StartRun(e.ctx, tx, r.ID) })
 	}
 	long := strings.Repeat("é", 150)
+	for _, env := range []string{"production", "staging"} {
+		if _, err := store.CreateEnvironment(e.ctx, e.pool, "p", env); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// wait makes stage of r wait for reason on environment env (R37).
+	wait := func(r store.Run, stage, reason, env string) {
+		e.sql(`UPDATE run_stages SET status = 'waiting', waiting_reason = $3,
+			waiting_environment_id = (SELECT id FROM environments WHERE name = $4) WHERE run_id = $1 AND name = $2`, r.ID, stage, reason, env)
+	}
+	// expired gives r an expired approval of its stage Deploy for production (R38).
+	expired := func(r store.Run) {
+		e.sql(`INSERT INTO approvals (run_id, stage_id, kind, environment_id, status, config, expires_at)
+			SELECT $1, s.id, 'environment', e.id, 'expired', '{}', now() FROM run_stages s, environments e
+			WHERE s.run_id = $1 AND s.name = 'Deploy' AND e.name = 'production'`, r.ID)
+	}
 	cases := []struct {
 		name        string
 		setup       func(sha string) store.Run
@@ -377,6 +393,54 @@ func TestRecomputeRunStates(t *testing.T) {
 			}
 			return r
 		}, "pending", "Running"},
+		{"waiting for approval before any job started", func(sha string) store.Run {
+			r := e.push(sha)
+			e.stages(r, []string{"Deploy"})
+			start(r)
+			wait(r, "Deploy", "approval", "production")
+			return r
+		}, "pending", "Waiting for approval: production"},
+		{"AE8: waiting for a lock", func(sha string) store.Run {
+			r := e.push(sha)
+			e.startJob(r, e.stages(r, []string{"Build", "Deploy"}, "Succeeded")[0], "completed")
+			wait(r, "Deploy", "lock", "production")
+			return r
+		}, "pending", "Waiting for lock: production"},
+		{"an approval wait is named before an earlier lock wait", func(sha string) store.Run {
+			r := e.push(sha)
+			e.stages(r, []string{"Stage", "Deploy"})
+			start(r)
+			wait(r, "Stage", "lock", "staging")
+			wait(r, "Deploy", "approval", "production")
+			return r
+		}, "pending", "Waiting for approval: production"},
+		{"a lock wait beside a running job shows the job", func(sha string) store.Run {
+			r := e.push(sha)
+			e.startJob(r, e.stages(r, []string{"Build", "Deploy"})[0], "running")
+			wait(r, "Deploy", "lock", "production")
+			return r
+		}, "running", "Running"},
+		{"AE7: a pull request run whose approval expired", func(sha string) store.Run {
+			r := e.pullRun(7, sha, false)
+			e.stages(r, []string{"Deploy"}, "Skipped")
+			expired(r)
+			e.finish(r, "Succeeded")
+			return r
+		}, "failed", "Approval expired"},
+		{"a canceled pull request run whose approval expired", func(sha string) store.Run {
+			r := e.pullRun(8, sha, false)
+			e.stages(r, []string{"Deploy"}, "Skipped")
+			expired(r)
+			e.finish(r, "Canceled")
+			return r
+		}, "canceled", "Canceled"},
+		{"a push run whose approval expired reports its result", func(sha string) store.Run {
+			r := e.push(sha)
+			e.stages(r, []string{"Deploy"}, "Skipped")
+			expired(r)
+			e.finish(r, "Succeeded")
+			return r
+		}, "succeeded", "Succeeded"},
 		{"Succeeded", func(sha string) store.Run {
 			r := e.push(sha)
 			e.finish(r, "Succeeded")
