@@ -35,11 +35,23 @@ type APIError struct {
 	Status  int
 	Code    string
 	Message string
+	// Committer is the dispatch that published the artifact a put presign answered 409 for, and
+	// CommitterSHA256 the sha256 of what it published.
+	Committer       int64
+	CommitterSHA256 string
 }
 
 // StatusCode returns the HTTP status, so packages that cannot import this one can classify the
 // answer.
 func (e *APIError) StatusCode() int { return e.Status }
+
+// CommittedBy returns the dispatch that holds the artifact name of a 409 put presign, 0 for
+// any other answer, so the executor can tell its own earlier commit (R5).
+func (e *APIError) CommittedBy() int64 { return e.Committer }
+
+// CommittedSHA256 returns the sha256 of the artifact a 409 put presign names, "" for any other
+// answer.
+func (e *APIError) CommittedSHA256() string { return e.CommitterSHA256 }
 
 func (e *APIError) Error() string {
 	if e.Message == "" {
@@ -109,9 +121,10 @@ func (c *Client) do(ctx context.Context, method, path string, timeout time.Durat
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		var eb protocol.ErrorBody
+		var eb protocol.PresignConflict
 		json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&eb) //nolint:errcheck // a body without detail still fails
-		return resp.StatusCode, &APIError{Status: resp.StatusCode, Code: eb.Error.Code, Message: eb.Error.Message}
+		return resp.StatusCode, &APIError{Status: resp.StatusCode, Code: eb.Error.Code, Message: eb.Error.Message, Committer: eb.CommittedBy,
+			CommitterSHA256: eb.CommittedSHA256}
 	}
 	if out != nil && resp.StatusCode != http.StatusNoContent {
 		if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
@@ -168,5 +181,30 @@ func (c *Client) Variables(ctx context.Context, id int64, jobToken string, vars 
 func (c *Client) jobPost(ctx context.Context, id int64, route, jobToken string, body any) error {
 	_, err := c.do(ctx, "POST", "/dispatches/"+strconv.FormatInt(id, 10)+"/"+route, requestTimeout,
 		map[string]string{protocol.JobTokenHeader: jobToken}, body, nil)
+	return err
+}
+
+// Presign asks for a presigned URL of an artifact of the dispatch in r.
+func (c *Client) Presign(ctx context.Context, jobToken string, r protocol.PresignRequest) (protocol.PresignResponse, error) {
+	var out protocol.PresignResponse
+	err := c.artifactPost(ctx, "presign", jobToken, r, &out)
+	return out, err
+}
+
+// Commit records an uploaded artifact; a repeated commit of the same bytes succeeds.
+func (c *Client) Commit(ctx context.Context, jobToken string, r protocol.CommitRequest) error {
+	return c.artifactPost(ctx, "commit", jobToken, r, nil)
+}
+
+// Resolve picks the source run of a download and lists its artifacts.
+func (c *Client) Resolve(ctx context.Context, jobToken string, r protocol.ResolveRequest) (protocol.ResolveResponse, error) {
+	var out protocol.ResolveResponse
+	err := c.artifactPost(ctx, "resolve", jobToken, r, &out)
+	return out, err
+}
+
+// artifactPost posts to an artifact route, which takes the dispatch id in the body.
+func (c *Client) artifactPost(ctx context.Context, route, jobToken string, body, out any) error {
+	_, err := c.do(ctx, "POST", "/artifacts/"+route, requestTimeout, map[string]string{protocol.JobTokenHeader: jobToken}, body, out)
 	return err
 }

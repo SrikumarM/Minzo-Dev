@@ -37,7 +37,7 @@ ADRs: [adr/](adr/).
 | Rogue agent registers | Registration tokens are hashed, scoped to pools and environments, expire within 365 days, have an optional maximum number of uses, and can be revoked. Registration locks the token row, so concurrent registrations cannot pass the limit. `startDisabled` holds new agents `enabled=false` until an admin enables them. Every registration is audited with the token's id and name and the client address |
 | Agent name taken over | Whoever holds a token for a pool can re-register an existing agent name in it and get a new secret for it. It is audited as `agent.reregister`, never re-enables a disabled agent, and a `startDisabled` token disables it. Keep tokens short-lived and revoke them after the rollout |
 | Agent secret stolen | The secret is stored hashed. It works only on the agent API: the user API refuses it, and the agent API refuses user tokens and sessions. An admin can disable or delete the agent. Rotate it with `ci-agent configure`. The secret is never valid for git or object storage |
-| Job token reused | Scoped to one dispatch and the agent that claimed it, and valid only while the dispatch runs. Cleared when the dispatch completes or the server fails it. Since M6 it also opens the git proxy for its run's pinned commits; from M9 it covers the run's artifacts |
+| Job token reused | Scoped to one dispatch and the agent that claimed it, and valid only while the dispatch runs. Cleared when the dispatch completes or the server fails it. Since M6 it also opens the git proxy for its run's pinned commits. Since M9 it gets presigned URLs for its own dispatch's uploads and for downloads of artifacts its project's runs published, under the rules in [Artifacts](#artifacts). A redeploy run copies the source run's pins, so its job token opens the proxy for the source run's `self` commit, even though no `checkout: self` step remains |
 | Webhook spoofed | Per-connection secret, constant-time compare, replay window (delivery id cache, 10 min). A delivery can record changes only for the repositories of its own connection. Unknown connection ids get the same `401` as a failed check |
 | Webhook endpoint flooded | Kinds verified by a header are refused before their body is read. Bodies are capped at 25 MiB. The receiver records and returns; it never fetches or compiles inside the host's request |
 | YAML bomb | Limits: 100 files, depth 100, 20 MB, alias expansion cap, expression length cap |
@@ -56,7 +56,10 @@ ADRs: [adr/](adr/).
 | A pipeline file reads another team's repository | A repository resource can name any repository that a connection of the pipeline's project can read, and a pull request author can edit the file. Limit each connection token to the repositories its pipelines need, and keep repositories that only some pipelines may read on a connection in a project of their own ([git-hosts.md](git-hosts.md#71-tokens)) |
 | Pull request from a fork | Its run compiles and is created like any other, flagged with `System.PullRequest.IsFork` = `True` and `pullRequest.isFork`. It pins no repository resource: a file that declares one fails to compile, so the server neither records nor fetches a repository that a fork's file names. It waits until a user with `runs.queue` authorizes it, and then runs without secrets or connections, deploys nothing and never runs on an environment's agent ([Pull requests from forks](#pull-requests-from-forks)). Pull requests from forks on `ms-git-repos` start no run ([TD-31](tech-debt.md#register)) |
 | Deployment job claimed by an agent that left the environment | A dispatch for a deployment target can be claimed only while the target's resource still belongs to the claiming agent. A queued target whose resource was removed, or whose agent re-registered without the environment, fails with `TargetRemoved`; one whose agent is disabled fails with `AgentDisabled` ([api/agent-protocol.md](api/agent-protocol.md#get-jobsnext-long-poll)) |
-| Artifact replaced after build | Insert-only rows with a trigger. sha256 verified on every download. Bucket versioning and object lock recommended |
+| Artifact replaced after build | Insert-only rows with a trigger. Each object key holds the dispatch id, so a late upload from a lost dispatch cannot overwrite an object another dispatch committed. A PUT URL signs the archive's size, and the commit checks the stored size. sha256 verified on every download. Bucket versioning and object lock recommended |
+| Artifact read by the wrong run | A dispatch reads only artifacts of runs in its own project; a fork pull request run reads only its own artifacts, and no run reads a fork run's ([Artifacts](#artifacts)) |
+| Archive writes outside its folder | The agent checks every entry before it writes a file: an entry or link that leaves the target folder, through `..`, an absolute path or a link, fails the step and nothing of that artifact is written |
+| Rollback deploys other bytes | A redeploy's `current` downloads take the source run's artifacts on the server, and a download that picks its run by rule (`latest`, `latestFromBranch`) fails in a redeploy run ([artifacts-and-redeploy.md](artifacts-and-redeploy.md#what-still-runs)) |
 | Unsafe XML transform | `ConfigTransform@1` rejects `xdt:Import` unless `CI_ALLOW_UNSAFE_XDT=true` |
 | Job code runs on targets | Anyone who can change the YAML that deploys to an environment can run code on its targets. `branch_control` and `required_template` limit which YAML may deploy; `approval` adds a human |
 | Git host token over-scoped | Each connection token has only the scopes in [git-hosts.md](git-hosts.md#71-tokens): read, plus commit-status write when `reportStatus` is on. Tokens are limited to the connected repositories. Classic GitHub `repo` tokens and personal GitLab `api` tokens are not recommended. The compiler rejects a step that references a connection with `reportStatus` on or `triggerMode` `poll` or `both`, so that token never reaches a job, even from YAML a pull request author edited. Pipeline steps that call the host use a separate connection |
@@ -154,6 +157,17 @@ A pull request from a fork runs code that a person outside the repository wrote.
 
 Pull requests from forks on `ms-git-repos` start no run ([TD-31](tech-debt.md#register)).
 
+## Artifacts
+
+Since M9 agents publish and download artifacts with presigned URLs ([artifacts-and-redeploy.md](artifacts-and-redeploy.md)). The server checks each request:
+
+- **Own dispatch only.** A URL is issued only to the agent running the dispatch, under its job token, for one object, one method and 15 minutes. A PUT URL writes only that dispatch's own key.
+- **Own project only.** A dispatch reads artifacts of runs in its own run's project. A download from another project's run fails with a message that cross-project downloads are not supported, until a grant exists ([TD-57](tech-debt.md#register)). A pipeline resource on another project's pipeline compiles with a warning.
+- **Forks are sealed off.** A fork pull request run reads only its own artifacts, and no other run reads a fork pull request run's artifacts. Fork-built bytes never reach a deployment.
+- **Rule-based picks skip untrusted runs.** `latest`, `latestFromBranch`, pipeline resources and the retention keep set never pick a pull request run or a redeploy run.
+- **Rollbacks use pinned bytes.** In a redeploy run, `current` means the source run, and a download that picks its run by rule fails.
+- **No credentials on agents.** Agents never get storage credentials, and the URL is masked in the job's logs. An error message drops the URL's query, which holds the signature.
+
 ## Transport and TLS
 
 - TLS is required. Either the server terminates it with `CI_TLS_CERT` and `CI_TLS_KEY`, or a reverse proxy in front of it does. Default listen address: `:8443` (`CI_LISTEN`).
@@ -174,10 +188,10 @@ Pull requests from forks on `ms-git-repos` start no run ([TD-31](tech-debt.md#re
 | Session | `__Host-ci_session` cookie, 32 random bytes | Server, at login | SPA calls | SHA-256 (`sessions.id_hash`) | `CI_SESSION_TTL` idle (12 h default); 7 days at most | Logout; expiry; the user is disabled, their password is reset, or they change it in another session |
 | API token | `cit_…` | User, from a signed-in session | `Authorization: Bearer` on `/api/*` | SHA-256 (`api_tokens.token_hash`) | 90 days by default, at most 365 | Delete the token; the user is disabled or their password is reset |
 | One-time password | random text | Server, at user creation, password reset or `bootstrap-admin` | First sign-in only: every other call is refused until it is replaced | argon2id, like any password | Until replaced | A new reset |
-| Presigned URL | URL | Server, at presign | One PUT or GET of one object | Not stored | Short (value TBD) | Expiry |
+| Presigned URL | URL | Server, at presign, to the agent running the dispatch under its job token | One PUT or GET of one object; a PUT URL also signs the size | Not stored; the agent masks it in the job's logs | 15 min | Expiry |
 | Webhook secret | per connection | Admin | Verify webhook deliveries | AES-GCM (`connections.webhook_secret_enc`) | Until changed | Change it, or remove it with `webhookSecret: null` |
 
-A job token covers one dispatch, the SHAs pinned in its run, and its artifacts. It is not valid for another dispatch.
+A job token covers one dispatch, the SHAs pinned in its run, its own uploads, and the artifacts its run may read ([Artifacts](#artifacts)). It is not valid for another dispatch.
 
 The three agent credentials are 32 random bytes in base64url after their prefix. Registration token values and agent secrets never appear in the audit log or the server logs; a refused registration is logged with the agent name, pool and client address only.
 
@@ -241,9 +255,10 @@ limits stop the compile as soon as they are passed, so an oversized pipeline is 
 **Object storage**
 
 - [ ] A dedicated bucket, not public.
-- [ ] Bucket versioning and object lock on.
+- [ ] Bucket versioning and object lock on, with a lifecycle rule that expires noncurrent versions and delete markers, so pruned objects leave storage.
 - [ ] Credentials for the server only, preferably an instance role. No storage keys on agents.
-- [ ] Agents allowed to reach the storage endpoint over HTTPS (for presigned URLs), nothing more.
+- [ ] Agents allowed to reach the storage endpoint (`CI_S3_PUBLIC_ENDPOINT`) over HTTPS (for presigned URLs), nothing more.
+- [ ] `CI_ARTIFACT_RETENTION_DAYS` and `CI_ARTIFACT_KEEP_RUNS` long enough for every build you may roll back to.
 
 **Access**
 
@@ -295,7 +310,6 @@ Report suspected vulnerabilities privately. Do **not** open a public issue.
 
 - **TBD:** security contact, `SECURITY.md`, disclosure timelines.
 - **TBD:** rotation procedure for `CI_MASTER_KEY` (re-encryption of stored secrets).
-- **TBD:** presigned URL lifetime.
 - **TBD:** the identifier of the `ms-git-repos` kind (O2).
 - **TBD:** what `System.AccessToken` / `CI_ACCESS_TOKEN` contains (assumed: the job token) and what it may call.
 - **TBD:** whether GitLab needs the Maintainer role to post statuses on protected branches. Developers reportedly get `403` ([git-hosts.md](git-hosts.md#11-open-items)).
@@ -303,4 +317,5 @@ Report suspected vulnerabilities privately. Do **not** open a public issue.
 - **TBD:** whether the `ms-git-repos` policy reset applies to a pull request status posted without an iteration ([TD-31](tech-debt.md#register)).
 - Settled in M7: the policy for pull requests from forks ([Pull requests from forks](#pull-requests-from-forks)).
 - Settled in M8: steps run as the agent's service account ([Pipeline code on the agent](#pipeline-code-on-the-agent)); the agent masks every non-empty secret value, with no minimum length.
-- Tracked in [tech-debt.md](tech-debt.md): TD-03 (masking gaps for partial or transformed secrets; the server's second pass, M11), TD-55 (a process that leaves its process group escapes the kill on Linux), TD-07 (master key from an environment variable, no KMS or rotation), TD-05 (bundled node24 past end-of-life).
+- Settled in M9: presigned URLs live 15 minutes; who may read an artifact ([Artifacts](#artifacts)).
+- Tracked in [tech-debt.md](tech-debt.md): TD-03 (masking gaps for partial or transformed secrets; the server's second pass, M11), TD-55 (a process that leaves its process group escapes the kill on Linux), TD-07 (master key from an environment variable, no KMS or rotation), TD-05 (bundled node24 past end-of-life), TD-57 (no cross-project artifact grant).

@@ -368,7 +368,7 @@ func TestCreateStatus(t *testing.T) {
 func TestPredefined(t *testing.T) {
 	f := newFixture(t)
 	f.c.PublicURL = "https://ci.example"
-	keys := []string{"Build.DefinitionName", "Build.IsRedeploy", "Build.Reason", "Build.RequestedFor", "Build.Repository.Name",
+	keys := []string{"Build.DefinitionName", "Build.IsRedeploy", "Build.Reason", "Build.RedeployOfBuildId", "Build.RequestedFor", "Build.Repository.Name",
 		"Build.Repository.Provider", "Build.Repository.Uri", "Build.SourceBranch", "Build.SourceBranchName", "Build.SourceVersion",
 		"System.DefinitionId", "System.Project", "System.ServerUri", "System.PullRequest.PullRequestId",
 		"System.PullRequest.SourceBranch", "System.PullRequest.SourceCommitId", "System.PullRequest.TargetBranch",
@@ -393,5 +393,67 @@ func TestPredefined(t *testing.T) {
 	}
 	if script := p.Plan.Stages[0].Jobs[0].Steps[1].Inputs["script"]; script != strings.Join(want, "|") || len(got) != len(keys) {
 		t.Fatalf("compiled %q, rebuilt %v", script, got)
+	}
+}
+
+// TestPipelineResourceVersion covers AE12, R36, R37 and R47: a version pins the newest selectable
+// run with that build number, an unknown one fails the compile, tags pin nothing, and a resource
+// on another project warns.
+func TestPipelineResourceVersion(t *testing.T) {
+	f := newFixture(t)
+	up := f.pipeline(f.conn, "orders-api", "team/up.git")
+	finished := func(number, reason string, redeployOf int64) int64 {
+		var run store.Run
+		err := store.InTx(ctx, f.pool, func(tx pgx.Tx) (err error) {
+			run, err = store.CreateRun(ctx, tx, store.NewRun{PipelineID: up.ID, BuildNumber: number, Reason: reason,
+				SourceBranch: "refs/heads/main", Result: "Succeeded", RedeployOfRunID: redeployOf})
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return run.ID
+	}
+	first := finished("20261020.1", "Manual", 0)
+	finished("20261021.1", "Manual", 0)
+	finished("20261022.9", "Redeploy", first)
+	if _, err := store.CreateProject(ctx, f.pool, "other"); err != nil {
+		t.Fatal(err)
+	}
+	oc, err := store.CreateConnection(ctx, f.pool, store.Connection{Project: "other", Name: "repos", Kind: gitprovider.GenericGit,
+		URL: f.host.URL, Auth: gitprovider.SealAuth(f.c.Sealer, gitprovider.Auth{}), TriggerMode: "webhook", PollIntervalSeconds: 60})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := store.UpsertRepository(ctx, f.pool, oc.ID, "team/lib.git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreatePipeline(ctx, f.pool, store.NewPipeline{Project: "other", Name: "lib", RepositoryID: r.ID,
+		DefaultBranch: "main", YAMLPath: "pipeline.yml", StatusName: "lib"}); err != nil {
+		t.Fatal(err)
+	}
+	app := f.pipeline(f.conn, "app", "team/app.git")
+	repo := f.host.Repo(t, "team/app")
+	compile := func(resources string) (store.Run, *Prepared) {
+		head := repo.Commit("main", "change", map[string]string{"pipeline.yml": "resources:\n  pipelines:\n" + resources + minimal})
+		return f.create(Request{Pipeline: app, Reason: "Manual", SHA: head})
+	}
+
+	run, p := compile("    - pipeline: api\n      source: orders-api\n      version: 20261020.1\n" +
+		"    - pipeline: tagged\n      source: orders-api\n      version: 20261021.1\n      tags: [ prod ]\n" +
+		"    - pipeline: lib\n      source: lib\n      project: other\n")
+	if res := resourcesOf(t, run); p.Plan == nil || res["api"] != (entry{Pipeline: up.ID, Run: first}) || res["tagged"] != (entry{Pipeline: up.ID}) {
+		t.Fatalf("resources %+v, diagnostics %v", res, p.Diagnostics)
+	}
+	if len(p.Diagnostics) != 1 || !strings.Contains(p.Diagnostics[0].Message, "artifacts of project 'other' cannot be downloaded") {
+		t.Errorf("diagnostics %v", p.Diagnostics)
+	}
+	for _, version := range []string{"20261099.9", "20261022.9"} {
+		_, p = compile("    - pipeline: api\n      source: orders-api\n      version: " + version + "\n")
+		if p.Plan != nil || len(p.Diagnostics) != 1 || !strings.Contains(p.Diagnostics[0].Message, "pipeline resource 'api'") ||
+			!strings.Contains(p.Diagnostics[0].Message, version) {
+			t.Errorf("version %s: %v", version, p.Diagnostics)
+		}
 	}
 }

@@ -46,6 +46,9 @@ func (s *Server) agentTable() []agentRoute {
 		{"POST", p + "/dispatches/{id}/logs", false, s.logLines},
 		{"POST", p + "/dispatches/{id}/variables", false, s.runVariables},
 		{"POST", p + "/dispatches/{id}/complete", false, s.complete},
+		{"POST", p + "/artifacts/presign", false, s.presignArtifact},
+		{"POST", p + "/artifacts/commit", false, s.commitArtifact},
+		{"POST", p + "/artifacts/resolve", false, s.resolveArtifacts},
 	}
 }
 

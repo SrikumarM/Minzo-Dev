@@ -55,7 +55,8 @@ const agentStopped = "the agent stopped before the job finished"
 //   - s.log(text) for a line of the agent's own (masked, not parsed), s.logLine(text, cut) for a
 //     process's output line that is not parsed; s.warn(msg) and
 //     s.addIssue(is) for the step record; s.setVariable(name, value) for a variable later steps
-//     see, free of the read-only rules (checkout's System.DefaultWorkingDirectory);
+//     see, free of the read-only rules (checkout's System.DefaultWorkingDirectory), and
+//     s.setOutput(name, value) for an output of the step (ArtifactDownload's runId);
 //   - s.m, the job's masker, and s.jobToken and s.repositories for checkout through the proxy.
 type taskRunner func(ctx context.Context, s *stepRun) (result string, err error)
 
@@ -650,4 +651,15 @@ func (s *stepRun) setVariable(name, value string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.fx.vars = append(s.fx.vars, setVar{name: name, value: value, internal: true})
+}
+
+// setOutput sets the output variable name of the step, as task.setvariable with isOutput
+// would; a step without a name has no outputs, so it sets nothing.
+func (s *stepRun) setOutput(name, value string) {
+	if s.step.Name == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.fx.vars = append(s.fx.vars, setVar{name: name, value: value, output: true, internal: true})
 }

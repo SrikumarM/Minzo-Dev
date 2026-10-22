@@ -1,6 +1,8 @@
 # Runbook: redeploy a previous build
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: the redeploy is implemented in milestone M9 (`POST /api/runs/{id}/redeploy`). The
+> approval steps need the environment checks of M10; until then a redeploy deploys without
+> approval. The UI steps need the screens of M14; use the API until then.
 
 Use this runbook to put an environment back on the exact artifacts of an earlier successful run, without rebuilding. The procedure covers the redeploy request, the approval, and the checks that prove the right package was deployed.
 
@@ -19,8 +21,10 @@ Do **not** use it to deploy new code (queue a normal run), or for a run whose ar
 - The `runs.redeploy` permission: Release Manager or Admin, globally or in this project.
 - A **second person** who can approve the target environment. With `allowRequester: false` you cannot approve your own redeploy.
 - The source run:
-  - result `Succeeded`
-  - artifacts still present (not pruned by retention)
+  - result `Succeeded` (`SucceededWithIssues` is refused)
+  - a build run: not a pull request run, and not itself a redeploy (redeploy the original build instead)
+  - artifacts still present (not pruned by retention), its own or in the runs its pipeline resources pinned
+  - template commits it pinned still on the git host or the server's mirror
 - Every target agent of the environment is online. An enabled offline target fails the job before batch 1.
 - For the API path: an API token in `CI_API_TOKEN`.
 
@@ -35,7 +39,7 @@ Do **not** use it to deploy new code (queue a normal run), or for a run whose ar
      -H "Authorization: Bearer $CI_API_TOKEN"
    ```
 
-   Confirm `"result": "Succeeded"`, and that `artifacts` lists the package (for example `drop`) with a `sha256`. Note the sha256.
+   Confirm `"result": "Succeeded"`, `"isRedeploy": false`, `"pullRequest": null`, and that `artifacts` lists the package (for example `drop`) with a `sha256` and `"pruned": false`. Note the sha256.
 
 3. **Check the targets.** Open **Environments**, then the environment (for example `production`), then **Resources**. Every resource the deployment selects must show `idle` or `busy`. If one is `offline`, follow [agent-lost-during-deployment.md](agent-lost-during-deployment.md) first.
 
@@ -49,22 +53,22 @@ Do **not** use it to deploy new code (queue a normal run), or for a run whose ar
    ```
 
    ```json
-   {"id": 1240, "status": "queued", "reason": "Redeploy", "isRedeploy": true, "redeployOfRunId": 1180}
+   {"id": 1240, "buildNumber": "20261022.4", "status": "queued", "reason": "Redeploy", "isRedeploy": true, "redeployOfRunId": 1180}
    ```
 
-   Note the new run id (`1240`).
+   Note the new run id (`1240`). The redeploy has its own build number; the deployed build is run `1180`. A second request makes a second run, so send it once. A `409 conflict` names the rule the source run breaks ([../api/rest.md](../api/rest.md#post-apirunsidredeploy)).
 
-6. **Watch the run start.** The stage graph has no build stage. Deploy stages start without waiting for a build. Stages for gated environments stop at **Pending Approval**.
+6. **Watch the run start.** The stage graph has no build stage. Deploy stages start without waiting for a build. From M10, stages for gated environments stop at **Pending Approval**.
 
-7. **Get the approval.** Ask the second approver to follow [approve-production-release.md](approve-production-release.md). The inbox card shows a **Redeploy** badge with the source build number.
+7. **Get the approval (from M10).** Ask the second approver to follow [approve-production-release.md](approve-production-release.md). The inbox card shows a **Redeploy** badge with the source build number.
 
-8. **Watch the batches.** In the run's dispatch grid, follow the batches. In each target's log, the artifact download names run `1180` and passes sha256 verification.
+8. **Watch the batches.** In the run's dispatch grid, follow the batches. In each target, the `deploy` hook starts with the step **Download artifacts**. It downloads run `1180`'s artifacts and checks each archive against the sha256 stored for it; on a mismatch the step fails and extracts nothing.
 
 ## Verify
 
 - Run 1240 has `isRedeploy: true`. Its logs show `Build.Reason` = `Redeploy` and `Build.RedeployOfBuildId` = `1180`.
 - The timeline has no build stage and no `checkout: self` step.
-- The artifact download step shows run `1180` and the sha256 noted in step 2.
+- The **Download artifacts** step of every target succeeded. It extracts only an archive whose sha256 equals the one `GET /api/runs/1180` lists, the value noted in step 2. Its log names the run and the sha256: `Downloaded 12 files of the artifact drop of run 1180 (sha256 …) to …`.
 - Every target is `Succeeded`, and `on.success` ran on each one.
 - The `postRouteTraffic` health checks passed, and the application reports the old version.
 
@@ -83,9 +87,11 @@ Do **not** use it to deploy new code (queue a normal run), or for a run whose ar
 
 | Situation | Escalate to |
 |---|---|
-| `409 conflict` on the redeploy: source not `Succeeded`, or no artifacts | Pick another run. If every good run was pruned: platform admin (retention settings) |
+| `409 conflict` on the redeploy: source not `Succeeded`, a pull request run, a redeploy, no artifacts, or an artifact pruned | Pick another run, or the run the message names. If every good run was pruned: platform admin (`CI_ARTIFACT_RETENTION_DAYS`, `CI_ARTIFACT_KEEP_RUNS`) |
 | sha256 verification fails | **Stop.** Possible tampering or storage damage. Platform admin and security. Do not work around it |
 | No second approver available | Release Manager on duty, or an Admin. Do not change `allowRequester` as a shortcut: that is an audited change to a production control |
-| Deploy step fails because a variable that came from the build stage is empty | Template owners. A redeploy removes the build stage, so its output variables are not set; deploy inputs must come from the artifact or from parameters. See [../artifacts-and-redeploy.md](../artifacts-and-redeploy.md#open-items) |
-| Template checkout fails on the redeploy (pinned SHA missing on the mirror) | Platform admin. See TD-04 in [../tech-debt.md](../tech-debt.md) |
+| Deploy step fails because a variable that came from the build stage is empty | Template owners. A redeploy removes the build stage, so its output variables read as `''`; deploy inputs must come from the artifact or from parameters. See [../artifacts-and-redeploy.md](../artifacts-and-redeploy.md#what-still-runs) |
+| The redeploy run ends `Failed` with "nothing was deployed: every deployment job was skipped" | Template owners. A deploy stage condition reads a removed build stage, for example `eq(dependencies.Build.result, 'Succeeded')`. Use `succeeded()` or a condition that does not name the build stage |
+| A download step fails with "a redeploy deploys only pinned bytes" | Template owners. A redeploy refuses `latest` and `latestFromBranch` downloads; use `current`, a pipeline resource or a run id |
+| `409 conflict`: "the commit … of repository '…' can no longer be fetched" | Platform admin. The git host no longer has the pinned template commit and the server's mirror lost it. Restore the commit on the host (for example push it to a tag), then redeploy again |
 | Contacts | TBD |

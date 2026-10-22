@@ -362,7 +362,7 @@ Both conditions 1 and 2 must hold. Listing `developer` in `approverRoles`, or a 
 
 Project-scoped roles override global roles. A user who is a Release Manager in project `platform` can approve `platform` releases even if their global role is Developer. See [rbac.md](rbac.md#project-scoped-vs-global-roles).
 
-For a redeploy, the requester is the user who clicked Redeploy. The approval runs again; a previous approval of the source run does not carry over.
+For a redeploy, the requester is the user who clicked Redeploy: since M9 the redeploy run's `requestedBy` and `Build.RequestedFor` name that user. The approval runs again; a previous approval of the source run does not carry over. Until M10 builds the checks, a redeploy deploys without approval, like any run.
 
 ## 6. Reject and timeout
 

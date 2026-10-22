@@ -175,7 +175,7 @@ func TestBootstrapForce(t *testing.T) {
 
 func TestServe(t *testing.T) {
 	env := map[string]string{"CI_DATABASE_URL": storetest.Database(t, false), "CI_LISTEN": "127.0.0.1:0",
-		"CI_PUBLIC_URL": publicURL, "CI_MASTER_KEY": masterKey}
+		"CI_PUBLIC_URL": publicURL, "CI_MASTER_KEY": masterKey, "CI_S3_BUCKET": "ci-artifacts"}
 	serveAndGet(t, env, "http", http.DefaultClient)
 }
 
@@ -184,7 +184,7 @@ func TestServeTLS(t *testing.T) {
 	cert, key := filepath.Join(dir, "server.crt"), filepath.Join(dir, "server.key")
 	selfSigned(t, cert, key)
 	env := map[string]string{"CI_DATABASE_URL": storetest.Database(t, true), "CI_LISTEN": "127.0.0.1:0",
-		"CI_TLS_CERT": cert, "CI_TLS_KEY": key, "CI_PUBLIC_URL": publicURL, "CI_MASTER_KEY": masterKey}
+		"CI_TLS_CERT": cert, "CI_TLS_KEY": key, "CI_PUBLIC_URL": publicURL, "CI_MASTER_KEY": masterKey, "CI_S3_BUCKET": "ci-artifacts"}
 	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
 	serveAndGet(t, env, "https", client)
 }

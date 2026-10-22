@@ -6,8 +6,13 @@ package protocol
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"regexp"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Version is the protocol version, in the base path and in every job message.
@@ -209,4 +214,123 @@ type ErrorBody struct {
 		Code    string `json:"code"`
 		Message string `json:"message"`
 	} `json:"error"`
+}
+
+// Artifact presign operations.
+const (
+	ArtifactPut = "put"
+	ArtifactGet = "get"
+)
+
+// ArtifactURLTTL is how long a presigned artifact URL stays valid (docs/security.md).
+const ArtifactURLTTL = 15 * time.Minute
+
+// Artifact limits (R50). The server enforces them; the agent checks the archive limits itself.
+// shortcut: MaxArtifactSize caps an archive at one presigned PUT, add presigned multipart upload
+// when packages outgrow it (TD-15).
+const (
+	MaxArtifactSize       = 5 << 30   // bytes of one archive
+	MaxDispatchUploads    = 100       // uploads one dispatch may start
+	MaxRunArtifacts       = 1000      // artifacts one run may hold
+	MaxArtifactProperties = 16 << 10  // bytes of an artifact's encoded properties
+	MaxExpandedBytes      = 64 << 30  // bytes an archive may expand to
+	MaxArchiveEntries     = 1_000_000 // entries one archive may hold
+)
+
+// PresignRequest is the body of POST /artifacts/presign. Size is the archive's size, for put;
+// RunID is the run the artifact belongs to, for get, as resolve returned it.
+type PresignRequest struct {
+	DispatchID int64  `json:"dispatchId"`
+	Op         string `json:"op"`
+	Artifact   string `json:"artifact"`
+	Size       int64  `json:"size,omitempty"`
+	RunID      int64  `json:"runId,omitempty"`
+}
+
+// PresignResponse carries a URL valid for one object, one method and 15 minutes. SHA256 and Size
+// are the stored artifact's, for get.
+type PresignResponse struct {
+	URL    string `json:"url"`
+	SHA256 string `json:"sha256,omitempty"`
+	Size   int64  `json:"size,omitempty"`
+}
+
+// PresignConflict is the error body of a put presign for a name the run already holds:
+// CommittedBy is the dispatch that published it and CommittedSHA256 the archive it committed, so
+// a retried step can tell its own commit of the same bytes.
+type PresignConflict struct {
+	ErrorBody
+	CommittedBy     int64  `json:"committedBy"`
+	CommittedSHA256 string `json:"committedSha256"`
+}
+
+// CommitRequest is the body of POST /artifacts/commit. Properties is a JSON object whose keys start
+// with user-.
+type CommitRequest struct {
+	DispatchID int64           `json:"dispatchId"`
+	Artifact   string          `json:"artifact"`
+	SHA256     string          `json:"sha256"`
+	Size       int64           `json:"size"`
+	Properties json.RawMessage `json:"properties,omitempty"`
+}
+
+// ResolveRequest is the body of POST /artifacts/resolve: the ArtifactDownload@1 inputs that pick
+// the source run, by their input names. BuildType is current, specific or a pipeline resource
+// alias; Artifact "" selects every artifact of the run.
+type ResolveRequest struct {
+	DispatchID                    int64  `json:"dispatchId"`
+	BuildType                     string `json:"buildType"`
+	Project                       string `json:"project,omitempty"`
+	Definition                    string `json:"definition,omitempty"`
+	SpecificBuildWithTriggering   bool   `json:"specificBuildWithTriggering,omitempty"`
+	BuildVersionToDownload        string `json:"buildVersionToDownload,omitempty"`
+	BranchName                    string `json:"branchName,omitempty"`
+	PipelineID                    string `json:"pipelineId,omitempty"`
+	Tags                          string `json:"tags,omitempty"`
+	AllowPartiallySucceededBuilds bool   `json:"allowPartiallySucceededBuilds,omitempty"`
+	AllowFailedBuilds             bool   `json:"allowFailedBuilds,omitempty"`
+	Artifact                      string `json:"artifact,omitempty"`
+}
+
+// ResolveResponse names the source run and its artifacts that are not pruned, by name.
+type ResolveResponse struct {
+	RunID       int64              `json:"runId"`
+	BuildNumber string             `json:"buildNumber"`
+	Artifacts   []ResolvedArtifact `json:"artifacts"`
+}
+
+// ResolvedArtifact is one artifact of a resolved run.
+type ResolvedArtifact struct {
+	Name   string `json:"name"`
+	SHA256 string `json:"sha256"`
+	Size   int64  `json:"size"`
+}
+
+// windowsDevices are names Windows reserves for devices, with or without an extension.
+var windowsDevices = map[string]bool{"CON": true, "PRN": true, "AUX": true, "NUL": true, "CONIN$": true, "CONOUT$": true}
+
+// ArtifactNameError reports why name cannot name an artifact, or returns nil (R8). An artifact
+// name becomes a folder on Linux and Windows agents, so it must be a valid name on both.
+func ArtifactNameError(name string) error {
+	switch {
+	case name == "":
+		return errors.New("an artifact name must not be empty")
+	case len(name) > 255:
+		return errors.New("an artifact name must be at most 255 bytes")
+	case !utf8.ValidString(name):
+		return errors.New("an artifact name must be valid UTF-8")
+	case name == "." || name == "..":
+		return fmt.Errorf("%q cannot name an artifact", name)
+	case strings.ContainsAny(name, `\/":<>|*?`):
+		return fmt.Errorf(`artifact name %q has a character that is not allowed: \ / " : < > | * ?`, name)
+	case strings.IndexFunc(name, unicode.IsControl) >= 0:
+		return fmt.Errorf("artifact name %q has a control character", name)
+	case strings.HasPrefix(name, ".") || strings.HasPrefix(name, " ") || strings.HasSuffix(name, ".") || strings.HasSuffix(name, " "):
+		return fmt.Errorf("artifact name %q must not start or end with a dot or a space", name)
+	}
+	base, _, _ := strings.Cut(strings.ToUpper(name), ".")
+	if windowsDevices[base] || len(base) == 4 && (strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT")) && base[3] >= '0' && base[3] <= '9' {
+		return fmt.Errorf("artifact name %q is a name Windows reserves for a device", name)
+	}
+	return nil
 }

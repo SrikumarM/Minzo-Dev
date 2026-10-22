@@ -23,6 +23,11 @@ func jobKey(c *agentCall) (store.JobKey, error) {
 	if err != nil {
 		return store.JobKey{}, notFound("dispatch")
 	}
+	return tokenKey(c, id)
+}
+
+// tokenKey is jobKey for dispatch id, which the artifact routes carry in the body.
+func tokenKey(c *agentCall, id int64) (store.JobKey, error) {
 	token := c.r.Header.Get(protocol.JobTokenHeader)
 	if !strings.HasPrefix(token, auth.JobTokenPrefix) {
 		return store.JobKey{}, errJobToken

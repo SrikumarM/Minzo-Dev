@@ -18,6 +18,7 @@ import (
 	"github.com/batikair/pipelines/internal/server/auth"
 	"github.com/batikair/pipelines/internal/server/dispatcher"
 	"github.com/batikair/pipelines/internal/server/gitprovider"
+	"github.com/batikair/pipelines/internal/server/objects"
 	"github.com/batikair/pipelines/internal/server/rbac"
 	"github.com/batikair/pipelines/internal/server/runs"
 	"github.com/batikair/pipelines/internal/server/secrets"
@@ -67,6 +68,8 @@ type Options struct {
 	Mirrors *gitprovider.Mirrors
 	// Runs compiles and creates manual runs.
 	Runs *runs.Creator
+	// Objects is the artifact bucket; the artifact routes hand out its URLs.
+	Objects objects.Store
 }
 
 // route is a declared route with its handler.
@@ -193,6 +196,7 @@ func (s *Server) table() []route {
 		project(r("GET", "/api/runs/{id}", rbac.Read, s.run)),
 		project(r("GET", "/api/runs/{id}/timeline", rbac.Read, s.timeline)),
 		project(r("POST", "/api/runs/{id}/cancel", rbac.RunsCancel, s.cancelRun)),
+		project(r("POST", "/api/runs/{id}/redeploy", rbac.RunsRedeploy, s.redeployRun)),
 		project(r("POST", "/api/runs/{id}/authorize", rbac.RunsQueue, s.authorizeRun)),
 		project(r("POST", "/api/runs/{id}/stages/{name}/start", rbac.RunsQueue, s.startStage)),
 		project(r("GET", "/api/dispatches/{id}/logs", rbac.Read, s.dispatchLogs)),

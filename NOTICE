@@ -8,6 +8,24 @@ Licensed under the Apache License, Version 2.0. See the LICENSE file.
 Third-party Go modules linked into the binaries, with their licences. Each module's full licence
 text ships in its source; internal/lint checks this list against the modules actually linked.
 
+- github.com/aws/aws-sdk-go-v2 (Apache-2.0)
+- github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream (Apache-2.0)
+- github.com/aws/aws-sdk-go-v2/config (Apache-2.0)
+- github.com/aws/aws-sdk-go-v2/credentials (Apache-2.0)
+- github.com/aws/aws-sdk-go-v2/feature/ec2/imds (Apache-2.0)
+- github.com/aws/aws-sdk-go-v2/internal/configsources (Apache-2.0)
+- github.com/aws/aws-sdk-go-v2/internal/endpoints/v2 (Apache-2.0)
+- github.com/aws/aws-sdk-go-v2/internal/v4a (Apache-2.0)
+- github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding (Apache-2.0)
+- github.com/aws/aws-sdk-go-v2/service/internal/checksum (Apache-2.0)
+- github.com/aws/aws-sdk-go-v2/service/internal/presigned-url (Apache-2.0)
+- github.com/aws/aws-sdk-go-v2/service/internal/s3shared (Apache-2.0)
+- github.com/aws/aws-sdk-go-v2/service/s3 (Apache-2.0)
+- github.com/aws/aws-sdk-go-v2/service/signin (Apache-2.0)
+- github.com/aws/aws-sdk-go-v2/service/sso (Apache-2.0)
+- github.com/aws/aws-sdk-go-v2/service/ssooidc (Apache-2.0)
+- github.com/aws/aws-sdk-go-v2/service/sts (Apache-2.0)
+- github.com/aws/smithy-go (Apache-2.0)
 - go.yaml.in/yaml/v3 (MIT and Apache-2.0)
 - github.com/jackc/pgx/v5 (MIT)
 - github.com/jackc/pgpassfile (MIT)
@@ -17,3 +35,13 @@ text ships in its source; internal/lint checks this list against the modules act
 - golang.org/x/sync (BSD-3-Clause)
 - golang.org/x/sys (BSD-3-Clause)
 - golang.org/x/text (BSD-3-Clause)
+
+NOTICE text of github.com/aws/aws-sdk-go-v2 and its modules:
+
+  AWS SDK for Go
+  Copyright 2015 Amazon.com, Inc. or its affiliates. All Rights Reserved.
+  Copyright 2014-2015 Stripe, Inc.
+
+NOTICE text of github.com/aws/smithy-go:
+
+  Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.

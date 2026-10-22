@@ -1,6 +1,6 @@
 # Deployment strategies
 
-> Status: implemented in milestone M7: target selection, batches, the halt rule, outcome hooks, lost, disabled and removed targets, and cancel. Environment checks and locks (M10), artifact auto-download (M9) are design specification. The agent runs the hooks' steps since M8.
+> Status: implemented in milestone M7: target selection, batches, the halt rule, outcome hooks, lost, disabled and removed targets, and cancel. The agent runs the hooks' steps since M8, and the `deploy` hook's artifact auto-download since M9. Environment checks and locks (M10) are design specification.
 
 This document explains how the platform turns a `deployment` job into dispatches. It covers which targets a job selects, how targets are batched, the order lifecycle hooks run in, and what happens when a target fails (the halt rule).
 
@@ -47,7 +47,7 @@ Both shapes share these rules:
 
 - The environment checks run before the stage starts: branch control, required template, approval, exclusive lock. See [environments-and-approvals.md](environments-and-approvals.md). They arrive in M10; until then every stage passes the check step.
 - `checkout` is implicitly `none`. Add `checkout: self` or `checkout: <alias>` to a hook when you need sources.
-- The run's artifacts download automatically at the start of the `deploy` hook into `$(Pipeline.Workspace)/<artifact>` (M9). Put `download: none` in the hook to opt out.
+- Since M9 the `deploy` hook starts with a visible step, "Download artifacts", that downloads every artifact of the run into `$(Pipeline.Workspace)/<artifact>`. A run without artifacts makes that step succeed with nothing downloaded. In a redeploy it downloads the source run's artifacts. Put `download: none` in the hook to opt out. See [artifacts-and-redeploy.md](artifacts-and-redeploy.md#download).
 - Steps can read `Environment.Name`, `Environment.ResourceName`, `Environment.ResourceId`, `Strategy.Name` and `Strategy.CycleName`. `Environment.Id` is not set yet. See [variables.md](variables.md#environment).
 - Every dispatch of the job takes the job's `timeoutInMinutes` (`0` gives 360) and `cancelTimeoutInMinutes` (`0` gives 60). Each counts for one dispatch from its claim, not for the whole rollout.
 - When the job starts, the scheduler checks the connections that the steps of all its hooks name, as for any job ([git-hosts.md](git-hosts.md#71-tokens)).
@@ -364,7 +364,7 @@ The `hook` column of a dispatch is one of `job`, `lifecycle`, `on_failure`, `on_
 | `maxParallel` means | n/a | Cap on concurrent legs | n/a | Batch size |
 | One unit fails | Job fails | That leg fails; no halt rule | Job fails | Halt rule: skip later batches, `on.failure` per failed target |
 | Environment checks (M10) | No | No | Yes | Yes |
-| Artifact auto-download (M9) | No | No | Yes, in `deploy` | Yes, in `deploy` |
+| Artifact auto-download (since M9) | No | No | Yes, in `deploy` | Yes, in `deploy` |
 | Rollback hook | No | No | `on.failure` | `on.failure` per failed target |
 
 `maxParallel` means different things in a matrix and in `rolling`. In a matrix it only limits how many legs run at the same time. In `rolling` it sets the batch size, and a failed batch stops the job.

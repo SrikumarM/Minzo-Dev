@@ -459,7 +459,7 @@ A network partition that cuts every agent off from every replica still marks the
     ├── a/                                 $(Build.ArtifactStagingDirectory), recreated per job
     ├── b/                                 $(Build.BinariesDirectory)
     ├── TestResults/                       $(Common.TestResultsDirectory), recreated per job
-    ├── drop/                              downloaded artifact: $(Pipeline.Workspace)/<artifact> (M9)
+    ├── drop/                              downloaded artifact: $(Pipeline.Workspace)/<artifact>
     └── templates/                         checkout with path: templates
 ```
 

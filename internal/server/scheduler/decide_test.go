@@ -52,6 +52,8 @@ func TestDecide(t *testing.T) {
 	running := store.Run{ID: 1, Status: "running"}
 	canceled := store.Run{ID: 1, Status: "running", CancelRequestedAt: &at}
 	fork := json.RawMessage(`{"number": 7, "isFork": true}`)
+	redeploy := store.Run{ID: 1, Status: "running", Reason: "Redeploy", RedeployOfRunID: ptr[int64](9)}
+	deploy := func(j store.RunJob) store.RunJob { j.Kind = "deployment"; return j }
 	for _, c := range []struct {
 		name       string
 		run        store.Run
@@ -182,6 +184,41 @@ func TestDecide(t *testing.T) {
 			name: "a run whose stages were all skipped succeeds", run: running, plan: twoStages(nil),
 			stages: []store.RunStage{srow(1, "Build", "completed", protocol.Skipped), srow(2, "Deploy", "completed", protocol.Skipped)},
 			want:   []action{{op: opFinishRun, result: protocol.Succeeded}},
+		},
+		{
+			name: "a redeploy whose deployments were all skipped fails (R44)", run: redeploy, plan: twoStages(nil),
+			stages: []store.RunStage{srow(1, "Build", "completed", protocol.Succeeded), srow(2, "Deploy", "completed", protocol.Skipped)},
+			jobs: []store.RunJob{jrow(10, 1, "Compile", "completed", protocol.Succeeded),
+				deploy(jrow(20, 2, "Ship", "completed", protocol.Skipped)), deploy(jrow(21, 2, "Ship", "completed", protocol.Skipped))},
+			want: []action{{op: opFinishRun, result: protocol.Failed, msg: nothingDeployed}},
+		},
+		{
+			name: "a redeploy without deployment instances fails", run: redeploy, plan: twoStages(nil),
+			stages: []store.RunStage{srow(1, "Build", "completed", protocol.Succeeded), srow(2, "Deploy", "completed", protocol.Succeeded)},
+			jobs: []store.RunJob{jrow(10, 1, "Compile", "completed", protocol.Succeeded),
+				jrow(20, 2, "Ship", "completed", protocol.Succeeded)},
+			want: []action{{op: opFinishRun, result: protocol.Failed, msg: nothingDeployed}},
+		},
+		{
+			name: "a redeploy with one deployment that ran ends as usual", run: redeploy, plan: twoStages(nil),
+			stages: []store.RunStage{srow(1, "Build", "completed", protocol.Succeeded), srow(2, "Deploy", "completed", protocol.Succeeded)},
+			jobs: []store.RunJob{jrow(10, 1, "Compile", "completed", protocol.Succeeded),
+				deploy(jrow(20, 2, "Ship", "completed", protocol.Skipped)), deploy(jrow(21, 2, "Ship", "completed", protocol.Succeeded))},
+			want: []action{{op: opFinishRun, result: protocol.Succeeded}},
+		},
+		{
+			name: "a normal run whose deployments were all skipped ends as usual", run: running, plan: twoStages(nil),
+			stages: []store.RunStage{srow(1, "Build", "completed", protocol.Succeeded), srow(2, "Deploy", "completed", protocol.Skipped)},
+			jobs: []store.RunJob{jrow(10, 1, "Compile", "completed", protocol.Succeeded),
+				deploy(jrow(20, 2, "Ship", "completed", protocol.Skipped))},
+			want: []action{{op: opFinishRun, result: protocol.Succeeded}},
+		},
+		{
+			name: "a redeploy dependsOn pruned to nothing starts its stage", run: redeploy,
+			plan:   newPlan(stage("Deploy", []string{}, job("Ship"))),
+			stages: []store.RunStage{srow(2, "Deploy", "pending")},
+			jobs:   []store.RunJob{deploy(jrow(20, 2, "Ship", "pending"))},
+			want:   []action{{op: opStartStage, stage: "Deploy"}},
 		},
 		{
 			name: "a completed run is left alone", run: store.Run{ID: 1, Status: "completed", Result: ptr(protocol.Succeeded)},

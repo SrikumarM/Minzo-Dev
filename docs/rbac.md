@@ -1,6 +1,6 @@
 # Access control (RBAC)
 
-> Status: implemented in milestone M4, with the pool, agent, registration token and environment routes added in M5, the connection, pipeline, manual queue and run routes in M6, the run cancel, authorize, stage start and timeline routes in M7, and the dispatch logs route in M8. The approval rules (M10) and the permissions of objects that later milestones add are not implemented yet.
+> Status: implemented in milestone M4, with the pool, agent, registration token and environment routes added in M5, the connection, pipeline, manual queue and run routes in M6, the run cancel, authorize, stage start and timeline routes in M7, the dispatch logs route in M8, and the run redeploy route in M9. The approval rules (M10) and the permissions of objects that later milestones add are not implemented yet.
 
 This document describes the four roles, the permission matrix, project-scoped roles, authentication (passwords, sessions, API tokens) and the audit log.
 
@@ -67,7 +67,7 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `GET /api/dispatches/{id}/logs` | `*.read`, in the project of the dispatch's run |
 | `POST /api/runs/{id}/cancel` | `runs.cancel`, in the run's project |
 | `POST /api/runs/{id}/authorize`, `POST /api/runs/{id}/stages/{name}/start` | `runs.queue`, in the run's project |
-| `POST /api/runs/{id}/redeploy` | `runs.redeploy` |
+| `POST /api/runs/{id}/redeploy` | `runs.redeploy`, in the run's project |
 | `POST /api/approvals/{id}/approve`, `…/reject` | `releases.approve` + approval rules |
 | `POST /api/environments`, `POST …/{id}/checks`, `PATCH` and `DELETE …/{id}/resources/{resourceId}` | `environments.manage`, in the environment's project |
 | `POST /api/pools` | `pools.manage` |
@@ -264,7 +264,7 @@ Events. The auth, user, role, API token, project and denial events are written s
 
 `GET /api/audit` lists the log newest first, filtered by actor, action, target and time range ([api/rest.md](api/rest.md#audit-log)). It needs `*.read` in a global role.
 
-`connection.create` and `connection.update` record the fields the request set; `connection.create` also records the name, kind and URL. A changed `auth` or `webhookSecret`, cleared ones included, shows as `"***"`, so a secret change is visible without its value. `pipeline.create` records the names of the pipeline-settings variables, not their values. `run.queue` records the project, pipeline, run number, build number, branch and commit; only manual runs write it, because triggered runs have no actor. `run.cancel` and `run.authorize` record the project, pipeline and run number, and `run.stage.start` also the stage. A repeated cancel writes no row, and neither does a `pr.autoCancel` cancel, which has no actor.
+`connection.create` and `connection.update` record the fields the request set; `connection.create` also records the name, kind and URL. A changed `auth` or `webhookSecret`, cleared ones included, shows as `"***"`, so a secret change is visible without its value. `pipeline.create` records the names of the pipeline-settings variables, not their values. `run.queue` records the project, pipeline, run number, build number, branch and commit; only manual runs write it, because triggered runs have no actor. `run.cancel` and `run.authorize` record the project, pipeline and run number, and `run.stage.start` also the stage. `run.redeploy` records the project, pipeline, the new run's number and build number, and `redeployOfRunId`, the source run; its target is the new run. A repeated cancel writes no row, and neither does a `pr.autoCancel` cancel, which has no actor.
 
 Git host settings use the existing events ([git-hosts.md](git-hosts.md#2-trigger-modes)). A change to a connection's `triggerMode`, `pollIntervalSeconds` or `reportStatus` is recorded as `connection.update`. A change to a pipeline's `statusName` is recorded as `pipeline.update`. No new permission covers them: connection fields need `connections.manage`, and `statusName` needs `pipelines.manage`.
 

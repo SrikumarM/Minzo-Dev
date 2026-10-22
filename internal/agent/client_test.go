@@ -55,3 +55,55 @@ func TestJobReportCalls(t *testing.T) {
 		t.Fatalf("calls:\n%s", strings.Join(got, "\n"))
 	}
 }
+
+func TestArtifactCalls(t *testing.T) {
+	var got []string
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/agent/v1/artifacts/{route}", func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got = append(got, r.PathValue("route")+" "+r.Header.Get("Authorization")+" "+r.Header.Get(protocol.JobTokenHeader)+" "+strings.TrimSpace(string(b)))
+		switch r.PathValue("route") {
+		case "presign":
+			if strings.Contains(string(b), `"op":"put"`) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusConflict)
+				io.WriteString(w, `{"error":{"code":"conflict","message":"the run already has the artifact drop"},"committedBy":41}`)
+				return
+			}
+			io.WriteString(w, `{"url":"http://s/k?X-Amz-Signature=x","sha256":"ab","size":3}`)
+		case "commit":
+			w.WriteHeader(http.StatusCreated)
+		case "resolve":
+			io.WriteString(w, `{"runId":500,"buildNumber":"20261022.1","artifacts":[{"name":"drop","sha256":"ab","size":3}]}`)
+		}
+	})
+	s := httptest.NewServer(mux)
+	t.Cleanup(s.Close)
+	c := NewClient(s.URL, "cas_test")
+	ctx := context.Background()
+	_, err := c.Presign(ctx, "cjt_a", protocol.PresignRequest{DispatchID: 9, Op: protocol.ArtifactPut, Artifact: "drop", Size: 3})
+	var ce interface{ CommittedBy() int64 }
+	if !errors.As(err, &ce) || ce.CommittedBy() != 41 || Retryable(err) {
+		t.Fatalf("put presign: %v", err)
+	}
+	p, err := c.Presign(ctx, "cjt_a", protocol.PresignRequest{DispatchID: 9, Op: protocol.ArtifactGet, Artifact: "drop", RunID: 500})
+	if err != nil || p.URL != "http://s/k?X-Amz-Signature=x" || p.SHA256 != "ab" || p.Size != 3 {
+		t.Fatalf("get presign %+v: %v", p, err)
+	}
+	if err := c.Commit(ctx, "cjt_a", protocol.CommitRequest{DispatchID: 9, Artifact: "drop", SHA256: "ab", Size: 3}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := c.Resolve(ctx, "cjt_a", protocol.ResolveRequest{DispatchID: 9, BuildType: "current"})
+	if err != nil || res.RunID != 500 || len(res.Artifacts) != 1 || res.Artifacts[0].Name != "drop" {
+		t.Fatalf("resolve %+v: %v", res, err)
+	}
+	want := []string{
+		`presign Bearer cas_test cjt_a {"dispatchId":9,"op":"put","artifact":"drop","size":3}`,
+		`presign Bearer cas_test cjt_a {"dispatchId":9,"op":"get","artifact":"drop","runId":500}`,
+		`commit Bearer cas_test cjt_a {"dispatchId":9,"artifact":"drop","sha256":"ab","size":3}`,
+		`resolve Bearer cas_test cjt_a {"dispatchId":9,"buildType":"current"}`,
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("calls:\n%s", strings.Join(got, "\n"))
+	}
+}

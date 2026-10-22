@@ -48,6 +48,16 @@ type runDetailJSON struct {
 	StartedAt   *string         `json:"startedAt"`
 	FinishedAt  *string         `json:"finishedAt"`
 	GitStatus   []gitStatusJSON `json:"gitStatus"`
+	Artifacts   []artifactJSON  `json:"artifacts"`
+}
+
+// artifactJSON is an artifact of a run (R38).
+type artifactJSON struct {
+	Name      string `json:"name"`
+	Size      int64  `json:"size"`
+	SHA256    string `json:"sha256"`
+	CreatedAt string `json:"createdAt"`
+	Pruned    bool   `json:"pruned"`
 }
 
 // gitStatusJSON is one status the run reports to the git host (docs/git-hosts.md section 5.4).
@@ -67,7 +77,7 @@ func toRun(r store.Run) runJSON {
 	return runJSON{ID: r.ID, PipelineID: r.PipelineID, Number: r.Number, BuildNumber: r.BuildNumber, Name: r.Name,
 		Status: r.Status, Result: r.Result, Reason: r.Reason, SourceBranch: r.SourceBranch, SourceSHA: r.SourceSHA,
 		RequestedBy: r.RequestedFor, CreatedAt: ts(r.CreatedAt), WaitingReason: r.WaitingReason,
-		CancelRequested: r.CancelRequestedAt != nil}
+		CancelRequested: r.CancelRequestedAt != nil, IsRedeploy: r.RedeployOfRunID != nil, RedeployOfRunID: r.RedeployOfRunID}
 }
 
 func toGitStatus(o store.StatusRow) gitStatusJSON {
@@ -180,9 +190,45 @@ func (s *Server) run(c *call) error {
 	for i, o := range rows {
 		gs[i] = toGitStatus(o)
 	}
+	arts, err := store.RunArtifacts(c.ctx(), s.pool, r.ID)
+	if err != nil {
+		return err
+	}
+	as := make([]artifactJSON, len(arts))
+	for i, a := range arts {
+		as[i] = artifactJSON{Name: a.Name, Size: a.Size, SHA256: a.SHA256, CreatedAt: ts(a.CreatedAt), Pruned: a.PrunedAt != nil}
+	}
 	writeJSON(c.w, http.StatusOK, runDetailJSON{runJSON: toRun(r), Resources: r.Resources, Parameters: r.Parameters,
 		PullRequest: r.PullRequest, Plan: r.Plan, Diagnostics: r.Diagnostics, StartedAt: optTS(r.StartedAt),
-		FinishedAt: optTS(r.FinishedAt), GitStatus: gs})
+		FinishedAt: optTS(r.FinishedAt), GitStatus: gs, Artifacts: as})
+	return nil
+}
+
+// redeployRun queues a redeploy of a Succeeded run (R18, KTD9): its stored Plan, rewritten to its
+// deployment jobs, against its artifacts and pinned commits. The git work runs before the
+// transaction; runs.CreateRedeploy writes the run.redeploy audit row.
+func (s *Server) redeployRun(c *call) error {
+	src, err := s.pathRun(c, rbac.RunsRedeploy)
+	if err != nil {
+		return err
+	}
+	prep, err := s.opts.Runs.PrepareRedeploy(c.ctx(), src, &c.p.User)
+	var nr *runs.NotRedeployable
+	if errors.As(err, &nr) {
+		return conflictErr("%s", nr.Error())
+	}
+	if err != nil {
+		return err
+	}
+	var run store.Run
+	err = s.tx(c, func(tx pgx.Tx) (err error) { run, err = runs.CreateRedeploy(c.ctx(), tx, prep); return err })
+	if errors.As(err, &nr) {
+		return conflictErr("%s", nr.Error())
+	}
+	if err != nil {
+		return err
+	}
+	writeJSON(c.w, http.StatusCreated, toRun(run))
 	return nil
 }
 

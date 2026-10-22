@@ -473,10 +473,10 @@ steps:
 |---|---|---|---|
 | `pipeline` | string | required | Alias. Used by `download: <alias>` and the `resources.pipeline.<alias>.*` variables. |
 | `source` | string | required | Name of the source pipeline, matched in any letter case. A source that does not exist is a diagnostic. |
-| `project` | string | current project | Project of the source pipeline. |
-| `version` | string | — | A specific run of the source pipeline to consume. TBD: run number or run id. Until it is settled (M9), a resource with `version` pins no run ([TD-43](tech-debt.md#register)). |
-| `branch` | string | the source's default branch | Branch used to pick the run when the run was not started by this resource's trigger: the newest `Succeeded` run of the source on it. |
-| `tags` | list | — | Run tags the picked run must carry. Runs carry no tags yet, so a resource with `tags` pins no run. |
+| `project` | string | current project | Project of the source pipeline. Another project compiles with a warning: its artifacts cannot be downloaded ([TD-57](tech-debt.md#register)). |
+| `version` | string | — | The build number (`Build.BuildNumber`) of the source run to consume, for example `20261020.1`. Since M9 the run pins the newest completed run of the source with that build number that is not a pull request run or a redeploy run, whatever its result. When none exists, the run fails to compile with an error naming the resource and the version. |
+| `branch` | string | the source's default branch | Branch used to pick the run when the run was not started by this resource's trigger and has no `version`: the newest `Succeeded` run of the source on it. Pull request runs and redeploy runs are never picked. |
+| `tags` | list | — | Run tags the picked run must carry. Runs carry no tags yet, so a resource with `tags` pins no run, also with `version`, and a download from it fails with a message that run tags are not supported ([TD-58](tech-debt.md#register)). |
 | `trigger` | `true` \| `false` \| mapping | — | `true` starts this pipeline whenever a source run succeeds. No `trigger` means no automatic runs. |
 | `trigger.enabled` | boolean | `true` | Turns the trigger on or off without deleting it. |
 | `trigger.branches.include` / `.exclude` | list | every branch | Branch filter on the source run's branch, with the [trigger](#trigger) matching rules. |
@@ -496,8 +496,9 @@ Pipeline triggers:
 - A pull request run never fires a pipeline trigger, whatever its result.
 - When both pipelines build the same repository, the new run builds the source run's branch and
   commit. Otherwise it builds this pipeline's default-branch head.
-- A source pipeline in another project is allowed. Who may download that project's artifacts is
-  decided in M9.
+- A source pipeline in another project is allowed, with a compile warning. Its run is pinned and
+  can trigger this pipeline, but its artifacts cannot be downloaded: since M9 a run reads only
+  artifacts of its own project, until a grant exists ([TD-57](tech-debt.md#register)).
 
 Each pipeline resource exposes `resources.pipeline.<alias>.runID`, `.runName`, `.pipelineName`,
 `.sourceBranch`, `.sourceCommit` and more (full list TBD; see
@@ -1169,10 +1170,12 @@ hook of a target runs on that target's agent.
 
 ### Artifacts and checkout in deployments
 
-- **Auto-download.** The `deploy` hook first downloads the run's artifacts to
-  `$(Pipeline.Workspace)/<artifact>`. Add `- download: none` to the hook's steps to opt out.
-  On a redeploy the download points at the historic run
-  (see [artifacts-and-redeploy.md](artifacts-and-redeploy.md)).
+- **Auto-download.** Since M9 the `deploy` hook starts with a visible step, "Download
+  artifacts", that downloads every artifact of the run to `$(Pipeline.Workspace)/<artifact>`.
+  A run without artifacts makes that step succeed with nothing downloaded. Add
+  `- download: none` to the hook's steps to opt out. Artifacts of pipeline resources are not
+  downloaded automatically; add `- download: <alias>`. On a redeploy, the server sends the
+  download to the source run (see [artifacts-and-redeploy.md](artifacts-and-redeploy.md)).
 - **Implicit `checkout: none`.** Deployment hooks do not check out any repository unless a step
   asks for one, for example `- checkout: templates`. A redeploy removes any `checkout: self`.
 
@@ -1252,7 +1255,7 @@ execution path.
 | Key | Type | Default | Notes |
 |---|---|---|---|
 | `publish` | string | required | Folder or file to upload. Becomes the `targetPath` input. |
-| `artifact` | string | required | Artifact name. Publishing the same name twice in a run fails. |
+| `artifact` | string | required | Artifact name. Publishing the same name twice in a run fails, also in another letter case. In a matrix or parallel job, or a deployment with several targets, put a value that differs per copy in the name, such as `drop-$(System.JobPositionInPhase)` or `logs-$(Environment.ResourceName)`; otherwise the second copy fails. Name rules: [tasks/ArtifactPublish.md](tasks/ArtifactPublish.md). |
 
 ### download
 
@@ -1264,12 +1267,14 @@ execution path.
 
 | Key | Type | Default | Notes |
 |---|---|---|---|
-| `download` | `current` \| pipeline alias \| `none` | required | `current`: this run. Alias: the run of a [pipeline resource](#pipeline-resources). `none`: opt out of the deployment auto-download. |
-| `artifact` | string | all artifacts | Artifact to download. Without it, every artifact of the run is downloaded. |
-| `patterns` | string | `**` | File patterns inside the artifact. |
+| `download` | `current` \| pipeline alias \| `none` | required | `current`: this run; in a redeploy run, the source run. Alias: the run of a [pipeline resource](#pipeline-resources). `none`: opt out of the deployment auto-download. |
+| `artifact` | string | all artifacts | Artifact to download. Without it, every artifact of the run is downloaded, and a run without artifacts fails the step. |
+| `patterns` | string | `**` | File patterns inside the artifact, one per line; a line that starts with `!` excludes. A pattern that keeps no file gives a warning. |
 
 `current` downloads to `$(Pipeline.Workspace)/<artifact>`; a pipeline alias downloads to
-`$(Pipeline.Workspace)/<alias>/<artifact>`.
+`$(Pipeline.Workspace)/<alias>/<artifact>`. Each artifact's folder is emptied before the download,
+so no file of an earlier download stays. The archive's sha256 is checked before anything is
+extracted. See [tasks/ArtifactDownload.md](tasks/ArtifactDownload.md).
 
 ### task
 

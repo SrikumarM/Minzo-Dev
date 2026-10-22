@@ -1,6 +1,8 @@
 # ADR 0003: Object storage credentials only on the server; agents get presigned URLs
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: implemented in milestone M9 (`internal/server/objects`, `internal/server/api`,
+> `internal/agent/executor`), with the refinements of
+> [ADR 0017](0017-artifact-records-resolve-and-redeploy-runs.md).
 
 This record explains how agents upload and download artifacts without holding object storage
 keys. It is for anyone working on artifacts, caching or plugin bundles.
@@ -21,15 +23,19 @@ keys. It is for anyone working on artifacts, caching or plugin bundles.
 ## Decision
 
 - Only the server holds storage credentials.
-- The agent calls `POST /api/agent/v1/artifacts/presign {dispatchId, op, artifact, runId?}` and
-  receives `{url, headers, sha256?}`.
-- **Publish:** the agent tars and gzips the folder while streaming and computing sha256, uploads
-  with the presigned PUT, then calls `POST /artifacts/commit {dispatchId, artifact, sha256, size}`.
-  The server checks the size with `HeadObject` and inserts the `artifacts` row (insert-only).
-- **Download:** presigned GET; the agent verifies the sha256 and extracts to
+- The agent calls `POST /api/agent/v1/artifacts/presign {dispatchId, op, artifact, size?, runId?}`
+  and receives `{url, sha256?, size?}`. The URL is valid for 15 minutes, for one object and one
+  method. A PUT URL also signs the archive's size.
+- **Publish:** the agent tars and gzips the folder into a temporary file while computing the
+  sha256, uploads it with the presigned PUT and its `Content-Length`, then calls
+  `POST /artifacts/commit {dispatchId, artifact, sha256, size}`. The server checks the size with
+  `HeadObject` and inserts the `artifacts` row (insert-only). The temporary file is deleted.
+- **Download:** the agent asks `POST /artifacts/resolve` which run and artifacts its inputs select
+  (ADR 0017), then gets a presigned GET per artifact, verifies the sha256 and extracts to
   `$(Pipeline.Workspace)/<artifact>`.
-- Object keys: `<bucket>/<project>/<pipeline>/<runId>/<artifact>.tar.gz`. A second publish with the
-  same name in the same run fails.
+- Object keys: `<project>/<pipeline>/<runId>/<artifact>/<dispatchId>.tar.gz` in `CI_S3_BUCKET`.
+  The dispatch id was added in M9 (ADR 0017), so a late upload from a lost dispatch cannot
+  overwrite another dispatch's object. A second publish with the same name in the same run fails.
 
 ## Alternatives considered
 
@@ -57,8 +63,18 @@ keys. It is for anyone working on artifacts, caching or plugin bundles.
   ([tech-debt.md](../tech-debt.md)).
 - The server checks the size on commit but stores the sha256 that the agent reports; integrity is
   verified on download.
-- An upload that is never committed leaves an orphan object; cleanup is TBD (M9).
-- Presigned URL lifetime is TBD (M9).
+- The agent needs free disk for one archive while it publishes or downloads.
+- Agents dial the storage endpoint by the host the URL signs: set `CI_S3_PUBLIC_ENDPOINT` when
+  agents reach the store under another name than the server.
+
+Settled in M9 ([ADR 0017](0017-artifact-records-resolve-and-redeploy-runs.md)):
+
+- Presigned URLs live 15 minutes.
+- An upload that is never committed leaves no orphan for long: the presign schedules its
+  deletion in `object_deletions`, the commit cancels it, and the leader's daily pass deletes the
+  objects that are due ([TD-20](../tech-debt.md#resolved) resolved).
+- The agent spools the archive to a temporary file, because a presigned PUT needs a
+  `Content-Length`.
 
 ## Revisit when
 

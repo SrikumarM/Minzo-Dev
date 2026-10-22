@@ -4,6 +4,7 @@ package protocol
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -19,6 +20,21 @@ func TestIssueJSON(t *testing.T) {
 	} {
 		if b, err := json.Marshal(c.is); err != nil || string(b) != c.want {
 			t.Errorf("%+v: %s, %v; want %s", c.is, b, err, c.want)
+		}
+	}
+}
+
+func TestArtifactNameError(t *testing.T) {
+	for _, name := range []string{"drop", "drop.zip", "my artifact", "web_Release-1", "CONSOLE", "COMX", "nul-ish"} {
+		if err := ArtifactNameError(name); err != nil {
+			t.Errorf("%q: %v", name, err)
+		}
+	}
+	for _, name := range []string{"", ".", "..", "a/b", `a\b`, "a:b", "a*", "a?", `a"b`, "a<b", "a>b", "a|b", "a\tb",
+		".hidden", "trailing.", " lead", "trail ", "CON", "nul", "NUL.txt", "com1", "LPT9.log", "conin$",
+		strings.Repeat("x", 256), "bad\xffutf8"} {
+		if ArtifactNameError(name) == nil {
+			t.Errorf("%q: accepted", name)
 		}
 	}
 }

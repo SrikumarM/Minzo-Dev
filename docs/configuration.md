@@ -27,9 +27,12 @@ This page lists every setting of `ci-server` and `ci-agent`: server environment 
 | `CI_TLS_CERT` | empty | No* | Path to the TLS certificate (PEM). |
 | `CI_TLS_KEY` | empty | No* | Path to the TLS private key (PEM). |
 | `CI_MASTER_KEY` | — | Yes, for `serve` | Secrets master key: 32 random bytes in standard base64. Encrypts connection auth and webhook secrets, and from M11 secret variables, with AES-256-GCM ([security.md](security.md#1-at-rest)). No error message quotes it. |
-| `CI_S3_ENDPOINT` | empty | No | S3-compatible endpoint URL. Empty means the default service endpoint. |
-| `CI_S3_BUCKET` | — | Yes | Bucket for artifacts, plugin bundles and `PipelineCache@1` entries. |
-| `CI_S3_REGION` | — | Depends on the storage service | Bucket region. |
+| `CI_S3_ENDPOINT` | empty | No | S3-compatible endpoint URL the server calls: an absolute `http` or `https` URL. Empty means the default service endpoint. Requests use path-style addressing. |
+| `CI_S3_PUBLIC_ENDPOINT` | `CI_S3_ENDPOINT` | No | Endpoint the agents dial: an absolute `http` or `https` URL. Presigned URLs sign this host, so set it when agents reach the store under another name or port than the server, for example `http://localhost:8333` while the server uses `http://objects:8333`. |
+| `CI_S3_BUCKET` | — | Yes, for `serve` | Bucket for artifacts. Plugin bundles and `PipelineCache@1` entries come later. The server does not create the bucket; create it first. |
+| `CI_S3_REGION` | `us-east-1` | No | Bucket region. S3-compatible stores accept any value. |
+| `CI_ARTIFACT_RETENTION_DAYS` | `30` | No | Days to keep a finished run's artifacts. An integer from 0 to 3650; `0` never prunes. Redeploy sources, the newest `CI_ARTIFACT_KEEP_RUNS` runs and the runs they pin are kept ([artifacts-and-redeploy.md](artifacts-and-redeploy.md#retention)). |
+| `CI_ARTIFACT_KEEP_RUNS` | `10` | No | Newest `Succeeded` runs of each pipeline whose artifacts are kept whatever their age. An integer from 0 to 1000; `0` keeps none by count. Pull request runs and redeploy runs do not count. |
 | `CI_GIT_CACHE_DIR` | `/var/lib/ci/git` | No | Bare git mirrors, one per repository, as `<repositoryId>.git`. Per replica; keep it across restarts. Needs space for every connected repo, and mirrors never shrink ([TD-41](tech-debt.md#register)). The server image creates the default folder owned by uid 65532, the server user. |
 | `CI_GIT_POLL_WORKERS` | `4` | No | Concurrent git host polls per replica, for connections with `triggerMode` `poll` or `both`. An integer from 1 to 64. See [git-hosts.md](git-hosts.md#35-interval-and-rate-limits). |
 | `CI_EXTERNALS_DIR` | TBD (M12) | No | Downloads served to agents: `mingit-x64.zip` (v1); `node24-linux-x64.tar.gz`, `node24-win-x64.zip` (post-v1, plugin tasks). Filled by `tools/fetch-externals.sh`. |
@@ -46,9 +49,11 @@ start. See [TLS](#tls).
 
 Milestone M4 reads `CI_DATABASE_URL`, `CI_LISTEN`, `CI_TLS_CERT`, `CI_TLS_KEY`, `CI_SESSION_TTL`
 and `CI_TRUSTED_PROXIES`; M5 adds `CI_HEARTBEAT_TIMEOUT` and `CI_AGENT_DIR`; M6 adds
-`CI_GIT_CACHE_DIR`, `CI_GIT_POLL_WORKERS`, `CI_PUBLIC_URL` and `CI_MASTER_KEY`. Only `serve`
-needs `CI_PUBLIC_URL` and `CI_MASTER_KEY`: it refuses to start when either is missing or invalid,
-while `migrate` and `bootstrap-admin` run without them. The other variables are read from the
+`CI_GIT_CACHE_DIR`, `CI_GIT_POLL_WORKERS`, `CI_PUBLIC_URL` and `CI_MASTER_KEY`; M8 adds
+`CI_LOG_RETENTION_DAYS`; M9 adds `CI_S3_ENDPOINT`, `CI_S3_PUBLIC_ENDPOINT`, `CI_S3_BUCKET`,
+`CI_S3_REGION`, `CI_ARTIFACT_RETENTION_DAYS` and `CI_ARTIFACT_KEEP_RUNS`. Only `serve` needs
+`CI_PUBLIC_URL`, `CI_MASTER_KEY` and `CI_S3_BUCKET`: it refuses to start when one is missing or
+invalid, while `migrate` and `bootstrap-admin` run without them. The other variables are read from the
 milestone that uses them. Error messages never show the password in `CI_DATABASE_URL` or the
 value of `CI_MASTER_KEY`.
 
@@ -65,9 +70,12 @@ new leader starts its watchdog in grace for one `CI_HEARTBEAT_TIMEOUT`, so after
 an agent lost at the same time shows offline that much later than the usual 60 s.
 
 **Object storage credentials** are not platform variables. The S3 client reads the standard SDK
-environment variables (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`) or an
-instance role. Only the server needs them; agents use presigned URLs
-([ADR 0003](adr/0003-presigned-object-storage-urls.md)).
+environment variables (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`), the
+shared credential files or an instance role. Only the server needs them; agents use presigned URLs
+([ADR 0003](adr/0003-presigned-object-storage-urls.md)). The server presigns, reads object sizes
+and deletes objects, so the credentials need `PutObject`, `GetObject` and `DeleteObject` on the
+bucket. On a versioned bucket, add a lifecycle rule that expires noncurrent versions and delete
+markers, or pruned and swept objects keep using space.
 
 Example server environment file:
 
@@ -81,6 +89,8 @@ CI_MASTER_KEY=REPLACE_ME
 CI_S3_ENDPOINT=https://objects.example.internal
 CI_S3_BUCKET=ci-artifacts
 CI_S3_REGION=us-east-1
+CI_ARTIFACT_RETENTION_DAYS=30
+CI_ARTIFACT_KEEP_RUNS=10
 CI_GIT_CACHE_DIR=/var/lib/ci/git
 CI_GIT_POLL_WORKERS=4
 CI_HEARTBEAT_TIMEOUT=45s
@@ -135,7 +145,10 @@ These values have no setting in v1. They are listed so operators know what to ex
 | Template limits | 100 files, depth 100, 20 MB |
 | Job timeout | `timeoutInMinutes` default 60; 0 means the maximum, 360 |
 | Job cancel timeout | `cancelTimeoutInMinutes` default 5 |
-| Artifact retention | Redeploy sources and the last N successful runs are kept; others are pruned after X days. N, X and their settings are TBD (M9). |
+| Artifact retention pass | Leader only, at each leader term start and then daily. It prunes as `CI_ARTIFACT_RETENTION_DAYS` and `CI_ARTIFACT_KEEP_RUNS` say, then deletes due objects |
+| Presigned artifact URL | Valid 15 min, for one object and one method |
+| Uncommitted upload | Due for deletion 15 min + max(1 h, its size at 1 MiB/s) after the presign. The first daily pass more than 5 min after that deletes the object |
+| Artifact caps | 100 uploads per dispatch, 1,000 artifacts per run, `properties` at most 16 KiB, one archive at most 5 GiB ([TD-15](tech-debt.md#register)); a download stops past 64 GiB expanded or 1,000,000 entries |
 
 ## Agent
 
@@ -214,7 +227,7 @@ Work folder layout:
     a/                            staging (Build.ArtifactStagingDirectory); recreated per job
     b/                            binaries (Build.BinariesDirectory)
     TestResults/                  Common.TestResultsDirectory; recreated per job
-    <artifact>/                   downloaded artifacts (M9)
+    <artifact>/                   downloaded artifacts (since M9); emptied before each download with the default targetPath
 ```
 
 - `workspace.clean: outputs | resources | all` on a job deletes `b/`, `s/` or the whole
@@ -240,8 +253,10 @@ Work folder layout:
   not buffer SSE responses (`/api/dispatches/{id}/logs?stream=1`), and allow large request and
   response bodies on the git proxy path (`/api/agent/v1/git/`).
 - **Database.** Set `sslmode` in `CI_DATABASE_URL`.
-- **Object storage.** Use an `https://` `CI_S3_ENDPOINT`. Agents connect to it directly with
-  presigned URLs, so it must be reachable from agent networks.
+- **Object storage.** Use `https://` for `CI_S3_ENDPOINT` and `CI_S3_PUBLIC_ENDPOINT`. Agents
+  connect to `CI_S3_PUBLIC_ENDPOINT` directly with presigned URLs, so it must be reachable from
+  agent networks. The agent also accepts a plain `http://` endpoint, as the compose stack uses; the
+  sha256 check still fails a changed archive, but the bytes travel unencrypted.
 - **Webhooks.** Git hosts must reach `CI_PUBLIC_URL` at `/api/hooks/{connectionId}` over HTTPS.
   When they cannot, publish only the webhook path through a DMZ proxy
   ([git-hosts.md](git-hosts.md#8-reaching-the-server-through-a-dmz-proxy)), or set the

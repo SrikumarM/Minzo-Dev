@@ -32,13 +32,19 @@ type Config struct {
 	GitPollWorkers int
 	// LogRetentionDays is how many days log lines are kept after their dispatch finished; 0: for ever.
 	LogRetentionDays int
+	// S3 locates the artifact bucket; S3PublicEndpoint is the endpoint agents dial, when it differs.
+	S3Endpoint, S3PublicEndpoint, S3Bucket, S3Region string
+	// ArtifactRetentionDays is how many days a finished run's artifacts are kept; 0: for ever.
+	ArtifactRetentionDays int
+	// ArtifactKeepRuns is how many newest successful runs of each pipeline keep their artifacts.
+	ArtifactKeepRuns int
 	// PublicURL and MasterKey are set by LoadServe only.
 	PublicURL string
 	MasterKey []byte // 32 bytes, decoded from base64
 }
 
-// LoadServe is Load plus the settings only serve needs, CI_PUBLIC_URL and CI_MASTER_KEY, so
-// migrate and bootstrap-admin keep working without them. Error text never includes the key.
+// LoadServe is Load plus the settings only serve needs, CI_PUBLIC_URL, CI_MASTER_KEY and
+// CI_S3_BUCKET, so migrate and bootstrap-admin keep working without them. Error text never includes the key.
 func LoadServe(getenv func(string) string) (Config, error) {
 	c, err := Load(getenv)
 	errs := []error{err}
@@ -55,6 +61,9 @@ func LoadServe(getenv func(string) string) (Config, error) {
 	} else {
 		c.MasterKey = b
 	}
+	if c.S3Bucket == "" {
+		errs = append(errs, errors.New("CI_S3_BUCKET is required"))
+	}
 	return c, errors.Join(errs...)
 }
 
@@ -68,7 +77,12 @@ func Load(getenv func(string) string) (Config, error) {
 		TLSKey:      getenv("CI_TLS_KEY"),
 		AgentDir:    or(getenv("CI_AGENT_DIR"), "/usr/share/ci/agents"),
 		GitCacheDir: or(getenv("CI_GIT_CACHE_DIR"), "/var/lib/ci/git"),
+		S3Endpoint:  getenv("CI_S3_ENDPOINT"),
+		S3Bucket:    getenv("CI_S3_BUCKET"),
+		// The SDK refuses an empty region; S3-compatible stores accept any.
+		S3Region: or(getenv("CI_S3_REGION"), "us-east-1"),
 	}
+	c.S3PublicEndpoint = or(getenv("CI_S3_PUBLIC_ENDPOINT"), c.S3Endpoint)
 	var errs []error
 	if c.DatabaseURL == "" {
 		errs = append(errs, errors.New("CI_DATABASE_URL is required"))
@@ -96,6 +110,19 @@ func Load(getenv func(string) string) (Config, error) {
 	lr := or(getenv("CI_LOG_RETENTION_DAYS"), "30")
 	if c.LogRetentionDays, err = strconv.Atoi(lr); err != nil || c.LogRetentionDays < 0 || c.LogRetentionDays > 3650 {
 		errs = append(errs, fmt.Errorf("CI_LOG_RETENTION_DAYS %q must be an integer from 0 to 3650", lr))
+	}
+	ar := or(getenv("CI_ARTIFACT_RETENTION_DAYS"), "30")
+	if c.ArtifactRetentionDays, err = strconv.Atoi(ar); err != nil || c.ArtifactRetentionDays < 0 || c.ArtifactRetentionDays > 3650 {
+		errs = append(errs, fmt.Errorf("CI_ARTIFACT_RETENTION_DAYS %q must be an integer from 0 to 3650", ar))
+	}
+	ak := or(getenv("CI_ARTIFACT_KEEP_RUNS"), "10")
+	if c.ArtifactKeepRuns, err = strconv.Atoi(ak); err != nil || c.ArtifactKeepRuns < 0 || c.ArtifactKeepRuns > 1000 {
+		errs = append(errs, fmt.Errorf("CI_ARTIFACT_KEEP_RUNS %q must be an integer from 0 to 1000", ak))
+	}
+	for _, e := range []struct{ name, v string }{{"CI_S3_ENDPOINT", c.S3Endpoint}, {"CI_S3_PUBLIC_ENDPOINT", c.S3PublicEndpoint}} {
+		if u, err := url.Parse(e.v); e.v != "" && (err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https")) {
+			errs = append(errs, fmt.Errorf("%s must be an absolute http or https URL, such as https://objects.example.internal", e.name))
+		}
 	}
 	for _, s := range strings.Split(getenv("CI_TRUSTED_PROXIES"), ",") {
 		if s = strings.TrimSpace(s); s == "" {

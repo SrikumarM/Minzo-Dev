@@ -43,6 +43,7 @@ func TestStoredMessage(t *testing.T) {
 	}
 	p := newPlan(stage("Build", nil, j))
 	p.Resources.Repositories = []plan.Repository{{Alias: "templates", Name: "platform/templates", Type: "git", Ref: "refs/tags/v1", SHA: tmpl}}
+	p.Resources.Pipelines = []plan.Pipeline{{Alias: "web", Source: "web"}, {Alias: "api", Source: "api"}}
 	run := f.newRun(p, func(r *store.NewRun) {
 		r.Resources = map[string]any{
 			"self":      map[string]any{"repository": f.pipeline.RepositoryID, "sha": self, "ref": "refs/heads/main"},
@@ -62,7 +63,8 @@ func TestStoredMessage(t *testing.T) {
 			map[string]any{"alias": "self", "url": git + "self.git", "sha": self, "ref": "refs/heads/main", "name": "platform/app"},
 			map[string]any{"alias": "templates", "url": git + "templates.git", "sha": tmpl, "ref": "refs/tags/v1", "name": "platform/templates"},
 		},
-		"secrets": map[string]any{}, "artifacts": []any{}, "container": nil, "services": map[string]any{}, "connections": map[string]any{},
+		"secrets": map[string]any{}, "container": nil, "services": map[string]any{}, "connections": map[string]any{},
+		"pipelineResources": []any{"api", "web"},
 		"steps": []any{
 			map[string]any{"seq": 1, "kind": "checkout", "alias": "self", "path": "s", "clean": "true", "displayName": "Checkout self",
 				"condition": "succeeded()", "continueOnError": false, "timeoutInMinutes": 0},
@@ -108,13 +110,33 @@ func TestDeploymentMessage(t *testing.T) {
 	if !reflect.DeepEqual(m["job"], wantJob) {
 		t.Fatalf("job %v, want %v", m["job"], wantJob)
 	}
-	var got []string
-	for _, s := range m["steps"].([]any) {
-		s := s.(map[string]any)
-		got = append(got, fmt.Sprintf("%v %v %v", s["seq"], s["hook"], s["name"]))
+	steps := func(m map[string]any) []string {
+		var got []string
+		for _, s := range m["steps"].([]any) {
+			s := s.(map[string]any)
+			got = append(got, fmt.Sprintf("%v %v %v", s["seq"], s["hook"], s["displayName"]))
+		}
+		return got
 	}
-	if want := []string{"1 preDeploy stop", "2 deploy copy"}; !reflect.DeepEqual(got, want) {
+	if got, want := steps(m), []string{"1 preDeploy stop", "2 deploy copy"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("steps %v, want %v", got, want)
+	}
+	if got := m["pipelineResources"]; !reflect.DeepEqual(got, []any{}) {
+		t.Fatalf("pipelineResources %v, want []", got)
+	}
+
+	// A deploy hook with AutoDownload downloads the run's artifacts first, as a step of its own (R14).
+	d.Deployment.Hooks["deploy"].AutoDownload = true
+	m = asJSON(t, rc.jobMessage(in, 44, nil, []string{"preDeploy", "deploy"}, "web-01")).(map[string]any)
+	if got, want := steps(m), []string{"1 preDeploy stop", "2 deploy Download artifacts", "3 deploy copy"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("auto download steps %v, want %v", got, want)
+	}
+	want := asJSON(t, map[string]any{"seq": 2, "kind": "task", "hook": "deploy", "displayName": "Download artifacts",
+		"condition": "succeeded()", "continueOnError": false, "timeoutInMinutes": 0, "retryCountOnTaskFailure": 0,
+		"autoDownload": true, "task": map[string]any{"name": "ArtifactDownload", "version": "1.0.0", "handler": "native"},
+		"inputs": map[string]any{"buildType": "current"}, "env": map[string]any{}})
+	if got := m["steps"].([]any)[1]; !reflect.DeepEqual(got, want) {
+		t.Fatalf("download step %v, want %v", got, want)
 	}
 
 	m = asJSON(t, rc.jobMessage(in, 43, nil, []string{"onFailure"}, "web-01")).(map[string]any)

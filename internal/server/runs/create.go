@@ -84,7 +84,7 @@ type Prepared struct {
 	publicURL    string // the Creator's, for the status link
 }
 
-// repoEntry and pipelineEntry are the values of runs.resources, by alias (the gitproxy reads
+// repoEntry and PipelineEntry are the values of runs.resources, by alias (the gitproxy reads
 // repository entries).
 type repoEntry struct {
 	Repository int64  `json:"repository"`
@@ -92,9 +92,24 @@ type repoEntry struct {
 	Ref        string `json:"ref,omitempty"` // "": pinned by SHA
 }
 
-type pipelineEntry struct {
+type PipelineEntry struct {
 	Pipeline int64 `json:"pipeline"`
 	Run      int64 `json:"run,omitempty"`
+}
+
+// PipelineEntries returns the pipeline resource entries of resources, a runs.resources value,
+// by alias.
+func PipelineEntries(resources json.RawMessage) map[string]PipelineEntry {
+	var all map[string]json.RawMessage
+	_ = json.Unmarshal(resources, &all)
+	out := map[string]PipelineEntry{}
+	for alias, raw := range all {
+		var e PipelineEntry
+		if json.Unmarshal(raw, &e) == nil && e.Pipeline != 0 {
+			out[alias] = e
+		}
+	}
+	return out
 }
 
 type pullRequest struct {
@@ -198,14 +213,27 @@ func (c *Creator) finish(ctx context.Context, p *Prepared, vars map[string]strin
 		} else if err != nil {
 			return err
 		}
-		e := pipelineEntry{Pipeline: src.ID}
+		if project != p.Pipeline.Project {
+			l.Warnf(at, "pipeline resource '%s': artifacts of project '%s' cannot be downloaded from project '%s'",
+				r.Alias, project, p.Pipeline.Project)
+		}
+		e := PipelineEntry{Pipeline: src.ID}
 		switch run, ok := p.Pipelines[r.Alias]; {
 		case ok:
 			e.Run = run
-		case r.Version != "" || len(r.Tags) > 0:
-			// Runs carry no tags (KTD14).
-			// shortcut: a version pins no run while docs/yaml-reference.md leaves open whether it is a
-			// run number or a run id, settle it when M9 downloads from pinned runs (TD-43).
+		case len(r.Tags) > 0:
+			// shortcut: runs carry no tags, so a resource with tags pins no run, add run tags with the
+			// build.addbuildtag command (TD-58).
+		case r.Version != "":
+			// The version is the source run's build number (R36).
+			pinned, err := store.RunByBuildNumber(ctx, c.DB, src.ID, r.Version)
+			if errors.Is(err, store.ErrNotFound) {
+				l.Errorf(at, "pipeline resource '%s': pipeline '%s' has no completed run with build number '%s'", r.Alias, r.Source, r.Version)
+				continue
+			} else if err != nil {
+				return err
+			}
+			e.Run = pinned.ID
 		default:
 			newest, err := store.NewestSucceededRun(ctx, c.DB, project, r.Source, fullRef(cmp.Or(r.Branch, src.DefaultBranch)))
 			if err == nil {
@@ -216,9 +244,9 @@ func (c *Creator) finish(ctx context.Context, p *Prepared, vars map[string]strin
 		}
 		p.resources[r.Alias] = e
 	}
+	p.Diagnostics = append(p.Diagnostics, l.Items()...)
 	if l.HasErrors() {
 		p.Plan = nil
-		p.Diagnostics = append(p.Diagnostics, l.Items()...)
 	}
 	return nil
 }
@@ -233,6 +261,22 @@ func (c *Creator) Failed(req Request, err error) *Prepared {
 		publicURL: c.PublicURL}
 }
 
+// nextBuildNumber locks pipeline id, counts $(Rev) for name and returns the build number of the
+// run about to be inserted.
+func nextBuildNumber(ctx context.Context, tx pgx.Tx, id int64, name Name) (string, error) {
+	if _, err := store.LockPipeline(ctx, tx, id); err != nil {
+		return "", err
+	}
+	var rev int64
+	if key, ok := name.RevKey(); ok {
+		var err error
+		if rev, err = store.NextRev(ctx, tx, id, key); err != nil {
+			return "", err
+		}
+	}
+	return name.BuildNumber(int(rev)), nil
+}
+
 // Create stores p as a run of its pipeline in tx (KTD13): it locks the pipeline row, counts $(Rev),
 // and inserts the run, queued, or completed with result Failed when p has no Plan. A pull request
 // run then requests the cancel of its pull request's older unfinished runs (KTD17). A manual run
@@ -241,17 +285,10 @@ func (c *Creator) Failed(req Request, err error) *Prepared {
 // aborted.
 func Create(ctx context.Context, tx pgx.Tx, p *Prepared) (store.Run, error) {
 	id := p.Pipeline.ID
-	if _, err := store.LockPipeline(ctx, tx, id); err != nil {
+	number, err := nextBuildNumber(ctx, tx, id, p.name)
+	if err != nil {
 		return store.Run{}, err
 	}
-	var rev int64
-	if key, ok := p.name.RevKey(); ok {
-		var err error
-		if rev, err = store.NextRev(ctx, tx, id, key); err != nil {
-			return store.Run{}, err
-		}
-	}
-	number := p.name.BuildNumber(int(rev))
 	r := store.NewRun{PipelineID: id, BuildNumber: number, Name: displayName(number, p.subject), Reason: p.Reason,
 		SourceBranch: p.Branch, SourceSHA: p.SHA, Resources: p.resources, Parameters: p.Parameters,
 		Variables: p.variables, Diagnostics: p.Diagnostics, TriggerEventID: p.TriggerEventID, RequestedFor: p.requestedFor}
@@ -337,7 +374,12 @@ func Predefined(run store.Run, pl store.Pipeline, conn store.Connection, publicU
 	}
 	// A remote's URL never holds its credentials. Creation checked the connection URL and the path.
 	remote, _ := gitprovider.NewRemote(conn.Kind, conn.URL, pl.Repo, gitprovider.Auth{})
-	return predefined(req, conn.Kind, remote.URL, run.RequestedFor, publicURL)
+	v := predefined(req, conn.Kind, remote.URL, run.RequestedFor, publicURL)
+	if run.RedeployOfRunID != nil {
+		v["Build.IsRedeploy"] = "True"
+		v["Build.RedeployOfBuildId"] = strconv.FormatInt(*run.RedeployOfRunID, 10)
+	}
+	return v
 }
 
 // withBranch sets the ref a run builds: the default branch for "", refs/heads/ before a short name,
@@ -359,6 +401,7 @@ func predefined(req Request, kind, uri, requestedFor, publicURL string) map[stri
 		"Build.DefinitionName":      req.Pipeline.Name,
 		"Build.IsRedeploy":          "False",
 		"Build.Reason":              req.Reason,
+		"Build.RedeployOfBuildId":   "",
 		"Build.RequestedFor":        requestedFor,
 		"Build.Repository.Name":     req.Pipeline.Repo,
 		"Build.Repository.Provider": kind,

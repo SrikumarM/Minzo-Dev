@@ -1,6 +1,6 @@
 # ArtifactDownload@1
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: implemented in milestone M9. `tags` matches no run: runs carry no tags yet.
 
 > Tier: T1. Implemented in v1.
 
@@ -59,34 +59,57 @@ Allowed values column means any value.
      - Otherwise by `buildVersionToDownload`. `latest` takes the newest successful run.
        `latestFromBranch` takes the newest successful run on `branchName`. `specific` takes the
        run `pipelineId`.
-   - `tags` narrows the candidates. `allowPartiallySucceededBuilds: true` lets runs that ended
-     SucceededWithIssues count. `allowFailedBuilds: true` lets failed runs count. Each flag
-     works on its own.
+   - `tags` narrows the candidates. Runs carry no tags yet, so a `tags` filter fails the task
+     with "run tags are not supported". `allowPartiallySucceededBuilds: true` lets runs that
+     ended SucceededWithIssues count. `allowFailedBuilds: true` lets failed runs count. Each
+     flag works on its own.
+   - A rule (`latest`, `latestFromBranch`) never picks a pull request run or a redeploy run.
+     `pipelineId` may name any run of the project.
+   - The run must be in this run's project: downloads from another project's runs are not
+     supported. A pull request run from a fork reads only its own artifacts, and no other run
+     reads a fork run's artifacts.
 2. For each artifact, the agent asks the server for a presigned GET URL. The job token limits
-   the request to artifacts this dispatch may read.
-3. The agent downloads the tar.gz and computes its sha256. A sha256 that differs from the
-   value stored at publish time fails the task, and nothing is extracted.
-4. The agent extracts the files into the target folder:
+   the request to artifacts this dispatch may read. A pruned artifact cannot be downloaded.
+3. The agent downloads the tar.gz to `$(Agent.TempDirectory)` and computes its sha256. A
+   sha256 that differs from the value stored at publish time fails the task, and nothing of
+   that artifact is extracted. A network error or a `5xx` answer is retried with a fresh URL,
+   up to 5 attempts.
+4. Before it writes any file, the agent checks every entry of the archive: only files, folders
+   and links; no name that leaves the target folder (`..`, an absolute path, `\` or `:`); no
+   link whose target leaves it; at most 64 GiB and 1,000,000 entries. Any failure fails the
+   task with nothing of that artifact extracted. A Windows agent fails an archive that holds a
+   link, naming it.
+5. The agent extracts the files into the target folder, with permission bits only:
    - `targetPath` left at its default: an artifact of the current run, or of a specific run,
      lands in `$(Pipeline.Workspace)/<artifact>`. An artifact of a pipeline resource lands in
-     `$(Pipeline.Workspace)/<alias>/<artifact>`.
-   - `targetPath` set and `artifactName` set: the files land directly in `targetPath`.
+     `$(Pipeline.Workspace)/<alias>/<artifact>`. That folder is emptied first, so it holds
+     exactly the artifact's files. An artifact whose folder would be `s`, `a`, `b`,
+     `TestResults` or a pipeline resource alias, in any case, fails the task.
+   - `targetPath` set and `artifactName` set: the files land directly in `targetPath`. Files
+     already there stay.
    - `targetPath` set and `artifactName` empty: each artifact lands in
-     `targetPath/<artifact>`.
-5. A file is kept when it matches any line of `itemPattern`. A line that starts with `!` does
-   not remove a file that another line already matched.
-6. The task sets `BuildNumber` and `runId`.
+     `targetPath/<artifact>`. Files already there stay.
+   No write follows a link out of the target folder.
+6. A file is kept when it matches any line of `itemPattern`. A line that starts with `!` keeps
+   every file its pattern does not match; it does not remove a file that another line already
+   matched. A pattern that keeps no file gives a warning, not a failure.
+7. The task sets `BuildNumber` and `runId`.
 
 The task fails when no run matches, the artifact does not exist, a download fails, or a sha256
-does not match.
+does not match. With `artifactName` empty, a run without artifacts fails the task, except in the
+automatic download of a `deploy` hook, which then succeeds with nothing downloaded.
 
 ### Redeploy resolution
 
-A redeploy re-runs only the deployment jobs of an older successful run. The server rewrites the
-plan before any agent sees it:
-- `ArtifactDownload@1` with `buildType: current` (or `source: current`) is rewritten to the
-  original run's id.
+A redeploy re-runs only the deployment jobs of an older successful run. The server decides which
+run a download reads:
+- `ArtifactDownload@1` with `buildType: current` (or `source: current`) takes the original
+  run's artifacts.
 - The automatic download in the `deploy` hook also takes the original run's artifacts.
+- A pipeline resource keeps the run the original run pinned.
+- A download that picks its run by rule (`latest`, `latestFromBranch`, or
+  `specificBuildWithTriggering` without a pinned run) fails with "a redeploy deploys only pinned
+  bytes".
 - The sha256 check in step 3 proves that the agent installs exactly the bytes that the
   original run published.
 
@@ -95,8 +118,9 @@ The YAML cannot switch this rewrite off. See
 
 ### Automatic download in deployment jobs
 
-The `deploy` hook of a deployment job downloads the run's artifacts with this task on its own.
-Add `download: none` to the hook's steps to turn that off.
+The `deploy` hook of a deployment job downloads the run's artifacts with this task on its own,
+as its first step, "Download artifacts". Add `download: none` to the hook's steps to turn that
+off.
 
 ### Shorthand
 

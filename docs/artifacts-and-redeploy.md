@@ -1,6 +1,6 @@
 # Artifacts and redeploy
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: implemented in milestone M9 ([ADR 0017](adr/0017-artifact-records-resolve-and-redeploy-runs.md)). Environment checks on a redeploy arrive with the checks in M10. A person cannot download an artifact through the REST API or the UI yet.
 
 This document describes how build artifacts are stored, verified and kept immutable in S3-compatible object storage. It also covers the redeploy guard, which deploys a historic build's exact artifacts without rebuilding or checking out the app source.
 
@@ -12,6 +12,7 @@ Related: [deployment-strategies.md](deployment-strategies.md), [environments-and
   - [Storage layout](#storage-layout)
   - [Publish](#publish)
   - [Download](#download)
+  - [Who may read an artifact](#who-may-read-an-artifact)
   - [Immutability](#immutability)
   - [Retention](#retention)
   - [Storage configuration](#storage-configuration)
@@ -25,33 +26,39 @@ Related: [deployment-strategies.md](deployment-strategies.md), [environments-and
 
 # Part 1: Artifacts
 
-Agents never hold object-storage credentials (ADR 0003, see [adr/](adr/)). The server holds them and hands out short-lived presigned URLs for one object at a time.
+Agents never hold object-storage credentials ([ADR 0003](adr/0003-presigned-object-storage-urls.md)). The server holds them and hands out presigned URLs for one object at a time. A URL is valid for 15 minutes, for one object and one method.
 
 ## Storage layout
 
-One artifact is one gzipped tar object:
+One artifact is one gzipped tar object in the bucket `CI_S3_BUCKET`:
 
 ```
-<bucket>/<project>/<pipeline>/<runId>/<artifact>.tar.gz
+<project>/<pipeline>/<runId>/<artifact>/<dispatchId>.tar.gz
 ```
 
-Example: run 1234 of pipeline `dotnet-iis-app` in project `platform` publishes `drop`:
+Each part is path-escaped. The dispatch id is the dispatch that published the artifact. A URL handed to a dispatch can write only that dispatch's key, so a late upload from a lost dispatch never overwrites an object another dispatch committed.
+
+Example: dispatch 90207 of run 1234 of pipeline `dotnet-iis-app` in project `platform` publishes `drop`:
 
 ```
-ci-artifacts/platform/dotnet-iis-app/1234/drop.tar.gz
+ci-artifacts / platform/dotnet-iis-app/1234/drop/90207.tar.gz
 ```
 
 Each artifact has one row in the `artifacts` table:
 
 | Column | Example | Notes |
 |---|---|---|
-| `run_id` | `1234` | Unique together with `name` |
-| `name` | `drop` | The `artifact:` name from YAML |
-| `bucket` | `ci-artifacts` | |
-| `object_key` | `platform/dotnet-iis-app/1234/drop.tar.gz` | |
+| `run_id` | `1234` | The run that published it. The name is unique in the run, ignoring case |
+| `dispatch_id` | `90207` | The dispatch that committed it |
+| `name` | `drop` | The `artifact` name from YAML |
+| `object_key` | `platform/dotnet-iis-app/1234/drop/90207.tar.gz` | Unique |
 | `sha256` | `5f1c…e9` | Hash of the `.tar.gz` object, computed by the agent |
-| `size` | `48213377` | Checked against the stored object |
-| `created_at` | `2026-10-20T08:31:10Z` | |
+| `size` | `48213377` | Checked against the stored object at commit |
+| `properties` | `{"user-commit": "9f1c2e7"}` | The `properties` input: a JSON object of `user-` keys, at most 16 KiB |
+| `created_at` | `2026-10-20T08:31:10Z` | The commit time |
+| `pruned_at` | `null` | Set once, when retention prunes it |
+
+`GET /api/runs/{id}` lists a run's artifacts with name, size, sha256, creation time and whether they were pruned ([api/rest.md](api/rest.md#get-apirunsid)).
 
 ## Publish
 
@@ -64,10 +71,10 @@ Each artifact has one row in the `artifacts` table:
 
 Steps:
 
-1. The agent tars and gzips the folder as a stream and computes the sha256 as it goes.
-2. It asks the server for a presigned PUT URL and uploads the archive to it.
-3. It calls `commit` with the sha256 and size. The server runs `HeadObject` to check that the size matches, then stores the row.
-4. The row is insert-only. A second publish of the same name in the same run fails with `409 conflict`.
+1. The agent packs `targetPath`, a folder or a single file, as tar and gzip into a temporary file under `_temp`, and computes the sha256 as it goes. A presigned PUT needs a `Content-Length`, so the archive is spooled first. The file is deleted afterwards, whatever the outcome.
+2. It asks the server for a presigned PUT URL for the dispatch, name and size, and uploads the file to it. The URL signs the size, so the store refuses a body of another length.
+3. It calls `commit` with the sha256 and size. The server runs `HeadObject` to check that the stored size matches, then inserts the row. A size mismatch fails the step and records nothing.
+4. The row is insert-only. A second publish of the same name in the same run, in any letter case, fails with `409 conflict`.
 
 ```mermaid
 sequenceDiagram
@@ -76,17 +83,16 @@ sequenceDiagram
     participant S as ci-server
     participant D as PostgreSQL
     participant O as Object storage
-    A->>A: tar + gzip folder, sha256 while streaming
-    A->>S: POST /api/agent/v1/artifacts/presign {dispatchId, op:"put", artifact:"drop"}
-    S->>D: (run, "drop") not in artifacts?
-    S-->>A: {url, headers}
-    A->>O: PUT <presigned url> + headers (archive bytes)
+    A->>A: tar + gzip to a temp file, sha256 while writing
+    A->>S: POST /api/agent/v1/artifacts/presign {dispatchId, op:"put", artifact:"drop", size}
+    S->>D: name free in the run? caps? schedule deletion of the key
+    S-->>A: {url}
+    A->>O: PUT <presigned url> (Content-Length, archive bytes)
     O-->>A: 200
     A->>S: POST /api/agent/v1/artifacts/commit {dispatchId, artifact:"drop", sha256, size}
     S->>O: HeadObject(object_key)
     O-->>S: Content-Length
-    S->>S: size matches?
-    S->>D: INSERT INTO artifacts (run_id, name, bucket, object_key, sha256, size)
+    S->>D: INSERT INTO artifacts, remove the key's deletion mark
     S-->>A: 201 Created
 ```
 
@@ -94,14 +100,11 @@ Presign request and response:
 
 ```json
 POST /api/agent/v1/artifacts/presign
-{"dispatchId": 90207, "op": "put", "artifact": "drop"}
+{"dispatchId": 90207, "op": "put", "artifact": "drop", "size": 48213377}
 ```
 
 ```json
-{
-  "url": "https://s3.internal.example/ci-artifacts/platform/dotnet-iis-app/1234/drop.tar.gz?X-Amz-Algorithm=…&X-Amz-Signature=…",
-  "headers": {"Content-Type": "application/gzip"}
-}
+{"url": "https://objects.example.internal/ci-artifacts/platform/dotnet-iis-app/1234/drop/90207.tar.gz?X-Amz-Algorithm=…&X-Amz-Signature=…"}
 ```
 
 Commit:
@@ -111,16 +114,26 @@ POST /api/agent/v1/artifacts/commit
 {"dispatchId": 90207, "artifact": "drop", "sha256": "5f1c0d…e9", "size": 48213377}
 ```
 
-Agents reach the object-storage endpoint directly with the presigned URL. Allow outbound HTTPS from agents to that endpoint as well as to the server.
+Rules:
+
+- **Retries.** A repeated commit from the same dispatch with the same sha256 and size succeeds and changes nothing, so a lost answer can be retried. A step retry that finds its name already committed by its own dispatch, with the sha256 of the archive it just packed, succeeds without uploading again ("already published by this job"). A second publish of the name with other bytes fails, also in the same job. Network errors and `5xx` answers are retried, with a fresh URL when the old one may have expired.
+- **Expired uploads.** An upload that is not committed in time is deleted (see [Retention](#retention)). A commit after that fails with "the upload expired before commit".
+- **Names.** An `ArtifactPublish@1` step with an empty `artifact` gets the name `<job>_<dispatchId>_<step>`. The `publish:` shorthand needs `artifact`. Name rules are in [tasks/ArtifactPublish.md](tasks/ArtifactPublish.md).
+- **Several copies of a job.** Each matrix leg, parallel slot and deployment target is a dispatch of its own. When they all publish, put a value that differs per copy in the name, such as `drop-$(System.JobPositionInPhase)` or `logs-$(Environment.ResourceName)`; otherwise the second copy fails with `409 conflict`.
+- **Links.** The archive keeps links that stay inside `targetPath`. A link whose target is absolute or leaves `targetPath` fails the step, naming the link.
+- **Caps.** A dispatch may start at most 100 uploads, a run may hold at most 1,000 artifacts, `properties` may hold at most 16 KiB, and one archive may be at most 5 GiB ([TD-15](tech-debt.md#register)). Each refusal names the cap.
+
+Agents reach the object-storage endpoint (`CI_S3_PUBLIC_ENDPOINT`) directly with the presigned URL. Allow outbound HTTPS from agents to that endpoint as well as to the server.
 
 ## Download
 
 `ArtifactDownload@1`, the `download:` shorthand and the automatic download in a deployment's `deploy` hook use the same flow:
 
-1. The agent asks for a presigned GET for (run, artifact).
-2. The server returns the URL and the stored sha256.
-3. The agent downloads, computes the sha256 and compares it with the stored value. A mismatch fails the step and nothing is extracted.
-4. The agent extracts into `$(Pipeline.Workspace)/<artifact>`.
+1. The agent sends the task's inputs to `resolve`. The server picks the source run and lists its artifacts that are not pruned, with their sha256 and size.
+2. For each artifact, the agent asks for a presigned GET.
+3. It downloads to a temporary file under `_temp` and computes the sha256. A mismatch with the stored value fails the step, and nothing of that artifact is extracted.
+4. It checks every entry of the archive before it writes any file of that artifact. An entry or a link that would land outside the target folder, through `..`, an absolute path or a link, fails the step. So does an archive that expands past 64 GiB or 1,000,000 entries.
+5. With the default `targetPath`, it empties the artifact's own folder, then extracts into it. A rollback therefore never leaves files of a newer build behind. With a `targetPath` the YAML sets, files are written over what is there.
 
 ```mermaid
 sequenceDiagram
@@ -129,47 +142,77 @@ sequenceDiagram
     participant S as ci-server
     participant D as PostgreSQL
     participant O as Object storage
+    A->>S: POST /api/agent/v1/artifacts/resolve {dispatchId, buildType:"current", artifact:"drop"}
+    S->>D: pick the run; project, fork and redeploy rules; artifacts not pruned
+    S-->>A: {runId:1234, buildNumber, artifacts:[{name, sha256, size}]}
     A->>S: POST /api/agent/v1/artifacts/presign {dispatchId, op:"get", artifact:"drop", runId:1234}
-    S->>D: SELECT object_key, sha256 FROM artifacts WHERE run_id=1234 AND name='drop'
-    S-->>A: {url, headers, sha256}
+    S-->>A: {url, sha256, size}
     A->>O: GET <presigned url>
     O-->>A: archive bytes
-    A->>A: sha256(archive) == stored sha256 ?
-    A->>A: extract to $(Pipeline.Workspace)/drop
+    A->>A: sha256(archive) == stored sha256? every entry stays inside?
+    A->>A: empty $(Pipeline.Workspace)/drop, then extract
 ```
 
-```json
-{"url": "https://s3.internal.example/ci-artifacts/…/1234/drop.tar.gz?X-Amz-…", "headers": {},
- "sha256": "5f1c0d…e9"}
-```
+Where files land:
 
-The JobMessage lists the artifacts a dispatch may read (`"artifacts": [{"name": "drop", "runId": 1234}]`). On a redeploy, `runId` is the source run. See [api/agent-protocol.md](api/agent-protocol.md).
+| Source | Folder |
+|---|---|
+| `current` or `specific` | `$(Pipeline.Workspace)/<artifact>` |
+| A pipeline resource alias | `$(Pipeline.Workspace)/<alias>/<artifact>` |
+
+A download refuses an artifact whose folder would be a workspace folder (`s`, `a`, `b`, `TestResults`) or a pipeline resource alias folder, compared ignoring case. A Windows agent fails a download whose archive holds a link, naming it. The task sets the outputs `BuildNumber` and `runId` to the source run's id. Inputs, run selection and `itemPattern` are in [tasks/ArtifactDownload.md](tasks/ArtifactDownload.md).
+
+**Automatic download in deployments.** The `deploy` hook of a deployment job starts with a visible step, "Download artifacts", that downloads every artifact of the run (`current`). A run without artifacts makes that step succeed with nothing downloaded. Add `- download: none` to the hook to opt out. Artifacts of pipeline resources are not downloaded automatically.
+
+## Who may read an artifact
+
+The server decides which run a download reads, in `resolve` and again in `presign`:
+
+| Rule | Result |
+|---|---|
+| `current` | The run itself. In a redeploy run, the source run |
+| Pick by rule: `latest`, `latestFromBranch`, a pipeline resource with or without `version`, the retention keep set | Only completed runs that are neither pull request runs nor redeploy runs |
+| An explicit run id (`pipelineId`) | Any run of the project, under the rules below |
+| A run of another project | Refused: "downloads from another project's runs are not supported" ([TD-57](tech-debt.md#register)) |
+| A fork pull request run reading another run | Refused: a fork run reads only its own artifacts |
+| Any run reading a fork pull request run | Refused: a fork run's artifacts are readable only by that run |
+| A redeploy run picking its run by rule (`latest`, `latestFromBranch`, `specificBuildWithTriggering` without a pin) | Refused: "a redeploy deploys only pinned bytes" |
+| A `tags` filter | Refused: runs carry no tags ([TD-58](tech-debt.md#register)) |
+| A pruned artifact | Not listed and not downloadable |
+
+URLs are issued only to the agent running the dispatch, under its job token. The agent masks each URL in the job's logs.
 
 ## Immutability
 
 An artifact never changes after commit:
 
-- **Unique per run and name.** `unique (run_id, name)`. A second publish of `drop` in run 1234 fails.
-- **Insert-only rows.** A database trigger rejects every `UPDATE` and `DELETE` on `artifacts`:
-
-  ```sql
-  create function deny_mutation() returns trigger language plpgsql as
-    $$ begin raise exception 'artifacts are immutable'; end $$;
-  create trigger artifacts_immutable before update or delete on artifacts
-    for each row execute function deny_mutation();
-  ```
-
-- **Verified on every download.** The sha256 recorded at publish time is checked on every download, including downloads in a redeploy months later.
-- **Bucket protection (recommended).** Turn on bucket versioning and object lock so that nobody can overwrite or delete an object outside the platform either. See [security.md](security.md#hardening-checklist-for-operators).
+- **Unique per run and name.** A unique index on `(run_id, lower(name))`. A second publish of `drop` or `Drop` in run 1234 fails.
+- **Insert-only rows.** A database trigger rejects every `UPDATE`, `DELETE` and `TRUNCATE` on `artifacts`. One path is allowed: the `admin_prune` function may set `pruned_at` once, and change nothing else.
+- **One key per dispatch.** A PUT URL writes only its dispatch's own key, and signs the size.
+- **Verified on every download.** The sha256 recorded at commit is checked on every download, including downloads in a redeploy months later.
+- **Bucket protection (recommended).** Turn on bucket versioning and object lock so that nobody can overwrite or delete an object outside the platform either. On a versioned bucket, add a lifecycle rule that expires noncurrent versions and delete markers; otherwise pruned objects keep using space. See [security.md](security.md#hardening-checklist-for-operators).
 
 ## Retention
 
-- Artifacts of runs that are **redeploy sources** are never pruned.
-- Artifacts of the **last N successful runs** of a pipeline are never pruned.
-- Other artifacts are pruned after **X days**.
-- Pruning is a soft delete. The immutability trigger allows one path only: the `admin_prune` function.
+Once a day, and at the start of each leader term, the leader prunes artifacts:
 
-Keep N large enough to cover every build you may need to roll back to. A run whose artifacts were pruned cannot be redeployed.
+- It looks at runs that finished more than `CI_ARTIFACT_RETENTION_DAYS` days ago (default 30; `0` never prunes).
+- It keeps the artifacts of:
+  - **redeploy sources**: runs that a redeploy run points at;
+  - the newest `CI_ARTIFACT_KEEP_RUNS` (default 10; `0` keeps none by count) `Succeeded` runs of each pipeline that are neither pull request runs nor redeploy runs;
+  - runs that one of those, or a run that has not completed, pinned as a pipeline resource.
+- It prunes the others. Pruning sets `pruned_at` and schedules the object for deletion. A pruned artifact cannot be downloaded, and its run cannot be redeployed.
+
+Each run is pruned in its own transaction, under the run's row lock, which a redeploy also takes on its source. A redeploy therefore never starts from artifacts that are being pruned.
+
+The same daily pass deletes objects from the bucket. The `object_deletions` table lists each key with the time it is due:
+
+- A presigned PUT adds its key, due 15 minutes plus the longer of 1 hour and the time to send the archive at 1 MiB/s. The commit removes it, only while it is not due yet.
+- Pruning adds the key, due at once.
+
+The pass deletes each object more than 5 minutes past due, then its row. A key that an artifact which is not pruned holds is never deleted. A delete that fails stays for the next pass, so a missed day is caught up.
+
+Rollback reach is `CI_ARTIFACT_RETENTION_DAYS` on a busy pipeline. `CI_ARTIFACT_KEEP_RUNS` extends it for pipelines that build rarely. Set both long enough for every build you may need to roll back to.
 
 Log retention is a separate setting (`CI_LOG_RETENTION_DAYS`, see [configuration.md](configuration.md)).
 
@@ -177,26 +220,29 @@ Log retention is a separate setting (`CI_LOG_RETENTION_DAYS`, see [configuration
 
 | Variable | Purpose |
 |---|---|
-| `CI_S3_ENDPOINT` | S3-compatible endpoint URL. Empty means the default service endpoint |
-| `CI_S3_BUCKET` | Bucket for artifacts. Task bundles and `PipelineCache@1` entries also live in object storage; their key layout is TBD |
-| `CI_S3_REGION` | Region |
-| Credentials | From the standard S3 SDK environment variables or an instance role. They are never sent to agents |
+| `CI_S3_ENDPOINT` | S3-compatible endpoint URL the server calls. Empty means the default service endpoint |
+| `CI_S3_PUBLIC_ENDPOINT` | Endpoint the agents dial; presigned URLs sign this host. Defaults to `CI_S3_ENDPOINT` |
+| `CI_S3_BUCKET` | Bucket for artifacts. Required by `serve`. The server does not create it |
+| `CI_S3_REGION` | Region. Default `us-east-1` |
+| `CI_ARTIFACT_RETENTION_DAYS`, `CI_ARTIFACT_KEEP_RUNS` | [Retention](#retention) |
+| Credentials | From the standard S3 SDK chain: environment variables, shared files or an instance role. They are never sent to agents |
 
-Self-hosted MinIO, as in the compose file:
+Self-hosted SeaweedFS, as in the compose file ([deploy/docker-compose.yml](../deploy/docker-compose.yml)), where an `objects-init` service creates the bucket:
 
 ```bash
-CI_S3_ENDPOINT=http://minio:9000
+CI_S3_ENDPOINT=http://objects:8333
+CI_S3_PUBLIC_ENDPOINT=http://localhost:8333   # what agents outside the compose network dial
 CI_S3_BUCKET=ci-artifacts
 CI_S3_REGION=us-east-1
-AWS_ACCESS_KEY_ID=ci-server
-AWS_SECRET_ACCESS_KEY=…            # server only
+AWS_ACCESS_KEY_ID=ci
+AWS_SECRET_ACCESS_KEY=…            # server only; CI_S3_SECRET in the compose file
 ```
 
 On a cloud VM with an instance role, leave the key variables unset. See [configuration.md](configuration.md).
 
 # Part 2: Redeploy
 
-A redeploy takes a historic successful run and deploys **its** artifacts again. It never builds and never checks out the app source. The server does this by rewriting the plan (ADR 0005, see [adr/](adr/)), so a template cannot bypass it.
+A redeploy takes a historic successful run and deploys **its** artifacts again. It never builds and never checks out the app source. The server does this by rewriting the stored Plan ([ADR 0005](adr/0005-redeploy-guard-plan-rewrite.md)), so a template cannot bypass it.
 
 ```http
 POST /api/runs/1180/redeploy
@@ -204,67 +250,79 @@ Authorization: Bearer <api token>
 X-Requested-With: ci
 ```
 
-Required permission: `runs.redeploy` (Admin, Release Manager). The UI shows a **Redeploy** button on eligible runs.
+Required permission: `runs.redeploy` in the run's project (Admin, Release Manager). The request has no body. It answers `201 Created` with the new run, queued:
 
 ```json
 {
   "id": 1240,
   "pipelineId": 12,
+  "buildNumber": "20261022.4",
   "status": "queued",
   "reason": "Redeploy",
   "isRedeploy": true,
   "redeployOfRunId": 1180,
   "sourceBranch": "refs/heads/main",
   "sourceSha": "9f1c2e7…",
-  "requestedBy": "rm.lee"
+  "requestedBy": "Lee Release"
 }
 ```
+
+Each request makes a new run: there is no idempotency key, and two redeploys of one environment are not serialised before the locks of M10. Each redeploy is audited as `run.redeploy`, with the new run as target and `redeployOfRunId` naming the source.
 
 ## Preconditions
 
 | Rule | Failure |
 |---|---|
-| Caller has `runs.redeploy` | `403 forbidden` |
+| Caller can read the run's project | `404 not_found` |
+| Caller has `runs.redeploy` there | `403 forbidden` |
 | Source run exists | `404 not_found` |
-| `src.result == Succeeded` | `409 conflict` |
-| The source run has at least one artifact | `409 conflict` |
-| The source artifacts were not pruned | `409 conflict` |
+| The source run has finished with result `Succeeded`. `SucceededWithIssues` is refused | `409 conflict` |
+| It is not a pull request run. Its deployment hooks hold YAML from the pull request's branch, possibly a fork | `409 conflict` |
+| It is not itself a redeploy. The message names the original run to redeploy instead | `409 conflict` |
+| It has at least one artifact, or the runs its pipeline resources pinned do | `409 conflict` |
+| None of those artifacts was pruned | `409 conflict` |
+| Its Plan has a version this server can rewrite | `409 conflict` |
+| Its Plan has a deployment job | `409 conflict` |
+| Each repository its deployment hooks check out was pinned, and the pinned commit is on the mirror or can still be fetched from the git host | `409 conflict` |
 
-A redeploy run normally publishes no artifacts of its own, because its build stage is removed. It therefore fails the artifact precondition. To roll back again, redeploy the original build.
+The exact messages are in [api/rest.md](api/rest.md#post-apirunsidredeploy). A redeploy run normally publishes no artifacts of its own, and it can never be a redeploy source. To roll back again, redeploy the original build.
 
 ## Plan rewrite rules
 
 The server builds the new run from the source run:
 
 ```
-src := run(id); require src.result == Succeeded && artifacts(src) ≠ ∅
-new := copy(src.plan, src.resources, src.parameters); new.is_redeploy = true
-new.variables += {Build.IsRedeploy: True, Build.Reason: Redeploy, Build.RedeployOfBuildId: src.id}
+src := run(id); require src is a Succeeded build run with artifacts, none pruned
+new := copy(src.plan, src.resources, src.parameters, src.queueVariables, src.branch, src.commit)
+new.redeploy_of_run_id = src.id; new.reason = Redeploy
 for stage in new.plan.stages:
     stage.jobs := [j for j in stage.jobs if j.kind == deployment]
     for j in stage.jobs: for hook in j.hooks:
-        hook.steps := [s for s in hook.steps if !(s.kind == checkout && s.alias == "self")]
+        hook.steps := [s for s in hook.steps if !(s.kind == checkout && s.repository == "self")]
+    for j in stage.jobs: j.dependsOn := remaining jobs that j.dependsOn reaches, through removed ones
 new.plan.stages := [s for s in stages if s.jobs ≠ ∅]
-for s in stages: s.dependsOn := s.dependsOn ∩ remaining stage names
-DownloadArtifact source=current  ->  runId = src.id
-auto-download in deploy hook     ->  src.id artifacts
-template-repo checkouts          ->  src.resources[alias].sha
-checks still apply (approval, branch control against src branch, lock)
+for s in stages: s.dependsOn := remaining stages that s.dependsOn reaches, through removed ones
+every checkout in the hooks  ->  src.resources[alias].sha, fetched onto the mirror first
+resolve(current) in new      ->  src.id
 ```
 
 The rules as a list:
 
-1. **Copy, do not recompile.** The new run copies the source run's compiled plan, pinned resources and parameters. `pipeline.yml` is not fetched or compiled again, so later YAML changes have no effect.
-2. **Flag the run.** `is_redeploy = true` and `redeploy_of_run_id = src.id`.
+1. **Copy, do not recompile.** The new run copies the source run's stored Plan, pinned resources, parameters, queue-time variables, source branch and commit. `pipeline.yml` is not fetched or compiled again, so later YAML changes have no effect. Variable groups (M11) load at run time, so a redeploy will use their current values.
+2. **Flag the run.** `redeploy_of_run_id = src.id`, `reason = Redeploy`. The API shows `isRedeploy: true` and `redeployOfRunId`.
 3. **Keep only deployment jobs.** Every `job` and `server` job is removed from every stage.
 4. **Drop `checkout: self`.** Every `checkout: self` step is removed from every hook. App source is never checked out.
 5. **Drop empty stages.** A stage with no deployment job left is removed. The build stage disappears.
-6. **Prune `dependsOn`.** Each stage's `dependsOn` keeps only stages that still exist. A deploy stage that depended on `Build` now has no dependency. This stops `succeeded()` from skipping it because `Build` never ran.
-7. **Point downloads at the source run.** `ArtifactDownload@1` with `source: current`, and `BuildArtifactDownload@1` with `buildType: current`, are rewritten to `runId = src.id`.
-8. **Point auto-download at the source run.** The `deploy` hook auto-download fetches the source run's artifacts.
-9. **Pin template checkouts.** `checkout: <alias>` of a template repository uses the source run's pinned SHA, `src.resources[alias].sha`. The deploy and rollback scripts are the exact versions that deployed the original build.
+6. **Prune `dependsOn`.** Each stage's and each job's `dependsOn` keeps only stages and jobs that still exist. A dependency on a removed one is replaced by what that one depended on, so the order stays: a deploy stage that depended on `Build` now has no dependency, and `Prod` that depended on a removed `Smoke` stage after `Staging` now depends on `Staging`. This stops `succeeded()` from skipping a stage because `Build` never ran, without letting `Prod` start beside `Staging`.
+7. **Send `current` downloads to the source run.** The server resolves `current` to the source run for every download of the redeploy, the deploy-hook auto-download and `ArtifactDownload@1` alike. No download step is rewritten; neither YAML nor the agent can change this. Artifacts the redeploy run publishes are recorded under its own id.
+8. **Keep pipeline resource pins.** A download from a pipeline resource takes the run the source run pinned.
+9. **Refuse rule-based downloads.** A download that picks its run by rule (`latest`, `latestFromBranch`, or `specificBuildWithTriggering` without a pin) fails with "a redeploy deploys only pinned bytes". `current`, a pipeline resource or an explicit `pipelineId` work.
+10. **Pin template checkouts.** `checkout: <alias>` of a template repository uses the source run's pinned commit. Before the run is created, the server makes sure each of these commits is on its mirror, and fetches it from the host when needed. When the host no longer has it, the request fails with `409 conflict`. The deploy and rollback scripts are the exact versions that deployed the original build.
+11. **Name and count like a new run.** The build number comes from the stored `name` format, evaluated again, so `$(Rev:r)` counts on. `counter()` is evaluated again too.
+12. **Leave git alone.** A redeploy reports no status to the git host, does not take over the status of its commit, and starts no pipeline-resource triggers. A failed rollback does not turn a released commit red.
+13. **Fail an empty redeploy.** When every deployment job of the redeploy was skipped, the run ends `Failed` with the issue "nothing was deployed: every deployment job was skipped".
 
-Unit tests assert that a redeploy plan has no non-deployment job, no `checkout: self`, and that every download points at `src.id`.
+The rewrite is a pure function on a copy of the stored Plan. Unit tests (`TestRewriteForRedeploy` in `internal/server/runs`) check that a redeploy Plan has no non-deployment job, no `checkout: self`, no empty stage, and no `dependsOn` on a removed stage or job.
 
 The YAML belt in the example build stage is optional:
 
@@ -281,15 +339,17 @@ The server removes the build stage anyway. The condition only documents intent.
 | Build stages and jobs | Removed |
 | `checkout: self` | Removed |
 | Deployment jobs and their hooks | Run, with the same strategy and `maxParallel` |
-| Template repo checkout (`checkout: templates`) | Runs at the source run's pinned SHA (open item O3) |
+| Template repo checkout (`checkout: templates`) | Runs at the source run's pinned commit (open item O3, settled in M9) |
 | Artifact download | Source run's artifacts, sha256 verified |
-| `branch_control` | Runs, against the **source run's branch** |
-| `required_template` | Runs against the copied `templates_used` |
-| `approval` | Runs again. A new approval is needed |
-| `exclusive_lock` | Runs |
+| Outputs and results of removed stages and jobs | Read as `''`. A status function that names one, such as `succeeded('Build')`, is `false`, not an error |
+| `branch_control` (from M10) | Runs, against the **source run's branch** |
+| `required_template` (from M10) | Runs against the copied `templatesUsed` |
+| `approval` (from M10) | Runs again. A new approval is needed. Until M10 a redeploy deploys without approval, like any run |
+| `exclusive_lock` (from M10) | Runs |
 | Target selection, offline rule, halt rule, `on.failure` | Unchanged. See [deployment-strategies.md](deployment-strategies.md) |
+| Git status and pipeline triggers | None |
 
-**Open item O3.** By default the template-repo checkout stays allowed, at the pinned SHA. The alternative is "zero git on redeploy". It would need templates to `publish` their scripts as an artifact, so that a redeploy never touches git.
+Deploy stages should take their inputs from the artifact or from parameters, never from build-stage outputs. A condition such as `eq(dependencies.Build.result, 'Succeeded')` on a deploy stage is false in a redeploy, so the stage is skipped and the redeploy fails.
 
 ## Variables
 
@@ -298,82 +358,84 @@ The server removes the build stage anyway. The condition only documents intent.
 | `Build.IsRedeploy` | `False` | `True` |
 | `Build.Reason` | `IndividualCI`, `Manual`, … | `Redeploy` |
 | `Build.RedeployOfBuildId` | empty | Source run id, for example `1180` |
+| `Build.BuildId`, `Build.BuildNumber` | This run's | The new run's own id and build number |
+| `Build.RequestedFor` | The queuing user or the commit author | The user who redeployed |
 | `Build.SourceBranch`, `Build.SourceVersion` | This run's | Copied from the source run |
+
+A step that names the deployed build must use `Build.RedeployOfBuildId` in a redeploy, or read the identity from the artifact. `Build.BuildId` and `Build.BuildNumber` name the redeploy run.
 
 `Build.IsRedeploy` is in the compile-time ("template-safe") set, but at compile time it is always `False`: a redeploy reuses the stored Plan and does not compile again. Branch on it in a runtime condition, as in the example above. See [variables.md](variables.md) and [expressions.md](expressions.md).
 
 ## Before and after
 
-Source run 1180 (abridged plan, field names illustrative):
+Stored Plan of source run 1180 (abridged; the real Plan has more fields):
 
 ```json
 {
+  "planVersion": 1,
   "stages": [
     {"name": "Build", "dependsOn": [], "jobs": [
       {"name": "Compile", "kind": "job", "steps": [
-        {"kind": "checkout", "alias": "self"},
-        {"kind": "task", "task": "CommandLine@1", "displayName": "Restore"},
-        {"kind": "task", "task": "FileArchive@1", "displayName": "Zip site"},
-        {"kind": "task", "task": "ArtifactPublish@1", "inputs": {"artifact": "drop"}}
+        {"kind": "checkout", "repository": "self"},
+        {"kind": "task", "task": "CommandLine", "displayName": "Restore"},
+        {"kind": "task", "task": "FileArchive", "displayName": "Zip site"},
+        {"kind": "task", "task": "ArtifactPublish", "inputs": {"artifact": "drop"}}
       ]}
     ]},
     {"name": "Deploy_staging", "dependsOn": ["Build"], "jobs": [
-      {"name": "DeployIIS", "kind": "deployment", "environment": "staging",
-       "strategy": {"rolling": {"maxParallel": "1"}},
-       "hooks": {
-         "deploy":    [{"kind": "checkout", "alias": "templates", "path": "templates"},
-                       {"kind": "task", "task": "PowerShellScript@1", "displayName": "Deploy via repo script"}],
-         "on.failure":[{"kind": "checkout", "alias": "templates"}, {"kind": "task", "task": "PowerShellScript@1"}]
-       }}
+      {"name": "DeployIIS", "kind": "deployment", "dependsOn": [],
+       "environment": {"name": "staging", "resourceType": "virtualMachine", "tags": "iis"},
+       "deployment": {"strategy": "rolling", "hooks": {
+         "deploy":    {"autoDownload": true, "steps": [
+                        {"kind": "checkout", "repository": "templates"},
+                        {"kind": "task", "task": "PowerShellScript", "displayName": "Deploy via repo script"}]},
+         "onFailure": {"steps": [{"kind": "checkout", "repository": "templates"}, {"kind": "task", "task": "PowerShellScript"}]}
+       }}}
     ]},
     {"name": "Deploy_production", "dependsOn": ["Build"], "jobs": [ "…same shape, environment production…" ]}
-  ],
-  "resources": {"self": {"sha": "9f1c2e7…"}, "templates": {"sha": "a41d03b…", "ref": "refs/tags/v3.2.0"}}
+  ]
 }
 ```
 
-Redeploy run 1240 of run 1180:
+Pinned resources of run 1180: `self` at `9f1c2e7…`, `templates` at `a41d03b…` (`refs/tags/v3.2.0`).
+
+Stored Plan of redeploy run 1240 of run 1180:
 
 ```json
 {
-  "isRedeploy": true,
-  "redeployOfRunId": 1180,
-  "variables": {"Build.IsRedeploy": "True", "Build.Reason": "Redeploy", "Build.RedeployOfBuildId": "1180"},
+  "planVersion": 1,
   "stages": [
     {"name": "Deploy_staging", "dependsOn": [], "jobs": [
-      {"name": "DeployIIS", "kind": "deployment", "environment": "staging",
-       "strategy": {"rolling": {"maxParallel": "1"}},
-       "artifacts": [{"name": "drop", "runId": 1180}],
-       "hooks": {
-         "deploy":    [{"kind": "checkout", "alias": "templates", "path": "templates", "sha": "a41d03b…"},
-                       {"kind": "task", "task": "PowerShellScript@1", "displayName": "Deploy via repo script"}],
-         "on.failure":[{"kind": "checkout", "alias": "templates", "sha": "a41d03b…"}, {"kind": "task", "task": "PowerShellScript@1"}]
-       }}
+      {"name": "DeployIIS", "kind": "deployment", "dependsOn": [],
+       "environment": {"name": "staging", "resourceType": "virtualMachine", "tags": "iis"},
+       "deployment": {"strategy": "rolling", "hooks": {
+         "deploy":    {"autoDownload": true, "steps": [
+                        {"kind": "checkout", "repository": "templates"},
+                        {"kind": "task", "task": "PowerShellScript", "displayName": "Deploy via repo script"}]},
+         "onFailure": {"steps": [{"kind": "checkout", "repository": "templates"}, {"kind": "task", "task": "PowerShellScript"}]}
+       }}}
     ]},
-    {"name": "Deploy_production", "dependsOn": [], "jobs": [ "…same shape, artifacts from run 1180…" ]}
-  ],
-  "resources": {"self": {"sha": "9f1c2e7…"}, "templates": {"sha": "a41d03b…", "ref": "refs/tags/v3.2.0"}}
+    {"name": "Deploy_production", "dependsOn": [], "jobs": [ "…same shape, environment production…" ]}
+  ]
 }
 ```
+
+Run 1240 has `redeployOfRunId` 1180, a copy of run 1180's pinned resources, and `Build.IsRedeploy` `True`.
 
 What changed:
 
 - `Build` is gone: it held only a `job`.
 - `Deploy_staging.dependsOn` and `Deploy_production.dependsOn` went from `["Build"]` to `[]`.
-- Artifact downloads point at run 1180.
-- Template checkouts are pinned to `a41d03b…`, the SHA used by run 1180.
-- `Deploy_production` still stops at its approval check.
+- The auto-download in each `deploy` hook resolves `current` to run 1180 and fetches `drop` from it.
+- Template checkouts use `a41d03b…`, the commit pinned by run 1180, even if `v3.2.0` moved since.
+- From M10, `Deploy_production` still stops at its approval check.
 
 ## Open items
 
-- **O3 (open):** template-repo checkout at the pinned SHA on redeploy (default), or "zero git on redeploy".
-- **TBD:** output variables of removed stages. A deploy stage that reads `stageDependencies.Build.<job>.outputs[...]` gets `''` on a redeploy, because the `Build` stage is removed, unless the redeploy copies the source run's recorded outputs. The decision is open. The examples avoid the problem: deploy stages never read build-stage outputs and take their inputs from the artifact or from parameters (see [examples/README.md](../examples/README.md)).
-- **TD-04:** a redeploy needs the pinned template SHA to still exist on the git mirror. See [tech-debt.md](tech-debt.md).
-- **TD-15, TD-20:** no multipart upload (5 GB limit per artifact); uploaded but uncommitted objects are left behind. See [tech-debt.md](tech-debt.md).
-- **TBD:** whether a `SucceededWithIssues` run is eligible for redeploy (the rule says `Succeeded`).
-- **TBD:** build number of a redeploy run (new `name` evaluation, or derived from the source).
-- **TBD:** request body for `POST /api/runs/{id}/redeploy` (for example a comment or a stage selection). Assumed empty here.
-- **TBD:** values of N (successful runs kept) and X (days), and their configuration variables.
-- **TBD:** presigned URL lifetime.
-- **TBD:** whether the agent spools the archive to a temp file before the PUT, to send `Content-Length`.
-- **TBD:** which other runs a dispatch may download from (`ArtifactDownload@1` with `source: specific` or a pipeline resource), and how the server authorises that presign.
+- **O3 (settled in M9):** template-repo checkout at the pinned commit on redeploy. "Zero git on redeploy" is not built.
+- **Settled in M9:** URL lifetime (15 minutes); spooling to a temporary file; the auto-name format; `properties` stored with the artifact; a pipeline resource's `version` is the build number; cross-project downloads are refused; a redeploy gets its own build number and counters; `SucceededWithIssues` is not eligible; the request has no body; outputs of removed stages read as `''`; `Build.RedeployOfBuildId` is empty in a normal run; retention through `CI_ARTIFACT_RETENTION_DAYS` (30) and `CI_ARTIFACT_KEEP_RUNS` (10).
+- **TD-15:** no multipart upload, so one artifact is limited to 5 GiB. See [tech-debt.md](tech-debt.md#register).
+- **TD-41:** git mirrors are never garbage collected; redeploy checkouts rely on that. See [tech-debt.md](tech-debt.md#register).
+- **TD-57:** no grant lets one project read another project's artifacts.
+- **TD-58:** runs carry no tags, so `tags` filters match no run.
+- Not built: a person downloading an artifact through the REST API or the UI (M14 shows the list); keeping what each environment currently runs in retention; object-store keys for task bundles and `PipelineCache@1`.

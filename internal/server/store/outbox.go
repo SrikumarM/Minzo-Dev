@@ -125,7 +125,8 @@ type StatusRun struct {
 	CreatedAt     time.Time
 }
 
-// StatusRuns returns the runs of pipeline on commit sha, newest first.
+// StatusRuns returns the runs of pipeline on commit sha, newest first. A redeploy run is not a
+// build of its commit, so it takes no part in the commit's status (R29).
 func StatusRuns(ctx context.Context, db DB, pipeline int64, sha string) ([]StatusRun, error) {
 	rows, err := db.Query(ctx, `SELECT r.id, r.status, coalesce(r.result, ''), coalesce(r.waiting_reason, ''), r.source_branch,
 			coalesce((r.pull_request ->> 'number')::integer, 0), coalesce(r.pull_request ->> 'source', ''),
@@ -133,7 +134,7 @@ func StatusRuns(ctx context.Context, db DB, pipeline int64, sha string) ([]Statu
 			EXISTS (SELECT 1 FROM run_jobs j WHERE j.run_id = r.id AND j.status <> 'pending'),
 			coalesce((SELECT s.name FROM run_stages s WHERE s.run_id = r.id AND s.result = 'Failed' ORDER BY s.position LIMIT 1), ''),
 			r.created_at
-		FROM runs r WHERE r.pipeline_id = $1 AND r.source_sha = $2 ORDER BY r.id DESC`, pipeline, sha)
+		FROM runs r WHERE r.pipeline_id = $1 AND r.source_sha = $2 AND r.redeploy_of_run_id IS NULL ORDER BY r.id DESC`, pipeline, sha)
 	if err != nil {
 		return nil, err
 	}

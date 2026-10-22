@@ -245,17 +245,42 @@ stored, within 2 s of the bare script. The Windows half is a manual run of the c
 
 ### M9: Artifacts and redeploy guard
 
-1. Presign and commit endpoints, plus insert-only rows.
-2. `ArtifactPublish@1`, `ArtifactDownload@1`, and the deploy-hook auto-download.
-3. Redeploy endpoint with the plan rewrite ([ADR 0005](adr/0005-redeploy-guard-plan-rewrite.md)).
-4. Decide who may download another project's artifacts. Since M6 a pipeline resource may name
-   another project's pipeline and pins its run without that check, so `download` must not trust
-   such a pin until this is settled (M6 hand-off).
-5. Settle what a pipeline resource's `version` means, a run number or a run id
-   ([TD-43](tech-debt.md#register)).
+Done. What shipped:
+
+1. `0006_artifacts.sql` and the object store (`internal/server/objects`, the S3 SDK): presign,
+   commit and resolve routes for agents, insert-only `artifacts` rows (a trigger lets only
+   `admin_prune` set `pruned_at`), and object keys that carry the dispatch id
+   ([ADR 0017](adr/0017-artifact-records-resolve-and-redeploy-runs.md)). Settings:
+   `CI_S3_ENDPOINT`, `CI_S3_PUBLIC_ENDPOINT`, `CI_S3_BUCKET`, `CI_S3_REGION`,
+   `CI_ARTIFACT_RETENTION_DAYS` and `CI_ARTIFACT_KEEP_RUNS` ([configuration.md](configuration.md)).
+2. `ArtifactPublish@1`, `ArtifactDownload@1` and the deploy-hook auto-download on the agent:
+   archives spooled to a temporary file, sha256 checked before extraction, every entry checked
+   before any file is written, and the artifact folder emptied first.
+3. `POST /api/runs/{id}/redeploy` with the plan rewrite
+   ([ADR 0005](adr/0005-redeploy-guard-plan-rewrite.md)): only a `Succeeded` build run that is
+   not a pull request run or a redeploy; `current` resolves to the source run on the server; a
+   redeploy reports no git status and starts no pipeline triggers.
+4. Reads are limited to the run's own project; downloads from another project fail closed until
+   a grant exists ([TD-57](tech-debt.md#register)). Fork pull request runs are sealed off.
+5. A pipeline resource's `version` is the source run's build number ([TD-43](tech-debt.md#register)
+   resolved).
+6. Retention: once a day, and at each leader term start, the leader prunes old artifacts outside
+   the keep set and deletes the objects of pruned artifacts and of uploads never committed
+   ([TD-20](tech-debt.md#register) resolved).
+7. Open item O3 settled: a redeploy checks out template repositories at the source run's pinned
+   commit, fetched onto the mirror before the run is created ([TD-04](tech-debt.md#register)
+   resolved).
 
 **Accept when:** guard unit tests pass, and end-to-end a redeploy of run N-2 deploys the N-2
 sha256. Reference: [artifacts-and-redeploy.md](artifacts-and-redeploy.md).
+
+How it is met: `TestRewriteForRedeploy` (`internal/server/runs/redeploy_test.go`) checks the
+guard: only deployment jobs, no `checkout: self`, no empty stage, and `dependsOn` cut to what
+remains. `TestRedeployAcceptance` (`internal/server/cli/artifacts_e2e_test.go`) runs `serve` and
+an agent: three runs on three commits publish different bytes, and a redeploy of the oldest runs
+no build stage, deploys exactly its bytes, checked against the stored sha256, and checks out its
+pinned template commit after the template branch moved. It uses the SeaweedFS test container of
+`scripts/testdb.sh` when `CI_TEST_S3_ENDPOINT` is set, else an in-memory fake store.
 
 ### M10: Environment checks and approvals
 
@@ -405,7 +430,7 @@ and after a halted rolling deploy (shown as mixed).
 |---|---|---|
 | O1 | Product name (module, SDK package, binaries) | `ci-*` binaries, module `github.com/batikair/pipelines` |
 | O2 | Identifier for the `ms-git-repos` connection kind | `ms-git-repos` (allowlisted) |
-| O3 | Redeploy: allow template-repo checkout at the pinned SHA, or zero git | Pinned-SHA checkout allowed |
+| O3 | Redeploy: allow template-repo checkout at the pinned SHA, or zero git | Settled in M9: pinned-SHA checkout ([ADR 0017](adr/0017-artifact-records-resolve-and-redeploy-runs.md)) |
 | O4 | Registry mirror hostname in examples | `registry.internal/mirror/*` placeholder |
 | O5 | Commit author email `@batikair.com.my` | Must be set before the first commit |
 | O6 | Windows container jobs | Later milestone |

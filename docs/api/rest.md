@@ -4,8 +4,9 @@
 > M4; the pool, agent, registration token and environment routes in M5; the connection, pipeline,
 > manual queue, `GET /api/runs/{id}` and webhook routes in M6; the run cancel, authorize, stage
 > start and timeline routes, `gitStatus` and the connection `statusState` in M7; the timeline step
-> records and `GET /api/dispatches/{id}/logs` in M8. The other routes are design specification
-> (M9 and later).
+> records and `GET /api/dispatches/{id}/logs` in M8; `POST /api/runs/{id}/redeploy`, the run
+> `artifacts` and the real `isRedeploy` and `redeployOfRunId` values in M9. The other routes are
+> design specification (M10 and later).
 
 This is the JSON API that the web UI and automation scripts use. It lists every endpoint with its required permission and example requests and responses. The agent API is separate: see [agent-protocol.md](agent-protocol.md).
 
@@ -378,6 +379,9 @@ Permission: `*.read` in the run's project. A run of a project the caller cannot 
   "gitStatus": [
     {"target": "commit", "sha": "9f1c2e7…", "name": "ci/dotnet-iis-app", "state": "running",
      "description": "Running", "delivery": "delivered", "lastError": null}
+  ],
+  "artifacts": [
+    {"name": "drop", "size": 48213377, "sha256": "5f1c0d…e9", "createdAt": "2026-10-20T08:31:10Z", "pruned": false}
   ]
 }
 ```
@@ -387,7 +391,8 @@ Permission: `*.read` in the run's project. A run of a project the caller cannot 
 | `status`, `result` | A run is created `queued` with `result` `null`, or, when the pipeline could not be compiled, `completed` with `result` `Failed`, no `plan` and the reasons in `diagnostics`. The scheduler starts a queued run, unless it waits for fork authorization, and completes it with one result ([Status values](#status-values)). A queued run whose plan cannot be read, or a run that hits 10 scheduler errors in a row, completes `Failed` with a diagnostic that starts `internal scheduler error:` |
 | `waitingReason` | `fork` or `manual` ([Status values](#status-values)). Left out when the run waits for no person |
 | `cancelRequested` | `true` once the run was asked to cancel. Its work then stops, and the run completes `Canceled` once all of it is final |
-| `reason` | `Build.Reason`: `Manual`, `IndividualCI`, `BatchedCI`, `Schedule`, `PullRequest` or `ResourceTrigger` ([../variables.md](../variables.md#buildreason-values)) |
+| `reason` | `Build.Reason`: `Manual`, `IndividualCI`, `BatchedCI`, `Schedule`, `PullRequest`, `ResourceTrigger` or `Redeploy` ([../variables.md](../variables.md#buildreason-values)) |
+| `isRedeploy`, `redeployOfRunId` | `true` and the source run's id for a redeploy run ([POST /api/runs/{id}/redeploy](#post-apirunsidredeploy)); `false` and `null` for every other run |
 | `sourceBranch`, `sourceSha` | The ref and commit the run builds. A pull request run builds `refs/pull/<n>/head` on every host; a tag run builds `refs/tags/<name>` at the tag's commit |
 | `requestedBy` | The queuing user's display name for a manual run; the author of the built commit for every other run |
 | `resources` | The pinned repositories and pipeline runs, by alias. A repository entry has the server's `repository` id, the pinned `sha` (40 hex characters) and the full `ref` it was pinned from, which is absent when the YAML gave a SHA. A repository-resource trigger records the triggering ref. A pipeline entry has the source `pipeline` id and the pinned `run` id, absent when no run was pinned |
@@ -396,8 +401,9 @@ Permission: `*.read` in the run's project. A run of a project the caller cannot 
 | `diagnostics` | Warnings of the compile, or the errors of a failed run, in the shape of [Errors](#errors) |
 | `startedAt`, `finishedAt` | When the scheduler started the run, and when it completed. `null` until then |
 | `gitStatus` | The statuses this run reports to the git host (below) |
+| `artifacts` | The artifacts the run published, by name: `name`, `size` in bytes, the archive's `sha256`, `createdAt` (the commit time) and `pruned`, `true` once retention pruned it. A pruned artifact cannot be downloaded, and its run cannot be redeployed ([../artifacts-and-redeploy.md](../artifacts-and-redeploy.md#retention)). Always a list |
 
-Queue-time variables are stored with the run but never returned. `tags` and `artifacts` are not returned yet; they arrive with run tags and artifacts (M9). Until redeploy exists (M9), `isRedeploy` is always `false` and `redeployOfRunId` always `null`.
+Queue-time variables are stored with the run but never returned. Run tags do not exist, so `tags` is not returned ([TD-58](../tech-debt.md#register)). No REST route downloads an artifact yet; only agents download them.
 
 `gitStatus` lists the statuses this run owns on the git host, one entry per target, and is always a list. It is empty when the connection does not report status, and for a run that does not own its commit's status: when another run owns it, the entry is on that run ([../git-hosts.md](../git-hosts.md#53-one-status-when-several-runs-share-a-commit)). Delivery goes through an outbox ([../git-hosts.md](../git-hosts.md#54-delivery-through-an-outbox)).
 
@@ -519,34 +525,51 @@ Audited as `run.stage.start`, with the project, pipeline, run number and stage.
 
 ### POST /api/runs/{id}/redeploy
 
-Permission: `runs.redeploy`. Creates a new run that deploys the source run's artifacts. No build, no `checkout: self`. See [../artifacts-and-redeploy.md](../artifacts-and-redeploy.md#part-2-redeploy).
+Permission: `runs.redeploy` in the run's project (Release Manager, Admin). A caller who cannot read the project gets `404 not_found`; a caller who can read it without `runs.redeploy`, such as a Developer, gets `403 forbidden`. Creates and queues a new run that deploys the source run's artifacts again. No build, no `checkout: self`. See [../artifacts-and-redeploy.md](../artifacts-and-redeploy.md#part-2-redeploy).
 
-Request body: none.
+Request body: none. There is no idempotency key: two requests make two runs, and both can be canceled.
 
-Response `201 Created`:
+Response `201 Created` with the new run:
 
 ```json
 {
   "id": 1240,
   "pipelineId": 12,
+  "number": 9,
+  "buildNumber": "20261022.4",
+  "name": "20261022.4 Fix login redirect",
   "status": "queued",
+  "result": null,
   "reason": "Redeploy",
-  "isRedeploy": true,
-  "redeployOfRunId": 1180,
   "sourceBranch": "refs/heads/main",
   "sourceSha": "9f1c2e7…",
-  "requestedBy": "rm.lee"
+  "isRedeploy": true,
+  "redeployOfRunId": 1180,
+  "requestedBy": "Lee Release",
+  "createdAt": "2026-10-22T09:12:00Z",
+  "cancelRequested": false
 }
 ```
 
-Errors:
+The new run gets its own `number` and its own `buildNumber`, from the stored `name` format evaluated again. `requestedBy` is the caller. Audited as `run.redeploy`, with the project, pipeline, number, build number and `redeployOfRunId`.
+
+`409 conflict` names the rule the source run breaks. No run is created. The messages:
+
+| Rule | Message |
+|---|---|
+| The source run ended `Succeeded` | `run 1177 cannot be redeployed: result is Failed (Succeeded required)` |
+| The source run has finished | `run 1201 cannot be redeployed: it has not finished (Succeeded required)` |
+| The source run is not a redeploy | `run 1240 cannot be redeployed: it is a redeploy of run 1180; redeploy run 1180` |
+| The source run is not a pull request run | `run 1190 cannot be redeployed: it is a pull request run` |
+| It, or a run its pipeline resources pinned, has an artifact | `run 1102 cannot be redeployed: it has no artifacts, and neither have the runs its pipeline resources pinned` |
+| None of those artifacts was pruned | `run 1020 cannot be redeployed: artifact 'drop' of run 1020 was pruned by retention` |
+| This server can rewrite the stored Plan | `run 1180 cannot be redeployed: its Plan has version 0, which this server cannot rewrite` |
+| The Plan has a deployment job | `run 1170 cannot be redeployed: it has no deployment job` |
+| Each pinned commit the deployment hooks check out can still be fetched | `run 1180 cannot be redeployed: the commit a41d03b… of repository 'templates' can no longer be fetched: <error>` |
+| Each repository the deployment hooks check out was pinned | `run 1180 cannot be redeployed: repository 'tools' was not pinned by the run` |
 
 ```json
 {"error": {"code": "conflict", "message": "run 1177 cannot be redeployed: result is Failed (Succeeded required)"}}
-```
-
-```json
-{"error": {"code": "conflict", "message": "run 1102 cannot be redeployed: it has no artifacts"}}
 ```
 
 ## Logs

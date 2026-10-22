@@ -24,11 +24,14 @@ type jobMessage struct {
 	ReadOnly     []string          `json:"readOnlyVariables,omitempty"` // names task.setvariable refuses (R44)
 	Secrets      map[string]string `json:"secrets"`
 	Repositories []repository      `json:"repositories"`
-	Artifacts    []any             `json:"artifacts"`
 	Container    any               `json:"container"`
 	Services     map[string]any    `json:"services"`
 	Connections  map[string]any    `json:"connections"`
 	Steps        []map[string]any  `json:"steps"`
+
+	// PipelineResources are the run's pipeline resource aliases, whose folders a download refuses
+	// as an artifact's destination (R40).
+	PipelineResources []string `json:"pipelineResources"`
 }
 
 type messageRun struct {
@@ -88,11 +91,16 @@ func (rc *runCtx) jobMessage(in *instance, id int64, vars map[string]string, hoo
 		Run: messageRun{ID: rc.run.ID, BuildNumber: rc.run.BuildNumber, IsRedeploy: rc.run.Reason == "Redeploy",
 			Reason: rc.run.Reason},
 		Job:       messageJob{Name: j.Name, Kind: j.Kind, DisplayName: j.DisplayName, Workspace: j.Workspace},
-		Variables: vars, Secrets: map[string]string{}, Artifacts: []any{}, Services: map[string]any{},
-		Connections:  map[string]any{},
-		Repositories: rc.repositories(id, vars["Build.Repository.Name"]),
-		Steps:        []map[string]any{},
+		Variables: vars, Secrets: map[string]string{}, Services: map[string]any{},
+		Connections:       map[string]any{},
+		Repositories:      rc.repositories(id, vars["Build.Repository.Name"]),
+		PipelineResources: []string{},
+		Steps:             []map[string]any{},
 	}
+	for _, r := range rc.plan.Resources.Pipelines {
+		m.PipelineResources = append(m.PipelineResources, r.Alias)
+	}
+	slices.Sort(m.PipelineResources)
 	if m.Variables == nil {
 		m.Variables = map[string]string{}
 	}
@@ -121,6 +129,13 @@ func (rc *runCtx) jobMessage(in *instance, id int64, vars map[string]string, hoo
 	for _, h := range hooks {
 		if hk := j.Deployment.Hooks[h]; hk != nil {
 			m.Job.Hooks = append(m.Job.Hooks, h)
+			if h == "deploy" && hk.AutoDownload { // the run's artifacts first, as a visible step (R14, KTD8)
+				step := messageStep(len(m.Steps)+1, h, &plan.Step{Kind: plan.StepTask, DisplayName: "Download artifacts",
+					Condition: "succeeded()", Task: "ArtifactDownload", Version: rc.taskVersion("ArtifactDownload@1"),
+					Inputs: map[string]string{"buildType": "current"}})
+				step["autoDownload"] = true
+				m.Steps = append(m.Steps, step)
+			}
 			add(h, hk.Steps)
 		}
 	}
@@ -151,6 +166,16 @@ func messageStep(seq int, hook string, s *plan.Step) map[string]any {
 		m["hook"] = hook
 	}
 	return m
+}
+
+// taskVersion is the catalogue version of task ref, "1.0.0" without a catalogue.
+func (rc *runCtx) taskVersion(ref string) string {
+	if rc.o.Tasks != nil {
+		if t, err := rc.o.Tasks.Resolve(ref); err == nil {
+			return t.Version
+		}
+	}
+	return "1.0.0"
 }
 
 func orEmpty(m map[string]string) map[string]string {

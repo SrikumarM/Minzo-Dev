@@ -53,7 +53,7 @@ platform implements that language independently under its own vendor-neutral nam
 - **RBAC.** Admin, Release Manager, Developer and Viewer roles, global or per project. See
   [docs/rbac.md](docs/rbac.md).
 - **Immutable artifacts and redeploy.** Artifacts go to S3-compatible storage through presigned
-  URLs; the database row is insert-only. Redeploy runs are flagged `is_redeploy`. See
+  URLs; the database row is insert-only. Redeploy runs are flagged `isRedeploy`. See
   [docs/artifacts-and-redeploy.md](docs/artifacts-and-redeploy.md).
 - **Git hosts.** GitHub, GitLab, `ms-git-repos` and generic git, chosen per service connection.
   Git credentials stay on the server; agents fetch through a job-token proxy.
@@ -67,7 +67,7 @@ platform implements that language independently under its own vendor-neutral nam
 
 ## 5-minute quick start (target UX)
 
-> **This is the intended flow once milestones M1–M8 are implemented.** Today, after M8, the
+> **This is the intended flow once the UI screens (M14) are implemented.** Today, after M9, the
 > server, `bootstrap-admin`, registration tokens (through the API) and agent registration work.
 > Connections and pipelines can be created through the API, and webhooks, polling, schedules,
 > pipeline triggers and the manual queue create runs with pinned commits
@@ -75,7 +75,9 @@ platform implements that language independently under its own vendor-neutral nam
 > jobs and rolling deployments, runs `Wait@1` server jobs, and reports the run's status to the
 > git host. Agents run the jobs: checkout and the script tasks (`CommandLine@1`, `BashScript@1`,
 > `PowerShellScript@1`, `PythonRun@1`), with logs, step records and output variables read through
-> the API. The other tasks (M9–M12) and the UI screens (M14) do not exist yet.
+> the API. Jobs publish and download artifacts (`ArtifactPublish@1`, `ArtifactDownload@1`), and
+> `POST /api/runs/{id}/redeploy` deploys an older run's artifacts again. The other tasks (M10–M12)
+> and the UI screens (M14) do not exist yet.
 
 **1. Start the server stack** (PostgreSQL, S3-compatible storage, `ci-server`):
 
@@ -150,7 +152,7 @@ Next steps: a production deployment with a rolling strategy and an approval gate
 
 ## Repository layout
 
-The target layout. Milestones M1 to M8 are built: the Go module, `cmd/`, `internal/version/`, `internal/lint/`, `internal/pipeline/`, `internal/protocol/`, `internal/agent/` (registration, heartbeat, job poll, service install, and `executor`, which holds the masker and the `##ci` parser), `internal/server/` (`api`, `auth`, `cli`, `compiler`, `config`, `cronrunner`, `dispatcher`, `gitprovider`, `gitproxy`, `leader`, `rbac`, `retention`, `runs`, `scheduler`, `secrets`, `servertasks`, `store`, `tasks`, `watchdog`), `migrations/`, `scripts/`, `docs/`, `examples/` and `deploy/` exist. The rest arrives milestone by milestone ([docs/roadmap.md](docs/roadmap.md)).
+The target layout. Milestones M1 to M9 are built: the Go module, `cmd/`, `internal/version/`, `internal/lint/`, `internal/pipeline/`, `internal/protocol/`, `internal/agent/` (registration, heartbeat, job poll, service install, and `executor`, which holds the masker and the `##ci` parser), `internal/server/` (`api`, `auth`, `cli`, `compiler`, `config`, `cronrunner`, `dispatcher`, `gitprovider`, `gitproxy`, `leader`, `objects`, `rbac`, `retention`, `runs`, `scheduler`, `secrets`, `servertasks`, `store`, `tasks`, `watchdog`), `migrations/`, `scripts/`, `docs/`, `examples/` and `deploy/` exist. The rest arrives milestone by milestone ([docs/roadmap.md](docs/roadmap.md)).
 
 ```
 LICENSE  NOTICE  README.md  Makefile  go.mod

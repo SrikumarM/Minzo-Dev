@@ -538,3 +538,37 @@ func TestRunWakesOnNotifications(t *testing.T) {
 	f.finishAll(after.ID, protocol.Succeeded) // the finish notifies
 	eventually(after.ID, "completed")
 }
+
+// Covers AE16 and R44: a redeploy run whose only deploy stage is skipped by its condition ends
+// Failed with the issue, whether the condition reads the removed stage through dependencies or a
+// status function; a normal run of the same Plan ends as today.
+func TestRedeployThatDeployedNothingFails(t *testing.T) {
+	for _, c := range []struct {
+		name, condition string
+		redeploy        bool
+		want            string
+	}{
+		{"AE16 removed stage's result", "eq(dependencies.Build.result, 'Succeeded')", true, protocol.Failed},
+		{"status function names the removed stage", "succeeded('Build')", true, protocol.Failed},
+		{"a normal run of the same shape", "eq(dependencies.Build.result, 'Succeeded')", false, protocol.Succeeded},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			src := f.newRun(newPlan(stage("Build", nil, job("Compile"))))
+			// the redeploy rewrite's shape: the Build stage is gone and dependsOn is pruned to []
+			d := stage("Deploy", []string{}, deployment("Web", plan.Environment{Name: "staging"}, "runOnce", ""))
+			d.Condition = c.condition
+			run := f.newRun(newPlan(d), func(r *store.NewRun) {
+				if c.redeploy {
+					r.Reason, r.RedeployOfRunID = "Redeploy", src.ID
+				}
+			})
+			f.reconcile(run.ID)
+			f.wantStage(run.ID, "Deploy", "completed", protocol.Skipped)
+			r := f.wantRun(run.ID, "completed", c.want)
+			if got := strings.Contains(string(r.Diagnostics), nothingDeployed); got != c.redeploy {
+				t.Fatalf("diagnostics %s, want the issue: %v", r.Diagnostics, c.redeploy)
+			}
+		})
+	}
+}

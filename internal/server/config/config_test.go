@@ -28,19 +28,22 @@ func TestDefaults(t *testing.T) {
 	}
 	if c.Listen != ":8443" || c.SessionTTL != 12*time.Hour || c.TLSCert != "" || len(c.TrustedProxies) != 0 ||
 		c.HeartbeatTimeout != 45*time.Second || c.AgentDir != "/usr/share/ci/agents" ||
-		c.GitCacheDir != "/var/lib/ci/git" || c.GitPollWorkers != 4 || c.LogRetentionDays != 30 {
+		c.GitCacheDir != "/var/lib/ci/git" || c.GitPollWorkers != 4 || c.LogRetentionDays != 30 ||
+		c.S3Region != "us-east-1" || c.ArtifactRetentionDays != 30 || c.ArtifactKeepRuns != 10 || c.S3PublicEndpoint != "" {
 		t.Fatalf("defaults: %+v", c)
 	}
 }
 
 func TestLoadServe(t *testing.T) {
 	c, err := LoadServe(env(map[string]string{"CI_DATABASE_URL": dbURL, "CI_PUBLIC_URL": "https://ci.example.internal",
-		"CI_MASTER_KEY": masterKey, "CI_GIT_CACHE_DIR": "/data/git", "CI_GIT_POLL_WORKERS": "64", "CI_LOG_RETENTION_DAYS": "0"}))
+		"CI_MASTER_KEY": masterKey, "CI_GIT_CACHE_DIR": "/data/git", "CI_GIT_POLL_WORKERS": "64", "CI_LOG_RETENTION_DAYS": "0",
+		"CI_S3_BUCKET": "ci-artifacts", "CI_S3_ENDPOINT": "http://objects:8333", "CI_ARTIFACT_KEEP_RUNS": "0", "CI_ARTIFACT_RETENTION_DAYS": "3650"}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if c.PublicURL != "https://ci.example.internal" || len(c.MasterKey) != 32 || c.MasterKey[0] != 0 || c.MasterKey[31] != 31 ||
-		c.GitCacheDir != "/data/git" || c.GitPollWorkers != 64 || c.LogRetentionDays != 0 {
+		c.GitCacheDir != "/data/git" || c.GitPollWorkers != 64 || c.LogRetentionDays != 0 ||
+		c.S3Bucket != "ci-artifacts" || c.S3PublicEndpoint != "http://objects:8333" || c.ArtifactKeepRuns != 0 || c.ArtifactRetentionDays != 3650 {
 		t.Fatalf("config: %+v", c)
 	}
 }
@@ -58,8 +61,13 @@ func TestServeErrors(t *testing.T) {
 		{"https://ci.example.internal", "", "CI_MASTER_KEY is required"},
 		{"https://ci.example.internal", "s3cret!key#not-base64", "CI_MASTER_KEY must be 32 random bytes in base64"},
 		{"https://ci.example.internal", short, "CI_MASTER_KEY must be 32 random bytes in base64"},
+		{"https://ci.example.internal", masterKey, "CI_S3_BUCKET is required"},
 	} {
-		_, err := LoadServe(env(map[string]string{"CI_DATABASE_URL": dbURL, "CI_PUBLIC_URL": tc.url, "CI_MASTER_KEY": tc.key}))
+		bucket := "ci-artifacts"
+		if tc.want == "CI_S3_BUCKET is required" {
+			bucket = ""
+		}
+		_, err := LoadServe(env(map[string]string{"CI_DATABASE_URL": dbURL, "CI_PUBLIC_URL": tc.url, "CI_MASTER_KEY": tc.key, "CI_S3_BUCKET": bucket}))
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%q %q: got %v, want %q", tc.url, tc.key, err, tc.want)
 		}
@@ -106,6 +114,9 @@ func TestErrors(t *testing.T) {
 		{map[string]string{"CI_DATABASE_URL": dbURL, "CI_LOG_RETENTION_DAYS": "-1"}, "CI_LOG_RETENTION_DAYS \"-1\" must be an integer from 0 to 3650"},
 		{map[string]string{"CI_DATABASE_URL": dbURL, "CI_LOG_RETENTION_DAYS": "abc"}, "CI_LOG_RETENTION_DAYS \"abc\" must be an integer from 0 to 3650"},
 		{map[string]string{"CI_DATABASE_URL": dbURL, "CI_LOG_RETENTION_DAYS": "3651"}, "CI_LOG_RETENTION_DAYS \"3651\" must be an integer from 0 to 3650"},
+		{map[string]string{"CI_DATABASE_URL": dbURL, "CI_ARTIFACT_RETENTION_DAYS": "4000"}, "CI_ARTIFACT_RETENTION_DAYS \"4000\" must be an integer from 0 to 3650"},
+		{map[string]string{"CI_DATABASE_URL": dbURL, "CI_ARTIFACT_KEEP_RUNS": "-1"}, "CI_ARTIFACT_KEEP_RUNS \"-1\" must be an integer from 0 to 1000"},
+		{map[string]string{"CI_DATABASE_URL": dbURL, "CI_S3_PUBLIC_ENDPOINT": "objects:8333"}, "CI_S3_PUBLIC_ENDPOINT must be an absolute http or https URL"},
 	} {
 		_, err := Load(env(tc.env))
 		if err == nil || !strings.Contains(err.Error(), tc.want) {

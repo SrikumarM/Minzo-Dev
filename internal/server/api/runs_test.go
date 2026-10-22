@@ -4,6 +4,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"reflect"
 	"strings"
@@ -374,5 +375,65 @@ func TestRunGitStatus(t *testing.T) {
 	}
 	if got := e.call("GET", "/api/runs/"+itoa(r.ID), nil).want(http.StatusOK).json(); got["cancelRequested"] != true {
 		t.Fatalf("run %v", got)
+	}
+}
+
+// deployPlan is a stored Plan with a build stage and a deploy stage that depends on it.
+const deployPlan = `{"planVersion": 1, "name": "$(Date:yyyyMMdd)$(Rev:.r)", "stages": [
+	{"name": "Build", "dependsOn": [], "jobs": [{"name": "Compile", "kind": "job", "dependsOn": [],
+		"steps": [{"kind": "checkout", "repository": "self"}]}]},
+	{"name": "Deploy", "dependsOn": ["Build"], "jobs": [{"name": "Web", "kind": "deployment", "dependsOn": [],
+		"deployment": {"strategy": "runOnce", "hooks": {"deploy": {"steps": [{"kind": "task", "task": "Bash"}], "autoDownload": true}}}}]}]}`
+
+// redeploySource creates a Succeeded run of pipeline with deployPlan and one artifact, drop.
+func redeploySource(t *testing.T, pool *pgxpool.Pool, pipeline int64) int64 {
+	t.Helper()
+	r := createRun(t, pool, pipeline, nil, false)
+	pool.Exec(ctx, "UPDATE runs SET plan = $2, status = 'completed', result = 'Succeeded', finished_at = now() WHERE id = $1", r.ID, deployPlan)
+	var pl int64
+	pool.QueryRow(ctx, "SELECT id FROM pools LIMIT 1").Scan(&pl)
+	if pl == 0 {
+		p, err := store.CreatePool(ctx, pool, "redeploy", "", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pl = p.ID
+	}
+	d, err := store.CreateDispatch(ctx, pool, store.NewDispatch{PoolID: pl, RunID: &r.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO artifacts (run_id, dispatch_id, name, object_key, sha256, size) VALUES ($1, $2, 'drop', $3, $4, 3)`,
+		r.ID, d, fmt.Sprint("k/", r.ID), strings.Repeat("a", 64)); err != nil {
+		t.Fatal(err)
+	}
+	return r.ID
+}
+
+// TestRedeployRoute covers R18, R19 (AE6), R21 and R38 through the REST API.
+func TestRedeployRoute(t *testing.T) {
+	e, _, _ := queueEnv(t)
+	var p int64
+	e.pool.QueryRow(ctx, "SELECT id FROM pipelines WHERE name = 'app'").Scan(&p)
+	src := redeploySource(t, e.pool, p)
+	got := e.call("POST", fmt.Sprintf("/api/runs/%d/redeploy", src), nil).want(http.StatusCreated).json()
+	if got["isRedeploy"] != true || got["redeployOfRunId"] != float64(src) || got["reason"] != "Redeploy" {
+		t.Fatalf("redeploy %v", got)
+	}
+	detail := e.call("GET", fmt.Sprintf("/api/runs/%v", got["id"]), nil).want(http.StatusOK).json()
+	if detail["isRedeploy"] != true || detail["artifacts"] == nil {
+		t.Errorf("redeploy run %v", detail)
+	}
+	detail = e.call("GET", fmt.Sprintf("/api/runs/%d", src), nil).want(http.StatusOK).json()
+	if arts, _ := detail["artifacts"].([]any); len(arts) != 1 || arts[0].(map[string]any)["name"] != "drop" ||
+		arts[0].(map[string]any)["pruned"] != false || detail["isRedeploy"] != false {
+		t.Errorf("source run %v", detail)
+	}
+
+	failed := redeploySource(t, e.pool, p)
+	e.pool.Exec(ctx, "UPDATE runs SET result = 'Failed' WHERE id = $1", failed)
+	res := e.call("POST", fmt.Sprintf("/api/runs/%d/redeploy", failed), nil).want(http.StatusConflict)
+	if want := fmt.Sprintf("run %d cannot be redeployed: result is Failed (Succeeded required)", failed); !strings.Contains(res.Body.String(), want) {
+		t.Errorf("failed source: %s", res.Body.String())
 	}
 }

@@ -23,12 +23,17 @@ import (
 	"github.com/batikair/pipelines/internal/protocol"
 )
 
-// ReportClient is the server side of a job's reports; *agent.Client satisfies it. An error that
-// has a StatusCode() int method is an answer of the server, any other error a network failure.
+// ReportClient is the server side of a job's reports and artifacts; *agent.Client satisfies it.
+// An error that has a StatusCode() int method is an answer of the server, any other error a
+// network failure. A 409 put presign error also has CommittedBy() int64 and
+// CommittedSHA256() string (R5).
 type ReportClient interface {
 	Timeline(ctx context.Context, id int64, jobToken string, recs []protocol.TimelineRecord) error
 	Logs(ctx context.Context, id int64, jobToken string, b protocol.LogBatch) error
 	Variables(ctx context.Context, id int64, jobToken string, vars []protocol.Variable) error
+	Presign(ctx context.Context, jobToken string, r protocol.PresignRequest) (protocol.PresignResponse, error)
+	Commit(ctx context.Context, jobToken string, r protocol.CommitRequest) error
+	Resolve(ctx context.Context, jobToken string, r protocol.ResolveRequest) (protocol.ResolveResponse, error)
 }
 
 // errJobGone means the server answered 401 to a report: the dispatch is no longer this agent's,
@@ -240,8 +245,7 @@ func (r *jobReporter) post(what string, send func(context.Context) error) bool {
 		}
 		switch status {
 		case http.StatusUnauthorized:
-			r.gone.Store(true)
-			r.killOnce.Do(r.kill)
+			r.jobGone()
 			return false
 		case 0, http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusRequestTimeout, http.StatusTooManyRequests:
 		default:
@@ -257,6 +261,12 @@ func (r *jobReporter) post(what string, send func(context.Context) error) bool {
 		}
 		wait = min(wait*2, r.t.backoffMax)
 	}
+}
+
+// jobGone marks the job gone after a 401 and calls kill once: nothing more is sent.
+func (r *jobReporter) jobGone() {
+	r.gone.Store(true)
+	r.killOnce.Do(r.kill)
 }
 
 // pendingRecords is the number of step records still queued to post.

@@ -17,12 +17,14 @@ import (
 	"github.com/batikair/pipelines/internal/protocol"
 )
 
-// The script tasks of docs/tasks/ (R9, KTD12).
+// The script and artifact tasks of docs/tasks/ (R9, KTD12; artifacts.go).
 func init() {
 	taskRunners["CommandLine@1"] = runCommandLine
 	taskRunners["BashScript@1"] = runBashScript
 	taskRunners["PowerShellScript@1"] = runPowerShellScript
 	taskRunners["PythonRun@1"] = runPythonRun
+	taskRunners["ArtifactPublish@1"] = runArtifactPublish
+	taskRunners["ArtifactDownload@1"] = runArtifactDownload
 }
 
 func runCommandLine(_ context.Context, s *stepRun) (string, error) {
@@ -287,10 +289,15 @@ func inputPath(s *stepRun, name string) (string, error) {
 	if p == "" {
 		return "", fmt.Errorf("the input %s is required", name)
 	}
+	return s.underWorkDir(p), nil
+}
+
+// underWorkDir is path p, relative to System.DefaultWorkingDirectory.
+func (s *stepRun) underWorkDir(p string) string {
 	if !filepath.IsAbs(p) {
 		p = filepath.Join(s.workDir, p)
 	}
-	return p, nil
+	return p
 }
 
 func boolInput(s *stepRun, name string, def bool) bool {

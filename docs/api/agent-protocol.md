@@ -1,6 +1,6 @@
 # Agent protocol (v1)
 
-> Status: `register`, `heartbeat`, `jobs/next` and `complete` are implemented in milestone M5, with the job message envelope only. The git smart-HTTP proxy is implemented in M6. Since M7 the scheduler fills the job message and `complete` stores outputs; secrets, connections and artifacts in the message stay empty until M11 and M9. M8 implements the executor: the agent runs the steps, checks out through the proxy, and sends `timeline`, `logs` and `variables`, which the server stores. The artifact, task bundle and externals endpoints are design specification (M9, M12).
+> Status: `register`, `heartbeat`, `jobs/next` and `complete` are implemented in milestone M5, with the job message envelope only. The git smart-HTTP proxy is implemented in M6. Since M7 the scheduler fills the job message and `complete` stores outputs; secrets and connections in the message stay empty until M11. M8 implements the executor: the agent runs the steps, checks out through the proxy, and sends `timeline`, `logs` and `variables`, which the server stores. M9 implements the artifact endpoints (`presign`, `commit`, `resolve`). The task bundle and externals endpoints are design specification (M12).
 
 This document defines the HTTPS protocol between `ci-agent` and `ci-server`: registration, heartbeat, the long-poll job claim, the JobMessage, timeline and log upload, variables, completion, artifacts, task bundles, externals and the git proxy. The agent only makes outbound calls (ADR 0001).
 
@@ -43,8 +43,9 @@ POST /dispatches/{id}/timeline   [{seq,name,status,result,startedAt,finishedAt,i
 POST /dispatches/{id}/logs       {stepSeq, fromLine, lines:[{ts,text}]}   (idempotent by line_no)
 POST /dispatches/{id}/variables  [{name,value,isSecret,isOutput,stepName}]
 POST /dispatches/{id}/complete   {result, outputs, issues}  →  204
-POST /artifacts/presign          {dispatchId, op:"put"|"get", artifact, runId?} → {url, headers, sha256?}
-POST /artifacts/commit           {dispatchId, artifact, sha256, size}
+POST /artifacts/presign          {dispatchId, op:"put"|"get", artifact, size?, runId?} → {url, sha256?, size?}
+POST /artifacts/commit           {dispatchId, artifact, sha256, size, properties?}  →  201 | 200
+POST /artifacts/resolve          {dispatchId, buildType, …ArtifactDownload@1 inputs} → {runId, buildNumber, artifacts}
 GET  /tasks/{id}/{version}.zip
 GET  /externals/{name}           node24-linux-x64.tar.gz, node24-win-x64.zip, mingit-x64.zip
 *    /git/{dispatchId}/{alias}.git/...   smart-HTTP (upload-pack only), job-token auth
@@ -57,7 +58,7 @@ GET  /externals/{name}           node24-linux-x64.tar.gz, node24-win-x64.zip, mi
 | `POST /register` | none; the registration token is in the body | no |
 | `POST /heartbeat`, `GET /jobs/next` | `Bearer <agentSecret>` | no |
 | `POST /dispatches/{id}/*` | `Bearer <agentSecret>` | yes |
-| `POST /artifacts/presign`, `POST /artifacts/commit` | `Bearer <agentSecret>` | yes |
+| `POST /artifacts/presign`, `POST /artifacts/commit`, `POST /artifacts/resolve` | `Bearer <agentSecret>` | yes |
 | `GET /tasks/…`, `GET /externals/…` | `Bearer <agentSecret>` | no |
 | `* /git/{dispatchId}/…` | `bearer <jobToken>` (git `http.extraheader`) | no |
 
@@ -249,7 +250,7 @@ A lifecycle dispatch of a VM deployment target:
                     "sha": "9f1c…", "ref": "refs/heads/main", "name": "platform/orders-api"},
                    {"alias": "templates", "url": "https://ci.example.internal/api/agent/v1/git/90211/templates.git",
                     "sha": "a41d…", "ref": "refs/tags/v3.2.0", "name": "platform/pipeline-templates"}],
-  "artifacts": [],
+  "pipelineResources": [],
   "container": null, "services": {},
   "connections": {},
   "steps": [
@@ -288,7 +289,7 @@ A lifecycle dispatch of a VM deployment target:
 | `readOnlyVariables` | string[] | Names of the variables the YAML marked `readonly: true`. `task.setvariable` refuses them. Left out when there are none |
 | `secrets` | map | Only the secrets this job references. Never logged; added to the masker at once. Empty until M11, and always empty for a run from a fork |
 | `repositories[]` | array | The repositories the run pinned: `self` first, then the Plan's repository resources in order. Each has `alias`, proxy `url`, pinned `sha`, `ref` and `name` (the repository path). The `url` carries the dispatch id. A run from a fork pins only `self` |
-| `artifacts[]` | array | Artifacts the job may download: `name`, `runId`. On a redeploy, `runId` is the source run. Empty until M9 |
+| `pipelineResources` | string[] | The aliases of the run's pipeline resources, sorted. A download refuses an artifact whose folder would be one of them. The job message carries no artifact list: `POST /artifacts/resolve` names a step's artifacts when it runs |
 | `container` | object or null | Job container spec, for container jobs (post-v1). `null` |
 | `services` | map | Service containers by alias (post-v1). Empty |
 | `connections` | map | Resolved connection details the job's tasks use. Empty until M11, and always empty for a run from a fork |
@@ -315,6 +316,7 @@ Step fields:
 | `continueOnError` | all | A failure gives `SucceededWithIssues` |
 | `timeoutInMinutes` | all | `0` means no step timeout beyond the job's. A step past it is stopped and fails with `the step timed out after N minutes`; the job goes on |
 | `retryCountOnTaskFailure` | task | Retries on failure, at most 10. Never after a cancel, a stop or the step's timeout |
+| `autoDownload` | task, deployments | `true` on the step the server adds at the start of a `deploy` hook whose Plan hook downloads automatically: `ArtifactDownload` with `buildType: current`, display name "Download artifacts". A run without artifacts makes it succeed |
 
 ### Step kinds
 
@@ -468,18 +470,40 @@ The server also ends dispatches that never ran without failing them: a queued di
 
 ## Artifacts: presign and commit
 
+The three artifact routes carry the dispatch id in the body and need the job token, like the job report routes. A token that is not valid for a running dispatch of the agent gets `401 job_token_invalid` before the server touches the object store. A presigned URL is valid for 15 minutes, for one object and one method. Design: [ADR 0017](../adr/0017-artifact-records-resolve-and-redeploy-runs.md).
+
 Publish:
 
-1. `POST /artifacts/presign` `{"dispatchId": 90207, "op": "put", "artifact": "drop"}` returns `{url, headers}`.
-2. The agent sends the `.tar.gz` with `PUT` to `url`, with `headers`.
-3. `POST /artifacts/commit` `{"dispatchId": 90207, "artifact": "drop", "sha256": "5f1c0d…e9", "size": 48213377}` returns `201 Created`. The server checks the size with `HeadObject` and inserts the row.
+1. The agent packs the `.tar.gz` into a temporary file under `_temp` while it computes the sha256.
+2. `POST /artifacts/presign` `{"dispatchId": 90207, "op": "put", "artifact": "drop", "size": 48213377}` returns `{url}`. The URL signs the size, so the store refuses a body of another length. The object key is `<project>/<pipeline>/<runId>/drop/90207.tar.gz`.
+3. The agent sends the file with `PUT` to `url`, with `Content-Length` and without any agent header.
+4. `POST /artifacts/commit` `{"dispatchId": 90207, "artifact": "drop", "sha256": "5f1c0d…e9", "size": 48213377}` returns `201 Created`. The server checks the stored size with `HeadObject` and inserts the row. `properties`, when sent, is a JSON object whose keys start with `user-`, at most 16 KiB.
+
+Answers:
+
+| Route | Answer | Meaning |
+|---|---|---|
+| `presign` put | `409 conflict` with `committedBy` and `committedSha256` | The run already holds the name (in any case). When `committedBy` is this dispatch and `committedSha256` is the sha256 of the archive the step just packed, a retried step treats it as published |
+| `presign` put | `413 too_large` | The dispatch started 100 uploads, or the run holds 1,000 artifacts |
+| `presign` put, `commit` | `400 bad_request` | The name breaks the rules of [../tasks/ArtifactPublish.md](../tasks/ArtifactPublish.md#inputs), the size is over 5 GiB, or `properties` is not valid |
+| `commit` | `200 OK` | This dispatch already committed the same sha256 and size; nothing changed |
+| `commit` | `409 conflict` | Another dispatch, or another sha256, holds the name |
+| `commit` | `400 size_mismatch` | The stored object's size differs from `size`; nothing is recorded |
+| `commit` | `410 expired` | The upload is gone or its deletion mark came due: "the upload expired before commit" |
 
 Download:
 
-1. `POST /artifacts/presign` `{"dispatchId": 90211, "op": "get", "artifact": "drop", "runId": 1234}` returns `{url, headers, sha256}`.
-2. The agent sends a `GET` to `url`, checks the sha256, then extracts to `$(Pipeline.Workspace)/drop`.
+1. `POST /artifacts/resolve` `{"dispatchId": 90211, "buildType": "current", "artifact": "drop"}` returns `{"runId": 1234, "buildNumber": "20261020.3", "artifacts": [{"name": "drop", "sha256": "5f1c0d…e9", "size": 48213377}]}`. The body carries the `ArtifactDownload@1` inputs that pick the run, by name: `buildType` (`current`, `specific` or a pipeline resource alias), `project`, `definition`, `specificBuildWithTriggering`, `buildVersionToDownload`, `branchName`, `pipelineId`, `tags`, `allowPartiallySucceededBuilds`, `allowFailedBuilds`, and `artifact` (empty: every artifact that is not pruned).
+2. `POST /artifacts/presign` `{"dispatchId": 90211, "op": "get", "artifact": "drop", "runId": 1234}` returns `{url, sha256, size}`.
+3. The agent sends a `GET` to `url`, writes the body to `_temp` while it computes the sha256, compares it with the value resolve returned, checks every entry, then extracts.
 
-A second commit of the same (run, artifact) returns `409 conflict`. Sequence diagrams: [../artifacts-and-redeploy.md](../artifacts-and-redeploy.md#publish).
+The server picks the run (KTD7 of the M9 plan):
+- `current` is the run itself, or the source run in a redeploy run.
+- Picking by rule (`latest`, `latestFromBranch`) takes only completed runs that are neither pull request runs nor redeploy runs.
+- A run reads only runs of its own project (`403`). A pull request run from a fork reads only its own artifacts, and no other run reads a fork run's (`403`). A redeploy run refuses a pick by rule (`403`, "a redeploy deploys only pinned bytes").
+- `tags` answers `400`: runs carry no tags. A missing run or artifact, or a pruned artifact, answers `404`.
+
+Sequence diagrams: [../artifacts-and-redeploy.md](../artifacts-and-redeploy.md#publish).
 
 ## GET /tasks/{id}/{version}.zip
 
@@ -571,7 +595,7 @@ sequenceDiagram
 | `jobs/next` | Back off from 1 s up to 60 s, ±20% jitter; start again from 1 s after a success | `204` is not an error: poll again at once. `401 unauthorized`: exit 3 |
 | `timeline`, `logs`, `variables` | Retry with back-off (1 s up to 60 s, ±20% jitter), and also on `404`, `405`, `408` and `429`, which an older replica can answer during an upgrade. Lines wait in the spool. All three are safe to resend. Retries end with the job's report deadline below | Any `401`: the dispatch is over; kill the job and send nothing more, `complete` included. `400`, `413`, `422` and any other `4xx`: drop that post with a job warning and go on |
 | `complete` | Retry with back-off until it lands or its deadline passes: the job token's longest life (the claim plus `timeoutInMinutes` plus `cancelTimeoutInMinutes`), 290 s after the first stop signal, or one attempt after a kill | `401 job_token_invalid`: the server has already finished, failed or requeued the dispatch; drop the result. `401 unauthorized`: exit 3. Any other `4xx`: log it and drop the result |
-| `presign`, `commit` | Retry with back-off | `409` on commit: duplicate artifact, the step fails |
+| `presign`, `commit`, `resolve`, and the object-store `PUT` and `GET` | Retry up to 5 attempts with back-off, also on `408` and `429`. A retried `PUT` or `GET` asks `presign` for a fresh URL first | `401 job_token_invalid`: the dispatch is over. Any other `4xx` fails the step with the server's message; `409` on a put presign naming this dispatch and the same sha256 is success |
 | git proxy | git's own retry; the step fails after it | `401 job_token_invalid`: the dispatch is over. `403`: SHA not pinned, or push attempted. `404`: alias not pinned, or the pinned commit is no longer available |
 
 The server decides whether an agent is lost. The agent never abandons a running job only because heartbeats fail.

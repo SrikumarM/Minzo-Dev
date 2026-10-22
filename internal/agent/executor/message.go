@@ -23,7 +23,10 @@ type jobMessage struct {
 	ReadOnly     []string          `json:"readOnlyVariables"`
 	Secrets      map[string]string `json:"secrets"`
 	Repositories []repository      `json:"repositories"`
-	Steps        []*messageStep    `json:"steps"`
+	// PipelineResources are the aliases of the run's pipeline resources, whose folders a
+	// download must not take for an artifact (R40).
+	PipelineResources []string       `json:"pipelineResources"`
+	Steps             []*messageStep `json:"steps"`
 }
 
 // repository is a repository the job may check out through the git proxy.
@@ -59,6 +62,9 @@ type messageStep struct {
 	Inputs map[string]string `json:"inputs"`
 	Env    map[string]string `json:"env"`
 	Alias  string            `json:"alias"`
+	// AutoDownload marks the download the scheduler adds to a deploy hook: a run without
+	// artifacts makes it succeed (R14).
+	AutoDownload bool `json:"autoDownload"`
 	// Options holds every field of the step as sent, so checkout reads its options (path, clean,
 	// fetchDepth, …), which the server passes as strings.
 	Options map[string]any `json:"-"`

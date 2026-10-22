@@ -37,11 +37,13 @@ type condition struct {
 	vars      *expr.Object
 	canceled  bool
 	counter   expr.CounterProvider // nil: counter() is not available, as in a condition
+	redeploy  bool                 // a status function may name a stage or job the rewrite removed (R27)
 }
 
 // stageCondition is what the condition of plan stage ps sees.
 func (s *snapshot) stageCondition(ps *plan.Stage) *condition {
-	c := &condition{canceled: s.canceled(), vars: s.conditionVars(s.plan.Variables, ps.Variables)}
+	c := &condition{canceled: s.canceled(), vars: s.conditionVars(s.plan.Variables, ps.Variables),
+		redeploy: s.run.Reason == "Redeploy"}
 	for _, name := range ps.DependsOn {
 		c.deps = append(c.deps, dependency{name: name, result: s.stageResult(name), outputs: s.stageOutputs(name)})
 	}
@@ -53,7 +55,7 @@ func (s *snapshot) stageCondition(ps *plan.Stage) *condition {
 func (s *snapshot) jobCondition(st *store.RunStage, pj *plan.Job) *condition {
 	ps := s.planStage(st.Name)
 	c := &condition{canceled: s.canceled(), vars: s.conditionVars(s.plan.Variables, ps.Variables, pj.Variables),
-		stageDeps: []stageDependency{}}
+		stageDeps: []stageDependency{}, redeploy: s.run.Reason == "Redeploy"}
 	for _, name := range pj.DependsOn {
 		c.deps = append(c.deps, s.jobDependency(st.ID, planJob(ps, name)))
 	}
@@ -188,14 +190,19 @@ func dependencies(deps []dependency) expr.Value {
 }
 
 // Status answers the status functions of docs/expressions.md over the direct dependencies, or
-// over the named ones, which must be direct dependencies.
+// over the named ones, which must be direct dependencies. In a redeploy run a name that is not
+// one is a dependency with result ”, so succeeded('Build') of a removed Build is false (R27).
 func (c *condition) Status(function string, names []string) (bool, error) {
 	deps := c.deps
 	if len(names) > 0 {
 		deps = nil
 		for _, n := range names {
 			i := slices.IndexFunc(c.deps, func(d dependency) bool { return expr.Fold(d.name) == expr.Fold(n) })
-			if i < 0 {
+			switch {
+			case i < 0 && c.redeploy:
+				deps = append(deps, dependency{name: n})
+				continue
+			case i < 0:
 				return false, fmt.Errorf("'%s' is not a direct dependency", n)
 			}
 			deps = append(deps, c.deps[i])

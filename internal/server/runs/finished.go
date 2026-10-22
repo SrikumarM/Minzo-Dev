@@ -20,7 +20,7 @@ import (
 // Finished queues the run_finished event of run id (KTD10). Callers call it in the transaction
 // that gives the run its final status, so the event exists exactly when the run has finished. The event
 // starts the batch the run held back (R24) and the pipelines whose triggers the run meets (R25,
-// R39); a pull request run meets none (R52).
+// R39); a pull request run meets none (R52), nor does a redeploy run, which is no build (R29).
 func Finished(ctx context.Context, tx pgx.Tx, id int64) error {
 	_, err := store.QueueEvent(ctx, tx, store.NewEvent{Kind: "run_finished", RunID: id})
 	return err
@@ -38,7 +38,7 @@ func (w *Worker) finished(ctx context.Context, e store.TriggerEvent) error {
 	if run.Reason == "IndividualCI" || run.Reason == "BatchedCI" {
 		errs = append(errs, w.release(ctx, e, run))
 	}
-	if e.Kind == "run_finished" && run.PullRequest == nil { // R52
+	if e.Kind == "run_finished" && run.PullRequest == nil && run.RedeployOfRunID == nil { // R52, R29
 		errs = append(errs, w.downstream(ctx, e, run))
 	}
 	return errors.Join(errs...)

@@ -30,6 +30,7 @@ type NewRun struct {
 	TriggerEventID    int64 // 0: none
 	RequestedByUserID int64 // 0: none
 	RequestedFor      string
+	RedeployOfRunID   int64 // 0: not a redeploy; Reason must then not be Redeploy
 }
 
 // Run is a run row.
@@ -66,6 +67,7 @@ type Run struct {
 	ReconcileFailures  int    // reconciles that failed in a row
 	WaitingReason      string // "": none; fork or manual: all the run waits for is a person
 	StatusStale        bool   // its git status must be recomputed
+	RedeployOfRunID    *int64 // the source run of a redeploy run
 }
 
 // IsFork reports whether r is a pull request run from a fork.
@@ -80,7 +82,7 @@ const runCols = `r.id, r.pipeline_id, pj.name, p.name, r.number, r.build_number,
 	r.source_branch, r.source_sha, r.resources, r.parameters, r.variables, r.plan, r.diagnostics, r.pull_request,
 	r.trigger_event_id, r.requested_by_user_id, r.requested_for, r.created_at, r.started_at, r.finished_at,
 	r.cancel_requested_at, r.canceled_by_user_id, r.authorized_at, r.authorized_by_user_id, r.auto_cancel,
-	r.reconcile_failures, coalesce(r.waiting_reason, ''), r.status_stale
+	r.reconcile_failures, coalesce(r.waiting_reason, ''), r.status_stale, r.redeploy_of_run_id
 	FROM runs r JOIN pipelines p ON p.id = r.pipeline_id JOIN projects pj ON pj.id = p.project_id`
 
 func scanRun(row pgx.Row) (Run, error) {
@@ -89,7 +91,7 @@ func scanRun(row pgx.Row) (Run, error) {
 		&r.Result, &r.Reason, &r.SourceBranch, &r.SourceSHA, &r.Resources, &r.Parameters, &r.Variables, &r.Plan,
 		&r.Diagnostics, &r.PullRequest, &r.TriggerEventID, &r.RequestedByUserID, &r.RequestedFor, &r.CreatedAt,
 		&r.StartedAt, &r.FinishedAt, &r.CancelRequestedAt, &r.CanceledByUserID, &r.AuthorizedAt, &r.AuthorizedByUserID,
-		&r.AutoCancel, &r.ReconcileFailures, &r.WaitingReason, &r.StatusStale)
+		&r.AutoCancel, &r.ReconcileFailures, &r.WaitingReason, &r.StatusStale, &r.RedeployOfRunID)
 	return r, err
 }
 
@@ -112,15 +114,15 @@ func CreateRun(ctx context.Context, tx pgx.Tx, r NewRun) (Run, error) {
 	err := tx.QueryRow(ctx, `WITH n AS (UPDATE pipelines SET run_counter = run_counter + 1 WHERE id = $1 RETURNING run_counter)
 		INSERT INTO runs (pipeline_id, number, build_number, name, status, result, finished_at, reason, source_branch,
 			source_sha, resources, parameters, variables, plan, diagnostics, pull_request, trigger_event_id,
-			requested_by_user_id, requested_for, auto_cancel)
+			requested_by_user_id, requested_for, auto_cancel, redeploy_of_run_id)
 		SELECT $1, n.run_counter, $2, $3, CASE WHEN $4 = '' THEN 'queued' ELSE 'completed' END, nullif($4, ''),
 			CASE WHEN $4 <> '' THEN now() END, $5, $6, $7, coalesce($8::jsonb, '{}'), coalesce($9::jsonb, '{}'),
 			coalesce($10::jsonb, '{}'), $11::jsonb, coalesce($12::jsonb, '[]'), $13::jsonb, nullif($14::bigint, 0),
-			nullif($15::bigint, 0), $16, $17
+			nullif($15::bigint, 0), $16, $17, nullif($18::bigint, 0)
 		FROM n RETURNING id`,
 		r.PipelineID, r.BuildNumber, r.Name, r.Result, r.Reason, r.SourceBranch, r.SourceSHA, r.Resources, r.Parameters,
 		r.Variables, r.Plan, r.Diagnostics, r.PullRequest, r.TriggerEventID, r.RequestedByUserID, r.RequestedFor,
-		r.AutoCancel).Scan(&id)
+		r.AutoCancel, r.RedeployOfRunID).Scan(&id)
 	if err = conflict(one(err)); err != nil {
 		return Run{}, err
 	}
@@ -260,10 +262,31 @@ func HasRunAt(ctx context.Context, db DB, id int64, branch, sha string) (bool, e
 	return ok, err
 }
 
-// NewestSucceededRun returns the newest Succeeded run of pipeline name, in any case, of project,
-// on branch, or on any branch when branch is "". ErrNotFound: none.
+// selectable is the rule every pick of a run by rule applies (R43): a completed run that is
+// neither a pull request run nor a redeploy run. An explicit run id may still name any run.
+const selectable = `r.status = 'completed' AND r.pull_request IS NULL AND r.redeploy_of_run_id IS NULL`
+
+// NewestSucceededRun returns the newest selectable Succeeded run of pipeline name, in any case, of
+// project, on branch, or on any branch when branch is "". ErrNotFound: none.
 func NewestSucceededRun(ctx context.Context, db DB, project, name, branch string) (Run, error) {
 	r, err := scanRun(db.QueryRow(ctx, "SELECT "+runCols+` WHERE pj.name = $1 AND lower(p.name) = lower($2)
-		AND ($3 = '' OR r.source_branch = $3) AND r.result = 'Succeeded' ORDER BY r.id DESC LIMIT 1`, project, name, branch))
+		AND ($3 = '' OR r.source_branch = $3) AND r.result = 'Succeeded' AND `+selectable+` ORDER BY r.id DESC LIMIT 1`,
+		project, name, branch))
+	return r, one(err)
+}
+
+// NewestRun returns the newest selectable run of pipeline id on branch ("": any) whose result is one
+// of results. ErrNotFound: none.
+func NewestRun(ctx context.Context, db DB, id int64, branch string, results []string) (Run, error) {
+	r, err := scanRun(db.QueryRow(ctx, "SELECT "+runCols+` WHERE r.pipeline_id = $1 AND ($2 = '' OR r.source_branch = $2)
+		AND r.result = ANY ($3) AND `+selectable+` ORDER BY r.id DESC LIMIT 1`, id, branch, results))
+	return r, one(err)
+}
+
+// RunByBuildNumber returns the newest selectable run of pipeline id whose build number is number
+// (R36). ErrNotFound: none.
+func RunByBuildNumber(ctx context.Context, db DB, id int64, number string) (Run, error) {
+	r, err := scanRun(db.QueryRow(ctx, "SELECT "+runCols+` WHERE r.pipeline_id = $1 AND r.build_number = $2 AND `+selectable+`
+		ORDER BY r.id DESC LIMIT 1`, id, number))
 	return r, one(err)
 }

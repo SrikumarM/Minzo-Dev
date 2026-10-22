@@ -81,11 +81,11 @@ Available in jobs that run on an agent. Not available in `pool: server` jobs.
 
 | Name | Example value | Compile time | Description |
 |---|---|---|---|
-| `Build.BuildId` | `1234` | no | Run id. Unique across the server. |
-| `Build.BuildNumber` | `20261020.3` | no | Run number from root `name`. A step can change it with `build.updatebuildnumber`. |
+| `Build.BuildId` | `1234` | no | Run id. Unique across the server. In a redeploy run, the new run's id; the source run's id is `Build.RedeployOfBuildId`. |
+| `Build.BuildNumber` | `20261020.3` | no | Run number from root `name`. A step can change it with `build.updatebuildnumber`. A redeploy run gets its own build number: the stored `name` format evaluated again, so `$(Rev:r)` counts on. To name the deployed build, use `Build.RedeployOfBuildId` or read it from the artifact. |
 | `Build.DefinitionName` | `orders-api` | yes | Pipeline name. |
 | `Build.Reason` | `IndividualCI` | yes | Why the run started. See [Build.Reason values](#buildreason-values). |
-| `Build.RequestedFor` | `Jane Doe` | yes | Person the run is for. For a manual run, the user who queued it: their display name, else their username. For every other run, the author name of the built commit. |
+| `Build.RequestedFor` | `Jane Doe` | yes | Person the run is for. For a manual run, the user who queued it, and for a redeploy run, the user who redeployed it: their display name, else their username. For every other run, the author name of the built commit. |
 | `Build.RequestedForEmail` | `jane.doe@example.com` | no | That person's email. |
 | `Build.SourceBranch` | `refs/heads/main` | yes | Full ref the run builds: `refs/heads/<branch>`, or `refs/tags/<tag>` for a tag push. A pull request run builds `refs/pull/<number>/head` on every host, so `eq(variables['Build.SourceBranch'], 'refs/heads/main')` is never true in one; read the source branch from `System.PullRequest.SourceBranch`. |
 | `Build.SourceBranchName` | `main` | yes | Last segment of `Build.SourceBranch` (`refs/heads/release/2.1` gives `2.1`; a pull request run gives `head`). |
@@ -100,8 +100,8 @@ Available in jobs that run on an agent. Not available in `pool: server` jobs.
 | `Build.ArtifactStagingDirectory` | `D:\ci\_work\7\a` | no | Staging folder `a/`, recreated for every job. Same as `Build.StagingDirectory`. |
 | `Build.StagingDirectory` | `D:\ci\_work\7\a` | no | Same folder as `Build.ArtifactStagingDirectory`. |
 | `Build.BinariesDirectory` | `D:\ci\_work\7\b` | no | Binaries folder `b/`. |
-| `Build.IsRedeploy` | `False` | yes | `True` when the run is a redeploy of an older run, else `False`. Always `False` at compile time, because a redeploy reuses the stored Plan; test it in a runtime condition. |
-| `Build.RedeployOfBuildId` | `1201` | no | Run id of the source run of a redeploy. Value in a normal run: TBD (expected empty). |
+| `Build.IsRedeploy` | `False` | yes | `True` when the run is a redeploy of an older run, else `False` (since M9). Always `False` at compile time, because a redeploy reuses the stored Plan; test it in a runtime condition. |
+| `Build.RedeployOfBuildId` | `1201` | no | Run id of the source run of a redeploy (since M9). Defined in every run: empty in a run that is not a redeploy. |
 
 #### Build.Reason values
 
@@ -113,7 +113,7 @@ Available in jobs that run on an agent. Not available in `pool: server` jobs.
 | `Schedule` | A `schedules` entry fired. |
 | `PullRequest` | A pull request matched `pr`. |
 | `ResourceTrigger` | A push to a repository resource matched its `trigger`, or a pipeline resource's run succeeded (see [yaml-reference.md](yaml-reference.md#resources)). |
-| `Redeploy` | A user redeployed an older successful run (see [artifacts-and-redeploy.md](artifacts-and-redeploy.md)). |
+| `Redeploy` | A user redeployed an older successful run with `POST /api/runs/{id}/redeploy` (since M9, see [artifacts-and-redeploy.md](artifacts-and-redeploy.md)). |
 
 ```yaml
 - stage: Build

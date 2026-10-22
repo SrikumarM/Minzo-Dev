@@ -49,6 +49,10 @@ const (
 	opFinishRun     op = "finishRun"     // every stage is final: result
 )
 
+// nothingDeployed is the run issue of a redeploy run in which every deployment job instance was
+// skipped (R44).
+const nothingDeployed = "nothing was deployed: every deployment job was skipped"
+
 // action is one change decide asks for.
 type action struct {
 	op     op
@@ -56,7 +60,7 @@ type action struct {
 	job    int64   // the instance of an instance op
 	result string  // completeStage, finishRun
 	reason string  // wait
-	msg    string  // failRun, failStage, failJob
+	msg    string  // failRun, failStage, failJob; finishRun: a run issue (R44)
 	ids    []int64 // cancelJob, flag
 	stop   bool    // advance: the instance's work must stop
 }
@@ -83,6 +87,8 @@ func decide(s *snapshot) []action {
 		result := worst(results, protocol.Succeeded)
 		if s.canceled() {
 			result = protocol.Canceled
+		} else if s.nothingDeployed() {
+			return []action{{op: opFinishRun, result: protocol.Failed, msg: nothingDeployed}}
 		}
 		return []action{{op: opFinishRun, result: result}}
 	}
@@ -226,6 +232,14 @@ func (s *snapshot) waitingReason() string {
 	// shortcut: a waiting manual stage holds its run open, let the run end and the stage start
 	// later once stage re-runs exist (TD-50).
 	return "manual"
+}
+
+// nothingDeployed reports whether s is a redeploy run in which no deployment job instance ran:
+// every one was skipped, or there is none (R44).
+func (s *snapshot) nothingDeployed() bool {
+	return s.run.Reason == "Redeploy" && !slices.ContainsFunc(s.jobs, func(j store.RunJob) bool {
+		return j.Kind == "deployment" && j.Result != nil && *j.Result != protocol.Skipped
+	})
 }
 
 func stageNames(stages []store.RunStage) []string {
@@ -491,6 +505,11 @@ func (rc *runCtx) do(ctx context.Context, a action) error {
 		_, err := store.FlagRunning(ctx, tx, a.ids)
 		return err
 	case opFinishRun:
+		if a.msg != "" {
+			if err := store.AddRunDiagnostic(ctx, tx, id, a.msg); err != nil {
+				return err
+			}
+		}
 		return finish(ctx, tx, id, a.result)
 	}
 	return fmt.Errorf("unknown action %q", a.op)

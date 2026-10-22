@@ -1,6 +1,9 @@
 # ADR 0005: Redeploy guard is a server-side plan rewrite
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: implemented in milestone M9 (`internal/server/runs`, `internal/server/scheduler`,
+> `internal/server/api`), with the refinements of
+> [ADR 0017](0017-artifact-records-resolve-and-redeploy-runs.md). Environment checks on a
+> redeploy (step 7) arrive with the checks in M10.
 
 This record explains how a redeploy of a historic run is guaranteed to deploy the stored package
 without building or checking out app source. It is for anyone working on redeploy, the scheduler
@@ -22,20 +25,29 @@ or templates.
 `POST /api/runs/{id}/redeploy` (permission `runs.redeploy`) creates a new run from the source
 run's stored Plan and rewrites it on the server:
 
-1. Require the source run to be `Succeeded` and to have artifacts.
-2. Copy the Plan, the pinned resources and the parameters. Set `is_redeploy = true` and add
-   `Build.IsRedeploy = True`, `Build.Reason = Redeploy`, `Build.RedeployOfBuildId = <source id>`.
+1. Require the source run to be `Succeeded` (not `SucceededWithIssues`), not a pull request run
+   and not itself a redeploy, and to have artifacts, its own or in the runs its pipeline
+   resources pinned, none of them pruned.
+2. Copy the Plan, the pinned resources, the parameters, the queue-time variables, the branch and
+   the commit. Record `redeploy_of_run_id` and set `Build.IsRedeploy = True`,
+   `Build.Reason = Redeploy`, `Build.RedeployOfBuildId = <source id>`.
 3. Keep only deployment jobs. Remove every `checkout: self` step from their hooks. Drop stages
    that are left empty.
-4. Prune each stage's `dependsOn` to the remaining stages, so `succeeded()` does not skip them.
-5. Point `ArtifactDownload@1 source=current` and the deploy-hook auto-download at the source
-   run's artifacts.
-6. Keep template-repo checkouts at the source run's pinned SHA (open item O3).
-7. Environment checks still apply: approval, branch control against the source branch, lock.
+4. Prune each stage's and each job's `dependsOn` to the stages and jobs that remain, so
+   `succeeded()` does not skip them. A dependency on a removed stage or job is replaced by what
+   that one depended on, so the remaining ones keep their order.
+5. Point `current` downloads, `ArtifactDownload@1` and the deploy-hook auto-download alike, at
+   the source run's artifacts. M9 does this on the server when a download resolves its run, not
+   by rewriting download steps (ADR 0017).
+6. Keep template-repo checkouts at the source run's pinned SHA (open item O3, settled in M9 for
+   this option). The server fetches each pinned commit onto the mirror before it creates the run.
+7. Environment checks still apply: approval, branch control against the source branch, lock
+   (from M10).
 
-Unit tests assert that a redeploy plan has no non-deployment job, no `checkout: self`, and that
-every download points at the source run. Details:
+Unit tests (`TestRewriteForRedeploy`) assert that a redeploy plan has no non-deployment job, no
+`checkout: self`, no empty stage, and no `dependsOn` on a removed stage or job. Details:
 [artifacts-and-redeploy.md](../artifacts-and-redeploy.md).
+
 
 ## Alternatives considered
 
@@ -52,15 +64,18 @@ every download points at the source run. Details:
 
 - Templates cannot bypass the guard; it is applied after compilation.
 - The historic package is deployed with the historic deploy and rollback scripts.
-- Approvals and other checks are required again for the redeploy.
+- Approvals and other checks are required again for the redeploy, once M10 builds them.
 
 **Negative**
 
 - Depends on the stored Plan format staying readable across server versions.
-- Depends on the pinned template-repo SHA still existing on the mirror (O3); a force-push plus
-  garbage collection on the mirror would break the redeploy.
-- Deployment jobs that relied on build-stage outputs see only what is still reachable after
-  pruning.
+- Depends on the pinned template-repo SHA still existing on the mirror or the git host (O3).
+  Mirrors are never garbage collected ([TD-41](../tech-debt.md#register)); when neither has the
+  commit, the redeploy request fails with `409 conflict` before the run is created.
+- Deployment jobs that read build-stage outputs or results see `''`, because the redeploy copies
+  no outputs of removed stages. A status function that names a removed stage is `false`.
+- A redeploy in which every deployment job was skipped ends `Failed`: "nothing was deployed:
+  every deployment job was skipped".
 
 ## Revisit when
 

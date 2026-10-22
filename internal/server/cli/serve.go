@@ -22,6 +22,7 @@ import (
 	"github.com/batikair/pipelines/internal/server/gitprovider"
 	"github.com/batikair/pipelines/internal/server/gitproxy"
 	"github.com/batikair/pipelines/internal/server/leader"
+	"github.com/batikair/pipelines/internal/server/objects"
 	"github.com/batikair/pipelines/internal/server/rbac"
 	"github.com/batikair/pipelines/internal/server/retention"
 	"github.com/batikair/pipelines/internal/server/runs"
@@ -36,11 +37,12 @@ import (
 // old processed trigger events are deleted.
 const housekeeping = 10 * time.Minute
 
-// Tests point these at a gittest host: the CA file git trusts and the client of host API calls.
-// Operators have no setting for either.
+// Tests point these at a gittest host: the CA file git trusts and the client of host API calls,
+// and at a test object store. Operators have no setting for any.
 var (
-	gitCA      string
-	hostClient = http.DefaultClient
+	gitCA       string
+	hostClient  = http.DefaultClient
+	objectStore objects.Store // nil: the S3 bucket of the settings
 )
 
 // serve runs the server until ctx ends. ready, when set, is called with the listening address.
@@ -89,6 +91,13 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 	if err != nil {
 		return err
 	}
+	objs := objectStore
+	if objs == nil {
+		if objs, err = objects.NewS3(ctx, objects.S3Options{Endpoint: cfg.S3Endpoint, PublicEndpoint: cfg.S3PublicEndpoint,
+			Bucket: cfg.S3Bucket, Region: cfg.S3Region}); err != nil {
+			return err
+		}
+	}
 	creator := &runs.Creator{DB: pool, Compiler: comp, Mirrors: mirrors, Sealer: sealer, PublicURL: cfg.PublicURL}
 	worker := runs.NewWorker(pool, creator, log, runs.Options{})
 	statuses := gitprovider.NewStatusWorker(pool, sealer, hostClient, log, gitprovider.StatusOptions{})
@@ -113,6 +122,10 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 			var term sync.WaitGroup
 			term.Go(func() { cronrunner.New(pool, log, cronrunner.Options{}).Run(ctx) })
 			term.Go(func() { retention.New(pool, log, retention.Options{Days: cfg.LogRetentionDays}).Run(ctx) })
+			term.Go(func() {
+				retention.NewArtifactPruner(pool, objs, log, retention.ArtifactOptions{Days: cfg.ArtifactRetentionDays,
+					Keep: cfg.ArtifactKeepRuns}).Run(ctx)
+			})
 			term.Go(func() {
 				scheduler.New(pool, log, scheduler.Options{Recompute: recompute, StatusWake: statuses.Wake, Tasks: comp.Tasks(),
 					PublicURL: cfg.PublicURL}).Run(ctx)
@@ -151,7 +164,8 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 	// Outside the API's gates: the dispatch's job token is the proxy's only credential (ADR 0002).
 	mux.Handle(gitproxy.Pattern, proxy)
 	mux.Handle("/", api.New(pool, m, api.Options{SessionTTL: cfg.SessionTTL, TrustedProxies: cfg.TrustedProxies, Log: log,
-		Hub: hub, PollStop: pollStop, Sealer: sealer, Wake: worker.Wake, PublicURL: cfg.PublicURL, Mirrors: mirrors, Runs: creator}))
+		Hub: hub, PollStop: pollStop, Sealer: sealer, Wake: worker.Wake, PublicURL: cfg.PublicURL, Mirrors: mirrors, Runs: creator,
+		Objects: objs}))
 	// No WriteTimeout: a proxied checkout streams for as long as the pack takes.
 	srv := &http.Server{
 		Handler:           mux,

@@ -2,7 +2,8 @@
 #
 # Local server stack: PostgreSQL 16, S3-compatible object storage and ci-server.
 #   docker compose -f deploy/docker-compose.yml up -d
-# Settings are described in docs/configuration.md. Put the server's certificate and key in
+# Settings are described in docs/configuration.md. Set CI_MASTER_KEY and CI_S3_SECRET in the
+# environment. Put the server's certificate and key in
 # deploy/tls/server.crt and deploy/tls/server.key first (the directory is gitignored), then
 # create the first admin:
 #   docker compose -f deploy/docker-compose.yml run --rm server bootstrap-admin --username admin
@@ -21,12 +22,28 @@ services:
       interval: 5s
       retries: 10
 
-  # SeaweedFS (Apache-2.0) serves the S3 API on port 8333.
+  # SeaweedFS (Apache-2.0) serves the S3 API on port 8333. It checks request signatures only
+  # because these keys configure an identity; the server signs with the same keys. Agents upload
+  # and download through presigned URLs on the published port.
   objects:
     image: chrislusf/seaweedfs:3.97
     command: server -s3 -dir=/data
+    environment:
+      AWS_ACCESS_KEY_ID: ci
+      AWS_SECRET_ACCESS_KEY: ${CI_S3_SECRET:?set CI_S3_SECRET to a random string}
+    ports:
+      - "8333:8333"
     volumes:
       - objects-data:/data
+
+  # Creates the artifact bucket once the store answers; an existing bucket is left as it is.
+  objects-init:
+    image: chrislusf/seaweedfs:3.97
+    depends_on:
+      objects:
+        condition: service_started
+    entrypoint: ["/bin/sh", "-c", "sleep 5; echo 's3.bucket.create -name ci-artifacts' | weed shell -master=objects:9333"]
+    restart: on-failure
 
   server:
     build:
@@ -47,8 +64,12 @@ services:
       CI_TLS_KEY: /etc/ci/tls/server.key
       CI_MASTER_KEY: ${CI_MASTER_KEY:?set CI_MASTER_KEY to 32 random bytes, base64}
       CI_S3_ENDPOINT: http://objects:8333
+      # The endpoint agents dial; a presigned URL signs its host.
+      CI_S3_PUBLIC_ENDPOINT: ${CI_S3_PUBLIC_ENDPOINT:-http://localhost:8333}
       CI_S3_BUCKET: ci-artifacts
       CI_S3_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: ci
+      AWS_SECRET_ACCESS_KEY: ${CI_S3_SECRET:?set CI_S3_SECRET to a random string}
     volumes:
       - ./tls:/etc/ci/tls:ro
       - git-cache:/var/lib/ci/git

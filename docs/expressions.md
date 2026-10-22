@@ -329,6 +329,11 @@ reader's `dependsOn`. A job or stage that only a dependency depends on is not th
 | Job condition or job variable, later stage | `stageDependencies.<stage>.<job>.result` | Result of `<job>` in `<stage>`. `<stage>` must be a direct dependency of the job's stage. |
 | Job condition or job variable, later stage | `stageDependencies.<stage>.<job>.outputs['<step>.<var>']` | Output variable from a job of another stage. |
 
+In a redeploy run (since M9) the build stages and jobs are removed from the Plan
+([artifacts-and-redeploy.md](artifacts-and-redeploy.md#plan-rewrite-rules)). Their results and
+outputs read as `''`, and a status function that names one, such as `succeeded('Build')`, is
+`false`, not an error.
+
 `stageDependencies` exists in job conditions and in `$[ ]` values, not in stage conditions. A
 `$[ ]` value is evaluated for each job when it starts, with that job's contexts, even when the
 variable is declared on the stage or the root, as in the later-stage example below.
@@ -474,6 +479,7 @@ steps:
 
 `Build.IsRedeploy` is always `False` at compile time, because a redeploy reuses the stored Plan
 and does not compile again. Branch on it in a runtime condition, as the second step does.
+`Build.RedeployOfBuildId` is empty in a run that is not a redeploy.
 
 `${{ variables.x }}` returns `''` when `x` is defined with a `$[ ]` value, because that value
 exists only at runtime. A variable defined later in the file, or in a variable group, also reads
@@ -490,7 +496,8 @@ as `''`.
   the next number; every other job and matrix leg of that run reads the same number.
 - `counter()` is allowed only as the whole `$[ ]` value of a variable. It is not allowed in
   `${{ }}` or in conditions.
-- TBD: whether a redeploy (M9) evaluates the counter again. Stages and jobs cannot be re-run yet.
+- A redeploy is a new run, so it evaluates the counter again and takes the next number (since
+  M9). Stages and jobs cannot be re-run yet.
 
 ```yaml
 variables:

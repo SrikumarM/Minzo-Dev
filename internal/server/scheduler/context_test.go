@@ -145,3 +145,34 @@ func TestConditionContexts(t *testing.T) {
 		})
 	}
 }
+
+// In a redeploy run a status function or dependencies.<name> that names a stage or job the
+// rewrite removed sees a dependency with an empty result instead of an evaluation error (R27).
+func TestRedeployRemovedDependency(t *testing.T) {
+	s := contextSnapshot()
+	s.run.Reason = "Redeploy"
+	release := s.jobCondition(s.stageByName("Build"), planJob(s.planStage("Build"), "Release"))
+	deploy := s.stageCondition(s.planStage("Deploy"))
+	for _, c := range []struct {
+		name, text string
+		cond       *condition
+		want       string
+	}{
+		{"succeeded names a removed stage", "succeeded('Package')", deploy, "False"},
+		{"failed names a removed stage", "failed('Package')", deploy, "False"},
+		{"a removed name beside a direct dependency", "failed('Build', 'Package')", deploy, "True"},
+		{"succeeded names a removed job", "succeeded('Show')", release, "False"},
+		{"a removed stage's result", "dependencies.Package.result", deploy, ""},
+		{"a removed stage's output", "dependencies.Package.outputs['Compile.meta.version']", deploy, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			v, err := c.cond.value(c.text)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, ok := expr.ToString(v); !ok || got != c.want {
+				t.Fatalf("%s = %q (%v), want %q", c.text, got, ok, c.want)
+			}
+		})
+	}
+}

@@ -202,7 +202,7 @@ func TestGitAcceptance(t *testing.T) {
 	t.Cleanup(func() { gitCA, hostClient = "", http.DefaultClient })
 	gitCA, hostClient = host.CAFile, host.Client()
 	s := startServe(t, map[string]string{"CI_DATABASE_URL": url, "CI_LISTEN": "127.0.0.1:0", "CI_GIT_CACHE_DIR": t.TempDir(),
-		"CI_PUBLIC_URL": publicURL, "CI_MASTER_KEY": masterKey})
+		"CI_PUBLIC_URL": publicURL, "CI_MASTER_KEY": masterKey, "CI_S3_BUCKET": "ci-artifacts"})
 	e := &gitE2E{t: t, s: s, db: db, host: host, token: token}
 	for path, body := range map[string]any{"/api/pools": map[string]string{"name": "linux"}, "/api/projects": map[string]string{"name": "shop"}} {
 		if code := e.call("POST", path, body, nil); code != http.StatusCreated {

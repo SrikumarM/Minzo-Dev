@@ -133,6 +133,18 @@ func TestPipelineTriggers(t *testing.T) {
 	}
 	src := finished("Succeeded")
 	finished("Failed")
+	// A redeploy run of src, Succeeded, starts nothing (R29).
+	if err := store.InTx(ctx, f.pool, func(tx pgx.Tx) error {
+		run, err := store.CreateRun(ctx, tx, store.NewRun{PipelineID: app.ID, Reason: "Redeploy", SourceBranch: "refs/heads/main",
+			SourceSHA: appHead, Result: "Succeeded", RedeployOfRunID: src})
+		if err != nil {
+			return err
+		}
+		return Finished(ctx, tx, run.ID)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	drain(t, w)
 
 	for _, tc := range []struct {
 		pl   store.Pipeline
