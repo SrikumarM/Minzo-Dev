@@ -8,6 +8,7 @@ package plan
 import (
 	"bytes"
 	"encoding/json"
+	"strings"
 )
 
 // Version is the planVersion this package writes.
@@ -68,6 +69,29 @@ type Variable struct {
 	Readonly bool    `json:"readonly,omitempty"`
 	Runtime  bool    `json:"runtime,omitempty"`
 	Group    string  `json:"group,omitempty"`
+}
+
+// Groups returns the variable group names the root, stages and jobs name, each once, in the
+// letter case of its first use (KTD4).
+func (p *Plan) Groups() []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(vs []Variable) {
+		for _, v := range vs {
+			if k := strings.ToLower(v.Group); k != "" && !seen[k] {
+				seen[k] = true
+				out = append(out, v.Group)
+			}
+		}
+	}
+	add(p.Variables)
+	for _, s := range p.Stages {
+		add(s.Variables)
+		for _, j := range s.Jobs {
+			add(j.Variables)
+		}
+	}
+	return out
 }
 
 // TemplateUse is one template file the run read, for the required_template check.

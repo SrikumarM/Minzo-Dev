@@ -468,7 +468,7 @@ A network partition that cuts every agent off from every replica still marks the
 - `workspace.clean` deletes before the job: `outputs` the folder `b/`, `resources` the folder `s/`, `all` the whole workspace. See [yaml-reference.md](yaml-reference.md#jobs).
 - Script tasks write their inline script to a file in `_temp`.
 - At start, `ci-agent run` empties `_temp` and `_spool`, which a job running when the agent last stopped may have left.
-- Secure files from `SecureFileDownload@1` go to the agent temp folder and are deleted at job end (M11).
+- Secure files from `SecureFileDownload@1` go to the agent temp folder and are deleted at job end.
 - Variables for these paths: [variables.md](variables.md).
 
 ## Running jobs

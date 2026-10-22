@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/batikair/pipelines/internal/mask"
 	"github.com/batikair/pipelines/internal/pipeline/expr"
 	"github.com/batikair/pipelines/internal/protocol"
 )
@@ -87,7 +88,7 @@ type job struct {
 	cfg      Config
 	ctl      *Control
 	msg      *jobMessage
-	m        *masker
+	m        *mask.Masker
 	rep      *jobReporter
 	procs    jobProcs
 	vars     variables
@@ -120,12 +121,12 @@ func Run(ctx context.Context, cfg Config, ctl *Control, raw json.RawMessage) (pr
 	defer context.AfterFunc(ctx, ctl.Kill)()
 	j := &job{cfg: cfg, ctl: ctl, msg: msg, vars: variables{}, readOnly: map[string]bool{},
 		outputs: map[string]output{}, worst: protocol.Succeeded}
-	j.m = newMasker(append(slices.Collect(maps.Values(msg.Secrets)), msg.JobToken, cfg.Secret)...)
+	j.m = mask.New(append(slices.Collect(maps.Values(msg.Secrets)), msg.JobToken, cfg.Secret)...)
 	rctx, cancel := ctl.reportContext(ctx, controlTimes.drainMargin, 0)
 	defer cancel()
 	if j.rep, err = newJobReporter(rctx, cfg.Client, msg.DispatchID, msg.JobToken, cfg.Work, j.m, ctl.Kill); err != nil {
 		return protocol.CompleteRequest{Result: protocol.Failed,
-			Issues: []protocol.Issue{{Type: protocol.IssueError, Message: j.m.mask("the log spool could not be created: " + err.Error())}}}, true
+			Issues: []protocol.Issue{{Type: protocol.IssueError, Message: j.m.Mask("the log spool could not be created: " + err.Error())}}}, true
 	}
 	if err := j.prepare(); err != nil {
 		j.worst = protocol.Failed
@@ -168,7 +169,7 @@ func (j *job) complete(canceled bool, flushErr error) protocol.CompleteRequest {
 	if len(j.outputs) > 0 {
 		out := map[string]string{}
 		for _, o := range j.outputs {
-			out[o.key] = j.m.mask(o.value)
+			out[o.key] = j.m.Mask(o.value)
 		}
 		b, _ := json.Marshal(out)
 		if len(b) > protocol.MaxOutputsBytes {
@@ -179,7 +180,7 @@ func (j *job) complete(canceled bool, flushErr error) protocol.CompleteRequest {
 		}
 	}
 	for _, is := range j.issues {
-		is.Message, is.SourcePath, is.Code = j.m.mask(is.Message), j.m.mask(is.SourcePath), j.m.mask(is.Code)
+		is.Message, is.SourcePath, is.Code = j.m.Mask(is.Message), j.m.Mask(is.SourcePath), j.m.Mask(is.Code)
 		req.Issues = append(req.Issues, is)
 	}
 	return req
@@ -482,7 +483,7 @@ func (j *job) apply(s *stepRun) {
 		delete(j.outputs, lk)
 		switch {
 		case secret:
-			j.m.add(v.value)
+			j.m.Add(v.value)
 			j.rep.secretVariables(protocol.Variable{Name: v.name, Value: v.value, IsSecret: true, IsOutput: v.output, StepName: name})
 		case v.output:
 			j.outputs[lk] = output{key, v.value}
@@ -505,7 +506,7 @@ type stepRun struct {
 	sources      string
 	temp         string
 	workDir      string
-	m            *masker
+	m            *mask.Masker
 	procs        *jobProcs
 	jobToken     string
 	repositories []repository
@@ -569,7 +570,7 @@ func (s *stepRun) wait(p *stepProc) procResult {
 }
 
 // lineLimit is where an output line is cut before masking: room for a secret across the cut.
-func (s *stepRun) lineLimit() int { return maskedLogLineMax + s.m.maxLen() }
+func (s *stepRun) lineLimit() int { return mask.LineMax + s.m.MaxLen() }
 
 // onLine takes one output line: the parser and the masker, then the log, and the command's
 // effect for the end of the step (R19-R23). A task.setvariable or task.setsecret line the
@@ -583,7 +584,7 @@ func (s *stepRun) onLine(line string, cut bool) {
 	}
 	if cut && (c.Name == "task.setvariable" || c.Name == "task.setsecret") {
 		s.fx.issues = append(s.fx.issues, protocol.Issue{Type: protocol.IssueError,
-			Message: fmt.Sprintf("the logging command %s was longer than %d KiB and was not applied", c.Name, maskedLogLineMax>>10)})
+			Message: fmt.Sprintf("the logging command %s was longer than %d KiB and was not applied", c.Name, mask.LineMax>>10)})
 		return
 	}
 	switch c.Kind {
@@ -614,7 +615,7 @@ func (s *stepRun) log(text string) { s.logLine(text, false) }
 func (s *stepRun) logLine(text string, cut bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.j.rep.line(s.step.Seq, s.m.maskLogLine(text, cut))
+	s.j.rep.line(s.step.Seq, s.m.MaskLine(text, cut))
 }
 
 func (s *stepRun) addIssue(is protocol.Issue) {

@@ -38,7 +38,7 @@ item O6), cloud-vendor tasks. See [tech-debt.md](tech-debt.md) for the deliberat
 | FR6 | RBAC with Admin, Release Manager, Developer and Viewer roles, global or per project; audit log. | [rbac.md](rbac.md) |
 | FR7 | Agents register with a token, join a pool and optionally environments, send heartbeats, claim one job at a time. | [agents.md](agents.md), [api/agent-protocol.md](api/agent-protocol.md) |
 | FR8 | Publish and download immutable artifacts; redeploy a historic run without building or checking out app source. | [artifacts-and-redeploy.md](artifacts-and-redeploy.md) |
-| FR9 | Store secrets encrypted; mask them in logs on the agent (since M8) and again on the server (M11). | [security.md](security.md) |
+| FR9 | Store secrets encrypted; mask them in logs on the agent (since M8) and again on the server (since M11). | [security.md](security.md) |
 | FR10 | Native task catalogue plus plugin tasks (Node, PowerShell, native process). | [tasks/README.md](tasks/README.md), [plugin-sdk.md](plugin-sdk.md) |
 | FR11 | Web UI with a dashboard, live logs, approvals inbox, environments, agents and admin screens. | [web-ui.md](web-ui.md), [roadmap.md](roadmap.md) (M14) |
 | FR12 | Report each run's state to GitHub, GitLab and `ms-git-repos` as a commit or pull request status, so a run can be a required check before a merge. | [git-hosts.md](git-hosts.md#5-status-reporting) |
@@ -152,7 +152,7 @@ first production quarter.
 | Artifacts | `api`, `objects` | Since M9: presign PUT and GET through the S3 SDK, check the stored size on commit, insert-only rows, and resolve which run a download reads, with the project, fork and redeploy rules ([ADR 0017](adr/0017-artifact-records-resolve-and-redeploy-runs.md)). | every replica |
 | Artifact retention | `retention` | Since M9, at each leader term start and then daily: prune artifacts past `CI_ARTIFACT_RETENTION_DAYS` outside the keep set, then delete the objects of pruned artifacts and of uploads never committed, from `object_deletions`. | leader only |
 | Redeploy | `runs` | Since M9: check the source run, rewrite its stored Plan, make sure pinned checkout commits are on the mirror, and create the run ([ADR 0005](adr/0005-redeploy-guard-plan-rewrite.md)). | every replica |
-| Secrets | `secrets` | AES-256-GCM sealing with `CI_MASTER_KEY`, bound to a purpose such as `connection.auth`, since M6; server-side log scrub before every `log_lines` insert from M11. | every replica |
+| Secrets | `secrets`, `mask` | AES-256-GCM sealing with `CI_MASTER_KEY`, bound to a purpose such as `connection.auth`, since M6. Since M11 the claim opens a job's secrets into its answer, and the agent routes mask every text an agent sends with `internal/mask` before it is stored. | every replica |
 | Task registry | `tasks` | Built-in manifests and imported plugin bundles; `Name@Major` resolution. | every replica |
 | Server tasks | `servertasks` | Since M7: one step function the scheduler calls for each step of a `pool: server` job on every reconcile, with the step's stored progress and the database time. `Wait@1` runs; `ManualApproval@1` runs since M10, in the scheduler itself because it reads and writes approvals; `HttpRequest@1` (M12) fails the step with the milestone that adds it. | leader only |
 | Externals | `externals` | Serve MinGit (and node24 for post-v1 plugins) from `CI_EXTERNALS_DIR`. | every replica |
@@ -181,7 +181,7 @@ and `scheduler` share them without an import cycle.
 | Tasks | `agent/executor` | Native script tasks (`CommandLine@1`, `BashScript@1`, `PowerShellScript@1`, `PythonRun@1`) since M8; `ArtifactPublish@1` and `ArtifactDownload@1` since M9. Other native tasks and the node, pwsh and process handler runners come later (M10–M12, post-v1). |
 | Container | — | Docker network, service containers, job container, `docker exec` (post-v1). |
 | Logging commands | `agent/executor` | `##ci[...]` parser and `##[...]` formatting lines. See [logging-commands.md](logging-commands.md). |
-| Masker | `agent/executor` | One `strings.Replacer` over secret values and their base64 and URL-escaped forms, longest first. |
+| Masker | `mask` | One `strings.Replacer` over secret values and their base64 and URL-escaped forms, longest first; the server masks with the same package. |
 | Git | `agent/executor` | Checkout through the server proxy, the job token passed to git in its environment. |
 
 ## 7. End-to-end data flow
@@ -301,7 +301,7 @@ sequenceDiagram
 | Artifacts | S3-compatible object storage, keyed `<project>/<pipeline>/<runId>/<artifact>/<dispatchId>.tar.gz`; rows in PostgreSQL (`artifacts`, `object_deletions`) | Immutable; the `artifacts` row is insert-only: a trigger rejects every update and delete, except `admin_prune` setting `pruned_at` once. `object_deletions` lists the objects to delete once due. |
 | Plugin task bundles | Object storage | `ci-server task import` stores the zip and inserts a `tasks` row. |
 | `PipelineCache@1` entries | Object storage | Scoped by pipeline and branch. |
-| Secure files | TBD (M11) | Table `secure_files` exists; content location not decided. |
+| Secure files, variable groups | PostgreSQL | `secure_files.content` and `variable_groups.secrets` sealed with `CI_MASTER_KEY`; a secure file is at most 1 MiB ([TD-65](tech-debt.md#register)). |
 | Git mirrors | Server local disk, `CI_GIT_CACHE_DIR` | The git CLI needs a filesystem. Per replica. |
 | Externals (MinGit; node24 post-v1) | Server local disk, `CI_EXTERNALS_DIR` | Served to agents at startup. |
 | Leader election and wake-ups | PostgreSQL advisory lock and `LISTEN/NOTIFY` | No extra coordinator. |

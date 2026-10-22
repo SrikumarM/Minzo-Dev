@@ -44,7 +44,8 @@ func TestMigrateEmptyThenAgain(t *testing.T) {
 		"webhook_deliveries", "runs", "run_name_counters", "schedule_state",
 		"run_stages", "run_jobs", "pipeline_counters", "run_counter_values", "git_status_outbox", "pull_neutral_passes",
 		"timeline", "log_lines", "run_variables", "artifacts", "object_deletions",
-		"environment_checks", "approvals", "approval_decisions", "environment_locks"} {
+		"environment_checks", "approvals", "approval_decisions", "environment_locks",
+		"variable_groups", "secure_files"} {
 		var ok bool
 		if err := pool.QueryRow(ctx, "SELECT to_regclass($1) IS NOT NULL", table).Scan(&ok); err != nil || !ok {
 			t.Errorf("table %s missing (%v)", table, err)

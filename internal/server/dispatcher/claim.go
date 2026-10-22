@@ -6,11 +6,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/batikair/pipelines/internal/protocol"
 	"github.com/batikair/pipelines/internal/server/auth"
+	"github.com/batikair/pipelines/internal/server/secrets"
 	"github.com/batikair/pipelines/internal/server/store"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -24,15 +30,16 @@ const maxCandidates = 100
 
 // Dispatcher claims dispatches for agents.
 type Dispatcher struct {
-	pool *pgxpool.Pool
-	hub  *Hub
-	log  *slog.Logger
-	bad  sync.Map // dispatch ids whose invalid demands were already logged
+	pool   *pgxpool.Pool
+	hub    *Hub
+	log    *slog.Logger
+	sealer *secrets.Sealer // opens the secrets a claimed job's message carries
+	bad    sync.Map        // dispatch ids whose invalid demands were already logged
 }
 
-// New returns a dispatcher that claims from pool and waits on hub.
-func New(pool *pgxpool.Pool, hub *Hub, log *slog.Logger) *Dispatcher {
-	return &Dispatcher{pool: pool, hub: hub, log: log}
+// New returns a dispatcher that claims from pool, waits on hub, and opens secrets with sealer.
+func New(pool *pgxpool.Pool, hub *Hub, log *slog.Logger, sealer *secrets.Sealer) *Dispatcher {
+	return &Dispatcher{pool: pool, hub: hub, log: log, sealer: sealer}
 }
 
 // Claim claims the oldest queued dispatch the agent may run and returns its job message, or nil
@@ -61,16 +68,74 @@ func (d *Dispatcher) Claim(ctx context.Context, a store.AgentKey, secretHash []b
 		return nil, nil
 	}
 	token, hash := auth.NewJobToken()
-	var msg json.RawMessage
-	err = store.InTx(ctx, d.pool, func(tx pgx.Tx) error {
-		var err error
-		msg, err = store.Claim(ctx, tx, a.ID, secretHash, ids, hash, token)
-		return err
+	var c store.Claimed
+	err = store.InTx(ctx, d.pool, func(tx pgx.Tx) (err error) {
+		if c, err = store.Claim(ctx, tx, a.ID, secretHash, ids, hash, token); err != nil || c.SecretRefs == nil {
+			return err
+		}
+		return d.addSecrets(ctx, tx, &c)
 	})
-	if errors.Is(err, store.ErrNotFound) {
+	switch {
+	case errors.Is(err, store.ErrNotFound):
 		return nil, nil
+	case err == nil && c.Message == nil: // addSecrets failed the dispatch; try the next one now
+		return d.Claim(ctx, a, secretHash)
 	}
-	return msg, err
+	return c.Message, err
+}
+
+// addSecrets sets the secrets of c's message to the values its secret refs name, opened in tx;
+// they exist only in the claim's answer (R12, R13). A source that is gone or does not open fails
+// the dispatch with an issue that names it and no value, and leaves c.Message nil, so Claim moves
+// on to the agent's next dispatch (R2, R11, KTD8).
+func (d *Dispatcher) addSecrets(ctx context.Context, tx pgx.Tx, c *store.Claimed) error {
+	src, err := store.SecretSources(ctx, tx, c.ID, c.SecretRefs)
+	if err != nil {
+		return err
+	}
+	groups := map[string]map[string]string{} // opened, by lower-case name
+	values := map[string]string{}
+	for _, name := range slices.Sorted(maps.Keys(c.SecretRefs)) {
+		r := c.SecretRefs[name]
+		var problem string
+		if r.Group == "" {
+			plain, err := d.sealer.Open(secrets.RunVariablePurpose, src.Vars[r])
+			values[name] = string(plain)
+			if err != nil {
+				problem = fmt.Sprintf("the secret output %s.%s of this run cannot be found or read", r.Step, r.Name)
+			}
+		} else {
+			key := strings.ToLower(r.Group)
+			sealed, exists := src.Groups[key]
+			if _, opened := groups[key]; !opened && exists {
+				g, err := d.sealer.OpenGroup(sealed)
+				if err != nil {
+					problem = fmt.Sprintf("the secrets of variable group '%s' cannot be read with this server's master key", r.Group)
+				}
+				groups[key] = g
+			}
+			v, ok := groups[key][r.Name]
+			values[name] = v
+			switch {
+			case problem != "":
+			case !exists:
+				problem = fmt.Sprintf("variable group '%s' does not exist in the project", r.Group)
+			case !ok:
+				problem = fmt.Sprintf("variable group '%s' has no secret variable '%s'", r.Group, r.Name)
+			}
+		}
+		if problem != "" {
+			c.Message = nil
+			return store.FailClaimed(ctx, tx, c.ID, protocol.IssueSecretMissing, fmt.Sprintf("secret variable '%s': %s", name, problem))
+		}
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(c.Message, &m); err != nil {
+		return err
+	}
+	m["secrets"], _ = json.Marshal(values)
+	c.Message, err = json.Marshal(m)
+	return err
 }
 
 // Next waits up to wait for a dispatch for the agent and returns its job message, or nil when

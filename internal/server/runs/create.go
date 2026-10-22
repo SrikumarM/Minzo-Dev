@@ -184,8 +184,8 @@ func (c *Creator) Prepare(ctx context.Context, req Request) (*Prepared, error) {
 	return p, nil
 }
 
-// finish completes a compiled run: its name, the triggering refs of overridden repositories, and
-// the pipeline resource pins (KTD14). A problem here fails the compile like any diagnostic.
+// finish completes a compiled run: its name, the triggering refs of overridden repositories, the
+// pipeline resource pins (KTD14), and the check that every variable group it names exists (R9).
 func (c *Creator) finish(ctx context.Context, p *Prepared, vars map[string]string) error {
 	var l diag.List
 	at := diag.Pos{File: p.Pipeline.YAMLPath, Line: 1, Col: 1}
@@ -243,6 +243,18 @@ func (c *Creator) finish(ctx context.Context, p *Prepared, vars map[string]strin
 			}
 		}
 		p.resources[r.Alias] = e
+	}
+	// shortcut: the project is the boundary of the library, so any pipeline of a project, on any
+	// branch, may use any of its groups and secure files, and environment checks do not gate them;
+	// add a grant table when teams need to limit a group or file to some pipelines (TD-64).
+	groups, err := store.GroupVariables(ctx, c.DB, p.Pipeline.Project, p.Plan.Groups())
+	if err != nil {
+		return err
+	}
+	for _, g := range p.Plan.Groups() {
+		if _, ok := groups[strings.ToLower(g)]; !ok {
+			l.Errorf(at, "variables: project '%s' has no variable group '%s'", p.Pipeline.Project, g)
+		}
 	}
 	p.Diagnostics = append(p.Diagnostics, l.Items()...)
 	if l.HasErrors() {

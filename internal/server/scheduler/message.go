@@ -5,6 +5,7 @@ package scheduler
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,8 +16,8 @@ import (
 )
 
 // jobMessage is the stored part of the JobMessage of docs/api/agent-protocol.md (KTD7); the claim
-// adds the envelope. secrets and connections stay empty until M11 fills them, and a fork run's
-// must stay empty then (R27).
+// adds the envelope and fills secrets from the dispatch's secret refs, never for a fork run's
+// (R12, R14). connections stay empty until plugin tasks need them (M12).
 type jobMessage struct {
 	Run          messageRun        `json:"run"`
 	Job          messageJob        `json:"job"`
@@ -69,11 +70,23 @@ type repository struct {
 
 // dispatch queues d for instance in and stores its job message in the same transaction (KTD7). d
 // is inserted first, because the message's repository URLs carry its id. vars are the instance's
-// variables; hooks and d.TargetName are as for jobMessage. A fork run's dispatch carries its
-// stage's environments for the claim's fork rule (KTD10). ErrConflict as store.CreateDispatch.
+// variables; each secret marker among them moves to d.SecretRefs, so neither a secret nor its
+// marker is stored in the message (KTD5, R13). hooks and d.TargetName are as for jobMessage. A
+// fork run's dispatch carries its stage's environments for the claim's fork rule (KTD10).
+// ErrConflict as store.CreateDispatch.
 func (rc *runCtx) dispatch(ctx context.Context, in *instance, d store.NewDispatch, vars map[string]string, hooks []string) (int64, error) {
 	run := rc.run.ID
 	d.RunID, d.JobID = &run, &in.ID
+	vars = maps.Clone(vars)
+	for k, v := range vars {
+		if ref, ok := secretRefOf(v); ok {
+			if d.SecretRefs == nil {
+				d.SecretRefs = map[string]store.SecretRef{}
+			}
+			d.SecretRefs[k] = ref
+			delete(vars, k)
+		}
+	}
 	var err error
 	if d.ForkEnvironments, err = rc.forkEnvironments(ctx, in); err != nil {
 		return 0, err

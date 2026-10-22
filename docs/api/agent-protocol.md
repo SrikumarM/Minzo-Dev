@@ -1,6 +1,6 @@
 # Agent protocol (v1)
 
-> Status: `register`, `heartbeat`, `jobs/next` and `complete` are implemented in milestone M5, with the job message envelope only. The git smart-HTTP proxy is implemented in M6. Since M7 the scheduler fills the job message and `complete` stores outputs; secrets and connections in the message stay empty until M11. M8 implements the executor: the agent runs the steps, checks out through the proxy, and sends `timeline`, `logs` and `variables`, which the server stores. M9 implements the artifact endpoints (`presign`, `commit`, `resolve`). The task bundle and externals endpoints are design specification (M12).
+> Status: `register`, `heartbeat`, `jobs/next` and `complete` are implemented in milestone M5, with the job message envelope only. The git smart-HTTP proxy is implemented in M6. Since M7 the scheduler fills the job message and `complete` stores outputs. Since M11 the claim fills `secrets`, the server masks every text an agent sends before it stores it, and `secure-file` serves `SecureFileDownload@1`; `connections` stays empty until plugin tasks (M12). M8 implements the executor: the agent runs the steps, checks out through the proxy, and sends `timeline`, `logs` and `variables`, which the server stores. M9 implements the artifact endpoints (`presign`, `commit`, `resolve`). The task bundle and externals endpoints are design specification (M12).
 
 This document defines the HTTPS protocol between `ci-agent` and `ci-server`: registration, heartbeat, the long-poll job claim, the JobMessage, timeline and log upload, variables, completion, artifacts, task bundles, externals and the git proxy. The agent only makes outbound calls (ADR 0001).
 
@@ -17,6 +17,7 @@ Related: [../agents.md](../agents.md), [rest.md](rest.md), [../artifacts-and-red
 - [POST /dispatches/{id}/timeline](#post-dispatchesidtimeline)
 - [POST /dispatches/{id}/logs](#post-dispatchesidlogs)
 - [POST /dispatches/{id}/variables](#post-dispatchesidvariables)
+- [POST /dispatches/{id}/secure-file](#post-dispatchesidsecure-file)
 - [Job report answers](#job-report-answers)
 - [POST /dispatches/{id}/complete](#post-dispatchesidcomplete)
 - [Artifacts: presign and commit](#artifacts-presign-and-commit)
@@ -198,6 +199,7 @@ Rules:
 - **Match first, then claim.** The server reads up to 100 of the pool's oldest queued dispatches that are unpinned or pinned to this agent, without locks, and matches their demands. It then claims the oldest match in one transaction. That transaction locks the agent row, which must still hold the same secret and be enabled and online, so a disable, delete, re-registration or offline mark that committed during the poll wins. It picks the dispatch with `FOR UPDATE SKIP LOCKED`, so two agents or replicas never claim the same dispatch and never block each other.
 - **Wake-up.** A held poll keeps no database connection. A database trigger sends `NOTIFY ci_dispatch` with the pool id whenever a dispatch is queued. Each server replica listens on one connection and wakes every poll held on that pool, which then tries again. After that connection reconnects, the replica wakes every held poll.
 - **On claim** the server records `agent_id`, `claimed_at`, the job token hash and `timeout_at` (`now()` plus `timeoutInMinutes`).
+- **Secrets at claim.** The stored job message holds no secret. The dispatch keeps only the names of its secrets' sources (`secret_refs`): a variable of a variable group, or a secret output of a job of the same run. In the claim transaction the server opens them and sets `secrets` in the answer only. A source that is gone or does not open fails the dispatch with a `SecretMissing` issue that names it, and the poll goes on without a job. A run from a fork's dispatch gets `secrets: {}`.
 - **Client timeout.** Set the HTTP client timeout above `wait`. The agent uses `wait + 10 s`.
 
 The claim:
@@ -221,7 +223,8 @@ update dispatches d
   from next
  where d.id = next.id
 returning d.id, d.message || jsonb_build_object('protocol', 'v1', 'dispatchId', d.id, 'jobToken', $4,
-          'timeoutInMinutes', d.timeout_minutes, 'cancelTimeoutInMinutes', d.cancel_timeout_minutes);
+          'timeoutInMinutes', d.timeout_minutes, 'cancelTimeoutInMinutes', d.cancel_timeout_minutes),
+          case when d.fork_environments is null then d.secret_refs end;  -- a fork run's: none
 ```
 
 Known limits: a matching dispatch behind more than 100 queued ones this agent cannot run waits until older ones clear ([TD-38](../tech-debt.md#register)), and every new dispatch wakes every poll held on its pool ([TD-39](../tech-debt.md#register)).
@@ -287,12 +290,12 @@ A lifecycle dispatch of a VM deployment target:
 | `job.workspace` | object | The job's `workspace` options: `clean` is `outputs`, `resources` or `all` ([../yaml-reference.md](../yaml-reference.md#jobs)). Left out when the job sets none |
 | `variables` | map | Non-secret variables, merged per scope with the predefined values on top ([../variables.md](../variables.md#user-variables-and-precedence)). `$[ ]` values are already evaluated |
 | `readOnlyVariables` | string[] | Names of the variables the YAML marked `readonly: true`. `task.setvariable` refuses them. Left out when there are none |
-| `secrets` | map | Only the secrets this job references. Never logged; added to the masker at once. Empty until M11, and always empty for a run from a fork |
+| `secrets` | map | Only the secrets this job references: those of the variable groups named at its pipeline, stage or job level, and the secret outputs it maps from jobs it depends on. Set at claim, in the answer only. Never logged; added to the masker at once. Always empty for a run from a fork |
 | `repositories[]` | array | The repositories the run pinned: `self` first, then the Plan's repository resources in order. Each has `alias`, proxy `url`, pinned `sha`, `ref` and `name` (the repository path). The `url` carries the dispatch id. A run from a fork pins only `self` |
 | `pipelineResources` | string[] | The aliases of the run's pipeline resources, sorted. A download refuses an artifact whose folder would be one of them. The job message carries no artifact list: `POST /artifacts/resolve` names a step's artifacts when it runs |
 | `container` | object or null | Job container spec, for container jobs (post-v1). `null` |
 | `services` | map | Service containers by alias (post-v1). Empty |
-| `connections` | map | Resolved connection details the job's tasks use. Empty until M11, and always empty for a run from a fork |
+| `connections` | map | Resolved connection details the job's tasks use. Empty until plugin tasks (M12), and always empty for a run from a fork |
 | `steps[]` | array | Steps in order, see below |
 
 There is no `job.cycle`. The agent derives `Strategy.CycleName` from each step's `hook`: `PreIteration` for `preDeploy`, `Iteration` for `deploy`, `routeTraffic` and `postRouteTraffic`, `PostIteration` for `onFailure` and `onSuccess` ([../deployment-strategies.md](../deployment-strategies.md#5-lifecycle-hooks)).
@@ -344,7 +347,7 @@ Reports step state. The body is an array of at most 1,000 records. Each record i
 
 Response: `204 No Content`. `issues` come from `##ci[task.logissue …]` and from the agent, for example an exit code or a timeout. See [../logging-commands.md](../logging-commands.md).
 
-The agent sends a `running` record when a step starts and a `completed` record when it ends. A step whose condition is false gets one `completed` record with `Skipped` and no times. A record the agent has not sent yet is replaced by a later one of the same step, so a short step may show only its `completed` record. The agent masks secrets in names and issues, and keeps within the limits below before it sends.
+The agent sends a `running` record when a step starts and a `completed` record when it ends. A step whose condition is false gets one `completed` record with `Skipped` and no times. A record the agent has not sent yet is replaced by a later one of the same step, so a short step may show only its `completed` record. The agent masks secrets in names and issues, and keeps within the limits below before it sends. The server masks names and issues again before it stores them ([logs](#post-dispatchesidlogs)).
 
 | Field | Server rule |
 |---|---|
@@ -387,7 +390,7 @@ A dispatch stores at most 1,000,000 lines. Only lines not stored yet count towar
 
 **Line rules on the agent.** A trailing `\r` is removed. A line longer than 32 KiB is cut, with room for a secret across the cut, and the rest of it up to the next newline is dropped; after masking it is cut to 32 KiB. A `##[debug]` line is sent only when `System.Debug` is `true`. The agent sends 999,999 lines of a dispatch, then sends `[the log ends here: this job reached its limit of 1,000,000 log lines]` as the last line, adds a job warning, and drops later lines. The step runs on.
 
-**Masking.** The agent masks before sending. The server stores the text as sent; its second masking pass comes with secrets (M11, [TD-03](../tech-debt.md#register)). See [../security.md](../security.md#secret-handling-end-to-end).
+**Masking.** The agent masks before sending. The server masks every line again before it cuts and stores it, with the secrets of the run's project's variable groups, the run's secret variables and the job token the request presents. It masks the step names and issues of `timeline`, the issues and outputs of `complete`, and the text properties of an artifact `commit` the same way. A substring or another encoding of a secret is not masked ([TD-03](../tech-debt.md#register)). See [../security.md](../security.md#5-masking-pass-2-server).
 
 ## POST /dispatches/{id}/variables
 
@@ -414,7 +417,21 @@ A dispatch stores at most 1,000 variables. A body that would take it past that i
 The agent sends a secret variable once the step that set it ends, from its last attempt. It does not send one with a name or step name outside 1 to 256 characters, or a value over 64 KiB: it adds a job warning instead, so the variable cannot take the others of its post with it.
 
 - Values are stored encrypted with `CI_MASTER_KEY` in `run_variables`. They are deleted with the dispatch's logs, once its run is completed ([../configuration.md](../configuration.md#environment-variables), `CI_LOG_RETENTION_DAYS`).
-- Secret output variables are not read by later jobs yet, and the server-side scrubber that uses these values comes with secrets (M11, [TD-03](../tech-debt.md#register)).
+- A later job that maps a secret output receives it in `secrets` at its claim. The server's second masking pass masks every value stored here in the run's later reports.
+
+## POST /dispatches/{id}/secure-file
+
+Fetches a secure file for a `SecureFileDownload@1` step. It needs `Authorization` and `X-Job-Token`.
+
+```json
+{"secureFile": "release.keystore"}
+```
+
+Answer `200 OK`: `{"name": "release.keystore", "content": "<base64>"}`, with the file's name as uploaded and its bytes (at most 1 MiB).
+
+- `secureFile` is the file's name, in any letter case, or its id. A `SecureFileDownload` step of this dispatch's stored job message must name the same file in its `secureFile` input, so a runtime `$(variable)` in that input is refused ([TD-67](../tech-debt.md#register)).
+- The file must belong to the project of the dispatch's run, and the run must not be from a fork.
+- Any file the job may not have, missing or deleted ones included, is `404 not_found` with `secure file '<secureFile>' is not available to this job`, so a job cannot probe for others. A file that does not open with the server's key is `422 unprocessable` naming it. A wrong job token is `401 job_token_invalid`.
 
 ## Job report answers
 
@@ -464,6 +481,7 @@ When the server ends a dispatch itself, it sets `result: Failed` and adds one er
 | `TimedOut` | It was still running `cancelTimeoutInMinutes` after the server asked it to cancel, at `timeout_at` or for a run cancel (`the job did not stop within its cancel grace after it was asked to cancel`); or the agent reported `Canceled` after `timeout_at` and the run had no cancel request (`the job did not finish within its timeout`) |
 | `AgentDisabled` | A queued lifecycle dispatch of a VM deployment target is pinned to an agent that is disabled. It counts as a failed target |
 | `TargetRemoved` | A queued dispatch's deployment target is no longer a resource of its environment on the agent it is pinned to: the resource was removed, or the agent re-registered without that environment |
+| `SecretMissing` | At claim, a secret of the job could not be read: its variable group is gone, holds no such secret, or does not open with the server's key, or its secret output is not in the run. The issue names the variable and its source, never a value |
 | `OutputsDropped` | A warning: the outputs in `complete` were over 64 KiB or not a JSON object of strings, and were not stored |
 
 The server also ends dispatches that never ran without failing them: a queued dispatch of a canceled job, and a lost claim of a canceled run, end `Canceled` with a warning.
@@ -607,7 +625,7 @@ The reports of a job (the spool drain) end with the job token's longest life, 27
 Milestone M5 settled the heartbeat `status` values (`idle`, `busy`), a lost claim (requeued unless started; since M7 canceled when it or its run has a cancel request), `complete` (not repeatable; a second call gets `401 job_token_invalid`), the agent's behaviour on `401` (exit 3 on `unauthorized`, drop the job on `job_token_invalid`), and `register` conflicts (re-registering a name always takes the agent over; a resource name taken in an environment is `409 conflict`). See [ADR 0013](../adr/0013-agent-registration-claims-and-liveness.md).
 
 - **TBD:** the step `target` field (post-v1, with container jobs).
-- **TBD:** the shapes of `container`, `services` and `connections`. They are sent empty until M11 and post-v1.
+- **TBD:** the shapes of `container`, `services` and `connections`. They are sent empty until M12 and post-v1.
 - Settled in M7: the shape and size limit of `outputs` in `complete`, the issue codes `AgentDisabled`, `TargetRemoved` and `OutputsDropped`, the claim test for deployment targets, and the job message: a `hook` and a `name` on each step, no `job.cycle`, and checkout options passed as written.
 - **TBD:** protocol negotiation when a server and an agent differ in version (`/v2` alongside `/v1`). In v1 they ship together.
 - **TBD:** whether `/tasks` downloads also need `X-Job-Token`.

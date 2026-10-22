@@ -174,6 +174,13 @@ func TestExecutorAcceptance(t *testing.T) {
 // until the test ends. It returns the agent's name.
 func startAgent(t *testing.T, e *gitE2E) string {
 	t.Helper()
+	return startAgentWith(t, e, nil)
+}
+
+// startAgentWith is startAgent whose agent passes each claimed job message through rewrite, when
+// not nil, before the executor runs it.
+func startAgentWith(t *testing.T, e *gitE2E, rewrite func(json.RawMessage) json.RawMessage) string {
+	t.Helper()
 	const name = "e2e-linux-01"
 	var rt struct{ Token string }
 	if code := e.call("POST", "/api/regtokens", map[string]any{"name": "e2e", "allowedPools": []string{"linux-docker-builds"},
@@ -194,6 +201,9 @@ func startAgent(t *testing.T, e *gitE2E) string {
 		Caps: agent.Capabilities(name, nil), Heartbeat: time.Duration(reg.HeartbeatSeconds) * time.Second,
 		PollWait: time.Duration(reg.PollWaitSeconds) * time.Second,
 		Runner: func(ctx context.Context, ctl *executor.Control, raw json.RawMessage) (protocol.CompleteRequest, bool) {
+			if rewrite != nil {
+				raw = rewrite(raw)
+			}
 			return executor.Run(ctx, cfg, ctl, raw)
 		}}
 	actx, cancel := context.WithCancel(ctx)

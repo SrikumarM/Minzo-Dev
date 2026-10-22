@@ -20,6 +20,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/batikair/pipelines/internal/mask"
 	"github.com/batikair/pipelines/internal/protocol"
 )
 
@@ -34,6 +35,7 @@ type ReportClient interface {
 	Presign(ctx context.Context, jobToken string, r protocol.PresignRequest) (protocol.PresignResponse, error)
 	Commit(ctx context.Context, jobToken string, r protocol.CommitRequest) error
 	Resolve(ctx context.Context, jobToken string, r protocol.ResolveRequest) (protocol.ResolveResponse, error)
+	SecureFile(ctx context.Context, id int64, jobToken, ref string) (protocol.SecureFileResponse, error)
 }
 
 // errJobGone means the server answered 401 to a report: the dispatch is no longer this agent's,
@@ -59,7 +61,7 @@ type jobReporter struct {
 	c     ReportClient
 	id    int64
 	token string
-	m     *masker
+	m     *mask.Masker
 	kill  func()
 	t     reportTiming
 
@@ -98,7 +100,7 @@ type pendingRecord struct {
 
 // newJobReporter creates the spool <work>/_spool/<id>.jsonl and starts sending. Reports stop when
 // ctx ends; kill is called once when the server answers 401.
-func newJobReporter(ctx context.Context, c ReportClient, id int64, jobToken, work string, m *masker, kill func()) (*jobReporter, error) {
+func newJobReporter(ctx context.Context, c ReportClient, id int64, jobToken, work string, m *mask.Masker, kill func()) (*jobReporter, error) {
 	dir := filepath.Join(work, "_spool")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
@@ -133,13 +135,13 @@ func (r *jobReporter) poke() {
 // stepRecord queues rec for the timeline, masked and within the server's record limits. A later
 // record of the same seq replaces one not sent yet.
 func (r *jobReporter) stepRecord(rec protocol.TimelineRecord) {
-	rec.Name = reportCutRunes(r.m.mask(rec.Name), protocol.MaxNameLength)
+	rec.Name = reportCutRunes(r.m.Mask(rec.Name), protocol.MaxNameLength)
 	issues := rec.Issues[:min(len(rec.Issues), protocol.MaxRecordIssues)]
 	rec.Issues = make([]protocol.Issue, len(issues))
 	for i, is := range issues {
-		is.Code = r.m.mask(is.Code)
-		is.SourcePath = r.m.mask(is.SourcePath)
-		is.Message = reportCut(r.m.mask(is.Message), protocol.MaxIssueMessage)
+		is.Code = r.m.Mask(is.Code)
+		is.SourcePath = r.m.Mask(is.SourcePath)
+		is.Message = mask.Cut(r.m.Mask(is.Message), protocol.MaxIssueMessage)
 		rec.Issues[i] = is
 	}
 	r.mu.Lock()
@@ -362,17 +364,6 @@ type reportByteCount int
 func (c *reportByteCount) Write(p []byte) (int, error) {
 	*c += reportByteCount(len(p))
 	return len(p), nil
-}
-
-// reportCut cuts s to at most n bytes on a character boundary.
-func reportCut(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return s[:n]
 }
 
 // reportCutRunes cuts s to at most n characters.

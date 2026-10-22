@@ -42,7 +42,8 @@ ADRs: [adr/](adr/).
 | Webhook endpoint flooded | Kinds verified by a header are refused before their body is read. Bodies are capped at 25 MiB. The receiver records and returns; it never fetches or compiles inside the host's request |
 | YAML bomb | Limits: 100 files, depth 100, 20 MB, alias expansion cap, expression length cap |
 | Gate bypassed through YAML | Checks live on the environment. Required-template check. The redeploy guard is server-side |
-| Secret leaks into logs or storage | The agent masks every log line, step record and job issue before it sends them; the server's second pass comes with secrets in M11 ([TD-03](tech-debt.md#register)). Secrets are never mapped to the environment automatically. Never in the plan, timeline or audit log. Encrypted at rest |
+| Secret leaks into logs or storage | The agent masks every log line, step record and job issue before it sends them, and the server masks every text an agent sends again before it stores it ([§5](#5-masking-pass-2-server)). A secret value is never in the Plan, a stored job message, the timeline or the audit log: it is plain only in the claim's answer. Secrets are never mapped to the environment automatically. Encrypted at rest. A substring or another encoding of a secret is not masked ([TD-03](tech-debt.md#register)) |
+| Library secret used from an untrusted branch | Any pipeline of a project, on any branch, may use the project's variable groups and secure files, and environment checks do not gate them ([TD-64](tech-debt.md#register)). Keep deployment credentials in a project whose repositories only trusted people can push to. A run from a fork gets no secret value and no secure file |
 | Pipeline code acts as the agent | Steps run as the agent's service account and can read its secret and work folder, so they can act as the agent in every later job it runs, in any project. Pools and hosts are the trust boundary between projects ([Pipeline code on the agent](#pipeline-code-on-the-agent)) |
 | Privilege escalation | RBAC on every route, declared in one route table and tested for every role. Self-approval blocked. Audit log for every privileged action and every refused mutation |
 | Password guessing | argon2id hashes. Login limited per username and address, per address, and per username across all addresses, so one address cannot lock another user out. Unknown and wrong usernames get the same answer in comparable time |
@@ -71,30 +72,30 @@ ADRs: [adr/](adr/).
 
 ```mermaid
 flowchart LR
-    A[Admin enters secret<br/>variable group / connection] -->|AES-256-GCM| B[(PostgreSQL<br/>value_enc / auth_enc)]
-    B -->|only secrets the job references| C[JobMessage over TLS]
+    A[Admin enters secret<br/>variable group / connection] -->|AES-256-GCM| B[(PostgreSQL<br/>secrets / auth_enc)]
+    B -->|only secrets the job references,<br/>opened at claim| C[JobMessage over TLS]
     C --> D[Agent memory]
     D -->|explicit env: mapping only| E[Step process]
     E --> F[stdout / stderr]
     F --> G[Agent masker<br/>pass 1]
-    G --> H[Server scrubber<br/>pass 2, M11]
+    G --> H[Server masker<br/>pass 2]
     H --> I[(log_lines)]
 ```
 
 ### 1. At rest
 
-- Secret variable values (`is_secret`), connection auth and webhook secrets are encrypted with **AES-256-GCM**. Connection auth and webhook secrets are sealed since M6 (`connections.auth_enc`, `connections.webhook_secret_enc`); secret variables arrive in M11.
-- A sealed value is one version byte, a 12-byte random nonce and the GCM ciphertext. The additional data is a purpose string (`connection.auth`, `connection.webhookSecret`), so a value copied from one column into the other does not open. `auth` is sealed as the JSON of its fields.
+- Secret variables, secure files, connection auth and webhook secrets are encrypted with **AES-256-GCM**. Connection auth and webhook secrets are sealed since M6 (`connections.auth_enc`, `connections.webhook_secret_enc`). Since M11 the secret variables of a variable group are sealed together as one JSON object per group (`variable_groups.secrets`), while its plain values and the names of its secrets stay readable (`variable_groups.variables`), and each secure file is sealed whole (`secure_files.content`, at most 1 MiB, [TD-65](tech-debt.md#register)).
+- A sealed value is one version byte, a 12-byte random nonce and the GCM ciphertext. The additional data is a purpose string (`connection.auth`, `connection.webhookSecret`, `runVariable.value`, `variableGroup.secrets`, `secureFile.content`), so a value copied from one column into another does not open. `auth` is sealed as the JSON of its fields.
 - The master key comes from `CI_MASTER_KEY`: 32 bytes, base64. `ci-server serve` refuses to start without a valid key, and no error message quotes it. A KMS is a later option.
 - A credential is opened only in memory, just before a git or host call. It reaches git through the environment (`http.extraHeader` through `GIT_CONFIG_COUNT`), never through a command argument or a URL, and git's error text is scrubbed of URL user info.
 - Secrets set at runtime (`##ci[task.setvariable …;isSecret=true]`) are stored encrypted in `run_variables`.
-- The output variables an agent reports with `complete` are stored in plain text with the dispatch and are read by later jobs and conditions, so they carry no secrets. A secret output variable goes only through `POST /dispatches/{id}/variables`, into `run_variables`. M7 passes no secret output to a later job (M11) ([api/agent-protocol.md](api/agent-protocol.md#post-dispatchesidcomplete)).
+- The output variables an agent reports with `complete` are stored in plain text with the dispatch and are read by later jobs and conditions, so they carry no secrets. A secret output variable goes only through `POST /dispatches/{id}/variables`, into `run_variables`. A later job that maps it with `$[ dependencies… ]` receives it as a secret when its agent claims it ([variables.md](variables.md#output-variables), [api/agent-protocol.md](api/agent-protocol.md#post-dispatchesidcomplete)).
 
 ### 2. Delivery to the job
 
-- A JobMessage carries only the secrets its job references: variable groups linked to the pipeline, plus the connections its steps use. A connection that reports status or polls is never one of them ([git-hosts.md](git-hosts.md#71-tokens)): the scheduler checks the step inputs again when it starts the job, and fails the job when one names such a connection. A job of a run from a fork carries none ([Pull requests from forks](#pull-requests-from-forks)).
-- Secrets are never written to the plan, the timeline or the audit log.
-- Secure files (`SecureFileDownload@1`) go to the agent temp folder and are deleted at job end.
+- A JobMessage carries only the secrets its job references: the secret variables of the variable groups named at its pipeline, stage or job level, and the secret outputs it maps from the jobs it depends on. The server opens them when an agent claims the job and puts them in the claim's answer only; the Plan and the stored job message hold names, never values. A group or output that is gone, or a sealed value that does not open, fails the job with an issue that names it and quotes no value. Connections reach steps with plugin tasks (M12). A connection that reports status or polls is never one of them ([git-hosts.md](git-hosts.md#71-tokens)): the scheduler checks the step inputs again when it starts the job, and fails the job when one names such a connection. A job of a run from a fork carries none ([Pull requests from forks](#pull-requests-from-forks)).
+- Secrets are never written to the plan, the stored job message, the timeline or the audit log.
+- A secure file reaches a job only through a `SecureFileDownload@1` step of that job that names it, fetched with the job token, and never in a run from a fork. It goes to the agent's temp folder, readable by the agent's user only, and is deleted at job end ([tasks/SecureFileDownload.md](tasks/SecureFileDownload.md)).
 
 ### 3. Into the step
 
@@ -130,9 +131,14 @@ $ echo -n "$REGISTRY_TOKEN" | base64      # czNjcjN0LVZhbHVl
 ***
 ```
 
-### 5. Masking, pass 2: server (M11)
+### 5. Masking, pass 2: server
 
-From M11, before every `log_lines` insert, the server runs the same masker with the project's secrets plus the run's secret `run_variables`. If an agent misses a value (for example an old agent version), it is still scrubbed before storage. Until then the server stores log lines as the agent sent them ([TD-03](tech-debt.md#register)).
+Before the server stores any text an agent sent, it masks it again with the agent's rule (§4): log lines, step names and issues in timeline records, the issues and plain output values of `complete`, and the text properties of a committed artifact. The masker holds every secret value of the variable groups of the run's project, every secret variable of the run (`run_variables`), and the job token the request presents. If an agent misses a value, for example an agent older than M11, it is still masked before storage.
+
+- The masker is built for each request from one query, so a group edited during a run is masked from the next request on any server replica.
+- Masking runs before a long line is cut to 32 KiB, so a cut never shows part of a secret.
+- A sealed value that does not open is logged without its bytes and skipped; the report is still stored.
+- A substring or another encoding of a secret, or the content of a secure file that a step prints, is not masked ([TD-03](tech-debt.md#register)).
 
 ## Pipeline code on the agent
 
@@ -150,7 +156,7 @@ Because checkout ignores the host's git configuration, on Windows `core.autocrlf
 A pull request from a fork runs code that a person outside the repository wrote. A self-hosted agent that runs it can reach the internal network, so the server never runs it unreviewed. Since M7 a run from a fork (`pullRequest.isFork`) follows these rules:
 
 1. **A person authorizes it.** The run waits in `queued` with `waitingReason: fork`, and no dispatch exists for it. A user with `runs.queue` in its project authorizes it with `POST /api/runs/{id}/authorize`, which is audited as `run.authorize` ([api/rest.md](api/rest.md#post-apirunsidauthorize)). Only then does the scheduler start it. A run canceled before that completes `Canceled` without running anything.
-2. **No secrets or connections.** Its jobs receive no secrets, secure files or service connections, and the run pins no repository resource. In M7 no job receives secrets or connections yet; when M11 adds them, fork runs still get none.
+2. **No secrets or connections.** Its jobs receive no secrets, secure files or service connections, and the run pins no repository resource. A variable group's plain values still reach its jobs, but no secret value does: a `$(name)` of a withheld secret stays as written, and `SecureFileDownload@1` fails.
 3. **Environments only through their checks.** Since M10 an authorized fork run deploys, with its own artifacts, to any environment whose checks pass, including an environment with no checks. Give every environment that must not take fork code a `branch_control` check: a pull request run's branch is `refs/pull/<n>/head`, which no `refs/heads/…` entry matches. The claim keeps a fork run's work off other environments' agents: a fork run's dispatch is offered only to an agent that is a resource of no environment other than those its stage deploys to, so a plain job runs only on agents that are in no environment. The rule is checked in the claim statement itself, so an agent that joins an environment while the dispatch waits cannot take it. A fork run's job fails when it starts if its pool has agents but none the rule allows, with the message `pool '<name>' has no agent a run from a fork may use: …`. A queued fork dispatch pinned to a VM target whose agent is now also in another environment fails with `TargetRemoved` at the watchdog's next pass, after other targets of its batch may have run ([TD-62](tech-debt.md#register)).
 4. **No say over other checks.** A fork run that no user authorized, whether it still waits, was canceled before authorization or failed to compile, owns its commit's status only when nothing else on that commit has a result. An unreviewed fork therefore cannot hold back or fail another pull request's check on a shared head commit ([git-hosts.md](git-hosts.md#53-one-status-when-several-runs-share-a-commit)).
 5. **No neutral pass.** A fork's `pr` path filters come from its own head commit, so the fork could write filters that exclude its diff. A fork therefore never gets a neutral pass: when its filters exclude it, it still gets a run that waits for authorization ([git-hosts.md](git-hosts.md#52-when-statuses-are-posted)).
@@ -267,6 +273,11 @@ limits stop the compile as soon as they are passed, so an oversized pipeline is 
 - [ ] API tokens with a short expiry. Review `last_used_at` and delete stale tokens. After a suspected compromise, change the password and revoke the user's tokens: a password change by the user keeps them.
 - [ ] Release Managers separate from the people who write the pipelines, where the team is large enough.
 
+**Library**
+
+- [ ] Deployment credentials (variable groups and secure files) in a project whose repositories only trusted people can push to: any pipeline of the project, on any branch, can use them, and environment checks do not gate them ([TD-64](tech-debt.md#register)).
+- [ ] Few people with `secrets.manage`: an Admin can replace a secret, though no route shows one.
+
 **Environments**
 
 - [ ] `production` has `branch_control`, `required_template`, `approval` and `exclusive_lock`, in that order.
@@ -299,7 +310,7 @@ limits stop the compile as soon as they are passed, so an oversized pipeline is 
 
 **Monitoring**
 
-- [ ] Alert on `access.denied`, `auth.login_failed` bursts, `auth.rate_limited`, `auth.bootstrap_admin`, `regtoken.create`, `environment.checks.update`, `agent.register` and `agent.reregister` in the audit log.
+- [ ] Alert on `access.denied`, `auth.login_failed` bursts, `auth.rate_limited`, `auth.bootstrap_admin`, `regtoken.create`, `environment.checks.update`, `variablegroup.update`, `securefile.upload`, `agent.register` and `agent.reregister` in the audit log.
 
 ## Reporting a vulnerability
 
@@ -322,4 +333,4 @@ Report suspected vulnerabilities privately. Do **not** open a public issue.
 - Settled in M8: steps run as the agent's service account ([Pipeline code on the agent](#pipeline-code-on-the-agent)); the agent masks every non-empty secret value, with no minimum length.
 - Settled in M9: presigned URLs live 15 minutes; who may read an artifact ([Artifacts](#artifacts)).
 - Settled in M10: a fork run deploys through the environment checks, and the claim enforces the fork rule (TD-53 resolved).
-- Tracked in [tech-debt.md](tech-debt.md): TD-03 (masking gaps for partial or transformed secrets; the server's second pass, M11), TD-55 (a process that leaves its process group escapes the kill on Linux), TD-07 (master key from an environment variable, no KMS or rotation), TD-05 (bundled node24 past end-of-life), TD-57 (no cross-project artifact grant), TD-59 (no requester for trigger-started runs), TD-62 (a fork deployment to a shared VM fails late).
+- Tracked in [tech-debt.md](tech-debt.md): TD-03 (masking gaps for partial or transformed secrets and secure file content), TD-64 (the project is the boundary of the library), TD-55 (a process that leaves its process group escapes the kill on Linux), TD-07 (master key from an environment variable, no KMS or rotation), TD-05 (bundled node24 past end-of-life), TD-57 (no cross-project artifact grant), TD-59 (no requester for trigger-started runs), TD-62 (a fork deployment to a shared VM fails late).

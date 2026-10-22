@@ -25,6 +25,7 @@ func init() {
 	taskRunners["PythonRun@1"] = runPythonRun
 	taskRunners["ArtifactPublish@1"] = runArtifactPublish
 	taskRunners["ArtifactDownload@1"] = runArtifactDownload
+	taskRunners["SecureFileDownload@1"] = runSecureFileDownload
 }
 
 func runCommandLine(_ context.Context, s *stepRun) (string, error) {
@@ -229,7 +230,7 @@ func runScript(s *stepRun, argv []string, dir string, env []string, cmdLine stri
 			s.onLine(line, cut)
 			if text, ok := strings.CutPrefix(line, "WARNING: "); ok {
 				s.mu.Lock()
-				s.fx.issues = append(s.fx.issues, protocol.Issue{Type: protocol.IssueWarning, Message: s.m.mask(text)})
+				s.fx.issues = append(s.fx.issues, protocol.Issue{Type: protocol.IssueWarning, Message: s.m.Mask(text)})
 				s.mu.Unlock()
 			}
 		}

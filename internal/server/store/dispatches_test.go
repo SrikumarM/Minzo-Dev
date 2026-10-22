@@ -383,8 +383,8 @@ func claim(t *testing.T, pool *pgxpool.Pool, agent int64, secret string, ids ...
 	var msg json.RawMessage
 	err := store.InTx(ctx, pool, func(tx pgx.Tx) error {
 		token, h := auth.NewJobToken()
-		var err error
-		msg, err = store.Claim(ctx, tx, agent, auth.Hash(secret), ids, h, token)
+		c, err := store.Claim(ctx, tx, agent, auth.Hash(secret), ids, h, token)
+		msg = c.Message
 		return err
 	})
 	if errors.Is(err, store.ErrNotFound) {

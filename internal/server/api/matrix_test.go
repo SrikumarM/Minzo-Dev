@@ -95,6 +95,17 @@ func (f *fixtures) connection(name string) store.Connection {
 	return c
 }
 
+// group creates an empty variable group of project matrix and returns its id.
+func (f *fixtures) group() int64 {
+	f.agent() // creates project matrix
+	g, err := store.CreateVariableGroup(ctx, f.e.pool, store.VariableGroup{Project: "matrix", Name: "g" + f.next(),
+		Variables: map[string]store.GroupVariable{}})
+	if err != nil {
+		f.e.t.Fatal(err)
+	}
+	return g.ID
+}
+
 // app returns pipeline app of project matrix, on team/app of connection repos, created once.
 func (f *fixtures) app() store.Pipeline {
 	if f.pipeline.ID == 0 {
@@ -228,6 +239,30 @@ func matrixRows() []matrixRow {
 		}},
 		{"DELETE", "/api/connections/{id}", "ynnnnh", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/connections/" + itoa(f.connection("c"+f.next()).ID), nil
+		}},
+		{"GET", "/api/variable-groups", "yyyyny", static("/api/variable-groups", nil)},
+		{"POST", "/api/variable-groups", "ynnnnh", func(f *fixtures, _ store.User) (string, any) {
+			f.agent() // creates project matrix
+			return "/api/variable-groups", map[string]any{"project": "matrix", "name": "g" + f.next(), "variables": map[string]any{}}
+		}},
+		{"PATCH", "/api/variable-groups/{id}", "ynnnnh", func(f *fixtures, _ store.User) (string, any) {
+			return "/api/variable-groups/" + itoa(f.group()), map[string]any{"variables": map[string]any{}}
+		}},
+		{"DELETE", "/api/variable-groups/{id}", "ynnnnh", func(f *fixtures, _ store.User) (string, any) {
+			return "/api/variable-groups/" + itoa(f.group()), nil
+		}},
+		{"GET", "/api/secure-files", "yyyyny", static("/api/secure-files", nil)},
+		{"POST", "/api/secure-files", "ynnnnh", func(f *fixtures, _ store.User) (string, any) {
+			f.agent() // creates project matrix
+			return "/api/secure-files", newForm("matrix", "f"+f.next(), []byte("x"))
+		}},
+		{"DELETE", "/api/secure-files/{id}", "ynnnnh", func(f *fixtures, _ store.User) (string, any) {
+			f.agent()
+			sf, err := store.CreateSecureFile(ctx, f.e.pool, store.SecureFile{Project: "matrix", Name: "f" + f.next(), Content: []byte{1}}, f.target.ID)
+			if err != nil {
+				f.e.t.Fatal(err)
+			}
+			return "/api/secure-files/" + itoa(sf.ID), nil
 		}},
 		{"GET", "/api/projects/{p}/pipelines", "yyyynn", func(f *fixtures, _ store.User) (string, any) {
 			f.app()

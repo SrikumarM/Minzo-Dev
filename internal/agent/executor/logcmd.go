@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/batikair/pipelines/internal/mask"
 	"github.com/batikair/pipelines/internal/protocol"
 )
 
@@ -220,16 +221,16 @@ var logCmdUnescaper = strings.NewReplacer("%3B", ";", "%3b", ";", "%0D", "\r", "
 // false. cut says the line splitter cut the line. It returns the masked line cut for the log,
 // whether to log it (a ##[debug] line is kept only when debug is set), and the command for the
 // executor to apply.
-func processLogLine(line string, cut bool, m *masker, debug bool) (text string, keep bool, c logCmd) {
+func processLogLine(line string, cut bool, m *mask.Masker, debug bool) (text string, keep bool, c logCmd) {
 	c = parseLogCmd(line)
 	if c.Name == "task.setsecret" || c.IsSecret {
-		m.add(c.Message, c.escaped)
+		m.Add(c.Message, c.escaped)
 	}
 	if c.Kind == logCmdOK && c.Name == "task.logissue" {
-		c.Issue.Message, c.Issue.SourcePath, c.Issue.Code = m.mask(c.Issue.Message), m.mask(c.Issue.SourcePath), m.mask(c.Issue.Code)
+		c.Issue.Message, c.Issue.SourcePath, c.Issue.Code = m.Mask(c.Issue.Message), m.Mask(c.Issue.SourcePath), m.Mask(c.Issue.Code)
 	}
 	if c.Format && c.Kind == logCmdOK && c.Name == "debug" && !debug {
 		return "", false, c
 	}
-	return m.maskLogLine(line, cut), true, c
+	return m.MaskLine(line, cut), true, c
 }

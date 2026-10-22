@@ -7,7 +7,8 @@
 > records and `GET /api/dispatches/{id}/logs` in M8; `POST /api/runs/{id}/redeploy`, the run
 > `artifacts` and the real `isRedeploy` and `redeployOfRunId` values in M9; the approvals and
 > environment checks routes, the `approval` and `lock` waiting reasons and the job instance
-> `issues` in the timeline in M10. The other routes are design specification (M11 and later).
+> `issues` in the timeline in M10; the variable group and secure file routes in M11. The other
+> routes are design specification (M12 and later).
 
 This is the JSON API that the web UI and automation scripts use. It lists every endpoint with its required permission and example requests and responses. The agent API is separate: see [agent-protocol.md](agent-protocol.md).
 
@@ -589,7 +590,7 @@ The new run gets its own `number` and its own `buildNumber`, from the stored `na
 
 ### GET /api/dispatches/{id}/logs
 
-Permission: `*.read` in the project of the dispatch's run. Stored log lines of one dispatch, as its agent masked them, in step and line order. A dispatch that does not exist, has no run, or is in a project the caller cannot read is `404 not_found`. The server does not mask the lines again yet; that second pass comes with secrets (M11, [TD-03](../tech-debt.md#register)).
+Permission: `*.read` in the project of the dispatch's run. Stored log lines of one dispatch, as its agent masked them and the server masked them again before storing them, in step and line order. A dispatch that does not exist, has no run, or is in a project the caller cannot read is `404 not_found`. A substring or another encoding of a secret is not masked ([TD-03](../tech-debt.md#register)).
 
 Paginated as in [Pagination](#pagination), with other limits: `limit` defaults to 1,000 and a value above 5,000 is treated as 5,000. A `limit` that is not a whole number from 1, or a cursor the server did not issue, is `400 bad_request`. `nextCursor` is set when the page is full, so the last page can be followed by an empty one. Lines a running dispatch stores later appear after the cursor, so a client can poll with its last cursor.
 
@@ -1086,9 +1087,17 @@ The `auth` token needs the scopes for the connection's mode: read for git, pull 
 
 ### /api/variable-groups
 
-Permission: `*.read` to list, `secrets.manage` to write.
+Permission: `*.read` to list, `secrets.manage` in the group's project to write. A group belongs to one project; a caller who cannot read that project gets `404 not_found` for it. Any pipeline of the project may use it ([../variables.md](../variables.md#variable-groups)).
+
+| Route | Does |
+|---|---|
+| `GET /api/variable-groups` | Lists the groups, in id order. A caller with a global role sees every group; otherwise those of the projects where they hold a role. Paginated |
+| `POST /api/variable-groups` | Creates a group. Response `201 Created` with the group |
+| `PATCH /api/variable-groups/{id}` | Replaces the group's `variables`. Response `200 OK` with the group |
+| `DELETE /api/variable-groups/{id}` | Deletes a group, even one that pipelines name. Response `204 No Content` |
 
 ```json
+POST /api/variable-groups
 {
   "project": "platform",
   "name": "docker-api-secrets",
@@ -1099,11 +1108,31 @@ Permission: `*.read` to list, `secrets.manage` to write.
 }
 ```
 
-In responses, secret variables appear as `{"isSecret": true}` with no value.
+```json
+{"id": 4, "project": "platform", "name": "docker-api-secrets", "createdAt": "2026-10-22T08:30:00Z",
+ "variables": {"REGISTRY_TOKEN": {"isSecret": true}, "REGISTRY_HOST": {"value": "registry.internal", "isSecret": false}}}
+```
+
+- A secret variable appears in every response as `{"isSecret": true}` with no value. No route returns a secret value.
+- `name` is 1 to 100 characters, unique in the project in any letter case (`409 conflict`), and cannot change. Variable names must not be empty and must differ in more than letter case (`422 unprocessable`).
+- `PATCH` takes `{"variables": {…}}` and replaces the whole map. A secret sent as `{"isSecret": true}` without a value keeps its stored value; a new secret without a value is `422 unprocessable`, and nothing changes.
+- Writes are audited as `variablegroup.create`, `variablegroup.update` and `variablegroup.delete`, with the variable names, plain values, and `***` for each secret.
+- There is no route that reads one group and no `?project=` filter: each list item carries every field and its project.
 
 ### /api/secure-files
 
-Permission: `*.read` to list, `secrets.manage` to upload or delete. Upload is `multipart/form-data` with the file and a `name`. Responses hold metadata only (id, name, size, uploaded at). Agents fetch secure files through `SecureFileDownload@1`.
+Permission: `*.read` to list, `secrets.manage` in the file's project to upload or delete. A caller who cannot read the project gets `404 not_found` for its files.
+
+| Route | Does |
+|---|---|
+| `GET /api/secure-files` | Lists file metadata, in id order: `id`, `project`, `name`, `size`, `uploadedBy`, `uploadedAt`. Paginated |
+| `POST /api/secure-files` | Uploads a file as `multipart/form-data` with the fields `project`, `name` and `file`. Response `201 Created` with its metadata |
+| `DELETE /api/secure-files/{id}` | Deletes a file. Response `204 No Content` |
+
+- A file is at most 1 MiB (`413 too_large`, [TD-65](../tech-debt.md#register)). A request without the three fields, or not `multipart/form-data`, is `400 bad_request`.
+- `name` is unique in the project in any letter case (`409 conflict`). It must be a valid file name on Linux and Windows, as an artifact name must ([../artifacts-and-redeploy.md](../artifacts-and-redeploy.md)), because the agent writes the file under it: `../x` or `a/b` is `422 unprocessable`.
+- No route returns a file's content to a user. Agents fetch a file through `SecureFileDownload@1` ([agent-protocol.md](agent-protocol.md#post-dispatchesidsecure-file)).
+- Uploads and deletes are audited as `securefile.upload` and `securefile.delete` with the project, name and size, never the content.
 
 ### /api/tasks
 
@@ -1223,10 +1252,11 @@ A delivery id seen on that connection in the last 10 minutes, on any replica, is
 
 - `{p}` is the project name.
 - **TBD:** the SSE event names (proposed above) and resume behaviour.
-- **TBD:** CRUD shapes for variable groups (pipeline linking), secure files and tasks.
+- **TBD:** CRUD shapes for tasks.
 - **TBD:** the identifier `ms-git-repos` itself (O2).
 - **TBD:** the endpoints and fields the web UI needs (A1–A13), listed in [../web-ui.md](../web-ui.md#16-api-additions-this-ui-needs).
 - **TBD:** editing a pipeline after creation, `statusName` and pipeline-settings variables included. It needs the pipeline edit endpoint (A6, proposed `PATCH /api/projects/{p}/pipelines/{id}`), which also returns `409 conflict` on a duplicate `statusName`.
+- Settled in M11: the variable group and secure file routes. A group or file belongs to one project and needs no pipeline linking ([TD-64](../tech-debt.md#register)).
 - Settled in M6: the connection routes and `auth` per kind, `pollState` as a summary over the connection's repositories, the webhook headers, delivery ids and answers (`202` for a repeated delivery), `branch` as `main` or `refs/heads/main`, and `statusName` as 1 to 100 characters of any kind (the hosts limit the check name: [../git-hosts.md](../git-hosts.md#6-status-states-and-apis-per-host)).
 - Settled in M7: the status values of runs, stages, job instances and dispatches ([Status values](#status-values)); the timeline shape, with step records left to M8; `gitStatus.state` as one platform-wide set that each host maps to its own names; `gitStatus` listing only the statuses the run owns, so a run that does not own its commit's status shows none; the shape of `statusState`; the cancel, authorize and stage start routes and their `409` cases.
 - Settled in M8: the step records in the timeline; the logs route's query parameters, only `limit` and `cursor`, with no filter by step or start line.

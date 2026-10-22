@@ -3,6 +3,7 @@
 package api
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/hex"
@@ -13,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/batikair/pipelines/internal/mask"
 	"github.com/batikair/pipelines/internal/pipeline/plan"
 	"github.com/batikair/pipelines/internal/protocol"
 	"github.com/batikair/pipelines/internal/server/objects"
@@ -139,6 +141,18 @@ func (s *Server) commitArtifact(c *agentCall) error {
 	if err := checkProperties(req.Properties); err != nil {
 		return err
 	}
+	// A step builds properties from expanded macros, which the agent does not mask (R20).
+	if len(req.Properties) > 0 && string(req.Properties) != "null" {
+		m, err := s.masker(c, k.Dispatch)
+		if err != nil {
+			return err
+		}
+		d := json.NewDecoder(bytes.NewReader(req.Properties))
+		d.UseNumber()
+		var props any
+		d.Decode(&props) // checkProperties read it as an object
+		req.Properties, _ = json.Marshal(maskJSON(m, props))
+	}
 	st, err := s.objectStore()
 	if err != nil {
 		return err
@@ -186,6 +200,30 @@ func prunedErr(a store.Artifact, runID int64) error {
 
 // checkProperties accepts nothing, or a JSON object of at most protocol.MaxArtifactProperties bytes
 // whose keys start with user- (R8, R50).
+// maskJSON masks every string, key and number in v, at any depth; a number that held a secret
+// becomes a string (R20).
+func maskJSON(m *mask.Masker, v any) any {
+	switch v := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for k, x := range v {
+			out[m.Mask(k)] = maskJSON(m, x)
+		}
+		return out
+	case []any:
+		for i, x := range v {
+			v[i] = maskJSON(m, x)
+		}
+	case string:
+		return m.Mask(v)
+	case json.Number:
+		if s := m.Mask(v.String()); s != v.String() {
+			return s
+		}
+	}
+	return v
+}
+
 func checkProperties(raw json.RawMessage) error {
 	if len(raw) == 0 || string(raw) == "null" {
 		return nil

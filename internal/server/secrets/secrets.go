@@ -7,7 +7,16 @@ package secrets
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"encoding/json"
 	"errors"
+)
+
+// The sealing purposes of library secrets and run variables (ADR 0019). The connection purposes
+// live in gitprovider (ADR 0014).
+const (
+	RunVariablePurpose   = "runVariable.value"
+	VariableGroupPurpose = "variableGroup.secrets"
+	SecureFilePurpose    = "secureFile.content"
 )
 
 // version is the first byte of a sealed value. A random 12-byte nonce and the GCM ciphertext
@@ -52,4 +61,18 @@ func (s *Sealer) Open(purpose string, sealed []byte) ([]byte, error) {
 		return nil, errors.New("secrets: the sealed value does not open with this key and purpose")
 	}
 	return plain, nil
+}
+
+// OpenGroup returns the secret values sealed in a variable group's secrets, none when sealed is
+// nil.
+func (s *Sealer) OpenGroup(sealed []byte) (map[string]string, error) {
+	out := map[string]string{}
+	if sealed == nil {
+		return out, nil
+	}
+	plain, err := s.Open(VariableGroupPurpose, sealed)
+	if err != nil {
+		return nil, err
+	}
+	return out, json.Unmarshal(plain, &out)
 }

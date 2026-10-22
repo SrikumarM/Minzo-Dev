@@ -109,7 +109,7 @@ func (s *Scheduler) reconcile(ctx context.Context, id int64) error {
 		if perr != nil && run.Status != "queued" {
 			return perr
 		}
-		vars, err := runVarsOf(ctx, tx, run, s.o.PublicURL)
+		vars, err := runVarsOf(ctx, tx, run, p, s.o.PublicURL)
 		if err != nil {
 			return err
 		}
@@ -208,6 +208,21 @@ func load(ctx context.Context, tx pgx.Tx, now time.Time, run store.Run, p *plan.
 	}
 	if s.dispatches, err = store.DispatchesOfRun(ctx, tx, run.ID); err != nil {
 		return nil, err
+	}
+	// A secret output joins its dispatch's outputs as a marker, so a dependent job can map it (KTD7).
+	outs, err := store.SecretOutputs(ctx, tx, run.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, o := range outs {
+		for i := range s.dispatches {
+			if d := &s.dispatches[i]; d.ID == o.Dispatch {
+				if d.Outputs == nil {
+					d.Outputs = map[string]string{}
+				}
+				d.Outputs[o.Step+"."+o.Name] = outputMarker(o)
+			}
+		}
 	}
 	return s, s.check()
 }

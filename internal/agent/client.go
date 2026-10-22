@@ -184,6 +184,14 @@ func (c *Client) jobPost(ctx context.Context, id int64, route, jobToken string, 
 	return err
 }
 
+// SecureFile fetches the secure file ref, which a SecureFileDownload@1 step of dispatch id names.
+func (c *Client) SecureFile(ctx context.Context, id int64, jobToken, ref string) (protocol.SecureFileResponse, error) {
+	var out protocol.SecureFileResponse
+	_, err := c.do(ctx, "POST", "/dispatches/"+strconv.FormatInt(id, 10)+"/secure-file", requestTimeout,
+		map[string]string{protocol.JobTokenHeader: jobToken}, protocol.SecureFileRequest{SecureFile: ref}, &out)
+	return out, err
+}
+
 // Presign asks for a presigned URL of an artifact of the dispatch in r.
 func (c *Client) Presign(ctx context.Context, jobToken string, r protocol.PresignRequest) (protocol.PresignResponse, error) {
 	var out protocol.PresignResponse

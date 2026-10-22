@@ -334,12 +334,46 @@ included.
 
 ### M11: Secrets, library, secure files
 
-1. AES-GCM envelope.
-2. Variable groups and secure files.
-3. Server-side scrub; job-scoped secret delivery.
+Done. What shipped:
+
+1. The envelope is the existing `CI_MASTER_KEY` sealer (AES-256-GCM, a version byte and a purpose
+   as additional data), with the purposes `variableGroup.secrets` and `secureFile.content`
+   ([ADR 0019](adr/0019-secrets-variable-groups-and-secure-files.md)). Key rotation stays
+   [TD-07](tech-debt.md#register).
+2. `0008_library.sql` and the library routes `/api/variable-groups` and `/api/secure-files`, at
+   `*.read` and `secrets.manage` in the row's project, audited without values
+   ([api/rest.md](api/rest.md#apivariable-groups)). A group keeps its plain values readable and
+   its secrets in one sealed blob; a secure file is sealed in PostgreSQL, at most 1 MiB
+   ([TD-65](tech-debt.md#register)). Any pipeline of the project may use them
+   ([TD-64](tech-debt.md#register)).
+3. `- group: <name>` in a list-form `variables` block: run creation refuses a missing group, the
+   scheduler merges plain values and keeps only the names of secrets
+   (`dispatches.secret_refs`), and the claim opens them into the job message it answers with.
+   A job gets the secrets of the groups in its scope and the secret outputs it maps; a run from a
+   fork gets none ([variables.md](variables.md#variable-groups)).
+4. Server-side masking of every text an agent sends before it is stored, with the masker moved to
+   `internal/mask` and shared with the agent ([security.md](security.md#5-masking-pass-2-server);
+   the server side of [TD-03](tech-debt.md#register) resolved).
+5. `SecureFileDownload@1` on the agent, through `POST /dispatches/{id}/secure-file`
+   ([tasks/SecureFileDownload.md](tasks/SecureFileDownload.md); runtime `secureFile`,
+   `retryCount` and `socketTimeout` are [TD-67](tech-debt.md#register)). Pipeline-settings
+   variables cannot be secret ([TD-66](tech-debt.md#register)).
+6. Deferred: resolved connections in the job message and `CI_SECRET_<NAME>` for plugin tasks
+   (M12), and the Library page of the web UI (M14).
 
 **Accept when:** end-to-end, a search for the secret value in `log_lines`, the Plan and the
 timeline returns 0 rows. Reference: [security.md](security.md).
+
+How it is met: `TestSecretsAcceptance` (`internal/server/cli/secrets_e2e_test.go`) runs `serve`
+and an agent whose claimed messages are rewritten so the executor treats the group's secret as a
+plain variable and masks none of it, as an agent older than M11 would. An Admin creates group
+`docker-api-secrets` and uploads `release.keystore` through the API. Job `A` maps the secret
+through `env`, prints it plainly and in base64, sets it as a secret output and downloads the
+secure file; job `B` maps that output and prints it. The run succeeds, the stored lines show
+`***`, and a search for the value and its base64 form in `log_lines`, `runs.plan`, the
+dispatches' messages, issues, outputs and secret refs, the timeline, job issues, artifact
+properties, the audit log and the groups' `variables` returns 0 rows. Store, API, scheduler,
+dispatcher and executor tests cover the other rules against the `pipelines-testdb` container.
 
 ### M12: Tier 1 task catalogue
 

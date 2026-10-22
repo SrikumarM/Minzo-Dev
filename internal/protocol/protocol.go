@@ -72,12 +72,13 @@ const (
 	IssueAgentDisabled  = "AgentDisabled"  // the agent a queued deployment target is pinned to is disabled
 	IssueTargetRemoved  = "TargetRemoved"  // a queued dispatch's target is no longer a resource of its agent
 	IssueOutputsDropped = "OutputsDropped" // complete's outputs were not stored (a warning)
+	IssueSecretMissing  = "SecretMissing"  // the claim could not read a secret of the job (R2, R11)
 )
 
 // ServerIssueCodes are the issue codes only the server sets; complete clears them from an agent's
 // issues, so a job cannot claim, for example, AgentDisabled to skip its own on.failure hook.
 // OutputsDropped is not one: the agent sets it when it drops outputs itself, and nothing acts on it.
-var ServerIssueCodes = []string{IssueAgentLost, IssueTimedOut, IssueAgentDisabled, IssueTargetRemoved}
+var ServerIssueCodes = []string{IssueAgentLost, IssueTimedOut, IssueAgentDisabled, IssueTargetRemoved, IssueSecretMissing}
 
 // RegisterRequest is the body of POST /register.
 type RegisterRequest struct {
@@ -297,6 +298,18 @@ type ResolveResponse struct {
 	RunID       int64              `json:"runId"`
 	BuildNumber string             `json:"buildNumber"`
 	Artifacts   []ResolvedArtifact `json:"artifacts"`
+}
+
+// SecureFileRequest is the body of POST /dispatches/{id}/secure-file: the secureFile input of a
+// SecureFileDownload@1 step of the job, a secure file's name or id.
+type SecureFileRequest struct {
+	SecureFile string `json:"secureFile"`
+}
+
+// SecureFileResponse is the answer: the file's name and content, base64 in JSON (at most 1 MiB).
+type SecureFileResponse struct {
+	Name    string `json:"name"`
+	Content []byte `json:"content"`
 }
 
 // ResolvedArtifact is one artifact of a resolved run.

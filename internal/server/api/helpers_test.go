@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -116,6 +117,13 @@ func (e *env) do(r req) resp {
 	case nil:
 	case string:
 		body = strings.NewReader(b)
+	case form:
+		body = strings.NewReader(b.data)
+		r.headers = maps.Clone(r.headers)
+		if r.headers == nil {
+			r.headers = map[string]string{}
+		}
+		r.headers["Content-Type"] = b.contentType
 	default:
 		j, _ := json.Marshal(b)
 		body = bytes.NewReader(j)

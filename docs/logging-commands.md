@@ -434,7 +434,7 @@ TBD: nested groups (M14).
 - **Secrets are masked immediately.** `isSecret=true` and `task.setsecret` take effect at once:
   the agent parses the command before it masks the line, so even the line that carries the value
   shows `***`, whether the value is printed decoded or escaped. The server masks logs a second
-  time before storing them from M11 ([TD-03](tech-debt.md#register)).
+  time before storing them ([security.md](security.md#5-masking-pass-2-server)).
 - **Payloads are masked.** The whole command line is masked before it is logged, and the
   message, `sourcepath` and `code` of `task.logissue` are masked before they reach the timeline,
   and output variables are masked before they are sent with the job's result.

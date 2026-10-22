@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/batikair/pipelines/internal/protocol"
+	"github.com/jackc/pgx/v5"
 )
 
 // RunVariable is a sealed secret variable a step of a dispatch set.
@@ -16,6 +17,20 @@ type RunVariable struct {
 	Name     string
 	IsOutput bool
 	Sealed   []byte
+}
+
+// SecretOutputs returns the dispatch, step name and lower-case name of each secret output
+// variable of run, never its value (KTD7).
+func SecretOutputs(ctx context.Context, db DB, run int64) ([]SecretRef, error) {
+	rows, err := db.Query(ctx, `SELECT dispatch_id, step_name, name FROM run_variables WHERE run_id = $1 AND is_output
+		ORDER BY dispatch_id, step_name, name`, run)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (SecretRef, error) {
+		var s SecretRef
+		return s, r.Scan(&s.Dispatch, &s.Step, &s.Name)
+	})
 }
 
 // SetRunVariables stores vars of a dispatch in one statement behind the job gate, with run_id

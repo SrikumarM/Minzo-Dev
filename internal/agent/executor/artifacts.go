@@ -138,7 +138,7 @@ func (s *stepRun) try(ctx context.Context, what string, call func(context.Contex
 // presign asks the server for a URL and masks it for the rest of the job.
 func (s *stepRun) presign(ctx context.Context, r protocol.PresignRequest) (protocol.PresignResponse, error) {
 	p, err := s.j.cfg.Client.Presign(ctx, s.jobToken, r)
-	s.m.add(p.URL)
+	s.m.Add(p.URL)
 	return p, err
 }
 

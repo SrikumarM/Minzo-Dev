@@ -4,8 +4,11 @@ package api
 
 import (
 	"bytes"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -132,7 +135,7 @@ func TestVariablesRoute(t *testing.T) {
 	if bytes.Contains(sealed, []byte("s3cr3t")) {
 		t.Fatal("variable stored in clear")
 	}
-	if plain, err := f.sealer.Open(runVariablePurpose, sealed); err != nil || string(plain) != "s3cr3t" || name != "sessionkey" {
+	if plain, err := f.sealer.Open(secrets.RunVariablePurpose, sealed); err != nil || string(plain) != "s3cr3t" || name != "sessionkey" {
 		t.Fatalf("opened %q, %v; name %q", plain, err, name)
 	}
 }
@@ -167,4 +170,142 @@ func TestTimelineRoute(t *testing.T) {
 	if n != protocol.MaxRecordIssues || longest != protocol.MaxIssueMessage {
 		t.Fatalf("%d issues, longest message %d", n, longest)
 	}
+}
+
+// TestPassTwoMasking covers R19, R20 and AE7: an agent that masks nothing sends a group secret in
+// each of its forms, a secret runtime variable and its job token; every text the server stores
+// holds *** in their place, and a group edited mid-run is masked from the next request.
+func TestPassTwoMasking(t *testing.T) {
+	f := newArtFixture(t)
+	sealer, _ := secrets.New(bytes.Repeat([]byte{9}, 32))
+	other, _ := secrets.New(bytes.Repeat([]byte{8}, 32))
+	f.s.opts.Sealer = sealer
+	run := f.run(f.pipeline("platform", "app"), "", store.NewRun{})
+	j := f.job(run)
+	const secret = "hunter two/x"
+	seal := func(s *secrets.Sealer, plain string) []byte {
+		return s.Seal(secrets.VariableGroupPurpose, []byte(plain))
+	}
+	g, err := store.CreateVariableGroup(ctx, f.pool, store.VariableGroup{Project: "platform", Name: "g",
+		Variables: map[string]store.GroupVariable{"S": {IsSecret: true}}, Secrets: seal(sealer, `{"S": "`+secret+`"}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.CreateVariableGroup(ctx, f.pool, store.VariableGroup{Project: "platform", Name: "bad",
+		Variables: map[string]store.GroupVariable{}, Secrets: seal(other, `{"S": "x"}`)})
+	f.pool.Exec(ctx, `INSERT INTO run_variables (dispatch_id, step_name, name, run_id, is_output, sealed)
+		VALUES ($1, 's', 'v', $2, false, $3)`, j.id, run.ID, sealer.Seal(secrets.RunVariablePurpose, []byte("runtime-secret")))
+	post := func(route string, body any) {
+		t.Helper()
+		f.do(req{method: "POST", path: fmt.Sprintf("%s/dispatches/%d/%s", agentAPI, j.id, route), bearer: j.secret, body: body,
+			headers: map[string]string{protocol.JobTokenHeader: j.token}}).want(http.StatusNoContent)
+	}
+	forms := []string{secret, base64.StdEncoding.EncodeToString([]byte(secret)), url.QueryEscape(secret), url.PathEscape(secret)}
+	lines := []protocol.LogLine{{Text: "job token " + j.token}, {Text: "set at runtime: runtime-secret"},
+		{Text: strings.Repeat("x", protocol.MaxLineBytes-5) + secret + strings.Repeat("y", 8<<10)}}
+	for _, s := range forms {
+		lines = append(lines, protocol.LogLine{Text: "form " + s + " end"})
+	}
+	post("logs", protocol.LogBatch{StepSeq: 1, FromLine: 1, Lines: lines})
+	post("timeline", []protocol.TimelineRecord{{Seq: 1, Name: "step " + secret, Status: protocol.StepRunning,
+		Issues: []protocol.Issue{{Type: protocol.IssueWarning, Message: "quotes " + secret, SourcePath: secret}}}})
+
+	presign := j.post("presign", protocol.PresignRequest{DispatchID: j.id, Op: protocol.ArtifactPut, Artifact: "drop", Size: 1})
+	var p protocol.PresignResponse
+	decodeBody(t, presign.want(http.StatusOK), &p)
+	put, _ := http.NewRequest(http.MethodPut, p.URL, strings.NewReader("x"))
+	if r, err := http.DefaultClient.Do(put); err != nil || r.StatusCode != http.StatusOK {
+		t.Fatalf("PUT: %v %v", r, err)
+	}
+	j.post("commit", protocol.CommitRequest{DispatchID: j.id, Artifact: "drop", SHA256: shaA, Size: 1,
+		Properties: json.RawMessage(`{"user-ref": "` + secret + `", "user-n": 1, "user-deep": {"a": ["` + secret + `"], "` + secret + `": 2}}`)}).want(http.StatusCreated)
+
+	g.Secrets = seal(sealer, `{"S": "edited-secret"}`)
+	if err := store.UpdateVariableGroup(ctx, f.pool, g); err != nil {
+		t.Fatal(err)
+	}
+	post("logs", protocol.LogBatch{StepSeq: 1, FromLine: len(lines) + 1, Lines: []protocol.LogLine{{Text: "now edited-secret"}}})
+	post("complete", protocol.CompleteRequest{Result: protocol.Failed, Outputs: json.RawMessage(`{"s.out": "out edited-secret"}`),
+		Issues: []protocol.Issue{{Type: protocol.IssueError, Message: "failed with edited-secret"}}})
+
+	var stored string
+	if err := f.pool.QueryRow(ctx, `SELECT concat_ws(' | ', (SELECT string_agg(text, ' | ') FROM log_lines WHERE dispatch_id = $1),
+			(SELECT string_agg(name || issues::text, ' | ') FROM timeline WHERE dispatch_id = $1),
+			(SELECT issues::text || outputs::text FROM dispatches WHERE id = $1),
+			(SELECT string_agg(properties::text, ' | ') FROM artifacts WHERE run_id = $2))`, j.id, run.ID).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	for _, leak := range append(forms, j.token, "runtime-secret", "edited-secret", "hunte") {
+		if strings.Contains(stored, leak) {
+			t.Errorf("stored text holds %q", leak)
+		}
+	}
+	if n := strings.Count(stored, "***"); n < 12 || !strings.Contains(stored, `"user-n": 1`) {
+		t.Fatalf("%d masks in %s", n, stored)
+	}
+}
+
+// TestSecureFileRoute covers R2, R18, AE6 and F3: a job gets a file one of its SecureFileDownload
+// steps names, by name or id; any other file, a deleted one or a fork run's request is the same
+// 404; a file sealed under another key is 422; a wrong job token is 401.
+func TestSecureFileRoute(t *testing.T) {
+	f := newArtFixture(t)
+	sealer, _ := secrets.New(bytes.Repeat([]byte{9}, 32))
+	other, _ := secrets.New(bytes.Repeat([]byte{8}, 32))
+	f.s.opts.Sealer = sealer
+	pl := f.pipeline("platform", "app")
+	user := f.user("uploader")
+	f.pipeline("payments", "app")
+	uploadTo := func(project, name string, s *secrets.Sealer) int64 {
+		sf, err := store.CreateSecureFile(ctx, f.pool, store.SecureFile{Project: project, Name: name,
+			Content: s.Seal(secrets.SecureFilePurpose, []byte("bytes of "+name))}, user.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sf.ID
+	}
+	upload := func(name string, s *secrets.Sealer) int64 { return uploadTo("platform", name, s) }
+	a, byID := upload("a.keystore", sealer), upload("by-id.pem", sealer)
+	upload("b.keystore", sealer)
+	upload("c.keystore", other)
+	elsewhere := uploadTo("payments", "x.pem", sealer)
+	step := func(ref string) map[string]any {
+		return map[string]any{"task": map[string]string{"name": "SecureFileDownload"}, "inputs": map[string]string{"secureFile": ref}}
+	}
+	steps := []any{step("A.keystore"), step(itoa(byID)), step("c.keystore"), step("x.pem"), step(itoa(elsewhere))}
+	newJob := func(fork bool) job {
+		j := f.job(f.run(pl, "", store.NewRun{}))
+		msg, _ := json.Marshal(map[string]any{"steps": steps})
+		f.pool.Exec(ctx, "UPDATE dispatches SET message = $2, fork_environments = CASE WHEN $3 THEN '{}'::bigint[] END WHERE id = $1",
+			j.id, msg, fork)
+		return j
+	}
+	get := func(j job, token, ref string) resp {
+		return f.do(req{method: "POST", path: fmt.Sprintf("%s/dispatches/%d/secure-file", agentAPI, j.id), bearer: j.secret,
+			body: protocol.SecureFileRequest{SecureFile: ref}, headers: map[string]string{protocol.JobTokenHeader: token}})
+	}
+	j := newJob(false)
+	for ref, name := range map[string]string{"a.keystore": "a.keystore", itoa(byID): "by-id.pem"} {
+		var got protocol.SecureFileResponse
+		decodeBody(t, get(j, j.token, ref).want(http.StatusOK), &got)
+		if got.Name != name || string(got.Content) != "bytes of "+name {
+			t.Errorf("%s: got %q %q", ref, got.Name, got.Content)
+		}
+	}
+	if r := get(j, j.token, "b.keystore").want(http.StatusNotFound); !strings.Contains(r.Body.String(), "secure file 'b.keystore' is not available to this job") {
+		t.Fatalf("b.keystore: %s", r.Body)
+	}
+	if r := get(j, j.token, "c.keystore").want(http.StatusUnprocessableEntity); !strings.Contains(r.Body.String(), "c.keystore") {
+		t.Fatalf("c.keystore: %s", r.Body)
+	}
+	for _, ref := range []string{"x.pem", itoa(elsewhere)} { // another project's file, though a step names it
+		get(j, j.token, ref).want(http.StatusNotFound)
+	}
+	get(j, "cjt_wrong", "a.keystore").want(http.StatusUnauthorized)
+	fork := newJob(true)
+	get(fork, fork.token, "a.keystore").want(http.StatusNotFound)
+	if err := store.DeleteSecureFile(ctx, f.pool, a); err != nil {
+		t.Fatal(err)
+	}
+	get(j, j.token, "a.keystore").want(http.StatusNotFound)
 }

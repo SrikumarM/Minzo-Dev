@@ -163,17 +163,19 @@ func (rc *runCtx) checkConnections(ctx context.Context, in *instance, steps []*p
 	return true, nil
 }
 
-// lookup finds a variable of vars in any letter case, for $(name) macros.
+// lookup finds a variable of vars in any letter case, for $(name) macros. A secret is a marker
+// here, which it reports as not found, so a server-side macro leaves it as written (KTD6).
 func lookup(vars map[string]string) func(string) (string, bool) {
 	return func(name string) (string, bool) {
-		if v, ok := vars[name]; ok {
-			return v, true
-		}
-		for k, v := range vars {
+		v, ok := vars[name]
+		for k, x := range vars {
+			if ok {
+				break
+			}
 			if expr.Fold(k) == expr.Fold(name) {
-				return v, true
+				v, ok = x, true
 			}
 		}
-		return "", false
+		return v, ok && !strings.Contains(v, "\x00")
 	}
 }

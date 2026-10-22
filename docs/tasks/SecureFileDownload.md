@@ -1,6 +1,6 @@
 # SecureFileDownload@1
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: implemented in milestone M11. `secureFile` must be literal in the stored job message; `retryCount` and `socketTimeout` are ignored ([TD-67](../tech-debt.md#register)).
 
 > Tier: T1. Implemented in v1.
 
@@ -17,8 +17,9 @@ to later steps. The agent deletes the file when the job ends.
 | Automatic demands | None. The task is built into the agent. |
 | Pool | Agent pools. Not available in `pool: server`. |
 
-Admins upload secure files in the platform's library. Rules for which pipelines may use a given
-secure file: TBD.
+Admins upload secure files to a project's library (`/api/secure-files`, at most 1 MiB,
+[TD-65](../tech-debt.md#register)). Any pipeline of that project may use them
+([TD-64](../tech-debt.md#register)); a run from a fork may not.
 
 ## Inputs
 
@@ -27,9 +28,9 @@ Allowed values column means any value.
 
 | Input | Aliases | Type | Default | Allowed values | Required | Description |
 |---|---|---|---|---|---|---|
-| `secureFile` | — | secureFile | — | A file in the secure-files library | Yes | The file to fetch, by the name it was given at upload or by its id. The name at upload can differ from the original file name. |
-| `retryCount` | — | string | `8` | `0` or more | No | Extra download attempts after a failure. Wait between attempts: TBD. |
-| `socketTimeout` | — | string | — | Milliseconds | No | Socket timeout for the download request. Empty uses the agent default. |
+| `secureFile` | — | secureFile | — | A file in the project's library | Yes | The file to fetch, by the name it was given at upload (any letter case) or by its id. The name at upload can differ from the original file name. Template parameters and `${{ }}` work; a runtime `$(variable)` does not ([TD-67](../tech-debt.md#register)). |
+| `retryCount` | — | string | `8` | `0` or more | No | Accepted and ignored: the agent's own retry covers a lost connection ([TD-67](../tech-debt.md#register)). |
+| `socketTimeout` | — | string | — | Milliseconds | No | Accepted and ignored ([TD-67](../tech-debt.md#register)). |
 
 ## Outputs
 
@@ -39,15 +40,18 @@ Allowed values column means any value.
 
 ## Behaviour
 
-1. The agent requests the file from the server for this job.
-2. The agent saves it in `$(Agent.TempDirectory)`. A failed download is tried again up to
-   `retryCount` times.
+1. The agent requests the file from the server for this job. The server gives it only when a
+   `SecureFileDownload` step of the job names that file, the file belongs to the run's project,
+   and the run is not from a fork.
+2. The agent saves it in `$(Agent.TempDirectory)` under its name at upload, readable only by
+   the agent's user.
 3. The task sets `secureFilePath`. It sets no other variable.
 4. When the job ends, whatever its result (succeeded, failed or canceled), the agent deletes
    the file.
 
 One step fetches one file. The task fails when the file does not exist, the job may not use
-it, or every attempt fails.
+it (both answer `secure file '<name>' is not available to this job`), or the download fails.
+The file's content is not masked in logs ([TD-03](../tech-debt.md#register)).
 
 ## Examples
 

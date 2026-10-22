@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/batikair/pipelines/internal/mask"
 	"github.com/batikair/pipelines/internal/protocol"
 )
 
@@ -124,7 +125,7 @@ func startReporter(t *testing.T, f *fakeReports) (*jobReporter, chan struct{}) {
 	saved := reportTimes
 	reportTimes = reportTiming{batchWait: 20 * time.Millisecond, backoffMin: time.Millisecond, backoffMax: 20 * time.Millisecond}
 	killed := make(chan struct{})
-	r, err := newJobReporter(context.Background(), f, 7, "cjt_x", t.TempDir(), newMasker("s3cr3t"), func() { close(killed) })
+	r, err := newJobReporter(context.Background(), f, 7, "cjt_x", t.TempDir(), mask.New("s3cr3t"), func() { close(killed) })
 	reportTimes = saved
 	if err != nil {
 		t.Fatal(err)

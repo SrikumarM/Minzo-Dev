@@ -4,17 +4,19 @@ package api
 
 import (
 	"errors"
+	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/batikair/pipelines/internal/mask"
 	"github.com/batikair/pipelines/internal/protocol"
 	"github.com/batikair/pipelines/internal/server/auth"
+	"github.com/batikair/pipelines/internal/server/secrets"
 	"github.com/batikair/pipelines/internal/server/store"
 )
-
-// runVariablePurpose seals the values of run_variables.
-const runVariablePurpose = "runVariable.value"
 
 // jobKey reads the dispatch id and the job token of a job route. Each store write then checks
 // them in its own statement (KTD14).
@@ -48,6 +50,42 @@ func jobError(err error) error {
 		return badRequest("%s", r.Msg)
 	}
 	return err
+}
+
+// masker returns the pass-2 masker of dispatch id (R19, KTD9): the secrets of the groups of its
+// run's project, the secret variables of its run, and the job token the request presents, the
+// only plain copy of it the server sees. A sealed value that does not open is logged without its
+// bytes and skipped, because failing the write would only lose the agent's report.
+// shortcut: rebuilt on every agent write, cache it per dispatch when agent writes show up in
+// database load (TD-68).
+func (s *Server) masker(c *agentCall, id int64) (*mask.Masker, error) {
+	src, err := store.SecretSources(c.r.Context(), s.pool, id, nil)
+	if err != nil {
+		return nil, err
+	}
+	values := []string{c.r.Header.Get(protocol.JobTokenHeader)}
+	for name, sealed := range src.Groups {
+		vs, err := s.opts.Sealer.OpenGroup(sealed)
+		if err != nil {
+			s.log.Error("masking skips a variable group whose secrets do not open", "dispatch", id, "group", name, "err", err)
+		}
+		values = slices.AppendSeq(values, maps.Values(vs))
+	}
+	for v, sealed := range src.Vars {
+		plain, err := s.opts.Sealer.Open(secrets.RunVariablePurpose, sealed)
+		if err != nil {
+			s.log.Error("masking skips a run variable that does not open", "dispatch", v.Dispatch, "variable", v.Name, "err", err)
+		}
+		values = append(values, string(plain))
+	}
+	return mask.New(values...), nil
+}
+
+// maskIssues masks the texts of issues with m, as the agent does.
+func maskIssues(m *mask.Masker, issues []protocol.Issue) {
+	for i, is := range issues {
+		issues[i].Message, issues[i].SourcePath, issues[i].Code = m.Mask(is.Message), m.Mask(is.SourcePath), m.Mask(is.Code)
+	}
 }
 
 func noContent(c *agentCall, err error) error {
@@ -84,6 +122,14 @@ func (s *Server) timelineRecords(c *agentCall) error {
 			return badRequest("the result of a completed record must be Succeeded, SucceededWithIssues, Failed, Canceled or Skipped")
 		}
 	}
+	m, err := s.masker(c, k.Dispatch)
+	if err != nil {
+		return err
+	}
+	for i := range recs {
+		recs[i].Name = m.Mask(recs[i].Name)
+		maskIssues(m, recs[i].Issues)
+	}
 	return noContent(c, store.UpsertTimeline(c.r.Context(), s.pool, k, recs))
 }
 
@@ -107,7 +153,40 @@ func (s *Server) logLines(c *agentCall) error {
 	case b.FromLine-1 > protocol.MaxDispatchLines-len(b.Lines):
 		return badRequest("line numbers end at %d", protocol.MaxDispatchLines)
 	}
+	m, err := s.masker(c, k.Dispatch)
+	if err != nil {
+		return err
+	}
+	for i := range b.Lines {
+		b.Lines[i].Text = m.Mask(b.Lines[i].Text) // before the store cuts it, so a cut never splits a secret
+	}
 	return noContent(c, store.AddLogLines(c.r.Context(), s.pool, k, b.StepSeq, b.FromLine, b.Lines))
+}
+
+// secureFile answers a SecureFileDownload@1 step with the file its secureFile input names (R18,
+// KTD10). Any file the job may not have is the same 404, so a job cannot probe for others.
+func (s *Server) secureFile(c *agentCall) error {
+	k, err := jobKey(c)
+	if err != nil {
+		return err
+	}
+	var b protocol.SecureFileRequest
+	if err := readJSON(c.w, c.r, &b); err != nil {
+		return err
+	}
+	name, sealed, err := store.JobSecureFile(c.r.Context(), s.pool, k, b.SecureFile)
+	switch {
+	case err != nil:
+		return jobError(err)
+	case sealed == nil:
+		return &apiError{status: http.StatusNotFound, code: "not_found", msg: fmt.Sprintf("secure file '%s' is not available to this job", b.SecureFile)}
+	}
+	content, err := s.opts.Sealer.Open(secrets.SecureFilePurpose, sealed)
+	if err != nil {
+		return unprocessable(nil, "secure file '%s' cannot be read with this server's master key", name)
+	}
+	writeJSON(c.w, http.StatusOK, protocol.SecureFileResponse{Name: name, Content: content})
+	return nil
 }
 
 // runVariables stores, sealed, the secret variables the agent reports. Non-secret outputs travel
@@ -136,7 +215,7 @@ func (s *Server) runVariables(c *agentCall) error {
 			return badRequest("a variable value must be at most %d bytes", protocol.MaxVariableValue)
 		}
 		out[i] = store.RunVariable{StepName: v.StepName, Name: v.Name, IsOutput: v.IsOutput,
-			Sealed: s.opts.Sealer.Seal(runVariablePurpose, []byte(v.Value))}
+			Sealed: s.opts.Sealer.Seal(secrets.RunVariablePurpose, []byte(v.Value))}
 	}
 	return noContent(c, store.SetRunVariables(c.r.Context(), s.pool, k, out))
 }

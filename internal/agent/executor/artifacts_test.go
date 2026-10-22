@@ -44,6 +44,8 @@ type fakeArtifacts struct {
 	hook func(ctx context.Context, kind string) error
 	// mangle rewrites each presigned URL, to send the agent elsewhere.
 	mangle func(string) string
+	// secureFiles are the files SecureFile serves, by the reference it is asked for.
+	secureFiles map[string][]byte
 }
 
 const fakeRunID = 500
@@ -150,6 +152,19 @@ func (f *fakeReports) Resolve(ctx context.Context, _ string, r protocol.ResolveR
 		return out, statusErr(http.StatusNotFound)
 	}
 	return out, nil
+}
+
+func (f *fakeReports) SecureFile(ctx context.Context, _ int64, _, ref string) (protocol.SecureFileResponse, error) {
+	if err := f.artifactCall(ctx, "secure-file "+ref); err != nil {
+		return protocol.SecureFileResponse{}, err
+	}
+	f.amu.Lock()
+	defer f.amu.Unlock()
+	b, ok := f.secureFiles[ref]
+	if !ok {
+		return protocol.SecureFileResponse{}, statusErr(http.StatusNotFound)
+	}
+	return protocol.SecureFileResponse{Name: ref, Content: b}, nil
 }
 
 func (f *fakeReports) addLocked(name string, by int64, sha string, size int64) {

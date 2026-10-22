@@ -46,6 +46,7 @@ func (s *Server) agentTable() []agentRoute {
 		{"POST", p + "/dispatches/{id}/logs", false, s.logLines},
 		{"POST", p + "/dispatches/{id}/variables", false, s.runVariables},
 		{"POST", p + "/dispatches/{id}/complete", false, s.complete},
+		{"POST", p + "/dispatches/{id}/secure-file", false, s.secureFile},
 		{"POST", p + "/artifacts/presign", false, s.presignArtifact},
 		{"POST", p + "/artifacts/commit", false, s.commitArtifact},
 		{"POST", p + "/artifacts/resolve", false, s.resolveArtifacts},
@@ -250,6 +251,14 @@ func (s *Server) complete(c *agentCall) error {
 		outputs = nil // complete never refuses a result because of its outputs (R48)
 		b.Issues = append(b.Issues, protocol.Issue{Type: protocol.IssueWarning, Code: protocol.IssueOutputsDropped,
 			Message: "the job's outputs were dropped: they must be a JSON object of strings of at most 64 KiB"})
+	}
+	m, err := s.masker(c, k.Dispatch)
+	if err != nil {
+		return err
+	}
+	maskIssues(m, b.Issues)
+	for key, v := range outputs {
+		outputs[key] = m.Mask(v)
 	}
 	return noContent(c, store.Complete(c.r.Context(), s.pool, k.Dispatch, k.Agent, k.TokenHash, b.Result, b.Issues, outputs))
 }

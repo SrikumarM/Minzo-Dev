@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
-package executor
+// Package mask replaces secret values in text with ***. The agent masks a job's output with it
+// (pass 1), and the server masks every text an agent sends before storing it (pass 2, ADR 0019).
+package mask
 
 import (
 	"cmp"
@@ -9,17 +11,18 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/batikair/pipelines/internal/protocol"
 )
 
-// maskedLogLineMax is the length a log line is cut to after masking.
-const maskedLogLineMax = protocol.MaxLineBytes
+// LineMax is the length a log line is cut to after masking.
+const LineMax = protocol.MaxLineBytes
 
-// masker replaces every secret value, and the encoded forms a step is likely to print, with ***.
+// Masker replaces every secret value, and the encoded forms a step is likely to print, with ***.
 // It only grows: a value once added stays masked for the rest of the job. It is safe for
 // concurrent use, because the line reader adds values while the reporter masks records.
-type masker struct {
+type Masker struct {
 	mu      sync.RWMutex
 	values  map[string]struct{}
 	r       *strings.Replacer
@@ -27,16 +30,16 @@ type masker struct {
 	short   bool // a held value is shorter than ***, so masking can lengthen text
 }
 
-// newMasker returns a masker holding values, such as the job token and the agent's own secret.
-func newMasker(values ...string) *masker {
-	m := &masker{values: map[string]struct{}{}}
-	m.add(values...)
+// New returns a Masker holding values, such as the job token and the agent's own secret.
+func New(values ...string) *Masker {
+	m := &Masker{values: map[string]struct{}{}}
+	m.Add(values...)
 	return m
 }
 
-// add masks each non-empty value from now on, with its standard base64, query-escaped and
+// Add masks each non-empty value from now on, with its standard base64, query-escaped and
 // path-escaped forms; a multi-line value also masks each of its lines that is not blank.
-func (m *masker) add(values ...string) {
+func (m *Masker) Add(values ...string) {
 	var forms []string
 	for _, v := range values {
 		if v == "" {
@@ -84,8 +87,8 @@ func (m *masker) add(values ...string) {
 	m.short = len(keys[len(keys)-1]) < len("***")
 }
 
-// mask returns s with every held value replaced by ***.
-func (m *masker) mask(s string) string {
+// Mask returns s with every held value replaced by ***.
+func (m *Masker) Mask(s string) string {
 	m.mu.RLock()
 	r := m.r
 	m.mu.RUnlock()
@@ -95,21 +98,21 @@ func (m *masker) mask(s string) string {
 	return r.Replace(s)
 }
 
-// maxLen is the byte length of the longest held value, so a line splitter can cut long lines
+// MaxLen is the byte length of the longest held value, so a line splitter can cut long lines
 // with room for a secret that spans the cut.
-func (m *masker) maxLen() int {
+func (m *Masker) MaxLen() int {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.longest
 }
 
-// maskLogLine masks s and then cuts it to maskedLogLineMax bytes on a character boundary, so a
+// MaskLine masks s and then cuts it to LineMax bytes on a character boundary, so a
 // secret that spans the cut is never half shown. cut says the line splitter cut s: a secret that
-// spans that cut leaves its start unmatched in the last maxLen()-1 bytes of s, which become at
+// spans that cut leaves its start unmatched in the last MaxLen()-1 bytes of s, which become at
 // most as many masked bytes, or three times as many while a held value is shorter than ***. Those
-// are dropped, as masking earlier secrets may have pulled them inside maskedLogLineMax.
-func (m *masker) maskLogLine(s string, cut bool) string {
-	t := m.mask(s)
+// are dropped, as masking earlier secrets may have pulled them inside LineMax.
+func (m *Masker) MaskLine(s string, cut bool) string {
+	t := m.Mask(s)
 	if cut {
 		m.mu.RLock()
 		n := max(m.longest-1, 0)
@@ -117,7 +120,18 @@ func (m *masker) maskLogLine(s string, cut bool) string {
 			n *= 3
 		}
 		m.mu.RUnlock()
-		t = reportCut(t, max(len(t)-n, 0))
+		t = Cut(t, max(len(t)-n, 0))
 	}
-	return reportCut(t, maskedLogLineMax)
+	return Cut(t, LineMax)
+}
+
+// Cut cuts s to at most n bytes on a character boundary.
+func Cut(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }

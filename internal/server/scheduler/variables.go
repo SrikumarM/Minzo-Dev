@@ -37,28 +37,62 @@ func (rc *runCtx) variables(ctx context.Context, in *instance, extra map[string]
 	n := &counters{ctx: ctx, tx: rc.tx, pipeline: rc.run.PipelineID, run: rc.run.ID}
 	c.counter = n
 	scopes := [][]plan.Variable{rc.plan.Variables, in.stage.Variables, in.job.Variables, legVariables(in)}
-	o, err := mergeVariables(pre, []map[string]string{rc.vars.settings, queueTime(rc.run)}, scopes, c.text)
+	o, err := mergeVariables(pre, []map[string]string{rc.vars.settings, queueTime(rc.run)}, scopes, rc.vars.groups, c.text)
 	switch {
 	case n.err != nil:
 		return nil, false, n.err
 	case err != nil:
-		return nil, false, rc.fail(ctx, in, err.Error())
+		// An expression error may quote a secret marker, whose NUL a stored issue cannot hold.
+		return nil, false, rc.fail(ctx, in, strings.ReplaceAll(err.Error(), "\x00", " "))
 	}
 	vars = make(map[string]string, o.Len())
 	for i, k := range o.Keys() {
 		vars[k], _ = expr.ToString(o.Values()[i])
+		// A secret marker inside a longer value would reach the stored message (KTD6).
+		if _, whole := secretRefOf(vars[k]); !whole && strings.Contains(vars[k], "\x00") {
+			return nil, false, rc.fail(ctx, in, fmt.Sprintf("variable '%s': map a secret variable as a whole value", k))
+		}
 	}
 	return vars, true, nil
 }
 
-// runVars are the variables every condition and instance of a run starts from: the predefined
-// values (predefinedOf) and the pipeline-settings variables. A reconcile reads them once.
-type runVars struct {
-	pre, settings map[string]string
+// groupMarker and outputMarker stand for a secret value from merge to dispatch (KTD5): a variable
+// of a group, and a dependency's secret output. NUL never comes from a pipeline or an agent, and
+// the closing NUL makes text added after a marker break it.
+func groupMarker(group, name string) string {
+	return "\x00secret\x00group\x00" + group + "\x00" + name + "\x00"
 }
 
-// runVarsOf reads the pipeline and connection rows of run for its runVars.
-func runVarsOf(ctx context.Context, tx pgx.Tx, run store.Run, publicURL string) (runVars, error) {
+func outputMarker(r store.SecretRef) string {
+	return "\x00secret\x00out\x00" + strconv.FormatInt(r.Dispatch, 10) + "\x00" + r.Step + "\x00" + r.Name + "\x00"
+}
+
+// secretRefOf returns the source that v names when v is a whole secret marker.
+func secretRefOf(v string) (store.SecretRef, bool) {
+	p := strings.Split(v, "\x00")
+	switch {
+	case len(p) == 6 && p[0] == "" && p[1] == "secret" && p[2] == "group" && p[5] == "":
+		return store.SecretRef{Group: p[3], Name: p[4]}, true
+	case len(p) == 7 && p[0] == "" && p[1] == "secret" && p[2] == "out" && p[6] == "":
+		id, err := strconv.ParseInt(p[3], 10, 64)
+		return store.SecretRef{Dispatch: id, Step: p[4], Name: p[5]}, err == nil
+	}
+	return store.SecretRef{}, false
+}
+
+// runVars are the variables every condition and instance of a run starts from: the predefined
+// values (predefinedOf), the pipeline-settings variables and the variables of the groups the Plan
+// names, by lower-case name. A reconcile reads them once.
+type runVars struct {
+	pre, settings map[string]string
+	groups        map[string]map[string]store.GroupVariable
+}
+
+// runVarsOf reads the pipeline and connection rows of run, and the names and plain values of the
+// groups p names, never their secrets (KTD4), for its runVars. p is nil for a run without a Plan.
+// shortcut: pipeline-settings variables cannot be secret, reuse the variables plus sealed secrets
+// split of variable groups and their marker path when pipeline settings need secrets (TD-66).
+func runVarsOf(ctx context.Context, tx pgx.Tx, run store.Run, p *plan.Plan, publicURL string) (runVars, error) {
 	pl, err := store.PipelineByID(ctx, tx, run.PipelineID)
 	if err != nil {
 		return runVars{}, err
@@ -67,7 +101,12 @@ func runVarsOf(ctx context.Context, tx pgx.Tx, run store.Run, publicURL string) 
 	if err != nil {
 		return runVars{}, err
 	}
-	return runVars{pre: predefinedOf(run, pl, conn, publicURL), settings: pl.Variables}, nil
+	var names []string
+	if p != nil {
+		names = p.Groups()
+	}
+	groups, err := store.GroupVariables(ctx, tx, run.Project, names)
+	return runVars{pre: predefinedOf(run, pl, conn, publicURL), settings: pl.Variables, groups: groups}, err
 }
 
 // predefinedOf returns the predefined variables that every instance of run shares: the
@@ -83,17 +122,19 @@ func predefinedOf(run store.Run, pl store.Pipeline, conn store.Connection, publi
 // conditionVars are the variables a condition sees: the run's base variables and those of scopes,
 // without the $[ ] values, which exist once their job starts (R7).
 func (s *snapshot) conditionVars(scopes ...[]plan.Variable) *expr.Object {
-	o, _ := mergeVariables(s.vars.pre, []map[string]string{s.vars.settings, queueTime(s.run)}, scopes, nil)
+	o, _ := mergeVariables(s.vars.pre, []map[string]string{s.vars.settings, queueTime(s.run)}, scopes, s.vars.groups, nil)
 	return o
 }
 
 // mergeVariables merges user variables over the predefined values pre (KTD6, R8): the plain maps
 // first (pipeline settings, then queue-time), then scopes (root, stage, job, leg), each above the
 // one before. A user name equal to a predefined one in any letter case is dropped, so a request
-// cannot change Build.BuildId. Group entries wait for variable groups (M11). eval evaluates a
-// $[ ] value with the variables merged so far; a nil eval leaves such values out.
+// cannot change Build.BuildId. A group entry sets the variables of its group in groups at its
+// position, each secret as its marker (R10, KTD5); a missing group is an error. eval evaluates a
+// $[ ] value with the variables merged so far; a nil eval leaves such values out and skips a
+// missing group.
 func mergeVariables(pre map[string]string, plain []map[string]string, scopes [][]plan.Variable,
-	eval func(src string, vars *expr.Object) (string, error)) (*expr.Object, error) {
+	groups map[string]map[string]store.GroupVariable, eval func(src string, vars *expr.Object) (string, error)) (*expr.Object, error) {
 	vars := expr.NewObject()
 	for _, k := range slices.Sorted(maps.Keys(pre)) {
 		vars.Set(k, expr.String(pre[k]))
@@ -119,6 +160,20 @@ func mergeVariables(pre map[string]string, plain []map[string]string, scopes [][
 			}
 			switch {
 			case v.Group != "":
+				g, ok := groups[strings.ToLower(v.Group)]
+				if !ok && eval != nil {
+					return nil, fmt.Errorf("variable group '%s' does not exist in the project", v.Group)
+				}
+				for _, name := range slices.Sorted(maps.Keys(g)) {
+					value := groupMarker(v.Group, name)
+					if gv := g[name]; !gv.IsSecret {
+						value = ""
+						if gv.Value != nil {
+							value = *gv.Value
+						}
+					}
+					set(name, value)
+				}
 				continue
 			case v.Runtime && eval == nil:
 				continue
@@ -179,6 +234,9 @@ type counters struct {
 }
 
 func (c *counters) Counter(prefix string, seed float64) (float64, error) {
+	if strings.Contains(prefix, "\x00") { // a secret marker, which fails this job, not the run
+		return 0, errors.New("counter: the prefix must not be a secret variable")
+	}
 	v, err := store.Counter(c.ctx, c.tx, c.pipeline, c.run, prefix, int64(seed))
 	if err != nil {
 		c.err = err

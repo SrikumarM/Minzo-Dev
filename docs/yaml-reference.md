@@ -687,7 +687,7 @@ List item keys:
 | `name` | string | required with `value` | Variable name. Names that start with `secret` are rejected (see [variables.md](variables.md#secret-variables)). |
 | `value` | string | `''` (empty) | May use `${{ }}` (compile time) or be a whole `$[ ]` (runtime). |
 | `readonly` | boolean | `false` | The variable cannot be overwritten later, for example by `task.setvariable`. |
-| `group` | string | — | Pulls in every variable of a library variable group. Values load at runtime. |
+| `group` | string | — | Pulls in every variable of a variable group of the pipeline's project, at this position in the list. Values load at runtime, not for `${{ }}`; a missing group fails run creation ([variables.md](variables.md#variable-groups)). |
 | `template` | string | — | A variable template: `file.yml` or `file.yml@alias`. |
 | `parameters` | mapping | — | Parameters for `template`. |
 

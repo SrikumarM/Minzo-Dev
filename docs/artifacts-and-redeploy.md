@@ -308,7 +308,7 @@ resolve(current) in new      ->  src.id
 
 The rules as a list:
 
-1. **Copy, do not recompile.** The new run copies the source run's stored Plan, pinned resources, parameters, queue-time variables, source branch and commit. `pipeline.yml` is not fetched or compiled again, so later YAML changes have no effect. Variable groups (M11) load at run time, so a redeploy will use their current values.
+1. **Copy, do not recompile.** The new run copies the source run's stored Plan, pinned resources, parameters, queue-time variables, source branch and commit. `pipeline.yml` is not fetched or compiled again, so later YAML changes have no effect. Variable groups load at run time, so a redeploy uses their current values.
 2. **Flag the run.** `redeploy_of_run_id = src.id`, `reason = Redeploy`. The API shows `isRedeploy: true` and `redeployOfRunId`.
 3. **Keep only deployment jobs.** Every `job` and `server` job is removed from every stage.
 4. **Drop `checkout: self`.** Every `checkout: self` step is removed from every hook. App source is never checked out.

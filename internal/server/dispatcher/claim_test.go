@@ -104,7 +104,7 @@ func claimed(t *testing.T, msg json.RawMessage) protocol.JobMessage {
 // TestClaimDemands covers AE4.
 func TestClaimDemands(t *testing.T) {
 	f := newFleet(t)
-	d := dispatcher.New(f.db, dispatcher.NewHub(quiet), quiet)
+	d := dispatcher.New(f.db, dispatcher.NewHub(quiet), quiet, nil)
 	plain := f.agent("plain", map[string]string{"Agent.OS": "Linux"})
 	dockerA := f.agent("docker-a", map[string]string{"Agent.OS": "Linux", "docker": "/usr/bin/docker"})
 	dockerB := f.agent("docker-b", map[string]string{"Agent.OS": "Linux", "docker": "/usr/bin/docker"})
@@ -133,7 +133,7 @@ func TestClaimDemands(t *testing.T) {
 // TestClaimRace: many agents racing for fewer dispatches claim each exactly once.
 func TestClaimRace(t *testing.T) {
 	f := newFleet(t)
-	d := dispatcher.New(f.db, dispatcher.NewHub(quiet), quiet)
+	d := dispatcher.New(f.db, dispatcher.NewHub(quiet), quiet, nil)
 	var agents []agent
 	for i := range 20 {
 		agents = append(agents, f.agent(fmt.Sprint("a", i), nil))
@@ -171,7 +171,7 @@ func TestClaimRace(t *testing.T) {
 
 func TestClaimPinnedAndRefusals(t *testing.T) {
 	f := newFleet(t)
-	d := dispatcher.New(f.db, dispatcher.NewHub(quiet), quiet)
+	d := dispatcher.New(f.db, dispatcher.NewHub(quiet), quiet, nil)
 	a := f.agent("a", nil)
 	b := f.agent("b", nil)
 	pinned := f.dispatch(store.NewDispatch{PinnedAgentID: &a.key.ID, Message: map[string]any{"jobToken": "forged", "job": "x"}})
@@ -224,7 +224,7 @@ func TestNextWakes(t *testing.T) {
 	run, stop := context.WithCancel(ctx)
 	defer stop()
 	go hub.Run(run, func(ctx context.Context) (*pgx.Conn, error) { return pgx.Connect(ctx, f.db.Config().ConnString()) })
-	d := dispatcher.New(f.db, hub, quiet)
+	d := dispatcher.New(f.db, hub, quiet, nil)
 	a := f.agent("a", nil)
 	time.Sleep(200 * time.Millisecond) // let the listener connect
 

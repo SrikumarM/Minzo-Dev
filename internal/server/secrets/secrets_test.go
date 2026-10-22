@@ -58,6 +58,14 @@ func TestOpenFails(t *testing.T) {
 			t.Errorf("opened %d bytes", len(short))
 		}
 	}
+	for _, p := range []string{RunVariablePurpose, VariableGroupPurpose, SecureFilePurpose} {
+		if _, err := s.Open(p, sealed); err == nil {
+			t.Errorf("opened as %s", p)
+		}
+		if _, err := s.Open(purpose, s.Seal(p, []byte("x"))); err == nil {
+			t.Errorf("a value sealed as %s opened as %s", p, purpose)
+		}
+	}
 	other, _ := New(bytes.Repeat([]byte{8}, 32))
 	if _, err := other.Open(purpose, sealed); err == nil {
 		t.Error("opened with another key")

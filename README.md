@@ -62,12 +62,12 @@ platform implements that language independently under its own vendor-neutral nam
 - **Native task catalogue** (all versions start at `@1`) plus a plugin SDK for Node, PowerShell
   and native processes. See [docs/tasks/README.md](docs/tasks/README.md) and
   [docs/plugin-sdk.md](docs/plugin-sdk.md).
-- **Safety.** Heartbeat watchdog fails stale jobs, secrets are masked on the agent (and again on
-  the server from M11), and `on.failure` hooks roll back. See [docs/security.md](docs/security.md).
+- **Safety.** Heartbeat watchdog fails stale jobs, secrets are masked on the agent and again on
+  the server, and `on.failure` hooks roll back. See [docs/security.md](docs/security.md).
 
 ## 5-minute quick start (target UX)
 
-> **This is the intended flow once the UI screens (M14) are implemented.** Today, after M10, the
+> **This is the intended flow once the UI screens (M14) are implemented.** Today, after M11, the
 > server, `bootstrap-admin`, registration tokens (through the API) and agent registration work.
 > Connections and pipelines can be created through the API, and webhooks, polling, schedules,
 > pipeline triggers and the manual queue create runs with pinned commits
@@ -77,8 +77,11 @@ platform implements that language independently under its own vendor-neutral nam
 > exclusive lock) gate each deployment stage, and approvals are decided through the API. Agents run the jobs: checkout and the script tasks (`CommandLine@1`, `BashScript@1`,
 > `PowerShellScript@1`, `PythonRun@1`), with logs, step records and output variables read through
 > the API. Jobs publish and download artifacts (`ArtifactPublish@1`, `ArtifactDownload@1`), and
-> `POST /api/runs/{id}/redeploy` deploys an older run's artifacts again. The other tasks (M11–M12)
-> and the UI screens (M14) do not exist yet.
+> `POST /api/runs/{id}/redeploy` deploys an older run's artifacts again. Variable groups and
+> secure files live in each project's library (`/api/variable-groups`, `/api/secure-files`); a
+> job gets its secrets when its agent claims it, downloads secure files with
+> `SecureFileDownload@1`, and the server masks every log line again before it stores it. The
+> other tasks (M12) and the UI screens (M14) do not exist yet.
 
 **1. Start the server stack** (PostgreSQL, S3-compatible storage, `ci-server`):
 

@@ -56,8 +56,9 @@ type Options struct {
 	// (default 30 s).
 	LostClaim time.Duration
 
-	// Sealer seals and opens the connections' auth and webhook secrets; the connection, pipeline
-	// and webhook routes need it.
+	// Sealer seals and opens the connections' auth and webhook secrets, run variables, and the
+	// library's secrets and files; the connection, pipeline, webhook, library and job routes and
+	// the claim need it.
 	Sealer *secrets.Sealer
 	// Wake wakes this replica's trigger queue workers after a webhook delivery or a new pipeline
 	// queued an event; nil: none.
@@ -116,7 +117,7 @@ func newServer(pool *pgxpool.Pool, m *rbac.Matrix, o Options, extra ...route) *S
 		o.LostClaim = 30 * time.Second
 	}
 	s := &Server{pool: pool, m: m, authn: &auth.Authenticator{DB: pool, Idle: o.SessionTTL},
-		proxies: o.TrustedProxies, log: o.Log, mux: http.NewServeMux(), disp: dispatcher.New(pool, o.Hub, o.Log), opts: o}
+		proxies: o.TrustedProxies, log: o.Log, mux: http.NewServeMux(), disp: dispatcher.New(pool, o.Hub, o.Log, o.Sealer), opts: o}
 	s.routes = append(s.table(), extra...)
 	for _, rt := range s.routes {
 		s.mux.HandleFunc(rt.Method+" "+rt.Pattern, s.handle(rt))
@@ -192,6 +193,13 @@ func (s *Server) table() []route {
 		project(r("POST", "/api/connections", rbac.ConnectionsManage, s.createConnection)),
 		project(r("PATCH", "/api/connections/{id}", rbac.ConnectionsManage, s.updateConnection)),
 		project(r("DELETE", "/api/connections/{id}", rbac.ConnectionsManage, s.deleteConnection)),
+		project(r("GET", "/api/variable-groups", rbac.Read, s.variableGroups)),
+		project(r("POST", "/api/variable-groups", rbac.SecretsManage, s.createVariableGroup)),
+		project(r("PATCH", "/api/variable-groups/{id}", rbac.SecretsManage, s.updateVariableGroup)),
+		project(r("DELETE", "/api/variable-groups/{id}", rbac.SecretsManage, s.deleteVariableGroup)),
+		project(r("GET", "/api/secure-files", rbac.Read, s.secureFiles)),
+		project(r("POST", "/api/secure-files", rbac.SecretsManage, s.uploadSecureFile)),
+		project(r("DELETE", "/api/secure-files/{id}", rbac.SecretsManage, s.deleteSecureFile)),
 		project(r("GET", "/api/projects/{p}/pipelines", rbac.Read, s.pipelines)),
 		project(r("POST", "/api/projects/{p}/pipelines", rbac.PipelinesManage, s.createPipeline)),
 		project(r("POST", "/api/projects/{p}/pipelines/{id}/runs", rbac.RunsQueue, s.queueRun)),

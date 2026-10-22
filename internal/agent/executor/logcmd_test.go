@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/batikair/pipelines/internal/mask"
 	"github.com/batikair/pipelines/internal/protocol"
 )
 
@@ -88,7 +89,7 @@ func TestParseLogCmdComplete(t *testing.T) {
 
 // Covers AE4: the setter line, later lines and the encoded forms all show ***.
 func TestProcessLogLineSetSecret(t *testing.T) {
-	m := newMasker()
+	m := mask.New()
 	text, keep, c := processLogLine("##ci[task.setsecret]s3cr3t", false, m, false)
 	if !keep || c.Kind != logCmdOK || strings.Contains(text, "s3cr3t") {
 		t.Fatalf("setter line %q keep=%v %+v", text, keep, c)
@@ -102,7 +103,7 @@ func TestProcessLogLineSetSecret(t *testing.T) {
 
 // Covers AE18: neither the decoded nor the escaped value appears.
 func TestProcessLogLineEscapedSecret(t *testing.T) {
-	m := newMasker()
+	m := mask.New()
 	text, _, c := processLogLine("##ci[task.setvariable variable=pw;isSecret=true]p%3Bw%25d", false, m, false)
 	if c.Message != "p;w%d" || strings.Contains(text, "p%3Bw%25d") {
 		t.Fatalf("setter line %q, value %q", text, c.Message)
@@ -115,7 +116,7 @@ func TestProcessLogLineEscapedSecret(t *testing.T) {
 }
 
 func TestProcessLogLineIssueMasked(t *testing.T) {
-	m := newMasker("tok")
+	m := mask.New("tok")
 	_, _, c := processLogLine("##ci[task.logissue type=error;sourcepath=tok.ps1;code=tok]bad tok", false, m, false)
 	if c.Issue.Message != "bad ***" || c.Issue.SourcePath != "***.ps1" || c.Issue.Code != "***" {
 		t.Fatalf("issue %+v", c.Issue)
@@ -123,7 +124,7 @@ func TestProcessLogLineIssueMasked(t *testing.T) {
 }
 
 func TestProcessLogLineDebug(t *testing.T) {
-	m := newMasker()
+	m := mask.New()
 	if _, keep, _ := processLogLine("##[debug]cache key", false, m, false); keep {
 		t.Fatal("debug line kept without System.Debug")
 	}
@@ -145,13 +146,13 @@ func TestProcessLogLineMalformedSecret(t *testing.T) {
 		"##ci[task.setvariable\tvariable=pw;issecret=true]hunter2",
 		"##ci[ task.setvariable variable=pw;issecret=true]hunter2",
 	} {
-		m := newMasker()
+		m := mask.New()
 		text, _, c := processLogLine(line, false, m, false)
-		if c.Kind != logCmdMalformed || !c.IsSecret || strings.Contains(text, "hunter2") || m.mask("hunter2") != "***" {
+		if c.Kind != logCmdMalformed || !c.IsSecret || strings.Contains(text, "hunter2") || m.Mask("hunter2") != "***" {
 			t.Errorf("%q: %+v logged as %q", line, c, text)
 		}
 	}
-	m := newMasker()
+	m := mask.New()
 	for _, line := range []string{
 		"##ci[task.setvariable variable=x;bogus]blue",
 		"##ci[task.setvariable variable=x;issecret=false;bogus]blue",

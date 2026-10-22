@@ -35,13 +35,23 @@ type NewDispatch struct {
 	TimeoutMinutes        int // 0: 60
 	CancelTimeoutMinutes  int // 0: 5
 	Message               map[string]any
-	JobID                 *int64     // the job instance
-	Hook                  string     // "": job; lifecycle, on_failure or on_success
-	BatchNo               int        // a VM deployment's batch, from 1; 0: not batched
-	EnvironmentResourceID *int64     // a VM deployment's target resource
-	TargetName            string     // a VM deployment's target name; "": no target
-	WaitUntil             *time.Time // how long a queued outcome hook waits for its agent
-	ForkEnvironments      []int64    // a fork run's: the environments its stage deploys to, never nil; nil: not a fork run's
+	JobID                 *int64               // the job instance
+	Hook                  string               // "": job; lifecycle, on_failure or on_success
+	BatchNo               int                  // a VM deployment's batch, from 1; 0: not batched
+	EnvironmentResourceID *int64               // a VM deployment's target resource
+	TargetName            string               // a VM deployment's target name; "": no target
+	WaitUntil             *time.Time           // how long a queued outcome hook waits for its agent
+	ForkEnvironments      []int64              // a fork run's: the environments its stage deploys to, never nil; nil: not a fork run's
+	SecretRefs            map[string]SecretRef // the sources of the job's secret variables, by variable name; nil: none
+}
+
+// SecretRef names the source of one secret variable of a dispatch, never its value (KTD5): a
+// variable of a group of the run's project, or a secret output of a dispatch of the same run.
+type SecretRef struct {
+	Group    string `json:"group,omitempty"`
+	Dispatch int64  `json:"dispatch,omitempty"`
+	Step     string `json:"step,omitempty"`
+	Name     string `json:"name"`
 }
 
 // CreateDispatch queues d and returns its id. ErrConflict: the job instance already has a
@@ -71,15 +81,19 @@ func insertDispatch(ctx context.Context, db DB, d NewDispatch, status, result st
 	if issues == nil {
 		issues = []protocol.Issue{}
 	}
+	var refs any // SQL NULL without refs
+	if len(d.SecretRefs) > 0 {
+		refs = d.SecretRefs
+	}
 	var id int64
 	err := db.QueryRow(ctx, `INSERT INTO dispatches (pool_id, run_id, pinned_agent_id, demands, timeout_minutes,
 			cancel_timeout_minutes, message, job_id, hook, batch_no, environment_resource_id, target_name, wait_until,
-			status, result, issues, finished_at, fork_environments)
+			status, result, issues, finished_at, fork_environments, secret_refs)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, coalesce(nullif($9, ''), 'job'), $10, $11, nullif($12, ''), $13, $14,
-			nullif($15, ''), $16, CASE WHEN $14 = 'finished' THEN now() END, $17) RETURNING id`,
+			nullif($15, ''), $16, CASE WHEN $14 = 'finished' THEN now() END, $17, $18) RETURNING id`,
 		d.PoolID, d.RunID, d.PinnedAgentID, nonNil(d.Demands), d.TimeoutMinutes, d.CancelTimeoutMinutes, d.Message,
 		d.JobID, d.Hook, d.BatchNo, d.EnvironmentResourceID, d.TargetName, d.WaitUntil, status, result, issues,
-		d.ForkEnvironments).Scan(&id)
+		d.ForkEnvironments, refs).Scan(&id)
 	return id, conflict(err)
 }
 
@@ -225,19 +239,27 @@ func QueuedCandidates(ctx context.Context, db DB, pool, agent int64, limit int) 
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[Candidate])
 }
 
-// Claim gives the agent the oldest still-queued dispatch among ids and returns its job message,
-// the stored message with the envelope added. The agent row is locked and must still
+// Claimed is a claimed dispatch: its id, its job message with the envelope added, and the sources
+// of its secrets, nil when it has none and for a fork run's dispatch (R14, KTD8).
+type Claimed struct {
+	ID         int64
+	Message    json.RawMessage
+	SecretRefs map[string]SecretRef
+}
+
+// Claim gives the agent the oldest still-queued dispatch among ids and returns it, with the
+// stored message and the envelope added. The agent row is locked and must still
 // hold secretHash and be enabled and online, so a disable, delete, re-registration or offline
 // mark that committed since the poll began wins. A dispatch with a target also needs its resource
 // row, locked, to still be the agent's, so a resource removal that committed first wins too.
 // ErrNotFound means no claim: the agent may not claim, every match was taken, or the agent
 // already runs a dispatch.
-func Claim(ctx context.Context, tx pgx.Tx, agent int64, secretHash []byte, ids []int64, tokenHash []byte, token string) (json.RawMessage, error) {
+func Claim(ctx context.Context, tx pgx.Tx, agent int64, secretHash []byte, ids []int64, tokenHash []byte, token string) (Claimed, error) {
+	var c Claimed
 	if err := one(tx.QueryRow(ctx, `SELECT id FROM agents WHERE id = $1 AND secret_hash = $2 AND enabled AND online
 		FOR SHARE`, agent, secretHash).Scan(&agent)); err != nil {
-		return nil, err
+		return c, err
 	}
-	var msg json.RawMessage
 	// shortcut: a job's timeout starts at the claim, so time waiting in the queue counts against no
 	// limit and a job for a pool without agents waits forever; add a queue timeout when users ask
 	// for one (TD-48).
@@ -248,13 +270,20 @@ func Claim(ctx context.Context, tx pgx.Tx, agent int64, secretHash []byte, ids [
 		UPDATE dispatches d SET status = 'running', agent_id = $2, claimed_at = now(), started_at = NULL,
 			cancel_requested_at = NULL, job_token_hash = $3, timeout_at = now() + make_interval(mins => d.timeout_minutes)
 		FROM next WHERE d.id = next.id
-		RETURNING d.message || jsonb_build_object('protocol', $4::text, 'dispatchId', d.id, 'jobToken', $5::text,
-			'timeoutInMinutes', d.timeout_minutes, 'cancelTimeoutInMinutes', d.cancel_timeout_minutes)`,
-		ids, agent, tokenHash, protocol.Version, token).Scan(&msg)
+		RETURNING d.id, d.message || jsonb_build_object('protocol', $4::text, 'dispatchId', d.id, 'jobToken', $5::text,
+			'timeoutInMinutes', d.timeout_minutes, 'cancelTimeoutInMinutes', d.cancel_timeout_minutes),
+			CASE WHEN d.fork_environments IS NULL THEN d.secret_refs END`,
+		ids, agent, tokenHash, protocol.Version, token).Scan(&c.ID, &c.Message, &c.SecretRefs)
 	if err = conflict(err); errors.Is(err, ErrConflict) { // the agent already runs a dispatch (TD-19)
-		return nil, ErrNotFound
+		return Claimed{}, ErrNotFound
 	}
-	return msg, one(err)
+	return c, one(err)
+}
+
+// FailClaimed fails dispatch id, just claimed in tx, with an error issue of code and msg.
+func FailClaimed(ctx context.Context, tx pgx.Tx, id int64, code, msg string) error {
+	_, err := failWhere(ctx, tx, code, msg, "id = $3", id)
+	return err
 }
 
 // timedOut is true when the Canceled result $4 only reports the dispatch's own timeout (R50): it

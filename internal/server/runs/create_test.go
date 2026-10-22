@@ -457,3 +457,28 @@ func TestPipelineResourceVersion(t *testing.T) {
 		}
 	}
 }
+
+// TestVariableGroupCheck covers R9 and AE2: a Plan that names a group missing from the pipeline's
+// project is refused with a diagnostic naming it, even when another project has that group.
+func TestVariableGroupCheck(t *testing.T) {
+	f := newFixture(t)
+	if _, err := store.CreateProject(ctx, f.pool, "other"); err != nil {
+		t.Fatal(err)
+	}
+	for _, project := range []string{"platform", "other"} {
+		if _, err := store.CreateVariableGroup(ctx, f.pool, store.VariableGroup{Project: project, Name: project + "-g",
+			Variables: map[string]store.GroupVariable{}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	app := f.pipeline(f.conn, "app", "team/app.git")
+	repo := f.host.Repo(t, "team/app")
+	for group, ok := range map[string]bool{"Platform-G": true, "other-g": false, "missing": false} {
+		head := repo.Commit("main", "change", map[string]string{"pipeline.yml": "variables:\n  - group: " + group + "\n" + minimal})
+		_, p := f.create(Request{Pipeline: app, Reason: "Manual", SHA: head})
+		if ok != (p.Plan != nil) || !ok && (len(p.Diagnostics) != 1 || !strings.Contains(p.Diagnostics[0].Message,
+			"project 'platform' has no variable group '"+group+"'")) {
+			t.Errorf("group %s: plan %v, diagnostics %v", group, p.Plan != nil, p.Diagnostics)
+		}
+	}
+}

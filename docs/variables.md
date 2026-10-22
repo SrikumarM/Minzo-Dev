@@ -72,7 +72,7 @@ Available in jobs that run on an agent. Not available in `pool: server` jobs.
 | `Agent.HomeDirectory` | `C:\Program Files\ci-agent` | no | Folder that holds the agent binary. |
 | `Agent.WorkFolder` | `D:\ci\_work` | no | Root work folder (`--work`). |
 | `Agent.BuildDirectory` | `D:\ci\_work\7` | no | Workspace of this pipeline on this agent: `_work/<pipelineId>/`. |
-| `Agent.TempDirectory` | `D:\ci\_work\_temp` | no | Temporary folder for the job: `_work/_temp`. Emptied when each job starts and ends. Script tasks write their inline scripts here; `SecureFileDownload@1` writes here (M11). |
+| `Agent.TempDirectory` | `D:\ci\_work\_temp` | no | Temporary folder for the job: `_work/_temp`. Emptied when each job starts and ends. Script tasks write their inline scripts here; `SecureFileDownload@1` writes here. |
 | `Agent.ToolsDirectory` | `D:\ci\_work\_tool` | no | Folder where tool-installer tasks put tools: `_work/_tool`. Kept between jobs. |
 | `Agent.JobName` | `Compile` | no | Name of the running job. |
 | `Agent.JobStatus` | `Succeeded` | no | Status of the job so far: `Succeeded`, `SucceededWithIssues`, `Failed` or `Canceled`. Step status functions use it. |
@@ -261,29 +261,42 @@ Runtime changes:
 - A variable defined with `readonly: true`, or set with `isReadOnly=true`, cannot be changed
   afterwards.
 
-TBD: the order between a `group` and a later `name`/`value` entry with the same name in one
-list-form block. Group entries are skipped until variable groups exist (M11).
+A `group` entry acts as name and value entries at its position in a list-form block: a later
+entry with the same name wins over the group's variable, and the group's variable wins over an
+earlier one. A deeper scope overrides it as it overrides any variable.
 
 ## Secret variables
 
 A secret is a variable whose value is encrypted at rest and masked in logs. Secrets come from
-variable groups, pipeline settings, `task.setvariable ...;isSecret=true`, `task.setsecret`, and
-the job token `System.AccessToken`.
+[variable groups](#variable-groups), `task.setvariable ...;isSecret=true`, `task.setsecret`, and
+the job token `System.AccessToken`. Pipeline-settings variables cannot be secret
+([TD-66](tech-debt.md#register)).
 
 Rules:
 
 - Secrets are **never** mapped to process environment variables automatically. Map each one
   explicitly in the step's `env`.
 - `$(secretName)` macros in inputs work; the value is masked in the log.
-- Every log line is masked as `***` on the agent; the server masks again from M11
-  ([TD-03](tech-debt.md#register)). Base64 and URL-encoded forms of the value are masked too.
+- Every log line is masked as `***` on the agent, and the server masks every text an agent sends
+  again before it stores it ([security.md](security.md#5-masking-pass-2-server)). Base64 and
+  URL-encoded forms of the value are masked too; a substring or another encoding is not
+  ([TD-03](tech-debt.md#register)).
 - A value marked secret at runtime is masked from the setter line on: the line with the
   `task.setvariable` or `task.setsecret` command is masked too.
 - A variable once secret stays secret. A new value set without `isSecret` is masked from the
   end of the step that set it.
 - Secrets are never written into the plan, the timeline or the audit log, and are not available
   to `${{ }}`.
-- A job receives only the secrets it references.
+- A job receives only the secrets it references: those of the groups named at its pipeline,
+  stage or job level, and the secret outputs it maps from the jobs it depends on. The server adds
+  them when an agent claims the job. A job of a run from a fork receives none, and its
+  `$(secretName)` stays as written.
+- Secrets are not available to conditions or to the server's own `$(…)` expansion: a condition
+  that reads a secret variable compares a placeholder, not the value, and a pool name or a
+  `pool: server` task input leaves `$(secretName)` as written.
+- Map a secret as a whole value. `T: $[ variables.S ]` makes `T` the same secret, but a value that
+  only contains a secret, such as `$[ format('{0}-x', variables.S) ]` or
+  `$[ upper(variables.S) ]`, fails the job.
 - A variable name that starts with `secret` (any case) is rejected in YAML. Runtime
   `task.setvariable` does not check it.
 
@@ -374,7 +387,9 @@ Tasks declare outputs in their manifest (for example `IISSiteDeploy@1` sets `bac
 The reader must name the job, or the job's stage, in its `dependsOn`: only direct dependencies
 are visible ([expressions.md](expressions.md#dependencies-and-stagedependencies)). The agent
 reports a job's non-secret output variables when it completes, and the server stores them with
-the dispatch. Secret output variables do not reach other jobs yet (M11).
+the dispatch. A secret output variable reaches a later job that maps it, as a secret of that
+job: the server adds its value when an agent claims the job, never to the stored job message. A
+job that does not map it receives nothing.
 
 Same job, task output:
 
@@ -426,8 +441,10 @@ or `resources.`. Variables set by a step take effect when the step ends, from it
 
 ## Variable groups
 
-A variable group is a named set of variables kept in the server's library. Values marked secret
-are encrypted. Admins manage groups in the UI and API (see [rbac.md](rbac.md)).
+A variable group is a named set of variables kept in the library of one project. Values marked
+secret are encrypted. Admins (`secrets.manage`) manage groups through `/api/variable-groups`
+([api/rest.md](api/rest.md#apivariable-groups), [rbac.md](rbac.md)); no route shows a secret
+value.
 
 Use a group with the list form of `variables`:
 
@@ -438,9 +455,16 @@ variables:
     value: registry.internal/acme/orders-api
 ```
 
-- Group values load at runtime. They are not available to `${{ }}` (TBD: confirm).
+- Group values are not available to `${{ }}`: the compiler sees only the group's name.
+- A run is refused when the pipeline's project has no group of that name, compared in any
+  letter case, with a diagnostic that names it. A group of another project cannot be used.
+- Plain values join the job's variables when the job starts; secret values are added when an
+  agent claims it. A redeploy therefore uses the group's current values. A group deleted after
+  the run started fails each job that names it and has not started yet, with an issue naming the
+  group.
 - Secret values in a group follow the [secret rules](#secret-variables).
-- TBD: whether a pipeline must be explicitly authorized to use a group.
+- Any pipeline of the group's project, on any branch, may use it, and environment checks do not
+  gate it ([TD-64](tech-debt.md#register)).
 
 ## Queue-time and pipeline-settings variables
 
@@ -459,7 +483,7 @@ with `pipelines.manage`.
 
 Pipeline-settings variables are set at registration (`settings.variables` in
 `POST /api/projects/{p}/pipelines`); editing them needs the pipeline edit endpoint (TBD). Their
-values are never returned by the API.
+values are never returned by the API. They cannot be secret ([TD-66](tech-debt.md#register)).
 
 Both rank **below** every YAML scope. A queue-time value cannot override a variable that the
 YAML defines; use a runtime parameter for values that users must be able to change.
