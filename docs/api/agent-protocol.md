@@ -535,7 +535,7 @@ The header `AUTHORIZATION: bearer <jobToken>` reaches git through the `GIT_CONFI
 - `fetchDepth` defaults to 1. `0` fetches the full history; on a shallow repository the agent sends `--depth=99999999`, because the proxy refuses the depth of `--unshallow`.
 - `clean: true` runs `git reset --hard` and `git clean -ffdx` in an existing repository, or empties the folder before `git init`.
 - An existing `.git` is reused: stale `*.lock` files are removed, and a header an earlier `persistCredentials` left is removed before the fetch.
-- `persistCredentials: true` writes the header into `.git/config` after the checkout. The token stops working when the job ends.
+- `persistCredentials: true` writes the header into `.git/config` after the checkout, as `http.<proxy URL>.extraheader`, so git sends it to the proxy and to no other host. The token stops working when the job ends.
 - `fetchFilter`, `fetchTags: true` and `submodules` other than `false` are compile errors, because the proxy serves only the pinned commit: no partial clone, no tags, no submodules ([TD-54](../tech-debt.md#register)).
 
 ## Cancel and timeout

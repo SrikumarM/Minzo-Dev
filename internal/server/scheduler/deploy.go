@@ -177,7 +177,7 @@ func advanceDeployment(ctx context.Context, rc *runCtx, in *instance) error {
 		results = append(results, resultOf(d))
 	}
 	// R19: the worst of every dispatch, outcome hooks included, Skipped rows ignored; R5.
-	return rc.complete(ctx, in, in.soften(worst(results, skipped)))
+	return rc.complete(ctx, in, in.soften(worst(results, protocol.Skipped)))
 }
 
 // snapshotTargets returns the targets of VM deployment in (R14): the resources of its environment
@@ -285,7 +285,7 @@ func (rc *runCtx) createBatch(ctx context.Context, in *instance, ts []target, k 
 // skip inserts a Skipped row for every target of ts after batch last, with why as a warning.
 func (rc *runCtx) skip(ctx context.Context, in *instance, ts []target, last int, why string) error {
 	for i := last * in.BatchSize; i < len(ts); i++ {
-		if _, err := store.InsertFinished(ctx, rc.tx, rc.finishedRow(in, ts[i], i/in.BatchSize+1), skipped,
+		if _, err := store.InsertFinished(ctx, rc.tx, rc.finishedRow(in, ts[i], i/in.BatchSize+1), protocol.Skipped,
 			protocol.Issue{Type: "warning", Message: why}); err != nil {
 			return err
 		}

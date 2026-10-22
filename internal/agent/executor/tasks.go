@@ -197,7 +197,7 @@ func runPythonRun(_ context.Context, s *stepRun) (string, error) {
 		err = fmt.Errorf("%s is not a file", py)
 	}
 	if err != nil {
-		s.addIssue(protocol.Issue{Type: "error", Message: "No interpreter found: " + err.Error()})
+		s.addIssue(protocol.Issue{Type: protocol.IssueError, Message: "No interpreter found: " + err.Error()})
 		return protocol.Failed, nil
 	}
 	var file string
@@ -223,19 +223,19 @@ func runScript(s *stepRun, argv []string, dir string, env []string, cmdLine stri
 	var stderr atomic.Bool
 	onOut := s.onLine
 	if warnings {
-		onOut = func(line string) {
-			s.onLine(line)
+		onOut = func(line string, cut bool) {
+			s.onLine(line, cut)
 			if text, ok := strings.CutPrefix(line, "WARNING: "); ok {
 				s.mu.Lock()
-				s.fx.issues = append(s.fx.issues, protocol.Issue{Type: "warning", Message: s.m.mask(text)})
+				s.fx.issues = append(s.fx.issues, protocol.Issue{Type: protocol.IssueWarning, Message: s.m.mask(text)})
 				s.mu.Unlock()
 			}
 		}
 	}
 	p, err := s.procs.startWith(argv, dir, env, onOut, s.lineLimit, procOpts{cmdLine: cmdLine,
-		onStderr: func(line string) {
+		onStderr: func(line string, cut bool) {
 			stderr.Store(true)
-			s.onLine(line)
+			s.onLine(line, cut)
 		}})
 	if err != nil {
 		return "", err
@@ -246,11 +246,11 @@ func runScript(s *stepRun, argv []string, dir string, env []string, cmdLine stri
 		return "", r.err
 	case r.stopped: // the executor ended the attempt and gives the result
 	case r.signal != "":
-		s.addIssue(protocol.Issue{Type: "error", Message: "the process was ended by the signal " + r.signal})
+		s.addIssue(protocol.Issue{Type: protocol.IssueError, Message: "the process was ended by the signal " + r.signal})
 	case r.exitCode != 0:
-		s.addIssue(protocol.Issue{Type: "error", Message: fmt.Sprintf("the process exited with code %d", r.exitCode)})
+		s.addIssue(protocol.Issue{Type: protocol.IssueError, Message: fmt.Sprintf("the process exited with code %d", r.exitCode)})
 	case stderr.Load() && boolInput(s, "failOnStderr", false):
-		s.addIssue(protocol.Issue{Type: "error", Message: "the process wrote to stderr and failOnStderr is set"})
+		s.addIssue(protocol.Issue{Type: protocol.IssueError, Message: "the process wrote to stderr and failOnStderr is set"})
 	default:
 		return protocol.Succeeded, nil
 	}

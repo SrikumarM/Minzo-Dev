@@ -107,10 +107,10 @@ func TestFailedJobSkipsDependentStage(t *testing.T) {
 	f.finishAll(run.ID, protocol.Failed)
 	f.reconcile(run.ID)
 	f.wantStage(run.ID, "Build", "completed", protocol.Failed)
-	f.wantStage(run.ID, "Deploy", "completed", skipped)
+	f.wantStage(run.ID, "Deploy", "completed", protocol.Skipped)
 	f.wantRun(run.ID, "completed", protocol.Failed)
 	for _, j := range f.jobs(run.ID) {
-		if j.Name == "Ship" && (j.Result == nil || *j.Result != skipped || j.StartedAt != nil) {
+		if j.Name == "Ship" && (j.Result == nil || *j.Result != protocol.Skipped || j.StartedAt != nil) {
 			t.Fatalf("Ship: %+v", j)
 		}
 	}
@@ -183,7 +183,7 @@ func TestManualStage(t *testing.T) {
 			t.Fatal(err)
 		}
 		f.reconcile(run.ID)
-		f.wantStage(run.ID, "Release", "completed", skipped)
+		f.wantStage(run.ID, "Release", "completed", protocol.Skipped)
 		f.wantRun(run.ID, "completed", protocol.Canceled)
 	})
 }
@@ -212,7 +212,7 @@ func TestCancelRunsAlwaysStage(t *testing.T) {
 	f.finish(build.ID, protocol.Canceled)
 	f.reconcile(run.ID)
 	f.wantStage(run.ID, "Build", "completed", protocol.Canceled)
-	f.wantStage(run.ID, "Deploy", "completed", skipped)
+	f.wantStage(run.ID, "Deploy", "completed", protocol.Skipped)
 	f.wantStage(run.ID, "Cleanup", "running", "")
 	ds := f.dispatches(run.ID)
 	if len(ds) != 2 || ds[1].Status != "queued" {
@@ -292,8 +292,8 @@ func TestForkRun(t *testing.T) {
 		}
 		f.reconcile(run.ID)
 		f.wantRun(run.ID, "completed", protocol.Canceled)
-		f.wantStage(run.ID, "Build", "completed", skipped)
-		f.wantStage(run.ID, "Test", "completed", skipped)
+		f.wantStage(run.ID, "Build", "completed", protocol.Skipped)
+		f.wantStage(run.ID, "Test", "completed", protocol.Skipped)
 		if len(f.dispatches(run.ID)) != 0 {
 			t.Fatal("a canceled fork run got a dispatch")
 		}

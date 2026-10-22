@@ -12,22 +12,13 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// UpsertTimeline stores step records of a dispatch in one statement behind the job gate. A record
-// replaces the stored one of its seq, except that a completed record is never replaced by a
-// running one; that write still succeeds. Names are cut to protocol.MaxNameLength characters,
-// issues to the first protocol.MaxRecordIssues with messages cut to protocol.MaxIssueMessage
-// bytes, and NUL is replaced. ErrNotFound: the gate refused k. A *Refusal with ErrInvalid: a seq
-// is not a step of the job.
-func UpsertTimeline(ctx context.Context, db DB, k JobKey, recs []protocol.TimelineRecord) error {
-	// A seq twice in one statement would hit its row twice; keep one record per seq by the upsert's rule.
+// lastPerSeq keeps one record per seq, in first-seen order, chosen by the upsert's rule: a later
+// record replaces an earlier one unless only the earlier one is completed. One statement must not
+// hit a row twice.
+func lastPerSeq(recs []protocol.TimelineRecord) []protocol.TimelineRecord {
 	last := map[int]int{}
 	var keep []protocol.TimelineRecord
-	maxSeq := 0
 	for _, r := range recs {
-		if r.Seq < 1 || r.Seq > math.MaxInt32 {
-			return refuse(ErrInvalid, "seq %d is not a step of this job", r.Seq)
-		}
-		maxSeq = max(maxSeq, r.Seq)
 		i, seen := last[r.Seq]
 		switch {
 		case !seen:
@@ -37,6 +28,24 @@ func UpsertTimeline(ctx context.Context, db DB, k JobKey, recs []protocol.Timeli
 			keep[i] = r
 		}
 	}
+	return keep
+}
+
+// UpsertTimeline stores step records of a dispatch in one statement behind the job gate. A record
+// replaces the stored one of its seq, except that a completed record is never replaced by a
+// running one; that write still succeeds. Names are cut to protocol.MaxNameLength characters,
+// issues to the first protocol.MaxRecordIssues with messages cut to protocol.MaxIssueMessage
+// bytes, and NUL is replaced. ErrNotFound: the gate refused k. A *Refusal with ErrInvalid: a seq
+// is not a step of the job.
+func UpsertTimeline(ctx context.Context, db DB, k JobKey, recs []protocol.TimelineRecord) error {
+	maxSeq := 0
+	for _, r := range recs {
+		if r.Seq < 1 || r.Seq > math.MaxInt32 {
+			return refuse(ErrInvalid, "seq %d is not a step of this job", r.Seq)
+		}
+		maxSeq = max(maxSeq, r.Seq)
+	}
+	keep := lastPerSeq(recs)
 	var (
 		seqs                   []int
 		names, status, results []string

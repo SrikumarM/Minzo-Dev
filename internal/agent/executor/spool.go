@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strconv"
 	"time"
 
 	"github.com/batikair/pipelines/internal/protocol"
@@ -17,7 +18,16 @@ import (
 const logBatchLines = 200
 
 // logCapMarker replaces the dispatch's last storable line, so a reader sees why the log ends (R43).
-const logCapMarker = "[the log ends here: this job reached its limit of 1,000,000 log lines]"
+var logCapMarker = fmt.Sprintf("[the log ends here: this job reached its limit of %s log lines]", groupDigits(protocol.MaxDispatchLines))
+
+// groupDigits writes n >= 0 with a comma between groups of three digits, as 1,000,000.
+func groupDigits(n int) string {
+	s := strconv.Itoa(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
+}
 
 // spoolEntry is one line of the spool file: a masked log line with its step and line number.
 type spoolEntry struct {

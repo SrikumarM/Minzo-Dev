@@ -13,12 +13,12 @@ func TestWorst(t *testing.T) {
 		results    []string
 		none, want string
 	}{
-		{nil, skipped, skipped},
-		{[]string{skipped, skipped}, protocol.Succeeded, protocol.Succeeded}, // a run whose stages were all skipped (R6)
-		{[]string{protocol.Succeeded, skipped}, skipped, protocol.Succeeded},
-		{[]string{protocol.Succeeded, protocol.SucceededWithIssues}, skipped, protocol.SucceededWithIssues},
-		{[]string{protocol.SucceededWithIssues, protocol.Failed, protocol.Succeeded}, skipped, protocol.Failed},
-		{[]string{protocol.Failed, protocol.Canceled, protocol.Succeeded}, skipped, protocol.Canceled},
+		{nil, protocol.Skipped, protocol.Skipped},
+		{[]string{protocol.Skipped, protocol.Skipped}, protocol.Succeeded, protocol.Succeeded}, // a run whose stages were all skipped (R6)
+		{[]string{protocol.Succeeded, protocol.Skipped}, protocol.Skipped, protocol.Succeeded},
+		{[]string{protocol.Succeeded, protocol.SucceededWithIssues}, protocol.Skipped, protocol.SucceededWithIssues},
+		{[]string{protocol.SucceededWithIssues, protocol.Failed, protocol.Succeeded}, protocol.Skipped, protocol.Failed},
+		{[]string{protocol.Failed, protocol.Canceled, protocol.Succeeded}, protocol.Skipped, protocol.Canceled},
 	} {
 		if got := worst(c.results, c.none); got != c.want {
 			t.Errorf("worst(%q, %q) = %q, want %q", c.results, c.none, got, c.want)

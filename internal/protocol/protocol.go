@@ -53,6 +53,12 @@ const (
 	CodeJobTokenInvalid = "job_token_invalid"
 )
 
+// Issue types.
+const (
+	IssueError   = "error"
+	IssueWarning = "warning"
+)
+
 // Issue codes the server sets when it ends a dispatch itself, or drops part of what an agent
 // reported.
 const (
@@ -156,6 +162,8 @@ const (
 	MaxNameLength    = 256       // characters of a record name (cut), a variable or step name (refused)
 	MaxVariables     = 1000      // variables one dispatch stores
 	MaxVariableValue = 64 << 10  // bytes of a variable value
+	MaxOutputsBytes  = 64 << 10  // bytes of complete's encoded outputs (R25, R48)
+	MaxRetryCount    = 10        // retries of a failed task step (R34)
 )
 
 // TimelineRecord is one step record of POST /dispatches/{id}/timeline, keyed by Seq; the body is

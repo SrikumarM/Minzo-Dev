@@ -131,7 +131,7 @@ func TestDecide(t *testing.T) {
 			plan:   newPlan(stage("Build", nil, job("Compile"), job("Test"))),
 			stages: []store.RunStage{srow(1, "Build", "running")},
 			jobs: []store.RunJob{jrow(10, 1, "Compile", "completed", protocol.SucceededWithIssues),
-				jrow(11, 1, "Test", "completed", skipped)},
+				jrow(11, 1, "Test", "completed", protocol.Skipped)},
 			want: []action{{op: opCompleteStage, stage: "Build", result: protocol.SucceededWithIssues}},
 		},
 		{
@@ -175,12 +175,12 @@ func TestDecide(t *testing.T) {
 		},
 		{
 			name: "every stage final finishes the run with the worst result", run: running, plan: twoStages(nil),
-			stages: []store.RunStage{srow(1, "Build", "completed", protocol.SucceededWithIssues), srow(2, "Deploy", "completed", skipped)},
+			stages: []store.RunStage{srow(1, "Build", "completed", protocol.SucceededWithIssues), srow(2, "Deploy", "completed", protocol.Skipped)},
 			want:   []action{{op: opFinishRun, result: protocol.SucceededWithIssues}},
 		},
 		{
 			name: "a run whose stages were all skipped succeeds", run: running, plan: twoStages(nil),
-			stages: []store.RunStage{srow(1, "Build", "completed", skipped), srow(2, "Deploy", "completed", skipped)},
+			stages: []store.RunStage{srow(1, "Build", "completed", protocol.Skipped), srow(2, "Deploy", "completed", protocol.Skipped)},
 			want:   []action{{op: opFinishRun, result: protocol.Succeeded}},
 		},
 		{

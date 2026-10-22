@@ -627,3 +627,62 @@ func TestStopIdle(t *testing.T) {
 	l.Stop()
 	ended(t, done)
 }
+
+// TestKillDuringJob covers a Windows Shutdown during a job: Kill ends the step at once, the agent
+// sends one Failed complete, and the loop ends without another poll.
+func TestKillDuringJob(t *testing.T) {
+	f := &fakeServer{next: jobOf(commandLine("sleep 30"))}
+	var got []protocol.CompleteRequest
+	l := executorLoop(t, f, &got)
+	done := start(l)
+	waitFor(t, "step 1", func() bool { _, ok := f.record(1); return ok })
+	begin := time.Now()
+	l.Kill()
+	ended(t, done)
+	if d := time.Since(begin); d > 10*time.Second || f.count("complete") != 1 || got[0].Result != protocol.Failed {
+		t.Fatalf("after %v: %d complete calls, %+v", d, f.count("complete"), got)
+	}
+	if ev := f.log(); index(ev[index(ev, "complete"):], "poll") >= 0 {
+		t.Fatalf("polled after the kill: %q", ev)
+	}
+}
+
+// TestKillBeforeJob covers a Windows Shutdown while no job runs: a job claimed after it starts
+// killed, and the loop claims no further job.
+func TestKillBeforeJob(t *testing.T) {
+	var idleLoop Loop
+	idleLoop.Kill()
+	ctl := executor.NewControl(0, 0)
+	idleLoop.setControl(ctl)
+	if !ctl.IsKilled() {
+		t.Fatal("a job claimed after Kill is not killed")
+	}
+
+	polled, release := make(chan struct{}), make(chan struct{})
+	f := &fakeServer{next: func(n int) (int, any) {
+		if n == 1 {
+			close(polled)
+			<-release
+			return firstJob(n)
+		}
+		return idle(n)
+	}}
+	l := newLoop(startFake(t, f), &warnings{})
+	var ranAlive atomic.Bool
+	l.Runner = func(ctx context.Context, ctl *executor.Control, msg json.RawMessage) (protocol.CompleteRequest, bool) {
+		ranAlive.Store(!ctl.IsKilled())
+		return failJob(ctx, ctl, msg)
+	}
+	done := start(l)
+	select {
+	case <-polled:
+	case <-time.After(10 * time.Second):
+		t.Fatal("no poll")
+	}
+	l.Kill()
+	close(release)
+	ended(t, done)
+	if ranAlive.Load() || f.count("poll") != 1 {
+		t.Fatalf("job ran unkilled %v; events %q", ranAlive.Load(), f.log())
+	}
+}

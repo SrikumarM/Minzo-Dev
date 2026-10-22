@@ -3,15 +3,13 @@
 package executor
 
 import (
-	"context"
-	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/batikair/pipelines/internal/protocol"
 	"github.com/batikair/pipelines/internal/server/gitprovider/gittest"
@@ -62,25 +60,13 @@ func runCheckout(t *testing.T, work, token string, repos []repository, steps ...
 // runCheckoutVars is runCheckout with the job variables vars.
 func runCheckoutVars(t *testing.T, work, token string, repos []repository, vars map[string]string, steps ...map[string]any) (*fakeReports, protocol.CompleteRequest) {
 	t.Helper()
-	saved := reportTimes
-	reportTimes = reportTiming{batchWait: 10 * time.Millisecond, backoffMin: time.Millisecond, backoffMax: 10 * time.Millisecond}
-	t.Cleanup(func() { reportTimes = saved })
 	msg := fakeMessage(steps...)
 	msg["jobToken"], msg["repositories"] = token, repos
 	for k, v := range vars {
 		msg["variables"].(map[string]string)[k] = v
 	}
-	raw, err := json.Marshal(msg)
-	if err != nil {
-		t.Fatal(err)
-	}
 	f := &fakeReports{}
-	cfg := Config{Client: f, Work: work, Secret: "agent-secret", Agent: map[string]string{"Agent.Name": "a1"}}
-	req, ok := Run(context.Background(), cfg, NewControl(time.Hour, 5*time.Minute), raw)
-	if !ok {
-		t.Fatal("the job is not to be completed")
-	}
-	return f, req
+	return f, runInWork(t, f, work, msg)
 }
 
 func wantSucceeded(t *testing.T, f *fakeReports, req protocol.CompleteRequest) {
@@ -103,6 +89,9 @@ func gitOut(t *testing.T, dir string, args ...string) string {
 // returned file and, when version is set, answers `git version` with it.
 func fakeGit(t *testing.T, version string) string {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the git wrapper is a sh script")
+	}
 	real, err := exec.LookPath("git")
 	if err != nil {
 		t.Skip("git is not on PATH; run the tests through scripts/dev.sh")
@@ -207,8 +196,26 @@ func TestCheckoutPersistCredentials(t *testing.T) { // AE17
 		checkoutStep("self", "persistCredentials", "true"))
 	wantSucceeded(t, f, req)
 	src := filepath.Join(work, "12", "s")
-	if got := gitOut(t, src, "config", "--get-all", "http.extraheader"); got != "AUTHORIZATION: bearer cjt_first" {
+	key := "http." + first.URL + "/team/app.git.extraheader"
+	if got := gitOut(t, src, "config", "--get-all", key); got != "AUTHORIZATION: bearer cjt_first" {
 		t.Fatalf("persisted header %q", got)
+	}
+	// Later git commands send the header to the proxy URL, and to no other host.
+	lsRemote := func(srv *gittest.Server) error {
+		cmd := exec.Command("git", "-C", src, "-c", "http.sslCAInfo="+srv.CAFile, "ls-remote", srv.URL+"/team/app.git")
+		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+		return cmd.Run()
+	}
+	if err := lsRemote(first); err != nil {
+		t.Fatalf("git with the persisted header against the proxy: %v", err)
+	}
+	if err := lsRemote(second); err == nil {
+		t.Fatal("the other host served git without its token")
+	}
+	for _, r := range second.Requests() {
+		if strings.Contains(r.Header.Get("Authorization"), "cjt_first") {
+			t.Fatalf("the job token went to another host: %s %s", r.Method, r.Path)
+		}
 	}
 	f, req = runCheckout(t, work, "cjt_second", []repository{repoPin(second, "self", "team/app", sha)}, checkoutStep("self"))
 	wantSucceeded(t, f, req)

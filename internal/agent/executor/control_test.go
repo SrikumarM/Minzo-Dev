@@ -33,9 +33,9 @@ func TestControlSignals(t *testing.T) {
 	}
 	c.Kill()
 	select {
-	case <-c.Killed():
+	case <-c.kill:
 	default:
-		t.Fatal("Killed is open")
+		t.Fatal("kill is open")
 	}
 }
 

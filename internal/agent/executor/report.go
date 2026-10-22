@@ -216,7 +216,7 @@ func (r *jobReporter) warn(msg string) {
 }
 
 func (r *jobReporter) warnLocked(msg string) {
-	r.issues = append(r.issues, protocol.Issue{Type: "warning", Message: msg})
+	r.issues = append(r.issues, protocol.Issue{Type: protocol.IssueWarning, Message: msg})
 }
 
 // post sends one report until the server takes or refuses it. A 401 marks the job gone and calls
@@ -257,6 +257,13 @@ func (r *jobReporter) post(what string, send func(context.Context) error) bool {
 		}
 		wait = min(wait*2, r.t.backoffMax)
 	}
+}
+
+// pendingRecords is the number of step records still queued to post.
+func (r *jobReporter) pendingRecords() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.records)
 }
 
 // sendRecords posts the queued records until none is left. A record replaced while its post was

@@ -59,4 +59,7 @@ func (t *procTree) signal(sig syscall.Signal) bool {
 	return true
 }
 
+// empty reports whether the group has no members left; it then counts as gone.
+func (t *procTree) empty() bool { return !t.signal(0) }
+
 func (t *procTree) release() {}

@@ -5,14 +5,16 @@ package executor
 import (
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"slices"
 	"sync"
 	"syscall"
 	"time"
 )
 
-// procWaitDelay is how long a step's output pipes stay open after its main process exits, so a
-// background child holding stdout cannot keep the step open.
+// procWaitDelay is how long a step's output is still read into its log after its main process
+// exits, so a background child holding stdout cannot keep the step open.
 const procWaitDelay = 2 * time.Second
 
 // jobProcs holds the process tree of every step a job started. A tree outlives its step's main
@@ -20,13 +22,21 @@ const procWaitDelay = 2 * time.Second
 type jobProcs struct {
 	mu    sync.Mutex
 	trees []*procTree
+	open  []*stepProc // steps whose output pipes a process may still hold
 }
 
-// stepProc is one running step process.
+// stepProc is one running step process. Its stdout and stderr are pipes the agent owns, not
+// os/exec: os/exec closes them procWaitDelay after the main process exits, and a background
+// service writing to them later would die of SIGPIPE.
 type stepProc struct {
 	cmd            *exec.Cmd
 	tree           *procTree
+	procs          *jobProcs
 	stdout, stderr *lineWriter
+	pipes          [2]*os.File   // the read ends of stdout and stderr
+	drained        chan struct{} // closed once both pipes reached their end or were closed
+	mu             sync.Mutex    // held while a line writer runs
+	detached       bool          // wait returned: output is still read, but dropped
 	stopOnce       sync.Once
 }
 
@@ -39,70 +49,132 @@ type procResult struct {
 }
 
 // start runs argv in dir with env and sends each line of its stdout and stderr to onLine, from
-// two goroutines. Lines are cut at lineLimit() bytes.
-func (j *jobProcs) start(argv []string, dir string, env []string, onLine func(string), lineLimit func() int) (*stepProc, error) {
+// two goroutines, until wait returns. Lines are cut at lineLimit() bytes, and onLine's cut says
+// so.
+func (j *jobProcs) start(argv []string, dir string, env []string, onLine func(line string, cut bool), lineLimit func() int) (*stepProc, error) {
 	return j.startWith(argv, dir, env, onLine, lineLimit, procOpts{})
 }
 
 // procOpts are start options the script tasks need.
 type procOpts struct {
-	onStderr func(string) // stderr lines go here instead of to onLine
-	cmdLine  string       // Windows: the exact command line, which Go's argument quoting cannot give cmd.exe
+	onStderr func(line string, cut bool) // stderr lines go here instead of to onLine
+	cmdLine  string                      // Windows: the exact command line, which Go's argument quoting cannot give cmd.exe
 }
 
 // startWith is start with the options o.
-func (j *jobProcs) startWith(argv []string, dir string, env []string, onLine func(string), lineLimit func() int, o procOpts) (*stepProc, error) {
+func (j *jobProcs) startWith(argv []string, dir string, env []string, onLine func(string, bool), lineLimit func() int, o procOpts) (*stepProc, error) {
 	if len(argv) == 0 {
 		return nil, errors.New("start step process: empty command")
+	}
+	var pipes, ends [2]*os.File
+	for i := range pipes {
+		r, w, err := os.Pipe()
+		if err != nil {
+			closeFiles(pipes[:]...)
+			closeFiles(ends[:]...)
+			return nil, fmt.Errorf("start step process: %w", err)
+		}
+		pipes[i], ends[i] = r, w
 	}
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = dir
 	cmd.Env = env
-	cmd.WaitDelay = procWaitDelay
+	cmd.Stdout, cmd.Stderr = ends[0], ends[1]
 	p := &stepProc{
-		cmd:    cmd,
-		stdout: &lineWriter{emit: onLine, limit: lineLimit},
-		stderr: &lineWriter{emit: onLine, limit: lineLimit},
+		cmd:     cmd,
+		procs:   j,
+		stdout:  &lineWriter{emit: onLine, limit: lineLimit},
+		stderr:  &lineWriter{emit: onLine, limit: lineLimit},
+		pipes:   pipes,
+		drained: make(chan struct{}),
 	}
 	if o.onStderr != nil {
 		p.stderr.emit = o.onStderr
 	}
-	cmd.Stdout, cmd.Stderr = p.stdout, p.stderr
 	setProcAttr(cmd)
 	if o.cmdLine != "" {
 		setCmdLine(cmd, o.cmdLine)
 	}
-	if err := cmd.Start(); err != nil {
+	err := cmd.Start()
+	closeFiles(ends[:]...) // the child has its own copies; the pipes end when every holder is gone
+	if err != nil {
+		closeFiles(pipes[:]...)
 		return nil, fmt.Errorf("start step process: %w", err)
 	}
 	tree, err := attachProcTree(cmd)
 	if err != nil {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
+		closeFiles(pipes[:]...)
 		return nil, fmt.Errorf("start step process: %w", err)
 	}
 	p.tree = tree
+	var readers sync.WaitGroup
+	readers.Go(func() { p.read(pipes[0], p.stdout) })
+	readers.Go(func() { p.read(pipes[1], p.stderr) })
+	go func() {
+		readers.Wait()
+		close(p.drained)
+	}()
 	j.mu.Lock()
 	j.trees = append(j.trees, tree)
+	j.open = append(j.open, p)
 	j.mu.Unlock()
 	return p, nil
 }
 
+// read sends pipe r to w until wait returns, then reads it to its end and drops what it reads, so
+// a background process can keep writing. The end comes when the last process holding the pipe
+// exits, or killAll closes it.
+func (p *stepProc) read(r *os.File, w *lineWriter) {
+	defer r.Close()
+	buf := make([]byte, 32<<10)
+	for {
+		n, err := r.Read(buf)
+		p.mu.Lock()
+		if !p.detached {
+			_, _ = w.Write(buf[:n])
+		}
+		p.mu.Unlock()
+		if err != nil {
+			return
+		}
+	}
+}
+
+func closeFiles(files ...*os.File) {
+	for _, f := range files {
+		if f != nil {
+			_ = f.Close()
+		}
+	}
+}
+
 // killAll ends every process tree the job's steps started and returns once they are gone or
-// were sent SIGKILL. Call it at job end and on cancel, stop and kill.
+// were sent SIGKILL, and their output pipes are closed. Call it at job end and on cancel, stop
+// and kill.
 func (j *jobProcs) killAll() {
 	j.mu.Lock()
-	trees := j.trees
-	j.trees = nil
+	trees, open := j.trees, j.open
+	j.trees, j.open = nil, nil
 	j.mu.Unlock()
 	var wg sync.WaitGroup
 	for _, t := range trees {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			t.kill()
 			t.release()
-		}()
+		})
+	}
+	wg.Wait()
+	// A pipe ends once its processes are gone; close one a process outside the tree still holds.
+	for _, p := range open {
+		wg.Go(func() {
+			select {
+			case <-p.drained:
+			case <-time.After(procWaitDelay):
+				closeFiles(p.pipes[:]...)
+			}
+		})
 	}
 	wg.Wait()
 }
@@ -114,14 +186,23 @@ func (p *stepProc) stop() {
 }
 
 // wait returns once the main process has exited and its output is read, or procWaitDelay after
-// the exit if a background process still holds the pipes. Call it once.
+// the exit if a background process still holds the pipes. No line reaches onLine after it
+// returns. A tree found empty then is dropped, so killAll never signals an id the system may have
+// reused. Call it once.
 func (p *stepProc) wait() procResult {
 	err := p.cmd.Wait()
+	select {
+	case <-p.drained:
+	case <-time.After(procWaitDelay):
+	}
+	p.mu.Lock()
+	p.detached = true
 	p.stdout.flush()
 	p.stderr.flush()
+	p.mu.Unlock()
 	r := procResult{exitCode: -1, stopped: p.tree.killed.Load()}
 	var exitErr *exec.ExitError
-	if err != nil && !errors.Is(err, exec.ErrWaitDelay) && !errors.As(err, &exitErr) {
+	if err != nil && !errors.As(err, &exitErr) {
 		r.err = err
 	}
 	if ps := p.cmd.ProcessState; ps != nil {
@@ -130,5 +211,14 @@ func (p *stepProc) wait() procResult {
 			r.signal = ws.Signal().String()
 		}
 	}
+	drained, empty := closed(p.drained), p.tree.empty()
+	p.procs.mu.Lock()
+	if drained {
+		p.procs.open = slices.DeleteFunc(p.procs.open, func(o *stepProc) bool { return o == p })
+	}
+	if empty {
+		p.procs.trees = slices.DeleteFunc(p.procs.trees, func(t *procTree) bool { return t == p.tree })
+	}
+	p.procs.mu.Unlock()
 	return r
 }

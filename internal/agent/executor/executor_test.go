@@ -5,6 +5,7 @@ package executor
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -51,15 +52,15 @@ func (f *fakeTask) run(ctx context.Context, s *stepRun) (string, error) {
 	for _, name := range strings.Fields(in["env"]) {
 		line := name + " unset"
 		for _, kv := range s.env {
-			if v, ok := strings.CutPrefix(kv, name+"="); ok {
+			if k, v, _ := strings.Cut(kv, "="); foldEnv(k) == foldEnv(name) {
 				line = name + "=" + v
 			}
 		}
-		s.onLine(line)
+		s.onLine(line, false)
 	}
 	if out := in["out"]; out != "" {
 		for _, l := range strings.Split(out, "\n") {
-			s.onLine(strings.ReplaceAll(l, "{n}", strconv.Itoa(n)))
+			s.onLine(strings.ReplaceAll(l, "{n}", strconv.Itoa(n)), false)
 		}
 	}
 	if name := in["tempfile"]; name != "" {
@@ -183,6 +184,24 @@ func (r *jobRun) wait(t *testing.T) protocol.CompleteRequest {
 func runJob(t *testing.T, f *fakeReports, msg map[string]any) protocol.CompleteRequest {
 	t.Helper()
 	return startJob(t, f, NewControl(time.Hour, 5*time.Minute), msg).wait(t)
+}
+
+// runInWork runs msg to its end in the work folder work.
+func runInWork(t *testing.T, f *fakeReports, work string, msg map[string]any) protocol.CompleteRequest {
+	t.Helper()
+	saved := reportTimes
+	reportTimes = reportTiming{batchWait: 10 * time.Millisecond, backoffMin: time.Millisecond, backoffMax: 10 * time.Millisecond}
+	t.Cleanup(func() { reportTimes = saved })
+	raw, err := json.Marshal(msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := Config{Client: f, Work: work, Secret: "agent-secret", Agent: map[string]string{"Agent.Name": "a1"}}
+	req, ok := Run(context.Background(), cfg, NewControl(time.Hour, 5*time.Minute), raw)
+	if !ok {
+		t.Fatal("the job is not to be completed")
+	}
+	return req
 }
 
 // results returns the result of each stored step record by seq, "" for none.
@@ -573,6 +592,141 @@ func TestJobLoggingCommandEffects(t *testing.T) { // AE14
 		t.Fatalf("step 3 lines %q", got)
 	}
 	if req.Result != protocol.SucceededWithIssues {
+		t.Fatalf("job %s", req.Result)
+	}
+}
+
+// A System.DefinitionId other than digits fails the job before any step, and no clean mode
+// removes anything outside the work folder.
+func TestJobDefinitionIdGuard(t *testing.T) {
+	ft := newFakeTask(t)
+	for _, id := range []string{"", "..", "1/../2", "12a"} {
+		t.Run(id, func(t *testing.T) {
+			parent := t.TempDir()
+			work, sentinel := filepath.Join(parent, "work"), filepath.Join(parent, "sentinel")
+			if err := os.WriteFile(sentinel, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			msg := fakeMessage(fakeStep(nil))
+			msg["variables"] = map[string]string{"System.DefinitionId": id}
+			msg["job"].(map[string]any)["workspace"] = map[string]string{"clean": "all"}
+			f := &fakeReports{}
+			req := runInWork(t, f, work, msg)
+			if req.Result != protocol.Failed || len(req.Issues) == 0 ||
+				!strings.HasPrefix(req.Issues[0].Message, "the workspace could not be prepared") {
+				t.Fatalf("job %s, issues %+v", req.Result, req.Issues)
+			}
+			if ft.attemptsOf(1) != 0 || f.record(1).Seq != 0 {
+				t.Fatalf("step 1 ran: %d attempts, record %+v", ft.attemptsOf(1), f.record(1))
+			}
+			if _, err := os.Stat(sentinel); err != nil {
+				t.Fatalf("the file next to the work folder is gone: %v", err)
+			}
+		})
+	}
+}
+
+// job.workspace.clean removes the folders it names before the first step; a and TestResults are
+// always emptied.
+func TestJobWorkspaceClean(t *testing.T) {
+	newFakeTask(t)
+	dirs := []string{"s", "a", "b", "TestResults"}
+	for _, tc := range []struct {
+		clean string // "" sends no workspace
+		kept  []string
+	}{
+		{"", []string{"s", "b"}},
+		{"outputs", []string{"s"}},
+		{"Resources", []string{"b"}},
+		{"all", nil},
+		{"none", []string{"s", "b"}},
+		{"bogus", []string{"s", "b"}},
+	} {
+		t.Run(tc.clean, func(t *testing.T) {
+			work := t.TempDir()
+			for _, d := range dirs {
+				if err := os.MkdirAll(filepath.Join(work, "12", d), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(work, "12", d, "marker"), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			msg := fakeMessage(fakeStep(nil))
+			if tc.clean != "" {
+				msg["job"].(map[string]any)["workspace"] = map[string]string{"clean": tc.clean}
+			}
+			f := &fakeReports{}
+			if req := runInWork(t, f, work, msg); req.Result != protocol.Succeeded {
+				t.Fatalf("job %s, issues %+v", req.Result, req.Issues)
+			}
+			var kept []string
+			for _, d := range dirs {
+				if _, err := os.Stat(filepath.Join(work, "12", d, "marker")); err == nil {
+					kept = append(kept, d)
+				}
+			}
+			if !slices.Equal(kept, tc.kept) {
+				t.Fatalf("kept %q, want %q", kept, tc.kept)
+			}
+		})
+	}
+}
+
+// A task.setvariable or task.setsecret line the splitter cut is not applied: the step gets an
+// error, and the value is masked up to the cut.
+func TestJobCutSetVariable(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("runs sh")
+	}
+	newFakeTask(t)
+	f := &fakeReports{}
+	// The first value makes the masker's longest value about 43 KiB, so the second is longer.
+	sh := `printf '##ci[task.setvariable variable=big;issecret=true]'; head -c 40000 /dev/zero | tr '\0' v; echo
+printf '##ci[task.setsecret]'; head -c 100000 /dev/zero | tr '\0' w; echo`
+	runJob(t, f, fakeMessage(fakeStep(map[string]string{"sh": sh}), fakeStep(map[string]string{"out": "[$(big)]"})))
+	want := []string{
+		"error: the logging command task.setvariable was longer than 32 KiB and was not applied",
+		"error: the logging command task.setsecret was longer than 32 KiB and was not applied",
+	}
+	if got := issueTexts(f.record(1).Issues); !slices.Equal(got, want) {
+		t.Fatalf("step 1 issues %q", got)
+	}
+	for _, l := range f.stepLines(t, 1) {
+		if strings.Contains(l, "vvv") || strings.Contains(l, "www") {
+			t.Fatalf("a value was logged: %.80q", l)
+		}
+	}
+	if got := f.stepLines(t, 2); !slices.Equal(got, []string{"[$(big)]"}) {
+		t.Fatalf("step 2 lines %q", got)
+	}
+}
+
+// A cancel while the server cannot be reached waits at most cancelRecords for the step records,
+// so the always() step still runs.
+func TestJobCancelServerUnreachable(t *testing.T) {
+	ct := controlTimes
+	ct.cancelRecords = 100 * time.Millisecond
+	shortControl(t, ct)
+	ft := newFakeTask(t)
+	var down atomic.Bool
+	f := &fakeReports{answer: func(kind string, _ int) (error, bool) {
+		if down.Load() && kind == "timeline" {
+			return errors.New("dial tcp: connection refused"), false
+		}
+		return nil, true
+	}}
+	ctl := NewControl(time.Hour, 5*time.Minute)
+	run := startJob(t, f, ctl, fakeMessage(fakeStep(map[string]string{"block": "true"}), fakeStep(nil, "condition", "always()")))
+	ft.waitStarted(t, 1)
+	eventually(t, "the running record", func() bool { return f.record(1).Status == protocol.StepRunning })
+	down.Store(true)
+	ctl.Cancel()
+	ft.waitStarted(t, 2)
+	down.Store(false)
+	req := run.wait(t)
+	wantResults(t, f, protocol.Canceled, protocol.Succeeded)
+	if req.Result != protocol.Canceled {
 		t.Fatalf("job %s", req.Result)
 	}
 }

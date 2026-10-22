@@ -32,12 +32,6 @@ type Config struct {
 	Agent map[string]string
 }
 
-// maxOutputs bounds the JSON of complete.outputs (R25).
-const maxOutputs = 64 << 10
-
-// maxRetries is the most retries of a failed task step (R34).
-const maxRetries = 10
-
 // agentStopped is the error of a job the agent stopped before it finished (R37).
 const agentStopped = "the agent stopped before the job finished"
 
@@ -58,7 +52,8 @@ const agentStopped = "the agent stopped before the job finished"
 //   - s.exec(argv, dir, env) to run a process with its output going through the parser and the
 //     masker to the log; for other start options, s.procs.start(argv, dir, env, s.onLine,
 //     s.lineLimit) and then s.wait(p);
-//   - s.log(text) for a line of the agent's own (masked, not parsed); s.warn(msg) and
+//   - s.log(text) for a line of the agent's own (masked, not parsed), s.logLine(text, cut) for a
+//     process's output line that is not parsed; s.warn(msg) and
 //     s.addIssue(is) for the step record; s.setVariable(name, value) for a variable later steps
 //     see, free of the read-only rules (checkout's System.DefaultWorkingDirectory);
 //   - s.m, the job's masker, and s.jobToken and s.repositories for checkout through the proxy.
@@ -119,22 +114,21 @@ func Run(ctx context.Context, cfg Config, ctl *Control, raw json.RawMessage) (pr
 	msg, err := decodeMessage(raw)
 	if err != nil {
 		return protocol.CompleteRequest{Result: protocol.Failed,
-			Issues: []protocol.Issue{{Type: "error", Message: "the job message could not be read: " + err.Error()}}}, true
+			Issues: []protocol.Issue{{Type: protocol.IssueError, Message: "the job message could not be read: " + err.Error()}}}, true
 	}
 	defer context.AfterFunc(ctx, ctl.Kill)()
 	j := &job{cfg: cfg, ctl: ctl, msg: msg, vars: variables{}, readOnly: map[string]bool{},
 		outputs: map[string]output{}, worst: protocol.Succeeded}
 	j.m = newMasker(append(slices.Collect(maps.Values(msg.Secrets)), msg.JobToken, cfg.Secret)...)
-	// The drain ends with this context: margin before the stop deadline, at once on a kill (KTD4).
 	rctx, cancel := ctl.reportContext(ctx, controlTimes.drainMargin, 0)
 	defer cancel()
 	if j.rep, err = newJobReporter(rctx, cfg.Client, msg.DispatchID, msg.JobToken, cfg.Work, j.m, ctl.Kill); err != nil {
 		return protocol.CompleteRequest{Result: protocol.Failed,
-			Issues: []protocol.Issue{{Type: "error", Message: j.m.mask("the log spool could not be created: " + err.Error())}}}, true
+			Issues: []protocol.Issue{{Type: protocol.IssueError, Message: j.m.mask("the log spool could not be created: " + err.Error())}}}, true
 	}
 	if err := j.prepare(); err != nil {
 		j.worst = protocol.Failed
-		j.issues = append(j.issues, protocol.Issue{Type: "error", Message: "the workspace could not be prepared: " + err.Error()})
+		j.issues = append(j.issues, protocol.Issue{Type: protocol.IssueError, Message: "the workspace could not be prepared: " + err.Error()})
 	} else {
 		j.runSteps()
 	}
@@ -153,7 +147,7 @@ func Run(ctx context.Context, cfg Config, ctl *Control, raw json.RawMessage) (pr
 }
 
 func (j *job) warn(msg string) {
-	j.issues = append(j.issues, protocol.Issue{Type: "warning", Message: msg})
+	j.issues = append(j.issues, protocol.Issue{Type: protocol.IssueWarning, Message: msg})
 }
 
 // complete builds the complete request: the result, the job's issues and the outputs (R7, R25).
@@ -164,7 +158,7 @@ func (j *job) complete(canceled bool, flushErr error) protocol.CompleteRequest {
 		req.Result = protocol.Canceled
 	case j.cut:
 		req.Result = protocol.Failed
-		j.issues = append([]protocol.Issue{{Type: "error", Message: agentStopped}}, j.issues...)
+		j.issues = append([]protocol.Issue{{Type: protocol.IssueError, Message: agentStopped}}, j.issues...)
 	}
 	if n := j.rep.unsentLines(); flushErr != nil && n > 0 {
 		j.warn(fmt.Sprintf("%d log lines were not uploaded", n))
@@ -176,9 +170,9 @@ func (j *job) complete(canceled bool, flushErr error) protocol.CompleteRequest {
 			out[o.key] = j.m.mask(o.value)
 		}
 		b, _ := json.Marshal(out)
-		if len(b) > maxOutputs {
-			j.issues = append(j.issues, protocol.Issue{Type: "warning", Code: protocol.IssueOutputsDropped,
-				Message: fmt.Sprintf("the job's output variables were dropped: their JSON is %d bytes, over %d", len(b), maxOutputs)})
+		if len(b) > protocol.MaxOutputsBytes {
+			j.issues = append(j.issues, protocol.Issue{Type: protocol.IssueWarning, Code: protocol.IssueOutputsDropped,
+				Message: fmt.Sprintf("the job's output variables were dropped: their JSON is %d bytes, over %d", len(b), protocol.MaxOutputsBytes)})
 		} else {
 			req.Outputs = b
 		}
@@ -265,7 +259,11 @@ func (j *job) runSteps() {
 		if j.ctl.canceled() && !j.cancelSeen {
 			j.cancelSeen = true
 			j.procs.killAll()
-			j.recordsPosted(j.ctl.budgetEnd())
+			deadline := j.ctl.budgetEnd()
+			if d := time.Now().Add(controlTimes.cancelRecords); d.Before(deadline) {
+				deadline = d
+			}
+			j.recordsPosted(deadline)
 		}
 		switch {
 		case j.ctl.stopped() || j.ctl.killed():
@@ -280,13 +278,11 @@ func (j *job) runSteps() {
 
 // recordsPosted waits until every queued step record was posted, so a 401 on the canceled step's
 // record kills the job before a step runs under canceled() (AE19), or the job is killed, or until
-// deadline.
+// deadline. runSteps gives it at most controlTimes.cancelRecords, so a server out of reach does not
+// use up the cancel budget of the canceled() and always() steps.
 func (j *job) recordsPosted(deadline time.Time) {
 	for time.Now().Before(deadline) && !j.ctl.killed() {
-		j.rep.mu.Lock()
-		n := len(j.rep.records)
-		j.rep.mu.Unlock()
-		if n == 0 {
+		if j.rep.pendingRecords() == 0 {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -324,7 +320,7 @@ func (j *job) step(s *messageStep) {
 	rec.StartedAt = &start
 	result := protocol.Failed
 	if err != nil {
-		sr.addIssue(protocol.Issue{Type: "error", Message: "the step condition could not be evaluated: " + err.Error()})
+		sr.addIssue(protocol.Issue{Type: protocol.IssueError, Message: "the step condition could not be evaluated: " + err.Error()})
 	} else {
 		j.rep.stepRecord(protocol.TimelineRecord{Seq: s.Seq, Name: rec.Name, Status: protocol.StepRunning, StartedAt: &start})
 		result = j.runStep(sr)
@@ -365,12 +361,12 @@ func (j *job) runStep(s *stepRun) string {
 		if s.step.Kind == stepTask {
 			what = "the task " + s.step.Task.Name + "@" + s.step.Task.Version
 		}
-		s.addIssue(protocol.Issue{Type: "error", Message: what + " is not available on this agent"})
+		s.addIssue(protocol.Issue{Type: protocol.IssueError, Message: what + " is not available on this agent"})
 		return protocol.Failed
 	}
 	retries := 0
 	if s.step.Kind == stepTask {
-		retries = min(max(s.step.RetryCountOnTaskFailure, 0), maxRetries)
+		retries = min(max(s.step.RetryCountOnTaskFailure, 0), protocol.MaxRetryCount)
 	}
 	for n := 1; ; n++ {
 		if retries > 0 {
@@ -379,7 +375,7 @@ func (j *job) runStep(s *stepRun) string {
 		result, ended := j.attempt(s, run)
 		switch {
 		case errors.Is(ended, errStepTimeout):
-			s.addIssue(protocol.Issue{Type: "error", Message: fmt.Sprintf("the step timed out after %d minutes", s.step.TimeoutInMinutes)})
+			s.addIssue(protocol.Issue{Type: protocol.IssueError, Message: fmt.Sprintf("the step timed out after %d minutes", s.step.TimeoutInMinutes)})
 			return protocol.Failed
 		case ended != nil:
 			return protocol.Canceled
@@ -429,7 +425,7 @@ func (j *job) attempt(s *stepRun, run taskRunner) (string, error) {
 				return protocol.Failed, why
 			}
 			if a.err != nil {
-				s.addIssue(protocol.Issue{Type: "error", Message: a.err.Error()})
+				s.addIssue(protocol.Issue{Type: protocol.IssueError, Message: a.err.Error()})
 				a.result = protocol.Failed
 			}
 			s.mu.Lock()
@@ -474,7 +470,7 @@ func (j *job) apply(s *stepRun) {
 			key = name + "." + v.name
 		}
 		lk := strings.ToLower(key)
-		if !v.internal && (j.readOnly[lk] || !v.output && refusedVariable(key, nil)) {
+		if !v.internal && (j.readOnly[lk] || !v.output && predefinedVariable(key)) {
 			s.warnLocked(fmt.Sprintf("the variable %s is read-only and was not set", key))
 			continue
 		}
@@ -575,13 +571,19 @@ func (s *stepRun) wait(p *stepProc) procResult {
 func (s *stepRun) lineLimit() int { return maskedLogLineMax + s.m.maxLen() }
 
 // onLine takes one output line: the parser and the masker, then the log, and the command's
-// effect for the end of the step (R19-R23).
-func (s *stepRun) onLine(line string) {
-	text, keep, c := processLogLine(line, s.m, s.debug)
+// effect for the end of the step (R19-R23). A task.setvariable or task.setsecret line the
+// splitter cut (cut) is not applied: its value would be cut too.
+func (s *stepRun) onLine(line string, cut bool) {
+	text, keep, c := processLogLine(line, cut, s.m, s.debug)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if keep {
 		s.j.rep.line(s.step.Seq, text)
+	}
+	if cut && (c.Name == "task.setvariable" || c.Name == "task.setsecret") {
+		s.fx.issues = append(s.fx.issues, protocol.Issue{Type: protocol.IssueError,
+			Message: fmt.Sprintf("the logging command %s was longer than %d KiB and was not applied", c.Name, maskedLogLineMax>>10)})
+		return
 	}
 	switch c.Kind {
 	case logCmdUnsupported:
@@ -605,10 +607,13 @@ func (s *stepRun) onLine(line string) {
 }
 
 // log writes a line of the agent's own to the step's log, masked and not parsed.
-func (s *stepRun) log(text string) {
+func (s *stepRun) log(text string) { s.logLine(text, false) }
+
+// logLine is log for a process's output line; cut says the line splitter cut it.
+func (s *stepRun) logLine(text string, cut bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.j.rep.line(s.step.Seq, s.m.maskLogLine(text))
+	s.j.rep.line(s.step.Seq, s.m.maskLogLine(text, cut))
 }
 
 func (s *stepRun) addIssue(is protocol.Issue) {
@@ -617,10 +622,12 @@ func (s *stepRun) addIssue(is protocol.Issue) {
 	s.issues = append(s.issues, is)
 }
 
-func (s *stepRun) warn(msg string) { s.addIssue(protocol.Issue{Type: "warning", Message: msg}) }
+func (s *stepRun) warn(msg string) {
+	s.addIssue(protocol.Issue{Type: protocol.IssueWarning, Message: msg})
+}
 
 func (s *stepRun) warnLocked(msg string) {
-	s.issues = append(s.issues, protocol.Issue{Type: "warning", Message: msg})
+	s.issues = append(s.issues, protocol.Issue{Type: protocol.IssueWarning, Message: msg})
 }
 
 func (s *stepRun) warnOnce(key, msg string) {

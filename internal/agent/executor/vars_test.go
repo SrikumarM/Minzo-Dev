@@ -23,15 +23,14 @@ func TestVariablesCaseAndSecret(t *testing.T) {
 	}
 }
 
-func TestRefusedVariable(t *testing.T) {
-	ro := map[string]bool{"pinned": true}
+func TestPredefinedVariable(t *testing.T) {
 	for name, want := range map[string]bool{
-		"Pinned": true, "Build.BuildNumber": true, "agent.os": true, "System.AccessToken": true,
+		"Build.BuildNumber": true, "agent.os": true, "System.AccessToken": true,
 		"Pipeline.Workspace": true, "Environment.Name": true, "Strategy.CycleName": true, "resources.x": true,
 		"System.Debug": false, "color": false, "Builder": false,
 	} {
-		if got := refusedVariable(name, ro); got != want {
-			t.Errorf("refusedVariable(%q) = %v", name, got)
+		if got := predefinedVariable(name); got != want {
+			t.Errorf("predefinedVariable(%q) = %v", name, got)
 		}
 	}
 }

@@ -75,6 +75,29 @@ func (t *procTree) kill() {
 	}
 }
 
+// jobAccounting is JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, which x/sys/windows does not define.
+type jobAccounting struct {
+	TotalUserTime, TotalKernelTime, ThisPeriodTotalUserTime, ThisPeriodTotalKernelTime int64
+	TotalPageFaultCount, TotalProcesses, ActiveProcesses, TotalTerminatedProcesses     uint32
+}
+
+// empty reports whether no process is left in the job, and then closes its handle as release does.
+func (t *procTree) empty() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.job == 0 {
+		return true
+	}
+	var info jobAccounting
+	if err := windows.QueryInformationJobObject(t.job, windows.JobObjectBasicAccountingInformation,
+		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)), nil); err != nil || info.ActiveProcesses != 0 {
+		return false
+	}
+	_ = windows.CloseHandle(t.job)
+	t.job = 0
+	return true
+}
+
 // release closes the job handle, so a late kill cannot hit a reused handle.
 func (t *procTree) release() {
 	t.mu.Lock()

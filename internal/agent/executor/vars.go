@@ -51,13 +51,9 @@ func (vs variables) values() map[string]string {
 // the one predefined name a step may set.
 var predefinedPrefixes = []string{"agent.", "build.", "system.", "pipeline.", "environment.", "strategy.", "resources."}
 
-// refusedVariable reports whether task.setvariable may not set name: a name the YAML or an
-// earlier step marked read-only, keyed lower-cased in readOnly, or a predefined name.
-func refusedVariable(name string, readOnly map[string]bool) bool {
+// predefinedVariable reports whether name is a predefined name task.setvariable may not set.
+func predefinedVariable(name string) bool {
 	k := strings.ToLower(name)
-	if readOnly[k] {
-		return true
-	}
 	return k != "system.debug" && slices.ContainsFunc(predefinedPrefixes, func(p string) bool { return strings.HasPrefix(k, p) })
 }
 

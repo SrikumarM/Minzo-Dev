@@ -84,7 +84,7 @@ func TestSpoolLineCap(t *testing.T) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if len(f.lines) != 2 || f.lines[[2]int{1, protocol.MaxDispatchLines - 1}] != "last" ||
-		f.lines[[2]int{1, protocol.MaxDispatchLines}] != logCapMarker {
+		f.lines[[2]int{1, protocol.MaxDispatchLines}] != "[the log ends here: this job reached its limit of 1,000,000 log lines]" {
 		t.Fatalf("lines %v", f.lines)
 	}
 	if w := r.warnings(); len(w) != 1 || !strings.Contains(w[0].Message, "limit") {

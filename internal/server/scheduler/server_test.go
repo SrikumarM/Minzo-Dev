@@ -158,7 +158,7 @@ func TestServerStepsSeeVariables(t *testing.T) {
 	run := f.newRun(newPlan(stage("Pause", nil, j)))
 	f.reconcile(run.ID)
 	f.wantRun(run.ID, "completed", protocol.Succeeded)
-	if _, steps := f.serverJobOf(run.ID); len(steps) != 2 || steps[0].Result != protocol.Succeeded || steps[1].Result != skipped {
+	if _, steps := f.serverJobOf(run.ID); len(steps) != 2 || steps[0].Result != protocol.Succeeded || steps[1].Result != protocol.Skipped {
 		t.Fatalf("steps %+v", steps)
 	}
 }
@@ -186,7 +186,7 @@ func TestServerAlwaysJobOutlivesCancel(t *testing.T) {
 	f.wantRun(run.ID, "completed", protocol.Canceled)
 	got, steps := f.serverJobOf(run.ID)
 	f.wantJob(got, "completed", protocol.Succeeded)
-	if len(steps) != 2 || steps[0].Result != protocol.Succeeded || steps[1].Result != skipped {
+	if len(steps) != 2 || steps[0].Result != protocol.Succeeded || steps[1].Result != protocol.Skipped {
 		t.Fatalf("steps %+v", steps)
 	}
 }
@@ -231,14 +231,14 @@ func TestServerStepConditions(t *testing.T) {
 		{
 			name:  "a failed step skips the default steps after it, and failed() runs",
 			steps: []*plan.Step{waitStep("abc"), waitStep("0"), when(waitStep("0"), "failed()")},
-			want:  []string{protocol.Failed, skipped, protocol.Succeeded}, job: protocol.Failed,
+			want:  []string{protocol.Failed, protocol.Skipped, protocol.Succeeded}, job: protocol.Failed,
 		},
 		{
 			name: "continueOnError gives SucceededWithIssues, and a disabled step is skipped",
 			steps: []*plan.Step{func() *plan.Step { s := waitStep("abc"); s.ContinueOnError = true; return s }(),
 				func() *plan.Step { s := waitStep("0"); s.Enabled = false; return s }(),
 				when(waitStep("0"), "failed()"), waitStep("0")},
-			want: []string{protocol.SucceededWithIssues, skipped, skipped, protocol.Succeeded}, job: protocol.SucceededWithIssues,
+			want: []string{protocol.SucceededWithIssues, protocol.Skipped, protocol.Skipped, protocol.Succeeded}, job: protocol.SucceededWithIssues,
 		},
 		{
 			name:  "a condition that cannot be evaluated fails the step",
@@ -256,7 +256,7 @@ func TestServerStepConditions(t *testing.T) {
 				t.Fatalf("steps %+v", steps)
 			}
 			for i, s := range steps {
-				if s.Result != c.want[i] || s.Result == skipped && s.StartedAt != nil {
+				if s.Result != c.want[i] || s.Result == protocol.Skipped && s.StartedAt != nil {
 					t.Fatalf("step %d is %+v, want %s", i, s, c.want[i])
 				}
 			}

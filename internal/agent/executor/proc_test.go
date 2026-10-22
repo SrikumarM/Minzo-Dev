@@ -10,8 +10,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/batikair/pipelines/internal/protocol"
 )
 
 // startSh runs script with sh and returns its process and a channel of its output lines.
@@ -19,7 +22,7 @@ func startSh(t *testing.T, j *jobProcs, script string) (*stepProc, chan string) 
 	t.Helper()
 	lines := make(chan string, 100)
 	p, err := j.start([]string{"sh", "-c", script}, t.TempDir(), os.Environ(),
-		func(s string) { lines <- s }, func() int { return 32 << 10 })
+		func(s string, _ bool) { lines <- s }, func() int { return 32 << 10 })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +142,7 @@ func TestProcStderrCallback(t *testing.T) {
 	t.Cleanup(j.killAll)
 	var out, errs []string
 	p, err := j.startWith([]string{"sh", "-c", "echo out; echo err >&2"}, t.TempDir(), os.Environ(),
-		func(s string) { out = append(out, s) }, func() int { return 100 }, procOpts{onStderr: func(s string) { errs = append(errs, s) }})
+		func(s string, _ bool) { out = append(out, s) }, func() int { return 100 }, procOpts{onStderr: func(s string, _ bool) { errs = append(errs, s) }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,10 +153,83 @@ func TestProcStderrCallback(t *testing.T) {
 
 func TestStartFails(t *testing.T) {
 	var j jobProcs
-	if _, err := j.start([]string{"/no/such/program"}, t.TempDir(), nil, func(string) {}, func() int { return 1 }); err == nil {
+	if _, err := j.start([]string{"/no/such/program"}, t.TempDir(), nil, func(string, bool) {}, func() int { return 1 }); err == nil {
 		t.Fatal("start succeeded")
 	}
 	if _, err := j.start(nil, "", nil, nil, nil); err == nil {
 		t.Fatal("empty command started")
 	}
+}
+
+// A background child that writes after its step ended keeps running into the next step, and none
+// of its output reaches the ended step (KTD11).
+func TestBackgroundChildWritesAfterStep(t *testing.T) {
+	var j jobProcs
+	t.Cleanup(j.killAll)
+	var mu sync.Mutex
+	var lines []string
+	waited, late := false, 0
+	p, err := j.start([]string{"sh", "-c", "(while sleep 0.05; do echo tick; done) & echo $!"}, t.TempDir(), os.Environ(),
+		func(s string, _ bool) {
+			mu.Lock()
+			defer mu.Unlock()
+			if waited {
+				late++
+			}
+			lines = append(lines, s)
+		}, func() int { return 1 << 10 })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := p.wait(); r.exitCode != 0 || r.err != nil {
+		t.Fatalf("result %+v", r)
+	}
+	mu.Lock()
+	waited = true
+	child := -1
+	for _, l := range lines {
+		if pid, err := strconv.Atoi(l); err == nil {
+			child = pid
+		}
+	}
+	mu.Unlock()
+	if child < 0 {
+		t.Fatalf("no pid in %q", lines)
+	}
+	time.Sleep(time.Second) // the child writes about 20 more lines
+	if procGone(child) {
+		t.Fatal("the background child died writing after its step")
+	}
+	mu.Lock()
+	n := late
+	mu.Unlock()
+	if n != 0 {
+		t.Fatalf("%d lines reached the step after wait returned", n)
+	}
+	j.killAll()
+	waitGone(t, child, time.Second)
+	select {
+	case <-p.drained:
+	default:
+		t.Fatal("the step's pipes are still read after killAll")
+	}
+}
+
+// A background process a step starts is gone once the job ends.
+func TestJobEndKillsBackgroundProcess(t *testing.T) {
+	newFakeTask(t)
+	f := &fakeReports{}
+	req := runJob(t, f, fakeMessage(fakeStep(map[string]string{"sh": "sleep 300 & echo $!"}), fakeStep(nil)))
+	if req.Result != protocol.Succeeded {
+		t.Fatalf("job %s, issues %+v", req.Result, req.Issues)
+	}
+	lines := f.stepLines(t, 1)
+	if len(lines) != 1 {
+		t.Fatalf("step 1 lines %q", lines)
+	}
+	pid, err := strconv.Atoi(lines[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitGone(t, pid, time.Second)
 }

@@ -57,7 +57,6 @@ func Run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 		if service.IsService() {
 			return service.RunService(func(sig <-chan service.Signal, log *slog.Logger) int { return runAgent(sig, log, getenv) })
 		}
-		// Each SIGINT or SIGTERM is a stop: the first lets the job end, the second kills it (KTD18).
 		osig := make(chan os.Signal, 2)
 		signal.Notify(osig, os.Interrupt, syscall.SIGTERM)
 		defer signal.Stop(osig)

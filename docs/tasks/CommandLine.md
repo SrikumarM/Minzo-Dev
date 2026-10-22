@@ -52,6 +52,8 @@ them as `$(<stepName>.<name>)`.
      failing command.
    - Windows: `cmd.exe /D /E:ON /V:OFF /S /C "CALL "<file>.cmd""`, passed as this exact
      command line.
+   On Windows, command echo stays on, so the log shows each command with its prompt before its
+   output, for example `D:\w\1\s>echo hello`. Start the script with `@echo off` to hide it.
 5. On Windows, a batch file started from the script without `call` replaces the script. The
    lines after it never run. Tools such as `npm` are batch files on Windows, so write
    `call npm ci`.

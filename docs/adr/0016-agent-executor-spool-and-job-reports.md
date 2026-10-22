@@ -29,7 +29,7 @@ This record explains how an agent runs a claimed job and how its results reach t
 
 - On Linux every step process starts in its own process group. A stop sends SIGTERM to the group and SIGKILL 5 s later. The agent signals the group itself rather than through a context-bound command, whose pipe wait would kill the main process before the 5 s grace.
 - On Windows every step process starts suspended, is assigned to a Job Object with kill-on-close, and is then resumed, so no child can start outside the job. A stop terminates the job.
-- When a step's main process exits, its output pipes close after a short wait, so a background child cannot keep the step open. The child itself lives on, so a service started in one step serves later ones; every step's group or job is killed at job end and on cancel, stop and kill.
+- When a step's main process exits, the agent reads its output into the log for 2 s more and then ends the step, so a background child cannot keep the step open. The agent keeps reading the pipes and discards the rest until the job ends, so a child that still writes is not killed by a closed pipe. The child itself lives on, so a service started in one step serves later ones; every step's group or job is killed at job end and on cancel, stop and kill.
 - Steps run as the agent's own account. Pipeline code can therefore read the agent's credentials and act as the agent; [security.md](../security.md) states this.
 
 **Output path**

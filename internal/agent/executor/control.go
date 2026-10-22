@@ -10,16 +10,18 @@ import (
 
 // controlTiming holds the waits of job control (KTD3, KTD4); tests shorten them.
 type controlTiming struct {
-	stopGrace    time.Duration // how long the current step may run after the first stop (R37)
-	stopReport   time.Duration // from the first stop to the end of the final report
-	drainMargin  time.Duration // left for complete when the drain must end under a stop
-	cancelMargin time.Duration // taken off cancelTimeoutInMinutes, so the report beats TimedOut
-	killComplete time.Duration // the one complete after a kill
-	minute       time.Duration // the unit of a step's timeoutInMinutes
+	stopGrace     time.Duration // how long the current step may run after the first stop (R37)
+	stopReport    time.Duration // from the first stop to the end of the final report
+	drainMargin   time.Duration // left for complete when the drain must end under a stop
+	cancelMargin  time.Duration // taken off cancelTimeoutInMinutes, so the report beats TimedOut
+	killComplete  time.Duration // the one complete after a kill
+	cancelRecords time.Duration // the longest wait for step records to be posted after a cancel
+	minute        time.Duration // the unit of a step's timeoutInMinutes
 }
 
 var controlTimes = controlTiming{stopGrace: 4 * time.Minute, stopReport: 290 * time.Second,
-	drainMargin: 15 * time.Second, cancelMargin: 30 * time.Second, killComplete: 5 * time.Second, minute: time.Minute}
+	drainMargin: 15 * time.Second, cancelMargin: 30 * time.Second, killComplete: 5 * time.Second,
+	cancelRecords: 15 * time.Second, minute: time.Minute}
 
 // Control carries one job's three one-way signals (KTD3, ADR 0016). Cancel comes from a heartbeat
 // that lists the dispatch, or from the job's own timeout; Stop from the first stop signal; Kill
@@ -86,8 +88,8 @@ func (c *Control) killLocked() {
 	}
 }
 
-// Killed is closed once the job is killed.
-func (c *Control) Killed() <-chan struct{} { return c.kill }
+// IsKilled reports whether the job was killed.
+func (c *Control) IsKilled() bool { return c.killed() }
 
 // CompleteContext returns the context to send the job's complete under (KTD4). Stop does not
 // cancel it: it ends at the job token's longest life (receipt plus the job and cancel timeouts),
@@ -100,9 +102,12 @@ func (c *Control) CompleteContext(parent context.Context) (context.Context, cont
 // longest life, margin before the stop deadline once a stop came, and afterKill after a kill.
 func (c *Control) reportContext(parent context.Context, margin, afterKill time.Duration) (context.Context, context.CancelFunc) {
 	base := context.WithoutCancel(parent)
-	ctx, cancel := context.WithCancel(base)
+	var ctx context.Context
+	var cancel context.CancelFunc
 	if c.timeout > 0 {
 		ctx, cancel = context.WithDeadline(base, c.received.Add(c.timeout+c.cancelTimeout))
+	} else {
+		ctx, cancel = context.WithCancel(base)
 	}
 	report := controlTimes.stopReport - margin
 	go func() {

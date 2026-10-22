@@ -192,7 +192,7 @@ func (s *snapshot) decideJobs(st *store.RunStage, ps *plan.Stage) []action {
 		acts = append(acts, action{op: opAdvance, job: j.ID, stop: stop})
 	}
 	if done {
-		return []action{{op: opCompleteStage, stage: st.Name, result: worst(results, skipped)}}
+		return []action{{op: opCompleteStage, stage: st.Name, result: worst(results, protocol.Skipped)}}
 	}
 	return acts
 }
@@ -339,7 +339,7 @@ func (s *snapshot) jobResult(stage int64, name string) string {
 		}
 		results = append(results, *j.Result)
 	}
-	return worst(results, skipped)
+	return worst(results, protocol.Skipped)
 }
 
 // dispatchesOf returns the dispatches of job instance id, in id order.
@@ -469,13 +469,13 @@ func (rc *runCtx) do(ctx context.Context, a action) error {
 		st.Status, st.WaitingReason, st.StartedAt = "running", "", &rc.now
 		return store.SetStage(ctx, tx, st)
 	case opSkipStage:
-		return rc.completeStage(ctx, a.stage, skipped)
+		return rc.completeStage(ctx, a.stage, protocol.Skipped)
 	case opFailStage:
 		return rc.completeStage(ctx, a.stage, protocol.Failed, protocol.Issue{Type: "error", Message: a.msg})
 	case opCompleteStage:
 		return rc.completeStage(ctx, a.stage, a.result)
 	case opSkipJob:
-		return rc.complete(ctx, rc.instance(a.job), skipped)
+		return rc.complete(ctx, rc.instance(a.job), protocol.Skipped)
 	case opFailJob:
 		return rc.fail(ctx, rc.instance(a.job), a.msg)
 	case opStartJob:

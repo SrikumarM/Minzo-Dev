@@ -78,7 +78,7 @@ func advanceServer(ctx context.Context, rc *runCtx, in *instance) error {
 		case !rc.now.Before(*in.DeadlineAt):
 			msg := "the job did not finish within its timeout"
 			return rc.endServer(ctx, in, &st, cur, protocol.Failed, msg,
-				protocol.Issue{Type: "error", Code: protocol.IssueTimedOut, Message: msg})
+				protocol.Issue{Type: protocol.IssueError, Code: protocol.IssueTimedOut, Message: msg})
 		case cur != nil:
 			if ok, err := varsOf(); !ok || err != nil {
 				return err
@@ -91,9 +91,9 @@ func advanceServer(ctx context.Context, rc *runCtx, in *instance) error {
 			p, done, err := servertasks.Step(ps.Task, ps.Major, inputs, cur.Progress, rc.now)
 			switch {
 			case err != nil:
-				result, kind := protocol.Failed, "error"
+				result, kind := protocol.Failed, protocol.IssueError
 				if ps.ContinueOnError {
-					result, kind = protocol.SucceededWithIssues, "warning"
+					result, kind = protocol.SucceededWithIssues, protocol.IssueWarning
 				}
 				cur.Result, cur.FinishedAt, cur.Message = result, rc.now, err.Error()
 				in.Issues = append(in.Issues, protocol.Issue{Type: kind, Message: err.Error()})
@@ -112,7 +112,7 @@ func advanceServer(ctx context.Context, rc *runCtx, in *instance) error {
 			return rc.endServer(ctx, in, &st, nil, st.result(), "")
 		default:
 			ps := in.job.Steps[n]
-			rec := stepRecord{Name: ps.Name, Result: skipped}
+			rec := stepRecord{Name: ps.Name, Result: protocol.Skipped}
 			if ps.Enabled {
 				if ok, err := varsOf(); !ok || err != nil {
 					return err
@@ -121,7 +121,7 @@ func advanceServer(ctx context.Context, rc *runCtx, in *instance) error {
 				switch ok, err := expr.StepCondition(ps.Condition, job, job == protocol.Failed, rc.canceled(), vars); {
 				case err != nil:
 					rec.Result, rec.Message = protocol.Failed, conditionError(ps.Condition, err)
-					in.Issues = append(in.Issues, protocol.Issue{Type: "error", Message: rec.Message})
+					in.Issues = append(in.Issues, protocol.Issue{Type: protocol.IssueError, Message: rec.Message})
 				case ok:
 					rec.Result, rec.StartedAt = "", rc.now
 				}

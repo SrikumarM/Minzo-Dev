@@ -9,11 +9,12 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"unicode/utf8"
+
+	"github.com/batikair/pipelines/internal/protocol"
 )
 
 // maskedLogLineMax is the length a log line is cut to after masking.
-const maskedLogLineMax = 32 << 10
+const maskedLogLineMax = protocol.MaxLineBytes
 
 // masker replaces every secret value, and the encoded forms a step is likely to print, with ***.
 // It only grows: a value once added stays masked for the rest of the job. It is safe for
@@ -23,6 +24,7 @@ type masker struct {
 	values  map[string]struct{}
 	r       *strings.Replacer
 	longest int
+	short   bool // a held value is shorter than ***, so masking can lengthen text
 }
 
 // newMasker returns a masker holding values, such as the job token and the agent's own secret.
@@ -79,6 +81,7 @@ func (m *masker) add(values ...string) {
 	}
 	m.r = strings.NewReplacer(pairs...)
 	m.longest = len(keys[0])
+	m.short = len(keys[len(keys)-1]) < len("***")
 }
 
 // mask returns s with every held value replaced by ***.
@@ -101,15 +104,20 @@ func (m *masker) maxLen() int {
 }
 
 // maskLogLine masks s and then cuts it to maskedLogLineMax bytes on a character boundary, so a
-// secret that spans the cut is never half shown.
-func (m *masker) maskLogLine(s string) string {
-	s = m.mask(s)
-	if len(s) <= maskedLogLineMax {
-		return s
+// secret that spans the cut is never half shown. cut says the line splitter cut s: a secret that
+// spans that cut leaves its start unmatched in the last maxLen()-1 bytes of s, which become at
+// most as many masked bytes, or three times as many while a held value is shorter than ***. Those
+// are dropped, as masking earlier secrets may have pulled them inside maskedLogLineMax.
+func (m *masker) maskLogLine(s string, cut bool) string {
+	t := m.mask(s)
+	if cut {
+		m.mu.RLock()
+		n := max(m.longest-1, 0)
+		if m.short {
+			n *= 3
+		}
+		m.mu.RUnlock()
+		t = reportCut(t, max(len(t)-n, 0))
 	}
-	n := maskedLogLineMax
-	for n > 0 && !utf8.RuneStart(s[n]) {
-		n--
-	}
-	return s[:n]
+	return reportCut(t, maskedLogLineMax)
 }

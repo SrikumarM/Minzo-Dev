@@ -20,9 +20,6 @@ import (
 // pollWait is the longest a job poll is held (docs/api/agent-protocol.md).
 const pollWait = 30 * time.Second
 
-// maxOutputs is the largest encoded outputs object complete stores (R48).
-const maxOutputs = 64 << 10
-
 // agentRoute is a route of the agent API. Its gate reads only the Authorization header: no
 // cookie, CSRF header or role applies, and only an agent secret is accepted.
 type agentRoute struct {
@@ -246,9 +243,9 @@ func (s *Server) complete(c *agentCall) error {
 		}
 	}
 	var outputs map[string]string
-	if n := len(b.Outputs); n > maxOutputs || n > 0 && json.Unmarshal(b.Outputs, &outputs) != nil {
+	if n := len(b.Outputs); n > protocol.MaxOutputsBytes || n > 0 && json.Unmarshal(b.Outputs, &outputs) != nil {
 		outputs = nil // complete never refuses a result because of its outputs (R48)
-		b.Issues = append(b.Issues, protocol.Issue{Type: "warning", Code: protocol.IssueOutputsDropped,
+		b.Issues = append(b.Issues, protocol.Issue{Type: protocol.IssueWarning, Code: protocol.IssueOutputsDropped,
 			Message: "the job's outputs were dropped: they must be a JSON object of strings of at most 64 KiB"})
 	}
 	return noContent(c, store.Complete(c.r.Context(), s.pool, k.Dispatch, k.Agent, k.TokenHash, b.Result, b.Issues, outputs))

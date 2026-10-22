@@ -327,7 +327,7 @@ func TestHalt(t *testing.T) {
 	f.wantTarget(hooks[0], vms["web-05"], "on_failure", 2)
 	var skippedRows []string
 	for _, d := range f.hook(run.ID, "lifecycle") {
-		if d.Result == nil || *d.Result != skipped {
+		if d.Result == nil || *d.Result != protocol.Skipped {
 			continue
 		}
 		if d.Status != "finished" || d.PinnedAgentID != nil || d.EnvironmentResourceID != nil || d.PoolID != vms[d.TargetName].pool {
@@ -376,7 +376,7 @@ func TestLostTarget(t *testing.T) {
 				f.runAs(vms["web-01"], hooks[0].ID, protocol.Succeeded)
 			} else {
 				f.exec("UPDATE dispatches SET wait_until = now() - interval '1 second' WHERE id = $1", hooks[0].ID)
-				want = skipped
+				want = protocol.Skipped
 			}
 			f.reconcile(run.ID)
 			d := f.hook(run.ID, "on_failure")[0]
@@ -538,7 +538,7 @@ func TestRemovedTarget(t *testing.T) {
 				d.EnvironmentResourceID != nil || d.PoolID != vms["web-02"].pool {
 				t.Fatalf("removed target %+v", d)
 			}
-			if d := ds[2]; d.TargetName != "web-03" || d.BatchNo != 3 || *d.Result != skipped {
+			if d := ds[2]; d.TargetName != "web-03" || d.BatchNo != 3 || *d.Result != protocol.Skipped {
 				t.Fatalf("later target %+v", d)
 			}
 			f.wantDeploy(run.ID, "completed", protocol.Failed, 2)

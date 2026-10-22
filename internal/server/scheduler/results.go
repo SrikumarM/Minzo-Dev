@@ -7,9 +7,6 @@ import (
 	"github.com/batikair/pipelines/internal/server/store"
 )
 
-// skipped is the result of work that never ran. No agent reports it, so protocol has no constant.
-const skipped = "Skipped"
-
 // rank orders the results that count, from best to worst (R6). Skipped and unknown results are 0.
 var rank = map[string]int{protocol.Succeeded: 1, protocol.SucceededWithIssues: 2, protocol.Failed: 3, protocol.Canceled: 4}
 

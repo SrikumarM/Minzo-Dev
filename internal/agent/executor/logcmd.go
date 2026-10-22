@@ -3,6 +3,7 @@
 package executor
 
 import (
+	"cmp"
 	"strconv"
 	"strings"
 	"unicode"
@@ -95,25 +96,30 @@ func parseCICmd(s string) logCmd {
 	name, props, _ := strings.Cut(header, " ")
 	c := logCmd{Kind: logCmdOK, Name: strings.ToLower(strings.TrimSpace(name)), Props: map[string]string{},
 		Message: decodeLogCmd(raw), escaped: raw}
+	var bad string // the first error
 	for _, p := range strings.Split(props, ";") {
 		if strings.TrimSpace(p) == "" {
 			continue
 		}
 		k, v, ok := strings.Cut(p, "=")
-		if !ok {
-			return c.malformed("property " + strconv.Quote(strings.TrimSpace(p)) + " has no =")
+		if !ok && bad == "" {
+			bad = "property " + strconv.Quote(strings.TrimSpace(p)) + " has no ="
 		}
+		// A property without = is kept with an empty value, so a bare isSecret reads as a bad one.
 		c.Props[strings.ToLower(strings.TrimSpace(k))] = decodeLogCmd(v)
+	}
+	if bad != "" && c.Name != "task.setvariable" {
+		return c.maybeSecret(header).malformed(bad)
 	}
 	switch c.Name {
 	case "task.setvariable":
 		c.Variable = strings.TrimSpace(c.Props["variable"])
-		var bad string
-		// A bad isSecret still counts as secret, so the value on this line is masked anyway.
-		c.IsSecret, bad = logCmdBool(c.Props, "issecret", bad)
-		if bad != "" {
+		var badSecret string
+		c.IsSecret, badSecret = logCmdBool(c.Props, "issecret", "")
+		if badSecret != "" {
 			c.IsSecret = true
 		}
+		bad = cmp.Or(bad, badSecret)
 		c.IsOutput, bad = logCmdBool(c.Props, "isoutput", bad)
 		c.IsReadOnly, bad = logCmdBool(c.Props, "isreadonly", bad)
 		switch {
@@ -123,11 +129,10 @@ func parseCICmd(s string) logCmd {
 			return c.malformed("task.setvariable needs a variable property")
 		}
 	case "task.setsecret", "task.setprogress":
-		// task.setprogress is accepted and ignored: nothing holds progress yet.
 	case "task.logissue":
 		c.Issue = logIssue{Type: strings.ToLower(c.Props["type"]), Message: c.Message,
 			SourcePath: c.Props["sourcepath"], Code: c.Props["code"]}
-		if c.Issue.Type != "error" && c.Issue.Type != "warning" {
+		if c.Issue.Type != protocol.IssueError && c.Issue.Type != protocol.IssueWarning {
 			return c.malformed("task.logissue type must be error or warning")
 		}
 		for _, key := range []string{"linenumber", "columnnumber"} {
@@ -165,8 +170,17 @@ func parseCICmd(s string) logCmd {
 			c.Kind = logCmdUnsupported
 			return c
 		}
-		return c.malformed("unknown command " + c.Name)
+		return c.maybeSecret(header).malformed("unknown command " + c.Name)
 	}
+	return c
+}
+
+// maybeSecret marks c secret when its header mentions task.setvariable and isSecret: a
+// task.setvariable too broken to name itself, such as one with a tab after the name or a space
+// after the prefix, cannot say that its value is not secret.
+func (c logCmd) maybeSecret(header string) logCmd {
+	h := strings.ToLower(header)
+	c.IsSecret = strings.Contains(h, "task.setvariable") && strings.Contains(h, "issecret")
 	return c
 }
 
@@ -195,33 +209,20 @@ func logCmdBool(props map[string]string, key, bad string) (bool, string) {
 }
 
 // decodeLogCmd decodes the escapes of docs/logging-commands.md in one pass, so %253B stays %3B.
-func decodeLogCmd(s string) string {
-	if !strings.Contains(s, "%") {
-		return s
-	}
-	var b strings.Builder
-	for i := 0; i < len(s); i++ {
-		if s[i] == '%' && i+2 < len(s) {
-			if r, ok := logCmdEscapes[strings.ToUpper(s[i+1:i+3])]; ok {
-				b.WriteByte(r)
-				i += 2
-				continue
-			}
-		}
-		b.WriteByte(s[i])
-	}
-	return b.String()
-}
+func decodeLogCmd(s string) string { return logCmdUnescaper.Replace(s) }
 
-var logCmdEscapes = map[string]byte{"3B": ';', "0D": '\r', "0A": '\n', "5D": ']', "25": '%'}
+var logCmdUnescaper = strings.NewReplacer("%3B", ";", "%3b", ";", "%0D", "\r", "%0d", "\r",
+	"%0A", "\n", "%0a", "\n", "%5D", "]", "%5d", "]", "%25", "%")
 
 // processLogLine runs one output line through the parser and then the masker. A secret the line
 // sets is added to m first, so the line that carries it is masked too, in its decoded and its
-// escaped form. It returns the masked line cut for the log, whether to log it (a ##[debug] line
-// is kept only when debug is set), and the command for the executor to apply.
-func processLogLine(line string, m *masker, debug bool) (text string, keep bool, c logCmd) {
+// escaped form; that holds for a malformed task.setvariable as well, unless it says isSecret is
+// false. cut says the line splitter cut the line. It returns the masked line cut for the log,
+// whether to log it (a ##[debug] line is kept only when debug is set), and the command for the
+// executor to apply.
+func processLogLine(line string, cut bool, m *masker, debug bool) (text string, keep bool, c logCmd) {
 	c = parseLogCmd(line)
-	if c.Name == "task.setsecret" || (c.Name == "task.setvariable" && c.IsSecret) {
+	if c.Name == "task.setsecret" || c.IsSecret {
 		m.add(c.Message, c.escaped)
 	}
 	if c.Kind == logCmdOK && c.Name == "task.logissue" {
@@ -230,5 +231,5 @@ func processLogLine(line string, m *masker, debug bool) (text string, keep bool,
 	if c.Format && c.Kind == logCmdOK && c.Name == "debug" && !debug {
 		return "", false, c
 	}
-	return m.maskLogLine(line), true, c
+	return m.maskLogLine(line, cut), true, c
 }

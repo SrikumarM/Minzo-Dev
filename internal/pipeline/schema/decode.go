@@ -14,6 +14,7 @@ import (
 	"github.com/batikair/pipelines/internal/pipeline/expr"
 	"github.com/batikair/pipelines/internal/pipeline/plan"
 	"github.com/batikair/pipelines/internal/pipeline/ytree"
+	"github.com/batikair/pipelines/internal/protocol"
 )
 
 // Checker answers what the YAML alone cannot. The server implements it with the task
@@ -64,7 +65,7 @@ const (
 	MaxJobTimeout              = 360   // and what 0 means for a job on an agent
 	MaxServerJobTimeout        = 43200 // and what 0 means for a pool: server job (R53)
 	MaxCancelTimeout           = 60
-	MaxRetryCountOnTaskFailure = 10
+	MaxRetryCountOnTaskFailure = protocol.MaxRetryCount
 	DefaultName                = "__default" // the implicit stage and job of the jobs and steps shapes
 	MaxJobsPerStage            = 256
 )
@@ -777,7 +778,6 @@ func (b *builder) checkout(s *plan.Step, f map[string]*ytree.Node, value *ytree.
 			s.Checkout[k] = b.text(v, k)
 		}
 	}
-	// The git proxy serves only the pinned commit: no tags, no other repositories (R18).
 	if v := f["fetchTags"]; v != nil && strings.EqualFold(s.Checkout["fetchTags"], "true") {
 		b.errorf(v.Pos, "'fetchTags: true' is not supported: the git proxy sends no tags; remove it or set it to false")
 	}

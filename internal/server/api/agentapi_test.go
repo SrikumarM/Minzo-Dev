@@ -299,8 +299,9 @@ func TestCompleteOutputs(t *testing.T) {
 	}
 	// Only the server sets its issue codes: a job claiming AgentDisabled keeps its message, not the code.
 	if d := complete(nil, protocol.Issue{Type: "error", Code: protocol.IssueAgentDisabled, Message: "x"},
-		protocol.Issue{Type: "warning", Code: "Custom", Message: "y"}); len(d.Issues) != 2 || d.Issues[0].Code != "" ||
-		d.Issues[0].Message != "x" || d.Issues[1].Code != "Custom" {
+		protocol.Issue{Type: "warning", Code: "Custom", Message: "y"},
+		protocol.Issue{Type: protocol.IssueWarning, Code: protocol.IssueOutputsDropped, Message: "z"}); len(d.Issues) != 3 || d.Issues[0].Code != "" ||
+		d.Issues[0].Message != "x" || d.Issues[1].Code != "Custom" || d.Issues[2].Code != protocol.IssueOutputsDropped {
 		t.Fatalf("issues %+v", d.Issues)
 	}
 }

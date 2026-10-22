@@ -49,7 +49,6 @@ func TestUpsertTimeline(t *testing.T) {
 		t.Fatalf("after a later completed record: %+v", got)
 	}
 
-	// Limits: 150 issues keep 100, a 10 KiB message is cut, NUL is replaced, a long name is cut.
 	var issues []protocol.Issue
 	for range 150 {
 		issues = append(issues, protocol.Issue{Type: "warning", Message: strings.Repeat("m", 10<<10)})
@@ -71,7 +70,6 @@ func TestUpsertTimeline(t *testing.T) {
 		t.Fatalf("seq 0: %v", err)
 	}
 
-	// Once the dispatch finished, its running record reads as completed with no result.
 	if err := store.Complete(ctx, pool, k.Dispatch, k.Agent, k.TokenHash, protocol.Failed, nil, nil); err != nil {
 		t.Fatal(err)
 	}

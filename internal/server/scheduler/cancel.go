@@ -59,7 +59,7 @@ func (rc *runCtx) skipRun(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	result := skipped
+	result := protocol.Skipped
 	for _, st := range rows {
 		st.Status, st.Result, st.FinishedAt = "completed", &result, &rc.now
 		if err := store.SetStage(ctx, rc.tx, st); err != nil {

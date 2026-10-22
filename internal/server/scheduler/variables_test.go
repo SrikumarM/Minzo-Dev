@@ -178,7 +178,7 @@ func TestConditionSeesRunVariables(t *testing.T) {
 	if j := f.instance(run.ID, "Gated", ""); j.Status != "running" {
 		t.Fatalf("Gated is %s %v, want running", j.Status, j.Result)
 	}
-	if j := f.instance(run.ID, "Off", ""); j.Result == nil || *j.Result != skipped {
+	if j := f.instance(run.ID, "Off", ""); j.Result == nil || *j.Result != protocol.Skipped {
 		t.Fatalf("Off is %s %v, want Skipped", j.Status, j.Result)
 	}
 }

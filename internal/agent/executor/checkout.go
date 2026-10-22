@@ -97,11 +97,20 @@ func checkout(ctx context.Context, s *stepRun) (string, error) {
 			return "", err
 		}
 	}
-	// An earlier persistCredentials run left its expired header; git would send both (exit 5: none).
-	if _, code, err := g.run(false, "", "config", "--unset-all", "http.extraheader"); err != nil {
+	// An earlier persistCredentials run left its expired header, scoped to its proxy URL or, before
+	// that, to every URL; git would send both (exit 1: none).
+	keys, code, err := g.run(true, "", "config", "--name-only", "--get-regexp", `^http\.(.+\.)?extraheader$`)
+	if err != nil {
 		return "", err
-	} else if code != 0 && code != 5 {
+	} else if code != 0 && code != 1 {
 		return "", fmt.Errorf("git config failed with exit code %d", code)
+	}
+	for _, key := range strings.Fields(keys) {
+		if _, code, err := g.run(false, "", "config", "--unset-all", key); err != nil {
+			return "", err
+		} else if code != 0 && code != 5 {
+			return "", fmt.Errorf("git config failed with exit code %d", code)
+		}
 	}
 	fetch := []string{"fetch", "--no-tags", "--no-recurse-submodules"}
 	if depth > 0 {
@@ -131,7 +140,7 @@ func checkout(ctx context.Context, s *stepRun) (string, error) {
 		return "", err
 	}
 	if strings.EqualFold(option(s.step, "persistCredentials"), "true") {
-		if err := persistHeader(filepath.Join(gitDir, "config"), header); err != nil {
+		if err := persistHeader(filepath.Join(gitDir, "config"), repo.URL, header); err != nil {
 			return "", err
 		}
 	}
@@ -199,16 +208,19 @@ func within(dir, parent string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-// persistHeader appends header to the repository's config as http.extraheader, so later steps'
-// git commands send it (persistCredentials). Written by hand: git config would take the token as
-// an argument.
-func persistHeader(config, header string) error {
+// persistHeader appends header to the repository's config as http.<url>.extraheader, so later
+// steps' git commands send it to the proxy URL url and to no other host (persistCredentials).
+// Written by hand: git config would take the token as an argument.
+func persistHeader(config, url, header string) error {
+	if strings.ContainsAny(url, "\n\x00") {
+		return fmt.Errorf("the repository URL %q cannot be written to the git config", url)
+	}
 	f, err := os.OpenFile(config, os.O_APPEND|os.O_WRONLY, 0)
 	if err != nil {
 		return err
 	}
-	esc := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`).Replace(header)
-	_, err = fmt.Fprintf(f, "[http]\n\textraheader = \"%s\"\n", esc)
+	esc := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`)
+	_, err = fmt.Fprintf(f, "[http \"%s\"]\n\textraheader = \"%s\"\n", esc.Replace(url), esc.Replace(header))
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
@@ -269,12 +281,12 @@ func (g *gitRun) run(quiet bool, header string, args ...string) (string, int, er
 	}
 	var mu sync.Mutex
 	var out strings.Builder
-	onLine := func(l string) {
+	onLine := func(l string, cut bool) {
 		mu.Lock()
 		out.WriteString(l + "\n")
 		mu.Unlock()
 		if !quiet {
-			g.s.log(l)
+			g.s.logLine(l, cut)
 		}
 	}
 	p, err := g.s.procs.start(append([]string{gitPath}, args...), g.dir, g.env(header), onLine, g.s.lineLimit)

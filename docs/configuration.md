@@ -250,6 +250,10 @@ Work folder layout:
   polling, and the host API for pull request polling and status reporting
   ([git-hosts.md](git-hosts.md#3-polling), [git-hosts.md](git-hosts.md#5-status-reporting)).
   Connection URLs must be `https://`. git trusts the server's operating system certificate store
-  (in the image, Debian's `ca-certificates`); there is no CA-file setting.
+  (in the image, Debian's `ca-certificates`); there is no CA-file setting. For a git host behind
+  a private CA, add the CA to that store (for the image, build a derived image that, as
+  root, copies the CA to `/usr/local/share/ca-certificates/` and runs `update-ca-certificates`). `SSL_CERT_FILE` and
+  `GIT_SSL_CAINFO` do not work: the server removes `GIT_*` variables from git's environment, and
+  Debian's git ignores `SSL_CERT_FILE`.
 
 Security background: [security.md](security.md).

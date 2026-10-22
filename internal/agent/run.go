@@ -252,7 +252,6 @@ func (l *Loop) poll(ctx, pctx context.Context, cancel context.CancelCauseFunc) {
 func (l *Loop) run(ctx, pctx context.Context, cancel context.CancelCauseFunc, msg json.RawMessage) {
 	var job protocol.JobMessage
 	if err := json.Unmarshal(msg, &job); err != nil || job.DispatchID == 0 {
-		// Unstarted, the claim is requeued by a later heartbeat.
 		l.Log.Error("unreadable job message", "err", err)
 		return
 	}
@@ -274,11 +273,10 @@ func (l *Loop) run(ctx, pctx context.Context, cancel context.CancelCauseFunc, ms
 	case err != nil && ctx.Err() == nil:
 		log.Warn("the agent stopped before the job started")
 		result = protocol.CompleteRequest{Result: protocol.Failed,
-			Issues: []protocol.Issue{{Type: "error", Message: "the agent stopped before the job started"}}}
+			Issues: []protocol.Issue{{Type: protocol.IssueError, Message: "the agent stopped before the job started"}}}
 	case err != nil:
 		return
 	case slices.Contains(cancelled, job.DispatchID):
-		// The server failed or requeued it while the start heartbeat could not get through.
 		log.Warn("the server no longer gives this job to the agent; dropping it")
 		return
 	default:
@@ -312,20 +310,11 @@ func (l *Loop) complete(ctx context.Context, ctl *executor.Control, cancel conte
 		case Refused(err):
 			cancel(ErrRefused)
 			return
-		case cctx.Err() != nil || isClosed(ctl.Killed()) || !Retryable(err):
+		case cctx.Err() != nil || ctl.IsKilled() || !Retryable(err):
 			log.Error("could not report the job's result", "err", err)
 			return
 		}
 		l.sleep(cctx, b.Next())
-	}
-}
-
-func isClosed(ch <-chan struct{}) bool {
-	select {
-	case <-ch:
-		return true
-	default:
-		return false
 	}
 }
 

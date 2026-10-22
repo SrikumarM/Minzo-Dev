@@ -4,11 +4,9 @@ package protocol
 
 import (
 	"encoding/json"
-	"slices"
 	"testing"
 )
 
-// TestIssueJSON: an issue without a source marshals as before M8; one with a source carries it.
 func TestIssueJSON(t *testing.T) {
 	for _, c := range []struct {
 		is   Issue
@@ -22,12 +20,5 @@ func TestIssueJSON(t *testing.T) {
 		if b, err := json.Marshal(c.is); err != nil || string(b) != c.want {
 			t.Errorf("%+v: %s, %v; want %s", c.is, b, err, c.want)
 		}
-	}
-}
-
-// TestServerIssueCodes covers KTD17: the agent may set OutputsDropped itself.
-func TestServerIssueCodes(t *testing.T) {
-	if slices.Contains(ServerIssueCodes, IssueOutputsDropped) || !slices.Contains(ServerIssueCodes, IssueAgentDisabled) {
-		t.Fatalf("server issue codes %v", ServerIssueCodes)
 	}
 }

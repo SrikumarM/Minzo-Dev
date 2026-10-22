@@ -80,7 +80,7 @@ func rollout(t *testing.T, f *fixture, reconcile func(run int64)) map[string]str
 	set := func(hook string, batch int, status, result string, targets ...string) {
 		for _, n := range targets {
 			pin := n
-			if result == skipped {
+			if result == protocol.Skipped {
 				pin = "-"
 			}
 			want[fmt.Sprintf("%s/%d/%s", hook, batch, n)] = fmt.Sprintf("%s %s @%s", status, result, pin)
@@ -135,8 +135,8 @@ func rollout(t *testing.T, f *fixture, reconcile func(run int64)) map[string]str
 	check("web-06 lost")
 
 	reconcile(run.ID)
-	set("lifecycle", 3, "finished", skipped, "web-07", "web-08", "web-09")
-	set("lifecycle", 4, "finished", skipped, "web-10")
+	set("lifecycle", 3, "finished", protocol.Skipped, "web-07", "web-08", "web-09")
+	set("lifecycle", 4, "finished", protocol.Skipped, "web-10")
 	set("on_failure", 2, "queued", "-", "web-05", "web-06")
 	check("halted at batch 2")
 	f.wantDeploy(run.ID, "running", "", 2)

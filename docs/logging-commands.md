@@ -424,6 +424,10 @@ TBD: nested groups (M14).
 ## Rules
 
 - **One line.** A command ends at the end of its line. Encode line breaks as `%0D` / `%0A`.
+- **32 KiB per line.** The agent cuts a longer line, with room for a secret across the cut. A
+  `task.setvariable` or `task.setsecret` line it cut is not applied: the step gets the error `the
+  logging command <name> was longer than 32 KiB and was not applied`, and a secret value is still
+  masked up to the cut. Pass a larger value through a file.
 - **UTF-8.** Commands and messages are read as UTF-8.
 - **Not visible to the setter.** A variable set by `task.setvariable` is visible from the next
   step on. The setting step's macros and environment were already built.
@@ -445,6 +449,9 @@ TBD: nested groups (M14).
   command, has no closing `]`, has a property without `=`, or breaks a property rule is not
   applied and stays in the log as text. The step gets one warning `a logging command could not be
   read and stays in the log as text: <reason>` for the first such line. The step does not fail.
+  A malformed `task.setvariable` line with an `isSecret` other than `false` still masks its
+  value, and so does a line too broken to name its command that mentions `task.setvariable` and
+  `isSecret`.
 
 Plugin tasks emit the same commands through the task SDK (`setVariable`, `setSecret`,
 `logIssue`, `setResult`); see [plugin-sdk.md](plugin-sdk.md).
