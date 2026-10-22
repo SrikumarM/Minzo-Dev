@@ -1,6 +1,6 @@
 # Agent protocol (v1)
 
-> Status: `register`, `heartbeat`, `jobs/next` and `complete` are implemented in milestone M5, with the job message envelope only. The git smart-HTTP proxy is implemented in M6. Since M7 the scheduler fills the job message and `complete` stores outputs. Since M11 the claim fills `secrets`, the server masks every text an agent sends before it stores it, and `secure-file` serves `SecureFileDownload@1`; `connections` stays empty until plugin tasks (M12). M8 implements the executor: the agent runs the steps, checks out through the proxy, and sends `timeline`, `logs` and `variables`, which the server stores. M9 implements the artifact endpoints (`presign`, `commit`, `resolve`). The task bundle and externals endpoints are design specification (M12).
+> Status: `register`, `heartbeat`, `jobs/next` and `complete` are implemented in milestone M5, with the job message envelope only. The git smart-HTTP proxy is implemented in M6. Since M7 the scheduler fills the job message and `complete` stores outputs. Since M11 the claim fills `secrets`, the server masks every text an agent sends before it stores it, and `secure-file` serves `SecureFileDownload@1`. M8 implements the executor: the agent runs the steps, checks out through the proxy, and sends `timeline`, `logs` and `variables`, which the server stores. M9 implements the artifact endpoints (`presign`, `commit`, `resolve`). Since M12 the claim fills `connections` with the registry and generic connections the steps name, the server adds a post-job step for each `PipelineCache@1` step (`postCache`), and the `cache` endpoints serve that task. The task bundle endpoint is design specification (plugin tasks, post-v1), and the externals endpoint is not implemented yet.
 
 This document defines the HTTPS protocol between `ci-agent` and `ci-server`: registration, heartbeat, the long-poll job claim, the JobMessage, timeline and log upload, variables, completion, artifacts, task bundles, externals and the git proxy. The agent only makes outbound calls (ADR 0001).
 
@@ -21,6 +21,7 @@ Related: [../agents.md](../agents.md), [rest.md](rest.md), [../artifacts-and-red
 - [Job report answers](#job-report-answers)
 - [POST /dispatches/{id}/complete](#post-dispatchesidcomplete)
 - [Artifacts: presign and commit](#artifacts-presign-and-commit)
+- [Cache: restore, save and commit](#cache-restore-save-and-commit)
 - [GET /tasks/{id}/{version}.zip](#get-tasksidversionzip)
 - [GET /externals/{name}](#get-externalsname)
 - [Git smart-HTTP proxy](#git-smart-http-proxy)
@@ -47,6 +48,9 @@ POST /dispatches/{id}/complete   {result, outputs, issues}  →  204
 POST /artifacts/presign          {dispatchId, op:"put"|"get", artifact, size?, runId?} → {url, sha256?, size?}
 POST /artifacts/commit           {dispatchId, artifact, sha256, size, properties?}  →  201 | 200
 POST /artifacts/resolve          {dispatchId, buildType, …ArtifactDownload@1 inputs} → {runId, buildNumber, artifacts}
+POST /cache/restore              {dispatchId, key, restoreKeys?}  →  {url?, key?, size?, exact?}
+POST /cache/save                 {dispatchId, key, size}  →  {url?}
+POST /cache/commit               {dispatchId, key, size}  →  201 | 200
 GET  /tasks/{id}/{version}.zip
 GET  /externals/{name}           node24-linux-x64.tar.gz, node24-win-x64.zip, mingit-x64.zip
 *    /git/{dispatchId}/{alias}.git/...   smart-HTTP (upload-pack only), job-token auth
@@ -60,6 +64,7 @@ GET  /externals/{name}           node24-linux-x64.tar.gz, node24-win-x64.zip, mi
 | `POST /heartbeat`, `GET /jobs/next` | `Bearer <agentSecret>` | no |
 | `POST /dispatches/{id}/*` | `Bearer <agentSecret>` | yes |
 | `POST /artifacts/presign`, `POST /artifacts/commit`, `POST /artifacts/resolve` | `Bearer <agentSecret>` | yes |
+| `POST /cache/restore`, `POST /cache/save`, `POST /cache/commit` | `Bearer <agentSecret>` | yes |
 | `GET /tasks/…`, `GET /externals/…` | `Bearer <agentSecret>` | no |
 | `* /git/{dispatchId}/…` | `bearer <jobToken>` (git `http.extraheader`) | no |
 
@@ -200,6 +205,7 @@ Rules:
 - **Wake-up.** A held poll keeps no database connection. A database trigger sends `NOTIFY ci_dispatch` with the pool id whenever a dispatch is queued. Each server replica listens on one connection and wakes every poll held on that pool, which then tries again. After that connection reconnects, the replica wakes every held poll.
 - **On claim** the server records `agent_id`, `claimed_at`, the job token hash and `timeout_at` (`now()` plus `timeoutInMinutes`).
 - **Secrets at claim.** The stored job message holds no secret. The dispatch keeps only the names of its secrets' sources (`secret_refs`): a variable of a variable group, or a secret output of a job of the same run. In the claim transaction the server opens them and sets `secrets` in the answer only. A source that is gone or does not open fails the dispatch with a `SecretMissing` issue that names it, and the poll goes on without a job. A run from a fork's dispatch gets `secrets: {}`.
+- **Connections at claim.** The dispatch keeps only the names and kinds of the registry and generic connections its steps name (`connection_refs`), after their inputs are expanded with the variables known at dispatch. In the claim transaction the server reads each by name, opens its auth and sets `connections` in the answer only ([Connections](#connections)). A connection that is gone, is now a git connection, or does not open fails the dispatch with a `ConnectionMissing` issue that names it, and the poll goes on without a job. A run from a fork's dispatch gets `connections: {}`.
 - **Client timeout.** Set the HTTP client timeout above `wait`. The agent uses `wait + 10 s`.
 
 The claim:
@@ -224,7 +230,8 @@ update dispatches d
  where d.id = next.id
 returning d.id, d.message || jsonb_build_object('protocol', 'v1', 'dispatchId', d.id, 'jobToken', $4,
           'timeoutInMinutes', d.timeout_minutes, 'cancelTimeoutInMinutes', d.cancel_timeout_minutes),
-          case when d.fork_environments is null then d.secret_refs end;  -- a fork run's: none
+          case when d.fork_environments is null then d.secret_refs end,  -- a fork run's: none
+          case when d.fork_environments is null then d.connection_refs end;
 ```
 
 Known limits: a matching dispatch behind more than 100 queued ones this agent cannot run waits until older ones clear ([TD-38](../tech-debt.md#register)), and every new dispatch wakes every poll held on its pool ([TD-39](../tech-debt.md#register)).
@@ -295,8 +302,30 @@ A lifecycle dispatch of a VM deployment target:
 | `pipelineResources` | string[] | The aliases of the run's pipeline resources, sorted. A download refuses an artifact whose folder would be one of them. The job message carries no artifact list: `POST /artifacts/resolve` names a step's artifacts when it runs |
 | `container` | object or null | Job container spec, for container jobs (post-v1). `null` |
 | `services` | map | Service containers by alias (post-v1). Empty |
-| `connections` | map | Resolved connection details the job's tasks use. Empty until plugin tasks (M12), and always empty for a run from a fork |
+| `connections` | map | The registry and generic connections the job's steps name, by name, with their kind, URL and auth ([Connections](#connections)). Set at claim, in the answer only. Always empty for a run from a fork |
 | `steps[]` | array | Steps in order, see below |
+
+### Connections
+
+`connections` maps each registry or generic connection name that a task input of the job names, as written after the `$(var)` macros known at dispatch are expanded, to its details:
+
+```json
+"connections": {
+  "internal-registry": {"kind": "registry", "url": "registry.example.internal",
+                        "auth": {"username": "ci-push", "password": "…"}},
+  "change-api": {"kind": "generic", "url": "https://change.example.internal/api",
+                 "auth": {"token": "…"}}
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `kind` | `registry` or `generic`. The claim delivers a connection only when its kind is the one the input expects; a git connection never reaches a job this way, only through checkout |
+| `url` | The connection's URL. A registry URL may omit the scheme |
+| `auth.token` | A token, when the connection has one. `HttpRequest@1` sends it as a Bearer token |
+| `auth.username`, `auth.password` | A user name and password, when the connection has them. `HttpRequest@1` sends them as Basic auth; the container tasks write them into the job's docker config |
+
+The stored job message keeps `connections: {}`; the dispatch keeps only the names and kinds. The agent adds each token, each password and each `username:password` to its masker before the first step runs, with their base64 forms, so a Basic auth header is masked too. The server's masking pass hides the same values in every text the agent sends ([../security.md](../security.md#5-masking-pass-2-server)). A step whose input names a connection the job did not receive fails, naming the input and the connection. A name that only a step sets at run time is not delivered ([TD-75](../tech-debt.md#register)).
 
 There is no `job.cycle`. The agent derives `Strategy.CycleName` from each step's `hook`: `PreIteration` for `preDeploy`, `Iteration` for `deploy`, `routeTraffic` and `postRouteTraffic`, `PostIteration` for `onFailure` and `onSuccess` ([../deployment-strategies.md](../deployment-strategies.md#5-lifecycle-hooks)).
 
@@ -320,6 +349,7 @@ Step fields:
 | `timeoutInMinutes` | all | `0` means no step timeout beyond the job's. A step past it is stopped and fails with `the step timed out after N minutes`; the job goes on |
 | `retryCountOnTaskFailure` | task | Retries on failure, at most 10. Never after a cancel, a stop or the step's timeout |
 | `autoDownload` | task, deployments | `true` on the step the server adds at the start of a `deploy` hook whose Plan hook downloads automatically: `ArtifactDownload` with `buildType: current`, display name "Download artifacts". A run without artifacts makes it succeed |
+| `postCache` | task | The `seq` of a `PipelineCache@1` step. The server adds one such step per cache step after the job's last step, newest first, named `Post-job: <display name>` with condition `succeeded()`. It saves the cache under the key the restore step resolved, unless that step had an exact hit |
 
 ### Step kinds
 
@@ -482,6 +512,7 @@ When the server ends a dispatch itself, it sets `result: Failed` and adds one er
 | `AgentDisabled` | A queued lifecycle dispatch of a VM deployment target is pinned to an agent that is disabled. It counts as a failed target |
 | `TargetRemoved` | A queued dispatch's deployment target is no longer a resource of its environment on the agent it is pinned to: the resource was removed, or the agent re-registered without that environment |
 | `SecretMissing` | At claim, a secret of the job could not be read: its variable group is gone, holds no such secret, or does not open with the server's key, or its secret output is not in the run. The issue names the variable and its source, never a value |
+| `ConnectionMissing` | At claim, a connection a step of the job names could not be read: it is gone, it is now a git connection, or its auth does not open with the server's key. The issue names the connection, never its auth |
 | `OutputsDropped` | A warning: the outputs in `complete` were over 64 KiB or not a JSON object of strings, and were not stored |
 
 The server also ends dispatches that never ran without failing them: a queued dispatch of a canceled job, and a lost claim of a canceled run, end `Canceled` with a warning.
@@ -522,6 +553,28 @@ The server picks the run (KTD7 of the M9 plan):
 - `tags` answers `400`: runs carry no tags. A missing run or artifact, or a pruned artifact, answers `404`.
 
 Sequence diagrams: [../artifacts-and-redeploy.md](../artifacts-and-redeploy.md#publish).
+
+## Cache: restore, save and commit
+
+The three cache routes serve `PipelineCache@1` ([../tasks/PipelineCache.md](../tasks/PipelineCache.md)). Like the artifact routes, they carry the dispatch id in the body and need the job token. A key or a restore key is 1 to 1,024 bytes of UTF-8 text. Design: [ADR 0020](../adr/0020-tier1-tasks-connections-cache-and-server-http.md).
+
+A run reads two scopes: its own branch ref (`refs/pull/<n>/head` for a pull request run), then `refs/heads/` plus the pipeline's default branch. It saves only into its own branch scope. The object key is `cache/<pipelineId>/<sha256(scope|key)>/<dispatchId>.tar.gz`.
+
+1. `POST /cache/restore` `{"dispatchId": 90207, "key": "npm|Linux|9f86d0…08", "restoreKeys": ["npm|Linux|"]}` looks for `key` in each scope, then for each restore key, as a prefix, in each scope; the newest entry per prefix wins. A hit returns `{url, key, size, exact}`, where `url` is a presigned `GET` valid for 15 minutes and `exact` is `true` when `key` itself matched. A miss returns `{}`.
+2. `POST /cache/save` `{"dispatchId": 90207, "key": "npm|Linux|9f86d0…08", "size": 48213377}` returns `{url}`, a presigned `PUT` of exactly `size` bytes. It returns `{}` when the scope holds the key already: the first save wins, and the agent uploads nothing.
+3. `POST /cache/commit` with the same body returns `201 Created` once the stored object has `size` bytes.
+
+Answers:
+
+| Route | Answer | Meaning |
+|---|---|---|
+| all three | `403 forbidden` | The run is a pull request run from a fork. Its steps make no cache request |
+| all three | `400 bad_request` | A key is empty, over 1,024 bytes or not UTF-8, or the size is over 5 GiB |
+| `commit` | `200 OK` | This upload was committed already, or another save of the key won; nothing changed |
+| `commit` | `400 size_mismatch` | The stored object's size differs from `size`; nothing is recorded |
+| `commit` | `410 expired` | The upload is gone or its deletion mark came due |
+
+An entry is deleted 7 days after its save, and its object soon after.
 
 ## GET /tasks/{id}/{version}.zip
 
@@ -625,7 +678,8 @@ The reports of a job (the spool drain) end with the job token's longest life, 27
 Milestone M5 settled the heartbeat `status` values (`idle`, `busy`), a lost claim (requeued unless started; since M7 canceled when it or its run has a cancel request), `complete` (not repeatable; a second call gets `401 job_token_invalid`), the agent's behaviour on `401` (exit 3 on `unauthorized`, drop the job on `job_token_invalid`), and `register` conflicts (re-registering a name always takes the agent over; a resource name taken in an environment is `409 conflict`). See [ADR 0013](../adr/0013-agent-registration-claims-and-liveness.md).
 
 - **TBD:** the step `target` field (post-v1, with container jobs).
-- **TBD:** the shapes of `container`, `services` and `connections`. They are sent empty until M12 and post-v1.
+- **TBD:** the shapes of `container` and `services`. They are sent empty until container jobs (post-v1).
+- Settled in M12: the shape of `connections` and its delivery at claim ([Connections](#connections)), the `ConnectionMissing` issue code, the `postCache` step field and the `cache` routes.
 - Settled in M7: the shape and size limit of `outputs` in `complete`, the issue codes `AgentDisabled`, `TargetRemoved` and `OutputsDropped`, the claim test for deployment targets, and the job message: a `hook` and a `name` on each step, no `job.cycle`, and checkout options passed as written.
 - **TBD:** protocol negotiation when a server and an agent differ in version (`/v2` alongside `/v1`). In v1 they ship together.
 - **TBD:** whether `/tasks` downloads also need `X-Job-Token`.

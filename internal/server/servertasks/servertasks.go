@@ -2,7 +2,8 @@
 
 // Package servertasks runs the tasks of pool: server jobs in the server, one look at a time
 // (KTD10). Wait@1 runs in Step; the scheduler runs ManualApproval@1 itself, since it reads and
-// writes approvals (KTD9).
+// writes approvals (KTD9), and HttpRequest@1, since its request leaves from a worker on the
+// leader (R20).
 package servertasks
 
 import (
@@ -19,6 +20,15 @@ type Progress struct {
 	Until time.Time `json:"until,omitzero"`
 	// ApprovalID is the approval a ManualApproval@1 step created.
 	ApprovalID int64 `json:"approvalId,omitempty"`
+	// Pending is set while the request of an HttpRequest@1 step's Attempt is sent and its result
+	// not yet read.
+	Pending bool `json:"pending,omitempty"`
+	// Attempt is the last attempt an HttpRequest@1 step sent, from 1.
+	Attempt int `json:"attempt,omitempty"`
+	// SentAt is when the scheduler last handed Attempt to the worker pool.
+	SentAt time.Time `json:"sentAt,omitzero"`
+	// NextAt is when an HttpRequest@1 step whose attempt failed sends its next one.
+	NextAt time.Time `json:"nextAt,omitzero"`
 }
 
 // ManualApproval is the snapshot a ManualApproval@1 step stores on its approval: its inputs with
@@ -74,7 +84,7 @@ func Step(task string, major int, inputs map[string]string, p Progress, now time
 	case "Wait@1":
 		return wait(inputs, p, now)
 	default:
-		return p, false, fmt.Errorf("%s runs in pool: server from milestone M12", ref)
+		return p, false, fmt.Errorf("%s does not run in pool: server", ref)
 	}
 }
 

@@ -3,6 +3,7 @@
 package scheduler
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"maps"
@@ -16,8 +17,8 @@ import (
 )
 
 // jobMessage is the stored part of the JobMessage of docs/api/agent-protocol.md (KTD7); the claim
-// adds the envelope and fills secrets from the dispatch's secret refs, never for a fork run's
-// (R12, R14). connections stay empty until plugin tasks need them (M12).
+// adds the envelope and fills secrets from the dispatch's secret refs, and connections from its
+// connection refs, never for a fork run's (R12, R14, R25, R27); the stored connections stay empty.
 type jobMessage struct {
 	Run          messageRun        `json:"run"`
 	Job          messageJob        `json:"job"`
@@ -71,8 +72,9 @@ type repository struct {
 // dispatch queues d for instance in and stores its job message in the same transaction (KTD7). d
 // is inserted first, because the message's repository URLs carry its id. vars are the instance's
 // variables; each secret marker among them moves to d.SecretRefs, so neither a secret nor its
-// marker is stored in the message (KTD5, R13). hooks and d.TargetName are as for jobMessage. A
-// fork run's dispatch carries its stage's environments for the claim's fork rule (KTD10).
+// marker is stored in the message (KTD5, R13). The connections the steps it runs name go to
+// d.ConnectionRefs (R25). hooks and d.TargetName are as for jobMessage. A fork run's dispatch
+// carries its stage's environments for the claim's fork rule (KTD10).
 // ErrConflict as store.CreateDispatch.
 func (rc *runCtx) dispatch(ctx context.Context, in *instance, d store.NewDispatch, vars map[string]string, hooks []string) (int64, error) {
 	run := rc.run.ID
@@ -87,6 +89,16 @@ func (rc *runCtx) dispatch(ctx context.Context, in *instance, d store.NewDispatc
 			delete(vars, k)
 		}
 	}
+	steps := in.job.Steps
+	if dep := in.job.Deployment; dep != nil {
+		steps = nil
+		for _, h := range hooks {
+			if hk := dep.Hooks[h]; hk != nil {
+				steps = append(steps, hk.Steps...)
+			}
+		}
+	}
+	d.ConnectionRefs = rc.connectionRefs(steps, vars)
 	var err error
 	if d.ForkEnvironments, err = rc.forkEnvironments(ctx, in); err != nil {
 		return 0, err
@@ -132,30 +144,48 @@ func (rc *runCtx) jobMessage(in *instance, id int64, vars map[string]string, hoo
 	if e := j.Environment; e != nil {
 		m.Job.Environment = &messageEnvironment{Name: e.Name, ResourceName: target}
 	}
+	type restore struct {
+		seq  int
+		hook string
+		s    *plan.Step
+	}
+	var caches []restore
 	add := func(hook string, steps []*plan.Step) {
 		for _, s := range steps {
 			if s.Enabled {
-				m.Steps = append(m.Steps, messageStep(len(m.Steps)+1, hook, s))
+				seq := len(m.Steps) + 1
+				m.Steps = append(m.Steps, messageStep(seq, hook, s))
+				if s.Kind == plan.StepTask && s.Task == "PipelineCache" {
+					caches = append(caches, restore{seq, hook, s})
+				}
 			}
 		}
 	}
 	if j.Deployment == nil {
 		add("", j.Steps)
-		return m
-	}
-	m.Job.Strategy = j.Deployment.Strategy
-	for _, h := range hooks {
-		if hk := j.Deployment.Hooks[h]; hk != nil {
-			m.Job.Hooks = append(m.Job.Hooks, h)
-			if h == "deploy" && hk.AutoDownload { // the run's artifacts first, as a visible step (R14, KTD8)
-				step := messageStep(len(m.Steps)+1, h, &plan.Step{Kind: plan.StepTask, DisplayName: "Download artifacts",
-					Condition: "succeeded()", Task: "ArtifactDownload", Version: rc.taskVersion("ArtifactDownload@1"),
-					Inputs: map[string]string{"buildType": "current"}})
-				step["autoDownload"] = true
-				m.Steps = append(m.Steps, step)
+	} else {
+		m.Job.Strategy = j.Deployment.Strategy
+		for _, h := range hooks {
+			if hk := j.Deployment.Hooks[h]; hk != nil {
+				m.Job.Hooks = append(m.Job.Hooks, h)
+				if h == "deploy" && hk.AutoDownload { // the run's artifacts first, as a visible step (R14, KTD8)
+					step := messageStep(len(m.Steps)+1, h, &plan.Step{Kind: plan.StepTask, DisplayName: "Download artifacts",
+						Condition: "succeeded()", Task: "ArtifactDownload", Version: rc.taskVersion("ArtifactDownload@1"),
+						Inputs: map[string]string{"buildType": "current"}})
+					step["autoDownload"] = true
+					m.Steps = append(m.Steps, step)
+				}
+				add(h, hk.Steps)
 			}
-			add(h, hk.Steps)
 		}
+	}
+	// Each cache is saved by a step of its own after the job's last step, newest first, while the
+	// job succeeds; the agent saves under the key its restore step resolved (R13, KTD7).
+	for _, c := range slices.Backward(caches) {
+		step := messageStep(len(m.Steps)+1, c.hook, &plan.Step{Kind: plan.StepTask,
+			DisplayName: "Post-job: " + cmp.Or(c.s.DisplayName, c.s.Task), Condition: "succeeded()", Task: c.s.Task, Version: c.s.Version})
+		step["postCache"] = c.seq
+		m.Steps = append(m.Steps, step)
 	}
 	return m
 }

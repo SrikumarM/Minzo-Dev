@@ -239,12 +239,13 @@ func DueDeletions(ctx context.Context, db DB, after string, limit int) ([]string
 
 // SweepDeletion deletes the object of key with del and then its mark, in one short transaction
 // that holds the mark: a mark another sweep holds, or that is no longer due, is left alone. A key an
-// unpruned artifact holds loses its mark but keeps its object. When del fails the mark stays for
-// the next sweep and the error is returned.
+// unpruned artifact or a cache entry holds loses its mark but keeps its object (KTD6). When del
+// fails the mark stays for the next sweep and the error is returned.
 func SweepDeletion(ctx context.Context, pool *pgxpool.Pool, key string, del func(context.Context, string) error) error {
 	return InTx(ctx, pool, func(tx pgx.Tx) error {
 		var held bool
 		err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM artifacts WHERE object_key = $1 AND pruned_at IS NULL)
+				OR EXISTS (SELECT 1 FROM cache_entries WHERE object_key = $1)
 			FROM object_deletions WHERE object_key = $1 AND due_at < now() - make_interval(secs => $2) FOR UPDATE SKIP LOCKED`,
 			key, sweepAge.Seconds()).Scan(&held)
 		if errors.Is(err, pgx.ErrNoRows) {

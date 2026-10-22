@@ -174,3 +174,33 @@ func TestArtifactRetentionPins(t *testing.T) {
 		}
 	}
 }
+
+// TestCacheRetention covers R14: an entry saved more than 7 days ago goes, whatever Days says, and
+// the sweep deletes its object; a younger entry and its object stay.
+func TestCacheRetention(t *testing.T) {
+	f := newFixture(t)
+	objs := objectstest.New(t)
+	f.newRun(false)
+	for key, age := range map[string]string{"cache/old": "8 days", "cache/live": "6 days"} {
+		f.exec(`INSERT INTO cache_entries (pipeline_id, scope, key, object_key, size, created_at)
+			VALUES ($1, 'refs/heads/main', $2, $2, 1, now() - $3::interval)`, f.pipeline, key, age)
+		objs.Put(key, []byte("x"))
+	}
+	p := pruner(f, objs, 0, 10)
+	if err := p.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.count("SELECT count(*) FROM cache_entries WHERE object_key = 'cache/old'"); n != 0 {
+		t.Error("the old entry was kept")
+	}
+	f.due()
+	if err := p.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := objs.Get("cache/old"); ok {
+		t.Error("the old entry's object was not deleted")
+	}
+	if _, ok := objs.Get("cache/live"); !ok || f.count("SELECT count(*) FROM cache_entries WHERE object_key = 'cache/live'") != 1 {
+		t.Error("the live entry or its object was deleted")
+	}
+}

@@ -335,6 +335,23 @@ func TestConnectionInputs(t *testing.T) {
 	compileFails(t, step("registry"), "pipeline.yml:5:26: input 'serviceConnection': connection 'registry' is a registry connection, not generic")
 }
 
+// TestHttpRequestRules: in pool: server the base URL comes only from a generic connection (AE5,
+// R19); on an agent from a connection or url, never both; and successCriteria must parse.
+func TestHttpRequestRules(t *testing.T) {
+	server := func(inputs string) map[string]string {
+		return map[string]string{"self:pipeline.yml": "pool: server\nsteps:\n  - task: HttpRequest@1\n    inputs:\n" + inputs}
+	}
+	compileOK(t, server("      serviceConnection: api\n"))
+	compileFails(t, server("      url: http://169.254.169.254/\n"), "pipeline.yml:5:7: input 'url' of task 'HttpRequest@1' cannot be used in a pool: server job")
+	compileOK(t, pipeline("  - task: HttpRequest@1\n    inputs:\n      url: https://example.com\n"))
+	compileFails(t, pipeline("  - task: HttpRequest@1\n    inputs:\n      url: https://example.com\n      serviceConnection: api\n"),
+		"pipeline.yml:5:7: task 'HttpRequest@1' takes 'url' or 'serviceConnection', not both")
+	compileFails(t, pipeline("  - task: HttpRequest@1\n    inputs:\n      url: https://example.com\n      connectionType: connectedServiceNamePlatform\n      platformServiceConnection: api\n"),
+		"pipeline.yml:5:7: task 'HttpRequest@1' takes 'url' or 'platformServiceConnection', not both")
+	compileFails(t, pipeline("  - task: HttpRequest@1\n    inputs:\n      serviceConnection: api\n      successCriteria: eq(root['a'],\n"),
+		"pipeline.yml:6:24: input 'successCriteria' is not a valid expression")
+}
+
 // TestRepositoryTriggers: a repository resource's trigger names the repository it watches, as
 // literals, since the server reads it without compiling (KTD11).
 func TestRepositoryTriggers(t *testing.T) {

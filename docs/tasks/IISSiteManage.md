@@ -1,6 +1,6 @@
 # IISSiteManage@1
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: implemented in milestone M12.
 
 > Tier: T1. Implemented in v1.
 
@@ -18,7 +18,7 @@ machine. It also starts, stops and recycles them, and restores a site from a bac
 | Requirements | IIS on the agent machine, or `EnableIIS: true` to install it. |
 | Rights | The agent's service account must be able to manage IIS sites and app pools, and to write to the site folders. `EnableIIS` needs local admin rights. |
 | Where it runs | Locally on the target, usually in a deployment job against an environment `virtualMachine` resource. |
-| Automatic demands | TBD |
+| Automatic demands | `Agent.OS -equals Windows`. The server adds it to every dispatch of a job with this step that any agent of its pool may claim. A dispatch pinned to one deployment target gets no added demand: a target that is not Windows fails at the step, with "task 'IISSiteManage' runs only on Windows agents", instead of waiting. |
 | Pool | Agent pools. Not available in `pool: server`. |
 
 ## Inputs
@@ -43,15 +43,15 @@ that group applies.
 | `IISDeploymentType` | — | pickList | `IISWebsite` | `IISWebsite`, `IISWebApplication`, `IISVirtualDirectory`, `IISApplicationPool` | Yes | Kind of IIS object to act on. It decides which of the other inputs apply. |
 | `ActionIISWebsite` | — | pickList | `CreateOrUpdateWebsite` | `CreateOrUpdateWebsite`, `StartWebsite`, `StopWebsite`, `RestoreBackup` (*extension*) | When `IISDeploymentType` = `IISWebsite` | Action on a website. `RestoreBackup` puts back a backup zip made by `IISSiteDeploy@1`. |
 | `ActionIISApplicationPool` | — | pickList | `CreateOrUpdateAppPool` | `CreateOrUpdateAppPool`, `StartAppPool`, `StopAppPool`, `RecycleAppPool` | When `IISDeploymentType` = `IISApplicationPool` | Action on an application pool. |
-| `StartStopWebsiteName` | — | string | — | — | When `ActionIISWebsite` = `StartWebsite` or `ActionIISWebsite` = `StopWebsite` or `ActionIISWebsite` = `RestoreBackup` (*extension*) | Site to start, stop, or restore from a backup. |
-| `backupPath` | — | filePath | — | — | When `ActionIISWebsite` = `RestoreBackup` | *Extension.* Backup zip to restore, or a folder of backup zips made by `IISSiteDeploy@1`. |
-| `WebsiteName` | — | string | — | — | When `ActionIISWebsite` = `CreateOrUpdateWebsite` | Site to create or update. |
-| `WebsitePhysicalPath` | — | filePath | `%SystemDrive%\inetpub\wwwroot` | — | When `ActionIISWebsite` = `CreateOrUpdateWebsite` | Folder that the site serves. |
-| `WebsitePhysicalPathAuth` | — | pickList | `WebsiteUserPassThrough` | `WebsiteUserPassThrough`, `WebsiteWindowsAuth` | When `ActionIISWebsite` = `CreateOrUpdateWebsite` | How IIS reaches the site folder: as the app's own identity (pass-through) or as a named Windows account. |
-| `WebsiteAuthUserName` | — | string | — | — | When `WebsitePhysicalPathAuth` = `WebsiteWindowsAuth` and `ActionIISWebsite` = `CreateOrUpdateWebsite` | Windows account that IIS uses to reach the site folder. |
+| `StartStopWebsiteName` | — | string | — | — | When `IISDeploymentType` = `IISWebsite` and `ActionIISWebsite` = `StartWebsite`, `StopWebsite` or `RestoreBackup` (*extension*) | Site to start, stop, or restore from a backup. |
+| `backupPath` | — | filePath | — | — | When `IISDeploymentType` = `IISWebsite` and `ActionIISWebsite` = `RestoreBackup` | *Extension.* Backup zip to restore, or a folder of backup zips made by `IISSiteDeploy@1`. |
+| `WebsiteName` | — | string | — | — | When `IISDeploymentType` = `IISWebsite` and `ActionIISWebsite` = `CreateOrUpdateWebsite` | Site to create or update. |
+| `WebsitePhysicalPath` | — | filePath | `%SystemDrive%\inetpub\wwwroot` | — | When `IISDeploymentType` = `IISWebsite` and `ActionIISWebsite` = `CreateOrUpdateWebsite` | Folder that the site serves. |
+| `WebsitePhysicalPathAuth` | — | pickList | `WebsiteUserPassThrough` | `WebsiteUserPassThrough`, `WebsiteWindowsAuth` | When `IISDeploymentType` = `IISWebsite` and `ActionIISWebsite` = `CreateOrUpdateWebsite` | How IIS reaches the site folder: as the app's own identity (pass-through) or as a named Windows account. |
+| `WebsiteAuthUserName` | — | string | — | — | When `WebsitePhysicalPathAuth` = `WebsiteWindowsAuth` and `IISDeploymentType` = `IISWebsite` and `ActionIISWebsite` = `CreateOrUpdateWebsite` | Windows account that IIS uses to reach the site folder. |
 | `WebsiteAuthUserPassword` | — | string | — | — | No. Shown when `WebsitePhysicalPathAuth` = `WebsiteWindowsAuth` and `ActionIISWebsite` = `CreateOrUpdateWebsite` | Password of that account. Pass it as a secret variable. |
-| `AddBinding` | — | boolean | `false` | — | No. Shown when `ActionIISWebsite` = `CreateOrUpdateWebsite` | Add or update the site's bindings from `Bindings`. |
-| `Bindings` | — | multiLine | — | — | When `IISDeploymentType` = `IISWebsite` and `ActionIISWebsite` = `CreateOrUpdateWebsite` and `AddBinding` = `true` | JSON object with a `bindings` list. Each entry has `protocol`, `ipAddress`, `hostname`, `port`, `sslThumbprint` and `sniFlag`. |
+| `AddBinding` | — | boolean | `false` | — | No. Shown when `ActionIISWebsite` = `CreateOrUpdateWebsite` | Set the site's bindings from `Bindings`. The listed bindings replace all of the site's bindings. |
+| `Bindings` | — | multiLine | — | — | When `IISDeploymentType` = `IISWebsite` and `ActionIISWebsite` = `CreateOrUpdateWebsite` and `AddBinding` = `true` | JSON object with a `bindings` list. Each entry has `protocol`, `ipAddress`, `hostname`, `port`, `sslThumbprint` and `sniFlag`; `protocol` and `port` are required. An empty `ipAddress` or `All Unassigned` means every address. |
 | `CreateOrUpdateAppPoolForWebsite` | — | boolean | `false` | — | No. Shown when `ActionIISWebsite` = `CreateOrUpdateWebsite` | Also create or update an app pool and run the site in it. |
 | `ConfigureAuthenticationForWebsite` | — | boolean | `false` | — | No. Shown when `ActionIISWebsite` = `CreateOrUpdateWebsite` | Set the site's anonymous, basic and Windows authentication switches. |
 | `AppPoolNameForWebsite` | — | string | — | — | When `IISDeploymentType` = `IISWebsite` and `ActionIISWebsite` = `CreateOrUpdateWebsite` and `CreateOrUpdateAppPoolForWebsite` = `true` | Name of the site's app pool. |
@@ -82,13 +82,13 @@ that group applies.
 | `AppPoolIdentityForApplication` | — | pickList | `ApplicationPoolIdentity` | `ApplicationPoolIdentity`, `LocalService`, `LocalSystem`, `NetworkService`, `SpecificUser` | When `IISDeploymentType` = `IISWebApplication` and `CreateOrUpdateAppPoolForApplication` = `true` | Account that the application's app pool runs as. |
 | `AppPoolUsernameForApplication` | — | string | — | — | When `AppPoolIdentityForApplication` = `SpecificUser` and `IISDeploymentType` = `IISWebApplication` and `CreateOrUpdateAppPoolForApplication` = `true` | User name for the `SpecificUser` identity. |
 | `AppPoolPasswordForApplication` | — | string | — | — | No. Shown when `AppPoolIdentityForApplication` = `SpecificUser` and `IISDeploymentType` = `IISWebApplication` and `CreateOrUpdateAppPoolForApplication` = `true` | Password for the `SpecificUser` identity. Pass it as a secret variable. |
-| `AppPoolName` | — | string | — | — | When `ActionIISApplicationPool` = `CreateOrUpdateAppPool` | App pool to create or update. |
-| `DotNetVersion` | — | pickList | `v4.0` | `v4.0`, `v2.0`, `No Managed Code` | When `ActionIISApplicationPool` = `CreateOrUpdateAppPool` | CLR version of the app pool. |
-| `PipeLineMode` | — | pickList | `Integrated` | `Integrated`, `Classic` | When `ActionIISApplicationPool` = `CreateOrUpdateAppPool` | Managed pipeline mode of the app pool. |
-| `AppPoolIdentity` | — | pickList | `ApplicationPoolIdentity` | `ApplicationPoolIdentity`, `LocalService`, `LocalSystem`, `NetworkService`, `SpecificUser` | When `ActionIISApplicationPool` = `CreateOrUpdateAppPool` | Account that the app pool runs as. |
-| `AppPoolUsername` | — | string | — | — | When `AppPoolIdentity` = `SpecificUser` and `ActionIISApplicationPool` = `CreateOrUpdateAppPool` | User name for the `SpecificUser` identity. |
+| `AppPoolName` | — | string | — | — | When `IISDeploymentType` = `IISApplicationPool` and `ActionIISApplicationPool` = `CreateOrUpdateAppPool` | App pool to create or update. |
+| `DotNetVersion` | — | pickList | `v4.0` | `v4.0`, `v2.0`, `No Managed Code` | When `IISDeploymentType` = `IISApplicationPool` and `ActionIISApplicationPool` = `CreateOrUpdateAppPool` | CLR version of the app pool. |
+| `PipeLineMode` | — | pickList | `Integrated` | `Integrated`, `Classic` | When `IISDeploymentType` = `IISApplicationPool` and `ActionIISApplicationPool` = `CreateOrUpdateAppPool` | Managed pipeline mode of the app pool. |
+| `AppPoolIdentity` | — | pickList | `ApplicationPoolIdentity` | `ApplicationPoolIdentity`, `LocalService`, `LocalSystem`, `NetworkService`, `SpecificUser` | When `IISDeploymentType` = `IISApplicationPool` and `ActionIISApplicationPool` = `CreateOrUpdateAppPool` | Account that the app pool runs as. |
+| `AppPoolUsername` | — | string | — | — | When `AppPoolIdentity` = `SpecificUser` and `IISDeploymentType` = `IISApplicationPool` and `ActionIISApplicationPool` = `CreateOrUpdateAppPool` | User name for the `SpecificUser` identity. |
 | `AppPoolPassword` | — | string | — | — | No. Shown when `AppPoolIdentity` = `SpecificUser` and `ActionIISApplicationPool` = `CreateOrUpdateAppPool` | Password for the `SpecificUser` identity. Pass it as a secret variable. |
-| `StartStopRecycleAppPoolName` | — | string | — | — | When `ActionIISApplicationPool` = `StartAppPool` or `ActionIISApplicationPool` = `StopAppPool` or `ActionIISApplicationPool` = `RecycleAppPool` | App pool to start, stop or recycle. |
+| `StartStopRecycleAppPoolName` | — | string | — | — | When `IISDeploymentType` = `IISApplicationPool` and `ActionIISApplicationPool` = `StartAppPool`, `StopAppPool` or `RecycleAppPool` | App pool to start, stop or recycle. |
 | `AppCmdCommands` | — | multiLine | — | — | No | Extra `appcmd.exe` command lines, one per line. They run after the main action. |
 
 ## Outputs
@@ -97,28 +97,41 @@ None.
 
 ## Behaviour
 
-1. With `EnableIIS: true`, install IIS and its management tools when they are missing.
-2. Check that the inputs that the chosen kind and action need are present. A missing input
-   fails the task.
+1. With `EnableIIS: true`, install IIS and its management tools with `dism` when `appcmd.exe`
+   is missing. When `dism` exits with code 3010, Windows wants a restart to finish: the task
+   logs a warning and goes on, and the restart is left to the operator. Any other non-zero
+   exit code fails the task.
+2. Check that the inputs that the chosen kind and action need are present. The compiler
+   reports a missing literal input; at run time a missing input fails the task before any
+   change.
 3. **Create or update** (`CreateOrUpdateWebsite`, `CreateOrUpdateAppPool`,
-   `IISWebApplication`, `IISVirtualDirectory`): create the object when it does not exist.
-   Otherwise update the settings that the inputs give. Settings that the inputs do not mention
-   are left as they are (TBD).
+   `IISWebApplication`, `IISVirtualDirectory`): create the object with `appcmd add` when it
+   does not exist. Otherwise update only the settings that the inputs give, with
+   `appcmd set`. Settings that the inputs do not mention are left as they are.
    - A website or application with `CreateOrUpdateAppPoolFor...: true` also gets its app pool
      created or updated, and is assigned to it.
-   - A website with `AddBinding: true` gets each binding in `Bindings`. Whether bindings that
-     are not listed are removed: TBD.
+   - A website with `AddBinding: true` gets the bindings in `Bindings`. They replace every
+     binding of the site, so list them all. A binding with `sniFlag: true` gets the SNI flag,
+     and an `https` binding with `sslThumbprint` gets its certificate, from the machine's
+     `MY` store, bound with `netsh http`.
    - A website with `ConfigureAuthenticationForWebsite: true` gets the three authentication
      switches set.
-4. **Start, stop, recycle**: change the state of the site or app pool. Whether the task waits
-   for the new state, and for how long: TBD.
+   - Passwords on the command lines go through the secret masker before a line reaches the
+     log.
+4. **Start, stop, recycle**: change the state of the site or app pool with `appcmd`. Start
+   and stop wait up to 30 seconds for the new state, and do nothing when the object is in it
+   already. Recycle does not wait.
 5. **`RestoreBackup`** (*extension*):
-   - When `backupPath` is a zip file, restore that file. When it is a folder, which zip is
-     chosen (for example the newest): TBD.
-   - The zip's contents replace the files of `StartStopWebsiteName`'s folder. How a backup of
-     an application under a site finds its folder: TBD.
-   - Whether the task stops and restarts the app pool around the restore: TBD.
-6. Run each line of `AppCmdCommands` with `appcmd.exe`. A non-zero exit code fails the task.
+   - When `backupPath` is a zip file, restore that file. When it is a folder, restore the
+     newest backup of the site in it, by the time in its `<site>_<yyyyMMdd-HHmmss>.zip` name.
+     Backups of other sites and of applications in the same folder are never picked.
+   - The zip is extracted to a temporary folder first. Then the task stops the site's app pool,
+     waiting up to 30 seconds, makes the site's root folder hold exactly the zip's files,
+     removes an `app_offline.htm` the zip does not hold, and starts the app pool again.
+   - The action restores the root folder of `StartStopWebsiteName`. A backup of an
+     application under a site cannot be put back into the application's folder with it.
+6. Run each line of `AppCmdCommands` with `appcmd.exe`, after the main action. A non-zero
+   exit code fails the task.
 7. The task fails when the site or app pool does not exist (for actions other than create or
    update), or when IIS rejects the change.
 

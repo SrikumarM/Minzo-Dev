@@ -757,13 +757,17 @@ Demands are matched against each agent's capabilities: the detected ones, values
 `ci-agent configure --capability key=value`, and user capabilities set by an admin (see
 [agents.md](agents.md#concepts), which lists the detected capabilities). Names, the `-equals`
 operator and values ignore case. A demand in any other form never matches.
-Some tasks add demands on their own; for example `BashScript@1` on Windows adds a `bash` demand.
+Some tasks add demands on their own, as their pages list under "Automatic demands": `bash` for
+`BashScript@1`, `docker` for `ContainerImage@1` and `ComposeServices@1`, and
+`Agent.OS -equals Windows` for `IISSiteDeploy@1` and `IISSiteManage@1`. Since M12 the server adds
+them to every dispatch of the job that any agent of the pool may claim. A dispatch pinned to one
+deployment target or hook agent gets none, so a wrong target fails at the step instead of
+waiting. The Plan does not show them. A demand that depends on an input value, such as `pwsh`, is
+not added ([TD-74](tech-debt.md#register)).
 
 `pool: server` jobs run server tasks only: `ManualApproval@1`, `Wait@1` and `HttpRequest@1`
-(see [tasks/README.md](tasks/README.md)). Since M7 the server runs `Wait@1`, and since M10
-`ManualApproval@1`. `HttpRequest@1` runs there from M12; until then a server job that reaches it
-fails with the message `HttpRequest@1 runs in pool: server from milestone M12`. See
-[Server jobs](#server-jobs).
+(see [tasks/README.md](tasks/README.md)). Since M7 the server runs `Wait@1`, since M10
+`ManualApproval@1`, and since M12 `HttpRequest@1`. See [Server jobs](#server-jobs).
 
 ```yaml
 jobs:
@@ -1009,9 +1013,11 @@ A `pool: server` job runs in the server. It never reaches an agent and has no di
   than the waits of its steps.
 - A run cancel ends a running server job `Canceled` at once, unless its condition still holds
   under `canceled()`, as with `always()`.
-- `Wait@1` runs since M7 ([tasks/Wait.md](tasks/Wait.md)) and `ManualApproval@1` since M10
-  ([tasks/ManualApproval.md](tasks/ManualApproval.md)). Any other task fails the job with a
-  message that names the milestone that adds it.
+- `Wait@1` runs since M7 ([tasks/Wait.md](tasks/Wait.md)), `ManualApproval@1` since M10
+  ([tasks/ManualApproval.md](tasks/ManualApproval.md)) and `HttpRequest@1` since M12
+  ([tasks/HttpRequest.md](tasks/HttpRequest.md#in-pool-server)). In a server job,
+  `HttpRequest@1` takes its base URL only from a generic connection: `url` is a compile error
+  there. A task that does not run in `pool: server` is a compile error.
 
 ## Deployment jobs
 
@@ -1294,7 +1300,7 @@ extracted. See [tasks/ArtifactDownload.md](tasks/ArtifactDownload.md).
 | Key | Type | Default | Notes |
 |---|---|---|---|
 | `task` | string | required | `Name@Major`. The compiler picks the highest installed `Major.x.y` and pins it in the plan. |
-| `inputs` | mapping | — | Task inputs. Names are as listed on each task page and matched case-insensitively. See the task's page under [tasks/](tasks/README.md). |
+| `inputs` | mapping | — | Task inputs. Names are as listed on each task page and matched case-insensitively. An input the page marks as required, or required under a condition the step's literal values meet, is a compile error when it is missing or empty and has no default ([tasks/README.md](tasks/README.md#calling-a-task)). See the task's page under [tasks/](tasks/README.md). |
 
 Plugin tasks use the same syntax (see [plugin-sdk.md](plugin-sdk.md)).
 

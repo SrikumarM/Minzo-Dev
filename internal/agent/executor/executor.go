@@ -95,6 +95,7 @@ type job struct {
 	readOnly map[string]bool   // lower-cased names task.setvariable refuses
 	paths    []string          // task.prependpath folders in the order set
 	outputs  map[string]output // non-secret outputs by lower-cased <name>.<variable>
+	caches   sync.Map          // *cacheState by the seq of its PipelineCache@1 restore step (cache.go)
 
 	worst      string
 	failed     bool // a step ended Failed after continueOnError
@@ -122,6 +123,9 @@ func Run(ctx context.Context, cfg Config, ctl *Control, raw json.RawMessage) (pr
 	j := &job{cfg: cfg, ctl: ctl, msg: msg, vars: variables{}, readOnly: map[string]bool{},
 		outputs: map[string]output{}, worst: protocol.Succeeded}
 	j.m = mask.New(append(slices.Collect(maps.Values(msg.Secrets)), msg.JobToken, cfg.Secret)...)
+	for _, c := range msg.Connections {
+		j.m.Add(c.Auth.Secrets()...) // with their base64 forms, so Basic auth of username:password too (R26)
+	}
 	rctx, cancel := ctl.reportContext(ctx, controlTimes.drainMargin, 0)
 	defer cancel()
 	if j.rep, err = newJobReporter(rctx, cfg.Client, msg.DispatchID, msg.JobToken, cfg.Work, j.m, ctl.Kill); err != nil {
@@ -515,6 +519,21 @@ type stepRun struct {
 	issues []protocol.Issue // the step's own; the last attempt's logged issues join them
 	once   map[string]bool
 	fx     effects // the current attempt's
+}
+
+// connection returns the connection of kind that input names, nil when the input is empty. A
+// connection the job did not receive fails the step naming the input and the connection: a fork
+// run's job receives none, and a name the claim did not resolve is not there (R25, R27).
+func (s *stepRun) connection(input, kind string) (*protocol.Connection, error) {
+	name := s.inputs[input]
+	if name == "" {
+		return nil, nil
+	}
+	c, ok := s.j.msg.Connections[name]
+	if !ok || c.Kind != kind {
+		return nil, fmt.Errorf("input '%s': this job did not receive %s connection '%s' (a run from a fork receives no connections)", input, kind, name)
+	}
+	return &c, nil
 }
 
 // effects are what the logging commands of one attempt change for later steps.

@@ -302,3 +302,44 @@ func TestLockConnection(t *testing.T) {
 		t.Fatalf("missing connection: err = %v", err)
 	}
 }
+
+// TestDispatchConnections covers R25 and KTD5: the refs of a dispatch find the connections of its
+// run's project by name in any case and by kind. A ref whose name now holds a connection of
+// another kind, a name of another project and a dispatch without refs find none; no refs are
+// stored as NULL.
+func TestDispatchConnections(t *testing.T) {
+	pool := storetest.New(t)
+	repos := mustConnection(t, pool, "platform", "repos", "github", "https://git.example", "webhook")
+	acr := mustConnection(t, pool, "platform", "ACR", "registry", "https://acr.example", "webhook")
+	mustConnection(t, pool, "platform", "api", "generic-git", "https://api.example", "webhook")
+	mustConnection(t, pool, "payments", "hook", "generic", "https://hook.example", "webhook")
+	pl := mustPipeline(t, pool, newPipeline("platform", "app", mustRepository(t, pool, repos.ID, "platform/app").ID, "app"))
+	run, err := createRun(t, pool, store.NewRun{PipelineID: pl.ID, Reason: "Manual", SourceBranch: "refs/heads/main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := mustPool(t, pool, "linux")
+	dispatch := func(refs map[string]string) int64 {
+		t.Helper()
+		id, err := store.CreateDispatch(ctx, pool, store.NewDispatch{PoolID: p.ID, RunID: &run.ID, ConnectionRefs: refs})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	with := dispatch(map[string]string{"acr": "registry", "api": "generic", "hook": "generic"})
+	got, err := store.DispatchConnections(ctx, pool, with)
+	if err != nil || len(got) != 1 || got["acr"].ID != acr.ID || got["acr"].Name != "ACR" || got["acr"].Kind != "registry" ||
+		got["acr"].URL != "https://acr.example" || string(got["acr"].Auth) != "sealed-auth" || got["acr"].Project != "platform" {
+		t.Fatalf("connections %+v, %v", got, err)
+	}
+
+	without := dispatch(map[string]string{})
+	var null bool
+	if err := pool.QueryRow(ctx, "SELECT connection_refs IS NULL FROM dispatches WHERE id = $1", without).Scan(&null); err != nil || !null {
+		t.Fatalf("empty refs stored as NULL: %v, %v", null, err)
+	}
+	if got, err := store.DispatchConnections(ctx, pool, without); err != nil || len(got) != 0 {
+		t.Fatalf("a dispatch without refs found %+v, %v", got, err)
+	}
+}

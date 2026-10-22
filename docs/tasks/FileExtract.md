@@ -1,6 +1,6 @@
 # FileExtract@1
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: implemented in milestone M12.
 
 > Tier: T1. Implemented in v1.
 
@@ -41,14 +41,24 @@ None.
 1. At compile time, reject a non-empty `pathToSevenZipTool`.
 2. Find the archives that match `archiveFilePatterns`. Relative patterns are matched from
    `$(Build.SourcesDirectory)`; absolute patterns, such as one under `$(Pipeline.Workspace)`,
-   are used as they are. How the task handles zero matches: TBD.
-3. With `cleanDestinationFolder: true`, delete the contents of `destinationFolder`.
-4. Extract each archive into `destinationFolder`, in match order. Whether the task decides the
-   format from the extension or from the file header: TBD.
-5. A file that already exists is replaced when `overwriteExistingFiles: true`. Behaviour when
-   it is `false`: TBD (skip or fail).
-6. Handling of an archive entry whose path points outside `destinationFolder`: TBD.
-7. The task fails on an unreadable or unsupported archive, or on a write error. Otherwise it
+   are used as they are. Patterns follow the same rules as in [FileCopy](FileCopy.md): lines
+   apply in order and a `!` line removes earlier matches. When no archive matches, the task
+   fails.
+3. With `cleanDestinationFolder: true`, delete the contents of `destinationFolder`. The task
+   refuses to empty a drive or share root, `Pipeline.Workspace` or `Build.SourcesDirectory`.
+4. Extract each archive into `destinationFolder`, in sorted path order. The task decides the
+   format from the file header, not from the extension: zip, gzip (read as a gzip-compressed
+   tar) or tar.
+5. A file that already exists is replaced when `overwriteExistingFiles: true`. When it is
+   `false`, the existing file is kept and the task logs that it skipped the entry.
+6. An entry whose path would leave `destinationFolder`, such as `../../etc/passwd` or an
+   absolute path, fails the task naming the entry, and nothing is written outside the folder.
+   A zip entry's `\` reads as `/`. A link entry that points outside the folder, or any link
+   entry on a Windows agent, fails the task too, as does an entry that is not a file, folder
+   or link.
+7. One archive may hold at most 1,000,000 entries and expand to at most 64 GiB; beyond that
+   the task fails.
+8. The task fails on an unreadable or unsupported archive, or on a write error. Otherwise it
    succeeds.
 
 ## Examples

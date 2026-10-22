@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"strings"
 
+	"github.com/batikair/pipelines/internal/httptask"
 	"github.com/batikair/pipelines/internal/pipeline/diag"
 	"github.com/batikair/pipelines/internal/pipeline/plan"
 	"github.com/batikair/pipelines/internal/pipeline/schema"
@@ -175,6 +176,9 @@ func (c checker) Task(t *schema.TaskStep, l *diag.List) bool {
 		l.Add(d)
 	}
 	ok := !sub.HasErrors()
+	if task.Name == "HttpRequest" && !httpBaseURL(task, out, t.Server, l) {
+		ok = false
+	}
 	t.Name, t.Major, t.Version = task.Name, task.Major, task.Version
 	t.Inputs = make([]schema.Input, len(out))
 	for i, v := range out {
@@ -190,4 +194,28 @@ func (c checker) Task(t *schema.TaskStep, l *diag.List) bool {
 		}
 	}
 	return ok
+}
+
+// httpBaseURL checks where an HttpRequest step's base URL comes from (R19): in pool: server only
+// from a generic connection, so a pipeline cannot point the server at an address of its choosing,
+// and on an agent from a connection or url, never both. An empty value counts as unset.
+func httpBaseURL(task *tasks.Task, in []tasks.InputValue, server bool, l *diag.List) bool {
+	var url *tasks.InputValue
+	vals := map[string]string{}
+	for i, v := range in {
+		vals[v.Name] = v.Value
+		if v.Name == "url" && v.Value != "" {
+			url = &in[i]
+		}
+	}
+	conn := httptask.ConnectionInput(vals)
+	switch {
+	case url != nil && server:
+		l.Errorf(url.KeyPos, "input 'url' of task '%s@%d' cannot be used in a pool: server job; name a generic connection in 'serviceConnection'", task.Name, task.Major)
+	case url != nil && vals[conn] != "":
+		l.Errorf(url.KeyPos, "task '%s@%d' takes 'url' or '%s', not both", task.Name, task.Major, conn)
+	default:
+		return true
+	}
+	return false
 }

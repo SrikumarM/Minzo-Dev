@@ -7,6 +7,7 @@ friendlyName: Compose services
 description: Wraps Docker Compose v2 (`docker compose`) to build, push, run, lock and combine multi-container applications described in compose files, or to run any other compose command.
 category: Build
 pools: [agent]
+demands: [docker]
 inputs:
   - name: containerregistrytype
     type: pickList
@@ -18,8 +19,10 @@ inputs:
   - name: cloudConnection
     aliases: [cloudConnectionEndpoint]
     type: connection:cloud
+    unsupported: cloud connections are not supported until cloud provider adapters exist
   - name: cloudContainerRegistry
     type: string
+    unsupported: cloud connections are not supported until cloud provider adapters exist
   - name: dockerComposeFile
     type: filePath
     default: '**/docker-compose.yml'

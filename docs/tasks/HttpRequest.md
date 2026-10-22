@@ -1,16 +1,17 @@
 # HttpRequest@1
 
-> Status: design specification. The task arrives with the Tier 1 task catalogue in milestone M12,
-> on agents and in `pool: server`. Until then a server job that reaches it fails the step with
-> `HttpRequest@1 runs in pool: server from milestone M12`.
+> Status: implemented in milestone M12, on agents and in `pool: server`.
+> `waitForCompletion: 'true'` is a compile error ([TD-69](../tech-debt.md#register)). In
+> `pool: server`, the `statusCode` output does not reach later jobs, and a secret variable in the
+> inputs fails the step ([TD-72](../tech-debt.md#register)).
 
 > Tier: T1. Implemented in v1.
 
 ## Purpose
 
-Sends an HTTP request and decides success from the response, or waits for the called service
-to report back. It can retry until the check passes. It runs in a `pool: server` job, or on an
-agent, where it can reach `localhost`.
+Sends an HTTP request and decides success from the response. It can retry until the check
+passes. It runs in a `pool: server` job, or on an agent, where it can reach `localhost`.
+Waiting for the called service to report back is not supported in v1.
 
 ## Platforms & demands
 
@@ -21,12 +22,13 @@ agent, where it can reach `localhost`.
 | Pool | `pool: server`, or agent pools (*extension*). |
 
 Where to run it:
-- **In `pool: server`.** The request leaves from the platform server, and no agent is used.
-  Agent-local addresses are out of reach. This is the only place where
-  `waitForCompletion: 'true'` works.
+- **In `pool: server`.** The request leaves from the platform server's leader, and no agent is
+  used. Agent-local addresses are out of reach. The base URL comes only from a generic
+  connection that an administrator registered, so a pipeline cannot point the server at an
+  address of its choosing: `url` is a compile error there.
 - **On an agent** (*extension*). The request leaves from the agent machine. Use this for health
   checks against `localhost` on a deployment target, or for endpoints that only that network
-  can reach.
+  can reach. The base URL comes from a generic connection or from `url`, never both.
 
 ## Inputs
 
@@ -35,24 +37,24 @@ Where to run it:
 | Input | Aliases | Type | Default | Allowed values | Required | Description |
 |---|---|---|---|---|---|---|
 | `connectionType` | `connectedServiceNameSelector` | pickList | `connectedServiceName` | `connectedServiceName`, `connectedServiceNameCloud`, `connectedServiceNamePlatform` | Yes | Kind of connection that gives the base URL and the credentials: generic, a cloud provider's management API, or an instance of this platform. |
-| `serviceConnection` | `connectedServiceName`, `genericService` | connection:generic | — | — | When `connectionType` = `connectedServiceName` and `url` is empty (*extension*: the `url` part) | Generic connection. Its URL is the base URL, and its auth is added to the request. |
-| `cloudServiceConnection` | `connectedServiceNameCloud`, `cloudConnection` | connection:cloud | — | — | When `connectionType` = `connectedServiceNameCloud` | Cloud connection, for calls to the provider's management API. The provider's management endpoint is the base URL. |
+| `serviceConnection` | `connectedServiceName`, `genericService` | connection:generic | — | — | When `connectionType` = `connectedServiceName` and `url` is empty (*extension*: the `url` part) | Generic connection. Its URL is the base URL, and its auth is added to the request: a token as a Bearer token, else the username and password as Basic auth. Setting it together with `url` is a compile error. |
+| `cloudServiceConnection` | `connectedServiceNameCloud`, `cloudConnection` | connection:cloud | — | — | When `connectionType` = `connectedServiceNameCloud` | Cloud connection, for calls to the provider's management API. The provider's management endpoint is the base URL. Not supported until cloud provider adapters exist: setting it is a compile error. |
 | `platformServiceConnection` | `connectedServiceNamePlatform` | connection:generic | — | — | When `connectionType` = `connectedServiceNamePlatform` | Connection to an instance of this platform, for calls to its REST API. The connection URL is the base URL. |
 | `method` | — | pickList | `POST` | `OPTIONS`, `GET`, `HEAD`, `POST`, `PUT`, `DELETE`, `TRACE`, `PATCH` | Yes | HTTP method. |
 | `headers` | — | multiLine | See [Default headers](#default-headers) | — | No | Request headers, as a JSON object of names to values. |
 | `body` | — | multiLine | — | — | No. Shown when `method` ≠ `GET` and `method` ≠ `HEAD` | Request body, usually JSON. |
 | `urlSuffix` | — | string | — | — | No | Path and query string appended to the base URL, such as `/releases/42` or `?state=open`. |
-| `waitForCompletion` | — | pickList | `false` | `true`, `false` | Yes | `false`: the response decides the result. `true`: the task waits until the called service posts a completion event back to the server. `true` needs `pool: server`. |
-| `successCriteria` | — | string | — | — | No. Shown when `waitForCompletion` = `false` | Expression that must be true for success. `root` holds the response body parsed as JSON, for example `eq(root['status'], 'ok')`. |
-| `url` | — | string | — | An absolute `http` or `https` URL | No | *Extension.* Full request URL. When set, no connection is needed and the base URL of any connection is ignored. |
-| `expectedStatus` | — | string | — | — | No | *Extension.* Status code the response must have, for example `'200'`. Lists and ranges: TBD. |
+| `waitForCompletion` | — | pickList | `false` | `true` (not supported in v1, compile error), `false` | Yes | `false`: the response decides the result. `true` would wait until the called service posts a completion event back to the server; v1 has no callback route ([TD-69](../tech-debt.md#register)). |
+| `successCriteria` | — | string | — | — | No. Shown when `waitForCompletion` = `false` | Expression that must be true for success. `root` holds the response body parsed as JSON, or the body text when it is not JSON, for example `eq(root['status'], 'ok')`. An expression that does not parse is a compile error. |
+| `url` | — | string | — | An absolute `http` or `https` URL | No | *Extension.* Full request URL, for agent jobs. Setting it together with `serviceConnection`, or in a `pool: server` job, is a compile error. A connection's credentials never go to `url`. |
+| `expectedStatus` | — | string | — | Status codes and `NNN-NNN` ranges, comma-separated | No | *Extension.* Status codes the response must have, for example `'200'` or `'200,204-206'`. Empty means any `2xx`. |
 | `retries` | — | int | `0` | `0` or more | No | *Extension.* Extra attempts after a failed check, a network error or a timeout. |
-| `retryIntervalSeconds` | — | int | TBD | `0` or more | No | *Extension.* Seconds to wait between attempts. |
+| `retryIntervalSeconds` | — | int | `10` | `0` or more | No | *Extension.* Seconds to wait between attempts. |
 | `timeoutSeconds` | — | int | `20` | `1` or more | No | *Extension.* Time limit for each attempt, in seconds. |
 
 ### Default headers
 
-When `headers` is not set, the task sends this object:
+When `headers` is not set or empty, the task sends this object, with its macros expanded:
 
 ```json
 {
@@ -67,45 +69,60 @@ When `headers` is not set, the task sends this object:
 }
 ```
 
-**Security deviation from the source:** the default never contains the job token. When
-`waitForCompletion` is `'true'`, the platform adds `"AuthToken"` holding a **single-use callback
-token** that can only complete this one step and expires with it. Never put
+**Security deviation from the source:** the default never contains the job token. Never put
 `$(System.AccessToken)` in `headers` for an endpoint you do not run yourself.
 
 ## Outputs
 
 | Output | Description |
 |---|---|
-| `statusCode` | *Extension.* HTTP status code of the last response. Read it as `$(<stepName>.statusCode)`. |
+| `statusCode` | *Extension.* HTTP status code of the last response, on an agent. Read it as `$(<stepName>.statusCode)`. In `pool: server` the status goes into the step's record message instead, and no later job can read it ([TD-72](../tech-debt.md#register)). |
 
 ## Behaviour
 
-1. Build the request:
-   - URL: `url` when set. Otherwise the base URL of the connection that `connectionType`
-     selects, followed by `urlSuffix`.
-   - Credentials from that connection, unless `url` is set. Whether a connection's
-     credentials also apply to `url`: TBD. The supported auth schemes: TBD.
-   - `headers` and `body`, after `$(var)` macro expansion. `body` is not sent with `GET` or
-     `HEAD`.
-2. Send the request and wait up to `timeoutSeconds`.
-3. With `waitForCompletion: 'false'`, check the response:
-   - When `expectedStatus` is set, the status code must equal it.
-   - When `successCriteria` is set, it must evaluate to true. In the expression, `root` holds
-     the parsed JSON body and `statusCode` holds the status code. Value of `root` when the body
-     is not JSON: TBD.
-   - When both are set, both must pass. When neither is set, any `2xx` status passes.
-4. With `waitForCompletion: 'true'` (server only), a `2xx` response starts the wait. The called
-   service ends it by posting a completion event, with a result, to the server. The callback
-   endpoint and its auth: TBD. The job's `timeoutInMinutes` limits the wait. On an agent, this
-   value fails the task (TBD: or a compile error).
+1. At compile time, reject `waitForCompletion: 'true'`, any cloud connection input, a
+   `successCriteria` that does not parse, `url` together with `serviceConnection`, and `url`
+   in a `pool: server` job.
+2. Build the request:
+   - URL: `url` when set. Otherwise the base URL of the generic connection that
+     `connectionType` selects, followed by `urlSuffix`. A request built from a connection must
+     keep the connection URL's scheme, host and port after `urlSuffix` is joined. A suffix
+     such as `@169.254.169.254/` that changes the host fails the step before anything is sent,
+     naming both hosts.
+   - Credentials from that connection: a token is sent as a Bearer token, else the username
+     and password as Basic auth. A request to `url` carries no connection credentials.
+   - `headers`, a JSON object of names to text values, and `body`, after `$(var)` macro
+     expansion. `body` is not sent with `GET` or `HEAD`.
+3. Send the request and wait up to `timeoutSeconds`, and in `pool: server` no longer than the
+   job has left. Redirects are not followed: a `3xx` answer is the response. At most 1 MiB of
+   the response body is read.
+4. Check the response:
+   - The status code must be in `expectedStatus`, or be a `2xx` when it is empty.
+   - When `successCriteria` is set, it must then evaluate to true. In the expression, `root`
+     holds the parsed JSON body, or the body text when the body is not JSON, and `statusCode`
+     holds the status code.
 5. A failed check, a network error or a timeout counts as a failed attempt. The task waits
    `retryIntervalSeconds` and tries again, up to `retries` more times.
-6. The task sets `statusCode` from the last response.
-7. Result: Succeeded when an attempt passes the check, or when the callback reports success.
-   Failed otherwise.
+6. On an agent, the task sets `statusCode` from each response and logs the status and up to
+   the first 4 KiB of the body through the secret masker. In `pool: server`, the status and
+   that excerpt, masked with the connection's secrets, go into the step's record message.
+7. Result: Succeeded when an attempt passes the check. Failed otherwise, with the reason of
+   the last attempt.
 
-Secret values in headers, the URL or the body are masked in the log. Whether the response body
-is written to the log: TBD.
+Secret values in headers, the URL or the body are masked in the log.
+
+### In `pool: server`
+
+- The request leaves from a pool of 16 workers on the scheduler's leader, never from inside a
+  scheduler transaction. The scheduler reads the stored result on a later pass.
+- Delivery is at least once. When an attempt has no result 30 seconds after its
+  `timeoutSeconds` has passed, for example because the leader changed, the server sends it
+  again. Call only endpoints that can take a repeated request.
+- A cancel or a timeout of the job wins over a result that arrives later.
+- A run of a pull request from a fork receives no connections, so its step fails naming the
+  connection.
+- A secret variable in any input fails the step, naming the variable: a server request takes
+  its credentials only from its generic connection ([TD-72](../tech-debt.md#register)).
 
 The expression syntax is the one in [../expressions.md](../expressions.md).
 

@@ -331,9 +331,10 @@ func newDispatch(in *instance, hook string, pool int64, pin *int64) store.NewDis
 		CancelTimeoutMinutes: cmp.Or(in.job.CancelTimeoutInMinutes, schema.MaxCancelTimeout)}
 }
 
-// queue inserts ds for in, each with its job message running the Plan hooks hooks (R21). The
-// variables of every dispatch are evaluated first, so a $[ ] value that fails the instance leaves
-// none of them queued; ok is false then.
+// queue inserts ds for in, each with its job message running the Plan hooks hooks (R21), and
+// each not pinned to an agent with the demands of those hooks' tasks (R29). The variables of every
+// dispatch are evaluated first, so a $[ ] value that fails the instance leaves none of them
+// queued; ok is false then.
 func (rc *runCtx) queue(ctx context.Context, in *instance, ds []store.NewDispatch, hooks []string) (ok bool, err error) {
 	vars := make([]map[string]string, len(ds))
 	for i, d := range ds {
@@ -341,7 +342,16 @@ func (rc *runCtx) queue(ctx context.Context, in *instance, ds []store.NewDispatc
 			return false, err
 		}
 	}
+	var steps []*plan.Step
+	for _, h := range hooks {
+		if hk := in.job.Deployment.Hooks[h]; hk != nil {
+			steps = append(steps, hk.Steps...)
+		}
+	}
 	for i, d := range ds {
+		if d.PinnedAgentID == nil {
+			d.Demands = rc.taskDemands(d.Demands, steps)
+		}
 		if _, err := rc.dispatch(ctx, in, d, vars[i], hooks); err != nil {
 			return false, err
 		}

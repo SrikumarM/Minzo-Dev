@@ -36,6 +36,9 @@ type ReportClient interface {
 	Commit(ctx context.Context, jobToken string, r protocol.CommitRequest) error
 	Resolve(ctx context.Context, jobToken string, r protocol.ResolveRequest) (protocol.ResolveResponse, error)
 	SecureFile(ctx context.Context, id int64, jobToken, ref string) (protocol.SecureFileResponse, error)
+	CacheRestore(ctx context.Context, jobToken string, r protocol.CacheRestoreRequest) (protocol.CacheRestoreResponse, error)
+	CacheSave(ctx context.Context, jobToken string, r protocol.CacheSaveRequest) (protocol.CacheSaveResponse, error)
+	CacheCommit(ctx context.Context, jobToken string, r protocol.CacheSaveRequest) error
 }
 
 // errJobGone means the server answered 401 to a report: the dispatch is no longer this agent's,

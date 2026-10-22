@@ -1,6 +1,7 @@
 # ConfigTransform@1
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: implemented in milestone M12. XPath in locators is limited to a subset
+> ([TD-71](../tech-debt.md#register)).
 
 > Tier: T1. Implemented in v1.
 
@@ -39,30 +40,47 @@ None.
 
 ## Behaviour
 
-1. Resolve `folderPath`. Whether a wildcard may match more than one package or folder: TBD.
-   When it is a zip, the task extracts it to a temporary folder, works there, and zips the result back to
-   the original path. Details of the repack, such as entry order and timestamps: TBD.
+1. Resolve `folderPath`. A wildcard may match several folders and zips, and the task processes
+   each in sorted path order. When nothing matches, the task fails. A zip is extracted to a
+   temporary folder and the task works there. Only when a file in it changed is the zip
+   written back to its path: entries keep their order and their timestamps, a changed entry
+   is compressed again, and a file a `-result` rule created is added at the end. A file that
+   is neither a folder nor a zip fails the task.
 2. XML transforms run first, when `enableXmlTransform: true`:
    1. Each line of `xmlTransformationRules` has the form
-      `-transform <pattern> -xml <pattern>`, with an optional `-result <path>`. The default
-      pairs every `*.Release.config` with the `*.config` of the same base name
-      (`web.Release.config` applies to `web.config`). Other pairing rules: TBD.
-   2. The engine applies each transform file to its target file and saves the result.
+      `-transform <pattern> -xml <pattern>`, with an optional `-result <path>`. Patterns are
+      relative to the folder. Each transform file `<name>.<x>.<ext>` that the `-transform`
+      pattern matches pairs with the file `<name>.<ext>` in the same folder, when the `-xml`
+      pattern matches that file. So the default pairs `web.Release.config` with `web.config`
+      and `app.Release.config` with `app.config`. A transform with no partner is skipped.
+   2. The engine applies each transform file to its config file and writes the result to
+      `-result` when the rule gives one (relative to the folder, or absolute), else over the
+      config file.
 3. Variable substitution runs second, in the files that match `jsonTargetFiles` and
    `xmlTargetFiles`:
    - JSON: a variable whose name is a dotted key path replaces that key's value. For example,
      `Data.DefaultConnection.ConnectionString` sets the `ConnectionString` key inside
-     `Data.DefaultConnection`. New keys are never added. Only existing keys change.
+     `Data.DefaultConnection`; an array item takes its index, as in `Servers.0.Host`. New keys
+     are never added. Only existing keys change. A string value stays a string; a number,
+     `true`, `false` or `null` value takes the variable as written when it is one of those
+     too, and becomes a string otherwise. Every other byte of the file, key order and
+     indentation included, stays as it was.
    - XML: a variable replaces the value of an entry whose `key` or `name` equals the variable
-     name, in the `appSettings`, `applicationSettings` and `connectionStrings` sections of
-     config files, and in `parameters.xml`.
-   - Only variables that the pipeline defines are used. Predefined system variables are never
-     substituted. The exact list of excluded prefixes: TBD.
-   - Whether secret variables are substituted: TBD.
-4. With `errorOnInvalidSubstitution: true`, an empty target file or a substitution that
-   cannot be applied fails the task. With `false`, the task logs a warning and continues.
+     name: the `value` of an `appSettings` `add`, the `connectionString` of a
+     `connectionStrings` `add`, the `value` element of an `applicationSettings` `setting`, and
+     the `defaultValue` of a `parameter` in a file named `parameters.xml`.
+   - Variable names match case-insensitively. Only variables that the pipeline defines are
+     used. Predefined variables, whose names start with `Agent.`, `Build.`, `System.`,
+     `Pipeline.`, `Environment.`, `Strategy.`, `Resources.` or `Task.`, are never substituted.
+   - Secret variables are substituted. The log names the variables a file received, never a
+     value, and no file content reaches the log.
+   - A file keeps its UTF-8 byte order mark and its CRLF line endings.
+4. With `errorOnInvalidSubstitution: true`, an empty target file or a variable that names a
+   JSON object or array fails the task. With `false`, the task logs a warning and continues.
 5. The task fails on a file that cannot be parsed, a transform that cannot be applied, or a
-   forbidden operation (see `xdt:Import` below).
+   construct the engine does not support (see below). A `Replace`, `Remove`, `SetAttributes`
+   or other operation that finds no element logs a warning; `RemoveAll` with no match is
+   silent.
 
 ### XDT operations
 
@@ -70,24 +88,29 @@ A transform file marks elements with `xdt:Transform` and, when needed, `xdt:Loca
 
 | `xdt:Transform` | Effect on the target document |
 |---|---|
-| `Replace` | Replaces the matched element with the element from the transform file. |
+| `Replace` | Replaces the first matched element with the element from the transform file. |
 | `Insert` | Adds the element as the last child of the matched parent. |
 | `InsertBefore(<xpath>)` | Adds the element just before the element that the XPath selects. |
 | `InsertAfter(<xpath>)` | Adds the element just after the element that the XPath selects. |
 | `Remove` | Removes the first matched element. |
 | `RemoveAll` | Removes every matched element. |
-| `SetAttributes(<names>)` | Copies the listed attributes from the transform element onto the matched element. With no list, it copies all of them. |
-| `RemoveAttributes(<names>)` | Removes the listed attributes from the matched element. |
+| `SetAttributes(<names>)` | Copies the listed attributes from the transform element onto every matched element. With no list, it copies all of them. |
+| `RemoveAttributes(<names>)` | Removes the listed attributes from every matched element. |
 
 | `xdt:Locator` | How it selects target elements |
 |---|---|
 | `Match(<attributes>)` | Elements whose listed attribute values equal those in the transform element. |
-| `Condition(<predicate>)` | Elements that satisfy an XPath predicate. |
+| `Condition(<predicate>)` | Elements at the transform element's own path that satisfy an XPath predicate. |
 | `XPath(<expression>)` | Elements that an absolute XPath expression selects. |
 
-`xdt:Import` loads external transform code, so the task rejects it. It is allowed only when
-`CI_ALLOW_UNSAFE_XDT=true`. Where that setting is configured, and what the Go engine then does
-with an import: TBD.
+XPath in `Condition`, `XPath`, `InsertBefore` and `InsertAfter` is limited to a subset: child
+steps (`name`, `*`, `.`, `..`) with the predicates `[@a='v']`, `[@a]` and `[n]`, joined by
+`and` or `or`. Anything else, such as another axis or a function, fails the task naming the
+construct ([TD-71](../tech-debt.md#register)).
+
+`xdt:Import` loads external transform code, so the task always refuses it and fails naming
+`xdt:Import`. An `xdt:` attribute other than `Transform` and `Locator` fails the task the same
+way.
 
 ## Examples
 

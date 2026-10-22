@@ -1,6 +1,6 @@
 # FileDelete@1
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: implemented in milestone M12.
 
 > Tier: T1. Implemented in v1.
 
@@ -35,13 +35,15 @@ None.
 ## Behaviour
 
 1. Match `Contents` against the items under `SourceFolder`, or under
-   `$(Build.SourcesDirectory)` when `SourceFolder` is empty. Lines that start with `!` remove
-   items from the match. Names that start with `.` match a wildcard only when
+   `$(Build.SourcesDirectory)` when `SourceFolder` is empty. Lines apply in order, and a line
+   that starts with `!` removes items that earlier lines matched. `\` reads as `/`, and a
+   Windows agent ignores case. Names that start with `.` match a wildcard only when
    `RemoveDotFiles: true`.
-2. Delete each matched file. A matched folder is deleted with everything in it.
+2. Delete each matched file. A matched folder is deleted with everything in it. A link is
+   deleted, never its target. A read-only item is deleted too.
 3. With `RemoveSourceFolder: true`, delete `SourceFolder` too.
-4. No item matches: the task does nothing. Whether it then succeeds or warns: TBD.
-5. The task fails when an item cannot be deleted. Retry behaviour: TBD.
+4. No item matches: the task logs that nothing was deleted and succeeds.
+5. The task fails when an item cannot be deleted. It does not try again.
 
 Input names match case-insensitively, so `contents` and `Contents` are the same input.
 

@@ -83,6 +83,33 @@ func ConnectionByName(ctx context.Context, db DB, project, name string) (Connect
 	return c, one(err)
 }
 
+// DispatchConnections returns, by ref name, the connections the connection refs of dispatch name:
+// for each ref, the connection of the project of the dispatch's run with that name, in any case,
+// and the ref's kind. Only ID, Project, Name, Kind, URL and Auth are set. A ref whose connection
+// is gone, or now has another kind, is left out (R25, KTD5).
+func DispatchConnections(ctx context.Context, db DB, dispatch int64) (map[string]Connection, error) {
+	rows, err := db.Query(ctx, `SELECT e.name, c.id, pr.name, c.name, c.kind, c.url, c.auth_enc
+		FROM dispatches d JOIN runs r ON r.id = d.run_id JOIN pipelines p ON p.id = r.pipeline_id
+			JOIN projects pr ON pr.id = p.project_id
+			CROSS JOIN jsonb_each_text(d.connection_refs) e(name, kind)
+			JOIN connections c ON c.project_id = p.project_id AND lower(c.name) = lower(e.name) AND c.kind = e.kind
+		WHERE d.id = $1`, dispatch)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]Connection{}
+	for rows.Next() {
+		var ref string
+		var c Connection
+		if err := rows.Scan(&ref, &c.ID, &c.Project, &c.Name, &c.Kind, &c.URL, &c.Auth); err != nil {
+			return nil, err
+		}
+		out[ref] = c
+	}
+	return out, rows.Err()
+}
+
 // LockConnection returns connection id and locks its row until tx ends, so an edit made from it
 // cannot undo another edit that committed meanwhile.
 func LockConnection(ctx context.Context, tx pgx.Tx, id int64) (Connection, error) {

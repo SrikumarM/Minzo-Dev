@@ -35,7 +35,7 @@ This page lists every setting of `ci-server` and `ci-agent`: server environment 
 | `CI_ARTIFACT_KEEP_RUNS` | `10` | No | Newest `Succeeded` runs of each pipeline whose artifacts are kept whatever their age. An integer from 0 to 1000; `0` keeps none by count. Pull request runs and redeploy runs do not count. |
 | `CI_GIT_CACHE_DIR` | `/var/lib/ci/git` | No | Bare git mirrors, one per repository, as `<repositoryId>.git`. Per replica; keep it across restarts. Needs space for every connected repo, and mirrors never shrink ([TD-41](tech-debt.md#register)). The server image creates the default folder owned by uid 65532, the server user. |
 | `CI_GIT_POLL_WORKERS` | `4` | No | Concurrent git host polls per replica, for connections with `triggerMode` `poll` or `both`. An integer from 1 to 64. See [git-hosts.md](git-hosts.md#35-interval-and-rate-limits). |
-| `CI_EXTERNALS_DIR` | TBD (M12) | No | Downloads served to agents: `mingit-x64.zip` (v1); `node24-linux-x64.tar.gz`, `node24-win-x64.zip` (post-v1, plugin tasks). Filled by `tools/fetch-externals.sh`. |
+| `CI_EXTERNALS_DIR` | TBD (M15) | No | Downloads served to agents: `mingit-x64.zip` (v1); `node24-linux-x64.tar.gz`, `node24-win-x64.zip` (post-v1, plugin tasks). Filled by `tools/fetch-externals.sh`. |
 | `CI_LOG_RETENTION_DAYS` | `30` | No | Days to keep a dispatch's log lines after the dispatch finished. An integer from 0 to 3650; `0` keeps them for ever. The leader deletes them once a day, and once at start. A dispatch's secret variables go at the same time, but only once its run is completed, so a run that waits at a manual stage keeps the secret outputs its later stages read. |
 | `CI_ALLOW_REMOTE_LOGIN_TASKS` | `false` | No | When `true`, the compiler accepts Gated tasks (SSH, WinRM and other remote-login tasks; `CloudFileCopy@1` with `CloudVMs`). Called `allowRemoteLoginTasks` in the task docs. Changing it is audited. |
 | `CI_HEARTBEAT_TIMEOUT` | `45s` | No | An agent with no heartbeat for this long is marked offline and its running dispatches fail with `AgentLost`. Also the length of the watchdog's grace after a gap ([agents.md](agents.md#heartbeat-long-poll-and-the-watchdog)). A Go duration of at least `15s`. |
@@ -107,12 +107,6 @@ openssl rand -base64 32
 > Losing `CI_MASTER_KEY` makes every stored secret and connection credential unreadable. Key
 > rotation is not designed yet ([tech-debt.md](tech-debt.md)).
 
-### Other switches
-
-| Variable | Default | Where it is read | Description |
-|---|---|---|---|
-| `CI_ALLOW_UNSAFE_XDT` | `false` | `ConfigTransform@1` on the agent. Whether it is an agent environment variable or a pipeline variable is TBD (M12). | When `true`, allows `xdt:Import` in XML transforms. See [tasks/ConfigTransform.md](tasks/ConfigTransform.md). |
-
 ### Values fixed by the design
 
 These values have no setting in v1. They are listed so operators know what to expect.
@@ -149,6 +143,8 @@ These values have no setting in v1. They are listed so operators know what to ex
 | Presigned artifact URL | Valid 15 min, for one object and one method |
 | Uncommitted upload | Due for deletion 15 min + max(1 h, its size at 1 MiB/s) after the presign. The first daily pass more than 5 min after that deletes the object |
 | Artifact caps | 100 uploads per dispatch, 1,000 artifacts per run, `properties` at most 16 KiB, one archive at most 5 GiB ([TD-15](tech-debt.md#register)); a download stops past 64 GiB expanded or 1,000,000 entries |
+| Cache entries | `PipelineCache@1`: one entry at most 5 GiB, a key at most 1,024 bytes. The artifact retention pass deletes entries saved more than 7 days ago and queues their objects for deletion ([TD-73](tech-debt.md#register)) |
+| `pool: server` HTTP requests | `HttpRequest@1` requests leave from 16 workers on the leader. An attempt with no result 30 s after its `timeoutSeconds` is sent again |
 
 ## Agent
 
@@ -193,7 +189,7 @@ Behaviour:
 - Running `configure` again with the same name re-registers. The server rotates the agent secret
   and keeps the agent id. See [agents.md](agents.md#re-registration-and-secret-rotation).
 - Heartbeat interval and poll wait come from the server; there are no agent flags for them.
-- From M12, on start, the agent downloads missing externals from the server: MinGit on Windows (node24 only once plugin tasks exist, post-v1).
+- Not implemented yet: on start, the agent is to download missing externals from the server: MinGit on Windows (node24 only once plugin tasks exist, post-v1). Until then, install Git for Windows on Windows agents.
 
 `CI_AGENT_CONFIG_DIR` overrides the config folder, for containers and tests. `ci-agent` reads no
 other `CI_` variable.
@@ -236,7 +232,7 @@ Work folder layout:
 - `SecureFileDownload@1` writes to the agent temp folder and deletes the file at job end.
 - `ci-agent run` empties `_temp` and `_spool` when it starts, because a job that was running
   when the agent last stopped may have left files there. A locked file only gives a warning.
-- The location of the externals cache is TBD (M12). The folder variables are listed in
+- The location of the externals cache is TBD (M15). The folder variables are listed in
   [variables.md](variables.md).
 - In container jobs the agent mounts `<work>` at `/__w`, externals at `/__a/externals` (read-only)
   and tasks at `/__a/tasks` (read-only).

@@ -21,6 +21,7 @@ inputs:
   - name: cloudServiceConnection
     aliases: [connectedServiceNameCloud, cloudConnection]
     type: connection:cloud
+    unsupported: cloud connections are not supported until cloud provider adapters exist
     requiredWhen: connectionType = connectedServiceNameCloud
   - name: platformServiceConnection
     aliases: [connectedServiceNamePlatform]
@@ -42,6 +43,9 @@ inputs:
     default: 'false'
     options: ['true', 'false']
     required: true
+    # shortcut: the step cannot wait for the called service to report back, add a callback route when a pipeline needs one (TD-69)
+    unsupportedValues:
+      'true': waiting for the called service to report back is not supported in v1
   - name: successCriteria
     type: string
   - name: url

@@ -219,10 +219,10 @@ func throughLink(name, target string, isLink func(string) bool) bool {
 // checkEntry refuses an entry that is not a file, a folder or a link, whose name is not a plain
 // relative path on Linux and on Windows, or a link that leaves the archive's folder.
 func checkEntry(h *tar.Header) error {
-	name := strings.TrimSuffix(h.Name, "/")
-	if strings.ContainsAny(name, `\:`) || !filepath.IsLocal(filepath.FromSlash(name)) {
-		return fmt.Errorf("the archive entry %q would land outside the target folder or is not a valid name", h.Name)
+	if err := checkEntryName(h.Name); err != nil {
+		return err
 	}
+	name := strings.TrimSuffix(h.Name, "/")
 	switch h.Typeflag {
 	case tar.TypeReg, tar.TypeDir:
 	case tar.TypeSymlink:
@@ -234,6 +234,16 @@ func checkEntry(h *tar.Header) error {
 		}
 	default:
 		return fmt.Errorf("the archive entry %q is not a file, a folder or a link", h.Name)
+	}
+	return nil
+}
+
+// checkEntryName refuses a tar or zip entry name that is not a plain relative path on Linux and
+// on Windows (KTD3).
+func checkEntryName(name string) error {
+	n := strings.TrimSuffix(name, "/")
+	if strings.ContainsAny(n, `\:`) || !filepath.IsLocal(filepath.FromSlash(n)) {
+		return fmt.Errorf("the archive entry %q would land outside the target folder or is not a valid name", name)
 	}
 	return nil
 }
@@ -307,29 +317,7 @@ func newItemPattern(text string) itemPattern {
 func (p itemPattern) keep(name string) bool {
 	for _, l := range p {
 		neg := strings.HasPrefix(l, "!")
-		if globMatch(strings.Split(strings.TrimPrefix(l, "!"), "/"), strings.Split(name, "/")) != neg {
-			return true
-		}
-	}
-	return false
-}
-
-// globMatch matches name against pat, both split at /: ** takes any number of names.
-func globMatch(pat, name []string) bool {
-	for len(pat) > 0 && pat[0] != "**" {
-		if len(name) == 0 {
-			return false
-		}
-		if ok, _ := path.Match(pat[0], name[0]); !ok {
-			return false
-		}
-		pat, name = pat[1:], name[1:]
-	}
-	if len(pat) == 0 {
-		return len(name) == 0
-	}
-	for i := 0; i <= len(name); i++ {
-		if globMatch(pat[1:], name[i:]) {
+		if globSegs(strings.Split(strings.TrimPrefix(l, "!"), "/"), strings.Split(name, "/"), true) != neg {
 			return true
 		}
 	}

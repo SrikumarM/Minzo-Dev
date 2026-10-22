@@ -59,9 +59,13 @@ func (p *ArtifactPruner) Run(ctx context.Context) {
 // pageSize is the rows one query of a pass reads.
 const pageSize = 1000
 
+// cacheDays is how long a cache entry is kept after its save (R14).
+const cacheDays = 7
+
 // Pass prunes the artifacts of every expired run that is not kept, each run in its own transaction
-// under its row lock, when Days is not 0. Then it sweeps every deletion mark that is due, whatever
-// Days says. A run or an object it fails on is left for the next pass.
+// under its row lock, when Days is not 0. It deletes the cache entries saved more than cacheDays
+// ago. Then it sweeps every deletion mark that is due, whatever Days says. A run or an object it
+// fails on is left for the next pass.
 func (p *ArtifactPruner) Pass(ctx context.Context) error {
 	var pruned int
 	if p.o.Days > 0 {
@@ -90,6 +94,10 @@ func (p *ArtifactPruner) Pass(ctx context.Context) error {
 			after = ids[len(ids)-1]
 		}
 	}
+	expired, err := store.ExpireCache(ctx, p.pool, cacheDays)
+	if err != nil {
+		return err
+	}
 	var deleted, failed int
 	after := ""
 	for {
@@ -113,8 +121,8 @@ func (p *ArtifactPruner) Pass(ctx context.Context) error {
 		}
 		after = keys[len(keys)-1]
 	}
-	if pruned > 0 || deleted > 0 || failed > 0 {
-		p.log.Info("artifact retention", "pruned", pruned, "swept", deleted, "failed", failed)
+	if pruned > 0 || expired > 0 || deleted > 0 || failed > 0 {
+		p.log.Info("artifact retention", "pruned", pruned, "cacheExpired", expired, "swept", deleted, "failed", failed)
 	}
 	return nil
 }

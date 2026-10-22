@@ -128,7 +128,7 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 			})
 			term.Go(func() {
 				scheduler.New(pool, log, scheduler.Options{Recompute: recompute, StatusWake: statuses.Wake, Tasks: comp.Tasks(),
-					PublicURL: cfg.PublicURL}).Run(ctx)
+					PublicURL: cfg.PublicURL, Sealer: sealer}).Run(ctx)
 			})
 			watchdog.New(pool, log, watchdog.Options{Timeout: cfg.HeartbeatTimeout}).Run(ctx)
 			term.Wait()

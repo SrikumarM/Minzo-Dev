@@ -32,9 +32,12 @@ const (
 // pass decided on. A kind function writes through rc.tx and never commits.
 type runCtx struct {
 	*snapshot
-	tx  pgx.Tx
-	o   Options
-	log *slog.Logger
+	tx    pgx.Tx
+	o     Options
+	log   *slog.Logger
+	calls []httpCall // HttpRequest@1 attempts to hand to the worker pool once tx commits (KTD10)
+	// inFlight reports whether an attempt is with this term's worker pool.
+	inFlight func(httpKey) bool
 }
 
 // instance is one job instance: its row, with the Plan job and stage it runs.
@@ -80,6 +83,7 @@ func counts(ctx context.Context, err error) bool {
 
 func (s *Scheduler) reconcile(ctx context.Context, id int64) error {
 	var recomputed bool
+	var calls []httpCall
 	err := store.InTx(ctx, s.db, func(tx pgx.Tx) error {
 		now, err := store.Now(ctx, tx)
 		if err != nil {
@@ -118,7 +122,8 @@ func (s *Scheduler) reconcile(ctx context.Context, id int64) error {
 			return err
 		}
 		first.planErr, first.vars = perr, vars
-		rc := &runCtx{snapshot: first, tx: tx, o: s.o, log: s.log}
+		rc := &runCtx{snapshot: first, tx: tx, o: s.o, log: s.log, inFlight: s.inFlight}
+		defer func() { calls = rc.calls }()
 		for range maxPasses {
 			acts := decide(rc.snapshot)
 			if len(acts) == 0 {
@@ -158,6 +163,9 @@ func (s *Scheduler) reconcile(ctx context.Context, id int64) error {
 		return store.ResetReconcileFailures(ctx, tx, id)
 	})
 	s.statusWake(err, recomputed)
+	if err == nil {
+		s.sendHTTP(calls) // never inside the transaction: a request may take its whole timeout (R20)
+	}
 	return err
 }
 

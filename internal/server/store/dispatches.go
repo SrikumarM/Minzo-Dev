@@ -43,6 +43,7 @@ type NewDispatch struct {
 	WaitUntil             *time.Time           // how long a queued outcome hook waits for its agent
 	ForkEnvironments      []int64              // a fork run's: the environments its stage deploys to, never nil; nil: not a fork run's
 	SecretRefs            map[string]SecretRef // the sources of the job's secret variables, by variable name; nil: none
+	ConnectionRefs        map[string]string    // the registry and generic connections the job's steps name, as kind by name; nil: none
 }
 
 // SecretRef names the source of one secret variable of a dispatch, never its value (KTD5): a
@@ -81,19 +82,22 @@ func insertDispatch(ctx context.Context, db DB, d NewDispatch, status, result st
 	if issues == nil {
 		issues = []protocol.Issue{}
 	}
-	var refs any // SQL NULL without refs
+	var refs, conns any // SQL NULL without refs
 	if len(d.SecretRefs) > 0 {
 		refs = d.SecretRefs
+	}
+	if len(d.ConnectionRefs) > 0 {
+		conns = d.ConnectionRefs
 	}
 	var id int64
 	err := db.QueryRow(ctx, `INSERT INTO dispatches (pool_id, run_id, pinned_agent_id, demands, timeout_minutes,
 			cancel_timeout_minutes, message, job_id, hook, batch_no, environment_resource_id, target_name, wait_until,
-			status, result, issues, finished_at, fork_environments, secret_refs)
+			status, result, issues, finished_at, fork_environments, secret_refs, connection_refs)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, coalesce(nullif($9, ''), 'job'), $10, $11, nullif($12, ''), $13, $14,
-			nullif($15, ''), $16, CASE WHEN $14 = 'finished' THEN now() END, $17, $18) RETURNING id`,
+			nullif($15, ''), $16, CASE WHEN $14 = 'finished' THEN now() END, $17, $18, $19) RETURNING id`,
 		d.PoolID, d.RunID, d.PinnedAgentID, nonNil(d.Demands), d.TimeoutMinutes, d.CancelTimeoutMinutes, d.Message,
 		d.JobID, d.Hook, d.BatchNo, d.EnvironmentResourceID, d.TargetName, d.WaitUntil, status, result, issues,
-		d.ForkEnvironments, refs).Scan(&id)
+		d.ForkEnvironments, refs, conns).Scan(&id)
 	return id, conflict(err)
 }
 
@@ -240,11 +244,13 @@ func QueuedCandidates(ctx context.Context, db DB, pool, agent int64, limit int) 
 }
 
 // Claimed is a claimed dispatch: its id, its job message with the envelope added, and the sources
-// of its secrets, nil when it has none and for a fork run's dispatch (R14, KTD8).
+// of its secrets and its connection refs, each nil when it has none and for a fork run's dispatch
+// (R14, KTD8; R25, R27).
 type Claimed struct {
-	ID         int64
-	Message    json.RawMessage
-	SecretRefs map[string]SecretRef
+	ID             int64
+	Message        json.RawMessage
+	SecretRefs     map[string]SecretRef
+	ConnectionRefs map[string]string
 }
 
 // Claim gives the agent the oldest still-queued dispatch among ids and returns it, with the
@@ -272,8 +278,9 @@ func Claim(ctx context.Context, tx pgx.Tx, agent int64, secretHash []byte, ids [
 		FROM next WHERE d.id = next.id
 		RETURNING d.id, d.message || jsonb_build_object('protocol', $4::text, 'dispatchId', d.id, 'jobToken', $5::text,
 			'timeoutInMinutes', d.timeout_minutes, 'cancelTimeoutInMinutes', d.cancel_timeout_minutes),
-			CASE WHEN d.fork_environments IS NULL THEN d.secret_refs END`,
-		ids, agent, tokenHash, protocol.Version, token).Scan(&c.ID, &c.Message, &c.SecretRefs)
+			CASE WHEN d.fork_environments IS NULL THEN d.secret_refs END,
+			CASE WHEN d.fork_environments IS NULL THEN d.connection_refs END`,
+		ids, agent, tokenHash, protocol.Version, token).Scan(&c.ID, &c.Message, &c.SecretRefs, &c.ConnectionRefs)
 	if err = conflict(err); errors.Is(err, ErrConflict) { // the agent already runs a dispatch (TD-19)
 		return Claimed{}, ErrNotFound
 	}

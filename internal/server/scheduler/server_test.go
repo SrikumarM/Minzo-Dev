@@ -3,14 +3,21 @@
 package scheduler
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
 	"maps"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/batikair/pipelines/internal/pipeline/plan"
 	"github.com/batikair/pipelines/internal/protocol"
+	"github.com/batikair/pipelines/internal/server/gitprovider"
+	"github.com/batikair/pipelines/internal/server/secrets"
 	"github.com/batikair/pipelines/internal/server/store"
 )
 
@@ -35,6 +42,9 @@ type stepState struct {
 	FinishedAt *time.Time `json:"finishedAt"`
 	Message    string     `json:"message"`
 	Until      *time.Time `json:"until"`
+	Pending    bool       `json:"pending"`
+	Attempt    int        `json:"attempt"`
+	NextAt     *time.Time `json:"nextAt"`
 }
 
 // serverJobOf returns the only job instance of run and its step records.
@@ -430,5 +440,215 @@ func TestManualApprovalCanceled(t *testing.T) {
 	f.reconcile(late.ID)
 	if _, steps := f.serverJobOf(late.ID); len(steps) != 2 || steps[1].Result != protocol.Canceled || len(f.approvalsOf(late.ID)) != 0 {
 		t.Fatalf("steps %+v: a canceled run's step must end Canceled with no approval", steps)
+	}
+}
+
+// httpStep returns an enabled HttpRequest@1 step that sends GET to generic connection api, with
+// inputs on top.
+func httpStep(inputs map[string]string) *plan.Step {
+	in := map[string]string{"serviceConnection": "api", "method": "GET"}
+	maps.Copy(in, inputs)
+	return &plan.Step{Kind: plan.StepTask, DisplayName: "Call", Condition: "succeeded()", Enabled: true,
+		Task: "HttpRequest", Major: 1, Inputs: in}
+}
+
+// httpServer starts a test server that answers each request with the status status returns for
+// the request's number and a body that echoes the Authorization header, and gives the scheduler a
+// sealer and generic connection api to it with token conn-token. It returns the request count.
+func (f *fixture) httpServer(status func(n int32) int) *atomic.Int32 {
+	f.t.Helper()
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(status(hits.Add(1)))
+		fmt.Fprint(w, "auth="+r.Header.Get("Authorization"))
+	}))
+	f.t.Cleanup(srv.Close)
+	sealer, err := secrets.New(bytes.Repeat([]byte{7}, 32))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.s.o.Sealer = sealer
+	if _, err := store.CreateConnection(ctx, f.db, store.Connection{Project: "platform", Name: "api", Kind: "generic",
+		URL: srv.URL, Auth: gitprovider.SealAuth(sealer, gitprovider.Auth{Token: "conn-token"}), TriggerMode: "webhook",
+		PollIntervalSeconds: 60}); err != nil {
+		f.t.Fatal(err)
+	}
+	return &hits
+}
+
+// sendHTTP runs each request queued for the worker pool to its stored result, as a worker does,
+// and returns how many there were.
+func (f *fixture) sendHTTP() int {
+	f.t.Helper()
+	for n := 0; ; n++ {
+		select {
+		case c := <-f.s.httpq:
+			f.s.doHTTP(ctx, c)
+		default:
+			return n
+		}
+	}
+}
+
+// Covers R19, R20, R21: the request leaves after the reconcile commits, with the connection's
+// token; the next reconcile succeeds the step with the status in its message, and the token the
+// server echoed is masked there.
+func TestServerHTTPRequestPasses(t *testing.T) {
+	f := newFixture(t)
+	hits := f.httpServer(func(int32) int { return http.StatusOK })
+	run := f.newRun(newPlan(stage("Call", nil, serverJob("Notify", 0, httpStep(nil)))))
+	f.reconcile(run.ID)
+	if _, steps := f.serverJobOf(run.ID); hits.Load() != 0 || len(steps) != 1 || !steps[0].Pending || steps[0].Attempt != 1 {
+		t.Fatalf("%d requests before the hand-off, steps %+v", hits.Load(), steps)
+	}
+	if n := f.sendHTTP(); n != 1 || hits.Load() != 1 {
+		t.Fatalf("%d queued, %d sent", n, hits.Load())
+	}
+	f.reconcile(run.ID)
+	f.wantRun(run.ID, "completed", protocol.Succeeded)
+	_, steps := f.serverJobOf(run.ID)
+	if len(steps) != 1 || steps[0].Result != protocol.Succeeded || steps[0].Message != "HTTP 200\nauth=Bearer ***" {
+		t.Fatalf("steps %+v", steps)
+	}
+}
+
+// Covers R20, R21: a failing status sends again at NextAt, retryIntervalSeconds later, and the
+// last failure fails the step with the status.
+func TestServerHTTPRequestRetries(t *testing.T) {
+	f := newFixture(t)
+	hits := f.httpServer(func(int32) int { return http.StatusInternalServerError })
+	run := f.newRun(newPlan(stage("Call", nil, serverJob("Notify", 0, httpStep(map[string]string{"retries": "1",
+		"retryIntervalSeconds": "60"})))))
+	f.reconcile(run.ID)
+	f.sendHTTP()
+	f.reconcile(run.ID)
+	_, steps := f.serverJobOf(run.ID)
+	if len(steps) != 1 || steps[0].Result != "" || steps[0].Pending || steps[0].NextAt == nil ||
+		!strings.HasPrefix(steps[0].Message, "HTTP 500, expected 2xx") {
+		t.Fatalf("steps %+v", steps)
+	}
+	f.reconcile(run.ID)
+	if n := f.sendHTTP(); n != 0 {
+		t.Fatalf("%d requests sent before NextAt", n)
+	}
+	f.exec(`UPDATE run_jobs SET server_state = jsonb_set(server_state, '{steps,0,nextAt}', to_jsonb(now())) WHERE run_id = $1`, run.ID)
+	f.reconcile(run.ID)
+	if n := f.sendHTTP(); n != 1 || hits.Load() != 2 {
+		t.Fatalf("%d queued at NextAt, %d sent in all", n, hits.Load())
+	}
+	f.reconcile(run.ID)
+	f.wantRun(run.ID, "completed", protocol.Failed)
+	j, steps := f.serverJobOf(run.ID)
+	if len(steps) != 1 || steps[0].Result != protocol.Failed || steps[0].Attempt != 2 ||
+		len(j.Issues) != 1 || !strings.HasPrefix(j.Issues[0].Message, "HTTP 500, expected 2xx") {
+		t.Fatalf("steps %+v, issues %+v", steps, j.Issues)
+	}
+}
+
+// Covers R20: a cancel while the request is in flight ends the step Canceled, and the result that
+// arrives later is ignored.
+func TestServerHTTPRequestCanceledInFlight(t *testing.T) {
+	f := newFixture(t)
+	f.httpServer(func(int32) int { return http.StatusOK })
+	run := f.newRun(newPlan(stage("Call", nil, serverJob("Notify", 0, httpStep(nil)))))
+	f.reconcile(run.ID)
+	c := <-f.s.httpq
+	if _, err := store.RequestRunCancel(ctx, f.db, run.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	f.reconcile(run.ID)
+	f.wantRun(run.ID, "completed", protocol.Canceled)
+	f.s.doHTTP(ctx, c)
+	f.reconcile(run.ID)
+	j, steps := f.serverJobOf(run.ID)
+	f.wantJob(j, "completed", protocol.Canceled)
+	if len(steps) != 1 || steps[0].Result != protocol.Canceled || steps[0].Message != "the run was canceled" {
+		t.Fatalf("steps %+v", steps)
+	}
+}
+
+// Covers KTD10: a Pending attempt with no result is sent again once timeoutSeconds + 30 s have
+// passed since SentAt and this term's pool does not hold it, as after a failover or a full queue.
+func TestServerHTTPRequestStale(t *testing.T) {
+	f := newFixture(t)
+	hits := f.httpServer(func(int32) int { return http.StatusOK })
+	run := f.newRun(newPlan(stage("Call", nil, serverJob("Notify", 0, httpStep(map[string]string{"timeoutSeconds": "5"})))))
+	f.reconcile(run.ID)
+	c := <-f.s.httpq // in flight, never sent
+	stale := func() {
+		f.exec(`UPDATE run_jobs SET server_state = jsonb_set(server_state, '{steps,0,sentAt}', to_jsonb(now() - interval '36 seconds'))
+			WHERE run_id = $1`, run.ID)
+	}
+	stale()
+	f.reconcile(run.ID)
+	if n := f.sendHTTP(); n != 0 {
+		t.Fatalf("an attempt still in flight was sent again %d times", n)
+	}
+	f.s.mu.Lock()
+	delete(f.s.inflight, c.httpKey) // the term that held it ended
+	f.s.mu.Unlock()
+	f.exec(`UPDATE run_jobs SET server_state = jsonb_set(server_state, '{steps,0,sentAt}', to_jsonb(now() - interval '34 seconds'))
+		WHERE run_id = $1`, run.ID)
+	f.reconcile(run.ID)
+	if n := f.sendHTTP(); n != 0 {
+		t.Fatalf("an attempt sent again before it was stale: %d", n)
+	}
+	stale()
+	f.reconcile(run.ID)
+	if n := f.sendHTTP(); n != 1 || hits.Load() != 1 {
+		t.Fatalf("%d queued, %d sent", n, hits.Load())
+	}
+	f.reconcile(run.ID)
+	f.wantRun(run.ID, "completed", protocol.Succeeded)
+	if _, steps := f.serverJobOf(run.ID); steps[0].Attempt != 1 {
+		t.Fatalf("steps %+v", steps)
+	}
+}
+
+// Covers R19a, R27 and a Plan stored before the compiler refused url: each fails the step with
+// its reason, and no request leaves.
+func TestServerHTTPRequestRefused(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		inputs map[string]string
+		fork   bool
+		msg    string
+	}{
+		{name: "a secret variable in a header", inputs: map[string]string{"headers": `{"X-Key": "$(apiKey)"}`},
+			msg: "input 'headers' uses secret variable 'apiKey': a pool: server request takes its credentials only from its generic connection"},
+		{name: "a stored Plan with url", inputs: map[string]string{"serviceConnection": "", "url": "http://169.254.169.254/"},
+			msg: "input 'url' cannot be used in a pool: server job; name a generic connection in 'serviceConnection'"},
+		{name: "an authorized fork run", fork: true,
+			msg: "input 'serviceConnection': a run from a fork receives no connections, so generic connection 'api' is not used"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			hits := f.httpServer(func(int32) int { return http.StatusOK })
+			f.group("keys", map[string]string{"apiKey": "secret"})
+			pj := serverJob("Notify", 0, httpStep(c.inputs))
+			pj.Variables = []plan.Variable{{Group: "keys"}}
+			run := f.newRun(newPlan(stage("Call", nil, pj)), func(r *store.NewRun) {
+				if c.fork {
+					r.Reason = "PullRequest"
+					r.PullRequest = map[string]any{"number": 7, "source": "refs/heads/feature", "target": "refs/heads/main", "isFork": true}
+				}
+			})
+			f.reconcile(run.ID)
+			if c.fork {
+				user, err := store.CreateUser(ctx, f.db, "maintainer", "", "", "hash", false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := store.AuthorizeRun(ctx, f.db, run.ID, user.ID); err != nil {
+					t.Fatal(err)
+				}
+				f.reconcile(run.ID)
+			}
+			f.wantRun(run.ID, "completed", protocol.Failed)
+			_, steps := f.serverJobOf(run.ID)
+			if n := f.sendHTTP(); n != 0 || hits.Load() != 0 || len(steps) != 1 || steps[0].Message != c.msg {
+				t.Fatalf("%d queued, %d sent, steps %+v", n, hits.Load(), steps)
+			}
+		})
 	}
 }

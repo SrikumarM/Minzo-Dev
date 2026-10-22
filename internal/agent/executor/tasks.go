@@ -26,6 +26,17 @@ func init() {
 	taskRunners["ArtifactPublish@1"] = runArtifactPublish
 	taskRunners["ArtifactDownload@1"] = runArtifactDownload
 	taskRunners["SecureFileDownload@1"] = runSecureFileDownload
+	taskRunners["FileCopy@1"] = runFileCopy
+	taskRunners["FileDelete@1"] = runFileDelete
+	taskRunners["FileArchive@1"] = runFileArchive
+	taskRunners["FileExtract@1"] = runFileExtract
+	taskRunners["PipelineCache@1"] = runPipelineCache
+	taskRunners["ConfigTransform@1"] = runConfigTransform
+	taskRunners["ContainerImage@1"] = runContainerImage
+	taskRunners["ComposeServices@1"] = runComposeServices
+	taskRunners["IISSiteDeploy@1"] = runIISSiteDeploy
+	taskRunners["IISSiteManage@1"] = runIISSiteManage
+	taskRunners["HttpRequest@1"] = runHTTPRequest
 }
 
 func runCommandLine(_ context.Context, s *stepRun) (string, error) {
@@ -262,18 +273,11 @@ func runScript(s *stepRun, argv []string, dir string, env []string, cmdLine stri
 
 // writeScript writes text to a new file with extension ext in Agent.TempDirectory (R12).
 func writeScript(s *stepRun, ext, text string) (string, error) {
-	f, err := os.CreateTemp(s.temp, "script-*"+ext)
+	f, err := writeTemp(s.temp, "script-*"+ext, []byte(text))
 	if err != nil {
 		return "", fmt.Errorf("write the script file: %w", err)
 	}
-	_, err = f.WriteString(text)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return "", fmt.Errorf("write the script file: %w", err)
-	}
-	return f.Name(), nil
+	return f, nil
 }
 
 // workingDir is the workingDirectory input, or def when it is empty.

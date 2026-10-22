@@ -50,6 +50,9 @@ func (s *Server) agentTable() []agentRoute {
 		{"POST", p + "/artifacts/presign", false, s.presignArtifact},
 		{"POST", p + "/artifacts/commit", false, s.commitArtifact},
 		{"POST", p + "/artifacts/resolve", false, s.resolveArtifacts},
+		{"POST", p + "/cache/restore", false, s.restoreCache},
+		{"POST", p + "/cache/save", false, s.saveCache},
+		{"POST", p + "/cache/commit", false, s.commitCache},
 	}
 }
 

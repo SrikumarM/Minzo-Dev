@@ -23,6 +23,9 @@ type jobMessage struct {
 	ReadOnly     []string          `json:"readOnlyVariables"`
 	Secrets      map[string]string `json:"secrets"`
 	Repositories []repository      `json:"repositories"`
+	// Connections are the registry and generic connections the steps name, by name; none for a
+	// fork run's job (R25, R27).
+	Connections map[string]protocol.Connection `json:"connections"`
 	// PipelineResources are the aliases of the run's pipeline resources, whose folders a
 	// download must not take for an artifact (R40).
 	PipelineResources []string       `json:"pipelineResources"`
@@ -65,6 +68,9 @@ type messageStep struct {
 	// AutoDownload marks the download the scheduler adds to a deploy hook: a run without
 	// artifacts makes it succeed (R14).
 	AutoDownload bool `json:"autoDownload"`
+	// PostCache marks the post-job step the scheduler adds for each PipelineCache@1 step: the seq
+	// of that step, whose resolved key and hit it saves under (KTD7).
+	PostCache int `json:"postCache"`
 	// Options holds every field of the step as sent, so checkout reads its options (path, clean,
 	// fetchDepth, …), which the server passes as strings.
 	Options map[string]any `json:"-"`

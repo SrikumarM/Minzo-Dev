@@ -8,8 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"strconv"
+	"strings"
 	"time"
 
+	"github.com/batikair/pipelines/internal/httptask"
 	"github.com/batikair/pipelines/internal/pipeline/expr"
 	"github.com/batikair/pipelines/internal/pipeline/plan"
 	"github.com/batikair/pipelines/internal/pipeline/schema"
@@ -137,6 +141,18 @@ func advanceServer(ctx context.Context, rc *runCtx, in *instance) error {
 			msg := "the job did not finish within its timeout"
 			return rc.endServer(ctx, in, &st, cur, protocol.Failed, msg,
 				protocol.Issue{Type: protocol.IssueError, Code: protocol.IssueTimedOut, Message: msg})
+		case cur != nil && in.job.Steps[n-1].Task == "HttpRequest" && in.job.Steps[n-1].Major == 1:
+			if ok, err := varsOf(); !ok || err != nil {
+				return err
+			}
+			ps := in.job.Steps[n-1]
+			p, done, failed, err := rc.httpRequest(ctx, in, cur, n-1, vars)
+			if err != nil {
+				return err
+			}
+			if wait, err := stepped(ps, cur, p, done, failed); wait || err != nil {
+				return err
+			}
 		case cur != nil:
 			if ok, err := varsOf(); !ok || err != nil {
 				return err
@@ -228,6 +244,112 @@ func (rc *runCtx) manualApproval(ctx context.Context, in *instance, cur *stepRec
 		return p, true, nil, nil
 	}
 	return p, false, fmt.Errorf("approval %d expired: nobody responded in time", a.ID), nil
+}
+
+// httpRequest looks at the running HttpRequest@1 step index of in, whose variables are vars (R19a,
+// R20, R21, KTD10). The request leaves from the leader's worker pool, never from this transaction:
+// a look that sends stores Pending, the next Attempt and SentAt, and collects the attempt on rc for
+// the pool. A later look folds the attempt's stored result into the step: a pass succeeds it, a
+// failure with retries left sends again at NextAt, retryIntervalSeconds (default 10) later, and the
+// last failure fails it. A Pending attempt with no result timeoutSeconds + 30 s after SentAt and
+// none in this term's pool is sent again, so a request leaves at least once. failed fails the step;
+// err is a database error.
+func (rc *runCtx) httpRequest(ctx context.Context, in *instance, cur *stepRecord, index int,
+	vars map[string]string) (p servertasks.Progress, done bool, failed, err error) {
+	p = cur.Progress
+	ps := in.job.Steps[index]
+	inputs := map[string]string{}
+	maps.Copy(inputs, ps.Inputs)
+	if strings.TrimSpace(inputs["headers"]) == "" {
+		inputs["headers"] = httptask.DefaultHeaders
+	}
+	// shortcut: a secret variable in the inputs fails the step, and the step's statusCode output
+	// does not reach later jobs, pass both through the worker when a pipeline needs them (TD-72)
+	var secret, secretIn string
+	for name, v := range inputs {
+		inputs[name] = expr.ExpandMacros(v, func(macro string) (string, bool) {
+			x, ok := lookup(vars)(macro)
+			if !ok && secret == "" && isSecret(vars, macro) {
+				secret, secretIn = macro, name
+			}
+			return x, ok
+		})
+	}
+	retries, failed := wholeNumber(inputs, "retries", 0)
+	interval, failed2 := wholeNumber(inputs, "retryIntervalSeconds", 10)
+	timeout, failed3 := wholeNumber(inputs, "timeoutSeconds", 20)
+	if failed = cmp.Or(failed, failed2, failed3); failed != nil {
+		return p, false, failed, nil
+	}
+	key := httpKey{runJob: in.ID, step: index, attempt: p.Attempt}
+	again := false // send Attempt again rather than the next one
+	if p.Pending {
+		r, err := store.ServerResultOf(ctx, rc.tx, in.ID, index, p.Attempt)
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			if rc.now.Before(p.SentAt.Add(time.Duration(timeout)*time.Second+30*time.Second)) || rc.inFlight(key) {
+				return p, false, nil, nil
+			}
+			again = true
+		case err != nil:
+			return p, false, nil, err
+		default:
+			cur.Message = r.Message
+			switch {
+			case r.Passed:
+				return p, true, nil, nil
+			case p.Attempt > retries:
+				return p, false, errors.New(r.Message), nil
+			}
+			p.Pending, p.NextAt = false, rc.now.Add(time.Duration(interval)*time.Second)
+		}
+	}
+	if !p.Pending && rc.now.Before(p.NextAt) {
+		return p, false, nil, nil
+	}
+	input := httptask.ConnectionInput(inputs)
+	conn := inputs[input]
+	switch {
+	case inputs["url"] != "": // the compiler refuses it; a Plan stored before that rule still has it
+		return p, false, errors.New("input 'url' cannot be used in a pool: server job; name a generic connection in 'serviceConnection'"), nil
+	case conn == "":
+		return p, false, fmt.Errorf("task 'HttpRequest' needs input '%s' in a pool: server job", input), nil
+	case rc.run.IsFork():
+		return p, false, fmt.Errorf("input '%s': a run from a fork receives no connections, so generic connection '%s' is not used", input, conn), nil
+	case secret != "":
+		return p, false, fmt.Errorf("input '%s' uses secret variable '%s': a pool: server request takes its credentials only from its generic connection", secretIn, secret), nil
+	}
+	if !again {
+		p.Attempt++
+	}
+	p.Pending, p.SentAt, p.NextAt = true, rc.now, time.Time{}
+	rc.calls = append(rc.calls, httpCall{httpKey: httpKey{runJob: in.ID, step: index, attempt: p.Attempt}, run: rc.run.ID,
+		project: rc.run.Project, connection: conn, inputs: inputs,
+		timeout: min(time.Duration(timeout)*time.Second, in.DeadlineAt.Sub(rc.now))})
+	return p, false, nil, nil
+}
+
+// isSecret reports whether the variable name of vars, in any letter case, is a secret marker.
+func isSecret(vars map[string]string, name string) bool {
+	for k, v := range vars {
+		if expr.Fold(k) == expr.Fold(name) && strings.Contains(v, "\x00") {
+			return true
+		}
+	}
+	return false
+}
+
+// wholeNumber is input name of inputs as a whole number, 0 or more, or def when it is empty.
+func wholeNumber(inputs map[string]string, name string, def int) (int, error) {
+	v := strings.TrimSpace(inputs[name])
+	if v == "" {
+		return def, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 {
+		return 0, fmt.Errorf("input '%s' is '%s': use a whole number, 0 or more", name, v)
+	}
+	return n, nil
 }
 
 // endServer ends the step that runs, if any, with result and msg, and completes in with result

@@ -35,6 +35,9 @@ type Task struct {
 	Pools   []string // "agent", "server"
 	Inputs  []Input  // manifest order
 	Outputs []string
+	// Demands join the demands of every dispatch an agent pool routes for a job that runs the
+	// task (R29).
+	Demands []string
 }
 
 // Input is one input a task's manifest declares.
@@ -45,10 +48,11 @@ type Input struct {
 	Default              string            `yaml:"default"`
 	Options              []string          `yaml:"options"`
 	Required             bool              `yaml:"required"`
-	RequiredWhen         string            `yaml:"requiredWhen"` // recorded, not enforced
+	RequiredWhen         string            `yaml:"requiredWhen"`
 	Unsupported          string            `yaml:"unsupported"`
 	UnsupportedValues    map[string]string `yaml:"unsupportedValues"`
 	AcceptsPipelineAlias bool              `yaml:"acceptsPipelineAlias"`
+	when                 *cond             // RequiredWhen, parsed by Load
 }
 
 type manifest struct {
@@ -58,6 +62,7 @@ type manifest struct {
 	Description  string   `yaml:"description"`
 	Category     string   `yaml:"category"`
 	Pools        []string `yaml:"pools"`
+	Demands      []string `yaml:"demands"`
 	Inputs       []Input  `yaml:"inputs"`
 	Outputs      []struct {
 		Name string `yaml:"name"`
@@ -109,7 +114,7 @@ func Load() (*Catalog, error) {
 		if err := checkManifest(&m); err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
-		t.Version, t.Pools, t.Inputs = m.Version, m.Pools, m.Inputs
+		t.Version, t.Pools, t.Inputs, t.Demands = m.Version, m.Pools, m.Inputs, m.Demands
 		for _, o := range m.Outputs {
 			t.Outputs = append(t.Outputs, o.Name)
 		}
@@ -155,6 +160,12 @@ func checkManifest(m *manifest) error {
 		for v := range in.UnsupportedValues {
 			if !slices.Contains(in.Options, v) {
 				return fmt.Errorf("unsupported value '%s' of input '%s' is not one of its options", v, in.Name)
+			}
+		}
+		if in.RequiredWhen != "" {
+			var err error
+			if m.Inputs[i].when, err = parseCond(in.RequiredWhen, m.Inputs); err != nil {
+				return fmt.Errorf("input '%s': %w", in.Name, err)
 			}
 		}
 	}

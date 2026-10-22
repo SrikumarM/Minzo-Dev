@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/batikair/pipelines/internal/pipeline/expr"
@@ -39,7 +40,7 @@ func startJob(ctx context.Context, rc *runCtx, in *instance) error {
 		return err
 	}
 	minutes := cmp.Or(in.job.TimeoutInMinutes, schema.MaxJobTimeout)
-	if _, err := rc.dispatch(ctx, in, store.NewDispatch{PoolID: pool, Demands: in.job.Pool.Demands, TimeoutMinutes: minutes,
+	if _, err := rc.dispatch(ctx, in, store.NewDispatch{PoolID: pool, Demands: rc.taskDemands(in.job.Pool.Demands, in.job.Steps), TimeoutMinutes: minutes,
 		CancelTimeoutMinutes: cmp.Or(in.job.CancelTimeoutInMinutes, schema.MaxCancelTimeout)}, vars, nil); err != nil {
 		return err
 	}
@@ -161,6 +162,70 @@ func (rc *runCtx) checkConnections(ctx context.Context, in *instance, steps []*p
 		}
 	}
 	return true, nil
+}
+
+// connectionRefs returns the registry and generic connections that the inputs of the enabled task
+// steps of steps name, $(macros) expanded with vars, as kind by name; nil for none (R25, KTD5). The
+// claim delivers them. A git connection is checkout's business and never joins them. Without a
+// task catalogue there is nothing to read the input types from.
+func (rc *runCtx) connectionRefs(steps []*plan.Step, vars map[string]string) map[string]string {
+	if rc.o.Tasks == nil {
+		return nil
+	}
+	var refs map[string]string
+	look := lookup(vars)
+	for _, s := range steps {
+		if !s.Enabled || s.Kind != plan.StepTask {
+			continue
+		}
+		t, err := rc.o.Tasks.Resolve(fmt.Sprintf("%s@%d", s.Task, s.Major))
+		if err != nil {
+			continue
+		}
+		for _, def := range t.Inputs {
+			kind, isConn := strings.CutPrefix(def.Type, "connection:")
+			if !isConn || kind != "registry" && kind != "generic" {
+				continue
+			}
+			name := expr.ExpandMacros(s.Inputs[def.Name], look)
+			// shortcut: a name that only a variable set while the job runs completes is never delivered (checkConnections fails the job naming the step's input first), resolve such names at the step when users need them (TD-75)
+			if name == "" || strings.Contains(name, "$(") || strings.Contains(name, "\x00") {
+				continue
+			}
+			if refs == nil {
+				refs = map[string]string{}
+			}
+			refs[name] = kind
+		}
+	}
+	return refs
+}
+
+// taskDemands returns demands plus the manifest demands of the enabled task steps of steps, each
+// once in any letter case (R29). Only a dispatch that any agent of its pool may claim gets them: a
+// dispatch pinned to a target agent keeps the job's own, so a wrong target fails at the step
+// instead of waiting. The Plan is not changed. Without a task catalogue there is nothing to add.
+func (rc *runCtx) taskDemands(demands []string, steps []*plan.Step) []string {
+	if rc.o.Tasks == nil {
+		return demands
+	}
+	// shortcut: a manifest lists fixed demands, so one that depends on an input value or the agent's platform (pwsh against powershell, say) is not added, add per-input demands when a task needs them (TD-74)
+	out := slices.Clone(demands)
+	for _, s := range steps {
+		if !s.Enabled || s.Kind != plan.StepTask {
+			continue
+		}
+		t, err := rc.o.Tasks.Resolve(fmt.Sprintf("%s@%d", s.Task, s.Major))
+		if err != nil {
+			continue // the compile resolved it; the agent reports a task it cannot run
+		}
+		for _, d := range t.Demands {
+			if !slices.ContainsFunc(out, func(o string) bool { return strings.EqualFold(o, d) }) {
+				out = append(out, d)
+			}
+		}
+	}
+	return out
 }
 
 // lookup finds a variable of vars in any letter case, for $(name) macros. A secret is a marker

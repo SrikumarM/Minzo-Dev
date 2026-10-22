@@ -39,10 +39,8 @@ func TestStep(t *testing.T) {
 			now: now, err: "delayForMinutes '-1' must be a whole number of minutes from 0 to 86400"},
 		{name: "a wait that is not a number fails", task: "Wait", major: 1, inputs: map[string]string{"delayForMinutes": "abc"},
 			now: now, err: "delayForMinutes 'abc' must be a whole number of minutes from 0 to 86400"},
-		{name: "an HTTP request comes in M12", task: "HttpRequest", major: 1, now: now,
-			err: "HttpRequest@1 runs in pool: server from milestone M12"},
-		{name: "another version of Wait comes in M12", task: "Wait", major: 2, now: now,
-			err: "Wait@2 runs in pool: server from milestone M12"},
+		{name: "another version of Wait does not run", task: "Wait", major: 2, now: now,
+			err: "Wait@2 does not run in pool: server"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			got, done, err := Step(c.task, c.major, c.inputs, c.progress, c.now)

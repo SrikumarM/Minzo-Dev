@@ -1,6 +1,7 @@
 # PipelineCache@1
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: implemented in milestone M12. No route purges a cache entry yet: change the key
+> ([TD-73](../tech-debt.md#register)).
 
 > Tier: T1. Implemented in v1.
 
@@ -35,9 +36,11 @@ Key rules:
 - The agent expands `$(var)` macros, then splits the key on `|`.
 - A segment in double quotes is literal text.
 - A segment that names a file path or a glob is replaced by a hash of the contents of the
-  matching files. Relative paths resolve against `$(System.DefaultWorkingDirectory)`. A comma
-  separates several globs in one segment.
-- Any other segment is literal text.
+  matching files: the SHA-256 of the list of each file's SHA-256, in sorted path order.
+  Relative paths resolve against `$(System.DefaultWorkingDirectory)`. A comma separates
+  several globs in one segment. Wildcards do not match names that start with `.`.
+- Any other segment, including a path or glob that matches no file, is literal text.
+- A key or a restore key is at most 1,024 bytes once resolved.
 
 ## Outputs
 
@@ -53,20 +56,34 @@ Read it as `$(<cacheHitVar value>)` or `variables['<cacheHitVar value>']`.
 
 ## Behaviour
 
-1. Resolve `key` by the key rules.
-2. Look for `key` in the cache scope of this pipeline and this branch.
+1. Resolve `key` by the key rules. The post-job step reuses this key, so a lock file that a
+   later step changes does not change where the cache is saved.
+2. Look for `key` in the cache scope of this pipeline and this run's source branch. A pull
+   request run's branch is `refs/pull/<n>/head`.
 3. No entry there: look for `key` in the scope of the pipeline's default branch.
 4. Still no entry: try each line of `restoreKeys` in order, as a prefix. For each prefix, the
    branch scope comes first, then the default-branch scope. Within a scope, the newest entry
    whose key starts with the prefix wins.
-5. On a hit, download the entry through a presigned URL and extract it into `path`.
+5. On a hit, download the entry through a presigned URL to a file under
+   `$(Agent.TempDirectory)`, check its size and its entries, and only then extract it into
+   `path`, over the files there.
 6. Set the variable named in `cacheHitVar`.
-7. A miss is not an error. The step succeeds and `path` stays as it was.
-8. When `key` had no exact hit, a post-job step archives `path` and uploads it under `key` in
-   the current branch scope, through a presigned PUT. It runs only when every earlier step of
-   the job succeeded.
-9. An entry never changes after it is saved. When two jobs save the same key, the first save
-   wins and the second is skipped. How long entries are kept: TBD.
+7. A miss is not an error. The step succeeds and `path` stays as it was. A failed lookup or
+   download counts as a miss and is logged.
+8. The server adds a step named `Post-job: <display name>` after the job's last step, one per
+   `PipelineCache@1` step, the newest first, with the condition `succeeded()`. So it runs only
+   when every earlier step of the job succeeded or succeeded with issues. When `key` had no
+   exact hit, it archives `path` and uploads it under `key` in the run's branch scope, through
+   a presigned PUT. A failed save is a logged warning and never fails the job.
+9. An entry never changes after it is saved, and holds at most 5 GiB. When two jobs save the
+   same key, the first save wins and the second is skipped.
+10. An entry is removed 7 days after it was saved, whether or not it was restored since. No
+    route removes one sooner: when an entry is bad, change the key
+    ([TD-73](../tech-debt.md#register)).
+
+A run of a pull request from a fork makes no cache request: its step sets `cacheHitVar` to
+`false`, and its post-job step saves nothing. The server refuses a fork's cache requests too,
+so a fork can neither read what trusted runs cached nor plant an entry that they restore.
 
 Caches are a speed-up only. Do not use them to move build output between jobs; use
 `ArtifactPublish@1` for that.

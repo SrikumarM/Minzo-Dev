@@ -14,6 +14,7 @@ import (
 	"github.com/batikair/pipelines/internal/mask"
 	"github.com/batikair/pipelines/internal/protocol"
 	"github.com/batikair/pipelines/internal/server/auth"
+	"github.com/batikair/pipelines/internal/server/gitprovider"
 	"github.com/batikair/pipelines/internal/server/secrets"
 	"github.com/batikair/pipelines/internal/server/store"
 )
@@ -53,9 +54,10 @@ func jobError(err error) error {
 }
 
 // masker returns the pass-2 masker of dispatch id (R19, KTD9): the secrets of the groups of its
-// run's project, the secret variables of its run, and the job token the request presents, the
-// only plain copy of it the server sees. A sealed value that does not open is logged without its
-// bytes and skipped, because failing the write would only lose the agent's report.
+// run's project, the secret variables of its run, the auth of the connections its connection refs
+// name (R26), and the job token the request presents, the only plain copy of it the server sees.
+// A sealed value that does not open is logged without its bytes and skipped, because failing the
+// write would only lose the agent's report.
 // shortcut: rebuilt on every agent write, cache it per dispatch when agent writes show up in
 // database load (TD-68).
 func (s *Server) masker(c *agentCall, id int64) (*mask.Masker, error) {
@@ -77,6 +79,17 @@ func (s *Server) masker(c *agentCall, id int64) (*mask.Masker, error) {
 			s.log.Error("masking skips a run variable that does not open", "dispatch", v.Dispatch, "variable", v.Name, "err", err)
 		}
 		values = append(values, string(plain))
+	}
+	conns, err := store.DispatchConnections(c.r.Context(), s.pool, id)
+	if err != nil {
+		return nil, err
+	}
+	for name, conn := range conns {
+		a, err := gitprovider.OpenAuth(s.opts.Sealer, conn)
+		if err != nil {
+			s.log.Error("masking skips a connection whose auth does not open", "dispatch", id, "connection", name, "err", err)
+		}
+		values = append(values, protocol.ConnectionAuth(a).Secrets()...)
 	}
 	return mask.New(values...), nil
 }

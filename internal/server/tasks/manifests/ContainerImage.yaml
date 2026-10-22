@@ -7,6 +7,7 @@ friendlyName: Container images
 description: Wraps the docker CLI to build, push, start and stop images and containers, and to log in to a registry through a registry connection.
 category: Build
 pools: [agent]
+demands: [docker]
 inputs:
   - name: containerRegistry
     type: connection:registry

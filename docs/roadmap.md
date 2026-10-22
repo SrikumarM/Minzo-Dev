@@ -377,14 +377,55 @@ dispatcher and executor tests cover the other rules against the `pipelines-testd
 
 ### M12: Tier 1 task catalogue
 
-1. Implement the 20 Tier 1 tasks natively in Go, each with its built-in manifest and doc.
-2. Task registry with the built-in manifests (no plugin import in v1).
-3. `HttpRequest@1` in `pool: server` jobs as well as on agents, with its connection inputs
-   (moved from M7).
+Done. What shipped:
+
+1. All 20 Tier 1 tasks run natively. The agent gains runners for `FileCopy@1`, `FileDelete@1`,
+   `FileArchive@1`, `FileExtract@1` (an ordered glob matcher and standard-library zip, tar and
+   gzip), `ConfigTransform@1` (a Go XDT engine with an XPath subset,
+   [TD-71](tech-debt.md#register)), `PipelineCache@1`, `ContainerImage@1` and
+   `ComposeServices@1` (the `docker` and `docker compose` CLIs with a per-job docker config),
+   `HttpRequest@1`, and `IISSiteDeploy@1` and `IISSiteManage@1` (`appcmd`, Windows agents only)
+   ([ADR 0020](adr/0020-tier1-tasks-connections-cache-and-server-http.md)). Inputs a v1 runner
+   cannot honour are compile errors: `waitForCompletion: 'true'`
+   ([TD-69](tech-debt.md#register)), the Web Deploy inputs ([TD-70](tech-debt.md#register)),
+   the cloud connection inputs and `pathToSevenZipTool`.
+2. The task registry keeps the built-in manifests (no plugin import in v1). The compiler
+   enforces each manifest's conditional inputs on literal values, an empty value counting as
+   unset ([TD-35](tech-debt.md#resolved) resolved), and the server adds each task's manifest
+   demands to every dispatch that an agent pool routes: `bash`, `docker`, and
+   `Agent.OS -equals Windows` for the IIS tasks ([TD-56](tech-debt.md#resolved) resolved;
+   demands that depend on input values stay [TD-74](tech-debt.md#register)).
+3. `HttpRequest@1` runs in `pool: server` jobs as well as on agents. A server request goes only
+   to an admin-registered generic connection, leaves from a 16-slot worker pool on the leader
+   outside any scheduler transaction, and is delivered at least once; its outputs do not reach
+   later jobs and a secret variable in its inputs fails the step
+   ([TD-72](tech-debt.md#register)).
+4. `0009_tasks.sql` adds `cache_entries`, `run_server_results` and `dispatches.connection_refs`.
+   Jobs that name a registry or generic connection receive its URL and auth in the claim answer
+   only, masked on both sides; a run from a fork receives none, and a connection gone by claim
+   time fails the dispatch with `ConnectionMissing`
+   ([api/agent-protocol.md](api/agent-protocol.md#connections); a name known only at run time
+   is [TD-75](tech-debt.md#register)).
+5. The cache routes `/cache/restore`, `/cache/save` and `/cache/commit` keep entries per pipeline
+   and branch scope for 7 days after their save
+   ([api/agent-protocol.md](api/agent-protocol.md#cache-restore-save-and-commit); no purge route,
+   [TD-73](tech-debt.md#register)).
+6. `CI_ALLOW_UNSAFE_XDT` is dropped: `xdt:Import` is always refused.
 
 **Accept when:** each task has unit tests (Windows-only IIS tasks run under a `windows`-tagged
 test against a temporary site, or are skipped with a reason). Reference:
 [tasks/README.md](tasks/README.md).
+
+How it is met: every runner has unit tests in `internal/agent/executor` (`files_test.go`,
+`glob_test.go`, `archivetask_test.go`, `configxform_test.go`, `xdt_test.go`, `cache_test.go`,
+`docker_test.go`, `httprequest_test.go`, `iis_test.go`), and `internal/httptask`,
+`internal/server/scheduler`, `internal/server/api`, `internal/server/dispatcher` and
+`internal/server/store` cover the server side against the `pipelines-testdb` container. The
+`docker`, `docker compose` and `appcmd` command lines come from pure builders that the tests
+check on every platform. `TestIISWindows` (`iis_windows_test.go`, `windows` tag) creates a site
+and an app pool over a temporary folder, deploys into it with a backup, stops and starts it, and
+restores the backup; it skips with a reason when `appcmd.exe` is missing or the process is not
+elevated. A Windows end-to-end runner stays [TD-13](tech-debt.md#register).
 
 ### M13: (moved to post-v1)
 

@@ -14,7 +14,7 @@ bash. It also covers plain `sh` scripts, and it is the task behind the `bash` sh
 | Item | Value |
 |---|---|
 | Platforms | Linux. Windows with Git for Windows installed. |
-| Automatic demands | `bash`, planned: the compiler does not add it yet ([TD-56](../tech-debt.md#register)), so on a mixed pool list `bash` in the job's `pool.demands`. A job that has the demand only goes to agents that report the `bash` capability. |
+| Automatic demands | `bash`. Since M12 the server adds it to every dispatch of a job with this step that any agent of its pool may claim, so the job goes only to agents that report the `bash` capability. A dispatch pinned to one deployment target gets no added demand. |
 | Pool | Agent pools. Not available in `pool: server`. |
 
 On Linux the agent runs `bash` from `PATH`. On Windows it runs the `bash.exe` of Git for

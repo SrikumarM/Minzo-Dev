@@ -211,6 +211,31 @@ func (c *Client) Resolve(ctx context.Context, jobToken string, r protocol.Resolv
 	return out, err
 }
 
+// CacheRestore looks up the newest cache entry for r's key or restore keys (R12).
+func (c *Client) CacheRestore(ctx context.Context, jobToken string, r protocol.CacheRestoreRequest) (protocol.CacheRestoreResponse, error) {
+	var out protocol.CacheRestoreResponse
+	err := c.cachePost(ctx, "restore", jobToken, r, &out)
+	return out, err
+}
+
+// CacheSave asks for a URL to upload a cache entry to; an empty URL means the key is saved already.
+func (c *Client) CacheSave(ctx context.Context, jobToken string, r protocol.CacheSaveRequest) (protocol.CacheSaveResponse, error) {
+	var out protocol.CacheSaveResponse
+	err := c.cachePost(ctx, "save", jobToken, r, &out)
+	return out, err
+}
+
+// CacheCommit records an uploaded cache entry; a save another job committed first wins.
+func (c *Client) CacheCommit(ctx context.Context, jobToken string, r protocol.CacheSaveRequest) error {
+	return c.cachePost(ctx, "commit", jobToken, r, nil)
+}
+
+// cachePost posts to a cache route, which takes the dispatch id in the body.
+func (c *Client) cachePost(ctx context.Context, route, jobToken string, body, out any) error {
+	_, err := c.do(ctx, "POST", "/cache/"+route, requestTimeout, map[string]string{protocol.JobTokenHeader: jobToken}, body, out)
+	return err
+}
+
 // artifactPost posts to an artifact route, which takes the dispatch id in the body.
 func (c *Client) artifactPost(ctx context.Context, route, jobToken string, body, out any) error {
 	_, err := c.do(ctx, "POST", "/artifacts/"+route, requestTimeout, map[string]string{protocol.JobTokenHeader: jobToken}, body, out)

@@ -4,9 +4,8 @@
 > when it compiles. `Wait@1` runs in `pool: server` jobs since milestone M7. Since M8 the agent
 > runs `CommandLine@1`, `BashScript@1`, `PowerShellScript@1` and `PythonRun@1`, and the
 > shorthands that compile to them. `ManualApproval@1` runs in `pool: server` since M10, and the agent
-> runs `SecureFileDownload@1` since M11. The other
-> T1 tasks, `HttpRequest@1` in `pool: server` included, arrive with the Tier 1 catalogue (M12)
-> and their milestones; until then a step that uses one fails on the agent.
+> runs `SecureFileDownload@1` since M11. Since M12 every T1 task runs: the agent runs the file,
+> config, cache, container, HTTP and IIS tasks, and `HttpRequest@1` also runs in `pool: server`.
 
 This page lists every task the platform plans to ship, how a pipeline calls a task, and which
 YAML shorthands turn into which task. Every task has its own reference page.
@@ -36,6 +35,19 @@ Rules:
 - `$(var)` macros in input values expand on the agent just before the step runs. In a
   `pool: server` job they expand in the server, with the job's variables.
 - A task name the registry does not know is a compile error, with a did-you-mean suggestion.
+- An input that a task page marks as required, or required under a condition ("When
+  `action` = `Run a specific service`"), is a compile error when it is missing or empty and has
+  no default. The compiler checks a condition only when the inputs it reads are literal values: a condition
+  that reads a `$(var)` value is left to the task at run time. The message names the
+  condition, for example "task 'ComposeServices' needs input 'serviceName' when action = Run a
+  specific service".
+- Some tasks add demands to their job, listed under "Automatic demands" on their page: `bash`
+  for `BashScript@1`, `docker` for `ContainerImage@1` and `ComposeServices@1`, and
+  `Agent.OS -equals Windows` for the IIS tasks. The server adds them to each dispatch that any
+  agent of the pool may claim; a dispatch pinned to one deployment target gets none, so a
+  wrong target fails at the step instead of waiting. A demand that would depend on an input
+  value or on the agent's platform, such as `pwsh`, is not added
+  ([TD-74](../tech-debt.md#register)).
 - The step keys that every step accepts (`displayName`, `name`, `condition`,
   `continueOnError`, `enabled`, `env`, `timeoutInMinutes`, `retryCountOnTaskFailure`,
   `target`) work with every task. See [../yaml-reference.md](../yaml-reference.md).

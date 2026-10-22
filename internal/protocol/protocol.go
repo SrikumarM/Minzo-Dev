@@ -73,12 +73,15 @@ const (
 	IssueTargetRemoved  = "TargetRemoved"  // a queued dispatch's target is no longer a resource of its agent
 	IssueOutputsDropped = "OutputsDropped" // complete's outputs were not stored (a warning)
 	IssueSecretMissing  = "SecretMissing"  // the claim could not read a secret of the job (R2, R11)
+	// IssueConnectionMissing: the claim could not read a connection a step of the job names (R27).
+	IssueConnectionMissing = "ConnectionMissing"
 )
 
 // ServerIssueCodes are the issue codes only the server sets; complete clears them from an agent's
 // issues, so a job cannot claim, for example, AgentDisabled to skip its own on.failure hook.
 // OutputsDropped is not one: the agent sets it when it drops outputs itself, and nothing acts on it.
-var ServerIssueCodes = []string{IssueAgentLost, IssueTimedOut, IssueAgentDisabled, IssueTargetRemoved, IssueSecretMissing}
+var ServerIssueCodes = []string{IssueAgentLost, IssueTimedOut, IssueAgentDisabled, IssueTargetRemoved, IssueSecretMissing,
+	IssueConnectionMissing}
 
 // RegisterRequest is the body of POST /register.
 type RegisterRequest struct {
@@ -129,6 +132,31 @@ type JobMessage struct {
 	JobToken               string `json:"jobToken"`
 	TimeoutInMinutes       int    `json:"timeoutInMinutes"`
 	CancelTimeoutInMinutes int    `json:"cancelTimeoutInMinutes"`
+}
+
+// Connection is one entry of a job message's connections, keyed by the name the steps use: a
+// registry or generic connection's kind, URL and auth (R25). Only the claim's answer holds it.
+type Connection struct {
+	Kind string         `json:"kind"`
+	URL  string         `json:"url"`
+	Auth ConnectionAuth `json:"auth"`
+}
+
+// ConnectionAuth is a connection's credentials: a token, or a username and password.
+type ConnectionAuth struct {
+	Token    string `json:"token,omitempty"`
+	Username string `json:"username,omitempty"`
+	Password string `json:"password,omitempty"`
+}
+
+// Secrets are the values both masking passes hide for a: the token, the password and
+// username:password, whose base64 form is Basic auth (R26).
+func (a ConnectionAuth) Secrets() []string {
+	out := []string{a.Token, a.Password}
+	if a.Username != "" && a.Password != "" {
+		out = append(out, a.Username+":"+a.Password)
+	}
+	return out
 }
 
 // CompleteRequest is the body of POST /dispatches/{id}/complete. Outputs is a JSON object of
@@ -317,6 +345,40 @@ type ResolvedArtifact struct {
 	Name   string `json:"name"`
 	SHA256 string `json:"sha256"`
 	Size   int64  `json:"size"`
+}
+
+// MaxCacheKey is the most bytes a cache key or a restore key prefix may have.
+const MaxCacheKey = 1024
+
+// CacheRestoreRequest is the body of POST /cache/restore: the resolved key of a PipelineCache@1
+// step and its restoreKeys prefixes, in order (R12).
+type CacheRestoreRequest struct {
+	DispatchID  int64    `json:"dispatchId"`
+	Key         string   `json:"key"`
+	RestoreKeys []string `json:"restoreKeys,omitempty"`
+}
+
+// CacheRestoreResponse is the entry found: a URL valid for one GET and 15 minutes, the entry's
+// key and size, and whether key itself matched. URL is empty on a miss.
+type CacheRestoreResponse struct {
+	URL   string `json:"url,omitempty"`
+	Key   string `json:"key,omitempty"`
+	Size  int64  `json:"size,omitempty"`
+	Exact bool   `json:"exact,omitempty"`
+}
+
+// CacheSaveRequest is the body of POST /cache/save and of POST /cache/commit: the key to save
+// under in the run's branch scope and the archive's size (R13).
+type CacheSaveRequest struct {
+	DispatchID int64  `json:"dispatchId"`
+	Key        string `json:"key"`
+	Size       int64  `json:"size"`
+}
+
+// CacheSaveResponse carries a URL valid for one PUT of the archive and 15 minutes. URL is empty
+// when the scope already holds key: the first save wins, so the agent uploads nothing.
+type CacheSaveResponse struct {
+	URL string `json:"url,omitempty"`
 }
 
 // windowsDevices are names Windows reserves for devices, with or without an extension.

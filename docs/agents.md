@@ -60,7 +60,7 @@ Demands come from three places:
    ```
 
 2. Task manifests (`demands:` in `task.yaml`). See [plugin-sdk.md](plugin-sdk.md).
-3. Automatic demands. For example, `BashScript@1` is to add a `bash` demand (Git for Windows on Windows). The compiler does not add them yet ([TD-56](tech-debt.md#register)), so list such a demand in `pool.demands` on a mixed pool. See [tasks/BashScript.md](tasks/BashScript.md).
+3. Automatic demands from the task manifests: `bash` for `BashScript@1` (Git for Windows on Windows), `docker` for `ContainerImage@1` and `ComposeServices@1`, and `Agent.OS -equals Windows` for the IIS tasks. Since M12 the server adds them to every dispatch that any agent of the pool may claim; a dispatch pinned to one deployment target or hook agent gets none. A demand that depends on an input value, such as `pwsh`, is not added ([TD-74](tech-debt.md#register)), so list it in `pool.demands` on a mixed pool. See [tasks/README.md](tasks/README.md#calling-a-task).
 
 A demand is `name` (the capability exists) or `name -equals value` (it exists and equals the value). Names, the operator and values ignore case; the value is the rest of the text, trimmed. A demand that does not parse never matches, and the server logs it once per dispatch.
 
@@ -351,7 +351,7 @@ Restart-Service ci-agent
 Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='ci-agent'} -MaxEvents 50
 ```
 
-Keep the binary in `C:\Program Files\ci-agent`: only Administrators can write there, so no other user can replace what the service runs. The wrapper `deploy/install-agent.ps1` is not written yet. Until M12, when the agent downloads MinGit from the server at startup, install Git for Windows 2.31 or later (2.35 for a sparse checkout). It also gives `BashScript@1` its bash, which the agent finds and reports as the `bash` capability. WSL bash is not used.
+Keep the binary in `C:\Program Files\ci-agent`: only Administrators can write there, so no other user can replace what the service runs. The wrapper `deploy/install-agent.ps1` is not written yet. Until the agent downloads MinGit from the server at startup (not implemented yet), install Git for Windows 2.31 or later (2.35 for a sparse checkout). It also gives `BashScript@1` its bash, which the agent finds and reports as the `bash` capability. WSL bash is not used.
 
 The service accepts Stop and Shutdown. A Stop is a stop signal: while a job winds down, the service reports `StopPending` with a checkpoint every 10 s, so the service manager keeps waiting. Shutdown kills the running job at once and sends one `complete` attempt.
 
@@ -590,7 +590,7 @@ Milestone M5 settled the hold-until-enabled flag (`startDisabled`), the re-regis
 - **TBD:** demand operators beyond `-equals`.
 - **TBD:** joining several environments from the command line (the register API takes a list), and creating an environment at registration.
 - **TBD:** ARM64 agent builds and their downloads.
-- **TBD:** checksum verification of downloaded externals and agent binaries (M12).
-- **TBD:** the location of the externals folder (M12).
+- **TBD:** checksum verification of downloaded externals and agent binaries (M15).
+- **TBD:** the location of the externals folder (M15).
 - Settled in M8: the temp, tools and spool folders ([Workspace layout](#workspace-layout)); steps run as the agent's service account ([security.md](security.md#pipeline-code-on-the-agent)); the stop grace, the report deadline and the requeue cap.
 - Tracked in [tech-debt.md](tech-debt.md): TD-05 (Node runtime must track a supported LTS line), TD-16 (no agent self-update), TD-19 (one job per agent), TD-38 (claims read 100 candidates), TD-39 (a dispatch wakes every poll of its pool), TD-40 (a fleet-wide partition marks every agent offline), TD-54 (no submodules), TD-55 (a process that leaves its process group escapes the kill on Linux). TD-01 (watchdog grace) and TD-37 (placeholder runner) are resolved.

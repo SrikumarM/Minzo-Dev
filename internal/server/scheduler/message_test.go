@@ -168,3 +168,37 @@ func TestMessageWorkspaceAndReadOnly(t *testing.T) {
 		t.Fatalf("readOnlyVariables %v, want %v", got, want)
 	}
 }
+
+// Each PipelineCache step gets a post-job step that saves its cache after the job's last step,
+// newest first, run only while the job succeeds (R13, KTD7).
+func TestMessageCacheSteps(t *testing.T) {
+	step := func(task, name string, enabled bool) *plan.Step {
+		return &plan.Step{Kind: plan.StepTask, DisplayName: name, Condition: "succeeded()", Enabled: enabled, Task: task,
+			Major: 1, Version: "1.0.2", Inputs: map[string]string{"key": name, "path": "p"}}
+	}
+	j := job("Compile")
+	j.Steps = []*plan.Step{step("PipelineCache", "Cache npm", true), step("Bash", "Build", true),
+		step("PipelineCache", "Cache nuget", true), step("PipelineCache", "Off", false)}
+	ps := stage("Build", nil, j)
+	rc := &runCtx{snapshot: &snapshot{run: store.Run{ID: 4, BuildNumber: "7", Reason: "Manual"}, plan: newPlan(ps)},
+		o: Options{PublicURL: "https://ci.example"}}
+	in := &instance{RunJob: store.RunJob{ID: 3, Name: "Compile"}, job: j, stage: ps}
+
+	m := asJSON(t, rc.jobMessage(in, 42, nil, nil, "")).(map[string]any)
+	var got []string
+	for _, s := range m["steps"].([]any) {
+		s := s.(map[string]any)
+		got = append(got, fmt.Sprintf("%v %v %v", s["seq"], s["displayName"], s["postCache"]))
+	}
+	want := []string{"1 Cache npm <nil>", "2 Build <nil>", "3 Cache nuget <nil>", "4 Post-job: Cache nuget 3", "5 Post-job: Cache npm 1"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("steps %v, want %v", got, want)
+	}
+	post := asJSON(t, map[string]any{"seq": 5, "kind": "task", "displayName": "Post-job: Cache npm", "condition": "succeeded()",
+		"continueOnError": false, "timeoutInMinutes": 0, "retryCountOnTaskFailure": 0, "postCache": 1,
+		"task":   map[string]any{"name": "PipelineCache", "version": "1.0.2", "handler": "native"},
+		"inputs": map[string]any{}, "env": map[string]any{}})
+	if got := m["steps"].([]any)[4]; !reflect.DeepEqual(got, post) {
+		t.Fatalf("post step %v, want %v", got, post)
+	}
+}

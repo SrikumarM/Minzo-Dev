@@ -7,6 +7,7 @@ friendlyName: Deploy IIS site
 description: Deploys a zip package or a folder into a local IIS website or application, after taking a zip backup of what is there.
 category: Deploy
 pools: [agent]
+demands: [Agent.OS -equals Windows]
 inputs:
   - name: WebSiteName
     type: string
@@ -19,6 +20,8 @@ inputs:
     required: true
   - name: SetParametersFile
     type: filePath
+    # shortcut: the task copies files itself and has no Web Deploy engine, add one when a pipeline needs parameters files or msdeploy arguments (TD-70)
+    unsupported: Web Deploy is not supported in v1
   - name: RemoveAdditionalFilesFlag
     type: boolean
     default: 'false'
@@ -30,6 +33,7 @@ inputs:
     default: 'false'
   - name: AdditionalArguments
     type: string
+    unsupported: Web Deploy is not supported in v1
   - name: XmlTransformation
     type: boolean
     default: 'false'

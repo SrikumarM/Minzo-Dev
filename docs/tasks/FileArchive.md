@@ -1,6 +1,6 @@
 # FileArchive@1
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: implemented in milestone M12.
 
 > Tier: T1. Implemented in v1.
 
@@ -52,9 +52,15 @@ None.
 3. When `archiveFile` exists:
    - `replaceExistingArchive: true`: the old archive is deleted first.
    - `replaceExistingArchive: false`: the files are added to it. Only zip and uncompressed tar
-     archives can take new files. Adding to a compressed tar fails the task.
-4. Write the archive in the chosen format. With `includeRootFolder: true`, every entry path
-   starts with the source folder's name.
+     archives can take new files. Adding to a compressed tar fails the task. The task writes a
+     new archive that holds the old entries, except those a new file of the same name
+     replaces, and then the new files.
+4. Write the archive in the chosen format, to a temporary file that is renamed over
+   `archiveFile` when it is complete, so a failed task never leaves half an archive. With
+   `includeRootFolder: true`, every entry path starts with the source folder's name. Every
+   file is found before writing starts, and an `archiveFile` inside the source folder is not
+   packed into itself. A file link is packed as its content; a folder link is skipped and
+   logged.
 5. Log every file with `verbose: true`, or only a summary with `quiet: true`. When both are
    set, `verbose` wins.
 6. The task fails on any read or write error. Otherwise it succeeds.

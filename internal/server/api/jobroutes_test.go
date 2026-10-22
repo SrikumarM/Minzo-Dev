@@ -15,6 +15,7 @@ import (
 
 	"github.com/batikair/pipelines/internal/protocol"
 	"github.com/batikair/pipelines/internal/server/auth"
+	"github.com/batikair/pipelines/internal/server/gitprovider"
 	"github.com/batikair/pipelines/internal/server/secrets"
 	"github.com/batikair/pipelines/internal/server/store"
 )
@@ -242,6 +243,37 @@ func TestPassTwoMasking(t *testing.T) {
 	}
 	if n := strings.Count(stored, "***"); n < 12 || !strings.Contains(stored, `"user-n": 1`) {
 		t.Fatalf("%d masks in %s", n, stored)
+	}
+}
+
+// TestPassTwoMaskingConnections covers R26: an agent that masks nothing sends the password of a
+// connection its dispatch's refs name and the base64 of username:password, as Basic auth carries
+// them; the stored log holds *** in their place, while the username alone stays readable.
+func TestPassTwoMaskingConnections(t *testing.T) {
+	f := newArtFixture(t)
+	sealer, _ := secrets.New(bytes.Repeat([]byte{9}, 32))
+	f.s.opts.Sealer = sealer
+	run := f.run(f.pipeline("platform", "app"), "", store.NewRun{})
+	j := f.job(run)
+	if _, err := store.CreateConnection(ctx, f.pool, store.Connection{Project: "platform", Name: "acr", Kind: "registry",
+		URL: "https://acr.example", Auth: gitprovider.SealAuth(sealer, gitprovider.Auth{Username: "puller", Password: "registry-pass"}),
+		TriggerMode: "webhook", PollIntervalSeconds: 60}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `UPDATE dispatches SET connection_refs = '{"acr": "registry"}' WHERE id = $1`, j.id); err != nil {
+		t.Fatal(err)
+	}
+	basic := base64.StdEncoding.EncodeToString([]byte("puller:registry-pass"))
+	f.do(req{method: "POST", path: fmt.Sprintf("%s/dispatches/%d/logs", agentAPI, j.id), bearer: j.secret,
+		body:    protocol.LogBatch{StepSeq: 1, FromLine: 1, Lines: []protocol.LogLine{{Text: "login puller registry-pass"}, {Text: "Authorization: Basic " + basic}}},
+		headers: map[string]string{protocol.JobTokenHeader: j.token}}).want(http.StatusNoContent)
+
+	var stored string
+	if err := f.pool.QueryRow(ctx, "SELECT string_agg(text, ' | ' ORDER BY line_no) FROM log_lines WHERE dispatch_id = $1", j.id).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if want := "login puller *** | Authorization: Basic ***"; stored != want {
+		t.Fatalf("stored %q, want %q", stored, want)
 	}
 }
 

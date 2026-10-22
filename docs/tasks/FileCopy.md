@@ -1,6 +1,6 @@
 # FileCopy@1
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: implemented in milestone M12.
 
 > Tier: T1. Implemented in v1.
 
@@ -42,18 +42,26 @@ None.
 ## Behaviour
 
 1. Match `Contents` against the files under `SourceFolder`, or under
-   `$(Build.SourcesDirectory)` when `SourceFolder` is empty. Lines that start with `!` remove
-   files from the match.
+   `$(Build.SourcesDirectory)` when `SourceFolder` is empty. Lines apply in order, and a line
+   that starts with `!` removes files that earlier lines matched. `\` reads as `/`, so
+   Windows-style patterns work on every agent; a Windows agent ignores case. `*` and `?` match
+   names that start with `.` too. Every match is found before the first copy, so a
+   `TargetFolder` inside `SourceFolder` is not copied into itself. Folder links are not
+   followed; a file link is copied as its content.
 2. No file matches:
    - `failOnEmpty: false`: the task succeeds and copies nothing.
    - `failOnEmpty: true`: the task fails.
-3. With `CleanTargetFolder: true`, delete the contents of `TargetFolder`.
+3. With `CleanTargetFolder: true`, delete the contents of `TargetFolder`. The task refuses to
+   empty a drive or share root, `Pipeline.Workspace` or `Build.SourcesDirectory`.
 4. Create the target folders. With `ignoreMakeDirErrors: true`, a folder that cannot be
    created does not stop the task by itself.
 5. Copy each matched file:
-   - It keeps its path relative to `SourceFolder`, unless `flattenFolders: true`. How
-     flattening handles two files with the same name: TBD.
-   - A file that already exists in the target is replaced when `OverWrite: true`. With
+   - It keeps its path relative to `SourceFolder`, unless `flattenFolders: true`. Files are
+     copied in sorted path order, so when flattening puts two files of one name in one place,
+     the later file is treated like any existing target: skipped and logged with
+     `OverWrite: false`, written over the earlier one with `OverWrite: true`.
+   - A file that already exists in the target is replaced when `OverWrite: true`, even when it
+     is read-only. With
      `OverWrite: false` it is left as it is, and the task logs that it skipped the file.
    - With `preserveTimestamp: true`, the copy keeps the source modification time.
 6. A copy that fails is tried again up to `retryCount` times, with `delayBetweenRetries`

@@ -37,6 +37,7 @@ type fakeReports struct {
 	// answer returns the error of call n of kind; stored reports whether the call is stored first.
 	answer        func(kind string, n int) (err error, stored bool)
 	fakeArtifacts // artifacts_test.go
+	fakeCache     // cache_test.go
 }
 
 func (f *fakeReports) call(kind string, body any, store func()) error {

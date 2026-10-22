@@ -3,10 +3,12 @@
 package tasks
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 
 	"github.com/batikair/pipelines/internal/pipeline/diag"
+	"github.com/batikair/pipelines/internal/pipeline/expr"
 )
 
 // InputValue is one task input as written on a step, after template expansion.
@@ -22,7 +24,7 @@ type InputValue struct {
 // inputs. pipelineAliases are the resources.pipelines aliases the pipeline declares.
 func (t *Task) CheckInputs(in []InputValue, at diag.Pos, pipelineAliases []string, l *diag.List) []InputValue {
 	ref := fmt.Sprintf("%s@%d", t.Name, t.Major)
-	set := map[*Input]bool{}
+	vals := map[*Input]string{}
 	var out []InputValue
 	for _, v := range in {
 		def := input(t.Inputs, v.Name)
@@ -34,11 +36,11 @@ func (t *Task) CheckInputs(in []InputValue, at diag.Pos, pipelineAliases []strin
 			l.Errorf(v.KeyPos, "unknown input '%s' for task '%s'%s", v.Name, ref, hint)
 			continue
 		}
-		if set[def] {
+		if _, ok := vals[def]; ok {
 			l.Errorf(v.KeyPos, "input '%s' sets '%s', which is already set", v.Name, def.Name)
 			continue
 		}
-		set[def] = true
+		vals[def] = v.Value
 		if def.Unsupported != "" {
 			l.Errorf(v.KeyPos, "input '%s' of task '%s' is not supported: %s", def.Name, ref, def.Unsupported)
 		} else {
@@ -47,13 +49,20 @@ func (t *Task) CheckInputs(in []InputValue, at diag.Pos, pipelineAliases []strin
 		v.Name = def.Name
 		out = append(out, v)
 	}
+	// An empty value counts as unset, and a left-out input takes its default at run time (R28).
+	value := func(name string) string {
+		def := input(t.Inputs, name)
+		return cmp.Or(vals[def], def.Default)
+	}
 	for i := range t.Inputs {
 		def := &t.Inputs[i]
-		// A required input with a default may be left out; the default applies at run time.
-		if def.Required && def.Default == "" && !set[def] {
+		switch {
+		case value(def.Name) != "":
+		case def.Required:
 			l.Errorf(at, "task '%s' needs input '%s'", ref, def.Name)
+		case def.when != nil && def.when.holds(value):
+			l.Errorf(at, "task '%s' needs input '%s' when %s", t.Name, def.Name, def.when.text)
 		}
-		// shortcut: "required when" conditions are recorded but not enforced; enforce them when the Tier 1 tasks are implemented in M12 (TD-35).
 	}
 	return out
 }
@@ -62,6 +71,13 @@ func (t *Task) CheckInputs(in []InputValue, at diag.Pos, pipelineAliases []strin
 // time, so it is not checked.
 func checkValue(def *Input, v InputValue, pipelineAliases []string, l *diag.List) {
 	if strings.Contains(v.Value, "$(") {
+		return
+	}
+	// HttpRequest@1's condition on the response; the agent or the server evaluates it (R21).
+	if def.Name == "successCriteria" && v.Value != "" {
+		if _, err := expr.Parse(v.Value); err != nil {
+			l.Errorf(v.ValuePos, "input 'successCriteria' is not a valid expression: %v", err)
+		}
 		return
 	}
 	var opts []string

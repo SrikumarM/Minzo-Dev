@@ -1,6 +1,6 @@
 # ContainerImage@1
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: implemented in milestone M12.
 
 > Tier: T1. Implemented in v1.
 
@@ -14,7 +14,7 @@ registry through a registry connection. It also covers plain image builds.
 | Item | Value |
 |---|---|
 | Platforms | Any agent with the docker CLI and a reachable docker engine. The examples use Linux agents. |
-| Automatic demands | TBD. Pools in the examples ask for the `docker` capability explicitly. |
+| Automatic demands | `docker`. The server adds it to every dispatch of a job with this step that any agent of its pool may claim, so the job goes only to agents that report the `docker` capability. A dispatch pinned to one deployment target gets no added demand: a target without docker fails at the step instead of waiting. |
 | Pool | Agent pools. Not available in `pool: server`. |
 
 ## Inputs
@@ -30,15 +30,15 @@ registry through a registry connection. It also covers plain image builds.
 | `buildContext` | — | filePath | `**` | — | No. Shown when `command` = `build` or `buildAndPush`. | Build context folder. `**` means the folder that holds the Dockerfile. |
 | `tags` | — | multiLine | `$(Build.BuildId)` | — | No. Shown when `command` = `build`, `push` or `buildAndPush`. | Tags to build and push, one per line. |
 | `arguments` | — | string | — | — | No. Shown when `command` is not `login`, `logout` or `buildAndPush`. | Extra arguments added to the docker command. Ignored by `buildAndPush`. |
-| `addPipelineData` | — | boolean | `true` | `true`, `false` | No | Add OCI image labels with run data, such as the commit, repository and run. The exact label set: TBD. |
-| `addBaseImageData` | — | boolean | `true` | `true`, `false` | No | Add OCI image labels with the base image's name and digest. |
+| `addPipelineData` | — | boolean | `true` | `true`, `false` | No | Add OCI image labels with run data: `org.opencontainers.image.source` (`Build.Repository.Uri`), `org.opencontainers.image.revision` (`Build.SourceVersion`), `org.opencontainers.image.version` (`Build.BuildNumber`) and `org.opencontainers.image.title` (`Build.DefinitionName`). A label whose variable is empty is left out. |
+| `addBaseImageData` | — | boolean | `true` | `true`, `false` | No | Add the OCI label `org.opencontainers.image.base.name` with the image that the Dockerfile's last `FROM` names. No digest label is added, because the base image may not be pulled before the build. No label is added when that `FROM` names an earlier stage, `scratch` or a build argument. |
 | `container` | — | string | — | — | No. Shown when `command` = `start` or `stop`. | Container name or ID. |
 
 ## Outputs
 
 | Output | Description |
 |---|---|
-| `DockerOutput` | Path of the file that holds the docker command's output. `buildAndPush` gives two paths on separate lines, one for the build and one for the push. Read it as `$(<stepName>.DockerOutput)`. |
+| `DockerOutput` | Path of the file that holds the docker command's output, with secrets masked. The file is under `$(Agent.TempDirectory)`. `buildAndPush` gives two paths on separate lines, one for the build and one for all its pushes. Read it as `$(<stepName>.DockerOutput)`. `login` and `logout` run no command and set no output. |
 
 ## Behaviour
 
@@ -46,24 +46,36 @@ The full image name is the registry host from `containerRegistry` followed by `r
 
 | `command` | What the task does |
 |---|---|
-| `login` | Runs `docker login` with the connection's credentials. The password goes in through stdin (`--password-stdin`), never on the command line. The login stays for the later steps of the job. |
-| `logout` | Runs `docker logout` for the connection's registry. |
-| `build` | Runs `docker build` with `Dockerfile`, `buildContext`, one `-t` per tag, the OCI labels chosen by `addPipelineData` and `addBaseImageData`, and `arguments`. |
-| `push` | Runs `docker push` for each tag. |
+| `login` | Writes the connection's credentials into the job's docker config, so the later steps of the job are logged in to its registry. No `docker login` runs, and the password never appears on a command line. |
+| `logout` | Removes the connection's registry from the job's docker config. |
+| `build` | Runs `docker build` with `Dockerfile`, one `-t` per tag, the OCI labels chosen by `addPipelineData` and `addBaseImageData`, `arguments`, and `buildContext` last. |
+| `push` | Runs `docker push` for each tag, with `arguments` before the image name. |
 | `buildAndPush` | Builds as above, without `arguments`, then pushes every tag. |
 | `start` | Runs `docker start <container>`. |
 | `stop` | Runs `docker stop <container>`. |
 
 1. The agent expands `$(var)` macros in the inputs.
-2. For commands other than `login` and `logout`, with `containerRegistry` set, the task logs
-   in before the command and logs out after it.
-3. The task runs the command or commands in the table above.
-4. Output lines go through the secret masker before they reach the log.
-5. A `Dockerfile` pattern that matches nothing fails the task.
-6. Any docker command that exits with a non-zero code fails the task.
-7. The task sets `DockerOutput`.
-
-Where the login state is stored, and whether it is cleared at the end of the job: TBD.
+2. Every docker command of the job runs with `DOCKER_CONFIG` set to a folder of its own under
+   `$(Agent.TempDirectory)`. The task also sets the variable `DOCKER_CONFIG` to that folder, so
+   the `docker` commands of later script steps use it too. The folder starts from the agent account's docker config without
+   its `auths`, `credsStore` and `credHelpers` entries, so the job sees no login of the host
+   and no credential helper sees the job's logins. The host's `contexts` folder is copied in,
+   and its `cli-plugins` folder is added to `cliPluginsExtraDirs`, so contexts, proxy settings
+   and plugins keep working.
+3. With `containerRegistry` set, the task writes the connection's login into that config
+   before the command. The login stays for the later steps of the job, until a `logout` step
+   removes it or the job ends and the agent deletes its temp folder. It never reaches another
+   job on the agent or the host's credential store.
+4. The image name is the registry host, then `repository`, then `:` and the tag. `Dockerfile`
+   is a path or glob matched under `$(System.DefaultWorkingDirectory)`; the first match in
+   path order is used. A `buildContext` of `**` or empty means the Dockerfile's folder.
+5. The task runs the command or commands in the table above, in order, and stops at the first
+   that fails.
+6. Output lines go through the secret masker before they reach the log and the output file.
+7. A `Dockerfile` pattern that matches nothing fails the task, as do `push` and
+   `buildAndPush` without `repository`, and `start` or `stop` without `container`.
+8. Any docker command that exits with a non-zero code fails the task.
+9. The task sets `DockerOutput`.
 
 ## Examples
 

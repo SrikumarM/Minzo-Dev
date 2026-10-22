@@ -16,6 +16,7 @@ import (
 
 	"github.com/batikair/pipelines/internal/protocol"
 	"github.com/batikair/pipelines/internal/server/auth"
+	"github.com/batikair/pipelines/internal/server/gitprovider"
 	"github.com/batikair/pipelines/internal/server/secrets"
 	"github.com/batikair/pipelines/internal/server/store"
 	"github.com/jackc/pgx/v5"
@@ -70,15 +71,18 @@ func (d *Dispatcher) Claim(ctx context.Context, a store.AgentKey, secretHash []b
 	token, hash := auth.NewJobToken()
 	var c store.Claimed
 	err = store.InTx(ctx, d.pool, func(tx pgx.Tx) (err error) {
-		if c, err = store.Claim(ctx, tx, a.ID, secretHash, ids, hash, token); err != nil || c.SecretRefs == nil {
+		if c, err = store.Claim(ctx, tx, a.ID, secretHash, ids, hash, token); err != nil || c.SecretRefs == nil && c.ConnectionRefs == nil {
 			return err
 		}
-		return d.addSecrets(ctx, tx, &c)
+		if err = d.addSecrets(ctx, tx, &c); err != nil || c.Message == nil {
+			return err
+		}
+		return d.addConnections(ctx, tx, &c)
 	})
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return nil, nil
-	case err == nil && c.Message == nil: // addSecrets failed the dispatch; try the next one now
+	case err == nil && c.Message == nil: // addSecrets or addConnections failed the dispatch; try the next one now
 		return d.Claim(ctx, a, secretHash)
 	}
 	return c.Message, err
@@ -89,6 +93,9 @@ func (d *Dispatcher) Claim(ctx context.Context, a store.AgentKey, secretHash []b
 // the dispatch with an issue that names it and no value, and leaves c.Message nil, so Claim moves
 // on to the agent's next dispatch (R2, R11, KTD8).
 func (d *Dispatcher) addSecrets(ctx context.Context, tx pgx.Tx, c *store.Claimed) error {
+	if c.SecretRefs == nil {
+		return nil
+	}
 	src, err := store.SecretSources(ctx, tx, c.ID, c.SecretRefs)
 	if err != nil {
 		return err
@@ -129,11 +136,53 @@ func (d *Dispatcher) addSecrets(ctx context.Context, tx pgx.Tx, c *store.Claimed
 			return store.FailClaimed(ctx, tx, c.ID, protocol.IssueSecretMissing, fmt.Sprintf("secret variable '%s': %s", name, problem))
 		}
 	}
+	return setField(c, "secrets", values)
+}
+
+// addConnections sets the connections of c's message to the connections its connection refs
+// name, each with its kind, URL and opened auth; they exist only in the claim's answer (R25). A
+// connection that is gone, now of another kind (a git connection recreated under the name, say)
+// or does not open fails the dispatch with an issue that names it, and leaves c.Message nil, so
+// Claim moves on to the agent's next dispatch (R27, KTD5).
+func (d *Dispatcher) addConnections(ctx context.Context, tx pgx.Tx, c *store.Claimed) error {
+	if c.ConnectionRefs == nil {
+		return nil
+	}
+	found, err := store.DispatchConnections(ctx, tx, c.ID)
+	if err != nil {
+		return err
+	}
+	out := map[string]protocol.Connection{}
+	for _, name := range slices.Sorted(maps.Keys(c.ConnectionRefs)) {
+		kind := c.ConnectionRefs[name]
+		conn, ok := found[name]
+		ok = ok && !gitprovider.IsGit(conn.Kind) // a git connection's token reaches a job only through checkout
+		problem := fmt.Sprintf("no %s connection of that name exists in the project", kind)
+		var a gitprovider.Auth
+		if ok {
+			if a, err = gitprovider.OpenAuth(d.sealer, conn); err != nil {
+				ok, problem = false, "its auth cannot be read with this server's master key"
+			}
+		}
+		if !ok {
+			c.Message = nil
+			return store.FailClaimed(ctx, tx, c.ID, protocol.IssueConnectionMissing, fmt.Sprintf("connection '%s': %s", name, problem))
+		}
+		out[name] = protocol.Connection{Kind: conn.Kind, URL: conn.URL, Auth: protocol.ConnectionAuth(a)}
+	}
+	return setField(c, "connections", out)
+}
+
+// setField sets field of c's message to v.
+func setField(c *store.Claimed, field string, v any) error {
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal(c.Message, &m); err != nil {
 		return err
 	}
-	m["secrets"], _ = json.Marshal(values)
+	var err error
+	if m[field], err = json.Marshal(v); err != nil {
+		return err
+	}
 	c.Message, err = json.Marshal(m)
 	return err
 }

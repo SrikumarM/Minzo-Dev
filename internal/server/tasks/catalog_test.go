@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/batikair/pipelines/internal/pipeline/diag"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -117,8 +118,9 @@ func repoRoot(t *testing.T) string {
 	}
 }
 
-// TestExamples checks that every input a task step in examples/ sets is one its manifest knows.
-// Template expressions are skipped: only the compiler can expand them.
+// TestExamples checks every task step in examples/ against its manifest: its inputs, their values
+// and the inputs its conditions require (R28). Template expressions are skipped: only the
+// compiler can expand them.
 func TestExamples(t *testing.T) {
 	c := load(t)
 	root := filepath.Join(repoRoot(t), "examples")
@@ -142,7 +144,7 @@ func TestExamples(t *testing.T) {
 			t.Errorf("%s: %v", path, err)
 			return nil
 		}
-		steps += checkSteps(t, c, path, &doc)
+		steps += checkSteps(t, c, path, &doc, false)
 		return nil
 	})
 	if err != nil {
@@ -154,8 +156,8 @@ func TestExamples(t *testing.T) {
 }
 
 // checkSteps checks every mapping with a task scalar and an inputs mapping under n, and returns
-// how many it checked.
-func checkSteps(t *testing.T, c *Catalog, path string, n *yaml.Node) int {
+// how many it checked. In docs, a task that is not T1 is skipped.
+func checkSteps(t *testing.T, c *Catalog, path string, n *yaml.Node, docs bool) int {
 	steps := 0
 	if n.Kind == yaml.MappingNode {
 		var task, inputs *yaml.Node
@@ -171,20 +173,30 @@ func checkSteps(t *testing.T, c *Catalog, path string, n *yaml.Node) int {
 			!strings.Contains(task.Value, "${{") {
 			steps++
 			def, err := c.Resolve(task.Value)
-			if err != nil {
+			switch {
+			case err != nil && docs:
+				// The docs show tasks of every tier; only T1 tasks have inputs to check.
+			case err != nil:
 				t.Errorf("%s:%d: %v", path, task.Line, err)
-			} else {
-				for i := 0; i < len(inputs.Content); i += 2 {
-					k := inputs.Content[i]
-					if !strings.HasPrefix(k.Value, "${{") && input(def.Inputs, k.Value) == nil {
-						t.Errorf("%s:%d: task %s has no input '%s'", path, k.Line, task.Value, k.Value)
+			default:
+				// A ${{ }} value is only known once the template expands, like a $( macro.
+				var in []InputValue
+				for i := 0; i+1 < len(inputs.Content); i += 2 {
+					k, v := inputs.Content[i], inputs.Content[i+1]
+					if !strings.HasPrefix(k.Value, "${{") {
+						in = append(in, InputValue{Name: k.Value, Value: strings.ReplaceAll(v.Value, "${{", "$(")})
 					}
+				}
+				var l diag.List
+				def.CheckInputs(in, diag.Pos{}, nil, &l)
+				for _, d := range l.Items() {
+					t.Errorf("%s:%d: task %s: %s", path, task.Line, task.Value, d.Message)
 				}
 			}
 		}
 	}
 	for _, child := range n.Content {
-		steps += checkSteps(t, c, path, child)
+		steps += checkSteps(t, c, path, child, docs)
 	}
 	return steps
 }
@@ -246,4 +258,52 @@ func inputRows(page string) [][]string {
 		}
 	}
 	return rows
+}
+
+// TestDocsExamples checks the T1 task steps in the yaml blocks of docs/ the way TestExamples
+// checks examples/ (R28).
+func TestDocsExamples(t *testing.T) {
+	c := load(t)
+	steps := 0
+	err := filepath.WalkDir(filepath.Join(repoRoot(t), "docs"), func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || filepath.Ext(path) != ".md" {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for _, block := range yamlBlocks(string(data)) {
+			var doc yaml.Node
+			if yaml.Unmarshal([]byte(block), &doc) == nil {
+				steps += checkSteps(t, c, path, &doc, true)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if steps == 0 {
+		t.Error("found no task steps with inputs under docs/")
+	}
+}
+
+// yamlBlocks returns the fenced yaml code blocks of a markdown page.
+func yamlBlocks(page string) []string {
+	var blocks []string
+	var cur *strings.Builder
+	for line := range strings.Lines(page) {
+		fence := strings.TrimSpace(line)
+		switch {
+		case cur == nil && fence == "```yaml":
+			cur = &strings.Builder{}
+		case cur != nil && fence == "```":
+			blocks = append(blocks, cur.String())
+			cur = nil
+		case cur != nil:
+			cur.WriteString(line)
+		}
+	}
+	return blocks
 }

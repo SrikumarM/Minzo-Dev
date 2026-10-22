@@ -1,6 +1,7 @@
 # ComposeServices@1
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: implemented in milestone M12. The cloud registry inputs are compile errors until cloud
+> provider adapters exist (backlog).
 
 > Tier: T1. Implemented in v1.
 
@@ -14,7 +15,7 @@ multi-container applications described in compose files, or to run any other com
 | Item | Value |
 |---|---|
 | Platforms | Any agent with the docker CLI, the Compose v2 plugin and a reachable docker engine. The examples use Linux agents. |
-| Automatic demands | TBD |
+| Automatic demands | `docker`. The server adds it to every dispatch of a job with this step that any agent of its pool may claim, so the job goes only to agents that report the `docker` capability. A dispatch pinned to one deployment target gets no added demand: a target without docker fails at the step instead of waiting. |
 | Pool | Agent pools. Not available in `pool: server`. |
 
 The task uses Compose v2 by default. The older standalone compose binary is used only when
@@ -28,8 +29,8 @@ The task uses Compose v2 by default. The older standalone compose binary is used
 |---|---|---|---|---|---|---|
 | `containerregistrytype` | — | pickList | `Cloud Container Registry` | `Cloud Container Registry`, `Container Registry` | Yes | Kind of registry: the cloud provider's registry, through a cloud connection, or any registry, through a registry connection. |
 | `dockerRegistryEndpoint` | — | connection:registry | — | — | No. Shown when `containerregistrytype` = `Container Registry`. | Registry connection to log in with. Needed for actions that talk to a registry. |
-| `cloudConnection` | `cloudConnectionEndpoint` | connection:cloud | — | — | No. Shown when `containerregistrytype` = `Cloud Container Registry`. | Cloud connection for the account that holds the provider's registry. |
-| `cloudContainerRegistry` | — | string | — | — | No. Shown when `containerregistrytype` = `Cloud Container Registry`. | Provider registry to log in to. |
+| `cloudConnection` | `cloudConnectionEndpoint` | connection:cloud | — | — | No. Shown when `containerregistrytype` = `Cloud Container Registry`. | Cloud connection for the account that holds the provider's registry. Not supported until cloud provider adapters exist: setting it is a compile error. |
+| `cloudContainerRegistry` | — | string | — | — | No. Shown when `containerregistrytype` = `Cloud Container Registry`. | Provider registry to log in to. Not supported until cloud provider adapters exist: setting it is a compile error. |
 | `dockerComposeFile` | — | filePath | `**/docker-compose.yml` | — | Yes | Main compose file, as a path or glob. When the glob matches several files, the first match is used. |
 | `additionalDockerComposeFiles` | — | multiLine | — | — | No | More compose files layered on top of the main one, in order, one per line. Relative paths start from the main file's folder. A missing file is skipped unless `requireAdditionalDockerComposeFiles` is `true`. |
 | `dockerComposeFileArgs` | — | multiLine | — | — | No | Environment variables for the compose command, as `NAME=value`, one per line. |
@@ -64,39 +65,50 @@ The task uses Compose v2 by default. The older standalone compose binary is used
 
 | Output | Description |
 |---|---|
-| `DockerComposeOutput` | Path of the file that holds the compose command's output. Some actions give several paths, one per line: `Run a specific service` (run and down), `Push services` (one per image), `Build services` (the build and each tag), `Write service image digests` (one per image pulled). Read it as `$(<stepName>.DockerComposeOutput)`. |
+| `DockerComposeOutput` | Path of the file that holds the compose command's output, with secrets masked. The file is under `$(Agent.TempDirectory)`. `Build services` with extra tags gives two paths, one per line: the build, then the `docker tag` commands. Every other action gives one path. Read it as `$(<stepName>.DockerComposeOutput)`. |
 
 ## Behaviour
 
 1. The agent expands `$(var)` macros in the inputs.
-2. Find `dockerComposeFile`. When it is missing, the step is skipped with
-   `nopIfNoDockerComposeFile: true` and fails otherwise. Add each of
+2. Find `dockerComposeFile` under `$(System.DefaultWorkingDirectory)`; the first match in path
+   order is used. When nothing matches, the step succeeds and does nothing with
+   `nopIfNoDockerComposeFile: true`, and fails otherwise. Add each of
    `additionalDockerComposeFiles` after it.
-3. Log in to the registry with `docker login --password-stdin`:
-   - `Container Registry` uses `dockerRegistryEndpoint`, when it is set.
+3. Log in to the registry. Every command runs with `DOCKER_CONFIG` set to the job's own docker
+   config, as in [ContainerImage](ContainerImage.md#behaviour): no host login reaches the job,
+   and no `docker login` runs.
+   - `Container Registry` writes the login of `dockerRegistryEndpoint`, when it is set, into
+     that config. It stays for the later steps of the job.
    - `Cloud Container Registry` gets its login from the cloud connection's provider adapter.
-     Provider adapters are backlog. Until they exist, a step that sets `cloudConnection`
-     fails.
-4. Set the variables from `dockerComposeFileArgs` in the command's environment.
-5. Run `docker compose -p <projectName> -f <file> [-f <file> ...]` in
-   `currentWorkingDirectory`, against `dockerHostEndpoint` when it is set:
+     Provider adapters are backlog. Until they exist, setting `cloudConnection` or
+     `cloudContainerRegistry` is a compile error, and the task logs in to no registry.
+4. Set the variables from `dockerComposeFileArgs` in the command's process environment, not
+   through an env file. A line without `=` fails the task. With `dockerHostEndpoint`, set
+   `DOCKER_HOST` to the connection's URL.
+5. With a registry and `qualifyImageNames: true`, or with extra tags, run `config` first to
+   read the services. A built service image without a registry host gets the registry host
+   as a prefix, through one more compose file the task writes.
+6. Run `docker compose -f <file> [-f <file> ...] -p <projectName>` in
+   `currentWorkingDirectory`, with `--project-directory <baseResolveDirectory>` when that is
+   set. The project name is lower-cased and keeps only letters, digits, `_` and `-`.
 
    | `action` | Compose call |
    |---|---|
-   | `Build services` | `build`, then tags each image with `additionalImageTags`, the source tags and `latest` as chosen. |
-   | `Push services` | `push` for each image and tag. |
-   | `Run services` | `up`, building first when `buildImages: true`. Adds `-d` when `detached: true`, and `--abort-on-container-exit` when `detached: false` and `abortOnContainerExit: true`. |
-   | `Run a specific service` | `run` for `serviceName`, with the container name, ports, working folder, entry point and command given. Adds `-d` when `detached: true`. |
-   | `Lock services` | Writes `outputDockerComposeFile`, with each image tag replaced by its digest. |
-   | `Write service image digests` | Pulls each image and writes its digest to `imageDigestComposeFile`. |
-   | `Combine configuration` | Merges the files into `outputDockerComposeFile`. |
+   | `Build services` | `build`, then `docker tag` of each built image with `additionalImageTags`, the git tags of the commit and `latest` as chosen. |
+   | `Push services` | `push`, then `docker push` of each built image with each extra tag. |
+   | `Run services` | `up`, with `--build` when `buildImages: true`. Adds `-d` when `detached: true`, and `--abort-on-container-exit` when `detached: false` and `abortOnContainerExit: true`. |
+   | `Run a specific service` | `run -T` for `serviceName`, with the container name, ports, working folder and entry point given, then `containerCommand` after the service name. Adds `-d` when `detached: true`. No `down` follows: add a later step for that. |
+   | `Lock services` | `config --resolve-image-digests`, written to `outputDockerComposeFile`, with each image tag pinned to its digest. Needs access to the registry. |
+   | `Write service image digests` | `config --resolve-image-digests`, written to `imageDigestComposeFile`. |
+   | `Combine configuration` | `config`, written to `outputDockerComposeFile`. |
    | `Run a Docker Compose command` | Runs `dockerComposeCommand`. |
 
-   `arguments` is added to the actions that accept it. Its exact position on the command line
-   (before or after `serviceName`): TBD.
-6. Output lines go through the secret masker before they reach the log.
-7. A non-zero exit code fails the task.
-8. The task sets `DockerComposeOutput`.
+   `arguments` goes after the compose subcommand and its own options, and before `serviceName`
+   for `Run a specific service`. With `removeBuildOptions: true`, the written file is JSON,
+   which compose reads as YAML, without the services' `build` sections.
+7. Output lines go through the secret masker before they reach the log and the output file.
+8. A non-zero exit code fails the task, and no later command of the step runs.
+9. The task sets `DockerComposeOutput`.
 
 ## Examples
 

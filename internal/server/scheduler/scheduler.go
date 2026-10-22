@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/batikair/pipelines/internal/pipeline/plan"
+	"github.com/batikair/pipelines/internal/server/secrets"
 	"github.com/batikair/pipelines/internal/server/store"
 	"github.com/batikair/pipelines/internal/server/tasks"
 	"github.com/jackc/pgx/v5"
@@ -36,6 +37,8 @@ type Options struct {
 	Tasks *tasks.Catalog
 	// PublicURL is the server's public URL, for the links in job messages.
 	PublicURL string
+	// Sealer opens the auth of the generic connections pool: server HttpRequest@1 steps name.
+	Sealer *secrets.Sealer
 }
 
 // Scheduler reconciles runs on the leader. Use a new one for each leader term.
@@ -50,6 +53,9 @@ type Scheduler struct {
 	all   bool                 // the loop next sweeps every active run: the listener (re)connected
 	wake  chan struct{}
 
+	httpq    chan httpCall    // HttpRequest@1 attempts for the worker pool (httpworker.go)
+	inflight map[httpKey]bool // attempts handed to the pool and not yet done, this term
+
 	// fault, when set, is called in each reconcile after the run lock; tests fail reconciles with it.
 	fault func(run int64) error
 }
@@ -60,16 +66,19 @@ func New(db *pgxpool.Pool, log *slog.Logger, o Options) *Scheduler {
 		o.Tick = 2 * time.Second
 	}
 	return &Scheduler{db: db, log: log, o: o, plans: map[int64]*plan.Plan{}, woken: map[int64]bool{},
-		wake: make(chan struct{}, 1)}
+		wake: make(chan struct{}, 1), httpq: make(chan httpCall, httpWorkers), inflight: map[httpKey]bool{}}
 }
 
 // Run reconciles runs, one at a time, until ctx ends: each run a ci_run notification names, every
 // active run once the listener has (re)connected, and on each tick the runs store.TickRunIDs
-// returns.
+// returns. Its pool of HttpRequest@1 workers runs until ctx ends too.
 func (s *Scheduler) Run(ctx context.Context) {
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	wg.Go(func() { s.listen(ctx) })
+	for range httpWorkers {
+		wg.Go(func() { s.httpWorker(ctx) })
+	}
 	t := time.NewTicker(s.o.Tick)
 	defer t.Stop()
 	for {
