@@ -1,0 +1,231 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package cli
+
+import (
+	"bytes"
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/pem"
+	"errors"
+	"io"
+	"log/slog"
+	"math/big"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/batikair/pipelines/internal/server/auth"
+	"github.com/batikair/pipelines/internal/server/store"
+	"github.com/batikair/pipelines/internal/server/store/storetest"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+var ctx = context.Background()
+
+// The settings only serve needs. masterKey is the bytes 0 to 31 in base64.
+const (
+	publicURL = "https://ci.example.internal"
+	masterKey = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+)
+
+func getenv(kv map[string]string) func(string) string {
+	return func(k string) string { return kv[k] }
+}
+
+func run(t *testing.T, env map[string]string, args ...string) (code int, stdout, stderr string) {
+	t.Helper()
+	var out, errb bytes.Buffer
+	code = Run(args, &out, &errb, getenv(env))
+	return code, out.String(), errb.String()
+}
+
+func TestUsageAndVersion(t *testing.T) {
+	if code, out, _ := run(t, nil, "version"); code != 0 || out != "ci-server dev\n" {
+		t.Fatalf("version: %d %q", code, out)
+	}
+	for _, args := range [][]string{nil, {"nope"}, {"version", "x"}, {"bootstrap-admin"}, {"bootstrap-admin", "--username", "bad name"}} {
+		if code, _, errs := run(t, nil, args...); code != 2 || errs == "" {
+			t.Errorf("%v: code %d, stderr %q", args, code, errs)
+		}
+	}
+}
+
+func TestConfigErrorStopsBeforeConnecting(t *testing.T) {
+	start := time.Now()
+	code, _, errs := run(t, map[string]string{"CI_DATABASE_URL": "postgres://ci:pw@192.0.2.1:5432/ci", "CI_TLS_CERT": "/x.crt"}, "serve")
+	if code != 1 || !strings.Contains(errs, "CI_TLS") || !strings.Contains(errs, "CI_PUBLIC_URL is required") ||
+		!strings.Contains(errs, "CI_MASTER_KEY is required") || time.Since(start) > 5*time.Second {
+		t.Fatalf("code %d after %v, stderr %q", code, time.Since(start), errs)
+	}
+}
+
+// TestBootstrap covers the command half of AE3.
+func TestBootstrap(t *testing.T) {
+	env := map[string]string{"CI_DATABASE_URL": storetest.Database(t, false)}
+	code, out, errs := run(t, env, "bootstrap-admin", "--username", "admin")
+	if code != 0 {
+		t.Fatalf("code %d, stderr %q", code, errs)
+	}
+	otp := strings.TrimSpace(out)
+	pool := connect(t, env["CI_DATABASE_URL"])
+	u, err := store.UserByName(ctx, pool, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := auth.CheckPassword(ctx, u.PasswordHash, otp); !ok || !u.MustChangePassword || len(u.Roles) != 1 || u.Roles[0].Role != "admin" {
+		t.Fatalf("admin %+v, password ok %v", u, ok)
+	}
+	code, out, errs = run(t, env, "bootstrap-admin", "--username", "second")
+	if code != 1 || out != "" || !strings.Contains(errs, "--force") {
+		t.Fatalf("second run: code %d, stdout %q, stderr %q", code, out, errs)
+	}
+	if code, out, _ := run(t, env, "migrate"); code != 0 || out != "no pending migrations\n" {
+		t.Fatalf("migrate: %d %q", code, out)
+	}
+}
+
+func connect(t *testing.T, url string) *pgxpool.Pool {
+	t.Helper()
+	pool, err := pgxpool.New(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
+}
+
+func TestBootstrapExistingUser(t *testing.T) {
+	pool := storetest.New(t)
+	store.CreateProject(ctx, pool, "platform")
+	u, _ := store.CreateUser(ctx, pool, "dev.tan", "", "", "old", false)
+	pool.Exec(ctx, `INSERT INTO user_roles (user_id, role_id, project_id) VALUES
+		($1, 'developer', NULL), ($1, 'release_manager', (SELECT id FROM projects WHERE name = 'platform'))`, u.ID)
+	store.CreateSession(ctx, pool, u.ID, []byte("s"))
+	store.CreateToken(ctx, pool, u.ID, "t", []byte("t"), 90)
+	store.InTx(ctx, pool, func(tx pgx.Tx) error { return store.SetDisabled(ctx, tx, u.ID, true) })
+	store.CreateSession(ctx, pool, u.ID, []byte("s2"))
+
+	if _, err := bootstrap(ctx, pool, "DEV.TAN", false); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := store.UserByID(ctx, pool, u.ID)
+	want := []store.Assignment{{Role: "admin"}, {Role: "release_manager", Project: "platform"}}
+	if got.Disabled || !got.MustChangePassword || len(got.Roles) != 2 || got.Roles[0] != want[0] || got.Roles[1] != want[1] {
+		t.Fatalf("user %+v", got)
+	}
+	var creds int
+	pool.QueryRow(ctx, "SELECT (SELECT count(*) FROM sessions) + (SELECT count(*) FROM api_tokens)").Scan(&creds)
+	if creds != 0 {
+		t.Fatalf("%d credentials survived", creds)
+	}
+}
+
+func TestBootstrapConcurrent(t *testing.T) {
+	pool := storetest.New(t)
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	for i := range 2 {
+		wg.Go(func() { _, errs[i] = bootstrap(ctx, pool, []string{"a", "b"}[i], false) })
+	}
+	wg.Wait()
+	if n, _ := store.CountEnabledGlobalAdmins(ctx, pool); n != 1 || (errs[0] == nil) == (errs[1] == nil) {
+		t.Fatalf("%d admins, errors %v", n, errs)
+	}
+	for _, err := range errs {
+		if err != nil && !errors.Is(err, errAdminExists) {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestBootstrapForce(t *testing.T) {
+	pool := storetest.New(t)
+	first, err := bootstrap(ctx, pool, "admin", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ := store.UserByName(ctx, pool, "admin")
+	store.CreateSession(ctx, pool, u.ID, []byte("s"))
+	store.CreateToken(ctx, pool, u.ID, "t", []byte("t"), 90)
+	second, err := bootstrap(ctx, pool, "admin", true)
+	if err != nil || second == first {
+		t.Fatalf("forced bootstrap: %v", err)
+	}
+	u, _ = store.UserByName(ctx, pool, "admin")
+	if ok, _ := auth.CheckPassword(ctx, u.PasswordHash, second); !ok {
+		t.Fatal("the new one-time password does not match")
+	}
+	var creds int
+	pool.QueryRow(ctx, "SELECT (SELECT count(*) FROM sessions) + (SELECT count(*) FROM api_tokens)").Scan(&creds)
+	es, _ := store.ListAudit(ctx, pool, store.AuditFilter{Action: "auth.bootstrap_admin", Limit: 10})
+	if creds != 0 || len(es) != 2 || es[0].Data["forced"] != true || es[1].Data["forced"] != false {
+		t.Fatalf("credentials %d, audit %+v", creds, es)
+	}
+}
+
+func TestServe(t *testing.T) {
+	env := map[string]string{"CI_DATABASE_URL": storetest.Database(t, false), "CI_LISTEN": "127.0.0.1:0",
+		"CI_PUBLIC_URL": publicURL, "CI_MASTER_KEY": masterKey}
+	serveAndGet(t, env, "http", http.DefaultClient)
+}
+
+func TestServeTLS(t *testing.T) {
+	dir := t.TempDir()
+	cert, key := filepath.Join(dir, "server.crt"), filepath.Join(dir, "server.key")
+	selfSigned(t, cert, key)
+	env := map[string]string{"CI_DATABASE_URL": storetest.Database(t, true), "CI_LISTEN": "127.0.0.1:0",
+		"CI_TLS_CERT": cert, "CI_TLS_KEY": key, "CI_PUBLIC_URL": publicURL, "CI_MASTER_KEY": masterKey}
+	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
+	serveAndGet(t, env, "https", client)
+}
+
+// serveAndGet starts serve, checks GET /api/me answers 401, and stops it.
+func serveAndGet(t *testing.T, env map[string]string, scheme string, client *http.Client) {
+	t.Helper()
+	sctx, stop := context.WithCancel(ctx)
+	addr := make(chan string, 1)
+	done := make(chan error, 1)
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	go func() { done <- serve(sctx, getenv(env), log, func(a string) { addr <- a }) }()
+	select {
+	case a := <-addr:
+		resp, err := client.Get(scheme + "://" + a + "/api/me")
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusUnauthorized {
+			t.Errorf("GET /api/me: %d, want 401", resp.StatusCode)
+		}
+	case err := <-done:
+		t.Fatalf("serve stopped: %v", err)
+	}
+	stop()
+	if err := <-done; err != nil {
+		t.Fatalf("serve returned %v", err)
+	}
+}
+
+func selfSigned(t *testing.T, certPath, keyPath string) {
+	t.Helper()
+	k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
+		DNSNames: []string{"localhost"}}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &k.PublicKey, k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kb, _ := x509.MarshalPKCS8PrivateKey(k)
+	os.WriteFile(certPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o600)
+	os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: kb}), 0o600)
+}

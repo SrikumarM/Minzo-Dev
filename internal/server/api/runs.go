@@ -1,0 +1,281 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/batikair/pipelines/internal/server/gitprovider"
+	"github.com/batikair/pipelines/internal/server/rbac"
+	"github.com/batikair/pipelines/internal/server/runs"
+	"github.com/batikair/pipelines/internal/server/store"
+	"github.com/jackc/pgx/v5"
+)
+
+// runJSON is a run as a queue answers it.
+type runJSON struct {
+	ID              int64   `json:"id"`
+	PipelineID      int64   `json:"pipelineId"`
+	Number          int64   `json:"number"`
+	BuildNumber     string  `json:"buildNumber"`
+	Name            string  `json:"name"`
+	Status          string  `json:"status"`
+	Result          *string `json:"result"`
+	Reason          string  `json:"reason"`
+	SourceBranch    string  `json:"sourceBranch"`
+	SourceSHA       string  `json:"sourceSha"`
+	IsRedeploy      bool    `json:"isRedeploy"`
+	RedeployOfRunID *int64  `json:"redeployOfRunId"`
+	RequestedBy     string  `json:"requestedBy"`
+	CreatedAt       string  `json:"createdAt"`
+	// WaitingReason is fork or manual while all the run waits for is a person (KTD4).
+	WaitingReason   string `json:"waitingReason,omitempty"`
+	CancelRequested bool   `json:"cancelRequested"`
+}
+
+// runDetailJSON is a run as GET /api/runs/{id} returns it. Queue-time variables are never
+// returned (KTD13).
+type runDetailJSON struct {
+	runJSON
+	Resources   json.RawMessage `json:"resources"`
+	Parameters  json.RawMessage `json:"parameters"`
+	PullRequest json.RawMessage `json:"pullRequest"`
+	Plan        json.RawMessage `json:"plan"`
+	Diagnostics json.RawMessage `json:"diagnostics"`
+	StartedAt   *string         `json:"startedAt"`
+	FinishedAt  *string         `json:"finishedAt"`
+	GitStatus   []gitStatusJSON `json:"gitStatus"`
+}
+
+// gitStatusJSON is one status the run reports to the git host (docs/git-hosts.md section 5.4).
+type gitStatusJSON struct {
+	Target      string `json:"target"`                // commit or pullRequest
+	PullRequest int    `json:"pullRequest,omitempty"` // the pull request of a pullRequest target
+	SHA         string `json:"sha"`
+	Name        string `json:"name"`
+	State       string `json:"state"`
+	Description string `json:"description"`
+	Delivery    string `json:"delivery"` // pending, delivered or failed (the server stopped retrying)
+	// LastError is why a post of the undelivered state failed; nil: none did.
+	LastError *string `json:"lastError"`
+}
+
+func toRun(r store.Run) runJSON {
+	return runJSON{ID: r.ID, PipelineID: r.PipelineID, Number: r.Number, BuildNumber: r.BuildNumber, Name: r.Name,
+		Status: r.Status, Result: r.Result, Reason: r.Reason, SourceBranch: r.SourceBranch, SourceSHA: r.SourceSHA,
+		RequestedBy: r.RequestedFor, CreatedAt: ts(r.CreatedAt), WaitingReason: r.WaitingReason,
+		CancelRequested: r.CancelRequestedAt != nil}
+}
+
+func toGitStatus(o store.StatusRow) gitStatusJSON {
+	g := gitStatusJSON{Target: "commit", PullRequest: o.PullNumber, SHA: o.SHA, Name: "ci/" + o.StatusName, State: o.State,
+		Description: o.Description, Delivery: "delivered"}
+	if o.PullNumber != 0 {
+		g.Target = "pullRequest"
+	}
+	if o.DeliveredVersion < o.StateVersion {
+		g.Delivery = "pending"
+		if o.StoppedAt != nil {
+			g.Delivery = "failed"
+		}
+		// A new state clears first_failed_at and stopped_at but keeps last_error, which then
+		// belongs to an older state.
+		if o.StoppedAt != nil || o.FirstFailedAt != nil {
+			g.LastError = &o.LastError
+		}
+	}
+	return g
+}
+
+// queueRun compiles a pipeline at the head of a branch and queues a Manual run (R29). The git
+// work runs before the transaction; runs.Create writes the run.queue audit row.
+func (s *Server) queueRun(c *call) error {
+	var b struct {
+		Branch     string
+		Parameters map[string]json.RawMessage
+		Variables  map[string]string
+	}
+	if err := decode(c, &b); err != nil {
+		return err
+	}
+	id, err := pathID(c, "id")
+	if err != nil {
+		return notFound("pipeline")
+	}
+	p, err := store.PipelineByID(c.ctx(), s.pool, id)
+	if errors.Is(err, store.ErrNotFound) || err == nil && p.Project != c.r.PathValue("p") {
+		return notFound("pipeline")
+	}
+	if err != nil {
+		return err
+	}
+	// AS4: only branches; a tag or a SHA is refused.
+	full := b.Branch
+	if !strings.HasPrefix(full, "refs/") {
+		full = "refs/heads/" + full
+	}
+	if b.Branch != "" && (gitprovider.ValidSHA(b.Branch) || !strings.HasPrefix(full, "refs/heads/") || gitprovider.CheckRef(full) != nil) {
+		return unprocessable(nil, "branch must be a branch name such as main or refs/heads/main; tags and commits cannot be queued")
+	}
+	// AS5: a string is its text; any other JSON value is its JSON.
+	params := map[string]string{}
+	for k, raw := range b.Parameters {
+		var v string
+		if json.Unmarshal(raw, &v) != nil {
+			v = string(raw)
+		}
+		params[k] = v
+	}
+	prep, err := s.opts.Runs.Prepare(c.ctx(), runs.Request{Pipeline: p, Reason: "Manual", Branch: b.Branch, User: &c.p.User,
+		Parameters: params, Variables: b.Variables})
+	if errors.Is(err, runs.ErrHost) {
+		return badGateway("%v", err)
+	}
+	if err != nil {
+		return err
+	}
+	if prep.Plan == nil {
+		return unprocessable(prep.Diagnostics, "pipeline did not compile")
+	}
+	var run store.Run
+	if err := s.tx(c, func(tx pgx.Tx) (err error) { run, err = runs.Create(c.ctx(), tx, prep); return err }); err != nil {
+		return err
+	}
+	writeJSON(c.w, http.StatusCreated, toRun(run))
+	return nil
+}
+
+// pathRun returns the run of the path to a caller with perm in its project; a caller who cannot
+// read the project gets 404.
+func (s *Server) pathRun(c *call, perm rbac.Permission) (store.Run, error) {
+	id, err := pathID(c, "id")
+	if err != nil {
+		return store.Run{}, notFound("run")
+	}
+	r, err := store.RunByID(c.ctx(), s.pool, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return r, notFound("run")
+	}
+	if err != nil {
+		return r, err
+	}
+	return r, inProject(c, perm, r.Project, "run")
+}
+
+// run returns a run with its pinned resources, parameters, plan and git statuses to readers of its
+// project (R31, R35).
+func (s *Server) run(c *call) error {
+	r, err := s.pathRun(c, rbac.Read)
+	if err != nil {
+		return err
+	}
+	rows, err := store.StatusesOfRun(c.ctx(), s.pool, r.ID)
+	if err != nil {
+		return err
+	}
+	gs := make([]gitStatusJSON, len(rows))
+	for i, o := range rows {
+		gs[i] = toGitStatus(o)
+	}
+	writeJSON(c.w, http.StatusOK, runDetailJSON{runJSON: toRun(r), Resources: r.Resources, Parameters: r.Parameters,
+		PullRequest: r.PullRequest, Plan: r.Plan, Diagnostics: r.Diagnostics, StartedAt: optTS(r.StartedAt),
+		FinishedAt: optTS(r.FinishedAt), GitStatus: gs})
+	return nil
+}
+
+// changeRun runs fn in one transaction on the path's run, locked FOR UPDATE before fn checks its
+// state (KTD19), for a caller with perm in its project, and returns the run as fn left it.
+func (s *Server) changeRun(c *call, perm rbac.Permission, fn func(tx pgx.Tx, r store.Run) error) (store.Run, error) {
+	r, err := s.pathRun(c, perm)
+	if err != nil {
+		return r, err
+	}
+	err = s.tx(c, func(tx pgx.Tx) error {
+		if r, err = store.LockRun(c.ctx(), tx, r.ID); err != nil {
+			return err
+		}
+		if err = fn(tx, r); err != nil {
+			return err
+		}
+		r, err = store.RunByID(c.ctx(), tx, r.ID)
+		return err
+	})
+	if errors.Is(err, store.ErrNotFound) {
+		return r, notFound("run")
+	}
+	return r, err
+}
+
+// runAudit is the data of a run's audit rows.
+func runAudit(r store.Run) map[string]any {
+	return map[string]any{"project": r.Project, "pipeline": r.Pipeline, "number": r.Number}
+}
+
+// cancelRun asks a run to cancel (R25, KTD14); the scheduler carries the request out. A run asked
+// already answers the same and writes nothing.
+func (s *Server) cancelRun(c *call) error {
+	r, err := s.changeRun(c, rbac.RunsCancel, func(tx pgx.Tx, r store.Run) error {
+		if r.Status == "completed" {
+			return conflictErr("run %d is completed", r.ID)
+		}
+		changed, err := store.RequestRunCancel(c.ctx(), tx, r.ID, &c.p.User.ID)
+		if err != nil || !changed {
+			return err
+		}
+		return c.audit(tx, "run.cancel", "run", itoa(r.ID), runAudit(r))
+	})
+	if err != nil {
+		return err
+	}
+	writeJSON(c.w, http.StatusAccepted, toRun(r))
+	return nil
+}
+
+// authorizeRun lets a queued fork pull request run start (R26).
+func (s *Server) authorizeRun(c *call) error {
+	r, err := s.changeRun(c, rbac.RunsQueue, func(tx pgx.Tx, r store.Run) error {
+		if r.Status != "queued" || !r.IsFork() || r.AuthorizedAt != nil ||
+			r.CancelRequestedAt != nil {
+			return conflictErr("run %d is not a fork pull request run waiting for authorization", r.ID)
+		}
+		if err := store.AuthorizeRun(c.ctx(), tx, r.ID, c.p.User.ID); err != nil {
+			return err
+		}
+		return c.audit(tx, "run.authorize", "run", itoa(r.ID), runAudit(r))
+	})
+	if err != nil {
+		return err
+	}
+	writeJSON(c.w, http.StatusOK, toRun(r))
+	return nil
+}
+
+// startStage starts a waiting manual stage of a run (R3).
+func (s *Server) startStage(c *call) error {
+	name := c.r.PathValue("name")
+	r, err := s.changeRun(c, rbac.RunsQueue, func(tx pgx.Tx, r store.Run) error {
+		if r.Status == "completed" || r.CancelRequestedAt != nil {
+			return conflictErr("run %d is completed or asked to cancel; its stages cannot start", r.ID)
+		}
+		_, err := store.StartManualStage(c.ctx(), tx, r.ID, name, c.p.User.ID)
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			return notFound("stage")
+		case errors.Is(err, store.ErrConflict):
+			return conflictErr("stage %s is not waiting to be started", name)
+		case err != nil:
+			return err
+		}
+		data := runAudit(r)
+		data["stage"] = name
+		return c.audit(tx, "run.stage.start", "run", itoa(r.ID), data)
+	})
+	if err != nil {
+		return err
+	}
+	writeJSON(c.w, http.StatusAccepted, toRun(r))
+	return nil
+}

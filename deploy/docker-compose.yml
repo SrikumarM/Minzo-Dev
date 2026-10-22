@@ -2,8 +2,10 @@
 #
 # Local server stack: PostgreSQL 16, S3-compatible object storage and ci-server.
 #   docker compose -f deploy/docker-compose.yml up -d
-# Settings are described in docs/configuration.md. The server image and its TLS setup arrive
-# with milestone M4; until then this file only describes the stack.
+# Settings are described in docs/configuration.md. Put the server's certificate and key in
+# deploy/tls/server.crt and deploy/tls/server.key first (the directory is gitignored), then
+# create the first admin:
+#   docker compose -f deploy/docker-compose.yml run --rm server bootstrap-admin --username admin
 
 services:
   postgres:
@@ -48,6 +50,7 @@ services:
       CI_S3_BUCKET: ci-artifacts
       CI_S3_REGION: us-east-1
     volumes:
+      - ./tls:/etc/ci/tls:ro
       - git-cache:/var/lib/ci/git
 
 volumes:

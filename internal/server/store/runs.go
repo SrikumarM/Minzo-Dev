@@ -1,0 +1,269 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// NewRun is a run to create. The JSON fields are stored as JSON; nil stores {} for Resources,
+// Parameters and Variables, [] for Diagnostics, and NULL for Plan and PullRequest.
+type NewRun struct {
+	PipelineID        int64
+	BuildNumber       string
+	Name              string
+	Result            string // "": queued; otherwise completed with this result, for a run that could not compile
+	Reason            string // Build.Reason
+	SourceBranch      string
+	SourceSHA         string
+	Resources         any // the pinned repositories and pipeline runs
+	Parameters        any
+	Variables         any // queue-time variables
+	Plan              any
+	Diagnostics       any
+	PullRequest       any   // its number field is the pull request number UnfinishedPullRuns reads
+	AutoCancel        bool  // pr.autoCancel: a newer run, a close or a merge of the pull request cancels this run
+	TriggerEventID    int64 // 0: none
+	RequestedByUserID int64 // 0: none
+	RequestedFor      string
+}
+
+// Run is a run row.
+type Run struct {
+	ID                 int64
+	PipelineID         int64
+	Project            string
+	Pipeline           string
+	Number             int64
+	BuildNumber        string
+	Name               string
+	Status             string // queued, running or completed
+	Result             *string
+	Reason             string
+	SourceBranch       string
+	SourceSHA          string
+	Resources          json.RawMessage
+	Parameters         json.RawMessage
+	Variables          json.RawMessage
+	Plan               json.RawMessage // nil for a run that could not compile
+	Diagnostics        json.RawMessage
+	PullRequest        json.RawMessage // nil unless a pull request run
+	TriggerEventID     *int64
+	RequestedByUserID  *int64
+	RequestedFor       string
+	CreatedAt          time.Time
+	StartedAt          *time.Time
+	FinishedAt         *time.Time
+	CancelRequestedAt  *time.Time
+	CanceledByUserID   *int64 // nil for an auto-cancel
+	AuthorizedAt       *time.Time
+	AuthorizedByUserID *int64
+	AutoCancel         bool
+	ReconcileFailures  int    // reconciles that failed in a row
+	WaitingReason      string // "": none; fork or manual: all the run waits for is a person
+	StatusStale        bool   // its git status must be recomputed
+}
+
+// IsFork reports whether r is a pull request run from a fork.
+func (r Run) IsFork() bool {
+	var p struct {
+		IsFork bool `json:"isFork"`
+	}
+	return r.PullRequest != nil && json.Unmarshal(r.PullRequest, &p) == nil && p.IsFork
+}
+
+const runCols = `r.id, r.pipeline_id, pj.name, p.name, r.number, r.build_number, r.name, r.status, r.result, r.reason,
+	r.source_branch, r.source_sha, r.resources, r.parameters, r.variables, r.plan, r.diagnostics, r.pull_request,
+	r.trigger_event_id, r.requested_by_user_id, r.requested_for, r.created_at, r.started_at, r.finished_at,
+	r.cancel_requested_at, r.canceled_by_user_id, r.authorized_at, r.authorized_by_user_id, r.auto_cancel,
+	r.reconcile_failures, coalesce(r.waiting_reason, ''), r.status_stale
+	FROM runs r JOIN pipelines p ON p.id = r.pipeline_id JOIN projects pj ON pj.id = p.project_id`
+
+func scanRun(row pgx.Row) (Run, error) {
+	var r Run
+	err := row.Scan(&r.ID, &r.PipelineID, &r.Project, &r.Pipeline, &r.Number, &r.BuildNumber, &r.Name, &r.Status,
+		&r.Result, &r.Reason, &r.SourceBranch, &r.SourceSHA, &r.Resources, &r.Parameters, &r.Variables, &r.Plan,
+		&r.Diagnostics, &r.PullRequest, &r.TriggerEventID, &r.RequestedByUserID, &r.RequestedFor, &r.CreatedAt,
+		&r.StartedAt, &r.FinishedAt, &r.CancelRequestedAt, &r.CanceledByUserID, &r.AuthorizedAt, &r.AuthorizedByUserID,
+		&r.AutoCancel, &r.ReconcileFailures, &r.WaitingReason, &r.StatusStale)
+	return r, err
+}
+
+// NextRev counts one more run of pipeline id whose build number, without its Rev token, is name,
+// and returns the count for $(Rev). Take LockPipeline first: every run creation locks the pipeline
+// before this counter, so two creations cannot wait on each other.
+func NextRev(ctx context.Context, tx pgx.Tx, id int64, name string) (int64, error) {
+	var n int64
+	err := tx.QueryRow(ctx, `INSERT INTO run_name_counters (pipeline_id, name, counter) VALUES ($1, $2, 1)
+		ON CONFLICT (pipeline_id, name) DO UPDATE SET counter = run_name_counters.counter + 1 RETURNING counter`,
+		id, name).Scan(&n)
+	return n, err
+}
+
+// CreateRun numbers r with its pipeline's next number, under the pipeline's row lock, and inserts
+// it. ErrNotFound: no such pipeline. ErrConflict: r's trigger event already made a run of the
+// pipeline on that branch; the transaction is then aborted.
+func CreateRun(ctx context.Context, tx pgx.Tx, r NewRun) (Run, error) {
+	var id int64
+	err := tx.QueryRow(ctx, `WITH n AS (UPDATE pipelines SET run_counter = run_counter + 1 WHERE id = $1 RETURNING run_counter)
+		INSERT INTO runs (pipeline_id, number, build_number, name, status, result, finished_at, reason, source_branch,
+			source_sha, resources, parameters, variables, plan, diagnostics, pull_request, trigger_event_id,
+			requested_by_user_id, requested_for, auto_cancel)
+		SELECT $1, n.run_counter, $2, $3, CASE WHEN $4 = '' THEN 'queued' ELSE 'completed' END, nullif($4, ''),
+			CASE WHEN $4 <> '' THEN now() END, $5, $6, $7, coalesce($8::jsonb, '{}'), coalesce($9::jsonb, '{}'),
+			coalesce($10::jsonb, '{}'), $11::jsonb, coalesce($12::jsonb, '[]'), $13::jsonb, nullif($14::bigint, 0),
+			nullif($15::bigint, 0), $16, $17
+		FROM n RETURNING id`,
+		r.PipelineID, r.BuildNumber, r.Name, r.Result, r.Reason, r.SourceBranch, r.SourceSHA, r.Resources, r.Parameters,
+		r.Variables, r.Plan, r.Diagnostics, r.PullRequest, r.TriggerEventID, r.RequestedByUserID, r.RequestedFor,
+		r.AutoCancel).Scan(&id)
+	if err = conflict(one(err)); err != nil {
+		return Run{}, err
+	}
+	return RunByID(ctx, tx, id)
+}
+
+// RunByID returns run id.
+func RunByID(ctx context.Context, db DB, id int64) (Run, error) {
+	r, err := scanRun(db.QueryRow(ctx, "SELECT "+runCols+" WHERE r.id = $1", id))
+	return r, one(err)
+}
+
+// LockRun returns run id and locks its row until tx ends. The reconcile and every API write that
+// changes a run take this lock first, so they see each other's changes.
+func LockRun(ctx context.Context, tx pgx.Tx, id int64) (Run, error) {
+	r, err := scanRun(tx.QueryRow(ctx, "SELECT "+runCols+" WHERE r.id = $1 FOR UPDATE OF r", id))
+	return r, one(err)
+}
+
+// StartRun marks queued run id running from now and clears its waiting reason. ErrNotFound: no
+// queued run id.
+func StartRun(ctx context.Context, db DB, id int64) error {
+	return affected(db.Exec(ctx, `UPDATE runs SET status = 'running', started_at = now(), waiting_reason = NULL
+		WHERE id = $1 AND status = 'queued'`, id))
+}
+
+// FinishRun completes unfinished run id with result and clears its waiting reason. The caller then
+// queues its run_finished event (runs.Finished) in the same transaction. ErrNotFound: no unfinished
+// run id.
+func FinishRun(ctx context.Context, db DB, id int64, result string) error {
+	return affected(db.Exec(ctx, `UPDATE runs SET status = 'completed', result = $2, finished_at = now(),
+		waiting_reason = NULL WHERE id = $1 AND status <> 'completed'`, id, result))
+}
+
+// AddRunDiagnostic appends an error diagnostic without a position to run id, for a failure the
+// server found after compiling (a Plan it cannot read, an internal scheduler error).
+func AddRunDiagnostic(ctx context.Context, db DB, id int64, msg string) error {
+	return affected(db.Exec(ctx, `UPDATE runs SET diagnostics = diagnostics || jsonb_build_array(jsonb_build_object(
+		'severity', 'error', 'file', '', 'line', 0, 'col', 0, 'message', $2::text)) WHERE id = $1`, id, msg))
+}
+
+// RequestRunCancel records a cancel request of unfinished run id by user (nil: an auto-cancel), and
+// reports whether it did: a run already asked to cancel, or completed, changes nothing. The write
+// wakes the scheduler.
+func RequestRunCancel(ctx context.Context, db DB, id int64, user *int64) (bool, error) {
+	tag, err := db.Exec(ctx, `UPDATE runs SET cancel_requested_at = now(), canceled_by_user_id = $2
+		WHERE id = $1 AND cancel_requested_at IS NULL AND status <> 'completed'`, id, user)
+	return tag.RowsAffected() == 1, err
+}
+
+// AuthorizeRun records that user authorized run id, a fork run. The write wakes the scheduler.
+// ErrNotFound: no run id that is not authorized yet.
+func AuthorizeRun(ctx context.Context, db DB, id, user int64) error {
+	return affected(db.Exec(ctx, `UPDATE runs SET authorized_at = now(), authorized_by_user_id = $2
+		WHERE id = $1 AND authorized_at IS NULL`, id, user))
+}
+
+// SetRunWaiting sets the waiting reason of run id: fork, manual, or "" for none. An unchanged
+// reason is not written.
+func SetRunWaiting(ctx context.Context, db DB, id int64, reason string) error {
+	_, err := db.Exec(ctx, `UPDATE runs SET waiting_reason = nullif($2, '')
+		WHERE id = $1 AND waiting_reason IS DISTINCT FROM nullif($2, '')`, id, reason)
+	return err
+}
+
+// SetStatusStale marks run id's git status as needing a recompute, or as recomputed. An unchanged
+// mark is not written.
+func SetStatusStale(ctx context.Context, db DB, id int64, stale bool) error {
+	_, err := db.Exec(ctx, "UPDATE runs SET status_stale = $2 WHERE id = $1 AND status_stale <> $2", id, stale)
+	return err
+}
+
+// CountReconcileFailure counts one more failed reconcile of run id and returns the count. Run it
+// outside the failed transaction.
+func CountReconcileFailure(ctx context.Context, db DB, id int64) (int, error) {
+	var n int
+	err := db.QueryRow(ctx, `UPDATE runs SET reconcile_failures = reconcile_failures + 1 WHERE id = $1
+		RETURNING reconcile_failures`, id).Scan(&n)
+	return n, one(err)
+}
+
+// ResetReconcileFailures sets the failed reconcile count of run id back to 0 when it is not.
+func ResetReconcileFailures(ctx context.Context, db DB, id int64) error {
+	_, err := db.Exec(ctx, "UPDATE runs SET reconcile_failures = 0 WHERE id = $1 AND reconcile_failures <> 0", id)
+	return err
+}
+
+// TickRunIDs returns, in id order, the runs the scheduler's tick reconciles: every unfinished run
+// that does not wait for a person, and every run whose git status is stale, finished or not.
+// shortcut: every active run is swept, not only those with a due timer, switch to a due-timer
+// sweep when one tick nears 2 s (TD-47).
+func TickRunIDs(ctx context.Context, db DB) ([]int64, error) {
+	return runIDs(db.Query(ctx, `SELECT id FROM runs WHERE (status <> 'completed' AND waiting_reason IS NULL)
+		OR status_stale ORDER BY id`))
+}
+
+// ActiveRunIDs returns, in id order, every unfinished run, those waiting for a person included,
+// and every run whose git status is stale: the sweep at a leader's start and after a reconnect.
+func ActiveRunIDs(ctx context.Context, db DB) ([]int64, error) {
+	return runIDs(db.Query(ctx, "SELECT id FROM runs WHERE status <> 'completed' OR status_stale ORDER BY id"))
+}
+
+func runIDs(rows pgx.Rows, err error) ([]int64, error) {
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[int64])
+}
+
+// UnfinishedPullRuns locks and returns, in id order, the unfinished runs of pipeline for pull
+// request number pull, with an id below before (0: all), for an auto-cancel.
+func UnfinishedPullRuns(ctx context.Context, tx pgx.Tx, pipeline int64, pull int, before int64) ([]Run, error) {
+	rows, err := tx.Query(ctx, "SELECT "+runCols+` WHERE r.pipeline_id = $1 AND (r.pull_request ->> 'number')::integer = $2
+		AND r.status <> 'completed' AND ($3::bigint = 0 OR r.id < $3) ORDER BY r.id FOR UPDATE OF r`, pipeline, pull, before)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Run, error) { return scanRun(row) })
+}
+
+// HasUnfinishedCIRun reports whether pipeline id has an unfinished IndividualCI or BatchedCI run on
+// branch, which makes a batched push wait. A run whose only unfinished work is a manual stage
+// counts as finished (AS1).
+func HasUnfinishedCIRun(ctx context.Context, db DB, id int64, branch string) (bool, error) {
+	var ok bool
+	err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM runs WHERE pipeline_id = $1 AND source_branch = $2
+		AND status <> 'completed' AND waiting_reason IS DISTINCT FROM 'manual' AND reason IN ('IndividualCI', 'BatchedCI'))`,
+		id, branch).Scan(&ok)
+	return ok, err
+}
+
+// HasRunAt reports whether pipeline id has a run of sha on branch.
+func HasRunAt(ctx context.Context, db DB, id int64, branch, sha string) (bool, error) {
+	var ok bool
+	err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM runs WHERE pipeline_id = $1 AND source_branch = $2
+		AND source_sha = $3)`, id, branch, sha).Scan(&ok)
+	return ok, err
+}
+
+// NewestSucceededRun returns the newest Succeeded run of pipeline name, in any case, of project,
+// on branch, or on any branch when branch is "". ErrNotFound: none.
+func NewestSucceededRun(ctx context.Context, db DB, project, name, branch string) (Run, error) {
+	r, err := scanRun(db.QueryRow(ctx, "SELECT "+runCols+` WHERE pj.name = $1 AND lower(p.name) = lower($2)
+		AND ($3 = '' OR r.source_branch = $3) AND r.result = 'Succeeded' ORDER BY r.id DESC LIMIT 1`, project, name, branch))
+	return r, one(err)
+}

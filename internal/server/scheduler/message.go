@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package scheduler
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/batikair/pipelines/internal/pipeline/plan"
+	"github.com/batikair/pipelines/internal/protocol"
+	"github.com/batikair/pipelines/internal/server/store"
+)
+
+// jobMessage is the stored part of the JobMessage of docs/api/agent-protocol.md (KTD7); the claim
+// adds the envelope. secrets and connections stay empty until M11 fills them, and a fork run's
+// must stay empty then (R27).
+type jobMessage struct {
+	Run          messageRun        `json:"run"`
+	Job          messageJob        `json:"job"`
+	Variables    map[string]string `json:"variables"`
+	ReadOnly     []string          `json:"readOnlyVariables,omitempty"` // names task.setvariable refuses (R44)
+	Secrets      map[string]string `json:"secrets"`
+	Repositories []repository      `json:"repositories"`
+	Artifacts    []any             `json:"artifacts"`
+	Container    any               `json:"container"`
+	Services     map[string]any    `json:"services"`
+	Connections  map[string]any    `json:"connections"`
+	Steps        []map[string]any  `json:"steps"`
+}
+
+type messageRun struct {
+	ID          int64  `json:"id"`
+	BuildNumber string `json:"buildNumber"`
+	IsRedeploy  bool   `json:"isRedeploy"`
+	Reason      string `json:"reason"`
+}
+
+// messageJob names the job. job.cycle is not sent: the agent derives Strategy.CycleName from each
+// step's hook (R21).
+type messageJob struct {
+	Name        string              `json:"name"`
+	Kind        string              `json:"kind"`
+	DisplayName string              `json:"displayName"`
+	Hooks       []string            `json:"hooks,omitempty"`
+	Strategy    string              `json:"strategy,omitempty"`
+	Environment *messageEnvironment `json:"environment,omitempty"`
+	Workspace   *plan.Workspace     `json:"workspace,omitempty"`
+}
+
+type messageEnvironment struct {
+	Name         string `json:"name"`
+	ResourceName string `json:"resourceName,omitempty"`
+}
+
+// repository is a repository the job may check out through the git proxy (ADR 0002).
+type repository struct {
+	Alias string `json:"alias"`
+	URL   string `json:"url"`
+	SHA   string `json:"sha"`
+	Ref   string `json:"ref"`
+	Name  string `json:"name"`
+}
+
+// dispatch queues d for instance in and stores its job message in the same transaction (KTD7). d
+// is inserted first, because the message's repository URLs carry its id. vars are the instance's
+// variables; hooks and d.TargetName are as for jobMessage. ErrConflict as store.CreateDispatch.
+func (rc *runCtx) dispatch(ctx context.Context, in *instance, d store.NewDispatch, vars map[string]string, hooks []string) (int64, error) {
+	run := rc.run.ID
+	d.RunID, d.JobID = &run, &in.ID
+	id, err := store.CreateDispatch(ctx, rc.tx, d)
+	if err != nil {
+		return 0, err
+	}
+	return id, store.SetDispatchMessage(ctx, rc.tx, id, rc.jobMessage(in, id, vars, hooks, d.TargetName))
+}
+
+// jobMessage builds the job message of dispatch id of instance in, with variables vars. A plain job
+// runs its steps. A deployment dispatch runs the steps of hooks, the Plan's hook names in order,
+// each step naming its hook (R21); hooks the job does not define are left out. target is a VM
+// deployment's resource name, "" for none. Disabled steps are left out and the others numbered
+// from 1.
+func (rc *runCtx) jobMessage(in *instance, id int64, vars map[string]string, hooks []string, target string) jobMessage {
+	j := in.job
+	m := jobMessage{
+		Run: messageRun{ID: rc.run.ID, BuildNumber: rc.run.BuildNumber, IsRedeploy: rc.run.Reason == "Redeploy",
+			Reason: rc.run.Reason},
+		Job:       messageJob{Name: j.Name, Kind: j.Kind, DisplayName: j.DisplayName, Workspace: j.Workspace},
+		Variables: vars, Secrets: map[string]string{}, Artifacts: []any{}, Services: map[string]any{},
+		Connections:  map[string]any{},
+		Repositories: rc.repositories(id, vars["Build.Repository.Name"]),
+		Steps:        []map[string]any{},
+	}
+	if m.Variables == nil {
+		m.Variables = map[string]string{}
+	}
+	for _, scope := range [][]plan.Variable{rc.plan.Variables, in.stage.Variables, j.Variables, legVariables(in)} {
+		for _, v := range scope {
+			if v.Readonly && v.Name != "" && !slices.ContainsFunc(m.ReadOnly, func(n string) bool { return strings.EqualFold(n, v.Name) }) {
+				m.ReadOnly = append(m.ReadOnly, v.Name)
+			}
+		}
+	}
+	if e := j.Environment; e != nil {
+		m.Job.Environment = &messageEnvironment{Name: e.Name, ResourceName: target}
+	}
+	add := func(hook string, steps []*plan.Step) {
+		for _, s := range steps {
+			if s.Enabled {
+				m.Steps = append(m.Steps, messageStep(len(m.Steps)+1, hook, s))
+			}
+		}
+	}
+	if j.Deployment == nil {
+		add("", j.Steps)
+		return m
+	}
+	m.Job.Strategy = j.Deployment.Strategy
+	for _, h := range hooks {
+		if hk := j.Deployment.Hooks[h]; hk != nil {
+			m.Job.Hooks = append(m.Job.Hooks, h)
+			add(h, hk.Steps)
+		}
+	}
+	return m
+}
+
+// messageStep is step s of a job message at seq; hook is set on deployments. A checkout step
+// carries its alias and options as written; a task step its pinned task, which the agent runs
+// natively.
+func messageStep(seq int, hook string, s *plan.Step) map[string]any {
+	m := map[string]any{}
+	if s.Kind == plan.StepCheckout {
+		for k, v := range s.Checkout {
+			m[k] = v
+		}
+		m["alias"] = s.Repository
+	} else {
+		m["task"] = map[string]string{"name": s.Task, "version": s.Version, "handler": "native"}
+		m["inputs"], m["env"] = orEmpty(s.Inputs), orEmpty(s.Env)
+		m["retryCountOnTaskFailure"] = s.RetryCountOnTaskFailure
+	}
+	m["seq"], m["kind"], m["displayName"], m["condition"] = seq, s.Kind, s.DisplayName, s.Condition
+	m["continueOnError"], m["timeoutInMinutes"] = s.ContinueOnError, s.TimeoutInMinutes
+	if s.Name != "" { // the agent keys the step's output variables by it (R22)
+		m["name"] = s.Name
+	}
+	if hook != "" {
+		m["hook"] = hook
+	}
+	return m
+}
+
+func orEmpty(m map[string]string) map[string]string {
+	if m == nil {
+		return map[string]string{}
+	}
+	return m
+}
+
+// repositories lists the repositories the run pinned, self first and then the Plan's repository
+// resources in order, each with its git proxy URL for dispatch id (ADR 0002). self is the
+// pipeline's repository path.
+func (rc *runCtx) repositories(id int64, self string) []repository {
+	var pins map[string]struct {
+		Repository int64  `json:"repository"`
+		SHA        string `json:"sha"`
+		Ref        string `json:"ref"`
+	}
+	_ = json.Unmarshal(rc.run.Resources, &pins) // runs stores an object by alias; pipeline entries have no repository
+	base := strings.TrimSuffix(rc.o.PublicURL, "/") + protocol.BasePath + "/git/" + strconv.FormatInt(id, 10) + "/"
+	out := []repository{}
+	add := func(alias, name string) {
+		if p, ok := pins[alias]; ok && p.Repository != 0 {
+			out = append(out, repository{Alias: alias, URL: base + alias + ".git", SHA: p.SHA, Ref: p.Ref, Name: name})
+		}
+	}
+	add("self", self)
+	for _, r := range rc.plan.Resources.Repositories {
+		add(r.Alias, r.Name)
+	}
+	return out
+}

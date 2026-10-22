@@ -1,0 +1,355 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package api
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/batikair/pipelines/internal/protocol"
+	"github.com/batikair/pipelines/internal/server/auth"
+	"github.com/batikair/pipelines/internal/server/gitprovider"
+	"github.com/batikair/pipelines/internal/server/rbac"
+	"github.com/batikair/pipelines/internal/server/store"
+	"github.com/jackc/pgx/v5"
+)
+
+// matrixCallers are the callers every route is tried with, in the order of a row's want string.
+var matrixCallers = []struct {
+	name  string
+	roles []store.Assignment
+}{
+	{"m.admin", []store.Assignment{{Role: "admin"}}},
+	{"m.release", []store.Assignment{{Role: "release_manager"}}},
+	{"m.developer", []store.Assignment{{Role: "developer"}}},
+	{"m.viewer", []store.Assignment{{Role: "viewer"}}},
+	{"m.none", nil},
+	// Admin only in an unrelated project: refused on every global route, and on any route that
+	// forgets to check the project of the object it acts on.
+	{"m.otheradmin", []store.Assignment{{Role: "admin", Project: "other"}}},
+}
+
+// matrixRow is one route. want has one letter per caller: y for a 2xx answer, n for 403, h for
+// 404 (hidden: the object is in a project the caller cannot read). An anonymous call gets 401,
+// except on a public route, where it gets the 2xx.
+type matrixRow struct {
+	method, pattern string
+	want            string
+	// prep returns the path and body of one call by u, creating what the call needs.
+	prep func(f *fixtures, u store.User) (path string, body any)
+}
+
+type fixtures struct {
+	e        *env
+	g        *gitEnv
+	target   store.User
+	n        int
+	pwHash   string
+	env      int64  // environment matrix/production
+	regToken string // registers agents in pool matrix and matrix/production
+	pipeline store.Pipeline
+}
+
+func (f *fixtures) next() string { f.n++; return fmt.Sprint(f.n) }
+
+// agent registers a new agent in pool matrix with a resource in environment matrix/production,
+// which no matrix caller holds a project role in, and returns the agent and environment ids.
+func (f *fixtures) agent() (agent, environment int64) {
+	e := f.e
+	if f.env == 0 {
+		store.CreatePool(ctx, e.pool, "matrix", "", false)
+		store.CreateProject(ctx, e.pool, "matrix")
+		env, err := store.CreateEnvironment(ctx, e.pool, "matrix", "production")
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		f.env = env.ID
+		f.regToken = e.regToken(store.RegToken{Name: "matrix", AllowedPools: []string{"matrix"}, AllowedEnvironments: []string{"matrix/production"}})
+	}
+	var out protocol.RegisterResponse
+	r := e.register(f.regToken, "agent-"+f.next(), "matrix", protocol.EnvironmentRequest{Name: "matrix/production"})
+	json.Unmarshal(r.want(http.StatusOK).Body.Bytes(), &out)
+	return out.AgentID, f.env
+}
+
+// resource returns a new resource of environment matrix/production and the environment's path.
+func (f *fixtures) resource() string {
+	agent, env := f.agent()
+	var id int64
+	f.e.pool.QueryRow(ctx, "SELECT id FROM environment_resources WHERE agent_id = $1", agent).Scan(&id)
+	return "/api/environments/" + itoa(env) + "/resources/" + itoa(id)
+}
+
+// connection creates generic-git connection name to the test git host in project matrix.
+func (f *fixtures) connection(name string) store.Connection {
+	f.agent() // creates project matrix
+	c, err := store.CreateConnection(ctx, f.e.pool, store.Connection{Project: "matrix", Name: name, Kind: gitprovider.GenericGit,
+		URL: f.g.host.URL, Auth: gitprovider.SealAuth(f.g.sealer, gitprovider.Auth{}), TriggerMode: "webhook", PollIntervalSeconds: 60})
+	if err != nil {
+		f.e.t.Fatal(err)
+	}
+	return c
+}
+
+// app returns pipeline app of project matrix, on team/app of connection repos, created once.
+func (f *fixtures) app() store.Pipeline {
+	if f.pipeline.ID == 0 {
+		c := f.connection("repos")
+		f.g.host.Repo(f.e.t, "team/app").Commit("main", "init", map[string]string{"pipeline.yml": minimalPipeline})
+		r, err := store.UpsertRepository(ctx, f.e.pool, c.ID, "team/app")
+		if err != nil {
+			f.e.t.Fatal(err)
+		}
+		if f.pipeline, err = store.CreatePipeline(ctx, f.e.pool, store.NewPipeline{Project: "matrix", Name: "app", RepositoryID: r.ID,
+			DefaultBranch: "main", YAMLPath: "pipeline.yml", StatusName: "app"}); err != nil {
+			f.e.t.Fatal(err)
+		}
+	}
+	return f.pipeline
+}
+
+// run returns a new run of pipeline app with pull request pr (nil: none), started when start.
+func (f *fixtures) run(pr any, start bool) int64 {
+	return createRun(f.e.t, f.e.pool, f.app().ID, pr, start).ID
+}
+
+func static(path string, body any) func(*fixtures, store.User) (string, any) {
+	return func(*fixtures, store.User) (string, any) { return path, body }
+}
+
+func matrixRows() []matrixRow {
+	return []matrixRow{
+		{"POST", "/api/auth/login", "yyyyyy", static("/api/auth/login", map[string]string{"username": "m.login", "password": password("m.login")})},
+		{"POST", "/api/auth/logout", "yyyyyy", static("/api/auth/logout", nil)},
+		{"GET", "/api/me", "yyyyyy", static("/api/me", nil)},
+		{"POST", "/api/me/password", "yyyyyy", func(f *fixtures, u store.User) (string, any) {
+			store.InTx(ctx, f.e.pool, func(tx pgx.Tx) error { return store.SetPassword(ctx, tx, u.ID, f.pwHash, false) })
+			return "/api/me/password", map[string]string{"currentPassword": "matrix-password-1", "newPassword": "matrix-password-2"}
+		}},
+		{"GET", "/api/me/tokens", "yyyyyy", static("/api/me/tokens", nil)},
+		{"POST", "/api/me/tokens", "yyyyyy", static("/api/me/tokens", map[string]string{"name": "matrix"})},
+		{"DELETE", "/api/me/tokens/{id}", "yyyyyy", func(f *fixtures, u store.User) (string, any) {
+			_, h := auth.NewToken()
+			t, _ := store.CreateToken(ctx, f.e.pool, u.ID, "matrix", h, 1)
+			return "/api/me/tokens/" + itoa(t.ID), nil
+		}},
+		{"GET", "/api/roles", "yyyyyy", static("/api/roles", nil)},
+		{"GET", "/api/projects", "yyyyyy", static("/api/projects", nil)},
+		{"POST", "/api/projects", "ynnnnn", func(f *fixtures, _ store.User) (string, any) {
+			return "/api/projects", map[string]string{"name": "p" + f.next()}
+		}},
+		{"GET", "/api/users", "yyyynn", static("/api/users", nil)},
+		{"POST", "/api/users", "ynnnnn", func(f *fixtures, _ store.User) (string, any) {
+			return "/api/users", map[string]string{"username": "made" + f.next()}
+		}},
+		{"GET", "/api/users/{id}", "yyyynn", func(f *fixtures, _ store.User) (string, any) {
+			return "/api/users/" + itoa(f.target.ID), nil
+		}},
+		{"PATCH", "/api/users/{id}", "ynnnnn", func(f *fixtures, _ store.User) (string, any) {
+			return "/api/users/" + itoa(f.target.ID), map[string]string{"displayName": "T" + f.next()}
+		}},
+		{"POST", "/api/users/{id}/password-reset", "ynnnnn", func(f *fixtures, _ store.User) (string, any) {
+			return "/api/users/" + itoa(f.target.ID) + "/password-reset", nil
+		}},
+		{"GET", "/api/users/{id}/tokens", "ynnnnn", func(f *fixtures, _ store.User) (string, any) {
+			return "/api/users/" + itoa(f.target.ID) + "/tokens", nil
+		}},
+		{"DELETE", "/api/users/{id}/tokens/{tokenId}", "ynnnnn", func(f *fixtures, _ store.User) (string, any) {
+			_, h := auth.NewToken()
+			t, _ := store.CreateToken(ctx, f.e.pool, f.target.ID, "matrix", h, 1)
+			return "/api/users/" + itoa(f.target.ID) + "/tokens/" + itoa(t.ID), nil
+		}},
+		{"GET", "/api/audit", "yyyynn", static("/api/audit", nil)},
+		{"GET", "/api/regtokens", "ynnnnn", static("/api/regtokens", nil)},
+		{"POST", "/api/regtokens", "ynnnnn", static("/api/regtokens", map[string]any{"name": "matrix",
+			"allowedPools": []string{"matrix"}, "expiresAt": time.Now().Add(time.Hour)})},
+		{"POST", "/api/regtokens/{id}/revoke", "ynnnnn", func(f *fixtures, _ store.User) (string, any) {
+			_, h := auth.NewRegToken()
+			t, _ := store.CreateRegToken(ctx, f.e.pool, store.RegToken{Name: "matrix", AllowedPools: []string{"matrix"},
+				AllowedEnvironments: []string{}, ExpiresAt: time.Now().Add(time.Hour)}, h)
+			return "/api/regtokens/" + itoa(t.ID) + "/revoke", nil
+		}},
+		{"GET", "/api/pools", "yyyynn", static("/api/pools", nil)},
+		{"POST", "/api/pools", "ynnnnn", func(f *fixtures, _ store.User) (string, any) {
+			return "/api/pools", map[string]string{"name": "pool" + f.next()}
+		}},
+		{"GET", "/api/agents", "yyyynn", static("/api/agents", nil)},
+		{"PATCH", "/api/agents/{id}", "ynnnnn", func(f *fixtures, _ store.User) (string, any) {
+			id, _ := f.agent()
+			return "/api/agents/" + itoa(id), map[string]any{"enabled": false}
+		}},
+		{"DELETE", "/api/agents/{id}", "ynnnnn", func(f *fixtures, _ store.User) (string, any) {
+			id, _ := f.agent()
+			return "/api/agents/" + itoa(id), nil
+		}},
+		{"GET", "/api/environments", "yyyyny", static("/api/environments", nil)},
+		{"POST", "/api/environments", "ynnnnh", func(f *fixtures, _ store.User) (string, any) {
+			f.agent() // creates project matrix
+			return "/api/environments", map[string]string{"project": "matrix", "name": "e" + f.next()}
+		}},
+		{"GET", "/api/environments/{id}/resources", "yyyynh", func(f *fixtures, _ store.User) (string, any) {
+			_, env := f.agent()
+			return "/api/environments/" + itoa(env) + "/resources", nil
+		}},
+		{"PATCH", "/api/environments/{id}/resources/{resourceId}", "ynnnnh", func(f *fixtures, _ store.User) (string, any) {
+			return f.resource(), map[string]any{"tags": []string{"matrix"}}
+		}},
+		{"DELETE", "/api/environments/{id}/resources/{resourceId}", "ynnnnh", func(f *fixtures, _ store.User) (string, any) {
+			return f.resource(), nil
+		}},
+		{"GET", "/api/connections", "yyyyny", static("/api/connections", nil)},
+		{"POST", "/api/connections", "ynnnnh", func(f *fixtures, _ store.User) (string, any) {
+			f.agent() // creates project matrix
+			return "/api/connections", map[string]string{"project": "matrix", "name": "c" + f.next(), "kind": "generic-git", "url": "https://git.example"}
+		}},
+		{"PATCH", "/api/connections/{id}", "ynnnnh", func(f *fixtures, _ store.User) (string, any) {
+			return "/api/connections/" + itoa(f.connection("c"+f.next()).ID), map[string]any{"pollIntervalSeconds": 60}
+		}},
+		{"DELETE", "/api/connections/{id}", "ynnnnh", func(f *fixtures, _ store.User) (string, any) {
+			return "/api/connections/" + itoa(f.connection("c"+f.next()).ID), nil
+		}},
+		{"GET", "/api/projects/{p}/pipelines", "yyyynn", func(f *fixtures, _ store.User) (string, any) {
+			f.app()
+			return "/api/projects/matrix/pipelines", nil
+		}},
+		{"POST", "/api/projects/{p}/pipelines", "ynynnn", func(f *fixtures, _ store.User) (string, any) {
+			f.app()
+			return "/api/projects/matrix/pipelines", map[string]string{"name": "p" + f.next(), "connection": "repos", "repo": "team/app",
+				"defaultBranch": "main", "yamlPath": "pipeline.yml"}
+		}},
+		{"POST", "/api/projects/{p}/pipelines/{id}/runs", "yyynnn", func(f *fixtures, _ store.User) (string, any) {
+			return "/api/projects/matrix/pipelines/" + itoa(f.app().ID) + "/runs", map[string]any{}
+		}},
+		{"GET", "/api/runs/{id}", "yyyynh", func(f *fixtures, _ store.User) (string, any) {
+			return "/api/runs/" + itoa(f.run(nil, false)), nil
+		}},
+		{"GET", "/api/runs/{id}/timeline", "yyyynh", func(f *fixtures, _ store.User) (string, any) {
+			return "/api/runs/" + itoa(f.run(nil, false)) + "/timeline", nil
+		}},
+		{"POST", "/api/runs/{id}/cancel", "yyynnh", func(f *fixtures, _ store.User) (string, any) {
+			return "/api/runs/" + itoa(f.run(nil, true)) + "/cancel", nil
+		}},
+		{"POST", "/api/runs/{id}/authorize", "yyynnh", func(f *fixtures, _ store.User) (string, any) {
+			id := f.run(forkPR, false)
+			if err := store.SetRunWaiting(ctx, f.e.pool, id, "fork"); err != nil {
+				f.e.t.Fatal(err)
+			}
+			return "/api/runs/" + itoa(id) + "/authorize", nil
+		}},
+		{"POST", "/api/runs/{id}/stages/{name}/start", "yyynnh", func(f *fixtures, _ store.User) (string, any) {
+			id := f.run(nil, true)
+			waitingStage(f.e.t, f.e.pool, id)
+			return "/api/runs/" + itoa(id) + "/stages/Deploy/start", nil
+		}},
+		{"GET", "/api/dispatches/{id}/logs", "yyyynh", func(f *fixtures, _ store.User) (string, any) {
+			run := f.run(nil, false)
+			id, err := store.CreateDispatch(ctx, f.e.pool, store.NewDispatch{PoolID: f.e.poolID("matrix"), RunID: &run})
+			if err != nil {
+				f.e.t.Fatal(err)
+			}
+			return "/api/dispatches/" + itoa(id) + "/logs", nil
+		}},
+	}
+}
+
+// testProjectRoutes prove the project branch of rbac.Require with project-scoped roles.
+func testProjectRoutes() []route {
+	ok := func(c *call) error { c.w.WriteHeader(http.StatusNoContent); return nil }
+	return []route{
+		{Route: rbac.Route{Method: "GET", Pattern: "/api/projects/{p}/test-approve", Perm: rbac.ReleasesApprove, Scope: rbac.Project}, h: ok},
+		{Route: rbac.Route{Method: "GET", Pattern: "/api/projects/{p}/test-pipelines", Perm: rbac.PipelinesManage, Scope: rbac.Project}, h: ok},
+	}
+}
+
+// TestMatrix covers AE1: every route, every caller.
+func TestMatrix(t *testing.T) {
+	g := newGitEnv(t, "", testProjectRoutes()...)
+	e := g.env
+	rows := matrixRows()
+	declared := map[string]bool{}
+	for _, r := range rows {
+		declared[r.method+" "+r.pattern] = true
+	}
+	for _, rt := range e.s.Routes()[:len(e.s.table())] {
+		if !declared[rt.Method+" "+rt.Pattern] {
+			t.Errorf("route %s %s has no row in the matrix test", rt.Method, rt.Pattern)
+		}
+	}
+
+	h, _ := auth.HashPassword(ctx, "matrix-password-1")
+	f := &fixtures{e: e, g: g, target: e.user("m.target"), pwHash: h}
+	e.user("m.login")
+	var users []store.User
+	for _, c := range matrixCallers {
+		users = append(users, e.user(c.name, c.roles...))
+	}
+
+	addr := 0
+	call := func(row matrixRow, u *store.User) resp {
+		var path string
+		var body any
+		r := req{method: row.method, csrf: true}
+		if u != nil {
+			path, body = row.prep(f, *u)
+			r.cookie = e.session(*u)
+		} else {
+			path, body = row.prep(f, store.User{})
+		}
+		addr++
+		r.path, r.body, r.addr = path, body, fmt.Sprintf("10.9.%d.%d", addr/250, addr%250+1)
+		return e.do(r)
+	}
+	class := func(code int) string {
+		if code >= 200 && code < 300 {
+			return "2xx"
+		}
+		return strconv.Itoa(code)
+	}
+	for _, row := range rows {
+		for i, c := range matrixCallers {
+			got := call(row, &users[i])
+			if want := map[byte]string{'y': "2xx", 'n': "403", 'h': "404"}[row.want[i]]; class(got.Code) != want {
+				t.Errorf("%s %s as %s: status %d, want %s: %s", row.method, row.pattern, c.name, got.Code, want, got.Body.String())
+			}
+		}
+		got := call(row, nil)
+		want := http.StatusUnauthorized
+		if row.pattern == "/api/auth/login" {
+			want = http.StatusOK
+		}
+		if got.Code != want {
+			t.Errorf("%s %s anonymous: status %d, want %d", row.method, row.pattern, got.Code, want)
+		}
+	}
+}
+
+// TestMatrixProjects covers AE2 through routes under /api/projects/{p}/.
+func TestMatrixProjects(t *testing.T) {
+	e := newEnv(t, testProjectRoutes()...)
+	rmLee := e.user("rm.lee", global("developer"), store.Assignment{Role: "release_manager", Project: "platform"})
+	opsWong := e.user("ops.wong", global("viewer"), store.Assignment{Role: "developer", Project: "payments"})
+	lowered := e.user("lowered", global("admin"), store.Assignment{Role: "viewer", Project: "platform"})
+	other := e.user("other.admin", store.Assignment{Role: "admin", Project: "other"})
+	for _, c := range []struct {
+		u      store.User
+		path   string
+		status int
+	}{
+		{rmLee, "/api/projects/platform/test-approve", http.StatusNoContent},
+		{rmLee, "/api/projects/payments/test-approve", http.StatusForbidden},
+		{opsWong, "/api/projects/payments/test-pipelines", http.StatusNoContent},
+		{opsWong, "/api/projects/platform/test-pipelines", http.StatusForbidden},
+		{lowered, "/api/projects/platform/test-approve", http.StatusForbidden},
+		{lowered, "/api/projects/payments/test-approve", http.StatusNoContent},
+		{other, "/api/projects/other/test-approve", http.StatusNoContent},
+		{other, "/api/projects/platform/test-approve", http.StatusForbidden},
+	} {
+		if got := e.do(req{method: "GET", path: c.path, bearer: e.token(c.u)}); got.Code != c.status {
+			t.Errorf("%s %s: status %d, want %d", c.u.Username, c.path, got.Code, c.status)
+		}
+	}
+}

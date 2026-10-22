@@ -1,0 +1,1 @@
+error pipeline.yml:7:34: retryCountOnTaskFailure must be at most 10, not 11

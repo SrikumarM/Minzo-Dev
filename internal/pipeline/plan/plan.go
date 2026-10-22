@@ -116,7 +116,7 @@ type Job struct {
 	Deployment             *Deployment  `json:"deployment,omitempty"`
 }
 
-// Pool is where a job or hook runs. Server marks pool: server.
+// Pool is where a job runs. Server marks pool: server.
 type Pool struct {
 	Name    string   `json:"name,omitempty"`
 	Demands []string `json:"demands,omitempty"`
@@ -158,7 +158,6 @@ type Deployment struct {
 // Hook is one lifecycle hook. AutoDownload is set on deploy: the agent downloads the run's
 // artifacts first, unless the hook opted out with download: none.
 type Hook struct {
-	Pool         *Pool   `json:"pool,omitempty"`
 	Steps        []*Step `json:"steps"`
 	AutoDownload bool    `json:"autoDownload,omitempty"`
 }

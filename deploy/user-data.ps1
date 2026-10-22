@@ -12,7 +12,9 @@ $ErrorActionPreference = 'Stop'
 
 $url   = 'https://ci.example.internal'
 $token = 'rt_REPLACE_ME'
-$agentDir = 'C:\ci-agent'
+# Only Administrators can write under Program Files, so no other user can replace the binary
+# the LocalSystem service runs.
+$agentDir = 'C:\Program Files\ci-agent'
 
 New-Item -ItemType Directory -Force -Path $agentDir | Out-Null
 Invoke-WebRequest -UseBasicParsing "$url/download/ci-agent-windows-amd64.exe" -OutFile "$agentDir\ci-agent.exe"

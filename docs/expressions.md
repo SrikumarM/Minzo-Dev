@@ -181,10 +181,20 @@ Status functions read the outcome of earlier work. They are runtime only, so the
 | Function | In a stage or job condition | In a step condition |
 |---|---|---|
 | `succeeded()` | Every direct dependency ended `Succeeded` or `SucceededWithIssues`, and the run is not canceled. A `Skipped` dependency makes it `false`. | The job so far (`Agent.JobStatus`) is `Succeeded` or `SucceededWithIssues`, and the run is not canceled. |
-| `failed()` | At least one direct dependency ended `Failed`. | An earlier step failed (`Agent.JobStatus` = `Failed`). |
+| `failed()` | At least one direct dependency ended `Failed`, also after a cancel. A `Canceled` dependency does not count. | An earlier step of the job ended `Failed`, also after a cancel. A step that failed with `continueOnError` ended `SucceededWithIssues` and does not count. |
 | `succeededOrFailed()` | The run is not canceled, whatever the dependency results. | The run is not canceled, whatever earlier steps did. |
 | `always()` | Always `true`, even after a cancel. | Always `true`, even after a cancel. |
-| `canceled()` | The run was canceled. | The run was canceled. |
+| `canceled()` | The run was canceled. | The job was canceled: the run was canceled, or the job passed its `timeoutInMinutes`. |
+
+The run counts as canceled once a user or a `pr.autoCancel` asked it to cancel. Only
+`succeeded()` and `succeededOrFailed()` turn `false` then; `failed()` still reads the
+dependency results. A stage or job with no dependencies has `succeeded()` true until a cancel,
+and `failed()` always false.
+
+In a step condition the same holds for the job's earlier steps: after a cancel `failed()` is still
+`true` when a step failed before it, while `Agent.JobStatus` reads `Canceled`. So
+`condition: failed()` runs a step after a cancel only when an earlier step failed. Status
+functions in a step condition take no names. An empty step condition is `succeeded()`.
 
 With names, a status function checks only the named dependencies:
 
@@ -202,8 +212,10 @@ jobs:
       - script: ./report.sh
 ```
 
-TBD: whether names must be direct dependencies, and whether names are allowed in step
-conditions.
+Each name must be a direct dependency (`dependsOn`), compared ignoring case. Any other name
+makes the condition fail to evaluate (`'Lint' is not a direct dependency`). Names are not allowed
+in step conditions: in a `pool: server` job the step fails with `status functions in a step
+condition take no names`.
 
 Typical uses:
 
@@ -268,11 +280,19 @@ Consequences worth knowing:
 3. A skipped parent skips its children: a skipped stage skips all its jobs, and a skipped job
    skips all its steps, whatever their own conditions say. Dependents that use `succeeded()`
    then skip too, because a `Skipped` dependency is not a success.
-4. On cancel, every stage, job and step that has not started yet is skipped unless its
-   condition contains `always()` or `canceled()`. Running work receives a cancel signal and has
-   `cancelTimeoutInMinutes` to stop before it is force-failed. A job that passes
-   `timeoutInMinutes` is canceled the same way.
-5. A stage, job or step cannot read its own outputs in its own condition.
+4. On cancel, every stage, job and step that has not started yet is evaluated with `canceled()`
+   true and skipped when its condition is false, so only a condition such as `always()` or
+   `canceled()` keeps it. A waiting manual stage is skipped whatever its condition, because nobody
+   can start it any more. A started job whose condition is false under `canceled()` stops: its
+   running work receives a cancel signal and has `cancelTimeoutInMinutes` to stop before it is
+   force-failed with `TimedOut`. A job that passes `timeoutInMinutes` is asked to stop the same
+   way, and ends `Failed` with `TimedOut` unless the run was canceled.
+5. Each job needs its own condition to run after a cancel. A stage with `condition: always()`
+   still starts after a cancel, but a job in it with the default `succeeded()` is skipped.
+6. A stage, job or step cannot read its own outputs in its own condition.
+7. Stage and job conditions are evaluated on the server when their dependencies are final. A
+   condition that cannot be evaluated fails its stage or job with the issue
+   `condition "<text>" cannot be evaluated: <error>`.
 
 Explicit condition that still respects failures:
 
@@ -296,18 +316,42 @@ Explicit condition that runs after a failure on purpose:
 ## dependencies and stageDependencies
 
 Runtime expressions read results and output variables of earlier jobs and stages through two
-contexts. The referenced job or stage must be a dependency of the reader (`dependsOn`). TBD:
-whether indirect dependencies are visible.
+contexts. Only direct dependencies are visible: the referenced job or stage must be named in the
+reader's `dependsOn`. A job or stage that only a dependency depends on is not there and reads as
+`''`.
 
 | Reader | Expression | Value |
 |---|---|---|
 | Job condition or job variable, same stage | `dependencies.<job>.result` | Result of `<job>`. |
 | Job condition or job variable, same stage | `dependencies.<job>.outputs['<step>.<var>']` | Output variable `<var>` set by step `<step>` of `<job>`. |
 | Stage condition | `dependencies.<stage>.result` | Result of `<stage>`. |
-| Job in a later stage | `stageDependencies.<stage>.<job>.outputs['<step>.<var>']` | Output variable from a job of another stage. |
+| Stage condition | `dependencies.<stage>.outputs['<job>.<step>.<var>']` | Output variable of job `<job>` of `<stage>`. The key is the job's own key with the job name in front. |
+| Job condition or job variable, later stage | `stageDependencies.<stage>.<job>.result` | Result of `<job>` in `<stage>`. `<stage>` must be a direct dependency of the job's stage. |
+| Job condition or job variable, later stage | `stageDependencies.<stage>.<job>.outputs['<step>.<var>']` | Output variable from a job of another stage. |
 
-TBD: reading another stage's outputs in a **stage** condition, and outputs of single matrix
-legs.
+`stageDependencies` exists in job conditions and in `$[ ]` values, not in stage conditions. A
+`$[ ]` value is evaluated for each job when it starts, with that job's contexts, even when the
+variable is declared on the stage or the root, as in the later-stage example below.
+
+The result of a matrix or parallel job is the worst result of its copies (`Skipped` only when
+every copy was skipped). Its outputs hold every copy's, keyed
+`<leg>.<step>.<var>` for a matrix leg and `<slot>.<step>.<var>` for a parallel slot:
+`dependencies.Test.outputs['linux.meta.version']`.
+
+Outputs are what each agent reported in `complete` ([api/agent-protocol.md](api/agent-protocol.md#post-dispatchesidcomplete)).
+Secret output variables are not among them.
+
+### What a condition sees
+
+A stage or job condition sees, besides the two contexts:
+
+- `variables`: the pipeline-settings and queue-time variables, the YAML variables of its scopes
+  (root and stage for a stage, and the job's own for a job), and the predefined variables that
+  the run has, such as `Build.Reason` and `Build.BuildId`. `$[ ]` values are not there: they exist
+  once their job starts.
+- The status functions, over its direct dependencies.
+
+`counter()` is not available in a condition.
 
 Same stage:
 
@@ -354,6 +398,12 @@ A deployment job's outputs carry an extra prefix in the `outputs['...']` key:
 |---|---|---|
 | No resources (one dispatch) | `<job>.<step>.<var>` | `DeployApi.meta.version` |
 | `virtualMachine` targets (one dispatch per target) | `<hook>_<resource>.<step>.<var>` | `deploy_web-01.meta.version` |
+
+`<hook>` is the name of the hook that holds the step, as the Plan writes it: `preDeploy`,
+`deploy`, `routeTraffic`, `postRouteTraffic`, `onFailure` or `onSuccess`. An `on.failure` step
+named `notify` on `web-01` therefore sets `onFailure_web-01.notify.<var>`. Step names are unique
+across the hooks of a deployment, so each key names one step. Without resources, the outcome
+hook's outputs use the same `<job>.<step>.<var>` form as the lifecycle hooks.
 
 ```yaml
 jobs:
@@ -436,9 +486,11 @@ as `''`.
 - The first run that uses a new `prefix` gets `seed`. Each later run with the same prefix gets
   the previous value plus one.
 - Counters are scoped to one pipeline and stored on the server.
+- One run reads one value per prefix. The first job of the run that evaluates the prefix takes
+  the next number; every other job and matrix leg of that run reads the same number.
 - `counter()` is allowed only as the whole `$[ ]` value of a variable. It is not allowed in
   `${{ }}` or in conditions.
-- TBD: whether a re-run of a stage or a redeploy evaluates the counter again.
+- TBD: whether a redeploy (M9) evaluates the counter again. Stages and jobs cannot be re-run yet.
 
 ```yaml
 variables:

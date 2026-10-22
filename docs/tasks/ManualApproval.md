@@ -1,6 +1,8 @@
 # ManualApproval@1
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: design specification. The task runs in `pool: server` from milestone M10, which adds the
+> approvals inbox and its response API. Until then a server job that reaches it fails the step
+> with `ManualApproval@1 runs in pool: server from milestone M10`.
 
 > Tier: T1. Implemented in v1.
 
@@ -52,7 +54,8 @@ None.
    When the time runs out:
    - `onTimeout: reject`: the task fails.
    - `onTimeout: resume`: the task succeeds and the job goes on.
-6. How `timeoutInMinutes: 0` maps to a limit for server jobs: TBD.
+6. A server job's `timeoutInMinutes` defaults to 60 and is at most 43200 (30 days); `0` means
+   43200 ([../yaml-reference.md](../yaml-reference.md#server-jobs)).
 7. Canceling the run ends the wait, and the task is canceled.
 8. Every response is written to the audit log.
 

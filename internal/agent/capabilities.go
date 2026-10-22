@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package agent
+
+import (
+	"os"
+	"os/exec"
+	"runtime"
+	"strings"
+
+	"github.com/batikair/pipelines/internal/agent/executor"
+	"github.com/batikair/pipelines/internal/protocol"
+	"github.com/batikair/pipelines/internal/version"
+)
+
+// tools are the programs reported as capabilities when found on PATH, with their path (R23);
+// bash comes from the resolver BashScript@1 uses.
+var tools = []string{"git", "sh", "pwsh", "powershell", "python3", "python", "docker", "node", "npm",
+	"java", "dotnet", "go", "make", "curl", "tar", "zip", "unzip", "psql"}
+
+// OSName is the Agent.OS value: Linux or Windows.
+func OSName() string {
+	switch runtime.GOOS {
+	case "linux":
+		return "Linux"
+	case "windows":
+		return "Windows"
+	}
+	return runtime.GOOS
+}
+
+// Arch is the Agent.OSArchitecture value: X64 or ARM64.
+func Arch() string {
+	switch runtime.GOARCH {
+	case "amd64":
+		return "X64"
+	case "arm64":
+		return "ARM64"
+	}
+	return strings.ToUpper(runtime.GOARCH)
+}
+
+// Capabilities detects the system capabilities of agent name and lays user over them; a user
+// value replaces a detected one whose name differs only in case.
+func Capabilities(name string, user map[string]string) map[string]string {
+	host, _ := os.Hostname()
+	caps := map[string]string{
+		"Agent.Name":                    name,
+		"Agent.OS":                      OSName(),
+		"Agent.OSArchitecture":          Arch(),
+		"Agent.Version":                 version.Version,
+		protocol.CapabilityComputerName: host,
+	}
+	for _, t := range tools {
+		if p, err := exec.LookPath(t); err == nil {
+			caps[t] = p
+		}
+	}
+	if p, err := executor.BashPath(); err == nil {
+		caps["bash"] = p
+	}
+	for k, v := range user {
+		for d := range caps {
+			if strings.EqualFold(d, k) {
+				delete(caps, d)
+			}
+		}
+		caps[k] = v
+	}
+	return caps
+}

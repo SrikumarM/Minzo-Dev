@@ -1,6 +1,6 @@
 # Environments and approvals
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: environments and their VM resources are implemented in milestone M5, and deployments select their targets from them since M7. Checks, approvals and locks are design specification (M10).
 
 Environments are server-side deployment targets. Each one holds VM resources (agents with tags) and an ordered list of checks. This document covers resources, the four check kinds, the "Pending Approval" gate and the "Approve & Release" flow.
 
@@ -23,13 +23,13 @@ Related: [deployment-strategies.md](deployment-strategies.md), [agents.md](agent
 
 | Concept | Stored in | Notes |
 |---|---|---|
-| Environment | `environments` | A name, unique per project (`staging`, `production`). Pipelines reference it by name in a `deployment` job |
-| Resource | `environment_resources` | One VM: an agent plus a set of tags. Unique per (environment, agent) |
+| Environment | `environments` | A name, unique per project (`staging`, `production`). Pipelines reference it by name in a `deployment` job. Written `project/environment` where the project is not implied, for example in a registration token |
+| Resource | `environment_resources` | One VM: an agent plus a set of tags, named after the agent. Unique per (environment, agent), and its name unique per environment ignoring case |
 | Check | `environment_checks` | `kind` + `config` (JSON) + `ordinal`. Kinds: `branch_control`, `required_template`, `approval`, `exclusive_lock` |
 | Approval | `approvals`, `approval_decisions` | Created when a stage reaches an `approval` check |
 | Lock | `environment_locks` | At most one holder (run, stage) per environment |
 
-Managing environments, resources and checks needs `environments.manage` (Admin). Reading them needs `environments.read` (every role). See [rbac.md](rbac.md).
+Managing environments, resources and checks needs `environments.manage` (Admin). Reading them needs `*.read` (every role). Both are judged in the environment's project; a caller who cannot read that project gets `404`. See [rbac.md](rbac.md).
 
 Create an environment:
 
@@ -41,12 +41,14 @@ curl -sS https://ci.example.internal/api/environments \
 ```
 
 ```json
-{"id": 7, "project": "platform", "name": "production", "resources": 0, "checks": 0}
+{"id": 7, "project": "platform", "name": "production", "resources": 0, "createdAt": "2026-10-20T08:40:02Z"}
 ```
+
+The environment name follows the project name rule: 1 to 64 characters from `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit. A count of checks is added with the checks in M10.
 
 ## 2. VM resources
 
-A VM joins an environment when its agent registers. The agent stays a member of its pool; the environment resource is an extra membership.
+A VM joins an environment when its agent registers. The agent stays a member of its pool; the environment resource is an extra membership. Registration never creates an environment; create it first.
 
 ```bash
 ci-agent configure --url https://ci.example.internal --token rt_xxx \
@@ -62,21 +64,24 @@ The agent sends this in `POST /api/agent/v1/register`:
   "name": "web-01",
   "pool": "windows-iis-prod",
   "environments": [ {"name": "production", "tags": ["iis", "web"]} ],
-  "os": "Windows", "arch": "x64", "version": "1.0.0",
-  "capabilities": {"Agent.OS": "Windows", "powershell": "5.1"}
+  "os": "Windows", "arch": "X64", "version": "1.0.0",
+  "capabilities": {"Agent.OS": "Windows",
+                   "powershell": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"}
 }
 ```
 
 The server then:
 
-1. Checks that the registration token lists `production` in `allowed_environments`. Otherwise registration fails.
-2. Inserts or updates the `environment_resources` row: environment `production`, the new agent, name `web-01`, tags `{iis,web}`.
+1. Resolves `production` among the registration token's `allowedEnvironments`, for example `platform/production`. A bare name must match exactly one entry (`400` otherwise); a `project/environment` name must be listed as written. A name the token does not allow gets `403`; an environment that does not exist gets `404`.
+2. Inserts or updates the `environment_resources` row: environment `platform/production`, the agent, name `web-01`, tags `{iis,web}`. A resource of another agent with that name in the environment gets `409`.
+3. Removes the agent's resources in environments it did not request, so a re-registration leaves the agent in exactly the environments it names.
 
 Rules:
 
 - The resource name is the agent name. Name your agents so they sort well (`web-01`, not `web-1`). Rolling batches follow name order. See [deployment-strategies.md](deployment-strategies.md#2-target-selection).
-- One agent is at most one resource per environment. The register body takes an array, so one agent can join several environments.
-- Admins can edit tags or remove a resource later (UI: Environments, or the API below). A change applies to jobs that start after it. Running jobs keep their target snapshot.
+- One agent is at most one resource per environment. The register body takes an array, so one agent can join several environments; `ci-agent configure` takes one `--environment`.
+- Admins can edit tags or remove a resource later (UI: Environments, or the API below). Both are audited (`environment.resource.update`, `environment.resource.remove`). A change applies to jobs that start after it. Running jobs keep their target snapshot, but a removed target fails in them (see [Resources in deployments](#resources-in-deployments)).
+- A removed resource comes back only when its agent re-registers with that environment.
 - A deployment selects the resources that carry **all** of its `tags`.
 
 Edit tags and remove a resource:
@@ -91,6 +96,18 @@ curl -sS -X PATCH https://ci.example.internal/api/environments/7/resources/31 \
 curl -sS -X DELETE https://ci.example.internal/api/environments/7/resources/34 \
   -H "Authorization: Bearer $CI_API_TOKEN" -H "X-Requested-With: ci"
 ```
+
+### Resources in deployments
+
+Since M7 a VM deployment takes its targets from the environment's resources when the job starts, and rolls out to them in batches ([deployment-strategies.md](deployment-strategies.md#2-target-selection)):
+
+- **Selection.** The targets are the resources, in the run's project, that carry all the job's `tags`, narrowed by `resourceName` or `resourceId`, sorted by name. No target, or an enabled target whose agent is offline, fails the job before any dispatch.
+- **Disabled agents.** A resource whose agent is disabled is left out, with a warning on the job that names it. When an agent is disabled while its target's lifecycle dispatch is queued, the watchdog fails that dispatch with `AgentDisabled`, and the rollout halts.
+- **Membership at claim.** A target's dispatch is pinned to the target's agent and is offered only while the resource still belongs to that agent. The claim checks it under a lock in the same statement. An agent that re-registers without the environment loses the resource, and with it the pinned work. So a token without `production` cannot take over a production target's dispatches by re-registering its name.
+- **Removed targets.** A resource removed, or moved to another agent, while its dispatch is queued fails that dispatch with `TargetRemoved`. One removed before its batch is created gets a `Failed` row with `TargetRemoved`. Either way the target counts as failed and the rollout halts.
+- **Forks.** A run from a fork cannot deploy, and none of its jobs runs on an agent that is a resource of any environment, until the checks of M10 exist ([security.md](security.md#pull-requests-from-forks)).
+
+The stage gate exists since M7, but no environment has checks yet, so every stage passes it. Checks, approvals, the exclusive lock and `lockBehavior` take effect in M10 ([section 3](#3-checks)).
 
 ## 3. Checks
 
@@ -108,7 +125,7 @@ for check in checks(environments used by stage) ordered:
                        rejected => stage failed; expired => stage skipped
     exclusive_lock:    INSERT environment_locks ON CONFLICT DO NOTHING;
                        held => lockBehavior: sequential = wait, runLatest = cancel older waiting runs
--> stage running; jobs materialize
+-> stage running; its ready jobs start
 ```
 
 Checks are ordered by `ordinal`, which is their position in the array you POST. The reference order is `branch_control`, `required_template`, `approval`, `exclusive_lock`. With it, a rejected branch never asks a human, and nobody holds the lock while waiting for approval.
@@ -429,10 +446,9 @@ Checks live on the environment, in server configuration (ADR 0004, see [adr/](ad
 - **TBD:** whether `POST /api/environments/{id}/checks` replaces the whole list (assumed here) or appends. The §12.13 example addresses the environment by name; whether `{id}` also accepts a name is TBD.
 - **TBD:** defaults and required fields of the `approval` config (proposed: at least one of `approverRoles` / `approverUsers`; `minApprovals` default 1).
 - **TBD:** whether `approverUsers` holds usernames (as shown) or user ids.
-- **TBD:** whether environments can be auto-created at agent registration.
-- **TBD:** whether `ci-agent configure --environment` can repeat, to join several environments from the CLI.
+- **TBD:** creating an environment at agent registration. M5 refuses an environment that does not exist with `404`.
+- **TBD:** joining several environments from the CLI. M5's `ci-agent configure` takes one `--environment`; the register API takes a list.
 - **TBD:** what happens to a pending approval when the run is canceled.
 - **TBD:** the requester of a webhook-triggered run, for the self-approval rule (`requested_by` mapping from the git host user).
 - **TBD:** a timeout for stages that wait on `exclusive_lock`.
 - **TBD:** whether `Build.SourceBranch` of a pull-request run can ever pass `branch_control`.
-- **TBD:** exact paths of the resource endpoints (`PATCH` / `DELETE .../resources/{resourceId}` are proposed).

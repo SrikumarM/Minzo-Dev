@@ -1,0 +1,221 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package cli
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/batikair/pipelines/internal/server/api"
+	"github.com/batikair/pipelines/internal/server/compiler"
+	"github.com/batikair/pipelines/internal/server/config"
+	"github.com/batikair/pipelines/internal/server/cronrunner"
+	"github.com/batikair/pipelines/internal/server/dispatcher"
+	"github.com/batikair/pipelines/internal/server/gitprovider"
+	"github.com/batikair/pipelines/internal/server/gitproxy"
+	"github.com/batikair/pipelines/internal/server/leader"
+	"github.com/batikair/pipelines/internal/server/rbac"
+	"github.com/batikair/pipelines/internal/server/retention"
+	"github.com/batikair/pipelines/internal/server/runs"
+	"github.com/batikair/pipelines/internal/server/scheduler"
+	"github.com/batikair/pipelines/internal/server/secrets"
+	"github.com/batikair/pipelines/internal/server/store"
+	"github.com/batikair/pipelines/internal/server/watchdog"
+	"github.com/jackc/pgx/v5"
+)
+
+// housekeeping is how often expired sessions, old login counters, old webhook delivery ids and
+// old processed trigger events are deleted.
+const housekeeping = 10 * time.Minute
+
+// Tests point these at a gittest host: the CA file git trusts and the client of host API calls.
+// Operators have no setting for either.
+var (
+	gitCA      string
+	hostClient = http.DefaultClient
+)
+
+// serve runs the server until ctx ends. ready, when set, is called with the listening address.
+func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, ready func(addr string)) error {
+	cfg, err := config.LoadServe(getenv)
+	if err != nil {
+		return err
+	}
+	var certs []tls.Certificate
+	if cfg.TLSCert != "" {
+		// Read now, so a bad file stops the server before it touches the database.
+		c, err := tls.LoadX509KeyPair(cfg.TLSCert, cfg.TLSKey)
+		if err != nil {
+			return err
+		}
+		certs = append(certs, c)
+	}
+	sealer, err := secrets.New(cfg.MasterKey)
+	if err != nil {
+		return err
+	}
+	comp, err := compiler.New()
+	if err != nil {
+		return err
+	}
+	// git http-backend needs an absolute project root.
+	cacheDir, err := filepath.Abs(cfg.GitCacheDir)
+	if err != nil {
+		return err
+	}
+	pool, applied, err := open(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	for _, name := range applied {
+		log.Info("applied migration", "file", name)
+	}
+	m, err := rbac.LoadMatrix(ctx, pool)
+	if err != nil {
+		return err
+	}
+	// One Mirrors per replica, so run creation, the poller and the proxy share its fetch locks.
+	mirrors := &gitprovider.Mirrors{Dir: cacheDir, CAFile: gitCA}
+	proxy, err := gitproxy.New(pool, mirrors, sealer, log)
+	if err != nil {
+		return err
+	}
+	creator := &runs.Creator{DB: pool, Compiler: comp, Mirrors: mirrors, Sealer: sealer, PublicURL: cfg.PublicURL}
+	worker := runs.NewWorker(pool, creator, log, runs.Options{})
+	statuses := gitprovider.NewStatusWorker(pool, sealer, hostClient, log, gitprovider.StatusOptions{})
+	recompute := func(ctx context.Context, tx pgx.Tx, pipeline int64, sha string) error {
+		return gitprovider.Recompute(ctx, tx, cfg.PublicURL, pipeline, sha)
+	}
+	// The background loops stop, and are waited for, before the pool closes.
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	ctx, stopLoops := context.WithCancel(ctx)
+	defer stopLoops()
+	// connect opens a connection outside the pool, for the wake-up listener and the leader lock.
+	connect := func(ctx context.Context) (*pgx.Conn, error) {
+		return pgx.ConnectConfig(ctx, pool.Config().ConnConfig.Copy())
+	}
+	hub := dispatcher.NewHub(log)
+	wg.Go(func() { hub.Run(ctx, connect) })
+	wg.Go(func() {
+		(&leader.Leader{Connect: connect, Log: log}).Run(ctx, func(ctx context.Context) {
+			// A new term starts a new watchdog, in grace, and a new cron runner, scheduler and log
+			// retention beside it.
+			var term sync.WaitGroup
+			term.Go(func() { cronrunner.New(pool, log, cronrunner.Options{}).Run(ctx) })
+			term.Go(func() { retention.New(pool, log, retention.Options{Days: cfg.LogRetentionDays}).Run(ctx) })
+			term.Go(func() {
+				scheduler.New(pool, log, scheduler.Options{Recompute: recompute, StatusWake: statuses.Wake, Tasks: comp.Tasks(),
+					PublicURL: cfg.PublicURL}).Run(ctx)
+			})
+			watchdog.New(pool, log, watchdog.Options{Timeout: cfg.HeartbeatTimeout}).Run(ctx)
+			term.Wait()
+		})
+	})
+	wg.Go(func() { worker.Run(ctx) })
+	wg.Go(func() { statuses.Run(ctx) })
+	wg.Go(func() {
+		gitprovider.NewPoller(pool, mirrors, sealer, hostClient, log,
+			gitprovider.PollerOptions{Workers: cfg.GitPollWorkers, Wake: worker.Wake}).Run(ctx)
+	})
+	wg.Go(func() {
+		t := time.NewTicker(housekeeping)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				if err := store.DeleteExpired(ctx, pool, cfg.SessionTTL); err != nil && ctx.Err() == nil {
+					log.Error("housekeeping", "err", err)
+				}
+			}
+		}
+	})
+
+	// Held job polls end when shutdown starts, so it does not wait for them; other requests
+	// finish normally.
+	pollStop, endPolls := context.WithCancel(context.Background())
+	defer endPolls()
+	mux := http.NewServeMux()
+	mux.Handle("GET /download/{name}", downloads(cfg.AgentDir))
+	// Outside the API's gates: the dispatch's job token is the proxy's only credential (ADR 0002).
+	mux.Handle(gitproxy.Pattern, proxy)
+	mux.Handle("/", api.New(pool, m, api.Options{SessionTTL: cfg.SessionTTL, TrustedProxies: cfg.TrustedProxies, Log: log,
+		Hub: hub, PollStop: pollStop, Sealer: sealer, Wake: worker.Wake, PublicURL: cfg.PublicURL, Mirrors: mirrors, Runs: creator}))
+	// No WriteTimeout: a proxied checkout streams for as long as the pack takes.
+	srv := &http.Server{
+		Handler:           mux,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+	}
+	srv.RegisterOnShutdown(endPolls)
+	ln, err := net.Listen("tcp", cfg.Listen)
+	if err != nil {
+		return err
+	}
+	if certs != nil {
+		srv.TLSConfig = &tls.Config{Certificates: certs, MinVersion: tls.VersionTLS12}
+		ln = tls.NewListener(ln, srv.TLSConfig)
+	}
+	log.Info("listening", "addr", ln.Addr().String(), "tls", certs != nil)
+	if ready != nil {
+		ready(ln.Addr().String())
+	}
+	done := make(chan error, 1)
+	go func() { done <- srv.Serve(ln) }()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+	}
+	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdown); err != nil {
+		return err
+	}
+	if err := <-done; !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	log.Info("stopped")
+	return nil
+}
+
+// agentFiles are the files served under /download/.
+var agentFiles = map[string]bool{"ci-agent-linux-amd64": true, "ci-agent-windows-amd64.exe": true}
+
+// downloads serves the agent binaries in dir without sign-in, so a new machine can fetch the
+// agent before it has any credential (docs/agents.md).
+func downloads(dir string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := r.PathValue("name")
+		if !agentFiles[name] {
+			http.NotFound(w, r)
+			return
+		}
+		f, err := os.Open(filepath.Join(dir, name))
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		defer f.Close()
+		st, err := f.Stat()
+		if err != nil || !st.Mode().IsRegular() {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+		http.ServeContent(w, r, name, st.ModTime(), f)
+	})
+}

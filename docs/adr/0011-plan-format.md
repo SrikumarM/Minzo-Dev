@@ -50,7 +50,8 @@ sorts map keys, indents with two spaces and does not escape HTML characters.
 - A deployment job has `environment {name, resourceName, resourceId, resourceType, tags}` and
   `deployment {strategy, maxParallel, hooks}`. `strategy` is `runOnce` or `rolling`. `hooks` is
   keyed `preDeploy`, `deploy`, `routeTraffic`, `postRouteTraffic`, `onFailure` and `onSuccess`;
-  each hook has `pool`, `steps` and, on `deploy`, `autoDownload`.
+  each hook has `steps` and, on `deploy`, `autoDownload`. A hook has no pool: all hooks of a
+  target run on that target's agent.
 
 **Steps**
 

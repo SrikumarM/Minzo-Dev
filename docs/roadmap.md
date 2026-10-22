@@ -91,37 +91,50 @@ expected diagnostics.
 2. pgx query layer.
 3. argon2id, sessions, API tokens, and `bootstrap-admin`.
 4. `rbac.Require`, the seed roles and permissions, and the audit log.
-5. Users and roles API.
+5. Users, roles, projects, API token and audit log API.
 
 **Accept when:** the RBAC matrix test (each route x role → expected 2xx or 403) passes, and
-integration tests run against the compose PostgreSQL. Reference: [rbac.md](rbac.md).
+integration tests run against PostgreSQL 16 in Docker (`scripts/testdb.sh`). Reference:
+[rbac.md](rbac.md), [ADR 0012](adr/0012-sessions-tokens-and-route-permissions.md).
 
 ### M5: Pools, registration, heartbeat, watchdog; agent connectivity
 
-1. Registration tokens API.
-2. `/register`, `/heartbeat`, `/jobs/next` (long-poll with `SKIP LOCKED`, plus demand matching).
+1. `0002_agents.sql`; registration token, pool, agent and environment API.
+2. `/register`, `/heartbeat`, `/jobs/next` (demand matching, then the claim with `SKIP LOCKED`,
+   woken by `LISTEN/NOTIFY`) and `/complete`.
 3. Environment resources join at registration.
-4. Watchdog loop.
+4. Leader election and the watchdog loop, with a grace period after gaps (TD-01).
 5. Agent `configure`, `run`, `service install` (Windows SCM and systemd), the heartbeat and poll
-   goroutines, and capability detection.
+   goroutines, and capability detection. A placeholder runner fails each claimed job until M8
+   (TD-37).
+6. The server serves the agent binaries at `/download/`.
 
 **Accept when:** an agent registers, shows online, is killed, and shows offline within 60 s
 (45 s heartbeat timeout + up to 15 s until the next watchdog pass). The Windows build installs as
-a service.
+a service. An automated test runs the first part against a real agent process with the default
+timers; the Windows service install is a manual check. Reference: [agents.md](agents.md),
+[api/agent-protocol.md](api/agent-protocol.md),
+[ADR 0013](adr/0013-agent-registration-claims-and-liveness.md).
 
 ### M6: Connections, git mirror, proxy, webhooks, compiler to runs
 
-1. Connection kinds and encrypted auth.
-2. Mirror cache (`git clone --mirror`, `fetch`, `show`, `rev-parse`).
-3. Smart-HTTP proxy with job-token auth and a SHA allow-list
+1. `0003_git.sql`; connection kinds, the connection and pipeline API, and `auth` and webhook
+   secrets sealed with `CI_MASTER_KEY`.
+2. Mirror cache: one bare repository per repository (`git init --bare`, `gc.auto=0`), fetched
+   on demand; read with `cat-file`, `rev-parse`, `diff`, `merge-base` and `log`
+   ([ADR 0014](adr/0014-git-mirrors-proxy-and-trigger-queue.md)).
+3. Smart-HTTP proxy with job-token auth, protocol v2 `fetch` only, for the pinned SHAs only
    ([ADR 0002](adr/0002-git-creds-job-token-proxy.md)).
 4. Webhook verifiers for 4 kinds, with a replay cache.
 5. Trigger modes (`webhook`, `poll`, `both`) and the poller, with a baseline on the first poll
    ([git-hosts.md](git-hosts.md#3-polling)).
-6. `trigger_events` deduplication shared by webhooks and polls
-   ([git-hosts.md](git-hosts.md#4-deduplication)).
-7. Trigger, PR, path and tag matching; the schedules cron runner; resource-pipeline triggers.
-8. Manual queue with runtime parameters.
+6. `trigger_events` deduplication shared by webhooks and polls, and the trigger queue workers
+   that turn events into runs ([git-hosts.md](git-hosts.md#4-deduplication)).
+7. Trigger, PR, path and tag matching; the schedules cron runner on the leader; repository and
+   pipeline resource triggers, read from each pipeline's default branch.
+8. Manual queue with runtime parameters; run names and `$(Rev:r)` counters.
+
+Runs stay `queued`: nothing runs them until M7 and M8.
 
 **Accept when:** a push to a local bare repo creates a run with pinned SHAs. With
 `triggerMode: poll` and no inbound path, a push starts a run within one interval plus jitter. A
@@ -130,13 +143,46 @@ runs. Reference: [git-hosts.md](git-hosts.md).
 
 ### M7: Scheduler and deployment strategies
 
-1. Stage and job DAG with conditions and dependency contexts.
-2. Matrix, parallel and `maxParallel`.
-3. `pool: server` tasks.
-4. Deployment without a resource; the rolling engine and `runOnce`.
-5. Hooks, output variables, `lockBehavior`, cancel cascade.
+Done. What shipped:
+
+1. `0004_scheduler.sql` and the leader's reconcile loop (`internal/server/scheduler`): stage and
+   job rows from the run's start, the stage and job graph, server-side conditions with
+   `dependencies` and `stageDependencies` (direct dependencies only), `$[ ]` values,
+   `counter()` (one value per run), variables merged by scope with the run-time predefined values
+   on top, and the job message ([ADR 0015](adr/0015-scheduler-reconcile-deployments-and-status-outbox.md)).
+2. Matrix, parallel and `maxParallel`; a leg's outputs as `<leg>.<step>.<var>`.
+3. `pool: server` jobs (`internal/server/servertasks`): only `Wait@1` runs. `ManualApproval@1`
+   moved to M10 and `HttpRequest@1` in `pool: server` to M12; until then a server job that reaches
+   one fails with the milestone in the message.
+4. Deployment without a resource; the rolling engine and `runOnce`: target snapshot, batch
+   sizing, the halt rule, outcome hooks as separate dispatches pinned to the lifecycle agent, and
+   output keys per hook and target ([deployment-strategies.md](deployment-strategies.md)).
+5. Output variables reported in `complete` (64 KiB at most) and the cancel cascade, with
+   `POST /api/runs/{id}/cancel`. `lockBehavior` is carried in the Plan and takes effect with the
+   `exclusive_lock` check in M10.
 6. Git status reporter: the outbox, the run that owns a status, and retries
-   ([git-hosts.md](git-hosts.md#5-status-reporting)).
+   ([git-hosts.md](git-hosts.md#5-status-reporting)), with `gitStatus` on the run and
+   `statusState` on the connection.
+7. Pinned hooks reconciled with the M5 watchdog: an outcome hook waits for its agent for one job
+   timeout after it is queued, then an `on.failure` hook is skipped and an `on.success` hook
+   fails. The 5-minute pinned-offline rule applies to lifecycle dispatches only.
+8. Pinned work stays inside the token's scope: a claim of a deployment target's dispatch checks
+   that the target's resource still belongs to the claiming agent, and the watchdog fails such a
+   dispatch with `TargetRemoved` once it no longer does, or with `AgentDisabled` when its agent is
+   disabled.
+9. `runs.Finished` is called in the transaction that sets a run's final status.
+10. The fork policy: a run from a fork waits until a user with `runs.queue` authorizes it
+    (`POST /api/runs/{id}/authorize`), and its jobs get no secrets or connections. Its deployment
+    jobs, and jobs whose pool holds an environment's agent, fail until M10 adds environment checks.
+11. The connection used as a step input is checked again when the job starts.
+12. Pipeline triggers with a `stages` filter fire when every listed stage succeeded, checked when
+    the upstream run finishes ([TD-51](tech-debt.md#register)). Pull request runs fire no
+    pipeline trigger.
+13. `pr.autoCancel`: a new push to the pull request, a close and a merge cancel its older
+    unfinished runs.
+14. A predefined variable wins over a user variable of the same name, in any letter case.
+15. Manual stages (`POST /api/runs/{id}/stages/{name}/start`) and the run timeline
+    (`GET /api/runs/{id}/timeline`).
 
 **Accept when:** simulation tests with fake agents cover the halt rule, percentage batch sizing,
 `AgentLost`, and `on.failure` / `on.success` placement. Against a fake git host, a pull request
@@ -144,30 +190,86 @@ run posts pending then success on the pull request head under `ci/<statusName>`,
 retried, and a `401` stops and shows on the run. Reference:
 [deployment-strategies.md](deployment-strategies.md), [git-hosts.md](git-hosts.md#5-status-reporting).
 
+How it is met: `TestRollingSimulation` (`internal/server/scheduler/sim_test.go`) drives a
+10-target rolling deployment at `25%` with fake agents that claim and complete through the agent
+statements: batches of 3, 3, 3 and 1, a failure in batch 2 that halts the rollout, a lost agent
+whose `on.failure` runs when it returns, and the same dispatches with one leader, a new leader at
+every reconcile, and two leaders at once. The deployment tests beside it (`deploy_test.go`) cover
+`on.success` placement and an outcome hook whose agent never returns. `TestSchedulerAcceptance`
+(`internal/server/cli/scheduler_e2e_test.go`) runs `serve` against a fake host: a pull request
+run on a `github` connection posts `pending` then `success` under `ci/<statusName>`, a `503` is
+retried after the backoff, and a `401` stops the row and shows on the run's `gitStatus` and the
+connection's `statusState`.
+
 ### M8: Agent executor
 
-1. Step loop, conditions and macros.
-2. `CommandLine@1`, `BashScript@1`, `PowerShellScript@1`, `PythonRun@1`.
-3. `##ci` parser and masker.
-4. Log batching with disk spill.
-5. Checkout through the proxy.
-6. Timeouts, retries, process-tree cancel (Linux process group, Windows Job Object).
+Done. What shipped:
+
+1. `0005_executor.sql` and the executor (`internal/agent/executor`): the step loop, step
+   conditions with `Agent.JobStatus`, `$(var)` macros, the step environment with a deny-list of
+   names a variable never maps onto, `timeoutInMinutes`, `retryCountOnTaskFailure` (at most 10,
+   never after a cancel or timeout) and `continueOnError`
+   ([ADR 0016](adr/0016-agent-executor-spool-and-job-reports.md)).
+2. `CommandLine@1`, `BashScript@1` (Git for Windows bash on Windows), `PowerShellScript@1` and
+   `PythonRun@1`.
+3. The `##ci` parser and the masker: case-insensitive commands, unknown and malformed commands
+   kept as text with one warning, secrets masked from the setter line on
+   ([logging-commands.md](logging-commands.md)).
+4. Every masked line spooled to `<work>/_spool`, then sent in batches of one step; step records
+   and secret variables through the job routes; at most 1,000,000 lines per dispatch. The server
+   stores them in `timeline`, `log_lines` and `run_variables`, serves the logs and the step
+   records through the REST API, and deletes logs after `CI_LOG_RETENTION_DAYS`.
+5. Checkout through the proxy, with the job token in git's environment only; `clean`,
+   `fetchDepth`, sparse checkout, `persistCredentials`, `workspaceRepo` and `s/<alias>`.
+6. Process trees: a process group on Linux (SIGTERM, SIGKILL after 5 s), a Job Object on
+   Windows. Cancel runs the steps whose condition holds under `canceled()` within the cancel
+   grace less 30 s.
+7. The M5 code-review follow-ups:
+   - the first stop signal lets the current step run for up to 4 minutes, runs no further step,
+     and reports through a context the stop does not cancel, so the job ends `Failed` rather than
+     `AgentLost`; a second stop signal or a Windows Shutdown kills it;
+   - a heartbeat `cancel` for the running dispatch cancels it, and a `401` on any job report
+     kills it without `complete`;
+   - a claim requeued 3 times fails with `AgentLost` on its next loss;
+   - steps run as the agent's service account, which pipeline code can act as; pools and hosts
+     are the trust boundary ([security.md](security.md#pipeline-code-on-the-agent)).
 
 **Accept when:** end-to-end runs the hello-world pipeline on Linux and Windows agents.
+
+How it is met: `TestExecutorAcceptance` (`internal/server/cli/executor_e2e_test.go`) wires an
+agent loop as `ci-agent run` does and runs the hello-world pipeline against `serve` and a git host
+through the server's git proxy: the run succeeds, the timeline lists its four steps, and their
+logs read back through the API. A second pipeline masks a secret and prints 10,000 lines, all
+stored, within 2 s of the bare script. The Windows half is a manual run of the cross-compiled
+`ci-agent.exe` on a Windows host against the server in Docker.
 
 ### M9: Artifacts and redeploy guard
 
 1. Presign and commit endpoints, plus insert-only rows.
 2. `ArtifactPublish@1`, `ArtifactDownload@1`, and the deploy-hook auto-download.
 3. Redeploy endpoint with the plan rewrite ([ADR 0005](adr/0005-redeploy-guard-plan-rewrite.md)).
+4. Decide who may download another project's artifacts. Since M6 a pipeline resource may name
+   another project's pipeline and pins its run without that check, so `download` must not trust
+   such a pin until this is settled (M6 hand-off).
+5. Settle what a pipeline resource's `version` means, a run number or a run id
+   ([TD-43](tech-debt.md#register)).
 
 **Accept when:** guard unit tests pass, and end-to-end a redeploy of run N-2 deploys the N-2
 sha256. Reference: [artifacts-and-redeploy.md](artifacts-and-redeploy.md).
 
 ### M10: Environment checks and approvals
 
-1. `branch_control`, `required_template`, `approval`, `exclusive_lock`.
+1. `branch_control`, `required_template`, `approval`, `exclusive_lock`, in the stage gate the
+   M7 scheduler passes every stage through; `lockBehavior` with the lock.
 2. Approvals API and expiry.
+3. `ManualApproval@1` in `pool: server` jobs, with the approvals inbox and its response API
+   (moved from M7).
+4. Deployments of runs from forks: replace the M7 rule that fails a fork run's deployment jobs,
+   and its jobs on an environment's agents, with the environment checks. Check at claim time too,
+   so an agent that joins an environment after the job started cannot take a fork run's job
+   ([TD-53](tech-debt.md#register)).
+5. The status descriptions `Waiting for approval`, `Waiting for lock` and `Approval expired`
+   ([git-hosts.md](git-hosts.md#51-what-is-reported)).
 
 **Accept when:** end-to-end shows that a Developer's approve gets 403, self-approval is refused,
 a Release Manager's approve releases the stage, and a feature branch is blocked by branch
@@ -186,6 +288,8 @@ timeline returns 0 rows. Reference: [security.md](security.md).
 
 1. Implement the 20 Tier 1 tasks natively in Go, each with its built-in manifest and doc.
 2. Task registry with the built-in manifests (no plugin import in v1).
+3. `HttpRequest@1` in `pool: server` jobs as well as on agents, with its connection inputs
+   (moved from M7).
 
 **Accept when:** each task has unit tests (Windows-only IIS tasks run under a `windows`-tagged
 test against a temporary site, or are skipped with a reason). Reference:

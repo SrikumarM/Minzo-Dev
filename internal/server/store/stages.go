@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package store
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// RunStage is the scheduler's row of one stage of a run.
+type RunStage struct {
+	ID              int64
+	RunID           int64
+	Name            string
+	Position        int    // the stage's place in the Plan, from 0
+	Status          string // pending, waiting, running or completed
+	WaitingReason   string // "": none; manual
+	Result          *string
+	StartedByUserID *int64 // the user who started a manual stage
+	StartedAt       *time.Time
+	FinishedAt      *time.Time
+}
+
+const stageCols = `id, run_id, name, position, status, coalesce(waiting_reason, ''), result, started_by_user_id, started_at,
+	finished_at`
+
+func scanStage(row pgx.Row) (RunStage, error) {
+	var s RunStage
+	err := row.Scan(&s.ID, &s.RunID, &s.Name, &s.Position, &s.Status, &s.WaitingReason, &s.Result, &s.StartedByUserID,
+		&s.StartedAt, &s.FinishedAt)
+	return s, err
+}
+
+// CreateStages inserts a pending row for each stage of run, named names in Plan order.
+// ErrConflict: the run already has one of them; the transaction is then aborted.
+func CreateStages(ctx context.Context, db DB, run int64, names []string) error {
+	_, err := db.Exec(ctx, `INSERT INTO run_stages (run_id, name, position)
+		SELECT $1, n, o - 1 FROM unnest($2::text[]) WITH ORDINALITY AS t(n, o)`, run, names)
+	return conflict(err)
+}
+
+// StagesOfRun returns the stages of run in Plan order.
+func StagesOfRun(ctx context.Context, db DB, run int64) ([]RunStage, error) {
+	rows, err := db.Query(ctx, "SELECT "+stageCols+" FROM run_stages WHERE run_id = $1 ORDER BY position", run)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (RunStage, error) { return scanStage(row) })
+}
+
+// SetStage writes the status, waiting reason, result and times of stage s.ID. ErrNotFound: no
+// such stage.
+func SetStage(ctx context.Context, db DB, s RunStage) error {
+	return affected(db.Exec(ctx, `UPDATE run_stages SET status = $2, waiting_reason = nullif($3, ''), result = $4,
+		started_at = $5, finished_at = $6 WHERE id = $1`, s.ID, s.Status, s.WaitingReason, s.Result, s.StartedAt, s.FinishedAt))
+}
+
+// StartManualStage records that user started the waiting stage name of run, which wakes the
+// scheduler, and returns the stage. ErrNotFound: the run has no such stage. ErrConflict: the stage
+// is not waiting, or someone already started it.
+func StartManualStage(ctx context.Context, db DB, run int64, name string, user int64) (RunStage, error) {
+	s, err := scanStage(db.QueryRow(ctx, `UPDATE run_stages SET started_by_user_id = $3
+		WHERE run_id = $1 AND name = $2 AND status = 'waiting' AND started_by_user_id IS NULL
+		RETURNING `+stageCols, run, name, user))
+	if err = one(err); !errors.Is(err, ErrNotFound) {
+		return s, err
+	}
+	var exists bool
+	if err := db.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM run_stages WHERE run_id = $1 AND name = $2)", run, name).
+		Scan(&exists); err != nil {
+		return s, err
+	}
+	if exists {
+		return s, ErrConflict
+	}
+	return s, ErrNotFound
+}

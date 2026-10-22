@@ -1,0 +1,27 @@
+{
+  "subscriptionId": "6c4f2e1a-0000-4000-8000-000000000001",
+  "notificationId": 13,
+  "id": "2ab4e3d3-b7a6-425e-92b1-5a9982c1269e",
+  "eventType": "git.pullrequest.updated",
+  "message": {"text": "Dev One updated the source branch of pull request 7."},
+  "resource": {
+    "repository": {
+      "id": "278d5cd2-584d-4b63-824a-2ba458937249",
+      "name": "app",
+      "project": {"id": "6ce954b1-ce1f-45d1-b94d-e6bf2464ba2c", "name": "Platform"}
+    },
+    "pullRequestId": 7,
+    "status": "active",
+    "isDraft": false,
+    "title": "Add login",
+    "sourceRefName": "refs/heads/feature/login",
+    "targetRefName": "refs/heads/main",
+    "mergeStatus": "succeeded",
+    "lastMergeSourceCommit": {"commitId": "cccccccccccccccccccccccccccccccccccccccc"},
+    "lastMergeTargetCommit": {"commitId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
+    "lastMergeCommit": {"commitId": "dddddddddddddddddddddddddddddddddddddddd"},
+    "forkSource": null
+  },
+  "resourceVersion": "1.0",
+  "createdDate": "2026-10-22T09:15:01Z"
+}

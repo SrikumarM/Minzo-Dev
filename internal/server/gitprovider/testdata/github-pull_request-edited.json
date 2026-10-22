@@ -1,0 +1,35 @@
+{
+  "action": "edited",
+  "number": 7,
+  "changes": {
+    "base": {
+      "ref": {"from": "develop"},
+      "sha": {"from": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+    }
+  },
+  "pull_request": {
+    "url": "https://api.github.com/repos/acme/app/pulls/7",
+    "id": 9007,
+    "number": 7,
+    "state": "open",
+    "locked": false,
+    "title": "Add login",
+    "user": {"login": "dev1", "id": 501},
+    "draft": false,
+    "merged": false,
+    "head": {
+      "label": "acme:feature/login",
+      "ref": "feature/login",
+      "sha": "cccccccccccccccccccccccccccccccccccccccc",
+      "repo": {"id": 1001, "name": "app", "full_name": "acme/app", "fork": false}
+    },
+    "base": {
+      "label": "acme:main",
+      "ref": "main",
+      "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "repo": {"id": 1001, "name": "app", "full_name": "acme/app", "fork": false}
+    }
+  },
+  "repository": {"id": 1001, "name": "app", "full_name": "acme/app", "private": true, "default_branch": "main"},
+  "sender": {"login": "dev1", "id": 501, "type": "User"}
+}

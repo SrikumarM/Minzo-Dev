@@ -47,10 +47,10 @@ A top bar holds the project picker and the user menu (display name, **Sign out**
 | Admin | Users and roles | `/admin/users` | Global |
 | Admin | Audit log | `/admin/audit` | Global |
 
-- The project picker lists `GET /api/projects` (**TBD**). Switching project keeps the current screen. The browser remembers the last project; after login the user lands on that project's Dashboard.
+- The project picker lists `GET /api/projects`: every project for a user with a global role, otherwise the projects where the user holds a role. Switching project keeps the current screen. The browser remembers the last project; after login the user lands on that project's Dashboard.
 - **Approvals** carries a badge: the number of pending approvals the user can decide (`canApprove`, see [section 7](#7-approvals-inbox)).
 - A run has a global route, `/runs/{id}`, so links in approval cards, notifications and the audit log work without a project.
-- Every screen is readable by every role, because every role holds `*.read` ([rbac.md](rbac.md#permission-matrix)). Global screens (pools, agents, tokens, tasks, users) need a global role; see [open items](#18-open-items). The Admin group is shown to everyone; its write actions are hidden from users without the permission.
+- Every screen is readable by every role, because every role holds `*.read` ([rbac.md](rbac.md#permission-matrix)). Global screens (pools, agents, tokens, tasks, users, audit log) need a global role ([rbac.md](rbac.md#project-scoped-vs-global-roles)). New users get no role by default, so an admin assigns one; a user with only project roles sees `403` on the global screens and on the Dashboard's Agents panel. The Admin group is shown to everyone; its write actions are hidden from users without the permission.
 
 ## 2. Rules for every screen
 
@@ -205,6 +205,7 @@ Route `/login`. Permission: none.
 
 - **Form:** username and password. The first admin is created with `ci-server bootstrap-admin` ([README](../README.md#5-minute-quick-start-target-ux)).
 - **Submit:** `POST /api/auth/login`, then `GET /api/me`, then the return URL or the last project's Dashboard.
+- **One-time password.** When the login answer has `mustChangePassword: true` (a new account, a reset or `bootstrap-admin`), the SPA shows a **Choose a password** form before anything else: current password, new password twice, `POST /api/me/password`. Every other call answers `403 password_change_required` until then.
 
 | Response | Message |
 |---|---|
@@ -212,6 +213,7 @@ Route `/login`. Permission: none.
 | `429` | "Too many attempts. Wait one minute and try again." |
 
 - **Sign out** in the user menu calls `POST /api/auth/logout` and returns to Login.
+- **My account** in the user menu: change password (`POST /api/me/password`, which signs out the user's other sessions) and API tokens (`GET`, `POST` and `DELETE /api/me/tokens`). A new token's value is shown once, with a copy button.
 
 ## 5. Pipelines
 
@@ -379,7 +381,7 @@ Route `/agents`.
 - Table: name, description, total agents, idle, busy, offline, disabled.
 - **New pool** (`pools.manage`): `POST /api/pools`.
 
-**Agents.** Data: `GET /api/agents`, filterable by pool and status (**TBD**).
+**Agents.** Data: `GET /api/agents`, filterable by `pool` and `status`.
 
 - **Table:** name, pool, hostname, OS and architecture, agent version, status, last heartbeat (relative), environments with tags.
 - **Status** is one of:
@@ -400,12 +402,12 @@ Route `/agents`.
 
 Route `/admin/regtokens`.
 
-- **Table:** name, allowed pools, allowed environments, auto-create, uses of max uses, expiry, revoked. Data: `GET /api/regtokens` (**TBD**).
+- **Table:** name, allowed pools, allowed environments (`project/environment`), auto-create, hold until enabled, uses of max uses, expiry, revoked. Data: `GET /api/regtokens`.
 
 | Action | Permission | Calls |
 |---|---|---|
-| **New token**: name, allowed pools, allowed environments, auto-create, expiry, max uses | `regtokens.manage` | `POST /api/regtokens` |
-| **Revoke** | `regtokens.manage` | `POST /api/regtokens/{id}/revoke` (**TBD**) |
+| **New token**: name, allowed pools, allowed environments, auto-create, hold until enabled, expiry (at most 365 days), max uses | `regtokens.manage` | `POST /api/regtokens` |
+| **Revoke** | `regtokens.manage` | `POST /api/regtokens/{id}/revoke` |
 
 After create, the token value shows once, with **Copy** and the warning "This token is shown only once." Closing the dialog discards it. See [runbooks/rotate-registration-token-and-agent-secret.md](runbooks/rotate-registration-token-and-agent-secret.md).
 
@@ -462,17 +464,20 @@ Route `/admin/users`. Writes need `users.manage`.
 **Users.** Data: `GET /api/users`.
 
 - Table: username, display name, email, roles (global and per project).
-- **New user:** `POST /api/users`.
-- **Assign or revoke a role**, global or for one project. The endpoint shapes are open in [api/rest.md](api/rest.md#open-items).
+- **New user:** `POST /api/users`. The answer's one-time password is shown once, to hand to the user.
+- **Edit:** display name, email, enabled, and roles (at most one global role and one per project) with `PATCH /api/users/{id}`.
+- **Reset password:** `POST /api/users/{id}/password-reset` shows a new one-time password and signs the user out everywhere.
+- **API tokens** of the user: list and revoke (`/api/users/{id}/tokens`).
+- **Projects:** create one with `POST /api/projects` (`projects.manage`). Names are lowercase and cannot change.
 
 **Roles.** The four roles and their permissions, read-only, from `GET /api/roles`.
 
 ## 15. Audit log
 
-Route `/admin/audit`. Data: `GET /api/audit` (**TBD**).
+Route `/admin/audit`. Data: `GET /api/audit` ([api/rest.md](api/rest.md#audit-log)). Needs `*.read` in a global role.
 
 - **Table:** time, actor (or "system"), action, target. Expanding a row shows `data` as JSON; secret values are already redacted ([rbac.md](rbac.md#audit-log)).
-- **Filters:** actor, action or action area (for example `approval.*`), target type and id, time range.
+- **Filters:** actor, action, target type and id, time range. The API matches one action name; an action area (for example `approval.*`) is filtered in the SPA from the loaded pages.
 - A target that is a run or an approval links to its screen.
 
 ## 16. API additions this UI needs
@@ -481,7 +486,7 @@ New endpoints and fields. Each is **TBD** until it is added to [api/rest.md](api
 
 | # | Endpoint or field | Used by |
 |---|---|---|
-| A1 | `GET /api/projects` | Project picker |
+| A1 | `GET /api/projects` (added in M4) | Project picker |
 | A2 | On `GET /api/projects/{p}/pipelines`, per pipeline: `lastRun` (run summary), `firstError` (`{stage, job, step, message}`), `failureStreak`, `failingSince`; and a `failing=true` filter that applies the [failing rule](#failing-pipelines) | Pipelines tab; Failing pipelines |
 | A3 | `GET /api/runs?project=&pipelineId=&branch=&result=&reason=&requestedBy=&limit=&cursor=`, each item with a stage summary (name, status, result) | Runs tab; pipeline page; Recent runs |
 | A4 | `project`, `sourceMessage` (first line of the head commit message) and `waitedSeconds` ([definition](#durations-ran-and-waited)) on run objects | Every run list; run header; permissions on `/runs/{id}` |
@@ -492,14 +497,12 @@ New endpoints and fields. Each is **TBD** until it is added to [api/rest.md](api
 | A9 | `GET /api/environments/{id}/deployments` | Environment Deployments tab |
 | A10 | `project` filter and `lastDeployment` on `GET /api/environments` | Environments list |
 | A11 | `GET /api/projects/{p}/deployments/current`: per pipeline and environment, the live run ([rule](#whats-deployed-where)), the build of each target for VM environments, runs deploying, pending approval or waiting for the lock, and the last failed attempt | What's deployed where |
-| A12 | Idle, busy, offline and disabled counts on `GET /api/pools` | Agents panel; Pools |
-| A13 | `pool` and `status` filters on `GET /api/agents` | Agents |
+| A12 | Idle, busy, offline and disabled counts on `GET /api/pools` (added in M5) | Agents panel; Pools |
+| A13 | `pool` and `status` filters on `GET /api/agents` (added in M5) | Agents |
 
 Already open in [api/rest.md](api/rest.md#open-items) and needed here:
 
-- `GET /api/regtokens` and `POST /api/regtokens/{id}/revoke`.
-- The audit log read endpoint and its filters.
-- Full shapes for connections, variable groups, secure files, users and role assignment.
+- Full shapes for connections, variable groups and secure files.
 
 ## 17. Not in v1
 
@@ -512,8 +515,6 @@ Already open in [api/rest.md](api/rest.md#open-items) and needed here:
 
 ## 18. Open items
 
-- **TBD:** whether audit log reads should need Admin. Today the RBAC matrix gives `*.read` to every role.
-- **TBD:** whether every user gets a global Viewer role by default. Pools, agents, tokens, tasks and users are governed by global roles only ([rbac.md](rbac.md#project-scoped-vs-global-roles)), so a user with only project roles gets `403` on those screens and on the Dashboard's Agents panel.
 - **TBD:** an explicit environment order field. Until then, grid columns follow creation order.
 - **TBD:** whether polling (15 s lists, 5 s run timeline) is enough at target scale, or the run page needs its own SSE stream.
 - **TBD:** whether `SucceededWithIssues` should count as failing on the Dashboard. Default: no.

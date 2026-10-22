@@ -1,10 +1,10 @@
 # Deployment strategies
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: implemented in milestone M7: target selection, batches, the halt rule, outcome hooks, lost, disabled and removed targets, and cancel. Environment checks and locks (M10), artifact auto-download (M9) are design specification. The agent runs the hooks' steps since M8.
 
 This document explains how the platform turns a `deployment` job into dispatches. It covers which targets a job selects, how targets are batched, the order lifecycle hooks run in, and what happens when a target fails (the halt rule).
 
-Related: [yaml-reference.md](yaml-reference.md) (keys), [environments-and-approvals.md](environments-and-approvals.md) (checks and locks), [agents.md](agents.md) (how VMs join an environment), [artifacts-and-redeploy.md](artifacts-and-redeploy.md) (artifact download and redeploy).
+Related: [yaml-reference.md](yaml-reference.md) (keys), [environments-and-approvals.md](environments-and-approvals.md) (checks and locks), [agents.md](agents.md) (how VMs join an environment), [artifacts-and-redeploy.md](artifacts-and-redeploy.md) (artifact download and redeploy), [ADR 0015](adr/0015-scheduler-reconcile-deployments-and-status-outbox.md) (how the scheduler carries it out).
 
 ## Contents
 
@@ -29,8 +29,8 @@ There are two shapes:
 
 | Shape | `environment` value | Dispatches | Runs on |
 |---|---|---|---|
-| Without resources | `staging` (a name, no `resourceType`) | One dispatch that runs all lifecycle hooks | Any agent of the job's `pool` that meets the demands |
-| With VM resources | `{name, resourceType: virtualMachine, tags}` | One lifecycle dispatch per target, created in batches, plus `on.failure` / `on.success` dispatches | The agent registered as each target resource |
+| Without resources | `staging` (a name, no resource selector) | One lifecycle dispatch that runs the four lifecycle hooks, plus one `on.failure` or `on.success` dispatch | Any agent of the job's `pool` that meets the demands. The outcome hook runs on the same agent |
+| With VM resources | `{name, resourceType: virtualMachine, tags}`, or any of `resourceName`, `resourceId` and `tags` | One lifecycle dispatch per target, created in batches, plus `on.failure` / `on.success` dispatches | The agent registered as each target resource |
 
 The `environment` key accepts three forms:
 
@@ -45,14 +45,19 @@ environment:                            # full form
 
 Both shapes share these rules:
 
-- The environment checks run before the stage starts: branch control, required template, approval, exclusive lock. See [environments-and-approvals.md](environments-and-approvals.md).
+- The environment checks run before the stage starts: branch control, required template, approval, exclusive lock. See [environments-and-approvals.md](environments-and-approvals.md). They arrive in M10; until then every stage passes the check step.
 - `checkout` is implicitly `none`. Add `checkout: self` or `checkout: <alias>` to a hook when you need sources.
-- The run's artifacts download automatically at the start of the `deploy` hook into `$(Pipeline.Workspace)/<artifact>`. Put `download: none` in the hook to opt out.
-- Steps can read `Environment.Name`, `Environment.Id`, `Environment.ResourceName`, `Environment.ResourceId`, `Strategy.Name` and `Strategy.CycleName`. See [variables.md](variables.md).
+- The run's artifacts download automatically at the start of the `deploy` hook into `$(Pipeline.Workspace)/<artifact>` (M9). Put `download: none` in the hook to opt out.
+- Steps can read `Environment.Name`, `Environment.ResourceName`, `Environment.ResourceId`, `Strategy.Name` and `Strategy.CycleName`. `Environment.Id` is not set yet. See [variables.md](variables.md#environment).
+- Every dispatch of the job takes the job's `timeoutInMinutes` (`0` gives 360) and `cancelTimeoutInMinutes` (`0` gives 60). Each counts for one dispatch from its claim, not for the whole rollout.
+- When the job starts, the scheduler checks the connections that the steps of all its hooks name, as for any job ([git-hosts.md](git-hosts.md#71-tokens)).
+- A deployment job of a run from a fork fails before any dispatch is created, until environment checks exist (M10). See [security.md](security.md#pull-requests-from-forks).
 
 ### Deployment without resources
 
 The job runs once, on one pool agent. Use it for work that is not tied to a specific machine: a database migration, a call to an internal API, a cache flush.
+
+Its lifecycle dispatch runs in the job's `pool`, with the pool's demands. When it is final, `on.failure` or `on.success` runs as a dispatch of its own, pinned to the agent that ran the lifecycle dispatch. A lifecycle dispatch that no agent claimed has no agent to pin a hook to, so it gets none.
 
 ```yaml
 jobs:
@@ -90,37 +95,49 @@ Each target is a VM whose agent joined the environment at registration (`ci-agen
         success:        { steps: [ ... ] }
 ```
 
+A VM deployment needs no `pool`. Each target's dispatch is placed in the pool of the target's agent, pinned to that agent, and carries no demands.
+
 ## 2. Target selection
 
 For a VM deployment the scheduler computes the target list once, when the job starts:
 
 ```
-targets := environment_resources(env) WHERE tags ⊇ requested tags ORDER BY name
+targets := resources of env in the run's project
+           WHERE tags ⊇ requested tags          (compared ignoring case)
+             AND name = resourceName            (ignoring case, when given)
+             AND id = resourceId                (when given)
+             AND the resource's agent is enabled
+           ORDER BY name                         (byte order)
 ```
 
 Rules:
 
-1. **Candidates.** Every resource of the named environment is a candidate.
-2. **All listed tags.** A resource is a target only if it carries **every** tag in `tags`. `tags: iis,web` selects resources tagged `iis` *and* `web`. A resource tagged only `iis` is not selected. Tag order does not matter. With no `tags`, every resource of the environment is a target.
-3. **Sorted by name.** Targets are ordered by resource name, and batches follow that order. The sort is by string, so `web-10` sorts before `web-2`. Zero-pad names (`web-02`, `web-10`) when batch order matters.
-4. **Snapshot at job start.** The list is fixed when the job starts. A VM that registers, is retagged or is removed during the job does not change that job's targets. It takes part in the next run.
-5. **Offline enabled target fails the job before batch 1.** If any target's agent is enabled but not `online`, the job fails with `target offline: <name>` before any dispatch is created. No hook runs on any target, including `on.failure`. This rule prevents silent drift: the platform never deploys to part of a fleet while a member is unreachable.
+1. **Candidates.** Every resource of the named environment, in the run's project, is a candidate.
+2. **All listed tags.** A resource is a target only if it carries **every** tag in `tags`. `tags: iis,web` selects resources tagged `iis` *and* `web`. A resource tagged only `iis` is not selected. `tags` is split on commas; each tag is trimmed and compared ignoring case, and tag order does not matter. With no `tags`, every resource of the environment is a target.
+3. **Narrowed by name or id.** `resourceName` (compared ignoring case) or `resourceId` keeps only that resource, and only if it also carries the tags. `environment: production.web-01` is `resourceName: web-01`.
+4. **Disabled agents are left out.** A resource whose agent is disabled is not a target. The job gets a warning that names them: `targets left out because their agent is disabled: web-05`.
+5. **Sorted by name.** Targets are ordered by resource name, and batches follow that order. The sort is by bytes, not by locale: `web-10` sorts before `web-2`, and `Web-2` sorts before `web-01`, because upper-case letters come first. Zero-pad names (`web-02`, `web-10`) and keep one letter case when batch order matters.
+6. **Snapshot at job start.** The list is fixed when the job starts and stored with the job. A VM that registers or is retagged during the job does not change that job's targets; it takes part in the next run. A target removed during the job fails (see [Removed, disabled and moved targets](#removed-disabled-and-moved-targets)).
+7. **No target fails the job.** When no target is left, the job fails before any dispatch is created, with a message that names the environment and the selectors: `environment 'production' has no target with tags 'iis,web'`. A `resourceName` or `resourceId` adds `and resource name 'web-01'` or `and resource id 12`.
+8. **Offline enabled target fails the job before batch 1.** If any target's agent is enabled but `offline`, the job fails with `target offline: <names>` before any dispatch is created. No hook runs on any target, including `on.failure`. This rule prevents silent drift: the platform never deploys to part of a fleet while a member is unreachable.
 
 Worked example. Environment `production` has these resources:
 
 | Resource | Tags | Agent |
 |---|---|---|
-| `api-01` | `docker`, `orders` | online |
-| `web-01` | `iis`, `web` | online |
-| `web-02` | `iis`, `web` | online |
-| `web-03` | `iis` | online |
+| `api-01` | `docker`, `orders` | idle |
+| `web-01` | `iis`, `web` | idle |
+| `web-02` | `iis`, `web` | idle |
+| `web-03` | `iis` | idle |
 | `web-04` | `iis`, `web` | offline (enabled) |
+| `web-05` | `iis`, `web` | disabled |
 
-- `tags: iis,web` selects `web-01`, `web-02`, `web-04`. `web-04` is offline, so the job fails with `target offline: web-04` and nothing is deployed.
+- `tags: iis,web` selects `web-01`, `web-02`, `web-04`. `web-05` is left out with a warning. `web-04` is offline, so the job fails with `target offline: web-04` and nothing is deployed.
 - `tags: iis` selects `web-01`, `web-02`, `web-03`, `web-04`. The job fails for the same reason.
 - `tags: docker,orders` selects `api-01` only. The job runs.
+- `tags: iis,linux` selects nothing. The job fails with `environment 'production' has no target with tags 'iis,linux'`.
 
-To deploy while `web-04` is down, bring its agent back online, or take the resource out of the target set (edit its tags or remove it from the environment). See [runbooks/agent-lost-during-deployment.md](runbooks/agent-lost-during-deployment.md).
+To deploy while `web-04` is down, bring its agent back online, disable it, or take the resource out of the target set (edit its tags or remove it from the environment). See [runbooks/agent-lost-during-deployment.md](runbooks/agent-lost-during-deployment.md).
 
 ## 3. runOnce
 
@@ -137,7 +154,7 @@ strategy:
             REGISTRY_TOKEN: $(REGISTRY_TOKEN)   # secrets need explicit mapping
 ```
 
-Without resources, `runOnce` gives one dispatch on one pool agent. With VM resources, it gives one lifecycle dispatch per target, all in batch 1. The halt rule still applies: `on.failure` runs on each failed target and the job fails. Because there is only one batch, nothing is skipped.
+Without resources, `runOnce` gives one lifecycle dispatch on one pool agent, then an outcome hook dispatch on that agent. With VM resources, it gives one lifecycle dispatch per target, all in batch 1. The halt rule still applies: `on.failure` runs on each failed target and the job fails. Because there is only one batch, nothing is skipped.
 
 ## 4. rolling
 
@@ -149,6 +166,8 @@ strategy:
     maxParallel: 25%      # or an integer: 1, 2, 5 ...
 ```
 
+`rolling` with no resource selector at all (no `resourceType`, `resourceName`, `resourceId` or `tags`) runs like a deployment without resources: one lifecycle dispatch on an agent of the job's pool. The compiler warns that it does.
+
 ### Batch size
 
 ```
@@ -157,7 +176,8 @@ n := clamp(n, 1, len(targets))
 batches := chunk(targets, n)
 ```
 
-- An integer is the batch size.
+- An integer is the batch size. The default is `1`.
+- `maxParallel` must be a whole number from `1`, or a percentage from `1%` to `100%`. Anything else, such as `0`, `0%`, `150%` or `12.5%`, is a compile error.
 - A percentage is rounded **up**, so a small fleet never gets an empty batch.
 - The result is clamped to `1..len(targets)`. A batch size larger than the fleet gives one batch.
 - The value can come from a template parameter (`maxParallel: ${{ parameters.maxParallel }}`). The examples pass it as a string (`'1'`, `'25%'`).
@@ -200,11 +220,11 @@ More values:
 | `on.failure` | Roll back the failed target | `on_failure`, same agent |
 | `on.success` | Record success, notify | `on_success`, same agent |
 
-Each hook takes `{steps, pool}`. The compiler checks that each hook is valid for the chosen strategy.
+Each hook takes `steps` only. A hook-level `pool` is a compile error, because every hook of a target runs on that target's agent. Both strategies accept all six hooks, and none is required. Step names are unique across all hooks of one deployment, so each output variable key names one step.
 
 ### Order per target
 
-The four lifecycle hooks run **in sequence inside one dispatch** on the target's agent. A failed hook skips the remaining lifecycle hooks of that target. The outcome hooks run later, as separate dispatches on the same agent.
+The four lifecycle hooks run **in sequence inside one dispatch** on the target's agent. A failed hook skips the remaining lifecycle hooks of that target. The outcome hooks run later, as separate dispatches on the same agent, with or without VM resources. An outcome hook runs only when the job defines it.
 
 ```mermaid
 flowchart LR
@@ -219,6 +239,8 @@ flowchart LR
 
 Inside a hook, steps follow the normal step rules. A step without `condition` runs only if the previous steps succeeded. A step with `continueOnError: true` that fails gives `SucceededWithIssues`, which counts as success for the halt rule.
 
+Each step in a dispatch's job message names its hook ([api/agent-protocol.md](api/agent-protocol.md#jobmessage)). The agent sets `Strategy.CycleName` from it: `PreIteration` for `preDeploy`, `Iteration` for `deploy`, `routeTraffic` and `postRouteTraffic`, and `PostIteration` for `on.failure` and `on.success`.
+
 `on.success` does **not** run after each batch. It runs once per target, after **all** batches have succeeded.
 
 ## 6. The halt rule
@@ -227,27 +249,31 @@ The rolling engine processes batches in order:
 
 ```
 for k, batch in batches:
-    create one lifecycle dispatch per target (agent = target's agent, batch_no = k)
+    create one lifecycle dispatch per target (pinned to the target's agent, batch_no = k)
     wait until all dispatches of batch k are final
     failed := { d in batch | d.result not in {Succeeded, SucceededWithIssues} }
     if failed is not empty:
-        for d in failed: create on_failure dispatch on the same agent   # rollback hook
-        mark batches k+1.. as Skipped (rows are created for visibility)
-        job.result := Failed once the on_failure dispatches finish
+        insert Skipped rows for every target of batches k+1..
+        for d in failed: create on_failure dispatch on d's agent   # when the job has on.failure
+        job.result := worst result of its dispatches, once all are final
         STOP
-on all batches succeeded: create one on_success dispatch per target; job Succeeded
+on all batches succeeded: create one on_success dispatch per target   # when the job has on.success
+job.result := worst result of its dispatches, once all are final
 ```
 
 The rule in words:
 
 1. All dispatches of a batch run concurrently, each on its own target agent.
 2. A failure does **not** cancel the other targets of the same batch. The engine waits until every dispatch in the batch is final.
-3. A target has failed when its lifecycle result is anything other than `Succeeded` or `SucceededWithIssues`. That includes `Failed`, `Canceled`, a timeout, and `AgentLost`.
+3. A target has failed when its lifecycle result is anything other than `Succeeded` or `SucceededWithIssues`. That includes `Failed`, `Canceled`, a timeout, `AgentLost`, `AgentDisabled` and `TargetRemoved`.
 4. If any target of batch `k` failed:
-   - `on.failure` runs on **each failed target**, on that target's agent.
-   - Batches `k+1` and later are **skipped**. Their dispatch rows exist with status `skipped`, so the UI dispatch grid shows them.
+   - `on.failure` runs on **each failed target**, on the agent that claimed its lifecycle dispatch, or else the agent it was pinned to. A target that failed because its resource was removed, or because its agent is disabled, gets none: no agent could claim it.
+   - Batches `k+1` and later are **skipped**. Their dispatch rows exist with result `Skipped` and the warning `batch <k> failed`, so the UI dispatch grid shows them.
    - The job result becomes `Failed` after the `on.failure` dispatches finish.
 5. Targets that succeeded, in the failing batch or in earlier batches, get neither `on.failure` nor `on.success`. They keep the new version.
+6. The job result is the worst result of all its dispatches, outcome hooks included, from worst `Canceled`, `Failed`, `SucceededWithIssues`, `Succeeded`. `Skipped` rows do not count. A failed `on.success` therefore fails the job. With `continueOnError: true` on the job, `Failed` becomes `SucceededWithIssues`.
+
+A deployment without resources follows the same rule with one target and one batch: `on.failure` after a failed lifecycle dispatch, `on.success` after a successful one.
 
 Example: three targets, `maxParallel: 1`, the deploy script fails on `web-02`.
 
@@ -261,60 +287,91 @@ Job result: `Failed`. Run result: `Failed`.
 
 After a halt the fleet runs mixed versions. Fix forward with a new run, or bring every target back to one version with a redeploy of the last good build. See [runbooks/redeploy-previous-build.md](runbooks/redeploy-previous-build.md).
 
+### A canceled run
+
+A deployment whose condition is false under `canceled()`, as the default `succeeded()` is, stops when its run is canceled:
+
+- Its queued dispatches, queued outcome hooks included, end `Canceled`.
+- Every target of the batches not created yet gets a `Skipped` row with the warning `the run was canceled`.
+- Its running dispatches get the cancel request in their agents' next heartbeat ([api/agent-protocol.md](api/agent-protocol.md#cancel-and-timeout)).
+- The job ends when they are all final, with result `Canceled`.
+
+After a cancel no new outcome hook is created, not even for a target that failed before the cancel. A deployment whose condition still holds under `canceled()`, such as `always()`, keeps rolling out, and its outcome hooks already queued stay queued, but it gets no new ones.
+
 ## 7. Agent lost during a deployment
 
 The watchdog marks an agent `offline` when it has sent no heartbeat for 45 s (`CI_HEARTBEAT_TIMEOUT`). Its running dispatches get `result=Failed` with the issue `AgentLost`. See [agents.md](agents.md#heartbeat-long-poll-and-the-watchdog).
 
 For a rolling deployment:
 
-- A lost lifecycle dispatch counts as a **failed target**. The halt rule applies: later batches are skipped.
-- `on.failure` is still queued for that agent. It runs if the agent comes back before the dispatch's `timeout_at`.
-- If the agent does not come back in time, the `on.failure` dispatch is marked `Skipped` with an issue. The target's state is then unknown and needs manual work. See [runbooks/agent-lost-during-deployment.md](runbooks/agent-lost-during-deployment.md).
+- A lost lifecycle dispatch counts as a **failed target**. The halt rule applies: later batches are skipped. A queued lifecycle dispatch whose agent stays offline for 5 minutes also fails with `AgentLost`, as a failed target.
+- `on.failure` is still queued for that agent. Outcome hooks are exempt from the 5-minute rule: each one waits for its agent until its `wait_until`, which is the time it was queued plus the job's `timeoutInMinutes` (`0` gives 360), on the database clock. A hook created late in a long rollout therefore still gets the full wait. It runs if the agent comes back before then.
+- If the agent does not come back in time, the `on.failure` dispatch is marked `Skipped` with the warning `on.failure did not run: its agent did not come back within the job timeout` (code `AgentLost`). The target's state is then unknown and needs manual work. See [runbooks/agent-lost-during-deployment.md](runbooks/agent-lost-during-deployment.md).
+- An `on.success` dispatch whose agent does not come back in time fails with `AgentLost`, so the job fails.
 - Until the agent is online again, every later deployment that selects this target fails before batch 1 (`target offline: <name>`).
+
+Deleting an agent fails its queued dispatches, outcome hooks included, with `AgentLost` at once, and removes its resources.
+
+### Removed, disabled and moved targets
+
+The claim offers a target's dispatch only to an agent that is still that environment resource's agent ([api/agent-protocol.md](api/agent-protocol.md#get-jobsnext-long-poll)). So:
+
+| Change after the job started | Effect |
+|---|---|
+| The resource was removed, the agent re-registered without the environment, or the resource now belongs to another agent, before the target's batch was created | The target gets a row that is already `Failed` with `TargetRemoved`. It is a failed target and halts the rollout. It gets no outcome hook |
+| The same, while the target's dispatch is queued | The dispatch is never offered. The watchdog fails it with `TargetRemoved`, as a failed target. A queued outcome hook of that target fails the same way |
+| The target's agent was disabled while its lifecycle dispatch is queued | The watchdog fails it with `AgentDisabled` on its next pass, as a failed target. It gets no `on.failure`, because a disabled agent cannot claim it |
+| The target's agent was disabled while an outcome hook waits for it | The hook waits for its `wait_until` and then expires, as above |
 
 ## 8. Dispatch states
 
-A dispatch is one unit of work for one agent: a job, a matrix leg, a target's lifecycle, or an outcome hook. The diagram shows one dispatch. State names are indicative; the exact enum is fixed in milestone M7.
+A dispatch is one unit of work for one agent: a job, a matrix leg, a target's lifecycle, or an outcome hook. The database keeps three statuses, `queued`, `running` and `finished`, and the result says how a finished dispatch ended. The REST API shows `queued`, `running`, `canceling` (running, with a cancel request) and `completed` ([api/rest.md](api/rest.md#status-values)). The diagram shows one dispatch.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> queued: scheduler creates dispatch
-    [*] --> skipped: later batch after a halt
+    [*] --> queued: scheduler creates it
+    [*] --> skipped: later batch after a halt or a cancel
+    [*] --> failed: target removed before its batch
     queued --> running: agent claims it (long-poll, SKIP LOCKED)
-    queued --> failed: pinned agent offline for 5 min
-    queued --> skipped: on_failure of a lost agent, timeout_at passed
+    queued --> failed: lifecycle pinned to an agent offline 5 min or disabled
+    queued --> failed: pinned agent deleted, or target removed or moved
+    queued --> skipped: on_failure past wait_until
+    queued --> failed: on_success past wait_until
     queued --> canceled: run canceled
+    running --> queued: claim lost before the start, no cancel request
+    running --> canceled: claim lost before the start, run canceled
     running --> succeeded: complete(Succeeded or SucceededWithIssues)
     running --> failed: complete(Failed)
     running --> failed: AgentLost (no heartbeat for 45 s)
     running --> canceling: timeout_at passed or run canceled
     canceling --> canceled: agent stops the process tree and reports
-    canceling --> failed: cancelTimeoutInMinutes passed (force-fail)
+    canceling --> failed: past timeout_at without a run cancel (TimedOut)
+    canceling --> failed: cancelTimeoutInMinutes passed (TimedOut)
     succeeded --> [*]
     failed --> [*]
     canceled --> [*]
     skipped --> [*]
 ```
 
-The `hook` column of a dispatch is one of `job`, `lifecycle`, `on_failure`, `on_success`. VM deployment dispatches also carry `batch_no` and `environment_resource_id`.
+The `hook` column of a dispatch is one of `job`, `lifecycle`, `on_failure`, `on_success`. VM deployment dispatches also carry `batch_no`, `target_name` and `environment_resource_id`, and outcome hooks carry `wait_until`.
 
 ## 9. job vs deployment vs matrix/parallel
 
 | | `job` | `job` + `strategy.matrix` / `parallel` | `deployment`, no resources | `deployment`, VM resources |
 |---|---|---|---|---|
-| Dispatches | 1 | 1 per matrix leg or parallel slot | 1 | 1 lifecycle dispatch per target, plus outcome-hook dispatches |
-| Agent | Any pool agent that meets the demands | Any pool agent that meets the demands | Any pool agent that meets the demands | Pinned: the target's own agent |
+| Dispatches | 1 | 1 per matrix leg or parallel slot | 1 lifecycle dispatch, plus 1 outcome-hook dispatch | 1 lifecycle dispatch per target, plus outcome-hook dispatches |
+| Agent | Any pool agent that meets the demands | Any pool agent that meets the demands | Any pool agent that meets the demands; the outcome hook on the same agent | Pinned: the target's own agent |
 | `maxParallel` means | n/a | Cap on concurrent legs | n/a | Batch size |
 | One unit fails | Job fails | That leg fails; no halt rule | Job fails | Halt rule: skip later batches, `on.failure` per failed target |
-| Environment checks | No | No | Yes | Yes |
-| Artifact auto-download | No | No | Yes, in `deploy` | Yes, in `deploy` |
+| Environment checks (M10) | No | No | Yes | Yes |
+| Artifact auto-download (M9) | No | No | Yes, in `deploy` | Yes, in `deploy` |
 | Rollback hook | No | No | `on.failure` | `on.failure` per failed target |
 
 `maxParallel` means different things in a matrix and in `rolling`. In a matrix it only limits how many legs run at the same time. In `rolling` it sets the batch size, and a failed batch stops the job.
 
 ## 10. lockBehavior interplay
 
-`lockBehavior` (`sequential` | `runLatest`) is a root or stage key. It takes effect when the environment has an `exclusive_lock` check. See [environments-and-approvals.md](environments-and-approvals.md#exclusive_lock).
+`lockBehavior` (`sequential` | `runLatest`) is a root or stage key. It defaults to `sequential`. It is stored in the Plan and takes effect when the environment has an `exclusive_lock` check, which arrives in M10. See [environments-and-approvals.md](environments-and-approvals.md#exclusive_lock).
 
 - In the reference check order (branch control, required template, approval, exclusive lock) a run is approved first, then it takes the lock. An approved run can still wait for the lock.
 - The lock is per environment. The stage takes it when it starts and releases it when all its jobs are final. A rolling job holds the lock for every batch, through the halt and the `on.failure` dispatches.
@@ -346,18 +403,25 @@ The `hook` column of a dispatch is one of `job`, `lifecycle`, `on_failure`, `on_
 | Something after the whole fleet succeeded | `on.success` steps (one per target) |
 | No automatic artifact download | `download: none` in the `deploy` hook |
 | One deployment per environment at a time | An `exclusive_lock` check on the environment, plus `lockBehavior: sequential` |
+| Leave a broken VM out of deployments | Disable its agent, or remove its resource from the environment |
 | A canary strategy | Not supported (`canary` is a compile error). Use `rolling` with a small first `maxParallel` |
 
 ## 12. Open items
 
-- **TBD:** handling of a **disabled** target agent. The offline rule only fails the job for *enabled* agents. Whether a disabled resource is left out of the target set, or kept and left queued, is not decided.
-- **TBD:** result when the tag filter selects **zero** targets (proposed: compile or job error).
-- **TBD:** how `resourceName` / `resourceId` combine with `tags` in the rolling engine.
-- **TBD:** whether `rolling` without `resourceType: virtualMachine` is a compile error or behaves like `runOnce`.
-- **TBD:** exact set of hooks valid per strategy (the compiler validates it).
-- **TBD:** for a deployment without resources, whether `on.failure` / `on.success` run in the same dispatch or in a follow-up dispatch on the same agent.
-- **TBD:** job result when an `on.success` hook fails.
-- **TBD:** validation of `maxParallel` values such as `0`, `0%`, `150%` or `12.5%`.
-- **TBD:** mapping of hooks to `Strategy.CycleName` (`PreIteration`, `Iteration`, `PostIteration`). The agent protocol example shows `Iteration` for a rolling `deploy` hook.
-- **TBD:** the semantics of a hook-level `pool` on VM deployments, where each target is pinned to its own agent.
-- **TBD:** the default `lockBehavior` when neither root nor stage sets it. See [yaml-reference.md](yaml-reference.md).
+Settled in M7:
+
+- A **disabled** target agent is left out of the target set, with a warning that names it. A target whose agent is disabled while its lifecycle dispatch is queued fails with `AgentDisabled`, as a failed target.
+- A selection with **zero** targets fails the job before any dispatch, with a message that names the environment and the selectors.
+- `resourceName` and `resourceId` narrow the set that `tags` selects.
+- `rolling` without any resource selector runs as one lifecycle dispatch on a pool agent, like `runOnce`, and the compiler warns. `resourceName`, `resourceId` or `tags` without `resourceType` make a VM deployment.
+- Both strategies accept all six hooks; none is required.
+- For a deployment without resources, `on.failure` and `on.success` run in a follow-up dispatch pinned to the agent that ran the lifecycle dispatch.
+- A failed `on.success` hook fails the job.
+- `maxParallel` takes a whole number from `1` or a percentage from `1%` to `100%`. `0`, `0%`, `150%` and `12.5%` are compile errors.
+- Hooks map to `Strategy.CycleName` as `PreIteration` (`preDeploy`), `Iteration` (`deploy`, `routeTraffic`, `postRouteTraffic`) and `PostIteration` (`on.failure`, `on.success`). Each step of the job message names its hook.
+- A hook-level `pool` is a compile error.
+- `lockBehavior` defaults to `sequential` when neither the root nor the stage sets it.
+
+Still open:
+
+- **TBD:** `Environment.Id` is not set yet; it needs an environment lookup when the job starts.

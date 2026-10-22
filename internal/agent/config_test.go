@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package agent
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+)
+
+func TestSaveLoad(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "conf")
+	if err := PrepareDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	c := Config{URL: "https://ci.example.internal", AgentID: 7, Name: "web-01", Pool: "p", Work: "/w",
+		Capabilities: map[string]string{"docker": "no"}, HeartbeatSeconds: 10, PollWaitSeconds: 30}
+	for _, secret := range []string{"cas_one", "cas_two"} { // the second save replaces the first
+		if err := Save(dir, c, Credentials{Secret: secret}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, cr, err := Load(dir)
+	if err != nil || got.AgentID != 7 || got.Capabilities["docker"] != "no" || cr.Secret != "cas_two" {
+		t.Fatalf("loaded %+v %+v, %v", got, cr, err)
+	}
+	if runtime.GOOS != "windows" {
+		if st, _ := os.Stat(filepath.Join(dir, CredentialsFile)); st.Mode().Perm() != 0o600 {
+			t.Fatalf("credentials.json mode %v", st.Mode().Perm())
+		}
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, ".*")); len(left) != 0 {
+		t.Fatalf("temporary files left: %v", left)
+	}
+	if _, _, err := Load(t.TempDir()); err == nil {
+		t.Fatal("loading an empty folder succeeded")
+	}
+}
+
+// TestPrepareDir covers AS10: a folder that cannot be written fails before registration.
+func TestPrepareDir(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "file")
+	os.WriteFile(file, nil, 0o644)
+	if err := PrepareDir(file); err == nil {
+		t.Fatal("a regular file passed as the config folder")
+	}
+	if err := PrepareDir(filepath.Join(file, "below")); err == nil {
+		t.Fatal("a folder below a file passed")
+	}
+
+	// configure runs as root in a work folder the service account owns: a link planted under the
+	// old probe name must not be followed, so the file it points at keeps its content.
+	dir, target := t.TempDir(), filepath.Join(t.TempDir(), "target")
+	os.WriteFile(target, []byte("keep"), 0o644)
+	if err := os.Symlink(target, filepath.Join(dir, ".write-check")); err != nil {
+		t.Skip("cannot create links here:", err)
+	}
+	if err := PrepareDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(target); string(b) != "keep" {
+		t.Fatalf("PrepareDir wrote through a planted link: %q", b)
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, ".write-check-*")); len(left) != 0 {
+		t.Fatalf("probe files left: %v", left)
+	}
+}
+
+func TestCleanWork(t *testing.T) {
+	work := t.TempDir()
+	for _, p := range []string{"_temp/a/b.sh", "_spool/7.jsonl", "1/s/keep.txt"} {
+		p = filepath.Join(work, p)
+		os.MkdirAll(filepath.Dir(p), 0o750)
+		os.WriteFile(p, nil, 0o600)
+	}
+	if err := CleanWork(work); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{"_temp", "_spool"} {
+		if left, _ := os.ReadDir(filepath.Join(work, d)); len(left) != 0 {
+			t.Fatalf("%s not emptied: %v", d, left)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(work, "1/s/keep.txt")); err != nil {
+		t.Fatal("a workspace file was removed")
+	}
+	if err := CleanWork(t.TempDir()); err != nil {
+		t.Fatalf("a new work folder: %v", err)
+	}
+}
+
+func TestConfigDir(t *testing.T) {
+	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+	if d := ConfigDir(env(map[string]string{"CI_AGENT_CONFIG_DIR": "/tmp/x"})); d != "/tmp/x" {
+		t.Fatalf("override: %s", d)
+	}
+	if runtime.GOOS == "linux" && (ConfigDir(env(nil)) != "/etc/ci-agent" || DefaultWork(env(nil)) != "/var/lib/ci-agent") {
+		t.Fatal("Linux defaults")
+	}
+}
+
+// TestDescriptors pins the Windows protection of KTD11: SYSTEM and Administrators only, protected
+// from inheritance, and Administrators owning the folders.
+func TestDescriptors(t *testing.T) {
+	if CredentialsSDDL != "D:P(A;;FA;;;SY)(A;;FA;;;BA)" || FolderSDDL != "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)" {
+		t.Fatal("security descriptors differ from the plan")
+	}
+}

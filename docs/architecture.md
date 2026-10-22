@@ -38,7 +38,7 @@ item O6), cloud-vendor tasks. See [tech-debt.md](tech-debt.md) for the deliberat
 | FR6 | RBAC with Admin, Release Manager, Developer and Viewer roles, global or per project; audit log. | [rbac.md](rbac.md) |
 | FR7 | Agents register with a token, join a pool and optionally environments, send heartbeats, claim one job at a time. | [agents.md](agents.md), [api/agent-protocol.md](api/agent-protocol.md) |
 | FR8 | Publish and download immutable artifacts; redeploy a historic run without building or checking out app source. | [artifacts-and-redeploy.md](artifacts-and-redeploy.md) |
-| FR9 | Store secrets encrypted; mask them in logs on the agent and again on the server. | [security.md](security.md) |
+| FR9 | Store secrets encrypted; mask them in logs on the agent (since M8) and again on the server (M11). | [security.md](security.md) |
 | FR10 | Native task catalogue plus plugin tasks (Node, PowerShell, native process). | [tasks/README.md](tasks/README.md), [plugin-sdk.md](plugin-sdk.md) |
 | FR11 | Web UI with a dashboard, live logs, approvals inbox, environments, agents and admin screens. | [web-ui.md](web-ui.md), [roadmap.md](roadmap.md) (M14) |
 | FR12 | Report each run's state to GitHub, GitLab and `ms-git-repos` as a commit or pull request status, so a run can be a required check before a merge. | [git-hosts.md](git-hosts.md#5-status-reporting) |
@@ -55,9 +55,9 @@ first production quarter.
 | Replicas | Multiple `ci-server` replicas are supported. One replica is the scheduler leader through a PostgreSQL advisory lock ([ADR 0006](adr/0006-scheduler-leader-skip-locked.md)). |
 | Availability | 99.5 % per month for the control plane (about 3.6 h of downtime). Running jobs tolerate short server outages (see §10). |
 | Heartbeat | Agent heartbeat every 10 s. An agent is offline when its last heartbeat is older than 45 s (`CI_HEARTBEAT_TIMEOUT`). |
-| Loss detection | The watchdog runs every 15 s, so an agent is declared lost between 45 s and 60 s after its last heartbeat. |
+| Loss detection | The watchdog runs every 15 s, so an agent is declared lost between 45 s and 60 s after its last heartbeat, once the watchdog has run without a gap for one heartbeat timeout ([ADR 0013](adr/0013-agent-registration-claims-and-liveness.md)). |
 | Long-poll | `GET /jobs/next?wait=30`: the server holds the request up to 30 s. Agent back-off on errors: 1 s up to 60 s with jitter. |
-| Dispatch pickup | p95 under 5 s from "queued" to "claimed" when an idle matching agent exists. The wake-up mechanism for held polls is TBD (M5). |
+| Dispatch pickup | p95 under 5 s from "queued" to "claimed" when an idle matching agent exists. A database notification wakes held polls on every replica ([ADR 0013](adr/0013-agent-registration-claims-and-liveness.md)). |
 | Approval to running | p95 under 3 s after the deciding approval (`LISTEN/NOTIFY`, plus a 2 s scheduler tick as a fallback). |
 | Live logs | Under 3 s from agent stdout to the browser (agent batches every 1 s or 200 lines; SSE to the UI). |
 | Durability | PostgreSQL with point-in-time recovery: RPO 5 min, RTO 1 h (operator responsibility). Object storage with bucket versioning and object lock recommended. |
@@ -69,7 +69,7 @@ first production quarter.
 | Flow | Estimate | Note |
 |---|---|---|
 | Heartbeats | 500 agents / 10 s = **50 req/s** | One `UPDATE agents` each. |
-| Idle long-polls | Up to **500 open requests**, about 17 req/s of re-polls | Cheap in Go (one goroutine each). |
+| Idle long-polls | Up to **500 open requests**, about 17 req/s of re-polls | Cheap in Go (one goroutine each). A held poll keeps no database connection. |
 | Log batches | Up to **200 req/s** (200 busy dispatches, one batch per second) | |
 | Log rows | Assume 20 lines/s per busy job: **4,000 rows/s** peak | Batched inserts. |
 | Log volume | Assume 2,000 dispatches/day x 5,000 lines x ~150 bytes (row + index): **~1.5 GB/day**, ~45 GB at 30-day retention | Main reason logs move to object storage later ([tech-debt.md](tech-debt.md)). |
@@ -79,10 +79,12 @@ first production quarter.
 ## 4. Constraints
 
 - Go server and Go agent; PostgreSQL; S3-compatible object storage.
-- Go dependencies limited to `gopkg.in/yaml.v3`, `github.com/jackc/pgx/v5`,
+- Direct Go dependencies limited to `go.yaml.in/yaml/v3`, `github.com/jackc/pgx/v5`,
   `github.com/aws/aws-sdk-go-v2/{config,service/s3}` (S3 protocol client only),
-  `golang.org/x/crypto`, `golang.org/x/sys`. Everything else from the standard library.
-- Allowed dependency licenses: Apache-2.0, MIT, BSD, ISC.
+  `golang.org/x/crypto`, `golang.org/x/sys`. Everything else from the standard library. The
+  modules these require are allowed with them.
+- Allowed dependency licenses: Apache-2.0, MIT, BSD, ISC. A lint test checks every linked module
+  and that `NOTICE` names it (`internal/lint/license_test.go`).
 - No inbound connections to agents. No credentials for targets on the server.
 - No third-party CI brand names in code, YAML, docs or UI ([TRADEMARKS.md](TRADEMARKS.md)).
 - The React SPA is embedded in the server binary (`go:embed`).
@@ -129,53 +131,68 @@ first production quarter.
 
 | Component | Package | Responsibility | Runs on |
 |---|---|---|---|
-| Webhook receiver | `gitprovider` | Verify signature per connection (constant-time compare, 10 min delivery-id replay window); normalize push and PR events per kind; record each change in `trigger_events` ([dedup](git-hosts.md#4-deduplication)). | every replica |
-| Trigger poller | `gitprovider` | For `poll` and `both` connections: claim due repositories (`FOR UPDATE SKIP LOCKED` plus a lease), list refs with `git ls-remote` and open pull requests through the host API, and record each change in `trigger_events`. See [git-hosts.md](git-hosts.md#3-polling). | every replica |
-| Status reporter | `gitprovider` | Claim due `git_status_outbox` rows (`FOR UPDATE SKIP LOCKED` plus a lease), post the newest state as `ci/<statusName>`, retry with backoff. See [git-hosts.md](git-hosts.md#54-delivery-through-an-outbox). | every replica |
-| Git mirror cache | `gitprovider` | Bare mirrors via the git CLI (`clone --mirror`, `fetch`, `rev-parse`, `show`) in `CI_GIT_CACHE_DIR`. | every replica |
-| Compiler | `compiler`, `internal/pipeline/*` | Trigger matching; fetch YAML at a SHA; pin repository resources; expand templates; evaluate `${{ }}`; normalize shorthands to tasks; validate; emit Plan JSON and `templates_used`. | every replica |
-| Auth and RBAC | `auth`, `rbac` | argon2id passwords, sessions, API tokens, `bootstrap-admin`; `rbac.Require(perm)` on every `/api/*` route; audit log. | every replica |
-| REST API and SSE | `api` | UI and script API; live log stream. See [api/rest.md](api/rest.md). | every replica |
-| Scheduler | `scheduler` | Stage and job DAG, conditions, matrix/parallel expansion, rolling engine, outputs, `lockBehavior`, cancel cascade. | leader only |
-| Checks | `checks` | `branch_control`, `required_template`, `approval`, `exclusive_lock`, in the environment's configured order. | leader only |
-| Dispatcher | `dispatcher` | Claim query (`FOR UPDATE SKIP LOCKED`) and demand matching for `jobs/next`. | every replica |
-| Agent API | `api` | `/api/agent/v1`: register, heartbeat, poll, timeline, logs, variables, complete, presign, task bundles, externals. See [api/agent-protocol.md](api/agent-protocol.md). | every replica |
-| Git proxy | `gitproxy` | `git http-backend` through `net/http/cgi`; job-token auth; serves `upload-pack` only, only for SHAs pinned in the run. | every replica |
-| Watchdog | `watchdog` | Every 15 s: mark agents offline, fail their dispatches with `AgentLost`, enforce timeouts, expire approvals, revoke finished job tokens. | leader only |
+| Webhook receiver | `api` (`hooks.go`), `gitprovider` | `POST /api/hooks/{connectionId}` since M6: verify the request per connection kind (constant-time compare; `gitlab` and `ms-git-repos` from the headers before the body is read), keep delivery ids for 10 min against replays, normalize push and PR events per kind, and record each change ([dedup](git-hosts.md#4-deduplication)). | every replica |
+| Trigger poller | `gitprovider` | Since M6, for `poll` and `both` connections: claim due repositories (`FOR UPDATE SKIP LOCKED` plus a 2 min lease), list refs with `git ls-remote` and open pull requests through the host API, and record each change. `CI_GIT_POLL_WORKERS` loops per replica. See [git-hosts.md](git-hosts.md#3-polling). | every replica |
+| Trigger queue worker and run creation | `runs` | Since M6: claim `trigger_events` rows (`FOR UPDATE SKIP LOCKED` plus a 2 min lease, 2 loops per replica, a 1 s poll and a local wake-up), match each event to pipelines with their trigger, PR, schedule and resource filters, keep each pipeline's default-branch rules, and create runs. Also creates manual runs for `POST …/queue`. Since M7 it also cancels a pull request's older runs (`pr.autoCancel`), writes the neutral pass, recomputes the commit's git status, and starts pipeline triggers from `run_finished` events. See [git-hosts.md](git-hosts.md#4-deduplication). | every replica |
+| Status reporter | `gitprovider` | Since M7. Ownership: `Recompute` runs inside each transaction that changes a run's state, takes an advisory lock per commit and status name, computes the one status of the pipeline on the commit, and upserts its `git_status_outbox` row when the state or description changed. Delivery: two worker loops per replica claim one due row at a time (`FOR UPDATE SKIP LOCKED`, a 60 s lease), post it as `ci/<statusName>` with a 20 s timeout, and retry with backoff. They look every second, and a recompute on the same replica wakes them. See [git-hosts.md](git-hosts.md#54-delivery-through-an-outbox). | every replica |
+| Git mirror cache | `gitprovider` | Since M6: one bare repository per repository in `CI_GIT_CACHE_DIR`, made with `git init --bare` (`gc.auto=0`) and fetched on demand with `git fetch`; read with `ls-remote`, `cat-file`, `rev-parse`, `diff`, `merge-base`, `log` and `for-each-ref` ([ADR 0014](adr/0014-git-mirrors-proxy-and-trigger-queue.md)). | every replica |
+| Compiler | `compiler`, `internal/pipeline/*` | Fetch YAML at a SHA through the mirror; pin repository resources; expand templates; evaluate `${{ }}`; normalize shorthands to tasks; validate; emit Plan JSON and `templates_used`. Trigger matching happens in `runs`. | every replica |
+| Configuration | `config` | Read and check the `CI_` environment variables. | every replica |
+| Store | `store`, `migrations/` | The pgx pool, every SQL statement, the audit writer, and the forward-only migrations runner (advisory lock 2). Tests get a fresh database per test from `store/storetest`. | every replica |
+| Auth and RBAC | `auth`, `rbac` | argon2id passwords, sessions, API tokens, the login rate limit's client address; the role matrix, `Principal.Can` and `rbac.Require` on every `/api/*` route. See [rbac.md](rbac.md) and [ADR 0012](adr/0012-sessions-tokens-and-route-permissions.md). | every replica |
+| REST API and SSE | `api` | UI and script API, declared as one route table that the RBAC matrix test walks; live log stream. See [api/rest.md](api/rest.md). | every replica |
+| Commands | `cli` | `ci-server serve`, `migrate`, `bootstrap-admin` (advisory lock 3) and `version`; `serve` migrates, loads the role matrix, starts housekeeping, the wake-up listener, the leader election, the trigger poller, the trigger queue workers and the status workers, then listens; the git proxy sits on the same listener outside the API's gates. It also serves the agent binaries at `/download/` without sign-in, from `CI_AGENT_DIR`. | every replica |
+| Leader | `leader` | Holds `pg_try_advisory_lock(1)` on a dedicated connection with `idle_session_timeout = 15s`, pings it every 5 s, retries every 5 s when another replica leads; runs the watchdog, since M6 the cron runner, and since M7 the scheduler, only while leading. Each term starts them anew. | every replica competes |
+| Scheduler | `scheduler` | Since M7: the reconcile loop (see [The reconcile loop](#the-reconcile-loop)). Carries each run from `queued` to one result: stage and job graph, server-side conditions and `$[ ]` values with their dependency contexts, variables and `counter()`, matrix and parallel copies with `maxParallel`, job messages, the deployment engine (targets, batches, the halt rule, outcome hooks), server jobs, the cancel cascade, fork authorization and the fork rules. See [ADR 0015](adr/0015-scheduler-reconcile-deployments-and-status-outbox.md). | leader only |
+| Checks | `checks` | From M10: `branch_control`, `required_template`, `approval`, `exclusive_lock`, in the environment's configured order. In M7 the scheduler's stage gate passes every stage. | leader only |
+| Dispatcher | `dispatcher` | Demand matching in Go, then the claim (`FOR UPDATE SKIP LOCKED`) for `jobs/next`; the wake-up hub, one `LISTEN ci_dispatch` connection per replica that wakes the polls held on a pool. See [ADR 0013](adr/0013-agent-registration-claims-and-liveness.md). | every replica |
+| Agent API | `api` | `/api/agent/v1`, with its own route table and gate that accept only agent credentials: register, heartbeat, poll and complete since M5; timeline, logs, variables, presign, task bundles and externals later. See [api/agent-protocol.md](api/agent-protocol.md). | every replica |
+| Git proxy | `gitproxy` | Since M6: `git http-backend` through `net/http/cgi`; job-token auth; protocol v2 `fetch` only, only for SHAs pinned in the run; no ref listing. See [api/agent-protocol.md](api/agent-protocol.md#git-smart-http-proxy). | every replica |
+| Watchdog | `watchdog` | Every 15 s: mark agents offline (after a grace of one heartbeat timeout following any gap), fail their dispatches with `AgentLost`, fail queued dispatches pinned to an agent offline for 5 min (outcome hooks excepted: they wait for their agent until their `wait_until`), request cancel past `timeout_at` and fail with `TimedOut` after the cancel grace. Since M7 it also fails queued lifecycle dispatches pinned to a disabled agent (`AgentDisabled`) and queued dispatches whose deployment target is no longer the pinned agent's resource (`TargetRemoved`); expire approvals from M10. Failing a dispatch clears its job token. | leader only |
 | Artifacts | `artifacts` | Presign PUT/GET, verify on commit, insert-only rows. | every replica |
-| Secrets | `secrets` | AES-256-GCM envelope; server-side log scrub before every `log_lines` insert. | every replica |
+| Secrets | `secrets` | AES-256-GCM sealing with `CI_MASTER_KEY`, bound to a purpose such as `connection.auth`, since M6; server-side log scrub before every `log_lines` insert from M11. | every replica |
 | Task registry | `tasks` | Built-in manifests and imported plugin bundles; `Name@Major` resolution. | every replica |
-| Server tasks | `servertasks` | `ManualApproval@1`, `Wait@1`, `HttpRequest@1` for `pool: server` jobs. | leader only |
+| Server tasks | `servertasks` | Since M7: one step function the scheduler calls for each step of a `pool: server` job on every reconcile, with the step's stored progress and the database time. `Wait@1` runs; `ManualApproval@1` (M10) and `HttpRequest@1` (M12) fail the step with the milestone that adds them. | leader only |
 | Externals | `externals` | Serve MinGit (and node24 for post-v1 plugins) from `CI_EXTERNALS_DIR`. | every replica |
-| Cron runner | `cronrunner` | Fire `schedules`. Assumed leader-only to avoid double firing; confirm in M6. | leader only |
+| Cron runner | `cronrunner` | Since M6, every 15 s on the database clock: queue one `schedule` event per schedule for each minute it matches since the last pass of this term (the current minute only on a term's first pass), keyed by pipeline, schedule and minute, so a new leader never fires a minute twice ([ADR 0014](adr/0014-git-mirrors-proxy-and-trigger-queue.md)). | leader only |
 | Web | `web` | Embedded React SPA. | every replica |
+
+Import direction of the M7 packages: `scheduler` imports `runs`, `gitprovider`, `servertasks`,
+`store`, `tasks` and the pipeline packages (`expr`, `plan`, `schema`). `runs` imports
+`gitprovider` and `store`, and `gitprovider` imports `store`. `servertasks` imports no server
+package. Only `cli` imports `scheduler`, so nothing can call into the leader's loop from a
+request path. The run cancel, authorize and finish statements live in `store`, so `api`, `runs`
+and `scheduler` share them without an import cycle.
 
 **Agent (`internal/agent/`)**
 
 | Component | Package | Responsibility |
 |---|---|---|
-| Config and registration | `config`, `register` | `configure` flags, `agent.json` and `credentials.json`, re-registration. See [configuration.md](configuration.md). |
-| Heartbeat | `heartbeat` | Every 10 s: report status and current dispatch; receive cancel list and drain flag. |
-| Poll | `poll` | Long-poll `jobs/next`, back-off with jitter, one job at a time. |
-| Capabilities | `capabilities` | Detect OS, architecture, tools; merge user capabilities. |
-| Workspace | `workspace` | `_work/<pipelineId>/` layout and `workspace.clean`. |
-| Executor | `executor` | Step loop: `enabled`, condition, macros, env, task, timeouts, retries, `continueOnError`, cancel. |
-| Tasks | `tasks` | Native task implementations; node, pwsh and process handler runners. |
-| Container | `container` | Docker network, service containers, job container, `docker exec`. |
-| Logging commands | `logcmd` | `##ci[...]` parser and `##[group]` formatting. See [logging-commands.md](logging-commands.md). |
-| Masker | `internal/mask` | Aho-Corasick over secret values and their base64 and URL-encoded forms. |
-| Git | `git` | Checkout through the server proxy with the job token. |
+| Config and registration | `agent`, `agent/cli` | `configure` flags, `agent.json` and `credentials.json` with their protection, the agent API client, re-registration, exit codes. See [configuration.md](configuration.md). |
+| Heartbeat | `agent` | Every 10 s: report status and current dispatch, and capabilities until accepted; receive cancel list and drain flag. |
+| Poll | `agent` | Long-poll `jobs/next` after the first accepted heartbeat, back-off with jitter, one job at a time; a `busy` heartbeat is accepted before a job starts. Stop signals: the first lets the job end, the second kills it. |
+| Capabilities | `agent` | Detect name, OS, architecture, version, host name and tools on `PATH`, and bash through the script tasks' resolver; lay `--capability` values over them. |
+| Service | `agent/service` | `service install` and `uninstall`: the systemd unit and the `ci-agent` user on Linux; the SCM service and the Event Log source on Windows. |
+| Workspace | `agent/executor` | `_work/<pipelineId>/` layout, the `_temp`, `_tool` and `_spool` folders, and `workspace.clean`. |
+| Executor | `agent/executor` | Step loop: condition, macros, env, task, timeouts, retries, `continueOnError`, cancel, stop and kill. Each step runs in a process group on Linux or a Job Object on Windows ([ADR 0016](adr/0016-agent-executor-spool-and-job-reports.md)). |
+| Reports | `agent/executor` | Spools every masked line to `_spool/<dispatchId>.jsonl`; one uploader sends step records, secret variables and log batches with retries. |
+| Tasks | `agent/executor` | Native script tasks (`CommandLine@1`, `BashScript@1`, `PowerShellScript@1`, `PythonRun@1`). Other native tasks and the node, pwsh and process handler runners come later (M9–M12, post-v1). |
+| Container | — | Docker network, service containers, job container, `docker exec` (post-v1). |
+| Logging commands | `agent/executor` | `##ci[...]` parser and `##[...]` formatting lines. See [logging-commands.md](logging-commands.md). |
+| Masker | `agent/executor` | One `strings.Replacer` over secret values and their base64 and URL-escaped forms, longest first. |
+| Git | `agent/executor` | Checkout through the server proxy, the job token passed to git in its environment. |
 
 ## 7. End-to-end data flow
 
 1. **Webhook.** A developer pushes. The git host calls `POST /api/hooks/{connectionId}`. The
    server verifies the signature with the connection's secret and rejects replays. On a `poll` or
    `both` connection, the poller finds the push on its next poll instead
-   ([git-hosts.md](git-hosts.md#3-polling)). Both paths record the change in `trigger_events`, so
-   a change seen by both starts one run.
-2. **Trigger match.** The compiler fetches the mirror, resolves the pushed ref to a SHA, reads
-   `git show <sha>:<yaml_path>` and checks `trigger` (or `pr`) branch, path and tag filters. No
-   match means no run.
+   ([git-hosts.md](git-hosts.md#3-polling)). Both paths compare the change with `repo_refs` and
+   queue it once in `trigger_events`, so a change seen by both starts one run.
+2. **Trigger match.** A trigger queue worker on any replica claims the event, fetches the commit
+   into the mirror, reads the pipeline file at that commit (`git cat-file`) and checks `trigger`
+   (or `pr`) branch, path and tag filters. No match means no run. Schedules, repository triggers
+   and pipeline triggers are read from the pipeline file on its default branch instead.
 3. **Template fetch.** Every `resources.repositories[]` entry is resolved through its connection,
    and its `ref` is pinned to a SHA on the server mirror.
 4. **Compile.** Templates are expanded (`template`, `extends`, `@alias`, typed parameters,
@@ -185,8 +202,10 @@ first production quarter.
 5. **RBAC.** Every UI or script call goes through `rbac.Require`: queueing needs `runs.queue`,
    approving needs `releases.approve`, redeploying needs `runs.redeploy`. Webhooks carry no
    session; the signature is their authentication.
-6. **Stage selection.** The scheduler leader wakes on `NOTIFY` (or its 2 s tick), walks the stage
-   DAG in topological order and evaluates each stage's `condition` (default `succeeded()`).
+6. **Stage selection.** The scheduler leader wakes on `NOTIFY ci_run` (or its 2 s tick), locks
+   the run row, starts every stage whose dependencies are final and whose `condition` (default
+   `succeeded()`) is true, and writes the result in one transaction
+   ([The reconcile loop](#the-reconcile-loop)).
 7. **Checks and approval.** For each environment the stage uses, checks run in order. An approval
    check sets the stage to `waiting_approval` ("Pending Approval") and creates an `approvals`
    row. A Release Manager or Admin approves; the scheduler gets a `NOTIFY`. The exclusive lock is
@@ -226,7 +245,8 @@ sequenceDiagram
     Dev->>Git: git push
     Git->>API: POST /api/hooks/{connectionId}
     API->>API: verify signature and replay window
-    API->>Mir: fetch, rev-parse, show pipeline.yml at SHA
+    API->>DB: compare with repo_refs, queue trigger event
+    API->>Mir: queue worker fetches the SHA, reads pipeline.yml
     API->>Mir: pin repository resources to SHAs
     API->>API: expand templates, evaluate, validate
     API->>DB: insert run with Plan JSON
@@ -259,14 +279,19 @@ sequenceDiagram
 | Data | Store | Why |
 |---|---|---|
 | Users, roles, sessions, API tokens, audit log | PostgreSQL | Relational and transactional. |
-| Runs, stages, jobs, dispatches (the work queue) | PostgreSQL | Claim and state change happen in one transaction (`SKIP LOCKED`); no message broker to run. |
+| Runs, stages, jobs, dispatches (the work queue) | PostgreSQL (`runs`, `run_stages`, `run_jobs`, `dispatches`) | Claim and state change happen in one transaction (`SKIP LOCKED`); no message broker to run. Every stage and job instance has a row from the run's start, so the timeline needs no Plan replay. |
+| `counter()` values (`pipeline_counters`, `run_counter_values`) | PostgreSQL | One counter per pipeline and prefix, and the value each run read, so every job of a run reads the same number. |
 | Plan JSON, pinned resources, parameters, outputs | PostgreSQL `jsonb` on the run | The stored Plan is the input for a redeploy. |
 | Timeline and log lines | PostgreSQL (`timeline`, `log_lines`) | Simple to query and stream. Moves to object storage at scale ([tech-debt.md](tech-debt.md)). |
 | Secret variables, connection auth | PostgreSQL `bytea`, AES-256-GCM | Master key from `CI_MASTER_KEY`. |
-| Trigger events (`trigger_events`) | PostgreSQL | One row per recorded change, from the webhook receiver or the poller. Also the trigger work queue: claimed with `SKIP LOCKED` and a lease; a run is unique per event and pipeline ([git-hosts.md](git-hosts.md#4-deduplication)). |
+| Trigger events (`trigger_events`) | PostgreSQL | One row per recorded change, from the webhook receiver or the poller, and one per refresh, check, schedule minute and finished run. Also the trigger work queue: claimed with `SKIP LOCKED` and a lease; no `LISTEN`, workers poll every 1 s and wake locally. A run is unique per event, pipeline and branch ([git-hosts.md](git-hosts.md#4-deduplication)). |
+| Connections, repositories, pipelines | PostgreSQL | A repository row per connection and path; `auth` and the webhook secret are sealed. |
+| Default-branch rules (`pipeline_rules`) | PostgreSQL | The schedules, repository triggers and pipeline triggers of each pipeline's file on its default branch, with the commit read and the last error ([git-hosts.md](git-hosts.md#rules-from-the-default-branch)). |
+| Webhook delivery ids (`webhook_deliveries`) | PostgreSQL | Replay guard on every replica; rows older than 10 min are deleted. |
+| Schedule state (`schedule_state`), run-name counters (`run_name_counters`) | PostgreSQL | The last commit and run per schedule and branch, for `always: false` and `batch: true`; the `$(Rev:r)` counter per pipeline and name. |
 | Last recorded refs and pull requests (`repo_refs`) | PostgreSQL | Webhooks and polls compare each sighting with it under a row lock, so a change seen by both is recorded once. |
 | Poll schedule (`repo_poll_state`) | PostgreSQL | Any replica claims due repositories with `SKIP LOCKED` and a lease ([git-hosts.md](git-hosts.md#3-polling)). |
-| Status outbox (`git_status_outbox`) | PostgreSQL | Run-state writes never wait on the host. Any replica posts with `SKIP LOCKED` and a lease ([git-hosts.md](git-hosts.md#54-delivery-through-an-outbox)). |
+| Status outbox (`git_status_outbox`), neutral passes (`pull_neutral_passes`) | PostgreSQL | Run-state writes never wait on the host. Any replica posts with `SKIP LOCKED` and a lease ([git-hosts.md](git-hosts.md#54-delivery-through-an-outbox)). |
 | Artifacts | S3-compatible object storage | Immutable; the `artifacts` row is insert-only (a trigger rejects update and delete). |
 | Plugin task bundles | Object storage | `ci-server task import` stores the zip and inserts a `tasks` row. |
 | `PipelineCache@1` entries | Object storage | Scoped by pipeline and branch. |
@@ -303,45 +328,104 @@ sequenceDiagram
 
 - Run N identical `ci-server` replicas behind a load balancer. Every replica serves the UI API,
   webhooks, the agent API (including held long-polls and claims), the git proxy and SSE. Every
-  replica also runs the trigger poller and the status workers.
+  replica also runs the trigger poller, the trigger queue workers and, from M7, the status
+  workers.
 - Leader-only work: scheduler, checks, watchdog, server tasks, cron runner. The leader holds
-  `pg_try_advisory_lock(1)`. Replicas that fail to take the lock retry periodically.
+  `pg_try_advisory_lock(1)`. Replicas that fail to take the lock retry every 5 s. The leader
+  pings its connection every 5 s and gives up leadership when a ping fails. Its session sets
+  `idle_session_timeout = '15s'`, so PostgreSQL ends a leader whose host died and frees the lock.
+- The database's advisory lock keys are fixed: 1 for the scheduler leader, 2 for the migrations
+  runner, 3 for `bootstrap-admin` (`internal/server/store`). Nothing else may use them.
 - The advisory lock is a **session** lock. The leader must hold it on a dedicated database
   connection outside the pgx pool's normal churn. A transaction-pooling connection pooler in
   front of PostgreSQL breaks session locks and `LISTEN`; connect the leader directly or use
   session pooling.
-- The scheduler reads all state from the database on each tick. A new leader resumes from the
-  database with no hand-over, so every scheduler step must be idempotent.
-- Each replica keeps its own git mirror cache. What a replica does when a proxy request needs a
-  pinned SHA it has not fetched yet is TBD (M6): fetch on demand, or route by dispatch.
+- Each replica also holds one `LISTEN ci_dispatch` connection outside the pool. A trigger on
+  `dispatches` notifies it whenever a dispatch is queued, and it wakes the polls held on that
+  pool. After a reconnect it wakes every held poll, because notifications sent while it was away
+  are lost. It pings after 5 s without a notification, so a half-open connection is noticed.
+- The scheduler reads all state from the database on each reconcile. A new leader resumes from
+  the database with no hand-over, so every scheduler step is idempotent
+  ([The reconcile loop](#the-reconcile-loop)).
+- Each replica keeps its own git mirror cache. A replica that needs a pinned SHA it has not
+  fetched yet fetches it from the host first; requests are not routed by dispatch
+  ([ADR 0014](adr/0014-git-mirrors-proxy-and-trigger-queue.md)).
+
+### The reconcile loop
+
+The scheduler (since M7, [ADR 0015](adr/0015-scheduler-reconcile-deployments-and-status-outbox.md))
+runs on the leader and reconciles one run at a time.
+
+- **Wake-ups.** It holds one `LISTEN ci_run` connection of its own. Database triggers send the
+  run id when a dispatch of the run finishes, whoever finished it (agent, watchdog or scheduler),
+  when a run is created, when a cancel or a fork authorization is written, and when a user starts
+  a manual stage. A row inserted already finished (a skipped batch) sends nothing.
+- **Sweeps.** After each connect and reconnect, the first one of a leader term included, it
+  reconciles every unfinished run, because notifications sent while it was away are lost. A
+  lost connection is replaced after a back-off of 1 s doubling to 30 s; after 5 s without a
+  notification it pings, so a half-open connection is noticed.
+- **Tick.** Every 2 s it reconciles each unfinished run that does not wait for a person, and each
+  run whose git status is stale, finished or not ([TD-47](tech-debt.md#register)). A run that
+  waits for fork authorization or a manual stage has no timer; the authorize, stage-start and
+  cancel triggers wake it. The tick is also what moves `Wait@1` steps and expires outcome hooks.
+- **One reconcile** is one transaction: read the database clock, lock the run row `FOR UPDATE`,
+  stop if the run is completed, read its stages, job instances and dispatches, decide the next
+  actions with a pure function of those rows and the clock, and write them. It decides and
+  writes again until nothing changes, up to 32 passes. When the run's status, its waiting reason
+  or its first job start changed, it recomputes the git status inside a savepoint, then commits.
+- **Idempotent writes.** Every action is decided from rows that exist: batch `k` exists once
+  dispatches with `batch_no = k` exist. Queued dispatches are canceled or expired only
+  `WHERE status = 'queued'`; running ones are only flagged for cancel. The scheduler never
+  finishes a running dispatch. A unique index on (job instance, hook, target name) stops a repeated
+  create, so two leaders that overlap for a moment create each dispatch once.
+- **Other writers.** Cancel, authorize and stage start lock the run row, so they serialize with a
+  reconcile. Agents and the watchdog write dispatch rows without the run lock; their finish
+  notifies the run, and the next reconcile reads it.
+- **Failures.** A failed reconcile is retried on the next wake or tick. It counts against the
+  run, except for a canceled context, a deadlock, a serialization failure or a unique violation.
+  A reconcile that commits resets the count. After 10 counted failures in a row the run completes
+  `Failed` with the diagnostic `internal scheduler error: …`, its queued dispatches canceled and
+  its running ones asked to stop. A status recompute that fails is rolled back to its savepoint,
+  logged and marked stale on the run; it never fails the reconcile.
 
 ### Claims with `SKIP LOCKED`
 
 Any replica can answer `jobs/next`. Concurrent polls never block on, or double-claim, the same
-row. Illustrative shape (the final query and demand matching land in M5):
+row. A claim matches first, then locks:
+
+1. Read up to 100 of the pool's oldest queued dispatches that are unpinned or pinned to this
+   agent, without locks, and match their demands in Go.
+2. In one transaction, lock the agent row `FOR SHARE` (it must still hold the same secret and be
+   enabled and online), then take the oldest match:
 
 ```sql
 select id
   from dispatches
- where pool_id = $1
+ where id = any($1)                                  -- the matched candidates
    and status = 'queued'
-   and (agent_id is null or agent_id = $2)   -- pinned dispatches go to their agent only
+   and (pinned_agent_id is null or pinned_agent_id = $2)
+   and (target_name is null                          -- a deployment target: still this agent's resource
+        or exists (select 1 from environment_resources r
+                    where r.id = environment_resource_id and r.agent_id = $2 for share))
  order by id
- for update skip locked
- limit 1;
--- then, in the same transaction: set agent_id, claimed_at, timeout_at and the job token hash
+ limit 1
+ for update skip locked;
+-- then, in the same statement: set status running, agent_id, claimed_at, timeout_at and the
+-- job token hash, and return the job message
 ```
 
-The partial index `dispatches (pool_id, status) where status = 'queued'` keeps this cheap.
+The partial index `dispatches (pool_id, id) where status = 'queued'` keeps step 1 cheap. A unique
+partial index allows one running dispatch per agent. The full query is in
+[api/agent-protocol.md](api/agent-protocol.md#get-jobsnext-long-poll).
 
 ### Failure modes
 
 | Failure | What happens | Recovery | Open gap |
 |---|---|---|---|
-| One server replica restarts | Its in-flight requests fail. Agents retry: polls back off 1–60 s with jitter, heartbeats keep trying, the running job keeps running, and log batches spill to disk. | Load balancer sends agents to another replica. If it was the leader, its DB session ends, the lock frees, another replica takes it. | — |
-| All replicas or the DB down for more than 45 s | Agents keep running their current job and buffer logs. No new work is scheduled. | On return, agents resend heartbeats and buffered logs (log uploads are idempotent by `line_no`). | Every agent's `last_heartbeat_at` is stale at the same moment. The first watchdog pass could mark all agents offline and fail every running dispatch with `AgentLost`. A grace period after leader start-up is needed; TBD (M5), tracked in [tech-debt.md](tech-debt.md). |
-| DB failover | Connections drop; open transactions roll back; the leader loses its lock and `LISTEN`. | Replicas reconnect; a leader is re-elected; the 2 s tick covers missed `NOTIFY`s. | Same stale-heartbeat risk if failover takes more than 45 s. |
-| Agent lost (crash, network, power) | Offline 45–60 s after the last heartbeat. Its running dispatches fail with `AgentLost`; a rolling deployment halts. `on.failure` is queued for that agent and runs if it returns before `timeout_at`, otherwise it is `Skipped` with an issue. Queued dispatches pinned to the agent fail after 5 minutes. | Operator replaces or restarts the agent. | Non-deployment jobs are not re-queued automatically. |
+| One server replica restarts | Its in-flight requests fail. Agents retry: polls back off 1–60 s with jitter, heartbeats keep trying, the running job keeps running, and its log lines wait in the agent's spool. | Load balancer sends agents to another replica. If it was the leader, its DB session ends, the lock frees, another replica takes it. | — |
+| All replicas or the DB down for more than 45 s | Agents keep running their current job and buffer logs. No new work is scheduled. | On return, agents resend heartbeats and buffered logs (log uploads are idempotent by `line_no`). After any gap in its passes the watchdog marks no agent offline for one heartbeat timeout, so agents that kept running can report first ([ADR 0013](adr/0013-agent-registration-claims-and-liveness.md)). | A network partition between the agents and every replica, with the database still reachable, still marks the whole fleet offline once the grace ends ([TD-40](tech-debt.md#register)). |
+| DB failover | Connections drop; open transactions roll back; the leader loses its lock and `LISTEN`. | Replicas reconnect; a leader is re-elected and its watchdog starts in grace; each wake-up listener reconnects and wakes every held poll; the 2 s tick covers missed scheduler `NOTIFY`s. | — |
+| Agent lost (crash, network, power) | Offline 45–60 s after the last heartbeat. Its running dispatches fail with `AgentLost`; a rolling deployment halts. `on.failure` is queued for that agent and runs if it returns within one job timeout after the hook was queued, otherwise it is `Skipped` with an issue ([deployment-strategies.md](deployment-strategies.md#7-agent-lost-during-a-deployment)). Queued lifecycle dispatches pinned to the agent fail after 5 minutes. | Operator replaces or restarts the agent. | Non-deployment jobs are not re-queued automatically. |
 | Object storage outage | Artifact publish and download steps fail (step `retryCountOnTaskFailure` applies). Uncached plugin task bundles cannot download. A redeploy cannot fetch its package and fails. | Re-run after recovery. No `artifacts` row exists for an upload that was never committed. | Cleanup of uploaded-but-uncommitted objects: TBD (M9). |
 | Git host outage | Webhooks stop; polls fail; new runs cannot compile. Runs already compiled continue, because the proxy serves pinned SHAs from the mirror. | Git host redelivers, the next poll catches up, or the user queues manually ([git-hosts.md](git-hosts.md#9-failure-modes)). | `poll` and `both` modes recover missed changes on the next poll. In `webhook` mode a delivery that never arrives is still lost ([TD-21](tech-debt.md#register)). |
 | Git host status API down or rejecting posts | Status posts fail. Runs continue; `git_status_outbox` rows stay due. | Status workers retry from the outbox; a rejected post records its error on the run and the connection ([git-hosts.md](git-hosts.md#54-delivery-through-an-outbox)). | Retries stop after 24 h. The host keeps the last delivered state, so a required check can stay pending. |
@@ -421,3 +505,8 @@ is in [git-hosts.md](git-hosts.md#10-metrics-and-alerts).
 | [0009](adr/0009-report-run-status-to-git-hosts.md) | The server reports run status to git hosts through an outbox |
 | [0010](adr/0010-poll-git-hosts-for-triggers.md) | Poll git hosts for triggers when webhooks cannot reach the server |
 | [0011](adr/0011-plan-format.md) | The Plan is versioned JSON with every default written out |
+| [0012](adr/0012-sessions-tokens-and-route-permissions.md) | Database sessions, hashed API tokens, and a route table that declares each route's permission |
+| [0013](adr/0013-agent-registration-claims-and-liveness.md) | Scoped registration tokens, match-then-claim with `SKIP LOCKED`, `LISTEN/NOTIFY` wake-up, and a watchdog with a grace period |
+| [0014](adr/0014-git-mirrors-proxy-and-trigger-queue.md) | Per-replica mirrors fetched on demand, a git proxy that serves only pinned commits, and one `trigger_events` queue that turns changes into runs |
+| [0015](adr/0015-scheduler-reconcile-deployments-and-status-outbox.md) | The leader reconciles each run from its rows, deployments roll out as pinned dispatches, and statuses leave through an outbox |
+| [0016](adr/0016-agent-executor-spool-and-job-reports.md) | The agent runs each step in a killable process tree, spools every masked line to disk, and reports through job-token routes |

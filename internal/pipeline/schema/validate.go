@@ -134,7 +134,8 @@ func (b *builder) graph(kind string, names []string, keys []any, deps [][]string
 	}
 }
 
-// uniqueSteps checks that step names are unique in a job, so outputs['name.var'] is unambiguous.
+// uniqueSteps checks that step names are unique in a job, and across all hooks of a deployment
+// together (R45), so outputs['name.var'] names one step. The second of two is the error.
 func (b *builder) uniqueSteps(j *plan.Job) {
 	seen := map[string]bool{}
 	check := func(steps []*plan.Step) {
@@ -143,7 +144,7 @@ func (b *builder) uniqueSteps(j *plan.Job) {
 				continue
 			}
 			if seen[expr.Fold(s.Name)] {
-				b.errorf(b.at[j].name, "job '%s' has two steps named '%s'", j.Name, s.Name)
+				b.errorf(b.at[s].name, "%s '%s' has two steps named '%s'", j.Kind, j.Name, s.Name)
 			}
 			seen[expr.Fold(s.Name)] = true
 		}
@@ -152,7 +153,6 @@ func (b *builder) uniqueSteps(j *plan.Job) {
 	if j.Deployment != nil {
 		for _, h := range []string{"preDeploy", "deploy", "routeTraffic", "postRouteTraffic", "onFailure", "onSuccess"} {
 			if hook := j.Deployment.Hooks[h]; hook != nil {
-				seen = map[string]bool{}
 				check(hook.Steps)
 			}
 		}

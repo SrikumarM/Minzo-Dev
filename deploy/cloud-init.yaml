@@ -39,7 +39,8 @@ runcmd:
     ci-agent configure --url "$CI_URL" --token "$CI_REG_TOKEN"
     --pool "$CI_POOL" --environment "$CI_ENVIRONMENT" --tags "$CI_TAGS"
     --work /var/lib/ci-agent
-  - chown -R ci-agent:ci-agent /etc/ci-agent
   - shred -u /etc/ci-agent/bootstrap.env
-  - ci-agent service install             # writes /etc/systemd/system/ci-agent.service
+  # configure gives credentials.json to the ci-agent user created above (agent.json stays root's);
+  # service install writes /etc/systemd/system/ci-agent.service.
+  - ci-agent service install
   - systemctl enable --now ci-agent

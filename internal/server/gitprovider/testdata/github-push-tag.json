@@ -1,0 +1,15 @@
+{
+  "ref": "refs/tags/v1.0",
+  "before": "0000000000000000000000000000000000000000",
+  "after": "dddddddddddddddddddddddddddddddddddddddd",
+  "created": true,
+  "deleted": false,
+  "forced": false,
+  "base_ref": "refs/heads/main",
+  "compare": "https://github.com/acme/app/compare/v1.0",
+  "commits": [],
+  "head_commit": {"id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "message": "Fix the build", "timestamp": "2026-10-22T09:15:00Z"},
+  "repository": {"id": 1001, "name": "app", "full_name": "acme/app", "private": true, "default_branch": "main"},
+  "pusher": {"name": "dev1", "email": "dev@example.com"},
+  "sender": {"login": "dev1", "id": 501, "type": "User"}
+}

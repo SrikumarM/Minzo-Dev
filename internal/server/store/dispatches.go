@@ -1,0 +1,390 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/batikair/pipelines/internal/protocol"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+// failSet finishes a dispatch as Failed with one issue; $1 is its code and $2 its message.
+const failSet = `status = 'finished', result = 'Failed', finished_at = now(), job_token_hash = NULL,
+	issues = issues || jsonb_build_array(jsonb_build_object('type', 'error', 'code', $1::text, 'message', $2::text))`
+
+// failWhere fails the dispatches matching where, whose own parameters start at $3.
+func failWhere(ctx context.Context, db DB, code, msg, where string, args ...any) (int64, error) {
+	tag, err := db.Exec(ctx, "UPDATE dispatches SET "+failSet+" WHERE "+where, append([]any{code, msg}, args...)...)
+	return tag.RowsAffected(), err
+}
+
+// NewDispatch is a job queued for one agent of a pool. The scheduler creates one per job instance,
+// and a deployment one per hook and target.
+type NewDispatch struct {
+	PoolID                int64
+	RunID                 *int64
+	PinnedAgentID         *int64
+	Demands               []string
+	TimeoutMinutes        int // 0: 60
+	CancelTimeoutMinutes  int // 0: 5
+	Message               map[string]any
+	JobID                 *int64     // the job instance
+	Hook                  string     // "": job; lifecycle, on_failure or on_success
+	BatchNo               int        // a VM deployment's batch, from 1; 0: not batched
+	EnvironmentResourceID *int64     // a VM deployment's target resource
+	TargetName            string     // a VM deployment's target name; "": no target
+	WaitUntil             *time.Time // how long a queued outcome hook waits for its agent
+}
+
+// CreateDispatch queues d and returns its id. ErrConflict: the job instance already has a
+// dispatch for d's hook and target; the transaction is then aborted.
+func CreateDispatch(ctx context.Context, db DB, d NewDispatch) (int64, error) {
+	return insertDispatch(ctx, db, d, "queued", "", nil)
+}
+
+// InsertFinished inserts d already finished with result and issue, such as a Skipped later batch
+// or a target removed before its batch (Failed). Give such a row no pinned agent or resource, so
+// one deleted since the target snapshot cannot fail the insert. It neither offers work to agents
+// nor wakes the scheduler. ErrConflict as CreateDispatch.
+func InsertFinished(ctx context.Context, db DB, d NewDispatch, result string, issue protocol.Issue) (int64, error) {
+	return insertDispatch(ctx, db, d, "finished", result, []protocol.Issue{issue})
+}
+
+func insertDispatch(ctx context.Context, db DB, d NewDispatch, status, result string, issues []protocol.Issue) (int64, error) {
+	if d.TimeoutMinutes == 0 {
+		d.TimeoutMinutes = 60
+	}
+	if d.CancelTimeoutMinutes == 0 {
+		d.CancelTimeoutMinutes = 5
+	}
+	if d.Message == nil {
+		d.Message = map[string]any{}
+	}
+	if issues == nil {
+		issues = []protocol.Issue{}
+	}
+	var id int64
+	err := db.QueryRow(ctx, `INSERT INTO dispatches (pool_id, run_id, pinned_agent_id, demands, timeout_minutes,
+			cancel_timeout_minutes, message, job_id, hook, batch_no, environment_resource_id, target_name, wait_until,
+			status, result, issues, finished_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, coalesce(nullif($9, ''), 'job'), $10, $11, nullif($12, ''), $13, $14,
+			nullif($15, ''), $16, CASE WHEN $14 = 'finished' THEN now() END) RETURNING id`,
+		d.PoolID, d.RunID, d.PinnedAgentID, nonNil(d.Demands), d.TimeoutMinutes, d.CancelTimeoutMinutes, d.Message,
+		d.JobID, d.Hook, d.BatchNo, d.EnvironmentResourceID, d.TargetName, d.WaitUntil, status, result, issues).Scan(&id)
+	return id, conflict(err)
+}
+
+// Dispatch is a dispatch row.
+type Dispatch struct {
+	ID                    int64
+	PoolID                int64
+	RunID                 *int64
+	PinnedAgentID         *int64
+	AgentID               *int64
+	Status                string
+	Result                *string
+	Issues                []protocol.Issue
+	ClaimedAt             *time.Time
+	StartedAt             *time.Time
+	CancelRequestedAt     *time.Time
+	TimeoutAt             *time.Time
+	FinishedAt            *time.Time
+	JobID                 *int64
+	Hook                  string // job, lifecycle, on_failure or on_success
+	BatchNo               int    // 0: not batched
+	EnvironmentResourceID *int64 // nil once the resource is deleted
+	TargetName            string // "": no target
+	Outputs               map[string]string
+	WaitUntil             *time.Time
+	TimeoutMinutes        int
+	CancelTimeoutMinutes  int
+	CreatedAt             time.Time
+}
+
+const dispatchCols = `id, pool_id, run_id, pinned_agent_id, agent_id, status, result, issues, claimed_at, started_at,
+	cancel_requested_at, timeout_at, finished_at, job_id, hook, batch_no, environment_resource_id,
+	coalesce(target_name, ''), outputs, wait_until, timeout_minutes, cancel_timeout_minutes, created_at FROM dispatches`
+
+func scanDispatch(row pgx.Row) (Dispatch, error) {
+	var d Dispatch
+	err := row.Scan(&d.ID, &d.PoolID, &d.RunID, &d.PinnedAgentID, &d.AgentID, &d.Status, &d.Result, &d.Issues,
+		&d.ClaimedAt, &d.StartedAt, &d.CancelRequestedAt, &d.TimeoutAt, &d.FinishedAt, &d.JobID, &d.Hook, &d.BatchNo,
+		&d.EnvironmentResourceID, &d.TargetName, &d.Outputs, &d.WaitUntil, &d.TimeoutMinutes, &d.CancelTimeoutMinutes,
+		&d.CreatedAt)
+	return d, one(err)
+}
+
+// DispatchesOfRun returns the dispatches of run in id order.
+func DispatchesOfRun(ctx context.Context, db DB, run int64) ([]Dispatch, error) {
+	rows, err := db.Query(ctx, "SELECT "+dispatchCols+" WHERE run_id = $1 ORDER BY id", run)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Dispatch, error) { return scanDispatch(row) })
+}
+
+// SetDispatchMessage stores msg as the job message of dispatch id. The scheduler completes the
+// message after the insert, because the message names the dispatch. ErrNotFound: no such dispatch.
+func SetDispatchMessage(ctx context.Context, db DB, id int64, msg any) error {
+	return affected(db.Exec(ctx, "UPDATE dispatches SET message = $2 WHERE id = $1", id, msg))
+}
+
+// CancelQueued finishes the dispatches among ids that are still queued as Canceled, with msg as a
+// warning, and returns how many it finished. A dispatch an agent claimed meanwhile is left alone.
+func CancelQueued(ctx context.Context, db DB, ids []int64, msg string) (int64, error) {
+	tag, err := db.Exec(ctx, `UPDATE dispatches SET status = 'finished', result = 'Canceled', finished_at = now(),
+			issues = issues || jsonb_build_array(jsonb_build_object('type', 'warning', 'message', $2::text))
+		WHERE id = ANY($1) AND status = 'queued'`, ids, msg)
+	return tag.RowsAffected(), err
+}
+
+// FlagRunning asks the agents to cancel the dispatches among ids that are running and not asked
+// yet, through their heartbeat, and returns how many it flagged.
+func FlagRunning(ctx context.Context, db DB, ids []int64) (int64, error) {
+	tag, err := db.Exec(ctx, `UPDATE dispatches SET cancel_requested_at = now()
+		WHERE id = ANY($1) AND status = 'running' AND cancel_requested_at IS NULL`, ids)
+	return tag.RowsAffected(), err
+}
+
+// ExpireOutcomeHooks ends the queued outcome hook dispatches of run whose agent did not claim them
+// by wait_until (R17): on_failure as Skipped with a warning, on_success as Failed with AgentLost.
+// It returns how many it ended.
+func ExpireOutcomeHooks(ctx context.Context, db DB, run int64) (int64, error) {
+	tag, err := db.Exec(ctx, `UPDATE dispatches SET status = 'finished', finished_at = now(),
+			result = CASE hook WHEN 'on_failure' THEN 'Skipped' ELSE 'Failed' END,
+			issues = issues || jsonb_build_array(CASE hook
+				WHEN 'on_failure' THEN jsonb_build_object('type', 'warning', 'code', $2::text,
+					'message', 'on.failure did not run: its agent did not come back within the job timeout')
+				ELSE jsonb_build_object('type', 'error', 'code', $2::text,
+					'message', 'on.success did not run: its agent did not come back within the job timeout') END)
+		WHERE run_id = $1 AND status = 'queued' AND hook IN ('on_failure', 'on_success') AND wait_until < now()`,
+		run, protocol.IssueAgentLost)
+	return tag.RowsAffected(), err
+}
+
+// DispatchByID returns dispatch id.
+func DispatchByID(ctx context.Context, db DB, id int64) (Dispatch, error) {
+	return scanDispatch(db.QueryRow(ctx, "SELECT "+dispatchCols+" WHERE id = $1", id))
+}
+
+// RunningDispatchByToken returns the running dispatch whose job token has hash, or ErrNotFound.
+func RunningDispatchByToken(ctx context.Context, db DB, hash []byte) (Dispatch, error) {
+	return scanDispatch(db.QueryRow(ctx, "SELECT "+dispatchCols+" WHERE job_token_hash = $1 AND status = 'running'", hash))
+}
+
+// Candidate is a queued dispatch an agent may be able to run.
+type Candidate struct {
+	ID      int64
+	Demands []string
+}
+
+// targetOf is the membership test of R18 as an SQL condition on a dispatches row: it has no
+// target, or its target is still a resource of agent (an SQL expression), whose row lookup ends
+// with lock. It tests target_name, which never changes, because deleting the resource clears
+// environment_resource_id: a target whose resource is gone fails the test until the watchdog fails
+// the dispatch with TargetRemoved.
+func targetOf(agent, lock string) string {
+	return `(dispatches.target_name IS NULL OR EXISTS (SELECT 1 FROM environment_resources r
+		WHERE r.id = dispatches.environment_resource_id AND r.agent_id = ` + agent + ` ` + lock + `))`
+}
+
+// QueuedCandidates returns up to limit queued dispatches of pool, oldest first, that are
+// unpinned or pinned to agent, and have no target or one that is still agent's resource. It takes
+// no locks.
+func QueuedCandidates(ctx context.Context, db DB, pool, agent int64, limit int) ([]Candidate, error) {
+	rows, err := db.Query(ctx, `SELECT id, demands FROM dispatches WHERE pool_id = $1 AND status = 'queued'
+		AND (pinned_agent_id IS NULL OR pinned_agent_id = $2) AND `+targetOf("$2", "")+` ORDER BY id LIMIT $3`,
+		pool, agent, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Candidate])
+}
+
+// Claim gives the agent the oldest still-queued dispatch among ids and returns its job message,
+// the stored message with the envelope added. The agent row is locked and must still
+// hold secretHash and be enabled and online, so a disable, delete, re-registration or offline
+// mark that committed since the poll began wins. A dispatch with a target also needs its resource
+// row, locked, to still be the agent's, so a resource removal that committed first wins too.
+// ErrNotFound means no claim: the agent may not claim, every match was taken, or the agent
+// already runs a dispatch.
+func Claim(ctx context.Context, tx pgx.Tx, agent int64, secretHash []byte, ids []int64, tokenHash []byte, token string) (json.RawMessage, error) {
+	if err := one(tx.QueryRow(ctx, `SELECT id FROM agents WHERE id = $1 AND secret_hash = $2 AND enabled AND online
+		FOR SHARE`, agent, secretHash).Scan(&agent)); err != nil {
+		return nil, err
+	}
+	var msg json.RawMessage
+	// shortcut: a job's timeout starts at the claim, so time waiting in the queue counts against no
+	// limit and a job for a pool without agents waits forever; add a queue timeout when users ask
+	// for one (TD-48).
+	err := tx.QueryRow(ctx, `WITH next AS (
+			SELECT id FROM dispatches WHERE id = ANY($1) AND status = 'queued'
+				AND (pinned_agent_id IS NULL OR pinned_agent_id = $2) AND `+targetOf("$2", "FOR SHARE")+`
+			ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED)
+		UPDATE dispatches d SET status = 'running', agent_id = $2, claimed_at = now(), started_at = NULL,
+			cancel_requested_at = NULL, job_token_hash = $3, timeout_at = now() + make_interval(mins => d.timeout_minutes)
+		FROM next WHERE d.id = next.id
+		RETURNING d.message || jsonb_build_object('protocol', $4::text, 'dispatchId', d.id, 'jobToken', $5::text,
+			'timeoutInMinutes', d.timeout_minutes, 'cancelTimeoutInMinutes', d.cancel_timeout_minutes)`,
+		ids, agent, tokenHash, protocol.Version, token).Scan(&msg)
+	if err = conflict(err); errors.Is(err, ErrConflict) { // the agent already runs a dispatch (TD-19)
+		return nil, ErrNotFound
+	}
+	return msg, one(err)
+}
+
+// timedOut is true when the Canceled result $4 only reports the dispatch's own timeout (R50): it
+// passed timeout_at, any cancel request it has came at or after timeout_at, and it has no run with
+// a cancel request (a dispatch without a run has none).
+const timedOut = `$4 = 'Canceled' AND timeout_at < now() AND (cancel_requested_at IS NULL OR cancel_requested_at >= timeout_at)
+	AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.id = dispatches.run_id AND r.cancel_requested_at IS NOT NULL)`
+
+// Complete finishes dispatch id with result, issues and outputs (nil: none). A Canceled result
+// that only reports the dispatch's timeout is stored as Failed with a TimedOut issue. The dispatch
+// must be running on agent with the job token of tokenHash; otherwise it returns ErrNotFound and
+// changes nothing.
+func Complete(ctx context.Context, db DB, id, agent int64, tokenHash []byte, result string, issues []protocol.Issue, outputs map[string]string) error {
+	issues = cleanIssues(issues, 0)
+	clean := map[string]string{}
+	for k, v := range outputs {
+		clean[noNUL(k)] = noNUL(v)
+	}
+	return badValue(affected(db.Exec(ctx, `UPDATE dispatches SET status = 'finished', outputs = $6,
+			result = CASE WHEN `+timedOut+` THEN 'Failed' ELSE $4 END,
+			issues = issues || $5::jsonb || CASE WHEN `+timedOut+` THEN jsonb_build_array(jsonb_build_object('type', 'error',
+				'code', $7::text, 'message', 'the job did not finish within its timeout')) ELSE '[]' END,
+			finished_at = now(), started_at = coalesce(started_at, now()), job_token_hash = NULL
+		WHERE id = $1 AND agent_id = $2 AND job_token_hash = $3 AND status = 'running'`,
+		id, agent, tokenHash, result, issues, clean, protocol.IssueTimedOut)))
+}
+
+// JobKey names a dispatch as an agent reports on it: its id, the calling agent and the hash of
+// the job token the agent sent.
+type JobKey struct {
+	Dispatch  int64
+	Agent     int64
+	TokenHash []byte
+}
+
+// jobGate is the auth CTE of every job report write (KTD14): dispatch $1, running and started on
+// agent $2 with job token hash $3, with its run and the step count of its message. It locks the
+// row, so a finish that commits first empties it and none commits while the write runs. FOR NO
+// KEY UPDATE rather than FOR SHARE: the log write updates the row, and two writers holding a
+// share lock would deadlock there, and the per-dispatch caps hold only when writers queue.
+const jobGate = `auth AS MATERIALIZED (SELECT id, run_id, log_line_count,
+		CASE jsonb_typeof(message -> 'steps') WHEN 'array' THEN jsonb_array_length(message -> 'steps') ELSE 0 END AS steps
+	FROM dispatches WHERE id = $1 AND agent_id = $2 AND job_token_hash = $3 AND status = 'running' AND started_at IS NOT NULL
+	FOR NO KEY UPDATE)`
+
+// Errors of a job report write the agent must not retry, besides ErrNotFound (the job token is
+// not valid for a running, started dispatch of the agent). They come as a *Refusal with the
+// message the agent is shown.
+var (
+	// ErrInvalid: a value breaks a rule, such as a name over 256 characters or a step the job
+	// does not have.
+	ErrInvalid = errors.New("invalid")
+	// ErrTooLarge: the write would pass a cap of the dispatch.
+	ErrTooLarge = errors.New("too large")
+)
+
+// badValue turns a data exception (SQLSTATE class 22) or a program limit (class 54) into
+// ErrInvalid, so a value PostgreSQL cannot store is dropped by the agent instead of retried.
+func badValue(err error) error {
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) && (strings.HasPrefix(pe.Code, "22") || strings.HasPrefix(pe.Code, "54")) {
+		return refuse(ErrInvalid, "the server cannot store a value of this request: %s", pe.Message)
+	}
+	return err
+}
+
+// noNUL replaces NUL, which PostgreSQL text and jsonb cannot hold, with U+FFFD.
+func noNUL(s string) string { return strings.ReplaceAll(s, "\x00", "\uFFFD") }
+
+// cut returns s without NUL, cut to at most n bytes on a rune boundary; n 0: not cut.
+func cut(s string, n int) string {
+	s = noNUL(s)
+	if n == 0 || len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
+}
+
+// cutRunes returns s without NUL, cut to at most n characters.
+func cutRunes(s string, n int) string {
+	s = noNUL(s)
+	for i := range s {
+		if n == 0 {
+			return s[:i]
+		}
+		n--
+	}
+	return s
+}
+
+// cleanIssues returns the first n issues (0: all) without NUL, each message cut to
+// protocol.MaxIssueMessage bytes, and never nil.
+func cleanIssues(issues []protocol.Issue, n int) []protocol.Issue {
+	if n > 0 && len(issues) > n {
+		issues = issues[:n]
+	}
+	out := make([]protocol.Issue, len(issues))
+	for i, is := range issues {
+		out[i] = protocol.Issue{Type: noNUL(is.Type), Code: noNUL(is.Code), Message: cut(is.Message, protocol.MaxIssueMessage),
+			SourcePath: noNUL(is.SourcePath), LineNumber: is.LineNumber}
+	}
+	return out
+}
+
+// FailOrphaned fails, with AgentLost, every running dispatch whose agent is offline.
+func FailOrphaned(ctx context.Context, db DB) (int64, error) {
+	return failWhere(ctx, db, protocol.IssueAgentLost, "the agent went offline before the job finished",
+		"status = 'running' AND agent_id IN (SELECT id FROM agents WHERE NOT online)")
+}
+
+// FailPinnedToOffline fails, with AgentLost, every queued dispatch pinned to an agent offline
+// for longer than after. Outcome hooks are left to wait for their agent until wait_until (R17).
+func FailPinnedToOffline(ctx context.Context, db DB, after time.Duration) (int64, error) {
+	return failWhere(ctx, db, protocol.IssueAgentLost, "the agent this job is pinned to stayed offline",
+		`status = 'queued' AND hook NOT IN ('on_failure', 'on_success')
+		AND pinned_agent_id IN (SELECT id FROM agents WHERE NOT online AND offline_at < now() - make_interval(secs => $3))`,
+		after.Seconds())
+}
+
+// FailPinnedToDisabled fails, with AgentDisabled, every queued lifecycle dispatch pinned to a
+// disabled agent (R46).
+func FailPinnedToDisabled(ctx context.Context, db DB) (int64, error) {
+	return failWhere(ctx, db, protocol.IssueAgentDisabled, "the agent of this deployment target is disabled",
+		"status = 'queued' AND hook = 'lifecycle' AND pinned_agent_id IN (SELECT id FROM agents WHERE NOT enabled)")
+}
+
+// FailTargetRemoved fails, with TargetRemoved, every queued dispatch whose target is no longer a
+// resource of the agent it is pinned to: the resource was removed, or its agent re-registered
+// without the environment (R18). It is the claim's membership test against the pinned agent.
+func FailTargetRemoved(ctx context.Context, db DB) (int64, error) {
+	return failWhere(ctx, db, protocol.IssueTargetRemoved, "the deployment target is no longer a resource of its environment on its agent",
+		"status = 'queued' AND NOT "+targetOf("dispatches.pinned_agent_id", ""))
+}
+
+// FlagTimedOut asks the agent to cancel every running dispatch past its timeout.
+func FlagTimedOut(ctx context.Context, db DB) (int64, error) {
+	tag, err := db.Exec(ctx, `UPDATE dispatches SET cancel_requested_at = now()
+		WHERE status = 'running' AND cancel_requested_at IS NULL AND timeout_at < now()`)
+	return tag.RowsAffected(), err
+}
+
+// FailCancelTimedOut fails, with TimedOut, every running dispatch still running a cancel grace
+// after it was asked to cancel.
+func FailCancelTimedOut(ctx context.Context, db DB) (int64, error) {
+	return failWhere(ctx, db, protocol.IssueTimedOut, "the job did not stop within its cancel grace after it was asked to cancel",
+		"status = 'running' AND cancel_requested_at + make_interval(mins => cancel_timeout_minutes) < now()")
+}

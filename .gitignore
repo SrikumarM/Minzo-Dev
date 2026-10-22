@@ -1,1 +1,3 @@
 /bin/
+# TLS files for deploy/docker-compose.yml; never commit keys.
+/deploy/tls/

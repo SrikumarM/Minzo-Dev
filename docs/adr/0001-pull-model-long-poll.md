@@ -1,6 +1,7 @@
 # ADR 0001: HTTPS long-poll pull model
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: implemented in milestone M5 (`internal/server/api`, `internal/server/dispatcher`,
+> `internal/agent`).
 
 This record explains why agents pull work from the server over outbound HTTPS long-polls instead
 of the server pushing into targets. It is for anyone changing the agent protocol or network
@@ -25,6 +26,12 @@ model.
 - A separate heartbeat every 10 s (`POST /heartbeat`) carries status and returns a cancel list
   and a drain flag.
 - On errors the agent backs off from 1 s up to 60 s with jitter.
+- **Wake-up (decided in M5):** a held poll keeps no database connection. A trigger on the
+  dispatch table sends `NOTIFY ci_dispatch` with the pool id whenever a dispatch is queued. Each
+  replica holds one `LISTEN` connection and wakes every poll held on that pool, which then tries
+  to claim. After the listener reconnects it wakes every held poll on that replica, because
+  notifications sent while it was disconnected are lost. Details and the rejected alternatives
+  are in [ADR 0013](0013-agent-registration-claims-and-liveness.md).
 - Protocol details: [api/agent-protocol.md](../api/agent-protocol.md).
 
 ## Alternatives considered
@@ -51,7 +58,9 @@ model.
 
 - Each idle agent holds one open request: up to ~500 at target scale.
 - Cancel and drain reach the agent on the next heartbeat, up to 10 s later.
-- The wake-up mechanism for a held poll when new work is queued must be designed (TBD, M5).
+- Each replica holds one extra database connection for `LISTEN`, and a new dispatch wakes every
+  poll held on its pool ([TD-39](../tech-debt.md#register)). A transaction-pooling proxy in front
+  of PostgreSQL breaks `LISTEN`.
 - Agents need outbound reach to the server URL and, for artifacts, to the object storage endpoint
   ([ADR 0003](0003-presigned-object-storage-urls.md)).
 

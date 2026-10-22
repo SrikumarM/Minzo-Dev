@@ -1,6 +1,6 @@
 # CommandLine@1
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: implemented in milestone M8.
 
 > Tier: T1. Implemented in v1.
 
@@ -14,7 +14,7 @@ Windows. It is the task behind the `script` shorthand.
 | Item | Value |
 |---|---|
 | Platforms | Linux and Windows |
-| Shell | Linux: `bash`. Windows: `cmd.exe`. |
+| Shell | Linux: `bash` from `PATH`. Windows: `cmd.exe`. |
 | Automatic demands | None. |
 | Pool | Agent pools. Not available in `pool: server`. |
 
@@ -41,14 +41,17 @@ them as `$(<stepName>.<name>)`.
 ## Behaviour
 
 1. The agent expands `$(var)` macros in the inputs.
-2. The agent writes `script` to a temporary file. On Windows the file gets the `.cmd`
-   extension.
-3. The agent builds the environment: non-secret variables (upper case, `.` replaced by `_`)
-   plus the step's `env:` map. Secrets are present only when mapped in `env:`.
+2. The agent writes `script` to a file in `$(Agent.TempDirectory)`. On Windows the file gets
+   the `.cmd` extension and CRLF line endings, because `cmd.exe` misreads labels and `goto` in a
+   batch file with LF line endings.
+3. The agent builds the environment: non-secret variables (upper case, other characters
+   replaced by `_`; see [../variables.md](../variables.md#environment-variable-mapping)) plus
+   the step's `env:` map. Secrets are present only when mapped in `env:`.
 4. The agent starts the shell in `workingDirectory`:
    - Linux: `bash --noprofile --norc -e <file>`. The `-e` flag stops the script at the first
      failing command.
-   - Windows: `cmd.exe /D /E:ON /V:OFF /S /C "CALL "<file>.cmd""`.
+   - Windows: `cmd.exe /D /E:ON /V:OFF /S /C "CALL "<file>.cmd""`, passed as this exact
+     command line.
 5. On Windows, a batch file started from the script without `call` replaces the script. The
    lines after it never run. Tools such as `npm` are batch files on Windows, so write
    `call npm ci`.

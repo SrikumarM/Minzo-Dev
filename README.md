@@ -62,13 +62,20 @@ platform implements that language independently under its own vendor-neutral nam
 - **Native task catalogue** (all versions start at `@1`) plus a plugin SDK for Node, PowerShell
   and native processes. See [docs/tasks/README.md](docs/tasks/README.md) and
   [docs/plugin-sdk.md](docs/plugin-sdk.md).
-- **Safety.** Heartbeat watchdog fails stale jobs, secrets are masked on the agent and again on
-  the server, and `on.failure` hooks roll back. See [docs/security.md](docs/security.md).
+- **Safety.** Heartbeat watchdog fails stale jobs, secrets are masked on the agent (and again on
+  the server from M11), and `on.failure` hooks roll back. See [docs/security.md](docs/security.md).
 
 ## 5-minute quick start (target UX)
 
-> **This is the intended flow once milestones M1–M8 are implemented.** None of these commands
-> work today. The repository currently holds design documents and examples only.
+> **This is the intended flow once milestones M1–M8 are implemented.** Today, after M8, the
+> server, `bootstrap-admin`, registration tokens (through the API) and agent registration work.
+> Connections and pipelines can be created through the API, and webhooks, polling, schedules,
+> pipeline triggers and the manual queue create runs with pinned commits
+> ([docs/git-hosts.md](docs/git-hosts.md)). The scheduler carries each run through its stages,
+> jobs and rolling deployments, runs `Wait@1` server jobs, and reports the run's status to the
+> git host. Agents run the jobs: checkout and the script tasks (`CommandLine@1`, `BashScript@1`,
+> `PowerShellScript@1`, `PythonRun@1`), with logs, step records and output variables read through
+> the API. The other tasks (M9–M12) and the UI screens (M14) do not exist yet.
 
 **1. Start the server stack** (PostgreSQL, S3-compatible storage, `ci-server`):
 
@@ -143,7 +150,7 @@ Next steps: a production deployment with a rolling strategy and an approval gate
 
 ## Repository layout
 
-The target layout. So far the Go module, `cmd/`, `internal/version/`, `internal/lint/`, `scripts/`, `docs/`, `examples/` and `deploy/` exist; the rest arrives milestone by milestone ([docs/roadmap.md](docs/roadmap.md)).
+The target layout. Milestones M1 to M8 are built: the Go module, `cmd/`, `internal/version/`, `internal/lint/`, `internal/pipeline/`, `internal/protocol/`, `internal/agent/` (registration, heartbeat, job poll, service install, and `executor`, which holds the masker and the `##ci` parser), `internal/server/` (`api`, `auth`, `cli`, `compiler`, `config`, `cronrunner`, `dispatcher`, `gitprovider`, `gitproxy`, `leader`, `rbac`, `retention`, `runs`, `scheduler`, `secrets`, `servertasks`, `store`, `tasks`, `watchdog`), `migrations/`, `scripts/`, `docs/`, `examples/` and `deploy/` exist. The rest arrives milestone by milestone ([docs/roadmap.md](docs/roadmap.md)).
 
 ```
 LICENSE  NOTICE  README.md  Makefile  go.mod
@@ -186,6 +193,21 @@ The script copies the working tree into the container and copies back the files 
 writes, so it works even when Docker cannot mount the repository's drive. On Windows, run it
 from Git Bash.
 
+The server's database tests need PostgreSQL 16. Start a disposable one first; it keeps its data
+in memory, so nothing is written to the host:
+
+```sh
+scripts/testdb.sh start
+scripts/dev.sh make test
+scripts/testdb.sh stop
+```
+
+While it runs, `scripts/dev.sh` connects the toolchain container to it and makes a missing
+database a test failure. Without it, the database tests are skipped with a message.
+
+The server image builds from the repository root with
+`docker build -f deploy/server.Dockerfile .`.
+
 ## Documentation
 
 **Design**
@@ -193,7 +215,7 @@ from Git Bash.
 | Document | Contents |
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | Requirements, components, end-to-end flow, storage, trade-offs, scale and failure modes |
-| [docs/adr/](docs/adr/) | Architecture decision records: [0001 pull model](docs/adr/0001-pull-model-long-poll.md), [0002 git proxy](docs/adr/0002-git-creds-job-token-proxy.md), [0003 presigned URLs](docs/adr/0003-presigned-object-storage-urls.md), [0004 checks on environments](docs/adr/0004-checks-on-environments.md), [0005 redeploy guard](docs/adr/0005-redeploy-guard-plan-rewrite.md), [0006 scheduler leader](docs/adr/0006-scheduler-leader-skip-locked.md), [0007 task catalogue](docs/adr/0007-native-task-catalogue-plugin-sdk.md), [0008 shorthands](docs/adr/0008-shorthands-compile-to-tasks.md), [0009 git host status](docs/adr/0009-report-run-status-to-git-hosts.md), [0010 trigger polling](docs/adr/0010-poll-git-hosts-for-triggers.md), [0011 Plan format](docs/adr/0011-plan-format.md) |
+| [docs/adr/](docs/adr/) | Architecture decision records: [0001 pull model](docs/adr/0001-pull-model-long-poll.md), [0002 git proxy](docs/adr/0002-git-creds-job-token-proxy.md), [0003 presigned URLs](docs/adr/0003-presigned-object-storage-urls.md), [0004 checks on environments](docs/adr/0004-checks-on-environments.md), [0005 redeploy guard](docs/adr/0005-redeploy-guard-plan-rewrite.md), [0006 scheduler leader](docs/adr/0006-scheduler-leader-skip-locked.md), [0007 task catalogue](docs/adr/0007-native-task-catalogue-plugin-sdk.md), [0008 shorthands](docs/adr/0008-shorthands-compile-to-tasks.md), [0009 git host status](docs/adr/0009-report-run-status-to-git-hosts.md), [0010 trigger polling](docs/adr/0010-poll-git-hosts-for-triggers.md), [0011 Plan format](docs/adr/0011-plan-format.md), [0012 sessions, tokens and route permissions](docs/adr/0012-sessions-tokens-and-route-permissions.md), [0013 agent registration, claims and liveness](docs/adr/0013-agent-registration-claims-and-liveness.md), [0014 git mirrors, proxy and trigger queue](docs/adr/0014-git-mirrors-proxy-and-trigger-queue.md), [0015 scheduler, deployments and status outbox](docs/adr/0015-scheduler-reconcile-deployments-and-status-outbox.md) |
 | [docs/security.md](docs/security.md) | Threat model, secrets, masking, transport |
 | [docs/roadmap.md](docs/roadmap.md) | Phase A, milestones M1–M15, open items |
 | [docs/tech-debt.md](docs/tech-debt.md) | Deliberate shortcuts and their remediation plan |

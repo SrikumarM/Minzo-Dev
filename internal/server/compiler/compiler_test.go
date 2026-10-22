@@ -180,6 +180,81 @@ func TestDeploymentHooks(t *testing.T) {
 	}
 }
 
+// deployment is a one-deployment pipeline: extra holds the job keys before environment, env the
+// environment value and strategy the strategy body.
+func deployment(extra, env, strategy string) map[string]string {
+	return map[string]string{"self:pipeline.yml": "jobs:\n  - deployment: D\n" + extra + "    environment:" + env + "\n    strategy:\n" + strategy}
+}
+
+const runOnceScript = "      runOnce:\n        deploy:\n          steps: [ {script: a} ]\n"
+
+// TestDeploymentRules: R20, R44 and R45.
+func TestDeploymentRules(t *testing.T) {
+	onPool := "    pool: linux-docker-builds\n"
+	// R20: a hook-level pool fails at the pool line.
+	compileFails(t, deployment(onPool, " staging", "      runOnce:\n        deploy:\n          pool: linux\n          steps: [ {script: a} ]\n"),
+		"pipeline.yml:8:11: 'hook.pool' is not supported: all hooks of a target run on one agent; set 'pool' on the deployment")
+	// R44: a deployment cannot run in pool: server, with or without VM resources.
+	compileFails(t, deployment("    pool: server\n", " staging", runOnceScript), "pipeline.yml:3:11: deployment 'D' cannot run in pool: server")
+	compileFails(t, deployment("    pool: server\n", " staging.web-01", runOnceScript), "pipeline.yml:3:11: deployment 'D' cannot run in pool: server")
+	// R45: step names are unique across every hook of a deployment; the second one fails.
+	compileFails(t, deployment(onPool, " staging", `      runOnce:
+        preDeploy:
+          steps:
+            - script: a
+              name: meta
+        deploy:
+          steps:
+            - script: b
+              name: Meta
+`), "pipeline.yml:14:21: deployment 'D' has two steps named 'Meta'")
+	compileFails(t, pipeline("  - script: a\n    name: meta\n  - script: b\n    name: meta\n"), "pipeline.yml:6:11: job '__default' has two steps named 'meta'")
+}
+
+// TestEnvironmentSelectors: a resource selector without resourceType makes a VM deployment
+// (AS6, R44), which needs no pool; a bare name needs one.
+func TestEnvironmentSelectors(t *testing.T) {
+	for _, env := range []string{" staging.web-01", " { name: staging, tags: web }", " { name: staging, resourceName: web-01 }", " { name: staging, resourceId: 7 }"} {
+		p, _ := compileOK(t, deployment("", env, runOnceScript))
+		if e := p.Stages[0].Jobs[0].Environment; e.ResourceType != "virtualMachine" {
+			t.Errorf("environment:%s gave %+v, want resourceType virtualMachine", env, e)
+		}
+	}
+	compileFails(t, deployment("", " staging", runOnceScript), "pipeline.yml:2:17: job 'D' has no pool")
+}
+
+// TestRollingWithoutResources: rolling with no resource selector compiles with one warning at
+// the strategy (R12); with a selector it is a VM deployment and gets none.
+func TestRollingWithoutResources(t *testing.T) {
+	rolling := "      rolling:\n        deploy:\n          steps: [ {script: a} ]\n"
+	p, ds := compileOK(t, deployment("    pool: linux-docker-builds\n", " staging", rolling))
+	if p.Stages[0].Jobs[0].Deployment.Strategy != "rolling" || len(ds) != 1 ||
+		ds[0].String() != "pipeline.yml:6:7: warning: rolling without VM resources runs as one lifecycle dispatch on an agent of the deployment's pool" {
+		t.Fatalf("got %v", ds)
+	}
+	if _, ds := compileOK(t, deployment("", " { name: staging, tags: web }", rolling)); len(ds) != 0 {
+		t.Fatalf("rolling over VM resources warned: %v", ds)
+	}
+}
+
+// TestTimeoutBounds is R53.
+func TestTimeoutBounds(t *testing.T) {
+	agent := func(keys string) map[string]string {
+		return map[string]string{"self:pipeline.yml": "pool: linux-docker-builds\n" + keys + "steps: [ {script: a} ]\n"}
+	}
+	server := func(keys string) map[string]string {
+		return map[string]string{"self:pipeline.yml": "pool: server\n" + keys + "steps:\n  - task: Wait@1\n    inputs:\n      delayForMinutes: '1'\n"}
+	}
+	compileOK(t, agent("timeoutInMinutes: 360\ncancelTimeoutInMinutes: 60\n"))
+	compileFails(t, agent("timeoutInMinutes: 361\n"), "pipeline.yml:2:19: timeoutInMinutes must be at most 360 for a job on an agent, not 361")
+	compileFails(t, agent("cancelTimeoutInMinutes: 61\n"), "pipeline.yml:2:25: cancelTimeoutInMinutes must be at most 60, not 61")
+	compileOK(t, server("timeoutInMinutes: 43200\n"))
+	compileFails(t, server("timeoutInMinutes: 43201\n"), "pipeline.yml:2:19: timeoutInMinutes must be at most 43200 for a pool: server job, not 43201")
+	compileFails(t, server("cancelTimeoutInMinutes: 61\n"), "pipeline.yml:2:25: cancelTimeoutInMinutes must be at most 60, not 61")
+	compileFails(t, deployment("    pool: linux-docker-builds\n    timeoutInMinutes: 361\n", " staging", runOnceScript),
+		"pipeline.yml:4:23: timeoutInMinutes must be at most 360 for a job on an agent, not 361")
+}
+
 // TestKeyDiagnostics is AE2 and the unsupported keys of docs/yaml-reference.md.
 func TestKeyDiagnostics(t *testing.T) {
 	job := func(extra string) map[string]string {
@@ -235,6 +310,59 @@ func TestPoolDiagnostics(t *testing.T) {
 	compileFails(t, map[string]string{"self:pipeline.yml": "steps: [ {script: a} ]\n"}, "pipeline.yml:1:1: job '__default' has no pool")
 	compileFails(t, map[string]string{"self:pipeline.yml": "pool:\n  demands: [docker]\nsteps: [ {script: a} ]\n"}, "pipeline.yml:2:3: pool needs 'name'")
 	compileOK(t, map[string]string{"self:pipeline.yml": "pool: $(poolName)\nsteps: [ {script: a} ]\n"})
+}
+
+// TestEnvironmentsMustExist: the resolver says whether a deployment's environment exists (R12).
+func TestEnvironmentsMustExist(t *testing.T) {
+	deploy := func(env string) map[string]string {
+		return map[string]string{"self:pipeline.yml": "jobs:\n  - deployment: D\n    pool: linux-docker-builds\n    environment:" + env +
+			"\n    strategy:\n      runOnce:\n        deploy:\n          steps: [ {script: a} ]\n"}
+	}
+	compileOK(t, deploy(" staging.web-01"))
+	compileFails(t, deploy(" nosuch.web-01"), "pipeline.yml:4:18: environment 'nosuch' does not exist")
+	compileFails(t, deploy("\n      name: nosuch"), "pipeline.yml:5:13: environment 'nosuch' does not exist")
+}
+
+// TestConnectionInputs: the resolver checks each connection:<kind> input, reported at its value
+// (R12). A $(macro) is known only at run time.
+func TestConnectionInputs(t *testing.T) {
+	step := func(conn string) map[string]string {
+		return pipeline("  - task: HttpRequest@1\n    inputs:\n      serviceConnection: " + conn + "\n")
+	}
+	compileOK(t, step("api"))
+	compileOK(t, step("$(conn)"))
+	compileFails(t, step("nosuch"), "pipeline.yml:5:26: input 'serviceConnection': connection 'nosuch' does not exist")
+	compileFails(t, step("registry"), "pipeline.yml:5:26: input 'serviceConnection': connection 'registry' is a registry connection, not generic")
+}
+
+// TestRepositoryTriggers: a repository resource's trigger names the repository it watches, as
+// literals, since the server reads it without compiling (KTD11).
+func TestRepositoryTriggers(t *testing.T) {
+	file := func(endpoint string) map[string]string {
+		return map[string]string{"self:pipeline.yml": `resources:
+  repositories:
+    - repository: tools
+      name: platform/tools
+      endpoint: ` + endpoint + `
+      trigger: [ main ]
+    - repository: templates
+      name: platform/pipeline-templates
+pool: linux-docker-builds
+steps:
+  - script: a
+`}
+	}
+	pinTools := func(_ *Context, r *fakeResolver) { r.pins["tools"] = templatesSHA }
+	res := compileFiles(t, file("tools-repo"), pinTools)
+	if res.Plan == nil {
+		t.Fatalf("compile failed: %v", res.Diagnostics)
+	}
+	rt := res.Triggers.Repositories
+	if len(rt) != 1 || rt[0].Alias != "tools" || rt[0].Name != "platform/tools" || rt[0].Endpoint != "tools-repo" ||
+		fmt.Sprint(rt[0].Trigger.Branches.Include) != "[main]" {
+		t.Fatalf("repository triggers %+v", rt)
+	}
+	compileFails(t, file("${{ parameters.conn }}"), "pipeline.yml:5:17: '${{ }}' is not allowed in 'endpoint'", pinTools)
 }
 
 func TestRuntimeExpressionDiagnostics(t *testing.T) {

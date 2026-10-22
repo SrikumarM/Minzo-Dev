@@ -1,6 +1,8 @@
 # HttpRequest@1
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: design specification. The task arrives with the Tier 1 task catalogue in milestone M12,
+> on agents and in `pool: server`. Until then a server job that reaches it fails the step with
+> `HttpRequest@1 runs in pool: server from milestone M12`.
 
 > Tier: T1. Implemented in v1.
 

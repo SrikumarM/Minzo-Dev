@@ -1,0 +1,216 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// Pipeline is a registered pipeline.
+type Pipeline struct {
+	ID            int64
+	Project       string
+	Name          string
+	ConnectionID  int64
+	Connection    string
+	RepositoryID  int64
+	Repo          string // the repository path
+	DefaultBranch string
+	YAMLPath      string
+	StatusName    string
+	Variables     map[string]string // pipeline-settings variables
+	RulesError    string            // why the last read of the default-branch rules failed, or what is wrong in them
+	CreatedAt     time.Time
+}
+
+const pipelineCols = `p.id, pj.name, p.name, c.id, c.name, r.id, r.path, p.default_branch, p.yaml_path, p.status_name,
+	p.variables, coalesce(pr.error, ''), p.created_at
+	FROM pipelines p JOIN projects pj ON pj.id = p.project_id JOIN repositories r ON r.id = p.repository_id
+	JOIN connections c ON c.id = r.connection_id LEFT JOIN pipeline_rules pr ON pr.pipeline_id = p.id`
+
+func scanPipeline(row pgx.Row) (Pipeline, error) {
+	var p Pipeline
+	err := row.Scan(&p.ID, &p.Project, &p.Name, &p.ConnectionID, &p.Connection, &p.RepositoryID, &p.Repo,
+		&p.DefaultBranch, &p.YAMLPath, &p.StatusName, &p.Variables, &p.RulesError, &p.CreatedAt)
+	return p, err
+}
+
+func scanPipelines(rows pgx.Rows, err error) ([]Pipeline, error) {
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ps []Pipeline
+	for rows.Next() {
+		p, err := scanPipeline(rows)
+		if err != nil {
+			return nil, err
+		}
+		ps = append(ps, p)
+	}
+	return ps, rows.Err()
+}
+
+// statusKey is the SQL for the status key of a pipeline with status name name on repository r of
+// connection c: the host, the path key and the lowercase name, on the kinds that report status
+// only, so two pipelines never post the same check to one host repository.
+func statusKey(name string) string {
+	return `CASE WHEN c.kind IN ('github', 'gitlab', 'ms-git-repos') THEN jsonb_build_array(
+		lower(substring(c.url FROM '^[^:]+://(?:[^@/]*@)?([^/?#]*)')), r.path_key, lower(` + name + `)) END`
+}
+
+// NewPipeline is a pipeline to register.
+type NewPipeline struct {
+	Project       string
+	Name          string
+	RepositoryID  int64
+	DefaultBranch string
+	YAMLPath      string
+	StatusName    string
+	Variables     map[string]string
+}
+
+// CreatePipeline registers p. ErrNotFound: the project is missing, or the repository does not
+// belong to a connection of it. ErrConflict: the name is taken in the project in any case, or
+// another pipeline posts the same status name to the same host repository.
+func CreatePipeline(ctx context.Context, db DB, p NewPipeline) (Pipeline, error) {
+	if p.Variables == nil {
+		p.Variables = map[string]string{}
+	}
+	var id int64
+	err := db.QueryRow(ctx, `INSERT INTO pipelines (project_id, name, repository_id, default_branch, yaml_path, status_name,
+			status_key, variables)
+		SELECT pj.id, $2, r.id, $4, $5, $6, `+statusKey("$6")+`, $7
+		FROM projects pj JOIN connections c ON c.project_id = pj.id JOIN repositories r ON r.connection_id = c.id
+		WHERE pj.name = $1 AND r.id = $3 RETURNING id`,
+		p.Project, p.Name, p.RepositoryID, p.DefaultBranch, p.YAMLPath, p.StatusName, p.Variables).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Pipeline{}, ErrNotFound
+	}
+	if err != nil {
+		return Pipeline{}, conflict(err)
+	}
+	return PipelineByID(ctx, db, id)
+}
+
+// PipelineByID returns pipeline id.
+func PipelineByID(ctx context.Context, db DB, id int64) (Pipeline, error) {
+	p, err := scanPipeline(db.QueryRow(ctx, "SELECT "+pipelineCols+" WHERE p.id = $1", id))
+	return p, one(err)
+}
+
+// PipelineByName returns the pipeline of project named name, in any case.
+func PipelineByName(ctx context.Context, db DB, project, name string) (Pipeline, error) {
+	p, err := scanPipeline(db.QueryRow(ctx, "SELECT "+pipelineCols+" WHERE pj.name = $1 AND lower(p.name) = lower($2)",
+		project, name))
+	return p, one(err)
+}
+
+// LockPipeline returns pipeline id and locks its row until tx ends. Run creation takes this lock,
+// so checks made after it, such as the batch check, hold until the run commits. Take it before
+// NextRev and CreateRun. The lock is FOR NO KEY UPDATE: run creations wait for each other, while
+// inserts that only reference the pipeline, such as the scheduler's counter and outbox rows, do
+// not wait for it (KTD15).
+func LockPipeline(ctx context.Context, tx pgx.Tx, id int64) (Pipeline, error) {
+	p, err := scanPipeline(tx.QueryRow(ctx, "SELECT "+pipelineCols+" WHERE p.id = $1 FOR NO KEY UPDATE OF p", id))
+	return p, one(err)
+}
+
+// ListPipelines returns up to limit pipelines of project with an id above after, in id order.
+func ListPipelines(ctx context.Context, db DB, project string, after int64, limit int) ([]Pipeline, error) {
+	return scanPipelines(db.Query(ctx, "SELECT "+pipelineCols+" WHERE pj.name = $1 AND p.id > $2 ORDER BY p.id LIMIT $3",
+		project, after, limit))
+}
+
+// PipelinesForRepository returns, in id order, the pipelines a change of repository repo concerns:
+// those registered on it and those whose rules name it in a repository trigger.
+func PipelinesForRepository(ctx context.Context, db DB, repo int64) ([]Pipeline, error) {
+	return scanPipelines(db.Query(ctx, "SELECT "+pipelineCols+` WHERE p.repository_id = $1 OR $1 = ANY(pr.repository_ids)
+		ORDER BY p.id`, repo))
+}
+
+// Rules are the rules of a pipeline's file on its default branch.
+type Rules struct {
+	PipelineID    int64
+	SHA           string          // the commit they were read from; "": never read
+	Rules         json.RawMessage // as the trigger worker wrote them
+	RepositoryIDs []int64         // named by repository triggers
+	Error         string          // why the last read failed (Rules are then the previous ones), or problems in the rules read
+}
+
+const rulesCols = "pipeline_id, sha, rules, repository_ids, coalesce(error, '') FROM pipeline_rules"
+
+// RulesOf returns the rules of pipeline id, or zero Rules when none were read yet.
+func RulesOf(ctx context.Context, db DB, id int64) (Rules, error) {
+	r := Rules{PipelineID: id}
+	err := db.QueryRow(ctx, "SELECT "+rulesCols+" WHERE pipeline_id = $1", id).Scan(&r.PipelineID, &r.SHA, &r.Rules,
+		&r.RepositoryIDs, &r.Error)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return r, nil
+	}
+	return r, err
+}
+
+// ListRules returns the rules of every pipeline that has some, in pipeline order.
+func ListRules(ctx context.Context, db DB) ([]Rules, error) {
+	rows, err := db.Query(ctx, "SELECT "+rulesCols+" ORDER BY pipeline_id")
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Rules])
+}
+
+// SetRules stores rules, read at sha, as pipeline id's rules and clears the error. repos are the
+// repositories its repository triggers name. Sync the poll set afterwards.
+func SetRules(ctx context.Context, db DB, id int64, sha string, rules any, repos []int64) error {
+	if repos == nil {
+		repos = []int64{}
+	}
+	_, err := db.Exec(ctx, `INSERT INTO pipeline_rules (pipeline_id, sha, rules, repository_ids) VALUES ($1, $2, $3, $4)
+		ON CONFLICT (pipeline_id) DO UPDATE SET sha = $2, rules = $3, repository_ids = $4, error = NULL, updated_at = now()`,
+		id, sha, rules, repos)
+	return err
+}
+
+// SetRulesError records that pipeline id's file at sha could not be read; its rules stay.
+func SetRulesError(ctx context.Context, db DB, id int64, sha, msg string) error {
+	_, err := db.Exec(ctx, `INSERT INTO pipeline_rules (pipeline_id, sha, error) VALUES ($1, $2, $3)
+		ON CONFLICT (pipeline_id) DO UPDATE SET sha = $2, error = $3, updated_at = now()`, id, sha, msg)
+	return err
+}
+
+// ScheduleState is the last run a schedule started on a branch.
+type ScheduleState struct {
+	LastSHA         string
+	LastRunID       int64
+	LastRunFinished bool
+}
+
+// ScheduleStateOf returns the state of schedule key of pipeline id on branch, or the zero
+// ScheduleState when the schedule never ran there. A last run whose only unfinished work is a
+// manual stage counts as finished (AS1).
+func ScheduleStateOf(ctx context.Context, db DB, id int64, key, branch string) (ScheduleState, error) {
+	var s ScheduleState
+	err := db.QueryRow(ctx, `SELECT s.last_sha, s.last_run_id,
+			r.status = 'completed' OR r.waiting_reason IS NOT DISTINCT FROM 'manual' FROM schedule_state s
+		JOIN runs r ON r.id = s.last_run_id WHERE s.pipeline_id = $1 AND s.schedule_key = $2 AND s.branch = $3`,
+		id, key, branch).Scan(&s.LastSHA, &s.LastRunID, &s.LastRunFinished)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return s, nil
+	}
+	return s, err
+}
+
+// SetScheduleState records run, at sha, as the last run of schedule key of pipeline id on branch.
+// Write it in the run's transaction.
+func SetScheduleState(ctx context.Context, db DB, id int64, key, branch, sha string, run int64) error {
+	_, err := db.Exec(ctx, `INSERT INTO schedule_state (pipeline_id, schedule_key, branch, last_sha, last_run_id)
+		VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (pipeline_id, schedule_key, branch) DO UPDATE SET last_sha = $4, last_run_id = $5`, id, key, branch, sha, run)
+	return err
+}

@@ -24,4 +24,10 @@ type Resolver interface {
 	Pin(repo ytree.Repo, ref string) (string, error)
 	// PoolExists reports whether an agent pool of that name exists.
 	PoolExists(name string) bool
+	// EnvironmentExists reports whether the pipeline's project has an environment of that name.
+	EnvironmentExists(name string) bool
+	// CheckConnection says why a step input of type connection:<kind> may not name connection
+	// name: it is missing from the pipeline's project, of another kind, or forbidden in steps
+	// (R12). nil: it may.
+	CheckConnection(name, kind string) error
 }

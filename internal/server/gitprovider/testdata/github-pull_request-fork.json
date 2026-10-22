@@ -1,0 +1,29 @@
+{
+  "action": "opened",
+  "number": 8,
+  "pull_request": {
+    "url": "https://api.github.com/repos/acme/app/pulls/8",
+    "id": 9008,
+    "number": 8,
+    "state": "open",
+    "locked": false,
+    "title": "Fix typo",
+    "user": {"login": "outsider", "id": 777},
+    "draft": false,
+    "merged": false,
+    "head": {
+      "label": "outsider:typo",
+      "ref": "typo",
+      "sha": "cccccccccccccccccccccccccccccccccccccccc",
+      "repo": {"id": 2002, "name": "app", "full_name": "outsider/app", "fork": true}
+    },
+    "base": {
+      "label": "acme:main",
+      "ref": "main",
+      "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "repo": {"id": 1001, "name": "app", "full_name": "acme/app", "fork": false}
+    }
+  },
+  "repository": {"id": 1001, "name": "app", "full_name": "acme/app", "private": false, "default_branch": "main"},
+  "sender": {"login": "outsider", "id": 777, "type": "User"}
+}

@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package api
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"regexp"
+	"strconv"
+	"time"
+	"unicode/utf8"
+
+	"github.com/batikair/pipelines/internal/server/store"
+)
+
+const maxBody = 1 << 20
+
+// decode reads the JSON object in the request body into v. Unknown fields, trailing data and
+// bodies over 1 MiB are rejected.
+func decode(c *call, v any) error { return readJSON(c.w, c.r, v) }
+
+func readJSON(w http.ResponseWriter, r *http.Request, v any) error {
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+	d.DisallowUnknownFields()
+	if err := d.Decode(v); err != nil {
+		return badRequest("invalid JSON body: %v", err)
+	}
+	if _, err := d.Token(); !errors.Is(err, io.EOF) {
+		return badRequest("invalid JSON body: data after the object")
+	}
+	return nil
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(v) //nolint:errcheck // the client went away
+}
+
+// list is the paginated list body.
+type list struct {
+	Items      any     `json:"items"`
+	NextCursor *string `json:"nextCursor"`
+}
+
+// page reads ?limit= and ?cursor=. The limit defaults to 50 and is clamped to 200; the cursor
+// is base64url of {"id":N}, the id the next page continues from.
+func page(c *call) (limit int, cursor int64, err error) {
+	limit = 50
+	if s := c.r.URL.Query().Get("limit"); s != "" {
+		limit, err = strconv.Atoi(s)
+		if err != nil || limit < 1 {
+			return 0, 0, badRequest("limit must be a whole number from 1")
+		}
+		limit = min(limit, 200)
+	}
+	if s := c.r.URL.Query().Get("cursor"); s != "" {
+		var cur struct{ ID int64 }
+		b, err := base64.RawURLEncoding.DecodeString(s)
+		if err != nil || json.Unmarshal(b, &cur) != nil || cur.ID < 1 {
+			return 0, 0, badRequest("invalid cursor")
+		}
+		cursor = cur.ID
+	}
+	return limit, cursor, nil
+}
+
+// paged returns the list body for items, one page of at most limit; lastID is the id of the
+// last item, used for the next cursor when the page is full.
+func paged[T any](items []T, limit int, lastID func(T) int64) list {
+	l := list{Items: items}
+	if items == nil {
+		l.Items = []T{}
+	}
+	if len(items) == limit {
+		b, _ := json.Marshal(struct {
+			ID int64 `json:"id"`
+		}{lastID(items[len(items)-1])})
+		s := base64.RawURLEncoding.EncodeToString(b)
+		l.NextCursor = &s
+	}
+	return l
+}
+
+func pathID(c *call, name string) (int64, error) {
+	id, err := strconv.ParseInt(c.r.PathValue(name), 10, 64)
+	if err != nil || id < 1 {
+		return 0, notFound(name)
+	}
+	return id, nil
+}
+
+func ts(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+
+var (
+	usernameRule = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+	projectRule  = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+)
+
+// badName refuses a pool, project or environment name that breaks projectRule.
+func badName(field string) error {
+	return badRequest("%s must be 1 to 64 characters from a-z, 0-9, '.', '_' and '-', starting with a letter or digit", field)
+}
+
+func checkPassword(field, p string) error {
+	if !utf8.ValidString(p) {
+		return badRequest("%s must be valid UTF-8", field)
+	}
+	if n := utf8.RuneCountInString(p); n < 12 || n > 256 {
+		return badRequest("%s must be 12 to 256 characters", field)
+	}
+	return nil
+}
+
+func checkProfile(displayName, email string) error {
+	if utf8.RuneCountInString(displayName) > 100 {
+		return badRequest("displayName must be at most 100 characters")
+	}
+	if utf8.RuneCountInString(email) > 254 {
+		return badRequest("email must be at most 254 characters")
+	}
+	return nil
+}
+
+type roleJSON struct {
+	Role    string  `json:"role"`
+	Project *string `json:"project"`
+}
+
+type userJSON struct {
+	ID                 int64      `json:"id"`
+	Username           string     `json:"username"`
+	DisplayName        string     `json:"displayName"`
+	Email              string     `json:"email"`
+	Disabled           bool       `json:"disabled"`
+	MustChangePassword bool       `json:"mustChangePassword"`
+	Roles              []roleJSON `json:"roles"`
+	CreatedAt          string     `json:"createdAt"`
+}
+
+func toUser(u store.User) userJSON {
+	return userJSON{ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Email: u.Email,
+		Disabled: u.Disabled, MustChangePassword: u.MustChangePassword, Roles: toRoles(u.Roles), CreatedAt: ts(u.CreatedAt)}
+}
+
+func toRoles(as []store.Assignment) []roleJSON {
+	out := []roleJSON{}
+	for _, a := range as {
+		out = append(out, toRole(a))
+	}
+	return out
+}
+
+func toRole(a store.Assignment) roleJSON {
+	r := roleJSON{Role: a.Role}
+	if a.Project != "" {
+		r.Project = &a.Project
+	}
+	return r
+}
+
+// itoa formats an id for an audit target or a cursor.
+func itoa(id int64) string { return strconv.FormatInt(id, 10) }

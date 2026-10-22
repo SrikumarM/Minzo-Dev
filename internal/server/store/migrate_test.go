@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package store_test
+
+import (
+	"context"
+	"strings"
+	"sync"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/batikair/pipelines/internal/server/store"
+	"github.com/batikair/pipelines/internal/server/store/storetest"
+	"github.com/batikair/pipelines/migrations"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func emptyPool(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	pool, err := store.Open(context.Background(), storetest.Database(t, false), 10*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
+}
+
+func TestMigrateEmptyThenAgain(t *testing.T) {
+	ctx := context.Background()
+	pool := emptyPool(t)
+	applied, err := store.Migrate(ctx, pool, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(applied) != len(mustList(t)) || applied[0] != "0001_init.sql" {
+		t.Fatalf("applied %v", applied)
+	}
+	for _, table := range []string{"users", "projects", "roles", "permissions", "role_permissions",
+		"user_roles", "sessions", "api_tokens", "login_attempts", "audit_log",
+		"pools", "registration_tokens", "agents", "environments", "environment_resources", "dispatches",
+		"connections", "repositories", "pipelines", "pipeline_rules", "repo_poll_state", "repo_refs", "trigger_events",
+		"webhook_deliveries", "runs", "run_name_counters", "schedule_state",
+		"run_stages", "run_jobs", "pipeline_counters", "run_counter_values", "git_status_outbox", "pull_neutral_passes",
+		"timeline", "log_lines", "run_variables"} {
+		var ok bool
+		if err := pool.QueryRow(ctx, "SELECT to_regclass($1) IS NOT NULL", table).Scan(&ok); err != nil || !ok {
+			t.Errorf("table %s missing (%v)", table, err)
+		}
+	}
+	var grants int
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM role_permissions WHERE role_id = 'admin'").Scan(&grants); err != nil {
+		t.Fatal(err)
+	}
+	if grants != 15 {
+		t.Errorf("admin has %d permissions, want 15", grants)
+	}
+
+	again, err := store.Migrate(ctx, pool, migrations.FS)
+	if err != nil || len(again) != 0 {
+		t.Fatalf("second run applied %v, %v", again, err)
+	}
+}
+
+func TestMigrateConcurrent(t *testing.T) {
+	ctx := context.Background()
+	pool := emptyPool(t)
+	var wg sync.WaitGroup
+	results := make([][]string, 2)
+	errs := make([]error, 2)
+	for i := range 2 {
+		wg.Go(func() { results[i], errs[i] = store.Migrate(ctx, pool, migrations.FS) })
+	}
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("migration %d: %v", i, err)
+		}
+	}
+	if total := len(results[0]) + len(results[1]); total != len(mustList(t)) {
+		t.Fatalf("applied %v and %v; each migration must run exactly once", results[0], results[1])
+	}
+}
+
+func TestMigrateFailureKeepsEarlier(t *testing.T) {
+	ctx := context.Background()
+	pool := emptyPool(t)
+	files := fstest.MapFS{
+		"0001_a.sql": {Data: []byte("CREATE TABLE a (id int);")},
+		"0002_b.sql": {Data: []byte("CREATE TABLE b (id int); SELECT no_such_function();")},
+	}
+	applied, err := store.Migrate(ctx, pool, files)
+	if err == nil || !strings.Contains(err.Error(), "0002_b.sql") {
+		t.Fatalf("err = %v, want one naming 0002_b.sql", err)
+	}
+	if len(applied) != 1 || applied[0] != "0001_a.sql" {
+		t.Fatalf("applied %v", applied)
+	}
+	var a, b bool
+	if err := pool.QueryRow(ctx, "SELECT to_regclass('a') IS NOT NULL, to_regclass('b') IS NOT NULL").Scan(&a, &b); err != nil {
+		t.Fatal(err)
+	}
+	if !a || b {
+		t.Fatalf("table a exists %v, table b exists %v; want true, false", a, b)
+	}
+	// The failed run released its lock: a fixed migration now applies.
+	files["0002_b.sql"] = &fstest.MapFile{Data: []byte("CREATE TABLE b (id int);")}
+	if applied, err := store.Migrate(ctx, pool, files); err != nil || len(applied) != 1 {
+		t.Fatalf("rerun applied %v, %v", applied, err)
+	}
+}
+
+func TestMigrateUnknownVersion(t *testing.T) {
+	ctx := context.Background()
+	pool := emptyPool(t)
+	two := fstest.MapFS{
+		"0001_a.sql": {Data: []byte("SELECT 1;")},
+		"0002_b.sql": {Data: []byte("SELECT 1;")},
+	}
+	if _, err := store.Migrate(ctx, pool, two); err != nil {
+		t.Fatal(err)
+	}
+	delete(two, "0002_b.sql")
+	_, err := store.Migrate(ctx, pool, two)
+	if err == nil || !strings.Contains(err.Error(), "0002") {
+		t.Fatalf("err = %v, want one naming migration 0002", err)
+	}
+}
+
+func TestMigrateBadFiles(t *testing.T) {
+	for name, files := range map[string]fstest.MapFS{
+		"gap":       {"0001_a.sql": {}, "0003_c.sql": {}},
+		"duplicate": {"0001_a.sql": {}, "0001_b.sql": {}},
+		"start":     {"0002_a.sql": {}},
+		"name":      {"0001_Bad-Name.sql": {}},
+	} {
+		// The files are checked before the database is touched, so no pool is needed.
+		if _, err := store.Migrate(context.Background(), nil, files); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+}
+
+func mustList(t *testing.T) []string {
+	t.Helper()
+	entries, err := migrations.FS.ReadDir(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".sql") {
+			names = append(names, e.Name())
+		}
+	}
+	return names
+}

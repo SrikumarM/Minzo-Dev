@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"strings"
 
 	"github.com/batikair/pipelines/internal/pipeline/diag"
 	"github.com/batikair/pipelines/internal/pipeline/plan"
@@ -31,6 +32,10 @@ func New() (*Compiler, error) {
 	}
 	return &Compiler{tasks: cat}, nil
 }
+
+// Tasks returns the task catalogue the compiler resolves steps with, so the scheduler fills a
+// job message's task data from the same catalogue (KTD20).
+func (c *Compiler) Tasks() *tasks.Catalog { return c.tasks }
 
 // Result of one compile. Plan is nil when there is any error. Triggers hold what parsing
 // found even then, so the server can still read a broken pipeline's trigger rules.
@@ -144,6 +149,8 @@ type checker struct {
 
 func (c checker) PoolExists(name string) bool { return c.r.PoolExists(name) }
 
+func (c checker) EnvironmentExists(name string) bool { return c.r.EnvironmentExists(name) }
+
 func (c checker) Task(t *schema.TaskStep, l *diag.List) bool {
 	task, err := c.tasks.Resolve(t.Ref)
 	if err != nil {
@@ -167,10 +174,20 @@ func (c checker) Task(t *schema.TaskStep, l *diag.List) bool {
 	for _, d := range sub.Items() {
 		l.Add(d)
 	}
+	ok := !sub.HasErrors()
 	t.Name, t.Major, t.Version = task.Name, task.Major, task.Version
 	t.Inputs = make([]schema.Input, len(out))
 	for i, v := range out {
 		t.Inputs[i] = schema.Input{Name: v.Name, Value: v.Value, KeyPos: v.KeyPos, ValuePos: v.ValuePos}
+		for _, def := range task.Inputs {
+			// A $(macro) names its connection at run time; the job placement checks it then.
+			if kind, conn := strings.CutPrefix(def.Type, "connection:"); conn && def.Name == v.Name && v.Value != "" && !strings.Contains(v.Value, "$(") {
+				if err := c.r.CheckConnection(v.Value, kind); err != nil {
+					l.Errorf(v.ValuePos, "input '%s': %v", v.Name, err)
+					ok = false
+				}
+			}
+		}
 	}
-	return !sub.HasErrors()
+	return ok
 }

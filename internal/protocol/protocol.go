@@ -1,0 +1,204 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package protocol holds the messages of agent protocol v1, shared by ci-server and ci-agent
+// (docs/api/agent-protocol.md).
+package protocol
+
+import (
+	"encoding/json"
+	"regexp"
+	"time"
+)
+
+// Version is the protocol version, in the base path and in every job message.
+const Version = "v1"
+
+// BasePath is the path every agent call starts with.
+const BasePath = "/api/agent/v1"
+
+// AgentNameRule is the rule for agent names, checked by the server at registration and by
+// configure before it spends a token use.
+var AgentNameRule = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+
+// JobTokenHeader carries the job token on job-scoped calls.
+const JobTokenHeader = "X-Job-Token"
+
+// CapabilityComputerName is the capability holding the agent's host name, which the server
+// shows as the agent's hostname.
+const CapabilityComputerName = "Agent.ComputerName"
+
+// Agent states a heartbeat reports.
+const (
+	StatusIdle = "idle"
+	StatusBusy = "busy"
+)
+
+// Job results.
+const (
+	Succeeded           = "Succeeded"
+	SucceededWithIssues = "SucceededWithIssues"
+	Failed              = "Failed"
+	Canceled            = "Canceled"
+	Skipped             = "Skipped" // a step whose condition was false
+)
+
+// Passed reports whether result is a success: Succeeded or SucceededWithIssues.
+func Passed(result string) bool { return result == Succeeded || result == SucceededWithIssues }
+
+// Error codes of a 401 on the agent API. The agent stops for good only on CodeUnauthorized: its
+// own secret was refused. CodeJobTokenInvalid means the dispatch is no longer the agent's to
+// report, so it drops the job and goes on.
+const (
+	CodeUnauthorized    = "unauthorized"
+	CodeJobTokenInvalid = "job_token_invalid"
+)
+
+// Issue codes the server sets when it ends a dispatch itself, or drops part of what an agent
+// reported.
+const (
+	IssueAgentLost      = "AgentLost"
+	IssueTimedOut       = "TimedOut"
+	IssueAgentDisabled  = "AgentDisabled"  // the agent a queued deployment target is pinned to is disabled
+	IssueTargetRemoved  = "TargetRemoved"  // a queued dispatch's target is no longer a resource of its agent
+	IssueOutputsDropped = "OutputsDropped" // complete's outputs were not stored (a warning)
+)
+
+// ServerIssueCodes are the issue codes only the server sets; complete clears them from an agent's
+// issues, so a job cannot claim, for example, AgentDisabled to skip its own on.failure hook.
+// OutputsDropped is not one: the agent sets it when it drops outputs itself, and nothing acts on it.
+var ServerIssueCodes = []string{IssueAgentLost, IssueTimedOut, IssueAgentDisabled, IssueTargetRemoved}
+
+// RegisterRequest is the body of POST /register.
+type RegisterRequest struct {
+	Token        string               `json:"token"`
+	Name         string               `json:"name"`
+	Pool         string               `json:"pool"`
+	Environments []EnvironmentRequest `json:"environments"`
+	OS           string               `json:"os"`
+	Arch         string               `json:"arch"`
+	Version      string               `json:"version"`
+	Capabilities map[string]string    `json:"capabilities"`
+}
+
+// EnvironmentRequest names an environment to join, bare or as project/environment, and the
+// resource's tags.
+type EnvironmentRequest struct {
+	Name string   `json:"name"`
+	Tags []string `json:"tags"`
+}
+
+// RegisterResponse carries the agent's secret, shown only here.
+type RegisterResponse struct {
+	AgentID          int64  `json:"agentId"`
+	Secret           string `json:"secret"`
+	HeartbeatSeconds int    `json:"heartbeatSeconds"`
+	PollWaitSeconds  int    `json:"pollWaitSeconds"`
+}
+
+// HeartbeatRequest is the body of POST /heartbeat. Capabilities are sent until a heartbeat
+// carrying them is accepted.
+type HeartbeatRequest struct {
+	Status       string            `json:"status"`
+	DispatchID   *int64            `json:"dispatchId,omitempty"`
+	Capabilities map[string]string `json:"capabilities,omitempty"`
+}
+
+// HeartbeatResponse lists the dispatches the agent must stop and whether it may claim work.
+type HeartbeatResponse struct {
+	Cancel []int64 `json:"cancel"`
+	Drain  bool    `json:"drain"`
+}
+
+// JobMessage is the envelope of a claimed job. The fields that describe the job itself are stored
+// with the dispatch and sent as stored next to these; the agent reads them from the raw message.
+type JobMessage struct {
+	Protocol               string `json:"protocol"`
+	DispatchID             int64  `json:"dispatchId"`
+	JobToken               string `json:"jobToken"`
+	TimeoutInMinutes       int    `json:"timeoutInMinutes"`
+	CancelTimeoutInMinutes int    `json:"cancelTimeoutInMinutes"`
+}
+
+// CompleteRequest is the body of POST /dispatches/{id}/complete. Outputs is a JSON object of
+// strings: the job's non-secret output variables. The server drops outputs that are not such an
+// object or exceed 64 KiB encoded, with an OutputsDropped warning, and still records the result.
+type CompleteRequest struct {
+	Result  string          `json:"result"`
+	Outputs json.RawMessage `json:"outputs,omitempty"`
+	Issues  []Issue         `json:"issues,omitempty"`
+}
+
+// Issue is one error or warning of a job or step. SourcePath and LineNumber come from a
+// task.logissue command.
+type Issue struct {
+	Type       string `json:"type"` // error or warning
+	Code       string `json:"code,omitempty"`
+	Message    string `json:"message"`
+	SourcePath string `json:"sourcePath,omitempty"`
+	LineNumber int    `json:"lineNumber,omitempty"`
+}
+
+// Step record states.
+const (
+	StepRunning   = "running"
+	StepCompleted = "completed"
+)
+
+// Limits of the job report routes. The server enforces them, because step code can read the job
+// token; the agent applies them before it posts.
+const (
+	MaxBatchLines    = 1000      // lines in one log batch
+	MaxLineBytes     = 32 << 10  // bytes of a log line's text; longer text is cut
+	MaxDispatchLines = 1_000_000 // log lines one dispatch stores
+	MaxRecords       = 1000      // records in one timeline post
+	MaxRecordIssues  = 100       // issues of one record; later ones are dropped
+	MaxIssueMessage  = 4 << 10   // bytes of an issue message; longer text is cut
+	MaxNameLength    = 256       // characters of a record name (cut), a variable or step name (refused)
+	MaxVariables     = 1000      // variables one dispatch stores
+	MaxVariableValue = 64 << 10  // bytes of a variable value
+)
+
+// TimelineRecord is one step record of POST /dispatches/{id}/timeline, keyed by Seq; the body is
+// an array of them. A completed record is never replaced by a running one. The run timeline
+// lists the same records.
+type TimelineRecord struct {
+	Seq        int        `json:"seq"`
+	Name       string     `json:"name"`
+	Status     string     `json:"status"`           // running or completed
+	Result     string     `json:"result,omitempty"` // a job result or Skipped, once completed
+	StartedAt  *time.Time `json:"startedAt,omitempty"`
+	FinishedAt *time.Time `json:"finishedAt,omitempty"`
+	Issues     []Issue    `json:"issues,omitempty"`
+}
+
+// LogBatch is the body of POST /dispatches/{id}/logs: lines of one step, where line i is stored
+// as line number FromLine + i. Line numbers start at 1.
+type LogBatch struct {
+	StepSeq  int       `json:"stepSeq"`
+	FromLine int       `json:"fromLine"`
+	Lines    []LogLine `json:"lines"`
+}
+
+// LogLine is one masked line of a step's output.
+type LogLine struct {
+	TS   time.Time `json:"ts"`
+	Text string    `json:"text"`
+}
+
+// Variable is one entry of POST /dispatches/{id}/variables; the body is an array of them. The
+// route takes secret variables only: non-secret outputs travel in complete.
+type Variable struct {
+	Name     string `json:"name"`
+	Value    string `json:"value"`
+	IsSecret bool   `json:"isSecret"`
+	IsOutput bool   `json:"isOutput"`
+	StepName string `json:"stepName"`
+}
+
+// ErrorBody is the body of every error answer.
+type ErrorBody struct {
+	Error struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	} `json:"error"`
+}

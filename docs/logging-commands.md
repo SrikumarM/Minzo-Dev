@@ -1,6 +1,9 @@
 # Logging commands
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: implemented on the agent in milestone M8: `task.setvariable`, `task.setsecret`,
+> `task.logissue`, `task.complete`, `task.prependpath`, `task.setprogress` (accepted and ignored)
+> and the formatting commands. The upload, artifact and build commands are design specification
+> for later milestones; until then the agent ignores them with a warning.
 
 Logging commands are lines a script or task prints to talk to the agent: set variables, mask
 secrets, report issues, set the result, upload files and style the log. This page defines the
@@ -52,8 +55,11 @@ echo "##ci[task.setvariable variable=color]blue"
 Write-Host "##ci[task.setvariable variable=color]blue"
 ```
 
-TBD: whether `area.action` and property names are case-insensitive, and whether leading
-whitespace before `##ci[` is accepted.
+The prefix, `area.action` and property names ignore case: `##CI[Task.SetVariable Variable=x]`
+works. Whitespace before the prefix is allowed. Property values and the message keep their case.
+
+The agent parses the output of steps only. Lines the agent writes itself, such as `Attempt 2 of 3`
+or the output of `git` during checkout, are never parsed.
 
 ## Escaping
 
@@ -68,8 +74,9 @@ values and in the message:
 | `]` | `%5D` |
 | `%` | `%25` |
 
-The agent decodes these sequences in property values and in the message. `;` and `]` must be
-escaped inside property values. CR and LF must be escaped everywhere. Always escape `%` first,
+The agent decodes these sequences in property values and in the message, in one pass and
+ignoring case (`%3b` works), so `%253B` becomes the text `%3B`. Any other `%` sequence stays as
+written. `;` and `]` must be escaped inside property values. CR and LF must be escaped everywhere. Always escape `%` first,
 so that a literal `%3B` in your text survives.
 
 Bash helper:
@@ -121,7 +128,12 @@ print `%25`.
 | `build.addbuildtag` | — | Tag. |
 | `build.uploadlog` | — | File path. |
 
-Boolean properties take `true` or `false` and default to `false`.
+Boolean properties take `true` or `false`, in any case, and default to `false`. Any other value
+makes the command malformed ([Rules](#rules)).
+
+The effects of `task.setvariable`, `task.logissue`, `task.complete` and `task.prependpath` are
+collected while the step runs and applied when it ends, from its last attempt only. A step that
+is retried therefore keeps no variable, issue or `PATH` folder of a failed attempt.
 
 ## task.setvariable
 
@@ -130,9 +142,13 @@ Sets a variable for the following steps of the job. The message is the value.
 | Property | Type | Default | Notes |
 |---|---|---|---|
 | `variable` | string | required | Variable name. |
-| `isSecret` | boolean | `false` | Marks the value secret. It is masked from this line on and is not mapped to environment variables (see [variables.md](variables.md#secret-variables)). |
-| `isOutput` | boolean | `false` | Makes it an output variable of this step, readable as `$(<step>.<variable>)` and from later jobs and stages. The step needs a `name`. See [variables.md](variables.md#output-variables). |
+| `isSecret` | boolean | `false` | Marks the value secret. It is masked from this line on, in its decoded and its escaped form, and is not mapped to environment variables (see [variables.md](variables.md#secret-variables)). A value other than `true` or `false` still masks the line, but the command is not applied. |
+| `isOutput` | boolean | `false` | Makes it an output variable of this step, readable as `$(<step>.<variable>)` and from later jobs and stages. The step needs a `name`; without one the agent sets a plain variable and adds a warning. See [variables.md](variables.md#output-variables). |
 | `isReadOnly` | boolean | `false` | Later steps cannot change the variable. |
+
+The agent refuses, with a warning on the step, a variable the YAML marked `readonly: true`, one an
+earlier step set with `isReadOnly=true`, and every predefined name (`Agent.`, `Build.`, `System.`
+other than `System.Debug`, `Pipeline.`, `Environment.`, `Strategy.`, `resources.`).
 
 ```bash
 echo "##ci[task.setvariable variable=packageName]MyApp.zip"
@@ -209,7 +225,7 @@ Sets the result of the current step. The message is optional text.
 
 | Property | Type | Default | Notes |
 |---|---|---|---|
-| `result` | `Succeeded` \| `SucceededWithIssues` \| `Failed` | TBD | Step result. |
+| `result` | `Succeeded` \| `SucceededWithIssues` \| `Failed` | `Succeeded` | Step result, in any case. Any other value makes the command malformed. |
 
 ```bash
 if [ "$warnings" -gt 0 ]; then
@@ -223,8 +239,10 @@ if ($warnings -gt 0) {
 }
 ```
 
-TBD: whether the step stops right after the command, and how the reported result combines with
-the process exit code.
+The step does not stop at the command; its process runs to its end. Then the reported result
+replaces the one from the exit code and `failOnStderr`, so `result=Succeeded` after a failure makes
+the step pass. The last `task.complete` of the step wins. A step timeout, a cancel or a stop
+replaces both. `continueOnError` and `retryCountOnTaskFailure` then apply to the result as usual.
 
 ## task.prependpath
 
@@ -244,7 +262,8 @@ Write-Host "##ci[task.prependpath]$bin"
 
 ## task.setprogress
 
-Reports progress of a long step. The message is a short status text.
+Reports progress of a long step. The message is a short status text. The agent accepts the
+command and ignores it: nothing shows progress yet.
 
 | Property | Type | Default | Notes |
 |---|---|---|---|
@@ -374,7 +393,7 @@ Formatting commands change how a line is shown in the log viewer. They use `##[.
 | `##[section]<text>` | Section header line. |
 | `##[warning]<text>` | Line styled as a warning. |
 | `##[error]<text>` | Line styled as an error. |
-| `##[debug]<text>` | Debug line. Shown when `System.Debug` is `true` (TBD: confirm). |
+| `##[debug]<text>` | Debug line. Kept in the log only when `System.Debug` is `true`; otherwise the agent drops it. |
 | `##[command]<text>` | Line styled as a command being run. |
 
 ```bash
@@ -396,8 +415,11 @@ Write-Host "##[section]Tests"
 Write-Host "##[error]Database not reachable"
 ```
 
-TBD: nested groups, and whether `##[warning]` and `##[error]` also create timeline issues. Use
-`task.logissue` to be sure an issue is recorded.
+The agent stores formatting lines as they are written; styling and groups belong to the web UI
+(M14). `##[warning]` and `##[error]` create no timeline issue: use `task.logissue` for that. A
+`##[name]` that is not in the table, or one without its `]`, is malformed ([Rules](#rules)).
+
+TBD: nested groups (M14).
 
 ## Rules
 
@@ -407,10 +429,22 @@ TBD: nested groups, and whether `##[warning]` and `##[error]` also create timeli
   step on. The setting step's macros and environment were already built.
 - **Secrets are masked immediately.** `isSecret=true` and `task.setsecret` take effect at once:
   the agent parses the command before it masks the line, so even the line that carries the value
-  shows `***`. The server masks logs a second time before storing them.
+  shows `***`, whether the value is printed decoded or escaped. The server masks logs a second
+  time before storing them from M11 ([TD-03](tech-debt.md#register)).
+- **Payloads are masked.** The whole command line is masked before it is logged, and the
+  message, `sourcepath` and `code` of `task.logissue` are masked before they reach the timeline,
+  and output variables are masked before they are sent with the job's result.
 - **Order on the agent.** Output is read line by line, parsed for commands, masked, then sent to
   the server in batches.
-- **Unknown or malformed commands.** Behaviour TBD.
+- **Commands stay in the log.** A command line is logged like any other line, masked.
+- **Unsupported commands.** `task.uploadfile`, `task.addattachment`, `task.uploadsummary`,
+  `artifact.upload`, `build.updatebuildnumber`, `build.addbuildtag` and `build.uploadlog` are
+  ignored. The step gets the warning `the logging command <name> is not supported yet, so it was
+  ignored`, once per command.
+- **Unknown or malformed commands.** A line that starts with `##ci[` or `##[` but names an unknown
+  command, has no closing `]`, has a property without `=`, or breaks a property rule is not
+  applied and stays in the log as text. The step gets one warning `a logging command could not be
+  read and stays in the log as text: <reason>` for the first such line. The step does not fail.
 
 Plugin tasks emit the same commands through the task SDK (`setVariable`, `setSecret`,
 `logIssue`, `setResult`); see [plugin-sdk.md](plugin-sdk.md).

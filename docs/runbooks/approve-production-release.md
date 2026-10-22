@@ -32,7 +32,7 @@ Background: [../environments-and-approvals.md](../environments-and-approvals.md)
    | Staging finished and `Succeeded`. In the example pipelines, staging and production both depend only on the build, so staging can still be running | Stage graph |
    | **Redeploy** badge: the source build number is the one you intend | Card |
    | The change window is open and the ticket is approved | Change system |
-   | Every production target agent is `online`. An offline one fails the job at once | Environments, production, Resources |
+   | Every production target agent is online (status `idle` or `busy`). An `offline` one fails the job at once | Environments, production, Resources |
    | Another deployment holds the environment lock. After approval this run waits for it | Environments, production |
 
 3. **Approve.** Click **Approve & Release** and add a comment with the ticket id. Or use the API:

@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package store
+
+import (
+	"context"
+	"time"
+)
+
+// SessionLifetime is how long a session lasts after login, however active it is.
+const SessionLifetime = 7 * 24 * time.Hour
+
+// CreateSession stores a session for user, keyed by the SHA-256 of its cookie value.
+func CreateSession(ctx context.Context, db DB, userID int64, hash []byte) error {
+	_, err := db.Exec(ctx, `INSERT INTO sessions (id_hash, user_id, expires_at)
+		VALUES ($1, $2, now() + $3::bigint * interval '1 second')`, hash, userID, int64(SessionLifetime/time.Second))
+	return err
+}
+
+// SessionUser returns the enabled user owning the session with hash, when the session is
+// younger than its absolute lifetime and was used within idle. Expiry is decided by the
+// database clock, so every replica agrees. A use more than a minute after the last recorded one
+// is recorded in the same statement. A missing, expired or disabled session returns ErrNotFound.
+func SessionUser(ctx context.Context, db DB, hash []byte, idle time.Duration) (User, error) {
+	u, err := scanUser(db.QueryRow(ctx, `WITH s AS (
+			SELECT s.id_hash, s.user_id FROM sessions s JOIN users u ON u.id = s.user_id
+			WHERE s.id_hash = $1 AND NOT u.disabled AND s.expires_at > now()
+				AND s.last_seen_at > now() - $2::bigint * interval '1 second'),
+		touch AS (UPDATE sessions SET last_seen_at = now()
+			WHERE id_hash IN (SELECT id_hash FROM s) AND last_seen_at < now() - interval '1 minute')
+		SELECT `+userCols+` FROM s JOIN users u ON u.id = s.user_id`, hash, int64(idle/time.Second)))
+	return u, one(err)
+}
+
+// DeleteSession ends one session. A missing session is not an error.
+func DeleteSession(ctx context.Context, db DB, hash []byte) error {
+	_, err := db.Exec(ctx, "DELETE FROM sessions WHERE id_hash = $1", hash)
+	return err
+}
+
+// DeleteSessions ends every session of a user except the one with hash except (nil ends all).
+func DeleteSessions(ctx context.Context, db DB, userID int64, except []byte) error {
+	_, err := db.Exec(ctx, "DELETE FROM sessions WHERE user_id = $1 AND id_hash IS DISTINCT FROM $2", userID, except)
+	return err
+}
+
+// DeleteExpired removes sessions past their lifetime or idle for longer than idle, login-attempt
+// rows older than an hour, webhook delivery ids older than the 10-minute replay window (R16),
+// processed trigger events older than 30 days and git status outbox rows delivered more than 30
+// days ago. The server runs it every few minutes.
+func DeleteExpired(ctx context.Context, db DB, idle time.Duration) error {
+	_, err := db.Exec(ctx, `WITH a AS (DELETE FROM login_attempts WHERE window_start < now() - interval '1 hour'),
+		d AS (DELETE FROM webhook_deliveries WHERE received_at < now() - interval '10 minutes'),
+		e AS (DELETE FROM trigger_events WHERE processed_at < now() - interval '30 days'),
+		o AS (DELETE FROM git_status_outbox WHERE delivered_version >= state_version AND updated_at < now() - interval '30 days')
+		DELETE FROM sessions WHERE expires_at <= now() OR last_seen_at <= now() - $1::bigint * interval '1 second'`,
+		int64(idle/time.Second))
+	return err
+}

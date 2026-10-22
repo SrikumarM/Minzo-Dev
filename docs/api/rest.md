@@ -1,6 +1,11 @@
 # REST API
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: the auth, API token, user, role, project and audit routes are implemented in milestone
+> M4; the pool, agent, registration token and environment routes in M5; the connection, pipeline,
+> manual queue, `GET /api/runs/{id}` and webhook routes in M6; the run cancel, authorize, stage
+> start and timeline routes, `gitStatus` and the connection `statusState` in M7; the timeline step
+> records and `GET /api/dispatches/{id}/logs` in M8. The other routes are design specification
+> (M9 and later).
 
 This is the JSON API that the web UI and automation scripts use. It lists every endpoint with its required permission and example requests and responses. The agent API is separate: see [agent-protocol.md](agent-protocol.md).
 
@@ -14,6 +19,8 @@ Field names in the response examples follow the data model. The final shapes are
 - [Errors](#errors)
 - [Pagination](#pagination)
 - [Auth](#auth)
+- [API tokens](#api-tokens)
+- [Projects](#projects)
 - [Pipelines](#pipelines)
 - [Runs](#runs)
 - [Logs](#logs)
@@ -21,6 +28,7 @@ Field names in the response examples follow the data model. The final shapes are
 - [Environments](#environments)
 - [Agents and pools](#agents-and-pools)
 - [Admin](#admin)
+- [Audit log](#audit-log)
 - [Webhooks](#webhooks)
 - [Open items](#open-items)
 
@@ -33,8 +41,9 @@ Field names in the response examples follow the data model. The final shapes are
 | Timestamps | RFC 3339, UTC: `2026-10-20T08:40:02Z` |
 | Auth, browser | Session cookie from `POST /api/auth/login` (`HttpOnly`, `Secure`, `SameSite=Strict`) |
 | Auth, scripts | `Authorization: Bearer <api token>` |
-| CSRF | Every mutation (`POST`, `PATCH`, `DELETE`) sends `X-Requested-With: ci` |
-| Permissions | Every route is wrapped in `rbac.Require(<permission>)`. See [../rbac.md](../rbac.md) |
+| CSRF | Login, and every mutation (`POST`, `PATCH`, `DELETE`) authenticated by the session cookie, sends `X-Requested-With: ci`. Calls with an API token do not need it |
+| Permissions | Every route declares its permission, checked by `rbac.Require`. See [../rbac.md](../rbac.md#enforcement) |
+| Bodies | At most 1 MiB. Unknown fields are rejected with `400 bad_request` |
 
 A typical script call:
 
@@ -55,16 +64,21 @@ Every error has the same body:
 | HTTP | `code` | When |
 |---|---|---|
 | 400 | `bad_request` | Malformed JSON, missing field, invalid query parameter, a connection field that breaks its rule ([/api/connections](#apiconnections)) |
-| 401 | `unauthorized` | No session or token, expired session or token, wrong login, failed webhook verification |
-| 403 | `forbidden` | Permission missing, or the user is not an approver for this check |
+| 401 | `unauthorized` | No session or token, expired session or token, wrong login, a webhook delivery that failed verification or reached a connection that takes no webhooks |
+| 403 | `forbidden` | Permission missing, `X-Requested-With` missing, an API token on a session-only route, a wrong current password, or the user is not an approver for this check |
+| 403 | `password_change_required` | The user must replace their one-time password first. Only `GET /api/me`, `POST /api/me/password` and logout work until then |
 | 404 | `not_found` | Unknown id, or an object the caller may not see |
-| 409 | `conflict` | Self-approval, second decision by the same user, approval no longer pending, duplicate name, duplicate `statusName`, duplicate artifact, redeploy precondition not met |
-| 422 | `unprocessable` | The request is valid JSON but cannot be processed: pipeline compile errors, invalid check config |
-| 429 | `rate_limited` | Login rate limit (5 per minute per user and per IP) |
+| 409 | `conflict` | Self-approval, second decision by the same user, approval no longer pending, duplicate name, duplicate `statusName`, duplicate artifact, redeploy precondition not met, a run change its state does not allow ([Runs](#runs)) |
+| 413 | `too_large` | A webhook delivery over 25 MiB ([Webhooks](#webhooks)) |
+| 422 | `unprocessable` | The request is valid JSON but cannot be processed: pipeline compile errors, a parameter value not allowed, a branch that cannot be queued, a pipeline's connection or repository that does not exist or cannot be read, invalid check config |
+| 429 | `rate_limited` | Login or password-change rate limit ([../rbac.md](../rbac.md#login-rate-limit)) |
+| 500 | `internal` | An unexpected failure. The body carries no detail; the server log has it |
+| 502 | `bad_gateway` | The fetch from the git host failed while a run was being queued |
+| 503 | `unavailable` | The webhook endpoint could not record a delivery. It answers `503` instead of `500`, because one host suspends a subscription after other error codes |
 
-A compile error carries a `diagnostics` array. Each entry has `severity` (`error` or `warning`),
-`file`, `line`, `col` and `message`. Warnings never fail a compile; they are returned with the
-errors when a compile fails:
+A `422` from a compile carries a `diagnostics` array. Each entry has `severity` (`error` or
+`warning`), `file`, `line`, `col` and `message`. Warnings never fail a compile; they are returned
+with the errors when a compile fails. A `422` for any other reason has no `diagnostics`:
 
 ```json
 {
@@ -97,11 +111,13 @@ GET /api/agents?limit=50&cursor=eyJpZCI6NTd9
 
 `nextCursor` is `null` on the last page. Treat the cursor as opaque.
 
+`limit` defaults to 50. A value above 200 is treated as 200; a value below 1, or a cursor the server did not issue, is `400 bad_request`.
+
 ## Auth
 
 ### POST /api/auth/login
 
-Permission: none. Rate limited.
+Permission: none. Needs `X-Requested-With: ci`. Rate limited ([../rbac.md](../rbac.md#login-rate-limit)). The username matches in any letter case.
 
 ```http
 POST /api/auth/login
@@ -113,49 +129,122 @@ X-Requested-With: ci
 
 ```http
 HTTP/1.1 200 OK
-Set-Cookie: <session>=…; Path=/; HttpOnly; Secure; SameSite=Strict
+Set-Cookie: __Host-ci_session=…; Path=/; HttpOnly; Secure; SameSite=Strict
 
-{"user": {"id": 3, "username": "rm.lee", "displayName": "R. Lee", "email": "rm.lee@example.internal"}}
+{"user": {"id": 3, "username": "rm.lee", "displayName": "R. Lee", "email": "rm.lee@example.internal",
+          "disabled": false, "mustChangePassword": false,
+          "roles": [{"role": "developer", "project": null}], "createdAt": "2026-10-20T08:40:02Z"}}
 ```
 
-Errors: `401 unauthorized`, `429 rate_limited`.
+The cookie has no expiry date, so the browser drops it when it closes. When `mustChangePassword` is `true`, the client must call `POST /api/me/password` next.
+
+Errors: `400 bad_request` (missing field), `401 unauthorized` (unknown user, wrong password or disabled user, all with the same body), `403 forbidden` (no `X-Requested-With`), `429 rate_limited`.
 
 ### POST /api/auth/logout
 
-Permission: a valid session. Deletes the session. Response: `204 No Content`.
+Permission: a signed-in session; an API token gets `403`. Deletes the session and clears the cookie. Response: `204 No Content`.
 
 ### GET /api/me
 
-Permission: a valid session or token.
+Permission: a signed-in caller, session or token. Works while a one-time password is pending.
 
 ```json
 {
   "id": 3,
   "username": "rm.lee",
   "displayName": "R. Lee",
+  "email": "rm.lee@example.internal",
+  "disabled": false,
+  "mustChangePassword": false,
   "roles": [
     {"role": "developer", "project": null},
     {"role": "release_manager", "project": "platform"}
-  ]
+  ],
+  "createdAt": "2026-10-20T08:40:02Z"
 }
 ```
 
+`GET /api/users/{id}` and the items of `GET /api/users` have the same shape.
+
+### POST /api/me/password
+
+Permission: a signed-in caller. Works while a one-time password is pending. Counts against the username login limits.
+
+```json
+{"currentPassword": "…", "newPassword": "…"}
+```
+
+The new password is 12 to 256 characters and differs from the current one. The change ends the caller's other sessions and keeps their API tokens. Response: `204 No Content`.
+
+Errors: `400 bad_request` (new password too short, too long or unchanged), `403 forbidden` (wrong current password), `429 rate_limited`.
+
+## API tokens
+
+### GET /api/me/tokens
+
+Permission: a signed-in caller. Lists the caller's tokens, newest first, expired ones included. The value is never returned again.
+
+```json
+{"items": [{"id": 12, "name": "release script", "createdAt": "2026-10-20T08:40:02Z",
+            "expiresAt": "2027-01-18T08:40:02Z", "lastUsedAt": null}], "nextCursor": null}
+```
+
+### POST /api/me/tokens
+
+Permission: a signed-in session; an API token gets `403`, so a token cannot create another.
+
+```json
+{"name": "release script", "expiresInDays": 90}
+```
+
+`name` is 1 to 100 characters. `expiresInDays` is 1 to 365, default 90. Response `201 Created`: the token as listed, plus `"token": "cit_…"`, the value. It is shown this once.
+
+### DELETE /api/me/tokens/{id}
+
+Permission: a signed-in caller. Revokes one of the caller's tokens. Response: `204 No Content`; another user's token is `404 not_found`.
+
+An admin uses `GET /api/users/{id}/tokens` and `DELETE /api/users/{id}/tokens/{tokenId}` (`users.manage`) for any user's tokens.
+
+## Projects
+
+### GET /api/projects
+
+Permission: a signed-in caller. A caller with a global role sees every project; otherwise only the projects where they hold a role. Paginated.
+
+```json
+{"items": [{"id": 1, "name": "platform", "createdAt": "2026-10-20T08:40:02Z"}], "nextCursor": null}
+```
+
+### POST /api/projects
+
+Permission: `projects.manage`, global role.
+
+```json
+{"name": "platform"}
+```
+
+A name is 1 to 64 characters from `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit, and cannot be changed. Response: `201 Created` with the project. A name in use is `409 conflict`. `{p}` in the routes below is the project name.
+
 ## Pipelines
+
+A pipeline belongs to a project and builds one repository of a git connection of that project. The routes are judged in project `{p}`.
 
 ### GET /api/projects/{p}/pipelines
 
-Permission: `pipelines.read`.
+Permission: `*.read`. Paginated, in id order.
 
 ```json
 {
   "items": [
     {"id": 12, "name": "dotnet-iis-app", "connection": "app-repos",
      "repo": "platform/dotnet-iis-app", "defaultBranch": "main", "yamlPath": "pipeline.yml",
-     "statusName": "dotnet-iis-app"}
+     "statusName": "dotnet-iis-app", "rulesError": null, "createdAt": "2026-10-20T08:40:02Z"}
   ],
   "nextCursor": null
 }
 ```
+
+`rulesError` says why the last read of the pipeline file on the default branch failed, or what it left out: an invalid cron, or a repository trigger the server cannot use. The pipeline then keeps its previous schedules and resource triggers ([../git-hosts.md](../git-hosts.md#rules-from-the-default-branch)). It is `null` when the last read succeeded. Pipeline-settings variables are not returned.
 
 ### POST /api/projects/{p}/pipelines
 
@@ -173,13 +262,29 @@ Permission: `pipelines.manage`.
 }
 ```
 
-`statusName` is optional. It defaults to `name`. The server posts run statuses to the git host as `ci/<statusName>` ([../git-hosts.md](../git-hosts.md#51-what-is-reported)). It is unique among the pipelines that build the same host repository through a `github`, `gitlab` or `ms-git-repos` connection; a collision returns `409 conflict` ([../git-hosts.md](../git-hosts.md#51-what-is-reported)). A later pipeline rename does not change it.
+| Field | Rule |
+|---|---|
+| `name` | 1 to 100 characters, unique in the project in any letter case |
+| `connection` | Name of a `github`, `gitlab`, `ms-git-repos` or `generic-git` connection of the project |
+| `repo` | Repository path under the connection URL ([../git-hosts.md](../git-hosts.md#1-capabilities-by-connection-kind)); `project/repo` on `ms-git-repos` |
+| `defaultBranch` | Required. `main` or `refs/heads/main`; stored and returned short |
+| `yamlPath` | Required. Path of the pipeline file in the repository |
+| `statusName` | Optional, 1 to 100 characters. It defaults to `name` |
+| `settings.variables` | Optional. Pipeline-settings variables, name to value ([../variables.md](../variables.md#queue-time-and-pipeline-settings-variables)) |
 
-Response `201 Created`: the pipeline object, as in the list. Errors: `409 conflict` (name exists in the project, or another pipeline on the same host repository uses the `statusName`), `422 unprocessable`.
+The server posts run statuses to the git host as `ci/<statusName>` ([../git-hosts.md](../git-hosts.md#51-what-is-reported)). `statusName` is unique among the pipelines that build the same host repository through a `github`, `gitlab` or `ms-git-repos` connection, compared in any letter case; a collision returns `409 conflict`. A later pipeline rename does not change it.
+
+Before it answers, the server checks the repository and the default branch with `git ls-remote`. It does not read the pipeline file. It stores the pipeline, queues a refresh that reads the file's schedules and resource triggers from the default branch, and adds the repository to the poll set when its connection polls. A missing or broken pipeline file therefore still answers `201`; the problem shows in `rulesError` once the refresh has run. Audited as `pipeline.create`, with the names of the pipeline-settings variables but not their values.
+
+Response `201 Created`: the pipeline object, as in the list. Errors:
+
+- `400 bad_request`: a `name` or `statusName` of the wrong length, a missing `yamlPath`, an invalid `defaultBranch`, or an invalid `repo` path.
+- `409 conflict`: the name exists in the project, or another pipeline on the same host repository uses the `statusName`.
+- `422 unprocessable`: the project has no such connection, the connection is not a git kind, the repository cannot be read (unreachable host, wrong token, unknown repository), or it has no such branch.
 
 ### POST /api/projects/{p}/pipelines/{id}/runs
 
-Permission: `runs.queue`. Queues a manual run (`Build.Reason=Manual`). The server compiles the pipeline at the branch head before it answers.
+Permission: `runs.queue`. Queues a manual run (`Build.Reason=Manual`). The server fetches the branch, compiles the pipeline at its head with every repository resource pinned to a SHA, and stores the run before it answers.
 
 ```json
 {
@@ -189,6 +294,12 @@ Permission: `runs.queue`. Queues a manual run (`Build.Reason=Manual`). The serve
 }
 ```
 
+| Field | Rule |
+|---|---|
+| `branch` | Optional; the pipeline's default branch when absent. `main` or `refs/heads/main`. A tag or a commit SHA is `422` |
+| `parameters` | Optional. Values for the root `parameters`. A string is taken as it is; any other JSON value as its JSON text. They are checked against the parameter's type and `values` |
+| `variables` | Optional. Queue-time variables, name to string value. A name equal to a predefined variable, such as `Build.SourceBranch`, is dropped. They are stored with the run and never returned |
+
 Response `201 Created`:
 
 ```json
@@ -197,29 +308,52 @@ Response `201 Created`:
   "pipelineId": 12,
   "number": 3,
   "buildNumber": "20261020.3",
+  "name": "20261020.3 Fix login redirect",
   "status": "queued",
+  "result": null,
   "reason": "Manual",
   "sourceBranch": "refs/heads/main",
   "sourceSha": "9f1c2e7…",
   "isRedeploy": false,
-  "requestedBy": "dev.tan",
-  "createdAt": "2026-10-20T08:30:00Z"
+  "redeployOfRunId": null,
+  "requestedBy": "Dev Tan",
+  "createdAt": "2026-10-20T08:30:00Z",
+  "cancelRequested": false
 }
 ```
 
-Errors: `422 unprocessable` with `diagnostics` (compile error, unknown parameter, value not in `values`).
+`number` counts the pipeline's runs from 1. `buildNumber` comes from the root `name` and `name` is the display name: the build number and, unless `appendCommitMessageToRunName` is `false`, the first line of the commit message ([../yaml-reference.md](../yaml-reference.md#run-name-format)). `requestedBy` is the queuing user's display name, else their username. Audited as `run.queue`.
+
+Errors: `404 not_found` (no such pipeline in project `{p}`), `422 unprocessable` (a tag or SHA as `branch`; with `diagnostics`: a compile error, a branch the repository does not have, a missing pipeline file, an unknown parameter or a value not in `values`), `502 bad_gateway` (the fetch from the git host failed: the host is unreachable or refused the connection's token). No run is created on an error.
 
 ## Runs
 
+### Status values
+
+The scheduler (M7) moves every run, stage, job instance and dispatch through fixed status values. `result` is `null` until the object is `completed`.
+
+| Object | `status` | Notes |
+|---|---|---|
+| Run | `queued`, `running`, `completed` | `waitingReason` says when all the run waits for is a person: `fork` on a queued pull request run from a fork that no user has authorized yet, `manual` on a running run whose only unfinished work is waiting manual stages and the stages after them |
+| Stage | `pending`, `waiting`, `running`, `completed` | `waiting` is a `trigger: manual` stage whose dependencies are final and whose condition is true, until a user starts it. It has `waitingReason: manual` |
+| Job instance | `pending`, `running`, `completed` | One per job, matrix leg or parallel slot. `kind` is `job`, `deployment` or `server` (`pool: server`) |
+| Dispatch | `queued`, `running`, `canceling`, `completed` | `canceling` is a running dispatch whose agent was asked to stop: by a run cancel or because it passed its timeout |
+
+Results are `Succeeded`, `SucceededWithIssues`, `Failed`, `Canceled` and `Skipped`. A stage takes the worst result of its jobs, and a run the worst result of its stages, from worst: `Canceled`, `Failed`, `SucceededWithIssues`, `Succeeded`. `Skipped` lowers nothing, and a run whose stages were all skipped is `Succeeded`. A run asked to cancel ends `Canceled`, unless an internal scheduler error fails it first. A run never ends `Skipped`.
+
+The run object in every run answer (queue, `GET`, cancel, authorize, stage start) carries `waitingReason`, left out when empty, and `cancelRequested`, `true` once a user or an auto-cancel asked the run to cancel.
+
 ### GET /api/runs/{id}
 
-Permission: `runs.read`. Returns the run, its pinned resources and its plan. The UI draws the stage graph from the plan.
+Permission: `*.read` in the run's project. A run of a project the caller cannot read is `404 not_found`. Returns the run, its pinned resources, its parameters, its plan and its git statuses. The UI draws the stage graph from the plan.
 
 ```json
 {
   "id": 1234,
   "pipelineId": 12,
+  "number": 3,
   "buildNumber": "20261020.3",
+  "name": "20261020.3 Fix login redirect",
   "status": "running",
   "result": null,
   "reason": "IndividualCI",
@@ -227,71 +361,161 @@ Permission: `runs.read`. Returns the run, its pinned resources and its plan. The
   "sourceSha": "9f1c2e7…",
   "isRedeploy": false,
   "redeployOfRunId": null,
-  "requestedBy": "dev.tan",
-  "resources": {"self": {"sha": "9f1c2e7…"}, "templates": {"sha": "a41d03b…", "ref": "refs/tags/v3.2.0"}},
-  "parameters": {"maxParallel": "1"},
-  "tags": [],
-  "artifacts": [{"name": "drop", "sha256": "5f1c0d…e9", "size": 48213377}],
-  "gitStatus": [
-    {"target": "commit", "sha": "9f1c2e7…", "name": "ci/dotnet-iis-app",
-     "state": "pending", "delivery": "delivered", "lastError": null}
-  ],
-  "plan": {"stages": [ "…" ]},
+  "requestedBy": "Jane Doe",
   "createdAt": "2026-10-20T08:30:00Z",
-  "startedAt": "2026-10-20T08:30:04Z",
-  "finishedAt": null
+  "cancelRequested": false,
+  "resources": {
+    "self": {"repository": 7, "sha": "9f1c2e7…", "ref": "refs/heads/main"},
+    "templates": {"repository": 9, "sha": "a41d03b…", "ref": "refs/tags/v3.2.0"},
+    "api": {"pipeline": 4, "run": 1180}
+  },
+  "parameters": {"maxParallel": "1"},
+  "pullRequest": null,
+  "plan": {"stages": [ "…" ]},
+  "diagnostics": [],
+  "startedAt": "2026-10-20T08:30:02Z",
+  "finishedAt": null,
+  "gitStatus": [
+    {"target": "commit", "sha": "9f1c2e7…", "name": "ci/dotnet-iis-app", "state": "running",
+     "description": "Running", "delivery": "delivered", "lastError": null}
+  ]
 }
 ```
 
-`gitStatus` is the status this run reports to the git host, one entry per target. It is empty when the connection does not report status. Delivery goes through an outbox ([../git-hosts.md](../git-hosts.md#54-delivery-through-an-outbox)).
+| Field | Meaning |
+|---|---|
+| `status`, `result` | A run is created `queued` with `result` `null`, or, when the pipeline could not be compiled, `completed` with `result` `Failed`, no `plan` and the reasons in `diagnostics`. The scheduler starts a queued run, unless it waits for fork authorization, and completes it with one result ([Status values](#status-values)). A queued run whose plan cannot be read, or a run that hits 10 scheduler errors in a row, completes `Failed` with a diagnostic that starts `internal scheduler error:` |
+| `waitingReason` | `fork` or `manual` ([Status values](#status-values)). Left out when the run waits for no person |
+| `cancelRequested` | `true` once the run was asked to cancel. Its work then stops, and the run completes `Canceled` once all of it is final |
+| `reason` | `Build.Reason`: `Manual`, `IndividualCI`, `BatchedCI`, `Schedule`, `PullRequest` or `ResourceTrigger` ([../variables.md](../variables.md#buildreason-values)) |
+| `sourceBranch`, `sourceSha` | The ref and commit the run builds. A pull request run builds `refs/pull/<n>/head` on every host; a tag run builds `refs/tags/<name>` at the tag's commit |
+| `requestedBy` | The queuing user's display name for a manual run; the author of the built commit for every other run |
+| `resources` | The pinned repositories and pipeline runs, by alias. A repository entry has the server's `repository` id, the pinned `sha` (40 hex characters) and the full `ref` it was pinned from, which is absent when the YAML gave a SHA. A repository-resource trigger records the triggering ref. A pipeline entry has the source `pipeline` id and the pinned `run` id, absent when no run was pinned |
+| `parameters` | The final parameter values of a compiled run; the requested values of a run that failed to compile |
+| `pullRequest` | For a pull request run: `{"number", "source", "target", "isFork"}`, with full branch refs. Otherwise `null` |
+| `diagnostics` | Warnings of the compile, or the errors of a failed run, in the shape of [Errors](#errors) |
+| `startedAt`, `finishedAt` | When the scheduler started the run, and when it completed. `null` until then |
+| `gitStatus` | The statuses this run reports to the git host (below) |
+
+Queue-time variables are stored with the run but never returned. `tags` and `artifacts` are not returned yet; they arrive with run tags and artifacts (M9). Until redeploy exists (M9), `isRedeploy` is always `false` and `redeployOfRunId` always `null`.
+
+`gitStatus` lists the statuses this run owns on the git host, one entry per target, and is always a list. It is empty when the connection does not report status, and for a run that does not own its commit's status: when another run owns it, the entry is on that run ([../git-hosts.md](../git-hosts.md#53-one-status-when-several-runs-share-a-commit)). Delivery goes through an outbox ([../git-hosts.md](../git-hosts.md#54-delivery-through-an-outbox)).
 
 | Field | Meaning |
 |---|---|
-| `target` | `commit` or `pullRequest`. `ms-git-repos` pull request runs have both |
+| `target` | `commit` or `pullRequest`. Only `ms-git-repos` has `pullRequest` entries: one per open pull request whose head is the commit and whose result this run is |
+| `pullRequest` | The pull request number of a `pullRequest` target. Left out for `commit` |
 | `sha` | Commit the status is on |
 | `name` | Check name, `ci/<statusName>` |
-| `state` | Newest state for this target ([../git-hosts.md](../git-hosts.md#6-status-states-and-apis-per-host)) |
-| `delivery` | `pending` (not posted yet, or retrying), `delivered`, or `failed` (the server stopped retrying) |
-| `lastError` | Why the last post failed, else `null` |
+| `state` | The newest state, in one set for every host: `pending`, `running`, `succeeded`, `failed`, `canceled` or `neutral`. Each host gets its own names for them ([../git-hosts.md](../git-hosts.md#6-status-states-and-apis-per-host)) |
+| `description` | The fixed description ([../git-hosts.md](../git-hosts.md#51-what-is-reported)) |
+| `delivery` | `delivered` when the host has the newest state; `pending` when it is not posted yet or is being retried; `failed` when the server stopped retrying it |
+| `lastError` | Why the last post of the newest state failed. `null` when no post of it failed, and once it is delivered |
 
 ### GET /api/runs/{id}/timeline
 
-Permission: `runs.read`. Stages, jobs, dispatches and step records. VM deployment dispatches carry `batchNo` and the target resource.
+Permission: `*.read` in the run's project. A run of a project the caller cannot read is `404 not_found`. Returns the run's stages in plan order, each with its job instances and their dispatches in id order. A queued run has no stages yet, so `stages` is empty. Each dispatch lists the step records its agent reported, in step order.
 
 ```json
 {
   "runId": 1234,
   "stages": [
-    {"id": 501, "name": "Build", "status": "completed", "result": "Succeeded", "attempt": 1,
+    {"id": 501, "name": "Build", "status": "completed", "result": "Succeeded",
      "jobs": [
-       {"id": 901, "name": "Compile", "kind": "job", "status": "completed", "result": "Succeeded",
+       {"id": 901, "name": "Test", "instance": "linux", "kind": "job", "status": "completed", "result": "Succeeded",
         "dispatches": [
           {"id": 90207, "hook": "job", "agent": "build-02", "status": "completed", "result": "Succeeded",
-           "records": [
-             {"seq": 1, "name": "Checkout self", "kind": "checkout", "status": "completed", "result": "Succeeded",
-              "startedAt": "2026-10-20T08:30:06Z", "finishedAt": "2026-10-20T08:30:09Z", "issues": []}
+           "steps": [
+             {"seq": 1, "name": "Checkout self", "status": "completed", "result": "Succeeded",
+              "startedAt": "2026-10-20T08:30:01.204Z", "finishedAt": "2026-10-20T08:30:03.880Z"},
+             {"seq": 2, "name": "Unit tests", "status": "completed", "result": "SucceededWithIssues",
+              "startedAt": "2026-10-20T08:30:03.912Z", "finishedAt": "2026-10-20T08:31:40.017Z",
+              "issues": [{"type": "warning", "message": "3 tests skipped", "sourcePath": "tests/run.sh", "lineNumber": 12}]}
            ]}
+        ]},
+       {"id": 902, "name": "Test", "instance": "windows", "kind": "job", "status": "completed", "result": "Succeeded",
+        "dispatches": [
+          {"id": 90208, "hook": "job", "agent": "win-build-01", "status": "completed", "result": "Succeeded", "steps": [ … ]}
         ]}
      ]},
     {"id": 502, "name": "Deploy_staging", "status": "running", "result": null,
      "jobs": [
-       {"id": 902, "name": "DeployIIS", "kind": "deployment", "environment": "staging",
-        "strategy": {"rolling": {"maxParallel": "1"}}, "status": "running",
+       {"id": 903, "name": "DeployIIS", "kind": "deployment", "status": "running", "result": null,
         "dispatches": [
           {"id": 90211, "hook": "lifecycle", "batchNo": 1, "resource": "web-01", "agent": "web-01",
-           "status": "completed", "result": "Succeeded"},
+           "status": "completed", "result": "Succeeded", "steps": [ … ]},
           {"id": 90212, "hook": "lifecycle", "batchNo": 2, "resource": "web-02", "agent": "web-02",
-           "status": "running", "result": null}
+           "status": "running", "result": null,
+           "steps": [
+             {"seq": 1, "name": "Deploy to IIS", "status": "running", "startedAt": "2026-10-20T08:41:02.090Z"}
+           ]}
         ]}
      ]},
-    {"id": 503, "name": "Deploy_production", "status": "waiting_approval", "waitingReason": "approval", "jobs": []}
+    {"id": 503, "name": "Cleanup", "status": "waiting", "result": null, "waitingReason": "manual",
+     "jobs": [
+       {"id": 904, "name": "Purge", "kind": "job", "status": "pending", "result": null, "dispatches": []}
+     ]}
   ]
 }
 ```
 
+| Field | Meaning |
+|---|---|
+| `status`, `result` | See [Status values](#status-values) |
+| `waitingReason` | `manual` on a waiting stage. Left out otherwise |
+| `instance` | The matrix leg name or the parallel slot number of a job instance. Left out for a job with one instance |
+| `kind` | `job`, `deployment` or `server`. A `server` job runs in the server and has no dispatches |
+| `hook` | `job` for a plain job's dispatch; `lifecycle`, `on_failure` or `on_success` for a deployment's ([../deployment-strategies.md](../deployment-strategies.md)) |
+| `batchNo` | The batch of a VM deployment's dispatch, from 1. Left out otherwise |
+| `resource` | The target resource of a VM deployment's dispatch. Left out otherwise |
+| `agent` | The agent that claimed the dispatch, else the agent it is pinned to, else `null`. Also `null` when that agent was deleted |
+| `steps` | The dispatch's step records, by `seq`. `[]` until its agent reports one, and for a dispatch no agent ran |
+| `seq` | The step's position in the job, from 1. The `stepSeq` of its log lines |
+| `name` | The step's display name, cut to 256 characters |
+| `steps[].status` | `running` or `completed`. A record of a completed dispatch reads `completed`, even when its agent never reported the step's end; such a record has no `result` |
+| `steps[].result` | `Succeeded`, `SucceededWithIssues`, `Failed`, `Canceled` or `Skipped` (the step's condition was false). Left out while the step runs |
+| `startedAt`, `finishedAt` | When the step started and ended, as the agent reported them. Left out when not reported |
+| `issues` | The step's errors and warnings: `type` (`error` or `warning`), `code`, `message`, and `sourcePath` and `lineNumber` from a `task.logissue` command. At most 100 per step, each message cut to 4 KiB. Left out when there are none; so are empty issue fields |
+
 ### POST /api/runs/{id}/cancel
 
-Permission: `runs.cancel`. Running dispatches receive the cancel flag in their next heartbeat. Response `202 Accepted` with the run object.
+Permission: `runs.cancel` in the run's project. Asks the run to cancel. Request body: none. Response `202 Accepted` with the run object, `cancelRequested` `true`.
+
+The scheduler carries the cancel out:
+
+- A queued run, a fork run waiting for authorization included, completes `Canceled` with every stage `Skipped`.
+- In a running run, every stage and job that has not started is evaluated with `canceled()` true and is skipped when its condition is false ([../expressions.md](../expressions.md#status-functions)). A waiting manual stage is skipped whatever its condition.
+- A started job whose condition is false under `canceled()` stops. When no agent has claimed any of its dispatches yet, they end `Canceled` and so does the job. A running dispatch gets the cancel request in its agent's next heartbeat, and the watchdog fails it with `TimedOut` if it is still running `cancelTimeoutInMinutes` later ([agent-protocol.md](agent-protocol.md#cancel-and-timeout)). A running server job ends `Canceled` at once.
+- The run completes `Canceled` once all its work is final.
+
+| Case | Response |
+|---|---|
+| The run is completed | `409 conflict` |
+| The run was already asked to cancel | `202 Accepted`. Nothing changes and no audit row is written |
+
+Audited as `run.cancel`, with the project, pipeline and run number. A `pr.autoCancel` cancel has no actor and writes no audit row ([../yaml-reference.md](../yaml-reference.md#pr)).
+
+### POST /api/runs/{id}/authorize
+
+Permission: `runs.queue` in the run's project. Lets a pull request run from a fork start ([../security.md](../security.md#pull-requests-from-forks)). Request body: none. Response `200 OK` with the run object. The answer may still show `waitingReason: fork` until the scheduler has started the run.
+
+| Case | Response |
+|---|---|
+| The run is not `queued`, not from a fork, already authorized, or was asked to cancel | `409 conflict` |
+
+Audited as `run.authorize`, with the project, pipeline and run number.
+
+### POST /api/runs/{id}/stages/{name}/start
+
+Permission: `runs.queue` in the run's project. Starts a waiting `trigger: manual` stage. `{name}` is the stage name as the plan writes it, in the same letter case. Request body: none. Response `202 Accepted` with the run object. The scheduler then starts the stage's jobs.
+
+| Case | Response |
+|---|---|
+| The run has no stage `{name}`. A queued run has no stages yet | `404 not_found` |
+| The run is completed or was asked to cancel | `409 conflict` |
+| The stage is not `waiting`, or a user already started it | `409 conflict` |
+
+Audited as `run.stage.start`, with the project, pipeline, run number and stage.
 
 ### POST /api/runs/{id}/redeploy
 
@@ -329,7 +553,13 @@ Errors:
 
 ### GET /api/dispatches/{id}/logs
 
-Permission: `runs.read`. Stored log lines of one dispatch, already masked. Paginated.
+Permission: `*.read` in the project of the dispatch's run. Stored log lines of one dispatch, as its agent masked them, in step and line order. A dispatch that does not exist, has no run, or is in a project the caller cannot read is `404 not_found`. The server does not mask the lines again yet; that second pass comes with secrets (M11, [TD-03](../tech-debt.md#register)).
+
+Paginated as in [Pagination](#pagination), with other limits: `limit` defaults to 1,000 and a value above 5,000 is treated as 5,000. A `limit` that is not a whole number from 1, or a cursor the server did not issue, is `400 bad_request`. `nextCursor` is set when the page is full, so the last page can be followed by an empty one. Lines a running dispatch stores later appear after the cursor, so a client can poll with its last cursor.
+
+```http
+GET /api/dispatches/90211/logs?limit=1000
+```
 
 ```json
 {
@@ -341,9 +571,18 @@ Permission: `runs.read`. Stored log lines of one dispatch, already masked. Pagin
 }
 ```
 
+| Field | Meaning |
+|---|---|
+| `stepSeq` | The step's `seq` in the [run timeline](#get-apirunsidtimeline) |
+| `lineNo` | The line's number in its step, from 1 |
+| `ts` | The time the agent gave the line, in UTC with milliseconds |
+| `text` | The masked line, cut to 32 KiB. NUL characters read as U+FFFD |
+
+A dispatch stores at most 1,000,000 lines; the server refuses lines past that cap ([agent-protocol.md](agent-protocol.md#job-report-answers)). The server deletes a dispatch's lines `CI_LOG_RETENTION_DAYS` days after it finished (default 30, [../configuration.md](../configuration.md#server)); after that the route returns an empty page.
+
 ### GET /api/dispatches/{id}/logs?stream=1 (SSE)
 
-Permission: `runs.read`. A Server-Sent Events stream of new lines while the dispatch runs.
+Permission: `*.read`. A Server-Sent Events stream of new lines while the dispatch runs.
 
 ```http
 GET /api/dispatches/90211/logs?stream=1
@@ -376,7 +615,7 @@ On reconnect the browser sends `Last-Event-ID`. The server resumes after that li
 
 ### GET /api/approvals?status=pending
 
-Permission: `releases.read`. The approvals inbox.
+Permission: `*.read`. The approvals inbox.
 
 ```json
 {
@@ -449,27 +688,31 @@ Response `200 OK` with `"status": "rejected"`.
 
 ## Environments
 
+An environment belongs to a project, so its permissions are judged in that project. A caller who cannot read the project gets `404 not_found` for its environments, as if they did not exist. `{id}` is the environment's numeric id; anything else is `404`.
+
 ### GET /api/environments
 
-Permission: `environments.read`.
+Permission: `*.read`, globally or in some project. A caller with a global role sees every environment; otherwise only the environments of the projects where they hold a role. Paginated, in id order.
 
 ```json
-{"items": [{"id": 7, "project": "platform", "name": "production", "resources": 12, "checks": 4}], "nextCursor": null}
+{"items": [{"id": 7, "project": "platform", "name": "production", "resources": 12, "createdAt": "2026-10-20T08:40:02Z"}], "nextCursor": null}
 ```
+
+`resources` counts the environment's resources. A count of checks arrives with the checks in M10.
 
 ### POST /api/environments
 
-Permission: `environments.manage`.
+Permission: `environments.manage` in the project.
 
 ```json
 {"name": "production", "project": "platform"}
 ```
 
-Response `201 Created`. Error: `409 conflict` if the name exists in the project.
+A name follows the project name rule: 1 to 64 characters from `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit. It is unique in its project. Response `201 Created` with the environment. Errors: `400 bad_request` (name), `403 forbidden` (the caller can read the project but not manage its environments), `404 not_found` (no such project, or one the caller cannot read), `409 conflict` (the name exists in the project). Audited as `environment.create`.
 
 ### GET /api/environments/{id}/checks
 
-Permission: `environments.read`.
+Arrives with the checks in M10. Permission: `*.read`.
 
 ```json
 [
@@ -482,7 +725,7 @@ Permission: `environments.read`.
 
 ### POST /api/environments/{id}/checks
 
-Permission: `environments.manage`. The body is the ordered list of checks; array position becomes `ordinal`.
+Arrives with the checks in M10. Permission: `environments.manage`. The body is the ordered list of checks; array position becomes `ordinal`.
 
 ```json
 [
@@ -501,41 +744,49 @@ Response `200 OK` with the stored list. Error: `422 unprocessable` for an unknow
 
 ### GET /api/environments/{id}/resources
 
-Permission: `environments.read`.
+Permission: `*.read` in the environment's project. Paginated, in id order.
 
 ```json
 {
   "items": [
-    {"id": 31, "name": "web-01", "agentId": 57, "agentStatus": "online", "enabled": true, "tags": ["iis", "web"]},
+    {"id": 31, "name": "web-01", "agentId": 57, "agentStatus": "idle", "enabled": true, "tags": ["iis", "web"]},
     {"id": 34, "name": "web-04", "agentId": 60, "agentStatus": "offline", "enabled": true, "tags": ["iis", "web"]}
   ],
   "nextCursor": null
 }
 ```
 
+A resource is an agent's membership in the environment, created when the agent registers. `name` is the agent's name, unique in the environment ignoring case. `agentStatus` is the agent's `status` (`idle`, `busy`, `offline` or `disabled`, as in [GET /api/agents](#get-apiagents)) and `enabled` its enabled flag.
+
 ### PATCH /api/environments/{id}/resources/{resourceId}
 
-Permission: `environments.manage`. Edit tags.
+Permission: `environments.manage` in the environment's project. Replaces the tags.
 
 ```json
 {"tags": ["iis", "web", "eu"]}
 ```
 
-Response `200 OK` with the resource.
+`tags` is required. Tags are trimmed; empty tags and repeats (ignoring case) are dropped. Response `200 OK` with the resource. An unknown resource is `404 not_found`. Audited as `environment.resource.update`.
 
 ### DELETE /api/environments/{id}/resources/{resourceId}
 
-Permission: `environments.manage`. Removes the resource from the environment. The agent stays in its pool. Response `204 No Content`.
+Permission: `environments.manage` in the environment's project. Removes the resource from the environment. The agent stays in its pool, and joins again only when it re-registers with that environment. Response `204 No Content`. Audited as `environment.resource.remove`.
 
 ## Agents and pools
 
+Pools and agents have no project. Reading them needs `*.read` in a global role; writing them needs `pools.manage` or `agents.manage`, which only a global role can hold ([../rbac.md](../rbac.md#project-scoped-vs-global-roles)).
+
 ### GET /api/pools
 
-Permission: `pools.read`.
+Permission: `*.read`, global role. Paginated, in id order. `agents` counts the pool's agents by status.
 
 ```json
-{"items": [{"id": 2, "name": "windows-iis-prod", "description": "IIS production hosts", "autoCreated": false, "agents": 12}], "nextCursor": null}
+{"items": [{"id": 2, "name": "windows-iis-prod", "description": "IIS production hosts", "autoCreated": false,
+            "agents": {"idle": 9, "busy": 2, "offline": 1, "disabled": 0},
+            "createdAt": "2026-10-20T08:40:02Z"}], "nextCursor": null}
 ```
+
+`autoCreated` is `true` for a pool a registration token created.
 
 ### POST /api/pools
 
@@ -545,11 +796,16 @@ Permission: `pools.manage`.
 {"name": "linux-docker-prod", "description": "Docker hosts for production"}
 ```
 
-Response `201 Created`.
+A name follows the project name rule: 1 to 64 characters from `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit. A description is at most 500 characters. Response `201 Created` with the pool. A name in use is `409 conflict`. Audited as `pool.create`. There is no route to rename or delete a pool.
 
 ### GET /api/agents
 
-Permission: `agents.read`.
+Permission: `*.read`, global role. Paginated, in id order.
+
+| Query | Filter |
+|---|---|
+| `pool` | Pool name |
+| `status` | `idle`, `busy`, `offline` or `disabled`. Another value is `400 bad_request` |
 
 ```json
 {
@@ -560,15 +816,17 @@ Permission: `agents.read`.
       "name": "web-01",
       "hostname": "WEB-01",
       "os": "Windows",
-      "arch": "x64",
+      "arch": "X64",
       "version": "1.0.0",
-      "status": "online",
+      "status": "idle",
       "enabled": true,
       "lastHeartbeatAt": "2026-10-20T09:13:10Z",
       "currentDispatchId": null,
-      "capabilities": {"Agent.OS": "Windows", "powershell": "5.1"},
+      "capabilities": {"Agent.Name": "web-01", "Agent.OS": "Windows", "Agent.OSArchitecture": "X64",
+                       "Agent.Version": "1.0.0", "Agent.ComputerName": "WEB-01",
+                       "powershell": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"},
       "userCapabilities": {"iis": "10"},
-      "environments": [{"name": "production", "tags": ["iis", "web"]}],
+      "environments": [{"project": "platform", "environment": "production", "tags": ["iis", "web"]}],
       "registeredAt": "2026-10-01T02:11:45Z"
     }
   ],
@@ -576,56 +834,95 @@ Permission: `agents.read`.
 }
 ```
 
+| Field | Meaning |
+|---|---|
+| `status` | `offline` when the agent is not online; otherwise `disabled` when it is not enabled; otherwise `busy` when it runs a dispatch; otherwise `idle`. The pool counts and the `status` filter use the same rule |
+| `currentDispatchId` | The dispatch the agent runs, or `null` |
+| `capabilities` | What the agent reported: the detected capabilities and its `--capability` values |
+| `userCapabilities` | Set by an admin. Each replaces a reported capability with the same name, ignoring case |
+| `environments` | The agent's resources, by project and environment, with their tags |
+
 ### PATCH /api/agents/{id}
 
-Permission: `agents.manage`. Enable or disable the agent; set user capabilities.
+Permission: `agents.manage`. Enable or disable the agent; replace its user capabilities.
 
 ```json
 {"enabled": false, "userCapabilities": {"iis": "10", "psql": "16"}}
 ```
 
-Response `200 OK` with the agent.
+- Send `enabled`, `userCapabilities` or both. A body with neither is `400 bad_request`.
+- `userCapabilities` replaces the whole map; `{}` clears it. A name is 1 to 100 characters without spaces and a value at most 1000. Two names that differ only in case are `400 bad_request`, because demands ignore case.
+- Disabling an agent drains it: its heartbeat answers `drain: true` and it gets no new work, but it finishes its current job. Enabling it resumes polling.
+
+Response `200 OK` with the agent. An unknown agent is `404 not_found`. Audited as `agent.update`.
 
 ### DELETE /api/agents/{id}
 
-Permission: `agents.manage`. Deletes the agent and its environment resources. Its secret stops working. Response `204 No Content`.
+Permission: `agents.manage`. Deletes the agent and its environment resources. Its secret stops working at once. The dispatch it was running, and the queued dispatches pinned to it, fail with the issue `AgentLost`. Response `204 No Content`. Audited as `agent.delete`.
 
 ## Admin
 
-### POST /api/regtokens
+### Registration tokens
 
-Permission: `regtokens.manage`. The token value is in this response only.
+Permission: `regtokens.manage`, global role, for all three routes. API tokens are accepted, so fleet rollouts can be scripted. See [../agents.md](../agents.md#registration-tokens).
+
+| Route | Does |
+|---|---|
+| `GET /api/regtokens` | Lists every token in id order, revoked and expired ones included, never with its value. Paginated |
+| `POST /api/regtokens` | Creates a token. The value is in this response only |
+| `POST /api/regtokens/{id}/revoke` | Revokes a token. Response `204 No Content`. Revoking again also answers `204` and keeps the first time. An unknown token is `404 not_found` |
 
 ```json
+POST /api/regtokens
 {
   "name": "iis-prod-fleet-2026-10",
   "allowedPools": ["windows-iis-prod"],
-  "allowedEnvironments": ["production"],
+  "allowedEnvironments": ["platform/production"],
   "autoCreate": false,
+  "startDisabled": true,
   "expiresAt": "2026-10-27T00:00:00Z",
   "maxUses": 20
 }
 ```
 
 ```json
+HTTP/1.1 201 Created
 {
   "id": 4,
   "name": "iis-prod-fleet-2026-10",
-  "token": "rt_Q2h1bmt5LXJhbmRvbS12YWx1ZQ",
   "allowedPools": ["windows-iis-prod"],
-  "allowedEnvironments": ["production"],
+  "allowedEnvironments": ["platform/production"],
   "autoCreate": false,
+  "startDisabled": true,
   "expiresAt": "2026-10-27T00:00:00Z",
   "maxUses": 20,
-  "uses": 0
+  "uses": 0,
+  "revokedAt": null,
+  "createdAt": "2026-10-20T08:40:02Z",
+  "token": "rt_70f5zTjgd-TqlY4H8FU_5Pqg4ra37l5bKG6R5XsXPKg"
 }
 ```
 
-See [../agents.md](../agents.md#registration-tokens).
+Rules, each `400 bad_request` when broken:
+
+- `name` is 1 to 100 characters.
+- `allowedPools` names at least one pool; each follows the pool name rule.
+- `allowedEnvironments` entries are written `project/environment`. An empty list means the token joins no environment.
+- `expiresAt` is required, in the future and at most 365 days away.
+- `maxUses`, when given, is at least 1; left out means no limit.
+
+Repeated pools or environments are stored once. `autoCreate` lets registration create a listed pool that does not exist. `startDisabled` holds every agent the token registers or re-registers until an admin enables it. Tokens cannot be edited. Audited as `regtoken.create` and `regtoken.revoke`.
 
 ### /api/connections
 
-Permission: `connections.read` to list, `connections.manage` to write. Kinds: `github`, `gitlab`, `ms-git-repos`, `generic-git`, `registry`, `generic`.
+Permission: `*.read` to list, `connections.manage` in the connection's project to write. A connection belongs to one project; a caller who cannot read that project gets `404 not_found` for it. Kinds: `github`, `gitlab`, `ms-git-repos`, `generic-git`, `registry`, `generic`.
+
+| Route | Does |
+|---|---|
+| `GET /api/connections` | Lists the connections, in id order. A caller with a global role sees every connection; otherwise those of the projects where they hold a role. Paginated |
+| `POST /api/connections` | Creates a connection. Response `201 Created` with the connection |
+| `PATCH /api/connections/{id}` | Changes `name`, `url`, `auth`, `webhookSecret`, `triggerMode`, `pollIntervalSeconds` or `reportStatus`. Response `200 OK` with the connection |
+| `DELETE /api/connections/{id}` | Deletes a connection that no pipeline uses. Response `204 No Content` |
 
 ```http
 POST /api/connections
@@ -634,9 +931,9 @@ X-Requested-With: ci
 
 {
   "project": "platform",
-  "name": "templates-repo",
+  "name": "platform-github",
   "kind": "github",
-  "url": "https://github.com/platform/pipeline-templates",
+  "url": "https://github.com",
   "auth": {"token": "…"},
   "webhookSecret": "…",
   "triggerMode": "both",
@@ -649,36 +946,86 @@ X-Requested-With: ci
 {
   "id": 5,
   "project": "platform",
-  "name": "templates-repo",
+  "name": "platform-github",
   "kind": "github",
-  "url": "https://github.com/platform/pipeline-templates",
+  "url": "https://github.com",
   "webhookUrl": "https://ci.example.internal/api/hooks/5",
   "triggerMode": "both",
   "pollIntervalSeconds": 60,
   "reportStatus": true,
   "pollState": {"lastPollAt": null, "nextPollAt": null, "lastResult": null, "lastError": null},
-  "statusState": {"lastDeliveredAt": null, "failing": 0, "lastError": null}
+  "statusState": {"stopped": 0, "lastError": null, "lastErrorAt": null},
+  "createdAt": "2026-10-20T08:40:02Z"
 }
 ```
 
-`auth` and `webhookSecret` are encrypted at rest and never returned.
+`url` is the host's base address, not a repository: pipelines and repository resources name the repository path under it, so one connection serves every repository its token can read ([../git-hosts.md](../git-hosts.md#1-capabilities-by-connection-kind)). On `ms-git-repos` it is the organization's address. `webhookUrl` is built from `CI_PUBLIC_URL`. The `registry` and `generic` kinds return none of the git fields.
 
-Git connection fields. They exist on `github`, `gitlab`, `ms-git-repos` and `generic-git`, not on `registry` or `generic`.
+`auth` and `webhookSecret` are encrypted at rest with `CI_MASTER_KEY` and never returned, logged or written to the audit log; a change of either is audited as `"***"`.
+
+| Field | Rule |
+|---|---|
+| `project` | Create only. The project's name. It cannot change |
+| `kind` | Create only. It cannot change |
+| `name` | 1 to 100 characters, unique in the project in any letter case |
+| `url` | `https://` with a host, and no user info, query or fragment, on every kind |
+| `auth` | Write-only. Its shape depends on the kind (below); on create, a missing `auth` counts as `{}`. Any other field, or a missing required one, is `400 bad_request` |
+
+`auth` per kind:
+
+| Kind | `auth` |
+|---|---|
+| `github`, `gitlab`, `ms-git-repos` | `{"token": "…"}` |
+| `generic-git` | `{"token": "…"}`, or `{"username": "…", "password": "…"}`, or `{}` for a public repository |
+| `registry` | `{"username": "…", "password": "…"}` |
+| `generic` | `{"token": "…"}`, or `{"username": "…", "password": "…"}` |
+
+Git connection fields. They exist on `github`, `gitlab`, `ms-git-repos` and `generic-git`; sending one for `registry` or `generic` is `400 bad_request`.
 
 | Field | Default | Rule |
 |---|---|---|
 | `triggerMode` | `webhook` | `webhook`, `poll` or `both`. How pushes and pull requests reach the server ([../git-hosts.md](../git-hosts.md#2-trigger-modes)) |
 | `pollIntervalSeconds` | `60` | Used in `poll` and `both`. Minimum 30. A lower value returns `400 bad_request` |
 | `reportStatus` | `true`; `false` on `generic-git` | Post run statuses to the git host ([../git-hosts.md](../git-hosts.md#51-what-is-reported)). Always `false` on `generic-git`. Setting it `true` there returns `400 bad_request` |
-| `webhookSecret` | — | Write-only. Needed for deliveries in `webhook` and `both` modes. A connection without it accepts no delivery |
-| `pollState` | read-only | Last and next poll, and the last poll's result and error ([../git-hosts.md](../git-hosts.md#3-polling)) |
-| `statusState` | read-only | Last delivered status, the count of failing deliveries, and the last error ([../git-hosts.md](../git-hosts.md#54-delivery-through-an-outbox)) |
+| `webhookSecret` | none | Write-only. A string, or `null`. Needed for deliveries in `webhook` and `both` modes. A connection without it accepts no delivery |
+| `webhookUrl` | read-only | `<CI_PUBLIC_URL>/api/hooks/{id}`, the address to give the git host |
+| `pollState` | read-only | A summary over the connection's polled repositories ([../git-hosts.md](../git-hosts.md#3-polling)), below |
+| `statusState` | read-only | The delivery state of the connection's run statuses ([../git-hosts.md](../git-hosts.md#54-delivery-through-an-outbox)), below |
+
+`pollState` fields. Each is `null` until a poll has set it.
+
+| Field | Value |
+|---|---|
+| `lastPollAt` | The oldest last poll of the connection's repositories |
+| `nextPollAt` | The earliest next poll |
+| `lastResult` | The worst last result: `error`, then `rate_limited`, `baseline`, `changed` and `unchanged` |
+| `lastError` | The newest error, prefixed with the repository path: `platform/app: …` |
+
+`statusState` fields. The create, list and `PATCH` answers of the git kinds carry it. There is no route that reads one connection.
+
+| Field | Value |
+|---|---|
+| `stopped` | How many undelivered statuses of the connection the server stopped retrying. A stopped status shows `delivery: failed` on its run's `gitStatus` |
+| `lastError` | The newest failed post of any of the connection's statuses, delivered ones included, else `null` |
+| `lastErrorAt` | When that post failed, else `null` |
+
+`PATCH` rules:
+
+- An omitted field keeps its value. `webhookSecret: null` or `""` removes the secret.
+- `kind` and `project` cannot change; sending either is `400 bad_request`.
+- A new `url` must come with `auth`, else `400 bad_request`, so a stored token is never sent to another host. The change marks the connection's repositories unbaselined, so the next poll takes a new baseline instead of building their history ([../git-hosts.md](../git-hosts.md#33-baseline-on-the-first-poll)). It also recomputes the `statusName` keys of their pipelines.
+- A name that is taken, or a URL change that would make two pipelines post the same `statusName` to one host repository, is `409 conflict`.
+- A new `auth` makes the connection's stopped statuses due again. Setting `reportStatus` to `false` deletes the connection's undelivered statuses; statuses already on the host stay there ([../git-hosts.md](../git-hosts.md#55-switching-reporting-off)).
+
+`DELETE` answers `409 conflict` when a pipeline is registered on one of the connection's repositories, or names one in a repository-resource `trigger` of its default-branch rules. Step inputs and runs do not count.
+
+Every write recomputes the poll set. Writes are audited as `connection.create`, `connection.update` (with the fields the request set) and `connection.delete`.
 
 The `auth` token needs the scopes for the connection's mode: read for git, pull request read for polling, status write when `reportStatus` is `true` ([../git-hosts.md](../git-hosts.md#71-tokens)).
 
 ### /api/variable-groups
 
-Permission: `secrets.read` to list, `secrets.manage` to write.
+Permission: `*.read` to list, `secrets.manage` to write.
 
 ```json
 {
@@ -695,19 +1042,28 @@ In responses, secret variables appear as `{"isSecret": true}` with no value.
 
 ### /api/secure-files
 
-Permission: `secrets.read` to list, `secrets.manage` to upload or delete. Upload is `multipart/form-data` with the file and a `name`. Responses hold metadata only (id, name, size, uploaded at). Agents fetch secure files through `SecureFileDownload@1`.
+Permission: `*.read` to list, `secrets.manage` to upload or delete. Upload is `multipart/form-data` with the file and a `name`. Responses hold metadata only (id, name, size, uploaded at). Agents fetch secure files through `SecureFileDownload@1`.
 
 ### /api/tasks
 
-Permission: `tasks.read` to list, `tasks.import` to write. Lists built-in and plugin tasks with name, id, versions and manifest. Plugins are imported with `ci-server task import <dir|zip>`. See [../plugin-sdk.md](../plugin-sdk.md).
+Permission: `*.read` to list, `tasks.import` to write. Lists built-in and plugin tasks with name, id, versions and manifest. Plugins are imported with `ci-server task import <dir|zip>`. See [../plugin-sdk.md](../plugin-sdk.md).
 
 ```json
 {"items": [{"id": "7f3c2a64-8c0e-4b8a-9d38-5b8f0d1c2e11", "name": "WebhookNotify", "versions": ["1.0.0"], "builtIn": false}], "nextCursor": null}
 ```
 
-### /api/users and /api/roles
+### /api/users
 
-Permission: `users.read` to list, `users.manage` to write.
+Reading users needs `*.read` in a global role; every write needs `users.manage` in a global role.
+
+| Route | Does |
+|---|---|
+| `GET /api/users` | Lists users in id order. Paginated |
+| `GET /api/users/{id}` | One user, shaped like [GET /api/me](#get-apime) |
+| `POST /api/users` | Creates a user. Signed-in session only |
+| `PATCH /api/users/{id}` | Changes `displayName`, `email`, `disabled` and `roles` |
+| `POST /api/users/{id}/password-reset` | Issues a new one-time password. Signed-in session only |
+| `GET /api/users/{id}/tokens`, `DELETE /api/users/{id}/tokens/{tokenId}` | Lists or revokes the user's API tokens |
 
 ```json
 POST /api/users
@@ -715,20 +1071,69 @@ POST /api/users
  "roles": [{"role": "release_manager", "project": "platform"}]}
 ```
 
-`GET /api/roles` returns the four roles and their permissions. See [../rbac.md](../rbac.md#permission-matrix).
+```json
+HTTP/1.1 201 Created
+{"user": {"id": 3, "username": "rm.lee", "mustChangePassword": true, …}, "oneTimePassword": "…"}
+```
+
+- A username is 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, unique in any letter case (`409 conflict` otherwise). A display name is at most 100 characters, an email at most 254.
+- `roles` holds at most one global role (`"project": null`) and at most one role per project. An unknown role or project is `400`. Users are never deleted; set `"disabled": true`.
+- The one-time password is shown once. The user must replace it at first sign-in.
+- In `PATCH`, an absent field stays as it is, and `"roles": []` removes every role. Disabling a user ends their sessions and deletes their API tokens; enabling them brings none back.
+- A password reset returns `{"oneTimePassword": "…"}`, ends the user's sessions and deletes their API tokens.
+
+### GET /api/roles
+
+Permission: a signed-in caller. Returns the four roles and their permissions; they cannot be edited. See [../rbac.md](../rbac.md#permission-matrix).
+
+```json
+{"items": [{"id": "viewer", "name": "Viewer", "permissions": ["*.read"]}, …], "nextCursor": null}
+```
+
+## Audit log
+
+### GET /api/audit
+
+Permission: `*.read`, global role. Newest first. Paginated.
+
+| Query | Filter |
+|---|---|
+| `actor` | Username of the actor, any letter case |
+| `action` | Event name, for example `user.create` |
+| `targetType`, `targetId` | What was acted on. `targetId` needs `targetType` |
+| `since`, `until` | RFC 3339 times; `since` is inclusive, `until` exclusive |
+
+```json
+{"items": [{"id": 88213, "at": "2026-10-20T09:12:44.512Z", "actor": "admin", "action": "role.assign",
+            "targetType": "user", "targetId": "3",
+            "data": {"role": "release_manager", "project": "platform"}}],
+ "nextCursor": "eyJpZCI6ODgyMTN9"}
+```
+
+`actor` is `null` for system actions. The event list is in [../rbac.md](../rbac.md#audit-log).
 
 ## Webhooks
 
 ### POST /api/hooks/{connectionId}
 
-No session, no API token, no `X-Requested-With`. The server verifies the delivery with the connection's webhook secret (constant-time compare), then runs trigger matching.
+No session, no API token, no `X-Requested-With`. The route sits outside the route table and RBAC. The server verifies the delivery with the connection's webhook secret (constant-time compare) and records its changes for the trigger queue ([../git-hosts.md](../git-hosts.md#4-deduplication)). It never fetches or compiles inside the host's request.
 
-| Kind | Verification header | Rule |
-|---|---|---|
-| `github` | `X-Hub-Signature-256: sha256=<hex>` | HMAC-SHA256 of the raw body with the webhook secret |
-| `gitlab` | `X-Gitlab-Token: <secret>` | Equal to the stored secret |
-| `ms-git-repos` | `Authorization: Basic …`, or a custom header | Basic auth credentials or a shared secret configured on the connection |
-| `generic-git` | HMAC signature header | HMAC-SHA256 of the raw body with the webhook secret |
+| Kind | Verification | Delivery id | Events recorded |
+|---|---|---|---|
+| `github` | `X-Hub-Signature-256: sha256=<hex>`: HMAC-SHA256 of the raw body with the webhook secret | `X-GitHub-Delivery` | `push`; `pull_request` with action `opened`, `reopened`, `synchronize`, `closed`, `ready_for_review`, `converted_to_draft`, or `edited` with a new base |
+| `gitlab` | `X-Gitlab-Token`, equal to the secret | `Idempotency-Key`, else `X-Gitlab-Event-UUID` | `Push Hook`, `Tag Push Hook`; `Merge Request Hook` with action `open`, `reopen`, `update`, `close` or `merge` |
+| `ms-git-repos` | `Authorization: Basic …` whose password is the secret; the user name is ignored | The payload's `id` | `git.push`; `git.pullrequest.created`, `git.pullrequest.updated` and `git.pullrequest.merged`, except pull requests from forks ([TD-31](../tech-debt.md#register)) |
+| `generic-git` | `X-Signature-256: sha256=<hex>`: HMAC-SHA256 of the raw body with the webhook secret | `X-Delivery-Id`, optional | A push only (below) |
+
+`gitlab` and `ms-git-repos` are verified from the headers before the body is read. `github` and `generic-git` sign the body, so it is read first, up to 25 MiB.
+
+A `generic-git` delivery is one push of one ref, which a `post-receive` hook can send for each updated ref:
+
+```json
+{"repository": "platform/app", "ref": "refs/heads/main", "before": "<40 hex>", "after": "<40 hex>"}
+```
+
+`repository` is the path under the connection URL. `before` is 40 zeros for a new ref and `after` is 40 zeros for a deleted one. Only refs under `refs/heads/` and `refs/tags/` count.
 
 Example:
 
@@ -744,30 +1149,23 @@ X-Hub-Signature-256: sha256=3b7f…
 
 | Response | When |
 |---|---|
-| `202 Accepted` | Verified. Runs were created, or no trigger matched |
-| `401 unauthorized` | Verification failed, the connection's `triggerMode` is `poll`, or the connection has no webhook secret. No run is created |
+| `202 Accepted` | Verified. The changes are recorded for the trigger queue, which creates the runs. Also for an event the server ignores, a repeated delivery id, a repository the connection does not serve, and a verified body that is not JSON (logged) |
+| `401 unauthorized` | Verification failed, the connection id is unknown, the connection is not a git kind, its `triggerMode` is `poll`, or it has no webhook secret. Every case has the same body, so the answer does not reveal which ids exist. No run is created |
+| `413 too_large` | The body is over 25 MiB |
+| `503 unavailable` | The server could not record the delivery; the host should deliver it again. Never `500`, because one host suspends a subscription after other error codes |
 
 In `poll` mode the endpoint rejects every delivery for the connection. A connection without a webhook secret never accepts a delivery, in any mode ([../git-hosts.md](../git-hosts.md#2-trigger-modes)).
 
-A delivery id seen in the last 10 minutes is acknowledged and ignored. See [../security.md](../security.md#webhook-verification).
+A delivery id seen on that connection in the last 10 minutes, on any replica, is acknowledged with `202` and ignored. The id is stored in the transaction that records the changes, so a delivery that failed can be delivered again. A delivery without an id is never treated as a repeat. A change is looked up only among the delivering connection's repositories, so one connection's secret cannot record a change of another connection's repository. See [../security.md](../security.md#webhook-verification).
 
 ## Open items
 
-- **TBD:** run, stage and dispatch status enums (`queued`, `running`, `completed`, `waiting_approval`, … as shown are indicative).
-- **TBD:** whether `{p}` and environment `{id}` accept names as well as ids (the check example posts to `/api/environments/production/checks`).
-- **TBD:** default and maximum `limit`.
+- **TBD:** whether the checks routes (M10) take an environment name as well as an id (the check example posts to `/api/environments/production/checks`). The M5 environment routes take only the numeric id. `{p}` is the project name.
 - **TBD:** the SSE event names (proposed above) and resume behaviour.
-- **TBD:** query parameters of the non-streaming logs endpoint (by step, from line).
-- **TBD:** endpoints to list and revoke registration tokens (the data model has `revoked`; proposed `GET /api/regtokens` and `POST /api/regtokens/{id}/revoke`).
-- **TBD:** endpoints for API tokens and for the audit log.
-- **TBD:** full CRUD shapes for connections (`auth` per kind), variable groups (pipeline linking), secure files, tasks, users and role assignment.
-- **TBD:** response code for a duplicate webhook delivery, the `generic-git` signature header name, the `ms-git-repos` custom header, and the identifier `ms-git-repos` itself (O2).
-- **TBD:** whether `branch` in the queue body takes `main` as well as `refs/heads/main`.
-- **TBD:** a generic `500` error code.
-- **TBD:** read-permission names per area (`pipelines.read`, `runs.read`, … as shown). The matrix defines `*.read` for every role.
+- **TBD:** CRUD shapes for variable groups (pipeline linking), secure files and tasks.
+- **TBD:** the identifier `ms-git-repos` itself (O2).
 - **TBD:** the endpoints and fields the web UI needs (A1–A13), listed in [../web-ui.md](../web-ui.md#16-api-additions-this-ui-needs).
-- **TBD:** editing `statusName` after creation. It needs the pipeline edit endpoint (A6, proposed `PATCH /api/projects/{p}/pipelines/{id}`), which also returns `409 conflict` on a duplicate `statusName`.
-- **TBD:** allowed characters and maximum length of `statusName`. The hosts limit the check name ([../git-hosts.md](../git-hosts.md#6-status-states-and-apis-per-host)).
-- **TBD:** the exact shape of `pollState` and `statusState`: the value set of `lastResult`, and whether `pollState` is given per repository of the connection.
-- **TBD:** whether `gitStatus.state` uses each host's state names or one platform-wide set.
-- **TBD:** what `gitStatus` shows for a run that does not own its commit's status ([../git-hosts.md](../git-hosts.md#53-one-status-when-several-runs-share-a-commit)).
+- **TBD:** editing a pipeline after creation, `statusName` and pipeline-settings variables included. It needs the pipeline edit endpoint (A6, proposed `PATCH /api/projects/{p}/pipelines/{id}`), which also returns `409 conflict` on a duplicate `statusName`.
+- Settled in M6: the connection routes and `auth` per kind, `pollState` as a summary over the connection's repositories, the webhook headers, delivery ids and answers (`202` for a repeated delivery), `branch` as `main` or `refs/heads/main`, and `statusName` as 1 to 100 characters of any kind (the hosts limit the check name: [../git-hosts.md](../git-hosts.md#6-status-states-and-apis-per-host)).
+- Settled in M7: the status values of runs, stages, job instances and dispatches ([Status values](#status-values)); the timeline shape, with step records left to M8; `gitStatus.state` as one platform-wide set that each host maps to its own names; `gitStatus` listing only the statuses the run owns, so a run that does not own its commit's status shows none; the shape of `statusState`; the cancel, authorize and stage start routes and their `409` cases.
+- Settled in M8: the step records in the timeline; the logs route's query parameters, only `limit` and `cursor`, with no filter by step or start line.

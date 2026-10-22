@@ -11,6 +11,8 @@ Related: [rbac.md](rbac.md), [agents.md](agents.md), [artifacts-and-redeploy.md]
 - [Design principles](#design-principles)
 - [Threat model](#threat-model)
 - [Secret handling end to end](#secret-handling-end-to-end)
+- [Pipeline code on the agent](#pipeline-code-on-the-agent)
+- [Pull requests from forks](#pull-requests-from-forks)
 - [Transport and TLS](#transport-and-tls)
 - [Token types and lifetimes](#token-types-and-lifetimes)
 - [Webhook verification](#webhook-verification)
@@ -32,19 +34,28 @@ ADRs: [adr/](adr/).
 
 | Threat | Mitigation |
 |---|---|
-| Rogue agent registers | Registration tokens are hashed, scoped to pools and environments, expire, have a maximum number of uses, and can be revoked. A per-token flag holds new agents `enabled=false` until an admin approves them |
-| Agent secret stolen | The secret is stored hashed. An admin can disable or delete the agent. Rotate it with `ci-agent configure`. The secret is never valid for git or object storage |
-| Job token reused | Scoped to one dispatch, its pinned SHAs and its artifacts. Expires at the job timeout. Revoked on complete |
-| Webhook spoofed | Per-connection secret, constant-time compare, replay window (delivery id cache, 10 min) |
+| Rogue agent registers | Registration tokens are hashed, scoped to pools and environments, expire within 365 days, have an optional maximum number of uses, and can be revoked. Registration locks the token row, so concurrent registrations cannot pass the limit. `startDisabled` holds new agents `enabled=false` until an admin enables them. Every registration is audited with the token's id and name and the client address |
+| Agent name taken over | Whoever holds a token for a pool can re-register an existing agent name in it and get a new secret for it. It is audited as `agent.reregister`, never re-enables a disabled agent, and a `startDisabled` token disables it. Keep tokens short-lived and revoke them after the rollout |
+| Agent secret stolen | The secret is stored hashed. It works only on the agent API: the user API refuses it, and the agent API refuses user tokens and sessions. An admin can disable or delete the agent. Rotate it with `ci-agent configure`. The secret is never valid for git or object storage |
+| Job token reused | Scoped to one dispatch and the agent that claimed it, and valid only while the dispatch runs. Cleared when the dispatch completes or the server fails it. Since M6 it also opens the git proxy for its run's pinned commits; from M9 it covers the run's artifacts |
+| Webhook spoofed | Per-connection secret, constant-time compare, replay window (delivery id cache, 10 min). A delivery can record changes only for the repositories of its own connection. Unknown connection ids get the same `401` as a failed check |
+| Webhook endpoint flooded | Kinds verified by a header are refused before their body is read. Bodies are capped at 25 MiB. The receiver records and returns; it never fetches or compiles inside the host's request |
 | YAML bomb | Limits: 100 files, depth 100, 20 MB, alias expansion cap, expression length cap |
 | Gate bypassed through YAML | Checks live on the environment. Required-template check. The redeploy guard is server-side |
-| Secret leaks into logs or storage | Two-pass masking. No automatic env mapping. Never in the plan, timeline or audit log. Encrypted at rest |
-| Privilege escalation | RBAC on every route. Self-approval blocked. Audit log for every privileged action |
+| Secret leaks into logs or storage | The agent masks every log line, step record and job issue before it sends them; the server's second pass comes with secrets in M11 ([TD-03](tech-debt.md#register)). Secrets are never mapped to the environment automatically. Never in the plan, timeline or audit log. Encrypted at rest |
+| Pipeline code acts as the agent | Steps run as the agent's service account and can read its secret and work folder, so they can act as the agent in every later job it runs, in any project. Pools and hosts are the trust boundary between projects ([Pipeline code on the agent](#pipeline-code-on-the-agent)) |
+| Privilege escalation | RBAC on every route, declared in one route table and tested for every role. Self-approval blocked. Audit log for every privileged action and every refused mutation |
+| Password guessing | argon2id hashes. Login limited per username and address, per address, and per username across all addresses, so one address cannot lock another user out. Unknown and wrong usernames get the same answer in comparable time |
+| Stolen session or API token | Stored only as SHA-256 hashes. Sessions end after `CI_SESSION_TTL` idle and 7 days after login; tokens expire (90 days by default). A token cannot create a token, create a user or reset a password. Disabling a user or resetting their password ends both at once |
+| Cross-site request forgery | `SameSite=Strict` session cookie, plus `X-Requested-With: ci` on login and every cookie-authenticated mutation |
 | Remote-login credentials | Gated tasks (SSH, WinRM, remote PowerShell) are rejected at compile time unless `CI_ALLOW_REMOTE_LOGIN_TASKS=true`; their `ssh`/`winrm` connections are encrypted like every connection |
 | Job token sent to third parties | `HttpRequest@1` and `FunctionInvoke@1` default headers never include `System.AccessToken`; callback mode uses a single-use, step-scoped token |
 | Transport interception | TLS required (`CI_TLS_CERT` / `CI_TLS_KEY`, or a reverse proxy). The agent refuses `http://` unless `--insecure-dev` |
-| Agent pushes to git through the proxy | The proxy serves `upload-pack` only. `receive-pack` is refused |
-| Agent fetches code it should not see | The proxy serves only SHAs pinned in the run |
+| Agent pushes to git through the proxy | The proxy serves `upload-pack` only. `receive-pack` is refused with `403`, and `git http-backend` runs with `http.receivepack=false` |
+| Agent fetches code it should not see | The proxy serves only the commit pinned for each alias of the run and its history. It requires protocol v2, answers `ls-refs` with an empty list, and checks every line of a fetch against a fixed list: a `want` of another SHA is `403`, and `filter`, `want-ref`, `deepen-relative`, `deepen-since`, `deepen-not`, a `deepen` above 99,999,999 and every other command are `400`. `git http-backend` runs with `http.getanyfile=false`, so no raw repository file is served ([ADR 0014](adr/0014-git-mirrors-proxy-and-trigger-queue.md)) |
+| A pipeline file reads another team's repository | A repository resource can name any repository that a connection of the pipeline's project can read, and a pull request author can edit the file. Limit each connection token to the repositories its pipelines need, and keep repositories that only some pipelines may read on a connection in a project of their own ([git-hosts.md](git-hosts.md#71-tokens)) |
+| Pull request from a fork | Its run compiles and is created like any other, flagged with `System.PullRequest.IsFork` = `True` and `pullRequest.isFork`. It pins no repository resource: a file that declares one fails to compile, so the server neither records nor fetches a repository that a fork's file names. It waits until a user with `runs.queue` authorizes it, and then runs without secrets or connections, deploys nothing and never runs on an environment's agent ([Pull requests from forks](#pull-requests-from-forks)). Pull requests from forks on `ms-git-repos` start no run ([TD-31](tech-debt.md#register)) |
+| Deployment job claimed by an agent that left the environment | A dispatch for a deployment target can be claimed only while the target's resource still belongs to the claiming agent. A queued target whose resource was removed, or whose agent re-registered without the environment, fails with `TargetRemoved`; one whose agent is disabled fails with `AgentDisabled` ([api/agent-protocol.md](api/agent-protocol.md#get-jobsnext-long-poll)) |
 | Artifact replaced after build | Insert-only rows with a trigger. sha256 verified on every download. Bucket versioning and object lock recommended |
 | Unsafe XML transform | `ConfigTransform@1` rejects `xdt:Import` unless `CI_ALLOW_UNSAFE_XDT=true` |
 | Job code runs on targets | Anyone who can change the YAML that deploys to an environment can run code on its targets. `branch_control` and `required_template` limit which YAML may deploy; `approval` adds a human |
@@ -63,19 +74,22 @@ flowchart LR
     D -->|explicit env: mapping only| E[Step process]
     E --> F[stdout / stderr]
     F --> G[Agent masker<br/>pass 1]
-    G --> H[Server scrubber<br/>pass 2]
+    G --> H[Server scrubber<br/>pass 2, M11]
     H --> I[(log_lines)]
 ```
 
 ### 1. At rest
 
-- Secret variable values (`is_secret`), connection auth and webhook secrets are encrypted with **AES-256-GCM**.
-- The master key comes from `CI_MASTER_KEY`: 32 bytes, base64. A KMS is a later option.
+- Secret variable values (`is_secret`), connection auth and webhook secrets are encrypted with **AES-256-GCM**. Connection auth and webhook secrets are sealed since M6 (`connections.auth_enc`, `connections.webhook_secret_enc`); secret variables arrive in M11.
+- A sealed value is one version byte, a 12-byte random nonce and the GCM ciphertext. The additional data is a purpose string (`connection.auth`, `connection.webhookSecret`), so a value copied from one column into the other does not open. `auth` is sealed as the JSON of its fields.
+- The master key comes from `CI_MASTER_KEY`: 32 bytes, base64. `ci-server serve` refuses to start without a valid key, and no error message quotes it. A KMS is a later option.
+- A credential is opened only in memory, just before a git or host call. It reaches git through the environment (`http.extraHeader` through `GIT_CONFIG_COUNT`), never through a command argument or a URL, and git's error text is scrubbed of URL user info.
 - Secrets set at runtime (`##ci[task.setvariable …;isSecret=true]`) are stored encrypted in `run_variables`.
+- The output variables an agent reports with `complete` are stored in plain text with the dispatch and are read by later jobs and conditions, so they carry no secrets. A secret output variable goes only through `POST /dispatches/{id}/variables`, into `run_variables`. M7 passes no secret output to a later job (M11) ([api/agent-protocol.md](api/agent-protocol.md#post-dispatchesidcomplete)).
 
 ### 2. Delivery to the job
 
-- A JobMessage carries only the secrets its job references: variable groups linked to the pipeline, plus the connections its steps use. A connection that reports status or polls is never one of them ([git-hosts.md](git-hosts.md#71-tokens)).
+- A JobMessage carries only the secrets its job references: variable groups linked to the pipeline, plus the connections its steps use. A connection that reports status or polls is never one of them ([git-hosts.md](git-hosts.md#71-tokens)): the scheduler checks the step inputs again when it starts the job, and fails the job when one names such a connection. A job of a run from a fork carries none ([Pull requests from forks](#pull-requests-from-forks)).
 - Secrets are never written to the plan, the timeline or the audit log.
 - Secure files (`SecureFileDownload@1`) go to the agent temp folder and are deleted at job end.
 
@@ -89,16 +103,22 @@ Secrets are **never** mapped into the environment automatically. Map each one ex
     REGISTRY_TOKEN: $(REGISTRY_TOKEN)   # explicit; without this line the step cannot see it
 ```
 
-Non-secret variables are mapped automatically: uppercase, `.` becomes `_`. Names that start with `secret` are rejected. See [variables.md](variables.md).
+Non-secret variables are mapped automatically: uppercase, and every character other than `A-Z`, `0-9` and `_` becomes `_`. Names that start with `secret` are rejected. A variable is never mapped onto a name that makes a shell, an interpreter or git run code or send traffic elsewhere, such as `PATH`, `BASH_ENV`, `NODE_OPTIONS`, `PYTHONPATH`, `HTTPS_PROXY`, `LD_*` or `GIT_*`; the step gets a warning, and only its `env:` can set such a name. See [variables.md](variables.md#environment-variable-mapping).
+
+The job token and the agent's own secret are never in a step's environment or on any command line. Checkout passes the job token to git through `GIT_CONFIG_*` environment variables of the git process only ([api/agent-protocol.md](api/agent-protocol.md#git-smart-http-proxy)).
 
 Plugin tasks receive secrets as `CI_SECRET_<NAME>`. The SDK deletes them from the process environment when it loads. See [plugin-sdk.md](plugin-sdk.md).
 
 ### 4. Masking, pass 1: agent
 
-- The masker uses Aho-Corasick over every secret value, **plus its base64 and URL-encoded forms**.
-- Secrets added at runtime (`isSecret=true`, `task.setsecret`) take effect at once, for the following lines.
-- Logs are processed line by line, so a secret is never split across two batches.
+- The masker replaces every secret value, **plus its standard base64, query-escaped and path-escaped forms**, with one `strings.Replacer`. Longer values go first, so a secret that contains another is masked whole. A multi-line secret also masks each of its non-blank lines.
+- From the job's start it holds the job's secrets, the job token and the agent's own secret.
+- Every non-empty value is masked; there is no minimum length, so a very short secret masks every place its text appears.
+- Secrets added at runtime (`isSecret=true`, `task.setsecret`) take effect from the setter line on: the line that sets the secret is masked too, in its decoded and its escaped form. A value once added stays masked for the rest of the job.
+- Logs are processed line by line, so a secret is never split across two batches. A long line is cut with room for a secret across the cut, masked, then cut to 32 KiB.
+- Step names, issues, `task.logissue` fields, output variables and job issues are masked too.
 - Every match becomes `***`.
+- A substring of a secret, or another encoding of it, is not masked ([TD-03](tech-debt.md#register)).
 
 ```
 $ echo "token=$REGISTRY_TOKEN"            # value: s3cr3t-Value
@@ -107,9 +127,32 @@ $ echo -n "$REGISTRY_TOKEN" | base64      # czNjcjN0LVZhbHVl
 ***
 ```
 
-### 5. Masking, pass 2: server
+### 5. Masking, pass 2: server (M11)
 
-Before every `log_lines` insert, the server runs the same masker with the project's secrets plus the run's secret `run_variables`. If an agent misses a value (for example an old agent version), it is still scrubbed before storage.
+From M11, before every `log_lines` insert, the server runs the same masker with the project's secrets plus the run's secret `run_variables`. If an agent misses a value (for example an old agent version), it is still scrubbed before storage. Until then the server stores log lines as the agent sent them ([TD-03](tech-debt.md#register)).
+
+## Pipeline code on the agent
+
+Steps run as the agent's service account: the system user `ci-agent` on Linux, LocalSystem on Windows. There is no separate step user. Pipeline code can therefore read the agent's secret in `credentials.json` and change its work folder, and act as the agent for every later job it runs, in any project. The same holds for an authorized run from a fork.
+
+- **Pools and hosts are the trust boundary between projects.** Give projects that must not reach each other's secrets their own pools and hosts.
+- **Fork runs on their own pool.** Run pull requests from forks on a pool that never runs jobs with secrets, connections or deployments.
+- **What the agent still guards.** The job token and the agent secret never reach a step's environment or a command line, and are masked in every log. Only `persistCredentials: true` leaves the job token in `.git/config` for later steps; it stops working when the job ends. A variable is never mapped onto an environment name that runs code or redirects traffic (§3). Checkout ignores the host's system and global git configuration, credential helpers, hooks and `core.fsmonitor`.
+- **Residual risks.** A step can leave a process running in the background; the agent kills every step's process tree at the end of the job, but on Linux a process that leaves its group with `setsid` escapes until the service stops ([TD-55](tech-debt.md#register)). Checkout reuses an existing `.git` folder: it neutralises hooks and `core.fsmonitor`, but a filter driver or `include.path` that an earlier job planted in `.git/config` still runs. A symlinked checkout path is not resolved. Use `workspace: clean: all` on jobs that must start from a clean workspace.
+
+Because checkout ignores the host's git configuration, on Windows `core.autocrlf` from the host does not apply, so files check out with the line endings stored in the repository, and an `http.proxy` set in the host's git configuration is not used; set `HTTPS_PROXY` in the agent's environment instead.
+
+## Pull requests from forks
+
+A pull request from a fork runs code that a person outside the repository wrote. A self-hosted agent that runs it can reach the internal network, so the server never runs it unreviewed. Since M7 a run from a fork (`pullRequest.isFork`) follows these rules:
+
+1. **A person authorizes it.** The run waits in `queued` with `waitingReason: fork`, and no dispatch exists for it. A user with `runs.queue` in its project authorizes it with `POST /api/runs/{id}/authorize`, which is audited as `run.authorize` ([api/rest.md](api/rest.md#post-apirunsidauthorize)). Only then does the scheduler start it. A run canceled before that completes `Canceled` without running anything.
+2. **No secrets or connections.** Its jobs receive no secrets, secure files or service connections, and the run pins no repository resource. In M7 no job receives secrets or connections yet; when M11 adds them, fork runs still get none.
+3. **No environment before M10.** A deployment job of a fork run fails before any dispatch is created, and so does a plain job whose pool holds an agent that is a resource of any environment, with the message `a run from a fork cannot deploy or run on an environment's agent: environment checks are needed first (milestone M10)`. The pool is checked when the job starts, so an agent that joins an environment after that check can still claim the job ([TD-53](tech-debt.md#register)). M10 replaces this rule with the environment checks.
+4. **No say over other checks.** A fork run that no user authorized, whether it still waits, was canceled before authorization or failed to compile, owns its commit's status only when nothing else on that commit has a result. An unreviewed fork therefore cannot hold back or fail another pull request's check on a shared head commit ([git-hosts.md](git-hosts.md#53-one-status-when-several-runs-share-a-commit)).
+5. **No neutral pass.** A fork's `pr` path filters come from its own head commit, so the fork could write filters that exclude its diff. A fork therefore never gets a neutral pass: when its filters exclude it, it still gets a run that waits for authorization ([git-hosts.md](git-hosts.md#52-when-statuses-are-posted)).
+
+Pull requests from forks on `ms-git-repos` start no run ([TD-31](tech-debt.md#register)).
 
 ## Transport and TLS
 
@@ -119,21 +162,24 @@ Before every `log_lines` insert, the server runs the same masker with the projec
   - the server (`CI_PUBLIC_URL`)
   - the object-storage endpoint, for presigned artifact URLs
 - Agents need no inbound ports.
-- Session cookies are `Secure`, so they are never sent over plain HTTP.
+- Session cookies are `Secure` and use the `__Host-` prefix, so they are never sent over plain HTTP and no sibling host can set them.
 
 ## Token types and lifetimes
 
 | Token | Format | Issued by | Used for | Stored as | Lifetime | Revocation |
 |---|---|---|---|---|---|---|
-| Registration token | `rt_…` | Admin, `POST /api/regtokens` | `ci-agent configure` only | Hash | Until `expires_at` or `max_uses` | `revoked` flag |
-| Agent secret | opaque | Server, at `/register` | `Authorization: Bearer` on the agent API | Hash (`agents.secret_hash`); plain in the agent's `credentials.json` | Until rotated by `configure` or the agent is deleted | Disable or delete the agent; rotate |
-| Job token | `jt_…` | Server, at claim | `X-Job-Token` on job-scoped agent calls; git proxy auth | Hash (`dispatches.job_token_hash`) | Until `timeout_at + cancelTimeout` | On complete; watchdog revokes tokens of finished dispatches |
-| Session | cookie | Server, at login | SPA calls | Row in `sessions` | 12 h idle; `CI_SESSION_TTL` | Logout; expiry |
-| API token | opaque | User | `Authorization: Bearer` on `/api/*` | Hash (`api_tokens.token_hash`) | Optional `expires_at` | Delete the token |
+| Registration token | `rt_` + 43 characters | Admin, `POST /api/regtokens` | `ci-agent configure` only | SHA-256 (`registration_tokens.token_hash`) | Until `expiresAt` (at most 365 days) or `maxUses` | `POST /api/regtokens/{id}/revoke` |
+| Agent secret | `cas_` + 43 characters | Server, at `/register` | `Authorization: Bearer` on the agent API only | SHA-256 (`agents.secret_hash`); plain in the agent's `credentials.json` | Until the agent re-registers or is deleted | Disable or delete the agent; rotate with `configure` |
+| Job token | `jt_` + 43 characters | Server, at claim | `X-Job-Token` on job-scoped agent calls; `Authorization: Bearer` on the git proxy (since M6) | SHA-256 (`dispatches.job_token_hash`) | While the dispatch runs: at most `timeout_at` plus the cancel grace | Cleared on complete, and when the server fails or requeues the dispatch |
+| Session | `__Host-ci_session` cookie, 32 random bytes | Server, at login | SPA calls | SHA-256 (`sessions.id_hash`) | `CI_SESSION_TTL` idle (12 h default); 7 days at most | Logout; expiry; the user is disabled, their password is reset, or they change it in another session |
+| API token | `cit_…` | User, from a signed-in session | `Authorization: Bearer` on `/api/*` | SHA-256 (`api_tokens.token_hash`) | 90 days by default, at most 365 | Delete the token; the user is disabled or their password is reset |
+| One-time password | random text | Server, at user creation, password reset or `bootstrap-admin` | First sign-in only: every other call is refused until it is replaced | argon2id, like any password | Until replaced | A new reset |
 | Presigned URL | URL | Server, at presign | One PUT or GET of one object | Not stored | Short (value TBD) | Expiry |
-| Webhook secret | per connection | Admin | Verify webhook deliveries | AES-GCM (`webhook_secret_enc`) | Until changed | Change the connection |
+| Webhook secret | per connection | Admin | Verify webhook deliveries | AES-GCM (`connections.webhook_secret_enc`) | Until changed | Change it, or remove it with `webhookSecret: null` |
 
 A job token covers one dispatch, the SHAs pinned in its run, and its artifacts. It is not valid for another dispatch.
+
+The three agent credentials are 32 random bytes in base64url after their prefix. Registration token values and agent secrets never appear in the audit log or the server logs; a refused registration is logged with the agent name, pool and client address only.
 
 ## Webhook verification
 
@@ -142,15 +188,18 @@ A job token covers one dispatch, the SHAs pinned in its run, and its artifacts. 
 | Connection kind | Verification | Delivery id (replay cache) |
 |---|---|---|
 | `github` | `X-Hub-Signature-256: sha256=<hex>`. HMAC-SHA256 of the raw body with the webhook secret | `X-GitHub-Delivery` |
-| `gitlab` | `X-Gitlab-Token: <secret>`. Compared with the stored secret | `X-Gitlab-Event-UUID` |
-| `ms-git-repos` | Basic auth credentials, or a custom header with a shared secret, configured on the connection | TBD |
-| `generic-git` | HMAC-SHA256 of the raw body, in a signature header | TBD |
+| `gitlab` | `X-Gitlab-Token: <secret>`. Compared with the stored secret | `Idempotency-Key`, which stays the same when GitLab retries or resends a delivery; else `X-Gitlab-Event-UUID` |
+| `ms-git-repos` | `Authorization: Basic …` whose password is the webhook secret. The user name is ignored | The payload's notification `id` |
+| `generic-git` | `X-Signature-256: sha256=<hex>`. HMAC-SHA256 of the raw body with the webhook secret | `X-Delivery-Id`, optional |
 
-- **Replay window.** Delivery ids are cached for 10 minutes. A repeated id inside that window is acknowledged and ignored.
-- A failed verification returns `401 unauthorized` and creates no run.
+- **Replay window.** Delivery ids are kept per connection for 10 minutes, shared by every replica. A repeated id inside that window is answered `202` and ignored. The id is stored in the transaction that records the delivery's changes, so a delivery that failed can be delivered again. A delivery without an id has no replay check; its changes are still deduplicated against the stored ref state ([git-hosts.md](git-hosts.md#4-deduplication)).
+- An empty secret never verifies. `gitlab` and `ms-git-repos` deliveries are verified from the headers before the body is read; `github` and `generic-git` bodies are read up to 25 MiB (`413 too_large` above it) and then verified.
+- A failed verification returns `401 unauthorized` and creates no run. So does an unknown connection id or a connection of a non-git kind, with the same body.
+- A verified delivery records changes only for repositories of its own connection; a payload naming another repository is answered `202` and records nothing.
 - Use a different, random secret per connection.
 - A connection without a webhook secret never accepts a delivery.
 - In `poll` mode, the endpoint rejects every delivery for that connection with `401 unauthorized` ([git-hosts.md](git-hosts.md#2-trigger-modes)).
+- An internal error answers `503 unavailable`, never `500`, because one host suspends a subscription after other error codes.
 - **DMZ.** When the git host cannot reach the server, publish only this path through a DMZ reverse proxy ([git-hosts.md](git-hosts.md#8-reaching-the-server-through-a-dmz-proxy)). The proxy's address allowlist is a second layer. The server still verifies every delivery.
 
 The connection kind identifier `ms-git-repos` is pending open item O2.
@@ -182,8 +231,10 @@ limits stop the compile as soon as they are passed, so an oversized pipeline is 
 
 - [ ] TLS on, with a certificate your agents trust. No `--insecure-dev` anywhere outside development.
 - [ ] `CI_MASTER_KEY` generated from a secure random source (`openssl rand -base64 32`). Store it apart from database backups, and back it up: without it, stored secrets cannot be decrypted.
+- [ ] `CI_GIT_CACHE_DIR` on a volume that only the server user can read: it holds a copy of every connected repository.
 - [ ] PostgreSQL reached over TLS, with a dedicated least-privilege user. Encrypt database backups.
 - [ ] The server's own host and environment variables readable by the service account only.
+- [ ] Behind a reverse proxy, `CI_TRUSTED_PROXIES` lists exactly the proxies, so the login limit counts real client addresses.
 - [ ] `CI_ALLOW_UNSAFE_XDT` unset.
 - [ ] `CI_LOG_RETENTION_DAYS` set to your policy.
 
@@ -197,7 +248,8 @@ limits stop the compile as soon as they are passed, so an oversized pipeline is 
 **Access**
 
 - [ ] Few admins. Name every account; do not share the bootstrap admin.
-- [ ] API tokens with an expiry. Review `last_used_at` and delete stale tokens.
+- [ ] `ci-server bootstrap-admin --force` only from the server host, only to recover access, and followed by a review of its `auth.bootstrap_admin` row.
+- [ ] API tokens with a short expiry. Review `last_used_at` and delete stale tokens. After a suspected compromise, change the password and revoke the user's tokens: a password change by the user keeps them.
 - [ ] Release Managers separate from the people who write the pipelines, where the team is large enough.
 
 **Environments**
@@ -208,11 +260,15 @@ limits stop the compile as soon as they are passed, so an oversized pipeline is 
 
 **Agents**
 
-- [ ] Registration tokens: short expiry, tight `max_uses`, scoped pools and environments, hold-until-enabled for production. Revoke after the rollout.
+- [ ] Registration tokens: short expiry, tight `maxUses`, scoped pools and environments, `startDisabled` (hold until enabled) for production. Revoke after the rollout.
 - [ ] On Linux, cloud-init shreds the token file (`deploy/cloud-init.yaml` does). On Windows, the token stays in instance user-data, so keep its expiry short.
 - [ ] Separate pools for builds and for production targets. Pull-request builds run code from the PR author; never let them run on production pools.
+- [ ] Pools and hosts per trust boundary: a step can act as its agent in later jobs of any project ([Pipeline code on the agent](#pipeline-code-on-the-agent)). Pull requests from forks on a pool that never runs secret-bearing jobs.
 - [ ] No `mapDockerSocket` on shared agents: it is equivalent to root on the host.
-- [ ] `credentials.json` permissions as installed (`0600` root on Linux; SYSTEM and Administrators on Windows).
+- [ ] `credentials.json` permissions as installed: mode `0600`, owned by `ci-agent`, on Linux, with `/etc/ci-agent` and `agent.json` still owned by root; SYSTEM and Administrators only on Windows, where the config and work folders are owned by Administrators.
+- [ ] The agent service as installed: the system user `ci-agent` on Linux, LocalSystem on Windows (IIS management needs it).
+- [ ] On Windows, the agent binary in `C:\Program Files\ci-agent`, where only Administrators can write, because the service runs it as LocalSystem.
+- [ ] The Linux `ci-agent` user in the `docker` group only on hosts that run container jobs or Docker deployments; `service install` never adds it.
 - [ ] Disable or delete agents of decommissioned hosts.
 
 **Webhooks and connections**
@@ -220,11 +276,12 @@ limits stop the compile as soon as they are passed, so an oversized pipeline is 
 - [ ] A unique random webhook secret per connection.
 - [ ] Git host tokens with only the scopes in [git-hosts.md](git-hosts.md#71-tokens): read, plus commit-status write when `reportStatus` is on.
 - [ ] A separate connection for pipeline steps that call the git host. The compiler rejects steps that reference the polling and status connection.
+- [ ] Connection tokens limited to the repositories the project's pipelines need: any pipeline file in the project can name any repository they read.
 - [ ] A DMZ proxy, if used, publishes only `POST /api/hooks/`, allows only the host's source addresses and verifies the server's certificate ([git-hosts.md](git-hosts.md#8-reaching-the-server-through-a-dmz-proxy)).
 
 **Monitoring**
 
-- [ ] Alert on `access.denied`, `auth.login_failed` bursts, `regtoken.create`, `environment.checks.update` and `agent.register` in the audit log.
+- [ ] Alert on `access.denied`, `auth.login_failed` bursts, `auth.rate_limited`, `auth.bootstrap_admin`, `regtoken.create`, `environment.checks.update`, `agent.register` and `agent.reregister` in the audit log.
 
 ## Reporting a vulnerability
 
@@ -239,12 +296,11 @@ Report suspected vulnerabilities privately. Do **not** open a public issue.
 - **TBD:** security contact, `SECURITY.md`, disclosure timelines.
 - **TBD:** rotation procedure for `CI_MASTER_KEY` (re-encryption of stored secrets).
 - **TBD:** presigned URL lifetime.
-- **TBD:** the verification header name for `generic-git`, the delivery id source for `ms-git-repos` and `generic-git`, and the identifier of the `ms-git-repos` kind (O2).
-- **TBD:** secrets policy for pull requests from forks (`System.PullRequest.IsFork`).
-- **TBD:** minimum secret length for masking (very short values cause over-masking).
+- **TBD:** the identifier of the `ms-git-repos` kind (O2).
 - **TBD:** what `System.AccessToken` / `CI_ACCESS_TOKEN` contains (assumed: the job token) and what it may call.
-- **TBD:** the service account the agent runs as.
 - **TBD:** whether GitLab needs the Maintainer role to post statuses on protected branches. Developers reportedly get `403` ([git-hosts.md](git-hosts.md#11-open-items)).
 - **TBD:** the source address ranges of the `ms-git-repos` cloud host, for the DMZ allowlist ([git-hosts.md](git-hosts.md#11-open-items)).
 - **TBD:** whether the `ms-git-repos` policy reset applies to a pull request status posted without an iteration ([TD-31](tech-debt.md#register)).
-- Tracked in [tech-debt.md](tech-debt.md): TD-03 (masking gaps for partial or transformed secrets and `##ci` command payloads), TD-07 (master key from an environment variable, no KMS or rotation), TD-05 (bundled node24 past end-of-life).
+- Settled in M7: the policy for pull requests from forks ([Pull requests from forks](#pull-requests-from-forks)).
+- Settled in M8: steps run as the agent's service account ([Pipeline code on the agent](#pipeline-code-on-the-agent)); the agent masks every non-empty secret value, with no minimum length.
+- Tracked in [tech-debt.md](tech-debt.md): TD-03 (masking gaps for partial or transformed secrets; the server's second pass, M11), TD-55 (a process that leaves its process group escapes the kill on Linux), TD-07 (master key from an environment variable, no KMS or rotation), TD-05 (bundled node24 past end-of-life).

@@ -1,6 +1,11 @@
 # Task catalogue
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: design specification (Phase A). A pipeline's tasks are checked against this catalogue
+> when it compiles. `Wait@1` runs in `pool: server` jobs since milestone M7. Since M8 the agent
+> runs `CommandLine@1`, `BashScript@1`, `PowerShellScript@1` and `PythonRun@1`, and the
+> shorthands that compile to them. `ManualApproval@1` runs in `pool: server` from M10. The other
+> T1 tasks, `HttpRequest@1` in `pool: server` included, arrive with the Tier 1 catalogue (M12)
+> and their milestones; until then a step that uses one fails on the agent.
 
 This page lists every task the platform plans to ship, how a pipeline calls a task, and which
 YAML shorthands turn into which task. Every task has its own reference page.
@@ -27,7 +32,8 @@ Rules:
   the highest `1.x.y` the server has. That exact version is pinned in the run's plan.
 - Input names follow each task page exactly (they are cloned from the source catalogue, casing
   included). They match case-insensitively, so `SourceFolder` and `sourceFolder` are the same input.
-- `$(var)` macros in input values expand on the agent just before the step runs.
+- `$(var)` macros in input values expand on the agent just before the step runs. In a
+  `pool: server` job they expand in the server, with the job's variables.
 - A task name the registry does not know is a compile error, with a did-you-mean suggestion.
 - The step keys that every step accepts (`displayName`, `name`, `condition`,
   `continueOnError`, `enabled`, `env`, `timeoutInMinutes`, `retryCountOnTaskFailure`,

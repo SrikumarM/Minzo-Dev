@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 #
-# Reference systemd unit. `ci-agent service install` writes an equivalent file.
+# ci-agent systemd unit, as written by `ci-agent service install`.
 [Unit]
 Description=CI agent (pull-based pipeline runner)
 Wants=network-online.target
@@ -11,15 +11,16 @@ Type=simple
 User=ci-agent
 Group=ci-agent
 ExecStart=/usr/local/bin/ci-agent run
-Restart=always
+Restart=on-failure
 RestartSec=5
+RestartPreventExitStatus=3
 # First signal: finish the current step and report; second signal: kill the process tree.
 KillMode=mixed
 KillSignal=SIGTERM
 TimeoutStopSec=300
 NoNewPrivileges=true
 ProtectSystem=full
-ReadWritePaths=/var/lib/ci-agent /etc/ci-agent
+ReadWritePaths=/var/lib/ci-agent
 
 [Install]
 WantedBy=multi-user.target

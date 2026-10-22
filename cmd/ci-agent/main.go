@@ -6,9 +6,9 @@ package main
 import (
 	"os"
 
-	"github.com/batikair/pipelines/internal/version"
+	"github.com/batikair/pipelines/internal/agent/cli"
 )
 
 func main() {
-	os.Exit(version.Run("ci-agent", os.Args[1:], os.Stdout, os.Stderr))
+	os.Exit(cli.Run(os.Args[1:], os.Stdout, os.Stderr, os.Getenv))
 }

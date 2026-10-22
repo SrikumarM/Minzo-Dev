@@ -1,6 +1,6 @@
 # Runbook: agent lost during a deployment
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: agent liveness, the watchdog and the agent and resource routes are implemented in milestone M5. Deployments, `on.failure` and the halt rule are implemented in milestone M7. The dispatch grid in the web UI is design specification (M14); until then read the dispatches from `GET /api/runs/{id}/timeline`.
 
 Use this runbook when a target's agent stopped sending heartbeats during a deployment, or when a deployment refuses to start because a target is offline. It covers how to find the state of each target, how to finish the rollback, and how to get the environment deployable again.
 
@@ -13,9 +13,11 @@ Background: [../deployment-strategies.md](../deployment-strategies.md#7-agent-lo
 
 How the platform reacts to a lost agent:
 
-- No heartbeat for 45 s: the agent becomes `offline`, and its running dispatch fails with `AgentLost`.
+- No heartbeat for 45 s (`CI_HEARTBEAT_TIMEOUT`): at the next watchdog pass, within 15 s, the agent becomes `offline`, and its running dispatch fails with `AgentLost`. After a server or database outage, or a new leader, the watchdog first waits one heartbeat timeout, so this can take longer.
+- A dispatch also fails with `AgentLost` when its agent is deleted or re-registered while running it, or when the agent comes back and no longer reports a job it had started.
+- Queued dispatches pinned to the agent fail with `AgentLost` once it has been offline for 5 minutes.
 - The halt rule applies: later batches are skipped.
-- `on.failure` is queued for the lost target. It runs if the agent returns before the dispatch's `timeout_at`; otherwise it is `Skipped` with an issue.
+- `on.failure` is queued for the lost target, when the job defines it. It runs if the agent returns before the hook's `wait_until`: the time the hook was queued plus the job's `timeoutInMinutes` (`0` gives 360). Otherwise it is `Skipped` with the issue `AgentLost`.
 - Until the agent is back, every deployment that selects this target fails before batch 1.
 
 ## Prerequisites and access
@@ -33,7 +35,14 @@ How the platform reacts to a lost agent:
    - targets that were `Skipped`: they run the **old** version
    - the state of the lost target's `on.failure` dispatch: `queued` (waiting for the agent), `Succeeded`, `Failed`, or `Skipped`
 
-2. **Check the agent.** In **Pools & agents**, check its status and last heartbeat. On the host:
+2. **Check the agent.** In **Pools & agents**, or with the API, check its `status`, `enabled` and `lastHeartbeatAt`:
+
+   ```bash
+   curl -sS "https://ci.example.internal/api/agents?pool=windows-iis-prod&status=offline" \
+     -H "Authorization: Bearer $CI_API_TOKEN"
+   ```
+
+   On the host:
 
    Linux:
 
@@ -47,15 +56,18 @@ How the platform reacts to a lost agent:
 
    ```powershell
    Get-Service ci-agent
+   Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='ci-agent'} -MaxEvents 50
    Get-WinEvent -LogName System -MaxEvents 50 | Where-Object Message -match 'ci-agent|restart|shutdown'
    Test-NetConnection ci.example.internal -Port 443     # or the port of CI_PUBLIC_URL
    ```
 
+   A service that stopped with exit code 3 had its secret refused: the agent was deleted or re-registered elsewhere. It does not restart on its own; run `configure` again ([rotate-registration-token-and-agent-secret.md](rotate-registration-token-and-agent-secret.md)).
+
 3. **Act on the case that matches.**
 
-   **A. The agent is back before `timeout_at`.** `on.failure` runs on its own. Wait for it to finish, then go to step 4.
+   **A. The agent is back before the hook's `wait_until`.** `on.failure` runs on its own. Wait for it to finish, then go to step 4.
 
-   **B. The agent is back after `timeout_at`.** `on.failure` was skipped, so the target is in an unknown state. Run the rollback on the host yourself, with the same script the pipeline uses:
+   **B. The agent is back after `wait_until`, or the job has no `on.failure`.** No rollback ran, so the target is in an unknown state. Run the rollback on the host yourself, with the same script the pipeline uses:
 
    ```powershell
    & "<work>\<pipelineId>\templates\scripts\windows\iis-standard-rollback.ps1" `
@@ -67,7 +79,9 @@ How the platform reacts to a lost agent:
    **C. The host is gone or cannot be recovered.** Take it out of the target set so the environment can deploy again:
 
    ```bash
-   # find the resource id
+   # find the environment id, then the resource id
+   curl -sS https://ci.example.internal/api/environments \
+     -H "Authorization: Bearer $CI_API_TOKEN"
    curl -sS https://ci.example.internal/api/environments/7/resources \
      -H "Authorization: Bearer $CI_API_TOKEN"
    # remove it from the environment
@@ -79,7 +93,7 @@ How the platform reacts to a lost agent:
      -H "Content-Type: application/json" -d '{"enabled": false}'
    ```
 
-   Removing the resource is the reliable way to unblock deployments. How a merely disabled target is treated is still open (see [../deployment-strategies.md](../deployment-strategies.md#12-open-items)).
+   Removing the resource or disabling the agent both unblock deployments: a later deployment leaves a disabled target out with a warning ([../deployment-strategies.md](../deployment-strategies.md#removed-disabled-and-moved-targets)). If the host will never return, delete the agent instead (`DELETE /api/agents/60`): that also removes its resources and fails the queued dispatches pinned to it with `AgentLost`.
 
 4. **Bring the fleet to one version.** Choose one:
    - **Fix forward:** once the cause is fixed, queue a new run. Re-running only the failed stage is not available yet.
@@ -94,14 +108,14 @@ How the platform reacts to a lost agent:
 
 ## Verify
 
-- The agent is `online` and its last heartbeat is less than 10 s old (or the resource was removed on purpose, case C).
+- The agent is online, with status `idle` or `busy`, and its `lastHeartbeatAt` is less than 10 s old (or the resource was removed on purpose, case C).
 - The target serves the expected version (health check URL).
 - The fix-forward run or the redeploy is `Succeeded` on every target, with no `target offline` error.
 - The audit log shows any resource or agent changes you made (`environment.resource.remove`, `agent.update`).
 
 ## Rollback
 
-- **You removed a resource (case C) and the host comes back healthy.** Re-run `ci-agent configure` on it with `--environment` and `--tags`; resources are created at registration. Then enable the agent (`PATCH /api/agents/{id}` with `{"enabled": true}`). See [rotate-registration-token-and-agent-secret.md](rotate-registration-token-and-agent-secret.md) for the configure command.
+- **You removed a resource (case C) and the host comes back healthy.** Re-run `ci-agent configure` on it with the same `--name`, `--environment` and `--tags`; resources are created at registration. Re-registration never enables an agent you disabled, so then enable it (`PATCH /api/agents/{id}` with `{"enabled": true}`). See [rotate-registration-token-and-agent-secret.md](rotate-registration-token-and-agent-secret.md) for the configure command.
 - **The manual rollback script failed.** Restore the site from the newest backup zip under the backup root by hand, then escalate.
 
 ## Escalation
@@ -109,6 +123,6 @@ How the platform reacts to a lost agent:
 | Situation | Escalate to |
 |---|---|
 | The same host loses its agent repeatedly | Host owner or infrastructure team |
-| Many agents go `AgentLost` at the same time | Platform admin: likely a server, database, network or watchdog problem, not the targets. After a server outage this is a known gap (TD-01 in [../tech-debt.md](../tech-debt.md)) |
+| Many agents go `AgentLost` at the same time | Platform admin: likely a server, database, network or watchdog problem, not the targets. The watchdog waits one heartbeat timeout after its own outages, but a network partition between the agents and every server replica still marks them all offline ([TD-40](../tech-debt.md#register)) |
 | Target state unknown and users affected | Incident commander. Take the target out of the load balancer first |
 | Contacts | TBD |

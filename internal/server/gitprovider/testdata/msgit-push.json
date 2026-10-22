@@ -1,0 +1,26 @@
+{
+  "subscriptionId": "6c4f2e1a-0000-4000-8000-000000000001",
+  "notificationId": 12,
+  "id": "03c164c2-8912-4d5e-8009-3707d5f83734",
+  "eventType": "git.push",
+  "message": {"text": "Dev One pushed updates to app:main."},
+  "resource": {
+    "commits": [
+      {"commitId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "author": {"name": "Dev One", "email": "dev@example.com"}, "comment": "Fix the build"}
+    ],
+    "refUpdates": [
+      {"name": "refs/heads/main", "oldObjectId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "newObjectId": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}
+    ],
+    "repository": {
+      "id": "278d5cd2-584d-4b63-824a-2ba458937249",
+      "name": "app",
+      "project": {"id": "6ce954b1-ce1f-45d1-b94d-e6bf2464ba2c", "name": "Platform"},
+      "defaultBranch": "refs/heads/main"
+    },
+    "pushedBy": {"displayName": "Dev One", "uniqueName": "dev@example.com"},
+    "pushId": 14,
+    "date": "2026-10-22T09:15:00Z"
+  },
+  "resourceVersion": "1.0",
+  "createdDate": "2026-10-22T09:15:01Z"
+}

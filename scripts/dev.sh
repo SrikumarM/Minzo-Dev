@@ -21,12 +21,22 @@ fi
 image="${CI_DEV_IMAGE:-golang:1.27}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 
+# While scripts/testdb.sh has the test database running, join its network so the database tests
+# run, and fail rather than skip if they cannot reach it.
+db=()
+if [ "$(docker inspect -f '{{.State.Running}}' pipelines-testdb 2>/dev/null)" = true ]; then
+	db=(--network pipelines-dev
+		-e "CI_TEST_DATABASE_URL=postgres://ci:ci@pipelines-testdb:5432/ci?sslmode=disable"
+		-e CI_REQUIRE_DB=1)
+fi
+
 # Inside the container the command's stdout goes to stderr, so stdout carries only the tar
 # stream of changed files.
 tar -C "$root" --exclude=./.git --exclude=./bin -cf - . |
 	docker run --rm -i \
 		-v pipelines-gomod:/go/pkg/mod \
 		-v pipelines-gocache:/root/.cache/go-build \
+		${db[@]+"${db[@]}"} \
 		"$image" sh -c '
 			mkdir -p /src && tar -xf - -C /src && touch /tmp/.start && cd /src || exit 125
 			"$@" 1>&2

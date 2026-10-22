@@ -4,8 +4,10 @@ package compiler
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -23,10 +25,12 @@ const (
 )
 
 // fakeResolver pins every repository to a commit named after its alias and knows a fixed
-// set of pools.
+// set of pools, environments and connections.
 type fakeResolver struct {
 	pins  map[string]string
 	pools []string
+	envs  []string
+	conns map[string]string // connection name to kind
 	asked []string
 }
 
@@ -47,10 +51,24 @@ func (r *fakeResolver) PoolExists(name string) bool {
 	return false
 }
 
+func (r *fakeResolver) EnvironmentExists(name string) bool { return slices.Contains(r.envs, name) }
+
+func (r *fakeResolver) CheckConnection(name, kind string) error {
+	switch k, ok := r.conns[name]; {
+	case !ok:
+		return fmt.Errorf("connection '%s' does not exist", name)
+	case k != kind:
+		return fmt.Errorf("connection '%s' is a %s connection, not %s", name, k, kind)
+	}
+	return nil
+}
+
 func newResolver() *fakeResolver {
 	return &fakeResolver{
 		pins:  map[string]string{"templates": templatesSHA, "tpl": templatesSHA},
 		pools: []string{"linux-docker-builds", "linux-docker-prod", "windows-builds"},
+		envs:  []string{"staging", "production"},
+		conns: map[string]string{"api": "generic", "registry": "registry", "internal-registry": "registry"},
 	}
 }
 

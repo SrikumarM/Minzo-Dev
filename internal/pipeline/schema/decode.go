@@ -24,6 +24,8 @@ type Checker interface {
 	Task(t *TaskStep, l *diag.List) bool
 	// PoolExists reports whether an agent pool of that name exists.
 	PoolExists(name string) bool
+	// EnvironmentExists reports whether the pipeline's project has an environment of that name.
+	EnvironmentExists(name string) bool
 }
 
 // TaskStep is one task step, as written or as a shorthand compiles to it.
@@ -56,11 +58,15 @@ type Result struct {
 
 // Defaults the docs state and the Plan writes out.
 const (
-	DefaultCondition     = "succeeded()"
-	DefaultJobTimeout    = 60
-	DefaultCancelTimeout = 5
-	DefaultName          = "__default" // the implicit stage and job of the jobs and steps shapes
-	MaxJobsPerStage      = 256
+	DefaultCondition           = "succeeded()"
+	DefaultJobTimeout          = 60
+	DefaultCancelTimeout       = 5
+	MaxJobTimeout              = 360   // and what 0 means for a job on an agent
+	MaxServerJobTimeout        = 43200 // and what 0 means for a pool: server job (R53)
+	MaxCancelTimeout           = 60
+	MaxRetryCountOnTaskFailure = 10
+	DefaultName                = "__default" // the implicit stage and job of the jobs and steps shapes
+	MaxJobsPerStage            = 256
 )
 
 type builder struct {
@@ -308,9 +314,11 @@ func (b *builder) job(n *ytree.Node, f map[string]*ytree.Node, inherited *ytree.
 	}
 	if j.Kind == plan.KindDeployment {
 		b.deployment(j, f, poolNode)
+		b.timeouts(j, f)
 		return j
 	}
 	j.Pool = b.resolvePool(poolNode, n, j.Name)
+	b.timeouts(j, f)
 	server := j.Pool != nil && j.Pool.Server
 	if v := f["strategy"]; v != nil {
 		j.Strategy = b.matrix(v)
@@ -326,6 +334,21 @@ func (b *builder) job(n *ytree.Node, f map[string]*ytree.Node, inherited *ytree.
 		j.Steps = append([]*plan.Step{self}, j.Steps...)
 	}
 	return j
+}
+
+// timeouts checks the bounds of R53 once the job's pool is known: a pool: server job may wait
+// up to 30 days, a job on an agent up to 6 hours, and a canceled job gets at most an hour.
+func (b *builder) timeouts(j *plan.Job, f map[string]*ytree.Node) {
+	limit, what := MaxJobTimeout, "a job on an agent"
+	if j.Pool != nil && j.Pool.Server {
+		limit, what = MaxServerJobTimeout, "a pool: server job"
+	}
+	if v := f["timeoutInMinutes"]; v != nil && j.TimeoutInMinutes > limit {
+		b.errorf(v.Pos, "timeoutInMinutes must be at most %d for %s, not %d", limit, what, j.TimeoutInMinutes)
+	}
+	if v := f["cancelTimeoutInMinutes"]; v != nil && j.CancelTimeoutInMinutes > MaxCancelTimeout {
+		b.errorf(v.Pos, "cancelTimeoutInMinutes must be at most %d, not %d", MaxCancelTimeout, j.CancelTimeoutInMinutes)
+	}
 }
 
 // resolvePool decodes the pool a job uses and checks that it exists. A pool name that uses a
@@ -415,12 +438,19 @@ func (b *builder) deployment(j *plan.Job, f map[string]*ytree.Node, poolNode *yt
 		b.errorf(f["deployment"].Pos, "deployment '%s' needs 'environment'", j.Name)
 	} else {
 		j.Environment = b.environment(env)
+		// A resource selector without resourceType targets VM resources, in both forms (R44).
+		if e := j.Environment; e.ResourceType == "" && (e.ResourceName != "" || e.ResourceID != 0 || e.Tags != "") {
+			e.ResourceType = "virtualMachine"
+		}
 	}
 	vm := j.Environment != nil && j.Environment.ResourceType == "virtualMachine"
 	if !vm {
 		j.Pool = b.resolvePool(poolNode, f["deployment"], j.Name)
 	} else if poolNode != nil {
 		j.Pool = b.pool(poolNode) // targets run on their own agents; the pool is kept for reference
+	}
+	if j.Pool != nil && j.Pool.Server {
+		b.errorf(poolNode.Pos, "deployment '%s' cannot run in pool: server; its hooks run on agents", j.Name)
 	}
 	st := f["strategy"]
 	if st == nil {
@@ -447,6 +477,9 @@ func (b *builder) deployment(j *plan.Job, f map[string]*ytree.Node, poolNode *yt
 			}
 			hf := b.fields(p.Value, "strategy."+k, keys, "strategy '"+k+"'")
 			if k == "rolling" {
+				if j.Environment != nil && !vm {
+					b.l.Warnf(p.Key.Pos, "rolling without VM resources runs as one lifecycle dispatch on an agent of the deployment's pool")
+				}
 				d.MaxParallel = "1"
 				if v := hf["maxParallel"]; v != nil {
 					d.MaxParallel = b.text(v, "maxParallel")
@@ -457,14 +490,14 @@ func (b *builder) deployment(j *plan.Job, f map[string]*ytree.Node, poolNode *yt
 			}
 			for _, name := range []string{"preDeploy", "deploy", "routeTraffic", "postRouteTraffic"} {
 				if v := hf[name]; v != nil {
-					d.Hooks[name] = b.hook(v, name, poolNode)
+					d.Hooks[name] = b.hook(v, name)
 				}
 			}
 			if on := hf["on"]; on != nil {
 				of := b.fields(on, "on", onKeys, "on")
 				for _, name := range onKeys {
 					if v := of[name]; v != nil {
-						d.Hooks[hookNames[name]] = b.hook(v, "on."+name, poolNode)
+						d.Hooks[hookNames[name]] = b.hook(v, "on."+name)
 					}
 				}
 			}
@@ -484,22 +517,18 @@ func (b *builder) deployment(j *plan.Job, f map[string]*ytree.Node, poolNode *yt
 
 var maxParallelForm = regexp.MustCompile(`^([1-9][0-9]*|[1-9][0-9]?%|100%)$`)
 
-func (b *builder) hook(n *ytree.Node, name string, inherited *ytree.Node) *plan.Hook {
+// hook decodes a lifecycle or outcome hook. It has no pool of its own (R20), and a deployment
+// never runs in pool: server (R44), so its steps run on an agent.
+func (b *builder) hook(n *ytree.Node, name string) *plan.Hook {
 	f := b.fields(n, "hook", hookKeys, "hook '"+name+"'")
 	h := &plan.Hook{Steps: []*plan.Step{}}
-	if v := f["pool"]; v != nil {
-		h.Pool = b.pool(v)
-		if h.Pool != nil && !h.Pool.Server && !strings.Contains(h.Pool.Name, "$(") && !b.c.PoolExists(h.Pool.Name) {
-			b.errorf(v.Pos, "pool '%s' does not exist", h.Pool.Name)
-		}
-	}
 	steps := f["steps"]
 	if steps == nil {
 		b.errorf(n.Pos, "hook '%s' needs 'steps'", name)
 		return h
 	}
 	var optOut bool
-	h.Steps, optOut = b.steps(steps, h.Pool != nil && h.Pool.Server, name == "deploy")
+	h.Steps, optOut = b.steps(steps, false, name == "deploy")
 	h.AutoDownload = name == "deploy" && !optOut
 	return h
 }
@@ -507,6 +536,7 @@ func (b *builder) hook(n *ytree.Node, name string, inherited *ytree.Node) *plan.
 func (b *builder) environment(n *ytree.Node) *plan.Environment {
 	if n.Kind == ytree.Scalar {
 		name, resource, _ := strings.Cut(b.text(n, "environment"), ".")
+		b.checkEnvironment(n, name)
 		return &plan.Environment{Name: name, ResourceName: resource}
 	}
 	f := b.fields(n, "environment", envKeys, "environment")
@@ -515,6 +545,7 @@ func (b *builder) environment(n *ytree.Node) *plan.Environment {
 		b.errorf(n.Pos, "environment needs 'name'")
 	} else {
 		e.Name = b.text(f["name"], "environment name")
+		b.checkEnvironment(f["name"], e.Name)
 	}
 	e.ResourceName = b.textOr(f["resourceName"], "")
 	if v := f["resourceId"]; v != nil {
@@ -532,6 +563,12 @@ func (b *builder) environment(n *ytree.Node) *plan.Environment {
 	}
 	e.Tags = b.textOr(f["tags"], "")
 	return e
+}
+
+func (b *builder) checkEnvironment(at *ytree.Node, name string) {
+	if name != "" && !b.c.EnvironmentExists(name) {
+		b.errorf(at.Pos, "environment '%s' does not exist", name)
+	}
 }
 
 func hasCheckout(steps *ytree.Node) bool {
@@ -617,8 +654,12 @@ func (b *builder) step(n *ytree.Node, server bool) (s *plan.Step, downloadNone b
 		TimeoutInMinutes:        b.number(f["timeoutInMinutes"], 0),
 		RetryCountOnTaskFailure: b.number(f["retryCountOnTaskFailure"], 0),
 	}
+	if v := f["retryCountOnTaskFailure"]; v != nil && s.RetryCountOnTaskFailure > MaxRetryCountOnTaskFailure {
+		b.errorf(v.Pos, "retryCountOnTaskFailure must be at most %d, not %d", MaxRetryCountOnTaskFailure, s.RetryCountOnTaskFailure)
+	}
 	if v := f["name"]; v != nil {
 		s.Name = b.name(v, "step")
+		b.record(s, v, nil, n.Pos)
 	}
 	if v := f["env"]; v != nil {
 		s.Env = b.stringMap(v, "env")
@@ -735,6 +776,14 @@ func (b *builder) checkout(s *plan.Step, f map[string]*ytree.Node, value *ytree.
 			}
 			s.Checkout[k] = b.text(v, k)
 		}
+	}
+	// The git proxy serves only the pinned commit: no tags, no other repositories (R18).
+	if v := f["fetchTags"]; v != nil && strings.EqualFold(s.Checkout["fetchTags"], "true") {
+		b.errorf(v.Pos, "'fetchTags: true' is not supported: the git proxy sends no tags; remove it or set it to false")
+	}
+	// shortcut: submodules cannot be fetched through the proxy, pin and serve each submodule commit when teams need them (TD-54)
+	if v := f["submodules"]; v != nil && v.Kind == ytree.Scalar && !strings.EqualFold(s.Checkout["submodules"], "false") {
+		b.errorf(v.Pos, "'submodules: %s' is not supported: the git proxy serves only the pinned commit; remove it or set it to false", v.Value)
 	}
 	s.DisplayName = b.textOr(f["displayName"], "Checkout "+alias)
 	return s
@@ -909,10 +958,13 @@ func (b *builder) resources(n *ytree.Node) []plan.Pipeline {
 				b.oneOf(t, "git", "git", "github", "gitlab")
 			}
 			if t := rf["trigger"]; t != nil && rf["repository"] != nil {
-				if b.trig.Repositories == nil {
-					b.trig.Repositories = map[string]*Trigger{}
+				for _, k := range []string{"name", "endpoint", "trigger"} {
+					if v := rf[k]; v != nil {
+						b.noTemplateExpr(v, k)
+					}
 				}
-				b.trig.Repositories[rf["repository"].Value] = b.trigger(t, "trigger")
+				b.trig.Repositories = append(b.trig.Repositories, RepositoryTrigger{Alias: rf["repository"].Value,
+					Name: b.textOr(rf["name"], ""), Endpoint: b.textOr(rf["endpoint"], ""), Trigger: b.trigger(t, "trigger")})
 			}
 		}
 	}

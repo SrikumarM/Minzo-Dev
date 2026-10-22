@@ -1,6 +1,8 @@
 # ADR 0002: Git credentials only on the server; agents fetch through a job-token proxy
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: the server side (sealed connection credentials, the mirrors and the git proxy) is
+> implemented in milestone M6 (`internal/server/gitprovider`, `internal/server/gitproxy`). The
+> agent's checkout is implemented in M8 (`internal/agent/executor`).
 
 This record explains how agents get source code without holding git credentials. It is for
 anyone working on checkout, service connections or the git proxy.
@@ -21,15 +23,17 @@ anyone working on checkout, service connections or the git proxy.
 
 ## Decision
 
-- Git credentials are stored only on the server, encrypted (`service_connections.auth_enc`).
+- Git credentials are stored only on the server, encrypted (`connections.auth_enc`).
 - The server keeps bare mirrors in `CI_GIT_CACHE_DIR` and exposes them through a smart-HTTP proxy
   at `/api/agent/v1/git/{dispatchId}/{alias}.git/...`, implemented with `git http-backend` over
   `net/http/cgi`.
 - The proxy authenticates with the dispatch's **job token**. It serves `upload-pack` only (read),
   and only SHAs pinned in that run.
 - The agent runs `git init`, then
-  `git -c http.extraheader="AUTHORIZATION: bearer <jobToken>" fetch --depth=<fetchDepth> <proxyUrl> <sha>`,
-  then `git checkout --force <sha>`.
+  `git fetch --no-tags --depth=<fetchDepth> <proxyUrl> <sha>`, then
+  `git checkout --force --detach <sha>`. The header `AUTHORIZATION: bearer <jobToken>` reaches git
+  as `http.extraheader` through `GIT_CONFIG_*` environment variables, never as an argument
+  ([api/agent-protocol.md](../api/agent-protocol.md#git-smart-http-proxy)).
 - The job token is valid until `timeout_at + cancelTimeout` and is revoked when the dispatch
   completes.
 
@@ -48,19 +52,25 @@ anyone working on checkout, service connections or the git proxy.
 
 - Agents hold no git credentials. A leaked job token reads only that run's pinned SHAs and dies
   with the dispatch.
-- Agents get a real `.git` with the requested depth, tags, filters and sparse checkout.
+- Agents get a real `.git` with the requested depth and sparse checkout.
 - Checkouts are reproducible: the SHA was pinned at compile time.
-- Git host outages do not affect runs that are already compiled.
+- Git host outages do not affect runs that are already compiled, as long as the replica that
+  serves the checkout already holds the pinned commits
+  ([ADR 0014](0014-git-mirrors-proxy-and-trigger-queue.md)).
 
 **Negative**
 
 - The server is in the data path of every checkout; git traffic is its largest bandwidth
   consumer.
-- Each server replica keeps its own mirror cache; behaviour when a replica lacks a pinned SHA is
-  TBD (M6).
+- Each server replica keeps its own mirror cache; a replica that lacks a pinned SHA fetches it
+  from the host first ([ADR 0014](0014-git-mirrors-proxy-and-trigger-queue.md)).
 - The proxy must check the `want` lines of each `upload-pack` request against the allow-list,
-  because fetch-by-SHA lets a client ask for any object. Fetch-by-SHA also needs git protocol v2
-  or an `uploadpack.allow*SHA1InWant` setting on the mirror; verify in M6.
+  because fetch-by-SHA lets a client ask for any object. It requires protocol v2, answers
+  `ls-refs` with an empty list, and passes only a fixed list of fetch arguments. The mirror does
+  not set `uploadpack.allowAnySHA1InWant`: protocol v2 ignores it, so the proxy's checks are the
+  only control ([ADR 0014](0014-git-mirrors-proxy-and-trigger-queue.md)).
+- No partial clone: the proxy refuses a `filter` argument. It also drops `include-tag`, so a
+  checkout gets no tags.
 - No git LFS (`checkout.lfs` is rejected at compile time).
 - Submodules work only when they live on a configured connection (URLs are rewritten to the
   proxy).

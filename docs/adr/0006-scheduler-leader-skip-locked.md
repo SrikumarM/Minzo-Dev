@@ -1,6 +1,10 @@
 # ADR 0006: Single scheduler leader through an advisory lock; claims through SKIP LOCKED
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: the leader lock, the watchdog and the claim are implemented in milestone M5
+> (`internal/server/leader`, `internal/server/watchdog`, `internal/server/dispatcher`). The cron
+> runner is implemented in M6 (`internal/server/cronrunner`), and the scheduler and server tasks
+> in M7 (`internal/server/scheduler`, `internal/server/servertasks`; ADR 0015). Checks arrive in
+> M10.
 
 This record explains how several `ci-server` replicas share work without double scheduling or
 double claiming. It is for anyone working on the scheduler, dispatcher, watchdog or deployment
@@ -51,8 +55,9 @@ topology.
   transaction-pooling connection pooler breaks it (and `LISTEN`).
 - Every scheduler step must be idempotent, because a new leader may repeat work the old one had
   started.
-- After a long database outage, the new leader sees every heartbeat as stale; the watchdog needs
-  a grace period (TBD, M5).
+- After a long database outage, the new leader sees every heartbeat as stale. Since M5 the
+  watchdog marks no agent offline for one heartbeat timeout after any gap in its passes
+  ([ADR 0013](0013-agent-registration-claims-and-liveness.md)).
 
 ## Revisit when
 

@@ -1,0 +1,14 @@
+# The git proxy serves only the pinned commit: no tags, no partial clone, no submodules (R18).
+jobs:
+  - job: Build
+    pool: linux-docker-builds
+    steps:
+      - checkout: self
+        fetchTags: true
+        fetchFilter: tree:0
+        submodules: true
+      - checkout: self
+        submodules: recursive
+      - checkout: self
+        fetchTags: false
+        submodules: false

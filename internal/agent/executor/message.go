@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package executor
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/batikair/pipelines/internal/protocol"
+)
+
+// jobMessage is the job message of docs/api/agent-protocol.md as the executor reads it.
+type jobMessage struct {
+	protocol.JobMessage
+	Job struct {
+		Name      string `json:"name"`
+		Workspace *struct {
+			Clean string `json:"clean"`
+		} `json:"workspace"`
+	} `json:"job"`
+	Variables    map[string]string `json:"variables"`
+	ReadOnly     []string          `json:"readOnlyVariables"`
+	Secrets      map[string]string `json:"secrets"`
+	Repositories []repository      `json:"repositories"`
+	Steps        []*messageStep    `json:"steps"`
+}
+
+// repository is a repository the job may check out through the git proxy.
+type repository struct {
+	Alias string `json:"alias"`
+	URL   string `json:"url"`
+	SHA   string `json:"sha"`
+	Ref   string `json:"ref"`
+	Name  string `json:"name"`
+}
+
+// Step kinds.
+const (
+	stepCheckout = "checkout"
+	stepTask     = "task"
+)
+
+// messageStep is one step of a job message.
+type messageStep struct {
+	Seq                     int    `json:"seq"`
+	Kind                    string `json:"kind"`
+	Hook                    string `json:"hook"`
+	Name                    string `json:"name"`
+	DisplayName             string `json:"displayName"`
+	Condition               string `json:"condition"`
+	ContinueOnError         bool   `json:"continueOnError"`
+	TimeoutInMinutes        int    `json:"timeoutInMinutes"`
+	RetryCountOnTaskFailure int    `json:"retryCountOnTaskFailure"`
+	Task                    struct {
+		Name    string `json:"name"`
+		Version string `json:"version"`
+	} `json:"task"`
+	Inputs map[string]string `json:"inputs"`
+	Env    map[string]string `json:"env"`
+	Alias  string            `json:"alias"`
+	// Options holds every field of the step as sent, so checkout reads its options (path, clean,
+	// fetchDepth, …), which the server passes as strings.
+	Options map[string]any `json:"-"`
+}
+
+func (s *messageStep) UnmarshalJSON(b []byte) error {
+	type plain messageStep
+	if err := json.Unmarshal(b, (*plain)(s)); err != nil {
+		return err
+	}
+	return json.Unmarshal(b, &s.Options)
+}
+
+// decodeMessage reads a job message and checks what the executor relies on.
+func decodeMessage(raw json.RawMessage) (*jobMessage, error) {
+	var m jobMessage
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return nil, err
+	}
+	if m.DispatchID == 0 || m.JobToken == "" {
+		return nil, errors.New("it has no dispatchId or jobToken")
+	}
+	for i, s := range m.Steps {
+		switch {
+		case s == nil || s.Seq != i+1:
+			return nil, fmt.Errorf("step %d is missing or out of order", i+1)
+		case s.Kind != stepCheckout && s.Kind != stepTask:
+			return nil, fmt.Errorf("step %d has kind %q", s.Seq, s.Kind)
+		}
+	}
+	return &m, nil
+}

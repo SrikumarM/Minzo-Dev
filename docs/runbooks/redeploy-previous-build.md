@@ -37,7 +37,7 @@ Do **not** use it to deploy new code (queue a normal run), or for a run whose ar
 
    Confirm `"result": "Succeeded"`, and that `artifacts` lists the package (for example `drop`) with a `sha256`. Note the sha256.
 
-3. **Check the targets.** Open **Environments**, then the environment (for example `production`), then **Resources**. Every resource the deployment selects must be `online`. If one is offline, follow [agent-lost-during-deployment.md](agent-lost-during-deployment.md) first.
+3. **Check the targets.** Open **Environments**, then the environment (for example `production`), then **Resources**. Every resource the deployment selects must show `idle` or `busy`. If one is `offline`, follow [agent-lost-during-deployment.md](agent-lost-during-deployment.md) first.
 
 4. **Announce.** Post in the release channel or change ticket: environment, source build number, reason.
 

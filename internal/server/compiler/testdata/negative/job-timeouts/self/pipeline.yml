@@ -1,0 +1,13 @@
+jobs:
+  - job: Build
+    pool: linux-docker-builds
+    timeoutInMinutes: 361
+    steps:
+      - script: make
+  - job: Gate
+    pool: server
+    timeoutInMinutes: 43201
+    steps:
+      - task: Wait@1
+        inputs:
+          delayForMinutes: 1

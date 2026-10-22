@@ -11,34 +11,58 @@ This page lists every setting of `ci-server` and `ci-agent`: server environment 
 
 | Command | Purpose |
 |---|---|
-| `ci-server serve` | Run the server (API, webhooks, agent API, UI; scheduler when leader). |
-| `ci-server migrate` | Apply the embedded SQL migrations from `migrations/`. Whether `serve` also migrates on start is TBD (M4). |
-| `ci-server bootstrap-admin --username admin` | Create the first admin. Prints a one-time password. |
+| `ci-server serve` | Run the server (API, webhooks, agent API, git proxy, agent downloads, UI; the git poller and the trigger queue workers on every replica; watchdog, cron runner and scheduler when leader). Applies pending migrations first, then listens. Stops gracefully on `SIGINT` or `SIGTERM`: held job polls end at once with `204`, and other requests get up to 10 s to finish. |
+| `ci-server migrate` | Apply the embedded SQL migrations from `migrations/` and exit. Each file runs once, in its own transaction, under a database lock, so replicas starting together apply it once. A failed file leaves the database at the last applied migration; the command exits 1 naming the file. A database with a migration this binary does not have is refused. |
+| `ci-server bootstrap-admin --username admin [--force]` | Create the first global Admin, or re-enable that user as one, and print a one-time password on stdout. Refused while an enabled global Admin exists, unless `--force` is given to recover access. See [rbac.md](rbac.md#bootstrap-admin). |
+| `ci-server version` | Print the version. |
 | `ci-server task import <dir\|zip>` | Validate a plugin `task.yaml`, store the bundle in object storage, register the task. See [plugin-sdk.md](plugin-sdk.md). |
 
 ### Environment variables
 
 | Variable | Default | Required | Description |
 |---|---|---|---|
-| `CI_DATABASE_URL` | — | Yes | PostgreSQL connection string. Put TLS options (`sslmode`) here. |
+| `CI_DATABASE_URL` | — | Yes | PostgreSQL connection string (`postgres://` or `postgresql://`). Put TLS options (`sslmode`) here. Commands wait up to 30 s for the database at start. |
 | `CI_LISTEN` | `:8443` | No | Listen address. |
-| `CI_PUBLIC_URL` | — | Yes | External base URL, for example `https://ci.example.internal`. Used in UI links, in URLs handed to agents (git proxy), and for webhook URLs on git hosts. |
+| `CI_PUBLIC_URL` | — | Yes, for `serve` | External base URL, for example `https://ci.example.internal`: an absolute `http` or `https` URL. A trailing `/` is ignored. Used in UI links, in URLs handed to agents (git proxy), for each connection's `webhookUrl`, and as `System.ServerUri`. |
 | `CI_TLS_CERT` | empty | No* | Path to the TLS certificate (PEM). |
 | `CI_TLS_KEY` | empty | No* | Path to the TLS private key (PEM). |
-| `CI_MASTER_KEY` | — | Yes | Secrets master key: 32 random bytes, base64. Encrypts secret variables and connection auth with AES-256-GCM. |
+| `CI_MASTER_KEY` | — | Yes, for `serve` | Secrets master key: 32 random bytes in standard base64. Encrypts connection auth and webhook secrets, and from M11 secret variables, with AES-256-GCM ([security.md](security.md#1-at-rest)). No error message quotes it. |
 | `CI_S3_ENDPOINT` | empty | No | S3-compatible endpoint URL. Empty means the default service endpoint. |
 | `CI_S3_BUCKET` | — | Yes | Bucket for artifacts, plugin bundles and `PipelineCache@1` entries. |
 | `CI_S3_REGION` | — | Depends on the storage service | Bucket region. |
-| `CI_GIT_CACHE_DIR` | `/var/lib/ci/git` | No | Bare git mirrors. Per replica. Needs space for every connected repo. |
-| `CI_GIT_POLL_WORKERS` | `4` | No | Concurrent git host polls per replica, for connections with `triggerMode` `poll` or `both`. See [git-hosts.md](git-hosts.md#35-interval-and-rate-limits). |
+| `CI_GIT_CACHE_DIR` | `/var/lib/ci/git` | No | Bare git mirrors, one per repository, as `<repositoryId>.git`. Per replica; keep it across restarts. Needs space for every connected repo, and mirrors never shrink ([TD-41](tech-debt.md#register)). The server image creates the default folder owned by uid 65532, the server user. |
+| `CI_GIT_POLL_WORKERS` | `4` | No | Concurrent git host polls per replica, for connections with `triggerMode` `poll` or `both`. An integer from 1 to 64. See [git-hosts.md](git-hosts.md#35-interval-and-rate-limits). |
 | `CI_EXTERNALS_DIR` | TBD (M12) | No | Downloads served to agents: `mingit-x64.zip` (v1); `node24-linux-x64.tar.gz`, `node24-win-x64.zip` (post-v1, plugin tasks). Filled by `tools/fetch-externals.sh`. |
-| `CI_LOG_RETENTION_DAYS` | TBD (M8) | No | Days to keep `log_lines` rows. |
+| `CI_LOG_RETENTION_DAYS` | `30` | No | Days to keep a dispatch's log lines after the dispatch finished. An integer from 0 to 3650; `0` keeps them for ever. The leader deletes them once a day, and once at start. A dispatch's secret variables go at the same time, but only once its run is completed, so a run that waits at a manual stage keeps the secret outputs its later stages read. |
 | `CI_ALLOW_REMOTE_LOGIN_TASKS` | `false` | No | When `true`, the compiler accepts Gated tasks (SSH, WinRM and other remote-login tasks; `CloudFileCopy@1` with `CloudVMs`). Called `allowRemoteLoginTasks` in the task docs. Changing it is audited. |
-| `CI_HEARTBEAT_TIMEOUT` | `45s` | No | An agent with no heartbeat for this long is marked offline and its running dispatches fail with `AgentLost`. |
-| `CI_SESSION_TTL` | `12h` | No | UI session lifetime (idle timeout). |
+| `CI_HEARTBEAT_TIMEOUT` | `45s` | No | An agent with no heartbeat for this long is marked offline and its running dispatches fail with `AgentLost`. Also the length of the watchdog's grace after a gap ([agents.md](agents.md#heartbeat-long-poll-and-the-watchdog)). A Go duration of at least `15s`. |
+| `CI_AGENT_DIR` | `/usr/share/ci/agents` | No | Folder holding `ci-agent-linux-amd64` and `ci-agent-windows-amd64.exe`, served without sign-in at `/download/<name>`. The server image ships both, built with the server's version. A missing file is `404`; the server still starts. |
+| `CI_SESSION_TTL` | `12h` | No | Idle timeout of a UI session: a session unused for this long ends. A positive Go duration such as `12h` or `30m`. Sessions also end 7 days after login, whatever this value. |
+| `CI_TRUSTED_PROXIES` | empty | No | Comma-separated CIDRs or addresses of the reverse proxies in front of the server. When the TCP peer is one of them, the client address for the login rate limit is the rightmost `X-Forwarded-For` entry that is not ([rbac.md](rbac.md#login-rate-limit)). Empty means the peer is always the client. List only the proxies themselves: any host in the list can choose the address the limit counts. |
 
-\* TLS is required on every connection. Set both `CI_TLS_CERT` and `CI_TLS_KEY`, or terminate TLS
-at a reverse proxy in front of the server. See [TLS](#tls).
+\* TLS is required on every connection. Set both `CI_TLS_CERT` and `CI_TLS_KEY`, or neither and
+terminate TLS at a reverse proxy in front of the server; setting only one stops the server at
+start. See [TLS](#tls).
+
+Milestone M4 reads `CI_DATABASE_URL`, `CI_LISTEN`, `CI_TLS_CERT`, `CI_TLS_KEY`, `CI_SESSION_TTL`
+and `CI_TRUSTED_PROXIES`; M5 adds `CI_HEARTBEAT_TIMEOUT` and `CI_AGENT_DIR`; M6 adds
+`CI_GIT_CACHE_DIR`, `CI_GIT_POLL_WORKERS`, `CI_PUBLIC_URL` and `CI_MASTER_KEY`. Only `serve`
+needs `CI_PUBLIC_URL` and `CI_MASTER_KEY`: it refuses to start when either is missing or invalid,
+while `migrate` and `bootstrap-admin` run without them. The other variables are read from the
+milestone that uses them. Error messages never show the password in `CI_DATABASE_URL` or the
+value of `CI_MASTER_KEY`.
+
+At start, `serve` finds `git-http-backend` through `git --exec-path` and exits when git is
+missing. The server image ships git 2.47 on `debian:trixie-slim`.
+
+Each replica holds two database connections outside its connection pool: one `LISTEN ci_dispatch`
+connection that wakes held job polls, and one that holds or tries for the leader lock
+(`pg_try_advisory_lock(1)`). A transaction-pooling proxy in front of PostgreSQL breaks both;
+connect the server directly or use session pooling. The leader session sets
+`idle_session_timeout = '15s'` and pings every 5 s, so when the leader's host dies PostgreSQL ends
+its session and frees the lock within about 15 s, and another replica takes it within 5 s more. A
+new leader starts its watchdog in grace for one `CI_HEARTBEAT_TIMEOUT`, so after a leader change
+an agent lost at the same time shows offline that much later than the usual 60 s.
 
 **Object storage credentials** are not platform variables. The S3 client reads the standard SDK
 environment variables (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`) or an
@@ -60,6 +84,7 @@ CI_S3_REGION=us-east-1
 CI_GIT_CACHE_DIR=/var/lib/ci/git
 CI_GIT_POLL_WORKERS=4
 CI_HEARTBEAT_TIMEOUT=45s
+CI_AGENT_DIR=/usr/share/ci/agents
 CI_SESSION_TTL=12h
 ```
 
@@ -85,12 +110,28 @@ These values have no setting in v1. They are listed so operators know what to ex
 | Value | Setting |
 |---|---|
 | Agent heartbeat interval | 10 s (sent to the agent at registration as `heartbeatSeconds`) |
-| Long-poll wait | 30 s (sent as `pollWaitSeconds`) |
-| Watchdog interval | 15 s |
+| Long-poll wait | 30 s (sent as `pollWaitSeconds`); an agent may ask for 1 to 30 s |
+| Watchdog interval | 15 s, leader only |
+| Watchdog grace after a gap | One `CI_HEARTBEAT_TIMEOUT`, after its first pass or any pass more than two intervals after the last complete one |
+| Unreported claim | Requeued, or failed with `AgentLost` once started, 30 s after the claim or the start |
+| Claim candidates | The 100 oldest queued dispatches of the pool per attempt ([TD-38](tech-debt.md#register)) |
+| Leader lock | Retried every 5 s; the leader pings every 5 s (3 s deadline); its session's `idle_session_timeout` is 15 s |
+| Wake-up listener | Pings after 5 s without a notification (3 s deadline); reconnects after 1 s, doubling to 30 s |
+| Registration token expiry | Required, at most 365 days |
 | Scheduler tick | 2 s, plus `LISTEN/NOTIFY` |
 | Queued dispatch pinned to an offline agent | Fails after 5 min |
 | Webhook replay window | 10 min (delivery-id cache) |
-| Login rate limit | 5 attempts per minute per user and per IP |
+| Webhook body | At most 25 MiB; larger is `413` |
+| Git poll | Lease 2 min, deadline 90 s per poll, next poll after `pollIntervalSeconds` ± 10 %; an idle poller looks again after 1 s |
+| Trigger queue workers | 2 per replica. Lease 2 min, renewed while working; an idle worker looks again after 1 s unless woken. A failed event waits 10 s, doubling to 5 min; it gives up after 10 attempts, except a `check` |
+| Cron runner | Every 15 s, leader only; evaluates each minute (UTC, database clock) since its last pass in the term |
+| Git commands | 10 min timeout each |
+| Git proxy request body | At most 10 MiB after gzip inflation |
+| Run display name | At most 255 characters |
+| Login rate limit | Per minute: 5 for one username from one address, 5 for one address, 50 for one username from all addresses ([rbac.md](rbac.md#login-rate-limit)) |
+| Session lifetime | 7 days after login; the idle timeout is `CI_SESSION_TTL` |
+| API token lifetime | 90 days by default, at most 365, chosen per token |
+| Session and login-counter cleanup | Every 10 min. The same pass deletes webhook delivery ids older than 10 min and processed trigger events older than 30 days |
 | Template limits | 100 files, depth 100, 20 MB |
 | Job timeout | `timeoutInMinutes` default 60; 0 means the maximum, 360 |
 | Job cancel timeout | `cancelTimeoutInMinutes` default 5 |
@@ -102,40 +143,47 @@ These values have no setting in v1. They are listed so operators know what to ex
 
 | Command | Purpose |
 |---|---|
-| `ci-agent configure ...` | Register with the server and write the local config. Flags below. |
-| `ci-agent run` | Run in the foreground (containers, debugging). |
-| `ci-agent service install` | Windows: SCM service `ci-agent`, automatic (delayed) start. Linux: writes `/etc/systemd/system/ci-agent.service`. |
-| `ci-agent service uninstall` | Remove the service. |
+| `ci-agent configure ...` | Register with the server and write the local config. Flags below. Run it as root or Administrator. |
+| `ci-agent run` | Run the heartbeat and job poll in the foreground until stopped (containers, debugging). Logs to standard error. The services run this command. |
+| `ci-agent service install` | Windows: create or update the SCM service `ci-agent`: automatic (delayed) start, LocalSystem, restart after 5 s on a crash, Event Log source `ci-agent`. Linux: create the system user `ci-agent` when missing, give it the work folder and `credentials.json` (the config folder and `agent.json` stay with root), write `/etc/systemd/system/ci-agent.service` and reload systemd. Neither starts the service. See [agents.md](agents.md#linux-install). |
+| `ci-agent service uninstall` | Stop and remove the service. Nothing to remove is not an error. |
 | `ci-agent version` | Print the agent version. |
+
+Exit codes: `0` stopped or done, `1` failure, `2` usage error, `3` the server refused the agent's
+secret (run `configure` again). Neither service restarts on `3`.
 
 ### `configure` flags
 
 ```sh
 ci-agent configure --url https://ci.example --token rt_xxx --pool windows-iis-prod \
                    [--name web-01] [--work D:\ci\_work] \
-                   [--environment production --tags iis,web] [--capability key=value]
+                   [--environment production [--tags iis,web]] [--capability key=value ...]
 ```
 
 | Flag | Required | Description |
 |---|---|---|
 | `--url` | Yes | Server URL. Must be `https://` unless `--insecure-dev` is set. |
-| `--token` | Yes | Registration token (`rt_...`). Tokens are scoped to pools and environments, expire, have a use limit, and can be revoked. |
-| `--pool` | Yes | Pool to join. The token must allow it. If the token has auto-create enabled, a missing pool is created. |
-| `--name` | No | Agent name, unique within the pool. Default: TBD (M5). |
-| `--work` | No | Work folder. Default: TBD (M5). Examples use `/var/lib/ci-agent` and `D:\ci\_work`. |
-| `--environment` | No | Environment to join as a `virtualMachine` resource. The token must allow it. |
-| `--tags` | No | Comma-separated tags for the environment resource, for example `iis,web`. Deployment jobs select targets by tags. |
-| `--capability` | No | User capability as `key=value`, matched by job `demands`. Whether the flag can repeat is TBD (M5); capabilities can also be edited with `PATCH /api/agents/{id}`. |
+| `--token` | Yes | Registration token (`rt_...`). Tokens are scoped to pools and environments, expire, may have a use limit, and can be revoked. |
+| `--pool` | Yes | Pool to join. The token must allow it. If the token has `autoCreate`, a missing pool is created. |
+| `--name` | No | Agent name, unique within the pool ignoring case: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`. Default: the host name. |
+| `--work` | No | Work folder. Default: `/var/lib/ci-agent` on Linux, `C:\ProgramData\ci-agent\work` on Windows. |
+| `--environment` | No | One environment to join as a `virtualMachine` resource: a bare name, which must match exactly one of the token's environments, or `project/environment`. The token must allow it. |
+| `--tags` | No | Comma-separated tags for the environment resource, for example `iis,web`. Needs `--environment`. Deployment jobs select targets by tags. |
+| `--capability` | No | Capability as `key=value`, matched by job `demands`. Repeatable. Reported with the detected capabilities, replacing a detected one with the same name. Admins set user capabilities with `PATCH /api/agents/{id}`. |
 | `--insecure-dev` | No | Allow an `http://` server URL. Local development only. |
 
 Behaviour:
 
-- `configure` calls `POST /api/agent/v1/register` and writes `agent.json` and
-  `credentials.json` (below).
+- `configure` checks it can write the config folder, then calls `POST /api/agent/v1/register`,
+  retrying network errors and `5xx` answers up to 5 attempts, and writes `agent.json` and
+  `credentials.json` (below). A refused registration prints the server's message and exits 1.
 - Running `configure` again with the same name re-registers. The server rotates the agent secret
-  and keeps the agent id when the token allows it.
+  and keeps the agent id. See [agents.md](agents.md#re-registration-and-secret-rotation).
 - Heartbeat interval and poll wait come from the server; there are no agent flags for them.
-- On start, the agent downloads missing externals from the server: MinGit on Windows (node24 only once plugin tasks exist, post-v1).
+- From M12, on start, the agent downloads missing externals from the server: MinGit on Windows (node24 only once plugin tasks exist, post-v1).
+
+`CI_AGENT_CONFIG_DIR` overrides the config folder, for containers and tests. `ci-agent` reads no
+other `CI_` variable.
 
 Bootstrap scripts ([deploy/cloud-init.yaml](../deploy/cloud-init.yaml),
 [deploy/user-data.ps1](../deploy/user-data.ps1)) use shell variables such as `CI_URL`,
@@ -147,42 +195,47 @@ line; `ci-agent` does not read them. The cloud-init example deletes its env file
 
 | File or folder | Contents | Protection |
 |---|---|---|
-| `agent.json` | `url`, `agentId`, `pool` | Readable by the service account. |
-| `credentials.json` | Agent secret | Linux: mode `0600`, owner = the service account (`ci-agent`). Windows: ACL for `SYSTEM` and `Administrators` only. |
-| `<work>/` | Job workspaces and the task cache | Owned by the service account. |
+| `agent.json` | `url`, `agentId`, `name`, `pool`, `work`, `capabilities` (the `--capability` values), `heartbeatSeconds`, `pollWaitSeconds` | Linux: mode `0644`, owner root, so the service cannot change the work folder that `service install` reads as root. Windows: inherits the config folder's DACL. |
+| `credentials.json` | Agent secret (`cas_…`) | Linux: mode `0600` from creation, owner `ci-agent`. Windows: created with the DACL `D:P(A;;FA;;;SY)(A;;FA;;;BA)`, `SYSTEM` and `Administrators` only. |
+| `<work>/` | Job workspaces and the task cache | Linux: owned by `ci-agent`. Windows: owner Administrators, DACL `D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)`. |
 
-`agent.json` and `credentials.json` live in `/etc/ci-agent` on Linux and `C:\ProgramData\ci-agent` on Windows.
+`agent.json` and `credentials.json` live in `/etc/ci-agent` on Linux and `C:\ProgramData\ci-agent` on Windows, or in `CI_AGENT_CONFIG_DIR`. On Windows `configure` sets the same owner and DACL as the work folder on the config folder, also when it already exists.
 
 Work folder layout:
 
 ```
 <work>/
-  _tasks/<name>_<id>/<version>/   cached plugin task bundles
-  <pipelineId>/                   Pipeline.Workspace
-    s/                            sources (Build.SourcesDirectory); several checkouts go to s/<repoName>
-    a/                            staging (Build.ArtifactStagingDirectory); recreated per run
+  _temp/                          Agent.TempDirectory; emptied at each job's start and end
+  _tool/                          Agent.ToolsDirectory; kept between jobs
+  _spool/<dispatchId>.jsonl       log lines waiting for upload; removed at job end
+  _tasks/<name>_<id>/<version>/   cached plugin task bundles (post-v1)
+  <pipelineId>/                   Pipeline.Workspace; <pipelineId> is System.DefinitionId
+    s/                            sources (Build.SourcesDirectory); several checkouts go to s/<alias>
+    a/                            staging (Build.ArtifactStagingDirectory); recreated per job
     b/                            binaries (Build.BinariesDirectory)
-    TestResults/                  recreated per run
-    <artifact>/                   downloaded artifacts
+    TestResults/                  Common.TestResultsDirectory; recreated per job
+    <artifact>/                   downloaded artifacts (M9)
 ```
 
-- `workspace.clean: outputs | resources | all` on a job controls what is cleaned. See
-  [yaml-reference.md](yaml-reference.md).
+- `workspace.clean: outputs | resources | all` on a job deletes `b/`, `s/` or the whole
+  workspace before the job. See [yaml-reference.md](yaml-reference.md#jobs).
 - A `checkout` `path:` is relative to `Pipeline.Workspace`.
 - `SecureFileDownload@1` writes to the agent temp folder and deletes the file at job end.
-- Locations of the externals cache, the temp and tools folders, and the log spill folder (used
-  when the server is unreachable) are TBD (M5/M8). Their variables are listed in
+- `ci-agent run` empties `_temp` and `_spool` when it starts, because a job that was running
+  when the agent last stopped may have left files there. A locked file only gives a warning.
+- The location of the externals cache is TBD (M12). The folder variables are listed in
   [variables.md](variables.md).
 - In container jobs the agent mounts `<work>` at `/__w`, externals at `/__a/externals` (read-only)
   and tasks at `/__a/tasks` (read-only).
 
 ## TLS
 
-- **Server.** TLS is required. Either set `CI_TLS_CERT` and `CI_TLS_KEY`, or terminate TLS at a
-  reverse proxy. The session cookie is `Secure`, so the UI works only over HTTPS.
+- **Server.** TLS is required. Either set `CI_TLS_CERT` and `CI_TLS_KEY` (TLS 1.2 or later), or
+  terminate TLS at a reverse proxy and serve plain HTTP only to it. The session cookie is
+  `__Host-ci_session` and `Secure`, so browsers keep it only over HTTPS (or on `localhost`).
 - **Agent.** Refuses `http://` server URLs unless `--insecure-dev` is set. The agent is a Go
-  binary and trusts the operating system's certificate store; install a private CA there. A
-  dedicated CA-file flag is TBD (M5).
+  binary and trusts the operating system's certificate store; install a private CA there. It has
+  no CA-file flag.
 - **Reverse proxy.** Allow idle or read timeouts longer than the 30 s long-poll (60 s or more), do
   not buffer SSE responses (`/api/dispatches/{id}/logs?stream=1`), and allow large request and
   response bodies on the git proxy path (`/api/agent/v1/git/`).
@@ -196,5 +249,7 @@ Work folder layout:
 - **Git hosts, outbound.** The server needs outbound HTTPS to each git host: git for mirrors and
   polling, and the host API for pull request polling and status reporting
   ([git-hosts.md](git-hosts.md#3-polling), [git-hosts.md](git-hosts.md#5-status-reporting)).
+  Connection URLs must be `https://`. git trusts the server's operating system certificate store
+  (in the image, Debian's `ca-certificates`); there is no CA-file setting.
 
 Security background: [security.md](security.md).

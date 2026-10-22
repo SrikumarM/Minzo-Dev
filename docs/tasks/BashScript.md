@@ -1,6 +1,6 @@
 # BashScript@1
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: implemented in milestone M8.
 
 > Tier: T1. Implemented in v1.
 
@@ -13,12 +13,16 @@ bash. It also covers plain `sh` scripts, and it is the task behind the `bash` sh
 
 | Item | Value |
 |---|---|
-| Platforms | Linux. Windows with Git Bash or WSL installed. |
-| Automatic demands | `bash`. A job that uses this task only goes to agents that report the `bash` capability. |
+| Platforms | Linux. Windows with Git for Windows installed. |
+| Automatic demands | `bash`, planned: the compiler does not add it yet ([TD-56](../tech-debt.md#register)), so on a mixed pool list `bash` in the job's `pool.demands`. A job that has the demand only goes to agents that report the `bash` capability. |
 | Pool | Agent pools. Not available in `pool: server`. |
 
-On Windows, the agent reports the `bash` capability when Git Bash or WSL is present. The
-detection rules are TBD.
+On Linux the agent runs `bash` from `PATH`. On Windows it runs the `bash.exe` of Git for
+Windows: the `InstallPath` in `HKLM\SOFTWARE\GitForWindows`, then `%ProgramFiles%\Git\bin`, then
+the first `bash.exe` on `PATH` outside `System32` and `WindowsApps`. Those two start WSL, which
+does not understand Windows paths, so WSL bash is never used. The agent reports the path it found
+as the `bash` capability ([../agents.md](../agents.md#concepts)). Without one the step fails with
+`bash was not found: install Git for Windows or put bash.exe on PATH`.
 
 ## Inputs
 
@@ -29,7 +33,7 @@ Allowed values column means any value.
 |---|---|---|---|---|---|---|
 | `targetType` | — | pickList | `filePath` | `filePath`, `inline` | No | Choose between a script file and the inline `script` text. |
 | `filePath` | — | filePath | — | — | When `targetType` = `filePath` | Script file to run. Absolute, or relative to `$(System.DefaultWorkingDirectory)`. |
-| `arguments` | — | string | — | — | No. Shown when `targetType` = `filePath` | Text added to the command line after the file path. Positional and named arguments both work. |
+| `arguments` | — | string | — | — | No. Shown when `targetType` = `filePath` | Arguments after the file path. Split at white space; a pair of `'` or `"` quotes groups text with spaces into one argument and is removed. There are no escapes and no shell expansion, so Windows paths keep their backslashes. An unclosed quote fails the step. |
 | `script` | — | multiLine | `# Write your commands here\n\necho 'Hello world'` | — | When `targetType` = `inline` | Body of the inline script. |
 | `workingDirectory` | — | filePath | — | — | No | Folder the script starts in. Empty means `$(Build.SourcesDirectory)`. |
 | `failOnStderr` | — | boolean | `false` | `true`, `false` | No | Mark the step failed when anything arrives on stderr. |
@@ -46,23 +50,27 @@ them as `$(<stepName>.<name>)`.
 ## Behaviour
 
 1. The agent expands `$(var)` macros in the inputs.
-2. The agent builds the environment: non-secret variables (upper case, `.` replaced by `_`),
-   the step's `env:` map, and `BASH_ENV` when `bashEnvValue` is set. Secrets are present only
-   when mapped in `env:`.
-3. Inline mode: the agent writes `script` to a temporary file and runs
+2. The agent builds the environment: non-secret variables (upper case, other characters
+   replaced by `_`; see [../variables.md](../variables.md#environment-variable-mapping)), the
+   step's `env:` map, and `BASH_ENV` when `bashEnvValue` is set. Secrets are present only when
+   mapped in `env:`.
+3. Inline mode: the agent writes `script` to a file in `$(Agent.TempDirectory)` and runs
    `bash --noprofile --norc -eo pipefail <file>` in `workingDirectory`.
    - `noProfile: false` drops `--noprofile`. `noRc: false` drops `--norc`.
    - `-e` and `-o pipefail` stop the script at the first failing command, including a
      failing command inside a pipeline.
 4. File mode: the agent runs `<filePath> <arguments>` in `workingDirectory`. On Linux the
    file needs a shebang line and the executable bit. A file without the executable bit gets a
-   warning, and the agent runs it as `bash <filePath> <arguments>` instead.
+   warning, and the agent runs it as `bash <filePath> <arguments>` instead. On Windows the agent
+   always runs `bash <filePath> <arguments>`, without a warning. `noProfile` and `noRc` apply to
+   inline mode only.
 5. Output lines go through the `##ci` command parser, then the secret masker, then to the log.
 6. The step result:
    - Exit code `0`: Succeeded.
    - Any other exit code: Failed.
    - `failOnStderr: true` and at least one line on stderr: Failed.
    - A `##ci[task.complete result=...]` command sets the result explicitly.
+   - A signal that ends the process: Failed, with the signal's name in the issue.
 
 ### Shorthand
 

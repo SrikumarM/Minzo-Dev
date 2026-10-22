@@ -1,6 +1,6 @@
 # PowerShellScript@1
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: implemented in milestone M8.
 
 > Tier: T1. Implemented in v1.
 
@@ -38,7 +38,7 @@ Allowed values column means any value.
 | `debugPreference` | — | pickList | `default` | `default`, `stop`, `continue`, `silentlyContinue` | No | Written as `$DebugPreference`. `default` writes nothing. |
 | `progressPreference` | — | pickList | `silentlyContinue` | `default`, `stop`, `continue`, `silentlyContinue` | No | Written as `$ProgressPreference`. `default` writes nothing. |
 | `failOnStderr` | — | boolean | `false` | `true`, `false` | No | Mark the step failed when the error stream or stderr receives anything. When `false`, only the exit code decides. |
-| `showWarnings` | — | boolean | `false` | `true`, `false` | No | Report script warnings as warning issues on the run. |
+| `showWarnings` | — | boolean | `false` | `true`, `false` | No | Report script warnings as warning issues on the step. The agent turns each output line that starts with `WARNING: ` into a warning, so a script that prints such a line itself also counts, and a warning of several lines gives only its first. |
 | `ignoreLASTEXITCODE` | — | boolean | `false` | `true`, `false` | No | Skip the final `$LASTEXITCODE` check. |
 | `pwsh` | — | boolean | `false` | `true`, `false` | No | On Windows, run `pwsh` from `PATH` instead of `powershell.exe`. |
 | `workingDirectory` | — | filePath | — | — | No | Folder the script starts in. Empty means `$(Build.SourcesDirectory)`. |
@@ -53,22 +53,25 @@ the job read them as `$(<stepName>.<name>)`.
 ## Behaviour
 
 1. The agent expands `$(var)` macros in the inputs.
-2. The agent writes a wrapper file `<tmp>.ps1`:
-   - First, `$ErrorActionPreference='<errorActionPreference>'`, plus each other preference
-     that is not `default`.
-   - Then the inline script, or a call to `filePath` with `arguments`.
-   - Last, a `$LASTEXITCODE` check, unless `ignoreLASTEXITCODE: true`. When the variable
-     exists, the wrapper exits with its value, so a failing native command fails the step.
-3. The agent builds the environment: non-secret variables (upper case, `.` replaced by `_`)
-   plus the step's `env:` map. Secrets are present only when mapped in `env:`.
+2. The agent writes a wrapper file `<tmp>.ps1` in `$(Agent.TempDirectory)`, UTF-8 with a byte
+   order mark, so Windows PowerShell 5.1 does not read it in the ANSI code page:
+   - First, each preference that is not `default`, for example
+     `$ErrorActionPreference='Stop'`. The values ignore case; any other value fails the step.
+   - Then the inline script, or `. '<filePath>' <arguments>`.
+3. The agent builds the environment: non-secret variables (upper case, other characters
+   replaced by `_`; see [../variables.md](../variables.md#environment-variable-mapping)) plus
+   the step's `env:` map. Secrets are present only when mapped in `env:`.
 4. The agent runs, in `workingDirectory`:
 
    ```text
-   powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Unrestricted -Command ". '<tmp>.ps1'"
+   powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Unrestricted -Command "$ErrorActionPreference='Stop'; . '<tmp>.ps1'; if (Test-Path -LiteralPath variable:\LASTEXITCODE) { exit $LASTEXITCODE }"
    ```
 
    `pwsh` replaces `powershell.exe` when `pwsh: true` or on a non-Windows agent. With
-   `runScriptInSeparateScope: true` the command is `-Command "& '<tmp>.ps1'"`.
+   `runScriptInSeparateScope: true` the wrapper is called with `&` instead of `.`. With
+   `ignoreLASTEXITCODE: true` the `$LASTEXITCODE` check is left out. The check sits in
+   `-Command`, not in the wrapper, because an `exit N` inside a dot-sourced file reaches the
+   process as exit code 1.
 5. Output lines go through the `##ci` command parser, then the secret masker, then to the log.
    PowerShell can cut long error lines. A secret cut in the middle may then escape the masker,
    so keep secrets out of command lines that can end up in an error message.

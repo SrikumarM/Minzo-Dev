@@ -14,8 +14,17 @@ type Triggers struct {
 	Trigger      *Trigger // nil when the key is absent: every branch push starts a run
 	PR           *Trigger // nil when the key is absent
 	Schedules    []Schedule
-	Repositories map[string]*Trigger // by repository alias
+	Repositories []RepositoryTrigger // in file order
 	Pipelines    []PipelineTrigger
+}
+
+// RepositoryTrigger starts this pipeline when a repository resource changes. Name and Endpoint
+// are literals, so the server knows the repository without compiling (KTD11).
+type RepositoryTrigger struct {
+	Alias    string
+	Name     string // the repository path on its host
+	Endpoint string // the connection's name; "": the pipeline's own connection
+	Trigger  *Trigger
 }
 
 // Trigger is a push or pull request trigger. None is `trigger: none`.

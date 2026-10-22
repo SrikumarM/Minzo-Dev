@@ -14,7 +14,7 @@ var (
 	runOnceKeys    = []string{"preDeploy", "deploy", "routeTraffic", "postRouteTraffic", "on"}
 	rollingKeys    = []string{"maxParallel", "preDeploy", "deploy", "routeTraffic", "postRouteTraffic", "on"}
 	onKeys         = []string{"failure", "success"}
-	hookKeys       = []string{"steps", "pool"}
+	hookKeys       = []string{"steps"}
 	poolKeys       = []string{"name", "demands"}
 	envKeys        = []string{"name", "resourceName", "resourceId", "resourceType", "tags"}
 	workspaceKeys  = []string{"clean"}
@@ -31,18 +31,20 @@ var (
 	commonStepKeys = []string{"displayName", "name", "condition", "continueOnError", "enabled", "env", "timeoutInMinutes", "retryCountOnTaskFailure"}
 	scriptKeys     = []string{"workingDirectory", "failOnStderr"}
 	psKeys         = []string{"workingDirectory", "failOnStderr", "errorActionPreference", "ignoreLASTEXITCODE"}
-	checkoutKeys   = []string{"clean", "fetchDepth", "fetchFilter", "fetchTags", "persistCredentials", "submodules", "path", "sparseCheckoutDirectories", "sparseCheckoutPatterns", "workspaceRepo"}
+	checkoutKeys   = []string{"clean", "fetchDepth", "fetchTags", "persistCredentials", "submodules", "path", "sparseCheckoutDirectories", "sparseCheckoutPatterns", "workspaceRepo"}
 	hookNames      = map[string]string{"preDeploy": "preDeploy", "deploy": "deploy", "routeTraffic": "routeTraffic", "postRouteTraffic": "postRouteTraffic", "failure": "onFailure", "success": "onSuccess"}
 )
 
 // rejected maps "level.key" to the reason docs/yaml-reference.md gives for rejecting it.
 var rejected = map[string]string{
-	"pool.vmImage":       "there are no hosted agents; use 'pool.name'",
-	"strategy.canary":    "only runOnce and rolling exist",
-	"resources.builds":   "build resources are not supported",
-	"resources.packages": "package resources are not supported",
-	"resources.webhooks": "webhook resources are not supported",
-	"checkout.lfs":       "git LFS is not shipped",
+	"pool.vmImage":         "there are no hosted agents; use 'pool.name'",
+	"strategy.canary":      "only runOnce and rolling exist",
+	"resources.builds":     "build resources are not supported",
+	"resources.packages":   "package resources are not supported",
+	"resources.webhooks":   "webhook resources are not supported",
+	"checkout.lfs":         "git LFS is not shipped",
+	"checkout.fetchFilter": "the git proxy serves only the pinned commit, not a partial clone",
+	"hook.pool":            "all hooks of a target run on one agent; set 'pool' on the deployment",
 }
 
 // postV1 lists keys that v1 rejects as "not supported yet" (docs/roadmap.md, post-v1).
