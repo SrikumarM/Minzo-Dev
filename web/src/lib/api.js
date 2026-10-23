@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// The one fetch wrapper (KTD4). Every call sends X-Requested-With: ci and rides on the session
+// cookie. A failure throws ApiError; retry is true only for a network error or a 5xx.
+
+const handlers = { navigate() {}, passwordDue() {}, here: () => '/' };
+
+// configure sets how a 401 navigates, where the user is now, and what a password_change_required does.
+export function configure(h) {
+  Object.assign(handlers, h);
+}
+
+export class ApiError extends Error {
+  constructor(status, code, message, diagnostics = []) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.diagnostics = diagnostics;
+    this.retry = status === 0 || status >= 500;
+  }
+}
+
+// sentence turns a server message ("missing permission x") into UI copy ("Missing permission x.").
+const sentence = (m) => m.charAt(0).toUpperCase() + m.slice(1) + (/[.!?]$/.test(m) ? '' : '.');
+
+export async function api(path, { method = 'GET', body } = {}) {
+  const headers = { 'X-Requested-With': 'ci' };
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  let res;
+  try {
+    res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  } catch {
+    throw new ApiError(0, 'network', 'Could not reach the server. Check the connection, then retry.');
+  }
+  const data = res.status === 204 ? null : await res.json().catch(() => null);
+  if (res.ok) return data;
+  const e = data?.error ?? {};
+  const message = e.message ? sentence(e.message) : `The server answered HTTP ${res.status}. Retry in a moment.`;
+  const err = new ApiError(res.status, e.code ?? '', message, e.diagnostics ?? []);
+  const here = handlers.here();
+  if (res.status === 401 && path !== '/api/auth/login' && !here.startsWith('/login')) {
+    handlers.navigate('/login?next=' + encodeURIComponent(here));
+  }
+  if (res.status === 403 && err.code === 'password_change_required') handlers.passwordDue();
+  throw err;
+}

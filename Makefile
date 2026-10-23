@@ -2,6 +2,7 @@
 #
 # The targets assume Go is on PATH. On a host without Go, run them through Docker:
 #   scripts/dev.sh make test
+# `make web` runs on the host itself: it builds the web UI in Docker (scripts/web.sh).
 
 VERSION ?= dev
 LDFLAGS := -X github.com/batikair/pipelines/internal/version.Version=$(VERSION)
@@ -25,4 +26,4 @@ cross:
 	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags "$(LDFLAGS)" -o bin/ci-agent-windows-amd64.exe ./cmd/ci-agent
 
 web:
-	@echo "The web UI arrives in milestone M14."
+	scripts/web.sh build

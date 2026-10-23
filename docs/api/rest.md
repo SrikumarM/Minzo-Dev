@@ -7,8 +7,11 @@
 > records and `GET /api/dispatches/{id}/logs` in M8; `POST /api/runs/{id}/redeploy`, the run
 > `artifacts` and the real `isRedeploy` and `redeployOfRunId` values in M9; the approvals and
 > environment checks routes, the `approval` and `lock` waiting reasons and the job instance
-> `issues` in the timeline in M10; the variable group and secure file routes in M11. The other
-> routes are design specification (M12 and later).
+> `issues` in the timeline in M10; the variable group and secure file routes in M11; the run
+> `project`, `GET /api/runs`, the pipeline `lastRun` and `failing=true` filter, the parameters
+> route, the approval `canApprove` fields, `GET /api/projects/{p}/deployments/current`,
+> `GET /api/tasks` and the log stream in M14 ([ADR 0021](../adr/0021-web-ui-spa-embed-and-live-logs.md)).
+> Task import is design specification (post-v1).
 
 This is the JSON API that the web UI and automation scripts use. It lists every endpoint with its required permission and example requests and responses. The agent API is separate: see [agent-protocol.md](agent-protocol.md).
 
@@ -40,6 +43,7 @@ Field names in the response examples follow the data model. The final shapes are
 | Item | Rule |
 |---|---|
 | Base URL | `https://ci.example.internal/api` |
+| Other paths | Since M14, a `GET` outside `/api/` and `/download/` answers the web UI's page, never a JSON `404` ([../web-ui.md](../web-ui.md)) |
 | Format | JSON, UTF-8. Send `Content-Type: application/json` with a body |
 | Timestamps | RFC 3339, UTC: `2026-10-20T08:40:02Z` |
 | Auth, browser | Session cookie from `POST /api/auth/login` (`HttpOnly`, `Secure`, `SameSite=Strict`) |
@@ -241,13 +245,53 @@ Permission: `*.read`. Paginated, in id order.
   "items": [
     {"id": 12, "name": "dotnet-iis-app", "connection": "app-repos",
      "repo": "platform/dotnet-iis-app", "defaultBranch": "main", "yamlPath": "pipeline.yml",
-     "statusName": "dotnet-iis-app", "rulesError": null, "createdAt": "2026-10-20T08:40:02Z"}
+     "statusName": "dotnet-iis-app", "rulesError": null, "createdAt": "2026-10-20T08:40:02Z",
+     "lastRun": {"id": 1234, "project": "platform", "pipelineId": 12, "number": 3, "buildNumber": "20261020.3",
+                 "name": "20261020.3 Fix login redirect", "status": "completed", "result": "Succeeded",
+                 "reason": "Manual", "sourceBranch": "refs/heads/main", "sourceSha": "9f1c2e7…",
+                 "isRedeploy": false, "redeployOfRunId": null, "requestedBy": "Dev Tan",
+                 "createdAt": "2026-10-20T08:30:00Z", "cancelRequested": false,
+                 "startedAt": "2026-10-20T08:30:02Z", "finishedAt": "2026-10-20T08:36:40Z"}}
   ],
   "nextCursor": null
 }
 ```
 
 `rulesError` says why the last read of the pipeline file on the default branch failed, or what it left out: an invalid cron, or a repository trigger the server cannot use. The pipeline then keeps its previous schedules and resource triggers ([../git-hosts.md](../git-hosts.md#rules-from-the-default-branch)). It is `null` when the last read succeeded. Pipeline-settings variables are not returned.
+
+`lastRun` is the pipeline's newest run on any branch, as an item of [`GET /api/runs`](#get-apiruns), or `null` when it has none.
+
+#### Failing pipelines
+
+`?failing=true` returns only the pipelines that fail on their default branch, newest failure first, on one page: `nextCursor` is always `null`, and `limit` and `cursor` are ignored. Any other value of `failing` returns the plain list. This is the Dashboard's Failing pipelines panel ([../web-ui.md](../web-ui.md#failing-pipelines)).
+
+A run counts toward the rule when it is completed, built the default branch (a short `defaultBranch` counts in its full `refs/heads/` form), is not a redeploy, did not end `Canceled`, and was not stopped by a check: a run that ended `Failed` with a plan and no job instance `Failed` was stopped by an environment check, and does not count. A pipeline fails when its newest counted run failed. `SucceededWithIssues` passes.
+
+```json
+{
+  "items": [
+    {"id": 14, "name": "orders-api", "connection": "app-repos", "repo": "platform/orders-api",
+     "defaultBranch": "main", "yamlPath": "pipeline.yml", "statusName": "orders-api", "rulesError": null,
+     "createdAt": "2026-10-20T08:40:02Z",
+     "lastRun": {"id": 1260, "…": "…", "isRedeploy": true, "result": "Succeeded"},
+     "failedRun": {"id": 1251, "…": "…", "buildNumber": "20261021.4", "result": "Failed"},
+     "firstError": {"stage": "Deploy_dev", "job": "SetUp", "step": "Run script", "message": "exit code 1"},
+     "failureStreak": 2,
+     "failingSince": "2026-10-21T10:12:40Z"}
+  ],
+  "nextCursor": null
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `lastRun` | As in the plain list. It may be a later redeploy or a run of another branch, so the row opens `failedRun` |
+| `failedRun` | The newest counted run, which failed. A run item |
+| `firstError` | The first `error` issue of `failedRun` in plan order: stages in plan order, job instances in creation order, and within an instance each dispatch's step issues by `seq`, then the dispatch's own issues, then the instance's own. `job` and `step` are `""` when no step reported it; `stage` is `""` too for a run that did not compile, whose first `error` diagnostic it gives. `null` when the run has none |
+| `failureStreak` | How many counted runs in a row failed, back to the newest counted run that did not |
+| `failingSince` | The `finishedAt` of the oldest run in that streak |
+
+Each failing pipeline costs a few more queries ([TD-91](../tech-debt.md#register)).
 
 ### POST /api/projects/{p}/pipelines
 
@@ -308,6 +352,7 @@ Response `201 Created`:
 ```json
 {
   "id": 1234,
+  "project": "platform",
   "pipelineId": 12,
   "number": 3,
   "buildNumber": "20261020.3",
@@ -329,6 +374,39 @@ Response `201 Created`:
 
 Errors: `404 not_found` (no such pipeline in project `{p}`), `422 unprocessable` (a tag or SHA as `branch`; with `diagnostics`: a compile error, a branch the repository does not have, a missing pipeline file, an unknown parameter or a value not in `values`), `502 bad_gateway` (the fetch from the git host failed: the host is unreachable or refused the connection's token). No run is created on an error.
 
+### GET /api/projects/{p}/pipelines/{id}/parameters
+
+Permission: `runs.queue`, not `*.read`, because the answer fetches from the git host. The runtime parameters that the pipeline's root file declares at the head of `?branch=`, for the queue dialog ([../web-ui.md](../web-ui.md#queue-dialog)). The server fetches the repository, resolves the branch as queueing does, and reads the root file's `parameters` at that commit. It does not compile the pipeline, so a required parameter does not fail the answer.
+
+```http
+GET /api/projects/platform/pipelines/12/parameters?branch=main
+```
+
+```json
+{
+  "branch": "refs/heads/main",
+  "sha": "9f1c2e7…",
+  "parameters": [
+    {"name": "target", "displayName": "Target host", "type": "string", "default": null, "values": [], "required": true},
+    {"name": "workers", "displayName": "workers", "type": "number", "default": "1", "values": ["1", "2"], "required": false},
+    {"name": "dryRun", "displayName": "dryRun", "type": "boolean", "default": "true", "values": [], "required": false}
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `branch` | The full ref. `?branch=` takes `main` or `refs/heads/main`; empty or absent means the default branch |
+| `sha` | The commit the declarations were read at |
+| `parameters` | In declaration order. Always a list |
+| `displayName` | The declared `displayName`, else `name` |
+| `default` | Converted as the Plan converts values: a scalar as a string, an object or list as JSON. `null` only for a required parameter, one without a `default` |
+| `values` | The allowed values, converted the same way. Always a list |
+
+A declared default is not checked against its type here; queueing still checks it.
+
+Errors: `403 forbidden` (no `runs.queue` in `{p}`), `404 not_found` (no such pipeline in project `{p}`), `422 unprocessable`, `502 bad_gateway` (the fetch from the git host failed). A tag, a SHA or a pull request ref as `branch` gets the queue route's `422` with no `diagnostics`. A branch the repository does not have, a missing or unreadable pipeline file, or a bad declaration gets `422` with the message `pipeline parameters could not be read` and the same `diagnostics` that queueing would return.
+
 ## Runs
 
 ### Status values
@@ -344,7 +422,31 @@ The scheduler (M7) moves every run, stage, job instance and dispatch through fix
 
 Results are `Succeeded`, `SucceededWithIssues`, `Failed`, `Canceled` and `Skipped`. A stage takes the worst result of its jobs, and a run the worst result of its stages, from worst: `Canceled`, `Failed`, `SucceededWithIssues`, `Succeeded`. `Skipped` lowers nothing, and a run whose stages were all skipped is `Succeeded`. A run asked to cancel ends `Canceled`, unless an internal scheduler error fails it first. A run never ends `Skipped`.
 
-The run object in every run answer (queue, `GET`, cancel, authorize, stage start) carries `waitingReason`, left out when empty, and `cancelRequested`, `true` once a user or an auto-cancel asked the run to cancel.
+The run object in every run answer (queue, list, `GET`, cancel, authorize, stage start, redeploy) carries `project`, the name of the run's project (since M14); `waitingReason`, left out when empty; and `cancelRequested`, `true` once a user or an auto-cancel asked the run to cancel.
+
+### GET /api/runs
+
+Permission: `*.read` in project `?project=`. The project's runs, newest first. Paginated (`limit`, `cursor`).
+
+| Query | Rule |
+|---|---|
+| `project` | Required. Without it: `400 bad_request` |
+| `pipelineId` | Optional. Only that pipeline's runs. Not a whole number from 1: `400 bad_request` |
+
+```json
+{
+  "items": [
+    {"id": 1234, "project": "platform", "pipelineId": 12, "number": 3, "buildNumber": "20261020.3",
+     "name": "20261020.3 Fix login redirect", "status": "running", "result": null, "reason": "Manual",
+     "sourceBranch": "refs/heads/main", "sourceSha": "9f1c2e7…", "isRedeploy": false, "redeployOfRunId": null,
+     "requestedBy": "Dev Tan", "createdAt": "2026-10-20T08:30:00Z", "waitingReason": "approval",
+     "cancelRequested": false, "startedAt": "2026-10-20T08:30:02Z", "finishedAt": null}
+  ],
+  "nextCursor": "eyJpZCI6MTIzNH0"
+}
+```
+
+Each item is the run object plus `startedAt` and `finishedAt`, as in [`GET /api/runs/{id}`](#get-apirunsid). Items carry no stage summary, and there are no filters by branch, result, reason or requester ([TD-76](../tech-debt.md#register)). A caller with no role anywhere gets `403 forbidden`; a caller who cannot read the project gets `404 not_found`. Without `pipelineId` the query is slower on a server with many projects ([TD-89](../tech-debt.md#register)).
 
 ### GET /api/runs/{id}
 
@@ -353,6 +455,7 @@ Permission: `*.read` in the run's project. A run of a project the caller cannot 
 ```json
 {
   "id": 1234,
+  "project": "platform",
   "pipelineId": 12,
   "number": 3,
   "buildNumber": "20261020.3",
@@ -390,6 +493,7 @@ Permission: `*.read` in the run's project. A run of a project the caller cannot 
 
 | Field | Meaning |
 |---|---|
+| `project` | The name of the run's project. The web UI judges permissions on `/runs/{id}` in it |
 | `status`, `result` | A run is created `queued` with `result` `null`, or, when the pipeline could not be compiled, `completed` with `result` `Failed`, no `plan` and the reasons in `diagnostics`. The scheduler starts a queued run, unless it waits for fork authorization, and completes it with one result ([Status values](#status-values)). A queued run whose plan cannot be read, or a run that hits 10 scheduler errors in a row, completes `Failed` with a diagnostic that starts `internal scheduler error:` |
 | `waitingReason` | `fork`, `manual` or `approval` ([Status values](#status-values)). Left out when the run waits for no person; a run that waits only for a lock has none |
 | `cancelRequested` | `true` once the run was asked to cancel. Its work then stops, and the run completes `Canceled` once all of it is final |
@@ -405,7 +509,7 @@ Permission: `*.read` in the run's project. A run of a project the caller cannot 
 | `gitStatus` | The statuses this run reports to the git host (below) |
 | `artifacts` | The artifacts the run published, by name: `name`, `size` in bytes, the archive's `sha256`, `createdAt` (the commit time) and `pruned`, `true` once retention pruned it. A pruned artifact cannot be downloaded, and its run cannot be redeployed ([../artifacts-and-redeploy.md](../artifacts-and-redeploy.md#retention)). Always a list |
 
-Queue-time variables are stored with the run but never returned. Run tags do not exist, so `tags` is not returned ([TD-58](../tech-debt.md#register)). No REST route downloads an artifact yet; only agents download them.
+Queue-time variables are stored with the run but never returned. Run tags do not exist, so `tags` is not returned ([TD-58](../tech-debt.md#register)). No REST route downloads an artifact yet; only agents download them ([TD-80](../tech-debt.md#register)).
 
 `gitStatus` lists the statuses this run owns on the git host, one entry per target, and is always a list. It is empty when the connection does not report status, and for a run that does not own its commit's status: when another run owns it, the entry is on that run ([../git-hosts.md](../git-hosts.md#53-one-status-when-several-runs-share-a-commit)). Delivery goes through an outbox ([../git-hosts.md](../git-hosts.md#54-delivery-through-an-outbox)).
 
@@ -548,6 +652,7 @@ Response `201 Created` with the new run:
 ```json
 {
   "id": 1240,
+  "project": "platform",
   "pipelineId": 12,
   "number": 9,
   "buildNumber": "20261022.4",
@@ -619,22 +724,33 @@ A dispatch stores at most 1,000,000 lines; the server refuses lines past that ca
 
 ### GET /api/dispatches/{id}/logs?stream=1 (SSE)
 
-Permission: `*.read`. A Server-Sent Events stream of new lines while the dispatch runs.
+Permission: `*.read` in the project of the dispatch's run, as for the paged route. A Server-Sent Events stream of the dispatch's log: every stored line, then new lines while the dispatch runs (since M14, [ADR 0021](../adr/0021-web-ui-spa-embed-and-live-logs.md)). The route's gates run first, so a missing session is a JSON `401` and an unreadable dispatch a JSON `404` before any stream byte.
 
 ```http
-GET /api/dispatches/90211/logs?stream=1
+GET /api/dispatches/90211/logs?stream=1&after=3:40
 Accept: text/event-stream
 ```
 
-Proposed event format:
+```http
+HTTP/1.1 200 OK
+Content-Type: text/event-stream
+Cache-Control: no-store
+X-Accel-Buffering: no
+```
+
+The event format is settled:
 
 ```
+retry: 2000
+
 event: log
 id: 3:41
 data: {"stepSeq":3,"lineNo":41,"ts":"2026-10-20T08:41:09.002Z","text":"Expanding package to D:\\sites\\MyProdDotNetApp"}
 
 event: step
-data: {"seq":3,"status":"completed","result":"Succeeded"}
+data: {"seq":3,"name":"Deploy to IIS","status":"completed","result":"Succeeded"}
+
+: keepalive
 
 event: end
 data: {"status":"completed","result":"Succeeded"}
@@ -642,11 +758,23 @@ data: {"status":"completed","result":"Succeeded"}
 
 | Event | Data |
 |---|---|
-| `log` | One masked line. `id` is `<stepSeq>:<lineNo>` |
-| `step` | A timeline record changed (step started or finished) |
-| `end` | The dispatch is final. The server closes the stream |
+| `retry: 2000` | First, once: the browser waits 2 s before it reconnects on its own |
+| `log` | One masked line, the same object as an item of the paged route. `id` is `<stepSeq>:<lineNo>` |
+| `step` | A step record: `seq`, `name`, `status`, and `result`, left out while the step runs. Sent for every step on the first poll, so a reconnect gets the current states, then whenever a record changes. It has no `id`, so the last event id stays on the last line |
+| `: keepalive` | A comment after 15 s without an event, so a proxy keeps the connection open |
+| `end` | The dispatch is final; `result` is its result. Sent after every stored line. The server then closes the stream |
 
-On reconnect the browser sends `Last-Event-ID`. The server resumes after that line.
+How it runs:
+
+- **Resume.** The stream starts after `Last-Event-ID`, which a browser's `EventSource` sends on its own reconnects, else after `?after=<stepSeq>:<lineNo>`, for a new `EventSource`, which cannot set the header. The header wins. A malformed value of either is `400 bad_request`: `Last-Event-ID and after must be <stepSeq>:<lineNo>`. The resume key is the table's primary key, so any replica serves a reconnect with no repeated and no missing line.
+- **Polling.** Each stream reads the dispatch state and step records, then the lines after its position 200 at a time, once a second ([TD-86](../tech-debt.md#register)). A line can take up to about 2.2 s to arrive. A stream holds no database connection between polls.
+- **Lifetime.** The server ends a stream after 5 minutes without `end`, and at shutdown. The client reconnects with `?after=` through the normal gates, which bounds how long a revoked session can read a log.
+- **Cap.** Each replica allows 1,000 open streams, with no per-user cap ([TD-87](../tech-debt.md#register)). Above that the answer is `503 unavailable`: `this server has too many open log streams; retry in 5 s`. Retry after 5 s with `?after=`.
+- **Errors after the first byte** end the stream without a JSON body; the server logs them. Each write has a 10 s deadline.
+
+A completed dispatch also streams: every stored line, its step records and `end`. The web UI reads a completed dispatch through the paged route instead.
+
+Differences from the proposal in [../web-ui.md](../web-ui.md#16-api-additions-this-ui-needs) and earlier versions of this page: the `step` event carries `name`, `?after=` resumes a new stream, and `retry`, the keepalive, the 5-minute lifetime and the `503` cap are new.
 
 ## Approvals
 
@@ -676,12 +804,16 @@ Permission: `*.read`. The approvals inbox: the approvals of runs in the projects
       "expiresAt": "2026-10-21T08:40:02Z",
       "minApprovals": 1,
       "approvals": 0,
-      "instructions": "Check the change ticket before releasing to production."
+      "instructions": "Check the change ticket before releasing to production.",
+      "canApprove": false,
+      "cannotApproveReason": "requester"
     }
   ],
   "nextCursor": null
 }
 ```
+
+There is no `project` or `runId` filter and no `GET /api/approvals/{id}`; a client filters on the items' `project` and `runId` ([TD-81](../tech-debt.md#register)).
 
 | Field | Meaning |
 |---|---|
@@ -693,6 +825,8 @@ Permission: `*.read`. The approvals inbox: the approvals of runs in the projects
 | `minApprovals`, `approvals` | Approves needed and approves given. A manual approval needs 1 |
 | `instructions` | The check's or the step's `instructions` |
 | `notifyUsers` | A manual approval's `notifyUsers` input, shown as given. Nothing is sent. Left out for an environment approval |
+| `canApprove` | `true` when the caller may approve or reject it now: the same check as the approve call, so the two cannot disagree (since M14). A decision made after the list was read turns a `true` into the call's `409` |
+| `cannotApproveReason` | Why `canApprove` is `false`, as the first rule the call would refuse, in its order: `not_pending` (not pending, past `expiresAt`, or its run was asked to cancel), `no_permission` (an environment approval without `releases.approve` in the run's project), `not_approver` (not in the approver roles or users), `requester` (the caller requested the run and self-approval is off), `already_decided`. Left out when `canApprove` is `true` |
 
 ### POST /api/approvals/{id}/approve
 
@@ -722,7 +856,7 @@ Response `200 OK` with the approval, as in the list, and its decisions:
 }
 ```
 
-The example shows some of the fields. Errors, in the order they are checked:
+The example shows some of the fields. The answer also carries `canApprove`, always `false` for the caller who just decided, with `cannotApproveReason` `not_pending` when the decision closed the approval, else `already_decided`. Errors, in the order they are checked:
 
 | Case | Response |
 |---|---|
@@ -760,7 +894,7 @@ Permission: `*.read`, globally or in some project. A caller with a global role s
 {"items": [{"id": 7, "project": "platform", "name": "production", "resources": 12, "createdAt": "2026-10-20T08:40:02Z"}], "nextCursor": null}
 ```
 
-`resources` counts the environment's resources. A count of checks arrives with the environment badge of the web UI (M14).
+`resources` counts the environment's resources. There is no `project` filter, no count of checks and no last deployment ([TD-82](../tech-debt.md#register)); a client filters on `project`.
 
 ### POST /api/environments
 
@@ -833,6 +967,45 @@ Permission: `environments.manage` in the environment's project. Replaces the tag
 ### DELETE /api/environments/{id}/resources/{resourceId}
 
 Permission: `environments.manage` in the environment's project. Removes the resource from the environment. The agent stays in its pool, and joins again only when it re-registers with that environment. Response `204 No Content`. Audited as `environment.resource.remove`.
+
+### GET /api/projects/{p}/deployments/current
+
+Permission: `*.read` in project `{p}`. What is deployed where: per pipeline of the project and per environment, the run that is live there (since M14). The Dashboard's grid draws it ([../web-ui.md](../web-ui.md#whats-deployed-where)). Not paginated.
+
+```json
+{
+  "environments": [{"id": 1, "name": "staging"}, {"id": 2, "name": "production"}],
+  "items": [
+    {"pipelineId": 12, "pipeline": "dotnet-iis-app", "cells": {
+      "staging": {
+        "live": {"runId": 1250, "buildNumber": "20261023.5", "sourceBranch": "refs/heads/main", "sourceSha": "9f1c2e7…",
+                 "requestedBy": "Ana Lim", "startedAt": "2026-10-23T09:02:11Z", "finishedAt": "2026-10-23T09:09:40Z",
+                 "isRedeploy": true, "redeployOfBuildNumber": "20261023.3"},
+        "mixed": null},
+      "production": {
+        "live": {"runId": 1180, "buildNumber": "20261018.1", "sourceBranch": "refs/heads/main", "sourceSha": "a41d03b…",
+                 "requestedBy": "Lee Release", "startedAt": "2026-10-18T14:00:05Z", "finishedAt": "2026-10-18T14:21:30Z",
+                 "isRedeploy": false, "redeployOfBuildNumber": null},
+        "mixed": {"count": 1, "total": 3, "runId": 1249, "buildNumber": "20261023.4"}}
+    }}
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `environments` | The project's environments by id, which is creation order. A client draws its columns in this order |
+| `items` | One per pipeline of the project with a started deployment job, in pipeline id order. Its `cells` may be `{}` when nothing it deployed is live |
+| `cells` | By environment name. An environment with nothing live is left out |
+| `live` | The live run: `runId`, `buildNumber`, `sourceBranch`, `sourceSha`, `requestedBy`, `startedAt`, `finishedAt`, `isRedeploy`, and `redeployOfBuildNumber`, the source run's build number of a redeploy, else `null` |
+| `mixed` | For VM targets that run different builds: the newest other build (`runId`, `buildNumber`), `count`, the targets that run it, and `total`, every target of the snapshot. `null` otherwise |
+
+How the live run is chosen. The newest started deployment job of the pipeline to the environment, by start time, decides the kind of cell:
+
+- **VM cell:** the job has a `targets` snapshot (`resourceType: virtualMachine`). Each target of the snapshots of that job's instances in that run runs the build of its newest lifecycle dispatch of this pipeline that ended `Succeeded` or `SucceededWithIssues`. `live` is the build most targets run, the newer on a tie. A target with no such dispatch, or whose resource was deleted, counts in `total` but never wins.
+- **Pool cell:** any other job. `live` is the newest run whose started deployment jobs to the environment all ended `Succeeded` or `SucceededWithIssues`.
+
+Every query stays inside the project: environments and resources match by the project's environment rows, never by name alone. A deployment job to an environment name the project has no row for is left out. Each call reads the project's whole deployment history ([TD-88](../tech-debt.md#register)). Deploying, pending approval, waiting for the lock and the last failed attempt are not returned ([TD-83](../tech-debt.md#register)).
 
 ## Agents and pools
 
@@ -1136,11 +1309,33 @@ Permission: `*.read` to list, `secrets.manage` in the file's project to upload o
 
 ### /api/tasks
 
-Permission: `*.read` to list, `tasks.import` to write. Lists built-in and plugin tasks with name, id, versions and manifest. Plugins are imported with `ci-server task import <dir|zip>`. See [../plugin-sdk.md](../plugin-sdk.md).
+#### GET /api/tasks
+
+Permission: `*.read` in a global role (since M14). Lists the tasks the compiler accepts, in catalogue order, on one page: `nextCursor` is always `null`. Only the built-in Tier 1 tasks exist, so every item has `builtIn: true` and one version.
 
 ```json
-{"items": [{"id": "7f3c2a64-8c0e-4b8a-9d38-5b8f0d1c2e11", "name": "WebhookNotify", "versions": ["1.0.0"], "builtIn": false}], "nextCursor": null}
+{
+  "items": [
+    {"name": "PythonRun", "versions": ["1.0.0"], "builtIn": true,
+     "inputs": [
+       {"name": "scriptSource", "type": "pickList", "required": true, "default": "filePath", "options": ["filePath", "inline"]},
+       {"name": "arguments", "type": "string", "required": false, "default": "", "options": null}
+     ]}
+  ],
+  "nextCursor": null
+}
 ```
+
+| Field | Meaning |
+|---|---|
+| `name` | The task name, used as `<name>@<major>` in YAML |
+| `versions` | The versions of the task. Today one per task |
+| `builtIn` | `true` for a task that ships with the server; `false` is kept for plugin tasks (post-v1) |
+| `inputs` | The manifest's inputs in manifest order: `name`, `type`, `required`, `default` (`""` when none) and `options` (`null` when the manifest lists none). See [../tasks/README.md](../tasks/README.md) |
+
+Items have no `id`, unlike the earlier design: there is no import, so nothing needs one.
+
+Importing plugin tasks (`tasks.import`, `ci-server task import <dir|zip>`) is post-v1. See [../plugin-sdk.md](../plugin-sdk.md).
 
 ### /api/users
 
@@ -1251,13 +1446,12 @@ A delivery id seen on that connection in the last 10 minutes, on any replica, is
 ## Open items
 
 - `{p}` is the project name.
-- **TBD:** the SSE event names (proposed above) and resume behaviour.
-- **TBD:** CRUD shapes for tasks.
+- **TBD:** the task import shapes, with the plugin SDK (post-v1).
 - **TBD:** the identifier `ms-git-repos` itself (O2).
-- **TBD:** the endpoints and fields the web UI needs (A1–A13), listed in [../web-ui.md](../web-ui.md#16-api-additions-this-ui-needs).
-- **TBD:** editing a pipeline after creation, `statusName` and pipeline-settings variables included. It needs the pipeline edit endpoint (A6, proposed `PATCH /api/projects/{p}/pipelines/{id}`), which also returns `409 conflict` on a duplicate `statusName`.
+- **TBD:** editing a pipeline after creation, `statusName` and pipeline-settings variables included. It needs the pipeline edit endpoint (A6, proposed `PATCH /api/projects/{p}/pipelines/{id}`), which also returns `409 conflict` on a duplicate `statusName` ([TD-79](../tech-debt.md#register)).
+- Settled in M14: the SSE event format, resume with `Last-Event-ID` or `?after=`, the keepalive, the 5-minute lifetime and the per-replica cap ([GET /api/dispatches/{id}/logs?stream=1](#get-apidispatchesidlogsstream1-sse)); run `project`; `GET /api/runs` with `project` and `pipelineId` only; the pipeline `lastRun` and `failing=true` with `failedRun`; the parameters route, which reads declarations without a compile; `canApprove` and `cannotApproveReason` on approval items and decision answers; `GET /api/projects/{p}/deployments/current` with the live run and the mixed line; `GET /api/tasks` without `id`. The web UI's other additions are deferred with tech-debt ids ([../web-ui.md](../web-ui.md#16-api-additions-this-ui-needs)): runs list filters and the stage summary (TD-76), `sourceMessage` (TD-77), `waitedSeconds` (TD-78), pipeline edit (TD-79), artifact download (TD-80), approval filters and `GET /api/approvals/{id}` (TD-81), the environment deployments route and list fields (TD-82), the other deployed-where lines (TD-83), a single-pipeline `GET` (TD-84).
 - Settled in M11: the variable group and secure file routes. A group or file belongs to one project and needs no pipeline linking ([TD-64](../tech-debt.md#register)).
 - Settled in M6: the connection routes and `auth` per kind, `pollState` as a summary over the connection's repositories, the webhook headers, delivery ids and answers (`202` for a repeated delivery), `branch` as `main` or `refs/heads/main`, and `statusName` as 1 to 100 characters of any kind (the hosts limit the check name: [../git-hosts.md](../git-hosts.md#6-status-states-and-apis-per-host)).
 - Settled in M7: the status values of runs, stages, job instances and dispatches ([Status values](#status-values)); the timeline shape, with step records left to M8; `gitStatus.state` as one platform-wide set that each host maps to its own names; `gitStatus` listing only the statuses the run owns, so a run that does not own its commit's status shows none; the shape of `statusState`; the cancel, authorize and stage start routes and their `409` cases.
 - Settled in M8: the step records in the timeline; the logs route's query parameters, only `limit` and `cursor`, with no filter by step or start line.
-- Settled in M10: the checks routes take only the numeric environment id; the approval answer with `kind`, `project` and the `canceled` status; the `approval` and `lock` waiting reasons; job instance `issues` in the timeline. `GET /api/approvals/{id}`, the inbox's `project` and `runId` filters, and `canApprove` wait for the web UI (M14).
+- Settled in M10: the checks routes take only the numeric environment id; the approval answer with `kind`, `project` and the `canceled` status; the `approval` and `lock` waiting reasons; job instance `issues` in the timeline. `GET /api/approvals/{id}`, the inbox's `project` and `runId` filters, and `canApprove` waited for the web UI (M14), which added `canApprove` only.

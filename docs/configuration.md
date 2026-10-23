@@ -17,6 +17,26 @@ This page lists every setting of `ci-server` and `ci-agent`: server environment 
 | `ci-server version` | Print the version. |
 | `ci-server task import <dir\|zip>` | Validate a plugin `task.yaml`, store the bundle in object storage, register the task. See [plugin-sdk.md](plugin-sdk.md). |
 
+### Upgrading to M14 (migration 0010)
+
+Migration `0010_web.sql` adds the column `run_jobs.environment`, fills it for every existing
+deployment job from its run's plan, and adds three indexes: `runs_pipeline_id_idx`,
+`run_jobs_environment_idx` and `dispatches_lifecycle_succeeded_idx`. The web UI's pipeline list
+and What's deployed where read them.
+
+1. Stop every old replica before you start a new one. An old replica that leads the scheduler
+   still creates deployment jobs without `environment`; such a job is missing from What's
+   deployed where until that pipeline deploys again.
+2. Expect a pause. The migration runs in one transaction, so the column, the backfill and the
+   index builds lock `run_jobs`, `runs` and `dispatches` until it commits. The pause grows with
+   the size of those tables. Each statement waits at most 10 s for a lock (`lock_timeout`); when
+   it times out, the migration fails, the server exits, and the next start tries again.
+3. To roll back, stop the new replicas, then in one transaction run
+   `DROP INDEX runs_pipeline_id_idx, run_jobs_environment_idx, dispatches_lifecycle_succeeded_idx;`,
+   `ALTER TABLE run_jobs DROP COLUMN environment;` and
+   `DELETE FROM schema_migrations WHERE version = 10;`. An older server refuses a database that
+   still holds row 10.
+
 ### Environment variables
 
 | Variable | Default | Required | Description |
@@ -145,6 +165,8 @@ These values have no setting in v1. They are listed so operators know what to ex
 | Artifact caps | 100 uploads per dispatch, 1,000 artifacts per run, `properties` at most 16 KiB, one archive at most 5 GiB ([TD-15](tech-debt.md#register)); a download stops past 64 GiB expanded or 1,000,000 entries |
 | Cache entries | `PipelineCache@1`: one entry at most 5 GiB, a key at most 1,024 bytes. The artifact retention pass deletes entries saved more than 7 days ago and queues their objects for deletion ([TD-73](tech-debt.md#register)) |
 | `pool: server` HTTP requests | `HttpRequest@1` requests leave from 16 workers on the leader. An attempt with no result 30 s after its `timeoutSeconds` is sent again |
+| Live log streams | Each polls the database once a second; `: keepalive` after 15 s without an event; ends after 5 minutes; at most 1,000 open per replica, then `503` ([TD-87](tech-debt.md#register)) |
+| Web UI refresh | Lists and the Dashboard every 15 s; the run page every 5 s until the run is final; nothing while the tab is hidden |
 
 ## Agent
 
@@ -247,7 +269,10 @@ Work folder layout:
   no CA-file flag.
 - **Reverse proxy.** Allow idle or read timeouts longer than the 30 s long-poll (60 s or more), do
   not buffer SSE responses (`/api/dispatches/{id}/logs?stream=1`), and allow large request and
-  response bodies on the git proxy path (`/api/agent/v1/git/`).
+  response bodies on the git proxy path (`/api/agent/v1/git/`). A log stream sends
+  `X-Accel-Buffering: no`, which nginx honours, and a `: keepalive` comment after 15 s without
+  an event, so a read timeout of 60 s holds it open. The server ends each stream after 5 minutes
+  and the browser resumes after the last line, so a proxy that cuts a stream sooner loses no line.
 - **Database.** Set `sslmode` in `CI_DATABASE_URL`.
 - **Object storage.** Use `https://` for `CI_S3_ENDPOINT` and `CI_S3_PUBLIC_ENDPOINT`. Agents
   connect to `CI_S3_PUBLIC_ENDPOINT` directly with presigned URLs, so it must be reachable from

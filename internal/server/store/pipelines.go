@@ -33,10 +33,11 @@ const pipelineCols = `p.id, pj.name, p.name, c.id, c.name, r.id, r.path, p.defau
 	FROM pipelines p JOIN projects pj ON pj.id = p.project_id JOIN repositories r ON r.id = p.repository_id
 	JOIN connections c ON c.id = r.connection_id LEFT JOIN pipeline_rules pr ON pr.pipeline_id = p.id`
 
-func scanPipeline(row pgx.Row) (Pipeline, error) {
+// scanPipeline scans a row of pipelineCols, after the columns extra scans into.
+func scanPipeline(row pgx.Row, extra ...any) (Pipeline, error) {
 	var p Pipeline
-	err := row.Scan(&p.ID, &p.Project, &p.Name, &p.ConnectionID, &p.Connection, &p.RepositoryID, &p.Repo,
-		&p.DefaultBranch, &p.YAMLPath, &p.StatusName, &p.Variables, &p.RulesError, &p.CreatedAt)
+	err := row.Scan(append(extra, &p.ID, &p.Project, &p.Name, &p.ConnectionID, &p.Connection, &p.RepositoryID, &p.Repo,
+		&p.DefaultBranch, &p.YAMLPath, &p.StatusName, &p.Variables, &p.RulesError, &p.CreatedAt)...)
 	return p, err
 }
 
@@ -125,6 +126,62 @@ func LockPipeline(ctx context.Context, tx pgx.Tx, id int64) (Pipeline, error) {
 func ListPipelines(ctx context.Context, db DB, project string, after int64, limit int) ([]Pipeline, error) {
 	return scanPipelines(db.Query(ctx, "SELECT "+pipelineCols+" WHERE pj.name = $1 AND p.id > $2 ORDER BY p.id LIMIT $3",
 		project, after, limit))
+}
+
+// LastRuns returns the newest run of each pipeline of ids by pipeline id; a pipeline with no run
+// has no entry.
+func LastRuns(ctx context.Context, db DB, ids []int64) (map[int64]Run, error) {
+	rows, err := db.Query(ctx, `SELECT lr.* FROM unnest($1::bigint[]) q(id) CROSS JOIN LATERAL (SELECT `+runListCols+`
+		WHERE r.pipeline_id = q.id ORDER BY r.id DESC LIMIT 1) lr`, ids)
+	if err != nil {
+		return nil, err
+	}
+	rs, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Run, error) { return scanRun(row) })
+	out := make(map[int64]Run, len(rs))
+	for _, r := range rs {
+		out[r.PipelineID] = r
+	}
+	return out, err
+}
+
+// Failing is a pipeline whose newest counted run failed.
+type Failing struct {
+	Pipeline Pipeline
+	RunID    int64     // its newest failed run
+	Streak   int       // counted failures since its newest counted run that did not fail
+	Since    time.Time // when the oldest of those failures finished
+}
+
+// FailingPipelines returns the failing pipelines of project, newest failure first (KTD11). A
+// counted run is completed, built the default branch, is not a redeploy, did not end Canceled, and
+// was not stopped by a check: Failed with a plan and no job instance Failed.
+func FailingPipelines(ctx context.Context, db DB, project string) ([]Failing, error) {
+	rows, err := db.Query(ctx, `WITH counted AS (
+			SELECT r.pipeline_id, r.id, r.result = 'Failed' AS failed, r.finished_at FROM runs r
+			JOIN pipelines p ON p.id = r.pipeline_id JOIN projects pj ON pj.id = p.project_id
+			WHERE pj.name = $1 AND r.status = 'completed' AND r.redeploy_of_run_id IS NULL AND r.result <> 'Canceled'
+				AND r.source_branch = CASE WHEN p.default_branch LIKE 'refs/%' THEN p.default_branch
+					ELSE 'refs/heads/' || p.default_branch END
+				AND NOT (r.result = 'Failed' AND r.plan IS NOT NULL
+					AND NOT EXISTS (SELECT FROM run_jobs j WHERE j.run_id = r.id AND j.result = 'Failed'))
+		), ok AS (
+			SELECT pipeline_id, max(id) AS id FROM counted WHERE NOT failed GROUP BY pipeline_id
+		), streak AS (
+			SELECT c.pipeline_id, max(c.id) AS run_id, count(*) AS n, min(c.finished_at) AS since FROM counted c
+			LEFT JOIN ok ON ok.pipeline_id = c.pipeline_id
+			WHERE c.failed AND c.id > coalesce(ok.id, 0)
+			GROUP BY c.pipeline_id
+		)
+		SELECT s.run_id, s.n, s.since, `+pipelineCols+` JOIN streak s ON s.pipeline_id = p.id ORDER BY s.run_id DESC`, project)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Failing, error) {
+		var f Failing
+		var err error
+		f.Pipeline, err = scanPipeline(row, &f.RunID, &f.Streak, &f.Since)
+		return f, err
+	})
 }
 
 // PipelinesForRepository returns, in id order, the pipelines a change of repository repo concerns:

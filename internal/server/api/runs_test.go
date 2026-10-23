@@ -44,7 +44,7 @@ func TestQueueRun(t *testing.T) {
 
 	got := e.call("POST", queue, map[string]any{"branch": "main", "variables": map[string]string{"verbose": "true"}}).want(http.StatusCreated).json()
 	if got["reason"] != "Manual" || got["sourceBranch"] != "refs/heads/main" || got["sourceSha"] != head || got["status"] != "queued" ||
-		got["number"] != float64(1) || got["requestedBy"] != "admin" || got["isRedeploy"] != false {
+		got["number"] != float64(1) || got["requestedBy"] != "admin" || got["isRedeploy"] != false || got["project"] != "platform" {
 		t.Fatalf("run %v", got)
 	}
 	if a := e.audits("run.queue"); len(a) != 1 || a[0].TargetID != itoa(int64(got["id"].(float64))) {
@@ -109,7 +109,7 @@ func TestGetRun(t *testing.T) {
 	got := e.call("GET", "/api/runs/"+id, nil).want(http.StatusOK).json()
 	self, _ := got["resources"].(map[string]any)["self"].(map[string]any)
 	if self["sha"] != head || got["parameters"].(map[string]any)["maxParallel"] != "1" || got["plan"] == nil ||
-		got["result"] != nil || got["buildNumber"] == "" {
+		got["result"] != nil || got["buildNumber"] == "" || got["project"] != "platform" {
 		t.Fatalf("run %v", got)
 	}
 	if _, ok := got["variables"]; ok {
@@ -127,6 +127,79 @@ func TestGetRun(t *testing.T) {
 		t.Fatalf("code %q", got.code())
 	}
 	e.call("GET", "/api/runs/999999", nil).want(http.StatusNotFound)
+}
+
+// TestListRuns covers R35 and KTD10: a project's runs newest first, paged, narrowed to a
+// pipeline, to readers of the project only.
+func TestListRuns(t *testing.T) {
+	e, _, _ := queueEnv(t)
+	var app int64
+	e.pool.QueryRow(ctx, "SELECT id FROM pipelines WHERE name = 'app'").Scan(&app)
+	store.CreateProject(ctx, e.pool, "payments")
+	e.connection("repos", "generic-git", map[string]any{"project": "payments"})
+	pay := int64(e.call("POST", "/api/projects/payments/pipelines", map[string]any{"name": "app", "connection": "repos",
+		"repo": "team/app", "defaultBranch": "main", "yamlPath": "pipeline.yml"}).want(http.StatusCreated).json()["id"].(float64))
+	older := createRun(t, e.pool, app, nil, false)
+	other := createRun(t, e.pool, pay, nil, false)
+	newer := createRun(t, e.pool, app, nil, true)
+
+	type page struct {
+		Items      []map[string]any
+		NextCursor *string
+	}
+	list := func(bearer, query string, status int) page {
+		t.Helper()
+		got := e.do(req{method: "GET", path: "/api/runs" + query, bearer: bearer}).want(status)
+		var p page
+		if status == http.StatusOK {
+			if err := json.Unmarshal(got.Body.Bytes(), &p); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return p
+	}
+	ids := func(p page) []float64 {
+		out := []float64{}
+		for _, it := range p.Items {
+			out = append(out, it["id"].(float64))
+		}
+		return out
+	}
+
+	p1 := list(e.admin, "?project=platform&limit=1", http.StatusOK)
+	if len(p1.Items) != 1 || p1.NextCursor == nil {
+		t.Fatalf("first page %+v", p1)
+	}
+	if it := p1.Items[0]; it["id"] != float64(newer.ID) || it["project"] != "platform" || it["pipelineId"] != float64(app) ||
+		it["startedAt"] == nil || it["finishedAt"] != nil {
+		t.Fatalf("newest run %v", it)
+	}
+	if _, ok := p1.Items[0]["finishedAt"]; !ok {
+		t.Fatalf("no finishedAt in %v", p1.Items[0])
+	}
+	p2 := list(e.admin, "?project=platform&limit=1&cursor="+*p1.NextCursor, http.StatusOK)
+	if got := ids(p2); !reflect.DeepEqual(got, []float64{float64(older.ID)}) || p2.NextCursor == nil {
+		t.Fatalf("second page %v, cursor %v", got, p2.NextCursor)
+	}
+	if p3 := list(e.admin, "?project=platform&limit=1&cursor="+*p2.NextCursor, http.StatusOK); len(p3.Items) != 0 || p3.NextCursor != nil {
+		t.Fatalf("third page %+v", p3)
+	}
+	if got := ids(list(e.admin, "?project=payments&pipelineId="+itoa(pay), http.StatusOK)); !reflect.DeepEqual(got, []float64{float64(other.ID)}) {
+		t.Fatalf("payments runs %v", got)
+	}
+	// A pipeline of another project narrows to nothing.
+	if got := ids(list(e.admin, "?project=platform&pipelineId="+itoa(pay), http.StatusOK)); len(got) != 0 {
+		t.Fatalf("platform runs of a payments pipeline %v", got)
+	}
+	list(e.admin, "", http.StatusBadRequest)
+
+	viewer := e.token(e.user("viewer.platform", store.Assignment{Role: "viewer", Project: "platform"}))
+	if got := ids(list(viewer, "?project=platform", http.StatusOK)); !reflect.DeepEqual(got, []float64{float64(newer.ID), float64(older.ID)}) {
+		t.Fatalf("viewer's runs %v", got)
+	}
+	list(viewer, "?project=payments", http.StatusNotFound)
+	stranger := e.token(e.user("stranger", store.Assignment{Role: "admin", Project: "other"}))
+	list(stranger, "?project=platform", http.StatusNotFound)
 }
 
 // forkPR is the pullRequest field of a run from a fork.
@@ -197,7 +270,7 @@ func TestCancelRun(t *testing.T) {
 	cancel := "/api/runs/" + itoa(r.ID) + "/cancel"
 
 	got := e.call("POST", cancel, nil).want(http.StatusAccepted).json()
-	if got["id"] != float64(r.ID) || got["status"] != "running" || got["cancelRequested"] != true {
+	if got["id"] != float64(r.ID) || got["status"] != "running" || got["cancelRequested"] != true || got["project"] != "platform" {
 		t.Fatalf("run %v", got)
 	}
 	first, err := store.RunByID(ctx, e.pool, r.ID)
@@ -417,7 +490,7 @@ func TestRedeployRoute(t *testing.T) {
 	e.pool.QueryRow(ctx, "SELECT id FROM pipelines WHERE name = 'app'").Scan(&p)
 	src := redeploySource(t, e.pool, p)
 	got := e.call("POST", fmt.Sprintf("/api/runs/%d/redeploy", src), nil).want(http.StatusCreated).json()
-	if got["isRedeploy"] != true || got["redeployOfRunId"] != float64(src) || got["reason"] != "Redeploy" {
+	if got["isRedeploy"] != true || got["redeployOfRunId"] != float64(src) || got["reason"] != "Redeploy" || got["project"] != "platform" {
 		t.Fatalf("redeploy %v", got)
 	}
 	detail := e.call("GET", fmt.Sprintf("/api/runs/%v", got["id"]), nil).want(http.StatusOK).json()

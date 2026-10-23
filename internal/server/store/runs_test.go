@@ -190,6 +190,57 @@ func TestRunQueries(t *testing.T) {
 	}
 }
 
+// TestListRuns covers KTD10: a project's runs newest first, narrowed to a pipeline, paged by id.
+func TestListRuns(t *testing.T) {
+	pool := storetest.New(t)
+	app := runPipeline(t, pool)
+	lib := mustPipeline(t, pool, store.NewPipeline{Project: "platform", Name: "lib",
+		RepositoryID: mustRepository(t, pool, app.ConnectionID, "platform/lib").ID})
+	c := mustConnection(t, pool, "payments", "repos", "github", "https://git.example", "webhook")
+	pay := mustPipeline(t, pool, store.NewPipeline{Project: "payments", Name: "app",
+		RepositoryID: mustRepository(t, pool, c.ID, "payments/app").ID})
+	var ids []int64
+	for _, p := range []int64{app.ID, lib.ID, pay.ID, app.ID} {
+		r, err := createRun(t, pool, store.NewRun{PipelineID: p, Reason: "Manual", SourceBranch: "refs/heads/main", SourceSHA: "a"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, r.ID)
+	}
+	list := func(project string, pipeline, before int64, limit int) []int64 {
+		t.Helper()
+		rs, err := store.ListRuns(ctx, pool, project, pipeline, before, limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []int64
+		for _, r := range rs {
+			if r.Project != project {
+				t.Fatalf("run %d of project %s in a list of %s", r.ID, r.Project, project)
+			}
+			got = append(got, r.ID)
+		}
+		return got
+	}
+	for _, c := range []struct {
+		project          string
+		pipeline, before int64
+		limit            int
+		want             []int64
+	}{
+		{"platform", 0, 0, 10, []int64{ids[3], ids[1], ids[0]}},
+		{"platform", 0, 0, 2, []int64{ids[3], ids[1]}},
+		{"platform", 0, ids[1], 2, []int64{ids[0]}},
+		{"platform", app.ID, 0, 10, []int64{ids[3], ids[0]}},
+		{"platform", pay.ID, 0, 10, nil},
+		{"payments", 0, 0, 10, []int64{ids[2]}},
+	} {
+		if got := list(c.project, c.pipeline, c.before, c.limit); !slices.Equal(got, c.want) {
+			t.Errorf("ListRuns(%s, %d, %d, %d) = %v, want %v", c.project, c.pipeline, c.before, c.limit, got, c.want)
+		}
+	}
+}
+
 // TestManualWaitCountsAsFinished covers KTD14 and AS1: a CI run held open only by a manual stage
 // neither holds back a batched push nor the next batched schedule run.
 func TestManualWaitCountsAsFinished(t *testing.T) {

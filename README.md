@@ -67,7 +67,8 @@ platform implements that language independently under its own vendor-neutral nam
 
 ## 5-minute quick start (target UX)
 
-> **This is the intended flow once the UI screens (M14) are implemented.** Today, after M11, the
+> **This is the intended flow; M15 checks it end to end.** Since M14 the web UI serves every
+> screen it uses, and the API covers the same flow: the
 > server, `bootstrap-admin`, registration tokens (through the API) and agent registration work.
 > Connections and pipelines can be created through the API, and webhooks, polling, schedules,
 > pipeline triggers and the manual queue create runs with pinned commits
@@ -80,8 +81,8 @@ platform implements that language independently under its own vendor-neutral nam
 > `POST /api/runs/{id}/redeploy` deploys an older run's artifacts again. Variable groups and
 > secure files live in each project's library (`/api/variable-groups`, `/api/secure-files`); a
 > job gets its secrets when its agent claims it, downloads secure files with
-> `SecureFileDownload@1`, and the server masks every log line again before it stores it. The
-> other tasks (M12) and the UI screens (M14) do not exist yet.
+> `SecureFileDownload@1`, and the server masks every log line again before it stores it. M12
+> added the other Tier 1 tasks, and M14 the web UI.
 
 **1. Start the server stack** (PostgreSQL, S3-compatible storage, `ci-server`):
 
@@ -156,7 +157,7 @@ Next steps: a production deployment with a rolling strategy and an approval gate
 
 ## Repository layout
 
-The target layout. Milestones M1 to M9 are built: the Go module, `cmd/`, `internal/version/`, `internal/lint/`, `internal/pipeline/`, `internal/protocol/`, `internal/agent/` (registration, heartbeat, job poll, service install, and `executor`, which holds the masker and the `##ci` parser), `internal/server/` (`api`, `auth`, `cli`, `compiler`, `config`, `cronrunner`, `dispatcher`, `gitprovider`, `gitproxy`, `leader`, `objects`, `rbac`, `retention`, `runs`, `scheduler`, `secrets`, `servertasks`, `store`, `tasks`, `watchdog`), `migrations/`, `scripts/`, `docs/`, `examples/` and `deploy/` exist. The rest arrives milestone by milestone ([docs/roadmap.md](docs/roadmap.md)).
+The target layout. Milestones M1 to M9 are built: the Go module, `cmd/`, `internal/version/`, `internal/lint/`, `internal/pipeline/`, `internal/protocol/`, `internal/agent/` (registration, heartbeat, job poll, service install, and `executor`, which holds the masker and the `##ci` parser), `internal/server/` (`api`, `auth`, `cli`, `compiler`, `config`, `cronrunner`, `dispatcher`, `gitprovider`, `gitproxy`, `leader`, `objects`, `rbac`, `retention`, `runs`, `scheduler`, `secrets`, `servertasks`, `store`, `tasks`, `watchdog`), `migrations/`, `scripts/`, `docs/`, `examples/`, `deploy/` and, since M14, `web/` exist. The rest arrives milestone by milestone ([docs/roadmap.md](docs/roadmap.md)).
 
 ```
 LICENSE  NOTICE  README.md  Makefile  go.mod
@@ -174,7 +175,7 @@ internal/agent/       config, register, heartbeat, poll, capabilities, workspace
 sdk/node/             task SDK for Node plugins
 sdk/powershell/       task SDK for PowerShell plugins
 migrations/           SQL migrations (0001_init.sql ...)
-web/                  React + Vite + TypeScript SPA, embedded in ci-server
+web/                  React SPA (JavaScript and JSX, built with esbuild), embedded in ci-server
 tools/migrate/        ci-migrate (separate Go module)
 deploy/               docker-compose.yml, cloud-init.yaml, user-data.ps1, ci-agent.service,
                       install-agent.sh, install-agent.ps1
@@ -212,7 +213,24 @@ While it runs, `scripts/dev.sh` connects the toolchain container to it and makes
 database a test failure. Without it, the database tests are skipped with a message.
 
 The server image builds from the repository root with
-`docker build -f deploy/server.Dockerfile .`.
+`docker build -f deploy/server.Dockerfile .`. It builds the web UI in a Node stage first, so the
+image always carries it.
+
+The web UI's JavaScript steps run in pinned Docker images through `scripts/web.sh`, so Node is
+never needed on the host and `node_modules` never exists in the working tree:
+
+```sh
+make web                                # same as scripts/web.sh build
+scripts/web.sh lock                     # regenerate web/package-lock.json from web/package.json
+scripts/web.sh build                    # install from the lockfile, run the self-checks, build web/dist
+scripts/web.sh e2e                      # the browser tests, against the test database and store
+scripts/web.sh e2e flows/smoke.spec.js  # one spec
+```
+
+`make web` runs on the host and needs only Docker. Rebuild the server afterwards to embed the
+bundle. A plain Go build needs no Node step: without a built bundle, the server serves a
+placeholder page that names `make web`. Browser test reports, traces and screenshots land in
+`bin/web-e2e/`.
 
 ## Documentation
 

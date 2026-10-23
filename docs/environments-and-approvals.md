@@ -1,6 +1,6 @@
 # Environments and approvals
 
-> Status: environments and their VM resources are implemented in milestone M5, and deployments select their targets from them since M7. Checks, approvals and locks are implemented in milestone M10 ([ADR 0018](adr/0018-environment-checks-approvals-and-locks.md)). The SPA inbox and checks editor (sections 4 and 7) arrive with the web UI in M14; until then use the API.
+> Status: environments and their VM resources are implemented in milestone M5, and deployments select their targets from them since M7. Checks, approvals and locks are implemented in milestone M10 ([ADR 0018](adr/0018-environment-checks-approvals-and-locks.md)). The web UI's Approvals inbox and checks editor (sections 4 and 7) ship in M14 ([web-ui.md](web-ui.md)).
 
 Environments are server-side deployment targets. Each one holds VM resources (agents with tags) and an ordered list of checks. This document covers resources, the four check kinds, the "Pending Approval" gate and the "Approve & Release" flow.
 
@@ -44,7 +44,7 @@ curl -sS https://ci.example.internal/api/environments \
 {"id": 7, "project": "platform", "name": "production", "resources": 0, "createdAt": "2026-10-20T08:40:02Z"}
 ```
 
-The environment name follows the project name rule: 1 to 64 characters from `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit. A count of checks in this answer arrives with the environment badge of the web UI (M14).
+The environment name follows the project name rule: 1 to 64 characters from `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit. This answer carries no count of checks (TD-82).
 
 ## 2. VM resources
 
@@ -317,7 +317,7 @@ When the scheduler reaches an `approval` check:
 1. It inserts an `approvals` row: run, stage, environment, a snapshot of the check's config, `status = pending`, `expires_at`. The requester is read from the run when someone decides.
 2. It sets the stage status to `waiting` with `waitingReason: approval`. The UI shows "Pending Approval". While nothing else of the run is queued or running, the run's `waitingReason` is `approval` and its git status reads `Waiting for approval: <environment>`.
 3. The approval appears in `GET /api/approvals?status=pending`. Email and webhook notification are a later add-on (TD-11).
-4. Approvers decide through the API (the SPA inbox arrives in M14).
+4. Approvers decide in the web UI's Approvals inbox, on the Dashboard or the run page, or through the API.
 5. When the approval reaches `minApprovals`, it becomes `approved`. On its next 2 s tick the scheduler moves the stage on to the next check.
 
 A run cancel skips a stage that waits for approval, whatever its condition, and its pending approval becomes `canceled`. A completed stage and a finished run cancel theirs too.

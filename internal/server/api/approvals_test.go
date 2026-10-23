@@ -180,3 +180,83 @@ func TestApprovals(t *testing.T) {
 	}
 	e.do(req{method: "GET", path: "/api/approvals?status=waiting", bearer: tok["dev.tan"]}).want(http.StatusBadRequest)
 }
+
+// TestApprovalEligibility covers R38, R42 and AE1: for each reason the inbox gives, the approve call
+// answers the matching refusal; an eligible caller is told so and the call succeeds.
+func TestApprovalEligibility(t *testing.T) {
+	e, _, _ := queueEnv(t)
+	env, err := store.CreateEnvironment(ctx, e.pool, "platform", "production")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pipeline int64
+	e.pool.QueryRow(ctx, "SELECT id FROM pipelines WHERE name = 'app'").Scan(&pipeline)
+	tok := map[string]string{}
+	for name, role := range map[string]string{"dev.a": "release_manager", "rm.ong": "release_manager", "rm.kim": "release_manager",
+		"dev.tan": "developer", "dba.lim": "developer", "admin.x": "admin"} {
+		tok[name] = e.token(e.user(name, global(role)))
+	}
+	later := time.Now().Add(time.Hour)
+	approval := func(config string) (int64, int64) {
+		return pendingApproval(t, e.pool, pipeline, env.ID, "environment", config, later)
+	}
+	approve := func(name string, id int64) resp {
+		return e.do(req{method: "POST", path: "/api/approvals/" + itoa(id) + "/approve", body: map[string]string{}, bearer: tok[name]})
+	}
+	// check asserts what name's inbox says about approval id, then that the approve call agrees: a
+	// refusal with status and message, or (reason "") a success.
+	check := func(name string, id int64, reason string, status int, message string) map[string]any {
+		t.Helper()
+		var list struct{ Items []map[string]any }
+		json.Unmarshal(e.do(req{method: "GET", path: "/api/approvals", bearer: tok[name]}).want(http.StatusOK).Body.Bytes(), &list)
+		var item map[string]any
+		for _, it := range list.Items {
+			if it["id"] == float64(id) {
+				item = it
+			}
+		}
+		if item == nil || item["canApprove"] != (reason == "") || (item["cannotApproveReason"] == nil) != (reason == "") ||
+			reason != "" && item["cannotApproveReason"] != reason {
+			t.Fatalf("%s sees approval %d as %v, want reason %q", name, id, item, reason)
+		}
+		got := approve(name, id).want(status).json()
+		if reason != "" && got["error"].(map[string]any)["message"] != message {
+			t.Fatalf("%s approve %d: %v, want %q", name, id, got, message)
+		}
+		return got
+	}
+	production := `{"approverRoles": ["release_manager"]}`
+
+	// AE1: the requester, who holds releases.approve, gets no buttons; another Release Manager does,
+	// and the answer to the approval that completed it says not_pending.
+	id, run := approval(production)
+	e.pool.Exec(ctx, "UPDATE runs SET requested_by_user_id = $2 WHERE id = $1", run, e.userID("dev.a"))
+	check("dev.a", id, "requester", http.StatusConflict, "self-approval is not allowed for this environment")
+	check("dev.tan", id, "no_permission", http.StatusForbidden, "missing permission releases.approve")
+	check("admin.x", id, "not_approver", http.StatusForbidden, "you are not an approver of approval "+itoa(id))
+	if got := check("rm.ong", id, "", http.StatusOK, ""); got["canApprove"] != false || got["cannotApproveReason"] != "not_pending" {
+		t.Fatalf("answer %v", got)
+	}
+	check("rm.kim", id, "not_pending", http.StatusConflict, "approval "+itoa(id)+" is approved")
+
+	// One of two approves: the answer and the inbox say already_decided.
+	id, _ = approval(`{"approverRoles": ["release_manager"], "minApprovals": 2}`)
+	if got := check("rm.ong", id, "", http.StatusOK, ""); got["canApprove"] != false || got["cannotApproveReason"] != "already_decided" {
+		t.Fatalf("answer %v", got)
+	}
+	check("rm.ong", id, "already_decided", http.StatusConflict, "you already decided approval "+itoa(id))
+
+	// not_pending from expiry and from cancel.
+	id, _ = pendingApproval(t, e.pool, pipeline, env.ID, "environment", production, time.Now().Add(-time.Minute))
+	check("rm.ong", id, "not_pending", http.StatusConflict, "approval "+itoa(id)+" has expired")
+	id, run = approval(production)
+	if _, err := store.RequestRunCancel(ctx, e.pool, run, nil); err != nil {
+		t.Fatal(err)
+	}
+	check("rm.ong", id, "not_pending", http.StatusConflict, "run "+itoa(run)+" was asked to cancel, so approval "+itoa(id)+" can no longer be decided")
+
+	// A manual approval: a named user without releases.approve may decide it.
+	id, _ = pendingApproval(t, e.pool, pipeline, 0, "manual", `{"approvers": ["DBA.Lim"], "onTimeout": "reject"}`, later)
+	check("dev.tan", id, "not_approver", http.StatusForbidden, "you are not an approver of approval "+itoa(id))
+	check("dba.lim", id, "", http.StatusOK, "")
+}

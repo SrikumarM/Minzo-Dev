@@ -1,0 +1,1595 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* The design plan of docs/web-ui.md section 19: the signal box. Use only these tokens. */
+
+:root {
+  --ballast: #eef0ec;
+  --paper: #ffffff;
+  --graphite: #1f2630;
+  --red: #b42318;
+  --amber: #8a5200;
+  --green: #17703f;
+  --muted: #555e69;
+  --rule: #d9ddd6;
+  --edge: #8c949c;
+  --red-tint: #fbe9e7;
+  --amber-tint: #fbf0dc;
+  --green-tint: #e3f2e8;
+
+  --font-text: Seravek, "Gill Sans Nova", Ubuntu, Calibri, "DejaVu Sans", source-sans-pro, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", "Segoe UI Mono", "Liberation Mono", Menlo, Consolas, monospace;
+
+  --inset: 24px; /* the one left edge inside the canvas */
+  --control: 32px; /* height of buttons, inputs and selects in one row */
+  --radius: 6px;
+  color-scheme: light;
+}
+
+@media (max-width: 640px) {
+  :root {
+    --inset: 16px;
+    --control: 44px;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--ballast);
+  color: var(--graphite);
+  font: 400 14px/20px var(--font-text);
+}
+
+h1,
+h2,
+p,
+ul {
+  margin: 0;
+}
+
+h1 {
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 600;
+  padding: 16px var(--inset) 16px;
+}
+
+h2 {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+}
+
+p + p,
+p + form,
+form + p {
+  margin-top: 12px;
+}
+
+a {
+  color: var(--graphite);
+  text-underline-offset: 2px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--graphite);
+  outline-offset: 2px;
+}
+
+main:focus {
+  outline: none;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Buttons: secondary outlined by default; .primary is the one Graphite fill per view. */
+button {
+  min-height: var(--control);
+  padding: 0 12px;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--graphite);
+  font: 600 14px/20px var(--font-text);
+  cursor: pointer;
+}
+
+button.primary {
+  background: var(--graphite);
+  border-color: var(--graphite);
+  color: var(--paper);
+}
+
+button.danger {
+  border-color: var(--red);
+  color: var(--red);
+}
+
+button.text {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* Form fields */
+input,
+select,
+textarea {
+  min-height: var(--control);
+  width: 100%;
+  padding: 0 8px;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--graphite);
+  font: 400 14px/20px var(--font-text);
+}
+
+textarea {
+  padding: 6px 8px;
+}
+
+select {
+  width: auto;
+}
+
+.field {
+  display: grid;
+  gap: 4px;
+  max-width: 360px;
+  margin-bottom: 16px;
+}
+
+.field-label {
+  font-weight: 600;
+}
+
+.hint {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+@media (max-width: 640px) {
+  /* 16px text stops phones zooming into a focused field */
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+/* Errors and the one warning line per panel */
+.error {
+  margin: 12px 0;
+}
+
+.error p,
+.error-text {
+  color: var(--red);
+}
+
+.diagnostics {
+  list-style: none;
+  padding: 0;
+  margin-top: 4px;
+}
+
+.diagnostics li {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.warn {
+  background: var(--amber-tint);
+  color: var(--amber);
+  padding: 4px 8px;
+  border-radius: 4px;
+}
+
+/* Status lamps: shape and label carry the meaning, colour follows it */
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.lamp {
+  flex: none;
+  color: var(--muted);
+}
+
+.lamp .fill {
+  fill: currentColor;
+}
+
+.lamp .ring,
+.lamp .dashed {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+
+.lamp .dashed {
+  stroke-dasharray: 2.5 2;
+}
+
+.lamp .mark {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.lamp .knock {
+  stroke: var(--paper);
+}
+
+.lamp-succeeded,
+.lamp-idle {
+  color: var(--green);
+}
+
+.lamp-issues,
+.lamp-held,
+.lamp-waiting {
+  color: var(--amber);
+}
+
+.lamp-failed,
+.lamp-offline {
+  color: var(--red);
+}
+
+.lamp-canceled,
+.lamp-running,
+.lamp-busy {
+  color: var(--graphite);
+}
+
+/* Shell: Ballast chrome, Paper sheets */
+.shell {
+  display: grid;
+  grid-template-columns: 224px minmax(0, 1fr);
+  grid-template-rows: 48px 1fr;
+  min-height: 100vh;
+}
+
+.topbar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 48px;
+  padding: 0 var(--inset);
+}
+
+.wordmark {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+  text-decoration: none;
+  margin-right: 12px;
+}
+
+.picker {
+  min-width: 0;
+  max-width: 220px;
+}
+
+.user-button {
+  margin-left: auto;
+  border-color: transparent;
+  background: none;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu {
+  inset: 44px var(--inset) auto auto;
+  margin: 0;
+  min-width: 180px;
+  padding: 4px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--graphite);
+  box-shadow: 0 8px 24px rgb(31 38 48 / 0.16);
+}
+
+.menu > a,
+.menu > button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: var(--control);
+  padding: 0 12px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  font: 400 14px/20px var(--font-text);
+  text-align: left;
+  text-decoration: none;
+}
+
+.menu > a:hover,
+.menu > button:hover {
+  background: var(--ballast);
+}
+
+.menu .error {
+  margin: 4px 12px;
+}
+
+.menu-button {
+  display: none;
+}
+
+.nav {
+  padding: 4px 12px 24px;
+}
+
+.nav ul {
+  list-style: none;
+  padding: 0;
+}
+
+.nav a,
+.nav button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--muted);
+  font: 400 14px/20px var(--font-text);
+  text-align: left;
+  text-decoration: none;
+}
+
+.nav a:hover,
+.nav button:hover {
+  color: var(--graphite);
+}
+
+.nav a[aria-current="page"] {
+  background: var(--paper);
+  color: var(--graphite);
+  font-weight: 600;
+}
+
+.nav-group {
+  margin: 20px 12px 4px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 400;
+}
+
+.nav-account {
+  display: none;
+}
+
+.badge {
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--amber-tint);
+  color: var(--amber);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+main {
+  min-width: 0;
+  max-width: 1440px;
+  padding: 0 24px 48px 0;
+}
+
+.sheet {
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+}
+
+.sheet.narrow {
+  max-width: 440px;
+}
+
+/* Panels are regions of one sheet, divided by Rules. .cols puts two regions side by side. */
+.panel {
+  padding: 16px var(--inset) 24px;
+  min-width: 0;
+}
+
+.sheet > .panel + .panel,
+.sheet > .cols + .panel,
+.sheet > .panel + .cols,
+.sheet > .cols + .cols {
+  border-top: 1px solid var(--rule);
+}
+
+.cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.cols > .panel + .panel {
+  border-left: 1px solid var(--rule);
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.count {
+  margin-left: 8px;
+  color: var(--muted);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.panel-empty {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 16px 0;
+  color: var(--muted);
+  text-align: center;
+}
+
+.actions,
+.copy-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+/* Tables: muted sentence-case headers without a band, Rule row lines, no zebra */
+.table-frame {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th {
+  padding: 0 12px 8px;
+  border-bottom: 1px solid var(--rule);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 400;
+  text-align: left;
+  white-space: nowrap;
+}
+
+td {
+  padding: 12px;
+  border-bottom: 1px solid var(--rule);
+  vertical-align: top;
+}
+
+th:first-child,
+td:first-child {
+  padding-left: 0;
+}
+
+th:last-child,
+td:last-child {
+  padding-right: 0;
+}
+
+th.num {
+  text-align: right;
+}
+
+.actions-cell {
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* Tabs: underline tabs on a rule */
+.tabs {
+  display: flex;
+  gap: 16px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.tabs button {
+  margin-bottom: -1px;
+  padding: 0 2px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.tabs button[aria-pressed="true"] {
+  border-bottom-color: var(--graphite);
+  color: var(--graphite);
+  font-weight: 600;
+}
+
+/* Dialogs float, so they alone carry a shadow; they fade in as the person opens them */
+.dialog {
+  width: min(480px, calc(100vw - 32px));
+  padding: 24px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--graphite);
+  box-shadow: 0 12px 32px rgb(31 38 48 / 0.2);
+}
+
+.dialog[open] {
+  animation: fade-in 120ms ease-out;
+}
+
+.dialog::backdrop {
+  background: rgb(31 38 48 / 0.4);
+}
+
+.dialog h2 {
+  margin-bottom: 16px;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Pages without the shell: sign-in and loading */
+.page-alone main {
+  padding: 0 var(--inset) 48px;
+  max-width: none;
+}
+
+.boot {
+  padding: 24px var(--inset);
+}
+
+/* Below 900px the navigation folds behind Menu into a full-height sheet; nothing else moves */
+@media (max-width: 900px) {
+  .shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .menu-button {
+    display: inline-block;
+  }
+
+  .wordmark {
+    margin-right: 0;
+  }
+
+  .user-button,
+  .menu {
+    display: none;
+  }
+
+  .nav {
+    display: none;
+  }
+
+  .nav.open {
+    display: block;
+    position: fixed;
+    inset: 48px 0 0;
+    z-index: 10;
+    overflow-y: auto;
+    padding: 8px var(--inset) 24px;
+    background: var(--ballast);
+  }
+
+  .nav.open .nav-account {
+    display: block;
+    margin-top: 20px;
+    padding-top: 12px;
+    border-top: 1px solid var(--rule);
+  }
+
+  .nav .error {
+    margin: 4px 12px;
+  }
+
+  main {
+    padding: 0 var(--inset) 48px;
+  }
+
+  .cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cols > .panel + .panel {
+    border-left: 0;
+    border-top: 1px solid var(--rule);
+  }
+}
+
+@media (max-width: 640px) {
+  h1 {
+    font-size: 20px;
+    line-height: 28px;
+  }
+
+  .topbar {
+    gap: 8px;
+  }
+
+  .nav a,
+  .nav button,
+  .tabs button,
+  button.text {
+    min-height: 44px;
+  }
+
+  .sheet .panel {
+    padding: 12px var(--inset) 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Dashboard and approvals */
+.rows {
+  list-style: none;
+  padding: 0;
+}
+
+.rows > li {
+  padding: 12px 0;
+}
+
+.rows > li:first-child {
+  padding-top: 0;
+}
+
+.rows > li:last-child {
+  padding-bottom: 0;
+}
+
+.rows > li + li {
+  border-top: 1px solid var(--rule);
+}
+
+.rows p + p,
+.deployed p + p {
+  margin-top: 2px;
+}
+
+.table-frame + .detail,
+.table-frame + .rows {
+  margin-top: 16px;
+}
+
+.row-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.row-title a {
+  font-weight: 600;
+}
+
+/* Lines under a row title start where its text starts, past the 16px lamp and its 6px gap */
+.rows .meta,
+.rows .detail,
+.rows .decide {
+  padding-left: 22px;
+}
+
+.meta {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.meta.soon {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--amber);
+}
+
+.instructions {
+  color: var(--graphite);
+  white-space: pre-wrap;
+}
+
+.tag {
+  padding: 0 6px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.approval {
+  display: grid;
+  gap: 8px 16px;
+}
+
+.decide {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.decide-subject {
+  margin-bottom: 16px;
+}
+
+.inbox-bar {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+}
+
+.inline-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (min-width: 641px) {
+  .inbox .approval {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .inbox .rows .decide {
+    flex-direction: column;
+    padding-left: 0;
+  }
+}
+
+/* What's deployed where: the pipeline column stays put while environments scroll beside it */
+.deployed td {
+  min-width: 176px;
+}
+
+.deployed th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 120px;
+  background: var(--paper);
+}
+
+.deployed tbody th {
+  padding: 12px 12px 12px 0;
+  color: var(--graphite);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  vertical-align: top;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* On a phone each pipeline lists its environments one under another, each named. */
+@media (max-width: 640px) {
+  .deployed table,
+  .deployed tbody,
+  .deployed tr,
+  .deployed th,
+  .deployed td {
+    display: block;
+  }
+
+  .deployed thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .deployed tr {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .deployed tbody th,
+  .deployed td {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .deployed td {
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr);
+    column-gap: 12px;
+    margin-top: 8px;
+  }
+
+  /* the mixed line wraps rather than run off a phone */
+  .deployed .status {
+    white-space: normal;
+  }
+
+  .deployed td::before {
+    content: attr(data-env);
+    grid-row: span 4;
+    color: var(--muted);
+  }
+}
+
+/* Admin screens */
+.panel-head > :only-child:not(h2) {
+  margin-left: auto;
+}
+
+.sheet-tabs {
+  padding: 8px var(--inset) 0;
+}
+
+.row-actions,
+.copy,
+.secret {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.copy-cell,
+.problem {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+}
+
+.wrap {
+  overflow-wrap: anywhere;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 12px;
+}
+
+.filters .field {
+  width: 180px;
+  margin: 0;
+}
+
+.filter-buttons {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--control);
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.check input {
+  width: 16px;
+  min-height: 16px;
+  margin: 0;
+  flex: none;
+  accent-color: var(--graphite);
+}
+
+.fieldset {
+  min-width: 0;
+  margin: 0 0 16px;
+  padding: 0;
+  border: 0;
+}
+
+.fieldset legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-weight: 600;
+}
+
+.fieldset .check {
+  margin-bottom: 8px;
+}
+
+.dialog h3,
+.checks h3,
+.group h3 {
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+}
+
+.dialog h3 {
+  margin: 16px 0 8px;
+}
+
+.dialog p.warn,
+.dialog p.hint {
+  margin: -8px 0 16px;
+  max-width: 360px;
+}
+
+.agent-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+/* The checks are a sequence, so they keep their numbers */
+.checks {
+  padding: 0;
+  list-style: none;
+  counter-reset: check;
+}
+
+.check-item {
+  counter-increment: check;
+  padding: 12px 0 16px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.check-item:first-child {
+  padding-top: 0;
+}
+
+.check-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+}
+
+.checks .check-head h3::before,
+.checks > li > h3::before {
+  content: counter(check) ". ";
+  font-variant-numeric: tabular-nums;
+}
+
+.check-config {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 0;
+}
+
+.check-config div {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 12px;
+}
+
+.check-config dt {
+  color: var(--muted);
+}
+
+.check-config dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.group + .group {
+  margin-top: 24px;
+}
+
+.var-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.var-row .check {
+  margin: 0;
+}
+
+.panel.flush {
+  padding: 0;
+}
+
+.audit-data td {
+  padding-top: 0;
+}
+
+.audit-data pre {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 4px;
+  background: var(--ballast);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .filters .field {
+    width: 100%;
+  }
+
+  .check-config div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  /* tables with five columns keep readable columns and scroll inside their frame */
+  .wide table {
+    min-width: 600px;
+  }
+
+  /* name and value share the first line; any check or Remove wraps under them */
+  .var-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .var-row > .text {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+
+  .check {
+    min-height: 44px;
+  }
+
+  .check input {
+    width: 24px;
+    min-height: 24px;
+  }
+}
+
+/* Pipelines and run page */
+.pipe-link,
+.run-ref a {
+  font-weight: 600;
+}
+
+.run-ref {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+}
+
+.filters .inline-field input {
+  width: 200px;
+}
+
+.page-head,
+.run-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 16px var(--inset);
+}
+
+.page-head h1,
+.run-head h1 {
+  padding: 0;
+}
+
+.facts {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+}
+
+.facts div {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  gap: 12px;
+}
+
+.facts dt {
+  color: var(--muted);
+}
+
+.facts dd {
+  margin: 0;
+}
+
+.facts-warn {
+  margin-top: 12px;
+}
+
+.dialog .queue-note {
+  margin: -4px 0 12px;
+}
+
+/* Run header: lamp and build number, the label beside them, actions at the right */
+.run-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-width: 0;
+}
+
+.run-title h1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.run-state,
+.run-meta {
+  color: var(--muted);
+}
+
+.run-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.run-meta,
+.run-error {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}
+
+.run-error .error {
+  margin: 0;
+}
+
+/* Summary: errors and artifacts span the sheet, the short lists sit side by side */
+.summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px 32px;
+}
+
+.summary-block.wide {
+  grid-column: 1 / -1;
+}
+
+.summary h3,
+.station-name {
+  margin: 0 0 8px;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+}
+
+.issues,
+.plain {
+  display: grid;
+  gap: 4px;
+  list-style: none;
+  padding: 0;
+}
+
+.issues li {
+  overflow-wrap: anywhere;
+}
+
+button.issue-link {
+  color: var(--red);
+  font-weight: 400;
+  text-align: left;
+}
+
+.artifact-tag {
+  margin-left: 8px;
+}
+
+/* The track: stations in dependsOn columns, the drawn line behind them */
+.track-frame {
+  overflow-x: auto;
+}
+
+.track-inner {
+  position: relative;
+  width: max-content;
+  min-width: 100%;
+  padding-bottom: 4px;
+}
+
+.track-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.track-lines path {
+  fill: none;
+  stroke: var(--graphite);
+  stroke-width: 3; /* the track is the run page's one bold mark */
+}
+
+.track-lines path.dashed {
+  stroke: var(--muted);
+  stroke-dasharray: 4 4;
+}
+
+.track,
+.track-col > ol,
+.station-jobs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.track {
+  position: relative;
+  display: flex;
+  gap: 48px;
+}
+
+.track-col {
+  flex: none;
+  width: 216px;
+}
+
+.track-col > ol {
+  display: grid;
+  gap: 24px;
+}
+
+/* The head's Paper ground hides the line where it passes behind a station */
+.station-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  background: var(--paper);
+}
+
+.station-name {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.station-body {
+  display: grid;
+  gap: 4px;
+  padding-left: 22px;
+}
+
+.station-body p + p {
+  margin-top: 0;
+}
+
+.station-gate {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  color: var(--amber);
+}
+
+.station-gate a {
+  color: var(--amber);
+}
+
+.station-jobs li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Jobs tree beside the log */
+.run-work {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  border-top: 1px solid var(--rule);
+}
+
+.run-work > .panel + .panel {
+  border-left: 1px solid var(--rule);
+}
+
+.tree,
+.tree ul,
+.tree ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.tree ul,
+.tree ol {
+  padding-left: 14px;
+}
+
+.tree > li + li {
+  margin-top: 12px;
+}
+
+.tree-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+}
+
+.tree-stage {
+  font-weight: 600;
+}
+
+button.tree-button {
+  width: 100%;
+  min-height: 28px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  font-weight: 400;
+  text-align: left;
+}
+
+.tree-button:hover,
+.tree-button[aria-current="true"] {
+  background: var(--ballast);
+}
+
+.tree-button[aria-current="true"] {
+  font-weight: 600;
+}
+
+.tree-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tree-button .num {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.tree .batches {
+  padding-left: 0;
+  margin-top: 4px;
+}
+
+.batches > li {
+  padding: 6px 0;
+}
+
+.batches > li + li {
+  border-top: 1px solid var(--rule);
+}
+
+.tree .cells {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  padding-left: 0;
+}
+
+/* each target takes the row's width, so durations end on one right edge */
+.tree .cells > li {
+  flex: 1 1 240px;
+}
+
+.cell {
+  min-width: 0;
+}
+
+.cell-name {
+  font-weight: 600;
+}
+
+/* Log viewer: fixed-width text in its own frame, long lines scroll inside it */
+.log-path {
+  margin-top: -8px;
+  overflow-wrap: anywhere;
+}
+
+.log-panel .panel-head button[aria-pressed="false"] {
+  color: var(--muted);
+}
+
+.log-panel .panel-head button[aria-pressed="true"] {
+  border-color: var(--graphite);
+  background: var(--ballast);
+}
+
+.log {
+  position: relative;
+  max-height: 600px;
+  overflow: auto;
+  margin-top: 8px;
+  padding: 8px 0;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  font: 400 14px/20px var(--font-mono);
+}
+
+.log:empty {
+  display: none;
+}
+
+.log-line {
+  display: flex;
+  min-width: max-content;
+  padding-right: 12px;
+}
+
+.log-no {
+  flex: none;
+  width: 56px;
+  padding-right: 12px;
+  color: var(--muted);
+  font-family: var(--font-text);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  user-select: none;
+}
+
+.log-text {
+  white-space: pre;
+}
+
+.log .log-step {
+  margin: 12px 0 4px;
+  padding-left: 12px;
+  color: var(--muted);
+  font: 600 12px/16px var(--font-text);
+}
+
+.log .log-step:first-child {
+  margin-top: 0;
+}
+
+.log-section,
+.log-group {
+  font-weight: 600;
+}
+
+.log-command,
+.log-debug {
+  color: var(--muted);
+}
+
+.log-mark {
+  background: var(--ballast);
+  outline: 1px solid var(--edge);
+  outline-offset: -1px;
+}
+
+.log-warning {
+  background: var(--amber-tint);
+  color: var(--amber);
+}
+
+.log-error {
+  background: var(--red-tint);
+  color: var(--red);
+}
+
+.run-head p + p,
+.log-panel p + p {
+  margin-top: 0;
+}
+
+.log-panel .log-empty {
+  margin-top: 8px;
+}
+
+@media (max-width: 900px) {
+  .summary,
+  .run-work {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .run-work > .panel + .panel {
+    border-left: 0;
+    border-top: 1px solid var(--rule);
+  }
+}
+
+@media (max-width: 640px) {
+  .facts div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .filters .inline-field input {
+    width: 100%;
+  }
+
+  /* The track runs top to bottom */
+  .track-inner {
+    width: auto;
+  }
+
+  .track {
+    flex-direction: column;
+    gap: 24px;
+  }
+
+  .track-col {
+    width: auto;
+  }
+
+  button.tree-button {
+    min-height: 44px;
+  }
+
+  .log {
+    max-height: 60vh;
+  }
+}

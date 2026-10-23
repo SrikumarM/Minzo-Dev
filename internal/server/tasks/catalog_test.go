@@ -46,6 +46,26 @@ func TestLoad(t *testing.T) {
 	}
 }
 
+// TestList covers KTD15: the T1 tasks in catalogue order, and no other tier.
+func TestList(t *testing.T) {
+	c := load(t)
+	var want []*Task
+	for _, task := range c.tasks {
+		if task.Tier == "T1" {
+			want = append(want, task)
+		}
+	}
+	got := c.List()
+	if len(got) != 20 || len(got) != len(want) {
+		t.Fatalf("List has %d tasks, want the 20 T1 tasks", len(got))
+	}
+	for i := range got {
+		if got[i] != want[i] {
+			t.Errorf("List[%d] = %s, want %s", i, got[i].Name, want[i].Name)
+		}
+	}
+}
+
 func TestResolve(t *testing.T) {
 	c := load(t)
 	tests := []struct {

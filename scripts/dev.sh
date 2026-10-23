@@ -10,6 +10,10 @@
 # shortcut: a file the command deletes stays on the host, and symlinks and empty directories are
 # not copied back, switch to a bind mount once every developer host can share the repository
 # drive (TD-32).
+#
+# CI_DEV_ARGS adds docker run arguments, split on spaces; scripts/web.sh e2e names the container
+# and passes CI_WEB_E2E=1 with it:
+#   CI_DEV_ARGS='--name pipelines-webe2e -e CI_WEB_E2E=1' scripts/dev.sh go test ./internal/server/cli/
 set -euo pipefail
 export MSYS_NO_PATHCONV=1 # stops Git Bash from rewriting container paths such as /src
 
@@ -44,6 +48,7 @@ tar -C "$root" --exclude=./.git --exclude=./bin -cf - . |
 		-v pipelines-gomod:/go/pkg/mod \
 		-v pipelines-gocache:/root/.cache/go-build \
 		${db[@]+"${db[@]}"} \
+		${CI_DEV_ARGS:-} \
 		"$image" sh -c '
 			mkdir -p /src && tar -xf - -C /src && touch /tmp/.start && cd /src || exit 125
 			"$@" 1>&2

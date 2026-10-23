@@ -36,6 +36,13 @@ text ships in its source; internal/lint checks this list against the modules act
 - golang.org/x/sys (BSD-3-Clause)
 - golang.org/x/text (BSD-3-Clause)
 
+Third-party npm packages bundled into the web UI, with their licences. Each package's full
+licence text ships in its source; internal/lint checks this list against web/package-lock.json.
+
+- react (MIT)
+- react-dom (MIT)
+- scheduler (MIT)
+
 NOTICE text of github.com/aws/aws-sdk-go-v2 and its modules:
 
   AWS SDK for Go

@@ -23,6 +23,7 @@ import (
 	"github.com/batikair/pipelines/internal/server/runs"
 	"github.com/batikair/pipelines/internal/server/secrets"
 	"github.com/batikair/pipelines/internal/server/store"
+	"github.com/batikair/pipelines/internal/server/tasks"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -71,6 +72,8 @@ type Options struct {
 	Runs *runs.Creator
 	// Objects is the artifact bucket; the artifact routes hand out its URLs.
 	Objects objects.Store
+	// Tasks is the compiler's task catalogue, which GET /api/tasks lists.
+	Tasks *tasks.Catalog
 }
 
 // route is a declared route with its handler.
@@ -180,6 +183,7 @@ func (s *Server) table() []route {
 		r("GET", "/api/pools", rbac.Read, s.pools),
 		r("POST", "/api/pools", rbac.PoolsManage, s.createPool),
 		r("GET", "/api/agents", rbac.Read, s.agents),
+		r("GET", "/api/tasks", rbac.Read, s.listTasks),
 		r("PATCH", "/api/agents/{id}", rbac.AgentsManage, s.updateAgent),
 		r("DELETE", "/api/agents/{id}", rbac.AgentsManage, s.deleteAgent),
 		project(r("GET", "/api/environments", rbac.Read, s.environments)),
@@ -203,6 +207,10 @@ func (s *Server) table() []route {
 		project(r("GET", "/api/projects/{p}/pipelines", rbac.Read, s.pipelines)),
 		project(r("POST", "/api/projects/{p}/pipelines", rbac.PipelinesManage, s.createPipeline)),
 		project(r("POST", "/api/projects/{p}/pipelines/{id}/runs", rbac.RunsQueue, s.queueRun)),
+		// runs.queue, not read: the answer fetches from the git host (ADR 0021).
+		project(r("GET", "/api/projects/{p}/pipelines/{id}/parameters", rbac.RunsQueue, s.pipelineParameters)),
+		project(r("GET", "/api/projects/{p}/deployments/current", rbac.Read, s.currentDeployments)),
+		project(r("GET", "/api/runs", rbac.Read, s.listRuns)),
 		project(r("GET", "/api/runs/{id}", rbac.Read, s.run)),
 		project(r("GET", "/api/runs/{id}/timeline", rbac.Read, s.timeline)),
 		project(r("POST", "/api/runs/{id}/cancel", rbac.RunsCancel, s.cancelRun)),

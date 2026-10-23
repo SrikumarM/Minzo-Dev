@@ -20,6 +20,10 @@ type logLineJSON struct {
 	Text    string `json:"text"`
 }
 
+func toLogLine(l store.StoredLine) logLineJSON {
+	return logLineJSON{StepSeq: l.StepSeq, LineNo: l.LineNo, TS: l.TS.UTC().Format("2006-01-02T15:04:05.000Z07:00"), Text: l.Text}
+}
+
 // logCursor is the position a page of log lines continues after.
 type logCursor struct {
 	S int `json:"s"`
@@ -58,13 +62,16 @@ func (s *Server) dispatchLogs(c *call) error {
 	if err := inProject(c, rbac.Read, project, "dispatch"); err != nil {
 		return err
 	}
+	if c.r.URL.Query().Get("stream") == "1" {
+		return s.streamLogs(c, id)
+	}
 	lines, err := store.LogPage(c.ctx(), s.pool, id, cur.S, cur.L, limit)
 	if err != nil {
 		return err
 	}
 	items := make([]logLineJSON, len(lines))
 	for i, l := range lines {
-		items[i] = logLineJSON{StepSeq: l.StepSeq, LineNo: l.LineNo, TS: l.TS.UTC().Format("2006-01-02T15:04:05.000Z07:00"), Text: l.Text}
+		items[i] = toLogLine(l)
 	}
 	out := list{Items: items}
 	if len(lines) == limit {

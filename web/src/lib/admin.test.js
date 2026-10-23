@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: Apache-2.0
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  auditAction, auditRows, bytes, capabilitiesText, connectionBody, groupBody, groupRows, parseCapabilities, rolesBody, rolesForm, splitList,
+} from './admin.js';
+
+test('an action ending in * is an area the browser filters; any other action goes to the server', () => {
+  assert.deepEqual(auditAction(' approval.* '), { action: '', area: 'approval.' });
+  assert.deepEqual(auditAction('user.create'), { action: 'user.create', area: null });
+  assert.deepEqual(auditAction(''), { action: '', area: null });
+});
+
+test('auditRows joins the loaded pages once each and keeps only the area', () => {
+  const a = { id: 3, action: 'approval.approve' };
+  const b = { id: 2, action: 'user.create' };
+  const c = { id: 1, action: 'approval.reject' };
+  assert.deepEqual(auditRows([[a, b], [b, c]], 'approval.'), [a, c]);
+  assert.deepEqual(auditRows([[a, b], [c]], null), [a, b, c]);
+});
+
+test('splitList reads commas and lines, trimmed, without blanks', () => {
+  assert.deepEqual(splitList(' iis, web\n\neu ,'), ['iis', 'web', 'eu']);
+  assert.deepEqual(splitList(''), []);
+});
+
+test('capabilities round-trip as name=value lines, and a line without = is an error', () => {
+  assert.deepEqual(parseCapabilities('iis=10\n\n psql = 16 \nurl=a=b'), { map: { iis: '10', psql: '16', url: 'a=b' }, error: null });
+  assert.equal(parseCapabilities('iis').error, 'Write each capability as name=value on its own line: "iis" has no "=".');
+  assert.equal(parseCapabilities('=10').error, 'Write each capability as name=value on its own line: "=10" has no name.');
+  assert.equal(capabilitiesText({ iis: '10', psql: '16' }), 'iis=10\npsql=16');
+  assert.equal(capabilitiesText(null), '');
+});
+
+test('a stored secret not replaced is sent without a value so the server keeps it', () => {
+  const rows = groupRows({ TOKEN: { isSecret: true }, HOST: { value: 'registry.internal', isSecret: false } });
+  assert.deepEqual(rows, [
+    { name: 'TOKEN', value: '', isSecret: true, stored: true, replace: false },
+    { name: 'HOST', value: 'registry.internal', isSecret: false, stored: false, replace: false },
+  ]);
+  const edited = [
+    rows[0],
+    { ...rows[1], isSecret: true },
+    { name: ' NEW ', value: 'x', isSecret: false, stored: false, replace: false },
+    { name: '  ', value: 'dropped', isSecret: false, stored: false, replace: false },
+  ];
+  assert.deepEqual(groupBody(edited), {
+    TOKEN: { isSecret: true },
+    HOST: { value: 'registry.internal', isSecret: true },
+    NEW: { value: 'x', isSecret: false },
+  });
+  assert.deepEqual(groupBody([{ ...rows[0], replace: true, value: 'new' }]), { TOKEN: { value: 'new', isSecret: true } });
+  assert.deepEqual(groupBody([{ ...rows[0], isSecret: false, value: 'plain' }]), { TOKEN: { value: 'plain', isSecret: false } });
+});
+
+test('roles map between the API list and the editor form', () => {
+  const api = [{ role: 'admin', project: null }, { role: 'viewer', project: 'platform' }];
+  const form = rolesForm(api);
+  assert.deepEqual(form, { global: 'admin', projects: { platform: 'viewer' } });
+  assert.deepEqual(rolesBody({ global: '', projects: { platform: 'developer', web: '' } }), [{ role: 'developer', project: 'platform' }]);
+  assert.deepEqual(rolesBody(form), api);
+});
+
+test('bytes reads file sizes in the largest whole unit', () => {
+  assert.equal(bytes(512), '512 bytes');
+  assert.equal(bytes(1536), '1.5 KB');
+  assert.equal(bytes(1048576), '1.0 MB');
+});
+
+const blank = { name: 'gh', url: 'https://github.com', method: 'token', token: 't', username: '', password: '', replaceAuth: false,
+  webhookSecret: 's', replaceSecret: false, triggerMode: 'webhook', pollIntervalSeconds: '60', reportStatus: true };
+
+test('a new git connection sends its auth, secret and git fields', () => {
+  assert.deepEqual(connectionBody(null, { ...blank, kind: 'github' }, 'platform'), {
+    project: 'platform', kind: 'github', name: 'gh', url: 'https://github.com', auth: { token: 't' },
+    triggerMode: 'webhook', pollIntervalSeconds: 60, reportStatus: true, webhookSecret: 's',
+  });
+  // generic-git never reports status; poll mode sends no webhook secret
+  assert.deepEqual(connectionBody(null, { ...blank, kind: 'generic-git', method: 'none', triggerMode: 'poll' }, 'platform'), {
+    project: 'platform', kind: 'generic-git', name: 'gh', url: 'https://github.com', auth: {},
+    triggerMode: 'poll', pollIntervalSeconds: 60, reportStatus: false,
+  });
+  assert.deepEqual(connectionBody(null, { ...blank, kind: 'registry', method: 'basic', username: 'u', password: 'p' }, 'platform'), {
+    project: 'platform', kind: 'registry', name: 'gh', url: 'https://github.com', auth: { username: 'u', password: 'p' },
+  });
+});
+
+test('an edit sends only what changed, and a secret only when replaced', () => {
+  const conn = { kind: 'github', name: 'gh', url: 'https://github.com', triggerMode: 'webhook', pollIntervalSeconds: 60, reportStatus: true };
+  assert.deepEqual(connectionBody(conn, { ...blank, kind: 'github' }), {});
+  assert.deepEqual(connectionBody(conn, { ...blank, kind: 'github', name: 'gh2', triggerMode: 'both', replaceAuth: true, token: 'n', replaceSecret: true, webhookSecret: '' }), {
+    name: 'gh2', auth: { token: 'n' }, triggerMode: 'both', webhookSecret: '',
+  });
+});

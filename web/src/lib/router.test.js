@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: Apache-2.0
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { match, safeNext, landing, withProject } from './router.js';
+
+test('match finds every route of docs/web-ui.md section 1 and the extra routes', () => {
+  const cases = [
+    ['/p/web', 'dashboard', { project: 'web' }],
+    ['/p/web/pipelines', 'pipelines', { project: 'web' }],
+    ['/approvals', 'approvals', {}],
+    ['/p/web/environments', 'environments', { project: 'web' }],
+    ['/agents', 'agents', {}],
+    ['/admin/regtokens', 'regtokens', {}],
+    ['/p/web/connections', 'connections', { project: 'web' }],
+    ['/p/web/library', 'library', { project: 'web' }],
+    ['/tasks', 'tasks', {}],
+    ['/admin/users', 'users', {}],
+    ['/admin/audit', 'audit', {}],
+    ['/runs/12', 'run', { id: 12 }],
+    ['/p/web/pipelines/3', 'pipeline', { project: 'web', id: 3 }],
+    ['/p/web/environments/4', 'environment', { project: 'web', id: 4 }],
+    ['/login', 'login', {}],
+    ['/account', 'account', {}],
+    ['/', 'home', {}],
+  ];
+  for (const [path, name, params] of cases) assert.deepEqual(match(path), { name, params }, path);
+});
+
+test('match sends an unknown path to Not found', () => {
+  for (const path of ['/nope', '/runs/x', '/p/web/pipelines/3/x', '/agents/', '/p/%E0%A4%A/pipelines']) {
+    assert.equal(match(path).name, 'notfound', path);
+  }
+});
+
+test('safeNext accepts a known path and refuses other sites, scripts and /login', () => {
+  assert.equal(safeNext('/runs/12'), '/runs/12');
+  assert.equal(safeNext('/p/web/pipelines?branch=main'), '/p/web/pipelines?branch=main');
+  for (const next of ['//x', 'https://x', '/\\x', 'javascript:alert(1)', '/login', '/login?next=/runs/1', '/nope', null]) {
+    assert.equal(safeNext(next), null, String(next));
+  }
+});
+
+test('landing goes to next, else the last project when still listed, else the first, else home', () => {
+  assert.equal(landing('/runs/12', ['web'], 'web'), '/runs/12');
+  assert.equal(landing('//x', ['web', 'api'], 'api'), '/p/api');
+  assert.equal(landing(null, ['web', 'api'], 'gone'), '/p/web');
+  assert.equal(landing(null, [], 'gone'), '/');
+});
+
+test('withProject keeps the screen and opens the list for an item route', () => {
+  assert.equal(withProject('/p/web/pipelines', 'api'), '/p/api/pipelines');
+  assert.equal(withProject('/p/web/pipelines/3', 'api'), '/p/api/pipelines');
+  assert.equal(withProject('/p/web/environments/4', 'api'), '/p/api/environments');
+  assert.equal(withProject('/p/web', 'api'), '/p/api');
+  assert.equal(withProject('/agents', 'api'), '/agents');
+});

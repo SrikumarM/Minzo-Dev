@@ -62,6 +62,18 @@ func DispatchProject(ctx context.Context, db DB, id int64) (string, error) {
 	return project, one(err)
 }
 
+// DispatchStream returns, in one query, whether dispatch is finished, its result, and its step
+// records in seq order with seq, name, status and result. A running record of a finished dispatch
+// reads as completed with no result, as in StepsOfRun. ErrNotFound: no such dispatch.
+func DispatchStream(ctx context.Context, db DB, dispatch int64) (final bool, result string, steps []protocol.TimelineRecord, err error) {
+	err = db.QueryRow(ctx, `SELECT d.status = 'finished', coalesce(d.result, ''),
+			coalesce((SELECT json_agg(json_build_object('seq', t.seq, 'name', t.name,
+				'status', CASE WHEN d.status = 'finished' THEN 'completed' ELSE t.status END, 'result', coalesce(t.result, ''))
+				ORDER BY t.seq) FROM timeline t WHERE t.dispatch_id = d.id), '[]')
+		FROM dispatches d WHERE d.id = $1`, dispatch).Scan(&final, &result, &steps)
+	return final, result, steps, one(err)
+}
+
 // StoredLine is a stored log line.
 type StoredLine struct {
 	StepSeq int

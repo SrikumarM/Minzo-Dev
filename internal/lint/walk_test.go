@@ -31,7 +31,7 @@ func repoRoot(t *testing.T) string {
 }
 
 // walkText calls fn for every text file in the repository, with its slash-separated path
-// relative to root. It skips .git/, the bin/ build output and binary files.
+// relative to root. It skips .git/, the bin/ and web/dist/ build output and binary files.
 func walkText(t *testing.T, root string, fn func(rel string, data []byte)) {
 	t.Helper()
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -44,7 +44,7 @@ func walkText(t *testing.T, root string, fn func(rel string, data []byte)) {
 		}
 		rel = filepath.ToSlash(rel)
 		if d.IsDir() {
-			if rel == ".git" || rel == "bin" {
+			if rel == ".git" || rel == "bin" || rel == "web/dist" {
 				return filepath.SkipDir
 			}
 			return nil
@@ -71,6 +71,23 @@ func walkText(t *testing.T, root string, fn func(rel string, data []byte)) {
 // isBinary reports whether data has a NUL byte in its first 8 KB.
 func isBinary(data []byte) bool {
 	return bytes.IndexByte(data[:min(len(data), 8192)], 0) >= 0
+}
+
+func TestWalkTextSkipsWebDist(t *testing.T) {
+	root := t.TempDir()
+	for _, rel := range []string{"web/dist/assets/main-abc.js", "web/src/main.jsx"} {
+		if err := os.MkdirAll(filepath.Join(root, filepath.Dir(rel)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, rel), []byte("x\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var seen []string
+	walkText(t, root, func(rel string, _ []byte) { seen = append(seen, rel) })
+	if len(seen) != 1 || seen[0] != "web/src/main.jsx" {
+		t.Errorf("walked %q, want only web/src/main.jsx", seen)
+	}
 }
 
 func TestIsBinary(t *testing.T) {

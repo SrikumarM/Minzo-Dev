@@ -185,11 +185,12 @@ func TestServeTLS(t *testing.T) {
 	selfSigned(t, cert, key)
 	env := map[string]string{"CI_DATABASE_URL": storetest.Database(t, true), "CI_LISTEN": "127.0.0.1:0",
 		"CI_TLS_CERT": cert, "CI_TLS_KEY": key, "CI_PUBLIC_URL": publicURL, "CI_MASTER_KEY": masterKey, "CI_S3_BUCKET": "ci-artifacts"}
-	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
+	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, ForceAttemptHTTP2: true}}
 	serveAndGet(t, env, "https", client)
 }
 
-// serveAndGet starts serve, checks GET /api/me answers 401, and stops it.
+// serveAndGet starts serve, checks GET /api/me answers 401 without a CSP and GET / answers the
+// SPA with one, over HTTP/2 when the scheme is https, and stops it.
 func serveAndGet(t *testing.T, env map[string]string, scheme string, client *http.Client) {
 	t.Helper()
 	sctx, stop := context.WithCancel(ctx)
@@ -204,8 +205,20 @@ func serveAndGet(t *testing.T, env map[string]string, scheme string, client *htt
 			t.Fatal(err)
 		}
 		resp.Body.Close()
-		if resp.StatusCode != http.StatusUnauthorized {
-			t.Errorf("GET /api/me: %d, want 401", resp.StatusCode)
+		if resp.StatusCode != http.StatusUnauthorized || resp.Header.Get("Content-Security-Policy") != "" ||
+			!strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
+			t.Errorf("GET /api/me: %d %v, want a JSON 401 without a CSP", resp.StatusCode, resp.Header)
+		}
+		if scheme == "https" && resp.ProtoMajor != 2 {
+			t.Errorf("GET /api/me over %s, want HTTP/2", resp.Proto)
+		}
+		resp, err = client.Get(scheme + "://" + a + "/runs/7")
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || !strings.Contains(resp.Header.Get("Content-Security-Policy"), "frame-ancestors 'none'") {
+			t.Errorf("GET /runs/7: %d %v, want the SPA", resp.StatusCode, resp.Header)
 		}
 	case err := <-done:
 		t.Fatalf("serve stopped: %v", err)

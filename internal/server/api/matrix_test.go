@@ -198,6 +198,10 @@ func matrixRows() []matrixRow {
 			return "/api/pools", map[string]string{"name": "pool" + f.next()}
 		}},
 		{"GET", "/api/agents", "yyyynn", static("/api/agents", nil)},
+		{"GET", "/api/tasks", "yyyynn", func(f *fixtures, _ store.User) (string, any) {
+			f.e.s.opts.Tasks = catalog(f.e.t)
+			return "/api/tasks", nil
+		}},
 		{"PATCH", "/api/agents/{id}", "ynnnnn", func(f *fixtures, _ store.User) (string, any) {
 			id, _ := f.agent()
 			return "/api/agents/" + itoa(id), map[string]any{"enabled": false}
@@ -275,6 +279,17 @@ func matrixRows() []matrixRow {
 		}},
 		{"POST", "/api/projects/{p}/pipelines/{id}/runs", "yyynnn", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/projects/matrix/pipelines/" + itoa(f.app().ID) + "/runs", map[string]any{}
+		}},
+		{"GET", "/api/projects/{p}/pipelines/{id}/parameters", "yyynnn", func(f *fixtures, _ store.User) (string, any) {
+			return "/api/projects/matrix/pipelines/" + itoa(f.app().ID) + "/parameters", nil
+		}},
+		{"GET", "/api/projects/{p}/deployments/current", "yyyynn", func(f *fixtures, _ store.User) (string, any) {
+			f.agent() // creates project matrix
+			return "/api/projects/matrix/deployments/current", nil
+		}},
+		{"GET", "/api/runs", "yyyynh", func(f *fixtures, _ store.User) (string, any) {
+			f.run(nil, false)
+			return "/api/runs?project=matrix", nil
 		}},
 		{"GET", "/api/runs/{id}", "yyyynh", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/runs/" + itoa(f.run(nil, false)), nil

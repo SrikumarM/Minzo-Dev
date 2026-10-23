@@ -96,7 +96,7 @@ func fill(p *plan.Plan, ctx Context, exp template.Result) {
 	p.PlanVersion = plan.Version
 	p.Parameters = []plan.Parameter{}
 	for _, prm := range exp.Parameters {
-		p.Parameters = append(p.Parameters, plan.Parameter{Name: prm.Name, Type: prm.Type, Value: value(prm.Value)})
+		p.Parameters = append(p.Parameters, plan.Parameter{Name: prm.Name, Type: prm.Type, Value: Value(prm.Value)})
 	}
 	p.Resources.Self = plan.Repository{Ref: ctx.Ref, SHA: ctx.Commit}
 	for _, r := range exp.Repositories {
@@ -109,20 +109,20 @@ func fill(p *plan.Plan, ctx Context, exp template.Result) {
 	}
 }
 
-// value converts a parameter value for the Plan: scalars as their text, mappings and lists as
+// Value converts a parameter value for the Plan: scalars as their text, mappings and lists as
 // JSON values.
-func value(n *ytree.Node) any {
+func Value(n *ytree.Node) any {
 	switch n.Kind {
 	case ytree.Map:
 		m := map[string]any{}
 		for _, p := range n.Pairs {
-			m[p.Key.Value] = value(p.Value)
+			m[p.Key.Value] = Value(p.Value)
 		}
 		return m
 	case ytree.List:
 		l := make([]any, len(n.Items))
 		for i, it := range n.Items {
-			l[i] = value(it)
+			l[i] = Value(it)
 		}
 		return l
 	}

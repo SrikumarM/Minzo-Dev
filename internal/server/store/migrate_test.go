@@ -14,6 +14,7 @@ import (
 	"github.com/batikair/pipelines/internal/server/store"
 	"github.com/batikair/pipelines/internal/server/store/storetest"
 	"github.com/batikair/pipelines/migrations"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -212,6 +213,63 @@ func TestMigrateChecks(t *testing.T) {
 			VALUES ($1, $2, $3, 'waiting', nullif($4, ''), $5)`, run, fmt.Sprint("S", i), i, c.reason, c.env)
 		if (err == nil) != c.ok {
 			t.Errorf("stage waiting for %q on %v: err %v, want ok %v", c.reason, c.env, err, c.ok)
+		}
+	}
+}
+
+// TestMigrateWeb covers U4: migration 0010 gives each deployment job instance of an earlier run the
+// environment its Plan job names, on every matrix leg and per stage, and leaves plain jobs NULL.
+func TestMigrateWeb(t *testing.T) {
+	pool := emptyPool(t)
+	upTo9 := fstest.MapFS{}
+	for _, name := range mustList(t) {
+		if name < "0010" {
+			b, err := migrations.FS.ReadFile(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			upTo9[name] = &fstest.MapFile{Data: b}
+		}
+	}
+	if _, err := store.Migrate(ctx, pool, upTo9); err != nil {
+		t.Fatal(err)
+	}
+	ship := func(env string) map[string]any {
+		return map[string]any{"name": "Ship", "kind": "deployment", "environment": map[string]any{"name": env}}
+	}
+	r, err := createRun(t, pool, store.NewRun{PipelineID: runPipeline(t, pool).ID, Reason: "Manual", SourceBranch: "refs/heads/main",
+		Plan: map[string]any{"stages": []any{
+			map[string]any{"name": "Staging", "jobs": []any{map[string]any{"name": "Compile", "kind": "job"}, ship("staging")}},
+			map[string]any{"name": "Prod", "jobs": []any{ship("production")}},
+		}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.CreateStages(ctx, pool, r.ID, []string{"Staging", "Prod"}); err != nil {
+		t.Fatal(err)
+	}
+	// The rows the scheduler wrote before 0010: Ship in Staging is a matrix of two legs.
+	if _, err := pool.Exec(ctx, `INSERT INTO run_jobs (run_id, stage_id, name, instance, position, total, kind)
+		SELECT $1, s.id, j.name, j.instance, 1, 1, j.kind FROM run_stages s JOIN (VALUES
+			('Staging', 'Compile', '', 'job'), ('Staging', 'Ship', 'eu', 'deployment'), ('Staging', 'Ship', 'us', 'deployment'),
+			('Prod', 'Ship', '', 'deployment')) AS j(stage, name, instance, kind) ON j.stage = s.name
+		WHERE s.run_id = $1`, r.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Migrate(ctx, pool, migrations.FS); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := pool.Query(ctx, `SELECT s.name || '/' || j.name || '/' || j.instance || '=' || coalesce(j.environment, 'NULL')
+		FROM run_jobs j JOIN run_stages s ON s.id = j.stage_id WHERE j.run_id = $1 ORDER BY j.id`, r.ID)
+	got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	want := []string{"Staging/Compile/=NULL", "Staging/Ship/eu=staging", "Staging/Ship/us=staging", "Prod/Ship/=production"}
+	if err != nil || strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Fatalf("jobs %v, %v; want %v", got, err, want)
+	}
+	for _, index := range []string{"runs_pipeline_id_idx", "run_jobs_environment_idx", "dispatches_lifecycle_succeeded_idx"} {
+		var ok bool
+		if err := pool.QueryRow(ctx, "SELECT to_regclass($1) IS NOT NULL", index).Scan(&ok); err != nil || !ok {
+			t.Errorf("index %s missing (%v)", index, err)
 		}
 	}
 }

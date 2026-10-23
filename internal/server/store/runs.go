@@ -5,6 +5,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -85,6 +86,11 @@ const runCols = `r.id, r.pipeline_id, pj.name, p.name, r.number, r.build_number,
 	r.reconcile_failures, coalesce(r.waiting_reason, ''), r.status_stale, r.redeploy_of_run_id
 	FROM runs r JOIN pipelines p ON p.id = r.pipeline_id JOIN projects pj ON pj.id = p.project_id`
 
+// runListCols is runCols without the JSON documents, which a run list does not show: Resources,
+// Parameters, Variables, Plan, Diagnostics and PullRequest scan as nil.
+var runListCols = strings.Replace(runCols, "r.resources, r.parameters, r.variables, r.plan, r.diagnostics, r.pull_request",
+	"NULL::jsonb, NULL::jsonb, NULL::jsonb, NULL::jsonb, NULL::jsonb, NULL::jsonb", 1)
+
 func scanRun(row pgx.Row) (Run, error) {
 	var r Run
 	err := row.Scan(&r.ID, &r.PipelineID, &r.Project, &r.Pipeline, &r.Number, &r.BuildNumber, &r.Name, &r.Status,
@@ -133,6 +139,19 @@ func CreateRun(ctx context.Context, tx pgx.Tx, r NewRun) (Run, error) {
 func RunByID(ctx context.Context, db DB, id int64) (Run, error) {
 	r, err := scanRun(db.QueryRow(ctx, "SELECT "+runCols+" WHERE r.id = $1", id))
 	return r, one(err)
+}
+
+// ListRuns returns up to limit runs of project, newest first, of pipeline id pipeline (0: any),
+// with an id below before (0: from the newest).
+// shortcut: without a pipeline the query walks runs across projects, add a project column when the
+// runs list nears 100 ms (TD-89).
+func ListRuns(ctx context.Context, db DB, project string, pipeline, before int64, limit int) ([]Run, error) {
+	rows, err := db.Query(ctx, "SELECT "+runListCols+` WHERE pj.name = $1 AND ($2::bigint = 0 OR r.pipeline_id = $2)
+		AND ($3::bigint = 0 OR r.id < $3) ORDER BY r.id DESC LIMIT $4`, project, pipeline, before, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Run, error) { return scanRun(row) })
 }
 
 // LockRun returns run id and locks its row until tx ends. The reconcile and every API write that

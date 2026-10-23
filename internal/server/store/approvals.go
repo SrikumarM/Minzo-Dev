@@ -59,6 +59,8 @@ type Approval struct {
 	Job          string
 	Config       json.RawMessage // the snapshot taken at creation
 	RequestedBy  string          // the run requester's username; "": none
+	RequesterID  *int64          // the run requester's user id; nil: none
+	Canceling    bool            // the run was asked to cancel
 	Approvals    int             // approve decisions so far
 	CreatedAt    time.Time
 	ExpiresAt    time.Time
@@ -67,7 +69,7 @@ type Approval struct {
 
 const approvalCols = `a.id, a.kind, a.status, a.run_id, pj.name, p.name, r.build_number, r.source_branch,
 	r.redeploy_of_run_id IS NOT NULL, s.name, coalesce(e.name, ''), coalesce(j.name, ''), a.config,
-	coalesce(u.username, ''),
+	coalesce(u.username, ''), r.requested_by_user_id, r.cancel_requested_at IS NOT NULL,
 	(SELECT count(*) FROM approval_decisions d WHERE d.approval_id = a.id AND d.decision = 'approve'),
 	a.created_at, a.expires_at, a.expires_at <= now()
 	FROM approvals a JOIN runs r ON r.id = a.run_id JOIN pipelines p ON p.id = r.pipeline_id
@@ -78,7 +80,7 @@ const approvalCols = `a.id, a.kind, a.status, a.run_id, pj.name, p.name, r.build
 func scanApproval(row pgx.Row) (Approval, error) {
 	var a Approval
 	err := row.Scan(&a.ID, &a.Kind, &a.Status, &a.RunID, &a.Project, &a.Pipeline, &a.BuildNumber, &a.SourceBranch,
-		&a.Redeploy, &a.Stage, &a.Environment, &a.Job, &a.Config, &a.RequestedBy, &a.Approvals, &a.CreatedAt,
+		&a.Redeploy, &a.Stage, &a.Environment, &a.Job, &a.Config, &a.RequestedBy, &a.RequesterID, &a.Canceling, &a.Approvals, &a.CreatedAt,
 		&a.ExpiresAt, &a.Due)
 	return a, err
 }
@@ -144,6 +146,20 @@ func ApprovalDecisions(ctx context.Context, db DB, id int64) ([]Decision, error)
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[Decision])
+}
+
+// DecidedBy returns which of approvals ids user has decided.
+func DecidedBy(ctx context.Context, db DB, user int64, ids []int64) (map[int64]bool, error) {
+	rows, err := db.Query(ctx, "SELECT approval_id FROM approval_decisions WHERE user_id = $1 AND approval_id = ANY($2)", user, ids)
+	if err != nil {
+		return nil, err
+	}
+	got, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	decided := make(map[int64]bool, len(got))
+	for _, id := range got {
+		decided[id] = true
+	}
+	return decided, err
 }
 
 // StageApproval returns the newest approval of stage for environment env that is not canceled.

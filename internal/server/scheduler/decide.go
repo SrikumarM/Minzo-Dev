@@ -390,16 +390,16 @@ func newJobs(p *plan.Plan, ids map[string]int64) []store.NewJob {
 	var out []store.NewJob
 	for _, ps := range p.Stages {
 		for _, j := range ps.Jobs {
-			kind := "job"
+			kind, env := "job", ""
 			switch {
 			case j.Kind == plan.KindDeployment:
-				kind = "deployment"
+				kind, env = "deployment", j.Environment.Name
 			case j.Pool != nil && j.Pool.Server:
 				kind = "server"
 			}
 			add := func(instance string, position, total int) {
 				out = append(out, store.NewJob{StageID: ids[ps.Name], Name: j.Name, Instance: instance, Position: position,
-					Total: total, Kind: kind})
+					Total: total, Kind: kind, Environment: env})
 			}
 			switch st := j.Strategy; {
 			case st != nil && len(st.Matrix) > 0:

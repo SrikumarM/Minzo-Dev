@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// The SPA's routes (docs/web-ui.md section 1, plus sign-in, account and the item pages) and the
+// rules for where a fresh session may land (KTD5). Pure: no DOM, so node --test loads it.
+
+const ROUTES = {
+  home: '/',
+  login: '/login',
+  account: '/account',
+  dashboard: '/p/:project',
+  pipelines: '/p/:project/pipelines',
+  pipeline: '/p/:project/pipelines/:id',
+  environments: '/p/:project/environments',
+  environment: '/p/:project/environments/:id',
+  connections: '/p/:project/connections',
+  library: '/p/:project/library',
+  approvals: '/approvals',
+  agents: '/agents',
+  regtokens: '/admin/regtokens',
+  tasks: '/tasks',
+  users: '/admin/users',
+  audit: '/admin/audit',
+  run: '/runs/:id',
+};
+
+// match returns the route name and its params ({project, id}) for a pathname, or notfound.
+export function match(path) {
+  const segs = path.split('/').slice(1);
+  for (const [name, pattern] of Object.entries(ROUTES)) {
+    const want = pattern.split('/').slice(1);
+    if (want.length !== segs.length) continue;
+    const params = {};
+    const ok = want.every((w, i) => {
+      if (w === ':id') return /^\d+$/.test(segs[i]) && (params.id = Number(segs[i])) >= 0;
+      if (w !== ':project') return w === segs[i];
+      try {
+        params.project = decodeURIComponent(segs[i]);
+      } catch {
+        return false;
+      }
+      return params.project !== '';
+    });
+    if (ok) return { name, params };
+  }
+  return { name: 'notfound', params: {} };
+}
+
+// safeNext returns next when it is a path on this site that the router knows, else null, so a
+// crafted sign-in link cannot send a fresh session to another site.
+export function safeNext(next) {
+  if (typeof next !== 'string' || !next.startsWith('/') || next.startsWith('//') || next.startsWith('/\\')) return null;
+  const name = match(next.split(/[?#]/)[0]).name;
+  return name === 'notfound' || name === 'login' ? null : next;
+}
+
+export const projectPath = (project, rest = '') => '/p/' + encodeURIComponent(project) + rest;
+
+// landing is where sign-in goes: next, else the last project while listed, else the first.
+export function landing(next, projects, last) {
+  const p = projects.includes(last) ? last : projects[0];
+  return safeNext(next) ?? (p ? projectPath(p) : '/');
+}
+
+// withProject is path on another project's same screen; an item page opens that screen's list.
+export function withProject(path, project) {
+  const { name, params } = match(path);
+  if (!params.project) return path;
+  const screen = { dashboard: '', pipeline: '/pipelines', environment: '/environments' }[name] ?? '/' + name;
+  return projectPath(project, screen);
+}

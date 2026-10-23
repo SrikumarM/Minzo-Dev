@@ -24,26 +24,28 @@ type decisionJSON struct {
 }
 
 type approvalJSON struct {
-	ID           int64          `json:"id"`
-	Kind         string         `json:"kind"`
-	Project      string         `json:"project"`
-	RunID        int64          `json:"runId"`
-	BuildNumber  string         `json:"buildNumber"`
-	Pipeline     string         `json:"pipeline"`
-	Stage        string         `json:"stage"`
-	Environment  string         `json:"environment,omitempty"`
-	Job          string         `json:"job,omitempty"`
-	Status       string         `json:"status"`
-	IsRedeploy   bool           `json:"isRedeploy"`
-	SourceBranch string         `json:"sourceBranch"`
-	RequestedBy  *string        `json:"requestedBy"`
-	RequestedAt  string         `json:"requestedAt"`
-	ExpiresAt    string         `json:"expiresAt"`
-	MinApprovals int            `json:"minApprovals"`
-	Approvals    int            `json:"approvals"`
-	Instructions string         `json:"instructions"`
-	NotifyUsers  *string        `json:"notifyUsers,omitempty"`
-	Decisions    []decisionJSON `json:"decisions,omitempty"`
+	ID                  int64          `json:"id"`
+	Kind                string         `json:"kind"`
+	Project             string         `json:"project"`
+	RunID               int64          `json:"runId"`
+	BuildNumber         string         `json:"buildNumber"`
+	Pipeline            string         `json:"pipeline"`
+	Stage               string         `json:"stage"`
+	Environment         string         `json:"environment,omitempty"`
+	Job                 string         `json:"job,omitempty"`
+	Status              string         `json:"status"`
+	IsRedeploy          bool           `json:"isRedeploy"`
+	SourceBranch        string         `json:"sourceBranch"`
+	RequestedBy         *string        `json:"requestedBy"`
+	RequestedAt         string         `json:"requestedAt"`
+	ExpiresAt           string         `json:"expiresAt"`
+	MinApprovals        int            `json:"minApprovals"`
+	Approvals           int            `json:"approvals"`
+	Instructions        string         `json:"instructions"`
+	NotifyUsers         *string        `json:"notifyUsers,omitempty"`
+	Decisions           []decisionJSON `json:"decisions,omitempty"`
+	CanApprove          bool           `json:"canApprove"`
+	CannotApproveReason string         `json:"cannotApproveReason,omitempty"` // omitted when CanApprove
 }
 
 // rules are what an approval's snapshot says about who may decide it.
@@ -69,12 +71,15 @@ func rulesOf(a store.Approval) (rules, error) {
 		instructions: c.Instructions}, err
 }
 
-func toApproval(a store.Approval, ds []store.Decision) (approvalJSON, error) {
+// toApproval shapes a for p, who has decided it when decided says so.
+func toApproval(p *rbac.Principal, a store.Approval, ds []store.Decision, decided bool) (approvalJSON, error) {
 	r, err := rulesOf(a)
+	why, _ := eligibility(p, a, r, decided)
 	out := approvalJSON{ID: a.ID, Kind: a.Kind, Project: a.Project, RunID: a.RunID, BuildNumber: a.BuildNumber,
 		Pipeline: a.Pipeline, Stage: a.Stage, Environment: a.Environment, Job: a.Job, Status: a.Status,
 		IsRedeploy: a.Redeploy, SourceBranch: a.SourceBranch, RequestedAt: ts(a.CreatedAt), ExpiresAt: ts(a.ExpiresAt),
-		MinApprovals: r.min, Approvals: a.Approvals, Instructions: r.instructions, NotifyUsers: r.notifyUsers}
+		MinApprovals: r.min, Approvals: a.Approvals, Instructions: r.instructions, NotifyUsers: r.notifyUsers,
+		CanApprove: why == "", CannotApproveReason: why}
 	if a.RequestedBy != "" {
 		out.RequestedBy = &a.RequestedBy
 	}
@@ -89,6 +94,7 @@ var approvalStatuses = []string{"pending", "approved", "rejected", "expired", "c
 // approvals is the inbox (R20): the approvals of runs in the projects the caller can read, newest
 // first, filtered by ?status=.
 func (s *Server) approvals(c *call) error {
+	// shortcut: no server-side project or runId approval filters and no GET /api/approvals/{id} (rest of A8), the browser filters on item fields; add them when one page no longer holds a project's pending approvals (TD-81)
 	status := c.r.URL.Query().Get("status")
 	if status != "" && !slices.Contains(approvalStatuses, status) {
 		return badRequest("status must be one of %s", strings.Join(approvalStatuses, ", "))
@@ -105,14 +111,53 @@ func (s *Server) approvals(c *call) error {
 	if err != nil {
 		return err
 	}
+	ids := make([]int64, len(as))
+	for i, a := range as {
+		ids[i] = a.ID
+	}
+	// A decision made after this read only turns a true into the approve call's 409.
+	decided, err := store.DecidedBy(c.ctx(), s.pool, c.p.User.ID, ids)
+	if err != nil {
+		return err
+	}
 	items := make([]approvalJSON, len(as))
 	for i, a := range as {
-		if items[i], err = toApproval(a, nil); err != nil {
+		if items[i], err = toApproval(c.p, a, nil, decided[a.ID]); err != nil {
 			return err
 		}
 	}
 	writeJSON(c.w, http.StatusOK, paged(items, limit, func(a approvalJSON) int64 { return a.ID }))
 	return nil
+}
+
+// eligibility returns "" when p may decide approval a now, else the reason with the error the
+// approve call answers, in decide's order (KTD13). decided: p has decided a already.
+func eligibility(p *rbac.Principal, a store.Approval, r rules, decided bool) (string, error) {
+	switch {
+	case a.Status != "pending":
+		return "not_pending", conflictErr("approval %d is %s", a.ID, a.Status)
+	case a.Due:
+		return "not_pending", conflictErr("approval %d has expired", a.ID)
+	case a.Canceling:
+		return "not_pending", conflictErr("run %d was asked to cancel, so approval %d can no longer be decided", a.RunID, a.ID)
+	}
+	listed := slices.Contains(r.roles, p.RoleIn(a.Project)) ||
+		slices.ContainsFunc(r.users, func(u string) bool { return strings.EqualFold(u, p.User.Username) })
+	approver := p.Can(rbac.ReleasesApprove, a.Project)
+	switch {
+	case a.Kind == "environment" && !approver:
+		return "no_permission", missing(rbac.ReleasesApprove)
+	case !listed && (a.Kind == "environment" || !approver):
+		return "not_approver", forbidden("approver", "you are not an approver of approval %d", a.ID)
+	case !r.allowRequester && a.RequesterID != nil && *a.RequesterID == p.User.ID:
+		if a.Kind == "manual" {
+			return "requester", conflictErr("self-approval is not allowed for this step")
+		}
+		return "requester", conflictErr("self-approval is not allowed for this environment")
+	case decided:
+		return "already_decided", conflictErr("you already decided approval %d", a.ID)
+	}
+	return "", nil
 }
 
 func (s *Server) approve(c *call) error { return s.decide(c, "approve") }
@@ -142,38 +187,18 @@ func (s *Server) decide(c *call, decision string) error {
 	}
 	var ds []store.Decision
 	err = s.tx(c, func(tx pgx.Tx) error {
-		run, err := store.LockRun(c.ctx(), tx, a.RunID)
-		if err != nil {
+		if _, err := store.LockRun(c.ctx(), tx, a.RunID); err != nil {
 			return err
 		}
 		if a, err = store.LockApproval(c.ctx(), tx, id); err != nil {
 			return err
 		}
-		switch {
-		case a.Status != "pending":
-			return conflictErr("approval %d is %s", id, a.Status)
-		case a.Due:
-			return conflictErr("approval %d has expired", id)
-		case run.CancelRequestedAt != nil:
-			return conflictErr("run %d was asked to cancel, so approval %d can no longer be decided", run.ID, id)
-		}
 		r, err := rulesOf(a)
 		if err != nil {
 			return err
 		}
-		listed := slices.Contains(r.roles, c.p.RoleIn(a.Project)) ||
-			slices.ContainsFunc(r.users, func(u string) bool { return strings.EqualFold(u, c.p.User.Username) })
-		approver := c.p.Can(rbac.ReleasesApprove, a.Project)
-		switch {
-		case a.Kind == "environment" && !approver:
-			return missing(rbac.ReleasesApprove)
-		case !listed && (a.Kind == "environment" || !approver):
-			return forbidden("approver", "you are not an approver of approval %d", id)
-		case !r.allowRequester && run.RequestedByUserID != nil && *run.RequestedByUserID == c.p.User.ID:
-			if a.Kind == "manual" {
-				return conflictErr("self-approval is not allowed for this step")
-			}
-			return conflictErr("self-approval is not allowed for this environment")
+		if _, err := eligibility(c.p, a, r, false); err != nil {
+			return err
 		}
 		err = store.DecideApproval(c.ctx(), tx, id, c.p.User.ID, decision, b.Comment, r.min)
 		if errors.Is(err, store.ErrConflict) {
@@ -201,7 +226,8 @@ func (s *Server) decide(c *call, decision string) error {
 	if err != nil {
 		return err
 	}
-	out, err := toApproval(a, ds)
+	// The caller's decision is among ds, so the answer never says canApprove.
+	out, err := toApproval(c.p, a, ds, true)
 	if err != nil {
 		return err
 	}

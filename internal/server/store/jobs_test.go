@@ -9,6 +9,7 @@ import (
 	"github.com/batikair/pipelines/internal/protocol"
 	"github.com/batikair/pipelines/internal/server/store"
 	"github.com/batikair/pipelines/internal/server/store/storetest"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -53,9 +54,16 @@ func TestJobs(t *testing.T) {
 	if err := store.CreateJobs(ctx, pool, run.ID, []store.NewJob{
 		{StageID: build, Name: "Test", Instance: "linux", Position: 1, Total: 2, Kind: "job"},
 		{StageID: build, Name: "Test", Instance: "windows", Position: 2, Total: 2, Kind: "job"},
-		{StageID: deploy, Name: "Web", Position: 1, Total: 1, Kind: "deployment"},
+		{StageID: deploy, Name: "Web", Position: 1, Total: 1, Kind: "deployment", Environment: "production"},
 	}); err != nil {
 		t.Fatal(err)
+	}
+	// A deployment instance records its environment; a plain job's stays NULL.
+	var envs []*string
+	rows, _ := pool.Query(ctx, "SELECT environment FROM run_jobs WHERE run_id = $1 ORDER BY id", run.ID)
+	if envs, err = pgx.CollectRows(rows, pgx.RowTo[*string]); err != nil || len(envs) != 3 || envs[0] != nil ||
+		envs[1] != nil || envs[2] == nil || *envs[2] != "production" {
+		t.Fatalf("environments %v, %v", envs, err)
 	}
 	// A repeated create of one instance is a conflict.
 	again := []store.NewJob{{StageID: build, Name: "Test", Instance: "linux", Position: 1, Total: 2, Kind: "job"}}

@@ -525,3 +525,6 @@ is in [git-hosts.md](git-hosts.md#10-metrics-and-alerts).
 | [0016](adr/0016-agent-executor-spool-and-job-reports.md) | The agent runs each step in a killable process tree, spools every masked line to disk, and reports through job-token routes |
 | [0017](adr/0017-artifact-records-resolve-and-redeploy-runs.md) | Artifacts are insert-only records of per-dispatch objects, downloads resolve on the server, and a redeploy is a new run of a rewritten stored Plan |
 | [0018](adr/0018-environment-checks-approvals-and-locks.md) | Environment checks gate a stage inside the reconcile, approvals are records with their own decisions, and an environment lock is one row per holder |
+| [0019](adr/0019-secrets-variable-groups-and-secure-files.md) | Library secrets are sealed per project, join a job's message only at claim, and every agent-sent text is masked again before it is stored |
+| [0020](adr/0020-tier1-tasks-connections-cache-and-server-http.md) | Tier 1 tasks run as thin native runners, connections join a job at claim, caches are indexed rows, and server HTTP calls leave the scheduler transaction |
+| [0021](adr/0021-web-ui-spa-embed-and-live-logs.md) | The web UI is a React SPA built with esbuild and embedded in the server, live logs stream over SSE from a per-stream database poll, and every other screen polls |

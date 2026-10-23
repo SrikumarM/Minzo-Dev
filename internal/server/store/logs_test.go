@@ -235,3 +235,40 @@ func TestDispatchProject(t *testing.T) {
 		}
 	}
 }
+
+// TestDispatchStream covers R41: the final flag, the result and the step records in seq order; a
+// running record of a finished dispatch reads as completed; an unknown dispatch is not found.
+func TestDispatchStream(t *testing.T) {
+	pool := storetest.New(t)
+	k := reporting(t, pool, nil, 3)
+	if final, result, steps, err := store.DispatchStream(ctx, pool, k.Dispatch); err != nil || final || result != "" || len(steps) != 0 {
+		t.Fatalf("new dispatch: %v %q %+v %v", final, result, steps, err)
+	}
+	if err := store.UpsertTimeline(ctx, pool, k, []protocol.TimelineRecord{
+		{Seq: 2, Name: "Build", Status: protocol.StepRunning},
+		{Seq: 1, Name: "Checkout", Status: protocol.StepCompleted, Result: protocol.Succeeded},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	show := func(steps []protocol.TimelineRecord) string {
+		var out []string
+		for _, s := range steps {
+			out = append(out, fmt.Sprintf("%d %s %s %s", s.Seq, s.Name, s.Status, s.Result))
+		}
+		return strings.Join(out, "; ")
+	}
+	final, result, steps, err := store.DispatchStream(ctx, pool, k.Dispatch)
+	if want := "1 Checkout completed Succeeded; 2 Build running "; err != nil || final || show(steps) != want {
+		t.Fatalf("running: %v %q %q %v; want steps %q", final, result, show(steps), err, want)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE dispatches SET status = 'finished', result = 'Failed', finished_at = now() WHERE id = $1", k.Dispatch); err != nil {
+		t.Fatal(err)
+	}
+	final, result, steps, err = store.DispatchStream(ctx, pool, k.Dispatch)
+	if want := "1 Checkout completed Succeeded; 2 Build completed "; err != nil || !final || result != protocol.Failed || show(steps) != want {
+		t.Fatalf("finished: %v %q %q %v; want steps %q", final, result, show(steps), err, want)
+	}
+	if _, _, _, err := store.DispatchStream(ctx, pool, 1<<40); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("unknown dispatch: %v", err)
+	}
+}

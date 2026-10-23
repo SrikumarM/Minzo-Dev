@@ -1,3 +1,7 @@
 /bin/
+# The web UI build output and dependencies; scripts/web.sh keeps node_modules out of the tree.
+/web/dist/*
+!/web/dist/.gitkeep
+/web/node_modules/
 # TLS files for deploy/docker-compose.yml; never commit keys.
 /deploy/tls/

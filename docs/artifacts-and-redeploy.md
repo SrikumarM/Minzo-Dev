@@ -1,6 +1,6 @@
 # Artifacts and redeploy
 
-> Status: implemented in milestone M9 ([ADR 0017](adr/0017-artifact-records-resolve-and-redeploy-runs.md)). Since M10 a redeploy passes the environment checks like any run. A person cannot download an artifact through the REST API or the UI yet.
+> Status: implemented in milestone M9 ([ADR 0017](adr/0017-artifact-records-resolve-and-redeploy-runs.md)). Since M10 a redeploy passes the environment checks like any run. A person cannot download an artifact through the REST API or the UI yet; the M14 run page lists a run's artifacts (TD-80).
 
 This document describes how build artifacts are stored, verified and kept immutable in S3-compatible object storage. It also covers the redeploy guard, which deploys a historic build's exact artifacts without rebuilding or checking out the app source.
 
@@ -438,4 +438,4 @@ What changed:
 - **TD-41:** git mirrors are never garbage collected; redeploy checkouts rely on that. See [tech-debt.md](tech-debt.md#register).
 - **TD-57:** no grant lets one project read another project's artifacts.
 - **TD-58:** runs carry no tags, so `tags` filters match no run.
-- Not built: a person downloading an artifact through the REST API or the UI (M14 shows the list); keeping what each environment currently runs in retention; object-store keys for task bundles and `PipelineCache@1`.
+- Not built: a person downloading an artifact through the REST API or the UI (the M14 run page shows the list, TD-80); keeping what each environment currently runs in retention; object-store keys for task bundles and `PipelineCache@1`.

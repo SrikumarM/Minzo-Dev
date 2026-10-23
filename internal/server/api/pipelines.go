@@ -4,6 +4,7 @@ package api
 
 import (
 	"cmp"
+	"encoding/json"
 	"errors"
 	"maps"
 	"net/http"
@@ -11,21 +12,40 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/batikair/pipelines/internal/protocol"
 	"github.com/batikair/pipelines/internal/server/gitprovider"
+	"github.com/batikair/pipelines/internal/server/runs"
 	"github.com/batikair/pipelines/internal/server/store"
 	"github.com/jackc/pgx/v5"
 )
 
 type pipelineJSON struct {
-	ID            int64   `json:"id"`
-	Name          string  `json:"name"`
-	Connection    string  `json:"connection"`
-	Repo          string  `json:"repo"`
-	DefaultBranch string  `json:"defaultBranch"`
-	YAMLPath      string  `json:"yamlPath"`
-	StatusName    string  `json:"statusName"`
-	RulesError    *string `json:"rulesError"` // why the last read of the default-branch file failed (R8)
-	CreatedAt     string  `json:"createdAt"`
+	ID            int64        `json:"id"`
+	Name          string       `json:"name"`
+	Connection    string       `json:"connection"`
+	Repo          string       `json:"repo"`
+	DefaultBranch string       `json:"defaultBranch"`
+	YAMLPath      string       `json:"yamlPath"`
+	StatusName    string       `json:"statusName"`
+	RulesError    *string      `json:"rulesError"` // why the last read of the default-branch file failed (R8)
+	CreatedAt     string       `json:"createdAt"`
+	LastRun       *runItemJSON `json:"lastRun"` // its newest run on any branch; null: none
+}
+
+// failingJSON is a pipeline that fails on its default branch (docs/web-ui.md, Failing pipelines).
+type failingJSON struct {
+	pipelineJSON
+	FailedRun     runItemJSON     `json:"failedRun"` // its newest failed run, which lastRun may not be (AE3)
+	FirstError    *firstErrorJSON `json:"firstError"`
+	FailureStreak int             `json:"failureStreak"`
+	FailingSince  string          `json:"failingSince"`
+}
+
+type firstErrorJSON struct {
+	Stage   string `json:"stage"` // "": a compile failure
+	Job     string `json:"job"`
+	Step    string `json:"step"` // "": the job failed before any step ran
+	Message string `json:"message"`
 }
 
 func toPipeline(p store.Pipeline) pipelineJSON {
@@ -37,7 +57,18 @@ func toPipeline(p store.Pipeline) pipelineJSON {
 	return out
 }
 
+func withLastRun(p pipelineJSON, last map[int64]store.Run) pipelineJSON {
+	if r, ok := last[p.ID]; ok {
+		item := toRunItem(r)
+		p.LastRun = &item
+	}
+	return p
+}
+
 func (s *Server) pipelines(c *call) error {
+	if c.r.URL.Query().Get("failing") == "true" {
+		return s.failingPipelines(c)
+	}
 	limit, after, err := page(c)
 	if err != nil {
 		return err
@@ -46,12 +77,123 @@ func (s *Server) pipelines(c *call) error {
 	if err != nil {
 		return err
 	}
+	ids := make([]int64, len(ps))
+	for i, p := range ps {
+		ids[i] = p.ID
+	}
+	last, err := store.LastRuns(c.ctx(), s.pool, ids)
+	if err != nil {
+		return err
+	}
 	items := make([]pipelineJSON, len(ps))
 	for i, p := range ps {
-		items[i] = toPipeline(p)
+		items[i] = withLastRun(toPipeline(p), last)
 	}
 	writeJSON(c.w, http.StatusOK, paged(items, limit, func(p pipelineJSON) int64 { return p.ID }))
 	return nil
+}
+
+// failingPipelines lists every failing pipeline of the project, newest failure first, unpaged (KTD11).
+// shortcut: failing=true builds firstError with four queries per failing pipeline, batch them by
+// run when the failing list nears 100 ms (TD-91).
+func (s *Server) failingPipelines(c *call) error {
+	fs, err := store.FailingPipelines(c.ctx(), s.pool, c.r.PathValue("p"))
+	if err != nil {
+		return err
+	}
+	ids := make([]int64, len(fs))
+	for i, f := range fs {
+		ids[i] = f.Pipeline.ID
+	}
+	last, err := store.LastRuns(c.ctx(), s.pool, ids)
+	if err != nil {
+		return err
+	}
+	items := make([]failingJSON, len(fs))
+	for i, f := range fs {
+		r, err := store.RunByID(c.ctx(), s.pool, f.RunID)
+		if err != nil {
+			return err
+		}
+		fe, err := s.firstError(c, r)
+		if err != nil {
+			return err
+		}
+		items[i] = failingJSON{pipelineJSON: withLastRun(toPipeline(f.Pipeline), last), FailedRun: toRunItem(r), FirstError: fe,
+			FailureStreak: f.Streak, FailingSince: ts(f.Since)}
+	}
+	writeJSON(c.w, http.StatusOK, list{Items: items})
+	return nil
+}
+
+// firstError returns the first error issue of failed run r in plan order, where each job
+// instance's step issues come first, then its dispatches', then its own. A run with no plan gives
+// its first error diagnostic. nil: none.
+func (s *Server) firstError(c *call, r store.Run) (*firstErrorJSON, error) {
+	if r.Plan == nil {
+		var ds []struct{ Severity, Message string }
+		if err := json.Unmarshal(r.Diagnostics, &ds); err != nil {
+			return nil, err
+		}
+		for _, d := range ds {
+			if d.Severity == "error" {
+				return &firstErrorJSON{Message: d.Message}, nil
+			}
+		}
+		return nil, nil
+	}
+	stages, err := store.StagesOfRun(c.ctx(), s.pool, r.ID)
+	if err != nil {
+		return nil, err
+	}
+	jobs, err := store.JobsOfRun(c.ctx(), s.pool, r.ID)
+	if err != nil {
+		return nil, err
+	}
+	ds, err := store.DispatchesOfRun(c.ctx(), s.pool, r.ID)
+	if err != nil {
+		return nil, err
+	}
+	steps, err := store.StepsOfRun(c.ctx(), s.pool, r.ID)
+	if err != nil {
+		return nil, err
+	}
+	byJob := map[int64][]store.Dispatch{}
+	for _, d := range ds {
+		if d.JobID != nil {
+			byJob[*d.JobID] = append(byJob[*d.JobID], d)
+		}
+	}
+	byStage := map[int64][]store.RunJob{}
+	for _, j := range jobs {
+		byStage[j.StageID] = append(byStage[j.StageID], j)
+	}
+	errorIn := func(is []protocol.Issue) (string, bool) {
+		for _, i := range is {
+			if i.Type == "error" {
+				return i.Message, true
+			}
+		}
+		return "", false
+	}
+	for _, st := range stages {
+		for _, j := range byStage[st.ID] {
+			for _, d := range byJob[j.ID] {
+				for _, step := range steps[d.ID] {
+					if m, ok := errorIn(step.Issues); ok {
+						return &firstErrorJSON{Stage: st.Name, Job: j.Name, Step: step.Name, Message: m}, nil
+					}
+				}
+				if m, ok := errorIn(d.Issues); ok {
+					return &firstErrorJSON{Stage: st.Name, Job: j.Name, Message: m}, nil
+				}
+			}
+			if m, ok := errorIn(j.Issues); ok {
+				return &firstErrorJSON{Stage: st.Name, Job: j.Name, Message: m}, nil
+			}
+		}
+	}
+	return nil, nil
 }
 
 // createPipeline registers a pipeline on a repository of a git connection of the project. The
@@ -136,5 +278,31 @@ func (s *Server) createPipeline(c *call) error {
 	}
 	s.opts.Wake()
 	writeJSON(c.w, http.StatusCreated, toPipeline(p))
+	return nil
+}
+
+// pipelineParameters answers the runtime parameters pipeline {id} declares at the head of
+// ?branch= (R37, KTD12), refusing the pipeline and the branch as queueRun does. It needs
+// runs.queue because it fetches from the git host.
+func (s *Server) pipelineParameters(c *call) error {
+	p, err := s.projectPipeline(c)
+	if err != nil {
+		return err
+	}
+	branch := c.r.URL.Query().Get("branch")
+	if err := checkQueueBranch(branch); err != nil {
+		return err
+	}
+	got, err := s.opts.Runs.Parameters(c.ctx(), runs.Request{Pipeline: p, Branch: branch})
+	if errors.Is(err, runs.ErrHost) {
+		return badGateway("%v", err)
+	}
+	if err != nil {
+		return err
+	}
+	if got.Diagnostics != nil {
+		return unprocessable(got.Diagnostics, "pipeline parameters could not be read")
+	}
+	writeJSON(c.w, http.StatusOK, got)
 	return nil
 }

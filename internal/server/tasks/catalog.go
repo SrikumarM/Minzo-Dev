@@ -192,6 +192,17 @@ func (c *Catalog) Resolve(ref string) (*Task, error) {
 	return t, nil
 }
 
+// List returns the T1 tasks, the ones that ship, in catalogue order.
+func (c *Catalog) List() []*Task {
+	var out []*Task
+	for _, t := range c.tasks {
+		if t.Tier == "T1" {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
 // find returns the first task called name, of the given major or of any major when major is 0.
 func (c *Catalog) find(name string, major int) *Task {
 	for _, t := range c.tasks {

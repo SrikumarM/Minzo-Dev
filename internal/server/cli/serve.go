@@ -30,6 +30,7 @@ import (
 	"github.com/batikair/pipelines/internal/server/secrets"
 	"github.com/batikair/pipelines/internal/server/store"
 	"github.com/batikair/pipelines/internal/server/watchdog"
+	"github.com/batikair/pipelines/web"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -163,9 +164,10 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 	mux.Handle("GET /download/{name}", downloads(cfg.AgentDir))
 	// Outside the API's gates: the dispatch's job token is the proxy's only credential (ADR 0002).
 	mux.Handle(gitproxy.Pattern, proxy)
-	mux.Handle("/", api.New(pool, m, api.Options{SessionTTL: cfg.SessionTTL, TrustedProxies: cfg.TrustedProxies, Log: log,
+	mux.Handle("/", web.Handler())
+	mux.Handle("/api/", api.New(pool, m, api.Options{SessionTTL: cfg.SessionTTL, TrustedProxies: cfg.TrustedProxies, Log: log,
 		Hub: hub, PollStop: pollStop, Sealer: sealer, Wake: worker.Wake, PublicURL: cfg.PublicURL, Mirrors: mirrors, Runs: creator,
-		Objects: objs}))
+		Objects: objs, Tasks: comp.Tasks()}))
 	// No WriteTimeout: a proxied checkout streams for as long as the pack takes.
 	srv := &http.Server{
 		Handler:           mux,
@@ -179,7 +181,9 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 		return err
 	}
 	if certs != nil {
-		srv.TLSConfig = &tls.Config{Certificates: certs, MinVersion: tls.VersionTLS12}
+		// The listener is wrapped here, so Go adds HTTP/2 only when asked; a browser's log streams
+		// and polls would otherwise hit the six-connection limit of HTTP/1.1.
+		srv.TLSConfig = &tls.Config{Certificates: certs, MinVersion: tls.VersionTLS12, NextProtos: []string{"h2", "http/1.1"}}
 		ln = tls.NewListener(ln, srv.TLSConfig)
 	}
 	log.Info("listening", "addr", ln.Addr().String(), "tls", certs != nil)

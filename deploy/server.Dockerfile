@@ -6,11 +6,20 @@
 # time, never copied in (deploy/docker-compose.yml mounts deploy/tls). The agent binaries for
 # GET /download/ are in /usr/share/ci/agents (CI_AGENT_DIR).
 
+# The web UI bundle, built on the same Node tag as scripts/web.sh with the same steps.
+FROM node:24.21.0-trixie-slim AS web
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --ignore-scripts
+COPY web/ ./
+RUN npm run build
+
 FROM golang:1.27 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
+COPY --from=web /web/dist ./web/dist
 ARG VERSION=dev
 RUN CGO_ENABLED=0 go build -trimpath \
 	-ldflags "-s -w -X github.com/batikair/pipelines/internal/version.Version=${VERSION}" \

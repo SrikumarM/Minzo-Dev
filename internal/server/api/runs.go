@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/batikair/pipelines/internal/server/gitprovider"
@@ -18,6 +19,7 @@ import (
 // runJSON is a run as a queue answers it.
 type runJSON struct {
 	ID              int64   `json:"id"`
+	Project         string  `json:"project"`
 	PipelineID      int64   `json:"pipelineId"`
 	Number          int64   `json:"number"`
 	BuildNumber     string  `json:"buildNumber"`
@@ -36,17 +38,22 @@ type runJSON struct {
 	CancelRequested bool   `json:"cancelRequested"`
 }
 
+// runItemJSON is a run as GET /api/runs lists it.
+type runItemJSON struct {
+	runJSON
+	StartedAt  *string `json:"startedAt"`
+	FinishedAt *string `json:"finishedAt"`
+}
+
 // runDetailJSON is a run as GET /api/runs/{id} returns it. Queue-time variables are never
 // returned (KTD13).
 type runDetailJSON struct {
-	runJSON
+	runItemJSON
 	Resources   json.RawMessage `json:"resources"`
 	Parameters  json.RawMessage `json:"parameters"`
 	PullRequest json.RawMessage `json:"pullRequest"`
 	Plan        json.RawMessage `json:"plan"`
 	Diagnostics json.RawMessage `json:"diagnostics"`
-	StartedAt   *string         `json:"startedAt"`
-	FinishedAt  *string         `json:"finishedAt"`
 	GitStatus   []gitStatusJSON `json:"gitStatus"`
 	Artifacts   []artifactJSON  `json:"artifacts"`
 }
@@ -74,10 +81,14 @@ type gitStatusJSON struct {
 }
 
 func toRun(r store.Run) runJSON {
-	return runJSON{ID: r.ID, PipelineID: r.PipelineID, Number: r.Number, BuildNumber: r.BuildNumber, Name: r.Name,
+	return runJSON{ID: r.ID, Project: r.Project, PipelineID: r.PipelineID, Number: r.Number, BuildNumber: r.BuildNumber, Name: r.Name,
 		Status: r.Status, Result: r.Result, Reason: r.Reason, SourceBranch: r.SourceBranch, SourceSHA: r.SourceSHA,
 		RequestedBy: r.RequestedFor, CreatedAt: ts(r.CreatedAt), WaitingReason: r.WaitingReason,
 		CancelRequested: r.CancelRequestedAt != nil, IsRedeploy: r.RedeployOfRunID != nil, RedeployOfRunID: r.RedeployOfRunID}
+}
+
+func toRunItem(r store.Run) runItemJSON {
+	return runItemJSON{runJSON: toRun(r), StartedAt: optTS(r.StartedAt), FinishedAt: optTS(r.FinishedAt)}
 }
 
 func toGitStatus(o store.StatusRow) gitStatusJSON {
@@ -100,6 +111,32 @@ func toGitStatus(o store.StatusRow) gitStatusJSON {
 	return g
 }
 
+// projectPipeline loads the {id} pipeline of project {p}; another project's
+// pipeline is not found.
+func (s *Server) projectPipeline(c *call) (store.Pipeline, error) {
+	id, err := pathID(c, "id")
+	if err != nil {
+		return store.Pipeline{}, notFound("pipeline")
+	}
+	p, err := store.PipelineByID(c.ctx(), s.pool, id)
+	if errors.Is(err, store.ErrNotFound) || err == nil && p.Project != c.r.PathValue("p") {
+		return store.Pipeline{}, notFound("pipeline")
+	}
+	return p, err
+}
+
+// checkQueueBranch refuses a tag or a SHA (AS4); "" means the default branch.
+func checkQueueBranch(branch string) error {
+	full := branch
+	if !strings.HasPrefix(full, "refs/") {
+		full = "refs/heads/" + full
+	}
+	if branch != "" && (gitprovider.ValidSHA(branch) || !strings.HasPrefix(full, "refs/heads/") || gitprovider.CheckRef(full) != nil) {
+		return unprocessable(nil, "branch must be a branch name such as main or refs/heads/main; tags and commits cannot be queued")
+	}
+	return nil
+}
+
 // queueRun compiles a pipeline at the head of a branch and queues a Manual run (R29). The git
 // work runs before the transaction; runs.Create writes the run.queue audit row.
 func (s *Server) queueRun(c *call) error {
@@ -111,24 +148,12 @@ func (s *Server) queueRun(c *call) error {
 	if err := decode(c, &b); err != nil {
 		return err
 	}
-	id, err := pathID(c, "id")
-	if err != nil {
-		return notFound("pipeline")
-	}
-	p, err := store.PipelineByID(c.ctx(), s.pool, id)
-	if errors.Is(err, store.ErrNotFound) || err == nil && p.Project != c.r.PathValue("p") {
-		return notFound("pipeline")
-	}
+	p, err := s.projectPipeline(c)
 	if err != nil {
 		return err
 	}
-	// AS4: only branches; a tag or a SHA is refused.
-	full := b.Branch
-	if !strings.HasPrefix(full, "refs/") {
-		full = "refs/heads/" + full
-	}
-	if b.Branch != "" && (gitprovider.ValidSHA(b.Branch) || !strings.HasPrefix(full, "refs/heads/") || gitprovider.CheckRef(full) != nil) {
-		return unprocessable(nil, "branch must be a branch name such as main or refs/heads/main; tags and commits cannot be queued")
+	if err := checkQueueBranch(b.Branch); err != nil {
+		return err
 	}
 	// AS5: a string is its text; any other JSON value is its JSON.
 	params := map[string]string{}
@@ -155,6 +180,41 @@ func (s *Server) queueRun(c *call) error {
 		return err
 	}
 	writeJSON(c.w, http.StatusCreated, toRun(run))
+	return nil
+}
+
+// listRuns lists the runs of ?project=, newest first, narrowed to ?pipelineId= (R35, KTD10).
+// shortcut: no filter by branch, result, reason or requester and no per-run stage strip, add them
+// when the Runs tab needs more than project and pipeline (TD-76).
+func (s *Server) listRuns(c *call) error {
+	q := c.r.URL.Query()
+	project := q.Get("project")
+	if project == "" {
+		return badRequest("project is required")
+	}
+	var pipeline int64
+	if v := q.Get("pipelineId"); v != "" {
+		var err error
+		if pipeline, err = strconv.ParseInt(v, 10, 64); err != nil || pipeline < 1 {
+			return badRequest("pipelineId must be a whole number from 1")
+		}
+	}
+	if err := inProject(c, rbac.Read, project, "project"); err != nil {
+		return err
+	}
+	limit, before, err := page(c)
+	if err != nil {
+		return err
+	}
+	rs, err := store.ListRuns(c.ctx(), s.pool, project, pipeline, before, limit)
+	if err != nil {
+		return err
+	}
+	items := make([]runItemJSON, len(rs))
+	for i, r := range rs {
+		items[i] = toRunItem(r)
+	}
+	writeJSON(c.w, http.StatusOK, paged(items, limit, func(r runItemJSON) int64 { return r.ID }))
 	return nil
 }
 
@@ -198,9 +258,8 @@ func (s *Server) run(c *call) error {
 	for i, a := range arts {
 		as[i] = artifactJSON{Name: a.Name, Size: a.Size, SHA256: a.SHA256, CreatedAt: ts(a.CreatedAt), Pruned: a.PrunedAt != nil}
 	}
-	writeJSON(c.w, http.StatusOK, runDetailJSON{runJSON: toRun(r), Resources: r.Resources, Parameters: r.Parameters,
-		PullRequest: r.PullRequest, Plan: r.Plan, Diagnostics: r.Diagnostics, StartedAt: optTS(r.StartedAt),
-		FinishedAt: optTS(r.FinishedAt), GitStatus: gs, Artifacts: as})
+	writeJSON(c.w, http.StatusOK, runDetailJSON{runItemJSON: toRunItem(r), Resources: r.Resources, Parameters: r.Parameters,
+		PullRequest: r.PullRequest, Plan: r.Plan, Diagnostics: r.Diagnostics, GitStatus: gs, Artifacts: as})
 	return nil
 }
 

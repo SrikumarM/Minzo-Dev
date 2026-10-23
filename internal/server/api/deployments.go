@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package api
+
+import (
+	"net/http"
+
+	"github.com/batikair/pipelines/internal/server/store"
+)
+
+// deployedJSON is the run live in a deployed-where cell (R24).
+type deployedJSON struct {
+	RunID        int64   `json:"runId"`
+	BuildNumber  string  `json:"buildNumber"`
+	SourceBranch string  `json:"sourceBranch"`
+	SourceSHA    string  `json:"sourceSha"`
+	RequestedBy  string  `json:"requestedBy"`
+	StartedAt    *string `json:"startedAt"`
+	FinishedAt   *string `json:"finishedAt"`
+	IsRedeploy   bool    `json:"isRedeploy"`
+	// RedeployOfBuildNumber is the build number of a redeploy's source run; nil: not a redeploy.
+	RedeployOfBuildNumber *string `json:"redeployOfBuildNumber"`
+}
+
+// mixedJSON is the "Mixed: count of total targets on buildNumber" line of a VM cell.
+type mixedJSON struct {
+	Count       int    `json:"count"`
+	Total       int    `json:"total"`
+	RunID       int64  `json:"runId"`
+	BuildNumber string `json:"buildNumber"`
+}
+
+type deploymentCellJSON struct {
+	Live  deployedJSON `json:"live"`
+	Mixed *mixedJSON   `json:"mixed"`
+}
+
+type deploymentItemJSON struct {
+	PipelineID int64                         `json:"pipelineId"`
+	Pipeline   string                        `json:"pipeline"`
+	Cells      map[string]deploymentCellJSON `json:"cells"` // by environment name; none: nothing live
+}
+
+type environmentRefJSON struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+}
+
+// liveOf returns the run most targets run, the newer (higher id) on a tie, and when targets
+// differ the newest other run and how many targets run it (KTD14). A 0 target has no build: it
+// counts in the total but never wins. live is 0 when no target has a build.
+func liveOf(targets []int64) (live, mixed int64, count int) {
+	n := map[int64]int{}
+	for _, r := range targets {
+		if r != 0 {
+			n[r]++
+		}
+	}
+	for r, c := range n {
+		if c > n[live] || c == n[live] && r > live {
+			live = r
+		}
+	}
+	for r := range n {
+		if r != live && r > mixed {
+			mixed = r
+		}
+	}
+	return live, mixed, n[mixed]
+}
+
+// currentDeployments answers, per pipeline of the project with a started deployment job and per
+// environment, the live run and for a VM cell the mixed line (R39, KTD14).
+// shortcut: no Deploying, Pending approval, Waiting for lock or Last attempt failed lines (rest of
+// A11), add them when the grid must show deployments in flight (TD-83).
+func (s *Server) currentDeployments(c *call) error {
+	envs, cells, runs, err := store.CurrentDeployments(c.ctx(), s.pool, c.r.PathValue("p"))
+	if err != nil {
+		return err
+	}
+	out := struct {
+		Environments []environmentRefJSON `json:"environments"`
+		Items        []deploymentItemJSON `json:"items"`
+	}{Environments: make([]environmentRefJSON, len(envs)), Items: []deploymentItemJSON{}}
+	for i, e := range envs {
+		out.Environments[i] = environmentRefJSON{e.ID, e.Name}
+	}
+	for _, cell := range cells {
+		if n := len(out.Items); n == 0 || out.Items[n-1].PipelineID != cell.PipelineID {
+			out.Items = append(out.Items, deploymentItemJSON{PipelineID: cell.PipelineID, Pipeline: cell.Pipeline,
+				Cells: map[string]deploymentCellJSON{}})
+		}
+		live, mixed, count := cell.LiveRunID, int64(0), 0
+		if cell.TargetRuns != nil {
+			live, mixed, count = liveOf(cell.TargetRuns)
+		}
+		if live == 0 {
+			continue
+		}
+		r := runs[live]
+		d := deploymentCellJSON{Live: deployedJSON{RunID: r.ID, BuildNumber: r.BuildNumber, SourceBranch: r.SourceBranch,
+			SourceSHA: r.SourceSHA, RequestedBy: r.RequestedFor, StartedAt: optTS(r.StartedAt), FinishedAt: optTS(r.FinishedAt),
+			IsRedeploy: r.RedeployOfRunID != nil}}
+		if r.RedeployOfRunID != nil {
+			b := runs[*r.RedeployOfRunID].BuildNumber
+			d.Live.RedeployOfBuildNumber = &b
+		}
+		if mixed != 0 {
+			d.Mixed = &mixedJSON{Count: count, Total: len(cell.TargetRuns), RunID: mixed, BuildNumber: runs[mixed].BuildNumber}
+		}
+		out.Items[len(out.Items)-1].Cells[cell.Environment] = d
+	}
+	writeJSON(c.w, http.StatusOK, out)
+	return nil
+}

@@ -13,12 +13,13 @@ import (
 
 // NewJob is a job instance to create: a plain job, a matrix leg or a parallel slot.
 type NewJob struct {
-	StageID  int64
-	Name     string
-	Instance string // "": a plain job; a matrix leg name or a parallel slot number
-	Position int    // System.JobPositionInPhase
-	Total    int    // System.TotalJobsInPhase
-	Kind     string // job, deployment or server
+	StageID     int64
+	Name        string
+	Instance    string // "": a plain job; a matrix leg name or a parallel slot number
+	Position    int    // System.JobPositionInPhase
+	Total       int    // System.TotalJobsInPhase
+	Kind        string // job, deployment or server
+	Environment string // a deployment's environment name; "": not a deployment
 }
 
 // RunJob is the scheduler's row of one job instance of a run.
@@ -47,9 +48,9 @@ type RunJob struct {
 // exists already; the transaction is then aborted.
 func CreateJobs(ctx context.Context, db DB, run int64, jobs []NewJob) error {
 	var (
-		stages                  []int64
-		names, instances, kinds []string
-		positions, totals       []int
+		stages                        []int64
+		names, instances, kinds, envs []string
+		positions, totals             []int
 	)
 	for _, j := range jobs {
 		stages = append(stages, j.StageID)
@@ -58,10 +59,13 @@ func CreateJobs(ctx context.Context, db DB, run int64, jobs []NewJob) error {
 		positions = append(positions, j.Position)
 		totals = append(totals, j.Total)
 		kinds = append(kinds, j.Kind)
+		envs = append(envs, j.Environment)
 	}
-	_, err := db.Exec(ctx, `INSERT INTO run_jobs (run_id, stage_id, name, instance, position, total, kind)
-		SELECT $1, * FROM unnest($2::bigint[], $3::text[], $4::text[], $5::integer[], $6::integer[], $7::text[])`,
-		run, stages, names, instances, positions, totals, kinds)
+	_, err := db.Exec(ctx, `INSERT INTO run_jobs (run_id, stage_id, name, instance, position, total, kind, environment)
+		SELECT $1, s, n, i, p, t, k, nullif(e, '')
+		FROM unnest($2::bigint[], $3::text[], $4::text[], $5::integer[], $6::integer[], $7::text[], $8::text[])
+			AS u(s, n, i, p, t, k, e)`,
+		run, stages, names, instances, positions, totals, kinds, envs)
 	return conflict(err)
 }
 

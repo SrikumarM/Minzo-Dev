@@ -433,26 +433,56 @@ Container jobs were deferred on 2026-10-21. See [Post-v1](#post-v1-deferred-2026
 
 ### M14: Web UI (React SPA)
 
-1. Apply the brand kit and the front-end design guidelines before writing any markup.
-2. Screens (specified in [web-ui.md](web-ui.md)):
-   - Login
-   - **Dashboard** (home): failing pipelines, pending approvals, what is deployed where, agents
-     and recent runs
-   - Pipelines (and queue run with the runtime-parameters form)
-   - Run: stage graph, per-target dispatch grid by batch, live SSE logs, artifacts,
-     **Redeploy**
-   - **Approvals inbox**: "Approve & Release", or Reject with a comment
-   - Environments: resources, tags, checks editor
-   - Pools and agents: status, enable/disable, capabilities
-   - Registration tokens
-   - Connections
-   - Library: variable groups, secure files
-   - Tasks
-   - Users and roles
-   - Audit log
-3. Embed the build with `go:embed`.
+Done. What shipped:
+
+1. The design plan came before any markup: [web-ui.md](web-ui.md#19-visual-design) section 19,
+   "Visual design", with six named colours, system font stacks only (common UI fonts are OFL,
+   outside the allowed licences), wireframes, principles, and a review against the brief. Light
+   theme only.
+2. The SPA in `web/`: plain JavaScript and JSX, React and React DOM 19.3.0 as the only runtime
+   dependencies, built by one esbuild call into hashed files
+   ([ADR 0021](adr/0021-web-ui-spa-embed-and-live-logs.md)). Router, fetch wrapper and poll hook
+   are house code; pure logic in `web/src/lib/` has `node:test` self-checks that run before
+   every build. `scripts/web.sh` runs `lock`, `build` and `e2e` in pinned Docker images
+   (`node:24.21.0-trixie-slim`, and the Playwright image of the `@playwright/test` pin), so Node
+   is never needed on the host. `make web` calls it, and `deploy/server.Dockerfile` builds the
+   bundle in a Node stage, so a released image always carries the UI.
+3. `ci-server` embeds `web/dist` with `go:embed` and serves it outside `/api/`: deep links answer
+   `index.html`, hashed assets are cached for a year, and a plain Go build serves a placeholder
+   that names `make web`. The page carries a strict Content-Security-Policy, and server text
+   renders as text only ([security.md](security.md#threat-model)). With its own TLS the server
+   now offers HTTP/2.
+4. Every screen of [web-ui.md](web-ui.md): Login and Choose a password, My account, the
+   Dashboard (failing pipelines, pending approvals, what's deployed where, agents, recent runs),
+   Pipelines with the queue dialog, the run page (track, jobs, dispatch grid, live log), the
+   Approvals inbox, Environments with the checks editor, Pools and agents, Registration tokens,
+   Connections, Library, Tasks, Users and roles, and the Audit log.
+5. API additions ([api/rest.md](api/rest.md)): `project` on run objects, `GET /api/runs`, the
+   pipeline `lastRun` and `failing=true` filter, the parameters route, `canApprove` and
+   `cannotApproveReason` from one eligibility function shared with the approve call,
+   `GET /api/projects/{p}/deployments/current`, `GET /api/tasks`, and the live log stream over
+   SSE with resume, a keepalive, a 5-minute lifetime and a per-replica cap. Migration
+   `0010_web.sql` records each deployment job's environment
+   ([configuration.md](configuration.md#upgrading-to-m14-migration-0010) has the upgrade note).
+6. `internal/lint/npm_license_test.go` checks the lockfile's licences and `NOTICE`
+   ([TD-33](tech-debt.md#resolved) resolved), and the SPDX lint covers the web sources.
+7. Deferred with tech-debt rows: runs list filters and the stage strip, `sourceMessage`,
+   `waitedSeconds`, pipeline edit, artifact download, approval filters, the environment
+   Deployments tab, the other deployed-where lines, a single-pipeline `GET` and the `gitStatus`
+   refresh after a final run (TD-76 to TD-85); the design's shortcuts are TD-86 to TD-91.
 
 **Accept when:** the browser test flows pass (see [UI checks](#ui-checks)).
+
+How it is met: `scripts/web.sh e2e` builds the bundle, starts `TestWebHarness`
+(`internal/server/cli/web_e2e_test.go`, only with `CI_WEB_E2E=1`) in process with in-process
+agents on the real agent protocol, a gittest repository and seeded projects, users and pipelines,
+on the `pipelines-testdb` and `pipelines-tests3` containers, and runs the Playwright flows in
+`web/e2e/flows/` with Chromium in the harness's network namespace. The flows cover each UI check
+below and a smoke flow that opens every navigation screen as an admin; every flow fails on a
+console error, a page error or a Retry panel. Go tests cover each new route against the
+`pipelines-testdb` container, permission denials included, and run every `cannotApproveReason`
+through both the list and the approve call. A load test holds 1,000 streams from one session
+and shows a heartbeat and a log write are not delayed.
 
 ### M15: Examples, docs, end-to-end harness
 

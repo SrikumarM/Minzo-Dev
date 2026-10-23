@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Pure helpers of the admin screens (docs/web-ui.md sections 9 to 15): the audit action area,
+// list and capability fields, variable group rows, role assignments, file sizes and connection bodies.
+
+// auditAction: an action ending in "*" (approval.*) is an area the SPA filters over the loaded
+// pages, because the API matches one action name; any other action goes to the server.
+export function auditAction(input) {
+  const a = input.trim();
+  if (a.endsWith('*')) return { action: '', area: a.slice(0, -1) };
+  return { action: a, area: null };
+}
+
+// auditRows joins loaded pages (a later poll can repeat a row) and keeps the rows in area.
+export function auditRows(pages, area) {
+  const seen = new Set();
+  return pages.flat().filter((e) => !seen.has(e.id) && seen.add(e.id) && (area == null || e.action.startsWith(area)));
+}
+
+// splitList reads "a, b" or one entry per line.
+export const splitList = (text) =>
+  text
+    .split(/[,\n]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+// parseCapabilities reads name=value lines into {map, error}.
+export function parseCapabilities(text) {
+  const map = {};
+  for (const line of text.split('\n').map((l) => l.trim())) {
+    if (!line) continue;
+    const at = line.indexOf('=');
+    if (at < 0) return { map, error: `Write each capability as name=value on its own line: "${line}" has no "=".` };
+    const name = line.slice(0, at).trim();
+    if (!name) return { map, error: `Write each capability as name=value on its own line: "${line}" has no name.` };
+    map[name] = line.slice(at + 1).trim();
+  }
+  return { map, error: null };
+}
+
+export const capabilitiesText = (map) =>
+  Object.entries(map ?? {})
+    .map(([k, v]) => `${k}=${v}`)
+    .join('\n');
+
+// groupRows turns a group's variables into editor rows; a stored secret comes without a value.
+export const groupRows = (variables) =>
+  Object.entries(variables ?? {}).map(([name, v]) => ({ name, value: v.value ?? '', isSecret: v.isSecret, stored: v.isSecret, replace: false }));
+
+// groupBody is the variables map to send. A stored secret that stays secret and was not replaced
+// goes as {isSecret: true}, so the server keeps its value and the page never holds it.
+export function groupBody(rows) {
+  const out = {};
+  for (const r of rows) {
+    const name = r.name.trim();
+    if (!name) continue;
+    out[name] = r.stored && r.isSecret && !r.replace ? { isSecret: true } : { value: r.value, isSecret: r.isSecret };
+  }
+  return out;
+}
+
+// rolesForm and rolesBody map the API's role list to the editor ({global, projects: {name: role}}) and back.
+export function rolesForm(roles) {
+  const form = { global: '', projects: {} };
+  for (const r of roles) {
+    if (r.project == null) form.global = r.role;
+    else form.projects[r.project] = r.role;
+  }
+  return form;
+}
+
+export function rolesBody(form) {
+  const out = form.global ? [{ role: form.global, project: null }] : [];
+  for (const [project, role] of Object.entries(form.projects)) if (role) out.push({ role, project });
+  return out;
+}
+
+export function bytes(n) {
+  if (n < 1024) return `${n} bytes`;
+  if (n < 1048576) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / 1048576).toFixed(1)} MB`;
+}
+
+export const GIT_KINDS = ['github', 'gitlab', 'ms-git-repos', 'generic-git'];
+
+// AUTH lists the auth shapes each kind takes (docs/api/rest.md /api/connections), the first the default.
+export const AUTH = {
+  github: ['token'],
+  gitlab: ['token'],
+  'ms-git-repos': ['token'],
+  'generic-git': ['token', 'basic', 'none'],
+  registry: ['basic'],
+  generic: ['token', 'basic'],
+};
+
+const auth = (f) => (f.method === 'token' ? { token: f.token } : f.method === 'basic' ? { username: f.username, password: f.password } : {});
+
+// connectionBody is the POST body for a new connection (conn null) or the PATCH body of what the
+// form changed. Secrets go only on create or when the person chose Replace.
+export function connectionBody(conn, f, project) {
+  const git = GIT_KINDS.includes(f.kind);
+  const report = f.kind !== 'generic-git' && f.reportStatus;
+  const secretUsed = f.triggerMode !== 'poll';
+  if (!conn) {
+    const body = { project, kind: f.kind, name: f.name, url: f.url, auth: auth(f) };
+    if (!git) return body;
+    Object.assign(body, { triggerMode: f.triggerMode, pollIntervalSeconds: Number(f.pollIntervalSeconds), reportStatus: report });
+    if (secretUsed && f.webhookSecret) body.webhookSecret = f.webhookSecret;
+    return body;
+  }
+  const body = {};
+  if (f.name !== conn.name) body.name = f.name;
+  if (f.url !== conn.url) body.url = f.url;
+  if (f.replaceAuth) body.auth = auth(f);
+  if (!git) return body;
+  if (f.triggerMode !== conn.triggerMode) body.triggerMode = f.triggerMode;
+  if (Number(f.pollIntervalSeconds) !== conn.pollIntervalSeconds) body.pollIntervalSeconds = Number(f.pollIntervalSeconds);
+  if (report !== Boolean(conn.reportStatus)) body.reportStatus = report;
+  if (f.replaceSecret) body.webhookSecret = f.webhookSecret;
+  return body;
+}

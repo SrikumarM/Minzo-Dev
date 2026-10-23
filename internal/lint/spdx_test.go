@@ -19,7 +19,7 @@ func needsSPDX(rel string) bool {
 	}
 	base := path.Base(rel)
 	switch path.Ext(base) {
-	case ".go", ".sh", ".ps1", ".yml", ".yaml", ".Dockerfile":
+	case ".go", ".sh", ".ps1", ".yml", ".yaml", ".Dockerfile", ".js", ".jsx", ".mjs", ".css", ".html":
 		return true
 	}
 	return base == "Makefile" || base == "Dockerfile"
@@ -81,6 +81,11 @@ func TestNeedsSPDX(t *testing.T) {
 		"internal/server/compiler/testdata/a.yml": false,
 		"docs/README.md":                          false,
 		"go.mod":                                  false,
+		"web/src/app.jsx":                         true,
+		"web/style.css":                           true,
+		"web/index.html":                          true,
+		"web/build.mjs":                           true,
+		"web/package.json":                        false,
 	} {
 		if got := needsSPDX(rel); got != want {
 			t.Errorf("needsSPDX(%q) = %v, want %v", rel, got, want)

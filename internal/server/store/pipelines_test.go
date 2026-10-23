@@ -159,3 +159,129 @@ func TestRules(t *testing.T) {
 		t.Fatalf("pipelines for app %+v", ps)
 	}
 }
+
+// TestFailingPipelines covers R36, AE3 and KTD11: a pipeline fails when its newest counted run on
+// its default branch failed. Redeploys, Canceled runs, runs on other branches and runs a check
+// stopped do not count; a compile failure does, and SucceededWithIssues passes. The failure
+// streak runs back to the newest counted non-failure. LastRuns gives each pipeline's newest run.
+func TestFailingPipelines(t *testing.T) {
+	pool := storetest.New(t)
+	c := mustConnection(t, pool, "platform", "repos", "github", "https://git.example", "webhook")
+	repo := mustRepository(t, pool, c.ID, "platform/app").ID
+	pipeline := func(name, branch string) store.Pipeline {
+		return mustPipeline(t, pool, store.NewPipeline{Project: "platform", Name: name, RepositoryID: repo, DefaultBranch: branch})
+	}
+	// run completes a run of p on branch with result. A planned run gets stage Build with job
+	// Compile ending jobResult; a run with no plan is a compile failure.
+	run := func(p store.Pipeline, branch, result string, planned bool, jobResult string, redeployOf int64) store.Run {
+		t.Helper()
+		nr := store.NewRun{PipelineID: p.ID, Reason: "Manual", SourceBranch: branch, Result: result, RedeployOfRunID: redeployOf}
+		if planned {
+			nr.Plan = map[string]any{"stages": []any{}}
+		}
+		if redeployOf != 0 {
+			nr.Reason = "Redeploy"
+		}
+		r, err := createRun(t, pool, nr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if planned {
+			if err := store.CreateStages(ctx, pool, r.ID, []string{"Build"}); err != nil {
+				t.Fatal(err)
+			}
+			st, err := store.StagesOfRun(ctx, pool, r.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := store.CreateJobs(ctx, pool, r.ID, []store.NewJob{{StageID: st[0].ID, Name: "Compile", Position: 1, Total: 1,
+				Kind: "job"}}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := pool.Exec(ctx, `UPDATE run_stages SET status = 'completed', result = $2 WHERE run_id = $1`, r.ID, result); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := pool.Exec(ctx, `UPDATE run_jobs SET status = 'completed', result = $2 WHERE run_id = $1`, r.ID, jobResult); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return r
+	}
+	const main = "refs/heads/main"
+
+	// AE3: a succeeded redeploy after a failed run leaves the pipeline failing.
+	ae3 := pipeline("ae3", "main")
+	ae3Failed := run(ae3, main, "Failed", true, "Failed", 0)
+	ae3Redeploy := run(ae3, main, "Succeeded", true, "Succeeded", ae3Failed.ID)
+
+	feature := pipeline("feature", "main")
+	run(feature, main, "Succeeded", false, "", 0)
+	run(feature, "refs/heads/feature", "Failed", false, "", 0)
+
+	canceled := pipeline("canceled", "main")
+	canceledFailed := run(canceled, main, "Failed", false, "", 0)
+	run(canceled, main, "Canceled", true, "Canceled", 0)
+
+	// Stopped by a check: stage Failed, its job Skipped.
+	check := pipeline("check", "main")
+	run(check, main, "Succeeded", true, "Succeeded", 0)
+	run(check, main, "Failed", true, "Skipped", 0)
+
+	// A compile failure, on a pipeline whose default branch is stored in its full form.
+	compile := pipeline("compile", main)
+	run(compile, main, "Succeeded", true, "Succeeded", 0)
+	compileFailed := run(compile, main, "Failed", false, "", 0)
+
+	issues := pipeline("issues", "main")
+	run(issues, main, "Failed", false, "", 0)
+	run(issues, main, "SucceededWithIssues", true, "SucceededWithIssues", 0)
+
+	streak := pipeline("streak", "main")
+	run(streak, main, "Failed", false, "", 0)
+	run(streak, main, "Succeeded", false, "", 0)
+	first := run(streak, main, "Failed", false, "", 0)
+	run(streak, main, "Failed", true, "Failed", 0)
+	last := run(streak, main, "Failed", false, "", 0)
+
+	empty := pipeline("empty", "main")
+	mustPipeline(t, pool, store.NewPipeline{Project: "other", Name: "elsewhere",
+		RepositoryID: mustRepository(t, pool, mustConnection(t, pool, "other", "repos", "github", "https://git.example", "webhook").ID, "other/app").ID})
+
+	got, err := store.FailingPipelines(ctx, pool, "platform")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type row struct {
+		name   string
+		run    int64
+		streak int
+		since  time.Time
+	}
+	var rows []row
+	for _, f := range got {
+		rows = append(rows, row{f.Pipeline.Name, f.RunID, f.Streak, f.Since})
+	}
+	want := []row{
+		{"streak", last.ID, 3, *first.FinishedAt},
+		{"compile", compileFailed.ID, 1, *compileFailed.FinishedAt},
+		{"canceled", canceledFailed.ID, 1, *canceledFailed.FinishedAt},
+		{"ae3", ae3Failed.ID, 1, *ae3Failed.FinishedAt},
+	}
+	if len(rows) != len(want) {
+		t.Fatalf("failing %+v\nwant %+v", rows, want)
+	}
+	for i := range want {
+		if rows[i].name != want[i].name || rows[i].run != want[i].run || rows[i].streak != want[i].streak ||
+			!rows[i].since.Equal(want[i].since) {
+			t.Fatalf("failing %+v\nwant %+v", rows, want)
+		}
+	}
+
+	newest, err := store.LastRuns(ctx, pool, []int64{ae3.ID, streak.ID, empty.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(newest) != 2 || newest[ae3.ID].ID != ae3Redeploy.ID || newest[streak.ID].ID != last.ID || newest[ae3.ID].Pipeline != "ae3" {
+		t.Fatalf("last runs %+v", newest)
+	}
+}

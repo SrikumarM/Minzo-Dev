@@ -79,3 +79,37 @@ func TestApprovals(t *testing.T) {
 		t.Fatalf("newest first %+v", list)
 	}
 }
+
+func TestDecidedBy(t *testing.T) {
+	pool := storetest.New(t)
+	pl := runPipeline(t, pool)
+	prod := mustEnvironment(t, pool, "platform", "production")
+	run, err := createRun(t, pool, store.NewRun{PipelineID: pl.ID, Reason: "Manual", SourceBranch: "refs/heads/main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.CreateStages(ctx, pool, run.ID, []string{"Deploy", "Again"})
+	st, _ := store.StagesOfRun(ctx, pool, run.ID)
+	var ids []int64
+	for _, s := range st {
+		id, err := store.CreateApproval(ctx, pool, store.NewApproval{RunID: run.ID, StageID: s.ID, Kind: "environment",
+			EnvironmentID: prod.ID, Config: map[string]any{}, ExpiresAt: time.Now().Add(time.Hour)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	lee, ong := mustUser(t, pool, "rm.lee"), mustUser(t, pool, "rm.ong")
+	store.InTx(ctx, pool, func(tx pgx.Tx) error { return store.DecideApproval(ctx, tx, ids[0], lee.ID, "approve", "", 2) })
+	store.InTx(ctx, pool, func(tx pgx.Tx) error { return store.DecideApproval(ctx, tx, ids[1], ong.ID, "approve", "", 2) })
+	if got, err := store.DecidedBy(ctx, pool, lee.ID, ids); err != nil || len(got) != 1 || !got[ids[0]] {
+		t.Fatalf("decided by rm.lee %v, %v", got, err)
+	}
+	if got, _ := store.ApprovalByID(ctx, pool, ids[0]); got.RequesterID != nil || got.Canceling {
+		t.Fatalf("requester and cancel %+v", got)
+	}
+	store.RequestRunCancel(ctx, pool, run.ID, &lee.ID)
+	if got, _ := store.ApprovalByID(ctx, pool, ids[0]); !got.Canceling {
+		t.Fatalf("cancel not seen %+v", got)
+	}
+}

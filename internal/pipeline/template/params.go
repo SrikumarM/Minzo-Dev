@@ -3,6 +3,7 @@
 package template
 
 import (
+	"cmp"
 	"sort"
 	"strings"
 
@@ -20,6 +21,7 @@ var declKeys = []string{"name", "displayName", "type", "default", "values"}
 // decl is one declared parameter.
 type decl struct {
 	name, typ string
+	display   string // displayName; "" when not declared
 	at        diag.Pos
 	def       *ytree.Node // nil when the parameter is required
 	values    []*ytree.Node
@@ -67,6 +69,7 @@ func (e *expander) decls(n *ytree.Node, root bool) ([]decl, bool) {
 				}
 				d.values = p.Value.Items
 			case "displayName":
+				d.display = p.Value.Value
 			default:
 				fail(p.Key.Pos, "unknown key '%s' in a parameter declaration%s", k, didYouMean(k, declKeys))
 			}
@@ -83,6 +86,24 @@ func (e *expander) decls(n *ytree.Node, root bool) ([]decl, bool) {
 		out = append(out, d)
 	}
 	return out, ok
+}
+
+// RootParam is a runtime parameter the root pipeline file declares, as the queue dialog shows it.
+type RootParam struct {
+	Name, DisplayName, Type string
+	Default                 *ytree.Node // nil when the parameter is required
+	Values                  []*ytree.Node
+}
+
+// RootParams reads the parameter declarations of root, a parsed root pipeline file, and reports
+// their problems to l. It binds no values, so a required parameter is no error (KTD12).
+func RootParams(root *ytree.Node, l *diag.List) []RootParam {
+	ds, _ := (&expander{l: l}).decls(root.Get("parameters"), true)
+	out := make([]RootParam, len(ds))
+	for i, d := range ds {
+		out[i] = RootParam{Name: d.name, DisplayName: cmp.Or(d.display, d.name), Type: d.typ, Default: d.def, Values: d.values}
+	}
+	return out
 }
 
 // bind checks the values a call passes against the declarations and returns the parameters

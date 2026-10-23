@@ -1,6 +1,6 @@
 # Access control (RBAC)
 
-> Status: implemented in milestone M4, with the pool, agent, registration token and environment routes added in M5, the connection, pipeline, manual queue and run routes in M6, the run cancel, authorize, stage start and timeline routes in M7, the dispatch logs route in M8, the run redeploy route in M9, and the approvals and environment checks routes with the approval rules in M10. The permissions of objects that later milestones add are not implemented yet.
+> Status: implemented in milestone M4, with the pool, agent, registration token and environment routes added in M5, the connection, pipeline, manual queue and run routes in M6, the run cancel, authorize, stage start and timeline routes in M7, the dispatch logs route in M8, the run redeploy route in M9, the approvals and environment checks routes with the approval rules in M10, and the runs list, task list, parameters and current deployments routes in M14. The permissions of objects that later milestones add are not implemented yet.
 
 This document describes the four roles, the permission matrix, project-scoped roles, authentication (passwords, sessions, API tokens) and the audit log.
 
@@ -63,6 +63,8 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `POST /api/projects` | `projects.manage` |
 | `POST /api/projects/{p}/pipelines` | `pipelines.manage` |
 | `POST /api/projects/{p}/pipelines/{id}/runs` | `runs.queue` |
+| `GET /api/projects/{p}/pipelines/{id}/parameters` | `runs.queue`, because it may fetch from the git host (M14) |
+| `GET /api/runs?project={p}` | `*.read`, in project `{p}` (M14) |
 | `GET /api/runs/{id}`, `GET /api/runs/{id}/timeline` | `*.read`, in the run's project |
 | `GET /api/dispatches/{id}/logs` | `*.read`, in the project of the dispatch's run |
 | `POST /api/runs/{id}/cancel` | `runs.cancel`, in the run's project |
