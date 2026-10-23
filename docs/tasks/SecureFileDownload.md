@@ -18,7 +18,8 @@ to later steps. The agent deletes the file when the job ends.
 | Pool | Agent pools. Not available in `pool: server`. |
 
 Admins upload secure files to a project's library (`/api/secure-files`, at most 1 MiB,
-[TD-65](../tech-debt.md#register)). Any pipeline of that project may use them
+[TD-65](../tech-debt.md#register)). The server refuses a new name made of digits only (422),
+because a value of digits can name a file by id. A file that already has such a name keeps working. Any pipeline of that project may use them
 ([TD-64](../tech-debt.md#register)); a run from a fork may not.
 
 ## Inputs
@@ -28,7 +29,7 @@ Allowed values column means any value.
 
 | Input | Aliases | Type | Default | Allowed values | Required | Description |
 |---|---|---|---|---|---|---|
-| `secureFile` | — | secureFile | — | A file in the project's library | Yes | The file to fetch, by the name it was given at upload (any letter case) or by its id. The name at upload can differ from the original file name. Template parameters and `${{ }}` work; a runtime `$(variable)` does not ([TD-67](../tech-debt.md#register)). |
+| `secureFile` | — | secureFile | — | A file in the project's library | Yes | The file to fetch, by the name it was given at upload (any letter case) or by its id. A name match comes first; a value of digits matches an id only when no file has that name. The name at upload can differ from the original file name. Template parameters and `${{ }}` work; a runtime `$(variable)` does not ([TD-67](../tech-debt.md#register)). |
 | `retryCount` | — | string | `8` | `0` or more | No | Accepted and ignored: the agent's own retry covers a lost connection ([TD-67](../tech-debt.md#register)). |
 | `socketTimeout` | — | string | — | Milliseconds | No | Accepted and ignored ([TD-67](../tech-debt.md#register)). |
 
@@ -41,8 +42,10 @@ Allowed values column means any value.
 ## Behaviour
 
 1. The agent requests the file from the server for this job. The server gives it only when a
-   `SecureFileDownload` step of the job names that file, the file belongs to the run's project,
-   and the run is not from a fork.
+   `SecureFileDownload` step of the job has that `secureFile` value (any letter case), the file
+   belongs to the run's project, and the run is not from a fork. The server looks the value up
+   by name first, in any letter case. A value of digits matches a file by id only when no file
+   of the project has that name.
 2. The agent saves it in `$(Agent.TempDirectory)` under its name at upload, readable only by
    the agent's user.
 3. The task sets `secureFilePath`. It sets no other variable.

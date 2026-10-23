@@ -8,11 +8,13 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/batikair/pipelines/internal/protocol"
 )
@@ -286,5 +288,116 @@ func TestCacheFork(t *testing.T) {
 	}
 	if got := tree(t, filepath.Join(src, "deps")); got != nil {
 		t.Errorf("path %q", got)
+	}
+}
+
+// TestCacheKeyUnreadable covers AE2: a key or restore-key segment naming a file that cannot be
+// read is a logged miss naming the segment; the step succeeds and nothing is saved (R24).
+func TestCacheKeyUnreadable(t *testing.T) {
+	for name, in := range map[string]map[string]string{
+		"key":         {"key": "deps | locks/**"},
+		"restore key": {"key": "deps | ok.lock", "restoreKeys": "deps | locks/**"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			newFakeTask(t)
+			newWriteTask(t)
+			f := newArtifactReports(t)
+			work, src := cacheWork(t, map[string]string{"ok.lock": "v1", "locks/a.lock": "a"})
+			// A dangling link, not a chmod 000 file: the tests run as root.
+			if err := os.Symlink(filepath.Join(src, "gone"), filepath.Join(src, "locks", "b.lock")); err != nil {
+				t.Skip("cannot create links here:", err)
+			}
+			in["path"], in["cacheHitVar"] = "deps", "HIT"
+			runInWork(t, f, work, fakeMessage(cacheStep(in), writeStep("deps/pkg.txt", "pkg"),
+				fakeStep(map[string]string{"out": "hit=$(HIT)"}), postCacheStep(1)))
+			wantResults(t, f, protocol.Succeeded, protocol.Succeeded, protocol.Succeeded, protocol.Succeeded)
+			wantHit(t, f, 3, "false")
+			if got := f.stepLines(t, 1); !slices.ContainsFunc(got, func(s string) bool {
+				return strings.Contains(s, "The cache is a miss") && strings.Contains(s, "locks/**")
+			}) {
+				t.Errorf("lines %q", got)
+			}
+			if got := f.artifactCalls(); len(got) != 0 {
+				t.Errorf("calls %q", got)
+			}
+		})
+	}
+}
+
+// TestCacheBadPathFails: a bad path input is a pipeline bug, so it stays a step error (KTD11).
+func TestCacheBadPathFails(t *testing.T) {
+	f := newArtifactReports(t)
+	work, _ := cacheWork(t, map[string]string{"package-lock.json": "v1"})
+	runInWork(t, f, work, fakeMessage(cacheStep(map[string]string{"key": "npm"})))
+	wantResults(t, f, protocol.Failed)
+	wantIssue(t, f, 1, "the input path is required")
+}
+
+// shortCacheFloor shortens the least deadline of a cache transfer attempt for one test.
+func shortCacheFloor(t *testing.T) {
+	saved := cacheFloor
+	cacheFloor = 300 * time.Millisecond
+	t.Cleanup(func() { cacheFloor = saved })
+}
+
+// TestCacheStalledDownload: a download that outruns its deadline is a logged miss after one
+// attempt, and the step succeeds (R25).
+func TestCacheStalledDownload(t *testing.T) {
+	newFakeTask(t)
+	shortCacheFloor(t)
+	f := newArtifactReports(t)
+	f.seedCache(t, npmKey(), file("pkg.txt", "cached"))
+	defer f.store.Hold()()
+	work, _ := cacheWork(t, map[string]string{"package-lock.json": "v1"})
+	runInWork(t, f, work, fakeMessage(cacheStep(npmInputs), fakeStep(map[string]string{"out": "hit=$(HIT)"})))
+	wantResults(t, f, protocol.Succeeded, protocol.Succeeded)
+	wantHit(t, f, 2, "false")
+	if got := f.store.Requests(); len(got) != 1 {
+		t.Errorf("%d store requests, want 1", len(got))
+	}
+	if got := f.stepLines(t, 1); !slices.ContainsFunc(got, func(s string) bool {
+		return strings.Contains(s, "The cache is a miss") && strings.Contains(s, "did not finish")
+	}) {
+		t.Errorf("lines %q", got)
+	}
+}
+
+// TestCacheStalledUpload: an upload that outruns its deadline is the warning after one attempt.
+func TestCacheStalledUpload(t *testing.T) {
+	newFakeTask(t)
+	newWriteTask(t)
+	shortCacheFloor(t)
+	f := newArtifactReports(t)
+	defer f.store.Hold()()
+	work, _ := cacheWork(t, map[string]string{"package-lock.json": "v1"})
+	runInWork(t, f, work, fakeMessage(cacheStep(npmInputs), writeStep("deps/pkg.txt", "pkg"), postCacheStep(1)))
+	wantResults(t, f, protocol.Succeeded, protocol.Succeeded, protocol.Succeeded)
+	wantIssue(t, f, 3, "the cache was not saved")
+	wantIssue(t, f, 3, "did not finish")
+	if got := f.store.Requests(); len(got) != 1 || got[0].Method != http.MethodPut {
+		t.Errorf("store requests %+v, want one PUT", got)
+	}
+	if got := f.artifactCalls(); !slices.Equal(got, []string{"cache restore", "cache save"}) || len(f.cacheKeys) != 0 {
+		t.Errorf("calls %q, keys %q", got, f.cacheKeys)
+	}
+}
+
+// TestDownloadRetriesAPITimeout: try stops on a cache transfer's own deadline only, so an agent
+// API call that timed out is still tried again (KTD11).
+func TestDownloadRetriesAPITimeout(t *testing.T) {
+	f := newArtifactReports(t)
+	f.published("drop", tarGz(t, file("a.txt", "a")))
+	timedOut := false
+	f.hook = func(_ context.Context, kind string) error {
+		if kind == "presign get" && !timedOut {
+			timedOut = true // as the agent client answers when its own 30 s run out
+			return &url.Error{Op: "Post", URL: "http://server/api/agent/artifacts/presign", Err: context.DeadlineExceeded}
+		}
+		return nil
+	}
+	runInWork(t, f, t.TempDir(), downloadJob(map[string]string{}))
+	wantResults(t, f, protocol.Succeeded)
+	if got := f.artifactCalls(); !slices.Equal(got, []string{"resolve", "presign get", "presign get"}) {
+		t.Errorf("calls %q", got)
 	}
 }

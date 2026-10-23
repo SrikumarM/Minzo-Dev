@@ -1,6 +1,6 @@
 # Pipeline YAML reference
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: implemented in v1. Keys marked post-v1 are rejected with "not supported yet".
 
 This page defines every key the platform accepts in a pipeline file (`pipeline.yml` by default)
 and in template files, with its type, default and behaviour. Expression syntax is in
@@ -49,7 +49,7 @@ both `stages:` and `jobs:`) is a compile error.
 |---|---|
 | `stages:` | Full form: a list of stages, each with jobs. |
 | `jobs:` | One implicit stage that holds the listed jobs. |
-| `steps:` | One implicit stage with one implicit job. This shape also accepts the job-level keys (see [jobs](#jobs)). |
+| `steps:` | One implicit stage with one implicit job. This shape also accepts `condition`, `continueOnError`, `timeoutInMinutes`, `cancelTimeoutInMinutes`, `strategy`, `workspace` and `templateContext` (see [jobs](#jobs)); `displayName` and `dependsOn` are rejected. |
 | `extends:` | The whole pipeline body comes from a template. See [templates](#templates). |
 
 The implicit stage and the implicit job are both named `__default`. The Plan writes them out under that name.
@@ -119,7 +119,7 @@ extends:
 These keys sit at the top of the pipeline file, next to the root shape key. `name`, `trigger`,
 `pr`, `schedules`, `resources` and `parameters` must be written directly at the root, not inside
 a `${{ if }}`, `${{ each }}` or `${{ insert }}`, because the server reads them before templates
-expand. A `${{ }}` inside `trigger`, `pr`, `schedules`, `resources.pipelines`, or the `name`,
+expand. A `${{ }}` inside `name`, `trigger`, `pr`, `schedules`, `resources.pipelines`, or the `name`,
 `endpoint` and `trigger` of a repository resource with a `trigger`, is a diagnostic.
 
 | Key | Type | Default | Notes |
@@ -684,7 +684,7 @@ List item keys:
 
 | Key | Type | Default | Notes |
 |---|---|---|---|
-| `name` | string | required with `value` | Variable name. Names that start with `secret` are rejected (see [variables.md](variables.md#secret-variables)). |
+| `name` | string | required with `value` | Variable name. Names that start with `secret`, or with a predefined prefix (`Build.`, `System.`, `Agent.`, `Environment.`, `Strategy.`, `Pipeline.`, `Resources.`; `System.Debug` excepted), are rejected (see [variables.md](variables.md#secret-variables)). |
 | `value` | string | `''` (empty) | May use `${{ }}` (compile time) or be a whole `$[ ]` (runtime). |
 | `readonly` | boolean | `false` | The variable cannot be overwritten later, for example by `task.setvariable`. |
 | `group` | string | — | Pulls in every variable of a variable group of the pipeline's project, at this position in the list. Values load at runtime, not for `${{ }}`; a missing group fails run creation ([variables.md](variables.md#variable-groups)). |
@@ -832,7 +832,7 @@ stages:
 | `jobs` | list | required | Jobs and deployment jobs. At most 256 jobs per stage. |
 | `lockBehavior` | `sequential` \| `runLatest` | root value | See [lockBehavior](#lockbehavior). |
 | `trigger` | `manual` \| `automatic` | `automatic` | `manual`: the stage waits until a user starts it. See [Manual stages](#manual-stages). |
-| `isSkippable` | boolean | TBD | Whether a user may skip the stage. UI behaviour TBD. |
+| `isSkippable` | boolean | `false` | Whether a user may skip the stage. UI behaviour TBD. |
 | `templateContext` | mapping | — | Free-form data carried with the stage, for `extends` templates to read. Details TBD. |
 | `template` | string | — | Stage template reference instead of an inline stage. See [templates](#templates). |
 | `parameters` | mapping | — | Parameters for `template`. |
@@ -906,9 +906,6 @@ jobs:
       name: linux-docker-builds
       demands: [ docker ]
     timeoutInMinutes: 30
-    container: dotnet-sdk
-    services:
-      db: postgres-test
     workspace:
       clean: outputs
     variables:
@@ -917,8 +914,6 @@ jobs:
       - checkout: self
         fetchDepth: 0
       - script: dotnet test -c $(dotnetConfiguration)
-        env:
-          ConnectionStrings__Db: Host=db;Username=postgres;Password=$(TestDbPassword)
 ```
 
 | Key | Type | Default | Notes |
@@ -940,7 +935,7 @@ jobs:
 | `workspace.clean` | `outputs` \| `resources` \| `all` | — | What to delete before the job starts. See below. |
 | `steps` | list | required | See [steps](#steps). |
 | `templateContext` | mapping | — | Free-form data for `extends` templates. Details TBD. |
-| `uses` | any | — | Parsed and ignored, with one warning. |
+| `uses` | any | — | Parsed and ignored, with one warning (also at the root and on a deployment). |
 | `template` | string | — | Job template reference instead of an inline job. |
 | `parameters` | mapping | — | Parameters for `template`. |
 
@@ -1018,6 +1013,8 @@ A `pool: server` job runs in the server. It never reaches an agent and has no di
   ([tasks/HttpRequest.md](tasks/HttpRequest.md#in-pool-server)). In a server job,
   `HttpRequest@1` takes its base URL only from a generic connection: `url` is a compile error
   there. A task that does not run in `pool: server` is a compile error.
+- A server job has no workspace. `checkout: none` is allowed; any other `checkout` step is a
+  compile error.
 
 ## Deployment jobs
 
@@ -1074,7 +1071,7 @@ jobs:
 | `deployment` | string | required | Job name, unique in the stage. Same rules as `job`. |
 | `environment` | string \| mapping | required | See below. |
 | `strategy` | mapping | required | `runOnce` or `rolling`. |
-| `displayName`, `dependsOn`, `condition`, `continueOnError`, `timeoutInMinutes`, `cancelTimeoutInMinutes`, `variables`, `pool`, `container`, `services`, `workspace`, `templateContext`, `uses` | | | Same as in [jobs](#jobs). `pool: server` is a compile error: a deployment's hooks run on agents. A VM deployment needs no `pool`, because its targets run on their own agents. |
+| `displayName`, `dependsOn`, `condition`, `continueOnError`, `timeoutInMinutes`, `cancelTimeoutInMinutes`, `variables`, `pool`, `container`, `services`, `workspace`, `templateContext`, `uses` | | | Same as in [jobs](#jobs) (`container` and `services` are post-v1 and rejected). `pool: server` is a compile error: a deployment's hooks run on agents. A VM deployment needs no `pool`, because its targets run on their own agents. |
 | `steps` | — | — | Not allowed. Steps go in the strategy hooks. |
 | `strategy.matrix`, `strategy.parallel` | — | — | Not allowed on a deployment. |
 
@@ -1302,7 +1299,7 @@ extracted. See [tasks/ArtifactDownload.md](tasks/ArtifactDownload.md).
 | `task` | string | required | `Name@Major`. The compiler picks the highest installed `Major.x.y` and pins it in the plan. |
 | `inputs` | mapping | — | Task inputs. Names are as listed on each task page and matched case-insensitively. An input the page marks as required, or required under a condition the step's literal values meet, is a compile error when it is missing or empty and has no default ([tasks/README.md](tasks/README.md#calling-a-task)). See the task's page under [tasks/](tasks/README.md). |
 
-Plugin tasks use the same syntax (see [plugin-sdk.md](plugin-sdk.md)).
+Plugin tasks (post-v1, see [plugin-sdk.md](plugin-sdk.md)) will use the same syntax.
 
 ### checkout
 
@@ -1346,7 +1343,8 @@ SHA pinned for the run (see [agents.md](agents.md)).
 
 A regular job on an agent pool with no `checkout` step checks out `self` first. The Plan writes
 that step out. Deployment jobs and `pool: server` jobs have an implicit `checkout: none`.
-`checkout: none` in a regular job turns the implicit checkout off.
+`checkout: none` in a regular job turns the implicit checkout off. In a `pool: server` job, any
+`checkout` but `none` is a compile error, because the job has no workspace.
 
 ### Common step properties
 
@@ -1372,7 +1370,6 @@ Every step accepts these keys.
   continueOnError: true
   timeoutInMinutes: 15
   retryCountOnTaskFailure: 2
-  target: host
   env:
     API_TOKEN: $(ApiToken)
 ```
@@ -1623,7 +1620,7 @@ it builds it.
 ## Unsupported keys
 
 The compiler rejects these with a precise error at `file:line:col`. Nothing is silently ignored:
-`uses` on a job is parsed and ignored with one warning.
+`uses` on the root, a job or a deployment is parsed and ignored with one warning.
 
 | Construct | Why |
 |---|---|
@@ -1634,9 +1631,11 @@ The compiler rejects these with a precise error at `file:line:col`. Nothing is s
 | `checkout.lfs` | Git LFS is not shipped. |
 | `checkout.fetchFilter`, `fetchTags: true`, `submodules` other than `false` | The git proxy serves only the pinned commit: no partial clone, no tags, no submodules. |
 | `retryCountOnTaskFailure` above `10` | The maximum is `10`. |
-| `container`, `services`, `resources.containers`, step `target` | Post-v1: "not supported yet". Windows container jobs come after the Linux ones; how the compiler detects a Windows target is TBD. |
+| `container`, `services`, `resources.containers`, step `target` | Post-v1: "not supported yet" (on a `checkout` step, `target` is an unknown key). Windows container jobs come after the Linux ones; how the compiler detects a Windows target is TBD. |
 | Unknown keys | Rejected with a did-you-mean suggestion. |
 | Unknown tasks or versions | Rejected with a did-you-mean suggestion. |
+| A task without `@Major` | "task 'X' needs a major version". |
+| Catalogue tasks outside Tier 1 | "task 'X@n' is tier T2: task not implemented yet" (not in v1). |
 
 Example diagnostics. Each has a severity (`error` or `warning`), a position and a message. An
 error inside a template names the line that included it.

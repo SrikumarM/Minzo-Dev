@@ -1,27 +1,13 @@
 # REST API
 
-> Status: the auth, API token, user, role, project and audit routes are implemented in milestone
-> M4; the pool, agent, registration token and environment routes in M5; the connection, pipeline,
-> manual queue, `GET /api/runs/{id}` and webhook routes in M6; the run cancel, authorize, stage
-> start and timeline routes, `gitStatus` and the connection `statusState` in M7; the timeline step
-> records and `GET /api/dispatches/{id}/logs` in M8; `POST /api/runs/{id}/redeploy`, the run
-> `artifacts` and the real `isRedeploy` and `redeployOfRunId` values in M9; the approvals and
-> environment checks routes, the `approval` and `lock` waiting reasons and the job instance
-> `issues` in the timeline in M10; the variable group and secure file routes in M11; the run
-> `project`, `GET /api/runs`, the pipeline `lastRun` and `failing=true` filter, the parameters
-> route, the approval `canApprove` fields, `GET /api/projects/{p}/deployments/current`,
-> `GET /api/tasks` and the log stream in M14 ([ADR 0021](../adr/0021-web-ui-spa-embed-and-live-logs.md));
-> the permission catalogue, role editing, Own scope, robots, the audit chain, the Guide, pipeline
-> folders and history, the run stage strip and `sourceMessage`, the approval `runId` and
-> `decidable` filters and the environment deployments in M14b
-> ([ADR 0022](../adr/0022-roles-own-scope-robots-audit-chain-and-guide.md)). Task import is design
-> specification (post-v1).
+> Status: implemented in v1. Every route on this page is served, and a test checks this page
+> against the server's route table. Task import is post-v1, with plugin tasks.
 
 This is the JSON API that the web UI and automation scripts use. It lists every endpoint with its required permission and example requests and responses. The agent API is separate: see [agent-protocol.md](agent-protocol.md).
 
 Related: [../rbac.md](../rbac.md), [../security.md](../security.md), [../environments-and-approvals.md](../environments-and-approvals.md), [../artifacts-and-redeploy.md](../artifacts-and-redeploy.md).
 
-Field names in the response examples follow the data model. The final shapes are fixed in milestones M4 to M14b.
+Field names in the response examples follow the data model. The examples show the shapes v1 returns.
 
 ## Contents
 
@@ -48,7 +34,8 @@ Field names in the response examples follow the data model. The final shapes are
 | Item | Rule |
 |---|---|
 | Base URL | `https://ci.example.internal/api` |
-| Other paths | Since M14, a `GET` outside `/api/` and `/download/` answers the web UI's page, never a JSON `404` ([../web-ui.md](../web-ui.md)) |
+| Agent downloads | `GET /download/{name}` serves `ci-agent-linux-amd64` and `ci-agent-windows-amd64.exe` without sign-in; any other name is `404` ([../agents.md](../agents.md)) |
+| Other paths | A `GET` outside `/api/` and `/download/` answers the web UI's page, never a JSON `404` ([../web-ui.md](../web-ui.md)) |
 | Format | JSON, UTF-8. Send `Content-Type: application/json` with a body |
 | Timestamps | RFC 3339, UTC: `2026-10-20T08:40:02Z` |
 | Auth, browser | Session cookie from `POST /api/auth/login` (`HttpOnly`, `Secure`, `SameSite=Strict`) |
@@ -90,12 +77,12 @@ Every error has the same body:
 | 409 | `in_use` | A role that a user holds or an environment approval check names is deleted. The message names each use |
 | 409 | `last_admin` | The change would leave no enabled user with a global Admin assignment |
 | 409 | `busy` | An audit chain verify is already running in this server process ([POST /api/audit/verify](#post-apiauditverify)) |
-| 413 | `too_large` | A webhook delivery over 25 MiB ([Webhooks](#webhooks)) |
-| 422 | `unprocessable` | The request is valid JSON but cannot be processed: pipeline compile errors, a parameter value not allowed, a branch that cannot be queued, a pipeline's connection that is not a git kind, a repository that cannot be read, invalid check config |
+| 413 | `too_large` | A webhook delivery over 25 MiB ([Webhooks](#webhooks)), a secure file over 1 MiB ([/api/secure-files](#apisecure-files)) |
+| 422 | `unprocessable` | The request is valid JSON but cannot be processed: pipeline compile errors, a parameter value not allowed, a branch that cannot be queued, a pipeline's connection that is not a git kind, a repository that cannot be read, invalid check config, a secure file name that is not a valid file name or is all digits |
 | 429 | `rate_limited` | Login or password-change rate limit ([../rbac.md](../rbac.md#login-rate-limit)) |
 | 500 | `internal` | An unexpected failure. The body carries no detail; the server log has it |
 | 502 | `bad_gateway` | The fetch from the git host failed while a run was being queued |
-| 503 | `unavailable` | The webhook endpoint could not record a delivery. It answers `503` instead of `500`, because one host suspends a subscription after other error codes |
+| 503 | `unavailable` | The webhook endpoint could not record a delivery. It answers `503` instead of `500`, because one host suspends a subscription after other error codes. Also a log stream over the replica's cap ([Logs](#logs)) |
 
 A `422` from a compile carries a `diagnostics` array. Each entry has `severity` (`error` or
 `warning`), `file`, `line`, `col` and `message`. Warnings never fail a compile; they are returned
@@ -883,7 +870,7 @@ An approval is the caller's own when they requested its run or are listed as its
 
 ### GET /api/approvals
 
-Permission: `approvals.view`. The approvals inbox: the approvals of runs in the projects where the caller holds `approvals.view`, newest first; at Own, only the caller's own approvals. Paginated (`limit`, `cursor`).
+Permission: `approvals.view`. The approvals of runs in the projects where the caller holds `approvals.view`, newest first; at Own, only the caller's own approvals. Paginated (`limit`, `cursor`).
 
 | Query | Rule |
 |---|---|
@@ -922,7 +909,7 @@ The Own filter and `decidable=true` keep or drop items after the page is read, s
 }
 ```
 
-There is no `project` filter and no `GET /api/approvals/{id}`; a client filters on the items' `project`, or reads one run's approvals with `runId` ([TD-81](../tech-debt.md#register)).
+There is no `project` filter and no route that reads a single approval; a client filters on the items' `project`, or reads one run's approvals with `runId` ([TD-81](../tech-debt.md#register)).
 
 | Field | Meaning |
 |---|---|
@@ -1495,7 +1482,7 @@ Permission: `securefiles.view` to list, `securefiles.upload` and `securefiles.de
 | `DELETE /api/secure-files/{id}` | Deletes a file. Response `204 No Content` |
 
 - A file is at most 1 MiB (`413 too_large`, [TD-65](../tech-debt.md#register)). A request without the three fields, or not `multipart/form-data`, is `400 bad_request`.
-- `name` is unique in the project in any letter case (`409 conflict`). It must be a valid file name on Linux and Windows, as an artifact name must ([../artifacts-and-redeploy.md](../artifacts-and-redeploy.md)), because the agent writes the file under it: `../x` or `a/b` is `422 unprocessable`.
+- `name` is unique in the project in any letter case (`409 conflict`). It must be a valid file name on Linux and Windows, as an artifact name must ([../artifacts-and-redeploy.md](../artifacts-and-redeploy.md)), because the agent writes the file under it: `../x` or `a/b` is `422 unprocessable`. A new name of digits only, such as `42`, is `422 unprocessable` too, because a step's `secureFile` input may name a file by its id. Files that already have such a name keep working.
 - No route returns a file's content to a user. Agents fetch a file through `SecureFileDownload@1` ([agent-protocol.md](agent-protocol.md#post-dispatchesidsecure-file)).
 - Uploads and deletes are audited as `securefile.upload` and `securefile.delete` with the project, name and size, never the content.
 
@@ -1835,9 +1822,9 @@ A delivery id seen on that connection in the last 10 minutes, on any replica, is
 - **TBD:** the identifier `ms-git-repos` itself (O2).
 - **TBD:** editing a pipeline after creation, `statusName` and pipeline-settings variables included. Since M14b `PATCH /api/projects/{p}/pipelines/{id}` exists but changes only `folder`; the full edit (A6) is still open, and it must answer `409 conflict` on a duplicate `statusName` ([TD-79](../tech-debt.md#register)).
 - Settled in M14b: permissions are catalogue ids, granted at All or Own, and `GET /api/permissions` lists them; `GET /api/me` carries `effective`; roles are created, edited and deleted through `/api/roles`, with the `locked`, `in_use` and `escalation` refusals and no clone route; user disable and enable have their own routes, and `PATCH /api/users/{id}` refuses `disabled`; robots live under `/api/robots`, and `/api/regtokens` lists tokens only; token and robot create check that each pool and environment exists; the audit chain routes and their shared body; the Guide routes and block trees, and `GET /api/tasks` without `inputs`; pipeline `folder`, the folder move and the Stages, Branches and Analytics routes; a create naming a connection the caller cannot see answers `404` instead of `422`; run `sourceMessage` (TD-77), the runs list stage strip (part of TD-76), artifact `stage`, and stage and job times and `dependsOn` in the timeline; the approval `runId` and `decidable` filters (part of TD-81); `GET /api/environments?project=` with `lastDeployment`, and `GET /api/environments/{id}/deployments` (TD-82); checks validation stays `422` for an unknown `approverRoles` role, not the `400` the plan's R30 named.
-- Settled in M14: the SSE event format, resume with `Last-Event-ID` or `?after=`, the keepalive, the 5-minute lifetime and the per-replica cap ([GET /api/dispatches/{id}/logs?stream=1](#get-apidispatchesidlogsstream1-sse)); run `project`; `GET /api/runs` with `project` and `pipelineId` only; the pipeline `lastRun` and `failing=true` with `failedRun`; the parameters route, which reads declarations without a compile; `canApprove` and `cannotApproveReason` on approval items and decision answers; `GET /api/projects/{p}/deployments/current` with the live run and the mixed line; `GET /api/tasks` without `id`. The web UI's other additions are deferred with tech-debt ids ([../web-ui.md](../web-ui.md#16-api-additions-this-ui-needs)): runs list filters and the stage summary (TD-76), `sourceMessage` (TD-77), `waitedSeconds` (TD-78), pipeline edit (TD-79), artifact download (TD-80), approval filters and `GET /api/approvals/{id}` (TD-81), the environment deployments route and list fields (TD-82), the other deployed-where lines (TD-83), a single-pipeline `GET` (TD-84).
+- Settled in M14: the SSE event format, resume with `Last-Event-ID` or `?after=`, the keepalive, the 5-minute lifetime and the per-replica cap ([GET /api/dispatches/{id}/logs?stream=1](#get-apidispatchesidlogsstream1-sse)); run `project`; `GET /api/runs` with `project` and `pipelineId` only; the pipeline `lastRun` and `failing=true` with `failedRun`; the parameters route, which reads declarations without a compile; `canApprove` and `cannotApproveReason` on approval items and decision answers; `GET /api/projects/{p}/deployments/current` with the live run and the mixed line; `GET /api/tasks` without `id`. The web UI's other additions are deferred with tech-debt ids ([../web-ui.md](../web-ui.md#16-api-additions-this-ui-needs)): runs list filters and the stage summary (TD-76), `sourceMessage` (TD-77), `waitedSeconds` (TD-78), pipeline edit (TD-79), artifact download (TD-80), approval filters and a single-approval read (TD-81), the environment deployments route and list fields (TD-82), the other deployed-where lines (TD-83), a single-pipeline `GET` (TD-84).
 - Settled in M11: the variable group and secure file routes. A group or file belongs to one project and needs no pipeline linking ([TD-64](../tech-debt.md#register)).
 - Settled in M6: the connection routes and `auth` per kind, `pollState` as a summary over the connection's repositories, the webhook headers, delivery ids and answers (`202` for a repeated delivery), `branch` as `main` or `refs/heads/main`, and `statusName` as 1 to 100 characters of any kind (the hosts limit the check name: [../git-hosts.md](../git-hosts.md#6-status-states-and-apis-per-host)).
 - Settled in M7: the status values of runs, stages, job instances and dispatches ([Status values](#status-values)); the timeline shape, with step records left to M8; `gitStatus.state` as one platform-wide set that each host maps to its own names; `gitStatus` listing only the statuses the run owns, so a run that does not own its commit's status shows none; the shape of `statusState`; the cancel, authorize and stage start routes and their `409` cases.
 - Settled in M8: the step records in the timeline; the logs route's query parameters, only `limit` and `cursor`, with no filter by step or start line.
-- Settled in M10: the checks routes take only the numeric environment id; the approval answer with `kind`, `project` and the `canceled` status; the `approval` and `lock` waiting reasons; job instance `issues` in the timeline. `GET /api/approvals/{id}`, the inbox's `project` and `runId` filters, and `canApprove` waited for the web UI (M14), which added `canApprove` only.
+- Settled in M10: the checks routes take only the numeric environment id; the approval answer with `kind`, `project` and the `canceled` status; the `approval` and `lock` waiting reasons; job instance `issues` in the timeline. A route that reads one approval, the list's `project` and `runId` filters, and `canApprove` waited for the web UI (M14), which added `canApprove` only.

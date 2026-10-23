@@ -1,6 +1,6 @@
 # Expressions
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: implemented in v1 (the engine in M2, runtime contexts in M7, redeploy values in M9).
 
 This page defines the expression language used in pipeline files and templates: the three
 syntaxes, literals, functions, status functions, type rules and condition defaults. Keys that
@@ -24,9 +24,9 @@ accept expressions are listed in [yaml-reference.md](yaml-reference.md).
 
 | Syntax | When evaluated | Where usable | Undefined value |
 |---|---|---|---|
-| `${{ <expr> }}` | Compile time, on the server, while templates expand. | Keys or values inside `stages`, `jobs`, `steps`, `variables`, `resources.containers`, and in `resources.repositories[].ref`. Also in template-call `parameters`, including `extends.parameters`, and in root `pool`, `lockBehavior` and `appendCommitMessageToRunName`. An error in `trigger`, `pr`, `schedules`, `name` and `resources.pipelines`, which the server reads before it has a trigger context. | `''` |
+| `${{ <expr> }}` | Compile time, on the server, while templates expand. | Keys or values inside `stages`, `jobs`, `steps`, `variables`, and in `resources.repositories[].ref` (`resources.containers` is post-v1). Also in template-call `parameters`, including `extends.parameters`, and in root `pool`, `lockBehavior` and `appendCommitMessageToRunName`. An error in `trigger`, `pr`, `schedules`, `name` and `resources.pipelines`, which the server reads before it has a trigger context. | `''` |
 | `$[ <expr> ]` | Runtime, on the server, when the stage or job is about to start. | The **whole** value of a variable. `condition` values are runtime expressions as well and are written without the wrapper. | `''` |
-| `$(name)` | Runtime, on the agent, just before each step. | A macro inside step inputs: task inputs, inline script text, `env` values. Also pool names fed by matrix variables. | Left literal |
+| `$(name)` | Runtime, on the agent, just before each step; on the server for `pool: server` job inputs, pool names and the connection and secure-file names a step names. | A macro inside step inputs: task inputs, inline script text, `env` values. Also pool names fed by matrix variables. | Left literal |
 
 All three in one file:
 
@@ -352,8 +352,9 @@ A stage or job condition sees, besides the two contexts:
 
 - `variables`: the pipeline-settings and queue-time variables, the YAML variables of its scopes
   (root and stage for a stage, and the job's own for a job), and the predefined variables that
-  the run has, such as `Build.Reason` and `Build.BuildId`. `$[ ]` values are not there: they exist
-  once their job starts.
+  the run has, such as `Build.Reason` and `Build.BuildId`, and the variable groups in scope (a
+  secret as a placeholder that matches no value). `$[ ]` values are not there: they exist once
+  their job starts.
 - The status functions, over its direct dependencies.
 
 `counter()` is not available in a condition.
@@ -528,7 +529,9 @@ condition: "eq(variables['label'], 'env: prod')"   # ': ' would break a plain sc
 
 To write a literal `${{`, `$[` or `$(` that must not be evaluated, double the `$`: `$${{`, `$$[`,
 `$$(`. The stage that would evaluate the form removes the extra `$`: the compiler for `$${{` and
-`$$[` (a variable written `$$[ ... ]` is a plain string, not a runtime expression), and the
+`$$[` (a variable written `$$[ ... ]` is a plain string, not a runtime expression; `$$[` is
+recognised only at the start of a variable value; elsewhere in a variable value `$[` is an error,
+and outside variables it is not evaluated), and the
 agent's macro expansion for `$$(`, so `$$(` reaches the stored Plan unchanged.
 
 Logging commands have their own escapes (`%3B`, `%25`, ...), see

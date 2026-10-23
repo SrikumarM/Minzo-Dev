@@ -1,8 +1,8 @@
 # Examples
 
-> Status: design specification (Phase A). Not implemented yet. These files are the
-> acceptance corpus: when the engine exists, every pipeline here must compile, and the
-> end-to-end suite runs them.
+> Status: every pipeline and template here, except `plugins/` (post-v1), compiles in v1.
+> `TestExamples` (`internal/server/compiler/examples_test.go`) checks each one against a stored
+> golden Plan, and the checks test reads `environment-checks/production.json`.
 
 These examples show the pipeline language and the deployment model end to end. They are
 written for engineers who are moving a team's pipelines onto the platform or writing
@@ -42,13 +42,13 @@ reusable stages, steps and scripts. App pipelines reference it through
 3. **Deploy_staging** rolls out to every agent registered in environment `staging` with tag
    `iis`.
 4. **Deploy_production** waits in **Pending Approval** because of the checks in
-   `environment-checks/production.json`. A Release Manager clicks **Approve & Release**.
+   `environment-checks/production.json`. A Release Manager opens the run page and clicks **Approve**.
 5. The rolling deployment updates `maxParallel` servers at a time. On each server it runs
    `preDeploy`, `deploy` (repo script), `routeTraffic` (start app pool) and
    `postRouteTraffic` (health check).
 6. If any server fails, the remaining batches are skipped and `on.failure` runs
    `iis-standard-rollback.ps1` on the failed server.
-7. To roll back later, **Redeploy** an earlier successful run from the dashboard. The server
+7. To roll back later, open an earlier successful run and click **Redeploy**. The server
    removes the Build stage and the app-source checkout, then deploys that run's historic
    `drop` package. Approval is still required.
 

@@ -50,7 +50,7 @@ Where to run it:
 | `expectedStatus` | — | string | — | Status codes and `NNN-NNN` ranges, comma-separated | No | *Extension.* Status codes the response must have, for example `'200'` or `'200,204-206'`. Empty means any `2xx`. |
 | `retries` | — | int | `0` | `0` or more | No | *Extension.* Extra attempts after a failed check, a network error or a timeout. |
 | `retryIntervalSeconds` | — | int | `10` | `0` or more | No | *Extension.* Seconds to wait between attempts. |
-| `timeoutSeconds` | — | int | `20` | `1` or more | No | *Extension.* Time limit for each attempt, in seconds. |
+| `timeoutSeconds` | — | int | `20` | `1` or more | No | *Extension.* Time limit for each attempt, in seconds. In `pool: server`, at most 300. |
 
 ### Default headers
 
@@ -93,8 +93,8 @@ When `headers` is not set or empty, the task sends this object, with its macros 
      and password as Basic auth. A request to `url` carries no connection credentials.
    - `headers`, a JSON object of names to text values, and `body`, after `$(var)` macro
      expansion. `body` is not sent with `GET` or `HEAD`.
-3. Send the request and wait up to `timeoutSeconds`, and in `pool: server` no longer than the
-   job has left. Redirects are not followed: a `3xx` answer is the response. At most 1 MiB of
+3. Send the request and wait up to `timeoutSeconds`. In `pool: server` the wait is also at most
+   300 seconds and no longer than the job has left. Redirects are not followed: a `3xx` answer is the response. At most 1 MiB of
    the response body is read.
 4. Check the response:
    - The status code must be in `expectedStatus`, or be a `2xx` when it is empty.
@@ -115,9 +115,13 @@ Secret values in headers, the URL or the body are masked in the log.
 
 - The request leaves from a pool of 16 workers on the scheduler's leader, never from inside a
   scheduler transaction. The scheduler reads the stored result on a later pass.
-- Delivery is at least once. When an attempt has no result 30 seconds after its
-  `timeoutSeconds` has passed, for example because the leader changed, the server sends it
-  again. Call only endpoints that can take a repeated request.
+- An attempt waits at most 300 seconds, whatever `timeoutSeconds` says, so a slow endpoint
+  cannot hold a worker for the whole job. A longer `timeoutSeconds` still counts as 300.
+- When all 16 workers are busy and their queue is full, the request waits. It is sent again,
+  as the same attempt, on the step's next reconcile after a worker frees up.
+- Delivery is at least once. When an attempt has no result 30 seconds after its wait limit
+  (`timeoutSeconds`, at most 300 seconds) has passed, for example because the leader changed,
+  the server sends it again. Call only endpoints that can take a repeated request.
 - A cancel or a timeout of the job wins over a result that arrives later.
 - A run of a pull request from a fork receives no connections, so its step fails naming the
   connection.

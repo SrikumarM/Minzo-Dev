@@ -301,10 +301,11 @@ func TestSecureFileRoute(t *testing.T) {
 	upload("b.keystore", sealer)
 	upload("c.keystore", other)
 	elsewhere := uploadTo("payments", "x.pem", sealer)
+	deploy := upload("deploy.pfx", sealer)
 	step := func(ref string) map[string]any {
 		return map[string]any{"task": map[string]string{"name": "SecureFileDownload"}, "inputs": map[string]string{"secureFile": ref}}
 	}
-	steps := []any{step("A.keystore"), step(itoa(byID)), step("c.keystore"), step("x.pem"), step(itoa(elsewhere))}
+	steps := []any{step("A.keystore"), step(itoa(byID)), step("c.keystore"), step("x.pem"), step(itoa(elsewhere)), step(itoa(deploy))}
 	newJob := func(fork bool) job {
 		j := f.job(f.run(pl, "", store.NewRun{}))
 		msg, _ := json.Marshal(map[string]any{"steps": steps})
@@ -326,6 +327,21 @@ func TestSecureFileRoute(t *testing.T) {
 	}
 	if r := get(j, j.token, "b.keystore").want(http.StatusNotFound); !strings.Contains(r.Body.String(), "secure file 'b.keystore' is not available to this job") {
 		t.Fatalf("b.keystore: %s", r.Body)
+	}
+	// The gate compares the ref with the step's input: a step names a.keystore, not its id.
+	get(j, j.token, itoa(a)).want(http.StatusNotFound)
+	// AE4: a ref of digits names deploy.pfx by id until a file takes that number as its name.
+	name := func(ref string) string {
+		var got protocol.SecureFileResponse
+		decodeBody(t, get(j, j.token, ref).want(http.StatusOK), &got)
+		return got.Name
+	}
+	if got := name(itoa(deploy)); got != "deploy.pfx" {
+		t.Fatalf("ref %d before a file has that name: got %q", deploy, got)
+	}
+	upload(itoa(deploy), sealer)
+	if got := name(itoa(deploy)); got != itoa(deploy) {
+		t.Fatalf("ref %d after a file has that name: got %q, want the file named %[1]d", deploy, got)
 	}
 	if r := get(j, j.token, "c.keystore").want(http.StatusUnprocessableEntity); !strings.Contains(r.Body.String(), "c.keystore") {
 		t.Fatalf("c.keystore: %s", r.Body)

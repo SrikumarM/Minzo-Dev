@@ -1,6 +1,7 @@
 # Configuration
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: implemented in v1. A test checks that the variable tables below list exactly the `CI_`
+> variables `ci-server` and `ci-agent` read. Plugin task import and agent externals are post-v1.
 
 This page lists every setting of `ci-server` and `ci-agent`: server environment variables, agent
 `configure` flags, file locations and TLS. It is for operators who install and run the platform.
@@ -16,7 +17,14 @@ This page lists every setting of `ci-server` and `ci-agent`: server environment 
 | `ci-server bootstrap-admin --username admin [--force]` | Create the first global Admin, or re-enable that user as one, and print a one-time password on stdout. Refused while an enabled global Admin exists, unless `--force` is given to recover access. See [rbac.md](rbac.md#bootstrap-admin). |
 | `ci-server audit verify [--anchor <seq>:<hash>]` | Walk the audit hash chain and print `verified` with the row count and head, or `broken` with the first break, then the unsealed rows. With `--anchor`, also fail when the chain no longer holds that row with that hash. Stores the result for the Audit log screen. Exits 0 when verified, 1 when broken and 2 on any error. Applies pending migrations first, like `migrate`. See [security.md](security.md#audit-log-integrity). |
 | `ci-server version` | Print the version. |
-| `ci-server task import <dir\|zip>` | Validate a plugin `task.yaml`, store the bundle in object storage, register the task. See [plugin-sdk.md](plugin-sdk.md). |
+| `ci-server task import <dir\|zip>` | Post-v1, with plugin tasks: validate a plugin `task.yaml`, store the bundle in object storage, register the task. See [plugin-sdk.md](plugin-sdk.md). |
+
+### Upgrading with replicas running
+
+When old and new replicas serve at the same time, a browser that loaded the web UI from one
+replica can ask another for a hashed web asset that only the first one has, and get a `404`
+([TD-99](tech-debt.md#register)). Reload any browser tab that loaded during the upgrade window
+once every replica runs the new version.
 
 ### Upgrading to M14 (migration 0010)
 
@@ -77,17 +85,15 @@ Every role keeps the access it had ([rbac.md](rbac.md#migration-from-m14)).
 | `CI_MASTER_KEY` | — | Yes, for `serve` | Secrets master key: 32 random bytes in standard base64. Encrypts connection auth and webhook secrets, secret runtime variables, variable group secrets and secure files with AES-256-GCM ([security.md](security.md#1-at-rest)). Losing it loses all of them. No error message quotes it. |
 | `CI_S3_ENDPOINT` | empty | No | S3-compatible endpoint URL the server calls: an absolute `http` or `https` URL. Empty means the default service endpoint. Requests use path-style addressing. |
 | `CI_S3_PUBLIC_ENDPOINT` | `CI_S3_ENDPOINT` | No | Endpoint the agents dial: an absolute `http` or `https` URL. Presigned URLs sign this host, so set it when agents reach the store under another name or port than the server, for example `http://localhost:8333` while the server uses `http://objects:8333`. |
-| `CI_S3_BUCKET` | — | Yes, for `serve` | Bucket for artifacts. Plugin bundles and `PipelineCache@1` entries come later. The server does not create the bucket; create it first. |
+| `CI_S3_BUCKET` | — | Yes, for `serve` | Bucket for artifacts and `PipelineCache@1` entries. The server does not create the bucket; create it first. |
 | `CI_S3_REGION` | `us-east-1` | No | Bucket region. S3-compatible stores accept any value. |
 | `CI_ARTIFACT_RETENTION_DAYS` | `30` | No | Days to keep a finished run's artifacts. An integer from 0 to 3650; `0` never prunes. Redeploy sources, the newest `CI_ARTIFACT_KEEP_RUNS` runs and the runs they pin are kept ([artifacts-and-redeploy.md](artifacts-and-redeploy.md#retention)). |
 | `CI_ARTIFACT_KEEP_RUNS` | `10` | No | Newest `Succeeded` runs of each pipeline whose artifacts are kept whatever their age. An integer from 0 to 1000; `0` keeps none by count. Pull request runs and redeploy runs do not count. |
 | `CI_GIT_CACHE_DIR` | `/var/lib/ci/git` | No | Bare git mirrors, one per repository, as `<repositoryId>.git`. Per replica; keep it across restarts. Needs space for every connected repo, and mirrors never shrink ([TD-41](tech-debt.md#register)). The server image creates the default folder owned by uid 65532, the server user. |
 | `CI_GIT_POLL_WORKERS` | `4` | No | Concurrent git host polls per replica, for connections with `triggerMode` `poll` or `both`. An integer from 1 to 64. See [git-hosts.md](git-hosts.md#35-interval-and-rate-limits). |
-| `CI_EXTERNALS_DIR` | TBD (M15) | No | Downloads served to agents: `mingit-x64.zip` (v1); `node24-linux-x64.tar.gz`, `node24-win-x64.zip` (post-v1, plugin tasks). Filled by `tools/fetch-externals.sh`. |
 | `CI_LOG_RETENTION_DAYS` | `30` | No | Days to keep a dispatch's log lines after the dispatch finished. An integer from 0 to 3650; `0` keeps them for ever. The leader deletes them once a day, and once at start. A dispatch's secret variables go at the same time, but only once its run is completed, so a run that waits at a manual stage keeps the secret outputs its later stages read. |
-| `CI_ALLOW_REMOTE_LOGIN_TASKS` | `false` | No | When `true`, the compiler accepts Gated tasks (SSH, WinRM and other remote-login tasks; `CloudFileCopy@1` with `CloudVMs`). Called `allowRemoteLoginTasks` in the task docs. Changing it is audited. |
 | `CI_HEARTBEAT_TIMEOUT` | `45s` | No | An agent with no heartbeat for this long is marked offline and its running dispatches fail with `AgentLost`. Also the length of the watchdog's grace after a gap ([agents.md](agents.md#heartbeat-long-poll-and-the-watchdog)). A Go duration of at least `15s`. |
-| `CI_AGENT_DIR` | `/usr/share/ci/agents` | No | Folder holding `ci-agent-linux-amd64` and `ci-agent-windows-amd64.exe`, served without sign-in at `/download/<name>`. The server image ships both, built with the server's version. A missing file is `404`; the server still starts. |
+| `CI_AGENT_DIR` | `/usr/share/ci/agents` | No | Folder holding `ci-agent-linux-amd64` and `ci-agent-windows-amd64.exe`, served without sign-in at `/download/<name>`. The server image ships both, built with the server's version. A missing file is `404`; the server still starts. No checksum is published for them ([TD-16](tech-debt.md#register)). |
 | `CI_SESSION_TTL` | `12h` | No | Idle timeout of a UI session: a session unused for this long ends. A positive Go duration such as `12h` or `30m`. Sessions also end 7 days after login, whatever this value. |
 | `CI_TRUSTED_PROXIES` | empty | No | Comma-separated CIDRs or addresses of the reverse proxies in front of the server. When the TCP peer is one of them, the client address for the login rate limit is the rightmost `X-Forwarded-For` entry that is not ([rbac.md](rbac.md#login-rate-limit)). Empty means the peer is always the client. List only the proxies themselves: any host in the list can choose the address the limit counts. |
 
@@ -95,15 +101,16 @@ Every role keeps the access it had ([rbac.md](rbac.md#migration-from-m14)).
 terminate TLS at a reverse proxy in front of the server; setting only one stops the server at
 start. See [TLS](#tls).
 
-Milestone M4 reads `CI_DATABASE_URL`, `CI_LISTEN`, `CI_TLS_CERT`, `CI_TLS_KEY`, `CI_SESSION_TTL`
-and `CI_TRUSTED_PROXIES`; M5 adds `CI_HEARTBEAT_TIMEOUT` and `CI_AGENT_DIR`; M6 adds
-`CI_GIT_CACHE_DIR`, `CI_GIT_POLL_WORKERS`, `CI_PUBLIC_URL` and `CI_MASTER_KEY`; M8 adds
-`CI_LOG_RETENTION_DAYS`; M9 adds `CI_S3_ENDPOINT`, `CI_S3_PUBLIC_ENDPOINT`, `CI_S3_BUCKET`,
-`CI_S3_REGION`, `CI_ARTIFACT_RETENTION_DAYS` and `CI_ARTIFACT_KEEP_RUNS`. Only `serve` needs
-`CI_PUBLIC_URL`, `CI_MASTER_KEY` and `CI_S3_BUCKET`: it refuses to start when one is missing or
-invalid, while `migrate` and `bootstrap-admin` run without them. The other variables are read from the
-milestone that uses them. Error messages never show the password in `CI_DATABASE_URL` or the
-value of `CI_MASTER_KEY`.
+Only `serve` needs `CI_PUBLIC_URL`, `CI_MASTER_KEY` and `CI_S3_BUCKET`: it refuses to start when
+one is missing or invalid, while `migrate`, `bootstrap-admin` and `audit verify` run without them.
+Error messages never show the password in `CI_DATABASE_URL` or the value of `CI_MASTER_KEY`.
+
+Two settings of the design are post-v1, and no code reads them: `CI_EXTERNALS_DIR`, the folder
+of runtimes the server would serve to agents (`mingit-x64.zip`, and `node24-linux-x64.tar.gz` and
+`node24-win-x64.zip` for plugin tasks), together with the agent's externals route
+([TD-101](tech-debt.md#register)); and `CI_ALLOW_REMOTE_LOGIN_TASKS`, which would let the compiler
+accept the Gated remote-login tasks (`allowRemoteLoginTasks` in the task docs). Gated tasks are
+not in v1.
 
 At start, `serve` finds `git-http-backend` through `git --exec-path` and exits when git is
 missing. The server image ships git 2.47 on `debian:trixie-slim`.
@@ -192,7 +199,7 @@ These values have no setting in v1. They are listed so operators know what to ex
 | Uncommitted upload | Due for deletion 15 min + max(1 h, its size at 1 MiB/s) after the presign. The first daily pass more than 5 min after that deletes the object |
 | Artifact caps | 100 uploads per dispatch, 1,000 artifacts per run, `properties` at most 16 KiB, one archive at most 5 GiB ([TD-15](tech-debt.md#register)); a download stops past 64 GiB expanded or 1,000,000 entries |
 | Cache entries | `PipelineCache@1`: one entry at most 5 GiB, a key at most 1,024 bytes. The artifact retention pass deletes entries saved more than 7 days ago and queues their objects for deletion ([TD-73](tech-debt.md#register)) |
-| `pool: server` HTTP requests | `HttpRequest@1` requests leave from 16 workers on the leader. An attempt with no result 30 s after its `timeoutSeconds` is sent again |
+| `pool: server` HTTP requests | `HttpRequest@1` requests leave from 16 workers on the leader. A request's timeout is the smallest of its `timeoutSeconds`, 300 s and the job's remaining time; an attempt with no result 30 s after that timeout is sent again |
 | Live log streams | Each polls the database once a second; `: keepalive` after 15 s without an event; ends after 5 minutes; at most 1,000 open per replica, then `503` ([TD-87](tech-debt.md#register)) |
 | Web UI refresh | Lists and the Dashboard every 15 s; the run page every 5 s until the run is final; nothing while the tab is hidden |
 
@@ -239,10 +246,17 @@ Behaviour:
 - Running `configure` again with the same name re-registers. The server rotates the agent secret
   and keeps the agent id. See [agents.md](agents.md#re-registration-and-secret-rotation).
 - Heartbeat interval and poll wait come from the server; there are no agent flags for them.
-- Not implemented yet: on start, the agent is to download missing externals from the server: MinGit on Windows (node24 only once plugin tasks exist, post-v1). Until then, install Git for Windows on Windows agents.
+- The agent downloads no externals in v1. A Windows agent needs Git for Windows 2.31 or later on
+  `PATH` (2.35 for a sparse checkout); it also gives `BashScript@1` its bash. Downloading MinGit
+  from the server is post-v1 ([TD-101](tech-debt.md#register)).
 
-`CI_AGENT_CONFIG_DIR` overrides the config folder, for containers and tests. `ci-agent` reads no
-other `CI_` variable.
+### Agent environment variables
+
+| Variable | Default | Required | Description |
+|---|---|---|---|
+| `CI_AGENT_CONFIG_DIR` | `/etc/ci-agent` on Linux, `C:\ProgramData\ci-agent` on Windows | No | Config folder holding `agent.json` and `credentials.json`, for containers and tests. |
+
+`ci-agent` reads no other `CI_` variable.
 
 Bootstrap scripts ([deploy/cloud-init.yaml](../deploy/cloud-init.yaml),
 [deploy/user-data.ps1](../deploy/user-data.ps1)) use shell variables such as `CI_URL`,
@@ -282,10 +296,9 @@ Work folder layout:
 - `SecureFileDownload@1` writes to the agent temp folder and deletes the file at job end.
 - `ci-agent run` empties `_temp` and `_spool` when it starts, because a job that was running
   when the agent last stopped may have left files there. A locked file only gives a warning.
-- The location of the externals cache is TBD (M15). The folder variables are listed in
-  [variables.md](variables.md).
-- In container jobs the agent mounts `<work>` at `/__w`, externals at `/__a/externals` (read-only)
-  and tasks at `/__a/tasks` (read-only).
+- The folder variables are listed in [variables.md](variables.md).
+- Container jobs are post-v1. In them the agent is to mount `<work>` at `/__w`, externals at
+  `/__a/externals` (read-only) and tasks at `/__a/tasks` (read-only).
 
 ## TLS
 

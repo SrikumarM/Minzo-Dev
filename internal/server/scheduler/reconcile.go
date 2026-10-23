@@ -38,6 +38,8 @@ type runCtx struct {
 	calls []httpCall // HttpRequest@1 attempts to hand to the worker pool once tx commits (KTD10)
 	// inFlight reports whether an attempt is with this term's worker pool.
 	inFlight func(httpKey) bool
+	// takeDropped reports whether the full queue dropped an attempt, and clears its flag.
+	takeDropped func(httpKey) bool
 }
 
 // instance is one job instance: its row, with the Plan job and stage it runs.
@@ -122,7 +124,7 @@ func (s *Scheduler) reconcile(ctx context.Context, id int64) error {
 			return err
 		}
 		first.planErr, first.vars = perr, vars
-		rc := &runCtx{snapshot: first, tx: tx, o: s.o, log: s.log, inFlight: s.inFlight}
+		rc := &runCtx{snapshot: first, tx: tx, o: s.o, log: s.log, inFlight: s.inFlight, takeDropped: s.takeDropped}
 		defer func() { calls = rc.calls }()
 		for range maxPasses {
 			acts := decide(rc.snapshot)

@@ -1,13 +1,13 @@
 # Task catalogue
 
-> Status: design specification (Phase A). A pipeline's tasks are checked against this catalogue
-> when it compiles. `Wait@1` runs in `pool: server` jobs since milestone M7. Since M8 the agent
-> runs `CommandLine@1`, `BashScript@1`, `PowerShellScript@1` and `PythonRun@1`, and the
+> Status: implemented in v1, which runs the 20 T1 tasks. A pipeline's tasks are checked against
+> this catalogue when it compiles; any other tier is a compile error. `Wait@1` runs in
+> `pool: server` jobs since milestone M7. Since M8 the agent runs `CommandLine@1`, `BashScript@1`, `PowerShellScript@1` and `PythonRun@1`, and the
 > shorthands that compile to them. `ManualApproval@1` runs in `pool: server` since M10, and the agent
 > runs `SecureFileDownload@1` since M11. Since M12 every T1 task runs: the agent runs the file,
 > config, cache, container, HTTP and IIS tasks, and `HttpRequest@1` also runs in `pool: server`.
 
-This page lists every task the platform plans to ship, how a pipeline calls a task, and which
+This page lists every task in the catalogue, how a pipeline calls a task, and which
 YAML shorthands turn into which task. Every task has its own reference page.
 
 ## Calling a task
@@ -78,9 +78,9 @@ Every YAML shorthand compiles to a task, so there is one execution path for all 
 | `task: Name@1` + `inputs` | the named task |
 | `template: steps.yml[@alias]` + `parameters` | expanded inline at compile time |
 
-The script shorthands also accept `workingDirectory`, `failOnStderr`,
-`errorActionPreference` (default `stop`) and `ignoreLASTEXITCODE`. They pass these to the task
-as inputs.
+`script` and `bash` also accept `workingDirectory` and `failOnStderr`. `pwsh` and `powershell`
+accept those two plus `errorActionPreference` (default `stop`) and `ignoreLASTEXITCODE`. The
+shorthand passes these to the task as inputs.
 
 ## Tiers
 
@@ -93,7 +93,7 @@ Every task below has a full reference page now. The tier decides when it is impl
 | T3 | backlog | 40 |
 | Cloud | provider-pluggable via a `cloud` connection; backlog | 40 |
 | Svc | needs a platform service that does not exist yet (feeds, test plans, symbols, code scanning, work items); backlog | 11 |
-| Gated | logs in to remote machines; rejected unless an admin enables `allowRemoteLoginTasks` | 6 |
+| Gated | logs in to remote machines; post-v1, and once it ships rejected unless an admin enables `allowRemoteLoginTasks` | 6 |
 | Dep | deprecated at the source; spec only, not planned | 26 |
 
 Until a task's tier ships, using it is a compile error: "task not implemented yet".

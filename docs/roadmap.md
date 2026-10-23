@@ -1,25 +1,24 @@
 # Roadmap
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: v1 is done (M1-M15). The [Post-v1](#post-v1-deferred-2026-10-21) items are not in v1.
 
-This page lists the delivery phases of the platform: Phase A (this documentation set), then
+This page lists the delivery phases of the platform: Phase A (the documentation set written first), then
 milestones M1–M15 with their steps and acceptance criteria, the end-to-end acceptance scenario,
 and the open decisions. It is for contributors planning work and reviewers checking that a
 milestone is done.
 
 ## Working rules for every milestone
 
-- Implementation starts only after the Phase A documents and examples are reviewed and approved.
+- Implementation started only after the Phase A documents and examples were reviewed and approved.
 - Write the tests in the same change as the code. Review, then commit.
-- One commit per milestone.
-- The commit author uses an `@batikair.com.my` address (open item O5).
-- Commits are not pushed as part of a milestone.
+- One commit per milestone, pushed to `origin main`.
+- The commit author address is settled (open item O5).
 - Any deliberate shortcut gets a `shortcut:` code comment and a row in
   [tech-debt.md](tech-debt.md).
 
-## Phase A: documentation and examples (current)
+## Phase A: documentation and examples
 
-No Go, SPA or SQL code. The output is the design documents and example files.
+Done. No Go, SPA or SQL code. The output is the design documents and example files.
 
 | File | Content |
 |---|---|
@@ -43,7 +42,7 @@ No Go, SPA or SQL code. The output is the design documents and example files.
 3. Cross-references hold: every task used in the examples has a page in `docs/tasks/`, every
    variable used is listed in [variables.md](variables.md), and every YAML key used is in
    [yaml-reference.md](yaml-reference.md).
-4. One commit for Phase A, after the author email is confirmed (O5). No push.
+4. One commit for Phase A.
 
 **Accept when:** the checks pass and the reviewer approves the documents and examples.
 
@@ -298,8 +297,8 @@ Done. What shipped:
    has `waitingReason: approval`. `lockBehavior` takes effect with the lock: `runLatest` cancels
    older waiting runs of the same pipeline only.
 3. The approvals API: `GET /api/approvals` and `POST /api/approvals/{id}/approve` and `…/reject`,
-   with `kind`, `project` and the `canceled` status. The routes are gated at `*.read`; the handler
-   applies `releases.approve`, the approver lists, the self-approval rule and one decision per
+   with `kind`, `project` and the `canceled` status. The routes are gated at `approvals.view`; the
+   handler applies `approvals.decide` (the permission names of M14b), the approver lists, the self-approval rule and one decision per
    user. Approvals expire in the leader's reconcile, audited as `approval.expire`. A trigger-started
    run has no requester ([TD-59](tech-debt.md#register)).
 4. `ManualApproval@1` in `pool: server` jobs, on the same approval records and routes, with
@@ -314,8 +313,8 @@ Done. What shipped:
    timeline.
 7. Approval and lock waits move on the scheduler's 2 s tick ([TD-60](tech-debt.md#register)); a
    stage that needs several locks queues on one at a time ([TD-61](tech-debt.md#register)).
-8. Deferred: the `checks` count on `GET /api/environments` and the inbox screens move to the web
-   UI (M14).
+8. Deferred: the `checks` count on `GET /api/environments` and the approval screens move to the
+   web UI (M14). Since M14b approvals are decided on the run page.
 
 **Accept when:** end-to-end shows that a Developer's approve gets 403, self-approval is refused,
 a Release Manager's approve releases the stage, and a feature branch is blocked by branch
@@ -341,7 +340,8 @@ Done. What shipped:
    ([ADR 0019](adr/0019-secrets-variable-groups-and-secure-files.md)). Key rotation stays
    [TD-07](tech-debt.md#register).
 2. `0008_library.sql` and the library routes `/api/variable-groups` and `/api/secure-files`, at
-   `*.read` and `secrets.manage` in the row's project, audited without values
+   `*.read` and `secrets.manage` (the `variablegroups.*` and `securefiles.*` permissions since
+   M14b) in the row's project, audited without values
    ([api/rest.md](api/rest.md#apivariable-groups)). A group keeps its plain values readable and
    its secrets in one sealed blob; a secure file is sealed in PostgreSQL, at most 1 MiB
    ([TD-65](tech-debt.md#register)). Any pipeline of the project may use them
@@ -455,7 +455,7 @@ Done. What shipped:
 4. Every screen of [web-ui.md](web-ui.md): Login and Choose a password, My account, the
    Dashboard (failing pipelines, pending approvals, what's deployed where, agents, recent runs),
    Pipelines with the queue dialog, the run page (track, jobs, dispatch grid, live log), the
-   Approvals inbox, Environments with the checks editor, Pools and agents, Registration tokens,
+   approvals screen (replaced in M14b by approvals on the run page), Environments with the checks editor, Pools and agents, Registration tokens,
    Connections, Library, Tasks, Users and roles, and the Audit log.
 5. API additions ([api/rest.md](api/rest.md)): `project` on run objects, `GET /api/runs`, the
    pipeline `lastRun` and `failing=true` filter, the parameters route, `canApprove` and
@@ -484,12 +484,59 @@ console error, a page error or a Retry panel. Go tests cover each new route agai
 through both the list and the approve call. A load test holds 1,000 streams from one session
 and shows a heartbeat and a log write are not delayed.
 
+### M14b: Roles, robots, audit chain and the redesigned UI
+
+Done. What shipped ([ADR 0022](adr/0022-roles-own-scope-robots-audit-chain-and-guide.md)):
+
+1. Roles are sets of grants over a fixed permission catalogue (`internal/server/rbac/catalogue.go`,
+   `GET /api/permissions`), each grant scoped All or Own. Built-ins are Admin, User, Viewer and
+   Own; `release_manager` and `developer` stay as editable roles. Migration `0011_access.sql` maps
+   every old permission, so `approvals.decide` replaces the old approve permission
+   ([rbac.md](rbac.md)).
+2. Guards: a user grants or assigns only what they hold, only a global Admin changes their own
+   assignments, and the last enabled global Admin cannot be disabled or demoted.
+3. Registration splits into tokens (1 to 365 days) and robots, which never expire and can be
+   rotated or revoked ([agents.md](agents.md)).
+4. Audit rows are sealed into a SHA-256 hash chain by a sealer on the leader; `ci-server audit
+   verify`, the verify API and the Audit screen check it.
+5. The Guide renders the task pages and the authoring references, each task marked Available or
+   Not in v1.
+6. Approvals are decided in a banner and review panel on the run page; the approvals inbox is
+   gone and the Dashboard lists the approvals waiting for the user. Pipelines gain folders and
+   per-pipeline tabs, and each environment has a page with its deployments and checks. The SPA is
+   redesigned as an app shell with light and dark themes.
+7. TD-77 and TD-82 resolved; TD-92 to TD-98 added.
+
+**Accept when:** the browser test flows pass (see [UI checks](#ui-checks)).
+
+How it is met: `scripts/web.sh e2e` runs the Playwright flows in `web/e2e/flows/` against
+`TestWebHarness`, with screenshots at 1280 and 360 px in both themes. Go tests cover the
+catalogue, the route matrix, Own scope, the guards, robots and the audit chain.
+
 ### M15: Examples, docs, end-to-end harness
 
-1. Every example file compiles against the real engine (golden Plans).
-2. The `docs/*` set brought in line with the code; `test/e2e/run.sh`.
+Done. What shipped ([ADR 0023](adr/0023-e2e-harness-docs-drift-tests-and-shared-listener.md)):
+
+1. Every example file compiles against the real engine: `TestExamples`
+   (`internal/server/compiler/examples_test.go`) compares each Plan with a stored golden Plan.
+2. `test/e2e/run.sh` runs the [end-to-end scenario](#end-to-end-scenario) on real containers.
+3. The `docs/*` set brought in line with the code. Each page's status line says what v1
+   implements. Two tests keep the documented routes (`internal/server/api/docs_test.go`) and
+   environment variables (`internal/server/config/docs_test.go`) equal to the code.
+4. Residual risks fixed: a `pool: server` `HttpRequest@1` attempt waits at most 300 s, a cache
+   key over unreadable files is a miss, cache transfers have a size-based deadline, the log
+   viewer stops on a lost log, a secure-file ref matches by name first (new all-digit names get
+   `422`), the `ci_run` and `ci_dispatch` listeners share one loop, and three agent tests skip or
+   pass on Windows.
+5. Residual risks recorded: TD-99 to TD-102 ([tech-debt.md](tech-debt.md#register)). TD-12 is
+   resolved.
 
 **Accept when:** the full [end-to-end scenario](#end-to-end-scenario) passes.
+
+How it is met: `test/e2e/run.sh` builds the server image, starts PostgreSQL 16, the object store,
+a local git host, the server and three agents in containers, and drives the scenario through the
+API from a Go driver (`test/e2e/e2e_test.go`). It exits 0 on a pass and otherwise names the
+failed step. `make test` does not run it.
 
 ## Post-v1 (deferred 2026-10-21)
 
@@ -522,16 +569,17 @@ room for them. Until then, the compiler rejects their keys with a "not supported
 
 - `go vet`, `staticcheck`
 - `GOOS=windows go build ./cmd/ci-agent`
-- `go-licenses check`
+- the licence lints (`internal/lint/license_test.go`, `npm_license_test.go`), in `make test`
 
 ### End-to-end scenario
 
-`test/e2e/run.sh` on compose: PostgreSQL, S3-compatible storage, the server, and 3 Linux Docker
-agents.
+`test/e2e/run.sh` on this host's Docker: PostgreSQL 16, S3-compatible storage, the server image,
+a local git host, and 3 Linux agents, each in its own container. The scenario starts with a
+successful baseline run, which step 7 redeploys.
 
-1. Agents auto-register into pool `linux-docker-builds` and environment `production` (tags
+1. Agents register with `ci-agent configure` into pool `linux-docker-builds` and environment `production` (tags
    `docker,orders`).
-2. Local bare repos for the app and the templates, with a generic connection.
+2. Local bare repos for the app and the templates, with a `generic-git` connection.
 3. A push fires the webhook. The build runs on a build agent and publishes `image-ref`.
 4. The production stage reaches **Pending Approval**:
    - the Developer's approve gets 403
@@ -548,6 +596,9 @@ agents.
 
 ### Windows check
 
+Not run in v1: it needs an elevated Windows host. It stays with
+[TD-13](tech-debt.md#register)'s Windows end-to-end runner.
+
 `ci-agent configure --pool windows-iis-prod --environment staging --tags iis`, then
 `ci-agent service install`. Run the IIS deploy stage
 ([examples/templates-repo/stages/deploy-iis.yml](../examples/templates-repo/stages/deploy-iis.yml))
@@ -556,7 +607,7 @@ WebAdministration module when IIS is not installed.
 
 ### UI checks
 
-Browser tests cover login, the approvals inbox, live logs, redeploy, and the agent list showing
+Browser tests cover login, approvals on the run page, live logs, redeploy, and the agent list showing
 an agent going offline. On the Dashboard they cover a failed run listed under failing pipelines,
 a pending approval approved from its panel, and the deployed-where grid after a successful deploy
 and after a halted rolling deploy (shown as mixed).
@@ -569,5 +620,5 @@ and after a halted rolling deploy (shown as mixed).
 | O2 | Identifier for the `ms-git-repos` connection kind | `ms-git-repos` (allowlisted) |
 | O3 | Redeploy: allow template-repo checkout at the pinned SHA, or zero git | Settled in M9: pinned-SHA checkout ([ADR 0017](adr/0017-artifact-records-resolve-and-redeploy-runs.md)) |
 | O4 | Registry mirror hostname in examples | `registry.internal/mirror/*` placeholder |
-| O5 | Commit author email `@batikair.com.my` | Must be set before the first commit |
-| O6 | Windows container jobs | Later milestone |
+| O5 | Commit author email | Settled |
+| O6 | Windows container jobs | Post-v1, after the Linux container jobs |

@@ -1,12 +1,12 @@
 # Self-hosted YAML pipeline platform
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: v1 is implemented (milestones M1-M15). Features marked post-v1 are designed but not built.
 
-This page explains what the platform is, why it exists, how it is meant to be used, and where
+This page explains what the platform is, why it exists, how to use it, and where
 every design document lives. Start here if you are evaluating, building or contributing to it.
 
 Working name: the final product name is open item O1 (see [roadmap](docs/roadmap.md#open-items)).
-Until then the binaries are `ci-server`, `ci-agent` and `ci-migrate`, and the Go module is
+Until then the binaries are `ci-server` and `ci-agent` (and, post-v1, `ci-migrate`), and the Go module is
 `github.com/batikair/pipelines`.
 
 ## What it is
@@ -17,7 +17,7 @@ The platform is a self-hosted CI/CD engine, published under Apache-2.0. It has t
 |---|---|
 | `ci-server` (Go) | Receives git webhooks, compiles YAML pipelines, enforces access control and approval gates, schedules work, stores state in PostgreSQL and artifacts in S3-compatible storage. Serves the web UI. |
 | `ci-agent` (Go) | Runs on build machines and deployment targets (Linux and Windows). Pulls jobs from the server over outbound HTTPS, runs the steps, streams logs back. |
-| `ci-migrate` (Go, separate module) | One-time converter for existing pipeline YAML. See [docs/migration/README.md](docs/migration/README.md). |
+| `ci-migrate` (Go, separate module; post-v1) | One-time converter for existing pipeline YAML. See [docs/migration/README.md](docs/migration/README.md). |
 
 Pipelines use the stage / job / step / deployment YAML style that many teams already know: the
 same keywords, the template system, the expression syntax and the deployment strategies. The
@@ -58,76 +58,68 @@ platform implements that language independently under its own vendor-neutral nam
   [docs/artifacts-and-redeploy.md](docs/artifacts-and-redeploy.md).
 - **Git hosts.** GitHub, GitLab, `ms-git-repos` and generic git, chosen per service connection.
   Git credentials stay on the server; agents fetch through a job-token proxy.
-- **Container jobs** on Linux agents: `container`, `services`, `resources.containers`, step
-  `target`.
-- **Native task catalogue** (all versions start at `@1`) plus a plugin SDK for Node, PowerShell
-  and native processes. See [docs/tasks/README.md](docs/tasks/README.md) and
-  [docs/plugin-sdk.md](docs/plugin-sdk.md).
+- **Container jobs** on Linux agents (post-v1): `container`, `services`, `resources.containers`,
+  step `target`. v1 rejects these keys with "not supported yet".
+- **Native task catalogue** (all versions start at `@1`): the 20 Tier 1 tasks run in v1. A plugin
+  SDK for Node, PowerShell and native processes is post-v1. See
+  [docs/tasks/README.md](docs/tasks/README.md) and [docs/plugin-sdk.md](docs/plugin-sdk.md).
 - **Safety.** Heartbeat watchdog fails stale jobs, secrets are masked on the agent and again on
   the server, and `on.failure` hooks roll back. See [docs/security.md](docs/security.md).
 
-## 5-minute quick start (target UX)
+## 5-minute quick start
 
-> **This is the intended flow; M15 checks it end to end.** Since M14 the web UI serves every
-> screen it uses, and the API covers the same flow: the
-> server, `bootstrap-admin`, registration tokens (through the API) and agent registration work.
-> Connections and pipelines can be created through the API, and webhooks, polling, schedules,
-> pipeline triggers and the manual queue create runs with pinned commits
-> ([docs/git-hosts.md](docs/git-hosts.md)). The scheduler carries each run through its stages,
-> jobs and rolling deployments, runs `Wait@1` and `ManualApproval@1` server jobs, and reports the
-> run's status to the git host. Environment checks (branch control, required template, approval,
-> exclusive lock) gate each deployment stage, and approvals are decided through the API. Agents run the jobs: checkout and the script tasks (`CommandLine@1`, `BashScript@1`,
-> `PowerShellScript@1`, `PythonRun@1`), with logs, step records and output variables read through
-> the API. Jobs publish and download artifacts (`ArtifactPublish@1`, `ArtifactDownload@1`), and
-> `POST /api/runs/{id}/redeploy` deploys an older run's artifacts again. Variable groups and
-> secure files live in each project's library (`/api/variable-groups`, `/api/secure-files`); a
-> job gets its secrets when its agent claims it, downloads secure files with
-> `SecureFileDownload@1`, and the server masks every log line again before it stores it. M12
-> added the other Tier 1 tasks, and M14 the web UI.
+The steps below use the web UI; every step has an API equivalent ([docs/api/rest.md](docs/api/rest.md)).
 
 **1. Start the server stack** (PostgreSQL, S3-compatible storage, `ci-server`):
+
+The stack needs two secrets in the environment and a TLS certificate for `localhost` in
+`deploy/tls/server.crt` and `deploy/tls/server.key` (the folder is gitignored):
 
 ```sh
 git clone https://github.com/batikair/pipelines.git
 cd pipelines
+export CI_MASTER_KEY="$(openssl rand -base64 32)"   # keep it: it opens every stored secret
+export CI_S3_SECRET="$(openssl rand -hex 16)"
+mkdir -p deploy/tls   # then copy server.crt and server.key into it
 docker compose -f deploy/docker-compose.yml up -d
 ```
 
 **2. Create the first admin.** The command prints a one-time password.
 
 ```sh
-docker compose -f deploy/docker-compose.yml exec server \
-  ci-server bootstrap-admin --username admin
+docker compose -f deploy/docker-compose.yml run --rm server \
+  bootstrap-admin --username admin
 ```
 
 Sign in at `https://localhost:8443` (the default `CI_LISTEN` is `:8443`).
 
-**3. Create a registration token.** In the UI, open **Registration tokens**, create a token
-scoped to the pool `linux-docker-builds`, and copy it. The token (`rt_…`) is shown once. The API
+**3. Create a registration token.** In the UI, open **Tokens**, create a token with
+**Auto-create** and the new pool `linux-docker-builds`, and copy it. The token (`rt_…`) is shown once. The API
 equivalent is `POST /api/regtokens` (see [docs/api/rest.md](docs/api/rest.md)).
 
-**4. Register an agent** on any Linux machine with Docker:
+**4. Register an agent** on a Linux machine with git 2.31 or later. The machine must trust the
+server's certificate (add it to the system trust store if it is self-signed):
 
 ```sh
-curl -fsSL https://localhost:8443/download/ci-agent-linux-amd64 -o /usr/local/bin/ci-agent
-chmod 0755 /usr/local/bin/ci-agent
-ci-agent configure --url https://localhost:8443 --token rt_xxx --pool linux-docker-builds --name dev-01
-ci-agent run          # foreground; use "ci-agent service install" for a service
+sudo curl -fsSL https://localhost:8443/download/ci-agent-linux-amd64 -o /usr/local/bin/ci-agent
+sudo chmod 0755 /usr/local/bin/ci-agent
+sudo ci-agent configure --url https://localhost:8443 --token rt_xxx --pool linux-docker-builds --name dev-01
+sudo ci-agent run     # foreground; use "ci-agent service install" for a service
 ```
 
-The agent appears as **online** under **Pools & agents** within one heartbeat (10 s).
+The agent appears as **online** under **Pools and agents** within one heartbeat (10 s).
 
-> How the compose stack provides a TLS certificate for `localhost` is TBD (decided in M1). The
-> agent refuses `http://` URLs unless started with `--insecure-dev`, which is for local
+> The agent refuses `http://` URLs unless configured with `--insecure-dev`, which is for local
 > development only.
 
 **5. Add a pipeline.**
 
-1. Under **Connections**, add a git connection (`github`, `gitlab`, `ms-git-repos` or
+1. Under **Projects**, create a project, and select it.
+2. Under **Connections**, add a git connection (`github`, `gitlab`, `ms-git-repos` or
    `generic-git`) with its credentials and webhook secret.
-2. Under **Pipelines**, create a pipeline that points at your repo. The YAML path defaults to
+3. Under **Pipelines**, create a pipeline that points at your repo. The YAML path defaults to
    `pipeline.yml`.
-3. On the git host, add the webhook URL `https://<public-url>/api/hooks/<connectionId>` with the
+4. On the git host, add the webhook URL `https://<public-url>/api/hooks/<connectionId>` with the
    same secret.
 
 **6. Push.** Commit this file as `pipeline.yml` (it is
@@ -158,31 +150,30 @@ Next steps: a production deployment with a rolling strategy and an approval gate
 
 ## Repository layout
 
-The target layout. Milestones M1 to M9 are built: the Go module, `cmd/`, `internal/version/`, `internal/lint/`, `internal/pipeline/`, `internal/protocol/`, `internal/agent/` (registration, heartbeat, job poll, service install, and `executor`, which holds the masker and the `##ci` parser), `internal/server/` (`api`, `auth`, `cli`, `compiler`, `config`, `cronrunner`, `dispatcher`, `gitprovider`, `gitproxy`, `leader`, `objects`, `rbac`, `retention`, `runs`, `scheduler`, `secrets`, `servertasks`, `store`, `tasks`, `watchdog`), `migrations/`, `scripts/`, `docs/`, `examples/`, `deploy/` and, since M14, `web/` exist. The rest arrives milestone by milestone ([docs/roadmap.md](docs/roadmap.md)).
+The v1 layout. The paths marked post-v1 do not exist yet ([docs/roadmap.md](docs/roadmap.md#post-v1-deferred-2026-10-21)).
 
 ```
 LICENSE  NOTICE  README.md  Makefile  go.mod
-cmd/ci-server/        serve | migrate | bootstrap-admin | task import
+cmd/ci-server/        serve | migrate | bootstrap-admin | audit verify | version
 cmd/ci-agent/         configure | run | service install/uninstall | version
 internal/pipeline/    shared by server and agent: schema, template, expr, plan, cron
 internal/protocol/    agent <-> server DTOs (versioned "v1")
 internal/mask/        secret masker
-internal/lint/        brand-word lint test
-internal/server/      db, auth, rbac, api, gitprovider, gitproxy, compiler, scheduler,
-                      checks, dispatcher, watchdog, artifacts, secrets, tasks,
-                      servertasks, externals, cronrunner, web
-internal/agent/       config, register, heartbeat, poll, capabilities, workspace,
-                      executor, tasks, container, logcmd, git
-sdk/node/             task SDK for Node plugins
-sdk/powershell/       task SDK for PowerShell plugins
+internal/httptask/    HttpRequest@1, shared by the agent and the server
+internal/lint/        brand-word, SPDX and licence lint tests
+internal/server/      api, auditchain, auth, checks, cli, compiler, config, cronrunner,
+                      dispatcher, gitprovider, gitproxy, guide, leader, objects, rbac,
+                      retention, runs, scheduler, secrets, servertasks, store, tasks, watchdog
+internal/agent/       config, registration, heartbeat, poll, capabilities, service,
+                      executor (workspace, tasks, logging commands, git)
 migrations/           SQL migrations (0001_init.sql ...)
 web/                  React SPA (JavaScript and JSX, built with esbuild), embedded in ci-server
-tools/migrate/        ci-migrate (separate Go module)
-deploy/               docker-compose.yml, cloud-init.yaml, user-data.ps1, ci-agent.service,
-                      install-agent.sh, install-agent.ps1
-examples/             example pipelines, templates, scripts and a plugin
-docs/                 design documents (index below)
-test/e2e/             compose-based end-to-end scenario runner
+deploy/               docker-compose.yml, server.Dockerfile, cloud-init.yaml, user-data.ps1,
+                      ci-agent.service
+examples/             example pipelines, templates, scripts and a plugin (post-v1)
+docs/                 documentation (index below)
+test/e2e/             end-to-end scenario on real containers (run.sh)
+sdk/, tools/migrate/  plugin SDKs and ci-migrate (post-v1)
 ```
 
 Component-level detail is in [docs/architecture.md](docs/architecture.md).
@@ -233,6 +224,15 @@ bundle. A plain Go build needs no Node step: without a built bundle, the server 
 placeholder page that names `make web`. Browser test reports, traces and screenshots land in
 `bin/web-e2e/`.
 
+The end-to-end scenario of [docs/roadmap.md](docs/roadmap.md#end-to-end-scenario) runs on real
+containers: the server image, PostgreSQL, the object store, a local git host and three agents.
+It needs only bash and Docker, leaves its files in `bin/e2e/`, and removes what it created when it
+exits. `make test` does not run it:
+
+```sh
+test/e2e/run.sh
+```
+
 ## Documentation
 
 **Design**
@@ -240,9 +240,9 @@ placeholder page that names `make web`. Browser test reports, traces and screens
 | Document | Contents |
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | Requirements, components, end-to-end flow, storage, trade-offs, scale and failure modes |
-| [docs/adr/](docs/adr/) | Architecture decision records: [0001 pull model](docs/adr/0001-pull-model-long-poll.md), [0002 git proxy](docs/adr/0002-git-creds-job-token-proxy.md), [0003 presigned URLs](docs/adr/0003-presigned-object-storage-urls.md), [0004 checks on environments](docs/adr/0004-checks-on-environments.md), [0005 redeploy guard](docs/adr/0005-redeploy-guard-plan-rewrite.md), [0006 scheduler leader](docs/adr/0006-scheduler-leader-skip-locked.md), [0007 task catalogue](docs/adr/0007-native-task-catalogue-plugin-sdk.md), [0008 shorthands](docs/adr/0008-shorthands-compile-to-tasks.md), [0009 git host status](docs/adr/0009-report-run-status-to-git-hosts.md), [0010 trigger polling](docs/adr/0010-poll-git-hosts-for-triggers.md), [0011 Plan format](docs/adr/0011-plan-format.md), [0012 sessions, tokens and route permissions](docs/adr/0012-sessions-tokens-and-route-permissions.md), [0013 agent registration, claims and liveness](docs/adr/0013-agent-registration-claims-and-liveness.md), [0014 git mirrors, proxy and trigger queue](docs/adr/0014-git-mirrors-proxy-and-trigger-queue.md), [0015 scheduler, deployments and status outbox](docs/adr/0015-scheduler-reconcile-deployments-and-status-outbox.md) |
+| [docs/adr/](docs/adr/) | Architecture decision records: [0001 pull model](docs/adr/0001-pull-model-long-poll.md), [0002 git proxy](docs/adr/0002-git-creds-job-token-proxy.md), [0003 presigned URLs](docs/adr/0003-presigned-object-storage-urls.md), [0004 checks on environments](docs/adr/0004-checks-on-environments.md), [0005 redeploy guard](docs/adr/0005-redeploy-guard-plan-rewrite.md), [0006 scheduler leader](docs/adr/0006-scheduler-leader-skip-locked.md), [0007 task catalogue](docs/adr/0007-native-task-catalogue-plugin-sdk.md), [0008 shorthands](docs/adr/0008-shorthands-compile-to-tasks.md), [0009 git host status](docs/adr/0009-report-run-status-to-git-hosts.md), [0010 trigger polling](docs/adr/0010-poll-git-hosts-for-triggers.md), [0011 Plan format](docs/adr/0011-plan-format.md), [0012 sessions, tokens and route permissions](docs/adr/0012-sessions-tokens-and-route-permissions.md), [0013 agent registration, claims and liveness](docs/adr/0013-agent-registration-claims-and-liveness.md), [0014 git mirrors, proxy and trigger queue](docs/adr/0014-git-mirrors-proxy-and-trigger-queue.md), [0015 scheduler, deployments and status outbox](docs/adr/0015-scheduler-reconcile-deployments-and-status-outbox.md), and 0016 to 0023 in the folder |
 | [docs/security.md](docs/security.md) | Threat model, secrets, masking, transport |
-| [docs/roadmap.md](docs/roadmap.md) | Phase A, milestones M1–M15, open items |
+| [docs/roadmap.md](docs/roadmap.md) | Phase A, milestones M1–M15, post-v1 items, open items |
 | [docs/tech-debt.md](docs/tech-debt.md) | Deliberate shortcuts and their remediation plan |
 
 **Pipeline authors**
@@ -257,7 +257,7 @@ placeholder page that names `make web`. Browser test reports, traces and screens
 | [docs/environments-and-approvals.md](docs/environments-and-approvals.md) | Checks, Pending Approval, locks |
 | [docs/artifacts-and-redeploy.md](docs/artifacts-and-redeploy.md) | Immutable artifacts, redeploy guard |
 | [docs/tasks/README.md](docs/tasks/README.md) | Task catalogue and tiers, one page per task |
-| [docs/migration/README.md](docs/migration/README.md) | Converting existing pipeline YAML with `ci-migrate` |
+| [docs/migration/README.md](docs/migration/README.md) | Converting existing pipeline YAML with `ci-migrate` (post-v1) |
 
 **Operators and integrators**
 
@@ -271,7 +271,7 @@ placeholder page that names `make web`. Browser test reports, traces and screens
 | [docs/web-ui.md](docs/web-ui.md) | Web UI screens, the Dashboard, and the API each screen calls |
 | [docs/api/rest.md](docs/api/rest.md) | REST API used by the UI and scripts |
 | [docs/api/agent-protocol.md](docs/api/agent-protocol.md) | Agent ⇄ server protocol (`/api/agent/v1`) |
-| [docs/plugin-sdk.md](docs/plugin-sdk.md) | Writing task plugins (`task.yaml`, Node and PowerShell SDKs) |
+| [docs/plugin-sdk.md](docs/plugin-sdk.md) | Writing task plugins (`task.yaml`, Node and PowerShell SDKs; post-v1) |
 
 **Examples**
 
@@ -283,7 +283,8 @@ placeholder page that names `make web`. Browser test reports, traces and screens
 | [examples/docker-api-app/](examples/docker-api-app/pipeline.yml) | Linux Docker fleet, stage templates, `runOnce` and percentage `rolling` |
 | [examples/library-ci/](examples/library-ci/pipeline.yml) | Matrix, dependencies, output variables, conditions |
 | [examples/nightly-db-maintenance/](examples/nightly-db-maintenance/pipeline.yml) | Agentless job, `ManualApproval@1`, schedules, pipeline resource trigger |
-| [examples/plugins/webhook-notify/](examples/plugins/webhook-notify/) | Plugin task bundle |
+| [examples/plugins/webhook-notify/](examples/plugins/webhook-notify/) | Plugin task bundle (post-v1) |
+| [examples/environment-checks/](examples/environment-checks/production.json) | A production environment's check list |
 | [deploy/](deploy/) | Agent bootstrap: `cloud-init.yaml`, `user-data.ps1`, `ci-agent.service` |
 
 ## License
@@ -293,7 +294,7 @@ interoperability belong to their owners; see [docs/TRADEMARKS.md](docs/TRADEMARK
 
 ## Contributing
 
-The project is being built milestone by milestone (see [docs/roadmap.md](docs/roadmap.md)). Comments on the design
+v1 is done; the post-v1 items are in [docs/roadmap.md](docs/roadmap.md). Comments on the design
 are welcome as issues. Before you send code:
 
 - Follow the naming rules in [docs/TRADEMARKS.md](docs/TRADEMARKS.md). The brand lint test

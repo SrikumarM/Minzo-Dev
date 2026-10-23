@@ -30,7 +30,7 @@ Allowed values column means any value.
 | `targetType` | — | pickList | `filePath` | `filePath`, `inline` | No | Choose between a `.ps1` file and the inline `script` text. |
 | `filePath` | — | filePath | — | — | When `targetType` = `filePath` | The `.ps1` file to run. Absolute, or relative to `$(System.DefaultWorkingDirectory)`. |
 | `arguments` | — | string | — | — | No. Shown when `targetType` = `filePath` | Parameters for the script file, positional or named, for example `-Name web -Port 8080`. Ignored in inline mode. |
-| `script` | — | multiLine | `# Write your PowerShell commands here.\n\nWrite-Host "Hello World"` | At most 20000 characters | When `targetType` = `inline` | Body of the inline script. Put longer scripts in a file. |
+| `script` | — | multiLine | `# Write your PowerShell commands here.\n\nWrite-Host "Hello World"` | — | When `targetType` = `inline` | Body of the inline script. Put longer scripts in a file. |
 | `errorActionPreference` | — | pickList | `stop` | `default`, `stop`, `continue`, `silentlyContinue` | No | Written as `$ErrorActionPreference` at the top of the script. |
 | `warningPreference` | — | pickList | `default` | `default`, `stop`, `continue`, `silentlyContinue` | No | Written as `$WarningPreference`. `default` writes nothing. |
 | `informationPreference` | — | pickList | `default` | `default`, `stop`, `continue`, `silentlyContinue` | No | Written as `$InformationPreference`. `default` writes nothing. |

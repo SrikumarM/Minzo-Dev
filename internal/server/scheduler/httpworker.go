@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,6 +21,10 @@ import (
 // httpWorkers is the size of the leader's pool of HttpRequest@1 workers, and of its queue.
 const httpWorkers = 16
 
+// httpCap is the longest a pool: server HttpRequest@1 attempt holds a worker, whatever its
+// timeoutSeconds (R23).
+const httpCap = 300 * time.Second
+
 // httpCall is one attempt of a pool: server HttpRequest@1 step, collected by a reconcile and
 // handed to the worker pool once that reconcile commits (R20, KTD10).
 type httpCall struct {
@@ -27,7 +33,7 @@ type httpCall struct {
 	project    string
 	connection string            // the generic connection that gives the base URL and the auth
 	inputs     map[string]string // expanded inside the reconcile transaction
-	timeout    time.Duration     // the smaller of timeoutSeconds and the job's remaining time
+	timeout    time.Duration     // the smallest of timeoutSeconds, httpCap and the job's remaining time
 }
 
 // httpKey names one attempt: run_server_results' key.
@@ -37,14 +43,17 @@ type httpKey struct {
 }
 
 // sendHTTP hands calls to the worker pool and marks each in flight for this leader term. A call
-// the full queue cannot take is dropped: its step sends it again once it is stale (KTD10).
+// the full queue cannot take is dropped and flagged: its step sends it again on the reconcile a
+// worker's completion asks for (KTD10).
 func (s *Scheduler) sendHTTP(calls []httpCall) {
 	for _, c := range calls {
 		s.mu.Lock()
 		select {
 		case s.httpq <- c:
 			s.inflight[c.httpKey] = true
+			delete(s.dropped, c.httpKey)
 		default:
+			s.dropped[c.httpKey] = c.run
 			s.log.Warn("the HttpRequest queue is full, so a request waits to be sent again", "run", c.run, "job", c.runJob)
 		}
 		s.mu.Unlock()
@@ -56,6 +65,15 @@ func (s *Scheduler) inFlight(k httpKey) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.inflight[k]
+}
+
+// takeDropped reports whether the full queue dropped attempt k, and clears its flag.
+func (s *Scheduler) takeDropped(k httpKey) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.dropped[k]
+	delete(s.dropped, k)
+	return ok
 }
 
 // httpWorker sends the calls of the queue until ctx ends.
@@ -71,12 +89,17 @@ func (s *Scheduler) httpWorker(ctx context.Context) {
 }
 
 // doHTTP sends c, stores its result and wakes its run. It never writes job state: the next
-// reconcile reads the result (KTD10).
+// reconcile reads the result (KTD10). Once done it wakes the runs of the dropped attempts, since
+// the queue now has room.
 func (s *Scheduler) doHTTP(ctx context.Context, c httpCall) {
 	defer func() {
 		s.mu.Lock()
 		delete(s.inflight, c.httpKey)
+		runs := slices.Collect(maps.Values(s.dropped))
 		s.mu.Unlock()
+		for _, run := range runs {
+			s.notify(run, false)
+		}
 	}()
 	r := s.callHTTP(ctx, c)
 	// PostgreSQL text holds neither NUL nor invalid UTF-8, which a cut body excerpt may have.

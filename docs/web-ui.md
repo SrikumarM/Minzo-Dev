@@ -121,7 +121,7 @@ Approval buttons need more than the permission (approver lists, self-approval). 
 |---|---|
 | Dashboard, lists, the pipeline page | Poll every 15 s. |
 | Run page | Poll `GET /api/runs/{id}`, `GET /api/runs/{id}/timeline` and the run's approvals (`GET /api/approvals?runId=`) together every 5 s until the run is `completed`; the timeline carries no run status. |
-| Log viewer | SSE stream, `GET /api/dispatches/{id}/logs?stream=1`, resumed after the last line received ([section 6](#log-viewer)). |
+| Log viewer | SSE stream, `GET /api/dispatches/{id}/logs?stream=1`, resumed after the last line received until the log is final or lost ([section 6](#log-viewer)). |
 | Environment Deployments and checks, Guide | Read once when opened, and the checks again after each save. |
 
 All polling stops while the browser tab is hidden and refreshes once when it becomes visible again. The next poll starts only after the previous one has answered.
@@ -361,7 +361,8 @@ The viewer shows one dispatch and scrolls to the selected step.
 
 - **Finished dispatch** (timeline status `completed`): `GET /api/dispatches/{id}/logs`, 1,000 lines a page with **Load more lines**. To reach an error's line it pages until it finds it.
 - **Any other dispatch:** the SSE stream, `GET /api/dispatches/{id}/logs?stream=1` ([api/rest.md](api/rest.md#get-apidispatchesidlogsstream1-sse)), with **Follow** on by default. Scrolling up turns Follow off. The viewer closes the stream on `end`.
-- **Dropped stream.** The browser's own reconnect resumes with `Last-Event-ID`. When the stream is closed for good (the 5-minute lifetime, a `503`), the viewer calls `GET /api/me` (a `401` goes to Login), waits 5 s, and opens a new stream with `?after=<last id>`. No line shows twice and none is skipped. "Reconnecting" shows while it waits.
+- **Dropped stream.** When the connection drops, for example at the stream's 5-minute lifetime or while the server restarts, the browser's own reconnect resumes with `Last-Event-ID`. When the browser gives up, because the stream answered anything but `200` (a `503`, a `404`), the viewer calls `GET /api/me` (a `401` goes to Login), then `GET /api/dispatches/{id}/logs?limit=1`. Unless that call finds the log lost (below), the viewer waits 5 s and opens a new stream with `?after=<last id>`. No line shows twice and none is skipped. "Reconnecting" shows while it waits.
+- **Lost log.** When that `?limit=1` call answers `404`, or `403` with any code but `password_change_required`, the log is gone, for example because the dispatch was deleted. The viewer stops asking and shows "This log is not available" above any lines already received, in place of the empty-log line, and hides Follow. A `403 password_change_required` shows the **Choose a password** form and the viewer keeps retrying.
 - **Long logs.** While streaming, the viewer keeps the newest 10,000 lines and, once it drops any, says "Showing the newest 10,000 lines" ([TD-90](tech-debt.md#register)).
 - **Empty log:** "Waiting for output" while the dispatch runs, "This step produced no output" when it is final, and "This step did not run" when the step was skipped.
 - **Formatting:** `##[section]`, `##[error]` and `##[warning]` lines are styled and their prefix is hidden ([logging-commands.md](logging-commands.md)).

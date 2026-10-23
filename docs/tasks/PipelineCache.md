@@ -40,6 +40,9 @@ Key rules:
   Relative paths resolve against `$(System.DefaultWorkingDirectory)`. A comma separates
   several globs in one segment. Wildcards do not match names that start with `.`.
 - Any other segment, including a path or glob that matches no file, is literal text.
+- A segment of `key` or of a `restoreKeys` line whose matching files cannot be walked or read,
+  such as a link to a missing file, makes the restore a logged miss that names the segment. The
+  step succeeds, `cacheHitVar` is `false`, and the post-job step saves nothing.
 - A key or a restore key is at most 1,024 bytes once resolved.
 
 ## Outputs
@@ -69,7 +72,9 @@ Read it as `$(<cacheHitVar value>)` or `variables['<cacheHitVar value>']`.
    `path`, over the files there.
 6. Set the variable named in `cacheHitVar`.
 7. A miss is not an error. The step succeeds and `path` stays as it was. A failed lookup or
-   download counts as a miss and is logged.
+   download counts as a miss and is logged. Each download or upload attempt has a deadline of
+   2 minutes plus 1 second per MiB of the entry. A download past its deadline is a logged miss
+   and is not tried again; an upload past its deadline is the failed save of step 8.
 8. The server adds a step named `Post-job: <display name>` after the job's last step, one per
    `PipelineCache@1` step, the newest first, with the condition `succeeded()`. So it runs only
    when every earlier step of the job succeeded or succeeded with issues. When `key` had no

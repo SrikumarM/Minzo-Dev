@@ -1,8 +1,8 @@
 # Runbook: redeploy a previous build
 
 > Status: the redeploy is implemented in milestone M9 (`POST /api/runs/{id}/redeploy`), and its
-> environment checks and approval in M10. The UI steps need the screens of M14; use the API until
-> then.
+> environment checks and approval in M10. The web UI has a **Redeploy** button on the run page;
+> the API calls are shown too.
 
 Use this runbook to put an environment back on the exact artifacts of an earlier successful run, without rebuilding. The procedure covers the redeploy request, the approval, and the checks that prove the right package was deployed.
 
@@ -60,7 +60,7 @@ Do **not** use it to deploy new code (queue a normal run), or for a run whose ar
 
 6. **Watch the run start.** The stage graph has no build stage. Deploy stages start without waiting for a build. Stages for gated environments stop at **Pending Approval**.
 
-7. **Get the approval.** You asked for the redeploy, so you are its requester and cannot approve it unless the check sets `allowRequester: true`. Ask the second approver to follow [approve-production-release.md](approve-production-release.md). The inbox card shows a **Redeploy** badge with the source build number.
+7. **Get the approval.** You asked for the redeploy, so you are its requester and cannot approve it unless the check sets `allowRequester: true`. Ask the second approver to follow [approve-production-release.md](approve-production-release.md). The run page header shows "Redeploy of" with the source build.
 
 8. **Watch the batches.** In the run's dispatch grid, follow the batches. In each target, the `deploy` hook starts with the step **Download artifacts**. It downloads run `1180`'s artifacts and checks each archive against the sha256 stored for it; on a mismatch the step fails and extracts nothing.
 

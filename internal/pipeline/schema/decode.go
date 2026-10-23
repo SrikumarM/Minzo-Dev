@@ -667,6 +667,10 @@ func (b *builder) step(n *ytree.Node, server bool) (s *plan.Step, downloadNone b
 	}
 	value := kind.Value
 	if k == "checkout" {
+		if server && value.Kind == ytree.Scalar && value.Value != "none" {
+			b.errorf(kind.Key.Pos, "a pool: server job has no workspace, so it cannot check out a repository; remove the step or use checkout: none")
+			return nil, false
+		}
 		return b.checkout(s, f, value), false
 	}
 	if value.Kind != ytree.Scalar {

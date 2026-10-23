@@ -38,8 +38,9 @@ type Fake struct {
 	mu       sync.Mutex
 	objects  map[string][]byte
 	requests []Request
-	presigns []string // keys a URL was issued for
-	failNext []int    // statuses the next requests answer
+	presigns []string      // keys a URL was issued for
+	failNext []int         // statuses the next requests answer
+	held     chan struct{} // while set, each request waits until it is closed
 }
 
 // New starts a fake; it stops when the test ends.
@@ -101,7 +102,15 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 	if len(f.failNext) > 0 {
 		fail, f.failNext = f.failNext[0], f.failNext[1:]
 	}
+	held := f.held
 	f.mu.Unlock()
+	if held != nil {
+		select {
+		case <-held:
+		case <-r.Context().Done():
+			return
+		}
+	}
 	if fail != 0 {
 		_, _ = io.Copy(io.Discard, r.Body)
 		w.WriteHeader(fail)
@@ -174,6 +183,26 @@ func (f *Fake) FailNext(status ...int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.failNext = append(f.failNext, status...)
+}
+
+// Hold makes every request wait, before it is served, until release is called or its client
+// goes away. release may be called more than once.
+func (f *Fake) Hold() (release func()) {
+	ch := make(chan struct{})
+	f.mu.Lock()
+	f.held = ch
+	f.mu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			f.mu.Lock()
+			if f.held == ch {
+				f.held = nil
+			}
+			f.mu.Unlock()
+			close(ch)
+		})
+	}
 }
 
 // S3 returns a store on a new bucket of the S3-compatible service named by CI_TEST_S3_ENDPOINT

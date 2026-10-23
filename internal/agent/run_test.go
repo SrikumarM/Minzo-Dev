@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -530,7 +531,11 @@ func TestHeartbeatCancel(t *testing.T) {
 // further step, completes Failed with the agent-stopped error while heartbeats go on, and ends the
 // loop without another poll.
 func TestStopDuringJob(t *testing.T) {
-	f := &fakeServer{next: jobOf(commandLine("echo one"), commandLine("sleep 1"), commandLine("echo three"), commandLine("echo four"))}
+	sleep := "sleep 1"
+	if runtime.GOOS == "windows" {
+		sleep = "ping -n 2 127.0.0.1 >nul"
+	}
+	f := &fakeServer{next: jobOf(commandLine("echo one"), commandLine(sleep), commandLine("echo three"), commandLine("echo four"))}
 	var got []protocol.CompleteRequest
 	l := executorLoop(t, f, &got)
 	done := start(l)

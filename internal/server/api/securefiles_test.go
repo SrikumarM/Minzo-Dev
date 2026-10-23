@@ -79,6 +79,11 @@ func TestSecureFiles(t *testing.T) {
 	e.do(req{method: "DELETE", path: path, bearer: outsider}).want(http.StatusNotFound)
 	e.call("DELETE", path, nil).want(http.StatusNoContent)
 	e.call("DELETE", path, nil).want(http.StatusNotFound)
+	// A ref of digits means an id unless a file has that name, so no new name may be digits only (R36).
+	if r := e.call("POST", "/api/secure-files", newForm("platform", "0042", content)).want(http.StatusUnprocessableEntity); !strings.Contains(r.Body.String(), "digits only") {
+		t.Fatalf("0042: %s", r.Body)
+	}
+	e.call("POST", "/api/secure-files", newForm("platform", "v42.pfx", content)).want(http.StatusCreated)
 	for _, action := range []string{"securefile.upload", "securefile.delete"} {
 		a := e.audits(action)
 		b, _ := json.Marshal(a)

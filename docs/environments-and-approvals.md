@@ -132,7 +132,7 @@ A waiting stage keeps the status `waiting`; its `waitingReason` is `approval` or
 
 Checks run in the order of their `ordinal`, which is their position in the array you POST. The server never reorders them by kind. The reference order is `branch_control`, `required_template`, `approval`, `exclusive_lock`: with it, a rejected branch never asks a human. Whatever the order, a stage takes its locks only after every other check passed, so nobody holds a lock while waiting for approval.
 
-`POST /api/environments/{id}/checks` replaces the whole list in one transaction and writes one `environment.checks.update` audit row with the old and the new list. `{id}` is the numeric environment id. A list is refused with `422 unprocessable`, and the stored list is left as it was, when it holds an unknown kind, a config that breaks its kind's schema below (unknown fields included), two checks of one kind, or an `approverUsers` entry that names no user. Reading the list needs `*.read`: `GET /api/environments/{id}/checks`.
+`POST /api/environments/{id}/checks` replaces the whole list in one transaction and writes one `environment.checks.update` audit row with the old and the new list. `{id}` is the numeric environment id. A list is refused with `422 unprocessable`, and the stored list is left as it was, when it holds an unknown kind, a config that breaks its kind's schema below (unknown fields included), two checks of one kind, or an `approverUsers` entry that names no user. Reading the list needs `environments.view`: `GET /api/environments/{id}/checks`.
 
 The production configuration from the examples, for environment 7. The same payload ships as [examples/environment-checks/production.json](../examples/environment-checks/production.json):
 
@@ -242,7 +242,7 @@ Config schema:
 {
   "type": "object",
   "properties": {
-    "approverRoles":  {"type": "array", "items": {"enum": ["admin", "release_manager", "developer", "viewer"]}},
+    "approverRoles":  {"type": "array", "items": {"type": "string"}},
     "approverUsers":  {"type": "array", "items": {"type": "string"}},
     "minApprovals":   {"type": "integer", "minimum": 1},
     "allowRequester": {"type": "boolean"},
@@ -367,7 +367,7 @@ stateDiagram-v2
 6. If the approval count reaches `minApprovals`, the approval becomes `approved`. The scheduler acts on it at its next tick.
 7. The audit log entry is written in the same transaction.
 
-Both conditions 1 and 2 must hold. Listing `developer` in `approverRoles`, or a Developer user in `approverUsers`, has no effect: that user lacks `approvals.decide`.
+Both conditions 2 and 3 must hold. Listing `developer` in `approverRoles`, or a Developer user in `approverUsers`, has no effect: that user lacks `approvals.decide`.
 
 | Caller | `approvals.decide` | In approver list | Requester | Result |
 |---|---|---|---|---|

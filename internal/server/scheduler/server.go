@@ -251,9 +251,10 @@ func (rc *runCtx) manualApproval(ctx context.Context, in *instance, cur *stepRec
 // a look that sends stores Pending, the next Attempt and SentAt, and collects the attempt on rc for
 // the pool. A later look folds the attempt's stored result into the step: a pass succeeds it, a
 // failure with retries left sends again at NextAt, retryIntervalSeconds (default 10) later, and the
-// last failure fails it. A Pending attempt with no result timeoutSeconds + 30 s after SentAt and
-// none in this term's pool is sent again, so a request leaves at least once. failed fails the step;
-// err is a database error.
+// last failure fails it. An attempt waits at most httpCap and no longer than the job has left
+// (R23). A Pending attempt with no result that is not in this term's pool is sent again: at once
+// when the full queue dropped it, else min(timeoutSeconds, httpCap) + 30 s after SentAt, so a
+// request leaves at least once. failed fails the step; err is a database error.
 func (rc *runCtx) httpRequest(ctx context.Context, in *instance, cur *stepRecord, index int,
 	vars map[string]string) (p servertasks.Progress, done bool, failed, err error) {
 	p = cur.Progress
@@ -281,13 +282,18 @@ func (rc *runCtx) httpRequest(ctx context.Context, in *instance, cur *stepRecord
 	if failed = cmp.Or(failed, failed2, failed3); failed != nil {
 		return p, false, failed, nil
 	}
+	limit := min(time.Duration(timeout)*time.Second, httpCap)
 	key := httpKey{runJob: in.ID, step: index, attempt: p.Attempt}
 	again := false // send Attempt again rather than the next one
 	if p.Pending {
 		r, err := store.ServerResultOf(ctx, rc.tx, in.ID, index, p.Attempt)
 		switch {
 		case errors.Is(err, store.ErrNotFound):
-			if rc.now.Before(p.SentAt.Add(time.Duration(timeout)*time.Second+30*time.Second)) || rc.inFlight(key) {
+			switch {
+			case rc.inFlight(key):
+				return p, false, nil, nil
+			case rc.takeDropped(key):
+			case rc.now.Before(p.SentAt.Add(limit + 30*time.Second)):
 				return p, false, nil, nil
 			}
 			again = true
@@ -325,7 +331,7 @@ func (rc *runCtx) httpRequest(ctx context.Context, in *instance, cur *stepRecord
 	p.Pending, p.SentAt, p.NextAt = true, rc.now, time.Time{}
 	rc.calls = append(rc.calls, httpCall{httpKey: httpKey{runJob: in.ID, step: index, attempt: p.Attempt}, run: rc.run.ID,
 		project: rc.run.Project, connection: conn, inputs: inputs,
-		timeout: min(time.Duration(timeout)*time.Second, in.DeadlineAt.Sub(rc.now))})
+		timeout: min(limit, in.DeadlineAt.Sub(rc.now))})
 	return p, false, nil, nil
 }
 

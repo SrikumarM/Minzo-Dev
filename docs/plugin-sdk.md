@@ -1,10 +1,10 @@
 # Plugin SDK
 
-> Status: design specification (Phase A). **Planned post-v1** (deferred 2026-10-21, see [roadmap](roadmap.md#post-v1-deferred-2026-10-21)). Not implemented yet.
+> Status: not in v1. **Planned post-v1** (deferred 2026-10-21, see [roadmap](roadmap.md#post-v1-deferred-2026-10-21)). Not implemented.
 
 This document explains how to add your own task to the platform. It covers the `task.yaml` manifest, the execution handlers, the environment a task process receives, the Node and PowerShell SDKs, bundle import and versioning.
 
-Related: [tasks/README.md](tasks/README.md) (built-in catalogue), [logging-commands.md](logging-commands.md), [agents.md](agents.md), [api/agent-protocol.md](api/agent-protocol.md#get-tasksidversionzip), [examples/plugins/webhook-notify](../examples/plugins/webhook-notify/).
+Related: [tasks/README.md](tasks/README.md) (built-in catalogue), [logging-commands.md](logging-commands.md), [agents.md](agents.md), [api/agent-protocol.md](api/agent-protocol.md#get-tasksidversionzip-post-v1), [examples/plugins/webhook-notify](../examples/plugins/webhook-notify/).
 
 Built-in tasks use the same manifest format with `execution.native: {}` (ADR 0007, see [adr/](adr/)). The SDK has no dependency on any other CI product's task runtime.
 

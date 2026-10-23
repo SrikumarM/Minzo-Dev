@@ -1,6 +1,6 @@
 # Migrating from Azure Pipelines YAML
 
-> Status: design specification (Phase A). **Planned post-v1** (deferred 2026-10-21, see [roadmap](../roadmap.md#post-v1-deferred-2026-10-21)). Not implemented yet.
+> Status: not in v1. **Planned post-v1** (deferred 2026-10-21, see [roadmap](../roadmap.md#post-v1-deferred-2026-10-21)). Not implemented.
 
 `ci-migrate` is a one-time converter. It turns Azure Pipelines YAML files into the platform's `pipeline.yml` format and reports everything it cannot convert. This is the only document that names the source format. It does so only to say what the tool reads.
 

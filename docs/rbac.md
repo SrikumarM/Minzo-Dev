@@ -145,7 +145,7 @@ A role assignment (`user_roles`) has an optional project:
 | `null` | Global role: applies to every project |
 | set | Project-scoped role: applies inside that project only |
 
-A user holds at most one global role and at most one role in each project. A new user holds no role: they can sign in and read only their own account and the permission catalogue until an admin assigns one.
+A user holds at most one global role and at most one role in each project. A new user holds no role: they can sign in and read only their own account and API tokens, the permission catalogue, the role names and an empty project list until an admin assigns one.
 
 Each permission is judged in one of three ways (the Judged column above):
 
@@ -164,7 +164,7 @@ Environments belong to a project, so their routes are judged in the environment'
 ## Guards
 
 - **No escalation.** A user can create a role only with grants they hold themselves, globally, at the same or wider scope, and edit one only when they hold every grant it has now and every grant it will have. They can assign a role in a project, or remove or replace an assignment there, only when their own grants in that project cover every grant of the role involved. Resetting another user's password, and disabling or enabling another user, need the same cover of every grant the target holds, so a user administrator cannot take over or lock out an account more powerful than their own. Admin covers everything. A refusal is `403 escalation`, naming the missing permissions.
-- **No self-service approver status.** A user who does not hold Admin cannot add, change or remove their own assignments, so no one can make themselves an approver. Approvers are matched by role id, not by grants, so a user who does not hold Admin also cannot create a user with, or assign, a role that an approval check's `approverRoles` names, nor reset the password of or disable a user who holds one, unless they hold that role themselves in the same project or globally. Otherwise a user administrator could make or take over an approver account and approve as it. A refusal is `403 approver_role`, audited like the other refusals.
+- **No self-service approver status.** A user who is not a global Admin cannot add, change or remove their own assignments (`403 self_assignment`), so no one can make themselves an approver. Approvers are matched by role id, not by grants, so a user who is not a global Admin also cannot create a user with, or assign, a role that an approval check's `approverRoles` names, nor reset the password of or disable a user who holds one, unless they hold that role themselves in the same project or globally. Otherwise a user administrator could make or take over an approver account and approve as it. A refusal under this rule is `403 approver_role`. Both refusals are audited like the other refusals.
 - **Last Admin.** The API refuses to disable, demote or remove the last enabled user who holds Admin in a global assignment: `409 last_admin`, and nothing changes. `ci-server bootstrap-admin` and its `--force` recovery work as before ([Bootstrap admin](#bootstrap-admin)).
 - **Locked and in-use roles.** Editing or deleting `admin` gives `409 locked`. A role still held by a user, or named in an approval check's `approverRoles`, cannot be deleted: `409 in_use`, naming each user and check.
 
@@ -252,7 +252,7 @@ Migration `0011_access.sql` keeps `admin`, `release_manager`, `developer` and `v
 | `pipelines.manage` | `pipelines.create`, `pipelines.move` |
 | `runs.queue` | `runs.queue`, `runs.authorize`, `runs.stage.start` |
 | `runs.cancel` | `runs.cancel` |
-| `releases.approve` | `approvals.decide` |
+| The M14 permission to approve releases | `approvals.decide` |
 | `runs.redeploy` | `runs.redeploy` |
 
 Admin needs no rows: it holds every catalogue permission.
@@ -377,7 +377,7 @@ Events. The auth, user, role, API token, project and denial events are written s
 | Projects | `project.create` |
 | Connections | `connection.create`, `connection.update`, `connection.delete` |
 | Secrets | `variablegroup.create`, `variablegroup.update`, `variablegroup.delete`, `securefile.upload`, `securefile.delete` |
-| Tasks | `task.import` |
+| Tasks | `task.import` (post-v1: written once the task importer exists) |
 | Pools and agents | `pool.create`, `agent.register`, `agent.reregister`, `agent.update` (enable, disable, capabilities), `agent.delete` |
 | Registration tokens and robots | `regtoken.create`, `regtoken.revoke`, `robot.create`, `robot.rotate`, `robot.revoke` |
 | Environments | `environment.create`, `environment.checks.update`, `environment.resource.update`, `environment.resource.remove` |
@@ -394,7 +394,7 @@ Events. The auth, user, role, API token, project and denial events are written s
 
 `connection.create` and `connection.update` record the fields the request set; `connection.create` also records the name, kind and URL. A changed `auth` or `webhookSecret`, cleared ones included, shows as `"***"`, so a secret change is visible without its value. `pipeline.create` records the names of the pipeline-settings variables, not their values. `run.queue` records the project, pipeline, run number, build number, branch and commit; only manual runs write it, because triggered runs have no actor. `run.cancel` and `run.authorize` record the project, pipeline and run number, and `run.stage.start` also the stage. `run.redeploy` records the project, pipeline, the new run's number and build number, and `redeployOfRunId`, the source run; its target is the new run. A repeated cancel writes no row, and neither does a `pr.autoCancel` cancel or a `runLatest` cancel, which have no actor. `environment.checks.update` records the project, the environment and the old and new lists. `approval.approve` and `approval.reject` record the run, project, pipeline, stage, the environment (or the job of a `ManualApproval@1` approval), the decision and the comment; the target is the approval. `approval.expire` has no actor. `variablegroup.create`, `variablegroup.update` and `variablegroup.delete` record the project and name, and the first two the variables, each secret as `"***"`. `securefile.upload` and `securefile.delete` record the project, name and size, never the content.
 
-Git host settings use the existing events ([git-hosts.md](git-hosts.md#2-trigger-modes)). A change to a connection's `triggerMode`, `pollIntervalSeconds` or `reportStatus` is recorded as `connection.update`. A change to a pipeline's `statusName` is recorded as `pipeline.update`. No new permission covers them: connection fields need `connections.edit`, and `statusName` is set when the pipeline is created (`pipelines.create`).
+Git host settings use the existing events ([git-hosts.md](git-hosts.md#2-trigger-modes)). A change to a connection's `triggerMode`, `pollIntervalSeconds` or `reportStatus` is recorded as `connection.update`. `pipeline.update` records a folder move, the only pipeline edit (old and new folder). No new permission covers them: connection fields need `connections.edit`, and `statusName` is set when the pipeline is created (`pipelines.create`) and cannot be changed ([TD-79](tech-debt.md#register)).
 
 ## Open items
 

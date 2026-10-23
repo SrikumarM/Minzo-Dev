@@ -7,10 +7,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/batikair/pipelines/internal/protocol"
 )
@@ -26,12 +28,54 @@ type cacheState struct {
 	key, path, skip string
 }
 
+// cacheFloor is the least time one cache download or upload attempt gets; tests shorten it, as
+// they do reportTimes.
+var cacheFloor = 2 * time.Minute
+
+// cacheStalled is a cache transfer attempt that outran its own deadline. try stops on it: a
+// stalled transfer would stall again, and the cache must not hold the job up (KTD11).
+type cacheStalled struct{ d time.Duration }
+
+func (e *cacheStalled) Error() string {
+	return fmt.Sprintf("the transfer did not finish within %s", e.d)
+}
+
+// cacheTransfer runs one download or upload attempt of size bytes under the deadline
+// cacheFloor + size at 1 MiB/s, and turns that deadline's expiry into a cacheStalled.
+func cacheTransfer(ctx context.Context, size int64, do func(context.Context) error) error {
+	d := cacheFloor + time.Duration(size>>20)*time.Second
+	actx, cancel := context.WithTimeout(ctx, d)
+	defer cancel()
+	err := do(actx)
+	if err != nil && ctx.Err() == nil && errors.Is(actx.Err(), context.DeadlineExceeded) {
+		return &cacheStalled{d}
+	}
+	return err
+}
+
 func runPipelineCache(ctx context.Context, s *stepRun) (string, error) {
 	if s.step.PostCache > 0 {
 		saveCache(ctx, s)
 		return protocol.Succeeded, nil
 	}
 	return restoreCache(ctx, s)
+}
+
+// cacheKeys resolves the key and each line of restoreKeys, stopping at the first that fails.
+func cacheKeys(workDir, key, restoreKeys string) (string, []string, error) {
+	k, err := cacheKey(workDir, key)
+	if err != nil {
+		return "", nil, err
+	}
+	var restore []string
+	for _, l := range lines(restoreKeys) {
+		p, err := cacheKey(workDir, l)
+		if err != nil {
+			return "", nil, err
+		}
+		restore = append(restore, p)
+	}
+	return k, restore, nil
 }
 
 // cacheKey resolves a key or a restore key by the key rules of the task page: segments split at
@@ -102,17 +146,13 @@ func restoreCache(ctx context.Context, s *stepRun) (string, error) {
 		hit("false")
 		return protocol.Succeeded, nil
 	}
-	key, err := cacheKey(s.workDir, s.inputs["key"])
-	if err != nil {
-		return "", err
-	}
-	req := protocol.CacheRestoreRequest{DispatchID: s.j.msg.DispatchID, Key: key}
-	for _, l := range lines(s.inputs["restoreKeys"]) {
-		p, err := cacheKey(s.workDir, l)
-		if err != nil {
-			return "", err
-		}
-		req.RestoreKeys = append(req.RestoreKeys, p)
+	key, restore, err := cacheKeys(s.workDir, s.inputs["key"], s.inputs["restoreKeys"])
+	req := protocol.CacheRestoreRequest{DispatchID: s.j.msg.DispatchID, Key: key, RestoreKeys: restore}
+	if err != nil { // R24: a key that does not resolve is a miss, and nothing is saved under it
+		s.log("The cache is a miss: " + err.Error())
+		s.j.caches.Store(s.step.Seq, &cacheState{skip: "The cache key did not resolve, so nothing is saved"})
+		hit("false")
+		return protocol.Succeeded, nil
 	}
 	st := &cacheState{key: key, path: path}
 	defer s.j.caches.Store(s.step.Seq, st)
@@ -162,7 +202,7 @@ func (s *stepRun) downloadCache(ctx context.Context, req protocol.CacheRestoreRe
 		if err := tmp.Truncate(0); err != nil {
 			return err
 		}
-		return storeGet(ctx, res.URL, tmp, res.Size+1)
+		return cacheTransfer(ctx, res.Size, func(ctx context.Context) error { return storeGet(ctx, res.URL, tmp, res.Size+1) })
 	}); err != nil {
 		return nil, fmt.Errorf("download the cache entry %s: %w", res.Key, err)
 	}
@@ -231,7 +271,9 @@ func (s *stepRun) uploadCache(ctx context.Context, st *cacheState) error {
 		if held = err == nil && res.URL == ""; err != nil || held {
 			return err
 		}
-		return storePut(ctx, res.URL, io.NewSectionReader(tmp, 0, size.n), size.n)
+		return cacheTransfer(ctx, size.n, func(ctx context.Context) error {
+			return storePut(ctx, res.URL, io.NewSectionReader(tmp, 0, size.n), size.n)
+		})
 	}); err != nil {
 		return err
 	}

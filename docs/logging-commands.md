@@ -2,8 +2,8 @@
 
 > Status: implemented on the agent in milestone M8: `task.setvariable`, `task.setsecret`,
 > `task.logissue`, `task.complete`, `task.prependpath`, `task.setprogress` (accepted and ignored)
-> and the formatting commands. The upload, artifact and build commands are design specification
-> for later milestones; until then the agent ignores them with a warning.
+> and the formatting commands. The upload, artifact and build commands are not in v1: the agent
+> ignores them with a warning, and their sections below are the design.
 
 Logging commands are lines a script or task prints to talk to the agent: set variables, mask
 secrets, report issues, set the result, upload files and style the log. This page defines the
@@ -201,7 +201,7 @@ issue text.
 | `type` | `error` \| `warning` | required | Issue severity. |
 | `sourcepath` | string | — | File the issue refers to. |
 | `linenumber` | number | — | Line in `sourcepath`. |
-| `columnnumber` | number | — | Column in `sourcepath`. |
+| `columnnumber` | number | — | Column in `sourcepath`. Accepted and checked, but not stored in v1. |
 | `code` | string | — | Tool-specific code. |
 
 ```bash
@@ -267,7 +267,7 @@ command and ignores it: nothing shows progress yet.
 
 | Property | Type | Default | Notes |
 |---|---|---|---|
-| `value` | number | required | Percent done, `0` to `100`. |
+| `value` | number | — | Percent done, `0` to `100`. Not checked, since the command is ignored. |
 
 ```bash
 echo "##ci[task.setprogress value=40]Uploaded 4 of 10 files"
@@ -358,8 +358,9 @@ TBD: whether later steps in the same job see the new value in `Build.BuildNumber
 
 ## build.addbuildtag
 
-Adds a tag to the run. The message is the tag. Pipeline resources can filter on run tags
-(see [yaml-reference.md](yaml-reference.md#pipeline-resources)).
+Adds a tag to the run. The message is the tag. Not in v1: runs carry no tags, so a pipeline
+resource's `tags` filter pins no run ([TD-58](tech-debt.md#register),
+[yaml-reference.md](yaml-reference.md#pipeline-resources)).
 
 ```bash
 echo "##ci[build.addbuildtag]release-candidate"
@@ -388,7 +389,7 @@ Formatting commands change how a line is shown in the log viewer. They use `##[.
 
 | Command | Effect |
 |---|---|
-| `##[group]<title>` | Starts a collapsible group named `<title>`. |
+| `##[group]<title>` | Starts a group named `<title>`. The web UI shows the line bold; collapsing is not in v1. |
 | `##[endgroup]` | Ends the current group. |
 | `##[section]<text>` | Section header line. |
 | `##[warning]<text>` | Line styled as a warning. |
@@ -415,11 +416,10 @@ Write-Host "##[section]Tests"
 Write-Host "##[error]Database not reachable"
 ```
 
-The agent stores formatting lines as they are written; styling and groups belong to the web UI
-(M14). `##[warning]` and `##[error]` create no timeline issue: use `task.logissue` for that. A
+The agent stores formatting lines as they are written; the web UI styles them. `##[warning]` and `##[error]` create no timeline issue: use `task.logissue` for that. A
 `##[name]` that is not in the table, or one without its `]`, is malformed ([Rules](#rules)).
 
-TBD: nested groups (M14).
+Collapsible and nested groups are not in v1.
 
 ## Rules
 
@@ -453,5 +453,5 @@ TBD: nested groups (M14).
   value, and so does a line too broken to name its command that mentions `task.setvariable` and
   `isSecret`.
 
-Plugin tasks emit the same commands through the task SDK (`setVariable`, `setSecret`,
+Plugin tasks (post-v1) will emit the same commands through the task SDK (`setVariable`, `setSecret`,
 `logIssue`, `setResult`); see [plugin-sdk.md](plugin-sdk.md).

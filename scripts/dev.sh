@@ -26,14 +26,18 @@ image="${CI_DEV_IMAGE:-golang:1.27}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 
 # While scripts/testdb.sh has the test database and store running, join their network so the
-# database and object-store tests run, and fail rather than skip if they cannot reach them.
+# database and object-store tests run, and fail rather than skip if they cannot reach them. A
+# CI_DEV_ARGS that names its own --network (test/e2e/run.sh) keeps the command off theirs.
+running() {
+	[[ "${CI_DEV_ARGS:-}" != *--network* ]] && [ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" = true ]
+}
 db=()
-if [ "$(docker inspect -f '{{.State.Running}}' pipelines-testdb 2>/dev/null)" = true ]; then
+if running pipelines-testdb; then
 	db=(--network pipelines-dev
 		-e "CI_TEST_DATABASE_URL=postgres://ci:ci@pipelines-testdb:5432/ci?sslmode=disable"
 		-e CI_REQUIRE_DB=1)
 fi
-if [ "$(docker inspect -f '{{.State.Running}}' pipelines-tests3 2>/dev/null)" = true ]; then
+if running pipelines-tests3; then
 	[ "${#db[@]}" -gt 0 ] || db=(--network pipelines-dev)
 	db+=(-e CI_TEST_S3_ENDPOINT=http://pipelines-tests3:8333
 		-e AWS_ACCESS_KEY_ID=citest -e AWS_SECRET_ACCESS_KEY=citestsecret

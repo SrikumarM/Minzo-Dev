@@ -2,7 +2,8 @@
 //
 // LogViewer: one dispatch's log (KTD7). A dispatch that was completed when it opened loads stored
 // lines 1,000 a page; any other streams over SSE, with Follow on, and resumes after the last line
-// received when the stream drops. Lines are React text children only, never HTML (AE8).
+// received when the stream drops, or stops with a notice once the log is gone (R26). Lines are
+// React text children only, never HTML (AE8).
 // Props: dispatch (a timeline dispatch; mount it with key={dispatch.id}), path (where the log is,
 // "stage > job > step"), target ({seq, message, at} of a step or error issue the user picked, or null).
 import { memo, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
@@ -19,7 +20,7 @@ export function LogViewer({ dispatch, path, target }) {
   const [paged] = useState(dispatch.status === 'completed');
   const [lines, setLines] = useState([]);
   const [cursor, setCursor] = useState(undefined); // paged: next page, null once the last is read
-  const [phase, setPhase] = useState('live'); // streaming: live, reconnecting or ended
+  const [phase, setPhase] = useState('live'); // streaming: live, reconnecting, ended or unavailable
   const [dropped, setDropped] = useState(false);
   const [follow, setFollow] = useState(!paged);
   const [mark, setMark] = useState(undefined);
@@ -74,11 +75,18 @@ export function LogViewer({ dispatch, path, target }) {
         if (source.readyState === EventSource.CLOSED) reopen();
       };
     };
+    // KTD13: once the session holds, a 404 or a 403 other than password_change_required on the log
+    // means it is gone for good; any other answer retries.
     const reopen = async () => {
       try {
         await api('/api/me');
+        await api(`/api/dispatches/${id}/logs?limit=1`);
       } catch (err) {
         if (err.status === 401) return; // api() went to Login
+        if (err.status === 404 || (err.status === 403 && err.code !== 'password_change_required')) {
+          if (live) setPhase('unavailable');
+          return;
+        }
       }
       if (live) timer = setTimeout(open, 5000);
     };
@@ -94,7 +102,8 @@ export function LogViewer({ dispatch, path, target }) {
   // Open at the picked step or error line, loading pages until it is there.
   const want = target ? `${target.seq}|${target.message ?? ''}|${target.at}` : '';
   const done = useRef('');
-  const exhausted = paged ? cursor === null : phase === 'ended';
+  const over = phase === 'ended' || phase === 'unavailable';
+  const exhausted = paged ? cursor === null : over;
   useEffect(() => {
     if (!target || target.seq == null || done.current === want) return;
     const t = targetLine(lines, target, exhausted);
@@ -123,7 +132,7 @@ export function LogViewer({ dispatch, path, target }) {
 
   const step = target && dispatch.steps.find((s) => s.seq === target.seq);
   const skipped = (step ?? dispatch).result === 'Skipped';
-  const streaming = !paged && phase !== 'ended';
+  const streaming = !paged && !over;
   let empty = null;
   if (lines.length === 0 && !(paged && cursor === undefined)) {
     empty = skipped ? 'This step did not run' : streaming ? 'Waiting for output' : 'This step produced no output';
@@ -144,7 +153,7 @@ export function LogViewer({ dispatch, path, target }) {
       </header>
       <p className="meta log-path">{path}</p>
       <p className="meta" role="status">
-        {phase === 'reconnecting' ? 'Reconnecting' : ''}
+        {phase === 'reconnecting' ? 'Reconnecting' : phase === 'unavailable' ? 'This log is not available' : ''}
       </p>
       {dropped && <p className="meta">Showing the newest 10,000 lines</p>}
       {page.error && (
@@ -155,7 +164,7 @@ export function LogViewer({ dispatch, path, target }) {
           </button>
         </p>
       )}
-      {empty && <p className="log-empty muted">{empty}</p>}
+      {empty && phase !== 'unavailable' && <p className="log-empty muted">{empty}</p>}
       <div ref={frame} className="log" role="region" aria-label="Log lines" tabIndex={0} onScroll={scrolled}>
         {paged && cursor === undefined && !page.error && <p className="log-empty muted">Loading</p>}
         {lines.map((l, i) => (

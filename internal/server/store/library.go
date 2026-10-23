@@ -215,21 +215,23 @@ func ListSecureFiles(ctx context.Context, db DB, v Visibility, after int64, limi
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (SecureFile, error) { return scanSecureFile(r) })
 }
 
-// JobSecureFile returns the name and sealed content of the secure file ref names, by name in any
-// case or by id, behind the job gate of k (R18, KTD10). The file must belong to the project of
-// the dispatch's run, the run must not be a fork's, and a SecureFileDownload step of the stored
-// message must name the file in its secureFile input; otherwise content is nil. ErrNotFound: the
-// gate refused k.
+// JobSecureFile returns the name and sealed content of the secure file ref names, behind the job
+// gate of k (R18, KTD10). ref matches a file by name in any case first; a ref of digits matches
+// by id only when no file has that name (R27, KTD14). The file must belong to the project of the
+// dispatch's run, the run must not be a fork's, and the secureFile input of a SecureFileDownload
+// step of the stored message must equal ref in any case; otherwise content is nil. ErrNotFound:
+// the gate refused k.
 func JobSecureFile(ctx context.Context, db DB, k JobKey, ref string) (name string, content []byte, err error) {
 	var n *string
 	err = db.QueryRow(ctx, `WITH `+jobGate+`
 		SELECT f.name, f.content FROM auth JOIN dispatches d ON d.id = auth.id
-			LEFT JOIN (runs r JOIN pipelines p ON p.id = r.pipeline_id JOIN secure_files f ON f.project_id = p.project_id
-				AND (lower(f.name) = lower($4) OR f.id::text = $4))
+			LEFT JOIN (runs r JOIN pipelines p ON p.id = r.pipeline_id)
 			ON r.id = auth.run_id AND d.fork_environments IS NULL AND EXISTS (
 				SELECT 1 FROM jsonb_array_elements(CASE jsonb_typeof(d.message -> 'steps') WHEN 'array' THEN d.message -> 'steps' END) s
-				WHERE s #>> '{task,name}' = 'SecureFileDownload'
-					AND (lower(s #>> '{inputs,secureFile}') = lower(f.name) OR s #>> '{inputs,secureFile}' = f.id::text))`,
+				WHERE s #>> '{task,name}' = 'SecureFileDownload' AND lower(s #>> '{inputs,secureFile}') = lower($4))
+			LEFT JOIN LATERAL (SELECT f.name, f.content FROM secure_files f
+				WHERE f.project_id = p.project_id AND (lower(f.name) = lower($4) OR f.id::text = $4)
+				ORDER BY lower(f.name) = lower($4) DESC LIMIT 1) f ON true`,
 		k.Dispatch, k.Agent, k.TokenHash, ref).Scan(&n, &content)
 	if n != nil {
 		name = *n

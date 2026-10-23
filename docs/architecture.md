@@ -1,6 +1,7 @@
 # Architecture
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: implemented in v1. Parts marked post-v1 (plugin tasks, container jobs, externals) and the
+> metrics of section 11 are not built.
 
 This page describes how the platform is built: requirements, components, the end-to-end flow
 of a run, storage, trade-offs, and behaviour under load and failure. It is for engineers who
@@ -35,12 +36,12 @@ item O6), cloud-vendor tasks. See [tech-debt.md](tech-debt.md) for the deliberat
 | FR3 | Schedule the stage and job DAG with conditions, matrix, parallel and output variables. | [expressions.md](expressions.md) |
 | FR4 | Run deployment jobs against environment `virtualMachine` resources selected by tags, with `runOnce` and `rolling` strategies and lifecycle hooks. | [deployment-strategies.md](deployment-strategies.md) |
 | FR5 | Enforce environment checks: branch control, required template, approval ("Pending Approval"), exclusive lock. | [environments-and-approvals.md](environments-and-approvals.md) |
-| FR6 | RBAC with Admin, Release Manager, Developer and Viewer roles, global or per project; audit log. | [rbac.md](rbac.md) |
+| FR6 | RBAC with roles that admins define as sets of All or Own grants (built-in: Admin, User, Viewer, Own; `release_manager` and `developer` seeded), global or per project; a sealed audit log. | [rbac.md](rbac.md) |
 | FR7 | Agents register with a token, join a pool and optionally environments, send heartbeats, claim one job at a time. | [agents.md](agents.md), [api/agent-protocol.md](api/agent-protocol.md) |
 | FR8 | Publish and download immutable artifacts; redeploy a historic run without building or checking out app source. | [artifacts-and-redeploy.md](artifacts-and-redeploy.md) |
 | FR9 | Store secrets encrypted; mask them in logs on the agent (since M8) and again on the server (since M11). | [security.md](security.md) |
-| FR10 | Native task catalogue plus plugin tasks (Node, PowerShell, native process). | [tasks/README.md](tasks/README.md), [plugin-sdk.md](plugin-sdk.md) |
-| FR11 | Web UI with a dashboard, live logs, approvals inbox, environments, agents and admin screens. | [web-ui.md](web-ui.md), [roadmap.md](roadmap.md) (M14) |
+| FR10 | Native task catalogue; plugin tasks (Node, PowerShell, native process) are post-v1. | [tasks/README.md](tasks/README.md), [plugin-sdk.md](plugin-sdk.md) |
+| FR11 | Web UI with a dashboard, live logs, approvals decided on the run page, environments, agents and admin screens. | [web-ui.md](web-ui.md), [roadmap.md](roadmap.md) (M14) |
 | FR12 | Report each run's state to GitHub, GitLab and `ms-git-repos` as a commit or pull request status, so a run can be a required check before a merge. | [git-hosts.md](git-hosts.md#5-status-reporting) |
 
 ## 3. Non-functional requirements and assumptions
@@ -110,7 +111,7 @@ first production quarter.
 │   ("Pending Approval") ▸ exclusive-lock ─► [expander] job | matrix | parallel |        │
 │   deployment runOnce | rolling(maxParallel) ─► dispatches (per agent / per batch)      │
 │ [agent api] register · heartbeat · long-poll claim · timeline · logs · vars ·          │
-│             artifacts presign · task bundles · externals · git smart-HTTP proxy        │
+│             artifacts presign · cache · git smart-HTTP proxy                           │
 │ [watchdog] heartbeat loss ⇒ AgentLost ⇒ rolling halt · timeouts · removed targets      │
 │ [artifacts] S3-compatible presigned PUT/GET (server-held creds/IAM role)               │
 │ [secrets] AES-256-GCM at rest · second-pass log scrub   [cron] schedules               │
@@ -121,8 +122,8 @@ first production quarter.
                 ▼ PostgreSQL                                              │ HTTPS, outbound only
                                      ci-agent (systemd unit / Windows service)
                                      register ─► heartbeat 10s ─► long-poll 30s ─► job:
-                                     checkout (git via proxy) · tasks (native/node/pwsh/process)
-                                     · docker container jobs · ##ci parser · mask · log batches
+                                     checkout (git via proxy) · tasks (native)
+                                     · ##ci parser · mask · log batches
 ```
 
 ## 6. Component responsibilities
@@ -141,12 +142,12 @@ first production quarter.
 | Store | `store`, `migrations/` | The pgx pool, every SQL statement, the audit writer, and the forward-only migrations runner (advisory lock 2). Tests get a fresh database per test from `store/storetest`. | every replica |
 | Auth and RBAC | `auth`, `rbac` | argon2id passwords, sessions, API tokens, the login rate limit's client address; the role matrix, `Principal.Can` and `rbac.Require` on every `/api/*` route. See [rbac.md](rbac.md) and [ADR 0012](adr/0012-sessions-tokens-and-route-permissions.md). | every replica |
 | REST API and SSE | `api` | UI and script API, declared as one route table that the RBAC matrix test walks; live log stream. See [api/rest.md](api/rest.md). | every replica |
-| Commands | `cli` | `ci-server serve`, `migrate`, `bootstrap-admin` (advisory lock 3) and `version`; `serve` migrates, loads the role matrix, starts housekeeping, the wake-up listener, the leader election, the trigger poller, the trigger queue workers and the status workers, then listens; the git proxy sits on the same listener outside the API's gates. It also serves the agent binaries at `/download/` without sign-in, from `CI_AGENT_DIR`. | every replica |
-| Leader | `leader` | Holds `pg_try_advisory_lock(1)` on a dedicated connection with `idle_session_timeout = 15s`, pings it every 5 s, retries every 5 s when another replica leads; runs the watchdog, since M6 the cron runner, and since M7 the scheduler, only while leading. Each term starts them anew. | every replica competes |
+| Commands | `cli` | `ci-server serve`, `migrate`, `bootstrap-admin` (advisory lock 3), `audit verify` and `version`; `serve` migrates, loads the role matrix, starts housekeeping, the wake-up listener, the leader election, the trigger poller, the trigger queue workers and the status workers, then listens; the git proxy sits on the same listener outside the API's gates. It also serves the agent binaries at `/download/` without sign-in, from `CI_AGENT_DIR`. | every replica |
+| Leader | `leader` | Holds `pg_try_advisory_lock(1)` on a dedicated connection with `idle_session_timeout = 15s`, pings it every 5 s, retries every 5 s when another replica leads; runs the watchdog, since M6 the cron runner, since M7 the scheduler, log and artifact retention, and since M14b the audit sealer, only while leading. Each term starts them anew. | every replica competes |
 | Scheduler | `scheduler` | Since M7: the reconcile loop (see [The reconcile loop](#the-reconcile-loop)). Carries each run from `queued` to one result: stage and job graph, server-side conditions and `$[ ]` values with their dependency contexts, variables and `counter()`, matrix and parallel copies with `maxParallel`, job messages, the deployment engine (targets, batches, the halt rule, outcome hooks), server jobs, the cancel cascade, fork authorization and the fork rules. Since M10 the stage gate: environment checks, approvals and their expiry, and exclusive locks; and `ManualApproval@1`. See [ADR 0015](adr/0015-scheduler-reconcile-deployments-and-status-outbox.md) and [ADR 0018](adr/0018-environment-checks-approvals-and-locks.md). | leader only |
 | Checks | `checks` | Since M10: validates an environment's check list (`branch_control`, `required_template`, `approval`, `exclusive_lock`) for the checks routes, and evaluates `branch_control` and `required_template` for the scheduler's stage gate, which runs each environment's checks in their stored order. Pure, no database. | every replica (validation), leader (evaluation) |
 | Dispatcher | `dispatcher` | Demand matching in Go, then the claim (`FOR UPDATE SKIP LOCKED`) for `jobs/next`; the wake-up hub, one `LISTEN ci_dispatch` connection per replica that wakes the polls held on a pool. See [ADR 0013](adr/0013-agent-registration-claims-and-liveness.md). | every replica |
-| Agent API | `api` | `/api/agent/v1`, with its own route table and gate that accept only agent credentials: register, heartbeat, poll and complete since M5; timeline, logs and variables since M8; artifact presign, commit and resolve since M9; task bundles and externals later. See [api/agent-protocol.md](api/agent-protocol.md). | every replica |
+| Agent API | `api` | `/api/agent/v1`, with its own route table and gate that accept only agent credentials: register, heartbeat, poll and complete since M5; timeline, logs and variables since M8; artifact presign, commit and resolve since M9; cache restore, save and commit since M12. Task bundles and externals are post-v1. See [api/agent-protocol.md](api/agent-protocol.md). | every replica |
 | Git proxy | `gitproxy` | Since M6: `git http-backend` through `net/http/cgi`; job-token auth; protocol v2 `fetch` only, only for SHAs pinned in the run; no ref listing. See [api/agent-protocol.md](api/agent-protocol.md#git-smart-http-proxy). | every replica |
 | Watchdog | `watchdog` | Every 15 s: mark agents offline (after a grace of one heartbeat timeout following any gap), fail their dispatches with `AgentLost`, fail queued dispatches pinned to an agent offline for 5 min (outcome hooks excepted: they wait for their agent until their `wait_until`), request cancel past `timeout_at` and fail with `TimedOut` after the cancel grace. Since M7 it also fails queued lifecycle dispatches pinned to a disabled agent (`AgentDisabled`) and queued dispatches whose deployment target is no longer the pinned agent's resource (`TargetRemoved`); since M10 that step also fails a fork run's queued dispatch pinned to an agent the fork rule now bars. Failing a dispatch clears its job token. | leader only |
 | Artifacts | `api`, `objects` | Since M9: presign PUT and GET through the S3 SDK, check the stored size on commit, insert-only rows, and resolve which run a download reads, with the project, fork and redeploy rules ([ADR 0017](adr/0017-artifact-records-resolve-and-redeploy-runs.md)). | every replica |
@@ -156,14 +157,13 @@ first production quarter.
 | Secrets | `secrets`, `mask` | AES-256-GCM sealing with `CI_MASTER_KEY`, bound to a purpose such as `connection.auth`, since M6. Since M11 the claim opens a job's secrets into its answer, and the agent routes mask every text an agent sends with `internal/mask` before it is stored. Since M12 the claim also opens the registry and generic connections a job's steps name into its answer, and both masking passes hide their tokens and passwords. | every replica |
 | Task registry | `tasks` | Built-in manifests and `Name@Major` resolution; plugin bundles are post-v1. Since M12 it parses each input's `requiredWhen`, which the compiler enforces on literal values, and each manifest's `demands`, which the scheduler adds to the dispatches a pool routes. | every replica |
 | Server tasks | `servertasks`, `scheduler` | Since M7: one step function the scheduler calls for each step of a `pool: server` job on every reconcile, with the step's stored progress and the database time. `Wait@1` runs; `ManualApproval@1` runs since M10, in the scheduler itself because it reads and writes approvals. Since M12 `HttpRequest@1` runs in the scheduler too: a reconcile hands each attempt, after its transaction commits, to a pool of 16 workers on the leader, which stores the result in `run_server_results` for a later reconcile to read. | leader only |
-| Externals | `externals` | Serve MinGit (and node24 for post-v1 plugins) from `CI_EXTERNALS_DIR`. | every replica |
 | Cron runner | `cronrunner` | Since M6, every 15 s on the database clock: queue one `schedule` event per schedule for each minute it matches since the last pass of this term (the current minute only on a term's first pass), keyed by pipeline, schedule and minute, so a new leader never fires a minute twice ([ADR 0014](adr/0014-git-mirrors-proxy-and-trigger-queue.md)). | leader only |
 | Web | `web` | Embedded React SPA. | every replica |
 
 Import direction of the M7 packages: `scheduler` imports `runs`, `gitprovider`, `servertasks`,
-`store`, `tasks` and the pipeline packages (`expr`, `plan`, `schema`). `runs` imports
-`gitprovider` and `store`, and `gitprovider` imports `store`. `servertasks` imports no server
-package. Only `cli` imports `scheduler`, so nothing can call into the leader's loop from a
+`store`, `tasks`, `checks`, `secrets` and the pipeline packages. `runs` and `gitprovider` never
+import `scheduler` or `api`. `servertasks` imports no server package. Only `cli` imports
+`scheduler`, so nothing can call into the leader's loop from a
 request path. The run cancel, authorize and finish statements live in `store`, so `api`, `runs`
 and `scheduler` share them without an import cycle.
 
@@ -203,7 +203,8 @@ and `scheduler` share them without an import cycle.
    is validated (`file:line:col` diagnostics). The Plan JSON, pinned SHAs and `templates_used`
    are stored on a new `runs` row.
 5. **RBAC.** Every UI or script call goes through `rbac.Require`: queueing needs `runs.queue`,
-   approving needs `approvals.decide`, redeploying needs `runs.redeploy`. Webhooks carry no
+   approving an environment approval needs `approvals.decide` (checked in the handler behind the
+   `approvals.view` gate; a listed `ManualApproval@1` approver needs only `approvals.view`), redeploying needs `runs.redeploy`. Webhooks carry no
    session; the signature is their authentication.
 6. **Stage selection.** The scheduler leader wakes on `NOTIFY ci_run` (or its 2 s tick), locks
    the run row, starts every stage whose dependencies are final and whose `condition` (default
@@ -211,8 +212,8 @@ and `scheduler` share them without an import cycle.
    ([The reconcile loop](#the-reconcile-loop)).
 7. **Checks and approval.** For each environment the stage's deployment jobs name, checks run in
    their stored order. An approval check creates an `approvals` row and sets the stage to
-   `waiting` with `waitingReason: approval` ("Pending Approval"). A Release Manager or Admin
-   approves; the scheduler acts on it at its next 2 s tick. The exclusive lock is taken last, once
+   `waiting` with `waitingReason: approval` ("Pending Approval"). A user holding `approvals.decide` (by default a Release Manager or Admin)
+   approves on the run page; the scheduler acts on it at its next 2 s tick. The exclusive lock is taken last, once
    every other check passed ([ADR 0018](adr/0018-environment-checks-approvals-and-locks.md)).
 8. **Strategy expansion.** Jobs become dispatches: one per matrix leg or parallel slot, one for a
    deployment without resources, or one per target per batch for `runOnce` / `rolling`.
@@ -259,7 +260,7 @@ sequenceDiagram
     Sch->>DB: stage DAG, conditions, checks
     Sch->>DB: approvals row, stage waiting (approval)
     RM->>API: POST /api/approvals/{id}/approve
-    API->>API: releases.approve, approver list, self-approval rule
+    API->>API: approvals.decide, approver list, self-approval rule
     API->>DB: decision
     Sch->>DB: 2 s tick: approval approved
     Sch->>DB: exclusive lock, insert dispatches for batch 1
@@ -300,12 +301,11 @@ sequenceDiagram
 | Poll schedule (`repo_poll_state`) | PostgreSQL | Any replica claims due repositories with `SKIP LOCKED` and a lease ([git-hosts.md](git-hosts.md#3-polling)). |
 | Status outbox (`git_status_outbox`), neutral passes (`pull_neutral_passes`) | PostgreSQL | Run-state writes never wait on the host. Any replica posts with `SKIP LOCKED` and a lease ([git-hosts.md](git-hosts.md#54-delivery-through-an-outbox)). |
 | Artifacts | S3-compatible object storage, keyed `<project>/<pipeline>/<runId>/<artifact>/<dispatchId>.tar.gz`; rows in PostgreSQL (`artifacts`, `object_deletions`) | Immutable; the `artifacts` row is insert-only: a trigger rejects every update and delete, except `admin_prune` setting `pruned_at` once. `object_deletions` lists the objects to delete once due. |
-| Plugin task bundles | Object storage | `ci-server task import` stores the zip and inserts a `tasks` row. |
+| Plugin task bundles (post-v1) | Object storage | Not built. |
 | `PipelineCache@1` entries | Object storage, keyed `cache/<pipelineId>/<sha256(scope\|key)>/<dispatchId>.tar.gz`; rows in PostgreSQL (`cache_entries`) | Scoped by pipeline and branch; the first save of a key wins; deleted 7 days after the save. |
 | `pool: server` HTTP results (`run_server_results`) | PostgreSQL | One row per `HttpRequest@1` attempt: status, verdict and the masked message. |
 | Secure files, variable groups | PostgreSQL | `secure_files.content` and `variable_groups.secrets` sealed with `CI_MASTER_KEY`; a secure file is at most 1 MiB ([TD-65](tech-debt.md#register)). |
 | Git mirrors | Server local disk, `CI_GIT_CACHE_DIR` | The git CLI needs a filesystem. Per replica. |
-| Externals (MinGit; node24 post-v1) | Server local disk, `CI_EXTERNALS_DIR` | Served to agents at startup. |
 | Leader election and wake-ups | PostgreSQL advisory lock and `LISTEN/NOTIFY` | No extra coordinator. |
 | Agent workspace | Agent local disk, `_work/` | See [configuration.md](configuration.md#agent-file-locations). |
 
@@ -338,12 +338,14 @@ sequenceDiagram
   webhooks, the agent API (including held long-polls and claims), the git proxy and SSE. Every
   replica also runs the trigger poller, the trigger queue workers and, from M7, the status
   workers.
-- Leader-only work: scheduler, checks, watchdog, server tasks, cron runner. The leader holds
+- Leader-only work: scheduler, checks, watchdog, server tasks, cron runner, log and artifact
+  retention, audit sealer. The leader holds
   `pg_try_advisory_lock(1)`. Replicas that fail to take the lock retry every 5 s. The leader
   pings its connection every 5 s and gives up leadership when a ping fails. Its session sets
   `idle_session_timeout = '15s'`, so PostgreSQL ends a leader whose host died and frees the lock.
 - The database's advisory lock keys are fixed: 1 for the scheduler leader, 2 for the migrations
-  runner, 3 for `bootstrap-admin` (`internal/server/store`). Nothing else may use them.
+  runner, 3 for `bootstrap-admin`, 4 for the audit sealer (a transaction lock)
+  (`internal/server/store`). Nothing else may use them. Git status locks use the two-key space.
 - The advisory lock is a **session** lock. The leader must hold it on a dedicated database
   connection outside the pgx pool's normal churn. A transaction-pooling connection pooler in
   front of PostgreSQL breaks session locks and `LISTEN`; connect the leader directly or use
@@ -439,7 +441,7 @@ partial index allows one running dispatch per agent. The full query is in
 | All replicas or the DB down for more than 45 s | Agents keep running their current job and buffer logs. No new work is scheduled. | On return, agents resend heartbeats and buffered logs (log uploads are idempotent by `line_no`). After any gap in its passes the watchdog marks no agent offline for one heartbeat timeout, so agents that kept running can report first ([ADR 0013](adr/0013-agent-registration-claims-and-liveness.md)). | A network partition between the agents and every replica, with the database still reachable, still marks the whole fleet offline once the grace ends ([TD-40](tech-debt.md#register)). |
 | DB failover | Connections drop; open transactions roll back; the leader loses its lock and `LISTEN`. | Replicas reconnect; a leader is re-elected and its watchdog starts in grace; each wake-up listener reconnects and wakes every held poll; the 2 s tick covers missed scheduler `NOTIFY`s. | — |
 | Agent lost (crash, network, power) | Offline 45–60 s after the last heartbeat. Its running dispatches fail with `AgentLost`; a rolling deployment halts. `on.failure` is queued for that agent and runs if it returns within one job timeout after the hook was queued, otherwise it is `Skipped` with an issue ([deployment-strategies.md](deployment-strategies.md#7-agent-lost-during-a-deployment)). Queued lifecycle dispatches pinned to the agent fail after 5 minutes. | Operator replaces or restarts the agent. | Non-deployment jobs are not re-queued automatically. |
-| Object storage outage | Artifact publish and download steps fail (step `retryCountOnTaskFailure` applies). Uncached plugin task bundles cannot download. A redeploy cannot fetch its package and fails. | Re-run after recovery. No `artifacts` row exists for an upload that was never committed. A redeploy request still succeeds; its download steps fail until storage is back. | Objects of uploads never committed, and of pruned artifacts, are deleted by the leader's daily pass from `object_deletions`. A delete that fails stays due for the next pass. |
+| Object storage outage | Artifact publish and download steps fail (step `retryCountOnTaskFailure` applies). A redeploy cannot fetch its package and fails. | Re-run after recovery. No `artifacts` row exists for an upload that was never committed. A redeploy request still succeeds; its download steps fail until storage is back. | Objects of uploads never committed, and of pruned artifacts, are deleted by the leader's daily pass from `object_deletions`. A delete that fails stays due for the next pass. |
 | Git host outage | Webhooks stop; polls fail; new runs cannot compile. Runs already compiled continue, because the proxy serves pinned SHAs from the mirror. | Git host redelivers, the next poll catches up, or the user queues manually ([git-hosts.md](git-hosts.md#9-failure-modes)). | `poll` and `both` modes recover missed changes on the next poll. In `webhook` mode a delivery that never arrives is still lost ([TD-21](tech-debt.md#register)). |
 | Git host status API down or rejecting posts | Status posts fail. Runs continue; `git_status_outbox` rows stay due. | Status workers retry from the outbox; a rejected post records its error on the run and the connection ([git-hosts.md](git-hosts.md#54-delivery-through-an-outbox)). | Retries stop after 24 h. The host keeps the last delivered state, so a required check can stay pending. |
 | Leader alive but stuck | Lock held, nothing scheduled. | Alert on scheduler tick age (§11); restart the replica. | — |
@@ -497,7 +499,7 @@ is in [git-hosts.md](git-hosts.md#10-metrics-and-alerts).
 
 Until the metrics exist, the access and audit signals can be read without them. `GET /api/audit/chain`
 returns the state of the last verify, `unsealed` and `oldestUnsealedAt`. The audit log holds an
-`access.denied` row for each refused change, with `data.reason` set to `escalation` or `last_admin`,
+`access.denied` row for each refused change, with `data.reason` naming the rule (`escalation` and `last_admin` among them),
 and an `agent.register` or `agent.reregister` row with `data.robotId` for each robot registration.
 The server log has the hourly `audit head` line and an `agent registration refused` line for each
 refused registration, with the name, pool and client address ([security.md](security.md)).
@@ -544,3 +546,4 @@ refused registration, with the name, pool and client address ([security.md](secu
 | [0020](adr/0020-tier1-tasks-connections-cache-and-server-http.md) | Tier 1 tasks run as thin native runners, connections join a job at claim, caches are indexed rows, and server HTTP calls leave the scheduler transaction |
 | [0021](adr/0021-web-ui-spa-embed-and-live-logs.md) | The web UI is a React SPA built with esbuild and embedded in the server, live logs stream over SSE from a per-stream database poll, and every other screen polls |
 | [0022](adr/0022-roles-own-scope-robots-audit-chain-and-guide.md) | Roles are user-defined sets of All or Own grants over a fixed catalogue, robots are never-expiring registration tokens, a leader-run sealer chains the audit log, and the server serves the Guide as block trees |
+| [0023](adr/0023-e2e-harness-docs-drift-tests-and-shared-listener.md) | The end-to-end scenario runs on real containers with a Go driver, route and environment-variable docs are tested against the code, and one listen loop serves the scheduler and the dispatcher |

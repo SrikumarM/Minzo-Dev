@@ -235,18 +235,18 @@ A deleted branch or tag, a closed pull request, and a commit without the pipelin
 
 ### 5.1 What is reported
 
-For each run on a `github`, `gitlab` or `ms-git-repos` connection with `reportStatus` on, the server posts the run's state to the host. `reportStatus` is on by default and can be switched off per connection with `connections.manage`. `generic-git` never reports; setting `reportStatus` on it returns `400 bad_request`.
+For each run on a `github`, `gitlab` or `ms-git-repos` connection with `reportStatus` on, the server posts the run's state to the host. `reportStatus` is on by default and can be switched off per connection with `connections.edit`. `generic-git` never reports; setting `reportStatus` on it returns `400 bad_request`.
 
 | Item | Rule |
 |---|---|
-| Check name | `ci/<statusName>`. `statusName` is a pipeline field. It defaults to the pipeline name at creation and is editable with `pipelines.manage`. Renaming the pipeline does not change it |
-| Uniqueness | `statusName` is unique among the pipelines that build the same host repository through a `github`, `gitlab` or `ms-git-repos` connection, whether or not that connection reports. Repositories are compared after normalizing: lowercase host and path, no trailing `.git`. A create or edit that collides returns `409 conflict`, so two pipelines never write one required check, even after reporting is switched on later |
-| Commit | A pull request run reports on the pull request's head commit, `System.PullRequest.SourceCommitId` ([variables.md](variables.md)). Every other run reports on the commit it built, `Build.SourceVersion`. A run without a commit is never reported |
+| Check name | `ci/<statusName>`. `statusName` is a pipeline field. It defaults to the pipeline name at creation and cannot be changed afterwards ([TD-79](tech-debt.md#register)) |
+| Uniqueness | `statusName` is unique among the pipelines that build the same host repository through a `github`, `gitlab` or `ms-git-repos` connection, whether or not that connection reports. Repositories and names are compared after normalizing: lowercase host, path and `statusName`, no trailing `.git`. A pipeline create, or a connection URL change, that collides returns `409 conflict`, so two pipelines never write one required check, even after reporting is switched on later |
+| Commit | A pull request run reports on the pull request's head commit, `System.PullRequest.SourceCommitId` ([variables.md](variables.md)). Every other run reports on the commit it built, `Build.SourceVersion`. A run without a commit, and a redeploy run, is never reported |
 | Repository | The pipeline's own repository only. Repository resources get no status |
 | Link | `<CI_PUBLIC_URL>/runs/<id>`, the run page of the run that owns the status ([web-ui.md](web-ui.md#6-run)). A neutral pass has no link |
 | Description | A fixed template: `Queued`, `Running`, `Waiting for approval: <environment>`, `Waiting for lock: <environment>`, `Succeeded`, `Succeeded with issues`, `Failed: <stage>`, `Failed`, `Canceled`, `Approval expired`, `Compile failed`, `No changed path matched the filters`. Never variable values, parameters or log text. Cut to 140 characters (GitHub's limit: **TBD**; GitLab allows 255). The approval and lock descriptions are posted since M10 |
 
-Changing `statusName` changes the check name on the host. Branch protection that requires the old name then waits forever, so the admin updates both together.
+`statusName` cannot be changed after creation. To rename the check, register a new pipeline and update the branch protection with it.
 
 ### 5.2 When statuses are posted
 
@@ -274,7 +274,7 @@ Reporting never delays or changes a run. Runs move on whether or not a post succ
 
 ### 5.3 One status when several runs share a commit
 
-Several runs of one pipeline can build the same commit: a push run and a pull request run from one push, a manual run, a re-run. Several pull requests can also share one head commit. On GitHub and GitLab they all write the same `ci/<statusName>` on that commit, so the server computes one status for it whenever one of those runs changes state:
+Several runs of one pipeline can build the same commit: a push run and a pull request run from one push, a manual run, a re-run (a redeploy takes no part). Several pull requests can also share one head commit. On GitHub and GitLab they all write the same `ci/<statusName>` on that commit, so the server computes one status for it whenever one of those runs changes state:
 
 1. **Pull request result.** For each open pull request whose recorded head is the commit, its result is its newest pull request run of the pipeline on that commit, or its neutral pass when that is newer. A re-run replaces only its own pull request's earlier result, so a re-run can clear an earlier failure.
 2. **Pull requests outrank other runs.** When at least one pull request has a result on the commit, the status is the worst of those results: `failed` and `canceled`, then `pending` and `running`, then `succeeded` and the neutral pass. Among equal results, the lowest pull request number owns the status. Push and manual runs on that commit are not posted.

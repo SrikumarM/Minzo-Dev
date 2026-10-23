@@ -113,7 +113,10 @@ func (s *stepRun) try(ctx context.Context, what string, call func(context.Contex
 		status := 0
 		var se interface{ StatusCode() int }
 		var oe *storeError
+		var stalled *cacheStalled
 		switch {
+		case errors.As(err, &stalled):
+			return err
 		case errors.As(err, &oe):
 			status = oe.status
 		case errors.As(err, &se):

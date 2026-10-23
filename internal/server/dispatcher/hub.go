@@ -4,12 +4,12 @@ package dispatcher
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"strconv"
 	"sync"
 	"time"
 
+	"github.com/batikair/pipelines/internal/server/store"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -94,54 +94,10 @@ func (s *Sub) wake() {
 // are lost. A connection that fails, or fails a ping after a quiet spell, is replaced after a
 // back-off of 1 s doubling to 30 s.
 func (h *Hub) Run(ctx context.Context, connect func(context.Context) (*pgx.Conn, error)) {
-	backoff := time.Second
-	for ctx.Err() == nil {
-		err := h.listen(ctx, connect, func() { backoff = time.Second })
-		if ctx.Err() != nil {
-			return
-		}
-		h.log.Warn("dispatch listener lost its database connection; reconnecting", "err", err, "in", backoff)
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(backoff):
-		}
-		backoff = min(2*backoff, 30*time.Second)
-	}
-}
-
-func (h *Hub) listen(ctx context.Context, connect func(context.Context) (*pgx.Conn, error), listening func()) error {
-	conn, err := connect(ctx)
-	if err != nil {
-		return err
-	}
-	defer conn.Close(context.WithoutCancel(ctx))
-	if _, err := conn.Exec(ctx, "LISTEN ci_dispatch"); err != nil {
-		return err
-	}
-	listening()
-	h.WakeAll()
-	for {
-		wait, cancel := context.WithTimeout(ctx, h.quiet)
-		n, err := conn.WaitForNotification(wait)
-		cancel()
-		switch {
-		case err == nil:
-			if pool, err := strconv.ParseInt(n.Payload, 10, 64); err == nil {
+	(&store.Listener{Channel: "ci_dispatch", Name: "dispatch listener", Connect: connect, Quiet: h.quiet, Log: h.log,
+		Connected: h.WakeAll, Notify: func(payload string) {
+			if pool, err := strconv.ParseInt(payload, 10, 64); err == nil {
 				h.Wake(pool)
 			}
-		case ctx.Err() != nil:
-			return ctx.Err()
-		case errors.Is(err, context.DeadlineExceeded):
-			// A half-open connection never errors on its own; a ping notices it.
-			ping, cancel := context.WithTimeout(ctx, 3*time.Second)
-			err = conn.Ping(ping)
-			cancel()
-			if err != nil {
-				return err
-			}
-		default:
-			return err
-		}
-	}
+		}}).Run(ctx)
 }

@@ -1,6 +1,6 @@
 # Variables
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: implemented in v1 (M7 to M14b). Variables marked "Not set yet" are not set by v1.
 
 This page lists every predefined variable and explains user variables, precedence, secrets,
 environment-variable mapping, output variables, variable groups and queue-time variables. The
@@ -86,22 +86,22 @@ Available in jobs that run on an agent. Not available in `pool: server` jobs.
 | `Build.DefinitionName` | `orders-api` | yes | Pipeline name. |
 | `Build.Reason` | `IndividualCI` | yes | Why the run started. See [Build.Reason values](#buildreason-values). |
 | `Build.RequestedFor` | `Jane Doe` | yes | Person the run is for. For a manual run, the user who queued it, and for a redeploy run, the user who redeployed it: their display name, else their username. For every other run, the author name of the built commit. |
-| `Build.RequestedForEmail` | `jane.doe@example.com` | no | That person's email. |
+| `Build.RequestedForEmail` | `jane.doe@example.com` | no | That person's email. Not set yet. |
 | `Build.SourceBranch` | `refs/heads/main` | yes | Full ref the run builds: `refs/heads/<branch>`, or `refs/tags/<tag>` for a tag push. A pull request run builds `refs/pull/<number>/head` on every host, so `eq(variables['Build.SourceBranch'], 'refs/heads/main')` is never true in one; read the source branch from `System.PullRequest.SourceBranch`. |
 | `Build.SourceBranchName` | `main` | yes | Last segment of `Build.SourceBranch` (`refs/heads/release/2.1` gives `2.1`; a pull request run gives `head`). |
 | `Build.SourceVersion` | `9f1c0b7e…` (40 hex chars) | yes | Commit SHA the run builds. A tag is peeled to its commit. |
-| `Build.SourceVersionMessage` | `Fix login redirect` | no | Commit message of `Build.SourceVersion`. |
+| `Build.SourceVersionMessage` | `Fix login redirect` | no | Commit message of `Build.SourceVersion`. Not set yet. |
 | `Build.Repository.ID` | TBD | yes | Id of the pipeline's repository on its git host. Format TBD. Not set yet. |
 | `Build.Repository.Name` | `platform/orders-api` | yes | Repository path under the connection URL, as registered on the pipeline. |
 | `Build.Repository.Provider` | `github` | yes | The pipeline connection's kind: `github`, `gitlab` or `ms-git-repos`, and `git` for a `generic-git` connection. |
 | `Build.Repository.Uri` | `https://git.example.internal/platform/orders-api.git` | yes | Clone URL the server fetches the repository from. It carries no credential. |
-| `Build.Repository.LocalPath` | `D:\ci\_work\7\s` | TBD | The sources folder `s/`, as the agent sets it. A job with several checkouts has `self` in `s/self`. Listed under `Build.Repository.*`, but the path exists only on the agent; compile-time value TBD. |
+| `Build.Repository.LocalPath` | `D:\ci\_work\7\s` | no | The sources folder `s/`, as the agent sets it. A job with several checkouts has `self` in `s/self`. Listed under `Build.Repository.*`, but the path exists only on the agent, so `${{ }}` reads it as empty. |
 | `Build.SourcesDirectory` | `D:\ci\_work\7\s` | no | Sources folder `s/`. |
 | `Build.ArtifactStagingDirectory` | `D:\ci\_work\7\a` | no | Staging folder `a/`, recreated for every job. Same as `Build.StagingDirectory`. |
 | `Build.StagingDirectory` | `D:\ci\_work\7\a` | no | Same folder as `Build.ArtifactStagingDirectory`. |
 | `Build.BinariesDirectory` | `D:\ci\_work\7\b` | no | Binaries folder `b/`. |
 | `Build.IsRedeploy` | `False` | yes | `True` when the run is a redeploy of an older run, else `False` (since M9). Always `False` at compile time, because a redeploy reuses the stored Plan; test it in a runtime condition. |
-| `Build.RedeployOfBuildId` | `1201` | no | Run id of the source run of a redeploy (since M9). Defined in every run: empty in a run that is not a redeploy. |
+| `Build.RedeployOfBuildId` | `1201` | yes (always empty) | Run id of the source run of a redeploy (since M9). Defined in every run: empty in a run that is not a redeploy. |
 
 #### Build.Reason values
 
@@ -141,22 +141,22 @@ Available in jobs that run on an agent. Not available in `pool: server` jobs.
 | `System.Project` | `retail` | yes | Project name. |
 | `System.ProjectId` | `3` | yes | Project id. Not set yet. |
 | `System.DefinitionId` | `7` | yes | Pipeline id. |
-| `System.JobId` | `901` | TBD¹ | Id of the running job instance: one per job, matrix leg or parallel slot, as in the run timeline ([api/rest.md](api/rest.md#get-apirunsidtimeline)). |
-| `System.JobName` | `Compile` | TBD¹ | Name of the running job. A matrix leg or parallel slot has its job's name. |
-| `System.JobDisplayName` | `Compile the app` | TBD¹ | `displayName` of the running job. Not set yet. |
-| `System.JobAttempt` | `1` | TBD¹ | Attempt number of the job, starting at 1. Always `1` until jobs can be re-run. |
-| `System.JobPositionInPhase` | `2` | TBD¹ | Position of this copy among matrix legs or parallel slots, starting at 1. Set for matrix legs and parallel slots only. |
-| `System.TotalJobsInPhase` | `4` | TBD¹ | Number of matrix legs or parallel slots of the job. Set for matrix legs and parallel slots only. |
-| `System.StageName` | `Build` | TBD¹ | Name of the running stage. |
-| `System.StageAttempt` | `1` | TBD¹ | Attempt number of the stage, starting at 1. Always `1` until stages can be re-run. |
-| `System.PhaseName` | `Compile` | TBD¹ | Name of the job as declared in YAML, shared by its matrix legs and parallel slots. TBD: confirm. Not set yet. |
-| `System.PlanId` | `1234` | TBD¹ | Id of the run's plan: the run id. |
-| `System.HostType` | `build` | No | Kind of run that hosts the step. Always `build` on this platform. |
-| `System.TaskInstanceId` | `6f1c…` | No | Id of the current step instance in the run timeline. Used by callback-style tasks. |
-| `System.TimelineId` | `9d2e…` | No | Id of the run's timeline. Used by callback-style tasks. |
+| `System.JobId` | `901` | no¹ | Id of the running job instance: one per job, matrix leg or parallel slot, as in the run timeline ([api/rest.md](api/rest.md#get-apirunsidtimeline)). |
+| `System.JobName` | `Compile` | no¹ | Name of the running job. A matrix leg or parallel slot has its job's name. |
+| `System.JobDisplayName` | `Compile the app` | no¹ | `displayName` of the running job. Not set yet. |
+| `System.JobAttempt` | `1` | no¹ | Attempt number of the job, starting at 1. Always `1` until jobs can be re-run. |
+| `System.JobPositionInPhase` | `2` | no¹ | Position of this copy among matrix legs or parallel slots, starting at 1. Set for matrix legs and parallel slots only. |
+| `System.TotalJobsInPhase` | `4` | no¹ | Number of matrix legs or parallel slots of the job. Set for matrix legs and parallel slots only. |
+| `System.StageName` | `Build` | no¹ | Name of the running stage. |
+| `System.StageAttempt` | `1` | no¹ | Attempt number of the stage, starting at 1. Always `1` until stages can be re-run. |
+| `System.PhaseName` | `Compile` | no¹ | Name of the job as declared in YAML, shared by its matrix legs and parallel slots. TBD: confirm. Not set yet. |
+| `System.PlanId` | `1234` | no¹ | Id of the run's plan: the run id. |
+| `System.HostType` | `build` | No | Kind of run that hosts the step. Not set yet. |
+| `System.TaskInstanceId` | `6f1c…` | No | Id of the current step instance in the run timeline. Not set yet. |
+| `System.TimelineId` | `9d2e…` | No | Id of the run's timeline. Not set yet. |
 | `System.ArtifactsDirectory` | `D:\ci\_work\7\a` | No | Default download folder of the build-artifact download tasks. Same folder as `Build.ArtifactStagingDirectory`. |
-| `System.DefaultWorkingDirectory` | `D:\ci\_work\7\s` | TBD¹ | The sources folder `s/`, or the folder of the checkout with `workspaceRepo: true`, for the steps after it. Relative script paths of the script tasks start here. |
-| `System.AccessToken` | `***` | no | Short-lived token scoped to the job. Secret: map it through `env` to use it. Secrets are never written into the plan, so it is never available at compile time. Allowed API calls TBD. |
+| `System.DefaultWorkingDirectory` | `D:\ci\_work\7\s` | no¹ | The sources folder `s/`, or the folder of the checkout with `workspaceRepo: true`, for the steps after it. Relative script paths of the script tasks start here. |
+| `System.AccessToken` | `***` | no | Short-lived token scoped to the job. Not set yet (post-v1): v1 keeps the job token for the agent's own calls. |
 | `System.Debug` | `false` | yes | `true` keeps `##[debug]` lines in the log; otherwise the agent drops them. The one predefined name `task.setvariable` may set. |
 | `System.PullRequest.PullRequestId` | `57` | yes | Pull request number (the merge request's `iid` on `gitlab`). Pull-request runs only. |
 | `System.PullRequest.SourceBranch` | `refs/heads/feature/login` | yes | Pull request source branch, as a full ref. In a fork pull request, the branch is in the fork. |
@@ -165,7 +165,8 @@ Available in jobs that run on an agent. Not available in `pool: server` jobs.
 | `System.PullRequest.IsFork` | `False` | yes | `True` when the source branch is in a fork. Such a run waits until a user authorizes it, and gets no secrets ([security.md](security.md#pull-requests-from-forks)). |
 
 ¹ The template-safe set includes `System.*`, but these values belong to a job, stage or attempt
-that does not exist yet while the pipeline compiles. What they return at compile time is TBD.
+that does not exist yet while the pipeline compiles. The server sets them when it dispatches the
+job, or the agent when it prepares it; `${{ }}` reads them as empty.
 
 ### Environment
 
@@ -190,7 +191,8 @@ other jobs, matrix and parallel jobs included.
 
 ### Resources
 
-Set for every declared resource. Read them as `$(resources.pipeline.api.runID)` or
+Not set yet: v1 does not publish resource variables, and the `resources.` prefix is reserved.
+The design: read them as `$(resources.pipeline.api.runID)` or
 `variables['resources.repositories.templates.version']`.
 
 | Name | Example value | Compile time | Description |
@@ -268,8 +270,7 @@ earlier one. A deeper scope overrides it as it overrides any variable.
 ## Secret variables
 
 A secret is a variable whose value is encrypted at rest and masked in logs. Secrets come from
-[variable groups](#variable-groups), `task.setvariable ...;isSecret=true`, `task.setsecret`, and
-the job token `System.AccessToken`. Pipeline-settings variables cannot be secret
+[variable groups](#variable-groups), `task.setvariable ...;isSecret=true`, and `task.setsecret`. Pipeline-settings variables cannot be secret
 ([TD-66](tech-debt.md#register)).
 
 Rules:
@@ -292,8 +293,9 @@ Rules:
   them when an agent claims the job. A job of a run from a fork receives none, and its
   `$(secretName)` stays as written.
 - Secrets are not available to conditions or to the server's own `$(…)` expansion: a condition
-  that reads a secret variable compares a placeholder, not the value, and a pool name or a
-  `pool: server` task input leaves `$(secretName)` as written.
+  that reads a secret variable compares a placeholder, not the value, and a pool name leaves
+  `$(secretName)` as written, and a `pool: server` `HttpRequest@1` input that uses it fails the
+  step.
 - Map a secret as a whole value. `T: $[ variables.S ]` makes `T` the same secret, but a value that
   only contains a secret, such as `$[ format('{0}-x', variables.S) ]` or
   `$[ upper(variables.S) ]`, fails the job.
@@ -442,7 +444,7 @@ or `resources.`. Variables set by a step take effect when the step ends, from it
 ## Variable groups
 
 A variable group is a named set of variables kept in the library of one project. Values marked
-secret are encrypted. Admins (`secrets.manage`) manage groups through `/api/variable-groups`
+secret are encrypted. Users with `variablegroups.create`, `variablegroups.edit` and `variablegroups.delete` manage groups through `/api/variable-groups`
 ([api/rest.md](api/rest.md#apivariable-groups), [rbac.md](rbac.md)); no route shows a secret
 value.
 
@@ -478,11 +480,12 @@ POST /api/projects/retail/pipelines/7/runs
   "variables": { "logLevel": "debug" } }
 ```
 
-**Pipeline-settings variables** are stored with the pipeline on the server and edited by users
-with `pipelines.manage`.
+**Pipeline-settings variables** are stored with the pipeline on the server, set by users with
+`pipelines.create`.
 
 Pipeline-settings variables are set at registration (`settings.variables` in
-`POST /api/projects/{p}/pipelines`); editing them needs the pipeline edit endpoint (TBD). Their
+`POST /api/projects/{p}/pipelines`). They cannot be edited yet: the pipeline edit endpoint changes
+only the folder ([TD-79](tech-debt.md#register)). Their
 values are never returned by the API. They cannot be secret ([TD-66](tech-debt.md#register)).
 
 Both rank **below** every YAML scope. A queue-time value cannot override a variable that the

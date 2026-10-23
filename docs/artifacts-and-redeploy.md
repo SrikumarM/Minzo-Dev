@@ -54,7 +54,7 @@ Each artifact has one row in the `artifacts` table:
 | `object_key` | `platform/dotnet-iis-app/1234/drop/90207.tar.gz` | Unique |
 | `sha256` | `5f1c…e9` | Hash of the `.tar.gz` object, computed by the agent |
 | `size` | `48213377` | Checked against the stored object at commit |
-| `properties` | `{"user-commit": "9f1c2e7"}` | The `properties` input: a JSON object of `user-` keys, at most 16 KiB |
+| `properties` | `{"user-commit": "9f1c2e7"}` | The `properties` input: a JSON object of `user-` keys, at most 16 KiB. Secret values in it are masked before it is stored |
 | `created_at` | `2026-10-20T08:31:10Z` | The commit time |
 | `pruned_at` | `null` | Set once, when retention prunes it |
 
@@ -93,7 +93,7 @@ sequenceDiagram
     S->>O: HeadObject(object_key)
     O-->>S: Content-Length
     S->>D: INSERT INTO artifacts, remove the key's deletion mark
-    S-->>A: 201 Created
+    S-->>A: 201 Created (200 for a repeated identical commit)
 ```
 
 Presign request and response:
@@ -116,7 +116,7 @@ POST /api/agent/v1/artifacts/commit
 
 Rules:
 
-- **Retries.** A repeated commit from the same dispatch with the same sha256 and size succeeds and changes nothing, so a lost answer can be retried. A step retry that finds its name already committed by its own dispatch, with the sha256 of the archive it just packed, succeeds without uploading again ("already published by this job"). A second publish of the name with other bytes fails, also in the same job. Network errors and `5xx` answers are retried, with a fresh URL when the old one may have expired.
+- **Retries.** A repeated commit from the same dispatch with the same sha256 and size succeeds and changes nothing, so a lost answer can be retried. A step retry that finds its name already committed by its own dispatch, with the sha256 of the archive it just packed, succeeds without uploading again ("already published by this job"). A second publish of the name with other bytes fails, also in the same job. Network errors and `5xx`, `408` and `429` answers are retried, up to 5 attempts, each with a fresh URL.
 - **Expired uploads.** An upload that is not committed in time is deleted (see [Retention](#retention)). A commit after that fails with "the upload expired before commit".
 - **Names.** An `ArtifactPublish@1` step with an empty `artifact` gets the name `<job>_<dispatchId>_<step>`. The `publish:` shorthand needs `artifact`. Name rules are in [tasks/ArtifactPublish.md](tasks/ArtifactPublish.md).
 - **Several copies of a job.** Each matrix leg, parallel slot and deployment target is a dispatch of its own. When they all publish, put a value that differs per copy in the name, such as `drop-$(System.JobPositionInPhase)` or `logs-$(Environment.ResourceName)`; otherwise the second copy fails with `409 conflict`.
@@ -133,7 +133,7 @@ Agents reach the object-storage endpoint (`CI_S3_PUBLIC_ENDPOINT`) directly with
 2. For each artifact, the agent asks for a presigned GET.
 3. It downloads to a temporary file under `_temp` and computes the sha256. A mismatch with the stored value fails the step, and nothing of that artifact is extracted.
 4. It checks every entry of the archive before it writes any file of that artifact. An entry or a link that would land outside the target folder, through `..`, an absolute path or a link, fails the step. So does an archive that expands past 64 GiB or 1,000,000 entries.
-5. With the default `targetPath`, it empties the artifact's own folder, then extracts into it. A rollback therefore never leaves files of a newer build behind. With a `targetPath` the YAML sets, files are written over what is there.
+5. With the default `targetPath`, it empties the artifact's own folder, then extracts into it. A rollback therefore never leaves files of a newer build behind. With a `targetPath` the YAML sets, files are written over what is there; without `artifactName`, each artifact goes to `<targetPath>/<artifact>`.
 
 ```mermaid
 sequenceDiagram
@@ -172,7 +172,7 @@ The server decides which run a download reads, in `resolve` and again in `presig
 |---|---|
 | `current` | The run itself. In a redeploy run, the source run |
 | Pick by rule: `latest`, `latestFromBranch`, a pipeline resource with or without `version`, the retention keep set | Only completed runs that are neither pull request runs nor redeploy runs |
-| An explicit run id (`pipelineId`) | Any run of the project, under the rules below |
+| An explicit run id (`pipelineId`) | Any run of the pipeline that `definition` names, in the run's project, under the rules below |
 | A run of another project | Refused: "downloads from another project's runs are not supported" ([TD-57](tech-debt.md#register)) |
 | A fork pull request run reading another run | Refused: a fork run reads only its own artifacts |
 | Any run reading a fork pull request run | Refused: a fork run's artifacts are readable only by that run |
@@ -210,7 +210,9 @@ The same daily pass deletes objects from the bucket. The `object_deletions` tabl
 - A presigned PUT adds its key, due 15 minutes plus the longer of 1 hour and the time to send the archive at 1 MiB/s. The commit removes it, only while it is not due yet.
 - Pruning adds the key, due at once.
 
-The pass deletes each object more than 5 minutes past due, then its row. A key that an artifact which is not pruned holds is never deleted. A delete that fails stays for the next pass, so a missed day is caught up.
+The same pass deletes `PipelineCache@1` entries saved more than 7 days ago and schedules their objects.
+
+The pass deletes each object more than 5 minutes past due, then its row. A key that an artifact which is not pruned, or a cache entry, holds is never deleted. A delete that fails stays for the next pass, so a missed day is caught up.
 
 Rollback reach is `CI_ARTIFACT_RETENTION_DAYS` on a busy pipeline. `CI_ARTIFACT_KEEP_RUNS` extends it for pipelines that build rarely. Set both long enough for every build you may need to roll back to.
 
@@ -438,4 +440,4 @@ What changed:
 - **TD-41:** git mirrors are never garbage collected; redeploy checkouts rely on that. See [tech-debt.md](tech-debt.md#register).
 - **TD-57:** no grant lets one project read another project's artifacts.
 - **TD-58:** runs carry no tags, so `tags` filters match no run.
-- Not built: a person downloading an artifact through the REST API or the UI (the M14 run page shows the list, TD-80); keeping what each environment currently runs in retention; object-store keys for task bundles and `PipelineCache@1`.
+- Not built: a person downloading an artifact through the REST API or the UI (the M14 run page shows the list, TD-80); keeping what each environment currently runs in retention; object-store keys for task bundles (post-v1). `PipelineCache@1` archives share the bucket under `cache/` ([tasks/PipelineCache.md](tasks/PipelineCache.md)).

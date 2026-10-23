@@ -1,6 +1,6 @@
 # Runbook: agent lost during a deployment
 
-> Status: agent liveness, the watchdog and the agent and resource routes are implemented in milestone M5. Deployments, `on.failure` and the halt rule are implemented in milestone M7. The dispatch grid in the web UI is design specification (M14); until then read the dispatches from `GET /api/runs/{id}/timeline`.
+> Status: agent liveness, the watchdog and the agent and resource routes are implemented in milestone M5. Deployments, `on.failure` and the halt rule are implemented in milestone M7. The run page's Jobs view shows the dispatch grid; the API equivalent is `GET /api/runs/{id}/timeline`.
 
 Use this runbook when a target's agent stopped sending heartbeats during a deployment, or when a deployment refuses to start because a target is offline. It covers how to find the state of each target, how to finish the rollback, and how to get the environment deployable again.
 
@@ -23,7 +23,7 @@ How the platform reacts to a lost agent:
 ## Prerequisites and access
 
 - Read access to the run (any role).
-- To change environment resources or agents: Admin (`environments.manage`, `agents.manage`).
+- To change environment resources or agents: Admin (`environments.resources.edit`, `agents.edit`, `agents.delete`).
 - Console or remote access to the target host through your normal operations path.
 - The rollback script used by the pipeline, for example `scripts/windows/iis-standard-rollback.ps1` in the template repository, at the run's pinned template SHA.
 
@@ -35,7 +35,7 @@ How the platform reacts to a lost agent:
    - targets that were `Skipped`: they run the **old** version
    - the state of the lost target's `on.failure` dispatch: `queued` (waiting for the agent), `Succeeded`, `Failed`, or `Skipped`
 
-2. **Check the agent.** In **Pools & agents**, or with the API, check its `status`, `enabled` and `lastHeartbeatAt`:
+2. **Check the agent.** In **Pools and agents**, or with the API, check its `status`, `enabled` and `lastHeartbeatAt`:
 
    ```bash
    curl -sS "https://ci.example.internal/api/agents?pool=windows-iis-prod&status=offline" \

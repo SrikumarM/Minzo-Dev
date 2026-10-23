@@ -1,6 +1,6 @@
 # Input renames
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: not in v1 (post-v1). `ci-migrate` is not implemented.
 
 Every input name, alias, allowed value, default or output that carried a vendor product brand in
 the source catalogue, and the generic name the platform uses instead. `ci-migrate` (post-v1)

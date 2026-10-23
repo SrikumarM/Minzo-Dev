@@ -255,7 +255,18 @@ func TestTimeoutBounds(t *testing.T) {
 		"pipeline.yml:4:23: timeoutInMinutes must be at most 360 for a job on an agent, not 361")
 }
 
-// TestKeyDiagnostics is AE2 and the unsupported keys of docs/yaml-reference.md.
+// TestServerJobCheckout: a pool: server job has no workspace, so only checkout: none compiles.
+func TestServerJobCheckout(t *testing.T) {
+	server := func(alias string) map[string]string {
+		return map[string]string{"self:pipeline.yml": "pool: server\nsteps:\n  - checkout: " + alias + "\n  - task: Wait@1\n    inputs:\n      delayForMinutes: '1'\n"}
+	}
+	compileOK(t, server("none"))
+	for _, alias := range []string{"self", "templates"} {
+		compileFails(t, server(alias), "pipeline.yml:3:5: a pool: server job has no workspace, so it cannot check out a repository; remove the step or use checkout: none")
+	}
+}
+
+// TestKeyDiagnostics is AE2and the unsupported keys of docs/yaml-reference.md.
 func TestKeyDiagnostics(t *testing.T) {
 	job := func(extra string) map[string]string {
 		return map[string]string{"self:pipeline.yml": "pool: linux-docker-builds\njobs:\n  - job: Release\n" + extra + "    steps:\n      - script: a\n"}

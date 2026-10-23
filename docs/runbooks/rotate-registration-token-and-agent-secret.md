@@ -141,7 +141,7 @@ The two credentials are independent:
 
 Rotation issues a new value for the same robot and refuses the old one at once; there is no overlap window. Agents the robot registered keep their own secrets and keep running jobs. Only VMs that boot between the rotation and the secret-store update fail to register, so plan a short pause in scale-out, or accept that those VMs retry.
 
-1. **Rotate.** On the **Robots** screen choose the robot, then **Rotate**. The new value is shown once. The call behind it is `POST /api/robots/{id}/rotate` from a signed-in session.
+1. **Rotate.** On the **Robots** screen choose the robot, then **Rotate value**. The new value is shown once. The call behind it is `POST /api/robots/{id}/rotate` from a signed-in session.
 2. **Store the new value** in the autoscaler's secret store at once, replacing the old one. Never put it in a VM image.
 3. **Test.** Scale out by one VM. It must register: the robot's `uses` and `lastUsedAt` grow, and the agent appears in the robot's agent list:
 
@@ -152,7 +152,7 @@ Rotation issues a new value for the same robot and refuses the old one at once; 
 
 4. A VM that still holds the old value fails `configure` with `401 unauthorized`. Recycle it after the secret store holds the new value.
 
-To retire a robot, revoke it (**Revoke** on the **Robots** screen, or `POST /api/robots/{id}/revoke`). Revoking is permanent: a revoked robot cannot be rotated back to life (`409`); create a new robot instead.
+To retire a robot, revoke it (**Revoke robot** on the **Robots** screen, or `POST /api/robots/{id}/revoke`). Revoking is permanent: a revoked robot cannot be rotated back to life (`409`); create a new robot instead.
 
 ## Verify
 

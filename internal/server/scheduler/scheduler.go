@@ -55,6 +55,10 @@ type Scheduler struct {
 
 	httpq    chan httpCall    // HttpRequest@1 attempts for the worker pool (httpworker.go)
 	inflight map[httpKey]bool // attempts handed to the pool and not yet done, this term
+	// dropped holds the attempts the full queue dropped, with their runs: a worker's completion
+	// wakes those runs, so their next reconcile sends the attempt again (KTD10).
+	// shortcut: flags of runs that end while dropped stay until the leader term ends and each completion wakes every flagged run, prune flags at run completion and wake only flagged runs that fit the free room once queue drops are routine (TD-102)
+	dropped map[httpKey]int64
 
 	// fault, when set, is called in each reconcile after the run lock; tests fail reconciles with it.
 	fault func(run int64) error
@@ -66,7 +70,8 @@ func New(db *pgxpool.Pool, log *slog.Logger, o Options) *Scheduler {
 		o.Tick = 2 * time.Second
 	}
 	return &Scheduler{db: db, log: log, o: o, plans: map[int64]*plan.Plan{}, woken: map[int64]bool{},
-		wake: make(chan struct{}, 1), httpq: make(chan httpCall, httpWorkers), inflight: map[httpKey]bool{}}
+		wake: make(chan struct{}, 1), httpq: make(chan httpCall, httpWorkers), inflight: map[httpKey]bool{},
+		dropped: map[httpKey]int64{}}
 }
 
 // Run reconciles runs, one at a time, until ctx ends: each run a ci_run notification names, every

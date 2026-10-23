@@ -1,6 +1,6 @@
 # GulpRun@1
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
 
 > Tier: T3. Backlog.
 

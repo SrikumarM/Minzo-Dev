@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/batikair/pipelines/internal/protocol"
 	"github.com/batikair/pipelines/internal/server/rbac"
@@ -97,6 +98,11 @@ func (s *Server) uploadSecureFile(c *call) error {
 	// The agent writes the file as <temp>/<name>, so the name must stay inside that folder (KTD10).
 	if err := protocol.ArtifactNameError(f.Name); err != nil {
 		return unprocessable(nil, "name: %v", err)
+	}
+	// A ref of digits means an id unless a file has that name, so a new name of digits would take
+	// over that id's ref (R36). Files that already have such a name keep working.
+	if strings.Trim(f.Name, "0123456789") == "" {
+		return unprocessable(nil, "name: %q is digits only; a secure file name needs a character other than a digit, because a ref of digits names a file by id", f.Name)
 	}
 	// The caller will own what they upload (plan R18).
 	if err := access(c, rbac.SecureFilesUpload, f.Project, true, "project"); err != nil {

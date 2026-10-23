@@ -1,6 +1,6 @@
 # Security
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: implemented in v1 (through M14b). Rows and items marked post-v1 describe features that are not built.
 
 This document describes the platform's threat model and how secrets, tokens, transport, webhooks and YAML input are protected. It ends with a hardening checklist for operators and the process for reporting vulnerabilities.
 
@@ -47,7 +47,7 @@ ADRs: [adr/](adr/).
 | Secret leaks into logs or storage | The agent masks every log line, step record and job issue before it sends them, and the server masks every text an agent sends again before it stores it ([§5](#5-masking-pass-2-server)). A secret value is never in the Plan, a stored job message, the timeline or the audit log: it is plain only in the claim's answer. Secrets are never mapped to the environment automatically. Encrypted at rest. A substring or another encoding of a secret is not masked ([TD-03](tech-debt.md#register)) |
 | Library secret used from an untrusted branch | Any pipeline of a project, on any branch, may use the project's variable groups and secure files, and environment checks do not gate them ([TD-64](tech-debt.md#register)). Keep deployment credentials in a project whose repositories only trusted people can push to. A run from a fork gets no secret value and no secure file |
 | Pipeline code acts as the agent | Steps run as the agent's service account and can read its secret and work folder, so they can act as the agent in every later job it runs, in any project. Pools and hosts are the trust boundary between projects ([Pipeline code on the agent](#pipeline-code-on-the-agent)) |
-| Privilege escalation | RBAC on every route, declared in one route table and tested for every role. Self-approval blocked. A user can grant, through a role edit or an assignment, only permissions they hold at the same or wider scope (`403 escalation`), and a user who does not hold Admin cannot change their own assignments, nor give a role that an approval check names, or reset or disable one of its holders, without holding that role (`403 approver_role`), so no one can make themselves an approver or take over one. The API refuses to disable or demote the last enabled global Admin (`409 last_admin`). Audit log for every privileged action and every refused mutation ([rbac.md](rbac.md#guards)) |
+| Privilege escalation | RBAC on every route, declared in one route table and tested for every role. Self-approval blocked. A user can grant, through a role edit or an assignment, only permissions they hold at the same or wider scope (`403 escalation`), a user who is not a global Admin cannot change their own assignments (`403 self_assignment`), and no one can give a role that an approval check names, or reset or disable one of its holders, without holding that role (`403 approver_role`), so no one can make themselves an approver or take over one. The API refuses to disable or demote the last enabled global Admin (`409 last_admin`). Audit log for every privileged action and every refused mutation ([rbac.md](rbac.md#guards)) |
 | Own scope taken as an isolation boundary | Own narrows what a user sees and acts on through the API: items outside it answer `404`, as if they did not exist. It does not narrow what their pipelines' runs use: a run receives every variable group, secure file and connection its pipeline names, and deploys to any environment whose checks pass, whoever queued it ([rbac.md](rbac.md#scopes-all-and-own)). Keep projects, pools and environment checks as the boundary between teams |
 | Audit log edited or deleted | The database refuses UPDATE, DELETE and TRUNCATE on audit rows, and a sealer chains every row with SHA-256, so verify finds a sealed row that was changed or removed. A database superuser, or the server's own database credential, can rewrite the whole chain; only an anchor kept outside the database detects that ([Audit log integrity](#audit-log-integrity)) |
 | Password guessing | argon2id hashes. Login limited per username and address, per address, and per username across all addresses, so one address cannot lock another user out. Unknown and wrong usernames get the same answer in comparable time |
@@ -57,9 +57,9 @@ ADRs: [adr/](adr/).
 | Web UI framed by another site | `frame-ancestors 'none'` in the CSP: no other page can frame the UI to trick a click on Approve |
 | Revoked session reads a live log | A log stream checks the session when it opens, not while it runs. The server ends every stream after 5 minutes, and the reconnect passes the gates again, so a signed-out, disabled or reset user can read a live log for up to 5 minutes |
 | Secret left in browser storage | The web UI keeps only `ci.lastProject` (the last project's name) in browser storage. It never stores a token, a password or a secret value there; the session lives in the `HttpOnly` cookie, which scripts cannot read. A new API token, registration token, robot value or one-time password shows once and is gone when its dialog closes |
-| Remote-login credentials | Gated tasks (SSH, WinRM, remote PowerShell) are rejected at compile time unless `CI_ALLOW_REMOTE_LOGIN_TASKS=true`; their `ssh`/`winrm` connections are encrypted like every connection |
-| Job token sent to third parties | `HttpRequest@1` and `FunctionInvoke@1` default headers never include `System.AccessToken`; callback mode uses a single-use, step-scoped token |
-| Transport interception | TLS required (`CI_TLS_CERT` / `CI_TLS_KEY`, or a reverse proxy). The agent refuses `http://` unless `--insecure-dev` |
+| Remote-login credentials | Post-v1: v1 has no remote-login tasks (SSH, WinRM, remote PowerShell) and no `ssh`/`winrm` connection kinds. The design gates them behind `CI_ALLOW_REMOTE_LOGIN_TASKS=true` |
+| Job token sent to third parties | v1 sets no `System.AccessToken` variable, so `HttpRequest@1` cannot send the job token. `FunctionInvoke@1` and callback mode are post-v1 |
+| Transport interception | TLS must be provided (`CI_TLS_CERT` / `CI_TLS_KEY`, or a reverse proxy); without both settings the server serves plain HTTP. The agent refuses `http://` unless `--insecure-dev` |
 | Agent pushes to git through the proxy | The proxy serves `upload-pack` only. `receive-pack` is refused with `403`, and `git http-backend` runs with `http.receivepack=false` |
 | Agent fetches code it should not see | The proxy serves only the commit pinned for each alias of the run and its history. It requires protocol v2, answers `ls-refs` with an empty list, and checks every line of a fetch against a fixed list: a `want` of another SHA is `403`, and `filter`, `want-ref`, `deepen-relative`, `deepen-since`, `deepen-not`, a `deepen` above 99,999,999 and every other command are `400`. `git http-backend` runs with `http.getanyfile=false`, so no raw repository file is served ([ADR 0014](adr/0014-git-mirrors-proxy-and-trigger-queue.md)) |
 | A pipeline file reads another team's repository | A repository resource can name any repository that a connection of the pipeline's project can read, and a pull request author can edit the file. Limit each connection token to the repositories its pipelines need, and keep repositories that only some pipelines may read on a connection in a project of their own ([git-hosts.md](git-hosts.md#71-tokens)) |
@@ -122,7 +122,7 @@ Non-secret variables are mapped automatically: uppercase, and every character ot
 
 The job token and the agent's own secret are never in a step's environment or on any command line. Checkout passes the job token to git through `GIT_CONFIG_*` environment variables of the git process only ([api/agent-protocol.md](api/agent-protocol.md#git-smart-http-proxy)).
 
-Plugin tasks receive secrets as `CI_SECRET_<NAME>`. The SDK deletes them from the process environment when it loads. See [plugin-sdk.md](plugin-sdk.md).
+Post-v1: plugin tasks will receive secrets as `CI_SECRET_<NAME>`, and the SDK will delete them from the process environment when it loads. See [plugin-sdk.md](plugin-sdk.md).
 
 ### 4. Masking, pass 1: agent
 
@@ -187,7 +187,7 @@ Since M9 agents publish and download artifacts with presigned URLs ([artifacts-a
 
 ## Transport and TLS
 
-- TLS is required. Either the server terminates it with `CI_TLS_CERT` and `CI_TLS_KEY`, or a reverse proxy in front of it does. Default listen address: `:8443` (`CI_LISTEN`).
+- TLS is required. Either the server terminates it with `CI_TLS_CERT` and `CI_TLS_KEY`, or a reverse proxy in front of it does. Without both settings the server itself serves plain HTTP. Default listen address: `:8443` (`CI_LISTEN`).
 - The agent refuses an `http://` server URL unless `--insecure-dev` is set. Never use that flag outside development.
 - Agents need outbound HTTPS to:
   - the server (`CI_PUBLIC_URL`)
@@ -271,7 +271,6 @@ The compiler rejects input that exceeds these limits, with a diagnostic:
 | Expression functions | 20 MB of text read and built per compile |
 | Expansion steps | 1,000,000 `each` iterations and `${{ }}` evaluations |
 | Jobs per stage | 256 |
-| `PowerShellScript@1` inline `script` | 20000 characters |
 
 Alias expansion past its cap is rejected while parsing, at the alias that passed it. The other
 limits stop the compile as soon as they are passed, so an oversized pipeline is never fully built.
@@ -326,11 +325,11 @@ limits stop the compile as soon as they are passed, so an oversized pipeline is 
 - [ ] Robots only for autoscalers, each in pools of its own, with `startDisabled` (hold until enabled) for production pools. Keep the value in the autoscaler's secret store, never in a VM image. Rotate it after any suspected exposure, and revoke it when the autoscaler is retired.
 - [ ] Separate pools for builds and for production targets. Pull-request builds run code from the PR author; never let them run on production pools.
 - [ ] Pools and hosts per trust boundary: a step can act as its agent in later jobs of any project ([Pipeline code on the agent](#pipeline-code-on-the-agent)). Pull requests from forks on a pool that never runs secret-bearing jobs.
-- [ ] No `mapDockerSocket` on shared agents: it is equivalent to root on the host.
+- [ ] Post-v1, with container jobs: no `mapDockerSocket` on shared agents: it is equivalent to root on the host.
 - [ ] `credentials.json` permissions as installed: mode `0600`, owned by `ci-agent`, on Linux, with `/etc/ci-agent` and `agent.json` still owned by root; SYSTEM and Administrators only on Windows, where the config and work folders are owned by Administrators.
 - [ ] The agent service as installed: the system user `ci-agent` on Linux, LocalSystem on Windows (IIS management needs it).
 - [ ] On Windows, the agent binary in `C:\Program Files\ci-agent`, where only Administrators can write, because the service runs it as LocalSystem.
-- [ ] The Linux `ci-agent` user in the `docker` group only on hosts that run container jobs or Docker deployments; `service install` never adds it.
+- [ ] The Linux `ci-agent` user in the `docker` group only on hosts that run Docker tasks or Docker deployments; `service install` never adds it.
 - [ ] Disable or delete agents of decommissioned hosts.
 
 **Webhooks and connections**
@@ -343,7 +342,7 @@ limits stop the compile as soon as they are passed, so an oversized pipeline is 
 
 **Monitoring**
 
-- [ ] Alert on `access.denied` (above all with `data.reason` `escalation`, `approver_role` or `last_admin`), `auth.login_failed` bursts, `auth.rate_limited`, `auth.bootstrap_admin`, `regtoken.create`, `robot.create`, `robot.rotate`, `role.create`, `role.update`, `environment.checks.update`, `variablegroup.update`, `securefile.upload`, `agent.register` and `agent.reregister` in the audit log. Watch robot registrations per hour against the autoscaler's usual rate ([architecture.md](architecture.md#11-monitoring-and-alerting-to-add)).
+- [ ] Alert on `access.denied` (above all with `data.reason` `escalation`, `self_assignment`, `approver_role` or `last_admin`), `auth.login_failed` bursts, `auth.rate_limited`, `auth.bootstrap_admin`, `regtoken.create`, `robot.create`, `robot.rotate`, `role.create`, `role.update`, `environment.checks.update`, `variablegroup.update`, `securefile.upload`, `agent.register` and `agent.reregister` in the audit log. Watch robot registrations per hour against the autoscaler's usual rate ([architecture.md](architecture.md#11-monitoring-and-alerting-to-add)).
 - [ ] Keep the hourly audit head lines in your log store and verify against one after any database restore (`ci-server audit verify --anchor <seq>:<hash>`). Run a verify on a schedule and alert when it reports broken ([Audit log integrity](#audit-log-integrity)).
 
 ## Reporting a vulnerability
@@ -359,7 +358,7 @@ Report suspected vulnerabilities privately. Do **not** open a public issue.
 - **TBD:** security contact, `SECURITY.md`, disclosure timelines.
 - **TBD:** rotation procedure for `CI_MASTER_KEY` (re-encryption of stored secrets).
 - **TBD:** the identifier of the `ms-git-repos` kind (O2).
-- **TBD:** what `System.AccessToken` / `CI_ACCESS_TOKEN` contains (assumed: the job token) and what it may call.
+- **TBD (post-v1):** a `System.AccessToken` / `CI_ACCESS_TOKEN` variable and what it may call. v1 sets neither; only the agent uses the job token.
 - **TBD:** whether GitLab needs the Maintainer role to post statuses on protected branches. Developers reportedly get `403` ([git-hosts.md](git-hosts.md#11-open-items)).
 - **TBD:** the source address ranges of the `ms-git-repos` cloud host, for the DMZ allowlist ([git-hosts.md](git-hosts.md#11-open-items)).
 - **TBD:** whether the `ms-git-repos` policy reset applies to a pull request status posted without an iteration ([TD-31](tech-debt.md#register)).

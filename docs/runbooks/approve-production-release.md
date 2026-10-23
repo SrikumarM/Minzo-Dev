@@ -44,7 +44,7 @@ Background: [../environments-and-approvals.md](../environments-and-approvals.md)
      -d '{"comment": "CAB-2291 approved. Releasing 20261020.3."}'
    ```
 
-4. **More approvals.** If the panel shows "1 of 2", ask the next approver. The stage card shows "1 of 2 approved".
+4. **More approvals.** If the panel shows "1 of 2", ask the next approver. The stage card shows the stage as waiting until the last approval.
 
 5. **Watch the start.** Within about 2 s the stage leaves "Pending Approval". It may wait for the environment lock (`waitingReason: lock`, git status `Waiting for lock: production`), then it runs. Follow the first batch in the dispatch grid.
 

@@ -1,0 +1,54 @@
+# Extends template of the end-to-end scenario, modelled on stages/deploy-docker.yml of
+# examples/templates-repo: build an image reference, then roll it out to the environment's Docker
+# hosts one at a time. The scripts need bash only, no Docker daemon.
+parameters:
+  - name: environment
+    type: string
+  - name: tags
+    type: string
+  - name: variableGroup
+    type: string
+
+variables:
+  - group: ${{ parameters.variableGroup }}
+
+stages:
+  - stage: Build
+    jobs:
+      - job: Image
+        pool: linux-docker-builds
+        steps:
+          - checkout: self
+          - bash: |
+              echo "registry.internal/acme/orders-api:$(Build.SourceVersion)" > "$(Build.ArtifactStagingDirectory)/image.txt"
+              cp "$(Build.SourcesDirectory)/deploy.env" "$(Build.ArtifactStagingDirectory)/deploy.env"
+            displayName: Write image reference
+          - publish: $(Build.ArtifactStagingDirectory)
+            artifact: image-ref
+
+  - stage: Deploy_${{ parameters.environment }}
+    displayName: Deploy to ${{ parameters.environment }}
+    dependsOn: Build
+    jobs:
+      - deployment: Containers
+        timeoutInMinutes: 5
+        environment:
+          name: ${{ parameters.environment }}
+          resourceType: virtualMachine
+          tags: ${{ parameters.tags }}
+        strategy:
+          rolling:
+            maxParallel: 1
+            deploy:
+              steps:
+                - checkout: templates
+                - bash: bash "$(Build.SourcesDirectory)/scripts/deploy.sh" "$(Pipeline.Workspace)/image-ref" "$(Agent.Name)"
+                  displayName: Deploy container
+                  env:
+                    REGISTRY_TOKEN: $(REGISTRY_TOKEN)   # secrets are never mapped implicitly
+            on:
+              failure:
+                steps:
+                  - checkout: templates
+                  - bash: bash "$(Build.SourcesDirectory)/scripts/rollback.sh" "$(Agent.Name)"
+                    displayName: Roll back container

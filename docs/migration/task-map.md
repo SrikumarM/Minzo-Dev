@@ -1,6 +1,6 @@
 # Task map: source catalogue → platform tasks
 
-> Status: design specification (Phase A). Not implemented yet.
+> Status: not in v1 (post-v1). `ci-migrate` is not implemented.
 
 This is the canonical map from every task in the Azure Pipelines task reference to the
 platform's own task. Writers of `docs/tasks/*` use it for names and tiers, and `ci-migrate`

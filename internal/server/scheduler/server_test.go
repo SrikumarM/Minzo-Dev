@@ -605,6 +605,155 @@ func TestServerHTTPRequestStale(t *testing.T) {
 	}
 }
 
+// Covers AE1, R23: a pool: server attempt waits at most 300 s whatever timeoutSeconds says, and no
+// longer than its job has left.
+func TestServerHTTPRequestTimeoutCap(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		minutes int // the job's timeout, 0 for the default
+		want    time.Duration
+	}{
+		{name: "timeoutSeconds 3600", want: 300 * time.Second},
+		{name: "a job deadline 60 s away", minutes: 1, want: 60 * time.Second},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.httpServer(func(int32) int { return http.StatusOK })
+			run := f.newRun(newPlan(stage("Call", nil, serverJob("Notify", c.minutes,
+				httpStep(map[string]string{"timeoutSeconds": "3600"})))))
+			f.reconcile(run.ID)
+			select {
+			case call := <-f.s.httpq:
+				if call.timeout != c.want {
+					t.Fatalf("the queued call's timeout is %s, want %s", call.timeout, c.want)
+				}
+			default:
+				t.Fatal("nothing was queued")
+			}
+		})
+	}
+}
+
+// fillHTTP fills the worker pool's queue with calls of no run; the tests start no workers, so it
+// stays full.
+func (f *fixture) fillHTTP() {
+	for range httpWorkers {
+		f.s.httpq <- httpCall{}
+	}
+}
+
+// droppedRun returns the run attempt k is flagged for after the full queue dropped it, 0 for none.
+func (f *fixture) droppedRun(k httpKey) int64 {
+	f.s.mu.Lock()
+	defer f.s.mu.Unlock()
+	return f.s.dropped[k]
+}
+
+// Covers AE1, R23: a request the full queue drops is flagged, a worker's completion wakes its run,
+// and that run's next reconcile sends the same attempt again, long before it is stale.
+func TestServerHTTPRequestDropped(t *testing.T) {
+	f := newFixture(t)
+	hits := f.httpServer(func(int32) int { return http.StatusOK })
+	run := f.newRun(newPlan(stage("Call", nil, serverJob("Notify", 0, httpStep(nil)))))
+	f.fillHTTP()
+	f.reconcile(run.ID)
+	key := httpKey{runJob: f.jobs(run.ID)[0].ID, attempt: 1}
+	if got := f.droppedRun(key); got != run.ID {
+		t.Fatalf("the dropped attempt is flagged for run %d, want %d", got, run.ID)
+	}
+	f.s.doHTTP(ctx, <-f.s.httpq) // a worker frees up
+	f.s.mu.Lock()
+	woken := f.s.woken[run.ID]
+	f.s.mu.Unlock()
+	if !woken {
+		t.Fatal("a worker's completion did not wake the run of the dropped attempt")
+	}
+	f.reconcile(run.ID)
+	if got := f.droppedRun(key); got != 0 {
+		t.Fatalf("the attempt is still flagged for run %d once it was queued", got)
+	}
+	if n := f.sendHTTP(); n != httpWorkers || hits.Load() != 1 {
+		t.Fatalf("%d queued, %d sent", n, hits.Load())
+	}
+	f.reconcile(run.ID)
+	f.wantRun(run.ID, "completed", protocol.Succeeded)
+	if _, steps := f.serverJobOf(run.ID); steps[0].Attempt != 1 {
+		t.Fatalf("steps %+v: the dropped attempt must be sent again as the same attempt", steps)
+	}
+}
+
+// Covers KTD10: an attempt that this term's pool holds is not sent again by the flag left from
+// when the full queue dropped it.
+func TestServerHTTPRequestDroppedInFlight(t *testing.T) {
+	f := newFixture(t)
+	f.httpServer(func(int32) int { return http.StatusOK })
+	run := f.newRun(newPlan(stage("Call", nil, serverJob("Notify", 0, httpStep(nil)))))
+	f.fillHTTP()
+	f.reconcile(run.ID)
+	key := httpKey{runJob: f.jobs(run.ID)[0].ID, attempt: 1}
+	f.s.mu.Lock()
+	f.s.inflight[key] = true // the stale rule sent it again, and a worker holds it
+	f.s.mu.Unlock()
+	for range httpWorkers {
+		<-f.s.httpq
+	}
+	f.reconcile(run.ID)
+	if n := len(f.s.httpq); n != 0 {
+		t.Fatalf("an attempt in flight was sent again %d times by an old flag", n)
+	}
+}
+
+// Covers AE1, R23: with timeoutSeconds 3600, a Pending attempt with no result is sent again once
+// 300 s + 30 s have passed since SentAt, and a failed attempt retries after retryIntervalSeconds.
+func TestServerHTTPRequestStaleCapped(t *testing.T) {
+	f := newFixture(t)
+	hits := f.httpServer(func(n int32) int {
+		if n == 1 {
+			return http.StatusInternalServerError
+		}
+		return http.StatusOK
+	})
+	run := f.newRun(newPlan(stage("Call", nil, serverJob("Notify", 0, httpStep(map[string]string{"timeoutSeconds": "3600",
+		"retries": "1", "retryIntervalSeconds": "60"})))))
+	f.reconcile(run.ID)
+	c := <-f.s.httpq // never sent
+	f.s.mu.Lock()
+	delete(f.s.inflight, c.httpKey) // the term that held it ended
+	f.s.mu.Unlock()
+	sentAgo := func(d string) {
+		f.exec(`UPDATE run_jobs SET server_state = jsonb_set(server_state, '{steps,0,sentAt}', to_jsonb(now() - $2::interval))
+			WHERE run_id = $1`, run.ID, d)
+	}
+	sentAgo("329 seconds")
+	f.reconcile(run.ID)
+	if n := f.sendHTTP(); n != 0 {
+		t.Fatalf("an attempt sent again before 330 s: %d", n)
+	}
+	sentAgo("331 seconds")
+	f.reconcile(run.ID)
+	if n := f.sendHTTP(); n != 1 || hits.Load() != 1 {
+		t.Fatalf("%d queued after 330 s, %d sent", n, hits.Load())
+	}
+	f.reconcile(run.ID)
+	_, steps := f.serverJobOf(run.ID)
+	if len(steps) != 1 || steps[0].Pending || steps[0].Attempt != 1 || steps[0].NextAt == nil {
+		t.Fatalf("steps %+v", steps)
+	}
+	if d := steps[0].NextAt.Sub(*steps[0].StartedAt); d < 60*time.Second || d > 70*time.Second {
+		t.Fatalf("the retry waits %s after the step started, want retryIntervalSeconds 60", d)
+	}
+	f.exec(`UPDATE run_jobs SET server_state = jsonb_set(server_state, '{steps,0,nextAt}', to_jsonb(now())) WHERE run_id = $1`, run.ID)
+	f.reconcile(run.ID)
+	if n := f.sendHTTP(); n != 1 || hits.Load() != 2 {
+		t.Fatalf("%d queued at NextAt, %d sent in all", n, hits.Load())
+	}
+	f.reconcile(run.ID)
+	f.wantRun(run.ID, "completed", protocol.Succeeded)
+	if _, steps := f.serverJobOf(run.ID); steps[0].Attempt != 2 {
+		t.Fatalf("steps %+v", steps)
+	}
+}
+
 // Covers R19a, R27 and a Plan stored before the compiler refused url: each fails the step with
 // its reason, and no request leaves.
 func TestServerHTTPRequestRefused(t *testing.T) {

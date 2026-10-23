@@ -1,6 +1,6 @@
 # Agents
 
-> Status: pools, registration tokens, registration, the heartbeat, the job poll, the watchdog, capability detection and service install are implemented in milestone M5. Running jobs and the workspace are implemented in M8. Robots are implemented in M14b. Container jobs and externals are design specification (post-v1, M12).
+> Status: pools, registration tokens, registration, the heartbeat, the job poll, the watchdog, capability detection and service install are implemented in milestone M5. Running jobs and the workspace are implemented in M8. Robots are implemented in M14b. Container jobs and externals are not in v1 (post-v1).
 
 `ci-agent` is the pull agent that runs jobs on build machines and deployment targets. This document covers pools, environments, capabilities and demands, auto-registration, installation on Linux and Windows, and the heartbeat and long-poll loops. It also covers the workspace, cancellation, container jobs and troubleshooting.
 
@@ -365,7 +365,7 @@ The token stays readable in the instance's user-data for the life of the VM. Giv
 
 ### Windows service
 
-`ci-agent service install`, run as Administrator, creates or updates the SCM service `ci-agent`:
+`ci-agent service install`, run as Administrator, creates or updates the SCM service `ci-agent`. Elevated `configure` and the service mode were checked by hand only; the automated Windows runner is [TD-13](tech-debt.md#register).
 
 | Setting | Value |
 |---|---|
@@ -386,7 +386,7 @@ Restart-Service ci-agent
 Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='ci-agent'} -MaxEvents 50
 ```
 
-Keep the binary in `C:\Program Files\ci-agent`: only Administrators can write there, so no other user can replace what the service runs. The wrapper `deploy/install-agent.ps1` is not written yet. Until the agent downloads MinGit from the server at startup (not implemented yet), install Git for Windows 2.31 or later (2.35 for a sparse checkout). It also gives `BashScript@1` its bash, which the agent finds and reports as the `bash` capability. WSL bash is not used.
+Keep the binary in `C:\Program Files\ci-agent`: only Administrators can write there, so no other user can replace what the service runs. The wrapper `deploy/install-agent.ps1` is not written yet. v1 has no externals download ([TD-101](tech-debt.md#register)), so install Git for Windows 2.31 or later (2.35 for a sparse checkout) and put it on `PATH`. It also gives `BashScript@1` its bash, which the agent finds and reports as the `bash` capability. WSL bash is not used.
 
 The service accepts Stop and Shutdown. A Stop is a stop signal: while a job winds down, the service reports `StopPending` with a checkpoint every 10 s, so the service manager keeps waiting. Shutdown kills the running job at once and sends one `complete` attempt.
 
@@ -508,7 +508,7 @@ A network partition that cuts every agent off from every replica still marks the
 
 ## Running jobs
 
-The executor is implemented in milestone M8 ([ADR 0016](adr/0016-agent-executor-spool-and-job-reports.md)). It runs `checkout`, `CommandLine@1`, `BashScript@1`, `PowerShellScript@1` and `PythonRun@1`; any other task fails its step with `the task <name>@<version> is not available on this agent`.
+The executor is implemented in milestone M8 ([ADR 0016](adr/0016-agent-executor-spool-and-job-reports.md)). It runs `checkout` and the Tier 1 tasks built into the agent since M12 ([tasks/README.md](tasks/README.md)); any other task fails its step with `the task <name>@<version> is not available on this agent`.
 
 - **One job at a time.** An agent claims one dispatch, runs it, completes it, and only then polls again. The server allows one running dispatch per agent. A deployment target that is busy delays its batch.
 - **Steps.** For each step in order the agent evaluates `condition` (empty means `succeeded()`) with `Agent.JobStatus`, expands `$(var)` macros in the inputs and `env:`, builds the environment ([variables.md](variables.md#environment-variable-mapping)), and runs the task. It applies `timeoutInMinutes`, `retryCountOnTaskFailure` and `continueOnError`. A step past its timeout is stopped and fails with `the step timed out after N minutes`. A failed task step runs again up to `retryCountOnTaskFailure` times, at most 10; each attempt's log starts with `Attempt n of m`, and only the last attempt's variables and issues count. A step is never retried after its timeout, a cancel or a stop.
@@ -525,7 +525,7 @@ The executor is implemented in milestone M8 ([ADR 0016](adr/0016-agent-executor-
 
 ## Container jobs
 
-Container jobs (`container:`, `services:`, step `target:`) run on **Linux agents with Docker** in v1. On Windows agents they are a compile error until a later milestone (open item O6).
+Container jobs (`container:`, `services:`, step `target:`) are post-v1: v1 rejects them at compile time on every agent with "not supported yet". This section is the design for Linux agents with Docker; Windows container jobs come later (open item O6).
 
 Requirements:
 
@@ -545,7 +545,7 @@ What the agent does:
 
 ## Externals
 
-At startup the agent downloads any missing externals from the server:
+Not in v1 ([TD-101](tech-debt.md#register)). v1 has no externals route and no `CI_EXTERNALS_DIR`, and the agent downloads nothing at startup, so a Windows agent needs Git for Windows on `PATH` ([Windows install](#windows-install)). The design: at startup the agent downloads any missing externals from the server:
 
 | Name | Used for |
 |---|---|
@@ -553,7 +553,7 @@ At startup the agent downloads any missing externals from the server:
 | `node24-win-x64.zip` | `node` plugin handler on Windows (post-v1) |
 | `mingit-x64.zip` | git on Windows |
 
-Endpoint: `GET /api/agent/v1/externals/{name}`. The server serves them from `CI_EXTERNALS_DIR`, filled by `tools/fetch-externals.sh`. Agents therefore need no internet access. See [configuration.md](configuration.md).
+Endpoint (post-v1): `GET /api/agent/v1/externals/{name}`, served from `CI_EXTERNALS_DIR`. Agents would then need no internet access. See [configuration.md](configuration.md).
 
 ## Re-registration and secret rotation
 
@@ -599,7 +599,7 @@ If a secret may have leaked, first disable the agent (`PATCH /api/agents/{id}` w
 | `configure` fails with `409 conflict` | The environment already has a resource with this name, from an agent in another pool | Choose another `--name`, or remove the old resource |
 | `configure` refuses the URL | `http://` URL; TLS is required | Use `https://`. `--insecure-dev` is for development only |
 | `configure` says it cannot write the config folder | Not run as root or Administrator | Run it as root, or from an elevated PowerShell |
-| Agent registered, never runs jobs | Token holds new agents until enabled, or an admin disabled it | Enable the agent in **Pools & agents** or with `PATCH /api/agents/{id}` |
+| Agent registered, never runs jobs | Token holds new agents until enabled, or an admin disabled it | Enable the agent in **Pools and agents** or with `PATCH /api/agents/{id}` |
 | Agent registered, stays `offline` | The service was not started, so no heartbeat was sent | `systemctl enable --now ci-agent` / `Start-Service ci-agent` |
 | Agent online, jobs stay queued | Demands not met, wrong pool, or agent busy | Compare job demands with the agent's capabilities; add `--capability`, a user capability, or install the tool |
 | Agent shows `offline` | Service stopped, host down, or no outbound HTTPS | `systemctl status ci-agent` / `Get-Service ci-agent`; check the firewall and proxy to the server URL |
@@ -607,7 +607,7 @@ If a secret may have leaked, first disable the agent (`PATCH /api/agents/{id}` w
 | Many agents offline at once | Network partition between agents and the server, or a long outage | The watchdog waits one heartbeat timeout after its own gaps; a partition it cannot tell apart ([TD-40](tech-debt.md#register)) |
 | Deployment fails with `target offline: web-04` | An enabled target agent is not online | Bring it online, or take it out of the target set. See [deployment-strategies.md](deployment-strategies.md#2-target-selection) |
 | Dispatch failed with `AgentLost` | No heartbeat for 45 s during a job, or the agent was deleted or re-registered | [runbooks/agent-lost-during-deployment.md](runbooks/agent-lost-during-deployment.md) |
-| Step fails with `the task <name>@<version> is not available on this agent` | The agent runs only `checkout` and the four script tasks so far | Use a script step until the task arrives ([tasks/README.md](tasks/README.md)) |
+| Step fails with `the task <name>@<version> is not available on this agent` | The task is not in the Tier 1 catalogue the agent runs; tasks outside it are not in v1 | Use a script step ([tasks/README.md](tasks/README.md)) |
 | Checkout fails with `checkout needs git 2.31 or later` | Old git on the agent | Install a newer git; a sparse checkout needs 2.35 |
 | Dispatch failed with `the agent stopped before the job finished` | The agent was stopped or restarted during the job | Expected after a service stop; re-run the job |
 | Job warning `N log lines were not uploaded` | The server could not be reached before the report deadline | Check the agent's connection to the server; the step results are still recorded |
@@ -616,8 +616,7 @@ If a secret may have leaked, first disable the agent (`PATCH /api/agents/{id}` w
 | Checkout fails with `401` / `403` from the git proxy | Job token expired, or the SHA is not pinned in the run | Check the job timeout. Only SHAs pinned at compile time can be fetched |
 | `BashScript@1` never runs on a Windows agent | Missing `bash` capability: Git for Windows is not installed | Install Git for Windows and restart the agent, or put a `bash.exe` on `PATH`. WSL bash is not used |
 | `PythonRun@1` fails with `No interpreter found` | No `python` on `PATH` | Install `python-is-python3` on Debian and Ubuntu, or set `pythonInterpreter` |
-| Container job fails on a Windows agent | Not supported in v1 | Use a Linux agent with Docker |
-| Task bundle download returns `404` | Plugin not imported, or version missing | `ci-server task import <dir-or-zip>`. See [plugin-sdk.md](plugin-sdk.md) |
+| Compile fails with `'container' is not supported yet` | Container jobs are post-v1, on every agent | Use `ContainerImage@1`, `ComposeServices@1` or a script step |
 
 ## Open items
 
@@ -627,7 +626,6 @@ Milestone M5 settled the hold-until-enabled flag (`startDisabled`), the re-regis
 - **TBD:** demand operators beyond `-equals`.
 - **TBD:** joining several environments from the command line (the register API takes a list), and creating an environment at registration.
 - **TBD:** ARM64 agent builds and their downloads.
-- **TBD:** checksum verification of downloaded externals and agent binaries (M15).
-- **TBD:** the location of the externals folder (M15).
+- Settled in M15: v1 has no externals download; Windows agents need Git for Windows on `PATH`. The externals route and `CI_EXTERNALS_DIR` are post-v1 ([TD-101](tech-debt.md#register)). Checksums of downloaded agent binaries are part of [TD-16](tech-debt.md#register).
 - Settled in M8: the temp, tools and spool folders ([Workspace layout](#workspace-layout)); steps run as the agent's service account ([security.md](security.md#pipeline-code-on-the-agent)); the stop grace, the report deadline and the requeue cap.
-- Tracked in [tech-debt.md](tech-debt.md): TD-05 (Node runtime must track a supported LTS line), TD-16 (no agent self-update), TD-19 (one job per agent), TD-38 (claims read 100 candidates), TD-39 (a dispatch wakes every poll of its pool), TD-40 (a fleet-wide partition marks every agent offline), TD-54 (no submodules), TD-55 (a process that leaves its process group escapes the kill on Linux). TD-01 (watchdog grace) and TD-37 (placeholder runner) are resolved.
+- Tracked in [tech-debt.md](tech-debt.md): TD-05 (Node runtime must track a supported LTS line), TD-13 (no automated Windows end-to-end run, elevated `configure` and the service mode included), TD-16 (no agent self-update, no agent binary checksums), TD-19 (one job per agent), TD-38 (claims read 100 candidates), TD-39 (a dispatch wakes every poll of its pool), TD-40 (a fleet-wide partition marks every agent offline), TD-54 (no submodules), TD-55 (a process that leaves its process group escapes the kill on Linux). TD-01 (watchdog grace) and TD-37 (placeholder runner) are resolved.

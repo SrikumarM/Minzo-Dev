@@ -1,6 +1,6 @@
 # Agent protocol (v1)
 
-> Status: `register`, `heartbeat`, `jobs/next` and `complete` are implemented in milestone M5, with the job message envelope only. The git smart-HTTP proxy is implemented in M6. Since M7 the scheduler fills the job message and `complete` stores outputs. Since M11 the claim fills `secrets`, the server masks every text an agent sends before it stores it, and `secure-file` serves `SecureFileDownload@1`. M8 implements the executor: the agent runs the steps, checks out through the proxy, and sends `timeline`, `logs` and `variables`, which the server stores. M9 implements the artifact endpoints (`presign`, `commit`, `resolve`). Since M12 the claim fills `connections` with the registry and generic connections the steps name, the server adds a post-job step for each `PipelineCache@1` step (`postCache`), and the `cache` endpoints serve that task. The task bundle endpoint is design specification (plugin tasks, post-v1), and the externals endpoint is not implemented yet.
+> Status: implemented in v1. Every route below is served except the task bundle download, which waits for plugin tasks, and the externals download; both are post-v1 ([TD-101](../tech-debt.md#register)). Container jobs, and with them the job message's `container` and `services`, are post-v1 too.
 
 This document defines the HTTPS protocol between `ci-agent` and `ci-server`: registration, heartbeat, the long-poll job claim, the JobMessage, timeline and log upload, variables, completion, artifacts, task bundles, externals and the git proxy. The agent only makes outbound calls (ADR 0001).
 
@@ -22,8 +22,8 @@ Related: [../agents.md](../agents.md), [rest.md](rest.md), [../artifacts-and-red
 - [POST /dispatches/{id}/complete](#post-dispatchesidcomplete)
 - [Artifacts: presign and commit](#artifacts-presign-and-commit)
 - [Cache: restore, save and commit](#cache-restore-save-and-commit)
-- [GET /tasks/{id}/{version}.zip](#get-tasksidversionzip)
-- [GET /externals/{name}](#get-externalsname)
+- [GET /tasks/{id}/{version}.zip (post-v1)](#get-tasksidversionzip-post-v1)
+- [GET /externals/{name} (post-v1)](#get-externalsname-post-v1)
 - [Git smart-HTTP proxy](#git-smart-http-proxy)
 - [Cancel and timeout](#cancel-and-timeout)
 - [Errors, retries and back-off](#errors-retries-and-back-off)
@@ -51,8 +51,8 @@ POST /artifacts/resolve          {dispatchId, buildType, …ArtifactDownload@1 i
 POST /cache/restore              {dispatchId, key, restoreKeys?}  →  {url?, key?, size?, exact?}
 POST /cache/save                 {dispatchId, key, size}  →  {url?}
 POST /cache/commit               {dispatchId, key, size}  →  201 | 200
-GET  /tasks/{id}/{version}.zip
-GET  /externals/{name}           node24-linux-x64.tar.gz, node24-win-x64.zip, mingit-x64.zip
+GET  /tasks/{id}/{version}.zip                              (post-v1)
+GET  /externals/{name}                                      (post-v1)
 *    /git/{dispatchId}/{alias}.git/...   smart-HTTP (upload-pack only), job-token auth
 ```
 
@@ -65,7 +65,7 @@ GET  /externals/{name}           node24-linux-x64.tar.gz, node24-win-x64.zip, mi
 | `POST /dispatches/{id}/*` | `Bearer <agentSecret>` | yes |
 | `POST /artifacts/presign`, `POST /artifacts/commit`, `POST /artifacts/resolve` | `Bearer <agentSecret>` | yes |
 | `POST /cache/restore`, `POST /cache/save`, `POST /cache/commit` | `Bearer <agentSecret>` | yes |
-| `GET /tasks/…`, `GET /externals/…` | `Bearer <agentSecret>` | no |
+| `GET /tasks/…`, `GET /externals/…` (post-v1) | `Bearer <agentSecret>` | no |
 | `* /git/{dispatchId}/…` | `bearer <jobToken>` (git `http.extraheader`) | no |
 
 Three credentials, each a prefix followed by 43 base64url characters (32 random bytes). The server stores only their SHA-256.
@@ -358,9 +358,9 @@ There are exactly two step kinds:
 - `checkout`: fetch a pinned SHA through the git proxy. See [Git smart-HTTP proxy](#git-smart-http-proxy).
 - `task`: run a task with a handler.
 
-Since M8 the agent runs `checkout`, `CommandLine@1`, `BashScript@1`, `PowerShellScript@1` and `PythonRun@1` ([../tasks/README.md](../tasks/README.md)). Any other task fails its step with `the task <name>@<version> is not available on this agent`.
+The agent runs `checkout` and every Tier 1 task that runs on an agent ([../tasks/README.md](../tasks/README.md)). Any other task fails its step with `the task <name>@<version> is not available on this agent`.
 
-Every YAML shorthand (`script`, `bash`, `pwsh`, `powershell`, `publish`, `download`) has already been compiled to a task (ADR 0008). Step templates have been expanded. Server tasks (`ManualApproval@1`, `Wait@1`, and `HttpRequest@1` in `pool: server`) run on the server and never reach an agent. Only `Wait@1` runs there in M7 ([../yaml-reference.md](../yaml-reference.md#server-jobs)).
+Every YAML shorthand (`script`, `bash`, `pwsh`, `powershell`, `publish`, `download`) has already been compiled to a task (ADR 0008). Step templates have been expanded. Server tasks (`ManualApproval@1`, `Wait@1`, and `HttpRequest@1` in `pool: server`) run on the server and never reach an agent ([../yaml-reference.md](../yaml-reference.md#server-jobs)).
 
 ## POST /dispatches/{id}/timeline
 
@@ -459,7 +459,7 @@ Fetches a secure file for a `SecureFileDownload@1` step. It needs `Authorization
 
 Answer `200 OK`: `{"name": "release.keystore", "content": "<base64>"}`, with the file's name as uploaded and its bytes (at most 1 MiB).
 
-- `secureFile` is the file's name, in any letter case, or its id. A `SecureFileDownload` step of this dispatch's stored job message must name the same file in its `secureFile` input, so a runtime `$(variable)` in that input is refused ([TD-67](../tech-debt.md#register)).
+- `secureFile` is the file's name, in any letter case, or its id. A file with that name wins over a file with that id, so an id never hides a file named after it. A `SecureFileDownload` step of this dispatch's stored job message must have the same text, in any letter case, in its `secureFile` input, so a runtime `$(variable)` in that input is refused ([TD-67](../tech-debt.md#register)).
 - The file must belong to the project of the dispatch's run, and the run must not be from a fork.
 - Any file the job may not have, missing or deleted ones included, is `404 not_found` with `secure file '<secureFile>' is not available to this job`, so a job cannot probe for others. A file that does not open with the server's key is `422 unprocessable` naming it. A wrong job token is `401 job_token_invalid`.
 
@@ -576,19 +576,15 @@ Answers:
 
 An entry is deleted 7 days after its save, and its object soon after.
 
-## GET /tasks/{id}/{version}.zip
+## GET /tasks/{id}/{version}.zip (post-v1)
 
-Downloads a plugin task bundle. `{id}` is the task's UUID from `task.yaml`; `{version}` is the exact version pinned in the plan.
-
-```http
-GET /api/agent/v1/tasks/7f3c2a64-8c0e-4b8a-9d38-5b8f0d1c2e11/1.0.0.zip
-```
+Not served in v1: plugin tasks are post-v1. The design: it downloads a plugin task bundle. `{id}` is the task's UUID from `task.yaml`; `{version}` is the exact version pinned in the plan, for example `/api/agent/v1/tasks/7f3c2a64-8c0e-4b8a-9d38-5b8f0d1c2e11/1.0.0.zip`.
 
 The agent caches it at `_work/_tasks/<name>_<id>/<version>` and does not download it again. Native tasks are built into the agent and need no bundle. See [../plugin-sdk.md](../plugin-sdk.md).
 
-## GET /externals/{name}
+## GET /externals/{name} (post-v1)
 
-Downloads a runtime the agent needs: `mingit-x64.zip` in v1; `node24-linux-x64.tar.gz` and `node24-win-x64.zip` once plugin tasks exist (post-v1). The agent fetches missing ones at startup.
+Not served in v1, and the agent downloads no externals: a Windows agent needs Git for Windows on `PATH` ([../agents.md](../agents.md#windows-install)). The design: it downloads a runtime the agent needs, `mingit-x64.zip`, and `node24-linux-x64.tar.gz` and `node24-win-x64.zip` once plugin tasks exist, and the agent fetches missing ones at startup ([TD-101](../tech-debt.md#register)).
 
 ## Git smart-HTTP proxy
 
@@ -599,7 +595,7 @@ URL: `/api/agent/v1/git/{dispatchId}/{alias}.git/…`, as given in `repositories
 Rules:
 
 - **Job-token auth.** The job token goes in `Authorization: Bearer <jobToken>` through `http.extraheader`; the scheme matches in any case. The token must belong to a dispatch that is running, has the `{dispatchId}` of the path, and belongs to a run. The agent secret is not needed, and the user API's credentials are not accepted.
-- **upload-pack only, protocol v2 only.** Only `GET …/info/refs?service=git-upload-pack` and `POST …/git-upload-pack` are served, and both need the header `Git-Protocol: version=2`, which git sends when it speaks protocol v2 (`-c protocol.version=2`).
+- **upload-pack only, protocol v2 only.** Only `GET /git/{dispatchId}/{alias}.git/info/refs?service=git-upload-pack` and `POST /git/{dispatchId}/{alias}.git/git-upload-pack` are served, and both need the header `Git-Protocol: version=2`, which git sends when it speaks protocol v2 (`-c protocol.version=2`).
 - **No refs.** An `ls-refs` request is answered with an empty list (`0000`), so no branch or tag name leaves the server. Fetch the pinned SHA by name.
 - **Pinned SHAs only.** Every `want` must be the SHA pinned for the alias in the run (`repositories[].sha`), as 40 lowercase hex characters. The other arguments allowed are `have`, `shallow`, `deepen <n>` with `n` from 1 to 99,999,999, `done`, `thin-pack`, `ofs-delta`, `no-progress`, `wait-for-done` and `sideband-all`. `include-tag` is removed from the request, so no tag object is sent. Anything else is refused, including `filter`, `want-ref`, `deepen-relative`, `deepen-since`, `deepen-not` and every command other than `ls-refs` and `fetch`. The only capabilities allowed are `agent`, `session-id` and `object-format=sha1`.
 - **Body.** It may be gzip-encoded. It is read whole and may be at most 10 MiB after inflation.
@@ -682,5 +678,5 @@ Milestone M5 settled the heartbeat `status` values (`idle`, `busy`), a lost clai
 - Settled in M12: the shape of `connections` and its delivery at claim ([Connections](#connections)), the `ConnectionMissing` issue code, the `postCache` step field and the `cache` routes.
 - Settled in M7: the shape and size limit of `outputs` in `complete`, the issue codes `AgentDisabled`, `TargetRemoved` and `OutputsDropped`, the claim test for deployment targets, and the job message: a `hook` and a `name` on each step, no `job.cycle`, and checkout options passed as written.
 - **TBD:** protocol negotiation when a server and an agent differ in version (`/v2` alongside `/v1`). In v1 they ship together.
-- **TBD:** whether `/tasks` downloads also need `X-Job-Token`.
+- **TBD:** whether `/tasks` downloads also need `X-Job-Token` (post-v1, with plugin tasks).
 - Settled in M8: log line numbers start at 1; `variables` takes secret variables only; the limits and answers of `timeline`, `logs` and `variables` ([Job report answers](#job-report-answers)); the job message's `job.workspace` and `readOnlyVariables`; an agent that comes back learns that the server failed its dispatch from the heartbeat's `cancel` list and the `401` on its next report ([Cancel and timeout](#cancel-and-timeout)); fetch filters, tags and submodules are compile errors.
