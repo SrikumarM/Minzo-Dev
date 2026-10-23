@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Dashboard: what is failing, what waits for the user's review, what is deployed where, and
-// whether the agents can take work (docs/web-ui.md section 3). Five regions of one sheet divided
-// by rules, each polling, failing and emptying on its own. Props: see the route table in app.jsx.
+// whether the agents can take work (docs/web-ui.md section 3). Five regions, each polling, failing
+// and emptying on its own: recent runs beside the reviews and failing pipelines, then the deployed
+// grid and the agents. Props: see the route table in app.jsx.
 import { api } from '../lib/api.js';
 import { allPages, everyPage, expiry, firstErrorText, offlineTargets } from '../lib/dashboard.js';
 import { runTitle } from '../lib/pipelines.js';
@@ -14,9 +15,8 @@ import { Icon } from '../ui/Icon.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { Status } from '../ui/Status.jsx';
-import { Table } from '../ui/Table.jsx';
+import { ROW, RULE, Table } from '../ui/Table.jsx';
 import { Duration, Time } from '../ui/Time.jsx';
-import './delivery.css';
 
 const EVERY = 15000;
 
@@ -29,25 +29,29 @@ export default function Dashboard({ project, session }) {
   return (
     <>
       <PageHeader title="Dashboard" />
-      <div className="regions">
-        <div className="cols">
-          <Failing p={p} project={project} />
+      <div className="grid items-start gap-[34px] lg:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] lg:gap-11">
+        <Recent p={p} project={project} link={session.can('runs.queue', project) && pipelinesLink} />
+        <div className="min-w-0">
           {reviews && <Reviews />}
-        </div>
-        <Deployed p={p} link={pipelinesLink} project={project} />
-        <div className="cols">
-          <Agents project={project} global={session.can('pools.view')} />
-          <Recent p={p} project={project} link={session.can('runs.queue', project) && pipelinesLink} />
+          <Failing p={p} project={project} className={reviews ? 'mt-[34px]' : ''} />
         </div>
       </div>
+      <Deployed p={p} link={pipelinesLink} project={project} />
+      <Agents project={project} global={session.can('pools.view')} />
     </>
   );
 }
 
-function Failing({ p, project }) {
+// The stacked items of the reviews and failing pipelines, and the ruled rows of the other lists.
+const ITEM = 'border-b border-rule py-3.5';
+const TITLE = 'flex min-w-0 items-center gap-2 text-[14.5px] font-bold';
+const META = 'mt-0.5 text-sm text-ink-2';
+
+function Failing({ p, project, className }) {
   const poll = usePoll(async () => (await api(`/api/projects/${p}/pipelines?failing=true`)).items, EVERY, [project]);
   return (
     <Panel
+      className={className}
       title="Failing pipelines"
       count={poll.data?.length}
       poll={poll}
@@ -55,20 +59,20 @@ function Failing({ p, project }) {
       emptyText="Every pipeline passed its last run on its default branch."
     >
       {(d) => (
-        <ul className="rows">
+        <ul className={RULE}>
           {d.map((f) => (
-            <li key={f.id}>
-              <p className="row-title">
+            <li key={f.id} className={ITEM}>
+              <h3 className={TITLE}>
                 <Status status="completed" result="Failed" compact />
-                <a href={`/runs/${f.failedRun.id}`}>
+                <a className="no-underline hover:underline" href={`/runs/${f.failedRun.id}`}>
                   {f.name} {f.failedRun.buildNumber}
                 </a>
-              </p>
-              {f.firstError && <p className="detail">{firstErrorText(f.firstError)}</p>}
-              <p className="meta">
+              </h3>
+              <p className={META}>
                 {f.failureStreak === 1 ? 'Failed' : `${f.failureStreak} failed runs in a row, the first`} <Time iso={f.failingSince} />
                 {f.failedRun.requestedBy && `, requested by ${f.failedRun.requestedBy}`}
               </p>
+              {f.firstError && <p className="mt-2 font-mono text-xs break-words text-bad">{firstErrorText(f.firstError)}</p>}
             </li>
           ))}
         </ul>
@@ -84,22 +88,23 @@ function Reviews() {
   return (
     <Panel title="Waiting for your review" count={poll.data?.length} poll={poll} empty={(d) => d.length === 0} emptyText="No approval waits for your decision.">
       {(d) => (
-        <ul className="rows">
+        <ul className={RULE}>
           {d.map((a) => {
             const left = expiry(a.expiresAt);
             return (
-              <li key={a.id}>
-                <p className="row-title">
+              <li key={a.id} className={ITEM}>
+                {/* a paragraph, not an h3: the region's one heading is its h2 */}
+                <p className={TITLE}>
                   <Icon name="held" />
-                  <a href={`/runs/${a.runId}`}>
+                  <a className="no-underline hover:underline" href={`/runs/${a.runId}`}>
                     {a.pipeline} {a.buildNumber}
                   </a>
                 </p>
-                <p className="meta">
+                <p className={META}>
                   {a.environment ? `Environment ${a.environment}` : `Job ${a.job}`}, stage {a.stage}, project {a.project}
                   {a.requestedBy && `, requested by ${a.requestedBy}`} <Time iso={a.requestedAt} />
                 </p>
-                <p className={left.soon ? 'meta soon' : 'meta'}>{left.text}</p>
+                <p className={left.soon ? 'mt-0.5 text-sm font-semibold text-warn' : META}>{left.text}</p>
               </li>
             );
           })}
@@ -113,6 +118,7 @@ function Deployed({ p, project, link }) {
   const poll = usePoll(() => api(`/api/projects/${p}/deployments/current`), EVERY, [project]);
   return (
     <Panel
+      className="mt-[34px]"
       title="What's deployed where"
       poll={poll}
       empty={(d) => d.items.length === 0}
@@ -141,6 +147,7 @@ function Agents({ project, global }) {
   );
   return (
     <Panel
+      className="mt-[34px]"
       title="Agents"
       poll={poll}
       empty={(d) => d.pools.length === 0 && d.targets.length === 0}
@@ -164,11 +171,11 @@ function Agents({ project, global }) {
             </Table>
           )}
           {d.targets.length === 0 ? (
-            <p className="detail muted">No deployment target of this project is offline.</p>
+            <p className={`${d.pools.length ? '' : RULE} ${ROW} text-ink-2`}>No deployment target of this project is offline.</p>
           ) : (
-            <ul className="rows">
+            <ul className={d.pools.length ? undefined : RULE}>
               {d.targets.map((t) => (
-                <li key={t.agentId} className="row-title">
+                <li key={t.agentId} className={`flex items-center gap-2 font-semibold ${ROW}`}>
                   <Icon name="offline" />
                   <span>
                     Offline target {t.name} (
@@ -203,27 +210,31 @@ function Recent({ p, project, link }) {
   return (
     <Panel title="Recent runs" poll={poll} empty={(d) => d.length === 0} emptyText="No run has started in this project yet." emptyAction={link || null}>
       {(d) => (
-        <ul className="rows">
+        <ul className={RULE}>
           {d.map((r) => (
-            <li key={r.id}>
-              <p className="row-title">
-                <Status status={r.status} result={r.result} reason={r.waitingReason} />
-                <a href={`/runs/${r.id}`}>{runTitle(r)}</a>
-                <span>{r.pipeline}</span>
-              </p>
-              <p className="meta">
-                {shortBranch(r.sourceBranch)}, {r.reason}
-                {r.requestedBy && ` by ${r.requestedBy}`},{' '}
+            <li key={r.id} className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3.5 gap-y-0.5 sm:grid-cols-[176px_minmax(0,1fr)_auto] ${ROW}`}>
+              <Status status={r.status} result={r.result} reason={r.waitingReason} />
+              <span className="min-w-0 max-sm:col-span-2 max-sm:row-start-2">
+                <a className="block truncate font-semibold no-underline hover:underline" href={`/runs/${r.id}`}>
+                  {runTitle(r)}
+                </a>
+                <span className="block truncate text-[12.5px] text-ink-2">
+                  {r.pipeline}, {shortBranch(r.sourceBranch)}, {r.reason}
+                  {r.requestedBy && ` by ${r.requestedBy}`}
+                </span>
+              </span>
+              <span className="flex flex-col items-end text-right text-sm whitespace-nowrap text-ink-2 tabular-nums">
                 {r.startedAt ? (
                   <>
-                    started <Time iso={r.startedAt} />, ran <Duration start={r.startedAt} end={r.finishedAt} />
+                    <Time iso={r.startedAt} />
+                    <Duration start={r.startedAt} end={r.finishedAt} />
                   </>
                 ) : (
-                  <>
+                  <span>
                     queued <Time iso={r.createdAt} />
-                  </>
+                  </span>
                 )}
-              </p>
+              </span>
             </li>
           ))}
         </ul>

@@ -14,10 +14,20 @@ import { usePoll } from '../hooks.js';
 import { Chip } from '../ui/Chip.jsx';
 import { Empty } from '../ui/Empty.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
-import { Panel } from '../ui/Panel.jsx';
+import { H2, Panel } from '../ui/Panel.jsx';
 import { Table } from '../ui/Table.jsx';
 import { Toolbar } from '../ui/Toolbar.jsx';
-import './guide.css';
+
+// REGISTER lays out a task table of the Guide home and of Tasks: fixed columns, so the Guide's
+// category tables read as one table, and below 640px each task stacks: the name, then the middle
+// columns, then availability.
+export const REGISTER = [
+  '[&_table]:table-fixed [&_th:nth-child(1)]:w-[24%] [&_th:nth-child(2)]:w-[72px] [&_th:nth-child(4)]:w-[22%]',
+  '[&_td:first-child]:[overflow-wrap:anywhere] [&_td:first-child_a]:font-semibold [&_td:nth-child(2)]:text-ink-2',
+  'max-sm:[&_thead]:hidden max-sm:[&_tr]:grid max-sm:[&_tr]:grid-cols-[48px_minmax(0,1fr)] max-sm:[&_tr]:gap-x-3 max-sm:[&_tr]:gap-y-1',
+  'max-sm:[&_tr]:border-b max-sm:[&_tr]:border-rule max-sm:[&_tr]:py-3',
+  'max-sm:[&_td]:border-0 max-sm:[&_td]:px-0 max-sm:[&_td]:py-0 max-sm:[&_td:first-child]:col-span-full max-sm:[&_td:last-child]:col-start-2',
+].join(' ');
 
 const pagePath = (page, anchor) => '/guide/' + encodeURIComponent(page) + (anchor ? '#' + encodeURIComponent(anchor) : '');
 
@@ -38,25 +48,29 @@ function GuideHome() {
   return (
     <>
       <PageHeader title="Guide" description="Every task a pipeline step can call, and the references for writing a pipeline." />
-      <Panel poll={index} className="flush">
+      <Panel poll={index}>
         {(d) => {
           const shown = filterTasks(d.tasks, { text, tier, available });
           return (
             <>
-              <section className="guide-refs" aria-labelledby="guide-refs">
-                <h2 id="guide-refs">Writing pipelines</h2>
-                <ul>
+              <section className="mb-[34px]" aria-labelledby="guide-refs">
+                <h2 id="guide-refs" className={`${H2} mb-2.5`}>
+                  Writing pipelines
+                </h2>
+                <ul className="flex flex-wrap gap-x-6 gap-y-2 border-t-2 border-b border-ink border-b-rule px-1.5 py-3">
                   {d.references.map((r) => (
                     <li key={r.page}>
-                      <a href={pagePath(r.page)}>{r.title}</a>
+                      <a className="font-semibold" href={pagePath(r.page)}>
+                        {r.title}
+                      </a>
                     </li>
                   ))}
                 </ul>
               </section>
               <Toolbar searchLabel="Search tasks" search={text} onSearch={setText} count={`${shown.length} of ${d.tasks.length} tasks`}>
-                <label>
+                <label className="w-[200px] max-sm:w-full">
                   <span className="sr-only">Tier</span>
-                  <select className="guide-tier" value={tier} onChange={(e) => setTier(e.target.value)}>
+                  <select value={tier} onChange={(e) => setTier(e.target.value)}>
                     <option value="">All tiers</option>
                     {tiers(d.tasks).map((t) => (
                       <option key={t.tier} value={t.tier}>
@@ -65,7 +79,7 @@ function GuideHome() {
                     ))}
                   </select>
                 </label>
-                <label>
+                <label className="w-[180px] max-sm:w-full">
                   <span className="sr-only">Availability</span>
                   <select value={available} onChange={(e) => setAvailable(e.target.value)}>
                     <option value="">Any availability</option>
@@ -75,23 +89,25 @@ function GuideHome() {
                 </label>
               </Toolbar>
               {shown.length === 0 ? (
-                <Empty
-                  action={
-                    <button type="button" onClick={clear}>
-                      Clear search and filters
-                    </button>
-                  }
-                >
-                  No task matches this search and these filters.
-                </Empty>
+                <div className="border-t-2 border-ink">
+                  <Empty
+                    action={
+                      <button type="button" onClick={clear}>
+                        Clear search and filters
+                      </button>
+                    }
+                  >
+                    No task matches this search and these filters.
+                  </Empty>
+                </div>
               ) : (
-                byCategory(shown).map((g) => (
-                  <section key={g.category} className="guide-category" aria-labelledby={`guide-${g.category}`}>
-                    <h2 id={`guide-${g.category}`}>
+                byCategory(shown).map((g, i) => (
+                  <section key={g.category} className={i ? 'mt-[34px]' : undefined} aria-labelledby={`guide-${g.category}`}>
+                    <h2 id={`guide-${g.category}`} className={`${H2} mb-2.5`}>
                       {g.category}
-                      <span className="count">{g.tasks.length}</span>
+                      <span className="ml-2 text-base font-semibold text-ink-2 tabular-nums font-stretch-100%">{g.tasks.length}</span>
                     </h2>
-                    <div className="task-register">
+                    <div className={REGISTER}>
                       <Table label={`${g.category} tasks`} head={['Task', 'Tier', 'Purpose', 'Availability']}>
                         {g.tasks.map((t) => (
                           <tr key={t.name}>
@@ -100,7 +116,7 @@ function GuideHome() {
                             </td>
                             <td>{t.tier}</td>
                             <td>{t.purpose}</td>
-                            <td>{t.available ? <Chip lamp="succeeded">{status(t)}</Chip> : <span className="muted">{status(t)}</span>}</td>
+                            <td>{t.available ? <Chip lamp="succeeded">{status(t)}</Chip> : <span className="text-sm text-ink-2">{status(t)}</span>}</td>
                           </tr>
                         ))}
                       </Table>
@@ -141,19 +157,21 @@ function GuidePage({ page }) {
         title={doc.data?.title ?? 'Guide'}
         description={
           <>
-            <a href="/guide">Guide</a>
+            <a className="font-semibold" href="/guide">
+              Guide
+            </a>
             {task && `, ${task.category} task, tier ${task.tier}`}
           </>
         }
       />
       {task && (
-        <p className="guide-status">
+        <p data-testid="task-status" className="mb-5 [&>span]:whitespace-normal">
           <Chip lamp={task.available ? 'succeeded' : 'disabled'}>{status(task)}</Chip>
         </p>
       )}
-      <Panel poll={doc} className="flush">
+      <Panel poll={doc}>
         {(d) => (
-          <article className="guide-page">
+          <article className="max-w-[960px]">
             <Blocks blocks={d.blocks} />
           </article>
         )}
@@ -171,35 +189,47 @@ function Blocks({ blocks = [] }) {
   });
 }
 
+// Each block keeps its own space above it, except the first in its list or list item; prose keeps
+// a readable measure, and headings take the wide face of the screen's own headings.
+const FLOW = 'mt-3 first:mt-0';
+const MINOR = 'mt-6 first:mt-0 scroll-mt-16 text-[15px] font-bold font-stretch-[108%] focus:outline-none';
+const HEADING = {
+  h2: `mt-8 first:mt-0 scroll-mt-16 ${H2} focus:outline-none`,
+  h3: MINOR,
+  h4: MINOR,
+  h5: MINOR,
+  h6: MINOR,
+};
+
 function Block({ block: b, label }) {
   switch (b.type) {
     case 'heading': {
       // The page title is the screen's h1, so the page's own headings start at h2.
       const H = `h${Math.min(Math.max(b.level ?? 2, 2), 6)}`;
       return (
-        <H id={b.id} tabIndex={b.id ? -1 : undefined}>
+        <H id={b.id} tabIndex={b.id ? -1 : undefined} className={HEADING[H]}>
           <Inlines list={b.inlines} />
         </H>
       );
     }
     case 'paragraph':
       return (
-        <p>
+        <p className={`${FLOW} max-w-[72ch]`}>
           <Inlines list={b.inlines} />
         </p>
       );
     case 'quote':
       return (
-        <blockquote>
+        <blockquote className={`${FLOW} mx-0 max-w-[72ch] border-l-[3px] border-rule pl-2.5 text-ink-2`}>
           <Blocks blocks={b.blocks} />
         </blockquote>
       );
     case 'list': {
       const L = b.ordered ? 'ol' : 'ul';
       return (
-        <L>
+        <L className={`${FLOW} pl-5 ${b.ordered ? 'list-decimal' : 'list-disc'}`}>
           {(b.items ?? []).map((item, i) => (
-            <li key={i}>
+            <li key={i} className="max-w-[72ch] [&+&]:mt-1">
               <Blocks blocks={item} />
             </li>
           ))}
@@ -209,23 +239,25 @@ function Block({ block: b, label }) {
     case 'table': {
       const right = (i) => b.align?.[i] === 'right';
       return (
-        <Table label={label || 'Table'} head={(b.header ?? []).map((h, i) => ({ label: <Inlines list={h} />, num: right(i) }))}>
-          {(b.rows ?? []).map((r, i) => (
-            <tr key={i}>
-              {r.map((cell, j) => (
-                <td key={j} className={right(j) ? 'num' : undefined}>
-                  <Inlines list={cell} />
-                </td>
-              ))}
-            </tr>
-          ))}
-        </Table>
+        <div className={FLOW}>
+          <Table label={label || 'Table'} head={(b.header ?? []).map((h, i) => ({ label: <Inlines list={h} />, num: right(i) }))}>
+            {(b.rows ?? []).map((r, i) => (
+              <tr key={i}>
+                {r.map((cell, j) => (
+                  <td key={j} className={right(j) ? 'num' : '[overflow-wrap:break-word]'}>
+                    <Inlines list={cell} />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </Table>
+        </div>
       );
     }
     case 'code':
       return (
         // Focusable so a keyboard can scroll a wide example sideways.
-        <pre tabIndex={0}>
+        <pre tabIndex={0} className={`${FLOW} overflow-x-auto rounded-ctl bg-log px-3.5 py-3 leading-relaxed text-log-ink`}>
           <code>{b.text ?? ''}</code>
         </pre>
       );
@@ -243,7 +275,7 @@ function Inline({ node: n }) {
     case 'text':
       return n.text ?? '';
     case 'code':
-      return <code>{n.text ?? ''}</code>;
+      return <code className="rounded-chip bg-tint px-1 text-[13px]">{n.text ?? ''}</code>;
     case 'em':
       return (
         <em>

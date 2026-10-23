@@ -27,7 +27,7 @@ test('slow-log streams live, lets go on scroll, survives a reload and shows mark
   await expect(log.locator('img')).toHaveCount(0);
   await expect(line(8)).toBeVisible();
 
-  // The frame holds about 28 lines; once it scrolls, scrolling up lets go of the newest line.
+  // The frame holds about 22 lines; once it scrolls, scrolling up lets go of the newest line.
   await expect(line(35)).toBeAttached({ timeout: 30_000 });
   await log.evaluate((el) => el.scrollTo(0, 0));
   await expect(follow).toHaveAttribute('aria-pressed', 'false');

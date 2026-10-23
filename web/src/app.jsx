@@ -35,6 +35,8 @@ import Guide from './screens/Guide.jsx';
 import { everyPage } from './lib/dashboard.js';
 
 export const WORDMARK = 'pipelines';
+// BRAND sets the wordmark heavy and wide beside the mark, in the sidebar and on the sign-in page.
+export const BRAND = 'flex items-center gap-2.5 px-1.5 text-base font-extrabold tracking-[-0.01em] text-ink font-stretch-[118%]';
 
 // Route name to screen. Every screen receives these props:
 //   project  the project name from the path, or undefined on a global route
@@ -147,7 +149,7 @@ export default function App() {
 
   if (bootError) {
     return (
-      <main className="boot">
+      <main className="mx-auto max-w-[520px] px-4 py-16">
         <Diagnostics error={bootError} />
         <button type="button" onClick={load}>
           Retry
@@ -155,7 +157,7 @@ export default function App() {
       </main>
     );
   }
-  if (session === undefined || away) return <main className="boot muted">Loading</main>;
+  if (session === undefined || away) return <main className="px-4 py-16 text-center text-ink-2">Loading</main>;
   if (session === null) {
     return <Login onSignedIn={(user) => (user.mustChangePassword ? setSession({ me: user, roles: [], projects: [], catalogue: [] }) : load())} />;
   }
@@ -227,11 +229,14 @@ function Shell({ route, session, onSignedOut, children }) {
   const nav = sidebar(catalogue, me.effective, project);
   const link = (item) => (
     <li key={item.label}>
-      <a href={item.href} aria-current={item.routes.includes(route.name) ? 'page' : undefined}>
-        <Glyph name={item.icon} />
+      <a
+        href={item.href}
+        aria-current={item.routes.includes(route.name) ? 'page' : undefined}
+        className="flex min-h-8 items-center justify-between gap-2 rounded-ctl px-2.5 py-1 font-medium text-ink-2 no-underline hover:bg-panel/60 hover:text-ink aria-[current=page]:bg-ink aria-[current=page]:font-semibold aria-[current=page]:text-on-ink max-sm:min-h-11"
+      >
         {item.label}
         {item.label === 'Dashboard' && toDecide > 0 && (
-          <span className="nav-count">
+          <span className="rounded-chip bg-wait px-1.5 py-[3px] text-[11px] leading-none font-bold text-on-ink tabular-nums">
             <span aria-hidden="true">{toDecide}</span>
             <span className="sr-only">
               , {toDecide} {toDecide === 1 ? 'approval' : 'approvals'} waiting for your review
@@ -244,28 +249,28 @@ function Shell({ route, session, onSignedOut, children }) {
   const name = me.displayName || me.username;
 
   return (
-    <div className="shell">
-      <header className="topbar">
+    <div className="min-h-dvh shell:grid shell:grid-cols-[236px_minmax(0,1fr)]">
+      <header className="sticky top-0 z-30 flex h-12 items-center gap-2 border-b border-rule bg-fog px-2 shell:hidden">
         <button ref={menuRef} type="button" className="icon" aria-label="Menu" aria-expanded={navOpen} aria-controls="nav" onClick={() => setNavOpen(true)}>
           <Glyph name="menu" />
         </button>
         {/* not a link: Tab from Menu goes straight into the opened sidebar, which has the home link */}
-        <span className="brand">
+        <span className={BRAND}>
           <Glyph name="mark" />
           {WORDMARK}
         </span>
       </header>
-      {navOpen && <div className="scrim" onClick={closeNav} />}
+      {navOpen && <div className="fixed inset-0 z-40 bg-scrim shell:hidden" onClick={closeNav} />}
       <nav
         id="nav"
-        className={navOpen ? 'sidebar open' : 'sidebar'}
+        className={`flex-col gap-[18px] overflow-hidden bg-fog px-3.5 py-5 shell:sticky shell:top-0 shell:flex shell:h-dvh ${navOpen ? 'fixed inset-y-0 left-0 z-50 flex w-[min(300px,86vw)] shadow-float' : 'hidden'}`}
         aria-label="Main"
         onKeyDown={(e) => {
           if (e.key === 'Escape' && navOpen) closeNav();
         }}
       >
-        <div className="sidebar-head">
-          <a className="brand" href="/">
+        <div className="flex shrink-0 items-center justify-between gap-2">
+          <a className={`${BRAND} no-underline`} href="/">
             <Glyph name="mark" />
             {WORDMARK}
           </a>
@@ -275,24 +280,27 @@ function Shell({ route, session, onSignedOut, children }) {
             </button>
           )}
         </div>
-        {project != null && (
-          <div className="switcher">
-            <Select label="Project" hideLabel value={project} onChange={pick} options={[...new Set([project, ...projects])].map((p) => ({ value: p, label: p }))} />
+        <div className="flex min-h-0 flex-1 flex-col gap-[18px] overflow-y-auto">
+          {project != null && <Select label="Project" hideLabel value={project} onChange={pick} options={[...new Set([project, ...projects])].map((p) => ({ value: p, label: p }))} />}
+          <div className="flex flex-col gap-3.5">
+            {nav.groups.map((g) => (
+              <div key={g.label ?? 'top'}>
+                {g.label && (
+                  <h2 id={`nav-${g.label}`} className="mb-1 px-2.5 text-xs font-semibold text-ink-2">
+                    {g.label}
+                  </h2>
+                )}
+                <ul className="flex flex-col gap-0.5" aria-labelledby={g.label ? `nav-${g.label}` : undefined}>
+                  {g.items.map(link)}
+                </ul>
+              </div>
+            ))}
           </div>
-        )}
-        {nav.groups.map((g) => (
-          <div key={g.label ?? 'top'} className="nav-group">
-            {g.label && <h2 id={`nav-${g.label}`}>{g.label}</h2>}
-            <ul aria-labelledby={g.label ? `nav-${g.label}` : undefined}>{g.items.map(link)}</ul>
-          </div>
-        ))}
-        <div className="sidebar-foot">
-          <ul>{nav.bottom.map(link)}</ul>
-          <div className="user-row">
-            <span className="initial" aria-hidden="true">
-              {name.charAt(0).toUpperCase()}
-            </span>
-            <span className="user-name">{name}</span>
+        </div>
+        <div className="flex shrink-0 flex-col gap-3">
+          <ul className="flex flex-col gap-0.5">{nav.bottom.map(link)}</ul>
+          <div className="flex items-center justify-between gap-2 border-t border-rule px-2.5 pt-3 text-sm">
+            <span className="min-w-0 truncate font-semibold">{name}</span>
             <button type="button" className="text" onClick={signOut}>
               Sign out
             </button>
@@ -300,7 +308,7 @@ function Shell({ route, session, onSignedOut, children }) {
           <Diagnostics error={signOutError} />
         </div>
       </nav>
-      <main ref={mainRef} tabIndex={-1} inert={navOpen || undefined}>
+      <main ref={mainRef} tabIndex={-1} inert={navOpen || undefined} className="mx-auto w-full max-w-[1380px] min-w-0 px-4 pt-7 pb-16 sm:px-[clamp(16px,3.2vw,44px)]">
         {children}
       </main>
     </div>

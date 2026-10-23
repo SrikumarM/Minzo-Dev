@@ -12,6 +12,7 @@ import { useId, useRef, useState } from 'react';
 import { usePoll } from '../hooks.js';
 import { everyPage } from '../lib/dashboard.js';
 import { Glyph } from './Glyph.jsx';
+import { LABEL } from './Field.jsx';
 
 export function Select({ value, onChange, ...props }) {
   return <Combo {...props} picked={value ? [value] : []} onPick={onChange} />;
@@ -75,12 +76,12 @@ function Combo({ label, hideLabel = false, options, source, toOption, picked, on
   else if (!matches.length) state = all.length ? 'No match' : 'Nothing to choose from';
 
   return (
-    <div className={multi ? 'combo multi' : 'combo'}>
-      <label htmlFor={id} className={hideLabel ? 'sr-only' : 'field-label'}>
+    <div className="mb-3.5 flex min-w-0 flex-col gap-[5px]">
+      <label htmlFor={id} className={hideLabel ? 'sr-only' : LABEL}>
         {label}
       </label>
       <div
-        className="combo-box"
+        className="flex min-h-9 cursor-text flex-wrap items-center gap-1 rounded-ctl border border-edge bg-panel py-0.5 pr-2 pl-1 text-ink-2 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-live max-sm:min-h-11"
         onClick={() => {
           input.current.focus();
           setOpen(true);
@@ -88,9 +89,9 @@ function Combo({ label, hideLabel = false, options, source, toOption, picked, on
       >
         {multi &&
           picked.map((v) => (
-            <span key={v} className="token">
+            <span key={v} className="inline-flex items-center gap-0.5 rounded-chip bg-tint py-0.5 pl-2 text-sm font-semibold text-ink">
               {nameOf(v)}
-              <button type="button" className="icon" aria-label={`Remove ${nameOf(v)}`} onClick={() => onRemove(v)}>
+              <button type="button" className="icon h-6 min-h-6 w-6" aria-label={`Remove ${nameOf(v)}`} onClick={() => onRemove(v)}>
                 <Glyph name="close" />
               </button>
             </span>
@@ -104,6 +105,7 @@ function Combo({ label, hideLabel = false, options, source, toOption, picked, on
           aria-autocomplete="list"
           aria-activedescendant={open && current ? `${id}-${matches.indexOf(current)}` : undefined}
           autoComplete="off"
+          className="min-h-8 min-w-16 flex-1 border-0 bg-transparent px-1.5 py-1 text-ink outline-none max-sm:min-h-10"
           value={query ?? (multi ? '' : nameOf(picked[0] ?? ''))}
           onChange={(e) => {
             setQuery(e.target.value);
@@ -118,13 +120,14 @@ function Combo({ label, hideLabel = false, options, source, toOption, picked, on
         />
         <Glyph name="chevron" />
       </div>
-      <ul id={`${id}-list`} role="listbox" aria-label={label} className="listbox" hidden={!open}>
+      <ul id={`${id}-list`} role="listbox" aria-label={label} className="mt-1 max-h-64 overflow-y-auto rounded-ctl border border-rule bg-panel p-1 shadow-float" hidden={!open}>
         {matches.map((o, i) => (
           <li
             key={o.value}
             id={`${id}-${i}`}
             role="option"
             aria-selected={o === current}
+            className="flex cursor-pointer items-center justify-between gap-2 rounded-chip px-2.5 py-1.5 aria-selected:bg-tint"
             onMouseDown={(e) => e.preventDefault()} // keep focus in the field
             onClick={() => pick(o)}
           >
@@ -132,7 +135,7 @@ function Combo({ label, hideLabel = false, options, source, toOption, picked, on
             {!multi && picked[0] === o.value && <Glyph name="check" />}
           </li>
         ))}
-        {state && <li className="listbox-state">{state}</li>}
+        {state && <li className="px-2.5 py-1.5 text-ink-2">{state}</li>}
       </ul>
     </div>
   );

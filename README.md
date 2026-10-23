@@ -167,7 +167,8 @@ internal/server/      api, auditchain, auth, checks, cli, compiler, config, cron
 internal/agent/       config, registration, heartbeat, poll, capabilities, service,
                       executor (workspace, tasks, logging commands, git)
 migrations/           SQL migrations (0001_init.sql ...)
-web/                  React SPA (JavaScript and JSX, built with esbuild), embedded in ci-server
+web/                  React SPA (JavaScript and JSX, built with Vite, styled with Tailwind CSS),
+                      embedded in ci-server
 deploy/               docker-compose.yml, server.Dockerfile, cloud-init.yaml, user-data.ps1,
                       ci-agent.service
 examples/             example pipelines, templates, scripts and a plugin (post-v1)

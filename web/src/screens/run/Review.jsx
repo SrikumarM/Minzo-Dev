@@ -40,9 +40,9 @@ export function Review({ project, approvals, onClose, onDecided }) {
   };
   return (
     <SideSheet title="Waiting for review" onClose={onClose} error={refused}>
-      {pending.length === 0 && <p className="muted">No approval of this run waits for a decision.</p>}
+      {pending.length === 0 && <p className="text-ink-2">No approval of this run waits for a decision.</p>}
       {[...groups].map(([name, list]) => (
-        <section key={name} className="review-group" aria-label={`Approvals for ${name}`}>
+        <section key={name} className="mb-6 border-t-2 border-ink" aria-label={`Approvals for ${name}`}>
           {list.map((a) => (
             <Pending
               key={a.id}
@@ -56,9 +56,11 @@ export function Review({ project, approvals, onClose, onDecided }) {
         </section>
       ))}
       {decided.length > 0 && (
-        <section className="review-group" aria-labelledby="decided-approvals">
-          <h3 id="decided-approvals">Decided</h3>
-          <ul className="rows" aria-label="Decided approvals">
+        <section aria-labelledby="decided-approvals">
+          <h3 id="decided-approvals" className="mb-2 text-[14.5px] font-bold">
+            Decided
+          </h3>
+          <ul className="border-t-2 border-ink" aria-label="Decided approvals">
             {decided.map((a) => (
               <Decided key={a.id} a={a} />
             ))}
@@ -86,22 +88,24 @@ function Pending({ a, target, onStart, onRefused, onDecided }) {
     onDecided();
   };
   return (
-    <article className="review-item" aria-label={`Approval for ${where(a)}`}>
-      <p className="row-title">
+    <article className="border-b border-rule py-3.5" aria-label={`Approval for ${where(a)}`}>
+      <h3 className="flex flex-wrap items-center gap-x-2 text-[14.5px] font-bold">
         <Icon name="held" />
-        <strong>Approval</strong>
-        <span>{target}</span>
-      </p>
-      <p className="meta">
+        Approval
+        <span className="font-semibold">{target}</span>
+      </h3>
+      <p className="mt-0.5 text-sm text-ink-2">
         Waiting for approval, {a.approvals} of {a.minApprovals}, stage {a.stage}, expires <Time iso={a.expiresAt} />
       </p>
-      {a.instructions && <p className="instructions">{a.instructions}</p>}
+      {a.instructions && <p className="mt-2 border-l-[3px] border-rule pl-2.5 text-sm text-ink-2 whitespace-pre-wrap">{a.instructions}</p>}
       {a.canApprove ? (
         <>
-          <Field label="Comment" hint="Optional to approve, needed to reject. The audit log keeps it.">
-            <textarea rows={3} value={comment} onChange={(e) => setComment(e.target.value)} />
-          </Field>
-          <div className="decide">
+          <div className="mt-2.5">
+            <Field label="Comment" hint="Optional to approve, needed to reject. The audit log keeps it.">
+              <textarea rows={3} value={comment} onChange={(e) => setComment(e.target.value)} />
+            </Field>
+          </div>
+          <div className="mt-2.5 flex flex-wrap items-center gap-2">
             <button type="button" className="danger" onClick={() => decide('reject')} disabled={busy}>
               Reject
             </button>
@@ -111,7 +115,7 @@ function Pending({ a, target, onStart, onRefused, onDecided }) {
           </div>
         </>
       ) : (
-        <p className="meta">{approvalReason(a.cannotApproveReason)}</p>
+        <p className="mt-2 text-sm text-ink-2">{approvalReason(a.cannotApproveReason)}</p>
       )}
     </article>
   );
@@ -120,15 +124,15 @@ function Pending({ a, target, onStart, onRefused, onDecided }) {
 function Decided({ a }) {
   const { label, lamp } = approvalStatus(a.status);
   return (
-    <li>
-      <p className="row-title">
+    <li className="border-b border-rule py-3.5">
+      <p className="flex items-center gap-2 font-semibold">
         <Icon name={lamp} />
         <span>
           {label}, {where(a)}
         </span>
       </p>
       {(a.decisions ?? []).map((d, i) => (
-        <p key={i} className="meta">
+        <p key={i} className="mt-0.5 text-sm text-ink-2">
           {d.decision === 'approve' ? 'Approved' : 'Rejected'} by {d.user} <Time iso={d.at} />
           {d.comment && `: “${d.comment}”`}
         </p>

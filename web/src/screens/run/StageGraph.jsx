@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// StageGraph: the track (docs/web-ui.md section 19, plan R71, R72, R86). Stages are cards in
-// dependsOn columns, joined by a drawn line from each dependency: solid into a stage that was
-// reached, dashed into one that was not. A card shows the stage's status, its job progress,
-// duration, artifact count and approvals, and expands to list its jobs; it has no rerun control
-// (R72). Below 640px the columns stack and the line runs top to bottom, so the page never scrolls
-// sideways (R8).
+// StageGraph: the track (docs/web-ui.md section 19, plan R71, R72, R86), the run page's one bold
+// mark. Stages sit in dependsOn columns; each stop is the stage's lamp, and a 4px rail runs from
+// each dependency's lamp to the stage's: live into a running stage, bad into a failed one, ok into
+// any other stage that was reached, dashed rule into one that was not (stages after a failed one
+// are not reached, so the rail ends at it). A stop shows the stage's name, its status, job
+// progress, duration, artifact count and approvals, and expands to list its jobs; it has no rerun
+// control (R72). Below 640px the columns stack and the rail runs top to bottom beside the stops,
+// so the page never scrolls sideways (R8).
 // Props: plan (the run's plan), timeline, approvals (every approval of this run), artifacts (the
 // run's), onJob({dispatchId, seq}): opens a job's log.
 import { useId, useLayoutEffect, useRef, useState } from 'react';
@@ -18,6 +20,15 @@ import { Icon } from '../../ui/Icon.jsx';
 import { Duration } from '../../ui/Time.jsx';
 
 const key = (name) => name.toLowerCase();
+const GAP = 4; // px of paper between a lamp and the rail
+
+// leg is the look of the rail into a stage (plan U8).
+function leg(s) {
+  if (track(s).into !== 'ran') return { tone: 'stroke-rule', dashed: true };
+  if (s.status === 'running') return { tone: 'stroke-live' };
+  if (s.status === 'completed' && s.result === 'Failed') return { tone: 'stroke-bad' };
+  return { tone: 'stroke-ok' };
+}
 
 export function StageGraph({ plan, timeline, approvals, artifacts, onJob }) {
   const box = useRef(null);
@@ -27,8 +38,8 @@ export function StageGraph({ plan, timeline, approvals, artifacts, onJob }) {
   const cols = stageColumns(plan.stages);
   const shape = JSON.stringify(timeline.stages.map((s) => [s.name, s.status, s.result, s.waitingReason, s.jobs.length]));
 
-  // Draw each dependsOn edge between the cards as they are laid out, in the track's own
-  // coordinates, at the height of the cards' lamps; a card that expands redraws them.
+  // Draw each dependsOn edge from lamp to lamp as the stops are laid out, in the track's own
+  // coordinates; a stop that expands redraws them.
   useLayoutEffect(() => {
     const el = box.current;
     const draw = () => {
@@ -40,46 +51,54 @@ export function StageGraph({ plan, timeline, approvals, artifacts, onJob }) {
         for (const dep of p.dependsOn ?? []) {
           const from = at(dep);
           if (!from || !to) continue;
-          const a = from.getBoundingClientRect();
-          const b = to.getBoundingClientRect();
-          const la = from.querySelector('.lamp').getBoundingClientRect();
-          const lb = to.querySelector('.lamp').getBoundingClientRect();
-          const dashed = track(stageOf(p)).into !== 'ran';
+          const la = from.querySelector('[data-lamp]').getBoundingClientRect();
+          const lb = to.querySelector('[data-lamp]').getBoundingClientRect();
           let d;
-          if (Math.abs(a.left - b.left) < 4) {
+          if (Math.abs(la.left - lb.left) < 4) {
+            // stacked: down the gutter under the lamps
             const x = la.left + la.width / 2 - o.left;
-            d = `M${x} ${a.bottom - o.top}V${b.top - o.top}`;
+            d = `M${x} ${la.bottom + GAP - o.top}V${lb.top - GAP - o.top}`;
           } else {
             const y1 = la.top + la.height / 2 - o.top;
             const y2 = lb.top + lb.height / 2 - o.top;
-            const x2 = b.left - o.left;
-            const mid = x2 - 24;
-            d = `M${a.right - o.left} ${y1}H${mid}V${y2}H${x2}`;
+            const x2 = lb.left - GAP - o.left;
+            d = `M${la.right + GAP - o.left} ${y1}H${x2 - 16}V${y2}H${x2}`;
           }
-          out.push({ id: `${dep}>${p.name}`, d, dashed });
+          out.push({ id: `${dep}>${p.name}`, d, ...leg(stageOf(p)) });
         }
       }
-      setLines(out);
+      const same = (prev) =>
+        prev.length === out.length && prev.every((l, i) => l.id === out[i].id && l.d === out[i].d && l.tone === out[i].tone && l.dashed === out[i].dashed);
+      setLines((prev) => (same(prev) ? prev : out));
     };
     draw();
     const watch = new ResizeObserver(draw);
     watch.observe(el);
-    el.querySelectorAll('.station').forEach((s) => watch.observe(s));
+    el.querySelectorAll('[data-stage]').forEach((s) => watch.observe(s));
     return () => watch.disconnect();
   }, [shape]);
 
   return (
-    <div className="track-frame">
-      <div className="track-inner" ref={box}>
-        <svg className="track-lines" aria-hidden="true" focusable="false">
+    <div className="overflow-x-auto pt-1 pb-1.5">
+      <div className="relative w-max min-w-full max-sm:w-auto" ref={box}>
+        <svg className="pointer-events-none absolute inset-0 size-full overflow-visible" aria-hidden="true" focusable="false">
           {lines.map((l) => (
-            <path key={l.id} d={l.d} className={l.dashed ? 'dashed' : undefined} />
+            <path
+              key={l.id}
+              d={l.d}
+              className={l.tone}
+              fill="none"
+              strokeWidth="4"
+              strokeLinecap={l.dashed ? 'butt' : 'round'}
+              strokeLinejoin="round"
+              strokeDasharray={l.dashed ? '6 6' : undefined}
+            />
           ))}
         </svg>
-        <ol className="track" aria-label="Stages">
+        <ol className="relative flex gap-6 max-sm:flex-col" aria-label="Stages">
           {cols.map((col, i) => (
-            <li key={i} className="track-col">
-              <ol>
+            <li key={i} className="w-[210px] shrink-0 grow max-sm:w-auto">
+              <ol className="grid gap-6">
                 {col.map((p) => (
                   <Station
                     key={p.name}
@@ -118,44 +137,53 @@ function Station({ p, s, approvals, artifacts, onJob }) {
   const jobs = s.jobs.length ? s.jobs : p.jobs.map((j) => ({ name: j.name, status: 'pending', dispatches: [] }));
   const skipReason = s.result === 'Skipped' && s.jobs.flatMap((j) => j.issues ?? [])[0]?.message;
   return (
-    <li className="station" data-stage={key(p.name)}>
-      <div className="station-head">
-        <Icon name={lamp} />
-        <h3 className="station-name">{named(p.name)}</h3>
-      </div>
-      <div className="station-body">
-        {p.dependsOn?.length > 0 && <p className="sr-only">After {p.dependsOn.join(', ')}</p>}
-        {checks ? (
-          <p className="station-wait">
-            <Chip lamp="held">Waiting</Chip>
-            {checks}
-          </p>
-        ) : (
-          <p>{label}</p>
-        )}
-        {progress !== label && <p>{progress}</p>}
-        {s.startedAt && <p className="muted">{elapsed(s.startedAt, s.finishedAt)}</p>}
-        {artifacts > 0 && <p className="muted">{artifacts === 1 ? '1 artifact' : `${artifacts} artifacts`}</p>}
-        {decided && <p className="muted">{decided}</p>}
-        {skipReason && <p className="muted">{skipReason}</p>}
-        <button type="button" className="text station-toggle" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
-          <Glyph name="chevron" />
+    <li className="flex gap-x-3 gap-y-2.5 sm:flex-col" data-stage={key(p.name)}>
+      {/* the stop: its paper disc hides a rail that passes behind it */}
+      <span className="flex size-[26px] shrink-0 rounded-full bg-paper">
+        <Icon name={lamp} size={26} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <h3 className="text-base font-bold font-stretch-[108%] [overflow-wrap:anywhere]">{named(p.name)}</h3>
+        <div className="mt-0.5 grid gap-0.5 text-[12.5px] text-ink-2">
+          {p.dependsOn?.length > 0 && <p className="sr-only">After {p.dependsOn.join(', ')}</p>}
+          {checks ? (
+            <p className="flex flex-wrap items-center gap-1.5">
+              <Chip lamp="held">Waiting</Chip>
+              {checks}
+            </p>
+          ) : (
+            <p>{label}</p>
+          )}
+          {progress !== label && <p>{progress}</p>}
+          {s.startedAt && <p className="tabular-nums">{elapsed(s.startedAt, s.finishedAt)}</p>}
+          {artifacts > 0 && <p>{artifacts === 1 ? '1 artifact' : `${artifacts} artifacts`}</p>}
+          {decided && <p>{decided}</p>}
+          {skipReason && <p>{skipReason}</p>}
+        </div>
+        <button
+          type="button"
+          className="text mt-1.5 gap-1 text-[12.5px] aria-expanded:[&>svg]:rotate-180"
+          aria-expanded={open}
+          aria-controls={id}
+          onClick={() => setOpen(!open)}
+        >
+          <Glyph name="chevron" size={14} />
           Jobs<span className="sr-only"> of {named(p.name)}</span>
         </button>
-        <ul id={id} className="station-jobs" aria-label={`Jobs of ${named(p.name)}`} hidden={!open}>
+        <ul id={id} className="mt-1.5 grid gap-1 text-[12.5px]" aria-label={`Jobs of ${named(p.name)}`} hidden={!open}>
           {jobs.map((j, i) => {
             const log = j.id && firstLog(j);
             return (
-              <li key={j.id ?? i}>
-                <Icon name={statusOf(j).lamp} />
+              <li key={j.id ?? i} className="flex flex-wrap items-center gap-x-1.5">
+                <Icon name={statusOf(j).lamp} size={14} />
                 {log ? (
-                  <button type="button" className="text" onClick={() => onJob(log)}>
+                  <button type="button" className="text text-left text-[12.5px] whitespace-normal" onClick={() => onJob(log)}>
                     {jobName(j)}
                   </button>
                 ) : (
-                  <span>{jobName(j)}</span>
+                  <span className="font-semibold">{jobName(j)}</span>
                 )}
-                <span className="muted">
+                <span className="text-ink-2">
                   {statusOf(j).label}
                   {j.startedAt && (
                     <>

@@ -11,7 +11,7 @@ import { fieldFor, initialValues, queueBody } from '../lib/queue.js';
 import { navigate, useAction } from '../hooks.js';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { SideSheet } from '../ui/Dialog.jsx';
-import { Field } from '../ui/Field.jsx';
+import { Field, LABEL } from '../ui/Field.jsx';
 
 export function QueueDialog({ project, pipeline, from, onClose }) {
   const base = `/api/projects/${encodeURIComponent(project)}/pipelines/${pipeline.id}`;
@@ -66,21 +66,21 @@ export function QueueDialog({ project, pipeline, from, onClose }) {
         />
       </Field>
 
-      <h3>Parameters</h3>
+      <h3 className="mt-1 mb-2 text-[14.5px] font-bold">Parameters</h3>
       <Diagnostics error={load.error} />
-      {load.busy && <p className="muted queue-note">Loading parameters</p>}
-      {params?.list.length === 0 && <p className="muted queue-note">This branch declares no parameters.</p>}
+      {load.busy && <p className="text-ink-2">Loading parameters</p>}
+      {params?.list.length === 0 && <p className="text-ink-2">This branch declares no parameters.</p>}
       {params?.list.map((p) => (
         <Param key={`${params.branch}/${p.name}`} p={p} value={values[p.name]} onChange={(v) => set(p.name, v)} />
       ))}
 
-      <fieldset className="fieldset">
-        <legend>Variables</legend>
-        <p className="hint queue-note">A variable with the same name in the YAML wins over this value.</p>
+      <fieldset className="mb-3.5 min-w-0">
+        <legend className={`${LABEL} mb-2`}>Variables</legend>
+        <p className="mb-3 text-sm text-ink-2">A variable with the same name in the YAML wins over this value.</p>
         {rows.map((r, i) => {
           const label = r.name || `variable ${i + 1}`;
           return (
-            <div key={i} className="var-row">
+            <div key={i} className="mb-2 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2">
               <input aria-label="Variable name" value={r.name} onChange={(e) => editRow(i, { name: e.target.value })} />
               <input aria-label={`Value of ${label}`} value={r.value} onChange={(e) => editRow(i, { value: e.target.value })} />
               <button type="button" className="text" aria-label={`Remove ${label}`} onClick={() => setRows(rows.filter((_, j) => j !== i))}>
@@ -105,19 +105,19 @@ function Param({ p, value, onChange }) {
   const hint = [p.required && 'Required.', field === 'yaml' && 'YAML or JSON. The server checks it.'].filter(Boolean).join(' ') || undefined;
   if (field === 'checkbox') {
     return (
-      <label className="check">
-        <input type="checkbox" checked={value} onChange={(e) => onChange(e.target.checked)} />
+      <label className="mb-3.5 flex items-center gap-2">
+        <input className="size-4" type="checkbox" checked={value} onChange={(e) => onChange(e.target.checked)} />
         {label}
       </label>
     );
   }
   if (field === 'list') {
     return (
-      <fieldset className="fieldset">
-        <legend>{label}</legend>
-        {hint && <p className="hint queue-note">{hint}</p>}
+      <fieldset className="mb-3.5 min-w-0">
+        <legend className={`${LABEL} mb-2`}>{label}</legend>
+        {hint && <p className="mb-3 text-sm text-ink-2">{hint}</p>}
         {value.map((v, i) => (
-          <div key={i} className="var-row">
+          <div key={i} className="mb-2 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
             <input aria-label={`${label} value ${i + 1}`} value={v} onChange={(e) => onChange(value.map((x, j) => (j === i ? e.target.value : x)))} />
             <button type="button" className="text" aria-label={`Remove ${label} value ${i + 1}`} onClick={() => onChange(value.filter((_, j) => j !== i))}>
               Remove

@@ -27,11 +27,11 @@ export function CopyButton({ text, label, primary = false }) {
     setCopied(true);
   };
   return (
-    <span className="copy">
+    <span className="inline-flex items-center gap-2">
       <button type="button" className={primary ? 'primary' : undefined} aria-label={label} onClick={copy}>
         Copy
       </button>
-      <span role="status">{copied ? 'Copied' : ''}</span>
+      <span role="status" className="text-sm text-ink-2">{copied ? 'Copied' : ''}</span>
     </span>
   );
 }
@@ -43,7 +43,7 @@ export function ShownOnce({ title, message, label, value, onClose }) {
       <Field label={label}>
         <input readOnly value={value} onFocus={(e) => e.target.select()} />
       </Field>
-      <p className="copy-row">
+      <p>
         <CopyButton text={value} primary />
       </p>
     </Dialog>

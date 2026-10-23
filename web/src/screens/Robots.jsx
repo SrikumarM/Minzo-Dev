@@ -3,7 +3,7 @@
 // Robots (plan R33-R39, F2): registration values for autoscaled fleets that never expire and never
 // create pools. A new or rotated value lives only in the shown-once dialog's state. A robot's
 // detail lists the agents it registered (GET /api/agents?registeredBy=<id>).
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { api } from '../lib/api.js';
 import { useAction, usePoll } from '../hooks.js';
 import { Chip } from '../ui/Chip.jsx';
@@ -20,12 +20,12 @@ import { Time } from '../ui/Time.jsx';
 import { Toolbar } from '../ui/Toolbar.jsx';
 import { useToast } from '../ui/Toast.jsx';
 import { everyPage } from '../lib/dashboard.js';
-import { TargetFields, blankTargets, counted, listed, matches, noPool, targetBody, usesText } from './Tokens.jsx';
-import './agents.css';
+import { TargetFields, blankTargets, counted, listed, matches, noMatch, noPool, targetBody, usesText } from './Tokens.jsx';
 
 // WARNING is the R39 warning, on the screen and in the create sheet.
 const WARNING =
   "A robot token never expires: anyone holding it can register agents into its pools until it is revoked or rotated. Keep it in the autoscaler's secret store, not in a VM image.";
+const WARN_BOX = 'mb-4 max-w-[72ch] rounded-ctl bg-warn-tint px-3.5 py-[11px] text-warn';
 
 export default function Robots({ session }) {
   const list = usePoll(() => everyPage('/api/robots'), 15000);
@@ -52,43 +52,41 @@ export default function Robots({ session }) {
   return (
     <>
       <PageHeader title="Robots" description="Registration values for autoscaled fleets. A robot never expires and never creates pools." actions={create} />
-      <p className="warn robot-warning">{WARNING}</p>
+      <p className={WARN_BOX}>{WARNING}</p>
       <Toolbar searchLabel="Search robots" search={search} onSearch={setSearch} count={list.data && counted(rows.length, 'robot')} />
-      <div className="agents-lists">
-        <Panel poll={list} empty={(d) => d.items.length === 0} emptyText="No robots. Create one for an autoscaler that registers its VMs." emptyAction={create}>
-          {() =>
-            rows.length === 0 ? (
-              <p className="panel-state muted">No robot matches this search.</p>
-            ) : (
-              <Table
-                label="Robots"
-                head={['Name', 'State', 'Allowed pools', 'Allowed environments', { label: 'Uses', num: true }, 'Last used', 'Expires', ...(rotate || revoke ? [''] : [])]}
-              >
-                {rows.map((r) => (
-                  <tr key={r.id}>
-                    <td>
-                      <button type="button" className="text" onClick={() => setOpen(r.id)}>
-                        {r.name}
-                      </button>
-                    </td>
-                    <td>{r.revokedAt ? <Chip lamp="canceled">Revoked</Chip> : <Chip lamp="idle">Active</Chip>}</td>
-                    <td>{listed(r.allowedPools)}</td>
-                    <td>{listed(r.allowedEnvironments)}</td>
-                    <td className="num">{usesText(r)}</td>
-                    <td>
-                      <Time iso={r.lastUsedAt} />
-                    </td>
-                    <td>Never expires</td>
-                    {(rotate || revoke) && (
-                      <td className="actions-cell">{!r.revokedAt && <OverflowMenu label={`More actions for ${r.name}`} items={more(r)} />}</td>
-                    )}
-                  </tr>
-                ))}
-              </Table>
-            )
-          }
-        </Panel>
-      </div>
+      <Panel poll={list} empty={(d) => d.items.length === 0} emptyText="No robots. Create one for an autoscaler that registers its VMs." emptyAction={create}>
+        {() =>
+          rows.length === 0 ? (
+            noMatch('No robot matches this search.')
+          ) : (
+            <Table
+              label="Robots"
+              head={['Name', 'State', 'Allowed pools', 'Allowed environments', { label: 'Uses', num: true }, 'Last used', 'Expires', ...(rotate || revoke ? [''] : [])]}
+            >
+              {rows.map((r) => (
+                <tr key={r.id}>
+                  <td>
+                    <button type="button" className="text no-underline hover:underline" onClick={() => setOpen(r.id)}>
+                      {r.name}
+                    </button>
+                  </td>
+                  <td>{r.revokedAt ? <Chip lamp="canceled">Revoked</Chip> : <Chip lamp="idle">Active</Chip>}</td>
+                  <td>{listed(r.allowedPools)}</td>
+                  <td>{listed(r.allowedEnvironments)}</td>
+                  <td className="num">{usesText(r)}</td>
+                  <td className="text-sm whitespace-nowrap text-ink-2">
+                    <Time iso={r.lastUsedAt} />
+                  </td>
+                  <td className="text-sm whitespace-nowrap text-ink-2">Never expires</td>
+                  {(rotate || revoke) && (
+                    <td className="w-px text-right">{!r.revokedAt && <OverflowMenu label={`More actions for ${r.name}`} items={more(r)} />}</td>
+                  )}
+                </tr>
+              ))}
+            </Table>
+          )
+        }
+      </Panel>
       {creating && (
         <CreateRobot
           onClose={() => {
@@ -146,7 +144,7 @@ function CreateRobot({ onClose }) {
   };
   return (
     <SideSheet title="Create robot" onClose={onClose} onSubmit={submit} submitLabel="Create robot" busy={act.busy} error={(tried && noPool(form)) || act.error}>
-      <p className="warn robot-warning">{WARNING}</p>
+      <p className={WARN_BOX}>{WARNING}</p>
       <Field label="Name" hint="What the robot registers, for example the autoscaler's scale set name.">
         <input required maxLength={100} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
       </Field>
@@ -173,6 +171,8 @@ function RotateRobot({ robot, onClose }) {
   );
 }
 
+const KV = 'border-b border-rule px-1.5 py-2.5';
+
 // RobotDetail shows a robot's R38 fields and the agents it registered.
 function RobotDetail({ robot: r, onClose }) {
   const agents = usePoll(() => everyPage(`/api/agents?registeredBy=${r.id}`), 15000, [r.id]);
@@ -183,32 +183,32 @@ function RobotDetail({ robot: r, onClose }) {
     ['Uses', r.maxUses == null ? `${r.uses}, unlimited` : usesText(r)],
     ['Last used', <Time iso={r.lastUsedAt} />],
     ['Expires', 'Never expires'],
-    ['Created by', r.createdBy || <span className="muted">-</span>],
+    ['Created by', r.createdBy || <span className="text-ink-2">-</span>],
     ['Created', <Time iso={r.createdAt} />],
     ['Rotated', <Time iso={r.rotatedAt} />],
     ['Revoked', <Time iso={r.revokedAt} />],
   ];
   return (
     <SideSheet title={r.name} onClose={onClose}>
-      <dl className="facts">
+      <dl className="grid grid-cols-[160px_minmax(0,1fr)] border-t-2 border-ink max-sm:grid-cols-[120px_minmax(0,1fr)]">
         {facts.map(([k, v]) => (
-          <div key={k}>
-            <dt>{k}</dt>
-            <dd>{v}</dd>
-          </div>
+          <Fragment key={k}>
+            <dt className={`${KV} font-semibold text-ink-2`}>{k}</dt>
+            <dd className={`${KV} [overflow-wrap:anywhere]`}>{v}</dd>
+          </Fragment>
         ))}
       </dl>
-      <Panel title="Agents it registered" poll={agents} empty={(d) => d.items.length === 0} emptyText="No agent has registered with this robot yet." className="detail-panel">
+      <Panel title="Agents it registered" poll={agents} empty={(d) => d.items.length === 0} emptyText="No agent has registered with this robot yet." className="mt-[34px]">
         {(d) => (
           <Table label="Agents it registered" head={['Name', 'Status', 'Pool', 'Registered']}>
             {d.items.map((a) => (
               <tr key={a.id}>
-                <td>{a.name}</td>
+                <td className="font-semibold">{a.name}</td>
                 <td>
                   <Status status={a.status} />
                 </td>
                 <td>{a.pool}</td>
-                <td>
+                <td className="text-sm whitespace-nowrap text-ink-2">
                   <Time iso={a.registeredAt} />
                 </td>
               </tr>

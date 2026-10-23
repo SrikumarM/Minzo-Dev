@@ -1,0 +1,307 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* The one stylesheet (ADR 0024): the tokens and the look of docs/web-ui.md section 19. Only
+   web/src is scanned for classes. Native controls take their look from the components layer,
+   keyed by the modifiers the screens write (primary, danger, icon, text); every other part keeps
+   its classes in the web/src/ui component that owns it, and screens carry layout utilities. */
+@layer theme, base, components, utilities;
+
+/* shortcut: only the subsets the font packages publish (Archivo: latin, latin-ext, vietnamese),
+   other scripts fall back to system faces, add a face once users need another script (TD-111). */
+@import '@fontsource-variable/archivo/standard.css';
+@import '@fontsource-variable/jetbrains-mono/wght.css';
+@import 'tailwindcss' source('.');
+
+/* Tokens, declared once per theme (docs/web-ui.md section 19). The light set is the reference
+   palette; ok, bad and idle are a step darker and the tints a step lighter, so every signal word
+   meets 4.5:1 on paper, panel and its own tint, and edge meets 3:1 on panel and fog. */
+:root {
+  color-scheme: light dark;
+  --fog: #dde3e9; /* the sidebar */
+  --paper: #f7f9fa; /* the canvas */
+  --panel: #ffffff; /* dialogs, menus, fields, the jobs pane */
+  --ink: #1b2a4a; /* text, the primary fill, the active nav item */
+  --ink-2: #4a5a78; /* secondary text */
+  --rule: #cad2da; /* row rules */
+  --edge: #6a778a; /* field and secondary-button edges */
+  --tint: #edf1f4; /* row hover */
+  --on-ink: #ffffff; /* text on an ink or signal fill */
+  --live: #1f4fd8; /* running, and only running; the focus ring */
+  --ok: #137a52;
+  --bad: #c42a40;
+  --wait: #7048c6; /* waiting for a person or a lock */
+  --warn: #9a6200; /* succeeded with issues */
+  --idle: #636f7d; /* queued, canceled, skipped */
+  --live-tint: #e2e9fb;
+  --ok-tint: #e3f3ea;
+  --bad-tint: #fbe8eb;
+  --wait-tint: #e9e1f7;
+  --warn-tint: #fbf1dd;
+  --log: #1b2a4a; /* the log pane */
+  --log-ink: #dfe6f3;
+  --log-dim: #97a6cb; /* 4.5:1 on a tinted error or warning row */
+  --scrim: rgb(27 42 74 / 0.5);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fog: #141c2e;
+    --paper: #0d1424;
+    --panel: #172036;
+    --ink: #e6ebf4;
+    --ink-2: #a9b5cb;
+    --rule: #2c3852;
+    --edge: #66769a;
+    --tint: #1c2740;
+    --on-ink: #0d1424;
+    --live: #7fa2ff;
+    --ok: #4cc38a;
+    --bad: #ff7a8a;
+    --wait: #b49cff;
+    --warn: #e3b04b;
+    --idle: #9aa6b4;
+    --live-tint: #1b2a52;
+    --ok-tint: #133325;
+    --bad-tint: #3d1c25;
+    --wait-tint: #2c2347;
+    --warn-tint: #3a2c10;
+    --log: #0a0f1a;
+    --log-ink: #dfe6f3;
+    --log-dim: #93a3c6;
+    --scrim: rgb(0 0 0 / 0.6);
+  }
+}
+
+/* Tailwind's own palette, faces, sizes, radii, shadows and breakpoints are cleared, so the tokens
+   above are the only values a class can reach. */
+@theme inline {
+  --color-*: initial;
+  --color-fog: var(--fog);
+  --color-paper: var(--paper);
+  --color-panel: var(--panel);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-rule: var(--rule);
+  --color-edge: var(--edge);
+  --color-tint: var(--tint);
+  --color-on-ink: var(--on-ink);
+  --color-live: var(--live);
+  --color-ok: var(--ok);
+  --color-bad: var(--bad);
+  --color-wait: var(--wait);
+  --color-warn: var(--warn);
+  --color-idle: var(--idle);
+  --color-live-tint: var(--live-tint);
+  --color-ok-tint: var(--ok-tint);
+  --color-bad-tint: var(--bad-tint);
+  --color-wait-tint: var(--wait-tint);
+  --color-warn-tint: var(--warn-tint);
+  --color-log: var(--log);
+  --color-log-ink: var(--log-ink);
+  --color-log-dim: var(--log-dim);
+  --color-scrim: var(--scrim);
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  --font-*: initial;
+  --font-sans: 'Archivo Variable', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, Consolas, monospace;
+
+  --text-*: initial;
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 13px;
+  --text-sm--line-height: 18px;
+  --text-base: 14px;
+  --text-base--line-height: 21px;
+  --text-lg: 17px;
+  --text-lg--line-height: 24px;
+  --text-xl: 19px;
+  --text-xl--line-height: 26px;
+  --text-display: clamp(24px, 3vw, 34px);
+  --text-display--line-height: 1.12;
+
+  --radius-*: initial;
+  --radius-chip: 3px;
+  --radius-ctl: 6px;
+  --radius-panel: 10px;
+
+  --shadow-*: initial;
+  --shadow-float: 0 18px 60px rgb(27 42 74 / 0.35);
+  --shadow-toast: 0 8px 28px rgb(27 42 74 / 0.3);
+
+  --breakpoint-*: initial;
+  --breakpoint-sm: 640px;
+  --breakpoint-shell: 901px;
+  --breakpoint-lg: 1080px;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font: 400 14px/1.5 var(--font-sans);
+    font-stretch: 100%;
+  }
+  h1,
+  h2,
+  h3,
+  p {
+    margin: 0;
+  }
+  ul,
+  ol {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  a {
+    color: inherit;
+    text-underline-offset: 2px;
+  }
+  :focus-visible {
+    outline: 2px solid var(--live);
+    outline-offset: 2px;
+  }
+  main:focus {
+    outline: none;
+  }
+  /* hidden wins over any display a part sets */
+  [hidden] {
+    display: none !important;
+  }
+  table,
+  time {
+    font-variant-numeric: tabular-nums;
+  }
+  code,
+  pre {
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+  }
+  input[type='checkbox'],
+  input[type='radio'] {
+    accent-color: var(--ink);
+  }
+  dialog::backdrop {
+    background: var(--scrim);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after,
+    ::backdrop {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
+}
+
+/* Native controls. A plain button is the outlined secondary; .primary is the one ink fill per view;
+   .danger is outlined in red; .icon is a square icon-only button; .text reads as a link. */
+@layer components {
+  button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 34px;
+    padding: 0 14px;
+    border: 1px solid var(--edge);
+    border-radius: var(--radius-ctl);
+    background: transparent;
+    color: var(--ink);
+    font: 600 14px/1.2 var(--font-sans);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  button:hover {
+    border-color: var(--ink);
+    background: var(--tint);
+  }
+  button.primary {
+    border-color: var(--ink);
+    background: var(--ink);
+    color: var(--on-ink);
+  }
+  button.primary:hover {
+    background: color-mix(in srgb, var(--ink) 86%, var(--live));
+  }
+  button.danger {
+    border-color: var(--bad);
+    color: var(--bad);
+  }
+  button.danger:hover {
+    background: var(--bad);
+    color: var(--on-ink);
+  }
+  button.icon {
+    width: 34px;
+    padding: 0;
+    border-color: transparent;
+    color: var(--ink-2);
+  }
+  button.icon:hover {
+    color: var(--ink);
+  }
+  button.text {
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  button.text:hover {
+    background: none;
+    color: var(--live);
+  }
+  button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  input:not([type='checkbox'], [type='radio']),
+  select,
+  textarea {
+    width: 100%;
+    min-height: 36px;
+    padding: 7px 10px;
+    border: 1px solid var(--edge);
+    border-radius: var(--radius-ctl);
+    background: var(--panel);
+    color: var(--ink);
+    font: 400 14px/1.4 var(--font-sans);
+  }
+  textarea {
+    min-height: 72px;
+    resize: vertical;
+  }
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--ink-2);
+    opacity: 1;
+  }
+  input[readonly] {
+    background: var(--tint);
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+  }
+  @media (max-width: 639.98px) {
+    button,
+    input:not([type='checkbox'], [type='radio']),
+    select {
+      min-height: 44px;
+    }
+    button.icon {
+      width: 44px;
+    }
+    button.text {
+      min-height: 0;
+    }
+  }
+}

@@ -3,7 +3,6 @@
 // Projects (plan R13): every project the caller can see, and New project in a side sheet. A new
 // project reaches the project switcher at once, because the session is read again.
 import { useState } from 'react';
-import './admin.css';
 import { api } from '../lib/api.js';
 import { everyPage } from '../lib/dashboard.js';
 import { useAction, usePoll } from '../hooks.js';
@@ -41,7 +40,6 @@ export default function Projects({ session }) {
       <Toolbar searchLabel="Search projects" search={search} onSearch={setSearch} count={projects.data && `${shown(projects.data).length} of ${projects.data.items.length} projects`} />
       <Panel
         poll={projects}
-        className="flush"
         empty={(d) => shown(d).length === 0}
         emptyText={q ? 'No project matches the search.' : 'No projects yet. Create one to hold pipelines, environments and connections.'}
         emptyAction={!q && newProject}
@@ -51,9 +49,11 @@ export default function Projects({ session }) {
             {shown(d).map((p) => (
               <tr key={p.id}>
                 <td>
-                  <a href={`/p/${encodeURIComponent(p.name)}`}>{p.name}</a>
+                  <a className="font-semibold no-underline hover:underline" href={`/p/${encodeURIComponent(p.name)}`}>
+                    {p.name}
+                  </a>
                 </td>
-                <td className="num">
+                <td className="num text-sm text-ink-2">
                   <Time iso={p.createdAt} />
                 </td>
               </tr>

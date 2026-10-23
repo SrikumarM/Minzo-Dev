@@ -329,7 +329,7 @@ Cancel and Redeploy act at once, without a confirmation dialog. A `409` shows ne
 
 ### Stage graph
 
-Drawn from the plan's stages and their dependencies: cards left to right in `dependsOn` columns, joined by lines, solid into a stage that was reached and dashed into one that was not; below 640px the columns stack ([section 19](#19-visual-design)). Each card shows:
+Drawn from the plan's stages and their dependencies: stages left to right in `dependsOn` columns, each led by its lamp, joined by a track: blue into the running stage, red into a stage that failed, green into any other stage that was reached, and dashed grey into one that was not; below 640px the columns stack and the track runs down the left edge ([section 19](#19-visual-design)). Each card shows:
 
 - the stage name and its status label, or a "Waiting" badge with "n check(s) in progress" while the stage waits, where n counts its pending approvals and a wait for the environment lock;
 - "n of m jobs completed", or "Failed";
@@ -444,13 +444,13 @@ Route `/agents`, or `/agents?pool=<name>` for one pool. Permission: `pools.view`
 
 **Pools.** Data: `GET /api/pools`.
 
-- Table: name, description, agents, idle, busy, offline, disabled. **Show agents** filters the agents table to the pool.
+- Table: name with its description, then the agents of the pool by status ("3 idle", "1 offline", each with its lamp; "No agents" when empty). **Show agents** filters the agents table to the pool.
 - **New pool** (`pools.create`, side sheet: name and description): `POST /api/pools`. A pool cannot be renamed.
 
 **Agents.** Data: `GET /api/agents`, filtered by `pool` and `status`. Under Own scope only the agents registered by a token or robot the user created.
 
-- **Toolbar:** search by name or hostname, a pool select and a status select.
-- **Table:** name, status, pool, hostname, OS and architecture, agent version, last heartbeat (relative), environments with tags.
+- **Toolbar:** search by name or hostname, a pool select, and status tabs (All, Idle, Busy, Offline, Disabled).
+- **Table:** name with hostname, OS and architecture under it, status, pool, agent version, last heartbeat (relative), environments with tags.
 - **Status** is one of:
   - **Idle:** online, no current dispatch.
   - **Busy:** online with `currentDispatchId`.
@@ -651,207 +651,114 @@ All five were settled in M14 ([ADR 0021](adr/0021-web-ui-spa-embed-and-live-logs
 
 ## 19. Visual design
 
-This section is the design plan for the SPA, rewritten for milestone M14b before any markup changed and then reviewed against its brief. `web/src/style.css` implements its tokens and shared parts; each screen's own styles sit beside it in `web/src/screens/` and use only these tokens. The platform has no brand kit of its own and is not affiliated with any company ([TRADEMARKS.md](TRADEMARKS.md)), so this plan is the brand kit: no company colours, logos or fonts are used. It is numbered last so that every earlier section keeps its number.
-
-The M14 plan drew the right pictures (the run track, the status lamps) inside the wrong frame. Its screens were stacks of panels with rows of bordered buttons, creation happened in long dialogs with free-text fields, and nothing in the shell had an icon, a search box or a toolbar, so the product read as form filling. This plan keeps what worked and replaces the frame.
+This section describes the look of the SPA as built in milestone M14c. The look follows a reference prototype the project's owner supplied (a plain HTML and CSS sketch of an operations console), worked through the frontend-design process: a token plan, a review against the generic defaults, then the build and a screenshot review of every screen at 1280px and 360px in both themes. `web/src/app.css` declares the tokens once and styles the native controls; the components in `web/src/ui/` own every other shared part; screens add layout utilities only. The platform has no brand kit of its own and is not affiliated with any company ([TRADEMARKS.md](TRADEMARKS.md)), so this section is the brand kit. The toolchain, the typefaces and the icon set are recorded in [ADR 0024](adr/0024-web-ui-vite-tailwind-lucide-bundled-font-and-build-only-licences.md). It is numbered last so that every earlier section keeps its number.
 
 ### Brief
 
-- **Audience:** CI/CD engineers who queue runs, read failures and keep agents registered; release approvers who decide what reaches production, often from a phone; platform admins who define who can do what.
-- **Primary job:** see what is failing, what waits for your decision, and what is deployed where, then act on it in one or two clicks; find any object (a pipeline, a token, a user) by typing part of its name.
-- **Setting:** a tool opened many times a day, on office monitors and on phones in daylight or a dark room, on networks that may have no internet access. Nothing loads from another origin, and the page follows the system's light or dark setting.
+- **Audience:** CI/CD engineers who queue runs and read failures; release approvers who decide what reaches production, often from a phone; platform admins who manage roles, tokens and robots.
+- **Primary job:** see what failed, what waits for a decision and what is deployed where, then act in one or two clicks.
+- **Setting:** opened many times a day on office monitors, and on phones in daylight or a dark room, on networks that may have no internet access. Nothing loads from another origin: the typefaces ship with the bundle.
 
-### Idea: the signal box, worked from the lever frame
+### Idea
 
-M14 borrowed the signal box's diagram panel. M14b borrows how a signalman works it. A signal box has a lever frame: one row of numbered levers, each with a plate that names what it moves, so the operator reaches for a place, not a menu. It has the line diagram on the wall, where each section of track has a lamp. And it has the train register, a ruled book of every movement, looked up by name and time.
-
-The SPA maps onto that: the labelled sidebar is the lever frame (each screen a plate with a drawn icon and its name, grouped as the R10 menus), the run track stays the line diagram and the one memorable element, the status lamps stay the lamps, and every list is a register: ruled rows you search and filter, with one action per row. The icons are drawn in the language of the line diagram: 1.5px strokes with round ends, circles for stations, straight track between them. The product mark is a short stretch of that track: a hollow station, a line, and a lit lamp.
+One bold thing, the stage rail of a run; everything else stays quiet. Lists are ruled rows on the canvas under a heavy ink rule, never a grid of cards. Every row is led by its lamp, so the lamps form one column down the left edge. Headings are set heavy and wide, so a screen reads from its title at a glance. The product mark is a line through three stations ending at a lit one, the rail in miniature.
 
 ### Colour
 
-Seven named colours per theme. Every other tone is a step of one of them. Light and dark are two value sets of the same tokens, chosen by `prefers-color-scheme` (R4).
+Eight frame tones and six signals. The signals mean one thing each: `live` is running and only running, and `wait` is a decision or a lock a person waits on. Light and dark are two value sets of the same tokens: the dark set replaces the light one under `prefers-color-scheme: dark`, so no component carries a dark variant of its own.
 
 | Token | Light | Dark | Role |
 |---|---|---|---|
-| Ballast (`--ground`) | `#F1F2EF` | `#131413` | The frame: sidebar and window ground. A cool grey with a trace of green by day, a near-neutral black by night, never navy. |
-| Paper (`--surface`) | `#FFFFFF` | `#1B1D1B` | The working sheet, tables, side sheets, menus, inputs. |
-| Graphite (`--ink`) | `#1F2630` | `#E8EBE7` | Text, the drawn track, icons in the active item, the primary button fill, the focus ring. |
-| Signal red (`--red`) | `#B42318` | `#F2735F` | Failed, rejected, offline, error messages. Never decoration. |
-| Signal amber (`--amber`) | `#8A5200` | `#E2A94B` | Waiting for a decision, a lock or a start; expiring soon; succeeded with issues; the count of approvals waiting. |
-| Signal green (`--green`) | `#17703F` | `#5DC58B` | Succeeded, idle agents, approved, active tokens. |
-| Muted (`--muted`) | `#566070` | `#A2A9A3` | Secondary text, table headers, group labels, icons at rest. |
+| `--fog` | `#dde3e9` | `#141c2e` | The sidebar, the sign-in page and the phone top bar |
+| `--paper` | `#f7f9fa` | `#0d1424` | The canvas every screen sits on |
+| `--panel` | `#ffffff` | `#172036` | Dialogs, side sheets, menus, fields, the jobs pane |
+| `--ink` | `#1b2a4a` | `#e6ebf4` | Text, the primary button fill, the active sidebar item, the pressed tab, the 2px rule over every list |
+| `--ink-2` | `#4a5a78` | `#a9b5cb` | Secondary text: second lines, meta, table headers, group labels |
+| `--rule` | `#cad2da` | `#2c3852` | Row rules and sheet edges (decorative) |
+| `--edge` | `#6a778a` | `#66769a` | Edges of fields and secondary buttons |
+| `--tint` | `#edf1f4` | `#1c2740` | Row hover, quiet chips, the open jobs-tree row |
+| `--live` | `#1f4fd8` | `#7fa2ff` | Running, the running stretch of the rail, the focus ring |
+| `--ok` | `#137a52` | `#4cc38a` | Succeeded, idle agents, approved, active tokens, the reached rail |
+| `--bad` | `#c42a40` | `#ff7a8a` | Failed, rejected, offline, errors, destructive buttons |
+| `--wait` | `#7048c6` | `#b49cff` | Waiting for approval, a manual start or a lock; the Dashboard count |
+| `--warn` | `#9a6200` | `#e3b04b` | Succeeded with issues; cautions such as a robot's broad grant |
+| `--idle` | `#636f7d` | `#9aa6b4` | Queued, canceled, skipped, disabled |
 
-Derived steps:
+Each signal has a tint for chips and banners: `--live-tint` `#e2e9fb` / `#1b2a52`, `--ok-tint` `#e3f3ea` / `#133325`, `--bad-tint` `#fbe8eb` / `#3d1c25`, `--wait-tint` `#e9e1f7` / `#2c2347`, `--warn-tint` `#fbf1dd` / `#3a2c10`. The log pane has its own ground and text: `--log` `#1b2a4a` / `#0a0f1a`, `--log-ink` `#dfe6f3`, and `--log-dim` `#97a6cb` / `#93a3c6` for line numbers (at least 4.5:1 on a tinted error or warning row). `--on-ink` (`#ffffff` / `#0d1424`) is text on an ink or signal fill. The scrim is ink at 50%, or black at 60% in dark.
 
-| Token | Light | Dark | Use |
-|---|---|---|---|
-| `--raised` | `#E6E8E3` | `#2A2D2A` | The active sidebar item (a neutral pill), hover on rows and menu items. |
-| `--line` | `#DCDFD9` | `#323632` | 1px edge of the sheet, side sheets, menus and grouped regions (decorative, not a control boundary). |
-| `--rule` | `#ECEEEA` | `#272A27` | Row rules in tables and lists, one step lighter than `--line`. |
-| `--edge` | `#7D858E` | `#737B74` | Input, select, search and secondary-button borders. |
-| `--red-tint`, `--amber-tint`, `--green-tint` | `#FDECEA`, `#FCF1DE`, `#E5F3EA` | `#3B1F1A`, `#352A10`, `#16301F` | Grounds of status chips, the warning line and toasts that report a failure. |
+The reference's `ok` (`#17855a`), `bad` (`#cf2f45`) and `idle` (`#6f7c8a`) are one step darker here and its signal tints one step lighter, so that every signal word meets WCAG 2.2 AA; the other reference values are kept. Measured with the WCAG formula:
 
-Contrast (WCAG 2.2: text 4.5:1; icons, control edges and focus rings 3:1), measured:
-
-| Foreground | Light on Paper / Ballast / raised | Dark on Paper / Ballast / raised |
+| Foreground | Light: paper / panel / own tint | Dark: paper / panel / own tint |
 |---|---|---|
-| Graphite | 15.2 / 13.6 / 12.3 | 14.1 / 15.4 / 11.6 |
-| Muted | 6.4 / 5.7 / 5.2 | 7.1 / 7.7 / 5.8 |
-| Signal red | 6.6 / 5.9 / 5.3 | 6.0 / 6.5 / 4.9 |
-| Signal amber | 6.4 / 5.7 / 5.2 | 8.1 / 8.8 / 6.6 |
-| Signal green | 6.1 / 5.5 / 5.0 | 7.9 / 8.6 / 6.5 |
-| Control edge | 3.7 / 3.3 / 3.0 | 3.9 / 4.2 / 3.2 |
-| Each signal colour on its own tint | 5.7 red, 5.7 amber, 5.4 green | 5.3 red, 6.7 amber, 6.7 green |
-| Primary label (Paper on a Graphite fill) | 15.2 | 14.1 |
+| Ink | 13.5 / 14.2 / - | 15.4 / 13.5 / - |
+| Ink-2 | 6.6 / 6.9 / - | 8.9 / 7.8 / - |
+| Live | 6.3 / 6.6 / 5.5 | 7.5 / 6.6 / 5.7 |
+| Ok | 5.1 / 5.3 / 4.7 | 8.3 / 7.3 / 6.2 |
+| Bad | 5.3 / 5.6 / 4.8 | 7.4 / 6.5 / 6.0 |
+| Wait | 5.8 / 6.1 / 4.8 | 8.0 / 7.1 / 6.4 |
+| Warn | 4.8 / 5.1 / 4.5 | 9.3 / 8.2 / 6.8 |
+| Idle (own tint: `--tint`) | 4.8 / 5.1 / 4.5 | 7.4 / 6.5 / 6.0 |
+| Edge, a non-text edge (3:1): paper / panel / fog | 4.3 / 4.6 / 3.5 | 4.0 / 3.6 / 3.7 |
+| Log text, then line numbers, on the log ground | 11.3, 5.1 | 15.3, 5.8 |
 
-Colour is never the only signal (R6, R8). A status is a lamp shape plus its section 2 label, and a status chip pairs the same lamp with a word:
-
-| Status | Lamp (16px icon) | Colour |
-|---|---|---|
-| Succeeded | Filled disc with a check | Signal green |
-| Succeeded with issues | Ring with a check | Signal amber |
-| Failed | Filled disc with a cross | Signal red |
-| Canceled | Ring with a slash | Graphite |
-| Running | Ring with its right half filled | Graphite |
-| Queued | Dashed ring | Muted |
-| Pending approval | Filled disc with two bars (held) | Signal amber |
-| Waiting for lock, Waiting for manual start, Waiting for authorization | Ring with two bars | Signal amber |
-| Skipped | Ring with a dash | Muted |
-| Agent idle, busy, offline, disabled | Filled disc, half disc, ring with a cross, ring with a dash | Signal green, Graphite, Signal red, Muted |
-
-The accent is the data: colour appears on lamps, chips, the approvals count and errors, and nowhere in the chrome. The one primary button per view is a Graphite fill.
+**Lamps** (`ui/Icon.jsx`) carry status by shape as well as colour: a filled disc with a knocked-out check for Succeeded and idle agents, with "!" for Succeeded with issues, with a cross for Failed and offline agents, and with two bars for Pending approval; a ring with two bars for the other waits, with a slash for Canceled, and with a dash for Skipped and disabled agents; a dashed ring for Queued; and a spinning arc for Running and busy agents, which stands still under reduced motion. Every lamp sits beside its word ([section 2](#status-labels)), so colour is never the only signal.
 
 ### Type
 
-The page loads no font file (R2). Most common UI faces ship under the SIL Open Font License, which is outside the allowed licences, so every face is a system stack.
+Two faces, both bundled from their `@fontsource-variable` packages under OFL-1.1 (named in `NOTICE`), so they render the same on every system and in the screenshots. Archivo, with its width axis, carries the identity: headings are set heavy and wide. JetBrains Mono is for what is read character by character: build numbers, SHAs, token prefixes, paths, log lines and variable names.
 
-| Role | Stack | Why |
-|---|---|---|
-| Text, headings, numbers | `Seravek, "Gill Sans Nova", Ubuntu, Calibri, "DejaVu Sans", source-sans-pro, sans-serif` | A humanist sans in the line of the lettering railways put on their signs and lever plates. It reads at 12px on a phone and is not the neo-grotesk every dashboard kit defaults to. Figures use `font-variant-numeric: tabular-nums` in tables, durations and counts. |
-| Log text, commit SHAs, token prefixes, file paths in diagnostics | `ui-monospace, "Cascadia Mono", "Segoe UI Mono", "Liberation Mono", Menlo, Consolas, monospace` | Log output is fixed-width text, and a SHA or a token prefix is code. The monospace face has no other job: labels, build numbers and table headers stay in the text face. |
+| Role | Face | Size / line height | Weight, width | Use |
+|---|---|---|---|---|
+| Page title | Archivo | 24 to 34 (fluid) / 1.12 | 800, 116% | The one h1 per screen, including the run title |
+| Sheet title | Archivo | 19 / 26 | 800, 112% | Dialog and side-sheet titles |
+| Section | Archivo | 17 / 24 | 700, 112% | Section headings over a list |
+| Body | Archivo | 14 / 21 | 400; 600 for names and buttons | Rows, fields, navigation |
+| Small | Archivo | 13 and 12 | 400; 600 for labels and chips | Second lines, meta, table headers, hints, chips |
+| Code | JetBrains Mono | 12.5 / 20 | 400; 600 for build numbers | Logs, SHAs, build numbers, paths |
 
-Scale on a 4px grid, weights 400 and 600 only:
-
-| Step | Size / line height | Use |
-|---|---|---|
-| Small | 12 / 16 | Table headers, group labels, meta lines, hints, chip text (the floor; nothing smaller) |
-| Body | 14 / 20 | Cells, the sidebar, form fields, buttons, log text |
-| Section | 16 / 24, 600 | Side sheet and panel titles, the product name |
-| Title | 24 / 32, 600 | The one h1 per screen; 20 / 28 below 640px |
-
-Copy is sentence case everywhere, including the sidebar, group labels, table headers, buttons, chips and status labels. The capitals in the ASCII sketches of sections 3 to 15 show layout only.
+Figures are tabular wherever they align or update. Copy is sentence case everywhere, with no all-caps labels.
 
 ### Layout
 
-One left edge per screen: the h1, the toolbar, table text and the drawn track all start on the same line, 24px inside the sheet (16px below 640px). Text is left-aligned; numeric columns (durations, counts, sizes) are right-aligned in tabular figures. Nothing is centred except the text of an empty state and the sign-in column, which stands alone in the window.
+**Shell.** A 236px sidebar on fog holds, from the top: the mark and the wordmark "pipelines" (800, 118% wide), the project switcher, then the menus of [section 1](#1-layout-and-navigation) as text items under 12px group labels in ink-2. The active item is filled ink with paper text, and the Dashboard item carries the only count, in a wait-coloured badge. Guide, My account and the user row with **Sign out** sit at the bottom. The sidebar stays in view while the screen scrolls. The screen sits on paper with a 28px top padding and a 16 to 44px side gutter, at most 1380px wide. At 900px and below the sidebar folds behind a **Menu** button in a 48px fog top bar and opens as a full-height sheet over a scrim.
 
-**Shell (R3): a tinted frame and a white sheet.** The sidebar, 232px, sits on Ballast with no rule against the sheet. From the top: the product mark and name (the working name `pipelines`, defined once in `web/src/app.jsx` for open item O1); the project switcher, a searchable select; then the menus of R10 as rows of a 16px outline icon and a label, 32px tall on a 34px pitch, with sentence-case group labels in Muted 12px. The active item is a neutral `--raised` pill with the label and icon in Graphite; no coloured bar. Guide and My account sit at the bottom, above the user row: the user's initial and display name, and Sign out. The Dashboard item carries the number of approvals waiting for the user's decision in an amber count; it is the only count in the sidebar, because it is the only queue that needs action (R85). The working sheet is Paper, inset 8px from the window's top, right and bottom, with an 8px radius, a 1px `--line` edge and no shadow. There is no top bar on a desktop: nothing would fill it.
+**Page head.** The h1, a line about the data in ink-2 under it, and the screen's actions at the right. Item pages (a pipeline, an environment) lead with a 38px round back link. The run page and the pipeline page follow the title with a line of facts: separate phrases with the values in ink, never joined by middle dots. The "•" in a run title stays, because it is the run's documented title ([Run titles](#run-titles)).
 
-Below 900px the sidebar folds behind a Menu button in a 48px top bar that also holds the product mark; the button opens the sidebar as a full-height sheet from the left over a scrim, with the main region inert, and Escape or the Close button returns focus to Menu. The sheet then fills the window with no inset or radius.
+**Lists.** Every list sits on the canvas under a 2px ink rule, never inside a card. Rows are ruled in `--rule`, highlight on hover and are led by their lamp; the object's name is in 600 ink and is the row's link, and a second line in ink-2 carries its context. Times and durations are right-aligned in tabular figures. Table headers are 12px ink-2, with no band and no zebra stripes. A table that does not fit scrolls inside its own frame, so the page never scrolls sideways. Approvals and failing pipelines are stacked items: a bold title, a meta line, an instruction quote behind a 3px rule, and the error line in the code face.
 
-```text
-desktop (1280)
-+-----------------+------------------------------------------------------------+
-| o--* pipelines  | Pipelines                                    [New pipeline]|
-| [web          v]| Every pipeline in web, newest run first.                   |
-|                 |                                                            |
-| # Dashboard   2 | [/ Search pipelines      ] [Folder v] [Status v]  12 items |
-|                 | Name                Last run              Branch   Duration|
-| Delivery        | ---------------------------------------------------------- |
-| = Pipelines     | (v) web-app         20261023.4 2 min ago  main      4 min  |
-| o Environments  |                                       [Run]  [...]         |
-|                 | (x) orders-api      20261023.2 1 h ago    main      1 min  |
-| Agents          |                                                            |
-| [] Pools and .. |                                                            |
-| ~ Tokens        |                                                            |
-| @ Robots        |                                                            |
-|                 |                                                            |
-| Project settings|                                                            |
-| ...             |                                                            |
-|                 |                                                            |
-| ? Guide         |                                                            |
-| (o) My account  |                                                            |
-| L Lee  Sign out |                                                            |
-+-----------------+------------------------------------------------------------+
+**Tabs** are pill buttons; the pressed one is filled ink. **Buttons:** the one primary action per view is filled ink, and the others are outlined in `--edge`. A destructive action is outlined in red and confirmed by name. Button text names the action, with no arrow. Controls are 34 to 36px tall, and 44px below 640px.
 
-phone (360)
-+------------------------------+   Menu open
-| [=] o--* pipelines           |   +------------------------+-----+
-+------------------------------+   | o--* pipelines     [x] |scrim|
-| Pipelines      [New pipeline]|   | [web              v]   |     |
-| [/ Search pipelines        ] |   | # Dashboard          2 |     |
-| [Folder v] [Status v]        |   | Delivery               |     |
-| (v) web-app                  |   | = Pipelines            |     |
-|     20261023.4, main, 4 min  |   | ...                    |     |
-|                       [...]  |   | L Lee Tan     Sign out |     |
-+------------------------------+   +------------------------+-----+
-```
+**Run page.** When an approval waits, the review banner sits above the header on the wait tint, with its **Review** button. Under the head comes the stage rail: each stage is a 26px lamp on a 4px rounded track, with the stage name in bold under it and its facts in ink-2, one per line. The track is green into a stage that was reached, blue into the running stage, red into a stage that failed, and dashed rule-grey into a stage not reached. It has no arrowheads, because it reads left to right. Stages stand in `dependsOn` columns; below 640px they stack and the track runs down the left edge. The **Jobs** tab is a workbench: the jobs tree on panel beside the log pane, which is set in the code face on the dark log ground, with line numbers dimmed and error and warning lines marked by a 3px bar and a faint tint.
 
-**The shared parts (R6, R7).** Every screen is built from the same parts in `web/src/ui/`:
+**Side sheets** (every create and edit form, the queue dialog, the review panel) open 480px wide from the right on panel, with a Close button in the title row, a body that scrolls, and a footer with the primary action and Cancel that stays in place; below 640px they fill the screen. Short confirmations stay centred dialogs that name their object. Toasts are ink with paper text at the bottom right.
 
-- *Page header:* the h1, an optional one-line Muted description of the data (never of the interface), and the screen's actions at the right; the primary one is the Graphite fill. Below 640px the actions wrap under the title.
-- *Toolbar:* above each list, a 32px search field with a search icon (the label names what it searches) on the left, then filters as selects, and the item count in Muted at the right.
-- *Tables* are rules and alignment: Muted 12px sentence-case headers with no band, `--rule` row lines, no zebra, numbers right-aligned. Each row offers at most one visible action (a text button) and an overflow menu (a 32px icon button named "More actions for <object>") with the rest, so no row carries a row of bordered buttons. A wide table scrolls inside its own frame below 640px; the page never does.
-- *Status chips:* a 20px tag with a 4px radius on the status's tint with the lamp and a word in the status colour, never a bare coloured dot.
-- *Side sheets* hold every create and edit form: 480px from the right on Paper with a `--line` edge and the only shadow besides menus, a title row with a Close icon button, a scrolling body, and a footer with the primary action and Cancel. Below 640px the sheet is full screen. Short confirmations stay centred dialogs that name the object ("Revoke token build-farm?").
-- *Selects* for every existing object (R7): a combobox that filters a listbox as the user types. The single select shows the chosen name; the multi-select shows each choice as a chip with a remove button. The lists come from the API, never from free text.
-- *Toasts* say that an action finished ("Token revoked"), Paper text on a Graphite fill at the bottom of the window, gone after 5 s, announced politely to screen readers. Errors stay beside the action that failed, not in a toast.
-- *Empty states* say what belongs in the list and offer the action that adds it when the user may take it.
+**Sign-in** is the one centred column: the mark and wordmark over the form, on a panel with a 10px radius, on fog.
 
-**Dashboard.** Unchanged in spirit: regions of one sheet divided by rules, not separate cards, read in the order of the primary job. The approvals waiting for the user lead the first row beside the failing pipelines; What's deployed where spans the second; Agents and Recent runs share the third. Each region keeps its heading, count, loading, error and empty state.
-
-**Run page: the line diagram.** The memorable element. The header (lamp, build number as the h1, pipeline, branch, commit message, actions at the right), then the track: stages are stations on a drawn Graphite line in `dependsOn` columns, solid into stages that ran, dashed into stages not reached, stopping at a red lamp where a stage failed. A stage held for approval shows the amber held lamp, and the approval review sits on the run page itself (R81-R86). Below the track: the jobs tree beside the log viewer; on a phone they stack and the track runs top to bottom.
-
-```text
-+----------------------------------------------------------------------------------+
-| (=) 20261020.3                                      [Cancel] [Redeploy] [...]   |
-| dotnet-iis-app, Fix the login redirect, main 3f2a9c1, by lee.tan, 6 min          |
-+----------------------------------------------------------------------------------+
-| Build ------------ Deploy_staging ------------ Deploy_production                 |
-| (v) Succeeded      (v) Succeeded               (=) Waiting for your review       |
-+----------------------------------------------------------------------------------+
-```
+Radii step down with the size of the thing: 10px for dialogs and the jobs workbench, 6px for controls, 3px for chips. Only floating things (dialogs, sheets, menus, toasts) carry a shadow.
 
 ### Principles
 
-1. **The lamp is the status.** One status mark per row: a lamp with its label, or a chip that pairs them. Red appears only where something failed or is offline, once per object.
-2. **Quiet frame, loud facts.** The sidebar, rules and headers stay Ballast, `--line` and Muted. Ink and colour go to names, build numbers, errors and the decisions waiting.
-3. **Find, then act.** Every list opens with search; every row has one obvious action, and the rest wait in its overflow menu.
-4. **Pick, never type, an existing object.** Pools, environments, projects, roles, users, connections, pipelines and folders are chosen from the API's own list.
-5. **One primary action per view**, a Graphite fill (New pipeline, Queue run, Save). Secondary actions are outlined; destructive ones are outlined in Signal red and confirmed by name. Button text names the action and carries no arrow.
-6. **Motion answers a person.** A side sheet slides 16px and fades over 160 ms when opened, a menu fades over 120 ms; nothing moves on its own. Under `prefers-reduced-motion: reduce` every transition is off.
-7. **Every state has words.** Loading keeps the headings and says Loading; an error says what failed and how to fix it, with Retry; an empty list says what belongs there.
-8. **Works in one hand, by keyboard, in the dark.** Every screen works from 360px with no sideways page scroll and 44px targets below 640px; every control shows a 2px Graphite focus ring with a 2px offset; side sheets and dialogs keep focus inside, close on Escape and return focus to their opener; both themes meet the contrast table above.
+1. **One bold thing.** The stage rail is the one drawn element; nothing else on any screen competes with it.
+2. **Ruled rows, not cards.** Lists sit on the canvas under one heavy rule; structure comes from rules and alignment.
+3. **The lamp is the status.** Every status is a lamp with its word, in its signal colour. Red appears only where something failed.
+4. **Loud titles, quiet frame.** Headings are heavy and wide; the sidebar, rules and headers stay fog, rule and ink-2.
+5. **One primary action per view,** filled ink; everything else is outlined.
+6. **Motion answers a person.** A sheet slides 16px and fades in 160 ms, a menu fades in 120 ms and a toast rises in 180 ms; the running lamp spins. Reduced motion turns all of it off.
 
-### Review against the brief
-
-The first draft of this plan was checked against the defaults that generated interfaces fall into (the frontend-design tells) and against the tells of generated dashboards in the taste-skill app-screen rules, section 14, by asking what the same prompt for any admin tool would produce. Each default, whether the plan used it, and what changed:
+### Review against the generic defaults
 
 | Default | Used? | Decision |
 |---|---|---|
-| Cream ground with a terracotta accent | No | Ballast is a cool grey from the track bed; the only hues are the three signal colours, each tied to a status. |
-| Near-black ground with one acid accent | Partly, revised | The dark theme is near-black because the brief now includes a dark room, but it has no accent of its own: the same three signals, lifted for contrast. The first draft used a blue-grey slate for dark; it moved to a neutral black with the trace of green the light ground has, because a slate night theme is the kit default. |
-| Broadsheet layout: hairlines, zero radius, dense columns | No | One 8px radius for the sheet, 6px for controls, 4px for chips; rows keep 12px of padding. |
-| SaaS card kit: identical rounded cards, soft grey shadow, gradient washes | No, revised | The first draft gave every list its own bordered card on the sheet. Lists now sit directly on the sheet under their toolbar; only the Dashboard divides regions, by rules. Shadows only on side sheets, dialogs and menus, which float; no gradients anywhere. |
-| All-caps eyebrow over every heading | No | Group labels in the sidebar are 12px sentence case; headings stand alone. |
-| Meta strings joined with middle dots | No | Meta lines are phrases with commas ("main 3f2a9c1, by lee.tan"). |
-| `WORD — fragment` labels | No | Labels are plain phrases. |
-| Tinted near-black standing in for black | Kept, with a reason | Graphite `#1F2630` is the ink of the light theme, used as a colour (the drawn track, the primary fill, the focus ring). |
-| Monospace for small data labels | No | Monospace only for logs, SHAs, token prefixes and diagnostic paths; build numbers and counts use the text face with tabular figures. |
-| Arrows appended to links and buttons | No | Buttons name their action. The only chevrons are the select's disclosure and the user row's. |
-| Neo-grotesk UI face (the kit default, and the taste-skill "kit's own face" tell) | No | A humanist system stack in the line of railway lettering. |
-| Dark or tinted sidebar with a coloured active pill and a left bar (section 14) | No, revised | The first draft marked the active item with a Graphite left bar. It became a neutral `--raised` pill with the label unchanged, the sidebar on the window ground. |
-| "Welcome back" greeting, hero header (section 14) | No | Every h1 is the screen's noun (KTD9) at 24px. |
-| KPI tiles with icons in tinted circles, sparklines, a green "+12.5%" (section 14) | No | The Dashboard answers with the items themselves and the regions' counts, no tiles. |
-| A zebra table under uppercase headers with a checkbox, avatar, chip and kebab on every row (section 14) | No, revised | The first draft gave every row a status chip and a kebab and kept the M14 text buttons. Rows now carry one status mark, one text action where most rows need it, and the overflow menu; no checkboxes, because there are no bulk actions. |
-| Saturated chips with white text (section 14) | No | Pale tints with the status colour as text. |
-| The accent on every button, tab and link (section 14) | No | One Graphite primary per view; tabs are Graphite underlines; links are Graphite. |
-| A top bar with search, a bell and an avatar on every screen (section 14) | No, revised | The first draft kept the M14 top bar on a desktop. It went: the product, project and user moved into the sidebar, search belongs to each list's toolbar, and the bar appears only below 900px, where it holds the Menu button. |
-| A coloured icon per category, icons in boxes down a list (section 14) | No | One house icon set, 16px outline at 1.5px, Muted at rest and Graphite when active, in the sidebar and as single affordances (search, close, more). |
-| Placeholder people and vanity totals (section 14) | No | Screenshots show the seeded data at its real size. |
-| A count on every sidebar item | No | One count, on Dashboard, with an accessible name that says what it counts ("2 approvals waiting for your review"). |
+| The shadcn look: Inter, zinc greys, one radius, an icon on every button | No | Archivo set heavy and wide, the reference's navy-and-fog palette, radii that step down, text-only navigation; Lucide icons only on icon buttons, search fields and facts |
+| SaaS card kit: identical rounded cards with soft shadows | No | Lists are ruled rows on the canvas; only floating things have a shadow |
+| All-caps eyebrows above headings | No | Group labels are 12px sentence case; headings stand alone |
+| Meta strings joined with middle dots | No | Facts are separate phrases; the run title's "•" is kept as documented |
+| Monospace for small data labels | Partly, from the reference | Mono only for what is read character by character: build numbers, SHAs, paths, logs |
+| A top bar with search, a bell and an avatar | No | No top bar on a desktop; search belongs to each list |
+| KPI tiles and sparklines | No | The Dashboard answers with the items themselves |
+| The reference's product name | No | The product name stays "pipelines", and the reference's mark is redrawn as the house mark |
 
-Cut in the review: a coloured left bar on failing rows (the red lamp already marks the row), a summary strip of counts above the Dashboard (the regions' own counts answer it), a breadcrumb trail above every h1 (the sidebar already shows where you are; item pages link back to their list in the description line), an icon on every button (only icon-only buttons such as Close and More carry one, with an accessible name), and an animated pulse on running lamps (motion no person asked for).
+Not ported from the reference, because the API has no data for them or they would change a documented behaviour: per-row stage chains and stage pass-rate bars on the pipeline page, the per-run duration chart, the four-step new-pipeline wizard (the create form stays a side sheet), a pool page with its own tabs and a separate agent page, Active and Disabled tabs on Users, the roles list-and-editor split view, approve and reject on the Dashboard (decisions stay on the run page, [section 7](#7-approvals-on-the-run-page)), and expandable environment rows.
 
 ## 20. Guide
 

@@ -9,7 +9,7 @@ import { useAction } from '../hooks.js';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Field } from '../ui/Field.jsx';
 import { Glyph } from '../ui/Glyph.jsx';
-import { WORDMARK } from '../app.jsx';
+import { BRAND, WORDMARK } from '../app.jsx';
 import { PasswordForm } from './Account.jsx';
 
 const LOGIN_ERRORS = {
@@ -17,16 +17,16 @@ const LOGIN_ERRORS = {
   429: 'Too many attempts. Wait one minute and try again.',
 };
 
-// Page is the one centred column outside the shell: the product, then the form on its sheet.
+// Page is the one centred column outside the shell: the product, then the form on its panel.
 function Page({ title, children }) {
   return (
-    <main className="alone">
-      <p className="brand">
+    <main className="flex min-h-dvh flex-col items-center justify-center gap-6 bg-fog px-4 py-12">
+      <p className={BRAND}>
         <Glyph name="mark" />
         {WORDMARK}
       </p>
-      <div className="alone-sheet">
-        <h1>{title}</h1>
+      <div className="w-full max-w-[400px] rounded-panel border border-rule bg-panel px-6 pt-6 pb-7 shadow-toast [&_form>button]:mt-1 [&_form>button]:w-full [&>p]:mb-4 [&>p]:text-ink-2">
+        <h1 className="mb-5 text-[26px] leading-tight font-extrabold tracking-[-0.015em] font-stretch-[116%]">{title}</h1>
         {children}
       </div>
     </main>

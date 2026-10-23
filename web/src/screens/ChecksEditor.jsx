@@ -13,13 +13,12 @@ import { KINDS, checkErrors, checkRow, freeKinds, move, newCheck, toBody } from 
 import { useAction, usePoll } from '../hooks.js';
 import { Dialog, SideSheet } from '../ui/Dialog.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
-import { Field } from '../ui/Field.jsx';
+import { CHECK, Field } from '../ui/Field.jsx';
 import { OverflowMenu } from '../ui/OverflowMenu.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { MultiSelect } from '../ui/Select.jsx';
 import { Table } from '../ui/Table.jsx';
 import { useToast } from '../ui/Toast.jsx';
-import './settings.css';
 
 export default function ChecksEditor({ id, env, edit, roles }) {
   // Loaded once and after each save, not polled, so the table never changes under an open menu.
@@ -67,15 +66,15 @@ export default function ChecksEditor({ id, env, edit, roles }) {
                 return (
                   <tr key={c.id ?? c.kind}>
                     <td className="num">{i + 1}</td>
-                    <td className="row-name">{row.name}</td>
+                    <td className="font-semibold">{row.name}</td>
                     <td>{row.type}</td>
-                    <td>{row.timeout === '-' ? <span className="muted">-</span> : row.timeout}</td>
-                    <td className="wrap">
+                    <td>{row.timeout === '-' ? <span className="text-ink-2">-</span> : row.timeout}</td>
+                    <td className="break-words">
                       <Details row={row} />
                     </td>
                     {edit && (
-                      <td className="actions-cell">
-                        <span className="row-act">
+                      <td className="text-right">
+                        <span className="inline-flex items-center gap-2">
                           <button type="button" className="text" aria-label={`Edit ${label(c)}`} onClick={() => setEditing({ index: i, kind: c.kind, config: c.config })}>
                             Edit
                           </button>
@@ -129,15 +128,15 @@ export default function ChecksEditor({ id, env, edit, roles }) {
 function Details({ row }) {
   if (row.type !== 'Approval') return row.details || null;
   return (
-    <span className="approvers">
+    <span className="inline-flex items-center gap-1 whitespace-nowrap">
       <span className="sr-only">Approvers: {row.approvers.join(', ')}</span>
       {row.initials.map((s, i) => (
-        <span key={i} className="initial-chip" title={row.approvers[i]} aria-hidden="true">
+        <span key={i} className="inline-grid h-6 min-w-6 flex-none place-items-center rounded-full bg-tint px-1 text-xs font-semibold" title={row.approvers[i]} aria-hidden="true">
           {s}
         </span>
       ))}
       {row.more > 0 && (
-        <span className="muted" aria-hidden="true">
+        <span className="ml-0.5 text-sm text-ink-2 tabular-nums" aria-hidden="true">
           +{row.more}
         </span>
       )}
@@ -207,7 +206,7 @@ function CheckForm({ kind, config: c, roles, onChange }) {
     return (
       <>
         <MultiSelect label="Approver roles" value={c.approverRoles ?? []} onChange={set('approverRoles')} options={roles.map((r) => ({ value: r.id, label: r.name }))} />
-        <div className="field">
+        <div className="mb-3.5 flex flex-col gap-[5px] [&>div]:mb-0">
           <MultiSelect
             label="Approver users"
             value={c.approverUsers ?? []}
@@ -215,12 +214,12 @@ function CheckForm({ kind, config: c, roles, onChange }) {
             source="/api/users"
             toOption={(u) => ({ value: u.username, label: u.username })}
           />
-          <span className="hint">Name at least one approver role or user.</span>
+          <span className="text-sm text-ink-2">Name at least one approver role or user.</span>
         </div>
         <Field label="Minimum approvals">
           <input type="number" min={1} value={c.minApprovals ?? ''} onChange={(e) => set('minApprovals')(e.target.value)} />
         </Field>
-        <label className="check">
+        <label className={CHECK}>
           <input type="checkbox" checked={Boolean(c.allowRequester)} onChange={(e) => set('allowRequester')(e.target.checked)} />
           The person who requested the run may approve it
         </label>
@@ -233,5 +232,5 @@ function CheckForm({ kind, config: c, roles, onChange }) {
       </>
     );
   }
-  return <p className="muted">Deployments to this environment run one at a time. This check has no settings.</p>;
+  return <p className="text-ink-2">Deployments to this environment run one at a time. This check has no settings.</p>;
 }

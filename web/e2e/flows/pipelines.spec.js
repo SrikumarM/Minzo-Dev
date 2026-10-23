@@ -38,6 +38,23 @@ test('Recent, All and Runs list the pipelines and their runs', async ({ page }) 
   await shot(page, 'pipelines-runs');
 });
 
+test('AE7: at 360px a Recent row keeps the lamp, name and time on line 1 and the run title on line 2', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto('/p/web/pipelines');
+  const link = page.getByRole('link', { name: 'broken', exact: true });
+  const row = page.getByRole('region', { name: 'Recent pipelines' }).getByRole('listitem').filter({ has: link });
+  await expect(row.getByRole('link', { name: 'broken', exact: true })).toBeVisible();
+  const name = await row.getByRole('link', { name: 'broken', exact: true }).boundingBox();
+  const lamp = await row.locator('[data-lamp]').boundingBox();
+  const time = await row.locator('time').boundingBox();
+  const title = await row.getByRole('link').nth(1).boundingBox(); // the run title, after the name
+  const middle = (b) => b.y + b.height / 2;
+  expect(Math.abs(middle(lamp) - middle(name))).toBeLessThan(6);
+  expect(Math.abs(middle(time) - middle(name))).toBeLessThan(6);
+  expect(title.y).toBeGreaterThanOrEqual(name.y + name.height - 1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+});
+
 test('Move puts a pipeline under a new folder in All', async ({ page }) => {
   await page.goto(`/p/web/pipelines/${seed().pipelines.params}`);
   await expect(page.getByRole('heading', { level: 1, name: 'params' })).toBeVisible();

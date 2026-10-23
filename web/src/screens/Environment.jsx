@@ -23,7 +23,6 @@ import { Duration, Time } from '../ui/Time.jsx';
 import { useToast } from '../ui/Toast.jsx';
 import ChecksEditor from './ChecksEditor.jsx';
 import { everyPage } from '../lib/dashboard.js';
-import './settings.css';
 
 const TABS = [
   { id: 'deployments', label: 'Deployments' },
@@ -31,7 +30,7 @@ const TABS = [
   { id: 'resources', label: 'Resources' },
 ];
 
-const dash = <span className="muted">-</span>;
+const dash = <span className="text-ink-2">-</span>;
 
 export default function Environment({ project, id, session }) {
   // No route reads one environment, so its name comes from the project's list.
@@ -40,20 +39,22 @@ export default function Environment({ project, id, session }) {
   const [tab, setTab] = useState('deployments');
   return (
     <>
-      <div className="item-title">
-        <a className="back" href={projectPath(project, '/environments')} aria-label="Back to environments">
-          <Glyph name="chevron" />
+      <div className="flex items-start gap-3">
+        <a
+          className="mt-0.5 inline-flex size-[38px] flex-none items-center justify-center rounded-full border border-edge text-ink no-underline hover:bg-tint"
+          href={projectPath(project, '/environments')}
+          aria-label="Back to environments"
+        >
+          <Glyph name="back" />
         </a>
-        <PageHeader title={name} />
-      </div>
-      <div className="sheet">
-        <div className="sheet-tabs">
-          <Tabs label="Environment views" tabs={TABS} value={tab} onChange={setTab} />
+        <div className="min-w-0 flex-1">
+          <PageHeader title={name} />
         </div>
-        {tab === 'deployments' && <Deployments key={id} id={id} env={name} />}
-        {tab === 'checks' && <ChecksEditor key={id} id={id} env={name} edit={session.can('environments.checks.edit', project)} roles={session.roles} />}
-        {tab === 'resources' && <Resources id={id} env={name} edit={session.can('environments.resources.edit', project)} />}
       </div>
+      <Tabs label="Environment views" tabs={TABS} value={tab} onChange={setTab} />
+      {tab === 'deployments' && <Deployments key={id} id={id} env={name} />}
+      {tab === 'checks' && <ChecksEditor key={id} id={id} env={name} edit={session.can('environments.checks.edit', project)} roles={session.roles} />}
+      {tab === 'resources' && <Resources id={id} env={name} edit={session.can('environments.resources.edit', project)} />}
     </>
   );
 }
@@ -86,28 +87,28 @@ function Deployments({ id, env }) {
                     <Status status={r.status} result={r.result} />
                   </td>
                   <td>
-                    <a className="row-name" href={`/runs/${r.runId}`}>
+                    <a className="font-mono text-[12.5px] font-semibold no-underline hover:underline" href={`/runs/${r.runId}`}>
                       {r.buildNumber}
                     </a>
-                    {r.sourceMessage && <span className="subline">{r.sourceMessage}</span>}
+                    {r.sourceMessage && <span className="block max-w-[40ch] truncate text-[12.5px] text-ink-2">{r.sourceMessage}</span>}
                   </td>
                   <td>{r.pipeline}</td>
                   <td>
                     {r.stage}
-                    <span className="subline">{r.job}</span>
+                    <span className="block text-[12.5px] text-ink-2">{r.job}</span>
                   </td>
                   <td>{r.requestedBy ?? dash}</td>
-                  <td>
+                  <td className="text-sm whitespace-nowrap text-ink-2">
                     <Time iso={r.startedAt} />
                   </td>
-                  <td className="num">
+                  <td className="num text-sm text-ink-2">
                     <Duration start={r.startedAt} end={r.finishedAt} />
                   </td>
                 </tr>
               ))}
             </Table>
-            <div className="list-foot">
-              <span className="muted">{rows.length === 1 ? '1 deployment' : `${rows.length} deployments`}</span>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+              <span className="text-sm text-ink-2 tabular-nums">{rows.length === 1 ? '1 deployment' : `${rows.length} deployments`}</span>
               {next && (
                 <button type="button" onClick={loadMore} disabled={act.busy}>
                   Load more
@@ -146,15 +147,15 @@ function Resources({ id, env, edit }) {
           <Table label="Resources" head={['Name', 'Agent status', 'Enabled', 'Tags', ...(edit ? [''] : [])]}>
             {d.items.map((r) => (
               <tr key={r.id}>
-                <td className="row-name">{r.name}</td>
+                <td className="font-semibold">{r.name}</td>
                 <td>
                   <Status status={r.agentStatus} />
                 </td>
                 <td>{r.enabled ? 'Yes' : 'No'}</td>
                 <td>{r.tags.length ? r.tags.join(', ') : dash}</td>
                 {edit && (
-                  <td className="actions-cell">
-                    <span className="row-act">
+                  <td className="text-right">
+                    <span className="inline-flex items-center gap-2">
                       <button type="button" className="text" aria-label={`Edit tags of ${r.name}`} onClick={() => setTagging(r)}>
                         Edit tags
                       </button>

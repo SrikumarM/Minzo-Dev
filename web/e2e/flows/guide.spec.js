@@ -36,7 +36,7 @@ test('F4: searching "copy" finds FileCopy@1 as Available, whose page has the inp
 
   await expect(h1(page, 'FileCopy@1')).toBeVisible();
   await expect(page).toHaveURL('/guide/FileCopy');
-  await expect(page.locator('.guide-status')).toHaveText('Available');
+  await expect(page.getByTestId('task-status')).toHaveText('Available');
   const inputs = page.getByRole('region', { name: 'Inputs' });
   await expect(inputs.getByRole('columnheader', { name: 'Input', exact: true })).toBeVisible();
   await expect(inputs.getByRole('cell', { name: 'SourceFolder', exact: true })).toBeVisible();
@@ -78,7 +78,7 @@ test('AE14: DotNetCli@1 is not in v1, and Tasks lists FileCopy with its Guide li
 
   await page.goto('/guide/DotNetCli');
   await expect(h1(page, 'DotNetCli@1')).toBeVisible();
-  await expect(page.locator('.guide-status')).toHaveText('Not in v1: after the v1 core');
+  await expect(page.getByTestId('task-status')).toHaveText('Not in v1: after the v1 core');
 
   await page.goto('/tasks');
   await expect(h1(page, 'Tasks')).toBeVisible();

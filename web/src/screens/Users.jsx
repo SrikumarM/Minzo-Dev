@@ -6,7 +6,6 @@
 // checks every call. A one-time password lives only in its dialog's state and is gone when the
 // dialog closes.
 import { useState } from 'react';
-import './admin.css';
 import { api } from '../lib/api.js';
 import { rolesBody, rolesForm } from '../lib/admin.js';
 import { everyPage } from '../lib/dashboard.js';
@@ -69,28 +68,32 @@ export default function Users({ session }) {
     <>
       <PageHeader title="Users" description="Accounts and the roles they hold, globally and in each project." actions={newUser} />
       <Toolbar searchLabel="Search users" search={search} onSearch={setSearch} count={users.data && `${shown(users.data).length} of ${users.data.items.length} users`} />
-      <Panel poll={users} className="flush" empty={(d) => shown(d).length === 0} emptyText={q ? 'No user matches the search.' : 'No users yet. Create one to give someone access.'} emptyAction={!q && newUser}>
+      <Panel poll={users} empty={(d) => shown(d).length === 0} emptyText={q ? 'No user matches the search.' : 'No users yet. Create one to give someone access.'} emptyAction={!q && newUser}>
         {(d) => (
           <Table label="Users" head={['User', 'Roles', 'State', '']}>
             {shown(d).map((u) => {
               const items = menu(u);
               return (
                 <tr key={u.id}>
-                  <td className="two-line">
-                    <span className="strong">{u.username}</span>
-                    <span className="muted">{[u.displayName, u.email].filter(Boolean).join(', ') || 'No name or email'}</span>
+                  <td>
+                    <span className="block font-semibold">{u.username}</span>
+                    <span className="block text-[12.5px] text-ink-2">{[u.displayName, u.email].filter(Boolean).join(', ') || 'No name or email'}</span>
                   </td>
                   <td>
-                    {u.roles.length === 0 && <span className="muted">No role</span>}
-                    {u.roles.map((r) => (
-                      <div key={r.project ?? ''}>{r.project == null ? `${roleName(r.role)}, global` : `${roleName(r.role)} in ${r.project}`}</div>
-                    ))}
+                    {u.roles.length === 0 && <span className="text-ink-2">No role</span>}
+                    <span className="flex flex-wrap gap-1">
+                      {u.roles.map((r) => (
+                        <span key={r.project ?? ''} className={`rounded-chip bg-tint px-[7px] py-px text-xs font-semibold ${r.project == null ? 'text-ink' : 'text-ink-2'}`}>
+                          {r.project == null ? `${roleName(r.role)}, global` : `${roleName(r.role)} in ${r.project}`}
+                        </span>
+                      ))}
+                    </span>
                   </td>
                   <td>
                     <State user={u} />
                   </td>
-                  <td className="actions-cell">
-                    <span className="row-actions one-line">
+                  <td className="w-px text-right">
+                    <span className="inline-flex items-center gap-1 whitespace-nowrap">
                       {may('users.edit') && (
                         <button type="button" className="text" aria-label={`Edit ${u.username}`} onClick={() => setOpen({ kind: 'edit', user: u })}>
                           Edit
@@ -188,11 +191,11 @@ function UserSheet({ user, roles, session, onClose }) {
       <Field label="Email">
         <input type="email" maxLength={254} value={f.email} onChange={set('email')} />
       </Field>
-      <h3>Roles</h3>
-      <p className="hint">Inside a project, its role replaces the global role, except for global-only permissions such as Users and Pools.</p>
+      <h3 className="mt-2 text-base font-bold">Roles</h3>
+      <p className="mt-0.5 text-sm text-ink-2">Inside a project, its role replaces the global role, except for global-only permissions such as Users and Pools.</p>
       <Select label="Global role" value={f.roles.global} onChange={(global) => setRoles({ global })} options={[{ value: '', label: 'No global role' }, ...roleOptions]} />
       {f.roles.projects.map((row, i) => (
-        <div key={i} className="assignment">
+        <div key={i} className="mb-3 grid max-w-[432px] grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2 [&>div]:mb-0">
           <Select label="Project" value={row.project} onChange={(project) => setRow(i, { project })} options={projectOptions(row)} />
           <Select label={`Role in ${row.project || 'the project'}`} value={row.role} onChange={(role) => setRow(i, { role })} options={roleOptions} />
           <button
@@ -263,19 +266,19 @@ function UserTokens({ user, onClose }) {
   };
   return (
     <Dialog title={`API tokens of ${user.username}`} onClose={onClose}>
-      <Panel poll={tokens} className="flush" empty={(d) => d.items.length === 0} emptyText={`${user.username} has no API tokens.`}>
+      <Panel poll={tokens} empty={(d) => d.items.length === 0} emptyText={`${user.username} has no API tokens.`}>
         {(d) => (
           <Table label={`API tokens of ${user.username}`} head={['Name', 'Expires', 'Last used', '']}>
             {d.items.map((t) => (
               <tr key={t.id}>
-                <td>{t.name}</td>
-                <td>
+                <td className="font-semibold">{t.name}</td>
+                <td className="text-sm text-ink-2">
                   <Time iso={t.expiresAt} />
                 </td>
-                <td>
+                <td className="text-sm text-ink-2">
                   <Time iso={t.lastUsedAt} />
                 </td>
-                <td className="actions-cell">
+                <td className="text-right">
                   <button type="button" className="text" aria-label={`Revoke ${t.name}`} disabled={act.busy} onClick={() => revoke(t)}>
                     Revoke
                   </button>

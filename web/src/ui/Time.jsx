@@ -6,7 +6,7 @@
 import { absolute, elapsed, relative } from '../lib/time.js';
 
 export function Time({ iso }) {
-  if (!iso) return <span className="muted">-</span>;
+  if (!iso) return <span className="text-ink-2">-</span>;
   return (
     <time dateTime={iso} title={absolute(iso)}>
       {relative(iso)}
@@ -15,5 +15,5 @@ export function Time({ iso }) {
 }
 
 export function Duration({ start, end }) {
-  return <span className={start ? 'num' : 'num muted'}>{elapsed(start, end)}</span>;
+  return <span className={start ? 'tabular-nums' : 'text-ink-2 tabular-nums'}>{elapsed(start, end)}</span>;
 }

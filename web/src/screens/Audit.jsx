@@ -5,7 +5,6 @@
 // search box, which the SPA applies to the pages loaded so far. /admin/audit?row=<id> opens the
 // list at that row, the chain's first broken row.
 import { Fragment, useState } from 'react';
-import './admin.css';
 import { api } from '../lib/api.js';
 import { auditAction, auditRows, rowCursor } from '../lib/admin.js';
 import { everyPage } from '../lib/dashboard.js';
@@ -37,7 +36,12 @@ function query(f, row) {
 }
 
 function Target({ e }) {
-  if (e.targetType === 'run') return <a href={`/runs/${e.targetId}`}>Run {e.targetId}</a>;
+  if (e.targetType === 'run')
+    return (
+      <a className="font-semibold" href={`/runs/${e.targetId}`}>
+        Run {e.targetId}
+      </a>
+    );
   return `${e.targetType} ${e.targetId}`;
 }
 
@@ -46,17 +50,17 @@ const n = (v) => v.toLocaleString('en');
 // Chain is the R48 line: verified with the count and head, broken with a link to the first broken
 // row, or not yet checked; and the rows the sealer has not reached yet.
 function Chain({ chain }) {
-  if (chain.error) return <span className="error-text">{chain.error.message}</span>;
+  if (chain.error) return <span className="text-bad">{chain.error.message}</span>;
   const c = chain.data;
   if (!c) return 'Loading the chain state';
   return (
-    <span className="chain">
+    <span data-testid="audit-chain" className="leading-7">
       {c.state === 'verified' && (
         <>
           <Chip lamp="succeeded">Verified</Chip> {n(c.count)} sealed rows
           {c.head && (
             <>
-              , head {n(c.head.seq)} <span className="mono">{c.head.hash.slice(0, 12)}</span> sealed <Time iso={c.head.at} />
+              , head {n(c.head.seq)} <span className="font-mono text-[12.5px] text-ink">{c.head.hash.slice(0, 12)}</span> sealed <Time iso={c.head.at} />
             </>
           )}
           . Checked <Time iso={c.checkedAt} />.
@@ -134,7 +138,7 @@ export default function Audit({ session, query: params }) {
       <Diagnostics error={verify.error} />
       <Toolbar searchLabel="Search loaded events" search={search} onSearch={setSearch} count={first.data && `${rows(first.data).length} events`}>
         {actors.data && (
-          <div className="toolbar-select">
+          <div className="w-[min(200px,100%)] [&_input]:w-0 [&>div]:mb-0">
             <Select
               label="Actor"
               hideLabel
@@ -154,13 +158,12 @@ export default function Audit({ session, query: params }) {
         )}
       </Toolbar>
       {row && (
-        <p className="muted audit-from">
+        <p className="mb-3 text-ink-2">
           Showing events from row {row} down. <a href="/admin/audit">Show the newest</a>
         </p>
       )}
       <Panel
         poll={first}
-        className="flush"
         empty={(d) => rows(d).length === 0}
         emptyText={
           next ? 'No event in the loaded pages matches. Load more to search older events.' : filtered || q ? 'No events match these filters.' : 'No events yet.'
@@ -172,13 +175,13 @@ export default function Audit({ session, query: params }) {
             <Table label="Audit events" head={['Time', 'Actor', 'Action', 'Target', '']}>
               {rows(d).map((e) => (
                 <Fragment key={e.id}>
-                  <tr className={e.id === row ? 'audit-row-at' : undefined}>
-                    <td>
+                  <tr className={e.id === row ? '[&>td]:bg-tint' : undefined}>
+                    <td className="text-sm whitespace-nowrap text-ink-2">
                       <Time iso={e.at} />
                     </td>
-                    <td>{e.actor ?? <span className="muted">system</span>}</td>
+                    <td>{e.actor ?? <span className="text-ink-2">system</span>}</td>
                     <td>
-                      {e.action}
+                      <span className="font-mono text-[12.5px]">{e.action}</span>
                       {e.id === chain.data?.break?.rowId && (
                         <>
                           {' '}
@@ -189,7 +192,7 @@ export default function Audit({ session, query: params }) {
                     <td>
                       <Target e={e} />
                     </td>
-                    <td className="actions-cell">
+                    <td className="text-right whitespace-nowrap">
                       {e.data && (
                         <button type="button" className="text" aria-expanded={shown === e.id} onClick={() => setShown(shown === e.id ? null : e.id)}>
                           {shown === e.id ? 'Hide data' : 'Show data'}
@@ -198,16 +201,18 @@ export default function Audit({ session, query: params }) {
                     </td>
                   </tr>
                   {shown === e.id && (
-                    <tr className="audit-data">
+                    <tr>
                       <td colSpan={5}>
-                        <pre className="mono">{JSON.stringify(e.data, null, 2)}</pre>
+                        <pre className="max-h-[360px] overflow-auto rounded-ctl bg-log px-3.5 py-3 text-[12.5px] leading-relaxed whitespace-pre-wrap break-all text-log-ink">
+                          {JSON.stringify(e.data, null, 2)}
+                        </pre>
                       </td>
                     </tr>
                   )}
                 </Fragment>
               ))}
             </Table>
-            <div className="actions">{moreButton}</div>
+            {moreButton && <div className="mt-3.5 flex gap-2">{moreButton}</div>}
             <Diagnostics error={act.error} />
           </>
         )}

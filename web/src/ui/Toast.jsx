@@ -20,9 +20,9 @@ export function Toasts({ children }) {
   return (
     <ToastContext.Provider value={toast}>
       {children}
-      <div className="toasts" role="status">
+      <div className="fixed right-[18px] bottom-[18px] left-[18px] pointer-events-none z-60 flex flex-col items-end gap-2" role="status">
         {list.map((t) => (
-          <p key={t.id} className="toast">
+          <p key={t.id} className="pointer-events-auto max-w-[360px] rounded-ctl bg-ink px-4 py-[11px] text-on-ink shadow-toast transition-[opacity,translate] duration-[180ms] ease-out starting:translate-y-2 starting:opacity-0">
             {t.text}
           </p>
         ))}

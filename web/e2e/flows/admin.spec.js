@@ -120,7 +120,7 @@ test.describe('as admin', () => {
     await page.goto('/admin/audit');
     await page.getByRole('button', { name: 'Verify', exact: true }).click();
     await expect(toast(page, 'Audit chain verified')).toBeVisible();
-    await expect(page.locator('.chain')).toContainText(/^Verified [\d,]+ sealed rows, head [\d,]+ [0-9a-f]{12} sealed .+\. Checked .+\./);
+    await expect(page.getByTestId('audit-chain')).toContainText(/^Verified [\d,]+ sealed rows, head [\d,]+ [0-9a-f]{12} sealed .+\. Checked .+\./);
     await expect(page.getByRole('region', { name: 'Audit events' })).toBeVisible();
     await shot(page, 'audit');
   });

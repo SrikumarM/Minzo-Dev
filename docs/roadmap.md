@@ -513,6 +513,28 @@ How it is met: `scripts/web.sh e2e` runs the Playwright flows in `web/e2e/flows/
 `TestWebHarness`, with screenshots at 1280 and 360 px in both themes. Go tests cover the
 catalogue, the route matrix, Own scope, the guards, robots and the audit chain.
 
+### M14c: Web UI on Vite and Tailwind CSS
+
+Done. What shipped ([ADR 0024](adr/0024-web-ui-vite-tailwind-lucide-bundled-font-and-build-only-licences.md)):
+
+1. The SPA builds with Vite and is styled with Tailwind CSS v4; `web/dist.test.mjs` checks every
+   build for inline script or style, more than one script or stylesheet, and `data:` URIs. The
+   CSP and the embed are unchanged.
+2. Every screen is redrawn after the owner's reference prototype ([web-ui.md section
+   19](web-ui.md#19-visual-design)): ruled rows, heavy wide headings, the stage rail on the run
+   page, Archivo and JetBrains Mono bundled under OFL-1.1, icons from lucide-react. Screens,
+   routes, copy and API calls are unchanged.
+3. The licence lint allows OFL-1.1 for `@fontsource-variable/` packages and names its build-only
+   exceptions (`lightningcss*` under MPL-2.0, `tslib` under 0BSD).
+4. The flows read the audit chain, the task status and the log viewer by attributes, not classes.
+5. TD-110 and TD-111 added.
+
+**Accept when:** the browser test flows pass with screenshots of every screen.
+
+How it is met: `scripts/web.sh e2e` runs every flow, including a check that the bundled face
+keeps tabular figures, and `docker build -f deploy/server.Dockerfile` builds the bundle in the
+server image.
+
 ### M15: Examples, docs, end-to-end harness
 
 Done. What shipped ([ADR 0023](adr/0023-e2e-harness-docs-drift-tests-and-shared-listener.md)):

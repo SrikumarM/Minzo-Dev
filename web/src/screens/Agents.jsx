@@ -13,21 +13,41 @@ import { Confirm } from '../ui/Confirm.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Empty } from '../ui/Empty.jsx';
 import { Field } from '../ui/Field.jsx';
+import { Icon } from '../ui/Icon.jsx';
 import { OverflowMenu } from '../ui/OverflowMenu.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
-import { Panel } from '../ui/Panel.jsx';
+import { H3, Panel } from '../ui/Panel.jsx';
 import { Select } from '../ui/Select.jsx';
 import { Status } from '../ui/Status.jsx';
 import { Table } from '../ui/Table.jsx';
+import { Tabs } from '../ui/Tabs.jsx';
 import { Time } from '../ui/Time.jsx';
 import { Toolbar } from '../ui/Toolbar.jsx';
 import { useToast } from '../ui/Toast.jsx';
 import { NAME_HINT } from './Environments.jsx';
 import { everyPage } from '../lib/dashboard.js';
-import './agents.css';
 
 const STATUSES = ['idle', 'busy', 'offline', 'disabled'];
-const total = (a) => a.idle + a.busy + a.offline + a.disabled;
+const STATUS_TABS = [{ id: '', label: 'All' }, ...STATUSES.map((s) => ({ id: s, label: s[0].toUpperCase() + s.slice(1) }))];
+const SUB = 'text-[12.5px] text-ink-2';
+
+// Counts is a pool's agents by status as lamps with bold numbers ("3 idle"), skipping zeros.
+function Counts({ agents: c }) {
+  const shown = STATUSES.filter((s) => c[s]);
+  if (shown.length === 0) return <span className="text-ink-2">No agents</span>;
+  return (
+    <span className="inline-flex flex-wrap gap-x-3.5 gap-y-1 text-sm">
+      {shown.map((s) => (
+        <span key={s} className="inline-flex items-center gap-1.5 whitespace-nowrap">
+          <Icon name={s} size={14} />
+          <span>
+            <b className="font-bold tabular-nums">{c[s]}</b> {s}
+          </span>
+        </span>
+      ))}
+    </span>
+  );
+}
 
 export default function Agents({ session, query: address }) {
   const pools = usePoll(() => everyPage('/api/pools'), 15000);
@@ -73,103 +93,97 @@ export default function Agents({ session, query: address }) {
   return (
     <>
       <PageHeader title="Pools and agents" description="A job runs on an idle agent of the pool its pipeline names." actions={newPool} />
-      <div className="agents-lists">
-        <Panel
-          title="Pools"
-          count={pools.data?.items.length}
-          poll={pools}
-          empty={(d) => d.items.length === 0}
-          emptyText="No pools. Create one, or let a registration token with auto-create make it."
-          emptyAction={newPool}
-        >
-          {(d) => (
-            <Table label="Pools" head={['Name', 'Description', ...['Agents', 'Idle', 'Busy', 'Offline', 'Disabled'].map((label) => ({ label, num: true })), '']}>
-              {d.items.map((p) => (
-                <tr key={p.id}>
-                  <td>{p.name}</td>
-                  <td>{p.description || <span className="muted">-</span>}</td>
-                  <td className="num">{total(p.agents)}</td>
-                  {STATUSES.map((s) => (
-                    <td key={s} className="num">
-                      {p.agents[s]}
+      <Panel
+        title="Pools"
+        count={pools.data?.items.length}
+        poll={pools}
+        empty={(d) => d.items.length === 0}
+        emptyText="No pools. Create one, or let a registration token with auto-create make it."
+        emptyAction={newPool}
+      >
+        {(d) => (
+          <Table label="Pools" head={['Name', 'Agents', '']}>
+            {d.items.map((p) => (
+              <tr key={p.id}>
+                <td>
+                  <div className="font-semibold">{p.name}</div>
+                  {p.description && <div className={SUB}>{p.description}</div>}
+                </td>
+                <td>
+                  <Counts agents={p.agents} />
+                </td>
+                <td className="w-px text-right">
+                  <button type="button" className="text" aria-label={`Show agents of ${p.name}`} onClick={() => setFilter({ ...filter, pool: p.name })}>
+                    Show agents
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </Table>
+        )}
+      </Panel>
+      <Panel
+        title="Agents"
+        count={agents.data && rows.length}
+        poll={agents}
+        empty={(d) => !filtered && d.items.length === 0}
+        emptyText="No agents. An agent appears here when it registers with a token or a robot."
+        emptyAction={<a href="/admin/regtokens">Tokens</a>}
+        className="mt-[34px]"
+      >
+        {() => (
+          <>
+            <Toolbar searchLabel="Search agents" search={search} onSearch={setSearch}>
+              <div className="flex-[0_1_200px] max-sm:flex-[1_1_160px] [&>div]:mb-0">
+                <Select label="Pool" hideLabel value={filter.pool} onChange={(pool) => setFilter({ ...filter, pool })} options={poolOptions} />
+              </div>
+            </Toolbar>
+            <Tabs label="Status" tabs={STATUS_TABS} value={filter.status} onChange={(status) => setFilter({ ...filter, status })} />
+            <Diagnostics error={failed} />
+            {rows.length === 0 && (
+              <div className="border-t-2 border-ink">
+                <Empty>No agents match this search and these filters.</Empty>
+              </div>
+            )}
+            {rows.length > 0 && (
+              <Table label="Agents" head={['Name', 'Status', 'Pool', 'Version', 'Last heartbeat', 'Environments', ...(edit || remove ? [''] : [])]}>
+                {rows.map((a) => (
+                  <tr key={a.id}>
+                    <td className="whitespace-nowrap">
+                      <button type="button" className="text no-underline hover:underline" onClick={() => setOpen(a)}>
+                        {a.name}
+                      </button>
+                      <div className={SUB}>{[a.hostname, `${a.os} ${a.arch}`].filter(Boolean).join(', ')}</div>
                     </td>
-                  ))}
-                  <td className="actions-cell">
-                    <button type="button" className="text" aria-label={`Show agents of ${p.name}`} onClick={() => setFilter({ ...filter, pool: p.name })}>
-                      Show agents
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </Table>
-          )}
-        </Panel>
-        <Panel
-          title="Agents"
-          count={agents.data && rows.length}
-          poll={agents}
-          empty={(d) => !filtered && d.items.length === 0}
-          emptyText="No agents. An agent appears here when it registers with a token or a robot."
-          emptyAction={<a href="/admin/regtokens">Tokens</a>}
-        >
-          {() => (
-            <>
-              <Toolbar searchLabel="Search agents" search={search} onSearch={setSearch}>
-                <div className="agents-pool">
-                  <Select label="Pool" hideLabel value={filter.pool} onChange={(pool) => setFilter({ ...filter, pool })} options={poolOptions} />
-                </div>
-                <select aria-label="Status" value={filter.status} onChange={(e) => setFilter({ ...filter, status: e.target.value })}>
-                  <option value="">All statuses</option>
-                  {STATUSES.map((s) => (
-                    <option key={s} value={s}>
-                      {s[0].toUpperCase() + s.slice(1)}
-                    </option>
-                  ))}
-                </select>
-              </Toolbar>
-              <Diagnostics error={failed} />
-              {rows.length === 0 && <Empty>No agents match this search and these filters.</Empty>}
-              {rows.length > 0 && (
-                <Table label="Agents" head={['Name', 'Status', 'Pool', 'Hostname', 'OS and architecture', 'Version', 'Last heartbeat', 'Environments', ...(edit || remove ? [''] : [])]}>
-                  {rows.map((a) => (
-                    <tr key={a.id}>
-                      <td>
-                        <button type="button" className="text" onClick={() => setOpen(a)}>
-                          {a.name}
-                        </button>
+                    <td>
+                      <Status status={a.status} />
+                    </td>
+                    <td className="font-mono text-[12.5px]">{a.pool}</td>
+                    <td className="font-mono text-[12.5px]">{a.version}</td>
+                    <td className="text-sm whitespace-nowrap text-ink-2">
+                      <Time iso={a.lastHeartbeatAt} />
+                    </td>
+                    <td className="text-sm">
+                      {a.environments.length === 0 && <span className="text-ink-2">-</span>}
+                      {a.environments.map((m) => (
+                        <div key={`${m.project}/${m.environment}`} className="whitespace-nowrap">
+                          {`${m.project}/${m.environment}`}
+                          {m.tags.length > 0 && <span className="text-ink-2">{` (${m.tags.join(', ')})`}</span>}
+                        </div>
+                      ))}
+                    </td>
+                    {(edit || remove) && (
+                      <td className="w-px text-right">
+                        <OverflowMenu label={`More actions for ${a.name}`} items={more(a)} />
                       </td>
-                      <td>
-                        <Status status={a.status} />
-                      </td>
-                      <td>{a.pool}</td>
-                      <td>{a.hostname || <span className="muted">-</span>}</td>
-                      <td>{`${a.os} ${a.arch}`}</td>
-                      <td>{a.version}</td>
-                      <td>
-                        <Time iso={a.lastHeartbeatAt} />
-                      </td>
-                      <td>
-                        {a.environments.length === 0 && <span className="muted">-</span>}
-                        {a.environments.map((m) => (
-                          <div key={`${m.project}/${m.environment}`}>
-                            {`${m.project}/${m.environment}`}
-                            {m.tags.length > 0 && <span className="muted">{` (${m.tags.join(', ')})`}</span>}
-                          </div>
-                        ))}
-                      </td>
-                      {(edit || remove) && (
-                        <td className="actions-cell">
-                          <OverflowMenu label={`More actions for ${a.name}`} items={more(a)} />
-                        </td>
-                      )}
-                    </tr>
-                  ))}
-                </Table>
-              )}
-            </>
-          )}
-        </Panel>
-      </div>
+                    )}
+                  </tr>
+                ))}
+              </Table>
+            )}
+          </>
+        )}
+      </Panel>
       {creating && (
         <NewPool
           onClose={(name) => {
@@ -233,15 +247,19 @@ function AgentDetail({ agent, edit, onSaved, onClose }) {
   };
   return (
     <SideSheet title={agent.name} onClose={onClose} onSubmit={edit ? save : undefined} submitLabel="Save capabilities" busy={act.busy} error={act.error}>
-      <p className="agent-status">
+      <p className="mb-5 flex flex-wrap items-center gap-x-[22px] gap-y-1.5 text-sm text-ink-2">
         <Status status={agent.status} />
-        <span className="muted">
-          {agent.pool}, {agent.hostname || 'no hostname'}, registered <Time iso={agent.registeredAt} />
+        <span>
+          Pool <b className="font-semibold text-ink">{agent.pool}</b>
+        </span>
+        <span>{agent.hostname || 'no hostname'}</span>
+        <span>
+          Registered <Time iso={agent.registeredAt} />
         </span>
       </p>
-      <h3>System capabilities</h3>
+      <h3 className={H3}>System capabilities</h3>
       <CapsTable label="System capabilities" map={agent.capabilities} />
-      <h3>User capabilities</h3>
+      <h3 className={`${H3} mt-6`}>User capabilities</h3>
       {edit ? (
         <>
           <Field label="User capabilities" hint="One name=value per line. Each replaces a reported capability with the same name.">
@@ -258,13 +276,13 @@ function AgentDetail({ agent, edit, onSaved, onClose }) {
 
 function CapsTable({ label, map }) {
   const entries = Object.entries(map ?? {});
-  if (entries.length === 0) return <p className="muted">None.</p>;
+  if (entries.length === 0) return <p className="border-t-2 border-ink py-2.5 text-ink-2">None.</p>;
   return (
     <Table label={label} head={['Name', 'Value']}>
       {entries.map(([k, v]) => (
         <tr key={k}>
-          <td>{k}</td>
-          <td className="wrap">{v}</td>
+          <td className="font-mono text-[12.5px]">{k}</td>
+          <td className="font-mono text-[12.5px] break-all">{v}</td>
         </tr>
       ))}
     </Table>

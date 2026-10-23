@@ -10,6 +10,7 @@ import { Chip } from '../ui/Chip.jsx';
 import { ShownOnce } from '../ui/Copy.jsx';
 import { SideSheet } from '../ui/Dialog.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
+import { Empty } from '../ui/Empty.jsx';
 import { Field } from '../ui/Field.jsx';
 import { OverflowMenu } from '../ui/OverflowMenu.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
@@ -20,9 +21,26 @@ import { Time } from '../ui/Time.jsx';
 import { Toolbar } from '../ui/Toolbar.jsx';
 import { useToast } from '../ui/Toast.jsx';
 import { everyPage } from '../lib/dashboard.js';
-import './agents.css';
 
-export const listed = (l) => (l.length ? l.join(', ') : <span className="muted">-</span>);
+// listed shows names as quiet chips, or a dash for none.
+export const listed = (l) =>
+  l.length ? (
+    <span className="inline-flex flex-wrap gap-1">
+      {l.map((n) => (
+        <span key={n} className="rounded-chip bg-tint px-[7px] py-px text-xs font-semibold whitespace-nowrap text-ink-2">
+          {n}
+        </span>
+      ))}
+    </span>
+  ) : (
+    <span className="text-ink-2">-</span>
+  );
+// noMatch is a list's empty search, under the board's rule.
+export const noMatch = (text) => (
+  <div className="border-t-2 border-ink">
+    <Empty>{text}</Empty>
+  </div>
+);
 export const usesText = (t) => (t.maxUses == null ? t.uses : `${t.uses} of ${t.maxUses}`);
 export const counted = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 export const matches = (t, search) => t.name.toLowerCase().includes(search.trim().toLowerCase());
@@ -61,54 +79,52 @@ export default function Tokens({ session }) {
           ))}
         </select>
       </Toolbar>
-      <div className="agents-lists">
-        <Panel
-          poll={list}
-          empty={(d) => d.items.length === 0}
-          emptyText="No registration tokens. Create one to register an agent."
-          emptyAction={create}
-        >
-          {() =>
-            rows.length === 0 ? (
-              <p className="panel-state muted">No token matches this search.</p>
-            ) : (
-              <Table
-                label="Registration tokens"
-                head={['Name', 'State', 'Allowed pools', 'Allowed environments', { label: 'Uses', num: true }, 'Expires', ...(revoke ? [''] : [])]}
-              >
-                {rows.map((t) => {
-                  const [lamp, word] = stateOf(t, now);
-                  const notes = [t.autoCreate && 'Auto-create', t.startDisabled && 'Hold until enabled'].filter(Boolean).join(', ');
-                  return (
-                    <tr key={t.id}>
-                      <td>
-                        {t.name}
-                        {notes && <div className="meta">{notes}</div>}
+      <Panel
+        poll={list}
+        empty={(d) => d.items.length === 0}
+        emptyText="No registration tokens. Create one to register an agent."
+        emptyAction={create}
+      >
+        {() =>
+          rows.length === 0 ? (
+            noMatch('No token matches this search.')
+          ) : (
+            <Table
+              label="Registration tokens"
+              head={['Name', 'State', 'Allowed pools', 'Allowed environments', { label: 'Uses', num: true }, 'Expires', ...(revoke ? [''] : [])]}
+            >
+              {rows.map((t) => {
+                const [lamp, word] = stateOf(t, now);
+                const notes = [t.autoCreate && 'Auto-create', t.startDisabled && 'Hold until enabled'].filter(Boolean).join(', ');
+                return (
+                  <tr key={t.id}>
+                    <td>
+                      <div className="font-semibold">{t.name}</div>
+                      {notes && <div className="text-[12.5px] text-ink-2">{notes}</div>}
+                    </td>
+                    <td>
+                      <Chip lamp={lamp}>{word}</Chip>
+                    </td>
+                    <td>{listed(t.allowedPools)}</td>
+                    <td>{listed(t.allowedEnvironments)}</td>
+                    <td className="num">{usesText(t)}</td>
+                    <td className="text-sm whitespace-nowrap text-ink-2">
+                      <Time iso={t.expiresAt} />
+                    </td>
+                    {revoke && (
+                      <td className="w-px text-right">
+                        {!t.revokedAt && (
+                          <OverflowMenu label={`More actions for ${t.name}`} items={[{ label: 'Revoke token', danger: true, onSelect: () => setRevoking(t) }]} />
+                        )}
                       </td>
-                      <td>
-                        <Chip lamp={lamp}>{word}</Chip>
-                      </td>
-                      <td>{listed(t.allowedPools)}</td>
-                      <td>{listed(t.allowedEnvironments)}</td>
-                      <td className="num">{usesText(t)}</td>
-                      <td>
-                        <Time iso={t.expiresAt} />
-                      </td>
-                      {revoke && (
-                        <td className="actions-cell">
-                          {!t.revokedAt && (
-                            <OverflowMenu label={`More actions for ${t.name}`} items={[{ label: 'Revoke token', danger: true, onSelect: () => setRevoking(t) }]} />
-                          )}
-                        </td>
-                      )}
-                    </tr>
-                  );
-                })}
-              </Table>
-            )
-          }
-        </Panel>
-      </div>
+                    )}
+                  </tr>
+                );
+              })}
+            </Table>
+          )
+        }
+      </Panel>
       {creating && (
         <CreateToken
           onClose={() => {
@@ -139,6 +155,9 @@ export default function Tokens({ session }) {
 
 // TargetFields are the create sheet's pools, environments, hold and max uses (R34). With autoCreate,
 // the pools also take a name that is no pool yet (plan Outstanding Questions default).
+const HINT = '-mt-2 mb-3.5 text-sm text-ink-2';
+const CHECK = 'mb-3.5 flex items-center gap-2';
+
 export function TargetFields({ form, setForm, autoCreate = false }) {
   const [fresh, setFresh] = useState('');
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
@@ -156,9 +175,9 @@ export function TargetFields({ form, setForm, autoCreate = false }) {
         source="/api/pools"
         toOption={(p) => ({ value: p.name, label: p.name })}
       />
-      <p className="hint">An agent registers into one of these pools. Choose at least one.</p>
+      <p className={HINT}>An agent registers into one of these pools. Choose at least one.</p>
       {autoCreate && (
-        <div className="new-pool">
+        <div className="flex items-start gap-2 sm:max-w-[360px] [&>label]:flex-1">
           <Field label="New pool" hint="A pool that does not exist yet; the first agent that names it creates it.">
             <input
               maxLength={64}
@@ -171,7 +190,7 @@ export function TargetFields({ form, setForm, autoCreate = false }) {
               }}
             />
           </Field>
-          <button type="button" onClick={add}>
+          <button type="button" className="mt-[23px]" onClick={add}>
             Add pool
           </button>
         </div>
@@ -183,8 +202,8 @@ export function TargetFields({ form, setForm, autoCreate = false }) {
         source="/api/environments"
         toOption={(e) => ({ value: `${e.project}/${e.name}`, label: `${e.project}/${e.name}` })}
       />
-      <p className="hint">An agent may join these environments as a deployment target. Leave empty for none.</p>
-      <label className="check">
+      <p className={HINT}>An agent may join these environments as a deployment target. Leave empty for none.</p>
+      <label className={CHECK}>
         <input type="checkbox" checked={form.startDisabled} onChange={set('startDisabled')} />
         Hold until enabled: agents start disabled until an admin enables them
       </label>
@@ -241,7 +260,7 @@ function CreateToken({ onClose }) {
       <Field label="Name" hint="What the token is for, for example iis-prod-fleet-2026-10.">
         <input required maxLength={100} value={form.name} onChange={set('name')} />
       </Field>
-      <label className="check">
+      <label className={CHECK}>
         <input type="checkbox" checked={form.autoCreate} onChange={set('autoCreate')} />
         Auto-create: an agent may name a pool that does not exist, and it is created
       </label>

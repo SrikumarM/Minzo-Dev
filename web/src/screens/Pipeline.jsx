@@ -12,7 +12,7 @@ import { span } from '../lib/time.js';
 import { useAction, usePoll } from '../hooks.js';
 import { SideSheet } from '../ui/Dialog.jsx';
 import { Glyph } from '../ui/Glyph.jsx';
-import { PageHeader } from '../ui/PageHeader.jsx';
+import { H1 } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { RunRef } from '../ui/RunRef.jsx';
 import { Status } from '../ui/Status.jsx';
@@ -22,7 +22,6 @@ import { Duration, Time } from '../ui/Time.jsx';
 import { useToast } from '../ui/Toast.jsx';
 import { FolderPicker, RunHistory, pipelinesOf } from './Pipelines.jsx';
 import { QueueDialog } from './QueueDialog.jsx';
-import './delivery.css';
 
 const TABS = [
   { id: 'runs', label: 'Runs' },
@@ -56,35 +55,42 @@ export default function Pipeline({ project, id, session }) {
   );
   return (
     <>
-      <div className="item-head">
-        <a className="back" href={projectPath(project, '/pipelines')} aria-label="Back to pipelines">
-          <Glyph name="chevron" />
+      <header className="mb-[22px] flex flex-wrap items-center gap-3.5">
+        <a className="grid size-[38px] shrink-0 place-items-center rounded-full text-ink no-underline hover:bg-tint" href={projectPath(project, '/pipelines')} aria-label="Back to pipelines">
+          <Glyph name="back" size={20} />
         </a>
-        <PageHeader title={p?.name ?? 'Pipeline'} description={p && (p.folder ? `Folder ${p.folder}` : 'No folder')} actions={actions} />
-      </div>
-      <Panel className="flat" poll={list} empty={() => !p} emptyText={`No pipeline ${id} in ${project}. Pick one from Pipelines.`}>
+        <div className="min-w-0 flex-[1_1_320px]">
+          <h1 className={`${H1} break-words`}>{p?.name ?? 'Pipeline'}</h1>
+          {p && (
+            <p className="mt-1.5 flex flex-wrap gap-x-[22px] gap-y-1.5 text-sm text-ink-2">
+              <span>{p.folder ? `Folder ${p.folder}` : 'No folder'}</span>
+              <span className="min-w-0 break-all font-mono text-ink">{p.repo}</span>
+              <span>
+                Default branch <b className="font-semibold text-ink">{p.defaultBranch}</b>
+              </span>
+              <span>
+                Connection <b className="font-semibold text-ink">{p.connection}</b>
+              </span>
+              <span className="min-w-0 break-all">
+                YAML path <b className="font-mono font-semibold text-ink">{p.yamlPath}</b>
+              </span>
+              <span>
+                Status check <b className="font-semibold text-ink">ci/{p.statusName}</b>
+              </span>
+            </p>
+          )}
+        </div>
+        {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+      </header>
+      <Panel poll={list} empty={() => !p} emptyText={`No pipeline ${id} in ${project}. Pick one from Pipelines.`}>
         {() => (
           <>
-            <dl className="facts">
-              <div>
-                <dt>Repository</dt>
-                <dd className="wrap">
-                  {p.connection}, {p.repo} on {p.defaultBranch}
-                </dd>
-              </div>
-              <div>
-                <dt>YAML path</dt>
-                <dd className="wrap">{p.yamlPath}</dd>
-              </div>
-              <div>
-                <dt>Status check</dt>
-                <dd>ci/{p.statusName}</dd>
-              </div>
-            </dl>
-            {p.rulesError && <p className="warn facts-warn">The pipeline file on {p.defaultBranch} could not be read: {p.rulesError}</p>}
-            <div className="view-tabs">
-              <Tabs label="Pipeline history" tabs={TABS} value={tab} onChange={setTab} />
-            </div>
+            {p.rulesError && (
+              <p className="mb-[18px] rounded-ctl bg-warn-tint px-3.5 py-[11px] text-warn">
+                The pipeline file on {p.defaultBranch} could not be read: {p.rulesError}
+              </p>
+            )}
+            <Tabs label="Pipeline history" tabs={TABS} value={tab} onChange={setTab} />
             {tab === 'runs' && <RunHistory project={project} pipelineId={id} emptyText={`No run of ${p.name} yet. Run the pipeline to start one.`} />}
             {tab === 'stages' && <Stages base={base} />}
             {tab === 'branches' && <Branches base={base} />}
@@ -102,7 +108,7 @@ export default function Pipeline({ project, id, session }) {
 function Stages({ base }) {
   const poll = usePoll(() => api(`${base}/stages`), 15000, [base]);
   return (
-    <Panel className="flat" poll={poll} empty={(d) => d.items.length === 0} emptyText="No run of this pipeline has a stage yet.">
+    <Panel poll={poll} empty={(d) => d.items.length === 0} emptyText="No run of this pipeline has a stage yet.">
       {(d) => (
         <Table label="Stages" head={['Stage', 'Latest result', 'Run', 'Started', { label: 'Elapsed', num: true }]}>
           {d.items.map((s) => (
@@ -115,7 +121,7 @@ function Stages({ base }) {
                   </td>
                   <td>
                     <a href={`/runs/${s.run.id}`}>{runTitle(s.run)}</a>
-                    <span className="meta block">
+                    <span className="block text-[12.5px] text-ink-2">
                       {s.run.requestedBy ? `${s.run.requestedBy}, ` : ''}
                       {shortBranch(s.run.sourceBranch)}
                     </span>
@@ -128,7 +134,7 @@ function Stages({ base }) {
                   </td>
                 </>
               ) : (
-                <td colSpan={4} className="muted">
+                <td colSpan={4} className="text-ink-2">
                   Not run in the last 50 runs
                 </td>
               )}
@@ -144,7 +150,7 @@ function Stages({ base }) {
 function Branches({ base }) {
   const poll = usePoll(() => api(`${base}/branches`), 15000, [base]);
   return (
-    <Panel className="flat" poll={poll} empty={(d) => d.items.length === 0} emptyText="No branch of this pipeline has run yet.">
+    <Panel poll={poll} empty={(d) => d.items.length === 0} emptyText="No branch of this pipeline has run yet.">
       {(d) => (
         <Table label="Branches" head={['Branch', 'Latest run', 'Requested by', { label: 'Started', num: true }, { label: 'Duration', num: true }]}>
           {d.items.map((r) => (
@@ -153,7 +159,7 @@ function Branches({ base }) {
               <td>
                 <RunRef run={r} />
               </td>
-              <td>{r.requestedBy || <span className="muted">-</span>}</td>
+              <td>{r.requestedBy || <span className="text-ink-2">-</span>}</td>
               <td className="num">
                 <Time iso={r.startedAt ?? r.createdAt} />
               </td>
@@ -168,24 +174,25 @@ function Branches({ base }) {
   );
 }
 
+const FIGURE = 'mt-1 text-[34px] leading-tight font-extrabold tabular-nums font-stretch-[112%]';
 const runs = (n) => `${n} ${n === 1 ? 'run' : 'runs'}`;
 
 // Analytics: pass rate and average duration of the latest 50 completed runs, each with the runs it covers (R70).
 function Analytics({ base }) {
   const poll = usePoll(() => api(`${base}/analytics`), 15000, [base]);
   return (
-    <Panel className="flat" poll={poll}>
+    <Panel poll={poll}>
       {(a) => (
-        <dl className="figures">
-          <div>
-            <dt>Pass rate</dt>
-            <dd className="figure">{passRate(a) ?? '-'}</dd>
-            <dd className="meta">{a.completed ? `Of the latest ${runs(a.completed)} completed, counting succeeded with issues` : 'No completed run yet'}</dd>
+        <dl className="grid max-w-[720px] gap-x-11 border-t-2 border-ink sm:grid-cols-2">
+          <div className="border-b border-rule px-1.5 py-4">
+            <dt className="font-semibold text-ink-2">Pass rate</dt>
+            <dd className={FIGURE}>{passRate(a) ?? '-'}</dd>
+            <dd className="mt-1.5 text-sm text-ink-2">{a.completed ? `Of the latest ${runs(a.completed)} completed, counting succeeded with issues` : 'No completed run yet'}</dd>
           </div>
-          <div>
-            <dt>Average duration</dt>
-            <dd className="figure">{a.averageDurationSeconds == null ? '-' : span(a.averageDurationSeconds)}</dd>
-            <dd className="meta">{a.durationRuns ? `Over the latest ${runs(a.durationRuns)}` : 'No completed run yet'}</dd>
+          <div className="border-b border-rule px-1.5 py-4">
+            <dt className="font-semibold text-ink-2">Average duration</dt>
+            <dd className={FIGURE}>{a.averageDurationSeconds == null ? '-' : span(a.averageDurationSeconds)}</dd>
+            <dd className="mt-1.5 text-sm text-ink-2">{a.durationRuns ? `Over the latest ${runs(a.durationRuns)}` : 'No completed run yet'}</dd>
           </div>
         </dl>
       )}

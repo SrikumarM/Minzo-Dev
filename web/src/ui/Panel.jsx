@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Panel: one region with its heading that loads, fails and empties on its own (KTD4).
+// Panel: one section of a screen with its heading, which loads, fails and empties on its own.
+// Its list sits on the canvas under the heading; sections are spaced, never boxed in cards.
 // Props: title, count (number beside the title), actions (node at the heading's right),
 // poll ({data, error, loading, reload} from usePoll; leave out for static content),
 // empty (data => true when there is nothing to show), emptyText, emptyAction (node, when permitted),
-// className, children (data => node, or a node).
+// className (layout utilities), children (data => node, or a node).
 import { useId } from 'react';
 import { Empty } from './Empty.jsx';
+
+export const H3 = 'mb-2 text-[14.5px] font-bold';
+export const H2 = 'text-lg font-bold tracking-[-0.005em] font-stretch-[112%]';
 
 export function Panel({ title, count, actions, poll, empty, emptyText, emptyAction, className = '', children }) {
   const id = useId();
@@ -14,7 +18,7 @@ export function Panel({ title, count, actions, poll, empty, emptyText, emptyActi
   let body;
   if (error) {
     body = (
-      <p className="panel-state error-text" role="alert">
+      <p className="border-t-2 border-ink py-4 text-bad" role="alert">
         {error.message}
         {error.retry && (
           <>
@@ -27,20 +31,24 @@ export function Panel({ title, count, actions, poll, empty, emptyText, emptyActi
       </p>
     );
   } else if (poll && data === undefined) {
-    body = <p className="panel-state muted">Loading</p>;
+    body = <p className="border-t-2 border-ink py-4 text-ink-2">Loading</p>;
   } else if (empty?.(data)) {
-    body = <Empty action={emptyAction}>{emptyText}</Empty>;
+    body = (
+      <div className="border-t-2 border-ink">
+        <Empty action={emptyAction}>{emptyText}</Empty>
+      </div>
+    );
   } else {
     body = typeof children === 'function' ? children(data) : children;
   }
   return (
-    <section className={`panel ${className}`} aria-labelledby={title ? id : undefined} aria-busy={poll && data === undefined && !error}>
+    <section className={`min-w-0 ${className}`} aria-labelledby={title ? id : undefined} aria-busy={poll && data === undefined && !error}>
       {(title || actions) && (
-        <header className="panel-head">
+        <header className="mb-2.5 flex flex-wrap items-baseline justify-between gap-3">
           {title && (
-            <h2 id={id}>
+            <h2 id={id} className={H2}>
               {title}
-              {count != null && <span className="count">{count}</span>}
+              {count != null && <span className="ml-2 text-base font-semibold text-ink-2 tabular-nums font-stretch-100%">{count}</span>}
             </h2>
           )}
           {actions}

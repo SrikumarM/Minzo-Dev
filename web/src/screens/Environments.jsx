@@ -8,6 +8,7 @@ import { projectPath } from '../lib/router.js';
 import { statusOf } from '../lib/status.js';
 import { useAction, usePoll } from '../hooks.js';
 import { SideSheet } from '../ui/Dialog.jsx';
+import { Empty } from '../ui/Empty.jsx';
 import { Field } from '../ui/Field.jsx';
 import { Icon } from '../ui/Icon.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
@@ -17,7 +18,6 @@ import { Time } from '../ui/Time.jsx';
 import { useToast } from '../ui/Toast.jsx';
 import { Toolbar } from '../ui/Toolbar.jsx';
 import { everyPage } from '../lib/dashboard.js';
-import './settings.css';
 
 export const NAME_HINT = 'Lowercase letters, digits, dots, underscores and hyphens, starting with a letter or digit.';
 
@@ -36,38 +36,36 @@ export default function Environments({ project, session }) {
   return (
     <>
       <PageHeader title="Environments" description={`Where pipelines in ${project} deploy, and the build each one last received.`} actions={add} />
-      <div className="sheet">
-        <Panel
-          poll={list}
-          empty={(d) => d.items.length === 0}
-          emptyText={`No environments in ${project}. Create one to gate deployments with checks.`}
-          >
-          {(d) => (
-            <>
-              <Toolbar searchLabel="Search environments" search={search} onSearch={setSearch} count={`${shown(d).length} of ${d.items.length}`} />
-              <Table label="Environments" head={['Name', 'Last deployment', 'Deployed', { label: 'Resources', num: true }]}>
-                {shown(d).map((e) => (
-                  <tr key={e.id}>
-                    <td>
-                      <a className="row-name" href={projectPath(project, `/environments/${e.id}`)}>
-                        {e.name}
-                      </a>
-                    </td>
-                    <td>
-                      <LastDeployment d={e.lastDeployment} />
-                    </td>
-                    <td>
-                      <Time iso={e.lastDeployment?.finishedAt ?? e.lastDeployment?.startedAt} />
-                    </td>
-                    <td className="num">{e.resources}</td>
-                  </tr>
-                ))}
-              </Table>
-              {shown(d).length === 0 && <p className="panel-state muted">No environment matches {search.trim()}.</p>}
-            </>
-          )}
-        </Panel>
-      </div>
+      <Panel
+        poll={list}
+        empty={(d) => d.items.length === 0}
+        emptyText={`No environments in ${project}. Create one to gate deployments with checks.`}
+      >
+        {(d) => (
+          <>
+            <Toolbar searchLabel="Search environments" search={search} onSearch={setSearch} count={`${shown(d).length} of ${d.items.length}`} />
+            <Table label="Environments" head={['Name', 'Last deployment', 'Deployed', { label: 'Resources', num: true }]}>
+              {shown(d).map((e) => (
+                <tr key={e.id}>
+                  <td>
+                    <a className="font-bold no-underline hover:underline" href={projectPath(project, `/environments/${e.id}`)}>
+                      {e.name}
+                    </a>
+                  </td>
+                  <td>
+                    <LastDeployment d={e.lastDeployment} />
+                  </td>
+                  <td className="text-sm whitespace-nowrap text-ink-2">
+                    <Time iso={e.lastDeployment?.finishedAt ?? e.lastDeployment?.startedAt} />
+                  </td>
+                  <td className="num">{e.resources}</td>
+                </tr>
+              ))}
+            </Table>
+            {shown(d).length === 0 && <Empty>No environment matches {search.trim()}.</Empty>}
+          </>
+        )}
+      </Panel>
       {creating && (
         <NewEnvironment
           project={project}
@@ -86,10 +84,10 @@ export default function Environments({ project, session }) {
 
 // LastDeployment is the R87 status: the result lamp with "<label>, <build> on <pipeline>".
 function LastDeployment({ d }) {
-  if (!d) return <span className="muted">Never deployed</span>;
+  if (!d) return <span className="text-ink-2">Never deployed</span>;
   const { label, lamp } = statusOf(d);
   return (
-    <span className="status">
+    <span className="inline-flex items-center gap-[7px]">
       <Icon name={lamp} />
       <span>
         {label}, {d.buildNumber} on {d.pipeline}

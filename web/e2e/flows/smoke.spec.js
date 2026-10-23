@@ -5,7 +5,7 @@
 // scrolls sideways. Then the shell's keyboard paths (R3, R8), the /approvals redirect (AE23), the
 // Dashboard item's approvals count (R85), and the keyboard behaviour of the shared parts (R6, R7).
 import { fileURLToPath } from 'node:url';
-import { build } from 'esbuild';
+import { build } from 'vite';
 import { test, expect, as, shot } from '../setup.mjs';
 
 // KTD9: the h1 of each R10 screen.
@@ -70,6 +70,21 @@ test.describe('as admin', () => {
     await expect(menu).toBeFocused();
   });
 
+  test('the user block stays inside the viewport: at 1280x800 and in the 360x640 drawer', async ({ page }) => {
+    // toBeInViewport counts a clipped element as outside, so a nav that scrolls the block away fails.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/p/web');
+    const nav = page.getByRole('navigation', { name: 'Main' });
+    await expect(nav.getByRole('button', { name: 'Sign out' })).toBeInViewport({ ratio: 1 });
+    await expect(nav.getByRole('link', { name: /^My account/ })).toBeInViewport({ ratio: 1 });
+
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.getByRole('button', { name: 'Menu' }).click();
+    await expect(nav).toBeVisible();
+    await expect(nav.getByRole('button', { name: 'Sign out' })).toBeInViewport({ ratio: 1 });
+    await expect(nav.getByRole('link', { name: /^My account/ })).toBeInViewport({ ratio: 1 });
+  });
+
   test('AE23: /approvals opens the Dashboard of the last project', async ({ page }) => {
     await page.goto('/p/web/pipelines');
     await expect(page.getByRole('heading', { level: 1, name: 'Pipelines' })).toBeVisible();
@@ -79,16 +94,32 @@ test.describe('as admin', () => {
   });
 
   test('the side sheet, the overflow menu and the multi-select work from the keyboard', async ({ page }) => {
-    const parts = fileURLToPath(new URL('../parts.jsx', import.meta.url));
-    const { outputFiles } = await build({ entryPoints: [parts], bundle: true, format: 'esm', jsx: 'automatic', write: false, outdir: '/tmp/parts' });
-    const file = (ext) => outputFiles.find((f) => f.path.endsWith(ext)).text;
+    // KTD3: built in memory with the project's Vite config, so it gets the same Tailwind output.
+    const web = fileURLToPath(new URL('../..', import.meta.url));
+    const [{ output }] = [await build({ root: web, logLevel: 'silent', build: { write: false, rollupOptions: { input: `${web}/e2e/parts.jsx` } } })].flat();
+    const file = (ext) => output.find((f) => f.fileName.endsWith(ext));
     await page.route('**/__parts/**', (route) => {
       const name = new URL(route.request().url()).pathname.split('/').pop();
       const types = { page: 'text/html', 'parts.js': 'text/javascript', 'parts.css': 'text/css' };
-      const body = { page: '<!doctype html><link rel="stylesheet" href="parts.css"><div id="root"></div><script type="module" src="parts.js"></script>', 'parts.js': file('.js'), 'parts.css': file('.css') }[name];
+      const body = { page: '<!doctype html><link rel="stylesheet" href="parts.css"><div id="root"></div><script type="module" src="parts.js"></script>', 'parts.js': file('.js').code, 'parts.css': file('.css').source }[name];
       return route.fulfill({ contentType: types[name], body });
     });
     await page.goto('/__parts/page');
+
+    // KTD7, AE5: the bundled face keeps digits one width with tabular figures, so counts and timers
+    // do not jitter. A font package upgrade that loses tnum fails here.
+    const widths = await page.evaluate(async () => {
+      await document.fonts.load('14px "Archivo Variable"');
+      return ['1111', '8888'].map((text) => {
+        const span = Object.assign(document.createElement('span'), { textContent: text });
+        span.style.cssText = 'font: 14px "Archivo Variable"; font-variant-numeric: tabular-nums';
+        document.body.append(span);
+        const w = span.getBoundingClientRect().width;
+        span.remove();
+        return w;
+      });
+    });
+    expect(widths[0]).toBe(widths[1]);
 
     // Overflow menu: the first item takes focus, arrows move and wrap, Escape returns to the button.
     const more = page.getByRole('button', { name: 'More actions for build-farm' });

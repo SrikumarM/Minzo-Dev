@@ -8,13 +8,13 @@ export function Diagnostics({ error }) {
   if (!error) return null;
   const list = error.diagnostics ?? [];
   return (
-    <div className="error" role="alert">
+    <div className="my-3 rounded-ctl border border-bad bg-bad-tint px-3.5 py-3 text-bad" role="alert">
       <p>{typeof error === 'string' ? error : error.message}</p>
       {list.length > 0 && (
-        <ul className="diagnostics">
+        <ul className="mt-1">
           {list.map((d, i) => (
-            <li key={i}>
-              <span className="mono">{`${d.file}:${d.line}:${d.col}`}</span>
+            <li key={i} className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+              <span className="font-mono text-xs">{`${d.file}:${d.line}:${d.col}`}</span>
               {'  '}
               {d.message}
             </li>

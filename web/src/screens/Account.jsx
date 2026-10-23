@@ -4,9 +4,9 @@
 // signed-in user (plan R17). A new token's value lives only in the dialog's state and is gone when
 // the dialog closes.
 import { useState } from 'react';
-import './admin.css';
 import { api } from '../lib/api.js';
 import { useAction, usePoll } from '../hooks.js';
+import { Chip } from '../ui/Chip.jsx';
 import { ShownOnce } from '../ui/Copy.jsx';
 import { SideSheet } from '../ui/Dialog.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
@@ -35,7 +35,7 @@ export function PasswordForm({ submitLabel, onDone }) {
     onDone();
   };
   return (
-    <form onSubmit={submit}>
+    <form className="max-w-[420px]" onSubmit={submit}>
       <Field label="Current password">
         <input type="password" autoComplete="current-password" required value={form.current} onChange={set('current')} />
       </Field>
@@ -62,13 +62,15 @@ export default function Account({ session }) {
   return (
     <>
       <PageHeader title="My account" description={`Signed in as ${session.me.username}.`} />
-      <Panel title="Password" className="flush account-part">
-        <p className="muted">Changing the password signs out your other sessions; API tokens keep working.</p>
-        <PasswordForm submitLabel="Change password" onDone={() => toast('Password changed. Your other sessions are signed out.')} />
+      <Panel title="Password">
+        <div className="border-t-2 border-ink px-1.5 pt-3.5">
+          <p className="mb-3.5 max-w-[64ch] text-ink-2">Changing the password signs out your other sessions; API tokens keep working.</p>
+          <PasswordForm submitLabel="Change password" onDone={() => toast('Password changed. Your other sessions are signed out.')} />
+        </div>
       </Panel>
       <Panel
         title="API tokens"
-        className="flush account-part"
+        className="mt-[34px]"
         actions={
           <button type="button" onClick={() => setCreating(true)}>
             Create token
@@ -82,15 +84,15 @@ export default function Account({ session }) {
           <Table label="API tokens" head={['Name', { label: 'Created', num: true }, { label: 'Expires', num: true }, { label: 'Last used', num: true }, '']}>
             {d.items.map((t) => (
               <tr key={t.id}>
-                <td>{t.name}</td>
-                <td className="num">
+                <td className="font-semibold">{t.name}</td>
+                <td className="num text-sm text-ink-2">
                   <Time iso={t.createdAt} />
                 </td>
-                <td className="num">{Date.parse(t.expiresAt) <= now ? <span className="muted">Expired</span> : <Time iso={t.expiresAt} />}</td>
-                <td className="num">
+                <td className="num text-sm text-ink-2">{Date.parse(t.expiresAt) <= now ? <Chip lamp="disabled">Expired</Chip> : <Time iso={t.expiresAt} />}</td>
+                <td className="num text-sm text-ink-2">
                   <Time iso={t.lastUsedAt} />
                 </td>
-                <td className="actions-cell">
+                <td className="text-right">
                   <button type="button" className="text" aria-label={`Revoke ${t.name}`} onClick={() => setRevoking(t)}>
                     Revoke
                   </button>

@@ -10,7 +10,7 @@ import { PageHeader } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { Table } from '../ui/Table.jsx';
 import { Toolbar } from '../ui/Toolbar.jsx';
-import './guide.css';
+import { REGISTER } from './Guide.jsx';
 
 export default function Tasks() {
   const list = usePoll(() => api('/api/tasks'), 15000);
@@ -18,13 +18,13 @@ export default function Tasks() {
   return (
     <>
       <PageHeader title="Tasks" description="The tasks this server runs. Each one's inputs and examples are on its Guide page." />
-      <Panel poll={list} className="flush" empty={(d) => d.items.length === 0} emptyText="No tasks are installed.">
+      <Panel poll={list} empty={(d) => d.items.length === 0} emptyText="No tasks are installed.">
         {(d) => {
           const shown = d.items.filter((t) => t.name.toLowerCase().includes(text.trim().toLowerCase()));
           return (
             <>
               <Toolbar searchLabel="Search tasks" search={text} onSearch={setText} count={`${shown.length} of ${d.items.length} tasks`} />
-              <div className="task-register">
+              <div className={REGISTER}>
                 <Table label="Tasks" head={['Name', 'Versions', 'Source', 'Availability']}>
                   {shown.map((t) => (
                     <tr key={t.name}>

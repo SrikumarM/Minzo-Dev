@@ -9,7 +9,9 @@ import { AUTH, GIT_KINDS, connectionBody } from '../lib/admin.js';
 import { useAction, usePoll } from '../hooks.js';
 import { CopyButton } from '../ui/Copy.jsx';
 import { SideSheet } from '../ui/Dialog.jsx';
-import { Field } from '../ui/Field.jsx';
+import { Chip } from '../ui/Chip.jsx';
+import { CHECK, Field, LABEL } from '../ui/Field.jsx';
+import { Empty } from '../ui/Empty.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { Table } from '../ui/Table.jsx';
@@ -17,12 +19,14 @@ import { Time } from '../ui/Time.jsx';
 import { useToast } from '../ui/Toast.jsx';
 import { Toolbar } from '../ui/Toolbar.jsx';
 import { everyPage } from '../lib/dashboard.js';
-import './settings.css';
 
 const KINDS = Object.keys(AUTH);
 const METHODS = { token: 'Token', basic: 'Username and password', none: 'None, a public repository' };
 const webhooked = (mode) => mode === 'webhook' || mode === 'both';
-const dash = <span className="muted">-</span>;
+const dash = <span className="text-ink-2">-</span>;
+// a sentence the form says about the choice above it: a warning, or a quiet hint
+const WARN = 'mb-3.5 rounded-ctl bg-warn-tint px-3 py-2 text-sm text-warn';
+const HINT = '-mt-1.5 mb-3.5 text-sm text-ink-2';
 
 export default function Connections({ project, session }) {
   const list = usePoll(() => everyPage('/api/connections'), 15000);
@@ -41,55 +45,53 @@ export default function Connections({ project, session }) {
   return (
     <>
       <PageHeader title="Connections" description={`The git hosts and registries pipelines in ${project} read from.`} actions={add} />
-      <div className="sheet">
-        <Panel
-          poll={list}
-          empty={(d) => mine(d).length === 0}
-          emptyText={`No connections in ${project}. Create one so pipelines can read a git host or a registry.`}
-          >
-          {(d) => (
-            <>
-              <Toolbar searchLabel="Search connections" search={search} onSearch={setSearch} count={`${shown(d).length} of ${mine(d).length}`} />
-              <Table label="Connections" head={['Name', 'Kind', 'Trigger mode', 'Webhook URL', 'Poll health', 'Status health', ...(edit ? [''] : [])]}>
-                {shown(d).map((c) => (
-                  <tr key={c.id}>
-                    <td>
-                      <span className="row-name">{c.name}</span>
-                      <span className="subline">{c.url}</span>
-                    </td>
-                    <td>{c.kind}</td>
-                    <td>{c.triggerMode ?? dash}</td>
-                    <td className="wrap">
-                      {webhooked(c.triggerMode) ? (
-                        <span className="copy-cell">
-                          {c.webhookUrl}
-                          <CopyButton text={c.webhookUrl} label={`Copy webhook URL of ${c.name}`} />
-                        </span>
-                      ) : (
-                        dash
-                      )}
-                    </td>
-                    <td>
-                      <PollHealth c={c} />
-                    </td>
-                    <td>
-                      <StatusHealth c={c} />
-                    </td>
-                    {edit && (
-                      <td className="actions-cell">
-                        <button type="button" className="text" aria-label={`Edit ${c.name}`} onClick={() => setEditing(c)}>
-                          Edit
-                        </button>
-                      </td>
+      <Panel
+        poll={list}
+        empty={(d) => mine(d).length === 0}
+        emptyText={`No connections in ${project}. Create one so pipelines can read a git host or a registry.`}
+      >
+        {(d) => (
+          <>
+            <Toolbar searchLabel="Search connections" search={search} onSearch={setSearch} count={`${shown(d).length} of ${mine(d).length}`} />
+            <Table label="Connections" head={['Name', 'Kind', 'Trigger mode', 'Webhook URL', 'Poll health', 'Status health', ...(edit ? [''] : [])]}>
+              {shown(d).map((c) => (
+                <tr key={c.id}>
+                  <td>
+                    <span className="font-semibold">{c.name}</span>
+                    <span className="block text-[12.5px] break-all text-ink-2">{c.url}</span>
+                  </td>
+                  <td>{c.kind}</td>
+                  <td>{c.triggerMode ?? dash}</td>
+                  <td>
+                    {webhooked(c.triggerMode) ? (
+                      <span className="grid justify-items-start gap-1">
+                        <span className="font-mono text-xs break-all">{c.webhookUrl}</span>
+                        <CopyButton text={c.webhookUrl} label={`Copy webhook URL of ${c.name}`} />
+                      </span>
+                    ) : (
+                      dash
                     )}
-                  </tr>
-                ))}
-              </Table>
-              {shown(d).length === 0 && <p className="panel-state muted">No connection matches {search.trim()}.</p>}
-            </>
-          )}
-        </Panel>
-      </div>
+                  </td>
+                  <td>
+                    <PollHealth c={c} />
+                  </td>
+                  <td>
+                    <StatusHealth c={c} />
+                  </td>
+                  {edit && (
+                    <td className="text-right">
+                      <button type="button" className="text" aria-label={`Edit ${c.name}`} onClick={() => setEditing(c)}>
+                        Edit
+                      </button>
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </Table>
+            {shown(d).length === 0 && <Empty>No connection matches {search.trim()}.</Empty>}
+          </>
+        )}
+      </Panel>
       {editing && (
         <ConnectionForm
           conn={editing.id ? editing : null}
@@ -111,9 +113,9 @@ function PollHealth({ c }) {
   const s = c.pollState;
   if (!s || c.triggerMode === 'webhook') return dash;
   if (s.lastError) return <Problem label="Poll failed" text={s.lastError} />;
-  if (!s.lastPollAt) return <span className="muted">Not polled yet</span>;
+  if (!s.lastPollAt) return <span className="text-ink-2">Not polled yet</span>;
   return (
-    <span>
+    <span className="text-sm whitespace-nowrap">
       Last poll <Time iso={s.lastPollAt} />
     </span>
   );
@@ -131,9 +133,9 @@ function StatusHealth({ c }) {
 
 function Problem({ label, text }) {
   return (
-    <span className="problem">
-      <span className="warn">{label}</span>
-      <span className="wrap">{text}</span>
+    <span className="grid justify-items-start gap-1">
+      <Chip lamp="issues">{label}</Chip>
+      <span className="font-mono text-xs break-words text-ink-2">{text}</span>
     </span>
   );
 }
@@ -175,7 +177,7 @@ function ConnectionForm({ conn, project, onClose }) {
       error={act.error}
     >
       {conn ? (
-        <p className="muted">Kind {conn.kind}. The kind cannot change.</p>
+        <p className="mb-3.5 text-ink-2">Kind {conn.kind}. The kind cannot change.</p>
       ) : (
         <Field label="Kind">
           <select value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value, method: AUTH[e.target.value][0], reportStatus: e.target.value !== 'generic-git' })}>
@@ -197,7 +199,7 @@ function ConnectionForm({ conn, project, onClose }) {
       ) : (
         <Secret label="Credentials" onReplace={() => setF({ ...f, replaceAuth: true })} />
       )}
-      {conn && f.url !== conn.url && !f.replaceAuth && <p className="warn">A new URL needs new credentials. Replace them too.</p>}
+      {conn && f.url !== conn.url && !f.replaceAuth && <p className={WARN}>A new URL needs new credentials. Replace them too.</p>}
 
       {git && (
         <>
@@ -209,7 +211,7 @@ function ConnectionForm({ conn, project, onClose }) {
             </select>
           </Field>
           {fromWebhook && (
-            <p className="warn">
+            <p className={WARN}>
               The first poll records the current branches and pull requests and starts no runs.
               {f.triggerMode === 'poll' && ' Pushes before the first poll are not built. Switch to both first.'}
             </p>
@@ -225,18 +227,18 @@ function ConnectionForm({ conn, project, onClose }) {
                 <Field label="Webhook secret" hint={conn ? 'Leave empty to remove the secret.' : undefined}>
                   <input type="password" autoComplete="off" value={f.webhookSecret} onChange={set('webhookSecret')} />
                 </Field>
-                {!f.webhookSecret && <p className="warn">Without a webhook secret the connection accepts no delivery.</p>}
+                {!f.webhookSecret && <p className={WARN}>Without a webhook secret the connection accepts no delivery.</p>}
               </>
             ) : (
               <Secret label="Webhook secret" onReplace={() => setF({ ...f, replaceSecret: true })} />
             ))}
           {f.kind !== 'generic-git' && (
             <>
-              <label className="check">
+              <label className={CHECK}>
                 <input type="checkbox" checked={f.reportStatus} onChange={set('reportStatus')} />
                 Report run status to the git host
               </label>
-              {!f.reportStatus && <p className="hint">Remove the check from branch protection, or pending checks block merges.</p>}
+              {!f.reportStatus && <p className={HINT}>Remove the check from branch protection, or pending checks block merges.</p>}
             </>
           )}
         </>
@@ -245,12 +247,13 @@ function ConnectionForm({ conn, project, onClose }) {
   );
 }
 
-// Secret is a stored write-only value: "Set" and Replace, never the value.
+// Secret is a stored write-only value: "Set" and Replace, never the value. "Set" and the button
+// stay the only children of their span; the settings flow reads its text.
 function Secret({ label, onReplace }) {
   return (
-    <div className="field">
-      <span className="field-label">{label}</span>
-      <span className="secret">
+    <div className="mb-3.5 flex flex-col gap-[5px]">
+      <span className={LABEL}>{label}</span>
+      <span className="flex min-h-9 items-center justify-between gap-3 rounded-ctl bg-tint px-2.5 font-semibold">
         Set
         <button type="button" className="text" aria-label={`Replace ${label.toLowerCase()}`} onClick={onReplace}>
           Replace

@@ -1,41 +1,80 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Icon: a 16px status lamp from docs/web-ui.md section 19, drawn inline (no image request).
+// Icon: a status lamp, drawn inline (no image request). A filled disc with a knocked-out mark is
+// a settled state; a ring is a state still open. Running spins (off under reduced motion).
 // Props: name, a lamp from lib/status.js (succeeded, issues, failed, canceled, running, queued,
-// held, waiting, skipped, idle, busy, offline, disabled, unknown). Decorative: the label is beside it.
+// held, waiting, skipped, idle, busy, offline, disabled, unknown); size (px, default 16).
+// Decorative: the label is beside it. data-lamp names the lamp for the stage graph and the flows.
+// TONE and TEXT give each lamp its signal colour, for Status and Chip.
 
 const MARKS = {
-  check: 'M4.75 8.25l2.25 2.25 4.25-4.5',
-  cross: 'M5.5 5.5l5 5M10.5 5.5l-5 5',
-  slash: 'M4.75 11.25l6.5-6.5',
-  bars: 'M6.25 5v6M9.75 5v6',
+  check: 'M4.6 8.2l2.4 2.4 4.4-4.8',
+  cross: 'M5.3 5.3l5.4 5.4M10.7 5.3l-5.4 5.4',
+  bang: 'M8 4.4v4.2M8 11.4v.1',
+  bars: 'M6.2 5v6M9.8 5v6',
+  slash: 'M4.4 11.6l7.2-7.2',
   dash: 'M5 8h6',
 };
 
 const LAMPS = {
   succeeded: ['disc', 'check'],
-  issues: ['ring', 'check'],
+  issues: ['disc', 'bang'],
   failed: ['disc', 'cross'],
   canceled: ['ring', 'slash'],
-  running: ['ring', 'half'],
+  running: ['spin'],
   queued: ['dashed'],
   held: ['disc', 'bars'],
   waiting: ['ring', 'bars'],
   skipped: ['ring', 'dash'],
-  idle: ['disc'],
-  busy: ['ring', 'half'],
-  offline: ['ring', 'cross'],
+  idle: ['disc', 'check'],
+  busy: ['spin'],
+  offline: ['disc', 'cross'],
   disabled: ['ring', 'dash'],
   unknown: ['ring'],
 };
 
-export function Icon({ name }) {
+export const TONE = {
+  succeeded: 'ok',
+  idle: 'ok',
+  issues: 'warn',
+  failed: 'bad',
+  offline: 'bad',
+  running: 'live',
+  busy: 'live',
+  held: 'wait',
+  waiting: 'wait',
+};
+
+export const TEXT = { ok: 'text-ok', warn: 'text-warn', bad: 'text-bad', live: 'text-live', wait: 'text-wait', idle: 'text-idle' };
+
+export function Icon({ name, size = 16 }) {
   const [base, mark] = LAMPS[name] ?? LAMPS.unknown;
+  const knock = base === 'disc';
   return (
-    <svg className={`lamp lamp-${name}`} viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
-      {base === 'disc' ? <circle cx="8" cy="8" r="7" className="fill" /> : <circle cx="8" cy="8" r="6.25" className={base} />}
-      {mark === 'half' && <path d="M8 1.75a6.25 6.25 0 0 1 0 12.5z" className="fill" />}
-      {MARKS[mark] && <path d={MARKS[mark]} className={base === 'disc' ? 'mark knock' : 'mark'} />}
+    <svg
+      data-lamp={name}
+      className={`shrink-0 ${TEXT[TONE[name] ?? 'idle']}`}
+      viewBox="0 0 16 16"
+      width={size}
+      height={size}
+      aria-hidden="true"
+      focusable="false"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      {knock && <circle cx="8" cy="8" r="7" fill="currentColor" stroke="none" />}
+      {base === 'ring' && <circle cx="8" cy="8" r="6.2" />}
+      {base === 'dashed' && <circle cx="8" cy="8" r="6.2" strokeDasharray="2.6 2.4" />}
+      {base === 'spin' && (
+        <>
+          <circle cx="8" cy="8" r="6.2" strokeOpacity=".25" strokeWidth="2.2" />
+          <path d="M8 1.8a6.2 6.2 0 0 1 6.2 6.2" strokeWidth="2.2" className="origin-center animate-spin [animation-duration:1.1s]" />
+        </>
+      )}
+      {MARKS[mark] && <path d={MARKS[mark]} className={knock ? 'stroke-on-ink' : undefined} />}
     </svg>
   );
 }

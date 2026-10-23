@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // OverflowMenu: a row's further actions behind one button, so a row never carries a row of
-// buttons (R6). The menu is a popover, so a table frame that scrolls cannot clip it; it opens
+// buttons. The menu is a popover, so a table frame that scrolls cannot clip it; it opens
 // below its button, or above when there is no room. Keyboard: the first item takes focus on open,
 // Up and Down move (wrapping), Home and End jump, Escape closes and returns focus to the button,
 // Tab closes it.
@@ -10,6 +10,8 @@
 // in the button instead of the "more" glyph, such as the user row), className (of the button).
 import { useEffect, useId, useRef, useState } from 'react';
 import { Glyph } from './Glyph.jsx';
+
+const ITEM = 'flex min-h-9 w-full items-center justify-start rounded-chip border-0 px-3 text-left font-medium no-underline hover:bg-tint focus-visible:bg-tint';
 
 export function OverflowMenu({ label, items, trigger, className = 'icon' }) {
   const id = useId();
@@ -23,6 +25,7 @@ export function OverflowMenu({ label, items, trigger, className = 'icon' }) {
       const opened = e.newState === 'open';
       setOpen(opened);
       if (!opened) return;
+      // CSSOM writes, which the CSP allows; a style attribute in markup it would refuse
       const b = button.current.getBoundingClientRect();
       const below = b.bottom + 4 + m.offsetHeight <= innerHeight;
       m.style.top = `${below ? b.bottom + 4 : Math.max(8, b.top - 4 - m.offsetHeight)}px`;
@@ -58,10 +61,18 @@ export function OverflowMenu({ label, items, trigger, className = 'icon' }) {
       <button ref={button} type="button" className={className} aria-label={label} aria-haspopup="menu" aria-expanded={open} popoverTarget={id}>
         {trigger ?? <Glyph name="more" />}
       </button>
-      <div ref={menu} id={id} className="menu" popover="auto" role="menu" aria-label={label} onKeyDown={keys}>
+      <div
+        ref={menu}
+        id={id}
+        className="fixed inset-auto m-0 min-w-44 rounded-ctl border border-rule bg-panel p-1 text-ink shadow-float transition-opacity duration-[120ms] starting:open:opacity-0"
+        popover="auto"
+        role="menu"
+        aria-label={label}
+        onKeyDown={keys}
+      >
         {items.map((it) =>
           it.href ? (
-            <a key={it.label} role="menuitem" href={it.href} tabIndex={-1}>
+            <a key={it.label} role="menuitem" href={it.href} tabIndex={-1} className={ITEM}>
               {it.label}
             </a>
           ) : (
@@ -70,7 +81,7 @@ export function OverflowMenu({ label, items, trigger, className = 'icon' }) {
               type="button"
               role="menuitem"
               tabIndex={-1}
-              className={it.danger ? 'danger' : undefined}
+              className={`${ITEM} ${it.danger ? 'text-bad hover:text-bad' : ''}`}
               onClick={() => {
                 close(true);
                 it.onSelect();

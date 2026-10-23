@@ -85,7 +85,12 @@ first production quarter.
   `golang.org/x/crypto`, `golang.org/x/sys`. Everything else from the standard library. The
   modules these require are allowed with them.
 - Allowed dependency licenses: Apache-2.0, MIT, BSD, ISC. A lint test checks every linked module
-  and that `NOTICE` names it (`internal/lint/license_test.go`).
+  and that `NOTICE` names it (`internal/lint/license_test.go`). npm packages follow the same rule
+  (MIT, ISC, Apache-2.0, BSD-2-Clause or BSD-3-Clause), with two exceptions: a font package under
+  `@fontsource-variable/` may carry OFL-1.1, and the build-only packages `lightningcss` and
+  `lightningcss-*` may carry MPL-2.0 and `tslib` 0BSD, only while they stay build-only
+  ([ADR 0024](adr/0024-web-ui-vite-tailwind-lucide-bundled-font-and-build-only-licences.md)).
+  `NOTICE` names every package bundled into the SPA (`internal/lint/npm_license_test.go`).
 - No inbound connections to agents. No credentials for targets on the server.
 - No third-party CI brand names in code, YAML, docs or UI ([TRADEMARKS.md](TRADEMARKS.md)).
 - The React SPA is embedded in the server binary (`go:embed`).
@@ -547,3 +552,4 @@ refused registration, with the name, pool and client address ([security.md](secu
 | [0021](adr/0021-web-ui-spa-embed-and-live-logs.md) | The web UI is a React SPA built with esbuild and embedded in the server, live logs stream over SSE from a per-stream database poll, and every other screen polls |
 | [0022](adr/0022-roles-own-scope-robots-audit-chain-and-guide.md) | Roles are user-defined sets of All or Own grants over a fixed catalogue, robots are never-expiring registration tokens, a leader-run sealer chains the audit log, and the server serves the Guide as block trees |
 | [0023](adr/0023-e2e-harness-docs-drift-tests-and-shared-listener.md) | The end-to-end scenario runs on real containers with a Go driver, route and environment-variable docs are tested against the code, and one listen loop serves the scheduler and the dispatcher |
+| [0024](adr/0024-web-ui-vite-tailwind-lucide-bundled-font-and-build-only-licences.md) | The web UI builds with Vite and Tailwind CSS v4, icons come from lucide-react, two OFL-1.1 typefaces (Archivo and JetBrains Mono) ship with the bundle, and the licence lint treats shipped and build-only packages apart |

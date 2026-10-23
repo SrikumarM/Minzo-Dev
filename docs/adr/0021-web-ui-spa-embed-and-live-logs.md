@@ -4,7 +4,7 @@
 
 This record explains how M14 builds the SPA and ships it inside `ci-server`, how the server serves and protects it, how a running dispatch's log reaches the browser, which API additions ship and how their shapes differ from docs/web-ui.md section 16, and how the browser tests run. It is for anyone changing `web/`, the `web` Go package, the logs route, the approvals decide path, the deployments query or the build scripts. The product rules are in the plan ([2026-10-23-0746](../plans/2026-10-23-0746-feat-web-ui-plan.md)); the screens are in [web-ui.md](../web-ui.md) and the routes in [api/rest.md](../api/rest.md).
 
-**Status:** Accepted (2026-10-23); implemented in M14, with the refinements listed under "As built"
+**Status:** Accepted (2026-10-23); implemented in M14, with the refinements listed under "As built"; superseded in part by [ADR 0024](0024-web-ui-vite-tailwind-lucide-bundled-font-and-build-only-licences.md) (toolchain, font, type)
 
 ## Context
 

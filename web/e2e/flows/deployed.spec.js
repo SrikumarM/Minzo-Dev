@@ -30,6 +30,29 @@ test.describe('as admin', () => {
   });
 });
 
+test.describe('as admin at 360px', () => {
+  test.use({ storageState: as('admin') });
+
+  test('the grid stacks every pipeline environment under its name, with no sideways scroll', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.goto('/p/web');
+    const grid = page.getByRole('region', { name: 'Deployed builds by environment' });
+    const ok = grid.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'deploy-ok', exact: true }) });
+    const production = ok.locator('td[data-env="production"]');
+    await production.scrollIntoViewIfNeeded();
+    await expect(production).toBeInViewport({ ratio: 1 });
+    await expect(production).toContainText(seed().runs['deploy-ok'].buildNumber);
+    // The environment name labels the cell (a ::before from data-env), so it shows without a header row.
+    expect(await production.evaluate((el) => getComputedStyle(el, '::before').content)).toBe('"production"');
+    expect(await grid.evaluate((el) => el.scrollWidth - el.clientWidth), 'the grid scrolls sideways').toBeLessThanOrEqual(0);
+    await shot(page, 'deployed-grid-phone');
+
+    // From 640px the pipeline column is pinned while the environment columns scroll.
+    await page.setViewportSize({ width: 700, height: 740 });
+    expect(await ok.getByRole('rowheader').evaluate((th) => getComputedStyle(th).position)).toBe('sticky');
+  });
+});
+
 test.describe('as viewer, a project Viewer only', () => {
   test.use({ storageState: as('viewer') });
 

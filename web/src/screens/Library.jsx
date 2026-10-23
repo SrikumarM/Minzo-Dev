@@ -8,7 +8,8 @@ import { bytes, groupBody, groupRows } from '../lib/admin.js';
 import { useAction, usePoll } from '../hooks.js';
 import { SideSheet } from '../ui/Dialog.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
-import { Field } from '../ui/Field.jsx';
+import { Empty } from '../ui/Empty.jsx';
+import { Field, LABEL } from '../ui/Field.jsx';
 import { OverflowMenu } from '../ui/OverflowMenu.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
@@ -18,14 +19,13 @@ import { Time } from '../ui/Time.jsx';
 import { useToast } from '../ui/Toast.jsx';
 import { Toolbar } from '../ui/Toolbar.jsx';
 import { everyPage } from '../lib/dashboard.js';
-import './settings.css';
 
 const TABS = [
   { id: 'groups', label: 'Variable groups' },
   { id: 'files', label: 'Secure files' },
 ];
 
-const dash = <span className="muted">-</span>;
+const dash = <span className="text-ink-2">-</span>;
 
 export default function Library({ project, session }) {
   const [tab, setTab] = useState('groups');
@@ -41,12 +41,8 @@ export default function Library({ project, session }) {
   return (
     <>
       <PageHeader title="Library" description={`Variables, secrets and files that pipelines in ${project} share.`} actions={add} />
-      <div className="sheet">
-        <div className="sheet-tabs">
-          <Tabs label="Library views" tabs={TABS} value={tab} onChange={setTab} />
-        </div>
-        {groups ? <Groups {...props} /> : <Files {...props} />}
-      </div>
+      <Tabs label="Library views" tabs={TABS} value={tab} onChange={setTab} />
+      {groups ? <Groups {...props} /> : <Files {...props} />}
     </>
   );
 }
@@ -83,14 +79,18 @@ function Groups({ project, can, adding, added }) {
         {(d) => (
           <>
             <Toolbar searchLabel="Search variable groups" search={search} onSearch={setSearch} count={`${shown(d).length} of ${mine(d).length}`} />
-            {shown(d).length === 0 && <p className="panel-state muted">No variable group matches {search.trim()}.</p>}
+            {shown(d).length === 0 && (
+              <div className="border-t-2 border-ink">
+                <Empty>No variable group matches {search.trim()}.</Empty>
+              </div>
+            )}
             {shown(d).map((g) => {
               const vars = Object.entries(g.variables);
               return (
-                <section key={g.id} className="group" aria-label={g.name}>
-                  <div className="check-head">
-                    <h3>{g.name}</h3>
-                    <span className="row-act">
+                <section key={g.id} className="mt-[26px] first-of-type:mt-0" aria-label={g.name}>
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
+                    <h3 className="text-[14.5px] font-bold">{g.name}</h3>
+                    <span className="inline-flex items-center gap-2">
                       {can('variablegroups.edit') && (
                         <button type="button" className="text" aria-label={`Edit variables of ${g.name}`} onClick={() => setEditing(g)}>
                           Edit variables
@@ -102,13 +102,13 @@ function Groups({ project, can, adding, added }) {
                     </span>
                   </div>
                   {vars.length === 0 ? (
-                    <p className="muted">No variables.</p>
+                    <p className="border-t-2 border-ink px-1.5 py-[11px] text-ink-2">No variables.</p>
                   ) : (
                     <Table label={`Variables of ${g.name}`} head={['Name', 'Value']}>
                       {vars.map(([name, v]) => (
                         <tr key={name}>
-                          <td>{name}</td>
-                          <td className="wrap">{v.isSecret ? <span className="muted">Secret</span> : v.value || dash}</td>
+                          <td className="font-mono text-[12.5px] font-semibold">{name}</td>
+                          <td className="font-mono text-[12.5px] break-all">{v.isSecret ? <span className="font-sans text-ink-2">Secret</span> : v.value || dash}</td>
                         </tr>
                       ))}
                     </Table>
@@ -160,16 +160,16 @@ function GroupForm({ group, project, onClose }) {
           <input required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
       )}
-      <fieldset className="fieldset">
-        <legend>Variables</legend>
-        {rows.length === 0 && <p className="muted">No variables yet.</p>}
+      <fieldset className="m-0 mb-4 min-w-0 border-0 p-0">
+        <legend className={`${LABEL} mb-2 p-0`}>Variables</legend>
+        {rows.length === 0 && <p className="mb-2 text-ink-2">No variables yet.</p>}
         {rows.map((r, i) => {
           const label = r.name || `variable ${i + 1}`;
           return (
-            <div key={i} className="var-row">
+            <div key={i} className="mb-2 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_auto] items-center gap-2 max-sm:grid-cols-2">
               <input aria-label="Variable name" readOnly={r.stored} value={r.name} onChange={(e) => edit(i, { name: e.target.value })} />
               {r.stored && r.isSecret && !r.replace ? (
-                <span className="secret">
+                <span className="flex min-h-9 items-center justify-between gap-2 rounded-ctl bg-tint px-2.5 font-semibold max-sm:min-h-11">
                   Secret
                   <button type="button" className="text" aria-label={`Replace ${label}`} onClick={() => edit(i, { replace: true })}>
                     Replace
@@ -184,11 +184,11 @@ function GroupForm({ group, project, onClose }) {
                   onChange={(e) => edit(i, { value: e.target.value })}
                 />
               )}
-              <label className="check">
+              <label className="flex items-center gap-2 max-sm:min-h-11 [&>input]:size-4 [&>input]:flex-none">
                 <input type="checkbox" checked={r.isSecret} onChange={(e) => edit(i, { isSecret: e.target.checked })} />
                 Secret
               </label>
-              <button type="button" className="text" aria-label={`Remove ${label}`} onClick={() => setRows(rows.filter((_, j) => j !== i))}>
+              <button type="button" className="text max-sm:justify-self-start" aria-label={`Remove ${label}`} onClick={() => setRows(rows.filter((_, j) => j !== i))}>
                 Remove
               </button>
             </div>
@@ -240,21 +240,21 @@ function Files({ project, can, adding, added }) {
             <Table label="Secure files" head={['Name', { label: 'Size', num: true }, 'Uploaded by', 'Uploaded', ...(remove ? [''] : [])]}>
               {shown(d).map((f) => (
                 <tr key={f.id}>
-                  <td className="row-name">{f.name}</td>
+                  <td className="font-semibold">{f.name}</td>
                   <td className="num">{bytes(f.size)}</td>
                   <td>{f.uploadedBy || dash}</td>
-                  <td>
+                  <td className="text-sm whitespace-nowrap text-ink-2">
                     <Time iso={f.uploadedAt} />
                   </td>
                   {remove && (
-                    <td className="actions-cell">
+                    <td className="text-right">
                       <OverflowMenu label={`More actions for ${f.name}`} items={[{ label: 'Delete', danger: true, onSelect: () => setDeleting(f) }]} />
                     </td>
                   )}
                 </tr>
               ))}
             </Table>
-            {shown(d).length === 0 && <p className="panel-state muted">No secure file matches {search.trim()}.</p>}
+            {shown(d).length === 0 && <Empty>No secure file matches {search.trim()}.</Empty>}
           </>
         )}
       </Panel>
