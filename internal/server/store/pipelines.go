@@ -26,10 +26,13 @@ type Pipeline struct {
 	Variables     map[string]string // pipeline-settings variables
 	RulesError    string            // why the last read of the default-branch rules failed, or what is wrong in them
 	CreatedAt     time.Time
+	Folder        string // its /-separated folder path; "": the root (plan R63)
+	// CreatedByUserID is its creator, who owns it (plan R18); nil: none.
+	CreatedByUserID *int64
 }
 
 const pipelineCols = `p.id, pj.name, p.name, c.id, c.name, r.id, r.path, p.default_branch, p.yaml_path, p.status_name,
-	p.variables, coalesce(pr.error, ''), p.created_at
+	p.variables, coalesce(pr.error, ''), p.created_at, p.folder, p.created_by_user_id
 	FROM pipelines p JOIN projects pj ON pj.id = p.project_id JOIN repositories r ON r.id = p.repository_id
 	JOIN connections c ON c.id = r.connection_id LEFT JOIN pipeline_rules pr ON pr.pipeline_id = p.id`
 
@@ -37,7 +40,7 @@ const pipelineCols = `p.id, pj.name, p.name, c.id, c.name, r.id, r.path, p.defau
 func scanPipeline(row pgx.Row, extra ...any) (Pipeline, error) {
 	var p Pipeline
 	err := row.Scan(append(extra, &p.ID, &p.Project, &p.Name, &p.ConnectionID, &p.Connection, &p.RepositoryID, &p.Repo,
-		&p.DefaultBranch, &p.YAMLPath, &p.StatusName, &p.Variables, &p.RulesError, &p.CreatedAt)...)
+		&p.DefaultBranch, &p.YAMLPath, &p.StatusName, &p.Variables, &p.RulesError, &p.CreatedAt, &p.Folder, &p.CreatedByUserID)...)
 	return p, err
 }
 
@@ -67,13 +70,15 @@ func statusKey(name string) string {
 
 // NewPipeline is a pipeline to register.
 type NewPipeline struct {
-	Project       string
-	Name          string
-	RepositoryID  int64
-	DefaultBranch string
-	YAMLPath      string
-	StatusName    string
-	Variables     map[string]string
+	Project         string
+	Name            string
+	RepositoryID    int64
+	DefaultBranch   string
+	YAMLPath        string
+	StatusName      string
+	Variables       map[string]string
+	Folder          string
+	CreatedByUserID int64 // 0: none
 }
 
 // CreatePipeline registers p. ErrNotFound: the project is missing, or the repository does not
@@ -85,11 +90,11 @@ func CreatePipeline(ctx context.Context, db DB, p NewPipeline) (Pipeline, error)
 	}
 	var id int64
 	err := db.QueryRow(ctx, `INSERT INTO pipelines (project_id, name, repository_id, default_branch, yaml_path, status_name,
-			status_key, variables)
-		SELECT pj.id, $2, r.id, $4, $5, $6, `+statusKey("$6")+`, $7
+			status_key, variables, folder, created_by_user_id)
+		SELECT pj.id, $2, r.id, $4, $5, $6, `+statusKey("$6")+`, $7, $8, nullif($9::bigint, 0)
 		FROM projects pj JOIN connections c ON c.project_id = pj.id JOIN repositories r ON r.connection_id = c.id
 		WHERE pj.name = $1 AND r.id = $3 RETURNING id`,
-		p.Project, p.Name, p.RepositoryID, p.DefaultBranch, p.YAMLPath, p.StatusName, p.Variables).Scan(&id)
+		p.Project, p.Name, p.RepositoryID, p.DefaultBranch, p.YAMLPath, p.StatusName, p.Variables, p.Folder, p.CreatedByUserID).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Pipeline{}, ErrNotFound
 	}
@@ -122,17 +127,32 @@ func LockPipeline(ctx context.Context, tx pgx.Tx, id int64) (Pipeline, error) {
 	return p, one(err)
 }
 
-// ListPipelines returns up to limit pipelines of project with an id above after, in id order.
-func ListPipelines(ctx context.Context, db DB, project string, after int64, limit int) ([]Pipeline, error) {
-	return scanPipelines(db.Query(ctx, "SELECT "+pipelineCols+" WHERE pj.name = $1 AND p.id > $2 ORDER BY p.id LIMIT $3",
-		project, after, limit))
+// MovePipeline sets the folder of pipeline id. ErrNotFound: no such pipeline.
+func MovePipeline(ctx context.Context, db DB, id int64, folder string) error {
+	return affected(db.Exec(ctx, "UPDATE pipelines SET folder = $2 WHERE id = $1", id, folder))
 }
 
-// LastRuns returns the newest run of each pipeline of ids by pipeline id; a pipeline with no run
-// has no entry.
-func LastRuns(ctx context.Context, db DB, ids []int64) (map[int64]Run, error) {
+// ConnectionCreator returns the creator of connection id, who owns it (plan R18); nil: none.
+func ConnectionCreator(ctx context.Context, db DB, id int64) (*int64, error) {
+	var by *int64
+	err := db.QueryRow(ctx, "SELECT created_by_user_id FROM connections WHERE id = $1", id).Scan(&by)
+	return by, one(err)
+}
+
+// ListPipelines returns up to limit pipelines of project that vis sees, with an id above after, in
+// id order.
+func ListPipelines(ctx context.Context, db DB, project string, vis Visibility, after int64, limit int) ([]Pipeline, error) {
+	where, args := vis.Where("pj.name", "p", OwnedPipelineSQL, 4)
+	return scanPipelines(db.Query(ctx, "SELECT "+pipelineCols+" WHERE pj.name = $1 AND p.id > $2 AND "+where+" ORDER BY p.id LIMIT $3",
+		append([]any{project, after, limit}, args...)...))
+}
+
+// LastRuns returns the newest run that runs sees of each pipeline of ids by pipeline id; a
+// pipeline with no such run has no entry.
+func LastRuns(ctx context.Context, db DB, ids []int64, runs Visibility) (map[int64]Run, error) {
+	where, args := runs.Where("pj.name", "r", OwnedRunSQL, 2)
 	rows, err := db.Query(ctx, `SELECT lr.* FROM unnest($1::bigint[]) q(id) CROSS JOIN LATERAL (SELECT `+runListCols+`
-		WHERE r.pipeline_id = q.id ORDER BY r.id DESC LIMIT 1) lr`, ids)
+		WHERE r.pipeline_id = q.id AND `+where+` ORDER BY r.id DESC LIMIT 1) lr`, append([]any{ids}, args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -152,10 +172,13 @@ type Failing struct {
 	Since    time.Time // when the oldest of those failures finished
 }
 
-// FailingPipelines returns the failing pipelines of project, newest failure first (KTD11). A
-// counted run is completed, built the default branch, is not a redeploy, did not end Canceled, and
-// was not stopped by a check: Failed with a plan and no job instance Failed.
-func FailingPipelines(ctx context.Context, db DB, project string) ([]Failing, error) {
+// FailingPipelines returns the failing pipelines of project that pipes sees, newest failure first
+// (KTD11), judged on the runs that runs sees. A counted run is completed, built the default branch,
+// is not a redeploy, did not end Canceled, and was not stopped by a check: Failed with a plan and
+// no job instance Failed.
+func FailingPipelines(ctx context.Context, db DB, project string, pipes, runs Visibility) ([]Failing, error) {
+	seen, args := runs.Where("pj.name", "r", OwnedRunSQL, 2)
+	visible, pargs := pipes.Where("pj.name", "p", OwnedPipelineSQL, 5)
 	rows, err := db.Query(ctx, `WITH counted AS (
 			SELECT r.pipeline_id, r.id, r.result = 'Failed' AS failed, r.finished_at FROM runs r
 			JOIN pipelines p ON p.id = r.pipeline_id JOIN projects pj ON pj.id = p.project_id
@@ -164,6 +187,7 @@ func FailingPipelines(ctx context.Context, db DB, project string) ([]Failing, er
 					ELSE 'refs/heads/' || p.default_branch END
 				AND NOT (r.result = 'Failed' AND r.plan IS NOT NULL
 					AND NOT EXISTS (SELECT FROM run_jobs j WHERE j.run_id = r.id AND j.result = 'Failed'))
+				AND `+seen+`
 		), ok AS (
 			SELECT pipeline_id, max(id) AS id FROM counted WHERE NOT failed GROUP BY pipeline_id
 		), streak AS (
@@ -172,7 +196,8 @@ func FailingPipelines(ctx context.Context, db DB, project string) ([]Failing, er
 			WHERE c.failed AND c.id > coalesce(ok.id, 0)
 			GROUP BY c.pipeline_id
 		)
-		SELECT s.run_id, s.n, s.since, `+pipelineCols+` JOIN streak s ON s.pipeline_id = p.id ORDER BY s.run_id DESC`, project)
+		SELECT s.run_id, s.n, s.since, `+pipelineCols+` JOIN streak s ON s.pipeline_id = p.id WHERE `+visible+`
+		ORDER BY s.run_id DESC`, append(append([]any{project}, args...), pargs...)...)
 	if err != nil {
 		return nil, err
 	}

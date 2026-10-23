@@ -25,6 +25,7 @@ type Connection struct {
 	ReportStatus        bool
 	RateLimitedUntil    *time.Time
 	Poll                PollState // read only
+	CreatedBy           *int64    // its owner by plan R18; nil: none
 	CreatedAt           time.Time
 }
 
@@ -39,7 +40,7 @@ type PollState struct {
 
 const connectionCols = `c.id, p.name, c.name, c.kind, c.url, c.auth_enc, c.webhook_secret_enc, c.trigger_mode,
 	c.poll_interval_seconds, c.report_status, c.rate_limited_until, s.last_poll_at, s.next_poll_at, s.last_result,
-	s.last_error, c.created_at
+	s.last_error, c.created_by_user_id, c.created_at
 	FROM connections c JOIN projects p ON p.id = c.project_id
 	LEFT JOIN LATERAL (SELECT min(s.last_poll_at) last_poll_at, min(s.next_poll_at) next_poll_at,
 		(array_agg(s.last_result ORDER BY array_position(ARRAY['error', 'rate_limited', 'baseline', 'changed', 'unchanged'],
@@ -52,18 +53,18 @@ func scanConnection(row pgx.Row) (Connection, error) {
 	var c Connection
 	err := row.Scan(&c.ID, &c.Project, &c.Name, &c.Kind, &c.URL, &c.Auth, &c.WebhookSecret, &c.TriggerMode,
 		&c.PollIntervalSeconds, &c.ReportStatus, &c.RateLimitedUntil, &c.Poll.LastPollAt, &c.Poll.NextPollAt,
-		&c.Poll.LastResult, &c.Poll.LastError, &c.CreatedAt)
+		&c.Poll.LastResult, &c.Poll.LastError, &c.CreatedBy, &c.CreatedAt)
 	return c, err
 }
 
-// CreateConnection inserts c in project c.Project. A missing project returns ErrNotFound and a
+// CreateConnection inserts c in project c.Project, created by c.CreatedBy. A missing project returns ErrNotFound and a
 // name taken in it, in any case, ErrConflict.
 func CreateConnection(ctx context.Context, db DB, c Connection) (Connection, error) {
 	err := db.QueryRow(ctx, `INSERT INTO connections (project_id, name, kind, url, auth_enc, webhook_secret_enc,
-			trigger_mode, poll_interval_seconds, report_status)
-		SELECT id, $2, $3, $4, $5, $6, $7, $8, $9 FROM projects WHERE name = $1 RETURNING id, created_at`,
+			trigger_mode, poll_interval_seconds, report_status, created_by_user_id)
+		SELECT id, $2, $3, $4, $5, $6, $7, $8, $9, $10 FROM projects WHERE name = $1 RETURNING id, created_at`,
 		c.Project, c.Name, c.Kind, c.URL, c.Auth, c.WebhookSecret, c.TriggerMode, c.PollIntervalSeconds,
-		c.ReportStatus).Scan(&c.ID, &c.CreatedAt)
+		c.ReportStatus, c.CreatedBy).Scan(&c.ID, &c.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, ErrNotFound
 	}
@@ -117,14 +118,12 @@ func LockConnection(ctx context.Context, tx pgx.Tx, id int64) (Connection, error
 	return c, one(err)
 }
 
-// ListConnections returns up to limit connections with an id above after, in id order. A non-nil
-// only limits the list to those projects.
-func ListConnections(ctx context.Context, db DB, only []string, after int64, limit int) ([]Connection, error) {
-	if only != nil && len(only) == 0 {
-		return nil, nil
-	}
-	rows, err := db.Query(ctx, "SELECT "+connectionCols+` WHERE c.id > $1 AND ($2::text[] IS NULL OR p.name = ANY($2))
-		ORDER BY c.id LIMIT $3`, after, only, limit)
+// ListConnections returns up to limit connections that v shows with an id above after, in id
+// order.
+func ListConnections(ctx context.Context, db DB, v Visibility, after int64, limit int) ([]Connection, error) {
+	where, args := v.Where("p.name", "c", OwnedConnectionSQL, 3)
+	rows, err := db.Query(ctx, "SELECT "+connectionCols+` WHERE c.id > $1 AND `+where+` ORDER BY c.id LIMIT $2`,
+		append([]any{after, limit}, args...)...)
 	if err != nil {
 		return nil, err
 	}

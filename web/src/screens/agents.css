@@ -1,0 +1,84 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* The Agents screens: Pools and agents, Tokens and Robots (plan U11, KTD7). Tokens only. */
+
+/* The lists sit directly on the screen's sheet, on its one left edge (docs/web-ui.md section 19) */
+.agents-lists > .panel {
+  padding: 0;
+}
+
+.agents-lists > .panel + .panel {
+  margin-top: 40px;
+}
+
+.agents-lists td:first-child {
+  white-space: nowrap;
+}
+
+/* R39: the robot warning, a block on the amber tint on the screen and at the top of the sheet */
+p.warn.robot-warning {
+  max-width: 72ch;
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border-radius: var(--radius-control);
+}
+
+/* The agents toolbar's pool filter, a searchable select the width of a native one */
+.agents-pool {
+  flex: 0 1 200px;
+}
+
+.agents-pool .combo {
+  margin: 0;
+}
+
+/* Auto-create: a pool name that does not exist yet, added beside its field */
+.new-pool {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 360px;
+}
+
+.new-pool .field {
+  flex: 1;
+}
+
+.new-pool button {
+  margin-top: 24px;
+}
+
+/* A robot's fields: names on the left, values on the right, divided by row rules */
+.facts {
+  margin: 0 0 24px;
+}
+
+.facts div {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr);
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.facts dt {
+  color: var(--muted);
+}
+
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.dialog .detail-panel {
+  padding: 16px 0 0;
+}
+
+@media (max-width: 640px) {
+  .agents-pool {
+    flex: 1 1 160px;
+  }
+
+  .facts div {
+    grid-template-columns: 120px minmax(0, 1fr);
+  }
+}

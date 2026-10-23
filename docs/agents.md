@@ -1,6 +1,6 @@
 # Agents
 
-> Status: pools, registration tokens, registration, the heartbeat, the job poll, the watchdog, capability detection and service install are implemented in milestone M5. Running jobs and the workspace are implemented in M8. Container jobs and externals are design specification (post-v1, M12).
+> Status: pools, registration tokens, registration, the heartbeat, the job poll, the watchdog, capability detection and service install are implemented in milestone M5. Running jobs and the workspace are implemented in M8. Robots are implemented in M14b. Container jobs and externals are design specification (post-v1, M12).
 
 `ci-agent` is the pull agent that runs jobs on build machines and deployment targets. This document covers pools, environments, capabilities and demands, auto-registration, installation on Linux and Windows, and the heartbeat and long-poll loops. It also covers the workspace, cancellation, container jobs and troubleshooting.
 
@@ -11,6 +11,7 @@ Related: [architecture.md](architecture.md), [api/agent-protocol.md](api/agent-p
 - [Concepts](#concepts)
 - [Auto-registration flow](#auto-registration-flow)
 - [Registration tokens](#registration-tokens)
+- [Robots](#robots)
 - [ci-agent commands and configure flags](#ci-agent-commands-and-configure-flags)
 - [Linux install](#linux-install)
 - [Windows install](#windows-install)
@@ -111,16 +112,16 @@ The server image carries both in `/usr/share/ci/agents` (`CI_AGENT_DIR`). `Range
 
 ## Registration tokens
 
-A registration token lets machines register without a human. Admins create, list and revoke tokens (`regtokens.manage`; API tokens are accepted, so rollouts can be scripted). The value is `rt_` followed by 43 characters. It is shown **once**; the server stores only its SHA-256.
+A registration token lets machines register without a human. Listing, creating and revoking tokens needs `regtokens.view`, `regtokens.create` and `regtokens.revoke`, which only Admin holds by default ([rbac.md](rbac.md)). API tokens are accepted, so rollouts can be scripted. A caller who holds these permissions at Own scope sees and revokes only the tokens they created. The value is `rt_` followed by 43 characters. It is shown **once**; the server stores only its SHA-256. For an autoscaling group that must register machines for as long as it runs, use a [robot](#robots) instead.
 
 | Field | Meaning |
 |---|---|
 | `name` | Label, 1 to 100 characters, for example `iis-prod-fleet-2026-10` |
-| `allowedPools` | Pools an agent may join with this token. At least one |
-| `allowedEnvironments` | Environments an agent may join as a resource, each written `project/environment`. Empty: agents join no environment with this token |
-| `autoCreate` | Create a listed pool if it does not exist yet. The pool is marked `autoCreated` and a `pool.create` row is written |
+| `allowedPools` | Pools an agent may join with this token. At least one. Each must exist, unless `autoCreate` is set |
+| `allowedEnvironments` | Environments an agent may join as a resource, each written `project/environment`. Each must exist. Empty: agents join no environment with this token |
+| `autoCreate` | Create a listed pool if it does not exist yet. The pool is marked `autoCreated` and a `pool.create` row is written. Tokens only: a robot never creates pools |
 | `startDisabled` | "Hold until enabled": every agent registered or re-registered with this token is disabled until an admin enables it |
-| `expiresAt` | Required. In the future and at most 365 days away. After it the token is refused |
+| `expiresAt` | Required for a token. In the future and at most 365 days away. After it the token is refused. A robot has none |
 | `maxUses` | Number of registrations allowed; left out means no limit. `uses` counts them. Re-registrations count too |
 | `revokedAt` | Set by a revoke. A revoked token is refused at once |
 
@@ -167,6 +168,8 @@ curl -sS -X POST https://ci.example.internal/api/regtokens/4/revoke \
   -H "Authorization: Bearer $CI_API_TOKEN" -H "X-Requested-With: ci"
 ```
 
+Creating a token that names a pool or environment that does not exist answers `400`, naming it, so a typo cannot make a token for nothing. `GET /api/regtokens` lists tokens only, never robots.
+
 A revoked, expired or used-up token is refused from that moment. Agents it already registered keep working. Tokens cannot be edited after creation; create a new one instead.
 
 Good practice:
@@ -175,6 +178,38 @@ Good practice:
 - Scope it to the pools and environments that fleet needs, and nothing else.
 - Use `startDisabled` for production pools, so that a new agent cannot take work until an admin has looked at it.
 - Revoke the token when the rollout ends. Whoever holds a token for a pool can re-register an existing agent name in it ([Re-registration](#re-registration-and-secret-rotation)).
+
+## Robots
+
+A robot is a registration token for an autoscaling group: each new VM runs `ci-agent configure --token` with the robot's value, as with any token, and scale-out never stops for an expiry. Robots are rows of the same table with the same `rt_` value, stored only as SHA-256, so the agent needs no change ([ADR 0022](adr/0022-roles-own-scope-robots-audit-chain-and-guide.md)). The **Robots** screen manages them; the routes need `robots.view`, `robots.create`, `robots.rotate` and `robots.revoke`, which only Admin holds by default. At Own scope a caller sees and acts on only the robots they created.
+
+> **Warning.** A robot never expires. Anyone holding its value can register agents into its pools until it is revoked or rotated. Keep it in the autoscaler's secret store, never in a VM image, and rotate it after any suspected exposure.
+
+How a robot differs from a token:
+
+| | Token | Robot |
+|---|---|---|
+| `expiresAt` | Required, at most 365 days away | None: never expires |
+| `maxUses` | Optional | Optional; unlimited when left out |
+| `autoCreate` | Optional | Refused (`400`): a robot registers only into pools that exist |
+| Rotate | No: create a new token | `POST /api/robots/{id}/rotate` issues a new value for the same robot |
+| Re-registering an existing agent name | Any agent in its pools | Only agents this robot registered itself |
+| Create with an API token | Allowed | Refused (`403 forbidden`): create and rotate need a signed-in session, because the value never expires |
+
+The routes:
+
+| Route | Does |
+|---|---|
+| `GET /api/robots` | Lists robots, never tokens and never a value: allowed pools and environments, `startDisabled`, `maxUses`, `uses`, `lastUsedAt`, `rotatedAt`, `revokedAt`, `createdBy` (username) and `createdAt`. Paginated |
+| `POST /api/robots` | Creates a robot from `name`, `allowedPools` (at least one, each must exist), `allowedEnvironments` (each must exist), `startDisabled` and `maxUses`. The value is in this response only, in `token`. Session only |
+| `POST /api/robots/{id}/rotate` | Replaces the value. The old value is refused at once; there is no overlap window. Agents it registered keep their own `cas_` secrets and keep running jobs, so only VMs that boot afterwards need the new value. The new value is in this response only. A revoked robot answers `409`. Session only |
+| `POST /api/robots/{id}/revoke` | Revokes the robot for good. Response `204`, also when it was revoked before |
+
+The agents a robot registered are listed by `GET /api/agents?registeredBy={id}`. The filter takes the id of any token or robot and matches the one that last registered each agent.
+
+`robot.create`, `robot.rotate` and `robot.revoke` are audited with the robot's id as target and its name in the data. A registration through a robot writes `agent.register` or `agent.reregister` with `robotId` and `robotName` in place of `registrationTokenId` and `registrationTokenName`.
+
+**Agent names.** A robot that never expires would make a name takeover permanent, so a robot re-registers an existing agent name only when that agent was last registered by the same robot. Any other re-registration with a robot is refused with the same `401` as an unknown token, so the answer does not reveal which names exist. The server logs a warning `agent registration refused` with the name, the pool and the client address. A hostname recycled by the cloud provider hits this rule when the old agent was registered by another token or robot: delete that agent, or configure each VM with a unique `--name`.
 
 ## ci-agent commands and configure flags
 
@@ -531,6 +566,7 @@ Running `configure` again with the **same name** in the same pool (ignoring case
 - It shows offline until its next heartbeat.
 - It is never enabled by a re-registration: an agent an admin disabled stays disabled. A `startDisabled` token disables it.
 - It spends one token use, and writes an `agent.reregister` audit row with the token's id and name and the client address.
+- With a [robot](#robots), only an agent this robot registered can be re-registered. A token re-registers any agent in its pools, including one a robot registered.
 
 ```bash
 sudo systemctl stop ci-agent
@@ -555,7 +591,8 @@ If a secret may have leaked, first disable the agent (`PATCH /api/agents/{id}` w
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| `configure` fails with `401 unauthorized` | Token mistyped, expired, revoked, or `maxUses` reached | Create a new token. Check `expiresAt`, `uses` and `revokedAt` with `GET /api/regtokens` |
+| `configure` fails with `401 unauthorized` | Token mistyped, expired, revoked, or `maxUses` reached; or a robot value that was rotated or revoked | Create a new token, and check `expiresAt`, `uses` and `revokedAt` with `GET /api/regtokens`. For a robot, put its current value in the autoscaler's secret store (rotate it if the value is lost), or create a new robot if it was revoked; check `GET /api/robots` |
+| A robot's `configure` fails with `401 unauthorized`, and the server logs `agent registration refused` with the agent's name and pool | The agent name exists in the pool and was registered by another token or robot, for example a hostname the cloud provider recycled | Delete that agent with `DELETE /api/agents/{id}`, or configure each VM with a unique `--name` |
 | `configure` fails with `403 forbidden` | Pool or environment not in the token's scope | Use a token scoped to that pool and environment |
 | `configure` fails with `404 not_found` | The pool does not exist and the token has no `autoCreate`, or the environment does not exist | Create it with `POST /api/pools` or `POST /api/environments` |
 | `configure` fails with `400` "qualify it as project/name" | The bare `--environment` name matches several of the token's environments | Pass `--environment project/environment` |

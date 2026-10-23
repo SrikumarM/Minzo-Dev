@@ -203,7 +203,7 @@ and `scheduler` share them without an import cycle.
    is validated (`file:line:col` diagnostics). The Plan JSON, pinned SHAs and `templates_used`
    are stored on a new `runs` row.
 5. **RBAC.** Every UI or script call goes through `rbac.Require`: queueing needs `runs.queue`,
-   approving needs `releases.approve`, redeploying needs `runs.redeploy`. Webhooks carry no
+   approving needs `approvals.decide`, redeploying needs `runs.redeploy`. Webhooks carry no
    session; the signature is their authentication.
 6. **Stage selection.** The scheduler leader wakes on `NOTIFY ci_run` (or its 2 s tick), locks
    the run row, starts every stage whose dependencies are final and whose `condition` (default
@@ -470,6 +470,10 @@ format and endpoint are TBD. Suggested metrics:
 | `ci_gitproxy_bytes_total` | counter | — | Server bandwidth. |
 | `ci_artifact_bytes_total` | counter | `op` | Storage traffic. |
 | `ci_db_pool_in_use` | gauge | — | Connection pressure. |
+| `ci_audit_unsealed_oldest_seconds` | gauge | — | Age of the oldest audit row the sealer has not chained. Sealing runs about once a second on the leader, so a growing age means no leader or a failing seal pass ([ADR 0022](adr/0022-roles-own-scope-robots-audit-chain-and-guide.md)). |
+| `ci_audit_verify_result` | gauge | `state` | 1 for the state of the last chain verify (`verified`, `broken`, `unchecked`), 0 for the others. |
+| `ci_robot_registrations_total` | counter | `robot` | Agent registrations through each robot; a leaked robot value shows as registrations above the autoscaler's rate. |
+| `ci_access_denied_total` | counter | `reason` | Refused changes. `escalation` is a grant the caller does not hold; `last_admin` would leave no enabled global Admin ([rbac.md](rbac.md)). |
 
 Suggested alerts (thresholds are starting points):
 
@@ -482,10 +486,21 @@ Suggested alerts (thresholds are starting points):
 | Approval waiting | `ci_approval_pending_age_seconds > 4h` | notify |
 | Webhook signature failures | more than 10 in 5 min for one connection | ticket |
 | Log growth | `log_lines` table larger than the planned budget | ticket |
+| Audit sealing stalled | `ci_audit_unsealed_oldest_seconds > 60` for 5 min | ticket |
+| Audit chain broken | `ci_audit_verify_result{state="broken"} == 1` | page |
+| Robot registration burst | `rate(ci_robot_registrations_total[1h])` for one robot above twice the autoscaler's usual hourly peak | ticket |
+| Escalation or last-Admin refusal | any increase of `ci_access_denied_total{reason=~"escalation|last_admin"}` | notify |
 
 The full set of polling and status reporting metrics (`ci_git_polls_total`,
 `ci_trigger_events_total`, `ci_git_status_posts_total` and the two gauges above) and their alerts
 is in [git-hosts.md](git-hosts.md#10-metrics-and-alerts).
+
+Until the metrics exist, the access and audit signals can be read without them. `GET /api/audit/chain`
+returns the state of the last verify, `unsealed` and `oldestUnsealedAt`. The audit log holds an
+`access.denied` row for each refused change, with `data.reason` set to `escalation` or `last_admin`,
+and an `agent.register` or `agent.reregister` row with `data.robotId` for each robot registration.
+The server log has the hourly `audit head` line and an `agent registration refused` line for each
+refused registration, with the name, pool and client address ([security.md](security.md)).
 
 ## 12. What we would revisit as the system grows
 
@@ -528,3 +543,4 @@ is in [git-hosts.md](git-hosts.md#10-metrics-and-alerts).
 | [0019](adr/0019-secrets-variable-groups-and-secure-files.md) | Library secrets are sealed per project, join a job's message only at claim, and every agent-sent text is masked again before it is stored |
 | [0020](adr/0020-tier1-tasks-connections-cache-and-server-http.md) | Tier 1 tasks run as thin native runners, connections join a job at claim, caches are indexed rows, and server HTTP calls leave the scheduler transaction |
 | [0021](adr/0021-web-ui-spa-embed-and-live-logs.md) | The web UI is a React SPA built with esbuild and embedded in the server, live logs stream over SSE from a per-stream database poll, and every other screen polls |
+| [0022](adr/0022-roles-own-scope-robots-audit-chain-and-guide.md) | Roles are user-defined sets of All or Own grants over a fixed catalogue, robots are never-expiring registration tokens, a leader-run sealer chains the audit log, and the server serves the Guide as block trees |

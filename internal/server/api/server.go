@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"slices"
 	"time"
 
 	"github.com/batikair/pipelines/internal/server/auth"
@@ -31,7 +32,7 @@ import (
 // Server serves the API.
 type Server struct {
 	pool    *pgxpool.Pool
-	m       *rbac.Matrix
+	rbac    *rbac.Cache
 	authn   *auth.Authenticator
 	proxies []netip.Prefix
 	log     *slog.Logger
@@ -95,12 +96,12 @@ type call struct {
 
 func (c *call) ctx() context.Context { return c.r.Context() }
 
-// New returns the API server over pool with the role matrix m.
-func New(pool *pgxpool.Pool, m *rbac.Matrix, o Options) *Server {
-	return newServer(pool, m, o)
+// New returns the API server over pool, judging callers by the role matrix of roles.
+func New(pool *pgxpool.Pool, roles *rbac.Cache, o Options) *Server {
+	return newServer(pool, roles, o)
 }
 
-func newServer(pool *pgxpool.Pool, m *rbac.Matrix, o Options, extra ...route) *Server {
+func newServer(pool *pgxpool.Pool, roles *rbac.Cache, o Options, extra ...route) *Server {
 	if o.Log == nil {
 		o.Log = slog.Default()
 	}
@@ -119,7 +120,7 @@ func newServer(pool *pgxpool.Pool, m *rbac.Matrix, o Options, extra ...route) *S
 	if o.LostClaim == 0 {
 		o.LostClaim = 30 * time.Second
 	}
-	s := &Server{pool: pool, m: m, authn: &auth.Authenticator{DB: pool, Idle: o.SessionTTL},
+	s := &Server{pool: pool, rbac: roles, authn: &auth.Authenticator{DB: pool, Idle: o.SessionTTL},
 		proxies: o.TrustedProxies, log: o.Log, mux: http.NewServeMux(), disp: dispatcher.New(pool, o.Hub, o.Log, o.Sealer), opts: o}
 	s.routes = append(s.table(), extra...)
 	for _, rt := range s.routes {
@@ -148,8 +149,8 @@ func (s *Server) Routes() []rbac.Route {
 	return out
 }
 
-// table declares every route. A route added in a later milestone needs a row here and a row in
-// the matrix test.
+// table declares every route. A route added in a later milestone needs a row here, or in its
+// area's routes function, and a row in the matrix test (plan KTD3).
 func (s *Server) table() []route {
 	r := func(method, pattern string, perm rbac.Permission, h func(*call) error) route {
 		return route{Route: rbac.Route{Method: method, Pattern: pattern, Perm: perm}, h: h}
@@ -157,8 +158,8 @@ func (s *Server) table() []route {
 	sessionOnly := func(rt route) route { rt.SessionOnly = true; return rt }
 	pending := func(rt route) route { rt.pending = true; return rt }
 	// project routes act on an object of a project; the handler checks the object's project.
-	project := func(rt route) route { rt.Scope = rbac.Project; return rt }
-	return []route{
+	project := func(rt route) route { rt.Judged = rbac.Project; return rt }
+	return slices.Concat([]route{
 		r("POST", "/api/auth/login", rbac.Public, s.login),
 		pending(sessionOnly(r("POST", "/api/auth/logout", rbac.Authenticated, s.logout))),
 		pending(r("GET", "/api/me", rbac.Authenticated, s.me)),
@@ -166,64 +167,65 @@ func (s *Server) table() []route {
 		r("GET", "/api/me/tokens", rbac.Authenticated, s.myTokens),
 		sessionOnly(r("POST", "/api/me/tokens", rbac.Authenticated, s.createToken)),
 		r("DELETE", "/api/me/tokens/{id}", rbac.Authenticated, s.revokeMyToken),
+		r("GET", "/api/permissions", rbac.Authenticated, s.permissions),
 		r("GET", "/api/roles", rbac.Authenticated, s.roles),
 		r("GET", "/api/projects", rbac.Authenticated, s.projects),
-		r("POST", "/api/projects", rbac.ProjectsManage, s.createProject),
-		r("GET", "/api/users", rbac.Read, s.users),
-		sessionOnly(r("POST", "/api/users", rbac.UsersManage, s.createUser)),
-		r("GET", "/api/users/{id}", rbac.Read, s.user),
-		r("PATCH", "/api/users/{id}", rbac.UsersManage, s.updateUser),
-		sessionOnly(r("POST", "/api/users/{id}/password-reset", rbac.UsersManage, s.resetPassword)),
-		r("GET", "/api/users/{id}/tokens", rbac.UsersManage, s.userTokens),
-		r("DELETE", "/api/users/{id}/tokens/{tokenId}", rbac.UsersManage, s.revokeUserToken),
-		r("GET", "/api/audit", rbac.Read, s.audit),
-		r("GET", "/api/regtokens", rbac.RegtokensManage, s.regTokens),
-		r("POST", "/api/regtokens", rbac.RegtokensManage, s.createRegToken),
-		r("POST", "/api/regtokens/{id}/revoke", rbac.RegtokensManage, s.revokeRegToken),
-		r("GET", "/api/pools", rbac.Read, s.pools),
-		r("POST", "/api/pools", rbac.PoolsManage, s.createPool),
-		r("GET", "/api/agents", rbac.Read, s.agents),
-		r("GET", "/api/tasks", rbac.Read, s.listTasks),
-		r("PATCH", "/api/agents/{id}", rbac.AgentsManage, s.updateAgent),
-		r("DELETE", "/api/agents/{id}", rbac.AgentsManage, s.deleteAgent),
-		project(r("GET", "/api/environments", rbac.Read, s.environments)),
-		project(r("POST", "/api/environments", rbac.EnvironmentsManage, s.createEnvironment)),
-		project(r("GET", "/api/environments/{id}/checks", rbac.Read, s.checks)),
-		project(r("POST", "/api/environments/{id}/checks", rbac.EnvironmentsManage, s.replaceChecks)),
-		project(r("GET", "/api/environments/{id}/resources", rbac.Read, s.resources)),
-		project(r("PATCH", "/api/environments/{id}/resources/{resourceId}", rbac.EnvironmentsManage, s.updateResource)),
-		project(r("DELETE", "/api/environments/{id}/resources/{resourceId}", rbac.EnvironmentsManage, s.deleteResource)),
-		project(r("GET", "/api/connections", rbac.Read, s.connections)),
-		project(r("POST", "/api/connections", rbac.ConnectionsManage, s.createConnection)),
-		project(r("PATCH", "/api/connections/{id}", rbac.ConnectionsManage, s.updateConnection)),
-		project(r("DELETE", "/api/connections/{id}", rbac.ConnectionsManage, s.deleteConnection)),
-		project(r("GET", "/api/variable-groups", rbac.Read, s.variableGroups)),
-		project(r("POST", "/api/variable-groups", rbac.SecretsManage, s.createVariableGroup)),
-		project(r("PATCH", "/api/variable-groups/{id}", rbac.SecretsManage, s.updateVariableGroup)),
-		project(r("DELETE", "/api/variable-groups/{id}", rbac.SecretsManage, s.deleteVariableGroup)),
-		project(r("GET", "/api/secure-files", rbac.Read, s.secureFiles)),
-		project(r("POST", "/api/secure-files", rbac.SecretsManage, s.uploadSecureFile)),
-		project(r("DELETE", "/api/secure-files/{id}", rbac.SecretsManage, s.deleteSecureFile)),
-		project(r("GET", "/api/projects/{p}/pipelines", rbac.Read, s.pipelines)),
-		project(r("POST", "/api/projects/{p}/pipelines", rbac.PipelinesManage, s.createPipeline)),
+		r("POST", "/api/projects", rbac.ProjectsCreate, s.createProject),
+		r("GET", "/api/users", rbac.UsersView, s.users),
+		sessionOnly(r("POST", "/api/users", rbac.UsersCreate, s.createUser)),
+		r("GET", "/api/users/{id}", rbac.UsersView, s.user),
+		r("PATCH", "/api/users/{id}", rbac.UsersEdit, s.updateUser),
+		sessionOnly(r("POST", "/api/users/{id}/password-reset", rbac.UsersResetPassword, s.resetPassword)),
+		r("GET", "/api/users/{id}/tokens", rbac.UsersTokens, s.userTokens),
+		r("DELETE", "/api/users/{id}/tokens/{tokenId}", rbac.UsersTokens, s.revokeUserToken),
+		r("GET", "/api/audit", rbac.AuditView, s.audit),
+		r("GET", "/api/regtokens", rbac.RegTokensView, s.regTokens),
+		r("POST", "/api/regtokens", rbac.RegTokensCreate, s.createRegToken),
+		r("POST", "/api/regtokens/{id}/revoke", rbac.RegTokensRevoke, s.revokeRegToken),
+		r("GET", "/api/pools", rbac.PoolsView, s.pools),
+		r("POST", "/api/pools", rbac.PoolsCreate, s.createPool),
+		r("GET", "/api/agents", rbac.AgentsView, s.agents),
+		r("GET", "/api/tasks", rbac.TasksView, s.listTasks),
+		r("PATCH", "/api/agents/{id}", rbac.AgentsEdit, s.updateAgent),
+		r("DELETE", "/api/agents/{id}", rbac.AgentsDelete, s.deleteAgent),
+		project(r("GET", "/api/environments", rbac.EnvironmentsView, s.environments)),
+		project(r("POST", "/api/environments", rbac.EnvironmentsCreate, s.createEnvironment)),
+		project(r("GET", "/api/environments/{id}/checks", rbac.EnvironmentsView, s.checks)),
+		project(r("POST", "/api/environments/{id}/checks", rbac.EnvironmentsChecksEdit, s.replaceChecks)),
+		project(r("GET", "/api/environments/{id}/resources", rbac.EnvironmentsView, s.resources)),
+		project(r("PATCH", "/api/environments/{id}/resources/{resourceId}", rbac.EnvironmentsResourcesEdit, s.updateResource)),
+		project(r("DELETE", "/api/environments/{id}/resources/{resourceId}", rbac.EnvironmentsResourcesEdit, s.deleteResource)),
+		project(r("GET", "/api/connections", rbac.ConnectionsView, s.connections)),
+		project(r("POST", "/api/connections", rbac.ConnectionsCreate, s.createConnection)),
+		project(r("PATCH", "/api/connections/{id}", rbac.ConnectionsEdit, s.updateConnection)),
+		project(r("DELETE", "/api/connections/{id}", rbac.ConnectionsDelete, s.deleteConnection)),
+		project(r("GET", "/api/variable-groups", rbac.VariableGroupsView, s.variableGroups)),
+		project(r("POST", "/api/variable-groups", rbac.VariableGroupsCreate, s.createVariableGroup)),
+		project(r("PATCH", "/api/variable-groups/{id}", rbac.VariableGroupsEdit, s.updateVariableGroup)),
+		project(r("DELETE", "/api/variable-groups/{id}", rbac.VariableGroupsDelete, s.deleteVariableGroup)),
+		project(r("GET", "/api/secure-files", rbac.SecureFilesView, s.secureFiles)),
+		project(r("POST", "/api/secure-files", rbac.SecureFilesUpload, s.uploadSecureFile)),
+		project(r("DELETE", "/api/secure-files/{id}", rbac.SecureFilesDelete, s.deleteSecureFile)),
+		project(r("GET", "/api/projects/{p}/pipelines", rbac.PipelinesView, s.pipelines)),
+		project(r("POST", "/api/projects/{p}/pipelines", rbac.PipelinesCreate, s.createPipeline)),
 		project(r("POST", "/api/projects/{p}/pipelines/{id}/runs", rbac.RunsQueue, s.queueRun)),
-		// runs.queue, not read: the answer fetches from the git host (ADR 0021).
+		// runs.queue, not runs.view: the answer fetches from the git host (ADR 0021).
 		project(r("GET", "/api/projects/{p}/pipelines/{id}/parameters", rbac.RunsQueue, s.pipelineParameters)),
-		project(r("GET", "/api/projects/{p}/deployments/current", rbac.Read, s.currentDeployments)),
-		project(r("GET", "/api/runs", rbac.Read, s.listRuns)),
-		project(r("GET", "/api/runs/{id}", rbac.Read, s.run)),
-		project(r("GET", "/api/runs/{id}/timeline", rbac.Read, s.timeline)),
+		project(r("GET", "/api/projects/{p}/deployments/current", rbac.RunsView, s.currentDeployments)),
+		project(r("GET", "/api/runs", rbac.RunsView, s.listRuns)),
+		project(r("GET", "/api/runs/{id}", rbac.RunsView, s.run)),
+		project(r("GET", "/api/runs/{id}/timeline", rbac.RunsView, s.timeline)),
 		project(r("POST", "/api/runs/{id}/cancel", rbac.RunsCancel, s.cancelRun)),
 		project(r("POST", "/api/runs/{id}/redeploy", rbac.RunsRedeploy, s.redeployRun)),
-		project(r("POST", "/api/runs/{id}/authorize", rbac.RunsQueue, s.authorizeRun)),
-		project(r("POST", "/api/runs/{id}/stages/{name}/start", rbac.RunsQueue, s.startStage)),
-		project(r("GET", "/api/dispatches/{id}/logs", rbac.Read, s.dispatchLogs)),
+		project(r("POST", "/api/runs/{id}/authorize", rbac.RunsAuthorize, s.authorizeRun)),
+		project(r("POST", "/api/runs/{id}/stages/{name}/start", rbac.RunsStageStart, s.startStage)),
+		project(r("GET", "/api/dispatches/{id}/logs", rbac.RunsView, s.dispatchLogs)),
 		// approve and reject apply their per-kind rules in the handler: a ManualApproval@1 approver
-		// needs no releases.approve (KTD8).
-		project(r("GET", "/api/approvals", rbac.Read, s.approvals)),
-		project(r("POST", "/api/approvals/{id}/approve", rbac.Read, s.approve)),
-		project(r("POST", "/api/approvals/{id}/reject", rbac.Read, s.reject)),
-	}
+		// needs no approvals.decide (KTD8).
+		project(r("GET", "/api/approvals", rbac.ApprovalsView, s.approvals)),
+		project(r("POST", "/api/approvals/{id}/approve", rbac.ApprovalsView, s.approve)),
+		project(r("POST", "/api/approvals/{id}/reject", rbac.ApprovalsView, s.reject)),
+	}, s.roleRoutes(), s.robotRoutes(), s.auditRoutes(), s.guideRoutes(), s.historyRoutes(), s.environmentRoutes())
 }
 
 func (s *Server) handle(rt route) http.HandlerFunc {
@@ -251,7 +253,10 @@ func (s *Server) gates(c *call) error {
 	if err != nil {
 		return err
 	}
-	c.caller, c.p = caller, s.m.Principal(caller.User)
+	c.caller = caller
+	if c.p, err = s.rbac.Principal(c.ctx(), caller.User); err != nil {
+		return err
+	}
 	if caller.Via == auth.ViaSession && mutation(c.r) && !csrf {
 		return forbidden("csrf", "send the header X-Requested-With: ci")
 	}

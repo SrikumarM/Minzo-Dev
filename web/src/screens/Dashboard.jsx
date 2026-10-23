@@ -1,39 +1,42 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Dashboard: what is failing, what waits for a decision, what is deployed where, and whether the
-// agents can take work (docs/web-ui.md section 3). Five regions of one sheet, each polling,
-// failing and emptying on its own. Props: see the route table in app.jsx.
-import { useState } from 'react';
+// Dashboard: what is failing, what waits for the user's review, what is deployed where, and
+// whether the agents can take work (docs/web-ui.md section 3). Five regions of one sheet divided
+// by rules, each polling, failing and emptying on its own. Props: see the route table in app.jsx.
 import { api } from '../lib/api.js';
-import { allPages, firstErrorText, offlineTargets, oldestFirst } from '../lib/dashboard.js';
-import { roleIn } from '../lib/roles.js';
+import { allPages, everyPage, expiry, firstErrorText, offlineTargets } from '../lib/dashboard.js';
+import { runTitle } from '../lib/pipelines.js';
 import { projectPath } from '../lib/router.js';
+import { shortBranch } from '../lib/run.js';
 import { usePoll } from '../hooks.js';
-import { ApprovalDialog } from '../ui/ApprovalDialog.jsx';
 import { DeployedGrid } from '../ui/DeployedGrid.jsx';
 import { Icon } from '../ui/Icon.jsx';
+import { PageHeader } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { Status } from '../ui/Status.jsx';
 import { Table } from '../ui/Table.jsx';
 import { Duration, Time } from '../ui/Time.jsx';
-import { ApprovalItem } from './Approvals.jsx';
+import './delivery.css';
 
 const EVERY = 15000;
 
 export default function Dashboard({ project, session }) {
   const p = encodeURIComponent(project);
   const pipelinesLink = <a href={projectPath(project, '/pipelines')}>Open pipelines</a>;
+  // As the sidebar's count: the panel shows for a user who may view approvals in any project (R85).
+  const { global, projects } = session.me.effective;
+  const reviews = [global, ...Object.values(projects)].some((g) => g['approvals.view']);
   return (
     <>
-      <h1>Dashboard</h1>
-      <div className="sheet">
+      <PageHeader title="Dashboard" />
+      <div className="regions">
         <div className="cols">
           <Failing p={p} project={project} />
-          <Pending project={project} me={session.me} />
+          {reviews && <Reviews />}
         </div>
         <Deployed p={p} link={pipelinesLink} project={project} />
         <div className="cols">
-          <Agents project={project} global={roleIn(session.me, null) != null} />
+          <Agents project={project} global={session.can('pools.view')} />
           <Recent p={p} project={project} link={session.can('runs.queue', project) && pipelinesLink} />
         </div>
       </div>
@@ -74,33 +77,35 @@ function Failing({ p, project }) {
   );
 }
 
-function Pending({ project, me }) {
-  // The approvals list has no project filter on the server (TD-81), so the browser filters it.
-  const poll = usePoll(
-    async () => oldestFirst((await allPages(api, '/api/approvals?status=pending')).filter((a) => a.project === project)),
-    EVERY,
-    [project],
-  );
-  const [deciding, setDeciding] = useState(null);
+// Reviews: every pending approval the user can decide, in every project they read, oldest first
+// as the server sends them, each linking to its run page, where it is decided (R85).
+function Reviews() {
+  const poll = usePoll(async () => (await everyPage('/api/approvals?decidable=true')).items, EVERY);
   return (
-    <>
-      <Panel
-        title="Pending approvals"
-        count={poll.data?.length}
-        poll={poll}
-        empty={(d) => d.length === 0}
-        emptyText="No approval waits for a decision."
-      >
-        {(d) => (
-          <ul className="rows">
-            {d.map((a) => (
-              <ApprovalItem key={a.id} a={a} me={me} onDecide={(decision) => setDeciding({ approval: a, decision })} />
-            ))}
-          </ul>
-        )}
-      </Panel>
-      {deciding && <ApprovalDialog {...deciding} onClose={() => setDeciding(null)} onDone={poll.reload} />}
-    </>
+    <Panel title="Waiting for your review" count={poll.data?.length} poll={poll} empty={(d) => d.length === 0} emptyText="No approval waits for your decision.">
+      {(d) => (
+        <ul className="rows">
+          {d.map((a) => {
+            const left = expiry(a.expiresAt);
+            return (
+              <li key={a.id}>
+                <p className="row-title">
+                  <Icon name="held" />
+                  <a href={`/runs/${a.runId}`}>
+                    {a.pipeline} {a.buildNumber}
+                  </a>
+                </p>
+                <p className="meta">
+                  {a.environment ? `Environment ${a.environment}` : `Job ${a.job}`}, stage {a.stage}, project {a.project}
+                  {a.requestedBy && `, requested by ${a.requestedBy}`} <Time iso={a.requestedAt} />
+                </p>
+                <p className={left.soon ? 'meta soon' : 'meta'}>{left.text}</p>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </Panel>
   );
 }
 
@@ -203,11 +208,11 @@ function Recent({ p, project, link }) {
             <li key={r.id}>
               <p className="row-title">
                 <Status status={r.status} result={r.result} reason={r.waitingReason} />
-                <a href={`/runs/${r.id}`}>{r.buildNumber}</a>
+                <a href={`/runs/${r.id}`}>{runTitle(r)}</a>
                 <span>{r.pipeline}</span>
               </p>
               <p className="meta">
-                {r.sourceBranch.replace(/^refs\/heads\//, '')}, {r.reason}
+                {shortBranch(r.sourceBranch)}, {r.reason}
                 {r.requestedBy && ` by ${r.requestedBy}`},{' '}
                 {r.startedAt ? (
                   <>

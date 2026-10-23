@@ -10,14 +10,18 @@
 > `issues` in the timeline in M10; the variable group and secure file routes in M11; the run
 > `project`, `GET /api/runs`, the pipeline `lastRun` and `failing=true` filter, the parameters
 > route, the approval `canApprove` fields, `GET /api/projects/{p}/deployments/current`,
-> `GET /api/tasks` and the log stream in M14 ([ADR 0021](../adr/0021-web-ui-spa-embed-and-live-logs.md)).
-> Task import is design specification (post-v1).
+> `GET /api/tasks` and the log stream in M14 ([ADR 0021](../adr/0021-web-ui-spa-embed-and-live-logs.md));
+> the permission catalogue, role editing, Own scope, robots, the audit chain, the Guide, pipeline
+> folders and history, the run stage strip and `sourceMessage`, the approval `runId` and
+> `decidable` filters and the environment deployments in M14b
+> ([ADR 0022](../adr/0022-roles-own-scope-robots-audit-chain-and-guide.md)). Task import is design
+> specification (post-v1).
 
 This is the JSON API that the web UI and automation scripts use. It lists every endpoint with its required permission and example requests and responses. The agent API is separate: see [agent-protocol.md](agent-protocol.md).
 
 Related: [../rbac.md](../rbac.md), [../security.md](../security.md), [../environments-and-approvals.md](../environments-and-approvals.md), [../artifacts-and-redeploy.md](../artifacts-and-redeploy.md).
 
-Field names in the response examples follow the data model. The final shapes are fixed in milestones M4 to M14.
+Field names in the response examples follow the data model. The final shapes are fixed in milestones M4 to M14b.
 
 ## Contents
 
@@ -35,6 +39,7 @@ Field names in the response examples follow the data model. The final shapes are
 - [Agents and pools](#agents-and-pools)
 - [Admin](#admin)
 - [Audit log](#audit-log)
+- [Guide](#guide)
 - [Webhooks](#webhooks)
 - [Open items](#open-items)
 
@@ -49,7 +54,8 @@ Field names in the response examples follow the data model. The final shapes are
 | Auth, browser | Session cookie from `POST /api/auth/login` (`HttpOnly`, `Secure`, `SameSite=Strict`) |
 | Auth, scripts | `Authorization: Bearer <api token>` |
 | CSRF | Login, and every mutation (`POST`, `PATCH`, `DELETE`) authenticated by the session cookie, sends `X-Requested-With: ci`. Calls with an API token do not need it |
-| Permissions | Every route declares its permission, checked by `rbac.Require`. See [../rbac.md](../rbac.md#enforcement) |
+| Permissions | Every route declares its permission, a catalogue id such as `runs.view` ([GET /api/permissions](#get-apipermissions)), checked by `rbac.Require`. See [../rbac.md](../rbac.md#enforcement) |
+| Own scope | A role grants a permission at All or at Own. At Own, a list keeps only the caller's own items, an item outside the caller's view scope answers `404 not_found` as if it did not exist, and an action on a visible item the caller does not own answers `403 own_scope` ([../rbac.md](../rbac.md#scopes-all-and-own)) |
 | Bodies | At most 1 MiB. Unknown fields are rejected with `400 bad_request` |
 
 A typical script call:
@@ -65,19 +71,27 @@ curl -sS -X POST https://ci.example.internal/api/runs/1234/cancel \
 Every error has the same body:
 
 ```json
-{"error": {"code": "forbidden", "message": "missing permission releases.approve"}}
+{"error": {"code": "forbidden", "message": "missing permission approvals.decide"}}
 ```
 
 | HTTP | `code` | When |
 |---|---|---|
-| 400 | `bad_request` | Malformed JSON, missing field, invalid query parameter, a connection field that breaks its rule ([/api/connections](#apiconnections)) |
+| 400 | `bad_request` | Malformed JSON, missing field, unknown field, invalid query parameter, a connection field that breaks its rule ([/api/connections](#apiconnections)), a pool or environment that does not exist ([Registration tokens](#registration-tokens)) |
 | 401 | `unauthorized` | No session or token, expired session or token, wrong login, a webhook delivery that failed verification or reached a connection that takes no webhooks |
 | 403 | `forbidden` | Permission missing, `X-Requested-With` missing, an API token on a session-only route, a wrong current password, or the user is not an approver for this check |
+| 403 | `own_scope` | The caller holds the permission only at Own, and the item is visible to them but not theirs ([Conventions](#conventions)) |
+| 403 | `escalation` | The change would give away permissions the caller does not hold at the same or a wider scope: a role's grants, a role assignment, a password reset, a disable or an enable. The message names the missing permissions ([/api/roles](#apiroles), [/api/users](#apiusers)) |
+| 403 | `self_assignment` | A caller without a global Admin assignment changes their own role assignments |
+| 403 | `approver_role` | A caller without a global Admin assignment creates a user with, or assigns, a role that an approval check's `approverRoles` names, or resets the password of or disables a user who holds one, without holding that role in the same project or globally ([/api/users](#apiusers)) |
 | 403 | `password_change_required` | The user must replace their one-time password first. Only `GET /api/me`, `POST /api/me/password` and logout work until then |
 | 404 | `not_found` | Unknown id, or an object the caller may not see |
-| 409 | `conflict` | Self-approval, second decision by the same user, approval no longer pending, duplicate name, duplicate `statusName`, duplicate artifact, redeploy precondition not met, a run change its state does not allow ([Runs](#runs)) |
+| 409 | `conflict` | Self-approval, second decision by the same user, approval no longer pending, duplicate name, duplicate `statusName`, duplicate artifact, redeploy precondition not met, a run change its state does not allow ([Runs](#runs)), a revoked robot that is rotated |
+| 409 | `locked` | A change to the built-in `admin` role, which holds every permission |
+| 409 | `in_use` | A role that a user holds or an environment approval check names is deleted. The message names each use |
+| 409 | `last_admin` | The change would leave no enabled user with a global Admin assignment |
+| 409 | `busy` | An audit chain verify is already running in this server process ([POST /api/audit/verify](#post-apiauditverify)) |
 | 413 | `too_large` | A webhook delivery over 25 MiB ([Webhooks](#webhooks)) |
-| 422 | `unprocessable` | The request is valid JSON but cannot be processed: pipeline compile errors, a parameter value not allowed, a branch that cannot be queued, a pipeline's connection or repository that does not exist or cannot be read, invalid check config |
+| 422 | `unprocessable` | The request is valid JSON but cannot be processed: pipeline compile errors, a parameter value not allowed, a branch that cannot be queued, a pipeline's connection that is not a git kind, a repository that cannot be read, invalid check config |
 | 429 | `rate_limited` | Login or password-change rate limit ([../rbac.md](../rbac.md#login-rate-limit)) |
 | 500 | `internal` | An unexpected failure. The body carries no detail; the server log has it |
 | 502 | `bad_gateway` | The fetch from the git host failed while a run was being queued |
@@ -167,11 +181,19 @@ Permission: a signed-in caller, session or token. Works while a one-time passwor
     {"role": "developer", "project": null},
     {"role": "release_manager", "project": "platform"}
   ],
-  "createdAt": "2026-10-20T08:40:02Z"
+  "createdAt": "2026-10-20T08:40:02Z",
+  "effective": {
+    "global": {"dashboard.view": "all", "pipelines.view": "all", "runs.view": "all", "guide.view": "all"},
+    "projects": {
+      "platform": {"dashboard.view": "all", "pipelines.view": "all", "runs.view": "all", "runs.redeploy": "all", "approvals.decide": "all", "guide.view": "all"}
+    }
+  }
 }
 ```
 
-`GET /api/users/{id}` and the items of `GET /api/users` have the same shape.
+`effective` is what the caller may do (since M14b). `global` maps each catalogue permission the caller holds globally to its scope, `all` or `own`; `projects` does the same for each project where the caller holds a role, judged as the server judges a route in that project: their role there replaces their global role for project-judged permissions, global-judged permissions come from the global role, and `guide.view` takes the widest scope of any role. A permission the caller does not hold is left out. The example is shortened. The web UI builds its menus and buttons from it.
+
+`GET /api/users/{id}` and the items of `GET /api/users` have the same shape, without `effective`.
 
 ### POST /api/me/password
 
@@ -210,7 +232,7 @@ Permission: a signed-in session; an API token gets `403`, so a token cannot crea
 
 Permission: a signed-in caller. Revokes one of the caller's tokens. Response: `204 No Content`; another user's token is `404 not_found`.
 
-An admin uses `GET /api/users/{id}/tokens` and `DELETE /api/users/{id}/tokens/{tokenId}` (`users.manage`) for any user's tokens.
+An admin uses `GET /api/users/{id}/tokens` and `DELETE /api/users/{id}/tokens/{tokenId}` (`users.tokens`) for any user's tokens.
 
 ## Projects
 
@@ -224,7 +246,7 @@ Permission: a signed-in caller. A caller with a global role sees every project; 
 
 ### POST /api/projects
 
-Permission: `projects.manage`, global role.
+Permission: `projects.create`, global role.
 
 ```json
 {"name": "platform"}
@@ -234,11 +256,11 @@ A name is 1 to 64 characters from `a-z`, `0-9`, `.`, `_` and `-`, starting with 
 
 ## Pipelines
 
-A pipeline belongs to a project and builds one repository of a git connection of that project. The routes are judged in project `{p}`.
+A pipeline belongs to a project and builds one repository of a git connection of that project. The routes are judged in project `{p}`. A pipeline is the caller's own when they created it; at `pipelines.view` Own, other pipelines do not exist for the caller (`404 not_found`).
 
 ### GET /api/projects/{p}/pipelines
 
-Permission: `*.read`. Paginated, in id order.
+Permission: `pipelines.view`. Paginated, in id order. At Own, only the pipelines the caller created are listed.
 
 ```json
 {
@@ -251,15 +273,19 @@ Permission: `*.read`. Paginated, in id order.
                  "reason": "Manual", "sourceBranch": "refs/heads/main", "sourceSha": "9f1c2e7…",
                  "isRedeploy": false, "redeployOfRunId": null, "requestedBy": "Dev Tan",
                  "createdAt": "2026-10-20T08:30:00Z", "cancelRequested": false,
-                 "startedAt": "2026-10-20T08:30:02Z", "finishedAt": "2026-10-20T08:36:40Z"}}
+                 "sourceMessage": "Fix login redirect",
+                 "startedAt": "2026-10-20T08:30:02Z", "finishedAt": "2026-10-20T08:36:40Z"},
+     "folder": "web/iis"}
   ],
   "nextCursor": null
 }
 ```
 
+`folder` is the pipeline's folder path, names separated by `/`, or `""` for the root (since M14b). The web UI builds the folder tree from it; there is no folder object or route.
+
 `rulesError` says why the last read of the pipeline file on the default branch failed, or what it left out: an invalid cron, or a repository trigger the server cannot use. The pipeline then keeps its previous schedules and resource triggers ([../git-hosts.md](../git-hosts.md#rules-from-the-default-branch)). It is `null` when the last read succeeded. Pipeline-settings variables are not returned.
 
-`lastRun` is the pipeline's newest run on any branch, as an item of [`GET /api/runs`](#get-apiruns), or `null` when it has none.
+`lastRun` is the pipeline's newest run on any branch that the caller sees under `runs.view`, as an item of [`GET /api/runs`](#get-apiruns) without `stages`, or `null` when there is none.
 
 #### Failing pipelines
 
@@ -273,7 +299,7 @@ A run counts toward the rule when it is completed, built the default branch (a s
     {"id": 14, "name": "orders-api", "connection": "app-repos", "repo": "platform/orders-api",
      "defaultBranch": "main", "yamlPath": "pipeline.yml", "statusName": "orders-api", "rulesError": null,
      "createdAt": "2026-10-20T08:40:02Z",
-     "lastRun": {"id": 1260, "…": "…", "isRedeploy": true, "result": "Succeeded"},
+     "lastRun": {"id": 1260, "…": "…", "isRedeploy": true, "result": "Succeeded"}, "folder": "",
      "failedRun": {"id": 1251, "…": "…", "buildNumber": "20261021.4", "result": "Failed"},
      "firstError": {"stage": "Deploy_dev", "job": "SetUp", "step": "Run script", "message": "exit code 1"},
      "failureStreak": 2,
@@ -295,7 +321,7 @@ Each failing pipeline costs a few more queries ([TD-91](../tech-debt.md#register
 
 ### POST /api/projects/{p}/pipelines
 
-Permission: `pipelines.manage`.
+Permission: `pipelines.create`. The caller becomes the pipeline's creator, so it is theirs at Own.
 
 ```json
 {
@@ -305,6 +331,7 @@ Permission: `pipelines.manage`.
   "defaultBranch": "main",
   "yamlPath": "pipeline.yml",
   "statusName": "dotnet-iis-app",
+  "folder": "web/iis",
   "settings": {"variables": {"appTier": "web"}}
 }
 ```
@@ -312,7 +339,8 @@ Permission: `pipelines.manage`.
 | Field | Rule |
 |---|---|
 | `name` | 1 to 100 characters, unique in the project in any letter case |
-| `connection` | Name of a `github`, `gitlab`, `ms-git-repos` or `generic-git` connection of the project |
+| `connection` | Name of a `github`, `gitlab`, `ms-git-repos` or `generic-git` connection of the project that the caller sees under `connections.view` |
+| `folder` | Optional; `""` (the root) when absent. Up to 8 names separated by `/`, each following the project name rule (1 to 64 characters from `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit), at most 255 characters in all |
 | `repo` | Repository path under the connection URL ([../git-hosts.md](../git-hosts.md#1-capabilities-by-connection-kind)); `project/repo` on `ms-git-repos` |
 | `defaultBranch` | Required. `main` or `refs/heads/main`; stored and returned short |
 | `yamlPath` | Required. Path of the pipeline file in the repository |
@@ -321,17 +349,74 @@ Permission: `pipelines.manage`.
 
 The server posts run statuses to the git host as `ci/<statusName>` ([../git-hosts.md](../git-hosts.md#51-what-is-reported)). `statusName` is unique among the pipelines that build the same host repository through a `github`, `gitlab` or `ms-git-repos` connection, compared in any letter case; a collision returns `409 conflict`. A later pipeline rename does not change it.
 
-Before it answers, the server checks the repository and the default branch with `git ls-remote`. It does not read the pipeline file. It stores the pipeline, queues a refresh that reads the file's schedules and resource triggers from the default branch, and adds the repository to the poll set when its connection polls. A missing or broken pipeline file therefore still answers `201`; the problem shows in `rulesError` once the refresh has run. Audited as `pipeline.create`, with the names of the pipeline-settings variables but not their values.
+Before it answers, the server checks the repository and the default branch with `git ls-remote`. It does not read the pipeline file. It stores the pipeline, queues a refresh that reads the file's schedules and resource triggers from the default branch, and adds the repository to the poll set when its connection polls. A missing or broken pipeline file therefore still answers `201`; the problem shows in `rulesError` once the refresh has run. Audited as `pipeline.create`, with the folder and the names of the pipeline-settings variables but not their values.
 
 Response `201 Created`: the pipeline object, as in the list. Errors:
 
-- `400 bad_request`: a `name` or `statusName` of the wrong length, a missing `yamlPath`, an invalid `defaultBranch`, or an invalid `repo` path.
+- `400 bad_request`: a `folder` that breaks its rule, a `name` or `statusName` of the wrong length, a missing `yamlPath`, an invalid `defaultBranch`, or an invalid `repo` path.
+- `404 not_found`: the project has no such connection, or the caller cannot see it under `connections.view` (at Own, a connection they did not create). Before M14b this was `422`.
 - `409 conflict`: the name exists in the project, or another pipeline on the same host repository uses the `statusName`.
-- `422 unprocessable`: the project has no such connection, the connection is not a git kind, the repository cannot be read (unreachable host, wrong token, unknown repository), or it has no such branch.
+- `422 unprocessable`: the connection is not a git kind, the repository cannot be read (unreachable host, wrong token, unknown repository), or it has no such branch.
+
+### PATCH /api/projects/{p}/pipelines/{id}
+
+Permission: `pipelines.move`. Moves the pipeline to another folder; `folder` is the only field a pipeline edit changes (since M14b, [TD-79](../tech-debt.md#register)).
+
+```json
+{"folder": "web/legacy"}
+```
+
+`folder` follows the create rule; `""` or an absent `folder` moves the pipeline to the root. Response `200 OK` with the pipeline, as in the list without `lastRun`. Audited as `pipeline.update`, with the project, the name, and the `old` and `new` folder paths.
+
+Errors: `400 bad_request` (a folder that breaks the rule), `403 forbidden` (no `pipelines.move`), `403 own_scope` (`pipelines.move` at Own on a pipeline the caller did not create), `404 not_found` (no such pipeline in project `{p}`, or one the caller cannot see).
+
+### GET /api/projects/{p}/pipelines/{id}/stages
+
+Permission: `runs.view`; the pipeline must also be visible under `pipelines.view`. The pipeline page's Stages tab (since M14b). One page, `nextCursor` always `null`.
+
+```json
+{
+  "items": [
+    {"name": "Build", "run": {"id": 1234, "…": "…", "buildNumber": "20261020.3"}, "status": "completed",
+     "result": "Succeeded", "startedAt": "2026-10-20T08:30:02Z", "finishedAt": "2026-10-20T08:31:40Z"},
+    {"name": "Deploy_production", "run": {"id": 1230, "…": "…"}, "status": "waiting",
+     "result": null, "startedAt": null, "finishedAt": null},
+    {"name": "Cleanup", "run": null, "status": null, "result": null, "startedAt": null, "finishedAt": null}
+  ],
+  "nextCursor": null
+}
+```
+
+The server takes the pipeline's latest 50 runs that the caller sees under `runs.view`. For each stage name one of them ran, the item has the stage in the newest of those runs: `run` (a run item, as in [`GET /api/runs`](#get-apiruns) without `stages`), and the stage's `status`, `result`, `startedAt` and `finishedAt`. Those items come first, in stage order. A stage still `pending` has not run. Then come the stage names that the pipeline's visible runs had but none of the 50 ran, in name order, with every other field `null` ([TD-97](../tech-debt.md#register)).
+
+### GET /api/projects/{p}/pipelines/{id}/branches
+
+Permission: `runs.view`; the pipeline must also be visible under `pipelines.view`. The newest run of each branch of the pipeline, among the runs the caller sees, newest first (since M14b). Each item is a run item, as in [`GET /api/runs`](#get-apiruns) without `stages`. One page, `nextCursor` always `null`.
+
+```json
+{"items": [{"id": 1234, "…": "…", "sourceBranch": "refs/heads/main"}, {"id": 1229, "…": "…", "sourceBranch": "refs/pull/41/head"}], "nextCursor": null}
+```
+
+### GET /api/projects/{p}/pipelines/{id}/analytics
+
+Permission: `runs.view`; the pipeline must also be visible under `pipelines.view`. Pass counts and average duration over the pipeline's latest 50 completed runs that the caller sees (since M14b).
+
+```json
+{"completed": 50, "succeeded": 41, "succeededWithIssues": 3, "averageDurationSeconds": 412.6, "durationRuns": 49}
+```
+
+| Field | Meaning |
+|---|---|
+| `completed` | The completed runs counted, at most 50 |
+| `succeeded`, `succeededWithIssues` | How many of them ended `Succeeded`, and `SucceededWithIssues` |
+| `averageDurationSeconds` | Their average time from start to finish, in seconds. `null` when none of them started |
+| `durationRuns` | The runs the average covers: those that started |
+
+The three history routes answer `404 not_found` for a pipeline that is not in project `{p}` or that the caller cannot see.
 
 ### POST /api/projects/{p}/pipelines/{id}/runs
 
-Permission: `runs.queue`. Queues a manual run (`Build.Reason=Manual`). The server fetches the branch, compiles the pipeline at its head with every repository resource pinned to a SHA, and stores the run before it answers.
+Permission: `runs.queue`; at Own, only on a pipeline the caller created (else `403 own_scope`). Queues a manual run (`Build.Reason=Manual`). The server fetches the branch, compiles the pipeline at its head with every repository resource pinned to a SHA, and stores the run before it answers.
 
 ```json
 {
@@ -366,7 +451,8 @@ Response `201 Created`:
   "redeployOfRunId": null,
   "requestedBy": "Dev Tan",
   "createdAt": "2026-10-20T08:30:00Z",
-  "cancelRequested": false
+  "cancelRequested": false,
+  "sourceMessage": "Fix login redirect"
 }
 ```
 
@@ -376,7 +462,7 @@ Errors: `404 not_found` (no such pipeline in project `{p}`), `422 unprocessable`
 
 ### GET /api/projects/{p}/pipelines/{id}/parameters
 
-Permission: `runs.queue`, not `*.read`, because the answer fetches from the git host. The runtime parameters that the pipeline's root file declares at the head of `?branch=`, for the queue dialog ([../web-ui.md](../web-ui.md#queue-dialog)). The server fetches the repository, resolves the branch as queueing does, and reads the root file's `parameters` at that commit. It does not compile the pipeline, so a required parameter does not fail the answer.
+Permission: `runs.queue`, not `runs.view`, because the answer fetches from the git host. At Own, only on a pipeline the caller created. The runtime parameters that the pipeline's root file declares at the head of `?branch=`, for the queue dialog ([../web-ui.md](../web-ui.md#queue-dialog)). The server fetches the repository, resolves the branch as queueing does, and reads the root file's `parameters` at that commit. It does not compile the pipeline, so a required parameter does not fail the answer.
 
 ```http
 GET /api/projects/platform/pipelines/12/parameters?branch=main
@@ -422,11 +508,13 @@ The scheduler (M7) moves every run, stage, job instance and dispatch through fix
 
 Results are `Succeeded`, `SucceededWithIssues`, `Failed`, `Canceled` and `Skipped`. A stage takes the worst result of its jobs, and a run the worst result of its stages, from worst: `Canceled`, `Failed`, `SucceededWithIssues`, `Succeeded`. `Skipped` lowers nothing, and a run whose stages were all skipped is `Succeeded`. A run asked to cancel ends `Canceled`, unless an internal scheduler error fails it first. A run never ends `Skipped`.
 
-The run object in every run answer (queue, list, `GET`, cancel, authorize, stage start, redeploy) carries `project`, the name of the run's project (since M14); `waitingReason`, left out when empty; and `cancelRequested`, `true` once a user or an auto-cancel asked the run to cancel.
+The run object in every run answer (queue, list, `GET`, cancel, authorize, stage start, redeploy) carries `project`, the name of the run's project (since M14); `waitingReason`, left out when empty; `cancelRequested`, `true` once a user or an auto-cancel asked the run to cancel; and `sourceMessage` (since M14b), the first line of the commit message that the run's `name` carries, or `""` when the name carries none. Runs created before M14b take it from their display name.
+
+A run is the caller's own when they requested it or created its pipeline. At `runs.view` Own, other runs do not exist for the caller (`404 not_found`); an action held only at Own on a visible run that is not theirs is `403 own_scope`.
 
 ### GET /api/runs
 
-Permission: `*.read` in project `?project=`. The project's runs, newest first. Paginated (`limit`, `cursor`).
+Permission: `runs.view` in project `?project=`. The project's runs that the caller sees, newest first. Paginated (`limit`, `cursor`).
 
 | Query | Rule |
 |---|---|
@@ -440,17 +528,22 @@ Permission: `*.read` in project `?project=`. The project's runs, newest first. P
      "name": "20261020.3 Fix login redirect", "status": "running", "result": null, "reason": "Manual",
      "sourceBranch": "refs/heads/main", "sourceSha": "9f1c2e7…", "isRedeploy": false, "redeployOfRunId": null,
      "requestedBy": "Dev Tan", "createdAt": "2026-10-20T08:30:00Z", "waitingReason": "approval",
-     "cancelRequested": false, "startedAt": "2026-10-20T08:30:02Z", "finishedAt": null}
+     "cancelRequested": false, "sourceMessage": "Fix login redirect",
+     "startedAt": "2026-10-20T08:30:02Z", "finishedAt": null,
+     "stages": [
+       {"name": "Build", "status": "completed", "result": "Succeeded"},
+       {"name": "Deploy_production", "status": "waiting", "result": null}
+     ]}
   ],
   "nextCursor": "eyJpZCI6MTIzNH0"
 }
 ```
 
-Each item is the run object plus `startedAt` and `finishedAt`, as in [`GET /api/runs/{id}`](#get-apirunsid). Items carry no stage summary, and there are no filters by branch, result, reason or requester ([TD-76](../tech-debt.md#register)). A caller with no role anywhere gets `403 forbidden`; a caller who cannot read the project gets `404 not_found`. Without `pipelineId` the query is slower on a server with many projects ([TD-89](../tech-debt.md#register)).
+Each item is the run object plus `startedAt` and `finishedAt`, as in [`GET /api/runs/{id}`](#get-apirunsid), and `stages` (since M14b): the stage strip, each stage's `name`, `status` (`pending`, `waiting`, `running` or `completed`) and `result`, in plan order. A queued run has no stages yet, so `stages` is `[]`. There are no filters by branch, result, reason or requester ([TD-76](../tech-debt.md#register)). A caller with no role anywhere gets `403 forbidden`; a caller who cannot read the project gets `404 not_found`. Without `pipelineId` the query is slower on a server with many projects ([TD-89](../tech-debt.md#register)).
 
 ### GET /api/runs/{id}
 
-Permission: `*.read` in the run's project. A run of a project the caller cannot read is `404 not_found`. Returns the run, its pinned resources, its parameters, its plan and its git statuses. The UI draws the stage graph from the plan.
+Permission: `runs.view` in the run's project. A run the caller cannot see is `404 not_found`. Returns the run, its pinned resources, its parameters, its plan and its git statuses. The UI draws the stage graph from the plan.
 
 ```json
 {
@@ -470,6 +563,7 @@ Permission: `*.read` in the run's project. A run of a project the caller cannot 
   "requestedBy": "Jane Doe",
   "createdAt": "2026-10-20T08:30:00Z",
   "cancelRequested": false,
+  "sourceMessage": "Fix login redirect",
   "resources": {
     "self": {"repository": 7, "sha": "9f1c2e7…", "ref": "refs/heads/main"},
     "templates": {"repository": 9, "sha": "a41d03b…", "ref": "refs/tags/v3.2.0"},
@@ -486,7 +580,7 @@ Permission: `*.read` in the run's project. A run of a project the caller cannot 
      "description": "Running", "delivery": "delivered", "lastError": null}
   ],
   "artifacts": [
-    {"name": "drop", "size": 48213377, "sha256": "5f1c0d…e9", "createdAt": "2026-10-20T08:31:10Z", "pruned": false}
+    {"name": "drop", "size": 48213377, "sha256": "5f1c0d…e9", "createdAt": "2026-10-20T08:31:10Z", "pruned": false, "stage": "Build"}
   ]
 }
 ```
@@ -507,7 +601,7 @@ Permission: `*.read` in the run's project. A run of a project the caller cannot 
 | `diagnostics` | Warnings of the compile, or the errors of a failed run, in the shape of [Errors](#errors) |
 | `startedAt`, `finishedAt` | When the scheduler started the run, and when it completed. `null` until then |
 | `gitStatus` | The statuses this run reports to the git host (below) |
-| `artifacts` | The artifacts the run published, by name: `name`, `size` in bytes, the archive's `sha256`, `createdAt` (the commit time) and `pruned`, `true` once retention pruned it. A pruned artifact cannot be downloaded, and its run cannot be redeployed ([../artifacts-and-redeploy.md](../artifacts-and-redeploy.md#retention)). Always a list |
+| `artifacts` | The artifacts the run published, by name: `name`, `size` in bytes, the archive's `sha256`, `createdAt` (the commit time), `pruned`, `true` once retention pruned it, and `stage` (since M14b), the stage of the job that published it, or `""` when none is recorded. A pruned artifact cannot be downloaded, and its run cannot be redeployed ([../artifacts-and-redeploy.md](../artifacts-and-redeploy.md#retention)). Always a list |
 
 Queue-time variables are stored with the run but never returned. Run tags do not exist, so `tags` is not returned ([TD-58](../tech-debt.md#register)). No REST route downloads an artifact yet; only agents download them ([TD-80](../tech-debt.md#register)).
 
@@ -526,15 +620,17 @@ Queue-time variables are stored with the run but never returned. Run tags do not
 
 ### GET /api/runs/{id}/timeline
 
-Permission: `*.read` in the run's project. A run of a project the caller cannot read is `404 not_found`. Returns the run's stages in plan order, each with its job instances and their dispatches in id order. A queued run has no stages yet, so `stages` is empty. Each dispatch lists the step records its agent reported, in step order.
+Permission: `runs.view` in the run's project. A run the caller cannot see is `404 not_found`. Returns the run's stages in plan order, each with its job instances and their dispatches in id order. A queued run has no stages yet, so `stages` is empty. Each dispatch lists the step records its agent reported, in step order.
 
 ```json
 {
   "runId": 1234,
   "stages": [
     {"id": 501, "name": "Build", "status": "completed", "result": "Succeeded",
+     "startedAt": "2026-10-20T08:30:02Z", "finishedAt": "2026-10-20T08:31:41Z", "dependsOn": [],
      "jobs": [
        {"id": 901, "name": "Test", "instance": "linux", "kind": "job", "status": "completed", "result": "Succeeded",
+        "startedAt": "2026-10-20T08:30:02Z", "finishedAt": "2026-10-20T08:31:40Z",
         "dispatches": [
           {"id": 90207, "hook": "job", "agent": "build-02", "status": "completed", "result": "Succeeded",
            "steps": [
@@ -551,6 +647,7 @@ Permission: `*.read` in the run's project. A run of a project the caller cannot 
         ]}
      ]},
     {"id": 502, "name": "Deploy_staging", "status": "running", "result": null,
+     "startedAt": "2026-10-20T08:41:00Z", "finishedAt": null, "dependsOn": ["Build"],
      "jobs": [
        {"id": 903, "name": "DeployIIS", "kind": "deployment", "status": "running", "result": null,
         "dispatches": [
@@ -586,6 +683,8 @@ A stage stopped by an environment check shows the reason on its job instances:
 |---|---|
 | `status`, `result` | See [Status values](#status-values) |
 | `waitingReason` | `manual`, `approval` or `lock` on a waiting stage. Left out otherwise |
+| `stages[].startedAt`, `stages[].finishedAt`, `jobs[].startedAt`, `jobs[].finishedAt` | When the stage or job instance started and completed (since M14b). `null` until then |
+| `dependsOn` | The names of the stages the stage depends on, from the plan (since M14b). Always a list; `[]` for a stage with no dependency |
 | `jobs[].issues` | The job instance's own errors and warnings, which no step reported: a stage condition error, an environment check that stopped the stage, an expired approval, a failure before any dispatch, or a `pool: server` step's message. Left out when there are none |
 | `instance` | The matrix leg name or the parallel slot number of a job instance. Left out for a job with one instance |
 | `kind` | `job`, `deployment` or `server`. A `server` job runs in the server and has no dispatches |
@@ -621,7 +720,7 @@ Audited as `run.cancel`, with the project, pipeline and run number. A `pr.autoCa
 
 ### POST /api/runs/{id}/authorize
 
-Permission: `runs.queue` in the run's project. Lets a pull request run from a fork start ([../security.md](../security.md#pull-requests-from-forks)). Request body: none. Response `200 OK` with the run object. The answer may still show `waitingReason: fork` until the scheduler has started the run.
+Permission: `runs.authorize` in the run's project. Lets a pull request run from a fork start ([../security.md](../security.md#pull-requests-from-forks)). Request body: none. Response `200 OK` with the run object. The answer may still show `waitingReason: fork` until the scheduler has started the run.
 
 | Case | Response |
 |---|---|
@@ -631,7 +730,7 @@ Audited as `run.authorize`, with the project, pipeline and run number.
 
 ### POST /api/runs/{id}/stages/{name}/start
 
-Permission: `runs.queue` in the run's project. Starts a waiting `trigger: manual` stage. `{name}` is the stage name as the plan writes it, in the same letter case. Request body: none. Response `202 Accepted` with the run object. The scheduler then starts the stage's jobs.
+Permission: `runs.stage.start` in the run's project. Starts a waiting `trigger: manual` stage. `{name}` is the stage name as the plan writes it, in the same letter case. Request body: none. Response `202 Accepted` with the run object. The scheduler then starts the stage's jobs.
 
 | Case | Response |
 |---|---|
@@ -643,7 +742,7 @@ Audited as `run.stage.start`, with the project, pipeline, run number and stage.
 
 ### POST /api/runs/{id}/redeploy
 
-Permission: `runs.redeploy` in the run's project (Release Manager, Admin). A caller who cannot read the project gets `404 not_found`; a caller who can read it without `runs.redeploy`, such as a Developer, gets `403 forbidden`. Creates and queues a new run that deploys the source run's artifacts again. No build, no `checkout: self`. See [../artifacts-and-redeploy.md](../artifacts-and-redeploy.md#part-2-redeploy).
+Permission: `runs.redeploy` in the run's project (Release Manager, Admin). A caller who cannot see the run gets `404 not_found`; a caller who sees it without `runs.redeploy`, such as a Developer, gets `403 forbidden`, and one who holds it only at Own on a run that is not theirs gets `403 own_scope`. Creates and queues a new run that deploys the source run's artifacts again. No build, no `checkout: self`. See [../artifacts-and-redeploy.md](../artifacts-and-redeploy.md#part-2-redeploy).
 
 Request body: none. There is no idempotency key: two requests make two runs, and both can be canceled.
 
@@ -695,7 +794,7 @@ The new run gets its own `number` and its own `buildNumber`, from the stored `na
 
 ### GET /api/dispatches/{id}/logs
 
-Permission: `*.read` in the project of the dispatch's run. Stored log lines of one dispatch, as its agent masked them and the server masked them again before storing them, in step and line order. A dispatch that does not exist, has no run, or is in a project the caller cannot read is `404 not_found`. A substring or another encoding of a secret is not masked ([TD-03](../tech-debt.md#register)).
+Permission: `runs.view` in the project of the dispatch's run. Stored log lines of one dispatch, as its agent masked them and the server masked them again before storing them, in step and line order. A dispatch that does not exist, has no run, or belongs to a run the caller cannot see is `404 not_found`. A substring or another encoding of a secret is not masked ([TD-03](../tech-debt.md#register)).
 
 Paginated as in [Pagination](#pagination), with other limits: `limit` defaults to 1,000 and a value above 5,000 is treated as 5,000. A `limit` that is not a whole number from 1, or a cursor the server did not issue, is `400 bad_request`. `nextCursor` is set when the page is full, so the last page can be followed by an empty one. Lines a running dispatch stores later appear after the cursor, so a client can poll with its last cursor.
 
@@ -724,7 +823,7 @@ A dispatch stores at most 1,000,000 lines; the server refuses lines past that ca
 
 ### GET /api/dispatches/{id}/logs?stream=1 (SSE)
 
-Permission: `*.read` in the project of the dispatch's run, as for the paged route. A Server-Sent Events stream of the dispatch's log: every stored line, then new lines while the dispatch runs (since M14, [ADR 0021](../adr/0021-web-ui-spa-embed-and-live-logs.md)). The route's gates run first, so a missing session is a JSON `401` and an unreadable dispatch a JSON `404` before any stream byte.
+Permission: `runs.view` in the project of the dispatch's run, as for the paged route. A Server-Sent Events stream of the dispatch's log: every stored line, then new lines while the dispatch runs (since M14, [ADR 0021](../adr/0021-web-ui-spa-embed-and-live-logs.md)). The route's gates run first, so a missing session is a JSON `401` and an unreadable dispatch a JSON `404` before any stream byte.
 
 ```http
 GET /api/dispatches/90211/logs?stream=1&after=3:40
@@ -780,9 +879,19 @@ Differences from the proposal in [../web-ui.md](../web-ui.md#16-api-additions-th
 
 An approval is created by a stage's environment `approval` check (`kind: environment`) or by a `ManualApproval@1` step of a `pool: server` job (`kind: manual`). Both are listed and decided through these routes.
 
-### GET /api/approvals?status=pending
+An approval is the caller's own when they requested its run or are listed as its approver, by username or by their role in the run's project. At `approvals.view` Own, other approvals do not exist for the caller.
 
-Permission: `*.read`. The approvals inbox: the approvals of runs in the projects the caller can read, newest first. Paginated (`limit`, `cursor`). `status` filters by `pending`, `approved`, `rejected`, `expired` or `canceled`; without it every status is listed.
+### GET /api/approvals
+
+Permission: `approvals.view`. The approvals inbox: the approvals of runs in the projects where the caller holds `approvals.view`, newest first; at Own, only the caller's own approvals. Paginated (`limit`, `cursor`).
+
+| Query | Rule |
+|---|---|
+| `status` | Optional. `pending`, `approved`, `rejected`, `expired` or `canceled`; without it every status is listed. Another value is `400 bad_request` |
+| `runId` | Optional (since M14b). Only that run's approvals, of every status unless `status` is given, each with its `decisions`. The run page reads it. A run that does not exist, a value that is not a number, or a run the caller cannot see under `runs.view` is `404 not_found` |
+| `decidable` | Optional (since M14b). `true` lists only the pending approvals the caller can decide now (`canApprove` `true`) across the projects they see, oldest first. It sets `status` to `pending`. The Dashboard reads it. Any other value is ignored |
+
+The Own filter and `decidable=true` keep or drop items after the page is read, so a page can come back with fewer than `limit` items, or none, while `nextCursor` is not `null`. Keep paging until `nextCursor` is `null` ([TD-92](../tech-debt.md#register)).
 
 ```json
 {
@@ -813,7 +922,7 @@ Permission: `*.read`. The approvals inbox: the approvals of runs in the projects
 }
 ```
 
-There is no `project` or `runId` filter and no `GET /api/approvals/{id}`; a client filters on the items' `project` and `runId` ([TD-81](../tech-debt.md#register)).
+There is no `project` filter and no `GET /api/approvals/{id}`; a client filters on the items' `project`, or reads one run's approvals with `runId` ([TD-81](../tech-debt.md#register)).
 
 | Field | Meaning |
 |---|---|
@@ -825,12 +934,13 @@ There is no `project` or `runId` filter and no `GET /api/approvals/{id}`; a clie
 | `minApprovals`, `approvals` | Approves needed and approves given. A manual approval needs 1 |
 | `instructions` | The check's or the step's `instructions` |
 | `notifyUsers` | A manual approval's `notifyUsers` input, shown as given. Nothing is sent. Left out for an environment approval |
+| `decisions` | Only with `runId`, and on the approve and reject answers: each decision's `user`, `decision` (`approve` or `reject`), `comment` and `at`. Left out when there are none |
 | `canApprove` | `true` when the caller may approve or reject it now: the same check as the approve call, so the two cannot disagree (since M14). A decision made after the list was read turns a `true` into the call's `409` |
-| `cannotApproveReason` | Why `canApprove` is `false`, as the first rule the call would refuse, in its order: `not_pending` (not pending, past `expiresAt`, or its run was asked to cancel), `no_permission` (an environment approval without `releases.approve` in the run's project), `not_approver` (not in the approver roles or users), `requester` (the caller requested the run and self-approval is off), `already_decided`. Left out when `canApprove` is `true` |
+| `cannotApproveReason` | Why `canApprove` is `false`, as the first rule the call would refuse, in its order: `not_pending` (not pending, past `expiresAt`, or its run was asked to cancel), `no_permission` (an environment approval without `approvals.decide` in the run's project), `not_approver` (not in the approver roles or users), `requester` (the caller requested the run and self-approval is off), `already_decided`. Left out when `canApprove` is `true` |
 
 ### POST /api/approvals/{id}/approve
 
-Permission: the route needs `*.read`; the handler then applies the rules of the approval's kind. A caller who cannot read the run's project gets `404 not_found`. See [../environments-and-approvals.md](../environments-and-approvals.md#5-who-can-approve) and [../tasks/ManualApproval.md](../tasks/ManualApproval.md).
+Permission: the route needs `approvals.view`; the handler then applies the rules of the approval's kind. A caller who cannot see the approval, because they lack `approvals.view` in the run's project or hold it at Own and the approval is not theirs, gets `404 not_found`. See [../environments-and-approvals.md](../environments-and-approvals.md#5-who-can-approve) and [../tasks/ManualApproval.md](../tasks/ManualApproval.md).
 
 ```json
 {"comment": "CAB-2291 approved. Releasing 20261020.3."}
@@ -860,12 +970,12 @@ The example shows some of the fields. The answer also carries `canApprove`, alwa
 
 | Case | Response |
 |---|---|
-| Unknown approval, or one in a project the caller cannot read | `404 not_found` |
+| Unknown approval, or one the caller cannot see | `404 not_found` |
 | A reject without a comment | `400 bad_request` |
-| The approval is not pending, is past `expiresAt`, or its run was asked to cancel | `409 conflict` |
-| Environment approval: no `releases.approve` in the run's project (Developer, Viewer) | `403 forbidden` |
+| The approval is not pending, is past `expiresAt`, or its run was asked to cancel | `409 conflict`, for example `approval 512 is approved`, `approval 512 has expired` or `run 1234 was asked to cancel, so approval 512 can no longer be decided` |
+| Environment approval: no `approvals.decide` in the run's project (Developer, Viewer) | `403 forbidden` |
 | Environment approval: the caller's effective role in the run's project is not in `approverRoles`, and their username is not in `approverUsers` | `403 forbidden` |
-| Manual approval: no `releases.approve` and not in `approvers` | `403 forbidden` |
+| Manual approval: no `approvals.decide` and not in `approvers` | `403 forbidden` |
 | Caller requested the run, `allowRequester: false` | `409 conflict`: `{"error":{"code":"conflict","message":"self-approval is not allowed for this environment"}}` |
 | Manual approval: caller requested the run, `allowApproversToApproveTheirOwnRuns: false` | `409 conflict`: `self-approval is not allowed for this step` |
 | Caller already decided | `409 conflict` |
@@ -884,31 +994,36 @@ Response `200 OK` with `"status": "rejected"`.
 
 ## Environments
 
-An environment belongs to a project, so its permissions are judged in that project. A caller who cannot read the project gets `404 not_found` for its environments, as if they did not exist. `{id}` is the environment's numeric id; anything else is `404`.
+An environment belongs to a project, so its permissions are judged in that project. A caller who cannot see an environment under `environments.view` gets `404 not_found` for it, as if it did not exist; at Own, the caller sees only the environments they created. `{id}` is the environment's numeric id; anything else is `404`.
 
 ### GET /api/environments
 
-Permission: `*.read`, globally or in some project. A caller with a global role sees every environment; otherwise only the environments of the projects where they hold a role. Paginated, in id order.
+Permission: `environments.view`, globally or in some project. The environments the caller sees, in the projects where they hold `environments.view`. Paginated, in id order. `?project=` (since M14b) lists only that project's environments.
 
 ```json
-{"items": [{"id": 7, "project": "platform", "name": "production", "resources": 12, "createdAt": "2026-10-20T08:40:02Z"}], "nextCursor": null}
+{"items": [{"id": 7, "project": "platform", "name": "production", "resources": 12, "createdAt": "2026-10-20T08:40:02Z",
+            "lastDeployment": {"id": 905, "runId": 1180, "buildNumber": "20261018.1", "sourceMessage": "Fix login redirect",
+                               "pipeline": "dotnet-iis-app", "stage": "Deploy_production", "job": "DeployIIS",
+                               "status": "completed", "result": "Succeeded", "requestedBy": "lee.release",
+                               "startedAt": "2026-10-18T14:00:05Z", "finishedAt": "2026-10-18T14:21:30Z"}}],
+ "nextCursor": null}
 ```
 
-`resources` counts the environment's resources. There is no `project` filter, no count of checks and no last deployment ([TD-82](../tech-debt.md#register)); a client filters on `project`.
+`resources` counts the environment's resources. `lastDeployment` (since M14b) is the newest deployment to the environment of a run the caller sees under `runs.view`, as an item of [GET /api/environments/{id}/deployments](#get-apienvironmentsiddeployments), or `null` when there is none. There is no count of checks; the checks route lists them.
 
 ### POST /api/environments
 
-Permission: `environments.manage` in the project.
+Permission: `environments.create` in the project. The caller becomes the environment's creator, so it is theirs at Own.
 
 ```json
 {"name": "production", "project": "platform"}
 ```
 
-A name follows the project name rule: 1 to 64 characters from `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit. It is unique in its project. Response `201 Created` with the environment. Errors: `400 bad_request` (name), `403 forbidden` (the caller can read the project but not manage its environments), `404 not_found` (no such project, or one the caller cannot read), `409 conflict` (the name exists in the project). Audited as `environment.create`.
+A name follows the project name rule: 1 to 64 characters from `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit. It is unique in its project. Response `201 Created` with the environment, `lastDeployment` `null`. Errors: `400 bad_request` (name), `403 forbidden` (the caller holds `environments.view` in the project but not `environments.create`), `404 not_found` (no such project, or one where the caller holds no `environments.view`), `409 conflict` (the name exists in the project). Audited as `environment.create`.
 
 ### GET /api/environments/{id}/checks
 
-Permission: `*.read` in the environment's project. Returns the checks in their stored order, `ordinal` from 1, each config as the server normalized it.
+Permission: `environments.view` in the environment's project. Returns the checks in their stored order, `ordinal` from 1, each config as the server normalized it.
 
 ```json
 [
@@ -921,7 +1036,7 @@ Permission: `*.read` in the environment's project. Returns the checks in their s
 
 ### POST /api/environments/{id}/checks
 
-Permission: `environments.manage` in the environment's project. The body is the ordered list of checks; it replaces the whole list, and array position becomes `ordinal`. `[]` removes every check.
+Permission: `environments.checks.edit` in the environment's project; at Own, only on an environment the caller created (else `403 own_scope`). The body is the ordered list of checks; it replaces the whole list, and array position becomes `ordinal`. `[]` removes every check.
 
 ```json
 [
@@ -936,11 +1051,11 @@ Permission: `environments.manage` in the environment's project. The body is the 
 ]
 ```
 
-Response `200 OK` with the stored list. The server fills the approval defaults (`minApprovals` 1, `allowRequester` false, `timeoutMinutes` 1440) and writes a `branch_control` entry without `refs/` as `refs/heads/<entry>`. Error: `422 unprocessable`, with the stored list unchanged, for an unknown `kind`, a `config` that breaks its kind's schema or has an unknown field, two checks of one kind, an `approval` with no `approverRoles` and no `approverUsers`, an unknown role, an `approverUsers` entry that names no user, or `timeoutMinutes` outside 1 to 43200. Audited as `environment.checks.update` with the old and the new list. Config schemas: [../environments-and-approvals.md](../environments-and-approvals.md#3-checks).
+Response `200 OK` with the stored list. The server fills the approval defaults (`minApprovals` 1, `allowRequester` false, `timeoutMinutes` 1440) and writes a `branch_control` entry without `refs/` as `refs/heads/<entry>`. Error: `422 unprocessable`, with the stored list unchanged, for an unknown `kind`, a `config` that breaks its kind's schema or has an unknown field, two checks of one kind, an `approval` with no `approverRoles` and no `approverUsers`, an `approverRoles` entry that names no role, an `approverUsers` entry that names no user, or `timeoutMinutes` outside 1 to 43200. Since roles can be created and deleted (M14b), `approverRoles` is checked against the roles that exist when the list is saved, and a role that an approval check names cannot be deleted ([DELETE /api/roles/{id}](#apiroles)). Every validation error here is `422`, a role id included; the M14b plan's R30 said `400` for an unknown role, but the checks contract stays `422`. Audited as `environment.checks.update` with the old and the new list. Config schemas: [../environments-and-approvals.md](../environments-and-approvals.md#3-checks).
 
 ### GET /api/environments/{id}/resources
 
-Permission: `*.read` in the environment's project. Paginated, in id order.
+Permission: `environments.view` in the environment's project. Paginated, in id order.
 
 ```json
 {
@@ -956,7 +1071,7 @@ A resource is an agent's membership in the environment, created when the agent r
 
 ### PATCH /api/environments/{id}/resources/{resourceId}
 
-Permission: `environments.manage` in the environment's project. Replaces the tags.
+Permission: `environments.resources.edit` in the environment's project; at Own, only on an environment the caller created. Replaces the tags.
 
 ```json
 {"tags": ["iis", "web", "eu"]}
@@ -966,11 +1081,39 @@ Permission: `environments.manage` in the environment's project. Replaces the tag
 
 ### DELETE /api/environments/{id}/resources/{resourceId}
 
-Permission: `environments.manage` in the environment's project. Removes the resource from the environment. The agent stays in its pool, and joins again only when it re-registers with that environment. Response `204 No Content`. Audited as `environment.resource.remove`.
+Permission: `environments.resources.edit` in the environment's project; at Own, only on an environment the caller created. Removes the resource from the environment. The agent stays in its pool, and joins again only when it re-registers with that environment. Response `204 No Content`. Audited as `environment.resource.remove`.
+
+### GET /api/environments/{id}/deployments
+
+Permission: `environments.view` in the environment's project. The environment's Deployments tab (since M14b): the deployments to the environment of the runs the caller sees under `runs.view`, newest first. Paginated (`limit`, `cursor`, 50 a page by default).
+
+```json
+{
+  "items": [
+    {"id": 905, "runId": 1180, "buildNumber": "20261018.1", "sourceMessage": "Fix login redirect",
+     "pipeline": "dotnet-iis-app", "stage": "Deploy_production", "job": "DeployIIS",
+     "status": "completed", "result": "Succeeded", "requestedBy": "lee.release",
+     "startedAt": "2026-10-18T14:00:05Z", "finishedAt": "2026-10-18T14:21:30Z"}
+  ],
+  "nextCursor": "eyJpZCI6OTA1fQ"
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `id` | The deployment's id: the lowest id of its job instances. Deployments are ordered and paged by it |
+| `runId`, `buildNumber`, `sourceMessage` | The run, its build number and its `sourceMessage` |
+| `pipeline`, `stage`, `job` | The pipeline name, the stage and the deployment job's name |
+| `status` | `completed` once every instance of the job is completed, else `running` |
+| `result` | The worst result over the job's instances once completed, else `null` |
+| `requestedBy` | The username of the run's requester, or `null` for a run started by a trigger |
+| `startedAt`, `finishedAt` | When the first instance started, and when the last finished. `finishedAt` is `null` until the deployment is completed |
+
+A deployment is one deployment job of one run to this environment, with all its instances. Only jobs that started count. The rows are grouped at read time ([TD-95](../tech-debt.md#register)).
 
 ### GET /api/projects/{p}/deployments/current
 
-Permission: `*.read` in project `{p}`. What is deployed where: per pipeline of the project and per environment, the run that is live there (since M14). The Dashboard's grid draws it ([../web-ui.md](../web-ui.md#whats-deployed-where)). Not paginated.
+Permission: `runs.view` in project `{p}`. At Own, the answer keeps only the cells whose live run is the caller's, and a `mixed` line only when its run is the caller's too; a pipeline with no such cell is left out. What is deployed where: per pipeline of the project and per environment, the run that is live there (since M14). The Dashboard's grid draws it ([../web-ui.md](../web-ui.md#whats-deployed-where)). Not paginated.
 
 ```json
 {
@@ -1009,11 +1152,11 @@ Every query stays inside the project: environments and resources match by the pr
 
 ## Agents and pools
 
-Pools and agents have no project. Reading them needs `*.read` in a global role; writing them needs `pools.manage` or `agents.manage`, which only a global role can hold ([../rbac.md](../rbac.md#project-scoped-vs-global-roles)).
+Pools and agents have no project, so their permissions are judged on the caller's global role only ([../rbac.md](../rbac.md#project-scoped-vs-global-roles)). An agent is the caller's own when the registration token or robot that last registered it is one the caller created; at `agents.view` Own, other agents do not exist for the caller.
 
 ### GET /api/pools
 
-Permission: `*.read`, global role. Paginated, in id order. `agents` counts the pool's agents by status.
+Permission: `pools.view`, global role. Paginated, in id order. `agents` counts the pool's agents by status.
 
 ```json
 {"items": [{"id": 2, "name": "windows-iis-prod", "description": "IIS production hosts", "autoCreated": false,
@@ -1025,7 +1168,7 @@ Permission: `*.read`, global role. Paginated, in id order. `agents` counts the p
 
 ### POST /api/pools
 
-Permission: `pools.manage`.
+Permission: `pools.create`, global role.
 
 ```json
 {"name": "linux-docker-prod", "description": "Docker hosts for production"}
@@ -1035,12 +1178,13 @@ A name follows the project name rule: 1 to 64 characters from `a-z`, `0-9`, `.`,
 
 ### GET /api/agents
 
-Permission: `*.read`, global role. Paginated, in id order.
+Permission: `agents.view`, global role. Paginated, in id order. At Own, only the caller's own agents are listed.
 
 | Query | Filter |
 |---|---|
 | `pool` | Pool name |
 | `status` | `idle`, `busy`, `offline` or `disabled`. Another value is `400 bad_request` |
+| `registeredBy` | The id of the registration token or robot that last registered the agent (since M14b). The Robots screen lists a robot's agents with it. A value that is not a number is `400 bad_request` |
 
 ```json
 {
@@ -1079,7 +1223,7 @@ Permission: `*.read`, global role. Paginated, in id order.
 
 ### PATCH /api/agents/{id}
 
-Permission: `agents.manage`. Enable or disable the agent; replace its user capabilities.
+Permission: `agents.edit`, global role; at Own, only on the caller's own agents (else `403 own_scope`). Enable or disable the agent; replace its user capabilities.
 
 ```json
 {"enabled": false, "userCapabilities": {"iis": "10", "psql": "16"}}
@@ -1093,19 +1237,19 @@ Response `200 OK` with the agent. An unknown agent is `404 not_found`. Audited a
 
 ### DELETE /api/agents/{id}
 
-Permission: `agents.manage`. Deletes the agent and its environment resources. Its secret stops working at once. The dispatch it was running, and the queued dispatches pinned to it, fail with the issue `AgentLost`. Response `204 No Content`. Audited as `agent.delete`.
+Permission: `agents.delete`, global role; at Own, only on the caller's own agents. Deletes the agent and its environment resources. Its secret stops working at once. The dispatch it was running, and the queued dispatches pinned to it, fail with the issue `AgentLost`. Response `204 No Content`. Audited as `agent.delete`.
 
 ## Admin
 
 ### Registration tokens
 
-Permission: `regtokens.manage`, global role, for all three routes. API tokens are accepted, so fleet rollouts can be scripted. See [../agents.md](../agents.md#registration-tokens).
+Permission: `regtokens.view` to list, `regtokens.create` to create, `regtokens.revoke` to revoke, each in a global role. API tokens are accepted, so fleet rollouts can be scripted. A token is the caller's own when they created it; at `regtokens.view` Own, the caller sees only their own tokens. See [../agents.md](../agents.md#registration-tokens).
 
 | Route | Does |
 |---|---|
-| `GET /api/regtokens` | Lists every token in id order, revoked and expired ones included, never with its value. Paginated |
+| `GET /api/regtokens` | Lists the tokens in id order, revoked and expired ones included, never with their value. Robots are not listed here since M14b ([Robots](#robots)). Paginated |
 | `POST /api/regtokens` | Creates a token. The value is in this response only |
-| `POST /api/regtokens/{id}/revoke` | Revokes a token. Response `204 No Content`. Revoking again also answers `204` and keeps the first time. An unknown token is `404 not_found` |
+| `POST /api/regtokens/{id}/revoke` | Revokes a token. Response `204 No Content`. Revoking again also answers `204` and keeps the first time. An unknown token, a robot id, or a token the caller cannot see is `404 not_found`; `regtokens.revoke` at Own on another user's visible token is `403 own_scope` |
 
 ```json
 POST /api/regtokens
@@ -1145,16 +1289,64 @@ Rules, each `400 bad_request` when broken:
 - `allowedEnvironments` entries are written `project/environment`. An empty list means the token joins no environment.
 - `expiresAt` is required, in the future and at most 365 days away.
 - `maxUses`, when given, is at least 1; left out means no limit.
+- Every listed pool and environment exists (since M14b). The message names the first that does not: `pool "windows-iis-prod" does not exist` or `environment "platform/production" does not exist`. A token with `autoCreate: true` is exempt from the pool check, not from the environment check.
 
 Repeated pools or environments are stored once. `autoCreate` lets registration create a listed pool that does not exist. `startDisabled` holds every agent the token registers or re-registers until an admin enables it. Tokens cannot be edited. Audited as `regtoken.create` and `regtoken.revoke`.
 
+### Robots
+
+A robot is a registration token that never expires and never creates pools, for autoscaled agents (since M14b, [../agents.md](../agents.md#robots)). Agents register with its `rt_` value through the same register route. A robot cannot re-register an agent that another token or robot registered. Its agents are listed by [`GET /api/agents?registeredBy={id}`](#get-apiagents). A robot is the caller's own when they created it; at `robots.view` Own, the caller sees only their own robots.
+
+| Route | Permission | Does |
+|---|---|---|
+| `GET /api/robots` | `robots.view` | Lists the robots in id order, revoked ones included, never with their value. Paginated |
+| `POST /api/robots` | `robots.create`, signed-in session only | Creates a robot. The value is in this response only. Response `201 Created` |
+| `POST /api/robots/{id}/rotate` | `robots.rotate`, signed-in session only | Gives the robot a new value; the old one stops at once, and the agents it registered keep their own secrets. Response `200 OK` with the robot and the new `token`, shown once |
+| `POST /api/robots/{id}/revoke` | `robots.revoke` | Refuses the robot from now on, for good. Response `204 No Content`. Revoking again also answers `204` and keeps the first time |
+
+Every permission is judged on the global role. Create and rotate mint a credential that never expires, so an API token gets `403 forbidden` there.
+
+```json
+POST /api/robots
+{
+  "name": "iis-prod-autoscaler",
+  "allowedPools": ["windows-iis-prod"],
+  "allowedEnvironments": ["platform/production"],
+  "startDisabled": false,
+  "maxUses": null
+}
+```
+
+```json
+HTTP/1.1 201 Created
+{
+  "id": 9,
+  "name": "iis-prod-autoscaler",
+  "allowedPools": ["windows-iis-prod"],
+  "allowedEnvironments": ["platform/production"],
+  "startDisabled": false,
+  "maxUses": null,
+  "uses": 0,
+  "lastUsedAt": null,
+  "rotatedAt": null,
+  "revokedAt": null,
+  "createdBy": "admin",
+  "createdAt": "2026-10-23T08:40:02Z",
+  "token": "rt_Qm3v…"
+}
+```
+
+The create body takes the token fields, with these rules: `name`, `allowedPools`, `allowedEnvironments` and `maxUses` as for a token; `autoCreate: true` is `400 bad_request` (`a robot cannot auto-create pools`), and so is any `expiresAt` (`a robot never expires; leave expiresAt out`). Every listed pool and environment must exist, with the token messages. `lastUsedAt` is the last registration with the robot, `rotatedAt` the last rotation, and `createdBy` the creator's username, `""` once that user is gone.
+
+Errors on rotate and revoke: `404 not_found` for an unknown robot, a registration token's id, or a robot the caller cannot see; `403 own_scope` for a robot that is visible but not theirs when the permission is held only at Own. Rotating a revoked robot is `409 conflict`: create a new robot instead. Audited as `robot.create`, `robot.rotate` and `robot.revoke`, with the name; never the value.
+
 ### /api/connections
 
-Permission: `*.read` to list, `connections.manage` in the connection's project to write. A connection belongs to one project; a caller who cannot read that project gets `404 not_found` for it. Kinds: `github`, `gitlab`, `ms-git-repos`, `generic-git`, `registry`, `generic`.
+Permission: `connections.view` to list, `connections.create`, `connections.edit` and `connections.delete` in the connection's project to write. A connection belongs to one project and is the caller's own when they created it. A caller who cannot see it under `connections.view`, in its project or at Own because it is not theirs, gets `404 not_found` for it; an edit or delete held only at Own on a visible connection that is not theirs is `403 own_scope`. Creating in a project without `connections.view` there is `404 not_found` for the project. Kinds: `github`, `gitlab`, `ms-git-repos`, `generic-git`, `registry`, `generic`.
 
 | Route | Does |
 |---|---|
-| `GET /api/connections` | Lists the connections, in id order. A caller with a global role sees every connection; otherwise those of the projects where they hold a role. Paginated |
+| `GET /api/connections` | Lists the connections the caller sees, in id order. Paginated |
 | `POST /api/connections` | Creates a connection. Response `201 Created` with the connection |
 | `PATCH /api/connections/{id}` | Changes `name`, `url`, `auth`, `webhookSecret`, `triggerMode`, `pollIntervalSeconds` or `reportStatus`. Response `200 OK` with the connection |
 | `DELETE /api/connections/{id}` | Deletes a connection that no pipeline uses. Response `204 No Content` |
@@ -1260,11 +1452,11 @@ The `auth` token needs the scopes for the connection's mode: read for git, pull 
 
 ### /api/variable-groups
 
-Permission: `*.read` to list, `secrets.manage` in the group's project to write. A group belongs to one project; a caller who cannot read that project gets `404 not_found` for it. Any pipeline of the project may use it ([../variables.md](../variables.md#variable-groups)).
+Permission: `variablegroups.view` to list, `variablegroups.create`, `variablegroups.edit` and `variablegroups.delete` in the group's project to write. A group belongs to one project and is the caller's own when they created it. A caller who cannot see it under `variablegroups.view` gets `404 not_found` for it; an edit or delete held only at Own on a visible group that is not theirs is `403 own_scope`. Any pipeline of the project may use it ([../variables.md](../variables.md#variable-groups)).
 
 | Route | Does |
 |---|---|
-| `GET /api/variable-groups` | Lists the groups, in id order. A caller with a global role sees every group; otherwise those of the projects where they hold a role. Paginated |
+| `GET /api/variable-groups` | Lists the groups the caller sees, in id order. Paginated |
 | `POST /api/variable-groups` | Creates a group. Response `201 Created` with the group |
 | `PATCH /api/variable-groups/{id}` | Replaces the group's `variables`. Response `200 OK` with the group |
 | `DELETE /api/variable-groups/{id}` | Deletes a group, even one that pipelines name. Response `204 No Content` |
@@ -1294,7 +1486,7 @@ POST /api/variable-groups
 
 ### /api/secure-files
 
-Permission: `*.read` to list, `secrets.manage` in the file's project to upload or delete. A caller who cannot read the project gets `404 not_found` for its files.
+Permission: `securefiles.view` to list, `securefiles.upload` and `securefiles.delete` in the file's project to write. A file is the caller's own when they uploaded it. A caller who cannot see it under `securefiles.view` gets `404 not_found` for it; a delete held only at Own on a visible file that is not theirs is `403 own_scope`.
 
 | Route | Does |
 |---|---|
@@ -1311,16 +1503,12 @@ Permission: `*.read` to list, `secrets.manage` in the file's project to upload o
 
 #### GET /api/tasks
 
-Permission: `*.read` in a global role (since M14). Lists the tasks the compiler accepts, in catalogue order, on one page: `nextCursor` is always `null`. Only the built-in Tier 1 tasks exist, so every item has `builtIn: true` and one version.
+Permission: `tasks.view`, global role (since M14). Lists the tasks the compiler accepts, in catalogue order, on one page: `nextCursor` is always `null`. Only the built-in Tier 1 tasks exist, so every item has `builtIn: true` and one version.
 
 ```json
 {
   "items": [
-    {"name": "PythonRun", "versions": ["1.0.0"], "builtIn": true,
-     "inputs": [
-       {"name": "scriptSource", "type": "pickList", "required": true, "default": "filePath", "options": ["filePath", "inline"]},
-       {"name": "arguments", "type": "string", "required": false, "default": "", "options": null}
-     ]}
+    {"name": "PythonRun", "versions": ["1.0.0"], "builtIn": true}
   ],
   "nextCursor": null
 }
@@ -1331,7 +1519,8 @@ Permission: `*.read` in a global role (since M14). Lists the tasks the compiler 
 | `name` | The task name, used as `<name>@<major>` in YAML |
 | `versions` | The versions of the task. Today one per task |
 | `builtIn` | `true` for a task that ships with the server; `false` is kept for plugin tasks (post-v1) |
-| `inputs` | The manifest's inputs in manifest order: `name`, `type`, `required`, `default` (`""` when none) and `options` (`null` when the manifest lists none). See [../tasks/README.md](../tasks/README.md) |
+
+Since M14b the items carry no `inputs`: a task's inputs are on its page in the [Guide](#guide).
 
 Items have no `id`, unlike the earlier design: there is no import, so nothing needs one.
 
@@ -1339,16 +1528,17 @@ Importing plugin tasks (`tasks.import`, `ci-server task import <dir|zip>`) is po
 
 ### /api/users
 
-Reading users needs `*.read` in a global role; every write needs `users.manage` in a global role.
+Users have no project, so these permissions are judged on the caller's global role. A user's own account is theirs: at Own, a caller reaches only their own account, and any other user is `404 not_found`.
 
-| Route | Does |
-|---|---|
-| `GET /api/users` | Lists users in id order. Paginated |
-| `GET /api/users/{id}` | One user, shaped like [GET /api/me](#get-apime) |
-| `POST /api/users` | Creates a user. Signed-in session only |
-| `PATCH /api/users/{id}` | Changes `displayName`, `email`, `disabled` and `roles` |
-| `POST /api/users/{id}/password-reset` | Issues a new one-time password. Signed-in session only |
-| `GET /api/users/{id}/tokens`, `DELETE /api/users/{id}/tokens/{tokenId}` | Lists or revokes the user's API tokens |
+| Route | Permission | Does |
+|---|---|---|
+| `GET /api/users` | `users.view` | Lists users in id order; at Own, only the caller. Paginated |
+| `GET /api/users/{id}` | `users.view` | One user, shaped like [GET /api/me](#get-apime) without `effective` |
+| `POST /api/users` | `users.create`, signed-in session only | Creates a user |
+| `PATCH /api/users/{id}` | `users.edit` | Changes `displayName`, `email` and `roles` |
+| `POST /api/users/{id}/disable`, `POST /api/users/{id}/enable` | `users.disable` | Disables or enables the user (since M14b). Request body: none. Response `200 OK` with the user |
+| `POST /api/users/{id}/password-reset` | `users.resetpassword`, signed-in session only | Issues a new one-time password |
+| `GET /api/users/{id}/tokens`, `DELETE /api/users/{id}/tokens/{tokenId}` | `users.tokens` | Lists or revokes the user's API tokens |
 
 ```json
 POST /api/users
@@ -1362,24 +1552,104 @@ HTTP/1.1 201 Created
 ```
 
 - A username is 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, unique in any letter case (`409 conflict` otherwise). A display name is at most 100 characters, an email at most 254.
-- `roles` holds at most one global role (`"project": null`) and at most one role per project. An unknown role or project is `400`. Users are never deleted; set `"disabled": true`.
+- `roles` holds at most one global role (`"project": null`) and at most one role per project. An unknown role or project is `400`. Users are never deleted; disable them.
 - The one-time password is shown once. The user must replace it at first sign-in.
-- In `PATCH`, an absent field stays as it is, and `"roles": []` removes every role. Disabling a user ends their sessions and deletes their API tokens; enabling them brings none back.
+- In `PATCH`, an absent field stays as it is, and `"roles": []` removes every role. Since M14b, `PATCH` changes the profile and the role assignments only: a body with `disabled` is `400 bad_request`, as an unknown field. Use the disable and enable routes.
+- Disabling a user ends their sessions and deletes their API tokens; enabling them brings none back. Disabling or enabling a user who already is so answers `200` and writes no audit row.
 - A password reset returns `{"oneTimePassword": "…"}`, ends the user's sessions and deletes their API tokens.
+- Audited as `user.create`, `user.update` (the changed profile fields), `role.assign` and `role.revoke` (one row per assignment added or removed), `user.disable`, `user.enable` and `user.password_reset`.
 
-### GET /api/roles
+Guards ([../rbac.md](../rbac.md#guards)):
 
-Permission: a signed-in caller. Returns the four roles and their permissions; they cannot be edited. See [../rbac.md](../rbac.md#permission-matrix).
+| Case | Response |
+|---|---|
+| A create or `PATCH` adds or removes an assignment whose role grants a permission the caller does not hold, in that assignment's project (globally for a global assignment), at the same or a wider scope | `403 escalation`, naming the missing permissions: `you do not hold roles.edit, users.disable` |
+| A password reset, disable or enable of a user who holds such an assignment: the action takes over or locks out the account, so the caller must cover every grant the user holds | `403 escalation` |
+| A caller without a global Admin assignment changes their own role assignments, so no one makes themselves an approver | `403 self_assignment` |
+| A `PATCH` that removes, or a disable that ends, the last enabled global Admin assignment | `409 last_admin` |
+
+### /api/roles
+
+A role is a named set of grants over the permission catalogue, each at `all` or `own` (since M14b, [../rbac.md](../rbac.md#roles)). The built-in `admin` role holds every permission at `all`, including permissions a later release adds, and cannot be changed. Roles have no project, so the write permissions are judged on the caller's global role.
+
+| Route | Permission | Does |
+|---|---|---|
+| `GET /api/roles` | a signed-in caller | Lists every role, the built-in ones first. `grants` and `holders` only for a caller who holds `roles.view` |
+| `POST /api/roles` | `roles.create` | Creates a role. Response `201 Created` with the role |
+| `PATCH /api/roles/{id}` | `roles.edit` | Changes `name`, `description` or `grants`; an absent field stays as it is. The caller must hold the role's current grants as well as the new ones (`403 escalation`). Response `200 OK` with the role |
+| `DELETE /api/roles/{id}` | `roles.delete` | Deletes a role that no user holds and no approval check names. Response `204 No Content` |
 
 ```json
-{"items": [{"id": "viewer", "name": "Viewer", "permissions": ["*.read"]}, …], "nextCursor": null}
+GET /api/roles
+{
+  "items": [
+    {"id": "viewer", "name": "Viewer", "description": "",
+     "grants": {"dashboard.view": "all", "pipelines.view": "all", "runs.view": "all", "guide.view": "all"},
+     "holders": [{"userId": 7, "username": "ana.lim", "project": null},
+                 {"userId": 9, "username": "dev.tan", "project": "platform"}]},
+    {"id": "own", "name": "Own", "description": "", "grants": {"pipelines.view": "own", "runs.view": "own", "…": "…"}, "holders": []}
+  ],
+  "nextCursor": null
+}
 ```
+
+Without `roles.view`, each item has only `id`, `name` and `description`, so the role pickers work for every caller. `holders` lists every assignment of the role, by username, with `project` `null` for a global assignment. The example is shortened. There is no clone route: the web UI copies a role's `grants` into a create body.
+
+```json
+POST /api/roles
+{"id": "deployer", "name": "Deployer", "description": "Queues and redeploys runs in one project.",
+ "grants": {"pipelines.view": "all", "runs.view": "all", "runs.queue": "all", "runs.redeploy": "own"}}
+```
+
+The answer is the role with `id`, `name`, `description` and `grants`, without `holders`.
+
+| Field | Rule |
+|---|---|
+| `id` | Create only, required; it never changes, and `PATCH` with `id` is `400 bad_request`. Matches `^[a-z][a-z0-9_]{0,63}$`. An id in use is `409 conflict` |
+| `name` | Required on create. 1 to 100 characters, not only spaces |
+| `description` | At most 500 characters |
+| `grants` | Permission id to `all` or `own`. A `PATCH` with `grants` replaces the whole map. An unknown permission, another scope, or `own` on a permission that is not ownable (`ownable` in [GET /api/permissions](#get-apipermissions)) is `400 bad_request` |
+
+Errors:
+
+| Case | Response |
+|---|---|
+| `PATCH` or `DELETE` of `admin` | `409 locked` |
+| The grants include a permission the caller does not hold globally at the same or a wider scope | `403 escalation`, naming the missing permissions |
+| `DELETE` of a role that a user holds or an environment approval check names in `approverRoles` | `409 in_use`, naming each use: `role deployer is in use: held by dev.tan in platform; named by the approval check of platform/production` |
+| An unknown role id on `PATCH` or `DELETE` | `404 not_found` |
+
+Audited as `role.create` (name, description and grants), `role.update` (name, description, and the `old` and `new` grants) and `role.delete` (what the role was).
+
+### GET /api/permissions
+
+Permission: a signed-in caller (since M14b). The permission catalogue, in sidebar menu order, on one page: `nextCursor` is always `null`. It changes only with a release. The role editor and the menus read it.
+
+```json
+{
+  "items": [
+    {"id": "dashboard.view", "area": "Dashboard", "screen": "Dashboard", "label": "View the dashboard", "judged": "project", "ownable": true},
+    {"id": "approvals.decide", "area": "Approvals", "screen": "Pipelines", "label": "Approve or reject releases", "judged": "project", "ownable": false},
+    {"id": "pools.view", "area": "Pools", "screen": "Pools and agents", "label": "View pools", "judged": "global", "ownable": false},
+    {"id": "guide.view", "area": "Guide", "screen": "Guide", "label": "Read the Guide", "judged": "any", "ownable": false}
+  ],
+  "nextCursor": null
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `id` | The permission id that routes, roles and `effective` use |
+| `area`, `screen` | The group it belongs to, and the sidebar screen it is shown on |
+| `label` | What it allows |
+| `judged` | `project`: judged on the caller's role in the item's project, else their global role. `global`: judged on the global role only, for objects with no project. `any`: the widest scope over every role the caller holds |
+| `ownable` | `true` when a role may grant it at `own` |
 
 ## Audit log
 
 ### GET /api/audit
 
-Permission: `*.read`, global role. Newest first. Paginated.
+Permission: `audit.view`, global role. Newest first. Paginated. At Own, only the rows whose actor is the caller are listed.
 
 | Query | Filter |
 |---|---|
@@ -1396,6 +1666,121 @@ Permission: `*.read`, global role. Newest first. Paginated.
 ```
 
 `actor` is `null` for system actions. The event list is in [../rbac.md](../rbac.md#audit-log).
+
+Since M14b the rows form a SHA-256 hash chain that the database will not let anyone edit ([../security.md](../security.md#audit-log-integrity)). The two routes below verify it and report its state. Both answer the same body:
+
+```json
+{
+  "state": "verified",
+  "checkedAt": "2026-10-23T10:02:11.418Z",
+  "count": 88213,
+  "head": {"seq": 88213, "hash": "9c1f…e4", "at": "2026-10-23T10:01:58.002Z"},
+  "break": null,
+  "unsealed": 2,
+  "oldestUnsealedAt": "2026-10-23T10:02:10.950Z"
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `state` | `verified`, `broken`, or `unchecked` when no verify has run yet |
+| `checkedAt` | When the last verify ran. `null` while `unchecked` |
+| `count` | The sealed rows the last verify checked: every sealed row of a verified chain, the rows before the break of a broken one. `0` while `unchecked` |
+| `head` | The last sealed row of a verified chain: `seq`, `hash` (64 hex digits) and `at`. `"<seq>:<hash>"` is the anchor form verify takes. `null` when the chain is broken, empty or unchecked |
+| `break` | The first break of a broken chain: `kind`, and `seq` and `rowId`, each `null` when not known. `null` otherwise |
+| `unsealed`, `oldestUnsealedAt` | The rows the sealer has not chained yet, read now, and the time of the oldest, `null` when there are none |
+
+`break.kind` is one of `sequence gap`, `previous-hash mismatch`, `hash mismatch` or `anchor missing` (the anchor's sequence is gone, or holds another hash).
+
+### POST /api/audit/verify
+
+Permission: `audit.verify`, global role. Walks the whole chain in sequence order, stops at the first break and returns the result, `200 OK` with the body above. The body is optional:
+
+```json
+{"anchor": "88000:3b7f…a1"}
+```
+
+`anchor` is `<seq>:<hash>`, a sequence from 1 and 64 hex digits, taken from an `audit head` server log line or an earlier verify. With it, the verify also fails with `anchor missing` when the chain no longer holds that row with that hash. Only a verify without an anchor stores its result for [GET /api/audit/chain](#get-apiauditchain); an anchored one only returns it. A malformed anchor is `400 bad_request`: `anchor must be <sequence>:<64 hex digits>`.
+
+One verify runs at a time in each server process: a second call while one runs answers `409 busy`. A full walk takes about 20 s at 2 million rows ([TD-93](../tech-debt.md#register)). The command `ci-server audit verify [--anchor <seq>:<hash>]` runs the same verify from the shell and exits 0 for a verified chain, 1 for a broken one and 2 for any error.
+
+### GET /api/audit/chain
+
+Permission: `audit.view`, global role. The result of the last verify, with the unsealed rows read now, in the body above. It does not walk the chain. `state` is `unchecked` until a verify has run.
+
+## Guide
+
+The Guide serves the task pages and the authoring references that ship with the server, as block trees the browser renders without HTML (since M14b, [ADR 0022](../adr/0022-roles-own-scope-robots-audit-chain-and-guide.md)). The pages are the server's embedded copies of `docs/tasks/*.md`, `yaml-reference.md`, `expressions.md`, `variables.md` and `logging-commands.md`, parsed once, on the first Guide request. If they do not parse, both routes answer `500 internal`; no other route is affected.
+
+### GET /api/guide
+
+Permission: `guide.view`, judged on the widest scope of any role the caller holds, so a caller with a role only in some project has it too. The index: every task of the catalogue in [../tasks/README.md](../tasks/README.md) order, and the four references.
+
+```json
+{
+  "tasks": [
+    {"name": "ArtifactDownload@1", "page": "ArtifactDownload", "category": "Utility", "tier": "T1", "tierMeaning": "v1",
+     "purpose": "Downloads artifacts from the current run, from a pipeline resource, or from a chosen run of another pipeline, and checks each one against its stored sha256.",
+     "available": true}
+  ],
+  "references": [
+    {"page": "yaml-reference", "title": "…"},
+    {"page": "expressions", "title": "…"},
+    {"page": "variables", "title": "…"},
+    {"page": "logging-commands", "title": "…"}
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `name` | The task as a step names it, `<name>@<major>` |
+| `page` | The Guide page id, for [GET /api/guide/{page}](#get-apiguidepage) |
+| `category` | The catalogue heading the task is listed under |
+| `tier`, `tierMeaning` | The task's tier and what the tier means, from the README's Tiers table |
+| `purpose` | The catalogue's purpose line, as plain text |
+| `available` | `true` when this server has the task, as [GET /api/tasks](#get-apitasks) lists it |
+
+The answer is not paginated.
+
+### GET /api/guide/{page}
+
+Permission: `guide.view`. One page: its id, the text of its level-1 heading, and the blocks after it. An unknown page id is `404 not_found`.
+
+```json
+{
+  "page": "FileCopy",
+  "title": "FileCopy@1",
+  "blocks": [
+    {"type": "quote", "blocks": [{"type": "paragraph", "inlines": [{"type": "text", "text": "Status: implemented in milestone M12."}]}]},
+    {"type": "heading", "level": 2, "id": "purpose", "inlines": [{"type": "text", "text": "Purpose"}]},
+    {"type": "paragraph", "inlines": [{"type": "text", "text": "… "}, {"type": "link", "page": "expressions", "anchor": "status-functions",
+                                            "children": [{"type": "text", "text": "Status functions"}]}]},
+    {"type": "code", "lang": "yaml", "text": "steps:\n  - task: FileCopy@1\n    …"}
+  ]
+}
+```
+
+The example is shortened.
+
+A block's `type` says which fields it has; a field the type does not use, or an empty one, is left out:
+
+| Block `type` | Fields |
+|---|---|
+| `heading` | `level` (1 to 6), `id` (the anchor a link names, derived as the git host derives it, with `-1`, `-2` on repeats), `inlines` |
+| `paragraph` | `inlines` |
+| `quote` | `blocks` |
+| `list` | `ordered` (left out when `false`), `items`: each item is a list of blocks; a nested list is a `list` block inside an item |
+| `table` | `align`, one entry per column (`""`, `left`, `center` or `right`); `header`, one inline list per column; `rows`, each with one inline list per column |
+| `code` | `lang`, left out when the fence names none; `text`, the lines joined by `\n` |
+
+| Inline `type` | Fields |
+|---|---|
+| `text`, `code` | `text` |
+| `em`, `strong` | `children` |
+| `link` | `page` (a Guide page id), `anchor` (a heading `id` on that page; left out for the page's top) and `children` |
+
+Only a link to another Guide page becomes a `link`. Any other link, such as a URL or a document the Guide does not carry, becomes its text, and raw HTML stays text.
 
 ## Webhooks
 
@@ -1448,7 +1833,8 @@ A delivery id seen on that connection in the last 10 minutes, on any replica, is
 - `{p}` is the project name.
 - **TBD:** the task import shapes, with the plugin SDK (post-v1).
 - **TBD:** the identifier `ms-git-repos` itself (O2).
-- **TBD:** editing a pipeline after creation, `statusName` and pipeline-settings variables included. It needs the pipeline edit endpoint (A6, proposed `PATCH /api/projects/{p}/pipelines/{id}`), which also returns `409 conflict` on a duplicate `statusName` ([TD-79](../tech-debt.md#register)).
+- **TBD:** editing a pipeline after creation, `statusName` and pipeline-settings variables included. Since M14b `PATCH /api/projects/{p}/pipelines/{id}` exists but changes only `folder`; the full edit (A6) is still open, and it must answer `409 conflict` on a duplicate `statusName` ([TD-79](../tech-debt.md#register)).
+- Settled in M14b: permissions are catalogue ids, granted at All or Own, and `GET /api/permissions` lists them; `GET /api/me` carries `effective`; roles are created, edited and deleted through `/api/roles`, with the `locked`, `in_use` and `escalation` refusals and no clone route; user disable and enable have their own routes, and `PATCH /api/users/{id}` refuses `disabled`; robots live under `/api/robots`, and `/api/regtokens` lists tokens only; token and robot create check that each pool and environment exists; the audit chain routes and their shared body; the Guide routes and block trees, and `GET /api/tasks` without `inputs`; pipeline `folder`, the folder move and the Stages, Branches and Analytics routes; a create naming a connection the caller cannot see answers `404` instead of `422`; run `sourceMessage` (TD-77), the runs list stage strip (part of TD-76), artifact `stage`, and stage and job times and `dependsOn` in the timeline; the approval `runId` and `decidable` filters (part of TD-81); `GET /api/environments?project=` with `lastDeployment`, and `GET /api/environments/{id}/deployments` (TD-82); checks validation stays `422` for an unknown `approverRoles` role, not the `400` the plan's R30 named.
 - Settled in M14: the SSE event format, resume with `Last-Event-ID` or `?after=`, the keepalive, the 5-minute lifetime and the per-replica cap ([GET /api/dispatches/{id}/logs?stream=1](#get-apidispatchesidlogsstream1-sse)); run `project`; `GET /api/runs` with `project` and `pipelineId` only; the pipeline `lastRun` and `failing=true` with `failedRun`; the parameters route, which reads declarations without a compile; `canApprove` and `cannotApproveReason` on approval items and decision answers; `GET /api/projects/{p}/deployments/current` with the live run and the mixed line; `GET /api/tasks` without `id`. The web UI's other additions are deferred with tech-debt ids ([../web-ui.md](../web-ui.md#16-api-additions-this-ui-needs)): runs list filters and the stage summary (TD-76), `sourceMessage` (TD-77), `waitedSeconds` (TD-78), pipeline edit (TD-79), artifact download (TD-80), approval filters and `GET /api/approvals/{id}` (TD-81), the environment deployments route and list fields (TD-82), the other deployed-where lines (TD-83), a single-pipeline `GET` (TD-84).
 - Settled in M11: the variable group and secure file routes. A group or file belongs to one project and needs no pipeline linking ([TD-64](../tech-debt.md#register)).
 - Settled in M6: the connection routes and `auth` per kind, `pollState` as a summary over the connection's repositories, the webhook headers, delivery ids and answers (`202` for a repeated delivery), `branch` as `main` or `refs/heads/main`, and `statusName` as 1 to 100 characters of any kind (the hosts limit the check name: [../git-hosts.md](../git-hosts.md#6-status-states-and-apis-per-host)).

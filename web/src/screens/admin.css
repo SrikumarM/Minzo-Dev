@@ -1,0 +1,151 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* Users, Roles, Projects, Audit log and My account (plan KTD7): only the tokens and shared parts
+   of style.css, docs/web-ui.md section 19. */
+
+/* A cell with the name on the first line and its details under it */
+.two-line > * {
+  display: block;
+}
+
+.two-line > * + * {
+  margin-top: 2px;
+}
+
+/* The row's one action and its menu stay on one line */
+.row-actions.one-line {
+  flex-wrap: nowrap;
+}
+
+.strong {
+  font-weight: 600;
+}
+
+.two-line > .role-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+/* One project assignment in the user sheet: project, role, remove */
+.assignment {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+  max-width: 432px;
+  margin-bottom: 12px;
+}
+
+.assignment .combo,
+.toolbar-select .combo {
+  margin: 0;
+}
+
+/* The role editor: a fieldset that only groups, so view mode can disable everything at once */
+fieldset.plain {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* The reach: the sidebar the role opens, drawn as the sidebar is, on the window ground */
+.reach {
+  margin: 4px 0 24px;
+  padding: 12px 16px;
+  border-radius: var(--radius);
+  background: var(--ground);
+}
+
+.dialog .reach h3 {
+  margin: 0 0 4px;
+}
+
+.reach ul {
+  padding: 0;
+  list-style: none;
+}
+
+.reach li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.reach li .glyph,
+.perm-screen legend .glyph {
+  color: var(--muted);
+}
+
+.reach-menu,
+.perm-menu h4,
+.perm-area-name {
+  margin: 8px 0 2px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 400;
+}
+
+.perm-menu h4 {
+  margin: 20px 0 8px;
+}
+
+.perm-screen {
+  min-width: 0;
+  margin: 0 0 12px;
+  padding: 0 0 12px;
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+.perm-screen legend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+  padding: 0;
+  font-weight: 600;
+}
+
+/* A grant: its tick and label, and the scope at the right while it is granted */
+.perm {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: var(--control);
+}
+
+.perm .check {
+  margin: 0;
+}
+
+/* The audit chain line in the page header */
+.chain .chip {
+  vertical-align: middle;
+}
+
+.toolbar-select {
+  width: min(200px, 100%);
+}
+
+/* the field's own width would push the select past its 200px */
+.toolbar-select .combo-box input {
+  width: 0;
+}
+
+.audit-from {
+  margin-bottom: 12px;
+}
+
+.audit-row-at > td {
+  background: var(--raised);
+}
+
+/* My account: two parts on the sheet, apart by space */
+.account-part + .account-part {
+  margin-top: 40px;
+}

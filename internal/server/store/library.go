@@ -26,24 +26,25 @@ type VariableGroup struct {
 	Name      string
 	Variables map[string]GroupVariable
 	Secrets   []byte
+	CreatedBy *int64 // its owner by plan R18; nil: none
 	CreatedAt time.Time
 }
 
-const groupCols = `g.id, p.name, g.name, g.variables, g.secrets, g.created_at
+const groupCols = `g.id, p.name, g.name, g.variables, g.secrets, g.created_by_user_id, g.created_at
 	FROM variable_groups g JOIN projects p ON p.id = g.project_id`
 
 func scanGroup(row pgx.Row) (VariableGroup, error) {
 	var g VariableGroup
-	err := row.Scan(&g.ID, &g.Project, &g.Name, &g.Variables, &g.Secrets, &g.CreatedAt)
+	err := row.Scan(&g.ID, &g.Project, &g.Name, &g.Variables, &g.Secrets, &g.CreatedBy, &g.CreatedAt)
 	return g, err
 }
 
-// CreateVariableGroup inserts g in project g.Project. A missing project returns ErrNotFound and a
+// CreateVariableGroup inserts g in project g.Project, created by g.CreatedBy. A missing project returns ErrNotFound and a
 // name taken in it, in any case, ErrConflict.
 func CreateVariableGroup(ctx context.Context, db DB, g VariableGroup) (VariableGroup, error) {
-	err := db.QueryRow(ctx, `INSERT INTO variable_groups (project_id, name, variables, secrets)
-		SELECT id, $2, $3, $4 FROM projects WHERE name = $1 RETURNING id, created_at`,
-		g.Project, g.Name, g.Variables, g.Secrets).Scan(&g.ID, &g.CreatedAt)
+	err := db.QueryRow(ctx, `INSERT INTO variable_groups (project_id, name, variables, secrets, created_by_user_id)
+		SELECT id, $2, $3, $4, $5 FROM projects WHERE name = $1 RETURNING id, created_at`,
+		g.Project, g.Name, g.Variables, g.Secrets, g.CreatedBy).Scan(&g.ID, &g.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return g, ErrNotFound
 	}
@@ -63,14 +64,12 @@ func LockVariableGroup(ctx context.Context, tx pgx.Tx, id int64) (VariableGroup,
 	return g, one(err)
 }
 
-// ListVariableGroups returns up to limit variable groups with an id above after, in id order. A
-// non-nil only limits the list to those projects.
-func ListVariableGroups(ctx context.Context, db DB, only []string, after int64, limit int) ([]VariableGroup, error) {
-	if only != nil && len(only) == 0 {
-		return nil, nil
-	}
-	rows, err := db.Query(ctx, "SELECT "+groupCols+` WHERE g.id > $1 AND ($2::text[] IS NULL OR p.name = ANY($2))
-		ORDER BY g.id LIMIT $3`, after, only, limit)
+// ListVariableGroups returns up to limit variable groups that v shows with an id above after, in
+// id order.
+func ListVariableGroups(ctx context.Context, db DB, v Visibility, after int64, limit int) ([]VariableGroup, error) {
+	where, args := v.Where("p.name", "g", OwnedVariableGroupSQL, 3)
+	rows, err := db.Query(ctx, "SELECT "+groupCols+` WHERE g.id > $1 AND `+where+` ORDER BY g.id LIMIT $2`,
+		append([]any{after, limit}, args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -173,15 +172,16 @@ type SecureFile struct {
 	Size       int64
 	Content    []byte
 	UploadedBy string // the uploader's username, "" once the user is gone
+	UploaderID *int64 // its owner by plan R18; nil: none
 	UploadedAt time.Time
 }
 
-const secureFileCols = `f.id, p.name, f.name, f.size, coalesce(u.username, ''), f.uploaded_at
+const secureFileCols = `f.id, p.name, f.name, f.size, coalesce(u.username, ''), f.uploaded_by_user_id, f.uploaded_at
 	FROM secure_files f JOIN projects p ON p.id = f.project_id LEFT JOIN users u ON u.id = f.uploaded_by_user_id`
 
 func scanSecureFile(row pgx.Row) (SecureFile, error) {
 	var f SecureFile
-	err := row.Scan(&f.ID, &f.Project, &f.Name, &f.Size, &f.UploadedBy, &f.UploadedAt)
+	err := row.Scan(&f.ID, &f.Project, &f.Name, &f.Size, &f.UploadedBy, &f.UploaderID, &f.UploadedAt)
 	return f, err
 }
 
@@ -203,14 +203,12 @@ func SecureFileByID(ctx context.Context, db DB, id int64) (SecureFile, error) {
 	return f, one(err)
 }
 
-// ListSecureFiles returns the metadata of up to limit secure files with an id above after, in id
-// order. A non-nil only limits the list to those projects.
-func ListSecureFiles(ctx context.Context, db DB, only []string, after int64, limit int) ([]SecureFile, error) {
-	if only != nil && len(only) == 0 {
-		return nil, nil
-	}
-	rows, err := db.Query(ctx, "SELECT "+secureFileCols+` WHERE f.id > $1 AND ($2::text[] IS NULL OR p.name = ANY($2))
-		ORDER BY f.id LIMIT $3`, after, only, limit)
+// ListSecureFiles returns the metadata of up to limit secure files that v shows with an id above
+// after, in id order.
+func ListSecureFiles(ctx context.Context, db DB, v Visibility, after int64, limit int) ([]SecureFile, error) {
+	where, args := v.Where("p.name", "f", OwnedSecureFileSQL, 3)
+	rows, err := db.Query(ctx, "SELECT "+secureFileCols+` WHERE f.id > $1 AND `+where+` ORDER BY f.id LIMIT $2`,
+		append([]any{after, limit}, args...)...)
 	if err != nil {
 		return nil, err
 	}

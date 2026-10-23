@@ -12,6 +12,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"math/big"
@@ -23,6 +24,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/batikair/pipelines/internal/server/auditchain"
 	"github.com/batikair/pipelines/internal/server/auth"
 	"github.com/batikair/pipelines/internal/server/store"
 	"github.com/batikair/pipelines/internal/server/store/storetest"
@@ -91,6 +93,49 @@ func TestBootstrap(t *testing.T) {
 	}
 	if code, out, _ := run(t, env, "migrate"); code != 0 || out != "no pending migrations\n" {
 		t.Fatalf("migrate: %d %q", code, out)
+	}
+}
+
+// TestAuditVerify covers the CLI of R45, R46: on a migrated database it exits 0 and prints the
+// head, against that head as anchor too; a bad anchor is a usage error; on a broken chain it
+// exits 1.
+func TestAuditVerify(t *testing.T) {
+	env := map[string]string{"CI_DATABASE_URL": storetest.Database(t, true)}
+	pool := connect(t, env["CI_DATABASE_URL"])
+	for range 3 {
+		if err := store.Audit(ctx, pool, store.Event{Action: "user.create", TargetType: "user", TargetID: "1"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if code, out, errs := run(t, env, "audit", "verify"); code != 0 || !strings.HasPrefix(out, "verified: 0 rows\nunsealed: 3 rows, oldest ") ||
+		!strings.HasSuffix(out, " ago\n") {
+		t.Fatalf("before sealing: code %d, stdout %q, stderr %q", code, out, errs)
+	}
+	if _, err := auditchain.NewSealer(pool, slog.New(slog.NewTextHandler(io.Discard, nil)), auditchain.Options{}).Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	head, _ := store.AuditHead(ctx, pool)
+	anchor := fmt.Sprintf("3:%x", head.Hash)
+	want := "verified: 3 rows, head " + anchor + " at " + head.At.UTC().Format(time.RFC3339Nano) + "\nunsealed: 0 rows\n"
+	for _, args := range [][]string{{"audit", "verify"}, {"audit", "verify", "--anchor", anchor}} {
+		if code, out, errs := run(t, env, args...); code != 0 || out != want {
+			t.Fatalf("%v: code %d, stdout %q, stderr %q", args, code, out, errs)
+		}
+	}
+	for _, args := range [][]string{{"audit"}, {"audit", "verify", "--anchor", "3:zz"}, {"audit", "verify", "x"}} {
+		if code, _, errs := run(t, env, args...); code != 2 || errs == "" {
+			t.Errorf("%v: code %d, stderr %q", args, code, errs)
+		}
+	}
+
+	var id int64
+	pool.Exec(ctx, "ALTER TABLE audit_log DISABLE TRIGGER audit_log_append_only")
+	if err := pool.QueryRow(ctx, `UPDATE audit_log SET action = 'user.delete' WHERE seq = 2 RETURNING id`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errs := run(t, env, "audit", "verify"); code != 1 ||
+		out != fmt.Sprintf("broken: hash mismatch at sequence 2 (row %d), 1 rows verified before it\nunsealed: 0 rows\n", id) {
+		t.Fatalf("broken: code %d, stdout %q, stderr %q", code, out, errs)
 	}
 }
 

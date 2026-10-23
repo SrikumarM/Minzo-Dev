@@ -5,9 +5,11 @@ package api
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 
 	"github.com/batikair/pipelines/internal/server/auth"
+	"github.com/batikair/pipelines/internal/server/rbac"
 	"github.com/batikair/pipelines/internal/server/store"
 	"github.com/jackc/pgx/v5"
 )
@@ -17,7 +19,8 @@ func (s *Server) users(c *call) error {
 	if err != nil {
 		return err
 	}
-	us, err := store.ListUsers(c.ctx(), s.pool, after, limit)
+	// At Own scope a user sees their own account only (plan R18).
+	us, err := store.ListUsers(c.ctx(), s.pool, globalListOwner(c, rbac.UsersView), after, limit)
 	if err != nil {
 		return err
 	}
@@ -29,7 +32,8 @@ func (s *Server) users(c *call) error {
 	return nil
 }
 
-// pathUser loads the user named by the {id} path value.
+// pathUser loads the user named by the {id} path value and checks the route's permission on it:
+// a caller who holds it at Own reaches only their own account (plan R18, R20).
 func (s *Server) pathUser(c *call) (store.User, error) {
 	id, err := pathID(c, "id")
 	if err != nil {
@@ -39,7 +43,10 @@ func (s *Server) pathUser(c *call) (store.User, error) {
 	if errors.Is(err, store.ErrNotFound) {
 		return u, notFound("user")
 	}
-	return u, err
+	if err != nil {
+		return u, err
+	}
+	return u, access(c, c.rt.Perm, "", u.ID == c.p.User.ID, "user")
 }
 
 func (s *Server) user(c *call) error {
@@ -57,7 +64,7 @@ func (s *Server) assignments(in []roleJSON) ([]store.Assignment, error) {
 	out := []store.Assignment{}
 	seen := map[string]bool{}
 	for _, r := range in {
-		if !s.m.Known(r.Role) {
+		if !s.rbac.Matrix().Known(r.Role) {
 			return nil, badRequest("unknown role %q", r.Role)
 		}
 		a := store.Assignment{Role: r.Role}
@@ -76,27 +83,78 @@ func (s *Server) assignments(in []roleJSON) ([]store.Assignment, error) {
 	return out, nil
 }
 
-// replaceRoles applies want and writes one role.assign or role.revoke row per change.
-func (c *call) replaceRoles(tx pgx.Tx, userID int64, want []store.Assignment) error {
+// replaceRoles applies want, writes one role.assign or role.revoke row per change and returns the
+// removed assignments. Without Admin, a caller cannot change their own assignments, so no one makes
+// themselves an approver; the caller's grants in each added or removed assignment's project must
+// cover its role; and an added approver role needs approverRole (plan R27, ADR 0022 Guards).
+func (s *Server) replaceRoles(c *call, tx pgx.Tx, userID int64, want []store.Assignment) ([]store.Assignment, error) {
 	added, removed, err := store.ReplaceRoles(c.ctx(), tx, userID, want)
 	if errors.Is(err, store.ErrNotFound) {
-		return badRequest("%v", err)
+		return nil, badRequest("%v", err)
 	}
 	if err != nil {
-		return err
+		return nil, err
+	}
+	changed := slices.Concat(added, removed)
+	if userID == c.p.User.ID && len(changed) > 0 && c.p.RoleIn("") != rbac.AdminRole {
+		return nil, refusal(http.StatusForbidden, "self_assignment", "only an Admin can change their own role assignments")
+	}
+	if err := s.coversRoles(c, changed); err != nil {
+		return nil, err
+	}
+	if err := approverRole(c, tx, added); err != nil {
+		return nil, err
 	}
 	id := strconv.FormatInt(userID, 10)
 	for _, a := range removed {
 		if err := c.audit(tx, "role.revoke", "user", id, map[string]any{"role": toRole(a).Role, "project": toRole(a).Project}); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	for _, a := range added {
 		if err := c.audit(tx, "role.assign", "user", id, map[string]any{"role": toRole(a).Role, "project": toRole(a).Project}); err != nil {
+			return nil, err
+		}
+	}
+	return removed, nil
+}
+
+// approverRole refuses with 403 approver_role an assignment in as whose role an environment's
+// approval check names, unless the caller is a global Admin or holds that role in the
+// assignment's project or globally. Approvers are matched by role id, not by grants, so without
+// it a user administrator could create, reset or disable an approver account and approve as it
+// (plan R27, ADR 0022 Guards).
+func approverRole(c *call, tx pgx.Tx, as []store.Assignment) error {
+	if c.p.RoleIn("") == rbac.AdminRole {
+		return nil
+	}
+	for _, a := range as {
+		if c.p.RoleIn(a.Project) == a.Role || c.p.RoleIn("") == a.Role {
+			continue
+		}
+		envs, err := store.ApprovalChecksNaming(c.ctx(), tx, a.Role)
+		if err != nil {
 			return err
+		}
+		if len(envs) > 0 {
+			return refusal(http.StatusForbidden, "approver_role", "only an Admin or a holder of role %s can give it or act on its holders: "+
+				"the approval check of %s names it", a.Role, envs[0])
 		}
 	}
 	return nil
+}
+
+// globalAdmin is the assignment the last-Admin guard counts.
+var globalAdmin = store.Assignment{Role: rbac.AdminRole}
+
+// lastAdmin refuses with 409 last_admin when no enabled global Admin is left. The caller took
+// store.LockBootstrap before its change, so two such changes apply one after the other (plan R28).
+func lastAdmin(c *call, tx pgx.Tx) error {
+	n, err := store.CountEnabledGlobalAdmins(c.ctx(), tx)
+	if err == nil && n == 0 {
+		return refusal(http.StatusConflict, "last_admin", "this change would leave no enabled user with a global Admin assignment")
+	}
+	return err
 }
 
 // createUser creates an account with a one-time password, returned once.
@@ -137,7 +195,7 @@ func (s *Server) createUser(c *call) error {
 		if err != nil {
 			return err
 		}
-		if err := c.replaceRoles(tx, u.ID, roles); err != nil {
+		if _, err := s.replaceRoles(c, tx, u.ID, roles); err != nil {
 			return err
 		}
 		u, err = store.UserByID(c.ctx(), tx, u.ID)
@@ -150,12 +208,11 @@ func (s *Server) createUser(c *call) error {
 	return nil
 }
 
-// updateUser changes a user's profile, enabled state and roles. Absent fields stay as they are;
-// "roles": [] removes every role.
+// updateUser changes a user's profile and roles. Absent fields stay as they are; "roles": []
+// removes every role. Disable and enable have their own routes.
 func (s *Server) updateUser(c *call) error {
 	var b struct {
 		DisplayName, Email *string
-		Disabled           *bool
 		Roles              *[]roleJSON
 	}
 	if err := decode(c, &b); err != nil {
@@ -168,13 +225,17 @@ func (s *Server) updateUser(c *call) error {
 			return err
 		}
 	}
-	id, err := pathID(c, "id")
+	u, err := s.pathUser(c)
 	if err != nil {
-		return notFound("user")
+		return err
 	}
-	var u store.User
 	err = s.tx(c, func(tx pgx.Tx) (err error) {
-		if u, err = store.UserByID(c.ctx(), tx, id); err != nil {
+		if b.Roles != nil {
+			if err := store.XactLock(c.ctx(), tx, store.LockBootstrap); err != nil {
+				return err
+			}
+		}
+		if u, err = store.UserByID(c.ctx(), tx, u.ID); err != nil {
 			return err
 		}
 		target := strconv.FormatInt(u.ID, 10)
@@ -197,21 +258,15 @@ func (s *Server) updateUser(c *call) error {
 				return err
 			}
 		}
-		if b.Disabled != nil && *b.Disabled != u.Disabled {
-			if err := store.SetDisabled(c.ctx(), tx, u.ID, *b.Disabled); err != nil {
-				return err
-			}
-			action := "user.enable"
-			if *b.Disabled {
-				action = "user.disable"
-			}
-			if err := c.audit(tx, action, "user", target, nil); err != nil {
-				return err
-			}
-		}
 		if b.Roles != nil {
-			if err := c.replaceRoles(tx, u.ID, roles); err != nil {
+			removed, err := s.replaceRoles(c, tx, u.ID, roles)
+			if err != nil {
 				return err
+			}
+			if slices.Contains(removed, globalAdmin) {
+				if err := lastAdmin(c, tx); err != nil {
+					return err
+				}
 			}
 		}
 		u, err = store.UserByID(c.ctx(), tx, u.ID)
@@ -227,7 +282,9 @@ func (s *Server) updateUser(c *call) error {
 	return nil
 }
 
-// resetPassword gives a user a new one-time password and ends their sessions and API tokens.
+// resetPassword gives a user a new one-time password and ends their sessions and API tokens. It
+// takes over the account, so the caller must hold every grant the user holds, and every approver
+// role (ADR 0022 Guards).
 func (s *Server) resetPassword(c *call) error {
 	u, err := s.pathUser(c)
 	if err != nil {
@@ -239,6 +296,15 @@ func (s *Server) resetPassword(c *call) error {
 		return err
 	}
 	err = s.tx(c, func(tx pgx.Tx) error {
+		if u, err = store.LockUser(c.ctx(), tx, u.ID); err != nil {
+			return err
+		}
+		if err := s.coversRoles(c, u.Roles); err != nil {
+			return err
+		}
+		if err := approverRole(c, tx, u.Roles); err != nil {
+			return err
+		}
 		if err := store.SetPassword(c.ctx(), tx, u.ID, hash, true); err != nil {
 			return err
 		}
@@ -249,4 +315,55 @@ func (s *Server) resetPassword(c *call) error {
 	}
 	writeJSON(c.w, http.StatusOK, map[string]any{"oneTimePassword": otp})
 	return nil
+}
+
+// setDisabled disables or enables a user; disabling ends their sessions and API tokens. Both need
+// every grant the user holds, so a user administrator cannot lock out a more powerful account;
+// disable also needs every approver role the user holds (ADR 0022 Guards); and disabling the
+// last enabled global Admin is refused (plan R28).
+func (s *Server) setDisabled(disabled bool) func(*call) error {
+	action := map[bool]string{true: "user.disable", false: "user.enable"}[disabled]
+	return func(c *call) error {
+		u, err := s.pathUser(c)
+		if err != nil {
+			return err
+		}
+		err = s.tx(c, func(tx pgx.Tx) (err error) {
+			if err := store.XactLock(c.ctx(), tx, store.LockBootstrap); err != nil {
+				return err
+			}
+			if u, err = store.LockUser(c.ctx(), tx, u.ID); err != nil {
+				return err
+			}
+			if err := s.coversRoles(c, u.Roles); err != nil {
+				return err
+			}
+			if disabled {
+				if err := approverRole(c, tx, u.Roles); err != nil {
+					return err
+				}
+			}
+			if u.Disabled == disabled {
+				return nil
+			}
+			if err := store.SetDisabled(c.ctx(), tx, u.ID, disabled); err != nil {
+				return err
+			}
+			if disabled && slices.Contains(u.Roles, globalAdmin) {
+				if err := lastAdmin(c, tx); err != nil {
+					return err
+				}
+			}
+			if err := c.audit(tx, action, "user", itoa(u.ID), nil); err != nil {
+				return err
+			}
+			u, err = store.UserByID(c.ctx(), tx, u.ID)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		writeJSON(c.w, http.StatusOK, toUser(u))
+		return nil
+	}
 }

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Pure helpers for the run page (docs/web-ui.md section 6): the track's columns and line styles,
-// the Redeploy rule, error issues and the log line they open, and the VM dispatch grid.
+// the stage cards' lines, the approvals banner, the Redeploy rule, error issues and the log line
+// they open, and the VM dispatch grid.
 import { lineKind, parseCursor } from './logs.js';
 
 // stageColumns lays plan stages out in dependsOn columns: a stage sits one column past its
@@ -110,15 +111,6 @@ export function dispatchGrid(dispatches) {
   return [...batches.values()].sort((a, b) => a.batchNo - b.batchNo);
 }
 
-// stageTimes is a stage's span from its steps (the timeline has no stage times): the first start,
-// and the last end once the stage is completed.
-export function stageTimes(stage) {
-  const steps = stage.jobs.flatMap((j) => j.dispatches.flatMap((d) => d.steps));
-  const starts = steps.map((s) => s.startedAt).filter(Boolean).sort();
-  const ends = steps.map((s) => s.finishedAt).filter(Boolean).sort();
-  return { start: starts[0] ?? null, end: stage.status === 'completed' ? (ends.at(-1) ?? null) : null };
-}
-
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];
 
 // bytes reads a size in binary units: "512 B", "46.0 MB".
@@ -155,4 +147,41 @@ export function locate(timeline, { dispatchId, seq }) {
     }
   }
   return null;
+}
+
+const several = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+// banner is the run page's approvals banner (R82), or null with nothing pending: the user's
+// actionable approvals when there is one, with review true, else every pending one. A manual
+// approval, which has no environment, names its stage.
+export function banner(approvals) {
+  const pending = approvals.filter((a) => a.status === 'pending');
+  const mine = pending.filter((a) => a.canApprove);
+  const list = mine.length ? mine : pending;
+  if (!list.length) return null;
+  const where = [...new Set(list.map((a) => a.environment || a.stage))].join(' and ');
+  const n = list.length;
+  return mine.length
+    ? { text: `${several(n, 'approval needs', 'approvals need')} your review before this run can continue to ${where}`, review: true }
+    : { text: `Waiting for ${several(n, 'approval', 'approvals')} before ${where}`, review: false };
+}
+
+// jobsLine is a stage card's progress (R71): "n of m jobs completed", or Failed. planned counts
+// the plan's jobs, for a stage that has not started any.
+export function jobsLine(stage, planned) {
+  if (stage.status === 'completed' && stage.result === 'Failed') return 'Failed';
+  const done = stage.jobs.filter((j) => j.status === 'completed').length;
+  return `${done} of ${stage.jobs.length || planned} jobs completed`;
+}
+
+// approvalsLine is "n of m approved" over a stage's approvals, or null when it had none (R71).
+export const approvalsLine = (approvals) =>
+  approvals.length ? `${approvals.filter((a) => a.status === 'approved').length} of ${approvals.length} approved` : null;
+
+// checksLine is a waiting stage's "n checks in progress": its pending approvals and its lock wait
+// (R86); null when the stage is not waiting on a check, as before a manual start.
+export function checksLine(stage, approvals) {
+  if (stage.status !== 'waiting') return null;
+  const n = approvals.filter((a) => a.status === 'pending').length + (stage.waitingReason === 'lock' ? 1 : 0);
+  return n ? `${several(n, 'check', 'checks')} in progress` : null;
 }

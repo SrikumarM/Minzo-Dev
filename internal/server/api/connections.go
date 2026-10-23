@@ -159,18 +159,13 @@ func (s *Server) apply(c *store.Connection, b connectionFields) (map[string]any,
 	return data, nil
 }
 
-// connections lists every connection to a caller with a global role, and otherwise the
-// connections of the projects where the caller holds a role.
+// connections lists the connections the caller can see (plan R18).
 func (s *Server) connections(c *call) error {
 	limit, after, err := page(c)
 	if err != nil {
 		return err
 	}
-	var only []string
-	if !c.p.HasGlobalRole() {
-		only = c.p.Projects()
-	}
-	cs, err := store.ListConnections(c.ctx(), s.pool, only, after, limit)
+	cs, err := store.ListConnections(c.ctx(), s.pool, c.p.Visibility(rbac.ConnectionsView), after, limit)
 	if err != nil {
 		return err
 	}
@@ -195,11 +190,12 @@ func (s *Server) createConnection(c *call) error {
 	if !slices.Contains(connectionKinds, b.Kind) {
 		return badRequest("kind must be one of %s", strings.Join(connectionKinds, ", "))
 	}
-	if err := inProject(c, rbac.ConnectionsManage, b.Project, "project"); err != nil {
+	// The caller will own what they create (plan R18).
+	if err := access(c, rbac.ConnectionsCreate, b.Project, true, "project"); err != nil {
 		return err
 	}
 	conn := store.Connection{Project: b.Project, Kind: b.Kind, TriggerMode: "webhook", PollIntervalSeconds: 60,
-		ReportStatus: gitprovider.IsGit(b.Kind) && b.Kind != gitprovider.GenericGit}
+		ReportStatus: gitprovider.IsGit(b.Kind) && b.Kind != gitprovider.GenericGit, CreatedBy: &c.p.User.ID}
 	data, err := s.apply(&conn, b.connectionFields)
 	if err != nil {
 		return err
@@ -239,7 +235,7 @@ func (s *Server) pathConnection(c *call, perm rbac.Permission) (store.Connection
 	if err != nil {
 		return conn, err
 	}
-	return conn, inProject(c, perm, conn.Project, "connection")
+	return conn, access(c, perm, conn.Project, store.Owns(conn.CreatedBy, c.p.User.ID), "connection")
 }
 
 // updateConnection changes a connection's fields; kind and project never change (KTD17). A URL
@@ -249,7 +245,7 @@ func (s *Server) updateConnection(c *call) error {
 	if err := decode(c, &b); err != nil {
 		return err
 	}
-	conn, err := s.pathConnection(c, rbac.ConnectionsManage)
+	conn, err := s.pathConnection(c, rbac.ConnectionsEdit)
 	if err != nil {
 		return err
 	}
@@ -312,7 +308,7 @@ func (s *Server) writeConnection(c *call, code int, conn store.Connection) error
 
 // deleteConnection deletes a connection that no pipeline uses (R5, AS6).
 func (s *Server) deleteConnection(c *call) error {
-	conn, err := s.pathConnection(c, rbac.ConnectionsManage)
+	conn, err := s.pathConnection(c, rbac.ConnectionsDelete)
 	if err != nil {
 		return err
 	}

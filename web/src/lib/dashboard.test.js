@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allPages, approvalStatus, decidedOnly, expiry, firstErrorText, offlineTargets, oldestFirst } from './dashboard.js';
+import { allPages, approvalStatus, expiry, firstErrorText, offlineTargets } from './dashboard.js';
 
 test('allPages follows nextCursor and asks for full pages', async () => {
   const asked = [];
@@ -51,21 +51,6 @@ test('offlineTargets lists enabled offline agents once, with every environment t
     { agentId: 62, name: 'app-02', environments: [production] },
     { agentId: 60, name: 'web-04', environments: [staging, production] },
   ]);
-});
-
-test('oldestFirst orders by request time, then id', () => {
-  const list = [
-    { id: 5, requestedAt: '2026-10-23T09:00:00Z' },
-    { id: 2, requestedAt: '2026-10-22T09:00:00Z' },
-    { id: 4, requestedAt: '2026-10-23T09:00:00Z' },
-  ];
-  assert.deepEqual(oldestFirst(list).map((a) => a.id), [2, 4, 5]);
-});
-
-test('decidedOnly keeps server order, drops pending and repeats', () => {
-  const first = [{ id: 9, status: 'pending' }, { id: 8, status: 'approved' }, { id: 7, status: 'canceled' }];
-  const older = [{ id: 7, status: 'canceled' }, { id: 6, status: 'rejected' }, { id: 5, status: 'expired' }];
-  assert.deepEqual(decidedOnly(first, older).map((a) => a.id), [8, 7, 6, 5]);
 });
 
 test('approvalStatus gives every approval status a label and a lamp', () => {

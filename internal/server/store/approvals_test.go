@@ -69,14 +69,22 @@ func TestApprovals(t *testing.T) {
 		t.Fatalf("decisions %+v, %v", ds, err)
 	}
 
-	if list, err := store.ListApprovals(ctx, pool, nil, "pending", 0, 10); err != nil || len(list) != 1 || list[0].Kind != "manual" || list[0].Job != "Confirm" {
+	if list, err := store.ListApprovals(ctx, pool, store.ApprovalFilter{Status: "pending"}, 0, 10); err != nil || len(list) != 1 || list[0].Kind != "manual" || list[0].Job != "Confirm" {
 		t.Fatalf("pending %+v, %v", list, err)
 	}
-	if list, _ := store.ListApprovals(ctx, pool, []string{"payments"}, "", 0, 10); len(list) != 0 {
+	payments := store.Visibility{Global: "none", Projects: map[string]string{"payments": "all", "platform": "none"}}
+	if list, _ := store.ListApprovals(ctx, pool, store.ApprovalFilter{Visible: payments}, 0, 10); len(list) != 0 {
 		t.Fatalf("other project %+v", list)
 	}
-	if list, _ := store.ListApprovals(ctx, pool, []string{"platform"}, "", 0, 1); len(list) != 1 || list[0].ID == id {
+	platform := store.Visibility{Global: "none", Projects: map[string]string{"platform": "own"}}
+	if list, _ := store.ListApprovals(ctx, pool, store.ApprovalFilter{Visible: platform}, 0, 1); len(list) != 1 || list[0].ID == id {
 		t.Fatalf("newest first %+v", list)
+	}
+	if list, _ := store.ListApprovals(ctx, pool, store.ApprovalFilter{RunID: run.ID, Oldest: true}, id, 10); len(list) != 1 || list[0].ID == id {
+		t.Fatalf("oldest first after the cursor %+v", list)
+	}
+	if list, _ := store.ListApprovals(ctx, pool, store.ApprovalFilter{RunID: run.ID + 1}, 0, 10); len(list) != 0 {
+		t.Fatalf("another run %+v", list)
 	}
 }
 

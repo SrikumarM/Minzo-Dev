@@ -5,6 +5,7 @@ package api
 import (
 	"net/http"
 
+	"github.com/batikair/pipelines/internal/server/rbac"
 	"github.com/batikair/pipelines/internal/server/store"
 )
 
@@ -70,7 +71,9 @@ func liveOf(targets []int64) (live, mixed int64, count int) {
 }
 
 // currentDeployments answers, per pipeline of the project with a started deployment job and per
-// environment, the live run and for a VM cell the mixed line (R39, KTD14).
+// environment, the live run and for a VM cell the mixed line (R39, KTD14). A caller who sees only
+// their own runs gets the cells whose live run they see, and a mixed line only when they see its
+// run (plan R18).
 // shortcut: no Deploying, Pending approval, Waiting for lock or Last attempt failed lines (rest of
 // A11), add them when the grid must show deployments in flight (TD-83).
 func (s *Server) currentDeployments(c *call) error {
@@ -78,6 +81,8 @@ func (s *Server) currentDeployments(c *call) error {
 	if err != nil {
 		return err
 	}
+	all := c.p.Scope(rbac.RunsView, c.r.PathValue("p")) == rbac.All
+	sees := func(id int64) bool { return all || c.ownsRun(runs[id]) }
 	out := struct {
 		Environments []environmentRefJSON `json:"environments"`
 		Items        []deploymentItemJSON `json:"items"`
@@ -86,13 +91,17 @@ func (s *Server) currentDeployments(c *call) error {
 		out.Environments[i] = environmentRefJSON{e.ID, e.Name}
 	}
 	for _, cell := range cells {
-		if n := len(out.Items); n == 0 || out.Items[n-1].PipelineID != cell.PipelineID {
-			out.Items = append(out.Items, deploymentItemJSON{PipelineID: cell.PipelineID, Pipeline: cell.Pipeline,
-				Cells: map[string]deploymentCellJSON{}})
-		}
 		live, mixed, count := cell.LiveRunID, int64(0), 0
 		if cell.TargetRuns != nil {
 			live, mixed, count = liveOf(cell.TargetRuns)
+		}
+		// At Own, a pipeline shows only with a cell whose live run the caller sees.
+		if !sees(live) {
+			continue
+		}
+		if n := len(out.Items); n == 0 || out.Items[n-1].PipelineID != cell.PipelineID {
+			out.Items = append(out.Items, deploymentItemJSON{PipelineID: cell.PipelineID, Pipeline: cell.Pipeline,
+				Cells: map[string]deploymentCellJSON{}})
 		}
 		if live == 0 {
 			continue
@@ -105,7 +114,7 @@ func (s *Server) currentDeployments(c *call) error {
 			b := runs[*r.RedeployOfRunID].BuildNumber
 			d.Live.RedeployOfBuildNumber = &b
 		}
-		if mixed != 0 {
+		if mixed != 0 && sees(mixed) {
 			d.Mixed = &mixedJSON{Count: count, Total: len(cell.TargetRuns), RunID: mixed, BuildNumber: runs[mixed].BuildNumber}
 		}
 		out.Items[len(out.Items)-1].Cells[cell.Environment] = d

@@ -17,7 +17,7 @@ human check inside a pipeline, such as confirming a maintenance window.
 |---|---|
 | Platforms | Runs in the server. No agent is used. |
 | Pool | `pool: server` only. |
-| Who may respond | Users who hold the `releases.approve` permission, or who are listed in `approvers`. |
+| Who may respond | Users who hold the `approvals.decide` permission, or who are listed in `approvers`. |
 
 This task is not a release gate. Anyone who can edit the YAML can remove it. Production gates
 belong on the environment as an approval check, which YAML cannot change. See
@@ -30,8 +30,8 @@ belong on the environment as an approval check, which YAML cannot change. See
 | Input | Aliases | Type | Default | Allowed values | Required | Description |
 |---|---|---|---|---|---|---|
 | `notifyUsers` | — | string | — | — | Yes. An empty string `''` is allowed. | Users or groups to tell that the run is waiting, comma-separated or one per line. Shown on the approval as given; nothing is sent yet. |
-| `approvers` | — | string | — | — | No | Usernames who may respond, comma-separated. Holders of `releases.approve` in the run's project may always respond. An entry that names no user, a group or a role included, is ignored with a warning on the job. |
-| `allowApproversToApproveTheirOwnRuns` | — | boolean | `true` | — | No | Let the user who queued the run respond to it. `false` refuses that user, holders of `releases.approve` included. |
+| `approvers` | — | string | — | — | No | Usernames who may respond, comma-separated. Holders of `approvals.decide` in the run's project may always respond. An entry that names no user, a group or a role included, is ignored with a warning on the job. |
+| `allowApproversToApproveTheirOwnRuns` | — | boolean | `true` | — | No | Let the user who queued the run respond to it. `false` refuses that user, holders of `approvals.decide` included. |
 | `instructions` | — | multiLine | — | — | No | Text shown to the person who responds. |
 | `onTimeout` | — | pickList | `reject` | `reject`, `resume` | No | Result when nobody responds in time: `reject` fails the task, `resume` lets the job go on. |
 
@@ -45,7 +45,7 @@ None.
    creates a pending approval of kind `manual`, which names the job instead of an environment.
 2. The job waits. The request is listed by `GET /api/approvals` with its `instructions` and
    `notifyUsers`. Email and webhook notification are later add-ons, so nobody is told yet.
-3. A user who holds `releases.approve` in the run's project, or is listed in `approvers`,
+3. A user who holds `approvals.decide` in the run's project, or is listed in `approvers`,
    answers with `POST /api/approvals/{id}/approve` or `…/reject`. Anyone else gets `403`. One
    answer decides:
    - Approve: the task succeeds and the job goes on to its next step.
@@ -53,7 +53,7 @@ None.
      fails. A reject needs a comment (`400` without one).
 4. The user who queued the run, or asked for the redeploy, may respond only when
    `allowApproversToApproveTheirOwnRuns` is `true`; otherwise they get `409`, even when they hold
-   `releases.approve`. A run started by a trigger has no requester, so this rule refuses nobody
+   `approvals.decide`. A run started by a trigger has no requester, so this rule refuses nobody
    for it (TD-59 in [../tech-debt.md](../tech-debt.md)).
 5. The step's `timeoutInMinutes`, capped by the job's deadline, limits the wait; the approval's
    `expiresAt` shows it. The wait never exceeds 30 days. When the time runs out, the approval

@@ -1,81 +1,108 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// F1 / AE1: an approver releases a waiting production stage from the Dashboard on a phone, and
-// decides from the Approvals inbox; the requester is told why they cannot approve their own run.
+// Approvals are decided on the run page (plan R81-R86). AE23: the Dashboard counts and lists what
+// waits for relmgr. AE21: the banner words what relmgr can review and what dev.a, the requester,
+// can only wait for. F6: relmgr approves inbox from the Review panel with a comment. AE22: dev.a
+// rejects dash-approve after relmgr approved it in another window, and the panel keeps the
+// server's message. The seed's two pending approvals are both in project web: its only approval
+// check is production's there, and only U9 edits the seed (KTD11).
 import { test, expect, as, seed, shot } from '../setup.mjs';
 
-const cardOf = (page, list, key) => {
-  const r = seed().runs[key];
-  return list.getByRole('listitem').filter({ has: page.getByRole('link', { name: `${key} ${r.buildNumber}`, exact: true }) });
-};
-
-// station is a stage of the run page's track: the innermost list item holding its heading.
-const station = (page, name) => page.getByRole('list', { name: 'Stages' }).getByRole('listitem').filter({ has: page.getByRole('heading', { name }) }).last();
-
-test.describe('as dev.a, the requester', () => {
-  test.use({ storageState: as('dev.a') });
-
-  test('the inbox says "You requested this run" and offers no decision', async ({ page }) => {
-    await page.goto('/approvals');
-    const card = cardOf(page, page.getByRole('list', { name: 'Pending approvals' }), 'inbox');
-    await expect(card).toContainText('You requested this run.');
-    await expect(card).toContainText('Requested by you');
-    await expect(card.getByRole('button')).toHaveCount(0);
-  });
-});
+const run = (key) => seed().runs[key];
+const card = (page, name) => page.getByRole('list', { name: 'Stages' }).getByRole('listitem').filter({ has: page.getByRole('heading', { name }) }).last();
+const banner = (page) => page.getByText(/approvals? (needs?|before)/);
 
 test.describe('as relmgr, an approver', () => {
   test.use({ storageState: as('relmgr') });
 
-  test('approves dash-approve from the Dashboard panel at 360 x 740', async ({ page }) => {
-    await page.setViewportSize({ width: 360, height: 740 });
-    await page.goto('/p/web');
-    const panel = page.getByRole('region', { name: /^Pending approvals/ });
-    const row = cardOf(page, panel, 'dash-approve');
-    await expect(row.getByRole('button', { name: 'Approve & Release' })).toBeVisible();
-    await shot(page, 'dashboard-approval');
+  test('AE23: a bookmark to /approvals opens the Dashboard, which counts and links both approvals', async ({ page }) => {
+    await page.goto('/approvals');
+    await expect(page).toHaveURL(/\/p\/web$/);
+    await expect(page.getByRole('link', { name: /^Dashboard\s*,\s*2 approvals waiting for your review$/ })).toBeVisible();
+    const panel = page.getByRole('region', { name: /^Waiting for your review/ });
+    await expect(panel.getByRole('heading')).toHaveText('Waiting for your review2');
+    for (const key of ['inbox', 'dash-approve']) {
+      await expect(panel.getByRole('link', { name: `${key} ${run(key).buildNumber}`, exact: true })).toHaveAttribute('href', `/runs/${run(key).id}`);
+    }
+    await shot(page, 'dashboard-review');
+  });
+});
 
-    // The answer is held back a second, so a second click lands while the call runs.
-    let decisions = 0;
-    await page.route('**/api/approvals/*/approve', async (route) => {
-      decisions++;
-      await new Promise((r) => setTimeout(r, 1000));
+test.describe('as dev.a, the requester of inbox', () => {
+  test.use({ storageState: as('dev.a') });
+
+  test('AE21: on its own run the banner only waits, with no Review', async ({ page }) => {
+    await page.goto(`/runs/${run('inbox').id}`);
+    await expect(banner(page)).toHaveText('Waiting for 1 approval before production');
+    await expect(page.getByRole('button', { name: 'Review', exact: true })).toHaveCount(0);
+  });
+});
+
+test.describe('as relmgr, deciding on the run page', () => {
+  test.use({ storageState: as('relmgr') });
+
+  test('AE21, F6: the banner offers Review, and the panel approves with a comment', async ({ page }) => {
+    await page.goto(`/runs/${run('inbox').id}`);
+    await expect(banner(page)).toHaveText('1 approval needs your review before this run can continue to production');
+    // R86: the held stage shows Waiting and its checks in progress.
+    const production = card(page, 'Deploy_production');
+    await expect(production).toContainText('Waiting');
+    await expect(production).toContainText('1 check in progress');
+    await expect(production).toContainText('0 of 1 approved');
+
+    await page.getByRole('button', { name: 'Review', exact: true }).click();
+    const sheet = page.getByRole('dialog', { name: 'Waiting for review' });
+    const item = sheet.getByRole('article', { name: 'Approval for production' });
+    await expect(item).toContainText('Waiting for approval, 0 of 1');
+    await expect(item.getByRole('link', { name: 'production' })).toHaveAttribute('href', `/p/web/environments/${seed().environments.production}`);
+    await item.getByLabel(/^Comment/).fill('Change ticket checked');
+    await shot(page, 'run-review');
+
+    await item.getByRole('button', { name: 'Approve' }).click();
+    await expect(page.getByRole('status').filter({ hasText: `Approved ${run('inbox').buildNumber} for production` })).toBeVisible();
+    await expect(item).toHaveCount(0);
+    const decided = sheet.getByRole('list', { name: 'Decided approvals' }).getByRole('listitem');
+    await expect(decided).toContainText('Approved, production');
+    await expect(decided).toContainText('Approved by relmgr');
+    await expect(decided).toContainText('Change ticket checked');
+    await sheet.getByRole('button', { name: 'Close' }).first().click();
+    await expect(banner(page)).toHaveCount(0);
+    await expect(production).toContainText(/Running|Succeeded/, { timeout: 30_000 });
+  });
+});
+
+test.describe('as dev.a, an approver of dash-approve', () => {
+  test.use({ storageState: as('dev.a'), allowCalls: ['409 /api/approvals/'] });
+
+  test('AE22: rejecting an approval another approver just approved keeps the panel open with the server message', async ({ page, browser }) => {
+    const id = run('dash-approve').id;
+    await page.goto(`/runs/${id}`);
+    await expect(banner(page)).toHaveText('1 approval needs your review before this run can continue to production');
+    await page.getByRole('button', { name: 'Review', exact: true }).click();
+    const sheet = page.getByRole('dialog', { name: 'Waiting for review' });
+    const item = sheet.getByRole('article', { name: 'Approval for production' });
+    await item.getByLabel(/^Comment/).fill('Not this one');
+
+    // Hold this page's approvals poll, so it still shows the approval as pending when relmgr decides.
+    let release;
+    const held = new Promise((r) => (release = r));
+    await page.route('**/api/approvals?runId=*', async (route) => {
+      await held;
       await route.continue();
     });
-    await row.getByRole('button', { name: 'Approve & Release' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Approve & Release' });
-    await dialog.getByLabel(/^Comment/).fill('Released from my phone');
-    const submit = dialog.getByRole('button', { name: 'Approve & Release' });
-    await submit.click();
-    await expect(submit).toBeDisabled();
-    await submit.click({ force: true });
-    await expect(dialog).toBeHidden();
-    await expect(row).toHaveCount(0);
-    expect(decisions).toBe(1);
+    const other = await browser.newContext({ storageState: as('relmgr') });
+    const relmgr = await other.newPage();
+    await relmgr.goto(`/runs/${id}`);
+    await relmgr.getByRole('button', { name: 'Review', exact: true }).click();
+    await relmgr.getByRole('button', { name: 'Approve' }).click();
+    await expect(relmgr.getByRole('status').filter({ hasText: 'Approved' })).toBeVisible();
+    await other.close();
 
-    await page.goto(`/runs/${seed().runs['dash-approve'].id}`);
-    await expect(station(page, 'Deploy_production')).toContainText(/Running|Succeeded/, { timeout: 30_000 });
-  });
-
-  test('approves inbox from the Approvals inbox, and Decided shows it', async ({ page }) => {
-    await page.goto('/approvals');
-    const pending = page.getByRole('list', { name: 'Pending approvals' });
-    const card = cardOf(page, pending, 'inbox');
-    await expect(card.getByRole('button', { name: 'Approve & Release' })).toBeVisible();
-    await shot(page, 'approvals');
-
-    await card.getByRole('button', { name: 'Approve & Release' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Approve & Release' });
-    await dialog.getByLabel(/^Comment/).fill('Change ticket checked');
-    await dialog.getByRole('button', { name: 'Approve & Release' }).click();
-    await expect(dialog).toBeHidden();
-    await expect(card).toHaveCount(0);
-
-    await page.getByRole('button', { name: 'Decided' }).click();
-    // Decided lists the newest request first (KTD16, GET /api/approvals), not the newest decision,
-    // and inbox's request is the oldest seeded one.
-    const decided = cardOf(page, page.getByRole('list', { name: 'Decided approvals' }), 'inbox');
-    await expect(decided).toContainText('Approved');
-    await expect(decided).toContainText('1 of 1 approvals');
+    await item.getByRole('button', { name: 'Reject' }).click();
+    release();
+    await expect(sheet.getByRole('alert')).toContainText(/Approval \d+ is approved/);
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByRole('list', { name: 'Decided approvals' })).toContainText('Approved by relmgr');
+    await expect(banner(page)).toHaveCount(0);
   });
 });

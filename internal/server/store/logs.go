@@ -53,13 +53,11 @@ func AddLogLines(ctx context.Context, db DB, k JobKey, step, from int, lines []p
 	return nil
 }
 
-// DispatchProject returns the project of dispatch id's run. ErrNotFound: no such dispatch, or it
-// has no run.
-func DispatchProject(ctx context.Context, db DB, id int64) (string, error) {
-	var project string
-	err := db.QueryRow(ctx, `SELECT pj.name FROM dispatches d JOIN runs r ON r.id = d.run_id
-		JOIN pipelines p ON p.id = r.pipeline_id JOIN projects pj ON pj.id = p.project_id WHERE d.id = $1`, id).Scan(&project)
-	return project, one(err)
+// RunOfDispatch returns the run of dispatch id, without its JSON documents, for the log reads'
+// project and owner checks. ErrNotFound: no such dispatch, or it has no run.
+func RunOfDispatch(ctx context.Context, db DB, id int64) (Run, error) {
+	r, err := scanRun(db.QueryRow(ctx, "SELECT "+runListCols+" WHERE r.id = (SELECT run_id FROM dispatches WHERE id = $1)", id))
+	return r, one(err)
 }
 
 // DispatchStream returns, in one query, whether dispatch is finished, its result, and its step

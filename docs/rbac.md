@@ -1,8 +1,8 @@
 # Access control (RBAC)
 
-> Status: implemented in milestone M4, with the pool, agent, registration token and environment routes added in M5, the connection, pipeline, manual queue and run routes in M6, the run cancel, authorize, stage start and timeline routes in M7, the dispatch logs route in M8, the run redeploy route in M9, the approvals and environment checks routes with the approval rules in M10, and the runs list, task list, parameters and current deployments routes in M14. The permissions of objects that later milestones add are not implemented yet.
+> Status: implemented in milestone M4, with the pool, agent, registration token and environment routes added in M5, the connection, pipeline, manual queue and run routes in M6, the run cancel, authorize, stage start and timeline routes in M7, the dispatch logs route in M8, the run redeploy route in M9, the approvals and environment checks routes with the approval rules in M10, and the runs list, task list, parameters and current deployments routes in M14. Milestone M14b replaced the four fixed roles with roles that admins define as grants over a fixed permission catalogue, each scoped All or Own ([ADR 0022](adr/0022-roles-own-scope-robots-audit-chain-and-guide.md)).
 
-This document describes the four roles, the permission matrix, project-scoped roles, authentication (passwords, sessions, API tokens) and the audit log.
+This document describes the permission catalogue, roles and their grants, the All and Own scopes, project-scoped roles, the guards on role and user changes, how M14 roles were migrated, authentication (passwords, sessions, API tokens) and the audit log.
 
 Related: [security.md](security.md), [api/rest.md](api/rest.md), [environments-and-approvals.md](environments-and-approvals.md#5-who-can-approve).
 
@@ -10,75 +10,131 @@ Related: [security.md](security.md), [api/rest.md](api/rest.md), [environments-a
 
 - [Roles](#roles)
 - [Permission matrix](#permission-matrix)
+- [Scopes: All and Own](#scopes-all-and-own)
 - [Project-scoped vs global roles](#project-scoped-vs-global-roles)
+- [Guards](#guards)
 - [Enforcement](#enforcement)
+- [Migration from M14](#migration-from-m14)
 - [Authentication](#authentication)
 - [Audit log](#audit-log)
 - [Open items](#open-items)
 
 ## Roles
 
-The roles are seeded at install time (`roles`, `role_permissions`).
+A role is a name, an immutable identifier, an optional description and a set of grants. A grant names one permission from the catalogue and, when the permission is ownable, a scope of All or Own. Admins create roles from scratch or by cloning any role, edit them and delete them on the Roles screen. A role change applies from the affected users' next request, on every server replica.
+
+The built-in roles:
+
+| Role | Identifier | Intended for | Editable |
+|---|---|---|---|
+| Admin | `admin` | Platform operators | No: it holds every catalogue permission at All, including permissions later releases add, and cannot be edited or deleted |
+| User | `user` | Everyday team members: Developer's grants | Yes |
+| Viewer | `viewer` | Read-only access to every screen except Tokens and Robots | Yes |
+| Own | `own` | People who see and act only on their own pipelines, runs and approvals | Yes |
+
+Two M14 roles survive as ordinary editable roles, with the access they had before the upgrade ([Migration from M14](#migration-from-m14)):
 
 | Role | Identifier | Intended for |
 |---|---|---|
-| Admin | `admin` | Platform operators: users, connections, secrets, agents, environments and their checks |
 | Release Manager | `release_manager` | People who release to production: approve, redeploy, queue and cancel runs |
-| Developer | `developer` | Teams that own pipelines: create and edit pipelines, queue and cancel runs |
-| Viewer | `viewer` | Read-only access to pipelines, runs, logs and environments |
+| Developer | `developer` | Teams that own pipelines: create pipelines, queue and cancel runs |
 
-The role identifiers are the values used in an approval check's `approverRoles`.
+A role identifier, built-in or custom, is the value used in an approval check's `approverRoles`. The checks are validated against the live roles when they are saved.
 
 ## Permission matrix
 
-| Permission | Covers | Admin | Release Manager | Developer | Viewer |
-|---|---|:-:|:-:|:-:|:-:|
-| `users.manage` | Users and role assignments | ✔ | | | |
-| `projects.manage` | Create projects | ✔ | | | |
-| `connections.manage` | Service connections (git hosts, registries, generic) | ✔ | | | |
-| `secrets.manage` | Variable groups with secrets, secure files | ✔ | | | |
-| `tasks.import` | Import plugin task bundles | ✔ | | | |
-| `pools.manage` | Agent pools | ✔ | | | |
-| `agents.manage` | Enable/disable agents, user capabilities, delete agents | ✔ | | | |
-| `regtokens.manage` | Registration tokens | ✔ | | | |
-| `environments.manage` | Environments, their resources (tags, remove) and checks | ✔ | | | |
-| `pipelines.manage` | Create and edit pipelines, connection binding, pipeline settings variables | ✔ | | ✔ | |
-| `runs.queue` | Queue a run, authorize a run from a fork, start a manual stage | ✔ | ✔ | ✔ | |
-| `runs.cancel` | Cancel a run | ✔ | ✔ | ✔ | |
-| `releases.approve` | Approve or reject a pending approval | ✔ | ✔ | | |
-| `runs.redeploy` | Redeploy a historic run | ✔ | ✔ | | |
-| `*.read` | Every read endpoint | ✔ | ✔ | ✔ | ✔ |
+The catalogue is fixed by the product (`internal/server/rbac/catalogue.go`), in sidebar menu order. `GET /api/permissions` returns it to any signed-in user, and `GET /api/me` returns the caller's effective scopes under `effective`, so the web UI keeps no copy. The table gives each permission's area, what it allows, how it is judged ([Project-scoped vs global roles](#project-scoped-vs-global-roles)), whether it can be granted at Own, and the default grants of the built-in roles and the two surviving M14 roles. An empty cell is no grant.
+
+| Permission | Area | Allows | Judged | Ownable | Admin | User | Viewer | Own | Release Manager | Developer |
+|---|---|---|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| `dashboard.view` | Dashboard | View the dashboard | Project | yes | All | All | All | Own | All | All |
+| `pipelines.view` | Pipelines | View pipelines | Project | yes | All | All | All | Own | All | All |
+| `pipelines.create` | Pipelines | Create pipelines | Project | yes | All | All |  | All |  | All |
+| `pipelines.move` | Pipelines | Move pipelines to a folder | Project | yes | All | All |  | Own |  | All |
+| `runs.view` | Runs | View runs, their timeline, logs and current deployments | Project | yes | All | All | All | Own | All | All |
+| `runs.queue` | Runs | Queue runs and read their parameters | Project | yes | All | All |  | Own | All | All |
+| `runs.cancel` | Runs | Cancel runs | Project | yes | All | All |  | Own | All | All |
+| `runs.redeploy` | Runs | Redeploy runs | Project | yes | All |  |  |  | All |  |
+| `runs.authorize` | Runs | Authorize runs from forks | Project | yes | All | All |  |  | All | All |
+| `runs.stage.start` | Runs | Start manual stages | Project | yes | All | All |  | Own | All | All |
+| `approvals.view` | Approvals | View approvals | Project | yes | All | All | All | Own | All | All |
+| `approvals.decide` | Approvals | Approve or reject releases | Project |  | All |  |  |  | All |  |
+| `environments.view` | Environments | View environments | Project | yes | All | All | All |  | All | All |
+| `environments.create` | Environments | Create environments | Project | yes | All |  |  |  |  |  |
+| `environments.checks.edit` | Environments | Edit approvals and checks | Project | yes | All |  |  |  |  |  |
+| `environments.resources.edit` | Environments | Edit and remove resources | Project | yes | All |  |  |  |  |  |
+| `pools.view` | Pools | View pools | Global |  | All | All | All |  | All | All |
+| `pools.create` | Pools | Create pools | Global |  | All |  |  |  |  |  |
+| `agents.view` | Agents | View agents | Global | yes | All | All | All |  | All | All |
+| `agents.edit` | Agents | Enable, disable and edit agents | Global | yes | All |  |  |  |  |  |
+| `agents.delete` | Agents | Delete agents | Global | yes | All |  |  |  |  |  |
+| `regtokens.view` | Tokens | View registration tokens | Global | yes | All |  |  |  |  |  |
+| `regtokens.create` | Tokens | Create registration tokens | Global |  | All |  |  |  |  |  |
+| `regtokens.revoke` | Tokens | Revoke registration tokens | Global | yes | All |  |  |  |  |  |
+| `robots.view` | Robots | View robots | Global | yes | All |  |  |  |  |  |
+| `robots.create` | Robots | Create robots | Global |  | All |  |  |  |  |  |
+| `robots.rotate` | Robots | Rotate robots | Global | yes | All |  |  |  |  |  |
+| `robots.revoke` | Robots | Revoke robots | Global | yes | All |  |  |  |  |  |
+| `connections.view` | Connections | View connections | Project | yes | All | All | All |  | All | All |
+| `connections.create` | Connections | Create connections | Project | yes | All |  |  |  |  |  |
+| `connections.edit` | Connections | Edit connections | Project | yes | All |  |  |  |  |  |
+| `connections.delete` | Connections | Delete connections | Project | yes | All |  |  |  |  |  |
+| `variablegroups.view` | Library | View variable groups | Project | yes | All | All | All |  | All | All |
+| `variablegroups.create` | Library | Create variable groups | Project | yes | All |  |  |  |  |  |
+| `variablegroups.edit` | Library | Edit variable groups | Project | yes | All |  |  |  |  |  |
+| `variablegroups.delete` | Library | Delete variable groups | Project | yes | All |  |  |  |  |  |
+| `securefiles.view` | Library | View secure files | Project | yes | All | All | All |  | All | All |
+| `securefiles.upload` | Library | Upload secure files | Project | yes | All |  |  |  |  |  |
+| `securefiles.delete` | Library | Delete secure files | Project | yes | All |  |  |  |  |  |
+| `users.view` | Users | View users | Global | yes | All | All | All |  | All | All |
+| `users.create` | Users | Create users | Global | yes | All |  |  |  |  |  |
+| `users.edit` | Users | Edit profiles and role assignments | Global | yes | All |  |  |  |  |  |
+| `users.disable` | Users | Disable and enable users | Global | yes | All |  |  |  |  |  |
+| `users.resetpassword` | Users | Reset passwords | Global | yes | All |  |  |  |  |  |
+| `users.tokens` | Users | List and revoke other users' API tokens | Global | yes | All |  |  |  |  |  |
+| `roles.view` | Roles | View roles | Global |  | All | All | All |  | All | All |
+| `roles.create` | Roles | Create roles | Global |  | All |  |  |  |  |  |
+| `roles.edit` | Roles | Edit roles | Global |  | All |  |  |  |  |  |
+| `roles.delete` | Roles | Delete roles | Global |  | All |  |  |  |  |  |
+| `projects.view` | Projects | View projects | Global |  | All | All | All |  | All | All |
+| `projects.create` | Projects | Create projects | Global |  | All |  |  |  |  |  |
+| `audit.view` | Audit log | View the audit log | Global | yes | All | All | All |  | All | All |
+| `audit.verify` | Audit log | Verify the audit chain | Global | yes | All | All | All |  | All | All |
+| `tasks.view` | Tasks | View installed tasks | Global |  | All | All | All | All | All | All |
+| `tasks.import` | Tasks | Import task bundles | Global |  | All |  |  |  |  |  |
+| `guide.view` | Guide | Read the Guide | Any |  | All | All | All | All | All | All |
 
 Notes:
 
-- A Developer cannot approve a production release or redeploy a historic build, even for pipelines they own.
+- `dashboard.view`, `projects.view` and `tasks.import` guard a screen and no route: the Dashboard panels follow `pipelines.view`, `runs.view` and `approvals.view`, the project picker needs only a signed-in user, and `tasks.import` waits for the plugin task importer.
+- A Developer or User cannot approve a production release or redeploy a historic build, even for pipelines they own.
 - A Release Manager cannot change environment checks. The people who pass the gate cannot move it.
-- Read access shows masked logs. The agent masks them before upload, and the server masks them again before it stores them ([security.md](security.md#5-masking-pass-2-server)). Secret values and secure file content are write-only through the API; no read endpoint returns them, and a reader sees a group's plain values and the names of its secrets.
+- Viewing shows masked logs. The agent masks them before upload, and the server masks them again before it stores them ([security.md](security.md#5-masking-pass-2-server)). Secret values and secure file content are write-only through the API; no read endpoint returns them, and a reader sees a group's plain values and the names of its secrets.
+- My account (own password and own API tokens), the project picker, `GET /api/me` and `GET /api/permissions` need only a signed-in user, so no role edit can stop a user from changing their own password.
 
-Route to permission, in short (full list in [api/rest.md](api/rest.md)):
+## Scopes: All and Own
 
-| Route | Permission |
+A grant on an ownable permission is scoped All (every item in its reach) or Own (the user's own items). Non-ownable permissions are always All. `regtokens.create` and `robots.create` are not ownable: a token can re-register any agent name in its pools, whoever registered it, so Own could not confine what the token does.
+
+| Area | An item is the user's own when |
 |---|---|
-| `GET /api/**` | `*.read`, except `GET /api/me`, `/api/me/tokens`, `/api/roles` and `/api/projects`, which need only a signed-in caller, and `GET /api/regtokens`, which needs `regtokens.manage` |
-| `POST /api/projects` | `projects.manage` |
-| `POST /api/projects/{p}/pipelines` | `pipelines.manage` |
-| `POST /api/projects/{p}/pipelines/{id}/runs` | `runs.queue` |
-| `GET /api/projects/{p}/pipelines/{id}/parameters` | `runs.queue`, because it may fetch from the git host (M14) |
-| `GET /api/runs?project={p}` | `*.read`, in project `{p}` (M14) |
-| `GET /api/runs/{id}`, `GET /api/runs/{id}/timeline` | `*.read`, in the run's project |
-| `GET /api/dispatches/{id}/logs` | `*.read`, in the project of the dispatch's run |
-| `POST /api/runs/{id}/cancel` | `runs.cancel`, in the run's project |
-| `POST /api/runs/{id}/authorize`, `POST /api/runs/{id}/stages/{name}/start` | `runs.queue`, in the run's project |
-| `POST /api/runs/{id}/redeploy` | `runs.redeploy`, in the run's project |
-| `POST /api/approvals/{id}/approve`, `…/reject` | `*.read`, in the run's project, then the approval rules below in the handler |
-| `POST /api/environments`, `POST …/{id}/checks`, `PATCH` and `DELETE …/{id}/resources/{resourceId}` | `environments.manage`, in the environment's project |
-| `POST /api/pools` | `pools.manage` |
-| `PATCH /api/agents/{id}`, `DELETE /api/agents/{id}` | `agents.manage` |
-| `GET /api/regtokens`, `POST /api/regtokens`, `POST /api/regtokens/{id}/revoke` | `regtokens.manage` |
-| `/api/connections` (writes) | `connections.manage` |
-| `/api/variable-groups`, `/api/secure-files` (writes) | `secrets.manage` |
-| `/api/tasks` (writes) | `tasks.import` |
-| `/api/users` (writes) | `users.manage` |
+| Pipelines | the user created the pipeline |
+| Runs, their timeline, logs and deployments | the user requested the run, or the run belongs to a pipeline the user owns |
+| Approvals | the user requested the approval's run, or the user is named in the approval's approver list (`approverUsers`, ManualApproval `approvers`) or holds a role named in `approverRoles` |
+| Dashboard | every panel shows only the user's own pipelines, runs and approvals by the rows above |
+| Environments, connections, variable groups | the user created it |
+| Secure files | the user uploaded it |
+| Agents | the agent was registered by a token or robot the user created |
+| Tokens, robots | the user created it |
+| Users | the user's own account |
+| Audit log | rows whose actor is the user |
+| `runs.queue` with Own | queueing a pipeline the user owns |
+
+Items created before M14b got an owner where the audit log recorded the creating actor; an item with no recorded creator has no owner and is visible under Own to no one.
+
+An item outside a user's Own scope behaves as if it did not exist: lists omit it, and reading or acting on it gives `404 not_found`. An item the user can view but whose action they hold only at Own, and do not own, gives `403 own_scope`.
+
+Own narrows what a user sees and acts on through the API, not what their pipelines' runs use. A run receives every variable group, secure file and connection its pipeline names, and deploys to any environment whose checks pass, whoever queued it.
 
 ## Project-scoped vs global roles
 
@@ -89,9 +145,13 @@ A role assignment (`user_roles`) has an optional project:
 | `null` | Global role: applies to every project |
 | set | Project-scoped role: applies inside that project only |
 
-A user holds at most one global role and at most one role in each project. A new user holds no role: they can sign in and read only their own account until an admin assigns one.
+A user holds at most one global role and at most one role in each project. A new user holds no role: they can sign in and read only their own account and the permission catalogue until an admin assigns one.
 
-**Project-scoped roles override global ones.** Inside a project, a user's project role is used instead of their global role, even when it is lower: a global Admin who is a Viewer in `platform` holds only `*.read` there. They still hold every global-only permission below, so they can change their own role back. The `role.revoke` row is the record when they do.
+Each permission is judged in one of three ways (the Judged column above):
+
+- **Project:** inside a project, a user's project role is used instead of their global role, even when it is lower: a global Admin who is a Viewer in `platform` holds only Viewer's grants there. Outside the projects where they hold a role, their global role applies.
+- **Global:** pools, agents, registration tokens, robots, tasks, users, roles, projects and the audit log have no project. Their permissions are judged on the global role wherever they are asked, so a user who holds only project roles cannot reach them, and a global Admin lowered to Viewer in `platform` can still change their own role back. The `role.revoke` row is the record when they do.
+- **Any:** `guide.view` takes the widest scope over every role the user holds, globally or in any project.
 
 | User | Global role | Project role | Effective in `platform` | Effective in `payments` |
 |---|---|---|---|---|
@@ -99,30 +159,30 @@ A user holds at most one global role and at most one role in each project. A new
 | `rm.lee` | Developer | Release Manager in `platform` | Release Manager | Developer |
 | `ops.wong` | Viewer | Developer in `payments` | Viewer | Developer |
 
-Pools, agents, registration tokens, tasks, users, projects and the audit log have no project. Only global roles govern them:
+Environments belong to a project, so their routes are judged in the environment's project. `GET /api/projects` returns every project to a caller with a global role, and otherwise only the projects where the caller holds a role.
 
-- `users.manage`, `projects.manage`, `pools.manage`, `agents.manage`, `regtokens.manage` and `tasks.import` are judged on the global role wherever they are asked (`permissions.global_only` in the database).
-- Reading users, pools, agents and the audit log needs `*.read` in a global role. A user who holds only project roles cannot read them.
+## Guards
 
-Environments belong to a project, so their routes are judged in the environment's project. `GET /api/environments` lists every environment to a caller with a global role, and otherwise the environments of the projects where the caller holds a role.
-
-`GET /api/projects` returns every project to a caller with a global role, and otherwise only the projects where the caller holds a role.
+- **No escalation.** A user can create a role only with grants they hold themselves, globally, at the same or wider scope, and edit one only when they hold every grant it has now and every grant it will have. They can assign a role in a project, or remove or replace an assignment there, only when their own grants in that project cover every grant of the role involved. Resetting another user's password, and disabling or enabling another user, need the same cover of every grant the target holds, so a user administrator cannot take over or lock out an account more powerful than their own. Admin covers everything. A refusal is `403 escalation`, naming the missing permissions.
+- **No self-service approver status.** A user who does not hold Admin cannot add, change or remove their own assignments, so no one can make themselves an approver. Approvers are matched by role id, not by grants, so a user who does not hold Admin also cannot create a user with, or assign, a role that an approval check's `approverRoles` names, nor reset the password of or disable a user who holds one, unless they hold that role themselves in the same project or globally. Otherwise a user administrator could make or take over an approver account and approve as it. A refusal is `403 approver_role`, audited like the other refusals.
+- **Last Admin.** The API refuses to disable, demote or remove the last enabled user who holds Admin in a global assignment: `409 last_admin`, and nothing changes. `ci-server bootstrap-admin` and its `--force` recovery work as before ([Bootstrap admin](#bootstrap-admin)).
+- **Locked and in-use roles.** Editing or deleting `admin` gives `409 locked`. A role still held by a user, or named in an approval check's `approverRoles`, cannot be deleted: `409 in_use`, naming each user and check.
 
 ## Enforcement
 
-- Every `/api/*` route is declared in one table with the permission it needs, or that it needs only a signed-in caller, and the scope that permission is judged in. Login is the only public route.
+- Every `/api/*` route is declared in one table with the catalogue permission it needs, or that it needs only a signed-in caller, and whether it is judged globally or in a project. Login is the only public route.
 - Every request passes the same gates, in this order:
-  1. authentication: no valid session or token gives `401 unauthorized`
+  1. authentication: no valid session or token gives `401 unauthorized`. The user read also returns the role version, and a replica whose cached roles are older reloads them before judging the request
   2. the CSRF header, for a mutation authenticated by the session cookie ([CSRF header](#csrf-header))
   3. the one-time password: until the user replaces it, every call except `GET /api/me`, `POST /api/me/password` and logout gives `403` with code `password_change_required`
-  4. session-only routes refuse API tokens with `403 forbidden`: creating an API token, creating a user, resetting a password, and logout. A stolen token therefore cannot mint a lasting login
-  5. `rbac.Require`: a missing permission gives `403 forbidden` naming it
+  4. session-only routes refuse API tokens with `403 forbidden`: creating an API token, creating a user, resetting a password, creating or rotating a robot, and logout. A stolen token therefore cannot mint a lasting credential
+  5. `rbac.Require`: a missing permission gives `403 forbidden` naming it. A grant at Own scope passes this gate; the handler applies ownership
 
   A database error at any gate gives `500 internal`, never a pass.
-- A route under `/api/projects/{p}/` is judged in project `{p}`. A route keyed by an object id (for example `/api/runs/{id}`) first checks that the caller holds the permission globally or in some project; the handler then checks the object's own project. The environment routes work this way since M5, the connection routes and `GET /api/runs/{id}` since M6, and the other `/api/runs/{id}…` routes since M7: a caller who cannot read the object's project gets `404 not_found`, as if it did not exist, and one who can read it but lacks the permission gets `403 forbidden`. The pipeline routes (`/api/projects/{p}/pipelines…`) are judged in project `{p}`.
-- The approve and reject routes are gated at `*.read` in the run's project, so a listed user without `releases.approve` can answer a `ManualApproval@1` step. The handler applies the rules of the approval's kind, after a `409` for an approval that is no longer pending, is past its expiry, or whose run was asked to cancel:
-  - environment approval: `releases.approve` in the run's project (`403` without it); the user's effective role in that project (their project role, else their global role) in the check's `approverRoles`, or their username in `approverUsers` (`403`); not the run's requester, unless `allowRequester` is set (`409`)
-  - `ManualApproval@1` approval: `releases.approve` in the run's project, or the username in `approvers` (`403`); not the run's requester when `allowApproversToApproveTheirOwnRuns` is `false` (`409`)
+- A route under `/api/projects/{p}/` is judged in project `{p}`. A route keyed by an object id (for example `/api/runs/{id}`) first checks that the caller holds the permission globally or in some project; the handler then loads the object and checks it in the object's own project: outside the scope of the area's view permission (for example `runs.view` for `runs.cancel`) the answer is `404 not_found`, as if the object did not exist; a missing permission is `403 forbidden`; a permission held only at Own on an object the caller does not own is `403 own_scope`.
+- The approve and reject routes are gated at `approvals.view` in the run's project, so a listed user without `approvals.decide` can answer a `ManualApproval@1` step. The handler applies the rules of the approval's kind, after a `409` for an approval that is no longer pending, is past its expiry, or whose run was asked to cancel:
+  - environment approval: `approvals.decide` in the run's project (`403` without it); the user's effective role in that project (their project role, else their global role) in the check's `approverRoles`, or their username in `approverUsers` (`403`); not the run's requester, unless `allowRequester` is set (`409`)
+  - `ManualApproval@1` approval: `approvals.decide` in the run's project, or the username in `approvers` (`403`); not the run's requester when `allowApproversToApproveTheirOwnRuns` is `false` (`409`)
   - one decision per user per approval (`409`)
 
   See [environments-and-approvals.md](environments-and-approvals.md#5-who-can-approve) and [tasks/ManualApproval.md](tasks/ManualApproval.md).
@@ -130,6 +190,72 @@ Environments belong to a project, so their routes are judged in the environment'
 - The agent API (`/api/agent/v1`) does not use RBAC. It has its own route table and gate, which read only the `Authorization` header: the agent secret (`cas_…`), plus the job token (`X-Job-Token`) on job-scoped calls. Cookies are ignored and no CSRF header is needed. An API token gets `401` there, and the user API gives `401` to an agent secret. See [api/agent-protocol.md](api/agent-protocol.md#authentication).
 - The webhook endpoint (`/api/hooks/{connectionId}`) has no session and sits outside both route tables. It is verified with the connection's webhook secret. See [security.md](security.md#webhook-verification).
 - The git proxy (`/api/agent/v1/git/…`) sits outside both route tables too. It accepts only a running dispatch's job token, as `Authorization: Bearer`. See [api/agent-protocol.md](api/agent-protocol.md#git-smart-http-proxy).
+
+Route to permission, in short (full list in [api/rest.md](api/rest.md)):
+
+| Route | Permission |
+|---|---|
+| `POST /api/auth/login` | public |
+| `POST /api/auth/logout`, `/api/me`, `/api/me/password`, `/api/me/tokens…`, `GET /api/permissions`, `GET /api/projects` | signed-in |
+| `GET /api/roles` | signed-in; the grants of each role only with `roles.view` |
+| `/api/roles` (writes) | `roles.create`, `roles.edit`, `roles.delete` |
+| `POST /api/projects` | `projects.create` |
+| `GET /api/users`, `GET /api/users/{id}` | `users.view` |
+| `POST /api/users` | `users.create` |
+| `PATCH /api/users/{id}` (profile and assignments) | `users.edit` |
+| `POST /api/users/{id}/disable`, `…/enable` | `users.disable` |
+| `POST /api/users/{id}/password-reset` | `users.resetpassword` |
+| `GET /api/users/{id}/tokens`, `DELETE /api/users/{id}/tokens/{tokenId}` | `users.tokens` |
+| `GET /api/audit`, `GET /api/audit/chain` | `audit.view` |
+| `POST /api/audit/verify` | `audit.verify` |
+| `GET /api/regtokens`, `POST /api/regtokens`, `POST /api/regtokens/{id}/revoke` | `regtokens.view`, `regtokens.create`, `regtokens.revoke` |
+| `/api/robots` | `robots.view`, `robots.create`, `robots.rotate`, `robots.revoke` |
+| `GET /api/pools`, `POST /api/pools` | `pools.view`, `pools.create` |
+| `GET /api/agents`, `PATCH /api/agents/{id}`, `DELETE /api/agents/{id}` | `agents.view`, `agents.edit`, `agents.delete` |
+| `GET /api/tasks` | `tasks.view` |
+| `GET /api/guide`, `GET /api/guide/{page}` | `guide.view` |
+| `GET /api/environments…` | `environments.view`, in the environment's project |
+| `POST /api/environments` | `environments.create` |
+| `POST /api/environments/{id}/checks` | `environments.checks.edit` |
+| `PATCH` and `DELETE /api/environments/{id}/resources/{resourceId}` | `environments.resources.edit` |
+| `/api/connections` | `connections.view`, `connections.create`, `connections.edit`, `connections.delete` |
+| `/api/variable-groups` | `variablegroups.view`, `variablegroups.create`, `variablegroups.edit`, `variablegroups.delete` |
+| `/api/secure-files` | `securefiles.view`, `securefiles.upload`, `securefiles.delete` |
+| `GET /api/projects/{p}/pipelines…` | `pipelines.view` |
+| `GET /api/projects/{p}/pipelines/{id}/stages`, `/branches`, `/analytics` | `runs.view`; the pipeline must also be visible under `pipelines.view` |
+| `POST /api/projects/{p}/pipelines` | `pipelines.create` |
+| `PATCH /api/projects/{p}/pipelines/{id}` (folder) | `pipelines.move` |
+| `POST /api/projects/{p}/pipelines/{id}/runs`, `GET …/parameters` | `runs.queue`; the parameters read may fetch from the git host |
+| `GET /api/runs…`, `GET /api/projects/{p}/deployments/current`, `GET /api/dispatches/{id}/logs` | `runs.view`, in the run's project |
+| `POST /api/runs/{id}/cancel` | `runs.cancel` |
+| `POST /api/runs/{id}/redeploy` | `runs.redeploy` |
+| `POST /api/runs/{id}/authorize` | `runs.authorize` |
+| `POST /api/runs/{id}/stages/{name}/start` | `runs.stage.start` |
+| `GET /api/approvals`, `POST /api/approvals/{id}/approve`, `…/reject` | `approvals.view`, then the approval rules above in the handler |
+
+## Migration from M14
+
+Migration `0011_access.sql` keeps `admin`, `release_manager`, `developer` and `viewer` with their identifiers and every assignment, adds `user` and `own`, and maps each M14 permission to catalogue permissions at All, so no role gains or loses access. A migration test checks, for every M14 role and every M14 route, globally and in a project, that the answer is the same before and after.
+
+| M14 permission | Catalogue permissions (All) |
+|---|---|
+| `*.read` | every `.view` permission except `regtokens.view` and `robots.view`; plus `audit.verify` |
+| `users.manage` | `users.create`, `users.edit`, `users.disable`, `users.resetpassword`, `users.tokens`, `roles.create`, `roles.edit`, `roles.delete` |
+| `projects.manage` | `projects.create` |
+| `connections.manage` | `connections.create`, `connections.edit`, `connections.delete` |
+| `secrets.manage` | `variablegroups.create`, `variablegroups.edit`, `variablegroups.delete`, `securefiles.upload`, `securefiles.delete` |
+| `tasks.import` | `tasks.import` |
+| `pools.manage` | `pools.create` |
+| `agents.manage` | `agents.edit`, `agents.delete` |
+| `regtokens.manage` | `regtokens.view`, `regtokens.create`, `regtokens.revoke`, `robots.view`, `robots.create`, `robots.rotate`, `robots.revoke` |
+| `environments.manage` | `environments.create`, `environments.checks.edit`, `environments.resources.edit` |
+| `pipelines.manage` | `pipelines.create`, `pipelines.move` |
+| `runs.queue` | `runs.queue`, `runs.authorize`, `runs.stage.start` |
+| `runs.cancel` | `runs.cancel` |
+| `releases.approve` | `approvals.decide` |
+| `runs.redeploy` | `runs.redeploy` |
+
+Admin needs no rows: it holds every catalogue permission.
 
 ## Authentication
 
@@ -193,7 +319,7 @@ Authorization: Bearer <api token>
 - The value is `cit_` followed by 43 characters. It is shown once at creation and stored only as a SHA-256 (`api_tokens.token_hash`).
 - Each token belongs to a user and acts with that user's roles.
 - A token expires after 90 days by default, at most 365. `last_used_at` is updated on use, at most once a minute, so stale tokens are easy to find.
-- An admin with `users.manage` lists and revokes any user's tokens. Disabling a user or resetting their password deletes their tokens.
+- A user with `users.tokens` lists and revokes any user's tokens. Disabling a user or resetting their password deletes their tokens.
 
 ### Bootstrap admin
 
@@ -241,19 +367,19 @@ Example:
 
 A success row commits in the same transaction as the action it records, so there is never a row for an action that did not happen.
 
-Events. The auth, user, role, API token, project and denial events are written since milestone M4. The pool, agent, registration token and environment events, except `environment.checks.update`, are written since M5. The connection events, `pipeline.create` and `run.queue` are written since M6, `run.cancel`, `run.authorize` and `run.stage.start` since M7, `run.redeploy` since M9, and `environment.checks.update`, `approval.approve`, `approval.reject` and `approval.expire` since M10. Later milestones write the events of their areas.
+Events. The auth, user, role, API token, project and denial events are written since milestone M4. The pool, agent, registration token and environment events, except `environment.checks.update`, are written since M5. The connection events, `pipeline.create` and `run.queue` are written since M6, `run.cancel`, `run.authorize` and `run.stage.start` since M7, `run.redeploy` since M9, and `environment.checks.update`, `approval.approve`, `approval.reject` and `approval.expire` since M10, and the role and robot events since M14b. Later milestones write the events of their areas.
 
 | Area | Events |
 |---|---|
 | Auth | `auth.login`, `auth.login_failed` (`data.reason`: `unknown_user`, `bad_password` or `disabled`), `auth.logout`, `auth.rate_limited`, `auth.bootstrap_admin` (`data.forced`), `auth.password_change` |
-| Users and roles | `user.create`, `user.update` (display name or email), `user.disable`, `user.enable`, `user.password_reset`, `role.assign`, `role.revoke` (one row per changed assignment) |
+| Users and roles | `user.create`, `user.update` (display name or email), `user.disable`, `user.enable`, `user.password_reset`, `role.assign`, `role.revoke` (one row per changed assignment), `role.create`, `role.update` (old and new grants), `role.delete` |
 | API tokens | `apitoken.create`, `apitoken.revoke` |
 | Projects | `project.create` |
 | Connections | `connection.create`, `connection.update`, `connection.delete` |
 | Secrets | `variablegroup.create`, `variablegroup.update`, `variablegroup.delete`, `securefile.upload`, `securefile.delete` |
 | Tasks | `task.import` |
 | Pools and agents | `pool.create`, `agent.register`, `agent.reregister`, `agent.update` (enable, disable, capabilities), `agent.delete` |
-| Registration tokens | `regtoken.create`, `regtoken.revoke` |
+| Registration tokens and robots | `regtoken.create`, `regtoken.revoke`, `robot.create`, `robot.rotate`, `robot.revoke` |
 | Environments | `environment.create`, `environment.checks.update`, `environment.resource.update`, `environment.resource.remove` |
 | Pipelines | `pipeline.create`, `pipeline.update` |
 | Runs | `run.queue`, `run.cancel`, `run.authorize`, `run.stage.start`, `run.redeploy` |
@@ -262,13 +388,13 @@ Events. The auth, user, role, API token, project and denial events are written s
 
 `auth.login_failed` for an unknown user records the client address but not the submitted username, because people sometimes type their password into that field.
 
-`agent.register` and `agent.reregister` have no actor: the agent registers itself with a registration token. Their `data` holds the agent's name, pool and environments, `registrationTokenId`, `registrationTokenName` and `clientAddress`, so an admin can find every agent a leaked token registered. A pool a token creates writes `pool.create` with `"autoCreated": true` and the token id. No row holds a token or secret value.
+`agent.register` and `agent.reregister` have no actor: the agent registers itself with a registration token. Their `data` holds the agent's name, pool and environments, `registrationTokenId`, `registrationTokenName` (`robotId` and `robotName` for a robot) and `clientAddress`, so an admin can find every agent a leaked token registered. A pool a token creates writes `pool.create` with `"autoCreated": true` and the token id. No row holds a token or secret value.
 
-`GET /api/audit` lists the log newest first, filtered by actor, action, target and time range ([api/rest.md](api/rest.md#audit-log)). It needs `*.read` in a global role.
+`GET /api/audit` lists the log newest first, filtered by actor, action, target and time range ([api/rest.md](api/rest.md#audit-log)). It needs `audit.view`; at Own scope it lists only the rows whose actor is the caller.
 
 `connection.create` and `connection.update` record the fields the request set; `connection.create` also records the name, kind and URL. A changed `auth` or `webhookSecret`, cleared ones included, shows as `"***"`, so a secret change is visible without its value. `pipeline.create` records the names of the pipeline-settings variables, not their values. `run.queue` records the project, pipeline, run number, build number, branch and commit; only manual runs write it, because triggered runs have no actor. `run.cancel` and `run.authorize` record the project, pipeline and run number, and `run.stage.start` also the stage. `run.redeploy` records the project, pipeline, the new run's number and build number, and `redeployOfRunId`, the source run; its target is the new run. A repeated cancel writes no row, and neither does a `pr.autoCancel` cancel or a `runLatest` cancel, which have no actor. `environment.checks.update` records the project, the environment and the old and new lists. `approval.approve` and `approval.reject` record the run, project, pipeline, stage, the environment (or the job of a `ManualApproval@1` approval), the decision and the comment; the target is the approval. `approval.expire` has no actor. `variablegroup.create`, `variablegroup.update` and `variablegroup.delete` record the project and name, and the first two the variables, each secret as `"***"`. `securefile.upload` and `securefile.delete` record the project, name and size, never the content.
 
-Git host settings use the existing events ([git-hosts.md](git-hosts.md#2-trigger-modes)). A change to a connection's `triggerMode`, `pollIntervalSeconds` or `reportStatus` is recorded as `connection.update`. A change to a pipeline's `statusName` is recorded as `pipeline.update`. No new permission covers them: connection fields need `connections.manage`, and `statusName` needs `pipelines.manage`.
+Git host settings use the existing events ([git-hosts.md](git-hosts.md#2-trigger-modes)). A change to a connection's `triggerMode`, `pollIntervalSeconds` or `reportStatus` is recorded as `connection.update`. A change to a pipeline's `statusName` is recorded as `pipeline.update`. No new permission covers them: connection fields need `connections.edit`, and `statusName` is set when the pipeline is created (`pipelines.create`).
 
 ## Open items
 

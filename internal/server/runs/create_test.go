@@ -158,6 +158,29 @@ func TestCreateAtBranchHead(t *testing.T) {
 	}
 }
 
+// TestSourceMessage covers plan R66 and AE17: a run stores the commit subject its name carries, and
+// none when its pipeline sets appendCommitMessageToRunName: false.
+func TestSourceMessage(t *testing.T) {
+	f := newFixture(t)
+	repo := f.host.Repo(t, "team/app")
+	with := repo.Commit("main", "Fix login redirect\n\nDetails.", map[string]string{"pipeline.yml": minimal})
+	without := repo.Commit("main", "Fix the build", map[string]string{"pipeline.yml": "appendCommitMessageToRunName: false\n" + minimal})
+	pl := f.pipeline(f.conn, "app", "team/app")
+	for _, c := range []struct{ sha, name, message string }{
+		{with, "20261022.1 Fix login redirect", "Fix login redirect"},
+		{without, "20261022.2", ""},
+	} {
+		run, _ := f.create(Request{Pipeline: pl, Reason: "IndividualCI", Branch: "main", SHA: c.sha})
+		var message string
+		if err := f.pool.QueryRow(ctx, "SELECT source_message FROM runs WHERE id = $1", run.ID).Scan(&message); err != nil {
+			t.Fatal(err)
+		}
+		if run.Name != c.name || message != c.message {
+			t.Errorf("run %q stores source_message %q, want %q and %q", run.Name, message, c.name, c.message)
+		}
+	}
+}
+
 // TestFailedCompile: a file that does not compile, or whose name does not expand, stores a
 // completed Failed run with its diagnostics and the default build number (R28).
 func TestFailedCompile(t *testing.T) {

@@ -37,12 +37,12 @@ func newEnv(t *testing.T, extra ...route) *env { return newEnvWith(t, Options{},
 func newEnvWith(t *testing.T, o Options, extra ...route) *env {
 	t.Helper()
 	pool := storetest.New(t)
-	m, err := rbac.LoadMatrix(ctx, pool)
+	roles, err := rbac.NewCache(ctx, pool)
 	if err != nil {
 		t.Fatal(err)
 	}
 	o.SessionTTL, o.Log = time.Hour, slog.New(slog.NewTextHandler(io.Discard, nil))
-	return &env{t: t, pool: pool, s: newServer(pool, m, o, extra...)}
+	return &env{t: t, pool: pool, s: newServer(pool, roles, o, extra...)}
 }
 
 // password is the test password of every user that user creates.

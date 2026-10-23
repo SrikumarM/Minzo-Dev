@@ -36,6 +36,7 @@ type runJSON struct {
 	// WaitingReason is fork, manual or approval while all the run waits for is a person (KTD4, R39).
 	WaitingReason   string `json:"waitingReason,omitempty"`
 	CancelRequested bool   `json:"cancelRequested"`
+	SourceMessage   string `json:"sourceMessage"` // the commit subject its name carries; "": none (plan R66)
 }
 
 // runItemJSON is a run as GET /api/runs lists it.
@@ -43,6 +44,19 @@ type runItemJSON struct {
 	runJSON
 	StartedAt  *string `json:"startedAt"`
 	FinishedAt *string `json:"finishedAt"`
+}
+
+// stageMarkJSON is one stage of a run's stage strip (plan R67).
+type stageMarkJSON struct {
+	Name   string  `json:"name"`
+	Status string  `json:"status"` // pending, waiting, running or completed
+	Result *string `json:"result"`
+}
+
+// runRowJSON is a run as GET /api/runs lists it, with its stages in Plan order.
+type runRowJSON struct {
+	runItemJSON
+	Stages []stageMarkJSON `json:"stages"`
 }
 
 // runDetailJSON is a run as GET /api/runs/{id} returns it. Queue-time variables are never
@@ -65,6 +79,7 @@ type artifactJSON struct {
 	SHA256    string `json:"sha256"`
 	CreatedAt string `json:"createdAt"`
 	Pruned    bool   `json:"pruned"`
+	Stage     string `json:"stage"` // the stage of the job that published it; "": none (plan R71)
 }
 
 // gitStatusJSON is one status the run reports to the git host (docs/git-hosts.md section 5.4).
@@ -84,7 +99,8 @@ func toRun(r store.Run) runJSON {
 	return runJSON{ID: r.ID, Project: r.Project, PipelineID: r.PipelineID, Number: r.Number, BuildNumber: r.BuildNumber, Name: r.Name,
 		Status: r.Status, Result: r.Result, Reason: r.Reason, SourceBranch: r.SourceBranch, SourceSHA: r.SourceSHA,
 		RequestedBy: r.RequestedFor, CreatedAt: ts(r.CreatedAt), WaitingReason: r.WaitingReason,
-		CancelRequested: r.CancelRequestedAt != nil, IsRedeploy: r.RedeployOfRunID != nil, RedeployOfRunID: r.RedeployOfRunID}
+		CancelRequested: r.CancelRequestedAt != nil, IsRedeploy: r.RedeployOfRunID != nil, RedeployOfRunID: r.RedeployOfRunID,
+		SourceMessage: r.SourceMessage}
 }
 
 func toRunItem(r store.Run) runItemJSON {
@@ -111,9 +127,10 @@ func toGitStatus(o store.StatusRow) gitStatusJSON {
 	return g
 }
 
-// projectPipeline loads the {id} pipeline of project {p}; another project's
-// pipeline is not found.
-func (s *Server) projectPipeline(c *call) (store.Pipeline, error) {
+// projectPipeline loads the {id} pipeline of project {p} for a caller who sees it and holds perm
+// on it, which is theirs when they created it (plan R18, R20); another project's pipeline is not
+// found.
+func (s *Server) projectPipeline(c *call, perm rbac.Permission) (store.Pipeline, error) {
 	id, err := pathID(c, "id")
 	if err != nil {
 		return store.Pipeline{}, notFound("pipeline")
@@ -122,7 +139,19 @@ func (s *Server) projectPipeline(c *call) (store.Pipeline, error) {
 	if errors.Is(err, store.ErrNotFound) || err == nil && p.Project != c.r.PathValue("p") {
 		return store.Pipeline{}, notFound("pipeline")
 	}
-	return p, err
+	if err != nil {
+		return p, err
+	}
+	owned := store.Owns(p.CreatedByUserID, c.p.User.ID)
+	if err := access(c, rbac.PipelinesView, p.Project, owned, "pipeline"); err != nil {
+		return p, err
+	}
+	return p, allowed(c, perm, p.Project, owned)
+}
+
+// ownsRun reports whether the caller requested r or created its pipeline (plan R18).
+func (c *call) ownsRun(r store.Run) bool {
+	return store.OwnsRun(r.RequestedByUserID, r.PipelineCreatedByUserID, c.p.User.ID)
 }
 
 // checkQueueBranch refuses a tag or a SHA (AS4); "" means the default branch.
@@ -148,7 +177,7 @@ func (s *Server) queueRun(c *call) error {
 	if err := decode(c, &b); err != nil {
 		return err
 	}
-	p, err := s.projectPipeline(c)
+	p, err := s.projectPipeline(c, rbac.RunsQueue)
 	if err != nil {
 		return err
 	}
@@ -183,9 +212,10 @@ func (s *Server) queueRun(c *call) error {
 	return nil
 }
 
-// listRuns lists the runs of ?project=, newest first, narrowed to ?pipelineId= (R35, KTD10).
-// shortcut: no filter by branch, result, reason or requester and no per-run stage strip, add them
-// when the Runs tab needs more than project and pipeline (TD-76).
+// listRuns lists the runs of ?project= that the caller sees, newest first, narrowed to ?pipelineId=
+// (R35, KTD10), each with its stage strip (plan R67).
+// shortcut: no filter by branch, result, reason or requester, add them when the Runs tab needs
+// more than project and pipeline (TD-76).
 func (s *Server) listRuns(c *call) error {
 	q := c.r.URL.Query()
 	project := q.Get("project")
@@ -199,27 +229,38 @@ func (s *Server) listRuns(c *call) error {
 			return badRequest("pipelineId must be a whole number from 1")
 		}
 	}
-	if err := inProject(c, rbac.Read, project, "project"); err != nil {
-		return err
+	if !c.p.Can(rbac.RunsView, project) {
+		return notFound("project")
 	}
 	limit, before, err := page(c)
 	if err != nil {
 		return err
 	}
-	rs, err := store.ListRuns(c.ctx(), s.pool, project, pipeline, before, limit)
+	rs, err := store.ListRuns(c.ctx(), s.pool, project, c.p.Visibility(rbac.RunsView), pipeline, before, limit)
 	if err != nil {
 		return err
 	}
-	items := make([]runItemJSON, len(rs))
+	ids := make([]int64, len(rs))
 	for i, r := range rs {
-		items[i] = toRunItem(r)
+		ids[i] = r.ID
 	}
-	writeJSON(c.w, http.StatusOK, paged(items, limit, func(r runItemJSON) int64 { return r.ID }))
+	stages, err := store.StagesOfRuns(c.ctx(), s.pool, ids)
+	if err != nil {
+		return err
+	}
+	items := make([]runRowJSON, len(rs))
+	for i, r := range rs {
+		items[i] = runRowJSON{runItemJSON: toRunItem(r), Stages: []stageMarkJSON{}}
+		for _, st := range stages[r.ID] {
+			items[i].Stages = append(items[i].Stages, stageMarkJSON{Name: st.Name, Status: st.Status, Result: st.Result})
+		}
+	}
+	writeJSON(c.w, http.StatusOK, paged(items, limit, func(r runRowJSON) int64 { return r.ID }))
 	return nil
 }
 
-// pathRun returns the run of the path to a caller with perm in its project; a caller who cannot
-// read the project gets 404.
+// pathRun returns the run of the path to a caller with perm on it, which is theirs when they
+// requested it or created its pipeline (plan R18); a run the caller cannot see is not found.
 func (s *Server) pathRun(c *call, perm rbac.Permission) (store.Run, error) {
 	id, err := pathID(c, "id")
 	if err != nil {
@@ -232,13 +273,13 @@ func (s *Server) pathRun(c *call, perm rbac.Permission) (store.Run, error) {
 	if err != nil {
 		return r, err
 	}
-	return r, inProject(c, perm, r.Project, "run")
+	return r, access(c, perm, r.Project, c.ownsRun(r), "run")
 }
 
 // run returns a run with its pinned resources, parameters, plan and git statuses to readers of its
 // project (R31, R35).
 func (s *Server) run(c *call) error {
-	r, err := s.pathRun(c, rbac.Read)
+	r, err := s.pathRun(c, rbac.RunsView)
 	if err != nil {
 		return err
 	}
@@ -256,7 +297,8 @@ func (s *Server) run(c *call) error {
 	}
 	as := make([]artifactJSON, len(arts))
 	for i, a := range arts {
-		as[i] = artifactJSON{Name: a.Name, Size: a.Size, SHA256: a.SHA256, CreatedAt: ts(a.CreatedAt), Pruned: a.PrunedAt != nil}
+		as[i] = artifactJSON{Name: a.Name, Size: a.Size, SHA256: a.SHA256, CreatedAt: ts(a.CreatedAt), Pruned: a.PrunedAt != nil,
+			Stage: a.Stage}
 	}
 	writeJSON(c.w, http.StatusOK, runDetailJSON{runItemJSON: toRunItem(r), Resources: r.Resources, Parameters: r.Parameters,
 		PullRequest: r.PullRequest, Plan: r.Plan, Diagnostics: r.Diagnostics, GitStatus: gs, Artifacts: as})
@@ -341,7 +383,7 @@ func (s *Server) cancelRun(c *call) error {
 
 // authorizeRun lets a queued fork pull request run start (R26).
 func (s *Server) authorizeRun(c *call) error {
-	r, err := s.changeRun(c, rbac.RunsQueue, func(tx pgx.Tx, r store.Run) error {
+	r, err := s.changeRun(c, rbac.RunsAuthorize, func(tx pgx.Tx, r store.Run) error {
 		if r.Status != "queued" || !r.IsFork() || r.AuthorizedAt != nil ||
 			r.CancelRequestedAt != nil {
 			return conflictErr("run %d is not a fork pull request run waiting for authorization", r.ID)
@@ -361,7 +403,7 @@ func (s *Server) authorizeRun(c *call) error {
 // startStage starts a waiting manual stage of a run (R3).
 func (s *Server) startStage(c *call) error {
 	name := c.r.PathValue("name")
-	r, err := s.changeRun(c, rbac.RunsQueue, func(tx pgx.Tx, r store.Run) error {
+	r, err := s.changeRun(c, rbac.RunsStageStart, func(tx pgx.Tx, r store.Run) error {
 		if r.Status == "completed" || r.CancelRequestedAt != nil {
 			return conflictErr("run %d is completed or asked to cancel; its stages cannot start", r.ID)
 		}

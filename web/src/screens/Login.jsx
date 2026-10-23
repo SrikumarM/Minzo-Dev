@@ -8,6 +8,7 @@ import { api } from '../lib/api.js';
 import { useAction } from '../hooks.js';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Field } from '../ui/Field.jsx';
+import { Glyph } from '../ui/Glyph.jsx';
 import { WORDMARK } from '../app.jsx';
 import { PasswordForm } from './Account.jsx';
 
@@ -16,19 +17,19 @@ const LOGIN_ERRORS = {
   429: 'Too many attempts. Wait one minute and try again.',
 };
 
+// Page is the one centred column outside the shell: the product, then the form on its sheet.
 function Page({ title, children }) {
   return (
-    <div className="page-alone">
-      <header className="topbar">
-        <span className="wordmark">{WORDMARK}</span>
-      </header>
-      <main>
+    <main className="alone">
+      <p className="brand">
+        <Glyph name="mark" />
+        {WORDMARK}
+      </p>
+      <div className="alone-sheet">
         <h1>{title}</h1>
-        <div className="sheet narrow">
-          <div className="panel">{children}</div>
-        </div>
-      </main>
-    </div>
+        {children}
+      </div>
+    </main>
   );
 }
 

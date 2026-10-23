@@ -77,3 +77,25 @@ func TestChecksRoutes(t *testing.T) {
 	as(other, "POST", path, two).want(http.StatusNotFound)
 	as(admin, "GET", "/api/environments/production/checks", nil).want(http.StatusNotFound)
 }
+
+// TestChecksOwnScope covers plan R92: with environments.checks.edit at Own, a caller replaces the
+// checks of an environment they created and is refused own_scope on one they can only view.
+func TestChecksOwnScope(t *testing.T) {
+	e := newEnv(t)
+	store.CreateProject(ctx, e.pool, "platform")
+	e.scopedRole("checksown", "environments.view all", "environments.create all", "environments.checks.edit own")
+	tok := e.token(e.user("ops.ng", global("checksown")))
+	theirs, err := store.CreateEnvironment(ctx, e.pool, "platform", "production")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine := e.do(req{method: "POST", path: "/api/environments", body: map[string]string{"project": "platform", "name": "dev"}, bearer: tok}).
+		want(http.StatusCreated).json()
+	list := []map[string]any{{"kind": "branch_control", "config": map[string]any{"allowedBranches": []string{"main"}}}}
+	if got := e.do(req{method: "POST", path: "/api/environments/" + itoa(theirs.ID) + "/checks", body: list, bearer: tok}).
+		want(http.StatusForbidden).code(); got != "own_scope" {
+		t.Fatalf("code %q, want own_scope", got)
+	}
+	e.do(req{method: "POST", path: "/api/environments/" + itoa(int64(mine["id"].(float64))) + "/checks", body: list, bearer: tok}).
+		want(http.StatusOK)
+}

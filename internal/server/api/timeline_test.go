@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/batikair/pipelines/internal/protocol"
@@ -17,7 +18,8 @@ import (
 // dispatches, each dispatch with its hook, batch, target and agent, and canceling for a running
 // dispatch asked to cancel, and the step records of each dispatch (R29), where a running record of
 // a finished dispatch shows completed with no result. A job instance shows its issues, such as a
-// stage gate's check that stopped it (R40).
+// stage gate's check that stopped it (R40). Stages carry their times and dependencies, and job
+// instances their times (plan R71); the run's artifacts carry the stage that published them.
 func TestTimeline(t *testing.T) {
 	e, _, _ := queueEnv(t)
 	r := runOf(e, nil, true)
@@ -37,8 +39,11 @@ func TestTimeline(t *testing.T) {
 	if err := store.CreateStages(ctx, e.pool, r.ID, []string{"Build", "Deploy", "Approve"}); err != nil {
 		t.Fatal(err)
 	}
-	exec(`UPDATE run_stages SET status = 'completed', result = 'Succeeded' WHERE run_id = $1 AND name = 'Build'`, r.ID)
-	exec(`UPDATE run_stages SET status = 'running' WHERE run_id = $1 AND name = 'Deploy'`, r.ID)
+	exec(`UPDATE runs SET plan = '{"stages": [{"name": "Build", "dependsOn": []}, {"name": "Deploy", "dependsOn": ["Build"]},
+		{"name": "Approve", "dependsOn": ["Build", "Deploy"]}]}' WHERE id = $1`, r.ID)
+	exec(`UPDATE run_stages SET status = 'completed', result = 'Succeeded', started_at = '2026-10-20T08:40:00Z',
+		finished_at = '2026-10-20T08:40:30Z' WHERE run_id = $1 AND name = 'Build'`, r.ID)
+	exec(`UPDATE run_stages SET status = 'running', started_at = '2026-10-20T08:40:31Z' WHERE run_id = $1 AND name = 'Deploy'`, r.ID)
 	exec(`UPDATE run_stages SET status = 'waiting', waiting_reason = 'manual' WHERE run_id = $1 AND name = 'Approve'`, r.ID)
 	st, err := store.StagesOfRun(ctx, e.pool, r.ID)
 	if err != nil {
@@ -54,9 +59,10 @@ func TestTimeline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	exec(`UPDATE run_jobs SET status = 'completed', result = 'Succeeded',
+	exec(`UPDATE run_jobs SET status = 'completed', result = 'Succeeded', started_at = '2026-10-20T08:40:01Z',
+		finished_at = '2026-10-20T08:40:29Z',
 		issues = '[{"type": "warning", "message": "environment ''production'': approval 3 expired"}]' WHERE id = $1`, jobs[0].ID)
-	exec(`UPDATE run_jobs SET status = 'running' WHERE id = $1`, jobs[1].ID)
+	exec(`UPDATE run_jobs SET status = 'running', started_at = '2026-10-20T08:40:32Z' WHERE id = $1`, jobs[1].ID)
 
 	dispatch := func(d store.NewDispatch) int64 {
 		t.Helper()
@@ -92,13 +98,17 @@ func TestTimeline(t *testing.T) {
 
 	got := e.call("GET", "/api/runs/"+itoa(r.ID)+"/timeline", nil).want(http.StatusOK)
 	want := fmt.Sprintf(`{"runId": %d, "stages": [
-		{"id": %d, "name": "Build", "status": "completed", "result": "Succeeded", "jobs": [
+		{"id": %d, "name": "Build", "status": "completed", "result": "Succeeded", "startedAt": "2026-10-20T08:40:00Z",
+		 "finishedAt": "2026-10-20T08:40:30Z", "dependsOn": [], "jobs": [
 			{"id": %d, "name": "Compile", "instance": "linux", "kind": "job", "status": "completed", "result": "Succeeded",
+			 "startedAt": "2026-10-20T08:40:01Z", "finishedAt": "2026-10-20T08:40:29Z",
 			 "issues": [{"type": "warning", "message": "environment 'production': approval 3 expired"}],
 			 "dispatches": [{"id": %d, "hook": "job", "agent": "build-01", "status": "completed", "result": "Succeeded",
 			   "steps": [{"seq": 1, "name": "Build", "status": "completed"}]}]}]},
-		{"id": %d, "name": "Deploy", "status": "running", "result": null, "jobs": [
-			{"id": %d, "name": "DeployWeb", "kind": "deployment", "status": "running", "result": null, "dispatches": [
+		{"id": %d, "name": "Deploy", "status": "running", "result": null, "startedAt": "2026-10-20T08:40:31Z", "finishedAt": null,
+		 "dependsOn": ["Build"], "jobs": [
+			{"id": %d, "name": "DeployWeb", "kind": "deployment", "status": "running", "result": null,
+			 "startedAt": "2026-10-20T08:40:32Z", "finishedAt": null, "dispatches": [
 				{"id": %d, "hook": "lifecycle", "batchNo": 1, "resource": "web-01", "agent": "web-01", "status": "canceling", "result": null, "steps": []},
 				{"id": %d, "hook": "lifecycle", "batchNo": 2, "resource": "web-02", "agent": "web-02", "status": "running", "result": null, "steps": [
 					{"seq": 1, "name": "Checkout", "status": "running", "startedAt": "2026-10-20T08:41:00Z"},
@@ -106,7 +116,8 @@ func TestTimeline(t *testing.T) {
 					 "finishedAt": "2026-10-20T08:41:40Z", "issues": [{"type": "error", "message": "not found", "sourcePath": "deploy.ps1", "lineNumber": 11}]}]},
 				{"id": %d, "hook": "lifecycle", "batchNo": 3, "resource": "web-03", "agent": "web-03", "status": "queued", "result": null, "steps": []},
 				{"id": %d, "hook": "lifecycle", "batchNo": 4, "resource": "web-04", "agent": null, "status": "completed", "result": "Skipped", "steps": []}]}]},
-		{"id": %d, "name": "Approve", "status": "waiting", "result": null, "waitingReason": "manual", "jobs": []}]}`,
+		{"id": %d, "name": "Approve", "status": "waiting", "result": null, "waitingReason": "manual", "startedAt": null,
+		 "finishedAt": null, "dependsOn": ["Build", "Deploy"], "jobs": []}]}`,
 		r.ID, st[0].ID, jobs[0].ID, compile, st[1].ID, jobs[1].ID, canceling, running, queued, skipped, st[2].ID)
 	var gotJSON, wantJSON any
 	if err := json.Unmarshal(got.Body.Bytes(), &gotJSON); err != nil {
@@ -117,6 +128,13 @@ func TestTimeline(t *testing.T) {
 	}
 	if !reflect.DeepEqual(gotJSON, wantJSON) {
 		t.Fatalf("timeline %s\nwant %s", got.Body.String(), want)
+	}
+
+	exec(`INSERT INTO artifacts (run_id, dispatch_id, name, object_key, sha256, size) VALUES ($1, $2, 'drop', 'k/drop', $3, 3)`,
+		r.ID, compile, strings.Repeat("a", 64))
+	if arts := e.call("GET", "/api/runs/"+itoa(r.ID), nil).want(http.StatusOK).json()["artifacts"].([]any); len(arts) != 1 ||
+		arts[0].(map[string]any)["stage"] != "Build" {
+		t.Fatalf("artifacts %v", arts)
 	}
 
 	other := e.token(e.user("other", store.Assignment{Role: "admin", Project: "other"}))

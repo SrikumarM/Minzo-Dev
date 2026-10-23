@@ -16,51 +16,90 @@ type Environment struct {
 	Project   string
 	Name      string
 	Resources int
+	CreatedBy *int64 // its owner by plan R18; nil: none
 	CreatedAt time.Time
 }
 
 const environmentCols = `e.id, p.name, e.name, (SELECT count(*) FROM environment_resources r WHERE r.environment_id = e.id),
-	e.created_at FROM environments e JOIN projects p ON p.id = e.project_id`
+	e.created_by_user_id, e.created_at FROM environments e JOIN projects p ON p.id = e.project_id`
 
 func scanEnvironment(row pgx.Row) (Environment, error) {
 	var e Environment
-	err := row.Scan(&e.ID, &e.Project, &e.Name, &e.Resources, &e.CreatedAt)
+	err := row.Scan(&e.ID, &e.Project, &e.Name, &e.Resources, &e.CreatedBy, &e.CreatedAt)
 	return e, err
 }
 
-// CreateEnvironment inserts environment name in project. A missing project returns ErrNotFound
-// and an existing name in it ErrConflict.
+// CreateEnvironment is CreateEnvironmentBy with no creator.
 func CreateEnvironment(ctx context.Context, db DB, project, name string) (Environment, error) {
-	e := Environment{Project: project, Name: name}
-	err := db.QueryRow(ctx, `INSERT INTO environments (project_id, name) SELECT id, $2 FROM projects WHERE name = $1
-		RETURNING id, created_at`, project, name).Scan(&e.ID, &e.CreatedAt)
+	return CreateEnvironmentBy(ctx, db, project, name, nil)
+}
+
+// CreateEnvironmentBy inserts environment name in project, created by user by (nil: no one). A
+// missing project returns ErrNotFound and an existing name in it ErrConflict.
+func CreateEnvironmentBy(ctx context.Context, db DB, project, name string, by *int64) (Environment, error) {
+	e := Environment{Project: project, Name: name, CreatedBy: by}
+	err := db.QueryRow(ctx, `INSERT INTO environments (project_id, name, created_by_user_id) SELECT id, $2, $3 FROM projects
+		WHERE name = $1 RETURNING id, created_at`, project, name, by).Scan(&e.ID, &e.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return e, ErrNotFound
 	}
 	return e, conflict(err)
 }
 
-// ListEnvironments returns up to limit environments with an id above after, in id order. A
-// non-nil only limits the list to those projects.
-func ListEnvironments(ctx context.Context, db DB, only []string, after int64, limit int) ([]Environment, error) {
-	if only != nil && len(only) == 0 {
-		return nil, nil
-	}
-	rows, err := db.Query(ctx, "SELECT "+environmentCols+` WHERE e.id > $1 AND ($2::text[] IS NULL OR p.name = ANY($2))
-		ORDER BY e.id LIMIT $3`, after, only, limit)
+// ListEnvironments returns up to limit environments that v shows, of project ("": any), with an
+// id above after, in id order.
+func ListEnvironments(ctx context.Context, db DB, v Visibility, project string, after int64, limit int) ([]Environment, error) {
+	where, args := v.Where("p.name", "e", OwnedEnvironmentSQL, 4)
+	rows, err := db.Query(ctx, "SELECT "+environmentCols+` WHERE e.id > $1 AND ($2 = '' OR p.name = $2) AND `+where+`
+		ORDER BY e.id LIMIT $3`, append([]any{after, project, limit}, args...)...)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var es []Environment
-	for rows.Next() {
-		e, err := scanEnvironment(rows)
-		if err != nil {
-			return nil, err
-		}
-		es = append(es, e)
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Environment, error) { return scanEnvironment(row) })
+}
+
+// Deployment is one deployment job: the instances of a deployment job of one run's stage that
+// targeted an environment.
+type Deployment struct {
+	Environment int64
+	ID          int64 // the lowest id of its instances' run_jobs rows; deployments page by it
+	RunID       int64
+	BuildNumber string
+	Message     string // the run's source_message
+	Pipeline    string
+	Stage       string
+	Job         string
+	Status      string  // completed once every instance is, else running
+	Result      *string // the worst result of its instances once completed
+	RequestedBy string  // the run requester's username; "": none
+	StartedAt   *time.Time
+	FinishedAt  *time.Time // set once completed
+}
+
+// Deployments returns, for each environment of envs in id order, up to limit of its started
+// deployments, newest (highest ID) first, with an ID below before (0: from the newest), of the
+// runs that runs, the caller's runs.view visibility, shows (plan R87, R89).
+// shortcut: lastDeployment and the deployments tab group run_jobs at read time, write a deployment row on job completion when the environments list p95 passes 100 ms (TD-95)
+func Deployments(ctx context.Context, db DB, envs []int64, runs Visibility, before int64, limit int) ([]Deployment, error) {
+	where, args := runs.Where("p.name", "r", OwnedRunSQL, 4)
+	rows, err := db.Query(ctx, `SELECT e.id, d.* FROM environments e JOIN projects p ON p.id = e.project_id CROSS JOIN LATERAL (
+			SELECT min(j.id) AS id, r.id AS run_id, r.build_number, r.source_message, pl.name AS pipeline, s.name AS stage,
+				j.name AS job, CASE WHEN bool_and(j.status = 'completed') THEN 'completed' ELSE 'running' END AS status,
+				CASE WHEN bool_and(j.status = 'completed') THEN (array_agg(j.result ORDER BY array_position(
+					ARRAY['Canceled', 'Failed', 'SucceededWithIssues', 'Succeeded'], j.result) NULLS LAST))[1] END AS result,
+				coalesce(u.username, '') AS requested_by, min(j.started_at) AS started_at,
+				CASE WHEN bool_and(j.status = 'completed') THEN max(j.finished_at) END AS finished_at
+			FROM run_jobs j JOIN runs r ON r.id = j.run_id JOIN pipelines pl ON pl.id = r.pipeline_id AND pl.project_id = e.project_id
+				JOIN run_stages s ON s.id = j.stage_id LEFT JOIN users u ON u.id = r.requested_by_user_id
+			WHERE j.environment = e.name AND j.kind = 'deployment' AND `+where+`
+			GROUP BY r.id, pl.id, s.id, u.id, j.name
+			HAVING bool_or(j.started_at IS NOT NULL) AND ($2::bigint = 0 OR min(j.id) < $2)
+			ORDER BY 1 DESC LIMIT $3) d
+		WHERE e.id = ANY($1) ORDER BY e.id, d.id DESC`, append([]any{envs, before, limit}, args...)...)
+	if err != nil {
+		return nil, err
 	}
-	return es, rows.Err()
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Deployment])
 }
 
 // EnvironmentByID returns environment id.

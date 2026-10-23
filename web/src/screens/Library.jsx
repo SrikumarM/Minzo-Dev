@@ -1,108 +1,133 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Library (docs/web-ui.md section 12): variable groups and secure files of the project. Writes need
-// secrets.manage. A secret variable shows "Secret" and never a value; no route returns one.
+// Library (docs/web-ui.md section 12): variable groups and secure files of the project, created and
+// edited in side sheets. A secret variable shows "Secret" and never a value; no route returns one.
 import { useState } from 'react';
 import { ApiError, api } from '../lib/api.js';
 import { bytes, groupBody, groupRows } from '../lib/admin.js';
 import { useAction, usePoll } from '../hooks.js';
-import { Dialog } from '../ui/Dialog.jsx';
+import { SideSheet } from '../ui/Dialog.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
 import { Field } from '../ui/Field.jsx';
+import { OverflowMenu } from '../ui/OverflowMenu.jsx';
+import { PageHeader } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { Table } from '../ui/Table.jsx';
 import { Tabs } from '../ui/Tabs.jsx';
 import { Time } from '../ui/Time.jsx';
+import { useToast } from '../ui/Toast.jsx';
+import { Toolbar } from '../ui/Toolbar.jsx';
 import { everyPage } from '../lib/dashboard.js';
+import './settings.css';
 
 const TABS = [
   { id: 'groups', label: 'Variable groups' },
   { id: 'files', label: 'Secure files' },
 ];
 
+const dash = <span className="muted">-</span>;
+
 export default function Library({ project, session }) {
   const [tab, setTab] = useState('groups');
-  const manage = session.can('secrets.manage', project);
+  const [adding, setAdding] = useState(false);
+  const can = (perm) => session.can(perm, project);
+  const groups = tab === 'groups';
+  const add = can(groups ? 'variablegroups.create' : 'securefiles.upload') && (
+    <button type="button" className="primary" onClick={() => setAdding(true)}>
+      {groups ? 'New variable group' : 'Upload file'}
+    </button>
+  );
+  const props = { project, can, adding, added: () => setAdding(false) };
   return (
     <>
-      <h1>Library</h1>
+      <PageHeader title="Library" description={`Variables, secrets and files that pipelines in ${project} share.`} actions={add} />
       <div className="sheet">
         <div className="sheet-tabs">
           <Tabs label="Library views" tabs={TABS} value={tab} onChange={setTab} />
         </div>
-        {tab === 'groups' ? <Groups project={project} manage={manage} /> : <Files project={project} manage={manage} />}
+        {groups ? <Groups {...props} /> : <Files {...props} />}
       </div>
     </>
   );
 }
 
-function Groups({ project, manage }) {
-  const list = usePoll(() => everyPage('/api/variable-groups'), 15000);
-  const [editing, setEditing] = useState(null); // {} for a new group
-  const [deleting, setDeleting] = useState(null);
-  const mine = (d) => d.items.filter((g) => g.project === project);
-  const add = manage && (
-    <button type="button" onClick={() => setEditing({})}>
-      New variable group
-    </button>
-  );
-  const done = (set) => (changed) => {
+// useList is the project's slice of a list route, polled, and done(set, text) closes a sheet or
+// dialog, toasting text and reloading when it changed something.
+function useList(path, project) {
+  const list = usePoll(() => everyPage(path), 15000);
+  const toast = useToast();
+  const done = (set, text) => (changed) => {
     set(null);
-    if (changed) list.reload();
+    if (changed) {
+      toast(text);
+      list.reload();
+    }
   };
+  return { list, done, mine: (d) => d.items.filter((x) => x.project === project) };
+}
+
+function Groups({ project, can, adding, added }) {
+  const { list, done, mine } = useList('/api/variable-groups', project);
+  const [editing, setEditing] = useState(null);
+  const [deleting, setDeleting] = useState(null);
+  const [search, setSearch] = useState('');
+  const q = search.trim().toLowerCase();
+  const shown = (d) => mine(d).filter((g) => g.name.toLowerCase().includes(q) || Object.keys(g.variables).some((n) => n.toLowerCase().includes(q)));
   return (
     <>
       <Panel
-        title="Variable groups"
-        actions={add}
         poll={list}
         empty={(d) => mine(d).length === 0}
         emptyText={`No variable groups in ${project}. Create one to share variables and secrets between pipelines.`}
-        emptyAction={add}
       >
-        {(d) =>
-          mine(d).map((g) => {
-            const vars = Object.entries(g.variables);
-            return (
-              <section key={g.id} className="group" aria-label={g.name}>
-                <div className="check-head">
-                  <h3>{g.name}</h3>
-                  {manage && (
-                    <span className="row-actions">
-                      <button type="button" aria-label={`Edit variables of ${g.name}`} onClick={() => setEditing(g)}>
-                        Edit variables
-                      </button>
-                      <button type="button" className="danger" aria-label={`Delete ${g.name}`} onClick={() => setDeleting(g)}>
-                        Delete
-                      </button>
+        {(d) => (
+          <>
+            <Toolbar searchLabel="Search variable groups" search={search} onSearch={setSearch} count={`${shown(d).length} of ${mine(d).length}`} />
+            {shown(d).length === 0 && <p className="panel-state muted">No variable group matches {search.trim()}.</p>}
+            {shown(d).map((g) => {
+              const vars = Object.entries(g.variables);
+              return (
+                <section key={g.id} className="group" aria-label={g.name}>
+                  <div className="check-head">
+                    <h3>{g.name}</h3>
+                    <span className="row-act">
+                      {can('variablegroups.edit') && (
+                        <button type="button" className="text" aria-label={`Edit variables of ${g.name}`} onClick={() => setEditing(g)}>
+                          Edit variables
+                        </button>
+                      )}
+                      {can('variablegroups.delete') && (
+                        <OverflowMenu label={`More actions for ${g.name}`} items={[{ label: 'Delete', danger: true, onSelect: () => setDeleting(g) }]} />
+                      )}
                     </span>
+                  </div>
+                  {vars.length === 0 ? (
+                    <p className="muted">No variables.</p>
+                  ) : (
+                    <Table label={`Variables of ${g.name}`} head={['Name', 'Value']}>
+                      {vars.map(([name, v]) => (
+                        <tr key={name}>
+                          <td>{name}</td>
+                          <td className="wrap">{v.isSecret ? <span className="muted">Secret</span> : v.value || dash}</td>
+                        </tr>
+                      ))}
+                    </Table>
                   )}
-                </div>
-                {vars.length === 0 ? (
-                  <p className="muted">No variables.</p>
-                ) : (
-                  <Table label={`Variables of ${g.name}`} head={['Name', 'Value']}>
-                    {vars.map(([name, v]) => (
-                      <tr key={name}>
-                        <td>{name}</td>
-                        <td className="wrap">{v.isSecret ? <span className="muted">Secret</span> : v.value || <span className="muted">-</span>}</td>
-                      </tr>
-                    ))}
-                  </Table>
-                )}
-              </section>
-            );
-          })
-        }
+                </section>
+              );
+            })}
+          </>
+        )}
       </Panel>
-      {editing && <GroupForm group={editing.id ? editing : null} project={project} onClose={done(setEditing)} />}
+      {editing && <GroupForm group={editing} project={project} onClose={done(setEditing, `Variables of ${editing.name} saved`)} />}
+      {adding && <GroupForm group={null} project={project} onClose={done(added, 'Variable group created')} />}
       {deleting && (
         <Confirm
-          title="Delete variable group"
+          title={`Delete variable group ${deleting.name}?`}
           label="Delete group"
           path={`/api/variable-groups/${deleting.id}`}
           text={`Pipelines that name ${deleting.name} can no longer use its variables, and its secret values cannot be recovered.`}
-          onClose={done(setDeleting)}
+          onClose={done(setDeleting, `Variable group ${deleting.name} deleted`)}
         />
       )}
     </>
@@ -122,7 +147,7 @@ function GroupForm({ group, project, onClose }) {
     if (await act.run(call)) onClose(true);
   };
   return (
-    <Dialog
+    <SideSheet
       title={group ? `Variables of ${group.name}` : 'New variable group'}
       onClose={() => onClose(false)}
       onSubmit={submit}
@@ -173,7 +198,7 @@ function GroupForm({ group, project, onClose }) {
           Add variable
         </button>
       </fieldset>
-    </Dialog>
+    </SideSheet>
   );
 }
 
@@ -195,60 +220,52 @@ async function upload(project, name, file) {
   throw new ApiError(res.status, data?.error?.code ?? '', m.charAt(0).toUpperCase() + m.slice(1) + '.');
 }
 
-function Files({ project, manage }) {
-  const list = usePoll(() => everyPage('/api/secure-files'), 15000);
-  const [uploading, setUploading] = useState(false);
+function Files({ project, can, adding, added }) {
+  const { list, done, mine } = useList('/api/secure-files', project);
   const [deleting, setDeleting] = useState(null);
-  const mine = (d) => d.items.filter((f) => f.project === project);
-  const add = manage && (
-    <button type="button" onClick={() => setUploading(true)}>
-      Upload file
-    </button>
-  );
-  const done = (set) => (changed) => {
-    set(null);
-    if (changed) list.reload();
-  };
+  const [search, setSearch] = useState('');
+  const remove = can('securefiles.delete');
+  const q = search.trim().toLowerCase();
+  const shown = (d) => mine(d).filter((f) => f.name.toLowerCase().includes(q));
   return (
     <>
       <Panel
-        title="Secure files"
-        actions={add}
         poll={list}
         empty={(d) => mine(d).length === 0}
         emptyText={`No secure files in ${project}. Upload one, such as a certificate or a key, for SecureFileDownload@1.`}
-        emptyAction={add}
       >
         {(d) => (
-          <Table label="Secure files" head={['Name', { label: 'Size', num: true }, 'Uploaded by', 'Uploaded', ...(manage ? [''] : [])]}>
-            {mine(d).map((f) => (
-              <tr key={f.id}>
-                <td>{f.name}</td>
-                <td className="num">{bytes(f.size)}</td>
-                <td>{f.uploadedBy || <span className="muted">-</span>}</td>
-                <td>
-                  <Time iso={f.uploadedAt} />
-                </td>
-                {manage && (
-                  <td className="actions-cell">
-                    <button type="button" className="danger" aria-label={`Delete ${f.name}`} onClick={() => setDeleting(f)}>
-                      Delete
-                    </button>
+          <>
+            <Toolbar searchLabel="Search secure files" search={search} onSearch={setSearch} count={`${shown(d).length} of ${mine(d).length}`} />
+            <Table label="Secure files" head={['Name', { label: 'Size', num: true }, 'Uploaded by', 'Uploaded', ...(remove ? [''] : [])]}>
+              {shown(d).map((f) => (
+                <tr key={f.id}>
+                  <td className="row-name">{f.name}</td>
+                  <td className="num">{bytes(f.size)}</td>
+                  <td>{f.uploadedBy || dash}</td>
+                  <td>
+                    <Time iso={f.uploadedAt} />
                   </td>
-                )}
-              </tr>
-            ))}
-          </Table>
+                  {remove && (
+                    <td className="actions-cell">
+                      <OverflowMenu label={`More actions for ${f.name}`} items={[{ label: 'Delete', danger: true, onSelect: () => setDeleting(f) }]} />
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </Table>
+            {shown(d).length === 0 && <p className="panel-state muted">No secure file matches {search.trim()}.</p>}
+          </>
         )}
       </Panel>
-      {uploading && <Upload project={project} onClose={done(setUploading)} />}
+      {adding && <Upload project={project} onClose={done(added, 'File uploaded')} />}
       {deleting && (
         <Confirm
-          title="Delete secure file"
+          title={`Delete secure file ${deleting.name}?`}
           label="Delete file"
           path={`/api/secure-files/${deleting.id}`}
           text={`Steps that download ${deleting.name} fail. The file cannot be recovered.`}
-          onClose={done(setDeleting)}
+          onClose={done(setDeleting, `${deleting.name} deleted`)}
         />
       )}
     </>
@@ -263,13 +280,13 @@ function Upload({ project, onClose }) {
     if (await act.run(() => upload(project, name || file?.name || '', file))) onClose(true);
   };
   return (
-    <Dialog title="Upload file" onClose={() => onClose(false)} onSubmit={submit} submitLabel="Upload file" busy={act.busy} error={act.error}>
+    <SideSheet title="Upload file" onClose={() => onClose(false)} onSubmit={submit} submitLabel="Upload file" busy={act.busy} error={act.error}>
       <Field label="File" hint="At most 1 MiB.">
         <input type="file" required onChange={(e) => setFile(e.target.files[0] ?? null)} />
       </Field>
       <Field label="Name" hint="The file name on the agent. Leave empty to keep the file's own name.">
         <input value={name} placeholder={file?.name} onChange={(e) => setName(e.target.value)} />
       </Field>
-    </Dialog>
+    </SideSheet>
   );
 }

@@ -38,10 +38,10 @@ func mustEnvironment(t *testing.T, db store.DB, project, name string) store.Envi
 	return e
 }
 
-// mustRegToken stores t, expiring in a day, and returns its value.
+// mustRegToken stores t, expiring in a day unless it is a robot, and returns its value.
 func mustRegToken(t *testing.T, db store.DB, rt store.RegToken) string {
 	t.Helper()
-	if rt.ExpiresAt.IsZero() {
+	if rt.ExpiresAt.IsZero() && rt.Kind != "robot" {
 		rt.ExpiresAt = time.Now().Add(24 * time.Hour)
 	}
 	if rt.AllowedEnvironments == nil {
@@ -183,6 +183,83 @@ func TestRegisterTokenLimits(t *testing.T) {
 	}
 }
 
+// TestRegisterRobot covers plan AE10 and R36-R38: a robot never expires, re-registers only agents
+// it registered itself, counts its uses and last use, and lists the agents it registered.
+func TestRegisterRobot(t *testing.T) {
+	pool := storetest.New(t)
+	mustPool(t, pool, "linux-scale")
+	creator := mustUser(t, pool, "ops.wong")
+	two := 2
+	fleet := mustRegToken(t, pool, store.RegToken{Name: "fleet-2026-10", AllowedPools: []string{"linux-scale"}})
+	robot := mustRegToken(t, pool, store.RegToken{Kind: "robot", Name: "linux-scale", AllowedPools: []string{"linux-scale"},
+		MaxUses: &two, CreatedBy: &creator.ID})
+
+	vm7, _ := mustRegister(t, pool, fleet, "vm-7", "linux-scale")
+	if _, _, err := register(pool, robot, "VM-7", "linux-scale"); !errors.Is(err, store.ErrTakeover) || !errors.Is(err, store.ErrRefused) ||
+		err.Error() != "the registration token is unknown, revoked, expired or used up" {
+		t.Fatalf("robot taking over vm-7: err = %v, want the unknown-token refusal", err)
+	}
+	vm9, _ := mustRegister(t, pool, robot, "vm-9", "linux-scale")
+	again, _ := mustRegister(t, pool, robot, "vm-9", "linux-scale")
+	if !vm9.Robot || vm9.TokenName != "linux-scale" || !again.Again || again.AgentID != vm9.AgentID {
+		t.Fatalf("robot registered %+v, then %+v", vm9, again)
+	}
+	if _, _, err := register(pool, robot, "vm-10", "linux-scale"); !errors.Is(err, store.ErrRefused) {
+		t.Fatalf("third use of a robot with maxUses 2: err = %v", err)
+	}
+	var robotID int64
+	var expires, lastUsed *time.Time
+	pool.QueryRow(ctx, "SELECT id, expires_at, last_used_at FROM registration_tokens WHERE kind = 'robot'").Scan(&robotID, &expires, &lastUsed)
+	if expires != nil || lastUsed == nil || time.Since(*lastUsed) > time.Minute {
+		t.Fatalf("robot expires_at %v, last_used_at %v", expires, lastUsed)
+	}
+
+	mine, err := store.ListAgents(ctx, pool, store.AgentFilter{RegisteredBy: &robotID}, 0, 10)
+	if err != nil || len(mine) != 1 || mine[0].ID != vm9.AgentID || *mine[0].RegisteredBy != robotID || *mine[0].Owner != creator.ID {
+		t.Fatalf("agents registered by the robot: %+v, %v", mine, err)
+	}
+	if owned, _ := store.ListAgents(ctx, pool, store.AgentFilter{Owner: &creator.ID}, 0, 10); len(owned) != 1 || owned[0].ID != vm9.AgentID {
+		t.Fatalf("agents owned by ops.wong: %+v", owned)
+	}
+
+	// A token keeps the M5 rule: it takes over any name, a robot's agent included.
+	if r, _ := mustRegister(t, pool, fleet, "vm-9", "linux-scale"); !r.Again || r.AgentID != vm9.AgentID || r.Robot {
+		t.Fatalf("token re-registering vm-9: %+v", r)
+	}
+	if a, _ := store.AgentByID(ctx, pool, vm7.AgentID); *a.RegisteredBy != vm7.TokenID {
+		t.Fatalf("vm-7 registered by %v, want token %d", a.RegisteredBy, vm7.TokenID)
+	}
+
+	// A revoked robot is refused.
+	if err := store.RevokeRegToken(ctx, pool, robotID); err != nil {
+		t.Fatal(err)
+	}
+	pool.Exec(ctx, "UPDATE registration_tokens SET max_uses = NULL WHERE id = $1", robotID)
+	if _, _, err := register(pool, robot, "vm-11", "linux-scale"); !errors.Is(err, store.ErrRefused) {
+		t.Fatalf("revoked robot: err = %v", err)
+	}
+}
+
+// TestMissingTarget covers the existence check of token and robot create (ADR 0022).
+func TestMissingTarget(t *testing.T) {
+	pool := storetest.New(t)
+	mustPool(t, pool, "linux")
+	mustEnvironment(t, pool, "web", "production")
+	for _, c := range []struct {
+		pools, envs []string
+		want        string
+	}{
+		{[]string{"linux"}, []string{"web/production"}, ""},
+		{nil, nil, ""},
+		{[]string{"linux", "gone", "lost"}, []string{"web/staging"}, `pool "gone"`},
+		{[]string{"linux"}, []string{"web/production", "web/staging"}, `environment "web/staging"`},
+	} {
+		if got, err := store.MissingTarget(ctx, pool, c.pools, c.envs); err != nil || got != c.want {
+			t.Errorf("%v %v: %q, %v, want %q", c.pools, c.envs, got, err, c.want)
+		}
+	}
+}
+
 // TestReregister covers AE3: a known name keeps its id, gets a new secret and loses its running
 // dispatch; a hold token disables it, and a normal token never enables a disabled agent.
 func TestReregister(t *testing.T) {
@@ -283,7 +360,7 @@ func TestPoolCounts(t *testing.T) {
 	if err != nil || len(ps) != 1 || ps[0].Agents != (store.AgentCounts{Idle: 1, Busy: 1, Offline: 1, Disabled: 1}) {
 		t.Fatalf("pools %+v, %v", ps, err)
 	}
-	busy, err := store.ListAgents(ctx, pool, "p", "busy", 0, 10)
+	busy, err := store.ListAgents(ctx, pool, store.AgentFilter{Pool: "p", State: "busy"}, 0, 10)
 	if err != nil || len(busy) != 1 || busy[0].ID != ids["busy"] || busy[0].CurrentDispatchID == nil {
 		t.Fatalf("busy agents %+v, %v", busy, err)
 	}

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Pure helpers of the admin screens (docs/web-ui.md sections 9 to 15): the audit action area,
-// list and capability fields, variable group rows, role assignments, file sizes and connection bodies.
+// Pure helpers of the admin screens (docs/web-ui.md sections 9 to 15): the audit action area and
+// row cursor, list and capability fields, variable group rows, role assignments, file sizes and
+// connection bodies.
 
 // auditAction: an action ending in "*" (approval.*) is an area the SPA filters over the loaded
 // pages, because the API matches one action name; any other action goes to the server.
@@ -59,21 +60,27 @@ export function groupBody(rows) {
   return out;
 }
 
-// rolesForm and rolesBody map the API's role list to the editor ({global, projects: {name: role}}) and back.
+// rolesForm and rolesBody map the API's role list to the user sheet ({global, projects: [{project,
+// role}]}, one row per project assignment) and back; a row missing its project or role is not sent.
 export function rolesForm(roles) {
-  const form = { global: '', projects: {} };
+  const form = { global: '', projects: [] };
   for (const r of roles) {
     if (r.project == null) form.global = r.role;
-    else form.projects[r.project] = r.role;
+    else form.projects.push({ project: r.project, role: r.role });
   }
   return form;
 }
 
 export function rolesBody(form) {
   const out = form.global ? [{ role: form.global, project: null }] : [];
-  for (const [project, role] of Object.entries(form.projects)) if (role) out.push({ role, project });
+  for (const { project, role } of form.projects) if (project && role) out.push({ role, project });
   return out;
 }
+
+// rowCursor is the GET /api/audit cursor that lists rows from id down, so the chain's first broken
+// row opens at the top of the list (plan R48).
+// shortcut: builds the API's list cursor (base64url {"id": n}) that docs/api/rest.md calls opaque, add an id filter to GET /api/audit when the cursor format changes (TD-98)
+export const rowCursor = (id) => btoa(JSON.stringify({ id: id + 1 })).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
 
 export function bytes(n) {
   if (n < 1024) return `${n} bytes`;

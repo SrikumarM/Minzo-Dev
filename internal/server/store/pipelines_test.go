@@ -72,7 +72,7 @@ func TestCreatePipeline(t *testing.T) {
 	mustPipeline(t, pool, newPipeline("payments", "gg-1", ggRepo.ID, "App"))
 	mustPipeline(t, pool, newPipeline("payments", "gg-2", ggRepo.ID, "App"))
 
-	if ps, err := store.ListPipelines(ctx, pool, "payments", 0, 10); err != nil || len(ps) != 3 {
+	if ps, err := store.ListPipelines(ctx, pool, "payments", store.Visibility{Global: "all"}, 0, 10); err != nil || len(ps) != 3 {
 		t.Fatalf("payments pipelines %+v, %v", ps, err)
 	}
 }
@@ -163,9 +163,11 @@ func TestRules(t *testing.T) {
 // TestFailingPipelines covers R36, AE3 and KTD11: a pipeline fails when its newest counted run on
 // its default branch failed. Redeploys, Canceled runs, runs on other branches and runs a check
 // stopped do not count; a compile failure does, and SucceededWithIssues passes. The failure
-// streak runs back to the newest counted non-failure. LastRuns gives each pipeline's newest run.
+// streak runs back to the newest counted non-failure. LastRuns gives each pipeline's newest run. A
+// caller who sees only their own pipelines and runs gets only those (plan R18).
 func TestFailingPipelines(t *testing.T) {
 	pool := storetest.New(t)
+	all := store.Visibility{Global: "all"}
 	c := mustConnection(t, pool, "platform", "repos", "github", "https://git.example", "webhook")
 	repo := mustRepository(t, pool, c.ID, "platform/app").ID
 	pipeline := func(name, branch string) store.Pipeline {
@@ -247,7 +249,7 @@ func TestFailingPipelines(t *testing.T) {
 	mustPipeline(t, pool, store.NewPipeline{Project: "other", Name: "elsewhere",
 		RepositoryID: mustRepository(t, pool, mustConnection(t, pool, "other", "repos", "github", "https://git.example", "webhook").ID, "other/app").ID})
 
-	got, err := store.FailingPipelines(ctx, pool, "platform")
+	got, err := store.FailingPipelines(ctx, pool, "platform", all, all)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,11 +279,23 @@ func TestFailingPipelines(t *testing.T) {
 		}
 	}
 
-	newest, err := store.LastRuns(ctx, pool, []int64{ae3.ID, streak.ID, empty.ID})
+	newest, err := store.LastRuns(ctx, pool, []int64{ae3.ID, streak.ID, empty.ID}, all)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(newest) != 2 || newest[ae3.ID].ID != ae3Redeploy.ID || newest[streak.ID].ID != last.ID || newest[ae3.ID].Pipeline != "ae3" {
 		t.Fatalf("last runs %+v", newest)
+	}
+
+	owner := mustUser(t, pool, "owner")
+	if _, err := pool.Exec(ctx, "UPDATE pipelines SET created_by_user_id = $2 WHERE id = $1", streak.ID, owner.ID); err != nil {
+		t.Fatal(err)
+	}
+	own := store.Visibility{Global: "own", User: owner.ID}
+	if got, err := store.FailingPipelines(ctx, pool, "platform", own, own); err != nil || len(got) != 1 || got[0].Pipeline.Name != "streak" || got[0].Streak != 3 {
+		t.Fatalf("owner's failing %+v, %v", got, err)
+	}
+	if newest, err := store.LastRuns(ctx, pool, []int64{ae3.ID, streak.ID}, own); err != nil || len(newest) != 1 || newest[streak.ID].ID != last.ID {
+		t.Fatalf("owner's last runs %+v, %v", newest, err)
 	}
 }

@@ -155,4 +155,25 @@ func TestCurrentDeployments(t *testing.T) {
 	if !reflect.DeepEqual(g, w) {
 		t.Fatalf("answer\n got %s\nwant %s", got.Body.String(), want)
 	}
+	// Plan R18: dev.tan, at Own, requested only build .3, so sees production's cell without the
+	// mixed line of build .4, and not staging's, whose live run is the admin's redeploy.
+	devTan := e.user("dev.tan", store.Assignment{Role: "own", Project: "platform"})
+	if _, err := e.pool.Exec(ctx, "UPDATE runs SET requested_by_user_id = $2 WHERE id = $1", r3.ID, devTan.ID); err != nil {
+		t.Fatal(err)
+	}
+	var own struct {
+		Items []struct {
+			Cells map[string]struct {
+				Live  struct{ RunID int64 }
+				Mixed any
+			}
+		}
+	}
+	body := e.do(req{method: "GET", path: "/api/projects/platform/deployments/current", bearer: e.token(devTan)}).want(http.StatusOK).Body
+	if err := json.Unmarshal(body.Bytes(), &own); err != nil {
+		t.Fatal(err)
+	}
+	if c := own.Items; len(c) != 1 || len(c[0].Cells) != 1 || c[0].Cells["production"].Live.RunID != r3.ID || c[0].Cells["production"].Mixed != nil {
+		t.Fatalf("dev.tan's answer %s", body)
+	}
 }

@@ -25,13 +25,16 @@ type Artifact struct {
 	Properties json.RawMessage
 	CreatedAt  time.Time
 	PrunedAt   *time.Time
+	Stage      string // the stage of the job that published it; "": none (plan R71)
 }
 
-const artifactCols = `id, run_id, dispatch_id, name, object_key, sha256, size, properties, created_at, pruned_at`
+const artifactCols = `id, run_id, dispatch_id, name, object_key, sha256, size, properties, created_at, pruned_at,
+	coalesce((SELECT s.name FROM dispatches d JOIN run_jobs j ON j.id = d.job_id JOIN run_stages s ON s.id = j.stage_id
+		WHERE d.id = artifacts.dispatch_id), '')`
 
 func scanArtifact(row pgx.Row) (Artifact, error) {
 	var a Artifact
-	err := row.Scan(&a.ID, &a.RunID, &a.DispatchID, &a.Name, &a.ObjectKey, &a.SHA256, &a.Size, &a.Properties, &a.CreatedAt, &a.PrunedAt)
+	err := row.Scan(&a.ID, &a.RunID, &a.DispatchID, &a.Name, &a.ObjectKey, &a.SHA256, &a.Size, &a.Properties, &a.CreatedAt, &a.PrunedAt, &a.Stage)
 	return a, err
 }
 

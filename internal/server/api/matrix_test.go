@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -31,6 +32,9 @@ var matrixCallers = []struct {
 	// Admin only in an unrelated project: refused on every global route, and on any route that
 	// forgets to check the project of the object it acts on.
 	{"m.otheradmin", []store.Assignment{{Role: "admin", Project: "other"}}},
+	// The M14b built-in roles (plan KTD5). m.own owns no fixture, so its Own grants hide each item.
+	{"m.user", []store.Assignment{{Role: "user"}}},
+	{"m.own", []store.Assignment{{Role: "own"}}},
 }
 
 // matrixRow is one route. want has one letter per caller: y for a 2xx answer, n for 403, h for
@@ -142,125 +146,128 @@ func static(path string, body any) func(*fixtures, store.User) (string, any) {
 }
 
 func matrixRows() []matrixRow {
-	return []matrixRow{
-		{"POST", "/api/auth/login", "yyyyyy", static("/api/auth/login", map[string]string{"username": "m.login", "password": password("m.login")})},
-		{"POST", "/api/auth/logout", "yyyyyy", static("/api/auth/logout", nil)},
-		{"GET", "/api/me", "yyyyyy", static("/api/me", nil)},
-		{"POST", "/api/me/password", "yyyyyy", func(f *fixtures, u store.User) (string, any) {
+	return slices.Concat([]matrixRow{
+		{"POST", "/api/auth/login", "yyyyyyyy", static("/api/auth/login", map[string]string{"username": "m.login", "password": password("m.login")})},
+		{"POST", "/api/auth/logout", "yyyyyyyy", static("/api/auth/logout", nil)},
+		{"GET", "/api/me", "yyyyyyyy", static("/api/me", nil)},
+		{"POST", "/api/me/password", "yyyyyyyy", func(f *fixtures, u store.User) (string, any) {
 			store.InTx(ctx, f.e.pool, func(tx pgx.Tx) error { return store.SetPassword(ctx, tx, u.ID, f.pwHash, false) })
 			return "/api/me/password", map[string]string{"currentPassword": "matrix-password-1", "newPassword": "matrix-password-2"}
 		}},
-		{"GET", "/api/me/tokens", "yyyyyy", static("/api/me/tokens", nil)},
-		{"POST", "/api/me/tokens", "yyyyyy", static("/api/me/tokens", map[string]string{"name": "matrix"})},
-		{"DELETE", "/api/me/tokens/{id}", "yyyyyy", func(f *fixtures, u store.User) (string, any) {
+		{"GET", "/api/me/tokens", "yyyyyyyy", static("/api/me/tokens", nil)},
+		{"POST", "/api/me/tokens", "yyyyyyyy", static("/api/me/tokens", map[string]string{"name": "matrix"})},
+		{"DELETE", "/api/me/tokens/{id}", "yyyyyyyy", func(f *fixtures, u store.User) (string, any) {
 			_, h := auth.NewToken()
 			t, _ := store.CreateToken(ctx, f.e.pool, u.ID, "matrix", h, 1)
 			return "/api/me/tokens/" + itoa(t.ID), nil
 		}},
-		{"GET", "/api/roles", "yyyyyy", static("/api/roles", nil)},
-		{"GET", "/api/projects", "yyyyyy", static("/api/projects", nil)},
-		{"POST", "/api/projects", "ynnnnn", func(f *fixtures, _ store.User) (string, any) {
+		{"GET", "/api/permissions", "yyyyyyyy", static("/api/permissions", nil)},
+		{"GET", "/api/roles", "yyyyyyyy", static("/api/roles", nil)},
+		{"GET", "/api/projects", "yyyyyyyy", static("/api/projects", nil)},
+		{"POST", "/api/projects", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/projects", map[string]string{"name": "p" + f.next()}
 		}},
-		{"GET", "/api/users", "yyyynn", static("/api/users", nil)},
-		{"POST", "/api/users", "ynnnnn", func(f *fixtures, _ store.User) (string, any) {
+		{"GET", "/api/users", "yyyynnyn", static("/api/users", nil)},
+		{"POST", "/api/users", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/users", map[string]string{"username": "made" + f.next()}
 		}},
-		{"GET", "/api/users/{id}", "yyyynn", func(f *fixtures, _ store.User) (string, any) {
+		{"GET", "/api/users/{id}", "yyyynnyn", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/users/" + itoa(f.target.ID), nil
 		}},
-		{"PATCH", "/api/users/{id}", "ynnnnn", func(f *fixtures, _ store.User) (string, any) {
+		{"PATCH", "/api/users/{id}", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/users/" + itoa(f.target.ID), map[string]string{"displayName": "T" + f.next()}
 		}},
-		{"POST", "/api/users/{id}/password-reset", "ynnnnn", func(f *fixtures, _ store.User) (string, any) {
+		{"POST", "/api/users/{id}/password-reset", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/users/" + itoa(f.target.ID) + "/password-reset", nil
 		}},
-		{"GET", "/api/users/{id}/tokens", "ynnnnn", func(f *fixtures, _ store.User) (string, any) {
+		{"GET", "/api/users/{id}/tokens", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/users/" + itoa(f.target.ID) + "/tokens", nil
 		}},
-		{"DELETE", "/api/users/{id}/tokens/{tokenId}", "ynnnnn", func(f *fixtures, _ store.User) (string, any) {
+		{"DELETE", "/api/users/{id}/tokens/{tokenId}", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
 			_, h := auth.NewToken()
 			t, _ := store.CreateToken(ctx, f.e.pool, f.target.ID, "matrix", h, 1)
 			return "/api/users/" + itoa(f.target.ID) + "/tokens/" + itoa(t.ID), nil
 		}},
-		{"GET", "/api/audit", "yyyynn", static("/api/audit", nil)},
-		{"GET", "/api/regtokens", "ynnnnn", static("/api/regtokens", nil)},
-		{"POST", "/api/regtokens", "ynnnnn", static("/api/regtokens", map[string]any{"name": "matrix",
-			"allowedPools": []string{"matrix"}, "expiresAt": time.Now().Add(time.Hour)})},
-		{"POST", "/api/regtokens/{id}/revoke", "ynnnnn", func(f *fixtures, _ store.User) (string, any) {
+		{"GET", "/api/audit", "yyyynnyn", static("/api/audit", nil)},
+		{"GET", "/api/regtokens", "ynnnnnnn", static("/api/regtokens", nil)},
+		{"POST", "/api/regtokens", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
+			f.agent() // creates pool matrix
+			return "/api/regtokens", map[string]any{"name": "matrix", "allowedPools": []string{"matrix"}, "expiresAt": time.Now().Add(time.Hour)}
+		}},
+		{"POST", "/api/regtokens/{id}/revoke", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
 			_, h := auth.NewRegToken()
 			t, _ := store.CreateRegToken(ctx, f.e.pool, store.RegToken{Name: "matrix", AllowedPools: []string{"matrix"},
 				AllowedEnvironments: []string{}, ExpiresAt: time.Now().Add(time.Hour)}, h)
 			return "/api/regtokens/" + itoa(t.ID) + "/revoke", nil
 		}},
-		{"GET", "/api/pools", "yyyynn", static("/api/pools", nil)},
-		{"POST", "/api/pools", "ynnnnn", func(f *fixtures, _ store.User) (string, any) {
+		{"GET", "/api/pools", "yyyynnyn", static("/api/pools", nil)},
+		{"POST", "/api/pools", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/pools", map[string]string{"name": "pool" + f.next()}
 		}},
-		{"GET", "/api/agents", "yyyynn", static("/api/agents", nil)},
-		{"GET", "/api/tasks", "yyyynn", func(f *fixtures, _ store.User) (string, any) {
+		{"GET", "/api/agents", "yyyynnyn", static("/api/agents", nil)},
+		{"GET", "/api/tasks", "yyyynnyy", func(f *fixtures, _ store.User) (string, any) {
 			f.e.s.opts.Tasks = catalog(f.e.t)
 			return "/api/tasks", nil
 		}},
-		{"PATCH", "/api/agents/{id}", "ynnnnn", func(f *fixtures, _ store.User) (string, any) {
+		{"PATCH", "/api/agents/{id}", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
 			id, _ := f.agent()
 			return "/api/agents/" + itoa(id), map[string]any{"enabled": false}
 		}},
-		{"DELETE", "/api/agents/{id}", "ynnnnn", func(f *fixtures, _ store.User) (string, any) {
+		{"DELETE", "/api/agents/{id}", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
 			id, _ := f.agent()
 			return "/api/agents/" + itoa(id), nil
 		}},
-		{"GET", "/api/environments", "yyyyny", static("/api/environments", nil)},
-		{"POST", "/api/environments", "ynnnnh", func(f *fixtures, _ store.User) (string, any) {
+		{"GET", "/api/environments", "yyyynyyn", static("/api/environments", nil)},
+		{"POST", "/api/environments", "ynnnnhnn", func(f *fixtures, _ store.User) (string, any) {
 			f.agent() // creates project matrix
 			return "/api/environments", map[string]string{"project": "matrix", "name": "e" + f.next()}
 		}},
-		{"GET", "/api/environments/{id}/checks", "yyyynh", func(f *fixtures, _ store.User) (string, any) {
+		{"GET", "/api/environments/{id}/checks", "yyyynhyn", func(f *fixtures, _ store.User) (string, any) {
 			_, env := f.agent()
 			return "/api/environments/" + itoa(env) + "/checks", nil
 		}},
-		{"POST", "/api/environments/{id}/checks", "ynnnnh", func(f *fixtures, _ store.User) (string, any) {
+		{"POST", "/api/environments/{id}/checks", "ynnnnhnn", func(f *fixtures, _ store.User) (string, any) {
 			_, env := f.agent()
 			return "/api/environments/" + itoa(env) + "/checks", []any{}
 		}},
-		{"GET", "/api/environments/{id}/resources", "yyyynh", func(f *fixtures, _ store.User) (string, any) {
+		{"GET", "/api/environments/{id}/resources", "yyyynhyn", func(f *fixtures, _ store.User) (string, any) {
 			_, env := f.agent()
 			return "/api/environments/" + itoa(env) + "/resources", nil
 		}},
-		{"PATCH", "/api/environments/{id}/resources/{resourceId}", "ynnnnh", func(f *fixtures, _ store.User) (string, any) {
+		{"PATCH", "/api/environments/{id}/resources/{resourceId}", "ynnnnhnn", func(f *fixtures, _ store.User) (string, any) {
 			return f.resource(), map[string]any{"tags": []string{"matrix"}}
 		}},
-		{"DELETE", "/api/environments/{id}/resources/{resourceId}", "ynnnnh", func(f *fixtures, _ store.User) (string, any) {
+		{"DELETE", "/api/environments/{id}/resources/{resourceId}", "ynnnnhnn", func(f *fixtures, _ store.User) (string, any) {
 			return f.resource(), nil
 		}},
-		{"GET", "/api/connections", "yyyyny", static("/api/connections", nil)},
-		{"POST", "/api/connections", "ynnnnh", func(f *fixtures, _ store.User) (string, any) {
+		{"GET", "/api/connections", "yyyynyyn", static("/api/connections", nil)},
+		{"POST", "/api/connections", "ynnnnhnn", func(f *fixtures, _ store.User) (string, any) {
 			f.agent() // creates project matrix
 			return "/api/connections", map[string]string{"project": "matrix", "name": "c" + f.next(), "kind": "generic-git", "url": "https://git.example"}
 		}},
-		{"PATCH", "/api/connections/{id}", "ynnnnh", func(f *fixtures, _ store.User) (string, any) {
+		{"PATCH", "/api/connections/{id}", "ynnnnhnn", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/connections/" + itoa(f.connection("c"+f.next()).ID), map[string]any{"pollIntervalSeconds": 60}
 		}},
-		{"DELETE", "/api/connections/{id}", "ynnnnh", func(f *fixtures, _ store.User) (string, any) {
+		{"DELETE", "/api/connections/{id}", "ynnnnhnn", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/connections/" + itoa(f.connection("c"+f.next()).ID), nil
 		}},
-		{"GET", "/api/variable-groups", "yyyyny", static("/api/variable-groups", nil)},
-		{"POST", "/api/variable-groups", "ynnnnh", func(f *fixtures, _ store.User) (string, any) {
+		{"GET", "/api/variable-groups", "yyyynyyn", static("/api/variable-groups", nil)},
+		{"POST", "/api/variable-groups", "ynnnnhnn", func(f *fixtures, _ store.User) (string, any) {
 			f.agent() // creates project matrix
 			return "/api/variable-groups", map[string]any{"project": "matrix", "name": "g" + f.next(), "variables": map[string]any{}}
 		}},
-		{"PATCH", "/api/variable-groups/{id}", "ynnnnh", func(f *fixtures, _ store.User) (string, any) {
+		{"PATCH", "/api/variable-groups/{id}", "ynnnnhnn", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/variable-groups/" + itoa(f.group()), map[string]any{"variables": map[string]any{}}
 		}},
-		{"DELETE", "/api/variable-groups/{id}", "ynnnnh", func(f *fixtures, _ store.User) (string, any) {
+		{"DELETE", "/api/variable-groups/{id}", "ynnnnhnn", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/variable-groups/" + itoa(f.group()), nil
 		}},
-		{"GET", "/api/secure-files", "yyyyny", static("/api/secure-files", nil)},
-		{"POST", "/api/secure-files", "ynnnnh", func(f *fixtures, _ store.User) (string, any) {
+		{"GET", "/api/secure-files", "yyyynyyn", static("/api/secure-files", nil)},
+		{"POST", "/api/secure-files", "ynnnnhnn", func(f *fixtures, _ store.User) (string, any) {
 			f.agent() // creates project matrix
 			return "/api/secure-files", newForm("matrix", "f"+f.next(), []byte("x"))
 		}},
-		{"DELETE", "/api/secure-files/{id}", "ynnnnh", func(f *fixtures, _ store.User) (string, any) {
+		{"DELETE", "/api/secure-files/{id}", "ynnnnhnn", func(f *fixtures, _ store.User) (string, any) {
 			f.agent()
 			sf, err := store.CreateSecureFile(ctx, f.e.pool, store.SecureFile{Project: "matrix", Name: "f" + f.next(), Content: []byte{1}}, f.target.ID)
 			if err != nil {
@@ -268,54 +275,54 @@ func matrixRows() []matrixRow {
 			}
 			return "/api/secure-files/" + itoa(sf.ID), nil
 		}},
-		{"GET", "/api/projects/{p}/pipelines", "yyyynn", func(f *fixtures, _ store.User) (string, any) {
+		{"GET", "/api/projects/{p}/pipelines", "yyyynnyy", func(f *fixtures, _ store.User) (string, any) {
 			f.app()
 			return "/api/projects/matrix/pipelines", nil
 		}},
-		{"POST", "/api/projects/{p}/pipelines", "ynynnn", func(f *fixtures, _ store.User) (string, any) {
+		{"POST", "/api/projects/{p}/pipelines", "ynynnnyh", func(f *fixtures, _ store.User) (string, any) {
 			f.app()
 			return "/api/projects/matrix/pipelines", map[string]string{"name": "p" + f.next(), "connection": "repos", "repo": "team/app",
 				"defaultBranch": "main", "yamlPath": "pipeline.yml"}
 		}},
-		{"POST", "/api/projects/{p}/pipelines/{id}/runs", "yyynnn", func(f *fixtures, _ store.User) (string, any) {
+		{"POST", "/api/projects/{p}/pipelines/{id}/runs", "yyynnnyh", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/projects/matrix/pipelines/" + itoa(f.app().ID) + "/runs", map[string]any{}
 		}},
-		{"GET", "/api/projects/{p}/pipelines/{id}/parameters", "yyynnn", func(f *fixtures, _ store.User) (string, any) {
+		{"GET", "/api/projects/{p}/pipelines/{id}/parameters", "yyynnnyh", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/projects/matrix/pipelines/" + itoa(f.app().ID) + "/parameters", nil
 		}},
-		{"GET", "/api/projects/{p}/deployments/current", "yyyynn", func(f *fixtures, _ store.User) (string, any) {
+		{"GET", "/api/projects/{p}/deployments/current", "yyyynnyy", func(f *fixtures, _ store.User) (string, any) {
 			f.agent() // creates project matrix
 			return "/api/projects/matrix/deployments/current", nil
 		}},
-		{"GET", "/api/runs", "yyyynh", func(f *fixtures, _ store.User) (string, any) {
+		{"GET", "/api/runs", "yyyynhyy", func(f *fixtures, _ store.User) (string, any) {
 			f.run(nil, false)
 			return "/api/runs?project=matrix", nil
 		}},
-		{"GET", "/api/runs/{id}", "yyyynh", func(f *fixtures, _ store.User) (string, any) {
+		{"GET", "/api/runs/{id}", "yyyynhyh", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/runs/" + itoa(f.run(nil, false)), nil
 		}},
-		{"GET", "/api/runs/{id}/timeline", "yyyynh", func(f *fixtures, _ store.User) (string, any) {
+		{"GET", "/api/runs/{id}/timeline", "yyyynhyh", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/runs/" + itoa(f.run(nil, false)) + "/timeline", nil
 		}},
-		{"POST", "/api/runs/{id}/cancel", "yyynnh", func(f *fixtures, _ store.User) (string, any) {
+		{"POST", "/api/runs/{id}/cancel", "yyynnhyh", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/runs/" + itoa(f.run(nil, true)) + "/cancel", nil
 		}},
-		{"POST", "/api/runs/{id}/redeploy", "yynnnh", func(f *fixtures, _ store.User) (string, any) {
+		{"POST", "/api/runs/{id}/redeploy", "yynnnhnn", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/runs/" + itoa(redeploySource(f.e.t, f.e.pool, f.app().ID)) + "/redeploy", nil
 		}},
-		{"POST", "/api/runs/{id}/authorize", "yyynnh", func(f *fixtures, _ store.User) (string, any) {
+		{"POST", "/api/runs/{id}/authorize", "yyynnhyn", func(f *fixtures, _ store.User) (string, any) {
 			id := f.run(forkPR, false)
 			if err := store.SetRunWaiting(ctx, f.e.pool, id, "fork"); err != nil {
 				f.e.t.Fatal(err)
 			}
 			return "/api/runs/" + itoa(id) + "/authorize", nil
 		}},
-		{"POST", "/api/runs/{id}/stages/{name}/start", "yyynnh", func(f *fixtures, _ store.User) (string, any) {
+		{"POST", "/api/runs/{id}/stages/{name}/start", "yyynnhyh", func(f *fixtures, _ store.User) (string, any) {
 			id := f.run(nil, true)
 			waitingStage(f.e.t, f.e.pool, id)
 			return "/api/runs/" + itoa(id) + "/stages/Deploy/start", nil
 		}},
-		{"GET", "/api/dispatches/{id}/logs", "yyyynh", func(f *fixtures, _ store.User) (string, any) {
+		{"GET", "/api/dispatches/{id}/logs", "yyyynhyh", func(f *fixtures, _ store.User) (string, any) {
 			run := f.run(nil, false)
 			id, err := store.CreateDispatch(ctx, f.e.pool, store.NewDispatch{PoolID: f.e.poolID("matrix"), RunID: &run})
 			if err != nil {
@@ -323,13 +330,45 @@ func matrixRows() []matrixRow {
 			}
 			return "/api/dispatches/" + itoa(id) + "/logs", nil
 		}},
-		{"GET", "/api/approvals", "yyyyny", static("/api/approvals", nil)},
-		{"POST", "/api/approvals/{id}/approve", "yynnnh", func(f *fixtures, _ store.User) (string, any) {
+		{"GET", "/api/approvals", "yyyynyyy", static("/api/approvals", nil)},
+		{"POST", "/api/approvals/{id}/approve", "yynnnhnh", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/approvals/" + itoa(f.approval()) + "/approve", map[string]string{}
 		}},
-		{"POST", "/api/approvals/{id}/reject", "yynnnh", func(f *fixtures, _ store.User) (string, any) {
+		{"POST", "/api/approvals/{id}/reject", "yynnnhnh", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/approvals/" + itoa(f.approval()) + "/reject", map[string]string{"comment": "no"}
 		}},
+	}, roleMatrixRows(), robotMatrixRows(), auditMatrixRows(), guideMatrixRows(), historyMatrixRows(), environmentMatrixRows())
+}
+
+// TestRoutePermissions covers plan R16: every route needs one catalogue permission, a signed-in
+// caller or nothing, and a Global-judged permission sits only on a Global route.
+func TestRoutePermissions(t *testing.T) {
+	for _, rt := range (&Server{}).table() {
+		e, ok := rbac.Lookup(rt.Perm)
+		switch {
+		case rt.Perm == rbac.Public || rt.Perm == rbac.Authenticated:
+		case !ok:
+			t.Errorf("%s %s needs %s, which is not in the catalogue", rt.Method, rt.Pattern, rt.Perm)
+		case e.Judged == rbac.Global && rt.Judged != rbac.Global:
+			t.Errorf("%s %s is judged in a project, but %s is Global-judged", rt.Method, rt.Pattern, rt.Perm)
+		}
+	}
+}
+
+// TestCatalogueRoutes covers plan R16 and U15: every catalogue permission guards at least one
+// route, except the three that guard only a screen (ADR 0022, Permission catalogue) and the two a
+// handler judges behind a wider route gate: approvals.decide in eligibility() behind approvals.view,
+// and roles.view, which adds grants and holders to the signed-in GET /api/roles.
+func TestCatalogueRoutes(t *testing.T) {
+	exempt := []rbac.Permission{rbac.DashboardView, rbac.ProjectsView, rbac.TasksImport, rbac.ApprovalsDecide, rbac.RolesView}
+	guarded := map[rbac.Permission]bool{}
+	for _, rt := range (&Server{}).table() {
+		guarded[rt.Perm] = true
+	}
+	for _, e := range rbac.Catalogue {
+		if !guarded[e.ID] && !slices.Contains(exempt, e.ID) {
+			t.Errorf("%s guards no route", e.ID)
+		}
 	}
 }
 
@@ -337,8 +376,8 @@ func matrixRows() []matrixRow {
 func testProjectRoutes() []route {
 	ok := func(c *call) error { c.w.WriteHeader(http.StatusNoContent); return nil }
 	return []route{
-		{Route: rbac.Route{Method: "GET", Pattern: "/api/projects/{p}/test-approve", Perm: rbac.ReleasesApprove, Scope: rbac.Project}, h: ok},
-		{Route: rbac.Route{Method: "GET", Pattern: "/api/projects/{p}/test-pipelines", Perm: rbac.PipelinesManage, Scope: rbac.Project}, h: ok},
+		{Route: rbac.Route{Method: "GET", Pattern: "/api/projects/{p}/test-approve", Perm: rbac.ApprovalsDecide, Judged: rbac.Project}, h: ok},
+		{Route: rbac.Route{Method: "GET", Pattern: "/api/projects/{p}/test-pipelines", Perm: rbac.PipelinesCreate, Judged: rbac.Project}, h: ok},
 	}
 }
 

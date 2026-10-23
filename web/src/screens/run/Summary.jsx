@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Summary: a run's errors, pinned resources, parameters, artifacts and git status (docs/web-ui.md
-// section 6). Props: run (GET /api/runs/{id}), timeline, onOpen(issue): opens an error's log.
-import { bytes, errorIssues } from '../../lib/run.js';
+// Summary: a run's errors, repositories (R73), pinned pipeline resources, parameters, artifacts
+// and git status (docs/web-ui.md section 6). Props: run (GET /api/runs/{id}), timeline, onOpen(issue): opens an error's log.
+import { bytes, errorIssues, shortBranch } from '../../lib/run.js';
 import { Table } from '../../ui/Table.jsx';
 
 const value = (v) => (typeof v === 'string' ? v : JSON.stringify(v));
@@ -12,6 +12,9 @@ export function Summary({ run, timeline, onOpen }) {
   const compile = (run.diagnostics ?? []).filter((d) => d.severity === 'error');
   const issues = errorIssues(timeline);
   const resources = Object.entries(run.resources ?? {});
+  // R73: each repository resource, self (the run's own) among them, with its ref and commit.
+  const repos = resources.filter(([, r]) => r.sha);
+  const pipes = resources.filter(([, r]) => !r.sha);
   const params = Object.entries(run.parameters ?? {});
   return (
     <div className="summary">
@@ -42,22 +45,31 @@ export function Summary({ run, timeline, onOpen }) {
           </ul>
         </div>
       )}
-      {resources.length > 0 && (
+      <div className="summary-block">
+        <h3>Repositories</h3>
+        <dl className="facts">
+          {repos.map(([alias, r]) => (
+            <div key={alias}>
+              <dt>{alias}</dt>
+              <dd className="wrap">
+                {r.ref ? `${shortBranch(r.ref)} ` : ''}
+                <span className="mono" title={r.sha}>
+                  {r.sha.slice(0, 7)}
+                </span>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+      {pipes.length > 0 && (
         <div className="summary-block">
-          <h3>Resources</h3>
+          <h3>Pipeline resources</h3>
           <dl className="facts">
-            {resources.map(([alias, r]) => (
+            {pipes.map(([alias, r]) => (
               <div key={alias}>
                 <dt>{alias}</dt>
                 <dd className="wrap">
-                  {r.sha ? (
-                    <>
-                      {r.ref && `${r.ref} `}
-                      <span className="mono" title={r.sha}>
-                        {r.sha.slice(0, 7)}
-                      </span>
-                    </>
-                  ) : r.run ? (
+                  {r.run ? (
                     <>
                       Pipeline {r.pipeline}, <a href={`/runs/${r.run}`}>run {r.run}</a>
                     </>

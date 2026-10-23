@@ -1,0 +1,301 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package api
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"regexp"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/batikair/pipelines/internal/server/rbac"
+	"github.com/batikair/pipelines/internal/server/store"
+	"github.com/jackc/pgx/v5"
+)
+
+// roleRule is the immutable role id: lower-case letters, digits and '_', like the built-in ids.
+var roleRule = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+
+// roleRoutes declares the role routes (plan R23, R26-R28, R31); table appends them (plan KTD3).
+// Disable and enable have their own routes, so one route has one permission (ADR 0022).
+func (s *Server) roleRoutes() []route {
+	r := func(method, pattern string, perm rbac.Permission, h func(*call) error) route {
+		return route{Route: rbac.Route{Method: method, Pattern: pattern, Perm: perm}, h: h}
+	}
+	return []route{
+		r("POST", "/api/roles", rbac.RolesCreate, s.createRole),
+		r("PATCH", "/api/roles/{id}", rbac.RolesEdit, s.updateRole),
+		r("DELETE", "/api/roles/{id}", rbac.RolesDelete, s.deleteRole),
+		r("POST", "/api/users/{id}/disable", rbac.UsersDisable, s.setDisabled(true)),
+		r("POST", "/api/users/{id}/enable", rbac.UsersDisable, s.setDisabled(false)),
+	}
+}
+
+type holderJSON struct {
+	UserID   int64   `json:"userId"`
+	Username string  `json:"username"`
+	Project  *string `json:"project"`
+}
+
+type roleDefJSON struct {
+	ID          string                         `json:"id"`
+	Name        string                         `json:"name"`
+	Description string                         `json:"description"`
+	Grants      map[rbac.Permission]rbac.Scope `json:"grants,omitzero"`
+	Holders     []holderJSON                   `json:"holders,omitzero"`
+}
+
+// roles lists every role to any signed-in caller, with its grants and holders only for a caller
+// holding roles.view (ADR 0022, Permission catalogue).
+func (s *Server) roles(c *call) error {
+	full := c.p.Can(rbac.RolesView, "")
+	var holders map[string][]store.Holder
+	if full {
+		var err error
+		if holders, err = store.Holders(c.ctx(), s.pool); err != nil {
+			return err
+		}
+	}
+	items := []roleDefJSON{}
+	for _, r := range s.rbac.Matrix().Roles() {
+		out := roleDefJSON{ID: r.ID, Name: r.Name, Description: r.Description}
+		if full {
+			out.Grants, out.Holders = r.Grants, []holderJSON{}
+			for _, h := range holders[r.ID] {
+				hj := holderJSON{UserID: h.UserID, Username: h.Username}
+				if h.Project != "" {
+					hj.Project = &h.Project
+				}
+				out.Holders = append(out.Holders, hj)
+			}
+		}
+		items = append(items, out)
+	}
+	writeJSON(c.w, http.StatusOK, list{Items: items})
+	return nil
+}
+
+// roleBody is the body of a role create or update; an update leaves absent fields as they are.
+type roleBody struct {
+	ID          *string
+	Name        *string
+	Description *string
+	Grants      *map[rbac.Permission]string
+}
+
+// apply checks b's fields and sets them on r.
+func (b roleBody) apply(r *store.Role) error {
+	if b.Name != nil {
+		if strings.TrimSpace(*b.Name) == "" || utf8.RuneCountInString(*b.Name) > 100 {
+			return badRequest("name must be 1 to 100 characters")
+		}
+		r.Name = *b.Name
+	}
+	if b.Description != nil {
+		if utf8.RuneCountInString(*b.Description) > 500 {
+			return badRequest("description must be at most 500 characters")
+		}
+		r.Description = *b.Description
+	}
+	if b.Grants != nil {
+		r.Grants = map[string]string{}
+		for p, scope := range *b.Grants {
+			e, ok := rbac.Lookup(p)
+			switch {
+			case !ok:
+				return badRequest("unknown permission %q", p)
+			case scope != "all" && scope != "own":
+				return badRequest("the scope of %s must be all or own", p)
+			case scope == "own" && !e.Ownable:
+				return badRequest("%s cannot be granted at own; grant it at all", p)
+			}
+			r.Grants[string(p)] = scope
+		}
+	}
+	return nil
+}
+
+// scopes returns stored grants as the checker reads them.
+func scopes(grants map[string]string) map[rbac.Permission]rbac.Scope {
+	out := map[rbac.Permission]rbac.Scope{}
+	for p, s := range grants {
+		out[rbac.Permission(p)] = rbac.ParseScope(s)
+	}
+	return out
+}
+
+func toRoleDef(r store.Role) roleDefJSON {
+	return roleDefJSON{ID: r.ID, Name: r.Name, Description: r.Description, Grants: scopes(r.Grants)}
+}
+
+// refusal is a refused request whose code also names the rule in the access.denied row.
+func refusal(status int, code, format string, args ...any) *apiError {
+	return &apiError{status: status, code: code, msg: fmt.Sprintf(format, args...), reason: code}
+}
+
+var errLocked = refusal(http.StatusConflict, "locked", "the admin role holds every permission and cannot be edited or deleted")
+
+// covers returns the permissions of grants that the caller does not hold in project at the same
+// or wider scope (plan R27, ADR 0022 Guards). Admin holds everything at All, so it covers all.
+func (c *call) covers(grants map[rbac.Permission]rbac.Scope, project string) []string {
+	var missing []string
+	for p, s := range grants {
+		if c.p.Scope(p, project) < s {
+			missing = append(missing, string(p))
+		}
+	}
+	return missing
+}
+
+// coversRoles refuses with 403 escalation unless the caller covers, in each assignment's
+// project, every grant of its role.
+func (s *Server) coversRoles(c *call, as []store.Assignment) error {
+	var missing []string
+	m := s.rbac.Matrix()
+	for _, a := range as {
+		missing = append(missing, c.covers(m.Grants(a.Role), a.Project)...)
+	}
+	return escalation(missing)
+}
+
+// escalation refuses a change that would give away permissions the caller does not hold.
+func escalation(missing []string) error {
+	if len(missing) == 0 {
+		return nil
+	}
+	slices.Sort(missing)
+	missing = slices.Compact(missing)
+	e := refusal(http.StatusForbidden, "escalation", "you do not hold %s", strings.Join(missing, ", "))
+	e.perm = strings.Join(missing, ",")
+	return e
+}
+
+// createRole creates a role from scratch or as a clone, whose grants the client copied (R23).
+func (s *Server) createRole(c *call) error {
+	var b roleBody
+	if err := decode(c, &b); err != nil {
+		return err
+	}
+	if b.ID == nil || !roleRule.MatchString(*b.ID) {
+		return badRequest("id must be 1 to 64 characters from a-z, 0-9 and '_', starting with a letter")
+	}
+	if b.Name == nil {
+		return badRequest("name must be 1 to 100 characters")
+	}
+	r := store.Role{ID: *b.ID, Grants: map[string]string{}}
+	if err := b.apply(&r); err != nil {
+		return err
+	}
+	if err := escalation(c.covers(scopes(r.Grants), "")); err != nil {
+		return err
+	}
+	err := s.tx(c, func(tx pgx.Tx) error {
+		err := store.CreateRole(c.ctx(), tx, r)
+		if errors.Is(err, store.ErrConflict) {
+			return conflictErr("role %q exists", r.ID)
+		}
+		if err != nil {
+			return err
+		}
+		return c.audit(tx, "role.create", "role", r.ID, map[string]any{"name": r.Name, "description": r.Description, "grants": r.Grants})
+	})
+	if err != nil {
+		return err
+	}
+	writeJSON(c.w, http.StatusCreated, toRoleDef(r))
+	return nil
+}
+
+// updateRole changes a role's name, description or grants; its id never changes. The caller must
+// cover the grants the role holds now as well as the new ones, so no one edits a role above them.
+func (s *Server) updateRole(c *call) error {
+	var b roleBody
+	if err := decode(c, &b); err != nil {
+		return err
+	}
+	if b.ID != nil {
+		return badRequest("a role's id cannot change")
+	}
+	id := c.r.PathValue("id")
+	if id == rbac.AdminRole {
+		return errLocked
+	}
+	var r store.Role
+	err := s.tx(c, func(tx pgx.Tx) error {
+		old, err := store.LockRole(c.ctx(), tx, id)
+		if err != nil {
+			return err
+		}
+		r = old
+		if err := b.apply(&r); err != nil {
+			return err
+		}
+		if err := escalation(append(c.covers(scopes(old.Grants), ""), c.covers(scopes(r.Grants), "")...)); err != nil {
+			return err
+		}
+		if err := store.UpdateRole(c.ctx(), tx, r); err != nil {
+			return err
+		}
+		return c.audit(tx, "role.update", "role", id, map[string]any{"name": r.Name, "description": r.Description,
+			"old": old.Grants, "new": r.Grants})
+	})
+	if errors.Is(err, store.ErrNotFound) {
+		return notFound("role")
+	}
+	if err != nil {
+		return err
+	}
+	writeJSON(c.w, http.StatusOK, toRoleDef(r))
+	return nil
+}
+
+// deleteRole deletes a role that no user holds and no approval check names (R26).
+func (s *Server) deleteRole(c *call) error {
+	id := c.r.PathValue("id")
+	if id == rbac.AdminRole {
+		return errLocked
+	}
+	err := s.tx(c, func(tx pgx.Tx) error {
+		old, err := store.LockRole(c.ctx(), tx, id)
+		if err != nil {
+			return err
+		}
+		holders, err := store.Holders(c.ctx(), tx)
+		if err != nil {
+			return err
+		}
+		envs, err := store.ApprovalChecksNaming(c.ctx(), tx, id)
+		if err != nil {
+			return err
+		}
+		var uses []string
+		for _, h := range holders[id] {
+			where := "globally"
+			if h.Project != "" {
+				where = "in " + h.Project
+			}
+			uses = append(uses, "held by "+h.Username+" "+where)
+		}
+		for _, e := range envs {
+			uses = append(uses, "named by the approval check of "+e)
+		}
+		if len(uses) > 0 {
+			return refusal(http.StatusConflict, "in_use", "role %s is in use: %s", id, strings.Join(uses, "; "))
+		}
+		if err := store.DeleteRole(c.ctx(), tx, id); err != nil {
+			return err
+		}
+		return c.audit(tx, "role.delete", "role", id, map[string]any{"name": old.Name, "description": old.Description, "grants": old.Grants})
+	})
+	if errors.Is(err, store.ErrNotFound) {
+		return notFound("role")
+	}
+	if err != nil {
+		return err
+	}
+	c.w.WriteHeader(http.StatusNoContent)
+	return nil
+}

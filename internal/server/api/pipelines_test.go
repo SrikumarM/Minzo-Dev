@@ -5,6 +5,8 @@ package api
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"reflect"
 	"strings"
@@ -124,8 +126,9 @@ func TestCreatePipeline(t *testing.T) {
 	b := body("reg", "team/app", "main")
 	b["connection"] = "registry"
 	e.call("POST", "/api/projects/platform/pipelines", b).want(http.StatusUnprocessableEntity)
+	// R20: a connection outside the caller's connections.view scope is not found, as one that does not exist.
 	b["connection"] = "nope"
-	e.call("POST", "/api/projects/platform/pipelines", b).want(http.StatusUnprocessableEntity)
+	e.call("POST", "/api/projects/platform/pipelines", b).want(http.StatusNotFound)
 	broken := e.call("POST", "/api/projects/platform/pipelines", body("broken", "team/broken", "main")).want(http.StatusCreated).json()
 	brokenID := int64(broken["id"].(float64))
 	if err := store.SetRulesError(ctx, e.pool, brokenID, "", "pipeline.yml:1:8: did not find expected node content"); err != nil {
@@ -135,6 +138,25 @@ func TestCreatePipeline(t *testing.T) {
 	items := list["items"].([]any)
 	if len(items) != 2 || items[1].(map[string]any)["rulesError"] != "pipeline.yml:1:8: did not find expected node content" {
 		t.Fatalf("list %v", list)
+	}
+	// A caller who holds connections.view only at Own may use only the connections they created.
+	if _, err := e.pool.Exec(ctx, `INSERT INTO roles (id, name) VALUES ('builder', 'Builder');
+		INSERT INTO role_grants VALUES ('builder', 'pipelines.view', 'all'), ('builder', 'pipelines.create', 'all'),
+			('builder', 'connections.view', 'own');
+		UPDATE rbac_state SET version = version + 1`); err != nil {
+		t.Fatal(err)
+	}
+	builder := e.user("builder", store.Assignment{Role: "builder", Project: "platform"})
+	byBuilder := func(b map[string]any) resp {
+		return e.do(req{method: "POST", path: "/api/projects/platform/pipelines", body: b, bearer: e.token(builder)})
+	}
+	byBuilder(body("mine", "team/app", "main")).want(http.StatusNotFound)
+	if _, err := e.pool.Exec(ctx, "UPDATE connections SET created_by_user_id = $1 WHERE name = 'repos'", builder.ID); err != nil {
+		t.Fatal(err)
+	}
+	mine := byBuilder(body("mine", "team/app", "main")).want(http.StatusCreated).json()
+	if n := e.count("SELECT count(*) FROM pipelines WHERE id = $1 AND created_by_user_id = $2", int64(mine["id"].(float64)), builder.ID); n != 1 {
+		t.Fatal("the pipeline's creator is not its caller")
 	}
 	e.call("POST", "/api/projects/platform/pipelines", body("App", "team/app", "main")).want(http.StatusConflict)
 }
@@ -369,5 +391,203 @@ steps:
 	}
 	if got := e.call("GET", params, nil).want(http.StatusBadGateway); got.code() != "bad_gateway" {
 		t.Fatalf("code %q", got.code())
+	}
+}
+
+// TestPipelineFolders covers plan R63, R64 and AE16: a pipeline is created in a folder, which the
+// list returns; a folder of more than 8 segments, with a segment that breaks the project-name rule,
+// or of more than 255 characters is 400; a move needs pipelines.move and is audited as
+// pipeline.update with the old and new folder.
+func TestPipelineFolders(t *testing.T) {
+	e := newGitEnv(t, "")
+	e.host.Repo(t, "team/app").Commit("main", "init", map[string]string{"pipeline.yml": minimalPipeline})
+	e.connection("repos", "generic-git", nil)
+	create := func(name, folder string) resp {
+		t.Helper()
+		return e.call("POST", "/api/projects/platform/pipelines", map[string]any{"name": name, "connection": "repos", "repo": "team/app",
+			"defaultBranch": "main", "yamlPath": "pipeline.yml", "folder": folder})
+	}
+	site := create("site", "web/frontend").want(http.StatusCreated).json()
+	create("api", "web").want(http.StatusCreated)
+	create("tools", "").want(http.StatusCreated)
+	create("deep", "a/b/c/d/e/f/g/h").want(http.StatusCreated)
+	seg := strings.Repeat("x", 64)
+	for _, f := range []string{"a/b/c/d/e/f/g/h/i", "web/Frontend", "web/", "/web", seg + "/" + seg + "/" + seg + "/" + seg} {
+		create("bad", f).want(http.StatusBadRequest)
+	}
+	folders := map[any]any{}
+	for _, it := range e.call("GET", "/api/projects/platform/pipelines", nil).want(http.StatusOK).json()["items"].([]any) {
+		folders[it.(map[string]any)["name"]] = it.(map[string]any)["folder"]
+	}
+	if want := map[any]any{"site": "web/frontend", "api": "web", "tools": "", "deep": "a/b/c/d/e/f/g/h"}; !reflect.DeepEqual(folders, want) {
+		t.Fatalf("folders %v, want %v", folders, want)
+	}
+
+	id := itoa(int64(site["id"].(float64)))
+	move := "/api/projects/platform/pipelines/" + id
+	if got := e.call("PATCH", move, map[string]any{"folder": "web/legacy"}).want(http.StatusOK).json(); got["folder"] != "web/legacy" {
+		t.Fatalf("moved %v", got)
+	}
+	if a := e.audits("pipeline.update"); len(a) != 1 || a[0].TargetID != id || a[0].Data["old"] != "web/frontend" || a[0].Data["new"] != "web/legacy" {
+		t.Fatalf("audit %+v", a)
+	}
+	e.call("PATCH", move, map[string]any{"folder": "Web"}).want(http.StatusBadRequest)
+	viewer := e.token(e.user("viewer", store.Assignment{Role: "viewer", Project: "platform"}))
+	e.do(req{method: "PATCH", path: move, body: map[string]any{"folder": ""}, bearer: viewer}).want(http.StatusForbidden)
+}
+
+// TestPipelineHistory covers plan R67-R70, F5 and AE18: Stages gives each stage the newest of the
+// pipeline's latest 50 runs that ran it, and a stage none of them ran as not run; Branches the
+// newest run of each branch, newest first; Analytics the Succeeded and SucceededWithIssues counts
+// and the average duration over the latest 50 completed runs; the runs list each run's stages in
+// position order with its commit subject. A caller who sees only their own runs gets only those.
+func TestPipelineHistory(t *testing.T) {
+	e, queue, _ := queueEnv(t)
+	base := strings.TrimSuffix(queue, "/runs")
+	app, err := store.PipelineByName(ctx, e.pool, "platform", "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := e.pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var rs []store.Run // rs[i] is run i+1
+	add := func(branch, result string, seconds int, stages ...string) {
+		t.Helper()
+		n := itoa(int64(len(rs) + 1))
+		var r store.Run
+		if err := store.InTx(ctx, e.pool, func(tx pgx.Tx) (err error) {
+			r, err = store.CreateRun(ctx, tx, store.NewRun{PipelineID: app.ID, BuildNumber: n, Name: n + " Fix the build",
+				Reason: "IndividualCI", SourceBranch: branch, SourceSHA: strings.Repeat("a", 40), Result: result})
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.CreateStages(ctx, e.pool, r.ID, stages); err != nil {
+			t.Fatal(err)
+		}
+		if result != "" {
+			exec("UPDATE runs SET started_at = finished_at - $2 * interval '1 second' WHERE id = $1", r.ID, seconds)
+			exec(`UPDATE run_stages s SET status = 'completed', result = $2, started_at = r.started_at, finished_at = r.finished_at
+				FROM runs r WHERE r.id = s.run_id AND s.run_id = $1`, r.ID, result)
+		}
+		rs = append(rs, r)
+	}
+	main, login := "refs/heads/main", "refs/heads/feature/login"
+	add(main, "Failed", 600, "Build", "Smoke") // AE18: Smoke last ran 80 runs ago
+	for i := 2; i <= 80; i++ {
+		branch, result, seconds := main, "Failed", 600
+		if i == 78 {
+			branch = login
+		}
+		if i > 30 { // the latest 50 completed runs: 40 Succeeded, 10 SucceededWithIssues, 60 s each
+			result, seconds = "Succeeded", 60
+			if i%5 == 0 {
+				result = "SucceededWithIssues"
+			}
+		}
+		add(branch, result, seconds, "Build")
+	}
+	add(main, "", 0, "Build", "Approve") // queued: its stages have not run
+
+	type page struct{ Items []map[string]any }
+	get := func(bearer, path string) page {
+		t.Helper()
+		var p page
+		if err := json.Unmarshal(e.do(req{method: "GET", path: path, bearer: bearer}).want(http.StatusOK).Body.Bytes(), &p); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	runID := func(v any) any {
+		if r, ok := v.(map[string]any); ok {
+			return r["id"]
+		}
+		return nil
+	}
+	stages := func(bearer string) []string {
+		t.Helper()
+		var out []string
+		for _, it := range get(bearer, base+"/stages").Items {
+			out = append(out, fmt.Sprintf("%v %v %v %v", it["name"], runID(it["run"]), it["result"], it["startedAt"] != nil))
+		}
+		return out
+	}
+	branches := func(bearer string) []string {
+		t.Helper()
+		var out []string
+		for _, it := range get(bearer, base+"/branches").Items {
+			out = append(out, fmt.Sprintf("%v %v", it["sourceBranch"], it["id"]))
+		}
+		return out
+	}
+	analytics := func(bearer string) map[string]any {
+		t.Helper()
+		return e.do(req{method: "GET", path: base + "/analytics", bearer: bearer}).want(http.StatusOK).json()
+	}
+	id := func(n int) float64 { return float64(rs[n-1].ID) }
+
+	if got, want := stages(e.admin), []string{fmt.Sprintf("Build %v SucceededWithIssues true", id(80)), "Approve <nil> <nil> false",
+		"Smoke <nil> <nil> false"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("stages %q, want %q", got, want)
+	}
+	if got, want := branches(e.admin), []string{fmt.Sprint(main, " ", id(81)), fmt.Sprint(login, " ", id(78))}; !reflect.DeepEqual(got, want) {
+		t.Errorf("branches %q, want %q", got, want)
+	}
+	if got, want := analytics(e.admin), map[string]any{"completed": float64(50), "succeeded": float64(40), "succeededWithIssues": float64(10),
+		"averageDurationSeconds": float64(60), "durationRuns": float64(50)}; !reflect.DeepEqual(got, want) {
+		t.Errorf("analytics %v, want %v", got, want)
+	}
+
+	runs := get(e.admin, "/api/runs?project=platform&pipelineId="+itoa(app.ID)+"&limit=2").Items
+	strip := func(r map[string]any) string {
+		var out []string
+		ss, _ := r["stages"].([]any)
+		for _, s := range ss {
+			m := s.(map[string]any)
+			out = append(out, fmt.Sprintf("%v %v %v", m["name"], m["status"], m["result"]))
+		}
+		return strings.Join(out, ", ")
+	}
+	if len(runs) != 2 || strip(runs[0]) != "Build pending <nil>, Approve pending <nil>" || strip(runs[1]) != "Build completed SucceededWithIssues" ||
+		runs[0]["sourceMessage"] != "Fix the build" {
+		t.Errorf("runs %v", runs)
+	}
+
+	// A caller who sees every pipeline but only their own runs, of which run 78 is the one.
+	exec(`INSERT INTO roles (id, name) VALUES ('watcher', 'Watcher');
+		INSERT INTO role_grants VALUES ('watcher', 'pipelines.view', 'all'), ('watcher', 'runs.view', 'own');
+		UPDATE rbac_state SET version = version + 1`)
+	watcher := e.user("watcher", store.Assignment{Role: "watcher", Project: "platform"})
+	exec("UPDATE runs SET requested_by_user_id = $2 WHERE id = $1", rs[77].ID, watcher.ID)
+	tok := e.token(watcher)
+	if got, want := stages(tok), []string{fmt.Sprintf("Build %v Succeeded true", id(78))}; !reflect.DeepEqual(got, want) {
+		t.Errorf("watcher's stages %q, want %q", got, want)
+	}
+	if got, want := branches(tok), []string{fmt.Sprint(login, " ", id(78))}; !reflect.DeepEqual(got, want) {
+		t.Errorf("watcher's branches %q, want %q", got, want)
+	}
+	if got := analytics(tok); got["completed"] != float64(1) || got["succeeded"] != float64(1) {
+		t.Errorf("watcher's analytics %v", got)
+	}
+}
+
+// historyMatrixRows are the matrix rows of historyRoutes; matrixRows appends them (plan KTD3).
+func historyMatrixRows() []matrixRow {
+	read := func(suffix string) func(*fixtures, store.User) (string, any) {
+		return func(f *fixtures, _ store.User) (string, any) {
+			return "/api/projects/matrix/pipelines/" + itoa(f.app().ID) + suffix, nil
+		}
+	}
+	return []matrixRow{
+		{"PATCH", "/api/projects/{p}/pipelines/{id}", "ynynnnyh", func(f *fixtures, _ store.User) (string, any) {
+			return "/api/projects/matrix/pipelines/" + itoa(f.app().ID), map[string]string{"folder": "f" + f.next()}
+		}},
+		{"GET", "/api/projects/{p}/pipelines/{id}/stages", "yyyynnyh", read("/stages")},
+		{"GET", "/api/projects/{p}/pipelines/{id}/branches", "yyyynnyh", read("/branches")},
+		{"GET", "/api/projects/{p}/pipelines/{id}/analytics", "yyyynnyh", read("/analytics")},
 	}
 }

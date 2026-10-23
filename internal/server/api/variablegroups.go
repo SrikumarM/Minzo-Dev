@@ -69,18 +69,13 @@ func (s *Server) sealGroup(g *store.VariableGroup, vars map[string]store.GroupVa
 	return data, nil
 }
 
-// variableGroups lists every variable group to a caller with a global role, and otherwise the
-// groups of the projects where the caller holds a role.
+// variableGroups lists the variable groups the caller can see (plan R18).
 func (s *Server) variableGroups(c *call) error {
 	limit, after, err := page(c)
 	if err != nil {
 		return err
 	}
-	var only []string
-	if !c.p.HasGlobalRole() {
-		only = c.p.Projects()
-	}
-	gs, err := store.ListVariableGroups(c.ctx(), s.pool, only, after, limit)
+	gs, err := store.ListVariableGroups(c.ctx(), s.pool, c.p.Visibility(rbac.VariableGroupsView), after, limit)
 	if err != nil {
 		return err
 	}
@@ -103,10 +98,11 @@ func (s *Server) createVariableGroup(c *call) error {
 	if n := utf8.RuneCountInString(b.Name); n < 1 || n > 100 {
 		return badRequest("name must be 1 to 100 characters")
 	}
-	if err := inProject(c, rbac.SecretsManage, b.Project, "project"); err != nil {
+	// The caller will own what they create (plan R18).
+	if err := access(c, rbac.VariableGroupsCreate, b.Project, true, "project"); err != nil {
 		return err
 	}
-	g := store.VariableGroup{Project: b.Project, Name: b.Name}
+	g := store.VariableGroup{Project: b.Project, Name: b.Name, CreatedBy: &c.p.User.ID}
 	data, err := s.sealGroup(&g, b.Variables, nil)
 	if err != nil {
 		return err
@@ -144,7 +140,7 @@ func (s *Server) pathGroup(c *call, perm rbac.Permission) (store.VariableGroup, 
 	if err != nil {
 		return g, err
 	}
-	return g, inProject(c, perm, g.Project, "variable group")
+	return g, access(c, perm, g.Project, store.Owns(g.CreatedBy, c.p.User.ID), "variable group")
 }
 
 // updateVariableGroup replaces a group's variables (R5); its name and project never change.
@@ -155,7 +151,7 @@ func (s *Server) updateVariableGroup(c *call) error {
 	if err := decode(c, &b); err != nil {
 		return err
 	}
-	g, err := s.pathGroup(c, rbac.SecretsManage)
+	g, err := s.pathGroup(c, rbac.VariableGroupsEdit)
 	if err != nil {
 		return err
 	}
@@ -189,7 +185,7 @@ func (s *Server) updateVariableGroup(c *call) error {
 
 // deleteVariableGroup deletes a group, even one that pipelines name (R7).
 func (s *Server) deleteVariableGroup(c *call) error {
-	g, err := s.pathGroup(c, rbac.SecretsManage)
+	g, err := s.pathGroup(c, rbac.VariableGroupsDelete)
 	if err != nil {
 		return err
 	}

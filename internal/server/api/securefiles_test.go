@@ -88,3 +88,19 @@ func TestSecureFiles(t *testing.T) {
 		}
 	}
 }
+
+// TestSecureFilesOwnScope covers plan R18 and R20 for secure files: at securefiles.view Own a file
+// someone else uploaded is absent from the list and not found.
+func TestSecureFilesOwnScope(t *testing.T) {
+	e := newGitEnv(t, "")
+	store.CreateProject(ctx, e.pool, "platform")
+	e.scopedRole("filesown", "securefiles.view own", "securefiles.upload own", "securefiles.delete own")
+	tok := e.token(e.user("ops.ng", global("filesown")))
+	theirs := e.call("POST", "/api/secure-files", newForm("platform", "theirs.pfx", []byte{1})).want(http.StatusCreated).json()
+	e.do(req{method: "POST", path: "/api/secure-files", body: newForm("platform", "mine.pfx", []byte{2}), bearer: tok}).want(http.StatusCreated)
+	items := e.do(req{method: "GET", path: "/api/secure-files", bearer: tok}).want(http.StatusOK).json()["items"].([]any)
+	if len(items) != 1 || items[0].(map[string]any)["name"] != "mine.pfx" {
+		t.Fatalf("ops.ng lists %v", items)
+	}
+	e.do(req{method: "DELETE", path: "/api/secure-files/" + itoa(int64(theirs["id"].(float64))), bearer: tok}).want(http.StatusNotFound)
+}

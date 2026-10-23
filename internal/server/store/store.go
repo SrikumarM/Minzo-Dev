@@ -25,6 +25,8 @@ const (
 	lockMigrate = 2
 	// LockBootstrap is held by bootstrap-admin for its transaction.
 	LockBootstrap = 3
+	// LockAuditChain is held by each audit sealer pass for its transaction (ADR 0022).
+	LockAuditChain = 4
 )
 
 // XactLock takes advisory lock key until tx ends.

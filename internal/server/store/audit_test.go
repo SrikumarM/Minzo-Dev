@@ -4,6 +4,7 @@ package store_test
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -54,11 +55,59 @@ func TestAuditRedacts(t *testing.T) {
 	}
 }
 
+// TestAuditLogGuard covers U1 (R40, R44): the database refuses every change to an audit row except
+// the sealer's one write of all three chain fields on an unsealed row.
+func TestAuditLogGuard(t *testing.T) {
+	pool := storetest.New(t)
+	for range 2 {
+		if err := store.Audit(ctx, pool, store.Event{Action: "user.create", TargetType: "user", TargetID: "1"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var first, second int64
+	if err := pool.QueryRow(ctx, "SELECT min(id), max(id) FROM audit_log").Scan(&first, &second); err != nil {
+		t.Fatal(err)
+	}
+	const refused, unchained = "audit log rows cannot be changed", "audit_log_chain_check"
+	seal := "UPDATE audit_log SET seq = 1, prev_hash = sha256(''::bytea), hash = sha256('a'::bytea) WHERE id = $1"
+	for _, c := range []struct {
+		sql, want string
+		id        int64
+	}{
+		{"UPDATE audit_log SET data = '{\"x\": 1}' WHERE id = $1", refused, first},
+		{"UPDATE audit_log SET seq = 1, prev_hash = sha256(''::bytea), hash = sha256('a'::bytea), action = 'x' WHERE id = $1", refused, first},
+		{"UPDATE audit_log SET seq = 1 WHERE id = $1", unchained, first},
+		{seal, "", first},
+		{"UPDATE audit_log SET seq = 2, hash = sha256('b'::bytea) WHERE id = $1", refused, first},
+		{"UPDATE audit_log SET data = '{\"x\": 1}' WHERE id = $1", refused, first},
+		{"DELETE FROM audit_log WHERE id = $1", refused, first},
+		{"DELETE FROM audit_log WHERE id = $1", refused, second},
+		{"TRUNCATE audit_log", refused, 0},
+	} {
+		args := []any{c.id}
+		if c.id == 0 {
+			args = nil
+		}
+		_, err := pool.Exec(ctx, c.sql, args...)
+		if c.want == "" && err != nil || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)) {
+			t.Errorf("%s on %d: %v, want %q", c.sql, c.id, err, c.want)
+		}
+	}
+	var rows, sealed int
+	if err := pool.QueryRow(ctx, "SELECT count(*), count(seq) FROM audit_log").Scan(&rows, &sealed); err != nil || rows != 2 || sealed != 1 {
+		t.Fatalf("%d rows, %d sealed, %v; want 2, 1", rows, sealed, err)
+	}
+}
+
 func TestListAuditFilters(t *testing.T) {
 	pool := storetest.New(t)
 	a, b := mustUser(t, pool, "a"), mustUser(t, pool, "b")
+	// Audit rows cannot be updated (R44), so the old row is written two days back.
+	if _, err := pool.Exec(ctx, `INSERT INTO audit_log (at, actor_user_id, action, target_type, target_id)
+		VALUES (now() - interval '2 days', $1, 'user.create', 'user', '1')`, a.ID); err != nil {
+		t.Fatal(err)
+	}
 	for _, e := range []store.Event{
-		{ActorID: a.ID, Action: "user.create", TargetType: "user", TargetID: "1"},
 		{ActorID: a.ID, Action: "user.update", TargetType: "user", TargetID: "2"},
 		{ActorID: b.ID, Action: "user.create", TargetType: "user", TargetID: "2"},
 		{ActorID: b.ID, Action: "project.create", TargetType: "project", TargetID: "2"},
@@ -67,7 +116,6 @@ func TestListAuditFilters(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	pool.Exec(ctx, "UPDATE audit_log SET at = now() - interval '2 days' WHERE target_id = '1'")
 
 	ids := func(f store.AuditFilter) []string {
 		f.Limit = 10
@@ -92,6 +140,8 @@ func TestListAuditFilters(t *testing.T) {
 		"since":            {store.AuditFilter{Since: time.Now().Add(-time.Hour)}, []string{"project.create/2", "user.create/2", "user.update/2"}},
 		"until":            {store.AuditFilter{Until: time.Now().Add(-time.Hour)}, []string{"user.create/1"}},
 		"unknown actor":    {store.AuditFilter{Actor: "nobody"}, nil},
+		"owner":            {store.AuditFilter{Owner: a.ID}, []string{"user.update/2", "user.create/1"}},
+		"owner and actor":  {store.AuditFilter{Owner: a.ID, Actor: "b"}, nil},
 	} {
 		if got := ids(c.f); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: got %v, want %v", name, got, c.want)

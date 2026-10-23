@@ -30,9 +30,9 @@ type logCursor struct {
 	L int `json:"l"`
 }
 
-// dispatchLogs returns a page of a dispatch's stored log lines to readers of its run's project
-// (R28). ?limit= defaults to 1,000 and is clamped to 5,000; the cursor is base64url of
-// {"s":stepSeq,"l":lineNo}, the line the next page continues after.
+// dispatchLogs returns a page of a dispatch's stored log lines, or streams them, to a caller who
+// sees its run (R28, plan R18). ?limit= defaults to 1,000 and is clamped to 5,000; the cursor is
+// base64url of {"s":stepSeq,"l":lineNo}, the line the next page continues after.
 func (s *Server) dispatchLogs(c *call) error {
 	id, err := pathID(c, "id")
 	if err != nil {
@@ -52,14 +52,14 @@ func (s *Server) dispatchLogs(c *call) error {
 			return badRequest("invalid cursor")
 		}
 	}
-	project, err := store.DispatchProject(c.ctx(), s.pool, id)
+	r, err := store.RunOfDispatch(c.ctx(), s.pool, id)
 	if errors.Is(err, store.ErrNotFound) { // a dispatch without a run is hidden alike
 		return notFound("dispatch")
 	}
 	if err != nil {
 		return err
 	}
-	if err := inProject(c, rbac.Read, project, "dispatch"); err != nil {
+	if err := access(c, rbac.RunsView, r.Project, c.ownsRun(r), "dispatch"); err != nil {
 		return err
 	}
 	if c.r.URL.Query().Get("stream") == "1" {

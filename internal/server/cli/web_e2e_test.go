@@ -159,6 +159,10 @@ type webSeed struct {
 	Approvals    map[string]int64  `json:"approvals"`
 	Environments map[string]int64  `json:"environments"`
 	Agents       []webAgentRef     `json:"agents"`
+	// Sessions holds a signed-in session cookie value per user but newcomer, so the flows need no
+	// sign-in of their own: one address may sign in only 5 times a minute.
+	Sessions      map[string]string `json:"sessions"`
+	SessionCookie string            `json:"sessionCookie"`
 	// WebhookSecret is web-git's; no page may hold it.
 	WebhookSecret string `json:"webhookSecret"`
 }
@@ -244,6 +248,7 @@ func TestWebHarness(t *testing.T) {
 	func() {
 		defer close(seeded)
 		out := webSeed{Users: map[string]string{}, Projects: []string{"web", "platform"}, Pipelines: map[string]int64{},
+			Sessions: map[string]string{}, SessionCookie: auth.CookieName,
 			Runs: map[string]webRun{}, Approvals: map[string]int64{}, Environments: map[string]int64{},
 			WebhookSecret: "web-e2e-webhook-secret"}
 		hash, err := auth.HashPassword(ctx, webPassword)
@@ -252,7 +257,8 @@ func TestWebHarness(t *testing.T) {
 		}
 		// Users are created in the store, so their passwords are known; newcomer has a one-time
 		// password, as after bootstrap-admin or a reset (AE7). dev.a holds releases.approve in web
-		// and requests the inbox run, so the inbox tells it "You requested this run".
+		// and requests the inbox run, so the inbox tells it "You requested this run". dev.tan holds
+		// only the Own role in web and dev.user only the User role there (KTD11).
 		for _, p := range out.Projects {
 			if _, err := store.CreateProject(ctx, db, p); err != nil {
 				t.Fatal(err)
@@ -267,6 +273,8 @@ func TestWebHarness(t *testing.T) {
 			{"dev.a", "Dev A", []store.Assignment{{Role: "release_manager", Project: "web"}}},
 			{"viewer", "Vic Viewer", []store.Assignment{{Role: "viewer", Project: "web"}}},
 			{"newcomer", "", []store.Assignment{{Role: "viewer", Project: "web"}}},
+			{"dev.tan", "Dev Tan", []store.Assignment{{Role: "own", Project: "web"}}},
+			{"dev.user", "Dev User", []store.Assignment{{Role: "user", Project: "web"}}},
 		}
 		as := map[string]*gitE2E{}
 		for _, u := range users {
@@ -284,8 +292,13 @@ func TestWebHarness(t *testing.T) {
 			}
 			out.Users[u.name] = webPassword
 			if u.name == "newcomer" {
-				continue // an API token would not need the password change
+				continue // an API token or a session would not need the password change
 			}
+			session, sh := auth.NewSessionID()
+			if err := store.CreateSession(ctx, db, id, sh); err != nil {
+				t.Fatal(err)
+			}
+			out.Sessions[u.name] = session
 			token, th := auth.NewToken()
 			if _, err := store.CreateToken(ctx, db, id, "e2e", th, 1); err != nil {
 				t.Fatal(err)

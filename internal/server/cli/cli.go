@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package cli runs the ci-server commands: serve, migrate, bootstrap-admin and version
-// (docs/configuration.md).
+// Package cli runs the ci-server commands: serve, migrate, bootstrap-admin, audit verify and
+// version (docs/configuration.md).
 package cli
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"io"
 	"log/slog"
@@ -13,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/batikair/pipelines/internal/server/auditchain"
 	"github.com/batikair/pipelines/internal/server/config"
 	"github.com/batikair/pipelines/internal/server/store"
 	"github.com/batikair/pipelines/internal/version"
@@ -28,6 +30,9 @@ commands:
   bootstrap-admin --username <name>     create the first global Admin, or re-enable one,
                   [--force]             and print a one-time password; --force also works
                                         while an enabled Admin exists
+  audit verify [--anchor <seq>:<hash>]  verify the audit hash chain, against a head line kept
+                                        outside the database when given; exits 0 when
+                                        verified, 1 when broken and 2 on error
   version                               print the version
 `
 
@@ -35,7 +40,8 @@ commands:
 const dbWait = 30 * time.Second
 
 // Run runs the command in args and returns the exit code: 0 for success, 1 for a failure and
-// 2 for a usage error. Settings are read with getenv.
+// 2 for a usage error; audit verify answers 1 for a broken chain and 2 for any error (plan R45).
+// Settings are read with getenv.
 func Run(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
 	if len(args) == 0 {
 		fmt.Fprint(stderr, usage)
@@ -54,6 +60,8 @@ func Run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 		return exit(log, migrate(ctx, getenv, stdout))
 	case cmd == "bootstrap-admin":
 		return bootstrapAdmin(ctx, rest, getenv, stdout, stderr, log)
+	case cmd == "audit" && len(rest) > 0 && rest[0] == "verify":
+		return auditVerify(ctx, rest[1:], getenv, stdout, stderr, log)
 	}
 	fmt.Fprint(stderr, usage)
 	return 2
@@ -79,6 +87,61 @@ func open(ctx context.Context, cfg config.Config) (*pgxpool.Pool, []string, erro
 		return nil, nil, err
 	}
 	return pool, applied, nil
+}
+
+// auditVerify runs ci-server audit verify (plan R45, R46): it prints the head of a verified chain
+// or its first break, and the unsealed rows, and stores the result as POST /api/audit/verify does.
+func auditVerify(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer, log *slog.Logger) int {
+	fs := flag.NewFlagSet("audit verify", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	anchorFlag := fs.String("anchor", "", "<seq>:<hash> from an audit head log line or an earlier verify")
+	if err := fs.Parse(args); err != nil || fs.NArg() > 0 {
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	var anchor *auditchain.Anchor
+	if *anchorFlag != "" {
+		a, err := auditchain.ParseAnchor(*anchorFlag)
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 2
+		}
+		anchor = &a
+	}
+	fail := func(err error) int { log.Error(err.Error()); return 2 }
+	cfg, err := config.Load(getenv)
+	if err != nil {
+		return fail(err)
+	}
+	pool, _, err := open(ctx, cfg)
+	if err != nil {
+		return fail(err)
+	}
+	defer pool.Close()
+	r, err := auditchain.Verify(ctx, pool, anchor)
+	if err != nil {
+		return fail(err)
+	}
+	code := 0
+	switch {
+	case !r.OK():
+		fmt.Fprintf(stdout, "broken: %s at sequence %d", r.BreakKind, r.BreakSeq)
+		if r.BreakRowID != 0 {
+			fmt.Fprintf(stdout, " (row %d)", r.BreakRowID)
+		}
+		fmt.Fprintf(stdout, ", %d rows verified before it\n", r.Count)
+		code = 1
+	case r.Head.Seq == 0:
+		fmt.Fprintln(stdout, "verified: 0 rows")
+	default:
+		fmt.Fprintf(stdout, "verified: %d rows, head %d:%x at %s\n", r.Count, r.Head.Seq, r.Head.Hash, r.Head.At.UTC().Format(time.RFC3339Nano))
+	}
+	fmt.Fprintf(stdout, "unsealed: %d rows", r.Unsealed)
+	if r.OldestUnsealed != nil {
+		fmt.Fprintf(stdout, ", oldest %s ago", time.Since(*r.OldestUnsealed).Round(time.Second))
+	}
+	fmt.Fprintln(stdout)
+	return code
 }
 
 func migrate(ctx context.Context, getenv func(string) string, stdout io.Writer) error {

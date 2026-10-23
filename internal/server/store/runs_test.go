@@ -209,7 +209,7 @@ func TestListRuns(t *testing.T) {
 	}
 	list := func(project string, pipeline, before int64, limit int) []int64 {
 		t.Helper()
-		rs, err := store.ListRuns(ctx, pool, project, pipeline, before, limit)
+		rs, err := store.ListRuns(ctx, pool, project, store.Visibility{Global: "all"}, pipeline, before, limit)
 		if err != nil {
 			t.Fatal(err)
 		}

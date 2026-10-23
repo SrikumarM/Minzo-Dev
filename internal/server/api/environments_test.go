@@ -1,0 +1,216 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/batikair/pipelines/internal/server/store"
+	"github.com/jackc/pgx/v5"
+)
+
+// environmentMatrixRows are the matrix rows of environmentRoutes; matrixRows appends them (plan KTD3).
+func environmentMatrixRows() []matrixRow {
+	return []matrixRow{
+		{"GET", "/api/environments/{id}/deployments", "yyyynhyn", func(f *fixtures, _ store.User) (string, any) {
+			_, env := f.agent()
+			return "/api/environments/" + itoa(env) + "/deployments", nil
+		}},
+	}
+}
+
+// scopedRole adds role id with grants, each "permission scope", and bumps rbac_state so the
+// server reloads its matrix on the next request (plan R25).
+func (e *env) scopedRole(id string, grants ...string) {
+	e.t.Helper()
+	if _, err := e.pool.Exec(ctx, "INSERT INTO roles (id, name) VALUES ($1, $1)", id); err != nil {
+		e.t.Fatal(err)
+	}
+	for _, g := range grants {
+		perm, scope, _ := strings.Cut(g, " ")
+		if _, err := e.pool.Exec(ctx, "INSERT INTO role_grants VALUES ($1, $2, $3)", id, perm, scope); err != nil {
+			e.t.Fatal(err)
+		}
+	}
+	if _, err := e.pool.Exec(ctx, "UPDATE rbac_state SET version = version + 1"); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// creator returns the created_by_user_id of row id of table; 0: none.
+func (e *env) creator(table string, id int64) int64 {
+	e.t.Helper()
+	var by *int64
+	if err := e.pool.QueryRow(ctx, "SELECT created_by_user_id FROM "+table+" WHERE id = $1", id).Scan(&by); err != nil {
+		e.t.Fatal(err)
+	}
+	if by == nil {
+		return 0
+	}
+	return *by
+}
+
+// deployRun creates run build of pipeline, requested by requester (0: none), whose stage Deploy
+// has one completed instance of deployment job Web to environment env per result.
+func deployRun(t *testing.T, e *env, pipeline int64, build, env string, requester int64, results ...string) int64 {
+	t.Helper()
+	var run int64
+	err := store.InTx(ctx, e.pool, func(tx pgx.Tx) error {
+		r, err := store.CreateRun(ctx, tx, store.NewRun{PipelineID: pipeline, BuildNumber: build, Name: build + " Fix inbox",
+			Reason: "Manual", SourceBranch: "refs/heads/main", SourceSHA: strings.Repeat("a", 40), RequestedByUserID: requester})
+		if err != nil {
+			return err
+		}
+		run = r.ID
+		if _, err := tx.Exec(ctx, "UPDATE runs SET source_message = 'Fix inbox' WHERE id = $1", run); err != nil {
+			return err
+		}
+		if err := store.CreateStages(ctx, tx, run, []string{"Deploy"}); err != nil {
+			return err
+		}
+		for i, result := range results {
+			if _, err := tx.Exec(ctx, `INSERT INTO run_jobs (run_id, stage_id, name, instance, position, total, kind, environment,
+					status, result, started_at, finished_at)
+				SELECT $1, id, 'Web', $2, 1, 1, 'deployment', $3, 'completed', $4, now() - interval '2 minutes', now()
+				FROM run_stages WHERE run_id = $1`, run, "i"+itoa(int64(i)), env, result); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return run
+}
+
+// TestEnvironmentDeployments covers plan AE24, R87 and R89: each environment carries its latest
+// deployment, and its deployments page newest first, one row per job with the worst result of its
+// instances, holding only the runs the caller may see.
+func TestEnvironmentDeployments(t *testing.T) {
+	e, _, _ := queueEnv(t)
+	var app, repo int64
+	e.pool.QueryRow(ctx, "SELECT id, repository_id FROM pipelines WHERE name = 'app'").Scan(&app, &repo)
+	inbox, err := store.CreatePipeline(ctx, e.pool, store.NewPipeline{Project: "platform", Name: "inbox", RepositoryID: repo,
+		DefaultBranch: "main", YAMLPath: "pipeline.yml", StatusName: "inbox"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	staging, _ := store.CreateEnvironment(ctx, e.pool, "platform", "staging")
+	qa, _ := store.CreateEnvironment(ctx, e.pool, "platform", "qa")
+	// ops.wong sees every environment but only their own runs.
+	e.scopedRole("runsown", "environments.view all", "runs.view own")
+	wong := e.user("ops.wong", global("runsown"))
+	wongTok := e.token(wong)
+
+	old := deployRun(t, e.env, app, "20261022.4", "staging", 0, "Failed")
+	build := deployRun(t, e.env, inbox.ID, "20261023.1", "staging", wong.ID, "Succeeded")
+	deployRun(t, e.env, app, "20261022.5", "production", 0, "Succeeded") // another environment
+
+	last := func(tok string) map[string]map[string]any {
+		t.Helper()
+		var l struct{ Items []map[string]any }
+		json.Unmarshal(e.do(req{method: "GET", path: "/api/environments?project=platform", bearer: tok}).want(http.StatusOK).Body.Bytes(), &l)
+		out := map[string]map[string]any{}
+		for _, it := range l.Items {
+			d, _ := it["lastDeployment"].(map[string]any)
+			out[it["name"].(string)] = d
+		}
+		return out
+	}
+	got := last(e.admin)
+	if d := got["staging"]; d == nil || d["buildNumber"] != "20261023.1" || d["pipeline"] != "inbox" || d["result"] != "Succeeded" ||
+		d["runId"] != float64(build) {
+		t.Fatalf("staging lastDeployment %v", d)
+	}
+	if d, ok := got["qa"]; !ok || d != nil {
+		t.Fatalf("qa lastDeployment %v (listed %v)", d, ok)
+	}
+
+	type page struct {
+		Items      []map[string]any
+		NextCursor *string
+	}
+	deployments := func(tok, query string) page {
+		t.Helper()
+		var p page
+		json.Unmarshal(e.do(req{method: "GET", path: "/api/environments/" + itoa(staging.ID) + "/deployments" + query, bearer: tok}).
+			want(http.StatusOK).Body.Bytes(), &p)
+		return p
+	}
+	p := deployments(e.admin, "")
+	if len(p.Items) != 2 || p.Items[0]["runId"] != float64(build) || p.Items[1]["runId"] != float64(old) || p.NextCursor != nil {
+		t.Fatalf("staging deployments %v", p)
+	}
+	if d := p.Items[0]; d["buildNumber"] != "20261023.1" || d["sourceMessage"] != "Fix inbox" || d["pipeline"] != "inbox" ||
+		d["stage"] != "Deploy" || d["job"] != "Web" || d["requestedBy"] != "ops.wong" || d["status"] != "completed" ||
+		d["startedAt"] == nil || d["finishedAt"] == nil {
+		t.Fatalf("deployment %v", d)
+	}
+
+	// Two instances, one failed: one row, Failed. Paged with a cursor.
+	worst := deployRun(t, e.env, app, "20261023.2", "staging", 0, "Succeeded", "Failed")
+	p = deployments(e.admin, "?limit=2")
+	if len(p.Items) != 2 || p.Items[0]["runId"] != float64(worst) || p.Items[0]["result"] != "Failed" || p.NextCursor == nil {
+		t.Fatalf("page 1 %v", p)
+	}
+	p = deployments(e.admin, "?limit=2&cursor="+*p.NextCursor)
+	if len(p.Items) != 1 || p.Items[0]["runId"] != float64(old) {
+		t.Fatalf("page 2 %v", p)
+	}
+
+	// Under runs.view at Own, ops.wong's run only, in the tab and as the latest deployment.
+	if p := deployments(wongTok, ""); len(p.Items) != 1 || p.Items[0]["runId"] != float64(build) {
+		t.Fatalf("ops.wong's deployments %v", p.Items)
+	}
+	if d := last(wongTok)["staging"]; d == nil || d["runId"] != float64(build) {
+		t.Fatalf("ops.wong's staging lastDeployment %v", d)
+	}
+	e.do(req{method: "GET", path: "/api/environments/" + itoa(qa.ID+1000) + "/deployments", bearer: e.admin}).want(http.StatusNotFound)
+}
+
+// TestEnvironmentOwnership covers plan R18, R19 and R20 for environments: create records the
+// creator, and under environments.view at Own the list and reads hold only the caller's own.
+func TestEnvironmentOwnership(t *testing.T) {
+	e := newGitEnv(t, "")
+	store.CreateProject(ctx, e.pool, "platform")
+	store.CreateProject(ctx, e.pool, "payments")
+	e.scopedRole("envown", "environments.view own", "environments.create own")
+	ng := e.user("ops.ng", global("envown"))
+	ngTok := e.token(ng)
+
+	mine := e.do(req{method: "POST", path: "/api/environments", body: map[string]string{"project": "platform", "name": "dev"},
+		bearer: ngTok}).want(http.StatusCreated).json()
+	prod := e.call("POST", "/api/environments", map[string]string{"project": "platform", "name": "production"}).want(http.StatusCreated).json()
+	e.call("POST", "/api/environments", map[string]string{"project": "payments", "name": "production"}).want(http.StatusCreated)
+	if by := e.creator("environments", int64(mine["id"].(float64))); by != ng.ID {
+		t.Fatalf("dev created by %d, want %d", by, ng.ID)
+	}
+	if by := e.creator("environments", int64(prod["id"].(float64))); by != e.userID("admin") {
+		t.Fatalf("production created by %d", by)
+	}
+
+	names := func(tok, query string) []string {
+		t.Helper()
+		var l struct{ Items []map[string]any }
+		json.Unmarshal(e.do(req{method: "GET", path: "/api/environments" + query, bearer: tok}).want(http.StatusOK).Body.Bytes(), &l)
+		var out []string
+		for _, it := range l.Items {
+			out = append(out, it["project"].(string)+"/"+it["name"].(string))
+		}
+		return out
+	}
+	if got := names(ngTok, ""); len(got) != 1 || got[0] != "platform/dev" {
+		t.Fatalf("ops.ng lists %v", got)
+	}
+	if got := names(e.admin, "?project=payments"); len(got) != 1 || got[0] != "payments/production" {
+		t.Fatalf("payments lists %v", got)
+	}
+	e.do(req{method: "GET", path: "/api/environments/" + itoa(int64(prod["id"].(float64))) + "/resources", bearer: ngTok}).
+		want(http.StatusNotFound)
+	e.do(req{method: "GET", path: "/api/environments/" + itoa(int64(mine["id"].(float64))) + "/resources", bearer: ngTok}).
+		want(http.StatusOK)
+}

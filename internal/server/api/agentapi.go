@@ -139,13 +139,21 @@ func (s *Server) register(c *agentCall) error {
 		if reg.Again {
 			action = "agent.reregister"
 		}
-		return store.Audit(c.r.Context(), tx, store.Event{Action: action, TargetType: "agent", TargetID: itoa(reg.AgentID),
-			Data: map[string]any{"name": reg.Name, "pool": b.Pool, "environments": reg.Environments,
-				"registrationTokenId": reg.TokenID, "registrationTokenName": reg.TokenName, "clientAddress": addr}})
+		data := map[string]any{"name": reg.Name, "pool": b.Pool, "environments": reg.Environments, "clientAddress": addr}
+		if reg.Robot { // plan R39
+			data["robotId"], data["robotName"] = reg.TokenID, reg.TokenName
+		} else {
+			data["registrationTokenId"], data["registrationTokenName"] = reg.TokenID, reg.TokenName
+		}
+		return store.Audit(c.r.Context(), tx, store.Event{Action: action, TargetType: "agent", TargetID: itoa(reg.AgentID), Data: data})
 	})
 	var refused *store.Refusal
 	if errors.As(err, &refused) {
-		s.log.Warn("agent registration refused", "name", b.Name, "pool", b.Pool, "client", addr, "reason", refused.Msg)
+		reason := refused.Msg
+		if errors.Is(refused, store.ErrTakeover) { // the agent sees the unknown-token message (plan R37)
+			reason = store.ErrTakeover.Error()
+		}
+		s.log.Warn("agent registration refused", "name", b.Name, "pool", b.Pool, "client", addr, "reason", reason)
 		return refusalError(refused)
 	}
 	if err != nil {

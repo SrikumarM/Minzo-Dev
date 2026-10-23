@@ -34,18 +34,13 @@ func toSecureFile(f store.SecureFile) secureFileJSON {
 	return secureFileJSON{ID: f.ID, Project: f.Project, Name: f.Name, Size: f.Size, UploadedBy: f.UploadedBy, UploadedAt: ts(f.UploadedAt)}
 }
 
-// secureFiles lists the metadata of every secure file to a caller with a global role, and
-// otherwise of the files of the projects where the caller holds a role.
+// secureFiles lists the metadata of the secure files the caller can see (plan R18).
 func (s *Server) secureFiles(c *call) error {
 	limit, after, err := page(c)
 	if err != nil {
 		return err
 	}
-	var only []string
-	if !c.p.HasGlobalRole() {
-		only = c.p.Projects()
-	}
-	fs, err := store.ListSecureFiles(c.ctx(), s.pool, only, after, limit)
+	fs, err := store.ListSecureFiles(c.ctx(), s.pool, c.p.Visibility(rbac.SecureFilesView), after, limit)
 	if err != nil {
 		return err
 	}
@@ -103,7 +98,8 @@ func (s *Server) uploadSecureFile(c *call) error {
 	if err := protocol.ArtifactNameError(f.Name); err != nil {
 		return unprocessable(nil, "name: %v", err)
 	}
-	if err := inProject(c, rbac.SecretsManage, f.Project, "project"); err != nil {
+	// The caller will own what they upload (plan R18).
+	if err := access(c, rbac.SecureFilesUpload, f.Project, true, "project"); err != nil {
 		return err
 	}
 	f.Size = int64(len(f.Content))
@@ -149,7 +145,7 @@ func (s *Server) deleteSecureFile(c *call) error {
 	if err != nil {
 		return err
 	}
-	if err := inProject(c, rbac.SecretsManage, f.Project, "secure file"); err != nil {
+	if err := access(c, rbac.SecureFilesDelete, f.Project, store.Owns(f.UploaderID, c.p.User.ID), "secure file"); err != nil {
 		return err
 	}
 	err = s.tx(c, func(tx pgx.Tx) error {

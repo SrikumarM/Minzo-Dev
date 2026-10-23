@@ -1,41 +1,41 @@
 # Runbook: approve a production release
 
-> Status: the approval, its rules and the lock are implemented in milestone M10. The SPA steps (the **Approvals** inbox, cards and buttons) need the screens of M14; until then find the approval with `GET /api/approvals?status=pending` and use the API calls below.
+> Status: the approval, its rules and the lock are implemented in milestone M10. Since M14b the web UI decides approvals on the run page: the Dashboard lists the approvals waiting for you, and the run page's banner opens the review panel ([web-ui.md](../web-ui.md#7-approvals-on-the-run-page)). Without the web UI, find the approval with `GET /api/approvals?decidable=true` and use the API calls below.
 
-Use this runbook when a run waits in **Pending Approval** for the production environment. It lists what to check before you click **Approve & Release**, how to reject, and what to do after.
+Use this runbook when a run waits in **Pending Approval** for the production environment. It lists what to check before you click **Approve**, how to reject, and what to do after.
 
 Background: [../environments-and-approvals.md](../environments-and-approvals.md), [../rbac.md](../rbac.md).
 
 ## When to use
 
-- The **Approvals** inbox shows a pending approval for `production`.
+- The **Dashboard** sidebar item shows a count, and its "Waiting for your review" panel lists an approval for `production`.
 - A requester asks you to release a run that is in "Pending Approval".
 
 ## Prerequisites and access
 
-- The `releases.approve` permission: Release Manager or Admin, globally or in this project.
+- The `approvals.decide` permission, and `approvals.view` to see the approval: Release Manager or Admin, globally or in this project.
 - Your role in this project (your project role, else your global role) is listed in the check's `approverRoles`, or your username in `approverUsers`.
 - You did **not** queue this run, or ask for this redeploy, yourself, unless the check sets `allowRequester: true`. A run started by a push or another trigger has no requester, so the server cannot refuse you there: do not approve the release of your own push.
 - Access to the change record that the check's instructions ask for (for example the CAB ticket).
 
 ## Steps
 
-1. **Open the card.** In the SPA, open **Approvals** and find the card. Read the check's **instructions**, for example "Check the change ticket before releasing to production." Note the expiry time.
+1. **Open the run.** In the SPA, open the **Dashboard** and click the approval in "Waiting for your review", or open the run from the requester's link. The banner at the top says "1 approval needs your review before this run can continue to production". Click **Review**: the "Waiting for review" panel shows the check's **instructions**, for example "Check the change ticket before releasing to production", the progress and the expiry time.
 
-2. **Review the run.** Open the run from the card and check:
+2. **Review the run.** On the run page, check:
 
    | Check | Where |
    |---|---|
-   | Build number, branch and commit are the ones in the change record | Card, run header |
+   | Build number, branch and commit are the ones in the change record | Run header |
    | Changes since the last production release are the expected ones | Git host compare view between the two commits |
-   | The build stage `Succeeded` and the artifacts are present | Run, Artifacts |
+   | The build stage `Succeeded` and the artifacts are present | Stage graph (artifact count), Summary, Artifacts |
    | Staging finished and `Succeeded`. In the example pipelines, staging and production both depend only on the build, so staging can still be running | Stage graph |
-   | **Redeploy** badge: the source build number is the one you intend | Card |
+   | For a redeploy, "Redeploy of" names the source build you intend | Run header |
    | The change window is open and the ticket is approved | Change system |
-   | Every production target agent is online (status `idle` or `busy`). An `offline` one fails the job at once | Environments, production, Resources |
-   | Another deployment holds the environment lock. After approval this run waits for it | Environments, production |
+   | Every production target agent is online (status `idle` or `busy`). An `offline` one fails the job at once | Environments, production, Resources tab; the Dashboard's Agents panel |
+   | Another deployment holds the environment lock. After approval this run waits for it | Environments, production, Deployments tab |
 
-3. **Approve.** Click **Approve & Release** and add a comment with the ticket id. Or use the API:
+3. **Approve.** In the review panel, add a comment with the ticket id and click **Approve**. Or use the API:
 
    ```bash
    curl -sS -X POST https://ci.example.internal/api/approvals/512/approve \
@@ -44,11 +44,11 @@ Background: [../environments-and-approvals.md](../environments-and-approvals.md)
      -d '{"comment": "CAB-2291 approved. Releasing 20261020.3."}'
    ```
 
-4. **More approvals.** If the card shows "1 of 2 approvals", ask the next approver.
+4. **More approvals.** If the panel shows "1 of 2", ask the next approver. The stage card shows "1 of 2 approved".
 
 5. **Watch the start.** Within about 2 s the stage leaves "Pending Approval". It may wait for the environment lock (`waitingReason: lock`, git status `Waiting for lock: production`), then it runs. Follow the first batch in the dispatch grid.
 
-6. **Or reject.** If anything is wrong, click **Reject** with the reason; a reject without a comment is refused. The stage fails and so does the run; the requester must queue a new run.
+6. **Or reject.** If anything is wrong, write the reason in the comment box and click **Reject**; a reject without a comment is refused. The stage fails and so does the run; the requester must queue a new run.
 
    ```bash
    curl -sS -X POST https://ci.example.internal/api/approvals/512/reject \
@@ -59,7 +59,7 @@ Background: [../environments-and-approvals.md](../environments-and-approvals.md)
 
 ## Verify
 
-- The approval shows `approved` with your comment.
+- The review panel lists the approval under the decided ones as approved, with your name, the time and your comment.
 - The audit log has an `approval.approve` entry with your user and comment.
 - The stage is `running`, batches progress, and the `postRouteTraffic` health checks pass.
 - The run ends `Succeeded`.
@@ -82,7 +82,7 @@ Background: [../environments-and-approvals.md](../environments-and-approvals.md)
 | Situation | Escalate to |
 |---|---|
 | `403 forbidden`: you are not an approver for this environment | Another listed approver. Admins manage approver lists |
-| `409 conflict`: you requested this run, you already decided, or the approval is no longer pending | Another approver; check the approval's `status` |
+| `409 conflict`: you requested this run, you already decided, or the approval is no longer pending (for example "approval 512 is approved") | Another approver; check the approval's `status` in the panel's decided list |
 | The approval is close to expiry and no approver is available | Release Manager on duty, or an Admin. After expiry the stage is skipped and a new run or a redeploy is needed |
 | You suspect an approval was given without authority | Security team; start from the audit log |
 | Contacts | TBD |

@@ -1,0 +1,148 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package api
+
+import (
+	"net/http"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/batikair/pipelines/internal/server/auditchain"
+	"github.com/batikair/pipelines/internal/server/store"
+)
+
+// auditMatrixRows are the matrix rows of auditRoutes; matrixRows appends them (plan KTD3).
+func auditMatrixRows() []matrixRow {
+	return []matrixRow{
+		{"POST", "/api/audit/verify", "yyyynnyn", static("/api/audit/verify", nil)},
+		{"GET", "/api/audit/chain", "yyyynnyn", static("/api/audit/chain", nil)},
+	}
+}
+
+// TestAuditChainAPI covers R45, R46 and the API side of R48: the chain state is not yet checked
+// before the first verify; a verify stores its result, which GET /api/audit/chain then returns;
+// an anchor no longer in the chain and an edited row each break it, though only an anchor-less
+// verify is stored; a second verify while one runs is busy.
+func TestAuditChainAPI(t *testing.T) {
+	e := newEnv(t)
+	viewer := e.session(e.user("viewer", global("viewer")))
+	get := func() map[string]any {
+		return e.do(req{method: "GET", path: "/api/audit/chain", cookie: viewer}).want(http.StatusOK).json()
+	}
+	verify := func(body any) resp {
+		return e.do(req{method: "POST", path: "/api/audit/verify", body: body, cookie: viewer, csrf: true})
+	}
+	for range 3 {
+		if err := store.Audit(ctx, e.pool, store.Event{Action: "user.create", TargetType: "user", TargetID: "1"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := get(); got["state"] != "unchecked" || got["checkedAt"] != nil || got["unsealed"] != float64(3) || got["oldestUnsealedAt"] == nil {
+		t.Fatalf("before any verify: %v", got)
+	}
+	if _, err := auditchain.NewSealer(e.pool, e.s.log, auditchain.Options{}).Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	v := verify(nil).want(http.StatusOK).json()
+	head, _ := v["head"].(map[string]any)
+	if v["state"] != "verified" || v["count"] != float64(3) || head["seq"] != float64(3) || len(head["hash"].(string)) != 64 ||
+		v["break"] != nil || v["unsealed"] != float64(0) || v["oldestUnsealedAt"] != nil {
+		t.Fatalf("verify: %v", v)
+	}
+	if got := get(); !reflect.DeepEqual(got, v) {
+		t.Fatalf("chain %v, want the verify result %v", got, v)
+	}
+	anchor := "3:" + head["hash"].(string)
+	verify(map[string]string{"anchor": anchor}).want(http.StatusOK)
+	if got := verify(map[string]string{"anchor": "4:" + head["hash"].(string)}).want(http.StatusOK).json(); got["state"] != "broken" ||
+		!reflect.DeepEqual(got["break"], map[string]any{"kind": "anchor missing", "seq": float64(4), "rowId": nil}) || got["head"] != nil {
+		t.Fatalf("missing anchor: %v", got)
+	}
+	verify(map[string]string{"anchor": "3:abc"}).want(http.StatusBadRequest)
+	// An anchored verify is the caller's own cross-check: a made-up anchor fails it, but the shared
+	// chain state stays the last anchor-less result.
+	if got := verify(map[string]string{"anchor": "3:" + strings.Repeat("0", 64)}).want(http.StatusOK).json(); got["state"] != "broken" {
+		t.Fatalf("wrong anchor: %v", got)
+	}
+	if got := get(); !reflect.DeepEqual(got, v) {
+		t.Fatalf("chain after anchored verifies %v, want %v", got, v)
+	}
+
+	var row int64
+	e.pool.Exec(ctx, "ALTER TABLE audit_log DISABLE TRIGGER audit_log_append_only")
+	if err := e.pool.QueryRow(ctx, `UPDATE audit_log SET data = '{"x": 1}' WHERE seq = 2 RETURNING id`).Scan(&row); err != nil {
+		t.Fatal(err)
+	}
+	if got := verify(nil).want(http.StatusOK).json(); !reflect.DeepEqual(got["break"], map[string]any{"kind": "hash mismatch",
+		"seq": float64(2), "rowId": float64(row)}) || get()["state"] != "broken" {
+		t.Fatalf("edited row: %v", got)
+	}
+
+	// A table lock holds the first verify at its stored result while the second is refused.
+	tx, err := e.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, "LOCK TABLE audit_chain_state IN EXCLUSIVE MODE"); err != nil {
+		t.Fatal(err)
+	}
+	first := make(chan resp)
+	go func() { first <- verify(nil) }()
+	for waiting := 0; waiting == 0; {
+		if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if r := verify(nil); r.Code != http.StatusConflict || r.code() != "busy" {
+		t.Errorf("second verify: %d %s", r.Code, r.Body.String())
+	}
+	tx.Rollback(ctx)
+	if r := <-first; r.Code != http.StatusOK {
+		t.Errorf("first verify: %d %s", r.Code, r.Body.String())
+	}
+}
+
+// TestAuditOwn covers R18 (Audit log row): a caller with audit.view at Own lists only the rows
+// whose actor they are, whatever the filters ask for.
+func TestAuditOwn(t *testing.T) {
+	e := newEnv(t)
+	if _, err := e.pool.Exec(ctx, `INSERT INTO roles (id, name) VALUES ('auditor', 'Auditor');
+		INSERT INTO role_grants VALUES ('auditor', 'audit.view', 'own'); UPDATE rbac_state SET version = version + 1`); err != nil {
+		t.Fatal(err)
+	}
+	own, other := e.user("dev.tan", global("auditor")), e.user("rm.lee", global("admin"))
+	for _, ev := range []store.Event{
+		{ActorID: own.ID, Action: "pipeline.create", TargetType: "pipeline", TargetID: "1"},
+		{ActorID: other.ID, Action: "pipeline.create", TargetType: "pipeline", TargetID: "2"},
+		{Action: "auth.rate_limited"},
+		{ActorID: own.ID, Action: "run.queue", TargetType: "run", TargetID: "3"},
+	} {
+		if err := store.Audit(ctx, e.pool, ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	targets := func(u store.User, q string) []string {
+		var out []string
+		for _, it := range e.do(req{method: "GET", path: "/api/audit" + q, cookie: e.session(u)}).want(http.StatusOK).json()["items"].([]any) {
+			out = append(out, it.(map[string]any)["targetId"].(string))
+		}
+		return out
+	}
+	for _, c := range []struct {
+		u    store.User
+		q    string
+		want []string
+	}{
+		{own, "", []string{"3", "1"}},
+		{own, "?actor=rm.lee", nil},
+		{own, "?action=pipeline.create", []string{"1"}},
+		{other, "?action=pipeline.create", []string{"2", "1"}},
+	} {
+		if got := targets(c.u, c.q); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s %q: got %v, want %v", c.u.Username, c.q, got, c.want)
+		}
+	}
+}

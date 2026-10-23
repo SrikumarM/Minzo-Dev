@@ -15,6 +15,7 @@ Related: [rbac.md](rbac.md), [agents.md](agents.md), [artifacts-and-redeploy.md]
 - [Pull requests from forks](#pull-requests-from-forks)
 - [Transport and TLS](#transport-and-tls)
 - [Token types and lifetimes](#token-types-and-lifetimes)
+- [Audit log integrity](#audit-log-integrity)
 - [Webhook verification](#webhook-verification)
 - [YAML resource limits](#yaml-resource-limits)
 - [Hardening checklist for operators](#hardening-checklist-for-operators)
@@ -34,8 +35,9 @@ ADRs: [adr/](adr/).
 
 | Threat | Mitigation |
 |---|---|
-| Rogue agent registers | Registration tokens are hashed, scoped to pools and environments, expire within 365 days, have an optional maximum number of uses, and can be revoked. Registration locks the token row, so concurrent registrations cannot pass the limit. `startDisabled` holds new agents `enabled=false` until an admin enables them. Every registration is audited with the token's id and name and the client address |
-| Agent name taken over | Whoever holds a token for a pool can re-register an existing agent name in it and get a new secret for it. It is audited as `agent.reregister`, never re-enables a disabled agent, and a `startDisabled` token disables it. Keep tokens short-lived and revoke them after the rollout |
+| Rogue agent registers with a token | Registration tokens are hashed, scoped to pools and environments, expire within 365 days, have an optional maximum number of uses, and can be revoked. Registration locks the token row, so concurrent registrations cannot pass the limit. `startDisabled` holds new agents `enabled=false` until an admin enables them. Every registration is audited with the token's id and name and the client address |
+| Rogue agent registers with a robot | A robot is a registration token that never expires, for autoscalers that boot agents at any time ([agents.md](agents.md)). Its value is hashed, scoped to pools that already exist and to environments, and never creates a pool; its uses are unlimited unless it has a maximum. Rotate gives it a new value and stops the old one at once, while the agents it registered keep their own secrets; Revoke stops it for good. It cannot take over an agent name it did not register (next row). Creating and rotating a robot need a signed-in session, so a stolen API token cannot mint one. `robot.create`, `robot.rotate`, `robot.revoke` and every registration through a robot are audited with the robot's id and name. Accepted risk: until it is rotated or revoked, anyone holding the value can register agents into its pools and environments, so it belongs in the autoscaler's secret store, not in a VM image |
+| Agent name taken over | Whoever holds a registration token for a pool can re-register an existing agent name in it and get a new secret for it. It is audited as `agent.reregister`, never re-enables a disabled agent, and a `startDisabled` token disables it. Keep tokens short-lived and revoke them after the rollout. For the same reason `regtokens.create` and `robots.create` can be granted only at All, never at Own. A robot can re-register only agent names it registered itself: any other name gets the same `401` as an unknown token, and the server logs the refusal with the name, pool and client address. The rule is judged in the registration's upsert, on the locked agent row, so two concurrent registrations of one name cannot slip past it |
 | Agent secret stolen | The secret is stored hashed. It works only on the agent API: the user API refuses it, and the agent API refuses user tokens and sessions. An admin can disable or delete the agent. Rotate it with `ci-agent configure`. The secret is never valid for git or object storage |
 | Job token reused | Scoped to one dispatch and the agent that claimed it, and valid only while the dispatch runs. Cleared when the dispatch completes or the server fails it. Since M6 it also opens the git proxy for its run's pinned commits. Since M9 it gets presigned URLs for its own dispatch's uploads and for downloads of artifacts its project's runs published, under the rules in [Artifacts](#artifacts). A redeploy run copies the source run's pins, so its job token opens the proxy for the source run's `self` commit, even though no `checkout: self` step remains |
 | Webhook spoofed | Per-connection secret, constant-time compare, replay window (delivery id cache, 10 min). A delivery can record changes only for the repositories of its own connection. Unknown connection ids get the same `401` as a failed check |
@@ -45,14 +47,16 @@ ADRs: [adr/](adr/).
 | Secret leaks into logs or storage | The agent masks every log line, step record and job issue before it sends them, and the server masks every text an agent sends again before it stores it ([§5](#5-masking-pass-2-server)). A secret value is never in the Plan, a stored job message, the timeline or the audit log: it is plain only in the claim's answer. Secrets are never mapped to the environment automatically. Encrypted at rest. A substring or another encoding of a secret is not masked ([TD-03](tech-debt.md#register)) |
 | Library secret used from an untrusted branch | Any pipeline of a project, on any branch, may use the project's variable groups and secure files, and environment checks do not gate them ([TD-64](tech-debt.md#register)). Keep deployment credentials in a project whose repositories only trusted people can push to. A run from a fork gets no secret value and no secure file |
 | Pipeline code acts as the agent | Steps run as the agent's service account and can read its secret and work folder, so they can act as the agent in every later job it runs, in any project. Pools and hosts are the trust boundary between projects ([Pipeline code on the agent](#pipeline-code-on-the-agent)) |
-| Privilege escalation | RBAC on every route, declared in one route table and tested for every role. Self-approval blocked. Audit log for every privileged action and every refused mutation |
+| Privilege escalation | RBAC on every route, declared in one route table and tested for every role. Self-approval blocked. A user can grant, through a role edit or an assignment, only permissions they hold at the same or wider scope (`403 escalation`), and a user who does not hold Admin cannot change their own assignments, nor give a role that an approval check names, or reset or disable one of its holders, without holding that role (`403 approver_role`), so no one can make themselves an approver or take over one. The API refuses to disable or demote the last enabled global Admin (`409 last_admin`). Audit log for every privileged action and every refused mutation ([rbac.md](rbac.md#guards)) |
+| Own scope taken as an isolation boundary | Own narrows what a user sees and acts on through the API: items outside it answer `404`, as if they did not exist. It does not narrow what their pipelines' runs use: a run receives every variable group, secure file and connection its pipeline names, and deploys to any environment whose checks pass, whoever queued it ([rbac.md](rbac.md#scopes-all-and-own)). Keep projects, pools and environment checks as the boundary between teams |
+| Audit log edited or deleted | The database refuses UPDATE, DELETE and TRUNCATE on audit rows, and a sealer chains every row with SHA-256, so verify finds a sealed row that was changed or removed. A database superuser, or the server's own database credential, can rewrite the whole chain; only an anchor kept outside the database detects that ([Audit log integrity](#audit-log-integrity)) |
 | Password guessing | argon2id hashes. Login limited per username and address, per address, and per username across all addresses, so one address cannot lock another user out. Unknown and wrong usernames get the same answer in comparable time |
 | Stolen session or API token | Stored only as SHA-256 hashes. Sessions end after `CI_SESSION_TTL` idle and 7 days after login; tokens expire (90 days by default). A token cannot create a token, create a user or reset a password. Disabling a user or resetting their password ends both at once. A visible web UI tab polls every 15 s, which counts as use, so a tab left open keeps its session alive up to the 7-day limit; a hidden tab stops polling. Sign out, or a password reset, still ends it |
 | Cross-site request forgery | `SameSite=Strict` session cookie, plus `X-Requested-With: ci` on login and every cookie-authenticated mutation. The web UI sends the header on every call |
 | Script injected through log lines, names or messages | The web UI's page, its placeholder and its assets carry `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`, with `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`. `index.html` has no inline script or style. Server text, log lines included, renders as React text children, never as HTML, so a line such as `<img src=x onerror=alert(1)>` shows as text ([ADR 0021](adr/0021-web-ui-spa-embed-and-live-logs.md)). API JSON keeps `no-store` |
-| Web UI framed by another site | `frame-ancestors 'none'` in the CSP: no other page can frame the UI to trick a click on Approve & Release |
+| Web UI framed by another site | `frame-ancestors 'none'` in the CSP: no other page can frame the UI to trick a click on Approve |
 | Revoked session reads a live log | A log stream checks the session when it opens, not while it runs. The server ends every stream after 5 minutes, and the reconnect passes the gates again, so a signed-out, disabled or reset user can read a live log for up to 5 minutes |
-| Secret left in browser storage | The web UI keeps only `ci.lastProject` (the last project's name) in browser storage. It never stores a token, a password or a secret value there; the session lives in the `HttpOnly` cookie, which scripts cannot read. A new API token, registration token or one-time password shows once and is gone when its dialog closes |
+| Secret left in browser storage | The web UI keeps only `ci.lastProject` (the last project's name) in browser storage. It never stores a token, a password or a secret value there; the session lives in the `HttpOnly` cookie, which scripts cannot read. A new API token, registration token, robot value or one-time password shows once and is gone when its dialog closes |
 | Remote-login credentials | Gated tasks (SSH, WinRM, remote PowerShell) are rejected at compile time unless `CI_ALLOW_REMOTE_LOGIN_TASKS=true`; their `ssh`/`winrm` connections are encrypted like every connection |
 | Job token sent to third parties | `HttpRequest@1` and `FunctionInvoke@1` default headers never include `System.AccessToken`; callback mode uses a single-use, step-scoped token |
 | Transport interception | TLS required (`CI_TLS_CERT` / `CI_TLS_KEY`, or a reverse proxy). The agent refuses `http://` unless `--insecure-dev` |
@@ -197,7 +201,8 @@ Since M9 agents publish and download artifacts with presigned URLs ([artifacts-a
 
 | Token | Format | Issued by | Used for | Stored as | Lifetime | Revocation |
 |---|---|---|---|---|---|---|
-| Registration token | `rt_` + 43 characters | Admin, `POST /api/regtokens` | `ci-agent configure` only | SHA-256 (`registration_tokens.token_hash`) | Until `expiresAt` (at most 365 days) or `maxUses` | `POST /api/regtokens/{id}/revoke` |
+| Registration token | `rt_` + 43 characters | A user with `regtokens.create`, `POST /api/regtokens` | `ci-agent configure` only | SHA-256 (`registration_tokens.token_hash`) | Until `expiresAt` (at most 365 days) or `maxUses` | `POST /api/regtokens/{id}/revoke` |
+| Robot token | `rt_` + 43 characters | A user with `robots.create`, from a signed-in session, `POST /api/robots` | `ci-agent configure` only, from an autoscaler | SHA-256 (`registration_tokens.token_hash`, `kind = 'robot'`) | Until revoked or rotated; `maxUses` when set | `POST /api/robots/{id}/revoke`; `POST /api/robots/{id}/rotate` replaces the value |
 | Agent secret | `cas_` + 43 characters | Server, at `/register` | `Authorization: Bearer` on the agent API only | SHA-256 (`agents.secret_hash`); plain in the agent's `credentials.json` | Until the agent re-registers or is deleted | Disable or delete the agent; rotate with `configure` |
 | Job token | `jt_` + 43 characters | Server, at claim | `X-Job-Token` on job-scoped agent calls; `Authorization: Bearer` on the git proxy (since M6) | SHA-256 (`dispatches.job_token_hash`) | While the dispatch runs: at most `timeout_at` plus the cancel grace | Cleared on complete, and when the server fails or requeues the dispatch |
 | Session | `__Host-ci_session` cookie, 32 random bytes | Server, at login | SPA calls | SHA-256 (`sessions.id_hash`) | `CI_SESSION_TTL` idle (12 h default); 7 days at most. An open, visible web UI tab keeps it in use | Logout; expiry; the user is disabled, their password is reset, or they change it in another session |
@@ -208,7 +213,24 @@ Since M9 agents publish and download artifacts with presigned URLs ([artifacts-a
 
 A job token covers one dispatch, the SHAs pinned in its run, its own uploads, and the artifacts its run may read ([Artifacts](#artifacts)). It is not valid for another dispatch.
 
-The three agent credentials are 32 random bytes in base64url after their prefix. Registration token values and agent secrets never appear in the audit log or the server logs; a refused registration is logged with the agent name, pool and client address only.
+The three agent credentials are 32 random bytes in base64url after their prefix; a robot value has the registration token's form. Registration token and robot values and agent secrets never appear in the audit log or the server logs; a refused registration is logged with the agent name, pool and client address only.
+
+## Audit log integrity
+
+Since M14b the audit log is a hash chain ([ADR 0022](adr/0022-roles-own-scope-robots-audit-chain-and-guide.md)):
+
+- **Chain.** A sealer on the leader replica gives each committed row a gap-free sequence number, the previous row's hash and its own hash, about once a second: hash = SHA-256(previous hash followed by the row's canonical bytes), and the first row's previous hash is 32 zero bytes. The canonical bytes are compact JSON of sequence, id, time, actor, action, target type, target id and data, as redacted. Rows written before M14b are sealed in id order on the first pass after the upgrade.
+- **Trigger.** The database refuses UPDATE, DELETE and TRUNCATE on `audit_log`, except the sealer's one write of the chain fields on an unsealed row.
+- **Verify.** `ci-server audit verify` and `POST /api/audit/verify` (`audit.verify`) walk the whole chain and report "verified" with the count and head, or the first break: a sequence gap, a previous-hash mismatch or a hash mismatch, with its sequence and row id. Both report the unsealed rows and their age.
+- **Anchor.** Every hour, and when a replica becomes leader, the sealer writes the head to the server log: an `audit head` line with `seq`, `hash` and `at`. Both verify forms take an anchor `<seq>:<hash>` from such a line or an earlier verify, and fail with `anchor missing` when the chain no longer holds that row with that hash. Only a verify without an anchor updates the stored chain state that the Audit log header shows: an anchor is the caller's own cross-check, so a made-up one cannot raise a false alarm for everyone.
+
+What the chain does not prove:
+
+- **A rewrite of the whole chain.** A database superuser can disable the trigger, change or delete rows, and recompute every hash after them; the chain then verifies on its own. The server's own database credential can do the same: it owns `audit_log` and its trigger, because `ci-server serve` applies migrations. Only a comparison with an anchor kept outside the database detects a rewrite.
+- **Who wrote a row.** INSERT stays allowed, so anyone who can write to the database can add rows that the sealer then chains. The chain proves that sealed rows were not edited or deleted, not who wrote them.
+- **Rows after the anchor.** An anchor covers rows only up to its sequence. Rows sealed after it are checked against each other, not against anything outside the database.
+- **Rows not yet sealed.** A row is unchained for about a second after it commits; the trigger already protects it.
+- **Restores.** A restore from backup brings back an older chain, which verifies. After a restore, verify against the newest head line logged before the backup was taken.
 
 ## Webhook verification
 
@@ -278,6 +300,7 @@ limits stop the compile as soon as they are passed, so an oversized pipeline is 
 **Access**
 
 - [ ] Few admins. Name every account; do not share the bootstrap admin.
+- [ ] Custom roles reviewed before they are assigned, and Own used for people who should reach only their own pipelines, runs and approvals ([rbac.md](rbac.md#scopes-all-and-own)). Own is not an isolation boundary between teams: projects, pools and environment checks are.
 - [ ] `ci-server bootstrap-admin --force` only from the server host, only to recover access, and followed by a review of its `auth.bootstrap_admin` row.
 - [ ] API tokens with a short expiry. Review `last_used_at` and delete stale tokens. After a suspected compromise, change the password and revoke the user's tokens: a password change by the user keeps them.
 - [ ] Release Managers separate from the people who write the pipelines, where the team is large enough.
@@ -285,7 +308,7 @@ limits stop the compile as soon as they are passed, so an oversized pipeline is 
 **Library**
 
 - [ ] Deployment credentials (variable groups and secure files) in a project whose repositories only trusted people can push to: any pipeline of the project, on any branch, can use them, and environment checks do not gate them ([TD-64](tech-debt.md#register)).
-- [ ] Few people with `secrets.manage`: an Admin can replace a secret, though no route shows one.
+- [ ] Few people with `variablegroups.edit` and `securefiles.upload`: they can replace a secret, though no route shows one.
 
 **Environments**
 
@@ -300,6 +323,7 @@ limits stop the compile as soon as they are passed, so an oversized pipeline is 
 
 - [ ] Registration tokens: short expiry, tight `maxUses`, scoped pools and environments, `startDisabled` (hold until enabled) for production. Revoke after the rollout.
 - [ ] On Linux, cloud-init shreds the token file (`deploy/cloud-init.yaml` does). On Windows, the token stays in instance user-data, so keep its expiry short.
+- [ ] Robots only for autoscalers, each in pools of its own, with `startDisabled` (hold until enabled) for production pools. Keep the value in the autoscaler's secret store, never in a VM image. Rotate it after any suspected exposure, and revoke it when the autoscaler is retired.
 - [ ] Separate pools for builds and for production targets. Pull-request builds run code from the PR author; never let them run on production pools.
 - [ ] Pools and hosts per trust boundary: a step can act as its agent in later jobs of any project ([Pipeline code on the agent](#pipeline-code-on-the-agent)). Pull requests from forks on a pool that never runs secret-bearing jobs.
 - [ ] No `mapDockerSocket` on shared agents: it is equivalent to root on the host.
@@ -319,7 +343,8 @@ limits stop the compile as soon as they are passed, so an oversized pipeline is 
 
 **Monitoring**
 
-- [ ] Alert on `access.denied`, `auth.login_failed` bursts, `auth.rate_limited`, `auth.bootstrap_admin`, `regtoken.create`, `environment.checks.update`, `variablegroup.update`, `securefile.upload`, `agent.register` and `agent.reregister` in the audit log.
+- [ ] Alert on `access.denied` (above all with `data.reason` `escalation`, `approver_role` or `last_admin`), `auth.login_failed` bursts, `auth.rate_limited`, `auth.bootstrap_admin`, `regtoken.create`, `robot.create`, `robot.rotate`, `role.create`, `role.update`, `environment.checks.update`, `variablegroup.update`, `securefile.upload`, `agent.register` and `agent.reregister` in the audit log. Watch robot registrations per hour against the autoscaler's usual rate ([architecture.md](architecture.md#11-monitoring-and-alerting-to-add)).
+- [ ] Keep the hourly audit head lines in your log store and verify against one after any database restore (`ci-server audit verify --anchor <seq>:<hash>`). Run a verify on a schedule and alert when it reports broken ([Audit log integrity](#audit-log-integrity)).
 
 ## Reporting a vulnerability
 
@@ -343,4 +368,5 @@ Report suspected vulnerabilities privately. Do **not** open a public issue.
 - Settled in M9: presigned URLs live 15 minutes; who may read an artifact ([Artifacts](#artifacts)).
 - Settled in M10: a fork run deploys through the environment checks, and the claim enforces the fork rule (TD-53 resolved).
 - Settled in M14: the web UI's Content-Security-Policy and security headers, text-only rendering of server text, `ci.lastProject` as the only browser storage, and the 5-minute log stream lifetime ([ADR 0021](adr/0021-web-ui-spa-embed-and-live-logs.md)). The npm packages' licences are checked from the lockfile (TD-33 resolved).
-- Tracked in [tech-debt.md](tech-debt.md): TD-03 (masking gaps for partial or transformed secrets and secure file content), TD-64 (the project is the boundary of the library), TD-55 (a process that leaves its process group escapes the kill on Linux), TD-07 (master key from an environment variable, no KMS or rotation), TD-05 (bundled node24 past end-of-life), TD-57 (no cross-project artifact grant), TD-59 (no requester for trigger-started runs), TD-62 (a fork deployment to a shared VM fails late), TD-87 (one signed-in user can hold a replica's 1,000 log streams).
+- Settled in M14b: roles with All or Own grants, the no-escalation and last-Admin guards, robot tokens, and the audit hash chain with its limits ([ADR 0022](adr/0022-roles-own-scope-robots-audit-chain-and-guide.md)). Signing the chain head with a key kept outside the database is deferred.
+- Tracked in [tech-debt.md](tech-debt.md): TD-03 (masking gaps for partial or transformed secrets and secure file content), TD-64 (the project is the boundary of the library), TD-55 (a process that leaves its process group escapes the kill on Linux), TD-07 (master key from an environment variable, no KMS or rotation), TD-05 (bundled node24 past end-of-life), TD-57 (no cross-project artifact grant), TD-59 (no requester for trigger-started runs), TD-62 (a fork deployment to a shared VM fails late), TD-87 (one signed-in user can hold a replica's 1,000 log streams), TD-93 (verify walks the whole chain on every call).

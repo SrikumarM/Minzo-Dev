@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { after, autoPick, bytes, canRedeploy, dispatchGrid, errorIssues, jobName, locate, named, path, stageColumns, stageTimes, targetLine, track } from './run.js';
+import { after, approvalsLine, autoPick, banner, bytes, canRedeploy, checksLine, dispatchGrid, errorIssues, jobName, jobsLine, locate, named, path, stageColumns, targetLine, track } from './run.js';
 
 const st = (name, dependsOn = []) => ({ name, dependsOn, jobs: [] });
 
@@ -110,17 +110,6 @@ test('errorIssues lists every error as stage > job > step: message, with where i
   ]);
 });
 
-test('stageTimes spans the first step start to the last step end, open while the stage runs', () => {
-  const steps = [
-    { startedAt: '2026-10-20T08:30:05Z', finishedAt: '2026-10-20T08:31:00Z' },
-    { startedAt: '2026-10-20T08:30:01Z', finishedAt: '2026-10-20T08:32:00Z' },
-  ];
-  const stage = (status) => ({ status, jobs: [{ dispatches: [{ steps }] }] });
-  assert.deepEqual(stageTimes(stage('completed')), { start: '2026-10-20T08:30:01Z', end: '2026-10-20T08:32:00Z' });
-  assert.deepEqual(stageTimes(stage('running')), { start: '2026-10-20T08:30:01Z', end: null });
-  assert.deepEqual(stageTimes({ status: 'pending', jobs: [] }), { start: null, end: null });
-});
-
 test('bytes reads sizes in binary units with one decimal', () => {
   assert.equal(bytes(512), '512 B');
   assert.equal(bytes(48213377), '46.0 MB');
@@ -151,4 +140,50 @@ test('the implicit __default stage and job read as Default, and paths leave them
   assert.equal(jobName({ name: 'Ship', instance: 'eu' }), 'Ship (eu)');
   assert.equal(path('__default', '__default', 'Run unit tests'), 'Run unit tests');
   assert.equal(path('Deploy', 'Web', ''), 'Deploy > Web');
+});
+
+const ap = (status, over = {}) => ({ id: 1, status, environment: 'production', stage: 'Deploy_production', canApprove: false, ...over });
+
+test('AE21: banner words one or several pending approvals, actionable or not', () => {
+  assert.deepEqual(banner([ap('pending', { canApprove: true })]), { text: '1 approval needs your review before this run can continue to production', review: true });
+  assert.deepEqual(banner([ap('pending')]), { text: 'Waiting for 1 approval before production', review: false });
+  assert.deepEqual(banner([ap('pending', { id: 1 }), ap('pending', { id: 2, environment: 'staging', stage: 'Deploy_staging' })]), {
+    text: 'Waiting for 2 approvals before production and staging',
+    review: false,
+  });
+  assert.deepEqual(banner([ap('pending', { id: 1, canApprove: true }), ap('pending', { id: 2, canApprove: true })]), {
+    text: '2 approvals need your review before this run can continue to production',
+    review: true,
+  });
+  // R82: the actionable ones are counted when the user can act on any; a manual approval names its stage.
+  assert.deepEqual(banner([ap('pending', { id: 1, canApprove: true, environment: undefined, stage: 'Release', job: 'Sign' }), ap('pending', { id: 2 })]), {
+    text: '1 approval needs your review before this run can continue to Release',
+    review: true,
+  });
+  assert.equal(banner([ap('approved'), ap('rejected')]), null);
+  assert.equal(banner([]), null);
+});
+
+const job = (status, result = null) => ({ status, result });
+
+test('jobsLine reads "n of m jobs completed", or Failed for a failed stage', () => {
+  assert.equal(jobsLine({ status: 'running', jobs: [job('completed', 'Succeeded'), job('running')] }, 2), '1 of 2 jobs completed');
+  assert.equal(jobsLine({ status: 'completed', result: 'Succeeded', jobs: [job('completed', 'Succeeded')] }, 1), '1 of 1 jobs completed');
+  assert.equal(jobsLine({ status: 'completed', result: 'Failed', jobs: [job('completed', 'Failed'), job('completed', 'Succeeded')] }, 2), 'Failed');
+  assert.equal(jobsLine({ status: 'pending', jobs: [] }, 3), '0 of 3 jobs completed', 'a stage not started counts its planned jobs');
+});
+
+test('approvalsLine reads "n of m approved" for a stage that had approvals', () => {
+  assert.equal(approvalsLine([ap('approved'), ap('pending')]), '1 of 2 approved');
+  assert.equal(approvalsLine([ap('pending')]), '0 of 1 approved');
+  assert.equal(approvalsLine([]), null);
+});
+
+test('R86: checksLine counts the pending approvals and lock waits of a waiting stage', () => {
+  const waiting = (reason) => ({ status: 'waiting', waitingReason: reason });
+  assert.equal(checksLine(waiting('approval'), [ap('pending'), ap('approved')]), '1 check in progress');
+  assert.equal(checksLine(waiting('approval'), [ap('pending', { id: 1 }), ap('pending', { id: 2 })]), '2 checks in progress');
+  assert.equal(checksLine(waiting('lock'), []), '1 check in progress');
+  assert.equal(checksLine({ status: 'running' }, [ap('pending')]), null);
+  assert.equal(checksLine(waiting('manual'), []), null, 'a manual start is not a check');
 });

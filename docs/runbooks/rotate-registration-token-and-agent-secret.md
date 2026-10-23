@@ -1,10 +1,10 @@
 # Runbook: rotate a registration token and an agent secret
 
-> Status: the routes and commands below are implemented in milestone M5. The **Registration tokens** and **Pools & agents** screens arrive with the web UI (M14); until then use the API calls shown.
+> Status: the routes and commands below are implemented in milestone M5; robots in M14b. The **Tokens**, **Robots** and **Pools and agents** screens do the same as the API calls shown.
 
-Use this runbook to replace the registration token that new agents use, to rotate the secret of an existing agent, or to contain a leaked credential. Each procedure keeps the fleet deploying while you rotate.
+Use this runbook to replace the registration token that new agents use, to rotate a robot, to rotate the secret of an existing agent, or to contain a leaked credential. Each procedure keeps the fleet deploying while you rotate.
 
-Background: [../agents.md](../agents.md#registration-tokens), [../agents.md](../agents.md#re-registration-and-secret-rotation), [../security.md](../security.md#token-types-and-lifetimes).
+Background: [../agents.md](../agents.md#registration-tokens), [../agents.md](../agents.md#robots), [../agents.md](../agents.md#re-registration-and-secret-rotation), [../security.md](../security.md#token-types-and-lifetimes).
 
 ## When to use
 
@@ -18,14 +18,16 @@ The two credentials are independent:
 | Credential | Used | Rotating it affects |
 |---|---|---|
 | Registration token (`rt_…`) | Only by `ci-agent configure` | New registrations and re-registrations only. Running agents are not affected |
+| Robot (`rt_…`, never expires) | Only by `ci-agent configure`, from the autoscaler's secret store | VMs that boot after the rotation. Running agents are not affected |
 | Agent secret (`cas_…`) | Every agent API call | That one agent. It must re-run `configure` |
 
 ## Prerequisites and access
 
-- Admin: `regtokens.manage` and `agents.manage`, in a global role.
+- Admin, or a global role with `regtokens.view`, `regtokens.create`, `regtokens.revoke`, `robots.view`, `robots.rotate`, `robots.revoke`, `agents.view`, `agents.edit` and `agents.delete`. At Own scope you can act only on the tokens and robots you created and the agents they registered.
 - Write access to wherever the token is stored: cloud-init templates, Windows user-data, launch templates, the secret store.
 - Root or Administrator on the agent host, for secret rotation.
 - An API token in `CI_API_TOKEN`. Creating registration tokens accepts an API token.
+- A signed-in browser session for robots: creating and rotating a robot refuses API tokens, because its value never expires. Use the **Robots** screen.
 
 ## Steps
 
@@ -126,23 +128,43 @@ The two credentials are independent:
    ```
 
 2. **Registration token leaked:** revoke it (procedure A, step 4), then create a new one. Anyone who held it could have registered new agents, or re-registered an existing agent name in its pools.
+   **Robot leaked:** rotate it at once (procedure D), or revoke it if the autoscaling group is gone. Anyone who held it could have registered new agents into its pools; a robot can re-register only agents it registered itself. List them with `GET /api/agents?registeredBy={id}` and delete any you do not recognise.
 3. **Rebuild** a compromised host from a clean image and register it with a new token.
-4. **Review the audit log** for `agent.register`, `agent.reregister`, `regtoken.create`, `regtoken.revoke` and `agent.update`, and review which dispatches the agent ran. The registration rows carry `registrationTokenId` and `clientAddress`, so you can list every agent a leaked token registered:
+4. **Review the audit log** for `agent.register`, `agent.reregister`, `regtoken.create`, `regtoken.revoke`, `robot.create`, `robot.rotate`, `robot.revoke` and `agent.update`, and review which dispatches the agent ran. The registration rows carry `registrationTokenId` (or `robotId` for a robot) and `clientAddress`, so you can list every agent a leaked token or robot registered. The server log also warns `agent registration refused`, with name, pool and client address, for each refused attempt:
 
    ```bash
    curl -sS "https://ci.example.internal/api/audit?action=agent.reregister" \
      -H "Authorization: Bearer $CI_API_TOKEN"
    ```
 
+### D. Rotate a robot
+
+Rotation issues a new value for the same robot and refuses the old one at once; there is no overlap window. Agents the robot registered keep their own secrets and keep running jobs. Only VMs that boot between the rotation and the secret-store update fail to register, so plan a short pause in scale-out, or accept that those VMs retry.
+
+1. **Rotate.** On the **Robots** screen choose the robot, then **Rotate**. The new value is shown once. The call behind it is `POST /api/robots/{id}/rotate` from a signed-in session.
+2. **Store the new value** in the autoscaler's secret store at once, replacing the old one. Never put it in a VM image.
+3. **Test.** Scale out by one VM. It must register: the robot's `uses` and `lastUsedAt` grow, and the agent appears in the robot's agent list:
+
+   ```bash
+   curl -sS "https://ci.example.internal/api/agents?registeredBy=7" \
+     -H "Authorization: Bearer $CI_API_TOKEN"
+   ```
+
+4. A VM that still holds the old value fails `configure` with `401 unauthorized`. Recycle it after the secret store holds the new value.
+
+To retire a robot, revoke it (**Revoke** on the **Robots** screen, or `POST /api/robots/{id}/revoke`). Revoking is permanent: a revoked robot cannot be rotated back to life (`409`); create a new robot instead.
+
 ## Verify
 
 - **Token:** a new VM registers with the new token and the token's `uses` goes up. `configure` with the old token fails with `401 unauthorized`.
+- **Robot:** a new VM registers with the new value, the robot's `uses` and `lastUsedAt` go up and its `rotatedAt` shows the rotation. `configure` with the old value fails with `401 unauthorized`. Agents registered before the rotation still run jobs.
 - **Secret:** the agent is `idle` with the **same agent id**. Its `lastHeartbeatAt` is less than 10 s old. Its environment resource keeps its tags. The audit log has an `agent.reregister` entry.
 - The next job, or a test job, runs on the agent.
 
 ## Rollback
 
 - **Token:** both tokens work until you revoke the old one. Revoke only after the test in A3 passes. If the new token has the wrong scope, create another one; tokens cannot be edited.
+- **Robot:** there is no way back to the old value. If the new value was lost before it reached the secret store, rotate again.
 - **Secret:** there is no way back to the old secret; this is by design. If `configure` failed after the server rotated the secret, `ci-agent run` exits with code 3 and logs that the server refused its secret. Run `configure` again with a valid token.
 - **Duplicate agent** (you used a different `--name` by mistake): delete the extra agent with `DELETE /api/agents/{id}`.
 - **Agent left its environment** (you left out `--environment`): run `configure` again with the right `--environment` and `--tags`.

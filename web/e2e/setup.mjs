@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Shared by the flows. The default export is the global setup: it fetches the harness's seed once,
-// hands it to the workers in CI_SEED, and signs in each seeded user once, saving the session for
-// as(user), because the server allows 5 sign-ins a minute from one address. Flows import test and
+// hands it to the workers in CI_SEED, and saves the session the harness made for each seeded user
+// for as(user), because the server allows 5 sign-ins a minute from one address. Flows import test and
 // expect from here, so each fails on a console error, a page error, a browser dialog or a visible
 // Retry button. A flow that expects a Retry panel sets test.use({ allowRetry: true }); one that
 // expects a failed call sets test.use({ allowCalls: ['422 /api/path/prefix'] }), since Chromium
@@ -13,32 +13,22 @@ import { test as base, expect } from '@playwright/test';
 
 // The harness's control API (TestWebHarness), reachable in its network namespace only.
 const CONTROL = 'http://127.0.0.1:9000';
-const BASE = 'http://localhost:8080';
 const out = (path) => fileURLToPath(new URL(`out/${path}`, import.meta.url));
 
-// The users with a stored session; newcomer signs in through the form (AE7).
-const SIGNED_IN = ['admin', 'relmgr', 'dev.a', 'viewer'];
-
+// Every seeded user but newcomer has a stored session; newcomer signs in through the form (AE7).
 export default async function globalSetup() {
   const res = await fetch(CONTROL + '/seed');
   if (!res.ok) throw new Error(`GET /seed: ${res.status} ${await res.text()}`);
   process.env.CI_SEED = await res.text();
   await mkdir(out('state'), { recursive: true });
-  for (const username of SIGNED_IN) {
-    const login = await fetch(BASE + '/api/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'ci' },
-      body: JSON.stringify({ username, password: seed().users[username] }),
-    });
-    if (!login.ok) throw new Error(`sign-in of ${username}: ${login.status} ${await login.text()}`);
-    const pair = login.headers.getSetCookie()[0].split(';')[0];
-    const at = pair.indexOf('=');
-    const cookie = { name: pair.slice(0, at), value: pair.slice(at + 1), domain: 'localhost', path: '/', expires: -1, httpOnly: true, secure: true, sameSite: 'Strict' };
+  const { sessions, sessionCookie } = seed();
+  for (const [username, value] of Object.entries(sessions)) {
+    const cookie = { name: sessionCookie, value, domain: 'localhost', path: '/', expires: -1, httpOnly: true, secure: true, sameSite: 'Strict' };
     await writeFile(out(`state/${username}.json`), JSON.stringify({ cookies: [cookie], origins: [] }));
   }
 }
 
-// seed returns the answer of /seed: users (name to password), projects, pipelines, runs,
+// seed returns the answer of /seed: users (name to password), sessions, projects, pipelines, runs,
 // approvals and environments by name, agents with their control index, and web-git's webhook secret.
 export const seed = () => JSON.parse(process.env.CI_SEED);
 
@@ -90,13 +80,17 @@ export async function login(page, user) {
   await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeHidden();
 }
 
-// shot saves full-page screenshots at 1280x800 and 360x740 to bin/web-e2e/shots/<name>-<width>.png,
-// then restores the page's size.
+// shot saves full-page screenshots at 1280x800 and 360x740, each in the light and the dark theme
+// (KTD10), to bin/web-e2e/shots/<name>-<width>-<theme>.png, then restores the page's size and leaves
+// the light theme, the flows' default, on.
 export async function shot(page, name) {
   const was = page.viewportSize();
-  for (const size of [{ width: 1280, height: 800 }, { width: 360, height: 740 }]) {
-    await page.setViewportSize(size);
-    await page.screenshot({ path: out(`shots/${name}-${size.width}.png`), fullPage: true });
+  for (const colorScheme of ['dark', 'light']) {
+    await page.emulateMedia({ colorScheme });
+    for (const size of [{ width: 1280, height: 800 }, { width: 360, height: 740 }]) {
+      await page.setViewportSize(size);
+      await page.screenshot({ path: out(`shots/${name}-${size.width}-${colorScheme}.png`), fullPage: true });
+    }
   }
   await page.setViewportSize(was);
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Pure helpers for the Dashboard and the Approvals inbox (docs/web-ui.md sections 3 and 7).
+// Pure helpers for the Dashboard (docs/web-ui.md section 3) and the run page's approvals, and the
+// list reader every screen uses.
 import { span } from './time.js';
 import { path } from './run.js';
 import { api } from './api.js';
@@ -46,16 +47,6 @@ export function offlineTargets(lists) {
     }
   }
   return [...byAgent.values()].sort((a, b) => a.name.localeCompare(b.name));
-}
-
-// oldestFirst orders approvals by request time, the longest waiting first.
-export const oldestFirst = (list) => [...list].sort((a, b) => Date.parse(a.requestedAt) - Date.parse(b.requestedAt) || a.id - b.id);
-
-// decidedOnly joins the polled first page and the pages loaded since, newest first as the server
-// sends them, without pending approvals or an approval that appears on both.
-export function decidedOnly(first, older) {
-  const seen = new Set();
-  return [...first, ...older].filter((a) => a.status !== 'pending' && !seen.has(a.id) && seen.add(a.id));
 }
 
 const STATUS = {

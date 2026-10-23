@@ -20,10 +20,15 @@ const ROUTES = {
   tasks: '/tasks',
   users: '/admin/users',
   audit: '/admin/audit',
+  robots: '/admin/robots',
+  roles: '/admin/roles',
+  projects: '/admin/projects',
+  guide: '/guide',
+  guidePage: '/guide/:page',
   run: '/runs/:id',
 };
 
-// match returns the route name and its params ({project, id}) for a pathname, or notfound.
+// match returns the route name and its params ({project, id, page}) for a pathname, or notfound.
 export function match(path) {
   const segs = path.split('/').slice(1);
   for (const [name, pattern] of Object.entries(ROUTES)) {
@@ -32,13 +37,14 @@ export function match(path) {
     const params = {};
     const ok = want.every((w, i) => {
       if (w === ':id') return /^\d+$/.test(segs[i]) && (params.id = Number(segs[i])) >= 0;
-      if (w !== ':project') return w === segs[i];
+      if (w !== ':project' && w !== ':page') return w === segs[i];
+      const key = w.slice(1);
       try {
-        params.project = decodeURIComponent(segs[i]);
+        params[key] = decodeURIComponent(segs[i]);
       } catch {
         return false;
       }
-      return params.project !== '';
+      return params[key] !== '';
     });
     if (ok) return { name, params };
   }
@@ -60,6 +66,10 @@ export function landing(next, projects, last) {
   const p = projects.includes(last) ? last : projects[0];
   return safeNext(next) ?? (p ? projectPath(p) : '/');
 }
+
+// redirect is where a moved path goes, else null: the Approvals inbox became the Dashboard's
+// approvals panel, so /approvals opens the Dashboard of the last project (plan R81, KTD6).
+export const redirect = (path, projects, last) => (match(path).name === 'approvals' ? landing(null, projects, last) : null);
 
 // withProject is path on another project's same screen; an item page opens that screen's list.
 export function withProject(path, project) {

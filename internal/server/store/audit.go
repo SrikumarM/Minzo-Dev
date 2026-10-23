@@ -4,7 +4,10 @@ package store
 
 import (
 	"context"
+	"errors"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // Event is one audit_log row. Actor is the acting user's username, or "" for the system.
@@ -67,7 +70,8 @@ func redact(v any) any {
 
 // AuditFilter selects audit rows. Zero fields do not filter. TargetID applies only with
 // TargetType. Since is inclusive and Until exclusive. Before is the id cursor: only rows with a
-// smaller id are returned.
+// smaller id are returned. Owner, when not 0, keeps only the rows that user owns: a caller with
+// audit.view at Own (plan R18).
 type AuditFilter struct {
 	Actor      string
 	Action     string
@@ -76,6 +80,7 @@ type AuditFilter struct {
 	Since      time.Time
 	Until      time.Time
 	Before     int64
+	Owner      int64
 	Limit      int
 }
 
@@ -98,8 +103,9 @@ func ListAudit(ctx context.Context, db DB, f AuditFilter) ([]Event, error) {
 			AND ($5::timestamptz IS NULL OR a.at >= $5)
 			AND ($6::timestamptz IS NULL OR a.at < $6)
 			AND ($7::bigint = 0 OR a.id < $7)
+			AND ($9::bigint = 0 OR `+OwnedAuditSQL("a", "$9")+`)
 		ORDER BY a.id DESC LIMIT $8`,
-		f.Actor, f.Action, f.TargetType, f.TargetID, since, until, f.Before, f.Limit)
+		f.Actor, f.Action, f.TargetType, f.TargetID, since, until, f.Before, f.Limit, f.Owner)
 	if err != nil {
 		return nil, err
 	}
@@ -113,4 +119,141 @@ func ListAudit(ctx context.Context, db DB, f AuditFilter) ([]Event, error) {
 		es = append(es, e)
 	}
 	return es, rows.Err()
+}
+
+// ChainRow is one audit_log row as the hash chain covers it (plan R41): ActorID 0 is no actor,
+// Data the stored JSON text. Seq, PrevHash and Hash are zero on an unsealed row.
+type ChainRow struct {
+	ID         int64
+	At         time.Time
+	ActorID    int64
+	Action     string
+	TargetType string
+	TargetID   string
+	Data       []byte
+	Seq        int64
+	PrevHash   []byte
+	Hash       []byte
+}
+
+// ChainLink is the sequence, hash and time of one sealed row, such as the head; Seq 0 is none.
+type ChainLink struct {
+	Seq  int64
+	Hash []byte
+	At   time.Time
+}
+
+const chainCols = `id, at, coalesce(actor_user_id, 0), action, target_type, target_id, data::text,
+	coalesce(seq, 0), coalesce(prev_hash, ''), coalesce(hash, '')`
+
+func scanChainRow(rows pgx.CollectableRow) (ChainRow, error) {
+	var r ChainRow
+	err := rows.Scan(&r.ID, &r.At, &r.ActorID, &r.Action, &r.TargetType, &r.TargetID, &r.Data, &r.Seq, &r.PrevHash, &r.Hash)
+	return r, err
+}
+
+// AuditHead returns the sealed row with the highest sequence, or Seq 0 when none is sealed.
+func AuditHead(ctx context.Context, db DB) (ChainLink, error) {
+	var h ChainLink
+	err := db.QueryRow(ctx, "SELECT seq, hash, at FROM audit_log WHERE seq IS NOT NULL ORDER BY seq DESC LIMIT 1").Scan(&h.Seq, &h.Hash, &h.At)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ChainLink{}, nil
+	}
+	return h, err
+}
+
+// UnsealedAudit locks and returns up to limit committed unsealed rows, in id order.
+func UnsealedAudit(ctx context.Context, tx pgx.Tx, limit int) ([]ChainRow, error) {
+	rows, err := tx.Query(ctx, "SELECT "+chainCols+" FROM audit_log WHERE seq IS NULL ORDER BY id LIMIT $1 FOR UPDATE", limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, scanChainRow)
+}
+
+// SealAudit writes the chain fields of rows in one statement, the one update the audit_log
+// trigger allows (plan R44).
+func SealAudit(ctx context.Context, tx pgx.Tx, rows []ChainRow) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	ids, seqs, prevs, hashes := make([]int64, len(rows)), make([]int64, len(rows)), make([][]byte, len(rows)), make([][]byte, len(rows))
+	for i, r := range rows {
+		ids[i], seqs[i], prevs[i], hashes[i] = r.ID, r.Seq, r.PrevHash, r.Hash
+	}
+	_, err := tx.Exec(ctx, `UPDATE audit_log a SET seq = v.seq, prev_hash = v.prev_hash, hash = v.hash
+		FROM unnest($1::bigint[], $2::bigint[], $3::bytea[], $4::bytea[]) AS v(id, seq, prev_hash, hash)
+		WHERE a.id = v.id`, ids, seqs, prevs, hashes)
+	return err
+}
+
+// AuditChain calls fn with each sealed row in sequence order, on one snapshot, until fn returns
+// false.
+func AuditChain(ctx context.Context, db DB, fn func(ChainRow) bool) error {
+	rows, err := db.Query(ctx, "SELECT "+chainCols+" FROM audit_log WHERE seq IS NOT NULL ORDER BY seq")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		r, err := scanChainRow(rows)
+		if err != nil {
+			return err
+		}
+		if !fn(r) {
+			return nil
+		}
+	}
+	return rows.Err()
+}
+
+// UnsealedAuditStats returns how many rows are not yet sealed and the time of the oldest, nil
+// when none (plan R45).
+func UnsealedAuditStats(ctx context.Context, db DB) (n int64, oldest *time.Time, err error) {
+	err = db.QueryRow(ctx, "SELECT count(*), min(at) FROM audit_log WHERE seq IS NULL").Scan(&n, &oldest)
+	return n, oldest, err
+}
+
+// ChainState is the result of a chain verify, kept in audit_chain_state (plan R45). Count is the
+// sealed rows verified. A pass sets Head; a break sets BreakKind and, where known, BreakSeq and
+// BreakRowID (0: not known).
+type ChainState struct {
+	CheckedAt  time.Time
+	Count      int64
+	Head       ChainLink
+	BreakKind  string
+	BreakSeq   int64
+	BreakRowID int64
+}
+
+// OK reports whether the chain verified.
+func (s ChainState) OK() bool { return s.BreakKind == "" }
+
+// SaveChainState replaces the stored verify result with s.
+func SaveChainState(ctx context.Context, db DB, s ChainState) error {
+	var headAt *time.Time
+	if s.Head.Seq != 0 {
+		headAt = &s.Head.At
+	}
+	_, err := db.Exec(ctx, `INSERT INTO audit_chain_state (checked_at, ok, count, head_seq, head_hash, head_at, break_kind, break_seq, break_row_id)
+		VALUES ($1, $2, $3, NULLIF($4::bigint, 0), $5, $6, NULLIF($7, ''), NULLIF($8::bigint, 0), NULLIF($9::bigint, 0))
+		ON CONFLICT (one) DO UPDATE SET checked_at = EXCLUDED.checked_at, ok = EXCLUDED.ok, count = EXCLUDED.count,
+			head_seq = EXCLUDED.head_seq, head_hash = EXCLUDED.head_hash, head_at = EXCLUDED.head_at,
+			break_kind = EXCLUDED.break_kind, break_seq = EXCLUDED.break_seq, break_row_id = EXCLUDED.break_row_id`,
+		s.CheckedAt, s.OK(), s.Count, s.Head.Seq, s.Head.Hash, headAt, s.BreakKind, s.BreakSeq, s.BreakRowID)
+	return err
+}
+
+// LoadChainState returns the stored verify result, or ErrNotFound before the first verify.
+func LoadChainState(ctx context.Context, db DB) (ChainState, error) {
+	var s ChainState
+	var headAt *time.Time
+	err := db.QueryRow(ctx, `SELECT checked_at, count, coalesce(head_seq, 0), head_hash, head_at, coalesce(break_kind, ''),
+			coalesce(break_seq, 0), coalesce(break_row_id, 0)
+		FROM audit_chain_state`).Scan(&s.CheckedAt, &s.Count, &s.Head.Seq, &s.Head.Hash, &headAt, &s.BreakKind, &s.BreakSeq, &s.BreakRowID)
+	err = one(err)
+	if headAt != nil {
+		s.Head.At = *headAt
+	}
+	return s, err
 }

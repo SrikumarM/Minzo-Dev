@@ -14,6 +14,8 @@ test('slow-log streams live, lets go on scroll, survives a reload and shows mark
   await expect(dialog.getByText('This branch declares no parameters.')).toBeVisible();
   await dialog.getByRole('button', { name: 'Queue run' }).click();
   await expect(page).toHaveURL(/\/runs\/\d+$/);
+  const jobsTab = page.getByRole('button', { name: 'Jobs', exact: true });
+  await jobsTab.click();
 
   const log = page.getByRole('region', { name: 'Log lines' });
   const follow = page.getByRole('button', { name: 'Follow' });
@@ -33,6 +35,7 @@ test('slow-log streams live, lets go on scroll, survives a reload and shows mark
   expect(await log.evaluate((el) => el.scrollTop)).toBe(0);
 
   await page.reload();
+  await jobsTab.click();
   await expect(line(45)).toBeAttached();
   await expect(page.getByRole('button', { name: 'Follow' })).toBeVisible();
   const ids = () => log.locator('[data-line]').evaluateAll((els) => els.map((e) => e.dataset.line));

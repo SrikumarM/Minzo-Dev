@@ -510,3 +510,96 @@ func TestRedeployRoute(t *testing.T) {
 		t.Errorf("failed source: %s", res.Body.String())
 	}
 }
+
+// TestOwnScope covers plan R18, R20, AE1 and AE2: a user who holds Own in platform lists and reads
+// only the runs they requested or whose pipeline they created, and only the pipelines they
+// created; any other run is not found. Queueing at Own needs a pipeline the caller created: one the
+// caller cannot see is not found, one they can see is 403 own_scope.
+func TestOwnScope(t *testing.T) {
+	e, queue, _ := queueEnv(t) // the admin created pipeline app
+	devTan := e.user("dev.tan", store.Assignment{Role: "own", Project: "platform"})
+	rmLee := e.user("rm.lee", global("release_manager"))
+	app, err := store.PipelineByName(ctx, e.pool, "platform", "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	api, err := store.CreatePipeline(ctx, e.pool, store.NewPipeline{Project: "platform", Name: "api", RepositoryID: app.RepositoryID,
+		DefaultBranch: "main", YAMLPath: "pipeline.yml", StatusName: "api"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(ctx, "UPDATE pipelines SET created_by_user_id = $2 WHERE id = $1", api.ID, devTan.ID); err != nil {
+		t.Fatal(err)
+	}
+	requested := func(pipeline int64, by store.User) store.Run {
+		t.Helper()
+		var r store.Run
+		if err := store.InTx(ctx, e.pool, func(tx pgx.Tx) (err error) {
+			r, err = store.CreateRun(ctx, tx, store.NewRun{PipelineID: pipeline, BuildNumber: "1", Name: "run", Reason: "Manual",
+				SourceBranch: "refs/heads/main", SourceSHA: strings.Repeat("a", 40), RequestedByUserID: by.ID})
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	run41 := requested(app.ID, rmLee)        // AE1: rm.lee requested it, on a pipeline dev.tan did not create
+	mine := requested(app.ID, devTan)        // dev.tan requested it
+	run52 := requested(api.ID, store.User{}) // AE2: a push run of dev.tan's pipeline, with no requester
+
+	tok := e.token(devTan)
+	as := func(method, path string, body any) resp {
+		return e.do(req{method: method, path: path, body: body, bearer: tok})
+	}
+	var runs struct{ Items []struct{ ID int64 } }
+	if err := json.Unmarshal(as("GET", "/api/runs?project=platform", nil).want(http.StatusOK).Body.Bytes(), &runs); err != nil {
+		t.Fatal(err)
+	}
+	var ids []int64
+	for _, r := range runs.Items {
+		ids = append(ids, r.ID)
+	}
+	if want := []int64{run52.ID, mine.ID}; !reflect.DeepEqual(ids, want) {
+		t.Fatalf("dev.tan's runs %v, want %v", ids, want)
+	}
+	for _, p := range []string{"", "/timeline"} {
+		as("GET", "/api/runs/"+itoa(run41.ID)+p, nil).want(http.StatusNotFound)
+		as("GET", "/api/runs/"+itoa(run52.ID)+p, nil).want(http.StatusOK)
+		as("GET", "/api/runs/"+itoa(mine.ID)+p, nil).want(http.StatusOK)
+	}
+	as("POST", "/api/runs/"+itoa(run41.ID)+"/cancel", nil).want(http.StatusNotFound)
+	as("POST", "/api/runs/"+itoa(mine.ID)+"/cancel", nil).want(http.StatusAccepted)
+
+	var pipes struct{ Items []struct{ Name string } }
+	if err := json.Unmarshal(as("GET", "/api/projects/platform/pipelines", nil).want(http.StatusOK).Body.Bytes(), &pipes); err != nil {
+		t.Fatal(err)
+	}
+	if len(pipes.Items) != 1 || pipes.Items[0].Name != "api" {
+		t.Fatalf("dev.tan's pipelines %+v", pipes.Items)
+	}
+
+	// runs.queue at Own: dev.tan queues api, which they created, and cannot see app.
+	as("POST", queue, map[string]any{}).want(http.StatusNotFound)
+	as("POST", strings.Replace(queue, itoa(app.ID), itoa(api.ID), 1), map[string]any{}).want(http.StatusCreated)
+	// ops.wong sees app, but holds runs.queue only at Own.
+	if _, err := e.pool.Exec(ctx, `INSERT INTO roles (id, name) VALUES ('ops', 'Ops');
+		INSERT INTO role_grants VALUES ('ops', 'pipelines.view', 'all'), ('ops', 'runs.view', 'all'), ('ops', 'runs.queue', 'own');
+		UPDATE rbac_state SET version = version + 1`); err != nil {
+		t.Fatal(err)
+	}
+	ops := e.token(e.user("ops.wong", global("ops")))
+	if got := e.do(req{method: "POST", path: queue, body: map[string]any{}, bearer: ops}).want(http.StatusForbidden); got.code() != "own_scope" {
+		t.Fatalf("code %q", got.code())
+	}
+	// The pipeline is the item runs.queue acts on: seen through pipelines.view at All, it is 403
+	// own_scope even though runs.view is only at Own.
+	if _, err := e.pool.Exec(ctx, `INSERT INTO roles (id, name) VALUES ('opsown', 'Ops own');
+		INSERT INTO role_grants VALUES ('opsown', 'pipelines.view', 'all'), ('opsown', 'runs.view', 'own'), ('opsown', 'runs.queue', 'own');
+		UPDATE rbac_state SET version = version + 1`); err != nil {
+		t.Fatal(err)
+	}
+	opsOwn := e.token(e.user("ops.ng", global("opsown")))
+	if got := e.do(req{method: "POST", path: queue, body: map[string]any{}, bearer: opsOwn}).want(http.StatusForbidden); got.code() != "own_scope" {
+		t.Fatalf("code %q, want own_scope", got.code())
+	}
+}

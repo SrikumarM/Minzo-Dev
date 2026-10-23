@@ -73,3 +73,24 @@ func TestDispatchLogs(t *testing.T) {
 		t.Fatalf("404 bodies differ: %q", bodies)
 	}
 }
+
+// TestDispatchLogsOwn covers plan R18 and R20: the log of a run outside the caller's Own scope is
+// not found, read or streamed; the log of a run they requested is read.
+func TestDispatchLogsOwn(t *testing.T) {
+	e, _, _ := queueEnv(t)
+	r := runOf(e, nil, false) // of the admin's pipeline, with no requester
+	id, err := store.CreateDispatch(ctx, e.pool, store.NewDispatch{PoolID: e.poolID("linux"), RunID: &r.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	devTan := e.user("dev.tan", store.Assignment{Role: "own", Project: "platform"})
+	tok := e.token(devTan)
+	path := fmt.Sprintf("/api/dispatches/%d/logs", id)
+	for _, q := range []string{"", "?stream=1"} {
+		e.do(req{method: "GET", path: path + q, bearer: tok}).want(http.StatusNotFound)
+	}
+	if _, err := e.pool.Exec(ctx, "UPDATE runs SET requested_by_user_id = $2 WHERE id = $1", r.ID, devTan.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.do(req{method: "GET", path: path, bearer: tok}).want(http.StatusOK)
+}

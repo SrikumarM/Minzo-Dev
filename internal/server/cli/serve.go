@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/batikair/pipelines/internal/server/api"
+	"github.com/batikair/pipelines/internal/server/auditchain"
 	"github.com/batikair/pipelines/internal/server/compiler"
 	"github.com/batikair/pipelines/internal/server/config"
 	"github.com/batikair/pipelines/internal/server/cronrunner"
@@ -82,7 +83,7 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 	for _, name := range applied {
 		log.Info("applied migration", "file", name)
 	}
-	m, err := rbac.LoadMatrix(ctx, pool)
+	roles, err := rbac.NewCache(ctx, pool)
 	if err != nil {
 		return err
 	}
@@ -118,8 +119,8 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 	wg.Go(func() { hub.Run(ctx, connect) })
 	wg.Go(func() {
 		(&leader.Leader{Connect: connect, Log: log}).Run(ctx, func(ctx context.Context) {
-			// A new term starts a new watchdog, in grace, and a new cron runner, scheduler and log
-			// retention beside it.
+			// A new term starts a new watchdog, in grace, and a new cron runner, scheduler, log
+			// retention and audit sealer beside it.
 			var term sync.WaitGroup
 			term.Go(func() { cronrunner.New(pool, log, cronrunner.Options{}).Run(ctx) })
 			term.Go(func() { retention.New(pool, log, retention.Options{Days: cfg.LogRetentionDays}).Run(ctx) })
@@ -131,6 +132,7 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 				scheduler.New(pool, log, scheduler.Options{Recompute: recompute, StatusWake: statuses.Wake, Tasks: comp.Tasks(),
 					PublicURL: cfg.PublicURL, Sealer: sealer}).Run(ctx)
 			})
+			term.Go(func() { auditchain.NewSealer(pool, log, auditchain.Options{}).Run(ctx) })
 			watchdog.New(pool, log, watchdog.Options{Timeout: cfg.HeartbeatTimeout}).Run(ctx)
 			term.Wait()
 		})
@@ -165,7 +167,7 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 	// Outside the API's gates: the dispatch's job token is the proxy's only credential (ADR 0002).
 	mux.Handle(gitproxy.Pattern, proxy)
 	mux.Handle("/", web.Handler())
-	mux.Handle("/api/", api.New(pool, m, api.Options{SessionTTL: cfg.SessionTTL, TrustedProxies: cfg.TrustedProxies, Log: log,
+	mux.Handle("/api/", api.New(pool, roles, api.Options{SessionTTL: cfg.SessionTTL, TrustedProxies: cfg.TrustedProxies, Log: log,
 		Hub: hub, PollStop: pollStop, Sealer: sealer, Wake: worker.Wake, PublicURL: cfg.PublicURL, Mirrors: mirrors, Runs: creator,
 		Objects: objs, Tasks: comp.Tasks()}))
 	// No WriteTimeout: a proxied checkout streams for as long as the pack takes.

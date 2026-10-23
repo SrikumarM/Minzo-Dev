@@ -1,27 +1,58 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* The design plan of docs/web-ui.md section 19: the signal box. Use only these tokens. */
+/* The design plan of docs/web-ui.md section 19: the signal box, worked from the lever frame.
+   This file holds the tokens and the shared parts; a screen's own styles sit beside it in
+   screens/ (KTD7). Use only these tokens. */
 
 :root {
-  --ballast: #eef0ec;
-  --paper: #ffffff;
-  --graphite: #1f2630;
+  --ground: #f1f2ef; /* Ballast */
+  --surface: #ffffff; /* Paper */
+  --raised: #e6e8e3;
+  --ink: #1f2630; /* Graphite */
+  --muted: #566070;
+  --line: #dcdfd9;
+  --rule: #eceeea;
+  --edge: #7d858e;
   --red: #b42318;
   --amber: #8a5200;
   --green: #17703f;
-  --muted: #555e69;
-  --rule: #d9ddd6;
-  --edge: #8c949c;
-  --red-tint: #fbe9e7;
-  --amber-tint: #fbf0dc;
-  --green-tint: #e3f2e8;
+  --red-tint: #fdecea;
+  --amber-tint: #fcf1de;
+  --green-tint: #e5f3ea;
+  --shadow: 0 12px 32px rgb(31 38 48 / 0.18);
+  --scrim: rgb(31 38 48 / 0.4);
 
   --font-text: Seravek, "Gill Sans Nova", Ubuntu, Calibri, "DejaVu Sans", source-sans-pro, sans-serif;
   --font-mono: ui-monospace, "Cascadia Mono", "Segoe UI Mono", "Liberation Mono", Menlo, Consolas, monospace;
 
-  --inset: 24px; /* the one left edge inside the canvas */
+  --inset: 24px; /* the one left edge inside the sheet */
   --control: 32px; /* height of buttons, inputs and selects in one row */
-  --radius: 6px;
+  --radius: 8px; /* the sheet, side sheets, menus */
+  --radius-control: 6px;
+  --radius-chip: 4px;
   color-scheme: light;
+}
+
+/* R4: the dark value set follows the system setting; every pair meets the section 19 contrast table */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground: #131413;
+    --surface: #1b1d1b;
+    --raised: #2a2d2a;
+    --ink: #e8ebe7;
+    --muted: #a2a9a3;
+    --line: #323632;
+    --rule: #272a27;
+    --edge: #737b74;
+    --red: #f2735f;
+    --amber: #e2a94b;
+    --green: #5dc58b;
+    --red-tint: #3b1f1a;
+    --amber-tint: #352a10;
+    --green-tint: #16301f;
+    --shadow: 0 12px 32px rgb(0 0 0 / 0.5);
+    --scrim: rgb(0 0 0 / 0.6);
+    color-scheme: dark;
+  }
 }
 
 @media (max-width: 640px) {
@@ -43,8 +74,8 @@ html {
 
 body {
   margin: 0;
-  background: var(--ballast);
-  color: var(--graphite);
+  background: var(--ground);
+  color: var(--ink);
   font: 400 14px/20px var(--font-text);
 }
 
@@ -59,7 +90,6 @@ h1 {
   font-size: 24px;
   line-height: 32px;
   font-weight: 600;
-  padding: 16px var(--inset) 16px;
 }
 
 h2 {
@@ -75,17 +105,22 @@ form + p {
 }
 
 a {
-  color: var(--graphite);
+  color: var(--ink);
   text-underline-offset: 2px;
 }
 
 :focus-visible {
-  outline: 2px solid var(--graphite);
+  outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
 
 main:focus {
   outline: none;
+}
+
+/* hidden wins over any display a part sets, such as a listbox inside a grid list */
+[hidden] {
+  display: none !important;
 }
 
 .muted {
@@ -111,22 +146,46 @@ main:focus {
   white-space: nowrap;
 }
 
-/* Buttons: secondary outlined by default; .primary is the one Graphite fill per view. */
+/* Icons: 16px outline, 1.5px stroke, round ends (Glyph.jsx) */
+.glyph {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.glyph .fill {
+  fill: currentColor;
+  stroke: none;
+}
+
+.glyph .dot {
+  stroke-width: 2.5;
+}
+
+/* Buttons: secondary outlined by default; .primary is the one Graphite fill per view;
+   .icon is a square icon-only button with an aria-label. */
 button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   min-height: var(--control);
   padding: 0 12px;
   border: 1px solid var(--edge);
-  border-radius: 4px;
-  background: var(--paper);
-  color: var(--graphite);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--ink);
   font: 600 14px/20px var(--font-text);
   cursor: pointer;
 }
 
 button.primary {
-  background: var(--graphite);
-  border-color: var(--graphite);
-  color: var(--paper);
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--surface);
 }
 
 button.danger {
@@ -143,6 +202,19 @@ button.text {
   text-underline-offset: 2px;
 }
 
+button.icon {
+  width: var(--control);
+  padding: 0;
+  border-color: transparent;
+  background: none;
+  color: var(--muted);
+}
+
+button.icon:hover {
+  background: var(--raised);
+  color: var(--ink);
+}
+
 button:disabled {
   opacity: 0.55;
   cursor: not-allowed;
@@ -154,20 +226,24 @@ select,
 textarea {
   min-height: var(--control);
   width: 100%;
-  padding: 0 8px;
+  padding: 0 10px;
   border: 1px solid var(--edge);
-  border-radius: 4px;
-  background: var(--paper);
-  color: var(--graphite);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--ink);
   font: 400 14px/20px var(--font-text);
 }
 
 textarea {
-  padding: 6px 8px;
+  padding: 6px 10px;
 }
 
 select {
   width: auto;
+}
+
+input::placeholder {
+  color: var(--muted);
 }
 
 .field {
@@ -221,7 +297,7 @@ select {
   background: var(--amber-tint);
   color: var(--amber);
   padding: 4px 8px;
-  border-radius: 4px;
+  border-radius: var(--radius-chip);
 }
 
 /* Status lamps: shape and label carry the meaning, colour follows it */
@@ -261,7 +337,7 @@ select {
 }
 
 .lamp .knock {
-  stroke: var(--paper);
+  stroke: var(--surface);
 }
 
 .lamp-succeeded,
@@ -283,167 +359,339 @@ select {
 .lamp-canceled,
 .lamp-running,
 .lamp-busy {
-  color: var(--graphite);
+  color: var(--ink);
 }
 
-/* Shell: Ballast chrome, Paper sheets */
+/* Status chips: the lamp and a word on the status's tint (Chip.jsx) */
+.chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  min-height: 20px;
+  padding: 0 8px 0 4px;
+  border-radius: var(--radius-chip);
+  background: var(--raised);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.chip .lamp {
+  width: 14px;
+  height: 14px;
+}
+
+.chip-green {
+  background: var(--green-tint);
+  color: var(--green);
+}
+
+.chip-amber {
+  background: var(--amber-tint);
+  color: var(--amber);
+}
+
+.chip-red {
+  background: var(--red-tint);
+  color: var(--red);
+}
+
+/* Shell: the sidebar on Ballast, the screen on one Paper sheet inset from the window */
 .shell {
   display: grid;
-  grid-template-columns: 224px minmax(0, 1fr);
-  grid-template-rows: 48px 1fr;
+  grid-template-columns: 232px minmax(0, 1fr);
   min-height: 100vh;
 }
 
 .topbar {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  height: 48px;
-  padding: 0 var(--inset);
+  display: none;
 }
 
-.wordmark {
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--ink);
   font-size: 16px;
   line-height: 24px;
   font-weight: 600;
   text-decoration: none;
-  margin-right: 12px;
 }
 
-.picker {
-  min-width: 0;
-  max-width: 220px;
+.brand .glyph {
+  width: 20px;
+  height: 20px;
 }
 
-.user-button {
-  margin-left: auto;
-  border-color: transparent;
-  background: none;
-  max-width: 240px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.sidebar {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow-y: auto;
+  padding: 12px 12px 8px;
 }
 
-.menu {
-  inset: 44px var(--inset) auto auto;
-  margin: 0;
-  min-width: 180px;
-  padding: 4px;
-  border: 1px solid var(--rule);
-  border-radius: var(--radius);
-  background: var(--paper);
-  color: var(--graphite);
-  box-shadow: 0 8px 24px rgb(31 38 48 / 0.16);
-}
-
-.menu > a,
-.menu > button {
+.sidebar-head {
   display: flex;
   align-items: center;
-  width: 100%;
-  min-height: var(--control);
-  padding: 0 12px;
-  border: 0;
-  border-radius: 4px;
-  background: none;
-  font: 400 14px/20px var(--font-text);
-  text-align: left;
-  text-decoration: none;
+  justify-content: space-between;
+  min-height: 40px;
+  padding: 0 4px 8px 12px;
 }
 
-.menu > a:hover,
-.menu > button:hover {
-  background: var(--ballast);
+.switcher {
+  margin-bottom: 4px;
 }
 
-.menu .error {
-  margin: 4px 12px;
-}
-
-.menu-button {
-  display: none;
-}
-
-.nav {
-  padding: 4px 12px 24px;
-}
-
-.nav ul {
-  list-style: none;
-  padding: 0;
-}
-
-.nav a,
-.nav button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 32px;
-  padding: 6px 12px;
-  border: 0;
-  border-radius: var(--radius);
-  background: none;
-  color: var(--muted);
-  font: 400 14px/20px var(--font-text);
-  text-align: left;
-  text-decoration: none;
-}
-
-.nav a:hover,
-.nav button:hover {
-  color: var(--graphite);
-}
-
-.nav a[aria-current="page"] {
-  background: var(--paper);
-  color: var(--graphite);
-  font-weight: 600;
-}
-
-.nav-group {
-  margin: 20px 12px 4px;
+.sidebar h2 {
+  margin: 16px 12px 4px;
   color: var(--muted);
   font-size: 12px;
   line-height: 16px;
   font-weight: 400;
 }
 
-.nav-account {
-  display: none;
+.sidebar ul {
+  display: grid;
+  gap: 2px;
+  padding: 0;
+  list-style: none;
 }
 
-.badge {
+.sidebar a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  padding: 6px 12px;
+  border-radius: var(--radius-control);
+  text-decoration: none;
+}
+
+.sidebar a .glyph {
+  color: var(--muted);
+}
+
+.sidebar a:hover,
+.sidebar a[aria-current="page"] {
+  background: var(--raised);
+}
+
+.sidebar a[aria-current="page"] .glyph {
+  color: var(--ink);
+}
+
+.nav-count {
   margin-left: auto;
+  min-width: 20px;
   padding: 0 6px;
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--amber-tint);
   color: var(--amber);
   font-size: 12px;
-  line-height: 16px;
+  line-height: 20px;
   font-weight: 600;
+  text-align: center;
   font-variant-numeric: tabular-nums;
 }
 
-main {
-  min-width: 0;
-  max-width: 1440px;
-  padding: 0 24px 48px 0;
+.sidebar-foot {
+  margin-top: auto;
+  padding-top: 16px;
 }
 
+.user-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 10px 12px 4px;
+  border-top: 1px solid var(--line);
+}
+
+.initial {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--raised);
+  font-size: 12px;
+  line-height: 24px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.user-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar .error {
+  margin: 4px 12px;
+}
+
+.shell > main {
+  min-width: 0;
+  min-height: calc(100vh - 16px);
+  margin: 8px 8px 8px 0;
+  padding: 24px var(--inset) 48px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+/* An M14 screen sets its h1 straight on the sheet until its unit moves it to PageHeader */
+main > h1 {
+  margin-bottom: 20px;
+}
+
+/* Below 900px the sidebar folds behind Menu into a sheet from the left; the screen fills the window */
+@media (max-width: 900px) {
+  .shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 48px 1fr;
+  }
+
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 48px;
+    padding: 0 8px;
+    background: var(--ground);
+  }
+
+  .sidebar {
+    display: none;
+  }
+
+  .sidebar.open {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 20;
+    display: flex;
+    width: min(300px, calc(100vw - 48px));
+    background: var(--ground);
+    box-shadow: var(--shadow);
+  }
+
+  .scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 15;
+    background: var(--scrim);
+  }
+
+  .shell > main {
+    min-height: calc(100vh - 48px);
+    margin: 0;
+    border-width: 1px 0 0;
+    border-radius: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  h1 {
+    font-size: 20px;
+    line-height: 28px;
+  }
+
+  .shell > main {
+    padding-top: 16px;
+  }
+
+  .sidebar a,
+  .tabs button,
+  button.text {
+    min-height: 44px;
+  }
+}
+
+/* Page header: the h1, a line about the data, the actions at the right (PageHeader.jsx) */
+.page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 24px;
+  margin-bottom: 20px;
+}
+
+.page-header p {
+  margin-top: 4px;
+}
+
+.page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Toolbar: search, filters, the count at the right (Toolbar.jsx) */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.search {
+  position: relative;
+  display: flex;
+  flex: 0 1 280px;
+  align-items: center;
+}
+
+.search .glyph {
+  position: absolute;
+  left: 10px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.search input {
+  padding-left: 32px;
+}
+
+.toolbar-count {
+  margin-left: auto;
+}
+
+@media (max-width: 640px) {
+  .search {
+    flex-basis: 100%;
+  }
+}
+
+/* Empty states (Empty.jsx) */
+.empty {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 32px 16px;
+  color: var(--muted);
+  text-align: center;
+}
+
+/* M14 screens: panels as regions of one bordered group, divided by rules. .cols puts two side by side. */
 .sheet {
-  background: var(--paper);
-  border: 1px solid var(--rule);
+  background: var(--surface);
+  border: 1px solid var(--line);
   border-radius: var(--radius);
 }
 
-.sheet.narrow {
-  max-width: 440px;
-}
-
-/* Panels are regions of one sheet, divided by Rules. .cols puts two regions side by side. */
 .panel {
   padding: 16px var(--inset) 24px;
   min-width: 0;
@@ -453,7 +701,7 @@ main {
 .sheet > .cols + .panel,
 .sheet > .panel + .cols,
 .sheet > .cols + .cols {
-  border-top: 1px solid var(--rule);
+  border-top: 1px solid var(--line);
 }
 
 .cols {
@@ -462,7 +710,7 @@ main {
 }
 
 .cols > .panel + .panel {
-  border-left: 1px solid var(--rule);
+  border-left: 1px solid var(--line);
 }
 
 .panel-head {
@@ -481,15 +729,6 @@ main {
   font-variant-numeric: tabular-nums;
 }
 
-.panel-empty {
-  display: grid;
-  justify-items: center;
-  gap: 12px;
-  padding: 16px 0;
-  color: var(--muted);
-  text-align: center;
-}
-
 .actions,
 .copy-row {
   display: flex;
@@ -499,7 +738,24 @@ main {
   margin-top: 16px;
 }
 
-/* Tables: muted sentence-case headers without a band, Rule row lines, no zebra */
+@media (max-width: 900px) {
+  .cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cols > .panel + .panel {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+}
+
+@media (max-width: 640px) {
+  .sheet .panel {
+    padding: 12px var(--inset) 16px;
+  }
+}
+
+/* Tables: rules and alignment; muted sentence-case headers without a band, no zebra */
 .table-frame {
   overflow-x: auto;
 }
@@ -511,7 +767,7 @@ table {
 
 th {
   padding: 0 12px 8px;
-  border-bottom: 1px solid var(--rule);
+  border-bottom: 1px solid var(--line);
   color: var(--muted);
   font-size: 12px;
   line-height: 16px;
@@ -549,7 +805,7 @@ th.num {
 .tabs {
   display: flex;
   gap: 16px;
-  border-bottom: 1px solid var(--rule);
+  border-bottom: 1px solid var(--line);
 }
 
 .tabs button {
@@ -564,20 +820,182 @@ th.num {
 }
 
 .tabs button[aria-pressed="true"] {
-  border-bottom-color: var(--graphite);
-  color: var(--graphite);
+  border-bottom-color: var(--ink);
+  color: var(--ink);
   font-weight: 600;
 }
 
-/* Dialogs float, so they alone carry a shadow; they fade in as the person opens them */
+/* Overflow menu: a popover that floats, so it alone with dialogs carries a shadow (OverflowMenu.jsx) */
+.menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  min-width: 180px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+}
+
+.menu:popover-open {
+  animation: fade-in 120ms ease-out;
+}
+
+.menu > a,
+.menu > button {
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+  min-height: var(--control);
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--ink);
+  font-weight: 400;
+  text-align: left;
+  text-decoration: none;
+}
+
+.menu > a:hover,
+.menu > button:hover,
+.menu > :focus {
+  background: var(--raised);
+}
+
+.menu > :focus-visible {
+  outline-offset: -2px;
+}
+
+.menu > .danger {
+  color: var(--red);
+}
+
+/* Select and MultiSelect: a combobox over a listbox (Select.jsx) */
+.combo {
+  position: relative;
+  display: grid;
+  gap: 4px;
+  max-width: 360px;
+  margin-bottom: 16px;
+}
+
+.switcher .combo {
+  max-width: none;
+  margin: 0;
+}
+
+.combo-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-height: var(--control);
+  padding: 2px 8px 2px 10px;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  cursor: text;
+}
+
+.combo-box:focus-within {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.combo-box input {
+  flex: 1;
+  width: auto;
+  min-width: 64px;
+  min-height: 26px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.combo-box input:focus-visible {
+  outline: none;
+}
+
+.combo-box > .glyph {
+  color: var(--muted);
+}
+
+.token {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding-left: 8px;
+  border-radius: var(--radius-chip);
+  background: var(--raised);
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.token button.icon {
+  width: 24px;
+  min-height: 24px;
+}
+
+.listbox {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  max-height: 240px;
+  margin: 4px 0 0;
+  padding: 4px;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.listbox li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 32px;
+  padding: 6px 10px;
+  border-radius: var(--radius-control);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.listbox li[aria-selected="true"] {
+  background: var(--raised);
+}
+
+.listbox .listbox-state {
+  color: var(--muted);
+  cursor: default;
+}
+
+@media (max-width: 640px) {
+  .combo-box {
+    min-height: 44px;
+  }
+
+  .listbox li {
+    min-height: 44px;
+  }
+}
+
+/* Dialogs and side sheets float, so they carry a shadow; they fade in as the person opens them */
 .dialog {
   width: min(480px, calc(100vw - 32px));
-  padding: 24px;
-  border: 1px solid var(--rule);
+  padding: 0;
+  border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: var(--paper);
-  color: var(--graphite);
-  box-shadow: 0 12px 32px rgb(31 38 48 / 0.2);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow);
 }
 
 .dialog[open] {
@@ -585,11 +1003,68 @@ th.num {
 }
 
 .dialog::backdrop {
-  background: rgb(31 38 48 / 0.4);
+  background: var(--scrim);
 }
 
-.dialog h2 {
-  margin-bottom: 16px;
+.dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 24px 24px 0;
+}
+
+.dialog-body {
+  padding: 16px 24px 0;
+}
+
+.dialog .actions {
+  padding: 0 24px 24px;
+}
+
+/* Side sheet: from the right, full height; full screen below 640px (SideSheet in Dialog.jsx) */
+.dialog.side {
+  width: min(480px, 100vw);
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0 0 0 auto;
+  border-width: 0 0 0 1px;
+  border-radius: 0;
+}
+
+.dialog.side[open] {
+  animation: sheet-in 160ms ease-out;
+}
+
+.dialog.side form {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.dialog.side .dialog-head {
+  padding: 12px 12px 12px 24px;
+  border-bottom: 1px solid var(--line);
+}
+
+.dialog.side .dialog-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px 24px;
+}
+
+.dialog.side .actions {
+  margin: 0;
+  padding: 16px 24px;
+  border-top: 1px solid var(--line);
+}
+
+@media (max-width: 640px) {
+  .dialog.side {
+    width: 100vw;
+    border: 0;
+  }
 }
 
 @keyframes fade-in {
@@ -598,94 +1073,61 @@ th.num {
   }
 }
 
-/* Pages without the shell: sign-in and loading */
-.page-alone main {
-  padding: 0 var(--inset) 48px;
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+
+/* Toasts: an action finished (Toast.jsx) */
+.toasts {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 40;
+  display: grid;
+  gap: 8px;
+  max-width: min(400px, calc(100vw - 32px));
+}
+
+.toast {
+  padding: 10px 14px;
+  border-radius: var(--radius-control);
+  background: var(--ink);
+  color: var(--surface);
+  box-shadow: var(--shadow);
+  animation: fade-in 120ms ease-out;
+}
+
+/* The one column outside the shell: sign-in, choose a password; and loading */
+.alone {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 24px;
+  min-height: 100vh;
+  padding: 64px 16px;
+}
+
+.alone-sheet {
+  width: min(400px, 100%);
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.alone-sheet h1 {
+  margin-bottom: 16px;
+}
+
+.alone-sheet .field {
   max-width: none;
 }
 
 .boot {
   padding: 24px var(--inset);
-}
-
-/* Below 900px the navigation folds behind Menu into a full-height sheet; nothing else moves */
-@media (max-width: 900px) {
-  .shell {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .menu-button {
-    display: inline-block;
-  }
-
-  .wordmark {
-    margin-right: 0;
-  }
-
-  .user-button,
-  .menu {
-    display: none;
-  }
-
-  .nav {
-    display: none;
-  }
-
-  .nav.open {
-    display: block;
-    position: fixed;
-    inset: 48px 0 0;
-    z-index: 10;
-    overflow-y: auto;
-    padding: 8px var(--inset) 24px;
-    background: var(--ballast);
-  }
-
-  .nav.open .nav-account {
-    display: block;
-    margin-top: 20px;
-    padding-top: 12px;
-    border-top: 1px solid var(--rule);
-  }
-
-  .nav .error {
-    margin: 4px 12px;
-  }
-
-  main {
-    padding: 0 var(--inset) 48px;
-  }
-
-  .cols {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .cols > .panel + .panel {
-    border-left: 0;
-    border-top: 1px solid var(--rule);
-  }
-}
-
-@media (max-width: 640px) {
-  h1 {
-    font-size: 20px;
-    line-height: 28px;
-  }
-
-  .topbar {
-    gap: 8px;
-  }
-
-  .nav a,
-  .nav button,
-  .tabs button,
-  button.text {
-    min-height: 44px;
-  }
-
-  .sheet .panel {
-    padding: 12px var(--inset) 16px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -762,7 +1204,7 @@ th.num {
 }
 
 .instructions {
-  color: var(--graphite);
+  color: var(--ink);
   white-space: pre-wrap;
 }
 
@@ -825,12 +1267,12 @@ th.num {
   left: 0;
   z-index: 1;
   min-width: 120px;
-  background: var(--paper);
+  background: var(--surface);
 }
 
 .deployed tbody th {
   padding: 12px 12px 12px 0;
-  color: var(--graphite);
+  color: var(--ink);
   font-size: 14px;
   line-height: 20px;
   font-weight: 600;
@@ -948,7 +1390,7 @@ th.num {
   min-height: 16px;
   margin: 0;
   flex: none;
-  accent-color: var(--graphite);
+  accent-color: var(--ink);
 }
 
 .fieldset {
@@ -1073,7 +1515,7 @@ th.num {
   margin: 0;
   padding: 8px 12px;
   border-radius: 4px;
-  background: var(--ballast);
+  background: var(--ground);
   font-size: 12px;
   line-height: 16px;
   white-space: pre-wrap;
@@ -1139,12 +1581,7 @@ th.num {
   align-items: center;
   justify-content: space-between;
   gap: 8px 16px;
-  padding: 16px var(--inset);
-}
-
-.page-head h1,
-.run-head h1 {
-  padding: 0;
+  margin-bottom: 20px;
 }
 
 .facts {
@@ -1275,7 +1712,7 @@ button.issue-link {
 
 .track-lines path {
   fill: none;
-  stroke: var(--graphite);
+  stroke: var(--ink);
   stroke-width: 3; /* the track is the run page's one bold mark */
 }
 
@@ -1314,7 +1751,7 @@ button.issue-link {
   align-items: center;
   gap: 6px;
   max-width: 100%;
-  background: var(--paper);
+  background: var(--surface);
 }
 
 .station-name {
@@ -1401,7 +1838,7 @@ button.tree-button {
 
 .tree-button:hover,
 .tree-button[aria-current="true"] {
-  background: var(--ballast);
+  background: var(--ground);
 }
 
 .tree-button[aria-current="true"] {
@@ -1463,8 +1900,8 @@ button.tree-button {
 }
 
 .log-panel .panel-head button[aria-pressed="true"] {
-  border-color: var(--graphite);
-  background: var(--ballast);
+  border-color: var(--ink);
+  background: var(--ground);
 }
 
 .log {
@@ -1525,7 +1962,7 @@ button.tree-button {
 }
 
 .log-mark {
-  background: var(--ballast);
+  background: var(--ground);
   outline: 1px solid var(--edge);
   outline-offset: -1px;
 }

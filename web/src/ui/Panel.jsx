@@ -6,6 +6,7 @@
 // empty (data => true when there is nothing to show), emptyText, emptyAction (node, when permitted),
 // className, children (data => node, or a node).
 import { useId } from 'react';
+import { Empty } from './Empty.jsx';
 
 export function Panel({ title, count, actions, poll, empty, emptyText, emptyAction, className = '', children }) {
   const id = useId();
@@ -28,12 +29,7 @@ export function Panel({ title, count, actions, poll, empty, emptyText, emptyActi
   } else if (poll && data === undefined) {
     body = <p className="panel-state muted">Loading</p>;
   } else if (empty?.(data)) {
-    body = (
-      <div className="panel-empty">
-        <p>{emptyText}</p>
-        {emptyAction}
-      </div>
-    );
+    body = <Empty action={emptyAction}>{emptyText}</Empty>;
   } else {
     body = typeof children === 'function' ? children(data) : children;
   }

@@ -56,11 +56,11 @@ func TestListUsersCursor(t *testing.T) {
 	for _, n := range []string{"a", "b", "c"} {
 		mustUser(t, pool, n)
 	}
-	first, err := store.ListUsers(ctx, pool, 0, 2)
+	first, err := store.ListUsers(ctx, pool, nil, 0, 2)
 	if err != nil || len(first) != 2 || first[0].Username != "a" {
 		t.Fatalf("page 1 = %v, %v", first, err)
 	}
-	rest, err := store.ListUsers(ctx, pool, first[1].ID, 2)
+	rest, err := store.ListUsers(ctx, pool, nil, first[1].ID, 2)
 	if err != nil || len(rest) != 1 || rest[0].Username != "c" {
 		t.Fatalf("page 2 = %v, %v", rest, err)
 	}

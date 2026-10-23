@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/batikair/pipelines/internal/server/gitprovider"
 	"github.com/batikair/pipelines/internal/server/store"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -139,8 +140,8 @@ func TestApprovals(t *testing.T) {
 	requestedBy(run, "rm.lee")
 	as("rm.lee", "approve", id, "").want(http.StatusConflict)
 
-	// R28, R29: a listed user without releases.approve may respond to a manual approval; an unlisted
-	// Developer may not; the requester may not when the step forbids it, a releases.approve
+	// R28, R29: a listed user without approvals.decide may respond to a manual approval; an unlisted
+	// Developer may not; the requester may not when the step forbids it, an approvals.decide
 	// holder included.
 	manual := `{"approvers": ["DBA.Lim"], "allowApproversToApproveTheirOwnRuns": false, "onTimeout": "reject", "instructions": "Confirm", "notifyUsers": "dba-team"}`
 	id, _ = pendingApproval(t, e.pool, pipeline, 0, "manual", manual, later)
@@ -227,12 +228,12 @@ func TestApprovalEligibility(t *testing.T) {
 	}
 	production := `{"approverRoles": ["release_manager"]}`
 
-	// AE1: the requester, who holds releases.approve, gets no buttons; another Release Manager does,
+	// AE1: the requester, who holds approvals.decide, gets no buttons; another Release Manager does,
 	// and the answer to the approval that completed it says not_pending.
 	id, run := approval(production)
 	e.pool.Exec(ctx, "UPDATE runs SET requested_by_user_id = $2 WHERE id = $1", run, e.userID("dev.a"))
 	check("dev.a", id, "requester", http.StatusConflict, "self-approval is not allowed for this environment")
-	check("dev.tan", id, "no_permission", http.StatusForbidden, "missing permission releases.approve")
+	check("dev.tan", id, "no_permission", http.StatusForbidden, "missing permission approvals.decide")
 	check("admin.x", id, "not_approver", http.StatusForbidden, "you are not an approver of approval "+itoa(id))
 	if got := check("rm.ong", id, "", http.StatusOK, ""); got["canApprove"] != false || got["cannotApproveReason"] != "not_pending" {
 		t.Fatalf("answer %v", got)
@@ -255,8 +256,140 @@ func TestApprovalEligibility(t *testing.T) {
 	}
 	check("rm.ong", id, "not_pending", http.StatusConflict, "run "+itoa(run)+" was asked to cancel, so approval "+itoa(id)+" can no longer be decided")
 
-	// A manual approval: a named user without releases.approve may decide it.
+	// A manual approval: a named user without approvals.decide may decide it.
 	id, _ = pendingApproval(t, e.pool, pipeline, 0, "manual", `{"approvers": ["DBA.Lim"], "onTimeout": "reject"}`, later)
 	check("dev.tan", id, "not_approver", http.StatusForbidden, "you are not an approver of approval "+itoa(id))
 	check("dba.lim", id, "", http.StatusOK, "")
+}
+
+// TestApprovalsOfRun covers plan AE21, AE22, R18 and R84: runId lists one run's approvals of every
+// status with their decisions, canApprove is judged per caller, an Own caller sees only the
+// approvals they own, and a run outside the caller's scope is not found.
+func TestApprovalsOfRun(t *testing.T) {
+	e, _, _ := queueEnv(t)
+	env, err := store.CreateEnvironment(ctx, e.pool, "platform", "production")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pipeline int64
+	e.pool.QueryRow(ctx, "SELECT id FROM pipelines WHERE name = 'app'").Scan(&pipeline)
+	tok := map[string]string{}
+	for name, role := range map[string]store.Assignment{"rm.lee": global("release_manager"), "rm.ong": global("release_manager"),
+		"rm.kim": global("release_manager"), "dev.tan": {Role: "own", Project: "platform"}} {
+		tok[name] = e.token(e.user(name, role))
+	}
+	later := time.Now().Add(time.Hour)
+	list := func(name, query string, status int) []map[string]any {
+		t.Helper()
+		var l struct{ Items []map[string]any }
+		json.Unmarshal(e.do(req{method: "GET", path: "/api/approvals" + query, bearer: tok[name]}).want(status).Body.Bytes(), &l)
+		return l.Items
+	}
+
+	// AE21: run 20261023.2 waits on production; rm.lee is listed in the check, dev.tan requested it.
+	id, run := pendingApproval(t, e.pool, pipeline, env.ID, "environment", `{"approverUsers": ["rm.lee"]}`, later)
+	e.pool.Exec(ctx, "UPDATE runs SET requested_by_user_id = $2 WHERE id = $1", run, e.userID("dev.tan"))
+	other, otherRun := pendingApproval(t, e.pool, pipeline, env.ID, "environment", `{"approverRoles": ["release_manager"]}`, later)
+	e.pool.Exec(ctx, "UPDATE runs SET requested_by_user_id = $2 WHERE id = $1", otherRun, e.userID("rm.ong"))
+	for name, want := range map[string]bool{"rm.lee": true, "dev.tan": false} {
+		if got := list(name, "?runId="+itoa(run), http.StatusOK); len(got) != 1 || got[0]["id"] != float64(id) || got[0]["canApprove"] != want {
+			t.Fatalf("%s: run %d approvals %v, want %d with canApprove %v", name, run, got, id, want)
+		}
+	}
+	// dev.tan holds approvals.view at Own: the approval of their run, not rm.ong's.
+	if got := list("dev.tan", "", http.StatusOK); len(got) != 1 || got[0]["id"] != float64(id) {
+		t.Fatalf("dev.tan lists %v", got)
+	}
+	list("dev.tan", "?runId="+itoa(otherRun), http.StatusNotFound)
+	list("rm.lee", "?runId=999999", http.StatusNotFound)
+	e.do(req{method: "POST", path: "/api/approvals/" + itoa(other) + "/approve", body: map[string]string{}, bearer: tok["dev.tan"]}).
+		want(http.StatusNotFound)
+
+	// R84: a decided approval carries its decider, time and comment.
+	e.do(req{method: "POST", path: "/api/approvals/" + itoa(id) + "/approve", body: map[string]string{"comment": "CAB-2291"},
+		bearer: tok["rm.lee"]}).want(http.StatusOK)
+	got := list("rm.ong", "?runId="+itoa(run), http.StatusOK)
+	if len(got) != 1 || got[0]["status"] != "approved" {
+		t.Fatalf("decided %v", got)
+	}
+	ds, _ := got[0]["decisions"].([]any)
+	if len(ds) != 1 {
+		t.Fatalf("decisions %v", got[0])
+	}
+	if d := ds[0].(map[string]any); d["user"] != "rm.lee" || d["decision"] != "approve" || d["comment"] != "CAB-2291" || d["at"] == "" {
+		t.Fatalf("decision %v", d)
+	}
+
+	// AE22: under minApprovals 1, the second approver's reject comes after the approve that closed it.
+	id, _ = pendingApproval(t, e.pool, pipeline, env.ID, "environment", `{"approverRoles": ["release_manager"]}`, later)
+	e.do(req{method: "POST", path: "/api/approvals/" + itoa(id) + "/approve", body: map[string]string{}, bearer: tok["rm.ong"]}).
+		want(http.StatusOK)
+	r := e.do(req{method: "POST", path: "/api/approvals/" + itoa(id) + "/reject", body: map[string]string{"comment": "not yet"},
+		bearer: tok["rm.kim"]}).want(http.StatusConflict)
+	if msg := r.json()["error"].(map[string]any)["message"]; msg != "approval "+itoa(id)+" is approved" {
+		t.Fatalf("second approver: %v", msg)
+	}
+}
+
+// TestDecidableApprovals covers plan AE23 and R85: decidable=true lists the pending approvals the
+// caller can decide across the projects they can read, oldest first, paged.
+func TestDecidableApprovals(t *testing.T) {
+	e, _, _ := queueEnv(t)
+	platform, err := store.CreateEnvironment(ctx, e.pool, "platform", "production")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.CreateProject(ctx, e.pool, "payments")
+	payments, err := store.CreateEnvironment(ctx, e.pool, "payments", "production")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var app int64
+	e.pool.QueryRow(ctx, "SELECT id FROM pipelines WHERE name = 'app'").Scan(&app)
+	conn, err := store.CreateConnection(ctx, e.pool, store.Connection{Project: "payments", Name: "repos", Kind: gitprovider.GenericGit,
+		URL: e.host.URL, Auth: gitprovider.SealAuth(e.sealer, gitprovider.Auth{}), TriggerMode: "webhook", PollIntervalSeconds: 60})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo, err := store.UpsertRepository(ctx, e.pool, conn.ID, "team/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inbox, err := store.CreatePipeline(ctx, e.pool, store.NewPipeline{Project: "payments", Name: "inbox", RepositoryID: repo.ID,
+		DefaultBranch: "main", YAMLPath: "pipeline.yml", StatusName: "inbox"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lee := e.token(e.user("rm.lee", global("release_manager")))
+	e.user("rm.ong", global("release_manager"))
+	later := time.Now().Add(time.Hour)
+	first, _ := pendingApproval(t, e.pool, app, platform.ID, "environment", `{"approverRoles": ["release_manager"]}`, later)
+	second, _ := pendingApproval(t, e.pool, inbox.ID, payments.ID, "environment", `{"approverUsers": ["rm.lee"]}`, later)
+	pendingApproval(t, e.pool, app, platform.ID, "environment", `{"approverUsers": ["rm.ong"]}`, later) // rm.lee not listed
+	_, own := pendingApproval(t, e.pool, app, platform.ID, "environment", `{"approverRoles": ["release_manager"]}`, later)
+	e.pool.Exec(ctx, "UPDATE runs SET requested_by_user_id = $2 WHERE id = $1", own, e.userID("rm.lee")) // the requester
+	done, _ := pendingApproval(t, e.pool, app, platform.ID, "environment", `{"approverRoles": ["release_manager"]}`, later)
+	e.do(req{method: "POST", path: "/api/approvals/" + itoa(done) + "/approve", body: map[string]string{}, bearer: lee}).want(http.StatusOK)
+
+	var l struct {
+		Items      []map[string]any
+		NextCursor *string
+	}
+	get := func(query string) {
+		t.Helper()
+		l.Items, l.NextCursor = nil, nil
+		json.Unmarshal(e.do(req{method: "GET", path: "/api/approvals?decidable=true" + query, bearer: lee}).want(http.StatusOK).Body.Bytes(), &l)
+	}
+	get("")
+	if len(l.Items) != 2 || l.Items[0]["id"] != float64(first) || l.Items[1]["id"] != float64(second) || l.Items[1]["project"] != "payments" {
+		t.Fatalf("decidable %v", l.Items)
+	}
+	get("&limit=1")
+	if len(l.Items) != 1 || l.Items[0]["id"] != float64(first) || l.NextCursor == nil {
+		t.Fatalf("page 1 %v", l)
+	}
+	get("&limit=1&cursor=" + *l.NextCursor)
+	if len(l.Items) != 1 || l.Items[0]["id"] != float64(second) {
+		t.Fatalf("page 2 %v", l.Items)
+	}
 }

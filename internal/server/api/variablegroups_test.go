@@ -51,6 +51,9 @@ func TestVariableGroups(t *testing.T) {
 		t.Fatalf("plain shown as %v", v)
 	}
 	id := int64(r.json()["id"].(float64))
+	if by := e.creator("variable_groups", id); by != e.userID("admin") {
+		t.Fatalf("created by %d", by)
+	}
 	var column string
 	e.pool.QueryRow(ctx, "SELECT variables::text FROM variable_groups WHERE id = $1", id).Scan(&column)
 	if s, _ := e.groupSecrets(id); s["REGISTRY_TOKEN"] != token || len(s) != 1 || strings.Contains(column, token) {
@@ -110,4 +113,38 @@ func TestVariableGroups(t *testing.T) {
 	}
 	e.do(req{method: "DELETE", path: "/api/variable-groups/" + itoa(int64(other["id"].(float64))), bearer: outsider}).
 		want(http.StatusNotFound)
+}
+
+// TestVariableGroupOwnScope covers plan R18 and R20 for variable groups: at variablegroups.view
+// Own another user's group is not listed and not found; at view All and edit and delete Own it is
+// refused own_scope, while the caller's own group is edited and deleted.
+func TestVariableGroupOwnScope(t *testing.T) {
+	e := newGitEnv(t, "")
+	store.CreateProject(ctx, e.pool, "platform")
+	theirs := "/api/variable-groups/" + itoa(int64(e.call("POST", "/api/variable-groups", map[string]any{"project": "platform",
+		"name": "theirs", "variables": map[string]any{}}).want(http.StatusCreated).json()["id"].(float64)))
+	e.scopedRole("viewown", "variablegroups.view own", "variablegroups.edit own")
+	e.scopedRole("editown", "variablegroups.view all", "variablegroups.create all", "variablegroups.edit own", "variablegroups.delete own")
+	viewer := e.token(e.user("ops.lim", global("viewown")))
+	editor := e.user("ops.ng", global("editown"))
+	editorTok := e.token(editor)
+	vars := map[string]any{"variables": map[string]any{}}
+
+	if items := e.do(req{method: "GET", path: "/api/variable-groups", bearer: viewer}).want(http.StatusOK).json()["items"].([]any); len(items) != 0 {
+		t.Fatalf("ops.lim lists %v", items)
+	}
+	e.do(req{method: "PATCH", path: theirs, body: vars, bearer: viewer}).want(http.StatusNotFound)
+	for _, method := range []string{"PATCH", "DELETE"} {
+		if got := e.do(req{method: method, path: theirs, body: vars, bearer: editorTok}).want(http.StatusForbidden).code(); got != "own_scope" {
+			t.Fatalf("%s: code %q, want own_scope", method, got)
+		}
+	}
+	mine := e.do(req{method: "POST", path: "/api/variable-groups", body: map[string]any{"project": "platform", "name": "mine",
+		"variables": map[string]any{}}, bearer: editorTok}).want(http.StatusCreated).json()
+	id := int64(mine["id"].(float64))
+	if by := e.creator("variable_groups", id); by != editor.ID {
+		t.Fatalf("mine created by %d, want %d", by, editor.ID)
+	}
+	e.do(req{method: "PATCH", path: "/api/variable-groups/" + itoa(id), body: vars, bearer: editorTok}).want(http.StatusOK)
+	e.do(req{method: "DELETE", path: "/api/variable-groups/" + itoa(id), bearer: editorTok}).want(http.StatusNoContent)
 }

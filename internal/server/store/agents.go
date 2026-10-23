@@ -32,6 +32,8 @@ type Agent struct {
 	UserCapabilities   map[string]string
 	Environments       []Membership
 	RegisteredAt       time.Time
+	RegisteredBy       *int64 // the token or robot that last registered it
+	Owner              *int64 // the creator of that token or robot: the agent's owner by plan R18
 }
 
 // Membership is an agent's resource in an environment.
@@ -47,21 +49,31 @@ const agentCols = `a.id, a.pool_id, p.name, a.name, a.hostname, a.os, a.arch, a.
 	coalesce((SELECT jsonb_agg(jsonb_build_object('project', pr.name, 'environment', e.name, 'tags', r.tags) ORDER BY pr.name, e.name)
 		FROM environment_resources r JOIN environments e ON e.id = r.environment_id JOIN projects pr ON pr.id = e.project_id
 		WHERE r.agent_id = a.id), '[]'),
-	a.registered_at
+	a.registered_at, a.registration_token_id, (SELECT t.created_by FROM registration_tokens t WHERE t.id = a.registration_token_id)
 	FROM agents a JOIN pools p ON p.id = a.pool_id`
 
 func scanAgent(row pgx.Row) (Agent, error) {
 	var a Agent
 	err := row.Scan(&a.ID, &a.PoolID, &a.Pool, &a.Name, &a.Hostname, &a.OS, &a.Arch, &a.Version, &a.State, &a.Enabled,
-		&a.LastHeartbeatAt, &a.CurrentDispatchID, &a.SystemCapabilities, &a.UserCapabilities, &a.Environments, &a.RegisteredAt)
+		&a.LastHeartbeatAt, &a.CurrentDispatchID, &a.SystemCapabilities, &a.UserCapabilities, &a.Environments, &a.RegisteredAt,
+		&a.RegisteredBy, &a.Owner)
 	return a, err
 }
 
-// ListAgents returns up to limit agents with an id above after, in id order. A non-empty pool
-// or state limits the list to that pool name or state.
-func ListAgents(ctx context.Context, db DB, pool, state string, after int64, limit int) ([]Agent, error) {
+// AgentFilter limits an agents list. Empty or nil fields do not limit it.
+type AgentFilter struct {
+	Pool         string // pool name
+	State        string
+	RegisteredBy *int64 // the token or robot that last registered the agent
+	Owner        *int64 // a user: only agents a token or robot they created registered (plan R18)
+}
+
+// ListAgents returns up to limit agents matching f with an id above after, in id order.
+func ListAgents(ctx context.Context, db DB, f AgentFilter, after int64, limit int) ([]Agent, error) {
 	rows, err := db.Query(ctx, "SELECT "+agentCols+` WHERE a.id > $1 AND ($2 = '' OR p.name = $2)
-		AND ($3 = '' OR (`+agentState+`) = $3) ORDER BY a.id LIMIT $4`, after, pool, state, limit)
+		AND ($3 = '' OR (`+agentState+`) = $3) AND ($4::bigint IS NULL OR a.registration_token_id = $4)
+		AND ($5::bigint IS NULL OR `+OwnedAgentSQL("a", "$5")+`) ORDER BY a.id LIMIT $6`,
+		after, f.Pool, f.State, f.RegisteredBy, f.Owner, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -127,6 +139,9 @@ func AgentBySecret(ctx context.Context, db DB, hash []byte) (AgentKey, error) {
 var (
 	// ErrRefused: the registration token is unknown, revoked, expired or used up.
 	ErrRefused = errors.New("refused")
+	// ErrTakeover: a robot tried to register an agent name that another token or robot
+	// registered (plan R37). The agent sees the ErrRefused message.
+	ErrTakeover = fmt.Errorf("%w: the agent name was registered by another token or robot", ErrRefused)
 	// ErrOutOfScope: the pool or an environment is not allowed by the token.
 	ErrOutOfScope = errors.New("out of scope")
 	// ErrAmbiguous: a bare environment name matches several of the token's environments.
@@ -167,22 +182,27 @@ type Registered struct {
 	Again        bool // an existing agent of that name was registered again
 	TokenID      int64
 	TokenName    string
+	Robot        bool // the token is a robot
 	PoolID       int64
 	PoolCreated  bool
 	Environments []string // project/environment
 }
 
-// Register registers r in one transaction (ADR 0013). It locks the token row, so concurrent uses
-// of one token count exactly, then the agent row, which it creates or takes over by name.
+// unknownToken is the message of a refused token, and of a robot refused an agent name.
+const unknownToken = "the registration token is unknown, revoked, expired or used up"
+
+// Register registers r in one transaction (ADR 0013, ADR 0022). It locks the token row, so
+// concurrent uses of one token count exactly, then the agent row, which it creates or takes over
+// by name. A robot takes over only an agent it registered itself (plan R37).
 func Register(ctx context.Context, tx pgx.Tx, r Registration) (Registered, error) {
 	var out Registered
 	var pools, envs []string
 	var auto, hold bool
-	err := tx.QueryRow(ctx, `SELECT id, name, allowed_pools, allowed_environments, auto_create, start_disabled
-		FROM registration_tokens WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now()
-		AND (max_uses IS NULL OR uses < max_uses) FOR UPDATE`, r.TokenHash).Scan(&out.TokenID, &out.TokenName, &pools, &envs, &auto, &hold)
+	err := tx.QueryRow(ctx, `SELECT id, name, kind = 'robot', allowed_pools, allowed_environments, auto_create, start_disabled
+		FROM registration_tokens WHERE token_hash = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now())
+		AND (max_uses IS NULL OR uses < max_uses) FOR UPDATE`, r.TokenHash).Scan(&out.TokenID, &out.TokenName, &out.Robot, &pools, &envs, &auto, &hold)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return out, refuse(ErrRefused, "the registration token is unknown, revoked, expired or used up")
+		return out, refuse(ErrRefused, unknownToken)
 	}
 	if err != nil {
 		return out, err
@@ -227,14 +247,22 @@ func Register(ctx context.Context, tx pgx.Tx, r Registration) (Registered, error
 		caps = map[string]string{}
 	}
 	var inserted bool
-	err = tx.QueryRow(ctx, `INSERT INTO agents (pool_id, name, hostname, os, arch, version, secret_hash, enabled, system_capabilities)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, NOT $8::boolean, $9)
+	// The robot rule sits in the upsert's WHERE, which judges the existing row once it is locked,
+	// so a concurrent first registration of the name cannot slip past it. A refused takeover
+	// updates nothing and returns no row.
+	err = tx.QueryRow(ctx, `INSERT INTO agents (pool_id, name, hostname, os, arch, version, secret_hash, enabled, system_capabilities,
+			registration_token_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, NOT $8::boolean, $9, $10)
 		ON CONFLICT (pool_id, lower(name)) DO UPDATE SET hostname = EXCLUDED.hostname, os = EXCLUDED.os,
 			arch = EXCLUDED.arch, version = EXCLUDED.version, secret_hash = EXCLUDED.secret_hash,
 			enabled = agents.enabled AND NOT $8::boolean, online = false, offline_at = now(), reported_state = 'idle',
-			system_capabilities = EXCLUDED.system_capabilities
+			system_capabilities = EXCLUDED.system_capabilities, registration_token_id = EXCLUDED.registration_token_id
+		WHERE NOT $11::boolean OR agents.registration_token_id = $10
 		RETURNING id, name, xmax = 0`,
-		out.PoolID, r.Name, r.Hostname, r.OS, r.Arch, r.Version, r.SecretHash, hold, caps).Scan(&out.AgentID, &out.Name, &inserted)
+		out.PoolID, r.Name, r.Hostname, r.OS, r.Arch, r.Version, r.SecretHash, hold, caps, out.TokenID, out.Robot).Scan(&out.AgentID, &out.Name, &inserted)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return out, refuse(ErrTakeover, unknownToken)
+	}
 	if err != nil {
 		return out, err
 	}
@@ -260,7 +288,7 @@ func Register(ctx context.Context, tx pgx.Tx, r Registration) (Registered, error
 			return out, err
 		}
 	}
-	_, err = tx.Exec(ctx, "UPDATE registration_tokens SET uses = uses + 1 WHERE id = $1", out.TokenID)
+	_, err = tx.Exec(ctx, "UPDATE registration_tokens SET uses = uses + 1, last_used_at = now() WHERE id = $1", out.TokenID)
 	return out, err
 }
 

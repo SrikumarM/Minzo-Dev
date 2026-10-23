@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -29,61 +30,81 @@ func principal(m *rbac.Matrix, roles ...store.Assignment) *rbac.Principal {
 	return m.Principal(store.User{Roles: roles})
 }
 
-// TestMatrixMatchesDocs checks the seeded matrix against the permission table in docs/rbac.md,
-// plus projects.manage for Admin.
+// TestMatrixMatchesDocs checks the catalogue and the seeded roles against the permission matrix
+// in docs/rbac.md (plan R76).
 func TestMatrixMatchesDocs(t *testing.T) {
 	m := matrix(t)
 	doc, err := os.ReadFile("../../../docs/rbac.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	ids := []string{"admin", "release_manager", "developer", "viewer"}
-	want := map[string][]rbac.Permission{"admin": {rbac.ProjectsManage}}
+	ids := []string{"admin", "user", "viewer", "own", "release_manager", "developer"}
+	want := map[string]map[rbac.Permission]rbac.Scope{}
+	var order []rbac.Permission
 	_, table, _ := strings.Cut(string(doc), "## Permission matrix")
 	table, _, _ = strings.Cut(table, "\nNotes:")
 	for _, line := range strings.Split(table, "\n") {
 		cells := strings.Split(line, "|")
-		if len(cells) != 8 || !strings.HasPrefix(strings.TrimSpace(cells[1]), "`") {
+		if len(cells) != 13 || !strings.HasPrefix(strings.TrimSpace(cells[1]), "`") {
 			continue
 		}
 		perm := rbac.Permission(strings.Trim(strings.TrimSpace(cells[1]), "`"))
+		order = append(order, perm)
+		e, ok := rbac.Lookup(perm)
+		judged, _ := e.Judged.MarshalText()
+		if !ok || strings.ToLower(strings.TrimSpace(cells[4])) != string(judged) || (strings.TrimSpace(cells[5]) == "yes") != e.Ownable {
+			t.Errorf("docs/rbac.md row %s does not match the catalogue entry %+v", perm, e)
+		}
 		for i, id := range ids {
-			if strings.TrimSpace(cells[3+i]) != "" {
-				want[id] = append(want[id], perm)
+			if want[id] == nil {
+				want[id] = map[rbac.Permission]rbac.Scope{}
+			}
+			switch strings.TrimSpace(cells[6+i]) {
+			case "All":
+				want[id][perm] = rbac.All
+			case "Own":
+				want[id][perm] = rbac.Own
 			}
 		}
 	}
-	if len(want["viewer"]) != 1 {
-		t.Fatalf("parsed %v from docs/rbac.md; the table format changed", want)
+	var catalogue []rbac.Permission
+	for _, e := range rbac.Catalogue {
+		catalogue = append(catalogue, e.ID)
 	}
+	if !slices.Equal(order, catalogue) {
+		t.Fatalf("docs/rbac.md lists %v, the catalogue in menu order is %v", order, catalogue)
+	}
+	var got []string
 	for _, r := range m.Roles() {
-		got := map[rbac.Permission]bool{}
-		for _, p := range r.Permissions {
-			got[p] = true
-		}
-		exp := map[rbac.Permission]bool{}
-		for _, p := range want[r.ID] {
-			exp[p] = true
-		}
-		if !reflect.DeepEqual(got, exp) {
-			t.Errorf("role %s grants %v, docs/rbac.md says %v", r.ID, r.Permissions, want[r.ID])
+		got = append(got, r.ID)
+		if !reflect.DeepEqual(r.Grants, want[r.ID]) {
+			t.Errorf("role %s grants %v, docs/rbac.md says %v", r.ID, r.Grants, want[r.ID])
 		}
 	}
-	if len(m.Roles()) != 4 || m.Roles()[0].ID != "admin" {
-		t.Fatalf("roles %v", m.Roles())
-	}
-	for _, p := range []rbac.Permission{rbac.UsersManage, rbac.ProjectsManage, rbac.PoolsManage,
-		rbac.AgentsManage, rbac.RegtokensManage, rbac.TasksImport} {
-		if !m.GlobalOnly(p) {
-			t.Errorf("%s is not global-only", p)
-		}
-	}
-	if m.GlobalOnly(rbac.Read) || m.GlobalOnly(rbac.PipelinesManage) {
-		t.Error("a project permission is global-only")
+	if !slices.Equal(got, []string{"admin", "user", "viewer", "own", "developer", "release_manager"}) {
+		t.Errorf("roles %v", got)
 	}
 }
 
-// TestProjectRoles covers AE2.
+// TestCatalogue: every permission's area view is in the catalogue, so access can judge it, and
+// ids are unique.
+func TestCatalogue(t *testing.T) {
+	seen := map[rbac.Permission]bool{}
+	for _, e := range rbac.Catalogue {
+		if seen[e.ID] {
+			t.Errorf("%s twice", e.ID)
+		}
+		seen[e.ID] = true
+		if _, ok := rbac.Lookup(rbac.View(e.ID)); !ok {
+			t.Errorf("%s: no %s in the catalogue", e.ID, rbac.View(e.ID))
+		}
+	}
+	if rbac.View(rbac.RunsStageStart) != rbac.RunsView || rbac.View(rbac.EnvironmentsChecksEdit) != rbac.EnvironmentsView {
+		t.Error("View")
+	}
+}
+
+// TestProjectRoles covers the override rule (plan R24) with M14's AE2 users.
 func TestProjectRoles(t *testing.T) {
 	m := matrix(t)
 	rmLee := principal(m, store.Assignment{Role: "developer"}, store.Assignment{Role: "release_manager", Project: "platform"})
@@ -97,18 +118,18 @@ func TestProjectRoles(t *testing.T) {
 		project string
 		want    bool
 	}{
-		{"rm.lee approves in platform", rmLee, rbac.ReleasesApprove, "platform", true},
-		{"rm.lee approves in payments", rmLee, rbac.ReleasesApprove, "payments", false},
-		{"rm.lee manages pipelines in platform", rmLee, rbac.PipelinesManage, "platform", false},
-		{"rm.lee manages pipelines in payments", rmLee, rbac.PipelinesManage, "payments", true},
-		{"ops.wong manages pipelines in payments", opsWong, rbac.PipelinesManage, "payments", true},
-		{"ops.wong manages pipelines in platform", opsWong, rbac.PipelinesManage, "platform", false},
-		{"ops.wong reads in platform", opsWong, rbac.Read, "platform", true},
-		{"lowered admin reads in platform", lowered, rbac.Read, "platform", true},
+		{"rm.lee approves in platform", rmLee, rbac.ApprovalsDecide, "platform", true},
+		{"rm.lee approves in payments", rmLee, rbac.ApprovalsDecide, "payments", false},
+		{"rm.lee creates pipelines in platform", rmLee, rbac.PipelinesCreate, "platform", false},
+		{"rm.lee creates pipelines in payments", rmLee, rbac.PipelinesCreate, "payments", true},
+		{"ops.wong creates pipelines in payments", opsWong, rbac.PipelinesCreate, "payments", true},
+		{"ops.wong creates pipelines in platform", opsWong, rbac.PipelinesCreate, "platform", false},
+		{"ops.wong views runs in platform", opsWong, rbac.RunsView, "platform", true},
+		{"lowered admin views runs in platform", lowered, rbac.RunsView, "platform", true},
 		{"lowered admin queues in platform", lowered, rbac.RunsQueue, "platform", false},
 		{"lowered admin queues elsewhere", lowered, rbac.RunsQueue, "payments", true},
-		{"lowered admin manages users", lowered, rbac.UsersManage, "", true},
-		{"lowered admin manages users asked in platform", lowered, rbac.UsersManage, "platform", true},
+		{"lowered admin edits users", lowered, rbac.UsersEdit, "", true},
+		{"lowered admin edits users asked in platform", lowered, rbac.UsersEdit, "platform", true},
 	} {
 		if got := c.p.Can(c.perm, c.project); got != c.want {
 			t.Errorf("%s: Can = %v, want %v", c.name, got, c.want)
@@ -122,11 +143,61 @@ func TestProjectRoles(t *testing.T) {
 	if got := principal(m).RoleIn("platform"); got != "" {
 		t.Errorf("no role: RoleIn = %q", got)
 	}
-	if !rmLee.CanSomewhere(rbac.ReleasesApprove) || opsWong.CanSomewhere(rbac.ReleasesApprove) {
+	if !rmLee.CanSomewhere(rbac.ApprovalsDecide) || opsWong.CanSomewhere(rbac.ApprovalsDecide) {
 		t.Error("CanSomewhere")
 	}
 	if got := opsWong.Projects(); !reflect.DeepEqual(got, []string{"payments"}) || !opsWong.HasGlobalRole() {
 		t.Errorf("Projects = %v", got)
+	}
+}
+
+// TestScope covers the plan U2 scenarios: Own replaces a global grant in its project only,
+// Global-judged permissions read the global assignment, Any-judged ones take the widest, and
+// Admin holds every catalogue permission without role_grants rows.
+func TestScope(t *testing.T) {
+	m := matrix(t)
+	devTan := principal(m, store.Assignment{Role: "viewer"}, store.Assignment{Role: "own", Project: "web"})
+	otherAdmin := principal(m, store.Assignment{Role: "admin", Project: "other"})
+	onlyOwn := principal(m, store.Assignment{Role: "own", Project: "web"})
+	admin := principal(m, store.Assignment{Role: "admin"})
+
+	for _, c := range []struct {
+		name    string
+		p       *rbac.Principal
+		perm    rbac.Permission
+		project string
+		want    rbac.Scope
+	}{
+		{"viewer, own in web: runs in web", devTan, rbac.RunsView, "web", rbac.Own},
+		{"viewer, own in web: runs in platform", devTan, rbac.RunsView, "platform", rbac.All},
+		{"viewer, own in web: environments in web", devTan, rbac.EnvironmentsView, "web", rbac.None},
+		{"admin in other: users asked in other", otherAdmin, rbac.UsersView, "other", rbac.None},
+		{"admin in other: runs in other", otherAdmin, rbac.RunsCancel, "other", rbac.All},
+		{"own in web only: guide", onlyOwn, rbac.GuideView, "", rbac.All},
+		{"own in web only: guide asked in platform", onlyOwn, rbac.GuideView, "platform", rbac.All},
+		{"own in web only: runs globally", onlyOwn, rbac.RunsView, "", rbac.None},
+		{"admin: robots.rotate, which has no grant rows", admin, rbac.RobotsRotate, "", rbac.All},
+		{"admin: a permission outside the catalogue", admin, rbac.Permission("runs.delete"), "", rbac.None},
+	} {
+		if got := c.p.Scope(c.perm, c.project); got != c.want {
+			t.Errorf("%s: Scope = %v, want %v", c.name, got, c.want)
+		}
+	}
+	var rows int
+	if err := storetest.New(t).QueryRow(context.Background(), "SELECT count(*) FROM role_grants WHERE role_id = 'admin'").Scan(&rows); err != nil || rows != 0 {
+		t.Errorf("admin has %d role_grants rows: %v", rows, err)
+	}
+
+	v := devTan.Visibility(rbac.RunsView)
+	if want := (store.Visibility{Global: "all", Projects: map[string]string{"web": "own"}, User: devTan.User.ID}); !reflect.DeepEqual(v, want) {
+		t.Errorf("Visibility = %+v, want %+v", v, want)
+	}
+	global, projects := devTan.Effective()
+	if global[rbac.RunsView] != rbac.All || projects["web"][rbac.RunsView] != rbac.Own || len(projects) != 1 {
+		t.Errorf("Effective = %v, %v", global, projects)
+	}
+	if _, ok := projects["web"][rbac.EnvironmentsView]; ok {
+		t.Error("Effective lists a permission held at None")
 	}
 }
 
@@ -135,6 +206,7 @@ func TestRequire(t *testing.T) {
 	none := principal(m)
 	projectAdmin := principal(m, store.Assignment{Role: "admin", Project: "other"})
 	dev := principal(m, store.Assignment{Role: "developer", Project: "platform"})
+	own := principal(m, store.Assignment{Role: "own", Project: "platform"})
 
 	req := func(pattern, path string) *http.Request {
 		var got *http.Request
@@ -143,10 +215,10 @@ func TestRequire(t *testing.T) {
 		mux.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", path, nil))
 		return got
 	}
-	users := rbac.Route{Method: "POST", Pattern: "/api/users", Perm: rbac.UsersManage}
+	users := rbac.Route{Method: "POST", Pattern: "/api/users", Perm: rbac.UsersCreate}
 	me := rbac.Route{Method: "GET", Pattern: "/api/me", Perm: rbac.Authenticated}
-	pipelines := rbac.Route{Method: "POST", Pattern: "/api/projects/{p}/pipelines", Perm: rbac.PipelinesManage, Scope: rbac.Project}
-	cancel := rbac.Route{Method: "POST", Pattern: "/api/runs/{id}/cancel", Perm: rbac.RunsCancel, Scope: rbac.Project}
+	pipelines := rbac.Route{Method: "POST", Pattern: "/api/projects/{p}/pipelines", Perm: rbac.PipelinesCreate, Judged: rbac.Project}
+	cancel := rbac.Route{Method: "POST", Pattern: "/api/runs/{id}/cancel", Perm: rbac.RunsCancel, Judged: rbac.Project}
 
 	for _, c := range []struct {
 		name string
@@ -158,11 +230,12 @@ func TestRequire(t *testing.T) {
 		{"no role, authenticated route", none, me, req("/api/me", "/api/me"), true},
 		{"no role, permission route", none, users, req("/api/users", "/api/users"), false},
 		{"project admin, global-only route", projectAdmin, users, req("/api/users", "/api/users"), false},
-		{"project admin, global read", projectAdmin, rbac.Route{Perm: rbac.Read}, req("/api/audit", "/api/audit"), false},
+		{"project admin, global read", projectAdmin, rbac.Route{Perm: rbac.AuditView}, req("/api/audit", "/api/audit"), false},
 		{"developer in own project", dev, pipelines, req("/api/projects/{p}/pipelines", "/api/projects/platform/pipelines"), true},
 		{"developer in other project", dev, pipelines, req("/api/projects/{p}/pipelines", "/api/projects/payments/pipelines"), false},
 		{"coarse check", dev, cancel, req("/api/runs/{id}/cancel", "/api/runs/7/cancel"), true},
 		{"coarse check, no role", none, cancel, req("/api/runs/{id}/cancel", "/api/runs/7/cancel"), false},
+		{"coarse check, own scope passes", own, cancel, req("/api/runs/{id}/cancel", "/api/runs/7/cancel"), true},
 	} {
 		if got := rbac.Require(c.p, c.rt, c.r); got != c.want {
 			t.Errorf("%s: Require = %v, want %v", c.name, got, c.want)

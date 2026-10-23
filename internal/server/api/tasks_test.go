@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/batikair/pipelines/internal/server/tasks"
@@ -20,14 +21,8 @@ func catalog(t *testing.T) *tasks.Catalog {
 	return c
 }
 
-type taskInput struct {
-	Name, Type, Default string
-	Required            bool
-	Options             []string
-}
-
-// TestListTasks covers R40 and KTD15: every T1 task once, built in, with its manifest inputs in
-// order; no task of another tier.
+// TestListTasks covers R40 and KTD15: every T1 task once, built in; no task of another tier. Since
+// M14b no task carries its inputs, which the Guide shows (plan R53).
 func TestListTasks(t *testing.T) {
 	e := newEnvWith(t, Options{Tasks: catalog(t)})
 	viewer := e.token(e.user("viewer", global("viewer")))
@@ -36,7 +31,6 @@ func TestListTasks(t *testing.T) {
 			Name     string
 			Versions []string
 			BuiltIn  bool
-			Inputs   []taskInput
 		}
 		NextCursor *string
 	}
@@ -63,19 +57,7 @@ func TestListTasks(t *testing.T) {
 		t.Error("T2 task BuildArtifactDownload is listed")
 	}
 
-	// manifests/PythonRun.yaml
-	want := []taskInput{
-		{Name: "scriptSource", Type: "pickList", Default: "filePath", Required: true, Options: []string{"filePath", "inline"}},
-		{Name: "scriptPath", Type: "filePath"},
-		{Name: "script", Type: "multiLine"},
-		{Name: "arguments", Type: "string"},
-		{Name: "pythonInterpreter", Type: "string"},
-		{Name: "workingDirectory", Type: "filePath"},
-		{Name: "failOnStderr", Type: "boolean", Default: "false"},
-	}
-	for _, it := range body.Items {
-		if it.Name == "PythonRun" && !reflect.DeepEqual(it.Inputs, want) {
-			t.Errorf("PythonRun inputs\n got %+v\nwant %+v", it.Inputs, want)
-		}
+	if strings.Contains(got.Body.String(), `"inputs"`) {
+		t.Error("GET /api/tasks still lists inputs")
 	}
 }

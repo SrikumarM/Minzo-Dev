@@ -1,18 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Connections (docs/web-ui.md section 11): the project's connections, create and edit. auth and the
-// webhook secret are write-only: the edit form shows "Set" with Replace and never a value.
+// Connections (docs/web-ui.md section 11): the project's connections, created and edited in a side
+// sheet. auth and the webhook secret are write-only: the edit form shows "Set" with Replace and
+// never a value.
 import { useState } from 'react';
 import { api } from '../lib/api.js';
 import { AUTH, GIT_KINDS, connectionBody } from '../lib/admin.js';
 import { useAction, usePoll } from '../hooks.js';
 import { CopyButton } from '../ui/Copy.jsx';
-import { Dialog } from '../ui/Dialog.jsx';
+import { SideSheet } from '../ui/Dialog.jsx';
 import { Field } from '../ui/Field.jsx';
+import { PageHeader } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { Table } from '../ui/Table.jsx';
 import { Time } from '../ui/Time.jsx';
+import { useToast } from '../ui/Toast.jsx';
+import { Toolbar } from '../ui/Toolbar.jsx';
 import { everyPage } from '../lib/dashboard.js';
+import './settings.css';
 
 const KINDS = Object.keys(AUTH);
 const METHODS = { token: 'Token', basic: 'Username and password', none: 'None, a public repository' };
@@ -22,61 +27,66 @@ const dash = <span className="muted">-</span>;
 export default function Connections({ project, session }) {
   const list = usePoll(() => everyPage('/api/connections'), 15000);
   const [editing, setEditing] = useState(null); // {} for a new connection
-  const manage = session.can('connections.manage', project);
-  const add = manage && (
-    <button type="button" onClick={() => setEditing({})}>
+  const [search, setSearch] = useState('');
+  const toast = useToast();
+  const edit = session.can('connections.edit', project);
+  const add = session.can('connections.create', project) && (
+    <button type="button" className="primary" onClick={() => setEditing({})}>
       New connection
     </button>
   );
+  const q = search.trim().toLowerCase();
   const mine = (d) => d.items.filter((c) => c.project === project);
+  const shown = (d) => mine(d).filter((c) => c.name.toLowerCase().includes(q) || c.url.toLowerCase().includes(q));
   return (
     <>
-      <h1>Connections</h1>
+      <PageHeader title="Connections" description={`The git hosts and registries pipelines in ${project} read from.`} actions={add} />
       <div className="sheet">
         <Panel
-          actions={add}
           poll={list}
           empty={(d) => mine(d).length === 0}
           emptyText={`No connections in ${project}. Create one so pipelines can read a git host or a registry.`}
-          emptyAction={add}
-        >
+          >
           {(d) => (
-            <Table
-              label="Connections"
-              head={['Name', 'Kind', 'URL', 'Trigger mode', 'Webhook URL', 'Poll health', 'Status health', ...(manage ? [''] : [])]}
-            >
-              {mine(d).map((c) => (
-                <tr key={c.id}>
-                  <td>{c.name}</td>
-                  <td>{c.kind}</td>
-                  <td className="wrap">{c.url}</td>
-                  <td>{c.triggerMode ?? dash}</td>
-                  <td className="wrap">
-                    {webhooked(c.triggerMode) ? (
-                      <span className="copy-cell">
-                        {c.webhookUrl}
-                        <CopyButton text={c.webhookUrl} label={`Copy webhook URL of ${c.name}`} />
-                      </span>
-                    ) : (
-                      dash
-                    )}
-                  </td>
-                  <td>
-                    <PollHealth c={c} />
-                  </td>
-                  <td>
-                    <StatusHealth c={c} />
-                  </td>
-                  {manage && (
-                    <td className="actions-cell">
-                      <button type="button" aria-label={`Edit ${c.name}`} onClick={() => setEditing(c)}>
-                        Edit
-                      </button>
+            <>
+              <Toolbar searchLabel="Search connections" search={search} onSearch={setSearch} count={`${shown(d).length} of ${mine(d).length}`} />
+              <Table label="Connections" head={['Name', 'Kind', 'Trigger mode', 'Webhook URL', 'Poll health', 'Status health', ...(edit ? [''] : [])]}>
+                {shown(d).map((c) => (
+                  <tr key={c.id}>
+                    <td>
+                      <span className="row-name">{c.name}</span>
+                      <span className="subline">{c.url}</span>
                     </td>
-                  )}
-                </tr>
-              ))}
-            </Table>
+                    <td>{c.kind}</td>
+                    <td>{c.triggerMode ?? dash}</td>
+                    <td className="wrap">
+                      {webhooked(c.triggerMode) ? (
+                        <span className="copy-cell">
+                          {c.webhookUrl}
+                          <CopyButton text={c.webhookUrl} label={`Copy webhook URL of ${c.name}`} />
+                        </span>
+                      ) : (
+                        dash
+                      )}
+                    </td>
+                    <td>
+                      <PollHealth c={c} />
+                    </td>
+                    <td>
+                      <StatusHealth c={c} />
+                    </td>
+                    {edit && (
+                      <td className="actions-cell">
+                        <button type="button" className="text" aria-label={`Edit ${c.name}`} onClick={() => setEditing(c)}>
+                          Edit
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </Table>
+              {shown(d).length === 0 && <p className="panel-state muted">No connection matches {search.trim()}.</p>}
+            </>
           )}
         </Panel>
       </div>
@@ -84,9 +94,12 @@ export default function Connections({ project, session }) {
         <ConnectionForm
           conn={editing.id ? editing : null}
           project={project}
-          onClose={(done) => {
+          onClose={(name) => {
             setEditing(null);
-            if (done) list.reload();
+            if (name) {
+              toast(editing.id ? `Connection ${name} saved` : `Connection ${name} created`);
+              list.reload();
+            }
           }}
         />
       )}
@@ -149,13 +162,13 @@ function ConnectionForm({ conn, project, onClose }) {
   const submit = async () => {
     const body = connectionBody(conn, f, project);
     const call = conn ? () => api(`/api/connections/${conn.id}`, { method: 'PATCH', body }) : () => api('/api/connections', { method: 'POST', body });
-    if (await act.run(call)) onClose(true);
+    if (await act.run(call)) onClose(f.name);
   };
 
   return (
-    <Dialog
+    <SideSheet
       title={conn ? `Edit ${conn.name}` : 'New connection'}
-      onClose={() => onClose(false)}
+      onClose={() => onClose(null)}
       onSubmit={submit}
       submitLabel={conn ? 'Save connection' : 'Create connection'}
       busy={act.busy}
@@ -228,7 +241,7 @@ function ConnectionForm({ conn, project, onClose }) {
           )}
         </>
       )}
-    </Dialog>
+    </SideSheet>
   );
 }
 

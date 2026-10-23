@@ -1,81 +1,164 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Environment page (docs/web-ui.md section 8): Resources and Checks tabs. There is no Deployments
-// tab yet (TD-82 in Environments.jsx).
+// Environment page (docs/web-ui.md section 8): a back arrow, the name, and the tabs Deployments,
+// Approvals and checks, and Resources (plan R88-R92). Resources keeps tag edit and remove; there is
+// no Add resource, since an agent joins an environment when it registers (plan R90).
 import { useState } from 'react';
 import { api } from '../lib/api.js';
 import { splitList } from '../lib/admin.js';
+import { projectPath } from '../lib/router.js';
 import { useAction, usePoll } from '../hooks.js';
-import { Dialog } from '../ui/Dialog.jsx';
+import { SideSheet } from '../ui/Dialog.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
+import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Field } from '../ui/Field.jsx';
+import { Glyph } from '../ui/Glyph.jsx';
+import { OverflowMenu } from '../ui/OverflowMenu.jsx';
+import { PageHeader } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { Status } from '../ui/Status.jsx';
 import { Table } from '../ui/Table.jsx';
 import { Tabs } from '../ui/Tabs.jsx';
+import { Duration, Time } from '../ui/Time.jsx';
+import { useToast } from '../ui/Toast.jsx';
 import ChecksEditor from './ChecksEditor.jsx';
 import { everyPage } from '../lib/dashboard.js';
+import './settings.css';
 
 const TABS = [
+  { id: 'deployments', label: 'Deployments' },
+  { id: 'checks', label: 'Approvals and checks' },
   { id: 'resources', label: 'Resources' },
-  { id: 'checks', label: 'Checks' },
 ];
 
+const dash = <span className="muted">-</span>;
+
 export default function Environment({ project, id, session }) {
-  // No route reads one environment, so its name comes from the list.
-  const envs = usePoll(() => everyPage('/api/environments'), null, [id]);
+  // No route reads one environment, so its name comes from the project's list.
+  const envs = usePoll(() => everyPage(`/api/environments?project=${encodeURIComponent(project)}`), null, [project, id]);
   const name = envs.data?.items.find((e) => e.id === id)?.name ?? `Environment ${id}`;
-  const [tab, setTab] = useState('resources');
-  const manage = session.can('environments.manage', project);
+  const [tab, setTab] = useState('deployments');
   return (
     <>
-      <h1>{name}</h1>
+      <div className="item-title">
+        <a className="back" href={projectPath(project, '/environments')} aria-label="Back to environments">
+          <Glyph name="chevron" />
+        </a>
+        <PageHeader title={name} />
+      </div>
       <div className="sheet">
         <div className="sheet-tabs">
           <Tabs label="Environment views" tabs={TABS} value={tab} onChange={setTab} />
         </div>
-        {tab === 'resources' ? <Resources id={id} env={name} manage={manage} /> : <ChecksEditor id={id} manage={manage} roles={session.roles} />}
+        {tab === 'deployments' && <Deployments key={id} id={id} env={name} />}
+        {tab === 'checks' && <ChecksEditor key={id} id={id} env={name} edit={session.can('environments.checks.edit', project)} roles={session.roles} />}
+        {tab === 'resources' && <Resources id={id} env={name} edit={session.can('environments.resources.edit', project)} />}
       </div>
     </>
   );
 }
 
-function Resources({ id, env, manage }) {
+// Deployments lists every deployment job to the environment, newest first, 50 at a time (plan R89).
+function Deployments({ id, env }) {
+  const path = `/api/environments/${id}/deployments`;
+  const first = usePoll(() => api(path), null, [id]);
+  const [more, setMore] = useState({ items: [], next: undefined }); // next undefined: take the first page's
+  const act = useAction();
+  const next = more.next === undefined ? first.data?.nextCursor : more.next;
+  const loadMore = async () => {
+    const page = await act.run(() => api(`${path}?cursor=${encodeURIComponent(next)}`));
+    if (page) setMore({ items: [...more.items, ...page.value.items], next: page.value.nextCursor });
+  };
+  return (
+    <Panel
+      poll={first}
+      empty={(d) => d.items.length === 0}
+      emptyText={`No deployments yet. A run deploys here when one of its deployment jobs names ${env}.`}
+    >
+      {(d) => {
+        const rows = [...d.items, ...more.items];
+        return (
+          <>
+            <Table label="Deployments" head={['Result', 'Run', 'Pipeline', 'Stage and job', 'Requested by', 'Started', { label: 'Duration', num: true }]}>
+              {rows.map((r) => (
+                <tr key={r.id}>
+                  <td>
+                    <Status status={r.status} result={r.result} />
+                  </td>
+                  <td>
+                    <a className="row-name" href={`/runs/${r.runId}`}>
+                      {r.buildNumber}
+                    </a>
+                    {r.sourceMessage && <span className="subline">{r.sourceMessage}</span>}
+                  </td>
+                  <td>{r.pipeline}</td>
+                  <td>
+                    {r.stage}
+                    <span className="subline">{r.job}</span>
+                  </td>
+                  <td>{r.requestedBy ?? dash}</td>
+                  <td>
+                    <Time iso={r.startedAt} />
+                  </td>
+                  <td className="num">
+                    <Duration start={r.startedAt} end={r.finishedAt} />
+                  </td>
+                </tr>
+              ))}
+            </Table>
+            <div className="list-foot">
+              <span className="muted">{rows.length === 1 ? '1 deployment' : `${rows.length} deployments`}</span>
+              {next && (
+                <button type="button" onClick={loadMore} disabled={act.busy}>
+                  Load more
+                </button>
+              )}
+            </div>
+            <Diagnostics error={act.error} />
+          </>
+        );
+      }}
+    </Panel>
+  );
+}
+
+function Resources({ id, env, edit }) {
   const list = usePoll(() => everyPage(`/api/environments/${id}/resources`), 15000, [id]);
   const [tagging, setTagging] = useState(null);
   const [removing, setRemoving] = useState(null);
-  const done = (set) => (changed) => {
+  const toast = useToast();
+  const done = (set, text) => (changed) => {
     set(null);
-    if (changed) list.reload();
+    if (changed) {
+      toast(text);
+      list.reload();
+    }
   };
   return (
     <>
       <Panel
-        title="Resources"
         poll={list}
         empty={(d) => d.items.length === 0}
         emptyText="No resources. An agent joins this environment when it registers with --environment and a registration token that allows it."
         emptyAction={<a href="/admin/regtokens">Registration tokens</a>}
       >
         {(d) => (
-          <Table label="Resources" head={['Name', 'Agent status', 'Enabled', 'Tags', ...(manage ? [''] : [])]}>
+          <Table label="Resources" head={['Name', 'Agent status', 'Enabled', 'Tags', ...(edit ? [''] : [])]}>
             {d.items.map((r) => (
               <tr key={r.id}>
-                <td>{r.name}</td>
+                <td className="row-name">{r.name}</td>
                 <td>
                   <Status status={r.agentStatus} />
                 </td>
                 <td>{r.enabled ? 'Yes' : 'No'}</td>
-                <td>{r.tags.length ? r.tags.join(', ') : <span className="muted">-</span>}</td>
-                {manage && (
+                <td>{r.tags.length ? r.tags.join(', ') : dash}</td>
+                {edit && (
                   <td className="actions-cell">
-                    <span className="row-actions">
-                      <button type="button" aria-label={`Edit tags of ${r.name}`} onClick={() => setTagging(r)}>
+                    <span className="row-act">
+                      <button type="button" className="text" aria-label={`Edit tags of ${r.name}`} onClick={() => setTagging(r)}>
                         Edit tags
                       </button>
-                      <button type="button" className="danger" aria-label={`Remove ${r.name}`} onClick={() => setRemoving(r)}>
-                        Remove
-                      </button>
+                      <OverflowMenu label={`More actions for ${r.name}`} items={[{ label: 'Remove', danger: true, onSelect: () => setRemoving(r) }]} />
                     </span>
                   </td>
                 )}
@@ -84,14 +167,14 @@ function Resources({ id, env, manage }) {
           </Table>
         )}
       </Panel>
-      {tagging && <EditTags env={id} resource={tagging} onClose={done(setTagging)} />}
+      {tagging && <EditTags env={id} resource={tagging} onClose={done(setTagging, `Tags of ${tagging.name} saved`)} />}
       {removing && (
         <Confirm
-          title="Remove resource"
+          title={`Remove ${removing.name} from ${env}?`}
           label="Remove resource"
           path={`/api/environments/${id}/resources/${removing.id}`}
           text={`${removing.name} leaves ${env}. The agent stays in its pool, and joins this environment again only when it re-registers with it.`}
-          onClose={done(setRemoving)}
+          onClose={done(setRemoving, `${removing.name} removed from ${env}`)}
         />
       )}
     </>
@@ -106,10 +189,10 @@ function EditTags({ env, resource, onClose }) {
     if (await act.run(() => api(`/api/environments/${env}/resources/${resource.id}`, { method: 'PATCH', body }))) onClose(true);
   };
   return (
-    <Dialog title={`Tags of ${resource.name}`} onClose={() => onClose(false)} onSubmit={submit} submitLabel="Save tags" busy={act.busy} error={act.error}>
+    <SideSheet title={`Tags of ${resource.name}`} onClose={() => onClose(false)} onSubmit={submit} submitLabel="Save tags" busy={act.busy} error={act.error}>
       <Field label="Tags" hint="Separate tags with commas.">
         <input value={tags} onChange={(e) => setTags(e.target.value)} />
       </Field>
-    </Dialog>
+    </SideSheet>
   );
 }

@@ -5,6 +5,8 @@ package store_test
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -38,8 +40,8 @@ func TestMigrateEmptyThenAgain(t *testing.T) {
 	if len(applied) != len(mustList(t)) || applied[0] != "0001_init.sql" {
 		t.Fatalf("applied %v", applied)
 	}
-	for _, table := range []string{"users", "projects", "roles", "permissions", "role_permissions",
-		"user_roles", "sessions", "api_tokens", "login_attempts", "audit_log",
+	for _, table := range []string{"users", "projects", "roles", "role_grants", "rbac_state",
+		"user_roles", "sessions", "api_tokens", "login_attempts", "audit_log", "audit_chain_state",
 		"pools", "registration_tokens", "agents", "environments", "environment_resources", "dispatches",
 		"connections", "repositories", "pipelines", "pipeline_rules", "repo_poll_state", "repo_refs", "trigger_events",
 		"webhook_deliveries", "runs", "run_name_counters", "schedule_state",
@@ -52,12 +54,12 @@ func TestMigrateEmptyThenAgain(t *testing.T) {
 			t.Errorf("table %s missing (%v)", table, err)
 		}
 	}
-	var grants int
-	if err := pool.QueryRow(ctx, "SELECT count(*) FROM role_permissions WHERE role_id = 'admin'").Scan(&grants); err != nil {
-		t.Fatal(err)
-	}
-	if grants != 15 {
-		t.Errorf("admin has %d permissions, want 15", grants)
+	// Migration 0011 replaces the permission tables with role_grants and the catalogue (R32).
+	for _, table := range []string{"permissions", "role_permissions"} {
+		var gone bool
+		if err := pool.QueryRow(ctx, "SELECT to_regclass($1) IS NULL", table).Scan(&gone); err != nil || !gone {
+			t.Errorf("table %s still exists (%v)", table, err)
+		}
 	}
 
 	again, err := store.Migrate(ctx, pool, migrations.FS)
@@ -148,41 +150,17 @@ func TestMigrateBadFiles(t *testing.T) {
 // TestMigrateChecks covers U1: migration 0007 restricts the queued dispatches of fork runs that
 // M7 created, and a stage names an environment exactly when it waits for an approval or a lock.
 func TestMigrateChecks(t *testing.T) {
-	pool := emptyPool(t)
-	upTo6 := fstest.MapFS{}
-	for _, name := range mustList(t) {
-		if name < "0007" {
-			b, err := migrations.FS.ReadFile(name)
-			if err != nil {
-				t.Fatal(err)
-			}
-			upTo6[name] = &fstest.MapFile{Data: b}
-		}
-	}
-	if _, err := store.Migrate(ctx, pool, upTo6); err != nil {
-		t.Fatal(err)
-	}
-	pl := runPipeline(t, pool)
-	p, err := store.CreatePool(ctx, pool, "linux", "", false)
-	if err != nil {
-		t.Fatal(err)
-	}
+	pool, upTo6 := migratedBefore(t, "0007")
+	pl := oldPipeline(t, pool)
+	p := insertID(t, pool, "INSERT INTO pools (name) VALUES ('linux') RETURNING id")
 	dispatch := func(pr any, status string) int64 {
 		t.Helper()
-		r, err := createRun(t, pool, store.NewRun{PipelineID: pl.ID, Reason: "PullRequest", SourceBranch: "refs/pull/7/head", PullRequest: pr})
-		if err != nil {
-			t.Fatal(err)
-		}
-		var id int64
-		if err := pool.QueryRow(ctx, "INSERT INTO dispatches (pool_id, run_id, status) VALUES ($1, $2, $3) RETURNING id",
-			p.ID, r.ID, status).Scan(&id); err != nil {
-			t.Fatal(err)
-		}
-		return id
+		r := oldRun(t, pool, pl, "1", "1", nil, pr)
+		return insertID(t, pool, "INSERT INTO dispatches (pool_id, run_id, status) VALUES ($1, $2, $3) RETURNING id", p, r, status)
 	}
 	fork := map[string]any{"number": 7, "isFork": true}
 	queuedFork, runningFork, queuedOwn := dispatch(fork, "queued"), dispatch(fork, "running"), dispatch(map[string]any{"number": 8}, "queued")
-	if applied, err := store.Migrate(ctx, pool, migrations.FS); err != nil || len(applied) != len(mustList(t))-len(upTo6) {
+	if applied, err := store.Migrate(ctx, pool, migrations.FS); err != nil || len(applied) != len(mustList(t))-upTo6 {
 		t.Fatalf("applied %v, %v", applied, err)
 	}
 	for id, want := range map[int64]string{queuedFork: "{}", runningFork: "", queuedOwn: ""} {
@@ -195,10 +173,7 @@ func TestMigrateChecks(t *testing.T) {
 		}
 	}
 
-	env, err := store.CreateEnvironment(ctx, pool, "platform", "production")
-	if err != nil {
-		t.Fatal(err)
-	}
+	env := insertID(t, pool, "INSERT INTO environments (project_id, name) SELECT project_id, 'production' FROM pipelines WHERE id = $1 RETURNING id", pl)
 	var run int64
 	pool.QueryRow(ctx, "SELECT run_id FROM dispatches WHERE id = $1", queuedOwn).Scan(&run)
 	for i, c := range []struct {
@@ -206,8 +181,8 @@ func TestMigrateChecks(t *testing.T) {
 		env    *int64
 		ok     bool
 	}{
-		{"", nil, true}, {"manual", nil, true}, {"approval", &env.ID, true}, {"lock", &env.ID, true},
-		{"lock", nil, false}, {"approval", nil, false}, {"manual", &env.ID, false}, {"", &env.ID, false},
+		{"", nil, true}, {"manual", nil, true}, {"approval", &env, true}, {"lock", &env, true},
+		{"lock", nil, false}, {"approval", nil, false}, {"manual", &env, false}, {"", &env, false},
 	} {
 		_, err := pool.Exec(ctx, `INSERT INTO run_stages (run_id, name, position, status, waiting_reason, waiting_environment_id)
 			VALUES ($1, $2, $3, 'waiting', nullif($4, ''), $5)`, run, fmt.Sprint("S", i), i, c.reason, c.env)
@@ -220,47 +195,28 @@ func TestMigrateChecks(t *testing.T) {
 // TestMigrateWeb covers U4: migration 0010 gives each deployment job instance of an earlier run the
 // environment its Plan job names, on every matrix leg and per stage, and leaves plain jobs NULL.
 func TestMigrateWeb(t *testing.T) {
-	pool := emptyPool(t)
-	upTo9 := fstest.MapFS{}
-	for _, name := range mustList(t) {
-		if name < "0010" {
-			b, err := migrations.FS.ReadFile(name)
-			if err != nil {
-				t.Fatal(err)
-			}
-			upTo9[name] = &fstest.MapFile{Data: b}
-		}
-	}
-	if _, err := store.Migrate(ctx, pool, upTo9); err != nil {
-		t.Fatal(err)
-	}
+	pool, _ := migratedBefore(t, "0010")
 	ship := func(env string) map[string]any {
 		return map[string]any{"name": "Ship", "kind": "deployment", "environment": map[string]any{"name": env}}
 	}
-	r, err := createRun(t, pool, store.NewRun{PipelineID: runPipeline(t, pool).ID, Reason: "Manual", SourceBranch: "refs/heads/main",
-		Plan: map[string]any{"stages": []any{
-			map[string]any{"name": "Staging", "jobs": []any{map[string]any{"name": "Compile", "kind": "job"}, ship("staging")}},
-			map[string]any{"name": "Prod", "jobs": []any{ship("production")}},
-		}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.CreateStages(ctx, pool, r.ID, []string{"Staging", "Prod"}); err != nil {
-		t.Fatal(err)
-	}
+	r := oldRun(t, pool, oldPipeline(t, pool), "1", "1", map[string]any{"stages": []any{
+		map[string]any{"name": "Staging", "jobs": []any{map[string]any{"name": "Compile", "kind": "job"}, ship("staging")}},
+		map[string]any{"name": "Prod", "jobs": []any{ship("production")}},
+	}}, nil)
 	// The rows the scheduler wrote before 0010: Ship in Staging is a matrix of two legs.
-	if _, err := pool.Exec(ctx, `INSERT INTO run_jobs (run_id, stage_id, name, instance, position, total, kind)
-		SELECT $1, s.id, j.name, j.instance, 1, 1, j.kind FROM run_stages s JOIN (VALUES
+	if _, err := pool.Exec(ctx, `WITH s AS (INSERT INTO run_stages (run_id, name, position)
+			VALUES ($1, 'Staging', 0), ($1, 'Prod', 1) RETURNING id, name)
+		INSERT INTO run_jobs (run_id, stage_id, name, instance, position, total, kind)
+		SELECT $1, s.id, j.name, j.instance, 1, 1, j.kind FROM s JOIN (VALUES
 			('Staging', 'Compile', '', 'job'), ('Staging', 'Ship', 'eu', 'deployment'), ('Staging', 'Ship', 'us', 'deployment'),
-			('Prod', 'Ship', '', 'deployment')) AS j(stage, name, instance, kind) ON j.stage = s.name
-		WHERE s.run_id = $1`, r.ID); err != nil {
+			('Prod', 'Ship', '', 'deployment')) AS j(stage, name, instance, kind) ON j.stage = s.name`, r); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.Migrate(ctx, pool, migrations.FS); err != nil {
 		t.Fatal(err)
 	}
 	rows, _ := pool.Query(ctx, `SELECT s.name || '/' || j.name || '/' || j.instance || '=' || coalesce(j.environment, 'NULL')
-		FROM run_jobs j JOIN run_stages s ON s.id = j.stage_id WHERE j.run_id = $1 ORDER BY j.id`, r.ID)
+		FROM run_jobs j JOIN run_stages s ON s.id = j.stage_id WHERE j.run_id = $1 ORDER BY j.id`, r)
 	got, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	want := []string{"Staging/Compile/=NULL", "Staging/Ship/eu=staging", "Staging/Ship/us=staging", "Prod/Ship/=production"}
 	if err != nil || strings.Join(got, " ") != strings.Join(want, " ") {
@@ -272,6 +228,198 @@ func TestMigrateWeb(t *testing.T) {
 			t.Errorf("index %s missing (%v)", index, err)
 		}
 	}
+}
+
+// TestMigrateAccess covers U1: migration 0011 maps the seeded permissions to catalogue grants
+// (R32) and adds the User and Own roles (R21), keeps every assignment, backfills creators from the
+// audit log (R19), each agent's registering token and each run's commit subject (R66, AE17), and
+// checks that a token expires and a robot neither expires nor auto-creates pools (R35, R36).
+func TestMigrateAccess(t *testing.T) {
+	pool, _ := migratedBefore(t, "0011")
+	tan := insertID(t, pool, "INSERT INTO users (username, password_hash) VALUES ('dev.tan', '') RETURNING id")
+	if _, err := pool.Exec(ctx, "INSERT INTO user_roles (user_id, role_id) VALUES ($1, 'developer')", tan); err != nil {
+		t.Fatal(err)
+	}
+	pl := oldPipeline(t, pool)
+	other := insertID(t, pool, `INSERT INTO pipelines (project_id, name, repository_id, default_branch, yaml_path, status_name)
+		SELECT project_id, 'other', repository_id, 'main', 'ci.yml', 'other' FROM pipelines WHERE id = $1 RETURNING id`, pl)
+	env := insertID(t, pool, "INSERT INTO environments (project_id, name) SELECT project_id, 'staging' FROM pipelines WHERE id = $1 RETURNING id", pl)
+	conn := insertID(t, pool, "SELECT id FROM connections")
+	group := insertID(t, pool, `INSERT INTO variable_groups (project_id, name, variables)
+		SELECT project_id, 'shared', '{}' FROM pipelines WHERE id = $1 RETURNING id`, pl)
+	linux := insertID(t, pool, "INSERT INTO pools (name) VALUES ('linux') RETURNING id")
+	token := func(name string) int64 {
+		return insertID(t, pool, `INSERT INTO registration_tokens (name, token_hash, allowed_pools, expires_at)
+			VALUES ($1::text, sha256($1::text::bytea), '{linux}', now() + interval '7 days') RETURNING id`, name)
+	}
+	t5, t6 := token("fleet-5"), token("fleet-6")
+	agent := insertID(t, pool, `INSERT INTO agents (pool_id, name, secret_hash, enabled) VALUES ($1, 'vm-7', '\x01', true) RETURNING id`, linux)
+	for _, a := range []struct {
+		actor          any
+		action, target string
+		id             int64
+		data           string
+	}{
+		{tan, "pipeline.create", "pipeline", pl, `{}`},
+		{tan, "environment.create", "environment", env, `{}`},
+		{tan, "connection.create", "connection", conn, `{}`},
+		{tan, "variablegroup.create", "variablegroup", group, `{}`},
+		{nil, "agent.register", "agent", agent, fmt.Sprintf(`{"registrationTokenId": %d}`, t5)},
+		{nil, "agent.reregister", "agent", agent, fmt.Sprintf(`{"registrationTokenId": %d}`, t6)},
+	} {
+		if _, err := pool.Exec(ctx, `INSERT INTO audit_log (actor_user_id, action, target_type, target_id, data)
+			VALUES ($1, $2, $3, $4, $5::jsonb)`, a.actor, a.action, a.target, fmt.Sprint(a.id), a.data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	oldRun(t, pool, pl, "20261023.2", "20261023.2 Fix the build", nil, nil)
+	oldRun(t, pool, pl, "20261023.3", "20261023.3", nil, nil)
+
+	if _, err := store.Migrate(ctx, pool, migrations.FS); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, c := range []struct {
+		table string
+		id    int64
+		want  *int64
+	}{
+		{"pipelines", pl, &tan}, {"pipelines", other, nil}, {"environments", env, &tan},
+		{"connections", conn, &tan}, {"variable_groups", group, &tan},
+	} {
+		var got *int64
+		if err := pool.QueryRow(ctx, "SELECT created_by_user_id FROM "+c.table+" WHERE id = $1", c.id).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if (got == nil) != (c.want == nil) || got != nil && *got != *c.want {
+			t.Errorf("%s %d: created_by_user_id %v, want %v", c.table, c.id, got, c.want)
+		}
+	}
+	var regToken int64
+	if err := pool.QueryRow(ctx, "SELECT registration_token_id FROM agents WHERE id = $1", agent).Scan(&regToken); err != nil || regToken != t6 {
+		t.Errorf("agent registration_token_id %d, %v; want %d", regToken, err, t6)
+	}
+	rows, _ := pool.Query(ctx, "SELECT build_number || '=' || source_message || '|' || folder FROM runs JOIN pipelines p ON p.id = pipeline_id ORDER BY runs.id")
+	if got, err := pgx.CollectRows(rows, pgx.RowTo[string]); err != nil || strings.Join(got, " ") != "20261023.2=Fix the build| 20261023.3=|" {
+		t.Errorf("runs %q, %v", got, err)
+	}
+	var version, assignments int
+	if err := pool.QueryRow(ctx, "SELECT (SELECT version FROM rbac_state), (SELECT count(*) FROM user_roles WHERE user_id = $1 AND role_id = 'developer')",
+		tan).Scan(&version, &assignments); err != nil || version != 1 || assignments != 1 {
+		t.Errorf("rbac_state version %d, developer assignments %d, %v; want 1, 1", version, assignments, err)
+	}
+
+	// The R32 table, written out: `*.read` is every .view but regtokens.view and robots.view, plus
+	// audit.verify. admin has no rows: the checker grants it everything.
+	all := func(perms ...string) []string {
+		var out []string
+		for _, p := range perms {
+			out = append(out, p+":all")
+		}
+		return out
+	}
+	read := all("dashboard.view", "pipelines.view", "runs.view", "approvals.view", "environments.view", "connections.view",
+		"variablegroups.view", "securefiles.view", "pools.view", "agents.view", "tasks.view", "guide.view", "users.view",
+		"roles.view", "projects.view", "audit.view", "audit.verify")
+	developer := append(all("pipelines.create", "pipelines.move", "runs.queue", "runs.authorize", "runs.stage.start", "runs.cancel"), read...)
+	want := map[string][]string{
+		"admin/Admin":                     nil,
+		"release_manager/Release Manager": append(all("runs.queue", "runs.authorize", "runs.stage.start", "runs.cancel", "approvals.decide", "runs.redeploy"), read...),
+		"developer/Developer":             developer,
+		"viewer/Viewer":                   read,
+		"user/User":                       developer,
+		"own/Own": append(all("pipelines.create", "tasks.view", "guide.view"), "dashboard.view:own", "pipelines.view:own",
+			"pipelines.move:own", "runs.view:own", "runs.queue:own", "runs.cancel:own", "runs.stage.start:own", "approvals.view:own"),
+	}
+	rows, _ = pool.Query(ctx, `SELECT r.id || '/' || r.name, coalesce(array_agg(g.permission || ':' || g.scope)
+			FILTER (WHERE g.role_id IS NOT NULL), '{}')
+		FROM roles r LEFT JOIN role_grants g ON g.role_id = r.id GROUP BY r.id`)
+	got := map[string][]string{}
+	var role string
+	var grants []string
+	if _, err := pgx.ForEachRow(rows, []any{&role, &grants}, func() error {
+		slices.Sort(grants)
+		got[role] = grants
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(want) {
+		t.Errorf("roles %v, want %d roles", slices.Sorted(maps.Keys(got)), len(want))
+	}
+	for r, w := range want {
+		slices.Sort(w)
+		if g, ok := got[r]; !ok || !slices.Equal(g, w) {
+			t.Errorf("%s grants\n got %v\nwant %v", r, g, w)
+		}
+	}
+
+	for i, c := range []struct {
+		kind                string
+		expires, autoCreate bool
+		ok                  bool
+	}{
+		{"token", true, false, true}, {"token", true, true, true}, {"robot", false, false, true},
+		{"robot", true, false, false}, {"token", false, false, false}, {"robot", false, true, false},
+	} {
+		_, err := pool.Exec(ctx, `INSERT INTO registration_tokens (name, token_hash, allowed_pools, kind, expires_at, auto_create)
+			VALUES ($1::text, sha256($1::text::bytea), '{linux}', $2, CASE WHEN $3 THEN now() + interval '7 days' END, $4)`,
+			fmt.Sprint("check-", i), c.kind, c.expires, c.autoCreate)
+		if (err == nil) != c.ok {
+			t.Errorf("%s with expiry %v, auto-create %v: err %v, want ok %v", c.kind, c.expires, c.autoCreate, err, c.ok)
+		}
+	}
+}
+
+// migratedBefore returns a database with the migrations before version applied, and their count.
+func migratedBefore(t *testing.T, version string) (*pgxpool.Pool, int) {
+	t.Helper()
+	pool := emptyPool(t)
+	files := fstest.MapFS{}
+	for _, name := range mustList(t) {
+		if name < version {
+			b, err := migrations.FS.ReadFile(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			files[name] = &fstest.MapFile{Data: b}
+		}
+	}
+	if _, err := store.Migrate(ctx, pool, files); err != nil {
+		t.Fatal(err)
+	}
+	return pool, len(files)
+}
+
+// insertID runs sql, which returns one id.
+func insertID(t *testing.T, pool *pgxpool.Pool, sql string, args ...any) int64 {
+	t.Helper()
+	var id int64
+	if err := pool.QueryRow(ctx, sql, args...).Scan(&id); err != nil {
+		t.Fatalf("%s: %v", sql, err)
+	}
+	return id
+}
+
+// oldPipeline inserts project platform with a connection, a repository and pipeline app, and
+// oldRun a run of a pipeline. Migration tests build on old schemas, so these name only the columns
+// of migration 0003, never the store's current INSERTs.
+func oldPipeline(t *testing.T, pool *pgxpool.Pool) int64 {
+	t.Helper()
+	return insertID(t, pool, `WITH p AS (INSERT INTO projects (name) VALUES ('platform') RETURNING id),
+		c AS (INSERT INTO connections (project_id, name, kind, url, auth_enc, trigger_mode, poll_interval_seconds, report_status)
+			SELECT id, 'repos', 'github', 'https://git.example', '', 'webhook', 60, false FROM p RETURNING id, project_id),
+		r AS (INSERT INTO repositories (connection_id, path, path_key) SELECT id, 'platform/app', 'platform/app' FROM c RETURNING id)
+		INSERT INTO pipelines (project_id, name, repository_id, default_branch, yaml_path, status_name)
+		SELECT c.project_id, 'app', r.id, 'main', 'ci.yml', 'app' FROM c, r RETURNING id`)
+}
+
+func oldRun(t *testing.T, pool *pgxpool.Pool, pipeline int64, buildNumber, name string, plan, pullRequest any) int64 {
+	t.Helper()
+	return insertID(t, pool, `INSERT INTO runs (pipeline_id, number, build_number, name, status, reason, source_branch, source_sha,
+			plan, pull_request)
+		VALUES ($1, (SELECT count(*) + 1 FROM runs WHERE pipeline_id = $1), $2, $3, 'queued', 'Manual', 'refs/heads/main', '', $4, $5)
+		RETURNING id`, pipeline, buildNumber, name, plan, pullRequest)
 }
 
 func mustList(t *testing.T) []string {

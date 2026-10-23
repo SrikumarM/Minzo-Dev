@@ -4,6 +4,7 @@ package api
 
 import (
 	"cmp"
+	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -25,6 +26,9 @@ type timelineStage struct {
 	Status        string        `json:"status"` // pending, waiting, running or completed
 	Result        *string       `json:"result"`
 	WaitingReason string        `json:"waitingReason,omitempty"` // manual, approval or lock
+	StartedAt     *string       `json:"startedAt"`
+	FinishedAt    *string       `json:"finishedAt"`
+	DependsOn     []string      `json:"dependsOn"` // the stages it depends on, from the Plan (plan R71)
 	Jobs          []timelineJob `json:"jobs"`
 }
 
@@ -36,6 +40,8 @@ type timelineJob struct {
 	Status     string             `json:"status"`             // pending, running or completed
 	Result     *string            `json:"result"`
 	Issues     []protocol.Issue   `json:"issues,omitempty"` // such as a stage gate's check that stopped it (R40)
+	StartedAt  *string            `json:"startedAt"`
+	FinishedAt *string            `json:"finishedAt"`
 	Dispatches []timelineDispatch `json:"dispatches"`
 }
 
@@ -50,9 +56,10 @@ type timelineDispatch struct {
 	Steps    []protocol.TimelineRecord `json:"steps"`
 }
 
-// timeline returns a run's stages in Plan order, each with its job instances and their dispatches.
+// timeline returns a run's stages in Plan order, each with its times, the stages it depends on and
+// its job instances with their times and dispatches.
 func (s *Server) timeline(c *call) error {
-	r, err := s.pathRun(c, rbac.Read)
+	r, err := s.pathRun(c, rbac.RunsView)
 	if err != nil {
 		return err
 	}
@@ -105,12 +112,29 @@ func (s *Server) timeline(c *call) error {
 	byStage := map[int64][]timelineJob{}
 	for _, j := range jobs {
 		byStage[j.StageID] = append(byStage[j.StageID], timelineJob{ID: j.ID, Name: j.Name, Instance: j.Instance, Kind: j.Kind,
-			Status: j.Status, Result: j.Result, Issues: j.Issues, Dispatches: append([]timelineDispatch{}, byJob[j.ID]...)})
+			Status: j.Status, Result: j.Result, Issues: j.Issues, StartedAt: optTS(j.StartedAt), FinishedAt: optTS(j.FinishedAt),
+			Dispatches: append([]timelineDispatch{}, byJob[j.ID]...)})
+	}
+	var pl struct {
+		Stages []struct {
+			Name      string
+			DependsOn []string
+		}
+	}
+	if r.Plan != nil {
+		if err := json.Unmarshal(r.Plan, &pl); err != nil {
+			return err
+		}
+	}
+	deps := map[string][]string{}
+	for _, st := range pl.Stages {
+		deps[st.Name] = st.DependsOn
 	}
 	out := timelineJSON{RunID: r.ID, Stages: []timelineStage{}}
 	for _, st := range stages {
 		out.Stages = append(out.Stages, timelineStage{ID: st.ID, Name: st.Name, Status: st.Status, Result: st.Result,
-			WaitingReason: st.WaitingReason, Jobs: append([]timelineJob{}, byStage[st.ID]...)})
+			WaitingReason: st.WaitingReason, StartedAt: optTS(st.StartedAt), FinishedAt: optTS(st.FinishedAt),
+			DependsOn: append([]string{}, deps[st.Name]...), Jobs: append([]timelineJob{}, byStage[st.ID]...)})
 	}
 	writeJSON(c.w, http.StatusOK, out)
 	return nil

@@ -69,6 +69,10 @@ type Run struct {
 	WaitingReason      string // "": none; fork, manual or approval: all the run waits for is a person
 	StatusStale        bool   // its git status must be recomputed
 	RedeployOfRunID    *int64 // the source run of a redeploy run
+	SourceMessage      string // the commit subject its name carries; "": none (plan R66)
+	// PipelineCreatedByUserID is the creator of its pipeline, who owns the run with its requester
+	// (plan R18); nil: none.
+	PipelineCreatedByUserID *int64
 }
 
 // IsFork reports whether r is a pull request run from a fork.
@@ -83,21 +87,25 @@ const runCols = `r.id, r.pipeline_id, pj.name, p.name, r.number, r.build_number,
 	r.source_branch, r.source_sha, r.resources, r.parameters, r.variables, r.plan, r.diagnostics, r.pull_request,
 	r.trigger_event_id, r.requested_by_user_id, r.requested_for, r.created_at, r.started_at, r.finished_at,
 	r.cancel_requested_at, r.canceled_by_user_id, r.authorized_at, r.authorized_by_user_id, r.auto_cancel,
-	r.reconcile_failures, coalesce(r.waiting_reason, ''), r.status_stale, r.redeploy_of_run_id
-	FROM runs r JOIN pipelines p ON p.id = r.pipeline_id JOIN projects pj ON pj.id = p.project_id`
+	r.reconcile_failures, coalesce(r.waiting_reason, ''), r.status_stale, r.redeploy_of_run_id, r.source_message,
+	p.created_by_user_id` + runFrom
+
+const runFrom = ` FROM runs r JOIN pipelines p ON p.id = r.pipeline_id JOIN projects pj ON pj.id = p.project_id`
 
 // runListCols is runCols without the JSON documents, which a run list does not show: Resources,
 // Parameters, Variables, Plan, Diagnostics and PullRequest scan as nil.
 var runListCols = strings.Replace(runCols, "r.resources, r.parameters, r.variables, r.plan, r.diagnostics, r.pull_request",
 	"NULL::jsonb, NULL::jsonb, NULL::jsonb, NULL::jsonb, NULL::jsonb, NULL::jsonb", 1)
 
-func scanRun(row pgx.Row) (Run, error) {
+// scanRun scans a row of runCols or runListCols, after the columns extra scans into.
+func scanRun(row pgx.Row, extra ...any) (Run, error) {
 	var r Run
-	err := row.Scan(&r.ID, &r.PipelineID, &r.Project, &r.Pipeline, &r.Number, &r.BuildNumber, &r.Name, &r.Status,
+	err := row.Scan(append(extra, &r.ID, &r.PipelineID, &r.Project, &r.Pipeline, &r.Number, &r.BuildNumber, &r.Name, &r.Status,
 		&r.Result, &r.Reason, &r.SourceBranch, &r.SourceSHA, &r.Resources, &r.Parameters, &r.Variables, &r.Plan,
 		&r.Diagnostics, &r.PullRequest, &r.TriggerEventID, &r.RequestedByUserID, &r.RequestedFor, &r.CreatedAt,
 		&r.StartedAt, &r.FinishedAt, &r.CancelRequestedAt, &r.CanceledByUserID, &r.AuthorizedAt, &r.AuthorizedByUserID,
-		&r.AutoCancel, &r.ReconcileFailures, &r.WaitingReason, &r.StatusStale, &r.RedeployOfRunID)
+		&r.AutoCancel, &r.ReconcileFailures, &r.WaitingReason, &r.StatusStale, &r.RedeployOfRunID, &r.SourceMessage,
+		&r.PipelineCreatedByUserID)...)
 	return r, err
 }
 
@@ -113,18 +121,20 @@ func NextRev(ctx context.Context, tx pgx.Tx, id int64, name string) (int64, erro
 }
 
 // CreateRun numbers r with its pipeline's next number, under the pipeline's row lock, and inserts
-// it. ErrNotFound: no such pipeline. ErrConflict: r's trigger event already made a run of the
-// pipeline on that branch; the transaction is then aborted.
+// it. Its source_message is what follows the build number in its name, as migration 0011 took it
+// for earlier runs (plan R66). ErrNotFound: no such pipeline. ErrConflict: r's trigger event
+// already made a run of the pipeline on that branch; the transaction is then aborted.
 func CreateRun(ctx context.Context, tx pgx.Tx, r NewRun) (Run, error) {
 	var id int64
 	err := tx.QueryRow(ctx, `WITH n AS (UPDATE pipelines SET run_counter = run_counter + 1 WHERE id = $1 RETURNING run_counter)
 		INSERT INTO runs (pipeline_id, number, build_number, name, status, result, finished_at, reason, source_branch,
 			source_sha, resources, parameters, variables, plan, diagnostics, pull_request, trigger_event_id,
-			requested_by_user_id, requested_for, auto_cancel, redeploy_of_run_id)
+			requested_by_user_id, requested_for, auto_cancel, redeploy_of_run_id, source_message)
 		SELECT $1, n.run_counter, $2, $3, CASE WHEN $4 = '' THEN 'queued' ELSE 'completed' END, nullif($4, ''),
 			CASE WHEN $4 <> '' THEN now() END, $5, $6, $7, coalesce($8::jsonb, '{}'), coalesce($9::jsonb, '{}'),
 			coalesce($10::jsonb, '{}'), $11::jsonb, coalesce($12::jsonb, '[]'), $13::jsonb, nullif($14::bigint, 0),
-			nullif($15::bigint, 0), $16, $17, nullif($18::bigint, 0)
+			nullif($15::bigint, 0), $16, $17, nullif($18::bigint, 0),
+			CASE WHEN starts_with($3, $2 || ' ') THEN substr($3, length($2) + 2) ELSE '' END
 		FROM n RETURNING id`,
 		r.PipelineID, r.BuildNumber, r.Name, r.Result, r.Reason, r.SourceBranch, r.SourceSHA, r.Resources, r.Parameters,
 		r.Variables, r.Plan, r.Diagnostics, r.PullRequest, r.TriggerEventID, r.RequestedByUserID, r.RequestedFor,
@@ -141,17 +151,121 @@ func RunByID(ctx context.Context, db DB, id int64) (Run, error) {
 	return r, one(err)
 }
 
-// ListRuns returns up to limit runs of project, newest first, of pipeline id pipeline (0: any),
-// with an id below before (0: from the newest).
+// ListRuns returns up to limit runs of project that vis sees, newest first, of pipeline id pipeline
+// (0: any), with an id below before (0: from the newest).
 // shortcut: without a pipeline the query walks runs across projects, add a project column when the
 // runs list nears 100 ms (TD-89).
-func ListRuns(ctx context.Context, db DB, project string, pipeline, before int64, limit int) ([]Run, error) {
-	rows, err := db.Query(ctx, "SELECT "+runListCols+` WHERE pj.name = $1 AND ($2::bigint = 0 OR r.pipeline_id = $2)
-		AND ($3::bigint = 0 OR r.id < $3) ORDER BY r.id DESC LIMIT $4`, project, pipeline, before, limit)
+func ListRuns(ctx context.Context, db DB, project string, vis Visibility, pipeline, before int64, limit int) ([]Run, error) {
+	where, args := vis.Where("pj.name", "r", OwnedRunSQL, 5)
+	return collectRuns(db.Query(ctx, "SELECT "+runListCols+` WHERE pj.name = $1 AND ($2::bigint = 0 OR r.pipeline_id = $2)
+		AND ($3::bigint = 0 OR r.id < $3) AND `+where+` ORDER BY r.id DESC LIMIT $4`,
+		append([]any{project, pipeline, before, limit}, args...)...))
+}
+
+func collectRuns(rows pgx.Rows, err error) ([]Run, error) {
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Run, error) { return scanRun(row) })
+}
+
+// StagesOfRuns returns the stages of each run of ids by run id, in Plan order: the runs list's
+// stage strips (plan R67).
+func StagesOfRuns(ctx context.Context, db DB, ids []int64) (map[int64][]RunStage, error) {
+	rows, err := db.Query(ctx, "SELECT "+stageCols+" FROM run_stages WHERE run_id = ANY($1) ORDER BY run_id, position", ids)
+	if err != nil {
+		return nil, err
+	}
+	out := map[int64][]RunStage{}
+	_, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (RunStage, error) {
+		s, err := scanStage(row)
+		out[s.RunID] = append(out[s.RunID], s)
+		return s, err
+	})
+	return out, err
+}
+
+// StageRun is a stage of a pipeline in the newest run that ran it, without the run's JSON
+// documents.
+type StageRun struct {
+	Name       string
+	Status     string
+	Result     *string
+	StartedAt  *time.Time
+	FinishedAt *time.Time
+	Run        Run
+}
+
+// PipelineStages returns, for each stage name of the runs of pipeline that vis sees, the stage in
+// the newest of the latest 50 of those runs that ran it, in stage order, and the names none of the
+// 50 ran, in name order (plan R68, AE18). A stage still pending has not run.
+// shortcut: the names not run read every stage row of the pipeline's runs, keep a per-pipeline
+// stage name table when the Stages read nears 100 ms (TD-97).
+func PipelineStages(ctx context.Context, db DB, pipeline int64, vis Visibility) ([]StageRun, []string, error) {
+	where, args := vis.Where("pj.name", "r", OwnedRunSQL, 2)
+	args = append([]any{pipeline}, args...)
+	rows, err := db.Query(ctx, `WITH recent AS (SELECT r.id`+runFrom+` WHERE r.pipeline_id = $1 AND `+where+`
+			ORDER BY r.id DESC LIMIT 50),
+		newest AS (SELECT DISTINCT ON (name) id FROM run_stages WHERE run_id IN (SELECT id FROM recent) AND status <> 'pending'
+			ORDER BY name, run_id DESC)
+		SELECT s.name, s.status, s.result, s.started_at, s.finished_at, `+runListCols+` JOIN run_stages s ON s.run_id = r.id
+		WHERE s.id IN (SELECT id FROM newest) ORDER BY s.position, s.name`, args...)
+	if err != nil {
+		return nil, nil, err
+	}
+	ran, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (StageRun, error) {
+		var s StageRun
+		var err error
+		s.Run, err = scanRun(row, &s.Name, &s.Status, &s.Result, &s.StartedAt, &s.FinishedAt)
+		return s, err
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	names := []string{}
+	for _, s := range ran {
+		names = append(names, s.Name)
+	}
+	rows, err = db.Query(ctx, `SELECT DISTINCT s.name FROM run_stages s JOIN runs r ON r.id = s.run_id
+		JOIN pipelines p ON p.id = r.pipeline_id JOIN projects pj ON pj.id = p.project_id
+		WHERE r.pipeline_id = $1 AND `+where+` AND s.name <> ALL($5) ORDER BY s.name`, append(args, names)...)
+	if err != nil {
+		return nil, nil, err
+	}
+	notRun, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	return ran, notRun, err
+}
+
+// NewestRunPerBranch returns the newest run of each branch of pipeline among the runs vis sees,
+// newest first, without their JSON documents (plan R69).
+func NewestRunPerBranch(ctx context.Context, db DB, pipeline int64, vis Visibility) ([]Run, error) {
+	where, args := vis.Where("pj.name", "r", OwnedRunSQL, 2)
+	return collectRuns(db.Query(ctx, `WITH b AS (SELECT DISTINCT ON (r.source_branch) r.id`+runFrom+`
+			WHERE r.pipeline_id = $1 AND `+where+` ORDER BY r.source_branch, r.id DESC)
+		SELECT `+runListCols+` WHERE r.id IN (SELECT id FROM b) ORDER BY r.id DESC`, append([]any{pipeline}, args...)...))
+}
+
+// Analytics sums the latest 50 completed runs of a pipeline (plan R70).
+type Analytics struct {
+	Completed           int      // the runs summed
+	Succeeded           int      // of them, Succeeded
+	SucceededWithIssues int      // of them, SucceededWithIssues
+	AverageSeconds      *float64 // their average duration; nil: none of them started
+	DurationRuns        int      // the runs the average covers: those that started
+}
+
+// PipelineAnalytics sums the latest 50 completed runs of pipeline that vis sees.
+func PipelineAnalytics(ctx context.Context, db DB, pipeline int64, vis Visibility) (Analytics, error) {
+	where, args := vis.Where("pj.name", "r", OwnedRunSQL, 2)
+	rows, err := db.Query(ctx, `WITH last AS (SELECT r.result, r.started_at, r.finished_at`+runFrom+`
+			WHERE r.pipeline_id = $1 AND r.status = 'completed' AND `+where+` ORDER BY r.id DESC LIMIT 50)
+		SELECT count(*), count(*) FILTER (WHERE result = 'Succeeded'), count(*) FILTER (WHERE result = 'SucceededWithIssues'),
+			avg(extract(epoch FROM finished_at - started_at))::float8, count(started_at)
+		FROM last`, append([]any{pipeline}, args...)...)
+	if err != nil {
+		return Analytics{}, err
+	}
+	return pgx.CollectExactlyOneRow(rows, pgx.RowToStructByPos[Analytics])
 }
 
 // LockRun returns run id and locks its row until tx ends. The reconcile and every API write that

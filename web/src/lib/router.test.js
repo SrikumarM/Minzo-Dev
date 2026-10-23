@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { match, safeNext, landing, withProject } from './router.js';
+import { match, safeNext, landing, withProject, redirect } from './router.js';
 
 test('match finds every route of docs/web-ui.md section 1 and the extra routes', () => {
   const cases = [
@@ -16,6 +16,12 @@ test('match finds every route of docs/web-ui.md section 1 and the extra routes',
     ['/tasks', 'tasks', {}],
     ['/admin/users', 'users', {}],
     ['/admin/audit', 'audit', {}],
+    ['/admin/robots', 'robots', {}],
+    ['/admin/roles', 'roles', {}],
+    ['/admin/projects', 'projects', {}],
+    ['/guide', 'guide', {}],
+    ['/guide/yaml-reference', 'guidePage', { page: 'yaml-reference' }],
+    ['/guide/CmdLine%402', 'guidePage', { page: 'CmdLine@2' }],
     ['/runs/12', 'run', { id: 12 }],
     ['/p/web/pipelines/3', 'pipeline', { project: 'web', id: 3 }],
     ['/p/web/environments/4', 'environment', { project: 'web', id: 4 }],
@@ -27,7 +33,7 @@ test('match finds every route of docs/web-ui.md section 1 and the extra routes',
 });
 
 test('match sends an unknown path to Not found', () => {
-  for (const path of ['/nope', '/runs/x', '/p/web/pipelines/3/x', '/agents/', '/p/%E0%A4%A/pipelines']) {
+  for (const path of ['/nope', '/guide/', '/guide/a/b', '/runs/x', '/p/web/pipelines/3/x', '/agents/', '/p/%E0%A4%A/pipelines']) {
     assert.equal(match(path).name, 'notfound', path);
   }
 });
@@ -53,4 +59,13 @@ test('withProject keeps the screen and opens the list for an item route', () => 
   assert.equal(withProject('/p/web/environments/4', 'api'), '/p/api/environments');
   assert.equal(withProject('/p/web', 'api'), '/p/api');
   assert.equal(withProject('/agents', 'api'), '/agents');
+});
+
+test('AE23: /approvals redirects to the Dashboard of the last project, other paths stay', () => {
+  assert.equal(redirect('/approvals', ['web', 'api'], 'api'), '/p/api');
+  assert.equal(redirect('/approvals', ['web', 'api'], 'gone'), '/p/web');
+  assert.equal(redirect('/approvals', [], null), '/');
+  for (const path of ['/p/web', '/agents', '/nope']) assert.equal(redirect(path, ['web'], 'web'), null, path);
+  // A bookmark still survives sign-in, and then redirects.
+  assert.equal(safeNext('/approvals'), '/approvals');
 });

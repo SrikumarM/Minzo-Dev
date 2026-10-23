@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The environment checks editor (docs/web-ui.md section 8): kinds, a new check's config, reordering,
-// the POST body, and which check a 422 names. Config fields: docs/environments-and-approvals.md.
+// the POST body, which check a 422 names, and the "Check execution order" row of each check (plan
+// R91, R92). Config fields: docs/environments-and-approvals.md.
+import { span } from './time.js';
 
 export const KINDS = {
   branch_control: 'Branch control',
@@ -19,6 +21,41 @@ const START = {
 };
 
 export const newCheck = (kind) => ({ kind, config: START[kind]() });
+
+// freeKinds are the kinds list has no check of yet: one check per kind (plan R92).
+export const freeKinds = (list) => Object.keys(KINDS).filter((k) => !list.some((c) => c.kind === k));
+
+// initials of a username or role name: the first letter of each of its first two words.
+const initials = (name) =>
+  name
+    .split(/[\s._-]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0].toUpperCase())
+    .join('');
+
+const branch = (ref) => ref.replace(/^refs\/heads\//, '');
+
+// checkRow is a check's row of the "Check execution order" table (plan R91): display name, type,
+// timeout or a dash, and details; an approval lists its approvers (users, then roles by name from
+// roleName) with the first four as initials and the rest counted in more.
+export function checkRow({ kind, config: c }, roleName = (id) => id) {
+  const approval = kind === 'approval';
+  const approvers = approval ? [...(c.approverUsers ?? []), ...(c.approverRoles ?? []).map((id) => roleName(id) ?? id)] : [];
+  const details = {
+    branch_control: () => (c.allowedBranches ?? []).map(branch).join(', '),
+    required_template: () => `${c.repository}: ${(c.paths ?? []).join(', ')}`,
+  }[kind];
+  return {
+    name: KINDS[kind] ?? kind,
+    type: approval ? 'Approval' : 'Check',
+    timeout: approval ? span((c.timeoutMinutes ?? 0) * 60) : '-',
+    approvers,
+    initials: approvers.slice(0, 4).map(initials),
+    more: Math.max(0, approvers.length - 4),
+    details: details ? details() : '',
+  };
+}
 
 // move returns list with item i moved delta places, or list itself when that leaves the list.
 export function move(list, i, delta) {

@@ -98,18 +98,39 @@ func LockApproval(ctx context.Context, tx pgx.Tx, id int64) (Approval, error) {
 	return a, one(err)
 }
 
-// ListApprovals returns up to limit approvals with an id below before (0: from the newest), newest
-// first, with status (""; any). A non-nil only limits the list to the runs of those projects.
-func ListApprovals(ctx context.Context, db DB, only []string, status string, before int64, limit int) ([]Approval, error) {
-	if only != nil && len(only) == 0 {
-		return nil, nil
+// ApprovalFilter picks the approvals ListApprovals returns.
+type ApprovalFilter struct {
+	// Visible leaves out the approvals of projects where it gives the caller no scope; the
+	// caller judges Own over each approval (TD-92). The zero value leaves out none.
+	Visible Visibility
+	Status  string // "": any
+	RunID   int64  // 0: any run
+	Oldest  bool   // oldest first, from after the cursor; else newest first, from before it
+}
+
+// ListApprovals returns up to limit approvals that f picks, from cursor (0: from the start).
+func ListApprovals(ctx context.Context, db DB, f ApprovalFilter, cursor int64, limit int) ([]Approval, error) {
+	order := "a.id DESC"
+	if f.Oldest {
+		order = "a.id"
 	}
-	rows, err := db.Query(ctx, "SELECT "+approvalCols+` WHERE ($1::text[] IS NULL OR pj.name = ANY($1))
-		AND ($2 = '' OR a.status = $2) AND ($3 = 0 OR a.id < $3) ORDER BY a.id DESC LIMIT $4`, only, status, before, limit)
+	rows, err := db.Query(ctx, "SELECT "+approvalCols+` WHERE coalesce($1::jsonb ->> pj.name, $2::text) <> 'none'
+		AND ($3 = '' OR a.status = $3) AND ($4::bigint = 0 OR a.run_id = $4)
+		AND ($5::bigint = 0 OR CASE WHEN $6 THEN a.id > $5 ELSE a.id < $5 END) ORDER BY `+order+` LIMIT $7`,
+		f.Visible.Projects, f.Visible.Global, f.Status, f.RunID, cursor, f.Oldest, limit)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Approval, error) { return scanApproval(row) })
+}
+
+// RunOwners returns the project of run id, who requested it and who created its pipeline, which
+// plan R18 makes its owners (OwnsRun). ErrNotFound: no such run.
+func RunOwners(ctx context.Context, db DB, id int64) (project string, requestedBy, pipelineCreatedBy *int64, err error) {
+	err = db.QueryRow(ctx, `SELECT pj.name, r.requested_by_user_id, p.created_by_user_id FROM runs r
+		JOIN pipelines p ON p.id = r.pipeline_id JOIN projects pj ON pj.id = p.project_id WHERE r.id = $1`, id).
+		Scan(&project, &requestedBy, &pipelineCreatedBy)
+	return project, requestedBy, pipelineCreatedBy, one(err)
 }
 
 // DecideApproval records user's decision, approve or reject, with comment on pending approval id,

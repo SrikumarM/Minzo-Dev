@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/batikair/pipelines/internal/server/rbac"
 	"github.com/batikair/pipelines/internal/server/store"
 	"github.com/jackc/pgx/v5"
 )
@@ -16,20 +15,6 @@ type projectJSON struct {
 	ID        int64  `json:"id"`
 	Name      string `json:"name"`
 	CreatedAt string `json:"createdAt"`
-}
-
-func (s *Server) roles(c *call) error {
-	type roleOut struct {
-		ID          string            `json:"id"`
-		Name        string            `json:"name"`
-		Permissions []rbac.Permission `json:"permissions"`
-	}
-	items := []roleOut{}
-	for _, r := range s.m.Roles() {
-		items = append(items, roleOut{r.ID, r.Name, r.Permissions})
-	}
-	writeJSON(c.w, http.StatusOK, list{Items: items})
-	return nil
 }
 
 // projects lists every project to a caller with a global role, and otherwise the projects where

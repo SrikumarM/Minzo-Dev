@@ -17,7 +17,7 @@ test('a failing call shows Retry in its own panel only', async ({ page }) => {
   await expect(recent).toContainText('Injected failure');
   await expect(page.getByRole('button', { name: 'Retry' })).toHaveCount(1);
   await expect(page.getByRole('alert')).toHaveCount(1);
-  for (const name of [/^Failing pipelines/, /^Pending approvals/, /^What's deployed where/, /^Agents$/]) {
+  for (const name of [/^Failing pipelines/, /^Waiting for your review/, /^What's deployed where/, /^Agents$/]) {
     const region = page.getByRole('region', { name });
     await expect(region).toBeVisible();
     await expect(region).toHaveAttribute('aria-busy', 'false');

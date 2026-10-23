@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/batikair/pipelines/internal/server/checks"
@@ -91,23 +92,43 @@ func toApproval(p *rbac.Principal, a store.Approval, ds []store.Decision, decide
 
 var approvalStatuses = []string{"pending", "approved", "rejected", "expired", "canceled"}
 
-// approvals is the inbox (R20): the approvals of runs in the projects the caller can read, newest
-// first, filtered by ?status=.
+// approvals lists the approvals of runs in the projects the caller can read, newest first,
+// filtered by ?status=; ?runId= lists one run's approvals with their decisions (plan R84), and
+// ?decidable=true the pending approvals the caller can decide, oldest first (plan R85). At
+// approvals.view Own only the approvals the caller owns are listed (plan R18).
 func (s *Server) approvals(c *call) error {
-	// shortcut: no server-side project or runId approval filters and no GET /api/approvals/{id} (rest of A8), the browser filters on item fields; add them when one page no longer holds a project's pending approvals (TD-81)
-	status := c.r.URL.Query().Get("status")
-	if status != "" && !slices.Contains(approvalStatuses, status) {
+	// shortcut: no server-side project approval filter and no GET /api/approvals/{id} (rest of A8), the browser filters on item fields; add them when one page no longer holds a project's pending approvals (TD-81)
+	// shortcut: approvals Own filter and decidable=true run in Go after the SQL project filter, so a page can come back short, move it into SQL when pending approvals across visible projects pass about 500 (TD-92)
+	q := c.r.URL.Query()
+	f := store.ApprovalFilter{Visible: c.p.Visibility(rbac.ApprovalsView), Status: q.Get("status"), Oldest: q.Get("decidable") == "true"}
+	if f.Status != "" && !slices.Contains(approvalStatuses, f.Status) {
 		return badRequest("status must be one of %s", strings.Join(approvalStatuses, ", "))
 	}
-	limit, before, err := page(c)
+	if f.Oldest {
+		f.Status = "pending"
+	}
+	if q.Has("runId") {
+		run, err := strconv.ParseInt(q.Get("runId"), 10, 64)
+		if err != nil {
+			return notFound("run")
+		}
+		project, requestedBy, pipelineCreatedBy, err := store.RunOwners(c.ctx(), s.pool, run)
+		if errors.Is(err, store.ErrNotFound) {
+			return notFound("run")
+		}
+		if err != nil {
+			return err
+		}
+		if err := access(c, rbac.RunsView, project, store.OwnsRun(requestedBy, pipelineCreatedBy, c.p.User.ID), "run"); err != nil {
+			return err
+		}
+		f.RunID = run
+	}
+	limit, cursor, err := page(c)
 	if err != nil {
 		return err
 	}
-	var only []string
-	if !c.p.HasGlobalRole() {
-		only = c.p.Projects()
-	}
-	as, err := store.ListApprovals(c.ctx(), s.pool, only, status, before, limit)
+	as, err := store.ListApprovals(c.ctx(), s.pool, f, cursor, limit)
 	if err != nil {
 		return err
 	}
@@ -120,14 +141,47 @@ func (s *Server) approvals(c *call) error {
 	if err != nil {
 		return err
 	}
-	items := make([]approvalJSON, len(as))
-	for i, a := range as {
-		if items[i], err = toApproval(c.p, a, nil, decided[a.ID]); err != nil {
+	items := []approvalJSON{}
+	for _, a := range as {
+		r, err := rulesOf(a)
+		if err != nil {
 			return err
 		}
+		if c.p.Scope(rbac.ApprovalsView, a.Project) == rbac.Own && !ownsApproval(c.p, a, r) {
+			continue
+		}
+		var ds []store.Decision
+		if f.RunID != 0 {
+			if ds, err = store.ApprovalDecisions(c.ctx(), s.pool, a.ID); err != nil {
+				return err
+			}
+		}
+		item, err := toApproval(c.p, a, ds, decided[a.ID])
+		if err != nil {
+			return err
+		}
+		if f.Oldest && !item.CanApprove {
+			continue
+		}
+		items = append(items, item)
 	}
-	writeJSON(c.w, http.StatusOK, paged(items, limit, func(a approvalJSON) int64 { return a.ID }))
+	// The cursor follows the rows read, so an approval left out here does not end the paging.
+	l := paged(as, limit, func(a store.Approval) int64 { return a.ID })
+	l.Items = items
+	writeJSON(c.w, http.StatusOK, l)
 	return nil
+}
+
+// listed reports whether r names p as an approver of a: by username, or by p's role in a's
+// project.
+func listed(p *rbac.Principal, a store.Approval, r rules) bool {
+	return slices.Contains(r.roles, p.RoleIn(a.Project)) ||
+		slices.ContainsFunc(r.users, func(u string) bool { return strings.EqualFold(u, p.User.Username) })
+}
+
+// ownsApproval is plan R18's rule for approvals: p requested a's run or is listed as its approver.
+func ownsApproval(p *rbac.Principal, a store.Approval, r rules) bool {
+	return store.Owns(a.RequesterID, p.User.ID) || listed(p, a, r)
 }
 
 // eligibility returns "" when p may decide approval a now, else the reason with the error the
@@ -141,15 +195,13 @@ func eligibility(p *rbac.Principal, a store.Approval, r rules, decided bool) (st
 	case a.Canceling:
 		return "not_pending", conflictErr("run %d was asked to cancel, so approval %d can no longer be decided", a.RunID, a.ID)
 	}
-	listed := slices.Contains(r.roles, p.RoleIn(a.Project)) ||
-		slices.ContainsFunc(r.users, func(u string) bool { return strings.EqualFold(u, p.User.Username) })
-	approver := p.Can(rbac.ReleasesApprove, a.Project)
+	approver := p.Can(rbac.ApprovalsDecide, a.Project)
 	switch {
 	case a.Kind == "environment" && !approver:
-		return "no_permission", missing(rbac.ReleasesApprove)
-	case !listed && (a.Kind == "environment" || !approver):
+		return "no_permission", missing(rbac.ApprovalsDecide)
+	case !listed(p, a, r) && (a.Kind == "environment" || !approver):
 		return "not_approver", forbidden("approver", "you are not an approver of approval %d", a.ID)
-	case !r.allowRequester && a.RequesterID != nil && *a.RequesterID == p.User.ID:
+	case !r.allowRequester && store.Owns(a.RequesterID, p.User.ID):
 		if a.Kind == "manual" {
 			return "requester", conflictErr("self-approval is not allowed for this step")
 		}
@@ -176,10 +228,17 @@ func (s *Server) decide(c *call, decision string) error {
 		return notFound("approval")
 	}
 	a, err := store.ApprovalByID(c.ctx(), s.pool, id)
-	if errors.Is(err, store.ErrNotFound) || err == nil && !c.p.Can(rbac.Read, a.Project) {
+	if errors.Is(err, store.ErrNotFound) {
 		return notFound("approval")
 	}
 	if err != nil {
+		return err
+	}
+	r, err := rulesOf(a)
+	if err != nil {
+		return err
+	}
+	if err := access(c, rbac.ApprovalsView, a.Project, ownsApproval(c.p, a, r), "approval"); err != nil {
 		return err
 	}
 	if decision == "reject" && strings.TrimSpace(b.Comment) == "" {

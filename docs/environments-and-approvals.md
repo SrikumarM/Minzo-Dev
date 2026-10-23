@@ -1,8 +1,8 @@
 # Environments and approvals
 
-> Status: environments and their VM resources are implemented in milestone M5, and deployments select their targets from them since M7. Checks, approvals and locks are implemented in milestone M10 ([ADR 0018](adr/0018-environment-checks-approvals-and-locks.md)). The web UI's Approvals inbox and checks editor (sections 4 and 7) ship in M14 ([web-ui.md](web-ui.md)).
+> Status: environments and their VM resources are implemented in milestone M5, and deployments select their targets from them since M7. Checks, approvals and locks are implemented in milestone M10 ([ADR 0018](adr/0018-environment-checks-approvals-and-locks.md)). The web UI's checks editor ships in M14; since M14b approvals are decided on the run page and the environment page has Deployments, Approvals and checks, and Resources tabs (sections 3 and 7, [web-ui.md](web-ui.md#8-environments)).
 
-Environments are server-side deployment targets. Each one holds VM resources (agents with tags) and an ordered list of checks. This document covers resources, the four check kinds, the "Pending Approval" gate and the "Approve & Release" flow.
+Environments are server-side deployment targets. Each one holds VM resources (agents with tags) and an ordered list of checks. This document covers resources, the four check kinds, the "Pending Approval" gate and the approve flow on the run page.
 
 Related: [deployment-strategies.md](deployment-strategies.md), [agents.md](agents.md), [rbac.md](rbac.md), [api/rest.md](api/rest.md), [runbooks/approve-production-release.md](runbooks/approve-production-release.md).
 
@@ -14,7 +14,7 @@ Related: [deployment-strategies.md](deployment-strategies.md), [agents.md](agent
 4. [The "Pending Approval" lifecycle](#4-the-pending-approval-lifecycle)
 5. [Who can approve](#5-who-can-approve)
 6. [Reject and timeout](#6-reject-and-timeout)
-7. [The "Approve & Release" UI flow](#7-the-approve--release-ui-flow)
+7. [The approve UI flow](#7-the-approve-ui-flow)
 8. [Audit](#8-audit)
 9. [Why checks are never in YAML](#9-why-checks-are-never-in-yaml)
 10. [Open items](#10-open-items)
@@ -29,7 +29,7 @@ Related: [deployment-strategies.md](deployment-strategies.md), [agents.md](agent
 | Approval | `approvals`, `approval_decisions` | Created when a stage reaches an `approval` check |
 | Lock | `environment_locks` | At most one holder (run, stage) per environment |
 
-Managing environments, resources and checks needs `environments.manage` (Admin). Reading them needs `*.read` (every role). Both are judged in the environment's project; a caller who cannot read that project gets `404`. See [rbac.md](rbac.md).
+Creating an environment needs `environments.create`, editing its checks `environments.checks.edit`, and editing or removing its resources `environments.resources.edit` (Admin). Reading them needs `environments.view` (every built-in role except Own). All are judged in the environment's project; a caller who cannot read that project, or holds `environments.view` only at Own and did not create the environment, gets `404`. See [rbac.md](rbac.md).
 
 Create an environment:
 
@@ -255,12 +255,12 @@ Config schema:
 
 | Field | Meaning |
 |---|---|
-| `approverRoles` | Roles whose members may approve, judged by the caller's effective role in the run's project |
+| `approverRoles` | Roles whose members may approve, judged by the caller's effective role in the run's project. Any role id, built-in or custom; each must name an existing role when the list is posted, and a role a check names cannot be deleted |
 | `approverUsers` | Individual users who may approve, by username. Each must name an existing user when the list is posted |
 | `minApprovals` | Distinct approvals needed. Default 1 |
 | `allowRequester` | `true` lets the user who queued the run approve it. Default `false` |
 | `timeoutMinutes` | Time until the approval expires, from 1 to 43200 (30 days). Default 1440. `expires_at = requested_at + timeoutMinutes` |
-| `instructions` | Shown to approvers in the inbox |
+| `instructions` | Shown to approvers in the run page's review panel |
 
 At least one of `approverRoles` and `approverUsers` must name someone. The stored config has the defaults filled. A pending approval keeps the config it was created with: a check edit applies to the next stage that reaches the check.
 
@@ -317,7 +317,7 @@ When the scheduler reaches an `approval` check:
 1. It inserts an `approvals` row: run, stage, environment, a snapshot of the check's config, `status = pending`, `expires_at`. The requester is read from the run when someone decides.
 2. It sets the stage status to `waiting` with `waitingReason: approval`. The UI shows "Pending Approval". While nothing else of the run is queued or running, the run's `waitingReason` is `approval` and its git status reads `Waiting for approval: <environment>`.
 3. The approval appears in `GET /api/approvals?status=pending`. Email and webhook notification are a later add-on (TD-11).
-4. Approvers decide in the web UI's Approvals inbox, on the Dashboard or the run page, or through the API.
+4. Approvers decide on the run page of the web UI, which the Dashboard's "Waiting for your review" panel links to, or through the API.
 5. When the approval reaches `minApprovals`, it becomes `approved`. On its next 2 s tick the scheduler moves the stage on to the next check.
 
 A run cancel skips a stage that waits for approval, whatever its condition, and its pending approval becomes `canceled`. A completed stage and a finished run cancel theirs too.
@@ -357,19 +357,19 @@ stateDiagram-v2
 
 ## 5. Who can approve
 
-`POST /api/approvals/{id}/approve` runs these checks in order. A caller who cannot read the run's project gets `404 not_found` first.
+`POST /api/approvals/{id}/approve` runs these checks in order. A caller without `approvals.view` in the run's project, or who holds it only at Own scope and does not own the approval, gets `404 not_found` first. At Own scope an approval is the user's own when they requested its run, are named in its approver list, or hold a role it names ([rbac.md](rbac.md#scopes-all-and-own)).
 
 1. The approval is still pending, not past `expires_at`, and its run has no cancel request. Otherwise `409 conflict`, for every caller.
-2. The caller has the RBAC permission `releases.approve` (Admin, Release Manager) in the run's project. Otherwise `403 forbidden`.
+2. The caller has the RBAC permission `approvals.decide` (Admin, Release Manager) in the run's project. Otherwise `403 forbidden`.
 3. The caller's effective role in the run's project is in the check's `approverRoles`, or their username is in `approverUsers`. Otherwise `403 forbidden`.
 4. The caller is not the run's requester, unless `allowRequester` is `true`. Otherwise `409 conflict` with "self-approval is not allowed for this environment".
 5. The decision is inserted. One decision per user per approval; a second one gets `409 conflict`.
 6. If the approval count reaches `minApprovals`, the approval becomes `approved`. The scheduler acts on it at its next tick.
 7. The audit log entry is written in the same transaction.
 
-Both conditions 1 and 2 must hold. Listing `developer` in `approverRoles`, or a Developer user in `approverUsers`, has no effect: that user lacks `releases.approve`.
+Both conditions 1 and 2 must hold. Listing `developer` in `approverRoles`, or a Developer user in `approverUsers`, has no effect: that user lacks `approvals.decide`.
 
-| Caller | `releases.approve` | In approver list | Requester | Result |
+| Caller | `approvals.decide` | In approver list | Requester | Result |
 |---|---|---|---|---|
 | Developer | no | any | any | `403 forbidden` |
 | Viewer | no | any | any | `403 forbidden` |
@@ -398,21 +398,18 @@ curl -sS -X POST https://ci.example.internal/api/approvals/512/reject \
 
 `timeoutMinutes` is separate from `ManualApproval@1`. That task pauses a `pool: server` job, is written in YAML, and has its own `onTimeout` input. See [tasks/ManualApproval.md](tasks/ManualApproval.md).
 
-## 7. The "Approve & Release" UI flow
+## 7. The approve UI flow
 
-1. The approver opens **Approvals** in the SPA. The inbox lists `GET /api/approvals?status=pending` for the approver.
-2. Each card shows:
-   - pipeline, build number, branch and commit
-   - environment and stage
-   - who requested the run, and when the approval expires
-   - the check's `instructions`, for example "Check the change ticket before releasing to production."
-   - a **Redeploy** badge when `Build.IsRedeploy` is `True`, with the source build number
-   - links to the run, its artifacts and the stage graph
-3. The approver reviews the run, then clicks **Approve & Release** and adds an optional comment. The SPA calls `POST /api/approvals/{id}/approve`.
-4. With `minApprovals: 2`, the card shows "1 of 2 approvals" until a second approver decides.
-5. When the count is reached, the stage leaves "Pending Approval". It may still wait for the environment lock, then it starts.
-6. **Reject** asks for a comment and calls `POST /api/approvals/{id}/reject`.
-7. Errors appear on the card: `403` ("You are not an approver for production"), `409` ("You requested this run and cannot approve it").
+Approvals are decided on the run they hold up; the web UI has no separate Approvals menu ([web-ui.md](web-ui.md#7-approvals-on-the-run-page)).
+
+1. **Finding it.** The Dashboard's sidebar item counts the pending approvals the user can decide, across every project they can read, and its "Waiting for your review" panel lists them, oldest first, from `GET /api/approvals?decidable=true`. Each row links to the run page.
+2. **The banner.** The run page shows a banner while the run has pending approvals the user can see: "n approval(s) need(s) your review before this run can continue to `<environment>`" when the user can decide at least one, with a **Review** button, otherwise "Waiting for n approval(s) before `<environment>`".
+3. **The review panel.** **Review** opens "Waiting for review". It groups the run's pending approvals by environment (a manual approval by its job). Each shows "Approval", the environment as a link to its page, "Waiting for approval" with the progress, for example "1 of 2", the stage, when it expires, and the check's `instructions`, for example "Check the change ticket before releasing to production." The run page itself shows the stage graph, the artifacts and, for a redeploy, "Redeploy of" the source build, so the approver reviews what would be released in one place.
+4. **Approve.** The approver adds an optional comment and clicks **Approve**. The SPA calls `POST /api/approvals/{id}/approve`. With `minApprovals: 2`, the progress reads "1 of 2" until a second approver decides.
+5. When the count is reached, the stage leaves "Pending Approval". It may still wait for the environment lock, then it starts. The stage card shows a "Waiting" badge with "n check(s) in progress" while it waits for approvals or the lock.
+6. **Reject** needs a comment and calls `POST /api/approvals/{id}/reject`.
+7. **Refusals** keep the panel open with the server's message, and the run polls again at once: `403` ("you are not an approver of approval 512"), `409` ("self-approval is not allowed for this environment", or "approval 512 is approved" when other approvers already reached the count). An approval the user cannot decide shows why instead of the buttons.
+8. **Decided approvals.** The panel also lists the run's approved, rejected, expired and canceled approvals with each decision's user, time and comment, from `GET /api/approvals?runId=`.
 
 Request and response:
 

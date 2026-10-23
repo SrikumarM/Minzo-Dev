@@ -220,17 +220,17 @@ func TestLogPage(t *testing.T) {
 	}
 }
 
-// TestDispatchProject: the project of a dispatch's run; a dispatch without a run is not found.
-func TestDispatchProject(t *testing.T) {
+// TestRunOfDispatch: the run of a dispatch; a dispatch without a run is not found.
+func TestRunOfDispatch(t *testing.T) {
 	pool := storetest.New(t)
 	run, _ := runWithJob(t, pool, "job")
 	with := reporting(t, pool, &run.ID, 1)
 	without := reporting(t, pool, nil, 1)
-	if p, err := store.DispatchProject(ctx, pool, with.Dispatch); err != nil || p != run.Project {
-		t.Fatalf("project %q, %v; want %q", p, err, run.Project)
+	if r, err := store.RunOfDispatch(ctx, pool, with.Dispatch); err != nil || r.ID != run.ID || r.Project != run.Project {
+		t.Fatalf("run %+v, %v; want %d of %q", r, err, run.ID, run.Project)
 	}
 	for _, id := range []int64{without.Dispatch, 1 << 40} {
-		if _, err := store.DispatchProject(ctx, pool, id); !errors.Is(err, store.ErrNotFound) {
+		if _, err := store.RunOfDispatch(ctx, pool, id); !errors.Is(err, store.ErrNotFound) {
 			t.Errorf("dispatch %d: err = %v", id, err)
 		}
 	}

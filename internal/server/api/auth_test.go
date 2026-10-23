@@ -226,8 +226,11 @@ func TestDisable(t *testing.T) {
 	u := e.user("dev.tan", global("developer"))
 	c, tok := e.session(u), e.token(u)
 	patch := func(disabled bool) {
-		e.do(req{method: "PATCH", path: "/api/users/" + itoa(u.ID), bearer: e.token(admin),
-			body: map[string]bool{"disabled": disabled}}).want(http.StatusOK)
+		path := "/api/users/" + itoa(u.ID) + "/enable"
+		if disabled {
+			path = "/api/users/" + itoa(u.ID) + "/disable"
+		}
+		e.do(req{method: "POST", path: path, bearer: e.token(admin)}).want(http.StatusOK)
 	}
 	patch(true)
 	e.do(req{method: "GET", path: "/api/me", cookie: c}).want(http.StatusUnauthorized)

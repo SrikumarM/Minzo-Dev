@@ -15,11 +15,11 @@ func TestDeniedMutation(t *testing.T) {
 	dev := e.user("dev.tan", global("developer"))
 	r := e.do(req{method: "POST", path: "/api/users", cookie: e.session(dev), csrf: true, body: map[string]string{"username": "x"}})
 	r.want(http.StatusForbidden)
-	if msg := r.json()["error"].(map[string]any)["message"]; msg != "missing permission users.manage" {
+	if msg := r.json()["error"].(map[string]any)["message"]; msg != "missing permission users.create" {
 		t.Fatalf("message %v", msg)
 	}
 	denied := e.audits("access.denied")
-	if len(denied) != 1 || denied[0].Data["permission"] != "users.manage" || denied[0].Data["route"] != "/api/users" ||
+	if len(denied) != 1 || denied[0].Data["permission"] != "users.create" || denied[0].Data["route"] != "/api/users" ||
 		denied[0].ActorID != dev.ID {
 		t.Fatalf("access.denied rows %+v", denied)
 	}
@@ -150,7 +150,7 @@ func TestRolesList(t *testing.T) {
 	e := newEnv(t)
 	r := e.do(req{method: "GET", path: "/api/roles", bearer: e.token(e.user("nobody"))}).want(http.StatusOK)
 	items := r.json()["items"].([]any)
-	if len(items) != 4 || items[0].(map[string]any)["id"] != "admin" {
+	if len(items) != 6 || items[0].(map[string]any)["id"] != "admin" {
 		t.Fatalf("roles %v", items)
 	}
 }

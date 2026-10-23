@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  auditAction, auditRows, bytes, capabilitiesText, connectionBody, groupBody, groupRows, parseCapabilities, rolesBody, rolesForm, splitList,
+  auditAction, auditRows, bytes, capabilitiesText, connectionBody, groupBody, groupRows, parseCapabilities, rolesBody, rolesForm, rowCursor, splitList,
 } from './admin.js';
 
 test('an action ending in * is an area the browser filters; any other action goes to the server', () => {
@@ -56,9 +56,17 @@ test('a stored secret not replaced is sent without a value so the server keeps i
 test('roles map between the API list and the editor form', () => {
   const api = [{ role: 'admin', project: null }, { role: 'viewer', project: 'platform' }];
   const form = rolesForm(api);
-  assert.deepEqual(form, { global: 'admin', projects: { platform: 'viewer' } });
-  assert.deepEqual(rolesBody({ global: '', projects: { platform: 'developer', web: '' } }), [{ role: 'developer', project: 'platform' }]);
+  assert.deepEqual(form, { global: 'admin', projects: [{ project: 'platform', role: 'viewer' }] });
+  // A project row still missing its project or its role is not sent.
+  const rows = [{ project: 'platform', role: 'developer' }, { project: 'web', role: '' }, { project: '', role: 'viewer' }];
+  assert.deepEqual(rolesBody({ global: '', projects: rows }), [{ role: 'developer', project: 'platform' }]);
   assert.deepEqual(rolesBody(form), api);
+});
+
+test('rowCursor opens the audit list at a row: the API cursor of the row after it', () => {
+  // The API's cursor is base64url JSON {"id": n} and lists the rows below n (docs/api/rest.md).
+  assert.equal(rowCursor(812), 'eyJpZCI6ODEzfQ');
+  assert.deepEqual(JSON.parse(atob(rowCursor(5000))), { id: 5001 });
 });
 
 test('bytes reads file sizes in the largest whole unit', () => {

@@ -57,7 +57,7 @@ func TestConnectionNames(t *testing.T) {
 	if err != nil || got.ID != c.ID || string(got.Auth) != "sealed-auth" || got.WebhookSecret != nil || got.Poll.LastResult != nil {
 		t.Fatalf("by name: %+v, %v", got, err)
 	}
-	only, err := store.ListConnections(ctx, pool, []string{"payments"}, 0, 10)
+	only, err := store.ListConnections(ctx, pool, store.Visibility{Global: "none", Projects: map[string]string{"payments": "all"}}, 0, 10)
 	if err != nil || len(only) != 1 || only[0].Project != "payments" {
 		t.Fatalf("payments only: %+v, %v", only, err)
 	}
@@ -258,7 +258,7 @@ func TestUpdateAndDeleteConnection(t *testing.T) {
 	// A connection named only by a repository trigger is in use too.
 	lib := mustConnection(t, pool, "platform", "lib", "github", "https://git.example", "webhook")
 	libRepo := mustRepository(t, pool, lib.ID, "platform/lib")
-	pipes, _ := store.ListPipelines(ctx, pool, "platform", 0, 10)
+	pipes, _ := store.ListPipelines(ctx, pool, "platform", store.Visibility{Global: "all"}, 0, 10)
 	if err := store.SetRules(ctx, pool, pipes[0].ID, "a", map[string]any{}, []int64{libRepo.ID}); err != nil {
 		t.Fatal(err)
 	}

@@ -48,9 +48,10 @@ platform implements that language independently under its own vendor-neutral nam
   `postRouteTraffic`, `on.failure`, `on.success`). See
   [docs/deployment-strategies.md](docs/deployment-strategies.md).
 - **Production gate.** An approval check holds the stage in **Pending Approval** until a Release
-  Manager or Admin clicks **Approve & Release**. Self-approval is blocked by default. See
+  Manager or Admin approves it from the run page. Self-approval is blocked by default. See
   [docs/environments-and-approvals.md](docs/environments-and-approvals.md).
-- **RBAC.** Admin, Release Manager, Developer and Viewer roles, global or per project. See
+- **RBAC.** Roles that admins define from a fixed permission catalogue, each grant scoped to all items
+  or to the user's own, held globally or per project. See
   [docs/rbac.md](docs/rbac.md).
 - **Immutable artifacts and redeploy.** Artifacts go to S3-compatible storage through presigned
   URLs; the database row is insert-only. Redeploy runs are flagged `isRedeploy`. See

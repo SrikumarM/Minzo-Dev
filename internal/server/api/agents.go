@@ -5,9 +5,11 @@ package api
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/batikair/pipelines/internal/server/rbac"
 	"github.com/batikair/pipelines/internal/server/store"
 	"github.com/jackc/pgx/v5"
 )
@@ -44,17 +46,27 @@ func toAgent(a store.Agent) agentJSON {
 // agentStates are the values of an agent's status and of the ?status= filter.
 var agentStates = map[string]bool{"idle": true, "busy": true, "offline": true, "disabled": true}
 
+// agents lists agents, filtered by ?pool=, ?status= and ?registeredBy= (the id of the token or
+// robot that last registered them, plan R38). At Own, only agents that the caller's tokens and
+// robots registered are listed (plan R18).
 func (s *Server) agents(c *call) error {
 	limit, after, err := page(c)
 	if err != nil {
 		return err
 	}
 	q := c.r.URL.Query()
-	state := q.Get("status")
-	if state != "" && !agentStates[state] {
+	f := store.AgentFilter{Pool: q.Get("pool"), State: q.Get("status"), Owner: globalListOwner(c, rbac.AgentsView)}
+	if f.State != "" && !agentStates[f.State] {
 		return badRequest("status must be idle, busy, offline or disabled")
 	}
-	as, err := store.ListAgents(c.ctx(), s.pool, q.Get("pool"), state, after, limit)
+	if v := q.Get("registeredBy"); v != "" {
+		id, err := strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			return badRequest("registeredBy must be the id of a registration token or robot")
+		}
+		f.RegisteredBy = &id
+	}
+	as, err := store.ListAgents(c.ctx(), s.pool, f, after, limit)
 	if err != nil {
 		return err
 	}
@@ -88,6 +100,13 @@ func (s *Server) updateAgent(c *call) error {
 	}
 	var a store.Agent
 	err = s.tx(c, func(tx pgx.Tx) error {
+		cur, err := store.AgentByID(c.ctx(), tx, id)
+		if err != nil {
+			return err
+		}
+		if err := access(c, rbac.AgentsEdit, "", store.Owns(cur.Owner, c.p.User.ID), "agent"); err != nil {
+			return err
+		}
 		if err := store.UpdateAgent(c.ctx(), tx, id, b.Enabled, b.UserCapabilities); err != nil {
 			return err
 		}
@@ -143,6 +162,9 @@ func (s *Server) deleteAgent(c *call) error {
 	err = s.tx(c, func(tx pgx.Tx) error {
 		a, err := store.AgentByID(c.ctx(), tx, id)
 		if err != nil {
+			return err
+		}
+		if err := access(c, rbac.AgentsDelete, "", store.Owns(a.Owner, c.p.User.ID), "agent"); err != nil {
 			return err
 		}
 		if err := store.DeleteAgent(c.ctx(), tx, id); err != nil {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkErrors, move, newCheck, toBody } from './checks.js';
+import { checkErrors, checkRow, freeKinds, move, newCheck, toBody } from './checks.js';
 
 test('a 422 from POST checks lands on the check it names, by position from 0', () => {
   // api.js capitalises the server message and ends it with a full stop.
@@ -52,4 +52,41 @@ test('a new approval check starts with the server defaults', () => {
     approverRoles: [], approverUsers: [], minApprovals: 1, allowRequester: false, timeoutMinutes: 1440, instructions: '',
   });
   assert.notEqual(newCheck('branch_control').config, newCheck('branch_control').config);
+});
+
+test('an approval row reads Approval, its timeout, and four approver initials then +N', () => {
+  const approval = { kind: 'approval', config: { approverUsers: ['lee', 'tan', 'wong', 'ng', 'ali'], approverRoles: [], timeoutMinutes: 1440 } };
+  assert.deepEqual(checkRow(approval), {
+    name: 'Approval',
+    type: 'Approval',
+    timeout: '1 day',
+    approvers: ['lee', 'tan', 'wong', 'ng', 'ali'],
+    initials: ['L', 'T', 'W', 'N'],
+    more: 1,
+    details: '',
+  });
+  const roles = { kind: 'approval', config: { approverUsers: ['lee.tan'], approverRoles: ['release_manager'], timeoutMinutes: 90 } };
+  const named = checkRow(roles, (id) => ({ release_manager: 'Release Manager' })[id]);
+  assert.deepEqual([named.approvers, named.initials, named.more, named.timeout], [['lee.tan', 'Release Manager'], ['LT', 'RM'], 0, '1 h 30 min']);
+});
+
+test('the other kinds read Check with a dash for timeout and their own details', () => {
+  const row = (kind, config) => {
+    const { name, type, timeout, details, initials } = checkRow({ kind, config });
+    return [name, type, timeout, details, initials];
+  };
+  assert.deepEqual(row('branch_control', { allowedBranches: ['refs/heads/main', 'refs/heads/release/*', 'refs/tags/v1'] }), [
+    'Branch control', 'Check', '-', 'main, release/*, refs/tags/v1', [],
+  ]);
+  assert.deepEqual(row('required_template', { repository: 'platform/templates', paths: ['deploy.yml', 'build.yml'], refs: [] }), [
+    'Required template', 'Check', '-', 'platform/templates: deploy.yml, build.yml', [],
+  ]);
+  assert.deepEqual(row('exclusive_lock', {}), ['Exclusive lock', 'Check', '-', '', []]);
+});
+
+test('Add new offers only the kinds the environment does not have yet, in catalogue order', () => {
+  const have = [{ kind: 'approval' }, { kind: 'branch_control' }];
+  assert.deepEqual(freeKinds(have), ['required_template', 'exclusive_lock']);
+  assert.deepEqual(freeKinds([]), ['branch_control', 'required_template', 'approval', 'exclusive_lock']);
+  assert.deepEqual(freeKinds([...have, { kind: 'required_template' }, { kind: 'exclusive_lock' }]), []);
 });

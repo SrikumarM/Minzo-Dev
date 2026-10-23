@@ -23,6 +23,9 @@ type User struct {
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
 	Roles              []Assignment
+	// RBACVersion is the rbac_state version read with the user; a newer one than the cached role
+	// matrix makes the matrix reload (plan R25).
+	RBACVersion int64
 }
 
 // Assignment is one role a user holds, globally (Project "") or in one project.
@@ -31,18 +34,20 @@ type Assignment struct {
 	Project string `json:"project"`
 }
 
-// userCols selects a users row aliased u, with its role assignments as JSON.
+// userCols selects a users row aliased u, with its role assignments as JSON and the rbac_state
+// version.
 const userCols = `u.id, u.username, u.email, u.display_name, u.password_hash, u.must_change_password,
 	u.disabled, u.created_at, u.updated_at,
 	coalesce((SELECT json_agg(json_build_object('role', ur.role_id, 'project', coalesce(p.name, ''))
 		ORDER BY p.name NULLS FIRST, ur.role_id)
 		FROM user_roles ur LEFT JOIN projects p ON p.id = ur.project_id
-		WHERE ur.user_id = u.id), '[]')`
+		WHERE ur.user_id = u.id), '[]'),
+	(SELECT version FROM rbac_state)`
 
 func scanUser(row pgx.Row, extra ...any) (User, error) {
 	var u User
 	err := row.Scan(append([]any{&u.ID, &u.Username, &u.Email, &u.DisplayName, &u.PasswordHash,
-		&u.MustChangePassword, &u.Disabled, &u.CreatedAt, &u.UpdatedAt, &u.Roles}, extra...)...)
+		&u.MustChangePassword, &u.Disabled, &u.CreatedAt, &u.UpdatedAt, &u.Roles, &u.RBACVersion}, extra...)...)
 	return u, err
 }
 
@@ -69,9 +74,11 @@ func UserByName(ctx context.Context, db DB, name string) (User, error) {
 	return u, one(err)
 }
 
-// ListUsers returns up to limit users with an id above after, in id order.
-func ListUsers(ctx context.Context, db DB, after int64, limit int) ([]User, error) {
-	rows, err := db.Query(ctx, "SELECT "+userCols+" FROM users u WHERE u.id > $1 ORDER BY u.id LIMIT $2", after, limit)
+// ListUsers returns up to limit users with an id above after, in id order: every user, or only
+// the account owner when owner is not nil (a caller at Own scope, plan R18).
+func ListUsers(ctx context.Context, db DB, owner *int64, after int64, limit int) ([]User, error) {
+	rows, err := db.Query(ctx, "SELECT "+userCols+" FROM users u WHERE u.id > $1 AND ($3::bigint IS NULL OR "+OwnedUserSQL("u", "$3")+
+		") ORDER BY u.id LIMIT $2", after, limit, owner)
 	if err != nil {
 		return nil, err
 	}

@@ -40,7 +40,7 @@ func deployTo(name, env string) *plan.Job {
 // approvalsOf returns the approvals of run, oldest first.
 func (f *fixture) approvalsOf(run int64) []store.Approval {
 	f.t.Helper()
-	all, err := store.ListApprovals(ctx, f.db, nil, "", 0, 1000)
+	all, err := store.ListApprovals(ctx, f.db, store.ApprovalFilter{}, 0, 1000)
 	if err != nil {
 		f.t.Fatal(err)
 	}

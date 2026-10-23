@@ -1,169 +1,180 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The Checks tab of an environment (docs/web-ui.md section 8). Without environments.manage it is a
-// read-only ordered list; with it, an ordered editor with one form per kind that saves the whole
-// list, and a 422 shows next to the check it names.
-// Props: id (environment id), manage (holds environments.manage), roles (GET /api/roles items).
-import { useRef, useState } from 'react';
+// The Approvals and checks tab of an environment (docs/web-ui.md section 8, plan R91, R92): the
+// "Check execution order" table, and with environments.checks.edit, Add new for a kind the
+// environment lacks, Edit in a side sheet, Move up and down, and Delete. Every save posts the whole
+// ordered list; a 422 shows in the sheet of the check it names, and any other refusal (such as the
+// server's own-scope 403) beside the action. Without the permission the table is read-only.
+// Props: id (environment id), env (its name), edit (holds environments.checks.edit), roles (GET
+// /api/roles items).
+import { useState } from 'react';
 import { api } from '../lib/api.js';
-import { KINDS, checkErrors, move, newCheck, toBody } from '../lib/checks.js';
-import { span } from '../lib/time.js';
-import { usePoll } from '../hooks.js';
+import { KINDS, checkErrors, checkRow, freeKinds, move, newCheck, toBody } from '../lib/checks.js';
+import { useAction, usePoll } from '../hooks.js';
+import { Dialog, SideSheet } from '../ui/Dialog.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Field } from '../ui/Field.jsx';
+import { OverflowMenu } from '../ui/OverflowMenu.jsx';
 import { Panel } from '../ui/Panel.jsx';
+import { MultiSelect } from '../ui/Select.jsx';
+import { Table } from '../ui/Table.jsx';
+import { useToast } from '../ui/Toast.jsx';
+import './settings.css';
 
-const NONE = 'No checks. A deployment to this environment starts without a gate.';
-
-export default function ChecksEditor({ id, manage, roles }) {
-  // Loaded once, not polled, so a poll never overwrites an edit in progress.
+export default function ChecksEditor({ id, env, edit, roles }) {
+  // Loaded once and after each save, not polled, so the table never changes under an open menu.
   const stored = usePoll(() => api(`/api/environments/${id}/checks`), null, [id]);
-  return (
-    <Panel title="Checks" poll={stored} empty={(d) => !manage && d.length === 0} emptyText={NONE}>
-      {(d) => (manage ? <Editor key={id} id={id} initial={d} roles={roles} /> : <ReadOnly list={d} roles={roles} />)}
-    </Panel>
-  );
-}
+  const [editing, setEditing] = useState(null); // {index, kind, config}
+  const [deleting, setDeleting] = useState(null); // index
+  const act = useAction();
+  const toast = useToast();
+  const roleName = (r) => roles.find((x) => x.id === r)?.name;
+  const list = stored.data ?? [];
+  const label = (c) => `${KINDS[c.kind] ?? c.kind} check`;
 
-function ReadOnly({ list, roles }) {
-  return (
-    <ol className="checks">
-      {list.map((c) => (
-        <li key={c.id} className="check-item">
-          <h3>{KINDS[c.kind] ?? c.kind}</h3>
-          <Summary check={c} roles={roles} />
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-const joined = (list) => (list?.length ? list.join(', ') : '-');
-
-function Summary({ check: { kind, config: c }, roles }) {
-  const roleName = (r) => roles.find((x) => x.id === r)?.name ?? r;
-  const rows = {
-    branch_control: [['Allowed branches', joined(c.allowedBranches)]],
-    required_template: [
-      ['Repository', c.repository],
-      ['Paths', joined(c.paths)],
-      ['Refs', joined(c.refs)],
-    ],
-    approval: [
-      ['Approver roles', joined(c.approverRoles?.map(roleName))],
-      ['Approver users', joined(c.approverUsers)],
-      ['Minimum approvals', c.minApprovals],
-      ['Requester may approve', c.allowRequester ? 'Yes' : 'No'],
-      ['Timeout', span((c.timeoutMinutes ?? 0) * 60)],
-      ['Instructions', c.instructions || '-'],
-    ],
-    exclusive_lock: [['Runs', 'One deployment at a time']],
-  }[kind];
-  if (!rows) return null;
-  return (
-    <dl className="check-config">
-      {rows.map(([k, v]) => (
-        <div key={k}>
-          <dt>{k}</dt>
-          <dd>{v}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-function Editor({ id, initial, roles }) {
-  const keys = useRef(0);
-  const keyed = (list) => list.map((c) => ({ kind: c.kind, config: c.config, key: ++keys.current }));
-  const [list, setList] = useState(() => keyed(initial));
-  const free = Object.keys(KINDS).filter((k) => !list.some((c) => c.kind === k));
-  const [adding, setAdding] = useState(free[0] ?? '');
-  const [failed, setFailed] = useState({ byKey: {}, rest: null });
-  const [saved, setSaved] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const kind = free.includes(adding) ? adding : free[0];
-
-  const edit = (key, config) => {
-    setSaved(false);
-    setList(list.map((c) => (c.key === key ? { ...c, config } : c)));
+  // save posts next as the whole ordered list and reloads the table.
+  const save = (next) => api(`/api/environments/${id}/checks`, { method: 'POST', body: toBody(next) });
+  const saved = (text) => {
+    toast(text);
+    stored.reload();
   };
-  const change = (next) => {
-    setSaved(false);
-    setList(next);
+  const reorder = async (i, delta) => {
+    if (await act.run(() => save(move(list, i, delta)))) saved('Check order saved');
   };
-  const save = async (e) => {
-    e.preventDefault();
-    const posted = list;
-    setBusy(true);
-    setFailed({ byKey: {}, rest: null });
-    try {
-      setList(keyed(await api(`/api/environments/${id}/checks`, { method: 'POST', body: toBody(posted) })));
-      setSaved(true);
-    } catch (err) {
-      if (err.status !== 422) setFailed({ byKey: {}, rest: err });
-      else {
-        // A 422 names checks by position in the list as posted; the text stays on that check if it moves.
-        const { byIndex, rest } = checkErrors(err.message);
-        setFailed({ byKey: Object.fromEntries(Object.entries(byIndex).map(([i, text]) => [posted[i]?.key, text])), rest: rest || null });
-      }
-    }
-    setBusy(false);
-  };
+  const add = edit && freeKinds(list).length > 0 && (
+    <OverflowMenu
+      label="Add new check"
+      trigger="Add new"
+      className=""
+      items={freeKinds(list).map((k) => ({ label: KINDS[k], onSelect: () => setEditing({ index: list.length, ...newCheck(k) }) }))}
+    />
+  );
 
   return (
-    <form onSubmit={save} noValidate>
-      {list.length === 0 && <p className="muted">{NONE}</p>}
-      <ol className="checks">
-        {list.map((c, i) => {
-          const label = KINDS[c.kind] ?? c.kind;
-          return (
-            <li key={c.key} className="check-item">
-              <div className="check-head">
-                <h3>{label}</h3>
-                <span className="row-actions">
-                  <button type="button" aria-label={`Move ${label} up`} disabled={i === 0} onClick={() => change(move(list, i, -1))}>
-                    Move up
-                  </button>
-                  <button type="button" aria-label={`Move ${label} down`} disabled={i === list.length - 1} onClick={() => change(move(list, i, 1))}>
-                    Move down
-                  </button>
-                  <button type="button" className="danger" aria-label={`Remove ${label}`} onClick={() => change(list.filter((x) => x.key !== c.key))}>
-                    Remove
-                  </button>
-                </span>
-              </div>
-              <CheckForm check={c} roles={roles} onChange={(config) => edit(c.key, config)} />
-              {failed.byKey[c.key] && (
-                <p className="error-text" role="alert">
-                  {failed.byKey[c.key]}
-                </p>
-              )}
-            </li>
-          );
-        })}
-      </ol>
-      {kind && (
-        <div className="actions">
-          <select aria-label="Kind of check to add" value={kind} onChange={(e) => setAdding(e.target.value)}>
-            {free.map((k) => (
-              <option key={k} value={k}>
-                {KINDS[k]}
-              </option>
-            ))}
-          </select>
-          <button type="button" onClick={() => change([...list, { ...newCheck(kind), key: ++keys.current }])}>
-            Add check
-          </button>
-        </div>
+    <>
+      <Panel
+        title="Check execution order"
+        actions={add}
+        poll={stored}
+        empty={(d) => d.length === 0}
+        emptyText={`No checks. A deployment to ${env} starts without a gate.`}
+      >
+        {(d) => (
+          <>
+            <Table label={`Checks of ${env}`} head={[{ label: 'Order', num: true }, 'Display name', 'Type', 'Timeout', 'Details', ...(edit ? [''] : [])]}>
+              {d.map((c, i) => {
+                const row = checkRow(c, roleName);
+                return (
+                  <tr key={c.id ?? c.kind}>
+                    <td className="num">{i + 1}</td>
+                    <td className="row-name">{row.name}</td>
+                    <td>{row.type}</td>
+                    <td>{row.timeout === '-' ? <span className="muted">-</span> : row.timeout}</td>
+                    <td className="wrap">
+                      <Details row={row} />
+                    </td>
+                    {edit && (
+                      <td className="actions-cell">
+                        <span className="row-act">
+                          <button type="button" className="text" aria-label={`Edit ${label(c)}`} onClick={() => setEditing({ index: i, kind: c.kind, config: c.config })}>
+                            Edit
+                          </button>
+                          <OverflowMenu
+                            label={`More actions for ${label(c)}`}
+                            items={[
+                              ...(i > 0 ? [{ label: 'Move up', onSelect: () => reorder(i, -1) }] : []),
+                              ...(i < d.length - 1 ? [{ label: 'Move down', onSelect: () => reorder(i, 1) }] : []),
+                              { label: 'Delete', danger: true, onSelect: () => setDeleting(i) },
+                            ]}
+                          />
+                        </span>
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+            </Table>
+            <Diagnostics error={act.error} />
+          </>
+        )}
+      </Panel>
+      {editing && (
+        <CheckSheet
+          env={env}
+          check={editing}
+          roles={roles}
+          save={(c) => save(list.map((x, i) => (i === editing.index ? c : x)).concat(editing.index === list.length ? [c] : []))}
+          onClose={(done) => {
+            setEditing(null);
+            if (done) saved(`${label(editing)} saved`);
+          }}
+        />
       )}
-      <Diagnostics error={failed.rest} />
-      <div className="actions">
-        <button type="submit" className="primary" disabled={busy}>
-          Save checks
-        </button>
-        <span role="status">{saved ? 'Checks saved.' : ''}</span>
-      </div>
-    </form>
+      {deleting !== null && (
+        <DeleteCheck
+          env={env}
+          label={label(list[deleting])}
+          save={() => save(list.filter((_, i) => i !== deleting))}
+          onClose={(done) => {
+            if (done) saved(`${label(list[deleting])} deleted`);
+            setDeleting(null);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+// Details is the R91 details cell: approver initials (four, then +N), or the check's own facts.
+function Details({ row }) {
+  if (row.type !== 'Approval') return row.details || null;
+  return (
+    <span className="approvers">
+      <span className="sr-only">Approvers: {row.approvers.join(', ')}</span>
+      {row.initials.map((s, i) => (
+        <span key={i} className="initial-chip" title={row.approvers[i]} aria-hidden="true">
+          {s}
+        </span>
+      ))}
+      {row.more > 0 && (
+        <span className="muted" aria-hidden="true">
+          +{row.more}
+        </span>
+      )}
+    </span>
+  );
+}
+
+function CheckSheet({ env, check, roles, save, onClose }) {
+  const [config, setConfig] = useState(check.config);
+  const act = useAction();
+  const name = KINDS[check.kind] ?? check.kind;
+  const submit = async () => {
+    if (await act.run(() => save({ kind: check.kind, config }))) onClose(true);
+  };
+  // A 422 names checks by position; this sheet changes one, so its text is shown without the prefix.
+  let error = act.error;
+  if (error?.status === 422) {
+    const { byIndex, rest } = checkErrors(error.message);
+    const text = [...Object.values(byIndex), rest].filter(Boolean).join(' ');
+    error = text.charAt(0).toUpperCase() + text.slice(1);
+  }
+  return (
+    <SideSheet title={`${name} check of ${env}`} onClose={() => onClose(false)} onSubmit={submit} submitLabel="Save check" busy={act.busy} error={error}>
+      <CheckForm kind={check.kind} config={config} roles={roles} onChange={setConfig} />
+    </SideSheet>
+  );
+}
+
+function DeleteCheck({ env, label, save, onClose }) {
+  const act = useAction();
+  const submit = async () => {
+    if (await act.run(save)) onClose(true);
+  };
+  return (
+    <Dialog title={`Delete the ${label} of ${env}?`} onClose={() => onClose(false)} onSubmit={submit} submitLabel="Delete check" busy={act.busy} error={act.error} danger>
+      <p>Deployments to {env} no longer wait for it. The other checks keep their order.</p>
+    </Dialog>
   );
 }
 
@@ -176,7 +187,7 @@ function Lines({ label, hint, value, onChange }) {
   );
 }
 
-function CheckForm({ check: { kind, config: c }, roles, onChange }) {
+function CheckForm({ kind, config: c, roles, onChange }) {
   const set = (k) => (v) => onChange({ ...c, [k]: v });
   if (kind === 'branch_control') {
     return <Lines label="Allowed branches" hint="One per line, for example main or refs/heads/release/*." value={c.allowedBranches} onChange={set('allowedBranches')} />;
@@ -193,23 +204,19 @@ function CheckForm({ check: { kind, config: c }, roles, onChange }) {
     );
   }
   if (kind === 'approval') {
-    const chosen = c.approverRoles ?? [];
     return (
       <>
-        <fieldset className="fieldset">
-          <legend>Approver roles</legend>
-          {roles.map((r) => (
-            <label key={r.id} className="check">
-              <input
-                type="checkbox"
-                checked={chosen.includes(r.id)}
-                onChange={(e) => set('approverRoles')(e.target.checked ? [...chosen, r.id] : chosen.filter((x) => x !== r.id))}
-              />
-              {r.name}
-            </label>
-          ))}
-        </fieldset>
-        <Lines label="Approver users" hint="Usernames, one per line. Name at least one approver role or user." value={c.approverUsers} onChange={set('approverUsers')} />
+        <MultiSelect label="Approver roles" value={c.approverRoles ?? []} onChange={set('approverRoles')} options={roles.map((r) => ({ value: r.id, label: r.name }))} />
+        <div className="field">
+          <MultiSelect
+            label="Approver users"
+            value={c.approverUsers ?? []}
+            onChange={set('approverUsers')}
+            source="/api/users"
+            toOption={(u) => ({ value: u.username, label: u.username })}
+          />
+          <span className="hint">Name at least one approver role or user.</span>
+        </div>
         <Field label="Minimum approvals">
           <input type="number" min={1} value={c.minApprovals ?? ''} onChange={(e) => set('minApprovals')(e.target.value)} />
         </Field>

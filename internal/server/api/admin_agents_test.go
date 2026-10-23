@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/batikair/pipelines/internal/protocol"
+	"github.com/batikair/pipelines/internal/server/auth"
+	"github.com/batikair/pipelines/internal/server/rbac"
 	"github.com/batikair/pipelines/internal/server/store"
 )
 
@@ -29,10 +31,13 @@ func decodeList[T any](t *testing.T, r resp) ([]T, *string) {
 	return l.Items, l.NextCursor
 }
 
-// TestRegTokens covers R1, R2 and the revoke side of AE2.
+// TestRegTokens covers R1, R2, the revoke side of AE2 and plan AE8.
 func TestRegTokens(t *testing.T) {
 	e := newEnv(t)
 	tok := e.token(e.user("admin", global("admin"))) // API tokens may create registration tokens
+	store.CreatePool(ctx, e.pool, "q", "", false)
+	store.CreateProject(ctx, e.pool, "platform")
+	store.CreateEnvironment(ctx, e.pool, "platform", "production")
 	create := func(body map[string]any) resp {
 		return e.do(req{method: "POST", path: "/api/regtokens", bearer: tok, body: body})
 	}
@@ -48,6 +53,19 @@ func TestRegTokens(t *testing.T) {
 	} {
 		if got := create(body); got.Code != http.StatusBadRequest {
 			t.Errorf("%s: %d %s", name, got.Code, got.Body.String())
+		}
+	}
+	// Named pools and environments must exist, except the pools of a token that may create them.
+	for _, c := range []struct {
+		pools, envs []string
+		msg         string
+	}{
+		{[]string{"q", "p"}, nil, `pool \"p\" does not exist`},
+		{[]string{"q"}, []string{"platform/qa"}, `environment \"platform/qa\" does not exist`},
+	} {
+		body := map[string]any{"name": "t", "allowedPools": c.pools, "allowedEnvironments": c.envs, "expiresAt": in(time.Hour)}
+		if got := create(body); got.Code != http.StatusBadRequest || !strings.Contains(got.Body.String(), c.msg) {
+			t.Errorf("%v %v: %d %s", c.pools, c.envs, got.Code, got.Body.String())
 		}
 	}
 
@@ -242,5 +260,73 @@ func TestEnvironmentsAPI(t *testing.T) {
 	}
 	if rm := e.audits("environment.resource.remove"); len(rm) != 1 || rm[0].Data["name"] != "web-01" || rm[0].Data["project"] != "b" {
 		t.Fatalf("environment.resource.remove %+v", rm)
+	}
+}
+
+// TestRegistrationOwnScope covers the Agents, Tokens and robots rows of plan R18: at Own a caller
+// sees and acts on only the tokens and robots they created and the agents those registered.
+func TestRegistrationOwnScope(t *testing.T) {
+	e := newEnv(t)
+	if _, err := e.pool.Exec(ctx, `INSERT INTO roles (id, name) VALUES ('fleet', 'Fleet');
+		INSERT INTO role_grants VALUES ('fleet', 'regtokens.view', 'own'), ('fleet', 'regtokens.revoke', 'own'),
+			('fleet', 'robots.view', 'own'), ('fleet', 'robots.revoke', 'own'), ('fleet', 'agents.view', 'own'), ('fleet', 'agents.edit', 'own');
+		UPDATE rbac_state SET version = version + 1`); err != nil {
+		t.Fatal(err)
+	}
+	ops := e.user("ops.wong", global("fleet"))
+	other := e.user("rm.lee")
+	tok := e.token(ops)
+	as := func(method, path string, body any) resp {
+		return e.do(req{method: method, path: path, bearer: tok, body: body})
+	}
+	store.CreatePool(ctx, e.pool, "p", "", false)
+	made := map[string]int64{}
+	value := map[string]string{}
+	for _, c := range []struct {
+		name, kind string
+		by         int64
+	}{{"mine", "token", ops.ID}, {"theirs", "token", other.ID}, {"my-robot", "robot", ops.ID}, {"their-robot", "robot", other.ID}} {
+		rt := store.RegToken{Kind: c.kind, Name: c.name, AllowedPools: []string{"p"}, AllowedEnvironments: []string{}, CreatedBy: &c.by}
+		if c.kind == "token" {
+			rt.ExpiresAt = time.Now().Add(time.Hour)
+		}
+		v, h := auth.NewRegToken()
+		saved, err := store.CreateRegToken(ctx, e.pool, rt, h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		made[c.name], value[c.name] = saved.ID, v
+	}
+	mineAgent, _ := e.agent(value["mine"], "a1", "p")
+	robotAgent, _ := e.agent(value["my-robot"], "a2", "p")
+	theirAgent, _ := e.agent(value["theirs"], "a3", "p")
+
+	if ts, _ := decodeList[regTokenJSON](t, as("GET", "/api/regtokens", nil)); len(ts) != 1 || ts[0].ID != made["mine"] {
+		t.Fatalf("tokens at Own %+v", ts)
+	}
+	if rs, _ := decodeList[robotJSON](t, as("GET", "/api/robots", nil)); len(rs) != 1 || rs[0].ID != made["my-robot"] {
+		t.Fatalf("robots at Own %+v", rs)
+	}
+	if got, _ := decodeList[agentJSON](t, as("GET", "/api/agents", nil)); len(got) != 2 || got[0].ID != mineAgent || got[1].ID != robotAgent {
+		t.Fatalf("agents at Own %+v", got)
+	}
+	as("POST", "/api/regtokens/"+itoa(made["theirs"])+"/revoke", nil).want(http.StatusNotFound)
+	as("POST", "/api/robots/"+itoa(made["their-robot"])+"/revoke", nil).want(http.StatusNotFound)
+	as("PATCH", "/api/agents/"+itoa(theirAgent), map[string]any{"enabled": false}).want(http.StatusNotFound)
+	as("POST", "/api/regtokens/"+itoa(made["mine"])+"/revoke", nil).want(http.StatusNoContent)
+	as("POST", "/api/robots/"+itoa(made["my-robot"])+"/revoke", nil).want(http.StatusNoContent)
+	as("PATCH", "/api/agents/"+itoa(robotAgent), map[string]any{"enabled": false}).want(http.StatusOK)
+
+	// A token takes over any agent name in its pools, so Own could not confine one: regtokens.create
+	// and robots.create cannot be granted at Own, and no token is ever made under an Own grant.
+	admin := e.token(e.user("admin", global("admin")))
+	for _, p := range []rbac.Permission{rbac.RegTokensCreate, rbac.RobotsCreate} {
+		if entry, _ := rbac.Lookup(p); entry.Ownable {
+			t.Errorf("%s is ownable", p)
+		}
+		e.do(req{method: "POST", path: "/api/roles", bearer: admin, body: map[string]any{"id": "maker", "name": "Maker",
+			"grants": map[string]string{string(p): "own"}}}).want(http.StatusBadRequest)
+		e.do(req{method: "PATCH", path: "/api/roles/fleet", bearer: admin, body: map[string]any{
+			"grants": map[string]string{string(rbac.RegTokensView): "own", string(p): "own"}}}).want(http.StatusBadRequest)
 	}
 }

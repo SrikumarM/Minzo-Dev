@@ -1,59 +1,82 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Environments (docs/web-ui.md section 8): the project's environments and New environment.
+// Environments (docs/web-ui.md section 8): one row per environment of the project with the build
+// it last received (plan R87), and New environment in a side sheet.
 import { useState } from 'react';
 import { api } from '../lib/api.js';
 import { projectPath } from '../lib/router.js';
+import { statusOf } from '../lib/status.js';
 import { useAction, usePoll } from '../hooks.js';
-import { Dialog } from '../ui/Dialog.jsx';
+import { SideSheet } from '../ui/Dialog.jsx';
 import { Field } from '../ui/Field.jsx';
+import { Icon } from '../ui/Icon.jsx';
+import { PageHeader } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { Table } from '../ui/Table.jsx';
+import { Time } from '../ui/Time.jsx';
+import { useToast } from '../ui/Toast.jsx';
+import { Toolbar } from '../ui/Toolbar.jsx';
 import { everyPage } from '../lib/dashboard.js';
+import './settings.css';
 
 export const NAME_HINT = 'Lowercase letters, digits, dots, underscores and hyphens, starting with a letter or digit.';
 
 export default function Environments({ project, session }) {
-  // shortcut: no environment Deployments tab, and no project filter, lastDeployment or checks count on the list (A9, A10), add them when the server ships GET /api/environments/{id}/deployments and ?project= with lastDeployment (TD-82)
-  const list = usePoll(() => everyPage('/api/environments'), 15000);
+  const list = usePoll(() => everyPage(`/api/environments?project=${encodeURIComponent(project)}`), 15000, [project]);
   const [creating, setCreating] = useState(false);
-  const add = session.can('environments.manage', project) && (
-    <button type="button" onClick={() => setCreating(true)}>
+  const [search, setSearch] = useState('');
+  const toast = useToast();
+  const add = session.can('environments.create', project) && (
+    <button type="button" className="primary" onClick={() => setCreating(true)}>
       New environment
     </button>
   );
-  const mine = (d) => d.items.filter((e) => e.project === project);
+  const q = search.trim().toLowerCase();
+  const shown = (d) => d.items.filter((e) => e.name.includes(q));
   return (
     <>
-      <h1>Environments</h1>
+      <PageHeader title="Environments" description={`Where pipelines in ${project} deploy, and the build each one last received.`} actions={add} />
       <div className="sheet">
         <Panel
-          actions={add}
           poll={list}
-          empty={(d) => mine(d).length === 0}
+          empty={(d) => d.items.length === 0}
           emptyText={`No environments in ${project}. Create one to gate deployments with checks.`}
-          emptyAction={add}
-        >
+          >
           {(d) => (
-            <Table label="Environments" head={['Name', { label: 'Resources', num: true }]}>
-              {mine(d).map((e) => (
-                <tr key={e.id}>
-                  <td>
-                    <a href={projectPath(project, `/environments/${e.id}`)}>{e.name}</a>
-                  </td>
-                  <td className="num">{e.resources}</td>
-                </tr>
-              ))}
-            </Table>
+            <>
+              <Toolbar searchLabel="Search environments" search={search} onSearch={setSearch} count={`${shown(d).length} of ${d.items.length}`} />
+              <Table label="Environments" head={['Name', 'Last deployment', 'Deployed', { label: 'Resources', num: true }]}>
+                {shown(d).map((e) => (
+                  <tr key={e.id}>
+                    <td>
+                      <a className="row-name" href={projectPath(project, `/environments/${e.id}`)}>
+                        {e.name}
+                      </a>
+                    </td>
+                    <td>
+                      <LastDeployment d={e.lastDeployment} />
+                    </td>
+                    <td>
+                      <Time iso={e.lastDeployment?.finishedAt ?? e.lastDeployment?.startedAt} />
+                    </td>
+                    <td className="num">{e.resources}</td>
+                  </tr>
+                ))}
+              </Table>
+              {shown(d).length === 0 && <p className="panel-state muted">No environment matches {search.trim()}.</p>}
+            </>
           )}
         </Panel>
       </div>
       {creating && (
         <NewEnvironment
           project={project}
-          onClose={(done) => {
+          onClose={(name) => {
             setCreating(false);
-            if (done) list.reload();
+            if (name) {
+              toast(`Environment ${name} created`);
+              list.reload();
+            }
           }}
         />
       )}
@@ -61,17 +84,31 @@ export default function Environments({ project, session }) {
   );
 }
 
+// LastDeployment is the R87 status: the result lamp with "<label>, <build> on <pipeline>".
+function LastDeployment({ d }) {
+  if (!d) return <span className="muted">Never deployed</span>;
+  const { label, lamp } = statusOf(d);
+  return (
+    <span className="status">
+      <Icon name={lamp} />
+      <span>
+        {label}, {d.buildNumber} on {d.pipeline}
+      </span>
+    </span>
+  );
+}
+
 function NewEnvironment({ project, onClose }) {
   const [name, setName] = useState('');
   const act = useAction();
   const submit = async () => {
-    if (await act.run(() => api('/api/environments', { method: 'POST', body: { project, name } }))) onClose(true);
+    if (await act.run(() => api('/api/environments', { method: 'POST', body: { project, name } }))) onClose(name);
   };
   return (
-    <Dialog title="New environment" onClose={() => onClose(false)} onSubmit={submit} submitLabel="Create environment" busy={act.busy} error={act.error}>
+    <SideSheet title="New environment" onClose={() => onClose(null)} onSubmit={submit} submitLabel="Create environment" busy={act.busy} error={act.error}>
       <Field label="Name" hint={NAME_HINT}>
         <input required maxLength={64} value={name} onChange={(e) => setName(e.target.value)} />
       </Field>
-    </Dialog>
+    </SideSheet>
   );
 }

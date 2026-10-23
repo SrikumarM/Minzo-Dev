@@ -1,29 +1,37 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The shell (docs/web-ui.md section 1): session bootstrap, top bar, left navigation, routes.
+// The shell (docs/web-ui.md sections 1 and 19): session bootstrap, the sidebar, routes.
 import { useEffect, useRef, useState } from 'react';
 import { api, configure } from './lib/api.js';
-import { can } from './lib/roles.js';
-import { landing, projectPath, withProject } from './lib/router.js';
+import { can, sidebar } from './lib/nav.js';
+import { landing, projectPath, redirect, withProject } from './lib/router.js';
 import { SessionContext, navigate, usePoll, useRoute } from './hooks.js';
 import { Diagnostics } from './ui/Diagnostics.jsx';
+import { Empty } from './ui/Empty.jsx';
+import { Glyph } from './ui/Glyph.jsx';
+import { PageHeader } from './ui/PageHeader.jsx';
+import { Select } from './ui/Select.jsx';
+import { Toasts } from './ui/Toast.jsx';
 import Login, { ChoosePassword } from './screens/Login.jsx';
 import Account from './screens/Account.jsx';
 import NotFound from './screens/NotFound.jsx';
 import Dashboard from './screens/Dashboard.jsx';
-import Approvals from './screens/Approvals.jsx';
 import Pipelines from './screens/Pipelines.jsx';
 import Pipeline from './screens/Pipeline.jsx';
 import Run from './screens/Run.jsx';
 import Environments from './screens/Environments.jsx';
 import Environment from './screens/Environment.jsx';
 import Agents from './screens/Agents.jsx';
-import RegTokens from './screens/RegTokens.jsx';
+import Tokens from './screens/Tokens.jsx';
+import Robots from './screens/Robots.jsx';
 import Connections from './screens/Connections.jsx';
 import Library from './screens/Library.jsx';
 import Tasks from './screens/Tasks.jsx';
 import Users from './screens/Users.jsx';
+import Roles from './screens/Roles.jsx';
+import Projects from './screens/Projects.jsx';
 import Audit from './screens/Audit.jsx';
+import Guide from './screens/Guide.jsx';
 import { everyPage } from './lib/dashboard.js';
 
 export const WORDMARK = 'pipelines';
@@ -31,46 +39,36 @@ export const WORDMARK = 'pipelines';
 // Route name to screen. Every screen receives these props:
 //   project  the project name from the path, or undefined on a global route
 //   id       the numeric id from the path (/runs/{id}, pipelines/{id}, environments/{id}), or undefined
+//   page     the Guide page from /guide/{page}, or undefined
 //   query    URLSearchParams of the address
-//   session  {me (GET /api/me), roles (GET /api/roles items), projects (names from GET /api/projects),
-//            can(perm, project)}: can() uses the project role, else the global role; leave project out
-//            on a global screen, and pass the run's own project on /runs/{id} (KTD5)
+//   session  {me (GET /api/me, with effective), roles (GET /api/roles items), projects (names from
+//            GET /api/projects), catalogue (GET /api/permissions items), can(perm, project),
+//            reload()}: can() judges perm like the server (lib/nav.js); leave project out on a global
+//            screen, and pass the run's own project on /runs/{id}; reload() reads the session again,
+//            so a new project reaches the switcher and a changed role the sidebar
 // useSession() returns the same session object.
 const SCREENS = {
   account: Account,
   dashboard: Dashboard,
-  approvals: Approvals,
   pipelines: Pipelines,
   pipeline: Pipeline,
   run: Run,
   environments: Environments,
   environment: Environment,
   agents: Agents,
-  regtokens: RegTokens,
+  regtokens: Tokens,
+  robots: Robots,
   connections: Connections,
   library: Library,
   tasks: Tasks,
   users: Users,
+  roles: Roles,
+  projects: Projects,
   audit: Audit,
+  guide: Guide,
+  guidePage: Guide,
   notfound: NotFound,
 };
-
-// Navigation entries: rest is a path under /p/{project}, path a global route.
-const MAIN = [
-  { label: 'Dashboard', rest: '', routes: ['dashboard'] },
-  { label: 'Pipelines', rest: '/pipelines', routes: ['pipelines', 'pipeline'] },
-  { label: 'Approvals', path: '/approvals', routes: ['approvals'], badge: true },
-  { label: 'Environments', rest: '/environments', routes: ['environments', 'environment'] },
-  { label: 'Pools and agents', path: '/agents', routes: ['agents'] },
-];
-const ADMIN = [
-  { label: 'Registration tokens', path: '/admin/regtokens', routes: ['regtokens'] },
-  { label: 'Connections', rest: '/connections', routes: ['connections'] },
-  { label: 'Library', rest: '/library', routes: ['library'] },
-  { label: 'Tasks', path: '/tasks', routes: ['tasks'] },
-  { label: 'Users and roles', path: '/admin/users', routes: ['users'] },
-  { label: 'Audit log', path: '/admin/audit', routes: ['audit'] },
-];
 
 // Browser storage holds only the last project, and may be unavailable.
 const LAST = 'ci.lastProject';
@@ -103,7 +101,7 @@ function follow(e) {
 
 export default function App() {
   const route = useRoute();
-  // undefined while loading, null when signed out, else {me, roles, projects}.
+  // undefined while loading, null when signed out, else {me, roles, projects, catalogue}.
   const [session, setSession] = useState(undefined);
   const [bootError, setBootError] = useState(null);
 
@@ -111,9 +109,9 @@ export default function App() {
     setBootError(null);
     try {
       const me = await api('/api/me');
-      if (me.mustChangePassword) return setSession({ me, roles: [], projects: [] });
-      const [roles, projects] = await Promise.all([api('/api/roles'), everyPage('/api/projects')]);
-      setSession({ me, roles: roles.items, projects: projects.items.map((p) => p.name) });
+      if (me.mustChangePassword) return setSession({ me, roles: [], projects: [], catalogue: [] });
+      const [roles, projects, catalogue] = await Promise.all([api('/api/roles'), everyPage('/api/projects'), api('/api/permissions')]);
+      setSession({ me, roles: roles.items, projects: projects.items.map((p) => p.name), catalogue: catalogue.items });
     } catch (err) {
       if (err.status === 401) setSession(null);
       else setBootError(err);
@@ -135,10 +133,17 @@ export default function App() {
   }, []);
 
   const signedIn = session && !session.me.mustChangePassword;
-  const goHome = signedIn && (route.name === 'login' || (route.name === 'home' && session.projects.length > 0));
+  // Where a fresh session or a moved path goes: sign-in lands on next or the last project, and
+  // /approvals opens the Dashboard (R81).
+  let away = null;
+  if (signedIn && (route.name === 'login' || (route.name === 'home' && session.projects.length > 0))) {
+    away = landing(route.query.get('next'), session.projects, remembered());
+  } else if (signedIn) {
+    away = redirect(route.path, session.projects, remembered());
+  }
   useEffect(() => {
-    if (goHome) navigate(landing(route.query.get('next'), session.projects, remembered()), { replace: true });
-  }, [goHome]);
+    if (away) navigate(away, { replace: true });
+  }, [away]);
 
   if (bootError) {
     return (
@@ -150,23 +155,27 @@ export default function App() {
       </main>
     );
   }
-  if (session === undefined || goHome) return <main className="boot muted">Loading</main>;
-  if (session === null) return <Login onSignedIn={(user) => (user.mustChangePassword ? setSession({ me: user, roles: [], projects: [] }) : load())} />;
+  if (session === undefined || away) return <main className="boot muted">Loading</main>;
+  if (session === null) {
+    return <Login onSignedIn={(user) => (user.mustChangePassword ? setSession({ me: user, roles: [], projects: [], catalogue: [] }) : load())} />;
+  }
   if (session.me.mustChangePassword) return <ChoosePassword onDone={load} />;
 
-  const value = { ...session, can: (perm, project) => can(session.me, session.roles, perm, project) };
+  const value = { ...session, reload: load, can: (perm, project) => can(session.catalogue, session.me.effective, perm, project) };
   const Screen = route.name === 'home' ? NoProjects : SCREENS[route.name];
   return (
     <SessionContext.Provider value={value}>
-      <Shell route={route} session={value} onSignedOut={() => setSession(null)}>
-        <Screen project={route.params.project} id={route.params.id} query={route.query} session={value} />
-      </Shell>
+      <Toasts>
+        <Shell route={route} session={value} onSignedOut={() => setSession(null)}>
+          <Screen project={route.params.project} id={route.params.id} page={route.params.page} query={route.query} session={value} />
+        </Shell>
+      </Toasts>
     </SessionContext.Provider>
   );
 }
 
 function Shell({ route, session, onSignedOut, children }) {
-  const { me, projects } = session;
+  const { me, projects, catalogue } = session;
   const [picked, setPicked] = useState(remembered);
   const [navOpen, setNavOpen] = useState(false);
   const [signOutError, setSignOutError] = useState(null);
@@ -186,10 +195,12 @@ function Shell({ route, session, onSignedOut, children }) {
     mainRef.current?.focus({ preventScroll: true });
   }, [route.path]);
 
-  // KTD5: the badge polls only for a user who holds a role.
-  const hasRole = me.roles.length > 0;
-  const pending = usePoll(() => (hasRole ? everyPage('/api/approvals?status=pending') : null), hasRole ? 15000 : null, [hasRole]);
-  const toDecide = pending.data?.items.filter((a) => a.canApprove).length ?? 0;
+  // R85: the Dashboard item counts the approvals the user can decide, in every project, for a
+  // user who may view approvals anywhere.
+  const { global, projects: inProjects } = me.effective;
+  const seesApprovals = [global, ...Object.values(inProjects)].some((g) => g['approvals.view']);
+  const pending = usePoll(() => (seesApprovals ? everyPage('/api/approvals?decidable=true') : null), seesApprovals ? 15000 : null, [seesApprovals]);
+  const toDecide = pending.data?.items.length ?? 0;
 
   const signOut = async () => {
     setSignOutError(null);
@@ -208,88 +219,86 @@ function Shell({ route, session, onSignedOut, children }) {
     navigate(withProject(route.path, p));
   };
 
-  const link = (item) => {
-    const href = item.path ?? (project != null ? projectPath(project, item.rest) : null);
-    if (href == null) return null;
-    const current = item.routes.includes(route.name);
-    return (
-      <li key={item.label}>
-        <a href={href} aria-current={current ? 'page' : undefined}>
-          {item.label}
-          {item.badge && toDecide > 0 && (
-            <span className="badge">
-              {toDecide}
-              <span className="sr-only"> waiting for your decision</span>
-            </span>
-          )}
-        </a>
-      </li>
-    );
+  const closeNav = () => {
+    setNavOpen(false);
+    menuRef.current.focus();
   };
+
+  const nav = sidebar(catalogue, me.effective, project);
+  const link = (item) => (
+    <li key={item.label}>
+      <a href={item.href} aria-current={item.routes.includes(route.name) ? 'page' : undefined}>
+        <Glyph name={item.icon} />
+        {item.label}
+        {item.label === 'Dashboard' && toDecide > 0 && (
+          <span className="nav-count">
+            <span aria-hidden="true">{toDecide}</span>
+            <span className="sr-only">
+              , {toDecide} {toDecide === 1 ? 'approval' : 'approvals'} waiting for your review
+            </span>
+          </span>
+        )}
+      </a>
+    </li>
+  );
+  const name = me.displayName || me.username;
 
   return (
     <div className="shell">
       <header className="topbar">
-        <button
-          ref={menuRef}
-          type="button"
-          className="menu-button"
-          aria-expanded={navOpen}
-          aria-controls="nav"
-          onClick={() => setNavOpen(!navOpen)}
-        >
-          {navOpen ? 'Close' : 'Menu'}
+        <button ref={menuRef} type="button" className="icon" aria-label="Menu" aria-expanded={navOpen} aria-controls="nav" onClick={() => setNavOpen(true)}>
+          <Glyph name="menu" />
         </button>
-        <a className="wordmark" href="/">
+        {/* not a link: Tab from Menu goes straight into the opened sidebar, which has the home link */}
+        <span className="brand">
+          <Glyph name="mark" />
           {WORDMARK}
-        </a>
-        {project != null && (
-          <select className="picker" aria-label="Project" value={project} onChange={(e) => pick(e.target.value)}>
-            {[...new Set([project, ...projects])].map((p) => (
-              <option key={p}>{p}</option>
-            ))}
-          </select>
-        )}
-        <button type="button" className="user-button" popoverTarget="user-menu">
-          {me.displayName || me.username}
-        </button>
-        <div id="user-menu" className="menu" popover="auto">
-          <a href="/account">My account</a>
-          <button type="button" onClick={signOut}>
-            Sign out
-          </button>
-          <Diagnostics error={signOutError} />
-        </div>
+        </span>
       </header>
+      {navOpen && <div className="scrim" onClick={closeNav} />}
       <nav
         id="nav"
-        className={navOpen ? 'nav open' : 'nav'}
+        className={navOpen ? 'sidebar open' : 'sidebar'}
         aria-label="Main"
         onKeyDown={(e) => {
-          if (e.key === 'Escape' && navOpen) {
-            setNavOpen(false);
-            menuRef.current.focus();
-          }
+          if (e.key === 'Escape' && navOpen) closeNav();
         }}
       >
-        <ul>{MAIN.map(link)}</ul>
-        <h2 className="nav-group" id="nav-admin">
-          Admin
-        </h2>
-        <ul aria-labelledby="nav-admin">{ADMIN.map(link)}</ul>
-        <ul className="nav-account">
-          <li>
-            <a href="/account" aria-current={route.name === 'account' ? 'page' : undefined}>
-              My account
-            </a>
-          </li>
-          <li>
-            <button type="button" onClick={signOut}>
+        <div className="sidebar-head">
+          <a className="brand" href="/">
+            <Glyph name="mark" />
+            {WORDMARK}
+          </a>
+          {navOpen && (
+            <button type="button" className="icon" aria-label="Close menu" onClick={closeNav}>
+              <Glyph name="close" />
+            </button>
+          )}
+        </div>
+        {project != null && (
+          <div className="switcher">
+            <Select label="Project" hideLabel value={project} onChange={pick} options={[...new Set([project, ...projects])].map((p) => ({ value: p, label: p }))} />
+          </div>
+        )}
+        {nav.groups.map((g) => (
+          <div key={g.label ?? 'top'} className="nav-group">
+            {g.label && <h2 id={`nav-${g.label}`}>{g.label}</h2>}
+            <ul aria-labelledby={g.label ? `nav-${g.label}` : undefined}>{g.items.map(link)}</ul>
+          </div>
+        ))}
+        <div className="sidebar-foot">
+          <ul>{nav.bottom.map(link)}</ul>
+          <div className="user-row">
+            <span className="initial" aria-hidden="true">
+              {name.charAt(0).toUpperCase()}
+            </span>
+            <span className="user-name">{name}</span>
+            <button type="button" className="text" onClick={signOut}>
               Sign out
             </button>
-            <Diagnostics error={signOutError} />
-          </li>
-        </ul>
+          </div>
+          <Diagnostics error={signOutError} />
+        </div>
       </nav>
       <main ref={mainRef} tabIndex={-1} inert={navOpen || undefined}>
         {children}
@@ -301,12 +310,8 @@ function Shell({ route, session, onSignedOut, children }) {
 function NoProjects() {
   return (
     <>
-      <h1>No projects yet</h1>
-      <div className="sheet">
-        <div className="panel">
-          <p>An administrator must give your account a role before you can see a project.</p>
-        </div>
-      </div>
+      <PageHeader title="No projects yet" />
+      <Empty>An administrator must give your account a role before you can see a project.</Empty>
     </>
   );
 }

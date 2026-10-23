@@ -7,12 +7,24 @@ import (
 	"strconv"
 
 	"github.com/batikair/pipelines/internal/server/auth"
+	"github.com/batikair/pipelines/internal/server/rbac"
 	"github.com/batikair/pipelines/internal/server/store"
 	"github.com/jackc/pgx/v5"
 )
 
+// me returns the caller's account and, as effective, the scope of each permission they hold
+// globally and in each project where they hold a role (plan R12).
 func (s *Server) me(c *call) error {
-	writeJSON(c.w, http.StatusOK, toUser(c.p.User))
+	type effective struct {
+		Global   map[rbac.Permission]rbac.Scope            `json:"global"`
+		Projects map[string]map[rbac.Permission]rbac.Scope `json:"projects"`
+	}
+	var e effective
+	e.Global, e.Projects = c.p.Effective()
+	writeJSON(c.w, http.StatusOK, struct {
+		userJSON
+		Effective effective `json:"effective"`
+	}{toUser(c.p.User), e})
 	return nil
 }
 

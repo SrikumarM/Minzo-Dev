@@ -267,3 +267,35 @@ func TestConnectionStatusState(t *testing.T) {
 		t.Fatalf("%d rows after reportStatus off, want the delivered one", n)
 	}
 }
+
+// TestConnectionOwnScope covers plan R18 and R20 for connections: create records the creator; at
+// connections.view Own another user's connection is not listed and not found; at view All and
+// edit Own its PATCH is refused own_scope while the caller's own connection is edited.
+func TestConnectionOwnScope(t *testing.T) {
+	e := newGitEnv(t, "")
+	theirs := int64(e.connection("repos", "generic-git", nil)["id"].(float64))
+	if by := e.creator("connections", theirs); by != e.userID("admin") {
+		t.Fatalf("created by %d", by)
+	}
+	e.scopedRole("viewown", "connections.view own", "connections.edit own")
+	e.scopedRole("editown", "connections.view all", "connections.create all", "connections.edit own")
+	viewer := e.token(e.user("ops.lim", global("viewown")))
+	editor := e.user("ops.ng", global("editown"))
+	editorTok := e.token(editor)
+
+	if items := e.do(req{method: "GET", path: "/api/connections", bearer: viewer}).want(http.StatusOK).json()["items"].([]any); len(items) != 0 {
+		t.Fatalf("ops.lim lists %v", items)
+	}
+	e.do(req{method: "PATCH", path: "/api/connections/" + itoa(theirs), body: map[string]any{}, bearer: viewer}).want(http.StatusNotFound)
+	if got := e.do(req{method: "PATCH", path: "/api/connections/" + itoa(theirs), body: map[string]any{}, bearer: editorTok}).
+		want(http.StatusForbidden).code(); got != "own_scope" {
+		t.Fatalf("code %q, want own_scope", got)
+	}
+	mine := e.do(req{method: "POST", path: "/api/connections", body: map[string]any{"project": "platform", "name": "mine",
+		"kind": "generic-git", "url": e.host.URL}, bearer: editorTok}).want(http.StatusCreated).json()
+	id := int64(mine["id"].(float64))
+	if by := e.creator("connections", id); by != editor.ID {
+		t.Fatalf("mine created by %d, want %d", by, editor.ID)
+	}
+	e.do(req{method: "PATCH", path: "/api/connections/" + itoa(id), body: map[string]any{}, bearer: editorTok}).want(http.StatusOK)
+}

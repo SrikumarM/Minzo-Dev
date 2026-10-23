@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/batikair/pipelines/internal/server/auth"
+	"github.com/batikair/pipelines/internal/server/rbac"
 	"github.com/batikair/pipelines/internal/server/store"
 	"github.com/jackc/pgx/v5"
 )
@@ -32,22 +33,32 @@ type regTokenJSON struct {
 }
 
 func toRegToken(t store.RegToken) regTokenJSON {
-	out := regTokenJSON{ID: t.ID, Name: t.Name, AllowedPools: t.AllowedPools, AllowedEnvironments: t.AllowedEnvironments,
+	return regTokenJSON{ID: t.ID, Name: t.Name, AllowedPools: t.AllowedPools, AllowedEnvironments: t.AllowedEnvironments,
 		AutoCreate: t.AutoCreate, StartDisabled: t.StartDisabled, ExpiresAt: ts(t.ExpiresAt), MaxUses: t.MaxUses,
-		Uses: t.Uses, CreatedAt: ts(t.CreatedAt)}
-	if t.RevokedAt != nil {
-		s := ts(*t.RevokedAt)
-		out.RevokedAt = &s
+		Uses: t.Uses, RevokedAt: optTS(t.RevokedAt), CreatedAt: ts(t.CreatedAt)}
+}
+
+// globalListOwner returns nil when the caller holds the Global-judged perm at All, else their
+// id: at Own, a global list keeps only the caller's items (plan R18, ADR 0022 Grants).
+func globalListOwner(c *call, perm rbac.Permission) *int64 {
+	if c.p.Scope(perm, "") == rbac.All {
+		return nil
 	}
-	return out
+	return &c.p.User.ID
+}
+
+// listRegTokens returns one page of the tokens or robots of kind the caller may see under perm.
+func (s *Server) listRegTokens(c *call, kind string, perm rbac.Permission) ([]store.RegToken, int, error) {
+	limit, after, err := page(c)
+	if err != nil {
+		return nil, 0, err
+	}
+	ts, err := store.ListRegTokens(c.ctx(), s.pool, kind, globalListOwner(c, perm), after, limit)
+	return ts, limit, err
 }
 
 func (s *Server) regTokens(c *call) error {
-	limit, after, err := page(c)
-	if err != nil {
-		return err
-	}
-	ts, err := store.ListRegTokens(c.ctx(), s.pool, after, limit)
+	ts, limit, err := s.listRegTokens(c, store.KindToken, rbac.RegTokensView)
 	if err != nil {
 		return err
 	}
@@ -62,6 +73,19 @@ func (s *Server) regTokens(c *call) error {
 // createRegToken makes a registration token. API tokens may call it, so fleet rollouts can be
 // scripted (docs/runbooks/rotate-registration-token-and-agent-secret.md).
 func (s *Server) createRegToken(c *call) error {
+	t, value, err := s.newRegToken(c, store.KindToken)
+	if err != nil {
+		return err
+	}
+	out := toRegToken(t)
+	out.Token = value
+	writeJSON(c.w, http.StatusCreated, out)
+	return nil
+}
+
+// newRegToken checks the create body of a token or robot of kind, stores it and audits
+// regtoken.create or robot.create (plan R33-R36). It returns the stored row and its value.
+func (s *Server) newRegToken(c *call, kind string) (store.RegToken, string, error) {
 	var b struct {
 		Name                string
 		AllowedPools        []string
@@ -72,71 +96,103 @@ func (s *Server) createRegToken(c *call) error {
 		MaxUses             *int
 	}
 	if err := decode(c, &b); err != nil {
-		return err
+		return store.RegToken{}, "", err
 	}
 	if n := utf8.RuneCountInString(b.Name); n < 1 || n > 100 {
-		return badRequest("name must be 1 to 100 characters")
+		return store.RegToken{}, "", badRequest("name must be 1 to 100 characters")
 	}
 	if len(b.AllowedPools) == 0 {
-		return badRequest("allowedPools must name at least one pool")
+		return store.RegToken{}, "", badRequest("allowedPools must name at least one pool")
 	}
 	for _, p := range b.AllowedPools {
 		if !projectRule.MatchString(p) {
-			return badName(fmt.Sprintf("pool %q", p))
+			return store.RegToken{}, "", badName(fmt.Sprintf("pool %q", p))
 		}
 	}
 	for _, e := range b.AllowedEnvironments {
 		project, name, ok := strings.Cut(e, "/")
 		if !ok || !projectRule.MatchString(project) || !projectRule.MatchString(name) {
-			return badRequest("environment %q must be written project/environment", e)
+			return store.RegToken{}, "", badRequest("environment %q must be written project/environment", e)
 		}
 	}
 	now := time.Now()
-	if b.ExpiresAt == nil || !b.ExpiresAt.After(now) || b.ExpiresAt.After(now.AddDate(0, 0, 365)) {
-		return badRequest("expiresAt must be a time in the next 365 days")
+	switch {
+	case kind == store.KindRobot && b.AutoCreate: // plan R34: a robot never creates pools
+		return store.RegToken{}, "", badRequest("a robot cannot auto-create pools")
+	case kind == store.KindRobot && b.ExpiresAt != nil: // plan R36
+		return store.RegToken{}, "", badRequest("a robot never expires; leave expiresAt out")
+	case kind == store.KindToken && (b.ExpiresAt == nil || !b.ExpiresAt.After(now) || b.ExpiresAt.After(now.AddDate(0, 0, 365))):
+		return store.RegToken{}, "", badRequest("expiresAt must be a time in the next 365 days")
 	}
 	if b.MaxUses != nil && *b.MaxUses < 1 {
-		return badRequest("maxUses must be at least 1, or left out for no limit")
+		return store.RegToken{}, "", badRequest("maxUses must be at least 1, or left out for no limit")
+	}
+	t := store.RegToken{Kind: kind, Name: b.Name, AllowedPools: dedupe(b.AllowedPools), AllowedEnvironments: dedupe(b.AllowedEnvironments),
+		AutoCreate: b.AutoCreate, StartDisabled: b.StartDisabled, MaxUses: b.MaxUses, CreatedBy: &c.p.User.ID}
+	if b.ExpiresAt != nil {
+		t.ExpiresAt = *b.ExpiresAt
+	}
+	// Every named pool and environment must exist (ADR 0022), except the pools of a token that
+	// may create them (plan Outstanding Questions default).
+	pools := t.AllowedPools
+	if t.AutoCreate {
+		pools = nil
 	}
 	value, hash := auth.NewRegToken()
-	t := store.RegToken{Name: b.Name, AllowedPools: dedupe(b.AllowedPools), AllowedEnvironments: dedupe(b.AllowedEnvironments),
-		AutoCreate: b.AutoCreate, StartDisabled: b.StartDisabled, ExpiresAt: *b.ExpiresAt, MaxUses: b.MaxUses, CreatedBy: &c.p.User.ID}
 	err := s.tx(c, func(tx pgx.Tx) (err error) {
 		if err := c.hold(tx); err != nil {
 			return err
 		}
+		missing, err := store.MissingTarget(c.ctx(), tx, pools, t.AllowedEnvironments)
+		if err != nil {
+			return err
+		}
+		if missing != "" {
+			return badRequest("%s does not exist", missing)
+		}
 		if t, err = store.CreateRegToken(c.ctx(), tx, t, hash); err != nil {
 			return err
 		}
-		return c.audit(tx, "regtoken.create", "regtoken", itoa(t.ID), map[string]any{"name": t.Name,
-			"allowedPools": t.AllowedPools, "allowedEnvironments": t.AllowedEnvironments, "autoCreate": t.AutoCreate,
-			"startDisabled": t.StartDisabled, "expiresAt": ts(t.ExpiresAt), "maxUses": t.MaxUses})
+		data := map[string]any{"name": t.Name, "allowedPools": t.AllowedPools, "allowedEnvironments": t.AllowedEnvironments,
+			"startDisabled": t.StartDisabled, "maxUses": t.MaxUses}
+		if kind == store.KindRobot {
+			return c.audit(tx, "robot.create", "robot", itoa(t.ID), data)
+		}
+		data["autoCreate"], data["expiresAt"] = t.AutoCreate, ts(t.ExpiresAt)
+		return c.audit(tx, "regtoken.create", "regtoken", itoa(t.ID), data)
 	})
-	if err != nil {
-		return err
-	}
-	out := toRegToken(t)
-	out.Token = value
-	writeJSON(c.w, http.StatusCreated, out)
-	return nil
+	return t, value, err
 }
 
 // revokeRegToken refuses the token from now on. Revoking it again succeeds and keeps the first
 // revocation time.
 func (s *Server) revokeRegToken(c *call) error {
+	return s.revokeKind(c, store.KindToken, rbac.RegTokensRevoke, "registration token", "regtoken")
+}
+
+// revokeKind revokes the token or robot of kind in the path, audited as <target>.revoke with its
+// name. An item outside the caller's view scope of perm's area is not found (plan R20).
+func (s *Server) revokeKind(c *call, kind string, perm rbac.Permission, what, target string) error {
 	id, err := pathID(c, "id")
 	if err != nil {
-		return err
+		return notFound(what)
 	}
 	err = s.tx(c, func(tx pgx.Tx) error {
+		t, err := store.RegTokenByID(c.ctx(), tx, id, kind)
+		if errors.Is(err, store.ErrNotFound) {
+			return notFound(what)
+		}
+		if err != nil {
+			return err
+		}
+		if err := access(c, perm, "", store.Owns(t.CreatedBy, c.p.User.ID), what); err != nil {
+			return err
+		}
 		if err := store.RevokeRegToken(c.ctx(), tx, id); err != nil {
 			return err
 		}
-		return c.audit(tx, "regtoken.revoke", "regtoken", itoa(id), nil)
+		return c.audit(tx, target+".revoke", target, itoa(id), map[string]any{"name": t.Name})
 	})
-	if errors.Is(err, store.ErrNotFound) {
-		return notFound("registration token")
-	}
 	if err != nil {
 		return err
 	}

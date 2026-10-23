@@ -31,7 +31,7 @@ export function useRoute() {
   return { ...match(url.pathname), path: url.pathname, query: url.searchParams };
 }
 
-// SessionContext carries {me, roles, projects, can(perm, project?)}; see app.jsx.
+// SessionContext carries {me, roles, projects, catalogue, can(perm, project?)}; see app.jsx.
 export const SessionContext = createContext(null);
 export const useSession = () => useContext(SessionContext);
 

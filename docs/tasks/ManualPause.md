@@ -8,7 +8,7 @@
 
 Pauses a server job so that someone can do a manual step, then resume or reject the run. It
 differs from `ManualApproval@1` in that it has no approver list: anyone with the
-`releases.approve` permission may respond.
+`approvals.decide` permission may respond.
 
 ## Platforms & demands
 
@@ -16,7 +16,7 @@ differs from `ManualApproval@1` in that it has no approver list: anyone with the
 |---|---|
 | Platforms | Runs in the server. No agent is used. |
 | Pool | `pool: server` only. |
-| Who may respond | Users who hold the `releases.approve` permission. |
+| Who may respond | Users who hold the `approvals.decide` permission. |
 
 ## Inputs
 
@@ -36,7 +36,7 @@ None.
 
 1. The scheduler runs the task inline in the server when it reaches the `pool: server` job.
 2. The job waits. The users in `emailRecipients` see the request in the platform's inbox.
-3. A user who holds `releases.approve` responds:
+3. A user who holds `approvals.decide` responds:
    - Resume: the task succeeds and the job goes on.
    - Reject: the task fails, and the job fails.
 4. The step's or the job's `timeoutInMinutes` limits the wait. The longest wait: TBD (30 days,

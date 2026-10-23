@@ -14,6 +14,7 @@ This page lists every setting of `ci-server` and `ci-agent`: server environment 
 | `ci-server serve` | Run the server (API, webhooks, agent API, git proxy, agent downloads, UI; the git poller and the trigger queue workers on every replica; watchdog, cron runner and scheduler when leader). Applies pending migrations first, then listens. Stops gracefully on `SIGINT` or `SIGTERM`: held job polls end at once with `204`, and other requests get up to 10 s to finish. |
 | `ci-server migrate` | Apply the embedded SQL migrations from `migrations/` and exit. Each file runs once, in its own transaction, under a database lock, so replicas starting together apply it once. A failed file leaves the database at the last applied migration; the command exits 1 naming the file. A database with a migration this binary does not have is refused. |
 | `ci-server bootstrap-admin --username admin [--force]` | Create the first global Admin, or re-enable that user as one, and print a one-time password on stdout. Refused while an enabled global Admin exists, unless `--force` is given to recover access. See [rbac.md](rbac.md#bootstrap-admin). |
+| `ci-server audit verify [--anchor <seq>:<hash>]` | Walk the audit hash chain and print `verified` with the row count and head, or `broken` with the first break, then the unsealed rows. With `--anchor`, also fail when the chain no longer holds that row with that hash. Stores the result for the Audit log screen. Exits 0 when verified, 1 when broken and 2 on any error. Applies pending migrations first, like `migrate`. See [security.md](security.md#audit-log-integrity). |
 | `ci-server version` | Print the version. |
 | `ci-server task import <dir\|zip>` | Validate a plugin `task.yaml`, store the bundle in object storage, register the task. See [plugin-sdk.md](plugin-sdk.md). |
 
@@ -36,6 +37,33 @@ and What's deployed where read them.
    `ALTER TABLE run_jobs DROP COLUMN environment;` and
    `DELETE FROM schema_migrations WHERE version = 10;`. An older server refuses a database that
    still holds row 10.
+
+### Upgrading to M14b (migration 0011)
+
+Migration `0011_access.sql` replaces the fixed permissions with role grants over the permission
+catalogue, adds the `user` and `own` roles, robots, item creators, pipeline folders, run commit
+subjects and the audit hash chain ([ADR 0022](adr/0022-roles-own-scope-robots-audit-chain-and-guide.md)).
+Every role keeps the access it had ([rbac.md](rbac.md#migration-from-m14)).
+
+1. Back up the database first. The migration drops the tables `role_permissions` and
+   `permissions`, and makes `audit_log` refuse every UPDATE, DELETE and TRUNCATE, so there is no
+   rollback script: rolling back means restoring the backup and running the older server.
+2. Stop every old replica before you start a new one. An old replica judges requests with the
+   permissions it loaded at start, so it ignores role changes and Own scopes, and it does not
+   know robots.
+3. Expect a pause. The migration runs in one transaction, and its backfills scan `audit_log`
+   to find each existing pipeline's, environment's, connection's and variable group's creator
+   and each agent's registration token, so they lock `audit_log`, `agents`, `runs` and the
+   item tables until it commits. The pause grows with the size of `audit_log`. Each statement
+   waits at most 10 s for a lock (`lock_timeout`); when it times out, the migration fails, the
+   server exits, and the next start tries again.
+4. After the start, the sealer on the leader chains every earlier audit row in id order,
+   1,000 rows per transaction, without stopping between batches. Until it is done the Audit
+   log screen and `ci-server audit verify` report unsealed rows. When none is left, run
+   `ci-server audit verify`, expect `verified` with every row, and keep the first `audit head`
+   line from the server log as your anchor ([security.md](security.md#audit-log-integrity)).
+5. Agents need no change: robots use the registration path and the `rt_` prefix of
+   registration tokens.
 
 ### Environment variables
 

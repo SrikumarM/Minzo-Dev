@@ -21,7 +21,7 @@ func TestEnvironments(t *testing.T) {
 	if _, err := store.CreateEnvironment(ctx, pool, "platform", "production"); !errors.Is(err, store.ErrConflict) {
 		t.Fatalf("duplicate: err = %v", err)
 	}
-	only, err := store.ListEnvironments(ctx, pool, []string{"payments"}, 0, 10)
+	only, err := store.ListEnvironments(ctx, pool, store.Visibility{Global: "none", Projects: map[string]string{"payments": "all"}}, "", 0, 10)
 	if err != nil || len(only) != 1 || only[0].Project != "payments" {
 		t.Fatalf("payments only: %+v, %v", only, err)
 	}
