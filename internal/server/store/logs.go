@@ -4,21 +4,24 @@ package store
 
 import (
 	"context"
+	"errors"
 	"math"
 	"time"
 
 	"github.com/batikair/pipelines/internal/protocol"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // AddLogLines stores lines of step as line numbers from, from+1 and so on, each text without NUL
 // and cut to protocol.MaxLineBytes, in one statement behind the job gate. A line number the
 // dispatch already has is not stored again, and only stored lines count toward the
 // protocol.MaxDispatchLines cap. ErrNotFound: the gate refused k. A *Refusal with ErrInvalid: the
-// job has no step step; with ErrTooLarge: the batch would take the dispatch past the cap, and
+// job has no step step (0 and steps+1 are the init and finalize steps, ADR 0026); with ErrTooLarge: the batch would take the dispatch past the cap, and
 // nothing is stored.
 func AddLogLines(ctx context.Context, db DB, k JobKey, step, from int, lines []protocol.LogLine) error {
-	if step > math.MaxInt32 || from < 1 || from > math.MaxInt32-len(lines) {
+	if step < 0 || step > math.MaxInt32 || from < 1 || from > math.MaxInt32-len(lines) {
 		return refuse(ErrInvalid, "stepSeq %d and fromLine %d are out of range", step, from)
 	}
 	ts := make([]time.Time, len(lines))
@@ -33,7 +36,7 @@ func AddLogLines(ctx context.Context, db DB, k JobKey, step, from int, lines []p
 			FROM unnest($6::timestamptz[], $7::text[]) WITH ORDINALITY AS l (ts, text, n)),
 		fresh AS (SELECT count(*) AS n FROM lines WHERE NOT EXISTS (SELECT 1 FROM log_lines g
 			WHERE g.dispatch_id = $1 AND g.step_seq = lines.step_seq AND g.line_no = lines.line_no)),
-		ok AS (SELECT auth.id FROM auth, fresh WHERE $4 BETWEEN 1 AND auth.steps AND auth.log_line_count + fresh.n <= $8),
+		ok AS (SELECT auth.id FROM auth, fresh WHERE $4 BETWEEN 0 AND auth.steps + 1 AND auth.log_line_count + fresh.n <= $8),
 		ins AS (INSERT INTO log_lines (dispatch_id, step_seq, line_no, ts, text) SELECT ok.id, lines.* FROM ok, lines
 			ON CONFLICT DO NOTHING RETURNING 1),
 		counted AS (UPDATE dispatches d SET log_line_count = d.log_line_count + (SELECT count(*) FROM ins)
@@ -45,8 +48,8 @@ func AddLogLines(ctx context.Context, db DB, k JobKey, step, from int, lines []p
 		return badValue(err)
 	case !found:
 		return ErrNotFound
-	case step < 1 || step > steps:
-		return refuse(ErrInvalid, "stepSeq %d is not a step of this job, which has %d", step, steps)
+	case step > steps+1:
+		return refuse(ErrInvalid, "stepSeq %d is not a step of this job, which has %d and the finalize step", step, steps)
 	case !ok:
 		return refuse(ErrTooLarge, "the dispatch would pass its cap of %d log lines", protocol.MaxDispatchLines)
 	}
@@ -61,11 +64,11 @@ func RunOfDispatch(ctx context.Context, db DB, id int64) (Run, error) {
 }
 
 // DispatchStream returns, in one query, whether dispatch is finished, its result, and its step
-// records in seq order with seq, name, status and result. A running record of a finished dispatch
+// records in seq order with seq, name, kind, status and result. A running record of a finished dispatch
 // reads as completed with no result, as in StepsOfRun. ErrNotFound: no such dispatch.
 func DispatchStream(ctx context.Context, db DB, dispatch int64) (final bool, result string, steps []protocol.TimelineRecord, err error) {
 	err = db.QueryRow(ctx, `SELECT d.status = 'finished', coalesce(d.result, ''),
-			coalesce((SELECT json_agg(json_build_object('seq', t.seq, 'name', t.name,
+			coalesce((SELECT json_agg(json_build_object('seq', t.seq, 'name', t.name, 'kind', t.kind,
 				'status', CASE WHEN d.status = 'finished' THEN 'completed' ELSE t.status END, 'result', coalesce(t.result, ''))
 				ORDER BY t.seq) FROM timeline t WHERE t.dispatch_id = d.id), '[]')
 		FROM dispatches d WHERE d.id = $1`, dispatch).Scan(&final, &result, &steps)
@@ -92,11 +95,57 @@ func LogPage(ctx context.Context, db DB, dispatch int64, afterStep, afterLine, l
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[StoredLine])
 }
 
+// LogStepPage is LogPage for the lines of one step: up to limit lines of step after line afterLine.
+func LogStepPage(ctx context.Context, db DB, dispatch int64, step, afterLine, limit int) ([]StoredLine, error) {
+	rows, err := db.Query(ctx, `SELECT step_seq, line_no, ts, text FROM log_lines
+		WHERE dispatch_id = $1 AND step_seq = $2 AND line_no > $3 ORDER BY line_no LIMIT $4`, dispatch, step, afterLine, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[StoredLine])
+}
+
+// ErrSearchTimeout: a log search did not finish within its 2 s statement timeout.
+var ErrSearchTimeout = errors.New("log search timed out")
+
+// SearchLimit is how many hits SearchLog returns.
+const SearchLimit = 200
+
+// SearchLog returns the line numbers of the first SearchLimit lines of step of dispatch whose text
+// holds q, ignoring case, in line order, and whether more lines match. The scan runs over the
+// step's primary-key range under a 2 s statement timeout.
+// shortcut: a substring scan of one step, no index, add a trigram index or a search column when
+// steps near the 1,000,000 line cap are searched often (TD-121).
+func SearchLog(ctx context.Context, pool *pgxpool.Pool, dispatch int64, step int, q string) (lines []int, more bool, err error) {
+	err = InTx(ctx, pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SET LOCAL statement_timeout = '2s'"); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT line_no FROM log_lines WHERE dispatch_id = $1 AND step_seq = $2
+			AND strpos(lower(text), lower($3)) > 0 ORDER BY line_no LIMIT $4`, dispatch, step, q, SearchLimit+1)
+		if err != nil {
+			return err
+		}
+		lines, err = pgx.CollectRows(rows, pgx.RowTo[int])
+		return err
+	})
+	var pe *pgconn.PgError
+	if errors.As(err, &pe) && pe.Code == "57014" {
+		return nil, false, ErrSearchTimeout
+	}
+	if len(lines) > SearchLimit {
+		lines, more = lines[:SearchLimit], true
+	}
+	return lines, more, badValue(err)
+}
+
 // PurgeCandidates returns up to limit ids above after of the dispatches that finished more than
-// days ago and whose logs are not purged yet, in id order.
+// days ago and whose logs are not purged yet, in id order. A dispatch of a run that holds a pin
+// (ADR 0026) keeps its logs.
 func PurgeCandidates(ctx context.Context, db DB, days int, after int64, limit int) ([]int64, error) {
 	rows, err := db.Query(ctx, `SELECT id FROM dispatches WHERE finished_at IS NOT NULL AND logs_purged_at IS NULL
-		AND finished_at < now() - make_interval(days => $1) AND id > $2 ORDER BY id LIMIT $3`, days, after, limit)
+		AND finished_at < now() - make_interval(days => $1) AND id > $2
+		AND NOT EXISTS (SELECT 1 FROM run_leases l WHERE l.run_id = dispatches.run_id) ORDER BY id LIMIT $3`, days, after, limit)
 	if err != nil {
 		return nil, err
 	}

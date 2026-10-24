@@ -18,6 +18,7 @@ Field names in the response examples follow the data model. The examples show th
 - [API tokens](#api-tokens)
 - [Projects](#projects)
 - [Pipelines](#pipelines)
+- [New pipeline wizard](#new-pipeline-wizard)
 - [Runs](#runs)
 - [Logs](#logs)
 - [Approvals](#approvals)
@@ -73,17 +74,22 @@ Every error has the same body:
 | 403 | `approver_role` | A caller without a global Admin assignment creates a user with, or assigns, a role that an approval check's `approverRoles` names, or resets the password of or disables a user who holds one, without holding that role in the same project or globally ([/api/users](#apiusers)) |
 | 403 | `password_change_required` | The user must replace their one-time password first. Only `GET /api/me`, `POST /api/me/password` and logout work until then |
 | 404 | `not_found` | Unknown id, or an object the caller may not see |
+| 404 | `commit_unavailable` | The server no longer holds the commit of a run ([GET /api/runs/{id}/change](#get-apirunsidchange)) |
 | 409 | `conflict` | Self-approval, second decision by the same user, approval no longer pending, duplicate name, duplicate `statusName`, duplicate artifact, redeploy precondition not met, a run change its state does not allow ([Runs](#runs)), a revoked robot that is rotated |
 | 409 | `folder_not_empty` | A folder delete while a pipeline or a child folder record is below the path |
 | 409 | `locked` | A change to the built-in `admin` role, which holds every permission |
 | 409 | `in_use` | A role that a user holds or an environment approval check names is deleted. The message names each use |
 | 409 | `last_admin` | The change would leave no enabled user with a global Admin assignment |
+| 409 | `run_not_finished`, `stage_not_rerunnable`, `no_failed_jobs`, `fork_not_authorized`, `rerun_in_progress`, `plan_unavailable` | A rerun that breaks a rule ([POST /api/runs/{id}/stages/{name}/rerun](#post-apirunsidstagesnamererun)) |
+| 409 | `too_many_pins` | A run is retained while its pipeline holds 100 pins ([POST /api/runs/{id}/leases](#post-apirunsidleases)) |
+| 409 | `too_many_favourites` | A pipeline is starred while the caller stars 200 ([favourite](#put-and-delete-apiprojectsppipelinesidfavourite)) |
 | 409 | `busy` | An audit chain verify is already running in this server process ([POST /api/audit/verify](#post-apiauditverify)) |
 | 413 | `too_large` | A webhook delivery over 25 MiB ([Webhooks](#webhooks)), a secure file over 1 MiB ([/api/secure-files](#apisecure-files)) |
 | 422 | `unprocessable` | The request is valid JSON but cannot be processed: pipeline compile errors, a parameter value not allowed, a branch that cannot be queued, a pipeline's connection that is not a git kind, a repository that cannot be read, invalid check config, a secure file name that is not a valid file name or is all digits |
-| 429 | `rate_limited` | Login or password-change rate limit ([../rbac.md](../rbac.md#login-rate-limit)) |
+| 429 | `rate_limited` | Login or password-change rate limit ([../rbac.md](../rbac.md#login-rate-limit)), or the repository list limit of the New pipeline wizard ([GET /api/connections/{id}/repositories](#get-apiconnectionsidrepositories)) |
 | 500 | `internal` | An unexpected failure. The body carries no detail; the server log has it |
 | 502 | `bad_gateway` | The fetch from the git host failed while a run was being queued |
+| 502 | `host_unreachable` | The git host did not answer a repository list or a pipeline check of the New pipeline wizard ([New pipeline wizard](#new-pipeline-wizard)) |
 | 503 | `unavailable` | The webhook endpoint could not record a delivery. It answers `503` instead of `500`, because one host suspends a subscription after other error codes. Also a log stream over the replica's cap ([Logs](#logs)) |
 
 A `422` from a compile carries a `diagnostics` array. Each entry has `severity` (`error` or
@@ -264,11 +270,13 @@ Permission: `pipelines.view`. Paginated, in id order. At Own, only the pipelines
                  "createdAt": "2026-10-20T08:30:00Z", "cancelRequested": false,
                  "sourceMessage": "Fix login redirect",
                  "startedAt": "2026-10-20T08:30:02Z", "finishedAt": "2026-10-20T08:36:40Z"},
-     "folder": "web/iis"}
+     "folder": "web/iis", "favourite": true}
   ],
   "nextCursor": null
 }
 ```
+
+`favourite` (since M14e) is `true` when the caller starred the pipeline ([below](#put-and-delete-apiprojectsppipelinesidfavourite)). `?favourite=true` lists only the pipelines the caller starred, in id order, and pages like the plain list. Any other value of `favourite` returns the plain list.
 
 `folder` is the pipeline's folder path, names separated by `/`, or `""` for the root (since M14b). The web UI builds the folder tree from the pipelines' folders and the folder records ([GET /api/projects/{p}/folders](#get-apiprojectspfolders)); a folder exists while a record or a pipeline uses it. Create and move store each segment in the spelling the project already uses for that path without case: the folder records first, then the pipelines' folders ([ADR 0025](../adr/0025-case-insensitive-names-folder-records-token-renewal-overlay-layer-and-demo-seed.md)).
 
@@ -358,6 +366,12 @@ Permission: `pipelines.move`. Moves the pipeline to another folder; `folder` is 
 `folder` follows the create rule; `""` or an absent `folder` moves the pipeline to the root. Response `200 OK` with the pipeline, as in the list without `lastRun`. Audited as `pipeline.update`, with the project, the name, and the `old` and `new` folder paths.
 
 Errors: `400 bad_request` (a folder that breaks the rule), `403 forbidden` (no `pipelines.move`), `403 own_scope` (`pipelines.move` at Own on a pipeline the caller did not create), `404 not_found` (no such pipeline in project `{p}`, or one the caller cannot see).
+
+### PUT and DELETE /api/projects/{p}/pipelines/{id}/favourite
+
+Permission: `pipelines.view` in `{p}` (since M14e). `PUT /api/projects/{p}/pipelines/{id}/favourite` stars the pipeline for the caller, and `DELETE /api/projects/{p}/pipelines/{id}/favourite` removes the star. Request body: none. Both answer `204 No Content` and both are idempotent: starring twice, or removing a star that is not there, changes nothing.
+
+A star is a personal preference, not a shared object: it has no Own rule and writes no audit row. The only rule is that the caller sees the pipeline; one they cannot see is `404 not_found`, as elsewhere. A user stars at most 200 pipelines; a `PUT` beyond that is `409 too_many_favourites`, and a pipeline already starred is still `204`. The star belongs to the user and the pipeline, so it follows the pipeline into any folder.
 
 ### GET /api/projects/{p}/folders
 
@@ -508,6 +522,130 @@ A declared default is not checked against its type here; queueing still checks i
 
 Errors: `403 forbidden` (no `runs.queue` in `{p}`), `404 not_found` (no such pipeline in project `{p}`), `422 unprocessable`, `502 bad_gateway` (the fetch from the git host failed). A tag, a SHA or a pull request ref as `branch` gets the queue route's `422` with no `diagnostics`. A branch the repository does not have, a missing or unreadable pipeline file, or a bad declaration gets `422` with the message `pipeline parameters could not be read` and the same `diagnostics` that queueing would return.
 
+## New pipeline wizard
+
+The New pipeline page ([../web-ui.md](../web-ui.md#21-the-new-pipeline-wizard)) uses five routes, all since M14e ([ADR 0026](../adr/0026-stage-attempts-retention-leases-structured-job-logs-and-new-pipeline-wizard.md)). They read the git host and the server's own files. None of them stores anything, writes an audit row or writes to a repository: the user commits the pipeline file, and the wizard checks the file the host holds. Creating the pipeline is the existing [`POST /api/projects/{p}/pipelines`](#post-apiprojectsppipelines).
+
+### GET /api/connection-kinds
+
+Permission: a signed-in caller. The connection kinds with the text the UI shows, so the UI holds no host names. Git kinds come first, in menu order.
+
+```json
+{
+  "items": [
+    {"kind": "github", "label": "…", "description": "…", "git": true, "listsRepositories": true},
+    {"kind": "generic-git", "label": "Generic git", "description": "Any git server reachable over https, with a token, a user name and password, or nothing.",
+     "git": true, "listsRepositories": false},
+    {"kind": "registry", "label": "Container registry", "description": "…", "git": false, "listsRepositories": false}
+  ],
+  "nextCursor": null
+}
+```
+
+The list holds `github`, `gitlab`, `ms-git-repos`, `generic-git`, `registry` and `generic`, in that order. `git` is `true` for the four git kinds. `listsRepositories` is `true` for `github`, `gitlab` and `ms-git-repos`, the kinds with a repository list API ([GET /api/connections/{id}/repositories](#get-apiconnectionsidrepositories)). `nextCursor` is always `null`.
+
+### GET /api/starters
+
+Permission: a signed-in caller. The starter pipelines of the wizard, in their fixed order. The files are embedded in the server and written for this product's own tasks.
+
+```json
+{
+  "items": [
+    {"id": "go", "title": "Go", "description": "Build and test a Go module, and publish the binary.", "icon": "code", "order": 1}
+  ]
+}
+```
+
+The ids in order are `go`, `node`, `python`, `container-image`, `multi-stage`, `starter` and `existing`. `icon` is one of `code`, `package`, `braces`, `container`, `layers`, `terminal` and `file`: the name of a generic glyph, never an image. `existing` is not a file: it stands for a pipeline file that is already in the repository.
+
+### GET /api/starters/{id}
+
+Permission: a signed-in caller. One starter with its YAML.
+
+```json
+{"id": "starter", "title": "Starter pipeline", "description": "A minimal pipeline: a checkout and two script steps.",
+ "icon": "terminal", "order": 6, "content": "stages:\n  - stage: Build\n    …"}
+```
+
+`content` is `""` for `existing`. An unknown id is `404 not_found`. The starters name the pool `linux`, which the user renames to a pool of their own before they commit the file. A test compiles every starter, so none can rot.
+
+### GET /api/connections/{id}/repositories
+
+Permission: `pipelines.create` in the connection's project, and the connection must be visible under `connections.view` (at Own, one the caller created); a connection the caller cannot see is `404 not_found`. Lists the repositories the connection's token can see, one page at a time, so the wizard can offer a picker.
+
+| Query | Rule |
+|---|---|
+| `limit` | Page size. Default 25, at most 50. Not a whole number from 1: `400 bad_request` |
+| `cursor` | The `nextCursor` of an earlier page. Anything else: `400 bad_request` |
+| `q` | Optional filter, at most 200 characters. A repository is kept when its path or description holds the text in any letter case |
+
+```json
+{
+  "items": [
+    {"path": "platform/orders-api", "defaultBranch": "main", "description": "Orders service"}
+  ],
+  "nextCursor": "2",
+  "listable": true
+}
+```
+
+`defaultBranch` is `""` for an empty repository. Repositories whose path is not a valid repository path are left out. Each kind is read through its host's own list call ([../git-hosts.md](../git-hosts.md#11-listing-repositories)). Without `q`, a page holds at most `limit` items. With `q`, the server reads up to 5 host pages of 100 from the cursor and stops once `limit` repositories match, so a page may hold more than `limit` items and `nextCursor` may be set after a short page: keep offering more while it is not `null`. A filter scans at most 500 repositories per call, so a token that sees thousands may not list them all; the typed path in the wizard still works ([TD-131](../tech-debt.md#register)).
+
+`generic-git` has no list API: it answers `200` with `{"items": [], "nextCursor": null, "listable": false}`.
+
+| Case | Response |
+|---|---|
+| The connection is `registry` or `generic` | `422 unprocessable` |
+| A bad `limit`, `cursor` or `q` | `400 bad_request` |
+| The caller, or the host, rate limits the call | `429 rate_limited`. A user may make 30 list calls a minute; a host answer of `429`, or of `403` that says its limit is used up, is passed on with the time to try again |
+| The host does not answer, or refuses the token | `502 host_unreachable` |
+
+### POST /api/projects/{p}/pipeline-checks
+
+Permission: `pipelines.create` in `{p}`. Checks what the wizard is about to register. It writes nothing. The body takes one of three shapes; any other mix is `400 bad_request`.
+
+**Text.** `{"yaml": "…"}` compiles the text as a pipeline file and answers `{"ok": true, "diagnostics": []}`. `ok` is `true` when it compiles. The compile has no repository, so a repository resource or a template from another repository shows a diagnostic. Pools, environments and connections are looked up in `{p}` as a run would.
+
+**Repository.** `{"connection": "app-repos", "repo": "platform/orders-api"}` runs `git ls-remote` against the repository, without a clone:
+
+```json
+{"defaultBranch": "main", "branches": ["main", "release/1.0"]}
+```
+
+`branches` holds up to 50 short names, the default branch always among them. The default branch is the one the host's HEAD names; when it names none, `main`, then `master`, then the first branch. An empty repository answers `""` and `[]`.
+
+**File.** `{"connection": "app-repos", "repo": "platform/orders-api", "branch": "main", "yamlPath": "pipeline.yml"}` fetches the branch into a throwaway mirror, reads the file at its head, and compiles it:
+
+```json
+{
+  "ok": true,
+  "sha": "9f1c2e7…",
+  "content": "stages:\n  - stage: Build\n    …",
+  "diagnostics": [],
+  "candidates": ["pipeline.yml", ".ci/pipeline.yml"]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `ok` | `true` when the file compiles at the branch head. A missing file is `ok: false` with a diagnostic that says it was not found |
+| `sha` | The commit the check read |
+| `content` | The file's text. Left out when the file is missing. Cut at 256 KiB, with `truncated: true` |
+| `diagnostics` | `severity`, `file`, `line`, `col` and `message`, as in [Errors](#errors) |
+| `candidates` | The usual pipeline paths that exist at that commit, from `pipeline.yml`, `pipeline.yaml`, `.ci/pipeline.yml`, `.ci/pipeline.yaml`, `ci/pipeline.yml`, `ci/pipeline.yaml`, `.pipelines/pipeline.yml` and `build/pipeline.yml`. The wizard offers them as suggestions for the path |
+
+`branch` and `yamlPath` go together. `branch` is a branch name, with or without `refs/heads/`. `yamlPath` is a clean path inside the repository, at most 255 characters, naming a `.yml` or `.yaml` file. The check fetches only the newest commit of the branch. The check reads only the repository itself: repository resources and templates from other repositories are not read, so a pipeline that needs them shows a diagnostic ([TD-132](../tech-debt.md#register)).
+
+Errors:
+
+| Status | When |
+|---|---|
+| `400 bad_request` | A mix of the shapes, a missing `connection` or `repo`, a `branch` without `yamlPath` or the other way round, a `repo` that is not a valid path, a `branch` that is not a branch name, a `yamlPath` that is not a clean path or does not end in `.yml` or `.yaml` |
+| `429 rate_limited` | A user makes at most 60 checks a minute that reach the git host (a `yaml` text check and a request refused with `400` do not count), and one replica runs at most 4 at once |
+| `404 not_found` | The project has no such connection, or the caller cannot see it under `connections.view` |
+| `422 unprocessable` | The connection is not a git kind, the repository cannot be read, or it has no such branch |
+| `502 host_unreachable` | The fetch from the host failed |
+
 ## Runs
 
 ### Status values
@@ -523,7 +661,9 @@ The scheduler (M7) moves every run, stage, job instance and dispatch through fix
 
 Results are `Succeeded`, `SucceededWithIssues`, `Failed`, `Canceled` and `Skipped`. A stage takes the worst result of its jobs, and a run the worst result of its stages, from worst: `Canceled`, `Failed`, `SucceededWithIssues`, `Succeeded`. `Skipped` lowers nothing, and a run whose stages were all skipped is `Succeeded`. A run asked to cancel ends `Canceled`, unless an internal scheduler error fails it first. A run never ends `Skipped`.
 
-The run object in every run answer (queue, list, `GET`, cancel, authorize, stage start, redeploy) carries `project`, the name of the run's project (since M14); `waitingReason`, left out when empty; `cancelRequested`, `true` once a user or an auto-cancel asked the run to cancel; and `sourceMessage` (since M14b), the first line of the commit message that the run's `name` carries, or `""` when the name carries none. Runs created before M14b take it from their display name.
+**Attempts (since M14e).** A [rerun](#post-apirunsidstagesnamererun) gives one stage a new attempt inside the same run and reopens the run: its `status` goes back to `running`, its `result` and `finishedAt` to `null`, and its `attempt` rises by one. A stage and each of its job instances carry their own `attempt`, from 1. Only the current attempt of a stage counts toward the stage and run results and appears in the lists; the timeline shows the earlier ones with `?attempts=all`. A job instance a rerun kept (`carried`) shows the dispatches of the instance it was carried from.
+
+The run object in every run answer (queue, list, `GET`, cancel, authorize, stage start, redeploy) carries `project`, the name of the run's project (since M14); `waitingReason`, left out when empty; `cancelRequested`, `true` once a user or an auto-cancel asked the run to cancel; and `sourceMessage` (since M14b), the first line of the commit message that the run's `name` carries, or `""` when the name carries none. Runs created before M14b take it from their display name. Since M14e it also carries `requestedFor`, the same text as `requestedBy` under the name the Runs filter uses (the host user of a CI run, else the user who queued it), and `attempt`, 1 until a rerun reopens the run.
 
 A run is the caller's own when they requested it or created its pipeline. At `runs.view` Own, other runs do not exist for the caller (`404 not_found`); an action held only at Own on a visible run that is not theirs is `403 own_scope`.
 
@@ -535,6 +675,14 @@ Permission: `runs.view` in project `?project=`. The project's runs that the call
 |---|---|
 | `project` | Required. Without it: `400 bad_request` |
 | `pipelineId` | Optional. Only that pipeline's runs. Not a whole number from 1: `400 bad_request` |
+| `q` | Optional (since M14e). A substring of the pipeline name, the run name or the build number, in any letter case. A leading `#` is ignored. A whole number also matches the run's `number` in its pipeline, so `42` finds run #42 |
+| `state` | Optional. `queued`, `running`, `waiting`, `succeeded`, `failed` or `canceled`; another value is `400 bad_request`. `queued` and `running` leave out a run that waits for a person; `waiting` is an unfinished run with a `waitingReason`; `succeeded` takes `Succeeded` and `SucceededWithIssues` |
+| `repository` | Optional. The repository path of the run's pipeline, compared in any letter case |
+| `requestedFor` | Optional. A substring, in any letter case, of the run's `requestedFor` text or of the requesting user's user name or display name |
+| `branch` | Optional. The run's branch by its short name, so `main` matches `refs/heads/main` |
+| `pinned` | Optional. `true` keeps only runs that hold a pin ([retention leases](#get-apirunsidleases)). Any other value is ignored |
+
+A filter text over 200 bytes is `400 bad_request`. The filters combine with AND. There is no filter by tag, because runs have no tags ([TD-126](../tech-debt.md#register)).
 
 ```json
 {
@@ -542,9 +690,10 @@ Permission: `runs.view` in project `?project=`. The project's runs that the call
     {"id": 1234, "project": "platform", "pipelineId": 12, "number": 3, "buildNumber": "20261020.3",
      "name": "20261020.3 Fix login redirect", "status": "running", "result": null, "reason": "Manual",
      "sourceBranch": "refs/heads/main", "sourceSha": "9f1c2e7…", "isRedeploy": false, "redeployOfRunId": null,
-     "requestedBy": "Dev Tan", "createdAt": "2026-10-20T08:30:00Z", "waitingReason": "approval",
+     "requestedBy": "Dev Tan", "requestedFor": "Dev Tan", "attempt": 1,
+     "createdAt": "2026-10-20T08:30:00Z", "waitingReason": "approval",
      "cancelRequested": false, "sourceMessage": "Fix login redirect",
-     "startedAt": "2026-10-20T08:30:02Z", "finishedAt": null,
+     "startedAt": "2026-10-20T08:30:02Z", "finishedAt": null, "pinned": false,
      "stages": [
        {"name": "Build", "status": "completed", "result": "Succeeded"},
        {"name": "Deploy_production", "status": "waiting", "result": null}
@@ -554,7 +703,21 @@ Permission: `runs.view` in project `?project=`. The project's runs that the call
 }
 ```
 
-Each item is the run object plus `startedAt` and `finishedAt`, as in [`GET /api/runs/{id}`](#get-apirunsid), and `stages` (since M14b): the stage strip, each stage's `name`, `status` (`pending`, `waiting`, `running` or `completed`) and `result`, in plan order. A queued run has no stages yet, so `stages` is `[]`. There are no filters by branch, result, reason or requester ([TD-76](../tech-debt.md#register)). A caller with no role anywhere gets `403 forbidden`; a caller who cannot read the project gets `404 not_found`. Without `pipelineId` the query is slower on a server with many projects ([TD-89](../tech-debt.md#register)).
+Each item is the run object plus `startedAt` and `finishedAt`, as in [`GET /api/runs/{id}`](#get-apirunsid), and `stages` (since M14b): the stage strip, each stage's `name`, `status` (`pending`, `waiting`, `running` or `completed`) and `result`, in plan order. A queued run has no stages yet, so `stages` is `[]`. Since M14e each item also has `pinned`, `true` when the run holds a pin, and the run object's `requestedFor` and `attempt`; `stages` shows the current attempt of each stage. A text filter (`q`) looks only at the newest 5,000 runs that the other filters leave, from the cursor, and then keeps the matches: a match older than that is not found, a page may be shorter than `limit`, and `nextCursor` is set only when the page is full ([TD-127](../tech-debt.md#register)). A caller with no role anywhere gets `403 forbidden`; a caller who cannot read the project gets `404 not_found`. Without `pipelineId` the query is slower on a server with many projects ([TD-89](../tech-debt.md#register)).
+
+### GET /api/runs/facets
+
+Permission: `runs.view` in project `?project=` (since M14e). The values the Runs filters offer. `project` is required: without it `400 bad_request`; a caller who cannot read the project gets `404 not_found`. At `runs.view` Own, only the caller's own runs count.
+
+```json
+{
+  "repositories": ["platform/orders-api", "platform/pipeline-templates"],
+  "requesters": ["Dev Tan", "Jane Doe"],
+  "branches": ["main", "release/1.0"]
+}
+```
+
+The values come from the project's newest 1,000 runs that the caller sees. Each list is sorted, holds at most 100 values, and has no repeats. `repositories` are repository paths, `requesters` are the runs' `requestedFor` texts, and `branches` are short names.
 
 ### GET /api/runs/{id}
 
@@ -576,6 +739,8 @@ Permission: `runs.view` in the run's project. A run the caller cannot see is `40
   "isRedeploy": false,
   "redeployOfRunId": null,
   "requestedBy": "Jane Doe",
+  "requestedFor": "Jane Doe",
+  "attempt": 1,
   "createdAt": "2026-10-20T08:30:00Z",
   "cancelRequested": false,
   "sourceMessage": "Fix login redirect",
@@ -590,12 +755,18 @@ Permission: `runs.view` in the run's project. A run the caller cannot see is `40
   "diagnostics": [],
   "startedAt": "2026-10-20T08:30:02Z",
   "finishedAt": null,
+  "firstFinishedAt": null,
+  "attemptStartedAt": null,
   "gitStatus": [
     {"target": "commit", "sha": "9f1c2e7…", "name": "ci/dotnet-iis-app", "state": "running",
      "description": "Running", "delivery": "delivered", "lastError": null}
   ],
   "artifacts": [
-    {"name": "drop", "size": 48213377, "sha256": "5f1c0d…e9", "createdAt": "2026-10-20T08:31:10Z", "pruned": false, "stage": "Build"}
+    {"name": "drop", "size": 48213377, "sha256": "5f1c0d…e9", "createdAt": "2026-10-20T08:31:10Z", "pruned": false, "stage": "Build", "attempt": 1}
+  ],
+  "repositories": [
+    {"alias": "self", "path": "platform/orders-api", "connection": "app-repos", "ref": "refs/heads/main", "sha": "9f1c2e7…"},
+    {"alias": "templates", "path": "platform/pipeline-templates", "connection": "app-repos", "ref": "refs/tags/v3.2.0", "sha": "a41d03b…"}
   ]
 }
 ```
@@ -605,6 +776,7 @@ Permission: `runs.view` in the run's project. A run the caller cannot see is `40
 | `project` | The name of the run's project. The web UI judges permissions on `/runs/{id}` in it |
 | `status`, `result` | A run is created `queued` with `result` `null`, or, when the pipeline could not be compiled, `completed` with `result` `Failed`, no `plan` and the reasons in `diagnostics`. The scheduler starts a queued run, unless it waits for fork authorization, and completes it with one result ([Status values](#status-values)). A queued run whose plan cannot be read, or a run that hits 10 scheduler errors in a row, completes `Failed` with a diagnostic that starts `internal scheduler error:` |
 | `waitingReason` | `fork`, `manual` or `approval` ([Status values](#status-values)). Left out when the run waits for no person; a run that waits only for a lock has none |
+| `firstFinishedAt`, `attemptStartedAt` | Since M14e. A rerun clears `finishedAt` and reopens the run, so the run's own times no longer time its current attempt. `firstFinishedAt` is when the run first completed (`finishedAt` until a rerun); `attemptStartedAt` is when the current attempt began, the last time a rerun replaced a stage, and `null` on the first attempt. The Summary card times the current attempt from `attemptStartedAt`, else `startedAt`, to `finishedAt` |
 | `cancelRequested` | `true` once the run was asked to cancel. Its work then stops, and the run completes `Canceled` once all of it is final |
 | `reason` | `Build.Reason`: `Manual`, `IndividualCI`, `BatchedCI`, `Schedule`, `PullRequest`, `ResourceTrigger` or `Redeploy` ([../variables.md](../variables.md#buildreason-values)) |
 | `isRedeploy`, `redeployOfRunId` | `true` and the source run's id for a redeploy run ([POST /api/runs/{id}/redeploy](#post-apirunsidredeploy)); `false` and `null` for every other run |
@@ -616,7 +788,9 @@ Permission: `runs.view` in the run's project. A run the caller cannot see is `40
 | `diagnostics` | Warnings of the compile, or the errors of a failed run, in the shape of [Errors](#errors) |
 | `startedAt`, `finishedAt` | When the scheduler started the run, and when it completed. `null` until then |
 | `gitStatus` | The statuses this run reports to the git host (below) |
-| `artifacts` | The artifacts the run published, by name: `name`, `size` in bytes, the archive's `sha256`, `createdAt` (the commit time), `pruned`, `true` once retention pruned it, and `stage` (since M14b), the stage of the job that published it, or `""` when none is recorded. A pruned artifact cannot be downloaded, and its run cannot be redeployed ([../artifacts-and-redeploy.md](../artifacts-and-redeploy.md#retention)). Always a list |
+| `attempt`, `requestedFor` | As in the run object: 1 plus the number of reruns that reopened the run, and the requester's name (since M14e) |
+| `repositories` | The repositories the run pinned, `self` first and then the Plan's repository resources in order (since M14e): the `alias`, the repository `path`, the name of the `connection` it is reached by, the pinned `ref` (absent in the stored resource when the YAML gave a SHA, then `""`) and the `sha`. A pipeline resource is not listed. The run page shows it, so the UI keeps no knowledge of hosts. Always a list |
+| `artifacts` | The artifacts the run published, by name: `name`, `size` in bytes, the archive's `sha256`, `createdAt` (the commit time), `pruned`, `true` once retention pruned it, `stage` (since M14b), the stage of the job that published it, or `""` when none is recorded, and `attempt` (since M14e), the attempt of that stage. A name that a rerun published again is listed once, from the newest attempt. A pruned artifact cannot be downloaded, and its run cannot be redeployed ([../artifacts-and-redeploy.md](../artifacts-and-redeploy.md#retention)). Always a list |
 
 Queue-time variables are stored with the run but never returned. Run tags do not exist, so `tags` is not returned ([TD-58](../tech-debt.md#register)). No REST route downloads an artifact yet; only agents download them ([TD-80](../tech-debt.md#register)).
 
@@ -635,7 +809,7 @@ Queue-time variables are stored with the run but never returned. Run tags do not
 
 ### GET /api/runs/{id}/timeline
 
-Permission: `runs.view` in the run's project. A run the caller cannot see is `404 not_found`. Returns the run's stages in plan order, each with its job instances and their dispatches in id order. A queued run has no stages yet, so `stages` is empty. Each dispatch lists the step records its agent reported, in step order.
+Permission: `runs.view` in the run's project. A run the caller cannot see is `404 not_found`. Returns the run's stages in plan order, each with its job instances and their dispatches in id order. A queued run has no stages yet, so `stages` is empty. Each dispatch lists the step records its agent reported, in step order. It lists the current attempt of each stage; `?attempts=all` (since M14e) adds the earlier ones, each stage's attempts in order with the current one last. Any other value of `attempts` is ignored.
 
 ```json
 {
@@ -643,17 +817,28 @@ Permission: `runs.view` in the run's project. A run the caller cannot see is `40
   "stages": [
     {"id": 501, "name": "Build", "status": "completed", "result": "Succeeded",
      "startedAt": "2026-10-20T08:30:02Z", "finishedAt": "2026-10-20T08:31:41Z", "dependsOn": [],
+     "attempt": 1, "checks": 0,
      "jobs": [
        {"id": 901, "name": "Test", "instance": "linux", "kind": "job", "status": "completed", "result": "Succeeded",
         "startedAt": "2026-10-20T08:30:02Z", "finishedAt": "2026-10-20T08:31:40Z",
+        "attempt": 1, "carried": false,
         "dispatches": [
           {"id": 90207, "hook": "job", "agent": "build-02", "status": "completed", "result": "Succeeded",
+           "header": {"pool": "linux", "agent": "build-02", "agentId": 7, "os": "linux", "arch": "amd64",
+                      "agentVersion": "1.0.0", "capabilities": 12},
+           "artifacts": 1,
            "steps": [
-             {"seq": 1, "name": "Checkout self", "status": "completed", "result": "Succeeded",
-              "startedAt": "2026-10-20T08:30:01.204Z", "finishedAt": "2026-10-20T08:30:03.880Z"},
-             {"seq": 2, "name": "Unit tests", "status": "completed", "result": "SucceededWithIssues",
+             {"seq": 0, "name": "Initialize job", "kind": "init", "status": "completed", "result": "Succeeded",
+              "startedAt": "2026-10-20T08:30:00.410Z", "finishedAt": "2026-10-20T08:30:01.190Z"},
+             {"seq": 1, "name": "Checkout self", "kind": "checkout", "status": "completed", "result": "Succeeded",
+              "startedAt": "2026-10-20T08:30:01.204Z", "finishedAt": "2026-10-20T08:30:03.880Z",
+              "inputs": {"repository": "self", "fetchDepth": "1"}},
+             {"seq": 2, "name": "Unit tests", "kind": "task", "status": "completed", "result": "SucceededWithIssues",
               "startedAt": "2026-10-20T08:30:03.912Z", "finishedAt": "2026-10-20T08:31:40.017Z",
-              "issues": [{"type": "warning", "message": "3 tests skipped", "sourcePath": "tests/run.sh", "lineNumber": 12}]}
+              "inputs": {"script": "make test"},
+              "issues": [{"type": "warning", "message": "3 tests skipped", "sourcePath": "tests/run.sh", "lineNumber": 12}]},
+             {"seq": 3, "name": "Finalize job", "kind": "finalize", "status": "completed", "result": "Succeeded",
+              "startedAt": "2026-10-20T08:31:40.030Z", "finishedAt": "2026-10-20T08:31:40.041Z"}
            ]}
         ]},
        {"id": 902, "name": "Test", "instance": "windows", "kind": "job", "status": "completed", "result": "Succeeded",
@@ -698,6 +883,11 @@ A stage stopped by an environment check shows the reason on its job instances:
 |---|---|
 | `status`, `result` | See [Status values](#status-values) |
 | `waitingReason` | `manual`, `approval` or `lock` on a waiting stage. Left out otherwise |
+| `attempt` | On a stage and on a job instance (since M14e): 1, then one more per rerun of the stage. The job instances of a stage attempt carry the stage's attempt |
+| `supersededAt` | On a stage, only with `?attempts=all` and only on an attempt a rerun replaced: when it was replaced. Left out on the current attempt |
+| `checks` | On a stage (since M14e): how many checks are configured now on the environments of the stage's started deployment jobs. For a stage that got past its gate these are the checks it passed. `0` for a stage that deploys nowhere, and for one whose deployment has not started. It counts today's checks, not the ones that ran |
+| `rerunBlocked` | On a current stage of a completed run (since M14e): the reason a rerun of the stage would run on inputs retention removed, the sentence the UI shows on the disabled Rerun buttons. Left out when nothing is gone ([TD-118](../tech-debt.md#register)) |
+| `carried` | On a job instance (since M14e): `true` when a `failed` rerun kept the result of a job instance that had passed. Its dispatches are those of the instance it was carried from, and it ran nothing in this attempt |
 | `stages[].startedAt`, `stages[].finishedAt`, `jobs[].startedAt`, `jobs[].finishedAt` | When the stage or job instance started and completed (since M14b). `null` until then |
 | `dependsOn` | The names of the stages the stage depends on, from the plan (since M14b). Always a list; `[]` for a stage with no dependency |
 | `jobs[].issues` | The job instance's own errors and warnings, which no step reported: a stage condition error, an environment check that stopped the stage, an expired approval, a failure before any dispatch, or a `pool: server` step's message. Left out when there are none |
@@ -707,8 +897,12 @@ A stage stopped by an environment check shows the reason on its job instances:
 | `batchNo` | The batch of a VM deployment's dispatch, from 1. Left out otherwise |
 | `resource` | The target resource of a VM deployment's dispatch. Left out otherwise |
 | `agent` | The agent that claimed the dispatch, else the agent it is pinned to, else `null`. Also `null` when that agent was deleted |
+| `header` | What the claim saw (since M14e): `pool`, `agent`, `agentId`, `os`, `arch`, `agentVersion`, `image` when the job has a container (post-v1, so absent today) and `capabilities`, a count. It is a snapshot taken at the claim, so a renamed or deleted agent keeps its old name there ([TD-123](../tech-debt.md#register)). `null` for a dispatch no agent has claimed yet, and for one claimed before M14e |
+| `artifacts` | How many artifacts the dispatch published (since M14e) |
 | `steps` | The dispatch's step records, by `seq`. `[]` until its agent reports one, and for a dispatch no agent ran |
-| `seq` | The step's position in the job, from 1. The `stepSeq` of its log lines |
+| `seq` | The step's position in the job, from 1. The `stepSeq` of its log lines. Since M14e seq 0 is the record `Initialize job` and seq `steps+1` is `Finalize job`, both written by the agent ([agent-protocol.md](agent-protocol.md#standard-records)); a job run by an older agent has neither |
+| `kind` | `init`, `checkout`, `task`, `post` or `finalize` (since M14e). A record an older agent sent reads `task` |
+| `inputs` | The step's resolved inputs by name, with secrets masked as `***` (since M14e). At most 50 names, each value at most 4 KiB. Left out when the agent sent none: a skipped step, a standard record, and a job from an older agent |
 | `name` | The step's display name, cut to 256 characters |
 | `steps[].status` | `running` or `completed`. A record of a completed dispatch reads `completed`, even when its agent never reported the step's end; such a record has no `result` |
 | `steps[].result` | `Succeeded`, `SucceededWithIssues`, `Failed`, `Canceled` or `Skipped` (the step's condition was false). Left out while the step runs |
@@ -805,13 +999,143 @@ The new run gets its own `number` and its own `buildNumber`, from the stored `na
 {"error": {"code": "conflict", "message": "run 1177 cannot be redeployed: result is Failed (Succeeded required)"}}
 ```
 
+### POST /api/runs/{id}/stages/{name}/rerun
+
+Permission: `runs.rerun` in the run's project (since M14e, [ADR 0026](../adr/0026-stage-attempts-retention-leases-structured-job-logs-and-new-pipeline-wizard.md)). Gives a stage of a finished run a new attempt and reopens the run. A caller who cannot see the run gets `404 not_found`. One who holds `runs.rerun` only at Own on a run that is not theirs, one they neither requested nor created the pipeline of, gets `403 own_scope`. `{name}` is the stage name as the plan writes it, in the same letter case.
+
+```json
+{"mode": "failed"}
+```
+
+| Field | Rule |
+|---|---|
+| `mode` | Optional; an empty body means `stage`. `stage`: the stage gets a full new attempt (the "Rerun just this stage" button). `all`: the same, a full new attempt of every job (the "Rerun all jobs" button). `failed`: the job instances that passed are carried over with their results and only the `Failed` and `Canceled` ones run again (the "Rerun failed jobs" button). Another value: `400 bad_request` |
+
+Response `202 Accepted` with the run object as it is now, plus the stage's new attempt and the stages that were re-attempted with it:
+
+```json
+{
+  "id": 1234, "project": "platform", "status": "running", "result": null, "finishedAt": null, "attempt": 2,
+  "…": "…",
+  "stage": {"name": "Deploy_staging", "attempt": 2},
+  "cascaded": ["Smoke_test"]
+}
+```
+
+What happens, in one transaction under the run's lock:
+
+- The stage's current rows and its jobs are marked superseded, and a new attempt of the stage and of every job instance is created as a run start creates them. In `failed` mode each job instance that had `Succeeded` or `SucceededWithIssues` is created already completed, with its result, times and issues copied. The jobs that read its outputs read them from the instance it was carried from.
+- Every stage that depends on the stage, directly or not, and whose result is `Skipped`, gets a new attempt too, so the run goes on after a failed stage is fixed. A dependent that already ran, with any other result, is left alone; rerun it by hand ([TD-117](../tech-debt.md#register)).
+- The run is reopened: `status` `running`, `result`, `finishedAt` and any cancel request cleared, `waitingReason` cleared, and `attempt` one higher. The scheduler then runs the new rows as it runs any pending stage. A rerun stage that deploys asks its environment's checks again ([../environments-and-approvals.md](../environments-and-approvals.md#reruns)).
+- The commit status posted to the git host is recomputed when the run reopens and again when it completes. The `run_finished` trigger event is queued the first time the run completes only; a later completion queues `run_waiting` instead, so a pipeline resource trigger never fires twice for one run ([TD-129](../tech-debt.md#register)).
+
+Audited as `run.rerun`, with the project, pipeline, run number, stage, mode, new attempt and the names of the cascaded stages.
+
+`409 conflict` carries a `code` that names the rule broken; nothing is written:
+
+| `code` | When |
+|---|---|
+| `fork_not_authorized` | The run is a fork pull request run that no user has authorized yet. Checked first |
+| `rerun_in_progress` | The run is not completed, and it has been rerun before (`attempt` above 1): another rerun is still running. One rerun at a time ([TD-117](../tech-debt.md#register)) |
+| `run_not_finished` | The run is not completed, and has never been rerun |
+| `plan_unavailable` | The run has no readable plan, such as a run that did not compile |
+| `stage_not_rerunnable` | The stage did not run to a result that can be rerun. `Succeeded`, `SucceededWithIssues`, `Failed` and `Canceled` can; a `Skipped` or unfinished stage cannot |
+| `no_failed_jobs` | `mode` is `failed`, and the stage has no `Failed` or `Canceled` job instance |
+| `inputs_gone` | A stage the rerun reads from, one it does not re-attempt, has a dispatch whose logs and variables retention purged, or an artifact retention pruned. The message names the stages. The timeline shows the same reason as `rerunBlocked`, so the UI disables the buttons ([TD-118](../tech-debt.md#register)) |
+
+An unknown stage is `404 not_found`. The check of `inputs_gone` is per stage, not per artifact or variable the rerun reads, and a purge that lands after it still fails the step that reads it ([TD-118](../tech-debt.md#register)).
+
+### GET /api/runs/{id}/change
+
+Permission: `runs.view` in the run's project (since M14e). The commit the run builds and the paths it changed, read from the server's git mirror. It makes no call to the git host.
+
+```json
+{
+  "sha": "9f1c2e7a41d03b8c5d6e7f8091a2b3c4d5e6f708",
+  "shortSha": "9f1c2e7a",
+  "subject": "Fix login redirect",
+  "body": "The redirect dropped the query string.",
+  "author": "Dev Tan",
+  "parent": "a41d03b8c5d6e7f8091a2b3c4d5e6f708192a3b4",
+  "paths": ["web/login.go", "web/login_test.go"],
+  "totalPaths": 2
+}
+```
+
+`shortSha` is the first 8 characters. `parent` is the first parent, or `""` for a root commit, whose paths are measured from the empty tree. `paths` holds at most 200 paths and `totalPaths` the number the commit changed, which may be larger. When the mirror lacks the parent, `paths` is `[]`.
+
+Errors: `404 not_found` (no such run, or one the caller cannot see) and `404 commit_unavailable` when the server no longer holds the run's commit: mirrors are never garbage collected today, but a run without a commit, or a mirror that was removed, answers it ([TD-41](../tech-debt.md#register)).
+
+### GET /api/runs/{id}/leases
+
+Permission: `runs.view` in the run's project (since M14e). Why the run keeps its artifacts, one item per reason. A caller who cannot see the run gets `404 not_found`.
+
+```json
+{
+  "items": [
+    {"id": 14, "kind": "pin", "holder": "Alice Developer", "holderRunId": null,
+     "label": "Retained by Alice Developer", "note": "Release candidate",
+     "createdAt": "2026-10-20T09:00:00Z", "createdBy": "Alice Developer", "releasable": true},
+    {"id": null, "kind": "environment", "holder": "production", "holderRunId": null,
+     "label": "Deployed to production", "createdAt": null, "createdBy": null, "releasable": false},
+    {"id": null, "kind": "recent", "holder": "orders-api", "holderRunId": null,
+     "label": "One of the 10 newest successful runs of orders-api", "createdAt": null, "createdBy": null, "releasable": false}
+  ],
+  "retained": true,
+  "keep": 10,
+  "retentionDays": 30
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `kind` | `pin` (a person retained the run, stored), `environment`, `redeploy_source`, `pinned_resource` and `recent` (derived, never stored) |
+| `id` | The pin's id, for `DELETE`. `null` on a derived lease |
+| `holder` | Who holds it: the user's name, the environment, the pipeline, or `#N` for the run that holds it |
+| `holderRunId` | The id of the run that holds a `redeploy_source` or `pinned_resource` lease, only when the caller may view that run (`runs.view` in its project, and at Own a run they requested). `null` otherwise; `holder` is then `""` and the `label` says `Source of a redeploy` or `Pinned as a resource by another run`, without its number |
+| `label` | The sentence the UI shows: `Retained by <user>`, `Deployed to <environment>`, `Source of redeploy #N`, `Pinned as a resource by run #N`, `One of the N newest successful runs of <pipeline>` (`The newest successful run of <pipeline>` when `CI_ARTIFACT_KEEP_RUNS` is 1) |
+| `note`, `createdAt`, `createdBy`, `createdByUserId` | A pin's note (left out when empty), creation time, the user's display name, else user name, and the user's id. Display names are not unique, so the UI finds the caller's own pin by `createdByUserId`. `null` on a derived lease |
+| `releasable` | `true` on a pin the caller may release ([below](#delete-apirunsidleasesleaseid)). Always `false` on a derived lease |
+| `retained` | `true` when `items` is not empty |
+| `keep`, `retentionDays` | The server's `CI_ARTIFACT_KEEP_RUNS` and `CI_ARTIFACT_RETENTION_DAYS` |
+
+Items come in priority order: pins (oldest first), `environment`, `redeploy_source`, `pinned_resource`, `recent`. The UI shows the first as the retention banner. The derived kinds are computed by the same query that the retention pruner uses ([../artifacts-and-redeploy.md](../artifacts-and-redeploy.md#retention-leases)), so this list cannot disagree with what the pruner does.
+
+### POST /api/runs/{id}/leases
+
+Permission: `runs.retain` in the run's project (since M14e). Retains the run: creates a pin for the caller. A caller who cannot see the run gets `404 not_found`; one who holds `runs.retain` only at Own on a run that is not theirs gets `403 own_scope`.
+
+```json
+{"note": "Release candidate"}
+```
+
+| Field | Rule |
+|---|---|
+| `note` | Optional, at most 200 characters |
+
+Response `201 Created` with the pin, in the shape of a [lease item](#get-apirunsidleases). A caller holds one pin per run: a repeat answers `200 OK` with the pin they already have, changes nothing and writes no audit row. A pin never expires; its creator, or a holder of `runs.retain` at All, releases it.
+
+| Case | Response |
+|---|---|
+| The run is not completed | `409 conflict`: only a finished run can be retained |
+| The run's pipeline already holds 100 pins | `409 too_many_pins`. Release one first. The count and the insert run under a lock of the pipeline, so racing requests cannot pass it |
+| `note` over 200 characters | `400 bad_request` |
+
+Audited as `run.retain`, with the project, pipeline, run number, `leaseId` and `note`.
+
+### DELETE /api/runs/{id}/leases/{leaseId}
+
+Permission: `runs.retain` in the run's project (since M14e). Releases a pin. Request body: none. Response `204 No Content`. The pin's creator may release it, and so may a holder of `runs.retain` at All. A holder at Own releases only their own pin, on a run that is theirs. Anyone else gets `403 own_scope`. A lease id that is not a pin of this run, such as a derived lease, is `404 not_found`. Releasing the last pin does not prune anything at once: the run is then kept or pruned by the other leases and the age rule.
+
+Audited as `run.release`, with the project, pipeline, run number, `leaseId` and `kind`.
+
 ## Logs
 
 ### GET /api/dispatches/{id}/logs
 
 Permission: `runs.view` in the project of the dispatch's run. Stored log lines of one dispatch, as its agent masked them and the server masked them again before storing them, in step and line order. A dispatch that does not exist, has no run, or belongs to a run the caller cannot see is `404 not_found`. A substring or another encoding of a secret is not masked ([TD-03](../tech-debt.md#register)).
 
-Paginated as in [Pagination](#pagination), with other limits: `limit` defaults to 1,000 and a value above 5,000 is treated as 5,000. A `limit` that is not a whole number from 1, or a cursor the server did not issue, is `400 bad_request`. `nextCursor` is set when the page is full, so the last page can be followed by an empty one. Lines a running dispatch stores later appear after the cursor, so a client can poll with its last cursor.
+Paginated as in [Pagination](#pagination), with other limits: `limit` defaults to 1,000 and a value above 5,000 is treated as 5,000. A `limit` that is not a whole number from 1, or a cursor the server did not issue, is `400 bad_request`. Since M14e a cursor may name step 0, the job's `Initialize job` step, and the lines of a job run by the newer agent start there. `nextCursor` is set when the page is full, so the last page can be followed by an empty one. Lines a running dispatch stores later appear after the cursor, so a client can poll with its last cursor.
 
 ```http
 GET /api/dispatches/90211/logs?limit=1000
@@ -833,6 +1157,30 @@ GET /api/dispatches/90211/logs?limit=1000
 | `lineNo` | The line's number in its step, from 1 |
 | `ts` | The time the agent gave the line, in UTC with milliseconds |
 | `text` | The masked line, cut to 32 KiB. NUL characters read as U+FFFD |
+
+| Query | Rule |
+|---|---|
+| `step` | Optional (since M14e). Only the lines of that step, from line `cursor`'s `l` on. A whole number from 0, else `400 bad_request`. A step with no lines gives an empty page |
+| `step` and `q` | With `q`, the answer is a search of that step, not a page ([below](#searching-a-step)) |
+| `format=raw` | A plain text download instead of JSON ([below](#raw-download)). Any other value of `format` is `400 bad_request` |
+| `ts` | With `format=raw`, `ts=1` puts each line's time before it |
+| `stream` | `1` selects the live stream ([below](#get-apidispatchesidlogsstream1-sse)) |
+
+Seq 0 is `Initialize job` and seq `steps+1` is `Finalize job`; both are ordinary steps in the log. `GET /api/runs/{id}/timeline` names every step.
+
+#### Searching a step
+
+`GET /api/dispatches/{id}/logs?step=3&q=error` returns the numbers of the lines of step 3 whose text holds `q`, in any letter case, instead of a page:
+
+```json
+{"step": 3, "lines": [12, 40, 41], "more": false}
+```
+
+At most 200 line numbers come back, and `more` is `true` when other lines match. The UI then jumps to a line with the page route. `q` is at most 200 bytes, needs `step` and must be valid UTF-8 without NUL (the database cannot hold either), else `400 bad_request`. A search runs under a 2 s database limit; one that takes longer is `422 unprocessable` ([TD-121](../tech-debt.md#register)).
+
+#### Raw download
+
+`GET /api/dispatches/{id}/logs?format=raw` answers `200` with `Content-Type: text/plain; charset=utf-8`, `Content-Disposition: attachment; filename="dispatch-90211.log"` (`dispatch-90211-step-3.log` with `step=3`) and `Cache-Control: no-store`: the masked lines in step and line order, one per line, with no JSON. With `ts=1` each line starts with its time as RFC 3339 with nanoseconds and a space. The server reads 1,000 lines at a time and never holds more than one page. The permission and the Own rules are the paged route's. A failure after the first byte ends the download without a JSON body.
 
 A dispatch stores at most 1,000,000 lines; the server refuses lines past that cap ([agent-protocol.md](agent-protocol.md#job-report-answers)). The server deletes a dispatch's lines `CI_LOG_RETENTION_DAYS` days after it finished (default 30, [../configuration.md](../configuration.md#server)); after that the route returns an empty page.
 
@@ -873,8 +1221,8 @@ data: {"status":"completed","result":"Succeeded"}
 | Event | Data |
 |---|---|
 | `retry: 2000` | First, once: the browser waits 2 s before it reconnects on its own |
-| `log` | One masked line, the same object as an item of the paged route. `id` is `<stepSeq>:<lineNo>` |
-| `step` | A step record: `seq`, `name`, `status`, and `result`, left out while the step runs. Sent for every step on the first poll, so a reconnect gets the current states, then whenever a record changes. It has no `id`, so the last event id stays on the last line |
+| `log` | One masked line, the same object as an item of the paged route. `id` is `<stepSeq>:<lineNo>`, and `<stepSeq>` is 0 for `Initialize job` and `steps+1` for `Finalize job` |
+| `step` | A step record: `seq`, `name`, `kind` (since M14e), `status`, and `result`, left out while the step runs. Sent for every step on the first poll, so a reconnect gets the current states, then whenever a record changes. It has no `id`, so the last event id stays on the last line |
 | `: keepalive` | A comment after 15 s without an event, so a proxy keeps the connection open |
 | `end` | The dispatch is final; `result` is its result. Sent after every stored line. The server then closes the stream |
 
@@ -919,6 +1267,7 @@ The Own filter and `decidable=true` keep or drop items after the page is read, s
       "buildNumber": "20261020.3",
       "pipeline": "dotnet-iis-app",
       "stage": "Deploy_production",
+      "stageAttempt": 1,
       "environment": "production",
       "status": "pending",
       "isRedeploy": false,
@@ -942,6 +1291,7 @@ There is no `project` filter and no route that reads a single approval; a client
 | Field | Meaning |
 |---|---|
 | `kind` | `environment` for an environment check's approval, `manual` for a `ManualApproval@1` step's |
+| `stageAttempt` | The attempt of the stage the approval was asked for (since M14e). A rerun of a gated stage asks again, as a new approval with a higher `stageAttempt`; the earlier ones stay in the list ([../environments-and-approvals.md](../environments-and-approvals.md#reruns)) |
 | `environment`, `job` | The environment of an `environment` approval, or the job of a `manual` one. The other is left out |
 | `status` | `pending`, `approved`, `rejected`, `expired`, or `canceled` (the run was canceled, `runLatest` canceled it, the check was removed, or its stage completed) |
 | `requestedBy` | The run's requester: the user who queued it by hand or asked for the redeploy. `null` for a run started by a trigger (TD-59 in [../tech-debt.md](../tech-debt.md)) |
@@ -1108,7 +1458,7 @@ Permission: `environments.view` in the environment's project. The environment's 
     {"id": 905, "runId": 1180, "buildNumber": "20261018.1", "sourceMessage": "Fix login redirect",
      "pipeline": "dotnet-iis-app", "stage": "Deploy_production", "job": "DeployIIS",
      "status": "completed", "result": "Succeeded", "requestedBy": "lee.release",
-     "startedAt": "2026-10-18T14:00:05Z", "finishedAt": "2026-10-18T14:21:30Z"}
+     "startedAt": "2026-10-18T14:00:05Z", "finishedAt": "2026-10-18T14:21:30Z", "attempt": 1}
   ],
   "nextCursor": "eyJpZCI6OTA1fQ"
 }
@@ -1123,8 +1473,9 @@ Permission: `environments.view` in the environment's project. The environment's 
 | `result` | The worst result over the job's instances once completed, else `null` |
 | `requestedBy` | The username of the run's requester, or `null` for a run started by a trigger |
 | `startedAt`, `finishedAt` | When the first instance started, and when the last finished. `finishedAt` is `null` until the deployment is completed |
+| `attempt` | The attempt of the stage that deployed (since M14e). A rerun of a deploying stage is a new deployment with a higher `attempt`; the earlier one stays in the history |
 
-A deployment is one deployment job of one run to this environment, with all its instances. Only jobs that started count. The rows are grouped at read time ([TD-95](../tech-debt.md#register)).
+A deployment is one deployment job of one stage attempt of one run to this environment, with all its instances. Only jobs that started count. Job instances that a `failed` rerun carried over are not a deployment of the new attempt. The rows are grouped at read time ([TD-95](../tech-debt.md#register)).
 
 ### GET /api/projects/{p}/deployments/current
 
@@ -1164,6 +1515,8 @@ How the live run is chosen. The newest started deployment job of the pipeline to
 - **Pool cell:** any other job. `live` is the newest run whose started deployment jobs to the environment all ended `Succeeded` or `SucceededWithIssues`.
 
 Every query stays inside the project: environments and resources match by the project's environment rows, never by name alone. A deployment job to an environment name the project has no row for is left out. Each call reads the project's whole deployment history ([TD-88](../tech-debt.md#register)). Deploying, pending approval, waiting for the lock and the last failed attempt are not returned ([TD-83](../tech-debt.md#register)).
+
+Since M14e a deployment of a stage attempt that a rerun replaced still counts while it `Succeeded`, so the environment keeps naming what was deployed while the rerun waits for its approval or runs.
 
 ## Agents and pools
 
@@ -1852,8 +2205,9 @@ A delivery id seen on that connection in the last 10 minutes, on any replica, is
 - **TBD:** editing a pipeline after creation, `statusName` and pipeline-settings variables included. Since M14b `PATCH /api/projects/{p}/pipelines/{id}` exists but changes only `folder`; the full edit (A6) is still open, and it must answer `409 conflict` on a duplicate `statusName` ([TD-79](../tech-debt.md#register)).
 - Settled in M14b: permissions are catalogue ids, granted at All or Own, and `GET /api/permissions` lists them; `GET /api/me` carries `effective`; roles are created, edited and deleted through `/api/roles`, with the `locked`, `in_use` and `escalation` refusals and no clone route; user disable and enable have their own routes, and `PATCH /api/users/{id}` refuses `disabled`; robots live under `/api/robots`, and `/api/regtokens` lists tokens only; token and robot create check that each pool and environment exists; the audit chain routes and their shared body; the Guide routes and block trees, and `GET /api/tasks` without `inputs`; pipeline `folder`, the folder move and the Stages, Branches and Analytics routes; a create naming a connection the caller cannot see answers `404` instead of `422`; run `sourceMessage` (TD-77), the runs list stage strip (part of TD-76), artifact `stage`, and stage and job times and `dependsOn` in the timeline; the approval `runId` and `decidable` filters (part of TD-81); `GET /api/environments?project=` with `lastDeployment`, and `GET /api/environments/{id}/deployments` (TD-82); checks validation stays `422` for an unknown `approverRoles` role, not the `400` the plan's R30 named.
 - Settled in M14: the SSE event format, resume with `Last-Event-ID` or `?after=`, the keepalive, the 5-minute lifetime and the per-replica cap ([GET /api/dispatches/{id}/logs?stream=1](#get-apidispatchesidlogsstream1-sse)); run `project`; `GET /api/runs` with `project` and `pipelineId` only; the pipeline `lastRun` and `failing=true` with `failedRun`; the parameters route, which reads declarations without a compile; `canApprove` and `cannotApproveReason` on approval items and decision answers; `GET /api/projects/{p}/deployments/current` with the live run and the mixed line; `GET /api/tasks` without `id`. The web UI's other additions are deferred with tech-debt ids ([../web-ui.md](../web-ui.md#16-api-additions-this-ui-needs)): runs list filters and the stage summary (TD-76), `sourceMessage` (TD-77), `waitedSeconds` (TD-78), pipeline edit (TD-79), artifact download (TD-80), approval filters and a single-approval read (TD-81), the environment deployments route and list fields (TD-82), the other deployed-where lines (TD-83), a single-pipeline `GET` (TD-84).
+- Settled in M14e: the runs list filters and `facets` (resolves [TD-76](../tech-debt.md#register)); `requestedFor`, `attempt`, `pinned` and `repositories` on runs; the timeline's attempts, `checks`, `carried`, `header`, `artifacts`, step `kind` and `inputs`; the rerun route and its `409` codes; the retention lease routes and the pin rules; the commit and changed paths of a run; pipeline favourites; the log `step`, `q`, `format=raw` and `ts` parameters and the step 0 cursor; the five routes of the New pipeline wizard. Not built: run tags ([TD-126](../tech-debt.md#register)), a rerun that cascades to stages that already ran ([TD-117](../tech-debt.md#register)), and writing a starter to a repository ([TD-130](../tech-debt.md#register)).
 - Settled in M11: the variable group and secure file routes. A group or file belongs to one project and needs no pipeline linking ([TD-64](../tech-debt.md#register)).
 - Settled in M6: the connection routes and `auth` per kind, `pollState` as a summary over the connection's repositories, the webhook headers, delivery ids and answers (`202` for a repeated delivery), `branch` as `main` or `refs/heads/main`, and `statusName` as 1 to 100 characters of any kind (the hosts limit the check name: [../git-hosts.md](../git-hosts.md#6-status-states-and-apis-per-host)).
 - Settled in M7: the status values of runs, stages, job instances and dispatches ([Status values](#status-values)); the timeline shape, with step records left to M8; `gitStatus.state` as one platform-wide set that each host maps to its own names; `gitStatus` listing only the statuses the run owns, so a run that does not own its commit's status shows none; the shape of `statusState`; the cancel, authorize and stage start routes and their `409` cases.
-- Settled in M8: the step records in the timeline; the logs route's query parameters, only `limit` and `cursor`, with no filter by step or start line.
+- Settled in M8: the step records in the timeline; the logs route's query parameters, only `limit` and `cursor`, with no filter by step or start line (M14e added `step`, `q`, `format` and `ts`).
 - Settled in M10: the checks routes take only the numeric environment id; the approval answer with `kind`, `project` and the `canceled` status; the `approval` and `lock` waiting reasons; job instance `issues` in the timeline. A route that reads one approval, the list's `project` and `runId` filters, and `canApprove` waited for the web UI (M14), which added `canApprove` only.

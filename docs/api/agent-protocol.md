@@ -41,7 +41,7 @@ POST /register        {token, name, pool, environments:[{name,tags[]}], os, arch
                    →  {agentId, secret, heartbeatSeconds:10, pollWaitSeconds:30}
 POST /heartbeat       {status, dispatchId?, capabilities?}  →  {cancel:[dispatchId], drain:bool}
 GET  /jobs/next?wait=30                                     →  204 | JobMessage
-POST /dispatches/{id}/timeline   [{seq,name,status,result,startedAt,finishedAt,issues}]
+POST /dispatches/{id}/timeline   [{seq,name,kind?,inputs?,status,result,startedAt,finishedAt,issues}]
 POST /dispatches/{id}/logs       {stepSeq, fromLine, lines:[{ts,text}]}   (idempotent by line_no)
 POST /dispatches/{id}/variables  [{name,value,isSecret,isOutput,stepName}]
 POST /dispatches/{id}/complete   {result, outputs, issues}  →  204
@@ -248,8 +248,8 @@ A lifecycle dispatch of a VM deployment target:
   "dispatchId": 90211,
   "jobToken": "jt_…",
   "timeoutInMinutes": 60, "cancelTimeoutInMinutes": 5,
-  "run": {"id": 1234, "buildNumber": "20261020.3", "isRedeploy": false, "reason": "IndividualCI"},
-  "job": {"name": "DeployIIS", "kind": "deployment", "displayName": "IIS production",
+  "run": {"id": 1234, "buildNumber": "20261020.3", "isRedeploy": false, "reason": "IndividualCI", "attempt": 1},
+  "job": {"name": "DeployIIS", "kind": "deployment", "displayName": "IIS production", "pool": "windows",
           "hooks": ["preDeploy", "deploy", "routeTraffic", "postRouteTraffic"], "strategy": "rolling",
           "environment": {"name": "production", "resourceName": "web-01"}},
   "variables": {"Build.BuildId": "1234", "Build.SourceVersion": "9f1c…", "Environment.Name": "production",
@@ -288,9 +288,11 @@ A lifecycle dispatch of a VM deployment target:
 | `run.buildNumber` | string | `Build.BuildNumber` |
 | `run.isRedeploy` | bool | `true` for a redeploy run |
 | `run.reason` | string | `Build.Reason`: `Manual`, `IndividualCI`, `BatchedCI`, `Schedule`, `PullRequest`, `ResourceTrigger`, `Redeploy` |
+| `run.attempt` | int | 1, then one more each time a stage rerun reopened the run (since M14e). The agent prints it in its Initialize job log when it is more than 1. An older server leaves it out |
 | `job.name` | string | Job or deployment name. A matrix leg or parallel slot has its job's name |
 | `job.kind` | string | `job` or `deployment`. A `pool: server` job runs in the server and has no dispatch |
 | `job.displayName` | string | The job's `displayName` |
+| `job.pool` | string | The name of the pool the job runs in (since M14e). The agent prints it in its Initialize job log. An older server leaves it out |
 | `job.hooks` | string[] | Deployments only: the hooks this dispatch runs, in order, by their Plan names. A lifecycle dispatch runs `preDeploy`, `deploy`, `routeTraffic` and `postRouteTraffic`; an outcome hook dispatch runs `onFailure` or `onSuccess`. Hooks the job does not define are left out |
 | `job.strategy` | string | Deployments only: `runOnce` or `rolling` (`Strategy.Name`) |
 | `job.environment` | object | Deployments only: `name` and, for a VM target, `resourceName` |
@@ -333,8 +335,8 @@ Step fields:
 
 | Field | Steps | Meaning |
 |---|---|---|
-| `seq` | all | Position from 1; also the timeline record key and `stepSeq` for logs. Disabled steps are left out |
-| `kind` | all | `checkout` or `task` |
+| `seq` | all | Position from 1; also the timeline record key and `stepSeq` for logs. Disabled steps are left out. The agent adds two records of its own around them, seq 0 and seq `steps+1` ([Standard records](#standard-records)); the message has no step for either |
+| `kind` | all | `checkout` or `task`. This is the step's kind in the message; the timeline record's `kind` is a separate field ([Standard records](#standard-records)) |
 | `hook` | deployments | The Plan name of the hook that holds the step: `preDeploy`, `deploy`, `routeTraffic`, `postRouteTraffic`, `onFailure` or `onSuccess` |
 | `name` | all, when set | The step's `name`. The agent keys the step's output variables by it (`<name>.<variable>`) |
 | `alias` | checkout | Repository alias |
@@ -364,7 +366,7 @@ Every YAML shorthand (`script`, `bash`, `pwsh`, `powershell`, `publish`, `downlo
 
 ## POST /dispatches/{id}/timeline
 
-Reports step state. The body is an array of at most 1,000 records. Each record is keyed by `seq`, the step's position in the job from 1; sending a record again replaces it. A `completed` record is never replaced by a `running` one: such a write still gets `204` and changes nothing. When one body holds a `seq` twice, the same rule picks the record that is kept.
+Reports step state. The body is an array of at most 1,000 records. Each record is keyed by `seq`, the step's position in the job from 1, or 0 and `steps+1` for the two standard records; sending a record again replaces it. A `completed` record is never replaced by a `running` one: such a write still gets `204` and changes nothing. When one body holds a `seq` twice, the same rule picks the record that is kept.
 
 ```json
 [
@@ -377,17 +379,33 @@ Reports step state. The body is an array of at most 1,000 records. Each record i
 
 Response: `204 No Content`. `issues` come from `##ci[task.logissue …]` and from the agent, for example an exit code or a timeout. See [../logging-commands.md](../logging-commands.md).
 
-The agent sends a `running` record when a step starts and a `completed` record when it ends. A step whose condition is false gets one `completed` record with `Skipped` and no times. A record the agent has not sent yet is replaced by a later one of the same step, so a short step may show only its `completed` record. The agent masks secrets in names and issues, and keeps within the limits below before it sends. The server masks names and issues again before it stores them ([logs](#post-dispatchesidlogs)).
+The agent sends a `running` record when a step starts and a `completed` record when it ends. A step whose condition is false gets one `completed` record with `Skipped` and no times. A record the agent has not sent yet is replaced by a later one of the same step, so a short step may show only its `completed` record. The agent masks secrets in names, issues and inputs, and keeps within the limits below before it sends. The server masks names, issues and inputs again before it stores them ([logs](#post-dispatchesidlogs)).
 
 | Field | Server rule |
 |---|---|
-| `seq` | From 1 to the number of steps in the job message. Anything else is `400 bad_request` |
+| `seq` | From 0 to the number of steps in the job message plus 1 (since M14e; it was from 1 to the number of steps). Anything else is `400 bad_request` |
 | `name` | Cut to 256 characters |
+| `kind` | Optional (since M14e): `init`, `checkout`, `task`, `post` or `finalize`. Anything else is `400 bad_request`. A record without one, as an older agent sends it, is stored as `task`, and a later record without a kind does not change the stored one |
+| `inputs` | Optional (since M14e): the step's resolved inputs by name, with values the agent and the server both masked. The first 50 names in name order are kept (`MaxRecordInputs`) and each value is cut to 4 KiB (`MaxInputValue`), NUL replaced. A later record without `inputs` keeps the stored ones, so the agent sends them on the `running` record only |
 | `status` | `running` or `completed`. Anything else is `400 bad_request` |
 | `result` | On a `completed` record: `Succeeded`, `SucceededWithIssues`, `Failed`, `Canceled` or `Skipped`; anything else is `400 bad_request`. Ignored on a `running` record |
 | `issues` | The first 100 are kept; each `message` is cut to 4 KiB |
 
 The run timeline in the REST API shows these records ([rest.md](rest.md#get-apirunsidtimeline)).
+
+### Standard records
+
+Since M14e the agent writes two records that are not steps of the job message, so a job log reads from start to end ([ADR 0026](../adr/0026-stage-attempts-retention-leases-structured-job-logs-and-new-pipeline-wizard.md), [../logging-commands.md](../logging-commands.md#standard-step-output)).
+
+| `seq` | `name` | `kind` | When |
+|---|---|---|---|
+| `0` | `Initialize job` | `init` | At the start of the run, before step 1 |
+| `1` to `steps` | The step's display name | `checkout`, `task` or `post` | `post` for a `Post-job: ` step the server added for a cache step |
+| `steps+1` | `Finalize job` | `finalize` | At the end of the run, after the last step |
+
+A step that is skipped has a record with its kind and no log lines. `inputs` are on the running record of a task or checkout step. A checkout record's inputs are the repository and the checkout options that were set. The step's `env` is not an input. An inline script whose text holds a `##ci[task.setsecret` command, or `issecret=true` on `task.setvariable`, is not printed in the log, because the text may spell out the value: its command line reads `##[command](the script declares a secret, so it is not shown)`.
+
+**Mixed versions.** The change is additive and the protocol is still `v1`: an older agent sends neither `kind` nor `inputs` nor a standard record. Servers upgrade before agents, so the mixed case is a newer agent on an older server. That server decodes a record strictly, so it answers `400 bad_request` to every record that carries `kind` or `inputs`, and to the records and log batches of seq 0 and `steps+1`. The agent finds this out from the answer, with no probe: a post of step records that is refused with `400` or `422` and carried `kind` or `inputs` is sent once more without them, and when that is taken the agent sends no `kind` or `inputs` for the rest of the job and adds one job warning, `an older server`. Every step record still arrives in its minimal shape. The standard records are posted on their own: when the server refuses them, they and their log lines are not sent and the job gets one warning. Only the two standard records, `kind` and `inputs` are lost.
 
 ## POST /dispatches/{id}/logs
 
@@ -408,11 +426,11 @@ Response: `204 No Content`.
 
 | Field | Server rule |
 |---|---|
-| `stepSeq` | From 1 to the number of steps in the job message. Anything else is `400 bad_request` |
+| `stepSeq` | From 0 to the number of steps in the job message plus 1 (since M14e; it was from 1 to the number of steps), the same range as a record's `seq`. Anything else is `400 bad_request` |
 | `fromLine` | At least 1, and the batch's last line number at most 1,000,000. Anything else is `400 bad_request` |
 | `lines` | At most 1,000 lines in one batch, else `400 bad_request`. Each `text` is cut to 32 KiB |
 
-A dispatch stores at most 1,000,000 lines. Only lines not stored yet count toward that cap. A batch that would take the dispatch past it is `413 too_large`, and none of its lines is stored.
+A dispatch stores at most 1,000,000 lines, the two standard steps included. Only lines not stored yet count toward that cap. A batch that would take the dispatch past it is `413 too_large`, and none of its lines is stored.
 
 **Idempotency.** Line `i` of the batch is stored as `line_no = fromLine + i`. The primary key is `(dispatch_id, step_seq, line_no)` and a line that already exists is not inserted again. A batch that is resent after a timeout therefore creates no duplicates. The agent must never send different text for a line number it has already sent.
 
@@ -420,7 +438,7 @@ A dispatch stores at most 1,000,000 lines. Only lines not stored yet count towar
 
 **Line rules on the agent.** A trailing `\r` is removed. A line longer than 32 KiB is cut, with room for a secret across the cut, and the rest of it up to the next newline is dropped; after masking it is cut to 32 KiB. A `##[debug]` line is sent only when `System.Debug` is `true`. The agent sends 999,999 lines of a dispatch, then sends `[the log ends here: this job reached its limit of 1,000,000 log lines]` as the last line, adds a job warning, and drops later lines. The step runs on.
 
-**Masking.** The agent masks before sending. The server masks every line again before it cuts and stores it, with the secrets of the run's project's variable groups, the run's secret variables and the job token the request presents. It masks the step names and issues of `timeline`, the issues and outputs of `complete`, and the text properties of an artifact `commit` the same way. A substring or another encoding of a secret is not masked ([TD-03](../tech-debt.md#register)). See [../security.md](../security.md#5-masking-pass-2-server).
+**Masking.** The agent masks before sending. The server masks every line again before it cuts and stores it, with the secrets of the run's project's variable groups, the run's secret variables and the job token the request presents. It masks the step names, issues and `inputs` values of `timeline`, the issues and outputs of `complete`, and the text properties of an artifact `commit` the same way. A substring or another encoding of a secret is not masked ([TD-03](../tech-debt.md#register)). See [../security.md](../security.md#5-masking-pass-2-server).
 
 ## POST /dispatches/{id}/variables
 
@@ -679,4 +697,5 @@ Milestone M5 settled the heartbeat `status` values (`idle`, `busy`), a lost clai
 - Settled in M7: the shape and size limit of `outputs` in `complete`, the issue codes `AgentDisabled`, `TargetRemoved` and `OutputsDropped`, the claim test for deployment targets, and the job message: a `hook` and a `name` on each step, no `job.cycle`, and checkout options passed as written.
 - **TBD:** protocol negotiation when a server and an agent differ in version (`/v2` alongside `/v1`). In v1 they ship together.
 - **TBD:** whether `/tasks` downloads also need `X-Job-Token` (post-v1, with plugin tasks).
+- Settled in M14e: the timeline record fields `kind` and `inputs`, the standard records at seq 0 and `steps+1` and their log lines, the limits `MaxRecordInputs` (50) and `MaxInputValue` (4 KiB), and the message fields `job.pool` and `run.attempt`. All are additions to `v1`, and an older agent or server keeps working ([Standard records](#standard-records)).
 - Settled in M8: log line numbers start at 1; `variables` takes secret variables only; the limits and answers of `timeline`, `logs` and `variables` ([Job report answers](#job-report-answers)); the job message's `job.workspace` and `readOnlyVariables`; an agent that comes back learns that the server failed its dispatch from the heartbeat's `cancel` list and the `401` on its next report ([Cancel and timeout](#cancel-and-timeout)); fetch filters, tags and submodules are compile errors.

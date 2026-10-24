@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -161,9 +162,11 @@ func restoreCache(ctx context.Context, s *stepRun) (string, error) {
 	switch {
 	case err != nil:
 		s.log("The cache is a miss: " + err.Error())
+		s.stat("Cache hit", "miss")
 		hit("false")
 	case exact == nil:
 		s.log("No cache entry matched the key or a restore key")
+		s.stat("Cache hit", "miss")
 		hit("false")
 	case *exact:
 		st.skip = "The cache had an exact hit on its key, so it is not saved again"
@@ -178,6 +181,7 @@ func restoreCache(ctx context.Context, s *stepRun) (string, error) {
 // and only then extracts it into path. It returns nil for a miss, else whether the hit was exact.
 // An error before the extraction leaves path as it was (KTD6).
 func (s *stepRun) downloadCache(ctx context.Context, req protocol.CacheRestoreRequest, path string) (*bool, error) {
+	start := time.Now()
 	var res protocol.CacheRestoreResponse
 	if err := s.try(ctx, "The cache lookup", func(ctx context.Context) (err error) {
 		res, err = s.j.cfg.Client.CacheRestore(ctx, s.jobToken, req)
@@ -224,6 +228,15 @@ func (s *stepRun) downloadCache(ctx context.Context, req protocol.CacheRestoreRe
 		return nil, fmt.Errorf("extract the cache entry %s: %w", res.Key, err)
 	}
 	s.log(fmt.Sprintf("Restored %d files of the cache entry %s to %s", files, res.Key, path))
+	kind := "restore key"
+	if res.Exact {
+		kind = "exact"
+	}
+	s.stat("Cache hit", kind)
+	s.stat("Matched key", res.Key)
+	s.stat("Size", sizeText(res.Size))
+	s.stat("Files", strconv.Itoa(files))
+	s.stat("Restore duration", durationText(time.Since(start)))
 	return &res.Exact, nil
 }
 
@@ -257,14 +270,15 @@ func (s *stepRun) uploadCache(ctx context.Context, st *cacheState) error {
 	defer tmp.Close()
 	size := &sizeCap{}
 	w := bufio.NewWriterSize(io.MultiWriter(size, tmp), 1<<20)
-	if err := packArchive(ctx, st.path, w); err != nil {
+	packed, err := packArchive(ctx, st.path, w)
+	if err != nil {
 		return fmt.Errorf("pack %s: %w", st.path, err)
 	}
 	if err := w.Flush(); err != nil {
 		return fmt.Errorf("pack %s: %w", st.path, err)
 	}
 	req := protocol.CacheSaveRequest{DispatchID: s.j.msg.DispatchID, Key: st.key, Size: size.n}
-	held := false
+	start, held := time.Now(), false
 	if err := s.try(ctx, "The cache upload", func(ctx context.Context) error {
 		res, err := s.j.cfg.Client.CacheSave(ctx, s.jobToken, req)
 		s.m.Add(res.URL)
@@ -287,5 +301,8 @@ func (s *stepRun) uploadCache(ctx context.Context, st *cacheState) error {
 		return err
 	}
 	s.log(fmt.Sprintf("Saved %s under the cache key %s (%d bytes)", st.path, st.key, size.n))
+	s.stat("Size", sizeText(size.n))
+	s.stat("Files", strconv.FormatInt(packed.files, 10))
+	s.stat("Save duration", durationText(time.Since(start)))
 	return nil
 }

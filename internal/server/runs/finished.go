@@ -18,11 +18,21 @@ import (
 )
 
 // Finished queues the run_finished event of run id (KTD10). Callers call it in the transaction
-// that gives the run its final status, so the event exists exactly when the run has finished. The event
+// that gives the run its final status, so the event exists exactly when the run has finished. A
+// run a rerun reopened (attempt above 1) queues run_waiting instead, which only releases the batch
+// the reopened run held back, so no downstream pipeline starts twice (TD-129). The event
 // starts the batch the run held back (R24) and the pipelines whose triggers the run meets (R25,
 // R39); a pull request run meets none (R52), nor does a redeploy run, which is no build (R29).
 func Finished(ctx context.Context, tx pgx.Tx, id int64) error {
-	_, err := store.QueueEvent(ctx, tx, store.NewEvent{Kind: "run_finished", RunID: id})
+	attempt, err := store.RunAttempt(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	kind := "run_finished"
+	if attempt > 1 {
+		kind = "run_waiting"
+	}
+	_, err = store.QueueEvent(ctx, tx, store.NewEvent{Kind: kind, RunID: id})
 	return err
 }
 

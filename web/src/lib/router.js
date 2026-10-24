@@ -10,6 +10,7 @@ const ROUTES = {
   account: '/account',
   dashboard: '/p/:project',
   pipelines: '/p/:project/pipelines',
+  'pipelines-new': '/p/:project/pipelines/new',
   pipeline: '/p/:project/pipelines/:id',
   environments: '/p/:project/environments',
   environment: '/p/:project/environments/:id',
@@ -61,6 +62,17 @@ export function safeNext(next) {
 }
 
 export const projectPath = (project, rest = '') => '/p/' + encodeURIComponent(project) + rest;
+
+// switchPath is the address that shows the same screen in another project: /p/A/pipelines becomes
+// /p/B/pipelines. An object of the first project (pipeline 5, environment 3) does not exist in the
+// second, so its list opens; a path with no project (a run) opens the Dashboard.
+export function switchPath(path, project) {
+  const m = match(path);
+  if (m.params.project === undefined) return projectPath(project);
+  const rest = path.split('/').slice(3);
+  if (m.params.id !== undefined) rest.pop();
+  return projectPath(project, rest.length ? '/' + rest.join('/') : '');
+}
 
 export function landing(next, projects, last) {
   const p = stored(projects, last) ?? projects[0];

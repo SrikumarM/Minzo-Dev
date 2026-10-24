@@ -35,7 +35,7 @@ func TestJobConnections(t *testing.T) {
 	f := &fakeReports{}
 	req := runJob(t, f, msg(map[string]protocol.Connection{"acr": {Kind: "registry", URL: "https://acr.example",
 		Auth: protocol.ConnectionAuth{Username: "puller", Password: "registry-pass"}}}))
-	if got := f.stepLines(t, 1); req.Result != protocol.Succeeded || !slices.Equal(got, []string{"https://acr.example *** ***"}) {
+	if got := f.stepOutput(t, 1); req.Result != protocol.Succeeded || !slices.Equal(got, []string{"https://acr.example *** ***"}) {
 		t.Fatalf("job %s, lines %q", req.Result, got)
 	}
 

@@ -60,6 +60,12 @@ func (r *jobReporter) line(seq int, text string) {
 	r.poke()
 }
 
+func (r *jobReporter) refusedStd() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.noStd
+}
+
 // endStep sends step seq's last batch without waiting for the batch timer.
 func (r *jobReporter) endStep(seq int) {
 	r.mu.Lock()
@@ -103,7 +109,7 @@ func (r *jobReporter) run() {
 	var size int
 	var first time.Time
 	send := func() bool {
-		if !r.post(fmt.Sprintf("%d log lines of step %d", len(b.Lines), b.StepSeq), func(ctx context.Context) error {
+		if !r.post(fmt.Sprintf("%d log lines of step %d", len(b.Lines), b.StepSeq), r.isStd(b.StepSeq), func(ctx context.Context) error {
 			return r.c.Logs(ctx, r.id, r.token, b)
 		}) {
 			return false
@@ -123,6 +129,10 @@ func (r *jobReporter) run() {
 			e, n, ok := r.readEntry()
 			if !ok {
 				break
+			}
+			if r.isStd(e.Step) && r.refusedStd() {
+				r.consumed.Add(1)
+				continue
 			}
 			if len(b.Lines) > 0 && (e.Step != b.StepSeq || e.Line != b.FromLine+len(b.Lines) || size+n > reportBodyMax) {
 				if !send() {

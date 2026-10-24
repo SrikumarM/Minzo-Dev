@@ -144,11 +144,11 @@ Available in jobs that run on an agent. Not available in `pool: server` jobs.
 | `System.JobId` | `901` | no¹ | Id of the running job instance: one per job, matrix leg or parallel slot, as in the run timeline ([api/rest.md](api/rest.md#get-apirunsidtimeline)). |
 | `System.JobName` | `Compile` | no¹ | Name of the running job. A matrix leg or parallel slot has its job's name. |
 | `System.JobDisplayName` | `Compile the app` | no¹ | `displayName` of the running job. Not set yet. |
-| `System.JobAttempt` | `1` | no¹ | Attempt number of the job, starting at 1. Always `1` until jobs can be re-run. |
+| `System.JobAttempt` | `1` | no¹ | Attempt number of the job, starting at 1. Always `1` today: a stage rerun (since M14e) gives its jobs new rows with a higher `attempt` in the run timeline, but this variable is not set from it yet. The attempt of the run is `run.attempt` in the job message ([api/agent-protocol.md](api/agent-protocol.md#fields)). |
 | `System.JobPositionInPhase` | `2` | no¹ | Position of this copy among matrix legs or parallel slots, starting at 1. Set for matrix legs and parallel slots only. |
 | `System.TotalJobsInPhase` | `4` | no¹ | Number of matrix legs or parallel slots of the job. Set for matrix legs and parallel slots only. |
 | `System.StageName` | `Build` | no¹ | Name of the running stage. |
-| `System.StageAttempt` | `1` | no¹ | Attempt number of the stage, starting at 1. Always `1` until stages can be re-run. |
+| `System.StageAttempt` | `1` | no¹ | Attempt number of the stage, starting at 1. Always `1` today: a stage rerun (since M14e) is a new attempt of the stage in the run timeline, but this variable is not set from it yet. |
 | `System.PhaseName` | `Compile` | no¹ | Name of the job as declared in YAML, shared by its matrix legs and parallel slots. TBD: confirm. Not set yet. |
 | `System.PlanId` | `1234` | no¹ | Id of the run's plan: the run id. |
 | `System.HostType` | `build` | No | Kind of run that hosts the step. Not set yet. |

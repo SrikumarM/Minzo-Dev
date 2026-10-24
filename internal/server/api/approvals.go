@@ -32,6 +32,7 @@ type approvalJSON struct {
 	BuildNumber         string         `json:"buildNumber"`
 	Pipeline            string         `json:"pipeline"`
 	Stage               string         `json:"stage"`
+	StageAttempt        int            `json:"stageAttempt"` // the attempt of the stage the approval was asked for
 	Environment         string         `json:"environment,omitempty"`
 	Job                 string         `json:"job,omitempty"`
 	Status              string         `json:"status"`
@@ -77,7 +78,7 @@ func toApproval(p *rbac.Principal, a store.Approval, ds []store.Decision, decide
 	r, err := rulesOf(a)
 	why, _ := eligibility(p, a, r, decided)
 	out := approvalJSON{ID: a.ID, Kind: a.Kind, Project: a.Project, RunID: a.RunID, BuildNumber: a.BuildNumber,
-		Pipeline: a.Pipeline, Stage: a.Stage, Environment: a.Environment, Job: a.Job, Status: a.Status,
+		Pipeline: a.Pipeline, Stage: a.Stage, StageAttempt: a.StageAttempt, Environment: a.Environment, Job: a.Job, Status: a.Status,
 		IsRedeploy: a.Redeploy, SourceBranch: a.SourceBranch, RequestedAt: ts(a.CreatedAt), ExpiresAt: ts(a.ExpiresAt),
 		MinApprovals: r.min, Approvals: a.Approvals, Instructions: r.instructions, NotifyUsers: r.notifyUsers,
 		CanApprove: why == "", CannotApproveReason: why}

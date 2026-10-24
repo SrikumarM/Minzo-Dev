@@ -32,9 +32,11 @@ type Server struct {
 	// CAFile is a PEM file with the server's certificate, for a git client to trust.
 	CAFile string
 
-	srv  *httptest.Server
-	mu   sync.Mutex
-	reqs []Request
+	srv      *httptest.Server
+	mu       sync.Mutex
+	reqs     []Request
+	apiToken string
+	limited  bool
 }
 
 // Request is one request the server received.
@@ -59,6 +61,9 @@ func New(t testing.TB, auth string) *Server {
 		s.mu.Lock()
 		s.reqs = append(s.reqs, Request{r.Method, r.URL.Path, r.URL.RawQuery, r.Header.Clone()})
 		s.mu.Unlock()
+		if s.serveAPI(w, r) {
+			return
+		}
 		if r.Header.Get("Authorization") != auth {
 			w.Header().Set("WWW-Authenticate", `Basic realm="git"`)
 			http.Error(w, "unauthorized", http.StatusUnauthorized)

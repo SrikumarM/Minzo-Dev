@@ -66,7 +66,7 @@ func TestHTTPRequestConnectionRetries(t *testing.T) {
 	if req.Result != protocol.Succeeded || calls.Load() != 3 || statusOutput(t, req) != "200" {
 		t.Fatalf("job %s after %d calls, outputs %s", req.Result, calls.Load(), req.Outputs)
 	}
-	lines := f.stepLines(t, 1)
+	lines := f.stepOutput(t, 1)
 	if text := stepText(t, f, 1, req); strings.Contains(text, "conn-token") ||
 		!slices.Contains(lines, "auth=Bearer *** path=/health") || !slices.Contains(lines, "Attempt 3: HTTP 200") {
 		t.Fatalf("lines %q", lines)

@@ -41,11 +41,13 @@ type deploymentJSON struct {
 	RequestedBy   *string `json:"requestedBy"`
 	StartedAt     *string `json:"startedAt"`
 	FinishedAt    *string `json:"finishedAt"`
+	Attempt       int     `json:"attempt"` // the attempt of its stage: a rerun is a new deployment
 }
 
 func toDeployment(d store.Deployment) *deploymentJSON {
 	out := &deploymentJSON{ID: d.ID, RunID: d.RunID, BuildNumber: d.BuildNumber, SourceMessage: d.Message, Pipeline: d.Pipeline,
-		Stage: d.Stage, Job: d.Job, Status: d.Status, Result: d.Result, StartedAt: optTS(d.StartedAt), FinishedAt: optTS(d.FinishedAt)}
+		Stage: d.Stage, Job: d.Job, Status: d.Status, Result: d.Result, StartedAt: optTS(d.StartedAt), FinishedAt: optTS(d.FinishedAt),
+		Attempt: d.Attempt}
 	if d.RequestedBy != "" {
 		out.RequestedBy = &d.RequestedBy
 	}

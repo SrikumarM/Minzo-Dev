@@ -245,9 +245,11 @@ func (m *Mirror) MergeBase(ctx context.Context, a, b string) (string, error) {
 
 // Commit is what a run shows of the commit it builds.
 type Commit struct {
-	// Subject is the first line of the message.
-	Subject                 string
+	// Subject is the first line of the message and Body the rest, without the blank line between.
+	Subject, Body           string
 	AuthorName, AuthorEmail string
+	// Parent is the first parent's SHA; "": a root commit.
+	Parent string
 }
 
 // Commit reads commit sha.
@@ -255,16 +257,17 @@ func (m *Mirror) Commit(ctx context.Context, sha string) (Commit, error) {
 	if !ValidSHA(sha) {
 		return Commit{}, fmt.Errorf("invalid commit SHA %q", sha)
 	}
-	out, err := m.git(ctx, nil, "log", "-1", "--format=%an%x00%ae%x00%B", "--end-of-options", sha, "--")
+	out, err := m.git(ctx, nil, "log", "-1", "--format=%an%x00%ae%x00%P%x00%B", "--end-of-options", sha, "--")
 	if err != nil {
 		return Commit{}, err
 	}
-	parts := strings.SplitN(string(out), "\x00", 3)
-	if len(parts) != 3 {
+	parts := strings.SplitN(string(out), "\x00", 4)
+	if len(parts) != 4 {
 		return Commit{}, fmt.Errorf("git log: unexpected answer for %s", sha)
 	}
-	subject, _, _ := strings.Cut(parts[2], "\n")
-	return Commit{Subject: subject, AuthorName: parts[0], AuthorEmail: parts[1]}, nil
+	subject, body, _ := strings.Cut(parts[3], "\n")
+	parent, _, _ := strings.Cut(parts[2], " ")
+	return Commit{Subject: subject, Body: strings.TrimSpace(body), AuthorName: parts[0], AuthorEmail: parts[1], Parent: parent}, nil
 }
 
 // Branches returns the mirror's branches and their commits, by full name.

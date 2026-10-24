@@ -84,7 +84,10 @@ type jobReporter struct {
 	closed    bool        // flush began: nothing more is spooled or queued
 	written   int         // lines spooled, the cap marker included
 	stepLines map[int]int // last line number spooled per step
-	stepDone  int         // the highest step seq that ended
+	stepDone  int         // the highest step seq that ended; -1 before any
+	finalSeq  int         // the seq of Finalize job, 0 before setFinalSeq
+	noStd     bool        // the server refused the standard records: they are no longer sent
+	noKind    bool        // the server refused kind and inputs (an older server): records go without them
 	spoolErr  bool
 	records   map[int]pendingRecord
 	recordVer uint64
@@ -121,7 +124,7 @@ func newJobReporter(ctx context.Context, c ReportClient, id int64, jobToken, wor
 	r := &jobReporter{c: c, id: id, token: jobToken, m: m, kill: kill, t: reportTimes,
 		wake: make(chan struct{}, 1), done: make(chan struct{}),
 		spoolPath: path, out: out, in: in, enc: json.NewEncoder(out),
-		stepLines: map[int]int{}, records: map[int]pendingRecord{}}
+		stepLines: map[int]int{}, stepDone: -1, records: map[int]pendingRecord{}}
 	r.enc.SetEscapeHTML(false)
 	r.ctx, r.stop = context.WithCancel(ctx)
 	go r.run()
@@ -139,6 +142,7 @@ func (r *jobReporter) poke() {
 // record of the same seq replaces one not sent yet.
 func (r *jobReporter) stepRecord(rec protocol.TimelineRecord) {
 	rec.Name = reportCutRunes(r.m.Mask(rec.Name), protocol.MaxNameLength)
+	rec.Inputs = r.maskInputs(rec.Inputs)
 	issues := rec.Issues[:min(len(rec.Issues), protocol.MaxRecordIssues)]
 	rec.Issues = make([]protocol.Issue, len(issues))
 	for i, is := range issues {
@@ -149,12 +153,56 @@ func (r *jobReporter) stepRecord(rec protocol.TimelineRecord) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.closed {
+	if r.closed || r.noStd && r.stdLocked(rec.Seq) {
 		return
 	}
 	r.recordVer++
 	r.records[rec.Seq] = pendingRecord{rec, r.recordVer}
 	r.poke()
+}
+
+// maskInputs returns in as a record carries it: the first protocol.MaxRecordInputs names in name
+// order, each value masked (a value that is a secret becomes ***) and cut at protocol.MaxInputValue
+// bytes. nil when there are none.
+func (r *jobReporter) maskInputs(in map[string]string) map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]string, min(len(in), protocol.MaxRecordInputs))
+	for _, k := range slices.Sorted(maps.Keys(in)) {
+		if len(out) == protocol.MaxRecordInputs {
+			break
+		}
+		out[reportCutRunes(r.m.Mask(k), protocol.MaxNameLength)] = mask.Cut(r.m.Mask(in[k]), protocol.MaxInputValue)
+	}
+	return out
+}
+
+// setFinalSeq tells the reporter the seq of Finalize job; with seq 0 it names the standard records.
+func (r *jobReporter) setFinalSeq(seq int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.finalSeq = seq
+}
+
+// stdLocked reports whether seq is a standard record: Initialize job (0) or Finalize job. An older
+// server refuses those two (400 bad_request, or 422) and takes every other step.
+func (r *jobReporter) stdLocked(seq int) bool { return seq == 0 || r.finalSeq > 0 && seq == r.finalSeq }
+
+func (r *jobReporter) isStd(seq int) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.stdLocked(seq)
+}
+
+// refuseStd notes that the server does not take the standard records, and says so once.
+func (r *jobReporter) refuseStd() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.noStd {
+		r.noStd = true
+		r.warnLocked("the server does not accept the Initialize job and Finalize job records (an older server), so they are not sent")
+	}
 }
 
 // secretVariables queues secret variables a step set. One the server would refuse is dropped
@@ -233,7 +281,10 @@ func (r *jobReporter) warnLocked(msg string) {
 // kill; 400, 413, 422 and other 4xx answers drop the report with a warning (R46); a network
 // error, 5xx, 404, 405, 408 or 429 is retried with back-off, since an older replica during an
 // upgrade answers 404 or 405. It returns false when nothing more may be sent.
-func (r *jobReporter) post(what string, send func(context.Context) error) bool {
+//
+// std marks a post of the standard records or of their log lines: a 400 or 422 of an older server is then
+// noted by refuseStd, not warned of as a drop.
+func (r *jobReporter) post(what string, std bool, send func(context.Context) error) bool {
 	wait := r.t.backoffMin
 	for {
 		err := send(r.ctx)
@@ -254,6 +305,10 @@ func (r *jobReporter) post(what string, send func(context.Context) error) bool {
 			return false
 		case 0, http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusRequestTimeout, http.StatusTooManyRequests:
 		default:
+			if (status == http.StatusUnprocessableEntity || status == http.StatusBadRequest) && std { // an older server answers 400 for a seq outside 1..steps
+				r.refuseStd()
+				return true
+			}
 			if status < 500 {
 				r.warn(fmt.Sprintf("the server refused %s, which were dropped: %v", what, err))
 				return true
@@ -291,13 +346,29 @@ func (r *jobReporter) sendRecords() bool {
 		if len(pending) == 0 {
 			return true
 		}
-		recs := make([]protocol.TimelineRecord, len(pending))
-		for i, p := range pending {
-			recs[i] = p.rec
+		// The standard records go in a post of their own, so an older server's refusal of them
+		// cannot take the real steps' records with it.
+		var recs, std []protocol.TimelineRecord
+		for _, p := range pending {
+			if r.isStd(p.rec.Seq) {
+				std = append(std, p.rec)
+			} else {
+				recs = append(recs, p.rec)
+			}
+		}
+		if len(std) > 0 {
+			r.mu.Lock()
+			skip := r.noStd
+			r.mu.Unlock()
+			if !skip && !r.post(fmt.Sprintf("%d step records", len(std)), true, func(ctx context.Context) error {
+				return r.c.Timeline(ctx, r.id, r.token, std)
+			}) {
+				return false
+			}
 		}
 		for _, part := range splitReport(recs, protocol.MaxRecords) {
-			if !r.post(fmt.Sprintf("%d step records", len(part)), func(ctx context.Context) error {
-				return r.c.Timeline(ctx, r.id, r.token, part)
+			if !r.post(fmt.Sprintf("%d step records", len(part)), false, func(ctx context.Context) error {
+				return r.timeline(ctx, part)
 			}) {
 				return false
 			}
@@ -312,6 +383,44 @@ func (r *jobReporter) sendRecords() bool {
 	}
 }
 
+// timeline posts recs. An older server decodes a record strictly and answers 400 or 422 to the
+// fields kind and inputs, so a refused post that carried them is sent once more without them; when
+// that one is taken, no later record of the job carries them (ADR 0026).
+func (r *jobReporter) timeline(ctx context.Context, recs []protocol.TimelineRecord) error {
+	r.mu.Lock()
+	skip := r.noKind
+	r.mu.Unlock()
+	if skip {
+		return r.c.Timeline(ctx, r.id, r.token, withoutKind(recs))
+	}
+	err := r.c.Timeline(ctx, r.id, r.token, recs)
+	var se interface{ StatusCode() int }
+	if err == nil || !errors.As(err, &se) || se.StatusCode() != http.StatusBadRequest && se.StatusCode() != http.StatusUnprocessableEntity {
+		return err
+	}
+	if !slices.ContainsFunc(recs, func(x protocol.TimelineRecord) bool { return x.Kind != "" || x.Inputs != nil }) {
+		return err
+	}
+	if err2 := r.c.Timeline(ctx, r.id, r.token, withoutKind(recs)); err2 != nil {
+		return err2
+	}
+	r.mu.Lock()
+	if !r.noKind {
+		r.noKind = true
+		r.warnLocked("the server does not accept the kind and inputs of step records (an older server), so they are not sent")
+	}
+	r.mu.Unlock()
+	return nil
+}
+
+func withoutKind(recs []protocol.TimelineRecord) []protocol.TimelineRecord {
+	out := slices.Clone(recs)
+	for i := range out {
+		out[i].Kind, out[i].Inputs = "", nil
+	}
+	return out
+}
+
 // sendVariables posts the queued secret variables until none is left.
 func (r *jobReporter) sendVariables() bool {
 	for {
@@ -322,7 +431,7 @@ func (r *jobReporter) sendVariables() bool {
 			return true
 		}
 		for _, part := range splitReport(vars, protocol.MaxVariables) {
-			if !r.post(fmt.Sprintf("%d secret variables", len(part)), func(ctx context.Context) error {
+			if !r.post(fmt.Sprintf("%d secret variables", len(part)), false, func(ctx context.Context) error {
 				return r.c.Variables(ctx, r.id, r.token, part)
 			}) {
 				return false

@@ -26,16 +26,24 @@ type Artifact struct {
 	CreatedAt  time.Time
 	PrunedAt   *time.Time
 	Stage      string // the stage of the job that published it; "": none (plan R71)
+	Attempt    int    // the attempt of that stage (ADR 0026); a rerun may publish a name again
 }
 
 const artifactCols = `id, run_id, dispatch_id, name, object_key, sha256, size, properties, created_at, pruned_at,
 	coalesce((SELECT s.name FROM dispatches d JOIN run_jobs j ON j.id = d.job_id JOIN run_stages s ON s.id = j.stage_id
-		WHERE d.id = artifacts.dispatch_id), '')`
+		WHERE d.id = artifacts.dispatch_id), ''), attempt`
 
 func scanArtifact(row pgx.Row) (Artifact, error) {
 	var a Artifact
-	err := row.Scan(&a.ID, &a.RunID, &a.DispatchID, &a.Name, &a.ObjectKey, &a.SHA256, &a.Size, &a.Properties, &a.CreatedAt, &a.PrunedAt, &a.Stage)
+	err := row.Scan(&a.ID, &a.RunID, &a.DispatchID, &a.Name, &a.ObjectKey, &a.SHA256, &a.Size, &a.Properties, &a.CreatedAt, &a.PrunedAt, &a.Stage, &a.Attempt)
 	return a, err
+}
+
+// attemptOf is the attempt of the stage of the job that dispatch id runs: the attempt an artifact
+// it publishes belongs to (ADR 0026). A dispatch without a job (none yet) is attempt 1.
+func attemptOf(id string) string {
+	return `coalesce((SELECT s.attempt FROM dispatches d JOIN run_jobs j ON j.id = d.job_id JOIN run_stages s ON s.id = j.stage_id
+		WHERE d.id = ` + id + `), 1)`
 }
 
 var (
@@ -76,7 +84,8 @@ func MarkUpload(ctx context.Context, db DB, k JobKey, name, key string, size int
 		uploads, ar int64
 	)
 	err := db.QueryRow(ctx, `WITH `+jobGate+`,
-		taken AS (SELECT a.dispatch_id, a.sha256 FROM artifacts a, auth WHERE a.run_id = auth.run_id AND lower(a.name) = lower($4)),
+		taken AS (SELECT a.dispatch_id, a.sha256 FROM artifacts a, auth WHERE a.run_id = auth.run_id AND lower(a.name) = lower($4)
+			AND a.attempt = `+attemptOf("auth.id")+`),
 		counts AS (SELECT (SELECT upload_count FROM dispatches WHERE id = auth.id) AS uploads,
 			(SELECT count(*) FROM artifacts a WHERE a.run_id = auth.run_id) AS arts FROM auth),
 		ok AS (SELECT auth.id FROM auth, counts WHERE NOT EXISTS (SELECT 1 FROM taken) AND counts.uploads < $7 AND counts.arts < $8),
@@ -118,8 +127,8 @@ func CommitArtifact(ctx context.Context, db DB, k JobKey, a NewArtifact) (bool, 
 	var found, inserted bool
 	err := db.QueryRow(ctx, `WITH `+jobGate+`,
 		mark AS (SELECT object_key FROM object_deletions WHERE object_key = $4 AND due_at > now() FOR UPDATE),
-		ins AS (INSERT INTO artifacts (run_id, dispatch_id, name, object_key, sha256, size, properties)
-			SELECT auth.run_id, auth.id, $5, mark.object_key, $6, $7, coalesce($8::jsonb, '{}') FROM auth, mark
+		ins AS (INSERT INTO artifacts (run_id, dispatch_id, name, object_key, sha256, size, properties, attempt)
+			SELECT auth.run_id, auth.id, $5, mark.object_key, $6, $7, coalesce($8::jsonb, '{}'), `+attemptOf("auth.id")+` FROM auth, mark
 			ON CONFLICT DO NOTHING RETURNING object_key),
 		del AS (DELETE FROM object_deletions d USING ins WHERE d.object_key = ins.object_key)
 		SELECT EXISTS (SELECT 1 FROM auth), EXISTS (SELECT 1 FROM ins)`,
@@ -134,7 +143,8 @@ func CommitArtifact(ctx context.Context, db DB, k JobKey, a NewArtifact) (bool, 
 	}
 	// Nothing inserted: a fresh snapshot tells a repeated commit from a conflict or an expiry.
 	held, err := scanArtifact(db.QueryRow(ctx, `SELECT `+artifactCols+` FROM artifacts
-		WHERE run_id = (SELECT run_id FROM dispatches WHERE id = $1) AND lower(name) = lower($2)`, k.Dispatch, a.Name))
+		WHERE run_id = (SELECT run_id FROM dispatches WHERE id = $1) AND lower(name) = lower($2)
+			AND attempt = `+attemptOf("$1")+``, k.Dispatch, a.Name))
 	switch err = one(err); {
 	case err == nil && held.DispatchID == k.Dispatch && held.SHA256 == a.SHA256 && held.Size == a.Size:
 		return false, nil
@@ -158,71 +168,23 @@ func JobRun(ctx context.Context, db DB, k JobKey) (Run, error) {
 	return r, one(err)
 }
 
-// RunArtifacts returns the artifacts of run, pruned ones included, by name.
+// RunArtifacts returns the artifacts of run, pruned ones included, by name: the newest attempt of
+// each name (ADR 0026).
 func RunArtifacts(ctx context.Context, db DB, run int64) ([]Artifact, error) {
-	rows, err := db.Query(ctx, `SELECT `+artifactCols+` FROM artifacts WHERE run_id = $1 ORDER BY lower(name)`, run)
+	rows, err := db.Query(ctx, `SELECT DISTINCT ON (lower(name)) `+artifactCols+` FROM artifacts WHERE run_id = $1
+		ORDER BY lower(name), attempt DESC`, run)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Artifact, error) { return scanArtifact(row) })
 }
 
-// RunArtifact returns the artifact name, in any case, of run. ErrNotFound: none.
+// RunArtifact returns the artifact name, in any case, of run, from its newest attempt. ErrNotFound: none.
 func RunArtifact(ctx context.Context, db DB, run int64, name string) (Artifact, error) {
-	a, err := scanArtifact(db.QueryRow(ctx, `SELECT `+artifactCols+` FROM artifacts WHERE run_id = $1 AND lower(name) = lower($2)`,
+	a, err := scanArtifact(db.QueryRow(ctx, `SELECT `+artifactCols+` FROM artifacts WHERE run_id = $1 AND lower(name) = lower($2)
+		ORDER BY attempt DESC LIMIT 1`,
 		run, name))
 	return a, one(err)
-}
-
-// keepSet holds, as id, the newest $2 selectable Succeeded runs of each pipeline (R31).
-const keepSet = `keep AS (SELECT id FROM (SELECT r.id, row_number() OVER (PARTITION BY r.pipeline_id ORDER BY r.id DESC) AS n
-		FROM runs r WHERE r.result = 'Succeeded' AND ` + selectable + `) k WHERE n <= $2)`
-
-// PruneCandidates returns, in id order, up to limit ids above after of the runs that finished more
-// than days ago and hold artifacts not pruned yet, leaving out what a rollback may need (R31): a
-// redeploy source, the newest keep selectable Succeeded runs of each pipeline, and a run pinned as
-// a pipeline resource by one of those or by a run that is not completed.
-func PruneCandidates(ctx context.Context, db DB, days, keep int, after int64, limit int) ([]int64, error) {
-	rows, err := db.Query(ctx, `WITH `+keepSet+`,
-		guard AS (SELECT id FROM keep UNION SELECT redeploy_of_run_id FROM runs WHERE redeploy_of_run_id IS NOT NULL
-			UNION SELECT id FROM runs WHERE status <> 'completed'),
-		pinned AS (SELECT (e.value ->> 'run')::bigint AS id FROM runs p JOIN guard g ON g.id = p.id, jsonb_each(p.resources) e
-			WHERE jsonb_typeof(e.value -> 'run') = 'number')
-		SELECT DISTINCT a.run_id FROM artifacts a JOIN runs r ON r.id = a.run_id
-		WHERE a.pruned_at IS NULL AND r.finished_at < now() - make_interval(days => $1) AND a.run_id > $3
-			AND NOT EXISTS (SELECT 1 FROM guard WHERE guard.id = a.run_id)
-			AND NOT EXISTS (SELECT 1 FROM pinned WHERE pinned.id = a.run_id)
-		ORDER BY a.run_id LIMIT $4`, days, keep, after, limit)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, pgx.RowTo[int64])
-}
-
-// PruneRun prunes the artifacts of run in tx and marks their objects due for deletion now, unless,
-// read after the caller's LockRun, run is a redeploy source or a run that is a redeploy source or
-// not completed pins it. A redeploy locks its source run too, so none can start from artifacts
-// being pruned. It returns the keys it pruned.
-func PruneRun(ctx context.Context, tx pgx.Tx, run int64) ([]string, error) {
-	var guarded bool
-	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM runs WHERE redeploy_of_run_id = $1)
-		OR EXISTS (SELECT 1 FROM runs p, jsonb_each(p.resources) e WHERE jsonb_typeof(e.value -> 'run') = 'number'
-			AND (e.value ->> 'run')::bigint = $1
-			AND (p.status <> 'completed' OR EXISTS (SELECT 1 FROM runs s WHERE s.redeploy_of_run_id = p.id)))`, run).Scan(&guarded)
-	if err != nil || guarded {
-		return nil, err
-	}
-	rows, err := tx.Query(ctx, "SELECT admin_prune($1)", run)
-	if err != nil {
-		return nil, err
-	}
-	keys, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil || len(keys) == 0 {
-		return keys, err
-	}
-	_, err = tx.Exec(ctx, `INSERT INTO object_deletions (object_key, due_at) SELECT k, now() FROM unnest($1::text[]) k
-		ON CONFLICT (object_key) DO UPDATE SET due_at = least(object_deletions.due_at, now())`, keys)
-	return keys, err
 }
 
 // sweepAge is how long past due a deletion mark waits for the sweep, so a commit that read the mark

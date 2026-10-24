@@ -40,6 +40,8 @@ type Server struct {
 	mux     *http.ServeMux
 	disp    *dispatcher.Dispatcher
 	opts    Options
+	// checkSlots bounds the pipeline checks that reach a git host at once on this replica.
+	checkSlots chan struct{}
 }
 
 // Options are the settings the API needs.
@@ -75,6 +77,9 @@ type Options struct {
 	Objects objects.Store
 	// Tasks is the compiler's task catalogue, which GET /api/tasks lists.
 	Tasks *tasks.Catalog
+	// ArtifactKeepRuns and ArtifactRetentionDays are CI_ARTIFACT_KEEP_RUNS and
+	// CI_ARTIFACT_RETENTION_DAYS, which the run leases route reports and words its labels with.
+	ArtifactKeepRuns, ArtifactRetentionDays int
 }
 
 // route is a declared route with its handler.
@@ -122,7 +127,8 @@ func newServer(pool *pgxpool.Pool, roles *rbac.Cache, o Options, extra ...route)
 		o.LostClaim = 30 * time.Second
 	}
 	s := &Server{pool: pool, rbac: roles, authn: &auth.Authenticator{DB: pool, Idle: o.SessionTTL},
-		proxies: o.TrustedProxies, log: o.Log, mux: http.NewServeMux(), disp: dispatcher.New(pool, o.Hub, o.Log, o.Sealer), opts: o}
+		proxies: o.TrustedProxies, log: o.Log, mux: http.NewServeMux(), disp: dispatcher.New(pool, o.Hub, o.Log, o.Sealer), opts: o,
+		checkSlots: make(chan struct{}, maxChecksRunning)}
 	s.routes = append(s.table(), extra...)
 	for _, rt := range s.routes {
 		s.mux.HandleFunc(rt.Method+" "+rt.Pattern, s.handle(rt))
@@ -227,7 +233,7 @@ func (s *Server) table() []route {
 		project(r("POST", "/api/approvals/{id}/approve", rbac.ApprovalsView, s.approve)),
 		project(r("POST", "/api/approvals/{id}/reject", rbac.ApprovalsView, s.reject)),
 	}, s.roleRoutes(), s.robotRoutes(), s.auditRoutes(), s.guideRoutes(), s.historyRoutes(), s.environmentRoutes(),
-		s.renewRoutes(), s.folderRoutes())
+		s.renewRoutes(), s.folderRoutes(), s.rerunRoutes(), s.leaseRoutes(), s.favouriteRoutes(), s.changeRoutes(), s.wizardRoutes())
 }
 
 func (s *Server) handle(rt route) http.HandlerFunc {

@@ -41,6 +41,7 @@ type messageRun struct {
 	BuildNumber string `json:"buildNumber"`
 	IsRedeploy  bool   `json:"isRedeploy"`
 	Reason      string `json:"reason"`
+	Attempt     int    `json:"attempt"` // 1, then one more per rerun of the run (ADR 0026)
 }
 
 // messageJob names the job. job.cycle is not sent: the agent derives Strategy.CycleName from each
@@ -49,6 +50,7 @@ type messageJob struct {
 	Name        string              `json:"name"`
 	Kind        string              `json:"kind"`
 	DisplayName string              `json:"displayName"`
+	Pool        string              `json:"pool"` // the name of the pool the job runs in, for the agent's Initialize job log
 	Hooks       []string            `json:"hooks,omitempty"`
 	Strategy    string              `json:"strategy,omitempty"`
 	Environment *messageEnvironment `json:"environment,omitempty"`
@@ -107,7 +109,11 @@ func (rc *runCtx) dispatch(ctx context.Context, in *instance, d store.NewDispatc
 	if err != nil {
 		return 0, err
 	}
-	return id, store.SetDispatchMessage(ctx, rc.tx, id, rc.jobMessage(in, id, vars, hooks, d.TargetName))
+	msg := rc.jobMessage(in, id, vars, hooks, d.TargetName)
+	if msg.Job.Pool, err = store.PoolNameByID(ctx, rc.tx, d.PoolID); err != nil {
+		return 0, err
+	}
+	return id, store.SetDispatchMessage(ctx, rc.tx, id, msg)
 }
 
 // jobMessage builds the job message of dispatch id of instance in, with variables vars. A plain job
@@ -119,7 +125,7 @@ func (rc *runCtx) jobMessage(in *instance, id int64, vars map[string]string, hoo
 	j := in.job
 	m := jobMessage{
 		Run: messageRun{ID: rc.run.ID, BuildNumber: rc.run.BuildNumber, IsRedeploy: rc.run.Reason == "Redeploy",
-			Reason: rc.run.Reason},
+			Reason: rc.run.Reason, Attempt: max(rc.run.Attempt, 1)},
 		Job:       messageJob{Name: j.Name, Kind: j.Kind, DisplayName: j.DisplayName, Workspace: j.Workspace},
 		Variables: vars, Secrets: map[string]string{}, Services: map[string]any{},
 		Connections:       map[string]any{},

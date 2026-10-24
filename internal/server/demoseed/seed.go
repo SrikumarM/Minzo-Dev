@@ -59,6 +59,7 @@ type seeder struct {
 	password string // the generated one
 	admin    int64  // demo.admin
 	created  int
+	runIDs   map[int64][]int64 // the runs of each pipeline this seed made, oldest first
 }
 
 // Seed writes the demo data that is missing, by natural key, and leaves what exists alone: run
@@ -73,7 +74,7 @@ func Seed(ctx context.Context, pool *pgxpool.Pool, o Options) (res Result, err e
 	if err != nil {
 		return res, err
 	}
-	s := &seeder{ctx: ctx, o: o, sealer: sealer, compiler: comp, now: time.Now()}
+	s := &seeder{ctx: ctx, o: o, sealer: sealer, compiler: comp, now: time.Now(), runIDs: map[int64][]int64{}}
 	err = store.InTx(ctx, pool, func(tx pgx.Tx) (err error) {
 		defer func() {
 			if r := recover(); r != nil {
@@ -107,6 +108,7 @@ func (s *seeder) seed() {
 	s.library()
 	s.pipelines()
 	s.history()
+	s.retention()
 }
 
 func (s *seeder) missing(q string, args ...any) bool {

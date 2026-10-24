@@ -3,7 +3,9 @@
 > Status: implemented on the agent in milestone M8: `task.setvariable`, `task.setsecret`,
 > `task.logissue`, `task.complete`, `task.prependpath`, `task.setprogress` (accepted and ignored)
 > and the formatting commands. The upload, artifact and build commands are not in v1: the agent
-> ignores them with a warning, and their sections below are the design.
+> ignores them with a warning, and their sections below are the design. Since milestone M14e the
+> log viewer folds `##[group]` lines, and the agent writes a standard frame of its own around every
+> step ([Groups](#groups), [Standard step output](#standard-step-output)).
 
 Logging commands are lines a script or task prints to talk to the agent: set variables, mask
 secrets, report issues, set the result, upload files and style the log. This page defines the
@@ -28,6 +30,8 @@ syntax, the escapes and every command.
 - [build.addbuildtag](#buildaddbuildtag)
 - [build.uploadlog](#builduploadlog)
 - [Formatting commands](#formatting-commands)
+- [Groups](#groups)
+- [Standard step output](#standard-step-output)
 - [Rules](#rules)
 
 ## Syntax
@@ -389,8 +393,8 @@ Formatting commands change how a line is shown in the log viewer. They use `##[.
 
 | Command | Effect |
 |---|---|
-| `##[group]<title>` | Starts a group named `<title>`. The web UI shows the line bold; collapsing is not in v1. |
-| `##[endgroup]` | Ends the current group. |
+| `##[group]<title>` | Starts a group named `<title>`. The web UI shows the title as a fold header and folds the lines up to the matching `##[endgroup]` ([Groups](#groups)). |
+| `##[endgroup]` | Ends the current group. The web UI does not show the line. |
 | `##[section]<text>` | Section header line. |
 | `##[warning]<text>` | Line styled as a warning. |
 | `##[error]<text>` | Line styled as an error. |
@@ -419,7 +423,119 @@ Write-Host "##[error]Database not reachable"
 The agent stores formatting lines as they are written; the web UI styles them. `##[warning]` and `##[error]` create no timeline issue: use `task.logissue` for that. A
 `##[name]` that is not in the table, or one without its `]`, is malformed ([Rules](#rules)).
 
-Collapsible and nested groups are not in v1.
+## Groups
+
+The agent stores `##[group]` and `##[endgroup]` lines as they are written. The web UI folds them, one step at a time (since M14e):
+
+- A group starts at a `##[group]<title>` line and ends at the matching `##[endgroup]`. The header shows the title and the number of lines inside, nested groups included. The `##[endgroup]` line itself is not shown.
+- Groups nest up to 4 deep. A `##[group]` inside 4 open groups shows as a plain heading line and opens no group; its `##[endgroup]` still pairs with it.
+- A group still open at the end of its step closes there. A group never reaches into the next step, and an `##[endgroup]` without a group is ignored.
+- A group with more than 15 lines inside starts collapsed. A group with 15 or fewer starts open. Both groups of the `Initialize job` step start collapsed, whatever their size.
+- While a step still runs, its newest group, and the groups around it, stay open, so the line being written is in view.
+- The viewer can expand or collapse every group at once from the pane's menu. A search, and a link to a line (`#step=3&line=20`), open the groups around the line they go to.
+
+Folding changes only how the viewer draws the log. The stored lines, the raw log download and the search by the server are the same with or without groups, and `##[group]` and `##[endgroup]` are still in the raw log.
+
+```bash
+echo "##[group]Restore packages"
+npm ci
+echo "##[endgroup]"
+```
+
+## Standard step output
+
+Since M14e the agent writes the same frame around every job and step, so a log reads the same whatever the task, and a reader can find the setup, each step's command and result, and the totals ([ADR 0026](adr/0026-stage-attempts-retention-leases-structured-job-logs-and-new-pipeline-wizard.md)). The lines go through the same masked path as a script's own output and are never parsed as logging commands. The frame adds about 30 lines to a step, and the log limits do not change ([Rules](#rules), and [api/agent-protocol.md](api/agent-protocol.md#post-dispatchesidlogs)).
+
+A job log is a list of steps. Step 0 and the last step belong to the agent: the job message has no step for them ([api/agent-protocol.md](api/agent-protocol.md#standard-records)).
+
+| Step | Name | What it logs |
+|---|---|---|
+| `0` | `Initialize job` | Two groups, both collapsed in the viewer. `Job preparation`: the agent's name and id, its version, operating system and architecture, host name, work folder, the workspace folders the job created, the pool, the job and its instance, strategy and environment, the job and cancel timeouts, the agent's capability count, the demands the job matched when the server sends them, and `Run attempt` when the run was rerun. `Job preparation parameters`: the variables (a secret as `name: ***`), read-only variable names, the repositories with the pinned sha and ref, the connections as `name (kind)` and never their auth, the steps with their kind and condition, and the tasks with their versions |
+| `1` to `steps` | The step's display name | The step's frame, below |
+| `steps+1` | `Finalize job` | The temp folder emptied, the output variables the job set (a secret as `***`), `Issues: N errors, M warnings`, `Result` and `Duration` of the whole job |
+
+`Job preparation parameters` lists at most 500 entries in all, taken across the variables, repositories, connections, steps and tasks in that order, then `  and N more`.
+
+Each real step writes:
+
+1. `##[section]Starting: <name>`.
+2. For a task, `Task: <name>@<version>`. For an inline script, one `##[command]` line per script line, the first 20 and then `##[command]... and N more lines`. A script that declares a secret ([the rule](api/agent-protocol.md#standard-records)) is not printed: its line reads `##[command](the script declares a secret, so it is not shown)`.
+3. The task's own output.
+4. `##[section]Finishing: <name>`, then `Result: <result>`, `Exit code: <n>` for a script task only, and `Duration: <time>`.
+
+A task adds statistics between the first and the last block, as `Label: value` lines. They state only what the agent measured:
+
+| Task | Lines |
+|---|---|
+| Publish an artifact | `Artifact`, `Path`, `Files processed`, `Size before packing`, `Size after packing`, `Compression saved`, `SHA-256`, `Upload attempts`, `Upload duration` and `Average rate`. For an archive of 8 MiB or more, `Upload progress: N% (x of y)` at each 10 percent, at most 12 lines an attempt. There are no chunk or deduplication figures: the upload is one request |
+| Download an artifact | `Artifact`, `Run`, `Files extracted`, `Size`, `SHA-256 verified` and `Download duration` |
+| Checkout | `Ref`, `Fetch depth`, the `##[command]` git lines, and `HEAD is now at <short sha> <subject>`. The access token travels in an environment header, so it is never in a command line |
+| Cache | `Cache hit` (`exact`, `restore key` or `miss`), `Matched key`, `Size`, `Files`, and `Restore duration` or `Save duration` |
+| HTTP request | `Request: <METHOD> <url>` with the query shown as `?***` and any password in the address hidden, `Status` and `Request duration` |
+| Docker and IIS | The command lines as `##[command]` lines, and the task's own output |
+
+A step that is skipped has no lines. The record still shows its kind, so the step list keeps its place.
+
+Sample, as the viewer lists it (the `---` lines mark the steps and are not log lines):
+
+```text
+--- 0 Initialize job
+##[group]Job preparation
+Agent: build-02 (id 7)
+Agent version: 1.0.0
+Operating system: linux amd64
+Pool: linux
+Job: Deploy (IIS production)
+Job timeout: 60 minutes
+##[endgroup]
+##[group]Job preparation parameters
+Variables:
+  Build.BuildId: 1234
+  deployKey: ***
+Steps:
+  1 task Validate Parameters: succeeded()
+  2 task Download artifacts: succeeded()
+  3 task Deploy: succeeded()
+##[endgroup]
+--- 1 Validate Parameters
+##[section]Starting: Validate Parameters
+Task: CommandLine@1.0.0
+##[command]test -n "$(appName)"
+##[section]Finishing: Validate Parameters
+Result: Succeeded
+Exit code: 0
+Duration: 3ms
+--- 2 Download artifacts
+##[section]Starting: Download artifacts
+Task: ArtifactDownload@1.0.0
+Artifact: drop
+Run: 1234
+Files extracted: 2
+Size: 48213377 bytes (46.0 MiB)
+SHA-256 verified: 5f1c0d…e9
+Download duration: 1.2s
+##[section]Finishing: Download artifacts
+Result: Succeeded
+Duration: 1.3s
+--- 3 Deploy
+##[section]Starting: Deploy
+Task: CommandLine@1.0.0
+##[command]echo "deploying"
+##[group]Copy files
+Copying 2 files
+##[endgroup]
+##[section]Finishing: Deploy
+Result: Succeeded
+Exit code: 0
+Duration: 2m22.4s
+--- 4 Finalize job
+Temp folder emptied: /srv/ci/work/_temp
+Issues: 0 errors, 0 warnings
+Result: Succeeded
+Duration: 2m25.1s
+```
+
+The viewer also offers the task's resolved inputs for each step (`inputs` on the record, masked, secrets as `***`), a search, a raw log download and a link to any line. They are described in [web-ui.md](web-ui.md#6-run).
 
 ## Rules
 

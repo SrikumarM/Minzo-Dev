@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -39,6 +40,8 @@ stages:
           - checkout: self
           - bash: make build
             displayName: Compile the application
+            env:
+              REGISTRY_TOKEN: $(REGISTRY_TOKEN)
   - stage: Test
     dependsOn: Build
     jobs:
@@ -46,8 +49,14 @@ stages:
         steps:
           - bash: make test
             displayName: Run unit tests
+      - job: Lint
+        steps:
           - bash: make lint
             displayName: Lint
+      - job: Integration
+        steps:
+          - bash: make integration
+            displayName: Run integration tests
 `
 
 const deployYAML = `pool: demo-linux
@@ -59,6 +68,11 @@ stages:
           - checkout: self
           - bash: make package
             displayName: Package the release
+            env:
+              REGISTRY_TOKEN: $(REGISTRY_TOKEN)
+          - publish: dist
+            artifact: drop
+            displayName: Upload Artifact
   - stage: Deploy_staging
     dependsOn: Build
     jobs:
@@ -68,8 +82,17 @@ stages:
           runOnce:
             deploy:
               steps:
+                - bash: test -n "$(Build.BuildNumber)"
+                  displayName: Validate Parameters
+                - bash: echo "release $(Build.BuildNumber)"
+                  displayName: Compute release label
+                - publish: release.txt
+                  artifact: plan-staging
+                  displayName: Upload Artifact
                 - bash: ./deploy.sh staging
                   displayName: Deploy to staging
+                  env:
+                    DEPLOY_TOKEN: $(DEPLOY_TOKEN)
   - stage: Deploy_production
     dependsOn: Deploy_staging
     jobs:
@@ -79,22 +102,32 @@ stages:
           runOnce:
             deploy:
               steps:
+                - bash: test -n "$(Build.BuildNumber)"
+                  displayName: Validate Parameters
+                - bash: echo "release $(Build.BuildNumber)"
+                  displayName: Compute release label
+                - publish: release.txt
+                  artifact: plan-production
+                  displayName: Upload Artifact
                 - bash: ./deploy.sh production
                   displayName: Deploy to production
+                  env:
+                    DEPLOY_TOKEN: $(DEPLOY_TOKEN)
 `
 
 // demoPipeline is a pipeline to register and the runs its history holds, oldest first. A run state
-// is ok, fail, cancel, running, approval (waits at Production), approved, rejected or queued.
+// is ok, fail, cancel, running, approval (waits at Production), approved, rejected, queued or
+// redeploy (of the pipeline's first run: its Build stage is Skipped).
 type demoPipeline struct {
 	project, name, folder, conn, repo, yaml string
 	runs                                    []string
 }
 
 var demoPipelines = []demoPipeline{
-	{"Demo-Shop", "web-ci", "apps/web", "shop-github", "demo/shop", "ci", []string{"ok", "ok", "fail", "ok", "ok"}},
-	{"Demo-Shop", "web-release", "apps/web", "shop-github", "demo/shop", "deploy", []string{"ok", "ok", "approval"}},
-	{"Demo-Shop", "api-ci", "apps/api", "shop-github", "demo/shop", "ci", []string{"ok", "fail", "cancel", "running"}},
-	{"Demo-Shop", "api-release", "apps/api", "shop-github", "demo/shop", "deploy", []string{"ok", "approved", "rejected"}},
+	{"Demo-Shop", "web-ci", "shop/web", "shop-github", "demo/shop", "ci", []string{"ok", "ok", "fail", "ok", "ok"}},
+	{"Demo-Shop", "web-release", "shop/web", "shop-github", "demo/shop", "deploy", []string{"ok", "ok", "redeploy", "approval"}},
+	{"Demo-Shop", "api-ci", "shop/api", "shop-github", "demo/shop", "ci", []string{"ok", "fail", "cancel", "running"}},
+	{"Demo-Shop", "api-release", "shop/api", "shop-github", "demo/shop", "deploy", []string{"ok", "approved", "rejected"}},
 	{"Demo-Shop", "infra-plan", "infra", "shop-devops", "demo/infra", "ci", []string{"ok", "ok"}},
 	{"Demo-Shop", "shop-nightly", "", "shop-github", "demo/shop", "ci", []string{"ok", "ok", "fail"}},
 	{"Demo-Platform", "platform-ci", "", "platform-gitlab", "demo/platform", "ci", []string{"ok", "ok", "queued"}},
@@ -105,14 +138,42 @@ var demoPipelines = []demoPipeline{
 var stagesOf = map[string]map[string][]string{
 	"ci": {"ok": {"ok", "ok"}, "fail": {"ok", "fail"}, "cancel": {"ok", "cancel"}, "running": {"ok", "run"}},
 	"deploy": {"ok": {"ok", "ok", "ok"}, "approved": {"ok", "ok", "ok"}, "approval": {"ok", "ok", "wait"},
-		"rejected": {"ok", "ok", "reject"}},
+		"rejected": {"ok", "ok", "reject"}, "redeploy": {"skip", "ok", "ok"}},
+}
+
+// reruns are the runs that got a second attempt: the run n of a pipeline, by the rerun of a stage
+// in a mode. The Test stage of web-ci run 3 failed in one job and passed in two, so its rerun
+// carries those two over; the Build stage of the first web-release run is rerun whole.
+var reruns = map[string]struct {
+	n           int
+	stage, mode string
+}{
+	"web-ci":      {2, "Test", store.RerunFailedMode},
+	"web-release": {0, "Build", store.RerunStageMode},
+}
+
+// pins and favourites are the retention leases and stars the seed makes: pipeline, run number or
+// "" for a star, and the user.
+var pins = []struct {
+	pipeline string
+	number   int64
+	user     string
+	note     string
+}{
+	{"web-ci", 4, "demo.alice", "Release candidate build"},
+	{"api-release", 2, "demo.admin", "Last known good deployment"},
+}
+
+var favourites = []struct{ pipeline, user string }{
+	{"web-ci", "demo.admin"}, {"api-release", "demo.admin"}, {"web-release", "demo.alice"},
 }
 
 var subjects = []string{"Fix the cart total rounding", "Add retry to the payment client", "Bump the base image", "Speed up the search index",
 	"Tidy the release notes script", "Cover the coupon edge cases", "Update the shipping rates", "Remove the old feature flag"}
 
 func (s *seeder) pipelines() {
-	for _, f := range []struct{ project, path string }{{"Demo-Shop", "archive/2025"}, {"Demo-Platform", "tools/experimental"}} {
+	for _, f := range []struct{ project, path string }{{"Demo-Shop", "archive/2025"}, {"Demo-Shop", "shop/api"}, {"Demo-Shop", "shop/web"},
+		{"Demo-Platform", "tools/experimental"}} {
 		if _, err := store.FolderByPath(s.ctx, s.tx, f.project, f.path); !errors.Is(err, store.ErrNotFound) {
 			must0(err)
 			continue
@@ -193,9 +254,14 @@ func (s *seeder) run(pl store.Pipeline, d demoPipeline, state string, n int, at 
 	subject := subjects[(int(pl.ID)+n)%len(subjects)]
 	user := must(store.UserByID(s.ctx, s.tx, by))
 	p := s.compile(d.yaml, pl.YAMLPath, sha, branch)
-	run := must(store.CreateRun(s.ctx, s.tx, store.NewRun{PipelineID: pl.ID, BuildNumber: build, Name: build + " " + subject, Reason: "Manual",
+	nr := store.NewRun{PipelineID: pl.ID, BuildNumber: build, Name: build + " " + subject, Reason: "Manual",
 		SourceBranch: branch, SourceSHA: sha, Plan: p, PullRequest: pull, RequestedByUserID: by, RequestedFor: user.DisplayName,
-		Resources: map[string]any{"self": map[string]any{"repository": pl.RepositoryID, "sha": sha, "ref": branch}}}))
+		Resources: map[string]any{"self": map[string]any{"repository": pl.RepositoryID, "sha": sha, "ref": branch}}}
+	if state == "redeploy" {
+		nr.Reason, nr.RedeployOfRunID = "Redeploy", s.runIDs[pl.ID][0]
+	}
+	run := must(store.CreateRun(s.ctx, s.tx, nr))
+	s.runIDs[pl.ID] = append(s.runIDs[pl.ID], run.ID)
 	s.audit("run.queue", "run", itoa(run.ID), map[string]any{"project": pl.Project, "pipeline": pl.Name, "number": run.Number})
 
 	status, result, waiting := "running", "", ""
@@ -205,7 +271,7 @@ func (s *seeder) run(pl store.Pipeline, d demoPipeline, state string, n int, at 
 	switch state {
 	case "queued":
 		status, waiting = "queued", "fork"
-	case "ok", "approved":
+	case "ok", "approved", "redeploy":
 		status, result = "completed", protocol.Succeeded
 	case "fail", "rejected":
 		status, result = "completed", protocol.Failed
@@ -236,37 +302,36 @@ func (s *seeder) run(pl store.Pipeline, d demoPipeline, state string, n int, at 
 	if state == "cancel" {
 		s.audit("run.cancel", "run", itoa(run.ID), map[string]any{"project": pl.Project, "pipeline": pl.Name, "number": run.Number})
 	}
+	if state == "redeploy" {
+		s.audit("run.redeploy", "run", itoa(run.ID), map[string]any{"project": pl.Project, "pipeline": pl.Name, "number": run.Number,
+			"redeployOfRunId": nr.RedeployOfRunID})
+	}
+	if r, ok := reruns[pl.Name]; ok && r.n == n {
+		s.rerun(run, p, r.stage, r.mode, end)
+	}
 }
 
 // stages writes the stage, job instance and dispatch rows of a started run, one stage after the
 // other from at, and returns when the last of them ended. A stage state is ok, fail, cancel, run
-// (a job running on build-02), wait (for the approval at Production) or reject.
+// (a job running on build-02), wait (for the approval at Production), reject or skip. In a stage
+// that fails, is canceled or runs, the first job has that state and the other jobs passed.
 func (s *seeder) stages(run store.Run, p *plan.Plan, project string, states []string, at time.Time, runState string) time.Time {
 	names := make([]string, len(p.Stages))
-	var jobs []store.NewJob
-	rows := func() ([]store.RunStage, []store.RunJob) {
-		return must(store.StagesOfRun(s.ctx, s.tx, run.ID)), must(store.JobsOfRun(s.ctx, s.tx, run.ID))
-	}
 	for i, ps := range p.Stages {
 		names[i] = ps.Name
 	}
 	must0(store.CreateStages(s.ctx, s.tx, run.ID, names))
-	stages, _ := rows()
-	for i, ps := range p.Stages {
-		for _, j := range ps.Jobs {
-			nj := store.NewJob{StageID: stages[i].ID, Name: j.Name, Position: 1, Total: 1, Kind: "job"}
-			if j.Kind == plan.KindDeployment {
-				nj.Kind, nj.Environment = "deployment", j.Environment.Name
-			}
-			jobs = append(jobs, nj)
-		}
+	stages := must(store.StagesOfRun(s.ctx, s.tx, run.ID))
+	ids := map[string]int64{}
+	for _, st := range stages {
+		ids[st.Name] = st.ID
 	}
-	must0(store.CreateJobs(s.ctx, s.tx, run.ID, jobs))
-	stages, jobRows := rows()
+	must0(store.CreateJobs(s.ctx, s.tx, run.ID, store.PlanJobs(p, ids)))
+	jobRows := must(store.JobsOfRun(s.ctx, s.tx, run.ID))
 
 	cursor := at.Add(3 * time.Second)
 	for i, ps := range p.Stages {
-		st, job, pj := stages[i], jobRows[i], ps.Jobs[0] // each demo stage has one job
+		st, jobs := stages[i], jobsOf(jobRows, ids[ps.Name])
 		state := states[i]
 		// A decided approval comes before its stage runs.
 		gated := i == len(p.Stages)-1 && (runState == "approved" || runState == "rejected")
@@ -274,41 +339,154 @@ func (s *seeder) stages(run store.Run, p *plan.Plan, project string, states []st
 		if gated {
 			cursor = cursor.Add(90 * time.Second)
 		}
-		start, dur := cursor, time.Duration(40+25*i)*time.Second
+		start, dur := cursor, stageDuration(ps, i)
 		end := start.Add(dur)
-		st.StartedAt, job.StartedAt = &start, &start
+		st.StartedAt = &start
+		for k := range jobs {
+			jobs[k].StartedAt = &start
+		}
 		switch state {
-		case "ok", "fail", "cancel":
-			result := map[string]string{"ok": protocol.Succeeded, "fail": protocol.Failed, "cancel": protocol.Canceled}[state]
-			s.dispatch(run, job, pj, state, result, start, dur)
-			st.Status, st.Result, st.FinishedAt = "completed", &result, &end
-			job.Status, job.Result, job.FinishedAt = "completed", &result, &end
-			if state == "fail" {
-				job.Issues = []protocol.Issue{{Type: protocol.IssueError, Message: failureMessage}}
+		case "ok", "fail", "cancel", "run":
+			for k := range jobs {
+				js := state
+				if k > 0 {
+					js = "ok"
+				}
+				s.endJob(run, &jobs[k], ps.Jobs[k], js, start, dur-time.Duration(k)*4*time.Second)
 			}
-		case "run":
-			s.dispatch(run, job, pj, state, "", start, dur)
-			far := s.now.Add(30 * 24 * time.Hour)
-			st.Status, job.Status, job.DeadlineAt = "running", "running", &far
+			if state == "run" {
+				st.Status = "running"
+				break
+			}
+			result := map[string]string{"ok": protocol.Succeeded, "fail": protocol.Failed, "cancel": protocol.Canceled}[state]
+			st.Status, st.Result, st.FinishedAt = "completed", &result, &end
 		case "wait":
 			env := s.environmentID(project, ps.Jobs[0].Environment.Name)
 			s.approval(run, st, env, "", start)
 			st.Status, st.WaitingReason, st.WaitingEnvironmentID, st.StartedAt = "waiting", "approval", &env, nil
-			job.StartedAt = nil
+			jobs[0].StartedAt = nil
 		case "reject":
 			failed, skipped := protocol.Failed, protocol.Skipped
 			st.Status, st.Result, st.FinishedAt = "completed", &failed, &end
-			job.Status, job.Result, job.FinishedAt = "completed", &skipped, &end
-			job.Issues = []protocol.Issue{{Type: protocol.IssueError, Message: "the approval was rejected"}}
+			jobs[0].Status, jobs[0].Result, jobs[0].FinishedAt = "completed", &skipped, &end
+			jobs[0].Issues = []protocol.Issue{{Type: protocol.IssueError, Message: "the approval was rejected"}}
+		case "skip":
+			skipped := protocol.Skipped
+			st.Status, st.Result, st.StartedAt, st.FinishedAt, end = "completed", &skipped, nil, &start, start
+			for k := range jobs {
+				jobs[k].Status, jobs[k].Result, jobs[k].StartedAt, jobs[k].FinishedAt = "completed", &skipped, nil, &start
+			}
 		}
 		if gated {
 			s.approval(run, st, s.environmentID(project, ps.Jobs[0].Environment.Name), map[string]string{"approved": "approve", "rejected": "reject"}[runState], asked)
 		}
 		must0(store.SetStage(s.ctx, s.tx, st))
-		must0(store.SetJob(s.ctx, s.tx, job))
+		for _, j := range jobs {
+			must0(store.SetJob(s.ctx, s.tx, j))
+		}
 		cursor = end
 	}
 	return cursor
+}
+
+// stageDuration is how long the jobs of stage i run: a deployment takes minutes.
+func stageDuration(ps *plan.Stage, i int) time.Duration {
+	if ps.Jobs[0].Kind == plan.KindDeployment {
+		return time.Duration(100+21*i) * time.Second
+	}
+	return time.Duration(40+25*i) * time.Second
+}
+
+func jobsOf(rows []store.RunJob, stage int64) []store.RunJob {
+	var out []store.RunJob
+	for _, j := range rows {
+		if j.StageID == stage {
+			out = append(out, j)
+		}
+	}
+	return out
+}
+
+// endJob runs job on an agent as outcome says (ok, fail, cancel or run) and sets the job's end.
+func (s *seeder) endJob(run store.Run, job *store.RunJob, pj *plan.Job, outcome string, start time.Time, dur time.Duration) {
+	if outcome == "run" {
+		s.dispatch(run, *job, pj, outcome, "", start, dur)
+		far := s.now.Add(30 * 24 * time.Hour)
+		job.Status, job.DeadlineAt = "running", &far
+		return
+	}
+	result := map[string]string{"ok": protocol.Succeeded, "fail": protocol.Failed, "cancel": protocol.Canceled}[outcome]
+	end := start.Add(dur)
+	s.dispatch(run, *job, pj, outcome, result, start, dur)
+	job.Status, job.Result, job.FinishedAt = "completed", &result, &end
+	if outcome == "fail" {
+		job.Issues = []protocol.Issue{{Type: protocol.IssueError, Message: failureMessage}}
+	}
+}
+
+// rerun gives stage of the completed run its second attempt through the store's rerun, as a user
+// would 25 minutes after the run ended, and completes that attempt Succeeded: its jobs run again
+// except the ones the mode carries over, and the run is completed again with attempt 2.
+func (s *seeder) rerun(run store.Run, p *plan.Plan, stage, mode string, ended time.Time) {
+	must(store.RerunStage(s.ctx, s.tx, run.ID, stage, mode))
+	start := ended.Add(25 * time.Minute)
+	must(s.tx.Exec(s.ctx, "UPDATE run_stages SET superseded_at = $2 WHERE run_id = $1 AND superseded_at IS NOT NULL", run.ID, start))
+	must(s.tx.Exec(s.ctx, "UPDATE run_jobs SET superseded_at = $2 WHERE run_id = $1 AND superseded_at IS NOT NULL", run.ID, start))
+	i := slices.IndexFunc(p.Stages, func(ps *plan.Stage) bool { return ps.Name == stage })
+	var st store.RunStage
+	for _, r := range must(store.StagesOfRun(s.ctx, s.tx, run.ID)) {
+		if r.Name == stage {
+			st = r
+		}
+	}
+	dur := stageDuration(p.Stages[i], i)
+	end := start.Add(dur)
+	for k, job := range jobsOf(must(store.JobsOfRun(s.ctx, s.tx, run.ID)), st.ID) {
+		if job.CarriedFromJobID != nil {
+			continue
+		}
+		job.StartedAt = &start
+		s.endJob(run, &job, p.Stages[i].Jobs[k], "ok", start, dur)
+		must0(store.SetJob(s.ctx, s.tx, job))
+	}
+	ok := protocol.Succeeded
+	st.Status, st.Result, st.StartedAt, st.FinishedAt = "completed", &ok, &start, &end
+	must0(store.SetStage(s.ctx, s.tx, st))
+	must(s.tx.Exec(s.ctx, `UPDATE runs SET status = 'completed', result = $2, finished_at = $3, status_stale = false WHERE id = $1`,
+		run.ID, ok, end))
+	s.audit("run.rerun", "run", itoa(run.ID), map[string]any{"project": run.Project, "pipeline": run.Pipeline, "number": run.Number,
+		"stage": stage, "mode": mode, "attempt": 2})
+}
+
+// retention pins two runs, one for Alice and one for the admin, and stars three pipelines. A pin
+// or a star that exists is left alone.
+func (s *seeder) retention() {
+	for _, pin := range pins {
+		var run int64
+		if err := s.tx.QueryRow(s.ctx, `SELECT r.id FROM runs r JOIN pipelines p ON p.id = r.pipeline_id
+			WHERE p.name = $1 AND r.number = $2 AND r.status = 'completed'`, pin.pipeline, pin.number).Scan(&run); err != nil {
+			continue // a database seeded before the pins existed may lack the run
+		}
+		user := s.id("SELECT id FROM users WHERE username = $1", pin.user)
+		if !s.missing("SELECT FROM run_leases WHERE run_id = $1 AND created_by_user_id = $2", run, user) {
+			continue
+		}
+		must(store.LockRun(s.ctx, s.tx, run))
+		l, _, err := store.PinRun(s.ctx, s.tx, run, user, pin.note)
+		must0(err)
+		s.audit("run.retain", "run", itoa(run), map[string]any{"pipeline": pin.pipeline, "number": pin.number, "leaseId": *l.ID, "by": pin.user})
+	}
+	for _, f := range favourites {
+		var pl int64
+		if err := s.tx.QueryRow(s.ctx, "SELECT id FROM pipelines WHERE name = $1", f.pipeline).Scan(&pl); err != nil {
+			continue
+		}
+		user := s.id("SELECT id FROM users WHERE username = $1", f.user)
+		if s.missing("SELECT FROM pipeline_favourites WHERE user_id = $1 AND pipeline_id = $2", user, pl) {
+			must0(store.Favourite(s.ctx, s.tx, user, pl))
+			s.created++ // a star has no audit row
+		}
+	}
 }
 
 func (s *seeder) environmentID(project, name string) int64 {
@@ -335,17 +513,24 @@ func (s *seeder) approval(run store.Run, st store.RunStage, env int64, decision 
 
 const failureMessage = "Unit tests failed: 3 of 120"
 
+// stepsOf are the steps of the job's message: the deploy hook starts with the visible download of
+// the run's artifacts (R14).
 func stepsOf(pj *plan.Job) []*plan.Step {
-	if pj.Deployment != nil {
-		return pj.Deployment.Hooks["deploy"].Steps
+	if pj.Deployment == nil {
+		return pj.Steps
 	}
-	return pj.Steps
+	hook := pj.Deployment.Hooks["deploy"]
+	if !hook.AutoDownload {
+		return hook.Steps
+	}
+	return append([]*plan.Step{{Kind: plan.StepTask, DisplayName: "Download artifacts", Condition: "succeeded()", Task: "ArtifactDownload",
+		Version: "1.0.0", Inputs: map[string]string{"buildType": "current"}}}, hook.Steps...)
 }
 
-// dispatch writes the dispatch of job with its step records and log lines, through the agent
-// calls the store gives an agent: it is claimed and running for them, and ends as outcome says. A
-// running outcome leaves the dispatch running on build-02, the busy agent; every other one runs
-// and ends on build-01.
+// dispatch writes the dispatch of job with its step records, job header and log lines, through the
+// agent calls the store gives an agent: it is claimed and running for them, and ends as outcome
+// says. A running outcome leaves the dispatch running on build-02, the busy agent; every other one
+// runs and ends on build-01. A step that publishes an artifact leaves its row.
 func (s *seeder) dispatch(run store.Run, job store.RunJob, pj *plan.Job, outcome, result string, start time.Time, dur time.Duration) {
 	agentName := "build-01"
 	if outcome == "run" {
@@ -354,9 +539,13 @@ func (s *seeder) dispatch(run store.Run, job store.RunJob, pj *plan.Job, outcome
 	agent := s.id("SELECT id FROM agents WHERE name = $1", agentName)
 	pool := s.id("SELECT id FROM pools WHERE lower(name) = lower($1)", pj.Pool.Name)
 	steps := stepsOf(pj)
-	msgSteps := make([]map[string]string, len(steps))
+	msgSteps := make([]map[string]any, len(steps))
 	for i, st := range steps {
-		msgSteps[i] = map[string]string{"displayName": st.DisplayName}
+		kind := protocol.KindTask
+		if st.Kind == plan.StepCheckout {
+			kind = protocol.KindCheckout
+		}
+		msgSteps[i] = map[string]any{"seq": i + 1, "kind": kind, "displayName": st.DisplayName}
 	}
 	hook := "job"
 	if pj.Kind == plan.KindDeployment {
@@ -372,33 +561,29 @@ func (s *seeder) dispatch(run store.Run, job store.RunJob, pj *plan.Job, outcome
 			claimed_at, started_at, timeout_at, created_at)
 		VALUES ($1, $2, $3, $4, 'running', $5, $6, $7, $8, $8, $9, $8) RETURNING id`,
 		pool, run.ID, job.ID, agent, hook, map[string]any{"steps": msgSteps}, tokenHash, start.Add(2*time.Second), timeout).Scan(&id))
+	// The snapshot a claim takes (store.Claim), without an image: no v1 job runs in a container.
+	must(s.tx.Exec(s.ctx, `UPDATE dispatches SET header = (SELECT jsonb_build_object('pool', p.name, 'agent', a.name, 'agentId', a.id,
+			'os', a.os, 'arch', a.arch, 'agentVersion', a.version,
+			'capabilities', (SELECT count(*) FROM jsonb_object_keys(a.system_capabilities || a.user_capabilities)))
+		FROM agents a JOIN pools p ON p.id = a.pool_id WHERE a.id = $2) WHERE id = $1`, id, agent))
 	key := store.JobKey{Dispatch: id, Agent: agent, TokenHash: tokenHash}
 
-	step := dur / time.Duration(len(steps)+1)
+	c := &jobCtx{run: run, pj: pj, steps: steps, pool: pj.Pool.Name, outcome: outcome, start: start, dur: dur, attempt: job.Attempt,
+		source: run.ID, scroll: run.Pipeline == "web-ci" && run.Number == 5 && pj.Name == "Compile" && job.Attempt == 1}
+	if run.RedeployOfRunID != nil {
+		c.source = *run.RedeployOfRunID
+	}
+	c.agent.id = agent
+	must0(s.tx.QueryRow(s.ctx, `SELECT name, hostname, os, arch, version,
+			array(SELECT k FROM jsonb_object_keys(system_capabilities || user_capabilities) k ORDER BY k)
+		FROM agents WHERE id = $1`, agent).Scan(&c.agent.name, &c.agent.hostname, &c.agent.os, &c.agent.arch, &c.agent.ver, &c.agent.caps))
 	var recs []protocol.TimelineRecord
-	for i, st := range steps {
-		a := start.Add(3*time.Second + time.Duration(i)*step)
-		b := a.Add(step - time.Second)
-		rec := protocol.TimelineRecord{Seq: i + 1, Name: st.DisplayName, Status: protocol.StepCompleted, Result: protocol.Succeeded, StartedAt: &a, FinishedAt: &b}
-		lines := []protocol.LogLine{{TS: a, Text: "Starting: " + st.DisplayName}, {TS: a.Add(step / 2), Text: "output of " + st.DisplayName}}
-		if last := i == len(steps)-1; last {
-			switch outcome {
-			case "fail":
-				rec.Result = protocol.Failed
-				rec.Issues = []protocol.Issue{{Type: protocol.IssueError, Message: failureMessage}}
-				lines = append(lines, protocol.LogLine{TS: b, Text: "##[error]" + failureMessage})
-			case "cancel":
-				rec.Result = protocol.Canceled
-				lines = append(lines, protocol.LogLine{TS: b, Text: "##[warning]the run was canceled"})
-			case "run":
-				rec.Status, rec.Result, rec.FinishedAt = protocol.StepRunning, "", nil
-			}
+	for _, o := range c.build() {
+		must0(store.AddLogLines(s.ctx, s.tx, key, o.rec.Seq, 1, o.lines))
+		recs = append(recs, o.rec)
+		if n := o.rec.Seq; n >= 1 && n <= len(steps) && steps[n-1].Task == "ArtifactPublish" && o.rec.Result == protocol.Succeeded {
+			s.artifact(run, id, steps[n-1].Inputs["artifact"], job.Attempt, *o.rec.FinishedAt)
 		}
-		if rec.Status == protocol.StepCompleted {
-			lines = append(lines, protocol.LogLine{TS: b, Text: "Finished: " + st.DisplayName})
-		}
-		recs = append(recs, rec)
-		must0(store.AddLogLines(s.ctx, s.tx, key, i+1, 1, lines))
 	}
 	must0(store.UpsertTimeline(s.ctx, s.tx, key, recs))
 	if outcome == "run" {
@@ -411,4 +596,15 @@ func (s *seeder) dispatch(run store.Run, job store.RunJob, pj *plan.Job, outcome
 	}
 	must(s.tx.Exec(s.ctx, `UPDATE dispatches SET status = 'finished', result = $2, issues = coalesce($4::jsonb, '[]'), finished_at = $3,
 		job_token_hash = NULL WHERE id = $1`, id, result, end, issues))
+}
+
+// artifact writes the row of artifact name, published by dispatch in the given attempt of its stage.
+// shortcut: the archive is not in the bucket, only its row, so a download of a demo artifact fails
+// and the object sweep never sees it; upload a placeholder object through the S3 client when a demo
+// must download one (TD-137).
+func (s *seeder) artifact(run store.Run, dispatch int64, name string, attempt int, at time.Time) {
+	f := factsOf(run.ID, name, attempt)
+	must(s.tx.Exec(s.ctx, `INSERT INTO artifacts (run_id, dispatch_id, name, object_key, sha256, size, attempt, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, run.ID, dispatch, name,
+		fmt.Sprintf("%s/%s/%d/%s/%d.tar.gz", run.Project, run.Pipeline, run.ID, name, dispatch), f.sha, f.size, attempt, at))
 }

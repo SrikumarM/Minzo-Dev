@@ -4,6 +4,7 @@ package store_test
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -63,17 +64,89 @@ func TestUpsertTimeline(t *testing.T) {
 		t.Fatalf("limits: %d records, record 2 %d issues", len(got), len(got[1].Issues))
 	}
 
-	if err := store.UpsertTimeline(ctx, pool, k, []protocol.TimelineRecord{{Seq: 4, Status: protocol.StepRunning}}); !errors.Is(err, store.ErrInvalid) {
-		t.Fatalf("seq beyond the job: %v", err)
+	// Seq 0 (init) and steps+1 (finalize) are records of the job (ADR 0026); nothing past them is.
+	for _, seq := range []int{0, 4} {
+		if err := store.UpsertTimeline(ctx, pool, k, []protocol.TimelineRecord{{Seq: seq, Status: protocol.StepRunning}}); err != nil {
+			t.Fatalf("seq %d: %v", seq, err)
+		}
 	}
-	if err := store.UpsertTimeline(ctx, pool, k, []protocol.TimelineRecord{{Seq: 0, Status: protocol.StepRunning}}); !errors.Is(err, store.ErrInvalid) {
-		t.Fatalf("seq 0: %v", err)
+	for _, seq := range []int{5, -1} {
+		if err := store.UpsertTimeline(ctx, pool, k, []protocol.TimelineRecord{{Seq: seq, Status: protocol.StepRunning}}); !errors.Is(err, store.ErrInvalid) {
+			t.Fatalf("seq %d beyond the job: %v", seq, err)
+		}
 	}
 
 	if err := store.Complete(ctx, pool, k.Dispatch, k.Agent, k.TokenHash, protocol.Failed, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if got := steps(); got[1].Status != protocol.StepCompleted || got[1].Result != "" {
-		t.Fatalf("running record of a finished dispatch %+v", got[1])
+	if got := steps(); got[2].Seq != 2 || got[2].Status != protocol.StepCompleted || got[2].Result != "" {
+		t.Fatalf("running record of a finished dispatch %+v", got[2])
+	}
+}
+
+// TestTimelineKindInputs covers ADR 0026: a record stores its kind (none: task; an unknown kind is
+// refused) and its inputs, cut to 50 entries of 4 KiB with NUL replaced; a later record without
+// inputs or kind keeps what the running record gave, and a completed record is not replaced by a
+// running one.
+func TestTimelineKindInputs(t *testing.T) {
+	pool := storetest.New(t)
+	run, _ := runWithJob(t, pool, "job")
+	k := reporting(t, pool, &run.ID, 2)
+	rec := func(seq int) protocol.TimelineRecord {
+		got, err := store.StepsOfRun(ctx, pool, run.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range got[k.Dispatch] {
+			if r.Seq == seq {
+				return r
+			}
+		}
+		t.Fatalf("no record %d", seq)
+		return protocol.TimelineRecord{}
+	}
+	upsert := func(recs ...protocol.TimelineRecord) {
+		t.Helper()
+		if err := store.UpsertTimeline(ctx, pool, k, recs); err != nil {
+			t.Fatal(err)
+		}
+	}
+	many := map[string]string{}
+	for i := range 60 {
+		many[fmt.Sprintf("in%02d", i)] = "v"
+	}
+	many["in00"] = strings.Repeat("x", protocol.MaxInputValue+10) + "tail"
+	many["in01"] = "a\x00b"
+	upsert(protocol.TimelineRecord{Seq: 0, Name: "Initialize job", Kind: protocol.KindInit, Status: protocol.StepCompleted, Result: protocol.Succeeded},
+		protocol.TimelineRecord{Seq: 1, Name: "Run", Kind: protocol.KindTask, Status: protocol.StepRunning, Inputs: many},
+		protocol.TimelineRecord{Seq: 2, Name: "old agent", Status: protocol.StepRunning})
+	if r := rec(0); r.Kind != protocol.KindInit || len(r.Inputs) != 0 {
+		t.Fatalf("init record %+v", r)
+	}
+	r := rec(1)
+	if len(r.Inputs) != protocol.MaxRecordInputs || len(r.Inputs["in00"]) != protocol.MaxInputValue || r.Inputs["in01"] != "a\uFFFDb" || r.Inputs["in59"] != "" {
+		t.Fatalf("inputs: %d entries, in00 %d bytes, in01 %q, in59 %q", len(r.Inputs), len(r.Inputs["in00"]), r.Inputs["in01"], r.Inputs["in59"])
+	}
+	if rec(2).Kind != protocol.KindTask {
+		t.Fatalf("a record without a kind is a task: %+v", rec(2))
+	}
+
+	// The completed record has no inputs and no kind, as an old completion would: both stay.
+	upsert(protocol.TimelineRecord{Seq: 1, Name: "Run", Status: protocol.StepCompleted, Result: protocol.Succeeded})
+	if r := rec(1); r.Status != protocol.StepCompleted || len(r.Inputs) != protocol.MaxRecordInputs || r.Kind != protocol.KindTask {
+		t.Fatalf("after completion: %+v", r)
+	}
+	upsert(protocol.TimelineRecord{Seq: 1, Name: "Run", Kind: protocol.KindCheckout, Status: protocol.StepRunning, Inputs: map[string]string{"z": "1"}})
+	if r := rec(1); r.Status != protocol.StepCompleted || len(r.Inputs) != protocol.MaxRecordInputs {
+		t.Fatalf("a running record replaced a completed one: %+v", r)
+	}
+	// Two records of one seq in one batch merge the same way.
+	upsert(protocol.TimelineRecord{Seq: 2, Name: "s", Kind: protocol.KindPost, Status: protocol.StepRunning, Inputs: map[string]string{"a": "1"}},
+		protocol.TimelineRecord{Seq: 2, Name: "s", Status: protocol.StepRunning})
+	if r := rec(2); r.Kind != protocol.KindPost || r.Inputs["a"] != "1" {
+		t.Fatalf("batch of two: %+v", r)
+	}
+	if err := store.UpsertTimeline(ctx, pool, k, []protocol.TimelineRecord{{Seq: 1, Kind: "deploy", Status: protocol.StepRunning}}); !errors.Is(err, store.ErrInvalid) {
+		t.Fatalf("unknown kind: %v", err)
 	}
 }

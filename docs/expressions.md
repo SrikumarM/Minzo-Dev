@@ -498,7 +498,7 @@ as `''`.
 - `counter()` is allowed only as the whole `$[ ]` value of a variable. It is not allowed in
   `${{ }}` or in conditions.
 - A redeploy is a new run, so it evaluates the counter again and takes the next number (since
-  M9). Stages and jobs cannot be re-run yet.
+  M9). A rerun of a stage (since M14e) stays in the same run, so its jobs read the number the run already took and none is taken.
 
 ```yaml
 variables:

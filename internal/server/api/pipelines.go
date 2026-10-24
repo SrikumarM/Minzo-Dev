@@ -67,6 +67,16 @@ func withLastRun(p pipelineJSON, last map[int64]store.Run) pipelineJSON {
 	return p
 }
 
+// pipelineItemJSON is a pipeline as the project's list shows it to its caller.
+type pipelineItemJSON struct {
+	pipelineJSON
+	Favourite bool `json:"favourite"` // the caller starred it
+}
+
+// pipelines lists the project's pipelines the caller sees, each with the caller's star;
+// ?favourite=true keeps the starred ones.
+// shortcut: ?favourite=true pages through the project's pipelines and keeps the starred ones, move
+// the filter into the query when a project holds thousands of pipelines (TD-133).
 func (s *Server) pipelines(c *call) error {
 	if c.r.URL.Query().Get("failing") == "true" {
 		return s.failingPipelines(c)
@@ -75,9 +85,30 @@ func (s *Server) pipelines(c *call) error {
 	if err != nil {
 		return err
 	}
-	ps, err := store.ListPipelines(c.ctx(), s.pool, c.r.PathValue("p"), c.p.Visibility(rbac.PipelinesView), after, limit)
+	vis := c.p.Visibility(rbac.PipelinesView)
+	fav, err := store.FavouriteIDs(c.ctx(), s.pool, c.p.User.ID)
 	if err != nil {
 		return err
+	}
+	var ps []store.Pipeline
+	for onlyFav := c.r.URL.Query().Get("favourite") == "true"; ; {
+		batch, err := store.ListPipelines(c.ctx(), s.pool, c.r.PathValue("p"), vis, after, limit)
+		if err != nil {
+			return err
+		}
+		if !onlyFav {
+			ps = batch
+			break
+		}
+		for _, p := range batch {
+			if fav[p.ID] && len(ps) < limit {
+				ps = append(ps, p)
+			}
+		}
+		if len(batch) < limit || len(ps) == limit || len(fav) == 0 {
+			break
+		}
+		after = batch[len(batch)-1].ID
 	}
 	ids := make([]int64, len(ps))
 	for i, p := range ps {
@@ -87,11 +118,11 @@ func (s *Server) pipelines(c *call) error {
 	if err != nil {
 		return err
 	}
-	items := make([]pipelineJSON, len(ps))
+	items := make([]pipelineItemJSON, len(ps))
 	for i, p := range ps {
-		items[i] = withLastRun(toPipeline(p), last)
+		items[i] = pipelineItemJSON{pipelineJSON: withLastRun(toPipeline(p), last), Favourite: fav[p.ID]}
 	}
-	writeJSON(c.w, http.StatusOK, paged(items, limit, func(p pipelineJSON) int64 { return p.ID }))
+	writeJSON(c.w, http.StatusOK, paged(items, limit, func(p pipelineItemJSON) int64 { return p.ID }))
 	return nil
 }
 

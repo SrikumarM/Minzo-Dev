@@ -224,7 +224,7 @@ func TestLogStreamLive(t *testing.T) {
 	want := []string{
 		"event: log\nid: 1:1\n" + `data: {"stepSeq":1,"lineNo":1,"ts":"2026-10-20T08:41:09.002Z","text":"Cloning"}`,
 		"event: log\nid: 1:2\n" + `data: {"stepSeq":1,"lineNo":2,"ts":"2026-10-20T08:41:09.002Z","text":"Done"}`,
-		"event: step\n" + `data: {"seq":1,"name":"Checkout","status":"completed","result":"Succeeded"}`,
+		"event: step\n" + `data: {"seq":1,"name":"Checkout","kind":"task","status":"completed","result":"Succeeded"}`,
 		"event: end\n" + `data: {"status":"completed","result":"Succeeded"}`,
 	}
 	if strings.Join(got, "\n\n") != strings.Join(want, "\n\n") {
@@ -364,5 +364,33 @@ func TestLogStreamLoad(t *testing.T) {
 	}
 	if got := f.do(req{method: "GET", path: f.path(), cookie: f.reader}); got.Code != http.StatusServiceUnavailable || got.code() != "unavailable" {
 		t.Fatalf("stream %d: %d %s", streamCap+1, got.Code, got.Body.String())
+	}
+}
+
+// TestLogStreamInitFinalize covers ADR 0026: the lines and step records of seq 0 (init) and steps+1
+// (finalize) reach the stream, in step order, with their kinds, and a resume from 0:2 continues at 0:3.
+func TestLogStreamInitFinalize(t *testing.T) {
+	f := newStreamFixture(t, 20*time.Millisecond, time.Minute, time.Minute)
+	at := time.Date(2026, 10, 20, 8, 41, 9, 2e6, time.UTC)
+	f.post("logs", f.token, protocol.LogBatch{StepSeq: 0, FromLine: 1, Lines: []protocol.LogLine{{TS: at, Text: "a"}, {TS: at, Text: "b"}, {TS: at, Text: "c"}}}).
+		want(http.StatusNoContent)
+	f.post("logs", f.token, protocol.LogBatch{StepSeq: 4, FromLine: 1, Lines: []protocol.LogLine{{TS: at, Text: "z"}}}).want(http.StatusNoContent)
+	f.post("timeline", f.token, []protocol.TimelineRecord{{Seq: 0, Name: "Initialize job", Kind: protocol.KindInit, Status: protocol.StepCompleted, Result: protocol.Succeeded},
+		{Seq: 4, Name: "Finalize job", Kind: protocol.KindFinalize, Status: protocol.StepRunning}}).want(http.StatusNoContent)
+	f.post("complete", f.token, protocol.CompleteRequest{Result: protocol.Succeeded}).want(http.StatusNoContent)
+	var got []string
+	for s := f.open(f.path(), f.reader, nil); ; {
+		b := s.next()
+		if b == "EOF" {
+			break
+		}
+		got = append(got, strings.SplitN(b, "\ndata:", 2)[0])
+	}
+	want := []string{"event: log\nid: 0:1", "event: log\nid: 0:2", "event: log\nid: 0:3", "event: log\nid: 4:1", "event: step", "event: step", "event: end"}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("events %q, want %q", got, want)
+	}
+	if got := logID(f.open(f.path(), f.reader, map[string]string{"Last-Event-ID": "0:2"}).next()); got != "0:3" {
+		t.Fatalf("resume after 0:2 at %s", got)
 	}
 }

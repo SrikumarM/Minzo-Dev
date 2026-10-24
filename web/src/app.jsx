@@ -11,6 +11,9 @@ import { Diagnostics } from './ui/Diagnostics.jsx';
 import { Empty } from './ui/Empty.jsx';
 import { Glyph } from './ui/Glyph.jsx';
 import { PageHeader } from './ui/PageHeader.jsx';
+import { Popover } from './ui/Popover.jsx';
+import { ProjectSwitch } from './ui/ProjectSwitch.jsx';
+import { Tip } from './ui/Tip.jsx';
 import { Toasts } from './ui/Toast.jsx';
 import Login, { ChoosePassword } from './screens/Login.jsx';
 import Account from './screens/Account.jsx';
@@ -18,6 +21,7 @@ import NotFound from './screens/NotFound.jsx';
 import Dashboard from './screens/Dashboard.jsx';
 import Pipelines from './screens/Pipelines.jsx';
 import Pipeline from './screens/Pipeline.jsx';
+import NewPipeline from './screens/NewPipeline.jsx';
 import Run from './screens/Run.jsx';
 import Environments from './screens/Environments.jsx';
 import Environment from './screens/Environment.jsx';
@@ -53,6 +57,7 @@ const SCREENS = {
   account: Account,
   dashboard: Dashboard,
   pipelines: Pipelines,
+  'pipelines-new': NewPipelineGate,
   pipeline: Pipeline,
   run: Run,
   environments: Environments,
@@ -178,36 +183,34 @@ const useWide = () =>
     () => matchMedia(WIDE).matches,
   );
 
-// A nav link is a 32px row (a 36px icon button in the rail). The page being shown is filled ink.
+// A nav link is a 32px row; in the rail it is a 40px icon button (M14e). The page being shown is filled ink.
 const ROW =
-  'group relative flex min-h-8 items-center gap-2 rounded-ctl border border-transparent font-medium text-ink-2 no-underline hover:bg-panel/60 hover:text-ink aria-[current=page]:bg-ink aria-[current=page]:font-semibold aria-[current=page]:text-on-ink aria-[current=true]:font-semibold aria-[current=true]:text-ink max-sm:min-h-11';
-// the current project, which is not a page, is told by its weight and a dot at the row's end
-const ROW_OPEN = `${ROW} justify-between px-2.5 py-1 aria-[current=true]:after:size-1.5 aria-[current=true]:after:shrink-0 aria-[current=true]:after:rounded-full aria-[current=true]:after:bg-ink aria-[current=true]:after:content-['']`;
-const ROW_RAIL = `${ROW} mx-auto size-9 justify-center p-0`;
-const initial = (name) => [...name][0]?.toUpperCase();
+  'group relative flex min-h-8 items-center gap-2 rounded-ctl border border-transparent font-medium text-ink-2 no-underline hover:bg-panel/60 hover:text-ink aria-[current=page]:bg-ink aria-[current=page]:font-semibold aria-[current=page]:text-on-ink max-sm:min-h-11';
+const ROW_OPEN = `${ROW} justify-between px-2.5 py-1`;
+const ROW_RAIL = `${ROW} mx-auto size-10 justify-center p-0`;
+// the initials of a name: the first letters of its first and last word, or the first two of a single word
+const initials = (name) => {
+  const words = name.trim().split(/\s+/);
+  return (words.length > 1 ? [...words[0]][0] + [...words.at(-1)][0] : [...words[0]].slice(0, 2).join('')).toUpperCase();
+};
 
 function NavLink({ item, rail, route, count }) {
-  const isProject = item.project !== undefined;
-  const current = isProject ? (item.current ? 'true' : undefined) : item.routes.includes(route.name) ? 'page' : undefined;
+  const current = item.routes.includes(route.name) ? 'page' : undefined;
   const badge = item.label === 'Dashboard' && count > 0;
   const waiting = badge ? `, ${count} ${count === 1 ? 'approval' : 'approvals'} waiting for your review` : '';
   if (rail) {
     return (
       <li>
-        <a href={item.href} aria-current={current} aria-label={item.label + waiting} title={item.label} className={ROW_RAIL}>
-          {isProject ? (
-            <span aria-hidden="true" className="grid size-6 place-items-center rounded-chip bg-tint text-xs font-bold text-ink group-aria-[current=true]:bg-ink group-aria-[current=true]:text-on-ink">
-              {initial(item.label)}
-            </span>
-          ) : (
+        <Tip label={item.label}>
+          <a href={item.href} aria-current={current} aria-label={item.label + waiting} className={ROW_RAIL}>
             <Glyph name={item.icon} />
-          )}
-          {badge && (
-            <span aria-hidden="true" className="absolute -top-1 -right-1 rounded-chip bg-wait px-1 py-0.5 text-[10px] leading-none font-bold text-on-ink tabular-nums">
-              {count}
-            </span>
-          )}
-        </a>
+            {badge && (
+              <span aria-hidden="true" className="absolute -top-1 -right-1 rounded-chip bg-wait px-1 py-0.5 text-[10px] leading-none font-bold text-on-ink tabular-nums">
+                {count}
+              </span>
+            )}
+          </a>
+        </Tip>
       </li>
     );
   }
@@ -226,9 +229,10 @@ function NavLink({ item, rail, route, count }) {
   );
 }
 
+// In the rail a category is a hairline above its icons; its toggle has nothing to fold.
 function NavGroup({ group, rail, first, open, onToggle, route, count }) {
   const items = (
-    <ul id={`nav-${group.id}`} hidden={!rail && !open} aria-label={group.label ?? undefined} className={`flex flex-col gap-0.5 ${group.scroll ? 'max-h-60 overflow-y-auto' : ''}`}>
+    <ul id={`nav-${group.id}`} hidden={!rail && !open} aria-label={group.label ?? undefined} className={`flex flex-col ${rail ? 'gap-1' : 'gap-0.5'}`}>
       {group.items.map((item) => (
         <NavLink key={item.label} item={item} rail={rail} route={route} count={count} />
       ))}
@@ -236,10 +240,10 @@ function NavGroup({ group, rail, first, open, onToggle, route, count }) {
   );
   if (rail) {
     return (
-      <div className="flex flex-col gap-0.5">
-        {!first && <div className="mx-2 mb-1 border-t border-rule" />}
+      <>
+        {!first && <div className="mx-2 my-1.5 border-t border-rule" />}
         {items}
-      </div>
+      </>
     );
   }
   return (
@@ -271,8 +275,12 @@ function Shell({ route, session, onSignedOut, children }) {
   const [navOpen, setNavOpen] = useState(false);
   const [navState, setNavState] = useState(() => parse(read(NAV_KEY)));
   const [signOutError, setSignOutError] = useState(null);
+  const [userMenu, setUserMenu] = useState(false);
+  const [edges, setEdges] = useState({ top: false, bottom: false });
   const mainRef = useRef(null);
   const menuRef = useRef(null);
+  const scroller = useRef(null);
+  const userRef = useRef(null);
   const first = useRef(true);
   const wide = useWide();
   const rail = navState.rail && wide;
@@ -295,6 +303,20 @@ function Shell({ route, session, onSignedOut, children }) {
   useEffect(() => {
     if (wide) setNavOpen(false); // the drawer belongs to the phone layout
   }, [wide]);
+
+  // The rail's scroller has no scrollbar, so a fade at each end that has more to scroll to says it
+  // scrolls (M14e A1). Measured after every render and when the box is resized.
+  const measure = () => {
+    const el = scroller.current;
+    const next = { top: el.scrollTop > 1, bottom: el.scrollTop + el.clientHeight < el.scrollHeight - 1 };
+    setEdges((e) => (e.top === next.top && e.bottom === next.bottom ? e : next));
+  };
+  useEffect(measure);
+  useEffect(() => {
+    const watch = new ResizeObserver(measure);
+    watch.observe(scroller.current);
+    return () => watch.disconnect();
+  }, []);
 
   // R85: the Dashboard item counts the approvals the user can decide, in every project, for a
   // user who may view approvals anywhere.
@@ -324,8 +346,9 @@ function Shell({ route, session, onSignedOut, children }) {
     menuRef.current.focus();
   };
 
-  const nav = sidebar(catalogue, me.effective, project, projects);
+  const nav = sidebar(catalogue, me.effective, project);
   const name = me.displayName || me.username;
+  const fade = rail && (edges.top || edges.bottom);
 
   return (
     <div className={`min-h-dvh shell:grid ${rail ? 'shell:grid-cols-[56px_minmax(0,1fr)]' : 'shell:grid-cols-[236px_minmax(0,1fr)]'}`}>
@@ -342,7 +365,7 @@ function Shell({ route, session, onSignedOut, children }) {
       {navOpen && <div className="fixed inset-0 z-40 bg-scrim shell:hidden" onClick={closeNav} />}
       <nav
         id="nav"
-        className={`flex-col gap-[18px] overflow-hidden bg-fog py-5 shell:sticky shell:top-0 shell:flex shell:h-dvh ${rail ? 'px-2' : 'px-3.5'} ${navOpen ? 'fixed inset-y-0 left-0 z-50 flex w-[min(300px,86vw)] shadow-float' : 'hidden'}`}
+        className={`flex-col overflow-hidden bg-fog shell:sticky shell:top-0 shell:flex shell:h-dvh ${rail ? 'gap-2 px-2 py-3' : 'gap-[18px] px-3.5 py-5'} ${navOpen ? 'fixed inset-y-0 left-0 z-50 flex w-[min(300px,86vw)] shadow-float' : 'hidden'}`}
         aria-label="Main"
         onClick={(e) => {
           // A link to the page already open changes no route, so the route effect would not close the drawer.
@@ -352,52 +375,107 @@ function Shell({ route, session, onSignedOut, children }) {
           if (e.key === 'Escape' && navOpen) closeNav();
         }}
       >
-        <div className={`flex shrink-0 items-center gap-2 ${rail ? 'flex-col' : 'justify-between'}`}>
-          <a className={`${BRAND} no-underline`} href="/" aria-label={rail ? WORDMARK : undefined} title={rail ? WORDMARK : undefined}>
-            <Glyph name="mark" />
-            {!rail && WORDMARK}
-          </a>
+        <div className={`flex shrink-0 items-center ${rail ? 'flex-col gap-1' : 'justify-between gap-2'}`}>
+          {rail ? (
+            <Tip label={WORDMARK}>
+              <a className="grid h-9 w-10 place-items-center rounded-ctl text-ink no-underline" href="/" aria-label={WORDMARK}>
+                <Glyph name="mark" />
+              </a>
+            </Tip>
+          ) : (
+            <a className={`${BRAND} no-underline`} href="/">
+              <Glyph name="mark" />
+              {WORDMARK}
+            </a>
+          )}
           {navOpen && (
             <button type="button" className="icon" aria-label="Close menu" onClick={closeNav}>
               <Glyph name="close" />
             </button>
           )}
-          {wide && (
-            <button type="button" className="icon" aria-label={rail ? 'Expand sidebar' : 'Collapse sidebar'} title={rail ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => change(toggleRail(navState))}>
-              <Glyph name={rail ? 'panel-right' : 'panel-left'} />
-            </button>
-          )}
+          {wide &&
+            (rail ? (
+              <Tip label="Expand sidebar">
+                <button type="button" className="icon size-10 min-h-10 w-10" aria-label="Expand sidebar" onClick={() => change(toggleRail(navState))}>
+                  <Glyph name="panel-right" />
+                </button>
+              </Tip>
+            ) : (
+              <button type="button" className="icon" aria-label="Collapse sidebar" title="Collapse sidebar" onClick={() => change(toggleRail(navState))}>
+                <Glyph name="panel-left" />
+              </button>
+            ))}
         </div>
-        <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto">
+        <div
+          ref={scroller}
+          onScroll={measure}
+          data-rail={rail || undefined}
+          data-top={(fade && edges.top) || undefined}
+          data-bottom={(fade && edges.bottom) || undefined}
+          className={`nav-scroll flex min-h-0 flex-1 flex-col overflow-y-auto ${rail ? '' : 'gap-3.5'} ${fade ? 'fade-y' : ''}`}
+        >
           {nav.groups.map((g, i) => (
             <NavGroup key={g.id} group={g} rail={rail} first={i === 0} open={!navState.closed.includes(g.id)} onToggle={(id) => change(toggleGroup(navState, id))} route={route} count={toDecide} />
           ))}
         </div>
-        <div className="flex shrink-0 flex-col gap-3">
-          <ul className="flex flex-col gap-0.5">
+        <div className={`flex shrink-0 flex-col ${rail ? 'gap-2' : 'gap-3'}`}>
+          <ul className={`flex flex-col ${rail ? 'gap-1' : 'gap-0.5'}`}>
             {nav.bottom.map((item) => (
               <NavLink key={item.label} item={item} rail={rail} route={route} count={toDecide} />
             ))}
           </ul>
-          <div className={`flex items-center gap-2 border-t border-rule pt-3 text-sm ${rail ? 'justify-center' : 'justify-between px-2.5'}`}>
-            {!rail && <span className="min-w-0 truncate font-semibold">{name}</span>}
-            {rail ? (
-              <button type="button" className="icon" aria-label="Sign out" title={`Sign out ${name}`} onClick={signOut}>
-                <Glyph name="signout" />
-              </button>
-            ) : (
-              <button type="button" className="text" onClick={signOut}>
-                Sign out
-              </button>
-            )}
-          </div>
-          <Diagnostics error={signOutError} />
+          {rail ? (
+            <div className="flex justify-center border-t border-rule pt-2">
+              <Tip label={name}>
+                <button
+                  ref={userRef}
+                  type="button"
+                  aria-label={`Account menu, ${name}`}
+                  aria-haspopup="true"
+                  aria-expanded={userMenu}
+                  className="grid size-10 min-h-10 place-items-center rounded-full border-transparent bg-tint p-0 text-xs font-bold text-ink hover:border-transparent hover:bg-panel"
+                  onClick={() => setUserMenu(!userMenu)}
+                >
+                  {initials(name)}
+                </button>
+              </Tip>
+              <Popover open={userMenu} anchor={userRef} onClose={() => setUserMenu(false)} aria-label="Account" className="w-56 p-3">
+                <p className="truncate font-semibold">{name}</p>
+                <button type="button" className="mt-2 w-full" onClick={signOut}>
+                  Sign out
+                </button>
+                <Diagnostics error={signOutError} />
+              </Popover>
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center justify-between gap-2 border-t border-rule px-2.5 pt-3 text-sm">
+                <span className="min-w-0 truncate font-semibold">{name}</span>
+                <button type="button" className="text" onClick={signOut}>
+                  Sign out
+                </button>
+              </div>
+              <Diagnostics error={signOutError} />
+            </>
+          )}
         </div>
       </nav>
       <main ref={mainRef} tabIndex={-1} inert={navOpen || undefined} className="mx-auto w-full max-w-[1380px] min-w-0 px-4 pt-7 pb-16 sm:px-[clamp(16px,3.2vw,44px)]">
+        {route.params.project && <ProjectSwitch project={route.params.project} />}
         {children}
       </main>
     </div>
+  );
+}
+
+// The wizard needs pipelines.create in its project; without it the page says so (M14e).
+function NewPipelineGate(props) {
+  if (props.session.can('pipelines.create', props.project)) return <NewPipeline {...props} />;
+  return (
+    <>
+      <PageHeader title="New pipeline" />
+      <Empty>You do not have permission to create pipelines in {props.project}. Ask an administrator for a role that allows it.</Empty>
+    </>
   );
 }
 

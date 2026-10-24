@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/batikair/pipelines/internal/pipeline/plan"
@@ -384,40 +383,6 @@ func (s *snapshot) instance(id int64) *instance {
 	return &instance{RunJob: s.jobs[i], job: planJob(ps, s.jobs[i].Name), stage: ps}
 }
 
-// newJobs returns a row for every instance of the stages of p (R1, R10): one per plain job, one
-// per matrix leg and one per parallel slot. ids are the stage row ids by name.
-func newJobs(p *plan.Plan, ids map[string]int64) []store.NewJob {
-	var out []store.NewJob
-	for _, ps := range p.Stages {
-		for _, j := range ps.Jobs {
-			kind, env := "job", ""
-			switch {
-			case j.Kind == plan.KindDeployment:
-				kind, env = "deployment", j.Environment.Name
-			case j.Pool != nil && j.Pool.Server:
-				kind = "server"
-			}
-			add := func(instance string, position, total int) {
-				out = append(out, store.NewJob{StageID: ids[ps.Name], Name: j.Name, Instance: instance, Position: position,
-					Total: total, Kind: kind, Environment: env})
-			}
-			switch st := j.Strategy; {
-			case st != nil && len(st.Matrix) > 0:
-				for i, leg := range st.Matrix {
-					add(leg.Name, i+1, len(st.Matrix))
-				}
-			case st != nil && st.Parallel > 0:
-				for i := 1; i <= st.Parallel; i++ {
-					add(strconv.Itoa(i), i, st.Parallel)
-				}
-			default:
-				add("", 1, 1)
-			}
-		}
-	}
-	return out
-}
-
 // kind is how one kind of job instance runs. Both functions run inside the reconcile transaction,
 // write through the store, and never commit.
 type kind struct {
@@ -474,7 +439,7 @@ func (rc *runCtx) do(ctx context.Context, a action) error {
 		if err != nil {
 			return err
 		}
-		if err := store.CreateJobs(ctx, tx, id, newJobs(rc.plan, ids)); err != nil {
+		if err := store.CreateJobs(ctx, tx, id, store.PlanJobs(rc.plan, ids)); err != nil {
 			return err
 		}
 		return store.StartRun(ctx, tx, id)

@@ -186,7 +186,7 @@ func FailingPipelines(ctx context.Context, db DB, project string, pipes, runs Vi
 				AND r.source_branch = CASE WHEN p.default_branch LIKE 'refs/%' THEN p.default_branch
 					ELSE 'refs/heads/' || p.default_branch END
 				AND NOT (r.result = 'Failed' AND r.plan IS NOT NULL
-					AND NOT EXISTS (SELECT FROM run_jobs j WHERE j.run_id = r.id AND j.result = 'Failed'))
+					AND NOT EXISTS (SELECT FROM run_jobs j WHERE j.run_id = r.id AND j.superseded_at IS NULL AND j.result = 'Failed'))
 				AND `+seen+`
 		), ok AS (
 			SELECT pipeline_id, max(id) AS id FROM counted WHERE NOT failed GROUP BY pipeline_id

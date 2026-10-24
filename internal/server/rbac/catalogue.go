@@ -21,6 +21,8 @@ const (
 	RunsRedeploy              Permission = "runs.redeploy"
 	RunsAuthorize             Permission = "runs.authorize"
 	RunsStageStart            Permission = "runs.stage.start"
+	RunsRerun                 Permission = "runs.rerun"
+	RunsRetain                Permission = "runs.retain"
 	ApprovalsView             Permission = "approvals.view"
 	ApprovalsDecide           Permission = "approvals.decide"
 	EnvironmentsView          Permission = "environments.view"
@@ -146,6 +148,8 @@ var Catalogue = []Entry{
 	{RunsRedeploy, "Runs", "Pipelines", "Redeploy runs", Project, true},
 	{RunsAuthorize, "Runs", "Pipelines", "Authorize runs from forks", Project, true},
 	{RunsStageStart, "Runs", "Pipelines", "Start manual stages", Project, true},
+	{RunsRerun, "Runs", "Pipelines", "Rerun stages and jobs of finished runs", Project, true},
+	{RunsRetain, "Runs", "Pipelines", "Retain runs and release leases", Project, true},
 	{ApprovalsView, "Approvals", "Pipelines", "View approvals", Project, true},
 	{ApprovalsDecide, "Approvals", "Pipelines", "Approve or reject releases", Project, false},
 	{EnvironmentsView, "Environments", "Environments", "View environments", Project, true},

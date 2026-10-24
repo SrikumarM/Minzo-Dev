@@ -1,0 +1,25 @@
+# Go: restore the module cache, build, test and publish the binary.
+# Replace "linux" with the name of one of your agent pools.
+trigger: [ main ]
+
+pool: linux
+
+variables:
+  GOMODCACHE: $(Pipeline.Workspace)/.gomod
+
+steps:
+  - checkout: self
+  - task: PipelineCache@1
+    displayName: Restore the Go module cache
+    inputs:
+      key: 'go | "$(Agent.OS)" | go.sum'
+      restoreKeys: |
+        go | "$(Agent.OS)"
+      path: $(Pipeline.Workspace)/.gomod
+  - script: go build -o "$(Build.ArtifactStagingDirectory)/app" .
+    displayName: Build
+  - script: go test ./...
+    displayName: Test
+  - publish: $(Build.ArtifactStagingDirectory)
+    artifact: app
+    displayName: Publish the binary

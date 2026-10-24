@@ -364,7 +364,8 @@ func matrixRows() []matrixRow {
 		{"POST", "/api/approvals/{id}/reject", "yynnnhnh", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/approvals/" + itoa(f.approval()) + "/reject", map[string]string{"comment": "no"}
 		}},
-	}, roleMatrixRows(), robotMatrixRows(), auditMatrixRows(), guideMatrixRows(), historyMatrixRows(), environmentMatrixRows())
+	}, roleMatrixRows(), robotMatrixRows(), auditMatrixRows(), guideMatrixRows(), historyMatrixRows(), environmentMatrixRows(),
+		rerunMatrixRows(), leaseMatrixRows(), favouriteMatrixRows(), changeMatrixRows(), wizardMatrixRows())
 }
 
 // TestRoutePermissions covers plan R16: every route needs one catalogue permission, a signed-in

@@ -57,8 +57,8 @@ func TestStoredMessage(t *testing.T) {
 	m := f.message(d.ID)
 	git := fmt.Sprintf("https://ci.example/api/agent/v1/git/%d/", d.ID)
 	want := asJSON(t, map[string]any{
-		"run": map[string]any{"id": run.ID, "buildNumber": "20261022.1", "isRedeploy": false, "reason": "Manual"},
-		"job": map[string]any{"name": "Compile", "kind": "job", "displayName": "Compile the app"},
+		"run": map[string]any{"id": run.ID, "buildNumber": "20261022.1", "isRedeploy": false, "reason": "Manual", "attempt": 1},
+		"job": map[string]any{"name": "Compile", "kind": "job", "displayName": "Compile the app", "pool": "linux"},
 		"repositories": []any{
 			map[string]any{"alias": "self", "url": git + "self.git", "sha": self, "ref": "refs/heads/main", "name": "platform/app"},
 			map[string]any{"alias": "templates", "url": git + "templates.git", "sha": tmpl, "ref": "refs/tags/v1", "name": "platform/templates"},
@@ -105,7 +105,7 @@ func TestDeploymentMessage(t *testing.T) {
 
 	m := asJSON(t, rc.jobMessage(in, 42, map[string]string{"Environment.Name": "production"},
 		[]string{"preDeploy", "deploy", "routeTraffic", "postRouteTraffic"}, "web-01")).(map[string]any)
-	wantJob := asJSON(t, map[string]any{"name": "Farm", "kind": "deployment", "displayName": "Farm", "hooks": []string{"preDeploy", "deploy"},
+	wantJob := asJSON(t, map[string]any{"name": "Farm", "kind": "deployment", "displayName": "Farm", "hooks": []string{"preDeploy", "deploy"}, "pool": "",
 		"strategy": "rolling", "environment": map[string]any{"name": "production", "resourceName": "web-01"}})
 	if !reflect.DeepEqual(m["job"], wantJob) {
 		t.Fatalf("job %v, want %v", m["job"], wantJob)

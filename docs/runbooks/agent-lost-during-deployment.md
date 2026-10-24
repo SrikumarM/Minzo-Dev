@@ -96,7 +96,7 @@ How the platform reacts to a lost agent:
    Removing the resource or disabling the agent both unblock deployments: a later deployment leaves a disabled target out with a warning ([../deployment-strategies.md](../deployment-strategies.md#removed-disabled-and-moved-targets)). If the host will never return, delete the agent instead (`DELETE /api/agents/60`): that also removes its resources and fails the queued dispatches pinned to it with `AgentLost`.
 
 4. **Bring the fleet to one version.** Choose one:
-   - **Fix forward:** once the cause is fixed, queue a new run. Re-running only the failed stage is not available yet.
+   - **Fix forward:** once the cause is fixed, rerun the failed stage from the run page (`Rerun failed jobs` or `Rerun all jobs`, which needs `runs.rerun`), or queue a new run. A rerun of a deployment stage asks its environment's approval and lock checks again ([../environments-and-approvals.md](../environments-and-approvals.md#reruns)).
    - **Roll back the fleet:** redeploy the last good build with [redeploy-previous-build.md](redeploy-previous-build.md).
 
 5. **Find the cause.** Common causes:

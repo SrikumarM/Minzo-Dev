@@ -255,6 +255,11 @@ func runScript(s *stepRun, argv []string, dir string, env []string, cmdLine stri
 		return "", err
 	}
 	r := s.wait(p)
+	if r.err == nil && r.signal == "" && !r.stopped {
+		s.mu.Lock()
+		s.exitCode, s.hasExit = r.exitCode, true
+		s.mu.Unlock()
+	}
 	switch {
 	case r.err != nil:
 		return "", r.err

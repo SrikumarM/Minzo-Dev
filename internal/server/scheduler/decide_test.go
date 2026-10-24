@@ -367,7 +367,7 @@ func TestNewJobs(t *testing.T) {
 	web := job("Web")
 	web.Kind, web.Environment = plan.KindDeployment, &plan.Environment{Name: "production", ResourceName: "vm"}
 	web.Strategy = &plan.Strategy{Matrix: []plan.Leg{{Name: "eu"}, {Name: "us"}}}
-	got := newJobs(newPlan(stage("Build", nil, job("Compile")), stage("Deploy", []string{"Build"}, web)),
+	got := store.PlanJobs(newPlan(stage("Build", nil, job("Compile")), stage("Deploy", []string{"Build"}, web)),
 		map[string]int64{"Build": 1, "Deploy": 2})
 	want := []store.NewJob{
 		{StageID: 1, Name: "Compile", Position: 1, Total: 1, Kind: "job"},
@@ -375,6 +375,6 @@ func TestNewJobs(t *testing.T) {
 		{StageID: 2, Name: "Web", Instance: "us", Position: 2, Total: 2, Kind: "deployment", Environment: "production"},
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("newJobs =\n%+v\nwant\n%+v", got, want)
+		t.Errorf("PlanJobs =\n%+v\nwant\n%+v", got, want)
 	}
 }

@@ -32,6 +32,7 @@ type fakeReports struct {
 	posts    []protocol.LogBatch // without their lines
 	maxBody  int
 	records  map[int]protocol.TimelineRecord
+	history  []protocol.TimelineRecord // every record posted, in order
 	recPosts int
 	vars     []protocol.Variable
 	// answer returns the error of call n of kind; stored reports whether the call is stored first.
@@ -77,6 +78,7 @@ func (f *fakeReports) Logs(_ context.Context, _ int64, _ string, b protocol.LogB
 func (f *fakeReports) Timeline(_ context.Context, _ int64, _ string, recs []protocol.TimelineRecord) error {
 	return f.call("timeline", recs, func() {
 		f.recPosts++
+		f.history = append(f.history, recs...)
 		for _, r := range recs {
 			if old, ok := f.records[r.Seq]; !ok || old.Status != protocol.StepCompleted || r.Status == protocol.StepCompleted {
 				f.records[r.Seq] = r
@@ -118,6 +120,35 @@ func (f *fakeReports) stepLines(t *testing.T, step int) []string {
 		t.Fatalf("step %d: %d lines stored, %d numbered from 1 without a gap", step, n, len(out))
 	}
 	return out
+}
+
+// scriptTasks are the tasks whose Starting block holds their script as ##[command] lines.
+var scriptTasks = []string{"Task: CommandLine@", "Task: BashScript@", "Task: PowerShellScript@", "Task: PythonRun@"}
+
+// stepOutput is stepLines without the frame a job puts around a step's own output: the Starting
+// block (its section line, the Task line, a script task's ##[command] lines) and the Finishing block.
+func (f *fakeReports) stepOutput(t *testing.T, step int) []string {
+	t.Helper()
+	ls := f.stepLines(t, step)
+	if len(ls) > 0 && strings.HasPrefix(ls[0], "##[section]Starting: ") {
+		ls = ls[1:]
+	}
+	if len(ls) > 0 && strings.HasPrefix(ls[0], "Task: ") {
+		script := false
+		for _, p := range scriptTasks {
+			script = script || strings.HasPrefix(ls[0], p)
+		}
+		ls = ls[1:]
+		for script && len(ls) > 0 && strings.HasPrefix(ls[0], "##[command]") {
+			ls = ls[1:]
+		}
+	}
+	for i := len(ls) - 1; i >= 0; i-- {
+		if strings.HasPrefix(ls[i], "##[section]Finishing: ") {
+			return ls[:i]
+		}
+	}
+	return ls
 }
 
 // startReporter returns a reporter of dispatch 7 with short waits, and a channel kill closes.

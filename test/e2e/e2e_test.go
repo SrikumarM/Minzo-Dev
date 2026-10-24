@@ -52,7 +52,8 @@ type scenario struct {
 	runs     map[string]int64 // run ids by subtest
 }
 
-// TestScenario runs the seven steps of the plan's F1 in order; the first failure ends it.
+// TestScenario runs the seven steps of the plan's F1 in order, then step 8 (the M14e job log, rerun
+// and pin); the first failure ends it.
 // test/e2e/run.sh runs it with CI_E2E=1 inside the e2e network.
 func TestScenario(t *testing.T) {
 	if os.Getenv("CI_E2E") != "1" {
@@ -69,7 +70,8 @@ func TestScenario(t *testing.T) {
 		name string
 		fn   func(*testing.T)
 	}{{"1-setup", s.setup}, {"2-baseline", s.baseline}, {"3-fail-on-agent-2", s.failOnAgent2}, {"4-agent-lost", s.agentLost},
-		{"5-redeploy", s.redeploy}, {"6-branch-control", s.branchControl}, {"7-secret", s.secretCheck}} {
+		{"5-redeploy", s.redeploy}, {"6-branch-control", s.branchControl}, {"7-secret", s.secretCheck},
+		{"8-job-log-rerun-pin", s.jobLogRerunPin}} {
 		if !t.Run(st.name, st.fn) {
 			return
 		}
@@ -303,6 +305,167 @@ func (s *scenario) secretCheck(t *testing.T) {
 	if plans+records+lines != 0 {
 		t.Errorf("the secret is stored in %d plans, %d timeline rows and %d log lines", plans, records, lines)
 	}
+}
+
+// jobLogRerunPin runs a second pipeline of two stages on one agent (M14e): the job log frame, the
+// step inputs, the dispatch header, a rerun of the failed second stage, a pin and the raw log.
+func (s *scenario) jobLogRerunPin(t *testing.T) {
+	admin := s.users["admin"]
+	s.push(t, map[string]string{"ci.yml": fixture(t, "app/ci.yml")}, "Add the two-stage pipeline", "main", false)
+	var p struct{ ID int64 }
+	s.post(t, admin, "/api/projects/"+project+"/pipelines", map[string]any{"name": "orders-ci", "connection": "githost",
+		"repo": "team/app", "defaultBranch": "main", "yamlPath": "ci.yml"}, &p)
+	var r struct{ ID int64 }
+	s.post(t, admin, fmt.Sprintf("/api/projects/%s/pipelines/%d/runs", project, p.ID), map[string]string{"branch": "main"}, &r)
+	s.waitRun(t, r.ID, "Failed")
+
+	tl := s.richTimeline(t, r.ID, "")
+	build, test := tl.stage("Build"), tl.stage("Test")
+	if build == nil || test == nil || build.Result != "Succeeded" || test.Result != "Failed" || build.Attempt != 1 || test.Attempt != 1 {
+		t.Fatalf("stages after the first run: %+v", tl)
+	}
+	d := build.Jobs[0].Dispatches[0]
+	// The dispatch header names the pool and the agent.
+	if d.Header["pool"] != "linux-docker-builds" || d.Header["agent"] != "e2e-agent-1" {
+		t.Errorf("dispatch header %v, want pool linux-docker-builds and agent e2e-agent-1", d.Header)
+	}
+	// Initialize job and Finalize job are records with times, completed Succeeded.
+	if len(d.Steps) < 3 {
+		t.Fatalf("the Build job has %d steps: %+v", len(d.Steps), d.Steps)
+	}
+	last := len(d.Steps) - 1
+	for _, c := range []struct {
+		step       richStep
+		seq        int
+		name, kind string
+	}{{d.Steps[0], 0, "Initialize job", "init"}, {d.Steps[last], last, "Finalize job", "finalize"}} {
+		if st := c.step; st.Seq != c.seq || st.Name != c.name || st.Kind != c.kind || st.Status != "completed" ||
+			st.Result != "Succeeded" || st.StartedAt == nil || st.FinishedAt == nil {
+			t.Errorf("%s record is %+v, want seq %d, kind %s, completed Succeeded, with times", c.name, st, c.seq, c.kind)
+		}
+	}
+	// A step's inputs: the script of Show token held the secret as a macro and shows ***.
+	var shown bool
+	for _, st := range d.Steps {
+		if st.Name == "Show token" {
+			shown = st.Kind == "task" && strings.Contains(st.Inputs["script"], "token ***")
+		}
+	}
+	if !shown {
+		t.Errorf("the Show token step does not show its script input with ***: %+v", d.Steps)
+	}
+	// The job log has a group, a command and the artifact statistics.
+	log := s.logs(t, d.ID)
+	for _, want := range []string{"##[group]Job preparation", "##[command]", "Artifact: pack", "Files processed: 1", "SHA-256: "} {
+		if !strings.Contains(log, want) {
+			t.Errorf("the Build job log lacks %q:\n%s", want, log)
+		}
+	}
+	if strings.Contains(log, s.secret) || strings.Contains(s.get(t, admin, fmt.Sprintf("/api/runs/%d/timeline", r.ID), nil), s.secret) {
+		t.Error("the second pipeline's log or timeline holds the secret")
+	}
+
+	// Rerun the failed jobs of Test: the run reopens, Test gets attempt 2, Build is untouched.
+	var re struct {
+		Status  string
+		Result  *string
+		Attempt int
+		Stage   struct {
+			Name    string
+			Attempt int
+		}
+	}
+	s.post(t, admin, fmt.Sprintf("/api/runs/%d/stages/Test/rerun", r.ID), map[string]string{"mode": "failed"}, &re)
+	if re.Status != "running" || re.Result != nil || re.Attempt != 2 || re.Stage.Name != "Test" || re.Stage.Attempt != 2 {
+		t.Fatalf("rerun answer %+v, want a running run at attempt 2 with Test at attempt 2", re)
+	}
+	s.waitRun(t, r.ID, "Succeeded")
+	tl = s.richTimeline(t, r.ID, "")
+	build, test = tl.stage("Build"), tl.stage("Test")
+	if build.Attempt != 1 || build.Result != "Succeeded" || test.Attempt != 2 || test.Result != "Succeeded" || test.Jobs[0].Attempt != 2 {
+		t.Fatalf("stages after the rerun: %+v", tl)
+	}
+	var run struct{ Attempt int }
+	s.get(t, admin, fmt.Sprintf("/api/runs/%d", r.ID), &run)
+	if run.Attempt != 2 {
+		t.Errorf("run attempt %d, want 2", run.Attempt)
+	}
+	var tests []int
+	for _, st := range s.richTimeline(t, r.ID, "?attempts=all").Stages {
+		if st.Name == "Test" {
+			tests = append(tests, st.Attempt)
+		} else if st.SupersededAt != nil {
+			t.Errorf("stage %s was superseded by a rerun of Test", st.Name)
+		}
+	}
+	if slices.Sort(tests); !slices.Equal(tests, []int{1, 2}) {
+		t.Errorf("attempts=all lists Test attempts %v, want 1 and 2", tests)
+	}
+
+	// Pin the finished run: the leases list the pin as retained and releasable.
+	s.post(t, admin, fmt.Sprintf("/api/runs/%d/leases", r.ID), map[string]string{"note": "e2e"}, nil)
+	var ls struct {
+		Retained bool
+		Items    []struct {
+			Kind       string
+			Releasable bool
+		}
+	}
+	s.get(t, admin, fmt.Sprintf("/api/runs/%d/leases", r.ID), &ls)
+	pinned := false
+	for _, i := range ls.Items {
+		pinned = pinned || i.Kind == "pin" && i.Releasable
+	}
+	if !ls.Retained || !pinned {
+		t.Errorf("leases %+v, want retained with a releasable pin", ls)
+	}
+
+	// The raw download holds the group line.
+	if raw := s.get(t, admin, fmt.Sprintf("/api/dispatches/%d/logs?format=raw", d.ID), nil); !strings.Contains(raw, "##[group]Job preparation") {
+		t.Errorf("the raw log lacks the group line:\n%s", raw)
+	}
+}
+
+// richTimeline reads GET /api/runs/{id}/timeline with query ("" or "?attempts=all").
+func (s *scenario) richTimeline(t *testing.T, run int64, query string) richTL {
+	t.Helper()
+	var tl richTL
+	s.get(t, s.users["admin"], fmt.Sprintf("/api/runs/%d/timeline%s", run, query), &tl)
+	return tl
+}
+
+// richTL is the M14e part of the timeline: attempts, the dispatch header and the step records.
+type richTL struct{ Stages []richStage }
+
+type richStage struct {
+	Name, Result string
+	Attempt      int
+	SupersededAt *string
+	Jobs         []struct {
+		Attempt    int
+		Dispatches []struct {
+			ID     int64
+			Header map[string]any
+			Steps  []richStep
+		}
+	}
+}
+
+type richStep struct {
+	Seq                   int
+	Name, Kind, Status    string
+	Result                string
+	StartedAt, FinishedAt *string
+	Inputs                map[string]string
+}
+
+func (tl richTL) stage(name string) *richStage {
+	for i := range tl.Stages {
+		if tl.Stages[i].Name == name {
+			return &tl.Stages[i]
+		}
+	}
+	return nil
 }
 
 // do sends a JSON request as c and decodes a 2xx answer into out. It returns the status and body.

@@ -74,6 +74,7 @@ type Deployment struct {
 	RequestedBy string  // the run requester's username; "": none
 	StartedAt   *time.Time
 	FinishedAt  *time.Time // set once completed
+	Attempt     int        // the attempt of its stage; a rerun is a new deployment, the earlier one stays in the history
 }
 
 // Deployments returns, for each environment of envs in id order, up to limit of its started
@@ -88,10 +89,10 @@ func Deployments(ctx context.Context, db DB, envs []int64, runs Visibility, befo
 				CASE WHEN bool_and(j.status = 'completed') THEN (array_agg(j.result ORDER BY array_position(
 					ARRAY['Canceled', 'Failed', 'SucceededWithIssues', 'Succeeded'], j.result) NULLS LAST))[1] END AS result,
 				coalesce(u.username, '') AS requested_by, min(j.started_at) AS started_at,
-				CASE WHEN bool_and(j.status = 'completed') THEN max(j.finished_at) END AS finished_at
+				CASE WHEN bool_and(j.status = 'completed') THEN max(j.finished_at) END AS finished_at, s.attempt
 			FROM run_jobs j JOIN runs r ON r.id = j.run_id JOIN pipelines pl ON pl.id = r.pipeline_id AND pl.project_id = e.project_id
 				JOIN run_stages s ON s.id = j.stage_id LEFT JOIN users u ON u.id = r.requested_by_user_id
-			WHERE j.environment = e.name AND j.kind = 'deployment' AND `+where+`
+			WHERE j.environment = e.name AND j.kind = 'deployment' AND j.carried_from_job_id IS NULL AND `+where+`
 			GROUP BY r.id, pl.id, s.id, u.id, j.name
 			HAVING bool_or(j.started_at IS NOT NULL) AND ($2::bigint = 0 OR min(j.id) < $2)
 			ORDER BY 1 DESC LIMIT $3) d

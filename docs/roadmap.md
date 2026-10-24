@@ -1,6 +1,6 @@
 # Roadmap
 
-> Status: v1 is done (M1-M15). The [Post-v1](#post-v1-deferred-2026-10-21) items are not in v1.
+> Status: v1 is done (M1-M15, with M14b to M14e between M14 and M15). The [Post-v1](#post-v1-deferred-2026-10-21) items are not in v1.
 
 This page lists the delivery phases of the platform: Phase A (the documentation set written first), then
 milestones M1–M15 with their steps and acceptance criteria, the end-to-end acceptance scenario,
@@ -556,7 +556,8 @@ Done. What shipped ([ADR 0025](adr/0025-case-insensitive-names-folder-records-to
 5. The sidebar lists projects as links in a first Projects category, its categories collapse, and
    the whole sidebar folds to an icon rail; the project select is gone. Pools and agents are two
    tabs under one sidebar item. The Tasks screen is removed and `/tasks` opens the Guide; its API
-   and permissions stay. Tokens has Renew and Pipelines has New folder.
+   and permissions stay. Tokens has Renew and Pipelines has New folder. (M14e later took the Projects
+   category out of the sidebar for a project switcher above the page title.)
 6. `ci-server seed-demo --i-understand-this-is-demo-data` fills an empty database with sample data
    for every screen and refuses to run against real work ([configuration.md](configuration.md)).
 7. TD-112 to TD-116 and TD-122 added.
@@ -568,6 +569,40 @@ How it is met: `scripts/web.sh e2e` runs every flow, among them `case.spec.js` (
 another case lands on the stored spelling, and a project, pool or environment that differs only
 by case is refused), `sidebar.spec.js`, `dialogs.spec.js`, `overlay.spec.js` and `tokens.spec.js`.
 Go tests cover migration `0012`, the names edge, renew, folders and `seed-demo`.
+
+### M14e: Pipelines flow, reruns, retention leases, detailed job logs and the New pipeline page
+
+Done. What shipped ([ADR 0026](adr/0026-stage-attempts-retention-leases-structured-job-logs-and-new-pipeline-wizard.md)):
+
+1. A rerun is a new attempt of a stage inside the same run: `POST /api/runs/{id}/stages/{name}/rerun`
+   with the permission `runs.rerun`, in the modes `stage`, `failed` and `all`. The run reopens, a
+   rerun stage asks its environment's checks again, and artifacts, approvals and deployments keep
+   their history per attempt ([environments-and-approvals.md](environments-and-approvals.md#reruns),
+   [artifacts-and-redeploy.md](artifacts-and-redeploy.md#attempts)). Migration `0013` holds the
+   schema and grants `runs.rerun` and `runs.retain` to every role that holds `runs.queue`.
+2. Retention leases name why a run keeps its artifacts: a pin a person makes (`runs.retain`) and
+   four derived kinds that the pruner and the leases route compute with one query
+   ([artifacts-and-redeploy.md](artifacts-and-redeploy.md#retention-leases)).
+3. The job log has an `Initialize job` and a `Finalize job` step, a kind and masked inputs on
+   every step record, task statistics, folding groups, search, a raw download and line links
+   ([logging-commands.md](logging-commands.md#standard-step-output),
+   [api/agent-protocol.md](api/agent-protocol.md#standard-records)). The protocol stays `v1`.
+4. The Pipelines screens (Recent, All, Runs with filters, the pipeline page, favourites) and the run
+   page (retention banner, summary card, stage cards with rerun, repositories, environments, the
+   jobs view) follow the reference flow ([web-ui.md](web-ui.md#5-pipelines),
+   [web-ui.md](web-ui.md#6-run)). The Runs list takes `q`, `state`, `repository`, `requestedFor`
+   and `branch`, which resolves TD-76.
+5. The New pipeline wizard is a page that lists repositories per connection kind, offers starters
+   and checks the real file; the user commits the YAML ([web-ui.md](web-ui.md#21-the-new-pipeline-wizard),
+   [git-hosts.md](git-hosts.md#11-listing-repositories)).
+6. The sidebar's Projects category is a project switcher above the page title, and the collapsed
+   rail has no scrollbar and CSS tooltips. `seed-demo` gains reruns, pins, favourites and detailed
+   logs ([configuration.md](configuration.md)).
+7. TD-117 to TD-121, TD-123 and TD-126 to TD-138 added; TD-76 resolved.
+
+**Accept when:** the Go tests for attempts, leases, the runs filters, the log routes and the wizard
+pass, and the browser flows `rerun.spec.js`, `retention.spec.js`, `runpage.spec.js` and
+`wizard.spec.js` pass with screenshots at 1280px and 360px.
 
 ### M15: Examples, docs, end-to-end harness
 

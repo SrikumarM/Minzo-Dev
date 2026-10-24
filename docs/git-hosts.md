@@ -25,7 +25,8 @@ Related: [architecture.md](architecture.md), [api/rest.md](api/rest.md#apiconnec
 8. [Reaching the server through a DMZ proxy](#8-reaching-the-server-through-a-dmz-proxy)
 9. [Failure modes](#9-failure-modes)
 10. [Metrics and alerts](#10-metrics-and-alerts)
-11. [Open items](#11-open-items)
+11. [Listing repositories](#11-listing-repositories)
+12. [Open items](#12-open-items)
 
 ## 1. Capabilities by connection kind
 
@@ -272,6 +273,8 @@ For each run on a `github`, `gitlab` or `ms-git-repos` connection with `reportSt
 
 Reporting never delays or changes a run. Runs move on whether or not a post succeeds. When the status cannot be computed, the run is marked and the scheduler computes it again on its next tick.
 
+**Reruns.** A rerun of a stage ([api/rest.md](api/rest.md#post-apirunsidstagesnamererun), since M14e) reopens a completed run. The server computes its status again when it reopens, so the host sees the commit go back to `pending`, and again when the run completes, so it ends on the new result. A host never keeps a result the run no longer has. The commit's owning run is decided as in 5.3, so a newer run that owns the commit is not touched by an older run's rerun. The `run_finished` trigger event, which a pipeline resource trigger waits for, is queued the first time a run completes only; a later completion queues `run_waiting`, so a pipeline never fires twice for one run ([TD-129](tech-debt.md#register)).
+
 ### 5.3 One status when several runs share a commit
 
 Several runs of one pipeline can build the same commit: a push run and a pull request run from one push, a manual run, a re-run (a redeploy takes no part). Several pull requests can also share one head commit. On GitHub and GitLab they all write the same `ci/<statusName>` on that commit, so the server computes one status for it whenever one of those runs changes state:
@@ -447,7 +450,35 @@ Run the connection in `webhook` mode, or in `both` mode to also catch deliveries
 | Status delivery stuck | `ci_git_status_outbox_oldest_seconds` above 15 min | ticket |
 | Status rejected | Any `failed` post with `401` or `403` | ticket |
 
-## 11. Open items
+## 11. Listing repositories
+
+The New pipeline wizard ([web-ui.md](web-ui.md#21-the-new-pipeline-wizard)) lets a user pick a repository instead of typing its path. `GET /api/connections/{id}/repositories` ([api/rest.md](api/rest.md#get-apiconnectionsidrepositories), since M14e) reads the list from the host with the connection's own token. Each kind that has a list call uses it; the server maps the host's paging to one cursor:
+
+| Kind | Call | Authentication | Next page |
+|---|---|---|---|
+| `github` | `GET <api>/user/repos?sort=full_name&per_page=N&page=P`, where `<api>` is `https://api.github.com` for `github.com`, else `<url>/api/v3` | Bearer token | The `Link` header has `rel="next"` |
+| `gitlab` | `GET <url>/api/v4/projects?membership=true&simple=true&order_by=path&sort=asc&per_page=N&page=P` | `Private-Token` header | The `X-Next-Page` header is not empty |
+| `ms-git-repos` | `GET <url>/_apis/git/repositories?api-version=7.1` | Basic, with an empty user name and the token | The host answers once with every repository of the organization, and the server slices that answer into pages |
+| `generic-git` | None | n/a | n/a |
+
+What the server keeps of each answer:
+
+- The repository path as a pipeline names it: `full_name` on `github`, `path_with_namespace` on `gitlab`, `project/repo` on `ms-git-repos`, with its default branch (`refs/heads/` removed on `ms-git-repos`) and its description. `ms-git-repos` gives no description, and it leaves out disabled repositories.
+- Only repositories whose path passes the repository path rule of [section 1](#1-capabilities-by-connection-kind). The others are dropped, so every listed path can be used in a pipeline.
+- `generic-git` has no list call and answers an empty list with `listable: false`. The wizard then asks for a typed path and checks it with `git ls-remote`.
+
+**Filter.** A `q` filter is applied by the server, since the hosts' search calls differ. It keeps a repository whose path or description holds the text in any letter case. With a filter the server reads up to 5 host pages of 100, from the page the cursor names, and stops once it has the requested number of matches. A token that sees thousands of repositories may therefore not list them all under a filter; the typed path still works ([TD-131](tech-debt.md#register)).
+
+**Rate limits.** Two limits apply, both answered as `429 rate_limited`:
+
+- The server allows each user 30 list calls a minute, across connections. This protects the host token, which every user of the connection shares.
+- When the host itself limits the call, with `429`, or with `403` and `x-ratelimit-remaining: 0` or a `Retry-After` header, the server stops and answers `429` with the time to try again. It does not retry.
+
+A host that does not answer, or refuses the token, is `502 host_unreachable`. The wizard treats any list failure as a reason to show the typed path field, so a user is never blocked by a listing problem.
+
+The listing needs the connection's read token only. It posts nothing and changes nothing on the host, and it adds no permission beyond `pipelines.create` in the connection's project and `connections.view` on the connection ([rbac.md](rbac.md#enforcement)).
+
+## 12. Open items
 
 - **TBD:** GitHub length limits for status `description` and `context`.
 - **TBD:** conditional requests (ETag) on the GitLab REST API.

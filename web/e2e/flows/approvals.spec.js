@@ -67,7 +67,7 @@ test.describe('as relmgr, deciding on the run page', () => {
     await expect(decided).toContainText('Change ticket checked');
     await dialog.getByRole('button', { name: 'Close' }).first().click();
     await expect(banner(page)).toHaveCount(0);
-    await expect(production).toContainText(/Running|Succeeded/, { timeout: 30_000 });
+    await expect(production).toContainText(/jobs? completed/, { timeout: 30_000 });
   });
 });
 

@@ -5,6 +5,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"time"
 
@@ -65,11 +66,13 @@ type Run struct {
 	AuthorizedAt       *time.Time
 	AuthorizedByUserID *int64
 	AutoCancel         bool
-	ReconcileFailures  int    // reconciles that failed in a row
-	WaitingReason      string // "": none; fork, manual or approval: all the run waits for is a person
-	StatusStale        bool   // its git status must be recomputed
-	RedeployOfRunID    *int64 // the source run of a redeploy run
-	SourceMessage      string // the commit subject its name carries; "": none (plan R66)
+	ReconcileFailures  int        // reconciles that failed in a row
+	WaitingReason      string     // "": none; fork, manual or approval: all the run waits for is a person
+	StatusStale        bool       // its git status must be recomputed
+	RedeployOfRunID    *int64     // the source run of a redeploy run
+	SourceMessage      string     // the commit subject its name carries; "": none (plan R66)
+	Attempt            int        // 1, then one more per rerun that reopened the run (ADR 0026)
+	FirstFinishedAt    *time.Time // when the run first completed; a rerun keeps it
 	// PipelineCreatedByUserID is the creator of its pipeline, who owns the run with its requester
 	// (plan R18); nil: none.
 	PipelineCreatedByUserID *int64
@@ -88,7 +91,7 @@ const runCols = `r.id, r.pipeline_id, pj.name, p.name, r.number, r.build_number,
 	r.trigger_event_id, r.requested_by_user_id, r.requested_for, r.created_at, r.started_at, r.finished_at,
 	r.cancel_requested_at, r.canceled_by_user_id, r.authorized_at, r.authorized_by_user_id, r.auto_cancel,
 	r.reconcile_failures, coalesce(r.waiting_reason, ''), r.status_stale, r.redeploy_of_run_id, r.source_message,
-	p.created_by_user_id` + runFrom
+	r.attempt, r.first_finished_at, p.created_by_user_id` + runFrom
 
 const runFrom = ` FROM runs r JOIN pipelines p ON p.id = r.pipeline_id JOIN projects pj ON pj.id = p.project_id`
 
@@ -105,7 +108,7 @@ func scanRun(row pgx.Row, extra ...any) (Run, error) {
 		&r.Diagnostics, &r.PullRequest, &r.TriggerEventID, &r.RequestedByUserID, &r.RequestedFor, &r.CreatedAt,
 		&r.StartedAt, &r.FinishedAt, &r.CancelRequestedAt, &r.CanceledByUserID, &r.AuthorizedAt, &r.AuthorizedByUserID,
 		&r.AutoCancel, &r.ReconcileFailures, &r.WaitingReason, &r.StatusStale, &r.RedeployOfRunID, &r.SourceMessage,
-		&r.PipelineCreatedByUserID)...)
+		&r.Attempt, &r.FirstFinishedAt, &r.PipelineCreatedByUserID)...)
 	return r, err
 }
 
@@ -151,15 +154,58 @@ func RunByID(ctx context.Context, db DB, id int64) (Run, error) {
 	return r, one(err)
 }
 
+// RunFilter narrows ListRunsFiltered; a zero field keeps every run.
+type RunFilter struct {
+	Pipeline     int64
+	Q            string // substring of the pipeline name, run name or build number; a whole number is a run number too
+	State        string // queued, running, waiting, succeeded (with issues too), failed or canceled
+	Repository   string // the repository path, in any case
+	RequestedFor string // substring of the requester's user name or display name, or of requested_for
+	Branch       string // the short branch name
+	Pinned       bool   // only runs that hold a pin
+}
+
+// MaxRunScan is how many runs a text filter looks at in one page.
+const MaxRunScan = 5000
+
 // ListRuns returns up to limit runs of project that vis sees, newest first, of pipeline id pipeline
 // (0: any), with an id below before (0: from the newest).
 // shortcut: without a pipeline the query walks runs across projects, add a project column when the
 // runs list nears 100 ms (TD-89).
 func ListRuns(ctx context.Context, db DB, project string, vis Visibility, pipeline, before int64, limit int) ([]Run, error) {
-	where, args := vis.Where("pj.name", "r", OwnedRunSQL, 5)
-	return collectRuns(db.Query(ctx, "SELECT "+runListCols+` WHERE pj.name = $1 AND ($2::bigint = 0 OR r.pipeline_id = $2)
-		AND ($3::bigint = 0 OR r.id < $3) AND `+where+` ORDER BY r.id DESC LIMIT $4`,
-		append([]any{project, pipeline, before, limit}, args...)...))
+	return ListRunsFiltered(ctx, db, project, vis, RunFilter{Pipeline: pipeline}, before, limit)
+}
+
+// ListRunsFiltered is ListRuns narrowed by f. A Q filter looks at the newest MaxRunScan runs the other
+// conditions leave, from before, then keeps the matches.
+// shortcut: q is a substring scan of the visible runs with no index, add a trigram index when a
+// pipeline passes 10,000 runs (TD-127).
+func ListRunsFiltered(ctx context.Context, db DB, project string, vis Visibility, f RunFilter, before int64, limit int) ([]Run, error) {
+	q := strings.TrimPrefix(strings.TrimSpace(f.Q), "#")
+	number, _ := strconv.ParseInt(q, 10, 64)
+	scan := limit
+	if q != "" {
+		scan = MaxRunScan
+	}
+	where, args := vis.Where("pj.name", "r", OwnedRunSQL, 13)
+	return collectRuns(db.Query(ctx, `WITH base AS (SELECT r.id`+runFrom+` WHERE pj.name = $1 AND ($2::bigint = 0 OR r.pipeline_id = $2)
+			AND ($3::bigint = 0 OR r.id < $3)
+			AND ($5 = '' OR CASE $5 WHEN 'queued' THEN r.status = 'queued' AND r.waiting_reason IS NULL
+				WHEN 'running' THEN r.status = 'running' AND r.waiting_reason IS NULL
+				WHEN 'waiting' THEN r.status <> 'completed' AND r.waiting_reason IS NOT NULL
+				WHEN 'succeeded' THEN r.result IN ('Succeeded', 'SucceededWithIssues')
+				WHEN 'failed' THEN r.result = 'Failed' WHEN 'canceled' THEN r.result = 'Canceled' ELSE false END)
+			AND ($6 = '' OR EXISTS (SELECT 1 FROM repositories rp WHERE rp.id = p.repository_id AND lower(rp.path) = lower($6)))
+			AND ($7 = '' OR strpos(lower(r.requested_for), lower($7)) > 0 OR EXISTS (SELECT 1 FROM users u
+				WHERE u.id = r.requested_by_user_id AND (strpos(lower(u.username), lower($7)) > 0 OR strpos(lower(u.display_name), lower($7)) > 0)))
+			AND ($8 = '' OR regexp_replace(r.source_branch, '^refs/heads/', '') = $8)
+			AND (NOT $9 OR EXISTS (SELECT 1 FROM run_leases l WHERE l.run_id = r.id))
+			AND `+where+` ORDER BY r.id DESC LIMIT $10)
+		SELECT `+runListCols+` WHERE r.id IN (SELECT id FROM base)
+			AND ($11 = '' OR strpos(lower(p.name), lower($11)) > 0 OR strpos(lower(r.name), lower($11)) > 0
+				OR strpos(lower(r.build_number), lower($11)) > 0 OR r.number = $12)
+		ORDER BY r.id DESC LIMIT $4`,
+		append([]any{project, f.Pipeline, before, limit, f.State, f.Repository, f.RequestedFor, f.Branch, f.Pinned, scan, q, number}, args...)...))
 }
 
 func collectRuns(rows pgx.Rows, err error) ([]Run, error) {
@@ -172,7 +218,7 @@ func collectRuns(rows pgx.Rows, err error) ([]Run, error) {
 // StagesOfRuns returns the stages of each run of ids by run id, in Plan order: the runs list's
 // stage strips (plan R67).
 func StagesOfRuns(ctx context.Context, db DB, ids []int64) (map[int64][]RunStage, error) {
-	rows, err := db.Query(ctx, "SELECT "+stageCols+" FROM run_stages WHERE run_id = ANY($1) ORDER BY run_id, position", ids)
+	rows, err := db.Query(ctx, "SELECT "+stageCols+" FROM run_stages WHERE run_id = ANY($1) AND superseded_at IS NULL ORDER BY run_id, position", ids)
 	if err != nil {
 		return nil, err
 	}
@@ -206,7 +252,7 @@ func PipelineStages(ctx context.Context, db DB, pipeline int64, vis Visibility) 
 	args = append([]any{pipeline}, args...)
 	rows, err := db.Query(ctx, `WITH recent AS (SELECT r.id`+runFrom+` WHERE r.pipeline_id = $1 AND `+where+`
 			ORDER BY r.id DESC LIMIT 50),
-		newest AS (SELECT DISTINCT ON (name) id FROM run_stages WHERE run_id IN (SELECT id FROM recent) AND status <> 'pending'
+		newest AS (SELECT DISTINCT ON (name) id FROM run_stages WHERE run_id IN (SELECT id FROM recent) AND status <> 'pending' AND superseded_at IS NULL
 			ORDER BY name, run_id DESC)
 		SELECT s.name, s.status, s.result, s.started_at, s.finished_at, `+runListCols+` JOIN run_stages s ON s.run_id = r.id
 		WHERE s.id IN (SELECT id FROM newest) ORDER BY s.position, s.name`, args...)
@@ -228,7 +274,7 @@ func PipelineStages(ctx context.Context, db DB, pipeline int64, vis Visibility) 
 	}
 	rows, err = db.Query(ctx, `SELECT DISTINCT s.name FROM run_stages s JOIN runs r ON r.id = s.run_id
 		JOIN pipelines p ON p.id = r.pipeline_id JOIN projects pj ON pj.id = p.project_id
-		WHERE r.pipeline_id = $1 AND `+where+` AND s.name <> ALL($5) ORDER BY s.name`, append(args, names)...)
+		WHERE r.pipeline_id = $1 AND `+where+` AND s.superseded_at IS NULL AND s.name <> ALL($5) ORDER BY s.name`, append(args, names)...)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -429,4 +475,65 @@ func RunByBuildNumber(ctx context.Context, db DB, id int64, number string) (Run,
 	r, err := scanRun(db.QueryRow(ctx, "SELECT "+runCols+` WHERE r.pipeline_id = $1 AND r.build_number = $2 AND `+selectable+`
 		ORDER BY r.id DESC LIMIT 1`, id, number))
 	return r, one(err)
+}
+
+// RunFacets are the values the Runs filters offer, each at most 100, in order.
+type RunFacets struct {
+	Repositories []string // repository paths
+	Requesters   []string // requested_for texts
+	Branches     []string // short branch names
+}
+
+// RunFacetsOf returns the facets of the newest 1,000 runs of project that vis sees.
+func RunFacetsOf(ctx context.Context, db DB, project string, vis Visibility) (RunFacets, error) {
+	where, args := vis.Where("pj.name", "r", OwnedRunSQL, 2)
+	f := RunFacets{Repositories: []string{}, Requesters: []string{}, Branches: []string{}}
+	err := db.QueryRow(ctx, `WITH recent AS (SELECT r.requested_for, r.source_branch, rp.path`+runFrom+`
+			JOIN repositories rp ON rp.id = p.repository_id WHERE pj.name = $1 AND `+where+` ORDER BY r.id DESC LIMIT 1000)
+		SELECT coalesce((SELECT array_agg(v) FROM (SELECT DISTINCT path AS v FROM recent ORDER BY 1 LIMIT 100) a), '{}'),
+			coalesce((SELECT array_agg(v) FROM (SELECT DISTINCT requested_for AS v FROM recent WHERE requested_for <> '' ORDER BY 1 LIMIT 100) b), '{}'),
+			coalesce((SELECT array_agg(v) FROM (SELECT DISTINCT regexp_replace(source_branch, '^refs/heads/', '') AS v FROM recent
+				WHERE source_branch <> '' ORDER BY 1 LIMIT 100) c), '{}')`,
+		append([]any{project}, args...)...).Scan(&f.Repositories, &f.Requesters, &f.Branches)
+	return f, err
+}
+
+// RepositoryRef is a repository as a run shows it: its path and the connection it is reached by.
+type RepositoryRef struct {
+	Path       string
+	Connection string
+}
+
+// RepositoryRefs returns the repositories of ids by id.
+func RepositoryRefs(ctx context.Context, db DB, ids []int64) (map[int64]RepositoryRef, error) {
+	rows, err := db.Query(ctx, `SELECT rp.id, rp.path, c.name FROM repositories rp JOIN connections c ON c.id = rp.connection_id
+		WHERE rp.id = ANY($1)`, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := map[int64]RepositoryRef{}
+	var id int64
+	var r RepositoryRef
+	_, err = pgx.ForEachRow(rows, []any{&id, &r.Path, &r.Connection}, func() error { out[id] = r; return nil })
+	return out, err
+}
+
+// StageCheckCounts returns, by stage id, how many checks the environments of the stage's started
+// deployment jobs hold now; a stage with none, or none started past its gate, has no entry.
+func StageCheckCounts(ctx context.Context, db DB, run int64) (map[int64]int, error) {
+	rows, err := db.Query(ctx, `SELECT s.id, count(c.id)::integer FROM run_stages s JOIN runs r ON r.id = s.run_id
+		JOIN pipelines p ON p.id = r.pipeline_id
+		JOIN LATERAL (SELECT DISTINCT j.environment FROM run_jobs j WHERE j.stage_id = s.id AND j.kind = 'deployment'
+			AND j.started_at IS NOT NULL) e ON true
+		JOIN environments en ON en.project_id = p.project_id AND en.name = e.environment
+		JOIN environment_checks c ON c.environment_id = en.id
+		WHERE s.run_id = $1 GROUP BY s.id`, run)
+	if err != nil {
+		return nil, err
+	}
+	out := map[int64]int{}
+	var id int64
+	var n int
+	_, err = pgx.ForEachRow(rows, []any{&id, &n}, func() error { out[id] = n; return nil })
+	return out, err
 }

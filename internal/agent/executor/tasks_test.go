@@ -28,7 +28,7 @@ func taskStep(name string, inputs map[string]string, kv ...any) map[string]any {
 func wantStep(t *testing.T, f *fakeReports, seq int, result string, lines, issues []string) {
 	t.Helper()
 	rec := f.record(seq)
-	if got, gotIssues := f.stepLines(t, seq), issueTexts(rec.Issues); rec.Result != result ||
+	if got, gotIssues := f.stepOutput(t, seq), issueTexts(rec.Issues); rec.Result != result ||
 		!slices.Equal(got, lines) || !slices.Equal(gotIssues, issues) {
 		t.Fatalf("step %d: %s, lines %q, issues %q; want %s, %q, %q", seq, rec.Result, got, gotIssues, result, lines, issues)
 	}
@@ -48,7 +48,7 @@ func TestBashScriptInline(t *testing.T) {
 			"condition", "always()"),
 	))
 	wantStep(t, f, 1, protocol.Failed, nil, []string{"error: the process exited with code 1"})
-	if got := f.stepLines(t, 2); len(got) != 1 || !strings.HasPrefix(got[0], "/dev/null|") || !strings.Contains(got[0], "e") {
+	if got := f.stepOutput(t, 2); len(got) != 1 || !strings.HasPrefix(got[0], "/dev/null|") || !strings.Contains(got[0], "e") {
 		t.Fatalf("step 2 lines %q", got)
 	}
 }

@@ -158,7 +158,7 @@ func cacheWork(t *testing.T, files map[string]string) (work, src string) {
 
 func wantHit(t *testing.T, f *fakeReports, seq int, want string) {
 	t.Helper()
-	if got := f.stepLines(t, seq); !slices.Contains(got, "hit="+want) {
+	if got := f.stepOutput(t, seq); !slices.Contains(got, "hit="+want) {
 		t.Errorf("cacheHitVar lines %q, want hit=%s", got, want)
 	}
 }
@@ -312,7 +312,7 @@ func TestCacheKeyUnreadable(t *testing.T) {
 				fakeStep(map[string]string{"out": "hit=$(HIT)"}), postCacheStep(1)))
 			wantResults(t, f, protocol.Succeeded, protocol.Succeeded, protocol.Succeeded, protocol.Succeeded)
 			wantHit(t, f, 3, "false")
-			if got := f.stepLines(t, 1); !slices.ContainsFunc(got, func(s string) bool {
+			if got := f.stepOutput(t, 1); !slices.ContainsFunc(got, func(s string) bool {
 				return strings.Contains(s, "The cache is a miss") && strings.Contains(s, "locks/**")
 			}) {
 				t.Errorf("lines %q", got)
@@ -355,7 +355,7 @@ func TestCacheStalledDownload(t *testing.T) {
 	if got := f.store.Requests(); len(got) != 1 {
 		t.Errorf("%d store requests, want 1", len(got))
 	}
-	if got := f.stepLines(t, 1); !slices.ContainsFunc(got, func(s string) bool {
+	if got := f.stepOutput(t, 1); !slices.ContainsFunc(got, func(s string) bool {
 		return strings.Contains(s, "The cache is a miss") && strings.Contains(s, "did not finish")
 	}) {
 		t.Errorf("lines %q", got)

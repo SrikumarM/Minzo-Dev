@@ -126,18 +126,19 @@ type Dispatch struct {
 	TimeoutMinutes        int
 	CancelTimeoutMinutes  int
 	CreatedAt             time.Time
+	Header                json.RawMessage // what the claim saw of the pool and agent (ADR 0026); nil: claimed before it was kept
 }
 
 const dispatchCols = `id, pool_id, run_id, pinned_agent_id, agent_id, status, result, issues, claimed_at, started_at,
 	cancel_requested_at, timeout_at, finished_at, job_id, hook, batch_no, environment_resource_id,
-	coalesce(target_name, ''), outputs, wait_until, timeout_minutes, cancel_timeout_minutes, created_at FROM dispatches`
+	coalesce(target_name, ''), outputs, wait_until, timeout_minutes, cancel_timeout_minutes, created_at, header FROM dispatches`
 
 func scanDispatch(row pgx.Row) (Dispatch, error) {
 	var d Dispatch
 	err := row.Scan(&d.ID, &d.PoolID, &d.RunID, &d.PinnedAgentID, &d.AgentID, &d.Status, &d.Result, &d.Issues,
 		&d.ClaimedAt, &d.StartedAt, &d.CancelRequestedAt, &d.TimeoutAt, &d.FinishedAt, &d.JobID, &d.Hook, &d.BatchNo,
 		&d.EnvironmentResourceID, &d.TargetName, &d.Outputs, &d.WaitUntil, &d.TimeoutMinutes, &d.CancelTimeoutMinutes,
-		&d.CreatedAt)
+		&d.CreatedAt, &d.Header)
 	return d, one(err)
 }
 
@@ -148,6 +149,27 @@ func DispatchesOfRun(ctx context.Context, db DB, run int64) ([]Dispatch, error) 
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Dispatch, error) { return scanDispatch(row) })
+}
+
+// ArtifactCountsOfRun returns how many artifacts each dispatch of run published, by dispatch id;
+// a dispatch with none has no entry.
+func ArtifactCountsOfRun(ctx context.Context, db DB, run int64) (map[int64]int, error) {
+	rows, err := db.Query(ctx, "SELECT dispatch_id, count(*)::integer FROM artifacts WHERE run_id = $1 GROUP BY dispatch_id", run)
+	if err != nil {
+		return nil, err
+	}
+	out := map[int64]int{}
+	var id int64
+	var n int
+	_, err = pgx.ForEachRow(rows, []any{&id, &n}, func() error { out[id] = n; return nil })
+	return out, err
+}
+
+// PoolNameByID returns the name of pool id. ErrNotFound: no such pool.
+func PoolNameByID(ctx context.Context, db DB, id int64) (string, error) {
+	var name string
+	err := db.QueryRow(ctx, "SELECT name FROM pools WHERE id = $1", id).Scan(&name)
+	return name, one(err)
 }
 
 // SetDispatchMessage stores msg as the job message of dispatch id. The scheduler completes the
@@ -254,7 +276,9 @@ type Claimed struct {
 }
 
 // Claim gives the agent the oldest still-queued dispatch among ids and returns it, with the
-// stored message and the envelope added. The agent row is locked and must still
+// stored message and the envelope added, and keeps a header of the pool and agent on the dispatch
+// (pool, agent, agentId, os, arch, agentVersion, image when the job has a container, capabilities
+// as a count), so it outlives the agent and the pool (ADR 0026, TD-123). The agent row is locked and must still
 // hold secretHash and be enabled and online, so a disable, delete, re-registration or offline
 // mark that committed since the poll began wins. A dispatch with a target also needs its resource
 // row, locked, to still be the agent's, so a resource removal that committed first wins too.
@@ -274,7 +298,11 @@ func Claim(ctx context.Context, tx pgx.Tx, agent int64, secretHash []byte, ids [
 				AND (pinned_agent_id IS NULL OR pinned_agent_id = $2) AND `+targetOf("$2", "FOR SHARE")+`
 			ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED)
 		UPDATE dispatches d SET status = 'running', agent_id = $2, claimed_at = now(), started_at = NULL,
-			cancel_requested_at = NULL, job_token_hash = $3, timeout_at = now() + make_interval(mins => d.timeout_minutes)
+			cancel_requested_at = NULL, job_token_hash = $3, timeout_at = now() + make_interval(mins => d.timeout_minutes),
+			header = (SELECT jsonb_strip_nulls(jsonb_build_object('pool', p.name, 'agent', a.name, 'agentId', a.id, 'os', a.os,
+					'arch', a.arch, 'agentVersion', a.version, 'image', d.message -> 'container' ->> 'image',
+					'capabilities', (SELECT count(*) FROM jsonb_object_keys(a.system_capabilities || a.user_capabilities))))
+				FROM agents a JOIN pools p ON p.id = a.pool_id WHERE a.id = $2)
 		FROM next WHERE d.id = next.id
 		RETURNING d.id, d.message || jsonb_build_object('protocol', $4::text, 'dispatchId', d.id, 'jobToken', $5::text,
 			'timeoutInMinutes', d.timeout_minutes, 'cancelTimeoutInMinutes', d.cancel_timeout_minutes),

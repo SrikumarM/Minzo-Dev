@@ -64,6 +64,14 @@ func checkout(ctx context.Context, s *stepRun) (string, error) {
 		return "", err
 	}
 	s.log(fmt.Sprintf("Checking out %s at %s into %s", repo.Alias, repo.SHA, dir))
+	if repo.Ref != "" {
+		s.stat("Ref", repo.Ref)
+	}
+	if depth == 0 {
+		s.stat("Fetch depth", "full history")
+	} else {
+		s.stat("Fetch depth", strconv.Itoa(depth))
+	}
 	gitDir := filepath.Join(dir, ".git")
 	_, err = os.Stat(gitDir)
 	existed := err == nil
@@ -138,6 +146,9 @@ func checkout(ctx context.Context, s *stepRun) (string, error) {
 	}
 	if err := g.must("checkout", "--force", "--detach", repo.SHA); err != nil {
 		return "", err
+	}
+	if out, code, err := g.run(true, "", "log", "-1", "--format=%h %s"); err == nil && code == 0 {
+		s.log("HEAD is now at " + strings.TrimSpace(out))
 	}
 	if strings.EqualFold(option(s.step, "persistCredentials"), "true") {
 		if err := persistHeader(filepath.Join(gitDir, "config"), repo.URL, header); err != nil {
@@ -281,6 +292,9 @@ func (g *gitRun) run(quiet bool, header string, args ...string) (string, int, er
 	}
 	var mu sync.Mutex
 	var out strings.Builder
+	if !quiet {
+		g.s.command(append([]string{"git"}, args...))
+	}
 	onLine := func(l string, cut bool) {
 		mu.Lock()
 		out.WriteString(l + "\n")

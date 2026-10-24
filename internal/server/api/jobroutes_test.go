@@ -79,8 +79,8 @@ func TestLogRoute(t *testing.T) {
 	}
 	for name, b := range map[string]protocol.LogBatch{
 		"1,001 lines":       batch(1, 4, protocol.MaxBatchLines+1),
-		"step 4 of 3":       batch(4, 1, 1),
-		"step 0":            batch(0, 1, 1),
+		"step 5 of 3":       batch(5, 1, 1),
+		"step -1":           batch(-1, 1, 1),
 		"fromLine 0":        batch(1, 0, 1),
 		"past line 1000000": batch(1, protocol.MaxDispatchLines-1, 3),
 	} {
@@ -88,6 +88,8 @@ func TestLogRoute(t *testing.T) {
 			t.Errorf("%s: %d %s", name, got.Code, got.Body.String())
 		}
 	}
+	f.post("logs", f.token, batch(0, 1, 2)).want(http.StatusNoContent) // init step (ADR 0026)
+	f.post("logs", f.token, batch(4, 1, 2)).want(http.StatusNoContent) // finalize step, steps+1
 	f.post("logs", f.token, batch(1, protocol.MaxDispatchLines-1, 2)).want(http.StatusNoContent)
 	f.pool.Exec(ctx, "UPDATE dispatches SET log_line_count = $2 WHERE id = $1", f.id, protocol.MaxDispatchLines)
 	if got := f.post("logs", f.token, batch(2, 1, 1)); got.Code != http.StatusRequestEntityTooLarge || got.code() != "too_large" {
@@ -145,8 +147,9 @@ func TestVariablesRoute(t *testing.T) {
 func TestTimelineRoute(t *testing.T) {
 	f := newJobFixture(t)
 	for name, recs := range map[string][]protocol.TimelineRecord{
-		"seq 0":                  {{Seq: 0, Status: protocol.StepRunning}},
-		"seq 4 of 3":             {{Seq: 4, Status: protocol.StepRunning}},
+		"seq -1":                 {{Seq: -1, Status: protocol.StepRunning}},
+		"seq 5 of 3":             {{Seq: 5, Status: protocol.StepRunning}},
+		"unknown kind":           {{Seq: 1, Kind: "deploy", Status: protocol.StepRunning}},
 		"bad status":             {{Seq: 1, Status: "done"}},
 		"completed, bad result":  {{Seq: 1, Status: protocol.StepCompleted, Result: "Fine"}},
 		"completed, no result":   {{Seq: 1, Status: protocol.StepCompleted}},
@@ -157,6 +160,9 @@ func TestTimelineRoute(t *testing.T) {
 			t.Errorf("%s: %d %s", name, got.Code, got.Body.String())
 		}
 	}
+	// Seq 0 and steps+1 are the init and finalize records (ADR 0026).
+	f.post("timeline", f.token, []protocol.TimelineRecord{{Seq: 0, Name: "Initialize job", Kind: protocol.KindInit, Status: protocol.StepRunning},
+		{Seq: 4, Name: "Finalize job", Kind: protocol.KindFinalize, Status: protocol.StepRunning}}).want(http.StatusNoContent)
 	issues := []protocol.Issue{{Type: "warning", Message: strings.Repeat("m", 10<<10)}}
 	for range 149 {
 		issues = append(issues, protocol.Issue{Type: "warning", Message: "m"})
@@ -356,4 +362,31 @@ func TestSecureFileRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	get(j, j.token, "a.keystore").want(http.StatusNotFound)
+}
+
+// TestTimelineKindAndInputs covers ADR 0026: a record's kind is stored (none: task), its inputs are
+// masked by the server's pass-2 masker, cut to 50 entries of 4 KiB, and kept when a later record of
+// the step carries none.
+func TestTimelineKindAndInputs(t *testing.T) {
+	f := newJobFixture(t)
+	in := map[string]string{"auth": "Bearer " + f.token, "a-plain": "ok", "big": strings.Repeat("x", protocol.MaxInputValue+100)}
+	for i := range 60 {
+		in[fmt.Sprintf("k%02d", i)] = "v"
+	}
+	f.post("timeline", f.token, []protocol.TimelineRecord{{Seq: 1, Name: "Build", Kind: protocol.KindTask, Status: protocol.StepRunning, Inputs: in},
+		{Seq: 2, Name: "old agent", Status: protocol.StepRunning}}).want(http.StatusNoContent)
+	f.post("timeline", f.token, []protocol.TimelineRecord{{Seq: 1, Name: "Build", Status: protocol.StepCompleted, Result: protocol.Succeeded}}).want(http.StatusNoContent)
+	var kind1, kind2 string
+	var got map[string]string
+	if err := f.pool.QueryRow(ctx, `SELECT t.kind, t.inputs, (SELECT kind FROM timeline WHERE dispatch_id = $1 AND seq = 2)
+		FROM timeline t WHERE t.dispatch_id = $1 AND t.seq = 1`, f.id).Scan(&kind1, &got, &kind2); err != nil {
+		t.Fatal(err)
+	}
+	if kind1 != protocol.KindTask || kind2 != protocol.KindTask {
+		t.Fatalf("kinds %q %q", kind1, kind2)
+	}
+	if len(got) != protocol.MaxRecordInputs || got["a-plain"] != "ok" || strings.Contains(got["auth"], f.token) || got["auth"] != "Bearer ***" ||
+		len(got["big"]) != protocol.MaxInputValue {
+		t.Fatalf("inputs %d entries, auth %q, big %d bytes", len(got), got["auth"], len(got["big"]))
+	}
 }

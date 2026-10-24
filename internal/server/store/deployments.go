@@ -45,7 +45,8 @@ func CurrentDeployments(ctx context.Context, db DB, project string) ([]Environme
 				env.id AS env_id, env.name AS env
 			FROM env JOIN pipelines pl ON pl.project_id = env.project_id JOIN runs r ON r.pipeline_id = pl.id
 				JOIN run_jobs j ON j.run_id = r.id AND j.kind = 'deployment' AND j.environment = env.name
-			WHERE j.started_at IS NOT NULL),
+			-- a superseded attempt that passed still names what was deployed while its rerun waits
+			WHERE j.started_at IS NOT NULL AND (j.superseded_at IS NULL OR j.result IN ('Succeeded', 'SucceededWithIssues'))),
 		newest AS (SELECT DISTINCT ON (pipeline_id, env_id) * FROM jobs ORDER BY pipeline_id, env_id, started_at DESC, id DESC)
 		SELECT n.pipeline_id, n.pipeline, n.env,
 			CASE WHEN n.targets IS NULL THEN coalesce((SELECT j.run_id FROM jobs j WHERE j.pipeline_id = n.pipeline_id

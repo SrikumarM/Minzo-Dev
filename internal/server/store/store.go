@@ -35,6 +35,25 @@ func XactLock(ctx context.Context, tx pgx.Tx, key int64) error {
 	return err
 }
 
+// Classes of the two-key advisory locks that serialize a count and the insert it guards, in the
+// two-key space that never meets the one-key locks above. Class 4 is lockStatusClass.
+const (
+	lockPinsClass       = 5 // the pins of one pipeline (PinRun)
+	lockFavouritesClass = 6 // the stars of one user (Favourite)
+)
+
+// capLock runs fn under the advisory lock (class, key) of its transaction: db's own when it is a
+// transaction, else one begun on the pool, so two callers cannot both pass a cap they count.
+func capLock(ctx context.Context, db DB, class int, key int64, fn func(DB) error) error {
+	if pool, ok := db.(*pgxpool.Pool); ok {
+		return InTx(ctx, pool, func(tx pgx.Tx) error { return capLock(ctx, tx, class, key, fn) })
+	}
+	if _, err := db.Exec(ctx, "SELECT pg_advisory_xact_lock($1, hashtext($2::bigint::text))", class, key); err != nil {
+		return err
+	}
+	return fn(db)
+}
+
 // DB is what a query needs: a pool, a connection or a transaction.
 type DB interface {
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)

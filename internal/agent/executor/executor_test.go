@@ -292,7 +292,7 @@ func TestJobRetries(t *testing.T) { // AE6
 		t.Fatalf("job %s after %d attempts", req.Result, ft.attemptsOf(1))
 	}
 	want := []string{"Attempt 1 of 3", "try 1", "Attempt 2 of 3", "try 2", "Attempt 3 of 3", "try 3"}
-	if got := f.stepLines(t, 1); !slices.Equal(got, want) {
+	if got := f.stepOutput(t, 1); !slices.Equal(got, want) {
 		t.Fatalf("lines %q", got)
 	}
 	if got := issueTexts(f.record(1).Issues); len(got) != 2 {
@@ -306,10 +306,10 @@ func TestJobVariableNextStep(t *testing.T) {
 	runJob(t, f, fakeMessage(
 		fakeStep(map[string]string{"env": "COLOR", "out": "##ci[task.setvariable variable=color]blue\n$(color)"}),
 		fakeStep(map[string]string{"env": "COLOR", "out": "$(color)"})))
-	if got, want := f.stepLines(t, 1), []string{"COLOR unset", "##ci[task.setvariable variable=color]blue", "$(color)"}; !slices.Equal(got, want) {
+	if got, want := f.stepOutput(t, 1), []string{"COLOR unset", "##ci[task.setvariable variable=color]blue", "$(color)"}; !slices.Equal(got, want) {
 		t.Fatalf("step 1 lines %q", got)
 	}
-	if got, want := f.stepLines(t, 2), []string{"COLOR=blue", "blue"}; !slices.Equal(got, want) {
+	if got, want := f.stepOutput(t, 2), []string{"COLOR=blue", "blue"}; !slices.Equal(got, want) {
 		t.Fatalf("step 2 lines %q", got)
 	}
 }
@@ -321,7 +321,7 @@ func TestJobRetryKeepsLastAttemptVariables(t *testing.T) {
 		fakeStep(map[string]string{"fails": "1", "out": "##ci[task.setvariable variable=x]{n}\n##ci[task.setvariable variable=only{n}]yes"},
 			"retryCountOnTaskFailure", 1),
 		fakeStep(map[string]string{"out": "$(x) $(only1) $(only2)"})))
-	if got := f.stepLines(t, 2); !slices.Equal(got, []string{"2 $(only1) yes"}) {
+	if got := f.stepOutput(t, 2); !slices.Equal(got, []string{"2 $(only1) yes"}) {
 		t.Fatalf("step 2 lines %q", got)
 	}
 }
@@ -335,7 +335,7 @@ func TestJobSecrets(t *testing.T) {
 			"name", "meta"),
 		fakeStep(map[string]string{"out": "##ci[task.setvariable variable=pw]later"}),
 		fakeStep(map[string]string{"env": "PW", "out": "$(pw) $(meta.k)"})))
-	if got := f.stepLines(t, 3); !slices.Equal(got, []string{"PW unset", "*** ***"}) {
+	if got := f.stepOutput(t, 3); !slices.Equal(got, []string{"PW unset", "*** ***"}) {
 		t.Fatalf("step 3 lines %q", got)
 	}
 	if req.Outputs != nil {
@@ -363,7 +363,7 @@ func TestJobReadOnlyVariables(t *testing.T) {
 	msg["variables"] = map[string]string{"System.DefinitionId": "12", "pinned": "orig", "Build.BuildNumber": "1.0"}
 	msg["readOnlyVariables"] = []string{"pinned"}
 	runJob(t, f, msg)
-	if got := f.stepLines(t, 2); !slices.Equal(got, []string{"orig 1.0 true"}) {
+	if got := f.stepOutput(t, 2); !slices.Equal(got, []string{"orig 1.0 true"}) {
 		t.Fatalf("step 2 lines %q", got)
 	}
 	if got := issueTexts(f.record(1).Issues); len(got) != 2 {
@@ -382,7 +382,7 @@ func TestJobOutputs(t *testing.T) {
 	if got := issueTexts(f.record(1).Issues); len(got) != 1 || !strings.Contains(got[0], "no name") {
 		t.Fatalf("step 1 issues %q", got)
 	}
-	if got := f.stepLines(t, 3); !slices.Equal(got, []string{"META_URL=https://u:***@h", "1 https://u:***@h"}) {
+	if got := f.stepOutput(t, 3); !slices.Equal(got, []string{"META_URL=https://u:***@h", "1 https://u:***@h"}) {
 		t.Fatalf("step 3 lines %q", got)
 	}
 	if string(req.Outputs) != `{"meta.url":"https://u:***@h"}` {
@@ -412,7 +412,7 @@ func TestJobDeniedEnvironment(t *testing.T) {
 		fakeStep(map[string]string{"env": names}, "env", map[string]string{"BASH_ENV": "b", "HTTPS_PROXY": "h", "PYTHONWARNINGS": "p"}))
 	msg["variables"] = map[string]string{"System.DefinitionId": "12", "BASH_ENV": "/evil", "https_proxy": "http://evil", "PythonWarnings": "evil"}
 	runJob(t, f, msg)
-	for _, l := range f.stepLines(t, 1) {
+	for _, l := range f.stepOutput(t, 1) {
 		if strings.Contains(l, "evil") {
 			t.Fatalf("step 1 has %s", l)
 		}
@@ -420,7 +420,7 @@ func TestJobDeniedEnvironment(t *testing.T) {
 	if got := issueTexts(f.record(1).Issues); len(got) != 3 {
 		t.Fatalf("step 1 issues %q, want three warnings", got)
 	}
-	if got := f.stepLines(t, 2); !slices.Equal(got, []string{"BASH_ENV=b", "HTTPS_PROXY=h", "PYTHONWARNINGS=p"}) {
+	if got := f.stepOutput(t, 2); !slices.Equal(got, []string{"BASH_ENV=b", "HTTPS_PROXY=h", "PYTHONWARNINGS=p"}) {
 		t.Fatalf("step 2 lines %q", got)
 	}
 }
@@ -435,7 +435,7 @@ func TestJobFolders(t *testing.T) {
 	run.wait(t)
 	ws := filepath.Join(run.work, "12")
 	want := strings.Join([]string{filepath.Join(run.work, "_temp"), ws, filepath.Join(ws, "s"), "a1", "Iteration"}, "|")
-	if got := f.stepLines(t, 1); !slices.Equal(got, []string{want}) {
+	if got := f.stepOutput(t, 1); !slices.Equal(got, []string{want}) {
 		t.Fatalf("lines %q, want %q", got, want)
 	}
 	if left, err := os.ReadDir(filepath.Join(run.work, "_temp")); err != nil || len(left) != 0 {
@@ -564,7 +564,7 @@ func TestJobStatusAfterCancel(t *testing.T) {
 	ft.waitStarted(t, 2)
 	ctl.Cancel()
 	run.wait(t)
-	if got := f.stepLines(t, 3); !slices.Equal(got, []string{"AGENT_JOBSTATUS=Canceled", "Canceled"}) {
+	if got := f.stepOutput(t, 3); !slices.Equal(got, []string{"AGENT_JOBSTATUS=Canceled", "Canceled"}) {
 		t.Fatalf("step 3 lines %q", got)
 	}
 }
@@ -578,7 +578,7 @@ func TestJobLoggingCommandEffects(t *testing.T) { // AE14
 		fakeStep(map[string]string{"fails": "1", "out": "##ci[task.logissue type=error;sourcepath=a.sh;linenumber=3]bad\n" +
 			"##ci[task.complete result=SucceededWithIssues]\n##ci[task.prependpath]" + dir}),
 		fakeStep(map[string]string{"env": "PATH"})))
-	if got := f.stepLines(t, 1); len(got) != 4 {
+	if got := f.stepOutput(t, 1); len(got) != 4 {
 		t.Fatalf("step 1 lines %q", got)
 	}
 	if got := issueTexts(f.record(1).Issues); len(got) != 2 {
@@ -588,7 +588,7 @@ func TestJobLoggingCommandEffects(t *testing.T) { // AE14
 	if is := f.record(2).Issues; len(is) != 1 || is[0].SourcePath != "a.sh" || is[0].LineNumber != 3 || is[0].Message != "bad" {
 		t.Fatalf("step 2 issues %+v", is)
 	}
-	if got := f.stepLines(t, 3); len(got) != 1 || !strings.HasPrefix(got[0], "PATH="+dir+string(os.PathListSeparator)) {
+	if got := f.stepOutput(t, 3); len(got) != 1 || !strings.HasPrefix(got[0], "PATH="+dir+string(os.PathListSeparator)) {
 		t.Fatalf("step 3 lines %q", got)
 	}
 	if req.Result != protocol.SucceededWithIssues {
@@ -692,12 +692,12 @@ printf '##ci[task.setsecret]'; head -c 100000 /dev/zero | tr '\0' w; echo`
 	if got := issueTexts(f.record(1).Issues); !slices.Equal(got, want) {
 		t.Fatalf("step 1 issues %q", got)
 	}
-	for _, l := range f.stepLines(t, 1) {
+	for _, l := range f.stepOutput(t, 1) {
 		if strings.Contains(l, "vvv") || strings.Contains(l, "www") {
 			t.Fatalf("a value was logged: %.80q", l)
 		}
 	}
-	if got := f.stepLines(t, 2); !slices.Equal(got, []string{"[$(big)]"}) {
+	if got := f.stepOutput(t, 2); !slices.Equal(got, []string{"[$(big)]"}) {
 		t.Fatalf("step 2 lines %q", got)
 	}
 }

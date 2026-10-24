@@ -251,7 +251,7 @@ func TestHistoryReads(t *testing.T) {
 		t.Errorf("MergeBase of unrelated commits = %q, %v; want none", got, err)
 	}
 	c, err := m.Commit(h.ctx, feature)
-	if want := (Commit{Subject: "Change b", AuthorName: "Test Author", AuthorEmail: "author@example.com"}); err != nil || c != want {
+	if want := (Commit{Subject: "Change b", Body: "Body text.", AuthorName: "Test Author", AuthorEmail: "author@example.com", Parent: base}); err != nil || c != want {
 		t.Errorf("Commit = %+v, %v; want %+v", c, err, want)
 	}
 	if got, err := m.Branches(h.ctx); err != nil || !reflect.DeepEqual(got, map[string]string{

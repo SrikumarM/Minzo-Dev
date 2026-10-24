@@ -31,6 +31,9 @@ type Config struct {
 	// Agent holds the agent's own variables: Agent.Id, Agent.Name, Agent.MachineName, Agent.OS,
 	// Agent.OSArchitecture, Agent.Version and Agent.HomeDirectory.
 	Agent map[string]string
+	// Capabilities is how many capabilities the agent reports, for the Initialize job log; 0 prints
+	// nothing.
+	Capabilities int
 }
 
 // agentStopped is the error of a job the agent stopped before it finished (R37).
@@ -104,6 +107,13 @@ type job struct {
 	issues     []protocol.Issue
 
 	workspace, sources, temp string
+
+	// For the Initialize job and Finalize job lines: when Run began, the folders prepare made, the
+	// names of the secret outputs and the issues the steps raised.
+	started             time.Time
+	created             []string
+	secretOut           []string
+	errCount, warnCount int
 }
 
 type output struct{ key, value string }
@@ -121,7 +131,7 @@ func Run(ctx context.Context, cfg Config, ctl *Control, raw json.RawMessage) (pr
 	}
 	defer context.AfterFunc(ctx, ctl.Kill)()
 	j := &job{cfg: cfg, ctl: ctl, msg: msg, vars: variables{}, readOnly: map[string]bool{},
-		outputs: map[string]output{}, worst: protocol.Succeeded}
+		outputs: map[string]output{}, worst: protocol.Succeeded, started: time.Now()}
 	j.m = mask.New(append(slices.Collect(maps.Values(msg.Secrets)), msg.JobToken, cfg.Secret)...)
 	for _, c := range msg.Connections {
 		j.m.Add(c.Auth.Secrets()...) // with their base64 forms, so Basic auth of username:password too (R26)
@@ -132,7 +142,11 @@ func Run(ctx context.Context, cfg Config, ctl *Control, raw json.RawMessage) (pr
 		return protocol.CompleteRequest{Result: protocol.Failed,
 			Issues: []protocol.Issue{{Type: protocol.IssueError, Message: j.m.Mask("the log spool could not be created: " + err.Error())}}}, true
 	}
-	if err := j.prepare(); err != nil {
+	j.rep.setFinalSeq(j.finalSeq())
+	initStep, initStart := j.beginInit()
+	err = j.prepare()
+	j.endInit(initStep, initStart, err)
+	if err != nil {
 		j.worst = protocol.Failed
 		j.issues = append(j.issues, protocol.Issue{Type: protocol.IssueError, Message: "the workspace could not be prepared: " + err.Error()})
 	} else {
@@ -140,11 +154,14 @@ func Run(ctx context.Context, cfg Config, ctl *Control, raw json.RawMessage) (pr
 	}
 	canceled := ctl.canceled()
 	j.procs.killAll()
+	finStep, finStart := j.beginFinalize()
+	var tempErr error
 	if j.temp != "" {
-		if err := emptyDir(j.temp); err != nil {
-			j.warn("the temp folder could not be emptied: " + err.Error())
+		if tempErr = emptyDir(j.temp); tempErr != nil {
+			j.warn("the temp folder could not be emptied: " + tempErr.Error())
 		}
 	}
+	j.endFinalize(finStep, finStart, canceled, tempErr)
 	ferr := j.rep.flush(rctx)
 	if errors.Is(ferr, errJobGone) {
 		return protocol.CompleteRequest{}, false
@@ -156,14 +173,22 @@ func (j *job) warn(msg string) {
 	j.issues = append(j.issues, protocol.Issue{Type: protocol.IssueWarning, Message: msg})
 }
 
-// complete builds the complete request: the result, the job's issues and the outputs (R7, R25).
-func (j *job) complete(canceled bool, flushErr error) protocol.CompleteRequest {
-	req := protocol.CompleteRequest{Result: j.worst}
+// result is the job's result: Canceled after a cancel, Failed when the agent stopped, else the
+// worst result of the steps.
+func (j *job) result(canceled bool) string {
 	switch {
 	case canceled:
-		req.Result = protocol.Canceled
+		return protocol.Canceled
 	case j.cut:
-		req.Result = protocol.Failed
+		return protocol.Failed
+	}
+	return j.worst
+}
+
+// complete builds the complete request: the result, the job's issues and the outputs (R7, R25).
+func (j *job) complete(canceled bool, flushErr error) protocol.CompleteRequest {
+	req := protocol.CompleteRequest{Result: j.result(canceled)}
+	if j.cut && !canceled {
 		j.issues = append([]protocol.Issue{{Type: protocol.IssueError, Message: agentStopped}}, j.issues...)
 	}
 	if n := j.rep.unsentLines(); flushErr != nil && n > 0 {
@@ -234,6 +259,7 @@ func (j *job) prepare() error {
 		if err := os.MkdirAll(d, 0o750); err != nil {
 			return err
 		}
+		j.created = append(j.created, d)
 	}
 	for k, v := range j.cfg.Agent {
 		j.vars.set(k, v, false)
@@ -315,7 +341,7 @@ func (j *job) step(s *messageStep) {
 		cond = "succeeded()"
 	}
 	run, err := expr.StepCondition(cond, j.status(), j.failed, canceled, j.vars.values())
-	rec := protocol.TimelineRecord{Seq: s.Seq, Name: stepName(s), Status: protocol.StepCompleted}
+	rec := protocol.TimelineRecord{Seq: s.Seq, Name: stepName(s), Kind: stepKind(s), Status: protocol.StepCompleted}
 	if err == nil && !run {
 		rec.Result = protocol.Skipped
 		j.rep.stepRecord(rec)
@@ -328,18 +354,20 @@ func (j *job) step(s *messageStep) {
 	if err != nil {
 		sr.addIssue(protocol.Issue{Type: protocol.IssueError, Message: "the step condition could not be evaluated: " + err.Error()})
 	} else {
-		j.rep.stepRecord(protocol.TimelineRecord{Seq: s.Seq, Name: rec.Name, Status: protocol.StepRunning, StartedAt: &start})
-		result = j.runStep(sr)
+		j.rep.stepRecord(protocol.TimelineRecord{Seq: s.Seq, Name: rec.Name, Kind: rec.Kind, Inputs: sr.recordInputs(),
+			Status: protocol.StepRunning, StartedAt: &start})
+		sr.logStart()
+		result = continued(j.runStep(sr), s)
+		sr.logFinish(result, start)
 		j.rep.endStep(s.Seq)
 	}
-	if result == protocol.Failed && s.ContinueOnError {
-		result = protocol.SucceededWithIssues
-	}
+	result = continued(result, s)
 	j.apply(sr)
 	end := time.Now().UTC()
 	sr.mu.Lock()
 	rec.Result, rec.FinishedAt, rec.Issues = result, &end, slices.Clone(sr.issues)
 	sr.mu.Unlock()
+	j.countIssues(rec.Issues)
 	j.rep.stepRecord(rec)
 	if result == protocol.Failed {
 		j.failed = true
@@ -347,6 +375,14 @@ func (j *job) step(s *messageStep) {
 	if resultRank[result] > resultRank[j.worst] {
 		j.worst = result
 	}
+}
+
+// continued turns a Failed result into SucceededWithIssues for a step that continues on error.
+func continued(result string, s *messageStep) string {
+	if result == protocol.Failed && s.ContinueOnError {
+		return protocol.SucceededWithIssues
+	}
+	return result
 }
 
 func stepName(s *messageStep) string {
@@ -398,6 +434,7 @@ func (j *job) runStep(s *stepRun) string {
 func (j *job) attempt(s *stepRun, run taskRunner) (string, error) {
 	s.mu.Lock()
 	s.fx = effects{}
+	s.hasExit = false
 	s.mu.Unlock()
 	ctx, end := context.WithCancelCause(context.Background())
 	defer end(nil)
@@ -487,6 +524,9 @@ func (j *job) apply(s *stepRun) {
 		delete(j.outputs, lk)
 		switch {
 		case secret:
+			if v.output {
+				j.secretOut = append(j.secretOut, key)
+			}
 			j.m.Add(v.value)
 			j.rep.secretVariables(protocol.Variable{Name: v.name, Value: v.value, IsSecret: true, IsOutput: v.output, StepName: name})
 		case v.output:
@@ -519,6 +559,10 @@ type stepRun struct {
 	issues []protocol.Issue // the step's own; the last attempt's logged issues join them
 	once   map[string]bool
 	fx     effects // the current attempt's
+
+	// exitCode is the exit code of the last script process of the attempt, when one ran (hasExit).
+	exitCode int
+	hasExit  bool
 }
 
 // connection returns the connection of kind that input names, nil when the input is empty. A

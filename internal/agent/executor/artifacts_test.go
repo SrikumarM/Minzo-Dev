@@ -479,7 +479,7 @@ func TestPublishAlreadyPublished(t *testing.T) { // AE17
 	src := t.TempDir()
 	writeTree(t, src, map[string]string{"a.txt": "a"})
 	h := sha256.New()
-	if err := packArchive(context.Background(), src, h); err != nil {
+	if _, err := packArchive(context.Background(), src, h); err != nil {
 		t.Fatal(err)
 	}
 	same := hex.EncodeToString(h.Sum(nil))
@@ -503,7 +503,7 @@ func TestPublishAlreadyPublished(t *testing.T) { // AE17
 				return
 			}
 			wantResults(t, f, protocol.Succeeded)
-			if got := f.stepLines(t, 1); !slices.ContainsFunc(got, func(s string) bool { return strings.Contains(s, "already published by this job") }) {
+			if got := f.stepOutput(t, 1); !slices.ContainsFunc(got, func(s string) bool { return strings.Contains(s, "already published by this job") }) {
 				t.Fatalf("lines %q", got)
 			}
 		})

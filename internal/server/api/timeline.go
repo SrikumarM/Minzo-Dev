@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 
+	"github.com/batikair/pipelines/internal/pipeline/plan"
 	"github.com/batikair/pipelines/internal/protocol"
 	"github.com/batikair/pipelines/internal/server/rbac"
 	"github.com/batikair/pipelines/internal/server/store"
@@ -21,15 +23,23 @@ type timelineJSON struct {
 }
 
 type timelineStage struct {
-	ID            int64         `json:"id"`
-	Name          string        `json:"name"`
-	Status        string        `json:"status"` // pending, waiting, running or completed
-	Result        *string       `json:"result"`
-	WaitingReason string        `json:"waitingReason,omitempty"` // manual, approval or lock
-	StartedAt     *string       `json:"startedAt"`
-	FinishedAt    *string       `json:"finishedAt"`
-	DependsOn     []string      `json:"dependsOn"` // the stages it depends on, from the Plan (plan R71)
-	Jobs          []timelineJob `json:"jobs"`
+	ID            int64    `json:"id"`
+	Name          string   `json:"name"`
+	Status        string   `json:"status"` // pending, waiting, running or completed
+	Result        *string  `json:"result"`
+	WaitingReason string   `json:"waitingReason,omitempty"` // manual, approval or lock
+	StartedAt     *string  `json:"startedAt"`
+	FinishedAt    *string  `json:"finishedAt"`
+	DependsOn     []string `json:"dependsOn"`              // the stages it depends on, from the Plan (plan R71)
+	Attempt       int      `json:"attempt"`                // 1, then one more per rerun of the stage (ADR 0026)
+	SupersededAt  *string  `json:"supersededAt,omitempty"` // with ?attempts=all: when a rerun replaced this attempt
+	// Checks is how many checks the environments of the stage's started deployment jobs hold now:
+	// the checks it passed, once it got past its gate; 0 for a stage that deploys nowhere.
+	Checks int `json:"checks"`
+	// RerunBlocked is why a rerun of the stage would run on inputs retention removed; "" when it
+	// would not. The SPA disables the rerun buttons with it (TD-118).
+	RerunBlocked string        `json:"rerunBlocked,omitempty"`
+	Jobs         []timelineJob `json:"jobs"`
 }
 
 type timelineJob struct {
@@ -42,32 +52,52 @@ type timelineJob struct {
 	Issues     []protocol.Issue   `json:"issues,omitempty"` // such as a stage gate's check that stopped it (R40)
 	StartedAt  *string            `json:"startedAt"`
 	FinishedAt *string            `json:"finishedAt"`
+	Attempt    int                `json:"attempt"`
+	Carried    bool               `json:"carried"` // a rerun kept this job's result; its dispatches are the original's
 	Dispatches []timelineDispatch `json:"dispatches"`
 }
 
 type timelineDispatch struct {
-	ID       int64                     `json:"id"`
-	Hook     string                    `json:"hook"`               // job, lifecycle, on_failure or on_success
-	BatchNo  int                       `json:"batchNo,omitempty"`  // a VM deployment's batch, from 1
-	Resource string                    `json:"resource,omitempty"` // a VM deployment's target
-	Agent    *string                   `json:"agent"`              // the agent that claimed it, else the one it is pinned to
-	Status   string                    `json:"status"`             // queued, running, canceling or completed (KTD4)
-	Result   *string                   `json:"result"`
-	Steps    []protocol.TimelineRecord `json:"steps"`
+	ID       int64   `json:"id"`
+	Hook     string  `json:"hook"`               // job, lifecycle, on_failure or on_success
+	BatchNo  int     `json:"batchNo,omitempty"`  // a VM deployment's batch, from 1
+	Resource string  `json:"resource,omitempty"` // a VM deployment's target
+	Agent    *string `json:"agent"`              // the agent that claimed it, else the one it is pinned to
+	Status   string  `json:"status"`             // queued, running, canceling or completed (KTD4)
+	Result   *string `json:"result"`
+	// Header is what the claim saw of the pool and agent (pool, agent, agentId, os, arch,
+	// agentVersion, image, capabilities); null for a dispatch claimed before it was kept.
+	Header    json.RawMessage           `json:"header"`
+	Artifacts int                       `json:"artifacts"` // artifacts it published
+	Steps     []protocol.TimelineRecord `json:"steps"`
 }
 
 // timeline returns a run's stages in Plan order, each with its times, the stages it depends on and
-// its job instances with their times and dispatches.
+// its job instances with their times and dispatches. It lists the current attempt of each stage;
+// ?attempts=all adds the superseded ones, each stage's attempts in order, the current one last.
 func (s *Server) timeline(c *call) error {
 	r, err := s.pathRun(c, rbac.RunsView)
 	if err != nil {
 		return err
 	}
-	stages, err := store.StagesOfRun(c.ctx(), s.pool, r.ID)
+	all := c.r.URL.Query().Get("attempts") == "all"
+	stagesOf, jobsOf := store.StagesOfRun, store.JobsOfRun
+	if all {
+		stagesOf, jobsOf = store.StagesOfRunAll, store.JobsOfRunAll
+	}
+	stages, err := stagesOf(c.ctx(), s.pool, r.ID)
 	if err != nil {
 		return err
 	}
-	jobs, err := store.JobsOfRun(c.ctx(), s.pool, r.ID)
+	jobs, err := jobsOf(c.ctx(), s.pool, r.ID)
+	if err != nil {
+		return err
+	}
+	checks, err := store.StageCheckCounts(c.ctx(), s.pool, r.ID)
+	if err != nil {
+		return err
+	}
+	counts, err := store.ArtifactCountsOfRun(c.ctx(), s.pool, r.ID)
 	if err != nil {
 		return err
 	}
@@ -86,7 +116,7 @@ func (s *Server) timeline(c *call) error {
 			continue
 		}
 		td := timelineDispatch{ID: d.ID, Hook: d.Hook, BatchNo: d.BatchNo, Resource: d.TargetName, Status: d.Status,
-			Result: d.Result, Steps: append([]protocol.TimelineRecord{}, steps[d.ID]...)}
+			Result: d.Result, Header: d.Header, Artifacts: counts[d.ID], Steps: append([]protocol.TimelineRecord{}, steps[d.ID]...)}
 		switch {
 		case d.Status == "finished":
 			td.Status = "completed"
@@ -111,9 +141,13 @@ func (s *Server) timeline(c *call) error {
 	}
 	byStage := map[int64][]timelineJob{}
 	for _, j := range jobs {
+		own := byJob[j.ID]
+		if j.CarriedFromJobID != nil && len(own) == 0 { // a carried job ran in an earlier attempt
+			own = byJob[*j.CarriedFromJobID]
+		}
 		byStage[j.StageID] = append(byStage[j.StageID], timelineJob{ID: j.ID, Name: j.Name, Instance: j.Instance, Kind: j.Kind,
 			Status: j.Status, Result: j.Result, Issues: j.Issues, StartedAt: optTS(j.StartedAt), FinishedAt: optTS(j.FinishedAt),
-			Dispatches: append([]timelineDispatch{}, byJob[j.ID]...)})
+			Attempt: j.Attempt, Carried: j.CarriedFromJobID != nil, Dispatches: append([]timelineDispatch{}, own...)})
 	}
 	var pl struct {
 		Stages []struct {
@@ -131,10 +165,19 @@ func (s *Server) timeline(c *call) error {
 		deps[st.Name] = st.DependsOn
 	}
 	out := timelineJSON{RunID: r.ID, Stages: []timelineStage{}}
+	var blocks map[string]string
+	var rp *plan.Plan
+	if r.Status == "completed" && json.Unmarshal(r.Plan, &rp) == nil && rp != nil {
+		current := slices.DeleteFunc(slices.Clone(stages), func(s store.RunStage) bool { return s.SupersededAt != nil })
+		if blocks, err = store.RerunBlocks(c.ctx(), s.pool, r.ID, rp, current); err != nil {
+			return err
+		}
+	}
 	for _, st := range stages {
 		out.Stages = append(out.Stages, timelineStage{ID: st.ID, Name: st.Name, Status: st.Status, Result: st.Result,
 			WaitingReason: st.WaitingReason, StartedAt: optTS(st.StartedAt), FinishedAt: optTS(st.FinishedAt),
-			DependsOn: append([]string{}, deps[st.Name]...), Jobs: append([]timelineJob{}, byStage[st.ID]...)})
+			DependsOn: append([]string{}, deps[st.Name]...), Attempt: st.Attempt, SupersededAt: optTS(st.SupersededAt),
+			Checks: checks[st.ID], RerunBlocked: blocks[st.Name], Jobs: append([]timelineJob{}, byStage[st.ID]...)})
 	}
 	writeJSON(c.w, http.StatusOK, out)
 	return nil

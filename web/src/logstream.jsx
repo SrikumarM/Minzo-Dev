@@ -1,58 +1,68 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// LogViewer: one dispatch's log (KTD7). A dispatch that was completed when it opened loads stored
-// lines 1,000 a page; any other streams over SSE, with Follow on, and resumes after the last line
-// received when the stream drops, or stops with a notice once the log is gone (R26). Lines are
-// React text children only, never HTML (AE8).
-// Props: dispatch (a timeline dispatch; mount it with key={dispatch.id}), path (where the log is,
-// "stage > job > step"), target ({seq, message, at} of a step or error issue the user picked, or null).
-import { memo, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+// useDispatchLog: one dispatch's log lines by step (KTD7, docs/web-ui.md section 6). A dispatch
+// that was completed when it opened reads one step at a time, 1,000 lines a page, when a step is
+// first asked for (ensure) and on more; any other streams over SSE, every step at once, and
+// resumes after the last line received when the stream drops, or stops with a notice once the log
+// is gone (R26). Lines are only ever read as text (AE8).
+// Mount it with key={dispatch.id}. It returns {paged, phase (live, reconnecting, ended or
+// unavailable), streaming, dropped, steps (the stream's step records by seq), step(seq) ({lines,
+// cursor, busy, error}; cursor undefined: not read yet, null: all read), complete(seq), ensure(seq)
+// and more(seq)}.
+import { useRef, useEffect, useState } from 'react';
 import { api } from './lib/api.js';
-import { lineKind } from './lib/logs.js';
-import { after, targetLine } from './lib/run.js';
-import { useAction } from './hooks.js';
-import { H2 } from './ui/Panel.jsx';
+import { after } from './lib/run.js';
 
-// shortcut: the log viewer keeps only the newest 10,000 lines while streaming; page or window the list when longer live logs must stay readable in full (TD-90)
+// shortcut: the log viewer keeps only the newest 10,000 lines of a step while streaming; page or window the list when longer live logs must stay readable in full (TD-90)
 const CAP = 10000;
 
-export function LogViewer({ dispatch, path, target }) {
+const EMPTY = { lines: [], cursor: undefined, busy: false, error: null };
+
+export function useDispatchLog(dispatch) {
   const id = dispatch.id;
   const [paged] = useState(dispatch.status === 'completed');
-  const [lines, setLines] = useState([]);
-  const [cursor, setCursor] = useState(undefined); // paged: next page, null once the last is read
-  const [phase, setPhase] = useState('live'); // streaming: live, reconnecting, ended or unavailable
+  const [store, setStore] = useState({});
+  const [steps, setSteps] = useState({});
+  const [phase, setPhase] = useState('live');
   const [dropped, setDropped] = useState(false);
-  const [follow, setFollow] = useState(!paged);
-  const [mark, setMark] = useState(undefined);
-  const frame = useRef(null);
-  const page = useAction();
-  const head = useId();
+  const latest = useRef(store);
+  latest.current = store;
+  const asked = useRef(new Set());
 
-  const loadPage = (c) =>
-    page.run(async () => {
-      const res = await api(`/api/dispatches/${id}/logs?limit=1000${c ? `&cursor=${encodeURIComponent(c)}` : ''}`);
-      setLines((ls) => [...ls, ...res.items]);
-      setCursor(res.nextCursor);
-    });
+  const patch = (seq, f) => setStore((s) => ({ ...s, [seq]: f(s[seq] ?? EMPTY) }));
+  const load = async (seq, cursor) => {
+    patch(seq, (e) => ({ ...e, busy: true, error: null }));
+    try {
+      const res = await api(`/api/dispatches/${id}/logs?step=${seq}&limit=1000${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
+      patch(seq, (e) => ({ lines: [...e.lines, ...res.items], cursor: res.nextCursor, busy: false, error: null }));
+    } catch (error) {
+      patch(seq, (e) => ({ ...e, busy: false, error }));
+    }
+  };
 
   useEffect(() => {
-    if (paged) return void loadPage(null);
+    if (paged) return;
     let source = null;
     let timer = null;
     let flushing = null;
     let live = true;
     let last = null; // the id of the last line shown
-    let received = 0;
     let buffer = [];
+    const received = new Map();
     // Lines arrive one event each; render them in batches so a long backlog stays fast.
     const flush = () => {
       flushing = null;
-      const add = buffer;
+      const add = Map.groupBy(buffer, (l) => l.stepSeq);
       buffer = [];
-      received += add.length;
-      if (received > CAP) setDropped(true);
-      setLines((ls) => ls.concat(add).slice(-CAP));
+      for (const [seq, ls] of add) {
+        received.set(seq, (received.get(seq) ?? 0) + ls.length);
+        if (received.get(seq) > CAP) setDropped(true);
+      }
+      setStore((s) => {
+        const n = { ...s };
+        for (const [seq, ls] of add) n[seq] = { ...EMPTY, ...n[seq], lines: (n[seq]?.lines ?? []).concat(ls).slice(-CAP), cursor: null };
+        return n;
+      });
     };
     const open = () => {
       source = new EventSource(`/api/dispatches/${id}/logs?stream=1${last ? `&after=${encodeURIComponent(last)}` : ''}`);
@@ -63,6 +73,10 @@ export function LogViewer({ dispatch, path, target }) {
         last = e.lastEventId;
         buffer.push(JSON.parse(e.data));
         flushing ??= setTimeout(flush, 100);
+      });
+      source.addEventListener('step', (e) => {
+        const rec = JSON.parse(e.data);
+        setSteps((s) => ({ ...s, [rec.seq]: rec }));
       });
       source.addEventListener('end', () => {
         source.close();
@@ -100,129 +114,22 @@ export function LogViewer({ dispatch, path, target }) {
     };
   }, []);
 
-  // Open at the picked step or error line, loading pages until it is there.
-  const want = target ? `${target.seq}|${target.message ?? ''}|${target.at}` : '';
-  const done = useRef('');
-  const over = phase === 'ended' || phase === 'unavailable';
-  const exhausted = paged ? cursor === null : over;
-  useEffect(() => {
-    if (!target || target.seq == null || done.current === want) return;
-    const t = targetLine(lines, target, exhausted);
-    if (t === undefined) {
-      if (paged && cursor && !page.busy && !page.error) loadPage(cursor);
-      return;
-    }
-    done.current = want;
-    setMark(t);
-    if (!t) return;
-    setFollow(false);
-    const f = frame.current;
-    const el = f.querySelector(`[data-line="${t}"]`);
-    f.scrollTop = el.offsetTop - f.clientHeight / 3;
-    f.scrollIntoView({ block: 'nearest' });
-  }, [want, lines, cursor, exhausted]);
-
-  useLayoutEffect(() => {
-    if (follow) frame.current.scrollTop = frame.current.scrollHeight;
-  }, [lines, follow]);
-
-  const scrolled = () => {
-    const f = frame.current;
-    if (follow && f.scrollHeight - f.scrollTop - f.clientHeight > 4) setFollow(false);
+  return {
+    paged,
+    phase,
+    dropped,
+    steps,
+    streaming: !paged && phase !== 'ended' && phase !== 'unavailable',
+    step: (seq) => store[seq] ?? EMPTY,
+    complete: (seq) => (paged ? store[seq]?.cursor === null : phase === 'ended' || phase === 'unavailable'),
+    ensure(seq) {
+      if (!paged || asked.current.has(seq)) return;
+      asked.current.add(seq);
+      load(seq, null);
+    },
+    more(seq) {
+      const e = latest.current[seq];
+      if (paged && e && !e.busy && e.cursor !== null) load(seq, e.cursor); // undefined: the first page failed, so retry it
+    },
   };
-
-  const step = target && dispatch.steps.find((s) => s.seq === target.seq);
-  const skipped = (step ?? dispatch).result === 'Skipped';
-  const streaming = !paged && !over;
-  let empty = null;
-  if (lines.length === 0 && !(paged && cursor === undefined)) {
-    empty = skipped ? 'This step did not run' : streaming ? 'Waiting for output' : 'This step produced no output';
-  } else if (mark === null) {
-    empty = skipped ? 'This step did not run' : 'This step produced no output';
-  }
-  const names = new Map(dispatch.steps.map((s) => [s.seq, s.name]));
-
-  return (
-    <section className="flex min-w-0 flex-col bg-log text-log-ink" aria-labelledby={head}>
-      <header className="flex min-h-[46px] items-center justify-between gap-3 px-4 pt-3">
-        <h2 id={head} className={H2}>
-          Log
-        </h2>
-        {streaming && (
-          <button type="button" className={`${ON_LOG} aria-pressed:bg-log-ink aria-pressed:text-log aria-pressed:hover:bg-log-ink`} aria-pressed={follow} onClick={() => setFollow(!follow)}>
-            Follow
-          </button>
-        )}
-      </header>
-      <p className="px-4 text-sm text-log-dim [overflow-wrap:anywhere]">{path}</p>
-      <p className="px-4 text-sm text-log-dim" role="status">
-        {phase === 'reconnecting' ? 'Reconnecting' : phase === 'unavailable' ? 'This log is not available' : ''}
-      </p>
-      {dropped && <p className="px-4 text-sm text-log-dim">Showing the newest 10,000 lines</p>}
-      {page.error && (
-        <p className="mx-4 mt-2 rounded-ctl bg-bad-tint px-2.5 py-1.5 text-sm text-bad" role="alert">
-          {page.error.message}{' '}
-          <button type="button" className="text" onClick={() => loadPage(cursor ?? null)}>
-            Retry
-          </button>
-        </p>
-      )}
-      {empty && phase !== 'unavailable' && <p className="px-4 py-10 text-log-dim">{empty}</p>}
-      {/* relative: the frame is the lines' offsetParent, so the scroll to a picked line lands */}
-      <div
-        ref={frame}
-        className="relative max-h-[500px] overflow-auto py-3 font-mono text-[12.5px] leading-5 empty:hidden focus-visible:-outline-offset-2 max-sm:max-h-[60vh]"
-        role="region"
-        aria-label="Log lines"
-        tabIndex={0}
-        onScroll={scrolled}
-      >
-        {paged && cursor === undefined && !page.error && <p className="px-4 py-10 font-sans text-log-dim">Loading</p>}
-        {lines.map((l, i) => (
-          <Line key={`${l.stepSeq}:${l.lineNo}`} l={l} step={i === 0 || lines[i - 1].stepSeq !== l.stepSeq ? (names.get(l.stepSeq) ?? `Step ${l.stepSeq}`) : null} mark={mark === `${l.stepSeq}:${l.lineNo}`} />
-        ))}
-      </div>
-      {paged && cursor && (
-        <div className="mt-auto border-t border-log-dim/30 px-4 py-2.5">
-          <button type="button" className={ON_LOG} onClick={() => loadPage(cursor)} disabled={page.busy}>
-            Load more lines
-          </button>
-        </div>
-      )}
-    </section>
-  );
 }
-
-// a secondary button drawn on the log pane
-const ON_LOG = 'min-h-7 border-log-dim px-2.5 text-sm text-log-ink hover:border-log-ink hover:bg-log-ink/10 max-sm:min-h-11';
-
-// each kind's look; a section or group line is bold, an error or warning line is barred and tinted
-const KIND = {
-  error: 'border-bad bg-bad/20',
-  warning: 'border-warn bg-warn/20',
-  section: 'border-transparent font-semibold',
-  group: 'border-transparent font-semibold',
-  command: 'border-transparent text-log-dim',
-  debug: 'border-transparent text-log-dim',
-};
-
-// Line is one log line as text; lineKind picks its kind and hides the ##[...] prefix. step is the
-// step's name on the first line of each step. The opened line is aria-current, and data-kind and
-// data-line name the line for the flows.
-const Line = memo(function Line({ l, step, mark }) {
-  const { kind, text } = lineKind(l.text);
-  return (
-    <>
-      {step && <p className="mt-3 mb-1 pl-4 font-sans text-xs font-semibold text-log-dim first:mt-0">{step}</p>}
-      <div
-        className={`grid grid-cols-[56px_minmax(0,1fr)] border-l-[3px] pr-4 ${KIND[kind] ?? 'border-transparent'}${mark ? ' outline -outline-offset-1 outline-log-dim' : ''}`}
-        data-line={`${l.stepSeq}:${l.lineNo}`}
-        data-kind={kind}
-        aria-current={mark ? 'true' : undefined}
-      >
-        <span className="pr-3.5 text-right text-log-dim tabular-nums select-none">{l.lineNo}</span>
-        <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</span>
-      </div>
-    </>
-  );
-});

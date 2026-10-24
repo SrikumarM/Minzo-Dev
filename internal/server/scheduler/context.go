@@ -98,7 +98,11 @@ func (s *snapshot) stageOutputs(name string) map[string]string {
 func (s *snapshot) jobOutputs(stage int64, pj *plan.Job) map[string]string {
 	out := map[string]string{}
 	for _, j := range s.instancesOf(stage, pj.Name) {
-		for _, d := range s.dispatchesOf(j.ID) {
+		ran := j.ID
+		if j.CarriedFromJobID != nil { // a rerun carried it over: its dispatches belong to the row that ran it
+			ran = *j.CarriedFromJobID
+		}
+		for _, d := range s.dispatchesOf(ran) {
 			for k, v := range d.Outputs {
 				switch {
 				case pj.Kind == plan.KindDeployment && d.TargetName != "":

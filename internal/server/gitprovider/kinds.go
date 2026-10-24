@@ -55,6 +55,20 @@ var authShapes = map[string]string{
 	"generic":  "a token, or a username and password",
 }
 
+// KindInfo names and describes a connection kind for the pickers, so the web UI holds no host
+// names (ADR 0026).
+type KindInfo struct{ Kind, Label, Description string }
+
+// KindInfos lists every connection kind in menu order.
+var KindInfos = []KindInfo{
+	{GitHub, "GitHub", "Repositories on a hosted or self-managed server, read with an access token."},
+	{GitLab, "GitLab", "Projects on a hosted or self-managed server, read with an access token."},
+	{MSGit, "Azure Repos", "Repositories of an organization, read with a personal access token."},
+	{GenericGit, "Generic git", "Any git server reachable over https, with a token, a user name and password, or nothing."},
+	{"registry", "Container registry", "A container image registry, with a user name and password."},
+	{"generic", "Generic", "Any other service, with a token or a user name and password."},
+}
+
 // CheckAuth reports whether a has the shape kind takes (R2). Unknown JSON fields are the
 // decoder's to refuse.
 func CheckAuth(kind string, a Auth) error {

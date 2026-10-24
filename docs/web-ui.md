@@ -1,6 +1,6 @@
 # Web UI
 
-> Status: implemented in milestone M14 ([ADR 0021](adr/0021-web-ui-spa-embed-and-live-logs.md)) and redesigned in M14b, which added the Tokens, Robots, Roles, Projects and Guide screens, the pipeline and environment tabs and approvals on the run page ([ADR 0022](adr/0022-roles-own-scope-robots-audit-chain-and-guide.md)). M14d changed the shell and the overlays after review feedback: names that ignore case, Pools and Agents as two tabs, token renewal, one overlay layer with a centred dialog, a Projects category and an icon rail in the sidebar, pipeline folders that can be created on their own, and no Tasks screen ([ADR 0025](adr/0025-case-insensitive-names-folder-records-token-renewal-overlay-layer-and-demo-seed.md)). The API additions still deferred are listed in [section 16](#16-api-additions-this-ui-needs) with their tech-debt ids, and each screen says what it does without them.
+> Status: implemented in milestone M14 ([ADR 0021](adr/0021-web-ui-spa-embed-and-live-logs.md)) and redesigned in M14b, which added the Tokens, Robots, Roles, Projects and Guide screens, the pipeline and environment tabs and approvals on the run page ([ADR 0022](adr/0022-roles-own-scope-robots-audit-chain-and-guide.md)). M14d changed the shell and the overlays after review feedback: names that ignore case, Pools and Agents as two tabs, token renewal, one overlay layer with a centred dialog, a Projects category and an icon rail in the sidebar, pipeline folders that can be created on their own, and no Tasks screen ([ADR 0025](adr/0025-case-insensitive-names-folder-records-token-renewal-overlay-layer-and-demo-seed.md)). M14e rebuilt the Pipelines screens and the run page after a reference flow, added stage reruns, retention leases, the detailed job log, the New pipeline page, and a project switcher in place of the sidebar's Projects category ([ADR 0026](adr/0026-stage-attempts-retention-leases-structured-job-logs-and-new-pipeline-wizard.md)). The API additions still deferred are listed in [section 16](#16-api-additions-this-ui-needs) with their tech-debt ids, and each screen says what it does without them.
 
 The web UI is the React SPA that `ci-server` serves. This document lists every screen: what it is for, what it shows, which actions it offers, the permission each action needs, and the REST call behind it. It starts with the **Dashboard**, the home screen that shows in one view what is failing, what waits for the user's review, what is deployed where, and whether the agents can take work. [Section 19](#19-visual-design) is the visual design.
 
@@ -30,15 +30,14 @@ A call or field that is still deferred carries its tech-debt id, for example ([T
 18. [Open items](#18-open-items)
 19. [Visual design](#19-visual-design)
 20. [Guide](#20-guide)
+21. [The New pipeline wizard](#21-the-new-pipeline-wizard)
 
 ## 1. Layout and navigation
 
-A labelled left sidebar holds the product mark and name, the screens in labelled categories, and at the bottom the Guide, My account and the user row with **Sign out**. The first category lists the user's projects, so the sidebar is where a project is chosen; there is no project select. At 900px and below the sidebar folds away: a top bar shows a **Menu** button, which opens the sidebar as a drawer over the page; Escape, the close button, a click outside it or any navigation closes it, and the rest of the page cannot be reached while it is open. At 901px and wider the whole sidebar can fold to an icon rail.
+A labelled left sidebar holds the product mark and name, the screens in labelled categories, and at the bottom the Guide, My account and the user row with **Sign out**. The project is chosen in a switcher at the top of the page, not in the sidebar (see **Project switcher** below). At 900px and below the sidebar folds away: a top bar shows a **Menu** button, which opens the sidebar as a drawer over the page; Escape, the close button, a click outside it or any navigation closes it, and the rest of the page cannot be reached while it is open. At 901px and wider the whole sidebar can fold to an icon rail.
 
 | Group | Screen | Route | Scope |
 |---|---|---|---|
-| Projects | One link per project the user can list | `/p/{project}` (its Dashboard) | Project |
-| Projects | All projects | `/admin/projects` | Global |
 | | Dashboard | `/p/{project}` | Project; its review panel covers every project the user can read |
 | Delivery | Pipelines | `/p/{project}/pipelines` | Project |
 | Delivery | Environments | `/p/{project}/environments` | Project |
@@ -54,10 +53,11 @@ A labelled left sidebar holds the product mark and name, the screens in labelled
 | (bottom) | My account | `/account` | Signed-in user |
 
 - **Which items show.** An item shows when the user holds that screen's view permission somewhere it applies: the catalogue entry whose screen is the item and whose id ends in `.view` ([rbac.md](rbac.md#permission-matrix)). Project items also need a current project. A group with no visible item is hidden. My account always shows. Hiding an item is a convenience: the server checks every call ([Permissions in the UI](#permissions-in-the-ui)).
-- **Projects.** The group lists `GET /api/projects` as links, in name order ignoring case: every project for a user with a global role, otherwise the projects where the user holds a role. Each link opens that project's Dashboard. The current project is told by its semibold name, a dot at the row's end and `aria-current="true"`; it is not filled like the current page, because the Dashboard it opens is the current page. When the user may view projects (`projects.view`), the list ends with **All projects**, the manage screen; with more than 8 projects it shows the current one, the first 7 others and **All projects (N)**. A user who may not view projects sees every project in a list that scrolls, and no **All projects** link. The current project is the one in the address, else the remembered one while it is still listed, else the first listed. A project typed in another case in the address is replaced by its stored spelling before any screen reads it, and a remembered project in another case still lands. A project page shows the project's name above its title, as a small link to its Dashboard.
+- **Project switcher.** There is no Projects category (it left the sidebar in M14e). On every project screen, and on the run page, a button above the page title names the current project, with a glyph and a chevron; its accessible name is "Project: `<name>`". It opens a panel on the overlay layer ([section 19](#overlay-layer-dialog-rail-and-tabs)) that lists `GET /api/projects` in name order ignoring case: every project for a user with a global role, otherwise the projects where the user holds a role. The current one is ticked. At most 20 show, then "N more, type to filter"; with more than 8 projects a filter box comes first (Enter opens the first match, the arrow keys move between the box and the links, Escape returns to the button). When the user may view projects (`projects.view`), the panel ends below a rule with **All projects**, the manage screen. A user with one project and no `projects.view` sees the name as plain text. Choosing a project keeps the screen: `/p/A/pipelines` becomes `/p/B/pipelines`. An object of the first project does not exist in the second, so a pipeline or environment page opens that screen's list, and the run page (`/runs/{id}`) opens the Dashboard. Global screens (Agents, Tokens, Robots, Users, Roles, Audit log, Guide, My account) show no switcher.
+- **Current project.** The project in the address, else the remembered one while it is still listed, else the first listed. A project typed in another case in the address is replaced by its stored spelling before any screen reads it, and a remembered project in another case still lands.
 - **Categories.** Each labelled category heading is a button with `aria-expanded` and a chevron that opens and closes its list. Dashboard has no heading and always shows.
-- **Icon rail.** At 901px and wider a button at the top of the sidebar folds the whole sidebar to a 56px rail and expands it again. The rail shows the mark, 36px icon buttons that keep each item's accessible name and carry it as a native tooltip, a thin rule in place of each category heading, and Sign out as an icon button; every category list shows, whatever its open state. A project is a letter square named by its project (two projects with one initial are told apart by the name), the current one filled. The rail applies only where the sidebar is a sidebar: the phone drawer ignores it, and widening the window shows the remembered rail again.
-- **Sidebar state.** Which categories are closed and whether the rail is on are kept in the browser as `ci.nav`, and the last project as `ci.lastProject`; these are the only values the SPA keeps in browser storage. When storage is unavailable or holds something unreadable, the page still renders with every category open and the rail off, and the state lasts until the page closes.
+- **Icon rail.** At 901px and wider a button at the top of the sidebar folds the whole sidebar to a 56px rail and expands it again. The rail shows, from the top, the mark, the expand button, the screens as 40px icon buttons 4px apart, a hairline in place of each category heading, and at the bottom Guide, My account and the user's initials as a round button that opens a small menu with the name and **Sign out**. Each icon keeps its accessible name and carries it as a tooltip: a CSS tooltip to the right of the icon (drawn from `data-tip` by `ui/Tip.jsx`, so no scroller clips it) and the native `title` for touch and screen readers. The list of screens has no scrollbar in the rail, so a 14px fade at an end that has more to scroll to says that it scrolls; the list scrolls with the wheel and with keyboard focus. The whole rail fits an 800px-high window without scrolling. Every category list shows, whatever its open state. The rail applies only where the sidebar is a sidebar: the phone drawer ignores it, and widening the window shows the remembered rail again.
+- **Sidebar state.** Which categories are closed and whether the rail is on are kept in the browser as `ci.nav`, and the last project as `ci.lastProject`; a stored `ci.nav` that names the old `projects` category is read and that part ignored. These two are the only values the SPA keeps in local storage; the New pipeline wizard keeps the YAML a user edited in session storage ([section 21](#21-the-new-pipeline-wizard)). When storage is unavailable or holds something unreadable, the page still renders with every category open and the rail off, and the state lasts until the page closes.
 - **After login** the user goes back to the page that sent them to Login, when it is a path the SPA knows that starts with a single `/` (not `//` or `/\`), so a crafted link cannot send a fresh session to another site. Otherwise the user lands on the remembered project's Dashboard while `GET /api/projects` still lists it, else on the first listed project's. A user with no project sees "No projects yet", which says an administrator must give the account a role; My account and Sign out still work.
 - **Dashboard count.** The Dashboard item carries the number of pending approvals the user can decide, across every project they can read, from every page of `GET /api/approvals?decidable=true` every 15 s. It shows only when it is above 0, for a user who holds `approvals.view` somewhere; its accessible name ends ", n approvals waiting for your review" ("approval" when n is 1).
 - **Old links.** `/approvals`, the M14 inbox, opens the Dashboard of the remembered or first project. `/tasks`, the Tasks screen removed in M14d, opens the Guide.
@@ -123,15 +123,15 @@ Approval buttons need more than the permission (approver lists, self-approval). 
 | Screen | How it refreshes |
 |---|---|
 | Dashboard, lists, the pipeline page | Poll every 15 s. |
-| Run page | Poll `GET /api/runs/{id}`, `GET /api/runs/{id}/timeline` and the run's approvals (`GET /api/approvals?runId=`) together every 5 s until the run is `completed`; the timeline carries no run status. |
-| Log viewer | SSE stream, `GET /api/dispatches/{id}/logs?stream=1`, resumed after the last line received until the log is final or lost ([section 6](#log-viewer)). |
+| Run page | Poll `GET /api/runs/{id}`, `GET /api/runs/{id}/timeline` (with `?attempts=all` once the run was rerun), the run's approvals (`GET /api/approvals?runId=`) and its leases (`GET /api/runs/{id}/leases`) together every 3 s until the run is `completed`; the timeline carries no run status. A completed run is read again every 30 s while the tab is visible, so a rerun, pin or approval change by another user shows without a reload, and at once after the user's own rerun, retain or release. |
+| Log pane | A completed dispatch is read one step at a time. Any other dispatch streams over SSE, `GET /api/dispatches/{id}/logs?stream=1`, resumed after the last line received until the log is final or lost ([section 6](#jobs-view-and-log-pane)). |
 | Environment Deployments and checks, Guide | Read once when opened, and the checks again after each save. |
 
 All polling stops while the browser tab is hidden and refreshes once when it becomes visible again. The next poll starts only after the previous one has answered.
 
 Only the log stream needs the 3 s live-log target ([architecture.md](architecture.md#3-non-functional-requirements-and-assumptions)), so it is the only SSE connection. The run page polls ([open item 18.2](#18-open-items)).
 
-Run history, environment deployments and the audit log page with **Load more**. Every other list, the sidebar's project list included, reads every page, 200 items at a time.
+Run history, environment deployments and the audit log page with **Load more**. Every other list, the project switcher's list included, reads every page, 200 items at a time.
 
 ### Errors
 
@@ -247,28 +247,50 @@ A grid: one row per pipeline that has a deployment job, one column per environme
 
 ## 5. Pipelines
 
-Route `/p/{project}/pipelines`. Permission: `pipelines.view`. Three tabs, **Recent** (default), **All** and **Runs**; `?tab=all` or `?tab=runs` opens another one. One search box filters pipelines by name on Recent and All. The pipeline list is every page of `GET /api/projects/{p}/pipelines`, polled every 15 s ([TD-94](tech-debt.md#register)); under Own scope it holds only the user's own pipelines.
+Route `/p/{project}/pipelines`. Permission: `pipelines.view`. Three tabs, **Recent** (default), **All** and **Runs**; `?tab=all` or `?tab=runs` opens another one. One search box filters pipelines by name on Recent and All, and a **Starred only** toggle next to it keeps the pipelines the user starred (decided in the browser, from `favourite` on each item). The pipeline list is every page of `GET /api/projects/{p}/pipelines`, polled every 15 s ([TD-94](tech-debt.md#register)); under Own scope it holds only the user's own pipelines.
 
 | Action | Permission | Calls |
 |---|---|---|
-| **New pipeline** (dialog): name, connection (a select of the project's git connections), repository, default branch (`main`), YAML path (`pipeline.yml`), folder (a select of the existing folders, or a new path such as `web/frontend`, which wins over the select) | `pipelines.create` | `POST /api/projects/{p}/pipelines`, then the new pipeline's page. A `422` shows the compile diagnostics. |
+| **New pipeline** (primary, a button in the header and in the empty state) | `pipelines.create` | Opens the [New pipeline wizard](#21-the-new-pipeline-wizard) at `/p/{project}/pipelines/new`. It replaced the New pipeline dialog in M14e. |
 | **New folder** (dialog): a path such as `web/frontend`, up to 8 names, each following the [name rule](#14-users-roles-and-projects) | `pipelines.folders.create` | `POST /api/projects/{p}/folders`. The folder exists before any pipeline uses it, shows in the tree and in the folder select, and survives a reload. A `409` means the path exists in any case. |
 | **Delete folder** (overflow of a folder in the tree, with a confirmation that names it) | `pipelines.folders.delete` | `DELETE /api/projects/{p}/folders?path=`. Only an empty record is deleted: a folder with a pipeline or another folder below it answers `409 folder_not_empty`. |
 
 ### Recent tab
 
-Pipelines that have runs, newest run first. Each row: status lamp, the pipeline name with its folder path beneath, the last run as its title ([Run titles](#run-titles)) with its reason, requester and branch, then on the right when it started and its duration. Empty state: "No pipeline has run yet. Open one from All and run it."
+Pipelines that have runs, newest run first, and every pipeline the user starred. A **Starred** block comes first when any pipeline is starred (newest run first, those without a run after them by name), then a **Recent** block. Each row: the status lamp, the pipeline name with its folder path beneath (hidden on a phone), then the last run: its title as a link ([Run titles](#run-titles)), and under it the trigger line, then on the right when it started and how long it took, one above the other. The trigger line is the trigger's label, the requester's avatar (initials in a circle, in a colour chosen by a fixed rule from the name) and the branch. A pipeline without a run reads "No runs yet". The label comes from the run's `reason`:
+
+| `reason` | Label |
+|---|---|
+| `IndividualCI` | Individual CI for |
+| `BatchedCI` | Batched CI for |
+| `Manual` | Manually run by |
+| `PullRequest` | Pull request by |
+| `Schedule` | Scheduled |
+| `ResourceTrigger` | Resource trigger |
+| `Redeploy` | Redeploy by |
+
+The requester is `requestedFor` (the host user of a CI run, else the user who queued it). A phone shows the lamp, the name and the time on the first line and the run title on the second, and hides the trigger line. Empty state: "No pipeline has run yet. Open one from All and run it." With **Starred only** on and nothing starred: "No starred pipeline here. Star one from All."
 
 ### All tab
 
-A folder tree, sorted by name at each level. Each folder is a button that collapses or expands it; folders start expanded, and every folder opens while a search is typed. The tree joins the pipelines' folders with the project's folder records ([api/rest.md](api/rest.md#get-apiprojectspfolders)): a folder made with **New folder** shows while it is empty, one that exists only because a pipeline uses it shows while the user can see that pipeline, and a search shows only the folders that hold a match. One spelling is kept per folder, so `Web` and `web` are one node, in the spelling stored first. A folder that has a record carries an overflow menu with **Delete folder** for a user who holds `pipelines.folders.delete`; one that exists only through its pipelines has no menu. Each pipeline row: status lamp, name, and its last run's title, or "No runs yet".
+A folder tree, sorted by name at each level. Each folder is a button that collapses or expands it; folders start expanded, and every folder opens while a search is typed. The tree joins the pipelines' folders with the project's folder records ([api/rest.md](api/rest.md#get-apiprojectspfolders)): a folder made with **New folder** shows while it is empty, one that exists only because a pipeline uses it shows while the user can see that pipeline, and a search shows only the folders that hold a match. One spelling is kept per folder, so `Web` and `web` are one node, in the spelling stored first. **New folder** sits in the card's header, at the right. A folder that has a record carries an overflow menu with **Delete folder** for a user who holds `pipelines.folders.delete`; one that exists only through its pipelines has no menu. Each pipeline row: status lamp, name, its last run's title or "No runs yet", a star button and a row menu.
+
+| Action | Permission | Calls |
+|---|---|---|
+| **Star** (the star button, a toggle; filled when starred) | `pipelines.view` | `PUT` or `DELETE /api/projects/{p}/pipelines/{id}/favourite` ([api/rest.md](api/rest.md#put-and-delete-apiprojectsppipelinesidfavourite)). The star changes at once and goes back, with a toast, when the server refuses; the answer for more than 200 stars is "You can star up to 200 pipelines. Unstar one first." |
+| **Run pipeline** (row menu) | `runs.queue` | Opens the queue dialog |
+| **Move to folder** (row menu) | `pipelines.move` | The move dialog, `PATCH /api/projects/{p}/pipelines/{id}` |
+| **Copy link** (row menu) | None | Copies the pipeline page's address and toasts "Link copied" |
+
+A star belongs to the user and follows the pipeline into any folder. It is a personal preference: it needs only `pipelines.view`, and no audit row is written.
 
 ### Runs tab
 
-- **Table:** every run in the project, newest first, 50 at a time with **Load more**. Run title, reason, requester, branch and short SHA; pipeline; a row of stage status marks in stage order, each named "stage: status" for screen readers; start time (or queue time); elapsed time.
-- **Filter:** a pipeline select.
-- **Data:** `GET /api/runs?project={p}&pipelineId=&limit=50` ([api/rest.md](api/rest.md#get-apiruns)), whose items carry `stages`.
-- **Not in v1:** filters by branch, result, reason and requester ([TD-76](tech-debt.md#register)).
+- **Filter bar** (a card above the table): a text filter for a pipeline name or run number, then pickers for **State** (Any state, Queued, Running, Waiting, Succeeded, Failed, Canceled), **Repository**, **Requested for** and **Branch**, and a button that clears them all. The pickers' values come from the project's facets. The filters apply 300 ms after the last change. On a phone the bar is behind a **Filters** button, with the number of filters set, and opens in a dialog. A filter that matches nothing reads "No run matches the filters."
+- **Table** "All pipeline runs": every run in the project that matches, newest first, 50 at a time with **Load more**. Each row: the status lamp, the run's title ("#number • commit message") as a link, the trigger line (trigger label, requester avatar and name, branch, a commit glyph with the 8-character sha, and a pin glyph named "Retained" when the run holds a pin), the pipeline's name, the stage strip (a mark for each stage in stage order, each named "stage: status" for screen readers), when it started and how long it took, and a row menu. On a phone the pipeline and the strip are hidden.
+- **Row menu** ("More actions for run `<build number>`"): **Retain** (a completed run; `runs.retain`), **Release my pin** (a retained run; `runs.retain`; it finds the user's own pin and says so when there is none), **View retention leases** (opens the leases dialog, [section 6](#retention-banner-and-leases)) and **Open**. A rerun is not on the row; it is on the run page's stage cards.
+- **Data:** `GET /api/runs?project={p}&limit=50` with `q`, `state`, `repository`, `requestedFor` and `branch` ([api/rest.md](api/rest.md#get-apiruns)), `GET /api/runs/facets?project={p}` for the pickers, and for **Release my pin** `GET /api/runs/{id}/leases` to find the user's pin (the run item only says that the run holds one) and `DELETE` of it.
+- **Not built:** a Tags filter. Runs have no tag model ([TD-126](tech-debt.md#register)). The text filter reads the newest 5,000 runs that the other filters leave, so an older match is not found ([TD-127](tech-debt.md#register)).
 
 ### Pipeline page
 
@@ -280,18 +302,20 @@ Route `/p/{project}/pipelines/{id}`.
 | Action | Permission | Calls |
 |---|---|---|
 | **Run pipeline** (primary) | `runs.queue` | Opens the queue dialog below |
-| **Move** (dialog): the folder select, or a new path | `pipelines.move` | `PATCH /api/projects/{p}/pipelines/{id}` with `{folder}` ([api/rest.md](api/rest.md#patch-apiprojectsppipelinesid)), audited as `pipeline.update` |
+| **Copy link** (overflow, "More actions for pipeline `<name>`") | None | Copies the page's address |
+| **Star** or **Unstar** (overflow) | `pipelines.view` | `PUT` or `DELETE .../favourite`, as on All |
+| **Move to folder** (overflow): the folder select, or a new path | `pipelines.move` | `PATCH /api/projects/{p}/pipelines/{id}` with `{folder}` ([api/rest.md](api/rest.md#patch-apiprojectsppipelinesid)), audited as `pipeline.update` |
 
 Four tabs:
 
 | Tab | Shows | Data |
 |---|---|---|
-| **Runs** (default) | The Runs table above, for this pipeline | `GET /api/runs?project={p}&pipelineId={id}&limit=50` |
+| **Runs** (default) | The runs table of the Runs tab, for this pipeline, with its rows' menu. The filter bar is behind a filter button at the right (a phone has its Filters button) and holds the text filter and **State**, **Requested for** and **Branch**. A filter that is set keeps the bar open | `GET /api/runs?project={p}&pipelineId={id}&limit=50` with the filters |
 | **Stages** | One row per stage name: its latest result, the run that last ran it with that run's requester and branch, its start time and elapsed time, from the pipeline's latest 50 runs. A stage none of them ran shows "Not run in the last 50 runs". | [`GET .../pipelines/{id}/stages`](api/rest.md#get-apiprojectsppipelinesidstages) ([TD-97](tech-debt.md#register)) |
 | **Branches** | Each branch that has runs with its latest run: result, title, requester, when and duration, newest first | [`GET .../pipelines/{id}/branches`](api/rest.md#get-apiprojectsppipelinesidbranches) |
 | **Analytics** | Pass rate (Succeeded and Succeeded with issues over completed runs) and average duration of the latest 50 completed runs, each with the number of runs it covers | [`GET .../pipelines/{id}/analytics`](api/rest.md#get-apiprojectsppipelinesidanalytics) |
 
-**Edit** is not in v1 ([TD-79](tech-debt.md#register)): the `PATCH` route changes only the folder. When Edit ships, it edits the connection, repository, default branch, YAML path, status name and pipeline-settings variables, and the status name field carries a hint: "Changing this renames the required check on the git host. Update branch protection at the same time, or pull requests wait for the old name."
+A run row's **Retain**, **Release my pin** and **View retention leases** are as on the Runs tab. **Edit** is not in v1 ([TD-79](tech-debt.md#register)): the `PATCH` route changes only the folder. When Edit ships, it edits the connection, repository, default branch, YAML path, status name and pipeline-settings variables, and the status name field carries a hint: "Changing this renames the required check on the git host. Update branch protection at the same time, or pull requests wait for the old name."
 
 ### Queue dialog
 
@@ -318,60 +342,98 @@ A dialog, "Run `<pipeline>`".
 
 ## 6. Run
 
-Route `/runs/{id}`. Permission: `runs.view` in the run's project; under Own scope, a run the user requested or of a pipeline they own. Data: `GET /api/runs/{id}` (run, pinned resources, plan), `GET /api/runs/{id}/timeline` and, for a user with `approvals.view`, every page of `GET /api/approvals?runId={id}`.
+Route `/runs/{id}`. Permission: `runs.view` in the run's project; under Own scope, a run the user requested or of a pipeline they own. Data, polled together every 3 s until the run is final and then every 30 s ([Refresh](#refresh)): `GET /api/runs/{id}` (run, pinned resources, repositories, plan), `GET /api/runs/{id}/timeline` (with `?attempts=all` once the run was rerun), `GET /api/runs/{id}/leases` and, for a user with `approvals.view`, every page of `GET /api/approvals?runId={id}`.
 
 ### Header
 
-When the run has pending approvals, a banner sits above the header ([section 7](#7-approvals-on-the-run-page)). The header shows status, build number, the commit message, pipeline (link), reason, requester, branch, short SHA, start time and elapsed time. A redeploy shows "Redeploy of `<run title>`" with a link to the source run. The ran · waited split waits for `waitedSeconds` ([TD-78](tech-debt.md#register)).
+When the run has pending approvals, a banner sits above the header ([section 7](#7-approvals-on-the-run-page)). Above the title stands the project switcher ([section 1](#1-layout-and-navigation)). The header shows the status lamp, the title "#number • commit message" ([Run titles](#run-titles)), the pipeline's name as a link, the status, **Attempt N** when the run was rerun (`attempt` above 1; the Summary card's duration then times that attempt, from `attemptStartedAt`), and for a redeploy "Redeploy of `<run title>`" as a link to the source run. At the right sit **Run new** and an overflow menu, "More actions for this run".
 
 | Action | Shown when | Permission | Calls |
 |---|---|---|---|
-| **Cancel** | The run is not final | `runs.cancel` | `POST /api/runs/{id}/cancel` |
-| **Redeploy** | Result is `Succeeded`, the run is not a redeploy or a pull request run, and none of its own artifacts has `pruned: true` ([artifacts-and-redeploy.md](artifacts-and-redeploy.md#part-2-redeploy)) | `runs.redeploy` | `POST /api/runs/{id}/redeploy`, then go to the new run. A refusal the page cannot see (a pruned artifact of a pinned pipeline-resource run, no artifacts anywhere, an old Plan version) comes back as `409` and shows the server's reason. |
-| **Run new** | Always | `runs.queue` | The queue dialog, filled with this run's branch and the parameters the branch still declares |
+| **Run new** (primary) | The pipeline is known | `runs.queue` | The queue dialog, filled with this run's branch and the parameters the branch still declares |
+| **Cancel** (overflow) | The run is not final | `runs.cancel` | `POST /api/runs/{id}/cancel` |
+| **Redeploy** (overflow) | Result is `Succeeded`, the run is not a redeploy or a pull request run, and none of its own artifacts has `pruned: true` ([artifacts-and-redeploy.md](artifacts-and-redeploy.md#part-2-redeploy)) | `runs.redeploy` | `POST /api/runs/{id}/redeploy`, then go to the new run. A refusal the page cannot see (a pruned artifact of a pinned pipeline-resource run, no artifacts anywhere, an old Plan version) comes back as `409` and shows the server's reason |
+| **Copy link** (overflow) | Always | None | Copies the run's address and toasts "Link copied" |
+| **Retain** (overflow) | The run is completed and the user holds no pin on it | `runs.retain` | `POST /api/runs/{id}/leases`, toast "Run retained" |
+| **Release my pin** (overflow) | The user holds a pin they may release | `runs.retain` | `DELETE /api/runs/{id}/leases/{leaseId}`, toast "Pin released" |
 
-Cancel and Redeploy act at once, without a confirmation dialog. A `409` shows next to the actions. The permission is judged in the run's own `project`. There is no rerun of failed jobs or of a stage ([section 17](#17-not-in-v1)).
+Cancel and Redeploy act at once, without a confirmation dialog. A `409` shows under the header. The permission is judged in the run's own `project`. A rerun is not in the header: it is on the stage cards ([Stage cards](#stage-cards-and-rerun)).
 
-### Stage graph
+### Retention banner and leases
 
-Drawn from the plan's stages and their dependencies: stages left to right in `dependsOn` columns, each led by its lamp, joined by a track: blue into the running stage, red into a stage that failed, green into any other stage that was reached, and dashed grey into one that was not; below 640px the columns stack and the track runs down the left edge ([section 19](#19-visual-design)). Each card shows:
+Under the header, when the run is kept by at least one lease, an info bar shows the first lease by priority ([api/rest.md](api/rest.md#get-apirunsidleases)): for example "Retained by Alice Developer", "Deployed to production", or "One of the 10 newest successful runs of orders-api". With more than one lease it ends ", and N other leases". **View retention leases** opens a dialog that lists every lease with its label, its kind (Pin, Environment, Redeploy, Resource or Recent runs), for a pin who made it and when, and its note, and for a lease held by another run a link, "Open run #N". A pin the user may release has a **Release** button. A finished run that the user holds no pin on, with `runs.retain`, shows a note field ("Optional, up to 200 characters. Say why the run is kept.") and **Retain**. The dialog ends with the sentence "Artifacts are pruned N days after a run unless a lease holds it" (N is `retentionDays` from the leases route), and a run with no lease reads "No lease holds this run. Its artifacts follow the pruning period." The same dialog opens from the row menus of the pipeline lists. The rules behind the leases are in [artifacts-and-redeploy.md](artifacts-and-redeploy.md#retention-leases).
 
-- the stage name and its status label, or a "Waiting" badge with "n check(s) in progress" while the stage waits, where n counts its pending approvals and a wait for the environment lock;
-- "n of m jobs completed", or "Failed";
-- its elapsed time, its artifact count ("1 artifact", "n artifacts"), and "n of m approved" when the stage had approvals;
-- "Skipped", plus a reason only when the timeline carries one: the first issue of the stage's job instances, for example "approval expired" ([open item 18.4](#18-open-items));
-- a **Jobs** toggle that expands the card to list its jobs with status and duration; a job opens its log.
+### Tabs
 
-A stage waiting for a manual start shows the label "Waiting for manual start", with no action ([section 2](#status-labels)). Cards carry no rerun control.
+Two tabs, **Summary** (default) and **Environments**. Code coverage, tests and work items have no tab ([section 17](#17-not-in-v1)).
 
-### Summary and Jobs tabs
+**Environments** is a table of the run's deployment jobs, in timeline order: the environment (a link when the user holds `environments.view`), stage, job, result, agent or targets, when it started and how long it took. A **Current** chip marks a successful deployment that is the environment's newest of this pipeline (from `GET /api/projects/{p}/deployments/current`). A run with no deployment job reads "This run has no deployment job, so it deployed to no environment." Below 640px each row stacks its cells under their column names.
 
-**Summary** (default):
+### Summary
 
+- **Summary card.** The trigger's label with the requester's avatar and name ("Manually run by `<avatar>` `<name>`", from `reason` and `requestedFor`), then when the run was queued or started, how long it took, and the branch with the short sha. Two buttons: **View change** opens a dialog with the commit's subject and body, author, short sha with a copy button, parent, and up to 200 changed files with the number the commit changed (from `GET /api/runs/{id}/change`, read from the server's mirror; when the mirror no longer holds the commit the dialog says so calmly and the run is not affected), and **Parameters** opens a dialog with the parameters the run was queued with ("This run was queued without parameters." when there are none; queue-time variables are never shown). Under them two cells: **Repositories** (the count, the first two names and "+N", and a link "See Resources card for details" that scrolls to the Repositories table) and **Related**, "N published", which opens a dialog of the run's artifacts (name, stage, size, SHA-256 and a "Pruned" tag), or "Nothing published". No download from the browser in v1 ([TD-80](tech-debt.md#register)).
 - **Errors:** compile diagnostics as `file:line:col message`, and every error issue in the timeline as `stage > job > step: message`, without the implicit stage and job names of a pipeline that declares none. An issue carries no log position (its `lineNumber` is a line of a source file), so its link opens the step's log at the first `##[error]` line that contains the issue message, else at the step's first `##[error]` line, else at its last line. An issue on a job instance, which no step reported, has no link.
-- **Repositories:** each repository resource with its ref (branch or tag) and short commit, the full SHA on hover. **Pipeline resources:** the pinned run of each.
-- **Parameters** the run was queued with.
-- **Artifacts:** name, size, SHA-256, and a "Pruned" tag. No download from the browser in v1 ([TD-80](tech-debt.md#register)).
-- **Git status:** shown when the run reports status, from `gitStatus` on [`GET /api/runs/{id}`](api/rest.md#get-apirunsid). One line: the check name `ci/<statusName>`, the state last posted, and the delivery state: delivered, pending, or failed with the host's error. See [git-hosts.md](git-hosts.md#5-status-reporting). The page stops polling once the run is final, so a delivery after that shows on the next reload ([TD-85](tech-debt.md#register), open item 18.5).
+- **Stages** and **Jobs**, two sub-tabs of one card: the stage cards and the jobs view, below. A link with a `#step=` anchor opens Jobs.
+- **Repositories:** a table with the columns Resource name (the alias, `self` first), Repository (the path, with the connection's name under it), Branch/Tag, Version (the sha, 10 characters, with a copy button; the full sha on hover) and Related ("None" for a repository, or for a pipeline resource the run it was resolved from). Pipeline resources are in the same table. Below 640px each row stacks its cells under their column names.
+- **Git status:** shown when the run reports status, from `gitStatus` on [`GET /api/runs/{id}`](api/rest.md#get-apirunsid). One line: the check name `ci/<statusName>`, the state last posted, and the delivery state: delivered, pending, or failed with the host's error. See [git-hosts.md](git-hosts.md#5-status-reporting). The page reads the run every 30 s once it is final, but `gitStatus` is read with the run only while it is open, so a delivery after the run ends may show late ([TD-85](tech-debt.md#register), open item 18.5).
 
-**Jobs:** a tree of stage, job, dispatch and step records, each with status and duration. Selecting a step opens its log. Before the user picks one, the log opens the running dispatch at its running step, else the first failed step. A deployment job with VM resources shows its dispatch grid:
+### Stage cards and rerun
 
-- One row per batch. One cell per target: resource name, agent, hook, status.
-- Batches skipped by the halt rule still show, as `skipped` ([deployment-strategies.md](deployment-strategies.md)).
-- `on.failure` and `on.success` dispatches show under their target.
+Drawn from the plan's stages and their dependencies: cards left to right in `dependsOn` columns, each 250px wide, joined by a 3px line from each dependency's card: blue into the running stage, red into a stage that failed, green into any other stage that was reached, and dashed grey into one that was not. Below 640px the columns stack and the line runs down the left edge ([section 19](#19-visual-design)). Every card starts collapsed. A card shows:
 
-### Log viewer
+- the stage's lamp and name, and a chevron button that expands it ("Expand stage", "Collapse stage");
+- its progress line, "n jobs completed", "n of m jobs completed", "Failed", "Canceled", "Skipped" or "Waiting for approval", "Waiting for lock", "Waiting for manual start", with its elapsed time;
+- while it waits, a "Waiting" badge with "n check(s) in progress", where n counts its pending approvals and a wait for the environment lock, and a **Review approval** link for an approval the user can decide;
+- **Attempt n of m**, once the stage ran more than once;
+- "1 artifact" or "n artifacts" that its jobs published;
+- "n checks passed", once a job of the stage started and the stage's environments hold checks (`checks` on the timeline: the checks configured now);
+- "n of m approved" when the stage had approvals;
+- for a skipped stage, a reason only when the timeline carries one: the first issue of the stage's job instances, for example "approval expired" ([open item 18.4](#18-open-items)).
 
-The viewer shows one dispatch and scrolls to the selected step.
+An expanded card lists its jobs, each with status, label and duration; a job opens its log in the Jobs view. A stage that waits for a manual start shows "Waiting for manual start", with no action ([section 2](#status-labels)). When the stage has more than one attempt, a select, "Show Attempt n, `<status>`", picks the attempt the card describes; the jobs of an earlier attempt are listed without a log link, since the Jobs view shows the current attempts. The card's "n of m approved" and "n checks in progress" count the approvals asked for the attempt it shows (`stageAttempt`).
 
-- **Finished dispatch** (timeline status `completed`): `GET /api/dispatches/{id}/logs`, 1,000 lines a page with **Load more lines**. To reach an error's line it pages until it finds it.
-- **Any other dispatch:** the SSE stream, `GET /api/dispatches/{id}/logs?stream=1` ([api/rest.md](api/rest.md#get-apidispatchesidlogsstream1-sse)), with **Follow** on by default. Scrolling up turns Follow off. The viewer closes the stream on `end`.
+Under the jobs an expanded card shows the rerun buttons, by this rule:
+
+| Stage | Buttons |
+|---|---|
+| Passed (`Succeeded`, `SucceededWithIssues`), and another stage depends on it | **Rerun just this stage**, with an arrow that opens **Rerun all jobs** |
+| Passed, and no stage depends on it (the last stage) | **Rerun Stage** |
+| `Failed` or `Canceled` | **Rerun failed jobs** (only when a job failed or was canceled) and **Rerun all jobs** |
+| `Skipped`, not finished, or an earlier attempt | None |
+
+A stage whose inputs retention removed (`rerunBlocked` in the timeline: a stage it reads from lost its logs, variables or artifacts) shows the same buttons disabled, with the reason as their tooltip, and no arrow menu; the server refuses such a rerun with `409 inputs_gone` ([TD-118](tech-debt.md#register)).
+
+The buttons need `runs.rerun`, a completed run and a completed stage ([api/rest.md](api/rest.md#post-apirunsidstagesnamererun)). A button opens a confirmation, "`<button>`?": it says what runs again ("Run this stage again with all of its jobs.", "Run every job of this stage again.", or "Run the failed jobs of this stage again. Jobs that succeeded keep their result."), that "The run reopens as a new attempt, and the earlier attempt stays in its history", and, for a stage that deploys, "Approval and lock checks of the environment run again. It deploys to `<environment>`." ([environments-and-approvals.md](environments-and-approvals.md#reruns)). **Confirm** calls `POST /api/runs/{id}/stages/{name}/rerun` with `stage`, `failed` or `all`. On `202` a toast says "Rerunning `<stage>` as attempt n", the run reopens, and the page reads it again at once. A refusal (`409`, such as `rerun_in_progress` or `no_failed_jobs`) closes the dialog and shows the server's message as a toast, because the run has most likely moved on; a network or server error keeps the dialog for a retry. Skipped stages that depend on the rerun stage get a new attempt with it, so the run carries on.
+
+### Jobs view and log pane
+
+The **Jobs** sub-tab is a workbench of two panes: the list on the left, the dark log pane on the right. The detailed job log it shows is written by the agent ([logging-commands.md](logging-commands.md#standard-step-output)).
+
+**List.** A back arrow to the stage cards, the title "Jobs in run #`<build number>`" with the pipeline's name under it, then each stage's jobs (a stage line with its lamp when the run has more than one stage). A job row has a chevron that expands it and opens its steps: lamp, name and duration. The `Initialize job` and `Finalize job` steps are shown muted. A job with several dispatches (a deployment with batches or outcome hooks) keeps its dispatch grid: one block per batch with one row per target and its dispatches ([deployment-strategies.md](deployment-strategies.md)); batches skipped by the halt rule show as skipped. The arrow keys move between the rows, and **Enter** opens the focused row. While the run is not final, the list follows the timeline (3 s) and the open dispatch's stream.
+
+**Pane for a job.** The header lamp and name, then numbered lines for the job's header, from the claim's snapshot ([api/rest.md](api/rest.md#get-apirunsidtimeline)): Pool, Image, Agent, OS, Started and Duration, leaving out what is unknown; then the job's issues (a step's issue links to its step) and "N artifacts produced", which scrolls to the stage cards' artifacts.
+
+**Pane for a step.** The header has the step's lamp and name, a search button, **View raw log**, **View task inputs** and a "Log actions" menu. Below it, the step's lines with their line numbers in a gutter, in the code face; `##[command]` lines are blue, `##[warning]` and `##[error]` lines are marked, section and group lines are bold, and a line the agent wrote at the line cap ("the log ends here") is dim and italic ([section 19](#rail-tooltips-stage-cards-and-the-log-pane)). Lines are only ever read as text.
+
+- **Groups.** `##[group]` and `##[endgroup]` fold the lines between them, nested to 4 deep, with a disclosure arrow on the header and the number of lines when it is closed. A group with more than 15 lines starts closed, every group of the `Initialize job` step starts closed, and a running step keeps its newest group open ([logging-commands.md](logging-commands.md#groups)). **Expand all groups** and **Collapse all groups** are in the menu. Search and a link to a line open the groups around the line.
+- **Search.** The search button (or `/` while the pane is on screen and no field or dialog has the keys) opens a bar with the count ("2 of 5"), **Previous match**, **Next match** and close; **Enter** goes to the next hit, **Shift+Enter** to the previous, **Escape** closes the bar. Hits are marked in the lines. While every line of the step is loaded, the search runs in the browser; for a step whose lines are only partly loaded it asks the server, `GET /api/dispatches/{id}/logs?step=N&q=text` (the first 200 hits), and loads lines as it goes to a hit.
+- **View raw log** opens the step as text in a new tab (a link with `target="_blank"` and `rel="noopener"`), so a `401` or `404` answer never replaces the page: `GET /api/dispatches/{id}/logs?format=raw&step=N`, with `&ts=1` when timestamps are shown. **Download log** in the menu is the same file.
+- **View task inputs** opens a dialog with the step's resolved inputs as a table, "Secret values show as ***." It is disabled for a step with none, such as the standard steps and a step run by an older agent.
+- **Menu:** **Copy link** (to the step), **Show timestamps** or **Hide timestamps** (the time of each line), **Wrap lines** or **Do not wrap lines**, **Expand all groups**, **Collapse all groups**, **Download log**.
+- **Anchors.** `#step=3&line=20` opens step 3 and scrolls to line 20, marked; the line numbers are buttons that copy the link to their line (`#step=3&line=20`, with `&dispatch=N` added when the run has more than one dispatch). A link with an anchor opens the Jobs view. The line buttons are out of the tab order, except the marked line's; the menu's **Copy link** is the keyboard's way ([TD-138](tech-debt.md#register)).
+- **Following.** The pane stays at the end while the reader is at the end and the step runs. Scrolling up lets go, and **Jump to latest** takes the pane back.
+
+**Reading the log.** A dispatch that was completed when the view opened is read one step at a time, `GET /api/dispatches/{id}/logs?step=N&limit=1000`, with **Load more lines** for the next page. Any other dispatch streams over SSE, `GET /api/dispatches/{id}/logs?stream=1` ([api/rest.md](api/rest.md#get-apidispatchesidlogsstream1-sse)), every step at once, and the stream's `step` events update the list.
+
 - **Dropped stream.** When the connection drops, for example at the stream's 5-minute lifetime or while the server restarts, the browser's own reconnect resumes with `Last-Event-ID`. When the browser gives up, because the stream answered anything but `200` (a `503`, a `404`), the viewer calls `GET /api/me` (a `401` goes to Login), then `GET /api/dispatches/{id}/logs?limit=1`. Unless that call finds the log lost (below), the viewer waits 5 s and opens a new stream with `?after=<last id>`. No line shows twice and none is skipped. "Reconnecting" shows while it waits.
-- **Lost log.** When that `?limit=1` call answers `404`, or `403` with any code but `password_change_required`, the log is gone, for example because the dispatch was deleted. The viewer stops asking and shows "This log is not available" above any lines already received, in place of the empty-log line, and hides Follow. A `403 password_change_required` shows the **Choose a password** form and the viewer keeps retrying.
-- **Long logs.** While streaming, the viewer keeps the newest 10,000 lines and, once it drops any, says "Showing the newest 10,000 lines" ([TD-90](tech-debt.md#register)).
+- **Lost log.** When that `?limit=1` call answers `404`, or `403` with any code but `password_change_required`, the log is gone, for example because the dispatch was deleted. The viewer stops asking and shows "This log is not available" above any lines already received, in place of the empty-log line. A `403 password_change_required` shows the **Choose a password** form and the viewer keeps retrying.
+- **Long logs.** While streaming, the viewer keeps the newest 10,000 lines of a step and, once it drops any, says "Showing the newest 10,000 lines" ([TD-90](tech-debt.md#register)).
 - **Empty log:** "Waiting for output" while the dispatch runs, "This step produced no output" when it is final, and "This step did not run" when the step was skipped.
-- **Formatting:** `##[section]`, `##[error]` and `##[warning]` lines are styled and their prefix is hidden ([logging-commands.md](logging-commands.md)).
 - Lines arrive already masked. The UI never unmasks them, and shows each as text, never as HTML.
+
+**Keys.** In the list, the arrow keys and **Enter**; in the pane, `/` opens search and **Escape** closes it; in a menu or dialog, the keys of [section 2](#2-rules-for-every-screen).
+
+**At 360px** the list and the pane are two screens. The list fills the width; choosing a step opens the pane full screen, with a back button ("Back to jobs") in its header; **View raw log** is hidden (**Download log** in the menu is the same file) and **View task inputs** is in the menu only; the line gutter is 3 digits wide at least and long lines wrap.
 
 ## 7. Approvals on the run page
 
@@ -390,6 +452,7 @@ There is no Approvals menu or inbox: since M14b approvals are decided on the run
 
 - **Decided.** Below the pending ones the panel lists this run's decided approvals (approved, rejected, expired, canceled), each with every decision's user, time and comment.
 - **After a decision** a toast confirms it. A refused decision (`403`, `404` or `409`, for example because another approver decided first) keeps the panel open with the server's message. Either way the run polls again at once.
+- **Reruns.** A rerun of a stage that deploys asks for approval again ([environments-and-approvals.md](environments-and-approvals.md#reruns)). The panel lists the approvals of every attempt of the run's stages, and the stage cards count them. It does not show the attempt number of an approval, although `GET /api/approvals` carries it as `stageAttempt`.
 - **Data:** `GET /api/approvals?runId={id}` for every status with `decisions` ([api/rest.md](api/rest.md#get-apiapprovals)); `POST /api/approvals/{id}/approve` and `/reject` with `{comment}`.
 
 ## 8. Environments
@@ -409,7 +472,7 @@ Route `/p/{project}/environments`. Permission: `environments.view`.
 
 Route `/p/{project}/environments/{id}`. A back arrow to the list, the environment's name and three tabs: **Deployments** (default), **Approvals and checks** and **Resources**.
 
-**Deployments.** Every deployment job that targeted this environment, newest first, 50 at a time with **Load more**: result, run (build number with the commit message, linking to the run), pipeline, stage and job, requester, when it started and its duration. Under Own scope it lists only the user's own runs. Empty state: "No deployments yet. A run deploys here when one of its deployment jobs names `<environment>`." Data: [`GET /api/environments/{id}/deployments`](api/rest.md#get-apienvironmentsiddeployments).
+**Deployments.** Every deployment job that targeted this environment, newest first, 50 at a time with **Load more**: result, run (build number with the commit message, linking to the run), pipeline, stage and job, requester, when it started and its duration. A rerun of a stage that deploys adds a deployment, so a run can appear more than once; the row does not show its attempt number, although the API carries `attempt`. Under Own scope it lists only the user's own runs. Empty state: "No deployments yet. A run deploys here when one of its deployment jobs names `<environment>`." Data: [`GET /api/environments/{id}/deployments`](api/rest.md#get-apienvironmentsiddeployments).
 
 **Approvals and checks.** Data: `GET /api/environments/{id}/checks`. A "Check execution order" table:
 
@@ -608,13 +671,13 @@ Route `/admin/audit`, or `/admin/audit?row=<id>` to open the list at one row. Pe
 
 ## 16. API additions this UI needs
 
-The endpoints and fields this UI asked for, and what M14, M14b and M14d shipped. [api/rest.md](api/rest.md) documents each shipped shape; a deferred part names its row in [tech-debt.md](tech-debt.md#register).
+The endpoints and fields this UI asked for, and what M14, M14b, M14d and M14e shipped. [api/rest.md](api/rest.md) documents each shipped shape; a deferred part names its row in [tech-debt.md](tech-debt.md#register).
 
 | # | Endpoint or field | Used by | In v1 |
 |---|---|---|---|
-| A1 | `GET /api/projects` | Sidebar Projects category, Projects | Shipped in M4 |
+| A1 | `GET /api/projects` | Project switcher, Projects | Shipped in M4 |
 | A2 | On `GET /api/projects/{p}/pipelines`, per pipeline: `lastRun` (run summary), `firstError` (`{stage, job, step, message}`), `failureStreak`, `failingSince`; and a `failing=true` filter that applies the [failing rule](#failing-pipelines) | Pipelines; Failing pipelines | Shipped in M14 ([shapes](api/rest.md#failing-pipelines)). `lastRun` is on every item; `firstError`, `failureStreak` and `failingSince` only on `failing=true` items, which also carry `failedRun`, the failed run the row opens. The failing list is not paginated. `folder` was added in M14b |
-| A3 | `GET /api/runs?project=&pipelineId=&branch=&result=&reason=&requestedBy=&limit=&cursor=`, each item with a stage summary (name, status, result) | Runs tab; pipeline page; Recent runs | Shipped in M14 with `project` (required), `pipelineId`, `limit` and `cursor`; items add `startedAt` and `finishedAt` ([shape](api/rest.md#get-apiruns)). The stage summary, `stages`, shipped in M14b. The other filters: [TD-76](tech-debt.md#register) |
+| A3 | `GET /api/runs?project=&pipelineId=&branch=&result=&reason=&requestedBy=&limit=&cursor=`, each item with a stage summary (name, status, result) | Runs tab; pipeline page; Recent runs | Shipped in M14 with `project` (required), `pipelineId`, `limit` and `cursor`; items add `startedAt` and `finishedAt` ([shape](api/rest.md#get-apiruns)). The stage summary, `stages`, shipped in M14b. The filters `q`, `state`, `repository`, `requestedFor`, `branch` and `pinned`, `requestedFor`, `attempt` and `pinned` on each item, and `GET /api/runs/facets` shipped in M14e and resolve [TD-76](tech-debt.md#register). A filter by result, reason or tag is not built ([TD-126](tech-debt.md#register)) |
 | A4 | `project`, `sourceMessage` (first line of the head commit message) and `waitedSeconds` ([definition](#durations-ran-and-waited)) on run objects | Every run list; run header; permissions on `/runs/{id}` | `project` shipped in M14, on every run answer. `sourceMessage` shipped in M14b. `waitedSeconds`: [TD-78](tech-debt.md#register) |
 | A5 | `GET /api/projects/{p}/pipelines/{id}/parameters?branch=`: the root parameters at that branch | Queue dialog | Shipped in M14 ([shape](api/rest.md#get-apiprojectsppipelinesidparameters)). It reads the root file's declarations without a compile, needs `runs.queue`, and answers `{branch, sha, parameters}` |
 | A6 | `PATCH /api/projects/{p}/pipelines/{id}`, including `statusName` | Pipeline Move and edit | Shipped in M14b for `folder` only ([shape](api/rest.md#patch-apiprojectsppipelinesid)). The other fields: [TD-79](tech-debt.md#register) |
@@ -636,13 +699,21 @@ The endpoints and fields this UI asked for, and what M14, M14b and M14d shipped.
 | | `POST /api/regtokens/{id}/renew` | Tokens: Renew | Shipped in M14d ([shape](api/rest.md#registration-tokens)) |
 | | Names that keep their case and match without it, on every route that takes a project, pool, environment or folder | Every name field and path | Shipped in M14d ([rule](api/rest.md#post-apiprojects)) |
 | | `GET /api/guide`, `GET /api/guide/{page}` | Guide | Shipped in M14b ([shape](api/rest.md#guide)) |
+| | `POST /api/runs/{id}/stages/{name}/rerun`, and `attempt`, `supersededAt`, `checks`, `carried` on the timeline (`?attempts=all`) | Stage cards, attempts | Shipped in M14e ([shape](api/rest.md#post-apirunsidstagesnamererun)) |
+| | `GET`, `POST` and `DELETE /api/runs/{id}/leases` | Retention banner and dialog, row menus | Shipped in M14e ([shape](api/rest.md#get-apirunsidleases)) |
+| | `GET /api/runs/{id}/change`; `repositories` on `GET /api/runs/{id}` | View change; Repositories table | Shipped in M14e ([shape](api/rest.md#get-apirunsidchange)) |
+| | `PUT` and `DELETE /api/projects/{p}/pipelines/{id}/favourite`; `favourite` and `?favourite=true` on the pipelines list | Stars on Recent, All and the pipeline page | Shipped in M14e ([shape](api/rest.md#put-and-delete-apiprojectsppipelinesidfavourite)) |
+| | `step`, `q`, `format=raw` and `ts` on `GET /api/dispatches/{id}/logs`; `kind`, `inputs`, `header` and `artifacts` on the timeline | Jobs view and log pane | Shipped in M14e ([shape](api/rest.md#get-apidispatchesidlogs)) |
+| | `GET /api/connection-kinds`, `GET /api/starters`, `GET /api/starters/{id}`, `GET /api/connections/{id}/repositories`, `POST /api/projects/{p}/pipeline-checks` | New pipeline wizard | Shipped in M14e ([shape](api/rest.md#new-pipeline-wizard)) |
 | | `GET /api/projects/{p}/pipelines/{id}/stages`, `/branches` and `/analytics` | Pipeline page tabs | Shipped in M14b ([shape](api/rest.md#get-apiprojectsppipelinesidstages)) |
 
 The connection, variable group and secure file shapes were settled in M6 and M11.
 
 ## 17. Not in v1
 
-- **Rerun** failed jobs, all jobs or a single stage of an existing run, or starting a skipped stage by hand. A rerun needs run, stage and job attempts that the scheduler does not have: a completed run would reopen, its posted git status and deployment records would change, its artifact names would collide, and its approval gates would need a second pass. Stage cards carry no rerun control; queue a new run with **Run new**, or **Redeploy** ([ADR 0022](adr/0022-roles-own-scope-robots-audit-chain-and-guide.md)).
+- **A rerun that follows the stage.** Rerun is built since M14e: failed jobs, all jobs or a single stage of a finished run, as a new attempt in the same run ([section 6](#stage-cards-and-rerun)). Not built: a rerun that also reruns the stages after it that already ran, a second rerun while one runs, a rerun of a single job, and a rerun or manual start of a `Skipped` stage ([TD-117](tech-debt.md#register)). A user reruns each stage by hand, or queues a new run with **Run new**, or **Redeploy**.
+- **Run tags.** Runs have no tag model, so the Runs filter has no Tags ([TD-126](tech-debt.md#register)).
+- **Committing a starter from the New pipeline page.** The server never writes to a repository ([TD-130](tech-debt.md#register)).
 - Test results and coverage tabs. How `CoveragePublish@1` results are stored is TBD ([tasks/CoveragePublish.md](tasks/CoveragePublish.md)).
 - Links to work items.
 - Choosing or rearranging Dashboard panels.
@@ -654,14 +725,14 @@ The connection, variable group and secure file shapes were settled in M6 and M11
 All five were settled in M14 ([ADR 0021](adr/0021-web-ui-spa-embed-and-live-logs.md)).
 
 - **18.1 Environment order.** Settled: no order field. Grid columns follow environment id, which is creation order, and `deployments/current` returns the environments in that order.
-- **18.2 Polling or a run-page stream.** Settled: polling stays (15 s lists, 5 s run page), and the run page has no SSE stream. Only the log viewer streams. Polling waits for the previous answer and stops while the tab is hidden.
+- **18.2 Polling or a run-page stream.** Settled: polling stays (15 s lists, 3 s run page since M14e), and the run page has no SSE stream. Only the log viewer streams. Polling waits for the previous answer and stops while the tab is hidden.
 - **18.3 `SucceededWithIssues` on the Dashboard.** Settled: it passes. It does not count as failing, and a deployment that ended with it counts as deployed.
 - **18.4 Skipped by a condition or by an expired approval.** Settled: no new skip-reason field. The stage graph shows "Skipped", and adds a reason only when the timeline carries one, as an issue on the stage's job instances (an expired approval or a stopping check writes one; a false condition does not).
 - **18.5 `gitStatus` after a final run.** Settled: not refreshed. The run page stops polling at final, and a reload shows the latest delivery state ([TD-85](tech-debt.md#register)).
 
 ## 19. Visual design
 
-This section describes the look of the SPA as built in milestone M14c, and the overlay layer, dialog, sidebar rail and tabs that milestone M14d added ([Overlay layer, dialog, rail and tabs](#overlay-layer-dialog-rail-and-tabs)). The look follows a reference prototype the project's owner supplied (a plain HTML and CSS sketch of an operations console), worked through the frontend-design process: a token plan, a review against the generic defaults, then the build and a screenshot review of every screen at 1280px and 360px in both themes. `web/src/app.css` declares the tokens once and styles the native controls; the components in `web/src/ui/` own every other shared part; screens add layout utilities only. The platform has no brand kit of its own and is not affiliated with any company ([TRADEMARKS.md](TRADEMARKS.md)), so this section is the brand kit. The toolchain, the typefaces and the icon set are recorded in [ADR 0024](adr/0024-web-ui-vite-tailwind-lucide-bundled-font-and-build-only-licences.md). It is numbered last so that every earlier section keeps its number.
+This section describes the look of the SPA as built in milestone M14c, the overlay layer, dialog, sidebar rail and tabs that milestone M14d added ([Overlay layer, dialog, rail and tabs](#overlay-layer-dialog-rail-and-tabs)), and what milestone M14e added to the rail, the run page and the log pane ([Rail, tooltips, stage cards and the log pane](#rail-tooltips-stage-cards-and-the-log-pane)). The look follows a reference prototype the project's owner supplied (a plain HTML and CSS sketch of an operations console), worked through the frontend-design process: a token plan, a review against the generic defaults, then the build and a screenshot review of every screen at 1280px and 360px in both themes. `web/src/app.css` declares the tokens once and styles the native controls; the components in `web/src/ui/` own every other shared part; screens add layout utilities only. The platform has no brand kit of its own and is not affiliated with any company ([TRADEMARKS.md](TRADEMARKS.md)), so this section is the brand kit. The toolchain, the typefaces and the icon set are recorded in [ADR 0024](adr/0024-web-ui-vite-tailwind-lucide-bundled-font-and-build-only-licences.md). It is numbered last so that every earlier section keeps its number.
 
 ### Brief
 
@@ -730,15 +801,15 @@ Figures are tabular wherever they align or update. Copy is sentence case everywh
 
 ### Layout
 
-**Shell.** A 236px sidebar on fog holds, from the top: the mark and the wordmark "pipelines" (800, 118% wide) with the button that folds it to a rail, then the categories of [section 1](#1-layout-and-navigation), the first of them the user's projects, as text items under 12px semibold group labels in ink-2 that are disclosure buttons with a chevron. The current page is filled ink with paper text, and the Dashboard item carries the only count, in a wait-coloured badge. Guide, My account and the user row with **Sign out** sit at the bottom. The sidebar stays in view while the screen scrolls. The screen sits on paper with a 28px top padding and a 16 to 44px side gutter, at most 1380px wide. At 900px and below the sidebar folds behind a **Menu** button in a 48px fog top bar and opens as a full-height drawer over a scrim.
+**Shell.** A 236px sidebar on fog holds, from the top: the mark and the wordmark "pipelines" (800, 118% wide) with the button that folds it to a rail, then the categories of [section 1](#1-layout-and-navigation) as text items under 12px semibold group labels in ink-2 that are disclosure buttons with a chevron. The current page is filled ink with paper text, and the Dashboard item carries the only count, in a wait-coloured badge. Guide, My account and the user row with **Sign out** sit at the bottom. The sidebar stays in view while the screen scrolls. The screen sits on paper with a 28px top padding and a 16 to 44px side gutter, at most 1380px wide. At 900px and below the sidebar folds behind a **Menu** button in a 48px fog top bar and opens as a full-height drawer over a scrim.
 
-**Page head.** On a project page the project's name stands above the h1 as a small semibold ink-2 link to its Dashboard. The h1, a line about the data in ink-2 under it, and the screen's actions at the right. Item pages (a pipeline, an environment) lead with a 38px round back link. The run page and the pipeline page follow the title with a line of facts: separate phrases with the values in ink, never joined by middle dots. The "•" in a run title stays, because it is the run's documented title ([Run titles](#run-titles)).
+**Page head.** On a project page the project switcher stands above the h1: a small semibold ink-2 button with the project's name and a chevron ([section 1](#1-layout-and-navigation)). The h1, a line about the data in ink-2 under it, and the screen's actions at the right. Item pages (a pipeline, an environment) lead with a 38px round back link. The run page and the pipeline page follow the title with a line of facts: separate phrases with the values in ink, never joined by middle dots. The "•" in a run title stays, because it is the run's documented title ([Run titles](#run-titles)).
 
 **Lists.** Every list sits on the canvas under a 2px ink rule, never inside a card. Rows are ruled in `--rule`, highlight on hover and are led by their lamp; the object's name is in 600 ink and is the row's link, and a second line in ink-2 carries its context. Times and durations are right-aligned in tabular figures. Table headers are 12px ink-2, with no band and no zebra stripes. A table that does not fit scrolls inside its own frame, so the page never scrolls sideways. Approvals and failing pipelines are stacked items: a bold title, a meta line, an instruction quote behind a 3px rule, and the error line in the code face.
 
 **Tabs** are pill buttons; the pressed one is filled ink. Tabs that are separate addresses, such as Agents and Pools, are links in the same pills, and the current one has `aria-current="page"` and is filled ink. **Buttons:** the one primary action per view is filled ink, and the others are outlined in `--edge`. A destructive action is outlined in red and confirmed by name. Button text names the action, with no arrow. Controls are 34 to 36px tall, and 44px below 640px.
 
-**Run page.** When an approval waits, the review banner sits above the header on the wait tint, with its **Review** button. Under the head comes the stage rail: each stage is a 26px lamp on a 4px rounded track, with the stage name in bold under it and its facts in ink-2, one per line. The track is green into a stage that was reached, blue into the running stage, red into a stage that failed, and dashed rule-grey into a stage not reached. It has no arrowheads, because it reads left to right. Stages stand in `dependsOn` columns; below 640px they stack and the track runs down the left edge. The **Jobs** tab is a workbench: the jobs tree on panel beside the log pane, which is set in the code face on the dark log ground, with line numbers dimmed and error and warning lines marked by a 3px bar and a faint tint.
+**Run page.** When an approval waits, the review banner sits above the header on the wait tint, with its **Review** button. The header leads with a 30px lamp, the run's title and a line of facts, and carries **Run new** and an overflow menu. A retention banner, an info bar on the panel surface, sits under it. The Summary card is a bordered panel with the trigger line in 20px, the branch and sha, **View change** and **Parameters**, and the Repositories and Related cells. The stage cards stand in `dependsOn` columns on a plain canvas, each a bordered 250px card with a 22px lamp, its facts in ink-2, one per line, and a chevron that expands it; a 3px line joins each dependency's card to the stage's, green into a stage that was reached, blue into the running stage, red into a stage that failed, dashed rule-grey into a stage not reached, with a dot where it meets a card and no arrowheads. Below 640px the cards stack and the line runs down the left edge. The **Jobs** sub-tab is a workbench: the list on the panel surface beside the log pane, which is set in the code face on the dark log ground.
 
 **Dialogs** (every create and edit form, the queue dialog, the review panel and every confirmation) open centred over a scrim; see [Overlay layer, dialog, rail and tabs](#overlay-layer-dialog-rail-and-tabs). Toasts are ink with paper text at the bottom right.
 
@@ -753,21 +824,24 @@ M14d put every menu, list and modal on one layer, so that nothing is clipped by 
 - **Popover** (`ui/Popover.jsx`) is the one floating panel under every overflow menu and every select. It is a manual popover (`popover="manual"`), so it lives in the browser's top layer: no dialog body or table frame clips it, and it sits above an open modal dialog. The parent owns open and closed. The panel closes on a pointer-down outside it and its trigger, when focus moves outside both, on Escape and when the user navigates (`useDismiss` in `hooks.js`; the shell hides open panels before it navigates). The trigger counts as inside, so a click on it toggles. The panel is on the panel surface with a 1px edge border, the float shadow and the control radius, scrolls past its height limit (256px unless the part sets another) and fades in over 120 ms.
 - **Placement** (`lib/place.js`, a pure function) puts the panel below its anchor when it fits, else above when there is more room there, else below with its height cut so the list scrolls. A select's list is as wide as its field, a menu's is at least 176px wide and ends at the button's right edge, and the left edge is kept 8px inside the window, so a list stays inside the viewport at 1280 and at 360 pixels. The position is written with CSSOM property sets, which the CSP allows, and follows resize, scroll and size changes.
 - **Dialog** (`ui/Dialog.jsx`) is the only modal. It is a native `dialog` opened with `showModal`, so the page behind it is inert, and it is centred by the dialog's own auto margins. It has three widths by purpose, each capped at the window width less 32px: `sm` 440px for confirmations and short questions (Renew, Rotate, Delete), `md` 560px, the default, for forms, and `lg` 720px for the role editor and the variable group editor. Below 640px a form (`md`, `lg`) fills the screen and a confirmation (`sm`) stays a centred card. The classes that make this live in `Dialog.jsx`; `app.css` holds only the scrim. The header holds the title and, on a form, a Close icon button; a dialog that has only Close (a value shown once, a detail) keeps that button in its footer. The body scrolls and the footer, with the primary action and Cancel, stays in place. It fades in with a 4px rise over 160 ms, and not at all under reduced motion. Focus goes to the first field and is trapped, and returns to the opener, or to the main region when the opener is gone. The native `cancel` event is kept: Escape closes the dialog through it unless a call is running, so a value that is shown once is not lost to a stray key. `Dialog` does not use `useDismiss`; an open list inside it stops Escape in the capture phase, so the first Escape closes the list and a second closes the dialog.
-- **Sidebar** rows are 32px (44px below 640px). The current page is filled ink with paper text and `aria-current="page"`. The current project, which is not a page, is semibold with a dot at the row's end and `aria-current="true"`; in the rail its letter square is filled instead. Category headings are 12px semibold ink-2 buttons with a chevron that turns when the category is closed. The rail is 56px wide with 36px icon buttons. Whether the rail applies is decided in script with `matchMedia('(min-width: 901px)')`, the width at which the shell's grid appears, so the drawer layout never shows a rail.
+- **Sidebar** rows are 32px (44px below 640px). The current page is filled ink with paper text and `aria-current="page"`. Category headings are 12px semibold ink-2 buttons with a chevron that turns when the category is closed. The rail is 56px wide with 40px icon buttons 4px apart ([Rail, tooltips, stage cards and the log pane](#rail-tooltips-stage-cards-and-the-log-pane)). The current project is shown by the project switcher above the page title, a button whose popover lists the projects with the current one ticked and `aria-current="true"`. Whether the rail applies is decided in script with `matchMedia('(min-width: 901px)')`, the width at which the shell's grid appears, so the drawer layout never shows a rail.
 - **Link tabs** (`LinkTabs` in `ui/Tabs.jsx`) are the existing pills as links inside a `nav` named for the pages, 32px tall (44px below 640px), the current one `aria-current="page"` and filled ink.
+- **Project switcher** (`ui/ProjectSwitch.jsx`) is a button and a popover on the same layer: 288px wide at most, a filter box above 8 projects, rows of 32px (44px below 640px), the current one ticked, and **All projects** below a rule.
 - **Folder tree** rows are a disclosure button with a folder glyph; a folder that has a record has an overflow menu with **Delete folder** at the row's end, and the delete asks for a confirmation that names the folder.
 - **Renew** is a small dialog: four segments with visually hidden radio buttons, each a bold number over "days", the chosen one filled ink and an unavailable one dimmed; one pair of lines for the current and new date; one line for a used-up token and one for unavailable segments.
 - **New folder** is a form dialog with one path field whose hint names the rules.
 
+### Rail, tooltips, stage cards and the log pane
+
+M14e changed the rail, added tooltips and gave the run page its own parts. This is what was built.
+
+- **Rail.** The group list scrolls with no scrollbar in the rail (`scrollbar-width: none`, and the WebKit bar hidden), and a 14px fade at the top or bottom edge, drawn with a CSS mask, shows only where there is more to scroll to; the wide sidebar keeps a thin bar. A category is a 1px hairline with 6px margin above its icons, with no toggle. Items are 40px icon buttons 4px apart. The user is a 40px round button with the initials, which opens a menu on the popover layer.
+- **Tooltips.** `ui/Tip.jsx` gives an icon-only control a `data-tip` attribute and its `title`. The tip is a `::after` of the control, shown on hover and keyboard focus except while the control's own menu is open, `position: fixed` to the right of the control and centred on it, ink on paper, 12px, above the drawer and the toasts (`z-index` 70). Its position is written as two custom properties (`--tip-x`, `--tip-y`) with CSSOM when the pointer or focus arrives, which the CSP allows; that is the only script. No scroller clips it.
+- **Log pane tokens.** The pane is dark in both themes. Besides `--log`, `--log-ink` and `--log-dim` ([Colour](#colour)) it has `--log-cmd` (`#8fc2ff`, a `##[command]` line, 7:1 on both grounds), `--log-hit` (`#f2cf5b`, a search hit) and `--log-hit-now` (`#ff9d4d`, the hit the reader is on), each one value in both themes. The lamps on the pane take the dark theme's signal colours in either theme (`.log-lamps`). An error or warning line has a 3px bar and a faint tint; a section or group line is bold; the line-cap marker is dim and italic.
+- **Log lines.** Line numbers sit in a gutter at least 3 digits wide, in tabular figures, and are copy-link buttons. A group header has a disclosure arrow that turns when it opens and, when closed, the number of lines inside.
+- **Stage cards** are bordered cards on the canvas, not ruled rows, because they sit in a graph; their expanded part holds the jobs and the rerun buttons, in the page's usual button styles (a split button for **Rerun just this stage**).
+
 ### Principles
-
-1. **One bold thing.** The stage rail is the one drawn element; nothing else on any screen competes with it.
-2. **Ruled rows, not cards.** Lists sit on the canvas under one heavy rule; structure comes from rules and alignment.
-3. **The lamp is the status.** Every status is a lamp with its word, in its signal colour. Red appears only where something failed.
-4. **Loud titles, quiet frame.** Headings are heavy and wide; the sidebar, rules and headers stay fog, rule and ink-2.
-5. **One primary action per view,** filled ink; everything else is outlined.
-6. **Motion answers a person.** A dialog rises 4px and fades in over 160 ms, a menu or list fades in over 120 ms and a toast rises in 180 ms; the running lamp spins. Reduced motion turns all of it off.
-
 ### Review against the generic defaults
 
 | Default | Used? | Decision |
@@ -781,7 +855,7 @@ M14d put every menu, list and modal on one layer, so that nothing is clipped by 
 | KPI tiles and sparklines | No | The Dashboard answers with the items themselves |
 | The reference's product name | No | The product name stays "pipelines", and the reference's mark is redrawn as the house mark |
 
-Not ported from the reference, because the API has no data for them or they would change a documented behaviour: per-row stage chains and stage pass-rate bars on the pipeline page, the per-run duration chart, the four-step new-pipeline wizard (the create form stays a dialog), a pool page with its own tabs (Pools and Agents are two pages under one strip of links), Active and Disabled tabs on Users, the roles list-and-editor split view, approve and reject on the Dashboard (decisions stay on the run page, [section 7](#7-approvals-on-the-run-page)), and expandable environment rows.
+Not ported from the reference, because the API has no data for them or they would change a documented behaviour: stage pass-rate bars on the pipeline page, the per-run duration chart, a pool page with its own tabs (Pools and Agents are two pages under one strip of links), Active and Disabled tabs on Users, the roles list-and-editor split view, approve and reject on the Dashboard (decisions stay on the run page, [section 7](#7-approvals-on-the-run-page)), and expandable environment rows.
 
 ## 20. Guide
 
@@ -790,3 +864,42 @@ Routes `/guide` and `/guide/{page}`. Permission: `guide.view`, judged over every
 - **Home:** "Writing pipelines", the four authoring references ([yaml-reference.md](yaml-reference.md), [expressions.md](expressions.md), [variables.md](variables.md), [logging-commands.md](logging-commands.md)), then every task page of [tasks/](tasks/README.md), grouped by category in the README's order, each group with its count. Each task row: name (linking to its page), tier, purpose and status: "Available" when the server has the task's manifest, otherwise "Not in v1:" with the README's tier meaning. A search over name and purpose, a tier filter and an availability filter narrow the list.
 - **Page:** the page's title, a link back to the Guide, and for a task its category, tier and status. Headings, paragraphs, lists, tables, inline code, emphasis, links and code blocks render as React elements; any markup in a page shows as text. A link to another Guide page opens it in the Guide, and a link to the same page scrolls to the heading. A link to a page outside the Guide, such as a tech-debt row, renders as plain text.
 - **Data:** `GET /api/guide` (the task list with each task's category, tier, purpose and availability, and the references) and `GET /api/guide/{page}` (one page as a tree of blocks), each read once ([api/rest.md](api/rest.md#guide)). The server embeds the pages when it is built, so a changed page reaches the Guide with the next server build, and nothing under `docs/migration/` is included ([ADR 0022](adr/0022-roles-own-scope-robots-audit-chain-and-guide.md)).
+
+## 21. The New pipeline wizard
+
+Route `/p/{project}/pipelines/new` (route name `pipelines-new`). Permission: `pipelines.create` in the project. The page replaced the New pipeline dialog in M14e: the **New pipeline** button on Pipelines (in the header and in the empty state) opens it, and the sidebar item Pipelines stays current while it is open. A user without `pipelines.create` sees no button, and the route answers "You do not have permission to create pipelines in `<project>`. Ask an administrator for a role that allows it." The design is in [ADR 0026](adr/0026-stage-attempts-retention-leases-structured-job-logs-and-new-pipeline-wizard.md).
+
+The page is four steps. A step bar of four underlined bars sits at the top (a tick on a finished step, the active bar in ink; a finished step's bar goes back to it), then the small label and the step's title as the heading, which takes focus when the step changes. The server never writes to a repository: the wizard shows the YAML, the user commits it, and the wizard checks the file the host holds.
+
+| Step | Title | What it does |
+|---|---|---|
+| 1 Connect | "Where is your code?" | Lists the project's git connections, from `GET /api/connections?project=` kept to the git kinds. Each row has a branch glyph, the connection's name, a small **YAML** chip and one line, the kind's label and the host of the URL (`GET /api/connection-kinds` gives the labels, so the SPA knows no host names). A row goes to step 2. On the last row a **More options** menu lists the git kinds that can be added (`connections.create`; hidden without it). With no connection: "No git connection in `<project>` yet", with **Add a connection** or, without the right, "Ask an admin to add one." |
+| 2 Select | "Select a repository" | A filter bar over the connection's repositories: a keywords box, a select to switch connection and a button that clears the filter. The list is `GET /api/connections/{id}/repositories?q=&cursor=&limit=25`, 25 at a time with **Load more** (a filtered page can be short while more remain, so the button shows while the server says there is more). Each row shows the repository path and, under it, its default branch and description; a click goes to step 3 with `repo` and `branch` set |
+| 3 Configure | "Configure your pipeline" | The repository and a **Branch** select fed by the repository's branches (the chosen one always among them), then the starters from `GET /api/starters` in the server's order: an icon, a title and one line each, 8 shown with **Show more** for the rest. A starter goes to step 4. **Existing YAML file** opens a panel instead: a path field with suggestions (`candidates` from a check), **Check**, **Continue** (enabled when the file exists on the branch) and, when it is missing or does not compile, its diagnostics |
+| 4 Review | "Review your pipeline YAML" | On the left the YAML, read-only with line numbers, with **Copy YAML**, **Download**, **Edit**, **Check YAML** and, once edited, **Discard edits**. On the right the form: **Name** (one to 100 characters, names ignore case), the **Folder** picker, **YAML path** and **Branch**, a status line, **Check again**, and the buttons **Save** and **Save and run** |
+
+**Query state.** The address holds the state, so Back and reload work: `?step=connect|select|configure|review`, `&connection=<name>`, `&repo=`, `&branch=`, `&template=<starter id>` and `&path=`. A step that asks for more than is chosen goes to the furthest step the state allows, and a `connection` that is not one of the project's git connections is dropped. A new connection clears the repository, branch, template and path; a new repository clears the branch, template and path; a new template clears the path; a new branch keeps the template. The edited YAML is not in the address: it is kept in session storage under `ci.wizard.<project>.<template>.<path>`, in the browser only, and lasts until the tab closes. When storage is blocked the edit lasts until the page closes.
+
+**A typed path instead of the list.** When the connection kind has no list (`generic-git`, `listable: false`) or a list call fails for a reason other than a rate limit, step 2 swaps the filter bar for a **Repository path** field with **Check**. A `429` is not a failure of the list: step 2 keeps the list it has, shows "The git host is limiting calls. Try again in a minute." with a **Retry** button, and does not switch to the typed path. The filter waits 500 ms after the last key before it asks again. Check calls `POST /api/projects/{p}/pipeline-checks` with the connection and the path; the answer holds the default branch and up to 50 branches, so a typo is caught here, and a branch select appears with the default selected. A repository the host cannot read is a message beside the field. The demo seed's connections point at a closed port, so a seeded server shows this field.
+
+**Starters and the YAML.** A starter's text comes from `GET /api/starters/{id}`; every starter names the pool `linux`, which the user renames before committing. The Review step offers it as a file to commit as `pipeline.yml`. **Edit** turns the view into a text area; **Check YAML** posts the text (`{yaml}`) and shows "The YAML compiles." or the diagnostics. An existing file's text comes from the file check, and a file over 256 KiB is cut with a note.
+
+**The status line and checks.** One line says what the server saw at the branch head:
+
+| State | Starter | Existing file |
+|---|---|---|
+| Not checked | "Commit this file to `<repo>@<branch>` as `<path>`, then Save. The server never writes to your repository." | "Check again to read `<path>` from `<repo>@<branch>`." |
+| Missing | "`<path>` is not in `<repo>@<branch>` yet. Commit it, then check again." | "`<path>` is not in `<repo>@<branch>`." |
+| Compiles | "The file exists and compiles." | "Found at `<path>`, compiles." |
+| Does not compile | "The file exists but does not compile." The diagnostics follow | "Found at `<path>`, but it does not compile." |
+
+**Check again** calls `POST /api/projects/{p}/pipeline-checks` with the connection, repository, branch and path ([api/rest.md](api/rest.md#post-apiprojectsppipeline-checks)). An existing file is checked when the step opens. A check belongs to one connection, repository, branch and path: changing the branch or the path makes it stale.
+
+**Save and Save and run.**
+
+- **Save** is always allowed (one to 100 characters in the name is the only rule). It calls `POST /api/projects/{p}/pipelines` with the name, connection, repository, default branch, YAML path and folder, and opens the pipeline's page. Registration accepts a missing or broken file and records `rulesError`. A `409` for a name in use shows under the name field.
+- **Save and run** needs `runs.queue` (the button is hidden without it) and a check made for the current branch and path that says `ok`: the file exists and compiles at the branch head. A stale check does not count. It saves, then queues a run of the branch (`POST /api/projects/{p}/pipelines/{id}/runs`) and opens the run page. When the queue call fails after the save, a toast says "Saved `<name>`, but its run was not queued." with the server's message, and the pipeline's page opens. While it is not allowed the page says "Save and run needs the file to exist and compile at the head of the branch. Commit it, then check again."
+
+**More options and Connections.** The **More options** items link to the Connections screen with `?new=<kind>&next=<this page>`. The Connections screen does not read `new` or `next` yet: it opens as usual, and the user adds the connection and returns to the wizard by hand. This is a gap, not a design choice; until it closes, an admin who finds the project has no connection must open Connections first.
+
+**Phones.** At 360px the step labels shrink, each list row is a full-width button at least 44px tall, and the Review form sits under the YAML; on a wide window it sits beside it.

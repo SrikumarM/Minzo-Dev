@@ -101,6 +101,22 @@ func maskIssues(m *mask.Masker, issues []protocol.Issue) {
 	}
 }
 
+// maskInputs returns the first protocol.MaxRecordInputs inputs by name with their values masked by m,
+// as the agent masks them; the store cuts each value after this, so a cut never splits a secret.
+func maskInputs(m *mask.Masker, in map[string]string) map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]string, min(len(in), protocol.MaxRecordInputs))
+	for _, k := range slices.Sorted(maps.Keys(in)) {
+		if len(out) == protocol.MaxRecordInputs {
+			break
+		}
+		out[k] = m.Mask(in[k])
+	}
+	return out
+}
+
 func noContent(c *agentCall, err error) error {
 	if err != nil {
 		return jobError(err)
@@ -124,8 +140,10 @@ func (s *Server) timelineRecords(c *agentCall) error {
 	}
 	for i, r := range recs {
 		switch {
-		case r.Seq < 1:
-			return badRequest("seq must be at least 1")
+		case r.Seq < 0:
+			return badRequest("seq must be at least 0")
+		case !protocol.KindValid(r.Kind):
+			return badRequest("kind must be init, checkout, task, post or finalize")
 		case r.Status == protocol.StepRunning:
 			recs[i].Result = ""
 		case r.Status != protocol.StepCompleted:
@@ -142,6 +160,7 @@ func (s *Server) timelineRecords(c *agentCall) error {
 	for i := range recs {
 		recs[i].Name = m.Mask(recs[i].Name)
 		maskIssues(m, recs[i].Issues)
+		recs[i].Inputs = maskInputs(m, recs[i].Inputs)
 	}
 	return noContent(c, store.UpsertTimeline(c.r.Context(), s.pool, k, recs))
 }
@@ -159,8 +178,8 @@ func (s *Server) logLines(c *agentCall) error {
 	switch {
 	case len(b.Lines) > protocol.MaxBatchLines:
 		return badRequest("send at most %d lines at once", protocol.MaxBatchLines)
-	case b.StepSeq < 1:
-		return badRequest("stepSeq must be at least 1")
+	case b.StepSeq < 0:
+		return badRequest("stepSeq must be at least 0")
 	case b.FromLine < 1:
 		return badRequest("fromLine must be at least 1")
 	case b.FromLine-1 > protocol.MaxDispatchLines-len(b.Lines):

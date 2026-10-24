@@ -3,10 +3,11 @@
 // The Pipelines screen and the pipeline page (plan R59-R70): Recent, All and Runs; Move into a new
 // folder (R64); F5, finding the stage a branch broke and its failing job (AE19); and the queue
 // dialog: a required parameter starts empty, a 422 keeps every input, and Run new fills the dialog
-// from the run it starts from.
-import { test, expect, as, seed, shot, expectCentred } from '../setup.mjs';
+// from the run it starts from. M14e: the Recent row parts, stars, the Runs filter bar, the pipeline
+// page's run rows and menu (Retain, Release my pin, View retention leases), New pipeline as a page.
+import { test, expect, as, seed, shot, expectCentred, pickOption } from '../setup.mjs';
 
-test.use({ storageState: as('admin'), allowCalls: ['422 /api/projects/web/pipelines/', '409 /api/projects/web/folders'] });
+test.use({ storageState: as('admin'), allowCalls: ['422 /api/projects/web/pipelines/', '409 /api/projects/web/folders', '409 /api/projects/web/pipelines/'] });
 
 const tab = (page, name) => page.getByRole('button', { name, exact: true });
 
@@ -30,7 +31,7 @@ test('Recent, All and Runs list the pipelines and their runs', async ({ page }) 
 
   // AE17: a run reads "build number • commit message" with its stage strip (R62, R67).
   await tab(page, 'Runs').click();
-  const table = page.getByRole('region', { name: 'Runs' });
+  const table = page.getByRole('region', { name: 'Runs', exact: true });
   const halt = runs['deploy-halt'];
   await expect(table.getByRole('link', { name: `${halt.buildNumber} • Seed the web pipelines`, exact: true })).toBeVisible();
   const strip = table.getByRole('list', { name: `Stages of ${halt.buildNumber}` });
@@ -59,7 +60,8 @@ test('Move puts a pipeline under a new folder in All', async ({ page }) => {
   await page.goto(`/p/web/pipelines/${seed().pipelines.params}`);
   await expect(page.getByRole('heading', { level: 1, name: 'params' })).toBeVisible();
   await expect(page.getByText('No folder')).toBeVisible();
-  await page.getByRole('button', { name: 'Move', exact: true }).click();
+  await page.getByRole('button', { name: 'More actions for pipeline params' }).click();
+  await page.getByRole('menuitem', { name: 'Move to folder' }).click();
   const dialog = page.getByRole('dialog', { name: 'Move params' });
   await dialog.getByLabel(/^New folder/).fill('checks/nightly');
   await dialog.getByRole('button', { name: 'Move pipeline' }).click();
@@ -105,7 +107,7 @@ test('F5: from Recent, the Stages and Branches tabs and the failed stage card re
   await expect(card.getByRole('button', { name: 'Jobs of Deploy_production' })).toHaveAttribute('aria-expanded', 'true');
   const jobs = card.getByRole('list', { name: 'Jobs of Deploy_production' });
   await expect(jobs.getByRole('listitem')).toContainText([/Failed, \d/]);
-  await expect(page.getByRole('button', { name: /rerun/i })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Rerun failed jobs' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Run new' })).toBeVisible();
   await shot(page, 'run');
 
@@ -164,6 +166,9 @@ test('AE13, F4: New folder makes Web/Frontend, web/frontend/api merges under it,
     await expect(page.getByRole('status').filter({ hasText: `Folder ${stored} created` })).toBeVisible();
   };
   await page.goto('/p/web/pipelines?tab=all');
+  // New folder sits in the card header of All, not in the page header
+  await expect(page.getByRole('region', { name: 'All pipelines' }).getByRole('button', { name: 'New folder', exact: true })).toBeVisible();
+  await expect(page.getByRole('banner').getByRole('button', { name: 'New folder' })).toHaveCount(0);
   await newFolder('Web/Frontend', 'Web/Frontend');
   await expect(folder('Web')).toBeVisible();
   await expect(folder('Frontend')).toBeVisible();
@@ -179,13 +184,7 @@ test('AE13, F4: New folder makes Web/Frontend, web/frontend/api merges under it,
   // The folders are records: they survive a reload and the New pipeline picker lists them.
   await page.reload();
   await expect(folder('api')).toBeVisible();
-  await page.getByRole('button', { name: 'New pipeline' }).click();
-  const pipeline = page.getByRole('dialog', { name: 'New pipeline' });
-  await pipeline.getByRole('combobox', { name: 'Folder', exact: true }).click();
-  await expect(page.getByRole('option', { name: 'Web/Frontend', exact: true })).toBeVisible();
-  await expect(page.getByRole('option', { name: 'Web/Frontend/api', exact: true })).toBeVisible();
-  await page.keyboard.press('Escape'); // the first Escape closes the list
-  await pipeline.getByRole('button', { name: 'Cancel' }).click();
+  await expect(actions('Web/Frontend/api')).toBeVisible();
 
   // Delete is refused while a folder is below it, and the dialog stays open.
   await actions('Web/Frontend').click();
@@ -205,6 +204,203 @@ test('AE13, F4: New folder makes Web/Frontend, web/frontend/api merges under it,
     await expect(page.getByRole('status').filter({ hasText: `Folder ${path} deleted` })).toBeVisible();
   }
   await expect(folder('Web')).toHaveCount(0);
+});
+
+test('New pipeline opens the wizard page instead of a dialog', async ({ page }) => {
+  await page.goto('/p/web/pipelines');
+  await page.getByRole('button', { name: 'New pipeline' }).click();
+  await expect(page).toHaveURL(/\/p\/web\/pipelines\/new$/);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('a Recent row shows the last run, its trigger and when and how long; a starred pipeline comes first', async ({ page }) => {
+  const halt = seed().runs['deploy-halt'];
+  await page.goto('/p/web/pipelines');
+  await expect(page.getByRole('heading', { name: 'Recently run pipelines' })).toBeVisible();
+  const recent = page.getByRole('region', { name: 'Recent pipelines' });
+  const row = recent.getByRole('listitem').filter({ has: page.getByRole('link', { name: 'deploy-halt', exact: true }) });
+  await expect(row.getByRole('link', { name: `${halt.buildNumber} • Seed the web pipelines`, exact: true })).toHaveAttribute('href', `/runs/${halt.id}`);
+  await expect(row).toContainText('Manually run by');
+  await expect(row).toContainText('Admin');
+  await expect(row).toContainText('main');
+  await expect(row.locator('time')).toHaveCount(1);
+  await expect(recent.getByRole('heading')).toHaveCount(0);
+
+  // star deploy-halt in All: the star survives a reload and Recent lists it first under Starred
+  await tab(page, 'All').click();
+  const star = page.getByRole('button', { name: 'Star deploy-halt' });
+  await expect(star).toHaveAttribute('aria-pressed', 'false');
+  await star.click();
+  await expect(star).toHaveAttribute('aria-pressed', 'true');
+  await page.reload();
+  await tab(page, 'All').click();
+  await expect(page.getByRole('button', { name: 'Star deploy-halt' })).toHaveAttribute('aria-pressed', 'true');
+  await tab(page, 'Recent').click();
+  await expect(recent.getByRole('heading')).toHaveText(['Starred', 'Recent']);
+  await expect(recent.getByRole('listitem').first().getByRole('link', { name: 'deploy-halt', exact: true })).toBeVisible();
+  await shot(page, 'pipelines-starred');
+
+  // Starred only keeps the starred pipelines
+  await page.getByRole('button', { name: 'Starred only' }).click();
+  await expect(recent.getByRole('listitem')).toHaveCount(1);
+  await expect(page.getByText('1 pipeline', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Starred only' }).click();
+
+  await tab(page, 'All').click();
+  await page.getByRole('button', { name: 'Star deploy-halt' }).click();
+  await expect(page.getByRole('button', { name: 'Star deploy-halt' })).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('a refused star goes back and says why', async ({ page }) => {
+  await page.route(/\/pipelines\/\d+\/favourite$/, (route) => route.fulfill({ status: 409, json: { error: { code: 'too_many_favourites', message: 'too many favourites' } } }));
+  await page.goto('/p/web/pipelines?tab=all');
+  const star = page.getByRole('button', { name: 'Star deploy-ok' });
+  await star.click();
+  await expect(page.getByRole('status').filter({ hasText: 'You can star up to 200 pipelines' })).toBeVisible();
+  await expect(star).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('All: a pipeline row has a star and a menu with Run pipeline, Move to folder and Copy link, all by keyboard', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const id = seed().pipelines['deploy-ok'];
+  await page.goto('/p/web/pipelines?tab=all');
+  await page.getByRole('button', { name: 'Star deploy-ok' }).focus();
+  await page.keyboard.press('Tab'); // the row's menu button follows the star
+  await expect(page.getByRole('button', { name: 'More actions for pipeline deploy-ok' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  const menu = page.getByRole('menu', { name: 'More actions for pipeline deploy-ok' });
+  await expect(menu.getByRole('menuitem')).toHaveText(['Run pipeline', 'Move to folder', 'Copy link']);
+  await expect(menu.getByRole('menuitem').first()).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('status').filter({ hasText: 'Link copied' })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${new URL(page.url()).origin}/p/web/pipelines/${id}`);
+
+  await page.getByRole('button', { name: 'More actions for pipeline deploy-ok' }).click();
+  await page.getByRole('menuitem', { name: 'Run pipeline' }).click();
+  await expect(page.getByRole('dialog', { name: 'Run deploy-ok' })).toBeVisible();
+  await page.getByRole('dialog', { name: 'Run deploy-ok' }).getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test('Runs: the filter bar narrows the list by state, name and branch, and the close button clears it', async ({ page }) => {
+  await page.goto('/p/web/pipelines?tab=runs');
+  const runs = page.getByRole('region', { name: 'Runs', exact: true }).locator('ul > li');
+  await expect(page.getByRole('heading', { name: 'All pipeline runs' })).toBeVisible();
+  await expect(runs.first()).toBeVisible();
+  const all = await runs.count();
+  expect(all).toBeGreaterThan(2);
+  await shot(page, 'pipelines-runs-bar');
+
+  await pickOption(page, 'State', 'Failed');
+  await expect(runs.first()).toBeVisible();
+  await expect(runs.filter({ hasNot: page.locator('[data-lamp="failed"]') })).toHaveCount(0);
+  expect(await runs.count()).toBeLessThan(all);
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(runs).toHaveCount(all);
+
+  const q = page.getByRole('searchbox', { name: 'Filter by pipeline name or run number' });
+  await q.fill('deploy-halt');
+  await expect(runs.first()).toBeVisible();
+  await expect(runs.filter({ hasNotText: 'deploy-halt' })).toHaveCount(0);
+  await q.fill('no-such-pipeline-xyz');
+  await expect(page.getByText('No run matches the filters.')).toBeVisible();
+  await q.fill('');
+  await expect(runs).toHaveCount(all);
+
+  await pickOption(page, 'Branch', 'main');
+  await expect(runs.first()).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Branch', exact: true })).toHaveValue('main');
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(page.getByRole('combobox', { name: 'Branch', exact: true })).toHaveValue('Any branch');
+});
+
+test('the pipeline page lists runs with trigger, commit and stages; the row menu retains and releases a run', async ({ page }) => {
+  const halt = seed().runs['deploy-halt'];
+  await page.goto(`/p/web/pipelines/${seed().pipelines['deploy-halt']}`);
+  await expect(page.getByRole('button', { name: 'Edit' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Back to pipelines' })).toBeVisible();
+  const row = page.getByRole('region', { name: 'Runs', exact: true }).getByRole('listitem').filter({ has: page.getByRole('link', { name: `${halt.buildNumber} • Seed the web pipelines`, exact: true }) });
+  await expect(row).toContainText('Manually run by');
+  await expect(row).toContainText('main');
+  await expect(row.locator('.font-mono').filter({ hasText: /^[0-9a-f]{8}$/ })).toBeVisible();
+  await expect(row.getByRole('list', { name: `Stages of ${halt.buildNumber}` }).getByRole('listitem')).toHaveText(['Build: Succeeded', 'Deploy_production: Failed']);
+  await expect(row.getByText('Retained')).toHaveCount(0);
+  await shot(page, 'pipeline-runs');
+
+  const more = row.getByRole('button', { name: `More actions for run ${halt.buildNumber}` });
+  const menu = page.getByRole('menu', { name: `More actions for run ${halt.buildNumber}` });
+  await more.click();
+  await expect(menu.getByRole('menuitem')).toHaveText(['Retain', 'View retention leases', 'Open']);
+  await menu.getByRole('menuitem', { name: 'Retain' }).click();
+  await expect(page.getByRole('status').filter({ hasText: `Retained ${halt.buildNumber}` })).toBeVisible();
+  await expect(row.getByText('Retained')).toBeVisible();
+  await page.reload();
+  await expect(row.getByText('Retained')).toBeVisible();
+
+  await more.click();
+  await expect(menu.getByRole('menuitem')).toHaveText(['Retain', 'Release my pin', 'View retention leases', 'Open']);
+  await shot(page, 'pipeline-run-menu');
+  await menu.getByRole('menuitem', { name: 'View retention leases' }).click();
+  await page.getByRole('button', { name: 'Close' }).click();
+
+  await more.click();
+  await menu.getByRole('menuitem', { name: 'Release my pin' }).click();
+  await expect(page.getByRole('status').filter({ hasText: `Released your pin on ${halt.buildNumber}` })).toBeVisible();
+  await expect(row.getByText('Retained')).toHaveCount(0);
+  await page.reload();
+  await expect(row.getByText('Retained')).toHaveCount(0);
+
+  await more.click();
+  await menu.getByRole('menuitem', { name: 'Open' }).click();
+  await expect(page).toHaveURL(new RegExp(`/runs/${halt.id}$`));
+});
+
+test('the pipeline page: the menu stars the pipeline and the filter button shows the bar without a repository picker', async ({ page }) => {
+  await page.goto(`/p/web/pipelines/${seed().pipelines['deploy-ok']}`);
+  const more = page.getByRole('button', { name: 'More actions for pipeline deploy-ok' });
+  await more.click();
+  await expect(page.getByRole('menuitem')).toHaveText(['Copy link', 'Star', 'Move to folder']);
+  await page.getByRole('menuitem', { name: 'Star', exact: true }).click();
+  await page.reload();
+  await more.click();
+  await page.getByRole('menuitem', { name: 'Unstar' }).click();
+  await more.click();
+  await expect(page.getByRole('menuitem', { name: 'Star', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await expect(page.getByRole('combobox', { name: 'State' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Filter runs' }).click();
+  await expect(page.getByRole('combobox', { name: 'State' })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Requested for' })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Branch' })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Repository' })).toHaveCount(0);
+  await expect(page.getByRole('searchbox', { name: 'Filter by pipeline name or run number' })).toBeVisible();
+});
+
+test('at 360px the lists have no sideways scroll and the Runs filters wait behind Filters', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  const wide = () => page.evaluate(() => document.documentElement.scrollWidth);
+  for (const view of ['recent', 'all', 'runs']) {
+    await page.goto(`/p/web/pipelines?tab=${view}`);
+    await expect(page.getByRole('main').locator('[data-lamp]').first()).toBeVisible();
+    expect(await wide(), view).toBeLessThanOrEqual(360);
+  }
+  await expect(page.getByRole('searchbox', { name: 'Filter by pipeline name or run number' })).toBeHidden();
+  await page.getByRole('button', { name: 'Filters', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Filter runs' });
+  await expect(sheet.getByRole('searchbox', { name: 'Filter by pipeline name or run number' })).toBeVisible();
+  await pickOption(sheet, 'State', 'Failed');
+  await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Filters (1)' })).toBeVisible();
+
+  await page.goto(`/p/web/pipelines/${seed().pipelines['deploy-halt']}`);
+  await expect(page.getByRole('main').locator('[data-lamp]').first()).toBeVisible();
+  expect(await wide()).toBeLessThanOrEqual(360);
+  const row = page.getByRole('region', { name: 'Runs', exact: true }).getByRole('listitem').first();
+  const menu = await row.getByRole('button', { name: /^More actions for run/ }).boundingBox();
+  expect(menu.width).toBeGreaterThanOrEqual(40);
 });
 
 test.describe('without the folder permissions', () => {

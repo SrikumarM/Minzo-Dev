@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { match, safeNext, landing, redirect, canonicalProject } from './router.js';
+import { match, safeNext, landing, redirect, canonicalProject, switchPath } from './router.js';
 
 test('match finds every route of docs/web-ui.md section 1 and the extra routes', () => {
   const cases = [
@@ -23,6 +23,7 @@ test('match finds every route of docs/web-ui.md section 1 and the extra routes',
     ['/guide/yaml-reference', 'guidePage', { page: 'yaml-reference' }],
     ['/guide/CmdLine%402', 'guidePage', { page: 'CmdLine@2' }],
     ['/runs/12', 'run', { id: 12 }],
+    ['/p/web/pipelines/new', 'pipelines-new', { project: 'web' }],
     ['/p/web/pipelines/3', 'pipeline', { project: 'web', id: 3 }],
     ['/p/web/environments/4', 'environment', { project: 'web', id: 4 }],
     ['/login', 'login', {}],
@@ -74,4 +75,18 @@ test('AE23: /approvals redirects to the Dashboard of the last project, other pat
   for (const path of ['/p/web', '/agents', '/nope']) assert.equal(redirect(path, ['web'], 'web'), null, path);
   // A bookmark still survives sign-in, and then redirects.
   assert.equal(safeNext('/approvals'), '/approvals');
+});
+
+test('switchPath keeps the screen in another project, drops an object id, and sends a run to the Dashboard', () => {
+  const cases = [
+    ['/p/A/pipelines', 'B', '/p/B/pipelines'],
+    ['/p/A', 'B', '/p/B'],
+    ['/p/A/pipelines/new', 'B', '/p/B/pipelines/new'],
+    ['/p/A/pipelines/5', 'B', '/p/B/pipelines'],
+    ['/p/A/environments/3', 'B', '/p/B/environments'],
+    ['/p/A/library', 'my proj', '/p/my%20proj/library'],
+    ['/runs/12', 'B', '/p/B'],
+    ['/admin/users', 'B', '/p/B'],
+  ];
+  for (const [path, to, want] of cases) assert.equal(switchPath(path, to), want, path);
 });

@@ -177,7 +177,8 @@ func runArtifactPublish(ctx context.Context, s *stepRun) (string, error) {
 	defer tmp.Close()
 	h, size := sha256.New(), &sizeCap{}
 	w := bufio.NewWriterSize(io.MultiWriter(size, tmp, h), 1<<20)
-	if err := packArchive(ctx, target, w); err != nil {
+	packed, err := packArchive(ctx, target, w)
+	if err != nil {
 		return "", fmt.Errorf("pack %s: %w", target, err)
 	}
 	if err := w.Flush(); err != nil {
@@ -185,13 +186,25 @@ func runArtifactPublish(ctx context.Context, s *stepRun) (string, error) {
 	}
 	sum := hex.EncodeToString(h.Sum(nil))
 	s.log(fmt.Sprintf("Packed %s into an archive of %d bytes with the sha256 %s", target, size.n, sum))
+	s.stat("Artifact", name)
+	s.stat("Path", target)
+	s.stat("Files processed", strconv.FormatInt(packed.files, 10))
+	s.stat("Size before packing", sizeText(packed.bytes))
+	s.stat("Size after packing", sizeText(size.n))
+	if packed.bytes > 0 {
+		s.stat("Compression saved", fmt.Sprintf("%.1f%%", max(0, 100*(1-float64(size.n)/float64(packed.bytes)))))
+	}
+	s.stat("SHA-256", sum)
 	put := protocol.PresignRequest{DispatchID: id, Op: protocol.ArtifactPut, Artifact: name, Size: size.n}
+	attempts, upStart := 0, time.Now()
 	err = s.try(ctx, "The upload of "+name, func(ctx context.Context) error {
+		attempts++
 		p, err := s.presign(ctx, put)
 		if err != nil {
 			return err
 		}
-		return storePut(ctx, p.URL, io.NewSectionReader(tmp, 0, size.n), size.n)
+		body := &progressReader{r: io.NewSectionReader(tmp, 0, size.n), total: size.n, t: s.newTransfer("Upload progress")}
+		return storePut(ctx, p.URL, body, size.n)
 	})
 	var c interface {
 		CommittedBy() int64
@@ -210,6 +223,10 @@ func runArtifactPublish(ctx context.Context, s *stepRun) (string, error) {
 	}); err != nil {
 		return "", fmt.Errorf("commit the artifact %s: %w", name, err)
 	}
+	upDur := time.Since(upStart)
+	s.stat("Upload attempts", strconv.Itoa(attempts))
+	s.stat("Upload duration", durationText(upDur))
+	s.stat("Average rate", rateText(size.n, upDur))
 	s.log("Published the artifact " + name)
 	return protocol.Succeeded, nil
 }
@@ -316,6 +333,7 @@ func runArtifactDownload(ctx context.Context, s *stepRun) (string, error) {
 // downloadArtifact fetches artifact a of run runID to a temporary file, checks its sha256 and
 // every entry, and only then extracts the entries keep matches into base/rel (R9, R10).
 func (s *stepRun) downloadArtifact(ctx context.Context, runID int64, a protocol.ResolvedArtifact, base, rel string, own bool, keep func(string) bool) error {
+	start := time.Now()
 	tmp, err := os.CreateTemp(s.temp, "artifact-*.tar.gz")
 	if err != nil {
 		return err
@@ -360,6 +378,12 @@ func (s *stepRun) downloadArtifact(ctx context.Context, runID int64, a protocol.
 		s.warn("itemPattern kept no file of the artifact " + a.Name)
 	}
 	s.log(fmt.Sprintf("Downloaded %d files of the artifact %s of run %d (sha256 %s) to %s", n, a.Name, runID, a.SHA256, filepath.Join(base, rel)))
+	s.stat("Artifact", a.Name)
+	s.stat("Run", strconv.FormatInt(runID, 10))
+	s.stat("Files extracted", strconv.Itoa(n))
+	s.stat("Size", sizeText(a.Size))
+	s.stat("SHA-256 verified", a.SHA256)
+	s.stat("Download duration", durationText(time.Since(start)))
 	return nil
 }
 

@@ -7,7 +7,7 @@
 // it. Keyboard: the first item takes focus on open, Up and Down move (wrapping), Home and End jump,
 // Tab closes it.
 // Props: label (the button's accessible name, "More actions for <object>"), items
-// ([{label, onSelect} or {label, href}; danger: true for a destructive one]), trigger (node shown
+// ([{label, onSelect} or {label, href, newTab?}; danger: true for a destructive one]), trigger (node shown
 // in the button instead of the "more" glyph, such as the user row), className (of the button).
 import { useId, useRef, useState } from 'react';
 import { Glyph } from './Glyph.jsx';
@@ -56,7 +56,7 @@ export function OverflowMenu({ label, items, trigger, className = 'icon' }) {
       >
         {items.map((it) =>
           it.href ? (
-            <a key={it.label} role="menuitem" href={it.href} tabIndex={-1} className={ITEM}>
+            <a key={it.label} role="menuitem" href={it.href} {...(it.newTab ? { target: '_blank', rel: 'noopener' } : {})} tabIndex={-1} className={ITEM}>
               {it.label}
             </a>
           ) : (

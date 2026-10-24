@@ -23,15 +23,17 @@ type RunStage struct {
 	StartedByUserID      *int64 // the user who started a manual stage
 	StartedAt            *time.Time
 	FinishedAt           *time.Time
+	Attempt              int        // 1, then one more per rerun of the stage (ADR 0026)
+	SupersededAt         *time.Time // set when a rerun replaced this row; nil: the stage's current row
 }
 
 const stageCols = `id, run_id, name, position, status, coalesce(waiting_reason, ''), waiting_environment_id, result,
-	started_by_user_id, started_at, finished_at`
+	started_by_user_id, started_at, finished_at, attempt, superseded_at`
 
 func scanStage(row pgx.Row) (RunStage, error) {
 	var s RunStage
 	err := row.Scan(&s.ID, &s.RunID, &s.Name, &s.Position, &s.Status, &s.WaitingReason, &s.WaitingEnvironmentID, &s.Result, &s.StartedByUserID,
-		&s.StartedAt, &s.FinishedAt)
+		&s.StartedAt, &s.FinishedAt, &s.Attempt, &s.SupersededAt)
 	return s, err
 }
 
@@ -43,9 +45,20 @@ func CreateStages(ctx context.Context, db DB, run int64, names []string) error {
 	return conflict(err)
 }
 
-// StagesOfRun returns the stages of run in Plan order.
+// StagesOfRun returns the current stage rows of run in Plan order: a rerun's superseded rows are
+// left out (ADR 0026).
 func StagesOfRun(ctx context.Context, db DB, run int64) ([]RunStage, error) {
-	rows, err := db.Query(ctx, "SELECT "+stageCols+" FROM run_stages WHERE run_id = $1 ORDER BY position", run)
+	return stagesOfRun(ctx, db, run, "AND superseded_at IS NULL")
+}
+
+// StagesOfRunAll returns every attempt of every stage of run, in Plan order and then attempt
+// order; the timeline uses it for ?attempts=all.
+func StagesOfRunAll(ctx context.Context, db DB, run int64) ([]RunStage, error) {
+	return stagesOfRun(ctx, db, run, "")
+}
+
+func stagesOfRun(ctx context.Context, db DB, run int64, filter string) ([]RunStage, error) {
+	rows, err := db.Query(ctx, "SELECT "+stageCols+" FROM run_stages WHERE run_id = $1 "+filter+" ORDER BY position, attempt", run)
 	if err != nil {
 		return nil, err
 	}
@@ -65,14 +78,14 @@ func SetStage(ctx context.Context, db DB, s RunStage) error {
 // the stage does not wait for a user (KTD13), or someone already started it.
 func StartManualStage(ctx context.Context, db DB, run int64, name string, user int64) (RunStage, error) {
 	s, err := scanStage(db.QueryRow(ctx, `UPDATE run_stages SET started_by_user_id = $3
-		WHERE run_id = $1 AND name = $2 AND status = 'waiting' AND waiting_reason = 'manual'
+		WHERE run_id = $1 AND name = $2 AND superseded_at IS NULL AND status = 'waiting' AND waiting_reason = 'manual'
 			AND started_by_user_id IS NULL
 		RETURNING `+stageCols, run, name, user))
 	if err = one(err); !errors.Is(err, ErrNotFound) {
 		return s, err
 	}
 	var exists bool
-	if err := db.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM run_stages WHERE run_id = $1 AND name = $2)", run, name).
+	if err := db.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM run_stages WHERE run_id = $1 AND name = $2 AND superseded_at IS NULL)", run, name).
 		Scan(&exists); err != nil {
 		return s, err
 	}

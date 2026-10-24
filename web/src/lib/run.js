@@ -185,3 +185,163 @@ export function checksLine(stage, approvals) {
   const n = approvals.filter((a) => a.status === 'pending').length + (stage.waitingReason === 'lock' ? 1 : 0);
   return n ? `${several(n, 'check', 'checks')} in progress` : null;
 }
+
+// A completed run is read again this often, so a rerun, a pin or an approval another user made
+// shows without a reload; a run that is not final is read at the poll's own pace.
+export const FINAL_RECHECK_MS = 30000;
+
+// finalFresh says the page may keep what it drew: the run is completed, nothing marked it stale and
+// it was read less than FINAL_RECHECK_MS before now (ms). last is {run, stale, at} or null.
+export const finalFresh = (last, now) => !!last && !last.stale && last.run.status === 'completed' && now - last.at < FINAL_RECHECK_MS;
+
+// --- attempts (ADR 0026): a rerun adds a stage row with attempt + 1 and supersedes the older one.
+
+// currentStages drops the superseded attempts of a timeline read with ?attempts=all.
+export const currentStages = (timeline) => ({ ...timeline, stages: timeline.stages.filter((s) => !s.supersededAt) });
+
+// attemptsOf lists the rows of the stage called name, oldest attempt first.
+export const attemptsOf = (stages, name) =>
+  stages.filter((s) => s.name.toLowerCase() === name.toLowerCase()).sort((a, b) => (a.attempt ?? 1) - (b.attempt ?? 1));
+
+// shownAttempt is the attempt a stage card shows: the one picked, else the newest.
+export const shownAttempt = (attempts, picked) => attempts.find((a) => (a.attempt ?? 1) === picked) ?? attempts.at(-1);
+
+// approvalsOfAttempt keeps the approvals asked for the given attempt of a stage; one without a
+// stageAttempt (an older server) counts as attempt 1.
+export const approvalsOfAttempt = (approvals, attempt) => approvals.filter((a) => (a.stageAttempt ?? 1) === (attempt ?? 1));
+
+// attemptLine is "Attempt 2 of 2", or null while the stage ran once.
+export const attemptLine = (attempts, shown) => (attempts.length > 1 ? `Attempt ${shown.attempt ?? 1} of ${attempts.length}` : null);
+
+// --- rerun buttons (design 6.4)
+
+const RERUNNABLE = new Set(['Succeeded', 'SucceededWithIssues', 'Failed', 'Canceled']);
+
+// isLastStage: no other plan stage depends on it, so "Rerun Stage" is the whole of what follows.
+export const isLastStage = (stages, name) => !stages.some((s) => (s.dependsOn ?? []).some((d) => d.toLowerCase() === name.toLowerCase()));
+
+// rerunButtons says which rerun controls a stage card offers as [{mode, label, more?: [{mode, label}]}].
+// A superseded attempt, a stage that is not finished, a skipped one, an unfinished run or a caller
+// without runs.rerun gets none. A failed or canceled stage offers its failed jobs and all of them; a
+// stage that passed offers itself, with "Rerun all jobs" behind an arrow unless it is the last stage.
+// A stage the server marks rerunBlocked (retention removed what it reads from) gets the same buttons,
+// each with blocked: the reason, to show disabled with a tooltip; none has a menu behind it.
+export function rerunButtons({ stage, last, runDone, allowed }) {
+  if (!allowed || !runDone || stage.supersededAt || stage.status !== 'completed' || !RERUNNABLE.has(stage.result)) return [];
+  let buttons;
+  if (stage.result === 'Failed' || stage.result === 'Canceled') {
+    const failed = stage.jobs.some((j) => j.result === 'Failed' || j.result === 'Canceled');
+    buttons = [...(failed ? [{ mode: 'failed', label: 'Rerun failed jobs' }] : []), { mode: 'all', label: 'Rerun all jobs' }];
+  } else {
+    buttons = last ? [{ mode: 'stage', label: 'Rerun Stage' }] : [{ mode: 'stage', label: 'Rerun just this stage', more: [{ mode: 'all', label: 'Rerun all jobs' }] }];
+  }
+  return stage.rerunBlocked ? buttons.map(({ mode, label }) => ({ mode, label, blocked: stage.rerunBlocked })) : buttons;
+}
+
+// deploysTo is the environment names the plan's jobs of a stage deploy to.
+export const deploysTo = (planStage) => [...new Set((planStage?.jobs ?? []).map((j) => j.environment?.name).filter(Boolean))];
+
+// --- stage card lines
+
+const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+// cardLine is the progress line of a stage card: "2 jobs completed", Failed, Waiting for approval.
+export function cardLine(stage, planned) {
+  const waits = { approval: 'Waiting for approval', lock: 'Waiting for lock', manual: 'Waiting for manual start', fork: 'Waiting for authorization' }[stage.waitingReason];
+  if (stage.status === 'waiting' && waits) return waits;
+  if (stage.status === 'completed' && ['Failed', 'Canceled', 'Skipped'].includes(stage.result)) return stage.result;
+  const total = stage.jobs.length || planned;
+  const done = stage.jobs.filter((j) => j.status === 'completed').length;
+  return done === total && total > 0 ? `${count(done, 'job', 'jobs')} completed` : `${done} of ${total} jobs completed`;
+}
+
+// passedLine is "N checks passed" for a stage that got past its gate (a job started) and whose
+// environments hold checks; null otherwise.
+export const passedLine = (stage) =>
+  stage.checks > 0 && stage.status !== 'waiting' && stage.jobs.some((j) => j.startedAt) ? `${count(stage.checks, 'check', 'checks')} passed` : null;
+
+// artifactsLine is "1 artifact" or "N artifacts", null with none.
+export const artifactsLine = (n) => (n > 0 ? count(n, 'artifact', 'artifacts') : null);
+
+// --- retention leases (design 4)
+
+const LEASE_ORDER = ['pin', 'environment', 'redeploy_source', 'pinned_resource', 'recent'];
+
+// sortLeases puts leases in priority order (the server already does; this keeps the banner right if it changes).
+export const sortLeases = (items) => [...items].sort((a, b) => LEASE_ORDER.indexOf(a.kind) - LEASE_ORDER.indexOf(b.kind));
+
+// retentionText is the banner's sentence: the first lease by priority and how many others hold the run.
+export function retentionText(leases) {
+  if (!leases?.retained || !leases.items.length) return null;
+  const [first] = sortLeases(leases.items);
+  const more = leases.items.length - 1;
+  return more > 0 ? `${first.label}, and ${count(more, 'other lease', 'other leases')}` : first.label;
+}
+
+// myPin is the caller's own pin on a run, or undefined; a pin names its creator by createdByUserId,
+// since display names are not unique.
+export const myPin = (leases, userId) => leases?.items.find((l) => l.kind === 'pin' && l.createdByUserId === userId);
+
+// --- summary card and tables
+
+// attemptSpan is the start and end the Summary card times: the current attempt of the run. A rerun
+// clears finishedAt and reopens the run, so the span starts when the attempt began (attemptStartedAt),
+// else when the run started; end is null while the run is open.
+export const attemptSpan = (run) => ({ start: run.attemptStartedAt ?? run.startedAt ?? null, end: run.finishedAt ?? null });
+
+// when reads a time as "24 Oct 2026, 18:46" in the given zone (the browser's by default).
+export const when = (iso, timeZone) => (iso ? new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(Date.parse(iso)) : '');
+
+// shortRef drops refs/heads/ and refs/tags/ from a ref.
+export const shortRef = (ref) => (ref ?? '').replace(/^refs\/(heads|tags)\//, '');
+
+// repositoryRows are the rows of the run page's Repositories table: each repository (self first)
+// with its path, connection, ref and version, then each pipeline resource with the run it was
+// resolved from.
+export function repositoryRows(run) {
+  const rows = (run.repositories ?? []).map((r) => ({ alias: r.alias, path: r.path, connection: r.connection, ref: shortRef(r.ref), sha: r.sha, related: null }));
+  for (const [alias, r] of Object.entries(run.resources ?? {})) {
+    if (r.sha) {
+      if (!rows.some((x) => x.alias === alias)) rows.push({ alias, path: '', connection: '', ref: shortRef(r.ref), sha: r.sha, related: null });
+    } else {
+      rows.push({ alias, path: r.pipeline ? `Pipeline ${r.pipeline}` : '', connection: '', ref: '', sha: '', related: r.run ?? null });
+    }
+  }
+  return rows;
+}
+
+// repositorySummary is the Summary card's Repositories cell: the count, the first names and "+N".
+export function repositorySummary(rows) {
+  const names = rows.slice(0, 2).map((r) => r.path || r.alias);
+  return { count: rows.length, names, more: Math.max(0, rows.length - names.length) };
+}
+
+// deploymentRows are the run's deployment jobs for the Environments tab, in timeline order, each with
+// its environment (from the plan), where it ran, and current: the run is the environment's newest
+// successful deployment of this pipeline (GET deployments/current).
+export function deploymentRows(run, timeline, deployed) {
+  const envOf = new Map();
+  for (const s of run.plan?.stages ?? []) for (const j of s.jobs ?? []) if (j.environment?.name) envOf.set(`${s.name}/${j.name}`.toLowerCase(), j.environment.name);
+  const mine = deployed?.items?.find((i) => i.pipelineId === run.pipelineId);
+  const rows = [];
+  for (const s of timeline.stages) {
+    for (const j of s.jobs) {
+      if (j.kind !== 'deployment') continue;
+      const environment = envOf.get(`${s.name}/${j.name}`.toLowerCase()) ?? '';
+      rows.push({
+        key: j.id,
+        environment,
+        environmentId: deployed?.environments?.find((e) => e.name === environment)?.id,
+        stage: s.name,
+        job: jobName(j),
+        status: j.status,
+        result: j.result,
+        targets: [...new Set(j.dispatches.map((d) => d.resource || d.agent).filter(Boolean))],
+        startedAt: j.startedAt,
+        finishedAt: j.finishedAt,
+        current: j.result === 'Succeeded' && mine?.cells?.[environment]?.live.runId === run.id,
+      });
+    }
+  }
+  return rows;
+}

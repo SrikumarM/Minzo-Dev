@@ -1,6 +1,6 @@
 # Artifacts and redeploy
 
-> Status: implemented in milestone M9 ([ADR 0017](adr/0017-artifact-records-resolve-and-redeploy-runs.md)). Since M10 a redeploy passes the environment checks like any run. A person cannot download an artifact through the REST API or the UI yet; the M14 run page lists a run's artifacts (TD-80).
+> Status: implemented in milestone M9 ([ADR 0017](adr/0017-artifact-records-resolve-and-redeploy-runs.md)). Since M10 a redeploy passes the environment checks like any run. A person cannot download an artifact through the REST API or the UI yet; the M14 run page lists a run's artifacts (TD-80). Since M14e artifacts belong to a stage attempt, and retention names the reasons a run is kept as leases ([Attempts](#attempts), [Retention leases](#retention-leases)).
 
 This document describes how build artifacts are stored, verified and kept immutable in S3-compatible object storage. It also covers the redeploy guard, which deploys a historic build's exact artifacts without rebuilding or checking out the app source.
 
@@ -14,7 +14,9 @@ Related: [deployment-strategies.md](deployment-strategies.md), [environments-and
   - [Download](#download)
   - [Who may read an artifact](#who-may-read-an-artifact)
   - [Immutability](#immutability)
+  - [Attempts](#attempts)
   - [Retention](#retention)
+  - [Retention leases](#retention-leases)
   - [Storage configuration](#storage-configuration)
 - [Part 2: Redeploy](#part-2-redeploy)
   - [Preconditions](#preconditions)
@@ -48,7 +50,8 @@ Each artifact has one row in the `artifacts` table:
 
 | Column | Example | Notes |
 |---|---|---|
-| `run_id` | `1234` | The run that published it. The name is unique in the run, ignoring case |
+| `run_id` | `1234` | The run that published it. The name is unique in the run and attempt, ignoring case |
+| `attempt` | `1` | The attempt of the stage whose job published it (since M14e, [Attempts](#attempts)). 1 for a run that was never rerun |
 | `dispatch_id` | `90207` | The dispatch that committed it |
 | `name` | `drop` | The `artifact` name from YAML |
 | `object_key` | `platform/dotnet-iis-app/1234/drop/90207.tar.gz` | Unique |
@@ -58,7 +61,7 @@ Each artifact has one row in the `artifacts` table:
 | `created_at` | `2026-10-20T08:31:10Z` | The commit time |
 | `pruned_at` | `null` | Set once, when retention prunes it |
 
-`GET /api/runs/{id}` lists a run's artifacts with name, size, sha256, creation time and whether they were pruned ([api/rest.md](api/rest.md#get-apirunsid)).
+`GET /api/runs/{id}` lists a run's artifacts with name, size, sha256, creation time, whether they were pruned, the publishing stage and its attempt ([api/rest.md](api/rest.md#get-apirunsid)).
 
 ## Publish
 
@@ -74,7 +77,7 @@ Steps:
 1. The agent packs `targetPath`, a folder or a single file, as tar and gzip into a temporary file under `_temp`, and computes the sha256 as it goes. A presigned PUT needs a `Content-Length`, so the archive is spooled first. The file is deleted afterwards, whatever the outcome.
 2. It asks the server for a presigned PUT URL for the dispatch, name and size, and uploads the file to it. The URL signs the size, so the store refuses a body of another length.
 3. It calls `commit` with the sha256 and size. The server runs `HeadObject` to check that the stored size matches, then inserts the row. A size mismatch fails the step and records nothing.
-4. The row is insert-only. A second publish of the same name in the same run, in any letter case, fails with `409 conflict`.
+4. The row is insert-only. A second publish of the same name in the same run and attempt, in any letter case, fails with `409 conflict`. A rerun of the stage is a new attempt and may publish the name again ([Attempts](#attempts)).
 
 ```mermaid
 sequenceDiagram
@@ -119,7 +122,7 @@ Rules:
 - **Retries.** A repeated commit from the same dispatch with the same sha256 and size succeeds and changes nothing, so a lost answer can be retried. A step retry that finds its name already committed by its own dispatch, with the sha256 of the archive it just packed, succeeds without uploading again ("already published by this job"). A second publish of the name with other bytes fails, also in the same job. Network errors and `5xx`, `408` and `429` answers are retried, up to 5 attempts, each with a fresh URL.
 - **Expired uploads.** An upload that is not committed in time is deleted (see [Retention](#retention)). A commit after that fails with "the upload expired before commit".
 - **Names.** An `ArtifactPublish@1` step with an empty `artifact` gets the name `<job>_<dispatchId>_<step>`. The `publish:` shorthand needs `artifact`. Name rules are in [tasks/ArtifactPublish.md](tasks/ArtifactPublish.md).
-- **Several copies of a job.** Each matrix leg, parallel slot and deployment target is a dispatch of its own. When they all publish, put a value that differs per copy in the name, such as `drop-$(System.JobPositionInPhase)` or `logs-$(Environment.ResourceName)`; otherwise the second copy fails with `409 conflict`.
+- **Several copies of a job.** Each matrix leg, parallel slot and deployment target is a dispatch of its own. When they all publish, put a value that differs per copy in the name, such as `drop-$(System.JobPositionInPhase)` or `logs-$(Environment.ResourceName)`; otherwise the second copy fails with `409 conflict`. Copies of one stage attempt share the rule; a rerun does not conflict with them.
 - **Links.** The archive keeps links that stay inside `targetPath`. A link whose target is absolute or leaves `targetPath` fails the step, naming the link.
 - **Caps.** A dispatch may start at most 100 uploads, a run may hold at most 1,000 artifacts, `properties` may hold at most 16 KiB, and one archive may be at most 5 GiB ([TD-15](tech-debt.md#register)). Each refusal names the cap.
 
@@ -186,21 +189,34 @@ URLs are issued only to the agent running the dispatch, under its job token. The
 
 An artifact never changes after commit:
 
-- **Unique per run and name.** A unique index on `(run_id, lower(name))`. A second publish of `drop` or `Drop` in run 1234 fails.
+- **Unique per run, name and attempt.** A unique index on `(run_id, lower(name), attempt)`. A second publish of `drop` or `Drop` in run 1234 fails inside one attempt. A rerun is a new attempt, so it can publish `drop` again, and the earlier row stays.
 - **Insert-only rows.** A database trigger rejects every `UPDATE`, `DELETE` and `TRUNCATE` on `artifacts`. One path is allowed: the `admin_prune` function may set `pruned_at` once, and change nothing else.
 - **One key per dispatch.** A PUT URL writes only its dispatch's own key, and signs the size.
 - **Verified on every download.** The sha256 recorded at commit is checked on every download, including downloads in a redeploy months later.
 - **Bucket protection (recommended).** Turn on bucket versioning and object lock so that nobody can overwrite or delete an object outside the platform either. On a versioned bucket, add a lifecycle rule that expires noncurrent versions and delete markers; otherwise pruned objects keep using space. See [security.md](security.md#hardening-checklist-for-operators).
+
+## Attempts
+
+A rerun ([api/rest.md](api/rest.md#post-apirunsidstagesnamererun), since M14e) gives a stage a new attempt inside the same run. Artifacts follow the attempt of the stage whose job publishes them:
+
+- **One row per attempt.** `artifacts` has an `attempt` column, the attempt of the publishing job's stage, and the unique key is `(run_id, lower(name), attempt)`. The conflict checks at presign and commit look inside the publishing attempt only, so a rerun Build can publish `drop` again. Rows stay insert-only, and the object key still holds the dispatch id, so the two archives never share a key.
+- **The newest attempt wins by name.** The run's artifact list, a download by name, `resolve` and a redeploy take, for each name, the row of the newest attempt. The older row stays in the database, with its object, until retention prunes the run. A name that only an earlier attempt published is still listed and still downloadable.
+- **A carried job publishes nothing.** A `failed` rerun keeps the job instances that passed. They do not run again, so their artifacts stay those of the earlier attempt, and the newest-attempt rule finds them there.
+- **Retention prunes every attempt of a run together.** A run is pruned or kept as a whole ([Retention](#retention)); there is no pruning of one attempt.
+- **A rerun of an old run is refused when its inputs are gone.** When a stage the rerun reads from, one it does not re-attempt, has a dispatch whose logs and variables retention purged (purging deletes the dispatch's run variables with its logs), or an artifact retention pruned, the rerun is `409 inputs_gone` and the stage card shows its Rerun buttons disabled, with the reason as the tooltip. The check is per stage, not per artifact the rerun reads ([TD-118](tech-debt.md#register)).
 
 ## Retention
 
 Once a day, and at the start of each leader term, the leader prunes artifacts:
 
 - It looks at runs that finished more than `CI_ARTIFACT_RETENTION_DAYS` days ago (default 30; `0` never prunes).
-- It keeps the artifacts of:
+- It keeps the artifacts of every run that holds a lease ([Retention leases](#retention-leases)):
   - **redeploy sources**: runs that a redeploy run points at;
   - the newest `CI_ARTIFACT_KEEP_RUNS` (default 10; `0` keeps none by count) `Succeeded` runs of each pipeline that are neither pull request runs nor redeploy runs;
-  - runs that one of those, or a run that has not completed, pinned as a pipeline resource.
+  - runs that one of those, or a run that has not completed, pinned as a pipeline resource;
+  - the newest run of each pipeline whose deployments to an environment all passed, and the run of each environment resource's newest passed lifecycle deployment;
+  - runs a person retained with a pin.
+- It never prunes a run that has not completed. A run that a rerun reopened keeps its artifacts while it runs.
 - It prunes the others. Pruning sets `pruned_at` and schedules the object for deletion. A pruned artifact cannot be downloaded, and its run cannot be redeployed.
 
 Each run is pruned in its own transaction, under the run's row lock, which a redeploy also takes on its source. A redeploy therefore never starts from artifacts that are being pruned.
@@ -213,6 +229,31 @@ The same daily pass deletes objects from the bucket. The `object_deletions` tabl
 The same pass deletes `PipelineCache@1` entries saved more than 7 days ago and schedules their objects.
 
 The pass deletes each object more than 5 minutes past due, then its row. A key that an artifact which is not pruned, or a cache entry, holds is never deleted. A delete that fails stays for the next pass, so a missed day is caught up.
+
+### Retention leases
+
+A lease is a reason a run keeps its artifacts. Since M14e each reason has a name, `GET /api/runs/{id}/leases` lists them, and the run page shows the first in its retention banner ([api/rest.md](api/rest.md#get-apirunsidleases)). There are five kinds:
+
+| Kind | Stored | The run is kept because | Shown as |
+|---|---|---|---|
+| `pin` | yes, one row per user and run | a person retained it with Retain | `Retained by <user>` |
+| `environment` | no | it is the newest run of its pipeline whose started deployment jobs to an environment all passed, or the run of an environment resource's newest passed lifecycle deployment | `Deployed to <environment>` |
+| `redeploy_source` | no | another run is a redeploy of it | `Source of redeploy #N` |
+| `pinned_resource` | no | a run that is kept, a redeploy source, or has not completed pins it as a pipeline resource | `Pinned as a resource by run #N` |
+| `recent` | no | it is one of the newest `CI_ARTIFACT_KEEP_RUNS` successful runs of its pipeline | `One of the N newest successful runs of <pipeline>` |
+
+The list is in that priority order, with `pin` first, then `environment`, `redeploy_source`, `pinned_resource` and `recent`. A run can hold several.
+
+**The screen and the pruner share one rule.** The derived kinds are computed by one query that both the daily prune pass and the leases route run, so the lease list cannot say a run is kept while the pruner would prune it, or the other way round. A test runs both over the same data.
+
+**Pins.**
+
+- `POST /api/runs/{id}/leases` retains a finished run with an optional note of up to 200 characters. Each user has one pin per run, a repeat changes nothing, and a pipeline holds at most 100 pins at once (`409 too_many_pins`; the count and the insert run under a lock of the pipeline).
+- A pin never expires. `DELETE /api/runs/{id}/leases/{leaseId}` releases it. Its creator and a holder of `runs.retain` at All may release it ([rbac.md](rbac.md#retention-pins)). Releasing a pin prunes nothing at once: the run is then kept or pruned by its other leases and its age.
+- A pin keeps the run's artifacts and its logs. The prune pass leaves a pinned run alone, and the log purge by dispatch age skips the dispatches of a pinned run. The derived kinds keep artifacts only: the logs of a run that is kept by a derived lease still go `CI_LOG_RETENTION_DAYS` after its dispatches finished.
+- The prune pass checks for a pin again under the run's row lock, as it does for a redeploy, so a pin made while the pass runs keeps the run.
+
+**The keep rule is per pipeline, not per branch.** The reference keeps recent runs for each branch. Here one number bounds storage for a pipeline, so one-off pull request branches cannot multiply it ([TD-128](tech-debt.md#register)).
 
 Rollback reach is `CI_ARTIFACT_RETENTION_DAYS` on a busy pipeline. `CI_ARTIFACT_KEEP_RUNS` extends it for pipelines that build rarely. Set both long enough for every build you may need to roll back to.
 
@@ -436,8 +477,11 @@ What changed:
 
 - **O3 (settled in M9):** template-repo checkout at the pinned commit on redeploy. "Zero git on redeploy" is not built.
 - **Settled in M9:** URL lifetime (15 minutes); spooling to a temporary file; the auto-name format; `properties` stored with the artifact; a pipeline resource's `version` is the build number; cross-project downloads are refused; a redeploy gets its own build number and counters; `SucceededWithIssues` is not eligible; the request has no body; outputs of removed stages read as `''`; `Build.RedeployOfBuildId` is empty in a normal run; retention through `CI_ARTIFACT_RETENTION_DAYS` (30) and `CI_ARTIFACT_KEEP_RUNS` (10).
+- **Settled in M14e:** artifacts per stage attempt with the newest attempt winning by name; retention leases, the pin, and one rule for the pruner and the leases screen; an environment's newest successful deployment is kept ([Attempts](#attempts), [Retention leases](#retention-leases)).
+- **TD-118:** the check that refuses a rerun whose inputs are gone is per stage, not per artifact. See [tech-debt.md](tech-debt.md#register).
+- **TD-128:** leases are per pipeline, not per branch. See [tech-debt.md](tech-debt.md#register).
 - **TD-15:** no multipart upload, so one artifact is limited to 5 GiB. See [tech-debt.md](tech-debt.md#register).
 - **TD-41:** git mirrors are never garbage collected; redeploy checkouts rely on that. See [tech-debt.md](tech-debt.md#register).
 - **TD-57:** no grant lets one project read another project's artifacts.
 - **TD-58:** runs carry no tags, so `tags` filters match no run.
-- Not built: a person downloading an artifact through the REST API or the UI (the M14 run page shows the list, TD-80); keeping what each environment currently runs in retention; object-store keys for task bundles (post-v1). `PipelineCache@1` archives share the bucket under `cache/` ([tasks/PipelineCache.md](tasks/PipelineCache.md)).
+- Not built: a person downloading an artifact through the REST API or the UI (the M14 run page shows the list, TD-80); object-store keys for task bundles (post-v1). `PipelineCache@1` archives share the bucket under `cache/` ([tasks/PipelineCache.md](tasks/PipelineCache.md)).

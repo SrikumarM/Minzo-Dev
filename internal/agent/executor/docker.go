@@ -655,7 +655,7 @@ func (d *dockerRun) run(argv []string, out string) (bool, error) {
 		}
 		defer f.Close()
 	}
-	d.s.log(strings.Join(argv, " "))
+	d.s.command(argv)
 	p, err := d.s.procs.start(argv, d.dir, d.env, func(line string, cut bool) {
 		d.s.onLine(line, cut)
 		if f == nil {

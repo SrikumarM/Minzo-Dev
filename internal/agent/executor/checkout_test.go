@@ -72,7 +72,7 @@ func runCheckoutVars(t *testing.T, work, token string, repos []repository, vars 
 func wantSucceeded(t *testing.T, f *fakeReports, req protocol.CompleteRequest) {
 	t.Helper()
 	if req.Result != protocol.Succeeded {
-		t.Fatalf("job %s, step issues %q, log %q", req.Result, issueTexts(f.record(1).Issues), f.stepLines(t, 1))
+		t.Fatalf("job %s, step issues %q, log %q", req.Result, issueTexts(f.record(1).Issues), f.stepOutput(t, 1))
 	}
 }
 
@@ -128,7 +128,7 @@ func TestCheckoutSelf(t *testing.T) {
 	if got := gitOut(t, src, "rev-list", "--count", "HEAD"); got != "1" {
 		t.Fatalf("%s commits, want 1", got)
 	}
-	if got := strings.Join(f.stepLines(t, 1), "\n"); strings.Contains(got, checkoutToken) {
+	if got := strings.Join(f.stepOutput(t, 1), "\n"); strings.Contains(got, checkoutToken) {
 		t.Fatalf("the log holds the token: %s", got)
 	}
 	b, err := os.ReadFile(calls)
@@ -293,7 +293,7 @@ func TestCheckoutSeveralRepositories(t *testing.T) {
 	if got := gitOut(t, filepath.Join(s, "tools"), "rev-parse", "HEAD"); got != tools {
 		t.Fatalf("s/tools at %s, want %s", got, tools)
 	}
-	if got := f.stepLines(t, 3); !slices.Equal(got, []string{filepath.Join(s, "tools")}) {
+	if got := f.stepOutput(t, 3); !slices.Equal(got, []string{filepath.Join(s, "tools")}) {
 		t.Fatalf("System.DefaultWorkingDirectory %q", got)
 	}
 }

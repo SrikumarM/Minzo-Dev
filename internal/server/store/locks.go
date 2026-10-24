@@ -28,7 +28,7 @@ func LockAvailable(ctx context.Context, db DB, env, run, stage int64) (bool, err
 	var ok bool
 	err := db.QueryRow(ctx, `SELECT NOT EXISTS (SELECT 1 FROM environment_locks WHERE environment_id = $1)
 		AND NOT EXISTS (SELECT 1 FROM runs r JOIN run_stages s ON s.run_id = r.id
-			WHERE r.status <> 'completed' AND r.cancel_requested_at IS NULL AND s.status = 'waiting'
+			WHERE r.status <> 'completed' AND r.cancel_requested_at IS NULL AND s.superseded_at IS NULL AND s.status = 'waiting'
 				AND s.waiting_reason = 'lock' AND s.waiting_environment_id = $1 AND (s.run_id, s.id) < ($2, $3))`,
 		env, run, stage).Scan(&ok)
 	return ok, err
@@ -49,7 +49,7 @@ func CancelLockWaiters(ctx context.Context, db DB, pipeline, env, run int64) err
 	_, err := db.Exec(ctx, `UPDATE runs SET cancel_requested_at = now(), canceled_by_user_id = NULL WHERE id IN (
 		SELECT r.id FROM runs r JOIN run_stages s ON s.run_id = r.id
 		WHERE r.pipeline_id = $1 AND r.id < $3 AND r.status <> 'completed' AND r.cancel_requested_at IS NULL
-			AND s.status = 'waiting' AND s.waiting_reason = 'lock' AND s.waiting_environment_id = $2
+			AND s.superseded_at IS NULL AND s.status = 'waiting' AND s.waiting_reason = 'lock' AND s.waiting_environment_id = $2
 			AND NOT EXISTS (SELECT 1 FROM environment_locks l WHERE l.run_id = r.id)
 		FOR UPDATE OF r SKIP LOCKED)`, pipeline, env, run)
 	return err

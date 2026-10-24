@@ -113,7 +113,7 @@ Checks are server configuration. Admins set them through the API or the UI check
 
 ### When checks run
 
-The scheduler runs the checks when a stage is ready to start: its dependencies are final, its condition is true, and a manual trigger (if set) has fired. It evaluates the checks of **every environment that the stage's deployment jobs name**, environment by environment in the order the jobs first name them, and each environment's checks in their stored order. It reads the current checks on every evaluation, so a check edit applies to stages that have not started. A started stage is never checked again. A stage that names no environment, or whose environments have no checks, starts at once.
+The scheduler runs the checks when a stage is ready to start: its dependencies are final, its condition is true, and a manual trigger (if set) has fired. It evaluates the checks of **every environment that the stage's deployment jobs name**, environment by environment in the order the jobs first name them, and each environment's checks in their stored order. It reads the current checks on every evaluation, so a check edit applies to stages that have not started. A started stage is never checked again; a rerun of it is a new stage attempt, which is ([Reruns](#reruns)). A stage that names no environment, or whose environments have no checks, starts at once.
 
 ```
 for env in environments named by the stage's deployment jobs:
@@ -160,6 +160,27 @@ Outcome vocabulary used in the tables below:
 - **fail**: the stage fails, so the run fails.
 - **pending**: the stage waits; the scheduler re-evaluates on its 2 s tick.
 - **expired**: the wait timed out.
+
+### Reruns
+
+A rerun ([api/rest.md](api/rest.md#post-apirunsidstagesnamererun), since M14e) gives a stage of a finished run a new attempt. The new attempt is a new stage row, so it starts at the top of [When checks run](#when-checks-run): its checks run a second time, against the current configuration of every environment its deployment jobs name and against the run as it is now. A rerun is not a way around a gate. It is the same gate, asked again.
+
+| Check | What a rerun does |
+|---|---|
+| `branch_control` | Evaluated again against the run's branch. A run that passed once passes again unless the allowed list changed |
+| `required_template` | Evaluated again against the run's pinned template |
+| `approval` | A new approval is asked for, even when the earlier attempt was approved. The stage waits with `waitingReason: approval` and the approvers decide again. The approval of the earlier attempt stays as it was |
+| `exclusive_lock` | The new attempt queues for the lock like a first run. The earlier attempt released the lock when it completed, and the lock is held per stage attempt |
+
+A `ManualApproval@1` step asks again for the same reason: its approval belongs to a job row of the attempt, and a rerun creates new job rows. A job instance that a `failed` rerun carried over from an earlier attempt does not run, so it asks nothing; the stage's own checks still run first.
+
+History is kept per attempt:
+
+- `GET /api/approvals` lists the approvals of every attempt. Each item has `stageAttempt`, the attempt of the stage it was asked for, and the run page shows them under their attempt ([web-ui.md](web-ui.md#6-run)).
+- Deployments keep one record per attempt that deployed, with the `attempt` on it ([api/rest.md](api/rest.md#get-apienvironmentsiddeployments)). A deployment of an attempt that a rerun replaced still counts while it succeeded, so the environment keeps naming what was deployed while the rerun waits for its approval or runs.
+- A stage whose approval expired is `Skipped`, and a `Skipped` stage cannot be rerun. A stage whose approval was rejected is `Failed` and can be: rerunning it asks for approval again, and a new rejection is a new decision with its own audit row.
+
+A rerun needs `runs.rerun`, not an approval permission, and it does not need `runs.redeploy`: that permission starts a new run from old artifacts ([artifacts-and-redeploy.md](artifacts-and-redeploy.md#part-2-redeploy)). A rerun of a stage that deploys to an environment with checks always passes through them.
 
 ### branch_control
 
@@ -441,7 +462,7 @@ X-Requested-With: ci
 
 ## 8. Audit
 
-Every decision writes an `approval.approve` or `approval.reject` row in `audit_log`: actor, target type `approval`, target id, and data (run, project, pipeline, stage, environment or job, decision, comment). Every refused attempt is logged as `access.denied`, so a Developer's `403` attempt and a requester's `409` attempt both leave a trace. Expiry is recorded as `approval.expire` with no actor. See [rbac.md](rbac.md#audit-log) for the event list.
+Every decision writes an `approval.approve` or `approval.reject` row in `audit_log`: actor, target type `approval`, target id, and data (run, project, pipeline, stage, environment or job, decision, comment). Every refused attempt is logged as `access.denied`, so a Developer's `403` attempt and a requester's `409` attempt both leave a trace. Expiry is recorded as `approval.expire` with no actor. A rerun writes `run.rerun`, and the approval it asks for is decided and audited like any other. See [rbac.md](rbac.md#audit-log) for the event list.
 
 Changes to checks and resources are audited too: who changed which check of which environment, with the old and new config.
 
@@ -459,6 +480,7 @@ Checks live on the environment, in server configuration (ADR 0004, see [adr/](ad
 ## 10. Open items
 
 - **Settled in M10:** the server follows `ordinal` as given and never reorders by kind; `POST /api/environments/{id}/checks` replaces the whole list and takes only the numeric id; the `approval` defaults and limits are in [section 3](#approval); `approverUsers` holds usernames; a run cancel cancels a pending approval; a lock wait has no timeout of its own; a pull request run passes `branch_control` only through an entry that matches `refs/pull/<n>/head`.
+- **Settled in M14e:** a rerun of a stage asks every check again, approvals and lock queue included ([Reruns](#reruns)); an earlier attempt's approvals and deployments stay in history with their attempt number.
 - **TBD:** creating an environment at agent registration. M5 refuses an environment that does not exist with `404`.
 - **TBD:** joining several environments from the CLI. M5's `ci-agent configure` takes one `--environment`; the register API takes a list.
 - **TBD:** the requester of a trigger-started run, for the self-approval rule: mapping a git host identity to a user (TD-59).

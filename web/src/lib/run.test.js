@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { after, approvalsLine, autoPick, banner, bytes, canRedeploy, checksLine, dispatchGrid, errorIssues, jobName, jobsLine, locate, named, path, stageColumns, targetLine, track } from './run.js';
+import {
+  after, approvalsLine, approvalsOfAttempt, artifactsLine, attemptSpan, FINAL_RECHECK_MS, finalFresh, attemptLine, attemptsOf, autoPick, banner, bytes, canRedeploy, cardLine, checksLine, currentStages, deploymentRows, deploysTo,
+  dispatchGrid, errorIssues, isLastStage, jobName, jobsLine, locate, myPin, named, passedLine, path, repositoryRows, repositorySummary, rerunButtons, retentionText,
+  shortRef, shownAttempt, sortLeases, stageColumns, targetLine, track, when,
+} from './run.js';
 
 const st = (name, dependsOn = []) => ({ name, dependsOn, jobs: [] });
 
@@ -186,4 +190,147 @@ test('R86: checksLine counts the pending approvals and lock waits of a waiting s
   assert.equal(checksLine(waiting('lock'), []), '1 check in progress');
   assert.equal(checksLine({ status: 'running' }, [ap('pending')]), null);
   assert.equal(checksLine(waiting('manual'), []), null, 'a manual start is not a check');
+});
+
+const row = (name, attempt, extra = {}) => ({ name, attempt, status: 'completed', result: 'Succeeded', jobs: [], ...extra });
+
+test('attempts: a card shows the picked attempt, else the newest; superseded rows leave the current timeline', () => {
+  const stages = [row('Build', 1), row('Test', 2), row('test', 1, { supersededAt: '2026-10-01T00:00:00Z' }), row('Deploy', 1)];
+  const tests = attemptsOf(stages, 'Test');
+  assert.deepEqual(tests.map((a) => a.attempt), [1, 2], 'oldest first, names match without case');
+  assert.equal(shownAttempt(tests, undefined).attempt, 2);
+  assert.equal(shownAttempt(tests, 1).attempt, 1);
+  assert.equal(shownAttempt(tests, 7).attempt, 2, 'an unknown pick falls back to the newest');
+  assert.equal(attemptLine(tests, tests[1]), 'Attempt 2 of 2');
+  assert.equal(attemptLine(tests, tests[0]), 'Attempt 1 of 2');
+  assert.equal(attemptLine(attemptsOf(stages, 'Build'), stages[0]), null);
+  assert.deepEqual(currentStages({ stages }).stages.map((s) => `${s.name}${s.attempt}`), ['Build1', 'Test2', 'Deploy1']);
+});
+
+test('rerunButtons: which controls a stage card gets (design 6.4)', () => {
+  const ok = { status: 'completed', result: 'Succeeded', jobs: [job('completed', 'Succeeded')] };
+  const base = { runDone: true, allowed: true, last: false };
+  assert.deepEqual(rerunButtons({ stage: ok, ...base }), [{ mode: 'stage', label: 'Rerun just this stage', more: [{ mode: 'all', label: 'Rerun all jobs' }] }]);
+  assert.deepEqual(rerunButtons({ stage: ok, ...base, last: true }), [{ mode: 'stage', label: 'Rerun Stage' }]);
+  const bad = { status: 'completed', result: 'Failed', jobs: [job('completed', 'Failed'), job('completed', 'Succeeded')] };
+  assert.deepEqual(rerunButtons({ stage: bad, ...base }).map((b) => b.mode), ['failed', 'all']);
+  assert.deepEqual(rerunButtons({ stage: { ...bad, result: 'Canceled', jobs: [job('completed', 'Canceled')] }, ...base }).map((b) => b.label), ['Rerun failed jobs', 'Rerun all jobs']);
+  assert.deepEqual(rerunButtons({ stage: { ...bad, jobs: [job('completed', 'Succeeded')] }, ...base }).map((b) => b.mode), ['all'], 'a failed stage with no failed job offers only all');
+  assert.deepEqual(rerunButtons({ stage: { ...ok, result: 'SucceededWithIssues' }, ...base }).map((b) => b.mode), ['stage']);
+  for (const stage of [{ ...ok, result: 'Skipped' }, { ...ok, status: 'running' }, { ...ok, supersededAt: '2026-10-01T00:00:00Z' }]) {
+    assert.deepEqual(rerunButtons({ stage, ...base }), []);
+  }
+  assert.deepEqual(rerunButtons({ stage: ok, ...base, runDone: false }), [], 'an unfinished run');
+  assert.deepEqual(rerunButtons({ stage: ok, ...base, allowed: false }), [], 'no runs.rerun');
+});
+
+test('rerunButtons: a stage whose inputs retention removed keeps its buttons, disabled with the reason', () => {
+  const why = 'Retention removed the logs, variables or artifacts of Build, which stage Deploy reads from, so it cannot be rerun.';
+  const base = { runDone: true, allowed: true, last: false };
+  const ok = { status: 'completed', result: 'Succeeded', jobs: [job('completed', 'Succeeded')], rerunBlocked: why };
+  assert.deepEqual(rerunButtons({ stage: ok, ...base }), [{ mode: 'stage', label: 'Rerun just this stage', blocked: why }], 'no menu behind a blocked button');
+  const bad = { status: 'completed', result: 'Failed', jobs: [job('completed', 'Failed')], rerunBlocked: why };
+  assert.ok(rerunButtons({ stage: bad, ...base }).every((b) => b.blocked === why));
+  assert.deepEqual(rerunButtons({ stage: { ...ok, rerunBlocked: '' }, ...base }).map((b) => b.blocked), [undefined]);
+  assert.deepEqual(rerunButtons({ stage: ok, ...base, allowed: false }), [], 'still none without runs.rerun');
+});
+
+test('isLastStage: no other stage depends on it; deploysTo names the plan environments', () => {
+  const plan = [{ name: 'Build' }, { name: 'Test', dependsOn: ['build'] }, { name: 'Deploy', dependsOn: ['Test'] }];
+  assert.deepEqual(plan.map((s) => isLastStage(plan, s.name)), [false, false, true]);
+  assert.deepEqual(deploysTo({ jobs: [{ name: 'a' }, { environment: { name: 'prod' } }, { environment: { name: 'prod' } }] }), ['prod']);
+  assert.deepEqual(deploysTo(undefined), []);
+});
+
+test('cardLine, passedLine, artifactsLine: the stage card counts', () => {
+  const j = (status, result) => ({ status, result, startedAt: status === 'pending' ? null : '2026-10-01T00:00:00Z' });
+  assert.equal(cardLine({ status: 'completed', result: 'Succeeded', jobs: [j('completed', 'Succeeded')] }, 1), '1 job completed');
+  assert.equal(cardLine({ status: 'completed', result: 'Succeeded', jobs: [j('completed'), j('completed')] }, 2), '2 jobs completed');
+  assert.equal(cardLine({ status: 'running', jobs: [j('completed'), j('running')] }, 2), '1 of 2 jobs completed');
+  assert.equal(cardLine({ status: 'completed', result: 'Failed', jobs: [j('completed', 'Failed')] }, 1), 'Failed');
+  assert.equal(cardLine({ status: 'waiting', waitingReason: 'approval', jobs: [] }, 1), 'Waiting for approval');
+  assert.equal(cardLine({ status: 'pending', jobs: [] }, 3), '0 of 3 jobs completed');
+  const past = { status: 'completed', result: 'Succeeded', checks: 2, jobs: [j('completed')] };
+  assert.equal(passedLine(past), '2 checks passed');
+  assert.equal(passedLine({ ...past, checks: 1 }), '1 check passed');
+  assert.equal(passedLine({ ...past, checks: 0 }), null);
+  assert.equal(passedLine({ ...past, status: 'waiting', jobs: [] }), null, 'a stage still at its gate passed nothing');
+  assert.equal(passedLine({ ...past, jobs: [j('pending')] }), null, 'a stage no job of which started');
+  assert.equal(artifactsLine(1), '1 artifact');
+  assert.equal(artifactsLine(3), '3 artifacts');
+  assert.equal(artifactsLine(0), null);
+});
+
+test("leases: priority order, the banner sentence and the caller's own pin", () => {
+  const l = (kind, label, over = {}) => ({ kind, label, id: kind === 'pin' ? 4 : null, createdBy: null, createdByUserId: null, ...over });
+  const items = [l('recent', 'One of the 3 newest successful runs of P'), l('pin', 'Retained by Rita', { createdBy: 'Rita', createdByUserId: 7 }), l('environment', 'Deployed to production')];
+  assert.deepEqual(sortLeases(items).map((x) => x.kind), ['pin', 'environment', 'recent']);
+  assert.equal(retentionText({ retained: true, items }), 'Retained by Rita, and 2 other leases');
+  assert.equal(retentionText({ retained: true, items: [items[0]] }), 'One of the 3 newest successful runs of P');
+  assert.equal(retentionText({ retained: true, items: [items[1], items[2]] }), 'Retained by Rita, and 1 other lease');
+  assert.equal(retentionText({ retained: false, items: [] }), null);
+  assert.equal(myPin({ items }, 7).id, 4);
+  assert.equal(myPin({ items }, 8), undefined);
+  assert.equal(myPin({ items: [{ ...items[1], createdBy: 'Rita' }] }, undefined), undefined, 'the same display name is not the same user');
+});
+
+test('repositoryRows: self first, pipeline resources with their run', () => {
+  const run = {
+    repositories: [
+      { alias: 'self', path: 'team/web', connection: 'web-git', ref: 'refs/heads/main', sha: 'a'.repeat(40) },
+      { alias: 'tpl', path: 'team/tpl', connection: 'web-git', ref: 'refs/tags/v1', sha: 'b'.repeat(40) },
+    ],
+    resources: { self: { sha: 'a'.repeat(40) }, up: { pipeline: 'build-lib', run: 41 }, off: { pipeline: 'x' } },
+  };
+  const rows = repositoryRows(run);
+  assert.deepEqual(rows.map((r) => [r.alias, r.path, r.ref, r.related]), [['self', 'team/web', 'main', null], ['tpl', 'team/tpl', 'v1', null], ['up', 'Pipeline build-lib', '', 41], ['off', 'Pipeline x', '', null]]);
+  assert.equal(shortRef('refs/heads/feature/x'), 'feature/x');
+  assert.deepEqual(repositorySummary(rows), { count: 4, names: ['team/web', 'team/tpl'], more: 2 });
+  assert.deepEqual(repositorySummary([]), { count: 0, names: [], more: 0 });
+});
+
+test('deploymentRows: deployment jobs with their plan environment, and the current marker', () => {
+  const run = { id: 9, pipelineId: 3, plan: { stages: [{ name: 'Deploy_prod', jobs: [{ name: 'Web', environment: { name: 'production' } }] }, { name: 'Build', jobs: [{ name: 'Compile' }] }] } };
+  const web = { id: 2, name: 'Web', kind: 'deployment', status: 'completed', result: 'Succeeded', startedAt: 's', finishedAt: 'f', dispatches: [{ agent: 'web-01', resource: 'web-01' }, { agent: 'web-02', resource: 'web-02' }] };
+  const tl = { stages: [{ name: 'Build', jobs: [{ id: 1, name: 'Compile', kind: 'job', dispatches: [] }] }, { name: 'Deploy_prod', jobs: [web] }] };
+  const deployed = { environments: [{ id: 5, name: 'production' }], items: [{ pipelineId: 3, cells: { production: { live: { runId: 9 } } } }] };
+  const [r] = deploymentRows(run, tl, deployed);
+  assert.deepEqual([r.environment, r.environmentId, r.stage, r.job, r.targets, r.current], ['production', 5, 'Deploy_prod', 'Web', ['web-01', 'web-02'], true]);
+  assert.equal(deploymentRows(run, tl, { ...deployed, items: [{ pipelineId: 3, cells: { production: { live: { runId: 12 } } } }] })[0].current, false);
+  assert.equal(deploymentRows(run, tl, null)[0].current, false);
+  assert.equal(deploymentRows(run, { stages: [tl.stages[0]] }, deployed).length, 0);
+});
+
+test('when reads a date and time in the given zone', () => {
+  assert.equal(when('2026-10-24T10:46:00Z', 'UTC'), '24 Oct 2026, 10:46');
+  assert.equal(when(null), '');
+});
+
+test('attemptSpan times the current attempt: a rerun clears finishedAt and moves the start to attemptStartedAt', () => {
+  const first = { startedAt: '2026-10-24T10:00:00Z', finishedAt: '2026-10-24T10:05:00Z', attemptStartedAt: null };
+  assert.deepEqual(attemptSpan(first), { start: '2026-10-24T10:00:00Z', end: '2026-10-24T10:05:00Z' });
+  const rerun = { startedAt: '2026-10-24T10:00:00Z', finishedAt: null, attemptStartedAt: '2026-10-24T11:00:00Z', firstFinishedAt: '2026-10-24T10:05:00Z' };
+  assert.deepEqual(attemptSpan(rerun), { start: '2026-10-24T11:00:00Z', end: null }, 'open: counts from the rerun, not from the first start');
+  assert.deepEqual(attemptSpan({ ...rerun, finishedAt: '2026-10-24T11:02:00Z' }), { start: '2026-10-24T11:00:00Z', end: '2026-10-24T11:02:00Z' });
+  assert.deepEqual(attemptSpan({ startedAt: null, finishedAt: null }), { start: null, end: null });
+});
+
+test('finalFresh: a completed run is read again after 30 s, a stale or running one at once', () => {
+  const at = 1_000_000;
+  const done = { run: { status: 'completed' }, at };
+  assert.equal(finalFresh(done, at + 1000), true);
+  assert.equal(finalFresh(done, at + FINAL_RECHECK_MS - 1), true);
+  assert.equal(finalFresh(done, at + FINAL_RECHECK_MS), false, 'a rerun, pin or approval by someone else is picked up');
+  assert.equal(finalFresh({ ...done, stale: true }, at + 1000), false);
+  assert.equal(finalFresh({ run: { status: 'running' }, at }, at + 1000), false);
+  assert.equal(finalFresh(null, at), false);
+});
+
+test('approvalsOfAttempt keeps the approvals of the attempt a stage card shows', () => {
+  const a = (id, stageAttempt) => ({ id, stage: 'Deploy', stageAttempt });
+  const all = [a(1, 1), a(2, 2), a(3, 2), { id: 4, stage: 'Deploy' }];
+  assert.deepEqual(approvalsOfAttempt(all, 2).map((x) => x.id), [2, 3]);
+  assert.deepEqual(approvalsOfAttempt(all, 1).map((x) => x.id), [1, 4], 'no stageAttempt means attempt 1');
+  assert.deepEqual(approvalsOfAttempt(all, undefined).map((x) => x.id), [1, 4]);
+  assert.equal(checksLine({ status: 'waiting' }, approvalsOfAttempt([{ ...a(5, 1), status: 'pending' }, { ...a(6, 2), status: 'pending' }], 2)), '1 check in progress');
 });

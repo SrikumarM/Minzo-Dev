@@ -44,7 +44,7 @@ func (s *Server) streamLogs(c *call, id int64) error {
 		var err1, err2 error
 		after.S, err1 = strconv.Atoi(st)
 		after.L, err2 = strconv.Atoi(ln)
-		if err1 != nil || err2 != nil || after.S < 1 || after.L < 1 {
+		if err1 != nil || err2 != nil || after.S < 0 || after.L < 1 {
 			return badRequest("Last-Event-ID and after must be <stepSeq>:<lineNo>")
 		}
 	}

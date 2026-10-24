@@ -49,18 +49,19 @@ test.describe('as admin', () => {
     }
   });
 
-  test('the sidebar lists Projects first and has no Tasks', async ({ page }) => {
+  test('the sidebar has no Projects category and no Tasks, and the project switcher names the project', async ({ page }) => {
     await page.goto('/p/web');
     const nav = page.getByRole('navigation', { name: 'Main' });
-    await expect(nav.getByRole('heading', { level: 2 })).toHaveText(['Projects', 'Delivery', 'Agents', 'Project settings', 'Administration']);
+    await expect(nav.getByRole('heading', { level: 2 })).toHaveText(['Delivery', 'Agents', 'Project settings', 'Administration']);
     await expect(nav.getByRole('link', { name: 'Tasks' })).toHaveCount(0);
     await expect(nav.getByRole('combobox')).toHaveCount(0);
-    const projects = nav.getByRole('list', { name: 'Projects' });
-    // admin.spec.js may have added a project of its own, so look at the seeded two and the last link
+    await expect(nav.getByRole('list', { name: 'Projects' })).toHaveCount(0);
+    // the switcher in the context bar lists the projects; admin.spec.js may have added one of its own
+    await page.getByRole('button', { name: 'Project: web' }).click();
+    const projects = page.getByRole('list', { name: 'Projects' });
     await expect(projects.getByRole('link').filter({ hasText: /^(platform|web)$/ })).toHaveText(['platform', 'web']);
-    await expect(projects.getByRole('link').last()).toHaveText('All projects');
     await expect(projects.getByRole('link', { name: 'web' })).toHaveAttribute('aria-current', 'true');
-    await expect(projects.getByRole('link', { name: 'All projects' })).toHaveAttribute('href', '/admin/projects');
+    await expect(page.getByRole('link', { name: 'All projects' })).toHaveAttribute('href', '/admin/projects');
   });
 
   test('at 360px the sidebar waits behind Menu, and Tab from Menu shows the focus ring in it', async ({ page }) => {

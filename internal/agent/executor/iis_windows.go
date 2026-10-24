@@ -92,7 +92,7 @@ func runIISCmd(s *stepRun, c iisCmd) error {
 			return nil
 		}
 	}
-	s.log(strings.Join(c.argv, " "))
+	s.command(c.argv)
 	r, err := s.exec(append([]string{iisExe(c.argv[0])}, c.argv[1:]...), "", s.env)
 	switch {
 	case err != nil:

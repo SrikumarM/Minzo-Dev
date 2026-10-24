@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sidebar, can, parse, toggleGroup, toggleRail, stored, MAX_PROJECTS } from './nav.js';
+import { sidebar, can, parse, toggleGroup, toggleRail, stored, switchList, MAX_PROJECTS, SWITCH_LIMIT } from './nav.js';
 
 // The view rows of GET /api/permissions (plan R16), plus two action rows, as the server sends them.
 const CATALOGUE = [
@@ -64,7 +64,6 @@ test('a Viewer sees the Agents group with Pools and agents only, and every other
   const views = all(VIEWS.filter((id) => id !== 'regtokens.view' && id !== 'robots.view'));
   const nav = sidebar(CATALOGUE, { global: views, projects: {} }, 'web');
   assert.deepEqual(labels(nav), [
-    'Projects: All projects',
     '-: Dashboard',
     'Delivery: Pipelines',
     'Delivery: Environments',
@@ -84,53 +83,39 @@ test('a Viewer sees the Agents group with Pools and agents only, and every other
   assert.equal(labels(nav).some((l) => l.includes('Tasks')), false, 'the Tasks screen is gone');
 });
 
-test('group ids and order: Projects, the Dashboard, Delivery, Agents, Project settings, Administration', () => {
-  const nav = sidebar(CATALOGUE, { global: all(VIEWS), projects: {} }, 'web', ['web']);
+test('group ids and order: the Dashboard, Delivery, Agents, Project settings, Administration; no Projects group', () => {
+  const nav = sidebar(CATALOGUE, { global: all(VIEWS), projects: {} }, 'web');
   assert.deepEqual(
     nav.groups.map((g) => [g.id, g.label]),
-    [['projects', 'Projects'], ['top', null], ['delivery', 'Delivery'], ['agents', 'Agents'], ['settings', 'Project settings'], ['admin', 'Administration']],
+    [['top', null], ['delivery', 'Delivery'], ['agents', 'Agents'], ['settings', 'Project settings'], ['admin', 'Administration']],
   );
+  assert.equal(labels(nav).some((l) => l.includes('All projects')), false);
+  assert.deepEqual(nav.groups.find((g) => g.id === 'delivery').items[0].routes, ['pipelines', 'pipelines-new', 'pipeline']);
 });
 
 const names = (n) => Array.from({ length: n }, (_, i) => `p${String(i + 1).padStart(2, '0')}`);
-const projectsOf = (nav) => nav.groups.find((g) => g.id === 'projects');
 
-test('AE10: the Projects category lists 3 projects and All projects, marking the current one', () => {
-  const nav = sidebar(CATALOGUE, { global: all(VIEWS), projects: {} }, 'p02', names(3));
-  const g = projectsOf(nav);
-  assert.deepEqual(g.items.map((i) => i.label), ['p01', 'p02', 'p03', 'All projects']);
-  assert.deepEqual(g.items.filter((i) => i.current).map((i) => i.label), ['p02']);
-  assert.deepEqual(g.items.map((i) => i.href), ['/p/p01', '/p/p02', '/p/p03', '/admin/projects']);
-  assert.equal(g.scroll, false);
-});
-
-test('AE10: with 9 projects it lists the current one, the first 7 others and All projects (9)', () => {
-  const g = projectsOf(sidebar(CATALOGUE, { global: all(VIEWS), projects: {} }, 'p09', names(9)));
+test('switchList lists every project in name order without regard to case', () => {
   assert.equal(MAX_PROJECTS, 8);
-  assert.deepEqual(g.items.map((i) => i.label), [...names(7), 'p09', 'All projects (9)']);
-  const first = projectsOf(sidebar(CATALOGUE, { global: all(VIEWS), projects: {} }, 'p01', names(9)));
-  assert.deepEqual(first.items.map((i) => i.label), [...names(8), 'All projects (9)']);
-  const unlisted = projectsOf(sidebar(CATALOGUE, { global: all(VIEWS), projects: {} }, 'elsewhere', names(9)));
-  assert.equal(unlisted.items.filter((i) => i.project).length, 8, 'a current project the caller cannot list takes no place');
+  assert.deepEqual(switchList(['web', 'Zed', 'alpha', 'Mixed-Case'], 'web'), { items: ['alpha', 'Mixed-Case', 'web', 'Zed'], more: 0 });
 });
 
-test('names are listed in name order without regard to case', () => {
-  const g = projectsOf(sidebar(CATALOGUE, { global: all(VIEWS), projects: {} }, 'web', ['web', 'Zed', 'alpha', 'Mixed-Case']));
-  assert.deepEqual(g.items.slice(0, 4).map((i) => i.label), ['alpha', 'Mixed-Case', 'web', 'Zed']);
+test('switchList shows 20 of 25, keeps the current one among them and counts the rest', () => {
+  assert.equal(SWITCH_LIMIT, 20);
+  const first = switchList(names(25), 'p02');
+  assert.deepEqual(first.items, names(20));
+  assert.equal(first.more, 5);
+  const last = switchList(names(25), 'p25');
+  assert.equal(last.items.length, 20);
+  assert.equal(last.items.at(-1), 'p25');
+  assert.equal(last.items.includes('p20'), false);
+  assert.equal(last.more, 5);
 });
 
-test('a caller who cannot view projects sees every project in a scrolling list and no All projects link', () => {
-  const views = all(VIEWS.filter((id) => id !== 'projects.view'));
-  const g = projectsOf(sidebar(CATALOGUE, { global: views, projects: {} }, 'p01', names(12)));
-  assert.equal(g.items.length, 12);
-  assert.equal(g.scroll, true);
-  assert.equal(g.items.some((i) => i.label.startsWith('All projects')), false);
-});
-
-test('a caller with no project sees All projects alone, and none at all without projects.view', () => {
-  const nav = sidebar(CATALOGUE, { global: all(VIEWS), projects: {} }, undefined, []);
-  assert.deepEqual(projectsOf(nav).items.map((i) => i.label), ['All projects']);
-  assert.equal(projectsOf(sidebar(CATALOGUE, { global: { 'guide.view': 'all' }, projects: {} }, undefined, [])), undefined);
+test('switchList filters by any-case text and has no more when the matches fit', () => {
+  assert.deepEqual(switchList(['web', 'Web-API', 'platform'], 'web', ' WEB '), { items: ['web', 'Web-API'], more: 0 });
+  assert.deepEqual(switchList(names(25), 'p01', 'p2'), { items: ['p20', 'p21', 'p22', 'p23', 'p24', 'p25'], more: 0 });
+  assert.deepEqual(switchList(names(3), 'p01', 'zzz'), { items: [], more: 0 });
 });
 
 test('Pools and agents opens /agents, or /pools for a caller who cannot view agents', () => {
@@ -152,7 +137,7 @@ test('stored finds a project in any case', () => {
 test('parse keeps only what it understands: bad JSON, unknown ids and wrong types give the defaults', () => {
   const none = { rail: false, closed: [] };
   for (const raw of [null, undefined, 'not json', '{', 7, [], { closed: 'delivery' }]) assert.deepEqual(parse(raw), none, String(raw));
-  assert.deepEqual(parse({ v: 1, rail: true, closed: ['delivery', 'nope', 'delivery', 'top'] }), { rail: true, closed: ['delivery'] });
+  assert.deepEqual(parse({ v: 1, rail: true, closed: ['delivery', 'nope', 'delivery', 'top', 'projects'] }), { rail: true, closed: ['delivery'] });
   assert.deepEqual(parse('{"rail":true,"closed":["admin"]}'), { rail: true, closed: ['admin'] });
   assert.deepEqual(parse({ rail: 'yes' }), none);
 });
@@ -164,6 +149,7 @@ test('toggleGroup and toggleRail round-trip, and an unknown id changes nothing',
   assert.deepEqual(toggleGroup(s1, 'delivery'), s0);
   assert.equal(toggleGroup(s0, 'nope'), s0);
   assert.equal(toggleGroup(s0, 'top'), s0, 'the unlabelled top group has no toggle');
+  assert.equal(toggleGroup(s0, 'projects'), s0, 'the Projects category is gone');
   assert.equal(toggleRail(s0).rail, true);
   assert.deepEqual(toggleRail(toggleRail(s0)), s0);
 });

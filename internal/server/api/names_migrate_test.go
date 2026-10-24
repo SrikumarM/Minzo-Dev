@@ -56,8 +56,8 @@ func TestNamesMigration(t *testing.T) {
 	var before int64
 	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&before)
 
-	migrateTo(t, pool, "9999")
-	migrateTo(t, pool, "9999") // applied once: the second pass changes nothing
+	migrateTo(t, pool, "0013")
+	migrateTo(t, pool, "0013") // applied once: the second pass changes nothing
 	if got := constraints(); len(got) != 0 {
 		t.Errorf("constraints after 0012: %v", got)
 	}

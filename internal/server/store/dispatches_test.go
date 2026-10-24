@@ -727,3 +727,70 @@ func TestCompleteNUL(t *testing.T) {
 		t.Fatalf("completed %+v", d)
 	}
 }
+
+// TestClaimHeader covers ADR 0026 and TD-123: the claim keeps a header of the pool and agent on the
+// dispatch, with the image only when the job has a container, and it outlives the agent.
+func TestClaimHeader(t *testing.T) {
+	pool := storetest.New(t)
+	p := mustPool(t, pool, "linux")
+	tok := mustRegToken(t, pool, store.RegToken{Name: "t", AllowedPools: []string{"linux"}})
+	r, secret := mustRegister(t, pool, tok, "agent-01", "linux")
+	beat(t, pool, secret, nil)
+	plain, err := store.CreateDispatch(ctx, pool, store.NewDispatch{PoolID: p.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	boxed, err := store.CreateDispatch(ctx, pool, store.NewDispatch{PoolID: p.ID, Message: map[string]any{"container": map[string]any{"image": "alpine:3"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d, _ := store.DispatchByID(ctx, pool, plain); d.Header != nil {
+		t.Fatalf("a queued dispatch has a header: %s", d.Header)
+	}
+	if claim(t, pool, r.AgentID, secret, plain) != plain || claim(t, pool, r.AgentID, secret, boxed) != 0 {
+		t.Fatal("the agent runs one dispatch at a time")
+	}
+	header := func(id int64) map[string]any {
+		t.Helper()
+		d, err := store.DispatchByID(ctx, pool, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var h map[string]any
+		if err := json.Unmarshal(d.Header, &h); err != nil {
+			t.Fatalf("header %q: %v", d.Header, err)
+		}
+		return h
+	}
+	var caps int
+	if err := pool.QueryRow(ctx, "SELECT (SELECT count(*) FROM jsonb_object_keys(system_capabilities || user_capabilities)) FROM agents WHERE id = $1",
+		r.AgentID).Scan(&caps); err != nil {
+		t.Fatal(err)
+	}
+	h := header(plain)
+	if h["pool"] != "linux" || h["agent"] != "agent-01" || h["agentId"] != float64(r.AgentID) || h["os"] != "Linux" || h["arch"] != "X64" ||
+		h["agentVersion"] != "dev" || h["capabilities"] != float64(caps) || caps < 1 {
+		t.Fatalf("header %v", h)
+	}
+	if _, ok := h["image"]; ok {
+		t.Fatalf("a job without a container has an image: %v", h)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE dispatches SET status = 'finished', result = 'Succeeded', finished_at = now() WHERE id = $1", plain); err != nil {
+		t.Fatal(err)
+	}
+	if claim(t, pool, r.AgentID, secret, boxed) != boxed {
+		t.Fatal("the next dispatch was not claimed")
+	}
+	if h := header(boxed); h["image"] != "alpine:3" {
+		t.Fatalf("header of a container job %v", h)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE dispatches SET status = 'finished', result = 'Succeeded', finished_at = now() WHERE id = $1", boxed); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE dispatches SET agent_id = NULL WHERE id = $1", plain); err != nil {
+		t.Fatal(err)
+	}
+	if h := header(plain); h["agent"] != "agent-01" {
+		t.Fatalf("the header lost its agent: %v", h)
+	}
+}

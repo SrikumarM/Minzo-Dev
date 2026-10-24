@@ -55,6 +55,7 @@ type Approval struct {
 	SourceBranch string
 	Redeploy     bool
 	Stage        string
+	StageAttempt int // the attempt of the stage row the approval was asked for
 	Environment  string
 	Job          string
 	Config       json.RawMessage // the snapshot taken at creation
@@ -68,7 +69,7 @@ type Approval struct {
 }
 
 const approvalCols = `a.id, a.kind, a.status, a.run_id, pj.name, p.name, r.build_number, r.source_branch,
-	r.redeploy_of_run_id IS NOT NULL, s.name, coalesce(e.name, ''), coalesce(j.name, ''), a.config,
+	r.redeploy_of_run_id IS NOT NULL, s.name, s.attempt, coalesce(e.name, ''), coalesce(j.name, ''), a.config,
 	coalesce(u.username, ''), r.requested_by_user_id, r.cancel_requested_at IS NOT NULL,
 	(SELECT count(*) FROM approval_decisions d WHERE d.approval_id = a.id AND d.decision = 'approve'),
 	a.created_at, a.expires_at, a.expires_at <= now()
@@ -80,7 +81,7 @@ const approvalCols = `a.id, a.kind, a.status, a.run_id, pj.name, p.name, r.build
 func scanApproval(row pgx.Row) (Approval, error) {
 	var a Approval
 	err := row.Scan(&a.ID, &a.Kind, &a.Status, &a.RunID, &a.Project, &a.Pipeline, &a.BuildNumber, &a.SourceBranch,
-		&a.Redeploy, &a.Stage, &a.Environment, &a.Job, &a.Config, &a.RequestedBy, &a.RequesterID, &a.Canceling, &a.Approvals, &a.CreatedAt,
+		&a.Redeploy, &a.Stage, &a.StageAttempt, &a.Environment, &a.Job, &a.Config, &a.RequestedBy, &a.RequesterID, &a.Canceling, &a.Approvals, &a.CreatedAt,
 		&a.ExpiresAt, &a.Due)
 	return a, err
 }

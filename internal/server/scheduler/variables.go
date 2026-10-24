@@ -26,6 +26,7 @@ import (
 // evaluated fails in with an issue; ok is false then.
 func (rc *runCtx) variables(ctx context.Context, in *instance, extra map[string]string) (vars map[string]string, ok bool, err error) {
 	pre := maps.Clone(rc.vars.pre)
+	// shortcut: System.JobAttempt and System.StageAttempt stay "1" after a rerun, set them from the stage row's attempt when a pipeline needs to tell attempts apart (TD-139)
 	maps.Copy(pre, map[string]string{"System.JobId": strconv.FormatInt(in.ID, 10), "System.JobAttempt": "1",
 		"System.JobName": in.Name, "System.StageName": in.stage.Name, "System.StageAttempt": "1"})
 	if in.Instance != "" { // a matrix leg or a parallel slot

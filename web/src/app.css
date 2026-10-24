@@ -305,3 +305,72 @@
     }
   }
 }
+
+/* The sidebar's scroller (M14e). In the rail it has no scrollbar: the fade at an end that has more
+   to scroll to says it scrolls. In the wide sidebar the bar is thin. */
+@layer components {
+  .nav-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: var(--rule) transparent;
+  }
+  .nav-scroll[data-rail] {
+    scrollbar-width: none;
+  }
+  .nav-scroll[data-rail]::-webkit-scrollbar {
+    display: none;
+  }
+  .fade-y {
+    mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-top, 0px), #000 calc(100% - var(--fade-bottom, 0px)), transparent);
+  }
+  .fade-y[data-top] {
+    --fade-top: 14px;
+  }
+  .fade-y[data-bottom] {
+    --fade-bottom: 14px;
+  }
+
+  /* A tooltip for an icon-only control (ui/Tip.jsx). It is fixed, so no scroller clips it, and sits
+     above the drawer and the toasts. --tip-x and --tip-y are written when the pointer or focus arrives. */
+  [data-tip]:not([aria-expanded='true']):is(:hover, :focus-visible)::after {
+    content: attr(data-tip);
+    position: fixed;
+    left: var(--tip-x, 64px);
+    top: var(--tip-y, 0);
+    translate: 0 -50%;
+    z-index: 70;
+    padding: 4px 9px;
+    border-radius: var(--radius-chip);
+    background: var(--ink);
+    color: var(--on-ink);
+    font: 600 12px/16px var(--font-sans);
+    white-space: nowrap;
+    pointer-events: none;
+  }
+}
+
+/* ---- The log pane (M14e, jobs view): tokens and classes for screens/run/JobPane.jsx and StepLog.jsx.
+   The pane is dark in both themes, so these hold one value for both. ---- */
+:root {
+  --log-cmd: #8fc2ff; /* a ##[command] line; 7:1 on both log grounds */
+  --log-hit: #f2cf5b; /* a search hit */
+  --log-hit-now: #ff9d4d; /* the line of the hit the reader is on */
+}
+
+@theme inline {
+  --color-log-cmd: var(--log-cmd);
+  --color-log-hit: var(--log-hit);
+  --color-log-hit-now: var(--log-hit-now);
+}
+
+@layer components {
+  /* status lamps on the pane take the dark theme's signal colours, whichever theme the page is in */
+  .log-lamps {
+    --ok: #4cc38a;
+    --bad: #ff7a8a;
+    --live: #7fa2ff;
+    --wait: #b49cff;
+    --warn: #e3b04b;
+    --idle: #9aa6b4;
+    --on-ink: #0d1424;
+  }
+}

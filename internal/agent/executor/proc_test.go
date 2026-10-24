@@ -223,7 +223,7 @@ func TestJobEndKillsBackgroundProcess(t *testing.T) {
 	if req.Result != protocol.Succeeded {
 		t.Fatalf("job %s, issues %+v", req.Result, req.Issues)
 	}
-	lines := f.stepLines(t, 1)
+	lines := f.stepOutput(t, 1)
 	if len(lines) != 1 {
 		t.Fatalf("step 1 lines %q", lines)
 	}

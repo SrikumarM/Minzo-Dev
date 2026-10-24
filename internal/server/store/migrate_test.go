@@ -441,3 +441,107 @@ func mustList(t *testing.T) []string {
 	}
 	return names
 }
+
+// TestMigrateAttempts covers migration 0013 (ADR 0026) on a 0012 database with data: old rows get
+// attempt 1 and are current, one current row per stage is enforced while a superseded row and a
+// new attempt may share the name, artifacts take a second attempt of one name, the new tables
+// exist, and runs.rerun and runs.retain follow runs.queue at its scope.
+func TestMigrateAttempts(t *testing.T) {
+	pool, _ := migratedBefore(t, "0013")
+	if _, err := pool.Exec(ctx, "INSERT INTO roles (id, name) VALUES ('custom', 'Custom')"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "INSERT INTO role_grants VALUES ('custom', 'runs.queue', 'own'), ('custom', 'runs.view', 'all')"); err != nil {
+		t.Fatal(err)
+	}
+	pl := oldPipeline(t, pool)
+	run := oldRun(t, pool, pl, "20261024.1", "20261024.1", nil, nil)
+	stage := insertID(t, pool, "INSERT INTO run_stages (run_id, name, position) VALUES ($1, 'Build', 0) RETURNING id", run)
+	job := insertID(t, pool, "INSERT INTO run_jobs (run_id, stage_id, name, position, total, kind) VALUES ($1, $2, 'b', 0, 1, 'job') RETURNING id", run, stage)
+	var version int64
+	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&version)
+
+	if _, err := store.Migrate(ctx, pool, migrations.FS); err != nil {
+		t.Fatal(err)
+	}
+	var stageAttempt, jobAttempt, runAttempt int
+	var stageOld, jobOld *time.Time
+	var carried *int64
+	if err := pool.QueryRow(ctx, `SELECT s.attempt, s.superseded_at, j.attempt, j.superseded_at, j.carried_from_job_id, r.attempt
+		FROM run_stages s, run_jobs j, runs r WHERE s.id = $1 AND j.id = $2 AND r.id = $3`, stage, job, run).
+		Scan(&stageAttempt, &stageOld, &jobAttempt, &jobOld, &carried, &runAttempt); err != nil {
+		t.Fatal(err)
+	}
+	if stageAttempt != 1 || jobAttempt != 1 || runAttempt != 1 || stageOld != nil || jobOld != nil || carried != nil {
+		t.Errorf("old rows: attempts %d %d %d, superseded %v %v, carried %v", stageAttempt, jobAttempt, runAttempt, stageOld, jobOld, carried)
+	}
+
+	// A second current row of one stage is refused; a superseded one and its next attempt may coexist.
+	if _, err := pool.Exec(ctx, "INSERT INTO run_stages (run_id, name, position, attempt) VALUES ($1, 'Build', 0, 2)", run); err == nil {
+		t.Error("a second current row of stage Build was accepted")
+	}
+	if _, err := pool.Exec(ctx, "UPDATE run_stages SET superseded_at = now() WHERE id = $1", stage); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "INSERT INTO run_stages (run_id, name, position, attempt) VALUES ($1, 'Build', 0, 2)", run); err != nil {
+		t.Errorf("attempt 2 beside a superseded attempt 1: %v", err)
+	}
+	if _, err := pool.Exec(ctx, "INSERT INTO run_stages (run_id, name, position, attempt, superseded_at) VALUES ($1, 'Build', 0, 2, now())", run); err == nil {
+		t.Error("attempt 2 of one stage twice was accepted")
+	}
+
+	// Artifacts: a name may repeat in another attempt, not inside one.
+	linux := insertID(t, pool, "INSERT INTO pools (name) VALUES ('linux') RETURNING id")
+	disp := insertID(t, pool, "INSERT INTO dispatches (pool_id, run_id) VALUES ($1, $2) RETURNING id", linux, run)
+	sha := strings.Repeat("a", 64)
+	artifact := func(key string, attempt int) error {
+		_, err := pool.Exec(ctx, `INSERT INTO artifacts (run_id, dispatch_id, name, object_key, sha256, size, attempt)
+			VALUES ($1, $2, 'Drop', $3, $4, 1, $5)`, run, disp, key, sha, attempt)
+		return err
+	}
+	if err := artifact("k1", 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := artifact("k2", 2); err != nil {
+		t.Errorf("the same artifact name in attempt 2: %v", err)
+	}
+	if err := artifact("k3", 2); err == nil {
+		t.Error("the same artifact name twice in one attempt was accepted")
+	}
+
+	var kind string
+	if _, err := pool.Exec(ctx, "INSERT INTO timeline (dispatch_id, seq, name, status) VALUES ($1, 0, 'Initialize job', 'running')", disp); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, "SELECT kind FROM timeline WHERE dispatch_id = $1", disp).Scan(&kind); err != nil || kind != "task" {
+		t.Errorf("timeline kind %q, %v; want the default task", kind, err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE timeline SET kind = 'bogus'"); err == nil {
+		t.Error("an unknown timeline kind was accepted")
+	}
+
+	user := insertID(t, pool, "INSERT INTO users (username, password_hash) VALUES ('alice', '') RETURNING id")
+	if _, err := pool.Exec(ctx, "INSERT INTO run_leases (run_id, kind, created_by_user_id) VALUES ($1, 'pin', $2)", run, user); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "INSERT INTO run_leases (run_id, kind, created_by_user_id) VALUES ($1, 'pin', $2)", run, user); err == nil {
+		t.Error("a second pin of one user on one run was accepted")
+	}
+	if _, err := pool.Exec(ctx, "INSERT INTO run_leases (run_id, kind, created_by_user_id) VALUES ($1, 'recent', $2)", run, user); err == nil {
+		t.Error("a stored lease of a derived kind was accepted")
+	}
+	if _, err := pool.Exec(ctx, "INSERT INTO pipeline_favourites (user_id, pipeline_id) VALUES ($1, $2)", user, pl); err != nil {
+		t.Fatal(err)
+	}
+
+	var grants string
+	if err := pool.QueryRow(ctx, `SELECT string_agg(permission || ' ' || scope, ', ' ORDER BY permission) FROM role_grants
+		WHERE role_id = 'custom' AND permission IN ('runs.rerun', 'runs.retain')`).Scan(&grants); err != nil || grants != "runs.rerun own, runs.retain own" {
+		t.Errorf("custom role holds %q, %v", grants, err)
+	}
+	var after int64
+	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&after)
+	if after != version+1 {
+		t.Errorf("rbac_state version %d, was %d", after, version)
+	}
+}

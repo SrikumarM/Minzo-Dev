@@ -13,8 +13,23 @@ import (
 // jobMessage is the job message of docs/api/agent-protocol.md as the executor reads it.
 type jobMessage struct {
 	protocol.JobMessage
+	// Run holds the optional fields of the run object: Attempt (>1 after a rerun) is absent from an
+	// older server.
+	Run struct {
+		Attempt int `json:"attempt"`
+	} `json:"run"`
 	Job struct {
-		Name      string `json:"name"`
+		Name string `json:"name"`
+		// Pool, Strategy, Environment and Demands are optional and only read for the Initialize job
+		// log: an older server leaves them out and nothing is printed for them.
+		Pool        string   `json:"pool"`
+		DisplayName string   `json:"displayName"`
+		Kind        string   `json:"kind"`
+		Strategy    string   `json:"strategy"`
+		Demands     []string `json:"demands"`
+		Environment *struct {
+			Name string `json:"name"`
+		} `json:"environment"`
 		Workspace *struct {
 			Clean string `json:"clean"`
 		} `json:"workspace"`

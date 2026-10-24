@@ -6,15 +6,14 @@
 
 // Menus in R10 order, each with a stable id that keys its stored open state (KTD5). A screen is the
 // catalogue's screen name, which is also its label; rest is a path under /p/{project}, path a global
-// route; routes are the route names that mark it current. The Projects group is built from the
-// caller's projects, not from this table.
+// route; routes are the route names that mark it current.
 const GROUPS = [
   { id: 'top', label: null, items: [{ screen: 'Dashboard', icon: 'dashboard', rest: '', routes: ['dashboard'] }] },
   {
     id: 'delivery',
     label: 'Delivery',
     items: [
-      { screen: 'Pipelines', icon: 'pipelines', rest: '/pipelines', routes: ['pipelines', 'pipeline'] },
+      { screen: 'Pipelines', icon: 'pipelines', rest: '/pipelines', routes: ['pipelines', 'pipelines-new', 'pipeline'] },
       { screen: 'Environments', icon: 'environments', rest: '/environments', routes: ['environments', 'environment'] },
     ],
   },
@@ -49,10 +48,10 @@ const GROUPS = [
 const GUIDE = { screen: 'Guide', icon: 'guide', path: '/guide', routes: ['guide', 'guidePage'] };
 const ACCOUNT = { label: 'My account', icon: 'account', href: '/account', routes: ['account'] };
 
-// The Projects group's own screen: the manage list, reached by the "All projects" link.
-const ALL_PROJECTS = { screen: 'Projects', icon: 'projects', path: '/admin/projects', routes: ['projects'] };
-// A caller with more projects than this sees the current one and the first others (R16).
+// A caller with more projects than this gets a filter in the project switcher (R16).
 export const MAX_PROJECTS = 8;
+// The switcher lists at most this many projects at once; the rest are found by typing.
+export const SWITCH_LIMIT = 20;
 
 // grants is the caller's scope map that judges a permission: a project-judged one on the role in
 // project, else the global role (the docs/rbac.md override rule); global-only and any-assignment
@@ -77,43 +76,38 @@ const shows = (catalogue, effective, { screen, rest }, project) =>
 
 const byName = (a, b) => a.toLowerCase().localeCompare(b.toLowerCase()) || (a < b ? -1 : a > b ? 1 : 0);
 
-// sidebar is {groups: [{id, label, items, scroll}], bottom: [items]}, each item {label, icon, href,
-// routes} and, for a listed project, {project, current}. A screen shows when the caller holds one of
-// its .view permissions where it applies, a project screen only with a project to link to; a group
-// with no item is left out (R11). project is the current project, projects the ones the caller may
-// list: the Projects group comes first (R16).
-export function sidebar(catalogue, effective, project, projects = []) {
+// sidebar is {groups: [{id, label, items}], bottom: [items]}, each item {label, icon, href, routes}.
+// A screen shows when the caller holds one of its .view permissions where it applies, a project
+// screen only with a project to link to; a group with no item is left out (R11). project is the
+// current project. The projects themselves are chosen in the context bar (switchList), not here.
+export function sidebar(catalogue, effective, project) {
   const ok = (i) => shows(catalogue, effective, i, project);
   const item = (i) => {
     const swapped = i.without && !can(catalogue, effective, i.without[0], project);
     return { label: i.screen, icon: i.icon, href: swapped ? i.without[1] : (i.path ?? '/p/' + encodeURIComponent(project) + i.rest), routes: i.routes };
   };
   const groups = GROUPS.map(({ id, label, items }) => ({ id, label, items: items.filter(ok).map(item) })).filter((g) => g.items.length);
-  return { groups: [...projectsGroup(catalogue, effective, project, projects), ...groups], bottom: [...(ok(GUIDE) ? [item(GUIDE)] : []), ACCOUNT] };
+  return { groups, bottom: [...(ok(GUIDE) ? [item(GUIDE)] : []), ACCOUNT] };
 }
 
-// projectsGroup is the Projects category as a list of one group, or none. A caller who may view
-// projects sees at most MAX_PROJECTS of them (the current one and the first others in name order)
-// and then "All projects", with the total once the list is cut; one who may not sees every project
-// in a scrolling list.
-function projectsGroup(catalogue, effective, project, projects) {
-  const manage = shows(catalogue, effective, ALL_PROJECTS, project);
-  const sorted = [...projects].sort(byName);
-  const keep = new Set(sorted.includes(project) ? [project] : []);
-  if (manage) for (const p of sorted) if (keep.size < MAX_PROJECTS) keep.add(p);
-  const listed = manage ? sorted.filter((p) => keep.has(p)) : sorted;
-  const items = listed.map((p) => ({ label: p, icon: 'projects', href: '/p/' + encodeURIComponent(p), routes: [], project: p, current: p === project }));
-  if (manage) {
-    const label = sorted.length > MAX_PROJECTS ? `All projects (${sorted.length})` : 'All projects';
-    items.push({ label, icon: ALL_PROJECTS.icon, href: ALL_PROJECTS.path, routes: ALL_PROJECTS.routes });
+// switchList is what the project switcher shows: {items, more}. Projects are in name order without
+// regard to case and the ones containing query (any case) only; at most SWITCH_LIMIT show, the
+// current project always among them, and more counts the ones left out.
+export function switchList(projects, current, query = '') {
+  const q = query.trim().toLowerCase();
+  const found = [...projects].sort(byName).filter((p) => p.toLowerCase().includes(q));
+  const keep = new Set(found.slice(0, SWITCH_LIMIT));
+  if (found.includes(current) && !keep.has(current)) {
+    keep.delete(found[SWITCH_LIMIT - 1]);
+    keep.add(current);
   }
-  return items.length ? [{ id: 'projects', label: 'Projects', items, scroll: !manage }] : [];
+  return { items: found.filter((p) => keep.has(p)), more: found.length - keep.size };
 }
 
 // Stored sidebar state (KTD5): which categories are closed and whether the sidebar is a rail. It
 // lives in browser storage as {v, rail, closed}; parse reads whatever was stored and keeps only
 // what it understands, so a bad value is the default of everything open and no rail.
-const TOGGLES = ['projects', 'delivery', 'agents', 'settings', 'admin'];
+const TOGGLES = ['delivery', 'agents', 'settings', 'admin'];
 export const NAV_KEY = 'ci.nav';
 
 export function parse(raw) {

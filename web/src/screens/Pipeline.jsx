@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Pipeline (plan R63-R70): the back arrow, the name and folder, Run pipeline and Move, then the
-// Runs, Stages, Branches and Analytics tabs. Everything polls every 15 s (R74).
+// Pipeline (plan R63-R70, M14e design 4): the back arrow, the name and folder, Run pipeline and a menu
+// (Copy link, Star, Move to folder), then the Runs, Stages, Branches and Analytics tabs in cards.
+// Everything polls every 15 s (R74).
 // Props: see the route table in app.jsx.
 import { useState } from 'react';
 import { api } from '../lib/api.js';
@@ -9,9 +10,9 @@ import { passRate, runTitle } from '../lib/pipelines.js';
 import { named, shortBranch } from '../lib/run.js';
 import { projectPath } from '../lib/router.js';
 import { span } from '../lib/time.js';
-import { useAction, usePoll } from '../hooks.js';
-import { Dialog } from '../ui/Dialog.jsx';
+import { usePoll } from '../hooks.js';
 import { Glyph } from '../ui/Glyph.jsx';
+import { OverflowMenu } from '../ui/OverflowMenu.jsx';
 import { H1 } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { RunRef } from '../ui/RunRef.jsx';
@@ -20,7 +21,7 @@ import { Table } from '../ui/Table.jsx';
 import { Tabs } from '../ui/Tabs.jsx';
 import { Duration, Time } from '../ui/Time.jsx';
 import { useToast } from '../ui/Toast.jsx';
-import { FolderPicker, RunHistory, pipelinesOf } from './Pipelines.jsx';
+import { CARD, Move, RunHistory, copyLink, pipelinesOf, useStars } from './Pipelines.jsx';
 import { QueueDialog } from './QueueDialog.jsx';
 
 const TABS = [
@@ -37,6 +38,8 @@ export default function Pipeline({ project, id, session }) {
   const [tab, setTab] = useState('runs');
   const [queueing, setQueueing] = useState(false);
   const [moving, setMoving] = useState(false);
+  const toast = useToast();
+  const stars = useStars(project, list.data);
   const p = list.data?.find((x) => x.id === id);
   const base = `/api/projects/${encodeURIComponent(project)}/pipelines/${id}`;
   const actions = p && (
@@ -46,11 +49,14 @@ export default function Pipeline({ project, id, session }) {
           Run pipeline
         </button>
       )}
-      {session.can('pipelines.move', project) && (
-        <button type="button" onClick={() => setMoving(true)}>
-          Move
-        </button>
-      )}
+      <OverflowMenu
+        label={`More actions for pipeline ${p.name}`}
+        items={[
+          { label: 'Copy link', onSelect: () => copyLink(projectPath(project, `/pipelines/${id}`), toast) },
+          { label: stars.isFav(p) ? 'Unstar' : 'Star', onSelect: () => stars.toggle(p) },
+          session.can('pipelines.move', project) && { label: 'Move to folder', onSelect: () => setMoving(true) },
+        ].filter(Boolean)}
+      />
     </>
   );
   return (
@@ -91,7 +97,7 @@ export default function Pipeline({ project, id, session }) {
               </p>
             )}
             <Tabs label="Pipeline history" tabs={TABS} value={tab} onChange={setTab} />
-            {tab === 'runs' && <RunHistory project={project} pipelineId={id} emptyText={`No run of ${p.name} yet. Run the pipeline to start one.`} />}
+            {tab === 'runs' && <RunHistory project={project} pipelineId={id} session={session} toggle fields={['state', 'requestedFor', 'branch']} emptyText={`No run of ${p.name} yet. Run the pipeline to start one.`} />}
             {tab === 'stages' && <Stages base={base} />}
             {tab === 'branches' && <Branches base={base} />}
             {tab === 'analytics' && <Analytics base={base} />}
@@ -108,7 +114,7 @@ export default function Pipeline({ project, id, session }) {
 function Stages({ base }) {
   const poll = usePoll(() => api(`${base}/stages`), 15000, [base]);
   return (
-    <Panel poll={poll} empty={(d) => d.items.length === 0} emptyText="No run of this pipeline has a stage yet.">
+    <Panel className={CARD} poll={poll} empty={(d) => d.items.length === 0} emptyText="No run of this pipeline has a stage yet.">
       {(d) => (
         <Table label="Stages" head={['Stage', 'Latest result', 'Run', 'Started', { label: 'Elapsed', num: true }]}>
           {d.items.map((s) => (
@@ -150,7 +156,7 @@ function Stages({ base }) {
 function Branches({ base }) {
   const poll = usePoll(() => api(`${base}/branches`), 15000, [base]);
   return (
-    <Panel poll={poll} empty={(d) => d.items.length === 0} emptyText="No branch of this pipeline has run yet.">
+    <Panel className={CARD} poll={poll} empty={(d) => d.items.length === 0} emptyText="No branch of this pipeline has run yet.">
       {(d) => (
         <Table label="Branches" head={['Branch', 'Latest run', 'Requested by', { label: 'Started', num: true }, { label: 'Duration', num: true }]}>
           {d.items.map((r) => (
@@ -181,7 +187,7 @@ const runs = (n) => `${n} ${n === 1 ? 'run' : 'runs'}`;
 function Analytics({ base }) {
   const poll = usePoll(() => api(`${base}/analytics`), 15000, [base]);
   return (
-    <Panel poll={poll}>
+    <Panel className={CARD} poll={poll}>
       {(a) => (
         <dl className="grid max-w-[720px] gap-x-11 border-t-2 border-ink sm:grid-cols-2">
           <div className="border-b border-rule px-1.5 py-4">
@@ -197,24 +203,5 @@ function Analytics({ base }) {
         </dl>
       )}
     </Panel>
-  );
-}
-
-// Move changes the pipeline's folder, the one pipeline field that can change (R64).
-function Move({ project, pipeline, pipelines, onClose, onMoved }) {
-  const [folder, setFolder] = useState(pipeline.folder);
-  const act = useAction();
-  const toast = useToast();
-  const submit = async () => {
-    const res = await act.run(() => api(`/api/projects/${encodeURIComponent(project)}/pipelines/${pipeline.id}`, { method: 'PATCH', body: { folder } }));
-    if (!res) return;
-    toast(folder ? `Moved ${pipeline.name} to ${folder}` : `Moved ${pipeline.name} out of its folder`);
-    onMoved();
-    onClose();
-  };
-  return (
-    <Dialog title={`Move ${pipeline.name}`} onClose={onClose} onSubmit={submit} submitLabel="Move pipeline" busy={act.busy} error={act.error}>
-      <FolderPicker project={project} value={pipeline.folder} onChange={setFolder} pipelines={pipelines} />
-    </Dialog>
   );
 }

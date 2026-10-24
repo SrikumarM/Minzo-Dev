@@ -86,11 +86,27 @@ func TestDispatchLogsOwn(t *testing.T) {
 	devTan := e.user("dev.tan", store.Assignment{Role: "own", Project: "platform"})
 	tok := e.token(devTan)
 	path := fmt.Sprintf("/api/dispatches/%d/logs", id)
-	for _, q := range []string{"", "?stream=1"} {
+	for _, q := range []string{"", "?stream=1", "?step=1&q=x", "?format=raw"} {
 		e.do(req{method: "GET", path: path + q, bearer: tok}).want(http.StatusNotFound)
 	}
 	if _, err := e.pool.Exec(ctx, "UPDATE runs SET requested_by_user_id = $2 WHERE id = $1", r.ID, devTan.ID); err != nil {
 		t.Fatal(err)
 	}
 	e.do(req{method: "GET", path: path, bearer: tok}).want(http.StatusOK)
+	e.do(req{method: "GET", path: path + "?format=raw", bearer: tok}).want(http.StatusOK)
+}
+
+// TestLogSearchRejectsUnstorableText: a q with NUL or invalid UTF-8 is a 400, not a 500; a good one is 200.
+func TestLogSearchRejectsUnstorableText(t *testing.T) {
+	e, _, _ := queueEnv(t)
+	r := runOf(e, nil, false)
+	id, err := store.CreateDispatch(ctx, e.pool, store.NewDispatch{PoolID: e.poolID("linux"), RunID: &r.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := fmt.Sprintf("/api/dispatches/%d/logs?step=1&q=", id)
+	for _, q := range []string{"%00", "a%00b", "%ff", "%c3%28", "ok%e2%82"} {
+		e.call("GET", path+q, nil).want(http.StatusBadRequest)
+	}
+	e.call("GET", path+"caf%C3%A9", nil).want(http.StatusOK)
 }

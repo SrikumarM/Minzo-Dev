@@ -3,9 +3,11 @@
 package api
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -32,6 +34,8 @@ type runJSON struct {
 	IsRedeploy      bool    `json:"isRedeploy"`
 	RedeployOfRunID *int64  `json:"redeployOfRunId"`
 	RequestedBy     string  `json:"requestedBy"`
+	RequestedFor    string  `json:"requestedFor"` // the host user of a CI run, else the user who queued it
+	Attempt         int     `json:"attempt"`      // 1, then one more per rerun that reopened the run (ADR 0026)
 	CreatedAt       string  `json:"createdAt"`
 	// WaitingReason is fork, manual or approval while all the run waits for is a person (KTD4, R39).
 	WaitingReason   string `json:"waitingReason,omitempty"`
@@ -56,6 +60,7 @@ type stageMarkJSON struct {
 // runRowJSON is a run as GET /api/runs lists it, with its stages in Plan order.
 type runRowJSON struct {
 	runItemJSON
+	Pinned bool            `json:"pinned"` // the run holds a pin (retention lease)
 	Stages []stageMarkJSON `json:"stages"`
 }
 
@@ -63,13 +68,28 @@ type runRowJSON struct {
 // returned (KTD13).
 type runDetailJSON struct {
 	runItemJSON
-	Resources   json.RawMessage `json:"resources"`
-	Parameters  json.RawMessage `json:"parameters"`
-	PullRequest json.RawMessage `json:"pullRequest"`
-	Plan        json.RawMessage `json:"plan"`
-	Diagnostics json.RawMessage `json:"diagnostics"`
-	GitStatus   []gitStatusJSON `json:"gitStatus"`
-	Artifacts   []artifactJSON  `json:"artifacts"`
+	// FirstFinishedAt is when the run first completed (finishedAt until a rerun) and AttemptStartedAt when its current attempt
+	// began (a rerun reopens the run and clears finishedAt); the second is null on the first attempt.
+	FirstFinishedAt  *string         `json:"firstFinishedAt"`
+	AttemptStartedAt *string         `json:"attemptStartedAt"`
+	Resources        json.RawMessage `json:"resources"`
+	Parameters       json.RawMessage `json:"parameters"`
+	PullRequest      json.RawMessage `json:"pullRequest"`
+	Plan             json.RawMessage `json:"plan"`
+	Diagnostics      json.RawMessage `json:"diagnostics"`
+	GitStatus        []gitStatusJSON `json:"gitStatus"`
+	Artifacts        []artifactJSON  `json:"artifacts"`
+	// Repositories are the repositories the run pinned, self first, as the run page's table shows them.
+	Repositories []repositoryJSON `json:"repositories"`
+}
+
+// repositoryJSON is a repository a run pinned to a commit.
+type repositoryJSON struct {
+	Alias      string `json:"alias"`
+	Path       string `json:"path"`
+	Connection string `json:"connection"` // the name of the connection it is reached by
+	Ref        string `json:"ref"`
+	SHA        string `json:"sha"`
 }
 
 // artifactJSON is an artifact of a run (R38).
@@ -80,6 +100,7 @@ type artifactJSON struct {
 	CreatedAt string `json:"createdAt"`
 	Pruned    bool   `json:"pruned"`
 	Stage     string `json:"stage"` // the stage of the job that published it; "": none (plan R71)
+	Attempt   int    `json:"attempt"`
 }
 
 // gitStatusJSON is one status the run reports to the git host (docs/git-hosts.md section 5.4).
@@ -98,7 +119,7 @@ type gitStatusJSON struct {
 func toRun(r store.Run) runJSON {
 	return runJSON{ID: r.ID, Project: r.Project, PipelineID: r.PipelineID, Number: r.Number, BuildNumber: r.BuildNumber, Name: r.Name,
 		Status: r.Status, Result: r.Result, Reason: r.Reason, SourceBranch: r.SourceBranch, SourceSHA: r.SourceSHA,
-		RequestedBy: r.RequestedFor, CreatedAt: ts(r.CreatedAt), WaitingReason: r.WaitingReason,
+		RequestedBy: r.RequestedFor, RequestedFor: r.RequestedFor, Attempt: r.Attempt, CreatedAt: ts(r.CreatedAt), WaitingReason: r.WaitingReason,
 		CancelRequested: r.CancelRequestedAt != nil, IsRedeploy: r.RedeployOfRunID != nil, RedeployOfRunID: r.RedeployOfRunID,
 		SourceMessage: r.SourceMessage}
 }
@@ -212,10 +233,15 @@ func (s *Server) queueRun(c *call) error {
 	return nil
 }
 
+// runStates are the values of ?state= on the runs list.
+var runStates = []string{"queued", "running", "waiting", "succeeded", "failed", "canceled"}
+
 // listRuns lists the runs of ?project= that the caller sees, newest first, narrowed to ?pipelineId=
-// (R35, KTD10), each with its stage strip (plan R67).
-// shortcut: no filter by branch, result, reason or requester, add them when the Runs tab needs
-// more than project and pipeline (TD-76).
+// (R35, KTD10) and by ?q= (a substring of the pipeline name, run name or build number; a whole
+// number is a run number too), ?state= (queued, running, waiting, succeeded with or without issues,
+// failed or canceled), ?repository= (a path, in any case), ?requestedFor= (a substring of the
+// requester's names), ?branch= (the short name) and ?pinned=true, each with its stage strip (plan
+// R67) and whether it is pinned (ADR 0026).
 func (s *Server) listRuns(c *call) error {
 	q := c.r.URL.Query()
 	project := q.Get("project")
@@ -225,11 +251,20 @@ func (s *Server) listRuns(c *call) error {
 	if err := c.project(&project); err != nil {
 		return err
 	}
-	var pipeline int64
+	f := store.RunFilter{Q: q.Get("q"), State: q.Get("state"), Repository: q.Get("repository"),
+		RequestedFor: q.Get("requestedFor"), Branch: q.Get("branch"), Pinned: q.Get("pinned") == "true"}
 	if v := q.Get("pipelineId"); v != "" {
 		var err error
-		if pipeline, err = strconv.ParseInt(v, 10, 64); err != nil || pipeline < 1 {
+		if f.Pipeline, err = strconv.ParseInt(v, 10, 64); err != nil || f.Pipeline < 1 {
 			return badRequest("pipelineId must be a whole number from 1")
+		}
+	}
+	if f.State != "" && !slices.Contains(runStates, f.State) {
+		return badRequest("state must be one of %s", strings.Join(runStates, ", "))
+	}
+	for _, v := range []string{f.Q, f.Repository, f.RequestedFor, f.Branch} {
+		if len(v) > 200 {
+			return badRequest("a filter must be at most 200 bytes")
 		}
 	}
 	if !c.p.Can(rbac.RunsView, project) {
@@ -239,7 +274,7 @@ func (s *Server) listRuns(c *call) error {
 	if err != nil {
 		return err
 	}
-	rs, err := store.ListRuns(c.ctx(), s.pool, project, c.p.Visibility(rbac.RunsView), pipeline, before, limit)
+	rs, err := store.ListRunsFiltered(c.ctx(), s.pool, project, c.p.Visibility(rbac.RunsView), f, before, limit)
 	if err != nil {
 		return err
 	}
@@ -251,9 +286,13 @@ func (s *Server) listRuns(c *call) error {
 	if err != nil {
 		return err
 	}
+	pinned, err := store.PinnedRuns(c.ctx(), s.pool, ids)
+	if err != nil {
+		return err
+	}
 	items := make([]runRowJSON, len(rs))
 	for i, r := range rs {
-		items[i] = runRowJSON{runItemJSON: toRunItem(r), Stages: []stageMarkJSON{}}
+		items[i] = runRowJSON{runItemJSON: toRunItem(r), Pinned: pinned[r.ID], Stages: []stageMarkJSON{}}
 		for _, st := range stages[r.ID] {
 			items[i].Stages = append(items[i].Stages, stageMarkJSON{Name: st.Name, Status: st.Status, Result: st.Result})
 		}
@@ -301,11 +340,58 @@ func (s *Server) run(c *call) error {
 	as := make([]artifactJSON, len(arts))
 	for i, a := range arts {
 		as[i] = artifactJSON{Name: a.Name, Size: a.Size, SHA256: a.SHA256, CreatedAt: ts(a.CreatedAt), Pruned: a.PrunedAt != nil,
-			Stage: a.Stage}
+			Stage: a.Stage, Attempt: a.Attempt}
 	}
-	writeJSON(c.w, http.StatusOK, runDetailJSON{runItemJSON: toRunItem(r), Resources: r.Resources, Parameters: r.Parameters,
-		PullRequest: r.PullRequest, Plan: r.Plan, Diagnostics: r.Diagnostics, GitStatus: gs, Artifacts: as})
+	repos, err := s.runRepositories(c, r)
+	if err != nil {
+		return err
+	}
+	began, err := store.AttemptStartedAt(c.ctx(), s.pool, r.ID)
+	if err != nil {
+		return err
+	}
+	writeJSON(c.w, http.StatusOK, runDetailJSON{runItemJSON: toRunItem(r), FirstFinishedAt: optTS(cmp.Or(r.FirstFinishedAt, r.FinishedAt)), AttemptStartedAt: optTS(began), Resources: r.Resources, Parameters: r.Parameters,
+		PullRequest: r.PullRequest, Plan: r.Plan, Diagnostics: r.Diagnostics, GitStatus: gs, Artifacts: as, Repositories: repos})
 	return nil
+}
+
+// runRepositories lists the repositories run r pinned, self first and then the Plan's repository
+// resources in order, with the path and connection name the SPA shows, so it keeps no knowledge of
+// hosts.
+func (s *Server) runRepositories(c *call, r store.Run) ([]repositoryJSON, error) {
+	var pins map[string]struct {
+		Repository int64  `json:"repository"`
+		SHA        string `json:"sha"`
+		Ref        string `json:"ref"`
+	}
+	_ = json.Unmarshal(r.Resources, &pins) // pipeline resources have no repository
+	aliases := []string{"self"}
+	var pl struct {
+		Resources struct{ Repositories []struct{ Alias string } }
+	}
+	if r.Plan != nil && json.Unmarshal(r.Plan, &pl) == nil {
+		for _, rp := range pl.Resources.Repositories {
+			aliases = append(aliases, rp.Alias)
+		}
+	}
+	var ids []int64
+	for _, a := range aliases {
+		if p, ok := pins[a]; ok && p.Repository != 0 {
+			ids = append(ids, p.Repository)
+		}
+	}
+	refs, err := store.RepositoryRefs(c.ctx(), s.pool, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := []repositoryJSON{}
+	for _, a := range aliases {
+		if p, ok := pins[a]; ok && p.Repository != 0 {
+			out = append(out, repositoryJSON{Alias: a, Path: refs[p.Repository].Path, Connection: refs[p.Repository].Connection,
+				Ref: p.Ref, SHA: p.SHA})
+		}
+	}
+	return out, nil
 }
 
 // redeployRun queues a redeploy of a Succeeded run (R18, KTD9): its stored Plan, rewritten to its

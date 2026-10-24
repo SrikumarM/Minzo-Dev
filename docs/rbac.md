@@ -1,6 +1,6 @@
 # Access control (RBAC)
 
-> Status: implemented in milestone M4, with the pool, agent, registration token and environment routes added in M5, the connection, pipeline, manual queue and run routes in M6, the run cancel, authorize, stage start and timeline routes in M7, the dispatch logs route in M8, the run redeploy route in M9, the approvals and environment checks routes with the approval rules in M10, and the runs list, task list, parameters and current deployments routes in M14. Milestone M14b replaced the four fixed roles with roles that admins define as grants over a fixed permission catalogue, each scoped All or Own ([ADR 0022](adr/0022-roles-own-scope-robots-audit-chain-and-guide.md)).
+> Status: implemented in milestone M4, with the pool, agent, registration token and environment routes added in M5, the connection, pipeline, manual queue and run routes in M6, the run cancel, authorize, stage start and timeline routes in M7, the dispatch logs route in M8, the run redeploy route in M9, the approvals and environment checks routes with the approval rules in M10, and the runs list, task list, parameters and current deployments routes in M14. Milestone M14b replaced the four fixed roles with roles that admins define as grants over a fixed permission catalogue, each scoped All or Own ([ADR 0022](adr/0022-roles-own-scope-robots-audit-chain-and-guide.md)). Milestone M14e added the permissions `runs.rerun` and `runs.retain` and the routes of reruns, retention leases, favourites and the New pipeline wizard ([ADR 0026](adr/0026-stage-attempts-retention-leases-structured-job-logs-and-new-pipeline-wizard.md)).
 
 This document describes the permission catalogue, roles and their grants, the All and Own scopes, project-scoped roles, the guards on role and user changes, how M14 roles were migrated, authentication (passwords, sessions, API tokens) and the audit log.
 
@@ -15,6 +15,8 @@ Related: [security.md](security.md), [api/rest.md](api/rest.md), [environments-a
 - [Guards](#guards)
 - [Enforcement](#enforcement)
 - [Migration from M14](#migration-from-m14)
+- [Retention pins](#retention-pins)
+- [Migration 0013 (M14e)](#migration-0013-m14e)
 - [Authentication](#authentication)
 - [Audit log](#audit-log)
 - [Open items](#open-items)
@@ -59,6 +61,8 @@ The catalogue is fixed by the product (`internal/server/rbac/catalogue.go`), in 
 | `runs.redeploy` | Runs | Redeploy runs | Project | yes | All |  |  |  | All |  |
 | `runs.authorize` | Runs | Authorize runs from forks | Project | yes | All | All |  |  | All | All |
 | `runs.stage.start` | Runs | Start manual stages | Project | yes | All | All |  | Own | All | All |
+| `runs.rerun` | Runs | Rerun stages and jobs of finished runs | Project | yes | All | All |  | Own | All | All |
+| `runs.retain` | Runs | Retain runs and release leases | Project | yes | All | All |  | Own | All | All |
 | `approvals.view` | Approvals | View approvals | Project | yes | All | All | All | Own | All | All |
 | `approvals.decide` | Approvals | Approve or reject releases | Project |  | All |  |  |  | All |  |
 | `environments.view` | Environments | View environments | Project | yes | All | All | All |  | All | All |
@@ -132,6 +136,7 @@ A grant on an ownable permission is scoped All (every item in its reach) or Own 
 | Users | the user's own account |
 | Audit log | rows whose actor is the user |
 | `runs.queue` with Own | queueing a pipeline the user owns |
+| `runs.rerun`, `runs.retain` with Own | rerunning a stage of, retaining, or releasing a pin on a run that is the user's own by the Runs row; a pin has one more rule ([Retention pins](#retention-pins)) |
 
 Items created before M14b got an owner where the audit log recorded the creating actor; an item with no recorded creator has no owner and is visible under Own to no one.
 
@@ -235,6 +240,14 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `POST /api/runs/{id}/redeploy` | `runs.redeploy` |
 | `POST /api/runs/{id}/authorize` | `runs.authorize` |
 | `POST /api/runs/{id}/stages/{name}/start` | `runs.stage.start` |
+| `POST /api/runs/{id}/stages/{name}/rerun` | `runs.rerun`; at Own only a run that is the caller's own by the Runs row above, else `403 own_scope`. A stage that deploys follows its environment's checks again, not an extra permission |
+| `GET /api/runs/{id}/leases` | `runs.view` |
+| `POST /api/runs/{id}/leases`, `DELETE /api/runs/{id}/leases/{leaseId}` | `runs.retain`; at Own only a run that is the caller's own; a pin is released by its creator or by an All holder ([Retention pins](#retention-pins)) |
+| `GET /api/runs/{id}/change`, `GET /api/runs/facets` | `runs.view` |
+| `PUT` and `DELETE /api/projects/{p}/pipelines/{id}/favourite` | `pipelines.view`; a personal preference, no Own rule, no audit row |
+| `GET /api/connection-kinds`, `GET /api/starters`, `GET /api/starters/{id}` | a signed-in caller |
+| `GET /api/connections/{id}/repositories` | `pipelines.create`, and the connection must be visible under `connections.view` (at Own, one the caller created) |
+| `POST /api/projects/{p}/pipeline-checks` | `pipelines.create` |
 | `GET /api/approvals`, `POST /api/approvals/{id}/approve`, `…/reject` | `approvals.view`, then the approval rules above in the handler |
 
 ## Migration from M14
@@ -260,6 +273,21 @@ Migration `0011_access.sql` keeps `admin`, `release_manager`, `developer` and `v
 | `runs.redeploy` | `runs.redeploy` |
 
 Admin needs no rows: it holds every catalogue permission.
+
+## Retention pins
+
+Retaining a run (`POST /api/runs/{id}/leases`) creates a pin for the caller, and each user has one pin per run. The rules:
+
+- **Retain** needs `runs.retain` in the run's project. At Own the run must be the caller's own, else `403 own_scope`. A pin on a run that is not finished is refused (`409 conflict`).
+- **Release** (`DELETE /api/runs/{id}/leases/{leaseId}`) needs `runs.retain` too. The pin's creator may release it. A holder of `runs.retain` at All may release any pin of the run, including one made by another user. A holder at Own releases only their own pin, on a run that is theirs. Anyone else gets `403 own_scope`.
+- **Read** (`GET /api/runs/{id}/leases`) needs `runs.view`. Each pin item says whether the caller may release it (`releasable`), judged by the release rule above. The derived leases (recent, environment, redeploy source, pinned resource) are facts about the run, not permissions: nobody releases them.
+- A star on a pipeline is not a pin and not a lease. It is a personal preference, judged by `pipelines.view`, with no Own rule and no audit row.
+
+Both actions are audited: `run.retain` (the run, the pin's id and note) and `run.release` (the run, the pin's id and kind). A repeated retain by the same user writes no row.
+
+## Migration 0013 (M14e)
+
+Migration `0013_attempts_leases_favourites_logs.sql` adds the permissions `runs.rerun` and `runs.retain` to the catalogue and grants them to every role that holds `runs.queue`, each at the scope that role has for `runs.queue` (All stays All, Own stays Own). That covers the built-in `release_manager`, `developer`, `user` and `own` roles and every custom role. Admin needs no rows. Then it raises `rbac_state.version`, so every replica reloads its role matrix on its next request, and a user's `effective` list shows the new permissions without a restart. A role without `runs.queue`, such as `viewer`, gains neither. An admin who wants a role to rerun but not queue edits the role afterwards. The migration is forward only, like the others.
 
 ## Authentication
 
@@ -371,7 +399,7 @@ Example:
 
 A success row commits in the same transaction as the action it records, so there is never a row for an action that did not happen.
 
-Events. The auth, user, role, API token, project and denial events are written since milestone M4. The pool, agent, registration token and environment events, except `environment.checks.update`, are written since M5. The connection events, `pipeline.create` and `run.queue` are written since M6, `run.cancel`, `run.authorize` and `run.stage.start` since M7, `run.redeploy` since M9, and `environment.checks.update`, `approval.approve`, `approval.reject` and `approval.expire` since M10, and the role and robot events since M14b. Later milestones write the events of their areas.
+Events. The auth, user, role, API token, project and denial events are written since milestone M4. The pool, agent, registration token and environment events, except `environment.checks.update`, are written since M5. The connection events, `pipeline.create` and `run.queue` are written since M6, `run.cancel`, `run.authorize` and `run.stage.start` since M7, `run.redeploy` since M9, `run.rerun`, `run.retain` and `run.release` since M14e, and `environment.checks.update`, `approval.approve`, `approval.reject` and `approval.expire` since M10, and the role and robot events since M14b. Later milestones write the events of their areas.
 
 | Area | Events |
 |---|---|
@@ -386,7 +414,7 @@ Events. The auth, user, role, API token, project and denial events are written s
 | Registration tokens and robots | `regtoken.create`, `regtoken.revoke`, `regtoken.renew`, `robot.create`, `robot.rotate`, `robot.revoke` |
 | Environments | `environment.create`, `environment.checks.update`, `environment.resource.update`, `environment.resource.remove` |
 | Pipelines | `pipeline.create`, `pipeline.update`, `folder.create`, `folder.delete` |
-| Runs | `run.queue`, `run.cancel`, `run.authorize`, `run.stage.start`, `run.redeploy` |
+| Runs | `run.queue`, `run.cancel`, `run.authorize`, `run.stage.start`, `run.redeploy`, `run.rerun`, `run.retain`, `run.release` |
 | Approvals | `approval.approve`, `approval.reject`, `approval.expire` (system) |
 | Denials | `access.denied` (any mutation refused with `403` or `409`, with the route, method, reason and missing permission) |
 
@@ -396,7 +424,7 @@ Events. The auth, user, role, API token, project and denial events are written s
 
 `GET /api/audit` lists the log newest first, filtered by actor, action, target and time range ([api/rest.md](api/rest.md#audit-log)). It needs `audit.view`; at Own scope it lists only the rows whose actor is the caller.
 
-`connection.create` and `connection.update` record the fields the request set; `connection.create` also records the name, kind and URL. A changed `auth` or `webhookSecret`, cleared ones included, shows as `"***"`, so a secret change is visible without its value. `pipeline.create` records the names of the pipeline-settings variables, not their values. `run.queue` records the project, pipeline, run number, build number, branch and commit; only manual runs write it, because triggered runs have no actor. `run.cancel` and `run.authorize` record the project, pipeline and run number, and `run.stage.start` also the stage. `run.redeploy` records the project, pipeline, the new run's number and build number, and `redeployOfRunId`, the source run; its target is the new run. A repeated cancel writes no row, and neither does a `pr.autoCancel` cancel or a `runLatest` cancel, which have no actor. `environment.checks.update` records the project, the environment and the old and new lists. `approval.approve` and `approval.reject` record the run, project, pipeline, stage, the environment (or the job of a `ManualApproval@1` approval), the decision and the comment; the target is the approval. `approval.expire` has no actor. `variablegroup.create`, `variablegroup.update` and `variablegroup.delete` record the project and name, and the first two the variables, each secret as `"***"`. `securefile.upload` and `securefile.delete` record the project, name and size, never the content.
+`connection.create` and `connection.update` record the fields the request set; `connection.create` also records the name, kind and URL. A changed `auth` or `webhookSecret`, cleared ones included, shows as `"***"`, so a secret change is visible without its value. `pipeline.create` records the names of the pipeline-settings variables, not their values. `run.queue` records the project, pipeline, run number, build number, branch and commit; only manual runs write it, because triggered runs have no actor. `run.cancel` and `run.authorize` record the project, pipeline and run number, and `run.stage.start` also the stage. `run.rerun` records the project, pipeline, run number, stage, mode, the stage's new attempt and the names of the cascaded stages. `run.retain` records the project, pipeline, run number, the pin's id and its note; `run.release` records them with the pin's id and kind, and the target of both is the run. `run.redeploy` records the project, pipeline, the new run's number and build number, and `redeployOfRunId`, the source run; its target is the new run. A repeated cancel writes no row, and neither does a `pr.autoCancel` cancel or a `runLatest` cancel, which have no actor. `environment.checks.update` records the project, the environment and the old and new lists. `approval.approve` and `approval.reject` record the run, project, pipeline, stage, the environment (or the job of a `ManualApproval@1` approval), the decision and the comment; the target is the approval. `approval.expire` has no actor. `variablegroup.create`, `variablegroup.update` and `variablegroup.delete` record the project and name, and the first two the variables, each secret as `"***"`. `securefile.upload` and `securefile.delete` record the project, name and size, never the content.
 
 Git host settings use the existing events ([git-hosts.md](git-hosts.md#2-trigger-modes)). A change to a connection's `triggerMode`, `pollIntervalSeconds` or `reportStatus` is recorded as `connection.update`. `pipeline.update` records a folder move, the only pipeline edit (old and new folder). No new permission covers them: connection fields need `connections.edit`, and `statusName` is set when the pipeline is created (`pipelines.create`) and cannot be changed ([TD-79](tech-debt.md#register)).
 

@@ -8,8 +8,6 @@ import { test, expect, as, shot } from '../setup.mjs';
 
 test.use({ storageState: as('admin'), allowCalls: ['409 /api/projects', '409 /api/pools', '409 /api/environments'] });
 
-const nav = (page) => page.getByRole('navigation', { name: 'Main' });
-
 // refused submits the open form and expects the 409 beside it, with the dialog still open.
 async function refused(page, dialog, submit) {
   await dialog.getByRole('button', { name: submit }).click();
@@ -21,8 +19,11 @@ test('AE2: /p/MIXED-CASE becomes the stored spelling and the project loads', asy
   await page.goto('/p/MIXED-CASE');
   await expect(page).toHaveURL(/\/p\/Mixed-Case$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
-  await expect(page.getByRole('main').getByRole('link', { name: 'Mixed-Case', exact: true })).toHaveAttribute('href', '/p/Mixed-Case');
-  await expect(nav(page).getByRole('link', { name: 'Mixed-Case', exact: true })).toHaveAttribute('aria-current', 'true');
+  await page.getByRole('button', { name: 'Project: Mixed-Case' }).click();
+  const here = page.getByRole('list', { name: 'Projects' }).getByRole('link', { name: 'Mixed-Case', exact: true });
+  await expect(here).toHaveAttribute('href', '/p/Mixed-Case');
+  await expect(here).toHaveAttribute('aria-current', 'true');
+  await page.keyboard.press('Escape');
 
   // a deeper path and the query survive the replacement
   await page.goto('/p/mixed-CASE/pipelines?tab=all');

@@ -22,17 +22,21 @@ import (
 // archiveCaps bound what one downloaded archive may expand to (R50); tests lower them.
 var archiveCaps = struct{ bytes, entries int64 }{protocol.MaxExpandedBytes, protocol.MaxArchiveEntries}
 
+// packCount is what packArchive packed: files and links, and the bytes of the files before packing.
+type packCount struct{ files, bytes int64 }
+
 // packArchive writes root, a folder or one file, to w as tar+gzip (KTD12): a sorted walk of
 // regular files, folders and links that stay inside root, with permission bits only and no
 // owners. A single file is a one-entry archive.
-func packArchive(ctx context.Context, root string, w io.Writer) error {
+func packArchive(ctx context.Context, root string, w io.Writer) (packCount, error) {
+	var n packCount
 	top, err := filepath.EvalSymlinks(root)
 	if err != nil {
-		return err
+		return n, err
 	}
 	fi, err := os.Stat(top)
 	if err != nil {
-		return err
+		return n, err
 	}
 	gz := gzip.NewWriter(w)
 	tw := tar.NewWriter(gz)
@@ -45,10 +49,10 @@ func packArchive(ctx context.Context, root string, w io.Writer) error {
 			if err != nil {
 				return err
 			}
-			return packEntry(ctx, tw, p, filepath.ToSlash(rel))
+			return packEntry(ctx, tw, p, filepath.ToSlash(rel), &n)
 		})
 	} else {
-		err = packEntry(ctx, tw, top, filepath.Base(root))
+		err = packEntry(ctx, tw, top, filepath.Base(root), &n)
 	}
 	if err == nil {
 		err = tw.Close()
@@ -56,11 +60,11 @@ func packArchive(ctx context.Context, root string, w io.Writer) error {
 	if err == nil {
 		err = gz.Close()
 	}
-	return err
+	return n, err
 }
 
 // packEntry writes the entry name of the file at p (R45: a link must stay inside the archive).
-func packEntry(ctx context.Context, tw *tar.Writer, p, name string) error {
+func packEntry(ctx context.Context, tw *tar.Writer, p, name string, n *packCount) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -72,6 +76,8 @@ func packEntry(ctx context.Context, tw *tar.Writer, p, name string) error {
 	switch {
 	case fi.Mode().IsRegular():
 		h.Typeflag, h.Size = tar.TypeReg, fi.Size()
+		n.files++
+		n.bytes += fi.Size()
 	case fi.IsDir():
 		h.Typeflag, h.Name = tar.TypeDir, name+"/"
 	case fi.Mode()&fs.ModeSymlink != 0:
@@ -83,6 +89,7 @@ func packEntry(ctx context.Context, tw *tar.Writer, p, name string) error {
 			return fmt.Errorf("the link %s points to %s, outside the folder to publish", p, target)
 		}
 		h.Typeflag, h.Linkname = tar.TypeSymlink, filepath.ToSlash(target)
+		n.files++
 	default:
 		return fmt.Errorf("%s is not a file, a folder or a link, so it cannot be published", p)
 	}

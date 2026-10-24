@@ -43,7 +43,7 @@ steps:
 
 // TestExecutorAcceptance is the M8 roadmap acceptance on Linux (R41, AE1): an in-process agent
 // loop, wired as ci-agent run wires it, runs the hello-world pipeline against serve and a git host
-// through the server's git proxy. The run succeeds, the timeline lists its four steps and their
+// through the server's git proxy. The run succeeds, the timeline lists its four steps between Initialize job and Finalize job and their
 // logs read back through the API. A second pipeline masks a secret and prints 10,000 lines, all of
 // them stored, in no more than 2 s over the bare script (Success Criteria).
 func TestExecutorAcceptance(t *testing.T) {
@@ -110,8 +110,9 @@ func TestExecutorAcceptance(t *testing.T) {
 	name := startAgent(t, e)
 	run := queue("hello", "pipeline.yml")
 	d := e.waitSucceeded(run)
-	if len(d.Steps) != 4 {
-		t.Fatalf("hello-world steps %+v, want four", d.Steps)
+	// the four steps of the file, between the agent's Initialize job and Finalize job records (ADR 0026)
+	if len(d.Steps) != 6 || d.Steps[0].Kind != protocol.KindInit || d.Steps[5].Kind != protocol.KindFinalize {
+		t.Fatalf("hello-world steps %+v, want Initialize job, four steps, Finalize job", d.Steps)
 	}
 	for _, st := range d.Steps {
 		if st.Status != "completed" || st.Result != protocol.Succeeded {
@@ -119,10 +120,10 @@ func TestExecutorAcceptance(t *testing.T) {
 		}
 	}
 	lines := e.logs(d.ID)
-	if got := stepText(lines, d.Steps[1].Seq); !strings.Contains(got, "Hello from "+name+" building main @ "+sha) {
+	if got := stepText(lines, d.Steps[2].Seq); !strings.Contains(got, "Hello from "+name+" building main @ "+sha) {
 		t.Fatalf("step 2 log without its expanded macros:\n%s", got)
 	}
-	if got := stepText(lines, d.Steps[3].Seq); !strings.Contains(got, "greeting is hello") {
+	if got := stepText(lines, d.Steps[4].Seq); !strings.Contains(got, "greeting is hello") {
 		t.Fatalf("step 4 log:\n%s", got)
 	}
 

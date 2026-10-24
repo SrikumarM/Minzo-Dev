@@ -49,7 +49,9 @@ It refuses with status 2, and writes nothing, unless all four guards hold:
 4. `CI_PUBLIC_URL`, when set, names a loopback host (`localhost`, `127.0.0.1` or `[::1]`).
 
 What it writes, each part only when missing, so a second run prints `already seeded` and changes
-nothing:
+nothing. A database seeded by an earlier version gains only what is new and cheap to add: the folder
+records, the pins and the favourites below. It gets no new runs, because runs are written only for a
+pipeline that has none:
 
 - Projects `Demo-Shop` and `Demo-Platform`, the pools `demo-linux`, `Demo-Windows` and an empty
   `demo-spare`, six agents (idle, busy, disabled, offline), registration tokens that are active,
@@ -60,10 +62,23 @@ nothing:
   after the count. A demo user that exists keeps their password.
 - Connections for each git host kind under the reserved `.invalid` domain, with sealed credentials
   that no host accepts. None polls or reports status, so nothing calls a host.
-- Nine pipelines in folders (and two empty folder records), runs backdated over 14 days in every
-  state with Plans from the real compiler, step records and log lines, approvals (pending,
-  approved, rejected), environments with approval and branch checks, a VM environment, two variable
-  groups, two secure files, and audit rows with `"demo": true`.
+- Nine pipelines in folders, among them `shop/web` and `shop/api` (four folder records in all, two
+  of them empty), runs backdated over 14 days in every state with Plans from the real compiler,
+  approvals (pending, approved, rejected), environments with approval and branch checks, a VM
+  environment, two variable groups, two secure files, and audit rows with `"demo": true`.
+- Detailed job logs: every dispatch has step records from `Initialize job` (seq 0) to `Finalize
+  job`, each with its kind, some with masked inputs (one secret shown as `***`), a header snapshot
+  of the pool and agent, and log lines in the shapes the agent writes: the two Initialize groups,
+  section lines, command lines, task statistics, a failing step with an error line and a group of
+  40 lines, and one step of 600 lines (`web-ci` run 5, "Compile the application"). The seed writes
+  these lines by hand ([TD-136](tech-debt.md#register)), and its artifacts are rows without objects
+  in the bucket ([TD-137](tech-debt.md#register)).
+- Reruns: `web-ci` run 3 has a second attempt of its Test stage, rerun in `failed` mode with two
+  carried jobs, and `web-release` run 1 has a second attempt of its Build stage that published a
+  second `drop`. Both runs are completed with `attempt` 2. A redeploy run of `web-release` run 1.
+- Retention and favourites: `web-ci` run 4 is pinned by `demo.alice` and `api-release` run 2 by
+  `demo.admin`. `demo.admin` stars `web-ci` and `api-release`, and `demo.alice` stars
+  `web-release`.
 
 The seed stands for a run history, not for a live system: the agents never poll, and the one
 running job and the job that waits for an approval only look alive while the server keeps them so.
@@ -151,6 +166,32 @@ afterwards, so upgrade the servers before the agents.
 3. The statements take brief locks and wait at most 10 s for each (`lock_timeout`); when one
    times out, the migration fails, the server exits, and the next start tries again.
 
+### Upgrading to M14e (migration 0013)
+
+Migration `0013_attempts_leases_favourites_logs.sql` adds stage attempts, retention pins, pipeline
+favourites, the step kind and inputs of job logs and the dispatch header, and grants the new
+permissions `runs.rerun` and `runs.retain` ([ADR 0026](adr/0026-stage-attempts-retention-leases-structured-job-logs-and-new-pipeline-wizard.md)).
+It only moves forward: an older server refuses the database afterwards, so upgrade the servers
+before the agents.
+
+1. Upgrade all replicas together, or stop every old replica before you start a new one. An old
+   replica does not know attempts: it would read the superseded rows of a stage that was rerun, and
+   its scheduler would count them. Make no rerun until every replica runs the new version. The
+   server does not hold a rerun back while versions are mixed, because replicas do not report their
+   version ([TD-140](tech-debt.md#register)), so the upgrade procedure is the guard. Reload any
+   browser tab that loaded during the window ([TD-99](tech-debt.md#register)).
+2. Every role that holds `runs.queue` gets `runs.rerun` and `runs.retain` at the same scope, and the
+   role matrix reloads on every replica ([rbac.md](rbac.md#migration-0013-m14e)). A role without
+   `runs.queue` gets neither. Existing runs get attempt 1 and can be rerun.
+3. Upgrade agents after the servers. An agent from before M14e keeps working: it does not send the
+   `Initialize job` and `Finalize job` records or the step kind and inputs, so its logs lack them.
+   A new agent on an old server loses those two records and the `kind` and `inputs` of its other
+   records, but every step record arrives ([api/agent-protocol.md](api/agent-protocol.md#standard-records)).
+4. The statements take brief locks and wait at most 10 s for each (`lock_timeout`); when one times
+   out, the migration fails, the server exits, and the next start tries again. Adding a column
+   with a default changes metadata only, but the new indexes on `run_stages`, `run_jobs` and
+   `artifacts` are built while those tables are locked, so the pause grows with their size.
+
 ### Environment variables
 
 | Variable | Default | Required | Description |
@@ -165,11 +206,11 @@ afterwards, so upgrade the servers before the agents.
 | `CI_S3_PUBLIC_ENDPOINT` | `CI_S3_ENDPOINT` | No | Endpoint the agents dial: an absolute `http` or `https` URL. Presigned URLs sign this host, so set it when agents reach the store under another name or port than the server, for example `http://localhost:8333` while the server uses `http://objects:8333`. |
 | `CI_S3_BUCKET` | — | Yes, for `serve` | Bucket for artifacts and `PipelineCache@1` entries. The server does not create the bucket; create it first. |
 | `CI_S3_REGION` | `us-east-1` | No | Bucket region. S3-compatible stores accept any value. |
-| `CI_ARTIFACT_RETENTION_DAYS` | `30` | No | Days to keep a finished run's artifacts. An integer from 0 to 3650; `0` never prunes. Redeploy sources, the newest `CI_ARTIFACT_KEEP_RUNS` runs and the runs they pin are kept ([artifacts-and-redeploy.md](artifacts-and-redeploy.md#retention)). |
-| `CI_ARTIFACT_KEEP_RUNS` | `10` | No | Newest `Succeeded` runs of each pipeline whose artifacts are kept whatever their age. An integer from 0 to 1000; `0` keeps none by count. Pull request runs and redeploy runs do not count. |
+| `CI_ARTIFACT_RETENTION_DAYS` | `30` | No | Days to keep a finished run's artifacts. An integer from 0 to 3650; `0` never prunes. Redeploy sources, the newest `CI_ARTIFACT_KEEP_RUNS` runs, the runs they pin, the run an environment's newest successful deployment came from, and every run a person retained with a pin are kept ([artifacts-and-redeploy.md](artifacts-and-redeploy.md#retention-leases)). A run that a rerun reopened is never pruned while it runs. |
+| `CI_ARTIFACT_KEEP_RUNS` | `10` | No | Newest `Succeeded` runs of each pipeline whose artifacts are kept whatever their age. An integer from 0 to 1000; `0` keeps none by count. Pull request runs and redeploy runs do not count. The count is per pipeline, not per branch ([TD-128](tech-debt.md#register)). The leases route returns both settings ([api/rest.md](api/rest.md#get-apirunsidleases)). |
 | `CI_GIT_CACHE_DIR` | `/var/lib/ci/git` | No | Bare git mirrors, one per repository, as `<repositoryId>.git`. Per replica; keep it across restarts. Needs space for every connected repo, and mirrors never shrink ([TD-41](tech-debt.md#register)). The server image creates the default folder owned by uid 65532, the server user. |
 | `CI_GIT_POLL_WORKERS` | `4` | No | Concurrent git host polls per replica, for connections with `triggerMode` `poll` or `both`. An integer from 1 to 64. See [git-hosts.md](git-hosts.md#35-interval-and-rate-limits). |
-| `CI_LOG_RETENTION_DAYS` | `30` | No | Days to keep a dispatch's log lines after the dispatch finished. An integer from 0 to 3650; `0` keeps them for ever. The leader deletes them once a day, and once at start. A dispatch's secret variables go at the same time, but only once its run is completed, so a run that waits at a manual stage keeps the secret outputs its later stages read. |
+| `CI_LOG_RETENTION_DAYS` | `30` | No | Days to keep a dispatch's log lines after the dispatch finished. An integer from 0 to 3650; `0` keeps them for ever. The leader deletes them once a day, and once at start. A run with a pin keeps its logs until the pin is released; the other retention leases keep artifacts only. A dispatch's secret variables go at the same time, but only once its run is completed, so a run that waits at a manual stage keeps the secret outputs its later stages read. |
 | `CI_HEARTBEAT_TIMEOUT` | `45s` | No | An agent with no heartbeat for this long is marked offline and its running dispatches fail with `AgentLost`. Also the length of the watchdog's grace after a gap ([agents.md](agents.md#heartbeat-long-poll-and-the-watchdog)). A Go duration of at least `15s`. |
 | `CI_AGENT_DIR` | `/usr/share/ci/agents` | No | Folder holding `ci-agent-linux-amd64` and `ci-agent-windows-amd64.exe`, served without sign-in at `/download/<name>`. The server image ships both, built with the server's version. A missing file is `404`; the server still starts. No checksum is published for them ([TD-16](tech-debt.md#register)). |
 | `CI_DEMO_PASSWORD` | generated | No | Password of every demo user, read by `seed-demo` only. Empty: `seed-demo` generates one and prints it once. Never applied to a demo user that already exists. |

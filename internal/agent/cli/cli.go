@@ -86,9 +86,10 @@ func runAgent(sig <-chan service.Signal, log *slog.Logger, getenv func(string) s
 		log.Warn("the work folder's _temp and _spool could not be emptied", "err", err)
 	}
 	client := agent.NewClient(c.URL, cr.Secret)
-	cfg := executor.Config{Client: client, Work: c.Work, Secret: cr.Secret, Agent: agentVariables(c)}
+	caps := agent.Capabilities(c.Name, c.Capabilities)
+	cfg := executor.Config{Client: client, Work: c.Work, Secret: cr.Secret, Agent: agentVariables(c), Capabilities: len(caps)}
 	l := &agent.Loop{Client: client, Log: log.With("agent", c.Name),
-		Caps: agent.Capabilities(c.Name, c.Capabilities), Heartbeat: seconds(c.HeartbeatSeconds, 10),
+		Caps: caps, Heartbeat: seconds(c.HeartbeatSeconds, 10),
 		PollWait: seconds(c.PollWaitSeconds, 30),
 		Runner: func(ctx context.Context, ctl *executor.Control, raw json.RawMessage) (protocol.CompleteRequest, bool) {
 			return executor.Run(ctx, cfg, ctl, raw)

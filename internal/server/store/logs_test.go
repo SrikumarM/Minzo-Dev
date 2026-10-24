@@ -5,6 +5,7 @@ package store_test
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -95,8 +96,16 @@ func TestAddLogLines(t *testing.T) {
 		t.Fatalf("step 2 lines %+v", got)
 	}
 
-	if err := store.AddLogLines(ctx, pool, k, 3, 1, lines(1, 1)); !errors.Is(err, store.ErrInvalid) {
-		t.Fatalf("step beyond the job: %v", err)
+	// Step 0 (init) and steps+1 (finalize) are steps of the job (ADR 0026); nothing past them is.
+	for _, step := range []int{0, 3} {
+		if err := store.AddLogLines(ctx, pool, k, step, 1, lines(1, 1)); err != nil {
+			t.Fatalf("step %d: %v", step, err)
+		}
+	}
+	for _, step := range []int{4, -1} {
+		if err := store.AddLogLines(ctx, pool, k, step, 1, lines(1, 1)); !errors.Is(err, store.ErrInvalid) {
+			t.Fatalf("step %d beyond the job: %v", step, err)
+		}
 	}
 }
 
@@ -270,5 +279,63 @@ func TestDispatchStream(t *testing.T) {
 	}
 	if _, _, _, err := store.DispatchStream(ctx, pool, 1<<40); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("unknown dispatch: %v", err)
+	}
+}
+
+// TestLogStepPageAndSearch covers ADR 0026: a step's lines page by line number on their own, step 0
+// holds lines like any step, and the search returns the numbers of the first 200 lines that hold
+// the text in any case, with whether more match.
+func TestLogStepPageAndSearch(t *testing.T) {
+	pool := storetest.New(t)
+	run, _ := runWithJob(t, pool, "job")
+	k := reporting(t, pool, &run.ID, 2)
+	add := func(step int, texts ...string) {
+		t.Helper()
+		ls := make([]protocol.LogLine, len(texts))
+		for i, s := range texts {
+			ls[i] = protocol.LogLine{TS: time.Now(), Text: s}
+		}
+		if err := store.AddLogLines(ctx, pool, k, step, 1, ls); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(0, "agent start", "pool linux")
+	add(1, "Compile OK", "WARNING: slow", "compile again")
+	var many []string
+	for i := range 250 {
+		many = append(many, fmt.Sprintf("noise %d", i))
+	}
+	add(2, many...)
+
+	got, err := store.LogStepPage(ctx, pool, k.Dispatch, 0, 0, 10)
+	if err != nil || len(got) != 2 || got[0].StepSeq != 0 || got[1].Text != "pool linux" {
+		t.Fatalf("step 0: %+v %v", got, err)
+	}
+	if got, _ = store.LogStepPage(ctx, pool, k.Dispatch, 1, 1, 10); len(got) != 2 || got[0].LineNo != 2 {
+		t.Fatalf("step 1 after line 1: %+v", got)
+	}
+	if got, _ = store.LogStepPage(ctx, pool, k.Dispatch, 2, 0, 100); len(got) != 100 || got[99].LineNo != 100 {
+		t.Fatalf("step 2 first page: %d lines", len(got))
+	}
+	if got, _ = store.LogPage(ctx, pool, k.Dispatch, 0, 2, 2); len(got) != 2 || got[0].StepSeq != 1 || got[0].LineNo != 1 {
+		t.Fatalf("a cursor on step 0 continues into step 1: %+v", got)
+	}
+
+	for _, c := range []struct {
+		step int
+		q    string
+		want []int
+		more bool
+	}{
+		{1, "compile", []int{1, 3}, false},
+		{1, "WARNING", []int{2}, false},
+		{1, "nothing", []int{}, false},
+		{0, "POOL", []int{2}, false},
+		{2, "noise", nil, true},
+	} {
+		lines, more, err := store.SearchLog(ctx, pool, k.Dispatch, c.step, c.q)
+		if err != nil || more != c.more || (c.want != nil && !slices.Equal(lines, c.want)) || (c.want == nil && len(lines) != store.SearchLimit) {
+			t.Errorf("search %d %q: %v more=%v, %v", c.step, c.q, lines, more, err)
+		}
 	}
 }

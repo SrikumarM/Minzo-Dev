@@ -2,7 +2,8 @@
 
 // Command githost is the end-to-end harness's git host (ADR 0023): git http-backend over the bare
 // repositories under /repos, with TLS on :443 for the server's mirrors and plain http on :80 for
-// the driver's pushes and GET /ca.pem. Its certificate is a self-signed CA for the name githost,
+// the driver's pushes and GET /ca.pem. It also answers the repository list calls of the github,
+// gitlab and ms-git-repos kinds (see list.go). Its certificate is a self-signed CA for the name githost,
 // made at start; test/e2e/run.sh copies ca.pem into the server's system bundle.
 package main
 
@@ -39,7 +40,9 @@ func main() {
 		Env: []string{"GIT_PROJECT_ROOT=/repos", "GIT_HTTP_EXPORT_ALL=1"}}
 	git := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		log.Println(r.Method, r.URL)
-		backend.ServeHTTP(w, r)
+		if !serveList(w, r) {
+			backend.ServeHTTP(w, r)
+		}
 	})
 	plain := http.NewServeMux()
 	plain.HandleFunc("GET /ca.pem", func(w http.ResponseWriter, r *http.Request) { w.Write(ca) })

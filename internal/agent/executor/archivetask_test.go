@@ -68,8 +68,8 @@ func TestArchiveRoundTrip(t *testing.T) {
 			if got := tree(t, out); !slices.Equal(got, want) {
 				t.Fatalf("%s %s root %s: %q", c.typ, c.comp, root, got)
 			}
-			if !slices.ContainsFunc(f.stepLines(t, 1), func(l string) bool { return strings.Contains(l, "css/a.css") }) {
-				t.Fatalf("verbose lines %q", f.stepLines(t, 1))
+			if !slices.ContainsFunc(f.stepOutput(t, 1), func(l string) bool { return strings.Contains(l, "css/a.css") }) {
+				t.Fatalf("verbose lines %q", f.stepOutput(t, 1))
 			}
 		}
 	}
@@ -163,8 +163,8 @@ func TestExtractOverwrite(t *testing.T) {
 	if got := readFile(t, filepath.Join(out, "f.txt")); got != "old" {
 		t.Fatalf("f.txt %q", got)
 	}
-	if !slices.ContainsFunc(f.stepLines(t, 1), func(l string) bool { return strings.Contains(l, "Skipped") && strings.Contains(l, "f.txt") }) {
-		t.Fatalf("lines %q", f.stepLines(t, 1))
+	if !slices.ContainsFunc(f.stepOutput(t, 1), func(l string) bool { return strings.Contains(l, "Skipped") && strings.Contains(l, "f.txt") }) {
+		t.Fatalf("lines %q", f.stepOutput(t, 1))
 	}
 	f = &fakeReports{}
 	in["overwriteExistingFiles"] = "true"

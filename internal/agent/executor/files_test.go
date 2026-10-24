@@ -54,8 +54,8 @@ func TestFileCopy(t *testing.T) {
 		if got := readFile(t, filepath.Join(dst, "flat", "x.txt")); got != c.want {
 			t.Fatalf("OverWrite %s: %q, want %q", c.overwrite, got, c.want)
 		}
-		if c.overwrite == "false" && !slices.ContainsFunc(f.stepLines(t, 2), func(l string) bool { return strings.Contains(l, "Skipped") }) {
-			t.Fatalf("no skip logged: %q", f.stepLines(t, 2))
+		if c.overwrite == "false" && !slices.ContainsFunc(f.stepOutput(t, 2), func(l string) bool { return strings.Contains(l, "Skipped") }) {
+			t.Fatalf("no skip logged: %q", f.stepOutput(t, 2))
 		}
 	}
 }
@@ -156,8 +156,8 @@ func TestFileDelete(t *testing.T) {
 		fileStep("FileDelete", map[string]string{"SourceFolder": src, "Contents": "*"}),
 	))
 	wantResults(t, f, protocol.Succeeded, protocol.Succeeded, protocol.Succeeded)
-	if !slices.ContainsFunc(f.stepLines(t, 1), func(l string) bool { return strings.Contains(l, "No items matched") }) {
-		t.Fatalf("lines %q", f.stepLines(t, 1))
+	if !slices.ContainsFunc(f.stepOutput(t, 1), func(l string) bool { return strings.Contains(l, "No items matched") }) {
+		t.Fatalf("lines %q", f.stepOutput(t, 1))
 	}
 	if got := tree(t, src); !slices.Equal(got, []string{".cache/", ".cache/x"}) {
 		t.Fatalf("tree %q", got)

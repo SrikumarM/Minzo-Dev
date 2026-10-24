@@ -91,6 +91,40 @@ stages:
                   displayName: Deploy
 `
 
+// rerunPipeline passes Build, fails Verify's Check job on its first attempt only (a marker file named
+// after the build number, which the in-process agents share) and then deploys to production, a
+// stage that waits for approval, so the rerun flow can fix the failed stage and see its dependent
+// stage ask for approval again.
+const rerunPipeline = `pool: linux
+stages:
+  - stage: Build
+    jobs:
+      - job: Compile
+        steps:
+          - bash: echo "built $(Build.BuildNumber)"
+  - stage: Verify
+    dependsOn: Build
+    jobs:
+      - job: Lint
+        steps:
+          - bash: echo "lint is clean"
+      - job: Check
+        steps:
+          - bash: |
+              marker="/tmp/web-e2e-rerun-$(Build.BuildNumber)"
+              if [ -e "$marker" ]; then echo "the check passes on the second attempt"; else touch "$marker"; echo "the check fails on the first attempt"; exit 1; fi
+  - stage: Deploy_production
+    dependsOn: Verify
+    jobs:
+      - deployment: Web
+        environment: production
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - bash: echo "deployed $(Build.BuildNumber)"
+`
+
 // webPipelines are project web's pipelines by name, each in its own file <name>.yml of team/web.
 var webPipelines = map[string]string{
 	// It fails with no exit-code issue, so its first error is the one its ##[error] line shows.
@@ -148,6 +182,7 @@ stages:
 `,
 	"deploy-ok":   rollingPipeline,
 	"deploy-halt": rollingPipeline,
+	"rerun":       rerunPipeline,
 }
 
 // webSeed is the answer of /seed: what the browser flows sign in with, open and assert on.
@@ -477,12 +512,13 @@ func TestWebHarness(t *testing.T) {
 		queue(e, "redeploy", "redeploy", nil)
 		queue(e, "deploy-ok", "deploy-ok", nil)
 		queue(e, "deploy-halt-first", "deploy-halt", nil)
+		queue(e, "rerun", "rerun", nil)
 		for _, key := range []string{"redeploy", "deploy-ok", "deploy-halt-first"} {
 			release(key)
 		}
 		for key, want := range map[string]string{"broken": protocol.Failed, "params": protocol.Succeeded,
 			"platform-app": protocol.Succeeded, "inbox": "", "dash-approve": "", "redeploy": protocol.Succeeded,
-			"deploy-ok": protocol.Succeeded, "deploy-halt-first": protocol.Succeeded} {
+			"deploy-ok": protocol.Succeeded, "deploy-halt-first": protocol.Succeeded, "rerun": protocol.Failed} {
 			wait(key, want)
 		}
 		// The halted deploy: web-01 takes the new build, web-02 fails, web-03 keeps the first (AE2).

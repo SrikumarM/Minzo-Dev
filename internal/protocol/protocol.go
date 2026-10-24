@@ -198,19 +198,44 @@ const (
 	MaxVariableValue = 64 << 10  // bytes of a variable value
 	MaxOutputsBytes  = 64 << 10  // bytes of complete's encoded outputs (R25, R48)
 	MaxRetryCount    = 10        // retries of a failed task step (R34)
+	MaxRecordInputs  = 50        // resolved task inputs one record carries; later ones are dropped (ADR 0026)
+	MaxInputValue    = 4 << 10   // bytes of one input value; longer text is cut
 )
+
+// Step record kinds (ADR 0026). A record without a kind, as an old agent sends it, is a task. Seq 0
+// is the init record and seq steps+1 the finalize record, both written by the agent; the server
+// accepts records and log batches for seq 0 to steps+1 only.
+const (
+	KindInit     = "init"
+	KindCheckout = "checkout"
+	KindTask     = "task"
+	KindPost     = "post"
+	KindFinalize = "finalize"
+)
+
+// KindValid reports whether kind is "" (an old agent) or one of the step record kinds.
+func KindValid(kind string) bool {
+	switch kind {
+	case "", KindInit, KindCheckout, KindTask, KindPost, KindFinalize:
+		return true
+	}
+	return false
+}
 
 // TimelineRecord is one step record of POST /dispatches/{id}/timeline, keyed by Seq; the body is
 // an array of them. A completed record is never replaced by a running one. The run timeline
-// lists the same records.
+// lists the same records. Kind and Inputs are additive (ADR 0026): an old agent sends neither, an
+// old server answers 400 to both, so the agent falls back to records without them. Inputs are the task's resolved inputs, masked, sent on the running record.
 type TimelineRecord struct {
-	Seq        int        `json:"seq"`
-	Name       string     `json:"name"`
-	Status     string     `json:"status"`           // running or completed
-	Result     string     `json:"result,omitempty"` // a job result or Skipped, once completed
-	StartedAt  *time.Time `json:"startedAt,omitempty"`
-	FinishedAt *time.Time `json:"finishedAt,omitempty"`
-	Issues     []Issue    `json:"issues,omitempty"`
+	Seq        int               `json:"seq"`
+	Name       string            `json:"name"`
+	Kind       string            `json:"kind,omitempty"`   // init, checkout, task, post or finalize
+	Inputs     map[string]string `json:"inputs,omitempty"` // at most MaxRecordInputs values of MaxInputValue bytes
+	Status     string            `json:"status"`           // running or completed
+	Result     string            `json:"result,omitempty"` // a job result or Skipped, once completed
+	StartedAt  *time.Time        `json:"startedAt,omitempty"`
+	FinishedAt *time.Time        `json:"finishedAt,omitempty"`
+	Issues     []Issue           `json:"issues,omitempty"`
 }
 
 // LogBatch is the body of POST /dispatches/{id}/logs: lines of one step, where line i is stored

@@ -63,7 +63,7 @@ test.describe('as admin', () => {
     await shot(page, 'users');
 
     await firstSignIn(page, 'contractor.lim', otp, '/account');
-    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveText(['pipelines', 'web', 'Dashboard', 'Pipelines', 'Guide', 'My account']);
+    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveText(['pipelines', 'Dashboard', 'Pipelines', 'Guide', 'My account']);
   });
 
   test('AE5: the last Admin cannot set their own global role to Viewer, and nothing changes', async ({ page }) => {
@@ -95,7 +95,7 @@ test.describe('as admin', () => {
     await shot(page, 'roles');
   });
 
-  test('a project created on Projects joins the Projects category', async ({ page }) => {
+  test('a project created on Projects joins the project switcher', async ({ page }) => {
     await page.goto('/admin/projects');
     await page.getByRole('button', { name: 'New project' }).click();
     const dialog = page.getByRole('dialog', { name: 'New project' });
@@ -103,8 +103,9 @@ test.describe('as admin', () => {
     await dialog.getByRole('button', { name: 'Create project' }).click();
     await expect(toast(page, 'Project e2e-admin created')).toBeVisible();
     await expect(page.getByRole('main').getByRole('link', { name: 'e2e-admin' })).toBeVisible();
-    const nav = page.getByRole('navigation', { name: 'Main' });
-    await expect(nav.getByRole('list', { name: 'Projects' }).getByRole('link', { name: 'e2e-admin' })).toHaveAttribute('href', '/p/e2e-admin');
+    await page.goto('/p/web');
+    await page.getByRole('button', { name: 'Project: web' }).click();
+    await expect(page.getByRole('list', { name: 'Projects' }).getByRole('link', { name: 'e2e-admin' })).toHaveAttribute('href', '/p/e2e-admin');
     await shot(page, 'projects');
   });
 
