@@ -2,6 +2,7 @@
 //
 // The role editor's rules over a grant set ({perm: "all" | "own"}, as GET /api/roles sends it)
 // and the permission catalogue (GET /api/permissions), plan R14, R15, R23. Pure: node --test loads it.
+import { roleSlug } from './names.js';
 import { sidebar } from './nav.js';
 
 // viewOf is the view permission of perm's area, as the server judges it (rbac.View): runs.view for
@@ -72,12 +73,4 @@ export function reach(catalogue, grants) {
     .filter((g) => g.items.length);
 }
 
-// roleId proposes the immutable id for a role name: lower case, runs of other characters as one
-// '_', starting with a letter, at most 64 characters (the server's ^[a-z][a-z0-9_]{0,63}$).
-export const roleId = (name) =>
-  name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^[^a-z]+/, '')
-    .slice(0, 64)
-    .replace(/_+$/, '');
+export const roleId = roleSlug;

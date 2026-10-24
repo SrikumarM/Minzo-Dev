@@ -36,7 +36,7 @@ test('a new token picks existing pools, refuses 400 days, shows once and is revo
   const days = form.getByLabel(/^Expires in days/);
   await expect(days).toHaveValue('7');
 
-  // No pool chosen: the sheet refuses and stays open.
+  // No pool chosen: the dialog refuses and stays open.
   await form.getByRole('button', { name: 'Create token' }).click();
   await expect(form.getByRole('alert')).toHaveText('Choose at least one pool.');
 
@@ -51,7 +51,7 @@ test('a new token picks existing pools, refuses 400 days, shows once and is revo
   await pick(form, 'Allowed pools', 'linux');
   await pick(form, 'Allowed environments', 'web/staging');
 
-  // AE8: 400 days is refused before any call; the sheet stays open.
+  // AE8: 400 days is refused before any call; the dialog stays open.
   await days.fill('400');
   await form.getByRole('button', { name: 'Create token' }).click();
   expect(await days.evaluate((e) => e.validity.rangeOverflow)).toBe(true);
@@ -155,6 +155,55 @@ test('a robot never expires, warns, shows its value once, lists its agents, rota
   await confirm.getByRole('button', { name: 'Revoke robot' }).click();
   await expect(page.getByText('Robot revoked')).toBeVisible();
   await expect(row).toContainText('Revoked');
+});
+
+test('AE4: Pools and agents are two tabs under one sidebar item, and a pool opens its agents', async ({ page }) => {
+  await page.goto('/agents');
+  const item = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Pools and agents' });
+  const tabs = page.getByRole('navigation', { name: 'Pools and agents' });
+  await expect(item).toHaveAttribute('aria-current', 'page');
+  await expect(tabs.getByRole('link', { name: 'Agents' })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('row').filter({ hasText: 'spare-01' })).toBeVisible();
+
+  await tabs.getByRole('link', { name: 'Pools' }).click();
+  await expect(page).toHaveURL(/\/pools$/);
+  await expect(item).toHaveAttribute('aria-current', 'page');
+  await expect(tabs.getByRole('link', { name: 'Pools' })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('button', { name: 'New pool' })).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: 'spare-01' })).toHaveCount(0);
+  await shot(page, 'pools');
+
+  // R6: a pool row links to its agents; a plain link, so a middle-click opens it in a new tab.
+  const show = page.getByRole('link', { name: 'Show agents of spare' });
+  await expect(show).toHaveAttribute('href', '/agents?pool=spare');
+  await show.click();
+  await expect(page).toHaveURL(/\/agents\?pool=spare$/);
+  await expect(page.getByRole('row').filter({ hasText: 'spare-01' })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Pool' })).toHaveValue('spare');
+});
+
+// A filter change restarts the poll; the filters must stay mounted, so a keyboard user keeps focus on
+// the control they used. The agents call is held back so the reload is long enough to show.
+test('the Agents filters keep focus while the list reloads', async ({ page }) => {
+  await page.route(/\/api\/agents\?/, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await route.continue();
+  });
+  await page.goto('/agents');
+  const row = page.getByRole('row').filter({ hasText: 'spare-01' });
+  await expect(row).toBeVisible();
+  const idle = page.getByRole('group', { name: 'Status' }).getByRole('button', { name: 'Idle', exact: true });
+  await idle.click();
+  await expect(idle).toHaveAttribute('aria-pressed', 'true');
+  await expect(idle).toBeFocused(); // while the list still loads
+  await expect(row).toBeVisible();
+  await expect(idle).toBeFocused();
+  const pool = page.getByRole('combobox', { name: 'Pool' });
+  await pool.click();
+  await page.getByRole('option', { name: 'spare', exact: true }).click();
+  await expect(pool).toBeFocused();
+  await expect(row).toBeVisible();
+  await expect(pool).toBeFocused();
 });
 
 test('spare-01 shows Offline after it stops', async ({ page }) => {

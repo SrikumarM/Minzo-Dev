@@ -104,6 +104,9 @@ func (s *Server) uploadSecureFile(c *call) error {
 	if strings.Trim(f.Name, "0123456789") == "" {
 		return unprocessable(nil, "name: %q is digits only; a secure file name needs a character other than a digit, because a ref of digits names a file by id", f.Name)
 	}
+	if err := c.project(&f.Project); err != nil {
+		return err
+	}
 	// The caller will own what they upload (plan R18).
 	if err := access(c, rbac.SecureFilesUpload, f.Project, true, "project"); err != nil {
 		return err

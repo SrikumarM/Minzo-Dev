@@ -57,9 +57,9 @@ test.describe('as admin', () => {
   test('Environments shows the build each environment last received, and Never deployed (AE24)', async ({ page }) => {
     await page.goto('/p/web/environments');
     await page.getByRole('button', { name: 'New environment' }).click();
-    const sheet = page.getByRole('dialog', { name: 'New environment' });
-    await sheet.getByLabel(/^Name/).fill('qa');
-    await sheet.getByRole('button', { name: 'Create environment' }).click();
+    const dialog = page.getByRole('dialog', { name: 'New environment' });
+    await dialog.getByLabel(/^Name/).fill('qa');
+    await dialog.getByRole('button', { name: 'Create environment' }).click();
     await toast(page, 'Environment qa created');
     await expect(row(page, 'qa').getByRole('cell').nth(1)).toHaveText('Never deployed');
 
@@ -103,7 +103,7 @@ test.describe('as admin', () => {
     expect(asked).toEqual([null, 'page-2']);
   });
 
-  test('the checks save as one ordered list, and a 422 shows in the sheet of its check', async ({ page }) => {
+  test('the checks save as one ordered list, and a 422 shows in the dialog of its check', async ({ page }) => {
     await page.goto(`/p/web/environments/${seed().environments.staging}`);
     await page.getByRole('button', { name: 'Approvals and checks' }).click();
     const add = async (kind) => {
@@ -111,13 +111,13 @@ test.describe('as admin', () => {
       await page.getByRole('menuitem', { name: kind }).click();
       return page.getByRole('dialog', { name: `${kind} check of staging` });
     };
-    let sheet = await add('Branch control');
-    await sheet.getByLabel(/^Allowed branches/).fill('main');
-    await sheet.getByRole('button', { name: 'Save check' }).click();
+    let dialog = await add('Branch control');
+    await dialog.getByLabel(/^Allowed branches/).fill('main');
+    await dialog.getByRole('button', { name: 'Save check' }).click();
     await toast(page, 'Branch control check saved');
-    sheet = await add('Exclusive lock');
-    await sheet.getByRole('button', { name: 'Save check' }).click();
-    await expect(sheet).toBeHidden();
+    dialog = await add('Exclusive lock');
+    await dialog.getByRole('button', { name: 'Save check' }).click();
+    await expect(dialog).toBeHidden();
     await page.getByRole('button', { name: 'More actions for Exclusive lock check' }).click();
     await page.getByRole('menuitem', { name: 'Move up' }).click();
     await toast(page, 'Check order saved');
@@ -128,13 +128,13 @@ test.describe('as admin', () => {
     await expect.poll(() => cells(rows.nth(1), 5)).toEqual(['1', 'Exclusive lock', 'Check', '-', '']);
     await expect.poll(() => cells(rows.nth(2), 5)).toEqual(['2', 'Branch control', 'Check', '-', 'main']);
 
-    // An approval with no approver role or user is refused, the refusal sits in its sheet, and the
+    // An approval with no approver role or user is refused, the refusal sits in its dialog, and the
     // stored list stays as it was.
-    sheet = await add('Approval');
-    await sheet.getByRole('button', { name: 'Save check' }).click();
-    await expect(sheet.getByRole('alert')).toContainText('Name at least one approver');
+    dialog = await add('Approval');
+    await dialog.getByRole('button', { name: 'Save check' }).click();
+    await expect(dialog.getByRole('alert')).toContainText('Name at least one approver');
     await expect(page.getByRole('alert')).toHaveCount(1);
-    await sheet.getByRole('button', { name: 'Cancel' }).click();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
     await expect(rows).toHaveCount(3);
   });
 
@@ -152,9 +152,9 @@ test.describe('as admin', () => {
     await page.getByRole('button', { name: 'Resources' }).click();
     await expect(row(page, 'rel-01')).toContainText('blue');
     await page.getByRole('button', { name: 'Edit tags of rel-01' }).click();
-    const sheet = page.getByRole('dialog', { name: 'Tags of rel-01' });
-    await sheet.getByLabel('Tags').fill('blue, canary');
-    await sheet.getByRole('button', { name: 'Save tags' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Tags of rel-01' });
+    await dialog.getByLabel('Tags').fill('blue, canary');
+    await dialog.getByRole('button', { name: 'Save tags' }).click();
     await toast(page, 'Tags of rel-01 saved');
     await expect(row(page, 'rel-01').getByRole('cell').nth(3)).toHaveText('blue, canary');
     await shot(page, 'environment-resources');

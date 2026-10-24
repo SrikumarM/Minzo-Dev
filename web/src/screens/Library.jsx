@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Library (docs/web-ui.md section 12): variable groups and secure files of the project, created and
-// edited in side sheets. A secret variable shows "Secret" and never a value; no route returns one.
+// edited in dialogs. A secret variable shows "Secret" and never a value; no route returns one.
 import { useState } from 'react';
 import { ApiError, api } from '../lib/api.js';
 import { bytes, groupBody, groupRows } from '../lib/admin.js';
 import { useAction, usePoll } from '../hooks.js';
-import { SideSheet } from '../ui/Dialog.jsx';
+import { Dialog } from '../ui/Dialog.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
 import { Empty } from '../ui/Empty.jsx';
 import { Field, LABEL } from '../ui/Field.jsx';
@@ -47,7 +47,7 @@ export default function Library({ project, session }) {
   );
 }
 
-// useList is the project's slice of a list route, polled, and done(set, text) closes a sheet or
+// useList is the project's slice of a list route, polled, and done(set, text) closes a dialog or
 // dialog, toasting text and reloading when it changed something.
 function useList(path, project) {
   const list = usePoll(() => everyPage(path), 15000);
@@ -147,7 +147,8 @@ function GroupForm({ group, project, onClose }) {
     if (await act.run(call)) onClose(true);
   };
   return (
-    <SideSheet
+    <Dialog
+      size="lg"
       title={group ? `Variables of ${group.name}` : 'New variable group'}
       onClose={() => onClose(false)}
       onSubmit={submit}
@@ -198,7 +199,7 @@ function GroupForm({ group, project, onClose }) {
           Add variable
         </button>
       </fieldset>
-    </SideSheet>
+    </Dialog>
   );
 }
 
@@ -280,13 +281,13 @@ function Upload({ project, onClose }) {
     if (await act.run(() => upload(project, name || file?.name || '', file))) onClose(true);
   };
   return (
-    <SideSheet title="Upload file" onClose={() => onClose(false)} onSubmit={submit} submitLabel="Upload file" busy={act.busy} error={act.error}>
+    <Dialog title="Upload file" onClose={() => onClose(false)} onSubmit={submit} submitLabel="Upload file" busy={act.busy} error={act.error}>
       <Field label="File" hint="At most 1 MiB.">
         <input type="file" required onChange={(e) => setFile(e.target.files[0] ?? null)} />
       </Field>
       <Field label="Name" hint="The file name on the agent. Leave empty to keep the file's own name.">
         <input value={name} placeholder={file?.name} onChange={(e) => setName(e.target.value)} />
       </Field>
-    </SideSheet>
+    </Dialog>
   );
 }

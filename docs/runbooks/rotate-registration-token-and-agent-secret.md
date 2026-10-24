@@ -10,6 +10,7 @@ Background: [../agents.md](../agents.md#registration-tokens), [../agents.md](../
 
 - Scheduled rotation.
 - A fleet token is about to expire and autoscaling still needs it.
+  If the token is clean and only its date is the problem, **renew** it instead: `POST /api/regtokens/{id}/renew` with `{"days": 30}`, or Renew in the token's overflow menu on the Tokens screen. The value stays the same, so no host needs a new one. Renewing sets the expiry to now plus the days, works on an expired token that was not revoked, and keeps the use count. It needs `regtokens.renew`.
 - A registration token appeared somewhere it should not (a log, a chat, a ticket).
 - An agent host may be compromised, or staff with host access leave.
 
@@ -23,7 +24,7 @@ The two credentials are independent:
 
 ## Prerequisites and access
 
-- Admin, or a global role with `regtokens.view`, `regtokens.create`, `regtokens.revoke`, `robots.view`, `robots.rotate`, `robots.revoke`, `agents.view`, `agents.edit` and `agents.delete`. At Own scope you can act only on the tokens and robots you created and the agents they registered.
+- Admin, or a global role with `regtokens.view`, `regtokens.create`, `regtokens.revoke`, `regtokens.renew`, `robots.view`, `robots.rotate`, `robots.revoke`, `agents.view`, `agents.edit` and `agents.delete`. At Own scope you can act only on the tokens and robots you created and the agents they registered.
 - Write access to wherever the token is stored: cloud-init templates, Windows user-data, launch templates, the secret store.
 - Root or Administrator on the agent host, for secret rotation.
 - An API token in `CI_API_TOKEN`. Creating registration tokens accepts an API token.
@@ -130,7 +131,7 @@ The two credentials are independent:
 2. **Registration token leaked:** revoke it (procedure A, step 4), then create a new one. Anyone who held it could have registered new agents, or re-registered an existing agent name in its pools.
    **Robot leaked:** rotate it at once (procedure D), or revoke it if the autoscaling group is gone. Anyone who held it could have registered new agents into its pools; a robot can re-register only agents it registered itself. List them with `GET /api/agents?registeredBy={id}` and delete any you do not recognise.
 3. **Rebuild** a compromised host from a clean image and register it with a new token.
-4. **Review the audit log** for `agent.register`, `agent.reregister`, `regtoken.create`, `regtoken.revoke`, `robot.create`, `robot.rotate`, `robot.revoke` and `agent.update`, and review which dispatches the agent ran. The registration rows carry `registrationTokenId` (or `robotId` for a robot) and `clientAddress`, so you can list every agent a leaked token or robot registered. The server log also warns `agent registration refused`, with name, pool and client address, for each refused attempt:
+4. **Review the audit log** for `agent.register`, `agent.reregister`, `regtoken.create`, `regtoken.revoke`, `regtoken.renew`, `robot.create`, `robot.rotate`, `robot.revoke` and `agent.update`, and review which dispatches the agent ran. The registration rows carry `registrationTokenId` (or `robotId` for a robot) and `clientAddress`, so you can list every agent a leaked token or robot registered. The server log also warns `agent registration refused`, with name, pool and client address, for each refused attempt:
 
    ```bash
    curl -sS "https://ci.example.internal/api/audit?action=agent.reregister" \

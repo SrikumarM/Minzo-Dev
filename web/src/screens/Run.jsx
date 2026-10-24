@@ -16,7 +16,7 @@ import { LogViewer } from '../logstream.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Glyph } from '../ui/Glyph.jsx';
 import { Icon } from '../ui/Icon.jsx';
-import { H1 } from '../ui/PageHeader.jsx';
+import { H1, ProjectLink } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { Status } from '../ui/Status.jsx';
 import { Tabs } from '../ui/Tabs.jsx';
@@ -113,6 +113,7 @@ function RunPage({ id, session }) {
         </div>
       )}
       <header className="mb-[30px]">
+        <ProjectLink project={run.project} />
         <div className="flex flex-wrap items-start justify-between gap-4">
           <h1 className={`${H1} min-w-0 flex-[1_1_420px] [overflow-wrap:anywhere]`}>{runTitle(run)}</h1>
           <div className="flex flex-wrap gap-2">

@@ -16,7 +16,8 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// roleRule is the immutable role id: lower-case letters, digits and '_', like the built-in ids.
+// roleRule is the immutable role id: lower-case letters, digits and '_', like the built-in ids. An
+// id typed in capitals is folded to lower case first (ADR 0025).
 var roleRule = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 
 // roleRoutes declares the role routes (plan R23, R26-R28, R31); table appends them (plan KTD3).
@@ -173,11 +174,26 @@ func escalation(missing []string) error {
 	return e
 }
 
+// roleNameFree refuses with 409 a name another role than except has, ignoring case.
+// shortcut: uniqueness is checked here and no index backs it, so two concurrent creates can both
+// pass and roles that already share a name stay, add a unique index on lower(name) once the
+// duplicates are renamed (TD-115).
+func roleNameFree(c *call, tx pgx.Tx, name, except string) error {
+	taken, err := store.RoleNameTaken(c.ctx(), tx, name, except)
+	if err == nil && taken {
+		return conflictErr("a role named %q exists; names ignore case", name)
+	}
+	return err
+}
+
 // createRole creates a role from scratch or as a clone, whose grants the client copied (R23).
 func (s *Server) createRole(c *call) error {
 	var b roleBody
 	if err := decode(c, &b); err != nil {
 		return err
+	}
+	if b.ID != nil {
+		*b.ID = strings.ToLower(*b.ID)
 	}
 	if b.ID == nil || !roleRule.MatchString(*b.ID) {
 		return badRequest("id must be 1 to 64 characters from a-z, 0-9 and '_', starting with a letter")
@@ -193,6 +209,9 @@ func (s *Server) createRole(c *call) error {
 		return err
 	}
 	err := s.tx(c, func(tx pgx.Tx) error {
+		if err := roleNameFree(c, tx, r.Name, r.ID); err != nil {
+			return err
+		}
 		err := store.CreateRole(c.ctx(), tx, r)
 		if errors.Is(err, store.ErrConflict) {
 			return conflictErr("role %q exists", r.ID)
@@ -219,7 +238,7 @@ func (s *Server) updateRole(c *call) error {
 	if b.ID != nil {
 		return badRequest("a role's id cannot change")
 	}
-	id := c.r.PathValue("id")
+	id := strings.ToLower(c.r.PathValue("id"))
 	if id == rbac.AdminRole {
 		return errLocked
 	}
@@ -232,6 +251,11 @@ func (s *Server) updateRole(c *call) error {
 		r = old
 		if err := b.apply(&r); err != nil {
 			return err
+		}
+		if r.Name != old.Name {
+			if err := roleNameFree(c, tx, r.Name, id); err != nil {
+				return err
+			}
 		}
 		if err := escalation(append(c.covers(scopes(old.Grants), ""), c.covers(scopes(r.Grants), "")...)); err != nil {
 			return err
@@ -254,7 +278,7 @@ func (s *Server) updateRole(c *call) error {
 
 // deleteRole deletes a role that no user holds and no approval check names (R26).
 func (s *Server) deleteRole(c *call) error {
-	id := c.r.PathValue("id")
+	id := strings.ToLower(c.r.PathValue("id"))
 	if id == rbac.AdminRole {
 		return errLocked
 	}

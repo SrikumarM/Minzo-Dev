@@ -8,7 +8,7 @@ import { api } from '../lib/api.js';
 import { splitList } from '../lib/admin.js';
 import { projectPath } from '../lib/router.js';
 import { useAction, usePoll } from '../hooks.js';
-import { SideSheet } from '../ui/Dialog.jsx';
+import { Dialog } from '../ui/Dialog.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Field } from '../ui/Field.jsx';
@@ -190,10 +190,10 @@ function EditTags({ env, resource, onClose }) {
     if (await act.run(() => api(`/api/environments/${env}/resources/${resource.id}`, { method: 'PATCH', body }))) onClose(true);
   };
   return (
-    <SideSheet title={`Tags of ${resource.name}`} onClose={() => onClose(false)} onSubmit={submit} submitLabel="Save tags" busy={act.busy} error={act.error}>
+    <Dialog title={`Tags of ${resource.name}`} onClose={() => onClose(false)} onSubmit={submit} submitLabel="Save tags" busy={act.busy} error={act.error}>
       <Field label="Tags" hint="Separate tags with commas.">
         <input value={tags} onChange={(e) => setTags(e.target.value)} />
       </Field>
-    </SideSheet>
+    </Dialog>
   );
 }

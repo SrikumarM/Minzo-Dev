@@ -205,7 +205,10 @@ func (c *Creator) finish(ctx context.Context, p *Prepared, vars map[string]strin
 		}
 	}
 	for _, r := range p.Plan.Resources.Pipelines {
-		project := cmp.Or(r.Project, p.Pipeline.Project)
+		project, err := store.ProjectName(ctx, c.DB, cmp.Or(r.Project, p.Pipeline.Project))
+		if err != nil {
+			return err
+		}
 		src, err := store.PipelineByName(ctx, c.DB, project, r.Source)
 		if errors.Is(err, store.ErrNotFound) {
 			l.Errorf(at, "pipeline resource '%s': project '%s' has no pipeline '%s'", r.Alias, project, r.Source)
@@ -244,6 +247,9 @@ func (c *Creator) finish(ctx context.Context, p *Prepared, vars map[string]strin
 		}
 		p.resources[r.Alias] = e
 	}
+	if err := c.canonicalNames(ctx, p); err != nil {
+		return err
+	}
 	// shortcut: the project is the boundary of the library, so any pipeline of a project, on any
 	// branch, may use any of its groups and secure files, and environment checks do not gate them;
 	// add a grant table when teams need to limit a group or file to some pipelines (TD-64).
@@ -259,6 +265,36 @@ func (c *Creator) finish(ctx context.Context, p *Prepared, vars map[string]strin
 	p.Diagnostics = append(p.Diagnostics, l.Items()...)
 	if l.HasErrors() {
 		p.Plan = nil
+	}
+	return nil
+}
+
+// canonicalNames writes the pool and environment of each job of the plan in the spelling the
+// server stores, so the names the run keeps and compares match (ADR 0025). A name that matches no
+// object, or holds a $(macro), stays as typed.
+func (c *Creator) canonicalNames(ctx context.Context, p *Prepared) (err error) {
+	pools, envs := map[string]string{}, map[string]string{}
+	for _, st := range p.Plan.Stages {
+		for _, j := range st.Jobs {
+			if j.Pool != nil && !j.Pool.Server && j.Pool.Name != "" {
+				typed := j.Pool.Name
+				if _, seen := pools[typed]; !seen {
+					if pools[typed], err = store.PoolName(ctx, c.DB, typed); err != nil {
+						return err
+					}
+				}
+				j.Pool.Name = pools[typed]
+			}
+			if e := j.Environment; e != nil && e.Name != "" {
+				typed := e.Name
+				if _, seen := envs[typed]; !seen {
+					if envs[typed], err = store.EnvironmentName(ctx, c.DB, p.Pipeline.Project, typed); err != nil {
+						return err
+					}
+				}
+				e.Name = envs[typed]
+			}
+		}
 	}
 	return nil
 }

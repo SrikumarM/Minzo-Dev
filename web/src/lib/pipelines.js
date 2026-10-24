@@ -5,21 +5,27 @@
 
 const byName = (a, b) => a.name.localeCompare(b.name);
 
-// folderTree is the All tab's tree of a pipeline list: {folders: [{name, path, folders,
-// pipelines}], pipelines} from the root, each level sorted by name. Built from the pipelines the
-// caller sees, so a folder shows only when it holds one of them (R61, R75).
-export function folderTree(pipelines) {
-  const root = { name: '', path: '', folders: [], pipelines: [] };
+// folderTree is the All tab's tree of the folder records and the pipelines the caller sees:
+// {folders: [{name, path, record, folders, pipelines}], pipelines} from the root, each level sorted
+// by name. A folder shows when a record or a pipeline uses it, with each parent added once, so an
+// empty record shows too (R61, R75, ADR 0025). Paths merge without regard to case and the first
+// spelling found wins, records before pipelines; record marks a node a folder record backs.
+export function folderTree(pipelines, records = []) {
+  const root = { name: '', path: '', record: false, folders: [], pipelines: [] };
   const index = new Map([['', root]]);
   const node = (path) => {
-    if (!index.has(path)) {
+    const key = path.toLowerCase();
+    if (!index.has(key)) {
       const at = path.lastIndexOf('/');
-      const n = { name: path.slice(at + 1), path, folders: [], pipelines: [] };
-      node(at < 0 ? '' : path.slice(0, at)).folders.push(n);
-      index.set(path, n);
+      const parent = node(at < 0 ? '' : path.slice(0, at));
+      const name = path.slice(at + 1);
+      const n = { name, path: parent.path ? `${parent.path}/${name}` : name, record: false, folders: [], pipelines: [] };
+      parent.folders.push(n);
+      index.set(key, n);
     }
-    return index.get(path);
+    return index.get(key);
   };
+  for (const r of records) node(r.path).record = true;
   for (const p of pipelines) node(p.folder).pipelines.push(p);
   for (const n of index.values()) n.folders.sort(byName), n.pipelines.sort(byName);
   return root;
@@ -29,15 +35,13 @@ export function folderTree(pipelines) {
 export const recent = (pipelines) =>
   pipelines.filter((p) => p.lastRun).sort((a, b) => Date.parse(b.lastRun.createdAt) - Date.parse(a.lastRun.createdAt) || byName(a, b));
 
-// folderPaths lists every folder of the pipelines and each of its parents once, sorted, for the
+// folderPaths lists every folder of the records and the pipelines, each parent once, sorted, for the
 // folder picker (R63).
-export function folderPaths(pipelines) {
-  const out = new Set();
-  for (const { folder } of pipelines) {
-    const segs = folder ? folder.split('/') : [];
-    segs.forEach((_, i) => out.add(segs.slice(0, i + 1).join('/')));
-  }
-  return [...out].sort();
+export function folderPaths(pipelines, records = []) {
+  const out = [];
+  const walk = (n) => n.folders.forEach((f) => (out.push(f.path), walk(f)));
+  walk(folderTree(pipelines, records));
+  return out.sort();
 }
 
 // runTitle is a run as lists name it: "build number • commit message", or the build number alone

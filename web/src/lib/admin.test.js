@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  auditAction, auditRows, bytes, capabilitiesText, connectionBody, groupBody, groupRows, parseCapabilities, rolesBody, rolesForm, rowCursor, splitList,
+  auditAction, auditRows, bytes, capabilitiesText, connectionBody, groupBody, groupRows, parseCapabilities, rolesBody, rolesForm, rowCursor, splitList, renewExpiry, tokenState,
 } from './admin.js';
 
 test('an action ending in * is an area the browser filters; any other action goes to the server', () => {
@@ -99,4 +99,17 @@ test('an edit sends only what changed, and a secret only when replaced', () => {
   assert.deepEqual(connectionBody(conn, { ...blank, kind: 'github', name: 'gh2', triggerMode: 'both', replaceAuth: true, token: 'n', replaceSecret: true, webhookSecret: '' }), {
     name: 'gh2', auth: { token: 'n' }, triggerMode: 'both', webhookSecret: '',
   });
+});
+
+test('a token is Revoked, Expired, Used up or Active, and a revoked one cannot be renewed', () => {
+  const now = Date.parse('2026-10-24T12:00:00Z');
+  const t = { expiresAt: '2026-11-01T00:00:00Z', uses: 1, maxUses: null, revokedAt: null };
+  assert.deepEqual(tokenState(t, now), { lamp: 'idle', label: 'Active', renewable: true });
+  assert.deepEqual(tokenState({ ...t, expiresAt: '2026-10-23T00:00:00Z' }, now), { lamp: 'disabled', label: 'Expired', renewable: true });
+  assert.deepEqual(tokenState({ ...t, uses: 3, maxUses: 3 }, now), { lamp: 'disabled', label: 'Used up', renewable: true });
+  assert.deepEqual(tokenState({ ...t, revokedAt: '2026-10-20T00:00:00Z', expiresAt: '2026-10-01T00:00:00Z' }, now), { lamp: 'canceled', label: 'Revoked', renewable: false });
+});
+
+test('a renewal sets the expiry to now plus the days', () => {
+  assert.equal(renewExpiry(30, Date.parse('2026-10-24T12:00:00Z')), '2026-11-23T12:00:00.000Z');
 });

@@ -404,6 +404,10 @@ func TestArtifactResolveProjectByID(t *testing.T) {
 	if r.RunID != build.ID {
 		t.Errorf("by id = %d, want %d", r.RunID, build.ID)
 	}
+	decodeBody(t, j.resolve(protocol.ResolveRequest{BuildType: "specific", Project: "ALPHA", Definition: "api"}).want(http.StatusOK), &r)
+	if r.RunID != build.ID {
+		t.Errorf("project in capitals = %d, want %d", r.RunID, build.ID)
+	}
 	if got := j.resolve(protocol.ResolveRequest{BuildType: "specific", Project: ids["beta"], Definition: "lib"}); got.Code != http.StatusForbidden {
 		t.Errorf("another project by id: %d %s", got.Code, got.Body.String())
 	}

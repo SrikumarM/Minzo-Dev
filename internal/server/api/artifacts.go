@@ -316,7 +316,9 @@ func (s *Server) pickRun(ctx context.Context, run store.Run, req protocol.Resolv
 		return 0, badRequest("definition is required when buildType is specific")
 	}
 	project := cmp.Or(req.Project, run.Project)
-	if project != run.Project {
+	if strings.EqualFold(project, run.Project) {
+		project = run.Project
+	} else {
 		// The project may be given by id.
 		id, perr := strconv.ParseInt(project, 10, 64)
 		own, err := store.ListProjects(ctx, s.pool, []string{run.Project}, 0, 1)

@@ -51,8 +51,8 @@ test.describe('as relmgr, deciding on the run page', () => {
     await expect(production).toContainText('0 of 1 approved');
 
     await page.getByRole('button', { name: 'Review', exact: true }).click();
-    const sheet = page.getByRole('dialog', { name: 'Waiting for review' });
-    const item = sheet.getByRole('article', { name: 'Approval for production' });
+    const dialog = page.getByRole('dialog', { name: 'Waiting for review' });
+    const item = dialog.getByRole('article', { name: 'Approval for production' });
     await expect(item).toContainText('Waiting for approval, 0 of 1');
     await expect(item.getByRole('link', { name: 'production' })).toHaveAttribute('href', `/p/web/environments/${seed().environments.production}`);
     await item.getByLabel(/^Comment/).fill('Change ticket checked');
@@ -61,11 +61,11 @@ test.describe('as relmgr, deciding on the run page', () => {
     await item.getByRole('button', { name: 'Approve' }).click();
     await expect(page.getByRole('status').filter({ hasText: `Approved ${run('inbox').buildNumber} for production` })).toBeVisible();
     await expect(item).toHaveCount(0);
-    const decided = sheet.getByRole('list', { name: 'Decided approvals' }).getByRole('listitem');
+    const decided = dialog.getByRole('list', { name: 'Decided approvals' }).getByRole('listitem');
     await expect(decided).toContainText('Approved, production');
     await expect(decided).toContainText('Approved by relmgr');
     await expect(decided).toContainText('Change ticket checked');
-    await sheet.getByRole('button', { name: 'Close' }).first().click();
+    await dialog.getByRole('button', { name: 'Close' }).first().click();
     await expect(banner(page)).toHaveCount(0);
     await expect(production).toContainText(/Running|Succeeded/, { timeout: 30_000 });
   });
@@ -79,8 +79,8 @@ test.describe('as dev.a, an approver of dash-approve', () => {
     await page.goto(`/runs/${id}`);
     await expect(banner(page)).toHaveText('1 approval needs your review before this run can continue to production');
     await page.getByRole('button', { name: 'Review', exact: true }).click();
-    const sheet = page.getByRole('dialog', { name: 'Waiting for review' });
-    const item = sheet.getByRole('article', { name: 'Approval for production' });
+    const dialog = page.getByRole('dialog', { name: 'Waiting for review' });
+    const item = dialog.getByRole('article', { name: 'Approval for production' });
     await item.getByLabel(/^Comment/).fill('Not this one');
 
     // Hold this page's approvals poll, so it still shows the approval as pending when relmgr decides.
@@ -100,9 +100,9 @@ test.describe('as dev.a, an approver of dash-approve', () => {
 
     await item.getByRole('button', { name: 'Reject' }).click();
     release();
-    await expect(sheet.getByRole('alert')).toContainText(/Approval \d+ is approved/);
-    await expect(sheet).toBeVisible();
-    await expect(sheet.getByRole('list', { name: 'Decided approvals' })).toContainText('Approved by relmgr');
+    await expect(dialog.getByRole('alert')).toContainText(/Approval \d+ is approved/);
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('list', { name: 'Decided approvals' })).toContainText('Approved by relmgr');
     await expect(banner(page)).toHaveCount(0);
   });
 });

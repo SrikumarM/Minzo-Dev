@@ -2,23 +2,28 @@
 //
 // Pipelines (plan R59-R63): Recent (pipelines with runs, newest run first), All (the folder tree)
 // and Runs (the project's runs), with one search box that filters Recent and All by name. The
-// list polls every 15 s (R74). RunHistory, StageStrip, FolderPicker and the New pipeline sheet are
-// also the pipeline page's. Props: see the route table in app.jsx.
+// list polls every 15 s (R74). The tree is the union of the folder records and the pipelines' folders
+// (ADR 0025), so a folder made with New folder shows before it holds a pipeline. RunHistory,
+// StageStrip, FolderPicker and the New pipeline dialog are also the pipeline page's. Props: see the
+// route table in app.jsx.
 import { useState } from 'react';
 import { api } from '../lib/api.js';
 import { GIT_KINDS } from '../lib/admin.js';
+import { NAME_HINT } from '../lib/names.js';
 import { allPages } from '../lib/dashboard.js';
 import { folderPaths, folderTree, recent, runTitle } from '../lib/pipelines.js';
 import { named, shortBranch } from '../lib/run.js';
 import { projectPath } from '../lib/router.js';
 import { statusOf } from '../lib/status.js';
 import { navigate, useAction, usePoll } from '../hooks.js';
+import { Confirm } from '../ui/Confirm.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
-import { SideSheet } from '../ui/Dialog.jsx';
+import { Dialog } from '../ui/Dialog.jsx';
 import { Empty } from '../ui/Empty.jsx';
 import { Field } from '../ui/Field.jsx';
 import { Glyph } from '../ui/Glyph.jsx';
 import { Icon } from '../ui/Icon.jsx';
+import { OverflowMenu } from '../ui/OverflowMenu.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { Select } from '../ui/Select.jsx';
@@ -27,6 +32,7 @@ import { ROW, RULE } from '../ui/Table.jsx';
 import { Tabs } from '../ui/Tabs.jsx';
 import { Duration, Time } from '../ui/Time.jsx';
 import { Toolbar } from '../ui/Toolbar.jsx';
+import { useToast } from '../ui/Toast.jsx';
 
 const TABS = [
   { id: 'recent', label: 'Recent' },
@@ -45,45 +51,99 @@ const END = 'text-right text-sm whitespace-nowrap text-ink-2 tabular-nums';
 // shortcut: Recent and All read every page of the pipeline list, add server-side recent order and folder paging when a project passes about 500 pipelines (TD-94)
 export const pipelinesOf = (project) => allPages(api, `/api/projects/${encodeURIComponent(project)}/pipelines`);
 
+// foldersOf reads the project's folder records ({path, ...}); the route answers a page like the other lists.
+export const foldersOf = (project) => allPages(api, `/api/projects/${encodeURIComponent(project)}/folders`);
+
 export default function Pipelines({ project, query, session }) {
   const [tab, setTab] = useState(TABS.some((t) => t.id === query.get('tab')) ? query.get('tab') : 'recent');
   const [search, setSearch] = useState('');
   const [adding, setAdding] = useState(false);
-  const list = usePoll(() => pipelinesOf(project), 15000, [project]);
+  const [addingFolder, setAddingFolder] = useState(false);
+  const [deleting, setDeleting] = useState(null);
+  const toast = useToast();
+  const list = usePoll(async () => {
+    const [pipelines, folders] = await Promise.all([pipelinesOf(project), foldersOf(project)]);
+    return { pipelines, folders };
+  }, 15000, [project]);
   const add = session.can('pipelines.create', project) && (
     <button type="button" className="primary" onClick={() => setAdding(true)}>
       New pipeline
     </button>
   );
+  const addFolder = session.can('pipelines.folders.create', project) && (
+    <button type="button" onClick={() => setAddingFolder(true)}>
+      New folder
+    </button>
+  );
+  const canDelete = session.can('pipelines.folders.delete', project);
   const q = search.trim().toLowerCase();
-  const found = (list.data ?? []).filter((p) => p.name.toLowerCase().includes(q));
+  const found = (list.data?.pipelines ?? []).filter((p) => p.name.toLowerCase().includes(q));
   const shown = tab === 'recent' ? recent(found) : found;
   const noun = (n) => `${n} ${n === 1 ? 'pipeline' : 'pipelines'}`;
   return (
     <>
-      <PageHeader title="Pipelines" description={`Pipelines of ${project}`} actions={add} />
+      <PageHeader title="Pipelines" description={`Pipelines of ${project}`} actions={
+          (add || addFolder) && (
+            <>
+              {addFolder}
+              {add}
+            </>
+          )
+        }
+      />
       <Tabs label="Pipeline views" tabs={TABS} value={tab} onChange={setTab} />
       {tab === 'runs' ? (
-        <ProjectRuns project={project} pipelines={list.data ?? []} />
+        <ProjectRuns project={project} pipelines={list.data?.pipelines ?? []} />
       ) : (
         <>
           <Toolbar searchLabel="Search pipelines" search={search} onSearch={setSearch} count={list.data && noun(shown.length)} />
-          <Panel poll={list} empty={(d) => d.length === 0} emptyText={`No pipeline in ${project} yet. Create one to start running builds.`} emptyAction={add}>
-            {() =>
-              shown.length === 0 ? (
+          <Panel
+            poll={list}
+            empty={(d) => d.pipelines.length === 0 && d.folders.length === 0}
+            emptyText={`No pipeline in ${project} yet. Create one to start running builds.`}
+            emptyAction={add}
+          >
+            {(d) =>
+              shown.length === 0 && !(tab === 'all' && !q && d.folders.length > 0) ? (
                 <div className={RULE}>
                   <Empty>{q ? `No pipeline name contains “${search.trim()}”.` : 'No pipeline has run yet. Open one from All and run it.'}</Empty>
                 </div>
               ) : tab === 'recent' ? (
                 <Recent project={project} pipelines={shown} />
               ) : (
-                <Tree project={project} node={folderTree(shown)} open={q !== ''} />
+                <Tree project={project} node={folderTree(shown, q ? [] : d.folders)} open={q !== ''} onDelete={canDelete ? setDeleting : null} />
               )
             }
           </Panel>
         </>
       )}
-      {adding && <NewPipeline project={project} pipelines={list.data ?? []} onClose={() => setAdding(false)} />}
+      {adding && <NewPipeline project={project} pipelines={list.data?.pipelines ?? []} onClose={() => setAdding(false)} />}
+      {addingFolder && (
+        <NewFolder
+          project={project}
+          onClose={() => setAddingFolder(false)}
+          onCreated={(path) => {
+            setAddingFolder(false);
+            toast(`Folder ${path} created`);
+            list.reload();
+          }}
+        />
+      )}
+      {deleting && (
+        <Confirm
+          title={`Delete folder ${deleting}?`}
+          label="Delete folder"
+          path={`/api/projects/${encodeURIComponent(project)}/folders?path=${encodeURIComponent(deleting)}`}
+          text={`The folder ${deleting} goes. A folder that holds a pipeline or another folder cannot be deleted; move the pipelines out first.`}
+          onClose={(done) => {
+            setDeleting(null);
+            if (done) {
+              toast(`Folder ${deleting} deleted`);
+              list.reload();
+            }
+          }}
+        />
+      )}
     </>
   );
 }
@@ -140,10 +200,11 @@ function Recent({ project, pipelines }) {
 }
 
 // Tree: the All tab's folders, each a disclosure button, then its pipelines (R61). open shows
-// every folder, as while searching.
+// every folder, as while searching. A folder a record backs has a menu with Delete when onDelete is
+// set; one that exists only through its pipelines has none (ADR 0025).
 const PIPE = 'grid grid-cols-[16px_minmax(0,1fr)] items-center gap-x-3.5 gap-y-0.5 sm:grid-cols-[16px_minmax(0,1fr)_minmax(0,1.3fr)]';
 
-function Tree({ project, node, open }) {
+function Tree({ project, node, open, onDelete }) {
   const [closed, setClosed] = useState(() => new Set());
   const toggle = (path) => setClosed((c) => new Set(c.has(path) ? [...c].filter((x) => x !== path) : [...c, path]));
   const level = (n, top) => (
@@ -152,16 +213,21 @@ function Tree({ project, node, open }) {
         const expanded = open || !closed.has(f.path);
         return (
           <li key={f.path}>
-            <button
-              type="button"
-              className="min-h-10 w-full justify-start rounded-none border-x-0 border-t-0 border-rule px-1.5 max-sm:min-h-11"
-              aria-expanded={expanded}
-              onClick={() => toggle(f.path)}
-            >
-              <Glyph name={expanded ? 'chevron' : 'next'} />
-              <Glyph name="folder" />
-              {f.name}
-            </button>
+            <div className="flex items-center border-b border-rule">
+              <button
+                type="button"
+                className="min-h-10 min-w-0 flex-1 justify-start rounded-none border-0 px-1.5 max-sm:min-h-11"
+                aria-expanded={expanded}
+                onClick={() => toggle(f.path)}
+              >
+                <Glyph name={expanded ? 'chevron' : 'next'} />
+                <Glyph name="folder" />
+                {f.name}
+              </button>
+              {f.record && onDelete && (
+                <OverflowMenu label={`More actions for folder ${f.path}`} items={[{ label: 'Delete folder', danger: true, onSelect: () => onDelete(f.path) }]} />
+              )}
+            </div>
             {expanded && level(f)}
           </li>
         );
@@ -302,10 +368,11 @@ export function RunHistory({ project, pipelineId, names, filters, emptyText }) {
 
 const ROOT = '/';
 
-// FolderPicker picks a folder the project's pipelines already use, or takes a new path, which wins
-// (R63). It calls onChange with the folder path, "" for the root.
-export function FolderPicker({ value, onChange, pipelines }) {
-  const known = folderPaths(pipelines);
+// FolderPicker picks a folder the project's folder records or pipelines already use, or takes a new
+// path, which wins (R63). It calls onChange with the folder path, "" for the root.
+export function FolderPicker({ project, value, onChange, pipelines }) {
+  const records = usePoll(() => foldersOf(project), null, [project]);
+  const known = folderPaths(pipelines, records.data ?? []);
   const [picked, setPicked] = useState(known.includes(value) ? value : ROOT);
   const [typed, setTyped] = useState('');
   const set = (p, t) => {
@@ -323,6 +390,24 @@ export function FolderPicker({ value, onChange, pipelines }) {
   );
 }
 
+// NewFolder makes a folder record by path; it exists before any pipeline uses it. The server
+// answers the stored spelling, and a 400 or 409 shows in the dialog.
+function NewFolder({ project, onClose, onCreated }) {
+  const [path, setPath] = useState('');
+  const act = useAction();
+  const submit = async () => {
+    const res = await act.run(() => api(`/api/projects/${encodeURIComponent(project)}/folders`, { method: 'POST', body: { path: path.trim() } }));
+    if (res) onCreated(res.value?.path ?? path.trim());
+  };
+  return (
+    <Dialog title="New folder" onClose={onClose} onSubmit={submit} submitLabel="Create folder" busy={act.busy} error={act.error}>
+      <Field label="Path" hint={`Names separated by /, such as web/frontend, up to 8 levels. ${NAME_HINT}`}>
+        <input required maxLength={255} value={path} onChange={(e) => setPath(e.target.value)} />
+      </Field>
+    </Dialog>
+  );
+}
+
 function NewPipeline({ project, pipelines, onClose }) {
   const conns = usePoll(async () => (await allPages(api, '/api/connections')).filter((c) => c.project === project && GIT_KINDS.includes(c.kind)), null, [project]);
   const [f, setF] = useState({ name: '', connection: '', repo: '', defaultBranch: 'main', yamlPath: 'pipeline.yml', folder: '' });
@@ -334,7 +419,7 @@ function NewPipeline({ project, pipelines, onClose }) {
     if (res) navigate(projectPath(project, `/pipelines/${res.value.id}`));
   };
   return (
-    <SideSheet title="New pipeline" onClose={onClose} onSubmit={submit} submitLabel="Create pipeline" busy={act.busy} error={act.error}>
+    <Dialog title="New pipeline" onClose={onClose} onSubmit={submit} submitLabel="Create pipeline" busy={act.busy} error={act.error}>
       <Field label="Name">
         <input required maxLength={100} value={f.name} onChange={set('name')} />
       </Field>
@@ -358,7 +443,7 @@ function NewPipeline({ project, pipelines, onClose }) {
       <Field label="YAML path">
         <input required value={f.yamlPath} onChange={set('yamlPath')} />
       </Field>
-      <FolderPicker value="" onChange={(folder) => setF((x) => ({ ...x, folder }))} pipelines={pipelines} />
-    </SideSheet>
+      <FolderPicker project={project} value="" onChange={(folder) => setF((x) => ({ ...x, folder }))} pipelines={pipelines} />
+    </Dialog>
   );
 }

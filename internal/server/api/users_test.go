@@ -121,7 +121,7 @@ func TestProjects(t *testing.T) {
 	post("platform").want(http.StatusCreated)
 	post("payments").want(http.StatusCreated)
 	post("platform").want(http.StatusConflict)
-	post("Platform").want(http.StatusBadRequest)
+	post("Platform").want(http.StatusConflict) // names ignore case
 	post("bad name").want(http.StatusBadRequest)
 	if len(e.audits("project.create")) != 2 {
 		t.Fatal("project.create rows")

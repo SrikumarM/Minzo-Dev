@@ -1,22 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Connections and Library (U14): a connection is created from a side sheet and appears in the
+// Connections and Library (U14): a connection is created from a dialog and appears in the
 // list, a stored connection's secrets read Set with Replace and never reach the page, and both
 // Library tabs list what the project shares.
 import { test, expect, as, seed, shot } from '../setup.mjs';
 
 test.use({ storageState: as('admin') });
 
-test('a connection is created from a sheet and appears in the list', async ({ page }) => {
+test('a connection is created from a dialog and appears in the list', async ({ page }) => {
   await page.goto('/p/web/connections');
   await page.getByRole('button', { name: 'New connection' }).click();
-  const sheet = page.getByRole('dialog', { name: 'New connection' });
-  await sheet.getByLabel('Kind').selectOption('registry');
-  await sheet.getByLabel('Name', { exact: true }).fill('e2e-registry');
-  await sheet.getByLabel(/^URL/).fill('https://registry.example.internal');
-  await sheet.getByLabel('Username').fill('robot');
-  await sheet.getByLabel('Password').fill('e2e-registry-password');
-  await sheet.getByRole('button', { name: 'Create connection' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New connection' });
+  await dialog.getByLabel('Kind').selectOption('registry');
+  await dialog.getByLabel('Name', { exact: true }).fill('e2e-registry');
+  await dialog.getByLabel(/^URL/).fill('https://registry.example.internal');
+  await dialog.getByLabel('Username').fill('robot');
+  await dialog.getByLabel('Password').fill('e2e-registry-password');
+  await dialog.getByRole('button', { name: 'Create connection' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Connection e2e-registry created' })).toBeVisible();
   const row = page.getByRole('row').filter({ hasText: 'e2e-registry' });
   await expect(row).toContainText('https://registry.example.internal');
@@ -28,14 +28,14 @@ test('a connection is created from a sheet and appears in the list', async ({ pa
 test("a connection's secrets read Set with Replace, and the page never holds them", async ({ page }) => {
   await page.goto('/p/web/connections');
   await page.getByRole('button', { name: 'Edit web-git' }).click();
-  const sheet = page.getByRole('dialog', { name: 'Edit web-git' });
+  const dialog = page.getByRole('dialog', { name: 'Edit web-git' });
   for (const name of ['Replace webhook secret', 'Replace credentials']) {
     // The stored value's place reads "Set" beside its Replace button.
-    await expect(sheet.getByRole('button', { name }).locator('..')).toHaveText('SetReplace');
+    await expect(dialog.getByRole('button', { name }).locator('..')).toHaveText('SetReplace');
   }
   expect(await page.content()).not.toContain(seed().webhookSecret);
   await shot(page, 'connection-edit');
-  await sheet.getByRole('button', { name: 'Cancel' }).click();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
 });
 
 test('Library lists the variable groups and secure files of the project', async ({ page }) => {

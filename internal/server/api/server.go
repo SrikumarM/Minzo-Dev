@@ -87,6 +87,7 @@ type route struct {
 
 // call is one request on its way through the gates.
 type call struct {
+	s      *Server
 	w      http.ResponseWriter
 	r      *http.Request
 	rt     route
@@ -225,12 +226,13 @@ func (s *Server) table() []route {
 		project(r("GET", "/api/approvals", rbac.ApprovalsView, s.approvals)),
 		project(r("POST", "/api/approvals/{id}/approve", rbac.ApprovalsView, s.approve)),
 		project(r("POST", "/api/approvals/{id}/reject", rbac.ApprovalsView, s.reject)),
-	}, s.roleRoutes(), s.robotRoutes(), s.auditRoutes(), s.guideRoutes(), s.historyRoutes(), s.environmentRoutes())
+	}, s.roleRoutes(), s.robotRoutes(), s.auditRoutes(), s.guideRoutes(), s.historyRoutes(), s.environmentRoutes(),
+		s.renewRoutes(), s.folderRoutes())
 }
 
 func (s *Server) handle(rt route) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		c := &call{w: w, r: r, rt: rt}
+		c := &call{s: s, w: w, r: r, rt: rt}
 		if err := s.gates(c); err != nil {
 			s.fail(c, err)
 		}
@@ -265,6 +267,14 @@ func (s *Server) gates(c *call) error {
 	}
 	if c.rt.SessionOnly && caller.Via != auth.ViaSession {
 		return forbidden("session_only", "this call needs a signed-in browser session, not an API token")
+	}
+	// A project typed in any case reaches the stored one before the permission check (ADR 0025).
+	if raw := c.r.PathValue("p"); raw != "" {
+		stored := raw
+		if err := c.project(&stored); err != nil {
+			return err
+		}
+		c.r.SetPathValue("p", stored)
 	}
 	if !rbac.Require(c.p, c.rt.Route, c.r) {
 		return missing(c.rt.Perm)
@@ -316,6 +326,16 @@ func (c *call) hold(tx pgx.Tx) error {
 	if err == nil && !live {
 		return errUnauthorized
 	}
+	return err
+}
+
+// project replaces the project name at name, typed in any case, with its stored spelling; a name
+// that matches no project stays as typed, so the usual 403 or 404 follows.
+func (c *call) project(name *string) (err error) {
+	if *name == "" {
+		return nil
+	}
+	*name, err = store.ProjectName(c.ctx(), c.s.pool, *name)
 	return err
 }
 

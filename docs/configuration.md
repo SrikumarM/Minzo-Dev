@@ -16,8 +16,68 @@ This page lists every setting of `ci-server` and `ci-agent`: server environment 
 | `ci-server migrate` | Apply the embedded SQL migrations from `migrations/` and exit. Each file runs once, in its own transaction, under a database lock, so replicas starting together apply it once. A failed file leaves the database at the last applied migration; the command exits 1 naming the file. A database with a migration this binary does not have is refused. |
 | `ci-server bootstrap-admin --username admin [--force]` | Create the first global Admin, or re-enable that user as one, and print a one-time password on stdout. Refused while an enabled global Admin exists, unless `--force` is given to recover access. See [rbac.md](rbac.md#bootstrap-admin). |
 | `ci-server audit verify [--anchor <seq>:<hash>]` | Walk the audit hash chain and print `verified` with the row count and head, or `broken` with the first break, then the unsealed rows. With `--anchor`, also fail when the chain no longer holds that row with that hash. Stores the result for the Audit log screen. Exits 0 when verified, 1 when broken and 2 on any error. Applies pending migrations first, like `migrate`. See [security.md](security.md#audit-log-integrity). |
+| `ci-server seed-demo --i-understand-this-is-demo-data` | Fill a development database with sample data so every screen of the web UI has rows. Refuses with status 2, before it writes anything, unless every guard holds. **Development databases only; the data cannot be removed.** See [Demo data](#demo-data-seed-demo). |
 | `ci-server version` | Print the version. |
 | `ci-server task import <dir\|zip>` | Post-v1, with plugin tasks: validate a plugin `task.yaml`, store the bundle in object storage, register the task. See [plugin-sdk.md](plugin-sdk.md). |
+
+### Demo data (`seed-demo`)
+
+> **Warning: run `seed-demo` on a development database only.**
+>
+> - The demo users and the audit rows it writes **cannot be removed**. Audit rows refuse every
+>   UPDATE and DELETE, and the command has no reset. The only way back is to drop the database.
+> - The guards below cannot tell a demo database from a **freshly bootstrapped real one**: a
+>   database with an enabled Admin and no project passes all four. **The long flag
+>   `--i-understand-this-is-demo-data` is the only protection against running the command on real
+>   work.** Do not put it in a script or an alias that can reach a database you care about
+>   ([TD-124](tech-debt.md#register)).
+
+`ci-server seed-demo --i-understand-this-is-demo-data` writes sample data so a new install can be
+shown with every screen filled. It reads `CI_DATABASE_URL` and `CI_MASTER_KEY` (it seals the demo
+connection, variable group and secure file secrets the way `serve` does), applies pending
+migrations, and never starts a server. `serve` never runs it, and a test checks that `serve` cannot
+import it.
+
+It refuses with status 2, and writes nothing, unless all four guards hold:
+
+1. The long flag `--i-understand-this-is-demo-data` is given.
+2. An enabled global Admin exists, so the demo data has someone to sign in as; run
+   `bootstrap-admin` first.
+3. The database holds no run, pipeline or project outside the demo projects. A project is a demo
+   project only when its name starts with `Demo-` and its `project.create` audit row carries
+   `demo: true`, which only this command writes; a `Demo-` project a user made does not count.
+4. `CI_PUBLIC_URL`, when set, names a loopback host (`localhost`, `127.0.0.1` or `[::1]`).
+
+What it writes, each part only when missing, so a second run prints `already seeded` and changes
+nothing:
+
+- Projects `Demo-Shop` and `Demo-Platform`, the pools `demo-linux`, `Demo-Windows` and an empty
+  `demo-spare`, six agents (idle, busy, disabled, offline), registration tokens that are active,
+  expiring tomorrow, expired, revoked and used up, and two robots.
+- The users `demo.admin` (a global Admin), `demo.alice`, `demo.bob`, `demo.carol`, `demo.dave`
+  (disabled) and `demo.erin`, and the role `demo_deployer`. Every demo user has the password in
+  `CI_DEMO_PASSWORD`; when it is empty the command generates one and prints it once, on the line
+  after the count. A demo user that exists keeps their password.
+- Connections for each git host kind under the reserved `.invalid` domain, with sealed credentials
+  that no host accepts. None polls or reports status, so nothing calls a host.
+- Nine pipelines in folders (and two empty folder records), runs backdated over 14 days in every
+  state with Plans from the real compiler, step records and log lines, approvals (pending,
+  approved, rejected), environments with approval and branch checks, a VM environment, two variable
+  groups, two secure files, and audit rows with `"demo": true`.
+
+The seed stands for a run history, not for a live system: the agents never poll, and the one
+running job and the job that waits for an approval only look alive while the server keeps them so.
+Start the demo server with `CI_HEARTBEAT_TIMEOUT=720h`, or the watchdog marks the demo agents
+offline after 45 s and fails the running job. The queued run is a fork pull request waiting for
+authorization, because the scheduler starts any other queued run at once
+([TD-125](tech-debt.md#register)).
+
+```sh
+ci-server migrate
+ci-server bootstrap-admin --username admin
+CI_PUBLIC_URL=http://localhost:8080 CI_MASTER_KEY=...   ci-server seed-demo --i-understand-this-is-demo-data
+CI_HEARTBEAT_TIMEOUT=720h ci-server serve
+```
 
 ### Upgrading with replicas running
 
@@ -73,6 +133,24 @@ Every role keeps the access it had ([rbac.md](rbac.md#migration-from-m14)).
 5. Agents need no change: robots use the registration path and the `rt_` prefix of
    registration tokens.
 
+### Upgrading to M14d (migration 0012)
+
+Migration `0012_names_folders_renew.sql` makes project, pool and environment names unique
+without case, adds the `pipeline_folders` table and grants the new permissions
+([ADR 0025](adr/0025-case-insensitive-names-folder-records-token-renewal-overlay-layer-and-demo-seed.md)). It only moves forward: an older server refuses the database
+afterwards, so upgrade the servers before the agents.
+
+1. Upgrade all replicas together, or stop every old replica before you start a new one. Once 0012
+   has run, an old binary's `INSERT INTO pools ... ON CONFLICT (name)` finds no matching unique
+   constraint and fails, so an agent that registers against an old replica and auto-creates its
+   pool gets an error until that replica is replaced.
+2. Names are lowercase before this version, so the migration normally finds no pair that differs
+   only by case. If a database holds such a pair, the migration stops with `these names collide`
+   and the list of rows, for example `project web / Web`, and changes nothing. Rename or delete
+   one of each pair, then start the server again.
+3. The statements take brief locks and wait at most 10 s for each (`lock_timeout`); when one
+   times out, the migration fails, the server exits, and the next start tries again.
+
 ### Environment variables
 
 | Variable | Default | Required | Description |
@@ -94,6 +172,7 @@ Every role keeps the access it had ([rbac.md](rbac.md#migration-from-m14)).
 | `CI_LOG_RETENTION_DAYS` | `30` | No | Days to keep a dispatch's log lines after the dispatch finished. An integer from 0 to 3650; `0` keeps them for ever. The leader deletes them once a day, and once at start. A dispatch's secret variables go at the same time, but only once its run is completed, so a run that waits at a manual stage keeps the secret outputs its later stages read. |
 | `CI_HEARTBEAT_TIMEOUT` | `45s` | No | An agent with no heartbeat for this long is marked offline and its running dispatches fail with `AgentLost`. Also the length of the watchdog's grace after a gap ([agents.md](agents.md#heartbeat-long-poll-and-the-watchdog)). A Go duration of at least `15s`. |
 | `CI_AGENT_DIR` | `/usr/share/ci/agents` | No | Folder holding `ci-agent-linux-amd64` and `ci-agent-windows-amd64.exe`, served without sign-in at `/download/<name>`. The server image ships both, built with the server's version. A missing file is `404`; the server still starts. No checksum is published for them ([TD-16](tech-debt.md#register)). |
+| `CI_DEMO_PASSWORD` | generated | No | Password of every demo user, read by `seed-demo` only. Empty: `seed-demo` generates one and prints it once. Never applied to a demo user that already exists. |
 | `CI_SESSION_TTL` | `12h` | No | Idle timeout of a UI session: a session unused for this long ends. A positive Go duration such as `12h` or `30m`. Sessions also end 7 days after login, whatever this value. |
 | `CI_TRUSTED_PROXIES` | empty | No | Comma-separated CIDRs or addresses of the reverse proxies in front of the server. When the TCP peer is one of them, the client address for the login rate limit is the rightmost `X-Forwarded-For` entry that is not ([rbac.md](rbac.md#login-rate-limit)). Empty means the peer is always the client. List only the proxies themselves: any host in the list can choose the address the limit counts. |
 
@@ -103,6 +182,7 @@ start. See [TLS](#tls).
 
 Only `serve` needs `CI_PUBLIC_URL`, `CI_MASTER_KEY` and `CI_S3_BUCKET`: it refuses to start when
 one is missing or invalid, while `migrate`, `bootstrap-admin` and `audit verify` run without them.
+`seed-demo` needs `CI_MASTER_KEY` and reads `CI_PUBLIC_URL` as a guard.
 Error messages never show the password in `CI_DATABASE_URL` or the value of `CI_MASTER_KEY`.
 
 Two settings of the design are post-v1, and no code reads them: `CI_EXTERNALS_DIR`, the folder

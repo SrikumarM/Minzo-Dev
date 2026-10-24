@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // React glue shared by every screen: navigation on the history API, the current route, the
-// session context, polling (ADR 0021 "Polling elsewhere") and the busy/error state of an action.
+// session context, polling (ADR 0021 "Polling elsewhere"), dismissing what is open (useDismiss) and
+// the busy/error state of an action.
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { match } from './lib/router.js';
 
@@ -68,6 +69,43 @@ export function usePoll(fn, ms, deps = []) {
     };
   }, [...deps, ms, tick]);
   return { ...state, reload: () => setTick((t) => t + 1) };
+}
+
+// useDismiss closes what is open (close(why)) on a pointer-down outside every ref, when focus moves
+// outside them, on Escape and when the user navigates (ADR 0025 "Overlay layer"). The trigger is
+// one of the refs, so its own click is its toggle. Escape is stopped here, so a dialog around an
+// open list stays open; the pointer-down listener runs in the capture phase, so it sees clicks that
+// a part stops. why is 'outside', 'focus', 'escape' or 'navigate'.
+export function useDismiss(open, close, refs) {
+  const closeRef = useRef(close);
+  closeRef.current = close;
+  const refsRef = useRef(refs);
+  refsRef.current = refs;
+  useEffect(() => {
+    if (!open) return;
+    const outside = (e) => !refsRef.current.some((r) => r.current?.contains(e.target));
+    const down = (e) => outside(e) && closeRef.current('outside');
+    const focus = (e) => outside(e) && closeRef.current('focus');
+    const key = (e) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      closeRef.current('escape');
+    };
+    const leave = () => closeRef.current('navigate');
+    document.addEventListener('pointerdown', down, true);
+    document.addEventListener('focusin', focus);
+    document.addEventListener('keydown', key, true);
+    addEventListener('popstate', leave);
+    addEventListener(MOVED, leave);
+    return () => {
+      document.removeEventListener('pointerdown', down, true);
+      document.removeEventListener('focusin', focus);
+      document.removeEventListener('keydown', key, true);
+      removeEventListener('popstate', leave);
+      removeEventListener(MOVED, leave);
+    };
+  }, [open]);
 }
 
 // useAction runs one call at a time for a form or button: run(fn) resolves to {value} on success

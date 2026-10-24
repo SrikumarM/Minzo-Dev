@@ -1,19 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Pools and agents (docs/web-ui.md section 9). Global: reading needs pools.view and agents.view in
-// a global role, so a user with only project roles sees the server's 403 in each panel (KTD5).
-// An agent's name opens its capabilities in a side sheet; enable, disable and delete sit in the
-// row's overflow menu (R6).
-import { useState } from 'react';
+// Agents (docs/web-ui.md section 9), the default tab of Pools and agents. Global: reading needs
+// agents.view in a global role, so a user with only project roles sees the server's 403 in the
+// panel (KTD5). /agents?pool=<name> opens it filtered to a pool. An agent's name opens its
+// capabilities in a dialog; enable, disable and delete sit in the row's overflow menu (R6).
+import { useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 import { capabilitiesText, parseCapabilities } from '../lib/admin.js';
 import { useAction, usePoll } from '../hooks.js';
-import { SideSheet } from '../ui/Dialog.jsx';
+import { Dialog } from '../ui/Dialog.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Empty } from '../ui/Empty.jsx';
 import { Field } from '../ui/Field.jsx';
-import { Icon } from '../ui/Icon.jsx';
 import { OverflowMenu } from '../ui/OverflowMenu.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
 import { H3, Panel } from '../ui/Panel.jsx';
@@ -24,53 +23,31 @@ import { Tabs } from '../ui/Tabs.jsx';
 import { Time } from '../ui/Time.jsx';
 import { Toolbar } from '../ui/Toolbar.jsx';
 import { useToast } from '../ui/Toast.jsx';
-import { NAME_HINT } from './Environments.jsx';
 import { everyPage } from '../lib/dashboard.js';
+import { AgentTabs, STATUSES } from './Pools.jsx';
 
-const STATUSES = ['idle', 'busy', 'offline', 'disabled'];
 const STATUS_TABS = [{ id: '', label: 'All' }, ...STATUSES.map((s) => ({ id: s, label: s[0].toUpperCase() + s.slice(1) }))];
 const SUB = 'text-[12.5px] text-ink-2';
 
-// Counts is a pool's agents by status as lamps with bold numbers ("3 idle"), skipping zeros.
-function Counts({ agents: c }) {
-  const shown = STATUSES.filter((s) => c[s]);
-  if (shown.length === 0) return <span className="text-ink-2">No agents</span>;
-  return (
-    <span className="inline-flex flex-wrap gap-x-3.5 gap-y-1 text-sm">
-      {shown.map((s) => (
-        <span key={s} className="inline-flex items-center gap-1.5 whitespace-nowrap">
-          <Icon name={s} size={14} />
-          <span>
-            <b className="font-bold tabular-nums">{c[s]}</b> {s}
-          </span>
-        </span>
-      ))}
-    </span>
-  );
-}
-
 export default function Agents({ session, query: address }) {
-  const pools = usePoll(() => everyPage('/api/pools'), 15000);
+  // the pool filter lists the pools only for a caller who may read them
+  const pools = usePoll(() => (session.can('pools.view') ? everyPage('/api/pools') : null), 15000);
   const [filter, setFilter] = useState({ pool: address?.get('pool') || '', status: '' });
   const [search, setSearch] = useState('');
   const query = new URLSearchParams(Object.entries(filter).filter(([, v]) => v)).toString();
-  const agents = usePoll(() => everyPage(`/api/agents?${query}`), 15000, [query]);
-  const [creating, setCreating] = useState(false);
+  const polled = usePoll(() => everyPage(`/api/agents?${query}`), 15000, [query]);
+  // A filter change restarts the poll with no data, which would swap the panel's body, filters
+  // included, for "Loading" and drop keyboard focus; the previous list stays until the new one lands.
+  const last = useRef(undefined);
+  if (polled.data) last.current = polled.data;
+  const agents = { ...polled, data: polled.data ?? (polled.error ? undefined : last.current) };
   const [open, setOpen] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [failed, setFailed] = useState(null);
   const toast = useToast();
   const edit = session.can('agents.edit');
   const remove = session.can('agents.delete');
-  const newPool = session.can('pools.create') && (
-    <button type="button" className="primary" onClick={() => setCreating(true)}>
-      New pool
-    </button>
-  );
-  const changed = () => {
-    agents.reload();
-    pools.reload();
-  };
+  const changed = () => agents.reload();
   const toggle = async (a) => {
     setFailed(null);
     try {
@@ -92,36 +69,8 @@ export default function Agents({ session, query: address }) {
   const filtered = Boolean(filter.pool || filter.status || term);
   return (
     <>
-      <PageHeader title="Pools and agents" description="A job runs on an idle agent of the pool its pipeline names." actions={newPool} />
-      <Panel
-        title="Pools"
-        count={pools.data?.items.length}
-        poll={pools}
-        empty={(d) => d.items.length === 0}
-        emptyText="No pools. Create one, or let a registration token with auto-create make it."
-        emptyAction={newPool}
-      >
-        {(d) => (
-          <Table label="Pools" head={['Name', 'Agents', '']}>
-            {d.items.map((p) => (
-              <tr key={p.id}>
-                <td>
-                  <div className="font-semibold">{p.name}</div>
-                  {p.description && <div className={SUB}>{p.description}</div>}
-                </td>
-                <td>
-                  <Counts agents={p.agents} />
-                </td>
-                <td className="w-px text-right">
-                  <button type="button" className="text" aria-label={`Show agents of ${p.name}`} onClick={() => setFilter({ ...filter, pool: p.name })}>
-                    Show agents
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </Table>
-        )}
-      </Panel>
+      <PageHeader title="Pools and agents" description="A job runs on an idle agent of the pool its pipeline names." />
+      <AgentTabs session={session} current="agents" />
       <Panel
         title="Agents"
         count={agents.data && rows.length}
@@ -129,7 +78,6 @@ export default function Agents({ session, query: address }) {
         empty={(d) => !filtered && d.items.length === 0}
         emptyText="No agents. An agent appears here when it registers with a token or a robot."
         emptyAction={<a href="/admin/regtokens">Tokens</a>}
-        className="mt-[34px]"
       >
         {() => (
           <>
@@ -184,16 +132,6 @@ export default function Agents({ session, query: address }) {
           </>
         )}
       </Panel>
-      {creating && (
-        <NewPool
-          onClose={(name) => {
-            setCreating(false);
-            if (!name) return;
-            toast(`Pool ${name} created`);
-            pools.reload();
-          }}
-        />
-      )}
       {open && <AgentDetail agent={open} edit={edit} onSaved={changed} onClose={() => setOpen(null)} />}
       {deleting && (
         <Confirm
@@ -213,24 +151,6 @@ export default function Agents({ session, query: address }) {
   );
 }
 
-function NewPool({ onClose }) {
-  const [form, setForm] = useState({ name: '', description: '' });
-  const act = useAction();
-  const submit = async () => {
-    if (await act.run(() => api('/api/pools', { method: 'POST', body: form }))) onClose(form.name);
-  };
-  return (
-    <SideSheet title="New pool" onClose={() => onClose(null)} onSubmit={submit} submitLabel="Create pool" busy={act.busy} error={act.error}>
-      <Field label="Name" hint={`${NAME_HINT} A pool cannot be renamed.`}>
-        <input required maxLength={64} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-      </Field>
-      <Field label="Description">
-        <input maxLength={500} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-      </Field>
-    </SideSheet>
-  );
-}
-
 // AgentDetail shows the capabilities and, with agents.edit, saves the user capabilities.
 function AgentDetail({ agent, edit, onSaved, onClose }) {
   const [caps, setCaps] = useState(capabilitiesText(agent.userCapabilities));
@@ -246,7 +166,7 @@ function AgentDetail({ agent, edit, onSaved, onClose }) {
     onClose();
   };
   return (
-    <SideSheet title={agent.name} onClose={onClose} onSubmit={edit ? save : undefined} submitLabel="Save capabilities" busy={act.busy} error={act.error}>
+    <Dialog title={agent.name} onClose={onClose} onSubmit={edit ? save : undefined} submitLabel="Save capabilities" busy={act.busy} error={act.error}>
       <p className="mb-5 flex flex-wrap items-center gap-x-[22px] gap-y-1.5 text-sm text-ink-2">
         <Status status={agent.status} />
         <span>
@@ -270,7 +190,7 @@ function AgentDetail({ agent, edit, onSaved, onClose }) {
       ) : (
         <CapsTable label="User capabilities" map={agent.userCapabilities} />
       )}
-    </SideSheet>
+    </Dialog>
   );
 }
 

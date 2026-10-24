@@ -8,7 +8,7 @@ import { api } from '../lib/api.js';
 import { useAction, usePoll } from '../hooks.js';
 import { Chip } from '../ui/Chip.jsx';
 import { ShownOnce } from '../ui/Copy.jsx';
-import { Dialog, SideSheet } from '../ui/Dialog.jsx';
+import { Dialog } from '../ui/Dialog.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
 import { Field } from '../ui/Field.jsx';
 import { OverflowMenu } from '../ui/OverflowMenu.jsx';
@@ -22,7 +22,6 @@ import { useToast } from '../ui/Toast.jsx';
 import { everyPage } from '../lib/dashboard.js';
 import { TargetFields, blankTargets, counted, listed, matches, noMatch, noPool, targetBody, usesText } from './Tokens.jsx';
 
-// WARNING is the R39 warning, on the screen and in the create sheet.
 const WARNING =
   "A robot token never expires: anyone holding it can register agents into its pools until it is revoked or rotated. Keep it in the autoscaler's secret store, not in a VM image.";
 const WARN_BOX = 'mb-4 max-w-[72ch] rounded-ctl bg-warn-tint px-3.5 py-[11px] text-warn';
@@ -143,13 +142,13 @@ function CreateRobot({ onClose }) {
     if (res) setCreated(res.value);
   };
   return (
-    <SideSheet title="Create robot" onClose={onClose} onSubmit={submit} submitLabel="Create robot" busy={act.busy} error={(tried && noPool(form)) || act.error}>
+    <Dialog title="Create robot" onClose={onClose} onSubmit={submit} submitLabel="Create robot" busy={act.busy} error={(tried && noPool(form)) || act.error}>
       <p className={WARN_BOX}>{WARNING}</p>
       <Field label="Name" hint="What the robot registers, for example the autoscaler's scale set name.">
         <input required maxLength={100} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
       </Field>
       <TargetFields form={form} setForm={setForm} />
-    </SideSheet>
+    </Dialog>
   );
 }
 
@@ -165,7 +164,7 @@ function RotateRobot({ robot, onClose }) {
     if (res) setRotated(res.value);
   };
   return (
-    <Dialog title={`Rotate robot ${robot.name}?`} onClose={onClose} onSubmit={submit} submitLabel="Rotate value" busy={act.busy} error={act.error} danger>
+    <Dialog size="sm" title={`Rotate robot ${robot.name}?`} onClose={onClose} onSubmit={submit} submitLabel="Rotate value" busy={act.busy} error={act.error} danger>
       <p>{`The current value of ${robot.name} stops working at once; put the new value in the autoscaler's secret store. Agents it already registered keep working.`}</p>
     </Dialog>
   );
@@ -189,7 +188,7 @@ function RobotDetail({ robot: r, onClose }) {
     ['Revoked', <Time iso={r.revokedAt} />],
   ];
   return (
-    <SideSheet title={r.name} onClose={onClose}>
+    <Dialog title={r.name} onClose={onClose}>
       <dl className="grid grid-cols-[160px_minmax(0,1fr)] border-t-2 border-ink max-sm:grid-cols-[120px_minmax(0,1fr)]">
         {facts.map(([k, v]) => (
           <Fragment key={k}>
@@ -216,6 +215,6 @@ function RobotDetail({ robot: r, onClose }) {
           </Table>
         )}
       </Panel>
-    </SideSheet>
+    </Dialog>
   );
 }

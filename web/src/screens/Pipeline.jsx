@@ -10,7 +10,7 @@ import { named, shortBranch } from '../lib/run.js';
 import { projectPath } from '../lib/router.js';
 import { span } from '../lib/time.js';
 import { useAction, usePoll } from '../hooks.js';
-import { SideSheet } from '../ui/Dialog.jsx';
+import { Dialog } from '../ui/Dialog.jsx';
 import { Glyph } from '../ui/Glyph.jsx';
 import { H1 } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
@@ -213,8 +213,8 @@ function Move({ project, pipeline, pipelines, onClose, onMoved }) {
     onClose();
   };
   return (
-    <SideSheet title={`Move ${pipeline.name}`} onClose={onClose} onSubmit={submit} submitLabel="Move pipeline" busy={act.busy} error={act.error}>
-      <FolderPicker value={pipeline.folder} onChange={setFolder} pipelines={pipelines} />
-    </SideSheet>
+    <Dialog title={`Move ${pipeline.name}`} onClose={onClose} onSubmit={submit} submitLabel="Move pipeline" busy={act.busy} error={act.error}>
+      <FolderPicker project={project} value={pipeline.folder} onChange={setFolder} pipelines={pipelines} />
+    </Dialog>
   );
 }

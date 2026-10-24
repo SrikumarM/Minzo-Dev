@@ -1,6 +1,6 @@
 # Web UI
 
-> Status: implemented in milestone M14 ([ADR 0021](adr/0021-web-ui-spa-embed-and-live-logs.md)) and redesigned in M14b, which added the Tokens, Robots, Roles, Projects and Guide screens, the pipeline and environment tabs and approvals on the run page ([ADR 0022](adr/0022-roles-own-scope-robots-audit-chain-and-guide.md)). The API additions still deferred are listed in [section 16](#16-api-additions-this-ui-needs) with their tech-debt ids, and each screen says what it does without them.
+> Status: implemented in milestone M14 ([ADR 0021](adr/0021-web-ui-spa-embed-and-live-logs.md)) and redesigned in M14b, which added the Tokens, Robots, Roles, Projects and Guide screens, the pipeline and environment tabs and approvals on the run page ([ADR 0022](adr/0022-roles-own-scope-robots-audit-chain-and-guide.md)). M14d changed the shell and the overlays after review feedback: names that ignore case, Pools and Agents as two tabs, token renewal, one overlay layer with a centred dialog, a Projects category and an icon rail in the sidebar, pipeline folders that can be created on their own, and no Tasks screen ([ADR 0025](adr/0025-case-insensitive-names-folder-records-token-renewal-overlay-layer-and-demo-seed.md)). The API additions still deferred are listed in [section 16](#16-api-additions-this-ui-needs) with their tech-debt ids, and each screen says what it does without them.
 
 The web UI is the React SPA that `ci-server` serves. This document lists every screen: what it is for, what it shows, which actions it offers, the permission each action needs, and the REST call behind it. It starts with the **Dashboard**, the home screen that shows in one view what is failing, what waits for the user's review, what is deployed where, and whether the agents can take work. [Section 19](#19-visual-design) is the visual design.
 
@@ -22,7 +22,7 @@ A call or field that is still deferred carries its tech-debt id, for example ([T
 10. [Tokens and robots](#10-tokens-and-robots)
 11. [Connections](#11-connections)
 12. [Library](#12-library)
-13. [Tasks](#13-tasks)
+13. [Tasks (removed)](#13-tasks-removed)
 14. [Users, roles and projects](#14-users-roles-and-projects)
 15. [Audit log](#15-audit-log)
 16. [API additions this UI needs](#16-api-additions-this-ui-needs)
@@ -33,37 +33,40 @@ A call or field that is still deferred carries its tech-debt id, for example ([T
 
 ## 1. Layout and navigation
 
-A labelled left sidebar holds the product mark and name, the project switcher, the screens, and at the bottom the Guide, My account and the user row with **Sign out**. At 900px and below the sidebar folds away: a top bar shows a **Menu** button, which opens the sidebar as a sheet over the page; Escape, the close button, a click outside it or any navigation closes it, and the rest of the page cannot be reached while it is open.
+A labelled left sidebar holds the product mark and name, the screens in labelled categories, and at the bottom the Guide, My account and the user row with **Sign out**. The first category lists the user's projects, so the sidebar is where a project is chosen; there is no project select. At 900px and below the sidebar folds away: a top bar shows a **Menu** button, which opens the sidebar as a drawer over the page; Escape, the close button, a click outside it or any navigation closes it, and the rest of the page cannot be reached while it is open. At 901px and wider the whole sidebar can fold to an icon rail.
 
 | Group | Screen | Route | Scope |
 |---|---|---|---|
+| Projects | One link per project the user can list | `/p/{project}` (its Dashboard) | Project |
+| Projects | All projects | `/admin/projects` | Global |
 | | Dashboard | `/p/{project}` | Project; its review panel covers every project the user can read |
 | Delivery | Pipelines | `/p/{project}/pipelines` | Project |
 | Delivery | Environments | `/p/{project}/environments` | Project |
-| Agents | Pools and agents | `/agents` | Global |
+| Agents | Pools and agents | `/agents`, or `/pools` | Global |
 | Agents | Tokens | `/admin/regtokens` | Global |
 | Agents | Robots | `/admin/robots` | Global |
 | Project settings | Connections | `/p/{project}/connections` | Project |
 | Project settings | Library | `/p/{project}/library` | Project |
 | Administration | Users | `/admin/users` | Global |
 | Administration | Roles | `/admin/roles` | Global |
-| Administration | Projects | `/admin/projects` | Global |
 | Administration | Audit log | `/admin/audit` | Global |
-| Administration | Tasks | `/tasks` | Global |
 | (bottom) | Guide | `/guide` | Any role |
 | (bottom) | My account | `/account` | Signed-in user |
 
 - **Which items show.** An item shows when the user holds that screen's view permission somewhere it applies: the catalogue entry whose screen is the item and whose id ends in `.view` ([rbac.md](rbac.md#permission-matrix)). Project items also need a current project. A group with no visible item is hidden. My account always shows. Hiding an item is a convenience: the server checks every call ([Permissions in the UI](#permissions-in-the-ui)).
-- **Project switcher.** A searchable select under the product name lists `GET /api/projects`: every project for a user with a global role, otherwise the projects where the user holds a role. Picking a project opens the same screen in it; an item page (a pipeline or an environment) opens that screen's list. The browser remembers the last project as `ci.lastProject`, the only value the SPA keeps in browser storage.
+- **Projects.** The group lists `GET /api/projects` as links, in name order ignoring case: every project for a user with a global role, otherwise the projects where the user holds a role. Each link opens that project's Dashboard. The current project is told by its semibold name, a dot at the row's end and `aria-current="true"`; it is not filled like the current page, because the Dashboard it opens is the current page. When the user may view projects (`projects.view`), the list ends with **All projects**, the manage screen; with more than 8 projects it shows the current one, the first 7 others and **All projects (N)**. A user who may not view projects sees every project in a list that scrolls, and no **All projects** link. The current project is the one in the address, else the remembered one while it is still listed, else the first listed. A project typed in another case in the address is replaced by its stored spelling before any screen reads it, and a remembered project in another case still lands. A project page shows the project's name above its title, as a small link to its Dashboard.
+- **Categories.** Each labelled category heading is a button with `aria-expanded` and a chevron that opens and closes its list. Dashboard has no heading and always shows.
+- **Icon rail.** At 901px and wider a button at the top of the sidebar folds the whole sidebar to a 56px rail and expands it again. The rail shows the mark, 36px icon buttons that keep each item's accessible name and carry it as a native tooltip, a thin rule in place of each category heading, and Sign out as an icon button; every category list shows, whatever its open state. A project is a letter square named by its project (two projects with one initial are told apart by the name), the current one filled. The rail applies only where the sidebar is a sidebar: the phone drawer ignores it, and widening the window shows the remembered rail again.
+- **Sidebar state.** Which categories are closed and whether the rail is on are kept in the browser as `ci.nav`, and the last project as `ci.lastProject`; these are the only values the SPA keeps in browser storage. When storage is unavailable or holds something unreadable, the page still renders with every category open and the rail off, and the state lasts until the page closes.
 - **After login** the user goes back to the page that sent them to Login, when it is a path the SPA knows that starts with a single `/` (not `//` or `/\`), so a crafted link cannot send a fresh session to another site. Otherwise the user lands on the remembered project's Dashboard while `GET /api/projects` still lists it, else on the first listed project's. A user with no project sees "No projects yet", which says an administrator must give the account a role; My account and Sign out still work.
 - **Dashboard count.** The Dashboard item carries the number of pending approvals the user can decide, across every project they can read, from every page of `GET /api/approvals?decidable=true` every 15 s. It shows only when it is above 0, for a user who holds `approvals.view` somewhere; its accessible name ends ", n approvals waiting for your review" ("approval" when n is 1).
-- **Old links.** `/approvals`, the M14 inbox, opens the Dashboard of the remembered or first project.
+- **Old links.** `/approvals`, the M14 inbox, opens the Dashboard of the remembered or first project. `/tasks`, the Tasks screen removed in M14d, opens the Guide.
 - A run has a global route, `/runs/{id}`, so links from the Dashboard, the audit log and git host statuses work without a project.
 - Completed actions show a toast at the bottom of the window for 5 s. A failed action never shows a toast: its error stays beside the action.
 
 ## 2. Rules for every screen
 
-Every screen is built from the same parts: a page header with the title and the screen's primary action; a toolbar with search and filters above each list; tables with right-aligned numeric columns and at most one row action plus an overflow menu ("More actions for `<object>`"); status chips; create and edit forms in a side sheet (full screen below 640px); confirmations that name the object; toasts for completed actions; and empty states that say what to do next. A choice of an existing object (pool, environment, project, role, user, connection, pipeline or folder) is a searchable select fed by the API, never a free-text field. The pickers read every page of their list and filter in the browser ([TD-96](tech-debt.md#register)).
+Every screen is built from the same parts: a page header with the title and the screen's primary action; a toolbar with search and filters above each list; tables with right-aligned numeric columns and at most one row action plus an overflow menu ("More actions for `<object>`"); status chips; create and edit forms in a centred dialog (full screen below 640px); confirmations that name the object; toasts for completed actions; and empty states that say what to do next. A choice of an existing object (pool, environment, project, role, user, connection, pipeline or folder) is a searchable select fed by the API, never a free-text field. The pickers read every page of their list and filter in the browser ([TD-96](tech-debt.md#register)). Every menu, select, multi-select and popover closes on a click outside it, when focus leaves it, on Escape and when the user navigates; a click on its button toggles it, and Escape inside a list in a dialog closes the list and leaves the dialog open. A list is as wide as its field or button and stays inside the window, opening above the field when there is more room there.
 
 ### Status labels
 
@@ -128,15 +131,15 @@ All polling stops while the browser tab is hidden and refreshes once when it bec
 
 Only the log stream needs the 3 s live-log target ([architecture.md](architecture.md#3-non-functional-requirements-and-assumptions)), so it is the only SSE connection. The run page polls ([open item 18.2](#18-open-items)).
 
-Run history, environment deployments and the audit log page with **Load more**. Every other list, the project picker included, reads every page, 200 items at a time.
+Run history, environment deployments and the audit log page with **Load more**. Every other list, the sidebar's project list included, reads every page, 200 items at a time.
 
 ### Errors
 
 | Response | What the UI does |
 |---|---|
-| `401` | Go to Login, then back to the same page after sign-in. An open sheet's input is lost. |
+| `401` | Go to Login, then back to the same page after sign-in. An open dialog's input is lost. |
 | `403 password_change_required` | Show the **Choose a password** form ([section 4](#4-login-and-my-account)). |
-| `400`, `403`, `404`, `409` | Show the server's `message` in the sheet or dialog that failed, or beside the action or panel, with no Retry. Refusals such as `escalation`, `self_assignment`, `last_admin`, `locked` and `in_use` show the same way, with the server's text. |
+| `400`, `403`, `404`, `409` | Show the server's `message` in the dialog that failed, or beside the action or panel, with no Retry. Refusals such as `escalation`, `self_assignment`, `last_admin`, `locked` and `in_use` show the same way, with the server's text. |
 | `422` | Show the message. When `diagnostics` are present, list each as `file:line:col  message`. |
 | Network error or `5xx` | Show an error with **Retry** inside the panel or table that failed. The rest of the screen keeps working. |
 
@@ -248,7 +251,9 @@ Route `/p/{project}/pipelines`. Permission: `pipelines.view`. Three tabs, **Rece
 
 | Action | Permission | Calls |
 |---|---|---|
-| **New pipeline** (side sheet): name, connection (a select of the project's git connections), repository, default branch (`main`), YAML path (`pipeline.yml`), folder (a select of the existing folders, or a new path such as `web/frontend`, which wins over the select) | `pipelines.create` | `POST /api/projects/{p}/pipelines`, then the new pipeline's page. A `422` shows the compile diagnostics. |
+| **New pipeline** (dialog): name, connection (a select of the project's git connections), repository, default branch (`main`), YAML path (`pipeline.yml`), folder (a select of the existing folders, or a new path such as `web/frontend`, which wins over the select) | `pipelines.create` | `POST /api/projects/{p}/pipelines`, then the new pipeline's page. A `422` shows the compile diagnostics. |
+| **New folder** (dialog): a path such as `web/frontend`, up to 8 names, each following the [name rule](#14-users-roles-and-projects) | `pipelines.folders.create` | `POST /api/projects/{p}/folders`. The folder exists before any pipeline uses it, shows in the tree and in the folder select, and survives a reload. A `409` means the path exists in any case. |
+| **Delete folder** (overflow of a folder in the tree, with a confirmation that names it) | `pipelines.folders.delete` | `DELETE /api/projects/{p}/folders?path=`. Only an empty record is deleted: a folder with a pipeline or another folder below it answers `409 folder_not_empty`. |
 
 ### Recent tab
 
@@ -256,7 +261,7 @@ Pipelines that have runs, newest run first. Each row: status lamp, the pipeline 
 
 ### All tab
 
-A folder tree, sorted by name at each level. Each folder is a button that collapses or expands it; folders start expanded, and every folder opens while a search is typed. A folder shows only when it holds a pipeline the user can see. Each pipeline row: status lamp, name, and its last run's title, or "No runs yet".
+A folder tree, sorted by name at each level. Each folder is a button that collapses or expands it; folders start expanded, and every folder opens while a search is typed. The tree joins the pipelines' folders with the project's folder records ([api/rest.md](api/rest.md#get-apiprojectspfolders)): a folder made with **New folder** shows while it is empty, one that exists only because a pipeline uses it shows while the user can see that pipeline, and a search shows only the folders that hold a match. One spelling is kept per folder, so `Web` and `web` are one node, in the spelling stored first. A folder that has a record carries an overflow menu with **Delete folder** for a user who holds `pipelines.folders.delete`; one that exists only through its pipelines has no menu. Each pipeline row: status lamp, name, and its last run's title, or "No runs yet".
 
 ### Runs tab
 
@@ -275,7 +280,7 @@ Route `/p/{project}/pipelines/{id}`.
 | Action | Permission | Calls |
 |---|---|---|
 | **Run pipeline** (primary) | `runs.queue` | Opens the queue dialog below |
-| **Move**: the folder select, or a new path | `pipelines.move` | `PATCH /api/projects/{p}/pipelines/{id}` with `{folder}` ([api/rest.md](api/rest.md#patch-apiprojectsppipelinesid)), audited as `pipeline.update` |
+| **Move** (dialog): the folder select, or a new path | `pipelines.move` | `PATCH /api/projects/{p}/pipelines/{id}` with `{folder}` ([api/rest.md](api/rest.md#patch-apiprojectsppipelinesid)), audited as `pipeline.update` |
 
 Four tabs:
 
@@ -290,10 +295,10 @@ Four tabs:
 
 ### Queue dialog
 
-A side sheet, "Run `<pipeline>`".
+A dialog, "Run `<pipeline>`".
 
 1. **Branch.** Defaults to the pipeline's default branch. A short name or a full `refs/heads/` ref.
-2. **Runtime parameters.** The form loads the parameters that the root file declares at the head of that branch from [`GET /api/projects/{p}/pipelines/{id}/parameters?branch=`](api/rest.md#get-apiprojectsppipelinesidparameters), when the sheet opens and again when the user leaves the branch field or presses Enter, never per keystroke, because each load fetches from the git host. The call needs `runs.queue`. A `422` lists its diagnostics under the branch. One field per parameter, labelled with `displayName`:
+2. **Runtime parameters.** The form loads the parameters that the root file declares at the head of that branch from [`GET /api/projects/{p}/pipelines/{id}/parameters?branch=`](api/rest.md#get-apiprojectsppipelinesidparameters), when the dialog opens and again when the user leaves the branch field or presses Enter, never per keystroke, because each load fetches from the git host. The call needs `runs.queue`. A `422` lists its diagnostics under the branch. One field per parameter, labelled with `displayName`:
 
    | Parameter | Field |
    |---|---|
@@ -306,10 +311,10 @@ A side sheet, "Run `<pipeline>`".
 
    A parameter with no `default` is required ([yaml-reference.md](yaml-reference.md)). The field is not marked `required` in HTML, so an empty one reaches the server, whose `422` names it. An empty field is left out of the request, so the server applies the default.
 
-3. **Variables.** Name and value rows. The sheet says: "A variable with the same name in the YAML wins over this value." ([variables.md](variables.md#queue-time-and-pipeline-settings-variables))
+3. **Variables.** Name and value rows. The dialog says: "A variable with the same name in the YAML wins over this value." ([variables.md](variables.md#queue-time-and-pipeline-settings-variables))
 4. **Queue run** calls `POST /api/projects/{p}/pipelines/{id}/runs`.
    - `201`: go to the run page.
-   - `422`: list the diagnostics in the sheet and keep the user's input.
+   - `422`: list the diagnostics in the dialog and keep the user's input.
 
 ## 6. Run
 
@@ -398,7 +403,7 @@ Route `/p/{project}/environments`. Permission: `environments.view`.
 
 | Action | Permission | Calls |
 |---|---|---|
-| **New environment** (side sheet: name) | `environments.create` | `POST /api/environments`. A `409` means the name exists. |
+| **New environment** (dialog: name) | `environments.create` | `POST /api/environments`. A `409` means the name exists in the project, in any case. |
 
 ### Environment page
 
@@ -417,7 +422,7 @@ Route `/p/{project}/environments/{id}`. A back arrow to the list, the environmen
 | Details | An approval: the initials of each approver user and role, at most four, then "+N", with the full names for screen readers. Branch control: the allowed branches. Required template: the repository and paths. Exclusive lock: nothing. |
 
 - **Add new** (`environments.checks.edit`) offers each kind the environment does not have yet, because one check per kind is the rule. Each row has **Edit**, and **Move up**, **Move down** and **Delete** in its overflow menu. Users without the permission see the table read-only. This includes Release Managers: the people who pass a gate cannot move it ([rbac.md](rbac.md#permission-matrix)). Under Own scope the edits apply to environments the user created.
-- **Editor:** a side sheet per kind, with the fields from [environments-and-approvals.md](environments-and-approvals.md#3-checks):
+- **Editor:** a dialog per kind, with the fields from [environments-and-approvals.md](environments-and-approvals.md#3-checks):
 
   | Kind | Fields |
   |---|---|
@@ -426,7 +431,7 @@ Route `/p/{project}/environments/{id}`. A back arrow to the list, the environmen
   | `approval` | Approver roles and approver users (searchable multi-selects of the roles and users), minimum approvals, "The person who requested the run may approve it", timeout in minutes, instructions |
   | `exclusive_lock` | None. Its config is `{}`. |
 
-- **Every save posts the whole ordered list:** `POST /api/environments/{id}/checks`. A `422` shows the message in the sheet, without the server's `check N (kind):` prefix; an unknown approver role is one.
+- **Every save posts the whole ordered list:** `POST /api/environments/{id}/checks`. A `422` shows the message in the dialog, without the server's `check N (kind):` prefix; an unknown approver role is one.
 
 **Resources.** Data: `GET /api/environments/{id}/resources`, polled every 15 s.
 
@@ -440,14 +445,14 @@ Route `/p/{project}/environments/{id}`. A back arrow to the list, the environmen
 
 ## 9. Pools and agents
 
-Route `/agents`, or `/agents?pool=<name>` for one pool. Permission: `pools.view` for the pools and `agents.view` for the agents.
+Two pages share one strip of two links above them and one sidebar item, **Pools and agents**, which is current on either page. **Agents** at `/agents` is the default, or `/agents?pool=<name>` for one pool; **Pools** is at `/pools`. A tab shows only when its view permission is held (`agents.view`, `pools.view`), and the sidebar item opens `/pools` for a user who cannot view agents. A direct visit without the permission shows the server's refusal as before.
 
-**Pools.** Data: `GET /api/pools`.
+**Pools** (`/pools`). Data: `GET /api/pools`.
 
-- Table: name with its description, then the agents of the pool by status ("3 idle", "1 offline", each with its lamp; "No agents" when empty). **Show agents** filters the agents table to the pool.
-- **New pool** (`pools.create`, side sheet: name and description): `POST /api/pools`. A pool cannot be renamed.
+- Table: name with its description, then the agents of the pool by status ("3 idle", "1 offline", each with its lamp; "No agents" when empty). **Show agents** is a plain link to `/agents?pool=<name>`, so a middle click opens it in a new tab.
+- **New pool** (`pools.create`, dialog: name and description): `POST /api/pools`. A pool cannot be renamed. A name that differs from another pool's only by case is refused (`409`).
 
-**Agents.** Data: `GET /api/agents`, filtered by `pool` and `status`. Under Own scope only the agents registered by a token or robot the user created.
+**Agents** (`/agents`). Data: `GET /api/agents`, filtered by `pool` and `status`. Under Own scope only the agents registered by a token or robot the user created.
 
 - **Toolbar:** search by name or hostname, a pool select, and status tabs (All, Idle, Busy, Offline, Disabled).
 - **Table:** name with hostname, OS and architecture under it, status, pool, agent version, last heartbeat (relative), environments with tags.
@@ -457,7 +462,7 @@ Route `/agents`, or `/agents?pool=<name>` for one pool. Permission: `pools.view`
   - **Offline:** no heartbeat for 45 s ([agents.md](agents.md)).
   - **Disabled.**
 
-**Agent detail** opens in a side sheet from the agent's name and shows the system capabilities (read-only) and the user capabilities.
+**Agent detail** opens in a dialog from the agent's name and shows the system capabilities (read-only) and the user capabilities.
 
 | Action | Permission | Calls |
 |---|---|---|
@@ -477,20 +482,23 @@ Route `/admin/regtokens`. Permission: `regtokens.view`. Registration tokens expi
 
 | Action | Permission | Calls |
 |---|---|---|
-| **Create token** (side sheet): name, auto-create (with new pool names the first agent may create), allowed pools, allowed environments, hold until enabled, max uses (empty for unlimited), expires in days (1 to 365, default 7) | `regtokens.create` | `POST /api/regtokens` |
+| **Create token** (dialog): name, auto-create (with new pool names the first agent may create), allowed pools, allowed environments, hold until enabled, max uses (empty for unlimited), expires in days (1 to 365, default 7) | `regtokens.create` | `POST /api/regtokens` |
+| **Renew token** (overflow, in a dialog) | `regtokens.renew`, held by every role that holds `regtokens.revoke` at the same scope, so at Own a creator renews their own tokens | `POST /api/regtokens/{id}/renew` with `days` |
 | **Revoke token** (overflow, with a confirmation) | `regtokens.revoke` | `POST /api/regtokens/{id}/revoke` |
+
+**Renew** shows in a token's overflow menu for a user who holds `regtokens.renew` when the token is not revoked, whether it is Active, Expired or Used up. It opens a small dialog, "Renew token `<name>`", that says the value does not change. **Renew for** is four segments, 7, 30, 90 and 365 days, with 30 selected; a segment that would not move the expiry later than it is now is unavailable, and when none is left Renew is disabled and the dialog says why. Under the segments the dialog shows the current expiry ("Expires on", or "Expired on") and the new date ("Renewed until"); for a token that has used all its registrations it adds that renewing changes the date only, so the token stays used up ([TD-116](tech-debt.md#register)). **Renew** sets the expiry to now plus the chosen days and changes nothing else: the row shows its new state and the toast names the date ("`<name>` renewed until 24 Nov 2026"). A `409`, a revoke that won the race, stays in the dialog and refreshes the list. A robot has no Renew, because it never expires.
 
 ### Robots
 
 Route `/admin/robots`. Permission: `robots.view`. A robot is a registration token for an autoscaler: it never expires and never creates pools ([security.md](security.md#threat-model)).
 
-- **Warning,** on the screen and in the create sheet: "A robot token never expires: anyone holding it can register agents into its pools until it is revoked or rotated. Keep it in the autoscaler's secret store, not in a VM image."
+- **Warning,** on the screen and in the create dialog: "A robot token never expires: anyone holding it can register agents into its pools until it is revoked or rotated. Keep it in the autoscaler's secret store, not in a VM image."
 - **Table:** name, state (Active or Revoked), allowed pools, allowed environments, uses, last used, and "Never expires". Data: `GET /api/robots` ([api/rest.md](api/rest.md#robots)).
-- **Detail** (a side sheet from the name): allowed pools and environments, hold until enabled, uses, last used, created by, created, rotated and revoked times, and the agents it registered (name, status, pool, registered) from `GET /api/agents?registeredBy={id}`.
+- **Detail** (a dialog from the name): allowed pools and environments, hold until enabled, uses, last used, created by, created, rotated and revoked times, and the agents it registered (name, status, pool, registered) from `GET /api/agents?registeredBy={id}`.
 
 | Action | Permission | Calls |
 |---|---|---|
-| **Create robot** (side sheet): name, allowed pools, allowed environments, hold until enabled, max uses. No auto-create and no expiry. | `robots.create`, from a signed-in session | `POST /api/robots` |
+| **Create robot** (dialog): name, allowed pools, allowed environments, hold until enabled, max uses. No auto-create and no expiry. | `robots.create`, from a signed-in session | `POST /api/robots` |
 | **Rotate value** (overflow). The confirmation says the old value stops at once and registered agents keep working. | `robots.rotate`, from a signed-in session | `POST /api/robots/{id}/rotate`; the new value shows once |
 | **Revoke robot** (overflow). It cannot be brought back. | `robots.revoke` | `POST /api/robots/{id}/revoke` |
 
@@ -499,7 +507,7 @@ Route `/admin/robots`. Permission: `robots.view`. A robot is a registration toke
 Route `/p/{project}/connections`. Permission: `connections.view`.
 
 - **Table:** name with its URL, kind, trigger mode, webhook URL with **Copy**, poll health, status health. A search box filters by name or URL. Data: every page of `GET /api/connections`, kept to this project's.
-- **Create and edit** (side sheet; `connections.create`, and `connections.edit` for the row's **Edit**): `POST /api/connections` and `PATCH /api/connections/{id}`. The form has kind, name, URL, the auth fields for that kind, and the webhook secret. The field shapes are in [api/rest.md](api/rest.md#apiconnections). The UI has no delete; `DELETE /api/connections/{id}` needs `connections.delete`.
+- **Create and edit** (dialog; `connections.create`, and `connections.edit` for the row's **Edit**): `POST /api/connections` and `PATCH /api/connections/{id}`. The form has kind, name, URL, the auth fields for that kind, and the webhook secret. The field shapes are in [api/rest.md](api/rest.md#apiconnections). The UI has no delete; `DELETE /api/connections/{id}` needs `connections.delete`.
 - **Write-only secrets.** `auth` and `webhookSecret` are never returned. The edit form shows "Set" with a **Replace** button and never a value. The API does not say whether a secret is set, so the form shows "Set" for every existing connection. Changing the URL without replacing the credentials warns: "A new URL needs new credentials. Replace them too."
 
 Git kinds (`github`, `gitlab`, `ms-git-repos`, `generic-git`) add these fields ([api/rest.md](api/rest.md#apiconnections)):
@@ -525,7 +533,7 @@ Route `/p/{project}/library`. Two tabs, **Variable groups** (default) and **Secu
 **Variable groups** (`/api/variable-groups`; view `variablegroups.view`): each group with a name and value table, and a search over group and variable names.
 
 - A secret variable shows "Secret" and never its value.
-- **New variable group** (`variablegroups.create`) and **Edit variables** (`variablegroups.edit`) open a side sheet of name, value and secret rows. The user can replace a secret value or switch a variable between plain and secret.
+- **New variable group** (`variablegroups.create`) and **Edit variables** (`variablegroups.edit`) open a wide dialog of name, value and secret rows. The user can replace a secret value or switch a variable between plain and secret.
 - **Delete** (overflow, `variablegroups.delete`) asks for confirmation.
 
 **Secure files** (`/api/secure-files`; view `securefiles.view`):
@@ -533,17 +541,15 @@ Route `/p/{project}/library`. Two tabs, **Variable groups** (default) and **Secu
 - Table: name, size, uploaded by, upload time.
 - **Upload file** (`securefiles.upload`) sends `multipart/form-data`, at most 1 MiB. **Delete** (overflow, `securefiles.delete`) asks for confirmation.
 
-## 13. Tasks
+## 13. Tasks (removed)
 
-Route `/tasks`. Permission: `tasks.view`. Data: `GET /api/tasks`.
+M14d removed the Tasks screen, its sidebar item and its route. `/tasks` opens the [Guide](#20-guide), whose home already lists every task with its tier, purpose and availability, and each task's page holds its inputs and examples. The API stays: `GET /api/tasks` ([api/rest.md](api/rest.md#apitasks)) and the permissions `tasks.view` and `tasks.import` are unchanged, so scripts keep working.
 
-- **Table:** name, linking to the task's [Guide](#20-guide) page, versions, built-in or plugin, availability. A search box filters by name.
-- The task's inputs and examples are on its Guide page; the screen has no inputs dialog.
-- **No import button.** The plugin SDK is post-v1 ([roadmap.md](roadmap.md#post-v1-deferred-2026-10-21)). When it ships, import stays a CLI command (`ci-server task import`). `tasks.import` guards no screen action until then.
+**No import button.** The plugin SDK is post-v1 ([roadmap.md](roadmap.md#post-v1-deferred-2026-10-21)). When it ships, import stays a CLI command (`ci-server task import`). `tasks.import` guards no screen action until then.
 
 ## 14. Users, roles and projects
 
-The rules behind these screens (scopes, the no-escalation rule, the last-Admin guard) are in [rbac.md](rbac.md#guards). A refused change shows the server's message in the sheet or dialog.
+The rules behind these screens (scopes, the no-escalation rule, the last-Admin guard) are in [rbac.md](rbac.md#guards). A refused change shows the server's message in the dialog.
 
 ### Users
 
@@ -553,8 +559,8 @@ Route `/admin/users`. Permission: `users.view`; under Own scope only the user's 
 
 | Action | Permission | Calls |
 |---|---|---|
-| **New user** (side sheet): username, display name, email, roles | `users.create`, from a signed-in session | `POST /api/users`. The one-time password is shown once, to hand to the user. |
-| **Edit** (side sheet): display name, email, and roles: a global role select and project rows (a project select and a role select), at most one global role and one per project | `users.edit`, plus cover of every role assigned or removed | `PATCH /api/users/{id}` |
+| **New user** (dialog): username, display name, email, roles | `users.create`, from a signed-in session | `POST /api/users`. The one-time password is shown once, to hand to the user. |
+| **Edit** (dialog): display name, email, and roles: a global role select and project rows (a project select and a role select), at most one global role and one per project | `users.edit`, plus cover of every role assigned or removed | `PATCH /api/users/{id}` |
 | **Reset password** (overflow) | `users.resetpassword` | `POST /api/users/{id}/password-reset` shows a new one-time password and signs the user out everywhere |
 | **API tokens** (overflow): list and revoke | `users.tokens` | `GET /api/users/{id}/tokens`, `DELETE /api/users/{id}/tokens/{tokenId}` |
 | **Disable** or **Enable** (overflow) | `users.disable` | `POST /api/users/{id}/disable` or `/enable` ([api/rest.md](api/rest.md#apiusers)) |
@@ -567,7 +573,7 @@ Route `/admin/roles`. Permission: `roles.view`. Data: `GET /api/roles` with gran
 
 - **Table:** role (name, id and description), number of permissions ("All" for Admin), number of users. A search box filters by name, id or description.
 - **Admin** shows "Locked" and the reason: "Admin holds every permission, including those later releases add. It cannot be edited or deleted, so no role change can lock everyone out." It can be cloned.
-- **Role editor** (a side sheet; read-only as **View** without `roles.edit`): name, id (on create only, following the name until typed; approval checks name a role by its id, so it cannot change), description, a **Reaches** summary of the sidebar screens the role opens (marked "own items" where every view on a screen is Own), and the catalogue grouped by sidebar menu, screen and area with a checkbox per permission. A ticked ownable permission gets a scope select, "All items" or "Own items". Ticking an action also grants its area's view; clearing the view clears the area.
+- **Role editor** (a wide dialog; read-only as **View** without `roles.edit`): name, id (on create only, following the name until typed; approval checks name a role by its id, so it cannot change), description, a **Reaches** summary of the sidebar screens the role opens (marked "own items" where every view on a screen is Own), and the catalogue grouped by sidebar menu, screen and area with a checkbox per permission. A ticked ownable permission gets a scope select, "All items" or "Own items". Ticking an action also grants its area's view; clearing the view clears the area.
 
 | Action | Permission | Calls |
 |---|---|---|
@@ -583,7 +589,8 @@ The grants of a new or changed role must be ones the user holds at the same or w
 Route `/admin/projects`. Permission: `projects.view`. Data: `GET /api/projects`.
 
 - **Table:** name, linking to the project's Dashboard, and when it was created.
-- **New project** (`projects.create`, side sheet: name): `POST /api/projects`. Names are lowercase and cannot change.
+- **New project** (`projects.create`, dialog: name): `POST /api/projects`. A name cannot change. The name hint says names ignore case, and a name that differs from another only by case is refused (`409`, "names ignore case").
+- **Names.** A project, pool, environment or pipeline folder segment is 1 to 64 characters from `A-Za-z0-9._-`, starting with a letter or digit. It keeps the case typed, and is unique and found without regard to case: `Web` and `web` are one name, and a path, a query, a registration or a plan that spells it either way reaches the same object, which is shown in its stored spelling. A role's id is the exception: it is folded to lower case, and the role's name carries the display case. Every name field's hint says names ignore case.
 
 ## 15. Audit log
 
@@ -596,16 +603,16 @@ Route `/admin/audit`, or `/admin/audit?row=<id>` to open the list at one row. Pe
   - Unsealed rows, when there are any: how many wait for the sealer and since when.
 - **Verify** (`audit.verify`) runs `POST /api/audit/verify` and shows the new state.
 - **Table:** time, actor (or "system"), action, target. **Show data** expands a row's `data` as JSON; secret values are already redacted ([rbac.md](rbac.md#audit-log)).
-- **Filters:** a search over the loaded rows, an actor select (with `users.view`), and a **Filters** sheet for action, target type and id, and time range. The API matches one action name; an action area (for example `approval.*`) is filtered in the SPA from the loaded pages.
+- **Filters:** a search over the loaded rows, an actor select (with `users.view`), and a **Filters** dialog for action, target type and id, and time range. The API matches one action name; an action area (for example `approval.*`) is filtered in the SPA from the loaded pages.
 - A target that is a run links to its page.
 
 ## 16. API additions this UI needs
 
-The endpoints and fields this UI asked for, and what M14 and M14b shipped. [api/rest.md](api/rest.md) documents each shipped shape; a deferred part names its row in [tech-debt.md](tech-debt.md#register).
+The endpoints and fields this UI asked for, and what M14, M14b and M14d shipped. [api/rest.md](api/rest.md) documents each shipped shape; a deferred part names its row in [tech-debt.md](tech-debt.md#register).
 
 | # | Endpoint or field | Used by | In v1 |
 |---|---|---|---|
-| A1 | `GET /api/projects` | Project picker | Shipped in M4 |
+| A1 | `GET /api/projects` | Sidebar Projects category, Projects | Shipped in M4 |
 | A2 | On `GET /api/projects/{p}/pipelines`, per pipeline: `lastRun` (run summary), `firstError` (`{stage, job, step, message}`), `failureStreak`, `failingSince`; and a `failing=true` filter that applies the [failing rule](#failing-pipelines) | Pipelines; Failing pipelines | Shipped in M14 ([shapes](api/rest.md#failing-pipelines)). `lastRun` is on every item; `firstError`, `failureStreak` and `failingSince` only on `failing=true` items, which also carry `failedRun`, the failed run the row opens. The failing list is not paginated. `folder` was added in M14b |
 | A3 | `GET /api/runs?project=&pipelineId=&branch=&result=&reason=&requestedBy=&limit=&cursor=`, each item with a stage summary (name, status, result) | Runs tab; pipeline page; Recent runs | Shipped in M14 with `project` (required), `pipelineId`, `limit` and `cursor`; items add `startedAt` and `finishedAt` ([shape](api/rest.md#get-apiruns)). The stage summary, `stages`, shipped in M14b. The other filters: [TD-76](tech-debt.md#register) |
 | A4 | `project`, `sourceMessage` (first line of the head commit message) and `waitedSeconds` ([definition](#durations-ran-and-waited)) on run objects | Every run list; run header; permissions on `/runs/{id}` | `project` shipped in M14, on every run answer. `sourceMessage` shipped in M14b. `waitedSeconds`: [TD-78](tech-debt.md#register) |
@@ -619,12 +626,15 @@ The endpoints and fields this UI asked for, and what M14 and M14b shipped. [api/
 | A12 | Idle, busy, offline and disabled counts on `GET /api/pools` | Agents panel; Pools | Shipped in M5 |
 | A13 | `pool` and `status` filters on `GET /api/agents` | Agents | Shipped in M5; `registeredBy` in M14b, for the robot detail |
 | | A single-pipeline `GET /api/projects/{p}/pipelines/{id}` | Pipeline page | [TD-84](tech-debt.md#register): the page reads the list |
-| | `GET /api/tasks` | Tasks | Shipped in M14 as `{name, versions, builtIn, inputs}` items, with no `id`; `inputs` left in M14b, for the Guide ([shape](api/rest.md#apitasks)) |
+| | `GET /api/tasks` | The Guide (the Tasks screen was removed in M14d) | Shipped in M14 as `{name, versions, builtIn, inputs}` items, with no `id`; `inputs` left in M14b, for the Guide ([shape](api/rest.md#apitasks)) |
 | | `GET /api/dispatches/{id}/logs?stream=1` | Log viewer | Shipped in M14; the event format is settled ([shape](api/rest.md#get-apidispatchesidlogsstream1-sse)) |
 | | `GET /api/permissions` and `effective` on `GET /api/me` | Sidebar; every permission check | Shipped in M14b ([shape](api/rest.md#get-apipermissions)) |
 | | `GET`, `POST`, `PATCH` and `DELETE /api/roles`; `POST /api/users/{id}/disable` and `/enable` | Roles; Users | Shipped in M14b ([shape](api/rest.md#apiroles)) |
 | | `/api/robots`, with rotate and revoke | Robots | Shipped in M14b ([shape](api/rest.md#robots)) |
 | | `GET /api/audit/chain`, `POST /api/audit/verify` | Audit log header | Shipped in M14b ([shape](api/rest.md#get-apiauditchain)) |
+| | `GET /api/projects/{p}/folders`, `POST` and `DELETE` of the same route | Pipelines: the folder tree, New folder, the folder select | Shipped in M14d ([shape](api/rest.md#get-apiprojectspfolders)) |
+| | `POST /api/regtokens/{id}/renew` | Tokens: Renew | Shipped in M14d ([shape](api/rest.md#registration-tokens)) |
+| | Names that keep their case and match without it, on every route that takes a project, pool, environment or folder | Every name field and path | Shipped in M14d ([rule](api/rest.md#post-apiprojects)) |
 | | `GET /api/guide`, `GET /api/guide/{page}` | Guide | Shipped in M14b ([shape](api/rest.md#guide)) |
 | | `GET /api/projects/{p}/pipelines/{id}/stages`, `/branches` and `/analytics` | Pipeline page tabs | Shipped in M14b ([shape](api/rest.md#get-apiprojectsppipelinesidstages)) |
 
@@ -651,7 +661,7 @@ All five were settled in M14 ([ADR 0021](adr/0021-web-ui-spa-embed-and-live-logs
 
 ## 19. Visual design
 
-This section describes the look of the SPA as built in milestone M14c. The look follows a reference prototype the project's owner supplied (a plain HTML and CSS sketch of an operations console), worked through the frontend-design process: a token plan, a review against the generic defaults, then the build and a screenshot review of every screen at 1280px and 360px in both themes. `web/src/app.css` declares the tokens once and styles the native controls; the components in `web/src/ui/` own every other shared part; screens add layout utilities only. The platform has no brand kit of its own and is not affiliated with any company ([TRADEMARKS.md](TRADEMARKS.md)), so this section is the brand kit. The toolchain, the typefaces and the icon set are recorded in [ADR 0024](adr/0024-web-ui-vite-tailwind-lucide-bundled-font-and-build-only-licences.md). It is numbered last so that every earlier section keeps its number.
+This section describes the look of the SPA as built in milestone M14c, and the overlay layer, dialog, sidebar rail and tabs that milestone M14d added ([Overlay layer, dialog, rail and tabs](#overlay-layer-dialog-rail-and-tabs)). The look follows a reference prototype the project's owner supplied (a plain HTML and CSS sketch of an operations console), worked through the frontend-design process: a token plan, a review against the generic defaults, then the build and a screenshot review of every screen at 1280px and 360px in both themes. `web/src/app.css` declares the tokens once and styles the native controls; the components in `web/src/ui/` own every other shared part; screens add layout utilities only. The platform has no brand kit of its own and is not affiliated with any company ([TRADEMARKS.md](TRADEMARKS.md)), so this section is the brand kit. The toolchain, the typefaces and the icon set are recorded in [ADR 0024](adr/0024-web-ui-vite-tailwind-lucide-bundled-font-and-build-only-licences.md). It is numbered last so that every earlier section keeps its number.
 
 ### Brief
 
@@ -671,10 +681,10 @@ Eight frame tones and six signals. The signals mean one thing each: `live` is ru
 |---|---|---|---|
 | `--fog` | `#dde3e9` | `#141c2e` | The sidebar, the sign-in page and the phone top bar |
 | `--paper` | `#f7f9fa` | `#0d1424` | The canvas every screen sits on |
-| `--panel` | `#ffffff` | `#172036` | Dialogs, side sheets, menus, fields, the jobs pane |
+| `--panel` | `#ffffff` | `#172036` | Dialogs, menus, popovers, fields, the jobs pane |
 | `--ink` | `#1b2a4a` | `#e6ebf4` | Text, the primary button fill, the active sidebar item, the pressed tab, the 2px rule over every list |
 | `--ink-2` | `#4a5a78` | `#a9b5cb` | Secondary text: second lines, meta, table headers, group labels |
-| `--rule` | `#cad2da` | `#2c3852` | Row rules and sheet edges (decorative) |
+| `--rule` | `#cad2da` | `#2c3852` | Row rules and dialog edges (decorative) |
 | `--edge` | `#6a778a` | `#66769a` | Edges of fields and secondary buttons |
 | `--tint` | `#edf1f4` | `#1c2740` | Row hover, quiet chips, the open jobs-tree row |
 | `--live` | `#1f4fd8` | `#7fa2ff` | Running, the running stretch of the rail, the focus ring |
@@ -710,7 +720,7 @@ Two faces, both bundled from their `@fontsource-variable` packages under OFL-1.1
 | Role | Face | Size / line height | Weight, width | Use |
 |---|---|---|---|---|
 | Page title | Archivo | 24 to 34 (fluid) / 1.12 | 800, 116% | The one h1 per screen, including the run title |
-| Sheet title | Archivo | 19 / 26 | 800, 112% | Dialog and side-sheet titles |
+| Dialog title | Archivo | 19 / 26 | 800, 112% | Dialog titles |
 | Section | Archivo | 17 / 24 | 700, 112% | Section headings over a list |
 | Body | Archivo | 14 / 21 | 400; 600 for names and buttons | Rows, fields, navigation |
 | Small | Archivo | 13 and 12 | 400; 600 for labels and chips | Second lines, meta, table headers, hints, chips |
@@ -720,21 +730,34 @@ Figures are tabular wherever they align or update. Copy is sentence case everywh
 
 ### Layout
 
-**Shell.** A 236px sidebar on fog holds, from the top: the mark and the wordmark "pipelines" (800, 118% wide), the project switcher, then the menus of [section 1](#1-layout-and-navigation) as text items under 12px group labels in ink-2. The active item is filled ink with paper text, and the Dashboard item carries the only count, in a wait-coloured badge. Guide, My account and the user row with **Sign out** sit at the bottom. The sidebar stays in view while the screen scrolls. The screen sits on paper with a 28px top padding and a 16 to 44px side gutter, at most 1380px wide. At 900px and below the sidebar folds behind a **Menu** button in a 48px fog top bar and opens as a full-height sheet over a scrim.
+**Shell.** A 236px sidebar on fog holds, from the top: the mark and the wordmark "pipelines" (800, 118% wide) with the button that folds it to a rail, then the categories of [section 1](#1-layout-and-navigation), the first of them the user's projects, as text items under 12px semibold group labels in ink-2 that are disclosure buttons with a chevron. The current page is filled ink with paper text, and the Dashboard item carries the only count, in a wait-coloured badge. Guide, My account and the user row with **Sign out** sit at the bottom. The sidebar stays in view while the screen scrolls. The screen sits on paper with a 28px top padding and a 16 to 44px side gutter, at most 1380px wide. At 900px and below the sidebar folds behind a **Menu** button in a 48px fog top bar and opens as a full-height drawer over a scrim.
 
-**Page head.** The h1, a line about the data in ink-2 under it, and the screen's actions at the right. Item pages (a pipeline, an environment) lead with a 38px round back link. The run page and the pipeline page follow the title with a line of facts: separate phrases with the values in ink, never joined by middle dots. The "•" in a run title stays, because it is the run's documented title ([Run titles](#run-titles)).
+**Page head.** On a project page the project's name stands above the h1 as a small semibold ink-2 link to its Dashboard. The h1, a line about the data in ink-2 under it, and the screen's actions at the right. Item pages (a pipeline, an environment) lead with a 38px round back link. The run page and the pipeline page follow the title with a line of facts: separate phrases with the values in ink, never joined by middle dots. The "•" in a run title stays, because it is the run's documented title ([Run titles](#run-titles)).
 
 **Lists.** Every list sits on the canvas under a 2px ink rule, never inside a card. Rows are ruled in `--rule`, highlight on hover and are led by their lamp; the object's name is in 600 ink and is the row's link, and a second line in ink-2 carries its context. Times and durations are right-aligned in tabular figures. Table headers are 12px ink-2, with no band and no zebra stripes. A table that does not fit scrolls inside its own frame, so the page never scrolls sideways. Approvals and failing pipelines are stacked items: a bold title, a meta line, an instruction quote behind a 3px rule, and the error line in the code face.
 
-**Tabs** are pill buttons; the pressed one is filled ink. **Buttons:** the one primary action per view is filled ink, and the others are outlined in `--edge`. A destructive action is outlined in red and confirmed by name. Button text names the action, with no arrow. Controls are 34 to 36px tall, and 44px below 640px.
+**Tabs** are pill buttons; the pressed one is filled ink. Tabs that are separate addresses, such as Agents and Pools, are links in the same pills, and the current one has `aria-current="page"` and is filled ink. **Buttons:** the one primary action per view is filled ink, and the others are outlined in `--edge`. A destructive action is outlined in red and confirmed by name. Button text names the action, with no arrow. Controls are 34 to 36px tall, and 44px below 640px.
 
 **Run page.** When an approval waits, the review banner sits above the header on the wait tint, with its **Review** button. Under the head comes the stage rail: each stage is a 26px lamp on a 4px rounded track, with the stage name in bold under it and its facts in ink-2, one per line. The track is green into a stage that was reached, blue into the running stage, red into a stage that failed, and dashed rule-grey into a stage not reached. It has no arrowheads, because it reads left to right. Stages stand in `dependsOn` columns; below 640px they stack and the track runs down the left edge. The **Jobs** tab is a workbench: the jobs tree on panel beside the log pane, which is set in the code face on the dark log ground, with line numbers dimmed and error and warning lines marked by a 3px bar and a faint tint.
 
-**Side sheets** (every create and edit form, the queue dialog, the review panel) open 480px wide from the right on panel, with a Close button in the title row, a body that scrolls, and a footer with the primary action and Cancel that stays in place; below 640px they fill the screen. Short confirmations stay centred dialogs that name their object. Toasts are ink with paper text at the bottom right.
+**Dialogs** (every create and edit form, the queue dialog, the review panel and every confirmation) open centred over a scrim; see [Overlay layer, dialog, rail and tabs](#overlay-layer-dialog-rail-and-tabs). Toasts are ink with paper text at the bottom right.
 
 **Sign-in** is the one centred column: the mark and wordmark over the form, on a panel with a 10px radius, on fog.
 
-Radii step down with the size of the thing: 10px for dialogs and the jobs workbench, 6px for controls, 3px for chips. Only floating things (dialogs, sheets, menus, toasts) carry a shadow.
+Radii step down with the size of the thing: 10px for dialogs and the jobs workbench, 6px for controls, 3px for chips. Only floating things (dialogs, menus, popovers, toasts) carry a shadow.
+
+### Overlay layer, dialog, rail and tabs
+
+M14d put every menu, list and modal on one layer, so that nothing is clipped by a dialog body or a scrolling table. This is what was built.
+
+- **Popover** (`ui/Popover.jsx`) is the one floating panel under every overflow menu and every select. It is a manual popover (`popover="manual"`), so it lives in the browser's top layer: no dialog body or table frame clips it, and it sits above an open modal dialog. The parent owns open and closed. The panel closes on a pointer-down outside it and its trigger, when focus moves outside both, on Escape and when the user navigates (`useDismiss` in `hooks.js`; the shell hides open panels before it navigates). The trigger counts as inside, so a click on it toggles. The panel is on the panel surface with a 1px edge border, the float shadow and the control radius, scrolls past its height limit (256px unless the part sets another) and fades in over 120 ms.
+- **Placement** (`lib/place.js`, a pure function) puts the panel below its anchor when it fits, else above when there is more room there, else below with its height cut so the list scrolls. A select's list is as wide as its field, a menu's is at least 176px wide and ends at the button's right edge, and the left edge is kept 8px inside the window, so a list stays inside the viewport at 1280 and at 360 pixels. The position is written with CSSOM property sets, which the CSP allows, and follows resize, scroll and size changes.
+- **Dialog** (`ui/Dialog.jsx`) is the only modal. It is a native `dialog` opened with `showModal`, so the page behind it is inert, and it is centred by the dialog's own auto margins. It has three widths by purpose, each capped at the window width less 32px: `sm` 440px for confirmations and short questions (Renew, Rotate, Delete), `md` 560px, the default, for forms, and `lg` 720px for the role editor and the variable group editor. Below 640px a form (`md`, `lg`) fills the screen and a confirmation (`sm`) stays a centred card. The classes that make this live in `Dialog.jsx`; `app.css` holds only the scrim. The header holds the title and, on a form, a Close icon button; a dialog that has only Close (a value shown once, a detail) keeps that button in its footer. The body scrolls and the footer, with the primary action and Cancel, stays in place. It fades in with a 4px rise over 160 ms, and not at all under reduced motion. Focus goes to the first field and is trapped, and returns to the opener, or to the main region when the opener is gone. The native `cancel` event is kept: Escape closes the dialog through it unless a call is running, so a value that is shown once is not lost to a stray key. `Dialog` does not use `useDismiss`; an open list inside it stops Escape in the capture phase, so the first Escape closes the list and a second closes the dialog.
+- **Sidebar** rows are 32px (44px below 640px). The current page is filled ink with paper text and `aria-current="page"`. The current project, which is not a page, is semibold with a dot at the row's end and `aria-current="true"`; in the rail its letter square is filled instead. Category headings are 12px semibold ink-2 buttons with a chevron that turns when the category is closed. The rail is 56px wide with 36px icon buttons. Whether the rail applies is decided in script with `matchMedia('(min-width: 901px)')`, the width at which the shell's grid appears, so the drawer layout never shows a rail.
+- **Link tabs** (`LinkTabs` in `ui/Tabs.jsx`) are the existing pills as links inside a `nav` named for the pages, 32px tall (44px below 640px), the current one `aria-current="page"` and filled ink.
+- **Folder tree** rows are a disclosure button with a folder glyph; a folder that has a record has an overflow menu with **Delete folder** at the row's end, and the delete asks for a confirmation that names the folder.
+- **Renew** is a small dialog: four segments with visually hidden radio buttons, each a bold number over "days", the chosen one filled ink and an unavailable one dimmed; one pair of lines for the current and new date; one line for a used-up token and one for unavailable segments.
+- **New folder** is a form dialog with one path field whose hint names the rules.
 
 ### Principles
 
@@ -743,7 +766,7 @@ Radii step down with the size of the thing: 10px for dialogs and the jobs workbe
 3. **The lamp is the status.** Every status is a lamp with its word, in its signal colour. Red appears only where something failed.
 4. **Loud titles, quiet frame.** Headings are heavy and wide; the sidebar, rules and headers stay fog, rule and ink-2.
 5. **One primary action per view,** filled ink; everything else is outlined.
-6. **Motion answers a person.** A sheet slides 16px and fades in 160 ms, a menu fades in 120 ms and a toast rises in 180 ms; the running lamp spins. Reduced motion turns all of it off.
+6. **Motion answers a person.** A dialog rises 4px and fades in over 160 ms, a menu or list fades in over 120 ms and a toast rises in 180 ms; the running lamp spins. Reduced motion turns all of it off.
 
 ### Review against the generic defaults
 
@@ -758,7 +781,7 @@ Radii step down with the size of the thing: 10px for dialogs and the jobs workbe
 | KPI tiles and sparklines | No | The Dashboard answers with the items themselves |
 | The reference's product name | No | The product name stays "pipelines", and the reference's mark is redrawn as the house mark |
 
-Not ported from the reference, because the API has no data for them or they would change a documented behaviour: per-row stage chains and stage pass-rate bars on the pipeline page, the per-run duration chart, the four-step new-pipeline wizard (the create form stays a side sheet), a pool page with its own tabs and a separate agent page, Active and Disabled tabs on Users, the roles list-and-editor split view, approve and reject on the Dashboard (decisions stay on the run page, [section 7](#7-approvals-on-the-run-page)), and expandable environment rows.
+Not ported from the reference, because the API has no data for them or they would change a documented behaviour: per-row stage chains and stage pass-rate bars on the pipeline page, the per-run duration chart, the four-step new-pipeline wizard (the create form stays a dialog), a pool page with its own tabs (Pools and Agents are two pages under one strip of links), Active and Disabled tabs on Users, the roles list-and-editor split view, approve and reject on the Dashboard (decisions stay on the run page, [section 7](#7-approvals-on-the-run-page)), and expandable environment rows.
 
 ## 20. Guide
 

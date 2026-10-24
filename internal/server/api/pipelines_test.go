@@ -412,7 +412,7 @@ func TestPipelineFolders(t *testing.T) {
 	create("tools", "").want(http.StatusCreated)
 	create("deep", "a/b/c/d/e/f/g/h").want(http.StatusCreated)
 	seg := strings.Repeat("x", 64)
-	for _, f := range []string{"a/b/c/d/e/f/g/h/i", "web/Frontend", "web/", "/web", seg + "/" + seg + "/" + seg + "/" + seg} {
+	for _, f := range []string{"a/b/c/d/e/f/g/h/i", "web/bad name", "web/", "/web", seg + "/" + seg + "/" + seg + "/" + seg} {
 		create("bad", f).want(http.StatusBadRequest)
 	}
 	folders := map[any]any{}
@@ -431,7 +431,7 @@ func TestPipelineFolders(t *testing.T) {
 	if a := e.audits("pipeline.update"); len(a) != 1 || a[0].TargetID != id || a[0].Data["old"] != "web/frontend" || a[0].Data["new"] != "web/legacy" {
 		t.Fatalf("audit %+v", a)
 	}
-	e.call("PATCH", move, map[string]any{"folder": "Web"}).want(http.StatusBadRequest)
+	e.call("PATCH", move, map[string]any{"folder": "web/bad name"}).want(http.StatusBadRequest)
 	viewer := e.token(e.user("viewer", store.Assignment{Role: "viewer", Project: "platform"}))
 	e.do(req{method: "PATCH", path: move, body: map[string]any{"folder": ""}, bearer: viewer}).want(http.StatusForbidden)
 }

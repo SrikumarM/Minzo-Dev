@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// QueueDialog: queue a manual run in a side sheet (docs/web-ui.md section 5). The branch's parameters load when
+// QueueDialog: queue a manual run in a dialog (docs/web-ui.md section 5). The branch's parameters load when
 // the dialog opens and when the branch field is left or Enter is pressed, never per keystroke,
 // because each load fetches from the git host (KTD12). A 422 keeps every input.
 // Props: project, pipeline (an item of GET /api/projects/{p}/pipelines), from ({branch, parameters}
@@ -10,7 +10,7 @@ import { api } from '../lib/api.js';
 import { fieldFor, initialValues, queueBody } from '../lib/queue.js';
 import { navigate, useAction } from '../hooks.js';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
-import { SideSheet } from '../ui/Dialog.jsx';
+import { Dialog } from '../ui/Dialog.jsx';
 import { Field, LABEL } from '../ui/Field.jsx';
 
 export function QueueDialog({ project, pipeline, from, onClose }) {
@@ -50,7 +50,7 @@ export function QueueDialog({ project, pipeline, from, onClose }) {
   const editRow = (i, patch) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
 
   return (
-    <SideSheet title={`Run ${pipeline.name}`} onClose={onClose} onSubmit={submit} submitLabel="Queue run" busy={act.busy || load.busy} error={act.error}>
+    <Dialog title={`Run ${pipeline.name}`} onClose={onClose} onSubmit={submit} submitLabel="Queue run" busy={act.busy || load.busy} error={act.error}>
       <Field label="Branch" hint="Leave the field or press Enter to load the branch's parameters.">
         <input
           required
@@ -93,7 +93,7 @@ export function QueueDialog({ project, pipeline, from, onClose }) {
           Add variable
         </button>
       </fieldset>
-    </SideSheet>
+    </Dialog>
   );
 }
 

@@ -2,6 +2,7 @@
 //
 // The SPA's routes (docs/web-ui.md section 1, plus sign-in, account and the item pages) and the
 // rules for where a fresh session may land (KTD5). Pure: no DOM, so node --test loads it.
+import { stored } from './nav.js';
 
 const ROUTES = {
   home: '/',
@@ -16,8 +17,8 @@ const ROUTES = {
   library: '/p/:project/library',
   approvals: '/approvals',
   agents: '/agents',
+  pools: '/pools',
   regtokens: '/admin/regtokens',
-  tasks: '/tasks',
   users: '/admin/users',
   audit: '/admin/audit',
   robots: '/admin/robots',
@@ -61,20 +62,26 @@ export function safeNext(next) {
 
 export const projectPath = (project, rest = '') => '/p/' + encodeURIComponent(project) + rest;
 
-// landing is where sign-in goes: next, else the last project while listed, else the first.
 export function landing(next, projects, last) {
-  const p = projects.includes(last) ? last : projects[0];
+  const p = stored(projects, last) ?? projects[0];
   return safeNext(next) ?? (p ? projectPath(p) : '/');
 }
 
 // redirect is where a moved path goes, else null: the Approvals inbox became the Dashboard's
-// approvals panel, so /approvals opens the Dashboard of the last project (plan R81, KTD6).
-export const redirect = (path, projects, last) => (match(path).name === 'approvals' ? landing(null, projects, last) : null);
+// approvals panel, so /approvals opens the Dashboard of the last project (plan R81, KTD6), and the
+// removed Tasks screen opens the Guide, which lists every task (M14d R20).
+export function redirect(path, projects, last) {
+  if (path === '/tasks') return '/guide';
+  return match(path).name === 'approvals' ? landing(null, projects, last) : null;
+}
 
-// withProject is path on another project's same screen; an item page opens that screen's list.
-export function withProject(path, project) {
-  const { name, params } = match(path);
-  if (!params.project) return path;
-  const screen = { dashboard: '', pipeline: '/pipelines', environment: '/environments' }[name] ?? '/' + name;
-  return projectPath(project, screen);
+// canonicalProject is path with its project spelled as the project is stored, when the path names
+// it in another case (names ignore case, R3); any other path is returned as it is.
+export function canonicalProject(path, projects) {
+  const project = match(path).params.project;
+  const real = stored(projects, project);
+  if (!real || real === project) return path;
+  const segs = path.split('/');
+  segs[2] = encodeURIComponent(real);
+  return segs.join('/');
 }

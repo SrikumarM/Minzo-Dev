@@ -203,9 +203,9 @@ func (s *Server) firstError(c *call, r store.Run) (*firstErrorJSON, error) {
 // following the project-name rule, of at most 255 characters (plan R63).
 func checkFolder(folder string) error {
 	segs := strings.Split(folder, "/")
-	bad := func(seg string) bool { return !projectRule.MatchString(seg) }
+	bad := func(seg string) bool { return !nameRule.MatchString(seg) }
 	if folder != "" && (len(folder) > 255 || len(segs) > 8 || slices.ContainsFunc(segs, bad)) {
-		return badRequest("folder must be up to 8 names separated by '/', each of 1 to 64 characters from a-z, 0-9, '.', '_' " +
+		return badRequest("folder must be up to 8 names separated by '/', each of 1 to 64 characters from A-Z, a-z, 0-9, '.', '_' " +
 			"and '-' starting with a letter or digit, and at most 255 characters in all")
 	}
 	return nil
@@ -278,6 +278,9 @@ func (s *Server) createPipeline(c *call) error {
 	err = s.tx(c, func(tx pgx.Tx) error {
 		repo, err := store.UpsertRepository(c.ctx(), tx, conn.ID, b.Repo)
 		if err != nil {
+			return err
+		}
+		if b.Folder, err = store.CanonicalFolder(c.ctx(), tx, project, b.Folder); err != nil {
 			return err
 		}
 		p, err = store.CreatePipeline(c.ctx(), tx, store.NewPipeline{Project: project, Name: b.Name, RepositoryID: repo.ID,
@@ -362,6 +365,10 @@ func (s *Server) movePipeline(c *call) error {
 		return err
 	}
 	err = s.tx(c, func(tx pgx.Tx) error {
+		var err error
+		if b.Folder, err = store.CanonicalFolder(c.ctx(), tx, p.Project, b.Folder); err != nil {
+			return err
+		}
 		if err := store.MovePipeline(c.ctx(), tx, p.ID, b.Folder); err != nil {
 			return err
 		}

@@ -31,7 +31,7 @@ The agent only makes **outbound HTTPS** calls to the server ([ADR 0001](adr/0001
 
 | Concept | What it is | Example |
 |---|---|---|
-| **Pool** | A named group of agents. A `job` with `pool: <name>` runs on any agent of that pool that meets its demands. Every agent belongs to exactly one pool. Pool names are global and lowercase | `linux-docker-builds`, `windows-iis-prod` |
+| **Pool** | A named group of agents. A `job` with `pool: <name>` runs on any agent of that pool that meets its demands. Every agent belongs to exactly one pool. Pool names are global, keep the case they were created with, and are unique and matched without regard to case: an agent that registers into `Linux` joins the pool stored as `linux` | `linux-docker-builds`, `windows-iis-prod` |
 | **Environment resource** | An extra membership: the agent is also a `virtualMachine` resource of an environment, with tags. The resource is named after the agent. Deployment jobs with `resourceType: virtualMachine` select resources by tags and pin one dispatch to each resource's agent | `platform/production` / `web-01` / tags `iis,web` |
 | **Capabilities** | Key/value facts about the agent. System capabilities are detected at start: the agent's name, OS, architecture, version and host name, and the path of each known tool on `PATH`. `--capability key=value` values are reported with them. An admin sets user capabilities with `PATCH /api/agents/{id}` | `Agent.OS=Linux`, `docker=/usr/bin/docker` |
 | **Demands** | Requirements a job puts on the agent. The dispatcher hands a job only to an agent whose capabilities satisfy all its demands | `demands: [ docker ]`, `Agent.OS -equals Linux` |
@@ -170,7 +170,7 @@ curl -sS -X POST https://ci.example.internal/api/regtokens/4/revoke \
 
 Creating a token that names a pool or environment that does not exist answers `400`, naming it, so a typo cannot make a token for nothing. `GET /api/regtokens` lists tokens only, never robots.
 
-A revoked, expired or used-up token is refused from that moment. Agents it already registered keep working. Tokens cannot be edited after creation; create a new one instead.
+A revoked, expired or used-up token is refused from that moment. Agents it already registered keep working. Tokens cannot be edited after creation. An expired or active token that was not revoked can be renewed: `POST /api/regtokens/{id}/renew` (permission `regtokens.renew`, **Renew** in the web UI) sets its expiry to now plus 1 to 365 days and changes nothing else, so the same `rt_` value registers agents again with the same pools and environments, and the use count stays (a used-up token is renewed in date only). A revoked token and a robot cannot be renewed; create a new token instead.
 
 Good practice:
 
@@ -591,7 +591,7 @@ If a secret may have leaked, first disable the agent (`PATCH /api/agents/{id}` w
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| `configure` fails with `401 unauthorized` | Token mistyped, expired, revoked, or `maxUses` reached; or a robot value that was rotated or revoked | Create a new token, and check `expiresAt`, `uses` and `revokedAt` with `GET /api/regtokens`. For a robot, put its current value in the autoscaler's secret store (rotate it if the value is lost), or create a new robot if it was revoked; check `GET /api/robots` |
+| `configure` fails with `401 unauthorized` | Token mistyped, expired, revoked, or `maxUses` reached; or a robot value that was rotated or revoked | Renew an expired token, or create a new one, and check `expiresAt`, `uses` and `revokedAt` with `GET /api/regtokens`. For a robot, put its current value in the autoscaler's secret store (rotate it if the value is lost), or create a new robot if it was revoked; check `GET /api/robots` |
 | A robot's `configure` fails with `401 unauthorized`, and the server logs `agent registration refused` with the agent's name and pool | The agent name exists in the pool and was registered by another token or robot, for example a hostname the cloud provider recycled | Delete that agent with `DELETE /api/agents/{id}`, or configure each VM with a unique `--name` |
 | `configure` fails with `403 forbidden` | Pool or environment not in the token's scope | Use a token scoped to that pool and environment |
 | `configure` fails with `404 not_found` | The pool does not exist and the token has no `autoCreate`, or the environment does not exist | Create it with `POST /api/pools` or `POST /api/environments` |

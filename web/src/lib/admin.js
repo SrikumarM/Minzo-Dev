@@ -60,7 +60,7 @@ export function groupBody(rows) {
   return out;
 }
 
-// rolesForm and rolesBody map the API's role list to the user sheet ({global, projects: [{project,
+// rolesForm and rolesBody map the API's role list to the user form ({global, projects: [{project,
 // role}]}, one row per project assignment) and back; a row missing its project or role is not sent.
 export function rolesForm(roles) {
   const form = { global: '', projects: [] };
@@ -87,6 +87,20 @@ export function bytes(n) {
   if (n < 1048576) return `${(n / 1024).toFixed(1)} KB`;
   return `${(n / 1048576).toFixed(1)} MB`;
 }
+
+// tokenState is a registration token's state as the browser labels it: the lamp, the word and
+// whether it can be renewed. A revoked token stays revoked whatever else holds; the server stays the
+// judge of what it accepts. A used-up token renews in date only (TD-116).
+export function tokenState(t, now) {
+  if (t.revokedAt) return { lamp: 'canceled', label: 'Revoked', renewable: false };
+  if (Date.parse(t.expiresAt) <= now) return { lamp: 'disabled', label: 'Expired', renewable: true };
+  if (t.maxUses != null && t.uses >= t.maxUses) return { lamp: 'disabled', label: 'Used up', renewable: true };
+  return { lamp: 'idle', label: 'Active', renewable: true };
+}
+
+// renewExpiry is the expiry a renewal for days sets: now plus days, as an ISO time (never the old
+// expiry plus days, which is the server's rule too).
+export const renewExpiry = (days, now) => new Date(now + days * 86400000).toISOString();
 
 export const GIT_KINDS = ['github', 'gitlab', 'ms-git-repos', 'generic-git'];
 

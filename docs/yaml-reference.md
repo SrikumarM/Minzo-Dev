@@ -749,7 +749,7 @@ pool: server                            # agentless: runs on the server
 | Key | Type | Default | Notes |
 |---|---|---|---|
 | `pool` | string \| mapping \| `server` | inherited | A string is the pool name. `server` makes the job agentless. |
-| `name` | string | required in mapping form | Pool name. `$(var)` macros are expanded, for example matrix variables. |
+| `name` | string | required in mapping form | Pool name, in any letter case: the run uses the spelling the pool is stored with, so `pool: Linux` runs on the pool `linux`. `$(var)` macros are expanded, for example matrix variables. |
 | `demands` | list | — | Each entry is `cap` (the agent has capability `cap`) or `cap -equals value` (the capability equals that value, ignoring case). |
 | `vmImage` | — | — | Rejected. There are no hosted agents. |
 
@@ -1085,7 +1085,7 @@ jobs:
 
 | Key | Type | Default | Notes |
 |---|---|---|---|
-| `name` | string | required | Environment name. `${{ }}` allowed. |
+| `name` | string | required | Environment name, in any letter case: the run records the spelling the environment is stored with, so `environment: Staging` finds `staging`. `${{ }}` allowed. |
 | `resourceName` | string | — | One resource by name. |
 | `resourceId` | number | — | One resource by id. |
 | `resourceType` | `virtualMachine` | `virtualMachine` when `resourceName`, `resourceId` or `tags` is set | Targets the environment's VM resources (agents that joined the environment). `Kubernetes` is rejected. |

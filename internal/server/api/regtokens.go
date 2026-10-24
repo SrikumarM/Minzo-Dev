@@ -105,13 +105,13 @@ func (s *Server) newRegToken(c *call, kind string) (store.RegToken, string, erro
 		return store.RegToken{}, "", badRequest("allowedPools must name at least one pool")
 	}
 	for _, p := range b.AllowedPools {
-		if !projectRule.MatchString(p) {
+		if !nameRule.MatchString(p) {
 			return store.RegToken{}, "", badName(fmt.Sprintf("pool %q", p))
 		}
 	}
 	for _, e := range b.AllowedEnvironments {
 		project, name, ok := strings.Cut(e, "/")
-		if !ok || !projectRule.MatchString(project) || !projectRule.MatchString(name) {
+		if !ok || !nameRule.MatchString(project) || !nameRule.MatchString(name) {
 			return store.RegToken{}, "", badRequest("environment %q must be written project/environment", e)
 		}
 	}
@@ -132,16 +132,21 @@ func (s *Server) newRegToken(c *call, kind string) (store.RegToken, string, erro
 	if b.ExpiresAt != nil {
 		t.ExpiresAt = *b.ExpiresAt
 	}
-	// Every named pool and environment must exist (ADR 0022), except the pools of a token that
-	// may create them (plan Outstanding Questions default).
-	pools := t.AllowedPools
-	if t.AutoCreate {
-		pools = nil
-	}
 	value, hash := auth.NewRegToken()
 	err := s.tx(c, func(tx pgx.Tx) (err error) {
 		if err := c.hold(tx); err != nil {
 			return err
+		}
+		ps, es, err := store.CanonicalTargets(c.ctx(), tx, t.AllowedPools, t.AllowedEnvironments)
+		if err != nil {
+			return err
+		}
+		t.AllowedPools, t.AllowedEnvironments = dedupe(ps), dedupe(es)
+		// Every named pool and environment must exist (ADR 0022), except the pools of a token that
+		// may create them (plan Outstanding Questions default).
+		pools := t.AllowedPools
+		if t.AutoCreate {
+			pools = nil
 		}
 		missing, err := store.MissingTarget(c.ctx(), tx, pools, t.AllowedEnvironments)
 		if err != nil {

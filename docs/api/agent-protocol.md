@@ -107,7 +107,7 @@ Called once by `ci-agent configure`, and again on each re-registration. See [../
 ```
 
 - `name`: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`. Unique in the pool, ignoring case.
-- `pool`: 1 to 64 characters from `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit.
+- `pool`: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit. The pool is found without regard to case, and the agent joins it under its stored spelling.
 - `environments[].name`: a bare environment name, or `project/environment`. Tags are trimmed; empty tags and repeats (ignoring case) are dropped.
 - The server shows `capabilities["Agent.ComputerName"]` as the agent's host name.
 

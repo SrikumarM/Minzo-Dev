@@ -99,7 +99,8 @@ func TestCatalogue(t *testing.T) {
 			t.Errorf("%s: no %s in the catalogue", e.ID, rbac.View(e.ID))
 		}
 	}
-	if rbac.View(rbac.RunsStageStart) != rbac.RunsView || rbac.View(rbac.EnvironmentsChecksEdit) != rbac.EnvironmentsView {
+	if rbac.View(rbac.RunsStageStart) != rbac.RunsView || rbac.View(rbac.EnvironmentsChecksEdit) != rbac.EnvironmentsView ||
+		rbac.View(rbac.PipelinesFoldersCreate) != rbac.PipelinesView || rbac.View(rbac.RegTokensRenew) != rbac.RegTokensView {
 		t.Error("View")
 	}
 }

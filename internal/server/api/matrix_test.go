@@ -200,6 +200,12 @@ func matrixRows() []matrixRow {
 				AllowedEnvironments: []string{}, ExpiresAt: time.Now().Add(time.Hour)}, h)
 			return "/api/regtokens/" + itoa(t.ID) + "/revoke", nil
 		}},
+		{"POST", "/api/regtokens/{id}/renew", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
+			_, h := auth.NewRegToken()
+			t, _ := store.CreateRegToken(ctx, f.e.pool, store.RegToken{Name: "matrix", AllowedPools: []string{"matrix"},
+				AllowedEnvironments: []string{}, ExpiresAt: time.Now().Add(time.Hour)}, h)
+			return "/api/regtokens/" + itoa(t.ID) + "/renew", map[string]int{"days": 30}
+		}},
 		{"GET", "/api/pools", "yyyynnyn", static("/api/pools", nil)},
 		{"POST", "/api/pools", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/pools", map[string]string{"name": "pool" + f.next()}
@@ -283,6 +289,27 @@ func matrixRows() []matrixRow {
 			f.app()
 			return "/api/projects/matrix/pipelines", map[string]string{"name": "p" + f.next(), "connection": "repos", "repo": "team/app",
 				"defaultBranch": "main", "yamlPath": "pipeline.yml"}
+		}},
+		{"GET", "/api/projects/{p}/folders", "yyyynnyy", func(f *fixtures, _ store.User) (string, any) {
+			f.agent() // creates project matrix
+			return "/api/projects/matrix/folders", nil
+		}},
+		{"POST", "/api/projects/{p}/folders", "ynynnnyy", func(f *fixtures, _ store.User) (string, any) {
+			f.agent()
+			return "/api/projects/matrix/folders", map[string]string{"path": "p" + f.next()}
+		}},
+		// The record has no creator, so a caller who sees only their own folders does not see it.
+		{"DELETE", "/api/projects/{p}/folders", "ynynnnyh", func(f *fixtures, _ store.User) (string, any) {
+			f.agent()
+			path := "d" + f.next()
+			err := store.InTx(ctx, f.e.pool, func(tx pgx.Tx) error {
+				_, err := store.CreateFolder(ctx, tx, "matrix", path, 0)
+				return err
+			})
+			if err != nil {
+				f.e.t.Fatal(err)
+			}
+			return "/api/projects/matrix/folders?path=" + path, nil
 		}},
 		{"POST", "/api/projects/{p}/pipelines/{id}/runs", "yyynnnyh", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/projects/matrix/pipelines/" + itoa(f.app().ID) + "/runs", map[string]any{}

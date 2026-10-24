@@ -70,7 +70,7 @@ type AgentFilter struct {
 
 // ListAgents returns up to limit agents matching f with an id above after, in id order.
 func ListAgents(ctx context.Context, db DB, f AgentFilter, after int64, limit int) ([]Agent, error) {
-	rows, err := db.Query(ctx, "SELECT "+agentCols+` WHERE a.id > $1 AND ($2 = '' OR p.name = $2)
+	rows, err := db.Query(ctx, "SELECT "+agentCols+` WHERE a.id > $1 AND ($2 = '' OR lower(p.name) = lower($2))
 		AND ($3 = '' OR (`+agentState+`) = $3) AND ($4::bigint IS NULL OR a.registration_token_id = $4)
 		AND ($5::bigint IS NULL OR `+OwnedAgentSQL("a", "$5")+`) ORDER BY a.id LIMIT $6`,
 		after, f.Pool, f.State, f.RegisteredBy, f.Owner, limit)
@@ -184,6 +184,7 @@ type Registered struct {
 	TokenName    string
 	Robot        bool // the token is a robot
 	PoolID       int64
+	Pool         string // the pool's stored spelling
 	PoolCreated  bool
 	Environments []string // project/environment
 }
@@ -207,10 +208,10 @@ func Register(ctx context.Context, tx pgx.Tx, r Registration) (Registered, error
 	if err != nil {
 		return out, err
 	}
-	if !slices.Contains(pools, r.Pool) {
+	if !slices.ContainsFunc(pools, func(p string) bool { return strings.EqualFold(p, r.Pool) }) {
 		return out, refuse(ErrOutOfScope, "pool %q is not allowed by this registration token", r.Pool)
 	}
-	if out.PoolID, out.PoolCreated, err = registerPool(ctx, tx, r.Pool, auto); err != nil {
+	if out.PoolID, out.Pool, out.PoolCreated, err = registerPool(ctx, tx, r.Pool, auto); err != nil {
 		return out, err
 	}
 
@@ -292,35 +293,36 @@ func Register(ctx context.Context, tx pgx.Tx, r Registration) (Registered, error
 	return out, err
 }
 
-// registerPool returns the id of pool name, creating it when auto allows.
-func registerPool(ctx context.Context, tx pgx.Tx, name string, auto bool) (id int64, created bool, err error) {
-	err = tx.QueryRow(ctx, "SELECT id FROM pools WHERE name = $1", name).Scan(&id)
+// registerPool returns the id and stored spelling of the pool that name matches without case,
+// creating it as typed when auto allows.
+func registerPool(ctx context.Context, tx pgx.Tx, name string, auto bool) (id int64, stored string, created bool, err error) {
+	err = tx.QueryRow(ctx, "SELECT id, name FROM pools WHERE lower(name) = lower($1)", name).Scan(&id, &stored)
 	if !errors.Is(err, pgx.ErrNoRows) {
-		return id, false, err
+		return id, stored, false, err
 	}
 	if !auto {
-		return 0, false, refuse(ErrNotFound, "pool %q does not exist", name)
+		return 0, "", false, refuse(ErrNotFound, "pool %q does not exist", name)
 	}
-	err = tx.QueryRow(ctx, "INSERT INTO pools (name, auto_created) VALUES ($1, true) ON CONFLICT (name) DO NOTHING RETURNING id", name).Scan(&id)
+	err = tx.QueryRow(ctx, "INSERT INTO pools (name, auto_created) VALUES ($1, true) ON CONFLICT (lower(name)) DO NOTHING RETURNING id", name).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) { // created by a concurrent registration
-		err = tx.QueryRow(ctx, "SELECT id FROM pools WHERE name = $1", name).Scan(&id)
-		return id, false, err
+		err = tx.QueryRow(ctx, "SELECT id, name FROM pools WHERE lower(name) = lower($1)", name).Scan(&id, &stored)
+		return id, stored, false, err
 	}
-	return id, err == nil, err
+	return id, name, err == nil, err
 }
 
 // resolveEnvironment returns the project/environment of the token's allowed list that name
 // means. A qualified name must be listed; a bare one must match exactly one entry.
 func resolveEnvironment(allowed []string, name string) (string, error) {
 	if strings.Contains(name, "/") {
-		if slices.Contains(allowed, name) {
-			return name, nil
+		if i := slices.IndexFunc(allowed, func(a string) bool { return strings.EqualFold(a, name) }); i >= 0 {
+			return allowed[i], nil
 		}
 		return "", refuse(ErrOutOfScope, "environment %q is not allowed by this registration token", name)
 	}
 	var found []string
 	for _, a := range allowed {
-		if _, env, _ := strings.Cut(a, "/"); env == name {
+		if _, env, _ := strings.Cut(a, "/"); strings.EqualFold(env, name) {
 			found = append(found, a)
 		}
 	}

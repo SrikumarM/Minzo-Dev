@@ -4,9 +4,9 @@
 // folder (R64); F5, finding the stage a branch broke and its failing job (AE19); and the queue
 // dialog: a required parameter starts empty, a 422 keeps every input, and Run new fills the dialog
 // from the run it starts from.
-import { test, expect, as, seed, shot } from '../setup.mjs';
+import { test, expect, as, seed, shot, expectCentred } from '../setup.mjs';
 
-test.use({ storageState: as('admin'), allowCalls: ['422 /api/projects/web/pipelines/'] });
+test.use({ storageState: as('admin'), allowCalls: ['422 /api/projects/web/pipelines/', '409 /api/projects/web/folders'] });
 
 const tab = (page, name) => page.getByRole('button', { name, exact: true });
 
@@ -60,10 +60,10 @@ test('Move puts a pipeline under a new folder in All', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'params' })).toBeVisible();
   await expect(page.getByText('No folder')).toBeVisible();
   await page.getByRole('button', { name: 'Move', exact: true }).click();
-  const sheet = page.getByRole('dialog', { name: 'Move params' });
-  await sheet.getByLabel(/^New folder/).fill('checks/nightly');
-  await sheet.getByRole('button', { name: 'Move pipeline' }).click();
-  await expect(sheet).toBeHidden();
+  const dialog = page.getByRole('dialog', { name: 'Move params' });
+  await dialog.getByLabel(/^New folder/).fill('checks/nightly');
+  await dialog.getByRole('button', { name: 'Move pipeline' }).click();
+  await expect(dialog).toBeHidden();
   await expect(page.getByRole('status').filter({ hasText: 'Moved params to checks/nightly' })).toBeVisible();
   await expect(page.getByText('Folder checks/nightly')).toBeVisible();
 
@@ -147,4 +147,73 @@ test('Run new on a finished run opens the dialog with its branch and parameters'
   await expect(dialog.getByLabel(/^Target host/)).toHaveValue('web-01');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toBeHidden();
+});
+
+test('AE13, F4: New folder makes Web/Frontend, web/frontend/api merges under it, Delete is refused while it holds a folder', async ({ page }) => {
+  const main = page.getByRole('main');
+  const folder = (path) => main.getByRole('button', { name: path, exact: true });
+  const actions = (path) => page.getByRole('button', { name: `More actions for folder ${path}`, exact: true });
+  const newFolder = async (path, stored) => {
+    await page.getByRole('button', { name: 'New folder', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'New folder' });
+    await expectCentred(page, dialog);
+    await dialog.getByLabel(/^Path/).fill(path);
+    if (path === 'Web/Frontend') await shot(page, 'folder-new');
+    await dialog.getByRole('button', { name: 'Create folder' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole('status').filter({ hasText: `Folder ${stored} created` })).toBeVisible();
+  };
+  await page.goto('/p/web/pipelines?tab=all');
+  await newFolder('Web/Frontend', 'Web/Frontend');
+  await expect(folder('Web')).toBeVisible();
+  await expect(folder('Frontend')).toBeVisible();
+  await expect(actions('Web/Frontend')).toBeVisible();
+  await expect(actions('Web')).toHaveCount(0); // only a parent of the record, so nothing to delete
+  await shot(page, 'pipelines-folders');
+
+  // The same path in other letters is the same folder: it stores under the first spelling.
+  await newFolder('web/frontend/api', 'Web/Frontend/api');
+  await expect(folder('web')).toHaveCount(0);
+  await expect(folder('api')).toBeVisible();
+
+  // The folders are records: they survive a reload and the New pipeline picker lists them.
+  await page.reload();
+  await expect(folder('api')).toBeVisible();
+  await page.getByRole('button', { name: 'New pipeline' }).click();
+  const pipeline = page.getByRole('dialog', { name: 'New pipeline' });
+  await pipeline.getByRole('combobox', { name: 'Folder', exact: true }).click();
+  await expect(page.getByRole('option', { name: 'Web/Frontend', exact: true })).toBeVisible();
+  await expect(page.getByRole('option', { name: 'Web/Frontend/api', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape'); // the first Escape closes the list
+  await pipeline.getByRole('button', { name: 'Cancel' }).click();
+
+  // Delete is refused while a folder is below it, and the dialog stays open.
+  await actions('Web/Frontend').click();
+  await page.getByRole('menuitem', { name: 'Delete folder' }).click();
+  const confirm = page.getByRole('dialog', { name: 'Delete folder Web/Frontend?' });
+  await confirm.getByRole('button', { name: 'Delete folder' }).click();
+  await expect(confirm.getByRole('alert')).toBeVisible();
+  await expect(confirm).toBeVisible();
+  await confirm.getByRole('button', { name: 'Cancel' }).click();
+  await expect(folder('Frontend')).toBeVisible();
+
+  // Deepest first, then both are gone and so is their implied parent.
+  for (const path of ['Web/Frontend/api', 'Web/Frontend']) {
+    await actions(path).click();
+    await page.getByRole('menuitem', { name: 'Delete folder' }).click();
+    await page.getByRole('dialog', { name: `Delete folder ${path}?` }).getByRole('button', { name: 'Delete folder' }).click();
+    await expect(page.getByRole('status').filter({ hasText: `Folder ${path} deleted` })).toBeVisible();
+  }
+  await expect(folder('Web')).toHaveCount(0);
+});
+
+test.describe('without the folder permissions', () => {
+  test.use({ storageState: as('viewer') });
+
+  test('a viewer sees no New folder button', async ({ page }) => {
+    await page.goto('/p/web/pipelines');
+    await expect(page.getByRole('heading', { level: 1, name: 'Pipelines' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'New folder' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'New pipeline' })).toHaveCount(0);
+  });
 });

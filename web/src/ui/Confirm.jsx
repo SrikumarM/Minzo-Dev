@@ -12,7 +12,7 @@ export function Confirm({ title, label, path, method = 'DELETE', text, onClose }
     if (await act.run(() => api(path, { method }))) onClose(true);
   };
   return (
-    <Dialog title={title} onClose={() => onClose(false)} onSubmit={submit} submitLabel={label} busy={act.busy} error={act.error} danger>
+    <Dialog size="sm" title={title} onClose={() => onClose(false)} onSubmit={submit} submitLabel={label} busy={act.busy} error={act.error} danger>
       <p>{text}</p>
     </Dialog>
   );

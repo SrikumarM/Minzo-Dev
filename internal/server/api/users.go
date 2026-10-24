@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/batikair/pipelines/internal/server/auth"
 	"github.com/batikair/pipelines/internal/server/rbac"
@@ -59,20 +60,23 @@ func (s *Server) user(c *call) error {
 }
 
 // assignments checks a requested role list: known roles, valid project names, and at most one
-// role per scope.
-func (s *Server) assignments(in []roleJSON) ([]store.Assignment, error) {
+// role per scope. A role id and a project may be typed in any case.
+func (s *Server) assignments(c *call, in []roleJSON) ([]store.Assignment, error) {
 	out := []store.Assignment{}
 	seen := map[string]bool{}
 	for _, r := range in {
-		if !s.rbac.Matrix().Known(r.Role) {
+		a := store.Assignment{Role: strings.ToLower(r.Role)}
+		if !s.rbac.Matrix().Known(a.Role) {
 			return nil, badRequest("unknown role %q", r.Role)
 		}
-		a := store.Assignment{Role: r.Role}
 		if r.Project != nil {
-			if !projectRule.MatchString(*r.Project) {
+			if !nameRule.MatchString(*r.Project) {
 				return nil, badRequest("invalid project name %q", *r.Project)
 			}
 			a.Project = *r.Project
+			if err := c.project(&a.Project); err != nil {
+				return nil, err
+			}
 		}
 		if seen[a.Project] {
 			return nil, badRequest("more than one role for the same scope")
@@ -172,7 +176,7 @@ func (s *Server) createUser(c *call) error {
 	if err := checkProfile(b.DisplayName, b.Email); err != nil {
 		return err
 	}
-	roles, err := s.assignments(b.Roles)
+	roles, err := s.assignments(c, b.Roles)
 	if err != nil {
 		return err
 	}
@@ -221,7 +225,7 @@ func (s *Server) updateUser(c *call) error {
 	var roles []store.Assignment
 	if b.Roles != nil {
 		var err error
-		if roles, err = s.assignments(*b.Roles); err != nil {
+		if roles, err = s.assignments(c, *b.Roles); err != nil {
 			return err
 		}
 	}

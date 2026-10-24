@@ -4,6 +4,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -91,6 +92,29 @@ func ListRegTokens(ctx context.Context, db DB, kind string, owner *int64, after 
 // RevokeRegToken revokes token id; revoking it again keeps the first time.
 func RevokeRegToken(ctx context.Context, db DB, id int64) error {
 	return affected(db.Exec(ctx, "UPDATE registration_tokens SET revoked_at = coalesce(revoked_at, now()) WHERE id = $1", id))
+}
+
+// ErrNotExtended is RenewRegToken refusing an expiry that is not later than the token's own.
+var ErrNotExtended = errors.New("renewal does not extend the token")
+
+// RenewRegToken sets the expiry of token id to expires and returns the token as the list shows it.
+// It touches nothing else and refuses a revoked token or a robot with ErrNotFound, so a revoke that
+// commits between the caller's read and this update is reported, not overwritten (ADR 0025). The
+// update itself holds expires_at < expires, so a shorter renewal that commits later can never
+// shrink a longer one: it gets ErrNotExtended. A token with no expiry takes any expiry.
+// shortcut: renewal keeps the use count, so a used-up token stays used up, never resets uses,
+// when operators ask for a reset on renewal (TD-116).
+func RenewRegToken(ctx context.Context, db DB, id int64, expires time.Time) (RegToken, error) {
+	t, err := scanRegToken(db.QueryRow(ctx, `WITH t AS (UPDATE registration_tokens SET expires_at = $2
+			WHERE id = $1 AND kind = 'token' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at < $2) RETURNING *)
+		SELECT `+regTokenCols+" FROM t"+regTokenUser, id, expires))
+	if errors.Is(err, pgx.ErrNoRows) {
+		var live bool
+		if db.QueryRow(ctx, "SELECT true FROM registration_tokens WHERE id = $1 AND kind = 'token' AND revoked_at IS NULL", id).Scan(&live) == nil {
+			return RegToken{}, ErrNotExtended
+		}
+	}
+	return t, one(err)
 }
 
 // RotateRobot replaces robot id's value hash, so the old value stops at once, and returns the

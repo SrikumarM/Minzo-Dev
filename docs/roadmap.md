@@ -535,6 +535,40 @@ How it is met: `scripts/web.sh e2e` runs every flow, including a check that the 
 keeps tabular figures, and `docker build -f deploy/server.Dockerfile` builds the bundle in the
 server image.
 
+### M14d: Web UI feedback changes
+
+Done. What shipped ([ADR 0025](adr/0025-case-insensitive-names-folder-records-token-renewal-overlay-layer-and-demo-seed.md)):
+
+1. Project, pool, environment and folder names keep the case typed and are unique and found
+   without it. Migration `0012` adds the case-folded unique indexes, and the server resolves any
+   case to the stored spelling once, at the edge ([api/rest.md](api/rest.md#conventions)). A role
+   id is folded to lower case; a role name that matches another in any case is refused.
+2. `POST /api/regtokens/{id}/renew` sets an expired or active token's expiry to now plus 1 to 365
+   days under the same value, with the permission `regtokens.renew` and an audit row
+   ([agents.md](agents.md)).
+3. Pipeline folders are records: `GET`, `POST` and `DELETE /api/projects/{p}/folders`, with the
+   permissions `pipelines.folders.create` and `pipelines.folders.delete`. An empty folder survives
+   a reload and one spelling is kept per folder.
+4. The web UI has one overlay layer ([web-ui.md section
+   19](web-ui.md#overlay-layer-dialog-rail-and-tabs)): menus and lists are top-layer popovers
+   that close on an outside click, focus leaving, Escape and navigation, and every form is a
+   centred dialog. The side sheet is gone.
+5. The sidebar lists projects as links in a first Projects category, its categories collapse, and
+   the whole sidebar folds to an icon rail; the project select is gone. Pools and agents are two
+   tabs under one sidebar item. The Tasks screen is removed and `/tasks` opens the Guide; its API
+   and permissions stay. Tokens has Renew and Pipelines has New folder.
+6. `ci-server seed-demo --i-understand-this-is-demo-data` fills an empty database with sample data
+   for every screen and refuses to run against real work ([configuration.md](configuration.md)).
+7. TD-112 to TD-116 and TD-122 added.
+
+**Accept when:** the browser test flows pass with screenshots of every screen, including the
+case, sidebar, dialog, overlay and token renewal flows.
+
+How it is met: `scripts/web.sh e2e` runs every flow, among them `case.spec.js` (a project opened in
+another case lands on the stored spelling, and a project, pool or environment that differs only
+by case is refused), `sidebar.spec.js`, `dialogs.spec.js`, `overlay.spec.js` and `tokens.spec.js`.
+Go tests cover migration `0012`, the names edge, renew, folders and `seed-demo`.
+
 ### M15: Examples, docs, end-to-end harness
 
 Done. What shipped ([ADR 0023](adr/0023-e2e-harness-docs-drift-tests-and-shared-listener.md)):

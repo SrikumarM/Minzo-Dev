@@ -36,17 +36,17 @@ func CreatePool(ctx context.Context, db DB, name, description string, autoCreate
 	return p, conflict(err)
 }
 
-// PoolExists reports whether pool name exists.
+// PoolExists reports whether pool name exists, ignoring case.
 func PoolExists(ctx context.Context, db DB, name string) (bool, error) {
 	var ok bool
-	err := db.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pools WHERE name = $1)", name).Scan(&ok)
+	err := db.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pools WHERE lower(name) = lower($1))", name).Scan(&ok)
 	return ok, err
 }
 
-// PoolIDByName returns the id of pool name. ErrNotFound: no such pool.
+// PoolIDByName returns the id of pool name, ignoring case. ErrNotFound: no such pool.
 func PoolIDByName(ctx context.Context, db DB, name string) (int64, error) {
 	var id int64
-	err := db.QueryRow(ctx, "SELECT id FROM pools WHERE name = $1", name).Scan(&id)
+	err := db.QueryRow(ctx, "SELECT id FROM pools WHERE lower(name) = lower($1)", name).Scan(&id)
 	return id, one(err)
 }
 

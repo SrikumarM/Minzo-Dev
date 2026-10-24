@@ -190,6 +190,9 @@ func (s *Server) createConnection(c *call) error {
 	if !slices.Contains(connectionKinds, b.Kind) {
 		return badRequest("kind must be one of %s", strings.Join(connectionKinds, ", "))
 	}
+	if err := c.project(&b.Project); err != nil {
+		return err
+	}
 	// The caller will own what they create (plan R18).
 	if err := access(c, rbac.ConnectionsCreate, b.Project, true, "project"); err != nil {
 		return err

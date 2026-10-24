@@ -8,7 +8,7 @@ import { api } from '../lib/api.js';
 import { useAction, usePoll } from '../hooks.js';
 import { Chip } from '../ui/Chip.jsx';
 import { ShownOnce } from '../ui/Copy.jsx';
-import { SideSheet } from '../ui/Dialog.jsx';
+import { Dialog } from '../ui/Dialog.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Field } from '../ui/Field.jsx';
@@ -150,13 +150,13 @@ function CreateToken({ onClose }) {
     if (res) setCreated(res.value);
   };
   return (
-    <SideSheet title="Create token" onClose={onClose} onSubmit={submit} submitLabel="Create token" busy={act.busy} error={act.error}>
+    <Dialog title="Create token" onClose={onClose} onSubmit={submit} submitLabel="Create token" busy={act.busy} error={act.error}>
       <Field label="Name" hint="What uses the token, for example release script.">
         <input required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
       </Field>
       <Field label="Expires in days" hint="1 to 365.">
         <input type="number" required min={1} max={365} value={days} onChange={(e) => setDays(e.target.value)} />
       </Field>
-    </SideSheet>
+    </Dialog>
   );
 }

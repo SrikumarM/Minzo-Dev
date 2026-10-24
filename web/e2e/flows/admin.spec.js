@@ -3,13 +3,7 @@
 // The administration screens (U10): Users, Roles, Projects, Audit log and My account. A role is
 // cloned, trimmed and assigned, and its holder sees only what it reaches (F1); the server's
 // refusals (AE4, AE5, AE6) show beside the action that caused them.
-import { test, expect, as, shot } from '../setup.mjs';
-
-// pick chooses option in the searchable select labelled label inside scope.
-async function pick(scope, label, option) {
-  await scope.getByRole('combobox', { name: label, exact: true }).click();
-  await scope.getByRole('option', { name: option, exact: true }).click();
-}
+import { test, expect, as, pickOption as pick, shot } from '../setup.mjs';
 
 // firstSignIn signs user in with a one-time password, chooses a new password and lands on next.
 async function firstSignIn(page, user, otp, next) {
@@ -44,15 +38,15 @@ test.describe('as admin', () => {
     await page.goto('/admin/roles');
     await page.getByRole('button', { name: 'More actions for Own' }).click();
     await page.getByRole('menuitem', { name: 'Clone' }).click();
-    const sheet = page.getByRole('dialog', { name: 'Clone Own' });
-    await sheet.getByLabel(/^Name/).fill('Contractor');
-    await expect(sheet.getByLabel(/^Id/)).toHaveValue('contractor');
-    await sheet.getByRole('checkbox', { name: 'Start manual stages' }).uncheck();
-    const reaches = sheet.getByRole('region', { name: 'Reaches' });
+    const dialog = page.getByRole('dialog', { name: 'Clone Own' });
+    await dialog.getByLabel(/^Name/).fill('Contractor');
+    await expect(dialog.getByLabel(/^Id/)).toHaveValue('contractor');
+    await dialog.getByRole('checkbox', { name: 'Start manual stages' }).uncheck();
+    const reaches = dialog.getByRole('region', { name: 'Reaches' });
     await expect(reaches).toContainText('Pipelines own items');
     await reaches.scrollIntoViewIfNeeded();
     await shot(page, 'role-editor');
-    await sheet.getByRole('button', { name: 'Create role' }).click();
+    await dialog.getByRole('button', { name: 'Create role' }).click();
     await expect(toast(page, 'Role Contractor created')).toBeVisible();
 
     await page.goto('/admin/users');
@@ -69,7 +63,7 @@ test.describe('as admin', () => {
     await shot(page, 'users');
 
     await firstSignIn(page, 'contractor.lim', otp, '/account');
-    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveText(['pipelines', 'Dashboard', 'Pipelines', 'Guide', 'My account']);
+    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveText(['pipelines', 'web', 'Dashboard', 'Pipelines', 'Guide', 'My account']);
   });
 
   test('AE5: the last Admin cannot set their own global role to Viewer, and nothing changes', async ({ page }) => {
@@ -101,18 +95,16 @@ test.describe('as admin', () => {
     await shot(page, 'roles');
   });
 
-  test('a project created on Projects joins the project switcher', async ({ page }) => {
+  test('a project created on Projects joins the Projects category', async ({ page }) => {
     await page.goto('/admin/projects');
     await page.getByRole('button', { name: 'New project' }).click();
-    const sheet = page.getByRole('dialog', { name: 'New project' });
-    await sheet.getByLabel(/^Name/).fill('e2e-admin');
-    await sheet.getByRole('button', { name: 'Create project' }).click();
+    const dialog = page.getByRole('dialog', { name: 'New project' });
+    await dialog.getByLabel(/^Name/).fill('e2e-admin');
+    await dialog.getByRole('button', { name: 'Create project' }).click();
     await expect(toast(page, 'Project e2e-admin created')).toBeVisible();
-    await expect(page.getByRole('link', { name: 'e2e-admin' })).toBeVisible();
+    await expect(page.getByRole('main').getByRole('link', { name: 'e2e-admin' })).toBeVisible();
     const nav = page.getByRole('navigation', { name: 'Main' });
-    await nav.getByRole('combobox', { name: 'Project' }).click();
-    await expect(nav.getByRole('option', { name: 'e2e-admin' })).toBeVisible();
-    await page.keyboard.press('Escape');
+    await expect(nav.getByRole('list', { name: 'Projects' }).getByRole('link', { name: 'e2e-admin' })).toHaveAttribute('href', '/p/e2e-admin');
     await shot(page, 'projects');
   });
 
@@ -133,7 +125,7 @@ test.describe('as admin', () => {
     await shot(page, 'account');
   });
 
-  test('AE4: assigning a role with a permission the caller lacks shows the server message, and the sheet stays open', async ({ page }) => {
+  test('AE4: assigning a role with a permission the caller lacks shows the server message, and the dialog stays open', async ({ page }) => {
     // lee may edit users and read roles, and holds nothing else.
     await page.goto('/admin/users');
     const otp = await page.evaluate(async () => {

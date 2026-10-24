@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Connections (docs/web-ui.md section 11): the project's connections, created and edited in a side
-// sheet. auth and the webhook secret are write-only: the edit form shows "Set" with Replace and
+// Connections (docs/web-ui.md section 11): the project's connections, created and edited in a
+// dialog. auth and the webhook secret are write-only: the edit form shows "Set" with Replace and
 // never a value.
 import { useState } from 'react';
 import { api } from '../lib/api.js';
 import { AUTH, GIT_KINDS, connectionBody } from '../lib/admin.js';
 import { useAction, usePoll } from '../hooks.js';
 import { CopyButton } from '../ui/Copy.jsx';
-import { SideSheet } from '../ui/Dialog.jsx';
+import { Dialog } from '../ui/Dialog.jsx';
 import { Chip } from '../ui/Chip.jsx';
 import { CHECK, Field, LABEL } from '../ui/Field.jsx';
 import { Empty } from '../ui/Empty.jsx';
@@ -168,7 +168,7 @@ function ConnectionForm({ conn, project, onClose }) {
   };
 
   return (
-    <SideSheet
+    <Dialog
       title={conn ? `Edit ${conn.name}` : 'New connection'}
       onClose={() => onClose(null)}
       onSubmit={submit}
@@ -243,7 +243,7 @@ function ConnectionForm({ conn, project, onClose }) {
           )}
         </>
       )}
-    </SideSheet>
+    </Dialog>
   );
 }
 

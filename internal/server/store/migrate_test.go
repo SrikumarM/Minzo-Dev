@@ -275,9 +275,8 @@ func TestMigrateAccess(t *testing.T) {
 	oldRun(t, pool, pl, "20261023.2", "20261023.2 Fix the build", nil, nil)
 	oldRun(t, pool, pl, "20261023.3", "20261023.3", nil, nil)
 
-	if _, err := store.Migrate(ctx, pool, migrations.FS); err != nil {
-		t.Fatal(err)
-	}
+	// Only 0011: later migrations add permissions and bump rbac_state (names_migrate_test.go).
+	migrateBefore(t, pool, "0012")
 
 	for _, c := range []struct {
 		table string
@@ -375,6 +374,12 @@ func TestMigrateAccess(t *testing.T) {
 func migratedBefore(t *testing.T, version string) (*pgxpool.Pool, int) {
 	t.Helper()
 	pool := emptyPool(t)
+	return pool, migrateBefore(t, pool, version)
+}
+
+// migrateBefore applies the migrations before version to pool and returns their count.
+func migrateBefore(t *testing.T, pool *pgxpool.Pool, version string) int {
+	t.Helper()
 	files := fstest.MapFS{}
 	for _, name := range mustList(t) {
 		if name < version {
@@ -388,7 +393,7 @@ func migratedBefore(t *testing.T, version string) (*pgxpool.Pool, int) {
 	if _, err := store.Migrate(ctx, pool, files); err != nil {
 		t.Fatal(err)
 	}
-	return pool, len(files)
+	return len(files)
 }
 
 // insertID runs sql, which returns one id.

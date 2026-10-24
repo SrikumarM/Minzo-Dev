@@ -98,6 +98,9 @@ func (s *Server) createVariableGroup(c *call) error {
 	if n := utf8.RuneCountInString(b.Name); n < 1 || n > 100 {
 		return badRequest("name must be 1 to 100 characters")
 	}
+	if err := c.project(&b.Project); err != nil {
+		return err
+	}
 	// The caller will own what they create (plan R18).
 	if err := access(c, rbac.VariableGroupsCreate, b.Project, true, "project"); err != nil {
 		return err

@@ -45,14 +45,14 @@ func (s *Server) createProject(c *call) error {
 	if err := decode(c, &b); err != nil {
 		return err
 	}
-	if !projectRule.MatchString(b.Name) {
-		return badRequest("name must be 1 to 64 characters from a-z, 0-9, '.', '_' and '-', starting with a letter or digit")
+	if !nameRule.MatchString(b.Name) {
+		return badName("name")
 	}
 	var p store.Project
 	err := s.tx(c, func(tx pgx.Tx) (err error) {
 		p, err = store.CreateProject(c.ctx(), tx, b.Name)
 		if errors.Is(err, store.ErrConflict) {
-			return conflictErr("project %q exists", b.Name)
+			return conflictErr("project %q exists; names ignore case", b.Name)
 		}
 		if err != nil {
 			return err

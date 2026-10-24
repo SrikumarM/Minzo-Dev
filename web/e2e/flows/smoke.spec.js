@@ -22,7 +22,6 @@ const SCREENS = [
   ['Roles', '/admin/roles'],
   ['Projects', '/admin/projects'],
   ['Audit log', '/admin/audit'],
-  ['Tasks', '/tasks'],
   ['Guide', '/guide'],
   ['My account', '/account'],
 ];
@@ -50,6 +49,20 @@ test.describe('as admin', () => {
     }
   });
 
+  test('the sidebar lists Projects first and has no Tasks', async ({ page }) => {
+    await page.goto('/p/web');
+    const nav = page.getByRole('navigation', { name: 'Main' });
+    await expect(nav.getByRole('heading', { level: 2 })).toHaveText(['Projects', 'Delivery', 'Agents', 'Project settings', 'Administration']);
+    await expect(nav.getByRole('link', { name: 'Tasks' })).toHaveCount(0);
+    await expect(nav.getByRole('combobox')).toHaveCount(0);
+    const projects = nav.getByRole('list', { name: 'Projects' });
+    // admin.spec.js may have added a project of its own, so look at the seeded two and the last link
+    await expect(projects.getByRole('link').filter({ hasText: /^(platform|web)$/ })).toHaveText(['platform', 'web']);
+    await expect(projects.getByRole('link').last()).toHaveText('All projects');
+    await expect(projects.getByRole('link', { name: 'web' })).toHaveAttribute('aria-current', 'true');
+    await expect(projects.getByRole('link', { name: 'All projects' })).toHaveAttribute('href', '/admin/projects');
+  });
+
   test('at 360px the sidebar waits behind Menu, and Tab from Menu shows the focus ring in it', async ({ page }) => {
     await page.setViewportSize(PHONE);
     await page.goto('/p/web');
@@ -64,7 +77,7 @@ test.describe('as admin', () => {
     const focused = nav.locator(':focus');
     await expect(focused).toHaveCount(1);
     expect(await focused.evaluate((el) => `${getComputedStyle(el).outlineStyle} ${getComputedStyle(el).outlineWidth}`)).toBe('solid 2px');
-    await shot(page, 'sidebar-open');
+    await shot(page, 'sidebar-drawer-focus', [PHONE]);
     await page.keyboard.press('Escape');
     await expect(nav).toBeHidden();
     await expect(menu).toBeFocused();
@@ -93,7 +106,7 @@ test.describe('as admin', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
   });
 
-  test('the side sheet, the overflow menu and the multi-select work from the keyboard', async ({ page }) => {
+  test('the dialog, the overflow menu and the multi-select work from the keyboard', async ({ page }) => {
     // KTD3: built in memory with the project's Vite config, so it gets the same Tailwind output.
     const web = fileURLToPath(new URL('../..', import.meta.url));
     const [{ output }] = [await build({ root: web, logLevel: 'silent', build: { write: false, rollupOptions: { input: `${web}/e2e/parts.jsx` } } })].flat();
@@ -141,41 +154,41 @@ test.describe('as admin', () => {
     await expect(page.getByText('Chosen: Copy id')).toBeVisible();
     await expect(more).toBeFocused();
 
-    // Side sheet: focus moves in on open, Tab stays inside, Escape closes and returns focus.
+    // Dialog: focus moves in on open, Tab stays inside, Escape closes and returns focus.
     const opener = page.getByRole('button', { name: 'New token' });
     await opener.focus();
     await page.keyboard.press('Enter');
-    const sheet = page.getByRole('dialog', { name: 'New token' });
-    await expect(sheet).toBeVisible();
-    await expect(sheet.getByLabel('Name')).toBeFocused();
+    const dialog = page.getByRole('dialog', { name: 'New token' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByLabel('Name')).toBeFocused();
     for (let i = 0; i < 6; i++) {
       await page.keyboard.press('Tab');
-      await expect(sheet.locator(':focus')).toHaveCount(1);
+      await expect(dialog.locator(':focus')).toHaveCount(1);
     }
     await page.keyboard.press('Shift+Tab');
-    await expect(sheet.locator(':focus')).toHaveCount(1);
-    await shot(page, 'side-sheet');
+    await expect(dialog.locator(':focus')).toHaveCount(1);
+    await shot(page, 'dialog');
 
     // Multi-select: a combobox that filters as you type, Enter adds, Backspace removes the last chip,
-    // and Escape closes the list without closing the sheet.
-    const pools = sheet.getByRole('combobox', { name: 'Pools' });
+    // and Escape closes the list without closing the dialog.
+    const pools = dialog.getByRole('combobox', { name: 'Pools' });
     await pools.focus();
     await pools.pressSequentially('win');
-    await expect(sheet.getByRole('option')).toHaveText(['windows', 'windows-iis-prod']);
+    await expect(dialog.getByRole('option')).toHaveText(['windows', 'windows-iis-prod']);
     await page.keyboard.press('Enter');
     await pools.pressSequentially('iis');
     await page.keyboard.press('Enter');
-    await expect(sheet.getByRole('button', { name: /^Remove / })).toHaveCount(2);
+    await expect(dialog.getByRole('button', { name: /^Remove / })).toHaveCount(2);
     await page.keyboard.press('Backspace');
-    await expect(sheet.getByRole('button', { name: /^Remove / })).toHaveCount(1);
-    await expect(sheet.getByRole('button', { name: 'Remove windows' })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: /^Remove / })).toHaveCount(1);
+    await expect(dialog.getByRole('button', { name: 'Remove windows' })).toBeVisible();
     await pools.pressSequentially('l');
-    await expect(sheet.getByRole('option', { name: 'linux' })).toBeVisible();
+    await expect(dialog.getByRole('option', { name: 'linux' })).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(sheet.getByRole('listbox')).toBeHidden();
-    await expect(sheet).toBeVisible();
+    await expect(dialog.getByRole('listbox')).toBeHidden();
+    await expect(dialog).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(sheet).toBeHidden();
+    await expect(dialog).toBeHidden();
     await expect(opener).toBeFocused();
   });
 });

@@ -110,12 +110,14 @@ func TestPipelineTriggers(t *testing.T) {
 		"smoke.yml": "resources:\n  pipelines:\n    - pipeline: build\n      source: APP\n      trigger: true\n" + minimal})
 	deployHead := f.host.Repo(t, "team/deploy").Commit("main", "deploy", map[string]string{
 		"pipeline.yml": "resources:\n  pipelines:\n    - pipeline: build\n      source: app\n      trigger:\n        branches: [main]\n" + minimal,
+		"mixed.yml":    "resources:\n  pipelines:\n    - pipeline: build\n      source: app\n      project: PLATFORM\n      trigger: true\n" + minimal,
 		"tagged.yml":   "resources:\n  pipelines:\n    - pipeline: build\n      source: app\n      trigger:\n        tags: [prod]\n" + minimal})
 	app := f.pipelineAt("app", "team/app.git", "pipeline.yml")
 	smoke := f.pipelineAt("smoke", "team/app.git", "smoke.yml")
 	deploy := f.pipelineAt("deploy", "team/deploy.git", "pipeline.yml")
 	tagged := f.pipelineAt("tagged", "team/deploy.git", "tagged.yml")
-	f.refresh(w, smoke, deploy, tagged)
+	mixed := f.pipelineAt("mixed", "team/deploy.git", "mixed.yml") // names the project in capitals
+	f.refresh(w, smoke, deploy, tagged, mixed)
 
 	finished := func(result string) int64 {
 		var run store.Run
@@ -154,6 +156,7 @@ func TestPipelineTriggers(t *testing.T) {
 		{deploy, fmt.Sprintf("ResourceTrigger@refs/heads/main@%.7s queued", deployHead), entry{Repository: deploy.RepositoryID, SHA: deployHead, Ref: "refs/heads/main"}},
 		{smoke, fmt.Sprintf("ResourceTrigger@refs/heads/main@%.7s queued", appHead), entry{Repository: app.RepositoryID, SHA: appHead, Ref: "refs/heads/main"}},
 		{tagged, "", entry{}},
+		{mixed, fmt.Sprintf("ResourceTrigger@refs/heads/main@%.7s queued", deployHead), entry{Repository: mixed.RepositoryID, SHA: deployHead, Ref: "refs/heads/main"}},
 	} {
 		got := f.runsOf(tc.pl.ID)
 		if s := summary(got); s != tc.want {

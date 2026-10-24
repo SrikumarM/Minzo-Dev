@@ -158,7 +158,9 @@ type webSeed struct {
 	Runs         map[string]webRun `json:"runs"`
 	Approvals    map[string]int64  `json:"approvals"`
 	Environments map[string]int64  `json:"environments"`
-	Agents       []webAgentRef     `json:"agents"`
+	// Tokens are the registration tokens of the Tokens flow by key; each is named e2e-<key>.
+	Tokens map[string]int64 `json:"tokens"`
+	Agents []webAgentRef    `json:"agents"`
 	// Sessions holds a signed-in session cookie value per user but newcomer, so the flows need no
 	// sign-in of their own: one address may sign in only 5 times a minute.
 	Sessions      map[string]string `json:"sessions"`
@@ -247,9 +249,9 @@ func TestWebHarness(t *testing.T) {
 	// A failed seed ends the test here, after closing seeded so /seed answers at once.
 	func() {
 		defer close(seeded)
-		out := webSeed{Users: map[string]string{}, Projects: []string{"web", "platform"}, Pipelines: map[string]int64{},
+		out := webSeed{Users: map[string]string{}, Projects: []string{"web", "platform", "Mixed-Case"}, Pipelines: map[string]int64{},
 			Sessions: map[string]string{}, SessionCookie: auth.CookieName,
-			Runs: map[string]webRun{}, Approvals: map[string]int64{}, Environments: map[string]int64{},
+			Runs: map[string]webRun{}, Approvals: map[string]int64{}, Environments: map[string]int64{}, Tokens: map[string]int64{},
 			WebhookSecret: "web-e2e-webhook-secret"}
 		hash, err := auth.HashPassword(ctx, webPassword)
 		if err != nil {
@@ -275,6 +277,14 @@ func TestWebHarness(t *testing.T) {
 			{"newcomer", "", []store.Assignment{{Role: "viewer", Project: "web"}}},
 			{"dev.tan", "Dev Tan", []store.Assignment{{Role: "own", Project: "web"}}},
 			{"dev.user", "Dev User", []store.Assignment{{Role: "user", Project: "web"}}},
+			{"dev.tokens", "Dev Tokens", []store.Assignment{{Role: "token_owner"}}},
+		}
+		// token_owner sees, renews and revokes only the registration tokens it created.
+		if err := store.InTx(ctx, db, func(tx pgx.Tx) error {
+			return store.CreateRole(ctx, tx, store.Role{ID: "token_owner", Name: "Token owner",
+				Grants: map[string]string{"regtokens.view": "own", "regtokens.renew": "own", "regtokens.revoke": "own"}})
+		}); err != nil {
+			t.Fatal(err)
 		}
 		as := map[string]*gitE2E{}
 		for _, u := range users {
@@ -349,6 +359,8 @@ func TestWebHarness(t *testing.T) {
 			pipeline("web", name, "team/web", name+".yml")
 		}
 		pipeline("platform", "platform-app", "team/platform", "pipeline.yml")
+		// Mixed-Case keeps its typed case; the case flow opens it as /p/MIXED-CASE (AE1, AE2).
+		pipeline("Mixed-Case", "mixed-app", "team/platform", "pipeline.yml")
 
 		var rt struct{ Token string }
 		post(e, "/api/regtokens", map[string]any{"name": "web-e2e", "allowedPools": []string{"linux", "web-targets", "spare"},
@@ -373,6 +385,45 @@ func TestWebHarness(t *testing.T) {
 			}
 			return len(page.Items) == len(out.Agents)
 		})
+
+		// Tokens in every state for the Tokens flow; the store takes the past expiry the API refuses.
+		creator, err := store.UserByName(ctx, db, "admin")
+		if err != nil {
+			t.Fatal(err)
+		}
+		holder, err := store.UserByName(ctx, db, "dev.tokens")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tk := range []struct {
+			key     string
+			expires time.Duration
+			by      int64
+		}{{"expired", -time.Hour, creator.ID}, {"tomorrow", 24 * time.Hour, creator.ID}, {"far", 200 * 24 * time.Hour, creator.ID},
+			{"spent", 30 * 24 * time.Hour, creator.ID}, {"revoked", 30 * 24 * time.Hour, creator.ID}, {"own", 30 * 24 * time.Hour, holder.ID}} {
+			var maxUses *int
+			if tk.key == "spent" {
+				one := 1
+				maxUses = &one
+			}
+			_, hash := auth.NewRegToken()
+			tok, err := store.CreateRegToken(ctx, db, store.RegToken{Name: "e2e-" + tk.key, AllowedPools: []string{"spare"}, AllowedEnvironments: []string{},
+				ExpiresAt: time.Now().Add(tk.expires), MaxUses: maxUses, CreatedBy: &tk.by}, hash)
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch tk.key {
+			case "spent":
+				if _, err := db.Exec(ctx, "UPDATE registration_tokens SET uses = max_uses WHERE id = $1", tok.ID); err != nil {
+					t.Fatal(err)
+				}
+			case "revoked":
+				if err := store.RevokeRegToken(ctx, db, tok.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			out.Tokens[tk.key] = tok.ID
+		}
 
 		queue := func(by *gitE2E, key, pipeline string, params map[string]string) {
 			t.Helper()

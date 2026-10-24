@@ -44,7 +44,7 @@ curl -sS https://ci.example.internal/api/environments \
 {"id": 7, "project": "platform", "name": "production", "resources": 0, "createdAt": "2026-10-20T08:40:02Z"}
 ```
 
-The environment name follows the project name rule: 1 to 64 characters from `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit. This answer carries no count of checks (TD-82).
+The environment name follows the project name rule: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit. It keeps the case typed and is unique in its project without regard to case, so a job's `environment: Staging` finds the environment stored as `staging` and its run records that spelling. This answer carries no count of checks (TD-82).
 
 ## 2. VM resources
 

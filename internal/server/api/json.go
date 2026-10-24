@@ -98,12 +98,11 @@ func ts(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 
 var (
 	usernameRule = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
-	projectRule  = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+	nameRule     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 )
 
-// badName refuses a pool, project or environment name that breaks projectRule.
 func badName(field string) error {
-	return badRequest("%s must be 1 to 64 characters from a-z, 0-9, '.', '_' and '-', starting with a letter or digit", field)
+	return badRequest("%s must be 1 to 64 characters from A-Z, a-z, 0-9, '.', '_' and '-', starting with a letter or digit", field)
 }
 
 func checkPassword(field, p string) error {

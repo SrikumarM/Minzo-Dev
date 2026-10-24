@@ -108,11 +108,11 @@ func EnvironmentByID(ctx context.Context, db DB, id int64) (Environment, error) 
 	return e, one(err)
 }
 
-// EnvironmentExists reports whether environment name exists in project.
+// EnvironmentExists reports whether environment name exists in project, ignoring the case of name.
 func EnvironmentExists(ctx context.Context, db DB, project, name string) (bool, error) {
 	var ok bool
 	err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM environments e JOIN projects p ON p.id = e.project_id
-		WHERE p.name = $1 AND e.name = $2)`, project, name).Scan(&ok)
+		WHERE p.name = $1 AND lower(e.name) = lower($2))`, project, name).Scan(&ok)
 	return ok, err
 }
 

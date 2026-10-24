@@ -296,11 +296,15 @@ func TestPipelineResourcePins(t *testing.T) {
       tags: [ prod ]
     - pipeline: given
       source: orders-api
+    - pipeline: mixed
+      source: orders-api
+      project: PLATFORM
 ` + minimal})
 	run, _ := f.create(Request{Pipeline: f.pipeline(f.conn, "app", "team/app.git"), Reason: "IndividualCI", SHA: head,
 		Pipelines: map[string]int64{"given": old}})
 	res := resourcesOf(t, run)
-	if res["api"] != (entry{Pipeline: up.ID, Run: newest}) || res["tagged"] != (entry{Pipeline: up.ID}) || res["given"] != (entry{Pipeline: up.ID, Run: old}) {
+	if res["api"] != (entry{Pipeline: up.ID, Run: newest}) || res["tagged"] != (entry{Pipeline: up.ID}) || res["given"] != (entry{Pipeline: up.ID, Run: old}) ||
+		res["mixed"] != (entry{Pipeline: up.ID, Run: newest}) { // project typed in capitals
 		t.Fatalf("resources %+v", res)
 	}
 }
@@ -503,5 +507,34 @@ func TestVariableGroupCheck(t *testing.T) {
 			"project 'platform' has no variable group '"+group+"'")) {
 			t.Errorf("group %s: plan %v, diagnostics %v", group, p.Plan != nil, p.Diagnostics)
 		}
+	}
+}
+
+// TestPlanNamesInAnyCase covers AE3 for plans (ADR 0025): a pool and an environment typed in
+// another case are stored in the spelling of the object, and a missing environment still fails.
+func TestPlanNamesInAnyCase(t *testing.T) {
+	f := newFixture(t)
+	if _, err := store.CreateEnvironment(ctx, f.pool, "platform", "staging"); err != nil {
+		t.Fatal(err)
+	}
+	app := f.pipeline(f.conn, "app", "team/app.git")
+	repo := f.host.Repo(t, "team/app")
+	deploy := func(env string) string {
+		return "pool: LINUX\nstages:\n  - stage: Deploy\n    jobs:\n      - deployment: Web\n        environment: " + env +
+			"\n        strategy:\n          runOnce:\n            deploy:\n              steps:\n                - bash: echo hi\n"
+	}
+	head := repo.Commit("main", "deploy", map[string]string{"pipeline.yml": deploy("Staging")})
+	_, p := f.create(Request{Pipeline: app, Reason: "Manual", SHA: head})
+	if p.Plan == nil {
+		t.Fatalf("diagnostics %v", p.Diagnostics)
+	}
+	job := p.Plan.Stages[0].Jobs[0]
+	if job.Pool.Name != "linux" || job.Environment.Name != "staging" {
+		t.Errorf("pool %q, environment %q; want the stored linux and staging", job.Pool.Name, job.Environment.Name)
+	}
+	head = repo.Commit("main", "missing", map[string]string{"pipeline.yml": deploy("Missing")})
+	_, p = f.create(Request{Pipeline: app, Reason: "Manual", SHA: head})
+	if p.Plan != nil || len(p.Diagnostics) != 1 || !strings.Contains(p.Diagnostics[0].Message, "environment 'Missing' does not exist") {
+		t.Errorf("plan %v, diagnostics %v", p.Plan != nil, p.Diagnostics)
 	}
 }

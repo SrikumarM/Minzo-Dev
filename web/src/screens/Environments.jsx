@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Environments (docs/web-ui.md section 8): one row per environment of the project with the build
-// it last received (plan R87), and New environment in a side sheet.
+// it last received (plan R87), and New environment in a dialog.
 import { useState } from 'react';
 import { api } from '../lib/api.js';
 import { projectPath } from '../lib/router.js';
 import { statusOf } from '../lib/status.js';
 import { useAction, usePoll } from '../hooks.js';
-import { SideSheet } from '../ui/Dialog.jsx';
+import { Dialog } from '../ui/Dialog.jsx';
 import { Empty } from '../ui/Empty.jsx';
 import { Field } from '../ui/Field.jsx';
 import { Icon } from '../ui/Icon.jsx';
@@ -18,8 +18,7 @@ import { Time } from '../ui/Time.jsx';
 import { useToast } from '../ui/Toast.jsx';
 import { Toolbar } from '../ui/Toolbar.jsx';
 import { everyPage } from '../lib/dashboard.js';
-
-export const NAME_HINT = 'Lowercase letters, digits, dots, underscores and hyphens, starting with a letter or digit.';
+import { NAME_HINT } from '../lib/names.js';
 
 export default function Environments({ project, session }) {
   const list = usePoll(() => everyPage(`/api/environments?project=${encodeURIComponent(project)}`), 15000, [project]);
@@ -32,7 +31,7 @@ export default function Environments({ project, session }) {
     </button>
   );
   const q = search.trim().toLowerCase();
-  const shown = (d) => d.items.filter((e) => e.name.includes(q));
+  const shown = (d) => d.items.filter((e) => e.name.toLowerCase().includes(q));
   return (
     <>
       <PageHeader title="Environments" description={`Where pipelines in ${project} deploy, and the build each one last received.`} actions={add} />
@@ -103,10 +102,10 @@ function NewEnvironment({ project, onClose }) {
     if (await act.run(() => api('/api/environments', { method: 'POST', body: { project, name } }))) onClose(name);
   };
   return (
-    <SideSheet title="New environment" onClose={() => onClose(null)} onSubmit={submit} submitLabel="Create environment" busy={act.busy} error={act.error}>
+    <Dialog title="New environment" onClose={() => onClose(null)} onSubmit={submit} submitLabel="Create environment" busy={act.busy} error={act.error}>
       <Field label="Name" hint={NAME_HINT}>
         <input required maxLength={64} value={name} onChange={(e) => setName(e.target.value)} />
       </Field>
-    </SideSheet>
+    </Dialog>
   );
 }

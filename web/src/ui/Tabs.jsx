@@ -2,6 +2,8 @@
 //
 // Tabs: a row of pill buttons that switch a view in place; the pressed one is filled in ink.
 // Props: label (accessible name of the group), tabs ([{id, label}]), value (the current id), onChange(id).
+// LinkTabs is the same pills as links to routes, for pages that are separate addresses (R6): tabs
+// are [{id, label, href}] and the current one has aria-current="page".
 
 export function Tabs({ label, tabs, value, onChange }) {
   return (
@@ -18,5 +20,22 @@ export function Tabs({ label, tabs, value, onChange }) {
         </button>
       ))}
     </div>
+  );
+}
+
+export function LinkTabs({ label, tabs, value }) {
+  return (
+    <nav className="mb-3.5 flex flex-wrap gap-1" aria-label={label}>
+      {tabs.map((t) => (
+        <a
+          key={t.id}
+          href={t.href}
+          aria-current={t.id === value ? 'page' : undefined}
+          className="inline-flex min-h-8 items-center rounded-ctl px-3 font-semibold text-ink-2 no-underline hover:bg-tint hover:text-ink aria-[current=page]:bg-ink aria-[current=page]:text-on-ink max-sm:min-h-11"
+        >
+          {t.label}
+        </a>
+      ))}
+    </nav>
   );
 }

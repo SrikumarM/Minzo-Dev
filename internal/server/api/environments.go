@@ -72,7 +72,11 @@ func (s *Server) environments(c *call) error {
 	if err != nil {
 		return err
 	}
-	es, err := store.ListEnvironments(c.ctx(), s.pool, c.p.Visibility(rbac.EnvironmentsView), c.r.URL.Query().Get("project"), after, limit)
+	project := c.r.URL.Query().Get("project")
+	if err := c.project(&project); err != nil {
+		return err
+	}
+	es, err := store.ListEnvironments(c.ctx(), s.pool, c.p.Visibility(rbac.EnvironmentsView), project, after, limit)
 	if err != nil {
 		return err
 	}
@@ -127,8 +131,11 @@ func (s *Server) createEnvironment(c *call) error {
 	if err := decode(c, &b); err != nil {
 		return err
 	}
-	if !projectRule.MatchString(b.Name) {
+	if !nameRule.MatchString(b.Name) {
 		return badName("name")
+	}
+	if err := c.project(&b.Project); err != nil {
+		return err
 	}
 	// The caller will own what they create (plan R18).
 	if err := access(c, rbac.EnvironmentsCreate, b.Project, true, "project"); err != nil {
@@ -141,7 +148,7 @@ func (s *Server) createEnvironment(c *call) error {
 		case errors.Is(err, store.ErrNotFound):
 			return notFound("project")
 		case errors.Is(err, store.ErrConflict):
-			return conflictErr("environment %q exists in project %q", b.Name, b.Project)
+			return conflictErr("environment %q exists in project %q; names ignore case", b.Name, b.Project)
 		case err != nil:
 			return err
 		}

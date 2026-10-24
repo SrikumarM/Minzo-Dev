@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Users (docs/web-ui.md section 14): every account and the roles it holds. Create and edit in a
-// side sheet with role and project pickers; reset password, API tokens, disable and enable in the
+// dialog with role and project pickers; reset password, API tokens, disable and enable in the
 // row's menu (plan R6, R7, R29). Each action shows only with its catalogue permission; the server
 // checks every call. A one-time password lives only in its dialog's state and is gone when the
 // dialog closes.
@@ -12,7 +12,7 @@ import { everyPage } from '../lib/dashboard.js';
 import { useAction, usePoll } from '../hooks.js';
 import { Chip } from '../ui/Chip.jsx';
 import { ShownOnce } from '../ui/Copy.jsx';
-import { Dialog, SideSheet } from '../ui/Dialog.jsx';
+import { Dialog } from '../ui/Dialog.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Field } from '../ui/Field.jsx';
 import { Glyph } from '../ui/Glyph.jsx';
@@ -40,7 +40,7 @@ export default function Users({ session }) {
   const may = (perm) => session.can(perm);
   const roleList = roles.data?.items ?? [];
   const roleName = (id) => roleList.find((r) => r.id === id)?.name ?? id;
-  // done closes the open sheet or dialog; a text is the toast of a change, which reloads the list.
+  // done closes the open dialog; a text is the toast of a change, which reloads the list.
   const done = (text) => {
     setOpen(null);
     if (!text) return;
@@ -108,7 +108,7 @@ export default function Users({ session }) {
           </Table>
         )}
       </Panel>
-      {(open?.kind === 'new' || open?.kind === 'edit') && <UserSheet user={open.user} roles={roleList} session={session} onClose={done} />}
+      {(open?.kind === 'new' || open?.kind === 'edit') && <UserDialog user={open.user} roles={roleList} session={session} onClose={done} />}
       {open?.kind === 'reset' && <ResetPassword user={open.user} onClose={done} />}
       {open?.kind === 'tokens' && <UserTokens user={open.user} onClose={() => setOpen(null)} />}
       {open?.kind === 'disable' && (
@@ -125,9 +125,9 @@ export default function Users({ session }) {
   );
 }
 
-// UserSheet creates a user (then shows the one-time password once) or edits one: profile and
+// UserDialog creates a user (then shows the one-time password once) or edits one: profile and
 // role assignments, one global and at most one per project (plan R24).
-function UserSheet({ user, roles, session, onClose }) {
+function UserDialog({ user, roles, session, onClose }) {
   const [f, setF] = useState(() => ({
     username: '',
     displayName: user?.displayName ?? '',
@@ -172,7 +172,7 @@ function UserSheet({ user, roles, session, onClose }) {
       .map((p) => ({ value: p, label: p }));
 
   return (
-    <SideSheet
+    <Dialog
       title={user ? `Edit ${user.username}` : 'New user'}
       onClose={() => onClose(null)}
       onSubmit={submit}
@@ -212,7 +212,7 @@ function UserSheet({ user, roles, session, onClose }) {
         <Glyph name="plus" />
         Add a project role
       </button>
-    </SideSheet>
+    </Dialog>
   );
 }
 
@@ -235,7 +235,7 @@ function ResetPassword({ user, onClose }) {
     if (res) setOtp(res.value.oneTimePassword);
   };
   return (
-    <Dialog title={`Reset the password of ${user.username}?`} onClose={() => onClose(null)} onSubmit={submit} submitLabel="Reset password" busy={act.busy} error={act.error} danger>
+    <Dialog size="sm" title={`Reset the password of ${user.username}?`} onClose={() => onClose(null)} onSubmit={submit} submitLabel="Reset password" busy={act.busy} error={act.error} danger>
       <p>{user.username} gets a new one-time password, is signed out everywhere, and loses their API tokens.</p>
     </Dialog>
   );
@@ -249,7 +249,7 @@ function Ask({ user, verb, text, danger = false, onClose }) {
   };
   const Verb = verb[0].toUpperCase() + verb.slice(1);
   return (
-    <Dialog title={`${Verb} ${user.username}?`} onClose={() => onClose(null)} onSubmit={submit} submitLabel={`${Verb} user`} busy={act.busy} error={act.error} danger={danger}>
+    <Dialog size="sm" title={`${Verb} ${user.username}?`} onClose={() => onClose(null)} onSubmit={submit} submitLabel={`${Verb} user`} busy={act.busy} error={act.error} danger={danger}>
       <p>{text}</p>
     </Dialog>
   );

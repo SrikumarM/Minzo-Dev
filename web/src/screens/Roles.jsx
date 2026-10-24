@@ -10,7 +10,7 @@ import { api } from '../lib/api.js';
 import { grant, menus, reach, roleId } from '../lib/grants.js';
 import { useAction, usePoll } from '../hooks.js';
 import { Chip } from '../ui/Chip.jsx';
-import { Dialog, SideSheet } from '../ui/Dialog.jsx';
+import { Dialog } from '../ui/Dialog.jsx';
 import { Field } from '../ui/Field.jsx';
 import { Glyph } from '../ui/Glyph.jsx';
 import { OverflowMenu } from '../ui/OverflowMenu.jsx';
@@ -88,15 +88,15 @@ export default function Roles({ session }) {
           </Table>
         )}
       </Panel>
-      {open && open.kind !== 'delete' && <RoleSheet kind={open.kind} role={open.role} catalogue={session.catalogue} onClose={done} />}
+      {open && open.kind !== 'delete' && <RoleDialog kind={open.kind} role={open.role} catalogue={session.catalogue} onClose={done} />}
       {open?.kind === 'delete' && <DeleteRole role={open.role} onClose={done} />}
     </>
   );
 }
 
-// RoleSheet edits a role, or creates one from scratch or as a clone of role (its grants copied
+// RoleDialog edits a role, or creates one from scratch or as a clone of role (its grants copied
 // into the new role, plan R23). In view the fields are read-only.
-function RoleSheet({ kind, role, catalogue, onClose }) {
+function RoleDialog({ kind, role, catalogue, onClose }) {
   const [f, setF] = useState(() => {
     if (kind === 'new') return { name: '', id: '', description: '', grants: {} };
     const name = kind === 'clone' ? `${role.name} copy` : role.name;
@@ -120,7 +120,8 @@ function RoleSheet({ kind, role, catalogue, onClose }) {
   const title = { new: 'New role', clone: `Clone ${role?.name}`, edit: `Edit ${role?.name}`, view: role?.name }[kind];
 
   return (
-    <SideSheet
+    <Dialog
+      size="lg"
       title={title}
       onClose={() => onClose(null)}
       onSubmit={readOnly ? undefined : submit}
@@ -182,7 +183,7 @@ function RoleSheet({ kind, role, catalogue, onClose }) {
           </div>
         ))}
       </fieldset>
-    </SideSheet>
+    </Dialog>
   );
 }
 
@@ -239,7 +240,7 @@ function DeleteRole({ role, onClose }) {
     if (await act.run(() => api(`/api/roles/${role.id}`, { method: 'DELETE' }))) onClose(`Role ${role.name} deleted`);
   };
   return (
-    <Dialog title={`Delete role ${role.name}?`} onClose={() => onClose(null)} onSubmit={submit} submitLabel="Delete role" busy={act.busy} error={act.error} danger>
+    <Dialog size="sm" title={`Delete role ${role.name}?`} onClose={() => onClose(null)} onSubmit={submit} submitLabel="Delete role" busy={act.busy} error={act.error} danger>
       <p>The role goes for good. It cannot be deleted while a user holds it or an approval check names it.</p>
     </Dialog>
   );

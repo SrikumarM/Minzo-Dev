@@ -10,7 +10,7 @@ import { auditAction, auditRows, rowCursor } from '../lib/admin.js';
 import { everyPage } from '../lib/dashboard.js';
 import { useAction, usePoll } from '../hooks.js';
 import { Chip } from '../ui/Chip.jsx';
-import { SideSheet } from '../ui/Dialog.jsx';
+import { Dialog } from '../ui/Dialog.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Field } from '../ui/Field.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
@@ -22,7 +22,7 @@ import { useToast } from '../ui/Toast.jsx';
 import { Toolbar } from '../ui/Toolbar.jsx';
 
 const EMPTY = { actor: '', action: '', targetType: '', targetId: '', since: '', until: '' };
-const MORE = ['action', 'targetType', 'targetId', 'since', 'until']; // the filters in the sheet
+const DIALOG_FILTERS = ['action', 'targetType', 'targetId', 'since', 'until'];
 
 // query builds the server filters; datetime-local values are the browser's zone, sent as UTC.
 function query(f, row) {
@@ -124,7 +124,7 @@ export default function Audit({ session, query: params }) {
       Load more
     </button>
   );
-  const inSheet = MORE.filter((k) => applied[k]).length;
+  const inDialog = DIALOG_FILTERS.filter((k) => applied[k]).length;
   const filtered = Object.values(applied).some(Boolean);
   const verifyButton = session.can('audit.verify') && (
     <button type="button" className="primary" disabled={verify.busy} onClick={runVerify}>
@@ -149,7 +149,7 @@ export default function Audit({ session, query: params }) {
           </div>
         )}
         <button type="button" onClick={() => setFiltering(true)}>
-          {inSheet ? `Filters (${inSheet})` : 'Filters'}
+          {inDialog ? `Filters (${inDialog})` : 'Filters'}
         </button>
         {filtered && (
           <button type="button" className="text" onClick={() => setApplied(EMPTY)}>
@@ -235,7 +235,7 @@ function Filters({ value, onClose }) {
   const [draft, setDraft] = useState(value);
   const set = (k) => (e) => setDraft({ ...draft, [k]: e.target.value });
   return (
-    <SideSheet title="Filter events" onClose={() => onClose(null)} onSubmit={() => onClose(draft)} submitLabel="Apply filters">
+    <Dialog title="Filter events" onClose={() => onClose(null)} onSubmit={() => onClose(draft)} submitLabel="Apply filters">
       <Field label="Action" hint="An action such as role.update, or an area such as approval.*">
         <input value={draft.action} onChange={set('action')} />
       </Field>
@@ -251,6 +251,6 @@ function Filters({ value, onClose }) {
       <Field label="To">
         <input type="datetime-local" value={draft.until} onChange={set('until')} />
       </Field>
-    </SideSheet>
+    </Dialog>
   );
 }

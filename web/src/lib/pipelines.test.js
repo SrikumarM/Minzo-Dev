@@ -29,6 +29,29 @@ test('folderTree sorts folders and pipelines by name and shows only folders that
   assert.deepEqual(shape(folderTree([])), { folders: [], pipelines: [] });
 });
 
+test('folderTree shows an empty record, adds each parent once and marks the nodes records back', () => {
+  const tree = folderTree([], [{ path: 'web/frontend' }, { path: 'web/frontend/api' }, { path: 'tools' }]);
+  assert.deepEqual(shape(tree), {
+    folders: [
+      ['tools', 'tools', { folders: [], pipelines: [] }],
+      ['web', 'web', { folders: [['frontend', 'web/frontend', { folders: [['api', 'web/frontend/api', { folders: [], pipelines: [] }]], pipelines: [] }]], pipelines: [] }],
+    ],
+    pipelines: [],
+  });
+  const [tools, web] = tree.folders;
+  assert.deepEqual([tools.record, web.record, web.folders[0].record, web.folders[0].folders[0].record], [true, false, true, true]);
+});
+
+test('AE13: Web and web are one node and the first spelling wins, records before pipelines', () => {
+  const tree = folderTree([pipe('a', 'web/Frontend'), pipe('b', 'WEB')], [{ path: 'Web/frontend' }]);
+  assert.deepEqual(shape(tree), {
+    folders: [['Web', 'Web', { folders: [['frontend', 'Web/frontend', { folders: [], pipelines: ['a'] }]], pipelines: ['b'] }]],
+    pipelines: [],
+  });
+  // with no record, the first pipeline found sets the spelling
+  assert.deepEqual(folderPaths([pipe('a', 'Web/api'), pipe('b', 'web')]), ['Web', 'Web/api']);
+});
+
 test('recent sorts pipelines with runs by newest run and leaves out pipelines without runs', () => {
   const list = [
     pipe('old', '', run('2026-10-21T09:00:00Z')),
@@ -47,6 +70,10 @@ test('folderPaths lists every folder with its parents once, sorted', () => {
     'web',
     'web/frontend',
   ]);
+});
+
+test('folderPaths lists records too, an empty one included, without repeating a folder', () => {
+  assert.deepEqual(folderPaths([pipe('a', 'web')], [{ path: 'Web/Frontend' }, { path: 'ops' }]), ['Web', 'Web/Frontend', 'ops']);
 });
 
 test('AE17: runTitle is "build number • commit message", or the build number alone without a message', () => {

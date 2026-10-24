@@ -80,17 +80,46 @@ export async function login(page, user) {
   await expect(page.getByRole('heading', { level: 1, name: 'Sign in' })).toBeHidden();
 }
 
-// shot saves full-page screenshots at 1280x800 and 360x740, each in the light and the dark theme
-// (KTD10), to bin/web-e2e/shots/<name>-<width>-<theme>.png, then restores the page's size and leaves
-// the light theme, the flows' default, on.
-export async function shot(page, name) {
+// shot saves full-page screenshots at 1280x800 and 360x740 (or the sizes given), each in the light
+// and the dark theme (KTD10), to bin/web-e2e/shots/<name>-<width>-<theme>.png, then restores the
+// page's size and leaves the light theme, the flows' default, on.
+export async function shot(page, name, sizes = [{ width: 1280, height: 800 }, { width: 360, height: 740 }]) {
   const was = page.viewportSize();
   for (const colorScheme of ['dark', 'light']) {
     await page.emulateMedia({ colorScheme });
-    for (const size of [{ width: 1280, height: 800 }, { width: 360, height: 740 }]) {
+    for (const size of sizes) {
       await page.setViewportSize(size);
       await page.screenshot({ path: out(`shots/${name}-${size.width}-${colorScheme}.png`), fullPage: true });
     }
   }
   await page.setViewportSize(was);
+}
+
+// pickOption opens the searchable select labelled label inside scope and clicks option (KTD10), so
+// a later markup change to the picker touches this one place.
+export async function pickOption(scope, label, option) {
+  await scope.getByRole('combobox', { name: label, exact: true }).click();
+  await scope.getByRole('option', { name: option, exact: true }).click();
+}
+
+// settled is box's bounding box once it stops moving, since a dialog rises 4px as it fades in.
+export async function settled(box) {
+  let last = '';
+  await expect
+    .poll(async () => {
+      const now = JSON.stringify(await box.boundingBox());
+      const same = now === last;
+      last = now;
+      return same;
+    })
+    .toBe(true);
+  return box.boundingBox();
+}
+
+// expectCentred asserts that the centre of box is within 2 pixels of the viewport's centre (AE9).
+export async function expectCentred(page, box) {
+  const b = await settled(box);
+  const { width, height } = page.viewportSize();
+  expect(Math.abs(b.x + b.width / 2 - width / 2)).toBeLessThanOrEqual(2);
+  expect(Math.abs(b.y + b.height / 2 - height / 2)).toBeLessThanOrEqual(2);
 }

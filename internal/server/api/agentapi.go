@@ -109,7 +109,7 @@ func (s *Server) register(c *agentCall) error {
 	if !protocol.AgentNameRule.MatchString(b.Name) {
 		return badRequest("name must be 1 to 64 characters from A-Z, a-z, 0-9, '.', '_' and '-'")
 	}
-	if !projectRule.MatchString(b.Pool) {
+	if !nameRule.MatchString(b.Pool) {
 		return badName("pool")
 	}
 	for i, e := range b.Environments {
@@ -131,7 +131,7 @@ func (s *Server) register(c *agentCall) error {
 		}
 		if reg.PoolCreated {
 			if err := store.Audit(c.r.Context(), tx, store.Event{Action: "pool.create", TargetType: "pool", TargetID: itoa(reg.PoolID),
-				Data: map[string]any{"name": b.Pool, "autoCreated": true, "registrationTokenId": reg.TokenID}}); err != nil {
+				Data: map[string]any{"name": reg.Pool, "autoCreated": true, "registrationTokenId": reg.TokenID}}); err != nil {
 				return err
 			}
 		}
@@ -139,7 +139,7 @@ func (s *Server) register(c *agentCall) error {
 		if reg.Again {
 			action = "agent.reregister"
 		}
-		data := map[string]any{"name": reg.Name, "pool": b.Pool, "environments": reg.Environments, "clientAddress": addr}
+		data := map[string]any{"name": reg.Name, "pool": reg.Pool, "environments": reg.Environments, "clientAddress": addr}
 		if reg.Robot { // plan R39
 			data["robotId"], data["robotName"] = reg.TokenID, reg.TokenName
 		} else {

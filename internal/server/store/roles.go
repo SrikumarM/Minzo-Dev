@@ -71,6 +71,13 @@ func CreateRole(ctx context.Context, tx pgx.Tx, r Role) error {
 	return bumpRBAC(ctx, tx)
 }
 
+// RoleNameTaken reports whether a role other than except has name, ignoring case.
+func RoleNameTaken(ctx context.Context, db DB, name, except string) (bool, error) {
+	var taken bool
+	err := db.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM roles WHERE lower(name) = lower($1) AND id <> $2)", name, except).Scan(&taken)
+	return taken, err
+}
+
 // LockRole locks the role id until tx ends and returns it, or ErrNotFound.
 func LockRole(ctx context.Context, tx pgx.Tx, id string) (Role, error) {
 	r := Role{ID: id}

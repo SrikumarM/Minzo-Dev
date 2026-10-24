@@ -2,8 +2,8 @@
 //
 // The Approvals and checks tab of an environment (docs/web-ui.md section 8, plan R91, R92): the
 // "Check execution order" table, and with environments.checks.edit, Add new for a kind the
-// environment lacks, Edit in a side sheet, Move up and down, and Delete. Every save posts the whole
-// ordered list; a 422 shows in the sheet of the check it names, and any other refusal (such as the
+// environment lacks, Edit in a dialog, Move up and down, and Delete. Every save posts the whole
+// ordered list; a 422 shows in the dialog of the check it names, and any other refusal (such as the
 // server's own-scope 403) beside the action. Without the permission the table is read-only.
 // Props: id (environment id), env (its name), edit (holds environments.checks.edit), roles (GET
 // /api/roles items).
@@ -11,7 +11,7 @@ import { useState } from 'react';
 import { api } from '../lib/api.js';
 import { KINDS, checkErrors, checkRow, freeKinds, move, newCheck, toBody } from '../lib/checks.js';
 import { useAction, usePoll } from '../hooks.js';
-import { Dialog, SideSheet } from '../ui/Dialog.jsx';
+import { Dialog } from '../ui/Dialog.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { CHECK, Field } from '../ui/Field.jsx';
 import { OverflowMenu } from '../ui/OverflowMenu.jsx';
@@ -98,7 +98,7 @@ export default function ChecksEditor({ id, env, edit, roles }) {
         )}
       </Panel>
       {editing && (
-        <CheckSheet
+        <CheckDialog
           env={env}
           check={editing}
           roles={roles}
@@ -144,14 +144,14 @@ function Details({ row }) {
   );
 }
 
-function CheckSheet({ env, check, roles, save, onClose }) {
+function CheckDialog({ env, check, roles, save, onClose }) {
   const [config, setConfig] = useState(check.config);
   const act = useAction();
   const name = KINDS[check.kind] ?? check.kind;
   const submit = async () => {
     if (await act.run(() => save({ kind: check.kind, config }))) onClose(true);
   };
-  // A 422 names checks by position; this sheet changes one, so its text is shown without the prefix.
+  // A 422 names checks by position; this dialog changes one, so its text is shown without the prefix.
   let error = act.error;
   if (error?.status === 422) {
     const { byIndex, rest } = checkErrors(error.message);
@@ -159,9 +159,9 @@ function CheckSheet({ env, check, roles, save, onClose }) {
     error = text.charAt(0).toUpperCase() + text.slice(1);
   }
   return (
-    <SideSheet title={`${name} check of ${env}`} onClose={() => onClose(false)} onSubmit={submit} submitLabel="Save check" busy={act.busy} error={error}>
+    <Dialog title={`${name} check of ${env}`} onClose={() => onClose(false)} onSubmit={submit} submitLabel="Save check" busy={act.busy} error={error}>
       <CheckForm kind={check.kind} config={config} roles={roles} onChange={setConfig} />
-    </SideSheet>
+    </Dialog>
   );
 }
 
@@ -171,7 +171,7 @@ function DeleteCheck({ env, label, save, onClose }) {
     if (await act.run(save)) onClose(true);
   };
   return (
-    <Dialog title={`Delete the ${label} of ${env}?`} onClose={() => onClose(false)} onSubmit={submit} submitLabel="Delete check" busy={act.busy} error={act.error} danger>
+    <Dialog size="sm" title={`Delete the ${label} of ${env}?`} onClose={() => onClose(false)} onSubmit={submit} submitLabel="Delete check" busy={act.busy} error={act.error} danger>
       <p>Deployments to {env} no longer wait for it. The other checks keep their order.</p>
     </Dialog>
   );

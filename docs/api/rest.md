@@ -44,6 +44,7 @@ Field names in the response examples follow the data model. The examples show th
 | Permissions | Every route declares its permission, a catalogue id such as `runs.view` ([GET /api/permissions](#get-apipermissions)), checked by `rbac.Require`. See [../rbac.md](../rbac.md#enforcement) |
 | Own scope | A role grants a permission at All or at Own. At Own, a list keeps only the caller's own items, an item outside the caller's view scope answers `404 not_found` as if it did not exist, and an action on a visible item the caller does not own answers `403 own_scope` ([../rbac.md](../rbac.md#scopes-all-and-own)) |
 | Bodies | At most 1 MiB. Unknown fields are rejected with `400 bad_request` |
+| Names | A project, pool, environment or folder segment is 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit. It keeps the case typed and is unique without regard to case: a second name that differs only by case is `409 conflict` with the words "names ignore case". Wherever a request names one (a path, a `project` query or body field, an agent registration, a token's pools and environments, a plan's `pool:` and `environment:`), any case reaches the same object, and answers show the stored spelling |
 
 A typical script call:
 
@@ -73,6 +74,7 @@ Every error has the same body:
 | 403 | `password_change_required` | The user must replace their one-time password first. Only `GET /api/me`, `POST /api/me/password` and logout work until then |
 | 404 | `not_found` | Unknown id, or an object the caller may not see |
 | 409 | `conflict` | Self-approval, second decision by the same user, approval no longer pending, duplicate name, duplicate `statusName`, duplicate artifact, redeploy precondition not met, a run change its state does not allow ([Runs](#runs)), a revoked robot that is rotated |
+| 409 | `folder_not_empty` | A folder delete while a pipeline or a child folder record is below the path |
 | 409 | `locked` | A change to the built-in `admin` role, which holds every permission |
 | 409 | `in_use` | A role that a user holds or an environment approval check names is deleted. The message names each use |
 | 409 | `last_admin` | The change would leave no enabled user with a global Admin assignment |
@@ -239,7 +241,7 @@ Permission: `projects.create`, global role.
 {"name": "platform"}
 ```
 
-A name is 1 to 64 characters from `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit, and cannot be changed. Response: `201 Created` with the project. A name in use is `409 conflict`. `{p}` in the routes below is the project name.
+A name is 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit, and cannot be changed. It keeps the case typed (`Mixed-Case` is stored and shown as typed) and is unique without regard to case. Response: `201 Created` with the project. A name in use in any case is `409 conflict`, "names ignore case". `{p}` in the routes below is the project name, in any case: the server uses the stored spelling, and permissions are checked against that project. Existing names keep their spelling.
 
 ## Pipelines
 
@@ -268,7 +270,7 @@ Permission: `pipelines.view`. Paginated, in id order. At Own, only the pipelines
 }
 ```
 
-`folder` is the pipeline's folder path, names separated by `/`, or `""` for the root (since M14b). The web UI builds the folder tree from it; there is no folder object or route.
+`folder` is the pipeline's folder path, names separated by `/`, or `""` for the root (since M14b). The web UI builds the folder tree from the pipelines' folders and the folder records ([GET /api/projects/{p}/folders](#get-apiprojectspfolders)); a folder exists while a record or a pipeline uses it. Create and move store each segment in the spelling the project already uses for that path without case: the folder records first, then the pipelines' folders ([ADR 0025](../adr/0025-case-insensitive-names-folder-records-token-renewal-overlay-layer-and-demo-seed.md)).
 
 `rulesError` says why the last read of the pipeline file on the default branch failed, or what it left out: an invalid cron, or a repository trigger the server cannot use. The pipeline then keeps its previous schedules and resource triggers ([../git-hosts.md](../git-hosts.md#rules-from-the-default-branch)). It is `null` when the last read succeeded. Pipeline-settings variables are not returned.
 
@@ -327,7 +329,7 @@ Permission: `pipelines.create`. The caller becomes the pipeline's creator, so it
 |---|---|
 | `name` | 1 to 100 characters, unique in the project in any letter case |
 | `connection` | Name of a `github`, `gitlab`, `ms-git-repos` or `generic-git` connection of the project that the caller sees under `connections.view` |
-| `folder` | Optional; `""` (the root) when absent. Up to 8 names separated by `/`, each following the project name rule (1 to 64 characters from `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit), at most 255 characters in all |
+| `folder` | Optional; `""` (the root) when absent. Up to 8 names separated by `/`, each following the project name rule (1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit), at most 255 characters in all. A segment that matches a stored folder without regard to case is stored in that folder's spelling |
 | `repo` | Repository path under the connection URL ([../git-hosts.md](../git-hosts.md#1-capabilities-by-connection-kind)); `project/repo` on `ms-git-repos` |
 | `defaultBranch` | Required. `main` or `refs/heads/main`; stored and returned short |
 | `yamlPath` | Required. Path of the pipeline file in the repository |
@@ -356,6 +358,32 @@ Permission: `pipelines.move`. Moves the pipeline to another folder; `folder` is 
 `folder` follows the create rule; `""` or an absent `folder` moves the pipeline to the root. Response `200 OK` with the pipeline, as in the list without `lastRun`. Audited as `pipeline.update`, with the project, the name, and the `old` and `new` folder paths.
 
 Errors: `400 bad_request` (a folder that breaks the rule), `403 forbidden` (no `pipelines.move`), `403 own_scope` (`pipelines.move` at Own on a pipeline the caller did not create), `404 not_found` (no such pipeline in project `{p}`, or one the caller cannot see).
+
+### GET /api/projects/{p}/folders
+
+Permission: `pipelines.view`. The folder records of the project, so an empty folder survives a reload (since M14d). A folder that only a pipeline uses has no record and is not listed. At Own the caller sees only the records they created. Paged like the pipelines list (`?limit=`, `?cursor=`), in creation order.
+
+```json
+{"items": [{"id": 3, "path": "Web/Frontend", "createdAt": "2026-10-24T08:00:00Z"}], "nextCursor": null}
+```
+
+### POST /api/projects/{p}/folders
+
+Permission: `pipelines.folders.create`. Stores a folder record.
+
+```json
+{"path": "web/frontend/api"}
+```
+
+`path` follows the pipeline `folder` rule and cannot be empty. Each segment is stored in the first spelling the project uses for that path without case, so `web/frontend/api` becomes `Web/Frontend/api` when `Web/Frontend` exists. Response `201 Created` with the record as the list shows it, `path` in the stored spelling. Audited as `folder.create` (project and path).
+
+Errors: `400 bad_request` (a path that breaks the rule, or the project already holds 1,000 records), `403 forbidden` (no `pipelines.folders.create`), `404 not_found` (no such project, or the caller holds no `pipelines.view` in it, so a create can neither write a folder nor probe paths through the `409` text), `409 conflict` (the path exists in any case; names ignore case).
+
+### DELETE /api/projects/{p}/folders?path=
+
+Permission: `pipelines.folders.delete`. Deletes the record at `path`, which is a query parameter because it holds `/`; the case typed does not matter. Only an empty folder is deleted: no pipeline in or below it, and no other record below it. Response `204 No Content`. Audited as `folder.delete` (project and path). A folder cannot be renamed or moved, and one that holds pipelines cannot be deleted ([TD-113](../tech-debt.md#register)).
+
+Errors: `400 bad_request` (no `path`), `403 forbidden` (no `pipelines.folders.delete`), `403 own_scope` (`pipelines.view` is All and `pipelines.folders.delete` is Own, and the record is another user's: the caller sees it but may not delete it), `404 not_found` (no record at `path`, such as a folder only a pipeline uses, or `pipelines.view` is Own and the record is another user's), `409 folder_not_empty` (a pipeline or a child record is below the path).
 
 ### GET /api/projects/{p}/pipelines/{id}/stages
 
@@ -1006,7 +1034,7 @@ Permission: `environments.create` in the project. The caller becomes the environ
 {"name": "production", "project": "platform"}
 ```
 
-A name follows the project name rule: 1 to 64 characters from `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit. It is unique in its project. Response `201 Created` with the environment, `lastDeployment` `null`. Errors: `400 bad_request` (name), `403 forbidden` (the caller holds `environments.view` in the project but not `environments.create`), `404 not_found` (no such project, or one where the caller holds no `environments.view`), `409 conflict` (the name exists in the project). Audited as `environment.create`.
+A name follows the project name rule: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit. It keeps the case typed and is unique in its project without regard to case. Response `201 Created` with the environment, `lastDeployment` `null`. Errors: `400 bad_request` (name), `403 forbidden` (the caller holds `environments.view` in the project but not `environments.create`), `404 not_found` (no such project, or one where the caller holds no `environments.view`), `409 conflict` (the name exists in the project in any case; names ignore case). Audited as `environment.create`.
 
 ### GET /api/environments/{id}/checks
 
@@ -1161,7 +1189,7 @@ Permission: `pools.create`, global role.
 {"name": "linux-docker-prod", "description": "Docker hosts for production"}
 ```
 
-A name follows the project name rule: 1 to 64 characters from `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit. A description is at most 500 characters. Response `201 Created` with the pool. A name in use is `409 conflict`. Audited as `pool.create`. There is no route to rename or delete a pool.
+A name follows the project name rule: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit. It keeps the case typed and is unique without regard to case. A description is at most 500 characters. Response `201 Created` with the pool. A name in use in any case is `409 conflict`, "names ignore case". Audited as `pool.create`. There is no route to rename or delete a pool.
 
 ### GET /api/agents
 
@@ -1230,13 +1258,14 @@ Permission: `agents.delete`, global role; at Own, only on the caller's own agent
 
 ### Registration tokens
 
-Permission: `regtokens.view` to list, `regtokens.create` to create, `regtokens.revoke` to revoke, each in a global role. API tokens are accepted, so fleet rollouts can be scripted. A token is the caller's own when they created it; at `regtokens.view` Own, the caller sees only their own tokens. See [../agents.md](../agents.md#registration-tokens).
+Permission: `regtokens.view` to list, `regtokens.create` to create, `regtokens.revoke` to revoke, `regtokens.renew` to renew, each in a global role. API tokens are accepted, so fleet rollouts can be scripted. A token is the caller's own when they created it; at `regtokens.view` Own, the caller sees only their own tokens. See [../agents.md](../agents.md#registration-tokens).
 
 | Route | Does |
 |---|---|
 | `GET /api/regtokens` | Lists the tokens in id order, revoked and expired ones included, never with their value. Robots are not listed here since M14b ([Robots](#robots)). Paginated |
 | `POST /api/regtokens` | Creates a token. The value is in this response only |
 | `POST /api/regtokens/{id}/revoke` | Revokes a token. Response `204 No Content`. Revoking again also answers `204` and keeps the first time. An unknown token, a robot id, or a token the caller cannot see is `404 not_found`; `regtokens.revoke` at Own on another user's visible token is `403 own_scope` |
+| `POST /api/regtokens/{id}/renew` | Renews a token that is not revoked, expired or active, under the same value. Body `{"days": 30}`, a whole number from 1 to 365. The expiry becomes now plus `days`, never the old expiry plus `days`, and nothing else changes: the value, pools, environments and use count stay, so a used-up token stays used up. Response `200` with the token as the list shows it (no `token` field). `400 bad_request` for `days` out of range or when the new expiry would not be later than the current one ("renewal must extend the token"); `409 conflict` for a revoked token, including one revoked while the renewal ran; an unknown token, a robot id, or a token the caller cannot see is `404 not_found`; `regtokens.renew` at Own on another user's visible token is `403 own_scope` |
 
 ```json
 POST /api/regtokens
@@ -1278,7 +1307,7 @@ Rules, each `400 bad_request` when broken:
 - `maxUses`, when given, is at least 1; left out means no limit.
 - Every listed pool and environment exists (since M14b). The message names the first that does not: `pool "windows-iis-prod" does not exist` or `environment "platform/production" does not exist`. A token with `autoCreate: true` is exempt from the pool check, not from the environment check.
 
-Repeated pools or environments are stored once. `autoCreate` lets registration create a listed pool that does not exist. `startDisabled` holds every agent the token registers or re-registers until an admin enables it. Tokens cannot be edited. Audited as `regtoken.create` and `regtoken.revoke`.
+Repeated pools or environments are stored once. `autoCreate` lets registration create a listed pool that does not exist. `startDisabled` holds every agent the token registers or re-registers until an admin enables it. Tokens cannot be edited, only renewed. Audited as `regtoken.create`, `regtoken.revoke` and `regtoken.renew` (old and new expiry, and the days).
 
 ### Robots
 
@@ -1592,8 +1621,8 @@ The answer is the role with `id`, `name`, `description` and `grants`, without `h
 
 | Field | Rule |
 |---|---|
-| `id` | Create only, required; it never changes, and `PATCH` with `id` is `400 bad_request`. Matches `^[a-z][a-z0-9_]{0,63}$`. An id in use is `409 conflict` |
-| `name` | Required on create. 1 to 100 characters, not only spaces |
+| `id` | Create only, required; it never changes, and `PATCH` with `id` is `400 bad_request`. Matches `^[a-z][a-z0-9_]{0,63}$`; an id typed with capitals is folded to lower case. An id in use is `409 conflict` |
+| `name` | Required on create. 1 to 100 characters, not only spaces. Unique without regard to case: a new or changed name that equals another role's name in any case is `409 conflict` (roles that already share a name are left alone) |
 | `description` | At most 500 characters |
 | `grants` | Permission id to `all` or `own`. A `PATCH` with `grants` replaces the whole map. An unknown permission, another scope, or `own` on a permission that is not ownable (`ownable` in [GET /api/permissions](#get-apipermissions)) is `400 bad_request` |
 

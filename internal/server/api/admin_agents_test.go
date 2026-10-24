@@ -150,6 +150,9 @@ func TestPoolsAndAgents(t *testing.T) {
 	if as, _ := decodeList[agentJSON](t, call("GET", "/api/agents?pool=linux&status=idle", nil)); len(as) != 1 || as[0].ID != idle {
 		t.Fatalf("idle agents %+v", as)
 	}
+	if as, _ := decodeList[agentJSON](t, call("GET", "/api/agents?pool=LINUX&status=idle", nil)); len(as) != 1 || as[0].ID != idle {
+		t.Fatalf("idle agents of pool LINUX %+v", as)
+	}
 	if as, _ := decodeList[agentJSON](t, call("GET", "/api/agents?status=busy", nil)); len(as) != 1 || *as[0].CurrentDispatchID != running {
 		t.Fatalf("busy agents %+v", as)
 	}
@@ -218,7 +221,8 @@ func TestEnvironmentsAPI(t *testing.T) {
 		want(http.StatusCreated).Body.Bytes(), &prod)
 	as(admin, "POST", "/api/environments", map[string]string{"project": "b", "name": "production"}).want(http.StatusConflict)
 	as(admin, "POST", "/api/environments", map[string]string{"project": "nope", "name": "production"}).want(http.StatusNotFound)
-	as(admin, "POST", "/api/environments", map[string]string{"project": "b", "name": "Prod"}).want(http.StatusBadRequest)
+	as(admin, "POST", "/api/environments", map[string]string{"project": "b", "name": "Production"}).want(http.StatusConflict) // names ignore case
+	as(admin, "POST", "/api/environments", map[string]string{"project": "b", "name": "bad name"}).want(http.StatusBadRequest)
 	as(adminA, "POST", "/api/environments", map[string]string{"project": "a", "name": "staging"}).want(http.StatusCreated)
 	as(adminA, "POST", "/api/environments", map[string]string{"project": "b", "name": "staging"}).want(http.StatusNotFound)
 	as(devA, "POST", "/api/environments", map[string]string{"project": "a", "name": "test"}).want(http.StatusForbidden)

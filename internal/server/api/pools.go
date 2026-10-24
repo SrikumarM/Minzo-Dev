@@ -55,7 +55,7 @@ func (s *Server) createPool(c *call) error {
 	if err := decode(c, &b); err != nil {
 		return err
 	}
-	if !projectRule.MatchString(b.Name) {
+	if !nameRule.MatchString(b.Name) {
 		return badName("name")
 	}
 	if utf8.RuneCountInString(b.Description) > 500 {
@@ -65,7 +65,7 @@ func (s *Server) createPool(c *call) error {
 	err := s.tx(c, func(tx pgx.Tx) (err error) {
 		p, err = store.CreatePool(c.ctx(), tx, b.Name, b.Description, false)
 		if errors.Is(err, store.ErrConflict) {
-			return conflictErr("pool %q exists", b.Name)
+			return conflictErr("pool %q exists; names ignore case", b.Name)
 		}
 		if err != nil {
 			return err

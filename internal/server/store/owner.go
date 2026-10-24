@@ -37,6 +37,9 @@ func OwnedEnvironmentSQL(alias, user string) string { return alias + ".created_b
 // OwnedConnectionSQL is Owns over connections.created_by_user_id.
 func OwnedConnectionSQL(alias, user string) string { return alias + ".created_by_user_id = " + user }
 
+// OwnedFolderSQL is Owns over pipeline_folders.created_by_user_id.
+func OwnedFolderSQL(alias, user string) string { return alias + ".created_by_user_id = " + user }
+
 // OwnedVariableGroupSQL is Owns over variable_groups.created_by_user_id.
 func OwnedVariableGroupSQL(alias, user string) string { return alias + ".created_by_user_id = " + user }
 

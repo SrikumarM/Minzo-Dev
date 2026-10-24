@@ -222,6 +222,9 @@ func (s *Server) listRuns(c *call) error {
 	if project == "" {
 		return badRequest("project is required")
 	}
+	if err := c.project(&project); err != nil {
+		return err
+	}
 	var pipeline int64
 	if v := q.Get("pipelineId"); v != "" {
 		var err error

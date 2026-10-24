@@ -14,7 +14,7 @@ import { approvalStatus, everyPage } from '../../lib/dashboard.js';
 import { projectPath } from '../../lib/router.js';
 import { approvalReason } from '../../lib/status.js';
 import { usePoll, useSession } from '../../hooks.js';
-import { SideSheet } from '../../ui/Dialog.jsx';
+import { Dialog } from '../../ui/Dialog.jsx';
 import { Field } from '../../ui/Field.jsx';
 import { Icon } from '../../ui/Icon.jsx';
 import { Time } from '../../ui/Time.jsx';
@@ -39,7 +39,7 @@ export function Review({ project, approvals, onClose, onDecided }) {
     return env ? <a href={projectPath(project, `/environments/${env.id}`)}>{name}</a> : name;
   };
   return (
-    <SideSheet title="Waiting for review" onClose={onClose} error={refused}>
+    <Dialog title="Waiting for review" onClose={onClose} error={refused}>
       {pending.length === 0 && <p className="text-ink-2">No approval of this run waits for a decision.</p>}
       {[...groups].map(([name, list]) => (
         <section key={name} className="mb-6 border-t-2 border-ink" aria-label={`Approvals for ${name}`}>
@@ -67,7 +67,7 @@ export function Review({ project, approvals, onClose, onDecided }) {
           </ul>
         </section>
       )}
-    </SideSheet>
+    </Dialog>
   );
 }
 

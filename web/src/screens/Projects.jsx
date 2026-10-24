@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Projects (plan R13): every project the caller can see, and New project in a side sheet. A new
-// project reaches the project switcher at once, because the session is read again.
+// Projects (plan R13): every project the caller can see, and New project in a dialog. A new
+// project reaches the sidebar's Projects category at once, because the session is read again.
 import { useState } from 'react';
 import { api } from '../lib/api.js';
 import { everyPage } from '../lib/dashboard.js';
+import { NAME_HINT } from '../lib/names.js';
 import { useAction, usePoll } from '../hooks.js';
-import { SideSheet } from '../ui/Dialog.jsx';
+import { Dialog } from '../ui/Dialog.jsx';
 import { Field } from '../ui/Field.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
@@ -21,7 +22,7 @@ export default function Projects({ session }) {
   const [creating, setCreating] = useState(false);
   const toast = useToast();
   const q = search.trim().toLowerCase();
-  const shown = (d) => d.items.filter((p) => p.name.includes(q));
+  const shown = (d) => d.items.filter((p) => p.name.toLowerCase().includes(q));
   const newProject = session.can('projects.create') && (
     <button type="button" className="primary" onClick={() => setCreating(true)}>
       New project
@@ -73,10 +74,10 @@ function NewProject({ onClose }) {
     if (await act.run(() => api('/api/projects', { method: 'POST', body: { name } }))) onClose(name);
   };
   return (
-    <SideSheet title="New project" onClose={() => onClose(null)} onSubmit={submit} submitLabel="Create project" busy={act.busy} error={act.error}>
-      <Field label="Name" hint="Lowercase letters, digits, dots, underscores and hyphens, starting with a letter or digit. It cannot change.">
+    <Dialog title="New project" onClose={() => onClose(null)} onSubmit={submit} submitLabel="Create project" busy={act.busy} error={act.error}>
+      <Field label="Name" hint={`${NAME_HINT} It cannot change.`}>
         <input required maxLength={64} value={name} onChange={(e) => setName(e.target.value)} />
       </Field>
-    </SideSheet>
+    </Dialog>
   );
 }

@@ -51,6 +51,8 @@ The catalogue is fixed by the product (`internal/server/rbac/catalogue.go`), in 
 | `pipelines.view` | Pipelines | View pipelines | Project | yes | All | All | All | Own | All | All |
 | `pipelines.create` | Pipelines | Create pipelines | Project | yes | All | All |  | All |  | All |
 | `pipelines.move` | Pipelines | Move pipelines to a folder | Project | yes | All | All |  | Own |  | All |
+| `pipelines.folders.create` | Pipelines | Create pipeline folders | Project | yes | All | All |  | All |  | All |
+| `pipelines.folders.delete` | Pipelines | Delete empty pipeline folders | Project | yes | All | All |  | Own |  | All |
 | `runs.view` | Runs | View runs, their timeline, logs and current deployments | Project | yes | All | All | All | Own | All | All |
 | `runs.queue` | Runs | Queue runs and read their parameters | Project | yes | All | All |  | Own | All | All |
 | `runs.cancel` | Runs | Cancel runs | Project | yes | All | All |  | Own | All | All |
@@ -71,6 +73,7 @@ The catalogue is fixed by the product (`internal/server/rbac/catalogue.go`), in 
 | `regtokens.view` | Tokens | View registration tokens | Global | yes | All |  |  |  |  |  |
 | `regtokens.create` | Tokens | Create registration tokens | Global |  | All |  |  |  |  |  |
 | `regtokens.revoke` | Tokens | Revoke registration tokens | Global | yes | All |  |  |  |  |  |
+| `regtokens.renew` | Tokens | Renew registration tokens | Global | yes | All |  |  |  |  |  |
 | `robots.view` | Robots | View robots | Global | yes | All |  |  |  |  |  |
 | `robots.create` | Robots | Create robots | Global |  | All |  |  |  |  |  |
 | `robots.rotate` | Robots | Rotate robots | Global | yes | All |  |  |  |  |  |
@@ -106,11 +109,11 @@ The catalogue is fixed by the product (`internal/server/rbac/catalogue.go`), in 
 
 Notes:
 
-- `dashboard.view`, `projects.view` and `tasks.import` guard a screen and no route: the Dashboard panels follow `pipelines.view`, `runs.view` and `approvals.view`, the project picker needs only a signed-in user, and `tasks.import` waits for the plugin task importer.
+- `dashboard.view`, `projects.view` and `tasks.import` guard a screen and no route: the Dashboard panels follow `pipelines.view`, `runs.view` and `approvals.view`, the sidebar's project list needs only a signed-in user, and `tasks.import` waits for the plugin task importer.
 - A Developer or User cannot approve a production release or redeploy a historic build, even for pipelines they own.
 - A Release Manager cannot change environment checks. The people who pass the gate cannot move it.
 - Viewing shows masked logs. The agent masks them before upload, and the server masks them again before it stores them ([security.md](security.md#5-masking-pass-2-server)). Secret values and secure file content are write-only through the API; no read endpoint returns them, and a reader sees a group's plain values and the names of its secrets.
-- My account (own password and own API tokens), the project picker, `GET /api/me` and `GET /api/permissions` need only a signed-in user, so no role edit can stop a user from changing their own password.
+- My account (own password and own API tokens), the sidebar's project list, `GET /api/me` and `GET /api/permissions` need only a signed-in user, so no role edit can stop a user from changing their own password.
 
 ## Scopes: All and Own
 
@@ -208,7 +211,7 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `GET /api/users/{id}/tokens`, `DELETE /api/users/{id}/tokens/{tokenId}` | `users.tokens` |
 | `GET /api/audit`, `GET /api/audit/chain` | `audit.view` |
 | `POST /api/audit/verify` | `audit.verify` |
-| `GET /api/regtokens`, `POST /api/regtokens`, `POST /api/regtokens/{id}/revoke` | `regtokens.view`, `regtokens.create`, `regtokens.revoke` |
+| `GET /api/regtokens`, `POST /api/regtokens`, `POST /api/regtokens/{id}/revoke`, `POST /api/regtokens/{id}/renew` | `regtokens.view`, `regtokens.create`, `regtokens.revoke`, `regtokens.renew` |
 | `/api/robots` | `robots.view`, `robots.create`, `robots.rotate`, `robots.revoke` |
 | `GET /api/pools`, `POST /api/pools` | `pools.view`, `pools.create` |
 | `GET /api/agents`, `PATCH /api/agents/{id}`, `DELETE /api/agents/{id}` | `agents.view`, `agents.edit`, `agents.delete` |
@@ -225,6 +228,7 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `GET /api/projects/{p}/pipelines/{id}/stages`, `/branches`, `/analytics` | `runs.view`; the pipeline must also be visible under `pipelines.view` |
 | `POST /api/projects/{p}/pipelines` | `pipelines.create` |
 | `PATCH /api/projects/{p}/pipelines/{id}` (folder) | `pipelines.move` |
+| `GET /api/projects/{p}/folders`, `POST /api/projects/{p}/folders`, `DELETE /api/projects/{p}/folders?path=` | `pipelines.view`, `pipelines.folders.create`, `pipelines.folders.delete`; at Own a caller lists and deletes only the records they created; on delete a record of another user answers `404` when `pipelines.view` is Own, and `403 own_scope` when `pipelines.view` is All and `pipelines.folders.delete` is Own; a create without `pipelines.view` answers `404` |
 | `POST /api/projects/{p}/pipelines/{id}/runs`, `GET …/parameters` | `runs.queue`; the parameters read may fetch from the git host |
 | `GET /api/runs…`, `GET /api/projects/{p}/deployments/current`, `GET /api/dispatches/{id}/logs` | `runs.view`, in the run's project |
 | `POST /api/runs/{id}/cancel` | `runs.cancel` |
@@ -379,9 +383,9 @@ Events. The auth, user, role, API token, project and denial events are written s
 | Secrets | `variablegroup.create`, `variablegroup.update`, `variablegroup.delete`, `securefile.upload`, `securefile.delete` |
 | Tasks | `task.import` (post-v1: written once the task importer exists) |
 | Pools and agents | `pool.create`, `agent.register`, `agent.reregister`, `agent.update` (enable, disable, capabilities), `agent.delete` |
-| Registration tokens and robots | `regtoken.create`, `regtoken.revoke`, `robot.create`, `robot.rotate`, `robot.revoke` |
+| Registration tokens and robots | `regtoken.create`, `regtoken.revoke`, `regtoken.renew`, `robot.create`, `robot.rotate`, `robot.revoke` |
 | Environments | `environment.create`, `environment.checks.update`, `environment.resource.update`, `environment.resource.remove` |
-| Pipelines | `pipeline.create`, `pipeline.update` |
+| Pipelines | `pipeline.create`, `pipeline.update`, `folder.create`, `folder.delete` |
 | Runs | `run.queue`, `run.cancel`, `run.authorize`, `run.stage.start`, `run.redeploy` |
 | Approvals | `approval.approve`, `approval.reject`, `approval.expire` (system) |
 | Denials | `access.denied` (any mutation refused with `403` or `409`, with the route, method, reason and missing permission) |

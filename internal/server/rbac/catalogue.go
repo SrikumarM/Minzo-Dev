@@ -13,6 +13,8 @@ const (
 	PipelinesView             Permission = "pipelines.view"
 	PipelinesCreate           Permission = "pipelines.create"
 	PipelinesMove             Permission = "pipelines.move"
+	PipelinesFoldersCreate    Permission = "pipelines.folders.create"
+	PipelinesFoldersDelete    Permission = "pipelines.folders.delete"
 	RunsView                  Permission = "runs.view"
 	RunsQueue                 Permission = "runs.queue"
 	RunsCancel                Permission = "runs.cancel"
@@ -33,6 +35,7 @@ const (
 	RegTokensView             Permission = "regtokens.view"
 	RegTokensCreate           Permission = "regtokens.create"
 	RegTokensRevoke           Permission = "regtokens.revoke"
+	RegTokensRenew            Permission = "regtokens.renew"
 	RobotsView                Permission = "robots.view"
 	RobotsCreate              Permission = "robots.create"
 	RobotsRotate              Permission = "robots.rotate"
@@ -135,6 +138,8 @@ var Catalogue = []Entry{
 	{PipelinesView, "Pipelines", "Pipelines", "View pipelines", Project, true},
 	{PipelinesCreate, "Pipelines", "Pipelines", "Create pipelines", Project, true},
 	{PipelinesMove, "Pipelines", "Pipelines", "Move pipelines to a folder", Project, true},
+	{PipelinesFoldersCreate, "Pipelines", "Pipelines", "Create pipeline folders", Project, true},
+	{PipelinesFoldersDelete, "Pipelines", "Pipelines", "Delete empty pipeline folders", Project, true},
 	{RunsView, "Runs", "Pipelines", "View runs, their timeline, logs and current deployments", Project, true},
 	{RunsQueue, "Runs", "Pipelines", "Queue runs and read their parameters", Project, true},
 	{RunsCancel, "Runs", "Pipelines", "Cancel runs", Project, true},
@@ -155,6 +160,7 @@ var Catalogue = []Entry{
 	{RegTokensView, "Tokens", "Tokens", "View registration tokens", Global, true},
 	{RegTokensCreate, "Tokens", "Tokens", "Create registration tokens", Global, false},
 	{RegTokensRevoke, "Tokens", "Tokens", "Revoke registration tokens", Global, true},
+	{RegTokensRenew, "Tokens", "Tokens", "Renew registration tokens", Global, true},
 	{RobotsView, "Robots", "Robots", "View robots", Global, true},
 	{RobotsCreate, "Robots", "Robots", "Create robots", Global, false},
 	{RobotsRotate, "Robots", "Robots", "Rotate robots", Global, true},

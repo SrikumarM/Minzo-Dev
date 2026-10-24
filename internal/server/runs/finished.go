@@ -141,7 +141,7 @@ func (w *Worker) downstream(ctx context.Context, e store.TriggerEvent, run store
 		}
 		pins := map[string]int64{}
 		for _, t := range met {
-			if cmp.Or(t.Project, pl.Project) == run.Project {
+			if strings.EqualFold(cmp.Or(t.Project, pl.Project), run.Project) {
 				pins[t.Alias] = run.ID
 			}
 		}
