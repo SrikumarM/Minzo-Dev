@@ -24,6 +24,7 @@ import (
 	"github.com/batikair/pipelines/internal/server/store"
 	"github.com/batikair/pipelines/internal/server/store/storetest"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // webPassword is every seeded user's password; /seed returns it with the user names.
@@ -202,6 +203,9 @@ type webSeed struct {
 	SessionCookie string            `json:"sessionCookie"`
 	// WebhookSecret is web-git's; no page may hold it.
 	WebhookSecret string `json:"webhookSecret"`
+	// EmptyURL is a second server on a fresh database with no project: users void.admin (global
+	// Admin) and void.user (no role) have sessions on it (their names are in Users and Sessions).
+	EmptyURL string `json:"emptyURL"`
 }
 
 type webRun struct {
@@ -239,6 +243,10 @@ func TestWebHarness(t *testing.T) {
 	s := startServe(t, map[string]string{"CI_DATABASE_URL": dbURL, "CI_LISTEN": "127.0.0.1:8080", "CI_GIT_CACHE_DIR": t.TempDir(),
 		"CI_PUBLIC_URL": "http://localhost:8080", "CI_MASTER_KEY": masterKey, "CI_S3_BUCKET": "ci-artifacts",
 		"CI_HEARTBEAT_TIMEOUT": "15s"})
+
+	// A second server, on its own fresh database, has no project, for the first-run flows. Its users
+	// are void.admin, the bootstrap-style global Admin, and void.user, who holds no role.
+	voidURL := dbVoid(t)
 
 	// The handlers read seed and stops only after seeded is closed.
 	var seed []byte
@@ -287,11 +295,12 @@ func TestWebHarness(t *testing.T) {
 		out := webSeed{Users: map[string]string{}, Projects: []string{"web", "platform", "Mixed-Case"}, Pipelines: map[string]int64{},
 			Sessions: map[string]string{}, SessionCookie: auth.CookieName,
 			Runs: map[string]webRun{}, Approvals: map[string]int64{}, Environments: map[string]int64{}, Tokens: map[string]int64{},
-			WebhookSecret: "web-e2e-webhook-secret"}
+			WebhookSecret: "web-e2e-webhook-secret", EmptyURL: voidURL}
 		hash, err := auth.HashPassword(ctx, webPassword)
 		if err != nil {
 			t.Fatal(err)
 		}
+		voidUsers(t, out, hash)
 		// Users are created in the store, so their passwords are known; newcomer has a one-time
 		// password, as after bootstrap-admin or a reset (AE7). dev.a holds releases.approve in web
 		// and requests the inbox run, so the inbox tells it "You requested this run". dev.tan holds
@@ -585,4 +594,47 @@ func webAgent(t *testing.T, base, token, name, pool string, envs ...string) (sto
 		}
 	})
 	return stop
+}
+
+// dbVoid serves a fresh migrated database with no project on 127.0.0.1:8081 and returns its public
+// URL. voidUsers fills it.
+func dbVoid(t *testing.T) string {
+	t.Helper()
+	dbURL := storetest.Database(t, true)
+	voidDB = connect(t, dbURL)
+	url := "http://localhost:8081"
+	startServe(t, map[string]string{"CI_DATABASE_URL": dbURL, "CI_LISTEN": "127.0.0.1:8081", "CI_GIT_CACHE_DIR": t.TempDir(),
+		"CI_PUBLIC_URL": url, "CI_MASTER_KEY": masterKey, "CI_S3_BUCKET": "ci-artifacts", "CI_HEARTBEAT_TIMEOUT": "15s"})
+	return url
+}
+
+// voidDB is the pool of the no-project server's database.
+var voidDB *pgxpool.Pool
+
+// voidUsers creates void.admin (global Admin) and void.user (no role) with a session each.
+func voidUsers(t *testing.T, out webSeed, hash string) {
+	t.Helper()
+	for _, u := range []struct {
+		name  string
+		roles []store.Assignment
+	}{{"void.admin", []store.Assignment{{Role: "admin"}}}, {"void.user", nil}} {
+		var id int64
+		if err := store.InTx(ctx, voidDB, func(tx pgx.Tx) error {
+			created, err := store.CreateUser(ctx, tx, u.name, "", u.name, hash, false)
+			if err != nil {
+				return err
+			}
+			id = created.ID
+			_, _, err = store.ReplaceRoles(ctx, tx, id, u.roles)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		session, sh := auth.NewSessionID()
+		if err := store.CreateSession(ctx, voidDB, id, sh); err != nil {
+			t.Fatal(err)
+		}
+		out.Users[u.name] = webPassword
+		out.Sessions[u.name] = session
+	}
 }

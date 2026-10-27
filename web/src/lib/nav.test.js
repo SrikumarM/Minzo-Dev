@@ -70,6 +70,7 @@ test('a Viewer sees the Agents group with Pools and agents only, and every other
     'Agents: Pools and agents',
     'Project settings: Connections',
     'Project settings: Library',
+    'Administration: Projects',
     'Administration: Users',
     'Administration: Roles',
     'Administration: Audit log',
@@ -126,6 +127,30 @@ test('Pools and agents opens /agents, or /pools for a caller who cannot view age
   assert.equal(href(['pools.view', 'agents.view']).href, '/agents');
   assert.equal(href(['pools.view']).href, '/pools');
   assert.deepEqual(href(['agents.view']).routes, ['agents', 'pools'], 'current on either page');
+});
+
+test('a global Admin with no project still reaches Projects, and no project screen shows', () => {
+  const nav = sidebar(CATALOGUE, { global: all([...VIEWS, 'projects.create']), projects: {} }, undefined);
+  assert.deepEqual(labels(nav), [
+    'Agents: Pools and agents',
+    'Agents: Tokens',
+    'Agents: Robots',
+    'Administration: Projects',
+    'Administration: Users',
+    'Administration: Roles',
+    'Administration: Audit log',
+    '-: Guide',
+    '-: My account',
+  ]);
+  const projects = nav.groups.find((g) => g.id === 'admin').items[0];
+  assert.deepEqual([projects.href, projects.routes], ['/admin/projects', ['projects']]);
+});
+
+test('Projects needs projects.view: create alone, or a role in one project, does not show it', () => {
+  const admin = (effective) => labels(sidebar(CATALOGUE, effective, 'web')).includes('Administration: Projects');
+  assert.equal(admin({ global: all(['projects.view']), projects: {} }), true);
+  assert.equal(admin({ global: all(['projects.create']), projects: {} }), false);
+  assert.equal(admin({ global: {}, projects: { web: all(['projects.view', 'pipelines.view']) } }), false, 'projects.view is judged globally');
 });
 
 test('stored finds a project in any case', () => {

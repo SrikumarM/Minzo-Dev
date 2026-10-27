@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Projects (plan R13): every project the caller can see, and New project in a dialog. A new
-// project reaches the sidebar's Projects category at once, because the session is read again.
+// project reaches the project switcher at once, because the session is read again. NewProject is
+// also the dialog of the "No projects yet" page.
 import { useState } from 'react';
 import { api } from '../lib/api.js';
 import { everyPage } from '../lib/dashboard.js';
@@ -67,7 +68,7 @@ export default function Projects({ session }) {
   );
 }
 
-function NewProject({ onClose }) {
+export function NewProject({ onClose }) {
   const [name, setName] = useState('');
   const act = useAction();
   const submit = async () => {

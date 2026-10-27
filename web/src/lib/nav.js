@@ -39,6 +39,8 @@ const GROUPS = [
     id: 'admin',
     label: 'Administration',
     items: [
+      // Projects (list and New project) is reachable with no project at all, which the switcher is not.
+      { screen: 'Projects', icon: 'projects', path: '/admin/projects', routes: ['projects'] },
       { screen: 'Users', icon: 'users', path: '/admin/users', routes: ['users'] },
       { screen: 'Roles', icon: 'roles', path: '/admin/roles', routes: ['roles'] },
       { screen: 'Audit log', icon: 'audit', path: '/admin/audit', routes: ['audit'] },
@@ -79,7 +81,7 @@ const byName = (a, b) => a.toLowerCase().localeCompare(b.toLowerCase()) || (a < 
 // sidebar is {groups: [{id, label, items}], bottom: [items]}, each item {label, icon, href, routes}.
 // A screen shows when the caller holds one of its .view permissions where it applies, a project
 // screen only with a project to link to; a group with no item is left out (R11). project is the
-// current project. The projects themselves are chosen in the context bar (switchList), not here.
+// current project. A project is chosen in the context bar (switchList); the Projects screen is in Administration.
 export function sidebar(catalogue, effective, project) {
   const ok = (i) => shows(catalogue, effective, i, project);
   const item = (i) => {

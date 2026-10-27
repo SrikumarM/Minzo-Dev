@@ -66,16 +66,18 @@ test.describe('as admin', () => {
     await shot(page, 'sidebar-wide');
   });
 
-  test('the rail has no scrollbar, fits 800px and keeps 40px icons 4px apart', async ({ page }) => {
+  test('the rail has no scrollbar, fits 840px and keeps 40px icons 4px apart', async ({ page }) => {
     await page.addInitScript(RAIL);
+    // 840, not 800: the admin's rail holds 12 screens since Projects joined Administration
+    await page.setViewportSize({ width: 1280, height: 840 });
     await page.goto('/p/web');
     await expect(nav(page).getByRole('button', { name: 'Expand sidebar' })).toBeVisible();
     const scroller = scrollerOf(page);
     const m = await scroller.evaluate((el) => ({ bar: getComputedStyle(el).scrollbarWidth, wide: el.scrollWidth - el.clientWidth, tall: el.scrollHeight - el.clientHeight, nav: el.closest('nav').scrollHeight - el.closest('nav').clientHeight }));
     expect(m).toEqual({ bar: 'none', wide: 0, tall: 0, nav: 0 });
-    // brand mark, expand button, the scroller, Guide and My account, the user: all inside the 800px
+    // brand mark, expand button, the scroller, Guide and My account, the user: all inside the 840px
     const bottom = await nav(page).getByRole('button', { name: /^Account menu/ }).boundingBox();
-    expect(bottom.y + bottom.height).toBeLessThanOrEqual(800);
+    expect(bottom.y + bottom.height).toBeLessThanOrEqual(840);
     const boxes = [];
     for (const name of ['Pipelines', 'Environments']) boxes.push(await nav(page).getByRole('link', { name, exact: true }).boundingBox());
     expect(boxes.map((b) => [b.width, b.height])).toEqual([[40, 40], [40, 40]]);

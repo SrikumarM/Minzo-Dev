@@ -33,7 +33,7 @@ import Connections from './screens/Connections.jsx';
 import Library from './screens/Library.jsx';
 import Users from './screens/Users.jsx';
 import Roles from './screens/Roles.jsx';
-import Projects from './screens/Projects.jsx';
+import Projects, { NewProject } from './screens/Projects.jsx';
 import Audit from './screens/Audit.jsx';
 import Guide from './screens/Guide.jsx';
 import { everyPage } from './lib/dashboard.js';
@@ -308,6 +308,7 @@ function Shell({ route, session, onSignedOut, children }) {
   // scrolls (M14e A1). Measured after every render and when the box is resized.
   const measure = () => {
     const el = scroller.current;
+    if (!el) return; // a resize observed just as the shell unmounts
     const next = { top: el.scrollTop > 1, bottom: el.scrollTop + el.clientHeight < el.scrollHeight - 1 };
     setEdges((e) => (e.top === next.top && e.bottom === next.bottom ? e : next));
   };
@@ -479,11 +480,26 @@ function NewPipelineGate(props) {
   );
 }
 
-function NoProjects() {
+// The landing page of a user with no project. Creating the first one reads the session again, and the
+// shell then sends the home route to that project's Dashboard.
+function NoProjects({ session }) {
+  const [creating, setCreating] = useState(false);
+  const mayCreate = session.can('projects.create');
   return (
     <>
       <PageHeader title="No projects yet" />
-      <Empty>An administrator must give your account a role before you can see a project.</Empty>
+      <Empty
+        action={
+          mayCreate && (
+            <button type="button" className="primary" onClick={() => setCreating(true)}>
+              New project
+            </button>
+          )
+        }
+      >
+        {mayCreate ? 'Create a project to start adding pipelines.' : 'Ask an administrator to give your account a role in a project.'}
+      </Empty>
+      {creating && <NewProject onClose={(name) => (name ? session.reload() : setCreating(false))} />}
     </>
   );
 }
