@@ -5,7 +5,8 @@
 // runs behind a filter bar), with one search box that filters Recent and All by name. The list
 // polls every 15 s (R74). The tree is the union of the folder records and the pipelines' folders
 // (ADR 0025), so a folder made with New folder shows before it holds a pipeline. RunHistory,
-// RunFilters, TriggerLine, useStars, Move, copyLink and the CARD style are also the pipeline page's.
+// RunFilters, TriggerLine, useStars, Move, DeletePipeline, copyLink and the CARD style are also the
+// pipeline page's; EditPipeline is the YAML editor's Settings.
 // New pipeline is the wizard page (screens/NewPipeline.jsx). Props: see the route table in app.jsx.
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api.js';
@@ -114,6 +115,7 @@ export default function Pipelines({ project, query, session }) {
   const [deleting, setDeleting] = useState(null);
   const [running, setRunning] = useState(null);
   const [moving, setMoving] = useState(null);
+  const [removing, setRemoving] = useState(null);
   const toast = useToast();
   const list = usePoll(async () => {
     const [pipelines, folders] = await Promise.all([pipelinesOf(project), foldersOf(project)]);
@@ -138,8 +140,10 @@ export default function Pipelines({ project, query, session }) {
   const noun = (n) => `${n} ${n === 1 ? 'pipeline' : 'pipelines'}`;
   const menu = (p) => [
     session.can('runs.queue', project) && { label: 'Run pipeline', onSelect: () => setRunning(p) },
+    session.can('pipelines.edit', project) && { label: 'Edit', href: projectPath(project, `/pipelines/${p.id}/edit`) },
     session.can('pipelines.move', project) && { label: 'Move to folder', onSelect: () => setMoving(p) },
     { label: 'Copy link', onSelect: () => copyLink(pipeHref(project, p), toast) },
+    session.can('pipelines.delete', project) && { label: 'Delete', danger: true, onSelect: () => setRemoving(p) },
   ].filter(Boolean);
   return (
     <>
@@ -182,6 +186,16 @@ export default function Pipelines({ project, query, session }) {
       )}
       {running && <QueueDialog project={project} pipeline={running} onClose={() => setRunning(null)} />}
       {moving && <Move project={project} pipeline={moving} pipelines={list.data?.pipelines ?? []} onClose={() => setMoving(null)} onMoved={list.reload} />}
+      {removing && (
+        <DeletePipeline
+          project={project}
+          pipeline={removing}
+          onClose={(done) => {
+            setRemoving(null);
+            if (done) list.reload();
+          }}
+        />
+      )}
       {addingFolder && (
         <NewFolder
           project={project}
@@ -615,7 +629,56 @@ function NewFolder({ project, onClose, onCreated }) {
   );
 }
 
-// Move changes the pipeline's folder, the one pipeline field that can change (R64).
+// EditPipeline, the editor page's Settings, changes the name, YAML path and default branch; a new
+// path or branch makes the server read the file there again. A taken name (409) or a bad field
+// (400) shows in the dialog.
+export function EditPipeline({ project, pipeline, onClose, onSaved }) {
+  const [name, setName] = useState(pipeline.name);
+  const [yamlPath, setYamlPath] = useState(pipeline.yamlPath);
+  const [defaultBranch, setDefaultBranch] = useState(pipeline.defaultBranch);
+  const act = useAction();
+  const toast = useToast();
+  const submit = async () => {
+    const body = { name: name.trim(), yamlPath: yamlPath.trim(), defaultBranch: defaultBranch.trim() };
+    const res = await act.run(() => api(`/api/projects/${encodeURIComponent(project)}/pipelines/${pipeline.id}/settings`, { method: 'PATCH', body }));
+    if (!res) return;
+    toast(`Saved ${body.name}`);
+    onSaved();
+    onClose();
+  };
+  return (
+    <Dialog title={`Settings of ${pipeline.name}`} onClose={onClose} onSubmit={submit} submitLabel="Save" busy={act.busy} error={act.error}>
+      <Field label="Name">
+        <input required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
+      </Field>
+      <Field label="YAML path" hint="Path of the pipeline file in the repository, any file name.">
+        <input required maxLength={255} value={yamlPath} onChange={(e) => setYamlPath(e.target.value)} />
+      </Field>
+      <Field label="Default branch" hint={`The status check stays ci/${pipeline.statusName}.`}>
+        <input required value={defaultBranch} onChange={(e) => setDefaultBranch(e.target.value)} />
+      </Field>
+    </Dialog>
+  );
+}
+
+// DeletePipeline removes a pipeline that has no runs; the server answers 409 for one that has.
+export function DeletePipeline({ project, pipeline, onClose }) {
+  const toast = useToast();
+  return (
+    <Confirm
+      title={`Delete pipeline ${pipeline.name}?`}
+      label="Delete pipeline"
+      path={`/api/projects/${encodeURIComponent(project)}/pipelines/${pipeline.id}`}
+      text={`The pipeline ${pipeline.name} goes, with its triggers and schedules. A pipeline that has runs cannot be deleted.`}
+      onClose={(done) => {
+        if (done) toast(`Pipeline ${pipeline.name} deleted`);
+        onClose(done);
+      }}
+    />
+  );
+}
+
+// Move changes the pipeline's folder (R64).
 export function Move({ project, pipeline, pipelines, onClose, onMoved }) {
   const [folder, setFolder] = useState(pipeline.folder);
   const act = useAction();

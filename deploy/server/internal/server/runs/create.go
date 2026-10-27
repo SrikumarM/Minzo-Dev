@@ -189,8 +189,6 @@ func (c *Creator) Prepare(ctx context.Context, req Request) (*Prepared, error) {
 func (c *Creator) finish(ctx context.Context, p *Prepared, vars map[string]string) error {
 	var l diag.List
 	at := diag.Pos{File: p.Pipeline.YAMLPath, Line: 1, Col: 1}
-	// shortcut: a name sees only the compile-time Build variables, so $(Build.BuildId) is refused,
-	// add the run id to the name when a pipeline needs it (TD-42).
 	name, err := ExpandName(p.Plan.Name, c.clock(), vars)
 	if err != nil {
 		l.Errorf(at, "name: %v", err)

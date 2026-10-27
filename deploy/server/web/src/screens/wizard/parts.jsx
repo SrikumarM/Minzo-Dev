@@ -3,7 +3,7 @@
 // The wizard's shared parts (ADR 0026): the step bar, the page heading, the row classes, the
 // glyphs of the starters and a branch picker that reads the repository's branches.
 import { forwardRef, useEffect, useState } from 'react';
-import { BookMarked, Braces, Code, Container, File, GitBranch, Layers, Package, Terminal } from 'lucide-react';
+import { BookMarked, Braces, Code, Container, File, Folder, FolderOpen, GitBranch, Layers, Package, Terminal } from 'lucide-react';
 import { api } from '../../lib/api.js';
 import { STEPS, stepIndex } from '../../lib/wizard.js';
 import { Glyph } from '../../ui/Glyph.jsx';
@@ -25,6 +25,10 @@ export function StarterGlyph({ name }) {
 }
 
 export const RepoGlyph = () => <BookMarked size={24} strokeWidth={1.5} aria-hidden="true" focusable="false" className="shrink-0 text-ink" />;
+export const FolderGlyph = ({ open }) => {
+  const Lucide = open ? FolderOpen : Folder;
+  return <Lucide size={24} strokeWidth={1.5} aria-hidden="true" focusable="false" className="shrink-0 text-ink" />;
+};
 export const BranchGlyph = ({ size = 24 }) => <GitBranch size={size} strokeWidth={1.5} aria-hidden="true" focusable="false" className="shrink-0 text-ink" />;
 
 // StepBar: four underline bars, a tick on a finished step, the active bar in ink. A finished step

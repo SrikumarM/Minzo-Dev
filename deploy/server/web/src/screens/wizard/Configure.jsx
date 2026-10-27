@@ -68,8 +68,9 @@ export default function Configure({ project, state, onBranch, onTemplate, onExis
   );
 }
 
-// ExistingFile checks a path on the branch. Opening it checks the usual place once, so the
-// suggestions of the files that exist are there at once; the diagnostics wait for a Check.
+// ExistingFile checks a pipeline file on the branch. Opening it reads the branch once, so every
+// YAML file on it is listed at once, under any name; picking one checks it, and a path can still
+// be typed. The diagnostics of a typed path wait for a Check.
 function ExistingFile({ project, state, onContinue }) {
   const id = useId();
   const [path, setPath] = useState(state.path || DEFAULT_PATH);
@@ -84,7 +85,11 @@ function ExistingFile({ project, state, onContinue }) {
     );
     if (!res) return;
     setResult({ ...res.value, key: k, shown: !quiet });
-    if (quiet && !found(res.value) && res.value.candidates?.length) setPath(res.value.candidates[0]);
+    if (quiet && !found(res.value) && res.value.candidates?.length) {
+      // any file name is allowed; prefer one that reads like a pipeline file
+      const list = res.value.candidates;
+      setPath(list.find((c) => /pipeline/i.test(c)) ?? list[0]);
+    }
   };
   useEffect(() => {
     setResult(null);
@@ -99,14 +104,33 @@ function ExistingFile({ project, state, onContinue }) {
   };
   return (
     <form className="px-1.5 pb-5 pl-[46px] max-sm:pl-1.5" onSubmit={submit}>
-      <Field label="YAML path" hint="The path of the file in the repository, from its root.">
-        <input value={path} list={`${id}-paths`} autoComplete="off" spellCheck={false} onChange={(e) => setPath(e.target.value)} />
+      {candidates.length > 0 && (
+        <div className="mb-3.5">
+          <p className="mb-1 text-sm font-semibold text-ink-2" id={`${id}-files`}>
+            YAML files on {state.branch} ({candidates.length})
+          </p>
+          <ul className="max-h-56 overflow-auto rounded-ctl border border-rule" aria-labelledby={`${id}-files`}>
+            {candidates.map((c) => (
+              <li key={c} className={ROW_RULE}>
+                <button
+                  type="button"
+                  className="flex min-h-9 w-full items-center justify-start rounded-none border-0 bg-transparent px-2.5 py-1.5 text-left font-mono text-sm font-normal whitespace-normal [overflow-wrap:anywhere] hover:bg-tint aria-pressed:bg-tint aria-pressed:font-semibold"
+                  aria-pressed={c === path.trim()}
+                  onClick={() => {
+                    setPath(c);
+                    run(c, false);
+                  }}
+                >
+                  {c}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <Field label="YAML path" hint={candidates.length > 0 ? 'Pick a file above, or type a path. Any file name works.' : 'The path of the file in the repository, from its root. Any file name works.'}>
+        <input value={path} autoComplete="off" spellCheck={false} onChange={(e) => setPath(e.target.value)} />
       </Field>
-      <datalist id={`${id}-paths`}>
-        {candidates.map((c) => (
-          <option key={c} value={c} />
-        ))}
-      </datalist>
       <div className="flex flex-wrap items-center gap-2">
         <button type="submit" disabled={!path.trim() || act.busy}>
           {act.busy ? 'Checking' : 'Check'}
@@ -114,7 +138,6 @@ function ExistingFile({ project, state, onContinue }) {
         <button type="button" className="primary" disabled={!current || !found(current)} onClick={() => onContinue(path.trim())}>
           Continue
         </button>
-        {candidates.length > 0 && <span className="text-sm text-ink-2">Found on this branch: {candidates.join(', ')}</span>}
       </div>
       <Diagnostics error={act.error && failure(act.error)} />
       {current?.shown && <Outcome path={path.trim()} branch={state.branch} check={current} />}

@@ -62,3 +62,28 @@ export function approvalStatus(status) {
   const [label, lamp] = STATUS[status] ?? [status, 'unknown'];
   return { label, lamp };
 }
+
+// overviewRows folds the pipelines of each project (null when the caller cannot read them) and the
+// approvals the caller may decide into one row per project for the all-projects Dashboard: how
+// many pipelines, how many whose newest run failed, how many runs are in progress or queued, how
+// many reviews wait, and the newest run. Projects with failures come first, then those with
+// reviews waiting, then by name.
+export function overviewRows(projects, lists, approvals) {
+  const waiting = new Map();
+  for (const a of approvals) waiting.set(a.project, (waiting.get(a.project) ?? 0) + 1);
+  const when = (r) => Date.parse(r.finishedAt ?? r.startedAt ?? r.createdAt) || 0;
+  const rows = projects.map((project) => {
+    const list = lists[project];
+    const runs = (list ?? []).map((p) => p.lastRun).filter(Boolean);
+    return {
+      project,
+      readable: list != null,
+      pipelines: list?.length ?? 0,
+      failed: runs.filter((r) => r.status === 'completed' && r.result === 'Failed').length,
+      active: runs.filter((r) => r.status !== 'completed').length,
+      waiting: waiting.get(project) ?? 0,
+      last: runs.sort((a, b) => when(b) - when(a))[0] ?? null,
+    };
+  });
+  return rows.sort((a, b) => b.failed - a.failed || b.waiting - a.waiting || a.project.localeCompare(b.project, undefined, { sensitivity: 'base' }));
+}

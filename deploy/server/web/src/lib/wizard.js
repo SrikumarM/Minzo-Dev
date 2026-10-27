@@ -68,6 +68,23 @@ export function nameError(name) {
 // suggest filters the check's candidate paths by what is typed, keeping the server's order.
 export const suggest = (candidates, typed) => (candidates ?? []).filter((c) => c.toLowerCase().includes(typed.trim().toLowerCase()));
 
+// groupRepos folds a repository list into a tree: the namespace (everything before the last /) is
+// the folder, the name after it the leaf. Repositories with no namespace come first, then the
+// folders, each sorted without regard to case.
+export function groupRepos(items) {
+  const by = new Map();
+  for (const r of items) {
+    const cut = r.path.lastIndexOf('/');
+    const group = cut < 0 ? '' : r.path.slice(0, cut);
+    if (!by.has(group)) by.set(group, []);
+    by.get(group).push({ ...r, name: r.path.slice(cut + 1) });
+  }
+  const byName = (a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' });
+  return [...by.keys()]
+    .sort(byName)
+    .map((group) => ({ group, items: by.get(group).sort((a, b) => byName(a.name, b.name)) }));
+}
+
 // DEFAULT_PATH is the YAML path of a starter, which the user commits.
 export const DEFAULT_PATH = 'pipeline.yml';
 export const yamlPathFor = (template, checked) => (template === 'existing' ? checked : DEFAULT_PATH);

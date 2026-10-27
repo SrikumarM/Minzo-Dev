@@ -123,8 +123,12 @@ func NextRev(ctx context.Context, tx pgx.Tx, id int64, name string) (int64, erro
 	return n, err
 }
 
+// BuildIDMark stands for $(Build.BuildId) in a build number until the run's insert knows its id;
+// CreateRun writes the id in its place. It is a private-use character, which no name can type.
+const BuildIDMark = "\uE000"
+
 // CreateRun numbers r with its pipeline's next number, under the pipeline's row lock, and inserts
-// it. Its source_message is what follows the build number in its name, as migration 0011 took it
+// it, writing its id in place of BuildIDMark. Its source_message is what follows the build number in its name, as migration 0011 took it
 // for earlier runs (plan R66). ErrNotFound: no such pipeline. ErrConflict: r's trigger event
 // already made a run of the pipeline on that branch; the transaction is then aborted.
 func CreateRun(ctx context.Context, tx pgx.Tx, r NewRun) (Run, error) {
@@ -144,6 +148,12 @@ func CreateRun(ctx context.Context, tx pgx.Tx, r NewRun) (Run, error) {
 		r.AutoCancel, r.RedeployOfRunID).Scan(&id)
 	if err = conflict(one(err)); err != nil {
 		return Run{}, err
+	}
+	if strings.Contains(r.BuildNumber, BuildIDMark) || strings.Contains(r.Name, BuildIDMark) {
+		if _, err := tx.Exec(ctx, `UPDATE runs SET build_number = replace(build_number, $2, id::text), name = replace(name, $2, id::text),
+			source_message = replace(source_message, $2, id::text) WHERE id = $1`, id, BuildIDMark); err != nil {
+			return Run{}, err
+		}
 	}
 	return RunByID(ctx, tx, id)
 }

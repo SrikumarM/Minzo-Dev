@@ -357,7 +357,7 @@ Response `201 Created`: the pipeline object, as in the list. Errors:
 
 ### PATCH /api/projects/{p}/pipelines/{id}
 
-Permission: `pipelines.move`. Moves the pipeline to another folder; `folder` is the only field a pipeline edit changes (since M14b, [TD-79](../tech-debt.md#register)).
+Permission: `pipelines.move`. Moves the pipeline to another folder. The name, YAML path and default branch change through [PATCH …/settings](#patch-apiprojectsppipelinesidsettings).
 
 ```json
 {"folder": "web/legacy"}
@@ -366,6 +366,46 @@ Permission: `pipelines.move`. Moves the pipeline to another folder; `folder` is 
 `folder` follows the create rule; `""` or an absent `folder` moves the pipeline to the root. Response `200 OK` with the pipeline, as in the list without `lastRun`. Audited as `pipeline.update`, with the project, the name, and the `old` and `new` folder paths.
 
 Errors: `400 bad_request` (a folder that breaks the rule), `403 forbidden` (no `pipelines.move`), `403 own_scope` (`pipelines.move` at Own on a pipeline the caller did not create), `404 not_found` (no such pipeline in project `{p}`, or one the caller cannot see).
+
+### PATCH /api/projects/{p}/pipelines/{id}/settings
+
+Permission: `pipelines.edit`. Renames the pipeline and changes its YAML path and default branch. An omitted field keeps its value.
+
+```json
+{"name": "orders-api", "yamlPath": "ci/build.yml", "defaultBranch": "main"}
+```
+
+`name` is 1 to 100 characters and unique in the project, ignoring case (`409 conflict`). `yamlPath` is a clean path inside the repository, at most 255 characters. `defaultBranch` is a branch name, with or without `refs/heads/`. `statusName`, the check name on the git host, does not change. A new `yamlPath` or `defaultBranch` queues a rules refresh, as a create does, so triggers, schedules and the poll set follow the file there; a branch the host lacks shows as the pipeline's `rulesError`. Response `200 OK` with the pipeline, as in the list without `lastRun`. Audited as `pipeline.update`, with the project and the `old` and `new` name, path and branch.
+
+Errors: `400 bad_request` (a field that breaks its rule), `403 forbidden` (no `pipelines.edit`), `403 own_scope` (`pipelines.edit` at Own on a pipeline the caller did not create), `404 not_found` (no such pipeline in project `{p}`, or one the caller cannot see), `409 conflict` (the name is taken).
+
+### DELETE /api/projects/{p}/pipelines/{id}
+
+Permission: `pipelines.delete`. Deletes a pipeline that has no runs, with its rules, schedules, counters, cache entries and trigger events. Response `204 No Content`. Audited as `pipeline.delete`, with the project, the name, the repository and the YAML path. A pipeline with runs is `409 conflict`: its runs, logs and artifacts stay until retention removes them ([TD-142](../tech-debt.md#register)).
+
+Errors: `403 forbidden` (no `pipelines.delete`), `403 own_scope` (`pipelines.delete` at Own on a pipeline the caller did not create), `404 not_found` (no such pipeline in project `{p}`, or one the caller cannot see), `409 conflict` (the pipeline has runs).
+
+### GET /api/projects/{p}/pipelines/{id}/yaml
+
+Permission: `pipelines.view`. Fetches the pipeline's repository from the host and returns its YAML file at the head of `?branch=` (the default branch when absent, with or without `refs/heads/`).
+
+```json
+{"branch": "main", "commit": "3f2a…", "path": "ci/build.yml", "exists": true, "yaml": "trigger:\n  - main\n…"}
+```
+
+`commit` is the branch head the file was read at; an edit sends it back. A branch without the file is `exists: false` with `yaml` empty, so the editor can create it. Errors: `400 bad_request` (a branch name that breaks the rule), `404 not_found` (no such pipeline, or no such branch on the host), `422 unprocessable` (the path is not a file, or it is over the YAML size limit), `502 host_unreachable` (the fetch failed).
+
+### PUT /api/projects/{p}/pipelines/{id}/yaml
+
+Permission: `pipelines.edit`. Commits the pipeline's YAML file to a branch of its repository and pushes the commit with the connection's token.
+
+```json
+{"branch": "main", "commit": "3f2a…", "yaml": "trigger:\n  - main\n…", "message": "Run the tests on Linux"}
+```
+
+`commit` is the full SHA the editor read the file at; the new commit's parent is that commit and the push is a fast-forward, so a branch that has new commits since is `409 conflict` and nothing on the host changes. `branch` defaults to the default branch. `message` defaults to "Update `<yamlPath>`", at most 2,000 bytes. `yaml` is at most the YAML size limit; it is not compiled first. The commit's author and committer are the caller: their display name, else their username, and their email, else `<username>@ci.invalid`. The host's branch policies apply: a protected branch or a token without write access refuses the push, which is `502 bad_gateway` with the host's reason ([TD-144](../tech-debt.md#register)). The push fires the host's webhook like any push, so the triggers it matches start runs; a commit to the default branch also queues a rules refresh. Response `200 OK` with `{"branch": "main", "commit": "<new SHA>"}`. Audited as `pipeline.yaml.commit`, with the project, the name, the repository, the branch, the path and the commit.
+
+Errors: `400 bad_request` (a field that breaks its rule, or a `yaml` equal to the file at `commit`), `403 forbidden` (no `pipelines.edit`), `403 own_scope` (`pipelines.edit` at Own on a pipeline the caller did not create), `404 not_found`, `409 conflict` (the branch moved), `502 bad_gateway` (the host refused the push or could not be reached).
 
 ### PUT and DELETE /api/projects/{p}/pipelines/{id}/favourite
 
@@ -604,7 +644,7 @@ Permission: `pipelines.create` in the connection's project, and the connection m
 
 Permission: `pipelines.create` in `{p}`. Checks what the wizard is about to register. It writes nothing. The body takes one of three shapes; any other mix is `400 bad_request`.
 
-**Text.** `{"yaml": "…"}` compiles the text as a pipeline file and answers `{"ok": true, "diagnostics": []}`. `ok` is `true` when it compiles. The compile has no repository, so a repository resource or a template from another repository shows a diagnostic. Pools, environments and connections are looked up in `{p}` as a run would.
+**Text.** `{"yaml": "…"}` compiles the text as a pipeline file and answers `{"ok": true, "diagnostics": []}`. `ok` is `true` when it compiles. Pools, environments and connections are looked up in `{p}` as a run would. Without a connection the compile has no repository, so a repository resource or a template from another repository shows a diagnostic. `{"yaml": "…", "connection": "app-repos"}` names the pipeline's connection: repository resources that use it (no `endpoint`, or that `endpoint`) are pinned and read from the host as a run does, so a pipeline with templates compiles as it will run. A connection the caller cannot see is `404`.
 
 **Repository.** `{"connection": "app-repos", "repo": "platform/orders-api"}` runs `git ls-remote` against the repository, without a clone:
 
@@ -622,7 +662,7 @@ Permission: `pipelines.create` in `{p}`. Checks what the wizard is about to regi
   "sha": "9f1c2e7…",
   "content": "stages:\n  - stage: Build\n    …",
   "diagnostics": [],
-  "candidates": ["pipeline.yml", ".ci/pipeline.yml"]
+  "candidates": [".ci/pipeline.yml", "deploy/azure-pipeline.yaml", "pipeline.yml"]
 }
 ```
 
@@ -632,9 +672,9 @@ Permission: `pipelines.create` in `{p}`. Checks what the wizard is about to regi
 | `sha` | The commit the check read |
 | `content` | The file's text. Left out when the file is missing. Cut at 256 KiB, with `truncated: true` |
 | `diagnostics` | `severity`, `file`, `line`, `col` and `message`, as in [Errors](#errors) |
-| `candidates` | The usual pipeline paths that exist at that commit, from `pipeline.yml`, `pipeline.yaml`, `.ci/pipeline.yml`, `.ci/pipeline.yaml`, `ci/pipeline.yml`, `ci/pipeline.yaml`, `.pipelines/pipeline.yml` and `build/pipeline.yml`. The wizard offers them as suggestions for the path |
+| `candidates` | Every `.yml` and `.yaml` file at that commit, whatever its name, in path order, at most 200. The wizard lists them so the user picks the pipeline file |
 
-`branch` and `yamlPath` go together. `branch` is a branch name, with or without `refs/heads/`. `yamlPath` is a clean path inside the repository, at most 255 characters, naming a `.yml` or `.yaml` file. The check fetches only the newest commit of the branch. The check reads only the repository itself: repository resources and templates from other repositories are not read, so a pipeline that needs them shows a diagnostic ([TD-132](../tech-debt.md#register)).
+`branch` and `yamlPath` go together. `branch` is a branch name, with or without `refs/heads/`. `yamlPath` is a clean path inside the repository, at most 255 characters, naming a `.yml` or `.yaml` file. The check fetches only the newest commit of the branch. Repository resources of the same connection are pinned and read from throwaway mirrors, at most 5; a repository resource of another connection is not read, so a pipeline that needs one shows a diagnostic ([TD-132](../tech-debt.md#register)).
 
 Errors:
 

@@ -13,6 +13,8 @@ const (
 	PipelinesView             Permission = "pipelines.view"
 	PipelinesCreate           Permission = "pipelines.create"
 	PipelinesMove             Permission = "pipelines.move"
+	PipelinesEdit             Permission = "pipelines.edit"
+	PipelinesDelete           Permission = "pipelines.delete"
 	PipelinesFoldersCreate    Permission = "pipelines.folders.create"
 	PipelinesFoldersDelete    Permission = "pipelines.folders.delete"
 	RunsView                  Permission = "runs.view"
@@ -140,6 +142,8 @@ var Catalogue = []Entry{
 	{PipelinesView, "Pipelines", "Pipelines", "View pipelines", Project, true},
 	{PipelinesCreate, "Pipelines", "Pipelines", "Create pipelines", Project, true},
 	{PipelinesMove, "Pipelines", "Pipelines", "Move pipelines to a folder", Project, true},
+	{PipelinesEdit, "Pipelines", "Pipelines", "Rename pipelines and change their YAML path and default branch", Project, true},
+	{PipelinesDelete, "Pipelines", "Pipelines", "Delete pipelines that have no runs", Project, true},
 	{PipelinesFoldersCreate, "Pipelines", "Pipelines", "Create pipeline folders", Project, true},
 	{PipelinesFoldersDelete, "Pipelines", "Pipelines", "Delete empty pipeline folders", Project, true},
 	{RunsView, "Runs", "Pipelines", "View runs, their timeline, logs and current deployments", Project, true},

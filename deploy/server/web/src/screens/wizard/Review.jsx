@@ -65,7 +65,7 @@ export default function Review({ project, state, pipelines, mayQueue, onBranch }
   const bad = nameError(name);
 
   const checkYaml = async () => {
-    const res = await yamlCall.run(() => api(`${base}/pipeline-checks`, { method: 'POST', body: { yaml: text } }));
+    const res = await yamlCall.run(() => api(`${base}/pipeline-checks`, { method: 'POST', body: { yaml: text, connection: state.connection } }));
     if (res) setYamlCheck(res.value);
   };
 

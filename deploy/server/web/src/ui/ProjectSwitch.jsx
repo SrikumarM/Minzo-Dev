@@ -6,7 +6,7 @@
 // projects. Choosing a project keeps the screen (lib/router.js switchPath); the entries are links,
 // so the shell's click handler navigates and closes the panel. Arrow keys move between the filter
 // and the links, Enter in the filter opens the first match, Escape returns to the button. With one
-// project and no "All projects" the name is plain text. Props: project (the current project).
+// project and no "All projects" the name is plain text. "All projects" opens /overview, the Dashboard of every project; there project is null. Props: project (the current project, or null).
 import { useId, useRef, useState } from 'react';
 import { MAX_PROJECTS, switchList } from '../lib/nav.js';
 import { switchPath } from '../lib/router.js';
@@ -25,7 +25,7 @@ export function ProjectSwitch({ project }) {
   const button = useRef(null);
   const id = useId();
   const { items, more } = switchList(projects, project, query);
-  const all = can('projects.view');
+  const all = projects.length > 1 || can('projects.view'); // "All projects" opens the overview of every project
   const href = (p) => switchPath(route.path, p);
 
   const close = (why) => {
@@ -45,7 +45,7 @@ export function ProjectSwitch({ project }) {
       <div className="mb-2 flex">
         <span className={NAME}>
           <Glyph name="projects" />
-          <span className="truncate">{project}</span>
+          <span className="truncate">{project ?? 'All projects'}</span>
         </span>
       </div>
     );
@@ -55,7 +55,7 @@ export function ProjectSwitch({ project }) {
       <button
         ref={button}
         type="button"
-        aria-label={`Project: ${project}`}
+        aria-label={`Project: ${project ?? 'all projects'}`}
         aria-haspopup="true"
         aria-expanded={open}
         aria-controls={id}
@@ -63,7 +63,7 @@ export function ProjectSwitch({ project }) {
         onClick={() => setOpen(!open)}
       >
         <Glyph name="projects" />
-        <span className="truncate">{project}</span>
+        <span className="truncate">{project ?? 'All projects'}</span>
         <Glyph name="chevron" size={14} />
       </button>
       <Popover
@@ -101,8 +101,9 @@ export function ProjectSwitch({ project }) {
         {more > 0 && <p className="px-2.5 py-1.5 text-sm text-ink-2">{more} more, type to filter</p>}
         {all && (
           <div className="mt-1 border-t border-rule pt-1">
-            <a href="/admin/projects" className={ITEM}>
+            <a href="/overview" aria-current={project == null ? 'true' : undefined} className={ITEM}>
               All projects
+              {project == null && <Glyph name="check" />}
             </a>
           </div>
         )}

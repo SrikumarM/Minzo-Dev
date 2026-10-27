@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Pipeline (plan R63-R70, M14e design 4): the back arrow, the name and folder, Run pipeline and a menu
-// (Copy link, Star, Move to folder), then the Runs, Stages, Branches and Analytics tabs in cards.
+// Pipeline (plan R63-R70, M14e design 4): the back arrow, the name and folder, Edit (the YAML editor,
+// screens/PipelineEdit.jsx), Run pipeline and a menu (Copy link, Star, Move to folder, Delete), then the Runs, Stages, Branches and Analytics tabs in cards.
 // Everything polls every 15 s (R74).
 // Props: see the route table in app.jsx.
 import { useState } from 'react';
@@ -10,7 +10,7 @@ import { passRate, runTitle } from '../lib/pipelines.js';
 import { named, shortBranch } from '../lib/run.js';
 import { projectPath } from '../lib/router.js';
 import { span } from '../lib/time.js';
-import { usePoll } from '../hooks.js';
+import { navigate, usePoll } from '../hooks.js';
 import { Glyph } from '../ui/Glyph.jsx';
 import { OverflowMenu } from '../ui/OverflowMenu.jsx';
 import { H1 } from '../ui/PageHeader.jsx';
@@ -21,7 +21,7 @@ import { Table } from '../ui/Table.jsx';
 import { Tabs } from '../ui/Tabs.jsx';
 import { Duration, Time } from '../ui/Time.jsx';
 import { useToast } from '../ui/Toast.jsx';
-import { CARD, Move, RunHistory, copyLink, pipelinesOf, useStars } from './Pipelines.jsx';
+import { CARD, DeletePipeline, Move, RunHistory, copyLink, pipelinesOf, useStars } from './Pipelines.jsx';
 import { QueueDialog } from './QueueDialog.jsx';
 
 const TABS = [
@@ -32,18 +32,24 @@ const TABS = [
 ];
 
 // shortcut: no single-pipeline GET, so the page finds the pipeline in the project's list; read it alone once the API has GET /api/projects/{p}/pipelines/{id} (TD-84)
-// shortcut: no Edit action, so connection, branch, YAML path and status name cannot change here; add Edit with the PATCH route (A6) (TD-79)
+// shortcut: the editor's Settings change only the name, YAML path and default branch; connection, repository and status name need a new pipeline (TD-79)
 export default function Pipeline({ project, id, session }) {
   const list = usePoll(() => pipelinesOf(project), 15000, [project, id]);
   const [tab, setTab] = useState('runs');
   const [queueing, setQueueing] = useState(false);
   const [moving, setMoving] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const toast = useToast();
   const stars = useStars(project, list.data);
   const p = list.data?.find((x) => x.id === id);
   const base = `/api/projects/${encodeURIComponent(project)}/pipelines/${id}`;
   const actions = p && (
     <>
+      {session.can('pipelines.edit', project) && (
+        <button type="button" onClick={() => navigate(projectPath(project, `/pipelines/${id}/edit`))}>
+          Edit
+        </button>
+      )}
       {session.can('runs.queue', project) && (
         <button type="button" className="primary" onClick={() => setQueueing(true)}>
           Run pipeline
@@ -55,6 +61,7 @@ export default function Pipeline({ project, id, session }) {
           { label: 'Copy link', onSelect: () => copyLink(projectPath(project, `/pipelines/${id}`), toast) },
           { label: stars.isFav(p) ? 'Unstar' : 'Star', onSelect: () => stars.toggle(p) },
           session.can('pipelines.move', project) && { label: 'Move to folder', onSelect: () => setMoving(true) },
+          session.can('pipelines.delete', project) && { label: 'Delete', danger: true, onSelect: () => setRemoving(true) },
         ].filter(Boolean)}
       />
     </>
@@ -106,6 +113,16 @@ export default function Pipeline({ project, id, session }) {
       </Panel>
       {queueing && <QueueDialog project={project} pipeline={p} onClose={() => setQueueing(false)} />}
       {moving && <Move project={project} pipeline={p} pipelines={list.data} onClose={() => setMoving(false)} onMoved={list.reload} />}
+      {removing && (
+        <DeletePipeline
+          project={project}
+          pipeline={p}
+          onClose={(done) => {
+            setRemoving(false);
+            if (done) navigate(projectPath(project, '/pipelines'));
+          }}
+        />
+      )}
     </>
   );
 }

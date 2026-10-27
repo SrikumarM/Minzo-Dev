@@ -83,7 +83,7 @@ function Failing({ p, project, className }) {
 
 // Reviews: every pending approval the user can decide, in every project they read, oldest first
 // as the server sends them, each linking to its run page, where it is decided (R85).
-function Reviews() {
+export function Reviews() {
   const poll = usePoll(async () => (await everyPage('/api/approvals?decidable=true')).items, EVERY);
   return (
     <Panel title="Waiting for your review" count={poll.data?.length} poll={poll} empty={(d) => d.length === 0} emptyText="No approval waits for your decision.">
@@ -209,36 +209,43 @@ function Recent({ p, project, link }) {
   );
   return (
     <Panel title="Recent runs" poll={poll} empty={(d) => d.length === 0} emptyText="No run has started in this project yet." emptyAction={link || null}>
-      {(d) => (
-        <ul className={RULE}>
-          {d.map((r) => (
-            <li key={r.id} className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3.5 gap-y-0.5 sm:grid-cols-[176px_minmax(0,1fr)_auto] ${ROW}`}>
-              <Status status={r.status} result={r.result} reason={r.waitingReason} />
-              <span className="min-w-0 max-sm:col-span-2 max-sm:row-start-2">
-                <a className="block truncate font-semibold no-underline hover:underline" href={`/runs/${r.id}`}>
-                  {runTitle(r)}
-                </a>
-                <span className="block truncate text-[12.5px] text-ink-2">
-                  {r.pipeline}, {shortBranch(r.sourceBranch)}, {r.reason}
-                  {r.requestedBy && ` by ${r.requestedBy}`}
-                </span>
-              </span>
-              <span className="flex flex-col items-end text-right text-sm whitespace-nowrap text-ink-2 tabular-nums">
-                {r.startedAt ? (
-                  <>
-                    <Time iso={r.startedAt} />
-                    <Duration start={r.startedAt} end={r.finishedAt} />
-                  </>
-                ) : (
-                  <span>
-                    queued <Time iso={r.createdAt} />
-                  </span>
-                )}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
+      {(d) => <RunList runs={d} />}
     </Panel>
+  );
+}
+
+// RunList is the ruled list of runs: state, title, pipeline, branch and reason, and the times. With
+// showProject each line also names the project, for a list that spans projects.
+export function RunList({ runs, showProject = false }) {
+  return (
+    <ul className={RULE}>
+      {runs.map((r) => (
+        <li key={r.id} className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3.5 gap-y-0.5 sm:grid-cols-[176px_minmax(0,1fr)_auto] ${ROW}`}>
+          <Status status={r.status} result={r.result} reason={r.waitingReason} />
+          <span className="min-w-0 max-sm:col-span-2 max-sm:row-start-2">
+            <a className="block truncate font-semibold no-underline hover:underline" href={`/runs/${r.id}`}>
+              {runTitle(r)}
+            </a>
+            <span className="block truncate text-[12.5px] text-ink-2">
+              {showProject && `${r.project}, `}
+              {r.pipeline}, {shortBranch(r.sourceBranch)}, {r.reason}
+              {r.requestedBy && ` by ${r.requestedBy}`}
+            </span>
+          </span>
+          <span className="flex flex-col items-end text-right text-sm whitespace-nowrap text-ink-2 tabular-nums">
+            {r.startedAt ? (
+              <>
+                <Time iso={r.startedAt} />
+                <Duration start={r.startedAt} end={r.finishedAt} />
+              </>
+            ) : (
+              <span>
+                queued <Time iso={r.createdAt} />
+              </span>
+            )}
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }

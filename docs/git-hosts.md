@@ -361,6 +361,7 @@ Give each connection the token with the least reach that still does the job.
 | `gitlab` | Project access token, or a dedicated bot user with access to only the needed projects. Role: Developer | `read_repository` | `read_api` | `api`, or the fine-grained "Commit Status" permission |
 | `ms-git-repos` | Personal access token of a dedicated service account | `vso.code` | `vso.code` | `vso.code_status` |
 
+- The pipeline YAML editor commits through the connection's token, so editing YAML in the web UI needs write access to code as well: Contents: write on `github`, `write_repository` on `gitlab`, `vso.code_write` on `ms-git-repos`. Leave it out and the editor's Save is refused by the host; users then commit the file themselves.
 - Do not use classic GitHub tokens. Reading a private repository needs the full `repo` scope, which can also push to every repository the user can reach.
 - Do not use a personal GitLab token with `api` scope for a real user. It can write through the API to every project that user can reach.
 - On GitLab, Developers reportedly get `403` when posting statuses on protected branches. Whether Maintainer is required there: **TBD**.

@@ -53,6 +53,8 @@ The catalogue is fixed by the product (`internal/server/rbac/catalogue.go`), in 
 | `pipelines.view` | Pipelines | View pipelines | Project | yes | All | All | All | Own | All | All |
 | `pipelines.create` | Pipelines | Create pipelines | Project | yes | All | All |  | All |  | All |
 | `pipelines.move` | Pipelines | Move pipelines to a folder | Project | yes | All | All |  | Own |  | All |
+| `pipelines.edit` | Pipelines | Rename pipelines, change their YAML path and default branch, and commit their YAML file to the repository | Project | yes | All | All |  | Own |  | All |
+| `pipelines.delete` | Pipelines | Delete pipelines that have no runs | Project | yes | All | All |  | Own |  | All |
 | `pipelines.folders.create` | Pipelines | Create pipeline folders | Project | yes | All | All |  | All |  | All |
 | `pipelines.folders.delete` | Pipelines | Delete empty pipeline folders | Project | yes | All | All |  | Own |  | All |
 | `runs.view` | Runs | View runs, their timeline, logs and current deployments | Project | yes | All | All | All | Own | All | All |
@@ -233,6 +235,10 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `GET /api/projects/{p}/pipelines/{id}/stages`, `/branches`, `/analytics` | `runs.view`; the pipeline must also be visible under `pipelines.view` |
 | `POST /api/projects/{p}/pipelines` | `pipelines.create` |
 | `PATCH /api/projects/{p}/pipelines/{id}` (folder) | `pipelines.move` |
+| `PATCH /api/projects/{p}/pipelines/{id}/settings` | `pipelines.edit` |
+| `DELETE /api/projects/{p}/pipelines/{id}` | `pipelines.delete` |
+| `GET /api/projects/{p}/pipelines/{id}/yaml` | `pipelines.view` |
+| `PUT /api/projects/{p}/pipelines/{id}/yaml` | `pipelines.edit` |
 | `GET /api/projects/{p}/folders`, `POST /api/projects/{p}/folders`, `DELETE /api/projects/{p}/folders?path=` | `pipelines.view`, `pipelines.folders.create`, `pipelines.folders.delete`; at Own a caller lists and deletes only the records they created; on delete a record of another user answers `404` when `pipelines.view` is Own, and `403 own_scope` when `pipelines.view` is All and `pipelines.folders.delete` is Own; a create without `pipelines.view` answers `404` |
 | `POST /api/projects/{p}/pipelines/{id}/runs`, `GET …/parameters` | `runs.queue`; the parameters read may fetch from the git host |
 | `GET /api/runs…`, `GET /api/projects/{p}/deployments/current`, `GET /api/dispatches/{id}/logs` | `runs.view`, in the run's project |

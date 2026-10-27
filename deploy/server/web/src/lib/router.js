@@ -8,10 +8,12 @@ const ROUTES = {
   home: '/',
   login: '/login',
   account: '/account',
+  overview: '/overview',
   dashboard: '/p/:project',
   pipelines: '/p/:project/pipelines',
   'pipelines-new': '/p/:project/pipelines/new',
   pipeline: '/p/:project/pipelines/:id',
+  'pipeline-edit': '/p/:project/pipelines/:id/edit',
   environments: '/p/:project/environments',
   environment: '/p/:project/environments/:id',
   connections: '/p/:project/connections',
@@ -70,7 +72,7 @@ export function switchPath(path, project) {
   const m = match(path);
   if (m.params.project === undefined) return projectPath(project);
   const rest = path.split('/').slice(3);
-  if (m.params.id !== undefined) rest.pop();
+  if (m.params.id !== undefined) rest.splice(rest.indexOf(String(m.params.id))); // an item page, and what follows it
   return projectPath(project, rest.length ? '/' + rest.join('/') : '');
 }
 

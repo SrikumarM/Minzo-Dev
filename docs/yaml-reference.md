@@ -163,7 +163,7 @@ Rules:
 
 - Without `name`, the format is `$(Date:yyyyMMdd)$(Rev:.r)`. So the counter restarts each day.
 - A name has at most one `$(Rev)` token.
-- Only the tokens above are allowed. A user variable, a run-time value such as `$(Build.BuildId)` ([TD-42](tech-debt.md#register)), an unknown token or an unclosed `$(` is a diagnostic. A manual queue then answers `422`; a triggered run is created failed.
+- Only the tokens above are allowed. `$(Build.BuildId)` is the run's id, written in when the run is stored. A user variable, another run-time value, an unknown token or an unclosed `$(` is a diagnostic. A manual queue then answers `422`; a triggered run is created failed.
 - The characters `"` `/` `:` `<` `>` `\` `|` `?` `*` `@`, and a trailing `.`, become `_` in the build number.
 - The run's display name is the build number, then a space and the first line of the commit message unless `appendCommitMessageToRunName` is `false`. Control characters are removed, and it is cut at 255 characters.
 - A run whose pipeline could not be compiled gets the default format.

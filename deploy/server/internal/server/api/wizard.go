@@ -54,11 +54,11 @@ const (
 	maxCheckBranches = 50
 	// textFile names the text of a text-only check in its diagnostics.
 	textFile = "pipeline.yml"
+	// maxCheckFiles is how many YAML files a branch check lists.
+	maxCheckFiles = 200
+	// maxCheckRepos is how many repository resources one check pins.
+	maxCheckRepos = 5
 )
-
-// candidatePaths are the usual places of a pipeline file, offered when a check finds them.
-var candidatePaths = []string{"pipeline.yml", "pipeline.yaml", ".ci/pipeline.yml", ".ci/pipeline.yaml", "ci/pipeline.yml",
-	"ci/pipeline.yaml", ".pipelines/pipeline.yml", "build/pipeline.yml"}
 
 // hostUnreachable reports that the git host did not answer a list or fetch call.
 func hostUnreachable(format string, args ...any) error {
@@ -200,18 +200,34 @@ func (s *Server) connectionRepositories(c *call) error {
 	return nil
 }
 
-// checkSource reads files of one repository at the fetched commit of a check. The files of any
-// other repository are not read.
+// checkSource reads the files of a check: the pipeline's own repository through self, and a
+// repository resource at the commit the check pinned it to. The files of any repository the check
+// did not pin are not read.
 type checkSource struct {
+	ctx  context.Context
+	self ytree.FileSource
+	res  *checkResolver
+}
+
+func (s checkSource) ReadFile(repo ytree.Repo, sha, p string) ([]byte, error) {
+	if repo.Alias == "self" {
+		return s.self.ReadFile(repo, sha, p)
+	}
+	m := s.res.pinned[repo.Alias]
+	if m == nil {
+		return nil, fmt.Errorf("repository '%s' is not read by a check; it is read when a run starts", repo.Alias)
+	}
+	return m.ReadFile(s.ctx, sha, p)
+}
+
+// mirrorFile reads the pipeline's own repository from the mirror a check fetched.
+type mirrorFile struct {
 	ctx    context.Context
 	mirror *gitprovider.Mirror
 }
 
-func (s checkSource) ReadFile(repo ytree.Repo, sha, p string) ([]byte, error) {
-	if repo.Alias != "self" {
-		return nil, fmt.Errorf("repository '%s' is not read by a check; it is read when a run starts", repo.Alias)
-	}
-	return s.mirror.ReadFile(s.ctx, sha, p)
+func (f mirrorFile) ReadFile(_ ytree.Repo, sha, p string) ([]byte, error) {
+	return f.mirror.ReadFile(f.ctx, sha, p)
 }
 
 // textSource serves one text as the pipeline file.
@@ -225,16 +241,61 @@ func (t textSource) ReadFile(_ ytree.Repo, _, p string) ([]byte, error) {
 }
 
 // checkResolver answers a check's compile as a run in project would: its pools and environments
-// exist, its connections are of the right kind. A repository resource is not pinned.
+// exist, its connections are of the right kind. With an own connection (the one the wizard names) a
+// repository resource of that connection is pinned and read as a run does, from throwaway mirrors;
+// any other repository resource is not pinned by a check.
 type checkResolver struct {
-	ctx     context.Context
-	db      store.DB
-	project string
-	failed  error // the first database error
+	ctx      context.Context
+	db       store.DB
+	project  string
+	failed   error // the first database error
+	own      *store.Connection
+	remoteOf func(path string) (gitprovider.Remote, error)
+	mirrors  *gitprovider.Mirrors
+	pinned   map[string]*gitprovider.Mirror // by alias
 }
 
-func (r *checkResolver) Pin(repo ytree.Repo, _ string) (string, error) {
-	return "", fmt.Errorf("repository '%s' is not pinned by a check; it is pinned when a run starts", repo.Alias)
+func (r *checkResolver) Pin(repo ytree.Repo, ref string) (string, error) {
+	if r.own == nil || (repo.Endpoint != "" && !strings.EqualFold(repo.Endpoint, r.own.Name)) {
+		return "", fmt.Errorf("repository '%s' is not pinned by a check; it is pinned when a run starts", repo.Alias)
+	}
+	if repo.Type != "git" && repo.Type != r.own.Kind {
+		return "", fmt.Errorf("a repository of type %s needs a %s connection, and '%s' is a %s connection", repo.Type, repo.Type, r.own.Name, r.own.Kind)
+	}
+	if len(r.pinned) >= maxCheckRepos {
+		return "", fmt.Errorf("a check pins at most %d repository resources", maxCheckRepos)
+	}
+	remote, err := r.remoteOf(repo.Name)
+	if err != nil {
+		return "", err
+	}
+	m := r.mirrors.Mirror(int64(100+len(r.pinned)), remote) // 1 is the pipeline's own repository
+	var sha string
+	switch {
+	case gitprovider.ValidSHA(ref):
+		sha, err = ref, m.EnsureCommit(r.ctx, ref, nil)
+	case strings.HasPrefix(ref, "refs/tags/"):
+		if err = m.Fetch(r.ctx); err == nil {
+			sha, err = m.RevParse(r.ctx, ref)
+		}
+	default:
+		full := ref
+		if !strings.HasPrefix(ref, "refs/") {
+			full = "refs/heads/" + ref
+		}
+		branch, ok := strings.CutPrefix(full, "refs/heads/")
+		if !ok {
+			return "", fmt.Errorf("a check pins a branch, a tag or a commit, and '%s' is none", ref)
+		}
+		if err = m.FetchBranch(r.ctx, branch); err == nil {
+			sha, err = m.RevParse(r.ctx, full)
+		}
+	}
+	if err != nil {
+		return "", err
+	}
+	r.pinned[repo.Alias] = m
+	return sha, nil
 }
 
 func (r *checkResolver) PoolExists(name string) bool {
@@ -276,9 +337,8 @@ type checkJSON struct {
 	Candidates  []string          `json:"candidates,omitempty"`
 }
 
-// compile compiles file of src at sha, a commit of ref, with the resolver of project.
-func (s *Server) compile(ctx context.Context, project string, src ytree.FileSource, file, sha, ref string) (compiler.Result, error) {
-	res := &checkResolver{ctx: ctx, db: s.pool, project: project}
+// compile compiles file of src at sha, a commit of ref, with the resolver res.
+func (s *Server) compile(ctx context.Context, res *checkResolver, src ytree.FileSource, file, sha, ref string) (compiler.Result, error) {
 	out := s.opts.Runs.Compiler.Compile(compiler.Context{File: file, Commit: sha, Ref: ref, Variables: map[string]string{
 		"Build.SourceBranch": ref, "Build.SourceBranchName": path.Base(ref), "Build.SourceVersion": sha, "Build.Reason": "Manual"}}, src, res)
 	if out.Diagnostics == nil {
@@ -288,9 +348,10 @@ func (s *Server) compile(ctx context.Context, project string, src ytree.FileSour
 }
 
 // pipelineChecks checks what the wizard is about to register, and writes nothing. The body is one
-// of: {yaml} (compile the text); {connection, repo} (the host's branches, by ls-remote); {connection,
+// of: {yaml} (compile the text), or {yaml, connection} (the same, pinning the repository resources
+// that use that connection); {connection, repo} (the host's branches, by ls-remote); {connection,
 // repo, branch, yamlPath} (fetch the branch, read the file, compile it).
-// shortcut: a check fetches the newest commit of the branch into a throwaway mirror each time, and it reads no repository resources or templates from other repositories,
+// shortcut: a check fetches the newest commit of the branch, and of each repository resource of the wizard's connection (5 at most), into throwaway mirrors each time, and it reads no repository resource of another connection,
 // reuse the pipeline's mirror and pin them as a run does when checks get slow or those are common (TD-132).
 func (s *Server) pipelineChecks(c *call) error {
 	var b struct {
@@ -302,15 +363,10 @@ func (s *Server) pipelineChecks(c *call) error {
 	}
 	project := c.r.PathValue("p")
 	if b.YAML != nil {
-		if b.Connection != "" || b.Repo != "" || b.Branch != "" || b.YAMLPath != "" {
-			return badRequest("send yaml alone, or connection and repo, with branch and yamlPath to read a file")
+		if b.Repo != "" || b.Branch != "" || b.YAMLPath != "" {
+			return badRequest("send yaml alone or with its connection, or connection and repo, with branch and yamlPath to read a file")
 		}
-		out, err := s.compile(c.ctx(), project, textSource(*b.YAML), textFile, strings.Repeat("0", 40), "refs/heads/main")
-		if err != nil {
-			return err
-		}
-		writeJSON(c.w, http.StatusOK, checkJSON{OK: out.Plan != nil, Diagnostics: out.Diagnostics})
-		return nil
+		return s.checkText(c, project, *b.YAML, b.Connection)
 	}
 	if b.Connection == "" || b.Repo == "" {
 		return badRequest("send yaml, or connection and repo")
@@ -318,22 +374,9 @@ func (s *Server) pipelineChecks(c *call) error {
 	if (b.Branch == "") != (b.YAMLPath == "") {
 		return badRequest("send branch and yamlPath together")
 	}
-	conn, err := store.ConnectionByName(c.ctx(), s.pool, project, b.Connection)
-	if errors.Is(err, store.ErrNotFound) {
-		return notFound("connection")
-	}
+	conn, err := s.checkConnection(c, project, b.Connection)
 	if err != nil {
 		return err
-	}
-	by, err := store.ConnectionCreator(c.ctx(), s.pool, conn.ID)
-	if err != nil {
-		return err
-	}
-	if err := access(c, rbac.ConnectionsView, project, store.Owns(by, c.p.User.ID), "connection"); err != nil {
-		return err
-	}
-	if !gitprovider.IsGit(conn.Kind) {
-		return unprocessable(nil, "connection %q is a %s connection, not a git one", conn.Name, conn.Kind)
 	}
 	auth, err := gitprovider.OpenAuth(s.opts.Sealer, conn)
 	if err != nil {
@@ -390,6 +433,73 @@ func (s *Server) pipelineChecks(c *call) error {
 		DefaultBranch string   `json:"defaultBranch"`
 		Branches      []string `json:"branches"`
 	}{def, branches})
+	return nil
+}
+
+// checkConnection loads the git connection a check names, which the caller must be able to see.
+func (s *Server) checkConnection(c *call, project, name string) (store.Connection, error) {
+	conn, err := store.ConnectionByName(c.ctx(), s.pool, project, name)
+	if errors.Is(err, store.ErrNotFound) {
+		return conn, notFound("connection")
+	}
+	if err != nil {
+		return conn, err
+	}
+	by, err := store.ConnectionCreator(c.ctx(), s.pool, conn.ID)
+	if err != nil {
+		return conn, err
+	}
+	if err := access(c, rbac.ConnectionsView, project, store.Owns(by, c.p.User.ID), "connection"); err != nil {
+		return conn, err
+	}
+	if !gitprovider.IsGit(conn.Kind) {
+		return conn, unprocessable(nil, "connection %q is a %s connection, not a git one", conn.Name, conn.Kind)
+	}
+	return conn, nil
+}
+
+// newCheckResolver is the resolver of one check in project, with no connection of its own yet.
+func (s *Server) newCheckResolver(ctx context.Context, project string) *checkResolver {
+	return &checkResolver{ctx: ctx, db: s.pool, project: project, pinned: map[string]*gitprovider.Mirror{}}
+}
+
+// useConnection lets the check pin the repository resources of conn, through mirrors under dir.
+func (s *Server) useConnection(r *checkResolver, conn store.Connection, dir string) {
+	r.own, r.mirrors = &conn, s.opts.Mirrors.Scratch(dir)
+	r.remoteOf = func(path string) (gitprovider.Remote, error) { return gitprovider.RemoteOf(s.opts.Sealer, conn, path) }
+}
+
+// checkText compiles the text of a pipeline file. With a connection, the repository resources that
+// use it are pinned and read from the host, so a pipeline with templates compiles as it will run.
+func (s *Server) checkText(c *call, project, text, connection string) error {
+	ctx := c.ctx()
+	res := s.newCheckResolver(ctx, project)
+	if connection != "" {
+		conn, err := s.checkConnection(c, project, connection)
+		if err != nil {
+			return err
+		}
+		release, err := s.admitCheck(c)
+		if err != nil {
+			return err
+		}
+		defer release()
+		dir, err := os.MkdirTemp("", "ci-check-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(dir)
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 2*time.Minute)
+		defer cancel()
+		res.ctx = ctx
+		s.useConnection(res, conn, dir)
+	}
+	out, err := s.compile(ctx, res, checkSource{ctx, textSource(text), res}, textFile, strings.Repeat("0", 40), "refs/heads/main")
+	if err != nil {
+		return err
+	}
+	writeJSON(c.w, http.StatusOK, checkJSON{OK: out.Plan != nil, Diagnostics: out.Diagnostics})
 	return nil
 }
 
@@ -453,7 +563,9 @@ func (s *Server) checkBranchFile(ctx context.Context, c *call, conn store.Connec
 	if err != nil {
 		return hostUnreachable("cannot read branch %s of %s: %v", branch, remote.Path, err)
 	}
-	out, err := s.compile(ctx, conn.Project, checkSource{ctx, m}, file, sha, ref)
+	rs := s.newCheckResolver(ctx, conn.Project)
+	s.useConnection(rs, conn, dir)
+	out, err := s.compile(ctx, rs, checkSource{ctx, mirrorFile{ctx, m}, rs}, file, sha, ref)
 	if err != nil {
 		return err
 	}
@@ -471,10 +583,8 @@ func (s *Server) checkBranchFile(ctx context.Context, c *call, conn store.Connec
 		text := string(data)
 		res.Content = &text
 	}
-	for _, p := range candidatePaths {
-		if _, err := m.ReadFile(ctx, sha, p); err == nil {
-			res.Candidates = append(res.Candidates, p)
-		}
+	if files, err := m.YAMLFiles(ctx, sha, maxCheckFiles); err == nil {
+		res.Candidates = files
 	}
 	writeJSON(c.w, http.StatusOK, res)
 	return nil

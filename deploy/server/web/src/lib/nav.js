@@ -13,7 +13,7 @@ const GROUPS = [
     id: 'delivery',
     label: 'Delivery',
     items: [
-      { screen: 'Pipelines', icon: 'pipelines', rest: '/pipelines', routes: ['pipelines', 'pipelines-new', 'pipeline'] },
+      { screen: 'Pipelines', icon: 'pipelines', rest: '/pipelines', routes: ['pipelines', 'pipelines-new', 'pipeline', 'pipeline-edit'] },
       { screen: 'Environments', icon: 'environments', rest: '/environments', routes: ['environments', 'environment'] },
     ],
   },

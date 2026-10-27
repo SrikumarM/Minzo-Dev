@@ -6,14 +6,14 @@
 // with the wait and a Retry.
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../lib/api.js';
-import { failure, listMode, SEARCH_DEBOUNCE_MS } from '../../lib/wizard.js';
+import { failure, groupRepos, listMode, SEARCH_DEBOUNCE_MS } from '../../lib/wizard.js';
 import { useAction } from '../../hooks.js';
 import { Diagnostics } from '../../ui/Diagnostics.jsx';
 import { Empty } from '../../ui/Empty.jsx';
 import { Field } from '../../ui/Field.jsx';
 import { Glyph } from '../../ui/Glyph.jsx';
 import { Select } from '../../ui/Select.jsx';
-import { BranchGlyph, LIST, ROW_BUTTON, ROW_RULE, RepoGlyph } from './parts.jsx';
+import { BranchGlyph, FolderGlyph, LIST, ROW_BUTTON, ROW_RULE, RepoGlyph } from './parts.jsx';
 
 const PAGE = 25;
 
@@ -87,7 +87,11 @@ export default function Repos({ project, conn, conns, state, onConnection, onPic
   );
 }
 
+// Repositories shows the list as a tree: one folder per namespace (the project on Azure DevOps, the
+// owner or group elsewhere), closed until opened, open at once when a filter is typed or there is
+// only one folder. Expand all and Collapse all set every folder.
 function Repositories({ list, q, onPick, onMore }) {
+  const [open, setOpen] = useState({}); // folder -> true or false; a folder not in it takes the default
   if (list.error && list.items.length === 0) return null; // the alert above says why
   if (list.loading && list.items.length === 0) return <p className={`${LIST} py-4 text-ink-2`}>Loading repositories</p>;
   if (list.items.length === 0 && !list.next) {
@@ -97,28 +101,49 @@ function Repositories({ list, q, onPick, onMore }) {
       </div>
     );
   }
+  const tree = groupRepos(list.items);
+  const folders = tree.filter((t) => t.group !== '');
+  const isOpen = (g) => open[g] ?? (Boolean(q) || folders.length === 1);
+  const setAll = (v) => setOpen(Object.fromEntries(folders.map((t) => [t.group, v])));
   return (
     <>
+      {folders.length > 1 && (
+        <div className="mb-2 flex items-center gap-2 text-sm">
+          <span className="text-ink-2" role="status">
+            {folders.length} folders, {list.items.length} repositories{list.next ? ' so far' : ''}
+          </span>
+          <button type="button" className="text" onClick={() => setAll(true)}>
+            Expand all
+          </button>
+          <button type="button" className="text" onClick={() => setAll(false)}>
+            Collapse all
+          </button>
+        </div>
+      )}
       <ul className={LIST} aria-label="Repositories">
-        {list.items.map((r) => (
-          <li key={r.path} className={ROW_RULE}>
-            <button type="button" className={ROW_BUTTON} onClick={() => onPick(r.path, r.defaultBranch)}>
-              <RepoGlyph />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-lg">{r.path}</span>
-                <span className="flex items-center gap-3 text-ink-2">
-                  {r.defaultBranch && (
-                    <span className="inline-flex shrink-0 items-center gap-1">
-                      <BranchGlyph size={14} />
-                      {r.defaultBranch}
-                    </span>
-                  )}
-                  {r.description && <span className="truncate">{r.description}</span>}
+        {tree.map((t) =>
+          t.group === '' ? (
+            t.items.map((r) => <RepoRow key={r.path} r={r} label={r.path} onPick={onPick} />)
+          ) : (
+            <li key={t.group} className={ROW_RULE}>
+              <button type="button" className={ROW_BUTTON} aria-expanded={isOpen(t.group)} onClick={() => setOpen({ ...open, [t.group]: !isOpen(t.group) })}>
+                <FolderGlyph open={isOpen(t.group)} />
+                <span className="min-w-0 flex-1 truncate text-lg">{t.group}</span>
+                <span className="text-ink-2">{t.items.length}</span>
+                <span className={`shrink-0 transition-transform ${isOpen(t.group) ? '' : '-rotate-90'}`}>
+                  <Glyph name="chevron" size={18} />
                 </span>
-              </span>
-            </button>
-          </li>
-        ))}
+              </button>
+              {isOpen(t.group) && (
+                <ul className="ml-[22px] border-l border-rule" aria-label={`Repositories of ${t.group}`}>
+                  {t.items.map((r) => (
+                    <RepoRow key={r.path} r={r} label={r.name} onPick={onPick} />
+                  ))}
+                </ul>
+              )}
+            </li>
+          ),
+        )}
       </ul>
       {list.next && (
         <div className="mt-4">
@@ -128,6 +153,30 @@ function Repositories({ list, q, onPick, onMore }) {
         </div>
       )}
     </>
+  );
+}
+
+// RepoRow is one repository: its name, default branch and description. Its button names the full
+// path, so a leaf under a folder still says which repository it picks.
+function RepoRow({ r, label, onPick }) {
+  return (
+    <li className={ROW_RULE}>
+      <button type="button" className={ROW_BUTTON} aria-label={r.path} onClick={() => onPick(r.path, r.defaultBranch)}>
+        <RepoGlyph />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-lg">{label}</span>
+          <span className="flex items-center gap-3 text-ink-2">
+            {r.defaultBranch && (
+              <span className="inline-flex shrink-0 items-center gap-1">
+                <BranchGlyph size={14} />
+                {r.defaultBranch}
+              </span>
+            )}
+            {r.description && <span className="truncate">{r.description}</span>}
+          </span>
+        </span>
+      </button>
+    </li>
   );
 }
 

@@ -19,8 +19,10 @@ import Login, { ChoosePassword } from './screens/Login.jsx';
 import Account from './screens/Account.jsx';
 import NotFound from './screens/NotFound.jsx';
 import Dashboard from './screens/Dashboard.jsx';
+import Overview from './screens/Overview.jsx';
 import Pipelines from './screens/Pipelines.jsx';
 import Pipeline from './screens/Pipeline.jsx';
+import PipelineEdit from './screens/PipelineEdit.jsx';
 import NewPipeline from './screens/NewPipeline.jsx';
 import Run from './screens/Run.jsx';
 import Environments from './screens/Environments.jsx';
@@ -55,10 +57,12 @@ export const BRAND = 'flex items-center gap-2.5 px-1.5 text-base font-extrabold 
 // useSession() returns the same session object.
 const SCREENS = {
   account: Account,
+  overview: Overview,
   dashboard: Dashboard,
   pipelines: Pipelines,
   'pipelines-new': NewPipelineGate,
   pipeline: Pipeline,
+  'pipeline-edit': PipelineEdit,
   run: Run,
   environments: Environments,
   environment: Environment,
@@ -462,7 +466,7 @@ function Shell({ route, session, onSignedOut, children }) {
         </div>
       </nav>
       <main ref={mainRef} tabIndex={-1} inert={navOpen || undefined} className="mx-auto w-full max-w-[1380px] min-w-0 px-4 pt-7 pb-16 sm:px-[clamp(16px,3.2vw,44px)]">
-        {route.params.project && <ProjectSwitch project={route.params.project} />}
+        {(route.params.project || route.name === 'overview') && <ProjectSwitch project={route.params.project ?? null} />}
         {children}
       </main>
     </div>

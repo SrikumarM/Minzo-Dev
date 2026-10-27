@@ -8,6 +8,7 @@ import (
 	"errors"
 	"maps"
 	"net/http"
+	"path"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -376,6 +377,10 @@ func (s *Server) historyRoutes() []route {
 	}
 	return []route{
 		r("PATCH", "/api/projects/{p}/pipelines/{id}", rbac.PipelinesMove, s.movePipeline),
+		r("PATCH", "/api/projects/{p}/pipelines/{id}/settings", rbac.PipelinesEdit, s.editPipeline),
+		r("DELETE", "/api/projects/{p}/pipelines/{id}", rbac.PipelinesDelete, s.deletePipeline),
+		r("GET", "/api/projects/{p}/pipelines/{id}/yaml", rbac.PipelinesView, s.pipelineYAML),
+		r("PUT", "/api/projects/{p}/pipelines/{id}/yaml", rbac.PipelinesEdit, s.commitPipelineYAML),
 		r("GET", "/api/projects/{p}/pipelines/{id}/stages", rbac.RunsView, s.pipelineStages),
 		r("GET", "/api/projects/{p}/pipelines/{id}/branches", rbac.RunsView, s.pipelineBranches),
 		r("GET", "/api/projects/{p}/pipelines/{id}/analytics", rbac.RunsView, s.pipelineAnalytics),
@@ -411,6 +416,109 @@ func (s *Server) movePipeline(c *call) error {
 	}
 	p.Folder = b.Folder
 	writeJSON(c.w, http.StatusOK, toPipeline(p))
+	return nil
+}
+
+// editPipeline changes a pipeline's name, YAML path and default branch; an omitted field keeps its
+// value. The statusName, and so the check name on the git host, stays. A new path or branch queues
+// a rules refresh, as registering does, so triggers, schedules and the poll set follow the file
+// there; a branch the host lacks shows as the pipeline's rulesError.
+func (s *Server) editPipeline(c *call) error {
+	var b struct{ Name, YAMLPath, DefaultBranch *string }
+	if err := decode(c, &b); err != nil {
+		return err
+	}
+	p, err := s.projectPipeline(c, rbac.PipelinesEdit)
+	if err != nil {
+		return err
+	}
+	name, yamlPath, branch := p.Name, p.YAMLPath, p.DefaultBranch
+	if b.Name != nil {
+		name = *b.Name
+	}
+	if b.YAMLPath != nil {
+		yamlPath = *b.YAMLPath
+	}
+	if b.DefaultBranch != nil {
+		branch = strings.TrimPrefix(*b.DefaultBranch, "refs/heads/")
+	}
+	if n := utf8.RuneCountInString(name); n < 1 || n > 100 {
+		return badRequest("name must be 1 to 100 characters")
+	}
+	if yamlPath == "" || yamlPath != path.Clean(yamlPath) || path.IsAbs(yamlPath) || strings.HasPrefix(yamlPath, "../") ||
+		len(yamlPath) > 255 || strings.ContainsAny(yamlPath, "\n\r\x00") {
+		return badRequest("yamlPath must be a clean path inside the repository")
+	}
+	if gitprovider.CheckRef("refs/heads/"+branch) != nil {
+		return badRequest("defaultBranch must be a branch name")
+	}
+	err = s.tx(c, func(tx pgx.Tx) error {
+		if _, err := store.LockPipeline(c.ctx(), tx, p.ID); err != nil {
+			return err
+		}
+		err := store.UpdatePipelineSettings(c.ctx(), tx, p.ID, name, yamlPath, branch)
+		if errors.Is(err, store.ErrConflict) {
+			return conflictErr("pipeline %q exists in project %q", name, p.Project)
+		}
+		if err != nil {
+			return err
+		}
+		if err := c.audit(tx, "pipeline.update", "pipeline", itoa(p.ID), map[string]any{"project": p.Project, "name": name,
+			"old": map[string]string{"name": p.Name, "yamlPath": p.YAMLPath, "defaultBranch": p.DefaultBranch},
+			"new": map[string]string{"name": name, "yamlPath": yamlPath, "defaultBranch": branch}}); err != nil {
+			return err
+		}
+		if yamlPath == p.YAMLPath && branch == p.DefaultBranch {
+			return nil
+		}
+		if _, err := store.QueueEvent(c.ctx(), tx, store.NewEvent{Kind: "refresh", RepositoryID: p.RepositoryID, PipelineID: p.ID}); err != nil {
+			return err
+		}
+		return store.SyncPollSet(c.ctx(), tx)
+	})
+	if err != nil {
+		return err
+	}
+	s.opts.Wake()
+	if p, err = store.PipelineByID(c.ctx(), s.pool, p.ID); err != nil {
+		return err
+	}
+	writeJSON(c.w, http.StatusOK, toPipeline(p))
+	return nil
+}
+
+// deletePipeline deletes a pipeline that has no runs (409 otherwise): a run's history, logs and
+// artifacts stay until retention removes them, so a pipeline with runs stays too.
+// shortcut: a pipeline with runs cannot be deleted, add a delete that removes its runs, logs and artifacts when teams need to clear old pipelines (TD-142).
+func (s *Server) deletePipeline(c *call) error {
+	p, err := s.projectPipeline(c, rbac.PipelinesDelete)
+	if err != nil {
+		return err
+	}
+	err = s.tx(c, func(tx pgx.Tx) error {
+		if _, err := store.LockPipeline(c.ctx(), tx, p.ID); err != nil {
+			return err
+		}
+		err := store.DeletePipeline(c.ctx(), tx, p.ID)
+		if errors.Is(err, store.ErrConflict) {
+			return conflictErr("pipeline %q has runs, so it cannot be deleted", p.Name)
+		}
+		if err != nil {
+			return err
+		}
+		if err := c.audit(tx, "pipeline.delete", "pipeline", itoa(p.ID), map[string]any{"project": p.Project, "name": p.Name,
+			"repo": p.Repo, "yamlPath": p.YAMLPath}); err != nil {
+			return err
+		}
+		return store.SyncPollSet(c.ctx(), tx)
+	})
+	if errors.Is(err, store.ErrNotFound) {
+		return notFound("pipeline")
+	}
+	if err != nil {
+		return err
+	}
+	c.w.WriteHeader(http.StatusNoContent)
 	return nil
 }
 

@@ -296,3 +296,33 @@ func SetScheduleState(ctx context.Context, db DB, id int64, key, branch, sha str
 		ON CONFLICT (pipeline_id, schedule_key, branch) DO UPDATE SET last_sha = $4, last_run_id = $5`, id, key, branch, sha, run)
 	return err
 }
+
+// UpdatePipelineSettings renames pipeline id and sets its YAML path and default branch. ErrConflict:
+// another pipeline of the project has the name, in any case.
+func UpdatePipelineSettings(ctx context.Context, tx pgx.Tx, id int64, name, yamlPath, defaultBranch string) error {
+	_, err := tx.Exec(ctx, `UPDATE pipelines SET name = $2, yaml_path = $3, default_branch = $4 WHERE id = $1`,
+		id, name, yamlPath, defaultBranch)
+	return conflict(err)
+}
+
+// DeletePipeline deletes pipeline id, which must have no runs, with the rows that only describe
+// it: its rules, schedules, counters, cache entries and trigger events. ErrConflict: the pipeline
+// has runs, whose history this does not remove. The caller holds the pipeline's row lock, so no
+// run starts meanwhile.
+func DeletePipeline(ctx context.Context, tx pgx.Tx, id int64) error {
+	var runs bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM runs WHERE pipeline_id = $1)`, id).Scan(&runs); err != nil {
+		return err
+	}
+	if runs {
+		return ErrConflict
+	}
+	for _, table := range []string{"trigger_events", "pipeline_rules", "run_name_counters", "schedule_state", "pipeline_counters",
+		"cache_entries"} {
+		if _, err := tx.Exec(ctx, "DELETE FROM "+table+" WHERE pipeline_id = $1", id); err != nil {
+			return err
+		}
+	}
+	_, err := tx.Exec(ctx, `DELETE FROM pipelines WHERE id = $1`, id)
+	return err
+}

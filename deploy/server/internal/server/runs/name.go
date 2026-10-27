@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/batikair/pipelines/internal/server/store"
 )
 
 // DefaultNameFormat is the build number format of a pipeline without `name`.
@@ -28,8 +30,10 @@ var (
 )
 
 // ExpandName expands a `name` format: $(Date:…) with yyyy, MM, dd, HH, mm and ss at now in
-// UTC, and $(Build.*) from vars, matched ignoring case. Any other token, or a second $(Rev),
-// is an error. An empty format is DefaultNameFormat.
+// UTC, and $(Build.*) from vars, matched ignoring case. $(Build.BuildId), the run's id, is not
+// known before the run is stored: without it in vars it becomes store.BuildIDMark, which the
+// insert replaces. Any other token, or a second $(Rev), is an error. An empty format is
+// DefaultNameFormat.
 func ExpandName(format string, now time.Time, vars map[string]string) (Name, error) {
 	if format == "" {
 		format = DefaultNameFormat
@@ -71,6 +75,12 @@ func ExpandName(format string, now time.Time, vars map[string]string) (Name, err
 			}
 			n = Name{before: b.String(), revPrefix: pre, revSuffix: suffix, width: 1 + len(post) - len(suffix)}
 			b.Reset()
+		case strings.EqualFold(body, "Build.BuildId"):
+			v, ok := lookup(vars, body)
+			if !ok {
+				v = store.BuildIDMark
+			}
+			b.WriteString(v)
 		default:
 			v, ok := lookup(vars, body)
 			if !ok || len(body) <= 6 || !strings.EqualFold(body[:6], "Build.") {

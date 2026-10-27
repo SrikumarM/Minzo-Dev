@@ -175,6 +175,24 @@ func (m *Mirror) RevParse(ctx context.Context, rev string) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
+// YAMLFiles lists the .yml and .yaml files of commit sha by path, at most limit of them.
+func (m *Mirror) YAMLFiles(ctx context.Context, sha string, limit int) ([]string, error) {
+	if !ValidSHA(sha) {
+		return nil, fmt.Errorf("invalid commit SHA %q", sha)
+	}
+	out, err := m.git(ctx, nil, "ls-tree", "-r", "-z", "--name-only", sha)
+	if err != nil {
+		return nil, err
+	}
+	files := []string{}
+	for _, name := range strings.Split(string(out), "\x00") {
+		if lower := strings.ToLower(name); (strings.HasSuffix(lower, ".yml") || strings.HasSuffix(lower, ".yaml")) && len(files) < limit {
+			files = append(files, name)
+		}
+	}
+	return files, nil
+}
+
 // ReadFile returns file path at commit sha. A path that does not exist there is an error that
 // errors.Is fs.ErrNotExist; a commit the mirror lacks is a different error. A file over the YAML
 // parser's limit (ytree.MaxBytes) is refused before it is read.
@@ -241,6 +259,90 @@ func (m *Mirror) MergeBase(ctx context.Context, a, b string) (string, error) {
 		return "", nil
 	}
 	return strings.TrimSpace(string(out)), err
+}
+
+var (
+	// ErrMoved is a branch that moved on the host past the commit an edit started from.
+	ErrMoved = errors.New("the branch moved on the host")
+	// ErrUnchanged is an edit that leaves the file as it is.
+	ErrUnchanged = errors.New("the file is unchanged")
+)
+
+// Author is who a commit the server makes is by; it is also the committer.
+type Author struct{ Name, Email string }
+
+// CommitFile writes content to path on branch as one commit on top of base, and pushes it with the
+// remote's credentials. The push is a fast-forward, so a branch that moved past base is ErrMoved
+// and the host keeps its commits. A host that refuses the push, for a protected branch or a token
+// without write access, is an error with the host's reason. It returns the new commit.
+func (m *Mirror) CommitFile(ctx context.Context, branch, base, path string, content []byte, message string, author Author) (string, error) {
+	ref := "refs/heads/" + branch
+	if err := CheckRef(ref); err != nil {
+		return "", err
+	}
+	if !ValidSHA(base) {
+		return "", fmt.Errorf("invalid commit SHA %q", base)
+	}
+	if path == "" || strings.ContainsAny(path, "\n\r\x00") {
+		return "", fmt.Errorf("invalid file path %q", path)
+	}
+	m.lock.Lock()
+	defer m.lock.Unlock()
+	if err := m.create(ctx); err != nil {
+		return "", err
+	}
+	if err := m.fetch(ctx, false, "+"+ref+":"+ref); err != nil {
+		return "", err
+	}
+	if head, err := m.RevParse(ctx, ref); err != nil {
+		return "", err
+	} else if head != base {
+		return "", ErrMoved
+	}
+	baseTree, err := m.git(ctx, nil, "rev-parse", "--verify", "--end-of-options", base+"^{tree}")
+	if err != nil {
+		return "", err
+	}
+	blob, err := m.git(ctx, bytes.NewReader(content), "hash-object", "-w", "--stdin")
+	if err != nil {
+		return "", err
+	}
+	// A private index builds the new tree in the bare mirror; nothing else reads it.
+	index := filepath.Join(m.Path, "ci-edit-"+strconv.FormatInt(time.Now().UnixNano(), 36)+".index")
+	defer os.Remove(index)
+	ix := func(args ...string) ([]byte, error) {
+		return m.ms.runEnv(ctx, m.Path, "", []string{"GIT_INDEX_FILE=" + index}, nil, args...)
+	}
+	if _, err := ix("read-tree", "--end-of-options", base); err != nil {
+		return "", err
+	}
+	if _, err := ix("update-index", "--add", "--cacheinfo", "100644,"+strings.TrimSpace(string(blob))+","+path); err != nil {
+		return "", err
+	}
+	tree, err := ix("write-tree")
+	if err != nil {
+		return "", err
+	}
+	if bytes.Equal(bytes.TrimSpace(tree), bytes.TrimSpace(baseTree)) {
+		return "", ErrUnchanged
+	}
+	who := []string{"GIT_AUTHOR_NAME=" + author.Name, "GIT_AUTHOR_EMAIL=" + author.Email,
+		"GIT_COMMITTER_NAME=" + author.Name, "GIT_COMMITTER_EMAIL=" + author.Email}
+	out, err := m.ms.runEnv(ctx, m.Path, "", who, strings.NewReader(message), "commit-tree", strings.TrimSpace(string(tree)), "-p", base, "-F", "-")
+	if err != nil {
+		return "", err
+	}
+	commit := strings.TrimSpace(string(out))
+	if _, err := m.ms.run(ctx, m.Path, m.remote.header, nil, "push", "--quiet", "--end-of-options", m.remote.URL, commit+":"+ref); err != nil {
+		if s := err.Error(); strings.Contains(s, "non-fast-forward") || strings.Contains(s, "fetch first") {
+			return "", ErrMoved
+		}
+		return "", err
+	}
+	if _, err := m.git(ctx, nil, "update-ref", "--end-of-options", ref, commit, base); err != nil {
+		return "", err
+	}
+	return commit, nil
 }
 
 // Commit is what a run shows of the commit it builds.
@@ -333,6 +435,11 @@ func (m *Mirror) git(ctx context.Context, stdin io.Reader, args ...string) ([]by
 // GIT_CONFIG_COUNT, never in an argument or a URL, and no host configuration, credential helper
 // or prompt takes part. The error carries git's stderr without URL user info.
 func (ms *Mirrors) run(ctx context.Context, gitDir, header string, stdin io.Reader, args ...string) ([]byte, error) {
+	return ms.runEnv(ctx, gitDir, header, nil, stdin, args...)
+}
+
+// runEnv is run with extra environment variables, such as a commit's author.
+func (ms *Mirrors) runEnv(ctx context.Context, gitDir, header string, extra []string, stdin io.Reader, args ...string) ([]byte, error) {
 	timeout := ms.Timeout
 	if timeout == 0 {
 		timeout = 10 * time.Minute
@@ -350,6 +457,7 @@ func (ms *Mirrors) run(ctx context.Context, gitDir, header string, stdin io.Read
 		cmd.Dir = gitDir
 		cmd.Env = append(cmd.Env, "GIT_DIR="+gitDir)
 	}
+	cmd.Env = append(cmd.Env, extra...)
 	// A killed git can leave git-remote-https holding the output pipes.
 	cmd.WaitDelay = 5 * time.Second
 	cmd.Stdin = stdin
