@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package store
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// Environment is a deployment target group inside a project.
+type Environment struct {
+	ID        int64
+	Project   string
+	Name      string
+	Resources int
+	CreatedBy *int64 // its owner by plan R18; nil: none
+	CreatedAt time.Time
+}
+
+const environmentCols = `e.id, p.name, e.name, (SELECT count(*) FROM environment_resources r WHERE r.environment_id = e.id),
+	e.created_by_user_id, e.created_at FROM environments e JOIN projects p ON p.id = e.project_id`
+
+func scanEnvironment(row pgx.Row) (Environment, error) {
+	var e Environment
+	err := row.Scan(&e.ID, &e.Project, &e.Name, &e.Resources, &e.CreatedBy, &e.CreatedAt)
+	return e, err
+}
+
+// CreateEnvironment is CreateEnvironmentBy with no creator.
+func CreateEnvironment(ctx context.Context, db DB, project, name string) (Environment, error) {
+	return CreateEnvironmentBy(ctx, db, project, name, nil)
+}
+
+// CreateEnvironmentBy inserts environment name in project, created by user by (nil: no one). A
+// missing project returns ErrNotFound and an existing name in it ErrConflict.
+func CreateEnvironmentBy(ctx context.Context, db DB, project, name string, by *int64) (Environment, error) {
+	e := Environment{Project: project, Name: name, CreatedBy: by}
+	err := db.QueryRow(ctx, `INSERT INTO environments (project_id, name, created_by_user_id) SELECT id, $2, $3 FROM projects
+		WHERE name = $1 RETURNING id, created_at`, project, name, by).Scan(&e.ID, &e.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return e, ErrNotFound
+	}
+	return e, conflict(err)
+}
+
+// ListEnvironments returns up to limit environments that v shows, of project ("": any), with an
+// id above after, in id order.
+func ListEnvironments(ctx context.Context, db DB, v Visibility, project string, after int64, limit int) ([]Environment, error) {
+	where, args := v.Where("p.name", "e", OwnedEnvironmentSQL, 4)
+	rows, err := db.Query(ctx, "SELECT "+environmentCols+` WHERE e.id > $1 AND ($2 = '' OR p.name = $2) AND `+where+`
+		ORDER BY e.id LIMIT $3`, append([]any{after, project, limit}, args...)...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Environment, error) { return scanEnvironment(row) })
+}
+
+// Deployment is one deployment job: the instances of a deployment job of one run's stage that
+// targeted an environment.
+type Deployment struct {
+	Environment int64
+	ID          int64 // the lowest id of its instances' run_jobs rows; deployments page by it
+	RunID       int64
+	BuildNumber string
+	Message     string // the run's source_message
+	Pipeline    string
+	Stage       string
+	Job         string
+	Status      string  // completed once every instance is, else running
+	Result      *string // the worst result of its instances once completed
+	RequestedBy string  // the run requester's username; "": none
+	StartedAt   *time.Time
+	FinishedAt  *time.Time // set once completed
+	Attempt     int        // the attempt of its stage; a rerun is a new deployment, the earlier one stays in the history
+}
+
+// Deployments returns, for each environment of envs in id order, up to limit of its started
+// deployments, newest (highest ID) first, with an ID below before (0: from the newest), of the
+// runs that runs, the caller's runs.view visibility, shows (plan R87, R89).
+// shortcut: lastDeployment and the deployments tab group run_jobs at read time, write a deployment row on job completion when the environments list p95 passes 100 ms (TD-95)
+func Deployments(ctx context.Context, db DB, envs []int64, runs Visibility, before int64, limit int) ([]Deployment, error) {
+	where, args := runs.Where("p.name", "r", OwnedRunSQL, 4)
+	rows, err := db.Query(ctx, `SELECT e.id, d.* FROM environments e JOIN projects p ON p.id = e.project_id CROSS JOIN LATERAL (
+			SELECT min(j.id) AS id, r.id AS run_id, r.build_number, r.source_message, pl.name AS pipeline, s.name AS stage,
+				j.name AS job, CASE WHEN bool_and(j.status = 'completed') THEN 'completed' ELSE 'running' END AS status,
+				CASE WHEN bool_and(j.status = 'completed') THEN (array_agg(j.result ORDER BY array_position(
+					ARRAY['Canceled', 'Failed', 'SucceededWithIssues', 'Succeeded'], j.result) NULLS LAST))[1] END AS result,
+				coalesce(u.username, '') AS requested_by, min(j.started_at) AS started_at,
+				CASE WHEN bool_and(j.status = 'completed') THEN max(j.finished_at) END AS finished_at, s.attempt
+			FROM run_jobs j JOIN runs r ON r.id = j.run_id JOIN pipelines pl ON pl.id = r.pipeline_id AND pl.project_id = e.project_id
+				JOIN run_stages s ON s.id = j.stage_id LEFT JOIN users u ON u.id = r.requested_by_user_id
+			WHERE j.environment = e.name AND j.kind = 'deployment' AND j.carried_from_job_id IS NULL AND `+where+`
+			GROUP BY r.id, pl.id, s.id, u.id, j.name
+			HAVING bool_or(j.started_at IS NOT NULL) AND ($2::bigint = 0 OR min(j.id) < $2)
+			ORDER BY 1 DESC LIMIT $3) d
+		WHERE e.id = ANY($1) ORDER BY e.id, d.id DESC`, append([]any{envs, before, limit}, args...)...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Deployment])
+}
+
+// EnvironmentByID returns environment id.
+func EnvironmentByID(ctx context.Context, db DB, id int64) (Environment, error) {
+	e, err := scanEnvironment(db.QueryRow(ctx, "SELECT "+environmentCols+" WHERE e.id = $1", id))
+	return e, one(err)
+}
+
+// EnvironmentExists reports whether environment name exists in project, ignoring the case of name.
+func EnvironmentExists(ctx context.Context, db DB, project, name string) (bool, error) {
+	var ok bool
+	err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM environments e JOIN projects p ON p.id = e.project_id
+		WHERE p.name = $1 AND lower(e.name) = lower($2))`, project, name).Scan(&ok)
+	return ok, err
+}
+
+// Resource is an agent's membership in an environment.
+type Resource struct {
+	ID          int64
+	AgentID     int64
+	Name        string
+	AgentState  string
+	Enabled     bool
+	Tags        []string
+	Environment int64
+}
+
+const resourceCols = `r.id, r.agent_id, r.name, ` + agentState + `, a.enabled, r.tags, r.environment_id
+	FROM environment_resources r JOIN agents a ON a.id = r.agent_id`
+
+func scanResource(row pgx.Row) (Resource, error) {
+	var r Resource
+	err := row.Scan(&r.ID, &r.AgentID, &r.Name, &r.AgentState, &r.Enabled, &r.Tags, &r.Environment)
+	return r, err
+}
+
+// ListResources returns up to limit resources of environment env with an id above after.
+func ListResources(ctx context.Context, db DB, env, after int64, limit int) ([]Resource, error) {
+	rows, err := db.Query(ctx, "SELECT "+resourceCols+" WHERE r.environment_id = $1 AND r.id > $2 ORDER BY r.id LIMIT $3", env, after, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var rs []Resource
+	for rows.Next() {
+		r, err := scanResource(rows)
+		if err != nil {
+			return nil, err
+		}
+		rs = append(rs, r)
+	}
+	return rs, rows.Err()
+}
+
+// SetResourceTags replaces the tags of resource id in environment env.
+func SetResourceTags(ctx context.Context, db DB, env, id int64, tags []string) (Resource, error) {
+	if err := affected(db.Exec(ctx, "UPDATE environment_resources SET tags = $3 WHERE environment_id = $1 AND id = $2",
+		env, id, nonNil(tags))); err != nil {
+		return Resource{}, err
+	}
+	r, err := scanResource(db.QueryRow(ctx, "SELECT "+resourceCols+" WHERE r.id = $1", id))
+	return r, one(err)
+}
+
+// DeleteResource removes resource id from environment env and returns it without its agent
+// state; the agent stays in its pool.
+func DeleteResource(ctx context.Context, db DB, env, id int64) (Resource, error) {
+	var r Resource
+	err := db.QueryRow(ctx, `DELETE FROM environment_resources WHERE environment_id = $1 AND id = $2
+		RETURNING id, agent_id, name, tags, environment_id`, env, id).Scan(&r.ID, &r.AgentID, &r.Name, &r.Tags, &r.Environment)
+	return r, one(err)
+}
+
+// Target is a resource of an environment with its agent's pool and flags, as a VM deployment
+// snapshots its targets.
+type Target struct {
+	ResourceID int64
+	Name       string
+	Tags       []string
+	AgentID    int64
+	PoolID     int64
+	Enabled    bool
+	Online     bool
+}
+
+// EnvironmentTargets returns the resources of environment env in project, with their agent's pool,
+// enabled and online flags, in id order. An environment that does not exist has none.
+func EnvironmentTargets(ctx context.Context, db DB, project, env string) ([]Target, error) {
+	rows, err := db.Query(ctx, `SELECT r.id, r.name, r.tags, a.id, a.pool_id, a.enabled, a.online
+		FROM environment_resources r JOIN agents a ON a.id = r.agent_id JOIN environments e ON e.id = r.environment_id
+		JOIN projects p ON p.id = e.project_id WHERE p.name = $1 AND e.name = $2 ORDER BY r.id`, project, env)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Target])
+}
+
+// PoolHasForkAgent reports whether pool has an agent that the claim's fork rule allows for a fork
+// run's dispatch whose stage deploys to envs: one that is a resource of no other environment (R36).
+// An empty pool reports true, so the dispatch waits for an agent as any other does.
+func PoolHasForkAgent(ctx context.Context, db DB, pool int64, envs []int64) (bool, error) {
+	var ok bool
+	err := db.QueryRow(ctx, `SELECT NOT EXISTS (SELECT 1 FROM agents WHERE pool_id = $1)
+		OR EXISTS (SELECT 1 FROM agents a WHERE a.pool_id = $1 AND `+forkAllows("a.id", "coalesce($2::bigint[], '{}')")+`)`,
+		pool, envs).Scan(&ok)
+	return ok, err
+}

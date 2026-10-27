@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/FileDelete.md. Keep the two in step.
+name: FileDelete
+version: 1.0.0
+friendlyName: Delete files
+description: Deletes the files and folders under a source folder that match a set of glob patterns.
+category: Utility
+pools: [agent]
+inputs:
+  - name: SourceFolder
+    type: filePath
+  - name: Contents
+    type: multiLine
+    default: myFileShare
+    required: true
+  - name: RemoveSourceFolder
+    type: boolean
+    default: 'false'
+  - name: RemoveDotFiles
+    type: boolean
+    default: 'false'

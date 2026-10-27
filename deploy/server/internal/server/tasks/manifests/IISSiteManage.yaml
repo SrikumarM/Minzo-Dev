@@ -1,0 +1,188 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/IISSiteManage.md. Keep the two in step.
+name: IISSiteManage
+version: 1.0.0
+friendlyName: Manage IIS sites
+description: Creates and updates IIS websites, applications, virtual directories and app pools on the local machine.
+category: Deploy
+pools: [agent]
+demands: [Agent.OS -equals Windows]
+inputs:
+  - name: EnableIIS
+    type: boolean
+    default: 'false'
+  - name: IISDeploymentType
+    type: pickList
+    default: IISWebsite
+    options: [IISWebsite, IISWebApplication, IISVirtualDirectory, IISApplicationPool]
+    required: true
+  - name: ActionIISWebsite
+    type: pickList
+    default: CreateOrUpdateWebsite
+    options: [CreateOrUpdateWebsite, StartWebsite, StopWebsite, RestoreBackup]
+    requiredWhen: IISDeploymentType = IISWebsite
+  - name: ActionIISApplicationPool
+    type: pickList
+    default: CreateOrUpdateAppPool
+    options: [CreateOrUpdateAppPool, StartAppPool, StopAppPool, RecycleAppPool]
+    requiredWhen: IISDeploymentType = IISApplicationPool
+  - name: StartStopWebsiteName
+    type: string
+    requiredWhen: IISDeploymentType = IISWebsite and ActionIISWebsite = StartWebsite or StopWebsite or RestoreBackup (*extension*)
+  - name: backupPath
+    type: filePath
+    requiredWhen: IISDeploymentType = IISWebsite and ActionIISWebsite = RestoreBackup
+  - name: WebsiteName
+    type: string
+    requiredWhen: IISDeploymentType = IISWebsite and ActionIISWebsite = CreateOrUpdateWebsite
+  - name: WebsitePhysicalPath
+    type: filePath
+    default: '%SystemDrive%\inetpub\wwwroot'
+    requiredWhen: IISDeploymentType = IISWebsite and ActionIISWebsite = CreateOrUpdateWebsite
+  - name: WebsitePhysicalPathAuth
+    type: pickList
+    default: WebsiteUserPassThrough
+    options: [WebsiteUserPassThrough, WebsiteWindowsAuth]
+    requiredWhen: IISDeploymentType = IISWebsite and ActionIISWebsite = CreateOrUpdateWebsite
+  - name: WebsiteAuthUserName
+    type: string
+    requiredWhen: WebsitePhysicalPathAuth = WebsiteWindowsAuth and IISDeploymentType = IISWebsite and ActionIISWebsite = CreateOrUpdateWebsite
+  - name: WebsiteAuthUserPassword
+    type: string
+  - name: AddBinding
+    type: boolean
+    default: 'false'
+  - name: Bindings
+    type: multiLine
+    requiredWhen: IISDeploymentType = IISWebsite and ActionIISWebsite = CreateOrUpdateWebsite and AddBinding = true
+  - name: CreateOrUpdateAppPoolForWebsite
+    type: boolean
+    default: 'false'
+  - name: ConfigureAuthenticationForWebsite
+    type: boolean
+    default: 'false'
+  - name: AppPoolNameForWebsite
+    type: string
+    requiredWhen: IISDeploymentType = IISWebsite and ActionIISWebsite = CreateOrUpdateWebsite and CreateOrUpdateAppPoolForWebsite = true
+  - name: DotNetVersionForWebsite
+    type: pickList
+    default: v4.0
+    options: [v4.0, v2.0, No Managed Code]
+    requiredWhen: IISDeploymentType = IISWebsite and ActionIISWebsite = CreateOrUpdateWebsite and CreateOrUpdateAppPoolForWebsite = true
+  - name: PipeLineModeForWebsite
+    type: pickList
+    default: Integrated
+    options: [Integrated, Classic]
+    requiredWhen: IISDeploymentType = IISWebsite and ActionIISWebsite = CreateOrUpdateWebsite and CreateOrUpdateAppPoolForWebsite = true
+  - name: AppPoolIdentityForWebsite
+    type: pickList
+    default: ApplicationPoolIdentity
+    options: [ApplicationPoolIdentity, LocalService, LocalSystem, NetworkService, SpecificUser]
+    requiredWhen: IISDeploymentType = IISWebsite and ActionIISWebsite = CreateOrUpdateWebsite and CreateOrUpdateAppPoolForWebsite = true
+  - name: AppPoolUsernameForWebsite
+    type: string
+    requiredWhen: AppPoolIdentityForWebsite = SpecificUser and IISDeploymentType = IISWebsite and ActionIISWebsite = CreateOrUpdateWebsite and CreateOrUpdateAppPoolForWebsite = true
+  - name: AppPoolPasswordForWebsite
+    type: string
+  - name: AnonymousAuthenticationForWebsite
+    type: boolean
+    default: 'false'
+  - name: BasicAuthenticationForWebsite
+    type: boolean
+    default: 'false'
+  - name: WindowsAuthenticationForWebsite
+    type: boolean
+    default: 'true'
+  - name: ParentWebsiteNameForVD
+    type: string
+    requiredWhen: IISDeploymentType = IISVirtualDirectory
+  - name: VirtualPathForVD
+    type: string
+    requiredWhen: IISDeploymentType = IISVirtualDirectory
+  - name: PhysicalPathForVD
+    type: filePath
+    default: '%SystemDrive%\inetpub\wwwroot'
+    requiredWhen: IISDeploymentType = IISVirtualDirectory
+  - name: VDPhysicalPathAuth
+    type: pickList
+    default: VDUserPassThrough
+    options: [VDUserPassThrough, VDWindowsAuth]
+  - name: VDAuthUserName
+    type: string
+    requiredWhen: VDPhysicalPathAuth = VDWindowsAuth and IISDeploymentType = IISVirtualDirectory
+  - name: VDAuthUserPassword
+    type: string
+  - name: ParentWebsiteNameForApplication
+    type: string
+    requiredWhen: IISDeploymentType = IISWebApplication
+  - name: VirtualPathForApplication
+    type: string
+    requiredWhen: IISDeploymentType = IISWebApplication
+  - name: PhysicalPathForApplication
+    type: filePath
+    default: '%SystemDrive%\inetpub\wwwroot'
+    requiredWhen: IISDeploymentType = IISWebApplication
+  - name: ApplicationPhysicalPathAuth
+    type: pickList
+    default: ApplicationUserPassThrough
+    options: [ApplicationUserPassThrough, ApplicationWindowsAuth]
+  - name: ApplicationAuthUserName
+    type: string
+    requiredWhen: ApplicationPhysicalPathAuth = ApplicationWindowsAuth and IISDeploymentType = IISWebApplication
+  - name: ApplicationAuthUserPassword
+    type: string
+  - name: CreateOrUpdateAppPoolForApplication
+    type: boolean
+    default: 'false'
+  - name: AppPoolNameForApplication
+    type: string
+    requiredWhen: IISDeploymentType = IISWebApplication and CreateOrUpdateAppPoolForApplication = true
+  - name: DotNetVersionForApplication
+    type: pickList
+    default: v4.0
+    options: [v4.0, v2.0, No Managed Code]
+    requiredWhen: IISDeploymentType = IISWebApplication and CreateOrUpdateAppPoolForApplication = true
+  - name: PipeLineModeForApplication
+    type: pickList
+    default: Integrated
+    options: [Integrated, Classic]
+    requiredWhen: IISDeploymentType = IISWebApplication and CreateOrUpdateAppPoolForApplication = true
+  - name: AppPoolIdentityForApplication
+    type: pickList
+    default: ApplicationPoolIdentity
+    options: [ApplicationPoolIdentity, LocalService, LocalSystem, NetworkService, SpecificUser]
+    requiredWhen: IISDeploymentType = IISWebApplication and CreateOrUpdateAppPoolForApplication = true
+  - name: AppPoolUsernameForApplication
+    type: string
+    requiredWhen: AppPoolIdentityForApplication = SpecificUser and IISDeploymentType = IISWebApplication and CreateOrUpdateAppPoolForApplication = true
+  - name: AppPoolPasswordForApplication
+    type: string
+  - name: AppPoolName
+    type: string
+    requiredWhen: IISDeploymentType = IISApplicationPool and ActionIISApplicationPool = CreateOrUpdateAppPool
+  - name: DotNetVersion
+    type: pickList
+    default: v4.0
+    options: [v4.0, v2.0, No Managed Code]
+    requiredWhen: IISDeploymentType = IISApplicationPool and ActionIISApplicationPool = CreateOrUpdateAppPool
+  - name: PipeLineMode
+    type: pickList
+    default: Integrated
+    options: [Integrated, Classic]
+    requiredWhen: IISDeploymentType = IISApplicationPool and ActionIISApplicationPool = CreateOrUpdateAppPool
+  - name: AppPoolIdentity
+    type: pickList
+    default: ApplicationPoolIdentity
+    options: [ApplicationPoolIdentity, LocalService, LocalSystem, NetworkService, SpecificUser]
+    requiredWhen: IISDeploymentType = IISApplicationPool and ActionIISApplicationPool = CreateOrUpdateAppPool
+  - name: AppPoolUsername
+    type: string
+    requiredWhen: AppPoolIdentity = SpecificUser and IISDeploymentType = IISApplicationPool and ActionIISApplicationPool = CreateOrUpdateAppPool
+  - name: AppPoolPassword
+    type: string
+  - name: StartStopRecycleAppPoolName
+    type: string
+    requiredWhen: IISDeploymentType = IISApplicationPool and ActionIISApplicationPool = StartAppPool or StopAppPool or RecycleAppPool
+  - name: AppCmdCommands
+    type: multiLine

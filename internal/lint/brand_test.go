@@ -39,7 +39,8 @@ var banned = regexp.MustCompile(`(?i)` + strings.Join([]string{
 func brandExcluded(rel string) bool {
 	return strings.HasPrefix(rel, "tools/migrate/") ||
 		strings.HasPrefix(rel, "docs/migration/") ||
-		rel == "internal/server/gitprovider/kinds.go"
+		rel == "internal/server/gitprovider/kinds.go" ||
+		rel == "deploy/server/internal/server/gitprovider/kinds.go" // the server repository's copy
 }
 
 func TestNoBannedNames(t *testing.T) {

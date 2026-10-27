@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/FileCopy.md. Keep the two in step.
+name: FileCopy
+version: 1.0.0
+friendlyName: Copy files
+description: Copies the files under a source folder that match a set of glob patterns into a target folder.
+category: Utility
+pools: [agent]
+inputs:
+  - name: SourceFolder
+    type: filePath
+  - name: Contents
+    type: multiLine
+    default: '**'
+    required: true
+  - name: TargetFolder
+    type: string
+    required: true
+  - name: CleanTargetFolder
+    type: boolean
+    default: 'false'
+  - name: OverWrite
+    type: boolean
+    default: 'false'
+  - name: flattenFolders
+    type: boolean
+    default: 'false'
+  - name: preserveTimestamp
+    type: boolean
+    default: 'false'
+  - name: retryCount
+    type: string
+    default: '0'
+  - name: delayBetweenRetries
+    type: string
+    default: '1000'
+  - name: ignoreMakeDirErrors
+    type: boolean
+    default: 'false'
+  - name: failOnEmpty
+    type: boolean
+    default: 'false'

@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Log-line logic for the log viewer: kinds, groups, search, anchors and the job header. A line is
+// only ever rendered as text.
+import { elapsed } from './time.js';
+
+// parseCursor reads an SSE event id "<stepSeq>:<lineNo>", or returns null.
+export function parseCursor(id) {
+  const m = /^(\d+):(\d+)$/.exec(id);
+  return m ? { step: Number(m[1]), line: Number(m[2]) } : null;
+}
+
+const KINDS = new Set(['error', 'warning', 'section', 'command', 'debug', 'group', 'endgroup']);
+
+// the line the agent writes when a dispatch reaches its line cap (protocol.MaxDispatchLines)
+const CAP = /^\[the log ends here: /;
+
+// lineKind picks a line's class from its ##[kind] prefix and drops the prefix; the cap marker is
+// 'cap'; others are plain.
+export function lineKind(text) {
+  const m = /^##\[([a-z]+)\]/.exec(text);
+  if (m && KINDS.has(m[1])) return { kind: m[1], text: text.slice(m[0].length) };
+  return { kind: CAP.test(text) ? 'cap' : 'plain', text };
+}
+
+export const MAX_DEPTH = 4; // groups nest this deep; a deeper ##[group] shows as a plain heading
+export const AUTO_COLLAPSE = 15; // a group with more lines than this starts collapsed
+
+// parseGroups folds one step's lines into a tree. A node is {type: 'line', line, kind, text, depth}
+// or {type: 'group', key (the header's lineNo), line, title, children, count (lines inside, nested
+// ones included), path (keys of the groups around it), depth, unclosed}. ##[endgroup] lines are
+// dropped; a group still open at the end of the step is closed there (unclosed). groups lists every
+// group in document order; where maps a lineNo to the keys of the groups around it.
+export function parseGroups(lines) {
+  const nodes = [];
+  const groups = [];
+  const where = new Map();
+  const stack = []; // open groups; null for a ##[group] past MAX_DEPTH, so its ##[endgroup] still pairs
+  for (const line of lines) {
+    const { kind, text } = lineKind(line.text);
+    if (kind === 'endgroup') {
+      stack.pop();
+      continue;
+    }
+    const open = stack.filter(Boolean);
+    const path = open.map((g) => g.key);
+    const into = open.length ? open.at(-1).children : nodes;
+    where.set(line.lineNo, path);
+    for (const g of open) g.count++;
+    if (kind === 'group' && open.length < MAX_DEPTH) {
+      const g = { type: 'group', key: line.lineNo, line, title: text, children: [], count: 0, path, depth: path.length, unclosed: false };
+      into.push(g);
+      groups.push(g);
+      stack.push(g);
+      continue;
+    }
+    if (kind === 'group') stack.push(null);
+    into.push({ type: 'line', line, kind, text, depth: path.length });
+  }
+  for (const g of stack) if (g) g.unclosed = true;
+  return { nodes, groups, where };
+}
+
+// openByDefault: every group of Initialize job (seq 0) starts collapsed, as does one with more than
+// AUTO_COLLAPSE lines; the newest group of a running step (live) and the groups around it stay open.
+export function openByDefault(g, { seq, live, newest }) {
+  if (seq === 0) return false;
+  if (live && newest && (g === newest || newest.path.includes(g.key))) return true;
+  return g.count <= AUTO_COLLAPSE;
+}
+
+// visibleRows is the nodes to draw, in order: every group's header, and its children while open.
+export function visibleRows(nodes, isOpen) {
+  const out = [];
+  const walk = (list) => {
+    for (const n of list) {
+      out.push(n);
+      if (n.type === 'group' && isOpen(n)) walk(n.children);
+    }
+  };
+  walk(nodes);
+  return out;
+}
+
+const matcher = (q, flags) => new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), flags);
+
+// searchLines lists the lineNos whose visible text holds q, ignoring case; no q, no lines.
+export function searchLines(lines, q) {
+  if (!q) return [];
+  const re = matcher(q, 'i');
+  return lines.filter((l) => re.test(lineKind(l.text).text)).map((l) => l.lineNo);
+}
+
+// splitHits cuts text into [{text, hit}] around every case-insensitive occurrence of q.
+export function splitHits(text, q) {
+  if (!q) return [{ text, hit: false }];
+  return text
+    .split(new RegExp(`(${matcher(q, 'i').source})`, 'i'))
+    .map((t, i) => ({ text: t, hit: i % 2 === 1 }))
+    .filter((p) => p.text !== '');
+}
+
+// parseAnchor reads "#step=3&line=20" (and the optional "&dispatch=9" that tells apart the
+// dispatches of one run) into {step, line, dispatch}, or null when there is no step.
+export function parseAnchor(hash) {
+  const p = new URLSearchParams(hash.replace(/^#/, ''));
+  const int = (k) => (/^\d+$/.test(p.get(k) ?? '') ? Number(p.get(k)) : null);
+  const step = int('step');
+  if (step === null) return null;
+  const line = int('line');
+  return { step, line: line > 0 ? line : null, dispatch: int('dispatch') };
+}
+
+// anchorHash is parseAnchor's inverse; a missing line or dispatch is left out.
+export const anchorHash = ({ step, line, dispatch }) => `#step=${step}${line ? `&line=${line}` : ''}${dispatch != null ? `&dispatch=${dispatch}` : ''}`;
+
+// clock is an RFC 3339 time as local HH:MM:SS.mmm, or "" for a bad one.
+export function clock(ts) {
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return '';
+  const p = (n, w = 2) => String(n).padStart(w, '0');
+  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)}`;
+}
+
+const WHEN = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+
+// jobHeader is the dispatch header as the pane's first lines: Pool, Image, Agent, OS, Started and
+// Duration, leaving out what the dispatch does not know.
+export function jobHeader(header, startedAt, finishedAt, now = Date.now()) {
+  const h = header ?? {};
+  const rows = [
+    ['Pool', h.pool],
+    ['Image', h.image],
+    ['Agent', h.agent],
+    ['OS', [h.os, h.arch].filter(Boolean).join('/')],
+    ['Started', startedAt && WHEN.format(Date.parse(startedAt)).replace(',', '')],
+    ['Duration', startedAt && elapsed(startedAt, finishedAt, now)],
+  ];
+  return rows.filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`);
+}
+
+// jobIssues lists the errors and warnings of a job and of its dispatch's steps as {type, message,
+// seq, step}; seq and step are left out for an issue of the job itself.
+export function jobIssues(job, dispatch) {
+  const keep = (i) => i.type === 'error' || i.type === 'warning';
+  const own = (job.issues ?? []).filter(keep).map((i) => ({ type: i.type, message: i.message }));
+  const steps = dispatch.steps.flatMap((s) => (s.issues ?? []).filter(keep).map((i) => ({ type: i.type, message: i.message, seq: s.seq, step: s.name })));
+  return [...own, ...steps];
+}

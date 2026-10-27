@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/ConfigTransform.md. Keep the two in step.
+name: ConfigTransform
+version: 1.0.0
+friendlyName: Transform config files
+description: Writes pipeline variable values into JSON and XML config files, and applies XDT transform files to XML configs.
+category: Utility
+pools: [agent]
+inputs:
+  - name: folderPath
+    type: filePath
+    default: $(System.DefaultWorkingDirectory)/**/*.zip
+    required: true
+  - name: enableXmlTransform
+    type: boolean
+    default: 'true'
+  - name: xmlTransformationRules
+    type: multiLine
+    default: '-transform **\*.Release.config -xml **\*.config'
+  - name: jsonTargetFiles
+    type: multiLine
+  - name: xmlTargetFiles
+    type: multiLine
+  - name: errorOnInvalidSubstitution
+    type: boolean
+    default: 'false'

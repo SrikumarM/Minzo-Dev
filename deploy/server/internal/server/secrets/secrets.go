@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package secrets seals values stored in the database with the server master key
+// (CI_MASTER_KEY, AES-256-GCM).
+package secrets
+
+import (
+	"crypto/aes"
+	"crypto/cipher"
+	"encoding/json"
+	"errors"
+)
+
+// The sealing purposes of library secrets and run variables (ADR 0019). The connection purposes
+// live in gitprovider (ADR 0014).
+const (
+	RunVariablePurpose   = "runVariable.value"
+	VariableGroupPurpose = "variableGroup.secrets"
+	SecureFilePurpose    = "secureFile.content"
+)
+
+// version is the first byte of a sealed value. A random 12-byte nonce and the GCM ciphertext
+// with its tag follow.
+const version = 1
+
+// Sealer seals and opens values with one master key. It is safe for concurrent use.
+type Sealer struct {
+	aead cipher.AEAD
+}
+
+// New returns a Sealer for a 32-byte key.
+func New(key []byte) (*Sealer, error) {
+	if len(key) != 32 {
+		return nil, errors.New("secrets: the master key must be 32 bytes")
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	// The AEAD draws the nonce itself and puts it in front of the ciphertext.
+	aead, err := cipher.NewGCMWithRandomNonce(block)
+	if err != nil {
+		return nil, err
+	}
+	return &Sealer{aead: aead}, nil
+}
+
+// Seal encrypts plain. The purpose, such as connection.auth, is authenticated with it, so a
+// value sealed for one purpose does not open for another.
+func (s *Sealer) Seal(purpose string, plain []byte) []byte {
+	return s.aead.Seal([]byte{version}, nil, plain, []byte(purpose))
+}
+
+// Open decrypts a value from Seal with the same purpose.
+func (s *Sealer) Open(purpose string, sealed []byte) ([]byte, error) {
+	if len(sealed) == 0 || sealed[0] != version {
+		return nil, errors.New("secrets: unknown sealed value version")
+	}
+	plain, err := s.aead.Open(nil, nil, sealed[1:], []byte(purpose))
+	if err != nil {
+		return nil, errors.New("secrets: the sealed value does not open with this key and purpose")
+	}
+	return plain, nil
+}
+
+// OpenGroup returns the secret values sealed in a variable group's secrets, none when sealed is
+// nil.
+func (s *Sealer) OpenGroup(sealed []byte) (map[string]string, error) {
+	out := map[string]string{}
+	if sealed == nil {
+		return out, nil
+	}
+	plain, err := s.Open(VariableGroupPurpose, sealed)
+	if err != nil {
+		return nil, err
+	}
+	return out, json.Unmarshal(plain, &out)
+}

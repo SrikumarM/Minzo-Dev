@@ -1,0 +1,13 @@
+# Build output, the web UI bundle and its dependencies.
+/bin/
+/web/dist/*
+!/web/dist/.gitkeep
+/web/node_modules/
+# Install files: secrets and prebuilt images stay out of git.
+/.env
+/tls/*
+!/tls/.gitkeep
+/ci-server-image.tar
+# The agent binaries are built from the client repository (see install-agent.sh there).
+/agents/*
+!/agents/.gitkeep

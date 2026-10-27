@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/ArtifactPublish.md. Keep the two in step.
+name: ArtifactPublish
+version: 1.0.0
+friendlyName: Publish artifact
+description: Uploads a file or folder from the agent to the platform's object storage as a named artifact of the current run.
+category: Utility
+pools: [agent]
+inputs:
+  - name: targetPath
+    aliases: [path]
+    type: filePath
+    default: $(Pipeline.Workspace)
+    required: true
+  - name: artifact
+    aliases: [artifactName]
+    type: string
+  - name: publishLocation
+    aliases: [artifactType]
+    type: pickList
+    default: pipeline
+    options: [pipeline, filepath]
+    unsupportedValues:
+      filepath: file share publishing is not supported in v1
+    required: true
+  - name: fileSharePath
+    type: string
+    unsupported: file share publishing is not supported in v1
+    requiredWhen: publishLocation = filepath
+  - name: parallel
+    type: boolean
+    default: 'false'
+    unsupported: file share publishing is not supported in v1
+  - name: parallelCount
+    type: string
+    default: '8'
+    unsupported: file share publishing is not supported in v1
+  - name: properties
+    type: multiLine

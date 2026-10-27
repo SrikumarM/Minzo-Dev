@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/ContainerImage.md. Keep the two in step.
+name: ContainerImage
+version: 1.0.0
+friendlyName: Container images
+description: Wraps the docker CLI to build, push, start and stop images and containers, and to log in to a registry through a registry connection.
+category: Build
+pools: [agent]
+demands: [docker]
+inputs:
+  - name: containerRegistry
+    type: connection:registry
+  - name: repository
+    type: string
+  - name: command
+    type: pickList
+    default: buildAndPush
+    options: [buildAndPush, build, push, login, logout, start, stop]
+    required: true
+  - name: Dockerfile
+    type: filePath
+    default: '**/Dockerfile'
+    requiredWhen: command = build or buildAndPush
+  - name: buildContext
+    type: filePath
+    default: '**'
+  - name: tags
+    type: multiLine
+    default: $(Build.BuildId)
+  - name: arguments
+    type: string
+  - name: addPipelineData
+    type: boolean
+    default: 'true'
+  - name: addBaseImageData
+    type: boolean
+    default: 'true'
+  - name: container
+    type: string
+outputs:
+  - name: DockerOutput

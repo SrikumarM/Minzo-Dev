@@ -1,0 +1,11 @@
+[PRODUCT NAME] (working name "pipelines"; final name TBD) - ci-agent
+Copyright 2026 Batik Air Malaysia and contributors
+
+This product includes software developed at Batik Air Malaysia.
+
+Licensed under the Apache License, Version 2.0. See the LICENSE file.
+
+Third-party Go modules linked into the binaries, with their licences. Each module's full licence
+text ships in its source.
+
+- golang.org/x/sys (BSD-3-Clause)

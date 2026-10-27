@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/CommandLine.md. Keep the two in step.
+name: CommandLine
+version: 1.0.0
+friendlyName: Run command line
+description: 'Runs an inline script with the agent''s default command shell: bash on Linux, `cmd.exe` on Windows.'
+category: Utility
+pools: [agent]
+inputs:
+  - name: script
+    type: multiLine
+    default: 'echo Write your commands here\n\necho Hello world'
+    required: true
+  - name: workingDirectory
+    type: filePath
+  - name: failOnStderr
+    type: boolean
+    default: 'false'

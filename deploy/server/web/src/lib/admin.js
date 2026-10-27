@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Pure helpers of the admin screens (docs/web-ui.md sections 9 to 15): the audit action area and
+// row cursor, list and capability fields, variable group rows, role assignments, file sizes and
+// connection bodies.
+
+// auditAction: an action ending in "*" (approval.*) is an area the SPA filters over the loaded
+// pages, because the API matches one action name; any other action goes to the server.
+export function auditAction(input) {
+  const a = input.trim();
+  if (a.endsWith('*')) return { action: '', area: a.slice(0, -1) };
+  return { action: a, area: null };
+}
+
+// auditRows joins loaded pages (a later poll can repeat a row) and keeps the rows in area.
+export function auditRows(pages, area) {
+  const seen = new Set();
+  return pages.flat().filter((e) => !seen.has(e.id) && seen.add(e.id) && (area == null || e.action.startsWith(area)));
+}
+
+// splitList reads "a, b" or one entry per line.
+export const splitList = (text) =>
+  text
+    .split(/[,\n]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+// parseCapabilities reads name=value lines into {map, error}.
+export function parseCapabilities(text) {
+  const map = {};
+  for (const line of text.split('\n').map((l) => l.trim())) {
+    if (!line) continue;
+    const at = line.indexOf('=');
+    if (at < 0) return { map, error: `Write each capability as name=value on its own line: "${line}" has no "=".` };
+    const name = line.slice(0, at).trim();
+    if (!name) return { map, error: `Write each capability as name=value on its own line: "${line}" has no name.` };
+    map[name] = line.slice(at + 1).trim();
+  }
+  return { map, error: null };
+}
+
+export const capabilitiesText = (map) =>
+  Object.entries(map ?? {})
+    .map(([k, v]) => `${k}=${v}`)
+    .join('\n');
+
+// groupRows turns a group's variables into editor rows; a stored secret comes without a value.
+export const groupRows = (variables) =>
+  Object.entries(variables ?? {}).map(([name, v]) => ({ name, value: v.value ?? '', isSecret: v.isSecret, stored: v.isSecret, replace: false }));
+
+// groupBody is the variables map to send. A stored secret that stays secret and was not replaced
+// goes as {isSecret: true}, so the server keeps its value and the page never holds it.
+export function groupBody(rows) {
+  const out = {};
+  for (const r of rows) {
+    const name = r.name.trim();
+    if (!name) continue;
+    out[name] = r.stored && r.isSecret && !r.replace ? { isSecret: true } : { value: r.value, isSecret: r.isSecret };
+  }
+  return out;
+}
+
+// rolesForm and rolesBody map the API's role list to the user form ({global, projects: [{project,
+// role}]}, one row per project assignment) and back; a row missing its project or role is not sent.
+export function rolesForm(roles) {
+  const form = { global: '', projects: [] };
+  for (const r of roles) {
+    if (r.project == null) form.global = r.role;
+    else form.projects.push({ project: r.project, role: r.role });
+  }
+  return form;
+}
+
+export function rolesBody(form) {
+  const out = form.global ? [{ role: form.global, project: null }] : [];
+  for (const { project, role } of form.projects) if (project && role) out.push({ role, project });
+  return out;
+}
+
+// rowCursor is the GET /api/audit cursor that lists rows from id down, so the chain's first broken
+// row opens at the top of the list (plan R48).
+// shortcut: builds the API's list cursor (base64url {"id": n}) that docs/api/rest.md calls opaque, add an id filter to GET /api/audit when the cursor format changes (TD-98)
+export const rowCursor = (id) => btoa(JSON.stringify({ id: id + 1 })).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
+
+export function bytes(n) {
+  if (n < 1024) return `${n} bytes`;
+  if (n < 1048576) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / 1048576).toFixed(1)} MB`;
+}
+
+// tokenState is a registration token's state as the browser labels it: the lamp, the word and
+// whether it can be renewed. A revoked token stays revoked whatever else holds; the server stays the
+// judge of what it accepts. A used-up token renews in date only (TD-116).
+export function tokenState(t, now) {
+  if (t.revokedAt) return { lamp: 'canceled', label: 'Revoked', renewable: false };
+  if (Date.parse(t.expiresAt) <= now) return { lamp: 'disabled', label: 'Expired', renewable: true };
+  if (t.maxUses != null && t.uses >= t.maxUses) return { lamp: 'disabled', label: 'Used up', renewable: true };
+  return { lamp: 'idle', label: 'Active', renewable: true };
+}
+
+// renewExpiry is the expiry a renewal for days sets: now plus days, as an ISO time (never the old
+// expiry plus days, which is the server's rule too).
+export const renewExpiry = (days, now) => new Date(now + days * 86400000).toISOString();
+
+export const GIT_KINDS = ['github', 'gitlab', 'ms-git-repos', 'generic-git'];
+
+// AUTH lists the auth shapes each kind takes (docs/api/rest.md /api/connections), the first the default.
+export const AUTH = {
+  github: ['token'],
+  gitlab: ['token'],
+  'ms-git-repos': ['token'],
+  'generic-git': ['token', 'basic', 'none'],
+  registry: ['basic'],
+  generic: ['token', 'basic'],
+};
+
+const auth = (f) => (f.method === 'token' ? { token: f.token } : f.method === 'basic' ? { username: f.username, password: f.password } : {});
+
+// connectionBody is the POST body for a new connection (conn null) or the PATCH body of what the
+// form changed. Secrets go only on create or when the person chose Replace.
+export function connectionBody(conn, f, project) {
+  const git = GIT_KINDS.includes(f.kind);
+  const report = f.kind !== 'generic-git' && f.reportStatus;
+  const secretUsed = f.triggerMode !== 'poll';
+  if (!conn) {
+    const body = { project, kind: f.kind, name: f.name, url: f.url, auth: auth(f) };
+    if (!git) return body;
+    Object.assign(body, { triggerMode: f.triggerMode, pollIntervalSeconds: Number(f.pollIntervalSeconds), reportStatus: report });
+    if (secretUsed && f.webhookSecret) body.webhookSecret = f.webhookSecret;
+    return body;
+  }
+  const body = {};
+  if (f.name !== conn.name) body.name = f.name;
+  if (f.url !== conn.url) body.url = f.url;
+  if (f.replaceAuth) body.auth = auth(f);
+  if (!git) return body;
+  if (f.triggerMode !== conn.triggerMode) body.triggerMode = f.triggerMode;
+  if (Number(f.pollIntervalSeconds) !== conn.pollIntervalSeconds) body.pollIntervalSeconds = Number(f.pollIntervalSeconds);
+  if (report !== Boolean(conn.reportStatus)) body.reportStatus = report;
+  if (f.replaceSecret) body.webhookSecret = f.webhookSecret;
+  return body;
+}

@@ -1,0 +1,19 @@
+# Container image: build the image from a Dockerfile and push it to a registry.
+# Replace "linux" with the name of an agent pool whose agents have docker.
+# Create a registry connection in the project and put its name in containerRegistry.
+trigger: [ main ]
+
+pool: linux
+
+steps:
+  - checkout: self
+  - task: ContainerImage@1
+    displayName: Build and push the image
+    inputs:
+      command: buildAndPush
+      containerRegistry: my-registry
+      repository: my-team/my-app
+      Dockerfile: Dockerfile
+      tags: |
+        $(Build.BuildNumber)
+        latest

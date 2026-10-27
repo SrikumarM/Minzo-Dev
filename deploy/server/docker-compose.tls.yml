@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Adds the TLS files to the server: ./tls/server.crt and ./tls/server.key appear at /etc/ci/tls.
+# Use it together with the main file and set CI_TLS_CERT and CI_TLS_KEY in .env:
+#   docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d
+# setup.sh writes COMPOSE_FILE in .env when you give it TLS, so plain `docker compose` does the
+# same afterwards. Not needed behind a reverse proxy, or with no TLS at all. Docker Desktop on
+# Windows or macOS must share this folder (Settings, Resources, File Sharing) before this file
+# works; a Linux host needs nothing.
+
+services:
+  server:
+    volumes:
+      - ./tls:/etc/ci/tls:ro

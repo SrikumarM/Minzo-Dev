@@ -1,0 +1,5 @@
+# Build output and the agent binaries: build them as install-agent.sh describes.
+/bin/
+/dist/
+/ci-agent-linux-amd64
+/ci-agent-windows-amd64.exe

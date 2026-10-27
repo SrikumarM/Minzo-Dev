@@ -1,0 +1,14 @@
+# Starter pipeline: one job with a checkout and two script steps.
+# Commit this file to your repository, then register the pipeline.
+# Replace "linux" with the name of one of your agent pools.
+trigger: [ main ]
+
+pool: linux
+
+steps:
+  - checkout: self
+  - script: echo "Building $(Build.SourceBranchName) at $(Build.SourceVersion)"
+    displayName: Say hello
+  - script: |
+      echo "Replace this step with your build and test commands."
+    displayName: Your commands

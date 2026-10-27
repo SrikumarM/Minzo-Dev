@@ -1,0 +1,340 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package api
+
+import (
+	"errors"
+	"net/http"
+
+	"github.com/batikair/pipelines/internal/server/checks"
+	"github.com/batikair/pipelines/internal/server/rbac"
+	"github.com/batikair/pipelines/internal/server/store"
+	"github.com/jackc/pgx/v5"
+)
+
+type environmentJSON struct {
+	ID        int64  `json:"id"`
+	Project   string `json:"project"`
+	Name      string `json:"name"`
+	Resources int    `json:"resources"`
+	CreatedAt string `json:"createdAt"`
+	// LastDeployment is the newest deployment to it of a run the caller may see; nil: never
+	// deployed (plan R87).
+	LastDeployment *deploymentJSON `json:"lastDeployment"`
+}
+
+func toEnvironment(e store.Environment) environmentJSON {
+	return environmentJSON{ID: e.ID, Project: e.Project, Name: e.Name, Resources: e.Resources, CreatedAt: ts(e.CreatedAt)}
+}
+
+// deploymentJSON is one deployment job to an environment (plan R89).
+type deploymentJSON struct {
+	ID            int64   `json:"id"`
+	RunID         int64   `json:"runId"`
+	BuildNumber   string  `json:"buildNumber"`
+	SourceMessage string  `json:"sourceMessage"`
+	Pipeline      string  `json:"pipeline"`
+	Stage         string  `json:"stage"`
+	Job           string  `json:"job"`
+	Status        string  `json:"status"` // running or completed
+	Result        *string `json:"result"` // the worst over the job's instances; nil until completed
+	RequestedBy   *string `json:"requestedBy"`
+	StartedAt     *string `json:"startedAt"`
+	FinishedAt    *string `json:"finishedAt"`
+	Attempt       int     `json:"attempt"` // the attempt of its stage: a rerun is a new deployment
+}
+
+func toDeployment(d store.Deployment) *deploymentJSON {
+	out := &deploymentJSON{ID: d.ID, RunID: d.RunID, BuildNumber: d.BuildNumber, SourceMessage: d.Message, Pipeline: d.Pipeline,
+		Stage: d.Stage, Job: d.Job, Status: d.Status, Result: d.Result, StartedAt: optTS(d.StartedAt), FinishedAt: optTS(d.FinishedAt),
+		Attempt: d.Attempt}
+	if d.RequestedBy != "" {
+		out.RequestedBy = &d.RequestedBy
+	}
+	return out
+}
+
+type resourceJSON struct {
+	ID          int64    `json:"id"`
+	Name        string   `json:"name"`
+	AgentID     int64    `json:"agentId"`
+	AgentStatus string   `json:"agentStatus"`
+	Enabled     bool     `json:"enabled"`
+	Tags        []string `json:"tags"`
+}
+
+func toResource(r store.Resource) resourceJSON {
+	return resourceJSON{ID: r.ID, Name: r.Name, AgentID: r.AgentID, AgentStatus: r.AgentState, Enabled: r.Enabled, Tags: r.Tags}
+}
+
+// environments lists the environments the caller can see, of ?project= when given, each with its
+// latest deployment (plan R18, R87).
+func (s *Server) environments(c *call) error {
+	limit, after, err := page(c)
+	if err != nil {
+		return err
+	}
+	project := c.r.URL.Query().Get("project")
+	if err := c.project(&project); err != nil {
+		return err
+	}
+	es, err := store.ListEnvironments(c.ctx(), s.pool, c.p.Visibility(rbac.EnvironmentsView), project, after, limit)
+	if err != nil {
+		return err
+	}
+	ids := make([]int64, len(es))
+	for i, e := range es {
+		ids[i] = e.ID
+	}
+	ds, err := store.Deployments(c.ctx(), s.pool, ids, c.p.Visibility(rbac.RunsView), 0, 1)
+	if err != nil {
+		return err
+	}
+	last := map[int64]store.Deployment{}
+	for _, d := range ds {
+		last[d.Environment] = d
+	}
+	items := make([]environmentJSON, len(es))
+	for i, e := range es {
+		items[i] = toEnvironment(e)
+		if d, ok := last[e.ID]; ok {
+			items[i].LastDeployment = toDeployment(d)
+		}
+	}
+	writeJSON(c.w, http.StatusOK, paged(items, limit, func(e environmentJSON) int64 { return e.ID }))
+	return nil
+}
+
+// environmentDeployments lists the deployments to an environment of the runs the caller may see,
+// newest first (plan R89).
+func (s *Server) environmentDeployments(c *call) error {
+	e, err := s.pathEnvironment(c, rbac.EnvironmentsView)
+	if err != nil {
+		return err
+	}
+	limit, before, err := page(c)
+	if err != nil {
+		return err
+	}
+	ds, err := store.Deployments(c.ctx(), s.pool, []int64{e.ID}, c.p.Visibility(rbac.RunsView), before, limit)
+	if err != nil {
+		return err
+	}
+	items := make([]*deploymentJSON, len(ds))
+	for i, d := range ds {
+		items[i] = toDeployment(d)
+	}
+	writeJSON(c.w, http.StatusOK, paged(items, limit, func(d *deploymentJSON) int64 { return d.ID }))
+	return nil
+}
+
+func (s *Server) createEnvironment(c *call) error {
+	var b struct{ Project, Name string }
+	if err := decode(c, &b); err != nil {
+		return err
+	}
+	if !nameRule.MatchString(b.Name) {
+		return badName("name")
+	}
+	if err := c.project(&b.Project); err != nil {
+		return err
+	}
+	// The caller will own what they create (plan R18).
+	if err := access(c, rbac.EnvironmentsCreate, b.Project, true, "project"); err != nil {
+		return err
+	}
+	var e store.Environment
+	err := s.tx(c, func(tx pgx.Tx) (err error) {
+		e, err = store.CreateEnvironmentBy(c.ctx(), tx, b.Project, b.Name, &c.p.User.ID)
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			return notFound("project")
+		case errors.Is(err, store.ErrConflict):
+			return conflictErr("environment %q exists in project %q; names ignore case", b.Name, b.Project)
+		case err != nil:
+			return err
+		}
+		return c.audit(tx, "environment.create", "environment", itoa(e.ID), map[string]any{"project": e.Project, "name": e.Name})
+	})
+	if err != nil {
+		return err
+	}
+	writeJSON(c.w, http.StatusCreated, toEnvironment(e))
+	return nil
+}
+
+// pathEnvironment loads the {id} environment and checks perm in its project.
+func (s *Server) pathEnvironment(c *call, perm rbac.Permission) (store.Environment, error) {
+	id, err := pathID(c, "id")
+	if err != nil {
+		return store.Environment{}, notFound("environment")
+	}
+	e, err := store.EnvironmentByID(c.ctx(), s.pool, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return e, notFound("environment")
+	}
+	if err != nil {
+		return e, err
+	}
+	return e, access(c, perm, e.Project, store.Owns(e.CreatedBy, c.p.User.ID), "environment")
+}
+
+func (s *Server) resources(c *call) error {
+	e, err := s.pathEnvironment(c, rbac.EnvironmentsView)
+	if err != nil {
+		return err
+	}
+	limit, after, err := page(c)
+	if err != nil {
+		return err
+	}
+	rs, err := store.ListResources(c.ctx(), s.pool, e.ID, after, limit)
+	if err != nil {
+		return err
+	}
+	items := make([]resourceJSON, len(rs))
+	for i, r := range rs {
+		items[i] = toResource(r)
+	}
+	writeJSON(c.w, http.StatusOK, paged(items, limit, func(r resourceJSON) int64 { return r.ID }))
+	return nil
+}
+
+// updateResource replaces a resource's tags.
+func (s *Server) updateResource(c *call) error {
+	var b struct{ Tags *[]string }
+	if err := decode(c, &b); err != nil {
+		return err
+	}
+	if b.Tags == nil {
+		return badRequest("send tags")
+	}
+	e, err := s.pathEnvironment(c, rbac.EnvironmentsResourcesEdit)
+	if err != nil {
+		return err
+	}
+	id, err := pathID(c, "resourceId")
+	if err != nil {
+		return notFound("resource")
+	}
+	var r store.Resource
+	err = s.tx(c, func(tx pgx.Tx) (err error) {
+		if r, err = store.SetResourceTags(c.ctx(), tx, e.ID, id, cleanTags(*b.Tags)); err != nil {
+			return err
+		}
+		return c.audit(tx, "environment.resource.update", "environment_resource", itoa(r.ID), map[string]any{
+			"project": e.Project, "environment": e.Name, "name": r.Name, "agentId": r.AgentID, "tags": r.Tags})
+	})
+	if errors.Is(err, store.ErrNotFound) {
+		return notFound("resource")
+	}
+	if err != nil {
+		return err
+	}
+	writeJSON(c.w, http.StatusOK, toResource(r))
+	return nil
+}
+
+// deleteResource removes a resource from its environment; the agent stays in its pool.
+func (s *Server) deleteResource(c *call) error {
+	e, err := s.pathEnvironment(c, rbac.EnvironmentsResourcesEdit)
+	if err != nil {
+		return err
+	}
+	id, err := pathID(c, "resourceId")
+	if err != nil {
+		return notFound("resource")
+	}
+	err = s.tx(c, func(tx pgx.Tx) error {
+		r, err := store.DeleteResource(c.ctx(), tx, e.ID, id)
+		if err != nil {
+			return err
+		}
+		return c.audit(tx, "environment.resource.remove", "environment_resource", itoa(r.ID), map[string]any{
+			"project": e.Project, "environment": e.Name, "name": r.Name, "agentId": r.AgentID})
+	})
+	if errors.Is(err, store.ErrNotFound) {
+		return notFound("resource")
+	}
+	if err != nil {
+		return err
+	}
+	c.w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// checks returns an environment's checks in order (R1).
+func (s *Server) checks(c *call) error {
+	e, err := s.pathEnvironment(c, rbac.EnvironmentsView)
+	if err != nil {
+		return err
+	}
+	cs, err := store.ChecksOfEnvironment(c.ctx(), s.pool, e.ID)
+	if err != nil {
+		return err
+	}
+	writeJSON(c.w, http.StatusOK, cs)
+	return nil
+}
+
+// replaceChecks replaces an environment's checks with the posted list, whose order becomes theirs
+// (R1, R2, R4). A list that breaks a rule, or names an approver user who does not exist, leaves the
+// stored list as it was.
+func (s *Server) replaceChecks(c *call) error {
+	var b []checks.Check
+	if err := decode(c, &b); err != nil {
+		return err
+	}
+	e, err := s.pathEnvironment(c, rbac.EnvironmentsChecksEdit)
+	if err != nil {
+		return err
+	}
+	list, err := checks.Validate(b, s.rbac.Matrix().Known)
+	if err != nil {
+		return unprocessable(nil, "%v", err)
+	}
+	kinds, configs := make([]string, len(list)), make([]string, len(list))
+	for i, ch := range list {
+		kinds[i], configs[i] = ch.Kind, string(ch.Config)
+	}
+	var stored []store.Check
+	err = s.tx(c, func(tx pgx.Tx) error {
+		for i, ch := range list {
+			if ch.Kind != checks.ApprovalKind {
+				continue
+			}
+			a, _ := checks.DecodeApproval(ch.Config)
+			for _, name := range a.ApproverUsers {
+				_, err := store.UserByName(c.ctx(), tx, name)
+				if errors.Is(err, store.ErrNotFound) {
+					return unprocessable(nil, "check %d (approval): approverUsers: no user %q", i, name)
+				}
+				if err != nil {
+					return err
+				}
+			}
+		}
+		old, cs, err := store.ReplaceChecks(c.ctx(), tx, e.ID, kinds, configs)
+		if err != nil {
+			return err
+		}
+		stored = cs
+		return c.audit(tx, "environment.checks.update", "environment", itoa(e.ID), map[string]any{
+			"project": e.Project, "environment": e.Name, "old": old, "new": cs})
+	})
+	if errors.Is(err, store.ErrNotFound) {
+		return notFound("environment")
+	}
+	if err != nil {
+		return err
+	}
+	writeJSON(c.w, http.StatusOK, stored)
+	return nil
+}
+
+// environmentRoutes declares the environment page routes (plan R87-R92); table appends them (plan
+// KTD3).
+func (s *Server) environmentRoutes() []route {
+	return []route{{Route: rbac.Route{Method: "GET", Pattern: "/api/environments/{id}/deployments", Perm: rbac.EnvironmentsView,
+		Judged: rbac.Project}, h: s.environmentDeployments}}
+}

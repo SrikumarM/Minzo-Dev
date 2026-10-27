@@ -1,0 +1,109 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# ci-server with PostgreSQL 16 and an S3-compatible bucket, for one host.
+# Default: the bucket lives in AWS S3 or OCI Object Storage (set the CI_S3_* lines in .env).
+# On-premises with no cloud bucket: uncomment the three blocks marked "ON-PREM ONLY" below (the
+# SeaweedFS store, its bucket creation, the server's depends_on, and the objects-data volume) and use the
+# on-prem values listed in .env.template.
+# Run ./setup.sh once (it writes .env and starts everything), or by hand:
+#   docker compose up -d --build
+#   docker compose run --rm server bootstrap-admin --username admin
+# Settings are in .env; .env.template lists every one. Needs Docker with Compose v2, and the two
+# agent binaries in ./agents (see Dockerfile). Reachable ports: CI_PORT (people and agents), and
+# every agent must reach the bucket (CI_S3_PUBLIC_ENDPOINT; with the on-prem store, CI_S3_PORT).
+# To run it beside another stack, give it its own project name and ports:
+#   COMPOSE_PROJECT_NAME=ci-test CI_PORT=18443 CI_S3_PORT=18333 docker compose up -d --build
+name: ADO
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ci
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run ./setup.sh or fill .env}
+      POSTGRES_DB: ci
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ci -d ci"]
+      interval: 5s
+      retries: 20
+
+  # ON-PREM ONLY (1 of 3): the S3-compatible store. Not needed with AWS S3 or OCI.
+  # Artifacts and caches. Agents upload and download through presigned URLs on CI_S3_PORT (8333
+  # unless changed), so that port must be reachable from every agent (CI_S3_PUBLIC_ENDPOINT in .env).
+  # objects:
+  #   image: chrislusf/seaweedfs:3.97
+  #   restart: unless-stopped
+  #   command: server -s3 -dir=/data
+  #   environment:
+  #     AWS_ACCESS_KEY_ID: ci
+  #     AWS_SECRET_ACCESS_KEY: ${CI_S3_SECRET:?run ./setup.sh or fill .env}
+  #   ports:
+  #     - "${CI_S3_PORT:-8333}:8333"
+  #   volumes:
+  #     - objects-data:/data
+  #
+  # # Creates the artifact bucket, retrying until the store answers (weed shell exits 0 even when it
+  # # cannot reach the store); an existing bucket is left as it is.
+  # objects-init:
+  #   image: chrislusf/seaweedfs:3.97
+  #   depends_on:
+  #     objects:
+  #       condition: service_started
+  #   entrypoint:
+  #     - /bin/sh
+  #     - -c
+  #     - |
+  #       for i in $$(seq 1 40); do
+  #         out=$$(echo 's3.bucket.create -name ci-artifacts' | weed shell -master=objects:9333 2>&1)
+  #         echo "$$out" | tail -2
+  #         echo "$$out" | grep -qiE 'created bucket|exist' && exit 0
+  #         sleep 5
+  #       done
+  #       exit 1
+  #   restart: on-failure
+
+  server:
+    # Use a prebuilt image when CI_SERVER_IMAGE is loaded (docker load -i ci-server-image.tar),
+    # otherwise build it from this folder.
+    image: ${CI_SERVER_IMAGE:-ci-server:local}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      # ON-PREM ONLY (2 of 3): wait for the store.
+      # objects:
+      #   condition: service_started
+    ports:
+      - "${CI_PORT:-8443}:${CI_PORT:-8443}"
+    environment:
+      CI_DATABASE_URL: postgres://ci:${POSTGRES_PASSWORD}@postgres:5432/ci?sslmode=disable
+      CI_LISTEN: ":${CI_PORT:-8443}"
+      CI_PUBLIC_URL: ${CI_PUBLIC_URL:?run ./setup.sh or fill .env}
+      # Both set (files under ./tls, mounted by docker-compose.tls.yml), or both empty behind a reverse
+      # proxy that terminates TLS.
+      CI_TLS_CERT: ${CI_TLS_CERT:-}
+      CI_TLS_KEY: ${CI_TLS_KEY:-}
+      CI_MASTER_KEY: ${CI_MASTER_KEY:?run ./setup.sh or fill .env}
+      # The bucket. AWS S3: leave both endpoints empty (or the regional one). OCI: the compat URL,
+      # https://<namespace>.compat.objectstorage.<region>.oraclecloud.com, for both. On-prem store:
+      # http://objects:8333 and the address agents dial. A presigned URL signs the public host.
+      CI_S3_ENDPOINT: ${CI_S3_ENDPOINT:-}
+      CI_S3_PUBLIC_ENDPOINT: ${CI_S3_PUBLIC_ENDPOINT:-}
+      CI_S3_BUCKET: ${CI_S3_BUCKET:?run ./setup.sh or fill .env}
+      CI_S3_REGION: ${CI_S3_REGION:-us-east-1}
+      # Empty on AWS with an instance role. OCI: a Customer Secret Key. On-prem store: ci and CI_S3_SECRET.
+      AWS_ACCESS_KEY_ID: ${CI_S3_ACCESS_KEY:-}
+      AWS_SECRET_ACCESS_KEY: ${CI_S3_SECRET:-}
+    volumes:
+      - git-cache:/var/lib/ci/git
+
+volumes:
+  postgres-data:
+  # ON-PREM ONLY (3 of 3): data of the store.
+  # objects-data:
+  git-cache:

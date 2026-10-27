@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/IISSiteDeploy.md. Keep the two in step.
+name: IISSiteDeploy
+version: 1.0.0
+friendlyName: Deploy IIS site
+description: Deploys a zip package or a folder into a local IIS website or application, after taking a zip backup of what is there.
+category: Deploy
+pools: [agent]
+demands: [Agent.OS -equals Windows]
+inputs:
+  - name: WebSiteName
+    type: string
+    required: true
+  - name: VirtualApplication
+    type: string
+  - name: Package
+    type: filePath
+    default: '$(System.DefaultWorkingDirectory)\**\*.zip'
+    required: true
+  - name: SetParametersFile
+    type: filePath
+    # shortcut: the task copies files itself and has no Web Deploy engine, add one when a pipeline needs parameters files or msdeploy arguments (TD-70)
+    unsupported: Web Deploy is not supported in v1
+  - name: RemoveAdditionalFilesFlag
+    type: boolean
+    default: 'false'
+  - name: ExcludeFilesFromAppDataFlag
+    type: boolean
+    default: 'false'
+  - name: TakeAppOfflineFlag
+    type: boolean
+    default: 'false'
+  - name: AdditionalArguments
+    type: string
+    unsupported: Web Deploy is not supported in v1
+  - name: XmlTransformation
+    type: boolean
+    default: 'false'
+  - name: XmlVariableSubstitution
+    type: boolean
+    default: 'false'
+  - name: JSONFiles
+    type: multiLine
+  - name: backupPath
+    type: filePath
+  - name: retainBackups
+    type: int
+outputs:
+  - name: backupFile

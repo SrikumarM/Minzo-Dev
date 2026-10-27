@@ -7,3 +7,10 @@
 /deploy/tls/
 *.png
 !docs/diagrams/*.png
+# Install packages: secrets and binaries stay out of git.
+/deploy/server/.env
+/deploy/server/tls/*
+!/deploy/server/tls/.gitkeep
+/deploy/server/ci-server-image.tar
+/deploy/client/ci-agent-linux-amd64
+/deploy/client/ci-agent-windows-amd64.exe

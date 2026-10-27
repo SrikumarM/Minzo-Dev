@@ -1,0 +1,368 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Package api serves the /api routes of ci-server. Every user route is declared in one table with
+// the permission it needs, and every request passes the same gates before its handler runs:
+// authentication, the CSRF header, the one-time-password gate, then the permission check
+// (docs/rbac.md, ADR 0012). The agent API under /api/agent/v1 has its own table and gate, which
+// accept only agent credentials (ADR 0013).
+package api
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"net/netip"
+	"slices"
+	"time"
+
+	"github.com/batikair/pipelines/internal/server/auth"
+	"github.com/batikair/pipelines/internal/server/dispatcher"
+	"github.com/batikair/pipelines/internal/server/gitprovider"
+	"github.com/batikair/pipelines/internal/server/objects"
+	"github.com/batikair/pipelines/internal/server/rbac"
+	"github.com/batikair/pipelines/internal/server/runs"
+	"github.com/batikair/pipelines/internal/server/secrets"
+	"github.com/batikair/pipelines/internal/server/store"
+	"github.com/batikair/pipelines/internal/server/tasks"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// Server serves the API.
+type Server struct {
+	pool    *pgxpool.Pool
+	rbac    *rbac.Cache
+	authn   *auth.Authenticator
+	proxies []netip.Prefix
+	log     *slog.Logger
+	routes  []route
+	mux     *http.ServeMux
+	disp    *dispatcher.Dispatcher
+	opts    Options
+	// checkSlots bounds the pipeline checks that reach a git host at once on this replica.
+	checkSlots chan struct{}
+}
+
+// Options are the settings the API needs.
+type Options struct {
+	SessionTTL     time.Duration
+	TrustedProxies []netip.Prefix
+	Log            *slog.Logger
+
+	// Hub wakes held job polls; without one a poll only ends at its deadline.
+	Hub *dispatcher.Hub
+	// PollStop ends every held job poll when it is done, so a stopping server does not wait for them.
+	PollStop context.Context
+	// Heartbeat is the interval agents are told to heartbeat at (default 10 s).
+	Heartbeat time.Duration
+	// LostClaim is how old an unreported claim must be before a heartbeat requeues or fails it
+	// (default 30 s).
+	LostClaim time.Duration
+
+	// Sealer seals and opens the connections' auth and webhook secrets, run variables, and the
+	// library's secrets and files; the connection, pipeline, webhook, library and job routes and
+	// the claim need it.
+	Sealer *secrets.Sealer
+	// Wake wakes this replica's trigger queue workers after a webhook delivery or a new pipeline
+	// queued an event; nil: none.
+	Wake func()
+	// PublicURL is CI_PUBLIC_URL, the base of each connection's webhookUrl.
+	PublicURL string
+	// Mirrors are this replica's git mirrors; registering a pipeline asks the host through them.
+	Mirrors *gitprovider.Mirrors
+	// Runs compiles and creates manual runs.
+	Runs *runs.Creator
+	// Objects is the artifact bucket; the artifact routes hand out its URLs.
+	Objects objects.Store
+	// Tasks is the compiler's task catalogue, which GET /api/tasks lists.
+	Tasks *tasks.Catalog
+	// ArtifactKeepRuns and ArtifactRetentionDays are CI_ARTIFACT_KEEP_RUNS and
+	// CI_ARTIFACT_RETENTION_DAYS, which the run leases route reports and words its labels with.
+	ArtifactKeepRuns, ArtifactRetentionDays int
+}
+
+// route is a declared route with its handler.
+type route struct {
+	rbac.Route
+	h func(*call) error
+	// pending routes stay open to a user who must still change their one-time password.
+	pending bool
+}
+
+// call is one request on its way through the gates.
+type call struct {
+	s      *Server
+	w      http.ResponseWriter
+	r      *http.Request
+	rt     route
+	caller auth.Caller
+	p      *rbac.Principal // nil on a public route
+}
+
+func (c *call) ctx() context.Context { return c.r.Context() }
+
+// New returns the API server over pool, judging callers by the role matrix of roles.
+func New(pool *pgxpool.Pool, roles *rbac.Cache, o Options) *Server {
+	return newServer(pool, roles, o)
+}
+
+func newServer(pool *pgxpool.Pool, roles *rbac.Cache, o Options, extra ...route) *Server {
+	if o.Log == nil {
+		o.Log = slog.Default()
+	}
+	if o.Hub == nil {
+		o.Hub = dispatcher.NewHub(o.Log)
+	}
+	if o.PollStop == nil {
+		o.PollStop = context.Background()
+	}
+	if o.Wake == nil {
+		o.Wake = func() {}
+	}
+	if o.Heartbeat == 0 {
+		o.Heartbeat = 10 * time.Second
+	}
+	if o.LostClaim == 0 {
+		o.LostClaim = 30 * time.Second
+	}
+	s := &Server{pool: pool, rbac: roles, authn: &auth.Authenticator{DB: pool, Idle: o.SessionTTL},
+		proxies: o.TrustedProxies, log: o.Log, mux: http.NewServeMux(), disp: dispatcher.New(pool, o.Hub, o.Log, o.Sealer), opts: o,
+		checkSlots: make(chan struct{}, maxChecksRunning)}
+	s.routes = append(s.table(), extra...)
+	for _, rt := range s.routes {
+		s.mux.HandleFunc(rt.Method+" "+rt.Pattern, s.handle(rt))
+	}
+	for _, rt := range s.agentTable() {
+		s.mux.HandleFunc(rt.method+" "+rt.pattern, s.handleAgent(rt))
+	}
+	// Outside both tables: a host sends no session, token or X-Requested-With (KTD17).
+	s.mux.HandleFunc("POST /api/hooks/{id}", s.hook)
+	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, notFound("route").(*apiError))
+	})
+	return s
+}
+
+// ServeHTTP serves the API.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.ServeHTTP(w, r) }
+
+// Routes returns every declared route.
+func (s *Server) Routes() []rbac.Route {
+	out := make([]rbac.Route, len(s.routes))
+	for i, rt := range s.routes {
+		out[i] = rt.Route
+	}
+	return out
+}
+
+// table declares every route. A route added in a later milestone needs a row here, or in its
+// area's routes function, and a row in the matrix test (plan KTD3).
+func (s *Server) table() []route {
+	r := func(method, pattern string, perm rbac.Permission, h func(*call) error) route {
+		return route{Route: rbac.Route{Method: method, Pattern: pattern, Perm: perm}, h: h}
+	}
+	sessionOnly := func(rt route) route { rt.SessionOnly = true; return rt }
+	pending := func(rt route) route { rt.pending = true; return rt }
+	// project routes act on an object of a project; the handler checks the object's project.
+	project := func(rt route) route { rt.Judged = rbac.Project; return rt }
+	return slices.Concat([]route{
+		r("POST", "/api/auth/login", rbac.Public, s.login),
+		pending(sessionOnly(r("POST", "/api/auth/logout", rbac.Authenticated, s.logout))),
+		pending(r("GET", "/api/me", rbac.Authenticated, s.me)),
+		pending(r("POST", "/api/me/password", rbac.Authenticated, s.changePassword)),
+		r("GET", "/api/me/tokens", rbac.Authenticated, s.myTokens),
+		sessionOnly(r("POST", "/api/me/tokens", rbac.Authenticated, s.createToken)),
+		r("DELETE", "/api/me/tokens/{id}", rbac.Authenticated, s.revokeMyToken),
+		r("GET", "/api/permissions", rbac.Authenticated, s.permissions),
+		r("GET", "/api/roles", rbac.Authenticated, s.roles),
+		r("GET", "/api/projects", rbac.Authenticated, s.projects),
+		r("POST", "/api/projects", rbac.ProjectsCreate, s.createProject),
+		r("GET", "/api/users", rbac.UsersView, s.users),
+		sessionOnly(r("POST", "/api/users", rbac.UsersCreate, s.createUser)),
+		r("GET", "/api/users/{id}", rbac.UsersView, s.user),
+		r("PATCH", "/api/users/{id}", rbac.UsersEdit, s.updateUser),
+		sessionOnly(r("POST", "/api/users/{id}/password-reset", rbac.UsersResetPassword, s.resetPassword)),
+		r("GET", "/api/users/{id}/tokens", rbac.UsersTokens, s.userTokens),
+		r("DELETE", "/api/users/{id}/tokens/{tokenId}", rbac.UsersTokens, s.revokeUserToken),
+		r("GET", "/api/audit", rbac.AuditView, s.audit),
+		r("GET", "/api/regtokens", rbac.RegTokensView, s.regTokens),
+		r("POST", "/api/regtokens", rbac.RegTokensCreate, s.createRegToken),
+		r("POST", "/api/regtokens/{id}/revoke", rbac.RegTokensRevoke, s.revokeRegToken),
+		r("GET", "/api/pools", rbac.PoolsView, s.pools),
+		r("POST", "/api/pools", rbac.PoolsCreate, s.createPool),
+		r("GET", "/api/agents", rbac.AgentsView, s.agents),
+		r("GET", "/api/tasks", rbac.TasksView, s.listTasks),
+		r("PATCH", "/api/agents/{id}", rbac.AgentsEdit, s.updateAgent),
+		r("DELETE", "/api/agents/{id}", rbac.AgentsDelete, s.deleteAgent),
+		project(r("GET", "/api/environments", rbac.EnvironmentsView, s.environments)),
+		project(r("POST", "/api/environments", rbac.EnvironmentsCreate, s.createEnvironment)),
+		project(r("GET", "/api/environments/{id}/checks", rbac.EnvironmentsView, s.checks)),
+		project(r("POST", "/api/environments/{id}/checks", rbac.EnvironmentsChecksEdit, s.replaceChecks)),
+		project(r("GET", "/api/environments/{id}/resources", rbac.EnvironmentsView, s.resources)),
+		project(r("PATCH", "/api/environments/{id}/resources/{resourceId}", rbac.EnvironmentsResourcesEdit, s.updateResource)),
+		project(r("DELETE", "/api/environments/{id}/resources/{resourceId}", rbac.EnvironmentsResourcesEdit, s.deleteResource)),
+		project(r("GET", "/api/connections", rbac.ConnectionsView, s.connections)),
+		project(r("POST", "/api/connections", rbac.ConnectionsCreate, s.createConnection)),
+		project(r("POST", "/api/connections/test", rbac.ConnectionsCreate, s.testConnection)),
+		project(r("PATCH", "/api/connections/{id}", rbac.ConnectionsEdit, s.updateConnection)),
+		project(r("DELETE", "/api/connections/{id}", rbac.ConnectionsDelete, s.deleteConnection)),
+		project(r("GET", "/api/variable-groups", rbac.VariableGroupsView, s.variableGroups)),
+		project(r("POST", "/api/variable-groups", rbac.VariableGroupsCreate, s.createVariableGroup)),
+		project(r("PATCH", "/api/variable-groups/{id}", rbac.VariableGroupsEdit, s.updateVariableGroup)),
+		project(r("DELETE", "/api/variable-groups/{id}", rbac.VariableGroupsDelete, s.deleteVariableGroup)),
+		project(r("GET", "/api/secure-files", rbac.SecureFilesView, s.secureFiles)),
+		project(r("POST", "/api/secure-files", rbac.SecureFilesUpload, s.uploadSecureFile)),
+		project(r("DELETE", "/api/secure-files/{id}", rbac.SecureFilesDelete, s.deleteSecureFile)),
+		project(r("GET", "/api/projects/{p}/pipelines", rbac.PipelinesView, s.pipelines)),
+		project(r("POST", "/api/projects/{p}/pipelines", rbac.PipelinesCreate, s.createPipeline)),
+		project(r("POST", "/api/projects/{p}/pipelines/{id}/runs", rbac.RunsQueue, s.queueRun)),
+		// runs.queue, not runs.view: the answer fetches from the git host (ADR 0021).
+		project(r("GET", "/api/projects/{p}/pipelines/{id}/parameters", rbac.RunsQueue, s.pipelineParameters)),
+		project(r("GET", "/api/projects/{p}/deployments/current", rbac.RunsView, s.currentDeployments)),
+		project(r("GET", "/api/runs", rbac.RunsView, s.listRuns)),
+		project(r("GET", "/api/runs/{id}", rbac.RunsView, s.run)),
+		project(r("GET", "/api/runs/{id}/timeline", rbac.RunsView, s.timeline)),
+		project(r("POST", "/api/runs/{id}/cancel", rbac.RunsCancel, s.cancelRun)),
+		project(r("POST", "/api/runs/{id}/redeploy", rbac.RunsRedeploy, s.redeployRun)),
+		project(r("POST", "/api/runs/{id}/authorize", rbac.RunsAuthorize, s.authorizeRun)),
+		project(r("POST", "/api/runs/{id}/stages/{name}/start", rbac.RunsStageStart, s.startStage)),
+		project(r("GET", "/api/dispatches/{id}/logs", rbac.RunsView, s.dispatchLogs)),
+		// approve and reject apply their per-kind rules in the handler: a ManualApproval@1 approver
+		// needs no approvals.decide (KTD8).
+		project(r("GET", "/api/approvals", rbac.ApprovalsView, s.approvals)),
+		project(r("POST", "/api/approvals/{id}/approve", rbac.ApprovalsView, s.approve)),
+		project(r("POST", "/api/approvals/{id}/reject", rbac.ApprovalsView, s.reject)),
+	}, s.roleRoutes(), s.robotRoutes(), s.auditRoutes(), s.guideRoutes(), s.historyRoutes(), s.environmentRoutes(),
+		s.renewRoutes(), s.folderRoutes(), s.rerunRoutes(), s.leaseRoutes(), s.favouriteRoutes(), s.changeRoutes(), s.wizardRoutes())
+}
+
+func (s *Server) handle(rt route) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		c := &call{s: s, w: w, r: r, rt: rt}
+		if err := s.gates(c); err != nil {
+			s.fail(c, err)
+		}
+	}
+}
+
+// gates runs the checks every route passes, in order, then the handler.
+func (s *Server) gates(c *call) error {
+	csrf := c.r.Header.Get("X-Requested-With") == "ci"
+	if c.rt.Perm == rbac.Public {
+		if !csrf {
+			return forbidden("csrf", "send the header X-Requested-With: ci")
+		}
+		return c.rt.h(c)
+	}
+	caller, err := s.authn.Authenticate(c.r)
+	if errors.Is(err, auth.ErrUnauthenticated) {
+		return errUnauthorized
+	}
+	if err != nil {
+		return err
+	}
+	c.caller = caller
+	if c.p, err = s.rbac.Principal(c.ctx(), caller.User); err != nil {
+		return err
+	}
+	if caller.Via == auth.ViaSession && mutation(c.r) && !csrf {
+		return forbidden("csrf", "send the header X-Requested-With: ci")
+	}
+	if caller.User.MustChangePassword && !c.rt.pending {
+		return errPasswordDue
+	}
+	if c.rt.SessionOnly && caller.Via != auth.ViaSession {
+		return forbidden("session_only", "this call needs a signed-in browser session, not an API token")
+	}
+	// A project typed in any case reaches the stored one before the permission check (ADR 0025).
+	if raw := c.r.PathValue("p"); raw != "" {
+		stored := raw
+		if err := c.project(&stored); err != nil {
+			return err
+		}
+		c.r.SetPathValue("p", stored)
+	}
+	if !rbac.Require(c.p, c.rt.Route, c.r) {
+		return missing(c.rt.Perm)
+	}
+	return c.rt.h(c)
+}
+
+// fail writes err as the error body. A refused mutation (403 or 409) by a signed-in caller also
+// writes an access.denied row, in its own transaction since the request's one rolled back.
+func (s *Server) fail(c *call, err error) {
+	var e *apiError
+	if !errors.As(err, &e) {
+		s.log.Error("request failed", "method", c.r.Method, "path", c.r.URL.Path, "err", err)
+		e = errInternal
+	}
+	if (e.status == http.StatusForbidden || e.status == http.StatusConflict) && c.p != nil && mutation(c.r) {
+		data := map[string]any{"route": c.rt.Pattern, "method": c.r.Method, "reason": e.reason}
+		if e.perm != "" {
+			data["permission"] = e.perm
+		}
+		ev := store.Event{ActorID: c.p.User.ID, Action: "access.denied", TargetType: "route", TargetID: c.rt.Method + " " + c.rt.Pattern, Data: data}
+		if err := store.Audit(context.WithoutCancel(c.ctx()), s.pool, ev); err != nil {
+			s.log.Error("audit access.denied", "err", err)
+		}
+	}
+	if e.status == http.StatusUnauthorized && hasCookie(c.r) {
+		clearCookie(c.w)
+	}
+	writeError(c.w, e)
+}
+
+func writeError(w http.ResponseWriter, e *apiError) {
+	body := map[string]any{"code": e.code, "message": e.msg}
+	if e.diagnostics != nil {
+		body["diagnostics"] = e.diagnostics
+	}
+	writeJSON(w, e.status, map[string]any{"error": body})
+}
+
+// tx runs fn in one transaction; the handler's audit rows go in it.
+func (s *Server) tx(c *call, fn func(pgx.Tx) error) error {
+	return store.InTx(c.ctx(), s.pool, fn)
+}
+
+// hold locks the caller's user row until tx ends and refuses with 401 when a reset, disable or
+// password change committed since authentication has ended the caller's credential.
+func (c *call) hold(tx pgx.Tx) error {
+	live, err := store.HoldCredential(c.ctx(), tx, c.p.User.ID, c.caller.SessionHash, c.caller.TokenID)
+	if err == nil && !live {
+		return errUnauthorized
+	}
+	return err
+}
+
+// project replaces the project name at name, typed in any case, with its stored spelling; a name
+// that matches no project stays as typed, so the usual 403 or 404 follows.
+func (c *call) project(name *string) (err error) {
+	if *name == "" {
+		return nil
+	}
+	*name, err = store.ProjectName(c.ctx(), c.s.pool, *name)
+	return err
+}
+
+// audit writes one event by the caller.
+func (c *call) audit(db store.DB, action, targetType, targetID string, data map[string]any) error {
+	return store.Audit(c.ctx(), db, store.Event{ActorID: c.p.User.ID, Action: action, TargetType: targetType, TargetID: targetID, Data: data})
+}
+
+// mutation reports whether r may change state: anything but GET and HEAD.
+func mutation(r *http.Request) bool { return r.Method != http.MethodGet && r.Method != http.MethodHead }
+
+func hasCookie(r *http.Request) bool {
+	_, err := r.Cookie(auth.CookieName)
+	return err == nil
+}
+
+func setCookie(w http.ResponseWriter, value string) {
+	http.SetCookie(w, &http.Cookie{Name: auth.CookieName, Value: value, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode})
+}
+
+func clearCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{Name: auth.CookieName, Path: "/", MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode})
+}
