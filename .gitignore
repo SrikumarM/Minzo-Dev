@@ -1,8 +1,8 @@
 /bin/
 # The web UI build output and dependencies; scripts/web.sh keeps node_modules out of the tree.
-/web/dist/*
-!/web/dist/.gitkeep
-/web/node_modules/
+/old-source/web/dist/*
+!/old-source/web/dist/.gitkeep
+/old-source/web/node_modules/
 # TLS files for deploy/docker-compose.yml; never commit keys.
 /deploy/tls/
 *.png
@@ -14,3 +14,4 @@
 /deploy/server/ci-server-image.tar
 /deploy/client/ci-agent-linux-amd64
 /deploy/client/ci-agent-windows-amd64.exe
+old-source/*
