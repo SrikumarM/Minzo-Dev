@@ -5,3 +5,5 @@
 /web/node_modules/
 # TLS files for deploy/docker-compose.yml; never commit keys.
 /deploy/tls/
+*.png
+!docs/diagrams/*.png
