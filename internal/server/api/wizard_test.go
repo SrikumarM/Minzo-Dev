@@ -170,6 +170,41 @@ func TestConnectionRepositories(t *testing.T) {
 	as(e.token(builder)).want(http.StatusOK)
 }
 
+// The test call asks the host for one repository with the typed credentials and saves nothing.
+func TestTestConnection(t *testing.T) {
+	e := newGitEnv(t, basic("x-access-token", "tok"))
+	e.host.SetAPIToken("tok")
+	e.host.Repo(t, "team/api")
+	store.CreateProject(ctx, e.pool, "platform")
+	test := func(body map[string]any) resp {
+		b := map[string]any{"project": "platform", "kind": "github", "url": e.host.URL, "auth": map[string]string{"token": "tok"}}
+		for k, v := range body {
+			b[k] = v
+		}
+		return e.call("POST", "/api/connections/test", b)
+	}
+	before := [2]int{e.count("SELECT count(*) FROM connections"), e.count("SELECT count(*) FROM audit_log")}
+
+	if got := test(nil).want(http.StatusOK).json(); got["ok"] != true || got["tested"] != true {
+		t.Errorf("good credentials = %v", got)
+	}
+	if n := hostListCalls(e); n != 1 {
+		t.Errorf("the host got %d list calls, want 1", n)
+	}
+	if r := test(map[string]any{"auth": map[string]string{"token": "wrong"}}).want(http.StatusBadGateway); r.code() != "host_unreachable" || strings.Contains(r.Body.String(), "wrong") {
+		t.Errorf("wrong token: %s", r.Body)
+	}
+	if got := test(map[string]any{"kind": "generic-git", "auth": map[string]string{}}).want(http.StatusOK).json(); got["tested"] != false || got["ok"] != false {
+		t.Errorf("generic-git = %v", got)
+	}
+	test(map[string]any{"url": "http://insecure.example"}).want(http.StatusBadRequest)
+	test(map[string]any{"auth": map[string]string{}}).want(http.StatusBadRequest)
+
+	if after := [2]int{e.count("SELECT count(*) FROM connections"), e.count("SELECT count(*) FROM audit_log")}; after != before {
+		t.Errorf("connections and audit rows %v before, %v after: a test must store nothing", before, after)
+	}
+}
+
 // A user may make 30 list calls a minute; the 31st is refused before it reaches the host.
 func TestConnectionRepositoriesRateLimit(t *testing.T) {
 	e := newGitEnv(t, basic("x-access-token", "tok"))

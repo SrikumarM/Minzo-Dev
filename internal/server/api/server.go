@@ -204,6 +204,7 @@ func (s *Server) table() []route {
 		project(r("DELETE", "/api/environments/{id}/resources/{resourceId}", rbac.EnvironmentsResourcesEdit, s.deleteResource)),
 		project(r("GET", "/api/connections", rbac.ConnectionsView, s.connections)),
 		project(r("POST", "/api/connections", rbac.ConnectionsCreate, s.createConnection)),
+		project(r("POST", "/api/connections/test", rbac.ConnectionsCreate, s.testConnection)),
 		project(r("PATCH", "/api/connections/{id}", rbac.ConnectionsEdit, s.updateConnection)),
 		project(r("DELETE", "/api/connections/{id}", rbac.ConnectionsDelete, s.deleteConnection)),
 		project(r("GET", "/api/variable-groups", rbac.VariableGroupsView, s.variableGroups)),

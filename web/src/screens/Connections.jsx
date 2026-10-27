@@ -3,13 +3,15 @@
 // Connections (docs/web-ui.md section 11): the project's connections, created and edited in a
 // dialog. auth and the webhook secret are write-only: the edit form shows "Set" with Replace and
 // never a value.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../lib/api.js';
 import { AUTH, GIT_KINDS, connectionBody } from '../lib/admin.js';
 import { useAction, usePoll } from '../hooks.js';
 import { CopyButton } from '../ui/Copy.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
 import { Chip } from '../ui/Chip.jsx';
+import { Confirm } from '../ui/Confirm.jsx';
+import { OverflowMenu } from '../ui/OverflowMenu.jsx';
 import { CHECK, Field, LABEL } from '../ui/Field.jsx';
 import { Empty } from '../ui/Empty.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
@@ -22,6 +24,8 @@ import { everyPage } from '../lib/dashboard.js';
 
 const KINDS = Object.keys(AUTH);
 const METHODS = { token: 'Token', basic: 'Username and password', none: 'None, a public repository' };
+// the kinds the server can test before saving: those with a repository list (gitprovider.Listable)
+const TESTABLE = ['github', 'gitlab', 'ms-git-repos'];
 const webhooked = (mode) => mode === 'webhook' || mode === 'both';
 const dash = <span className="text-ink-2">-</span>;
 // a sentence the form says about the choice above it: a warning, or a quiet hint
@@ -31,9 +35,11 @@ const HINT = '-mt-1.5 mb-3.5 text-sm text-ink-2';
 export default function Connections({ project, session }) {
   const list = usePoll(() => everyPage('/api/connections'), 15000);
   const [editing, setEditing] = useState(null); // {} for a new connection
+  const [deleting, setDeleting] = useState(null);
   const [search, setSearch] = useState('');
   const toast = useToast();
   const edit = session.can('connections.edit', project);
+  const remove = session.can('connections.delete', project);
   const add = session.can('connections.create', project) && (
     <button type="button" className="primary" onClick={() => setEditing({})}>
       New connection
@@ -53,7 +59,7 @@ export default function Connections({ project, session }) {
         {(d) => (
           <>
             <Toolbar searchLabel="Search connections" search={search} onSearch={setSearch} count={`${shown(d).length} of ${mine(d).length}`} />
-            <Table label="Connections" head={['Name', 'Kind', 'Trigger mode', 'Webhook URL', 'Poll health', 'Status health', ...(edit ? [''] : [])]}>
+            <Table label="Connections" head={['Name', 'Kind', 'Trigger mode', 'Webhook URL', 'Poll health', 'Status health', ...(edit || remove ? [''] : [])]}>
               {shown(d).map((c) => (
                 <tr key={c.id}>
                   <td>
@@ -78,11 +84,16 @@ export default function Connections({ project, session }) {
                   <td>
                     <StatusHealth c={c} />
                   </td>
-                  {edit && (
+                  {(edit || remove) && (
                     <td className="text-right">
-                      <button type="button" className="text" aria-label={`Edit ${c.name}`} onClick={() => setEditing(c)}>
-                        Edit
-                      </button>
+                      <span className="inline-flex items-center gap-1">
+                        {edit && (
+                          <button type="button" className="text" aria-label={`Edit ${c.name}`} onClick={() => setEditing(c)}>
+                            Edit
+                          </button>
+                        )}
+                        {remove && <OverflowMenu label={`More actions for ${c.name}`} items={[{ label: 'Delete', danger: true, onSelect: () => setDeleting(c) }]} />}
+                      </span>
                     </td>
                   )}
                 </tr>
@@ -92,6 +103,21 @@ export default function Connections({ project, session }) {
           </>
         )}
       </Panel>
+      {deleting && (
+        <Confirm
+          title={`Delete connection ${deleting.name}?`}
+          label="Delete connection"
+          path={`/api/connections/${deleting.id}`}
+          text={`Its stored credentials and webhook secret are removed. A connection that a pipeline uses cannot be deleted: delete or move those pipelines first.`}
+          onClose={(changed) => {
+            setDeleting(null);
+            if (changed) {
+              toast(`Connection ${deleting.name} deleted`);
+              list.reload();
+            }
+          }}
+        />
+      )}
       {editing && (
         <ConnectionForm
           conn={editing.id ? editing : null}
@@ -157,9 +183,21 @@ function ConnectionForm({ conn, project, onClose }) {
     reportStatus: conn ? Boolean(conn.reportStatus) : true,
   }));
   const act = useAction();
+  const test = useAction();
+  const [tested, setTested] = useState(false); // the last test passed; cleared when its inputs change
+  useEffect(() => {
+    setTested(false);
+    test.clear();
+  }, [f.kind, f.url, f.method, f.token, f.username, f.password]); // eslint-disable-line react-hooks/exhaustive-deps
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
   const git = GIT_KINDS.includes(f.kind);
   const fromWebhook = conn && conn.triggerMode === 'webhook' && f.triggerMode !== 'webhook';
+
+  const canTest = TESTABLE.includes(f.kind) && f.replaceAuth && f.url && (f.method === 'token' ? f.token : f.username && f.password);
+  const runTest = async () => {
+    const { kind, url, auth } = connectionBody(null, f, project);
+    setTested(Boolean(await test.run(() => api('/api/connections/test', { method: 'POST', body: { project, kind, url, auth } }))));
+  };
 
   const submit = async () => {
     const body = connectionBody(conn, f, project);
@@ -200,6 +238,15 @@ function ConnectionForm({ conn, project, onClose }) {
         <Secret label="Credentials" onReplace={() => setF({ ...f, replaceAuth: true })} />
       )}
       {conn && f.url !== conn.url && !f.replaceAuth && <p className={WARN}>A new URL needs new credentials. Replace them too.</p>}
+      {canTest && (
+        <div className="mb-3.5 flex flex-wrap items-center gap-3" role="status">
+          <button type="button" disabled={test.busy || act.busy} onClick={runTest}>
+            {test.busy ? 'Testing...' : 'Test connection'}
+          </button>
+          {tested && <span className="text-sm text-ok">Connected. The host accepted the URL and credentials.</span>}
+          {test.error && <span className="text-sm text-bad">{test.error.message}</span>}
+        </div>
+      )}
 
       {git && (
         <>

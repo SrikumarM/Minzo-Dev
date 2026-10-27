@@ -225,6 +225,57 @@ func (s *Server) createConnection(c *call) error {
 	return s.writeConnection(c, http.StatusCreated, conn)
 }
 
+// testConnection checks the url and credentials of a connection that is not saved yet, by asking
+// the host for one repository. It stores nothing. Only the kinds with a repository list can be
+// tested; the others have no call that needs no repository and answer tested false.
+func (s *Server) testConnection(c *call) error {
+	var b struct {
+		Project, Kind, URL string
+		Auth               gitprovider.Auth
+	}
+	if err := decode(c, &b); err != nil {
+		return err
+	}
+	if err := c.project(&b.Project); err != nil {
+		return err
+	}
+	if err := access(c, rbac.ConnectionsCreate, b.Project, true, "project"); err != nil {
+		return err
+	}
+	if !gitprovider.Listable(b.Kind) {
+		writeJSON(c.w, http.StatusOK, map[string]bool{"ok": false, "tested": false})
+		return nil
+	}
+	if _, err := gitprovider.CheckConnectionURL(b.URL); err != nil {
+		return badRequest("url must be an https URL without user info, query or fragment")
+	}
+	if err := gitprovider.CheckAuth(b.Kind, b.Auth); err != nil {
+		return badRequest("%v", err)
+	}
+	if n, err := store.RecordAttempt(c.ctx(), s.pool, "conntest:"+itoa(c.p.User.ID)); err != nil {
+		return err
+	} else if n > repoCalls {
+		return errRateLimited
+	}
+	hc, err := s.hostClient()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(c.ctx(), 30*time.Second)
+	defer cancel()
+	_, err = gitprovider.ListRepositories(ctx, hc, b.Kind, b.URL, b.Auth, "", "", 1)
+	var rl *gitprovider.RateLimitError
+	switch {
+	case errors.As(err, &rl):
+		return &apiError{status: http.StatusTooManyRequests, code: "rate_limited",
+			msg: "the git host is limiting calls; try again after " + rl.Until.UTC().Format("15:04 MST")}
+	case err != nil:
+		return hostUnreachable("the host did not accept the url and credentials: %v", err)
+	}
+	writeJSON(c.w, http.StatusOK, map[string]bool{"ok": true, "tested": true})
+	return nil
+}
+
 // pathConnection loads the {id} connection and checks perm in its project.
 func (s *Server) pathConnection(c *call, perm rbac.Permission) (store.Connection, error) {
 	id, err := pathID(c, "id")

@@ -25,6 +25,54 @@ test('a connection is created from a dialog and appears in the list', async ({ p
   await shot(page, 'connections');
 });
 
+test.describe('the test call', () => {
+  // the stubbed host refusal is a 502 the page logs
+  test.use({ allowCalls: ['502 /api/connections/test'] });
+  test('Test connection appears for a git kind once credentials are typed, and shows the host answer', async ({ page }) => {
+    let calls = 0;
+    await page.route('**/api/connections/test', (route) => {
+      calls += 1;
+      return calls === 1
+        ? route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true,"tested":true}' })
+        : route.fulfill({ status: 502, contentType: 'application/json', body: '{"error":{"code":"host_unreachable","message":"the host did not accept the url and credentials: 401"}}' });
+    });
+    await page.goto('/p/web/connections');
+    await page.getByRole('button', { name: 'New connection' }).click();
+    const dialog = page.getByRole('dialog', { name: 'New connection' });
+    await dialog.getByLabel(/^URL/).fill('https://github.example.internal');
+    await expect(dialog.getByRole('button', { name: 'Test connection' })).toHaveCount(0);
+    await dialog.getByLabel('Token').fill('e2e-token');
+    await dialog.getByRole('button', { name: 'Test connection' }).click();
+    await expect(dialog.getByText('Connected. The host accepted the URL and credentials.')).toBeVisible();
+    await dialog.getByLabel('Token').fill('e2e-token-2');
+    await expect(dialog.getByText('Connected.')).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Test connection' }).click();
+    await expect(dialog.getByText(/did not accept the url and credentials/)).toBeVisible();
+    await dialog.getByLabel('Kind').selectOption('registry');
+    await expect(dialog.getByRole('button', { name: 'Test connection' })).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+  });
+});
+
+test('a connection is deleted from its row menu after a confirmation', async ({ page }) => {
+  await page.goto('/p/web/connections');
+  await page.getByRole('button', { name: 'New connection' }).click();
+  const form = page.getByRole('dialog', { name: 'New connection' });
+  await form.getByLabel('Kind').selectOption('registry');
+  await form.getByLabel('Name', { exact: true }).fill('e2e-doomed');
+  await form.getByLabel(/^URL/).fill('https://doomed.example.internal');
+  await form.getByLabel('Username').fill('robot');
+  await form.getByLabel('Password').fill('e2e-doomed-password');
+  await form.getByRole('button', { name: 'Create connection' }).click();
+  await expect(page.getByRole('row').filter({ hasText: 'e2e-doomed' })).toBeVisible();
+  await page.getByRole('button', { name: 'More actions for e2e-doomed' }).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  const confirm = page.getByRole('dialog', { name: 'Delete connection e2e-doomed?' });
+  await confirm.getByRole('button', { name: 'Delete connection' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Connection e2e-doomed deleted' })).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: 'e2e-doomed' })).toHaveCount(0);
+});
+
 test("a connection's secrets read Set with Replace, and the page never holds them", async ({ page }) => {
   await page.goto('/p/web/connections');
   await page.getByRole('button', { name: 'Edit web-git' }).click();

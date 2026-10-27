@@ -226,7 +226,7 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `POST /api/environments` | `environments.create` |
 | `POST /api/environments/{id}/checks` | `environments.checks.edit` |
 | `PATCH` and `DELETE /api/environments/{id}/resources/{resourceId}` | `environments.resources.edit` |
-| `/api/connections` | `connections.view`, `connections.create`, `connections.edit`, `connections.delete` |
+| `/api/connections` (`POST /api/connections/test` needs `connections.create`) | `connections.view`, `connections.create`, `connections.edit`, `connections.delete` |
 | `/api/variable-groups` | `variablegroups.view`, `variablegroups.create`, `variablegroups.edit`, `variablegroups.delete` |
 | `/api/secure-files` | `securefiles.view`, `securefiles.upload`, `securefiles.delete` |
 | `GET /api/projects/{p}/pipelines…` | `pipelines.view` |

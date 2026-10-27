@@ -251,6 +251,10 @@ func matrixRows() []matrixRow {
 			f.agent() // creates project matrix
 			return "/api/connections", map[string]string{"project": "matrix", "name": "c" + f.next(), "kind": "generic-git", "url": "https://git.example"}
 		}},
+		{"POST", "/api/connections/test", "ynnnnhnn", func(f *fixtures, _ store.User) (string, any) {
+			f.agent() // creates project matrix
+			return "/api/connections/test", map[string]any{"project": "matrix", "kind": "generic-git", "url": "https://git.example"}
+		}},
 		{"PATCH", "/api/connections/{id}", "ynnnnhnn", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/connections/" + itoa(f.connection("c"+f.next()).ID), map[string]any{"pollIntervalSeconds": 60}
 		}},
