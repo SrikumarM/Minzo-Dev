@@ -34,7 +34,8 @@ func AddTestReport(ctx context.Context, db DB, k JobKey, r protocol.TestReport) 
 		q = `INSERT INTO test_runs (dispatch_id, key, step_seq, title, format, platform, configuration, passed, failed, skipped,
 			duration_ms, artifact, failures)
 			SELECT ok.id, $6::text, $4::integer, $7::text, $8::text, $9::text, $10::text, $11::integer, $12::integer, $13::integer,
-				$14::bigint, $15::text, $16::jsonb FROM ok WHERE NOT EXISTS (SELECT 1 FROM dup)`
+				$14::bigint, $15::text, $16::jsonb FROM ok WHERE NOT EXISTS (SELECT 1 FROM dup)
+			ON CONFLICT (dispatch_id, key) DO NOTHING`
 		args = append(args, cut(t.Title, protocol.MaxTestName), cut(t.Format, protocol.MaxTestName), cut(t.Platform, protocol.MaxTestName),
 			cut(t.Configuration, protocol.MaxTestName), t.Passed, t.Failed, t.Skipped, t.DurationMs, noNUL(t.Artifact), failures)
 	} else {
@@ -42,7 +43,8 @@ func AddTestReport(ctx context.Context, db DB, k JobKey, r protocol.TestReport) 
 		q = `INSERT INTO test_coverage (dispatch_id, key, step_seq, format, files, lines_covered, lines_total, branches_covered,
 			branches_total, artifact)
 			SELECT ok.id, $6::text, $4::integer, $7::text, $8::integer, $9::bigint, $10::bigint, $11::bigint, $12::bigint, $13::text
-			FROM ok WHERE NOT EXISTS (SELECT 1 FROM dup)`
+			FROM ok WHERE NOT EXISTS (SELECT 1 FROM dup)
+			ON CONFLICT (dispatch_id, key) DO NOTHING`
 		args = append(args, cut(c.Format, protocol.MaxTestName), c.Files, c.LinesCovered, c.LinesTotal, c.BranchesCovered, c.BranchesTotal,
 			noNUL(c.Artifact))
 	}

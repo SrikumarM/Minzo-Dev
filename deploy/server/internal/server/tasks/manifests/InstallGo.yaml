@@ -18,4 +18,4 @@ inputs:
     type: string
   - name: goDownloadUrl
     type: string
-    default: https://go.dev/dl
+    default: https://dl.google.com/go

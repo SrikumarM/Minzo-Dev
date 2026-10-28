@@ -54,7 +54,10 @@ and can put it on `PATH` for the rest of the job.
       instead, with a `bin/python` link to its interpreter on Linux.
 3. With `disableDownloadFromRegistry: true` and no cached match, the task fails.
 4. Set the `pythonLocation` output. With `addToPath: true`, prepend the interpreter folder and
-   its scripts folder to `PATH` for the later steps of the job.
+   its scripts folder to `PATH` for the later steps of the job. On Linux, CPython's `lib` folder
+   is also prepended to `LD_LIBRARY_PATH`, for the setup script and the later steps, whatever
+   `addToPath` says: the registry's builds look for `libpython` only in the tool cache folder
+   they were built for, `/opt/hostedtoolcache`, and do not start from anywhere else without it.
 5. The task fails when no version fits, or when the download or install fails.
 
 ## Examples

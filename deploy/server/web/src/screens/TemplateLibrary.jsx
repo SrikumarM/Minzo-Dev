@@ -615,7 +615,7 @@ function SyncDialog({ project, base, l, dirty, onClose, onDone }) {
             <input maxLength={2000} value={form.message} onChange={(e) => set({ message: e.target.value })} />
           </Field>
           <p className="text-sm text-ink-2">
-            Commits as you with the connection's token. The folder's .yml and .yaml files then match the library: files it no longer has are deleted, other files stay.
+            Commits as you with the connection's token. The folder's .yml and .yaml files then match the library: files it no longer has are deleted, other files stay. At the repository root nothing is deleted.
           </p>
         </>
       ) : (

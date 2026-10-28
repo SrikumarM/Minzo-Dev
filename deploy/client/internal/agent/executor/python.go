@@ -76,6 +76,9 @@ func runInstallPython(ctx context.Context, s *stepRun) (string, error) {
 	dir := s.cachedTool(tool, version, arch)
 	s.log(fmt.Sprintf("%s %s is in %s", tool, version, dir))
 	s.setOutput("pythonLocation", dir)
+	if tool == "Python" && runtime.GOOS != "windows" {
+		s.setJobEnv("LD_LIBRARY_PATH", pythonLibPath(s, dir))
+	}
 	if boolInput(s, "addToPath", true) {
 		if runtime.GOOS == "windows" {
 			s.prependPath(dir)
@@ -147,6 +150,10 @@ func installCPython(ctx context.Context, s *stepRun, spec, arch string) (string,
 	}
 	tools := s.toolsDir()
 	env := append(slices.Clip(s.env), "AGENT_TOOLSDIRECTORY="+tools, "RUNNER_TOOL_CACHE="+tools)
+	if platform == "linux" {
+		// The setup script runs the interpreter it installed.
+		env = append(env, "LD_LIBRARY_PATH="+pythonLibPath(s, filepath.Join(tools, "Python", version, arch)))
+	}
 	r, err := s.exec(setup, tmp, env)
 	switch {
 	case err != nil:
@@ -229,6 +236,18 @@ func installPyPy(ctx context.Context, s *stepRun, spec, arch string) (string, er
 		return fmt.Errorf("the PyPy archive holds no bin/pypy3")
 	})
 	return version, err
+}
+
+// pythonLibPath is LD_LIBRARY_PATH with the lib folder of the CPython install dir first. The
+// registry's Linux builds look for libpython only in the tool cache folder they were built in,
+// /opt/hostedtoolcache, so an interpreter anywhere else cannot start without it.
+func pythonLibPath(s *stepRun, dir string) string {
+	lib := filepath.Join(dir, "lib")
+	old := envValue(s.env, "LD_LIBRARY_PATH")
+	if old == "" || slices.Contains(filepath.SplitList(old), lib) {
+		return cmp.Or(old, lib)
+	}
+	return lib + string(os.PathListSeparator) + old
 }
 
 // flatten moves the contents of dir's one top folder, if it has one, up into dir.

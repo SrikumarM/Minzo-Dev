@@ -138,8 +138,8 @@ func javaEnv(s *stepRun, env []string) ([]string, error) {
 }
 
 // publishJUnit publishes the JUnit files that testResultsFiles (def when empty) matches under
-// System.DefaultWorkingDirectory, as one run. No match is a warning. A matched broken link is
-// skipped, or fails the step when allowBrokenSymlinks is false.
+// System.DefaultWorkingDirectory, as one run. No match, and a publish that fails, are warnings. A
+// matched broken link is skipped, or fails the step when allowBrokenSymlinks is false.
 func publishJUnit(ctx context.Context, s *stepRun, def string) error {
 	if !boolInput(s, "publishJUnitResults", true) {
 		return nil
@@ -163,5 +163,9 @@ func publishJUnit(ctx context.Context, s *stepRun, def string) error {
 		s.warn("no test result files match " + pattern)
 		return nil
 	}
-	return s.publishTestResults(ctx, testResults{Format: "JUnit", Files: files, RunTitle: s.inputs["testRunTitle"], Merge: true})
+	// A publish the server refuses is a warning, as in DotNetCli: the build result stands.
+	if err := s.publishTestResults(ctx, testResults{Format: "JUnit", Files: files, RunTitle: s.inputs["testRunTitle"], Merge: true}); err != nil {
+		s.warn("the test results were not published: " + err.Error())
+	}
+	return nil
 }

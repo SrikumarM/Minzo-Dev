@@ -250,11 +250,10 @@ func runMSBuild(s *stepRun, argv []string, dir string, issues bool) (string, err
 	if !issues {
 		return runCLI(s, argv, dir, s.env)
 	}
-	s.log("##[command]" + strings.Join(argv, " "))
+	s.command(argv)
 	var mu sync.Mutex
 	seen := map[protocol.Issue]bool{} // by issue: the summary repeats a line without its node prefix
-	p, err := s.procs.start(argv, dir, s.env, func(line string, cut bool) {
-		s.onLine(line, cut)
+	return runTapped(s, argv, dir, s.env, "", func(line string) {
 		is, ok := msbuildIssue(line)
 		if !ok {
 			return
@@ -267,21 +266,5 @@ func runMSBuild(s *stepRun, argv []string, dir string, issues bool) (string, err
 			is.Message = s.m.Mask(is.Message)
 			s.addIssue(is)
 		}
-	}, s.lineLimit)
-	if err != nil {
-		return "", err
-	}
-	r := s.wait(p)
-	switch {
-	case r.err != nil:
-		return "", r.err
-	case r.stopped: // the executor ended the attempt and gives the result
-	case r.signal != "":
-		s.addIssue(protocol.Issue{Type: protocol.IssueError, Message: "the process was ended by the signal " + r.signal})
-	case r.exitCode != 0:
-		s.addIssue(protocol.Issue{Type: protocol.IssueError, Message: fmt.Sprintf("MSBuild exited with code %d", r.exitCode)})
-	default:
-		return protocol.Succeeded, nil
-	}
-	return protocol.Failed, nil
+	})
 }

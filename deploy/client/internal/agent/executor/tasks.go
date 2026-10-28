@@ -244,16 +244,27 @@ func runPythonRun(_ context.Context, s *stepRun) (string, error) {
 // on stderr with failOnStderr. With warnings, a stdout line "WARNING: <text>" is also a warning
 // issue, which is how PowerShell prints a warning.
 func runScript(s *stepRun, argv []string, dir string, env []string, cmdLine string, warnings bool) (string, error) {
-	var stderr atomic.Bool
-	onOut := s.onLine
+	var tap func(string)
 	if warnings {
-		onOut = func(line string, cut bool) {
-			s.onLine(line, cut)
+		tap = func(line string) {
 			if text, ok := strings.CutPrefix(line, "WARNING: "); ok {
 				s.mu.Lock()
 				s.fx.issues = append(s.fx.issues, protocol.Issue{Type: protocol.IssueWarning, Message: s.m.Mask(text)})
 				s.mu.Unlock()
 			}
+		}
+	}
+	return runTapped(s, argv, dir, env, cmdLine, tap)
+}
+
+// runTapped is runScript that also hands each stdout line to tap, when tap is set.
+func runTapped(s *stepRun, argv []string, dir string, env []string, cmdLine string, tap func(string)) (string, error) {
+	var stderr atomic.Bool
+	onOut := s.onLine
+	if tap != nil {
+		onOut = func(line string, cut bool) {
+			s.onLine(line, cut)
+			tap(line)
 		}
 	}
 	p, err := s.procs.startWith(argv, dir, env, onOut, s.lineLimit, procOpts{cmdLine: cmdLine,

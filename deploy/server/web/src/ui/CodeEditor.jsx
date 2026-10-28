@@ -22,9 +22,8 @@ import { format, problems } from '../lib/yamlformat.js';
 // The look follows the app's tokens (app.css), so it is right in both themes.
 const theme = EditorView.theme({
   '&': { backgroundColor: 'var(--panel)', color: 'var(--ink)', fontSize: '12.5px', border: '1px solid var(--edge)', borderRadius: '6px', maxHeight: '75vh' },
-  '.cm-scroller': { overflow: 'auto' },
   '&.cm-focused': { outline: '2px solid var(--live)', outlineOffset: '1px' },
-  '.cm-scroller': { fontFamily: "'JetBrains Mono Variable', ui-monospace, monospace", lineHeight: '20px' },
+  '.cm-scroller': { overflow: 'auto', fontFamily: "'JetBrains Mono Variable', ui-monospace, monospace", lineHeight: '20px' },
   '.cm-content': { caretColor: 'var(--ink)' },
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--ink)' },
   '.cm-gutters': { backgroundColor: 'var(--paper)', color: 'var(--ink-2)', borderRight: '1px solid var(--rule)' },

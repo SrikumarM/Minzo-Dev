@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -44,7 +45,7 @@ func runInstallGo(ctx context.Context, s *stepRun) (string, error) {
 		if runtime.GOOS == "windows" {
 			ext = ".zip"
 		}
-		url := fmt.Sprintf("%s/go%s.%s-%s%s", strings.TrimSuffix(inputOr(s, "goDownloadUrl", "https://go.dev/dl"), "/"),
+		url := fmt.Sprintf("%s/go%s.%s-%s%s", strings.TrimSuffix(inputOr(s, "goDownloadUrl", "https://dl.google.com/go"), "/"),
 			version, runtime.GOOS, runtime.GOARCH, ext)
 		var err error
 		if dir, err = s.cacheTool("go", version, arch, func(dir string) error {
@@ -100,6 +101,10 @@ func verifySHA256(ctx context.Context, s *stepRun, file, sums, name string) erro
 	if want == "" {
 		s.warn("no checksum is published at " + redactURL(sums) + ", so the download was not verified")
 		return nil
+	}
+	if _, err := hex.DecodeString(want); err != nil || len(want) != 2*sha256.Size {
+		// Such as a web page a site answers for every path.
+		return fmt.Errorf("%s holds no sha256 checksum", redactURL(sums))
 	}
 	if err := checkHash(file, sha256.New(), want); err != nil {
 		return err

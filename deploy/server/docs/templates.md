@@ -62,7 +62,7 @@ To require a library in an environment's `required_template` check, name it `lib
 
 1. Choose one of the project's git connections. The list shows the connections you can view.
 2. Choose the repository (or type its path), the branch and a folder, for example `ci`. Leave the folder empty for the repository root.
-3. **Push to git** commits the newest version into the folder as one commit by you, with the connection's token. The folder's `.yml` and `.yaml` files then match the library exactly: files the library no longer has are deleted; other files, such as a README, stay. The push needs a token with write access, and a protected branch refuses it.
+3. **Push to git** commits the newest version into the folder as one commit by you, with the connection's token. The folder's `.yml` and `.yaml` files then match the library exactly: files the library no longer has are deleted; other files, such as a README, stay. A push to the repository root deletes nothing, because the root also holds pipeline and other YAML files. The push needs a token with write access, and a protected branch refuses it.
 4. **Pull from git** reads the folder's `.yml` and `.yaml` files at the branch head and adds them as a new version when they differ from the newest one.
 
 The dialog remembers the last connection, repository, branch and folder. Sync never runs on its own.

@@ -74,6 +74,6 @@ func dirInput(s *stepRun, name string) string {
 // runCLI logs argv as the step's command line and runs it to its end; a non-zero exit fails
 // the step.
 func runCLI(s *stepRun, argv []string, dir string, env []string) (string, error) {
-	s.log("##[command]" + strings.Join(argv, " "))
+	s.command(argv)
 	return runScript(s, argv, dir, env, "", false)
 }

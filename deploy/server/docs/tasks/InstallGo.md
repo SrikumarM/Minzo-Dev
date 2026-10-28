@@ -26,7 +26,7 @@ rest of the job.
 | `version` | — | string | `1.10` | A Go release number, such as `1.23.4` | Yes | Toolchain release to use. |
 | `goPath` | — | string | — | — | No | Value for the `GOPATH` environment variable in later steps. Empty leaves `GOPATH` alone. |
 | `goBin` | — | string | — | — | No | Value for the `GOBIN` environment variable in later steps. Empty leaves `GOBIN` alone. |
-| `goDownloadUrl` | — | string | `https://go.dev/dl` | A base URL laid out like the official download site | No | Where to download Go archives from. Point it at an internal mirror or a compatible Go distribution. |
+| `goDownloadUrl` | — | string | `https://dl.google.com/go` | A base URL laid out like the official download site | No | Where to download Go archives from. Point it at an internal mirror or a compatible Go distribution. |
 
 ## Outputs
 
@@ -41,8 +41,10 @@ None.
    architecture: `tar.gz` on Linux, `zip` on Windows. Retries, proxy and certificates follow the
    agent's download rules ([agents.md](../agents.md#tool-cache)); a 404 is not tried again.
    The server's externals mirror is not used yet ([TD-101](../tech-debt.md#register)).
-3. Check the archive against the sha256 at `<archive URL>.sha256`. A mismatch fails the task;
-   a mirror that publishes no checksum gives a warning.
+3. Check the archive against the sha256 at `<archive URL>.sha256`. A mismatch fails the task,
+   and so does an answer there that is not a sha256, such as the web page `https://go.dev/dl`
+   serves for that path: use the file host behind it, the default. A mirror that publishes no
+   checksum (404) gives a warning.
 4. Extract the archive into the tool cache and mark the folder complete.
 5. Prepend the toolchain's `bin` folder to `PATH`, and set `GOROOT`, for the later steps of the
    job.

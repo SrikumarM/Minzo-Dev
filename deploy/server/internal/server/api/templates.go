@@ -286,6 +286,9 @@ func checkTemplateFiles(files map[string]string) error {
 		if len(body) > maxTemplateFileBytes {
 			return unprocessable(nil, "%s is over the %d KB limit of a template file", p, maxTemplateFileBytes>>10)
 		}
+		if strings.ContainsRune(body, 0) {
+			return unprocessable(nil, "%s holds a NUL byte, so it is not a text file", p)
+		}
 		total += len(body)
 	}
 	if total > maxTemplateBytes {
@@ -543,7 +546,8 @@ func (t *syncTarget) record(commit string) store.TemplateSync {
 type syncBody struct{ Connection, Repo, Branch, Folder, Message string }
 
 // pushTemplates commits the library's head version into the folder of a branch as one commit by
-// the caller, so the folder's .yml and .yaml files are then exactly the library's files.
+// the caller, so the folder's .yml and .yaml files are then exactly the library's files. A push to
+// the repository root deletes nothing.
 // shortcut: the push goes straight to the branch, as the YAML editor's does; add "push to a new branch and open a pull request" when teams protect the branch (TD-144).
 func (s *Server) pushTemplates(c *call) error {
 	var b syncBody
@@ -573,7 +577,9 @@ func (s *Server) pushTemplates(c *call) error {
 	}
 	files := map[string][]byte{}
 	for _, p := range existing {
-		if rel, ok := t.inFolder(p); ok {
+		// At the repository root the YAML files are not the library's alone (pipelines, compose
+		// files), so a root push adds and updates but never deletes.
+		if rel, ok := t.inFolder(p); ok && t.folder != "" {
 			if _, keep := head.Files[rel]; !keep {
 				files[p] = nil
 			}
