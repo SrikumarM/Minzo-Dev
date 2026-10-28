@@ -59,6 +59,7 @@ func (j *jobProcs) start(argv []string, dir string, env []string, onLine func(li
 type procOpts struct {
 	onStderr func(line string, cut bool) // stderr lines go here instead of to onLine
 	cmdLine  string                      // Windows: the exact command line, which Go's argument quoting cannot give cmd.exe
+	outLimit func() int                  // stdout lines are cut here instead of at lineLimit
 }
 
 // startWith is start with the options o.
@@ -90,6 +91,9 @@ func (j *jobProcs) startWith(argv []string, dir string, env []string, onLine fun
 	}
 	if o.onStderr != nil {
 		p.stderr.emit = o.onStderr
+	}
+	if o.outLimit != nil {
+		p.stdout.limit = o.outLimit
 	}
 	setProcAttr(cmd)
 	if o.cmdLine != "" {

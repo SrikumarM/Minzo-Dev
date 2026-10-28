@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/TwineFeedAuth.md. Keep the two in step.
+name: TwineFeedAuth
+version: 1.0.0
+friendlyName: twine feed authenticate
+description: Writes a temporary .pypirc with upload credentials from package-feed connections and points the PYPIRC_PATH variable at it.
+category: Package
+pools: [agent]
+inputs:
+  - name: feedConnection
+    aliases: [federatedFeedConnection]
+    type: connection:package-feed
+  - name: feedUrl
+    type: string
+  - name: artifactFeed
+    type: connection:package-feed
+  - name: pythonUploadServiceConnection
+    type: connection:package-feed

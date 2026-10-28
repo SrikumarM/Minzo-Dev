@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/PipFeedAuth.md. Keep the two in step.
+name: PipFeedAuth
+version: 1.0.0
+friendlyName: pip feed authenticate
+description: Points pip at private package indexes for the rest of the job, with the credentials of package-feed connections in the index URLs.
+category: Package
+pools: [agent]
+inputs:
+  - name: feedConnection
+    aliases: [federatedFeedConnection]
+    type: connection:package-feed
+  - name: feedUrl
+    type: string
+  - name: artifactFeeds
+    type: connection:package-feed
+  - name: pythonDownloadServiceConnections
+    type: connection:package-feed
+  - name: onlyAddExtraIndex
+    type: boolean
+    default: 'false'

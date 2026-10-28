@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/ImageStructureTest.md. Keep the two in step.
+name: ImageStructureTest
+version: 1.0.0
+friendlyName: Container structure tests
+description: Pulls a container image from a registry, checks its structure with container-structure-test, and publishes the results to the Tests tab.
+category: Test
+pools: [agent]
+inputs:
+  - name: dockerRegistryServiceConnection
+    type: connection:registry
+    required: true
+  - name: repository
+    type: string
+    required: true
+  - name: tag
+    type: string
+    default: $(Build.BuildId)
+  - name: configFile
+    type: filePath
+    required: true
+  - name: testRunTitle
+    type: string
+  - name: failTaskOnFailedTests
+    type: boolean
+    default: 'false'

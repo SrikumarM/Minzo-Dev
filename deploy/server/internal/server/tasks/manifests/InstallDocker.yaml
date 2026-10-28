@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/InstallDocker.md. Keep the two in step.
+name: InstallDocker
+version: 1.0.0
+friendlyName: Install the docker CLI
+description: Installs a docker CLI version from the static release archives and puts it on PATH for the rest of the job.
+category: Tool
+pools: [agent]
+inputs:
+  - name: dockerVersion
+    type: string
+    default: latest
+    required: true
+  - name: releaseType
+    type: pickList
+    default: stable
+    options: [stable, edge, test, nightly]

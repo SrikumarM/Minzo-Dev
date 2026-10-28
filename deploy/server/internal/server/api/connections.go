@@ -92,7 +92,7 @@ type connectionFields struct {
 	ReportStatus        *bool
 }
 
-var connectionKinds = []string{gitprovider.GitHub, gitprovider.GitLab, gitprovider.MSGit, gitprovider.GenericGit, "registry", "package-feed", "generic"}
+var connectionKinds = []string{gitprovider.GitHub, gitprovider.GitLab, gitprovider.MSGit, gitprovider.GenericGit, "registry", "package-feed", "kubernetes", "generic"}
 
 // apply checks b against the rules of docs/api/rest.md (/api/connections) and writes it over c,
 // sealing the secrets. A c without an ID is a new connection, whose auth is checked even when b

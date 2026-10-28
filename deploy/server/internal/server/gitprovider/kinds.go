@@ -43,6 +43,11 @@ type Auth struct {
 	Token    string `json:"token,omitempty"`
 	Username string `json:"username,omitempty"`
 	Password string `json:"password,omitempty"`
+	// A kubernetes connection's (ADR 0028, T3-2): a whole kubeconfig, or with a token the PEM CA
+	// certificate of the API server, or insecure to skip the server certificate check.
+	Kubeconfig string `json:"kubeconfig,omitempty"`
+	CACert     string `json:"caCert,omitempty"`
+	Insecure   bool   `json:"insecure,omitempty"`
 }
 
 // authShapes describes the auth each connection kind takes (R2).
@@ -55,6 +60,8 @@ var authShapes = map[string]string{
 	"generic":  "a token, or a username and password",
 	// An npm or NuGet feed (ADR 0028).
 	"package-feed": "a token, or a username and password",
+	// A cluster's API server (ADR 0028, T3-2).
+	"kubernetes": "a kubeconfig, or a token with an optional PEM caCert or insecure, not both",
 }
 
 // KindInfo names and describes a connection kind for the pickers, so the web UI holds no host
@@ -69,14 +76,16 @@ var KindInfos = []KindInfo{
 	{GenericGit, "Generic git", "Any git server reachable over https, with a token, a user name and password, or nothing."},
 	{"registry", "Container registry", "A container image registry, with a user name and password."},
 	{"package-feed", "Package feed", "An npm or NuGet feed, with a token or a user name and password."},
+	{"kubernetes", "Kubernetes", "A cluster's API server, with a kubeconfig, or a token and the server's CA certificate."},
 	{"generic", "Generic", "Any other service, with a token or a user name and password."},
 }
 
 // CheckAuth reports whether a has the shape kind takes (R2). Unknown JSON fields are the
 // decoder's to refuse.
 func CheckAuth(kind string, a Auth) error {
-	token := a.Token != "" && a.Username == "" && a.Password == ""
-	basic := a.Token == "" && a.Username != "" && a.Password != ""
+	k8s := a.Kubeconfig != "" || a.CACert != "" || a.Insecure
+	token := a.Token != "" && a.Username == "" && a.Password == "" && !k8s
+	basic := a.Token == "" && a.Username != "" && a.Password != "" && !k8s
 	var ok bool
 	switch kind {
 	case GitHub, GitLab, MSGit:
@@ -87,6 +96,11 @@ func CheckAuth(kind string, a Auth) error {
 		ok = basic
 	case "generic", "package-feed":
 		ok = token || basic
+	case "kubernetes":
+		kubeconfig := a == Auth{Kubeconfig: a.Kubeconfig} && a.Kubeconfig != ""
+		clusterToken := a.Token != "" && a.Username == "" && a.Password == "" && a.Kubeconfig == "" &&
+			!(a.CACert != "" && a.Insecure) && (a.CACert == "" || strings.Contains(a.CACert, "-----BEGIN CERTIFICATE-----"))
+		ok = kubeconfig || clusterToken
 	default:
 		return fmt.Errorf("unknown connection kind %q", kind)
 	}

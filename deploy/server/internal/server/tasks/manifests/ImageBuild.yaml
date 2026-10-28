@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/ImageBuild.md. Keep the two in step.
+name: ImageBuild
+version: 1.0.0
+friendlyName: Build a container image
+description: Builds a container image from a Dockerfile with a BuildKit daemon or the docker CLI and, with a registry connection, pushes every tag.
+category: Build
+pools: [agent]
+inputs:
+  - name: dockerRegistryServiceConnection
+    type: connection:registry
+  - name: repository
+    type: string
+  - name: Dockerfile
+    type: filePath
+    default: Dockerfile
+    required: true
+  - name: buildContext
+    type: filePath
+    default: .
+  - name: tags
+    type: multiLine
+    default: $(Build.BuildId)

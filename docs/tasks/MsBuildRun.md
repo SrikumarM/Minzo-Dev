@@ -24,7 +24,7 @@ plus the platform, configuration and extra arguments.
 
 | Input | Aliases | Type | Default | Allowed values | Required | Description |
 |---|---|---|---|---|---|---|
-| `solution` | — | filePath | `**/*.sln` | — | Yes | Solutions or projects to build, as a path or glob pattern. Each match is built in turn. |
+| `solution` | — | filePath | `**/*.sln` | — | Yes | Solutions or projects to build, as a path or glob pattern. Each match is built in turn. When the default matches nothing, the `.slnx` solutions are built instead. |
 | `msbuildLocationMethod` | — | pickList | `version` | `version`, `location` | No | Find MSBuild by version (`version`) or give its path (`location`). |
 | `msbuildVersion` | — | pickList | `latest` | `latest`, `18.0`, `17.0`, `16.0`, `15.0`, `14.0`, `12.0`, `4.0` | No. Shown when `msbuildLocationMethod` = `version`. | MSBuild version to use. `latest` picks the newest installed. |
 | `msbuildArchitecture` | — | pickList | `x86` | `x86`, `x64`, `arm64` | No. Shown when `msbuildLocationMethod` = `version`. | Run the 32-bit, 64-bit or ARM64 MSBuild. |

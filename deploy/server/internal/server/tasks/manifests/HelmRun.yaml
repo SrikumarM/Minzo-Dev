@@ -1,0 +1,147 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/HelmRun.md. Keep the two in step.
+name: HelmRun
+version: 1.0.0
+friendlyName: Helm
+description: Runs a Helm 3 command, such as install, upgrade, rollback, uninstall or package, against a cluster from a kubernetes connection.
+category: Deploy
+pools: [agent]
+inputs:
+  - name: connectionType
+    type: pickList
+    default: Cloud
+    options: [Cloud, Kubernetes Service Connection, None]
+    unsupportedValues:
+      Cloud: cloud connections are not built yet
+    # The commands that reach a cluster; there the default Cloud is a compile error.
+    requiredWhen: command = create or delete or expose or get or install or ls or rollback or upgrade or uninstall
+  - name: cloudConnection
+    aliases: [cloudEndpoint]
+    type: connection:cloud
+    unsupported: cloud connections are not built yet
+  - name: cloudResourceGroup
+    type: string
+    unsupported: cloud connections are not built yet
+  - name: kubernetesCluster
+    type: string
+    unsupported: cloud connections are not built yet
+  - name: useClusterAdmin
+    type: boolean
+    unsupported: cloud connections are not built yet
+  - name: kubernetesServiceConnection
+    aliases: [kubernetesServiceEndpoint]
+    type: connection:kubernetes
+    requiredWhen: connectionType = Kubernetes Service Connection and command = create or delete or expose or get or install or ls or rollback or upgrade or uninstall
+  - name: namespace
+    type: string
+  - name: cloudConnectionForRegistry
+    aliases: [cloudEndpointForRegistry]
+    type: connection:cloud
+    unsupported: cloud connections are not built yet
+  - name: cloudResourceGroupForRegistry
+    type: string
+    unsupported: cloud connections are not built yet
+  - name: cloudContainerRegistry
+    type: string
+    unsupported: cloud connections are not built yet
+  - name: command
+    type: pickList
+    default: ls
+    options: [create, delete, expose, get, init, install, login, logout, ls, push, package, rollback, upgrade, uninstall]
+    required: true
+    unsupportedValues:
+      init: init installs Tiller, which Helm 3 removed
+      login: it logs in to a cloud container registry, and cloud connections are not built yet
+      logout: it logs out of a cloud container registry, and cloud connections are not built yet
+      push: it pushes to a cloud container registry, and cloud connections are not built yet
+  - name: chartType
+    type: pickList
+    default: Name
+    options: [Name, FilePath]
+  - name: chartName
+    type: string
+    requiredWhen: chartType = Name and command = install or upgrade or command = create
+  - name: chartPath
+    type: filePath
+    requiredWhen: chartType = FilePath and command = install or upgrade or command = package
+  - name: remoteRepo
+    type: string
+    unsupported: push needs a cloud container registry, and cloud connections are not built yet
+  - name: chartVersion
+    aliases: [version]
+    type: string
+  - name: releaseName
+    type: string
+  - name: overrideValues
+    type: multiLine
+  - name: valueFile
+    type: filePath
+  - name: destination
+    type: filePath
+    default: $(Build.ArtifactStagingDirectory)
+  - name: canaryimage
+    type: boolean
+    unsupported: it applies to Tiller, which Helm 3 removed
+  - name: upgradetiller
+    type: boolean
+    unsupported: it applies to Tiller, which Helm 3 removed
+  - name: updatedependency
+    type: boolean
+    default: 'false'
+  - name: save
+    type: boolean
+    default: 'true'
+  - name: install
+    type: boolean
+    default: 'true'
+  - name: recreate
+    type: boolean
+    default: 'false'
+    options: ['true', 'false']
+    unsupportedValues:
+      'true': Helm 3 removed --recreate-pods
+  - name: resetValues
+    type: boolean
+    default: 'false'
+  - name: force
+    type: boolean
+    default: 'false'
+  - name: waitForExecution
+    type: boolean
+    default: 'true'
+  - name: arguments
+    type: string
+  - name: enableTls
+    type: boolean
+    default: 'false'
+    options: ['true', 'false']
+    unsupportedValues:
+      'true': TLS to Tiller applies to Helm 2 only
+  - name: caCert
+    type: secureFile
+    unsupported: TLS to Tiller applies to Helm 2 only
+  - name: certificate
+    type: secureFile
+    unsupported: TLS to Tiller applies to Helm 2 only
+  - name: privatekey
+    type: secureFile
+    unsupported: TLS to Tiller applies to Helm 2 only
+  - name: tillernamespace
+    type: string
+    unsupported: it applies to Tiller, which Helm 3 removed
+  - name: failOnStderr
+    type: boolean
+    default: 'false'
+  - name: publishPipelineMetadata
+    type: boolean
+    default: 'true'
+  - name: chartNameForRegistry
+    type: string
+    unsupported: it names a chart in a cloud container registry, and cloud connections are not built yet
+  - name: chartPathForRegistry
+    type: filePath
+    unsupported: it names a chart in a cloud container registry, and cloud connections are not built yet
+outputs:
+  - name: helmExitCode
+  - name: helmOutput

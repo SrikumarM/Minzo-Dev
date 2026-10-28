@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/GradleFeedAuth.md. Keep the two in step.
+name: GradleFeedAuth
+version: 1.0.0
+friendlyName: Gradle feed authenticate
+description: Gives the Gradle builds of the rest of the job the credentials of a package-feed connection for its Maven repositories, through an init script.
+category: Package
+pools: [agent]
+inputs:
+  - name: buildFiles
+    type: multiLine
+  - name: repositoryUrl
+    type: multiLine
+  - name: feedConnection
+    type: connection:package-feed
+  - name: pluginToolVersion
+    type: string
+  - name: gradleUserHome
+    type: filePath

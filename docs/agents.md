@@ -45,7 +45,7 @@ System capabilities, detected each time the agent starts:
 | `Agent.OSArchitecture` | `X64` or `ARM64` |
 | `Agent.Version` | The agent version |
 | `Agent.ComputerName` | The host name |
-| `git`, `sh`, `pwsh`, `powershell`, `python3`, `python`, `docker`, `node`, `npm`, `java`, `dotnet`, `go`, `make`, `curl`, `tar`, `zip`, `unzip`, `psql`, `cmd`, `cmake`, `ant` | The tool's path, for each one found on `PATH`. No version is detected |
+| `git`, `sh`, `pwsh`, `powershell`, `python3`, `python`, `docker`, `node`, `npm`, `java`, `dotnet`, `go`, `make`, `curl`, `tar`, `zip`, `unzip`, `psql`, `cmd`, `cmake`, `ant`, `pod` | The tool's path, for each one found on `PATH`. No version is detected |
 | `bash` | The bash the script tasks run. On Linux, `bash` on `PATH`. On Windows, the `bash.exe` of Git for Windows (its `InstallPath` in `HKLM\SOFTWARE\GitForWindows`, then `%ProgramFiles%\Git\bin`), else the first `bash.exe` on `PATH` outside `System32` and `WindowsApps`, which start WSL. WSL bash is not detected |
 | `maven` | The path of `mvn` on `PATH`, for `MavenBuild@1` |
 | `node.js` | The path of `node` on `PATH`, for `GruntRun@1` and `GulpRun@1` |
@@ -535,10 +535,12 @@ Every installer download follows the same rules:
   waiting 1 s and then 2 s. Another 4xx answer, such as a 404 for a release that does not
   exist, fails at once. `InstallNode@1` takes its own retry count and delay.
 - Completeness: a body shorter or longer than its `Content-Length` fails the attempt.
-- Checksums: Go and Node.js downloads are checked against the sha256 their sites publish
-  (`<archive>.sha256`, `SHASUMS256.txt`), and .NET downloads against the sha512 in the release
-  index. A mirror that does not publish the checksum file gives a warning, not a failure. A
-  checksum that does not match fails the install.
+- Checksums: Go, Node.js, Helm and kubectl downloads are checked against the sha256 their
+  sites publish (`<archive>.sha256`, `SHASUMS256.txt`, `.sha256sum`), Ruby source releases
+  against the sha256 in the Ruby release index, and .NET downloads against the sha512 in the
+  release index. The docker static archives have no published checksum, so `InstallDocker@1`
+  warns that its download is not verified. A mirror that does not publish the checksum file
+  (a 404, or a 403 as S3-style hosts answer for a missing file) gives a warning, not a failure. A checksum that does not match fails the install.
 - Logs: a download URL is logged without its query string and user information, which may
   hold a signature or token.
 - Requests carry the `User-Agent` `ci-agent/<version>`.

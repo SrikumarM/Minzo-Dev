@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/InstallHelm.md. Keep the two in step.
+name: InstallHelm
+version: 1.0.0
+friendlyName: Install Helm
+description: Installs a Helm client version and puts it on PATH for the rest of the job.
+category: Tool
+pools: [agent]
+inputs:
+  - name: helmVersionToInstall
+    type: string
+    default: latest

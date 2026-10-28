@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/InstallKubectl.md. Keep the two in step.
+name: InstallKubectl
+version: 1.0.0
+friendlyName: Install kubectl
+description: Installs a kubectl client version and puts it on PATH for the rest of the job.
+category: Tool
+pools: [agent]
+inputs:
+  - name: kubectlVersion
+    type: string
+    default: latest

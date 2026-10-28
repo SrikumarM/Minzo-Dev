@@ -107,39 +107,23 @@ func runNpmFeedAuth(_ context.Context, s *stepRun) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("read workingFile: %w", err)
 	}
-	one, err := s.connection("feedConnection", "package-feed")
+	feeds, err := feedTargets(s, "customEndpoint")
 	if err != nil {
 		return "", err
 	}
 	var auth []string
-	switch feedURL := s.inputs["feedUrl"]; {
-	case one != nil || feedURL != "":
-		if one == nil || feedURL == "" {
-			return "", errors.New("the inputs feedConnection and feedUrl are set together")
-		}
-		if s.inputs["customEndpoint"] != "" {
-			return "", errors.New("the input feedConnection cannot be combined with customEndpoint")
-		}
-		if auth, err = npmAuth(one, feedURL); err != nil {
-			return "", err
-		}
-	default:
-		feeds, err := s.connections("customEndpoint", "package-feed")
+	registries := npmrcRegistries(string(npmrc))
+	for _, f := range feeds {
+		lines, err := npmAuth(f.c, f.c.URL)
 		if err != nil {
 			return "", err
 		}
-		registries := npmrcRegistries(string(npmrc))
-		for i, c := range feeds {
-			lines, err := npmAuth(c, c.URL)
-			if err != nil {
-				return "", err
-			}
-			if key, _ := nerfDart(c.URL); !slices.Contains(registries, key) {
-				s.warn(fmt.Sprintf("connection '%s' is not a registry of %s, so npm uses its credentials only where another file names %s",
-					connectionNames(s.inputs["customEndpoint"])[i], file, c.URL))
-			}
-			auth = append(auth, lines...)
+		// feedConnection names its registry in feedUrl; a listed connection may name none of the file's.
+		if key, _ := nerfDart(f.c.URL); s.inputs["feedConnection"] == "" && !slices.Contains(registries, key) {
+			s.warn(fmt.Sprintf("connection '%s' is not a registry of %s, so npm uses its credentials only where another file names %s",
+				f.name, file, f.c.URL))
 		}
+		auth = append(auth, lines...)
 	}
 	if len(auth) == 0 {
 		s.warn("no feed connection was given, so no credentials were written")

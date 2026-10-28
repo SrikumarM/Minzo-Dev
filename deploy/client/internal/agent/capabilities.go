@@ -16,7 +16,7 @@ import (
 // tools are the programs reported as capabilities when found on PATH, with their path (R23);
 // bash comes from the resolver BashScript@1 uses.
 var tools = []string{"git", "sh", "pwsh", "powershell", "python3", "python", "docker", "node", "npm",
-	"java", "dotnet", "go", "make", "curl", "tar", "zip", "unzip", "psql", "cmd", "cmake", "ant"}
+	"java", "dotnet", "go", "make", "curl", "tar", "zip", "unzip", "psql", "cmd", "cmake", "ant", "pod"}
 
 // OSName is the Agent.OS value: Linux or Windows.
 func OSName() string {

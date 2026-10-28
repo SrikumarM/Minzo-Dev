@@ -56,6 +56,14 @@ func (t *Task) CheckInputs(in []InputValue, at diag.Pos, pipelineAliases []strin
 	}
 	for i := range t.Inputs {
 		def := &t.Inputs[i]
+		// A left-out input whose default is not supported fails here, not on the agent, when it
+		// applies to the step: always, or when its requiredWhen condition holds.
+		if vals[def] == "" && (def.when == nil || def.when.holds(value)) {
+			if reason, ok := unsupportedValue(def, def.Default); ok {
+				l.Errorf(at, "input '%s' of task '%s' defaults to '%s', which is not supported here: %s; set %s: %s",
+					def.Name, ref, def.Default, reason, def.Name, strings.Join(supportedOptions(def), " or "))
+			}
+		}
 		switch {
 		case value(def.Name) != "":
 		case def.Required:
@@ -105,7 +113,7 @@ func checkValue(def *Input, v InputValue, pipelineAliases []string, l *diag.List
 	}
 	for _, o := range opts {
 		if equalFold(o, v.Value) {
-			if reason, ok := def.UnsupportedValues[o]; ok {
+			if reason, ok := unsupportedValue(def, o); ok {
 				l.Errorf(v.ValuePos, "value '%s' of input '%s' is not supported: %s", v.Value, def.Name, reason)
 			}
 			return
@@ -121,6 +129,27 @@ func checkValue(def *Input, v InputValue, pipelineAliases []string, l *diag.List
 		alias = ", or a resources.pipelines alias"
 	}
 	l.Errorf(v.ValuePos, "input '%s' must be one of %s%s not '%s'", def.Name, strings.Join(opts, ", "), alias, v.Value)
+}
+
+// unsupportedValue is the reason value v of input def is not supported, matched ignoring case.
+func unsupportedValue(def *Input, v string) (string, bool) {
+	for o, reason := range def.UnsupportedValues {
+		if v != "" && equalFold(o, v) {
+			return reason, true
+		}
+	}
+	return "", false
+}
+
+// supportedOptions are the options of def that are supported.
+func supportedOptions(def *Input) []string {
+	var out []string
+	for _, o := range def.Options {
+		if _, ok := def.UnsupportedValues[o]; !ok {
+			out = append(out, o)
+		}
+	}
+	return out
 }
 
 // input returns the input that name or one of its aliases matches, or nil.

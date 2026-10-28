@@ -16,18 +16,20 @@ type cond struct {
 	or   [][]clause
 }
 
-// clause is "input = value or value…" or, with no values, "input is empty".
+// clause is "input = value or value…" or, with no values, "input is empty" or, with set,
+// "input is not empty".
 type clause struct {
 	input  string // the manifest name
 	values []string
+	set    bool
 }
 
 // prose is the trailing parenthesised remark some conditions carry, such as "(*extension*)".
 var prose = regexp.MustCompile(`\s*\([^()]*\)\s*$`)
 
 // parseCond parses requiredWhen s of an input of a manifest with inputs ins. The grammar is
-// `input = words` and `input is empty`, joined by and, which binds tighter than or; an or
-// followed by bare words adds those words to the value list before it.
+// `input = words`, `input is empty` and `input is not empty`, joined by and, which binds tighter
+// than or; an or followed by bare words adds those words to the value list before it.
 func parseCond(s string, ins []Input) (*cond, error) {
 	c := &cond{text: strings.TrimSpace(prose.ReplaceAllString(s, ""))}
 	for _, group := range split(strings.Fields(c.text), "or") {
@@ -47,8 +49,10 @@ func parseCond(s string, ins []Input) (*cond, error) {
 				cl = clause{input: w[0], values: []string{strings.Join(w[2:], " ")}}
 			case isEmpty(w):
 				cl = clause{input: w[0]}
+			case len(w) == 4 && w[1] == "is" && w[2] == "not" && w[3] == "empty":
+				cl = clause{input: w[0], set: true}
 			default:
-				return nil, fmt.Errorf("requiredWhen '%s': '%s' is not 'input = value' or 'input is empty'", s, strings.Join(w, " "))
+				return nil, fmt.Errorf("requiredWhen '%s': '%s' is not 'input = value', 'input is empty' or 'input is not empty'", s, strings.Join(w, " "))
 			}
 			in := input(ins, cl.input)
 			if in == nil {
@@ -90,7 +94,7 @@ func (c *cond) holds(value func(name string) string) bool {
 	return slices.ContainsFunc(c.or, func(and []clause) bool {
 		for _, cl := range and {
 			v := value(cl.input)
-			if cl.values == nil && v != "" ||
+			if cl.set && v == "" || !cl.set && cl.values == nil && v != "" ||
 				cl.values != nil && !slices.ContainsFunc(cl.values, func(x string) bool { return equalFold(x, v) }) {
 				return false
 			}

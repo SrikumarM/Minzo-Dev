@@ -657,7 +657,7 @@ Permission: a signed-in caller. The connection kinds with the text the UI shows,
 }
 ```
 
-The list holds `github`, `gitlab`, `ms-git-repos`, `generic-git`, `registry`, `package-feed` and `generic`, in that order. `git` is `true` for the four git kinds. `listsRepositories` is `true` for `github`, `gitlab` and `ms-git-repos`, the kinds with a repository list API ([GET /api/connections/{id}/repositories](#get-apiconnectionsidrepositories)). `nextCursor` is always `null`.
+The list holds `github`, `gitlab`, `ms-git-repos`, `generic-git`, `registry`, `package-feed`, `kubernetes` and `generic`, in that order. `git` is `true` for the four git kinds. `listsRepositories` is `true` for `github`, `gitlab` and `ms-git-repos`, the kinds with a repository list API ([GET /api/connections/{id}/repositories](#get-apiconnectionsidrepositories)). `nextCursor` is always `null`.
 
 ### GET /api/starters
 
@@ -712,7 +712,7 @@ Permission: `pipelines.create` in the connection's project, and the connection m
 
 | Case | Response |
 |---|---|
-| The connection is `registry`, `package-feed` or `generic` | `422 unprocessable` |
+| The connection is `registry`, `package-feed`, `kubernetes` or `generic` | `422 unprocessable` |
 | A bad `limit`, `cursor` or `q` | `400 bad_request` |
 | The caller, or the host, rate limits the call | `429 rate_limited`. A user may make 30 list calls a minute; a host answer of `429`, or of `403` that says its limit is used up, is passed on with the time to try again |
 | The host does not answer, or refuses the token | `502 host_unreachable` |
@@ -1871,13 +1871,13 @@ Errors on rotate and revoke: `404 not_found` for an unknown robot, a registratio
 
 ### /api/connections
 
-Permission: `connections.view` to list, `connections.create`, `connections.edit` and `connections.delete` in the connection's project to write. A connection belongs to one project and is the caller's own when they created it. A caller who cannot see it under `connections.view`, in its project or at Own because it is not theirs, gets `404 not_found` for it; an edit or delete held only at Own on a visible connection that is not theirs is `403 own_scope`. Creating in a project without `connections.view` there is `404 not_found` for the project. Kinds: `github`, `gitlab`, `ms-git-repos`, `generic-git`, `registry`, `package-feed`, `generic`. A `package-feed` connection is an npm or NuGet feed that the feed tasks read ([../tasks/NpmCli.md](../tasks/NpmCli.md), [../tasks/NuGetCli.md](../tasks/NuGetCli.md)); its `url` is the registry or the NuGet service index.
+Permission: `connections.view` to list, `connections.create`, `connections.edit` and `connections.delete` in the connection's project to write. A connection belongs to one project and is the caller's own when they created it. A caller who cannot see it under `connections.view`, in its project or at Own because it is not theirs, gets `404 not_found` for it; an edit or delete held only at Own on a visible connection that is not theirs is `403 own_scope`. Creating in a project without `connections.view` there is `404 not_found` for the project. Kinds: `github`, `gitlab`, `ms-git-repos`, `generic-git`, `registry`, `package-feed`, `kubernetes`, `generic`. A `package-feed` connection is an npm or NuGet feed that the feed tasks read ([../tasks/NpmCli.md](../tasks/NpmCli.md), [../tasks/NuGetCli.md](../tasks/NuGetCli.md)); its `url` is the registry or the NuGet service index. A `kubernetes` connection is a cluster that `KubectlRun@1`, `HelmRun@1` and `K8sManifest@1` reach ([../tasks/KubectlRun.md](../tasks/KubectlRun.md)); its `url` is the API server, which a token connection uses and a kubeconfig connection only names, because the kubeconfig's own current context decides where the tools go.
 
 | Route | Does |
 |---|---|
 | `GET /api/connections` | Lists the connections the caller sees, in id order. Paginated |
 | `POST /api/connections` | Creates a connection. Response `201 Created` with the connection |
-| `POST /api/connections/test` | Checks a connection that is not saved: asks the host for one repository with the `url` and `auth` in the body (`project`, `kind`, `url`, `auth`). Needs `connections.create` in the project. Response `200 OK` `{"ok": true, "tested": true}`; `502 host_unreachable` when the host refuses the url or credentials, `429 rate_limited` after 30 calls a minute. A kind without a repository list (`generic-git`, `registry`, `package-feed`, `generic`) answers `{"ok": false, "tested": false}` without calling anything. It stores nothing and writes no audit row |
+| `POST /api/connections/test` | Checks a connection that is not saved: asks the host for one repository with the `url` and `auth` in the body (`project`, `kind`, `url`, `auth`). Needs `connections.create` in the project. Response `200 OK` `{"ok": true, "tested": true}`; `502 host_unreachable` when the host refuses the url or credentials, `429 rate_limited` after 30 calls a minute. A kind without a repository list (`generic-git`, `registry`, `package-feed`, `kubernetes`, `generic`) answers `{"ok": false, "tested": false}` without calling anything. It stores nothing and writes no audit row |
 | `PATCH /api/connections/{id}` | Changes `name`, `url`, `auth`, `webhookSecret`, `triggerMode`, `pollIntervalSeconds` or `reportStatus`. Response `200 OK` with the connection |
 | `DELETE /api/connections/{id}` | Deletes a connection that no pipeline uses. Response `204 No Content` |
 
@@ -1916,7 +1916,7 @@ X-Requested-With: ci
 }
 ```
 
-`url` is the host's base address, not a repository: pipelines and repository resources name the repository path under it, so one connection serves every repository its token can read ([../git-hosts.md](../git-hosts.md#1-capabilities-by-connection-kind)). On `ms-git-repos` it is the organization's address. `webhookUrl` is built from `CI_PUBLIC_URL`. The `registry`, `package-feed` and `generic` kinds return none of the git fields.
+`url` is the host's base address, not a repository: pipelines and repository resources name the repository path under it, so one connection serves every repository its token can read ([../git-hosts.md](../git-hosts.md#1-capabilities-by-connection-kind)). On `ms-git-repos` it is the organization's address. `webhookUrl` is built from `CI_PUBLIC_URL`. The `registry`, `package-feed`, `kubernetes` and `generic` kinds return none of the git fields.
 
 `auth` and `webhookSecret` are encrypted at rest with `CI_MASTER_KEY` and never returned, logged or written to the audit log; a change of either is audited as `"***"`.
 
@@ -1936,9 +1936,10 @@ X-Requested-With: ci
 | `generic-git` | `{"token": "…"}`, or `{"username": "…", "password": "…"}`, or `{}` for a public repository |
 | `registry` | `{"username": "…", "password": "…"}` |
 | `package-feed` | `{"token": "…"}`, or `{"username": "…", "password": "…"}` |
+| `kubernetes` | `{"kubeconfig": "…"}`, a whole kubeconfig file; or `{"token": "…"}` with an optional `"caCert": "…"`, the API server's CA certificate in PEM, or `"insecure": true` to skip the server certificate check, not both. `kubeconfig`, `caCert` and `insecure` are refused on every other kind |
 | `generic` | `{"token": "…"}`, or `{"username": "…", "password": "…"}` |
 
-Git connection fields. They exist on `github`, `gitlab`, `ms-git-repos` and `generic-git`; sending one for `registry`, `package-feed` or `generic` is `400 bad_request`.
+Git connection fields. They exist on `github`, `gitlab`, `ms-git-repos` and `generic-git`; sending one for `registry`, `package-feed`, `kubernetes` or `generic` is `400 bad_request`.
 
 | Field | Default | Rule |
 |---|---|---|

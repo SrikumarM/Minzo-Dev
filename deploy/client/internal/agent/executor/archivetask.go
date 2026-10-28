@@ -440,6 +440,9 @@ func (c *capReader) Read(p []byte) (int, error) {
 	return k, err
 }
 
+// rootChtimes sets a file's times; tests make it fail.
+var rootChtimes = (*os.Root).Chtimes
+
 // writeEntry writes one checked entry into root and reports whether it wrote a file or link.
 func writeEntry(ctx context.Context, s *stepRun, root *os.Root, h *tar.Header, r io.Reader, overwrite bool) (bool, error) {
 	slash := strings.TrimSuffix(h.Name, "/")
@@ -484,6 +487,13 @@ func writeEntry(ctx context.Context, s *stepRun, root *os.Root, h *tar.Header, r
 	_, err = io.Copy(out, ctxReader{ctx, r})
 	if cerr := out.Close(); err == nil {
 		err = cerr
+	}
+	// The archive's times, so make sees a source tree's generated files as up to date. A file
+	// system that refuses them, such as some network mounts, keeps the extraction going.
+	if err == nil && !h.ModTime.IsZero() {
+		if terr := rootChtimes(root, name, h.ModTime, h.ModTime); terr != nil {
+			s.warnOnce("chtimes", "the archive's file times could not be kept: "+terr.Error())
+		}
 	}
 	return true, err
 }

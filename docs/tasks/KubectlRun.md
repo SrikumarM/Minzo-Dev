@@ -1,8 +1,8 @@
 # KubectlRun@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented after v1, in batch T3-2 ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
 
-> Tier: T3. In the backlog.
+> Tier: T3. Implemented after the v1 core.
 
 ## Purpose
 
@@ -14,8 +14,19 @@ connection. Before the command, it can create a pull secret and a ConfigMap.
 | Item | Value |
 |---|---|
 | Platforms | Linux and Windows agents |
-| Requirements | None beyond the agent: the task downloads kubectl unless `versionOrLocation: location` points at a binary. |
+| Requirements | `kubectl` on the step's `PATH` (see `InstallKubectl@1`), or the binary that `specifyLocation` names with `versionOrLocation: location`. The task downloads no kubectl, and the agent reports no capability for it, so the task adds no automatic demand. |
 | Pool | Agent pools. Not available in `pool: server`. |
+
+These inputs are compile errors, because cloud connections are not built yet
+([TD-179](../tech-debt.md#register)): `connectionType: Cloud`, `cloudEndpoint`,
+`cloudResourceGroup`, `kubernetesCluster`, `useClusterAdmin`,
+`containerRegistryType: Cloud Container Registry`, `cloudEndpointForSecrets` and
+`cloudContainerRegistry`. `containerRegistryType` defaults to `Cloud Container Registry`, so a
+step that makes a pull secret (`secretName` set, `secretType: dockerRegistry`) and leaves it out
+is a compile error as well: set `containerRegistryType: Container Registry`. A managed cluster works through a `kubernetes` connection that holds
+its kubeconfig. `checkLatest: true` is a compile error too: the task runs the `kubectl` on the
+`PATH`, so install a version with `InstallKubectl@1` first. `versionSpec` is accepted and not
+used.
 
 ## Inputs
 
@@ -64,20 +75,44 @@ connection. Before the command, it can create a pull secret and a ConfigMap.
 
 ## Behaviour
 
-1. Get kubectl: download `versionSpec` (or the newest with `checkLatest: true`), or use
-   `specifyLocation`.
-2. Unless `command` is `logout`, build a temporary kubeconfig:
-   - `Kubernetes Service Connection`: from `kubernetesServiceEndpoint`.
-   - `Cloud`: from the managed cluster found through `cloudEndpoint` (*Cloud* tier,
-     provider-pluggable).
-   - `None`: use the kubeconfig that is already on the agent.
-3. When `secretName` is set, create the secret (replacing it with `forceUpdate: true`).
-4. When `configMapName` is set, create the ConfigMap (replacing it with
-   `forceUpdateConfigMap: true`).
-5. Run `kubectl <command> <arguments>` in `workingDirectory`, adding `-n namespace`, the
-   `-f` manifest when `useConfigurationFile: true`, and `-o outputFormat`.
-6. Set `KubectlOutput`. A non-zero exit code fails the task.
-7. The temporary kubeconfig is deleted in every case.
+1. Find kubectl: `specifyLocation` with `versionOrLocation: location`, else the `kubectl` on
+   the step's `PATH`. Nothing is downloaded.
+2. Unless `command` is `logout`, reach the cluster:
+   - `Kubernetes Service Connection`: from `kubernetesServiceEndpoint`. The connection reaches the tool as a
+     kubeconfig file in `Agent.TempDirectory`, readable by the agent's user only, named in
+     `KUBECONFIG` and never on the command line, and deleted when the step ends. A connection
+     that holds a kubeconfig is written as it is, so its current context decides the cluster. A
+     connection with a token becomes a kubeconfig of the connection's URL, the token, and the CA
+     certificate or `insecure-skip-tls-verify`. The masker hides the token and the credential
+     values of a kubeconfig (`token`, `client-key-data`, `password`, `id-token`,
+     `refresh-token`, `client-secret`) in the log. A secret that an `exec` credential plugin
+     carries in its `env` list or its `args` is not masked, so a step that prints the
+     kubeconfig, such as `kubectl config view --raw` after `login`, shows it. The plugin itself
+     runs on the agent ([security.md](../security.md)).
+   - `None`: kubectl reads the agent's own `KUBECONFIG` or `~/.kube/config`.
+   - `Cloud`: a compile error ([TD-179](../tech-debt.md#register)).
+3. When `secretName` is set, create the secret in `namespace`. With `forceUpdate: true` the
+   task runs `kubectl delete secret <name> --ignore-not-found` first; with `false` a secret
+   that exists is kept. `dockerRegistry` needs `containerRegistryType: Container Registry` and
+   `dockerRegistryEndpoint`: the registry connection's user name and password go into a
+   docker config file in `Agent.TempDirectory`, readable by the agent's user only, which
+   `kubectl create secret generic <name> --type=kubernetes.io/dockerconfigjson
+   --from-file=.dockerconfigjson=<file>` reads and the task then deletes. The password never
+   appears on the command line. `generic` runs
+   `kubectl create secret generic <name> <secretArguments>`.
+4. When `configMapName` is set, create the ConfigMap the same way, with
+   `forceUpdateConfigMap`: from `--from-file=<configMapFile>` with `useConfigMapFile: true`,
+   else from `configMapArguments`.
+5. Run `kubectl <command> [-n <namespace>] [-f <manifest>] [-o <outputFormat>] <arguments>`
+   in `workingDirectory`. `inline` YAML is written to a temporary file first, and a
+   `configuration` that is a URL goes to kubectl as it is. `-o` is left out with
+   `outputFormat: none`, for `delete`, `exec`, `logs`, `rollout` and `top`, which print no
+   JSON or YAML, and when `command` is empty.
+6. Set `KubectlOutput` to the command's standard output, masked. A non-zero exit code fails
+   the task.
+7. `login` writes the kubeconfig and sets `KUBECONFIG` to it for the later steps of the job;
+   the agent deletes it with `Agent.TempDirectory` when the job ends. `logout` deletes it
+   earlier and clears `KUBECONFIG`. Every other command deletes its kubeconfig when it ends.
 
 ## Examples
 

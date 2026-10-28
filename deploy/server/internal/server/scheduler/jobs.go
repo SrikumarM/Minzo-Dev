@@ -166,7 +166,7 @@ func (rc *runCtx) checkConnections(ctx context.Context, in *instance, steps []*p
 	return true, nil
 }
 
-// connectionRefs returns the registry, package-feed and generic connections that the inputs of the
+// connectionRefs returns the registry, package-feed, kubernetes and generic connections that the inputs of the
 // enabled task steps of steps name, one or a comma-separated list each, $(macros) expanded with
 // vars, as kind by name; nil for none (R25, KTD5). The
 // claim delivers them. A git connection is checkout's business and never joins them. Without a
@@ -187,7 +187,7 @@ func (rc *runCtx) connectionRefs(steps []*plan.Step, vars map[string]string) map
 		}
 		for _, def := range t.Inputs {
 			kind, isConn := strings.CutPrefix(def.Type, "connection:")
-			if !isConn || kind != "registry" && kind != "package-feed" && kind != "generic" {
+			if !isConn || kind != "registry" && kind != "package-feed" && kind != "kubernetes" && kind != "generic" {
 				continue
 			}
 			for _, name := range tasks.ConnectionNames(expr.ExpandMacros(s.Inputs[def.Name], look)) {

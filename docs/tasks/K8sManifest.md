@@ -1,8 +1,8 @@
 # K8sManifest@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented after v1, in batch T3-2 ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
 
-> Tier: T3. In the backlog.
+> Tier: T3. Implemented after the v1 core.
 
 ## Purpose
 
@@ -16,8 +16,21 @@ deletes objects.
 | Item | Value |
 |---|---|
 | Platforms | Linux and Windows agents |
-| Requirements | `kubectl` on the agent. `bake` also needs `helm`, `kompose` or `kustomize`. Whether the task downloads missing tools: TBD. |
+| Requirements | `kubectl` on the step's `PATH` (see `InstallKubectl@1`). `bake` needs `helm` for `helm`, `kompose` for `kompose`, and `kubectl` for `kustomize`, which runs `kubectl kustomize`. The task downloads none of them, and the agent reports no capability for them, so the task adds no automatic demand. |
 | Pool | Agent pools. Not available in `pool: server`. |
+
+These inputs are compile errors:
+
+- Canary deployments are not built yet ([TD-180](../tech-debt.md#register)): `strategy: canary`,
+  `trafficSplitMethod`, `percentage`, `baselineAndCanaryReplicas`, and the actions `promote`
+  and `reject`, which end a canary. `deploy` updates the stable workloads in place.
+- Cloud connections are not built yet ([TD-179](../tech-debt.md#register)):
+  `connectionType: cloud`, `cloudConnection`, `cloudResourceGroup`, `kubernetesCluster` and
+  `useClusterAdmin`. A managed cluster works through a `kubernetes` connection that holds its
+  kubeconfig.
+
+`kustomizationPath`, `arguments` for `delete`, and `secretName` and, for an image pull secret,
+`dockerRegistryEndpoint` for `createSecret` are required: the action cannot run without them.
 
 ## Inputs
 
@@ -46,21 +59,21 @@ deletes objects.
 | `releaseName` | — | string | — | — | No. Shown when `action` = `bake` and `renderType` = `helm` | Release name used when the chart is rendered. |
 | `overrideFiles` | — | multiLine | — | — | No. Shown when `action` = `bake` and `renderType` = `helm` | Values files for the chart, one per line. |
 | `overrides` | — | multiLine | — | — | No. Shown when `action` = `bake` and `renderType` = `helm` | Single chart values as `key:value`, one per line. |
-| `kustomizationPath` | — | filePath | — | — | No. Shown when `action` = `bake` and `renderType` = `kustomize` | Folder that contains `kustomization.yaml`. |
+| `kustomizationPath` | — | filePath | — | — | When `action` = `bake` and `renderType` = `kustomize` | Folder that contains `kustomization.yaml`. |
 | `resourceToPatch` | — | pickList | `file` | `file`, `name` | When `action` = `patch` | Find the object to patch from a manifest `file`, or by `name` and `kind`. |
 | `resourceFileToPatch` | — | filePath | — | — | When `action` = `patch` and `resourceToPatch` = `file` | Manifest that identifies the object to patch. |
 | `kind` | — | pickList | — | `deployment`, `replicaset`, `statefulset` | When `action` = `scale` or `resourceToPatch` = `name` | Kind of the object to scale, or to patch by name. |
 | `name` | — | string | — | — | When `action` = `scale` or `resourceToPatch` = `name` | Name of the object to scale, or to patch by name. |
 | `replicas` | — | string | — | — | When `action` = `scale` | Replica count to scale to. |
 | `mergeStrategy` | — | pickList | `strategic` | `json`, `merge`, `strategic` | When `action` = `patch` | Patch type passed to `kubectl patch`. |
-| `arguments` | — | string | — | — | No. Shown when `action` = `delete` | Arguments for `kubectl delete`, such as `deployment web service web`. |
+| `arguments` | — | string | — | — | When `action` = `delete` | Arguments for `kubectl delete`, such as `deployment web service web`. |
 | `patch` | — | multiLine | — | — | When `action` = `patch` | Patch document to apply. |
 | `secretType` | — | pickList | `dockerRegistry` | `dockerRegistry`, `generic` | When `action` = `createSecret` | `dockerRegistry` builds an image pull secret from a registry connection. `generic` builds a secret from `secretArguments`. |
-| `secretName` | — | string | — | — | No. Shown when `action` = `createSecret` | Name of the secret to create or replace. |
+| `secretName` | — | string | — | — | When `action` = `createSecret` | Name of the secret to create or replace. |
 | `secretArguments` | — | string | — | — | No. Shown when `action` = `createSecret` and `secretType` = `generic` | Keys and values for a generic secret, such as `--from-literal=key=value`. |
-| `dockerRegistryEndpoint` | — | connection:registry | — | — | No. Shown when `action` = `createSecret` and `secretType` = `dockerRegistry` | Registry connection whose credentials go into the pull secret. |
-| `rolloutStatusTimeout` | — | string | `0` | — | No. Shown when `action` = `deploy` or `action` = `patch` or `action` = `scale` or `action` = `promote` | Seconds to wait for `kubectl rollout status`. `0` means no limit. |
-| `resourceType` | — | string | `managedCluster` | — | No. Shown when `action` = `deploy` | Type of the target cluster resource, such as a managed cluster or a fleet. It is recorded with the deployment. |
+| `dockerRegistryEndpoint` | — | connection:registry | — | — | When `action` = `createSecret` and `secretType` = `dockerRegistry` | Registry connection whose credentials go into the pull secret. |
+| `rolloutStatusTimeout` | — | string | `0` | — | No. Shown when `action` = `deploy` or `action` = `patch` or `action` = `scale` or `action` = `promote` | How long to wait for `kubectl rollout status`: a number of seconds, or a duration with a unit, such as `2m`, passed as it is. `0` means no limit. |
+| `resourceType` | — | string | `managedCluster` | — | No. Shown when `action` = `deploy` | Type of the target cluster resource, such as a managed cluster or a fleet. Accepted and not used: nothing records it yet. |
 
 ### Actions
 
@@ -83,18 +96,52 @@ deletes objects.
 
 ## Behaviour
 
-1. Except for `bake`, build a temporary kubeconfig from `kubernetesServiceConnection`, or from
-   the managed cluster found through `cloudConnection` (*Cloud* tier, provider-pluggable).
-2. For `deploy` and `promote`, read every manifest in `manifests`, then:
-   - replace each image whose name matches an entry in `containers`;
-   - add `imagePullSecrets` to each workload.
-3. For a canary `deploy`, create `-baseline` and `-canary` copies of each workload. With
-   `pod`, `percentage` sets their replica counts. With `smi`, a `TrafficSplit` sends that share
-   of traffic to the canary.
-4. Apply the result with kubectl and wait up to `rolloutStatusTimeout` seconds for each
-   workload's rollout. A rollout that fails or times out fails the task.
-5. The other actions run their single kubectl operation and fail when kubectl fails.
-6. The temporary kubeconfig is deleted in every case.
+1. Except for `bake`, reach the cluster from `kubernetesServiceConnection`. The connection reaches the tool as a
+   kubeconfig file in `Agent.TempDirectory`, readable by the agent's user only, named in
+   `KUBECONFIG` and never on the command line, and deleted when the step ends. A connection
+   that holds a kubeconfig is written as it is, so its current context decides the cluster. A
+   connection with a token becomes a kubeconfig of the connection's URL, the token, and the CA
+   certificate or `insecure-skip-tls-verify`. The masker hides the token and the credential
+   values of a kubeconfig (`token`, `client-key-data`, `password`, `id-token`,
+   `refresh-token`, `client-secret`) in the log.
+2. For `deploy`, match each line of `manifests` under `System.DefaultWorkingDirectory`: a
+   file, a folder or a glob pattern. Nothing matched fails the task. kubectl reads them with
+   `kubectl create --dry-run=client -o json -f <each> [-n <namespace>]`, which asks the API
+   server only which kinds exist and changes nothing. Then, in the pod spec of each Pod,
+   Deployment, ReplicaSet, StatefulSet, DaemonSet, Job, ReplicationController and CronJob:
+   - a container or init container whose image has the name of an entry in `containers`, a
+     reference without its tag or digest, gets that entry as its image;
+   - each `imagePullSecrets` entry that the pod spec does not list yet is added.
+   Each image swap is logged. A `containers` entry that matches no container in the manifests
+   is a warning, and the task deploys on, as the reference task does: check the warning, or
+   the old image stays in place.
+3. Apply the result with `kubectl apply -f <file> [-n <namespace>]`, from a JSON list in
+   `Agent.TempDirectory` that is deleted afterwards, and run
+   `kubectl rollout status <kind>/<name> --timeout=<rolloutStatusTimeout>` for each
+   Deployment, StatefulSet and DaemonSet, in its own namespace. A plain number gets the unit
+   `s`; a value with a unit, such as `2m`, goes as it is. `0` waits without a limit. A rollout
+   that fails or times out fails the task.
+4. The other actions run kubectl in `System.DefaultWorkingDirectory`, with
+   `-n <namespace>` when it is set:
+   - `createSecret`: replaces the secret, as `KubectlRun@1` does with `forceUpdate: true`: a
+     pull secret from the registry connection through a temporary docker config file, or
+     `kubectl create secret generic <secretName> <secretArguments>`.
+   - `patch`: `kubectl patch -f <resourceFileToPatch>`, or `kubectl patch <kind> <name>`,
+     with `--type <mergeStrategy> -p <patch>`. A patch by name of a deployment or
+     statefulset then waits for its rollout; a patch by file does not
+     ([TD-182](../tech-debt.md#register)).
+   - `scale`: `kubectl scale <kind>/<name> --replicas=<replicas>`, then the rollout wait,
+     except for a replicaset.
+   - `delete`: `kubectl delete <arguments>`.
+   A non-zero exit code fails the task.
+5. `bake` renders into a new folder in `Agent.TempDirectory`, which lasts until the job ends,
+   and sets `manifestsBundle` to it. Nothing reaches the cluster:
+   - `helm`: `helm template [<releaseName>] <helmChart> [--namespace <namespace>]`, one
+     `--values` per line of `overrideFiles` and one `--set key=value` per `key:value` line of
+     `overrides`, written to `manifests.yaml`.
+   - `kustomize`: `kubectl kustomize <kustomizationPath>`, written to `manifests.yaml`.
+   - `kompose`: `kompose convert -f <dockerComposeFile> -o <folder>`.
+6. The temporary kubeconfig is deleted when the step ends.
 
 ## Examples
 

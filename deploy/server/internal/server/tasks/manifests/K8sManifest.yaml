@@ -1,0 +1,134 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/K8sManifest.md. Keep the two in step.
+name: K8sManifest
+version: 1.0.0
+friendlyName: Kubernetes manifests
+description: Deploys Kubernetes manifests with kubectl and waits for the rollout, renders manifests, or creates a secret, patches, scales or deletes objects.
+category: Deploy
+pools: [agent]
+inputs:
+  - name: action
+    type: pickList
+    default: deploy
+    options: [bake, createSecret, delete, deploy, patch, promote, scale, reject]
+    unsupportedValues:
+      promote: it ends a canary deployment, and strategy canary is not built yet
+      reject: it ends a canary deployment, and strategy canary is not built yet
+  - name: connectionType
+    type: pickList
+    default: kubernetesServiceConnection
+    options: [cloud, kubernetesServiceConnection]
+    unsupportedValues:
+      cloud: cloud connections are not built yet
+  - name: kubernetesServiceConnection
+    aliases: [kubernetesServiceEndpoint]
+    type: connection:kubernetes
+    requiredWhen: connectionType = kubernetesServiceConnection and action = createSecret or delete or deploy or patch or scale
+  - name: cloudConnection
+    aliases: [cloudEndpoint]
+    type: connection:cloud
+    unsupported: cloud connections are not built yet
+  - name: cloudResourceGroup
+    type: string
+    unsupported: cloud connections are not built yet
+  - name: kubernetesCluster
+    type: string
+    unsupported: cloud connections are not built yet
+  - name: useClusterAdmin
+    type: boolean
+    unsupported: cloud connections are not built yet
+  - name: namespace
+    type: string
+  - name: strategy
+    type: pickList
+    default: none
+    options: [canary, none]
+    unsupportedValues:
+      canary: canary deployments are not built yet
+  - name: trafficSplitMethod
+    type: pickList
+    default: pod
+    options: [pod, smi]
+    unsupported: canary deployments are not built yet
+  - name: percentage
+    type: string
+    default: '0'
+    unsupported: canary deployments are not built yet
+  - name: baselineAndCanaryReplicas
+    type: string
+    default: '1'
+    unsupported: canary deployments are not built yet
+  - name: manifests
+    type: multiLine
+    requiredWhen: action = deploy
+  - name: containers
+    type: multiLine
+  - name: imagePullSecrets
+    type: multiLine
+  - name: renderType
+    type: pickList
+    default: helm
+    options: [helm, kompose, kustomize]
+  - name: dockerComposeFile
+    type: filePath
+    requiredWhen: action = bake and renderType = kompose
+  - name: helmChart
+    type: filePath
+    requiredWhen: action = bake and renderType = helm
+  - name: releaseName
+    type: string
+  - name: overrideFiles
+    type: multiLine
+  - name: overrides
+    type: multiLine
+  - name: kustomizationPath
+    type: filePath
+    requiredWhen: action = bake and renderType = kustomize
+  - name: resourceToPatch
+    type: pickList
+    default: file
+    options: [file, name]
+  - name: resourceFileToPatch
+    type: filePath
+    requiredWhen: action = patch and resourceToPatch = file
+  - name: kind
+    type: pickList
+    options: [deployment, replicaset, statefulset]
+    requiredWhen: action = scale or action = patch and resourceToPatch = name
+  - name: name
+    type: string
+    requiredWhen: action = scale or action = patch and resourceToPatch = name
+  - name: replicas
+    type: string
+    requiredWhen: action = scale
+  - name: mergeStrategy
+    type: pickList
+    default: strategic
+    options: [json, merge, strategic]
+  - name: arguments
+    type: string
+    requiredWhen: action = delete
+  - name: patch
+    type: multiLine
+    requiredWhen: action = patch
+  - name: secretType
+    type: pickList
+    default: dockerRegistry
+    options: [dockerRegistry, generic]
+  - name: secretName
+    type: string
+    requiredWhen: action = createSecret
+  - name: secretArguments
+    type: string
+  - name: dockerRegistryEndpoint
+    type: connection:registry
+    requiredWhen: action = createSecret and secretType = dockerRegistry
+  - name: rolloutStatusTimeout
+    type: string
+    default: '0'
+  - name: resourceType
+    type: string
+    default: managedCluster
+outputs:
+  - name: manifestsBundle

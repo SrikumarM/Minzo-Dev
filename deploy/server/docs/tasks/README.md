@@ -41,6 +41,9 @@ Rules:
   that reads a `$(var)` value is left to the task at run time. The message names the
   condition, for example "task 'ComposeServices' needs input 'serviceName' when action = Run a
   specific service".
+- A value a task page lists as not supported is a compile error, and so is leaving out an
+  input whose default is such a value when the input applies to the step, for example
+  `HelmRun@1` without `connectionType` (default `Cloud`) for a command that reaches the cluster.
 - Some tasks add demands to their job, listed under "Automatic demands" on their page: `bash`
   for `BashScript@1`, `docker` for `ContainerImage@1` and `ComposeServices@1`, and
   `Agent.OS -equals Windows` for the IIS tasks. The server adds them to each dispatch that any
@@ -113,12 +116,19 @@ batches:
   store and the run page's **Tests** tab.
 - T2-6: `SqlDacpacDeploy@1`.
 
-Tier 3 is built the same way. Its first batch is built:
+Tier 3 is built the same way. These batches are built:
 
 - T3-1: `CmdScript@1`, `ShScript@1`, `CMakeBuild@1`, `AntBuild@1`, `GruntRun@1`, `GulpRun@1`,
   `CurlUpload@1`, `FtpTransfer@1`, `SshKeySetup@1`, `MySqlScriptRun@1` on the agent, with the
   `cmd`, `cmake` and `ant` capabilities, and `ManualPause@1` in the server, over the manual
   approval path.
+- T3-2: `KubectlRun@1`, `HelmRun@1` and `K8sManifest@1`, over a new `kubernetes` connection
+  kind: a cluster's kubeconfig, or its API server URL with a token; `ImageBuild@1` and
+  `ImageStructureTest@1` over the `registry` connection kind; and the installers
+  `InstallDocker@1`, `InstallHelm@1`, `InstallKubectl@1` and `InstallRuby@1` in the tool cache.
+- T3-3: `MavenFeedAuth@1`, `GradleFeedAuth@1`, `PipFeedAuth@1`, `TwineFeedAuth@1`,
+  `CargoFeedAuth@1`, over the `package-feed` connection kind, and `PodInstall@1`, with the `pod`
+  capability.
 
 Some inputs of these tasks are still compile errors; each page says which and why.
 

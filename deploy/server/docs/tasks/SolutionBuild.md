@@ -28,7 +28,7 @@ with `msbuildVersion: '4.0'` and `/p:VisualStudioVersion=11.0` instead.
 
 | Input | Aliases | Type | Default | Allowed values | Required | Description |
 |---|---|---|---|---|---|---|
-| `solution` | — | filePath | `**\*.sln` | — | Yes | Solutions to build, as a path or glob pattern. Each match is built in turn. |
+| `solution` | — | filePath | `**\*.sln` | — | Yes | Solutions to build, as a path or glob pattern. Each match is built in turn. When the default matches nothing, the `.slnx` solutions are built instead. |
 | `vsVersion` | — | pickList | `latest` | `latest`, `18.0`, `17.0`, `16.0`, `15.0`, `14.0`, `12.0`, `11.0` | No | Visual Studio version whose MSBuild is used. `latest` picks the newest installed. When the requested version is missing, the task falls back to the newest one and warns. |
 | `msbuildArgs` | — | string | — | — | No | Extra arguments for MSBuild. |
 | `platform` | — | string | — | — | No | Value for the `Platform` property, for example `x64` or `Any CPU`. |

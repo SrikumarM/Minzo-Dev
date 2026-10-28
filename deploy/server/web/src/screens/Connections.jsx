@@ -23,7 +23,7 @@ import { Toolbar } from '../ui/Toolbar.jsx';
 import { everyPage } from '../lib/dashboard.js';
 
 const KINDS = Object.keys(AUTH);
-const METHODS = { token: 'Token', basic: 'Username and password', none: 'None, a public repository' };
+const METHODS = { token: 'Token', basic: 'Username and password', none: 'None, a public repository', kubeconfig: 'Kubeconfig' };
 // the kinds the server can test before saving: those with a repository list (gitprovider.Listable)
 const TESTABLE = ['github', 'gitlab', 'ms-git-repos'];
 const webhooked = (mode) => mode === 'webhook' || mode === 'both';
@@ -175,6 +175,9 @@ function ConnectionForm({ conn, project, onClose }) {
     token: '',
     username: '',
     password: '',
+    kubeconfig: '',
+    caCert: '',
+    insecure: false,
     replaceAuth: !conn,
     webhookSecret: '',
     replaceSecret: !conn,
@@ -328,6 +331,24 @@ function AuthFields({ f, set }) {
       {f.method === 'token' && (
         <Field label="Token" hint={GIT_KINDS.includes(f.kind) ? 'Read access to the repositories, and status write when reporting status.' : undefined}>
           <input type="password" autoComplete="off" value={f.token} onChange={set('token')} />
+        </Field>
+      )}
+      {f.kind === 'kubernetes' && f.method === 'token' && (
+        <>
+          <Field label="CA certificate" hint="The API server's CA certificate in PEM. Leave empty when a public CA signed it.">
+            <textarea rows={4} autoComplete="off" value={f.caCert} onChange={set('caCert')} />
+          </Field>
+          {!f.caCert && (
+            <label className={CHECK}>
+              <input type="checkbox" checked={f.insecure} onChange={set('insecure')} />
+              Skip the server certificate check
+            </label>
+          )}
+        </>
+      )}
+      {f.method === 'kubeconfig' && (
+        <Field label="Kubeconfig" hint="The whole file. Its current context is the one used.">
+          <textarea rows={6} autoComplete="off" spellCheck={false} value={f.kubeconfig} onChange={set('kubeconfig')} />
         </Field>
       )}
       {f.method === 'basic' && (

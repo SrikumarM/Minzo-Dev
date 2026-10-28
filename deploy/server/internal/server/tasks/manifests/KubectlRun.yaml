@@ -1,0 +1,117 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/KubectlRun.md. Keep the two in step.
+name: KubectlRun
+version: 1.0.0
+friendlyName: kubectl
+description: Runs one kubectl command against a cluster from a kubernetes connection, after creating a secret and a ConfigMap when asked.
+category: Deploy
+pools: [agent]
+inputs:
+  - name: connectionType
+    type: pickList
+    default: Kubernetes Service Connection
+    options: [Cloud, Kubernetes Service Connection, None]
+    unsupportedValues:
+      Cloud: cloud connections are not built yet
+  - name: kubernetesServiceEndpoint
+    type: connection:kubernetes
+    requiredWhen: connectionType = Kubernetes Service Connection and command = apply or create or delete or exec or expose or get or login or logs or rollout or run or set or top or connectionType = Kubernetes Service Connection and command is empty
+  - name: cloudEndpoint
+    type: connection:cloud
+    unsupported: cloud connections are not built yet
+  - name: cloudResourceGroup
+    type: string
+    unsupported: cloud connections are not built yet
+  - name: kubernetesCluster
+    type: string
+    unsupported: cloud connections are not built yet
+  - name: useClusterAdmin
+    type: boolean
+    unsupported: cloud connections are not built yet
+  - name: namespace
+    type: string
+  - name: command
+    type: pickList
+    options: [apply, create, delete, exec, expose, get, login, logout, logs, rollout, run, set, top]
+  - name: useConfigurationFile
+    type: boolean
+    default: 'false'
+  - name: configurationType
+    type: pickList
+    default: configuration
+    options: [configuration, inline]
+  - name: configuration
+    type: filePath
+    requiredWhen: useConfigurationFile = true and configurationType = configuration
+  - name: inline
+    type: multiLine
+    requiredWhen: useConfigurationFile = true and configurationType = inline
+  - name: arguments
+    type: string
+  - name: secretType
+    type: pickList
+    default: dockerRegistry
+    options: [dockerRegistry, generic]
+  - name: secretArguments
+    type: string
+  - name: containerRegistryType
+    type: pickList
+    default: Cloud Container Registry
+    options: [Cloud Container Registry, Container Registry]
+    unsupportedValues:
+      Cloud Container Registry: cloud connections are not built yet
+    # A pull secret is made; there the default Cloud Container Registry is a compile error.
+    requiredWhen: secretType = dockerRegistry and secretName is not empty
+  - name: dockerRegistryEndpoint
+    type: connection:registry
+  - name: cloudEndpointForSecrets
+    type: connection:cloud
+    unsupported: cloud connections are not built yet
+  - name: cloudContainerRegistry
+    type: string
+    unsupported: cloud connections are not built yet
+  - name: secretName
+    type: string
+  - name: forceUpdate
+    type: boolean
+    default: 'true'
+  - name: configMapName
+    type: string
+  - name: forceUpdateConfigMap
+    type: boolean
+    default: 'false'
+  - name: useConfigMapFile
+    type: boolean
+    default: 'false'
+  - name: configMapFile
+    type: filePath
+    requiredWhen: useConfigMapFile = true
+  - name: configMapArguments
+    type: string
+  - name: versionOrLocation
+    type: pickList
+    default: version
+    options: [version, location]
+  - name: versionSpec
+    type: string
+    default: 1.13.2
+  - name: checkLatest
+    type: boolean
+    default: 'false'
+    options: ['true', 'false']
+    unsupportedValues:
+      'true': the task runs the kubectl on the PATH; install a version with InstallKubectl@1 first
+  - name: specifyLocation
+    type: filePath
+    requiredWhen: versionOrLocation = location
+  - name: workingDirectory
+    aliases: [cwd]
+    type: filePath
+    default: $(System.DefaultWorkingDirectory)
+  - name: outputFormat
+    type: pickList
+    default: json
+    options: [json, yaml, none]
+outputs:
+  - name: KubectlOutput

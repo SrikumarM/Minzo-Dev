@@ -135,7 +135,7 @@ type JobMessage struct {
 }
 
 // Connection is one entry of a job message's connections, keyed by the name the steps use: a
-// registry, package-feed or generic connection's kind, URL and auth (R25). Only the claim's answer
+// registry, package-feed, kubernetes or generic connection's kind, URL and auth (R25). Only the claim's answer
 // holds it.
 type Connection struct {
 	Kind string         `json:"kind"`
@@ -143,19 +143,31 @@ type Connection struct {
 	Auth ConnectionAuth `json:"auth"`
 }
 
-// ConnectionAuth is a connection's credentials: a token, or a username and password.
+// ConnectionAuth is a connection's credentials: a token, or a username and password. A
+// kubernetes connection has a kubeconfig, or a token with the API server's PEM CA certificate or
+// insecure (ADR 0028, T3-2).
 type ConnectionAuth struct {
-	Token    string `json:"token,omitempty"`
-	Username string `json:"username,omitempty"`
-	Password string `json:"password,omitempty"`
+	Token      string `json:"token,omitempty"`
+	Username   string `json:"username,omitempty"`
+	Password   string `json:"password,omitempty"`
+	Kubeconfig string `json:"kubeconfig,omitempty"`
+	CACert     string `json:"caCert,omitempty"`
+	Insecure   bool   `json:"insecure,omitempty"`
 }
 
+// kubeconfigSecret finds a credential value in a kubeconfig, written as YAML or JSON.
+var kubeconfigSecret = regexp.MustCompile(`["']?\b(token|client-key-data|password|id-token|refresh-token|client-secret)["']?[ \t]*:[ \t]*["']?([^"'\s,}]+)`)
+
 // Secrets are the values both masking passes hide for a: the token, the password and
-// username:password, whose base64 form is Basic auth (R26).
+// username:password, whose base64 form is Basic auth (R26), and the credential values of a
+// kubeconfig. The kubeconfig itself is not one: its every line would be masked.
 func (a ConnectionAuth) Secrets() []string {
 	out := []string{a.Token, a.Password}
 	if a.Username != "" && a.Password != "" {
 		out = append(out, a.Username+":"+a.Password)
+	}
+	for _, m := range kubeconfigSecret.FindAllStringSubmatch(a.Kubeconfig, -1) {
+		out = append(out, m[2])
 	}
 	return out
 }

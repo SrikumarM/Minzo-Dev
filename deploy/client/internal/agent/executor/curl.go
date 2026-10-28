@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"os"
 	"strings"
@@ -111,8 +112,9 @@ func curlQuote(v string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`, "\r", `\r`, "\t", `\t`).Replace(v) + `"`
 }
 
-// capture runs argv to its end in System.DefaultWorkingDirectory and returns its stdout lines;
-// stderr goes to the step's log. Unlike runCLI, the exit code is the caller's to judge.
+// capture runs argv to its end in System.DefaultWorkingDirectory and returns its stdout lines,
+// uncut, as they never reach the log; stderr goes to the step's log. Unlike runCLI, the exit code
+// is the caller's to judge.
 func capture(s *stepRun, argv, env []string) ([]string, procResult, error) {
 	var mu sync.Mutex
 	var out []string
@@ -120,7 +122,7 @@ func capture(s *stepRun, argv, env []string) ([]string, procResult, error) {
 		mu.Lock()
 		out = append(out, strings.TrimRight(l, "\r"))
 		mu.Unlock()
-	}, s.lineLimit, procOpts{onStderr: s.onLine})
+	}, s.lineLimit, procOpts{onStderr: s.onLine, outLimit: func() int { return math.MaxInt32 }})
 	if err != nil {
 		return nil, procResult{}, err
 	}

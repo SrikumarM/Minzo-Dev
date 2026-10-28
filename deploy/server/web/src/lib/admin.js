@@ -112,10 +112,18 @@ export const AUTH = {
   'generic-git': ['token', 'basic', 'none'],
   registry: ['basic'],
   'package-feed': ['token', 'basic'],
+  kubernetes: ['kubeconfig', 'token'],
   generic: ['token', 'basic'],
 };
 
-const auth = (f) => (f.method === 'token' ? { token: f.token } : f.method === 'basic' ? { username: f.username, password: f.password } : {});
+// A kubernetes token may carry the API server's CA certificate, or insecure instead.
+const clusterToken = (f) => ({ token: f.token, ...(f.caCert ? { caCert: f.caCert } : f.insecure ? { insecure: true } : {}) });
+
+const auth = (f) => {
+  if (f.method === 'kubeconfig') return { kubeconfig: f.kubeconfig };
+  if (f.method === 'token') return f.kind === 'kubernetes' ? clusterToken(f) : { token: f.token };
+  return f.method === 'basic' ? { username: f.username, password: f.password } : {};
+};
 
 // connectionBody is the POST body for a new connection (conn null) or the PATCH body of what the
 // form changed. Secrets go only on create or when the person chose Replace.

@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/PodInstall.md. Keep the two in step.
+name: PodInstall
+version: 1.0.0
+friendlyName: CocoaPods
+description: Installs the CocoaPods dependencies of an Xcode project with pod install, after pod repo update when asked.
+category: Package
+pools: [agent]
+demands: [pod]
+inputs:
+  - name: workingDirectory
+    aliases: [cwd]
+    type: filePath
+  - name: forceRepoUpdate
+    type: boolean
+    default: 'false'
+  - name: projectDirectory
+    type: filePath

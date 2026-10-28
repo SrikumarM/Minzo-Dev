@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/CargoFeedAuth.md. Keep the two in step.
+name: CargoFeedAuth
+version: 1.0.0
+friendlyName: Cargo feed authenticate
+description: Gives cargo in the rest of the job tokens for the private registries of a config.toml, from package-feed connections.
+category: Package
+pools: [agent]
+inputs:
+  - name: feedConnection
+    aliases: [federatedFeedConnection]
+    type: connection:package-feed
+  - name: registryNames
+    type: string
+  - name: configFile
+    type: filePath
+    required: true
+  - name: cargoServiceConnections
+    type: connection:package-feed

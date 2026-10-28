@@ -44,7 +44,7 @@ None.
 3. Check the archive against the sha256 at `<archive URL>.sha256`. A mismatch fails the task,
    and so does an answer there that is not a sha256, such as the web page `https://go.dev/dl`
    serves for that path: use the file host behind it, the default. A mirror that publishes no
-   checksum (404) gives a warning.
+   checksum (404, or 403 as S3-style hosts answer for a missing file) gives a warning.
 4. Extract the archive into the tool cache and mark the folder complete.
 5. Prepend the toolchain's `bin` folder to `PATH`, and set `GOROOT`, for the later steps of the
    job.

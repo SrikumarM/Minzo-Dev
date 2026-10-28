@@ -41,15 +41,15 @@ func runContainerImage(_ context.Context, s *stepRun) (string, error) {
 	in["command"] = pick(inputOr(s, "command", "buildAndPush"), "buildAndPush", "build", "push", "login", "logout", "start", "stop")
 	in["tags"] = inputOr(s, "tags", "$(Build.BuildId)")
 	host := ""
-	if reg != nil {
+	switch {
+	case reg != nil && in["command"] == "logout":
 		host = registryHost(reg.URL)
-		auth := "" // logout removes the entry
-		if in["command"] != "logout" {
-			auth = registryAuth(reg)
-		}
-		if err := setDockerAuth(d.config, registryKey(host), auth); err != nil {
-			return "", err
-		}
+		err = setDockerAuth(d.config, registryKey(host), "") // logout removes the entry
+	case reg != nil:
+		host, err = d.login(reg)
+	}
+	if err != nil {
+		return "", err
 	}
 	var dockerfile string
 	var labels []string
@@ -262,8 +262,7 @@ func runComposeServices(ctx context.Context, s *stepRun) (string, error) {
 	}
 	host := ""
 	if reg != nil {
-		host = registryHost(reg.URL)
-		if err := setDockerAuth(d.config, registryKey(host), registryAuth(reg)); err != nil {
+		if host, err = d.login(reg); err != nil {
 			return "", err
 		}
 	}
@@ -655,6 +654,10 @@ func (d *dockerRun) run(argv []string, out string) (bool, error) {
 		}
 		defer f.Close()
 	}
+	// The step's PATH, so the docker an earlier InstallDocker@1 step put there runs.
+	if p, err := stepLookPath(d.s, argv[0]); err == nil && !strings.ContainsAny(argv[0], `/\`) {
+		argv = append([]string{p}, argv[1:]...)
+	}
 	d.s.command(argv)
 	p, err := d.s.procs.start(argv, d.dir, d.env, func(line string, cut bool) {
 		d.s.onLine(line, cut)
@@ -761,6 +764,12 @@ func jobDockerConfig(temp, host string) (string, error) {
 		}
 	}
 	return dir, writeDockerConfig(file, cfg)
+}
+
+// login writes reg's login into the job's docker config and returns its registry host.
+func (d *dockerRun) login(reg *protocol.Connection) (string, error) {
+	host := registryHost(reg.URL)
+	return host, setDockerAuth(d.config, registryKey(host), registryAuth(reg))
 }
 
 // setDockerAuth writes the registry entry key with the base64 user:password auth into the job's

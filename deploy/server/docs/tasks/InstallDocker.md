@@ -1,8 +1,8 @@
 # InstallDocker@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented after v1, in batch T3-2 ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
 
-> Tier: T3. Backlog.
+> Tier: T3. Implemented after the v1 core.
 
 ## Purpose
 
@@ -25,7 +25,7 @@ The installed CLI still needs a reachable docker daemon. Installing a daemon is 
 
 | Input | Aliases | Type | Default | Allowed values | Required | Description |
 |---|---|---|---|---|---|---|
-| `dockerVersion` | — | string | `17.09.0-ce` | A docker CLI release number | Yes | Exact client version to install. |
+| `dockerVersion` | — | string | `latest` | `latest`, or a docker CLI release number, with or without a leading `v` | Yes | Client version to install. `latest` is the newest release of the channel. |
 | `releaseType` | — | pickList | `stable` | `stable`, `edge`, `test`, `nightly` | No | Release channel the version comes from. `nightly` has no Windows builds. |
 
 ## Outputs
@@ -34,16 +34,31 @@ None.
 
 ## Behaviour
 
-1. Look for `dockerVersion` from `releaseType` in the tool cache under
-   `$(Agent.ToolsDirectory)`. A complete cached copy is used as it is.
-2. Otherwise download the static client archive for the agent's OS and architecture. The
-   agent asks the server's externals mirror first and uses the upstream download site only
-   when the mirror does not hold the file. Agents with no internet access therefore depend on
-   the mirror. Mirror file names: TBD.
-3. Extract the client into the tool cache and mark the folder complete, so a partial copy is
-   never used.
-4. Prepend the folder that holds `docker` to `PATH` for the later steps of the job.
-5. The task fails when the version does not exist in the channel, when `nightly` is asked for
+1. With `dockerVersion: latest`, the default, read the channel's folder listing,
+   `https://download.docker.com/<linux|win>/static/<releaseType>/<x86_64|aarch64>/`, and take
+   the newest release in it; the `stable` channel counts only releases without a pre-release
+   part. The reference task defaults to `17.09.0-ce`, which current docker engines refuse
+   (its API version is too old) and which has no `docker compose`, so this default differs on
+   purpose. A version older than 20.10 still installs, with a warning that says so.
+2. Look for `dockerVersion` in the tool cache, `$(Agent.ToolsDirectory)/docker/<version>/<arch>`.
+   A complete cached copy is used as it is. The release number alone names the cache folder:
+   one release number is one build, whichever channel it came from.
+3. Otherwise download the static archive for the agent's OS and architecture from the upstream
+   site: `https://download.docker.com/<linux|win>/static/<releaseType>/<x86_64|aarch64>/docker-<version>.<tgz|zip>`.
+   After a network or server error the download is tried twice more. The server's externals
+   mirror is not used yet ([TD-101](../tech-debt.md#register)), so the agent needs access to
+   that site, through the service's proxy settings when it has one.
+4. The site publishes no checksums for these archives, so the download is not verified and
+   the task logs a warning. A `docker-<version>.<tgz|zip>.sha256` file next to the archive, as
+   a mirror may publish, is checked, and a mismatch fails the task. A 404 or 403 for that file
+   counts as not published.
+5. Copy only the client, `docker` or `docker.exe`, into the tool cache and mark the folder
+   complete, so a partial copy is never used. The engine and its helpers in the same archive
+   are left out.
+6. Prepend the folder that holds `docker` to `PATH` for the later steps of the job.
+   `ContainerImage@1`, `ComposeServices@1`, `ImageBuild@1` and `ImageStructureTest@1` look
+   `docker` up on the step's `PATH`, so they run this client.
+7. The task fails when the version does not exist in the channel, when `nightly` is asked for
    on Windows, or when the download fails.
 
 ## Examples

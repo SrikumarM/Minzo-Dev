@@ -123,9 +123,10 @@ func (e *statusError) final() bool {
 	return e.code >= 400 && e.code < 500 && e.code != http.StatusRequestTimeout && e.code != http.StatusTooManyRequests
 }
 
+// isNotFound says whether err is a 404, or a 403, which S3-style hosts answer for a missing key.
 func isNotFound(err error) bool {
 	var se *statusError
-	return errors.As(err, &se) && se.code == http.StatusNotFound
+	return errors.As(err, &se) && (se.code == http.StatusNotFound || se.code == http.StatusForbidden)
 }
 
 // redactURL is u for the log: without its query, which may carry a signature or token, and

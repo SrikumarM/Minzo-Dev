@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/InstallRuby.md. Keep the two in step.
+name: InstallRuby
+version: 1.0.0
+friendlyName: Install Ruby
+description: Selects a Ruby version from the agent's tool cache, building it from source first on Linux when it is missing, and can put it on PATH for the rest of the job.
+category: Tool
+pools: [agent]
+inputs:
+  - name: versionSpec
+    type: string
+    default: '>= 2.4'
+    required: true
+  - name: addToPath
+    type: boolean
+    default: 'true'
+outputs:
+  - name: rubyLocation

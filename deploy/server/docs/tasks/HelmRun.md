@@ -1,8 +1,8 @@
 # HelmRun@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented after v1, in batch T3-2 ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
 
-> Tier: T3. In the backlog.
+> Tier: T3. Implemented after the v1 core.
 
 ## Purpose
 
@@ -15,8 +15,23 @@ from connections.
 | Item | Value |
 |---|---|
 | Platforms | Linux and Windows agents |
-| Requirements | `helm` on the agent (see `InstallHelm@1`). Inputs marked Helm 2 only apply to old Helm versions with Tiller. |
+| Requirements | Helm 3 or Helm 4 on the step's `PATH` (see `InstallHelm@1`). The agent reports no capability for it, so the task adds no automatic demand. |
 | Pool | Agent pools. Not available in `pool: server`. |
+
+These inputs are compile errors:
+
+- Cloud connections are not built yet ([TD-179](../tech-debt.md#register)):
+  `connectionType: Cloud`, `cloudConnection`, `cloudResourceGroup`, `kubernetesCluster`,
+  `useClusterAdmin`, `cloudConnectionForRegistry`, `cloudResourceGroupForRegistry`,
+  `cloudContainerRegistry`, `chartNameForRegistry`, `chartPathForRegistry` and `remoteRepo`,
+  and the commands `login`, `logout` and `push`, which work on a cloud container registry.
+  `connectionType` still defaults to `Cloud`, so a step that needs the cluster and leaves it
+  out is a compile error too, with the same reason: set
+  `connectionType: Kubernetes Service Connection`. `package` needs no cluster and compiles
+  without it.
+- The task runs Helm 3, which has no Tiller: the command `init`, `canaryimage`,
+  `upgradetiller`, `enableTls: true`, `caCert`, `certificate`, `privatekey` and
+  `tillernamespace`; and `recreate: true`, because Helm 3 removed `--recreate-pods`.
 
 ## Inputs
 
@@ -60,7 +75,7 @@ from connections.
 | `privatekey` | — | secureFile | — | — | When `enableTls` = `true` and `command` ≠ `login` and `command` ≠ `logout` and `command` ≠ `package` | Secure file with the client key. |
 | `tillernamespace` | — | string | — | — | No. Shown when `command` ≠ `login` and `command` ≠ `logout` and `command` ≠ `package` | Namespace where Tiller runs (Helm 2 only). |
 | `failOnStderr` | — | boolean | `false` | — | No. Shown when `command` ≠ `login` and `command` ≠ `logout` and `command` ≠ `package` | Fail the task when Helm writes to standard error. |
-| `publishPipelineMetadata` | — | boolean | `true` | — | No. Shown when `command` ≠ `login` and `command` ≠ `logout` and `command` ≠ `package` | Attach the chart and release details to the run's deployment record. Where they are shown: TBD. |
+| `publishPipelineMetadata` | — | boolean | `true` | — | No. Shown when `command` ≠ `login` and `command` ≠ `logout` and `command` ≠ `package` | Attach the chart and release details to the run's deployment record. Accepted and not used: the server keeps no deployment record yet ([TD-181](../tech-debt.md#register)). |
 | `chartNameForRegistry` | — | string | — | — | When `command` = `package` or `command` = `push` | Chart name to use in the registry. |
 | `chartPathForRegistry` | — | filePath | — | — | When `command` = `package` or `command` = `push` | Path to the chart folder to package or push to the registry. |
 
@@ -73,19 +88,42 @@ from connections.
 
 ## Behaviour
 
-1. Unless `command` is `logout` or `package`, build a temporary kubeconfig:
-   - `Kubernetes Service Connection`: from `kubernetesServiceConnection`.
-   - `Cloud`: from the managed cluster found through `cloudConnection` (*Cloud* tier,
-     provider-pluggable).
-   - `None`: use the kubeconfig that is already on the agent.
-2. For `login`, `package` and `push`, log in to the registry found through
-   `cloudConnectionForRegistry`.
-3. Build the Helm command line from `command` and the inputs that apply to it, add
-   `arguments`, and run it.
-4. Set `helmExitCode` and `helmOutput`. A non-zero exit code fails the task. With
-   `failOnStderr: true`, output on standard error fails it too.
-5. With `publishPipelineMetadata: true`, attach the release details to the run (TBD).
-6. The temporary kubeconfig is deleted in every case.
+1. Unless `command` is `package`, reach the cluster:
+   - `Kubernetes Service Connection`: from `kubernetesServiceConnection`. The connection reaches the tool as a
+     kubeconfig file in `Agent.TempDirectory`, readable by the agent's user only, named in
+     `KUBECONFIG` and never on the command line, and deleted when the step ends. A connection
+     that holds a kubeconfig is written as it is, so its current context decides the cluster. A
+     connection with a token becomes a kubeconfig of the connection's URL, the token, and the CA
+     certificate or `insecure-skip-tls-verify`. The masker hides the token and the credential
+     values of a kubeconfig (`token`, `client-key-data`, `password`, `id-token`,
+     `refresh-token`, `client-secret`) in the log.
+   - `None`: Helm reads the agent's own `KUBECONFIG` or `~/.kube/config`.
+   - `Cloud`: not built ([TD-179](../tech-debt.md#register)).
+2. The chart is `chartName` with `chartType: Name`, else `chartPath`; `package` always takes
+   `chartPath`. With `updatedependency: true`, `install` and `package` run
+   `helm dependency update <chartPath>` first.
+3. Build the command line and run it in `System.DefaultWorkingDirectory`:
+   - `install`: `helm install <releaseName> <chart>`, or `helm install --generate-name
+     <chart>` without `releaseName`.
+   - `upgrade`: `helm upgrade <releaseName> <chart>`, adding `--install` (the default),
+     `--reset-values` and `--force` as their inputs say. `releaseName` is required. Helm 4
+     renamed `--force` to `--force-replace` and refuses it with server-side apply, its
+     default, so with `force: true` the task asks `helm version --short` and passes
+     `--force-replace --server-side=false` to Helm 4.
+   - Both add `--version <chartVersion>`, one `--set <line>` for each line of
+     `overrideValues`, `--values <valueFile>`, and `--wait` with `waitForExecution: true`.
+   - `rollback`, `uninstall` and `delete`: `helm <command> <releaseName>`. `releaseName` is
+     required.
+   - `package`: `helm package <chartPath> --destination <destination>`, with
+     `--version <chartVersion>`. `save` is not used: Helm 3 has no local chart repository.
+   - `create`: `helm create <chartName>`.
+   - `ls`, `get` and `expose`: `helm <command>`.
+   - Every command but `package` and `create` gets `--namespace <namespace>` when it is set.
+     `arguments` come last.
+4. Set `helmExitCode` and `helmOutput`, the standard output, masked. A non-zero exit code
+   fails the task. With `failOnStderr: true`, output on standard error fails it too.
+5. `publishPipelineMetadata` records nothing yet ([TD-181](../tech-debt.md#register)).
+6. The temporary kubeconfig is deleted when the command ends.
 
 ## Examples
 

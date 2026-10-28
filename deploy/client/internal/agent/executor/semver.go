@@ -191,7 +191,14 @@ func parseRange(spec string) (semverRange, bool) {
 	var r semverRange
 	for _, alt := range strings.Split(spec, "||") {
 		var and []comparator
-		for _, w := range strings.Fields(alt) {
+		words := strings.Fields(alt)
+		for i := 0; i < len(words); i++ {
+			w := words[i]
+			// An operator may stand apart from its version, as in >= 2.4.
+			if strings.Trim(w, "<>=~^") == "" && i+1 < len(words) {
+				i++
+				w += words[i]
+			}
 			c, ok := parseComparator(w)
 			if !ok {
 				return nil, false

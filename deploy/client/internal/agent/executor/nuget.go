@@ -150,34 +150,9 @@ func runNuGetCli(_ context.Context, s *stepRun) (string, error) {
 // own name, and the name of each source with the feed's URL in a NuGet.Config of the sources.
 // Running it again adds to the feeds; a source name set again takes the new credentials.
 func runNuGetFeedAuth(_ context.Context, s *stepRun) (string, error) {
-	type named struct {
-		name string
-		c    *protocol.Connection
-	}
-	var feeds []named
-	one, err := s.connection("feedConnection", "package-feed")
+	feeds, err := feedTargets(s, "nuGetServiceConnections")
 	if err != nil {
 		return "", err
-	}
-	switch feedURL := s.inputs["feedUrl"]; {
-	case one != nil || feedURL != "":
-		if one == nil || feedURL == "" {
-			return "", errors.New("the inputs feedConnection and feedUrl are set together")
-		}
-		if s.inputs["nuGetServiceConnections"] != "" {
-			return "", errors.New("the input feedConnection cannot be combined with nuGetServiceConnections")
-		}
-		c := *one
-		c.URL = feedURL
-		feeds = append(feeds, named{s.inputs["feedConnection"], &c})
-	default:
-		for _, name := range connectionNames(s.inputs["nuGetServiceConnections"]) {
-			c, err := s.connectionNamed("nuGetServiceConnections", "package-feed", name)
-			if err != nil {
-				return "", err
-			}
-			feeds = append(feeds, named{name, c})
-		}
 	}
 	if len(feeds) == 0 {
 		s.warn("no feed connection was given, so no credentials were set")

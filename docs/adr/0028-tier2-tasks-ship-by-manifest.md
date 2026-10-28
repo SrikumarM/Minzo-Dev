@@ -58,7 +58,10 @@ Tier 3 follows, in the same way: tasks without platform work first (CmdScript, S
 7. [ ] Tier 3, in the order above. T3-1 is built: the tasks without platform work, CmdScript,
    ShScript, CMakeBuild, AntBuild, GruntRun, GulpRun, CurlUpload, FtpTransfer, SshKeySetup,
    MySqlScriptRun and ManualPause. ImageBuild, KubectlRun, HelmRun and K8sManifest move to T3-2
-   with the Docker, Helm and kubectl installers.
+   with the Docker, Helm and kubectl installers. T3-2 (those, ImageStructureTest and InstallRuby,
+   over a new `kubernetes` connection kind) and T3-3 (the Maven, Gradle, pip, twine and Cargo
+   feed logins and PodInstall) are built. The git-host API tasks and the tasks that need a new
+   service or a macOS agent remain.
 
 ## Addendum: how the batches were built (2026-10-28)
 
@@ -90,3 +93,43 @@ JaCoCo for coverage, and posts each test run's totals with at most 50 failed cas
 (migration 0016). The web reads `GET /api/runs/{id}/tests` and, per test run, its failed cases.
 Results are deleted with the dispatch's logs. The result and coverage files themselves are
 kept as run artifacts.
+
+## Addendum: T3-2 kubernetes connections (2026-10-28)
+
+Batch T3-2 adds platform work for `KubectlRun@1`, `HelmRun@1` and `K8sManifest@1`: they need a
+cluster's credentials, and no connection kind held them.
+
+**Kind.** A `kubernetes` connection, which migration 0018 allows. Its URL is the API server. Its
+auth takes one of two shapes: `{"kubeconfig": "…"}`, a whole kubeconfig whose current context
+the tools use as it is; or `{"token": "…"}` with an optional PEM `caCert` or `insecure: true`,
+never both, from which the agent builds a kubeconfig. The kubeconfig shape covers client
+certificates, exec plugins and several contexts without the server parsing the file; the token
+shape covers a service account without a file. Every other kind refuses the three new auth
+fields. The connection test answers `tested: false`, as for the other kinds without a
+repository list.
+
+**Delivery.** As for `registry` and `package-feed`: the dispatch records the names and kinds,
+and the claim opens the auth into its answer only. Both masking passes hide the token and the
+values of a kubeconfig's credential keys (`token`, `client-key-data`, `password`, `id-token`,
+`refresh-token`, `client-secret`), not the whole file, whose every line would otherwise be
+masked wherever it appears.
+
+**On the agent.** The tasks write the connection to a kubeconfig in `Agent.TempDirectory`,
+readable by the agent's user only, pass it in `KUBECONFIG`, never on the command line, and
+delete it when the step ends; `KubectlRun@1`'s `login` keeps it for the rest of the job. They run
+the `kubectl` and `helm` on the step's `PATH`, which `InstallKubectl@1` and `InstallHelm@1` fill,
+and download nothing. A pull secret's registry login goes through a temporary docker config
+file that `kubectl create secret generic --type=kubernetes.io/dockerconfigjson` reads.
+`K8sManifest@1` reads manifests through `kubectl create --dry-run=client -o json` to swap images
+and add pull secrets, so the agent links no YAML library.
+
+**Not built.** Every `connection:cloud` input and the Cloud connection types are compile errors
+that say "cloud connections are not built yet" ([TD-179](../tech-debt.md#register)), as are
+`K8sManifest@1`'s canary strategy and its `promote` and `reject` actions
+([TD-180](../tech-debt.md#register)) and the Helm 2 (Tiller) inputs of `HelmRun@1`.
+
+**Proof.** The real kubectl 1.31 and Helm 3.16 ran the three tasks against a k3s 1.31 API server
+through a kubeconfig connection, a token connection with its CA certificate, and a token
+connection with `insecure`: apply, secrets and ConfigMaps, a deploy with an image swap, a pull
+secret and the rollout wait, scale, patch, delete, and Helm install, upgrade, list, package and
+uninstall of a local chart, and a chart baked and then deployed.

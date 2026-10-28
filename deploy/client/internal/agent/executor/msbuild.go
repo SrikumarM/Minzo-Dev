@@ -170,6 +170,12 @@ func MSBuildPath() string {
 func buildSolutions(s *stepRun, exe, def string, props []string, extra string, projectEvents, issues bool) (string, error) {
 	pattern := cmp.Or(s.inputs["solution"], def)
 	files, err := globFind(s.workDir, pattern, false, false)
+	if err == nil && len(files) == 0 && pattern == def {
+		// The default also finds the XML solution format (.slnx) of newer SDKs, when no .sln
+		// exists; a repository that keeps both builds once, from its .sln.
+		files, err = globFind(s.workDir, pattern+"x", false, false)
+		pattern += " or " + pattern + "x"
+	}
 	if err != nil {
 		return "", err
 	}

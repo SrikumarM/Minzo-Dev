@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/MavenFeedAuth.md. Keep the two in step.
+name: MavenFeedAuth
+version: 1.0.0
+friendlyName: Maven feed authenticate
+description: Adds server entries with the credentials of package-feed connections to the agent user's Maven settings.xml for the rest of the job, and puts the file back when the job ends.
+category: Package
+pools: [agent]
+inputs:
+  - name: feedConnection
+    aliases: [federatedFeedConnection]
+    type: connection:package-feed
+  - name: artifactsFeeds
+    type: string
+  - name: mavenServiceConnections
+    type: connection:package-feed

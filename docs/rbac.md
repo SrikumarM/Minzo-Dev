@@ -89,8 +89,8 @@ The catalogue is fixed by the product (`internal/server/rbac/catalogue.go`), in 
 | `robots.rotate` | Robots | Rotate robots | Global | yes | All |  |  |  |  |  |
 | `robots.revoke` | Robots | Revoke robots | Global | yes | All |  |  |  |  |  |
 | `connections.view` | Connections | View connections | Project | yes | All | All | All |  | All | All |
-| `connections.create` | Connections | Create connections | Project | yes | All |  |  |  |  |  |
-| `connections.edit` | Connections | Edit connections | Project | yes | All |  |  |  |  |  |
+| `connections.create` | Connections | Create connections. A kubernetes connection's kubeconfig can run a command on the agent (exec plugin) | Project | yes | All |  |  |  |  |  |
+| `connections.edit` | Connections | Edit connections. A kubernetes connection's kubeconfig can run a command on the agent (exec plugin) | Project | yes | All |  |  |  |  |  |
 | `connections.delete` | Connections | Delete connections | Project | yes | All |  |  |  |  |  |
 | `variablegroups.view` | Library | View variable groups | Project | yes | All | All | All |  | All | All |
 | `variablegroups.create` | Library | Create variable groups | Project | yes | All |  |  |  |  |  |
