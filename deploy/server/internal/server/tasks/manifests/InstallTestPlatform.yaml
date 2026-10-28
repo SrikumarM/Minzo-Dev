@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/InstallTestPlatform.md. Keep the two in step.
+name: InstallTestPlatform
+version: 1.0.0
+friendlyName: Install test platform
+description: Installs the .NET test platform package, the console test runner and its data collectors, so TestPlatformRun@1 can run tests on an agent without an IDE.
+category: Tool
+pools: [agent]
+demands: [Agent.OS -equals Windows]
+inputs:
+  - name: packageFeedSelector
+    type: pickList
+    default: nugetOrg
+    options: [nugetOrg, customFeed, netShare]
+    required: true
+  - name: versionSelector
+    type: pickList
+    default: latestPreRelease
+    options: [latestPreRelease, latestStable, specificVersion]
+    requiredWhen: packageFeedSelector = nugetOrg or customFeed
+  - name: testPlatformVersion
+    type: string
+    requiredWhen: versionSelector = specificVersion
+  - name: customFeed
+    type: string
+    requiredWhen: packageFeedSelector = customFeed
+  - name: username
+    type: string
+  - name: password
+    type: string
+  - name: netShare
+    type: string
+    requiredWhen: packageFeedSelector = netShare

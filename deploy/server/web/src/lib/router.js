@@ -14,6 +14,8 @@ const ROUTES = {
   'pipelines-new': '/p/:project/pipelines/new',
   pipeline: '/p/:project/pipelines/:id',
   'pipeline-edit': '/p/:project/pipelines/:id/edit',
+  templates: '/p/:project/templates',
+  template: '/p/:project/templates/:id',
   environments: '/p/:project/environments',
   environment: '/p/:project/environments/:id',
   connections: '/p/:project/connections',

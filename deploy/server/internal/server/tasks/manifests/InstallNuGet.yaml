@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/InstallNuGet.md. Keep the two in step.
+name: InstallNuGet
+version: 1.0.0
+friendlyName: Install NuGet
+description: Installs a version of the NuGet command-line client and puts it on PATH for the rest of the job.
+category: Tool
+pools: [agent]
+inputs:
+  - name: versionSpec
+    type: string
+  - name: checkLatest
+    type: boolean
+    default: 'false'

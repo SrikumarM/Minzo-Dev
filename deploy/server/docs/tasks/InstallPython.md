@@ -1,6 +1,6 @@
 # InstallPython@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented after v1, in the second Tier 2 batch ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
 
 > Tier: T2. Implemented after the v1 core.
 
@@ -38,16 +38,20 @@ and can put it on `PATH` for the rest of the job.
 
 ## Behaviour
 
-1. Look under `$(Agent.ToolsDirectory)/Python` for the newest cached version that fits
-   `versionSpec` and `architecture`. Use it when one exists.
+1. Look under `$(Agent.ToolsDirectory)/Python/<version>/<architecture>` for the newest cached
+   version that fits `versionSpec`. Use it when one exists. A `versionSpec` that starts with
+   `pypy`, such as `pypy3.10`, reads `PyPy/<Python version>/<architecture>` instead.
 2. Otherwise, unless `disableDownloadFromRegistry: true`:
    1. Read the release registry: the public manifest of prebuilt Python builds on the git
       host, with `githubToken` when it is set. Unstable builds count only with
-      `allowUnstable: true`.
-   2. Download the newest fitting build for the agent's OS and architecture. The agent takes
-      it from the server's externals mirror when the mirror holds it, and from the registry
-      otherwise.
-   3. Install it into the tool cache and mark the folder complete.
+      `allowUnstable: true`. PyPy reads the PyPy project's release list.
+   2. Download the newest fitting build for the agent's OS and architecture. On Linux the
+      registry's builds are made for Ubuntu releases: the agent takes the build for its own
+      `VERSION_ID` in `/etc/os-release`, else the build for the newest Ubuntu release, with a
+      warning. The server's externals mirror is not used yet ([TD-101](../tech-debt.md#register)).
+   3. Run the build's own setup script (`setup.sh`, or `setup.ps1` on Windows), which installs
+      it into the tool cache and marks the folder complete. A PyPy build is extracted there
+      instead, with a `bin/python` link to its interpreter on Linux.
 3. With `disableDownloadFromRegistry: true` and no cached match, the task fails.
 4. Set the `pythonLocation` output. With `addToPath: true`, prepend the interpreter folder and
    its scripts folder to `PATH` for the later steps of the job.

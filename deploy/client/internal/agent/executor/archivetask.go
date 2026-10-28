@@ -6,6 +6,7 @@ import (
 	"archive/tar"
 	"archive/zip"
 	"bytes"
+	"compress/bzip2"
 	"compress/gzip"
 	"context"
 	"errors"
@@ -273,6 +274,8 @@ func sniffArchive(f *os.File) (string, error) {
 		return "zip", nil
 	case bytes.HasPrefix(head, []byte{0x1f, 0x8b}):
 		return "gzip", nil
+	case bytes.HasPrefix(head, []byte("BZh")):
+		return "bzip2", nil
 	case len(head) >= 262 && string(head[257:262]) == "ustar":
 		return "tar", nil
 	}
@@ -364,14 +367,17 @@ func extractInto(ctx context.Context, s *stepRun, p string, root *os.Root, overw
 			}
 		}
 		return n, nil
-	case "gzip", "tar":
+	case "gzip", "bzip2", "tar":
 		var r io.Reader = f
-		if kind == "gzip" {
+		switch kind {
+		case "gzip":
 			gz, err := gzip.NewReader(f)
 			if err != nil {
 				return 0, fmt.Errorf("the archive cannot be read: %w", err)
 			}
 			r = gz
+		case "bzip2":
+			r = bzip2.NewReader(f)
 		}
 		tr := tar.NewReader(r)
 		for {
@@ -390,7 +396,7 @@ func extractInto(ctx context.Context, s *stepRun, p string, root *os.Root, overw
 			}
 		}
 	}
-	return 0, fmt.Errorf("the file is not a zip, tar or gzip-compressed tar archive")
+	return 0, fmt.Errorf("the file is not a zip, tar, or gzip- or bzip2-compressed tar archive")
 }
 
 // eachZip calls each with a zip entry as a tar header: \ in its name read as /, and a link's

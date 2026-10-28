@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/InstallJava.md. Keep the two in step.
+name: InstallJava
+version: 1.0.0
+friendlyName: Install Java
+description: Makes a JDK available to the rest of the job and sets JAVA_HOME, from an archive on the agent or a JDK already installed on it.
+category: Tool
+pools: [agent]
+inputs:
+  - name: versionSpec
+    type: string
+    default: '8'
+    required: true
+  - name: jdkArchitectureOption
+    type: pickList
+    options: [x64, x86, arm64]
+    required: true
+  - name: jdkSourceOption
+    type: pickList
+    options: [CloudStorage, LocalDirectory, PreInstalled]
+    unsupportedValues:
+      CloudStorage: cloud object storage needs a provider adapter for cloud connections, which is backlog
+    required: true
+  - name: jdkFile
+    type: filePath
+    requiredWhen: jdkSourceOption = LocalDirectory
+  - name: cloudResourceManagerEndpoint
+    type: connection:cloud
+    unsupported: cloud object storage needs a provider adapter for cloud connections, which is backlog
+  - name: cloudStorageAccountName
+    type: string
+    unsupported: cloud object storage needs a provider adapter for cloud connections, which is backlog
+  - name: cloudContainerName
+    type: string
+    unsupported: cloud object storage needs a provider adapter for cloud connections, which is backlog
+  - name: cloudCommonVirtualFile
+    type: string
+    unsupported: cloud object storage needs a provider adapter for cloud connections, which is backlog
+  - name: jdkDestinationDirectory
+    type: filePath
+    requiredWhen: jdkSourceOption = LocalDirectory or CloudStorage
+  - name: cloudResourceGroupName
+    type: string
+    unsupported: cloud object storage needs a provider adapter for cloud connections, which is backlog
+  - name: cleanDestinationDirectory
+    type: boolean
+    default: 'true'
+  - name: createExtractDirectory
+    type: boolean
+    default: 'true'

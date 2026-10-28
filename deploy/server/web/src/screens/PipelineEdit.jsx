@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// PipelineEdit: the pipeline's YAML file at the head of a branch, edited in place and committed to
-// the repository as the user (GET and PUT /api/projects/{p}/pipelines/{id}/yaml). Validate compiles
-// the text as a run would; Save asks for a commit message and pushes one commit on top of the head
+// PipelineEdit: the pipeline's YAML file at the head of a branch, edited in the code editor and
+// committed to the repository as the user (GET and PUT /api/projects/{p}/pipelines/{id}/yaml).
+// Validate compiles the text as a run would and marks the diagnostics on their lines; Format
+// re-prints it; Save (or Ctrl+S) asks for a commit message and pushes one commit on top of the head
 // that was read, so a newer push on the host is never overwritten (409). Settings is the name, YAML
 // path and default branch dialog. Without pipelines.edit the file is read-only.
 // Props: see the route table in app.jsx.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 import { projectPath } from '../lib/router.js';
 import { failure } from '../lib/wizard.js';
 import { useAction, usePoll } from '../hooks.js';
+import { CodeEditor } from '../ui/CodeEditor.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
 import { Field } from '../ui/Field.jsx';
@@ -41,6 +43,8 @@ function Editor({ project, p, mayEdit, onSaved }) {
   const [saving, setSaving] = useState(false);
   const [settings, setSettings] = useState(false);
   const validate = useAction();
+  const toast = useToast();
+  const editor = useRef(null);
   const original = file.data?.yaml ?? '';
   const text = edited ?? original;
   const dirty = edited !== null && edited !== original;
@@ -83,6 +87,11 @@ function Editor({ project, p, mayEdit, onSaved }) {
               Settings
             </button>
           )}
+          {mayEdit && (
+            <button type="button" disabled={!file.data} onClick={() => editor.current?.format()} title="Shift+Alt+F">
+              Format
+            </button>
+          )}
           <button type="button" disabled={validate.busy || !file.data} onClick={runCheck}>
             Validate
           </button>
@@ -111,14 +120,15 @@ function Editor({ project, p, mayEdit, onSaved }) {
                 {p.yamlPath} is not on {f.branch} yet. {mayEdit ? 'Save creates it.' : ''}
               </p>
             )}
-            <textarea
-              aria-label={`YAML of ${p.yamlPath}`}
-              spellCheck={false}
-              wrap="off"
+            <CodeEditor
+              ref={editor}
+              label={`YAML of ${p.yamlPath}`}
               readOnly={!mayEdit}
-              className="min-h-[60vh] w-full font-mono text-[12.5px] leading-5"
               value={text}
-              onChange={(e) => change(e.target.value)}
+              onChange={change}
+              diagnostics={check && !check.ok ? check.diagnostics.filter((d) => !String(d.file).includes('@')) : null}
+              onSave={() => mayEdit && dirty && setSaving(true)}
+              onFormatError={(m) => toast(m)}
             />
           </>
         )}

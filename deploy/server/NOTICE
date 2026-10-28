@@ -39,12 +39,31 @@ text ships in its source.
 Third-party npm packages bundled into the web UI, with their licences. Each package's full
 licence text ships in its source.
 
+- @codemirror/autocomplete (MIT)
+- @codemirror/commands (MIT)
+- @codemirror/lang-yaml (MIT)
+- @codemirror/language (MIT)
+- @codemirror/lint (MIT)
+- @codemirror/search (MIT)
+- @codemirror/state (MIT)
+- @codemirror/streamparser (MIT)
+- @codemirror/view (MIT)
 - @fontsource-variable/archivo (OFL-1.1)
 - @fontsource-variable/jetbrains-mono (OFL-1.1)
+- @lezer/common (MIT)
+- @lezer/highlight (MIT)
+- @lezer/lr (MIT)
+- @lezer/yaml (MIT)
+- @marijn/find-cluster-break (MIT)
+- codemirror (MIT)
+- crelt (MIT)
 - lucide-react (ISC)
 - react (MIT)
 - react-dom (MIT)
 - scheduler (MIT)
+- style-mod (MIT)
+- w3c-keyname (MIT)
+- yaml (ISC)
 
 NOTICE text of github.com/aws/aws-sdk-go-v2 and its modules:
 

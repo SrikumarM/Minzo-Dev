@@ -111,6 +111,7 @@ export const AUTH = {
   'ms-git-repos': ['token'],
   'generic-git': ['token', 'basic', 'none'],
   registry: ['basic'],
+  'package-feed': ['token', 'basic'],
   generic: ['token', 'basic'],
 };
 

@@ -15,6 +15,7 @@ const GROUPS = [
     items: [
       { screen: 'Pipelines', icon: 'pipelines', rest: '/pipelines', routes: ['pipelines', 'pipelines-new', 'pipeline', 'pipeline-edit'] },
       { screen: 'Environments', icon: 'environments', rest: '/environments', routes: ['environments', 'environment'] },
+      { screen: 'Templates', icon: 'templates', rest: '/templates', routes: ['templates', 'template'] },
     ],
   },
   {

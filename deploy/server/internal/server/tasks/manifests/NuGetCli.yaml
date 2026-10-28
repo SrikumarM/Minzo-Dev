@@ -1,0 +1,140 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/NuGetCli.md. Keep the two in step.
+name: NuGetCli
+version: 1.0.0
+friendlyName: NuGet
+description: Runs nuget restore, pack, push or any other NuGet command, with feed credentials from package-feed connections.
+category: Package
+pools: [agent]
+inputs:
+  - name: command
+    type: pickList
+    default: restore
+    options: [restore, pack, push, custom]
+    required: true
+  - name: arguments
+    type: string
+    requiredWhen: command = custom
+  - name: restoreSolution
+    aliases: [solution]
+    type: filePath
+    default: '**/*.sln'
+    requiredWhen: command = restore
+  - name: feedsToUse
+    aliases: [selectOrConfig]
+    type: pickList
+    default: select
+    options: [select, config]
+    requiredWhen: command = restore
+  - name: platformFeed
+    aliases: [feedRestore]
+    type: connection:package-feed
+  - name: includeNuGetOrg
+    type: boolean
+    default: 'true'
+  - name: nugetConfigPath
+    type: filePath
+  - name: externalFeedCredentials
+    aliases: [externalEndpoints]
+    type: connection:package-feed
+  - name: noCache
+    type: boolean
+    default: 'false'
+  - name: disableParallelProcessing
+    type: boolean
+    default: 'false'
+  - name: restoreDirectory
+    aliases: [packagesDirectory]
+    type: filePath
+  - name: verbosityRestore
+    type: pickList
+    default: Detailed
+    options: [Quiet, Normal, Detailed]
+  - name: packagesToPush
+    aliases: [searchPatternPush]
+    type: string
+    default: $(Build.ArtifactStagingDirectory)/**/*.nupkg;!$(Build.ArtifactStagingDirectory)/**/*.symbols.nupkg
+    requiredWhen: command = push
+  - name: nuGetFeedType
+    type: pickList
+    default: internal
+    options: [internal, external]
+    requiredWhen: command = push
+  - name: publishPlatformFeed
+    aliases: [feedPublish]
+    type: connection:package-feed
+    requiredWhen: nuGetFeedType = internal and command = push
+  - name: publishPackageMetadata
+    type: boolean
+    default: 'true'
+  - name: allowPackageConflicts
+    type: boolean
+    default: 'false'
+  - name: requestTimeout
+    type: string
+  - name: publishFeedCredentials
+    aliases: [externalEndpoint]
+    type: connection:package-feed
+    requiredWhen: nuGetFeedType = external and command = push
+  - name: verbosityPush
+    type: pickList
+    default: Detailed
+    options: [Quiet, Normal, Detailed]
+  - name: packagesToPack
+    aliases: [searchPatternPack]
+    type: string
+    default: '**/*.csproj'
+    requiredWhen: command = pack
+  - name: configuration
+    aliases: [configurationToPack]
+    type: string
+    default: $(BuildConfiguration)
+  - name: packDestination
+    aliases: [outputDir]
+    type: filePath
+    default: $(Build.ArtifactStagingDirectory)
+  - name: versioningScheme
+    type: pickList
+    default: 'off'
+    options: ['off', byPrereleaseNumber, byEnvVar, byBuildNumber]
+    requiredWhen: command = pack
+  - name: includeReferencedProjects
+    type: boolean
+    default: 'false'
+  - name: versionEnvVar
+    type: string
+    requiredWhen: versioningScheme = byEnvVar and command = pack
+  - name: majorVersion
+    aliases: [requestedMajorVersion]
+    type: string
+    default: '1'
+    requiredWhen: versioningScheme = byPrereleaseNumber and command = pack
+  - name: minorVersion
+    aliases: [requestedMinorVersion]
+    type: string
+    default: '0'
+    requiredWhen: versioningScheme = byPrereleaseNumber and command = pack
+  - name: patchVersion
+    aliases: [requestedPatchVersion]
+    type: string
+    default: '0'
+    requiredWhen: versioningScheme = byPrereleaseNumber and command = pack
+  - name: packTimezone
+    type: pickList
+    default: utc
+    options: [utc, local]
+  - name: includeSymbols
+    type: boolean
+    default: 'false'
+  - name: toolPackage
+    type: boolean
+    default: 'false'
+  - name: buildProperties
+    type: string
+  - name: basePath
+    type: filePath
+  - name: verbosityPack
+    type: pickList
+    default: Detailed
+    options: [Quiet, Normal, Detailed]

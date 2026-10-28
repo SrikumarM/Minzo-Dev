@@ -53,6 +53,8 @@ var authShapes = map[string]string{
 	GenericGit: "a token, a username and password, or nothing",
 	"registry": "a username and password",
 	"generic":  "a token, or a username and password",
+	// An npm or NuGet feed (ADR 0028).
+	"package-feed": "a token, or a username and password",
 }
 
 // KindInfo names and describes a connection kind for the pickers, so the web UI holds no host
@@ -66,6 +68,7 @@ var KindInfos = []KindInfo{
 	{MSGit, "Azure Repos", "Repositories of an organization, read with a personal access token."},
 	{GenericGit, "Generic git", "Any git server reachable over https, with a token, a user name and password, or nothing."},
 	{"registry", "Container registry", "A container image registry, with a user name and password."},
+	{"package-feed", "Package feed", "An npm or NuGet feed, with a token or a user name and password."},
 	{"generic", "Generic", "Any other service, with a token or a user name and password."},
 }
 
@@ -82,7 +85,7 @@ func CheckAuth(kind string, a Auth) error {
 		ok = token || basic || a == Auth{}
 	case "registry":
 		ok = basic
-	case "generic":
+	case "generic", "package-feed":
 		ok = token || basic
 	default:
 		return fmt.Errorf("unknown connection kind %q", kind)

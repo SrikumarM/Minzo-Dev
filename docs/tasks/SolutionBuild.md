@@ -1,6 +1,6 @@
 # SolutionBuild@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented after v1, in the third Tier 2 batch ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
 
 > Tier: T2. Implemented after the v1 core.
 
@@ -18,6 +18,9 @@ Visual Studio install.
 | Requirements | Visual Studio, or its Build Tools, on the agent. |
 | Automatic demands | `msbuild`, `visualstudio` |
 | Pool | Agent pools. Not available in `pool: server`. |
+
+`vsVersion: '11.0'` is a compile error: Visual Studio 2012 is not detected. Use `MsBuildRun@1`
+with `msbuildVersion: '4.0'` and `/p:VisualStudioVersion=11.0` instead.
 
 ## Inputs
 
@@ -48,13 +51,25 @@ None.
 
 1. The agent expands `$(var)` macros in the inputs.
 2. The task finds the Visual Studio install for `vsVersion`, and its MSBuild for
-   `msbuildArchitecture`. No install at all fails the task.
+   `msbuildArchitecture`, the way `MsBuildRun@1` finds a version: 15.0 and later through
+   `vswhere.exe`, 14.0 and 12.0 in `%ProgramFiles(x86)%\MSBuild`. A missing version falls back to
+   the newest install with a warning. No install at all, or only the .NET Framework's MSBuild,
+   fails the task, as does a Linux or macOS agent.
 3. It matches `solution`. No match fails the task.
 4. For each match, it runs MSBuild with `/p:VisualStudioVersion`, `/p:Platform`,
-   `/p:Configuration`, `/m` when chosen, and `msbuildArgs`. With `clean: true`, it runs the
-   `Clean` target first.
-5. With `enableDefaultLogger: true`, errors and warnings are reported as run issues, with their
-   file and line.
+   `/p:Configuration`, `/m` when chosen, and `msbuildArgs`. `VisualStudioVersion` is
+   `customVersion`, else the major version of the install found, such as `17.0`. With
+   `clean: true`, it runs the `Clean` target first, in its own call.
+   Every call also gets `/nologo` and `/nr:false`, so no MSBuild node outlives the step. With
+   `restoreNugetPackages: true` the build call adds `/restore /p:RestorePackagesConfig=true`,
+   which restores `PackageReference` and `packages.config` projects with MSBuild 16.5 or later.
+   With `createLogFile: true` it adds `/fl /flp:LogFile=<file>.log;Verbosity=<logFileVerbosity>`,
+   so the log sits next to the solution or project. With `logProjectEvents: true` it adds
+   `/clp:PerformanceSummary`, which prints the time each project took at the end of the log.
+   MSBuild runs in the folder of the matched file. The first build that fails stops the task.
+5. With `enableDefaultLogger: true`, MSBuild's error and warning lines,
+   `file(line,col): error CODE: text`, are reported as run issues with their file, line and
+   code, once each ([TD-150](../tech-debt.md#register)).
 6. A non-zero exit code fails the task.
 
 ## Examples

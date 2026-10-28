@@ -1,6 +1,6 @@
 # InstallJava@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented after v1, in the second Tier 2 batch ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
 
 > Tier: T2. Implemented after the v1 core.
 
@@ -48,20 +48,23 @@ None.
 ## Behaviour
 
 1. `jdkSourceOption: PreInstalled`: look for an environment variable of the form
-   `JAVA_HOME_<versionSpec>_<ARCH>`, such as `JAVA_HOME_17_X64`, set on the agent. The task
-   fails when it is missing. How agents publish these variables: TBD.
+   `JAVA_HOME_<versionSpec>_<ARCH>`, such as `JAVA_HOME_17_X64`. The agent reads it from the
+   job's variables first, then from its own process environment: set it in the agent
+   service's environment, or as a pipeline variable. The task fails when it is missing.
 2. `jdkSourceOption: LocalDirectory`: use `jdkFile` as the archive.
 3. `jdkSourceOption: CloudStorage`: download `cloudCommonVirtualFile` from the container,
    through the provider adapter, into `$(Agent.TempDirectory)`.
 4. For an archive source:
    1. With `cleanDestinationDirectory: true`, empty `jdkDestinationDirectory`.
-   2. Extract the archive into `jdkDestinationDirectory`, or into a new subfolder of it when
-      `createExtractDirectory: true`. Supported archive formats: zip and tar.gz. Other formats:
-      TBD.
-   3. Use the folder that contains `bin` as the JDK home.
-   4. Cache the extracted JDK under `$(Agent.ToolsDirectory)`, so a later job on the same
-      agent can reuse it: TBD.
-5. Set `JAVA_HOME` and prepend `$JAVA_HOME/bin` to `PATH` for the later steps of the job.
+   2. Extract the archive into `jdkDestinationDirectory`, or into a new subfolder
+      `JAVA_HOME_<versionSpec>_<ARCH>` of it when `createExtractDirectory: true`. Supported
+      archive formats: zip, tar, tar.gz and tar.bz2, read from the file's header.
+   3. Use the folder that contains `bin` as the JDK home: the extraction folder or its one
+      top folder.
+   4. The JDK is not copied into the tool cache. To keep it between jobs, extract it under
+      `$(Agent.ToolsDirectory)` with `cleanDestinationDirectory: false`.
+5. Set `JAVA_HOME` and `JAVA_HOME_<versionSpec>_<ARCH>`, and prepend `$JAVA_HOME/bin` to
+   `PATH`, for the later steps of the job.
 6. The task fails when the source cannot be read, the archive holds no `bin` folder, or the
    extraction fails.
 

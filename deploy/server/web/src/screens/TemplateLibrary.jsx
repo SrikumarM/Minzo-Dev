@@ -1,0 +1,626 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// TemplateLibrary (docs/templates.md): one template library. Files edits a working copy of the
+// newest version in the code editor; Save adds every pending change as one version on top of the
+// version that was read (409 when someone saved in between). History lists the versions with
+// their changes and restores one; Tags names versions for pipelines to pin. Sync pushes the newest
+// version to a folder of a git branch, or pulls that folder as a new version. Without
+// templates.edit everything is read-only.
+import { useEffect, useState } from 'react';
+import { ApiError, api } from '../lib/api.js';
+import { everyPage } from '../lib/dashboard.js';
+import { projectPath } from '../lib/router.js';
+import { changes, fileDiffs, pathProblem } from '../lib/templates.js';
+import { groupRepos } from '../lib/wizard.js';
+import { navigate, useAction, usePoll } from '../hooks.js';
+import { CodeEditor } from '../ui/CodeEditor.jsx';
+import { Confirm } from '../ui/Confirm.jsx';
+import { Dialog } from '../ui/Dialog.jsx';
+import { Empty } from '../ui/Empty.jsx';
+import { Field } from '../ui/Field.jsx';
+import { Glyph } from '../ui/Glyph.jsx';
+import { OverflowMenu } from '../ui/OverflowMenu.jsx';
+import { H1 } from '../ui/PageHeader.jsx';
+import { Panel } from '../ui/Panel.jsx';
+import { Select } from '../ui/Select.jsx';
+import { Table } from '../ui/Table.jsx';
+import { Tabs } from '../ui/Tabs.jsx';
+import { Time } from '../ui/Time.jsx';
+import { useToast } from '../ui/Toast.jsx';
+import { templatesPath } from './Templates.jsx';
+
+const TABS = [
+  { id: 'files', label: 'Files' },
+  { id: 'history', label: 'History' },
+  { id: 'tags', label: 'Tags' },
+];
+const GIT_KINDS = ['github', 'gitlab', 'ms-git-repos', 'generic-git'];
+const EMPTY = { number: 0, id: '', files: {} };
+
+// version reads one version of the library at base; a library without versions has the empty one.
+const version = (base, ref) =>
+  api(`${base}/versions/${ref}`).catch((e) => {
+    if (e instanceof ApiError && e.status === 404 && ref === 'head') return EMPTY;
+    throw e;
+  });
+
+export default function TemplateLibrary({ project, id, session }) {
+  const base = `${templatesPath(project)}/${id}`;
+  const lib = usePoll(() => api(base), null, [base]);
+  // The tab and the open file live here: a reload remounts Library.
+  const [tab, setTab] = useState('files');
+  const [open, setOpen] = useState(null);
+  return (
+    <Panel poll={lib} emptyText="">
+      {(l) => (
+        <Library project={project} base={base} l={l} reload={lib.reload} can={(perm) => session.can(perm, project)} view={{ tab, setTab, open, setOpen }} />
+      )}
+    </Panel>
+  );
+}
+
+function Library({ project, base, l, reload, can, view: { tab, setTab, open, setOpen } }) {
+  const head = usePoll(() => (l.head > 0 ? version(base, 'head') : Promise.resolve(EMPTY)), null, [base, l.headId]);
+  const [work, setWork] = useState(null); // null: no edits; else every file of the working copy
+  const [dialog, setDialog] = useState(null); // {kind, ...}
+  const toast = useToast();
+  const mayEdit = can('templates.edit');
+  const files = work ?? head.data?.files ?? {};
+  const pending = head.data ? changes(head.data.files, files) : {};
+  const dirty = Object.keys(pending).length > 0;
+  const paths = Object.keys(files).sort();
+  const current = open && open in files ? open : paths[0];
+
+  useEffect(() => {
+    if (!dirty) return undefined;
+    const stop = (e) => e.preventDefault();
+    window.addEventListener('beforeunload', stop);
+    return () => window.removeEventListener('beforeunload', stop);
+  }, [dirty]);
+
+  const edit = (next) => setWork(next);
+  const saved = (text) => {
+    toast(text);
+    setWork(null);
+    reload();
+  };
+  const menu = [
+    { label: 'Copy library name', onSelect: () => navigator.clipboard?.writeText(l.name).then(() => toast('Library name copied')) },
+    ...(can('templates.delete') ? [{ label: 'Delete library', danger: true, onSelect: () => setDialog({ kind: 'delete' }) }] : []),
+  ];
+
+  return (
+    <>
+      <header className="mb-[22px] flex flex-wrap items-center gap-3.5">
+        <a className="grid size-[38px] shrink-0 place-items-center rounded-full text-ink no-underline hover:bg-tint" href={projectPath(project, '/templates')} aria-label="Back to Templates">
+          <Glyph name="back" size={20} />
+        </a>
+        <div className="min-w-0 flex-[1_1_320px]">
+          <h1 className={`${H1} break-words`}>{l.name}</h1>
+          <p className="mt-1.5 flex flex-wrap gap-x-[22px] gap-y-1.5 text-sm text-ink-2">
+            {l.description && <span>{l.description}</span>}
+            <span>
+              {l.head > 0 ? (
+                <>
+                  Version <b className="text-ink">{l.head}</b> <span className="font-mono">{l.headId.slice(0, 8)}</span>, <Time iso={l.headAt} />
+                </>
+              ) : (
+                'No versions yet'
+              )}
+            </span>
+            {l.sync && (
+              <span>
+                Synced with{' '}
+                <span className="font-mono text-ink">
+                  {l.sync.repo}@{l.sync.branch}
+                  {l.sync.folder ? `/${l.sync.folder}` : ''}
+                </span>
+                , <Time iso={l.sync.syncedAt} />
+              </span>
+            )}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {mayEdit && (
+            <button type="button" onClick={() => setDialog({ kind: 'sync' })}>
+              Sync
+            </button>
+          )}
+          {mayEdit && (
+            <button type="button" className="primary" disabled={!dirty} onClick={() => setDialog({ kind: 'save' })}>
+              Save
+            </button>
+          )}
+          <OverflowMenu label={`More actions for library ${l.name}`} items={menu} />
+        </div>
+      </header>
+      <Usage name={l.name} tags={l.tags} />
+      <Tabs label="Library views" tabs={TABS} value={tab} onChange={setTab} />
+      {tab === 'files' && (
+        <Panel poll={head}>
+          {() => (
+            <div className="grid gap-4 md:grid-cols-[240px_minmax(0,1fr)]">
+              <nav aria-label="Files" className="min-w-0">
+                <ul className="border-t-2 border-ink">
+                  {paths.map((p) => (
+                    <li key={p}>
+                      <button
+                        type="button"
+                        aria-current={p === current ? 'true' : undefined}
+                        onClick={() => setOpen(p)}
+                        className="flex min-h-9 w-full items-center justify-between gap-2 rounded-none border-0 border-b border-rule px-2 text-left font-mono text-[12.5px] font-normal break-all hover:bg-tint aria-[current=true]:bg-tint aria-[current=true]:font-semibold"
+                      >
+                        {p}
+                        {p in pending && <span className="shrink-0 font-sans text-xs text-warn">{head.data.files[p] === undefined ? 'new' : 'edited'}</span>}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {Object.entries(pending)
+                  .filter(([, v]) => v === null)
+                  .map(([p]) => (
+                    <p key={p} className="border-b border-rule px-2 py-2 font-mono text-[12.5px] break-all text-ink-2 line-through">
+                      {p} <span className="font-sans text-xs no-underline">deleted</span>
+                    </p>
+                  ))}
+                {mayEdit && (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button type="button" onClick={() => setDialog({ kind: 'file' })}>
+                      New file
+                    </button>
+                    {dirty && (
+                      <button type="button" className="text" onClick={() => setWork(null)}>
+                        Discard edits
+                      </button>
+                    )}
+                  </div>
+                )}
+              </nav>
+              <section className="min-w-0" aria-label={current ? `File ${current}` : 'No file'}>
+                {current ? (
+                  <>
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                      <h2 className="font-mono text-sm font-semibold break-all">{current}</h2>
+                      {mayEdit && (
+                        <span className="flex flex-wrap gap-2">
+                          <button type="button" className="text" onClick={() => setDialog({ kind: 'file', from: current })}>
+                            Rename
+                          </button>
+                          <button
+                            type="button"
+                            className="text"
+                            onClick={() => {
+                              const next = { ...files };
+                              delete next[current];
+                              edit(next);
+                            }}
+                          >
+                            Delete file
+                          </button>
+                        </span>
+                      )}
+                    </div>
+                    <CodeEditor
+                      key={current}
+                      label={`YAML of ${current}`}
+                      readOnly={!mayEdit}
+                      value={files[current]}
+                      onChange={(text) => edit({ ...files, [current]: text })}
+                      onSave={() => mayEdit && dirty && setDialog({ kind: 'save' })}
+                      onFormatError={(m) => toast(m)}
+                      minHeight="50vh"
+                    />
+                    <p className="mt-1.5 text-xs text-ink-2">Shift+Alt+F formats the file, Ctrl+F searches, Ctrl+S saves the library.</p>
+                  </>
+                ) : (
+                  <Empty>This library has no files yet.{mayEdit ? ' Choose New file to add one.' : ''}</Empty>
+                )}
+              </section>
+            </div>
+          )}
+        </Panel>
+      )}
+      {tab === 'history' && <History base={base} l={l} mayEdit={mayEdit} dirty={dirty} onRestore={(v) => setDialog({ kind: 'restore', v })} />}
+      {tab === 'tags' && <Tags base={base} l={l} mayEdit={mayEdit} onChanged={reload} onAdd={() => setDialog({ kind: 'tag' })} />}
+
+      {dialog?.kind === 'save' && (
+        <SaveDialog base={base} head={head.data} pending={pending} onClose={() => setDialog(null)} onSaved={(v) => saved(`Saved version ${v.number}`)} />
+      )}
+      {dialog?.kind === 'file' && (
+        <FileDialog
+          files={files}
+          from={dialog.from}
+          onClose={() => setDialog(null)}
+          onDone={(p) => {
+            const next = { ...files };
+            if (dialog.from) {
+              next[p] = next[dialog.from];
+              delete next[dialog.from];
+            } else {
+              next[p] = 'steps:\n  - script: echo hello\n';
+            }
+            edit(next);
+            setOpen(p);
+            setDialog(null);
+          }}
+        />
+      )}
+      {dialog?.kind === 'restore' && (
+        <RestoreDialog base={base} headId={l.headId} v={dialog.v} onClose={() => setDialog(null)} onSaved={(v) => saved(`Restored as version ${v.number}`)} />
+      )}
+      {dialog?.kind === 'tag' && <TagDialog base={base} l={l} onClose={() => setDialog(null)} onSaved={(t) => saved(`Tag ${t.name} points at version ${t.version}`)} />}
+      {dialog?.kind === 'sync' && <SyncDialog project={project} base={base} l={l} dirty={dirty} onClose={() => setDialog(null)} onDone={saved} />}
+      {dialog?.kind === 'delete' && (
+        <Confirm
+          title={`Delete template library ${l.name}?`}
+          label="Delete library"
+          path={base}
+          text={`Every version and tag of ${l.name} goes. Pipelines that use it fail to compile on their next run.`}
+          onClose={(done) => {
+            setDialog(null);
+            if (done) {
+              toast(`Template library ${l.name} deleted`);
+              navigate(projectPath(project, '/templates'));
+            }
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+// Usage shows the YAML that uses the library, pinned to its newest tag when it has one.
+function Usage({ name, tags }) {
+  const ref = tags?.length ? `refs/tags/${tags[tags.length - 1].name}` : 'main';
+  const yaml = `resources:\n  repositories:\n    - repository: lib\n      type: library\n      name: ${name}\n      ref: ${ref}\n\nsteps:\n  - template: steps/build.yml@lib`;
+  return (
+    <details className="mb-4 rounded-ctl border border-rule bg-panel px-3.5 py-2.5">
+      <summary className="cursor-pointer text-sm font-semibold">Use in a pipeline</summary>
+      <pre className="mt-2 overflow-x-auto font-mono text-[12.5px] leading-5">{yaml}</pre>
+      <p className="mt-1 text-xs text-ink-2">
+        ref takes main (the newest version), a tag such as refs/tags/v1.0.0, or a version id. Pin production pipelines to a tag.
+      </p>
+    </details>
+  );
+}
+
+function History({ base, l, mayEdit, dirty, onRestore }) {
+  const list = usePoll(() => api(`${base}/versions`).then((d) => d.items), null, [base, l.headId]);
+  const [shown, setShown] = useState(null);
+  return (
+    <Panel poll={list} empty={(d) => d.length === 0} emptyText="No versions yet. Save files to make version 1.">
+      {(d) => (
+        <>
+          <Table label="Versions" head={['Version', 'Message', 'Author', 'When', '']}>
+            {d.map((v) => (
+              <tr key={v.number}>
+                <td className="whitespace-nowrap tabular-nums">
+                  <b>{v.number}</b> <span className="font-mono text-[12px] text-ink-2">{v.id.slice(0, 8)}</span>
+                  {(l.tags ?? []).filter((t) => t.version === v.number).map((t) => (
+                    <span key={t.name} className="ml-1.5 rounded-chip bg-tint px-1.5 py-0.5 text-xs">
+                      {t.name}
+                    </span>
+                  ))}
+                </td>
+                <td className="[overflow-wrap:anywhere]">{v.message}</td>
+                <td>{v.author}</td>
+                <td>
+                  <Time iso={v.createdAt} />
+                </td>
+                <td className="text-right whitespace-nowrap">
+                  <button type="button" className="text" aria-expanded={shown === v.number} onClick={() => setShown(shown === v.number ? null : v.number)}>
+                    {shown === v.number ? 'Hide changes' : 'Changes'}
+                  </button>
+                  {mayEdit && v.number !== l.head && (
+                    <button type="button" className="text ml-2" disabled={dirty} title={dirty ? 'Save or discard your edits first' : undefined} onClick={() => onRestore(v)}>
+                      Restore
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </Table>
+          {shown && <Changes base={base} number={shown} />}
+        </>
+      )}
+    </Panel>
+  );
+}
+
+// Changes shows what version number changed against the version before it.
+function Changes({ base, number }) {
+  const diff = usePoll(
+    async () => {
+      const [after, before] = await Promise.all([version(base, number), number > 1 ? version(base, number - 1) : EMPTY]);
+      return fileDiffs(before.files, after.files);
+    },
+    null,
+    [base, number],
+  );
+  return (
+    <Panel title={`Changes in version ${number}`} poll={diff} empty={(d) => d.length === 0} emptyText="No file changed." className="mt-5">
+      {(d) =>
+        d.map((f) => (
+          <section key={f.path} className="mb-4" aria-label={`Changes to ${f.path}`}>
+            <h3 className="mb-1 font-mono text-sm font-semibold break-all">
+              {f.path} <span className="font-sans text-xs font-normal text-ink-2">{f.status}</span>
+            </h3>
+            <pre className="overflow-x-auto rounded-ctl border border-rule bg-panel py-1 font-mono text-[12.5px] leading-5">
+              {f.lines.map((x, i) => (
+                <div key={i} className={x.op === '+' ? 'bg-ok-tint text-ok' : x.op === '-' ? 'bg-bad-tint text-bad' : 'text-ink-2'}>
+                  {`${x.op} ${x.text}`}
+                </div>
+              ))}
+            </pre>
+          </section>
+        ))
+      }
+    </Panel>
+  );
+}
+
+function Tags({ base, l, mayEdit, onChanged, onAdd }) {
+  const [deleting, setDeleting] = useState(null);
+  const toast = useToast();
+  const tags = l.tags ?? [];
+  return (
+    <>
+      {mayEdit && l.head > 0 && (
+        <div className="mb-3">
+          <button type="button" onClick={onAdd}>
+            Add tag
+          </button>
+        </div>
+      )}
+      {tags.length === 0 ? (
+        <Empty>No tags. A tag such as v1.0.0 names a version, so production pipelines can pin it.</Empty>
+      ) : (
+        <Table label="Tags" head={['Tag', 'Version', 'Pin with', '']}>
+          {tags.map((t) => (
+            <tr key={t.name}>
+              <td className="font-semibold">{t.name}</td>
+              <td className="tabular-nums">
+                {t.version} <span className="font-mono text-[12px] text-ink-2">{t.id.slice(0, 8)}</span>
+              </td>
+              <td className="font-mono text-[12.5px]">ref: refs/tags/{t.name}</td>
+              <td className="text-right">
+                {mayEdit && (
+                  <button type="button" className="text" aria-label={`Delete tag ${t.name}`} onClick={() => setDeleting(t)}>
+                    Delete
+                  </button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </Table>
+      )}
+      {deleting && (
+        <Confirm
+          title={`Delete tag ${deleting.name}?`}
+          label="Delete tag"
+          path={`${base}/tags/${encodeURIComponent(deleting.name)}`}
+          text={`Pipelines that pin refs/tags/${deleting.name} fail to compile on their next run.`}
+          onClose={(done) => {
+            setDeleting(null);
+            if (done) {
+              toast(`Tag ${deleting.name} deleted`);
+              onChanged();
+            }
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function SaveDialog({ base, head, pending, onClose, onSaved }) {
+  const paths = Object.keys(pending).sort();
+  const [message, setMessage] = useState(`Update ${paths.join(', ')}`.slice(0, 2000));
+  const act = useAction();
+  const submit = async () => {
+    const res = await act.run(() => api(`${base}/versions`, { method: 'POST', body: { base: head.id, changes: pending, message } }));
+    if (res) {
+      onSaved(res.value);
+      onClose();
+    }
+  };
+  return (
+    <Dialog title="Save a new version" onClose={onClose} onSubmit={submit} submitLabel="Save version" busy={act.busy} error={act.error}>
+      <ul className="mb-3.5 font-mono text-[12.5px]">
+        {paths.map((p) => (
+          <li key={p} className="break-all">
+            {pending[p] === null ? 'deleted' : p in head.files ? 'changed' : 'added'} {p}
+          </li>
+        ))}
+      </ul>
+      <Field label="Message">
+        <textarea required rows={3} maxLength={2000} value={message} onChange={(e) => setMessage(e.target.value)} />
+      </Field>
+    </Dialog>
+  );
+}
+
+// FileDialog names a new file, or a new name for file from.
+function FileDialog({ files, from, onClose, onDone }) {
+  const [path, setPath] = useState(from ?? 'steps/');
+  const [error, setError] = useState('');
+  const submit = () => {
+    const p = path.trim();
+    const problem = p === from ? '' : pathProblem(p, files);
+    if (problem) setError(problem);
+    else onDone(p);
+  };
+  return (
+    <Dialog title={from ? `Rename ${from}` : 'New file'} onClose={onClose} onSubmit={submit} submitLabel={from ? 'Rename' : 'Add file'} error={error}>
+      <Field label="Path" hint="Folders and a name ending in .yml or .yaml, such as steps/build.yml.">
+        <input required maxLength={256} className="font-mono" value={path} onChange={(e) => setPath(e.target.value)} />
+      </Field>
+    </Dialog>
+  );
+}
+
+function RestoreDialog({ base, headId, v, onClose, onSaved }) {
+  const act = useAction();
+  const submit = async () => {
+    const res = await act.run(() => api(`${base}/versions`, { method: 'POST', body: { base: headId, restore: v.number } }));
+    if (res) {
+      onSaved(res.value);
+      onClose();
+    }
+  };
+  return (
+    <Dialog size="sm" title={`Restore version ${v.number}?`} onClose={onClose} onSubmit={submit} submitLabel="Restore" busy={act.busy} error={act.error}>
+      <p>The files of version {v.number} become a new version. Every version stays in the history.</p>
+    </Dialog>
+  );
+}
+
+function TagDialog({ base, l, onClose, onSaved }) {
+  const [name, setName] = useState('');
+  const [number, setNumber] = useState(String(l.head));
+  const act = useAction();
+  const submit = async () => {
+    const res = await act.run(() => api(`${base}/tags/${encodeURIComponent(name.trim())}`, { method: 'PUT', body: { version: Number(number) } }));
+    if (res) {
+      onSaved(res.value);
+      onClose();
+    }
+  };
+  return (
+    <Dialog title="Add tag" onClose={onClose} onSubmit={submit} submitLabel="Save tag" busy={act.busy} error={act.error}>
+      <Field label="Tag" hint="Such as v1.0.0. An existing tag moves to the version.">
+        <input required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
+      </Field>
+      <Field label="Version">
+        <input required type="number" min={1} max={l.head} value={number} onChange={(e) => setNumber(e.target.value)} />
+      </Field>
+    </Dialog>
+  );
+}
+
+// SyncDialog pushes the newest version to, or pulls a new version from, a folder of a git branch,
+// through one of the project's git connections.
+function SyncDialog({ project, base, l, dirty, onClose, onDone }) {
+  const conns = usePoll(() => everyPage('/api/connections'), null, []);
+  const [form, setForm] = useState({
+    connection: l.sync?.connection ?? '',
+    repo: l.sync?.repo ?? '',
+    branch: l.sync?.branch || 'main',
+    folder: l.sync?.folder ?? '',
+    direction: 'push',
+    message: '',
+  });
+  const [repos, setRepos] = useState([]); // groupRepos of every repository the connection lists
+  const [group, setGroup] = useState(() => (l.sync?.repo ?? '').replace(/\/[^/]*$/, ''));
+  const act = useAction();
+  const set = (patch) => setForm({ ...form, ...patch });
+  const options = (conns.data?.items ?? [])
+    .filter((c) => c.project === project && GIT_KINDS.includes(c.kind))
+    .map((c) => ({ value: c.name, label: `${c.name} (${c.kind})` }));
+  const conn = (conns.data?.items ?? []).find((c) => c.project === project && c.name === form.connection);
+
+  // Every repository, picked by project then name, when the caller may list them; a connection
+  // that cannot list them, a list cut at the server's limit, or a caller who may not, types the path.
+  useEffect(() => {
+    setRepos([]);
+    if (!conn) return undefined;
+    let live = true;
+    api(`/api/connections/${conn.id}/repositories?all=true`)
+      .then((d) => live && setRepos(d.truncated ? [] : groupRepos(d.items)))
+      .catch(() => live && setRepos([]));
+    return () => {
+      live = false;
+    };
+  }, [conn?.id]);
+
+  const push = form.direction === 'push';
+  const submit = async () => {
+    const body = { connection: form.connection, repo: form.repo, branch: form.branch, folder: form.folder };
+    if (push && form.message.trim()) body.message = form.message.trim();
+    const res = await act.run(() => api(`${base}/${form.direction}`, { method: 'POST', body }));
+    if (!res) return;
+    const r = res.value;
+    const where = `${form.repo}@${form.branch}`;
+    onDone(
+      push
+        ? r.unchanged
+          ? `${where} already holds version ${r.version}`
+          : `Pushed version ${r.version} to ${where} as ${r.commit.slice(0, 8)}`
+        : r.unchanged
+          ? `${where} matches version ${r.version}; nothing to pull`
+          : `Pulled ${where} as version ${r.version}`,
+    );
+    onClose();
+  };
+  return (
+    <Dialog
+      title={`Sync ${l.name} with git`}
+      onClose={onClose}
+      onSubmit={submit}
+      submitLabel={push ? 'Push to git' : 'Pull from git'}
+      submitDisabled={!form.connection || !form.repo.trim() || (push && l.head === 0) || (!push && dirty)}
+      busy={act.busy}
+      error={act.error}
+    >
+      <fieldset className="mb-3.5 flex flex-wrap gap-x-5 gap-y-2">
+        <legend className="mb-1.5 text-sm font-semibold">Direction</legend>
+        <label className="flex items-center gap-2">
+          <input type="radio" name="direction" checked={push} onChange={() => set({ direction: 'push' })} />
+          Push the newest version to git
+        </label>
+        <label className="flex items-center gap-2">
+          <input type="radio" name="direction" checked={!push} onChange={() => set({ direction: 'pull' })} />
+          Pull from git as a new version
+        </label>
+      </fieldset>
+      {conns.data && options.length === 0 ? (
+        <p className="mb-3.5 text-ink-2">{project} has no git connection you can see. Add one under Connections.</p>
+      ) : (
+        <div className="mb-3.5">
+          <Select label="Connection" value={form.connection} options={options} onChange={(v) => set({ connection: v })} />
+        </div>
+      )}
+      {repos.length > 0 ? (
+        <div className="mb-3.5 grid gap-x-3 sm:grid-cols-2">
+          <Select
+            label="Project"
+            value={group}
+            options={repos.map((t) => ({ value: t.group, label: t.group || '(top level)' }))}
+            onChange={(v) => {
+              setGroup(v);
+              set({ repo: '' });
+            }}
+          />
+          <Select
+            label="Repository"
+            value={form.repo}
+            options={(repos.find((t) => t.group === group)?.items ?? []).map((r) => ({ value: r.path, label: r.name }))}
+            onChange={(v) => set({ repo: v })}
+          />
+        </div>
+      ) : (
+        <Field label="Repository" hint="Its path on the host, such as platform/ci-templates.">
+          <input required className="font-mono" value={form.repo} onChange={(e) => set({ repo: e.target.value })} />
+        </Field>
+      )}
+      <Field label="Branch">
+        <input required className="font-mono" value={form.branch} onChange={(e) => set({ branch: e.target.value })} />
+      </Field>
+      <Field label="Folder" hint="Leave empty for the repository root.">
+        <input className="font-mono" value={form.folder} placeholder="ci" onChange={(e) => set({ folder: e.target.value })} />
+      </Field>
+      {push ? (
+        <>
+          <Field label="Commit message" hint={`Default: Templates ${l.name} version ${l.head}: <its message>`}>
+            <input maxLength={2000} value={form.message} onChange={(e) => set({ message: e.target.value })} />
+          </Field>
+          <p className="text-sm text-ink-2">
+            Commits as you with the connection's token. The folder's .yml and .yaml files then match the library: files it no longer has are deleted, other files stay.
+          </p>
+        </>
+      ) : (
+        <p className="text-sm text-ink-2">{dirty ? 'Save or discard your edits first.' : "Every .yml and .yaml file under the folder becomes the library's next version when they differ."}</p>
+      )}
+    </Dialog>
+  );
+}

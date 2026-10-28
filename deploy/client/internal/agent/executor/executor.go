@@ -97,6 +97,7 @@ type job struct {
 	vars     variables
 	readOnly map[string]bool   // lower-cased names task.setvariable refuses
 	paths    []string          // task.prependpath folders in the order set
+	env      map[string]string // environment variables a task set for later steps, names as written (feedauth.go)
 	outputs  map[string]output // non-secret outputs by lower-cased <name>.<variable>
 	caches   sync.Map          // *cacheState by the seq of its PipelineCache@1 restore step (cache.go)
 
@@ -534,6 +535,10 @@ func (j *job) apply(s *stepRun) {
 		}
 	}
 	j.paths = append(j.paths, s.fx.paths...)
+	if len(s.fx.env) > 0 && j.env == nil {
+		j.env = map[string]string{}
+	}
+	maps.Copy(j.env, s.fx.env)
 	s.issues = append(s.issues, s.fx.issues...)
 }
 
@@ -569,10 +574,13 @@ type stepRun struct {
 // connection the job did not receive fails the step naming the input and the connection: a fork
 // run's job receives none, and a name the claim did not resolve is not there (R25, R27).
 func (s *stepRun) connection(input, kind string) (*protocol.Connection, error) {
-	name := s.inputs[input]
-	if name == "" {
+	if s.inputs[input] == "" {
 		return nil, nil
 	}
+	return s.connectionNamed(input, kind, s.inputs[input])
+}
+
+func (s *stepRun) connectionNamed(input, kind, name string) (*protocol.Connection, error) {
 	c, ok := s.j.msg.Connections[name]
 	if !ok || c.Kind != kind {
 		return nil, fmt.Errorf("input '%s': this job did not receive %s connection '%s' (a run from a fork receives no connections)", input, kind, name)
@@ -580,10 +588,36 @@ func (s *stepRun) connection(input, kind string) (*protocol.Connection, error) {
 	return &c, nil
 }
 
+// connections is connection for an input that lists names separated by commas, such as
+// NuGetCli@1's externalFeedCredentials, in the order listed; none when the input is empty.
+func (s *stepRun) connections(input, kind string) ([]*protocol.Connection, error) {
+	var out []*protocol.Connection
+	for _, name := range connectionNames(s.inputs[input]) {
+		c, err := s.connectionNamed(input, kind, name)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, nil
+}
+
+// connectionNames splits a list of connection names at commas, as the server does.
+func connectionNames(v string) []string {
+	var out []string
+	for name := range strings.SplitSeq(v, ",") {
+		if name = strings.TrimSpace(name); name != "" {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
 // effects are what the logging commands of one attempt change for later steps.
 type effects struct {
 	vars   []setVar
 	paths  []string
+	env    map[string]string // setJobEnv's
 	issues []protocol.Issue
 	result string // a task.complete result
 }
@@ -608,8 +642,14 @@ func (j *job) newStepRun(s *messageStep, cancelTime bool) *stepRun {
 	sr.workDir, _ = j.vars.get("System.DefaultWorkingDirectory")
 	debug, _ := j.vars.get("System.Debug")
 	sr.debug = strings.EqualFold(debug, "true")
+	// The step's env: wins over what an earlier task set for the job.
+	stepEnv := maps.Clone(j.env)
+	if stepEnv == nil {
+		stepEnv = map[string]string{}
+	}
+	maps.Copy(stepEnv, expand(s.Env))
 	var skipped []string
-	sr.env, skipped = environ(os.Environ(), j.vars, expand(s.Env), j.paths)
+	sr.env, skipped = environ(os.Environ(), j.vars, stepEnv, j.paths)
 	for _, n := range skipped {
 		sr.warnOnce("env "+n, fmt.Sprintf("no variable was mapped to the environment variable %s: only a step's env: may set it", n))
 	}
@@ -715,6 +755,26 @@ func (s *stepRun) setVariable(name, value string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.fx.vars = append(s.fx.vars, setVar{name: name, value: value, internal: true})
+}
+
+// prependPath puts dir in front of PATH for later steps, as task.prependpath would.
+func (s *stepRun) prependPath(dir string) {
+	s.mu.Lock()
+	s.fx.paths = append(s.fx.paths, dir)
+	s.mu.Unlock()
+	s.log("Prepended " + dir + " to PATH")
+}
+
+// setJobEnv sets an environment variable for the later steps of the job. Unlike a variable, its
+// name keeps its letter case, which tools that read it on Linux need, and a secret value reaches
+// the environment; the caller masks it.
+func (s *stepRun) setJobEnv(name, value string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fx.env == nil {
+		s.fx.env = map[string]string{}
+	}
+	s.fx.env[name] = value
 }
 
 // setOutput sets the output variable name of the step, as task.setvariable with isOutput

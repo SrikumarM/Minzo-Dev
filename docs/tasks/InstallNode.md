@@ -1,6 +1,6 @@
 # InstallNode@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented after v1, in the second Tier 2 batch ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
 
 > Tier: T2. Implemented after the v1 core.
 
@@ -39,18 +39,24 @@ None.
 ## Behaviour
 
 1. Get the version range from `version`, or from the first line of `versionFilePath` when
-   `versionSource: fromFile`.
-2. Without `checkLatest`, use a cached version under `$(Agent.ToolsDirectory)` that fits the
-   range, and stop there.
-3. Otherwise read the release index and pick the newest release that fits. The agent reads the
-   index and the archive from the server's externals mirror when the mirror holds them, and
-   from `nodejsMirror` otherwise.
-4. Download the archive for the agent's OS and architecture, or the 32-bit build when
+   `versionSource: fromFile`. A range is a version, a partial version (`22`, `22.11`), a
+   version with `x`, comparators (`>=`, `>`, `<=`, `<`, `~`, `^`) joined by spaces, or
+   alternatives joined by `||`. An alias such as `lts/*` or `node` fails the task.
+2. Without `checkLatest`, use the newest cached version under
+   `$(Agent.ToolsDirectory)/node` that fits the range, and stop there.
+3. Otherwise read `<nodejsMirror>/index.json` and pick the newest release that fits and has a
+   build for the agent. The server's externals mirror is not used yet
+   ([TD-101](../tech-debt.md#register)).
+4. Download the archive for the agent's OS and architecture (`tar.gz` on Linux, `zip` on
+   Windows), or the 32-bit build when
    `force32bit: true`. A failed download is tried again up to `retryCountOnDownloadFails`
    times, `delayBetweenRetries` milliseconds apart.
-5. Extract into the tool cache, mark the folder complete, and prepend the folder that holds
+5. Check the archive against its line in `<nodejsMirror>/v<version>/SHASUMS256.txt`. A
+   mismatch fails the task; a mirror that publishes no checksum gives a warning. Proxy and
+   certificates follow the agent's download rules ([agents.md](../agents.md#tool-cache)).
+6. Extract into the tool cache, mark the folder complete, and prepend the folder that holds
    `node` to `PATH` for the later steps of the job.
-6. The task fails when no release fits the range, when the version file is missing or empty,
+7. The task fails when no release fits the range, when the version file is missing or empty,
    or when the download still fails after its retries.
 
 ## Examples

@@ -1,6 +1,6 @@
 # BuildArtifactPublish@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented after v1, in the first Tier 2 batch ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
 >
 > Tier: T2. Built after the v1 core.
 
@@ -48,8 +48,8 @@ None.
 2. The agent packs `PathtoPublish` into a tar.gz stream, computes its sha256 and uploads it with
    a presigned PUT URL. The steps are the same as in
    [`ArtifactPublish@1`](ArtifactPublish.md#behaviour).
-3. With `MaxArtifactSize` above `0`, the task fails when the artifact is larger. Whether the
-   limit applies to the packed or the unpacked size: TBD.
+3. With `MaxArtifactSize` above `0`, the task fails when the packed archive (the tar.gz that
+   would be uploaded) is larger, before anything is uploaded.
 4. The server records the artifact in the same insert-only table as `ArtifactPublish@1`. A
    second publish of the same name in the run fails.
 5. `ArtifactDownload@1` and `BuildArtifactDownload@1` both download the result.

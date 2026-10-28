@@ -1441,8 +1441,8 @@ sequenceDiagram
     W->>S: GET /api/connection-kinds, GET /api/connections?project=, GET /api/projects/p/pipelines
     Note over W: Connect: only git connections of the project are offered
     U->>W: pick a connection
-    W->>S: GET /api/connections/id/repositories?limit=&q=&cursor=
-    Note over W: Select: search and page the repositories
+    W->>S: GET /api/connections/id/repositories?all=true
+    Note over W: Select: every repository, grouped by project, filtered in the browser
     U->>W: pick a repository
     W->>S: POST /api/projects/p/pipeline-checks (connection, repo)
     S-->>W: default branch and files found

@@ -1,13 +1,13 @@
 # MavenBuild@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented after v1, in the third Tier 2 batch ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
 
 > Tier: T2. Implemented after the v1 core.
 
 ## Purpose
 
-Runs Maven goals on a POM file. It can publish JUnit results, collect coverage with Cobertura
-or JaCoCo, and run code analysis with SonarQube, Checkstyle, PMD, FindBugs or SpotBugs.
+Runs Maven goals on a POM file. It can publish JUnit results, collect coverage with JaCoCo,
+and run code analysis with Checkstyle, PMD or SpotBugs.
 
 ## Platforms & demands
 
@@ -17,6 +17,20 @@ or JaCoCo, and run code analysis with SonarQube, Checkstyle, PMD, FindBugs or Sp
 | Requirements | Maven and a JDK on the agent. |
 | Automatic demands | `maven` |
 | Pool | Agent pools. Not available in `pool: server`. |
+
+These inputs are compile errors until the work they need exists:
+
+- `cloudConnection`: cloud connections need a provider adapter, which is backlog.
+- `codeCoverageToolOption: Cobertura`: the Cobertura Maven plugin does not run on current JDKs.
+  Use `JaCoCo`.
+- `codeCoverageClassFilter`, `codeCoverageClassFilesDirectories` and
+  `codeCoverageSourceDirectories`: they need changes to the POM, which the task does not make
+  ([TD-151](../tech-debt.md#register)). Configure the JaCoCo plugin in the POM instead.
+- `mavenAuthenticateFeed: true`: the platform's package feeds are backlog. Put the credentials in
+  the Maven settings.
+- `sonarQubeRunAnalysis: true`, `isJacocoCoverageReportXML` and `sqMavenPluginVersionChoice`:
+  SonarQube analysis needs `CodeQualityPrepare@1`, which is not built.
+- `findBugsRunAnalysis: true`: FindBugs does not run on current JDKs. Use `spotBugsRunAnalysis`.
 
 ## Inputs
 
@@ -66,17 +80,36 @@ None.
 ## Behaviour
 
 1. The agent expands `$(var)` macros in the inputs.
-2. The task sets `JAVA_HOME` from `javaHomeOption`, and `MAVEN_OPTS` from `mavenOptions`. A
-   requested JDK or Maven that the agent does not have fails the task.
-3. With a coverage tool or analysis chosen, it changes the POM to add the plugins. With
-   `codeCoverageRestoreOriginalPomXml: true`, it restores the POM at the end.
-4. It runs `mvn -f <mavenPOMFile> <options> <goals>`. A non-zero exit code fails the task.
-5. With `publishJUnitResults: true`, it publishes the matched result files. No match is a
-   warning, not a failure.
-6. With `codeCoverageFailIfEmpty: true`, missing coverage results fail the task. With
-   `failWhenBugsFound: true`, bugs found by `spotbugs:check` fail it too.
-7. `mavenAuthenticateFeed: true` needs the platform's package feed. Until that service exists,
-   it fails the task.
+2. The task sets `JAVA_HOME` from `javaHomeOption`, and `MAVEN_OPTS` from `mavenOptions`, for
+   the Maven process only. `jdkVersionOption: '1.17'` with `jdkArchitectureOption: x64` reads the
+   variable `JAVA_HOME_17_X64`, from the job's variables or the agent's environment, the one
+   `InstallJava@1` sets. `default` keeps the agent's `JAVA_HOME`. `mavenVersionOption: Default`
+   runs `mvn` from the step's `PATH`; `Path` runs `<mavenDirectory>/bin/mvn`. A requested JDK or
+   Maven that the agent does not have fails the task.
+3. Coverage and analysis run as plugin goals on the command line; the task never changes the
+   POM, so `codeCoverageRestoreOriginalPomXml` has nothing to restore:
+   - `JaCoCo`: `org.jacoco:jacoco-maven-plugin:prepare-agent` before the goals and
+     `org.jacoco:jacoco-maven-plugin:report` after them.
+   - `checkStyleRunAnalysis`: `checkstyle:checkstyle` after the goals, with the plugin's default
+     rules.
+   - `pmdRunAnalysis`: `pmd:pmd` after the goals.
+   - `spotBugsRunAnalysis`: `com.github.spotbugs:spotbugs-maven-plugin:<spotBugsVersion>:<spotBugsGoal>`
+     after the goals.
+
+   The reports stay in each module's `target` folder; they are not published to the run yet
+   ([TD-151](../tech-debt.md#register)).
+4. It runs `mvn -f <mavenPOMFile> <options> <goals>` with the plugin goals above, in
+   `$(System.DefaultWorkingDirectory)`. `options` and `goals` are split into words at spaces. A
+   non-zero exit code fails the task.
+5. With `publishJUnitResults: true`, it publishes the result files that `testResultsFiles`
+   matches under `$(System.DefaultWorkingDirectory)` as one test run, also after a failed
+   build. No match is a warning, not a failure. A matched broken link is skipped, or fails the
+   task with `allowBrokenSymlinks: false`.
+6. With `codeCoverageFailIfEmpty: true`, a build that wrote no `jacoco.exec` under the POM's
+   folder fails the task. With `spotBugsGoal: check`, bugs fail the build unless
+   `failWhenBugsFound: false`, which adds `-Dspotbugs.failOnError=false`.
+7. `effectivePomSkip` has no effect: it only matters for feed credentials, which are not
+   supported yet.
 
 ## Examples
 

@@ -1,0 +1,66 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/SqlDacpacDeploy.md. Keep the two in step.
+name: SqlDacpacDeploy
+version: 1.0.0
+friendlyName: SQL Server database deploy
+description: Deploys a DACPAC to a SQL Server database with SqlPackage, or runs a SQL file or inline SQL with Invoke-Sqlcmd.
+category: Deploy
+pools: [agent]
+inputs:
+  - name: TaskType
+    type: pickList
+    default: dacpac
+    options: [dacpac, sqlQuery, sqlInline]
+    required: true
+  - name: DacpacFile
+    type: filePath
+    requiredWhen: TaskType = dacpac
+  - name: SqlFile
+    type: filePath
+    requiredWhen: TaskType = sqlQuery
+  - name: ExecuteInTransaction
+    type: boolean
+    default: 'false'
+  - name: ExclusiveLock
+    type: boolean
+    default: 'false'
+  - name: AppLockName
+    type: string
+    requiredWhen: ExclusiveLock = true
+  - name: InlineSql
+    type: multiLine
+    requiredWhen: TaskType = sqlInline
+  - name: TargetMethod
+    type: pickList
+    default: server
+    options: [server, connectionString, publishProfile]
+    requiredWhen: TaskType = dacpac
+  - name: ServerName
+    type: string
+    default: localhost
+    requiredWhen: TargetMethod = server or TaskType = sqlQuery or TaskType = sqlInline
+  - name: DatabaseName
+    type: string
+    requiredWhen: TargetMethod = server or TaskType = sqlQuery or TaskType = sqlInline
+  - name: AuthScheme
+    type: pickList
+    default: windowsAuthentication
+    options: [windowsAuthentication, sqlServerAuthentication]
+    requiredWhen: TargetMethod = server or TaskType = sqlQuery or TaskType = sqlInline
+  - name: SqlUsername
+    type: string
+    requiredWhen: AuthScheme = sqlServerAuthentication
+  - name: SqlPassword
+    type: string
+    requiredWhen: AuthScheme = sqlServerAuthentication
+  - name: ConnectionString
+    type: string
+    requiredWhen: TargetMethod = connectionString
+  - name: PublishProfile
+    type: filePath
+    requiredWhen: TargetMethod = publishProfile
+  - name: AdditionalArguments
+    type: string
+  - name: AdditionalArgumentsSql
+    type: string

@@ -2,8 +2,8 @@
 //
 // JobPane: the dark pane of the Jobs view (docs/web-ui.md section 6, ADR 0026). For a job it shows
 // the dispatch header as numbered lines, its issues and the artifacts it produced; for a step, a
-// header with search, View raw log, View task inputs and a menu, and the step's lines with their
-// groups (StepLog). Mount it with key={dispatch.id}: the dispatch's log is read once here.
+// header with search, View raw log, View task inputs and a menu, the step's errors and warnings,
+// and its lines with their groups (StepLog). Mount it with key={dispatch.id}: the dispatch's log is read once here.
 // Props: run, job, dispatch, label (the pane's title for a job), seq (the step open, or null for the
 // job), line (an anchor's line in that step), target ({message} of an error issue to open at),
 // multi (the run has more than one dispatch, so a link names it), onOpen(seq) (open a step of this
@@ -339,6 +339,14 @@ function StepPane({ run, dispatch, log, seq, line, target, multi, onBack }) {
         jump={jump}
         notice={
           <>
+            {/* why the step failed, such as a checkout that could not start git, which no log line says */}
+            {(step.issues ?? [])
+              .filter((i) => i.type === 'error' || i.type === 'warning')
+              .map((i, k) => (
+                <p key={k} className={`mx-4 mt-2 border-l-[3px] px-2.5 py-1.5 font-mono text-[12.5px] [overflow-wrap:anywhere] whitespace-pre-wrap ${i.type === 'error' ? 'border-bad bg-bad/20' : 'border-warn bg-warn/20'}`}>
+                  {i.message}
+                </p>
+              ))}
             <p className="px-4 text-sm text-log-dim" role="status">
               {log.phase === 'reconnecting' ? 'Reconnecting' : log.phase === 'unavailable' ? 'This log is not available' : ''}
             </p>

@@ -1,6 +1,6 @@
 # GoCli@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented after v1, in the third Tier 2 batch ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
 
 > Tier: T2. Implemented after the v1 core.
 
@@ -24,9 +24,9 @@ Runs a `go` command: `get`, `build`, `test`, or any other subcommand with your o
 | Input | Aliases | Type | Default | Allowed values | Required | Description |
 |---|---|---|---|---|---|---|
 | `command` | — | pickList | `get` | `get`, `build`, `test`, `custom` | Yes | The `go` subcommand to run. Use `custom` for any other subcommand. |
-| `customCommand` | — | string | — | — | When `command` = `custom` | Subcommand to run, for example `vet` or `mod`. |
+| `customCommand` | — | string | — | — | When `command` = `custom` | Subcommand to run, for example `vet` or `mod tidy`. Words are split at spaces. |
 | `arguments` | — | string | — | — | No | Extra arguments for the subcommand, such as `-v ./...`. |
-| `workingDirectory` | — | filePath | — | — | No | Folder the command runs in. When it is empty, the repository root is used. |
+| `workingDirectory` | — | filePath | — | — | No | Folder the command runs in, relative to `$(System.DefaultWorkingDirectory)`. When it is empty, the repository root (`$(Build.SourcesDirectory)`) is used. |
 
 ## Outputs
 
@@ -35,9 +35,11 @@ None.
 ## Behaviour
 
 1. The agent expands `$(var)` macros in the inputs.
-2. The task finds `go` on the `PATH`. When it is missing, the task fails.
+2. The task finds `go` on the step's `PATH`, which includes the folders earlier steps such as
+   `InstallGo@1` prepended. When it is missing, the task fails.
 3. It runs `go <command> <arguments>`, or `go <customCommand> <arguments>`, in
-   `workingDirectory`.
+   `workingDirectory`. `arguments` is split into words at spaces; quote a word with `'` or `"`
+   to keep its spaces.
 4. A non-zero exit code fails the task.
 
 ## Examples

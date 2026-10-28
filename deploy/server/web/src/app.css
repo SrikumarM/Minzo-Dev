@@ -374,3 +374,24 @@
     --on-ink: #0d1424;
   }
 }
+
+/* The code editor's syntax colours (ADR 0027): keys, strings, numbers, literals, comments and
+   directives, each 4.5:1 or better on panel in its theme. */
+:root {
+  --code-key: #0451a5;
+  --code-string: #a31515;
+  --code-number: #0b6e4f;
+  --code-literal: #1f3fd0;
+  --code-comment: #3d6e3d;
+  --code-meta: #8a1fae;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --code-key: #9cdcfe;
+    --code-string: #ce9178;
+    --code-number: #b5cea8;
+    --code-literal: #79a8ee;
+    --code-comment: #7fae6c;
+    --code-meta: #d59bd0;
+  }
+}

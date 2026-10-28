@@ -1,0 +1,146 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/DotNetCli.md. Keep the two in step.
+name: DotNetCli
+version: 1.0.0
+friendlyName: .NET CLI
+description: Runs a dotnet command (build, test, run, publish, pack, restore, push or any other) on one or more projects, with feed credentials from package-feed connections.
+category: Build
+pools: [agent]
+inputs:
+  - name: cloudConnection
+    aliases: [ConnectedServiceName]
+    type: connection:cloud
+    unsupported: cloud connections with workload identity federation are backlog
+  - name: command
+    type: pickList
+    default: build
+    options: [build, push, pack, publish, restore, run, test, custom]
+    required: true
+  - name: publishWebProjects
+    type: boolean
+    default: 'true'
+  - name: projects
+    type: multiLine
+  - name: custom
+    type: string
+    requiredWhen: command = custom
+  - name: arguments
+    type: string
+  - name: restoreArguments
+    type: string
+  - name: publishTestResults
+    type: boolean
+    default: 'true'
+  - name: testRunTitle
+    type: string
+  - name: zipAfterPublish
+    type: boolean
+    default: 'true'
+  - name: modifyOutputPath
+    type: boolean
+    default: 'true'
+  - name: packagesToPush
+    aliases: [searchPatternPush]
+    type: filePath
+    default: $(Build.ArtifactStagingDirectory)/*.nupkg
+    requiredWhen: command = push
+  - name: nuGetFeedType
+    type: pickList
+    default: internal
+    options: [internal, external]
+    requiredWhen: command = push
+  - name: publishPlatformFeed
+    aliases: [feedPublish]
+    type: connection:package-feed
+    requiredWhen: nuGetFeedType = internal and command = push
+  - name: publishFeedCredentials
+    aliases: [externalEndpoint]
+    type: connection:package-feed
+    requiredWhen: nuGetFeedType = external and command = push
+  - name: packagesToPack
+    aliases: [searchPatternPack]
+    type: filePath
+    default: '**/*.csproj'
+    requiredWhen: command = pack
+  - name: configuration
+    aliases: [configurationToPack]
+    type: string
+    default: $(BuildConfiguration)
+  - name: packDirectory
+    aliases: [outputDir]
+    type: filePath
+    default: $(Build.ArtifactStagingDirectory)
+  - name: nobuild
+    type: boolean
+    default: 'false'
+  - name: includesymbols
+    type: boolean
+    default: 'false'
+  - name: includesource
+    type: boolean
+    default: 'false'
+  - name: requestTimeout
+    type: int
+    default: '300000'
+  - name: feedsToUse
+    aliases: [selectOrConfig]
+    type: pickList
+    default: select
+    options: [select, config]
+    requiredWhen: command = restore
+  - name: platformFeed
+    aliases: [feedRestore]
+    type: connection:package-feed
+  - name: includeNuGetOrg
+    type: boolean
+    default: 'true'
+  - name: nugetConfigPath
+    type: filePath
+  - name: externalFeedCredentials
+    aliases: [externalEndpoints]
+    type: connection:package-feed
+  - name: noCache
+    type: boolean
+    default: 'false'
+  - name: restoreDirectory
+    aliases: [packagesDirectory]
+    type: string
+  - name: verbosityRestore
+    type: pickList
+    default: Normal
+    options: ['-', Quiet, Minimal, Normal, Detailed, Diagnostic]
+  - name: publishPackageMetadata
+    type: boolean
+    default: 'true'
+  - name: versioningScheme
+    type: pickList
+    default: 'off'
+    options: ['off', byPrereleaseNumber, byEnvVar, byBuildNumber, bySemVerBuildNumber]
+    requiredWhen: command = pack
+  - name: versionEnvVar
+    type: string
+    requiredWhen: versioningScheme = byEnvVar and command = pack
+  - name: majorVersion
+    aliases: [requestedMajorVersion]
+    type: string
+    default: '1'
+    requiredWhen: versioningScheme = byPrereleaseNumber and command = pack
+  - name: minorVersion
+    aliases: [requestedMinorVersion]
+    type: string
+    default: '0'
+    requiredWhen: versioningScheme = byPrereleaseNumber and command = pack
+  - name: patchVersion
+    aliases: [requestedPatchVersion]
+    type: string
+    default: '0'
+    requiredWhen: versioningScheme = byPrereleaseNumber and command = pack
+  - name: buildProperties
+    type: string
+  - name: verbosityPack
+    type: pickList
+    default: Normal
+    options: ['-', Quiet, Minimal, Normal, Detailed, Diagnostic]
+  - name: workingDirectory
+    type: filePath

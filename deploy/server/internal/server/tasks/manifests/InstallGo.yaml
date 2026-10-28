@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/InstallGo.md. Keep the two in step.
+name: InstallGo
+version: 1.0.0
+friendlyName: Install Go
+description: Installs a Go toolchain version, adds it to PATH, and can set GOPATH and GOBIN for the rest of the job.
+category: Tool
+pools: [agent]
+inputs:
+  - name: version
+    type: string
+    default: '1.10'
+    required: true
+  - name: goPath
+    type: string
+  - name: goBin
+    type: string
+  - name: goDownloadUrl
+    type: string
+    default: https://go.dev/dl

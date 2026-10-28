@@ -159,13 +159,15 @@ func DeleteLogChunk(ctx context.Context, db DB, dispatch int64, n int) (int64, e
 	return tag.RowsAffected(), err
 }
 
-// FinishPurge deletes the variables of dispatch and marks its logs purged, when it has no run or
-// its run is completed: a run waiting at a manual stage still needs its secret outputs. It reports
-// whether it marked the dispatch.
+// FinishPurge deletes the variables, test runs and coverage summaries of dispatch and marks its
+// logs purged, when it has no run or its run is completed: a run waiting at a manual stage still
+// needs its secret outputs. It reports whether it marked the dispatch.
 func FinishPurge(ctx context.Context, db DB, dispatch int64) (bool, error) {
 	tag, err := db.Exec(ctx, `WITH done AS (SELECT d.id FROM dispatches d LEFT JOIN runs r ON r.id = d.run_id
 			WHERE d.id = $1 AND (d.run_id IS NULL OR r.status = 'completed')),
-		vars AS (DELETE FROM run_variables v USING done WHERE v.dispatch_id = done.id)
+		vars AS (DELETE FROM run_variables v USING done WHERE v.dispatch_id = done.id),
+		tests AS (DELETE FROM test_runs t USING done WHERE t.dispatch_id = done.id),
+		cover AS (DELETE FROM test_coverage t USING done WHERE t.dispatch_id = done.id)
 		UPDATE dispatches d SET logs_purged_at = now() FROM done WHERE d.id = done.id`, dispatch)
 	return tag.RowsAffected() == 1, err
 }

@@ -192,7 +192,7 @@ func Template(env string, config json.RawMessage, p *plan.Plan) error {
 	miss := fmt.Sprintf("the pipeline extends none of %s from %s", strings.Join(t.Paths, ", "), t.Repository)
 	for _, u := range p.TemplatesUsed {
 		i := slices.IndexFunc(p.Resources.Repositories, func(r plan.Repository) bool { return r.Alias == u.Alias })
-		if !u.Extends || u.Alias == "self" || i < 0 || p.Resources.Repositories[i].Name != t.Repository || !slices.Contains(t.Paths, u.Path) {
+		if !u.Extends || u.Alias == "self" || i < 0 || repositoryName(p.Resources.Repositories[i]) != t.Repository || !slices.Contains(t.Paths, u.Path) {
 			continue
 		}
 		r := p.Resources.Repositories[i]
@@ -209,6 +209,15 @@ func Template(env string, config json.RawMessage, p *plan.Plan) error {
 		}
 	}
 	return fmt.Errorf("environment '%s': required_template: %s", env, miss)
+}
+
+// repositoryName is the name a required_template config names repository r by: library:<name> for
+// a template library, so a library never passes for a git repository of the same name (ADR 0027).
+func repositoryName(r plan.Repository) string {
+	if r.Type == "library" {
+		return "library:" + r.Name
+	}
+	return r.Name
 }
 
 // strict decodes the JSON object raw into v and refuses unknown fields.

@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/TestResultsPublish.md. Keep the two in step.
+name: TestResultsPublish
+version: 1.0.0
+friendlyName: Publish test results
+description: Reads test result files in JUnit, NUnit, TRX, xUnit or CTest format and publishes them as test runs in the run's Tests tab.
+category: Test
+pools: [agent]
+inputs:
+  - name: testResultsFormat
+    aliases: [testRunner]
+    type: pickList
+    default: JUnit
+    options: [JUnit, NUnit, TRX, XUnit, CTest]
+    required: true
+  - name: testResultsFiles
+    type: multiLine
+    default: '**/TEST-*.xml'
+    required: true
+  - name: searchFolder
+    type: filePath
+    default: $(System.DefaultWorkingDirectory)
+  - name: mergeTestResults
+    type: boolean
+    default: 'false'
+  - name: failTaskOnFailedTests
+    type: boolean
+    default: 'false'
+  - name: failTaskOnFailureToPublishResults
+    type: boolean
+    default: 'false'
+  - name: failTaskOnMissingResultsFile
+    type: boolean
+    default: 'false'
+  - name: testRunTitle
+    type: string
+  - name: buildPlatform
+    aliases: [platform]
+    type: string
+  - name: buildConfiguration
+    aliases: [configuration]
+    type: string
+  - name: publishRunAttachments
+    type: boolean
+    default: 'true'

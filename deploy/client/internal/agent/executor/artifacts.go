@@ -166,6 +166,13 @@ func runArtifactPublish(ctx context.Context, s *stepRun) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return s.publishArtifact(ctx, target, name, props, 0)
+}
+
+// publishArtifact is the publish of runArtifactPublish once its inputs are read; limit above 0
+// fails an archive larger than limit bytes before anything is uploaded.
+func (s *stepRun) publishArtifact(ctx context.Context, target, name string, props json.RawMessage, limit int64) (string, error) {
+	id := s.j.msg.DispatchID
 	if _, err := os.Stat(target); err != nil {
 		return "", fmt.Errorf("the path to publish cannot be read: %w", err)
 	}
@@ -183,6 +190,9 @@ func runArtifactPublish(ctx context.Context, s *stepRun) (string, error) {
 	}
 	if err := w.Flush(); err != nil {
 		return "", fmt.Errorf("pack %s: %w", target, err)
+	}
+	if limit > 0 && size.n > limit {
+		return "", fmt.Errorf("the artifact %s is %d bytes once packed, over the limit of %d", name, size.n, limit)
 	}
 	sum := hex.EncodeToString(h.Sum(nil))
 	s.log(fmt.Sprintf("Packed %s into an archive of %d bytes with the sha256 %s", target, size.n, sum))

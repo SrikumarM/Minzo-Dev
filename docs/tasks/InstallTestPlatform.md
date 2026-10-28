@@ -1,6 +1,6 @@
 # InstallTestPlatform@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented after v1, in the second Tier 2 batch ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
 
 > Tier: T2. Implemented after the v1 core.
 
@@ -42,18 +42,21 @@ None.
 
 1. Work out the package version:
    - `nugetOrg` or `customFeed` with `latestPreRelease` or `latestStable`: ask the feed for its
-     newest matching version. With `customFeed`, send `username` and `password` when they are
-     set.
+     newest matching version of `Microsoft.TestPlatform`. `customFeed` is the feed's v3
+     service index; the agent reads the package base address from it. With `customFeed`, send
+     `username` and `password` as Basic auth when `password` is set. The password is masked
+     in the log.
    - `specificVersion`: use `testPlatformVersion`.
-   - `netShare`: use the version in the package file name.
-2. Reuse a complete copy of that version from the tool cache under `$(Agent.ToolsDirectory)`
-   when there is one.
-3. Otherwise get the package. For `nugetOrg`, the agent takes it from the server's externals
-   mirror when the mirror holds it, and from the public gallery otherwise. For `customFeed` it
-   downloads from the feed. For `netShare` it copies the file from the share.
+   - `netShare`: use the version in the package file name,
+     `microsoft.testplatform.<version>.nupkg`.
+2. Reuse a complete copy of that version from the tool cache under
+   `$(Agent.ToolsDirectory)/TestPlatform` when there is one.
+3. Otherwise get the package. For `nugetOrg` the agent downloads it from the public gallery;
+   the server's externals mirror is not used yet ([TD-101](../tech-debt.md#register)). For
+   `customFeed` it downloads from the feed. For `netShare` it reads the file from the share.
 4. Extract the package into the tool cache and mark the folder complete.
-5. Record the runner's location for later `TestPlatformRun@1` steps in the job. How the
-   location is passed, for example a job variable: TBD.
+5. Set the job variable `TestPlatform.Location` (environment `TESTPLATFORM_LOCATION`) to the
+   folder that holds `vstest.console.exe`, for later `TestPlatformRun@1` steps in the job.
 6. The task fails when no version matches, when the feed rejects the credentials, or when the
    package cannot be read.
 

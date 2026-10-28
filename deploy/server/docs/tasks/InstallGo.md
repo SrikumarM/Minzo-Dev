@@ -1,6 +1,6 @@
 # InstallGo@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented after v1, in the second Tier 2 batch ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
 
 > Tier: T2. Implemented after the v1 core.
 
@@ -34,16 +34,20 @@ None.
 
 ## Behaviour
 
-1. Look for `version` in the tool cache under `$(Agent.ToolsDirectory)`. A complete cached
-   copy is used as it is.
-2. Otherwise download the archive for the agent's OS and architecture. The agent asks the
-   server's externals mirror first. When the mirror does not hold the file, it downloads
-   `<goDownloadUrl>/go<version>.<os>-<arch>.<ext>`.
-3. Extract the archive into the tool cache and mark the folder complete.
-4. Prepend the toolchain's `bin` folder to `PATH`, and set `GOROOT`, for the later steps of the
+1. Look for `version` in the tool cache, `$(Agent.ToolsDirectory)/go/<version>/<arch>`. A
+   complete cached copy is used as it is. `version` is an exact release: `1.23` does not pick
+   the newest `1.23.x`.
+2. Otherwise download `<goDownloadUrl>/go<version>.<os>-<arch>.<ext>` for the agent's OS and
+   architecture: `tar.gz` on Linux, `zip` on Windows. Retries, proxy and certificates follow the
+   agent's download rules ([agents.md](../agents.md#tool-cache)); a 404 is not tried again.
+   The server's externals mirror is not used yet ([TD-101](../tech-debt.md#register)).
+3. Check the archive against the sha256 at `<archive URL>.sha256`. A mismatch fails the task;
+   a mirror that publishes no checksum gives a warning.
+4. Extract the archive into the tool cache and mark the folder complete.
+5. Prepend the toolchain's `bin` folder to `PATH`, and set `GOROOT`, for the later steps of the
    job.
-5. Set `GOPATH` and `GOBIN` when those inputs have values.
-6. The task fails when the release does not exist for the agent's platform, or when the
+6. Set `GOPATH` and `GOBIN` when those inputs have values.
+7. The task fails when the release does not exist for the agent's platform, or when the
    download fails.
 
 ## Examples

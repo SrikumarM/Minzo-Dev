@@ -1,6 +1,6 @@
 # BuildArtifactDownload@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented after v1, in the first Tier 2 batch ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
 
 > Tier: T2. Implemented after the v1 core.
 
@@ -60,18 +60,19 @@ Allowed values column means any value.
 2. With `cleanDestinationFolder: true`, empty `downloadPath`.
 3. For each artifact, the agent asks the server for a presigned GET URL, downloads the tar.gz
    and checks its sha256 against the stored value. A mismatch fails the task and nothing is
-   extracted. A failed download is tried again up to `retryDownloadCount` times.
-4. The agent extracts the files that match `itemPattern` into
-   `<downloadPath>/<artifact>`, with at most `parallelizationLimit` files written at once.
-5. `checkDownloadedFiles: true` compares each extracted file with its entry in the archive.
-   `extractTars: true` then unpacks each `.tar` file.
+   extracted. A failed download is tried again with the agent's own back-off, up to 5 attempts
+   in all, as for `ArtifactDownload@1`; `retryDownloadCount` is accepted and not used.
+4. The agent checks every entry of the archive, then extracts the files that match `itemPattern`
+   into `<downloadPath>/<artifact>`, one file at a time; `parallelizationLimit` is accepted and
+   not used.
+5. Because every entry is checked before extraction, `checkDownloadedFiles` adds nothing.
+   `extractTars: true` then unpacks each `.tar` file into the folder that holds it, overwriting
+   files there, and keeps the `.tar`.
 6. The task sets `BuildNumber`.
 
-Open points:
-- Whether the redeploy rewrite also points `buildType: current` at the original run: TBD. The
-  rewrite rules in [../artifacts-and-redeploy.md](../artifacts-and-redeploy.md) name only
-  `ArtifactDownload@1`.
-- `System.ArtifactsDirectory` is not yet in the platform's variable list: TBD.
+The redeploy rewrite treats `buildType: current` as it does for `ArtifactDownload@1`: both send
+the same pick request, so a redeploy reads the original run. `System.ArtifactsDirectory` is the
+job's staging folder, as `Build.ArtifactStagingDirectory` ([../variables.md](../variables.md)).
 
 ## Examples
 

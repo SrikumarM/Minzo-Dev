@@ -39,6 +39,7 @@ type ReportClient interface {
 	CacheRestore(ctx context.Context, jobToken string, r protocol.CacheRestoreRequest) (protocol.CacheRestoreResponse, error)
 	CacheSave(ctx context.Context, jobToken string, r protocol.CacheSaveRequest) (protocol.CacheSaveResponse, error)
 	CacheCommit(ctx context.Context, jobToken string, r protocol.CacheSaveRequest) error
+	TestResults(ctx context.Context, id int64, jobToken string, r protocol.TestReport) error
 }
 
 // errJobGone means the server answered 401 to a report: the dispatch is no longer this agent's,

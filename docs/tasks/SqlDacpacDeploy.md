@@ -1,6 +1,6 @@
 # SqlDacpacDeploy@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented after v1, in the sixth Tier 2 batch ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
 
 > Tier: T2. Implemented after the v1 core.
 
@@ -14,8 +14,9 @@ usually in a deployment job.
 
 | Item | Value |
 |---|---|
-| Platforms | Windows agents. Linux agents with `SqlPackage` and `pwsh`: TBD. |
-| Requirements | `SqlPackage` for `dacpac`. The `SqlServer` PowerShell module for `sqlQuery` and `sqlInline`. Capability names: TBD. |
+| Platforms | Windows and Linux agents. On Linux, `dacpac` needs `sqlpackage` on the `PATH`, and `sqlQuery` and `sqlInline` need `pwsh` with the `SqlServer` module; `windowsAuthentication` works on Windows only. |
+| Requirements | `SqlPackage` for `dacpac`. The `SqlServer` PowerShell module for `sqlQuery` and `sqlInline`: Windows PowerShell (`powershell.exe`) on Windows, `pwsh` elsewhere. |
+| Automatic demands | None, because the two modes need different tools. The agent reports the `sqlpackage` capability, so a job that deploys a DACPAC can add `demands: [sqlpackage]`. |
 | Pool | Agent pools. Not available in `pool: server`. |
 
 ## Inputs
@@ -38,7 +39,7 @@ usually in a deployment job.
 | `SqlUsername` | — | string | — | — | When `AuthScheme` = `sqlServerAuthentication` | SQL Server login. |
 | `SqlPassword` | — | string | — | — | When `AuthScheme` = `sqlServerAuthentication` | Password of that login. Pass it as a secret variable. |
 | `ConnectionString` | — | string | — | — | When `TargetMethod` = `connectionString` | Full connection string for the target database. |
-| `PublishProfile` | — | filePath | — | — | No. Shown when `TaskType` = `dacpac` | Publish profile XML with deployment options. |
+| `PublishProfile` | — | filePath | — | — | When `TargetMethod` = `publishProfile`. Shown when `TaskType` = `dacpac` | Publish profile XML with deployment options. |
 | `AdditionalArguments` | — | string | — | — | No. Shown when `TaskType` = `dacpac` | Extra `SqlPackage` arguments, such as `/p:BlockOnPossibleDataLoss=true`. |
 | `AdditionalArgumentsSql` | — | string | — | — | No. Shown when `TaskType` = `sqlQuery` or `TaskType` = `sqlInline` | Extra `Invoke-Sqlcmd` arguments, such as `-QueryTimeout 600`. |
 
@@ -49,18 +50,32 @@ None.
 ## Behaviour
 
 1. For `TaskType: dacpac`:
-   - `DacpacFile` must match exactly one file.
-   - The target comes from `TargetMethod`: `ServerName`, `DatabaseName` and `AuthScheme`; or
-     `ConnectionString`; or `PublishProfile`.
-   - Run `SqlPackage /Action:Publish` with `PublishProfile` and `AdditionalArguments`.
+   - `DacpacFile` must match exactly one file, under `$(System.DefaultWorkingDirectory)` when
+     relative.
+   - SqlPackage is `sqlpackage` on the step's `PATH`, else the `SqlPackage.exe` of the newest
+     `%ProgramFiles%\Microsoft SQL Server\<nnn>\DAC\bin` folder
+     ([TD-153](../tech-debt.md#register)). When neither exists, the task fails.
+   - The target comes from `TargetMethod`: `/TargetServerName`, `/TargetDatabaseName` and, for
+     `sqlServerAuthentication`, `/TargetUser` and `/TargetPassword`; or
+     `/TargetConnectionString`; or only the profile. The whole connection string is masked in
+     the log, because it usually holds a password.
+   - Run `SqlPackage /Action:Publish /SourceFile:<dacpac>` with the target, `/Profile:` when
+     `PublishProfile` is set, and `AdditionalArguments` split into words at spaces.
 2. For `TaskType: sqlQuery` or `sqlInline`:
-   - Run `SqlFile` or `InlineSql` with `Invoke-Sqlcmd` against `ServerName` and `DatabaseName`,
-     adding `AdditionalArgumentsSql`.
-   - With `ExecuteInTransaction: true`, wrap the script in one transaction that is rolled back
-     on error. With `ExclusiveLock: true`, hold the application lock `AppLockName` while it
-     runs.
+   - The task copies `SqlFile` (UTF-8, or UTF-16 with a byte order mark) or `InlineSql` into a
+     temporary `.sql` file and runs it with `Invoke-Sqlcmd -InputFile` against `ServerName` and
+     `DatabaseName`, so `GO` batch separators work. `AdditionalArgumentsSql` is added to the
+     `Invoke-Sqlcmd` call as PowerShell text, for example `-QueryTimeout 600 -TrustServerCertificate`.
+     The `SqlServer` module 22 and later encrypts the connection by default, so a server without a
+     trusted certificate needs `-TrustServerCertificate`.
+   - With `ExecuteInTransaction: true`, the script is wrapped in `SET XACT_ABORT ON`,
+     `BEGIN TRANSACTION` and `COMMIT TRANSACTION`, so the first error rolls everything back.
+     With `ExclusiveLock: true` as well, `sp_getapplock` takes the exclusive lock `AppLockName`,
+     owned by the transaction, before the script runs.
 3. With `AuthScheme: windowsAuthentication`, the agent's service account logs in. Otherwise
-   `SqlUsername` and `SqlPassword` are used, and the password is masked in the log.
+   `SqlUsername` and `SqlPassword` are used, and the password is masked in the log. For
+   `Invoke-Sqlcmd`, the password reaches PowerShell through an environment variable, not the
+   script file.
 4. A non-zero exit code or a SQL error fails the task.
 
 ## Examples

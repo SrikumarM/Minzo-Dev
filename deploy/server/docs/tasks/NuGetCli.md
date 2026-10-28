@@ -1,11 +1,11 @@
 # NuGetCli@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented after v1, in the fourth Tier 2 batch ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
 
 > Tier: T2. Implemented after the v1 core.
 
 > Feed credentials come from `package-feed` connections. Each connection holds a feed URL and a
-> token. The platform hosts no feed service of its own.
+> token, or a user name and password. The platform hosts no feed service of its own.
 
 ## Purpose
 
@@ -17,8 +17,8 @@ other NuGet command. It targets .NET Framework style projects. For SDK-style pro
 
 | Item | Value |
 |---|---|
-| Platforms | Windows. Linux and macOS need Mono to run `nuget.exe`; support there: TBD. |
-| Automatic demands | None. Which `nuget.exe` the task runs (bundled, `InstallNuGet@1`, or on `PATH`): TBD. |
+| Platforms | Windows. Linux and macOS when Mono is installed: `InstallNuGet@1` puts a `nuget` wrapper on `PATH` there that runs `nuget.exe` under Mono. |
+| Automatic demands | None. The task runs the `nuget` on the step's `PATH`; run `InstallNuGet@1` first when the agent has none. The task ships no `nuget.exe` of its own. |
 | Pool | Agent pools. Not available in `pool: server`. |
 
 ## Inputs
@@ -26,7 +26,7 @@ other NuGet command. It targets .NET Framework style projects. For SDK-style pro
 `—` in the Default column means no default. `—` in the Allowed values column means any value.
 `—` in the Aliases column means the input has no alias.
 
-A *platform feed* below is a feed reached through a `package-feed` connection of the same name.
+A *platform feed* below is a `package-feed` connection: the platform hosts no feed of its own.
 
 ### Command
 
@@ -41,10 +41,10 @@ A *platform feed* below is a feed reached through a `package-feed` connection of
 |---|---|---|---|---|---|---|
 | `restoreSolution` | `solution` | filePath | `**/*.sln` | A path or glob | Yes, when `command` = `restore` | Solution, `packages.config` or `project.json` whose packages to restore. |
 | `feedsToUse` | `selectOrConfig` | pickList | `select` | `select` (feeds chosen here), `config` (feeds in my `NuGet.config`) | Yes, when `command` = `restore` | Where the restore feeds come from. |
-| `platformFeed` | `feedRestore` | string | — | A feed name, optionally `group/feed` | No. Shown when `feedsToUse` = `select` and `command` = `restore`. | Platform feed to put in the generated `NuGet.config`. |
+| `platformFeed` | `feedRestore` | connection:package-feed | — | One `package-feed` connection | No. Shown when `feedsToUse` = `select` and `command` = `restore`. | Platform feed to put in the generated `NuGet.config`. |
 | `includeNuGetOrg` | — | boolean | `true` | `true`, `false` | No. Shown when `feedsToUse` = `select` and `command` = `restore`. | Also put the public nuget.org feed in the generated `NuGet.config`. |
 | `nugetConfigPath` | — | filePath | — | — | No. Shown when `feedsToUse` = `config` and `command` = `restore`. | The repository's `NuGet.config` that lists the restore feeds. |
-| `externalFeedCredentials` | `externalEndpoints` | connection:package-feed | — | Comma-separated `package-feed` connection names | No. Shown when `feedsToUse` = `config` and `command` = `restore`. | Connections for the feeds named in `nugetConfigPath`. Each brings its own URL and token. |
+| `externalFeedCredentials` | `externalEndpoints` | connection:package-feed | — | Comma-separated `package-feed` connection names | No. Shown when `feedsToUse` = `config` and `command` = `restore`. | Connections for the feeds named in `nugetConfigPath`. Each brings its own URL and credentials. |
 | `noCache` | — | boolean | `false` | `true`, `false` | No. Shown when `command` = `restore`. | Do not use packages from the local machine caches. |
 | `disableParallelProcessing` | — | boolean | `false` | `true`, `false` | No. Shown when `command` = `restore`. | Restore packages one at a time instead of in parallel. |
 | `restoreDirectory` | `packagesDirectory` | filePath | — | — | No. Shown when `command` = `restore`. | Folder to restore packages into. Empty means a `packages/` folder next to the solution or `packages.config`. |
@@ -56,9 +56,9 @@ A *platform feed* below is a feed reached through a `package-feed` connection of
 |---|---|---|---|---|---|---|
 | `packagesToPush` | `searchPatternPush` | string | `$(Build.ArtifactStagingDirectory)/**/*.nupkg;!$(Build.ArtifactStagingDirectory)/**/*.symbols.nupkg` | Paths or globs, separated by `;` | Yes, when `command` = `push` | `.nupkg` files to push. |
 | `nuGetFeedType` | — | pickList | `internal` | `internal` (a platform feed), `external` (any other NuGet server) | Yes, when `command` = `push` | Kind of target feed. |
-| `publishPlatformFeed` | `feedPublish` | string | — | A feed name, optionally `group/feed` | Yes, when `command` = `push` and `nuGetFeedType` = `internal` | Platform feed to push to. |
-| `publishPackageMetadata` | — | boolean | `true` | `true`, `false` | No. Shown when `command` = `push` and `nuGetFeedType` = `internal`. | Attach run data (run number, repository, commit) to the pushed packages. Where the platform keeps that data: TBD. |
-| `allowPackageConflicts` | — | boolean | `false` | `true`, `false` | No. Shown when `command` = `push` and `nuGetFeedType` = `internal`. | Treat a `409 Conflict` for a version that already exists as a skip, not a failure. Behind a web proxy: TBD. |
+| `publishPlatformFeed` | `feedPublish` | connection:package-feed | — | One `package-feed` connection | Yes, when `command` = `push` and `nuGetFeedType` = `internal` | Platform feed to push to. Its token is the API key. |
+| `publishPackageMetadata` | — | boolean | `true` | `true`, `false` | No. Shown when `command` = `push` and `nuGetFeedType` = `internal`. | Accepted so that migrated pipelines compile, and has no effect: the platform keeps no package metadata, since it hosts no feed. |
+| `allowPackageConflicts` | — | boolean | `false` | `true`, `false` | No. Shown when `command` = `push` and `nuGetFeedType` = `internal`. | Treat a `409 Conflict` for a version that already exists as a skip, not a failure. The task passes `-SkipDuplicate`, so NuGet decides from the reply, behind a web proxy too. |
 | `requestTimeout` | — | string | — | Whole seconds, `0` to `600` | No. Shown when `command` = `push`. | Push timeout in seconds. Empty means the NuGet default of 300 seconds. Values above 600 are capped at 600. |
 | `publishFeedCredentials` | `externalEndpoint` | connection:package-feed | — | One `package-feed` connection | Yes, when `command` = `push` and `nuGetFeedType` = `external` | Connection to the NuGet server to push to. Its token is used as the API key. |
 | `verbosityPush` | — | pickList | `Detailed` | `Quiet`, `Normal`, `Detailed` | No. Shown when `command` = `push`. | How much NuGet writes to the log. |
@@ -89,33 +89,52 @@ None.
 
 ## Behaviour
 
-1. Credentials:
-   - For each platform feed the command uses, and each connection in
-     `externalFeedCredentials` or `publishFeedCredentials`, take the URL and token from the
-     `package-feed` connection.
-   - Write them to a temporary `NuGet.config` that the task passes with `-ConfigFile`. The
-     repository's own files are not changed.
-   - The secret masker hides the tokens in the log.
-2. `restore`:
-   - `feedsToUse: select`: generate a `NuGet.config` with `platformFeed`, plus nuget.org when
-     `includeNuGetOrg: true`.
-   - `feedsToUse: config`: use `nugetConfigPath`, with credentials from
-     `externalFeedCredentials`.
-   - Run `nuget restore` for each match of `restoreSolution`, applying `noCache`,
-     `disableParallelProcessing`, `restoreDirectory` and `verbosityRestore`.
-3. `pack`:
-   - Run `nuget pack` for each match of `packagesToPack`, into `packDestination`.
-   - Set the version from `versioningScheme`: `byPrereleaseNumber` builds
-     `majorVersion.minorVersion.patchVersion-ci-<datetime>` in `packTimezone`; `byEnvVar`
-     reads `versionEnvVar`; `byBuildNumber` takes the version from `$(Build.BuildNumber)`.
-     A run number that holds no version fails the task.
-4. `push`:
-   - Run `nuget push` for each match of `packagesToPush`, to `publishPlatformFeed` or to
-     `publishFeedCredentials`.
-   - With `allowPackageConflicts: true`, a `409 Conflict` reply counts as skipped.
-   - `requestTimeout` sets the push timeout.
-5. `custom`: run `nuget <arguments>` with the temporary `NuGet.config` from step 1.
-6. A non-zero exit code from `nuget.exe` fails the task.
+1. Find `nuget` on the step's `PATH`. Without it, the task fails and says to run
+   `InstallNuGet@1` first.
+2. Credentials never go into a file. NuGet reads a source's credentials from the environment
+   variable `NuGetPackageSourceCredentials_<source name>`, as `Username=<user>;Password=<password>`
+   (a token goes as the password of the user name `token`). The task sets these variables for
+   the `nuget` process only. A `NuGet.Config` the task writes lists sources and nothing else,
+   lives in `Agent.TempDirectory`, and is deleted when the step ends. The repository's files
+   are not changed. The secret masker hides the tokens in the log.
+3. `restore`:
+   - `feedsToUse: select`: write a `NuGet.Config` with `<clear />`, the `platformFeed`
+     connection's URL as the source `feed`, and nuget.org when `includeNuGetOrg: true`. Pass it
+     with `-ConfigFile`.
+   - `feedsToUse: config`: pass `nugetConfigPath` with `-ConfigFile`. Each connection in
+     `externalFeedCredentials` gives its credentials to every source of that file whose URL is
+     the connection's URL, ignoring case and a trailing `/`. With `nugetConfigPath` empty,
+     NuGet searches for its config as usual, and the sources come from every `NuGet.Config`
+     under `Build.SourcesDirectory`. A connection that matches no source is a warning.
+   - Run `nuget restore <file> -NonInteractive` for each match of `restoreSolution`, with
+     `-NoCache`, `-DisableParallelProcessing`, `-PackagesDirectory` and `-Verbosity` from
+     the inputs.
+4. `pack`:
+   - Run `nuget pack <file> -NonInteractive` for each match of `packagesToPack`, with
+     `-OutputDirectory packDestination`, `-Properties Configuration=<configuration>;<buildProperties>`,
+     `-Symbols`, `-Tool`, `-BasePath` and `-Verbosity` from the inputs. A `$(BuildConfiguration)`
+     that no variable sets is left out.
+   - Set the version with `-Version` from `versioningScheme`: `byPrereleaseNumber` builds
+     `majorVersion.minorVersion.patchVersion-ci-<yyyyMMdd-HHmmss>` in `packTimezone`;
+     `byEnvVar` reads the environment variable or pipeline variable `versionEnvVar`;
+     `byBuildNumber` takes the first `X.Y.Z` or `X.Y.Z.W` in `$(Build.BuildNumber)`. A run
+     number that holds no version, or an unset variable, fails the task.
+   - `includeReferencedProjects` adds `-IncludeReferencedProjects` only with
+     `versioningScheme: off`.
+5. `push`:
+   - The target is the `publishPlatformFeed` connection (`nuGetFeedType: internal`) or the
+     `publishFeedCredentials` connection (`external`). Both work the same way.
+   - Write a `NuGet.Config` whose one source, `push`, is the connection's URL, with its
+     credentials in the environment as in step 2.
+   - Run `nuget push <package> -Source push -ApiKey <key> -ConfigFile <file> -NonInteractive`
+     for each match of `packagesToPush`. The key is the connection's token; a user name and
+     password connection sends a stand-in key and NuGet authenticates with the credentials.
+   - `allowPackageConflicts: true` adds `-SkipDuplicate`. `requestTimeout` adds `-Timeout`,
+     capped at 600 seconds.
+6. `custom`: run `nuget <arguments>`. It gets no feed credentials of its own; a
+   `NuGetFeedAuth@1` step earlier in the job provides them.
+7. Every file runs, also after one fails, and a non-zero exit code from any `nuget` call fails
+   the task.
 
 ## Examples
 

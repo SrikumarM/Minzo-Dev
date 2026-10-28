@@ -23,6 +23,8 @@ import Overview from './screens/Overview.jsx';
 import Pipelines from './screens/Pipelines.jsx';
 import Pipeline from './screens/Pipeline.jsx';
 import PipelineEdit from './screens/PipelineEdit.jsx';
+import Templates from './screens/Templates.jsx';
+import TemplateLibrary from './screens/TemplateLibrary.jsx';
 import NewPipeline from './screens/NewPipeline.jsx';
 import Run from './screens/Run.jsx';
 import Environments from './screens/Environments.jsx';
@@ -46,7 +48,7 @@ export const BRAND = 'flex items-center gap-2.5 px-1.5 text-base font-extrabold 
 
 // Route name to screen. Every screen receives these props:
 //   project  the project name from the path, or undefined on a global route
-//   id       the numeric id from the path (/runs/{id}, pipelines/{id}, environments/{id}), or undefined
+//   id       the numeric id from the path (/runs/{id}, pipelines/{id}, environments/{id}, templates/{id}), or undefined
 //   page     the Guide page from /guide/{page}, or undefined
 //   query    URLSearchParams of the address
 //   session  {me (GET /api/me, with effective), roles (GET /api/roles items), projects (names from
@@ -64,6 +66,8 @@ const SCREENS = {
   pipeline: Pipeline,
   'pipeline-edit': PipelineEdit,
   run: Run,
+  templates: Templates,
+  template: TemplateLibrary,
   environments: Environments,
   environment: Environment,
   agents: Agents,

@@ -149,8 +149,11 @@ export function listMode({ loading, listable, error }) {
   return listable ? 'list' : 'typed';
 }
 
-// SEARCH_DEBOUNCE_MS is the pause after the last key before the repository list is asked again.
-export const SEARCH_DEBOUNCE_MS = 500;
+// filterRepos keeps the repositories whose path or description holds q in any letter case.
+export function filterRepos(items, q) {
+  const s = q.toLowerCase();
+  return s ? items.filter((r) => r.path.toLowerCase().includes(s) || (r.description ?? '').toLowerCase().includes(s)) : items;
+}
 
 // The edited YAML lives in sessionStorage only; a blocked store means the edit lasts until the page closes.
 export const editKey = (project, template, path) => `ci.wizard.${project}.${template}.${path}`;

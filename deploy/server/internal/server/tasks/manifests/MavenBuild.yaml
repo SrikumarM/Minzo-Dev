@@ -1,0 +1,160 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/MavenBuild.md. Keep the two in step.
+name: MavenBuild
+version: 1.0.0
+friendlyName: Maven
+description: Runs Maven goals on a POM file, publishes the JUnit results, and can add JaCoCo coverage and Checkstyle, PMD or SpotBugs analysis by plugin goal.
+category: Build
+pools: [agent]
+demands: [maven]
+inputs:
+  - name: cloudConnection
+    aliases: [ConnectedServiceName]
+    type: connection:cloud
+    unsupported: cloud credentials for the build need a provider adapter for cloud connections, which is backlog
+  - name: mavenPOMFile
+    type: filePath
+    default: pom.xml
+    required: true
+  - name: goals
+    type: string
+    default: package
+  - name: options
+    type: string
+  - name: publishJUnitResults
+    type: boolean
+    default: 'true'
+  - name: testResultsFiles
+    type: filePath
+    default: '**/surefire-reports/TEST-*.xml'
+    requiredWhen: publishJUnitResults = true
+  - name: testRunTitle
+    type: string
+  - name: allowBrokenSymlinks
+    aliases: [allowBrokenSymbolicLinks]
+    type: boolean
+    default: 'true'
+  # shortcut: coverage is JaCoCo by plugin goal, with no POM edits, add the POM edits when a pipeline needs Cobertura or class filters (TD-151)
+  - name: codeCoverageToolOption
+    aliases: [codeCoverageTool]
+    type: pickList
+    default: None
+    options: [None, Cobertura, JaCoCo]
+    unsupportedValues:
+      Cobertura: the Cobertura Maven plugin does not run on current JDKs; use JaCoCo
+  - name: codeCoverageClassFilter
+    aliases: [classFilter]
+    type: string
+    unsupported: class filters need POM edits, which are not built yet; configure the JaCoCo plugin in the POM
+  - name: codeCoverageClassFilesDirectories
+    aliases: [classFilesDirectories]
+    type: string
+    unsupported: class folders need POM edits, which are not built yet; configure the JaCoCo plugin in the POM
+  - name: codeCoverageSourceDirectories
+    aliases: [srcDirectories]
+    type: string
+    unsupported: source folders need POM edits, which are not built yet; configure the JaCoCo plugin in the POM
+  - name: codeCoverageFailIfEmpty
+    aliases: [failIfCoverageEmpty]
+    type: boolean
+    default: 'false'
+  - name: codeCoverageRestoreOriginalPomXml
+    aliases: [restoreOriginalPomXml]
+    type: boolean
+    default: 'false'
+  - name: javaHomeOption
+    aliases: [javaHomeSelection]
+    type: pickList
+    default: JDKVersion
+    options: [JDKVersion, Path]
+    required: true
+  - name: jdkVersionOption
+    aliases: [jdkVersion]
+    type: pickList
+    default: default
+    options: [default, '1.21', '1.17', '1.11', '1.10', '1.9', '1.8', '1.7', '1.6']
+  - name: jdkDirectory
+    aliases: [jdkUserInputPath]
+    type: string
+    requiredWhen: javaHomeOption = Path
+  - name: jdkArchitectureOption
+    aliases: [jdkArchitecture]
+    type: pickList
+    default: x64
+    options: [x86, x64, arm64]
+  - name: mavenVersionOption
+    aliases: [mavenVersionSelection]
+    type: pickList
+    default: Default
+    options: [Default, Path]
+    required: true
+  - name: mavenDirectory
+    aliases: [mavenPath]
+    type: string
+    requiredWhen: mavenVersionOption = Path
+  - name: mavenSetM2Home
+    type: boolean
+    default: 'false'
+  - name: mavenOptions
+    aliases: [mavenOpts]
+    type: string
+    default: -Xmx1024m
+  - name: mavenAuthenticateFeed
+    aliases: [mavenFeedAuthenticate]
+    type: boolean
+    default: 'false'
+    options: ['true', 'false']
+    unsupportedValues:
+      'true': the platform's package feeds are backlog; put the credentials in the Maven settings
+  - name: effectivePomSkip
+    aliases: [skipEffectivePom]
+    type: boolean
+    default: 'false'
+  - name: sonarQubeRunAnalysis
+    aliases: [sqAnalysisEnabled]
+    type: boolean
+    default: 'false'
+    options: ['true', 'false']
+    unsupportedValues:
+      'true': SonarQube analysis needs CodeQualityPrepare@1, which is not built yet
+  - name: isJacocoCoverageReportXML
+    type: boolean
+    default: 'false'
+    unsupported: SonarQube analysis needs CodeQualityPrepare@1, which is not built yet
+  - name: sqMavenPluginVersionChoice
+    type: pickList
+    default: latest
+    options: [latest, pom]
+    unsupported: SonarQube analysis needs CodeQualityPrepare@1, which is not built yet
+  - name: checkStyleRunAnalysis
+    aliases: [checkstyleAnalysisEnabled]
+    type: boolean
+    default: 'false'
+  - name: pmdRunAnalysis
+    aliases: [pmdAnalysisEnabled]
+    type: boolean
+    default: 'false'
+  - name: findBugsRunAnalysis
+    aliases: [findbugsAnalysisEnabled]
+    type: boolean
+    default: 'false'
+    options: ['true', 'false']
+    unsupportedValues:
+      'true': FindBugs does not run on current JDKs; use spotBugsRunAnalysis
+  - name: spotBugsRunAnalysis
+    aliases: [spotBugsAnalysisEnabled]
+    type: boolean
+    default: 'false'
+  - name: spotBugsVersion
+    aliases: [spotBugsMavenPluginVersion]
+    type: string
+    default: 4.5.3.0
+  - name: spotBugsGoal
+    type: pickList
+    default: spotbugs
+    options: [spotbugs, check]
+  - name: failWhenBugsFound
+    aliases: [spotBugsFailWhenBugsFound, sbFailWhenBugsFound]
+    type: boolean
+    default: 'true'

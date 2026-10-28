@@ -1,0 +1,157 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/TestPlatformRun.md. Keep the two in step.
+name: TestPlatformRun
+version: 1.0.0
+friendlyName: Run tests with the test platform
+description: Runs test assemblies with the .NET test platform console runner, reruns failed tests when asked, and publishes the results to the run's Tests tab.
+category: Test
+pools: [agent]
+# Not the testplatform capability: InstallTestPlatform@1 installs the runner inside the job, after
+# the agent was picked, so the runner fails with a clear message when it finds none.
+demands: [Agent.OS -equals Windows]
+inputs:
+  - name: cloudConnection
+    aliases: [ConnectedServiceName]
+    type: connection:cloud
+    unsupported: handing a cloud identity to the tests needs a provider adapter for cloud connections, which is backlog
+  - name: testSelector
+    type: pickList
+    default: testAssemblies
+    options: [testAssemblies, testPlan, testRun]
+    unsupportedValues:
+      testPlan: test plans need the test-plan store, which is backlog
+      testRun: test plans need the test-plan store, which is backlog
+    required: true
+  - name: testAssemblyVer2
+    type: multiLine
+    default: |-
+      **\bin\**\*test.dll
+      **\bin\**\*tests.dll
+    requiredWhen: testSelector = testAssemblies
+  - name: testPlan
+    type: string
+    unsupported: test plans need the test-plan store, which is backlog
+    requiredWhen: testSelector = testPlan
+  - name: testSuite
+    type: string
+    unsupported: test plans need the test-plan store, which is backlog
+    requiredWhen: testSelector = testPlan
+  - name: testConfiguration
+    type: string
+    unsupported: test plans need the test-plan store, which is backlog
+    requiredWhen: testSelector = testPlan
+  - name: tcmTestRun
+    type: string
+    default: $(test.RunId)
+    unsupported: test plans need the test-plan store, which is backlog
+  - name: searchFolder
+    type: filePath
+    default: $(System.DefaultWorkingDirectory)
+    required: true
+  - name: resultsFolder
+    type: filePath
+    default: $(Agent.TempDirectory)\TestResults
+  - name: testFiltercriteria
+    type: string
+  - name: runOnlyImpactedTests
+    type: boolean
+    default: 'false'
+  - name: runAllTestsAfterXBuilds
+    type: string
+    default: '50'
+  - name: uiTests
+    type: boolean
+    default: 'false'
+  - name: testPlatformLocationMethod
+    type: pickList
+    default: version
+    options: [version, location]
+  - name: testPlatformVersion
+    type: pickList
+    default: latest
+    options: [latest, '18.0', '17.0', '16.0', '15.0', '14.0', toolsInstaller]
+  - name: testPlatformLocation
+    type: filePath
+    requiredWhen: testPlatformLocationMethod = location
+  - name: runSettingsFile
+    type: filePath
+  - name: overrideTestrunParameters
+    type: string
+  - name: pathtoCustomTestAdapters
+    type: filePath
+  - name: runInParallel
+    type: boolean
+    default: 'false'
+  - name: runTestsInIsolation
+    type: boolean
+    default: 'false'
+  - name: codeCoverageEnabled
+    type: boolean
+    default: 'false'
+  - name: otherConsoleOptions
+    type: string
+  - name: diagnosticsEnabled
+    type: boolean
+    default: 'false'
+  - name: collectDumpOn
+    type: pickList
+    default: onAbortOnly
+    options: [onAbortOnly, always, never]
+  - name: rerunFailedTests
+    type: boolean
+    default: 'false'
+  - name: rerunType
+    type: pickList
+    default: basedOnTestFailurePercentage
+    options: [basedOnTestFailurePercentage, basedOnTestFailureCount]
+  - name: rerunFailedThreshold
+    type: string
+    default: '30'
+  - name: rerunFailedTestCasesMaxLimit
+    type: string
+    default: '5'
+  - name: rerunMaxAttempts
+    type: string
+    default: '3'
+  - name: distributionBatchType
+    type: pickList
+    default: basedOnTestCases
+    options: [basedOnTestCases, basedOnExecutionTime, basedOnAssembly]
+  - name: batchingBasedOnAgentsOption
+    type: pickList
+    default: autoBatchSize
+    options: [autoBatchSize, customBatchSize]
+  - name: customBatchSizeValue
+    type: string
+    default: '10'
+    requiredWhen: distributionBatchType = basedOnTestCases and batchingBasedOnAgentsOption = customBatchSize
+  - name: batchingBasedOnExecutionTimeOption
+    type: pickList
+    default: autoBatchSize
+    options: [autoBatchSize, customTimeBatchSize]
+  - name: customRunTimePerBatchValue
+    type: string
+    default: '60'
+    requiredWhen: distributionBatchType = basedOnExecutionTime and batchingBasedOnExecutionTimeOption = customTimeBatchSize
+  - name: dontDistribute
+    type: boolean
+    default: 'false'
+  - name: testRunTitle
+    type: string
+  - name: platform
+    type: string
+  - name: configuration
+    type: string
+  - name: publishRunAttachments
+    type: boolean
+    default: 'true'
+  - name: donotPublishTestResults
+    type: boolean
+    default: 'false'
+  - name: failOnMinTestsNotRun
+    type: boolean
+    default: 'false'
+  - name: minimumExpectedTests
+    type: string
+    default: '1'

@@ -96,7 +96,24 @@ Every task below has a full reference page now. The tier decides when it is impl
 | Gated | logs in to remote machines; post-v1, and once it ships rejected unless an admin enables `allowRemoteLoginTasks` | 6 |
 | Dep | deprecated at the source; spec only, not planned | 26 |
 
-Until a task's tier ships, using it is a compile error: "task not implemented yet".
+A task ships once it is built, whatever its tier: it then has a manifest and the agent or the
+server runs it ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)). Using a task that has
+not shipped is a compile error: "task not implemented yet". Every T2 task is built, in six
+batches:
+
+- T2-1: `BuildArtifactPublish@1`, `BuildArtifactDownload@1`, `FileDecrypt@1`.
+- T2-2: the installers `InstallGo@1`, `InstallNode@1`, `InstallPython@1`, `InstallJava@1`,
+  `InstallDotNet@1`, `InstallNuGet@1` and `InstallTestPlatform@1`, which share the agent's tool
+  cache ([agents.md](../agents.md#tool-cache)).
+- T2-3: `GoCli@1`, `MavenBuild@1`, `GradleBuild@1`, `MsBuildRun@1`, `SolutionBuild@1`, with the
+  `maven`, `msbuild`, `visualstudio` and `sqlpackage` capabilities.
+- T2-4: `NpmCli@1`, `NpmFeedAuth@1`, `NuGetCli@1`, `NuGetFeedAuth@1`, `DotNetCli@1`, over the
+  `package-feed` connection kind.
+- T2-5: `TestResultsPublish@1`, `CoveragePublish@1`, `TestPlatformRun@1`, over the test-results
+  store and the run page's **Tests** tab.
+- T2-6: `SqlDacpacDeploy@1`.
+
+Some inputs of these tasks are still compile errors; each page says which and why.
 
 ## Catalogue
 

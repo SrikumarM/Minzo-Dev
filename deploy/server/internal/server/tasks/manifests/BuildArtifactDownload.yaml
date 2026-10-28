@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/BuildArtifactDownload.md. Keep the two in step.
+name: BuildArtifactDownload
+version: 1.0.0
+friendlyName: Download build artifacts
+description: Downloads artifacts of this run or of another pipeline's run, with the older input set and folder layout that some pipelines expect.
+category: Utility
+pools: [agent]
+inputs:
+  - name: buildType
+    type: pickList
+    default: current
+    options: [current, specific]
+    required: true
+  - name: project
+    type: string
+    requiredWhen: buildType = specific
+  - name: pipeline
+    aliases: [definition]
+    type: string
+    requiredWhen: buildType = specific
+  - name: specificBuildWithTriggering
+    type: boolean
+    default: 'false'
+  - name: buildVersionToDownload
+    type: pickList
+    default: latest
+    options: [latest, latestFromBranch, specific]
+    requiredWhen: buildType = specific
+  - name: allowPartiallySucceededBuilds
+    type: boolean
+    default: 'false'
+  - name: branchName
+    type: string
+    default: refs/heads/master
+    requiredWhen: buildType = specific and buildVersionToDownload = latestFromBranch
+  - name: buildId
+    type: string
+    requiredWhen: buildType = specific and buildVersionToDownload = specific
+  - name: tags
+    type: string
+  - name: downloadType
+    type: pickList
+    default: single
+    options: [single, specific]
+    required: true
+  - name: artifactName
+    type: string
+    requiredWhen: downloadType = single
+  - name: itemPattern
+    type: multiLine
+    default: '**'
+  - name: downloadPath
+    type: filePath
+    default: $(System.ArtifactsDirectory)
+    required: true
+  - name: cleanDestinationFolder
+    type: boolean
+    default: 'false'
+  - name: parallelizationLimit
+    type: string
+    default: '8'
+  - name: checkDownloadedFiles
+    type: boolean
+    default: 'false'
+  - name: retryDownloadCount
+    type: string
+    default: '4'
+  - name: extractTars
+    type: boolean
+outputs:
+  - name: BuildNumber

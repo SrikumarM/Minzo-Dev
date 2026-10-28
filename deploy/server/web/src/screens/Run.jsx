@@ -4,7 +4,8 @@
 // (status, "#number - commit message", the pipeline, Run new and an overflow menu with Cancel,
 // Redeploy, Copy link and Retain), the retention banner, then two tabs. Summary holds the summary
 // card, the errors, the Stages and Jobs sub-tabs (stage cards with rerun, or the jobs and their
-// log), the Repositories table and the git status; Environments lists the run's deployment jobs.
+// log), the Repositories table and the git status; Tests shows the published test runs and coverage
+// (run/Tests.jsx); Environments lists the run's deployment jobs.
 // The run, its timeline (every attempt once the run was rerun), its approvals and its leases poll
 // together every 3 s until the run is final (KTD6, R74), then every 30 s while the tab is visible. Props: see the route table in app.jsx.
 import { useRef, useState } from 'react';
@@ -17,6 +18,7 @@ import { autoPick, banner, canRedeploy, currentStages, finalFresh, myPin } from 
 import { statusOf } from '../lib/status.js';
 import { navigate, useAction, usePoll } from '../hooks.js';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
+import { Glyph } from '../ui/Glyph.jsx';
 import { Icon } from '../ui/Icon.jsx';
 import { OverflowMenu } from '../ui/OverflowMenu.jsx';
 import { H1, ProjectLink } from '../ui/PageHeader.jsx';
@@ -32,10 +34,12 @@ import { Repositories } from './run/Repositories.jsx';
 import { LeasesDialog, RetentionBanner } from './run/Retention.jsx';
 import { Review } from './run/Review.jsx';
 import { StageGraph } from './run/StageGraph.jsx';
+import { Tests } from './run/Tests.jsx';
 import { Errors, GitStatus, SummaryCard } from './run/Summary.jsx';
 
 const TABS = [
   { id: 'summary', label: 'Summary' },
+  { id: 'tests', label: 'Tests' },
   { id: 'environments', label: 'Environments' },
 ];
 const VIEWS = [
@@ -153,6 +157,13 @@ function RunPage({ id, session }) {
         <ProjectLink project={run.project} />
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
           <div className="flex min-w-0 flex-[1_1_420px] items-start gap-3">
+            <a
+              className="grid size-[38px] shrink-0 place-items-center rounded-full text-ink no-underline hover:bg-tint"
+              href={projectPath(run.project, `/pipelines/${run.pipelineId}`)}
+              aria-label={`Back to ${pipeline?.name ?? 'the pipeline'}`}
+            >
+              <Glyph name="back" size={20} />
+            </a>
             <span className="mt-1 max-sm:mt-0.5">
               <Icon name={lamp} size={30} />
             </span>
@@ -228,6 +239,8 @@ function RunPage({ id, session }) {
           <Repositories run={run} />
           <GitStatus run={run} />
         </>
+      ) : tab === 'tests' ? (
+        <Tests run={run} />
       ) : (
         <Environments run={run} timeline={timeline} />
       )}

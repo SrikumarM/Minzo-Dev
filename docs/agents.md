@@ -47,6 +47,10 @@ System capabilities, detected each time the agent starts:
 | `Agent.ComputerName` | The host name |
 | `git`, `sh`, `pwsh`, `powershell`, `python3`, `python`, `docker`, `node`, `npm`, `java`, `dotnet`, `go`, `make`, `curl`, `tar`, `zip`, `unzip`, `psql` | The tool's path, for each one found on `PATH`. No version is detected |
 | `bash` | The bash the script tasks run. On Linux, `bash` on `PATH`. On Windows, the `bash.exe` of Git for Windows (its `InstallPath` in `HKLM\SOFTWARE\GitForWindows`, then `%ProgramFiles%\Git\bin`), else the first `bash.exe` on `PATH` outside `System32` and `WindowsApps`, which start WSL. WSL bash is not detected |
+| `maven` | The path of `mvn` on `PATH`, for `MavenBuild@1` |
+| `msbuild` | The MSBuild that `MsBuildRun@1` picks for `latest` and `x86`. On Windows, from the newest Visual Studio or Build Tools install that `vswhere.exe` reports, else `%ProgramFiles(x86)%\MSBuild\14.0` or `12.0`, else the .NET Framework 4.0 folder. On Linux, `msbuild` on `PATH` |
+| `visualstudio` | Windows only: the folder of the newest Visual Studio or Build Tools install with MSBuild, from `vswhere.exe` under `%ProgramFiles(x86)%\Microsoft Visual Studio\Installer`, for `SolutionBuild@1` |
+| `sqlpackage` | `sqlpackage` on `PATH`, else the `SqlPackage.exe` of the newest `%ProgramFiles%\Microsoft SQL Server\<nnn>\DAC\bin` folder, for `SqlDacpacDeploy@1` |
 
 Precedence: a `--capability` value replaces a detected capability with the same name, ignoring case. A user capability set by an admin replaces a reported one with the same name, also ignoring case.
 
@@ -505,6 +509,40 @@ A network partition that cuts every agent off from every replica still marks the
 - At start, `ci-agent run` empties `_temp` and `_spool`, which a job running when the agent last stopped may have left.
 - Secure files from `SecureFileDownload@1` go to the agent temp folder and are deleted at job end.
 - Variables for these paths: [variables.md](variables.md).
+
+### Tool cache
+
+The installer tasks, such as `InstallGo@1` and `InstallNode@1`, keep each tool in
+`_tool/<tool>/<version>/<arch>/`, with `<arch>` one of `x64`, `x86` or `arm64`. They write the
+empty file `_tool/<tool>/<version>/<arch>.complete` last. A folder without that marker is a
+download that did not finish: the next install removes it and fetches the tool again. A
+complete copy is reused by every later job on the agent, so a cached version costs no download.
+The .NET installer keeps its versions side by side in `_tool/dotnet/`, with one
+`<packageType>-<version>.complete` marker per install. To free space, stop the agent and delete
+folders from `_tool`; a later job downloads what it needs again. The installers download from
+the upstream sites named on each task page until the server's externals mirror exists
+([TD-101](tech-debt.md#register)), so the agent needs outbound HTTPS to them.
+
+Every installer download follows the same rules:
+
+- Proxy: the agent honours `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` from the service's
+  environment. Set them for the service, not in a pipeline.
+- Certificates: the agent trusts the operating system's store: the Windows certificate store,
+  or on Linux the system bundle, or `SSL_CERT_FILE` and `SSL_CERT_DIR` when set. Add an
+  inspecting proxy's root certificate there.
+- Retries: a network error, a 5xx answer, a 408 or a 429 is tried again, 3 attempts in all,
+  waiting 1 s and then 2 s. Another 4xx answer, such as a 404 for a release that does not
+  exist, fails at once. `InstallNode@1` takes its own retry count and delay.
+- Completeness: a body shorter or longer than its `Content-Length` fails the attempt.
+- Checksums: Go and Node.js downloads are checked against the sha256 their sites publish
+  (`<archive>.sha256`, `SHASUMS256.txt`), and .NET downloads against the sha512 in the release
+  index. A mirror that does not publish the checksum file gives a warning, not a failure. A
+  checksum that does not match fails the install.
+- Logs: a download URL is logged without its query string and user information, which may
+  hold a signature or token.
+- Requests carry the `User-Agent` `ci-agent/<version>`.
+- Archives are extracted by the agent itself, entry by entry, with the same path and size
+  checks as `FileExtract@1`: no `tar`, `unzip` or 7-Zip is needed on the agent.
 
 ## Running jobs
 

@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Template library helpers (docs/templates.md): the pending changes of a working copy, the path
+// rule the server applies, and a line diff for the history view. Pure: node --test loads it.
+
+// PATH is the server's rule for a library file (internal/server/api/templates.go).
+const PATH = /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*\.(yml|yaml)$/;
+
+// pathProblem says why p cannot name a library file, or returns '' when it can.
+export function pathProblem(p, files = {}) {
+  if (!PATH.test(p) || p.split('/').some((s) => s === '.' || s === '..') || p.length > 256) {
+    return 'Use folders and a name of letters, digits, ".", "_" and "-", ending in .yml or .yaml, such as steps/build.yml.';
+  }
+  return p in files ? `${p} exists.` : '';
+}
+
+// changes returns the body of a save: {path: text} for each new or changed file of work and
+// {path: null} for each file of head that work no longer has.
+export function changes(head, work) {
+  const out = {};
+  for (const [p, text] of Object.entries(work)) if (head[p] !== text) out[p] = text;
+  for (const p of Object.keys(head)) if (!(p in work)) out[p] = null;
+  return out;
+}
+
+// lineDiff returns the lines of a and b as [{op, text}], op ' ' for a kept line, '-' for a line of
+// a only and '+' for a line of b only, by longest common subsequence. Past MAX cells the whole of a
+// is removed and the whole of b added, which is still a correct diff.
+const MAX = 4_000_000;
+export function lineDiff(a, b) {
+  const x = a === '' ? [] : a.replace(/\n$/, '').split('\n');
+  const y = b === '' ? [] : b.replace(/\n$/, '').split('\n');
+  if (x.length * y.length > MAX) return [...x.map((t) => ({ op: '-', text: t })), ...y.map((t) => ({ op: '+', text: t }))];
+  const n = x.length;
+  const m = y.length;
+  const lcs = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) lcs[i][j] = x[i] === y[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+  const out = [];
+  let i = 0;
+  let j = 0;
+  while (i < n || j < m) {
+    if (i < n && j < m && x[i] === y[j]) {
+      out.push({ op: ' ', text: x[i] });
+      i++;
+      j++;
+    } else if (i < n && (j === m || lcs[i + 1][j] >= lcs[i][j + 1])) {
+      out.push({ op: '-', text: x[i++] });
+    } else {
+      out.push({ op: '+', text: y[j++] });
+    }
+  }
+  return out;
+}
+
+// fileDiffs compares two versions' files: [{path, status, lines}] by path, status added, deleted
+// or changed; unchanged files are left out.
+export function fileDiffs(before, after) {
+  const paths = [...new Set([...Object.keys(before), ...Object.keys(after)])].sort();
+  const out = [];
+  for (const p of paths) {
+    if (before[p] === after[p]) continue;
+    const status = !(p in before) ? 'added' : !(p in after) ? 'deleted' : 'changed';
+    out.push({ path: p, status, lines: lineDiff(before[p] ?? '', after[p] ?? '') });
+  }
+  return out;
+}

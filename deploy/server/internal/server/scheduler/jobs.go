@@ -15,6 +15,7 @@ import (
 	"github.com/batikair/pipelines/internal/pipeline/schema"
 	"github.com/batikair/pipelines/internal/server/gitprovider"
 	"github.com/batikair/pipelines/internal/server/store"
+	"github.com/batikair/pipelines/internal/server/tasks"
 )
 
 // forkAgent fails a fork run's job whose pool has no agent the claim's fork rule allows (R36).
@@ -121,7 +122,7 @@ func (rc *runCtx) forkEnvironments(ctx context.Context, in *instance) ([]int64, 
 }
 
 // checkConnections re-checks the connections that the inputs of the enabled task steps of steps
-// name, $(macros) expanded with vars (R28): a connection that is missing, a git connection that
+// name, one or a comma-separated list each, $(macros) expanded with vars (R28): a connection that is missing, a git connection that
 // now polls or reports status, or one of another kind fails in with the rule text of run
 // creation; ok is false then. Without a task catalogue there is nothing to check against.
 func (rc *runCtx) checkConnections(ctx context.Context, in *instance, steps []*plan.Step, vars map[string]string) (ok bool, err error) {
@@ -138,34 +139,36 @@ func (rc *runCtx) checkConnections(ctx context.Context, in *instance, steps []*p
 		}
 		for _, def := range t.Inputs {
 			kind, isConn := strings.CutPrefix(def.Type, "connection:")
-			name := expr.ExpandMacros(s.Inputs[def.Name], lookup(vars))
-			if !isConn || name == "" {
+			if !isConn {
 				continue
 			}
-			c, err := store.ConnectionByName(ctx, rc.tx, rc.run.Project, name)
-			var msg string
-			switch {
-			case errors.Is(err, store.ErrNotFound):
-				msg = fmt.Sprintf("connection '%s' does not exist in project '%s'", name, rc.run.Project)
-			case err != nil:
-				return false, err
-			// The git rule first: such a connection's token must never reach a step, whatever the
-			// input asks for.
-			case gitprovider.IsGit(c.Kind) && (c.ReportStatus || c.TriggerMode == "poll" || c.TriggerMode == "both"):
-				msg = fmt.Sprintf("connection '%s' polls its host or reports status, so a step cannot use it", name)
-			case c.Kind != kind:
-				msg = fmt.Sprintf("connection '%s' is a %s connection, not %s", name, c.Kind, kind)
-			default:
-				continue
+			for _, name := range tasks.ConnectionNames(expr.ExpandMacros(s.Inputs[def.Name], lookup(vars))) {
+				c, err := store.ConnectionByName(ctx, rc.tx, rc.run.Project, name)
+				var msg string
+				switch {
+				case errors.Is(err, store.ErrNotFound):
+					msg = fmt.Sprintf("connection '%s' does not exist in project '%s'", name, rc.run.Project)
+				case err != nil:
+					return false, err
+				// The git rule first: such a connection's token must never reach a step, whatever the
+				// input asks for.
+				case gitprovider.IsGit(c.Kind) && (c.ReportStatus || c.TriggerMode == "poll" || c.TriggerMode == "both"):
+					msg = fmt.Sprintf("connection '%s' polls its host or reports status, so a step cannot use it", name)
+				case c.Kind != kind:
+					msg = fmt.Sprintf("connection '%s' is a %s connection, not %s", name, c.Kind, kind)
+				default:
+					continue
+				}
+				return false, rc.fail(ctx, in, fmt.Sprintf("step '%s', input '%s': %s", s.DisplayName, def.Name, msg))
 			}
-			return false, rc.fail(ctx, in, fmt.Sprintf("step '%s', input '%s': %s", s.DisplayName, def.Name, msg))
 		}
 	}
 	return true, nil
 }
 
-// connectionRefs returns the registry and generic connections that the inputs of the enabled task
-// steps of steps name, $(macros) expanded with vars, as kind by name; nil for none (R25, KTD5). The
+// connectionRefs returns the registry, package-feed and generic connections that the inputs of the
+// enabled task steps of steps name, one or a comma-separated list each, $(macros) expanded with
+// vars, as kind by name; nil for none (R25, KTD5). The
 // claim delivers them. A git connection is checkout's business and never joins them. Without a
 // task catalogue there is nothing to read the input types from.
 func (rc *runCtx) connectionRefs(steps []*plan.Step, vars map[string]string) map[string]string {
@@ -184,18 +187,19 @@ func (rc *runCtx) connectionRefs(steps []*plan.Step, vars map[string]string) map
 		}
 		for _, def := range t.Inputs {
 			kind, isConn := strings.CutPrefix(def.Type, "connection:")
-			if !isConn || kind != "registry" && kind != "generic" {
+			if !isConn || kind != "registry" && kind != "package-feed" && kind != "generic" {
 				continue
 			}
-			name := expr.ExpandMacros(s.Inputs[def.Name], look)
-			// shortcut: a name that only a variable set while the job runs completes is never delivered (checkConnections fails the job naming the step's input first), resolve such names at the step when users need them (TD-75)
-			if name == "" || strings.Contains(name, "$(") || strings.Contains(name, "\x00") {
-				continue
+			for _, name := range tasks.ConnectionNames(expr.ExpandMacros(s.Inputs[def.Name], look)) {
+				// shortcut: a name that only a variable set while the job runs completes is never delivered (checkConnections fails the job naming the step's input first), resolve such names at the step when users need them (TD-75)
+				if strings.Contains(name, "$(") || strings.Contains(name, "\x00") {
+					continue
+				}
+				if refs == nil {
+					refs = map[string]string{}
+				}
+				refs[name] = kind
 			}
-			if refs == nil {
-				refs = map[string]string{}
-			}
-			refs[name] = kind
 		}
 	}
 	return refs

@@ -1,13 +1,14 @@
 # CoveragePublish@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented after v1, in the fifth Tier 2 batch ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
 
 > Tier: T2. Implemented after the v1 core.
 
 ## Purpose
 
-Collects code coverage reports from the test steps of a job, merges them, and publishes the
-result to the run. The run then shows a coverage summary and an HTML report.
+Collects code coverage reports from the test steps of a job, sums them, and publishes the
+result to the run. The run's **Tests** tab then shows the line and branch coverage, and the
+reports are kept as an artifact of the run.
 
 ## Platforms & demands
 
@@ -37,13 +38,23 @@ None.
 1. Match `summaryFileLocation`. No match:
    - `failIfCoverageEmpty: true`: the task fails.
    - Otherwise, the task logs a warning and succeeds.
-2. Read each report. Supported formats: Cobertura and JaCoCo XML. More formats, such as LCOV:
-   TBD.
-3. Resolve source paths against `pathToSources` when the reports hold relative paths.
-4. Merge all reports into one summary and one HTML report.
-5. Publish the summary to the run, and the HTML report as a file of the run. Where the run
-   stores them and how the UI shows them: TBD.
-6. Running the task more than once in a run: TBD (merge or replace).
+   `summaryFileLocation` is matched under `$(System.DefaultWorkingDirectory)` when it is
+   relative.
+2. Read each report. Supported formats: Cobertura XML (the `lines-covered`, `lines-valid`,
+   `branches-covered` and `branches-valid` counts of its root) and JaCoCo XML (the report-level
+   `LINE` and `BRANCH` counters). Other formats, such as LCOV, are not read: a report that is
+   not Cobertura or JaCoCo is left out with a warning.
+3. `pathToSources` is accepted and not read: the summary needs no source files, and no HTML
+   report is built.
+4. Sum the counts of all reports into one summary. Reports are summed, not merged by source
+   file, so a file that two reports cover counts twice, and no HTML report is built
+   ([TD-159](../tech-debt.md#register)). No lines and no branches counted is "no coverage data".
+5. Publish the matched reports as an artifact of the run named
+   `Coverage_<dispatch>_<step>_<random>`, then send the summary to the server's test-results
+   store. The run page's **Tests** tab shows it per job, with the artifact's name
+   ([web-ui.md](../web-ui.md#tests)). A failed upload or send fails the task.
+6. Running the task more than once in a run: each step's summary is kept and listed on its
+   own; nothing is merged or replaced.
 
 ## Examples
 

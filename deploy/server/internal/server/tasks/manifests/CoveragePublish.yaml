@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/CoveragePublish.md. Keep the two in step.
+name: CoveragePublish
+version: 1.0.0
+friendlyName: Publish code coverage
+description: Sums the line and branch counts of Cobertura and JaCoCo coverage reports, shows them in the run's Tests tab, and publishes the reports as an artifact of the run.
+category: Test
+pools: [agent]
+inputs:
+  - name: summaryFileLocation
+    type: string
+    required: true
+  - name: pathToSources
+    type: filePath
+  - name: failIfCoverageEmpty
+    type: boolean
+    default: 'false'

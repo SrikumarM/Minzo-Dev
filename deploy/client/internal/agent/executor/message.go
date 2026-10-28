@@ -38,7 +38,7 @@ type jobMessage struct {
 	ReadOnly     []string          `json:"readOnlyVariables"`
 	Secrets      map[string]string `json:"secrets"`
 	Repositories []repository      `json:"repositories"`
-	// Connections are the registry and generic connections the steps name, by name; none for a
+	// Connections are the registry, package-feed and generic connections the steps name, by name; none for a
 	// fork run's job (R25, R27).
 	Connections map[string]protocol.Connection `json:"connections"`
 	// PipelineResources are the aliases of the run's pipeline resources, whose folders a

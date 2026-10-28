@@ -11,5 +11,5 @@ import "embed"
 
 // FS holds the Guide pages, at their paths under docs/.
 //
-//go:embed tasks/*.md yaml-reference.md expressions.md variables.md logging-commands.md
+//go:embed tasks/*.md yaml-reference.md templates.md expressions.md variables.md logging-commands.md
 var FS embed.FS

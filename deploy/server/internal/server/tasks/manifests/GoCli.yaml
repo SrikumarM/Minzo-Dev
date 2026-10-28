@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/GoCli.md. Keep the two in step.
+name: GoCli
+version: 1.0.0
+friendlyName: Go
+description: Runs a go command, such as get, build, test or any other subcommand, with your own arguments.
+category: Build
+pools: [agent]
+inputs:
+  - name: command
+    type: pickList
+    default: get
+    options: [get, build, test, custom]
+    required: true
+  - name: customCommand
+    type: string
+    requiredWhen: command = custom
+  - name: arguments
+    type: string
+  - name: workingDirectory
+    type: filePath

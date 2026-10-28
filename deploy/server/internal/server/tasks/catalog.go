@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package tasks holds the task catalogue: every task a step can name, its tier, and for the
-// tasks that ship now (tier T1) the manifest that says where it runs and which inputs it takes.
+// tasks that ship (every T1 task, and each later-tier task once it is built) the manifest that
+// says where it runs and which inputs it takes.
 package tasks
 
 import (
@@ -30,7 +31,7 @@ type Task struct {
 	Major    int
 	Tier     string // T1, T2, T3, Cloud, Svc, Gated, Dep
 	Category string
-	// The rest is set for T1 tasks only, from the manifest.
+	// The rest is set for the tasks that ship only, from the manifest.
 	Version string
 	Pools   []string // "agent", "server"
 	Inputs  []Input  // manifest order
@@ -70,7 +71,8 @@ type manifest struct {
 }
 
 // Load parses the embedded catalogue and manifests and checks they agree: every T1 task has
-// exactly one manifest whose name and major match, and no other tier has one.
+// exactly one manifest whose name and major match, and a task of another tier has at most one,
+// once it ships.
 func Load() (*Catalog, error) {
 	var cat struct {
 		Tasks []*Task `yaml:"tasks"`
@@ -106,8 +108,6 @@ func Load() (*Catalog, error) {
 		switch {
 		case t == nil || t.Name != m.Name:
 			return nil, fmt.Errorf("%s: %s@%d is not in catalog.yaml", path, m.Name, major)
-		case t.Tier != "T1":
-			return nil, fmt.Errorf("%s: %s@%d is tier %s; only T1 tasks have a manifest", path, t.Name, major, t.Tier)
 		case t.Version != "":
 			return nil, fmt.Errorf("%s: %s@%d already has a manifest", path, t.Name, major)
 		}
@@ -186,17 +186,20 @@ func (c *Catalog) Resolve(ref string) (*Task, error) {
 	if t == nil {
 		return nil, fmt.Errorf("unknown task '%s'%s", ref, didYouMean(c.suggest(name)))
 	}
-	if t.Tier != "T1" {
+	if !t.Ships() {
 		return nil, fmt.Errorf("task '%s@%d' is tier %s: task not implemented yet", t.Name, t.Major, t.Tier)
 	}
 	return t, nil
 }
 
-// List returns the T1 tasks, the ones that ship, in catalogue order.
+// Ships reports whether the task is built: it has a manifest.
+func (t *Task) Ships() bool { return t.Version != "" }
+
+// List returns the tasks that ship, in catalogue order.
 func (c *Catalog) List() []*Task {
 	var out []*Task
 	for _, t := range c.tasks {
-		if t.Tier == "T1" {
+		if t.Ships() {
 			out = append(out, t)
 		}
 	}

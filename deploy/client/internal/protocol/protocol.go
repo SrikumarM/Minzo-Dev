@@ -135,7 +135,8 @@ type JobMessage struct {
 }
 
 // Connection is one entry of a job message's connections, keyed by the name the steps use: a
-// registry or generic connection's kind, URL and auth (R25). Only the claim's answer holds it.
+// registry, package-feed or generic connection's kind, URL and auth (R25). Only the claim's answer
+// holds it.
 type Connection struct {
 	Kind string         `json:"kind"`
 	URL  string         `json:"url"`
@@ -404,6 +405,68 @@ type CacheSaveRequest struct {
 // when the scope already holds key: the first save wins, so the agent uploads nothing.
 type CacheSaveResponse struct {
 	URL string `json:"url,omitempty"`
+}
+
+// Test result limits (ADR 0028, batch T2-5). The server refuses a report past a count and cuts a
+// text past its length; the agent cuts and drops first, so a report it sends fits.
+const (
+	MaxTestFailures     = 50      // failed cases one test run carries; later ones are only counted
+	MaxDispatchTestRuns = 200     // test runs and coverage summaries one dispatch stores
+	MaxTestName         = 512     // bytes of a test, class, title, format, platform or configuration name
+	MaxTestMessage      = 4 << 10 // bytes of a failure message
+	MaxTestStack        = 8 << 10 // bytes of a stack trace
+	MaxTestCount        = 1 << 30 // tests one count may hold
+	MaxTestKey          = 64      // bytes of a report key
+)
+
+// TestFormats are the result file formats a test run is read from.
+var TestFormats = []string{"JUnit", "NUnit", "TRX", "XUnit", "CTest"}
+
+// TestReport is the body of POST /dispatches/{id}/tests: one test run or one coverage summary a
+// task step of the job published. Key is the agent's own, unique per report: a report resent
+// with its key is stored once.
+type TestReport struct {
+	Key      string           `json:"key"`
+	StepSeq  int              `json:"stepSeq"`
+	Run      *TestRun         `json:"run,omitempty"`
+	Coverage *CoverageSummary `json:"coverage,omitempty"`
+}
+
+// TestRun is the totals of one test run and its first MaxTestFailures failed cases. Skipped
+// counts every test that neither passed nor failed. Artifact names the artifact of the run that
+// holds the result files, when the step attached them.
+type TestRun struct {
+	Title         string        `json:"title"`
+	Format        string        `json:"format"`
+	Platform      string        `json:"platform,omitempty"`
+	Configuration string        `json:"configuration,omitempty"`
+	Passed        int           `json:"passed"`
+	Failed        int           `json:"failed"`
+	Skipped       int           `json:"skipped"`
+	DurationMs    int64         `json:"durationMs"`
+	Artifact      string        `json:"artifact,omitempty"`
+	Failures      []TestFailure `json:"failures,omitempty"`
+}
+
+// TestFailure is one failed test case.
+type TestFailure struct {
+	Name       string `json:"name"`
+	Class      string `json:"class,omitempty"`
+	Message    string `json:"message,omitempty"`
+	Stack      string `json:"stack,omitempty"`
+	DurationMs int64  `json:"durationMs,omitempty"`
+}
+
+// CoverageSummary is the line and branch counts of the coverage reports one step read, summed,
+// and the artifact of the run that holds the reports.
+type CoverageSummary struct {
+	Format          string `json:"format"` // Cobertura, JaCoCo, or both joined with " + "
+	Files           int    `json:"files"`
+	LinesCovered    int64  `json:"linesCovered"`
+	LinesTotal      int64  `json:"linesTotal"`
+	BranchesCovered int64  `json:"branchesCovered"`
+	BranchesTotal   int64  `json:"branchesTotal"`
+	Artifact        string `json:"artifact,omitempty"`
 }
 
 // windowsDevices are names Windows reserves for devices, with or without an extension.

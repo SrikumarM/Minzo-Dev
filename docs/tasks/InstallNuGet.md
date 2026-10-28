@@ -1,6 +1,6 @@
 # InstallNuGet@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented after v1, in the second Tier 2 batch ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
 
 > Tier: T2. Implemented after the v1 core.
 
@@ -32,15 +32,16 @@ None.
 
 ## Behaviour
 
-1. Read the published list of client releases, from the server's externals mirror when it
-   holds a copy and from upstream when it does not. Pick the newest release that fits
-   `versionSpec`. Which version an empty `versionSpec` selects: TBD.
-2. Without `checkLatest`, a cached version that fits is used before any lookup.
-3. Reuse a complete copy from the tool cache under `$(Agent.ToolsDirectory)` when there is
-   one. Otherwise download the client: from the externals mirror when it holds the file, from
-   the upstream distribution site when it does not.
-4. Store the client in the tool cache, mark the folder complete, and prepend it to `PATH` for
-   the later steps of the job.
+1. Without `checkLatest`, the newest cached version under `$(Agent.ToolsDirectory)/NuGet` that
+   fits `versionSpec` is used before any lookup.
+2. Otherwise read the published list of client releases from the upstream distribution site
+   and pick the newest release that fits `versionSpec`. An empty `versionSpec` selects the
+   newest release that is not a preview. The server's externals mirror is not used yet
+   ([TD-101](../tech-debt.md#register)).
+3. Download `nuget.exe` from the upstream distribution site into the tool cache and mark the
+   folder complete. On Linux the task also writes a `nuget` script there that runs
+   `mono nuget.exe`.
+4. Prepend the folder to `PATH` for the later steps of the job.
 5. The task fails when no release fits `versionSpec`, or when the download fails.
 
 ## Examples

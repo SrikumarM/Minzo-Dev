@@ -1,0 +1,112 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/GradleBuild.md. Keep the two in step.
+name: GradleBuild
+version: 1.0.0
+friendlyName: Gradle
+description: Runs Gradle tasks through the project's Gradle wrapper and publishes the JUnit results.
+category: Build
+pools: [agent]
+inputs:
+  - name: gradleWrapperFile
+    aliases: [wrapperScript]
+    type: filePath
+    default: gradlew
+    required: true
+  - name: workingDirectory
+    aliases: [cwd]
+    type: filePath
+  - name: options
+    type: string
+  - name: tasks
+    type: string
+    default: build
+    required: true
+  - name: publishJUnitResults
+    type: boolean
+    default: 'true'
+  - name: testResultsFiles
+    type: filePath
+    default: '**/TEST-*.xml'
+    requiredWhen: publishJUnitResults = true
+  - name: testRunTitle
+    type: string
+  - name: javaHomeOption
+    aliases: [javaHomeSelection]
+    type: pickList
+    default: JDKVersion
+    options: [JDKVersion, Path]
+    required: true
+  - name: jdkVersionOption
+    aliases: [jdkVersion]
+    type: pickList
+    default: default
+    options: [default, '1.17', '1.11', '1.10', '1.9', '1.8', '1.7', '1.6']
+  - name: jdkDirectory
+    aliases: [jdkUserInputPath]
+    type: string
+    requiredWhen: javaHomeOption = Path
+  - name: jdkArchitectureOption
+    aliases: [jdkArchitecture]
+    type: pickList
+    default: x64
+    options: [x86, x64, arm64]
+  - name: gradleOptions
+    aliases: [gradleOpts]
+    type: string
+    default: -Xmx1024m
+  # shortcut: no analysis plugin is applied to a Gradle build, add the init script with default rule sets when a pipeline needs one (TD-152)
+  - name: sonarQubeRunAnalysis
+    aliases: [sqAnalysisEnabled]
+    type: boolean
+    default: 'false'
+    options: ['true', 'false']
+    unsupportedValues:
+      'true': SonarQube analysis needs CodeQualityPrepare@1, which is not built yet
+  - name: sqGradlePluginVersionChoice
+    type: pickList
+    default: specify
+    options: [specify, build]
+    unsupported: SonarQube analysis needs CodeQualityPrepare@1, which is not built yet
+  - name: sonarQubeGradlePluginVersion
+    aliases: [sqGradlePluginVersion]
+    type: string
+    default: 2.6.1
+    unsupported: SonarQube analysis needs CodeQualityPrepare@1, which is not built yet
+  - name: checkStyleRunAnalysis
+    aliases: [checkstyleAnalysisEnabled]
+    type: boolean
+    default: 'false'
+    options: ['true', 'false']
+    unsupportedValues:
+      'true': code analysis in GradleBuild@1 is not built yet; apply the plugin in the build script
+  - name: findBugsRunAnalysis
+    aliases: [findbugsAnalysisEnabled]
+    type: boolean
+    default: 'false'
+    options: ['true', 'false']
+    unsupportedValues:
+      'true': FindBugs does not run on current JDKs; use SpotBugs in the build script
+  - name: pmdRunAnalysis
+    aliases: [pmdAnalysisEnabled]
+    type: boolean
+    default: 'false'
+    options: ['true', 'false']
+    unsupportedValues:
+      'true': code analysis in GradleBuild@1 is not built yet; apply the plugin in the build script
+  - name: spotBugsAnalysis
+    aliases: [spotBugsAnalysisEnabled]
+    type: boolean
+    default: 'false'
+    options: ['true', 'false']
+    unsupportedValues:
+      'true': code analysis in GradleBuild@1 is not built yet; apply the plugin in the build script
+  - name: spotBugsGradlePluginVersionChoice
+    type: pickList
+    default: specify
+    options: [specify, build]
+    unsupported: code analysis in GradleBuild@1 is not built yet; apply the plugin in the build script
+  - name: spotbugsGradlePluginVersion
+    type: string
+    default: 4.7.0
+    unsupported: code analysis in GradleBuild@1 is not built yet; apply the plugin in the build script

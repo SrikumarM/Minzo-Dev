@@ -59,6 +59,17 @@ func Capabilities(name string, user map[string]string) map[string]string {
 	if p, err := executor.BashPath(); err == nil {
 		caps["bash"] = p
 	}
+	// The automatic demands of the build tasks: Maven's program is mvn, and on Windows MSBuild,
+	// Visual Studio and SqlPackage live in install folders rather than on PATH.
+	if p, err := exec.LookPath("mvn"); err == nil {
+		caps["maven"] = p
+	}
+	for name, p := range map[string]string{"msbuild": executor.MSBuildPath(), "visualstudio": executor.VisualStudioPath(),
+		"sqlpackage": executor.SqlPackagePath()} {
+		if p != "" {
+			caps[name] = p
+		}
+	}
 	for k, v := range user {
 		for d := range caps {
 			if strings.EqualFold(d, k) {

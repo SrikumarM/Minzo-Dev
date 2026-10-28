@@ -1,6 +1,6 @@
 # TestResultsPublish@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented after v1, in the fifth Tier 2 batch ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
 
 > Tier: T2. Implemented after the v1 core.
 
@@ -46,18 +46,33 @@ None.
 1. Match `testResultsFiles` under `searchFolder`. No match:
    - `failTaskOnMissingResultsFile: true`: the task fails.
    - Otherwise, the task logs a warning and succeeds.
-2. Parse each file with the `testResultsFormat` parser. A file that does not parse: TBD
-   (warning or failure).
+2. Parse each file with the `testResultsFormat` parser on the agent. A file that does not
+   parse, or whose root element is not the format's, is left out with a warning; the task goes
+   on with the other files.
 3. Group the results:
    - `mergeTestResults: true`, or more than 100 files: one test run.
    - Otherwise: one test run per file.
-4. Name each run `testRunTitle` when set. Tag it with `buildPlatform` and
-   `buildConfiguration`.
-5. Upload the runs to the server. With `publishRunAttachments: true`, attach the source
-   files. Where the server stores results and attachments: TBD.
-6. The task fails when:
-   - publishing fails and `failTaskOnFailureToPublishResults: true`;
+4. Name each run `testRunTitle` when set, with `_1`, `_2` and so on when there is more than one
+   run. Without a title, a run is named after its file, and a merged run "`<format>` test
+   results". Tag it with `buildPlatform` and `buildConfiguration`.
+5. With `publishRunAttachments: true`, publish the result files as an artifact of the run named
+   `TestResults_<dispatch>_<step>_<random>`. A failed upload is a warning and the runs are still
+   sent, without the artifact.
+6. Send each run to the server: its passed, failed and skipped counts (skipped counts every
+   test that neither passed nor failed), its duration, and its first 50 failed cases with name,
+   class, message (up to 4 KiB) and stack trace (up to 8 KiB), masked. The server keeps them per
+   job in its test-results store and shows them in the run page's **Tests** tab
+   ([web-ui.md](../web-ui.md#tests)). They are deleted with the job's logs by log retention
+   ([agent-protocol.md](../api/agent-protocol.md#post-dispatchesidtests)).
+7. The task fails when:
+   - publishing fails and `failTaskOnFailureToPublishResults: true` (otherwise a warning);
    - any test failed and `failTaskOnFailedTests: true`.
+
+Format notes: `NUnit` reads `<test-run>` (NUnit 3) and `<test-results>` (NUnit 2); `XUnit` reads
+`<assemblies>` and `<assembly>`; `TRX` takes each failed case's class from the file's test
+definitions; `CTest` reads the `Test.xml` that `ctest -T Test` writes, with the test's output as
+the stack. A file is read as UTF-8 whatever encoding it declares, so a UTF-16 file does not parse
+([TD-158](../tech-debt.md#register)).
 
 ## Examples
 

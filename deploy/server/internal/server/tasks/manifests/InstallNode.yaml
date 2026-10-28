@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/InstallNode.md. Keep the two in step.
+name: InstallNode
+version: 1.0.0
+friendlyName: Install Node.js
+description: Installs a Node.js version, chosen by a version range or read from a version file such as .nvmrc, and puts it on PATH for the rest of the job.
+category: Tool
+pools: [agent]
+inputs:
+  - name: versionSource
+    type: pickList
+    default: spec
+    options: [spec, fromFile]
+    required: true
+  - name: version
+    type: string
+    default: 10.x
+  - name: versionFilePath
+    type: string
+    requiredWhen: versionSource = fromFile
+  - name: checkLatest
+    type: boolean
+    default: 'false'
+  - name: force32bit
+    type: boolean
+    default: 'false'
+  - name: nodejsMirror
+    type: string
+    default: https://nodejs.org/dist
+  - name: retryCountOnDownloadFails
+    type: string
+    default: '5'
+  - name: delayBetweenRetries
+    type: string
+    default: '1000'

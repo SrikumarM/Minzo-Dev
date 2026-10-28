@@ -18,6 +18,7 @@ Related: [../agents.md](../agents.md), [rest.md](rest.md), [../artifacts-and-red
 - [POST /dispatches/{id}/logs](#post-dispatchesidlogs)
 - [POST /dispatches/{id}/variables](#post-dispatchesidvariables)
 - [POST /dispatches/{id}/secure-file](#post-dispatchesidsecure-file)
+- [POST /dispatches/{id}/tests](#post-dispatchesidtests)
 - [Job report answers](#job-report-answers)
 - [POST /dispatches/{id}/complete](#post-dispatchesidcomplete)
 - [Artifacts: presign and commit](#artifacts-presign-and-commit)
@@ -205,7 +206,7 @@ Rules:
 - **Wake-up.** A held poll keeps no database connection. A database trigger sends `NOTIFY ci_dispatch` with the pool id whenever a dispatch is queued. Each server replica listens on one connection and wakes every poll held on that pool, which then tries again. After that connection reconnects, the replica wakes every held poll.
 - **On claim** the server records `agent_id`, `claimed_at`, the job token hash and `timeout_at` (`now()` plus `timeoutInMinutes`).
 - **Secrets at claim.** The stored job message holds no secret. The dispatch keeps only the names of its secrets' sources (`secret_refs`): a variable of a variable group, or a secret output of a job of the same run. In the claim transaction the server opens them and sets `secrets` in the answer only. A source that is gone or does not open fails the dispatch with a `SecretMissing` issue that names it, and the poll goes on without a job. A run from a fork's dispatch gets `secrets: {}`.
-- **Connections at claim.** The dispatch keeps only the names and kinds of the registry and generic connections its steps name (`connection_refs`), after their inputs are expanded with the variables known at dispatch. In the claim transaction the server reads each by name, opens its auth and sets `connections` in the answer only ([Connections](#connections)). A connection that is gone, is now a git connection, or does not open fails the dispatch with a `ConnectionMissing` issue that names it, and the poll goes on without a job. A run from a fork's dispatch gets `connections: {}`.
+- **Connections at claim.** The dispatch keeps only the names and kinds of the registry, package-feed and generic connections its steps name (`connection_refs`; an input that lists names separated by commas adds each), after their inputs are expanded with the variables known at dispatch. In the claim transaction the server reads each by name, opens its auth and sets `connections` in the answer only ([Connections](#connections)). A connection that is gone, is now a git connection, or does not open fails the dispatch with a `ConnectionMissing` issue that names it, and the poll goes on without a job. A run from a fork's dispatch gets `connections: {}`.
 - **Client timeout.** Set the HTTP client timeout above `wait`. The agent uses `wait + 10 s`.
 
 The claim:
@@ -304,12 +305,12 @@ A lifecycle dispatch of a VM deployment target:
 | `pipelineResources` | string[] | The aliases of the run's pipeline resources, sorted. A download refuses an artifact whose folder would be one of them. The job message carries no artifact list: `POST /artifacts/resolve` names a step's artifacts when it runs |
 | `container` | object or null | Job container spec, for container jobs (post-v1). `null` |
 | `services` | map | Service containers by alias (post-v1). Empty |
-| `connections` | map | The registry and generic connections the job's steps name, by name, with their kind, URL and auth ([Connections](#connections)). Set at claim, in the answer only. Always empty for a run from a fork |
+| `connections` | map | The registry, package-feed and generic connections the job's steps name, by name, with their kind, URL and auth ([Connections](#connections)). Set at claim, in the answer only. Always empty for a run from a fork |
 | `steps[]` | array | Steps in order, see below |
 
 ### Connections
 
-`connections` maps each registry or generic connection name that a task input of the job names, as written after the `$(var)` macros known at dispatch are expanded, to its details:
+`connections` maps each registry, package-feed or generic connection name that a task input of the job names, as written after the `$(var)` macros known at dispatch are expanded, to its details:
 
 ```json
 "connections": {
@@ -322,7 +323,7 @@ A lifecycle dispatch of a VM deployment target:
 
 | Field | Meaning |
 |---|---|
-| `kind` | `registry` or `generic`. The claim delivers a connection only when its kind is the one the input expects; a git connection never reaches a job this way, only through checkout |
+| `kind` | `registry`, `package-feed` or `generic`. The claim delivers a connection only when its kind is the one the input expects; a git connection never reaches a job this way, only through checkout |
 | `url` | The connection's URL. A registry URL may omit the scheme |
 | `auth.token` | A token, when the connection has one. `HttpRequest@1` sends it as a Bearer token |
 | `auth.username`, `auth.password` | A user name and password, when the connection has them. `HttpRequest@1` sends them as Basic auth; the container tasks write them into the job's docker config |
@@ -438,7 +439,7 @@ A dispatch stores at most 1,000,000 lines, the two standard steps included. Only
 
 **Line rules on the agent.** A trailing `\r` is removed. A line longer than 32 KiB is cut, with room for a secret across the cut, and the rest of it up to the next newline is dropped; after masking it is cut to 32 KiB. A `##[debug]` line is sent only when `System.Debug` is `true`. The agent sends 999,999 lines of a dispatch, then sends `[the log ends here: this job reached its limit of 1,000,000 log lines]` as the last line, adds a job warning, and drops later lines. The step runs on.
 
-**Masking.** The agent masks before sending. The server masks every line again before it cuts and stores it, with the secrets of the run's project's variable groups, the run's secret variables and the job token the request presents. It masks the step names, issues and `inputs` values of `timeline`, the issues and outputs of `complete`, and the text properties of an artifact `commit` the same way. A substring or another encoding of a secret is not masked ([TD-03](../tech-debt.md#register)). See [../security.md](../security.md#5-masking-pass-2-server).
+**Masking.** The agent masks before sending. The server masks every line again before it cuts and stores it, with the secrets of the run's project's variable groups, the run's secret variables and the job token the request presents. It masks the step names, issues and `inputs` values of `timeline`, the issues and outputs of `complete`, the text properties of an artifact `commit`, and the titles, names and failure texts of `tests` the same way. A substring or another encoding of a secret is not masked ([TD-03](../tech-debt.md#register)). See [../security.md](../security.md#5-masking-pass-2-server).
 
 ## POST /dispatches/{id}/variables
 
@@ -481,9 +482,55 @@ Answer `200 OK`: `{"name": "release.keystore", "content": "<base64>"}`, with the
 - The file must belong to the project of the dispatch's run, and the run must not be from a fork.
 - Any file the job may not have, missing or deleted ones included, is `404 not_found` with `secure file '<secureFile>' is not available to this job`, so a job cannot probe for others. A file that does not open with the server's key is `422 unprocessable` naming it. A wrong job token is `401 job_token_invalid`.
 
+## POST /dispatches/{id}/tests
+
+Since the fifth Tier 2 batch ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)). Reports one test run or one coverage summary that a task step of the job published: `TestResultsPublish@1`, `CoveragePublish@1`, `TestPlatformRun@1`, and the test publishing of the build tasks. The agent reads the result files itself and sends only totals and the first failed cases; the run page's **Tests** tab reads them through [`GET /api/runs/{id}/tests`](rest.md#get-apirunsidtests). It needs `Authorization` and `X-Job-Token`.
+
+```json
+{
+  "key": "J4ZQX2M7KD3P5RTW6YB8NCVHAE",
+  "stepSeq": 3,
+  "run": {
+    "title": "unit", "format": "JUnit", "platform": "x64", "configuration": "Release",
+    "passed": 412, "failed": 2, "skipped": 5, "durationMs": 81234,
+    "artifact": "TestResults_90211_3_J4ZQX2M7",
+    "failures": [
+      {"name": "divides", "class": "calc.CalcTest", "message": "expected 2 but was 3", "stack": "at calc.CalcTest.divides(CalcTest.java:12)", "durationMs": 20}
+    ]
+  }
+}
+```
+
+A coverage summary sends `coverage` in place of `run`:
+
+```json
+{"key": "Q7M2…", "stepSeq": 4, "coverage": {"format": "Cobertura + JaCoCo", "files": 2, "linesCovered": 1070, "linesTotal": 1300, "branchesCovered": 110, "branchesTotal": 180, "artifact": "Coverage_90211_4_Q7M2ABCD"}}
+```
+
+Response: `204 No Content`.
+
+| Field | Server rule |
+|---|---|
+| `key` | 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `_` and `-`, else `400`. The agent picks a new random key per report. A key the dispatch already stored answers `204` and stores nothing, so a retried post is safe |
+| `stepSeq` | A task step of the job, `1` to the number of steps, else `400` |
+| `run`, `coverage` | Exactly one of the two, else `400` |
+| `run.format` | `JUnit`, `NUnit`, `TRX`, `XUnit` or `CTest`, else `400` |
+| `run.passed`, `failed`, `skipped` | `0` to 2^30, else `400`. `skipped` counts every test that neither passed nor failed |
+| `run.durationMs`, `failures[].durationMs` | At least `0`, else `400` |
+| `run.failures` | At most 50 cases, and no more than `failed`, else `400`. The agent keeps the first 50 failed cases of a run; `failed` counts all |
+| `title`, `platform`, `configuration`, `name`, `class` | Masked, then cut to 512 bytes |
+| `message`, `stack` | Masked, then cut to 4 KiB and 8 KiB |
+| `artifact` | Empty, or a valid artifact name ([Artifacts](#artifacts-presign-and-commit)): the artifact of the run that holds the result files or the coverage reports. The agent publishes it before the report |
+| `coverage` | `format` not empty; `files` and the covered counts at least `0`; each covered count at most its total; else `400` |
+
+A dispatch stores at most 200 test runs and coverage summaries together. A report past that is `413 too_large`. The agent drops failed cases from the end of a run until its body fits one post (768 KiB), so a report it sends is never refused for its size.
+
+- The rows live in `test_runs` and `test_coverage` (`migrations/0016_test_results.sql`). Log retention deletes them with the dispatch's log lines, once its run is completed, and a run that holds a pin keeps them ([../configuration.md](../configuration.md#environment-variables), `CI_LOG_RETENTION_DAYS`). The attached artifacts follow artifact retention.
+- The agent posts a report with the retries of an artifact call ([Errors, retries and back-off](#errors-retries-and-back-off)). A failure is the step's to handle: `TestResultsPublish@1` warns unless `failTaskOnFailureToPublishResults` is set, and `CoveragePublish@1` fails.
+
 ## Job report answers
 
-`timeline`, `logs` and `variables` need `Authorization` and `X-Job-Token`. The server checks the token and the dispatch in the same statement as the write.
+`timeline`, `logs`, `variables` and `tests` need `Authorization` and `X-Job-Token`. The server checks the token and the dispatch in the same statement as the write.
 
 | Status | Code | When |
 |---|---|---|
@@ -492,7 +539,7 @@ Answer `200 OK`: `{"name": "release.keystore", "content": "<base64>"}`, with the
 | `401` | `job_token_invalid` | The token is not the current one of a running, started dispatch of this agent ([Started rule](#post-heartbeat)). The dispatch is over for this agent |
 | `401` | `unauthorized` | The agent's own secret was refused |
 | `404` | `not_found` | `{id}` is not a number. An unknown numeric id is `401 job_token_invalid` |
-| `413` | `too_large` | The write would take the dispatch past its cap of 1,000,000 log lines or 1,000 variables. Nothing of it is stored |
+| `413` | `too_large` | The write would take the dispatch past its cap of 1,000,000 log lines, 1,000 variables or 200 test reports. Nothing of it is stored |
 
 Step code can read the job token, so the server enforces every limit itself.
 
@@ -680,7 +727,7 @@ sequenceDiagram
 | `jobs/next` | Back off from 1 s up to 60 s, ±20% jitter; start again from 1 s after a success | `204` is not an error: poll again at once. `401 unauthorized`: exit 3 |
 | `timeline`, `logs`, `variables` | Retry with back-off (1 s up to 60 s, ±20% jitter), and also on `404`, `405`, `408` and `429`, which an older replica can answer during an upgrade. Lines wait in the spool. All three are safe to resend. Retries end with the job's report deadline below | Any `401`: the dispatch is over; kill the job and send nothing more, `complete` included. `400`, `413`, `422` and any other `4xx`: drop that post with a job warning and go on |
 | `complete` | Retry with back-off until it lands or its deadline passes: the job token's longest life (the claim plus `timeoutInMinutes` plus `cancelTimeoutInMinutes`), 290 s after the first stop signal, or one attempt after a kill | `401 job_token_invalid`: the server has already finished, failed or requeued the dispatch; drop the result. `401 unauthorized`: exit 3. Any other `4xx`: log it and drop the result |
-| `presign`, `commit`, `resolve`, and the object-store `PUT` and `GET` | Retry up to 5 attempts with back-off, also on `408` and `429`. A retried `PUT` or `GET` asks `presign` for a fresh URL first | `401 job_token_invalid`: the dispatch is over. Any other `4xx` fails the step with the server's message; `409` on a put presign naming this dispatch and the same sha256 is success |
+| `presign`, `commit`, `resolve`, `tests`, and the object-store `PUT` and `GET` | Retry up to 5 attempts with back-off, also on `408` and `429`. A retried `PUT` or `GET` asks `presign` for a fresh URL first | `401 job_token_invalid`: the dispatch is over. Any other `4xx` fails the step with the server's message; `409` on a put presign naming this dispatch and the same sha256 is success |
 | git proxy | git's own retry; the step fails after it | `401 job_token_invalid`: the dispatch is over. `403`: SHA not pinned, or push attempted. `404`: alias not pinned, or the pinned commit is no longer available |
 
 The server decides whether an agent is lost. The agent never abandons a running job only because heartbeats fail.

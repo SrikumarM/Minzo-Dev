@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/BuildArtifactPublish.md. Keep the two in step.
+name: BuildArtifactPublish
+version: 1.0.0
+friendlyName: Publish build artifacts
+description: Uploads a file or folder as a named artifact of the current run, with the input names of the older build-artifact publish task.
+category: Utility
+pools: [agent]
+inputs:
+  - name: PathtoPublish
+    type: filePath
+    default: $(Build.ArtifactStagingDirectory)
+    required: true
+  - name: ArtifactName
+    type: string
+    default: drop
+    required: true
+  - name: publishLocation
+    aliases: [ArtifactType]
+    type: pickList
+    default: Container
+    options: [Container, FilePath]
+    unsupportedValues:
+      FilePath: file share publishing is not supported
+    required: true
+  - name: MaxArtifactSize
+    type: string
+    default: '0'
+  - name: TargetPath
+    type: string
+    unsupported: file share publishing is not supported
+    requiredWhen: publishLocation = FilePath
+  - name: Parallel
+    type: boolean
+    default: 'false'
+    unsupported: file share publishing is not supported
+  - name: ParallelCount
+    type: string
+    default: '8'
+    unsupported: file share publishing is not supported
+  - name: StoreAsTar
+    type: boolean
+    default: 'false'
+  - name: FileCopyOptions
+    type: string
+    unsupported: file share publishing is not supported

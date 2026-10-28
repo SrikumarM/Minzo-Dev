@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/FileDecrypt.md. Keep the two in step.
+name: FileDecrypt
+version: 1.0.0
+friendlyName: Decrypt file (openssl enc)
+description: Decrypts a file that was encrypted with `openssl enc` and a passphrase, so a repository can keep a secret file, such as a signing key or a config, in encrypted form.
+category: Utility
+pools: [agent]
+inputs:
+  - name: cipher
+    type: string
+    default: des3
+    required: true
+  - name: inFile
+    type: filePath
+    required: true
+  - name: passphrase
+    type: string
+    required: true
+  - name: outFile
+    type: filePath
+  - name: workingDirectory
+    aliases: [cwd]
+    type: filePath

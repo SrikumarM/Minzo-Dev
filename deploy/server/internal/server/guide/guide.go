@@ -93,7 +93,7 @@ type Index struct {
 }
 
 // references are the authoring reference pages, in the order the Guide lists them (R55).
-var references = []string{"yaml-reference", "expressions", "variables", "logging-commands"}
+var references = []string{"yaml-reference", "templates", "expressions", "variables", "logging-commands"}
 
 // Load returns the index, parsed from docs.FS once, when a Guide route first asks (plan KTD15).
 var Load = sync.OnceValues(func() (*Index, error) { return load(docs.FS) })

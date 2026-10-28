@@ -71,6 +71,10 @@ The catalogue is fixed by the product (`internal/server/rbac/catalogue.go`), in 
 | `environments.create` | Environments | Create environments | Project | yes | All |  |  |  |  |  |
 | `environments.checks.edit` | Environments | Edit approvals and checks | Project | yes | All |  |  |  |  |  |
 | `environments.resources.edit` | Environments | Edit and remove resources | Project | yes | All |  |  |  |  |  |
+| `templates.view` | Templates | View template libraries and their history | Project | yes | All | All | All | Own | All | All |
+| `templates.create` | Templates | Create template libraries | Project | yes | All | All |  | Own |  | All |
+| `templates.edit` | Templates | Change template files, tags and restore versions, and sync with git | Project | yes | All | All |  | Own |  | All |
+| `templates.delete` | Templates | Delete template libraries | Project | yes | All | All |  | Own |  | All |
 | `pools.view` | Pools | View pools | Global |  | All | All | All |  | All | All |
 | `pools.create` | Pools | Create pools | Global |  | All |  |  |  |  |  |
 | `agents.view` | Agents | View agents | Global | yes | All | All | All |  | All | All |
@@ -239,6 +243,11 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `DELETE /api/projects/{p}/pipelines/{id}` | `pipelines.delete` |
 | `GET /api/projects/{p}/pipelines/{id}/yaml` | `pipelines.view` |
 | `PUT /api/projects/{p}/pipelines/{id}/yaml` | `pipelines.edit` |
+| `GET /api/projects/{p}/templates`, `GET /api/projects/{p}/templates/{id}`, `/versions`, `/versions/{version}` | `templates.view`; at Own a caller sees only the libraries they created |
+| `POST /api/projects/{p}/templates` | `templates.create` |
+| `DELETE /api/projects/{p}/templates/{id}` | `templates.delete` |
+| `POST /api/projects/{p}/templates/{id}/versions`, `PUT` and `DELETE /api/projects/{p}/templates/{id}/tags/{tag}` | `templates.edit` |
+| `POST /api/projects/{p}/templates/{id}/push`, `POST /api/projects/{p}/templates/{id}/pull` | `templates.edit`, and the chosen connection must be visible under `connections.view` |
 | `GET /api/projects/{p}/folders`, `POST /api/projects/{p}/folders`, `DELETE /api/projects/{p}/folders?path=` | `pipelines.view`, `pipelines.folders.create`, `pipelines.folders.delete`; at Own a caller lists and deletes only the records they created; on delete a record of another user answers `404` when `pipelines.view` is Own, and `403 own_scope` when `pipelines.view` is All and `pipelines.folders.delete` is Own; a create without `pipelines.view` answers `404` |
 | `POST /api/projects/{p}/pipelines/{id}/runs`, `GET …/parameters` | `runs.queue`; the parameters read may fetch from the git host |
 | `GET /api/runs…`, `GET /api/projects/{p}/deployments/current`, `GET /api/dispatches/{id}/logs` | `runs.view`, in the run's project |

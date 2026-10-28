@@ -186,9 +186,11 @@ func (c checker) Task(t *schema.TaskStep, l *diag.List) bool {
 		for _, def := range task.Inputs {
 			// A $(macro) names its connection at run time; the job placement checks it then.
 			if kind, conn := strings.CutPrefix(def.Type, "connection:"); conn && def.Name == v.Name && v.Value != "" && !strings.Contains(v.Value, "$(") {
-				if err := c.r.CheckConnection(v.Value, kind); err != nil {
-					l.Errorf(v.ValuePos, "input '%s': %v", v.Name, err)
-					ok = false
+				for _, name := range tasks.ConnectionNames(v.Value) {
+					if err := c.r.CheckConnection(name, kind); err != nil {
+						l.Errorf(v.ValuePos, "input '%s': %v", v.Name, err)
+						ok = false
+					}
 				}
 			}
 		}

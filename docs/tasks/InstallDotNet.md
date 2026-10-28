@@ -1,6 +1,6 @@
 # InstallDotNet@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented after v1, in the second Tier 2 batch ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
 
 > Tier: T2. Implemented after the v1 core.
 
@@ -41,16 +41,25 @@ None.
 ## Behaviour
 
 1. Decide which releases to install:
-   - `useGlobalJson: true`: find every `global.json` under `workingDirectory`. For each one,
-     pick the newest SDK that its `sdk.version` and `sdk.rollForward` allow.
-   - `vsVersion` set: pick the newest SDK that lists that IDE version as compatible.
+   - `useGlobalJson: true`: find every `global.json` under `workingDirectory`, skipping `.git`
+     and `node_modules`. For each one, pick the newest SDK that its `sdk.version` and
+     `sdk.rollForward` allow. The policy defaults to `latestPatch`: the same feature band
+     (`8.0.3xx`). `feature` and `latestFeature` allow the same major.minor, `minor` and
+     `latestMinor` the same major, `major` and `latestMajor` any newer SDK, and `disable` only
+     the version itself. Previews count when `sdk.allowPrerelease` is true or `sdk.version` is
+     a preview. A `global.json` without `sdk.version` is skipped with a warning.
+   - `vsVersion` set: pick the newest SDK whose `vs-version` in the release index is that IDE
+     version.
    - Otherwise resolve `version` against the .NET release index. Preview releases count only
-     when `includePreviewVersions: true`.
-2. With `checkForExistingVersion: true`, skip a release that is already in `installationPath`.
-3. Download each package for the agent's OS and architecture. The agent takes it from the
-   server's externals mirror when the mirror holds it, and from the upstream release URL
-   otherwise. Each request stops after `requestTimeout` milliseconds. How the release index is
-   read when the agent has no internet access: TBD.
+     when `includePreviewVersions: true`, or when `version` itself names a preview.
+2. With `checkForExistingVersion: true` and the default `installationPath`, skip a release
+   whose `<packageType>-<version>.complete` marker is in `installationPath`. The task writes
+   that marker after each install.
+3. Download each package for the agent's OS and architecture (`tar.gz` on Linux, `zip` on
+   Windows) from the upstream release URL, and check it against the sha512 the release index
+   publishes. Each request stops after `requestTimeout` milliseconds. The release index is
+   read from the internet: an agent without internet access cannot use this task until the
+   server's externals mirror exists ([TD-101](../tech-debt.md#register)).
 4. Extract into `installationPath`. Versions installed into the same folder sit side by side.
    - Under `$(Agent.ToolsDirectory)` the install survives the job, so later runs on the same
      agent reuse it.

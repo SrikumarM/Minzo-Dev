@@ -178,6 +178,11 @@ func (c *Client) Variables(ctx context.Context, id int64, jobToken string, vars 
 	return c.jobPost(ctx, id, "variables", jobToken, vars)
 }
 
+// TestResults sends one test run or coverage summary of dispatch id.
+func (c *Client) TestResults(ctx context.Context, id int64, jobToken string, r protocol.TestReport) error {
+	return c.jobPost(ctx, id, "tests", jobToken, r)
+}
+
 func (c *Client) jobPost(ctx context.Context, id int64, route, jobToken string, body any) error {
 	_, err := c.do(ctx, "POST", "/dispatches/"+strconv.FormatInt(id, 10)+"/"+route, requestTimeout,
 		map[string]string{protocol.JobTokenHeader: jobToken}, body, nil)

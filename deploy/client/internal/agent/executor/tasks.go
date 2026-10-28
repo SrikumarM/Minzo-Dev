@@ -37,6 +37,16 @@ func init() {
 	taskRunners["IISSiteDeploy@1"] = runIISSiteDeploy
 	taskRunners["IISSiteManage@1"] = runIISSiteManage
 	taskRunners["HttpRequest@1"] = runHTTPRequest
+	taskRunners["BuildArtifactPublish@1"] = runBuildArtifactPublish
+	taskRunners["BuildArtifactDownload@1"] = runBuildArtifactDownload
+	taskRunners["FileDecrypt@1"] = runFileDecrypt
+	taskRunners["InstallGo@1"] = runInstallGo
+	taskRunners["InstallNode@1"] = runInstallNode
+	taskRunners["InstallPython@1"] = runInstallPython
+	taskRunners["InstallJava@1"] = runInstallJava
+	taskRunners["InstallDotNet@1"] = runInstallDotNet
+	taskRunners["InstallNuGet@1"] = runInstallNuGet
+	taskRunners["InstallTestPlatform@1"] = runInstallTestPlatform
 }
 
 func runCommandLine(_ context.Context, s *stepRun) (string, error) {

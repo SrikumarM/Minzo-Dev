@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/NuGetFeedAuth.md. Keep the two in step.
+name: NuGetFeedAuth
+version: 1.0.0
+friendlyName: NuGet feed authenticate
+description: Gives the later steps of the job credentials for private NuGet feeds from package-feed connections, through NuGet's credential environment variables.
+category: Package
+pools: [agent]
+inputs:
+  - name: feedConnection
+    aliases: [federatedFeedConnection]
+    type: connection:package-feed
+  - name: feedUrl
+    type: string
+  - name: forceReinstallCredentialProvider
+    type: boolean
+    default: 'false'
+  - name: nuGetServiceConnections
+    type: connection:package-feed

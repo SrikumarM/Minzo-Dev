@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/InstallPython.md. Keep the two in step.
+name: InstallPython
+version: 1.0.0
+friendlyName: Install Python
+description: Selects a Python version from the agent's tool cache, downloading it first when it is missing, and can put it on PATH for the rest of the job.
+category: Tool
+pools: [agent]
+inputs:
+  - name: versionSpec
+    type: string
+    default: 3.x
+    required: true
+  - name: disableDownloadFromRegistry
+    type: boolean
+    default: 'false'
+  - name: allowUnstable
+    type: boolean
+    default: 'false'
+  - name: githubToken
+    type: string
+  - name: addToPath
+    type: boolean
+    default: 'true'
+  - name: architecture
+    type: pickList
+    default: x64
+    options: [x86, x64, arm64]
+    required: true
+outputs:
+  - name: pythonLocation

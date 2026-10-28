@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/NpmFeedAuth.md. Keep the two in step.
+name: NpmFeedAuth
+version: 1.0.0
+friendlyName: npm feed authenticate
+description: Gives the later steps of the job credentials for private npm registries from package-feed connections, through a temporary user config.
+category: Package
+pools: [agent]
+inputs:
+  - name: feedConnection
+    aliases: [federatedFeedConnection]
+    type: connection:package-feed
+  - name: feedUrl
+    type: string
+  - name: workingFile
+    type: filePath
+    required: true
+  - name: customEndpoint
+    type: connection:package-feed

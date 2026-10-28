@@ -43,6 +43,11 @@ func OwnedFolderSQL(alias, user string) string { return alias + ".created_by_use
 // OwnedVariableGroupSQL is Owns over variable_groups.created_by_user_id.
 func OwnedVariableGroupSQL(alias, user string) string { return alias + ".created_by_user_id = " + user }
 
+// OwnedTemplateLibrarySQL is Owns over template_libraries.created_by_user_id.
+func OwnedTemplateLibrarySQL(alias, user string) string {
+	return alias + ".created_by_user_id = " + user
+}
+
 // OwnedSecureFileSQL is Owns over secure_files.uploaded_by_user_id.
 func OwnedSecureFileSQL(alias, user string) string { return alias + ".uploaded_by_user_id = " + user }
 

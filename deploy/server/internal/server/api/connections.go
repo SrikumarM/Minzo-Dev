@@ -92,7 +92,7 @@ type connectionFields struct {
 	ReportStatus        *bool
 }
 
-var connectionKinds = []string{gitprovider.GitHub, gitprovider.GitLab, gitprovider.MSGit, gitprovider.GenericGit, "registry", "generic"}
+var connectionKinds = []string{gitprovider.GitHub, gitprovider.GitLab, gitprovider.MSGit, gitprovider.GenericGit, "registry", "package-feed", "generic"}
 
 // apply checks b against the rules of docs/api/rest.md (/api/connections) and writes it over c,
 // sealing the secrets. A c without an ID is a new connection, whose auth is checked even when b
@@ -105,6 +105,10 @@ func (s *Server) apply(c *store.Connection, b connectionFields) (map[string]any,
 	}
 	if n := utf8.RuneCountInString(c.Name); n < 1 || n > 100 {
 		return nil, badRequest("name must be 1 to 100 characters")
+	}
+	// A task input such as NuGetCli@1's externalFeedCredentials lists names separated by commas.
+	if b.Name != nil && strings.Contains(c.Name, ",") {
+		return nil, badRequest("name must not contain a comma")
 	}
 	if b.URL != nil && *b.URL != c.URL {
 		if b.Auth == nil && c.ID != 0 {

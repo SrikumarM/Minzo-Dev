@@ -1,6 +1,6 @@
 # GradleBuild@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented after v1, in the third Tier 2 batch ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
 
 > Tier: T2. Implemented after the v1 core.
 
@@ -17,6 +17,13 @@ code analysis with SonarQube, Checkstyle, FindBugs, PMD or SpotBugs.
 | Requirements | A JDK on the agent, and a Gradle wrapper in the repository. |
 | Automatic demands | None |
 | Pool | Agent pools. Not available in `pool: server`. |
+
+The task applies no analysis plugin yet. `sonarQubeRunAnalysis: true` needs `CodeQualityPrepare@1`,
+which is not built, and `checkStyleRunAnalysis`, `findBugsRunAnalysis`, `pmdRunAnalysis` and
+`spotBugsAnalysis` set to `true` are compile errors, as are `sqGradlePluginVersionChoice`,
+`sonarQubeGradlePluginVersion`, `spotBugsGradlePluginVersionChoice` and
+`spotbugsGradlePluginVersion` ([TD-152](../tech-debt.md#register)). Apply the plugins in the build
+script instead. FindBugs does not run on current JDKs: use SpotBugs.
 
 ## Inputs
 
@@ -53,14 +60,17 @@ None.
 ## Behaviour
 
 1. The agent expands `$(var)` macros in the inputs.
-2. The task sets `JAVA_HOME` from `javaHomeOption`, and `GRADLE_OPTS` from `gradleOptions`. A
-   requested JDK that the agent does not have fails the task.
-3. With any analysis input on, it adds an init script that applies the chosen plugins.
-4. It runs `<gradleWrapperFile> <options> <tasks>` in `workingDirectory`. A missing wrapper,
-   or a non-zero exit code, fails the task.
-5. With `publishJUnitResults: true`, it publishes the matched result files. No match is a
-   warning, not a failure.
-6. It publishes the analysis reports to the run.
+2. The task sets `JAVA_HOME` from `javaHomeOption`, and `GRADLE_OPTS` from `gradleOptions`,
+   for the Gradle process only. `jdkVersionOption: '1.17'` with `jdkArchitectureOption: x64`
+   reads the variable `JAVA_HOME_17_X64`, from the job's variables or the agent's environment,
+   the one `InstallJava@1` sets. `default` keeps the agent's `JAVA_HOME`. A requested JDK that
+   the agent does not have, or a `jdkDirectory` that does not exist, fails the task.
+3. It runs `<gradleWrapperFile> <options> <tasks>` in `workingDirectory`. On Linux and macOS a
+   wrapper without its executable bit runs with `sh`. A missing wrapper, or a non-zero exit
+   code, fails the task.
+4. With `publishJUnitResults: true`, it publishes the result files that `testResultsFiles`
+   matches under `$(System.DefaultWorkingDirectory)` as one test run, also after a failed
+   build. No match is a warning, not a failure.
 
 ## Examples
 
@@ -77,21 +87,17 @@ steps:
       gradleOptions: -Xmx2048m
 ```
 
-Build with SonarQube analysis:
+Build a project in a subfolder with a JDK at a path:
 
 ```yaml
 steps:
-  - task: CodeQualityPrepare@1
-    inputs:
-      SonarQube: sonarqube-main
-      scannerMode: other
   - task: GradleBuild@1
     inputs:
-      gradleWrapperFile: gradlew
-      tasks: build
-      sonarQubeRunAnalysis: true
-      sqGradlePluginVersionChoice: build
-  - task: CodeQualityPublish@1
+      gradleWrapperFile: services/catalog/gradlew
+      workingDirectory: services/catalog
+      tasks: check assemble
+      javaHomeOption: Path
+      jdkDirectory: /opt/jdk-17
 ```
 
 ## Migrating

@@ -7,7 +7,8 @@
 ## Purpose
 
 Extracts every archive that matches a set of patterns into one destination folder. v1 reads
-zip, tar and gzip-compressed tar archives.
+zip, tar and gzip-compressed tar archives, and since the installer tasks
+([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)) bzip2-compressed tar archives.
 
 ## Platforms & demands
 
@@ -17,8 +18,8 @@ zip, tar and gzip-compressed tar archives.
 | Automatic demands | None. The task is built into the agent and needs no external archiver. |
 | Pool | Agent pools. Not available in `pool: server`. |
 
-Formats in v1: zip, tar, and tar with gzip. Archives in other formats, such as 7z, rar, wim,
-tar with bz2 or tar with xz, fail the task when it reaches them.
+Formats: zip, tar, tar with gzip and tar with bz2. Archives in other formats, such as 7z, rar,
+wim or tar with xz, fail the task when it reaches them.
 
 ## Inputs
 
@@ -48,7 +49,7 @@ None.
    refuses to empty a drive or share root, `Pipeline.Workspace` or `Build.SourcesDirectory`.
 4. Extract each archive into `destinationFolder`, in sorted path order. The task decides the
    format from the file header, not from the extension: zip, gzip (read as a gzip-compressed
-   tar) or tar.
+   tar), bzip2 (read as a bzip2-compressed tar) or tar.
 5. A file that already exists is replaced when `overwriteExistingFiles: true`. When it is
    `false`, the existing file is kept and the task logs that it skipped the entry.
 6. An entry whose path would leave `destinationFolder`, such as `../../etc/passwd` or an

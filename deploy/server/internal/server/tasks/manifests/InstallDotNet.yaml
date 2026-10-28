@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/InstallDotNet.md. Keep the two in step.
+name: InstallDotNet
+version: 1.0.0
+friendlyName: Install .NET
+description: Installs a .NET SDK or runtime and puts it on PATH for the rest of the job, from a version pattern or from the repository's global.json files.
+category: Tool
+pools: [agent]
+inputs:
+  - name: packageType
+    type: pickList
+    default: sdk
+    options: [runtime, sdk]
+  - name: useGlobalJson
+    type: boolean
+    default: 'false'
+  - name: workingDirectory
+    type: filePath
+  - name: version
+    type: string
+  - name: includePreviewVersions
+    type: boolean
+    default: 'false'
+  - name: requestTimeout
+    type: int
+    default: '300000'
+  - name: vsVersion
+    type: string
+  - name: checkForExistingVersion
+    type: boolean
+    default: 'false'
+  - name: installationPath
+    type: string
+    default: $(Agent.ToolsDirectory)/dotnet
+  - name: performMultiLevelLookup
+    type: boolean
+    default: 'false'

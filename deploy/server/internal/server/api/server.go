@@ -228,13 +228,15 @@ func (s *Server) table() []route {
 		project(r("POST", "/api/runs/{id}/authorize", rbac.RunsAuthorize, s.authorizeRun)),
 		project(r("POST", "/api/runs/{id}/stages/{name}/start", rbac.RunsStageStart, s.startStage)),
 		project(r("GET", "/api/dispatches/{id}/logs", rbac.RunsView, s.dispatchLogs)),
+		project(r("GET", "/api/runs/{id}/tests", rbac.RunsView, s.runTests)),
+		project(r("GET", "/api/runs/{id}/tests/{testRunId}", rbac.RunsView, s.runTestFailures)),
 		// approve and reject apply their per-kind rules in the handler: a ManualApproval@1 approver
 		// needs no approvals.decide (KTD8).
 		project(r("GET", "/api/approvals", rbac.ApprovalsView, s.approvals)),
 		project(r("POST", "/api/approvals/{id}/approve", rbac.ApprovalsView, s.approve)),
 		project(r("POST", "/api/approvals/{id}/reject", rbac.ApprovalsView, s.reject)),
 	}, s.roleRoutes(), s.robotRoutes(), s.auditRoutes(), s.guideRoutes(), s.historyRoutes(), s.environmentRoutes(),
-		s.renewRoutes(), s.folderRoutes(), s.rerunRoutes(), s.leaseRoutes(), s.favouriteRoutes(), s.changeRoutes(), s.wizardRoutes())
+		s.renewRoutes(), s.folderRoutes(), s.rerunRoutes(), s.leaseRoutes(), s.favouriteRoutes(), s.changeRoutes(), s.wizardRoutes(), s.templateRoutes())
 }
 
 func (s *Server) handle(rt route) http.HandlerFunc {

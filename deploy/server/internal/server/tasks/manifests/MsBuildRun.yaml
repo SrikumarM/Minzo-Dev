@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/MsBuildRun.md. Keep the two in step.
+name: MsBuildRun
+version: 1.0.0
+friendlyName: MSBuild
+description: Builds solutions or projects with MSBuild, chosen by version or by path, with the platform, configuration and extra arguments you give.
+category: Build
+pools: [agent]
+demands: [msbuild]
+inputs:
+  - name: solution
+    type: filePath
+    default: '**/*.sln'
+    required: true
+  - name: msbuildLocationMethod
+    type: pickList
+    default: version
+    options: [version, location]
+  - name: msbuildVersion
+    type: pickList
+    default: latest
+    options: [latest, '18.0', '17.0', '16.0', '15.0', '14.0', '12.0', '4.0']
+  - name: msbuildArchitecture
+    type: pickList
+    default: x86
+    options: [x86, x64, arm64]
+  - name: msbuildLocation
+    type: string
+  - name: platform
+    type: string
+  - name: configuration
+    type: string
+  - name: msbuildArguments
+    type: string
+  - name: clean
+    type: boolean
+    default: 'false'
+  - name: maximumCpuCount
+    type: boolean
+    default: 'false'
+  - name: restoreNugetPackages
+    type: boolean
+    default: 'false'
+  - name: logProjectEvents
+    type: boolean
+    default: 'false'
+  - name: createLogFile
+    type: boolean
+    default: 'false'
+  - name: logFileVerbosity
+    type: pickList
+    default: normal
+    options: [quiet, minimal, normal, detailed, diagnostic]

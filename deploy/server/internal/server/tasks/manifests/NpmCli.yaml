@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/NpmCli.md. Keep the two in step.
+name: NpmCli
+version: 1.0.0
+friendlyName: npm
+description: Runs npm ci, install, publish or any other npm command, with registry credentials from package-feed connections in a temporary user config.
+category: Package
+pools: [agent]
+demands: [npm]
+inputs:
+  - name: command
+    type: pickList
+    default: install
+    options: [ci, install, publish, custom]
+    required: true
+  - name: workingDir
+    type: filePath
+  - name: verbose
+    type: boolean
+  - name: customCommand
+    type: string
+    requiredWhen: command = custom
+  - name: customRegistry
+    type: pickList
+    default: useNpmrc
+    options: [useNpmrc, useFeed]
+  - name: customFeed
+    type: connection:package-feed
+    requiredWhen: customRegistry = useFeed and command = install or ci or custom
+  - name: customEndpoint
+    type: connection:package-feed
+  - name: publishRegistry
+    type: pickList
+    default: useExternalRegistry
+    options: [useExternalRegistry, useFeed]
+  - name: publishFeed
+    type: connection:package-feed
+    requiredWhen: publishRegistry = useFeed and command = publish
+  - name: publishPackageMetadata
+    type: boolean
+    default: 'true'
+  - name: publishEndpoint
+    type: connection:package-feed
+    requiredWhen: publishRegistry = useExternalRegistry and command = publish

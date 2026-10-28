@@ -67,6 +67,20 @@ func (t *Task) CheckInputs(in []InputValue, at diag.Pos, pipelineAliases []strin
 	return out
 }
 
+// ConnectionNames splits the value of a connection-typed input into the names it lists: one, or
+// several separated by commas, as the feed tasks take them (ADR 0028). A connection name holds no
+// comma, so a single name comes back as it is.
+// shortcut: every connection input splits, so a connection named with a comma before the API refused one cannot be used by a step, add a list flag to the manifest input if such names must work (TD-157)
+func ConnectionNames(value string) []string {
+	var out []string
+	for n := range strings.SplitSeq(value, ",") {
+		if n = strings.TrimSpace(n); n != "" {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
 // checkValue checks a pickList or boolean value. A value with a $( macro is only known at run
 // time, so it is not checked.
 func checkValue(def *Input, v InputValue, pipelineAliases []string, l *diag.List) {

@@ -640,7 +640,7 @@ room for them. Until then, the compiler rejects their keys with a "not supported
 | Container jobs: `container`, `services`, `resources.containers`, step `target` (old M13) | [yaml-reference.md](yaml-reference.md) | Builds run on agents with the SDK installed; Docker deploys call `docker` from scripts |
 | Plugin SDK: `task.yaml` import, node/pwsh/process handlers, `sdk/node`, `sdk/powershell`, node externals | [plugin-sdk.md](plugin-sdk.md) | No third-party tasks exist yet; `script`/`powershell` steps cover custom logic |
 | `ci-migrate` tool (old M15 step 1) | [migration/README.md](migration/README.md) | Hand-convert a few pipelines with the mapping tables |
-| Tier 2 and Tier 3 tasks | [tasks/README.md](tasks/README.md) | A `script` step does the same; add a task when a team asks for it |
+| Tier 2 and Tier 3 tasks | [tasks/README.md](tasks/README.md), [ADR 0028](adr/0028-tier2-tasks-ship-by-manifest.md) | In progress since 2026-10-28, batch by batch: every T2 task is built (T2-1 to T2-6, 2026-10-28): the tool cache, the `package-feed` connection kind and the test-results store with the run page's Tests tab came with them. Tier 3 is next |
 | Cloud, Svc, Gated and Dep tier tasks (93 of the 167) | [tasks/README.md](tasks/README.md), [migration/task-map.md](migration/task-map.md) | Cloud needs provider adapters, Svc needs platform services, Gated breaks the pull model (admin opt-in), Dep is not planned |
 
 ## Verification

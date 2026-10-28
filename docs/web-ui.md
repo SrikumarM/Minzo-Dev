@@ -42,6 +42,7 @@ A labelled left sidebar holds the product mark and name, the screens in labelled
 | | Dashboard, all projects | `/overview` | Every project the user can read ([section 3](#all-projects)) |
 | Delivery | Pipelines | `/p/{project}/pipelines` | Project |
 | Delivery | Environments | `/p/{project}/environments` | Project |
+| Delivery | Templates | `/p/{project}/templates`, `/p/{project}/templates/{id}` | Project ([section 12a](#12a-templates)) |
 | Agents | Pools and agents | `/agents`, or `/pools` | Global |
 | Agents | Tokens | `/admin/regtokens` | Global |
 | Agents | Robots | `/admin/robots` | Global |
@@ -336,13 +337,24 @@ A run row's **Retain**, **Release my pin** and **View retention leases** are as 
 
 Route `/p/{project}/pipelines/{id}/edit`, opened by **Edit**. It shows the pipeline's YAML file at the head of a branch and commits a change to the repository, as the user, through the connection's token.
 
-- **Header:** a back arrow to the pipeline page, the name, the repository and the YAML path, then **Settings**, **Validate** and **Save** (primary).
+- **Header:** a back arrow to the pipeline page, the name, the repository and the YAML path, then **Settings**, **Format**, **Validate** and **Save** (primary).
 - **Branch** select, fed by the repository's branches (the default branch first). Edits stay when the branch changes: Save writes them to the branch now chosen. A branch without the file says "`<path>` is not on `<branch>` yet. Save creates it."
-- **Editor:** a monospace text area with the file as the server read it (`GET .../yaml`). **Discard edits** shows once the text differs. Leaving the page with unsaved edits asks first.
-- **Validate** posts the text with the connection to `POST .../pipeline-checks` and shows "The YAML compiles." or the diagnostics, as the wizard does.
+- **Editor:** the code editor ([Code editor](#code-editor)) with the file as the server read it (`GET .../yaml`). **Discard edits** shows once the text differs. Leaving the page with unsaved edits asks first.
+- **Format** (or `Shift+Alt+F`) re-prints the text at two-space indentation, keeping comments, key order and `${{ }}` expressions; text the YAML parser rejects is not changed and a toast says why. One undo reverts it.
+- **Validate** posts the text with the connection to `POST .../pipeline-checks` and shows "The YAML compiles." or the diagnostics, as the wizard does; the diagnostics of the pipeline file are also marked on their lines in the editor.
 - **Save** is enabled once the text differs. It opens a dialog "Save `<path>`" with **Commit message** (default "Update `<path>`") and the line "Commits to `<branch>` of `<repo>` as you. A push to the branch starts the runs its triggers ask for." **Commit** calls `PUT .../yaml` with the commit the file was read at ([api/rest.md](api/rest.md#put-apiprojectsppipelinesidyaml)), toasts "Committed `<sha>` to `<branch>`" and reads the file again. A branch with newer commits (`409`), a protected branch or a token without write access (`502`) shows the server's message in the dialog; nothing is committed.
 - **Settings** opens the dialog "Settings of `<name>`": **Name**, **YAML path** and **Default branch**, sent to `PATCH .../settings` ([api/rest.md](api/rest.md#patch-apiprojectsppipelinesidsettings)) and audited as `pipeline.update`. The connection, repository and status name do not change ([TD-79](tech-debt.md#register)).
 - **Without `pipelines.edit`** the file is read-only and there is no Settings or Save. The branch list comes from the wizard's check route, so a user without `pipelines.create` sees only the branch in use.
+
+### Code editor
+
+The pipeline YAML editor and the Templates file editor share one code editor (CodeMirror 6 with its YAML language, [ADR 0027](adr/0027-template-libraries-code-editor-and-run-back-link.md)), labelled "YAML of `<path>`":
+
+- Syntax colours for keys, strings, numbers, literals, comments and directives, from the `--code-*` tokens of each theme; line numbers, the active line, folding, bracket matching and highlighting of the selected word elsewhere.
+- Search and replace (`Ctrl+F`), multiple cursors, undo and redo, `Ctrl+/` toggles comments, `Tab` and `Shift+Tab` indent by two spaces.
+- Lint marks in the gutter and under the text: the YAML parser's errors and warnings as the text changes, and the server's diagnostics after **Validate**.
+- `Shift+Alt+F` formats, `Ctrl+S` opens the save dialog when there is something to save. Read-only without the edit permission.
+- It lives in an open shadow root, where it styles itself with constructed style sheets, so the Content-Security-Policy stays `style-src 'self'`.
 
 ### Queue dialog
 
@@ -373,7 +385,7 @@ Route `/runs/{id}`. Permission: `runs.view` in the run's project; under Own scop
 
 ### Header
 
-When the run has pending approvals, a banner sits above the header ([section 7](#7-approvals-on-the-run-page)). Above the title stands the project switcher ([section 1](#1-layout-and-navigation)). The header shows the status lamp, the title "#number • commit message" ([Run titles](#run-titles)), the pipeline's name as a link, the status, **Attempt N** when the run was rerun (`attempt` above 1; the Summary card's duration then times that attempt, from `attemptStartedAt`), and for a redeploy "Redeploy of `<run title>`" as a link to the source run. At the right sit **Run new** and an overflow menu, "More actions for this run".
+When the run has pending approvals, a banner sits above the header ([section 7](#7-approvals-on-the-run-page)). Above the title stands the project switcher ([section 1](#1-layout-and-navigation)). The header starts with a back arrow, "Back to `<pipeline>`", to the pipeline's page, then shows the status lamp, the title "#number • commit message" ([Run titles](#run-titles)), the pipeline's name as a link, the status, **Attempt N** when the run was rerun (`attempt` above 1; the Summary card's duration then times that attempt, from `attemptStartedAt`), and for a redeploy "Redeploy of `<run title>`" as a link to the source run. At the right sit **Run new** and an overflow menu, "More actions for this run".
 
 | Action | Shown when | Permission | Calls |
 |---|---|---|---|
@@ -392,7 +404,7 @@ Under the header, when the run is kept by at least one lease, an info bar shows 
 
 ### Tabs
 
-Two tabs, **Summary** (default) and **Environments**. Code coverage, tests and work items have no tab ([section 17](#17-not-in-v1)).
+Three tabs, **Summary** (default), **Tests** (since the fifth Tier 2 batch, [below](#tests)) and **Environments**. Work items have no tab ([section 17](#17-not-in-v1)).
 
 **Environments** is a table of the run's deployment jobs, in timeline order: the environment (a link when the user holds `environments.view`), stage, job, result, agent or targets, when it started and how long it took. A **Current** chip marks a successful deployment that is the environment's newest of this pipeline (from `GET /api/projects/{p}/deployments/current`). A run with no deployment job reads "This run has no deployment job, so it deployed to no environment." Below 640px each row stacks its cells under their column names.
 
@@ -403,6 +415,16 @@ Two tabs, **Summary** (default) and **Environments**. Code coverage, tests and w
 - **Stages** and **Jobs**, two sub-tabs of one card: the stage cards and the jobs view, below. A link with a `#step=` anchor opens Jobs.
 - **Repositories:** a table with the columns Resource name (the alias, `self` first), Repository (the path, with the connection's name under it), Branch/Tag, Version (the sha, 10 characters, with a copy button; the full sha on hover) and Related ("None" for a repository, or for a pipeline resource the run it was resolved from). Pipeline resources are in the same table. Below 640px each row stacks its cells under their column names.
 - **Git status:** shown when the run reports status, from `gitStatus` on [`GET /api/runs/{id}`](api/rest.md#get-apirunsid). One line: the check name `ci/<statusName>`, the state last posted, and the delivery state: delivered, pending, or failed with the host's error. See [git-hosts.md](git-hosts.md#5-status-reporting). The page reads the run every 30 s once it is final, but `gitStatus` is read with the run only while it is open, so a delivery after the run ends may show late ([TD-85](tech-debt.md#register), open item 18.5).
+
+### Tests
+
+The test runs and coverage summaries that the run's steps published with `TestResultsPublish@1`, `CoveragePublish@1`, `TestPlatformRun@1` or the build tasks' test publishing, from [`GET /api/runs/{id}/tests`](api/rest.md#get-apirunsidtests), read every 3 s until the run is final and then once. Permission: the run page's, `runs.view`, as for the logs.
+
+- **Test summary:** Total tests, Passed, Failed (in the bad colour when above 0), Skipped, Pass rate (passed out of passed and failed, one decimal, never rounded up to 100%; "-" when no test ran) and Run time, summed over every test run of every attempt.
+- **Test runs:** a table of the test runs, the failed ones first: a Failed or Passed chip and the title, with the format, platform, configuration and the artifact that holds the result files under it; the job ("Stage > job (leg)", and ", attempt N" after a rerun); passed, failed and skipped counts; duration. A failed run has a **Show N failed tests** button (`aria-expanded`) that opens a row below it with its failed cases, read from [`GET /api/runs/{id}/tests/{testRunId}`](api/rest.md#get-apirunsidteststestrunid). Each case is a disclosure (`<details>`) whose summary is the test's name, class and duration, and which opens to its message and stack trace. When the run kept fewer cases than failed, a line reads "Showing the first N of M failed tests." ([TD-161](tech-debt.md#register)).
+- **Code coverage:** a table of the coverage summaries per job: format, lines and branches as a percentage with "covered of total" under it, and the number of reports with the artifact that holds them. No HTML report is built ([TD-159](tech-debt.md#register)).
+- A run with neither reads "No step of this run published test results or coverage. TestResultsPublish@1, CoveragePublish@1 and TestPlatformRun@1 publish them here." While the run is not final it reads "No test results yet. They show here as the steps that publish them finish."
+- A run with more than 1,000 test runs says that only the first 1,000 are shown. Results go with the job's logs when log retention purges them.
 
 ### Stage cards and rerun
 
@@ -631,6 +653,20 @@ Route `/p/{project}/library`. Two tabs, **Variable groups** (default) and **Secu
 - Table: name, size, uploaded by, upload time.
 - **Upload file** (`securefiles.upload`) sends `multipart/form-data`, at most 1 MiB. **Delete** (overflow, `securefiles.delete`) asks for confirmation.
 
+## 12a. Templates
+
+Routes `/p/{project}/templates` and `/p/{project}/templates/{id}` ([templates.md](templates.md), [api/rest.md](api/rest.md#template-libraries)). View `templates.view`; under Own scope a user sees the libraries they created.
+
+**List:** a table of the project's libraries: name with its description, the newest version (number and the first 8 characters of its id), when it changed, and the git repository it last synced with. **New library** (`templates.create`) asks for a name and a description and opens the new library.
+
+**Library page:** a back arrow to the list, the name, the description, the newest version and the last sync; **Sync** and **Save** (primary) with `templates.edit`, and an overflow menu with **Copy library name** and **Delete library** (`templates.delete`, a confirmation, then back to the list). **Use in a pipeline** opens the YAML of a `type: library` resource, pinned to the newest tag when there is one. Three tabs:
+
+- **Files** (default): the file list at the left, each pending file marked "new" or "edited" and each deleted one struck through; the code editor at the right. **New file** and **Rename** ask for a path (the server's rule, checked in the browser); **Delete file** removes it from the working copy. Nothing reaches the server until **Save** (or `Ctrl+S`), which lists the changes, asks for a **Message** and adds one version with every change on top of the version that was read. A newer version saved meanwhile is `409` in the dialog. **Discard edits** drops the working copy; leaving with unsaved edits asks first.
+- **History:** every version, newest first, with its number, id, tags, message, author and time. **Changes** shows each file the version added, deleted or changed against the version before it, as a line diff. **Restore** (not on the newest version, and not while there are unsaved edits) adds the files of that version as a new version after a confirmation.
+- **Tags:** each tag with its version and the `ref` that pins it. **Add tag** names a version (an existing tag moves); **Delete** asks first.
+
+**Sync dialog:** **Push the newest version to git** or **Pull from git as a new version**; **Connection** (the project's git connections the user can view), **Project** and **Repository**, two pickers over every repository of the connection (`?all=true`), grouped by the path before the last `/`, when the user may list them; otherwise, or when the list was cut at 2000, a typed **Repository** path, **Branch** and **Folder**, filled from the last sync, and for a push an optional **Commit message**. Push is off for a library without versions, and Pull while there are unsaved edits. The toast says what happened, including "already holds version N" and "nothing to pull".
+
 ## 13. Tasks (removed)
 
 M14d removed the Tasks screen, its sidebar item and its route. `/tasks` opens the [Guide](#20-guide), whose home already lists every task with its tier, purpose and availability, and each task's page holds its inputs and examples. The API stays: `GET /api/tasks` ([api/rest.md](api/rest.md#apitasks)) and the permissions `tasks.view` and `tasks.import` are unchanged, so scripts keep working.
@@ -733,6 +769,7 @@ The endpoints and fields this UI asked for, and what M14, M14b, M14d and M14e sh
 | | `step`, `q`, `format=raw` and `ts` on `GET /api/dispatches/{id}/logs`; `kind`, `inputs`, `header` and `artifacts` on the timeline | Jobs view and log pane | Shipped in M14e ([shape](api/rest.md#get-apidispatchesidlogs)) |
 | | `GET /api/connection-kinds`, `GET /api/starters`, `GET /api/starters/{id}`, `GET /api/connections/{id}/repositories`, `POST /api/projects/{p}/pipeline-checks` | New pipeline wizard | Shipped in M14e ([shape](api/rest.md#new-pipeline-wizard)) |
 | | `GET /api/projects/{p}/pipelines/{id}/stages`, `/branches` and `/analytics` | Pipeline page tabs | Shipped in M14b ([shape](api/rest.md#get-apiprojectsppipelinesidstages)) |
+| | `GET /api/runs/{id}/tests` and `GET /api/runs/{id}/tests/{testRunId}` | Run page Tests tab | Shipped after v1, in the fifth Tier 2 batch ([shape](api/rest.md#get-apirunsidtests)) |
 
 The connection, variable group and secure file shapes were settled in M6 and M11.
 
@@ -741,7 +778,7 @@ The connection, variable group and secure file shapes were settled in M6 and M11
 - **A rerun that follows the stage.** Rerun is built since M14e: failed jobs, all jobs or a single stage of a finished run, as a new attempt in the same run ([section 6](#stage-cards-and-rerun)). Not built: a rerun that also reruns the stages after it that already ran, a second rerun while one runs, a rerun of a single job, and a rerun or manual start of a `Skipped` stage ([TD-117](tech-debt.md#register)). A user reruns each stage by hand, or queues a new run with **Run new**, or **Redeploy**.
 - **Run tags.** Runs have no tag model, so the Runs filter has no Tags ([TD-126](tech-debt.md#register)).
 - **Committing a starter from the New pipeline page.** The server never writes to a repository ([TD-130](tech-debt.md#register)).
-- Test results and coverage tabs. How `CoveragePublish@1` results are stored is TBD ([tasks/CoveragePublish.md](tasks/CoveragePublish.md)).
+- Test history across runs, trends and flaky-test marks. The **Tests** tab shows one run's results only ([TD-161](tech-debt.md#register)).
 - Links to work items.
 - Choosing or rearranging Dashboard panels.
 - Email and webhook notifications. The Dashboard's review panel and the count on its sidebar item are the only notification ([tech-debt.md](tech-debt.md), TD-11).
@@ -901,7 +938,7 @@ The page is four steps. A step bar of four underlined bars sits at the top (a ti
 | Step | Title | What it does |
 |---|---|---|
 | 1 Connect | "Where is your code?" | Lists the project's git connections, from `GET /api/connections?project=` kept to the git kinds. Each row has a branch glyph, the connection's name, a small **YAML** chip and one line, the kind's label and the host of the URL (`GET /api/connection-kinds` gives the labels, so the SPA knows no host names). A row goes to step 2. On the last row a **More options** menu lists the git kinds that can be added (`connections.create`; hidden without it). With no connection: "No git connection in `<project>` yet", with **Add a connection** or, without the right, "Ask an admin to add one." |
-| 2 Select | "Select a repository" | A filter bar over the connection's repositories: a keywords box, a select to switch connection and a button that clears the filter. The list is `GET /api/connections/{id}/repositories?q=&cursor=&limit=25`, 25 at a time with **Load more** (a filtered page can be short while more remain, so the button shows while the server says there is more). The repositories are grouped by namespace (the path before the last `/`) in a tree: each folder is a button with `aria-expanded`, a folder glyph and the count, and **Expand all** and **Collapse all** sit above it with a line "N folders, M repositories". Repositories with no namespace come first. A folder starts open while a filter is typed or when there is only one. Each row shows the repository name and, under it, its default branch and description; a click goes to step 3 with `repo` and `branch` set |
+| 2 Select | "Select a repository" | A filter bar over the connection's repositories: a keywords box, a select to switch connection and a button that clears the filter. The list is `GET /api/connections/{id}/repositories?all=true`, every repository in one call when the step opens or the connection changes; the keywords box filters it in the browser, by path or description in any letter case, as it is typed. When the server cut the list at 2000 (`truncated`), a line says "Only the first N repositories are listed." with **Type a repository path**, which opens the typed form. The repositories are grouped by namespace (the path before the last `/`) in a tree: each folder is a button with `aria-expanded`, a folder glyph and the count, and **Expand all** and **Collapse all** sit above it with a line "N folders, M repositories". Repositories with no namespace come first. A folder starts open while a filter is typed or when there is only one. Each row shows the repository name and, under it, its default branch and description; a click goes to step 3 with `repo` and `branch` set |
 | 3 Configure | "Configure your pipeline" | The repository and a **Branch** select fed by the repository's branches (the chosen one always among them), then the starters from `GET /api/starters` in the server's order: an icon, a title and one line each, 8 shown with **Show more** for the rest. A starter goes to step 4. **Existing YAML file** opens a panel instead: a path field that takes any file name, a list "YAML files on `<branch>`" of every `.yml` and `.yaml` file on the branch (`candidates` from a check, at most 200; a click picks the file and checks it), **Check**, **Continue** (enabled when the file exists on the branch) and, when it is missing or does not compile, its diagnostics. When the path in the field is not on the branch, the check made as the panel opens puts in a listed file whose name holds "pipeline", else the first listed |
 | 4 Review | "Review your pipeline YAML" | On the left the YAML, read-only with line numbers, with **Copy YAML**, **Download**, **Edit**, **Check YAML** and, once edited, **Discard edits**. On the right the form: **Name** (one to 100 characters, names ignore case), the **Folder** picker, **YAML path** and **Branch**, a status line, **Check again**, and the buttons **Save** and **Save and run** |
 

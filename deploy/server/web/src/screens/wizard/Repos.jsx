@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Step 2, Select: a filter bar over the connection's repository list (25 a page, Load more), or,
-// when the kind has no list or the call fails, a typed repository path that a Check reads from the
-// host so a typo is caught here. A host limit (429) is not a failure of the list: the list stays,
-// with the wait and a Retry.
+// Step 2, Select: every repository of the connection, read in one call (all=true) and grouped by
+// project, with a filter bar that narrows them in the browser; or, when the kind has no list or the
+// call fails, a typed repository path that a Check reads from the host so a typo is caught here. A
+// host limit (429) is not a failure of the list: the wait shows with a Retry.
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../../lib/api.js';
-import { failure, groupRepos, listMode, SEARCH_DEBOUNCE_MS } from '../../lib/wizard.js';
+import { failure, filterRepos, groupRepos, listMode } from '../../lib/wizard.js';
 import { useAction } from '../../hooks.js';
 import { Diagnostics } from '../../ui/Diagnostics.jsx';
 import { Empty } from '../../ui/Empty.jsx';
@@ -15,41 +15,32 @@ import { Glyph } from '../../ui/Glyph.jsx';
 import { Select } from '../../ui/Select.jsx';
 import { BranchGlyph, FolderGlyph, LIST, ROW_BUTTON, ROW_RULE, RepoGlyph } from './parts.jsx';
 
-const PAGE = 25;
-
 export default function Repos({ project, conn, conns, state, onConnection, onPick }) {
   const [text, setText] = useState('');
-  const [q, setQ] = useState('');
-  const [list, setList] = useState({ items: [], next: null, listable: true, loading: true, error: null });
+  const [typed, setTyped] = useState(false);
+  const [list, setList] = useState({ items: [], truncated: false, listable: true, loading: true, error: null });
   const live = useRef(0);
 
-  useEffect(() => {
-    const t = setTimeout(() => setQ(text.trim()), SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(t);
-  }, [text]);
-
-  const load = async (cursor) => {
+  const load = async () => {
     const id = ++live.current;
-    setList((l) => ({ ...l, loading: true, error: null, items: cursor ? l.items : [] }));
+    setList((l) => ({ ...l, loading: true, error: null }));
     try {
-      const r = await api(`/api/connections/${conn.id}/repositories?limit=${PAGE}&q=${encodeURIComponent(q)}${cursor ? '&cursor=' + encodeURIComponent(cursor) : ''}`);
-      if (id === live.current) setList((l) => ({ items: cursor ? [...l.items, ...r.items] : r.items, next: r.nextCursor, listable: r.listable, loading: false, error: null }));
+      const r = await api(`/api/connections/${conn.id}/repositories?all=true`);
+      if (id === live.current) setList({ items: r.items, truncated: r.truncated, listable: r.listable, loading: false, error: null });
     } catch (error) {
       if (id !== live.current) return;
       // a host limit keeps the list as it was, with a Retry; any other failure falls back to typing
-      if (error.status === 429) setList((l) => ({ ...l, loading: false, error, retryAt: cursor ?? null }));
-      else setList({ items: [], next: null, listable: false, loading: false, error });
+      if (error.status === 429) setList((l) => ({ ...l, loading: false, error }));
+      else setList({ items: [], truncated: false, listable: false, loading: false, error });
     }
   };
   useEffect(() => {
-    load(null);
-  }, [conn.id, q]);
-  useEffect(() => {
     setText('');
-    setQ('');
+    setTyped(false);
+    load();
   }, [conn.id]);
 
-  if (listMode(list) === 'typed') {
+  if (typed || listMode(list) === 'typed') {
     return <Typed project={project} conn={conn} state={state} error={list.error} onPick={onPick} />;
   }
   const options = conns.map((c) => ({ value: c.name, label: c.name }));
@@ -77,31 +68,44 @@ export default function Repos({ project, conn, conns, state, onConnection, onPic
       {list.error && (
         <div className="mb-4 flex flex-wrap items-center gap-3 rounded-ctl bg-wait-tint px-3.5 py-2.5 text-wait" role="alert">
           <p className="min-w-0 flex-1">{failure(list.error)}</p>
-          <button type="button" disabled={list.loading} onClick={() => load(list.retryAt)}>
+          <button type="button" disabled={list.loading} onClick={load}>
             Retry
           </button>
         </div>
       )}
-      <Repositories list={list} q={q} onPick={onPick} onMore={() => load(list.next)} />
+      <Repositories list={list} q={text.trim()} onPick={onPick} onType={() => setTyped(true)} />
     </div>
   );
 }
 
-// Repositories shows the list as a tree: one folder per namespace (the project on Azure DevOps, the
+// Repositories shows the list as a tree: one folder per namespace (the project on an ms-git-repos host, the
 // owner or group elsewhere), closed until opened, open at once when a filter is typed or there is
-// only one folder. Expand all and Collapse all set every folder.
-function Repositories({ list, q, onPick, onMore }) {
+// only one folder. Expand all and Collapse all set every folder. A list cut at the server's limit
+// says so and offers the typed path.
+function Repositories({ list, q, onPick, onType }) {
   const [open, setOpen] = useState({}); // folder -> true or false; a folder not in it takes the default
   if (list.error && list.items.length === 0) return null; // the alert above says why
   if (list.loading && list.items.length === 0) return <p className={`${LIST} py-4 text-ink-2`}>Loading repositories</p>;
-  if (list.items.length === 0 && !list.next) {
+  const items = filterRepos(list.items, q);
+  const truncated = list.truncated && (
+    <p className="mt-4 text-ink-2" role="status">
+      Only the first {list.items.length} repositories are listed.{' '}
+      <button type="button" className="text" onClick={onType}>
+        Type a repository path
+      </button>
+    </p>
+  );
+  if (items.length === 0) {
     return (
-      <div className={LIST}>
-        <Empty>{q ? `No repository matches “${q}”.` : 'This connection lists no repositories.'}</Empty>
-      </div>
+      <>
+        <div className={LIST}>
+          <Empty>{q ? `No repository matches “${q}”.` : 'This connection lists no repositories.'}</Empty>
+        </div>
+        {truncated}
+      </>
     );
   }
-  const tree = groupRepos(list.items);
+  const tree = groupRepos(items);
   const folders = tree.filter((t) => t.group !== '');
   const isOpen = (g) => open[g] ?? (Boolean(q) || folders.length === 1);
   const setAll = (v) => setOpen(Object.fromEntries(folders.map((t) => [t.group, v])));
@@ -110,7 +114,7 @@ function Repositories({ list, q, onPick, onMore }) {
       {folders.length > 1 && (
         <div className="mb-2 flex items-center gap-2 text-sm">
           <span className="text-ink-2" role="status">
-            {folders.length} folders, {list.items.length} repositories{list.next ? ' so far' : ''}
+            {folders.length} folders, {items.length} repositories
           </span>
           <button type="button" className="text" onClick={() => setAll(true)}>
             Expand all
@@ -145,13 +149,7 @@ function Repositories({ list, q, onPick, onMore }) {
           ),
         )}
       </ul>
-      {list.next && (
-        <div className="mt-4">
-          <button type="button" disabled={list.loading} onClick={onMore}>
-            {list.loading ? 'Loading' : 'Load more'}
-          </button>
-        </div>
-      )}
+      {truncated}
     </>
   );
 }

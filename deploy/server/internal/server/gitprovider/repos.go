@@ -98,6 +98,45 @@ func ListRepositories(ctx context.Context, hc *http.Client, kind, connURL string
 	}
 }
 
+// repoAllLimit bounds AllRepositories: 20 host pages of 100.
+const repoAllLimit = 20 * repoScanPerPage
+
+// AllRepositories reads every repository the connection's token can see, as ListRepositories does
+// page by page, so a picker can group and filter them without paging. truncated says the token
+// sees more than the first 2000.
+// shortcut: stops at 2000 repositories (20 host calls), page with ListRepositories past that or
+// add a host search call when a token sees more (TD-147).
+func AllRepositories(ctx context.Context, hc *http.Client, kind, connURL string, auth Auth) (repos []Repo, truncated bool, err error) {
+	if !Listable(kind) {
+		return nil, false, fmt.Errorf("a %s connection has no repository list", kind)
+	}
+	base, err := CheckConnectionURL(connURL)
+	if err != nil {
+		return nil, false, err
+	}
+	perPage := repoScanPerPage
+	if kind == MSGit {
+		perPage = repoAllLimit // one answer holds the whole organization
+	}
+	for page := 1; ; page++ {
+		rs, more, err := listRepoPage(ctx, hc, kind, base, auth, page, perPage)
+		if err != nil {
+			return nil, false, err
+		}
+		for _, r := range rs {
+			if CheckRepoPath(r.Path) == nil {
+				repos = append(repos, r)
+			}
+		}
+		if !more {
+			return repos, false, nil
+		}
+		if page*perPage >= repoAllLimit {
+			return repos, true, nil
+		}
+	}
+}
+
 // listRepoPage reads host page number page of perPage repositories; more says another page follows.
 func listRepoPage(ctx context.Context, hc *http.Client, kind string, base *url.URL, auth Auth, page, perPage int) (repos []Repo, more bool, err error) {
 	switch kind {

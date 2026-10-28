@@ -1,6 +1,6 @@
 # DotNetCli@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented after v1, in the fourth Tier 2 batch ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
 
 > Tier: T2. Implemented after the v1 core.
 
@@ -25,7 +25,7 @@ push them to a NuGet feed.
 
 | Input | Aliases | Type | Default | Allowed values | Required | Description |
 |---|---|---|---|---|---|---|
-| `cloudConnection` | `ConnectedServiceName` | connection:cloud | — | — | No | Cloud connection that uses workload identity federation. Integration tests can get cloud credentials from it without a stored secret. |
+| `cloudConnection` | `ConnectedServiceName` | connection:cloud | — | — | No | Not supported yet: setting it fails the compile. Cloud connections with workload identity federation are backlog. |
 | `command` | — | pickList | `build` | `build`, `push`, `pack`, `publish`, `restore`, `run`, `test`, `custom` | Yes | The `dotnet` subcommand to run. `push` runs `dotnet nuget push`. Use `custom` for any other subcommand. |
 | `publishWebProjects` | — | boolean | `true` | `true`, `false` | No. Shown when `command` = `publish`. | Ignore `projects` and publish every web project in the repository. A web project has a `web.config` file or a `wwwroot` folder, or uses a web SDK. |
 | `projects` | — | multiLine | — | — | No. Shown when `command` = `build`, `restore`, `run`, `test` or `custom`, or `publishWebProjects` = `false`. | Projects or solutions to act on, as paths or glob patterns relative to the repository root. |
@@ -38,24 +38,24 @@ push them to a NuGet feed.
 | `modifyOutputPath` | — | boolean | `true` | `true`, `false` | No. Shown when `command` = `publish`. | When `arguments` sets an output path, put each project's output in a subfolder named after the project. |
 | `packagesToPush` | `searchPatternPush` | filePath | `$(Build.ArtifactStagingDirectory)/*.nupkg` | — | When `command` = `push` | Packages to push. Glob patterns separated by `;`. A leading `!` excludes. |
 | `nuGetFeedType` | — | pickList | `internal` | `internal`, `external` | When `command` = `push` | Push to a feed of the platform (`internal`) or to an external NuGet server (`external`). |
-| `publishPlatformFeed` | `feedPublish` | string | — | — | When `command` = `push` and `nuGetFeedType` = `internal` | Platform feed to push to. |
+| `publishPlatformFeed` | `feedPublish` | connection:package-feed | — | — | When `command` = `push` and `nuGetFeedType` = `internal` | Platform feed to push to: a `package-feed` connection, whose token is the API key. |
 | `publishFeedCredentials` | `externalEndpoint` | connection:package-feed | — | — | When `command` = `push` and `nuGetFeedType` = `external` | Package-feed connection with the external server's URL and API key. |
-| `packagesToPack` | `searchPatternPack` | filePath | `**/*.csproj` | — | When `command` = `pack` | `.csproj` or `.nuspec` files to pack. Glob patterns separated by `;`. A leading `!` excludes. |
+| `packagesToPack` | `searchPatternPack` | filePath | `**/*.csproj` | — | When `command` = `pack` | Project files to pack. Glob patterns separated by `;`. A leading `!` excludes. A `.nuspec` file fails the task: pack it with `NuGetCli@1`. |
 | `configuration` | `configurationToPack` | string | `$(BuildConfiguration)` | — | No. Shown when `command` = `pack`. | Build configuration to pack, for project files. |
 | `packDirectory` | `outputDir` | filePath | `$(Build.ArtifactStagingDirectory)` | — | No. Shown when `command` = `pack`. | Folder for the new packages. When it is empty, each package goes next to its project. |
 | `nobuild` | — | boolean | `false` | `true`, `false` | No. Shown when `command` = `pack`. | Skip the build before packing (`--no-build`). |
 | `includesymbols` | — | boolean | `false` | `true`, `false` | No. Shown when `command` = `pack`. | Also create symbol packages (`--include-symbols`). |
 | `includesource` | — | boolean | `false` | `true`, `false` | No. Shown when `command` = `pack`. | Put the source files in the package (`--include-source`). |
-| `requestTimeout` | — | int | `300000` | — | No | Timeout for each package download request, in milliseconds. The maximum is `600000`. |
+| `requestTimeout` | — | int | `300000` | — | No | Timeout of each `push`, in milliseconds, passed to `dotnet nuget push --timeout` in whole seconds. The maximum is `600000`. Other commands ignore it. |
 | `feedsToUse` | `selectOrConfig` | pickList | `select` | `select`, `config` | When `command` = `restore` | Pick the feeds here (`select`), or use a `NuGet.config` from the repository (`config`). |
-| `platformFeed` | `feedRestore` | string | — | — | No. Shown when `feedsToUse` = `select` and `command` = `restore`. | Platform feed to restore from, written as `feed` or `project/feed`. It is added to the generated `NuGet.config`. |
+| `platformFeed` | `feedRestore` | connection:package-feed | — | — | No. Shown when `feedsToUse` = `select` and `command` = `restore`. | Platform feed to restore from: a `package-feed` connection. Its URL is added to the generated `NuGet.config`. |
 | `includeNuGetOrg` | — | boolean | `true` | `true`, `false` | No. Shown when `feedsToUse` = `select` and `command` = `restore`. | Add nuget.org to the generated `NuGet.config`. |
 | `nugetConfigPath` | — | filePath | — | — | No. Shown when `feedsToUse` = `config` and `command` = `restore`. | Path of the repository's `NuGet.config`. |
-| `externalFeedCredentials` | `externalEndpoints` | connection:package-feed | — | — | No. Shown when `feedsToUse` = `config` and `command` = `restore`. | Package-feed connections for the external feeds that `NuGet.config` lists. Leave it empty for platform feeds. |
+| `externalFeedCredentials` | `externalEndpoints` | connection:package-feed | — | Comma-separated `package-feed` connection names | No. Shown when `feedsToUse` = `config` and `command` = `restore`. | Package-feed connections for the feeds that `NuGet.config` lists. Each gives its credentials to the sources with its URL. |
 | `noCache` | — | boolean | `false` | `true`, `false` | No. Shown when `command` = `restore`. | Do not use packages from the machine's local cache. |
 | `restoreDirectory` | `packagesDirectory` | string | — | — | No. Shown when `command` = `restore`. | Folder to restore packages into. When it is empty, the default NuGet package cache is used. |
 | `verbosityRestore` | — | pickList | `Normal` | `-`, `Quiet`, `Minimal`, `Normal`, `Detailed`, `Diagnostic` | No. Shown when `command` = `restore`. | How much detail `restore` writes to the log. |
-| `publishPackageMetadata` | — | boolean | `true` | `true`, `false` | No. Shown when `command` = `push` and `nuGetFeedType` = `internal`. | Attach run data, such as the run number and commit, to the pushed package. |
+| `publishPackageMetadata` | — | boolean | `true` | `true`, `false` | No. Shown when `command` = `push` and `nuGetFeedType` = `internal`. | Accepted so that migrated pipelines compile, and has no effect: the platform keeps no package metadata, since it hosts no feed. |
 | `versioningScheme` | — | pickList | `off` | `off`, `byPrereleaseNumber`, `byEnvVar`, `byBuildNumber`, `bySemVerBuildNumber` | When `command` = `pack` | How to set the package version. `byPrereleaseNumber` gives `X.Y.Z-ci-<datetime>`. `byEnvVar` reads a variable. `byBuildNumber` and `bySemVerBuildNumber` use the run number. Does not work with included referenced projects. |
 | `versionEnvVar` | — | string | — | — | When `versioningScheme` = `byEnvVar` and `command` = `pack` | Name of the variable that holds the version, without `$`, `$env` or `%`. |
 | `majorVersion` | `requestedMajorVersion` | string | `1` | — | When `versioningScheme` = `byPrereleaseNumber` and `command` = `pack` | `X` in the version `X.Y.Z`. |
@@ -71,23 +71,50 @@ None.
 
 ## Behaviour
 
-1. The agent expands `$(var)` macros in the inputs.
-2. The task finds `dotnet` on the `PATH`. When it is missing, the task fails.
-3. The task resolves its targets. For `publish` with `publishWebProjects: true`, it searches
-   for web projects. Otherwise it matches `projects`, `packagesToPack` or `packagesToPush`. A
-   pattern that matches nothing fails the task.
-4. For `restore`, it writes a temporary `NuGet.config` with the chosen feeds and the
-   credentials from the connections. It deletes the file when the step ends.
-5. It runs `dotnet <command>` once per target, adding `arguments` or `restoreArguments`:
-   - `test` with `publishTestResults: true` adds a TRX logger and a results folder under
-     `$(Agent.TempDirectory)`, then publishes the results to the run.
-   - `publish` zips the output when `zipAfterPublish: true`.
-   - `pack` sets the version from `versioningScheme` and adds `--no-build`,
-     `--include-symbols` and `--include-source` as chosen.
-   - `push` runs `dotnet nuget push` for each package, with the API key from
-     `publishFeedCredentials`.
-6. `platformFeed` and `publishPlatformFeed` name a feed of the platform's package feed. That
-   service is backlog. Until it exists, a step that uses either input fails.
+1. The agent expands `$(var)` macros in the inputs. A default such as `$(BuildConfiguration)`
+   that no variable sets is left out.
+2. The task finds `dotnet` on the step's `PATH`, which includes what `InstallDotNet@1` put
+   there. When it is missing, the task fails.
+3. The task resolves its targets under `System.DefaultWorkingDirectory`. For `publish` with
+   `publishWebProjects: true`, it takes every `.csproj`, `.vbproj` and `.fsproj` with a
+   `web.config` file or a `wwwroot` folder beside it, or a web SDK. Otherwise it matches
+   `projects` (one pattern per line), `packagesToPack` or `packagesToPush`. A pattern that
+   matches nothing fails the task. Without `projects`, `build`, `restore`, `run`, `test` and
+   `custom` run once, in the working folder.
+4. It runs `dotnet <command>` once per target, adding `arguments` or `restoreArguments`. Every
+   target runs, also after one fails; a failure of any fails the task.
+   - `build`, `run`, `test`, `publish` and `custom` run in `workingDirectory`.
+   - `test` with `publishTestResults: true` adds `--logger trx --results-directory <dir>`,
+     `<dir>` being a new folder in `$(Agent.TempDirectory)`, then publishes the TRX files
+     there as the test run `testRunTitle`, also when tests failed. Do not pass
+     `--results-directory` in `arguments` then.
+   - `publish` with `modifyOutputPath: true` and an `-o`, `--output` or `--output=` folder in
+     `arguments` moves each project's output into a subfolder named after the project. With
+     `zipAfterPublish: true`, each output folder becomes `<folder>.zip` and the folder is
+     deleted. Without an output folder in `arguments`, there is nothing to zip, and the task
+     warns.
+   - `pack` adds `--output packDirectory`, `--configuration`, `--no-build`,
+     `--include-symbols`, `--include-source`, `-p:<token>=<value>` for each `buildProperties`
+     pair, and `--verbosity` (`-` leaves it out). The version goes in as
+     `-p:PackageVersion=<version>`: `byPrereleaseNumber` gives
+     `X.Y.Z-ci-<yyyyMMdd-HHmmss>` in UTC; `byEnvVar` reads the environment variable or
+     pipeline variable `versionEnvVar`; `byBuildNumber` takes the first `X.Y.Z` or `X.Y.Z.W`
+     in `$(Build.BuildNumber)`; `bySemVerBuildNumber` takes the whole run number, which must
+     be a semantic version. A run number or variable that gives no version fails the task.
+5. `restore` handles feeds as `NuGetCli@1` does
+   ([NuGetCli.md](NuGetCli.md#behaviour)): `feedsToUse: select` writes a `NuGet.Config` with
+   `<clear />`, the `platformFeed` connection and nuget.org, passed with `--configfile`;
+   `config` passes `nugetConfigPath` and gives each `externalFeedCredentials` connection to
+   the sources with its URL. Credentials go to `dotnet` in
+   `NuGetPackageSourceCredentials_<source>` environment variables, never in a file. The
+   generated file is deleted when the step ends. `noCache` adds `--no-cache`,
+   `restoreDirectory` adds `--packages`, and `verbosityRestore` adds `--verbosity`.
+6. `push` runs `dotnet nuget push <package> --source push --api-key <key>` for each package,
+   to the `publishPlatformFeed` (`internal`) or `publishFeedCredentials` (`external`)
+   connection; both are `package-feed` connections and work the same way. `dotnet nuget push`
+   has no config file option, so it runs in a temporary folder whose `NuGet.Config` names the
+   connection's URL as the source `push`. The key is the connection's token; a user name and
+   password connection sends a stand-in key and the credentials.
 7. Output lines go through the secret masker before they reach the log.
 8. Any `dotnet` call that exits with a non-zero code fails the task.
 

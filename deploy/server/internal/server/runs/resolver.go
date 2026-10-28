@@ -32,6 +32,8 @@ type pinned struct {
 	ref    string // the full ref it was pinned from; "": pinned by SHA
 	sha    string
 	pull   *gitprovider.PullRequest // the pull request whose head self builds
+	// files is the pinned version of a template library (ADR 0027), which has no mirror; nil for git.
+	files map[string]string
 }
 
 // Pin resolves a repository resource's ref, a branch, tag or SHA, to a commit on the mirror (KTD14).
@@ -42,6 +44,9 @@ type pinned struct {
 func (s *session) Pin(repo ytree.Repo, ref string) (string, error) {
 	if pr := s.req.PullRequest; pr != nil && pr.Fork {
 		return "", errors.New("a pull request from a fork cannot pin repository resources")
+	}
+	if repo.Type == "library" {
+		return s.pinLibrary(repo, ref)
 	}
 	conn, err := s.connection(repo.Endpoint)
 	switch {
@@ -79,6 +84,23 @@ func (s *session) Pin(repo ytree.Repo, ref string) (string, error) {
 	}
 	s.repos[repo.Alias] = p
 	return p.sha, nil
+}
+
+// pinLibrary pins a repository resource of type library to a version of the project's library of
+// that name; an override in the request (a rerun or redeploy) names the version by id.
+func (s *session) pinLibrary(repo ytree.Repo, ref string) (string, error) {
+	if o, ok := s.req.Repositories[repo.Alias]; ok {
+		ref = o.SHA
+	}
+	v, full, err := store.PinTemplateLibrary(s.ctx, s.c.DB, s.req.Pipeline.Project, repo.Name, ref)
+	if err != nil {
+		return "", err
+	}
+	if v.Files == nil {
+		v.Files = map[string]string{}
+	}
+	s.repos[repo.Alias] = &pinned{ref: full, sha: v.ID, files: v.Files}
+	return v.ID, nil
 }
 
 func (s *session) PoolExists(name string) bool {

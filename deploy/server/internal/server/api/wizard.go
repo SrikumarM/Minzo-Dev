@@ -130,7 +130,8 @@ type repoJSON struct {
 
 // connectionRepositories lists the repositories of a git connection the caller creates pipelines
 // from: connections.view on it (Own: its creator) and pipelines.create in its project. A kind
-// without a list API answers an empty list with listable false.
+// without a list API answers an empty list with listable false. all=true answers every repository
+// in one call (AllRepositories), with truncated true past its limit, and takes no q or cursor.
 func (s *Server) connectionRepositories(c *call) error {
 	conn, err := s.pathConnection(c, rbac.ConnectionsView)
 	if err != nil {
@@ -156,10 +157,15 @@ func (s *Server) connectionRepositories(c *call) error {
 	if utf8.RuneCountInString(q.Get("q")) > 200 {
 		return badRequest("q must be at most 200 characters")
 	}
+	all := q.Get("all") == "true"
+	if all && (q.Get("q") != "" || q.Get("cursor") != "") {
+		return badRequest("all takes no q or cursor")
+	}
 	out := struct {
 		Items      []repoJSON `json:"items"`
 		NextCursor *string    `json:"nextCursor"`
 		Listable   bool       `json:"listable"`
+		Truncated  bool       `json:"truncated"`
 	}{Items: []repoJSON{}}
 	if !gitprovider.Listable(conn.Kind) {
 		writeJSON(c.w, http.StatusOK, out)
@@ -180,7 +186,12 @@ func (s *Server) connectionRepositories(c *call) error {
 	}
 	ctx, cancel := context.WithTimeout(c.ctx(), 30*time.Second)
 	defer cancel()
-	pg, err := gitprovider.ListRepositories(ctx, hc, conn.Kind, conn.URL, auth, strings.TrimSpace(q.Get("q")), q.Get("cursor"), limit)
+	var pg gitprovider.RepoPage
+	if all {
+		pg.Items, out.Truncated, err = gitprovider.AllRepositories(ctx, hc, conn.Kind, conn.URL, auth)
+	} else {
+		pg, err = gitprovider.ListRepositories(ctx, hc, conn.Kind, conn.URL, auth, strings.TrimSpace(q.Get("q")), q.Get("cursor"), limit)
+	}
 	var rl *gitprovider.RateLimitError
 	switch {
 	case errors.As(err, &rl):
@@ -212,6 +223,13 @@ type checkSource struct {
 func (s checkSource) ReadFile(repo ytree.Repo, sha, p string) ([]byte, error) {
 	if repo.Alias == "self" {
 		return s.self.ReadFile(repo, sha, p)
+	}
+	if files, ok := s.res.libs[repo.Alias]; ok {
+		body, ok := files[p]
+		if !ok {
+			return nil, fmt.Errorf("%s@%s: %w", p, repo.Alias, fs.ErrNotExist)
+		}
+		return []byte(body), nil
 	}
 	m := s.res.pinned[repo.Alias]
 	if m == nil {
@@ -253,9 +271,21 @@ type checkResolver struct {
 	remoteOf func(path string) (gitprovider.Remote, error)
 	mirrors  *gitprovider.Mirrors
 	pinned   map[string]*gitprovider.Mirror // by alias
+	libs     map[string]map[string]string   // the pinned template library versions, by alias
 }
 
 func (r *checkResolver) Pin(repo ytree.Repo, ref string) (string, error) {
+	if repo.Type == "library" {
+		v, _, err := store.PinTemplateLibrary(r.ctx, r.db, r.project, repo.Name, ref)
+		if err != nil {
+			return "", err
+		}
+		if r.libs == nil {
+			r.libs = map[string]map[string]string{}
+		}
+		r.libs[repo.Alias] = v.Files
+		return v.ID, nil
+	}
 	if r.own == nil || (repo.Endpoint != "" && !strings.EqualFold(repo.Endpoint, r.own.Name)) {
 		return "", fmt.Errorf("repository '%s' is not pinned by a check; it is pinned when a run starts", repo.Alias)
 	}

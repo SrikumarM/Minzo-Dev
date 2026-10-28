@@ -1,6 +1,6 @@
 # MsBuildRun@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented after v1, in the third Tier 2 batch ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
 
 > Tier: T2. Implemented after the v1 core.
 
@@ -47,11 +47,28 @@ None.
 
 1. The agent expands `$(var)` macros in the inputs.
 2. The task finds MSBuild by `msbuildVersion` and `msbuildArchitecture`, or at
-   `msbuildLocation`. When none is found, the task fails.
+   `msbuildLocation` (a file, or a folder that holds `MSBuild.exe` or `msbuild`):
+   - On Windows, 15.0 and later come from `vswhere.exe` under
+     `%ProgramFiles(x86)%\Microsoft Visual Studio\Installer`; 14.0 and 12.0 from
+     `%ProgramFiles(x86)%\MSBuild\<version>\Bin`; 4.0 from the .NET Framework folder. `x64` and
+     `arm64` pick the `amd64` and `arm64` folders under `Bin`, and `Framework64` for 4.0.
+   - A requested version that is not installed falls back to the newest one, with a warning.
+   - On Linux and macOS, the task runs `msbuild` from the step's `PATH`, whatever the version and
+     architecture.
+
+   When no MSBuild is found, the task fails.
 3. It matches `solution`. No match fails the task.
 4. For each match, it runs MSBuild with `/p:Platform`, `/p:Configuration`, `/m` when chosen,
-   and `msbuildArguments`. With `clean: true`, it runs the `Clean` target first.
-5. MSBuild errors and warnings are reported as run issues, with their file and line.
+   and `msbuildArguments`. With `clean: true`, it runs the `Clean` target first, in its own call.
+   Every call also gets `/nologo` and `/nr:false`, so no MSBuild node outlives the step. With
+   `restoreNugetPackages: true` the build call adds `/restore /p:RestorePackagesConfig=true`,
+   which restores `PackageReference` and `packages.config` projects with MSBuild 16.5 or later.
+   With `createLogFile: true` it adds `/fl /flp:LogFile=<file>.log;Verbosity=<logFileVerbosity>`,
+   so the log sits next to the solution or project. With `logProjectEvents: true` it adds
+   `/clp:PerformanceSummary`, which prints the time each project took at the end of the log.
+   MSBuild runs in the folder of the matched file. The first build that fails stops the task.
+5. MSBuild's error and warning lines, `file(line,col): error CODE: text`, are reported as
+   run issues with their file, line and code, once each ([TD-150](../tech-debt.md#register)).
 6. A non-zero exit code fails the task.
 
 ## Examples

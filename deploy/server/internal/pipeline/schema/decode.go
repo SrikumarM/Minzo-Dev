@@ -74,6 +74,7 @@ type builder struct {
 	c         Checker
 	l         *diag.List
 	repos     []string // repository aliases, for checkout
+	libraries []string // aliases of repository resources of type library, which checkout refuses
 	pipelines []string // pipeline resource aliases, for download
 	trig      Triggers
 	at        map[any]where
@@ -772,6 +773,8 @@ func (b *builder) checkout(s *plan.Step, f map[string]*ytree.Node, value *ytree.
 		return nil
 	case alias != "self" && !contains(b.repos, alias):
 		b.errorf(value.Pos, "checkout '%s' needs a repository resource named '%s', or 'self' or 'none'", alias, alias)
+	case contains(b.libraries, alias):
+		b.errorf(value.Pos, "checkout '%s' names a template library, which has no files to check out; use it only in template references", alias)
 	}
 	s.Kind, s.Repository = plan.StepCheckout, alias
 	for _, k := range checkoutKeys {
@@ -958,8 +961,16 @@ func (b *builder) resources(n *ytree.Node) []plan.Pipeline {
 			if a := rf["repository"]; a != nil {
 				b.repos = append(b.repos, a.Value)
 			}
-			if t := rf["type"]; t != nil {
-				b.oneOf(t, "git", "git", "github", "gitlab")
+			if t := rf["type"]; t != nil && b.oneOf(t, "git", "git", "github", "gitlab", "library") == "library" {
+				if a := rf["repository"]; a != nil {
+					b.libraries = append(b.libraries, a.Value)
+				}
+				for _, k := range []string{"endpoint", "trigger"} {
+					if v := rf[k]; v != nil {
+						b.errorf(v.Pos, "a repository resource of type library has no '%s': its library is in the pipeline's project", k)
+					}
+				}
+				continue
 			}
 			if t := rf["trigger"]; t != nil && rf["repository"] != nil {
 				for _, k := range []string{"name", "endpoint", "trigger"} {

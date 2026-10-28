@@ -9,10 +9,12 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -271,11 +273,17 @@ var (
 // Author is who a commit the server makes is by; it is also the committer.
 type Author struct{ Name, Email string }
 
-// CommitFile writes content to path on branch as one commit on top of base, and pushes it with the
-// remote's credentials. The push is a fast-forward, so a branch that moved past base is ErrMoved
-// and the host keeps its commits. A host that refuses the push, for a protected branch or a token
-// without write access, is an error with the host's reason. It returns the new commit.
+// CommitFile writes content to path on branch as one commit on top of base, as CommitFiles does.
 func (m *Mirror) CommitFile(ctx context.Context, branch, base, path string, content []byte, message string, author Author) (string, error) {
+	return m.CommitFiles(ctx, branch, base, map[string][]byte{path: content}, message, author)
+}
+
+// CommitFiles writes each file of files (a nil content deletes the path) to branch as one commit on
+// top of base, and pushes it with the remote's credentials. The push is a fast-forward, so a branch
+// that moved past base is ErrMoved and the host keeps its commits. A host that refuses the push, for
+// a protected branch or a token without write access, is an error with the host's reason. It
+// returns the new commit; a change that leaves the tree as it is, is ErrUnchanged.
+func (m *Mirror) CommitFiles(ctx context.Context, branch, base string, files map[string][]byte, message string, author Author) (string, error) {
 	ref := "refs/heads/" + branch
 	if err := CheckRef(ref); err != nil {
 		return "", err
@@ -283,8 +291,10 @@ func (m *Mirror) CommitFile(ctx context.Context, branch, base, path string, cont
 	if !ValidSHA(base) {
 		return "", fmt.Errorf("invalid commit SHA %q", base)
 	}
-	if path == "" || strings.ContainsAny(path, "\n\r\x00") {
-		return "", fmt.Errorf("invalid file path %q", path)
+	for path := range files {
+		if path == "" || strings.ContainsAny(path, "\t\n\r\x00") {
+			return "", fmt.Errorf("invalid file path %q", path)
+		}
 	}
 	m.lock.Lock()
 	defer m.lock.Unlock()
@@ -303,23 +313,33 @@ func (m *Mirror) CommitFile(ctx context.Context, branch, base, path string, cont
 	if err != nil {
 		return "", err
 	}
-	blob, err := m.git(ctx, bytes.NewReader(content), "hash-object", "-w", "--stdin")
-	if err != nil {
-		return "", err
+	// --index-info takes each path on stdin, so no argument carries one; mode 0 removes the path.
+	var info strings.Builder
+	for _, path := range slices.Sorted(maps.Keys(files)) {
+		content := files[path]
+		if content == nil {
+			fmt.Fprintf(&info, "0 %s\t%s\n", strings.Repeat("0", 40), path)
+			continue
+		}
+		blob, err := m.git(ctx, bytes.NewReader(content), "hash-object", "-w", "--stdin")
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&info, "100644 %s\t%s\n", bytes.TrimSpace(blob), path)
 	}
 	// A private index builds the new tree in the bare mirror; nothing else reads it.
 	index := filepath.Join(m.Path, "ci-edit-"+strconv.FormatInt(time.Now().UnixNano(), 36)+".index")
 	defer os.Remove(index)
-	ix := func(args ...string) ([]byte, error) {
-		return m.ms.runEnv(ctx, m.Path, "", []string{"GIT_INDEX_FILE=" + index}, nil, args...)
+	ix := func(stdin io.Reader, args ...string) ([]byte, error) {
+		return m.ms.runEnv(ctx, m.Path, "", []string{"GIT_INDEX_FILE=" + index}, stdin, args...)
 	}
-	if _, err := ix("read-tree", "--end-of-options", base); err != nil {
+	if _, err := ix(nil, "read-tree", "--end-of-options", base); err != nil {
 		return "", err
 	}
-	if _, err := ix("update-index", "--add", "--cacheinfo", "100644,"+strings.TrimSpace(string(blob))+","+path); err != nil {
+	if _, err := ix(strings.NewReader(info.String()), "update-index", "--index-info"); err != nil {
 		return "", err
 	}
-	tree, err := ix("write-tree")
+	tree, err := ix(nil, "write-tree")
 	if err != nil {
 		return "", err
 	}

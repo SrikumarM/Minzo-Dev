@@ -31,6 +31,10 @@ const (
 	EnvironmentsCreate        Permission = "environments.create"
 	EnvironmentsChecksEdit    Permission = "environments.checks.edit"
 	EnvironmentsResourcesEdit Permission = "environments.resources.edit"
+	TemplatesView             Permission = "templates.view"
+	TemplatesCreate           Permission = "templates.create"
+	TemplatesEdit             Permission = "templates.edit"
+	TemplatesDelete           Permission = "templates.delete"
 	PoolsView                 Permission = "pools.view"
 	PoolsCreate               Permission = "pools.create"
 	AgentsView                Permission = "agents.view"
@@ -160,6 +164,10 @@ var Catalogue = []Entry{
 	{EnvironmentsCreate, "Environments", "Environments", "Create environments", Project, true},
 	{EnvironmentsChecksEdit, "Environments", "Environments", "Edit approvals and checks", Project, true},
 	{EnvironmentsResourcesEdit, "Environments", "Environments", "Edit and remove resources", Project, true},
+	{TemplatesView, "Templates", "Templates", "View template libraries and their history", Project, true},
+	{TemplatesCreate, "Templates", "Templates", "Create template libraries", Project, true},
+	{TemplatesEdit, "Templates", "Templates", "Change template files, tags and restore versions, and sync with git", Project, true},
+	{TemplatesDelete, "Templates", "Templates", "Delete template libraries", Project, true},
 	{PoolsView, "Pools", "Pools and agents", "View pools", Global, false},
 	{PoolsCreate, "Pools", "Pools and agents", "Create pools", Global, false},
 	{AgentsView, "Agents", "Pools and agents", "View agents", Global, true},

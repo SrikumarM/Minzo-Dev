@@ -407,6 +407,81 @@ Permission: `pipelines.edit`. Commits the pipeline's YAML file to a branch of it
 
 Errors: `400 bad_request` (a field that breaks its rule, or a `yaml` equal to the file at `commit`), `403 forbidden` (no `pipelines.edit`), `403 own_scope` (`pipelines.edit` at Own on a pipeline the caller did not create), `404 not_found`, `409 conflict` (the branch moved), `502 bad_gateway` (the host refused the push or could not be reached).
 
+### Template libraries
+
+A project's template libraries (ADR 0027; the rules are in [../templates.md](../templates.md)). A library holds `.yml` and `.yaml` files with a linear history of versions; a pipeline reads them through a repository resource of `type: library`. A library is the caller's own when they created it.
+
+### GET /api/projects/{p}/templates
+
+Permission: `templates.view`. The libraries of `{p}` the caller can see, by name, in `items` (not paged).
+
+```json
+{"items": [{"id": 4, "project": "web", "name": "ci-templates", "description": "Shared steps", "createdAt": "2026-10-28T09:00:00Z",
+  "head": 3, "headId": "9b1c…", "headAt": "2026-10-28T10:12:00Z",
+  "sync": {"connection": "templates-repo", "repo": "platform/ci-templates", "branch": "main", "folder": "ci", "syncedAt": "2026-10-28T10:13:00Z", "commit": "41aa…"}}],
+ "nextCursor": null}
+```
+
+`head` is the newest version number, `0` before the first save, and `headId` its id. `sync` is the repository of the last push or pull, `null` when there was none.
+
+### POST /api/projects/{p}/templates
+
+Permission: `templates.create`. Body `{"name": "ci-templates", "description": "Shared steps"}`. `name` is 1 to 100 letters, digits, `.`, `_` or `-`, starting with a letter or digit, unique in the project without regard to case; `description` is optional, at most 1,000 bytes. Response `201 Created` with the library, `head: 0`. Audited as `template.create`. Errors: `400 bad_request`, `403 forbidden`, `409 conflict` (the name is taken).
+
+### GET /api/projects/{p}/templates/{id}
+
+Permission: `templates.view`. The library as in the list, plus `tags: [{"name": "v1.0.0", "version": 2, "id": "…"}]` by name. Errors: `404 not_found`.
+
+### DELETE /api/projects/{p}/templates/{id}
+
+Permission: `templates.delete`. Deletes the library with every version and tag. Pipelines that use it fail to compile from then on, with a diagnostic that names the missing library; a redeploy reuses its stored Plan and is not affected. Response `204 No Content`. Audited as `template.delete`.
+
+### GET /api/projects/{p}/templates/{id}/versions
+
+Permission: `templates.view`. The history, newest first, 50 at a time; `?before=<number>` continues below that version. Each item is `{"number", "id", "parent", "message", "author", "createdAt"}` without files.
+
+### GET /api/projects/{p}/templates/{id}/versions/{version}
+
+Permission: `templates.view`. One version with its files, `{"files": {"steps/build.yml": "…"}}` added to the history fields. `{version}` is a number, a version id or `head`. Errors: `404 not_found`.
+
+### POST /api/projects/{p}/templates/{id}/versions
+
+Permission: `templates.edit`. Adds a version on top of the head. Either changes:
+
+```json
+{"base": "9b1c…", "changes": {"steps/build.yml": "steps:\n  - script: make\n", "old.yml": null}, "message": "Build with make"}
+```
+
+or a restore, `{"base": "9b1c…", "restore": 1}`, which makes the files of version 1 the new head. `base` is the id of the head the change started from, `""` for a library without versions; another head is `409 conflict` and nothing changes. A `null` content deletes the path. `message` defaults to "Update `<paths>`" or "Restore version `<n>`", at most 2,000 bytes. A path is relative, of letters, digits, `.`, `_` and `-` segments, ending in `.yml` or `.yaml`, at most 256 bytes; a version holds at most 200 files of at most 256 KB each and 4 MB in all. The version id is SHA-256 over the parent id and the files, cut to 40 hex digits. Response `201 Created` with the new version without files. Audited as `template.version.create` with the paths or the restored number.
+
+Errors: `400 bad_request` (neither or both of `changes` and `restore`, a bad `base`, or files equal to the head), `404 not_found` (a restore of a version that does not exist), `409 conflict` (the head moved), `422 unprocessable` (a path or size limit).
+
+### PUT /api/projects/{p}/templates/{id}/tags/{tag}
+
+Permission: `templates.edit`. Body `{"version": 2}`. Points the tag at that version, moving it when it exists. `{tag}` follows the library name rule, is a valid git tag name and is not `main`, `latest` or a version id. Response `200 OK` with `{"name", "version", "id"}`. Audited as `template.tag.set`. Errors: `400 bad_request`, `404 not_found` (no such version).
+
+### DELETE /api/projects/{p}/templates/{id}/tags/{tag}
+
+Permission: `templates.edit`. Deletes the tag. Pipelines that pin it fail to compile from then on. Response `204 No Content`. Audited as `template.tag.delete`. Errors: `404 not_found` (no such tag).
+
+### POST /api/projects/{p}/templates/{id}/push
+
+Permission: `templates.edit`, and `connections.view` on the connection. Body:
+
+```json
+{"connection": "templates-repo", "repo": "platform/ci-templates", "branch": "main", "folder": "ci", "message": "Release v1"}
+```
+
+Commits the head version into `folder` (default the repository root) of `branch` as one commit by the caller, with the connection's token, as [PUT /api/projects/{p}/pipelines/{id}/yaml](#put-apiprojectsppipelinesidyaml) does: each library file is written under the folder, and every other `.yml` or `.yaml` file under the folder is deleted; other files stay. The push is a fast-forward. `message` defaults to "Templates `<name>` version `<n>`: `<message>`". The connection, repository, branch and folder are stored on the library. Response `200 OK` with `{"commit": "<SHA>", "version": 3, "unchanged": false}`; a folder that already holds the files is `unchanged: true` with the branch head and no new commit. Audited as `template.push`.
+
+Errors: `400 bad_request` (a field that breaks its rule, a connection that is not a git connection, or a library without versions), `404 not_found` (no such connection, or no such branch on the host), `409 conflict` (the branch moved during the push), `502 bad_gateway` (the host refused the push or could not be reached).
+
+### POST /api/projects/{p}/templates/{id}/pull
+
+Permission: `templates.edit`, and `connections.view` on the connection. Body as for push, without `message`. Reads every `.yml` and `.yaml` file under `folder` at the head of `branch`, by its path relative to the folder, and adds them as a version on top of the head ("Pull from `<repo>@<branch> <sha8>`") when they differ from it. Response `200 OK` with `{"commit": "<SHA>", "version": 4, "unchanged": false}`; `unchanged: true` names the head. Audited as `template.pull` when a version is added.
+
+Errors: as for push, plus `422 unprocessable` (more than 200 files under the folder, or a file over a limit).
+
 ### PUT and DELETE /api/projects/{p}/pipelines/{id}/favourite
 
 Permission: `pipelines.view` in `{p}` (since M14e). `PUT /api/projects/{p}/pipelines/{id}/favourite` stars the pipeline for the caller, and `DELETE /api/projects/{p}/pipelines/{id}/favourite` removes the star. Request body: none. Both answer `204 No Content` and both are idempotent: starring twice, or removing a star that is not there, changes nothing.
@@ -582,7 +657,7 @@ Permission: a signed-in caller. The connection kinds with the text the UI shows,
 }
 ```
 
-The list holds `github`, `gitlab`, `ms-git-repos`, `generic-git`, `registry` and `generic`, in that order. `git` is `true` for the four git kinds. `listsRepositories` is `true` for `github`, `gitlab` and `ms-git-repos`, the kinds with a repository list API ([GET /api/connections/{id}/repositories](#get-apiconnectionsidrepositories)). `nextCursor` is always `null`.
+The list holds `github`, `gitlab`, `ms-git-repos`, `generic-git`, `registry`, `package-feed` and `generic`, in that order. `git` is `true` for the four git kinds. `listsRepositories` is `true` for `github`, `gitlab` and `ms-git-repos`, the kinds with a repository list API ([GET /api/connections/{id}/repositories](#get-apiconnectionsidrepositories)). `nextCursor` is always `null`.
 
 ### GET /api/starters
 
@@ -611,13 +686,14 @@ Permission: a signed-in caller. One starter with its YAML.
 
 ### GET /api/connections/{id}/repositories
 
-Permission: `pipelines.create` in the connection's project, and the connection must be visible under `connections.view` (at Own, one the caller created); a connection the caller cannot see is `404 not_found`. Lists the repositories the connection's token can see, one page at a time, so the wizard can offer a picker.
+Permission: `pipelines.create` in the connection's project, and the connection must be visible under `connections.view` (at Own, one the caller created); a connection the caller cannot see is `404 not_found`. Lists the repositories the connection's token can see, one page at a time or all at once, so the wizard and the Templates Sync dialog can offer a picker.
 
 | Query | Rule |
 |---|---|
 | `limit` | Page size. Default 25, at most 50. Not a whole number from 1: `400 bad_request` |
 | `cursor` | The `nextCursor` of an earlier page. Anything else: `400 bad_request` |
 | `q` | Optional filter, at most 200 characters. A repository is kept when its path or description holds the text in any letter case |
+| `all` | `true` answers every repository in one call: `limit` is ignored, `nextCursor` is `null`, and `truncated` is `true` when the token sees more than the first 2000. With `q` or `cursor`: `400 bad_request` |
 
 ```json
 {
@@ -625,17 +701,18 @@ Permission: `pipelines.create` in the connection's project, and the connection m
     {"path": "platform/orders-api", "defaultBranch": "main", "description": "Orders service"}
   ],
   "nextCursor": "2",
-  "listable": true
+  "listable": true,
+  "truncated": false
 }
 ```
 
-`defaultBranch` is `""` for an empty repository. Repositories whose path is not a valid repository path are left out. Each kind is read through its host's own list call ([../git-hosts.md](../git-hosts.md#11-listing-repositories)). Without `q`, a page holds at most `limit` items. With `q`, the server reads up to 5 host pages of 100 from the cursor and stops once `limit` repositories match, so a page may hold more than `limit` items and `nextCursor` may be set after a short page: keep offering more while it is not `null`. A filter scans at most 500 repositories per call, so a token that sees thousands may not list them all; the typed path in the wizard still works ([TD-131](../tech-debt.md#register)).
+`defaultBranch` is `""` for an empty repository. Repositories whose path is not a valid repository path are left out. Each kind is read through its host's own list call ([../git-hosts.md](../git-hosts.md#11-listing-repositories)). Without `q`, a page holds at most `limit` items. With `q`, the server reads up to 5 host pages of 100 from the cursor and stops once `limit` repositories match, so a page may hold more than `limit` items and `nextCursor` may be set after a short page: keep offering more while it is not `null`. A filter scans at most 500 repositories per call, so a token that sees thousands may not list them all; the typed path in the wizard still works ([TD-131](../tech-debt.md#register)). With `all=true` the server reads host pages of 100 until the last one, at most 20 (`ms-git-repos` answers every repository in one call), and the whole call counts once against the limit below; past 2000 repositories `truncated` is `true` ([TD-147](../tech-debt.md#register)).
 
-`generic-git` has no list API: it answers `200` with `{"items": [], "nextCursor": null, "listable": false}`.
+`generic-git` has no list API: it answers `200` with `{"items": [], "nextCursor": null, "listable": false, "truncated": false}`.
 
 | Case | Response |
 |---|---|
-| The connection is `registry` or `generic` | `422 unprocessable` |
+| The connection is `registry`, `package-feed` or `generic` | `422 unprocessable` |
 | A bad `limit`, `cursor` or `q` | `400 bad_request` |
 | The caller, or the host, rate limits the call | `429 rate_limited`. A user may make 30 list calls a minute; a host answer of `429`, or of `403` that says its limit is used up, is passed on with the time to try again |
 | The host does not answer, or refuses the token | `502 host_unreachable` |
@@ -662,7 +739,7 @@ Permission: `pipelines.create` in `{p}`. Checks what the wizard is about to regi
   "sha": "9f1c2e7…",
   "content": "stages:\n  - stage: Build\n    …",
   "diagnostics": [],
-  "candidates": [".ci/pipeline.yml", "deploy/azure-pipeline.yaml", "pipeline.yml"]
+  "candidates": [".ci/pipeline.yml", "deploy/build-pipeline.yaml", "pipeline.yml"]
 }
 ```
 
@@ -1168,6 +1245,48 @@ Audited as `run.retain`, with the project, pipeline, run number, `leaseId` and `
 Permission: `runs.retain` in the run's project (since M14e). Releases a pin. Request body: none. Response `204 No Content`. The pin's creator may release it, and so may a holder of `runs.retain` at All. A holder at Own releases only their own pin, on a run that is theirs. Anyone else gets `403 own_scope`. A lease id that is not a pin of this run, such as a derived lease, is `404 not_found`. Releasing the last pin does not prune anything at once: the run is then kept or pruned by the other leases and the age rule.
 
 Audited as `run.release`, with the project, pipeline, run number, `leaseId` and `kind`.
+
+### GET /api/runs/{id}/tests
+
+Permission: `runs.view` in the run's project, as for the run's logs; under Own scope only a run the caller may read (since the fifth Tier 2 batch, [ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)). Returns the test runs and coverage summaries the run's jobs published, for the run page's **Tests** tab. A test run comes without its failed cases; [the next route](#get-apirunsidteststestrunid) reads them. The agent sends them through the agent protocol's [tests route](agent-protocol.md#post-dispatchesidtests).
+
+```json
+{
+  "runId": 4812,
+  "testRuns": [
+    {"id": 31, "dispatchId": 90211, "stage": "Build", "job": "test", "instance": "linux", "attempt": 1, "stepSeq": 3,
+     "title": "unit", "format": "JUnit", "platform": "x64", "configuration": "Release",
+     "passed": 412, "failed": 2, "skipped": 5, "durationMs": 81234, "artifact": "TestResults_90211_3_J4ZQX2M7",
+     "createdAt": "2026-10-28T09:14:02Z"}
+  ],
+  "coverage": [
+    {"id": 7, "dispatchId": 90211, "stage": "Build", "job": "test", "instance": "linux", "attempt": 1, "stepSeq": 4,
+     "format": "Cobertura", "files": 1, "linesCovered": 1070, "linesTotal": 1300, "branchesCovered": 110, "branchesTotal": 180,
+     "artifact": "Coverage_90211_4_Q7M2ABCD", "createdAt": "2026-10-28T09:14:05Z"}
+  ],
+  "truncated": false
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `dispatchId`, `stepSeq` | The dispatch and step that published it; the timeline's dispatch and step records name them |
+| `stage`, `job`, `instance`, `attempt` | The stage, job, matrix leg or parallel slot, and stage attempt of the dispatch. Every attempt of the run is listed; a rerun's results carry a higher `attempt` |
+| `skipped` | Every test that neither passed nor failed |
+| `artifact` | The run's artifact that holds the result files or the coverage reports, `""` when the step attached none |
+| `truncated` | `true` when the run holds more than 1,000 test runs or 1,000 coverage summaries; the first 1,000 of each are listed |
+
+Items come in dispatch, step and publish order. A run without results answers empty arrays. A dispatch whose logs retention purged has no results left ([agent-protocol.md](agent-protocol.md#post-dispatchesidtests)). An unknown run, or one the caller cannot read, is `404 not_found`.
+
+### GET /api/runs/{id}/tests/{testRunId}
+
+Permission: as above. Returns the failed cases one test run of the run kept, at most 50, in the order the result files list them:
+
+```json
+{"id": 31, "failures": [{"name": "divides", "class": "calc.CalcTest", "message": "expected 2 but was 3", "stack": "at calc.CalcTest.divides(CalcTest.java:12)", "durationMs": 20}]}
+```
+
+`message` is at most 4 KiB and `stack` at most 8 KiB, both masked. A test run that is not one of this run's is `404 not_found`.
 
 ## Logs
 
@@ -1751,13 +1870,13 @@ Errors on rotate and revoke: `404 not_found` for an unknown robot, a registratio
 
 ### /api/connections
 
-Permission: `connections.view` to list, `connections.create`, `connections.edit` and `connections.delete` in the connection's project to write. A connection belongs to one project and is the caller's own when they created it. A caller who cannot see it under `connections.view`, in its project or at Own because it is not theirs, gets `404 not_found` for it; an edit or delete held only at Own on a visible connection that is not theirs is `403 own_scope`. Creating in a project without `connections.view` there is `404 not_found` for the project. Kinds: `github`, `gitlab`, `ms-git-repos`, `generic-git`, `registry`, `generic`.
+Permission: `connections.view` to list, `connections.create`, `connections.edit` and `connections.delete` in the connection's project to write. A connection belongs to one project and is the caller's own when they created it. A caller who cannot see it under `connections.view`, in its project or at Own because it is not theirs, gets `404 not_found` for it; an edit or delete held only at Own on a visible connection that is not theirs is `403 own_scope`. Creating in a project without `connections.view` there is `404 not_found` for the project. Kinds: `github`, `gitlab`, `ms-git-repos`, `generic-git`, `registry`, `package-feed`, `generic`. A `package-feed` connection is an npm or NuGet feed that the feed tasks read ([../tasks/NpmCli.md](../tasks/NpmCli.md), [../tasks/NuGetCli.md](../tasks/NuGetCli.md)); its `url` is the registry or the NuGet service index.
 
 | Route | Does |
 |---|---|
 | `GET /api/connections` | Lists the connections the caller sees, in id order. Paginated |
 | `POST /api/connections` | Creates a connection. Response `201 Created` with the connection |
-| `POST /api/connections/test` | Checks a connection that is not saved: asks the host for one repository with the `url` and `auth` in the body (`project`, `kind`, `url`, `auth`). Needs `connections.create` in the project. Response `200 OK` `{"ok": true, "tested": true}`; `502 host_unreachable` when the host refuses the url or credentials, `429 rate_limited` after 30 calls a minute. A kind without a repository list (`generic-git`, `registry`, `generic`) answers `{"ok": false, "tested": false}` without calling anything. It stores nothing and writes no audit row |
+| `POST /api/connections/test` | Checks a connection that is not saved: asks the host for one repository with the `url` and `auth` in the body (`project`, `kind`, `url`, `auth`). Needs `connections.create` in the project. Response `200 OK` `{"ok": true, "tested": true}`; `502 host_unreachable` when the host refuses the url or credentials, `429 rate_limited` after 30 calls a minute. A kind without a repository list (`generic-git`, `registry`, `package-feed`, `generic`) answers `{"ok": false, "tested": false}` without calling anything. It stores nothing and writes no audit row |
 | `PATCH /api/connections/{id}` | Changes `name`, `url`, `auth`, `webhookSecret`, `triggerMode`, `pollIntervalSeconds` or `reportStatus`. Response `200 OK` with the connection |
 | `DELETE /api/connections/{id}` | Deletes a connection that no pipeline uses. Response `204 No Content` |
 
@@ -1796,7 +1915,7 @@ X-Requested-With: ci
 }
 ```
 
-`url` is the host's base address, not a repository: pipelines and repository resources name the repository path under it, so one connection serves every repository its token can read ([../git-hosts.md](../git-hosts.md#1-capabilities-by-connection-kind)). On `ms-git-repos` it is the organization's address. `webhookUrl` is built from `CI_PUBLIC_URL`. The `registry` and `generic` kinds return none of the git fields.
+`url` is the host's base address, not a repository: pipelines and repository resources name the repository path under it, so one connection serves every repository its token can read ([../git-hosts.md](../git-hosts.md#1-capabilities-by-connection-kind)). On `ms-git-repos` it is the organization's address. `webhookUrl` is built from `CI_PUBLIC_URL`. The `registry`, `package-feed` and `generic` kinds return none of the git fields.
 
 `auth` and `webhookSecret` are encrypted at rest with `CI_MASTER_KEY` and never returned, logged or written to the audit log; a change of either is audited as `"***"`.
 
@@ -1804,7 +1923,7 @@ X-Requested-With: ci
 |---|---|
 | `project` | Create only. The project's name. It cannot change |
 | `kind` | Create only. It cannot change |
-| `name` | 1 to 100 characters, unique in the project in any letter case |
+| `name` | 1 to 100 characters, unique in the project in any letter case, without a comma: a feed task input lists connection names separated by commas ([TD-157](../tech-debt.md#register)) |
 | `url` | `https://` with a host, and no user info, query or fragment, on every kind |
 | `auth` | Write-only. Its shape depends on the kind (below); on create, a missing `auth` counts as `{}`. Any other field, or a missing required one, is `400 bad_request` |
 
@@ -1815,9 +1934,10 @@ X-Requested-With: ci
 | `github`, `gitlab`, `ms-git-repos` | `{"token": "…"}` |
 | `generic-git` | `{"token": "…"}`, or `{"username": "…", "password": "…"}`, or `{}` for a public repository |
 | `registry` | `{"username": "…", "password": "…"}` |
+| `package-feed` | `{"token": "…"}`, or `{"username": "…", "password": "…"}` |
 | `generic` | `{"token": "…"}`, or `{"username": "…", "password": "…"}` |
 
-Git connection fields. They exist on `github`, `gitlab`, `ms-git-repos` and `generic-git`; sending one for `registry` or `generic` is `400 bad_request`.
+Git connection fields. They exist on `github`, `gitlab`, `ms-git-repos` and `generic-git`; sending one for `registry`, `package-feed` or `generic` is `400 bad_request`.
 
 | Field | Default | Rule |
 |---|---|---|
