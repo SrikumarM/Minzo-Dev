@@ -363,7 +363,7 @@ There are exactly two step kinds:
 
 The agent runs `checkout` and every Tier 1 task that runs on an agent ([../tasks/README.md](../tasks/README.md)). Any other task fails its step with `the task <name>@<version> is not available on this agent`.
 
-Every YAML shorthand (`script`, `bash`, `pwsh`, `powershell`, `publish`, `download`) has already been compiled to a task (ADR 0008). Step templates have been expanded. Server tasks (`ManualApproval@1`, `Wait@1`, and `HttpRequest@1` in `pool: server`) run on the server and never reach an agent ([../yaml-reference.md](../yaml-reference.md#server-jobs)).
+Every YAML shorthand (`script`, `bash`, `pwsh`, `powershell`, `publish`, `download`) has already been compiled to a task (ADR 0008). Step templates have been expanded. Server tasks (`ManualApproval@1`, `ManualPause@1`, `Wait@1`, and `HttpRequest@1` in `pool: server`) run on the server and never reach an agent ([../yaml-reference.md](../yaml-reference.md#server-jobs)).
 
 ## POST /dispatches/{id}/timeline
 

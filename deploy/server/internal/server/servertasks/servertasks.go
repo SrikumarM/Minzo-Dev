@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package servertasks runs the tasks of pool: server jobs in the server, one look at a time
-// (KTD10). Wait@1 runs in Step; the scheduler runs ManualApproval@1 itself, since it reads and
-// writes approvals (KTD9), and HttpRequest@1, since its request leaves from a worker on the
-// leader (R20).
+// (KTD10). Wait@1 runs in Step; the scheduler runs ManualApproval@1 and ManualPause@1 itself,
+// since they read and write approvals (KTD9), and HttpRequest@1, since its request leaves from a
+// worker on the leader (R20).
 package servertasks
 
 import (
@@ -40,6 +40,18 @@ type ManualApproval struct {
 	OnTimeout                           string   `json:"onTimeout"`
 	Instructions                        string   `json:"instructions"`
 	NotifyUsers                         string   `json:"notifyUsers"`
+	// Task is "ManualPause" for a ManualPause@1 step's snapshot, "" for a ManualApproval@1 step's.
+	Task string `json:"task,omitempty"`
+}
+
+// NewManualPause reads the inputs of a ManualPause@1 step, after macro expansion, as a
+// ManualApproval@1 step with no approvers, so any holder of approvals.decide may respond, the
+// run's requester included: emailRecipients becomes NotifyUsers, and onTimeout defaults to reject.
+func NewManualPause(inputs map[string]string) (ManualApproval, error) {
+	m, err := NewManualApproval(map[string]string{"instructions": inputs["instructions"],
+		"notifyUsers": inputs["emailRecipients"], "onTimeout": inputs["onTimeout"]})
+	m.Task = "ManualPause"
+	return m, err
 }
 
 // NewManualApproval reads the inputs of a ManualApproval@1 step, after macro expansion, with the

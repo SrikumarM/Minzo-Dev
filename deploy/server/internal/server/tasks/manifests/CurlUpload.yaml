@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/CurlUpload.md. Keep the two in step.
+name: CurlUpload
+version: 1.0.0
+friendlyName: Upload files with curl
+description: Uploads files with curl over FTP, FTPS, SFTP, SCP, HTTP or HTTPS, with the credentials of a generic connection or of inputs in a temporary curl config.
+category: Utility
+pools: [agent]
+inputs:
+  - name: files
+    type: string
+    required: true
+  - name: authType
+    type: pickList
+    default: ServiceEndpoint
+    options: [ServiceEndpoint, UserAndPass]
+  - name: serviceEndpoint
+    type: connection:generic
+    requiredWhen: authType = ServiceEndpoint
+  - name: username
+    type: string
+  - name: password
+    type: string
+  - name: url
+    type: string
+    requiredWhen: authType = UserAndPass
+  - name: remotePath
+    type: string
+    default: upload/$(Build.BuildId)/
+  - name: options
+    type: string
+  - name: redirectStderr
+    type: boolean
+    default: 'true'

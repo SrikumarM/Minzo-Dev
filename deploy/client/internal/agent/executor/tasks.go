@@ -74,7 +74,7 @@ func runCommandLine(_ context.Context, s *stepRun) (string, error) {
 // cmdExeLine is the command line of CommandLine@1 on Windows, built by hand because Go's quoting
 // writes \" which cmd.exe does not understand (KTD12).
 func cmdExeLine(file string) string {
-	return `cmd.exe /D /E:ON /V:OFF /S /C "CALL "` + file + `""`
+	return cmdScriptLine(file, "", "")
 }
 
 func runBashScript(_ context.Context, s *stepRun) (string, error) {

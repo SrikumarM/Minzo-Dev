@@ -1,8 +1,8 @@
 # CMakeBuild@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented after v1, in batch T3-1 ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
 
-> Tier: T3. Backlog.
+> Tier: T3. Implemented after the v1 core.
 
 ## Purpose
 
@@ -35,9 +35,12 @@ None.
 ## Behaviour
 
 1. The agent expands `$(var)` macros in the inputs.
-2. The task creates `workingDirectory` when it does not exist.
-3. It runs `cmake <cmakeArgs>` there, directly or through the shell when
-   `runInsideShell: true`.
+2. The task creates `workingDirectory` when it does not exist. A relative path is under
+   `$(System.DefaultWorkingDirectory)`, the repository root of a job with one checkout.
+3. It runs `cmake <cmakeArgs>` there, with `cmake` from the step's `PATH`:
+   - `runInsideShell: false`: `cmakeArgs` is split into words at spaces; quotes group words.
+   - `runInsideShell: true`: `cmakeArgs` goes as written to `sh -c` on Linux and macOS, and to
+     `cmd.exe /D /S /C` on Windows, so the shell expands `$VAR` or `%VAR%`.
 4. A missing `cmake`, or a non-zero exit code, fails the task.
 
 ## Examples

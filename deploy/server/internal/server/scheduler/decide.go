@@ -207,7 +207,7 @@ func (s *snapshot) decideJobs(st *store.RunStage, ps *plan.Stage) []action {
 // approval or a user and the stages after them, with at least one approval among them (R39);
 // manual when they all wait for a user (R43, AS1); else "". A stage that waits for a lock keeps
 // the run on the tick (KTD2).
-// shortcut: a ManualApproval@1 step is not a stage wait, so its run holds a batched CI run or a
+// shortcut: a ManualApproval@1 or ManualPause@1 step is not a stage wait, so its run holds a batched CI run or a
 // schedule until the step ends; give server steps a waiting reason when that blocks teams (TD-63).
 func (s *snapshot) waitingReason() string {
 	blocked := map[string]bool{}

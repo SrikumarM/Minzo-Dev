@@ -55,7 +55,10 @@ Tier 3 follows, in the same way: tasks without platform work first (CmdScript, S
 4. [x] T2-4: the `package-feed` connection kind and the feed tasks.
 5. [x] T2-5: the test-results store, the Tests tab and its tasks.
 6. [x] T2-6: SqlDacpacDeploy.
-7. [ ] Tier 3, in the order above.
+7. [ ] Tier 3, in the order above. T3-1 is built: the tasks without platform work, CmdScript,
+   ShScript, CMakeBuild, AntBuild, GruntRun, GulpRun, CurlUpload, FtpTransfer, SshKeySetup,
+   MySqlScriptRun and ManualPause. ImageBuild, KubectlRun, HelmRun and K8sManifest move to T3-2
+   with the Docker, Helm and kubectl installers.
 
 ## Addendum: how the batches were built (2026-10-28)
 

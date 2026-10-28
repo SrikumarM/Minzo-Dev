@@ -172,7 +172,7 @@ A rerun ([api/rest.md](api/rest.md#post-apirunsidstagesnamererun), since M14e) g
 | `approval` | A new approval is asked for, even when the earlier attempt was approved. The stage waits with `waitingReason: approval` and the approvers decide again. The approval of the earlier attempt stays as it was |
 | `exclusive_lock` | The new attempt queues for the lock like a first run. The earlier attempt released the lock when it completed, and the lock is held per stage attempt |
 
-A `ManualApproval@1` step asks again for the same reason: its approval belongs to a job row of the attempt, and a rerun creates new job rows. A job instance that a `failed` rerun carried over from an earlier attempt does not run, so it asks nothing; the stage's own checks still run first.
+A `ManualApproval@1` or `ManualPause@1` step asks again for the same reason: its approval belongs to a job row of the attempt, and a rerun creates new job rows. A job instance that a `failed` rerun carried over from an earlier attempt does not run, so it asks nothing; the stage's own checks still run first.
 
 History is kept per attempt:
 
@@ -400,6 +400,8 @@ Both conditions 2 and 3 must hold. Listing `developer` in `approverRoles`, or a 
 | Admin, only `release_manager` listed | yes | no | no | `403 forbidden` |
 | Approver who already decided | yes | yes | no | `409 conflict` |
 
+A `ManualPause@1` step's approval (after v1) skips rule 3 and rule 4: it has no approver list, so every holder of `approvals.decide` in the run's project may resume or reject it, the run's requester included, and a caller without that permission gets `403 forbidden`. See [tasks/ManualPause.md](tasks/ManualPause.md).
+
 Project-scoped roles override global roles. A user who is a Release Manager in project `platform` can approve `platform` releases even if their global role is Developer. See [rbac.md](rbac.md#project-scoped-vs-global-roles).
 
 The requester is the user who queued the run by hand. For a redeploy, it is the user who clicked Redeploy: the redeploy run's `requestedBy` and `Build.RequestedFor` name that user. The approval runs again; a previous approval of the source run does not carry over. A run started by a push, pull request, schedule or pipeline trigger has no requester, because git identities are not mapped to users, so the self-approval rule refuses nobody for it (TD-59 in [tech-debt.md](tech-debt.md)). Queue protected releases by hand, or list approvers who do not push to the branch.
@@ -417,7 +419,7 @@ curl -sS -X POST https://ci.example.internal/api/approvals/512/reject \
 
 **Timeout.** The leader's reconcile looks at every run that waits for approval on its 2 s tick. An approval past `expires_at` becomes `expired`, and the stage becomes `skipped`; its jobs carry the warning `environment '<name>': approval <id> expired`. Stages that depend on it are skipped by the default `succeeded()` condition. A pull request run in which an approval expired posts failure with `Approval expired` when it completes. To release later, queue a new run, or redeploy the run. See [runbooks/redeploy-previous-build.md](runbooks/redeploy-previous-build.md).
 
-`timeoutMinutes` is separate from `ManualApproval@1`. That task pauses a `pool: server` job, is written in YAML, and has its own `onTimeout` input. See [tasks/ManualApproval.md](tasks/ManualApproval.md).
+`timeoutMinutes` is separate from `ManualApproval@1` and `ManualPause@1`. Those tasks pause a `pool: server` job, are written in YAML, and have their own `onTimeout` input. See [tasks/ManualApproval.md](tasks/ManualApproval.md) and [tasks/ManualPause.md](tasks/ManualPause.md).
 
 ## 7. The approve UI flow
 
@@ -425,7 +427,7 @@ Approvals are decided on the run they hold up; the web UI has no separate Approv
 
 1. **Finding it.** The Dashboard's sidebar item counts the pending approvals the user can decide, across every project they can read, and its "Waiting for your review" panel lists them, oldest first, from `GET /api/approvals?decidable=true`. Each row links to the run page.
 2. **The banner.** The run page shows a banner while the run has pending approvals the user can see: "n approval(s) need(s) your review before this run can continue to `<environment>`" when the user can decide at least one, with a **Review** button, otherwise "Waiting for n approval(s) before `<environment>`".
-3. **The review panel.** **Review** opens "Waiting for review". It groups the run's pending approvals by environment (a manual approval by its job). Each shows "Approval", the environment as a link to its page, "Waiting for approval" with the progress, for example "1 of 2", the stage, when it expires, and the check's `instructions`, for example "Check the change ticket before releasing to production." The run page itself shows the stage graph, the artifacts and, for a redeploy, "Redeploy of" the source build, so the approver reviews what would be released in one place.
+3. **The review panel.** **Review** opens "Waiting for review". It groups the run's pending approvals by environment (a manual approval by its job). Each shows "Approval", the environment as a link to its page, "Waiting for approval" with the progress, for example "1 of 2", the stage, when it expires, and the check's `instructions`, for example "Check the change ticket before releasing to production." A `ManualPause@1` step's approval (`task: ManualPause`) shows "Pause" and "Paused" instead, with **Reject** and **Resume**, and a decided one reads "Resumed". The run page itself shows the stage graph, the artifacts and, for a redeploy, "Redeploy of" the source build, so the approver reviews what would be released in one place.
 4. **Approve.** The approver adds an optional comment and clicks **Approve**. The SPA calls `POST /api/approvals/{id}/approve`. With `minApprovals: 2`, the progress reads "1 of 2" until a second approver decides.
 5. When the count is reached, the stage leaves "Pending Approval". It may still wait for the environment lock, then it starts. The stage card shows a "Waiting" badge with "n check(s) in progress" while it waits for approvals or the lock.
 6. **Reject** needs a comment and calls `POST /api/approvals/{id}/reject`.
@@ -475,7 +477,7 @@ Checks live on the environment, in server configuration (ADR 0004, see [adr/](ad
 - **Required template stops custom deploy logic.** Teams cannot replace the vetted template with their own steps and still deploy to production.
 - **The redeploy guard is server-side too.** Redeploys go through the same checks. See [artifacts-and-redeploy.md](artifacts-and-redeploy.md).
 
-`ManualApproval@1` is a YAML task. It is useful for a pause in an agentless job, but it is not a control: whoever edits the YAML can remove it. Use the environment `approval` check for production gates.
+`ManualApproval@1` and `ManualPause@1` are YAML tasks. They are useful for a pause in an agentless job, but they are not a control: whoever edits the YAML can remove it. Use the environment `approval` check for production gates.
 
 ## 10. Open items
 

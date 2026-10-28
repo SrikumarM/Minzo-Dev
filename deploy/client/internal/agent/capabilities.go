@@ -16,7 +16,7 @@ import (
 // tools are the programs reported as capabilities when found on PATH, with their path (R23);
 // bash comes from the resolver BashScript@1 uses.
 var tools = []string{"git", "sh", "pwsh", "powershell", "python3", "python", "docker", "node", "npm",
-	"java", "dotnet", "go", "make", "curl", "tar", "zip", "unzip", "psql"}
+	"java", "dotnet", "go", "make", "curl", "tar", "zip", "unzip", "psql", "cmd", "cmake", "ant"}
 
 // OSName is the Agent.OS value: Linux or Windows.
 func OSName() string {
@@ -59,10 +59,12 @@ func Capabilities(name string, user map[string]string) map[string]string {
 	if p, err := executor.BashPath(); err == nil {
 		caps["bash"] = p
 	}
-	// The automatic demands of the build tasks: Maven's program is mvn, and on Windows MSBuild,
-	// Visual Studio and SqlPackage live in install folders rather than on PATH.
-	if p, err := exec.LookPath("mvn"); err == nil {
-		caps["maven"] = p
+	// The automatic demands of the build tasks: Maven's program is mvn, Node.js's is node, and on
+	// Windows MSBuild, Visual Studio and SqlPackage live in install folders rather than on PATH.
+	for name, prog := range map[string]string{"maven": "mvn", "node.js": "node"} {
+		if p, err := exec.LookPath(prog); err == nil {
+			caps[name] = p
+		}
 	}
 	for name, p := range map[string]string{"msbuild": executor.MSBuildPath(), "visualstudio": executor.VisualStudioPath(),
 		"sqlpackage": executor.SqlPackagePath()} {

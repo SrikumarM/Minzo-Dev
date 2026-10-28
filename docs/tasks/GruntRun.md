@@ -1,8 +1,8 @@
 # GruntRun@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented after v1, in batch T3-1 ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
 
-> Tier: T3. Backlog.
+> Tier: T3. Implemented after the v1 core.
 
 ## Purpose
 
@@ -17,6 +17,11 @@ results and collect coverage for Mocha or Jasmine tests.
 | Requirements | Node.js on the agent, and `grunt-cli` installed in the project, usually by an `npm ci` step first. |
 | Automatic demands | `node.js` |
 | Pool | Agent pools. Not available in `pool: server`. |
+
+These inputs are compile errors until the work they need exists
+([TD-165](../tech-debt.md#register)): `enableCodeCoverage: true`, `testFramework`, `srcFiles` and
+`testFiles`. Istanbul, which the coverage run used, is deprecated. Run `nyc` in a script step
+and publish its Cobertura report with `CoveragePublish@1`.
 
 ## Inputs
 
@@ -44,13 +49,14 @@ None.
 ## Behaviour
 
 1. The agent expands `$(var)` macros in the inputs.
-2. The task checks that `gruntCli` exists. When it does not, the task fails.
+2. The task checks that `gruntCli` exists. When it does not, the task fails. A relative
+   `gruntFile` or `workingDirectory` is under `$(System.DefaultWorkingDirectory)`.
 3. It runs `node <gruntCli> --gruntfile <gruntFile> <targets> <arguments>` in
-   `workingDirectory`. A non-zero exit code fails the task.
-4. With `enableCodeCoverage: true`, it runs `testFiles` under Istanbul and publishes the
-   coverage report to the run.
-5. With `publishJUnitResults: true`, it publishes the matched result files. No match is a
-   warning, not a failure.
+   `workingDirectory`, with `node` from the step's `PATH`. `targets` and `arguments` are split
+   into words at spaces. A non-zero exit code fails the task.
+4. With `publishJUnitResults: true`, it publishes the result files that `testResultsFiles`
+   matches under `$(System.DefaultWorkingDirectory)` as one test run, also after a failed run.
+   No match is a warning, not a failure.
 
 ## Examples
 

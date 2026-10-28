@@ -1,8 +1,8 @@
 # CmdScript@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented after v1, in batch T3-1 ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
 
-> Tier: T3. Backlog, with no date set.
+> Tier: T3. Implemented after the v1 core.
 
 ## Purpose
 
@@ -14,7 +14,7 @@ variables that the file sets over to the later steps of the job.
 | Item | Value |
 |---|---|
 | Platforms | Windows. Not supported in Windows containers; use `CommandLine@1` there. |
-| Automatic demands | `Cmd`. |
+| Automatic demands | `Cmd`, which the agent reports on Windows as the path of `cmd.exe`. |
 | Pool | Agent pools. Not available in `pool: server`. |
 
 ## Inputs
@@ -37,12 +37,18 @@ the later steps.
 
 ## Behaviour
 
-1. The agent expands `$(var)` macros in the inputs.
+1. The agent expands `$(var)` macros in the inputs. A relative `filename` or `workingFolder`
+   is under `$(System.DefaultWorkingDirectory)`. A missing file fails the task.
 2. The agent runs `cmd.exe /D /E:ON /V:OFF /S /C "CALL "<filename>" <arguments>"` in
-   `workingFolder`.
-3. With `modifyEnvironment: true`, the agent runs `set` in the same `cmd.exe` session after
-   the file ends. It compares the result with the environment it started with, and sets each
-   new or changed variable for the later steps of the job.
+   `workingFolder`. `arguments` is passed to `cmd.exe` as written, so `cmd.exe` quoting
+   applies. On a Linux or macOS agent the task fails.
+3. With `modifyEnvironment: true`, the same `cmd.exe` session runs `SET` into a temporary file
+   after the file ends with exit code `0`. The agent compares the result with the environment
+   the step started with, and sets each new or changed variable, `PATH` included, in the
+   environment of the later steps of the job. It logs the name of each variable it sets, not
+   the value. Variables that the file removed stay set. A value with a character outside ASCII
+   is skipped with a warning, because `SET` writes in the console code page
+   ([TD-163](../tech-debt.md#register)).
 4. Output lines go through the `##ci` command parser, then the secret masker, then to the log.
 5. The step result:
    - Exit code `0`: Succeeded.

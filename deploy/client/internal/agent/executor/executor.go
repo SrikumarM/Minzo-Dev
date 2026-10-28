@@ -98,6 +98,9 @@ type job struct {
 	readOnly map[string]bool   // lower-cased names task.setvariable refuses
 	paths    []string          // task.prependpath folders in the order set
 	env      map[string]string // environment variables a task set for later steps, names as written (feedauth.go)
+	endsMu   sync.Mutex
+	ends     []func() error    // what tasks undo when the job ends (sshkey.go atJobEnd)
+	sshAgent []string          // NAME=value of the ssh-agent SshKeySetup@1 started (sshkey.go), under endsMu
 	outputs  map[string]output // non-secret outputs by lower-cased <name>.<variable>
 	caches   sync.Map          // *cacheState by the seq of its PipelineCache@1 restore step (cache.go)
 
@@ -155,6 +158,13 @@ func Run(ctx context.Context, cfg Config, ctl *Control, raw json.RawMessage) (pr
 	}
 	canceled := ctl.canceled()
 	j.procs.killAll()
+	j.endsMu.Lock()
+	for _, undo := range slices.Backward(j.ends) {
+		if err := undo(); err != nil {
+			j.warn(err.Error())
+		}
+	}
+	j.endsMu.Unlock()
 	finStep, finStart := j.beginFinalize()
 	var tempErr error
 	if j.temp != "" {

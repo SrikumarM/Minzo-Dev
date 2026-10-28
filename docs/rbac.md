@@ -197,6 +197,7 @@ Environments belong to a project, so their routes are judged in the environment'
 - The approve and reject routes are gated at `approvals.view` in the run's project, so a listed user without `approvals.decide` can answer a `ManualApproval@1` step. The handler applies the rules of the approval's kind, after a `409` for an approval that is no longer pending, is past its expiry, or whose run was asked to cancel:
   - environment approval: `approvals.decide` in the run's project (`403` without it); the user's effective role in that project (their project role, else their global role) in the check's `approverRoles`, or their username in `approverUsers` (`403`); not the run's requester, unless `allowRequester` is set (`409`)
   - `ManualApproval@1` approval: `approvals.decide` in the run's project, or the username in `approvers` (`403`); not the run's requester when `allowApproversToApproveTheirOwnRuns` is `false` (`409`)
+  - `ManualPause@1` approval: `approvals.decide` in the run's project (`403`); the run's requester may answer
   - one decision per user per approval (`409`)
 
   See [environments-and-approvals.md](environments-and-approvals.md#5-who-can-approve) and [tasks/ManualApproval.md](tasks/ManualApproval.md).

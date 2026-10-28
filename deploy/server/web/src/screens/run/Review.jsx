@@ -2,15 +2,16 @@
 //
 // Review: the run page's side panel "Waiting for review" (plan R83, R84). It groups the run's
 // pending approvals by environment (a manual approval by its job); each shows its progress and,
-// when the user can decide it, a comment box with Reject and Approve. A refused decision keeps the
-// panel open with the server's message, and every decision makes the run poll again at once. Below,
-// the run's decided approvals with decider, time and comment. The approve and reject calls and
+// when the user can decide it, a comment box with Reject and Approve (Resume for a ManualPause@1
+// step's pause). A refused decision keeps the panel open with the server's message, and every
+// decision makes the run poll again at once. Below, the run's decided approvals with decider, time
+// and comment. The approve and reject calls and
 // canApprove are the server's one eligibility rule (KTD16).
 // Props: project (the run's), approvals (every approval of the run, from its poll), onClose,
 // onDecided (polls the run again).
 import { useState } from 'react';
 import { api } from '../../lib/api.js';
-import { approvalStatus, everyPage } from '../../lib/dashboard.js';
+import { approvalStatus, approvalWords, everyPage } from '../../lib/dashboard.js';
 import { projectPath } from '../../lib/router.js';
 import { approvalReason } from '../../lib/status.js';
 import { usePoll, useSession } from '../../hooks.js';
@@ -75,12 +76,13 @@ function Pending({ a, target, onStart, onRefused, onDecided }) {
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
   const toast = useToast();
+  const words = approvalWords(a);
   const decide = async (decision) => {
     onStart();
     setBusy(true);
     try {
       await api(`/api/approvals/${a.id}/${decision}`, { method: 'POST', body: { comment } });
-      toast(`${decision === 'approve' ? 'Approved' : 'Rejected'} ${a.buildNumber} for ${where(a)}`);
+      toast(`${decision === 'approve' ? words.approved : 'Rejected'} ${a.buildNumber} for ${where(a)}`);
     } catch (err) {
       onRefused(err); // the panel keeps it: the reload may move this approval to Decided
     }
@@ -91,11 +93,11 @@ function Pending({ a, target, onStart, onRefused, onDecided }) {
     <article className="border-b border-rule py-3.5" aria-label={`Approval for ${where(a)}`}>
       <h3 className="flex flex-wrap items-center gap-x-2 text-[14.5px] font-bold">
         <Icon name="held" />
-        Approval
+        {words.title}
         <span className="font-semibold">{target}</span>
       </h3>
       <p className="mt-0.5 text-sm text-ink-2">
-        Waiting for approval, {a.approvals} of {a.minApprovals}, stage {a.stage}, expires <Time iso={a.expiresAt} />
+        {words.waiting}, stage {a.stage}, expires <Time iso={a.expiresAt} />
       </p>
       {a.instructions && <p className="mt-2 border-l-[3px] border-rule pl-2.5 text-sm text-ink-2 whitespace-pre-wrap">{a.instructions}</p>}
       {a.canApprove ? (
@@ -110,7 +112,7 @@ function Pending({ a, target, onStart, onRefused, onDecided }) {
               Reject
             </button>
             <button type="button" className="primary" onClick={() => decide('approve')} disabled={busy}>
-              Approve
+              {words.approve}
             </button>
           </div>
         </>
@@ -122,18 +124,19 @@ function Pending({ a, target, onStart, onRefused, onDecided }) {
 }
 
 function Decided({ a }) {
+  const words = approvalWords(a);
   const { label, lamp } = approvalStatus(a.status);
   return (
     <li className="border-b border-rule py-3.5">
       <p className="flex items-center gap-2 font-semibold">
         <Icon name={lamp} />
         <span>
-          {label}, {where(a)}
+          {a.status === 'approved' ? words.approved : label}, {where(a)}
         </span>
       </p>
       {(a.decisions ?? []).map((d, i) => (
         <p key={i} className="mt-0.5 text-sm text-ink-2">
-          {d.decision === 'approve' ? 'Approved' : 'Rejected'} by {d.user} <Time iso={d.at} />
+          {d.decision === 'approve' ? words.approved : 'Rejected'} by {d.user} <Time iso={d.at} />
           {d.comment && `: “${d.comment}”`}
         </p>
       ))}

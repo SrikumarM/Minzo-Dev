@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/SshKeySetup.md. Keep the two in step.
+name: SshKeySetup
+version: 1.0.0
+friendlyName: Install SSH key
+description: Loads an SSH private key from the secure-files library into an ssh-agent for the rest of the job, trusts a host key and can add an SSH config entry, all undone when the job ends.
+category: Utility
+pools: [agent]
+inputs:
+  - name: knownHostsEntry
+    aliases: [hostName]
+    type: string
+    required: true
+  - name: sshPublicKey
+    type: string
+  - name: sshPassphrase
+    type: string
+  - name: sshKeySecureFile
+    type: secureFile
+    required: true
+  - name: addEntryToConfig
+    type: boolean
+    default: 'false'
+  - name: configHostAlias
+    type: string
+    requiredWhen: addEntryToConfig = true
+  - name: configHostname
+    type: string
+    requiredWhen: addEntryToConfig = true
+  - name: configUser
+    type: string
+  - name: configPort
+    type: string

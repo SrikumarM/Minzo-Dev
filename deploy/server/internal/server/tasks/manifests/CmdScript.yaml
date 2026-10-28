@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/CmdScript.md. Keep the two in step.
+name: CmdScript
+version: 1.0.0
+friendlyName: Run batch script
+description: Runs a Windows `.cmd` or `.bat` file with `cmd.exe`, and can carry the environment it sets over to the later steps.
+category: Utility
+pools: [agent]
+demands: [Cmd]
+inputs:
+  - name: filename
+    type: filePath
+    required: true
+  - name: arguments
+    type: string
+  - name: modifyEnvironment
+    type: boolean
+    default: 'false'
+  - name: workingFolder
+    type: filePath
+  - name: failOnStandardError
+    type: boolean
+    default: 'false'

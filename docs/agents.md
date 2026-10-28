@@ -45,9 +45,10 @@ System capabilities, detected each time the agent starts:
 | `Agent.OSArchitecture` | `X64` or `ARM64` |
 | `Agent.Version` | The agent version |
 | `Agent.ComputerName` | The host name |
-| `git`, `sh`, `pwsh`, `powershell`, `python3`, `python`, `docker`, `node`, `npm`, `java`, `dotnet`, `go`, `make`, `curl`, `tar`, `zip`, `unzip`, `psql` | The tool's path, for each one found on `PATH`. No version is detected |
+| `git`, `sh`, `pwsh`, `powershell`, `python3`, `python`, `docker`, `node`, `npm`, `java`, `dotnet`, `go`, `make`, `curl`, `tar`, `zip`, `unzip`, `psql`, `cmd`, `cmake`, `ant` | The tool's path, for each one found on `PATH`. No version is detected |
 | `bash` | The bash the script tasks run. On Linux, `bash` on `PATH`. On Windows, the `bash.exe` of Git for Windows (its `InstallPath` in `HKLM\SOFTWARE\GitForWindows`, then `%ProgramFiles%\Git\bin`), else the first `bash.exe` on `PATH` outside `System32` and `WindowsApps`, which start WSL. WSL bash is not detected |
 | `maven` | The path of `mvn` on `PATH`, for `MavenBuild@1` |
+| `node.js` | The path of `node` on `PATH`, for `GruntRun@1` and `GulpRun@1` |
 | `msbuild` | The MSBuild that `MsBuildRun@1` picks for `latest` and `x86`. On Windows, from the newest Visual Studio or Build Tools install that `vswhere.exe` reports, else `%ProgramFiles(x86)%\MSBuild\14.0` or `12.0`, else the .NET Framework 4.0 folder. On Linux, `msbuild` on `PATH` |
 | `visualstudio` | Windows only: the folder of the newest Visual Studio or Build Tools install with MSBuild, from `vswhere.exe` under `%ProgramFiles(x86)%\Microsoft Visual Studio\Installer`, for `SolutionBuild@1` |
 | `sqlpackage` | `sqlpackage` on `PATH`, else the `SqlPackage.exe` of the newest `%ProgramFiles%\Microsoft SQL Server\<nnn>\DAC\bin` folder, for `SqlDacpacDeploy@1` |

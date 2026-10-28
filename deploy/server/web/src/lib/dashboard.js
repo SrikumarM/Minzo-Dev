@@ -63,6 +63,13 @@ export function approvalStatus(status) {
   return { label, lamp };
 }
 
+// approvalWords names an approval's parts: a ManualPause@1 step's is a pause that a user resumes,
+// any other an approval that a user approves. Both are decided through the approve route.
+export function approvalWords(a) {
+  if (a.task === 'ManualPause') return { title: 'Pause', waiting: 'Paused', approve: 'Resume', approved: 'Resumed' };
+  return { title: 'Approval', waiting: `Waiting for approval, ${a.approvals} of ${a.minApprovals}`, approve: 'Approve', approved: 'Approved' };
+}
+
 // overviewRows folds the pipelines of each project (null when the caller cannot read them) and the
 // approvals the caller may decide into one row per project for the all-projects Dashboard: how
 // many pipelines, how many whose newest run failed, how many runs are in progress or queued, how

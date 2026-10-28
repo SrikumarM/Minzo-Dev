@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/CMakeBuild.md. Keep the two in step.
+name: CMakeBuild
+version: 1.0.0
+friendlyName: CMake
+description: Runs `cmake` with your arguments in a build folder that the task creates when it does not exist.
+category: Build
+pools: [agent]
+demands: [cmake]
+inputs:
+  - name: workingDirectory
+    aliases: [cwd]
+    type: filePath
+    default: build
+  - name: cmakeArgs
+    type: string
+  - name: runInsideShell
+    type: boolean
+    default: 'false'

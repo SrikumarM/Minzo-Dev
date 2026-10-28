@@ -1,8 +1,8 @@
 # AntBuild@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented after v1, in batch T3-1 ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
 
-> Tier: T3. Backlog.
+> Tier: T3. Implemented after the v1 core.
 
 ## Purpose
 
@@ -17,6 +17,15 @@ coverage with Cobertura or JaCoCo.
 | Requirements | Apache Ant and a JDK on the agent. |
 | Automatic demands | `ant` |
 | Pool | Agent pools. Not available in `pool: server`. |
+
+These inputs are compile errors until the work they need exists
+([TD-164](../tech-debt.md#register)):
+
+- `codeCoverageToolOptions: Cobertura`: Cobertura does not run on current JDKs.
+- `codeCoverageToolOptions: JaCoCo`, `codeCoverageClassFilesDirectories`,
+  `codeCoverageClassFilter`, `codeCoverageSourceDirectories` and `codeCoverageFailIfEmpty`: the
+  task does not add coverage to the build file. Add the JaCoCo Ant tasks to the build file and
+  publish the report with `CoveragePublish@1`.
 
 ## Inputs
 
@@ -49,18 +58,22 @@ None.
 
 1. The agent expands `$(var)` macros in the inputs.
 2. The task sets `JAVA_HOME` from `javaHomeOption`, and `ANT_HOME` when `antHomeDirectory` is
-   set. A requested JDK that the agent does not have fails the task.
-3. When a coverage tool is chosen, it adds the instrumentation to the build file before the
-   run and restores the file afterwards.
-4. It runs `ant -buildfile <buildFile> <options> <targets>`. A non-zero exit code fails the
-   task.
-5. With `publishJUnitResults: true`, it publishes the matched result files. No match is a
-   warning, not a failure.
-6. With `codeCoverageFailIfEmpty: true`, missing coverage results fail the task.
+   set, for the Ant process only, as `MavenBuild@1` does. `jdkVersionOption: '1.17'` with
+   `jdkArchitectureOption: x64` reads the variable `JAVA_HOME_17_X64`, the one `InstallJava@1`
+   sets. `default` keeps the agent's `JAVA_HOME`. A requested JDK that the agent does not have
+   fails the task. `ant` comes from the step's `PATH` in both cases; `ANT_HOME` tells it where
+   its libraries are.
+3. It runs `ant -buildfile <buildFile> <options> <targets>` in
+   `$(System.DefaultWorkingDirectory)`. `options` and `targets` are split into words at
+   spaces. A missing build file, or a non-zero exit code, fails the task.
+4. With `publishJUnitResults: true`, it publishes the result files that `testResultsFiles`
+   matches under `$(System.DefaultWorkingDirectory)` as one test run, also after a failed
+   build. No match is a warning, not a failure.
 
 ## Examples
 
-Build and test with JaCoCo coverage:
+Build and test with JDK 17, then publish the coverage report that the build file's own
+JaCoCo tasks write:
 
 ```yaml
 steps:
@@ -69,10 +82,10 @@ steps:
       buildFile: build.xml
       targets: clean test jar
       testResultsFiles: '**/TEST-*.xml'
-      codeCoverageToolOptions: JaCoCo
-      codeCoverageClassFilesDirectories: build/classes
-      codeCoverageSourceDirectories: src
       jdkVersionOption: '1.17'
+  - task: CoveragePublish@1
+    inputs:
+      summaryFileLocation: build/reports/jacoco/jacoco.xml
 ```
 
 ## Migrating

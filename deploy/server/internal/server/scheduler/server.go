@@ -56,8 +56,8 @@ func startServer(ctx context.Context, rc *runCtx, in *instance) error {
 // under canceled() (R23, KTD14), its deadline
 // fails it TimedOut (KTD8), and it completes with the worst step result once every step is done.
 // A step that waits is looked at again on the tick, which reconciles every running run. A
-// ManualApproval@1 step is looked at before the cancel and the deadline, so its approval is
-// canceled or expired first (KTD9).
+// ManualApproval@1 or ManualPause@1 step is looked at before the cancel and the deadline, so its
+// approval is canceled or expired first (KTD9).
 func advanceServer(ctx context.Context, rc *runCtx, in *instance) error {
 	var st serverState
 	if err := json.Unmarshal(in.ServerState, &st); err != nil {
@@ -112,7 +112,8 @@ func advanceServer(ctx context.Context, rc *runCtx, in *instance) error {
 			cur = &st.Steps[n-1]
 		}
 		switch {
-		case cur != nil && in.job.Steps[n-1].Task == "ManualApproval" && in.job.Steps[n-1].Major == 1:
+		case cur != nil && (in.job.Steps[n-1].Task == "ManualApproval" || in.job.Steps[n-1].Task == "ManualPause") &&
+			in.job.Steps[n-1].Major == 1:
 			ps := in.job.Steps[n-1]
 			if rc.canceled() { // whatever the job's condition (R32)
 				if err := store.CancelApproval(ctx, rc.tx, cur.ApprovalID); err != nil {
@@ -186,7 +187,8 @@ func advanceServer(ctx context.Context, rc *runCtx, in *instance) error {
 }
 
 // manualApproval looks at the running ManualApproval@1 step index of in, whose expanded inputs are
-// given on its first look (R27 to R31, KTD9). The first look creates the approval, which expires at
+// given on its first look (R27 to R31, KTD9); a ManualPause@1 step is one with no approvers, so it
+// runs the same way. The first look creates the approval, which expires at
 // the step's start plus its timeout, capped by the job's deadline; an approvers entry that names no
 // user is left out with a warning issue (R28). Later looks succeed once it is approved, fail once
 // it is rejected, and once it is due expire it and apply onTimeout. failed fails the step; err is a
@@ -195,7 +197,11 @@ func (rc *runCtx) manualApproval(ctx context.Context, in *instance, cur *stepRec
 	inputs map[string]string) (p servertasks.Progress, done bool, failed, err error) {
 	p = cur.Progress
 	if p.ApprovalID == 0 {
-		m, failed := servertasks.NewManualApproval(inputs)
+		read := servertasks.NewManualApproval
+		if in.job.Steps[index].Task == "ManualPause" {
+			read = servertasks.NewManualPause
+		}
+		m, failed := read(inputs)
 		if failed != nil {
 			return p, false, failed, nil
 		}

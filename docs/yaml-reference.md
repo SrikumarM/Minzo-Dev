@@ -765,9 +765,9 @@ deployment target or hook agent gets none, so a wrong target fails at the step i
 waiting. The Plan does not show them. A demand that depends on an input value, such as `pwsh`, is
 not added ([TD-74](tech-debt.md#register)).
 
-`pool: server` jobs run server tasks only: `ManualApproval@1`, `Wait@1` and `HttpRequest@1`
+`pool: server` jobs run server tasks only: `ManualApproval@1`, `ManualPause@1`, `Wait@1` and `HttpRequest@1`
 (see [tasks/README.md](tasks/README.md)). Since M7 the server runs `Wait@1`, since M10
-`ManualApproval@1`, and since M12 `HttpRequest@1`. See [Server jobs](#server-jobs).
+`ManualApproval@1`, since M12 `HttpRequest@1`, and after v1 `ManualPause@1`. See [Server jobs](#server-jobs).
 
 ```yaml
 jobs:
@@ -989,7 +989,7 @@ jobs:
 | Kind | How you get it | Runs |
 |---|---|---|
 | job | `job:` with an agent pool | One dispatch per matrix leg or parallel slot, on any matching agent. |
-| server job | `job:` with `pool: server` | On the server: `ManualApproval@1`, `Wait@1`, `HttpRequest@1`. See [Server jobs](#server-jobs). |
+| server job | `job:` with `pool: server` | On the server: `ManualApproval@1`, `ManualPause@1`, `Wait@1`, `HttpRequest@1`. See [Server jobs](#server-jobs). |
 | deployment | `deployment:` | See [Deployment jobs](#deployment-jobs). |
 
 ### Server jobs
@@ -1009,8 +1009,9 @@ A `pool: server` job runs in the server. It never reaches an agent and has no di
 - A run cancel ends a running server job `Canceled` at once, unless its condition still holds
   under `canceled()`, as with `always()`.
 - `Wait@1` runs since M7 ([tasks/Wait.md](tasks/Wait.md)), `ManualApproval@1` since M10
-  ([tasks/ManualApproval.md](tasks/ManualApproval.md)) and `HttpRequest@1` since M12
-  ([tasks/HttpRequest.md](tasks/HttpRequest.md#in-pool-server)). In a server job,
+  ([tasks/ManualApproval.md](tasks/ManualApproval.md)), `HttpRequest@1` since M12
+  ([tasks/HttpRequest.md](tasks/HttpRequest.md#in-pool-server)), and `ManualPause@1` after v1
+  ([tasks/ManualPause.md](tasks/ManualPause.md)). In a server job,
   `HttpRequest@1` takes its base URL only from a generic connection: `url` is a compile error
   there. A task that does not run in `pool: server` is a compile error.
 - A server job has no workspace. `checkout: none` is allowed; any other `checkout` step is a

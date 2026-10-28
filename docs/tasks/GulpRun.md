@@ -1,8 +1,8 @@
 # GulpRun@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented after v1, in batch T3-1 ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
 
-> Tier: T3. Backlog.
+> Tier: T3. Implemented after the v1 core.
 
 ## Purpose
 
@@ -17,6 +17,11 @@ or Jasmine tests.
 | Requirements | Node.js on the agent, and gulp installed in the project or on the `PATH`. |
 | Automatic demands | `node.js` |
 | Pool | Agent pools. Not available in `pool: server`. |
+
+These inputs are compile errors until the work they need exists
+([TD-165](../tech-debt.md#register)): `enableCodeCoverage: true`, `testFramework`, `srcFiles` and
+`testFiles`. Istanbul, which the coverage run used, is deprecated. Run `nyc` in a script step
+and publish its Cobertura report with `CoveragePublish@1`.
 
 ## Inputs
 
@@ -44,14 +49,17 @@ None.
 ## Behaviour
 
 1. The agent expands `$(var)` macros in the inputs.
-2. The task finds gulp from `gulpjs`, from `node_modules`, or from the `PATH`. When none is
-   found, the task fails.
-3. It runs gulp with `--gulpfile <gulpFile> <targets> <arguments>` in `workingDirectory`. A
-   non-zero exit code fails the task.
-4. With `enableCodeCoverage: true`, it runs `testFiles` under Istanbul and publishes the
-   coverage report to the run.
-5. With `publishJUnitResults: true`, it publishes the matched result files. No match is a
-   warning, not a failure.
+2. The task finds gulp. When `gulpjs`, relative to `workingDirectory`, is a file, or, with
+   `gulpjs` empty, `node_modules/gulp/bin/gulp.js` there is, it runs that file with `node` from
+   the step's `PATH`. Otherwise it runs `gulp` from the step's `PATH`. When neither is found,
+   the task fails. A relative `gulpFile` or `workingDirectory` is under
+   `$(System.DefaultWorkingDirectory)`.
+3. It runs gulp with `--gulpfile <gulpFile> <targets> <arguments>` in `workingDirectory`.
+   `targets` and `arguments` are split into words at spaces. A non-zero exit code fails the
+   task.
+4. With `publishJUnitResults: true`, it publishes the result files that `testResultsFiles`
+   matches under `$(System.DefaultWorkingDirectory)` as one test run, also after a failed run.
+   No match is a warning, not a failure.
 
 ## Examples
 

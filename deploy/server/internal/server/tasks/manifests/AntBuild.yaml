@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/AntBuild.md. Keep the two in step.
+name: AntBuild
+version: 1.0.0
+friendlyName: Ant
+description: Runs Apache Ant targets from a build file and publishes the JUnit results.
+category: Build
+pools: [agent]
+demands: [ant]
+inputs:
+  - name: buildFile
+    aliases: [antBuildFile]
+    type: filePath
+    default: build.xml
+    required: true
+  - name: options
+    type: string
+  - name: targets
+    type: string
+  - name: publishJUnitResults
+    type: boolean
+    default: 'true'
+  - name: testResultsFiles
+    type: filePath
+    default: '**/TEST-*.xml'
+    requiredWhen: publishJUnitResults = true
+  - name: testRunTitle
+    type: string
+  # shortcut: no coverage instrumentation, so Cobertura and JaCoCo are compile errors, add build-file instrumentation when a pipeline needs Ant coverage (TD-164)
+  - name: codeCoverageToolOptions
+    aliases: [codeCoverageTool]
+    type: pickList
+    default: None
+    options: [None, Cobertura, JaCoCo]
+    unsupportedValues:
+      Cobertura: Cobertura does not run on current JDKs; add the JaCoCo Ant tasks to the build file and publish with CoveragePublish@1
+      JaCoCo: the task does not add coverage to the build file yet; add the JaCoCo Ant tasks to the build file and publish with CoveragePublish@1
+  - name: codeCoverageClassFilesDirectories
+    aliases: [classFilesDirectories]
+    type: string
+    default: .
+    unsupported: coverage is not added to the build file yet; configure the JaCoCo Ant tasks in the build file
+  - name: codeCoverageClassFilter
+    aliases: [classFilter]
+    type: string
+    unsupported: coverage is not added to the build file yet; configure the JaCoCo Ant tasks in the build file
+  - name: codeCoverageSourceDirectories
+    aliases: [srcDirectories]
+    type: string
+    unsupported: coverage is not added to the build file yet; configure the JaCoCo Ant tasks in the build file
+  - name: codeCoverageFailIfEmpty
+    aliases: [failIfCoverageEmpty]
+    type: boolean
+    default: 'false'
+    unsupported: coverage is not added to the build file yet; configure the JaCoCo Ant tasks in the build file
+  - name: antHomeDirectory
+    aliases: [antHomeUserInputPath]
+    type: string
+  - name: javaHomeOption
+    aliases: [javaHomeSelection]
+    type: pickList
+    default: JDKVersion
+    options: [JDKVersion, Path]
+    required: true
+  - name: jdkVersionOption
+    aliases: [jdkVersion]
+    type: pickList
+    default: default
+    options: [default, '1.25', '1.21', '1.17', '1.11', '1.10', '1.9', '1.8', '1.7', '1.6']
+  - name: jdkUserInputDirectory
+    aliases: [jdkUserInputPath]
+    type: string
+    requiredWhen: javaHomeOption = Path
+  - name: jdkArchitectureOption
+    aliases: [jdkArchitecture]
+    type: pickList
+    default: x64
+    options: [x86, x64, arm64]

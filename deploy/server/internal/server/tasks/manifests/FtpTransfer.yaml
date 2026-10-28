@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/FtpTransfer.md. Keep the two in step.
+name: FtpTransfer
+version: 1.0.0
+friendlyName: FTP upload
+description: Uploads files that match patterns to an FTP server over plain FTP or FTPS, with curl, and can clean the remote folder first.
+category: Utility
+pools: [agent]
+inputs:
+  - name: credentialsOption
+    aliases: [credsType]
+    type: pickList
+    default: serviceEndpoint
+    options: [serviceEndpoint, inputs]
+    required: true
+  - name: serverEndpoint
+    type: connection:generic
+    requiredWhen: credentialsOption = serviceEndpoint
+  - name: serverUrl
+    type: string
+    requiredWhen: credentialsOption = inputs
+  - name: username
+    type: string
+    requiredWhen: credentialsOption = inputs
+  - name: password
+    type: string
+    requiredWhen: credentialsOption = inputs
+  - name: implicitFTPS
+    type: boolean
+    default: 'false'
+  - name: rootDirectory
+    aliases: [rootFolder]
+    type: filePath
+    required: true
+  - name: filePatterns
+    type: multiLine
+    default: '**'
+    required: true
+  - name: remoteDirectory
+    aliases: [remotePath]
+    type: string
+    default: /upload/$(Build.BuildId)/
+    required: true
+  - name: enableUtf8
+    type: boolean
+    default: 'false'
+  - name: clean
+    type: boolean
+    default: 'false'
+  - name: cleanContents
+    type: boolean
+    default: 'false'
+  - name: preservePaths
+    type: boolean
+    default: 'false'
+  - name: trustSSL
+    type: boolean
+    default: 'false'
+  - name: customCmds
+    type: multiLine

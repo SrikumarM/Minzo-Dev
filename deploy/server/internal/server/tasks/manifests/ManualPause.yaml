@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/ManualPause.md. Keep the two in step.
+name: ManualPause
+version: 1.0.0
+friendlyName: Manual pause
+description: Pauses a server job so that someone can do a manual step, then resume or reject the run.
+category: Deploy
+pools: [server]
+inputs:
+  - name: instructions
+    type: multiLine
+  - name: emailRecipients
+    type: string
+  - name: onTimeout
+    type: pickList
+    default: reject
+    options: [reject, resume]

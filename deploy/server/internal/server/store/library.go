@@ -219,7 +219,8 @@ func ListSecureFiles(ctx context.Context, db DB, v Visibility, after int64, limi
 // gate of k (R18, KTD10). ref matches a file by name in any case first; a ref of digits matches
 // by id only when no file has that name (R27, KTD14). The file must belong to the project of the
 // dispatch's run, the run must not be a fork's, and the secureFile input of a SecureFileDownload
-// step of the stored message must equal ref in any case; otherwise content is nil. ErrNotFound:
+// step, or the sshKeySecureFile input of an SshKeySetup step, of the stored message must equal ref
+// in any case; otherwise content is nil. ErrNotFound:
 // the gate refused k.
 func JobSecureFile(ctx context.Context, db DB, k JobKey, ref string) (name string, content []byte, err error) {
 	var n *string
@@ -228,7 +229,8 @@ func JobSecureFile(ctx context.Context, db DB, k JobKey, ref string) (name strin
 			LEFT JOIN (runs r JOIN pipelines p ON p.id = r.pipeline_id)
 			ON r.id = auth.run_id AND d.fork_environments IS NULL AND EXISTS (
 				SELECT 1 FROM jsonb_array_elements(CASE jsonb_typeof(d.message -> 'steps') WHEN 'array' THEN d.message -> 'steps' END) s
-				WHERE s #>> '{task,name}' = 'SecureFileDownload' AND lower(s #>> '{inputs,secureFile}') = lower($4))
+				WHERE s #>> '{task,name}' = 'SecureFileDownload' AND lower(s #>> '{inputs,secureFile}') = lower($4)
+					OR s #>> '{task,name}' = 'SshKeySetup' AND lower(s #>> '{inputs,sshKeySecureFile}') = lower($4))
 			LEFT JOIN LATERAL (SELECT f.name, f.content FROM secure_files f
 				WHERE f.project_id = p.project_id AND (lower(f.name) = lower($4) OR f.id::text = $4)
 				ORDER BY lower(f.name) = lower($4) DESC LIMIT 1) f ON true`,

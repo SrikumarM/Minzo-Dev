@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/GulpRun.md. Keep the two in step.
+name: GulpRun
+version: 1.0.0
+friendlyName: gulp
+description: Runs gulp tasks from a gulpfile, with the project's gulp or the one on the PATH, and can publish JUnit results.
+category: Build
+pools: [agent]
+demands: [node.js]
+inputs:
+  - name: gulpFile
+    type: filePath
+    default: gulpfile.js
+  - name: targets
+    type: string
+  - name: arguments
+    type: string
+  - name: workingDirectory
+    aliases: [cwd]
+    type: filePath
+  - name: gulpjs
+    type: string
+  - name: publishJUnitResults
+    type: boolean
+    default: 'false'
+  - name: testResultsFiles
+    type: filePath
+    default: '**/TEST-*.xml'
+    requiredWhen: publishJUnitResults = true
+  - name: testRunTitle
+    type: string
+  # shortcut: no Istanbul coverage, so enableCodeCoverage: true is a compile error, add an nyc run when a pipeline needs coverage from these tasks (TD-165)
+  - name: enableCodeCoverage
+    type: boolean
+    default: 'false'
+    options: ['true', 'false']
+    unsupportedValues:
+      'true': Istanbul coverage is not built; run nyc in a script step and publish its Cobertura report with CoveragePublish@1
+  - name: testFramework
+    type: pickList
+    default: Mocha
+    options: [Mocha, Jasmine]
+    unsupported: Istanbul coverage is not built; run nyc in a script step and publish its Cobertura report with CoveragePublish@1
+  - name: srcFiles
+    type: string
+    unsupported: Istanbul coverage is not built; run nyc in a script step and publish its Cobertura report with CoveragePublish@1
+  - name: testFiles
+    type: string
+    default: test/*.js
+    unsupported: Istanbul coverage is not built; run nyc in a script step and publish its Cobertura report with CoveragePublish@1

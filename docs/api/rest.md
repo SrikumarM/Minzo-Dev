@@ -1399,7 +1399,7 @@ Differences from the proposal in [../web-ui.md](../web-ui.md#16-api-additions-th
 
 ## Approvals
 
-An approval is created by a stage's environment `approval` check (`kind: environment`) or by a `ManualApproval@1` step of a `pool: server` job (`kind: manual`). Both are listed and decided through these routes.
+An approval is created by a stage's environment `approval` check (`kind: environment`) or by a `ManualApproval@1` or `ManualPause@1` step of a `pool: server` job (`kind: manual`). Both kinds are listed and decided through these routes; approving a pause resumes it.
 
 An approval is the caller's own when they requested its run or are listed as its approver, by username or by their role in the run's project. At `approvals.view` Own, other approvals do not exist for the caller.
 
@@ -1449,7 +1449,8 @@ There is no `project` filter and no route that reads a single approval; a client
 
 | Field | Meaning |
 |---|---|
-| `kind` | `environment` for an environment check's approval, `manual` for a `ManualApproval@1` step's |
+| `kind` | `environment` for an environment check's approval, `manual` for a `ManualApproval@1` or `ManualPause@1` step's |
+| `task` | A manual approval's step task (after v1): `ManualApproval` or `ManualPause`. A `ManualPause` approval has no approvers: any holder of `approvals.decide` in the run's project may decide it, the requester included. Left out for an environment approval |
 | `stageAttempt` | The attempt of the stage the approval was asked for (since M14e). A rerun of a gated stage asks again, as a new approval with a higher `stageAttempt`; the earlier ones stay in the list ([../environments-and-approvals.md](../environments-and-approvals.md#reruns)) |
 | `environment`, `job` | The environment of an `environment` approval, or the job of a `manual` one. The other is left out |
 | `status` | `pending`, `approved`, `rejected`, `expired`, or `canceled` (the run was canceled, `runLatest` canceled it, the check was removed, or its stage completed) |
@@ -1457,10 +1458,10 @@ There is no `project` filter and no route that reads a single approval; a client
 | `requestedAt`, `expiresAt` | When the approval was created, and when it expires: `timeoutMinutes` after creation for an environment approval; the step's timeout, capped by the job's, for a manual one |
 | `minApprovals`, `approvals` | Approves needed and approves given. A manual approval needs 1 |
 | `instructions` | The check's or the step's `instructions` |
-| `notifyUsers` | A manual approval's `notifyUsers` input, shown as given. Nothing is sent. Left out for an environment approval |
+| `notifyUsers` | A manual approval's `notifyUsers` input, or a pause's `emailRecipients`, shown as given. Nothing is sent. Left out for an environment approval |
 | `decisions` | Only with `runId`, and on the approve and reject answers: each decision's `user`, `decision` (`approve` or `reject`), `comment` and `at`. Left out when there are none |
 | `canApprove` | `true` when the caller may approve or reject it now: the same check as the approve call, so the two cannot disagree (since M14). A decision made after the list was read turns a `true` into the call's `409` |
-| `cannotApproveReason` | Why `canApprove` is `false`, as the first rule the call would refuse, in its order: `not_pending` (not pending, past `expiresAt`, or its run was asked to cancel), `no_permission` (an environment approval without `approvals.decide` in the run's project), `not_approver` (not in the approver roles or users), `requester` (the caller requested the run and self-approval is off), `already_decided`. Left out when `canApprove` is `true` |
+| `cannotApproveReason` | Why `canApprove` is `false`, as the first rule the call would refuse, in its order: `not_pending` (not pending, past `expiresAt`, or its run was asked to cancel), `no_permission` (an environment approval or a `ManualPause` one without `approvals.decide` in the run's project), `not_approver` (not in the approver roles or users), `requester` (the caller requested the run and self-approval is off), `already_decided`. Left out when `canApprove` is `true` |
 
 ### POST /api/approvals/{id}/approve
 
@@ -1508,7 +1509,7 @@ Each decision is audited as `approval.approve` or `approval.reject`, each refusa
 
 ### POST /api/approvals/{id}/reject
 
-Same permission and rules; the comment is required. One reject makes the approval `rejected`, whatever approves came before: an environment approval's stage and run fail, and a `ManualApproval@1` step fails.
+Same permission and rules; the comment is required. One reject makes the approval `rejected`, whatever approves came before: an environment approval's stage and run fail, and a `ManualApproval@1` or `ManualPause@1` step fails.
 
 ```json
 {"comment": "CAB-2291 not approved yet."}

@@ -1,8 +1,8 @@
 # SshKeySetup@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
->
-> Tier: T3. Backlog, no date set.
+> Status: implemented after v1, in batch T3-1 ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
+
+> Tier: T3. Implemented after the v1 core.
 
 ## Purpose
 
@@ -18,8 +18,8 @@ the Gated tier.
 
 | Item | Value |
 |---|---|
-| Platforms | Linux and Windows. The OpenSSH client (`ssh-agent`, `ssh-add`) must be on the agent. Whether this becomes an automatic demand: TBD. |
-| Automatic demands | None. |
+| Platforms | Linux and Windows. The OpenSSH client (`ssh-agent`, `ssh-add`) must be on the step's `PATH`; without it the task fails. On Windows that must be Git for Windows' OpenSSH (its `usr/bin` first on `PATH`): the system OpenSSH runs `ssh-agent` as a service and is not supported ([TD-169](../tech-debt.md)). |
+| Automatic demands | None. The agent reports no capability for the OpenSSH client. |
 | Pool | Agent pools. Not available in `pool: server`. |
 
 ## Inputs
@@ -41,24 +41,39 @@ the Allowed values column means any value.
 
 ## Outputs
 
-None. The task sets `SSH_AUTH_SOCK` and `SSH_AGENT_PID` for the later steps of the job. Whether
-they are exposed as job variables or only as environment variables: TBD.
+None. The task sets `SSH_AUTH_SOCK` and `SSH_AGENT_PID` for the later steps of the job as
+environment variables only, not as variables, so `$(SSH_AUTH_SOCK)` does not expand. A step's
+own `env:` still wins over them.
 
 ## Behaviour
 
-1. The agent fetches `sshKeySecureFile` into `$(Agent.TempDirectory)`, as
-   [`SecureFileDownload@1`](SecureFileDownload.md) does, and limits the file's permissions to
-   the agent user.
-2. It appends `knownHostsEntry` to the agent user's `known_hosts` file.
-3. It starts an `ssh-agent` for the job and adds the key with `ssh-add`, using `sshPassphrase`
-   when set. What the task does with `sshPublicKey` (written next to the key, or checked against
-   it): TBD.
+1. The agent fetches `sshKeySecureFile` into a file of its own in `$(Agent.TempDirectory)`, so
+   it neither replaces nor deletes the file a [`SecureFileDownload@1`](SecureFileDownload.md)
+   step wrote for the same secure file, and limits the file's permissions to the agent user. The server gives the file to the job only because this step names it.
+2. It appends `knownHostsEntry` to `~/.ssh/known_hosts` of the agent user. A line the file
+   already holds is not added again, and is not removed at the end.
+3. It starts an `ssh-agent -s` for the job, or uses the one an earlier `SshKeySetup@1` step of
+   the same job started, so every key of the job stays loaded. An `ssh-agent` the agent process
+   inherited is never used. It adds the key with `ssh-add -t <seconds>`, the time the job may
+   still run, its cancel timeout included, or 24 hours for a job without a timeout
+   ([TD-174](../tech-debt.md)), so the key leaves the agent even when the job end cannot stop
+   it. The passphrase
+   reaches `ssh-add` through an askpass script in `Agent.TempDirectory` that answers once from
+   the environment, so a wrong passphrase fails the task at once instead of being asked for
+   again; the masker hides it in the log. Without `addEntryToConfig`, the key file is deleted
+   once the agent holds the key.
 4. With `addEntryToConfig: true`, it writes a `Host <configHostAlias>` entry with `HostName`,
-   `User`, `Port` and `IdentityFile` to the agent user's SSH config file. The key file then stays
-   on disk until the job ends.
+   `User`, `Port` and `IdentityFile` to `~/.ssh/config` of the agent user. The key file then
+   stays on disk until the job ends, and `sshPublicKey`, when set, is written next to it as
+   `<key>.pub`, where `ssh` looks for the public half of an `IdentityFile`. Without the config
+   entry, `sshPublicKey` is not used.
 5. It makes `SSH_AUTH_SOCK` and `SSH_AGENT_PID` available to the later steps of the job.
-6. When the job ends, the agent stops the `ssh-agent`, deletes the key file, and removes the
-   `known_hosts` line and the config entry it added.
+6. When the job ends, whatever its result, the agent stops the `ssh-agent` (`ssh-agent -k`;
+   on Windows it ends with the job's other processes first, which is no warning),
+   deletes the key file with the rest of `Agent.TempDirectory`, and removes the `known_hosts`
+   line and the config entry it added, leaving the rest of both files as it was. A cleanup that
+   fails is a warning of the job. Two agents that run under one user on one machine share these
+   files while their jobs run ([TD-168](../tech-debt.md)).
 7. The task fails when the secure file is missing or not authorised, or when `ssh-add` rejects
    the key or the passphrase.
 

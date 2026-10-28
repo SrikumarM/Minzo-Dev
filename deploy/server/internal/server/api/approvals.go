@@ -3,6 +3,7 @@
 package api
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -27,6 +28,7 @@ type decisionJSON struct {
 type approvalJSON struct {
 	ID                  int64          `json:"id"`
 	Kind                string         `json:"kind"`
+	Task                string         `json:"task,omitempty"` // a manual approval's step task: ManualApproval or ManualPause
 	Project             string         `json:"project"`
 	RunID               int64          `json:"runId"`
 	BuildNumber         string         `json:"buildNumber"`
@@ -58,6 +60,7 @@ type rules struct {
 	allowRequester bool
 	instructions   string
 	notifyUsers    *string // manual only
+	task           string  // manual only: ManualApproval or ManualPause
 }
 
 // rulesOf reads the snapshot of a. A manual approval needs one decision.
@@ -66,7 +69,7 @@ func rulesOf(a store.Approval) (rules, error) {
 		var m servertasks.ManualApproval
 		err := json.Unmarshal(a.Config, &m)
 		return rules{users: m.Approvers, min: 1, allowRequester: m.AllowApproversToApproveTheirOwnRuns,
-			instructions: m.Instructions, notifyUsers: &m.NotifyUsers}, err
+			instructions: m.Instructions, notifyUsers: &m.NotifyUsers, task: cmp.Or(m.Task, "ManualApproval")}, err
 	}
 	c, err := checks.DecodeApproval(a.Config)
 	return rules{roles: c.ApproverRoles, users: c.ApproverUsers, min: c.MinApprovals, allowRequester: c.AllowRequester,
@@ -77,7 +80,7 @@ func rulesOf(a store.Approval) (rules, error) {
 func toApproval(p *rbac.Principal, a store.Approval, ds []store.Decision, decided bool) (approvalJSON, error) {
 	r, err := rulesOf(a)
 	why, _ := eligibility(p, a, r, decided)
-	out := approvalJSON{ID: a.ID, Kind: a.Kind, Project: a.Project, RunID: a.RunID, BuildNumber: a.BuildNumber,
+	out := approvalJSON{ID: a.ID, Kind: a.Kind, Task: r.task, Project: a.Project, RunID: a.RunID, BuildNumber: a.BuildNumber,
 		Pipeline: a.Pipeline, Stage: a.Stage, StageAttempt: a.StageAttempt, Environment: a.Environment, Job: a.Job, Status: a.Status,
 		IsRedeploy: a.Redeploy, SourceBranch: a.SourceBranch, RequestedAt: ts(a.CreatedAt), ExpiresAt: ts(a.ExpiresAt),
 		MinApprovals: r.min, Approvals: a.Approvals, Instructions: r.instructions, NotifyUsers: r.notifyUsers,
@@ -198,7 +201,7 @@ func eligibility(p *rbac.Principal, a store.Approval, r rules, decided bool) (st
 	}
 	approver := p.Can(rbac.ApprovalsDecide, a.Project)
 	switch {
-	case a.Kind == "environment" && !approver:
+	case (a.Kind == "environment" || r.task == "ManualPause") && !approver: // a pause lists nobody
 		return "no_permission", missing(rbac.ApprovalsDecide)
 	case !listed(p, a, r) && (a.Kind == "environment" || !approver):
 		return "not_approver", forbidden("approver", "you are not an approver of approval %d", a.ID)

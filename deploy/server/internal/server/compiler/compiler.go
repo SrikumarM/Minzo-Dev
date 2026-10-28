@@ -160,7 +160,7 @@ func (c checker) Task(t *schema.TaskStep, l *diag.List) bool {
 	}
 	if !task.AllowsPool(t.Server) {
 		if t.Server {
-			l.Errorf(t.RefPos, "task '%s@%d' cannot run in a pool: server job, which runs only ManualApproval@1, Wait@1 and HttpRequest@1", task.Name, task.Major)
+			l.Errorf(t.RefPos, "task '%s@%d' cannot run in a pool: server job, which runs only ManualApproval@1, ManualPause@1, Wait@1 and HttpRequest@1", task.Name, task.Major)
 		} else {
 			l.Errorf(t.RefPos, "task '%s@%d' runs only in a pool: server job", task.Name, task.Major)
 		}

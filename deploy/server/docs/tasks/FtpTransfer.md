@@ -1,8 +1,8 @@
 # FtpTransfer@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented after v1, in batch T3-1 ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
 
-> Tier: T3. Backlog, with no date set.
+> Tier: T3. Implemented after the v1 core.
 
 ## Purpose
 
@@ -13,7 +13,8 @@ Uploads files that match patterns to an FTP server, over plain FTP or FTPS.
 | Item | Value |
 |---|---|
 | Platforms | Linux and Windows |
-| Automatic demands | None. The FTP client is built into the agent. |
+| Requirements | `curl` on the step's `PATH`, which is the FTP client. Without it, the task fails. |
+| Automatic demands | None. |
 | Pool | Agent pools. Not available in `pool: server`. |
 
 ## Inputs
@@ -32,7 +33,7 @@ Allowed values column means any value.
 | `rootDirectory` | `rootFolder` | filePath | — | — | Yes | Local folder the patterns are matched against. |
 | `filePatterns` | — | multiLine | `**` | minimatch patterns, one per line | Yes | Files to upload. |
 | `remoteDirectory` | `remotePath` | string | `/upload/$(Build.BuildId)/` | — | Yes | Folder on the server that receives the files. |
-| `enableUtf8` | — | boolean | `false` | `true`, `false` | No | Send `OPTS UTF8 ON` after login. |
+| `enableUtf8` | — | boolean | `false` | `true`, `false` | No | Send `OPTS UTF8 ON` after login. A server that refuses it does not fail the task. |
 | `clean` | — | boolean | `false` | `true`, `false` | No | Delete the remote folder, with everything in it, before the upload. |
 | `cleanContents` | — | boolean | `false` | `true`, `false` | No. Shown when `clean` = `false` | Empty the remote folder before the upload, but keep the folder. Slower than `clean`. |
 | `preservePaths` | — | boolean | `false` | `true`, `false` | No | Recreate each file's folder path, relative to `rootDirectory`, under the remote folder. When `false`, every file goes straight into the remote folder. |
@@ -45,20 +46,40 @@ None. The task cannot set variables.
 
 ## Behaviour
 
-1. The agent matches `filePatterns` under `rootDirectory`.
+The agent runs `curl` for the FTP work, one FTP session per `curl` run. The user name and
+password reach `curl` only through a temporary config file in `Agent.TempDirectory`, readable by
+the agent's user only, given with `-K` and deleted when `curl` ends; the logged command lines
+name only that file. A connection must hold a user name and password: one with a token fails
+the task.
+
+1. The agent matches `filePatterns` under `rootDirectory`. No match fails the task.
 2. The agent connects:
-   - `ftps://`: TLS is required. A server without FTPS fails the task.
-   - `ftp://`: the agent upgrades to TLS when the server offers it, and uses plain FTP
-     otherwise.
-   - `implicitFTPS: true`: TLS from the start.
-   - `trustSSL: true` skips certificate validation.
-3. After login the agent sends `OPTS UTF8 ON` when `enableUtf8: true`, then each line of
-   `customCmds`.
-4. `clean: true` deletes the remote folder. Otherwise `cleanContents: true` empties it.
-5. The agent creates the remote folders it needs and uploads each matched file. With
-   `preservePaths: false`, two files with the same name overwrite each other: TBD whether that
-   fails the task.
-6. The task fails on a login error or on a file that cannot be uploaded.
+   - `ftps://`: TLS is required (`--ssl-reqd`). A server without FTPS fails the task.
+   - `ftp://`: the agent upgrades to TLS when the server offers it (`--ssl`), and uses plain
+     FTP otherwise.
+   - `implicitFTPS: true`: TLS from the start (`curl`'s `ftps://`).
+   - `trustSSL: true` skips certificate validation (`--insecure`).
+3. With `enableUtf8: true`, every session sends `OPTS UTF8 ON` right after login. A server that
+   refuses it, as one that always uses UTF-8 may, does not fail the task. When `customCmds` is
+   set, or a clean is asked for, a first session sends each line of `customCmds` after login.
+   No later session sends `customCmds`, so a command that changes only its own session, such
+   as `TYPE`, does not reach the upload.
+4. `clean: true` deletes the remote folder. Otherwise `cleanContents: true` empties it. The
+   agent reads the folder tree with `MLSD`, so the server must support it, then sends `DELE`
+   for each file and `RMD` for each folder, deepest first, in one session. A remote folder that
+   does not exist yet is nothing to clean. When the server refuses to open the folder, the
+   agent lists its parent: the folder counts as missing only when the parent does not list it,
+   and a folder the user may not open fails the task. The task refuses to clean a
+   `remoteDirectory` that is `/` or the login folder, or that has an empty, `.` or `..` part,
+   such as `/sites//` from an empty variable, because the clean would reach the folder above.
+5. The agent uploads each matched file in one session and creates the remote folders it needs
+   (`--ftp-create-dirs`). The first file that cannot be uploaded ends the session
+   (`--fail-early`) and fails the task. A `remoteDirectory` that starts with `/` is absolute; otherwise it is
+   relative to the login folder. With `preservePaths: false`, two matched files with the same
+   name would overwrite each other: the task fails before it uploads anything and names both
+   files.
+6. The task fails on a login error, on a failed command or clean, or on a file that cannot be
+   uploaded.
 
 ## Examples
 

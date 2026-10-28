@@ -1,8 +1,8 @@
 # ShScript@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented after v1, in batch T3-1 ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
 
-> Tier: T3. Backlog, with no date set.
+> Tier: T3. Implemented after the v1 core.
 
 ## Purpose
 
@@ -42,8 +42,12 @@ None of its own. A script can set output variables with
    - `disableAutoCwd: false`: the folder that holds `scriptPath`.
    - `disableAutoCwd: true`: `cwd`, or `$(System.DefaultWorkingDirectory)` when `cwd` is
      empty.
-3. The agent runs `bash <scriptPath> <args>` there. The file does not need the executable
-   bit. Write it with LF line endings.
+
+   A relative `scriptPath` or `cwd` is under `$(System.DefaultWorkingDirectory)`. A missing
+   script fails the task.
+3. The agent runs `bash <scriptPath> <args>` there, with the same bash as `BashScript@1`.
+   `args` is split into words at spaces; quotes group words. The file does not need the
+   executable bit. Write it with LF line endings.
 4. Output lines go through the `##ci` command parser, then the secret masker, then to the log.
 5. The step result:
    - Exit code `0`: Succeeded.

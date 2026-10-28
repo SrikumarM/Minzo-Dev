@@ -113,6 +113,13 @@ batches:
   store and the run page's **Tests** tab.
 - T2-6: `SqlDacpacDeploy@1`.
 
+Tier 3 is built the same way. Its first batch is built:
+
+- T3-1: `CmdScript@1`, `ShScript@1`, `CMakeBuild@1`, `AntBuild@1`, `GruntRun@1`, `GulpRun@1`,
+  `CurlUpload@1`, `FtpTransfer@1`, `SshKeySetup@1`, `MySqlScriptRun@1` on the agent, with the
+  `cmd`, `cmake` and `ant` capabilities, and `ManualPause@1` in the server, over the manual
+  approval path.
+
 Some inputs of these tasks are still compile errors; each page says which and why.
 
 ## Catalogue

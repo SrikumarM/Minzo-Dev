@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/MySqlScriptRun.md. Keep the two in step.
+name: MySqlScriptRun
+version: 1.0.0
+friendlyName: MySQL script
+description: Runs a MySQL script file or inline SQL with the mysql client on the agent, with the password in a temporary option file.
+category: Deploy
+pools: [agent]
+inputs:
+  - name: TaskNameSelector
+    type: pickList
+    default: SqlTaskFile
+    options: [SqlTaskFile, InlineSqlTask]
+  - name: SqlFile
+    type: filePath
+    requiredWhen: TaskNameSelector = SqlTaskFile
+  - name: SqlInline
+    type: multiLine
+    requiredWhen: TaskNameSelector = InlineSqlTask
+  - name: ServerName
+    type: string
+    default: localhost
+    required: true
+  - name: DatabaseName
+    type: string
+  - name: SqlUsername
+    type: string
+    required: true
+  - name: SqlPassword
+    type: string
+    required: true
+  - name: SqlAdditionalArguments
+    type: string

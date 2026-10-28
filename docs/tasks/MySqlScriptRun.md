@@ -1,8 +1,8 @@
 # MySqlScriptRun@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented after v1, in batch T3-1 ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
 
-> Tier: T3. In the backlog.
+> Tier: T3. Implemented after the v1 core.
 
 ## Purpose
 
@@ -14,7 +14,7 @@ agent. It is meant for a deployment job on the database host or on a machine tha
 | Item | Value |
 |---|---|
 | Platforms | Linux and Windows agents |
-| Requirements | The `mysql` command-line client on the agent. Capability name: TBD. |
+| Requirements | The `mysql` command-line client on the step's `PATH`. Without it, the task fails. The agent reports no capability for it, so the task adds no automatic demand. |
 | Pool | Agent pools. Not available in `pool: server`. |
 
 ## Inputs
@@ -40,10 +40,16 @@ None.
 
 1. Run the SQL from `SqlFile` or `SqlInline` with the `mysql` client, connecting to
    `ServerName` as `SqlUsername`, against `DatabaseName` when it is set, with
-   `SqlAdditionalArguments`.
-2. The password reaches the client without appearing on the command line or in the log (TBD:
-   option file or environment variable).
-3. A non-zero exit code from the client fails the task.
+   `SqlAdditionalArguments`. The command is
+   `mysql --defaults-extra-file=<file> -h <ServerName> -u <SqlUsername> [-D <DatabaseName>] <SqlAdditionalArguments> -e "source <script>"`.
+   `SqlInline` is written to a temporary `.sql` file in `Agent.TempDirectory` first, and the
+   script path is given with forward slashes, which the client also reads on Windows.
+2. The password reaches the client in a temporary option file (`[client]` `password=`) in
+   `Agent.TempDirectory`, readable by the agent's user only, given with
+   `--defaults-extra-file` and deleted when the client ends. It never appears on the command
+   line, and the masker hides it in the log. `MYSQL_PWD` is not used: the client deprecates it.
+3. A non-zero exit code from the client fails the task. With `-e`, the client stops at the
+   first statement that fails.
 
 ## Examples
 
