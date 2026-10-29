@@ -141,9 +141,10 @@ func (d *Dispatcher) addSecrets(ctx context.Context, tx pgx.Tx, c *store.Claimed
 
 // addConnections sets the connections of c's message to the connections its connection refs
 // name, each with its kind, URL and opened auth; they exist only in the claim's answer (R25). A
-// connection that is gone, now of another kind (a git connection recreated under the name, say)
-// or does not open fails the dispatch with an issue that names it, and leaves c.Message nil, so
-// Claim moves on to the agent's next dispatch (R27, KTD5).
+// connection that is gone, now of another kind (a git connection recreated under the name, say),
+// a git connection that now polls or reports status, or one that does not open fails the dispatch
+// with an issue that names it, and leaves c.Message nil, so Claim moves on to the agent's next
+// dispatch (R27, KTD5). Only a ref of kind git takes a git connection (ADR 0028, T3-4).
 func (d *Dispatcher) addConnections(ctx context.Context, tx pgx.Tx, c *store.Claimed) error {
 	if c.ConnectionRefs == nil {
 		return nil
@@ -156,9 +157,14 @@ func (d *Dispatcher) addConnections(ctx context.Context, tx pgx.Tx, c *store.Cla
 	for _, name := range slices.Sorted(maps.Keys(c.ConnectionRefs)) {
 		kind := c.ConnectionRefs[name]
 		conn, ok := found[name]
-		ok = ok && !gitprovider.IsGit(conn.Kind) // a git connection's token reaches a job only through checkout
+		ok = ok && gitprovider.InputTakes(kind, conn.Kind) && (kind == "git" || !gitprovider.IsGit(conn.Kind))
 		problem := fmt.Sprintf("no %s connection of that name exists in the project", kind)
 		var a gitprovider.Auth
+		// The connection may have changed since the job started: a polling or status-reporting git
+		// connection's token stays on the server (docs/git-hosts.md section 7.1).
+		if ok && gitprovider.IsGit(conn.Kind) && (conn.ReportStatus || conn.TriggerMode == "poll" || conn.TriggerMode == "both") {
+			ok, problem = false, "it polls its host or reports status, so a step cannot use it"
+		}
 		if ok {
 			if a, err = gitprovider.OpenAuth(d.sealer, conn); err != nil {
 				ok, problem = false, "its auth cannot be read with this server's master key"

@@ -123,7 +123,7 @@ func (rc *runCtx) forkEnvironments(ctx context.Context, in *instance) ([]int64, 
 
 // checkConnections re-checks the connections that the inputs of the enabled task steps of steps
 // name, one or a comma-separated list each, $(macros) expanded with vars (R28): a connection that is missing, a git connection that
-// now polls or reports status, or one of another kind fails in with the rule text of run
+// now polls or reports status, or one of another kind (connection:git takes any git kind) fails in with the rule text of run
 // creation; ok is false then. Without a task catalogue there is nothing to check against.
 func (rc *runCtx) checkConnections(ctx context.Context, in *instance, steps []*plan.Step, vars map[string]string) (ok bool, err error) {
 	if rc.o.Tasks == nil {
@@ -154,7 +154,7 @@ func (rc *runCtx) checkConnections(ctx context.Context, in *instance, steps []*p
 				// input asks for.
 				case gitprovider.IsGit(c.Kind) && (c.ReportStatus || c.TriggerMode == "poll" || c.TriggerMode == "both"):
 					msg = fmt.Sprintf("connection '%s' polls its host or reports status, so a step cannot use it", name)
-				case c.Kind != kind:
+				case !gitprovider.InputTakes(kind, c.Kind):
 					msg = fmt.Sprintf("connection '%s' is a %s connection, not %s", name, c.Kind, kind)
 				default:
 					continue
@@ -166,11 +166,12 @@ func (rc *runCtx) checkConnections(ctx context.Context, in *instance, steps []*p
 	return true, nil
 }
 
-// connectionRefs returns the registry, package-feed, kubernetes and generic connections that the inputs of the
-// enabled task steps of steps name, one or a comma-separated list each, $(macros) expanded with
-// vars, as kind by name; nil for none (R25, KTD5). The
-// claim delivers them. A git connection is checkout's business and never joins them. Without a
-// task catalogue there is nothing to read the input types from.
+// connectionRefs returns the registry, package-feed, kubernetes, generic and git connections that the
+// inputs of the enabled task steps of steps name, one or a comma-separated list each, $(macros)
+// expanded with vars, as kind by name; nil for none (R25, KTD5). The claim delivers them. A git
+// connection joins them only through an input of type connection:git, and the claim delivers it
+// only while it neither polls nor reports status (ADR 0028, T3-4); checkout fetches through the
+// proxy. Without a task catalogue there is nothing to read the input types from.
 func (rc *runCtx) connectionRefs(steps []*plan.Step, vars map[string]string) map[string]string {
 	if rc.o.Tasks == nil {
 		return nil
@@ -187,7 +188,7 @@ func (rc *runCtx) connectionRefs(steps []*plan.Step, vars map[string]string) map
 		}
 		for _, def := range t.Inputs {
 			kind, isConn := strings.CutPrefix(def.Type, "connection:")
-			if !isConn || kind != "registry" && kind != "package-feed" && kind != "kubernetes" && kind != "generic" {
+			if !isConn || kind != "registry" && kind != "package-feed" && kind != "kubernetes" && kind != "generic" && kind != "git" {
 				continue
 			}
 			for _, name := range tasks.ConnectionNames(expr.ExpandMacros(s.Inputs[def.Name], look)) {

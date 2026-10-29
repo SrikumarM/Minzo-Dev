@@ -60,8 +60,8 @@ Tier 3 follows, in the same way: tasks without platform work first (CmdScript, S
    MySqlScriptRun and ManualPause. ImageBuild, KubectlRun, HelmRun and K8sManifest move to T3-2
    with the Docker, Helm and kubectl installers. T3-2 (those, ImageStructureTest and InstallRuby,
    over a new `kubernetes` connection kind) and T3-3 (the Maven, Gradle, pip, twine and Cargo
-   feed logins and PodInstall) are built. The git-host API tasks and the tasks that need a new
-   service or a macOS agent remain.
+   feed logins and PodInstall) are built, and so is T3-4 (the git-host API tasks, see the
+   addendum below). The tasks that need a new service or a macOS agent remain.
 
 ## Addendum: how the batches were built (2026-10-28)
 
@@ -133,3 +133,30 @@ through a kubeconfig connection, a token connection with its CA certificate, and
 connection with `insecure`: apply, secrets and ConfigMaps, a deploy with an image swap, a pull
 secret and the rollout wait, scale, patch, delete, and Helm install, upgrade, list, package and
 uninstall of a local chart, and a chart baked and then deployed.
+
+## Addendum: T3-4 git connections in task inputs (2026-10-29)
+
+Batch T3-4 adds platform work for `PullRequestComment@1`, `GitReleaseManage@1` and
+`ReleaseAssetDownload@1`: they call the git host's API, so the job needs a git token, and until
+now the claim delivered no git connection.
+
+**Input type.** A manifest input of type `connection:git` names a connection of a git kind
+with a host API: `github`, `gitlab` or `ms-git-repos`. The compiler, the job start and the claim
+all accept those kinds for it and refuse `generic-git`, which has no API, and still refuse a
+git connection for an input of any other type.
+
+**Delivery.** As for `registry` and `kubernetes`: the dispatch records the name with kind `git`,
+and the claim opens the connection's auth into its answer only, with the connection's real kind
+and URL, so the task knows which host API to call.
+
+**Why it is safe.** Only a connection that neither polls nor reports status is delivered. The
+compiler refuses any other, the scheduler checks again when the job starts, and the claim checks
+a third time, because the connection can change between job start and claim; a refusal at claim
+fails the dispatch with `ConnectionMissing`. The token that forges `ci/<statusName>` or reads
+every pull request for polling therefore never reaches a step, as
+[git-hosts.md](../git-hosts.md#71-tokens) requires. A run from a fork receives no connections at
+all. Checkout itself still fetches through the job-token proxy only (ADR 0002).
+The tasks call the host API from the agent with that token, and docs/git-hosts.md section 7.1
+lists the scopes each task needs per host. The agent sends the token only to the connection's
+own scheme and host, on GitLab only to the repository's project paths, and drops it on a
+redirect that changes the scheme or the host, so a release link cannot carry it elsewhere.

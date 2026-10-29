@@ -114,14 +114,14 @@ func (s *session) EnvironmentExists(name string) bool {
 }
 
 // CheckConnection refuses a step input's connection that is missing from the project, of another
-// kind, or a git connection that polls or reports status, whose token must stay on the server
-// (R12, docs/git-hosts.md section 7.1).
+// kind (connection:git takes any git kind), or a git connection that polls or reports status,
+// whose token must stay on the server (R12, docs/git-hosts.md section 7.1).
 func (s *session) CheckConnection(name, kind string) error {
 	c, err := s.connection(name)
 	switch {
 	case err != nil:
 		return err
-	case c.Kind != kind:
+	case !gitprovider.InputTakes(kind, c.Kind):
 		return fmt.Errorf("connection '%s' is a %s connection, not %s", name, c.Kind, kind)
 	case gitprovider.IsGit(c.Kind) && (c.ReportStatus || c.TriggerMode == "poll" || c.TriggerMode == "both"):
 		return fmt.Errorf("connection '%s' polls its host or reports status, so a step cannot use it", name)

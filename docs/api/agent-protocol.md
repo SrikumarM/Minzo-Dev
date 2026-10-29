@@ -206,7 +206,7 @@ Rules:
 - **Wake-up.** A held poll keeps no database connection. A database trigger sends `NOTIFY ci_dispatch` with the pool id whenever a dispatch is queued. Each server replica listens on one connection and wakes every poll held on that pool, which then tries again. After that connection reconnects, the replica wakes every held poll.
 - **On claim** the server records `agent_id`, `claimed_at`, the job token hash and `timeout_at` (`now()` plus `timeoutInMinutes`).
 - **Secrets at claim.** The stored job message holds no secret. The dispatch keeps only the names of its secrets' sources (`secret_refs`): a variable of a variable group, or a secret output of a job of the same run. In the claim transaction the server opens them and sets `secrets` in the answer only. A source that is gone or does not open fails the dispatch with a `SecretMissing` issue that names it, and the poll goes on without a job. A run from a fork's dispatch gets `secrets: {}`.
-- **Connections at claim.** The dispatch keeps only the names and kinds of the registry, package-feed, kubernetes and generic connections its steps name (`connection_refs`; an input that lists names separated by commas adds each), after their inputs are expanded with the variables known at dispatch. In the claim transaction the server reads each by name, opens its auth and sets `connections` in the answer only ([Connections](#connections)). A connection that is gone, is now a git connection, or does not open fails the dispatch with a `ConnectionMissing` issue that names it, and the poll goes on without a job. A run from a fork's dispatch gets `connections: {}`.
+- **Connections at claim.** The dispatch keeps only the names and kinds of the registry, package-feed, kubernetes, generic and git connections its steps name (`connection_refs`, where a `connection:git` input's kind is `git`; an input that lists names separated by commas adds each), after their inputs are expanded with the variables known at dispatch. In the claim transaction the server reads each by name, opens its auth and sets `connections` in the answer only ([Connections](#connections)). A connection that is gone, is now of a kind the ref does not take (a git connection for any ref but `git`), is a git connection that now polls or reports status, or does not open fails the dispatch with a `ConnectionMissing` issue that names it, and the poll goes on without a job. A run from a fork's dispatch gets `connections: {}`.
 - **Client timeout.** Set the HTTP client timeout above `wait`. The agent uses `wait + 10 s`.
 
 The claim:
@@ -323,7 +323,7 @@ A lifecycle dispatch of a VM deployment target:
 
 | Field | Meaning |
 |---|---|
-| `kind` | `registry`, `package-feed`, `kubernetes` or `generic`. The claim delivers a connection only when its kind is the one the input expects; a git connection never reaches a job this way, only through checkout |
+| `kind` | `registry`, `package-feed`, `kubernetes`, `generic`, or a git kind (`github`, `gitlab`, `ms-git-repos`, `generic-git`). The claim delivers a connection only when its kind is the one the input expects. A git connection is delivered only for a `connection:git` input, which takes `github`, `gitlab` and `ms-git-repos` but not `generic-git` (no host API), and only while it neither polls nor reports status ([../git-hosts.md](../git-hosts.md#71-tokens)). Checkout never receives a token |
 | `url` | The connection's URL. A registry URL may omit the scheme |
 | `auth.token` | A token, when the connection has one. `HttpRequest@1` sends it as a Bearer token |
 | `auth.username`, `auth.password` | A user name and password, when the connection has them. `HttpRequest@1` sends them as Basic auth; the container tasks write them into the job's docker config |
@@ -579,7 +579,7 @@ When the server ends a dispatch itself, it sets `result: Failed` and adds one er
 | `AgentDisabled` | A queued lifecycle dispatch of a VM deployment target is pinned to an agent that is disabled. It counts as a failed target |
 | `TargetRemoved` | A queued dispatch's deployment target is no longer a resource of its environment on the agent it is pinned to: the resource was removed, or the agent re-registered without that environment |
 | `SecretMissing` | At claim, a secret of the job could not be read: its variable group is gone, holds no such secret, or does not open with the server's key, or its secret output is not in the run. The issue names the variable and its source, never a value |
-| `ConnectionMissing` | At claim, a connection a step of the job names could not be read: it is gone, it is now a git connection, or its auth does not open with the server's key. The issue names the connection, never its auth |
+| `ConnectionMissing` | At claim, a connection a step of the job names could not be read: it is gone, it is now of a kind the input does not take, it is a git connection that now polls or reports status, or its auth does not open with the server's key. The issue names the connection, never its auth |
 | `OutputsDropped` | A warning: the outputs in `complete` were over 64 KiB or not a JSON object of strings, and were not stored |
 
 The server also ends dispatches that never ran without failing them: a queued dispatch of a canceled job, and a lost claim of a canceled run, end `Canceled` with a warning.
@@ -655,7 +655,7 @@ Not served in v1, and the agent downloads no externals: a Windows agent needs Gi
 
 ## Git smart-HTTP proxy
 
-Agents never hold git credentials (ADR 0002). They fetch through the server, which serves its bare mirrors with `git http-backend`. The proxy denies by default ([ADR 0014](../adr/0014-git-mirrors-proxy-and-trigger-queue.md)).
+Agents never hold checkout credentials (ADR 0002); the only git token a job receives is a separate connection a `connection:git` task input names ([Connections](#connections)). Agents fetch through the server, which serves its bare mirrors with `git http-backend`. The proxy denies by default ([ADR 0014](../adr/0014-git-mirrors-proxy-and-trigger-queue.md)).
 
 URL: `/api/agent/v1/git/{dispatchId}/{alias}.git/…`, as given in `repositories[].url`. `{alias}` is a repository alias the run pinned: `self` or a repository resource.
 

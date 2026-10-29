@@ -129,6 +129,9 @@ Tier 3 is built the same way. These batches are built:
 - T3-3: `MavenFeedAuth@1`, `GradleFeedAuth@1`, `PipFeedAuth@1`, `TwineFeedAuth@1`,
   `CargoFeedAuth@1`, over the `package-feed` connection kind, and `PodInstall@1`, with the `pod`
   capability.
+- T3-4: `PullRequestComment@1`, `GitReleaseManage@1` and `ReleaseAssetDownload@1`, which call
+  the git host's API from the agent over a `git` connection that neither polls nor reports
+  status.
 
 Some inputs of these tasks are still compile errors; each page says which and why.
 

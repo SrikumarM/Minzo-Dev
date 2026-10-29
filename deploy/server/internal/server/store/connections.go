@@ -86,15 +86,18 @@ func ConnectionByName(ctx context.Context, db DB, project, name string) (Connect
 
 // DispatchConnections returns, by ref name, the connections the connection refs of dispatch name:
 // for each ref, the connection of the project of the dispatch's run with that name, in any case,
-// and the ref's kind. Only ID, Project, Name, Kind, URL and Auth are set. A ref whose connection
-// is gone, or now has another kind, is left out (R25, KTD5).
+// and the ref's kind, or for a ref of kind git any git kind but generic-git (ADR 0028, T3-4). Only ID, Project,
+// Name, Kind, URL, Auth, TriggerMode and ReportStatus are set; the claim re-checks the last two
+// for a git connection. A ref whose connection is gone, or now has another kind, is left out
+// (R25, KTD5).
 func DispatchConnections(ctx context.Context, db DB, dispatch int64) (map[string]Connection, error) {
-	rows, err := db.Query(ctx, `SELECT e.name, c.id, pr.name, c.name, c.kind, c.url, c.auth_enc
+	rows, err := db.Query(ctx, `SELECT e.name, c.id, pr.name, c.name, c.kind, c.url, c.auth_enc, c.trigger_mode, c.report_status
 		FROM dispatches d JOIN runs r ON r.id = d.run_id JOIN pipelines p ON p.id = r.pipeline_id
 			JOIN projects pr ON pr.id = p.project_id
 			CROSS JOIN jsonb_each_text(d.connection_refs) e(name, kind)
-			JOIN connections c ON c.project_id = p.project_id AND lower(c.name) = lower(e.name) AND c.kind = e.kind
-		WHERE d.id = $1`, dispatch)
+			JOIN connections c ON c.project_id = p.project_id AND lower(c.name) = lower(e.name)
+				AND (c.kind = e.kind OR e.kind = 'git' AND c.kind IN ('github', 'gitlab', 'ms-git-repos'))
+		WHERE d.id = $1`, dispatch) // the kinds gitprovider.InputTakes allows for git; it imports this package
 	if err != nil {
 		return nil, err
 	}
@@ -103,7 +106,7 @@ func DispatchConnections(ctx context.Context, db DB, dispatch int64) (map[string
 	for rows.Next() {
 		var ref string
 		var c Connection
-		if err := rows.Scan(&ref, &c.ID, &c.Project, &c.Name, &c.Kind, &c.URL, &c.Auth); err != nil {
+		if err := rows.Scan(&ref, &c.ID, &c.Project, &c.Name, &c.Kind, &c.URL, &c.Auth, &c.TriggerMode, &c.ReportStatus); err != nil {
 			return nil, err
 		}
 		out[ref] = c

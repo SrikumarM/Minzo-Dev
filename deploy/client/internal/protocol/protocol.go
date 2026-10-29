@@ -135,7 +135,8 @@ type JobMessage struct {
 }
 
 // Connection is one entry of a job message's connections, keyed by the name the steps use: a
-// registry, package-feed, kubernetes or generic connection's kind, URL and auth (R25). Only the claim's answer
+// registry, package-feed, kubernetes, generic or git connection's kind, URL and auth (R25; a git one only
+// for a connection:git input, ADR 0028 T3-4). Only the claim's answer
 // holds it.
 type Connection struct {
 	Kind string         `json:"kind"`

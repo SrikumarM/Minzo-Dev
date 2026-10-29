@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/ReleaseAssetDownload.md. Keep the two in step.
+name: ReleaseAssetDownload
+version: 1.0.0
+friendlyName: Download release assets
+description: Downloads the assets of a release on the git host behind a git connection.
+category: Utility
+pools: [agent]
+inputs:
+  - name: connection
+    type: connection:git
+    required: true
+  - name: userRepository
+    type: string
+    required: true
+  - name: defaultVersionType
+    type: pickList
+    default: latest
+    options: [latest, specificVersion, specificTag]
+    required: true
+  - name: version
+    type: string
+    requiredWhen: defaultVersionType = specificVersion or defaultVersionType = specificTag
+  - name: itemPattern
+    type: multiLine
+    default: '**'
+  - name: downloadPath
+    type: filePath
+    default: $(System.ArtifactsDirectory)
+    required: true

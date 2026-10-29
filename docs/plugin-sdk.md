@@ -124,7 +124,7 @@ Connection kinds:
 
 | Kind | Used for |
 |---|---|
-| `github`, `gitlab`, `ms-git-repos`, `generic-git` | Git hosts. A task input typed `connection:git` accepts any of these four. |
+| `github`, `gitlab`, `ms-git-repos`, `generic-git` | Git hosts. A task input typed `connection:git` accepts `github`, `gitlab` and `ms-git-repos`; `generic-git` has no host API. |
 | `registry` | Container registries |
 | `package-feed` | npm, NuGet, Maven, Gradle, pip, twine and cargo feeds |
 | `kubernetes` | A kubeconfig or cluster token |

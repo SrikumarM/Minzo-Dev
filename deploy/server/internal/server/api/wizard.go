@@ -350,7 +350,7 @@ func (r *checkResolver) CheckConnection(name, kind string) error {
 		return err
 	}
 	switch {
-	case conn.Kind != kind:
+	case !gitprovider.InputTakes(kind, conn.Kind):
 		return fmt.Errorf("connection '%s' is a %s connection, not %s", name, conn.Kind, kind)
 	case gitprovider.IsGit(conn.Kind) && (conn.ReportStatus || conn.TriggerMode == "poll" || conn.TriggerMode == "both"):
 		return fmt.Errorf("connection '%s' polls its host or reports status, so a step cannot use it", name)

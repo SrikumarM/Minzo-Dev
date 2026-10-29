@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/PullRequestComment.md. Keep the two in step.
+name: PullRequestComment
+version: 1.0.0
+friendlyName: Pull request comment
+description: Writes a comment on a pull request or an issue through the API of the git host behind a git connection.
+category: Utility
+pools: [agent]
+inputs:
+  - name: gitConnection
+    type: connection:git
+    required: true
+  - name: repositoryName
+    type: string
+    default: $(Build.Repository.Name)
+    required: true
+  - name: id
+    type: string
+  - name: comment
+    type: multiLine

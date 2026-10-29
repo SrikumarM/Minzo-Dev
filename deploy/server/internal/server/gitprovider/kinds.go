@@ -38,6 +38,13 @@ func IsGit(kind string) bool {
 	return kind == GitHub || kind == GitLab || kind == MSGit || kind == GenericGit
 }
 
+// InputTakes reports whether a step input of type connection:<input> may name a connection of
+// kind: its own kind, or for connection:git a git kind with a host API, so not generic-git (ADR
+// 0028, T3-4).
+func InputTakes(input, kind string) bool {
+	return kind == input || input == "git" && IsGit(kind) && kind != GenericGit
+}
+
 // Auth is a connection's credentials, sealed as this JSON (KTD4).
 type Auth struct {
 	Token    string `json:"token,omitempty"`

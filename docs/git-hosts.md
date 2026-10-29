@@ -366,6 +366,15 @@ Give each connection the token with the least reach that still does the job.
 - Do not use a personal GitLab token with `api` scope for a real user. It can write through the API to every project that user can reach.
 - On GitLab, Developers reportedly get `403` when posting statuses on protected branches. Whether Maintainer is required there: **TBD**.
 - The token used for polling and status reporting stays on the server. The compiler rejects, with a diagnostic, any step input that references a git connection with `reportStatus` on or `triggerMode` `poll` or `both`, and the server never places such a connection in a job: since M7 the scheduler checks the step inputs again when it starts a job, and fails the job when one names such a connection. A pull request author can edit the pipeline YAML, so without this rule a step could carry out a token that forges `ci/<statusName>`. Pipeline steps that call the host, such as `PullRequestComment@1` and `GitReleaseManage@1`, use a separate connection with only the scopes they need.
+- Since Tier 3 batch T3-4 the token of such a separate connection reaches the job. A task input of type `connection:git` takes a `github`, `gitlab` or `ms-git-repos` connection that neither polls nor reports status (a `generic-git` connection has no host API, so the pipeline fails to compile), and the claim delivers its kind, URL and token, as for a registry connection. The claim checks the poll and status rule again, so a connection switched to polling or reporting after the job started fails the job with `ConnectionMissing`. A job of a run from a fork receives no connection ([security.md](security.md#pull-requests-from-forks)). The tasks call the host's API from the agent, so give the connection only what its task needs:
+
+  | Task | `github` (fine-grained token) | `gitlab` | `ms-git-repos` |
+  |---|---|---|---|
+  | `PullRequestComment@1` | Pull requests: write, or Issues: write | `api` (the narrowest scope that writes notes), on a project access token | `vso.code_write` (pull request threads) |
+  | `GitReleaseManage@1` | Contents: write | `api`, on a project access token | Not supported: the host has no releases |
+  | `ReleaseAssetDownload@1` | Contents: read | `read_api` | Not supported: the host has no releases |
+
+  Anyone who can change the pipeline file, including a pull request author on a same-repository branch, can run these tasks with that token. Limit it to the repositories the pipelines need.
 - A pipeline file can reach every repository its connections' tokens can read. A repository resource names a path under the pipeline's own connection, or under any connection of the same project through `endpoint`, and the server fetches it, pins it and serves it to the run's jobs through the git proxy. Whoever can change the pipeline file, including a pull request author, can therefore read any repository those tokens reach. Limit each token to the repositories its pipelines need, and give repositories that only some pipelines may read a connection of their own, in a project of their own. A pipeline file cannot name a connection of another project.
 
 ### 7.2 Requiring the check

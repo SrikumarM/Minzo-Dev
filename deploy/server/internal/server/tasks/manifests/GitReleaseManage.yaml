@@ -1,0 +1,78 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/GitReleaseManage.md. Keep the two in step.
+name: GitReleaseManage
+version: 1.0.0
+friendlyName: Git release
+description: Creates, edits or deletes a release on the github or gitlab host behind a git connection, with assets and a changelog.
+category: Utility
+pools: [agent]
+inputs:
+  - name: gitConnection
+    type: connection:git
+    required: true
+  - name: repositoryName
+    type: string
+    default: $(Build.Repository.Name)
+    required: true
+  - name: action
+    type: pickList
+    default: create
+    options: [create, edit, delete]
+    required: true
+  - name: target
+    type: string
+    default: $(Build.SourceVersion)
+  - name: tagSource
+    type: pickList
+    default: gitTag
+    options: [gitTag, userSpecifiedTag]
+  - name: tagPattern
+    type: string
+  - name: tag
+    type: string
+    requiredWhen: action = edit or delete or action = create and tagSource = userSpecifiedTag
+  - name: title
+    type: string
+  - name: releaseNotesSource
+    type: pickList
+    default: filePath
+    options: [filePath, inline]
+  - name: releaseNotesFilePath
+    type: filePath
+  - name: releaseNotesInline
+    type: multiLine
+  - name: assets
+    type: multiLine
+    default: $(Build.ArtifactStagingDirectory)/*
+  - name: assetUploadMode
+    type: pickList
+    default: delete
+    options: [delete, replace]
+  - name: isDraft
+    type: boolean
+    default: 'false'
+  - name: isPreRelease
+    type: boolean
+    default: 'false'
+  - name: makeLatest
+    type: pickList
+    default: 'true'
+    options: ['true', 'false', legacy]
+  - name: addChangeLog
+    type: boolean
+    default: 'true'
+  - name: changeLogCompareToRelease
+    type: pickList
+    default: lastFullRelease
+    options: [lastFullRelease, lastNonDraftRelease, lastNonDraftReleaseByTag]
+  - name: changeLogCompareToReleaseTag
+    type: string
+    requiredWhen: addChangeLog = true and changeLogCompareToRelease = lastNonDraftReleaseByTag and action = create or edit
+  - name: changeLogType
+    type: pickList
+    default: commitBased
+    options: [commitBased, issueBased]
+  - name: changeLogLabels
+    type: multiLine
+    default: '[{ "label" : "bug", "displayName" : "Bugs", "state" : "closed" }]'

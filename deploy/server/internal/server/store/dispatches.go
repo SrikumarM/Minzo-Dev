@@ -43,7 +43,7 @@ type NewDispatch struct {
 	WaitUntil             *time.Time           // how long a queued outcome hook waits for its agent
 	ForkEnvironments      []int64              // a fork run's: the environments its stage deploys to, never nil; nil: not a fork run's
 	SecretRefs            map[string]SecretRef // the sources of the job's secret variables, by variable name; nil: none
-	ConnectionRefs        map[string]string    // the registry, package-feed, kubernetes and generic connections the job's steps name, as kind by name; nil: none
+	ConnectionRefs        map[string]string    // the registry, package-feed, kubernetes, generic and git connections the job's steps name, as kind by name; nil: none
 }
 
 // SecretRef names the source of one secret variable of a dispatch, never its value (KTD5): a
