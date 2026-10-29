@@ -6,17 +6,21 @@
 // from the server's block tree (ADR 0022 "Guide"): each block becomes a React element and every
 // string React text, so markup in a page shows as text and no HTML string is ever parsed (R54).
 // Guide links are plain same-origin links, which the shell sends through navigate; a link to a
-// heading on the page in view scrolls to it.
+// heading on the page in view scrolls to it. The home also lists the imported plugin tasks, with an
+// Import button for tasks.import (ADR 0029).
 import { useEffect, useState } from 'react';
-import { api } from '../lib/api.js';
+import { ApiError, api } from '../lib/api.js';
 import { byCategory, filterTasks, plain, status, tiers } from '../lib/guide.js';
-import { usePoll } from '../hooks.js';
+import { useAction, usePoll } from '../hooks.js';
 import { Chip } from '../ui/Chip.jsx';
+import { Dialog } from '../ui/Dialog.jsx';
 import { Empty } from '../ui/Empty.jsx';
+import { Field } from '../ui/Field.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
 import { H2, Panel } from '../ui/Panel.jsx';
 import { Table } from '../ui/Table.jsx';
 import { Toolbar } from '../ui/Toolbar.jsx';
+import { useToast } from '../ui/Toast.jsx';
 
 // REGISTER lays out a task table of the Guide home and of Tasks: fixed columns, so the Guide's
 // category tables read as one table, and below 640px each task stacks: the name, then the middle
@@ -31,11 +35,11 @@ export const REGISTER = [
 
 const pagePath = (page, anchor) => '/guide/' + encodeURIComponent(page) + (anchor ? '#' + encodeURIComponent(anchor) : '');
 
-export default function Guide({ page }) {
-  return page ? <GuidePage page={page} /> : <GuideHome />;
+export default function Guide({ page, session }) {
+  return page ? <GuidePage page={page} /> : <GuideHome session={session} />;
 }
 
-function GuideHome() {
+function GuideHome({ session }) {
   const index = usePoll(() => api('/api/guide'));
   const [text, setText] = useState('');
   const [tier, setTier] = useState('');
@@ -68,6 +72,7 @@ function GuideHome() {
                   ))}
                 </ul>
               </section>
+              {session?.can('tasks.view') && <PluginTasks mayImport={session.can('tasks.import')} />}
               <Toolbar searchLabel="Search tasks" search={text} onSearch={setText} count={`${shown.length} of ${d.tasks.length} tasks`}>
                 <label className="w-[200px] max-sm:w-full">
                   <span className="sr-only">Tier</span>
@@ -130,6 +135,93 @@ function GuideHome() {
         }}
       </Panel>
     </>
+  );
+}
+
+// PluginTasks lists the imported plugin tasks, the highest version of each major, from
+// GET /api/tasks; mayImport adds the Import task button.
+// shortcut: a plugin task has no Guide page with its inputs, render one from the stored manifest when plugin tasks are in wide use (TD-220)
+function PluginTasks({ mayImport }) {
+  const list = usePoll(() => api('/api/tasks'));
+  const [importing, setImporting] = useState(false);
+  const toast = useToast();
+  const plugins = (list.data?.items ?? []).filter((t) => t.plugin);
+  if (!plugins.length && !mayImport) return null;
+  const done = (task) => {
+    setImporting(false);
+    if (task) {
+      toast(`${task.name} ${task.version} imported`);
+      list.reload();
+    }
+  };
+  return (
+    <section className="mb-[34px]" aria-labelledby="guide-plugins">
+      <div className="mb-2.5 flex items-center justify-between gap-3">
+        <h2 id="guide-plugins" className={H2}>
+          Plugin tasks
+          <span className="ml-2 text-base font-semibold text-ink-2 tabular-nums font-stretch-100%">{plugins.length}</span>
+        </h2>
+        {mayImport && (
+          <button type="button" onClick={() => setImporting(true)}>
+            Import task
+          </button>
+        )}
+      </div>
+      {plugins.length === 0 ? (
+        <div className="border-t-2 border-ink">
+          <Empty>No plugin task is imported. Import a bundle zip with task.yaml at its root.</Empty>
+        </div>
+      ) : (
+        <div className={REGISTER}>
+          <Table label="Plugin tasks" head={['Task', 'Kind', 'Purpose', 'Version']}>
+            {plugins.map((t) => (
+              <tr key={`${t.name}@${t.version}`}>
+                <td>
+                  <span className="font-semibold">{`${t.name}@${t.version.split('.')[0]}`}</span>
+                  <span className="block text-sm text-ink-2">{t.friendlyName}</span>
+                </td>
+                <td>
+                  <Chip lamp="unknown">Plugin</Chip>
+                </td>
+                <td>{t.description}</td>
+                <td className="tabular-nums">{t.version}</td>
+              </tr>
+            ))}
+          </Table>
+        </div>
+      )}
+      {importing && <ImportTask onClose={done} />}
+    </section>
+  );
+}
+
+// importTask posts a bundle zip to POST /api/tasks/import, which api() does not send.
+async function importTask(file) {
+  let res;
+  try {
+    res = await fetch('/api/tasks/import', { method: 'POST', headers: { 'X-Requested-With': 'ci', 'Content-Type': 'application/zip' }, body: file });
+  } catch {
+    throw new ApiError(0, 'network', 'Could not reach the server. Check the connection, then retry.');
+  }
+  const data = await res.json().catch(() => null);
+  if (res.ok) return data;
+  const m = data?.error?.message ?? `the server answered HTTP ${res.status}`;
+  throw new ApiError(res.status, data?.error?.code ?? '', m.charAt(0).toUpperCase() + m.slice(1) + '.');
+}
+
+function ImportTask({ onClose }) {
+  const [file, setFile] = useState(null);
+  const act = useAction();
+  const submit = async () => {
+    const r = await act.run(() => importTask(file));
+    if (r) onClose(r.value);
+  };
+  return (
+    <Dialog title="Import task" onClose={() => onClose(null)} onSubmit={submit} submitLabel="Import task" busy={act.busy} error={act.error}>
+      <Field label="Bundle" hint="A zip with task.yaml at its root, at most 100 MiB. A version imported once cannot be imported again.">
+        <input type="file" accept=".zip,application/zip" required onChange={(e) => setFile(e.target.files[0] ?? null)} />
+      </Field>
+    </Dialog>
   );
 }
 

@@ -3,9 +3,11 @@
 package objects
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -97,6 +99,27 @@ func (s *S3) Delete(ctx context.Context, key string) error {
 		return fmt.Errorf("object store: delete %s: %w", key, err)
 	}
 	return nil
+}
+
+// Put writes data under key through the server-side endpoint.
+func (s *S3) Put(ctx context.Context, key string, data []byte) error {
+	if _, err := s.client.PutObject(ctx, &s3.PutObjectInput{Bucket: &s.bucket, Key: &key, Body: bytes.NewReader(data),
+		ContentLength: aws.Int64(int64(len(data)))}); err != nil {
+		return fmt.Errorf("object store: put %s: %w", key, err)
+	}
+	return nil
+}
+
+// Get opens key through the server-side endpoint; a missing key returns ErrNotFound.
+func (s *S3) Get(ctx context.Context, key string) (io.ReadCloser, error) {
+	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{Bucket: &s.bucket, Key: &key})
+	if err != nil {
+		if notFound(err) {
+			return nil, ErrNotFound
+		}
+		return nil, fmt.Errorf("object store: get %s: %w", key, err)
+	}
+	return out.Body, nil
 }
 
 // EnsureBucket creates the bucket unless it exists. The server does not call it: an operator

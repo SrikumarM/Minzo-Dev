@@ -1,0 +1,8 @@
+{
+  "name": "@ci/task-sdk",
+  "version": "1.0.0",
+  "description": "The Node SDK of plugin tasks: inputs, variables, connections and logging commands.",
+  "license": "Apache-2.0",
+  "main": "index.js",
+  "engines": { "node": ">=24" }
+}

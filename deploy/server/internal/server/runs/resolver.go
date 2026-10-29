@@ -10,7 +10,9 @@ import (
 
 	"github.com/batikair/pipelines/internal/pipeline/ytree"
 	"github.com/batikair/pipelines/internal/server/gitprovider"
+	"github.com/batikair/pipelines/internal/server/plugins"
 	"github.com/batikair/pipelines/internal/server/store"
+	"github.com/batikair/pipelines/internal/server/tasks"
 )
 
 // session is one compile's view of the server: its file source (source.go) and its resolver. It
@@ -127,6 +129,13 @@ func (s *session) CheckConnection(name, kind string) error {
 		return fmt.Errorf("connection '%s' polls its host or reports status, so a step cannot use it", name)
 	}
 	return nil
+}
+
+// PluginTask returns the highest imported major.x.y of plugin task name (ADR 0029); nil, nil for
+// none.
+func (s *session) PluginTask(name string, major int) (*tasks.Task, error) {
+	t, err := plugins.Latest(s.ctx, s.c.DB, name, major)
+	return t, s.dbErr(err)
 }
 
 // connection returns the project's connection named name, or the pipeline's own for "".

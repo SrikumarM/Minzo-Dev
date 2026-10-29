@@ -2,7 +2,10 @@
 
 package compiler
 
-import "github.com/batikair/pipelines/internal/pipeline/ytree"
+import (
+	"github.com/batikair/pipelines/internal/pipeline/ytree"
+	"github.com/batikair/pipelines/internal/server/tasks"
+)
 
 // Context is what the trigger that starts a run supplies.
 type Context struct {
@@ -30,4 +33,12 @@ type Resolver interface {
 	// name: it is missing from the pipeline's project, of another kind, or forbidden in steps
 	// (R12). nil: it may.
 	CheckConnection(name, kind string) error
+}
+
+// PluginResolver is a Resolver that also reads the imported plugin tasks (ADR 0029). A Resolver
+// without it resolves built-in tasks only.
+type PluginResolver interface {
+	// PluginTask returns the highest imported major.x.y of the plugin task called name, in any
+	// case; nil, nil when none is imported.
+	PluginTask(name string, major int) (*tasks.Task, error)
 }

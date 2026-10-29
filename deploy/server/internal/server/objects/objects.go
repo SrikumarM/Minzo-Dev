@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package objects reaches the S3-compatible object store that holds artifacts (ADR 0003, ADR 0017).
-// The server presigns URLs for agents, checks sizes and deletes objects; it never moves the bytes.
+// The server presigns URLs for agents, checks sizes and deletes objects; it moves the bytes of
+// plugin task bundles only (Bytes).
 package objects
 
 import (
 	"context"
 	"errors"
+	"io"
 	"net/url"
 	"strconv"
 	"time"
@@ -25,6 +27,16 @@ type Store interface {
 	Size(ctx context.Context, key string) (int64, error)
 	// Delete removes key; a missing key is not an error.
 	Delete(ctx context.Context, key string) error
+}
+
+// Bytes is a Store whose bytes the server moves itself. Only plugin task bundles need it: the
+// server checks a bundle before it stores it, and serves it to agents (ADR 0029). The S3 store is
+// one.
+type Bytes interface {
+	// Put writes data under key.
+	Put(ctx context.Context, key string, data []byte) error
+	// Get opens the object at key.
+	Get(ctx context.Context, key string) (io.ReadCloser, error)
 }
 
 // Key is the object key of an artifact archive: <project>/<pipeline>/<runId>/<artifact>/<dispatchId>.tar.gz.

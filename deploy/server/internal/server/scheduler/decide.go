@@ -11,6 +11,7 @@ import (
 	"github.com/batikair/pipelines/internal/pipeline/plan"
 	"github.com/batikair/pipelines/internal/protocol"
 	"github.com/batikair/pipelines/internal/server/store"
+	"github.com/batikair/pipelines/internal/server/tasks"
 )
 
 // snapshot is what one pass of a reconcile decides on: the run and its rows as read under the
@@ -24,6 +25,7 @@ type snapshot struct {
 	jobs       []store.RunJob   // id order
 	dispatches []store.Dispatch // id order
 	vars       runVars
+	plugins    map[string]*tasks.Task // the plugin tasks the Plan pins, by id@version (ADR 0029)
 }
 
 // op is one kind of change decide asks for.

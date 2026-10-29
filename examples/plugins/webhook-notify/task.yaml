@@ -32,4 +32,4 @@ outputs:
   - name: statusCode
 execution:
   node:
-    target: index.js                         # runs on the agent's bundled node24
+    target: index.js                         # runs with Node.js 24 from the agent's tool cache

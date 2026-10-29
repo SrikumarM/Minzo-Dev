@@ -569,5 +569,5 @@ The viewer also offers the task's resolved inputs for each step (`inputs` on the
   value, and so does a line too broken to name its command that mentions `task.setvariable` and
   `isSecret`.
 
-Plugin tasks (post-v1) will emit the same commands through the task SDK (`setVariable`, `setSecret`,
+Plugin tasks (built after v1) emit the same commands through the task SDK (`setVariable`, `setSecret`,
 `logIssue`, `setResult`); see [plugin-sdk.md](plugin-sdk.md).

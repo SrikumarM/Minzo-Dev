@@ -1,6 +1,6 @@
 # Agent protocol (v1)
 
-> Status: implemented in v1. Every route below is served except the task bundle download, which waits for plugin tasks, and the externals download; both are post-v1 ([TD-101](../tech-debt.md#register)). Container jobs, and with them the job message's `container` and `services`, are post-v1 too.
+> Status: implemented in v1. Every route below is served except the externals download, which is post-v1 ([TD-101](../tech-debt.md#register)). The task bundle download is implemented after v1 (2026-10-29), with plugin tasks ([ADR 0029](../adr/0029-plugin-tasks-import-and-agent-runtime.md)). Container jobs, and with them the job message's `container` and `services`, are post-v1 too.
 
 This document defines the HTTPS protocol between `ci-agent` and `ci-server`: registration, heartbeat, the long-poll job claim, the JobMessage, timeline and log upload, variables, completion, artifacts, task bundles, externals and the git proxy. The agent only makes outbound calls (ADR 0001).
 
@@ -23,7 +23,7 @@ Related: [../agents.md](../agents.md), [rest.md](rest.md), [../artifacts-and-red
 - [POST /dispatches/{id}/complete](#post-dispatchesidcomplete)
 - [Artifacts: presign and commit](#artifacts-presign-and-commit)
 - [Cache: restore, save and commit](#cache-restore-save-and-commit)
-- [GET /tasks/{id}/{version}.zip (post-v1)](#get-tasksidversionzip-post-v1)
+- [GET /tasks/{id}/{version}.zip](#get-tasksidversionzip)
 - [GET /externals/{name} (post-v1)](#get-externalsname-post-v1)
 - [Git smart-HTTP proxy](#git-smart-http-proxy)
 - [Cancel and timeout](#cancel-and-timeout)
@@ -52,7 +52,7 @@ POST /artifacts/resolve          {dispatchId, buildType, …ArtifactDownload@1 i
 POST /cache/restore              {dispatchId, key, restoreKeys?}  →  {url?, key?, size?, exact?}
 POST /cache/save                 {dispatchId, key, size}  →  {url?}
 POST /cache/commit               {dispatchId, key, size}  →  201 | 200
-GET  /tasks/{id}/{version}.zip                              (post-v1)
+GET  /tasks/{id}/{version}.zip
 GET  /externals/{name}                                      (post-v1)
 *    /git/{dispatchId}/{alias}.git/...   smart-HTTP (upload-pack only), job-token auth
 ```
@@ -66,7 +66,8 @@ GET  /externals/{name}                                      (post-v1)
 | `POST /dispatches/{id}/*` | `Bearer <agentSecret>` | yes |
 | `POST /artifacts/presign`, `POST /artifacts/commit`, `POST /artifacts/resolve` | `Bearer <agentSecret>` | yes |
 | `POST /cache/restore`, `POST /cache/save`, `POST /cache/commit` | `Bearer <agentSecret>` | yes |
-| `GET /tasks/…`, `GET /externals/…` (post-v1) | `Bearer <agentSecret>` | no |
+| `GET /tasks/…` | `Bearer <agentSecret>` | no |
+| `GET /externals/…` (post-v1) | `Bearer <agentSecret>` | no |
 | `* /git/{dispatchId}/…` | `bearer <jobToken>` (git `http.extraheader`) | no |
 
 Three credentials, each a prefix followed by 43 base64url characters (32 random bytes). The server stores only their SHA-256.
@@ -347,8 +348,12 @@ Step fields:
 | `alias` | checkout | Repository alias |
 | `path`, `clean`, `fetchDepth`, … | checkout | The checkout options as written in the YAML, as strings. `path` is relative to `Pipeline.Workspace`. The agent does not expand `$(var)` macros in them |
 | `task.name`, `task.version` | task | Task name and exact pinned version, for example `IISSiteDeploy` and `1.0.0` |
-| `task.handler` | task | `native` for every built-in task. `node`, `pwsh`, `powershell` and `process` are for plugin tasks (post-v1) |
-| `inputs` | task | Input values; `$(var)` macros are expanded by the agent before the step runs. `{}` when none |
+| `task.handler` | task | `native` for every built-in task. For a plugin task, the handlers its manifest lists, comma-separated in the order the agent tries them: `process`, `node`, `pwsh`, `powershell` ([../plugin-sdk.md](../plugin-sdk.md#execution-handlers)) |
+| `task.id`, `task.sha256` | plugin task | The task's UUID and the sha256 of its bundle zip, which the agent downloads from [GET /tasks/{id}/{version}.zip](#get-tasksidversionzip) and checks |
+| `task.execution` | plugin task | The manifest's handlers: `{"node": {"target": "index.js"}, "process": {"target": "bin/notify", "platforms": ["linux-x64"]}}` |
+| `task.minimumAgentVersion` | plugin task, when set | An older agent fails the step |
+| `task.inputTypes` | plugin task, when any | The type of each `secureFile` and `connection:<kind>` input by name, so the agent downloads the file or sets the connection's environment ([../plugin-sdk.md](../plugin-sdk.md#environment-contract)) |
+| `inputs` | task | Input values; `$(var)` macros are expanded by the agent before the step runs. `{}` when none. A plugin task's defaults are already applied |
 | `displayName` | all | Name shown in the timeline |
 | `env` | task | The step's explicit `env:` map. `{}` when none. `$(var)` macros are expanded by the agent |
 | `condition` | all | Runtime expression; evaluated by the agent with `Agent.JobStatus`. Empty means `succeeded()` |
@@ -365,7 +370,7 @@ There are exactly two step kinds:
 - `checkout`: fetch a pinned SHA through the git proxy. See [Git smart-HTTP proxy](#git-smart-http-proxy).
 - `task`: run a task with a handler.
 
-The agent runs `checkout` and every Tier 1 task that runs on an agent ([../tasks/README.md](../tasks/README.md)). Any other task fails its step with `the task <name>@<version> is not available on this agent`.
+The agent runs `checkout`, every built-in task that runs on an agent ([../tasks/README.md](../tasks/README.md)), and every plugin task, a step with `task.id` ([../plugin-sdk.md](../plugin-sdk.md)). Any other task fails its step with `the task <name>@<version> is not available on this agent`. So does a plugin task on an agent built before plugin tasks, which ignores `task.id`: the server routes no step by agent version, and only the agent that runs a step checks `task.minimumAgentVersion`.
 
 Every YAML shorthand (`script`, `bash`, `pwsh`, `powershell`, `publish`, `download`) has already been compiled to a task (ADR 0008). Step templates have been expanded. Server tasks (`ManualApproval@1`, `ManualPause@1`, `Wait@1`, and `HttpRequest@1` in `pool: server`) run on the server and never reach an agent ([../yaml-reference.md](../yaml-reference.md#server-jobs)).
 
@@ -645,15 +650,17 @@ Answers:
 
 An entry is deleted 7 days after its save, and its object soon after.
 
-## GET /tasks/{id}/{version}.zip (post-v1)
+## GET /tasks/{id}/{version}.zip
 
-Not served in v1: plugin tasks are post-v1. The design: it downloads a plugin task bundle. `{id}` is the task's UUID from `task.yaml`; `{version}` is the exact version pinned in the plan, for example `/api/agent/v1/tasks/7f3c2a64-8c0e-4b8a-9d38-5b8f0d1c2e11/1.0.0.zip`.
+Downloads a plugin task bundle, as `application/zip` with its `Content-Length`. `{id}` is the task's UUID from `task.yaml`; `{version}` is the exact version pinned in the job message, for example `/api/agent/v1/tasks/7f3c2a64-8c0e-4b8a-9d38-5b8f0d1c2e11/1.0.0.zip`. An id or version that was never imported is `404 not_found`.
 
-The agent caches it at `_work/_tasks/<name>_<id>/<version>` and does not download it again. Native tasks are built into the agent and need no bundle. See [../plugin-sdk.md](../plugin-sdk.md).
+The route takes the agent secret alone, not `X-Job-Token`: any enabled agent may download any imported task. A bundle holds code and the defaults of its manifest, which every project can already run by naming the task, and no secret; the job token would add a per-job check without protecting anything more. The agent downloads with a timeout of 10 minutes and reads at most 100 MiB, the import limit.
+
+The agent checks the zip against `task.sha256` from the job message and caches it at `_work/_tasks/<name>_<id>/<version>.zip`. Each step that runs the task checks the cached zip against `task.sha256` again, downloads it again on a mismatch, and extracts it with the rules of every agent extraction into a new folder under the job's temp folder. Native tasks are built into the agent and need no bundle. See [../plugin-sdk.md](../plugin-sdk.md#agent-cache).
 
 ## GET /externals/{name} (post-v1)
 
-Not served in v1, and the agent downloads no externals: a Windows agent needs Git for Windows on `PATH` ([../agents.md](../agents.md#windows-install)). The design: it downloads a runtime the agent needs, `mingit-x64.zip`, and `node24-linux-x64.tar.gz` and `node24-win-x64.zip` once plugin tasks exist, and the agent fetches missing ones at startup ([TD-101](../tech-debt.md#register)).
+Not served, and the agent downloads no externals: a Windows agent needs Git for Windows on `PATH` ([../agents.md](../agents.md#windows-install)). Plugin tasks do not use it: the `node` handler takes Node.js 24 from the agent's tool cache, or downloads it there from the upstream mirror ([../plugin-sdk.md](../plugin-sdk.md#execution-handlers)). The design: it downloads a runtime the agent needs, such as `mingit-x64.zip`, from the server, for agents without internet access, and the agent fetches missing ones at startup ([TD-101](../tech-debt.md#register)).
 
 ## Git smart-HTTP proxy
 
@@ -747,6 +754,6 @@ Milestone M5 settled the heartbeat `status` values (`idle`, `busy`), a lost clai
 - Settled in M12: the shape of `connections` and its delivery at claim ([Connections](#connections)), the `ConnectionMissing` issue code, the `postCache` step field and the `cache` routes.
 - Settled in M7: the shape and size limit of `outputs` in `complete`, the issue codes `AgentDisabled`, `TargetRemoved` and `OutputsDropped`, the claim test for deployment targets, and the job message: a `hook` and a `name` on each step, no `job.cycle`, and checkout options passed as written.
 - **TBD:** protocol negotiation when a server and an agent differ in version (`/v2` alongside `/v1`). In v1 they ship together.
-- **TBD:** whether `/tasks` downloads also need `X-Job-Token` (post-v1, with plugin tasks).
+- Settled after v1 (2026-10-29), with plugin tasks: `/tasks` downloads take the agent secret alone, not `X-Job-Token` ([GET /tasks/{id}/{version}.zip](#get-tasksidversionzip)), and the plugin step fields `task.id`, `task.sha256`, `task.execution`, `task.minimumAgentVersion` and `task.inputTypes` ([ADR 0029](../adr/0029-plugin-tasks-import-and-agent-runtime.md)).
 - Settled in M14e: the timeline record fields `kind` and `inputs`, the standard records at seq 0 and `steps+1` and their log lines, the limits `MaxRecordInputs` (50) and `MaxInputValue` (4 KiB), and the message fields `job.pool` and `run.attempt`. All are additions to `v1`, and an older agent or server keeps working ([Standard records](#standard-records)).
 - Settled in M8: log line numbers start at 1; `variables` takes secret variables only; the limits and answers of `timeline`, `logs` and `variables` ([Job report answers](#job-report-answers)); the job message's `job.workspace` and `readOnlyVariables`; an agent that comes back learns that the server failed its dispatch from the heartbeat's `cancel` list and the `401` on its next report ([Cancel and timeout](#cancel-and-timeout)); fetch filters, tags and submodules are compile errors.

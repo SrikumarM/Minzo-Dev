@@ -208,6 +208,9 @@ type Step struct {
 	Major   int               `json:"major,omitempty"`
 	Version string            `json:"version,omitempty"`
 	Inputs  map[string]string `json:"inputs,omitempty"`
+	// TaskID is the id of a plugin task (ADR 0029), which with Version names its bundle; "" for a
+	// built-in task.
+	TaskID string `json:"taskId,omitempty"`
 	// A checkout step: the repository alias and the options as written.
 	Repository string            `json:"repository,omitempty"`
 	Checkout   map[string]string `json:"checkout,omitempty"`

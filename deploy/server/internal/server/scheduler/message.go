@@ -160,7 +160,11 @@ func (rc *runCtx) jobMessage(in *instance, id int64, vars map[string]string, hoo
 		for _, s := range steps {
 			if s.Enabled {
 				seq := len(m.Steps) + 1
-				m.Steps = append(m.Steps, messageStep(seq, hook, s))
+				step := messageStep(seq, hook, s)
+				if s.TaskID != "" {
+					rc.pluginStep(step, s)
+				}
+				m.Steps = append(m.Steps, step)
 				if s.Kind == plan.StepTask && s.Task == "PipelineCache" {
 					caches = append(caches, restore{seq, hook, s})
 				}
@@ -198,7 +202,7 @@ func (rc *runCtx) jobMessage(in *instance, id int64, vars map[string]string, hoo
 
 // messageStep is step s of a job message at seq; hook is set on deployments. A checkout step
 // carries its alias and options as written; a task step its pinned task, which the agent runs
-// natively.
+// natively. pluginStep completes the step of a plugin task.
 func messageStep(seq int, hook string, s *plan.Step) map[string]any {
 	m := map[string]any{}
 	if s.Kind == plan.StepCheckout {

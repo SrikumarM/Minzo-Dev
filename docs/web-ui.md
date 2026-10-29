@@ -671,7 +671,7 @@ Routes `/p/{project}/templates` and `/p/{project}/templates/{id}` ([templates.md
 
 M14d removed the Tasks screen, its sidebar item and its route. `/tasks` opens the [Guide](#20-guide), whose home already lists every task with its tier, purpose and availability, and each task's page holds its inputs and examples. The API stays: `GET /api/tasks` ([api/rest.md](api/rest.md#apitasks)) and the permissions `tasks.view` and `tasks.import` are unchanged, so scripts keep working.
 
-**No import button.** The plugin SDK is post-v1 ([roadmap.md](roadmap.md#post-v1-deferred-2026-10-21)). When it ships, import stays a CLI command (`ci-server task import`). `tasks.import` guards no screen action until then.
+**Plugin tasks.** Since plugin tasks were built after v1 (2026-10-29, [ADR 0029](adr/0029-plugin-tasks-import-and-agent-runtime.md)), the Guide home lists them and holders of `tasks.import` import them there ([section 20](#20-guide)). There is still no Tasks screen.
 
 ## 14. Users, roles and projects
 
@@ -752,7 +752,8 @@ The endpoints and fields this UI asked for, and what M14, M14b, M14d and M14e sh
 | A12 | Idle, busy, offline and disabled counts on `GET /api/pools` | Agents panel; Pools | Shipped in M5 |
 | A13 | `pool` and `status` filters on `GET /api/agents` | Agents | Shipped in M5; `registeredBy` in M14b, for the robot detail |
 | | A single-pipeline `GET /api/projects/{p}/pipelines/{id}` | Pipeline page | [TD-84](tech-debt.md#register): the page reads the list |
-| | `GET /api/tasks` | The Guide (the Tasks screen was removed in M14d) | Shipped in M14 as `{name, versions, builtIn, inputs}` items, with no `id`; `inputs` left in M14b, for the Guide ([shape](api/rest.md#apitasks)) |
+| | `GET /api/tasks` | The Guide (the Tasks screen was removed in M14d) | Shipped in M14 as `{name, versions, builtIn, inputs}` items, with no `id`; `inputs` left in M14b, for the Guide ([shape](api/rest.md#apitasks)). Plugin task items, with `plugin`, `version`, `friendlyName`, `description` and `category`, shipped after v1 with plugin tasks |
+| | `POST /api/tasks/import` | Guide: Import task | Shipped after v1 with plugin tasks ([shape](api/rest.md#post-apitasksimport)) |
 | | `GET /api/dispatches/{id}/logs?stream=1` | Log viewer | Shipped in M14; the event format is settled ([shape](api/rest.md#get-apidispatchesidlogsstream1-sse)) |
 | | `GET /api/permissions` and `effective` on `GET /api/me` | Sidebar; every permission check | Shipped in M14b ([shape](api/rest.md#get-apipermissions)) |
 | | `GET`, `POST`, `PATCH` and `DELETE /api/roles`; `POST /api/users/{id}/disable` and `/enable` | Roles; Users | Shipped in M14b ([shape](api/rest.md#apiroles)) |
@@ -926,6 +927,8 @@ Not ported from the reference, because the API has no data for them or they woul
 Routes `/guide` and `/guide/{page}`. Permission: `guide.view`, judged over every role the user holds; the Guide needs no project and is read-only.
 
 - **Home:** "Writing pipelines", the four authoring references ([yaml-reference.md](yaml-reference.md), [expressions.md](expressions.md), [variables.md](variables.md), [logging-commands.md](logging-commands.md)), then every task page of [tasks/](tasks/README.md), grouped by category in the README's order, each group with its count. Each task row: name (linking to its page), tier, purpose and status: "Available" when the server has the task's manifest, otherwise "Not in v1:" with the README's tier meaning. A search over name and purpose, a tier filter and an availability filter narrow the list.
+- **Plugin tasks:** on the home, for holders of `tasks.view`, after the references: a "Plugin tasks" section with its count, listing each imported plugin task from `GET /api/tasks` at the highest version of each major. Each row: `Name@Major` with its friendly name, a "Plugin" chip, the description and the version. The section is hidden when no plugin task is imported and the user lacks `tasks.import`. A plugin task has no page yet ([TD-220](tech-debt.md#register)).
+- **Import task:** a button in that section for holders of `tasks.import`. It opens a dialog with one file field ("Bundle", a zip with `task.yaml` at its root, at most 100 MiB) and posts the file to `POST /api/tasks/import` ([api/rest.md](api/rest.md#post-apitasksimport)). A refusal shows the server's message in the dialog, such as the rule a bundle breaks or `409 exists`; success closes the dialog, shows "<name> <version> imported" and reloads the list.
 - **Page:** the page's title, a link back to the Guide, and for a task its category, tier and status. Headings, paragraphs, lists, tables, inline code, emphasis, links and code blocks render as React elements; any markup in a page shows as text. A link to another Guide page opens it in the Guide, and a link to the same page scrolls to the heading. A link to a page outside the Guide, such as a tech-debt row, renders as plain text.
 - **Data:** `GET /api/guide` (the task list with each task's category, tier, purpose and availability, and the references) and `GET /api/guide/{page}` (one page as a tree of blocks), each read once ([api/rest.md](api/rest.md#guide)). The server embeds the pages when it is built, so a changed page reaches the Guide with the next server build, and nothing under `docs/migration/` is included ([ADR 0022](adr/0022-roles-own-scope-robots-audit-chain-and-guide.md)).
 

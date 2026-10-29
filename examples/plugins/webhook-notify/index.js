@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// WebhookNotify@1 — example plugin task using the Node task SDK (sdk/node).
-// The SDK package name is pending the final product name (open item O1).
+// WebhookNotify@1 — example plugin task using the Node task SDK, which the agent provides
+// (deploy/client/sdk/node, on NODE_PATH).
 const sdk = require('@ci/task-sdk');
 
 async function main() {

@@ -410,6 +410,9 @@ func stepName(s *messageStep) string {
 // runStep runs the attempts of a step and returns its result before continueOnError (KTD7).
 func (j *job) runStep(s *stepRun) string {
 	run := taskRunners[taskKey(s.step)]
+	if s.step.Kind == stepTask && s.step.Task.ID != "" {
+		run = runPlugin
+	}
 	if run == nil {
 		what := stepCheckout
 		if s.step.Kind == stepTask {

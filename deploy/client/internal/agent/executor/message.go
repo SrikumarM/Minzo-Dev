@@ -73,10 +73,8 @@ type messageStep struct {
 	ContinueOnError         bool   `json:"continueOnError"`
 	TimeoutInMinutes        int    `json:"timeoutInMinutes"`
 	RetryCountOnTaskFailure int    `json:"retryCountOnTaskFailure"`
-	Task                    struct {
-		Name    string `json:"name"`
-		Version string `json:"version"`
-	} `json:"task"`
+	// Task is the step's task; a plugin task's has its id, bundle sha256 and handlers (plugin.go).
+	Task   protocol.StepTask `json:"task"`
 	Inputs map[string]string `json:"inputs"`
 	Env    map[string]string `json:"env"`
 	Alias  string            `json:"alias"`

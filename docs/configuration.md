@@ -1,7 +1,8 @@
 # Configuration
 
 > Status: implemented in v1. A test checks that the variable tables below list exactly the `CI_`
-> variables `ci-server` and `ci-agent` read. Plugin task import and agent externals are post-v1.
+> variables `ci-server` and `ci-agent` read. Plugin task import is implemented after v1
+> (2026-10-29); agent externals are post-v1.
 
 This page lists every setting of `ci-server` and `ci-agent`: server environment variables, agent
 `configure` flags, file locations and TLS. It is for operators who install and run the platform.
@@ -18,7 +19,7 @@ This page lists every setting of `ci-server` and `ci-agent`: server environment 
 | `ci-server audit verify [--anchor <seq>:<hash>]` | Walk the audit hash chain and print `verified` with the row count and head, or `broken` with the first break, then the unsealed rows. With `--anchor`, also fail when the chain no longer holds that row with that hash. Stores the result for the Audit log screen. Exits 0 when verified, 1 when broken and 2 on any error. Applies pending migrations first, like `migrate`. See [security.md](security.md#audit-log-integrity). |
 | `ci-server seed-demo --i-understand-this-is-demo-data` | Fill a development database with sample data so every screen of the web UI has rows. Refuses with status 2, before it writes anything, unless every guard holds. **Development databases only; the data cannot be removed.** See [Demo data](#demo-data-seed-demo). |
 | `ci-server version` | Print the version. |
-| `ci-server task import <dir\|zip>` | Post-v1, with plugin tasks: validate a plugin `task.yaml`, store the bundle in object storage, register the task. See [plugin-sdk.md](plugin-sdk.md). |
+| `ci-server task import <dir\|zip>` | Import a plugin task bundle: check the folder or zip and its `task.yaml`, store the zip in the object store, record the task and write a `task.import` audit row. Reads the settings of `serve`, needs the object store (`CI_S3_BUCKET`), and applies pending migrations first, like `migrate`. Prints `imported <name> <version> (<name>@<major>)`. Exits 1 on any error, such as a refused bundle or a version imported already. See [plugin-sdk.md](plugin-sdk.md#importing-a-bundle). |
 
 ### Demo data (`seed-demo`)
 
@@ -228,9 +229,10 @@ one is missing or invalid, while `migrate`, `bootstrap-admin` and `audit verify`
 Error messages never show the password in `CI_DATABASE_URL` or the value of `CI_MASTER_KEY`.
 
 One setting of the design is post-v1, and no code reads it: `CI_EXTERNALS_DIR`, the folder
-of runtimes the server would serve to agents (`mingit-x64.zip`, and `node24-linux-x64.tar.gz` and
-`node24-win-x64.zip` for plugin tasks), together with the agent's externals route
-([TD-101](tech-debt.md#register)). `CI_ALLOW_REMOTE_LOGIN_TASKS` is read since batch Gated, after
+of runtimes the server would serve to agents, such as `mingit-x64.zip`, together with the agent's
+externals route ([TD-101](tech-debt.md#register)). Plugin tasks do not need it: their `node`
+handler takes a Node.js 24 verified from the upstream mirror, from the agent's tool cache or
+downloaded there. `CI_ALLOW_REMOTE_LOGIN_TASKS` is read since batch Gated, after
 v1 (ADR 0028).
 
 At start, `serve` finds `git-http-backend` through `git --exec-path` and exits when git is
@@ -402,7 +404,9 @@ Work folder layout:
   _temp/                          Agent.TempDirectory; emptied at each job's start and end
   _tool/                          Agent.ToolsDirectory; kept between jobs
   _spool/<dispatchId>.jsonl       log lines waiting for upload; removed at job end
-  _tasks/<name>_<id>/<version>/   cached plugin task bundles (post-v1)
+  _tasks/<name>_<id>/<version>.zip  cached plugin task bundles, checked on every use; each step
+                                  extracts its bundle under _temp/
+  _tasks/_sdk/<agentVersion>/     the plugin task SDKs this agent version embeds
   <pipelineId>/                   Pipeline.Workspace; <pipelineId> is System.DefinitionId
     s/                            sources (Build.SourcesDirectory); several checkouts go to s/<alias>
     a/                            staging (Build.ArtifactStagingDirectory); recreated per job

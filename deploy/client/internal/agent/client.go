@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -85,8 +86,9 @@ const (
 	pollSlack      = 10 * time.Second
 )
 
-// do sends body (nil for none) and decodes a JSON answer into out (nil to ignore it). It returns
-// the status, which is 204 when there was no content.
+// do sends body (nil for none) and decodes a JSON answer into out (nil to ignore it), or copies
+// the answer to out when it is an io.Writer. It returns the status, which is 204 when there was no
+// content.
 func (c *Client) do(ctx context.Context, method, path string, timeout time.Duration, headers map[string]string, body, out any) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -125,6 +127,14 @@ func (c *Client) do(ctx context.Context, method, path string, timeout time.Durat
 		json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&eb) //nolint:errcheck // a body without detail still fails
 		return resp.StatusCode, &APIError{Status: resp.StatusCode, Code: eb.Error.Code, Message: eb.Error.Message, Committer: eb.CommittedBy,
 			CommitterSHA256: eb.CommittedSHA256}
+	}
+	if w, ok := out.(io.Writer); ok {
+		// A download, a task bundle, capped at the largest one.
+		n, err := io.Copy(w, io.LimitReader(resp.Body, protocol.MaxTaskBundle+1))
+		if err == nil && n > protocol.MaxTaskBundle {
+			err = fmt.Errorf("%s %s: the answer is over %d bytes", method, path, protocol.MaxTaskBundle)
+		}
+		return resp.StatusCode, err
 	}
 	if out != nil && resp.StatusCode != http.StatusNoContent {
 		if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
@@ -186,6 +196,15 @@ func (c *Client) TestResults(ctx context.Context, id int64, jobToken string, r p
 func (c *Client) jobPost(ctx context.Context, id int64, route, jobToken string, body any) error {
 	_, err := c.do(ctx, "POST", "/dispatches/"+strconv.FormatInt(id, 10)+"/"+route, requestTimeout,
 		map[string]string{protocol.JobTokenHeader: jobToken}, body, nil)
+	return err
+}
+
+// bundleTimeout bounds a task bundle download, which may be 100 MiB.
+const bundleTimeout = 10 * time.Minute
+
+// TaskBundle writes the bundle zip of version of plugin task id to w (ADR 0029).
+func (c *Client) TaskBundle(ctx context.Context, id, version string, w io.Writer) error {
+	_, err := c.do(ctx, "GET", "/tasks/"+url.PathEscape(id)+"/"+url.PathEscape(version)+".zip", bundleTimeout, nil, nil, w)
 	return err
 }
 

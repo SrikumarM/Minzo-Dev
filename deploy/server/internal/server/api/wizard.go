@@ -22,9 +22,11 @@ import (
 	"github.com/batikair/pipelines/internal/pipeline/ytree"
 	"github.com/batikair/pipelines/internal/server/compiler"
 	"github.com/batikair/pipelines/internal/server/gitprovider"
+	"github.com/batikair/pipelines/internal/server/plugins"
 	"github.com/batikair/pipelines/internal/server/rbac"
 	"github.com/batikair/pipelines/internal/server/starters"
 	"github.com/batikair/pipelines/internal/server/store"
+	"github.com/batikair/pipelines/internal/server/tasks"
 )
 
 // wizardRoutes declares the New pipeline wizard routes (ADR 0026); table appends them.
@@ -356,6 +358,12 @@ func (r *checkResolver) CheckConnection(name, kind string) error {
 		return fmt.Errorf("connection '%s' polls its host or reports status, so a step cannot use it", name)
 	}
 	return nil
+}
+
+func (r *checkResolver) PluginTask(name string, major int) (*tasks.Task, error) {
+	t, err := plugins.Latest(r.ctx, r.db, name, major)
+	r.failed = errors.Join(r.failed, err)
+	return t, err
 }
 
 type checkJSON struct {

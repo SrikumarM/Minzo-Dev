@@ -346,6 +346,6 @@ Some inputs of these tasks are still compile errors; each page says which and wh
 
 ## Adding tasks
 
-Teams that need a task outside this catalogue use a `script` step, or (post-v1) a plugin task. See [../plugin-sdk.md](../plugin-sdk.md).
+Teams that need a task outside this catalogue use a `script` step, or a plugin task (built after v1). See [../plugin-sdk.md](../plugin-sdk.md).
 
 The source-to-platform name map and the renamed inputs live in [../migration/task-map.md](../migration/task-map.md) and [../migration/input-renames.md](../migration/input-renames.md).

@@ -4,6 +4,7 @@ package executor
 
 import (
 	"bufio"
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -87,9 +88,16 @@ func downloadInto(ctx context.Context, s *stepRun, url, ext string, o fetchOpts,
 // document, or with name, the word before name on its line (a SHASUMS256.txt). A checksum that
 // is not published is a warning, not a failure: a mirror may not copy the checksum files.
 func verifySHA256(ctx context.Context, s *stepRun, file, sums, name string) error {
+	_, err := checkPublishedSHA256(ctx, s, file, sums, name)
+	return err
+}
+
+// checkPublishedSHA256 is verifySHA256 that also says whether the file was checked: false, with a
+// warning, when no checksum is published.
+func checkPublishedSHA256(ctx context.Context, s *stepRun, file, sums, name string) (bool, error) {
 	text, err := getText(ctx, s, sums, fetchOpts{})
 	if err != nil && !isNotFound(err) {
-		return fmt.Errorf("read the published checksum: %w", err)
+		return false, fmt.Errorf("read the published checksum: %w", err)
 	}
 	want := ""
 	for _, line := range strings.Split(text, "\n") {
@@ -100,17 +108,17 @@ func verifySHA256(ctx context.Context, s *stepRun, file, sums, name string) erro
 	}
 	if want == "" {
 		s.warn("no checksum is published at " + redactURL(sums) + ", so the download was not verified")
-		return nil
+		return false, nil
 	}
 	if _, err := hex.DecodeString(want); err != nil || len(want) != 2*sha256.Size {
 		// Such as a web page a site answers for every path.
-		return fmt.Errorf("%s holds no sha256 checksum", redactURL(sums))
+		return false, fmt.Errorf("%s holds no sha256 checksum", redactURL(sums))
 	}
 	if err := checkHash(file, sha256.New(), want); err != nil {
-		return err
+		return false, err
 	}
 	s.log("The download matches its published sha256")
-	return nil
+	return true, nil
 }
 
 // nodeRelease is one entry of the Node.js release index, index.json.
@@ -150,11 +158,42 @@ func runInstallNode(ctx context.Context, s *stepRun) (string, error) {
 	if runtime.GOOS == "windows" && boolInput(s, "force32bit", false) {
 		arch = "x86"
 	}
-	version := ""
-	if !boolInput(s, "checkLatest", false) {
-		version = newestMatch(spec, s.cachedVersions("node", arch), false)
+	bin, err := nodeBin(ctx, s, spec, strings.TrimSuffix(inputOr(s, "nodejsMirror", nodeMirror), "/"), arch, o, boolInput(s, "checkLatest", false), false)
+	if err != nil {
+		return "", err
 	}
-	mirror := strings.TrimSuffix(inputOr(s, "nodejsMirror", "https://nodejs.org/dist"), "/")
+	s.prependPath(bin)
+	return protocol.Succeeded, nil
+}
+
+// nodeMirror is where Node.js releases come from unless InstallNode@1 names another mirror. A var
+// for the tests.
+var nodeMirror = "https://nodejs.org/dist"
+
+// nodeVerified is what <arch>.complete of a cached Node.js holds when its download from mirror
+// matched the published sha256; an unverified one holds nothing.
+func nodeVerified(mirror string) []byte { return []byte("verified " + mirror + "\n") }
+
+// nodeBin returns the folder of the node binary of the newest Node.js release in the version range
+// spec for arch: from the tool cache unless checkLatest, else downloaded from mirror into the cache
+// and checked against its published sha256. InstallNode@1 and the node handler of plugin tasks
+// share it (ADR 0029). With strict, for the node handler, only a copy from nodeMirror whose sha256
+// was verified counts, and a download without a published sha256 fails.
+func nodeBin(ctx context.Context, s *stepRun, spec, mirror, arch string, o fetchOpts, checkLatest, strict bool) (string, error) {
+	trusted := func(dir string) bool {
+		b, err := os.ReadFile(dir + ".complete")
+		return !strict || err == nil && bytes.Equal(b, nodeVerified(nodeMirror))
+	}
+	version := ""
+	if !checkLatest {
+		var cached []string
+		for _, v := range s.cachedVersions("node", arch) {
+			if trusted(filepath.Join(s.toolsDir(), "node", v, arch)) {
+				cached = append(cached, v)
+			}
+		}
+		version = newestMatch(spec, cached, false)
+	}
 	osName, ext, key := "linux", ".tar.gz", "linux-"+arch
 	switch runtime.GOOS {
 	case "windows":
@@ -181,23 +220,34 @@ func runInstallNode(ctx context.Context, s *stepRun) (string, error) {
 	}
 	s.log(fmt.Sprintf("Node.js %s fits %q", version, spec))
 	dir := s.cachedTool("node", version, arch)
-	if dir == "" {
+	if dir == "" || !trusted(dir) {
 		name := fmt.Sprintf("node-v%s-%s-%s%s", version, osName, arch, ext)
 		url := fmt.Sprintf("%s/v%s/%s", mirror, version, name)
+		verified := false
+		var err error
 		if dir, err = s.cacheTool("node", version, arch, func(dir string) error {
 			return downloadInto(ctx, s, url, ext, o, dir, func(file string) error {
-				return verifySHA256(ctx, s, file, fmt.Sprintf("%s/v%s/SHASUMS256.txt", mirror, version), name)
+				ok, err := checkPublishedSHA256(ctx, s, file, fmt.Sprintf("%s/v%s/SHASUMS256.txt", mirror, version), name)
+				if err == nil && strict && !ok {
+					err = errors.New("no sha256 is published for " + name + ", and plugin tasks run only a verified Node.js")
+				}
+				verified = ok
+				return err
 			})
 		}); err != nil {
 			return "", fmt.Errorf("Node.js %s could not be installed: %w", version, err)
+		}
+		if verified {
+			if err := os.WriteFile(dir+".complete", nodeVerified(mirror), 0o644); err != nil {
+				return "", err
+			}
 		}
 	}
 	bin := homeFolder(dir)
 	if runtime.GOOS != "windows" {
 		bin = filepath.Join(bin, "bin")
 	}
-	s.prependPath(bin)
-	return protocol.Succeeded, nil
+	return bin, nil
 }
 
 // firstLine is the first line of the file at p, trimmed; an empty one is an error.

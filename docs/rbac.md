@@ -119,7 +119,8 @@ The catalogue is fixed by the product (`internal/server/rbac/catalogue.go`), in 
 
 Notes:
 
-- `dashboard.view`, `projects.view` and `tasks.import` guard a screen and no route: the Dashboard panels follow `pipelines.view`, `runs.view` and `approvals.view`, the sidebar's project list needs only a signed-in user, and `tasks.import` waits for the plugin task importer.
+- `dashboard.view` and `projects.view` guard a screen and no route: the Dashboard panels follow `pipelines.view`, `runs.view` and `approvals.view`, and the sidebar's project list needs only a signed-in user.
+- `tasks.import` guards `POST /api/tasks/import` and the **Import task** button on the Guide home, since plugin tasks were built after v1 (2026-10-29, [ADR 0029](adr/0029-plugin-tasks-import-and-agent-runtime.md)). `ci-server task import` runs on the server host and needs no role.
 - A Developer or User cannot approve a production release or redeploy a historic build, even for pipelines they own.
 - A Release Manager cannot change environment checks. The people who pass the gate cannot move it.
 - Viewing shows masked logs. The agent masks them before upload, and the server masks them again before it stores them ([security.md](security.md#5-masking-pass-2-server)). Secret values and secure file content are write-only through the API; no read endpoint returns them, and a reader sees a group's plain values and the names of its secrets.
@@ -228,6 +229,7 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `GET /api/pools`, `POST /api/pools` | `pools.view`, `pools.create` |
 | `GET /api/agents`, `PATCH /api/agents/{id}`, `DELETE /api/agents/{id}` | `agents.view`, `agents.edit`, `agents.delete` |
 | `GET /api/tasks` | `tasks.view` |
+| `POST /api/tasks/import` | `tasks.import` |
 | `GET /api/guide`, `GET /api/guide/{page}` | `guide.view` |
 | `GET /api/environments…` | `environments.view`, in the environment's project |
 | `POST /api/environments` | `environments.create` |
@@ -425,7 +427,7 @@ Events. The auth, user, role, API token, project and denial events are written s
 | Projects | `project.create` |
 | Connections | `connection.create`, `connection.update`, `connection.delete` |
 | Secrets | `variablegroup.create`, `variablegroup.update`, `variablegroup.delete`, `securefile.upload`, `securefile.delete` |
-| Tasks | `task.import` (post-v1: written once the task importer exists) |
+| Tasks | `task.import` (with the task id, name, version, sha256 and size; the CLI writes it with no actor) |
 | Pools and agents | `pool.create`, `agent.register`, `agent.reregister`, `agent.update` (enable, disable, capabilities), `agent.delete` |
 | Registration tokens and robots | `regtoken.create`, `regtoken.revoke`, `regtoken.renew`, `robot.create`, `robot.rotate`, `robot.revoke` |
 | Environments | `environment.create`, `environment.checks.update`, `environment.resource.update`, `environment.resource.remove` |

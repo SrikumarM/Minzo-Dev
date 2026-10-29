@@ -134,8 +134,9 @@ func (rc *runCtx) checkConnections(ctx context.Context, in *instance, steps []*p
 		if !s.Enabled || s.Kind != plan.StepTask {
 			continue
 		}
-		t, err := rc.o.Tasks.Resolve(fmt.Sprintf("%s@%d", s.Task, s.Major))
-		if errors.Is(err, tasks.ErrRemoteLogin) { // the setting may have changed since the compile
+		t, err := rc.task(s)
+		// The setting may have changed since the compile, and a plugin task's bundle must still be there.
+		if errors.Is(err, tasks.ErrRemoteLogin) || err != nil && s.TaskID != "" {
 			return false, rc.fail(ctx, in, fmt.Sprintf("step '%s': %v", s.DisplayName, err))
 		}
 		if err != nil {
@@ -186,7 +187,7 @@ func (rc *runCtx) connectionRefs(steps []*plan.Step, vars map[string]string) map
 		if !s.Enabled || s.Kind != plan.StepTask {
 			continue
 		}
-		t, err := rc.o.Tasks.Resolve(fmt.Sprintf("%s@%d", s.Task, s.Major))
+		t, err := rc.task(s)
 		if err != nil {
 			continue
 		}
@@ -224,7 +225,7 @@ func (rc *runCtx) taskDemands(demands []string, steps []*plan.Step) []string {
 		if !s.Enabled || s.Kind != plan.StepTask {
 			continue
 		}
-		t, err := rc.o.Tasks.Resolve(fmt.Sprintf("%s@%d", s.Task, s.Major))
+		t, err := rc.task(s)
 		if err != nil {
 			continue // the compile resolved it; the agent reports a task it cannot run
 		}

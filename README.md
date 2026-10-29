@@ -174,7 +174,7 @@ deploy/               docker-compose.yml, server.Dockerfile, cloud-init.yaml, us
 examples/             example pipelines, templates, scripts and a plugin
 docs/                 documentation (index below)
 test/e2e/             end-to-end scenario on real containers (run.sh)
-sdk/                  plugin task SDKs (Node, PowerShell), embedded in ci-agent; in deploy/client/sdk/
+deploy/client/sdk/    plugin task SDKs (Node, PowerShell), embedded in ci-agent
 tools/migrate/        ci-migrate, a separate Go module
 ```
 

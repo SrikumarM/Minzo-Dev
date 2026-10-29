@@ -46,6 +46,9 @@ type Task struct {
 	// Demands join the demands of every dispatch an agent pool routes for a job that runs the
 	// task (R29).
 	Demands []string
+	// Plugin is set on an imported plugin task (ADR 0029), whose Tier is "Plugin"; nil on a
+	// built-in one.
+	Plugin *PluginRef
 }
 
 // Input is one input a task's manifest declares.
@@ -202,6 +205,10 @@ func (c *Catalog) Resolve(ref string) (*Task, error) {
 	}
 	return t, nil
 }
+
+// HasName reports whether a built-in task of any major and tier is called name, in any case. A
+// plugin task may not take such a name, and a step that names one never resolves to a plugin.
+func (c *Catalog) HasName(name string) bool { return c.find(name, 0) != nil }
 
 // Ships reports whether the task is built: it has a manifest.
 func (t *Task) Ships() bool { return t.Version != "" }

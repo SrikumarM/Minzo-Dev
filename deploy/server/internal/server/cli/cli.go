@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package cli runs the ci-server commands: serve, migrate, bootstrap-admin, audit verify,
-// seed-demo and version (docs/configuration.md).
+// seed-demo, task import and version (docs/configuration.md).
 package cli
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -16,7 +17,10 @@ import (
 
 	"github.com/batikair/pipelines/internal/server/auditchain"
 	"github.com/batikair/pipelines/internal/server/config"
+	"github.com/batikair/pipelines/internal/server/objects"
+	"github.com/batikair/pipelines/internal/server/plugins"
 	"github.com/batikair/pipelines/internal/server/store"
+	"github.com/batikair/pipelines/internal/server/tasks"
 	"github.com/batikair/pipelines/internal/version"
 	"github.com/batikair/pipelines/migrations"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -37,6 +41,9 @@ commands:
                                         fill a development database with sample data;
                                         refuses, with status 2, a database that holds real
                                         work (docs/configuration.md)
+  task import <folder|zip>              import a plugin task bundle (docs/plugin-sdk.md);
+                                        exits 1 when refused, also for a version
+                                        imported already
   version                               print the version
 `
 
@@ -68,6 +75,8 @@ func Run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 		return seedDemo(ctx, rest, getenv, stdout, stderr, log)
 	case cmd == "audit" && len(rest) > 0 && rest[0] == "verify":
 		return auditVerify(ctx, rest[1:], getenv, stdout, stderr, log)
+	case cmd == "task" && len(rest) == 2 && rest[0] == "import":
+		return exit(log, taskImport(ctx, getenv, rest[1], stdout))
 	}
 	fmt.Fprint(stderr, usage)
 	return 2
@@ -148,6 +157,44 @@ func auditVerify(ctx context.Context, args []string, getenv func(string) string,
 	}
 	fmt.Fprintln(stdout)
 	return code
+}
+
+// taskImport runs ci-server task import: it imports the bundle folder or zip at path as
+// POST /api/tasks/import does, with a CLI audit row (ADR 0029).
+func taskImport(ctx context.Context, getenv func(string) string, path string, stdout io.Writer) error {
+	cfg, err := config.Load(getenv)
+	if err != nil {
+		return err
+	}
+	if cfg.S3Bucket == "" {
+		return errors.New("CI_S3_BUCKET is required: bundles are kept in the object store")
+	}
+	data, err := plugins.Read(path)
+	if err != nil {
+		return err
+	}
+	cat, err := tasks.Load()
+	if err != nil {
+		return err
+	}
+	objs := objectStore
+	if objs == nil {
+		if objs, err = objects.NewS3(ctx, objects.S3Options{Endpoint: cfg.S3Endpoint, PublicEndpoint: cfg.S3PublicEndpoint,
+			Bucket: cfg.S3Bucket, Region: cfg.S3Region}); err != nil {
+			return err
+		}
+	}
+	pool, _, err := open(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	p, err := plugins.Import(ctx, pool, objs, cat, data, 0)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "imported %s %s (%s@%d)\n", p.Name, p.Version, p.Name, p.Task("").Major)
+	return nil
 }
 
 func migrate(ctx context.Context, getenv func(string) string, stdout io.Writer) error {

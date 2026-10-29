@@ -54,6 +54,8 @@ func (s *Server) agentTable() []agentRoute {
 		{"POST", p + "/cache/restore", false, s.restoreCache},
 		{"POST", p + "/cache/save", false, s.saveCache},
 		{"POST", p + "/cache/commit", false, s.commitCache},
+		// {file} is <version>.zip: a pattern wildcard takes a whole segment.
+		{"GET", p + "/tasks/{id}/{file}", false, s.taskBundle},
 	}
 }
 

@@ -37,10 +37,11 @@ type TaskStep struct {
 	Server          bool     // the step runs in a pool: server job
 	PipelineAliases []string // resources.pipelines aliases, which buildType accepts
 	Inputs          []Input
-	// Filled in by Checker.Task.
+	// Filled in by Checker.Task. TaskID is set for a plugin task only (ADR 0029).
 	Name    string
 	Major   int
 	Version string
+	TaskID  string
 }
 
 // Input is one task input.
@@ -750,7 +751,7 @@ func (b *builder) step(n *ytree.Node, server bool) (s *plan.Step, downloadNone b
 	if !b.c.Task(ts, b.l) {
 		return nil, false
 	}
-	s.Task, s.Major, s.Version = ts.Name, ts.Major, ts.Version
+	s.Task, s.Major, s.Version, s.TaskID = ts.Name, ts.Major, ts.Version, ts.TaskID
 	s.Inputs = map[string]string{}
 	for _, i := range ts.Inputs {
 		s.Inputs[i.Name] = i.Value

@@ -298,7 +298,7 @@ func runLines(s *stepRun, argv []string, dir string, env []string, cmdLine strin
 		s.addIssue(protocol.Issue{Type: protocol.IssueError, Message: "the process was ended by the signal " + r.signal})
 	case r.exitCode != 0:
 		s.addIssue(protocol.Issue{Type: protocol.IssueError, Message: fmt.Sprintf("the process exited with code %d", r.exitCode)})
-	case stderr.Load() && boolInput(s, "failOnStderr", false):
+	case stderr.Load() && !s.isPlugin() && boolInput(s, "failOnStderr", false):
 		s.addIssue(protocol.Issue{Type: protocol.IssueError, Message: "the process wrote to stderr and failOnStderr is set"})
 	default:
 		return protocol.Succeeded, nil

@@ -134,6 +134,31 @@ type JobMessage struct {
 	CancelTimeoutInMinutes int    `json:"cancelTimeoutInMinutes"`
 }
 
+// StepTask is the task of a job message's task step. A built-in task has handler native and only
+// its name and pinned version. A plugin task (ADR 0029) also has its id, the sha256 of its bundle
+// zip, every handler its task.yaml lists (handler joins their names with commas), its
+// minimumAgentVersion, and the types of its connection and secureFile inputs by input name.
+type StepTask struct {
+	Name                string                 `json:"name"`
+	Version             string                 `json:"version"`
+	Handler             string                 `json:"handler"`
+	ID                  string                 `json:"id,omitempty"`
+	SHA256              string                 `json:"sha256,omitempty"`
+	Execution           map[string]TaskHandler `json:"execution,omitempty"`
+	MinimumAgentVersion string                 `json:"minimumAgentVersion,omitempty"`
+	InputTypes          map[string]string      `json:"inputTypes,omitempty"`
+}
+
+// TaskHandler is one handler of a plugin task: the file it runs, relative to the bundle root, and
+// for process the platforms (<os>-<arch>) the file runs on.
+type TaskHandler struct {
+	Target    string   `json:"target"`
+	Platforms []string `json:"platforms,omitempty"`
+}
+
+// MaxTaskBundle is the most bytes a plugin task bundle zip may have (ADR 0029).
+const MaxTaskBundle = 100 << 20
+
 // Connection is one entry of a job message's connections, keyed by the name the steps use: a
 // registry, package-feed, kubernetes, ssh, generic or git connection's kind, URL and auth (R25; a git one only
 // for a connection:git input, ADR 0028 T3-4). Only the claim's answer

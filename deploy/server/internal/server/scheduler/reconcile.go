@@ -210,6 +210,9 @@ func (s *snapshot) statusWait() string {
 func load(ctx context.Context, tx pgx.Tx, now time.Time, run store.Run, p *plan.Plan) (*snapshot, error) {
 	s := &snapshot{now: now, run: run, plan: p}
 	var err error
+	if s.plugins, err = pluginTasks(ctx, tx, p); err != nil {
+		return nil, err
+	}
 	if s.stages, err = store.StagesOfRun(ctx, tx, run.ID); err != nil {
 		return nil, err
 	}

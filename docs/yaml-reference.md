@@ -1300,7 +1300,7 @@ extracted. See [tasks/ArtifactDownload.md](tasks/ArtifactDownload.md).
 | `task` | string | required | `Name@Major`. The compiler picks the highest installed `Major.x.y` and pins it in the plan. |
 | `inputs` | mapping | — | Task inputs. Names are as listed on each task page and matched case-insensitively. An input the page marks as required, or required under a condition the step's literal values meet, is a compile error when it is missing or empty and has no default ([tasks/README.md](tasks/README.md#calling-a-task)). See the task's page under [tasks/](tasks/README.md). |
 
-Plugin tasks (post-v1, see [plugin-sdk.md](plugin-sdk.md)) will use the same syntax.
+Plugin tasks (built after v1, see [plugin-sdk.md](plugin-sdk.md)) use the same syntax. A name that no built-in task has resolves to the highest imported `Major.x.y` of the plugin task.
 
 ### checkout
 

@@ -1,10 +1,10 @@
 # Plugin SDK
 
-> Status: not in v1. **Planned post-v1** (deferred 2026-10-21, see [roadmap](roadmap.md#post-v1-deferred-2026-10-21)). Not implemented.
+> Status: implemented after v1 (2026-10-29), in [ADR 0029](adr/0029-plugin-tasks-import-and-agent-runtime.md). It was deferred from v1 on 2026-10-21, see [roadmap](roadmap.md#post-v1-deferred-2026-10-21).
 
 This document explains how to add your own task to the platform. It covers the `task.yaml` manifest, the execution handlers, the environment a task process receives, the Node and PowerShell SDKs, bundle import and versioning.
 
-Related: [tasks/README.md](tasks/README.md) (built-in catalogue), [logging-commands.md](logging-commands.md), [agents.md](agents.md), [api/agent-protocol.md](api/agent-protocol.md#get-tasksidversionzip-post-v1), [examples/plugins/webhook-notify](../examples/plugins/webhook-notify/).
+Related: [tasks/README.md](tasks/README.md) (built-in catalogue), [logging-commands.md](logging-commands.md), [agents.md](agents.md), [api/agent-protocol.md](api/agent-protocol.md#get-tasksidversionzip), [api/rest.md](api/rest.md#post-apitasksimport), [examples/plugins/webhook-notify](../examples/plugins/webhook-notify/), [ADR 0029](adr/0029-plugin-tasks-import-and-agent-runtime.md).
 
 Built-in tasks use the same manifest format with `execution.native: {}` (ADR 0007, see [adr/](adr/)). The SDK has no dependency on any other CI product's task runtime.
 
@@ -21,11 +21,11 @@ Built-in tasks use the same manifest format with `execution.native: {}` (ADR 000
 - [Agent cache](#agent-cache)
 - [Versioning](#versioning)
 - [Example: webhook-notify](#example-webhook-notify)
-- [Open items](#open-items)
+- [Decisions](#decisions)
 
 ## Bundle layout
 
-A bundle is a folder (or a zip of it) with `task.yaml` at the root and the files its handler runs:
+A bundle is a folder (or a zip of it) with `task.yaml` at the root and the files its handler runs. A zip must have `task.yaml` at its own root, not inside a top folder. The bundle ships every file its handler needs except the SDK, which the agent provides ([Node SDK](#node-sdk)):
 
 ```
 webhook-notify/
@@ -67,7 +67,7 @@ outputs:
   - name: statusCode
 execution:
   node:
-    target: index.js                         # runs on the agent's bundled node24
+    target: index.js                         # runs with Node.js 24 from the agent's tool cache
 ```
 
 Other handlers are declared the same way:
@@ -82,28 +82,31 @@ Top-level fields:
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
-| `id` | UUID | yes | Identity of the task. Keep it the same across all versions |
-| `name` | string | yes | Name used in YAML: `task: WebhookNotify@1` |
-| `version` | `major.minor.patch` | yes | The major is what YAML references (`@1`) |
+| `id` | UUID | yes | Identity of the task. Keep it the same across all versions. One id has one name, and one name one id |
+| `name` | string | yes | Name used in YAML: `task: WebhookNotify@1`. A capital letter, then letters and digits, at most 64. It must not be the name of a built-in task of any tier, in any case |
+| `version` | `major.minor.patch` | yes | Numbers without leading zeros, major 1 or more. The major is what YAML references (`@1`) |
 | `friendlyName` | string | yes | Name shown in the UI |
 | `description` | string | yes | One line, shown in the UI |
-| `category` | string | yes | Catalogue group. The built-in catalogue uses `Build`, `Deploy`, `Package`, `Test`, `Tool`, `Utility` |
-| `minimumAgentVersion` | version | no | Oldest agent that can run the task |
+| `category` | string | yes | Free text, shown in the UI. The built-in catalogue uses `Build`, `Deploy`, `Package`, `Test`, `Tool`, `Utility`; use one of them where it fits |
+| `minimumAgentVersion` | `major.minor.patch` | no | Oldest agent that can run the task |
 | `demands` | string[] | no | Demands added to the job, for example `[ node ]`. Same syntax as `pool.demands` |
 | `inputs` | list | no | Input definitions, see below |
-| `outputs` | list | no | Output variables the task sets. Each item has `name` |
+| `outputs` | list | no | Output variables the task sets. Each item has `name`. The list documents them; a task sets any output with `setVariable` |
 | `execution` | map | yes | Handler definitions, see [Execution handlers](#execution-handlers) |
 
 Input fields:
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
-| `name` | string | yes | Input name. Built-in tasks keep the source catalogue's casing; plugins may use any casing. YAML matches it case-insensitively |
+| `name` | string | yes | Input name: a letter, then letters, digits and `_`, at most 64. Built-in tasks keep the source catalogue's casing; plugins may use any casing. YAML matches it case-insensitively |
 | `type` | string | yes | One of the [input types](#input-types) |
-| `label` | string | no | Label shown in the UI (used by the example) |
+| `label` | string | no | Label for the UI |
+| `helpMarkDown` | string | no | Accepted and ignored |
 | `required` | bool | no | Compilation fails if a required input is missing |
-| `default` | any | no | Applied when the input is not set |
+| `default` | scalar | no | Applied when the input is not set. A `pickList` default must be one of its options, a `boolean` one `true` or `false`, an `int` one an integer |
 | `options` | map | `pickList` only | Allowed values and their labels (`value: Label`) |
+
+Any other key, at the top or in an input, fails the import. The compiler checks a step's inputs as it checks a built-in task's: required inputs, `pickList` and `boolean` values, and the project's connections.
 
 Outputs are set at runtime with `setVariable(name, value, {output: true})`. Later jobs read them through `dependencies.<job>.outputs['<step>.<name>']`. See [expressions.md](expressions.md).
 
@@ -114,11 +117,13 @@ Outputs are set at runtime with `setVariable(name, value, {output: true})`. Late
 | `string` | Single line | `INPUT_<NAME>` |
 | `multiLine` | Multi-line string | `INPUT_<NAME>`, newlines kept |
 | `boolean` | `true` / `false` | `INPUT_<NAME>`; read with `getBoolInput` |
-| `pickList` | One key of `options` | `INPUT_<NAME>` |
-| `filePath` | Path, relative to the sources directory or absolute | `INPUT_<NAME>`; read with `getPathInput` |
+| `pickList` | One key of `options`, matched without case | `INPUT_<NAME>`, the key as `options` declares it |
+| `filePath` | Path, relative to the working directory or absolute | `INPUT_<NAME>`; read with `getPathInput` |
 | `int` | Integer | `INPUT_<NAME>` |
-| `secureFile` | Name of a secure file in the library | `INPUT_<NAME>` |
+| `secureFile` | Name of a secure file in the library | `INPUT_<NAME>` holds the path of the file, which the agent downloads to `CI_TEMP` before the task starts, readable by the agent's user only |
 | `connection:<kind>` | Name of a service connection of that kind | `INPUT_<NAME>` plus `CI_CONNECTION_<INPUTNAME>_*` |
+
+A plugin input takes `connection:registry`, `connection:package-feed`, `connection:kubernetes`, `connection:generic` or `connection:git` (any git host with an API), the kinds the claim delivers to a step. `connection:ssh` is refused: remote login stays behind `CI_ALLOW_REMOTE_LOGIN_TASKS`. A connection input names one connection; a comma-separated list is a compile error. A `connection:git` input takes a `github`, `gitlab` or `ms-git-repos` connection, and the agent checks the kind again when the step starts. A secure file or connection name must be known when the job starts, as for built-in tasks ([TD-67](tech-debt.md#register), [TD-75](tech-debt.md#register)).
 
 Connection kinds:
 
@@ -139,34 +144,44 @@ Connection kinds:
 
 | Handler | Manifest | How the agent runs it |
 |---|---|---|
-| `node` | `node: { target: index.js }` | `node24 <target>`, with the node24 runtime from the agent's externals |
-| `pwsh` | `pwsh: { target: main.ps1 }` | The target script with PowerShell 7 (`pwsh`) |
-| `powershell` | `powershell: { target: main.ps1 }` | The target script with Windows PowerShell 5.1 |
-| `process` | `process: { target: bin/notify, platforms: [linux-x64, windows-x64] }` | The target binary. `platforms` lists where it can run |
-| `native` | `native: {}` | Built into the agent. Built-in tasks only |
+| `node` | `node: { target: index.js }` | `node <target>` with Node.js 24: the newest 24.x in the agent's tool cache that came from `https://nodejs.org/dist` with a verified sha256, else one the agent downloads from there into the cache the way `InstallNode@1` does. A download whose sha256 is not published fails, and a copy `InstallNode@1` cached from another mirror or without a checksum is not used. When neither works the step fails and names `InstallNode@1` and the tool cache |
+| `pwsh` | `pwsh: { target: main.ps1 }` | The target script with PowerShell 7 (`pwsh -File`) |
+| `powershell` | `powershell: { target: main.ps1 }` | The target script with Windows PowerShell 5.1 (`powershell.exe -File`), on Windows only |
+| `process` | `process: { target: bin/notify, platforms: [linux-x64, windows-x64] }` | The target file. `platforms` lists where it runs: `linux-x64`, `linux-arm64`, `windows-x64`, `darwin-x64`, `darwin-arm64` |
+| `native` | `native: {}` | Built into the agent. Built-in tasks only; an import refuses it |
 
-- `target` is relative to the bundle root (`CI_TASK_DIR`).
-- The process's working directory and environment follow the [environment contract](#environment-contract).
+- `target` is relative to the bundle root (`CI_TASK_DIR`), must be a file of the bundle, and must stay inside it.
+- When a manifest lists several handlers, the server pins them all and the agent picks one at run time in a fixed order: `process` when its `platforms` list the agent's `<os>-<arch>`, then `node`, then `pwsh` when `pwsh` is on `PATH`, then `powershell` on a Windows agent. A step whose bundle has no handler the agent can run fails and names the handlers.
+- A `process` target runs as written. On Windows, a target without an extension runs as `<target>.exe` when that file exists. On Linux and macOS the agent sets the execute bits, so a bundle zipped on Windows works.
+- The process starts in `System.DefaultWorkingDirectory`, with the [environment contract](#environment-contract).
 - Results, variables and issues reach the agent only through `##ci[...]` logging commands on stdout. The SDKs write them for you. See [logging-commands.md](logging-commands.md).
 - Output is masked like any other step output.
+- Output on stderr never fails the step, whatever the step's inputs hold: a plugin input named `failOnStderr` is the task's own.
+- The step fails when the process exits non-zero, even after `setResult('Succeeded')`. It fails when the process wrote `##ci[task.complete result=Failed]`, even if it exits 0. `SucceededWithIssues` with exit 0 gives `SucceededWithIssues`. Without `task.complete`, exit 0 succeeds.
+- An agent older than `minimumAgentVersion` fails the step with `task <name> needs agent <v> or later; this agent is <v>`. A development build (`dev`) runs every task. An agent built before plugin tasks ignores `task.id` and fails the step with `the task <name>@<version> is not available on this agent`. The server does not route plugin steps by agent version, and `minimumAgentVersion` is checked only by the agent that runs the step; give such pools a demand, or upgrade their agents.
 
 ## Environment contract
 
 | Variable | Contents |
 |---|---|
-| `INPUT_<NAME>` | Input value (name uppercased, spaces to `_`), with defaults applied |
-| `CI_VAR_<NAME>` | Each non-secret variable |
-| `CI_SECRET_<NAME>` | Each secret the task can read. The SDK deletes these from the environment on load |
+| `INPUT_<NAME>` | Input value, with the task's defaults applied. A name is upper-cased, with every character other than `A-Z`, `0-9` and `_` (such as `.` and a space) as `_`; the same rule maps every name below |
+| `CI_VAR_<NAME>` | Each non-secret variable, such as `CI_VAR_BUILD_BUILDNUMBER` |
+| `CI_SECRET_<NAME>` | Each secret variable the step's `env:` maps, by the variable's name. A secret never reaches a step on its own ([variables.md](variables.md#secret-variables)); `env: { TOKEN: $(deployToken) }` sets `TOKEN` and `CI_SECRET_DEPLOYTOKEN`. The SDK reads and deletes these on load. Their values are masked |
 | `CI_CONNECTION_<INPUTNAME>_URL` | URL of the connection selected in a `connection:<kind>` input |
-| `CI_CONNECTION_<INPUTNAME>_SCHEME` | Its auth scheme |
-| `CI_CONNECTION_<INPUTNAME>_AUTH_<KEY>` | Each auth value (for example a token) |
-| `CI_CONNECTION_<INPUTNAME>_DATA_<KEY>` | Each non-secret data value |
+| `CI_CONNECTION_<INPUTNAME>_SCHEME` | Its auth scheme, by the auth fields the connection has ([api/rest.md](api/rest.md#apiconnections)): `token`, `basic` (a username and password), `kubeconfig` or `none` |
+| `CI_CONNECTION_<INPUTNAME>_AUTH_<KEY>` | Each secret auth value: `TOKEN`, `PASSWORD`, `KUBECONFIG`. Masked like every connection secret ([api/agent-protocol.md](api/agent-protocol.md#connections)) |
+| `CI_CONNECTION_<INPUTNAME>_DATA_<KEY>` | Each other auth value: `USERNAME`, `CACERT`, `INSECURE` (`true`) |
 | `CI_TASK_DIR` | Bundle folder on the agent |
 | `CI_WORKSPACE` | `$(Pipeline.Workspace)` |
 | `CI_TEMP` | Agent temp folder for this job |
-| `CI_SERVER_URI` | Server URL |
-| `CI_ACCESS_TOKEN` | Job access token |
+| `CI_SERVER_URI` | Server URL, `$(System.ServerUri)` |
 | `CI_AGENT_VERSION` | Agent version |
+| `NODE_PATH` | The agent's SDK folder `node_modules` first, so `require('@ci/task-sdk')` works |
+| `PSModulePath` | The agent's SDK folder first, so `Import-Module TaskSdk` works |
+
+The rest of the step's environment is as for any step ([variables.md](variables.md#environment-variable-mapping)): the non-secret variables by their environment names, and the step's `env:`.
+
+There is no `CI_ACCESS_TOKEN`: the job token never enters a step's environment ([security.md](security.md#3-into-the-step)), and what a token for steps may call is still open ([security.md](security.md#open-items)).
 
 Example for the webhook-notify step below:
 
@@ -176,13 +191,15 @@ INPUT_MESSAGE=orders-api 20261020.3 deployed to production
 INPUT_SEVERITY=info
 CI_CONNECTION_WEBHOOK_URL=https://chat.example.internal/hooks/release
 CI_VAR_BUILD_BUILDNUMBER=20261020.3
-CI_TASK_DIR=/var/lib/ci-agent/_tasks/WebhookNotify_7f3c2a64-8c0e-4b8a-9d38-5b8f0d1c2e11/1.0.0
+CI_CONNECTION_WEBHOOK_SCHEME=token
+CI_CONNECTION_WEBHOOK_AUTH_TOKEN=***
+CI_TASK_DIR=/var/lib/ci-agent/_work/_temp/task-WebhookNotify-3141592653
 CI_AGENT_VERSION=1.0.0
 ```
 
 ## Node SDK
 
-Package: `@ci/task-sdk` (name pending open item O1). Source: `sdk/node`, under 300 lines.
+Package: `@ci/task-sdk`, CommonJS, without dependencies. Source: [deploy/client/sdk/node](../deploy/client/sdk/node/), under 300 lines. The agent embeds it and writes it to `_work/_tasks/_sdk/<agent version>/node_modules/@ci/task-sdk`, which `NODE_PATH` names, so a bundle does not vendor it. A bundle's own `node_modules` still wins, by normal Node resolution.
 
 ```ts
 getInput(name: string, required?: boolean): string | undefined
@@ -201,16 +218,16 @@ which(tool: string, required?: boolean): string | undefined
 
 | Function | Reads or writes |
 |---|---|
-| `getInput` | `INPUT_<NAME>`. With `required: true`, a missing value fails the task |
-| `getBoolInput` | `INPUT_<NAME>` parsed as a boolean |
-| `getPathInput` | `INPUT_<NAME>` as a path |
+| `getInput` | `INPUT_<NAME>`; an empty value is `undefined`. With `required: true`, a missing value throws, which fails the task |
+| `getBoolInput` | `INPUT_<NAME>` parsed as a boolean: `true` in any case is true |
+| `getPathInput` | `INPUT_<NAME>` resolved against the working directory |
 | `getVariable` | `CI_VAR_<NAME>`, or a secret captured from `CI_SECRET_<NAME>` at load |
 | `setVariable` | Writes `##ci[task.setvariable variable=<name>;isSecret=…;isOutput=…]<value>` |
 | `setSecret` | Writes `##ci[task.setsecret]<value>`; the value is masked from then on |
-| `getConnection` | `CI_CONNECTION_<INPUT>_URL`, `_SCHEME`, `_AUTH_*`, `_DATA_*` |
+| `getConnection` | `CI_CONNECTION_<INPUT>_URL`, `_SCHEME`, `_AUTH_*`, `_DATA_*`; `auth` and `data` are keyed by the lower-cased field, such as `auth.token`. Throws when the step received no such connection |
 | `logIssue` | Writes `##ci[task.logissue type=…;sourcepath=…;linenumber=…;columnnumber=…;code=…]<message>` |
 | `setResult` | Writes `##ci[task.complete result=…]<message>` |
-| `which` | Searches `PATH`. With `required: true`, a missing tool fails the task |
+| `which` | Searches `PATH`, with `PATHEXT` on Windows. With `required: true`, a missing tool throws |
 
 Example:
 
@@ -232,9 +249,9 @@ if (strict && !require('fs').existsSync(folder)) {
 
 ## PowerShell SDK
 
-Module: `TaskSdk`, source `sdk/powershell`, under 300 lines. It has the same surface as the Node SDK. The command names below are proposed.
+Module: `TaskSdk`, source [deploy/client/sdk/powershell/TaskSdk](../deploy/client/sdk/powershell/TaskSdk/), under 300 lines, for PowerShell 7 and Windows PowerShell 5.1. It has the same surface as the Node SDK. The agent writes it to `_work/_tasks/_sdk/<agent version>/TaskSdk` and puts that folder first on `PSModulePath`, so a script runs `Import-Module TaskSdk` and a bundle does not ship it.
 
-| Node | PowerShell (proposed) |
+| Node | PowerShell |
 |---|---|
 | `getInput(name, required)` | `Get-TaskInput -Name <name> [-Required]` |
 | `getBoolInput(name, required)` | `Get-TaskBoolInput -Name <name> [-Required]` |
@@ -242,7 +259,7 @@ Module: `TaskSdk`, source `sdk/powershell`, under 300 lines. It has the same sur
 | `getVariable(name)` | `Get-TaskVariable -Name <name>` |
 | `setVariable(name, value, {secret, output})` | `Set-TaskVariable -Name <name> -Value <value> [-Secret] [-Output]` |
 | `setSecret(value)` | `Set-TaskSecret -Value <value>` |
-| `getConnection(input)` | `Get-TaskConnection -Input <name>` (returns `Url`, `Scheme`, `Auth`, `Data`) |
+| `getConnection(input)` | `Get-TaskConnection -Input <name>` (returns `Url`, `Scheme`, `Auth`, `Data`; the parameter is `-InputName`, with the alias `-Input`) |
 | `logIssue(type, message, opts)` | `Write-TaskIssue -Type <error-or-warning> -Message <m> [-SourcePath] [-LineNumber] [-ColumnNumber] [-Code]` |
 | `setResult(result, message)` | `Set-TaskResult -Result <Succeeded, SucceededWithIssues or Failed> [-Message <m>]` |
 | `which(tool, required)` | `Find-TaskTool -Name <tool> [-Required]` |
@@ -250,7 +267,7 @@ Module: `TaskSdk`, source `sdk/powershell`, under 300 lines. It has the same sur
 Example (`main.ps1`, handler `pwsh`):
 
 ```powershell
-Import-Module (Join-Path $env:CI_TASK_DIR 'ps_modules/TaskSdk')
+Import-Module TaskSdk
 
 $site = Get-TaskInput -Name siteName -Required
 $conn = Get-TaskConnection -Input monitor
@@ -271,34 +288,44 @@ ci-server task import ./examples/plugins/webhook-notify    # a folder
 ci-server task import ./webhook-notify-1.0.0.zip           # or a zip
 ```
 
-The command:
+The command reads the database and object-store settings of `ci-server serve` ([configuration.md](configuration.md)). Or import through the API, with the `tasks.import` permission (Admin): `POST /api/tasks/import` with the zip as the body and `Content-Type: application/zip` ([api/rest.md](api/rest.md#post-apitasksimport)), or the **Import task** button on the Guide home in the web UI. Every way runs the same checks, writes a `task.import` audit row, and:
 
-1. validates `task.yaml`
-2. stores the bundle zip in object storage
-3. inserts a `tasks` row (id, name, version, manifest, bundle key)
+1. checks the bundle and `task.yaml` (below); a folder is zipped first, with the same rules
+2. stores the zip in the object store under `tasks/<id>/<version>-<random>.zip`
+3. inserts a `plugin_tasks` row: id, version, manifest, object key, sha256, size, who imported it and when
 
-Importing needs the `tasks.import` permission when done through the API (Admin). The task then appears in **Tasks** in the UI and in `GET /api/tasks`.
+The bundle rules:
+
+- At most 100 MiB zipped, 500 MiB unzipped and 5,000 entries.
+- Every entry name is a plain relative path: no leading `/`, no `..`, no backslash or drive colon. No two names differ only in letter case.
+- Files and folders only: a link or any other special entry is refused, also in a folder import.
+- A folder import leaves out every file and folder whose name starts with a dot, such as `.git`, `.env` and `.npmrc`. A zip is taken as it is.
+- `task.yaml` at the root, valid against the [reference](#taskyaml-reference), and every handler `target` a file of the bundle.
+- A version is imported once. Importing the same id and version again is refused (`409 exists`; the CLI exits 1), whatever the content: a bundle never changes. Raise the version instead.
+- An id keeps its name: another id under a name taken in any case, or the same id under a new name, is refused.
+
+The task then appears on the Guide home in the web UI and in `GET /api/tasks`. An imported task cannot be removed yet ([TD-218](tech-debt.md#register)).
 
 ## Agent cache
 
-When a plan references a plugin task, the agent downloads the bundle once:
+When a job runs a plugin task, the agent downloads the bundle once, with its agent secret:
 
 ```
 GET /api/agent/v1/tasks/<id>/<version>.zip
 ```
 
-It unpacks it to:
+It checks the zip against the `sha256` the job message pins and keeps it at:
 
 ```
-_work/_tasks/<name>_<id>/<version>/
+_work/_tasks/<name>_<id>/<version>.zip
 ```
 
-Later jobs that use the same version reuse the folder. Native tasks have no bundle.
+Every step that runs the task checks the cached zip against the pinned `sha256` again, and downloads it again when it does not match, with a warning. Then it extracts the zip, with the rules of every agent extraction (no entry outside the folder, no link that leaves it), into a new folder under the job's temp folder (`_work/_temp/task-<name>-<random>`), which the job empties at its end. Extracted files are never reused by another step or job, so an earlier job cannot change what a later one runs, and neither can a server that serves other content under the same id and version. The agent never prunes old zips ([TD-219](tech-debt.md#register)). Native tasks have no bundle.
 
 ## Versioning
 
 - YAML references a **major** version: `task: WebhookNotify@1`.
-- At compile time the server resolves `Name@Major` to the **highest imported `Major.x.y`**, and pins it in the plan. With `1.0.0` and `1.2.0` imported, `@1` pins `1.2.0`, and the JobMessage carries `"version": "1.2.0"`.
+- At compile time the server resolves `Name@Major` against the built-in catalogue first. Only when no built-in task has the name does it look at the imported plugin tasks, and it takes the **highest imported `Major.x.y`** and pins it in the plan with the task id. With `1.0.0` and `1.2.0` imported, `@1` pins `1.2.0`, and the JobMessage carries `"version": "1.2.0"`, the id, the bundle's sha256 and the handlers. The manifest's `demands` join the job's demands, as a built-in task's do.
 - Importing `1.3.0` later changes new runs only. Queued and running runs keep `1.2.0`. A redeploy copies the source plan, so it also keeps `1.2.0`. Keep old bundles available.
 - A breaking change needs a new major (`2.0.0`). Pipelines opt in by writing `@2`.
 - Keep `id` the same across versions.
@@ -338,7 +365,7 @@ async function main() {
 main().catch((err) => sdk.setResult('Failed', err.message));
 ```
 
-It uses the global `fetch` of node24, and sets the declared output `statusCode`.
+It uses the global `fetch` of Node.js 24, and sets the declared output `statusCode`.
 
 Import it:
 
@@ -362,17 +389,23 @@ on:
       - script: echo "webhook answered $(notify.statusCode)"
 ```
 
-## Open items
+## Decisions
 
-- **TBD:** handler choice when a manifest lists several handlers (for example `node` and `process`).
-- **TBD:** how `process` targets are named per platform (for example a `.exe` suffix on Windows).
-- **TBD:** how a bundle gets the SDK package that `index.js` requires (vendored `node_modules` in the bundle, or provided by the agent), and whether bundles must ship all other dependencies.
-- **TBD:** validation rules of `task import` beyond the manifest schema (for example that handler targets exist), and whether importing an existing (id, version) is refused.
-- **TBD:** what happens when an agent is older than `minimumAgentVersion`.
-- **TBD:** normalisation of `CI_VAR_<NAME>` (assumed: uppercase, `.` to `_`).
-- **TBD:** values of `CI_CONNECTION_<INPUTNAME>_SCHEME`.
-- **TBD:** result when a task process exits non-zero without `setResult`, or exits zero after `setResult('Failed')`.
-- **TBD:** the final `category` list, and help-text fields for inputs (`label` is used by the example but not in plan §6).
-- **TBD:** PowerShell SDK command names, and where the module ships inside a bundle (`ps_modules/TaskSdk` is assumed in the example).
-- **TBD:** an API upload endpoint for bundles, besides `ci-server task import`.
-- **O1:** SDK package name.
+Settled when the plugin tasks were built after v1 ([ADR 0029](adr/0029-plugin-tasks-import-and-agent-runtime.md)):
+
+- **Handler choice:** the server pins every handler the manifest lists; the agent tries `process` (when its `platforms` list the agent), then `node`, then `pwsh` (when on `PATH`), then `powershell` (Windows only). See [Execution handlers](#execution-handlers).
+- **`process` target names:** the target as written; on Windows `<target>.exe` when the target has no extension and that file exists.
+- **SDK delivery:** the agent provides both SDKs, embedded in its binary, on `NODE_PATH` and `PSModulePath`; bundles need not vendor them but must ship every other dependency. The PowerShell module is imported as `Import-Module TaskSdk`.
+- **Import rules:** the bundle and manifest rules of [Importing a bundle](#importing-a-bundle); an existing (id, version) is refused.
+- **Agent older than `minimumAgentVersion`:** the step fails with `task <name> needs agent <v> or later; this agent is <v>`; a `dev` agent passes.
+- **`CI_VAR_<NAME>`:** upper-cased, with `.`, space and every other character outside `A-Z`, `0-9` and `_` as `_`.
+- **`CI_CONNECTION_<INPUTNAME>_SCHEME`:** `token`, `basic`, `kubeconfig` or `none`, by the connection's auth fields.
+- **Result:** a non-zero exit fails the step even after `setResult('Succeeded')`; `task.complete result=Failed` fails it even after exit 0; `SucceededWithIssues` with exit 0 gives `SucceededWithIssues`.
+- **`category` and help text:** `category` is free text, the built-in list a recommendation; `label` is optional and `helpMarkDown` accepted and ignored.
+- **PowerShell SDK names:** the names in the table above are final.
+- **API upload:** `POST /api/tasks/import` (permission `tasks.import`), beside `ci-server task import`.
+- **O1, the SDK package name:** `@ci/task-sdk`.
+- **Bundle download:** any enabled agent may download any imported task with its agent secret, without the job token: a bundle holds no secret ([api/agent-protocol.md](api/agent-protocol.md#get-tasksidversionzip)). The agent caches the checked zip, checks it again on every use and extracts it for each step under the job's temp folder.
+- **Node.js:** only a copy from `https://nodejs.org/dist` whose sha256 was verified.
+- **Older agents:** no server-side routing by agent version. An agent built before plugin tasks ignores `task.id` and fails the step with `the task <name>@<version> is not available on this agent`. The server does not route plugin steps by agent version, and `minimumAgentVersion` is checked only by the agent that runs the step.
+- **`CI_ACCESS_TOKEN`:** not set, unlike the first design: the job token never enters a step's environment.

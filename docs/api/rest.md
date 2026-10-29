@@ -1,7 +1,8 @@
 # REST API
 
 > Status: implemented in v1. Every route on this page is served, and a test checks this page
-> against the server's route table. Task import is post-v1, with plugin tasks.
+> against the server's route table. Task import is implemented after v1 (2026-10-29), with
+> plugin tasks ([ADR 0029](../adr/0029-plugin-tasks-import-and-agent-runtime.md)).
 
 This is the JSON API that the web UI and automation scripts use. It lists every endpoint with its required permission and example requests and responses. The agent API is separate: see [agent-protocol.md](agent-protocol.md).
 
@@ -90,7 +91,7 @@ Every error has the same body:
 | 500 | `internal` | An unexpected failure. The body carries no detail; the server log has it |
 | 502 | `bad_gateway` | The fetch from the git host failed while a run was being queued |
 | 502 | `host_unreachable` | The git host did not answer a repository list or a pipeline check of the New pipeline wizard ([New pipeline wizard](#new-pipeline-wizard)) |
-| 503 | `unavailable` | The webhook endpoint could not record a delivery. It answers `503` instead of `500`, because one host suspends a subscription after other error codes. Also a log stream over the replica's cap ([Logs](#logs)) |
+| 503 | `unavailable` | The webhook endpoint could not record a delivery. It answers `503` instead of `500`, because one host suspends a subscription after other error codes. Also a log stream over the replica's cap ([Logs](#logs)), and a task import on a server whose object store cannot hold bundles ([POST /api/tasks/import](#post-apitasksimport)) |
 
 A `422` from a compile carries a `diagnostics` array. Each entry has `severity` (`error` or
 `warning`), `file`, `line`, `col` and `message`. Warnings never fail a compile; they are returned
@@ -2036,12 +2037,14 @@ Permission: `securefiles.view` to list, `securefiles.upload` and `securefiles.de
 
 #### GET /api/tasks
 
-Permission: `tasks.view`, global role (since M14). Lists the tasks the compiler accepts, in catalogue order, on one page: `nextCursor` is always `null`. Only the built-in Tier 1 tasks exist, so every item has `builtIn: true` and one version.
+Permission: `tasks.view`, global role (since M14). Lists the tasks the compiler accepts, on one page: `nextCursor` is always `null`. First the built-in tasks in catalogue order, each with `builtIn: true` and one version. Then the imported plugin tasks ([../plugin-sdk.md](../plugin-sdk.md)) by name: one item for each major, at its highest imported version, the version a pipeline's `<name>@<major>` runs.
 
 ```json
 {
   "items": [
-    {"name": "PythonRun", "versions": ["1.0.0"], "builtIn": true}
+    {"name": "PythonRun", "versions": ["1.0.0"], "builtIn": true},
+    {"name": "WebhookNotify", "versions": ["1.2.0"], "builtIn": false, "plugin": true, "version": "1.2.0",
+     "friendlyName": "Webhook notify", "description": "Post a JSON message to an incoming-webhook URL held in a generic connection.", "category": "Utility"}
   ],
   "nextCursor": null
 }
@@ -2050,14 +2053,41 @@ Permission: `tasks.view`, global role (since M14). Lists the tasks the compiler 
 | Field | Meaning |
 |---|---|
 | `name` | The task name, used as `<name>@<major>` in YAML |
-| `versions` | The versions of the task. Today one per task |
-| `builtIn` | `true` for a task that ships with the server; `false` is kept for plugin tasks (post-v1) |
+| `versions` | The versions of the task. One per item |
+| `builtIn` | `true` for a task that ships with the server, `false` for a plugin task |
+| `plugin` | `true` for an imported plugin task; absent otherwise |
+| `version`, `friendlyName`, `description`, `category` | A plugin task's version and what its `task.yaml` says of it; absent on a built-in task |
 
-Since M14b the items carry no `inputs`: a task's inputs are on its page in the [Guide](#guide).
+Since M14b the items carry no `inputs`: a built-in task's inputs are on its page in the [Guide](#guide), and a plugin task has no Guide page yet ([TD-220](../tech-debt.md#register)).
 
-Items have no `id`, unlike the earlier design: there is no import, so nothing needs one.
+Items have no `id`: a plugin task is named by its name, as in YAML, and an import is never undone ([TD-218](../tech-debt.md#register)).
 
-Importing plugin tasks (`tasks.import`, `ci-server task import <dir|zip>`) is post-v1. See [../plugin-sdk.md](../plugin-sdk.md).
+#### POST /api/tasks/import
+
+Permission: `tasks.import`, global role (Admin). Imports a plugin task bundle, as `ci-server task import <dir|zip>` does ([../plugin-sdk.md](../plugin-sdk.md#importing-a-bundle)). The body is the bundle zip itself, with `Content-Type: application/zip`; a folder must be zipped first, with `task.yaml` at the zip's root.
+
+```bash
+curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/zip" \
+  --data-binary @webhook-notify-1.2.0.zip https://ci.example.com/api/tasks/import
+```
+
+Returns `201` with the task as [GET /api/tasks](#get-apitasks) lists it:
+
+```json
+{"name": "WebhookNotify", "versions": ["1.2.0"], "builtIn": false, "plugin": true, "version": "1.2.0",
+ "friendlyName": "Webhook notify", "description": "Post a JSON message to an incoming-webhook URL held in a generic connection.", "category": "Utility"}
+```
+
+| Answer | When |
+|---|---|
+| `400 bad_request` | Another `Content-Type`, or the body broke off |
+| `413 too_large` | The body is over 100 MiB |
+| `422 unprocessable` | The bundle breaks a rule: not a zip, over 500 MiB unzipped or 5,000 entries, an entry name that is not a plain relative path, a link, names that differ only in case, or a `task.yaml` that is missing or invalid. The message names the rule |
+| `409 exists` | That id and version are imported already. A bundle never changes; raise its version |
+| `409 conflict` | Another task id has this name in any case, or this id was imported under another name |
+| `503 unavailable` | The server's object store cannot hold task bundles |
+
+The server holds the whole body in memory while it checks it ([TD-217](../tech-debt.md#register)). The import is audited as `task.import`, with the task id, name, version, sha256 and size.
 
 ### /api/users
 
@@ -2364,7 +2394,7 @@ A delivery id seen on that connection in the last 10 minutes, on any replica, is
 ## Open items
 
 - `{p}` is the project name.
-- **TBD:** the task import shapes, with the plugin SDK (post-v1).
+- Settled after v1 (2026-10-29), with plugin tasks: `POST /api/tasks/import` takes the bundle zip as its body, and `GET /api/tasks` lists plugin tasks with `plugin`, `version`, `friendlyName`, `description` and `category` ([ADR 0029](../adr/0029-plugin-tasks-import-and-agent-runtime.md)).
 - **TBD:** the identifier `ms-git-repos` itself (O2).
 - **TBD:** editing a pipeline after creation, `statusName` and pipeline-settings variables included. Since M14b `PATCH /api/projects/{p}/pipelines/{id}` exists but changes only `folder`; the full edit (A6) is still open, and it must answer `409 conflict` on a duplicate `statusName` ([TD-79](../tech-debt.md#register)).
 - Settled in M14b: permissions are catalogue ids, granted at All or Own, and `GET /api/permissions` lists them; `GET /api/me` carries `effective`; roles are created, edited and deleted through `/api/roles`, with the `locked`, `in_use` and `escalation` refusals and no clone route; user disable and enable have their own routes, and `PATCH /api/users/{id}` refuses `disabled`; robots live under `/api/robots`, and `/api/regtokens` lists tokens only; token and robot create check that each pool and environment exists; the audit chain routes and their shared body; the Guide routes and block trees, and `GET /api/tasks` without `inputs`; pipeline `folder`, the folder move and the Stages, Branches and Analytics routes; a create naming a connection the caller cannot see answers `404` instead of `422`; run `sourceMessage` (TD-77), the runs list stage strip (part of TD-76), artifact `stage`, and stage and job times and `dependsOn` in the timeline; the approval `runId` and `decidable` filters (part of TD-81); `GET /api/environments?project=` with `lastDeployment`, and `GET /api/environments/{id}/deployments` (TD-82); checks validation stays `422` for an unknown `approverRoles` role, not the `400` the plan's R30 named.

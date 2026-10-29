@@ -539,7 +539,7 @@ A network partition that cuts every agent off from every replica still marks the
 ├── _temp/                                 $(Agent.TempDirectory): emptied at each job's start and end
 ├── _tool/                                 $(Agent.ToolsDirectory): tool installers, kept between jobs
 ├── _spool/<dispatchId>.jsonl              log lines waiting for upload, removed at job end
-├── _tasks/<name>_<id>/<version>/          cached task bundles (post-v1)
+├── _tasks/<name>_<id>/<version>.zip       cached plugin task bundles; _tasks/_sdk/<version>/ the task SDKs
 └── <pipelineId>/                          $(Pipeline.Workspace), <pipelineId> = $(System.DefinitionId)
     ├── s/                                 $(Build.SourcesDirectory): one checkout
     │   └── <alias>/                       several checkouts: s/<alias>
@@ -637,9 +637,9 @@ Not in v1 ([TD-101](tech-debt.md#register)). v1 has no externals route and no `C
 
 | Name | Used for |
 |---|---|
-| `node24-linux-x64.tar.gz` | `node` plugin handler on Linux (post-v1) |
-| `node24-win-x64.zip` | `node` plugin handler on Windows (post-v1) |
 | `mingit-x64.zip` | git on Windows |
+
+Plugin tasks do not use externals: the `node` handler takes a Node.js 24 verified from the upstream mirror, from the tool cache or downloaded there ([plugin-sdk.md](plugin-sdk.md#execution-handlers)).
 
 Endpoint (post-v1): `GET /api/agent/v1/externals/{name}`, served from `CI_EXTERNALS_DIR`. Agents would then need no internet access. See [configuration.md](configuration.md).
 
@@ -695,7 +695,7 @@ If a secret may have leaked, first disable the agent (`PATCH /api/agents/{id}` w
 | Many agents offline at once | Network partition between agents and the server, or a long outage | The watchdog waits one heartbeat timeout after its own gaps; a partition it cannot tell apart ([TD-40](tech-debt.md#register)) |
 | Deployment fails with `target offline: web-04` | An enabled target agent is not online | Bring it online, or take it out of the target set. See [deployment-strategies.md](deployment-strategies.md#2-target-selection) |
 | Dispatch failed with `AgentLost` | No heartbeat for 45 s during a job, or the agent was deleted or re-registered | [runbooks/agent-lost-during-deployment.md](runbooks/agent-lost-during-deployment.md) |
-| Step fails with `the task <name>@<version> is not available on this agent` | The task is not in the Tier 1 catalogue the agent runs; tasks outside it are not in v1 | Use a script step ([tasks/README.md](tasks/README.md)) |
+| Step fails with `the task <name>@<version> is not available on this agent` | The agent has no runner for the task, or the step runs a plugin task and the agent was built before plugin tasks | Upgrade the agent, or use a script step ([tasks/README.md](tasks/README.md)) |
 | Checkout fails with `checkout needs git 2.31 or later` | Old git on the agent | Install a newer git; a sparse checkout needs 2.35 |
 | Dispatch failed with `the agent stopped before the job finished` | The agent was stopped or restarted during the job | Expected after a service stop; re-run the job |
 | Job warning `N log lines were not uploaded` | The server could not be reached before the report deadline | Check the agent's connection to the server; the step results are still recorded |

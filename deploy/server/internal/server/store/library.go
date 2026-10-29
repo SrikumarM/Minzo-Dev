@@ -221,8 +221,9 @@ func ListSecureFiles(ctx context.Context, db DB, v Visibility, after int64, limi
 // dispatch's run, the run must not be a fork's, and the secureFile input of a SecureFileDownload
 // step, the sshKeySecureFile input of an SshKeySetup step, the apksignerKeystoreFile input of an
 // ApkSign step, the certSecureFile input of an InstallSigningCertificate step or the
-// provProfileSecureFile input of an InstallProvisioningProfile step, of the stored message must
-// equal ref in any case; otherwise content is nil. ErrNotFound:
+// provProfileSecureFile input of an InstallProvisioningProfile step, or an input a plugin task step
+// types secureFile (ADR 0029), of the stored message must equal ref in any case; otherwise
+// content is nil. ErrNotFound:
 // the gate refused k.
 func JobSecureFile(ctx context.Context, db DB, k JobKey, ref string) (name string, content []byte, err error) {
 	var n *string
@@ -235,7 +236,9 @@ func JobSecureFile(ctx context.Context, db DB, k JobKey, ref string) (name strin
 					OR s #>> '{task,name}' = 'SshKeySetup' AND lower(s #>> '{inputs,sshKeySecureFile}') = lower($4)
 					OR s #>> '{task,name}' = 'ApkSign' AND lower(s #>> '{inputs,apksignerKeystoreFile}') = lower($4)
 					OR s #>> '{task,name}' = 'InstallSigningCertificate' AND lower(s #>> '{inputs,certSecureFile}') = lower($4)
-					OR s #>> '{task,name}' = 'InstallProvisioningProfile' AND lower(s #>> '{inputs,provProfileSecureFile}') = lower($4))
+					OR s #>> '{task,name}' = 'InstallProvisioningProfile' AND lower(s #>> '{inputs,provProfileSecureFile}') = lower($4)
+					OR EXISTS (SELECT 1 FROM jsonb_each_text(CASE jsonb_typeof(s #> '{task,inputTypes}') WHEN 'object' THEN s #> '{task,inputTypes}' END) t
+						WHERE t.value = 'secureFile' AND lower(s -> 'inputs' ->> t.key) = lower($4)))
 			LEFT JOIN LATERAL (SELECT f.name, f.content FROM secure_files f
 				WHERE f.project_id = p.project_id AND (lower(f.name) = lower($4) OR f.id::text = $4)
 				ORDER BY lower(f.name) = lower($4) DESC LIMIT 1) f ON true`,

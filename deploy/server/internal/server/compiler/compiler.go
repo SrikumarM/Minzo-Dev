@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"strconv"
 	"strings"
 
 	"github.com/batikair/pipelines/internal/httptask"
@@ -153,7 +154,7 @@ func (c checker) PoolExists(name string) bool { return c.r.PoolExists(name) }
 func (c checker) EnvironmentExists(name string) bool { return c.r.EnvironmentExists(name) }
 
 func (c checker) Task(t *schema.TaskStep, l *diag.List) bool {
-	task, err := c.tasks.Resolve(t.Ref)
+	task, err := c.resolve(t.Ref)
 	if err != nil {
 		l.Errorf(t.RefPos, "%v", err)
 		return false
@@ -180,12 +181,20 @@ func (c checker) Task(t *schema.TaskStep, l *diag.List) bool {
 		ok = false
 	}
 	t.Name, t.Major, t.Version = task.Name, task.Major, task.Version
+	if task.Plugin != nil {
+		t.TaskID = task.Plugin.ID
+	}
 	t.Inputs = make([]schema.Input, len(out))
 	for i, v := range out {
 		t.Inputs[i] = schema.Input{Name: v.Name, Value: v.Value, KeyPos: v.KeyPos, ValuePos: v.ValuePos}
 		for _, def := range task.Inputs {
 			// A $(macro) names its connection at run time; the job placement checks it then.
 			if kind, conn := strings.CutPrefix(def.Type, "connection:"); conn && def.Name == v.Name && v.Value != "" && !strings.Contains(v.Value, "$(") {
+				if names := tasks.ConnectionNames(v.Value); task.Plugin != nil && len(names) > 1 {
+					l.Errorf(v.ValuePos, "input '%s' of a plugin task names one connection, not %d", v.Name, len(names))
+					ok = false
+					continue
+				}
 				for _, name := range tasks.ConnectionNames(v.Value) {
 					if err := c.r.CheckConnection(name, kind); err != nil {
 						l.Errorf(v.ValuePos, "input '%s': %v", v.Name, err)
@@ -196,6 +205,25 @@ func (c checker) Task(t *schema.TaskStep, l *diag.List) bool {
 		}
 	}
 	return ok
+}
+
+// resolve resolves ref against the catalogue, then, when no built-in task has its name, against
+// the imported plugin tasks, highest Major.x.y first (ADR 0029).
+func (c checker) resolve(ref string) (*tasks.Task, error) {
+	task, err := c.tasks.Resolve(ref)
+	pr, ok := c.r.(PluginResolver)
+	name, ver, _ := strings.Cut(ref, "@")
+	major, aerr := strconv.Atoi(ver)
+	if err == nil || !ok || aerr != nil || major < 1 || c.tasks.HasName(name) {
+		return task, err
+	}
+	switch p, perr := pr.PluginTask(name, major); {
+	case perr != nil:
+		return nil, perr
+	case p != nil:
+		return p, nil
+	}
+	return nil, err
 }
 
 // httpBaseURL checks where an HttpRequest step's base URL comes from (R19): in pool: server only
