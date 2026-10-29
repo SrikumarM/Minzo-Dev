@@ -128,7 +128,8 @@ Connection kinds:
 | `registry` | Container registries |
 | `package-feed` | npm, NuGet, Maven, Gradle, pip, twine and cargo feeds |
 | `kubernetes` | A kubeconfig or cluster token |
-| `ssh`, `winrm` | Remote-login tasks only (Gated tier, `allowRemoteLoginTasks`) |
+| `ssh` | A machine reached over SSH: a username with a private key or a password, and optional `known_hosts` lines. Remote-login tasks only (Gated tier, `CI_ALLOW_REMOTE_LOGIN_TASKS`) |
+| `winrm` | Not built: the WinRM tasks of the Gated tier take their user name and password as step inputs |
 | `cloud` | Cloud-provider tasks. A provider adapter decides the service (backlog) |
 | `code-quality` | A code-quality server |
 | `external-ci` | Another CI server whose jobs or artifacts a task uses |

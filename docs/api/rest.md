@@ -657,7 +657,7 @@ Permission: a signed-in caller. The connection kinds with the text the UI shows,
 }
 ```
 
-The list holds `github`, `gitlab`, `ms-git-repos`, `generic-git`, `registry`, `package-feed`, `kubernetes` and `generic`, in that order. `git` is `true` for the four git kinds. `listsRepositories` is `true` for `github`, `gitlab` and `ms-git-repos`, the kinds with a repository list API ([GET /api/connections/{id}/repositories](#get-apiconnectionsidrepositories)). `nextCursor` is always `null`.
+The list holds `github`, `gitlab`, `ms-git-repos`, `generic-git`, `registry`, `package-feed`, `kubernetes`, `ssh` and `generic`, in that order. `git` is `true` for the four git kinds. `listsRepositories` is `true` for `github`, `gitlab` and `ms-git-repos`, the kinds with a repository list API ([GET /api/connections/{id}/repositories](#get-apiconnectionsidrepositories)). `nextCursor` is always `null`.
 
 ### GET /api/starters
 
@@ -712,7 +712,7 @@ Permission: `pipelines.create` in the connection's project, and the connection m
 
 | Case | Response |
 |---|---|
-| The connection is `registry`, `package-feed`, `kubernetes` or `generic` | `422 unprocessable` |
+| The connection is `registry`, `package-feed`, `kubernetes`, `ssh` or `generic` | `422 unprocessable` |
 | A bad `limit`, `cursor` or `q` | `400 bad_request` |
 | The caller, or the host, rate limits the call | `429 rate_limited`. A user may make 30 list calls a minute; a host answer of `429`, or of `403` that says its limit is used up, is passed on with the time to try again |
 | The host does not answer, or refuses the token | `502 host_unreachable` |
@@ -1916,7 +1916,7 @@ X-Requested-With: ci
 }
 ```
 
-`url` is the host's base address, not a repository: pipelines and repository resources name the repository path under it, so one connection serves every repository its token can read ([../git-hosts.md](../git-hosts.md#1-capabilities-by-connection-kind)). On `ms-git-repos` it is the organization's address. `webhookUrl` is built from `CI_PUBLIC_URL`. The `registry`, `package-feed`, `kubernetes` and `generic` kinds return none of the git fields.
+`url` is the host's base address, not a repository: pipelines and repository resources name the repository path under it, so one connection serves every repository its token can read ([../git-hosts.md](../git-hosts.md#1-capabilities-by-connection-kind)). On `ms-git-repos` it is the organization's address. `webhookUrl` is built from `CI_PUBLIC_URL`. The `registry`, `package-feed`, `kubernetes`, `ssh` and `generic` kinds return none of the git fields.
 
 `auth` and `webhookSecret` are encrypted at rest with `CI_MASTER_KEY` and never returned, logged or written to the audit log; a change of either is audited as `"***"`.
 
@@ -1925,7 +1925,7 @@ X-Requested-With: ci
 | `project` | Create only. The project's name. It cannot change |
 | `kind` | Create only. It cannot change |
 | `name` | 1 to 100 characters, unique in the project in any letter case, without a comma: a feed task input lists connection names separated by commas ([TD-157](../tech-debt.md#register)) |
-| `url` | `https://` with a host, and no user info, query or fragment, on every kind |
+| `url` | `https://` with a host, and no user info, query or fragment, on every kind but `ssh`. On `ssh` it is `ssh://<host>` or `ssh://<host>:<port>` (port 1 to 65535, default 22), with nothing else, and a host that does not start with `-` |
 | `auth` | Write-only. Its shape depends on the kind (below); on create, a missing `auth` counts as `{}`. Any other field, or a missing required one, is `400 bad_request` |
 
 `auth` per kind:
@@ -1937,9 +1937,10 @@ X-Requested-With: ci
 | `registry` | `{"username": "…", "password": "…"}` |
 | `package-feed` | `{"token": "…"}`, or `{"username": "…", "password": "…"}` |
 | `kubernetes` | `{"kubeconfig": "…"}`, a whole kubeconfig file; or `{"token": "…"}` with an optional `"caCert": "…"`, the API server's CA certificate in PEM, or `"insecure": true` to skip the server certificate check, not both. `kubeconfig`, `caCert` and `insecure` are refused on every other kind |
+| `ssh` | `{"username": "…", "privateKey": "…"}` with an optional `"passphrase": "…"`, the private key in PEM or OpenSSH text; or `{"username": "…", "password": "…"}`, not both. Either takes an optional `"knownHosts": "…"`, one or more `known_hosts` lines that pin the host key. `privateKey`, `passphrase` and `knownHosts` are refused on every other kind. The remote-login tasks that read it run only while `CI_ALLOW_REMOTE_LOGIN_TASKS` is on ([../configuration.md](../configuration.md#environment-variables)) |
 | `generic` | `{"token": "…"}`, or `{"username": "…", "password": "…"}` |
 
-Git connection fields. They exist on `github`, `gitlab`, `ms-git-repos` and `generic-git`; sending one for `registry`, `package-feed`, `kubernetes` or `generic` is `400 bad_request`.
+Git connection fields. They exist on `github`, `gitlab`, `ms-git-repos` and `generic-git`; sending one for `registry`, `package-feed`, `kubernetes`, `ssh` or `generic` is `400 bad_request`.
 
 | Field | Default | Rule |
 |---|---|---|

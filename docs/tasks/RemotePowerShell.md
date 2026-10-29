@@ -1,10 +1,10 @@
 # RemotePowerShell@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented after v1, in batch Gated ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)). The server rejects it unless an admin sets `CI_ALLOW_REMOTE_LOGIN_TASKS=true`.
 
-> Tier: Gated. Logs in to remote machines, so it is off unless an admin sets `allowRemoteLoginTasks`.
+> Tier: Gated. Logs in to remote machines, so it is off unless an admin sets `CI_ALLOW_REMOTE_LOGIN_TASKS=true`.
 
-> **Warning:** this task logs in to another machine with stored credentials, which breaks the platform's pull-only model. The server rejects it unless an admin enables `allowRemoteLoginTasks`. Prefer a deployment job that runs on the target's own agent.
+> **Warning:** this task logs in to another machine with stored credentials, which breaks the platform's pull-only model. The server rejects it unless an admin sets `CI_ALLOW_REMOTE_LOGIN_TASKS=true`. Prefer a deployment job that runs on the target's own agent.
 
 ## Purpose
 
@@ -15,9 +15,11 @@ Runs a PowerShell script on a list of remote Windows machines through PowerShell
 
 | Item | Value |
 |---|---|
-| Platforms | Windows agents, or agents with `pwsh` that can open WinRM sessions (TBD). The targets accept WinRM. |
+| Platforms | Windows agents only, with Windows PowerShell 5.1 (`powershell.exe`). Other agents fail the task: `pwsh` on Linux or macOS has no dependable WinRM client. The targets accept WinRM. |
+| Requirements | The agent can open WinRM sessions to the targets: HTTPS listeners on the targets, or the targets in the agent's `TrustedHosts` for HTTP outside a domain. `Credssp` also needs CredSSP enabled for the client role on the agent and the server role on the targets. The task changes none of these settings. |
+| Automatic demands | `Agent.OS -equals Windows`. |
 | Pool | Agent pools. Not available in `pool: server`. |
-| Server setting | `allowRemoteLoginTasks` must be on. |
+| Server setting | `CI_ALLOW_REMOTE_LOGIN_TASKS=true`. |
 
 ## Inputs
 
@@ -25,13 +27,13 @@ Runs a PowerShell script on a list of remote Windows machines through PowerShell
 
 | Input | Aliases | Type | Default | Allowed values | Required | Description |
 |---|---|---|---|---|---|---|
-| `Machines` | — | multiLine | — | — | Yes | Target machines, comma-separated, as `host` or `host:port`. A variable that holds the list also works. |
-| `UserName` | — | string | — | — | No | Account used for the remote session, as `domain\user` or `user@domain`. |
+| `Machines` | — | multiLine | — | — | Yes | Target machines, comma-separated or one per line, as `host` or `host:port`. A variable that holds the list also works. |
+| `UserName` | — | string | — | — | No | Account used for the remote session, as `domain\user` or `user@domain`. Empty means the agent's own account. |
 | `UserPassword` | — | string | — | — | No | Password of that account. Pass it as a secret variable. |
 | `ScriptType` | — | pickList | `Inline` | `FilePath`, `Inline` | No | Run a script `FilePath` that already exists on the target, or `Inline` text. |
 | `ScriptPath` | — | filePath | — | — | When `ScriptType` = `FilePath` | Path of the `.ps1` file on the target machine. |
 | `InlineScript` | — | multiLine | `# Write your powershell commands here.\n\nWrite-Output "Hello World"` | — | When `ScriptType` = `Inline` | PowerShell code to run on each target. |
-| `ScriptArguments` | — | string | — | — | No. Shown when `ScriptType` = `FilePath` | Arguments for the script file. |
+| `ScriptArguments` | — | string | — | — | No. Shown when `ScriptType` = `FilePath` | Arguments for the script file, as PowerShell text. |
 | `InitializationScript` | — | filePath | — | — | No. Shown when `ScriptType` = `FilePath` | Path on the target of a script that runs in the session before the main script, for example to load modules. |
 | `SessionVariables` | — | string | — | — | No. Shown when `ScriptType` = `FilePath` | PowerShell assignments, such as `$region = 'eu'`, that set variables for both the initialization script and the main script. |
 | `CommunicationProtocol` | — | pickList | `Https` | `Http`, `Https` | No | WinRM transport for the session. |
@@ -49,18 +51,33 @@ None.
 
 ## Behaviour
 
-1. At compile time, the server rejects the pipeline when `allowRemoteLoginTasks` is off.
-2. Open a session to each machine in `Machines` with `UserName` and `UserPassword`, over
-   `CommunicationProtocol` and `AuthenticationMechanism`, with the options in
-   `NewPsSessionOptionArguments`.
-3. In each session, set `SessionVariables`, run `InitializationScript`, then run the script
-   (`ScriptPath` with `ScriptArguments`, or `InlineScript`) in `WorkingDirectory`.
-   `ErrorActionPreference` is set first.
-4. Sessions run at the same time with `RunPowershellInParallel: true`, otherwise one after
-   another. Each target's output is prefixed with its name in the log (TBD).
-5. A target fails on a terminating error, on a non-zero `$LASTEXITCODE` (unless
-   `ignoreLASTEXITCODE: true`), or on error-stream output with `failOnStderr: true`. The task
-   fails when any target fails.
+1. The compiler rejects the pipeline unless `CI_ALLOW_REMOTE_LOGIN_TASKS` is `true`, and the
+   scheduler checks the setting again when the job starts. On an agent that is not Windows, the
+   task fails.
+2. The agent writes one Windows PowerShell script into `$(Agent.TempDirectory)` and runs it with
+   `powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Unrestricted -File <script>`.
+   `UserPassword` reaches that process only as the environment variable `REMOTE_TASK_PASSWORD`;
+   the script turns it into a credential with `ConvertTo-SecureString`. The password is never in
+   the script file or on a command line, and the masker hides it in the log.
+3. The script opens a session to each machine in `Machines` with `New-PSSession`, with that
+   credential (or the agent's own account when `UserName` is empty), over
+   `CommunicationProtocol` (`-UseSSL` for `Https`; the port of a `host:port` entry, otherwise
+   5986 for HTTPS and 5985 for HTTP), with `AuthenticationMechanism` and the options of
+   `New-PSSessionOption <NewPsSessionOptionArguments>`. Over HTTPS, options that skip certificate
+   checks (`-SkipCACheck`, the default, `-SkipCNCheck`, `-SkipRevocationCheck`) give the step a
+   warning. All sessions open before any script runs,
+   so a machine that cannot be reached fails the task before anything runs anywhere.
+4. In each session, through `Invoke-Command`, it sets `ErrorActionPreference`, changes to
+   `WorkingDirectory`, then sets `SessionVariables`, dot-sources `InitializationScript` and runs
+   `ScriptPath` with `ScriptArguments` (for `FilePath`), or runs `InlineScript` (for `Inline`).
+5. With `RunPowershellInParallel: true`, the targets run at the same time; otherwise one after
+   another, and the first target that fails stops the task before the next one starts. Each line
+   of a target's output, warnings and host output is prefixed with `[<machine>]` in the log; its
+   errors go to the error stream with the same prefix.
+6. A target fails on a terminating error, on a non-zero `$LASTEXITCODE` at the end (unless
+   `ignoreLASTEXITCODE: true`). With `failOnStderr: true`, any error-stream output fails the task.
+   The task fails when any target fails, and the log ends with the failed machines' names. The
+   sessions are closed at the end.
 
 ## Examples
 

@@ -1,0 +1,114 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/IISRemoteDeploy.md. Keep the two in step.
+name: IISRemoteDeploy
+version: 1.0.0
+friendlyName: Deploy to IIS on remote machines
+description: Deploys a Web Deploy package to IIS on a list of remote Windows machines over WinRM, after creating or updating the site and app pool.
+category: Deploy
+pools: [agent]
+demands: [Agent.OS -equals Windows]
+inputs:
+  - name: EnvironmentName
+    type: string
+    required: true
+  - name: AdminUserName
+    type: string
+  - name: AdminPassword
+    type: string
+  - name: WinRMProtocol
+    type: pickList
+    options: [Http, Https]
+  - name: TestCertificate
+    type: boolean
+    default: 'true'
+  - name: WebDeployPackage
+    type: filePath
+    required: true
+  - name: WebDeployParamFile
+    type: filePath
+  - name: OverRideParams
+    type: multiLine
+  - name: CreateWebSite
+    type: boolean
+    default: 'false'
+  - name: WebSiteName
+    type: string
+    requiredWhen: CreateWebSite = true
+  - name: WebSitePhysicalPath
+    type: filePath
+    default: '%SystemDrive%\inetpub\wwwroot'
+  - name: WebSitePhysicalPathAuth
+    type: pickList
+    default: WebSiteUserPassThrough
+    options: [WebSiteUserPassThrough, WebSiteWindowsAuth]
+  - name: WebSiteAuthUserName
+    type: string
+    requiredWhen: CreateWebSite = true and WebSitePhysicalPathAuth = WebSiteWindowsAuth
+  - name: WebSiteAuthUserPassword
+    type: string
+  - name: AddBinding
+    type: boolean
+    default: 'true'
+  - name: AssignDuplicateBinding
+    type: boolean
+    default: 'false'
+  - name: Protocol
+    type: pickList
+    default: http
+    options: [https, http]
+  - name: IPAddress
+    type: string
+    default: All Unassigned
+  - name: Port
+    type: string
+    default: '80'
+  - name: ServerNameIndication
+    type: boolean
+    default: 'false'
+  - name: HostNameWithOutSNI
+    type: string
+  - name: HostNameWithHttp
+    type: string
+  - name: HostNameWithSNI
+    type: string
+    requiredWhen: CreateWebSite = true and Protocol = https and ServerNameIndication = true
+  - name: SSLCertThumbPrint
+    type: string
+    requiredWhen: CreateWebSite = true and Protocol = https
+  - name: CreateAppPool
+    type: boolean
+    default: 'false'
+  - name: AppPoolName
+    type: string
+    requiredWhen: CreateAppPool = true
+  - name: DotNetVersion
+    type: pickList
+    default: v4.0
+    options: [v4.0, v2.0, No Managed Code]
+  - name: PipeLineMode
+    type: pickList
+    default: Integrated
+    options: [Integrated, Classic]
+  - name: AppPoolIdentity
+    type: pickList
+    default: ApplicationPoolIdentity
+    options: [ApplicationPoolIdentity, LocalService, LocalSystem, NetworkService, SpecificUser]
+  - name: AppPoolUsername
+    type: string
+    requiredWhen: CreateAppPool = true and AppPoolIdentity = SpecificUser
+  - name: AppPoolPassword
+    type: string
+  - name: AppCmdCommands
+    type: multiLine
+  - name: DeployInParallel
+    type: boolean
+    default: 'true'
+  - name: ResourceFilteringMethod
+    type: pickList
+    default: machineNames
+    options: [machineNames, tags]
+    unsupportedValues:
+      tags: the machines of EnvironmentName are a plain list with no tags; list machine names in MachineFilter
+  - name: MachineFilter
+    type: string

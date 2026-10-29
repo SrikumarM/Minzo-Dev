@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/SshCommand.md. Keep the two in step.
+name: SshCommand
+version: 1.0.0
+friendlyName: SSH
+description: Runs shell commands, a script file or an inline script on a remote machine over SSH, with the OpenSSH client.
+category: Deploy
+pools: [agent]
+inputs:
+  - name: sshEndpoint
+    type: connection:ssh
+    required: true
+  - name: runOptions
+    type: pickList
+    default: commands
+    options: [commands, script, inline]
+    required: true
+  - name: commands
+    type: multiLine
+    requiredWhen: runOptions = commands
+  - name: scriptPath
+    type: filePath
+    requiredWhen: runOptions = script
+  - name: inline
+    type: multiLine
+    requiredWhen: runOptions = inline
+  - name: interpreterCommand
+    type: string
+    default: /bin/bash
+  - name: args
+    type: string
+  - name: failOnStdErr
+    type: boolean
+    default: 'true'
+  - name: interactiveSession
+    type: boolean
+    default: 'false'
+    options: ['true', 'false']
+    unsupportedValues:
+      'true': the task answers no remote prompts; give the remote user passwordless sudo for the commands
+  - name: readyTimeout
+    type: string
+    default: '20000'
+    required: true
+  - name: interactiveKeyboardAuthentication
+    type: boolean
+    default: 'false'
+  - name: enableRemoteLoggingCommands
+    type: boolean
+    default: 'false'

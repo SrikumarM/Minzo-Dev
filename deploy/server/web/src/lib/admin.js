@@ -113,15 +113,22 @@ export const AUTH = {
   registry: ['basic'],
   'package-feed': ['token', 'basic'],
   kubernetes: ['kubeconfig', 'token'],
+  ssh: ['sshkey', 'basic'],
   generic: ['token', 'basic'],
 };
 
 // A kubernetes token may carry the API server's CA certificate, or insecure instead.
 const clusterToken = (f) => ({ token: f.token, ...(f.caCert ? { caCert: f.caCert } : f.insecure ? { insecure: true } : {}) });
 
+// An ssh connection takes a private key, with its optional passphrase, or a password, and either
+// may pin the host key with known_hosts lines.
+const sshAuth = (f, a) => ({ username: f.username, ...a, ...(f.knownHosts ? { knownHosts: f.knownHosts } : {}) });
+
 const auth = (f) => {
   if (f.method === 'kubeconfig') return { kubeconfig: f.kubeconfig };
   if (f.method === 'token') return f.kind === 'kubernetes' ? clusterToken(f) : { token: f.token };
+  if (f.method === 'sshkey') return sshAuth(f, { privateKey: f.privateKey, ...(f.passphrase ? { passphrase: f.passphrase } : {}) });
+  if (f.method === 'basic' && f.kind === 'ssh') return sshAuth(f, { password: f.password });
   return f.method === 'basic' ? { username: f.username, password: f.password } : {};
 };
 

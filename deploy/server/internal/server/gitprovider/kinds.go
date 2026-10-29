@@ -55,6 +55,12 @@ type Auth struct {
 	Kubeconfig string `json:"kubeconfig,omitempty"`
 	CACert     string `json:"caCert,omitempty"`
 	Insecure   bool   `json:"insecure,omitempty"`
+	// An ssh connection's (ADR 0028, Gated): with the username, a private key in PEM or OpenSSH
+	// text and its optional passphrase, or the password; and optional known_hosts lines that pin
+	// the host key.
+	PrivateKey string `json:"privateKey,omitempty"`
+	Passphrase string `json:"passphrase,omitempty"`
+	KnownHosts string `json:"knownHosts,omitempty"`
 }
 
 // authShapes describes the auth each connection kind takes (R2).
@@ -69,6 +75,8 @@ var authShapes = map[string]string{
 	"package-feed": "a token, or a username and password",
 	// A cluster's API server (ADR 0028, T3-2).
 	"kubernetes": "a kubeconfig, or a token with an optional PEM caCert or insecure, not both",
+	// A machine reached over SSH by the remote-login tasks (ADR 0028, Gated).
+	"ssh": "a username with a privateKey (and an optional passphrase) or a password, not both, and optional knownHosts",
 }
 
 // KindInfo names and describes a connection kind for the pickers, so the web UI holds no host
@@ -84,6 +92,7 @@ var KindInfos = []KindInfo{
 	{"registry", "Container registry", "A container image registry, with a user name and password."},
 	{"package-feed", "Package feed", "An npm or NuGet feed, with a token or a user name and password."},
 	{"kubernetes", "Kubernetes", "A cluster's API server, with a kubeconfig, or a token and the server's CA certificate."},
+	{"ssh", "SSH", "A machine the remote-login tasks reach over SSH, with a user name and a private key or password."},
 	{"generic", "Generic", "Any other service, with a token or a user name and password."},
 }
 
@@ -91,8 +100,9 @@ var KindInfos = []KindInfo{
 // decoder's to refuse.
 func CheckAuth(kind string, a Auth) error {
 	k8s := a.Kubeconfig != "" || a.CACert != "" || a.Insecure
-	token := a.Token != "" && a.Username == "" && a.Password == "" && !k8s
-	basic := a.Token == "" && a.Username != "" && a.Password != "" && !k8s
+	ssh := a.PrivateKey != "" || a.Passphrase != "" || a.KnownHosts != ""
+	token := a.Token != "" && a.Username == "" && a.Password == "" && !k8s && !ssh
+	basic := a.Token == "" && a.Username != "" && a.Password != "" && !k8s && !ssh
 	var ok bool
 	switch kind {
 	case GitHub, GitLab, MSGit:
@@ -105,9 +115,12 @@ func CheckAuth(kind string, a Auth) error {
 		ok = token || basic
 	case "kubernetes":
 		kubeconfig := a == Auth{Kubeconfig: a.Kubeconfig} && a.Kubeconfig != ""
-		clusterToken := a.Token != "" && a.Username == "" && a.Password == "" && a.Kubeconfig == "" &&
+		clusterToken := a.Token != "" && a.Username == "" && a.Password == "" && a.Kubeconfig == "" && !ssh &&
 			!(a.CACert != "" && a.Insecure) && (a.CACert == "" || strings.Contains(a.CACert, "-----BEGIN CERTIFICATE-----"))
 		ok = kubeconfig || clusterToken
+	case "ssh":
+		ok = a.Token == "" && !k8s && a.Username != "" &&
+			(a.PrivateKey != "") != (a.Password != "") && (a.Passphrase == "" || a.PrivateKey != "")
 	default:
 		return fmt.Errorf("unknown connection kind %q", kind)
 	}
@@ -166,6 +179,22 @@ func baseURL(connURL, path string) (*url.URL, error) {
 		return nil, err
 	}
 	return CheckConnectionURL(connURL)
+}
+
+// CheckSSHURL parses an ssh connection's URL: ssh://<host>[:<port>], nothing more.
+func CheckSSHURL(connURL string) (*url.URL, error) {
+	bad := fmt.Errorf("connection URL must be ssh://<host> or ssh://<host>:<port>")
+	u, err := url.Parse(connURL)
+	if err != nil {
+		return nil, bad
+	}
+	port, _ := strconv.Atoi(u.Port())
+	// A host starting with - would reach the ssh command line as an option.
+	if u.Scheme != "ssh" || u.Hostname() == "" || strings.HasPrefix(u.Hostname(), "-") || u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery ||
+		u.Fragment != "" || u.Opaque != "" || u.Port() != "" && (port < 1 || port > 65535) || strings.HasSuffix(u.Host, ":") {
+		return nil, bad
+	}
+	return u, nil
 }
 
 // CheckConnectionURL parses a connection URL: https, without user info, query or fragment.

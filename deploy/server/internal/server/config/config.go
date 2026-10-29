@@ -38,6 +38,8 @@ type Config struct {
 	ArtifactRetentionDays int
 	// ArtifactKeepRuns is how many newest successful runs of each pipeline keep their artifacts.
 	ArtifactKeepRuns int
+	// AllowRemoteLoginTasks lets steps use the Gated tasks, which log in to another machine.
+	AllowRemoteLoginTasks bool
 	// PublicURL and MasterKey are set by LoadServe only.
 	PublicURL string
 	MasterKey []byte // 32 bytes, decoded from base64
@@ -118,6 +120,9 @@ func Load(getenv func(string) string) (Config, error) {
 	ak := or(getenv("CI_ARTIFACT_KEEP_RUNS"), "10")
 	if c.ArtifactKeepRuns, err = strconv.Atoi(ak); err != nil || c.ArtifactKeepRuns < 0 || c.ArtifactKeepRuns > 1000 {
 		errs = append(errs, fmt.Errorf("CI_ARTIFACT_KEEP_RUNS %q must be an integer from 0 to 1000", ak))
+	}
+	if c.AllowRemoteLoginTasks, err = strconv.ParseBool(or(getenv("CI_ALLOW_REMOTE_LOGIN_TASKS"), "false")); err != nil {
+		errs = append(errs, errors.New("CI_ALLOW_REMOTE_LOGIN_TASKS must be true or false"))
 	}
 	for _, e := range []struct{ name, v string }{{"CI_S3_ENDPOINT", c.S3Endpoint}, {"CI_S3_PUBLIC_ENDPOINT", c.S3PublicEndpoint}} {
 		if u, err := url.Parse(e.v); e.v != "" && (err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https")) {

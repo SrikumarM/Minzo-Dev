@@ -62,7 +62,8 @@ Tier 3 follows, in the same way: tasks without platform work first (CmdScript, S
    over a new `kubernetes` connection kind) and T3-3 (the Maven, Gradle, pip, twine and Cargo
    feed logins and PodInstall) are built, and so is T3-4 (the git-host API tasks, see the
    addendum below), and T3-5 (the file-share, signing, code-quality and external CI server
-   tasks, over the `generic` connection kind). Only the three tasks that need a macOS agent remain.
+   tasks, over the `generic` connection kind). Only the three tasks that need a macOS agent remain. The Gated tier is built too (see its
+   addendum); the Cloud and Svc tiers are not planned for now.
 
 ## Addendum: how the batches were built (2026-10-28)
 
@@ -161,3 +162,38 @@ The tasks call the host API from the agent with that token, and docs/git-hosts.m
 lists the scopes each task needs per host. The agent sends the token only to the connection's
 own scheme and host, on GitLab only to the repository's project paths, and drops it on a
 redirect that changes the scheme or the host, so a release link cannot carry it elsewhere.
+
+## Addendum: Gated: remote-login tasks and the ssh connection kind (2026-10-29)
+
+Batch Gated ships the six tasks that log in from the agent to another machine: `SshCommand@1`,
+`SshFileCopy@1`, `RemotePowerShell@1`, `RemoteWindowsFileCopy@1`, `IISRemoteDeploy@1` and
+`SqlRemoteDacpacDeploy@1`. They break the pull model of ADR 0001 on purpose, so they need a switch
+and, for SSH, a place for the target's credentials.
+
+**The switch.** `CI_ALLOW_REMOTE_LOGIN_TASKS`, a server setting that is `false` by default. While
+it is off, the task catalogue refuses to resolve a task of tier Gated, so every compile (run
+creation, the wizard's and editor's pipeline check) fails the step with "task 'SshCommand@1' logs in
+to another machine; an admin must set CI_ALLOW_REMOTE_LOGIN_TASKS=true". The scheduler checks
+again when a job or deployment starts, beside the connection re-check, and fails it with the same
+text: a run compiled while the setting was on must not run after a restart turned it off. The
+setting is read once at start, so each replica must have the same value. The tasks still appear
+in the task list; their pages say they need the setting.
+
+**Kind.** An `ssh` connection, which migration 0019 allows. Its URL is `ssh://<host>` or
+`ssh://<host>:<port>` (port 22 by default) and nothing else; a host that starts with `-` is
+refused, so it can never reach the ssh command line as an option. Its auth is
+`{"username", "privateKey", "passphrase"?}` or `{"username", "password"}`, not both, each with
+optional `knownHosts`, one or more `known_hosts` lines. Every other kind refuses the three new auth
+fields. The connection test answers `tested: false`, as for the other kinds without a repository
+list. WinRM gets no connection kind: its tasks take a user name and password as step inputs,
+which the agent passes to PowerShell through the environment.
+
+**Delivery.** As for `registry` and `kubernetes`: the dispatch records the name with kind `ssh`
+for a `connection:ssh` input, and the claim opens the auth into its answer only. Both masking
+passes hide the private key (each of its lines too), the passphrase and the password; the
+`knownHosts` lines are not secret.
+
+**On the agent.** The SSH tasks run the OpenSSH client on the step's `PATH`, never a Go SSH
+library, write the key to a file readable by the agent's user only in `Agent.TempDirectory`, and
+delete it when the step ends. With `knownHosts` the host key is pinned; without it the first key
+seen is accepted and the step writes a warning. The task pages give the details.

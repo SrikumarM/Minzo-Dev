@@ -216,6 +216,7 @@ before the agents.
 | `CI_DEMO_PASSWORD` | generated | No | Password of every demo user, read by `seed-demo` only. Empty: `seed-demo` generates one and prints it once. Never applied to a demo user that already exists. |
 | `CI_SESSION_TTL` | `12h` | No | Idle timeout of a UI session: a session unused for this long ends. A positive Go duration such as `12h` or `30m`. Sessions also end 7 days after login, whatever this value. |
 | `CI_TRUSTED_PROXIES` | empty | No | Comma-separated CIDRs or addresses of the reverse proxies in front of the server. When the TCP peer is one of them, the client address for the login rate limit is the rightmost `X-Forwarded-For` entry that is not ([rbac.md](rbac.md#login-rate-limit)). Empty means the peer is always the client. List only the proxies themselves: any host in the list can choose the address the limit counts. |
+| `CI_ALLOW_REMOTE_LOGIN_TASKS` | `false` | No | `true` lets steps use the Gated tasks, which log in to another machine over SSH or WinRM: `SshCommand@1`, `SshFileCopy@1`, `RemotePowerShell@1`, `RemoteWindowsFileCopy@1`, `IISRemoteDeploy@1` and `SqlRemoteDacpacDeploy@1` ([tasks/README.md](tasks/README.md)). The value is read the way Go's `strconv.ParseBool` reads it: `true`, `True`, `TRUE`, `t`, `T` or `1` turns it on, `false`, `False`, `FALSE`, `f`, `F` or `0` leaves it off, and any other value stops the server at start. While it is `false` the compiler refuses such a step (`task 'SshCommand@1' logs in to another machine; an admin must set CI_ALLOW_REMOTE_LOGIN_TASKS=true`), and the scheduler fails a job that holds one when it starts, so a run compiled before a restart that turned it off does not run it. These tasks break the agent's pull-only model on purpose ([security.md](security.md#remote-login-tasks)). Every replica must have the same value. |
 
 \* TLS is required on every connection. Set both `CI_TLS_CERT` and `CI_TLS_KEY`, or neither and
 terminate TLS at a reverse proxy in front of the server; setting only one stops the server at
@@ -226,12 +227,11 @@ one is missing or invalid, while `migrate`, `bootstrap-admin` and `audit verify`
 `seed-demo` needs `CI_MASTER_KEY` and reads `CI_PUBLIC_URL` as a guard.
 Error messages never show the password in `CI_DATABASE_URL` or the value of `CI_MASTER_KEY`.
 
-Two settings of the design are post-v1, and no code reads them: `CI_EXTERNALS_DIR`, the folder
+One setting of the design is post-v1, and no code reads it: `CI_EXTERNALS_DIR`, the folder
 of runtimes the server would serve to agents (`mingit-x64.zip`, and `node24-linux-x64.tar.gz` and
 `node24-win-x64.zip` for plugin tasks), together with the agent's externals route
-([TD-101](tech-debt.md#register)); and `CI_ALLOW_REMOTE_LOGIN_TASKS`, which would let the compiler
-accept the Gated remote-login tasks (`allowRemoteLoginTasks` in the task docs). Gated tasks are
-not in v1.
+([TD-101](tech-debt.md#register)). `CI_ALLOW_REMOTE_LOGIN_TASKS` is read since batch Gated, after
+v1 (ADR 0028).
 
 At start, `serve` finds `git-http-backend` through `git --exec-path` and exits when git is
 missing. The server image ships git 2.47 on `debian:trixie-slim`.

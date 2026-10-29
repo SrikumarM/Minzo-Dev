@@ -45,6 +45,33 @@ func (j *job) auxStep(seq int) *stepRun {
 var checkoutOptions = []string{"path", "clean", "fetchDepth", "submodules", "persistCredentials",
 	"sparseCheckoutDirectories", "sparseCheckoutPatterns", "workspaceRepo"}
 
+// secretInputs names, per task, the inputs that hold a password typed in as plain text. Their
+// values join the masker when the step starts, before its record shows its inputs.
+var secretInputs = map[string][]string{
+	"ApkSign":               {"apksignerKeystorePassword", "apksignerKeyPassword"},
+	"CurlUpload":            {"password"},
+	"FileDecrypt":           {"passphrase"},
+	"FtpTransfer":           {"password"},
+	"IISRemoteDeploy":       {"AdminPassword", "WebSiteAuthUserPassword", "AppPoolPassword"},
+	"IISSiteManage":         {"WebsiteAuthUserPassword", "AppPoolPasswordForWebsite", "VDAuthUserPassword", "ApplicationAuthUserPassword", "AppPoolPasswordForApplication", "AppPoolPassword"},
+	"InstallTestPlatform":   {"password"},
+	"MySqlScriptRun":        {"SqlPassword"},
+	"RemotePowerShell":      {"UserPassword"},
+	"RemoteWindowsFileCopy": {"AdminPassword"},
+	"SqlDacpacDeploy":       {"SqlPassword", "ConnectionString"},
+	"SqlRemoteDacpacDeploy": {"AdminPassword", "SqlPassword", "ConnectionString"},
+	"SshKeySetup":           {"sshPassphrase"},
+}
+
+// maskSecretInputs adds the values of the step's secretInputs to the masker.
+func (s *stepRun) maskSecretInputs() {
+	if s.step.Kind != stepCheckout {
+		for _, n := range secretInputs[s.step.Task.Name] {
+			s.m.Add(s.inputs[n])
+		}
+	}
+}
+
 // recordInputs are the resolved inputs the running record of the step shows; the reporter masks
 // and cuts them.
 func (s *stepRun) recordInputs() map[string]string {

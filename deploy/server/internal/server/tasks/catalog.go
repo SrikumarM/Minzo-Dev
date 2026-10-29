@@ -8,6 +8,7 @@ package tasks
 import (
 	"bytes"
 	"embed"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -23,7 +24,13 @@ var files embed.FS
 // Catalog is every task in catalog.yaml, in file order.
 type Catalog struct {
 	tasks []*Task
+	// AllowRemoteLogin is CI_ALLOW_REMOTE_LOGIN_TASKS: without it Resolve refuses every Gated task.
+	// The server sets it once, before the catalogue is shared.
+	AllowRemoteLogin bool
 }
+
+// ErrRemoteLogin is the error Resolve wraps for a Gated task while AllowRemoteLogin is off.
+var ErrRemoteLogin = errors.New("an admin must set CI_ALLOW_REMOTE_LOGIN_TASKS=true")
 
 // Task is one catalogue entry.
 type Task struct {
@@ -172,7 +179,8 @@ func checkManifest(m *manifest) error {
 	return nil
 }
 
-// Resolve looks up a reference such as "FileCopy@1"; the name matches case-insensitively.
+// Resolve looks up a reference such as "FileCopy@1"; the name matches case-insensitively. A
+// Gated task, one that logs in to another machine, resolves only with AllowRemoteLogin.
 func (c *Catalog) Resolve(ref string) (*Task, error) {
 	name, ver, hasAt := strings.Cut(ref, "@")
 	major, err := strconv.Atoi(ver)
@@ -188,6 +196,9 @@ func (c *Catalog) Resolve(ref string) (*Task, error) {
 	}
 	if !t.Ships() {
 		return nil, fmt.Errorf("task '%s@%d' is tier %s: task not implemented yet", t.Name, t.Major, t.Tier)
+	}
+	if t.Tier == "Gated" && !c.AllowRemoteLogin {
+		return nil, fmt.Errorf("task '%s@%d' logs in to another machine; %w", t.Name, t.Major, ErrRemoteLogin)
 	}
 	return t, nil
 }

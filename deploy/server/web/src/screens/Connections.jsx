@@ -23,7 +23,7 @@ import { Toolbar } from '../ui/Toolbar.jsx';
 import { everyPage } from '../lib/dashboard.js';
 
 const KINDS = Object.keys(AUTH);
-const METHODS = { token: 'Token', basic: 'Username and password', none: 'None, a public repository', kubeconfig: 'Kubeconfig' };
+const METHODS = { token: 'Token', basic: 'Username and password', none: 'None, a public repository', kubeconfig: 'Kubeconfig', sshkey: 'Username and private key' };
 // the kinds the server can test before saving: those with a repository list (gitprovider.Listable)
 const TESTABLE = ['github', 'gitlab', 'ms-git-repos'];
 const webhooked = (mode) => mode === 'webhook' || mode === 'both';
@@ -178,6 +178,9 @@ function ConnectionForm({ conn, project, onClose }) {
     kubeconfig: '',
     caCert: '',
     insecure: false,
+    privateKey: '',
+    passphrase: '',
+    knownHosts: '',
     replaceAuth: !conn,
     webhookSecret: '',
     replaceSecret: !conn,
@@ -195,6 +198,11 @@ function ConnectionForm({ conn, project, onClose }) {
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
   const git = GIT_KINDS.includes(f.kind);
   const fromWebhook = conn && conn.triggerMode === 'webhook' && f.triggerMode !== 'webhook';
+  const urlHint = git
+    ? "The host's base address, not a repository, for example https://git.example.internal."
+    : f.kind === 'ssh'
+      ? 'ssh://host, or ssh://host:port when the port is not 22.'
+      : 'An https address.';
 
   const canTest = TESTABLE.includes(f.kind) && f.replaceAuth && f.url && (f.method === 'token' ? f.token : f.username && f.password);
   const runTest = async () => {
@@ -231,7 +239,7 @@ function ConnectionForm({ conn, project, onClose }) {
       <Field label="Name">
         <input required maxLength={100} value={f.name} onChange={set('name')} />
       </Field>
-      <Field label="URL" hint={git ? "The host's base address, not a repository, for example https://git.example.internal." : 'An https address.'}>
+      <Field label="URL" hint={urlHint}>
         <input type="url" required value={f.url} onChange={set('url')} />
       </Field>
 
@@ -351,14 +359,32 @@ function AuthFields({ f, set }) {
           <textarea rows={6} autoComplete="off" spellCheck={false} value={f.kubeconfig} onChange={set('kubeconfig')} />
         </Field>
       )}
+      {(f.method === 'basic' || f.method === 'sshkey') && (
+        <Field label="Username">
+          <input autoComplete="off" value={f.username} onChange={set('username')} />
+        </Field>
+      )}
       {f.method === 'basic' && (
+        <Field label="Password">
+          <input type="password" autoComplete="off" value={f.password} onChange={set('password')} />
+        </Field>
+      )}
+      {f.method === 'sshkey' && (
         <>
-          <Field label="Username">
-            <input autoComplete="off" value={f.username} onChange={set('username')} />
+          <Field label="Private key" hint="The whole key in PEM or OpenSSH format.">
+            <textarea rows={6} autoComplete="off" spellCheck={false} value={f.privateKey} onChange={set('privateKey')} />
           </Field>
-          <Field label="Password">
-            <input type="password" autoComplete="off" value={f.password} onChange={set('password')} />
+          <Field label="Passphrase" hint="Leave empty when the key has none.">
+            <input type="password" autoComplete="off" value={f.passphrase} onChange={set('passphrase')} />
           </Field>
+        </>
+      )}
+      {f.kind === 'ssh' && (
+        <>
+          <Field label="Known hosts" hint="known_hosts lines for the host, which pin its key. Without them the agent accepts the key it first sees.">
+            <textarea rows={3} autoComplete="off" spellCheck={false} value={f.knownHosts} onChange={set('knownHosts')} />
+          </Field>
+          {!f.knownHosts && <p className={WARN}>Without known hosts, a machine in the middle can take the login once.</p>}
         </>
       )}
     </>

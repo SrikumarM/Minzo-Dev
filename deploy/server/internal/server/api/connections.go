@@ -92,7 +92,7 @@ type connectionFields struct {
 	ReportStatus        *bool
 }
 
-var connectionKinds = []string{gitprovider.GitHub, gitprovider.GitLab, gitprovider.MSGit, gitprovider.GenericGit, "registry", "package-feed", "kubernetes", "generic"}
+var connectionKinds = []string{gitprovider.GitHub, gitprovider.GitLab, gitprovider.MSGit, gitprovider.GenericGit, "registry", "package-feed", "kubernetes", "ssh", "generic"}
 
 // apply checks b against the rules of docs/api/rest.md (/api/connections) and writes it over c,
 // sealing the secrets. A c without an ID is a new connection, whose auth is checked even when b
@@ -116,7 +116,11 @@ func (s *Server) apply(c *store.Connection, b connectionFields) (map[string]any,
 		}
 		c.URL, data["url"] = *b.URL, *b.URL
 	}
-	if _, err := gitprovider.CheckConnectionURL(c.URL); err != nil {
+	if c.Kind == "ssh" {
+		if _, err := gitprovider.CheckSSHURL(c.URL); err != nil {
+			return nil, badRequest("url must be ssh://<host> or ssh://<host>:<port>")
+		}
+	} else if _, err := gitprovider.CheckConnectionURL(c.URL); err != nil {
 		return nil, badRequest("url must be an https URL without user info, query or fragment")
 	}
 	if b.Auth != nil || c.ID == 0 {

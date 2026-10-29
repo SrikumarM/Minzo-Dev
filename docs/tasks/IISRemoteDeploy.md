@@ -1,10 +1,10 @@
 # IISRemoteDeploy@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented after v1, in batch Gated ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)). The server rejects it unless an admin sets `CI_ALLOW_REMOTE_LOGIN_TASKS=true`.
 
-> Tier: Gated. Logs in to remote machines, so it is off unless an admin sets `allowRemoteLoginTasks`.
+> Tier: Gated. Logs in to remote machines, so it is off unless an admin sets `CI_ALLOW_REMOTE_LOGIN_TASKS=true`.
 
-> **Warning:** this task logs in to another machine with stored credentials, which breaks the platform's pull-only model. The server rejects it unless an admin enables `allowRemoteLoginTasks`. Prefer a deployment job that runs on the target's own agent.
+> **Warning:** this task logs in to another machine with stored credentials, which breaks the platform's pull-only model. The server rejects it unless an admin sets `CI_ALLOW_REMOTE_LOGIN_TASKS=true`. Prefer a deployment job that runs on the target's own agent.
 
 > Its source is deprecated, and this task is kept for completeness. Use `IISSiteDeploy@1` and `IISSiteManage@1` in a deployment job instead.
 
@@ -17,9 +17,11 @@ create or update the site, its binding and its app pool on each machine first.
 
 | Item | Value |
 |---|---|
-| Platforms | Windows agents. The targets run WinRM, IIS and Web Deploy. |
+| Platforms | Windows agents only, with Windows PowerShell 5.1. Other agents fail the task. The targets run WinRM, IIS and Web Deploy 3 (`msdeploy.exe`). |
+| Requirements | The agent can open WinRM sessions to the targets: HTTPS listeners on the targets, or the targets in the agent's `TrustedHosts` for HTTP outside a domain. The task changes no WinRM setting. |
+| Automatic demands | `Agent.OS -equals Windows`. |
 | Pool | Agent pools. Not available in `pool: server`. |
-| Server setting | `allowRemoteLoginTasks` must be on. |
+| Server setting | `CI_ALLOW_REMOTE_LOGIN_TASKS=true`. |
 
 ## Inputs
 
@@ -27,10 +29,10 @@ create or update the site, its binding and its app pool on each machine first.
 
 | Input | Aliases | Type | Default | Allowed values | Required | Description |
 |---|---|---|---|---|---|---|
-| `EnvironmentName` | — | string | — | — | Yes | Target machines, comma-separated, as `host` or `host:port`. A variable that holds the list also works. |
-| `AdminUserName` | — | string | — | — | No | Admin account on the targets, as `domain\user` or `user@domain`. |
+| `EnvironmentName` | — | string | — | — | Yes | Target machines, comma-separated or one per line, as `host` or `host:port`. A variable that holds the list also works. |
+| `AdminUserName` | — | string | — | — | No | Admin account on the targets, as `domain\user` or `user@domain`. Empty means the agent's own account. |
 | `AdminPassword` | — | string | — | — | No | Password of that account. Pass it as a secret variable. |
-| `WinRMProtocol` | — | pickList | — | `Http`, `Https` | No | WinRM transport to the targets. |
+| `WinRMProtocol` | — | pickList | — | `Http`, `Https` | No | WinRM transport to the targets. Empty means `Http`. |
 | `TestCertificate` | — | boolean | `true` | — | No. Shown when `WinRMProtocol` = `Https` | Skip the trust check of the target's HTTPS certificate. |
 | `WebDeployPackage` | — | filePath | — | — | Yes | Web Deploy zip package, as seen from the targets. |
 | `WebDeployParamFile` | — | filePath | — | — | No | Parameters file applied to the package, as seen from the targets. |
@@ -60,8 +62,8 @@ create or update the site, its binding and its app pool on each machine first.
 | `AppPoolPassword` | — | string | — | — | No. Shown when `AppPoolIdentity` = `SpecificUser` | Password for the `SpecificUser` identity. Pass it as a secret variable. |
 | `AppCmdCommands` | — | multiLine | — | — | No | Extra `appcmd.exe` command lines, one per line. |
 | `DeployInParallel` | — | boolean | `true` | — | No | Deploy to all targets at once. Otherwise one target at a time. |
-| `ResourceFilteringMethod` | — | pickList | `machineNames` | `machineNames`, `tags` | No | Whether `MachineFilter` lists machine names or tags. |
-| `MachineFilter` | — | string | — | — | No | Subset of the targets to deploy to: names or tags, comma-separated. Empty means all of them. |
+| `ResourceFilteringMethod` | — | pickList | `machineNames` | `machineNames`, `tags` | No | Whether `MachineFilter` lists machine names or tags. `tags` is a compile error: the machines of `EnvironmentName` are a plain list with no tags ([TD-206](../tech-debt.md#register)). |
+| `MachineFilter` | — | string | — | — | No | Subset of the targets to deploy to: machine names, comma-separated, matched without case against the `host:port` entry or its host. Empty means all of them. A filter that matches none fails the task. |
 
 ## Outputs
 
@@ -69,18 +71,47 @@ None.
 
 ## Behaviour
 
-1. At compile time, the server rejects the pipeline when `allowRemoteLoginTasks` is off.
+1. The compiler rejects the pipeline unless `CI_ALLOW_REMOTE_LOGIN_TASKS` is `true`, and the
+   scheduler checks the setting again when the job starts. On an agent that is not Windows, the
+   task fails.
 2. Pick the targets from `EnvironmentName`, narrowed by `MachineFilter` when it is set.
-3. Open a WinRM session to each target with `AdminUserName` and `AdminPassword`, over
-   `WinRMProtocol`. With `TestCertificate: true`, the HTTPS certificate is not checked.
-4. On each target, in parallel when `DeployInParallel: true`:
-   - with `CreateAppPool: true`, create or update the app pool;
-   - with `CreateWebSite: true`, create or update the site and, with `AddBinding: true`, its
-     binding;
-   - deploy `WebDeployPackage` with Web Deploy, applying `WebDeployParamFile` and then
-     `OverRideParams`;
-   - run each line of `AppCmdCommands`.
-5. The task fails when any target fails. Passwords are masked in the log.
+3. The agent writes one Windows PowerShell script into `$(Agent.TempDirectory)` and runs it with
+   `powershell.exe`. `AdminPassword` reaches that process only as the environment variable
+   `REMOTE_TASK_PASSWORD`, and `AppPoolPassword` and `WebSiteAuthUserPassword` as
+   `REMOTE_TASK_SECRET_<n>`, handed to each session as script block arguments. They are never in
+   the script file or on the agent's command lines, and the masker hides them in the log.
+4. The script opens a WinRM session to each target with `New-PSSession`, with `AdminUserName`
+   and the password turned into a credential by `ConvertTo-SecureString`, over `WinRMProtocol`
+   (`-UseSSL` for `Https`; the port of a `host:port` entry, otherwise 5986 for HTTPS and 5985 for
+   HTTP). With `Https` and `TestCertificate: true`, the session skips the CA, name and revocation
+   checks of the certificate, and the step gets a warning. All sessions open before any target changes, so a machine that
+   cannot be reached fails the task before anything is deployed.
+5. On each target, through `Invoke-Command`, with `appcmd.exe` from `%windir%\system32\inetsrv`:
+   - with `CreateAppPool: true`, create the app pool, or update the settings the step gives on
+     an existing one, as [`IISSiteManage@1`](IISSiteManage.md) does;
+   - with `CreateWebSite: true`, create the site with its folder, folder account and binding, or
+     update the folder and folder account of an existing one, as `IISSiteManage@1` does. With
+     `AddBinding: true`, the binding is built from `Protocol`, `IPAddress`, `Port`, the host name
+     input for the protocol and SNI, and `SSLCertThumbPrint` (bound with `netsh http add
+     sslcert`). On an existing site it is added when the site lacks it, and the site's other
+     bindings stay. With `AssignDuplicateBinding: false`, a binding that another site already
+     has fails the target. With `CreateAppPool: true` too, the site runs in that app pool;
+   - deploy `WebDeployPackage` with `msdeploy.exe -verb:sync -source:package="<package>"
+     -dest:auto`, adding `-setParamFile:"<WebDeployParamFile>"`, then, with `CreateWebSite: true`,
+     `-setParam:name="IIS Web Application Name",value="<WebSiteName>"`, then a `-setParam` for
+     each `name=value` line of `OverRideParams`, with the quotes around a name or value dropped,
+     so `"IIS Web Application Name"="Fabrikam"` works too. `msdeploy.exe` is found through the Web Deploy 3
+     registry key, else in `%ProgramFiles%\IIS\Microsoft Web Deploy V3`. The package and the
+     parameters file are not copied: their paths are read on the target;
+   - run each line of `AppCmdCommands` with `appcmd.exe`.
+
+   On the target, `appcmd.exe` gets the app pool and folder passwords on its command line
+   ([TD-208](../tech-debt.md#register)).
+6. With `DeployInParallel: true`, the targets run at the same time; otherwise one after another,
+   and the first target that fails stops the task before the next one starts. Each line of a
+   target's output is prefixed with `[<machine>]` in the log.
+7. A tool that exits with a non-zero code fails that target. The task fails when any target
+   fails, and the log ends with the failed machines' names. The sessions are closed at the end.
 
 ## Examples
 

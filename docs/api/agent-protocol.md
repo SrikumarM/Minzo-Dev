@@ -206,7 +206,7 @@ Rules:
 - **Wake-up.** A held poll keeps no database connection. A database trigger sends `NOTIFY ci_dispatch` with the pool id whenever a dispatch is queued. Each server replica listens on one connection and wakes every poll held on that pool, which then tries again. After that connection reconnects, the replica wakes every held poll.
 - **On claim** the server records `agent_id`, `claimed_at`, the job token hash and `timeout_at` (`now()` plus `timeoutInMinutes`).
 - **Secrets at claim.** The stored job message holds no secret. The dispatch keeps only the names of its secrets' sources (`secret_refs`): a variable of a variable group, or a secret output of a job of the same run. In the claim transaction the server opens them and sets `secrets` in the answer only. A source that is gone or does not open fails the dispatch with a `SecretMissing` issue that names it, and the poll goes on without a job. A run from a fork's dispatch gets `secrets: {}`.
-- **Connections at claim.** The dispatch keeps only the names and kinds of the registry, package-feed, kubernetes, generic and git connections its steps name (`connection_refs`, where a `connection:git` input's kind is `git`; an input that lists names separated by commas adds each), after their inputs are expanded with the variables known at dispatch. In the claim transaction the server reads each by name, opens its auth and sets `connections` in the answer only ([Connections](#connections)). A connection that is gone, is now of a kind the ref does not take (a git connection for any ref but `git`), is a git connection that now polls or reports status, or does not open fails the dispatch with a `ConnectionMissing` issue that names it, and the poll goes on without a job. A run from a fork's dispatch gets `connections: {}`.
+- **Connections at claim.** The dispatch keeps only the names and kinds of the registry, package-feed, kubernetes, ssh, generic and git connections its steps name (`connection_refs`, where a `connection:git` input's kind is `git`; an input that lists names separated by commas adds each), after their inputs are expanded with the variables known at dispatch. In the claim transaction the server reads each by name, opens its auth and sets `connections` in the answer only ([Connections](#connections)). A connection that is gone, is now of a kind the ref does not take (a git connection for any ref but `git`), is a git connection that now polls or reports status, or does not open fails the dispatch with a `ConnectionMissing` issue that names it, and the poll goes on without a job. A run from a fork's dispatch gets `connections: {}`.
 - **Client timeout.** Set the HTTP client timeout above `wait`. The agent uses `wait + 10 s`.
 
 The claim:
@@ -305,12 +305,12 @@ A lifecycle dispatch of a VM deployment target:
 | `pipelineResources` | string[] | The aliases of the run's pipeline resources, sorted. A download refuses an artifact whose folder would be one of them. The job message carries no artifact list: `POST /artifacts/resolve` names a step's artifacts when it runs |
 | `container` | object or null | Job container spec, for container jobs (post-v1). `null` |
 | `services` | map | Service containers by alias (post-v1). Empty |
-| `connections` | map | The registry, package-feed, kubernetes and generic connections the job's steps name, by name, with their kind, URL and auth ([Connections](#connections)). Set at claim, in the answer only. Always empty for a run from a fork |
+| `connections` | map | The registry, package-feed, kubernetes, ssh and generic connections the job's steps name, by name, with their kind, URL and auth ([Connections](#connections)). Set at claim, in the answer only. Always empty for a run from a fork |
 | `steps[]` | array | Steps in order, see below |
 
 ### Connections
 
-`connections` maps each registry, package-feed, kubernetes or generic connection name that a task input of the job names, as written after the `$(var)` macros known at dispatch are expanded, to its details:
+`connections` maps each registry, package-feed, kubernetes, ssh or generic connection name that a task input of the job names, as written after the `$(var)` macros known at dispatch are expanded, to its details:
 
 ```json
 "connections": {
@@ -323,14 +323,16 @@ A lifecycle dispatch of a VM deployment target:
 
 | Field | Meaning |
 |---|---|
-| `kind` | `registry`, `package-feed`, `kubernetes`, `generic`, or a git kind (`github`, `gitlab`, `ms-git-repos`, `generic-git`). The claim delivers a connection only when its kind is the one the input expects. A git connection is delivered only for a `connection:git` input, which takes `github`, `gitlab` and `ms-git-repos` but not `generic-git` (no host API), and only while it neither polls nor reports status ([../git-hosts.md](../git-hosts.md#71-tokens)). Checkout never receives a token |
-| `url` | The connection's URL. A registry URL may omit the scheme |
+| `kind` | `registry`, `package-feed`, `kubernetes`, `ssh`, `generic`, or a git kind (`github`, `gitlab`, `ms-git-repos`, `generic-git`). The claim delivers a connection only when its kind is the one the input expects. A git connection is delivered only for a `connection:git` input, which takes `github`, `gitlab` and `ms-git-repos` but not `generic-git` (no host API), and only while it neither polls nor reports status ([../git-hosts.md](../git-hosts.md#71-tokens)). Checkout never receives a token |
+| `url` | The connection's URL. A registry URL may omit the scheme. An `ssh` URL is `ssh://<host>` or `ssh://<host>:<port>` |
 | `auth.token` | A token, when the connection has one. `HttpRequest@1` sends it as a Bearer token |
 | `auth.username`, `auth.password` | A user name and password, when the connection has them. `HttpRequest@1` sends them as Basic auth; the container tasks write them into the job's docker config |
 | `auth.kubeconfig` | A whole kubeconfig file, on a `kubernetes` connection that holds one. The Kubernetes tasks write it to a 0600 file in `Agent.TempDirectory`, name it in `KUBECONFIG` and delete it when the step ends |
 | `auth.caCert`, `auth.insecure` | With `auth.token` on a `kubernetes` connection: the API server's PEM CA certificate, or `true` to skip the server certificate check. The tasks build a kubeconfig of `url`, the token and one of them |
+| `auth.privateKey`, `auth.passphrase` | On an `ssh` connection, with `auth.username`: the private key in PEM or OpenSSH text and its optional passphrase. An `ssh` connection has this pair or `auth.password`, never both. The SSH tasks write the key to a 0600 file in `Agent.TempDirectory` and delete it when the step ends |
+| `auth.knownHosts` | On an `ssh` connection, optional: `known_hosts` lines that pin the host key. Not a secret |
 
-The stored job message keeps `connections: {}`; the dispatch keeps only the names and kinds. The agent adds each token, each password, each `username:password` and the credential values of a kubeconfig (`token`, `client-key-data`, `password`, `id-token`, `refresh-token`, `client-secret`) to its masker before the first step runs, with their base64 forms, so a Basic auth header is masked too. The server's masking pass hides the same values in every text the agent sends ([../security.md](../security.md#5-masking-pass-2-server)). A step whose input names a connection the job did not receive fails, naming the input and the connection. A name that only a step sets at run time is not delivered ([TD-75](../tech-debt.md#register)).
+The stored job message keeps `connections: {}`; the dispatch keeps only the names and kinds. The agent adds each token, each password, each `username:password`, each ssh private key and passphrase (a multi-line key line by line too) and the credential values of a kubeconfig (`token`, `client-key-data`, `password`, `id-token`, `refresh-token`, `client-secret`) to its masker before the first step runs, with their base64 forms, so a Basic auth header is masked too. The server's masking pass hides the same values in every text the agent sends ([../security.md](../security.md#5-masking-pass-2-server)). A step whose input names a connection the job did not receive fails, naming the input and the connection. A name that only a step sets at run time is not delivered ([TD-75](../tech-debt.md#register)).
 
 There is no `job.cycle`. The agent derives `Strategy.CycleName` from each step's `hook`: `PreIteration` for `preDeploy`, `Iteration` for `deploy`, `routeTraffic` and `postRouteTraffic`, `PostIteration` for `onFailure` and `onSuccess` ([../deployment-strategies.md](../deployment-strategies.md#5-lifecycle-hooks)).
 

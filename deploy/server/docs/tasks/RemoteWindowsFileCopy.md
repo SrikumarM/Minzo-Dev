@@ -1,10 +1,10 @@
 # RemoteWindowsFileCopy@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented after v1, in batch Gated ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)). The server rejects it unless an admin sets `CI_ALLOW_REMOTE_LOGIN_TASKS=true`.
 
-> Tier: Gated. Logs in to remote machines, so it is off unless an admin sets `allowRemoteLoginTasks`.
+> Tier: Gated. Logs in to remote machines, so it is off unless an admin sets `CI_ALLOW_REMOTE_LOGIN_TASKS=true`.
 
-> **Warning:** this task logs in to another machine with stored credentials, which breaks the platform's pull-only model. The server rejects it unless an admin enables `allowRemoteLoginTasks`. Prefer a deployment job that runs on the target's own agent.
+> **Warning:** this task logs in to another machine with stored credentials, which breaks the platform's pull-only model. The server rejects it unless an admin sets `CI_ALLOW_REMOTE_LOGIN_TASKS=true`. Prefer a deployment job that runs on the target's own agent.
 
 ## Purpose
 
@@ -15,9 +15,10 @@ SMB with `robocopy`.
 
 | Item | Value |
 |---|---|
-| Platforms | Windows agents. The targets share the destination drive or folder over SMB. |
+| Platforms | Windows agents only, with Windows PowerShell 5.1 and `robocopy`. Other agents fail the task. The targets share the destination drive or folder over SMB. |
+| Automatic demands | `Agent.OS -equals Windows`. |
 | Pool | Agent pools. Not available in `pool: server`. |
-| Server setting | `allowRemoteLoginTasks` must be on. |
+| Server setting | `CI_ALLOW_REMOTE_LOGIN_TASKS=true`. |
 
 ## Inputs
 
@@ -25,11 +26,11 @@ SMB with `robocopy`.
 
 | Input | Aliases | Type | Default | Allowed values | Required | Description |
 |---|---|---|---|---|---|---|
-| `SourcePath` | — | filePath | — | — | Yes | Local file or folder to copy. |
-| `MachineNames` | — | multiLine | — | — | Yes | Target machines, comma-separated, as host names or IP addresses. A variable that holds the list also works. |
+| `SourcePath` | — | filePath | — | — | Yes | Local file or folder to copy, relative to `System.DefaultWorkingDirectory` unless absolute. |
+| `MachineNames` | — | multiLine | — | — | Yes | Target machines, comma-separated or one per line, as host names or IP addresses. A variable that holds the list also works. |
 | `AdminUserName` | — | string | — | — | Yes | Admin account on the targets, as `domain\user` or `.\user`. |
 | `AdminPassword` | — | string | — | — | Yes | Password of that account. Pass it as a secret variable. |
-| `TargetPath` | — | string | — | — | Yes | Folder on each target, as a local path such as `D:\sites\app` or a share such as `\\host\d$\sites\app`. |
+| `TargetPath` | — | string | — | — | Yes | Folder on each target, as a drive path such as `D:\sites\app` or a share path such as `\\host\d$\sites\app`. |
 | `CleanTargetBeforeCopy` | — | boolean | `false` | — | No | Delete everything in `TargetPath` before the copy. |
 | `CopyFilesInParallel` | — | boolean | `true` | — | No | Copy to all targets at once. Otherwise one target at a time. |
 | `AdditionalArguments` | — | string | — | — | No | Extra `robocopy` arguments, such as `/XF *.pdb`. |
@@ -40,15 +41,30 @@ None.
 
 ## Behaviour
 
-1. At compile time, the server rejects the pipeline when `allowRemoteLoginTasks` is off.
-2. For each machine in `MachineNames`, connect to the share behind `TargetPath` with
-   `AdminUserName` and `AdminPassword`. A local path such as `D:\sites` maps to the admin share
-   `\\host\D$\sites`.
-3. With `CleanTargetBeforeCopy: true`, empty the target folder.
-4. Copy `SourcePath` with `robocopy`, adding `AdditionalArguments`. Machines are copied to at
-   the same time with `CopyFilesInParallel: true`.
-5. A `robocopy` exit code of 8 or more fails that machine. The task fails when any machine
-   fails. The connection to each share is removed afterwards.
+1. The compiler rejects the pipeline unless `CI_ALLOW_REMOTE_LOGIN_TASKS` is `true`, and the
+   scheduler checks the setting again when the job starts. On an agent that is not Windows, the
+   task fails.
+2. The agent checks that `SourcePath` exists, then writes one Windows PowerShell script into
+   `$(Agent.TempDirectory)` and runs it with `powershell.exe`. `AdminPassword` reaches that
+   process only as the environment variable `REMOTE_TASK_PASSWORD`; it is never in the script file
+   or on a command line, and the masker hides it in the log.
+3. For each machine in `MachineNames`, a background job builds the credential from that variable
+   with `ConvertTo-SecureString` and connects to the share behind `TargetPath` with
+   `New-PSDrive -Credential`. A drive path such as `D:\sites` maps to the admin share
+   `\\<machine>\D$` and the folder `\\<machine>\D$\sites`. A share path is used as written, for
+   every machine, and its `\\host\share` part is the share connected to. Any other path, such as
+   `$env:windir\app`, fails the task ([TD-207](../tech-debt.md#register)).
+4. With `CleanTargetBeforeCopy: true`, it deletes everything in the target folder, when it exists.
+   A junction or symbolic link in it is deleted itself; what it points to is left alone.
+5. It copies with `robocopy <source folder> <target folder> /E /NP /R:3 /W:5
+   <AdditionalArguments>` for a folder, or `robocopy <file's folder> <target folder> <file name>
+   /NP /R:3 /W:5 <AdditionalArguments>` for a file. `robocopy` creates the target folder. With
+   `CopyFilesInParallel: true`, all machines copy at the same time; otherwise one after another,
+   and the first machine that fails stops the task before the next one starts. Each line of
+   `robocopy`'s output is prefixed with `[<machine>]` in the log.
+6. A `robocopy` exit code of 8 or more fails that machine. The task fails when any machine fails,
+   and the log ends with the failed machines' names. The connection to each share is removed
+   afterwards, also after a failure.
 
 ## Examples
 

@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/RemotePowerShell.md. Keep the two in step.
+name: RemotePowerShell
+version: 1.0.0
+friendlyName: Run PowerShell on remote machines
+description: Runs a PowerShell script on a list of remote Windows machines through PowerShell remoting (WinRM), from one agent.
+category: Deploy
+pools: [agent]
+demands: [Agent.OS -equals Windows]
+inputs:
+  - name: Machines
+    type: multiLine
+    required: true
+  - name: UserName
+    type: string
+  - name: UserPassword
+    type: string
+  - name: ScriptType
+    type: pickList
+    default: Inline
+    options: [FilePath, Inline]
+  - name: ScriptPath
+    type: filePath
+    requiredWhen: ScriptType = FilePath
+  - name: InlineScript
+    type: multiLine
+    default: '# Write your powershell commands here.\n\nWrite-Output "Hello World"'
+    requiredWhen: ScriptType = Inline
+  - name: ScriptArguments
+    type: string
+  - name: InitializationScript
+    type: filePath
+  - name: SessionVariables
+    type: string
+  - name: CommunicationProtocol
+    type: pickList
+    default: Https
+    options: [Http, Https]
+  - name: AuthenticationMechanism
+    type: pickList
+    default: Default
+    options: [Default, Credssp]
+  - name: NewPsSessionOptionArguments
+    type: string
+    default: -SkipCACheck -IdleTimeout 7200000 -OperationTimeout 0 -OutputBufferingMode Block
+  - name: ErrorActionPreference
+    type: pickList
+    default: stop
+    options: [stop, continue, silentlyContinue]
+  - name: failOnStderr
+    type: boolean
+    default: 'false'
+  - name: ignoreLASTEXITCODE
+    type: boolean
+    default: 'false'
+  - name: WorkingDirectory
+    type: filePath
+  - name: RunPowershellInParallel
+    type: boolean
+    default: 'true'

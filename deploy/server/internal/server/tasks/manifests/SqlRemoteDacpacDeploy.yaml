@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/SqlRemoteDacpacDeploy.md. Keep the two in step.
+name: SqlRemoteDacpacDeploy
+version: 1.0.0
+friendlyName: Deploy a DACPAC through remote machines
+description: Deploys a DACPAC to SQL Server by running SqlPackage on a list of remote Windows machines over WinRM.
+category: Deploy
+pools: [agent]
+demands: [Agent.OS -equals Windows]
+inputs:
+  - name: EnvironmentName
+    type: string
+    required: true
+  - name: AdminUserName
+    type: string
+  - name: AdminPassword
+    type: string
+  - name: Protocol
+    type: pickList
+    options: [Http, Https]
+  - name: TestCertificate
+    type: boolean
+    default: 'true'
+  - name: DacpacFile
+    type: filePath
+    required: true
+  - name: TargetMethod
+    type: pickList
+    default: server
+    options: [server, connectionString, publishProfile]
+    required: true
+  - name: ServerName
+    type: string
+    default: localhost
+  - name: DatabaseName
+    type: string
+    requiredWhen: TargetMethod = server
+  - name: SqlUsername
+    type: string
+  - name: SqlPassword
+    type: string
+  - name: ConnectionString
+    type: string
+    requiredWhen: TargetMethod = connectionString
+  - name: PublishProfile
+    type: filePath
+    requiredWhen: TargetMethod = publishProfile
+  - name: AdditionalArguments
+    type: string
+  - name: DeployInParallel
+    type: boolean
+    default: 'true'
+  - name: ResourceFilteringMethod
+    type: pickList
+    default: machineNames
+    options: [machineNames, tags]
+    unsupportedValues:
+      tags: the machines of EnvironmentName are a plain list with no tags; list machine names in MachineFilter
+  - name: MachineFilter
+    type: string

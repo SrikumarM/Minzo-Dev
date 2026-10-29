@@ -33,13 +33,25 @@ func init() {
 	taskRunners["SshKeySetup@1"] = runSshKeySetup
 }
 
-// askpass answers ssh-add's passphrase prompt once from SSHKEY_PASSPHRASE: ssh-add asks again
-// after a wrong one until the answer is empty, and an empty or failed answer ends it.
+// askpass answers a passphrase or password prompt of ssh, scp, sftp or ssh-add from
+// ASKPASS_SECRET. ssh-add asks again after a wrong passphrase, with a "Bad passphrase" prompt,
+// until the answer is empty, so that prompt gets none and ends it; ssh, scp and sftp ask once
+// with NumberOfPasswordPrompts=1.
 const askpass = `#!/bin/sh
-[ -n "$SSHKEY_PASSPHRASE" ] && [ ! -e "$0.used" ] || exit 1
-: > "$0.used"
-printf '%s\n' "$SSHKEY_PASSPHRASE"
+case "$1" in "Bad passphrase"*) exit 1;; esac
+[ -n "$ASKPASS_SECRET" ] || exit 1
+printf '%s\n' "$ASKPASS_SECRET"
 `
+
+// askpassEnv is env with the askpass script at script answering the OpenSSH tools' prompts
+// with secret.
+func askpassEnv(env []string, script, secret string) []string {
+	out := append(slices.Clip(env), "SSH_ASKPASS="+script, "SSH_ASKPASS_REQUIRE=force", "ASKPASS_SECRET="+secret)
+	if envValue(env, "DISPLAY") == "" {
+		out = append(out, "DISPLAY=none") // before OpenSSH 8.4 the tools use SSH_ASKPASS only with a DISPLAY
+	}
+	return out
+}
 
 var sshAgentVar = regexp.MustCompile(`(SSH_AUTH_SOCK|SSH_AGENT_PID)=([^;]+);`)
 
@@ -109,11 +121,7 @@ func runSshKeySetup(ctx context.Context, s *stepRun) (string, error) {
 		return "", fmt.Errorf("write the askpass script: %w", err)
 	}
 	defer os.Remove(ask)
-	defer os.Remove(ask + ".used")
-	addEnv := append(slices.Clip(env), "SSH_ASKPASS="+ask, "SSH_ASKPASS_REQUIRE=force", "SSHKEY_PASSPHRASE="+pass)
-	if envValue(s.env, "DISPLAY") == "" {
-		addEnv = append(addEnv, "DISPLAY=none") // ssh-add before OpenSSH 8.4 uses SSH_ASKPASS only with a DISPLAY
-	}
+	addEnv := askpassEnv(env, ask, pass)
 	// The key leaves the agent once the job can no longer run, should the job end not stop it.
 	// shortcut: a job without a timeout keeps its keys for at most 24 hours, take the server's
 	// longest job time once the job message carries one (TD-174)

@@ -124,7 +124,8 @@ func (rc *runCtx) forkEnvironments(ctx context.Context, in *instance) ([]int64, 
 // checkConnections re-checks the connections that the inputs of the enabled task steps of steps
 // name, one or a comma-separated list each, $(macros) expanded with vars (R28): a connection that is missing, a git connection that
 // now polls or reports status, or one of another kind (connection:git takes any git kind) fails in with the rule text of run
-// creation; ok is false then. Without a task catalogue there is nothing to check against.
+// creation; ok is false then. A Gated task step fails in too while CI_ALLOW_REMOTE_LOGIN_TASKS is
+// off (ADR 0028, Gated). Without a task catalogue there is nothing to check against.
 func (rc *runCtx) checkConnections(ctx context.Context, in *instance, steps []*plan.Step, vars map[string]string) (ok bool, err error) {
 	if rc.o.Tasks == nil {
 		return true, nil
@@ -134,6 +135,9 @@ func (rc *runCtx) checkConnections(ctx context.Context, in *instance, steps []*p
 			continue
 		}
 		t, err := rc.o.Tasks.Resolve(fmt.Sprintf("%s@%d", s.Task, s.Major))
+		if errors.Is(err, tasks.ErrRemoteLogin) { // the setting may have changed since the compile
+			return false, rc.fail(ctx, in, fmt.Sprintf("step '%s': %v", s.DisplayName, err))
+		}
 		if err != nil {
 			continue // the compile resolved it; the agent reports a task it cannot run
 		}
@@ -166,7 +170,7 @@ func (rc *runCtx) checkConnections(ctx context.Context, in *instance, steps []*p
 	return true, nil
 }
 
-// connectionRefs returns the registry, package-feed, kubernetes, generic and git connections that the
+// connectionRefs returns the registry, package-feed, kubernetes, ssh, generic and git connections that the
 // inputs of the enabled task steps of steps name, one or a comma-separated list each, $(macros)
 // expanded with vars, as kind by name; nil for none (R25, KTD5). The claim delivers them. A git
 // connection joins them only through an input of type connection:git, and the claim delivers it
@@ -188,7 +192,7 @@ func (rc *runCtx) connectionRefs(steps []*plan.Step, vars map[string]string) map
 		}
 		for _, def := range t.Inputs {
 			kind, isConn := strings.CutPrefix(def.Type, "connection:")
-			if !isConn || kind != "registry" && kind != "package-feed" && kind != "kubernetes" && kind != "generic" && kind != "git" {
+			if !isConn || kind != "registry" && kind != "package-feed" && kind != "kubernetes" && kind != "ssh" && kind != "generic" && kind != "git" {
 				continue
 			}
 			for _, name := range tasks.ConnectionNames(expr.ExpandMacros(s.Inputs[def.Name], look)) {

@@ -1,0 +1,49 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/SshFileCopy.md. Keep the two in step.
+name: SshFileCopy
+version: 1.0.0
+friendlyName: Copy files over SSH
+description: Copies files that match patterns from the agent to a folder on a remote machine over SFTP, with the OpenSSH client.
+category: Deploy
+pools: [agent]
+inputs:
+  - name: sshEndpoint
+    type: connection:ssh
+    required: true
+  - name: sourceFolder
+    type: filePath
+  - name: contents
+    type: multiLine
+    default: '**'
+    required: true
+  - name: targetFolder
+    type: string
+  - name: isWindowsOnTarget
+    type: boolean
+    default: 'false'
+  - name: cleanTargetFolder
+    type: boolean
+    default: 'false'
+  - name: cleanHiddenFilesInTarget
+    type: boolean
+    default: 'false'
+  - name: readyTimeout
+    type: string
+    default: '20000'
+    required: true
+  - name: overwrite
+    type: boolean
+    default: 'true'
+  - name: failOnEmptySource
+    type: boolean
+    default: 'false'
+  - name: flattenFolders
+    type: boolean
+    default: 'false'
+  - name: concurrentUploads
+    type: string
+    default: '10'
+  - name: delayBetweenUploads
+    type: string
+    default: '50'

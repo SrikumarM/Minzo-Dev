@@ -650,6 +650,7 @@ func (j *job) newStepRun(s *messageStep, cancelTime bool) *stepRun {
 	sr := &stepRun{j: j, step: s, cancelTime: cancelTime, inputs: expand(s.Inputs), workspace: j.workspace,
 		sources: j.sources, temp: j.temp, m: j.m, procs: &j.procs, jobToken: j.msg.JobToken,
 		repositories: j.msg.Repositories, once: map[string]bool{}}
+	sr.maskSecretInputs()
 	sr.workDir, _ = j.vars.get("System.DefaultWorkingDirectory")
 	debug, _ := j.vars.get("System.Debug")
 	sr.debug = strings.EqualFold(debug, "true")

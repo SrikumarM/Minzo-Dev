@@ -210,7 +210,11 @@ func powerShellCommand(wrapper string, separateScope, ignoreExitCode bool) strin
 	return c
 }
 
-func psQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+// psQuotes doubles each character PowerShell takes as a single quote: ' and the curly ‘ ’ ‚ ‛.
+var psQuotes = strings.NewReplacer("'", "''", "‘", "‘‘", "’", "’’", "‚", "‚‚", "‛", "‛‛")
+
+// psQuote is s as a PowerShell single-quoted string.
+func psQuote(s string) string { return "'" + psQuotes.Replace(s) + "'" }
 
 func runPythonRun(_ context.Context, s *stepRun) (string, error) {
 	py := s.inputs["pythonInterpreter"]
@@ -259,18 +263,23 @@ func runScript(s *stepRun, argv []string, dir string, env []string, cmdLine stri
 
 // runTapped is runScript that also hands each stdout line to tap, when tap is set.
 func runTapped(s *stepRun, argv []string, dir string, env []string, cmdLine string, tap func(string)) (string, error) {
+	return runLines(s, argv, dir, env, cmdLine, s.onLine, tap)
+}
+
+// runLines is runTapped that sends each output line to onLine instead of s.onLine.
+func runLines(s *stepRun, argv []string, dir string, env []string, cmdLine string, onLine func(string, bool), tap func(string)) (string, error) {
 	var stderr atomic.Bool
-	onOut := s.onLine
+	onOut := onLine
 	if tap != nil {
 		onOut = func(line string, cut bool) {
-			s.onLine(line, cut)
+			onLine(line, cut)
 			tap(line)
 		}
 	}
 	p, err := s.procs.startWith(argv, dir, env, onOut, s.lineLimit, procOpts{cmdLine: cmdLine,
 		onStderr: func(line string, cut bool) {
 			stderr.Store(true)
-			s.onLine(line, cut)
+			onLine(line, cut)
 		}})
 	if err != nil {
 		return "", err
