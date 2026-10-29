@@ -2,7 +2,7 @@
 
 > Status: pools, registration tokens, registration, the heartbeat, the job poll, the watchdog, capability detection and service install are implemented in milestone M5. Running jobs and the workspace are implemented in M8. Robots are implemented in M14b. Container jobs and externals are not in v1 (post-v1).
 
-`ci-agent` is the pull agent that runs jobs on build machines and deployment targets. This document covers pools, environments, capabilities and demands, auto-registration, installation on Linux and Windows, and the heartbeat and long-poll loops. It also covers the workspace, cancellation, container jobs and troubleshooting.
+`ci-agent` is the pull agent that runs jobs on build machines and deployment targets. This document covers pools, environments, capabilities and demands, auto-registration, installation on Linux, Windows and macOS, and the heartbeat and long-poll loops. It also covers the workspace, cancellation, container jobs and troubleshooting.
 
 Related: [architecture.md](architecture.md), [api/agent-protocol.md](api/agent-protocol.md), [environments-and-approvals.md](environments-and-approvals.md), [deployment-strategies.md](deployment-strategies.md), [security.md](security.md), [runbooks/rotate-registration-token-and-agent-secret.md](runbooks/rotate-registration-token-and-agent-secret.md), [ADR 0013](adr/0013-agent-registration-claims-and-liveness.md).
 
@@ -15,6 +15,7 @@ Related: [architecture.md](architecture.md), [api/agent-protocol.md](api/agent-p
 - [ci-agent commands and configure flags](#ci-agent-commands-and-configure-flags)
 - [Linux install](#linux-install)
 - [Windows install](#windows-install)
+- [macOS install](#macos-install)
 - [Credentials storage](#credentials-storage)
 - [Heartbeat, long-poll and the watchdog](#heartbeat-long-poll-and-the-watchdog)
 - [Workspace layout](#workspace-layout)
@@ -41,7 +42,7 @@ System capabilities, detected each time the agent starts:
 | Capability | Value |
 |---|---|
 | `Agent.Name` | The agent name |
-| `Agent.OS` | `Linux` or `Windows` |
+| `Agent.OS` | `Linux`, `Windows` or `Darwin` (macOS) |
 | `Agent.OSArchitecture` | `X64` or `ARM64` |
 | `Agent.Version` | The agent version |
 | `Agent.ComputerName` | The host name |
@@ -52,6 +53,7 @@ System capabilities, detected each time the agent starts:
 | `msbuild` | The MSBuild that `MsBuildRun@1` picks for `latest` and `x86`. On Windows, from the newest Visual Studio or Build Tools install that `vswhere.exe` reports, else `%ProgramFiles(x86)%\MSBuild\14.0` or `12.0`, else the .NET Framework 4.0 folder. On Linux, `msbuild` on `PATH` |
 | `visualstudio` | Windows only: the folder of the newest Visual Studio or Build Tools install with MSBuild, from `vswhere.exe` under `%ProgramFiles(x86)%\Microsoft Visual Studio\Installer`, for `SolutionBuild@1` |
 | `sqlpackage` | `sqlpackage` on `PATH`, else the `SqlPackage.exe` of the newest `%ProgramFiles%\Microsoft SQL Server\<nnn>\DAC\bin` folder, for `SqlDacpacDeploy@1` |
+| `xcode` | macOS only: the Developer folder of the selected Xcode, as `xcode-select -p` prints it, when that folder holds `xcodebuild`, so not with only the Command Line Tools. The Apple tasks demand it |
 
 Precedence: a `--capability` value replaces a detected capability with the same name, ignoring case. A user capability set by an admin replaces a reported one with the same name, also ignoring case.
 
@@ -222,7 +224,7 @@ The agents a robot registered are listed by `GET /api/agents?registeredBy={id}`.
 ci-agent configure --url URL --token TOKEN --pool POOL [--name NAME] [--work DIR]
                    [--environment ENV [--tags a,b]] [--capability key=value ...] [--insecure-dev]
 ci-agent run                  # foreground: heartbeat and job poll until stopped
-ci-agent service install      # Windows: SCM service "ci-agent"; Linux: systemd unit
+ci-agent service install      # Windows: SCM service "ci-agent"; Linux: systemd unit; macOS: LaunchAgent
 ci-agent service uninstall
 ci-agent version
 ```
@@ -235,7 +237,7 @@ ci-agent version
 | `--token` | yes | Registration token (`rt_…`) |
 | `--pool` | yes | Pool to join. Must be in the token's `allowedPools` |
 | `--name` | no | Agent name, unique per pool ignoring case: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`. Also the resource name in environments. Default: the host name |
-| `--work` | no | Work folder. Default: `/var/lib/ci-agent` on Linux, `C:\ProgramData\ci-agent\work` on Windows |
+| `--work` | no | Work folder. Default: `/var/lib/ci-agent` on Linux, `C:\ProgramData\ci-agent\work` on Windows, `~/ci-agent/work` on macOS |
 | `--environment` | no | One environment to join as a `virtualMachine` resource: a bare name, which must match exactly one of the token's environments, or `project/environment` |
 | `--tags` | no | Comma-separated tags for that resource, for example `iis,web`. Needs `--environment` |
 | `--capability` | no | `key=value` capability, reported with the detected ones. Repeatable |
@@ -255,9 +257,9 @@ Exit codes of `ci-agent`:
 | `0` | Done, or stopped by a signal or the service manager |
 | `1` | Failure, including a refused registration |
 | `2` | Usage error |
-| `3` | `run`: the server refused the agent's secret. Run `configure` again. The services do not restart on this code |
+| `3` | `run`: the server refused the agent's secret. Run `configure` again. The Linux and Windows services do not restart on this code; the macOS LaunchAgent restarts once a minute ([TD-210](tech-debt.md#register)) |
 
-`run` logs to standard error. As a Windows service it logs to the Windows Event Log instead (Application log, source `ci-agent`).
+`run` logs to standard error. As a Windows service it logs to the Windows Event Log instead (Application log, source `ci-agent`). As a macOS LaunchAgent its standard error goes to `~/Library/Logs/ci-agent.log`.
 
 ## Linux install
 
@@ -395,14 +397,59 @@ Keep the binary in `C:\Program Files\ci-agent`: only Administrators can write th
 
 The service accepts Stop and Shutdown. A Stop is a stop signal: while a job winds down, the service reports `StopPending` with a checkpoint every 10 s, so the service manager keeps waiting. Shutdown kills the running job at once and sends one `complete` attempt.
 
+## macOS install
+
+> Built in batch macOS and not yet run on a real Mac ([TD-212](tech-debt.md#register)). The LaunchAgent, the `xcode` capability and the Apple tasks are tested on Linux against fake `launchctl`, `xcodebuild` and `security` programs.
+
+On macOS the agent runs as the build user, not as a service account: Xcode signs with that user's keychains and runs simulators in that user's session. Give the build user automatic login, so the session exists after a restart, and run everything below as that user, not with `sudo`.
+
+The server does not serve a macOS binary. Build one on any machine with Go, from `deploy/client`:
+
+```bash
+CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o ci-agent-darwin-arm64 ./cmd/ci-agent
+```
+
+Use `GOARCH=amd64` for an Intel Mac. A file fetched with a browser carries the quarantine attribute; remove it with `xattr -d com.apple.quarantine`. Then:
+
+```bash
+mkdir -p ~/bin && cp ci-agent-darwin-arm64 ~/bin/ci-agent
+~/bin/ci-agent configure --url https://ci.example.internal --token rt_REPLACE_ME --pool macos-builds
+~/bin/ci-agent service install
+```
+
+`configure` writes `agent.json` and `credentials.json` (mode `0600`) to `~/ci-agent`, and the work folder defaults to `~/ci-agent/work`.
+
+### LaunchAgent
+
+`ci-agent service install` refuses to run as root. It:
+
+1. Writes `~/Library/LaunchAgents/ci-agent.plist`. The plist runs `<binary> run` with `CI_AGENT_CONFIG_DIR` set to the config folder and `PATH` as it was during install, because launchd's own `PATH` lacks folders such as Homebrew's. It starts at load and restarts after a failure exit, at most once a minute. On a stop launchd sends SIGTERM and, after 300 s, SIGKILL, which gives a running job its stop grace ([Running jobs](#running-jobs)). `ProcessType` `Interactive` keeps macOS from throttling builds as background work. Standard error goes to `~/Library/Logs/ci-agent.log`.
+2. Boots out a loaded `ci-agent` and runs `launchctl bootstrap gui/<uid>` on the plist, which starts the agent.
+
+Running it again rewrites the plist and restarts the agent. `ci-agent service uninstall` boots the agent out and deletes the plist; without a plist it does nothing. The agent runs only while the user is logged in. launchd cannot spare one exit code, so after a refused secret (exit `3`) the agent starts again once a minute until you run `configure` again or uninstall it ([TD-210](tech-debt.md#register)).
+
+```bash
+launchctl print gui/$(id -u)/ci-agent
+launchctl kickstart -k gui/$(id -u)/ci-agent    # restart
+tail -f ~/Library/Logs/ci-agent.log
+```
+
+macOS prerequisites:
+
+- outbound HTTPS to the server and to the object-storage endpoint
+- `git` 2.31 or later on `PATH`; the one of Xcode or the Command Line Tools is new enough
+- Xcode for the Apple tasks, selected with `sudo xcode-select -s /Applications/Xcode.app`. `XcodeBuild@1` picks another installed Xcode by version from `XCODE_<version>_DEVELOPER_DIR`, an agent environment variable or a pipeline variable, or by path with `xcodeVersion: specifyPath`.
+
+On macOS the installers `InstallGo@1`, `InstallNode@1`, `InstallDotNet@1`, `InstallDocker@1`, `InstallHelm@1` and `InstallKubectl@1` download macOS builds. `InstallPython@1` downloads PyPy but not CPython, whose macOS builds install system-wide with `sudo`; it takes CPython only from the tool cache ([TD-213](tech-debt.md#register)). `ImageSign@1` refuses macOS. The tasks whose pages list only Linux and Windows have not been checked on macOS, and none of the tasks was run on a real Mac.
+
 ## Credentials storage
 
-`configure` writes two files to the config folder: `/etc/ci-agent` on Linux, `C:\ProgramData\ci-agent` on Windows. `CI_AGENT_CONFIG_DIR` overrides it, for containers and tests. Each file is written to a temporary file and renamed into place.
+`configure` writes two files to the config folder: `/etc/ci-agent` on Linux, `C:\ProgramData\ci-agent` on Windows, `~/ci-agent` on macOS. `CI_AGENT_CONFIG_DIR` overrides it, for containers and tests. Each file is written to a temporary file and renamed into place.
 
 | File | Contents | Protection |
 |---|---|---|
 | `agent.json` | Server URL, agent id, name, pool, work folder, `--capability` values, heartbeat and poll intervals | Linux: mode `0644`, owner root |
-| `credentials.json` | Agent secret | Linux: mode `0600` from creation, owner `ci-agent`. Windows: created with the protected DACL `D:P(A;;FA;;;SY)(A;;FA;;;BA)`: SYSTEM and Administrators only |
+| `credentials.json` | Agent secret | Linux: mode `0600` from creation, owner `ci-agent`. macOS: mode `0600`, owner the build user. Windows: created with the protected DACL `D:P(A;;FA;;;SY)(A;;FA;;;BA)`: SYSTEM and Administrators only |
 
 On Linux, `configure` run as root gives `credentials.json` to `ci-agent` when that user exists; otherwise `service install` does it. `agent.json` and the config folder stay owned by root. On Windows the service runs as LocalSystem, so `configure` makes Administrators the owner of the config and work folders and sets the protected, inherited DACL `D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)` on them, also when they already exist. A user who created a folder first can then no longer change what the service reads.
 
@@ -481,7 +528,7 @@ A network partition that cuts every agent off from every replica still marks the
 | Job timeout | `timeoutInMinutes` (default 60; 0 = max 360) | server, and the agent from the claim |
 | Cancel grace | `cancelTimeoutInMinutes` (default 5; 0 = max 60) | server |
 | Steps after a cancel | must end `cancelTimeoutInMinutes` minus 30 s after the cancel | agent |
-| Process kill (Linux) | SIGTERM, then SIGKILL after 5 s | agent |
+| Process kill (Linux, macOS) | SIGTERM, then SIGKILL after 5 s | agent |
 | Stop grace for the current step | 4 min after the first stop signal | agent |
 | Reports after a stop | until 290 s after the first stop signal | agent |
 
@@ -553,10 +600,10 @@ The executor is implemented in milestone M8 ([ADR 0016](adr/0016-agent-executor-
 
 - **One job at a time.** An agent claims one dispatch, runs it, completes it, and only then polls again. The server allows one running dispatch per agent. A deployment target that is busy delays its batch.
 - **Steps.** For each step in order the agent evaluates `condition` (empty means `succeeded()`) with `Agent.JobStatus`, expands `$(var)` macros in the inputs and `env:`, builds the environment ([variables.md](variables.md#environment-variable-mapping)), and runs the task. It applies `timeoutInMinutes`, `retryCountOnTaskFailure` and `continueOnError`. A step past its timeout is stopped and fails with `the step timed out after N minutes`. A failed task step runs again up to `retryCountOnTaskFailure` times, at most 10; each attempt's log starts with `Attempt n of m`, and only the last attempt's variables and issues count. A step is never retried after its timeout, a cancel or a stop.
-- **Step account.** Steps run as the agent's service account: `ci-agent` on Linux, LocalSystem on Windows. See [security.md](security.md#pipeline-code-on-the-agent).
+- **Step account.** Steps run as the agent's service account: `ci-agent` on Linux, LocalSystem on Windows, the build user on macOS. See [security.md](security.md#pipeline-code-on-the-agent).
 - **Logs.** Each output line goes through the `##ci` parser, then the secret masker, then a spool file in `<work>/_spool`, from which one uploader sends batches: 1 s after a batch's first line, at 200 lines, or at the step's end. While the server cannot be reached the lines wait in the spool. A dispatch keeps at most 1,000,000 lines: the last one is a marker that says so, and the job gets a warning. See [logging-commands.md](logging-commands.md) and [api/agent-protocol.md](api/agent-protocol.md#post-dispatchesidlogs).
 - **Process trees.** Each step process starts in its own process tree, which the agent can kill whole:
-  - Linux: its own process group (`setpgid`). A kill sends SIGTERM to the group, then SIGKILL after 5 s. A process that leaves the group with `setsid` or `setpgid` escapes the kill ([TD-55](tech-debt.md#register)); systemd kills it when the service stops.
+  - Linux and macOS: its own process group (`setpgid`). A kill sends SIGTERM to the group, then SIGKILL after 5 s. A process that leaves the group with `setsid` or `setpgid` escapes the kill ([TD-55](tech-debt.md#register)). On Linux systemd kills it when the service stops. On macOS launchd kills only the processes left in the agent's own process group, so such a process outlives the LaunchAgent.
   - Windows: a Job Object with kill-on-close, so the tree dies even when the agent does. The process starts suspended and resumes once it is in the Job Object.
   - A process a step leaves running in the background, such as a test service, lives until the job ends, so later steps can use it. The agent kills every step's tree at the end of the job. A background process that keeps the step's output open holds the step for 2 s at most after its main process exits. What it prints after that is discarded, not logged, and does not stop it.
 - **Cancel.** A run cancel arrives in the heartbeat response's `cancel` list; the job's own timeout, counted from the claim, acts the same. The agent kills the job's process trees, runs the remaining steps whose condition is true with `canceled()` true within `cancelTimeoutInMinutes` minus 30 s, and completes `Canceled`. If the dispatch is still running `cancelTimeoutInMinutes` after the cancel request, the server fails it with `TimedOut`. See [api/agent-protocol.md](api/agent-protocol.md#cancel-and-timeout).
@@ -669,4 +716,4 @@ Milestone M5 settled the hold-until-enabled flag (`startDisabled`), the re-regis
 - **TBD:** ARM64 agent builds and their downloads.
 - Settled in M15: v1 has no externals download; Windows agents need Git for Windows on `PATH`. The externals route and `CI_EXTERNALS_DIR` are post-v1 ([TD-101](tech-debt.md#register)). Checksums of downloaded agent binaries are part of [TD-16](tech-debt.md#register).
 - Settled in M8: the temp, tools and spool folders ([Workspace layout](#workspace-layout)); steps run as the agent's service account ([security.md](security.md#pipeline-code-on-the-agent)); the stop grace, the report deadline and the requeue cap.
-- Tracked in [tech-debt.md](tech-debt.md): TD-05 (Node runtime must track a supported LTS line), TD-13 (no automated Windows end-to-end run, elevated `configure` and the service mode included), TD-16 (no agent self-update, no agent binary checksums), TD-19 (one job per agent), TD-38 (claims read 100 candidates), TD-39 (a dispatch wakes every poll of its pool), TD-40 (a fleet-wide partition marks every agent offline), TD-54 (no submodules), TD-55 (a process that leaves its process group escapes the kill on Linux). TD-01 (watchdog grace) and TD-37 (placeholder runner) are resolved.
+- Tracked in [tech-debt.md](tech-debt.md): TD-05 (Node runtime must track a supported LTS line), TD-13 (no automated Windows end-to-end run, elevated `configure` and the service mode included), TD-16 (no agent self-update, no agent binary checksums), TD-19 (one job per agent), TD-38 (claims read 100 candidates), TD-39 (a dispatch wakes every poll of its pool), TD-40 (a fleet-wide partition marks every agent offline), TD-54 (no submodules), TD-55 (a process that leaves its process group escapes the kill on Linux), TD-210 (the macOS LaunchAgent restarts after a refused secret), TD-212 (macOS support never run on a real Mac). TD-01 (watchdog grace) and TD-37 (placeholder runner) are resolved.

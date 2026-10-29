@@ -1,8 +1,8 @@
 # InstallProvisioningProfile@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented after v1, in batch macOS ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)). Not yet run on a real Mac: its tests run it against a fake `security` program ([TD-212](../tech-debt.md#register)).
 >
-> Tier: T3. Backlog, no date set.
+> Tier: T3. Implemented after the v1 core.
 
 ## Purpose
 
@@ -14,7 +14,7 @@ repository. The task reports the profile's UUID and name as outputs.
 
 | Item | Value |
 |---|---|
-| Platforms | macOS agents. Agent support for macOS: TBD. |
+| Platforms | macOS agents only ([agents.md](../agents.md#macos-install)). On another agent the step fails. |
 | Automatic demands | `xcode` |
 | Pool | Agent pools. Not available in `pool: server`. |
 
@@ -42,15 +42,23 @@ Read them as `$(<stepName>.provisioningProfileUuid)` and `$(<stepName>.provision
 ## Behaviour
 
 1. The agent gets the profile:
-   - `secureFiles`: it fetches `provProfileSecureFile` into `$(Agent.TempDirectory)`, as
-     [`SecureFileDownload@1`](SecureFileDownload.md) does.
-   - `sourceRepository`: it reads `provProfileSourceRepository`.
-2. It decodes the signed profile and reads its UUID and name.
-3. It copies the profile into the agent user's provisioning-profiles folder as `<UUID>` plus the
-   original extension. A profile with the same UUID is replaced.
+   - `secureFiles`: it fetches `provProfileSecureFile` into `$(Agent.TempDirectory)` under a name
+     of its own, as [`SecureFileDownload@1`](SecureFileDownload.md) fetches a file, and deletes
+     it when the step ends.
+   - `sourceRepository`: it reads `provProfileSourceRepository`, relative to the repository
+     root.
+
+   The file name must end in `.mobileprovision` or `.provisionprofile`.
+2. It decodes the signed profile with `security cms -D -i` and reads `UUID` and `Name` from the
+   property list. A UUID that is not hex digits and dashes fails the task, because it names the
+   installed file.
+3. It copies the profile as `<UUID>` plus the original extension into both provisioning-profile
+   folders of the agent's user: `~/Library/MobileDevice/Provisioning Profiles`, which Xcode 15
+   and earlier read, and `~/Library/Developer/Xcode/UserData/Provisioning Profiles`, which Xcode
+   16 and later read. A profile with the same UUID is replaced.
 4. It sets the outputs.
-5. With `removeProfile: true`, the agent deletes the installed profile when the job ends. It
-   always deletes a downloaded secure file.
+5. With `removeProfile: true`, the agent deletes both copies when the job ends. A copy whose
+   file was there before the step, from an earlier install, is overwritten but left in place.
 6. The task fails when the file is missing, is not authorised for the pipeline, or is not a
    valid profile.
 

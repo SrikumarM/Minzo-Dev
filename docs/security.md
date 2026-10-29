@@ -111,7 +111,7 @@ flowchart LR
 
 - A JobMessage carries only the secrets its job references: the secret variables of the variable groups named at its pipeline, stage or job level, and the secret outputs it maps from the jobs it depends on. The server opens them when an agent claims the job and puts them in the claim's answer only; the Plan and the stored job message hold names, never values. A group or output that is gone, or a sealed value that does not open, fails the job with an issue that names it and quotes no value. Since M12 the registry and generic connections a job's task inputs name reach it the same way, since the fourth Tier 2 batch the package-feed connections too, since Tier 3 batch T3-2 the kubernetes connections, and since Tier 3 batch T3-4 the git connections that a `connection:git` input names: the dispatch keeps their names and kinds, and the claim opens their auth into its answer only ([api/agent-protocol.md](api/agent-protocol.md#connections)). A connection that is gone, or does not open, fails the job with a `ConnectionMissing` issue that names it. A git connection reaches a job only through a `connection:git` input, and a connection that reports status or polls never does ([git-hosts.md](git-hosts.md#71-tokens)): the scheduler checks the step inputs again when it starts the job, and fails the job when one names such a connection, and the claim checks the rule once more before it opens the token. A job of a run from a fork carries none ([Pull requests from forks](#pull-requests-from-forks)).
 - Secrets are never written to the plan, the stored job message, the timeline or the audit log.
-- A secure file reaches a job only through a `SecureFileDownload@1` step (its `secureFile`), an `SshKeySetup@1` step (its `sshKeySecureFile`) or an `ApkSign@1` step (its `apksignerKeystoreFile`) of that job that names it, fetched with the job token, and never in a run from a fork. It goes to the agent's temp folder, readable by the agent's user only, and is deleted at job end ([tasks/SecureFileDownload.md](tasks/SecureFileDownload.md)).
+- A secure file reaches a job only through a `SecureFileDownload@1` step (its `secureFile`), an `SshKeySetup@1` step (its `sshKeySecureFile`), an `ApkSign@1` step (its `apksignerKeystoreFile`), an `InstallSigningCertificate@1` step (its `certSecureFile`) or an `InstallProvisioningProfile@1` step (its `provProfileSecureFile`) of that job that names it, fetched with the job token, and never in a run from a fork. It goes to the agent's temp folder, readable by the agent's user only, and is deleted at job end ([tasks/SecureFileDownload.md](tasks/SecureFileDownload.md)).
 
 ### 3. Into the step
 
@@ -158,7 +158,7 @@ Before the server stores any text an agent sent, it masks it again with the agen
 
 ## Pipeline code on the agent
 
-Steps run as the agent's service account: the system user `ci-agent` on Linux, LocalSystem on Windows. There is no separate step user. Pipeline code can therefore read the agent's secret in `credentials.json` and change its work folder, and act as the agent for every later job it runs, in any project. The same holds for an authorized run from a fork.
+Steps run as the agent's service account: the system user `ci-agent` on Linux, LocalSystem on Windows. On macOS they run as the build user the agent runs as, in that user's login session with its keychains. There is no separate step user. Pipeline code can therefore read the agent's secret in `credentials.json` and change its work folder, and act as the agent for every later job it runs, in any project. The same holds for an authorized run from a fork.
 
 - **Pools and hosts are the trust boundary between projects.** Give projects that must not reach each other's secrets their own pools and hosts.
 - **Fork runs on their own pool.** Run pull requests from forks on a pool that never runs jobs with secrets, connections or deployments.
@@ -358,7 +358,7 @@ limits stop the compile as soon as they are passed, so an oversized pipeline is 
 - [ ] Pools and hosts per trust boundary: a step can act as its agent in later jobs of any project ([Pipeline code on the agent](#pipeline-code-on-the-agent)). Pull requests from forks on a pool that never runs secret-bearing jobs.
 - [ ] Post-v1, with container jobs: no `mapDockerSocket` on shared agents: it is equivalent to root on the host.
 - [ ] `credentials.json` permissions as installed: mode `0600`, owned by `ci-agent`, on Linux, with `/etc/ci-agent` and `agent.json` still owned by root; SYSTEM and Administrators only on Windows, where the config and work folders are owned by Administrators.
-- [ ] The agent service as installed: the system user `ci-agent` on Linux, LocalSystem on Windows (IIS management needs it).
+- [ ] The agent service as installed: the system user `ci-agent` on Linux, LocalSystem on Windows (IIS management needs it), and on macOS a LaunchAgent of the build user, whose steps run in that user's login session with its keychains.
 - [ ] On Windows, the agent binary in `C:\Program Files\ci-agent`, where only Administrators can write, because the service runs it as LocalSystem.
 - [ ] The Linux `ci-agent` user in the `docker` group only on hosts that run Docker tasks or Docker deployments; `service install` never adds it.
 - [ ] Disable or delete agents of decommissioned hosts.

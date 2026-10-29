@@ -1,0 +1,96 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/XcodeBuild.md. Keep the two in step.
+name: XcodeBuild
+version: 1.0.0
+friendlyName: Xcode build
+description: Builds, tests or archives an Xcode workspace or project with xcodebuild on a macOS agent, and can export a signed app package.
+category: Build
+pools: [agent]
+demands: [xcode]
+inputs:
+  - name: actions
+    type: string
+    default: build
+    required: true
+  - name: configuration
+    type: string
+    default: $(Configuration)
+  - name: sdk
+    type: string
+    default: $(SDK)
+  - name: xcWorkspacePath
+    type: filePath
+    default: '**/*.xcodeproj/project.xcworkspace'
+  - name: scheme
+    type: string
+  - name: xcodeVersion
+    type: pickList
+    default: default
+    options: ['8', '9', '10', '11', '12', '13', '14', '15', '16', '26', default, specifyPath]
+  - name: xcodeDeveloperDir
+    type: string
+  - name: packageApp
+    type: boolean
+    default: 'false'
+  - name: archivePath
+    type: filePath
+  - name: exportPath
+    type: filePath
+    default: output/$(SDK)/$(Configuration)
+  - name: exportOptions
+    type: pickList
+    default: auto
+    options: [auto, plist, specify]
+  - name: exportMethod
+    type: string
+    default: development
+    requiredWhen: exportOptions = specify
+  - name: exportTeamId
+    type: string
+  - name: exportOptionsPlist
+    type: filePath
+    requiredWhen: exportOptions = plist
+  - name: exportArgs
+    type: string
+  - name: signingOption
+    type: pickList
+    default: nosign
+    options: [nosign, default, manual, auto]
+  - name: signingIdentity
+    type: string
+  - name: provisioningProfileUuid
+    type: string
+  - name: provisioningProfileName
+    type: string
+  - name: teamId
+    type: string
+  - name: destinationPlatformOption
+    type: pickList
+    default: default
+    options: [default, iOS, tvOS, macOS, custom]
+  - name: destinationPlatform
+    type: string
+  - name: destinationTypeOption
+    type: pickList
+    default: simulators
+    options: [simulators, devices]
+  - name: destinationSimulators
+    type: string
+  - name: destinationDevices
+    type: string
+  - name: args
+    type: string
+  - name: workingDirectory
+    aliases: [cwd]
+    type: filePath
+  - name: useXcpretty
+    type: boolean
+    default: 'true'
+  - name: xcprettyArgs
+    type: string
+  - name: publishJUnitResults
+    type: boolean
+    default: 'false'
+  - name: testRunTitle
+    type: string

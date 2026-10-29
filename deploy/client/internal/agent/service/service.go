@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package service installs ci-agent as a service that starts at boot: an SCM service on Windows
-// and a systemd unit on Linux (R22, KTD12). The definitions are plain data built here, so tests
-// on any system can check them.
+// Package service installs ci-agent as a service that starts at boot: an SCM service on Windows,
+// a systemd unit on Linux (R22, KTD12) and a launchd agent of the build user on macOS. The
+// definitions are plain data built here, so tests on any system can check them.
 package service
 
 import (
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -153,4 +154,96 @@ func (s Systemd) Uninstall() error {
 		return err
 	}
 	return s.run("systemctl", "daemon-reload")
+}
+
+// Plist returns the launchd property list of the macOS LaunchAgent that runs the binary at exe
+// with the config folder config and the PATH path, writing its standard error to log. launchd
+// sends SIGTERM, then SIGKILL after ExitTimeOut, so a running job gets its stop grace. ProcessType
+// Interactive keeps macOS from throttling builds as background work.
+// shortcut: launchd cannot spare one exit code, so exit 3 (secret refused) restarts the agent once a
+// minute instead of stopping it; wrap run in a script that sleeps on exit 3 if the server's log
+// fills (TD-210)
+func Plist(exe, config, path, log string) string {
+	return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- SPDX-License-Identifier: Apache-2.0. ci-agent launchd agent, as written by ` + "`ci-agent service install`" + `. -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>` + Name + `</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>` + xmlText(exe) + `</string>
+		<string>run</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>CI_AGENT_CONFIG_DIR</key>
+		<string>` + xmlText(config) + `</string>
+		<key>PATH</key>
+		<string>` + xmlText(path) + `</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+	<key>ThrottleInterval</key>
+	<integer>60</integer>
+	<key>ExitTimeOut</key>
+	<integer>300</integer>
+	<key>ProcessType</key>
+	<string>Interactive</string>
+	<key>StandardErrorPath</key>
+	<string>` + xmlText(log) + `</string>
+</dict>
+</plist>
+`
+}
+
+func xmlText(s string) string {
+	var b strings.Builder
+	xml.EscapeText(&b, []byte(s))
+	return b.String()
+}
+
+// Launchd installs the macOS LaunchAgent. It runs in the GUI session of the user who installs it,
+// where Xcode finds that user's keychains and simulators. Its fields are the system it acts on,
+// so tests can use temporary folders and fake commands.
+type Launchd struct {
+	Exe, Config, Path string
+	// PlistPath is where the plist is written, normally ~/Library/LaunchAgents/ci-agent.plist,
+	// and Log the agent's log, normally ~/Library/Logs/ci-agent.log.
+	PlistPath, Log string
+	// Domain is the user's launchd domain, gui/<uid>.
+	Domain string
+	// Command runs a program and returns its error.
+	Command func(name string, args ...string) error
+}
+
+// Install writes the plist and loads it, which starts the agent. Running it again replaces a
+// loaded agent: launchctl bootstrap refuses a label that is loaded, so it is booted out first.
+func (l Launchd) Install() error {
+	if err := os.MkdirAll(filepath.Dir(l.PlistPath), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(l.PlistPath, []byte(Plist(l.Exe, l.Config, l.Path, l.Log)), 0o644); err != nil {
+		return err
+	}
+	_ = l.Command("launchctl", "bootout", l.Domain+"/"+Name) // fails when it is not loaded
+	if err := l.Command("launchctl", "bootstrap", l.Domain, l.PlistPath); err != nil {
+		return fmt.Errorf("launchctl bootstrap %s %s: %w", l.Domain, l.PlistPath, err)
+	}
+	return nil
+}
+
+// Uninstall stops the agent and removes the plist. A missing plist is not an error.
+func (l Launchd) Uninstall() error {
+	if _, err := os.Stat(l.PlistPath); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	_ = l.Command("launchctl", "bootout", l.Domain+"/"+Name) // fails when it is not loaded
+	return os.Remove(l.PlistPath)
 }

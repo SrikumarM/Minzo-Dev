@@ -48,19 +48,20 @@ var checkoutOptions = []string{"path", "clean", "fetchDepth", "submodules", "per
 // secretInputs names, per task, the inputs that hold a password typed in as plain text. Their
 // values join the masker when the step starts, before its record shows its inputs.
 var secretInputs = map[string][]string{
-	"ApkSign":               {"apksignerKeystorePassword", "apksignerKeyPassword"},
-	"CurlUpload":            {"password"},
-	"FileDecrypt":           {"passphrase"},
-	"FtpTransfer":           {"password"},
-	"IISRemoteDeploy":       {"AdminPassword", "WebSiteAuthUserPassword", "AppPoolPassword"},
-	"IISSiteManage":         {"WebsiteAuthUserPassword", "AppPoolPasswordForWebsite", "VDAuthUserPassword", "ApplicationAuthUserPassword", "AppPoolPasswordForApplication", "AppPoolPassword"},
-	"InstallTestPlatform":   {"password"},
-	"MySqlScriptRun":        {"SqlPassword"},
-	"RemotePowerShell":      {"UserPassword"},
-	"RemoteWindowsFileCopy": {"AdminPassword"},
-	"SqlDacpacDeploy":       {"SqlPassword", "ConnectionString"},
-	"SqlRemoteDacpacDeploy": {"AdminPassword", "SqlPassword", "ConnectionString"},
-	"SshKeySetup":           {"sshPassphrase"},
+	"ApkSign":                   {"apksignerKeystorePassword", "apksignerKeyPassword"},
+	"CurlUpload":                {"password"},
+	"FileDecrypt":               {"passphrase"},
+	"FtpTransfer":               {"password"},
+	"IISRemoteDeploy":           {"AdminPassword", "WebSiteAuthUserPassword", "AppPoolPassword"},
+	"IISSiteManage":             {"WebsiteAuthUserPassword", "AppPoolPasswordForWebsite", "VDAuthUserPassword", "ApplicationAuthUserPassword", "AppPoolPasswordForApplication", "AppPoolPassword"},
+	"InstallSigningCertificate": {"certPwd", "keychainPassword"},
+	"InstallTestPlatform":       {"password"},
+	"MySqlScriptRun":            {"SqlPassword"},
+	"RemotePowerShell":          {"UserPassword"},
+	"RemoteWindowsFileCopy":     {"AdminPassword"},
+	"SqlDacpacDeploy":           {"SqlPassword", "ConnectionString"},
+	"SqlRemoteDacpacDeploy":     {"AdminPassword", "SqlPassword", "ConnectionString"},
+	"SshKeySetup":               {"sshPassphrase"},
 }
 
 // maskSecretInputs adds the values of the step's secretInputs to the masker.

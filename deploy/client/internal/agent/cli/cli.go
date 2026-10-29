@@ -165,6 +165,6 @@ func serviceCmd(action string, stdout, stderr io.Writer, getenv func(string) str
 		fmt.Fprintln(stderr, "ci-agent: service install:", err)
 		return exitFailed
 	}
-	fmt.Fprintln(stdout, "service installed; start it with systemctl enable --now ci-agent or Start-Service ci-agent")
+	fmt.Fprintln(stdout, "service installed; start it with systemctl enable --now ci-agent or Start-Service ci-agent (on macOS launchd has started it)")
 	return exitOK
 }

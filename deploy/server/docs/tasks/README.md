@@ -93,7 +93,7 @@ Every task below has a full reference page now. The tier decides when it is impl
 |---|---|---|
 | T1 | v1 | 20 |
 | T2 | after the v1 core | 24 |
-| T3 | backlog | 40 |
+| T3 | built after v1 | 40 |
 | Cloud | provider-pluggable via a `cloud` connection; backlog | 40 |
 | Svc | needs a platform service that does not exist yet (feeds, test plans, symbols, code scanning, work items); backlog | 11 |
 | Gated | logs in to remote machines; built after v1 (batch Gated), and rejected unless an admin sets `CI_ALLOW_REMOTE_LOGIN_TASKS=true` | 6 |
@@ -134,8 +134,10 @@ Tier 3 is built the same way. These batches are built:
   status.
 - T3-5: `ShareArtifactDownload@1`, `ApkSign@1`, `ImageSign@1` (`install` and `verify`),
   `CodeQualityPrepare@1`, `CodeQualityAnalyze@1`, `CodeQualityPublish@1`, `ExternalJobQueue@1` and
-  `ExternalJobArtifactDownload@1`, over the `generic` connection kind. `XcodeBuild@1`,
-  `InstallSigningCertificate@1` and `InstallProvisioningProfile@1` wait for macOS agents.
+  `ExternalJobArtifactDownload@1`, over the `generic` connection kind.
+- macOS: `XcodeBuild@1`, `InstallSigningCertificate@1` and `InstallProvisioningProfile@1`, with
+  macOS agent support and the `xcode` capability ([agents.md](../agents.md#macos-install)).
+  They are not yet run on a real Mac ([TD-212](../tech-debt.md#register)).
 - Gated: `SshCommand@1` and `SshFileCopy@1` over a new `ssh` connection kind, and
   `RemotePowerShell@1`, `RemoteWindowsFileCopy@1`, `IISRemoteDeploy@1` and
   `SqlRemoteDacpacDeploy@1` over PowerShell remoting on Windows agents. The server rejects them

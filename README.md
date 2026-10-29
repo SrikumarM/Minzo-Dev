@@ -16,7 +16,7 @@ The platform is a self-hosted CI/CD engine, published under Apache-2.0. It has t
 | Part | What it does |
 |---|---|
 | `ci-server` (Go) | Receives git webhooks, compiles YAML pipelines, enforces access control and approval gates, schedules work, stores state in PostgreSQL and artifacts in S3-compatible storage. Serves the web UI. |
-| `ci-agent` (Go) | Runs on build machines and deployment targets (Linux and Windows). Pulls jobs from the server over outbound HTTPS, runs the steps, streams logs back. |
+| `ci-agent` (Go) | Runs on build machines and deployment targets (Linux and Windows; macOS too, not yet run on a real Mac). Pulls jobs from the server over outbound HTTPS, runs the steps, streams logs back. |
 | `ci-migrate` (Go, separate module; post-v1) | One-time converter for existing pipeline YAML. See [docs/migration/README.md](docs/migration/README.md). |
 
 Pipelines use the stage / job / step / deployment YAML style that many teams already know: the

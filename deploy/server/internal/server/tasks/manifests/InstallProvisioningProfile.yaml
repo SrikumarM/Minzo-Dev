@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/InstallProvisioningProfile.md. Keep the two in step.
+name: InstallProvisioningProfile
+version: 1.0.0
+friendlyName: Install Apple provisioning profile
+description: Installs an Apple provisioning profile from the secure-files library or a path on a macOS agent, and gives its UUID and name to later steps.
+category: Utility
+pools: [agent]
+demands: [xcode]
+inputs:
+  - name: provisioningProfileLocation
+    type: pickList
+    default: secureFiles
+    options: [secureFiles, sourceRepository]
+    required: true
+  - name: provProfileSecureFile
+    type: secureFile
+    requiredWhen: provisioningProfileLocation = secureFiles
+  - name: provProfileSourceRepository
+    type: filePath
+    requiredWhen: provisioningProfileLocation = sourceRepository
+  - name: removeProfile
+    type: boolean
+    default: 'true'
+outputs:
+  - name: provisioningProfileUuid
+  - name: provisioningProfileName

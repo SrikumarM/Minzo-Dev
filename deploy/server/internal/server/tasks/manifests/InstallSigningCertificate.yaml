@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/InstallSigningCertificate.md. Keep the two in step.
+name: InstallSigningCertificate
+version: 1.0.0
+friendlyName: Install Apple signing certificate
+description: Imports an Apple code-signing certificate from the secure-files library into a keychain on a macOS agent, and gives the signing identity and keychain path to later steps.
+category: Utility
+pools: [agent]
+demands: [xcode]
+inputs:
+  - name: certSecureFile
+    type: secureFile
+    required: true
+  - name: certPwd
+    type: string
+  - name: keychain
+    type: pickList
+    default: temp
+    options: [default, temp, custom]
+    required: true
+  - name: keychainPassword
+    type: string
+    requiredWhen: keychain = custom or default
+  - name: customKeychainPath
+    type: filePath
+    requiredWhen: keychain = custom
+  - name: deleteCert
+    type: boolean
+  - name: deleteCustomKeychain
+    type: boolean
+  - name: signingIdentity
+    type: string
+  - name: setUpPartitionIdACLForPrivateKey
+    type: boolean
+  - name: opensslPkcsArgs
+    type: string
+outputs:
+  - name: signingIdentity
+  - name: keychainPath

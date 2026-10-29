@@ -137,8 +137,11 @@ func runInstallDotNet(ctx context.Context, s *stepRun) (string, error) {
 
 // dotnetRID is the runtime identifier of the agent's packages.
 func dotnetRID() string {
-	if runtime.GOOS == "windows" {
+	switch runtime.GOOS {
+	case "windows":
 		return "win-" + toolArch()
+	case "darwin":
+		return "osx-" + toolArch()
 	}
 	return "linux-" + toolArch()
 }

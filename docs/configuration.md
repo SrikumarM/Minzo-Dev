@@ -330,9 +330,9 @@ These values have no setting in v1. They are listed so operators know what to ex
 
 | Command | Purpose |
 |---|---|
-| `ci-agent configure ...` | Register with the server and write the local config. Flags below. Run it as root or Administrator. |
+| `ci-agent configure ...` | Register with the server and write the local config. Flags below. Run it as root or Administrator; on macOS as the build user. |
 | `ci-agent run` | Run the heartbeat and job poll in the foreground until stopped (containers, debugging). Logs to standard error. The services run this command. |
-| `ci-agent service install` | Windows: create or update the SCM service `ci-agent`: automatic (delayed) start, LocalSystem, restart after 5 s on a crash, Event Log source `ci-agent`. Linux: create the system user `ci-agent` when missing, give it the work folder and `credentials.json` (the config folder and `agent.json` stay with root), write `/etc/systemd/system/ci-agent.service` and reload systemd. Neither starts the service. See [agents.md](agents.md#linux-install). |
+| `ci-agent service install` | Windows: create or update the SCM service `ci-agent`: automatic (delayed) start, LocalSystem, restart after 5 s on a crash, Event Log source `ci-agent`. Linux: create the system user `ci-agent` when missing, give it the work folder and `credentials.json` (the config folder and `agent.json` stay with root), write `/etc/systemd/system/ci-agent.service` and reload systemd. Neither starts the service. macOS: refused as root; run it as the build user. It writes the LaunchAgent `~/Library/LaunchAgents/ci-agent.plist` and starts it at once in that user's session. See [agents.md](agents.md#linux-install) and [agents.md](agents.md#macos-install). |
 | `ci-agent service uninstall` | Stop and remove the service. Nothing to remove is not an error. |
 | `ci-agent version` | Print the agent version. |
 
@@ -353,7 +353,7 @@ ci-agent configure --url https://ci.example --token rt_xxx --pool windows-iis-pr
 | `--token` | Yes | Registration token (`rt_...`). Tokens are scoped to pools and environments, expire, may have a use limit, and can be revoked. |
 | `--pool` | Yes | Pool to join. The token must allow it. If the token has `autoCreate`, a missing pool is created. |
 | `--name` | No | Agent name, unique within the pool ignoring case: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`. Default: the host name. |
-| `--work` | No | Work folder. Default: `/var/lib/ci-agent` on Linux, `C:\ProgramData\ci-agent\work` on Windows. |
+| `--work` | No | Work folder. Default: `/var/lib/ci-agent` on Linux, `C:\ProgramData\ci-agent\work` on Windows, `~/ci-agent/work` on macOS. |
 | `--environment` | No | One environment to join as a `virtualMachine` resource: a bare name, which must match exactly one of the token's environments, or `project/environment`. The token must allow it. |
 | `--tags` | No | Comma-separated tags for the environment resource, for example `iis,web`. Needs `--environment`. Deployment jobs select targets by tags. |
 | `--capability` | No | Capability as `key=value`, matched by job `demands`. Repeatable. Reported with the detected capabilities, replacing a detected one with the same name. Admins set user capabilities with `PATCH /api/agents/{id}`. |
@@ -375,7 +375,7 @@ Behaviour:
 
 | Variable | Default | Required | Description |
 |---|---|---|---|
-| `CI_AGENT_CONFIG_DIR` | `/etc/ci-agent` on Linux, `C:\ProgramData\ci-agent` on Windows | No | Config folder holding `agent.json` and `credentials.json`, for containers and tests. |
+| `CI_AGENT_CONFIG_DIR` | `/etc/ci-agent` on Linux, `C:\ProgramData\ci-agent` on Windows, `~/ci-agent` on macOS | No | Config folder holding `agent.json` and `credentials.json`, for containers and tests. |
 
 `ci-agent` reads no other `CI_` variable.
 
@@ -390,10 +390,10 @@ line; `ci-agent` does not read them. The cloud-init example deletes its env file
 | File or folder | Contents | Protection |
 |---|---|---|
 | `agent.json` | `url`, `agentId`, `name`, `pool`, `work`, `capabilities` (the `--capability` values), `heartbeatSeconds`, `pollWaitSeconds` | Linux: mode `0644`, owner root, so the service cannot change the work folder that `service install` reads as root. Windows: inherits the config folder's DACL. |
-| `credentials.json` | Agent secret (`cas_…`) | Linux: mode `0600` from creation, owner `ci-agent`. Windows: created with the DACL `D:P(A;;FA;;;SY)(A;;FA;;;BA)`, `SYSTEM` and `Administrators` only. |
+| `credentials.json` | Agent secret (`cas_…`) | Linux: mode `0600` from creation, owner `ci-agent`. macOS: mode `0600` from creation, owner the build user. Windows: created with the DACL `D:P(A;;FA;;;SY)(A;;FA;;;BA)`, `SYSTEM` and `Administrators` only. |
 | `<work>/` | Job workspaces and the task cache | Linux: owned by `ci-agent`. Windows: owner Administrators, DACL `D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)`. |
 
-`agent.json` and `credentials.json` live in `/etc/ci-agent` on Linux and `C:\ProgramData\ci-agent` on Windows, or in `CI_AGENT_CONFIG_DIR`. On Windows `configure` sets the same owner and DACL as the work folder on the config folder, also when it already exists.
+`agent.json` and `credentials.json` live in `/etc/ci-agent` on Linux, `C:\ProgramData\ci-agent` on Windows and `~/ci-agent` on macOS, or in `CI_AGENT_CONFIG_DIR`. On Windows `configure` sets the same owner and DACL as the work folder on the config folder, also when it already exists.
 
 Work folder layout:
 

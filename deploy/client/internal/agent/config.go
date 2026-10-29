@@ -52,22 +52,28 @@ const (
 	FolderSDDL = "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
 )
 
-// ConfigDir returns the config directory: CI_AGENT_CONFIG_DIR when set, else /etc/ci-agent or
-// %ProgramData%\ci-agent.
+// ConfigDir returns the config directory: CI_AGENT_CONFIG_DIR when set, else /etc/ci-agent,
+// %ProgramData%\ci-agent, or on macOS ~/ci-agent, because there the agent runs as the build user.
 func ConfigDir(getenv func(string) string) string {
 	if d := getenv("CI_AGENT_CONFIG_DIR"); d != "" {
 		return d
 	}
-	if runtime.GOOS == "windows" {
+	switch runtime.GOOS {
+	case "windows":
 		return filepath.Join(programData(getenv), "ci-agent")
+	case "darwin":
+		return filepath.Join(getenv("HOME"), "ci-agent")
 	}
 	return "/etc/ci-agent"
 }
 
 // DefaultWork returns the default work folder.
 func DefaultWork(getenv func(string) string) string {
-	if runtime.GOOS == "windows" {
+	switch runtime.GOOS {
+	case "windows":
 		return filepath.Join(programData(getenv), "ci-agent", "work")
+	case "darwin":
+		return filepath.Join(getenv("HOME"), "ci-agent", "work")
 	}
 	return "/var/lib/ci-agent"
 }
@@ -145,7 +151,7 @@ func CleanWork(work string) error {
 
 // Save writes agent.json and credentials.json into dir. Each file is written to a temporary file
 // that is renamed into place, and credentials.json has its final protection from its creation:
-// mode 0600 on Linux, CredentialsSDDL on Windows. When the ci-agent user exists and this process
+// mode 0600 on Linux and macOS, CredentialsSDDL on Windows. When the ci-agent user exists and this process
 // may change owners, credentials.json is given to it; agent.json stays with root, which reads its
 // work path during service install.
 func Save(dir string, c Config, cr Credentials) error {

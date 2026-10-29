@@ -18,13 +18,15 @@ import (
 var tools = []string{"git", "sh", "pwsh", "powershell", "python3", "python", "docker", "node", "npm",
 	"java", "dotnet", "go", "make", "curl", "tar", "zip", "unzip", "psql", "cmd", "cmake", "ant", "pod"}
 
-// OSName is the Agent.OS value: Linux or Windows.
+// OSName is the Agent.OS value: Linux, Windows or Darwin (macOS).
 func OSName() string {
 	switch runtime.GOOS {
 	case "linux":
 		return "Linux"
 	case "windows":
 		return "Windows"
+	case "darwin":
+		return "Darwin"
 	}
 	return runtime.GOOS
 }
@@ -60,14 +62,15 @@ func Capabilities(name string, user map[string]string) map[string]string {
 		caps["bash"] = p
 	}
 	// The automatic demands of the build tasks: Maven's program is mvn, Node.js's is node, and on
-	// Windows MSBuild, Visual Studio and SqlPackage live in install folders rather than on PATH.
+	// Windows MSBuild, Visual Studio and SqlPackage live in install folders rather than on PATH;
+	// on macOS xcode is the developer folder of the selected Xcode.
 	for name, prog := range map[string]string{"maven": "mvn", "node.js": "node"} {
 		if p, err := exec.LookPath(prog); err == nil {
 			caps[name] = p
 		}
 	}
 	for name, p := range map[string]string{"msbuild": executor.MSBuildPath(), "visualstudio": executor.VisualStudioPath(),
-		"sqlpackage": executor.SqlPackagePath()} {
+		"sqlpackage": executor.SqlPackagePath(), "xcode": executor.XcodePath()} {
 		if p != "" {
 			caps[name] = p
 		}

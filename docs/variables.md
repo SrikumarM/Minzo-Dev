@@ -66,7 +66,7 @@ Available in jobs that run on an agent. Not available in `pool: server` jobs.
 | `Agent.Id` | `42` | no | Numeric id the server assigned at registration. |
 | `Agent.Name` | `web-01` | no | Agent name (`ci-agent configure --name`). Default when `--name` is absent: the host name. |
 | `Agent.MachineName` | `WEB-01` | no | Host name of the machine. |
-| `Agent.OS` | `Windows` | no | `Linux` or `Windows`. |
+| `Agent.OS` | `Windows` | no | `Linux`, `Windows` or `Darwin` (macOS). |
 | `Agent.OSArchitecture` | `X64` | no | CPU architecture: `X64` or `ARM64`, as the agent's capability of the same name. |
 | `Agent.Version` | `1.0.0` | no | Agent version. |
 | `Agent.HomeDirectory` | `C:\Program Files\ci-agent` | no | Folder that holds the agent binary. |

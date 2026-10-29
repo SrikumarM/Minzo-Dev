@@ -55,14 +55,16 @@ Tier 3 follows, in the same way: tasks without platform work first (CmdScript, S
 4. [x] T2-4: the `package-feed` connection kind and the feed tasks.
 5. [x] T2-5: the test-results store, the Tests tab and its tasks.
 6. [x] T2-6: SqlDacpacDeploy.
-7. [ ] Tier 3, in the order above. T3-1 is built: the tasks without platform work, CmdScript,
+7. [x] Tier 3, in the order above. T3-1 is built: the tasks without platform work, CmdScript,
    ShScript, CMakeBuild, AntBuild, GruntRun, GulpRun, CurlUpload, FtpTransfer, SshKeySetup,
    MySqlScriptRun and ManualPause. ImageBuild, KubectlRun, HelmRun and K8sManifest move to T3-2
    with the Docker, Helm and kubectl installers. T3-2 (those, ImageStructureTest and InstallRuby,
    over a new `kubernetes` connection kind) and T3-3 (the Maven, Gradle, pip, twine and Cargo
    feed logins and PodInstall) are built, and so is T3-4 (the git-host API tasks, see the
    addendum below), and T3-5 (the file-share, signing, code-quality and external CI server
-   tasks, over the `generic` connection kind). Only the three tasks that need a macOS agent remain. The Gated tier is built too (see its
+   tasks, over the `generic` connection kind). Batch macOS built the three Apple tasks, XcodeBuild,
+   InstallSigningCertificate and InstallProvisioningProfile, which are not yet run on a real Mac
+   ([TD-212](../tech-debt.md#register)). The Gated tier is built too (see its
    addendum); the Cloud and Svc tiers are not planned for now.
 
 ## Addendum: how the batches were built (2026-10-28)

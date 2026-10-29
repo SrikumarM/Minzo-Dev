@@ -156,8 +156,11 @@ func runInstallNode(ctx context.Context, s *stepRun) (string, error) {
 	}
 	mirror := strings.TrimSuffix(inputOr(s, "nodejsMirror", "https://nodejs.org/dist"), "/")
 	osName, ext, key := "linux", ".tar.gz", "linux-"+arch
-	if runtime.GOOS == "windows" {
+	switch runtime.GOOS {
+	case "windows":
 		osName, ext, key = "win", ".zip", "win-"+arch+"-zip"
+	case "darwin":
+		osName, key = "darwin", "osx-"+arch+"-tar"
 	}
 	if version == "" {
 		var index []nodeRelease

@@ -78,7 +78,10 @@ func runInstallDocker(ctx context.Context, s *stepRun) (string, error) {
 		return "", fmt.Errorf("the input releaseType is %q: use stable, edge, test or nightly", channel)
 	}
 	osDir, ext, exe := "linux", ".tgz", "docker"
-	if runtime.GOOS == "windows" {
+	switch runtime.GOOS {
+	case "darwin":
+		osDir = "mac"
+	case "windows":
 		if channel == "nightly" {
 			return "", errors.New("the nightly channel has no Windows builds")
 		}

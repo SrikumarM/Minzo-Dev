@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//go:build !linux && !windows
+//go:build !linux && !windows && !darwin
 
 package service
 
@@ -9,7 +9,7 @@ import (
 	"log/slog"
 )
 
-var errUnsupported = errors.New("services are supported on Linux and Windows; run `ci-agent run` under your own supervisor")
+var errUnsupported = errors.New("services are supported on Linux, Windows and macOS; run `ci-agent run` under your own supervisor")
 
 // Install is not supported on this system.
 func Install(exe, work, config string) error { return errUnsupported }

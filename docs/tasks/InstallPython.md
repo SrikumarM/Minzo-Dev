@@ -13,7 +13,7 @@ and can put it on `PATH` for the rest of the job.
 
 | Item | Value |
 |---|---|
-| Platforms | Linux and Windows |
+| Platforms | Linux and Windows. On macOS, PyPy downloads, and CPython comes only from the tool cache (step 2). |
 | Automatic demands | None. |
 | Pool | Agent pools. Not available in `pool: server`. |
 
@@ -52,6 +52,11 @@ and can put it on `PATH` for the rest of the job.
    3. Run the build's own setup script (`setup.sh`, or `setup.ps1` on Windows), which installs
       it into the tool cache and marks the folder complete. A PyPy build is extracted there
       instead, with a `bin/python` link to its interpreter on Linux.
+   4. On macOS the task does not download CPython and fails with a message that says so: the
+      registry's macOS builds install system-wide into `/Library/Frameworks` with `sudo`, which
+      an agent running as the build user cannot do and which would share one install across
+      jobs ([TD-213](../tech-debt.md#register)). A CPython already in the tool cache is used, and
+      PyPy downloads as on Linux.
 3. With `disableDownloadFromRegistry: true` and no cached match, the task fails.
 4. Set the `pythonLocation` output. With `addToPath: true`, prepend the interpreter folder and
    its scripts folder to `PATH` for the later steps of the job. On Linux, CPython's `lib` folder

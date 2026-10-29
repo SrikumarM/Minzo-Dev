@@ -25,6 +25,8 @@ import (
 var (
 	pythonRegistry = "https://raw.githubusercontent.com/actions/python-versions/main/versions-manifest.json"
 	pypyRegistry   = "https://downloads.python.org/pypy/versions.json"
+	// pythonOS is the agent's OS; a variable so tests run the macOS refusal.
+	pythonOS = runtime.GOOS
 )
 
 type pythonRelease struct {
@@ -94,6 +96,13 @@ func runInstallPython(ctx context.Context, s *stepRun) (string, error) {
 // installCPython downloads the newest registry build in spec for the agent and runs its setup
 // script, which fills the tool cache.
 func installCPython(ctx context.Context, s *stepRun, spec, arch string) (string, error) {
+	// shortcut: the registry's macOS builds install system-wide into /Library/Frameworks with
+	// sudo, which a build-user agent cannot do and which would share one install across jobs, so
+	// macOS gets CPython only from the tool cache; unpack the macOS packages into the tool cache
+	// when macOS agents need downloaded CPython (TD-213)
+	if pythonOS == "darwin" {
+		return "", fmt.Errorf("InstallPython@1 does not download CPython on macOS agents: the registry's macOS builds install into /Library/Frameworks with sudo. Put Python %s in the tool cache, install it on the agent, or use PyPy", spec)
+	}
 	pre := boolInput(s, "allowUnstable", false)
 	var o fetchOpts
 	if t := s.inputs["githubToken"]; t != "" {
@@ -176,7 +185,10 @@ func installPyPy(ctx context.Context, s *stepRun, spec, arch string) (string, er
 		return "", fmt.Errorf("read the PyPy release list: %w", err)
 	}
 	platform, parch := "linux", map[string]string{"x64": "x64", "arm64": "aarch64", "x86": "i686"}[arch]
-	if runtime.GOOS == "windows" {
+	switch runtime.GOOS {
+	case "darwin":
+		platform, parch = "darwin", arch
+	case "windows":
 		platform, parch = "win64", arch
 		if arch == "x86" {
 			platform = "win32"
