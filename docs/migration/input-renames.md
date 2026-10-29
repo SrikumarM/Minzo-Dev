@@ -1,11 +1,17 @@
 # Input renames
 
-> Status: not in v1 (post-v1). `ci-migrate` is not implemented.
+> Status: `ci-migrate` is implemented after v1 (2026-10-29); its generator reads these tables.
 
 Every input name, alias, allowed value, default or output that carried a vendor product brand in
-the source catalogue, and the generic name the platform uses instead. `ci-migrate` (post-v1)
+the source catalogue, and the generic name the platform uses instead. `ci-migrate`
 applies these renames. Everything not listed here keeps its source name, casing included.
 See [task-map.md](task-map.md) for task names.
+
+`ci-migrate` reads every table headed `Platform task | Source input or value | Platform input or
+value` and fails on a row it cannot read. It applies input and alias renames (the input is
+renamed in the step), value renames (only on the input the row names) and output-variable
+renames. Rows for a default, a type, a demand or a variable inside a default rename nothing in a
+pipeline file, so it skips them. Keep new rows in one of the forms already used here.
 
 Shared conventions: subscription or resource-manager connections become `cloudConnection`;
 `ARM` becomes `Cloud`; hosted feed names become `platformFeed`; the source's
@@ -141,7 +147,7 @@ Inputs that are not listed keep their source name exactly. Task names come from
 
 The platform clones task inputs from the latest source version, except where an input name,
 alias or value carries a vendor product brand. This page records each generic replacement in
-the Deploy tasks of [task-map](task-map.md) rows 57–76. `ci-migrate` (post-v1) uses it to
+the Deploy tasks of [task-map](task-map.md) rows 57–76. `ci-migrate` uses it to
 rewrite inputs.
 
 Rows without an entry here keep their source inputs unchanged. Inputs that the platform adds
@@ -239,6 +245,7 @@ its alias), `feedConnection` works on all of them.
 | `LoadTestRun@1` | input `azureSubscription` | `cloudConnection` |
 | `LoadTestRun@1` | alias `connectedServiceNameARM` | alias `connectedServiceNameCloud` |
 | `LoadTestRun@1` | `outputVariableName` default `ALTOutputVar` (also the output name) | default `LoadTestOutputVar` |
+| `LoadTestRun@1` | output variable `ALTOutputVar` | output variable `LoadTestOutputVar` |
 | `TestResultsPublish@1` | `testResultsFormat` value `VSTest` | value `TRX` |
 | `TestPlatformRun@1` | input `azureSubscription` (alias `ConnectedServiceName`, kept) | `cloudConnection` (alias `ConnectedServiceName`) |
 | `TestPlatformRun@1` | input `vstestLocationMethod` | `testPlatformLocationMethod` |
@@ -282,7 +289,7 @@ values. See [../task-map.md](task-map.md) for the task names.
 
 Each row is an input name, alias, allowed value or default value whose source form carries a
 vendor product brand, or names the external CI server. It gets a generic platform form.
-`ci-migrate` applies these renames when it converts a task (post-v1). Inputs not listed keep
+`ci-migrate` applies these renames when it converts a task. Inputs not listed keep
 their source names, casing, aliases, defaults and allowed values unchanged.
 
 Tasks in this slice with no renames: `InstallSigningCertificate@1`,

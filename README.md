@@ -6,7 +6,7 @@ This page explains what the platform is, why it exists, how to use it, and where
 every design document lives. Start here if you are evaluating, building or contributing to it.
 
 Working name: the final product name is open item O1 (see [roadmap](docs/roadmap.md#open-items)).
-Until then the binaries are `ci-server` and `ci-agent` (and, post-v1, `ci-migrate`), and the Go module is
+Until then the binaries are `ci-server`, `ci-agent` and `ci-migrate`, and the Go module is
 `github.com/batikair/pipelines`.
 
 ## What it is
@@ -17,7 +17,7 @@ The platform is a self-hosted CI/CD engine, published under Apache-2.0. It has t
 |---|---|
 | `ci-server` (Go) | Receives git webhooks, compiles YAML pipelines, enforces access control and approval gates, schedules work, stores state in PostgreSQL and artifacts in S3-compatible storage. Serves the web UI. |
 | `ci-agent` (Go) | Runs on build machines and deployment targets (Linux and Windows; macOS too, not yet run on a real Mac). Pulls jobs from the server over outbound HTTPS, runs the steps, streams logs back. |
-| `ci-migrate` (Go, separate module; post-v1) | One-time converter for existing pipeline YAML. See [docs/migration/README.md](docs/migration/README.md). |
+| `ci-migrate` (Go, separate module) | One-time converter for existing pipeline YAML. See [docs/migration/README.md](docs/migration/README.md). |
 
 Pipelines use the stage / job / step / deployment YAML style that many teams already know: the
 same keywords, the template system, the expression syntax and the deployment strategies. The
@@ -61,7 +61,7 @@ platform implements that language independently under its own vendor-neutral nam
 - **Container jobs** on Linux agents (post-v1): `container`, `services`, `resources.containers`,
   step `target`. v1 rejects these keys with "not supported yet".
 - **Native task catalogue** (all versions start at `@1`): the 20 Tier 1 tasks run in v1. A plugin
-  SDK for Node, PowerShell and native processes is post-v1. See
+  SDK for Node, PowerShell and native processes is built after v1. See
   [docs/tasks/README.md](docs/tasks/README.md) and [docs/plugin-sdk.md](docs/plugin-sdk.md).
 - **Safety.** Heartbeat watchdog fails stale jobs, secrets are masked on the agent and again on
   the server, and `on.failure` hooks roll back. See [docs/security.md](docs/security.md).
@@ -171,10 +171,11 @@ web/                  React SPA (JavaScript and JSX, built with Vite, styled wit
                       embedded in ci-server
 deploy/               docker-compose.yml, server.Dockerfile, cloud-init.yaml, user-data.ps1,
                       ci-agent.service
-examples/             example pipelines, templates, scripts and a plugin (post-v1)
+examples/             example pipelines, templates, scripts and a plugin
 docs/                 documentation (index below)
 test/e2e/             end-to-end scenario on real containers (run.sh)
-sdk/, tools/migrate/  plugin SDKs and ci-migrate (post-v1)
+sdk/                  plugin task SDKs (Node, PowerShell), embedded in ci-agent; in deploy/client/sdk/
+tools/migrate/        ci-migrate, a separate Go module
 ```
 
 Component-level detail is in [docs/architecture.md](docs/architecture.md).
@@ -234,6 +235,15 @@ exits. `make test` does not run it:
 test/e2e/run.sh
 ```
 
+`ci-migrate` is a separate Go module in `tools/migrate/`, so `make` does not build or test it.
+Its tests read `docs/migration/`, and `go generate` there rewrites `tasks_gen.go` from those
+tables. On a host without Go, run the same commands in `golang:1.27` with the repository mounted:
+
+```sh
+cd tools/migrate && go test ./... && go build -o ci-migrate .
+docker run --rm -v "$PWD:/w" -w /w/tools/migrate golang:1.27 go test ./...   # from the repository root
+```
+
 ## Documentation
 
 **Design**
@@ -259,7 +269,7 @@ test/e2e/run.sh
 | [docs/environments-and-approvals.md](docs/environments-and-approvals.md) | Checks, Pending Approval, locks |
 | [docs/artifacts-and-redeploy.md](docs/artifacts-and-redeploy.md) | Immutable artifacts, redeploy guard |
 | [docs/tasks/README.md](docs/tasks/README.md) | Task catalogue and tiers, one page per task |
-| [docs/migration/README.md](docs/migration/README.md) | Converting existing pipeline YAML with `ci-migrate` (post-v1) |
+| [docs/migration/README.md](docs/migration/README.md) | Converting existing pipeline YAML with `ci-migrate` |
 
 **Operators and integrators**
 
@@ -273,7 +283,7 @@ test/e2e/run.sh
 | [docs/web-ui.md](docs/web-ui.md) | Web UI screens, the Dashboard, and the API each screen calls |
 | [docs/api/rest.md](docs/api/rest.md) | REST API used by the UI and scripts |
 | [docs/api/agent-protocol.md](docs/api/agent-protocol.md) | Agent ⇄ server protocol (`/api/agent/v1`) |
-| [docs/plugin-sdk.md](docs/plugin-sdk.md) | Writing task plugins (`task.yaml`, Node and PowerShell SDKs; post-v1) |
+| [docs/plugin-sdk.md](docs/plugin-sdk.md) | Writing task plugins (`task.yaml`, Node and PowerShell SDKs; built after v1) |
 
 **Examples**
 
@@ -285,7 +295,7 @@ test/e2e/run.sh
 | [examples/docker-api-app/](examples/docker-api-app/pipeline.yml) | Linux Docker fleet, stage templates, `runOnce` and percentage `rolling` |
 | [examples/library-ci/](examples/library-ci/pipeline.yml) | Matrix, dependencies, output variables, conditions |
 | [examples/nightly-db-maintenance/](examples/nightly-db-maintenance/pipeline.yml) | Agentless job, `ManualApproval@1`, schedules, pipeline resource trigger |
-| [examples/plugins/webhook-notify/](examples/plugins/webhook-notify/) | Plugin task bundle (post-v1) |
+| [examples/plugins/webhook-notify/](examples/plugins/webhook-notify/) | Plugin task bundle |
 | [examples/environment-checks/](examples/environment-checks/production.json) | A production environment's check list |
 | [deploy/](deploy/) | Agent bootstrap: `cloud-init.yaml`, `user-data.ps1`, `ci-agent.service` |
 

@@ -1,10 +1,10 @@
 # Task map: source catalogue → platform tasks
 
-> Status: not in v1 (post-v1). `ci-migrate` is not implemented.
+> Status: `ci-migrate` is implemented after v1 (2026-10-29); its generator reads this table.
 
 This is the canonical map from every task in the Azure Pipelines task reference to the
 platform's own task. Writers of `docs/tasks/*` use it for names and tiers, and `ci-migrate`
-uses it to rename tasks (post-v1). It is the only place, together with
+uses it to rename tasks. It is the only place, together with
 [README.md](README.md), that names source tasks.
 
 ## Rules
@@ -26,20 +26,23 @@ uses it to rename tasks (post-v1). It is the only place, together with
   | T3 | backlog |
   | Cloud | provider-pluggable through a cloud connection kind; backlog |
   | Svc | needs a platform service that does not exist yet (feeds, test plans, symbols, code scanning, work items); backlog |
-  | Gated | logs in to remote machines; off unless an admin sets `allowRemoteLoginTasks` |
+  | Gated | logs in to remote machines; off unless an admin sets `CI_ALLOW_REMOTE_LOGIN_TASKS=true` |
   | Dep | deprecated at the source; spec only, not planned |
 - **Source versions** are the latest the reference lists. A writer who finds a newer one
   corrects the row.
+- **Note.** A Svc row names the platform service the task needs (`needs ...`), and a Dep row
+  names its replacement task when it has one (`use ...`). `ci-migrate` puts both in its TODO
+  comments, and its generator fails on a Svc row without `needs `.
 
 ## Map
 
 | # | Source task (latest) | Platform task | Category | Tier | Note |
 |---|---|---|---|---|---|
 | 1 | DotNetCoreCLI@2 | DotNetCli@1 | Build | T2 | |
-| 2 | AdvancedSecurity-Codeql-Init@1 | CodeScanInit@1 | Build | Svc | |
-| 3 | AdvancedSecurity-Codeql-Analyze@1 | CodeScanAnalyze@1 | Build | Svc | |
-| 4 | AdvancedSecurity-Publish@1 | CodeScanPublish@1 | Build | Svc | |
-| 5 | AndroidBuild@1 | AndroidEmulatorBuild@1 | Build | Dep | |
+| 2 | AdvancedSecurity-Codeql-Init@1 | CodeScanInit@1 | Build | Svc | needs the code-scanning store |
+| 3 | AdvancedSecurity-Codeql-Analyze@1 | CodeScanAnalyze@1 | Build | Svc | needs the code-scanning store |
+| 4 | AdvancedSecurity-Publish@1 | CodeScanPublish@1 | Build | Svc | needs the code-scanning store |
+| 5 | AndroidBuild@1 | AndroidEmulatorBuild@1 | Build | Dep | use `GradleBuild@1` |
 | 6 | AndroidSigning@3 | ApkSign@1 | Build | T3 | |
 | 7 | Ant@1 | AntBuild@1 | Build | T3 | |
 | 8 | AzureIoTEdge@2 | EdgeModules@1 | Build | Cloud | |
@@ -47,12 +50,12 @@ uses it to rename tasks (post-v1). It is the only place, together with
 | 10 | ContainerBuild@0 | ImageBuild@1 | Build | T3 | |
 | 11 | Docker@2 | ContainerImage@1 | Build | T1 | |
 | 12 | DockerCompose@1 | ComposeServices@1 | Build | T1 | |
-| 13 | DownloadGitHubNugetPackage@1 | GitHostNuGetDownload@1 | Build | Dep | |
+| 13 | DownloadGitHubNugetPackage@1 | GitHostNuGetDownload@1 | Build | Dep | use `NuGetCli@1` |
 | 14 | Go@0 | GoCli@1 | Build | T2 | |
 | 15 | Gradle@4 | GradleBuild@1 | Build | T2 | |
 | 16 | Grunt@0 | GruntRun@1 | Build | T3 | |
 | 17 | gulp@1 | GulpRun@1 | Build | T3 | |
-| 18 | PublishSymbols@2 | SymbolsPublish@1 | Build | Svc | |
+| 18 | PublishSymbols@2 | SymbolsPublish@1 | Build | Svc | needs the symbol store |
 | 19 | JenkinsQueueJob@2 | ExternalJobQueue@1 | Build | T3 | external CI server |
 | 20 | Maven@4 | MavenBuild@1 | Build | T2 | |
 | 21 | MSBuild@1 | MsBuildRun@1 | Build | T2 | |
@@ -61,15 +64,15 @@ uses it to rename tasks (post-v1). It is the only place, together with
 | 24 | SonarQubePublish@8 | CodeQualityPublish@1 | Build | T3 | |
 | 25 | VSBuild@1 | SolutionBuild@1 | Build | T2 | |
 | 26 | Xcode@5 | XcodeBuild@1 | Build | T3 | |
-| 27 | XcodePackageiOS@0 | IosPackage@1 | Build | Dep | |
+| 27 | XcodePackageiOS@0 | IosPackage@1 | Build | Dep | use `XcodeBuild@1` |
 | 28 | AppCenterDistribute@3 | MobileAppDistribute@1 | Deploy | Cloud | |
 | 29 | AzureResourceManagerTemplateDeployment@3 | InfraTemplateDeploy@1 | Deploy | Cloud | |
 | 30 | BicepDeploy@0 | InfraModuleDeploy@1 | Deploy | Cloud | |
-| 31 | AzureResourceGroupDeployment@2 | InfraGroupDeploy@1 | Deploy | Dep | |
+| 31 | AzureResourceGroupDeployment@2 | InfraGroupDeploy@1 | Deploy | Dep | use `InfraTemplateDeploy@1` |
 | 32 | AzureAppConfigurationExport@10 | AppConfigExport@1 | Deploy | Cloud | |
 | 33 | AzureAppConfigurationImport@10 | AppConfigImport@1 | Deploy | Cloud | |
 | 34 | AzureAppConfigurationSnapshot@1 | AppConfigSnapshot@1 | Deploy | Cloud | |
-| 35 | AzureWebPowerShellDeployment@1 | WebAppPowerShellDeploy@1 | Deploy | Dep | |
+| 35 | AzureWebPowerShellDeployment@1 | WebAppPowerShellDeploy@1 | Deploy | Dep | use `WebAppDeploy@1` |
 | 36 | AzureRmWebAppDeployment@5 | CloudWebAppDeploy@1 | Deploy | Cloud | |
 | 37 | AzureWebApp@1 | WebAppDeploy@1 | Deploy | Cloud | |
 | 38 | AzureWebAppContainer@1 | WebAppContainerDeploy@1 | Deploy | Cloud | |
@@ -85,7 +88,7 @@ uses it to rename tasks (post-v1). It is the only place, together with
 | 48 | AzureFunctionApp@2 | FunctionAppDeploy@1 | Deploy | Cloud | |
 | 49 | AzureFunctionAppContainer@1 | FunctionAppContainerDeploy@1 | Deploy | Cloud | |
 | 50 | AzureKeyVault@2 | VaultSecrets@1 | Deploy | Cloud | |
-| 51 | AzureMonitorAlerts@0 | MonitorAlertsConfigure@1 | Deploy | Dep | |
+| 51 | AzureMonitorAlerts@0 | MonitorAlertsConfigure@1 | Deploy | Dep | use `CloudCli@1` |
 | 52 | AzurePowerShell@5 | CloudPowerShell@1 | Deploy | Cloud | |
 | 53 | AzureSpringCloud@0 | SpringAppDeploy@1 | Deploy | Cloud | |
 | 54 | AzureVmssDeployment@1 | ScaleSetDeploy@1 | Deploy | Cloud | |
@@ -120,27 +123,27 @@ uses it to rename tasks (post-v1). It is the only place, together with
 | 83 | TwineAuthenticate@1 | TwineFeedAuth@1 | Package | T3 | |
 | 84 | CocoaPods@0 | PodInstall@1 | Package | T3 | |
 | 85 | CondaEnvironment@1 | CondaEnv@1 | Package | Dep | |
-| 86 | DownloadGithubNpmPackage@1 | GitHostNpmDownload@1 | Package | Dep | |
+| 86 | DownloadGithubNpmPackage@1 | GitHostNpmDownload@1 | Package | Dep | use `NpmCli@1` |
 | 87 | Npm@1 | NpmCli@1 | Package | T2 | |
 | 88 | NuGetCommand@2 | NuGetCli@1 | Package | T2 | |
-| 89 | NuGet@0 | NuGetLegacy@1 | Package | Dep | |
-| 90 | NuGetInstaller@0 | NuGetRestoreLegacy@1 | Package | Dep | |
-| 91 | NuGetRestore@1 | NuGetPackageRestore@1 | Package | Dep | |
-| 92 | NuGetPackager@0 | NuGetPack@1 | Package | Dep | |
-| 93 | NuGetPublisher@0 | NuGetPush@1 | Package | Dep | |
+| 89 | NuGet@0 | NuGetLegacy@1 | Package | Dep | use `NuGetCli@1` |
+| 90 | NuGetInstaller@0 | NuGetRestoreLegacy@1 | Package | Dep | use `NuGetCli@1` |
+| 91 | NuGetRestore@1 | NuGetPackageRestore@1 | Package | Dep | use `NuGetCli@1` |
+| 92 | NuGetPackager@0 | NuGetPack@1 | Package | Dep | use `NuGetCli@1` |
+| 93 | NuGetPublisher@0 | NuGetPush@1 | Package | Dep | use `NuGetCli@1` |
 | 94 | PyPIPublisher@0 | PythonPackagePublish@1 | Package | Dep | deprecated at source |
-| 95 | UniversalPackages@1 | GenericPackages@1 | Package | Svc | |
+| 95 | UniversalPackages@1 | GenericPackages@1 | Package | Svc | needs package feeds |
 | 96 | AppCenterTest@1 | MobileAppTest@1 | Test | Cloud | |
-| 97 | VSMobileCenterTest@0 | MobileAppTestLegacy@1 | Test | Dep | |
+| 97 | VSMobileCenterTest@0 | MobileAppTestLegacy@1 | Test | Dep | use `MobileAppTest@1` |
 | 98 | AzureLoadTest@1 | LoadTestRun@1 | Test | Cloud | |
-| 99 | AzureTestPlan@0 | TestPlanRun@1 | Test | Svc | |
+| 99 | AzureTestPlan@0 | TestPlanRun@1 | Test | Svc | needs test plans |
 | 100 | ContainerStructureTest@0 | ImageStructureTest@1 | Test | T3 | |
 | 101 | PublishCodeCoverageResults@2 | CoveragePublish@1 | Test | T2 | |
 | 102 | PublishTestResults@2 | TestResultsPublish@1 | Test | T2 | |
-| 103 | RunVisualStudioTestsusingTestAgent@1 | RemoteTestAgentRun@1 | Test | Dep | remote login |
+| 103 | RunVisualStudioTestsusingTestAgent@1 | RemoteTestAgentRun@1 | Test | Dep | remote login; use `TestPlatformRun@1` |
 | 104 | DeployVisualStudioTestAgent@2 | RemoteTestAgentDeploy@1 | Test | Dep | remote login |
 | 105 | VSTest@3 | TestPlatformRun@1 | Test | T2 | |
-| 106 | DotNetCoreInstaller@1 | InstallDotNetLegacy@1 | Tool | Dep | |
+| 106 | DotNetCoreInstaller@1 | InstallDotNetLegacy@1 | Tool | Dep | use `InstallDotNet@1` |
 | 107 | DockerInstaller@0 | InstallDocker@1 | Tool | T3 | |
 | 108 | DuffleInstaller@0 | InstallDuffle@1 | Tool | Dep | |
 | 109 | GoTool@0 | InstallGo@1 | Tool | T2 | |
@@ -152,11 +155,11 @@ uses it to rename tasks (post-v1). It is the only place, together with
 | 115 | NuGetToolInstaller@1 | InstallNuGet@1 | Tool | T2 | |
 | 116 | UseDotNet@2 | InstallDotNet@1 | Tool | T2 | |
 | 117 | UseNode@1 | InstallNode@1 | Tool | T2 | |
-| 118 | NodeTool@0 | InstallNodeLegacy@1 | Tool | Dep | |
+| 118 | NodeTool@0 | InstallNodeLegacy@1 | Tool | Dep | use `InstallNode@1` |
 | 119 | UsePythonVersion@0 | InstallPython@1 | Tool | T2 | |
 | 120 | UseRubyVersion@0 | InstallRuby@1 | Tool | T3 | |
 | 121 | VisualStudioTestPlatformInstaller@1 | InstallTestPlatform@1 | Tool | T2 | |
-| 122 | AdvancedSecurity-Dependency-Scanning@1 | DependencyScan@1 | Utility | Svc | |
+| 122 | AdvancedSecurity-Dependency-Scanning@1 | DependencyScan@1 | Utility | Svc | needs the code-scanning store |
 | 123 | ArchiveFiles@2 | FileArchive@1 | Utility | T1 | |
 | 124 | ExtractFiles@1 | FileExtract@1 | Utility | T1 | |
 | 125 | CopyFiles@2 | FileCopy@1 | Utility | T1 | |
@@ -172,15 +175,15 @@ uses it to rename tasks (post-v1). It is the only place, together with
 | 135 | PythonScript@0 | PythonRun@1 | Utility | T1 | |
 | 136 | ShellScript@2 | ShScript@1 | Utility | T3 | |
 | 137 | Cache@2 | PipelineCache@1 | Utility | T1 | |
-| 138 | CacheBeta@1 | PipelineCacheLegacy@1 | Utility | Dep | |
-| 139 | CopyPublishBuildArtifacts@1 | ArtifactCopyPublish@1 | Utility | Dep | |
+| 138 | CacheBeta@1 | PipelineCacheLegacy@1 | Utility | Dep | use `PipelineCache@1` |
+| 139 | CopyPublishBuildArtifacts@1 | ArtifactCopyPublish@1 | Utility | Dep | use `FileCopy@1` then `ArtifactPublish@1` |
 | 140 | cURLUploader@2 | CurlUpload@1 | Utility | T3 | |
 | 141 | FtpUpload@2 | FtpTransfer@1 | Utility | T3 | |
 | 142 | Delay@1 | Wait@1 | Utility | T1 | agentless |
 | 143 | DownloadFileshareArtifacts@1 | ShareArtifactDownload@1 | Utility | T3 | |
 | 144 | DownloadBuildArtifacts@1 | BuildArtifactDownload@1 | Utility | T2 | same store as ArtifactDownload |
 | 145 | DownloadPipelineArtifact@2 | ArtifactDownload@1 | Utility | T1 | |
-| 146 | DownloadPackage@1 | PackageDownload@1 | Utility | Svc | |
+| 146 | DownloadPackage@1 | PackageDownload@1 | Utility | Svc | needs package feeds |
 | 147 | DownloadSecureFile@1 | SecureFileDownload@1 | Utility | T1 | |
 | 148 | DownloadGitHubRelease@0 | ReleaseAssetDownload@1 | Utility | T3 | |
 | 149 | GitHubComment@0 | PullRequestComment@1 | Utility | T3 | |
@@ -194,11 +197,11 @@ uses it to rename tasks (post-v1). It is the only place, together with
 | 157 | JenkinsDownloadArtifacts@2 | ExternalJobArtifactDownload@1 | Utility | T3 | external CI server |
 | 158 | PublishBuildArtifacts@1 | BuildArtifactPublish@1 | Utility | T2 | same store as ArtifactPublish |
 | 159 | PublishPipelineArtifact@1 | ArtifactPublish@1 | Utility | T1 | |
-| 160 | PublishPipelineMetadata@0 | RunMetadataPublish@1 | Utility | Svc | |
+| 160 | PublishPipelineMetadata@0 | RunMetadataPublish@1 | Utility | Svc | needs the run-metadata store |
 | 161 | PublishToAzureServiceBus@2 | MessageBusPublish@1 | Utility | Cloud | agentless |
 | 162 | AzureMonitor@1 | MonitorAlertGate@1 | Utility | Cloud | agentless |
-| 163 | queryWorkItems@0 | WorkItemQueryGate@1 | Utility | Svc | agentless |
-| 164 | ReviewApp@0 | ReviewAppResource@1 | Utility | Svc | |
+| 163 | queryWorkItems@0 | WorkItemQueryGate@1 | Utility | Svc | agentless; needs work items |
+| 164 | ReviewApp@0 | ReviewAppResource@1 | Utility | Svc | needs environment review resources |
 | 165 | ServiceFabricPowerShell@1 | ClusterPowerShell@1 | Utility | Cloud | |
 | 166 | ServiceFabricUpdateAppVersions@1 | ClusterAppVersionUpdate@1 | Utility | Cloud | |
 | 167 | ServiceFabricUpdateManifests@2 | ClusterManifestUpdate@1 | Utility | Cloud | |

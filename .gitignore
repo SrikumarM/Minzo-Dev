@@ -14,4 +14,5 @@
 /deploy/server/ci-server-image.tar
 /deploy/client/ci-agent-linux-amd64
 /deploy/client/ci-agent-windows-amd64.exe
+/tools/migrate/ci-migrate*
 old-source/*

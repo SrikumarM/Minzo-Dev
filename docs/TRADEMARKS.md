@@ -19,7 +19,7 @@ UI label.
   to.
 - The platform is **not affiliated with, sponsored by or endorsed by any CI/CD vendor**.
 - The platform's own name is not final (open item O1 in [roadmap](roadmap.md#open-items)). The
-  working names `ci-server`, `ci-agent`, `ci-migrate` (post-v1) and `github.com/batikair/pipelines` carry
+  working names `ci-server`, `ci-agent`, `ci-migrate` and `github.com/batikair/pipelines` carry
   no trademark claim.
 
 ## Naming rules for contributors
@@ -39,7 +39,7 @@ Only these places may name the third-party pipeline format that `ci-migrate` con
 
 | Path | Why |
 |---|---|
-| `tools/migrate/` (post-v1, not in the repository yet) | The converter must read the foreign file names, logging commands, variables and task names. |
+| `tools/migrate/` | The converter must read the foreign file names, logging commands, variables and task names. |
 | [docs/migration/](migration/README.md) | Users need the mapping to migrate. |
 | `internal/server/gitprovider/kinds.go` | Its comment names the product behind the `ms-git-repos` kind. |
 
