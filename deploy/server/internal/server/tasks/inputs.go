@@ -60,8 +60,13 @@ func (t *Task) CheckInputs(in []InputValue, at diag.Pos, pipelineAliases []strin
 		// applies to the step: always, or when its requiredWhen condition holds.
 		if vals[def] == "" && (def.when == nil || def.when.holds(value)) {
 			if reason, ok := unsupportedValue(def, def.Default); ok {
-				l.Errorf(at, "input '%s' of task '%s' defaults to '%s', which is not supported here: %s; set %s: %s",
-					def.Name, ref, def.Default, reason, def.Name, strings.Join(supportedOptions(def), " or "))
+				// An input with no supported option, such as ImageSign@1's plugin, has nothing to set.
+				hint := ""
+				if opts := supportedOptions(def); len(opts) > 0 {
+					hint = fmt.Sprintf("; set %s: %s", def.Name, strings.Join(opts, " or "))
+				}
+				l.Errorf(at, "input '%s' of task '%s' defaults to '%s', which is not supported here: %s%s",
+					def.Name, ref, def.Default, reason, hint)
 			}
 		}
 		switch {

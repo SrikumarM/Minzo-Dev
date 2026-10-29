@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/ApkSign.md. Keep the two in step.
+name: ApkSign
+version: 1.0.0
+friendlyName: Sign Android APKs
+description: Aligns Android APK files with zipalign and signs them with apksigner, with a keystore from the secure-files library that is deleted when the step ends.
+category: Build
+pools: [agent]
+demands: [java]
+inputs:
+  - name: apkFiles
+    aliases: [files]
+    type: filePath
+    default: '**/*.apk'
+    required: true
+  - name: apksign
+    type: boolean
+    default: 'true'
+  - name: apksignerKeystoreFile
+    aliases: [keystoreFile]
+    type: secureFile
+    requiredWhen: apksign = true
+  - name: apksignerKeystorePassword
+    aliases: [keystorePass]
+    type: string
+  - name: apksignerKeystoreAlias
+    aliases: [keystoreAlias]
+    type: string
+  - name: apksignerKeyPassword
+    aliases: [keyPass]
+    type: string
+  - name: apksignerVersion
+    type: string
+    default: latest
+  - name: apksignerArguments
+    type: string
+    default: --verbose
+  - name: apksignerFile
+    aliases: [apksignerLocation]
+    type: string
+  - name: zipalign
+    type: boolean
+    default: 'true'
+  - name: zipalignVersion
+    type: string
+    default: latest
+  - name: zipalignFile
+    aliases: [zipalignLocation]
+    type: string

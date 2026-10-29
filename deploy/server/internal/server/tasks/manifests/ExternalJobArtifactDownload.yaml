@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/ExternalJobArtifactDownload.md. Keep the two in step.
+name: ExternalJobArtifactDownload
+version: 1.0.0
+friendlyName: Download external CI artifacts
+description: Downloads the artifacts of a build on an external CI server through its REST API, and can save the commits of the builds.
+category: Utility
+pools: [agent]
+inputs:
+  - name: ciServerConnection
+    aliases: [serverEndpoint]
+    type: connection:generic
+    required: true
+  - name: jobName
+    type: string
+    required: true
+  - name: ciJobType
+    type: string
+  - name: saveTo
+    type: filePath
+    default: ciArtifacts
+    required: true
+  - name: ciBuild
+    type: pickList
+    default: LastSuccessfulBuild
+    options: [LastSuccessfulBuild, BuildNumber]
+    required: true
+  - name: ciBuildNumber
+    type: string
+    default: '1'
+    requiredWhen: ciBuild = BuildNumber
+  - name: itemPattern
+    type: multiLine
+    default: '**'
+  - name: downloadCommitsAndWorkItems
+    type: boolean
+    default: 'false'
+  - name: startCiBuildNumber
+    type: string
+  - name: artifactDetailsFileNameSuffix
+    type: string
+  - name: propagatedArtifacts
+    type: boolean
+    default: 'false'
+    options: ['true', 'false']
+    unsupportedValues:
+      'true': it reads the artifacts from cloud object storage, and cloud connections are not built yet
+  - name: artifactProvider
+    type: pickList
+    default: objectStorage
+    options: [objectStorage]
+    unsupported: it applies to propagatedArtifacts only, and cloud connections are not built yet
+  - name: ConnectedServiceNameCloud
+    type: connection:cloud
+    unsupported: cloud connections are not built yet
+  - name: storageAccountName
+    type: string
+    unsupported: it applies to propagatedArtifacts only, and cloud connections are not built yet
+  - name: containerName
+    type: string
+    unsupported: it applies to propagatedArtifacts only, and cloud connections are not built yet
+  - name: commonVirtualPath
+    type: string
+    unsupported: it applies to propagatedArtifacts only, and cloud connections are not built yet

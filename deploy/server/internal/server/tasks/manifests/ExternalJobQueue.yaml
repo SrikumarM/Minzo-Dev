@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/ExternalJobQueue.md. Keep the two in step.
+name: ExternalJobQueue
+version: 1.0.0
+friendlyName: Queue an external CI job
+description: Queues a job on an external CI server through its REST API, streams its console output and passes or fails with its result.
+category: Build
+pools: [agent]
+inputs:
+  - name: serverEndpoint
+    type: connection:generic
+    required: true
+  - name: jobName
+    type: string
+    required: true
+  - name: isMultibranchJob
+    type: boolean
+    default: 'false'
+  - name: multibranchPipelineBranch
+    type: string
+    requiredWhen: isMultibranchJob = true
+  - name: captureConsole
+    type: boolean
+    default: 'true'
+  - name: capturePipeline
+    type: boolean
+    default: 'true'
+  - name: isParameterizedJob
+    aliases: [parameterizedJob]
+    type: boolean
+    default: 'false'
+  - name: jobParameters
+    type: multiLine
+  - name: failOnUnstableResult
+    type: boolean
+    default: 'false'
+  - name: retryCount
+    type: string
+    default: '3'
+  - name: delayBetweenRetries
+    type: string
+    default: '60'
+outputs:
+  - name: EXTERNAL_JOB_ID

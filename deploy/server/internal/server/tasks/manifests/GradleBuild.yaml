@@ -62,17 +62,17 @@ inputs:
     default: 'false'
     options: ['true', 'false']
     unsupportedValues:
-      'true': SonarQube analysis needs CodeQualityPrepare@1, which is not built yet
+      'true': 'the sonarQubeRunAnalysis option is not built yet; run CodeQualityPrepare@1 with scannerMode: other and the sonar task, with the plugin applied in the build script'
   - name: sqGradlePluginVersionChoice
     type: pickList
     default: specify
     options: [specify, build]
-    unsupported: SonarQube analysis needs CodeQualityPrepare@1, which is not built yet
+    unsupported: 'the sonarQubeRunAnalysis option is not built yet; run CodeQualityPrepare@1 with scannerMode: other and the sonar task, with the plugin applied in the build script'
   - name: sonarQubeGradlePluginVersion
     aliases: [sqGradlePluginVersion]
     type: string
     default: 2.6.1
-    unsupported: SonarQube analysis needs CodeQualityPrepare@1, which is not built yet
+    unsupported: 'the sonarQubeRunAnalysis option is not built yet; run CodeQualityPrepare@1 with scannerMode: other and the sonar task, with the plugin applied in the build script'
   - name: checkStyleRunAnalysis
     aliases: [checkstyleAnalysisEnabled]
     type: boolean

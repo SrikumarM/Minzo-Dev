@@ -18,12 +18,13 @@ code analysis with SonarQube, Checkstyle, FindBugs, PMD or SpotBugs.
 | Automatic demands | None |
 | Pool | Agent pools. Not available in `pool: server`. |
 
-The task applies no analysis plugin yet. `sonarQubeRunAnalysis: true` needs `CodeQualityPrepare@1`,
-which is not built, and `checkStyleRunAnalysis`, `findBugsRunAnalysis`, `pmdRunAnalysis` and
-`spotBugsAnalysis` set to `true` are compile errors, as are `sqGradlePluginVersionChoice`,
-`sonarQubeGradlePluginVersion`, `spotBugsGradlePluginVersionChoice` and
-`spotbugsGradlePluginVersion` ([TD-152](../tech-debt.md#register)). Apply the plugins in the build
-script instead. FindBugs does not run on current JDKs: use SpotBugs.
+The task applies no analysis plugin yet. The `sonarQubeRunAnalysis` option is not built yet: run
+`CodeQualityPrepare@1` with `scannerMode: other` and the `sonar` task, with the plugin applied in
+the build script. `sonarQubeRunAnalysis: true`, `checkStyleRunAnalysis`, `findBugsRunAnalysis`,
+`pmdRunAnalysis` and `spotBugsAnalysis` set to `true` are compile errors, as are
+`sqGradlePluginVersionChoice`, `sonarQubeGradlePluginVersion`, `spotBugsGradlePluginVersionChoice`
+and `spotbugsGradlePluginVersion` ([TD-152](../tech-debt.md#register)). Apply the other plugins in
+the build script instead. FindBugs does not run on current JDKs: use SpotBugs.
 
 ## Inputs
 

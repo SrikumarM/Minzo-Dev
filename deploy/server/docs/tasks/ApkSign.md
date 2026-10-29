@@ -1,8 +1,8 @@
 # ApkSign@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented after v1, in batch T3-5 ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
 
-> Tier: T3. Backlog.
+> Tier: T3. Implemented after the v1 core.
 
 ## Purpose
 
@@ -15,7 +15,7 @@ from the secure file library and is removed from the agent when the step ends.
 |---|---|
 | Platforms | Linux, Windows and macOS |
 | Requirements | A JDK and the Android SDK build tools (`apksigner`, `zipalign`). |
-| Automatic demands | `JDK` |
+| Automatic demands | `java`, the capability an agent reports when `java` is on its `PATH`. |
 | Pool | Agent pools. Not available in `pool: server`. |
 
 ## Inputs
@@ -32,10 +32,10 @@ from the secure file library and is removed from the agent when the step ends.
 | `apksignerKeyPassword` | `keyPass` | string | — | — | No. Shown when `apksign` = `true`. | Password of the key. Pass it from a secret variable. |
 | `apksignerVersion` | — | string | `latest` | — | No. Shown when `apksign` = `true`. | Build-tools version that provides `apksigner`. `latest` picks the newest one installed. |
 | `apksignerArguments` | — | string | `--verbose` | — | No. Shown when `apksign` = `true`. | Extra arguments for `apksigner`. |
-| `apksignerFile` | `apksignerLocation` | string | — | — | No. Shown when `apksign` = `true`. | Full path of an `apksigner` to use instead of the one from the SDK. |
+| `apksignerFile` | `apksignerLocation` | string | — | — | No. Shown when `apksign` = `true`. | Path of an `apksigner` to use instead of the one from the SDK (relative to `System.DefaultWorkingDirectory`). |
 | `zipalign` | — | boolean | `true` | `true`, `false` | No | Align the APK files with `zipalign`. |
 | `zipalignVersion` | — | string | `latest` | — | No. Shown when `zipalign` = `true`. | Build-tools version that provides `zipalign`. `latest` picks the newest one installed. |
-| `zipalignFile` | `zipalignLocation` | string | — | — | No. Shown when `zipalign` = `true`. | Full path of a `zipalign` to use instead of the one from the SDK. |
+| `zipalignFile` | `zipalignLocation` | string | — | — | No. Shown when `zipalign` = `true`. | Path of a `zipalign` to use instead of the one from the SDK (relative to `System.DefaultWorkingDirectory`). |
 
 ## Outputs
 
@@ -44,12 +44,32 @@ None.
 ## Behaviour
 
 1. The agent expands `$(var)` macros in the inputs.
-2. The task matches `apkFiles`. No match fails the task.
-3. With `zipalign: true`, it aligns each APK first. Alignment comes before signing, because
+2. The task matches `apkFiles` under `Build.SourcesDirectory`, with the patterns of
+   [`FileCopy@1`](FileCopy.md); an absolute pattern is matched from its own folder. No match fails
+   the task.
+3. It finds each tool it needs before it changes anything: the file `zipalignFile` or
+   `apksignerFile` names, when set; otherwise the `build-tools/<version>` folder of the Android
+   SDK in `ANDROID_HOME`, or `ANDROID_SDK_ROOT` when that is unset, where `latest` is the newest
+   release folder (a preview such as `36.0.0-rc1` is not picked); otherwise the tool on the
+   step's `PATH`, when neither variable is set. A tool that is not found fails the task.
+4. With `zipalign: true`, it aligns each APK first with `zipalign <page> -f 4 <apk>
+   <apk>.aligned` and then replaces the APK with the aligned file. `<page>` aligns uncompressed
+   native libraries to memory pages: `-P 16` (16 KB pages) when `zipalign` comes from
+   build-tools 35 or later, and `-p` (4 KB pages) from an older release, or from `zipalignFile`
+   or the `PATH`, where the release is unknown and `-p` works with every release. Alignment comes before signing, because
    `apksigner` signatures do not survive a later alignment.
-4. With `apksign: true`, it downloads the keystore and signs each APK with `apksigner sign`.
-5. It deletes the downloaded keystore, also when a step above fails.
-6. A tool that is missing, or that exits with a non-zero code, fails the task.
+5. With `apksign: true`, it fetches the keystore into a file of its own in
+   `$(Agent.TempDirectory)`, readable by the agent user only, and signs each APK with
+   `apksigner sign --ks <keystore> --ks-pass env:APKSIGN_KS_PASS [--ks-key-alias <alias>]
+   [--key-pass env:APKSIGN_KEY_PASS] <apksignerArguments> <apk>`. The passwords reach
+   `apksigner` through those two environment variables of its process, never on its command
+   line, and the masker hides them in the log. Without `apksignerKeyPassword`, `apksigner` uses
+   the keystore password for the key. The server gives the keystore to the job only because this
+   step names it.
+6. It deletes the keystore file when the step ends, also when a step above fails; the job end
+   empties `Agent.TempDirectory` should the agent stop first.
+7. A tool that exits with a non-zero code fails the task at that APK. The signature is not
+   verified separately; add `apksigner verify` in a script step when a pipeline needs it.
 
 ## Examples
 

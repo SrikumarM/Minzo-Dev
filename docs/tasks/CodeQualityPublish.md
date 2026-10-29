@@ -1,13 +1,13 @@
 # CodeQualityPublish@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented after v1, in batch T3-5 ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
 
-> Tier: T3. Backlog.
+> Tier: T3. Implemented after the v1 core.
 
 ## Purpose
 
-Waits for the SonarQube server to finish processing this job's analyses, then shows the
-quality gate result on the run.
+Waits for the SonarQube server to finish processing this job's analyses, then logs each
+quality gate result and sets `CodeQuality.QualityGateStatus`.
 
 ## Platforms & demands
 
@@ -33,23 +33,32 @@ None.
 ## Behaviour
 
 1. The agent expands `$(var)` macros in the inputs.
-2. The task finds the analyses that this job uploaded. When there are none, the task fails.
-3. It polls the server until each analysis is processed. Processing that takes longer than
-   `pollingTimeoutSec` seconds fails the task.
-4. It adds the quality gate status of each analysis to the run's summary and as a run
-   property.
-5. A failed quality gate is shown on the run, but it does not fail the step. To stop the run
-   on a failed gate, check the status in a later `script` step.
+2. The task finds the analyses that this job uploaded: the `report-task.txt` file each
+   analysis after a `CodeQualityPrepare@1` step wrote. When there are none, the task fails.
+3. It polls the server (`GET /api/ce/task`, every 2 seconds) until each analysis is processed,
+   with the credentials of the `CodeQualityPrepare@1` connection, sent only to that
+   connection's server. Processing that takes longer than `pollingTimeoutSec` seconds in all
+   fails the task, and so does processing that ends `FAILED` or `CANCELED`.
+4. It reads the quality gate of each analysis (`GET /api/qualitygates/project_status`) and
+   logs its status, the project's dashboard link and each gate condition. The run page has no
+   summary section or run properties yet, so the log replaces them
+   ([TD-197](../tech-debt.md#register)). The variable `CodeQuality.QualityGateStatus` holds
+   the worst status of the job's analyses (`ERROR`, `WARN`, `OK` or `NONE`) for later steps.
+5. A failed quality gate (`ERROR`) adds a warning and ends the step Succeeded with issues, but
+   it does not fail the step. To stop the run on a failed gate, check
+   `$(CodeQuality.QualityGateStatus)` in a later `script` step.
+6. `pollingTimeoutSec` that is not a whole number of seconds above 0 fails the task.
 
 ## Examples
 
-Publish the gate result with a longer wait:
+Publish the gate result with a longer wait, then stop the run on a failed gate:
 
 ```yaml
 steps:
   - task: CodeQualityPublish@1
     inputs:
       pollingTimeoutSec: '600'
+  - script: test "$(CodeQuality.QualityGateStatus)" != ERROR
 ```
 
 ## Migrating

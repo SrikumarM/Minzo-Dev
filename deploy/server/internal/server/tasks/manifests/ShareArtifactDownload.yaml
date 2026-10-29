@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/ShareArtifactDownload.md. Keep the two in step.
+name: ShareArtifactDownload
+version: 1.0.0
+friendlyName: Download artifacts from a file share
+description: Copies an artifact folder that an earlier process left on a file share, a UNC path or a mounted folder, onto the agent.
+category: Utility
+pools: [agent]
+inputs:
+  - name: filesharePath
+    type: string
+    required: true
+  - name: artifactName
+    type: string
+    required: true
+  - name: itemPattern
+    type: multiLine
+    default: '**'
+  - name: downloadPath
+    type: filePath
+    default: $(System.ArtifactsDirectory)
+    required: true
+  - name: parallelizationLimit
+    type: string
+    default: '8'

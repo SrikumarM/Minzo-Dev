@@ -29,7 +29,8 @@ These inputs are compile errors until the work they need exists:
 - `mavenAuthenticateFeed: true`: the platform's package feeds are backlog. Put the credentials in
   the Maven settings.
 - `sonarQubeRunAnalysis: true`, `isJacocoCoverageReportXML` and `sqMavenPluginVersionChoice`:
-  SonarQube analysis needs `CodeQualityPrepare@1`, which is not built.
+  the `sonarQubeRunAnalysis` option is not built yet. Run `CodeQualityPrepare@1` with
+  `scannerMode: other` and the `sonar-maven-plugin` goal in `goals`.
 - `findBugsRunAnalysis: true`: FindBugs does not run on current JDKs. Use `spotBugsRunAnalysis`.
 
 ## Inputs

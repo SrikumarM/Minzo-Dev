@@ -61,7 +61,8 @@ Tier 3 follows, in the same way: tasks without platform work first (CmdScript, S
    with the Docker, Helm and kubectl installers. T3-2 (those, ImageStructureTest and InstallRuby,
    over a new `kubernetes` connection kind) and T3-3 (the Maven, Gradle, pip, twine and Cargo
    feed logins and PodInstall) are built, and so is T3-4 (the git-host API tasks, see the
-   addendum below). The tasks that need a new service or a macOS agent remain.
+   addendum below), and T3-5 (the file-share, signing, code-quality and external CI server
+   tasks, over the `generic` connection kind). Only the three tasks that need a macOS agent remain.
 
 ## Addendum: how the batches were built (2026-10-28)
 

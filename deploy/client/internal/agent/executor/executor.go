@@ -101,6 +101,7 @@ type job struct {
 	endsMu   sync.Mutex
 	ends     []func() error    // what tasks undo when the job ends (sshkey.go atJobEnd)
 	sshAgent []string          // NAME=value of the ssh-agent SshKeySetup@1 started (sshkey.go), under endsMu
+	quality  *codeQualityState // the last CodeQualityPrepare@1's settings (codequality.go), under endsMu
 	outputs  map[string]output // non-secret outputs by lower-cased <name>.<variable>
 	caches   sync.Map          // *cacheState by the seq of its PipelineCache@1 restore step (cache.go)
 

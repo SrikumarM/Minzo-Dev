@@ -44,7 +44,7 @@ func downloadSecureFile(ctx context.Context, s *stepRun, ref string) (string, er
 
 // fetchSecureFile asks the server for the secure file ref names. The server gives a job only a
 // file that a step of its stored message names in its secure-file input (SecureFileDownload@1,
-// SshKeySetup@1).
+// SshKeySetup@1, ApkSign@1).
 func fetchSecureFile(ctx context.Context, s *stepRun, ref string) (protocol.SecureFileResponse, error) {
 	var f protocol.SecureFileResponse
 	if err := s.try(ctx, "Downloading the secure file", func(ctx context.Context) (err error) {

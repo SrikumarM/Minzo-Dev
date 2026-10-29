@@ -195,7 +195,7 @@ func (s *Server) logLines(c *agentCall) error {
 	return noContent(c, store.AddLogLines(c.r.Context(), s.pool, k, b.StepSeq, b.FromLine, b.Lines))
 }
 
-// secureFile answers a SecureFileDownload@1 or SshKeySetup@1 step with the file it names (R18,
+// secureFile answers a SecureFileDownload@1, SshKeySetup@1 or ApkSign@1 step with the file it names (R18,
 // KTD10). Any file the job may not have is the same 404, so a job cannot probe for others.
 func (s *Server) secureFile(c *agentCall) error {
 	k, err := jobKey(c)

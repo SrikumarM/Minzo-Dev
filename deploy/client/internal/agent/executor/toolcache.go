@@ -99,6 +99,7 @@ type fetchOpts struct {
 	delay   time.Duration // fixed wait between attempts; 0 waits 1 s more after each attempt
 	timeout time.Duration // per request; 0 means none
 	header  http.Header
+	client  *http.Client // nil means toolClient
 }
 
 func (o fetchOpts) tries() int {
@@ -178,7 +179,11 @@ func fetchOnce(ctx context.Context, u string, o fetchOpts, read func(io.Reader, 
 		req.Header[k] = v
 	}
 	req.Header.Set("User-Agent", "ci-agent/"+version.Version)
-	resp, err := toolClient.Do(req)
+	c := toolClient
+	if o.client != nil {
+		c = o.client
+	}
+	resp, err := c.Do(req)
 	if err != nil {
 		var ue *url.Error
 		if errors.As(err, &ue) {

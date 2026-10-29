@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/CodeQualityPublish.md. Keep the two in step.
+name: CodeQualityPublish
+version: 1.0.0
+friendlyName: Publish SonarQube quality gate
+description: Waits for the SonarQube server to process the job's analyses and logs each quality gate result; a failed gate is a warning.
+category: Build
+pools: [agent]
+inputs:
+  - name: pollingTimeoutSec
+    type: string
+    default: '300'
+    required: true

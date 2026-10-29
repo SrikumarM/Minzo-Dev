@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/CodeQualityPrepare.md. Keep the two in step.
+name: CodeQualityPrepare
+version: 1.0.0
+friendlyName: Prepare SonarQube analysis
+description: Checks the SonarQube server, stores the settings for the later code-quality steps of the job, and installs the scanner, running the .NET scanner's begin step.
+category: Build
+pools: [agent]
+inputs:
+  - name: SonarQube
+    type: connection:generic
+    required: true
+  - name: scannerMode
+    type: pickList
+    default: dotnet
+    options: [dotnet, cli, other]
+    required: true
+  - name: msBuildVersion
+    aliases: [dotnetScannerVersion]
+    type: string
+  - name: cliVersion
+    aliases: [cliScannerVersion]
+    type: string
+  - name: configMode
+    type: pickList
+    default: file
+    options: [file, manual]
+    requiredWhen: scannerMode = cli
+  - name: configFile
+    type: string
+    default: sonar-project.properties
+  - name: cliProjectKey
+    type: string
+    requiredWhen: scannerMode = cli and configMode = manual
+  - name: projectKey
+    type: string
+    requiredWhen: scannerMode = dotnet
+  - name: cliProjectName
+    type: string
+  - name: projectName
+    type: string
+  - name: cliProjectVersion
+    type: string
+    default: '1.0'
+  - name: projectVersion
+    type: string
+    default: '1.0'
+  - name: cliSources
+    type: string
+    default: .
+    requiredWhen: scannerMode = cli and configMode = manual
+  - name: extraProperties
+    type: multiLine
+    default: "# Additional properties that will be passed to the scanner, \n# Put one key=value per line, example:\n# sonar.exclusions=**/*.bin"

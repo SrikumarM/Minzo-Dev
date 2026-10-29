@@ -1,0 +1,69 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/ImageSign.md. Keep the two in step.
+name: ImageSign
+version: 1.0.0
+friendlyName: Image signing
+description: Installs the Notary Project CLI, notation, and verifies container image signatures with a trust policy and trust store from the repository.
+category: Utility
+pools: [agent]
+inputs:
+  - name: command
+    type: pickList
+    default: install
+    options: [install, sign, verify]
+    required: true
+  - name: isCustomVersion
+    type: boolean
+    default: 'false'
+  - name: version
+    type: string
+    default: 1.3.2
+  - name: url
+    type: string
+    requiredWhen: command = install and isCustomVersion = true
+  - name: checksum
+    type: string
+    requiredWhen: command = install and isCustomVersion = true
+  - name: artifactRefs
+    type: string
+    requiredWhen: command = sign or verify
+  - name: trustPolicy
+    type: filePath
+    requiredWhen: command = verify
+  - name: trustStore
+    type: filePath
+    requiredWhen: command = verify
+  - name: signatureFormat
+    type: pickList
+    default: cose
+    options: [cose, jws]
+  - name: allowReferrersAPI
+    type: boolean
+    default: 'false'
+  # sign has one plugin, and it needs a cloud connection, so command: sign is a compile error,
+  # whether plugin is set or left to its default.
+  - name: plugin
+    type: pickList
+    default: cloudKeyVault
+    options: [cloudKeyVault]
+    unsupportedValues:
+      cloudKeyVault: it reaches the key vault through a cloud connection, and cloud connections are not built yet
+    requiredWhen: command = sign
+  - name: kvPluginVersion
+    type: string
+    default: 1.2.1
+  - name: kvServiceConection
+    type: connection:cloud
+    unsupported: cloud connections are not built yet
+  - name: keyid
+    type: string
+  - name: caCertBundle
+    type: filePath
+  - name: selfSigned
+    type: boolean
+    default: 'false'
+  - name: timestampURL
+    type: string
+  - name: timestampRootCert
+    type: filePath

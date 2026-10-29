@@ -132,6 +132,10 @@ Tier 3 is built the same way. These batches are built:
 - T3-4: `PullRequestComment@1`, `GitReleaseManage@1` and `ReleaseAssetDownload@1`, which call
   the git host's API from the agent over a `git` connection that neither polls nor reports
   status.
+- T3-5: `ShareArtifactDownload@1`, `ApkSign@1`, `ImageSign@1` (`install` and `verify`),
+  `CodeQualityPrepare@1`, `CodeQualityAnalyze@1`, `CodeQualityPublish@1`, `ExternalJobQueue@1` and
+  `ExternalJobArtifactDownload@1`, over the `generic` connection kind. `XcodeBuild@1`,
+  `InstallSigningCertificate@1` and `InstallProvisioningProfile@1` wait for macOS agents.
 
 Some inputs of these tasks are still compile errors; each page says which and why.
 
@@ -205,7 +209,7 @@ Some inputs of these tasks are still compile errors; each page says which and wh
 | [`CMakeBuild@1`](CMakeBuild.md) | T3 | Runs `cmake` with the arguments you give, in a build folder that the task creates when it does not exist. |
 | [`CodeQualityAnalyze@1`](CodeQualityAnalyze.md) | T3 | Runs the SonarQube scanner set up by `CodeQualityPrepare@1` and uploads the analysis to the server. |
 | [`CodeQualityPrepare@1`](CodeQualityPrepare.md) | T3 | Sets up a SonarQube analysis before the build. |
-| [`CodeQualityPublish@1`](CodeQualityPublish.md) | T3 | Waits for the SonarQube server to finish processing this job's analyses, then shows the quality gate result on the run. |
+| [`CodeQualityPublish@1`](CodeQualityPublish.md) | T3 | Waits for the SonarQube server to finish processing this job's analyses, then logs each quality gate result and sets `CodeQuality.QualityGateStatus`. |
 | [`ExternalJobQueue@1`](ExternalJobQueue.md) | T3 | Queues a job on an external CI server and, by default, streams its console output and waits for it to finish. |
 | [`GruntRun@1`](GruntRun.md) | T3 | Runs Grunt tasks from a Gruntfile through the project's local `grunt-cli`. |
 | [`GulpRun@1`](GulpRun.md) | T3 | Runs gulp tasks from a gulpfile. |

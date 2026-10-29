@@ -117,16 +117,16 @@ inputs:
     default: 'false'
     options: ['true', 'false']
     unsupportedValues:
-      'true': SonarQube analysis needs CodeQualityPrepare@1, which is not built yet
+      'true': 'the sonarQubeRunAnalysis option is not built yet; run CodeQualityPrepare@1 with scannerMode: other and the sonar-maven-plugin goal in goals'
   - name: isJacocoCoverageReportXML
     type: boolean
     default: 'false'
-    unsupported: SonarQube analysis needs CodeQualityPrepare@1, which is not built yet
+    unsupported: 'the sonarQubeRunAnalysis option is not built yet; run CodeQualityPrepare@1 with scannerMode: other and the sonar-maven-plugin goal in goals'
   - name: sqMavenPluginVersionChoice
     type: pickList
     default: latest
     options: [latest, pom]
-    unsupported: SonarQube analysis needs CodeQualityPrepare@1, which is not built yet
+    unsupported: 'the sonarQubeRunAnalysis option is not built yet; run CodeQualityPrepare@1 with scannerMode: other and the sonar-maven-plugin goal in goals'
   - name: checkStyleRunAnalysis
     aliases: [checkstyleAnalysisEnabled]
     type: boolean

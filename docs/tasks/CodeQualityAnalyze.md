@@ -1,8 +1,8 @@
 # CodeQualityAnalyze@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented after v1, in batch T3-5 ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)).
 
-> Tier: T3. Backlog.
+> Tier: T3. Implemented after the v1 core.
 
 ## Purpose
 
@@ -14,7 +14,7 @@ server. For .NET builds it runs the scanner's `end` step after the build.
 | Item | Value |
 |---|---|
 | Platforms | Linux, Windows and macOS |
-| Requirements | A `CodeQualityPrepare@1` step earlier in the same job, with `scannerMode` `dotnet` or `cli`. A JDK for the scanner. |
+| Requirements | A `CodeQualityPrepare@1` step earlier in the same job, with `scannerMode` `dotnet` or `cli`. A JDK for the scanner. With `dotnet`, `dotnet` on the step's `PATH`. |
 | Automatic demands | None |
 | Pool | Agent pools. Not available in `pool: server`. |
 
@@ -33,10 +33,18 @@ None.
 ## Behaviour
 
 1. The agent expands `$(var)` macros in the inputs.
-2. The task reads the settings that `CodeQualityPrepare@1` stored. When there are none, the
-   task fails.
-3. It picks the Java from `jdkversion`. No usable Java fails the task.
-4. It runs the scanner: the `end` step for `dotnet`, or the standalone scanner for `cli`.
+2. The task reads the settings that the last `CodeQualityPrepare@1` of the job stored. When
+   there are none, the task fails. After `scannerMode: other` there is nothing to run, and the
+   task fails: the Maven or Gradle step runs that analysis.
+3. It picks the Java from `jdkversion`: the variable or agent environment variable it names,
+   else `JAVA_HOME`. With neither, the standalone scanner runs the `java` on the step's `PATH`.
+   With `cli`, no usable Java fails the task. The scanner gets the Java as `JAVA_HOME`.
+4. It runs the scanner, with the settings in the environment variable
+   `SONARQUBE_SCANNER_PARAMS` and the token in `SONAR_TOKEN`, never on the command line: the
+   .NET scanner's `end` step for `dotnet`, in the folder where `begin` ran, or the standalone
+   scanner for `cli`, in `System.DefaultWorkingDirectory`. The task starts the standalone
+   scanner's Java itself, as the scanner's start script does, with the options in the
+   environment variable `SONAR_SCANNER_OPTS` when it is set.
 5. The scanner uploads the report to the server. A non-zero exit code fails the task.
 
 ## Examples
