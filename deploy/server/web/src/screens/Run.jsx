@@ -2,7 +2,7 @@
 //
 // Run (docs/web-ui.md section 6, design 5, plan R71-R73, R82-R86): the approvals banner, the header
 // (status, "#number - commit message", the pipeline, Run new and an overflow menu with Cancel,
-// Redeploy, Copy link and Retain), the retention banner, then two tabs. Summary holds the summary
+// Redeploy, Copy link, Retain and Delete), the retention banner, then two tabs. Summary holds the summary
 // card, the errors, the Stages and Jobs sub-tabs (stage cards with rerun, or the jobs and their
 // log), the Repositories table and the git status; Tests shows the published test runs and coverage
 // (run/Tests.jsx); Environments lists the run's deployment jobs.
@@ -26,8 +26,9 @@ import { Panel } from '../ui/Panel.jsx';
 import { Status } from '../ui/Status.jsx';
 import { Tabs } from '../ui/Tabs.jsx';
 import { useToast } from '../ui/Toast.jsx';
-import { pipelinesOf } from './Pipelines.jsx';
+import { PAUSED, pipelinesOf } from './Pipelines.jsx';
 import { QueueDialog } from './QueueDialog.jsx';
+import { DeleteRun } from './run/DeleteRun.jsx';
 import { Environments } from './run/Environments.jsx';
 import { Jobs } from './run/Jobs.jsx';
 import { Repositories } from './run/Repositories.jsx';
@@ -84,7 +85,7 @@ function RunPage({ id, session }) {
   const lastAuto = useRef(null); // the log stays open on the step it followed once the run ends
   const [tab, setTab] = useState('summary');
   const [view, setView] = useState(/(^|[#&])step=/.test(location.hash) ? 'jobs' : 'stages'); // a log anchor opens the Jobs view
-  const [dialog, setDialog] = useState(null); // 'queue', 'review' or 'leases'
+  const [dialog, setDialog] = useState(null); // 'queue', 'review', 'leases' or 'delete'
   const act = useAction();
 
   if (!d) {
@@ -100,6 +101,7 @@ function RunPage({ id, session }) {
   const can = (perm) => session.can(perm, run.project);
   const pipeline = pipes.data?.find((p) => p.id === run.pipelineId);
   const done = run.status === 'completed';
+  const paused = pipeline?.enabled === false; // a disabled pipeline takes no new run, a redeploy included
   // pick opens a log in the Jobs view: an error's step, a job from a stage card, or a tree row.
   const pick = (p) => {
     setPicked({ ...p, at: Date.now() });
@@ -131,10 +133,11 @@ function RunPage({ id, session }) {
 
   const items = [];
   if (!done && can('runs.cancel')) items.push({ label: 'Cancel', danger: true, onSelect: cancel });
-  if (canRedeploy(run) && can('runs.redeploy')) items.push({ label: 'Redeploy', onSelect: redeploy });
+  if (canRedeploy(run) && can('runs.redeploy')) items.push({ label: 'Redeploy', onSelect: redeploy, disabled: paused, title: paused ? PAUSED : undefined });
   items.push({ label: 'Copy link', onSelect: copy });
   if (pin?.releasable) items.push({ label: 'Release my pin', onSelect: release });
   else if (!pin && done && can('runs.retain')) items.push({ label: 'Retain', onSelect: retain });
+  if (can('runs.delete')) items.push({ label: 'Delete', danger: true, onSelect: () => setDialog('delete') });
 
   const b = 'font-semibold text-ink';
   const { lamp } = statusOf(run);
@@ -188,7 +191,7 @@ function RunPage({ id, session }) {
           </div>
           <div className="flex items-center gap-2">
             {pipeline && can('runs.queue') && (
-              <button type="button" className="primary" onClick={() => setDialog('queue')}>
+              <button type="button" className="primary" disabled={paused} title={paused ? PAUSED : undefined} onClick={() => setDialog('queue')}>
                 Run new
               </button>
             )}
@@ -249,6 +252,15 @@ function RunPage({ id, session }) {
       )}
       {dialog === 'review' && <Review project={run.project} approvals={approvals} onClose={() => setDialog(null)} onDecided={poll.reload} />}
       {dialog === 'leases' && <LeasesDialog runId={run.id} title={runTitle(run)} onClose={() => setDialog(null)} onChange={refresh} />}
+      {dialog === 'delete' && (
+        <DeleteRun
+          run={run}
+          onClose={(done) => {
+            setDialog(null);
+            if (done) navigate(projectPath(run.project, `/pipelines/${run.pipelineId}`));
+          }}
+        />
+      )}
     </>
   );
 }

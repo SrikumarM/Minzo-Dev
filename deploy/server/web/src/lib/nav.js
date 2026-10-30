@@ -15,13 +15,14 @@ const GROUPS = [
     items: [
       { screen: 'Pipelines', icon: 'pipelines', rest: '/pipelines', routes: ['pipelines', 'pipelines-new', 'pipeline', 'pipeline-edit'] },
       { screen: 'Environments', icon: 'environments', rest: '/environments', routes: ['environments', 'environment'] },
-      { screen: 'Templates', icon: 'templates', rest: '/templates', routes: ['templates', 'template'] },
     ],
   },
   {
     id: 'agents',
     label: 'Agents',
     items: [
+      // Template libraries are global, like pools (ADR 0031).
+      { screen: 'Templates', icon: 'templates', path: '/templates', routes: ['templates', 'template'] },
       // Pools and agents opens the pools tab for a caller who cannot view agents (R7).
       { screen: 'Pools and agents', icon: 'agents', path: '/agents', without: ['agents.view', '/pools'], routes: ['agents', 'pools'] },
       { screen: 'Tokens', icon: 'tokens', path: '/admin/regtokens', routes: ['regtokens'] },
@@ -62,12 +63,15 @@ export const SWITCH_LIMIT = 20;
 const grants = (effective, judged, project) =>
   (judged === 'project' && project != null && effective.projects[project]) || effective.global;
 
+// scopeOf is the scope the caller holds perm at in project: 'own', 'all' or undefined (not held).
+export function scopeOf(catalogue, effective, perm, project) {
+  const entry = catalogue.find((e) => e.id === perm);
+  return entry ? grants(effective, entry.judged, project)[perm] : undefined;
+}
+
 // can tells whether the caller holds perm, at Own or All scope, in project (leave it out on a
 // global screen; pass the item's own project on /runs/{id}).
-export function can(catalogue, effective, perm, project) {
-  const entry = catalogue.find((e) => e.id === perm);
-  return Boolean(entry && grants(effective, entry.judged, project)[perm]);
-}
+export const can = (catalogue, effective, perm, project) => Boolean(scopeOf(catalogue, effective, perm, project));
 
 // stored is the listed project that name matches without regard to case, else undefined: names
 // ignore case (R3), so a remembered or typed spelling still finds its project.

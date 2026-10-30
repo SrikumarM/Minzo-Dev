@@ -14,8 +14,6 @@ const ROUTES = {
   'pipelines-new': '/p/:project/pipelines/new',
   pipeline: '/p/:project/pipelines/:id',
   'pipeline-edit': '/p/:project/pipelines/:id/edit',
-  templates: '/p/:project/templates',
-  template: '/p/:project/templates/:id',
   environments: '/p/:project/environments',
   environment: '/p/:project/environments/:id',
   connections: '/p/:project/connections',
@@ -23,6 +21,8 @@ const ROUTES = {
   approvals: '/approvals',
   agents: '/agents',
   pools: '/pools',
+  templates: '/templates',
+  template: '/templates/:id',
   regtokens: '/admin/regtokens',
   users: '/admin/users',
   audit: '/admin/audit',
@@ -84,10 +84,13 @@ export function landing(next, projects, last) {
 }
 
 // redirect is where a moved path goes, else null: the Approvals inbox became the Dashboard's
-// approvals panel, so /approvals opens the Dashboard of the last project (plan R81, KTD6), and the
-// removed Tasks screen opens the Guide, which lists every task (M14d R20).
+// approvals panel, so /approvals opens the Dashboard of the last project (plan R81, KTD6), the
+// removed Tasks screen opens the Guide, which lists every task (M14d R20), and the project
+// Templates screens open the global ones, where a library keeps its id (ADR 0031).
 export function redirect(path, projects, last) {
   if (path === '/tasks') return '/guide';
+  const old = path.match(/^\/p\/[^/]+(\/templates(?:\/\d+)?)$/);
+  if (old) return old[1];
   return match(path).name === 'approvals' ? landing(null, projects, last) : null;
 }
 

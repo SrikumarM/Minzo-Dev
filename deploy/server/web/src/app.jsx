@@ -3,7 +3,7 @@
 // The shell (docs/web-ui.md sections 1 and 19): session bootstrap, the sidebar, routes.
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { api, configure } from './lib/api.js';
-import { NAV_KEY, can, parse, sidebar, stateValue, stored, toggleGroup, toggleRail } from './lib/nav.js';
+import { NAV_KEY, can, parse, scopeOf, sidebar, stateValue, stored, toggleGroup, toggleRail } from './lib/nav.js';
 import { canonicalProject, landing, redirect } from './lib/router.js';
 import { read, write } from './lib/storage.js';
 import { SessionContext, navigate, usePoll, useRoute } from './hooks.js';
@@ -53,7 +53,7 @@ export const BRAND = 'flex items-center gap-2.5 px-1.5 text-base font-extrabold 
 //   query    URLSearchParams of the address
 //   session  {me (GET /api/me, with effective), roles (GET /api/roles items), projects (names from
 //            GET /api/projects), catalogue (GET /api/permissions items), can(perm, project),
-//            reload()}: can() judges perm like the server (lib/nav.js); leave project out on a global
+//            scope(perm, project) ('own', 'all' or undefined), reload()}: can() judges perm like the server (lib/nav.js); leave project out on a global
 //            screen, and pass the run's own project on /runs/{id}; reload() reads the session again,
 //            so a new project reaches the sidebar and a changed role the menus
 // useSession() returns the same session object.
@@ -166,7 +166,12 @@ export default function App() {
   }
   if (session.me.mustChangePassword) return <ChoosePassword onDone={load} />;
 
-  const value = { ...session, reload: load, can: (perm, project) => can(session.catalogue, session.me.effective, perm, project) };
+  const value = {
+    ...session,
+    reload: load,
+    can: (perm, project) => can(session.catalogue, session.me.effective, perm, project),
+    scope: (perm, project) => scopeOf(session.catalogue, session.me.effective, perm, project),
+  };
   const Screen = route.name === 'home' ? NoProjects : SCREENS[route.name];
   return (
     <SessionContext.Provider value={value}>

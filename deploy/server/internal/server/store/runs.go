@@ -5,6 +5,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strconv"
 	"strings"
 	"time"
@@ -129,11 +130,12 @@ const BuildIDMark = "\uE000"
 
 // CreateRun numbers r with its pipeline's next number, under the pipeline's row lock, and inserts
 // it, writing its id in place of BuildIDMark. Its source_message is what follows the build number in its name, as migration 0011 took it
-// for earlier runs (plan R66). ErrNotFound: no such pipeline. ErrConflict: r's trigger event
-// already made a run of the pipeline on that branch; the transaction is then aborted.
+// for earlier runs (plan R66). ErrNotFound: no such pipeline. ErrPipelineDisabled: the pipeline is
+// disabled; every way a run starts ends here, so this is the one gate. ErrConflict: r's trigger
+// event already made a run of the pipeline on that branch; the transaction is then aborted.
 func CreateRun(ctx context.Context, tx pgx.Tx, r NewRun) (Run, error) {
 	var id int64
-	err := tx.QueryRow(ctx, `WITH n AS (UPDATE pipelines SET run_counter = run_counter + 1 WHERE id = $1 RETURNING run_counter)
+	err := tx.QueryRow(ctx, `WITH n AS (UPDATE pipelines SET run_counter = run_counter + 1 WHERE id = $1 AND enabled RETURNING run_counter)
 		INSERT INTO runs (pipeline_id, number, build_number, name, status, result, finished_at, reason, source_branch,
 			source_sha, resources, parameters, variables, plan, diagnostics, pull_request, trigger_event_id,
 			requested_by_user_id, requested_for, auto_cancel, redeploy_of_run_id, source_message)
@@ -146,7 +148,13 @@ func CreateRun(ctx context.Context, tx pgx.Tx, r NewRun) (Run, error) {
 		r.PipelineID, r.BuildNumber, r.Name, r.Result, r.Reason, r.SourceBranch, r.SourceSHA, r.Resources, r.Parameters,
 		r.Variables, r.Plan, r.Diagnostics, r.PullRequest, r.TriggerEventID, r.RequestedByUserID, r.RequestedFor,
 		r.AutoCancel, r.RedeployOfRunID).Scan(&id)
-	if err = conflict(one(err)); err != nil {
+	if err = conflict(one(err)); errors.Is(err, ErrNotFound) {
+		var enabled bool
+		if tx.QueryRow(ctx, "SELECT enabled FROM pipelines WHERE id = $1", r.PipelineID).Scan(&enabled) == nil && !enabled {
+			return Run{}, ErrPipelineDisabled
+		}
+	}
+	if err != nil {
 		return Run{}, err
 	}
 	if strings.Contains(r.BuildNumber, BuildIDMark) || strings.Contains(r.Name, BuildIDMark) {

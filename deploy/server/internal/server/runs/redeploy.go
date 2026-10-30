@@ -247,6 +247,13 @@ func redeployable(ctx context.Context, db store.DB, src store.Run, pins []int64)
 	if err := json.Unmarshal(src.Plan, &v); err != nil || v.PlanVersion != plan.Version {
 		return refuse(src, "its Plan has version %d, which this server cannot rewrite", v.PlanVersion)
 	}
+	for _, id := range pins {
+		if _, err := store.RunByID(ctx, db, id); errors.Is(err, store.ErrNotFound) {
+			return refuse(src, "run %d, which its pipeline resources pinned, was deleted with its pipeline", id)
+		} else if err != nil {
+			return err
+		}
+	}
 	n := 0
 	for _, id := range append([]int64{src.ID}, pins...) {
 		arts, err := store.RunArtifacts(ctx, db, id)
@@ -281,6 +288,9 @@ func CreateRedeploy(ctx context.Context, tx pgx.Tx, r *Redeploy) (store.Run, err
 	var src store.Run
 	for _, id := range r.locks {
 		locked, err := store.LockRun(ctx, tx, id)
+		if errors.Is(err, store.ErrNotFound) && id != r.src.ID {
+			return store.Run{}, refuse(r.src, "run %d, which its pipeline resources pinned, was deleted with its pipeline", id)
+		}
 		if err != nil {
 			return store.Run{}, err
 		}

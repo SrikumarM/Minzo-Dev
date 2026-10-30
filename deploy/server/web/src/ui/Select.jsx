@@ -6,7 +6,9 @@
 // matches, Enter picks one. The list is a Popover as wide as the field: a click on the field
 // toggles it, and it closes on an outside click, focus leaving and Escape (which leaves a dialog
 // around it open). MultiSelect shows each choice as a chip with a remove button; Backspace in the
-// empty field removes the last chip.
+// empty field removes the last chip. A pick closes the list in both, so a long list never stays
+// over a dialog's buttons, where the next click would pick an option by mistake; a click on the
+// field, Down or typing opens it again.
 // Props: label, hideLabel (keep the label for screen readers only), value (Select: the chosen
 // value or ''; MultiSelect: an array of values), onChange(value or array), and either options
 // ([{value, label}]) or source (a list route such as /api/pools) with toOption(item) => {value, label}.
@@ -56,9 +58,8 @@ function Combo({ label, hideLabel = false, options, source, toOption, picked, on
 
   const pick = (o) => {
     onPick(o.value);
-    setQuery(null);
-    setOpen(multi);
     setActive(0);
+    close();
   };
 
   const keys = (e) => {

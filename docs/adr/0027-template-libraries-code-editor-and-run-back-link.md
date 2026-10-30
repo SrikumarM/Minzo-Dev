@@ -4,7 +4,7 @@
 
 This record answers three requests: a **Templates** menu whose templates pipelines can use next to templates from git, with version history kept by the server and a **Sync** to a git repository for backup; a pipeline YAML editor that works like a code editor; and a back link on the run page. The user guide is [templates.md](../templates.md).
 
-**Status:** Accepted (2026-10-28)
+**Status:** Accepted (2026-10-28). Superseded in part by [ADR 0031](0031-global-template-libraries.md) (2026-10-30): libraries are global and apply to chosen projects, `templates.*` are judged on the global role, sync names the connection's project, and the Files tab is a tree. The rest of this record stands.
 
 ## Context
 

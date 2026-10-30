@@ -29,10 +29,11 @@ type Pipeline struct {
 	Folder        string // its /-separated folder path; "": the root (plan R63)
 	// CreatedByUserID is its creator, who owns it (plan R18); nil: none.
 	CreatedByUserID *int64
+	Enabled         bool // false: disabled, so no run starts (CreateRun)
 }
 
 const pipelineCols = `p.id, pj.name, p.name, c.id, c.name, r.id, r.path, p.default_branch, p.yaml_path, p.status_name,
-	p.variables, coalesce(pr.error, ''), p.created_at, p.folder, p.created_by_user_id
+	p.variables, coalesce(pr.error, ''), p.created_at, p.folder, p.created_by_user_id, p.enabled
 	FROM pipelines p JOIN projects pj ON pj.id = p.project_id JOIN repositories r ON r.id = p.repository_id
 	JOIN connections c ON c.id = r.connection_id LEFT JOIN pipeline_rules pr ON pr.pipeline_id = p.id`
 
@@ -40,7 +41,7 @@ const pipelineCols = `p.id, pj.name, p.name, c.id, c.name, r.id, r.path, p.defau
 func scanPipeline(row pgx.Row, extra ...any) (Pipeline, error) {
 	var p Pipeline
 	err := row.Scan(append(extra, &p.ID, &p.Project, &p.Name, &p.ConnectionID, &p.Connection, &p.RepositoryID, &p.Repo,
-		&p.DefaultBranch, &p.YAMLPath, &p.StatusName, &p.Variables, &p.RulesError, &p.CreatedAt, &p.Folder, &p.CreatedByUserID)...)
+		&p.DefaultBranch, &p.YAMLPath, &p.StatusName, &p.Variables, &p.RulesError, &p.CreatedAt, &p.Folder, &p.CreatedByUserID, &p.Enabled)...)
 	return p, err
 }
 
@@ -306,9 +307,10 @@ func UpdatePipelineSettings(ctx context.Context, tx pgx.Tx, id int64, name, yaml
 }
 
 // DeletePipeline deletes pipeline id, which must have no runs, with the rows that only describe
-// it: its rules, schedules, counters, cache entries and trigger events. ErrConflict: the pipeline
-// has runs, whose history this does not remove. The caller holds the pipeline's row lock, so no
-// run starts meanwhile.
+// it: its rules, schedules, counters, cache entries and trigger events. The cache entries' objects
+// are marked due for deletion now. ErrConflict: the pipeline has runs, whose history this does not
+// remove (ForceDeletePipeline does). The caller holds the pipeline's row lock, so no run starts
+// meanwhile.
 func DeletePipeline(ctx context.Context, tx pgx.Tx, id int64) error {
 	var runs bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM runs WHERE pipeline_id = $1)`, id).Scan(&runs); err != nil {
@@ -317,8 +319,12 @@ func DeletePipeline(ctx context.Context, tx pgx.Tx, id int64) error {
 	if runs {
 		return ErrConflict
 	}
-	for _, table := range []string{"trigger_events", "pipeline_rules", "run_name_counters", "schedule_state", "pipeline_counters",
-		"cache_entries"} {
+	if _, err := tx.Exec(ctx, `WITH gone AS (DELETE FROM cache_entries WHERE pipeline_id = $1 RETURNING object_key)
+		INSERT INTO object_deletions (object_key, due_at) SELECT object_key, now() FROM gone
+		ON CONFLICT (object_key) DO UPDATE SET due_at = least(object_deletions.due_at, now())`, id); err != nil {
+		return err
+	}
+	for _, table := range []string{"trigger_events", "pipeline_rules", "run_name_counters", "schedule_state", "pipeline_counters"} {
 		if _, err := tx.Exec(ctx, "DELETE FROM "+table+" WHERE pipeline_id = $1", id); err != nil {
 			return err
 		}

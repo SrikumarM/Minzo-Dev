@@ -11,7 +11,18 @@ export function pathProblem(p, files = {}) {
   if (!PATH.test(p) || p.split('/').some((s) => s === '.' || s === '..') || p.length > 256) {
     return 'Use folders and a name of letters, digits, ".", "_" and "-", ending in .yml or .yaml, such as steps/build.yml.';
   }
-  return p in files ? `${p} exists.` : '';
+  return p in files ? `${p} exists.` : clash(p, files);
+}
+
+// clash says why p cannot be a file or folder among files because git keeps a path as one or the
+// other: a folder above p is a file, or p is the folder of a file. '' when it can.
+export function clash(p, files) {
+  const segs = p.split('/');
+  for (let i = 1; i < segs.length; i++) {
+    const up = segs.slice(0, i).join('/');
+    if (up in files) return `${up} is a file, so it cannot hold ${p}.`;
+  }
+  return Object.keys(files).some((f) => f.startsWith(p + '/')) ? `${p} is a folder.` : '';
 }
 
 // changes returns the body of a save: {path: text} for each new or changed file of work and

@@ -104,7 +104,7 @@ func insertDispatch(ctx context.Context, db DB, d NewDispatch, status, result st
 // Dispatch is a dispatch row.
 type Dispatch struct {
 	ID                    int64
-	PoolID                int64
+	PoolID                int64 // 0: its pool was deleted after it finished
 	RunID                 *int64
 	PinnedAgentID         *int64
 	AgentID               *int64
@@ -129,7 +129,7 @@ type Dispatch struct {
 	Header                json.RawMessage // what the claim saw of the pool and agent (ADR 0026); nil: claimed before it was kept
 }
 
-const dispatchCols = `id, pool_id, run_id, pinned_agent_id, agent_id, status, result, issues, claimed_at, started_at,
+const dispatchCols = `id, coalesce(pool_id, 0), run_id, pinned_agent_id, agent_id, status, result, issues, claimed_at, started_at,
 	cancel_requested_at, timeout_at, finished_at, job_id, hook, batch_no, environment_resource_id,
 	coalesce(target_name, ''), outputs, wait_until, timeout_minutes, cancel_timeout_minutes, created_at, header FROM dispatches`
 

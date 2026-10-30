@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Pipeline (plan R63-R70, M14e design 4): the back arrow, the name and folder, Edit (the YAML editor,
-// screens/PipelineEdit.jsx), Run pipeline and a menu (Copy link, Star, Move to folder, Delete), then the Runs, Stages, Branches and Analytics tabs in cards.
+// screens/PipelineEdit.jsx), Run pipeline and a menu (Copy link, Star, Move to folder, Disable or
+// Resume, Delete), then the Runs, Stages, Branches and Analytics tabs in cards. A disabled pipeline
+// shows a Disabled badge and its Run pipeline button is disabled.
 // Everything polls every 15 s (R74).
 // Props: see the route table in app.jsx.
 import { useState } from 'react';
@@ -11,6 +13,8 @@ import { named, shortBranch } from '../lib/run.js';
 import { projectPath } from '../lib/router.js';
 import { span } from '../lib/time.js';
 import { navigate, usePoll } from '../hooks.js';
+import { Chip } from '../ui/Chip.jsx';
+import { Confirm } from '../ui/Confirm.jsx';
 import { Glyph } from '../ui/Glyph.jsx';
 import { OverflowMenu } from '../ui/OverflowMenu.jsx';
 import { H1 } from '../ui/PageHeader.jsx';
@@ -21,7 +25,7 @@ import { Table } from '../ui/Table.jsx';
 import { Tabs } from '../ui/Tabs.jsx';
 import { Duration, Time } from '../ui/Time.jsx';
 import { useToast } from '../ui/Toast.jsx';
-import { CARD, DeletePipeline, Move, RunHistory, copyLink, pipelinesOf, useStars } from './Pipelines.jsx';
+import { CARD, DeletePipeline, Move, PAUSED, RunHistory, copyLink, pipelinesOf, useStars } from './Pipelines.jsx';
 import { QueueDialog } from './QueueDialog.jsx';
 
 const TABS = [
@@ -39,10 +43,20 @@ export default function Pipeline({ project, id, session }) {
   const [queueing, setQueueing] = useState(false);
   const [moving, setMoving] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const [disabling, setDisabling] = useState(false);
   const toast = useToast();
   const stars = useStars(project, list.data);
   const p = list.data?.find((x) => x.id === id);
   const base = `/api/projects/${encodeURIComponent(project)}/pipelines/${id}`;
+  const resume = async () => {
+    try {
+      await api(`${base}/resume`, { method: 'POST' });
+      toast(`Pipeline ${p.name} resumed. Triggers it missed while disabled are not replayed.`);
+      list.reload();
+    } catch (e) {
+      toast(e.message);
+    }
+  };
   const actions = p && (
     <>
       {session.can('pipelines.edit', project) && (
@@ -51,7 +65,13 @@ export default function Pipeline({ project, id, session }) {
         </button>
       )}
       {session.can('runs.queue', project) && (
-        <button type="button" className="primary" onClick={() => setQueueing(true)}>
+        <button
+          type="button"
+          className="primary"
+          disabled={!p.enabled}
+          title={p.enabled ? undefined : PAUSED}
+          onClick={() => setQueueing(true)}
+        >
           Run pipeline
         </button>
       )}
@@ -61,6 +81,7 @@ export default function Pipeline({ project, id, session }) {
           { label: 'Copy link', onSelect: () => copyLink(projectPath(project, `/pipelines/${id}`), toast) },
           { label: stars.isFav(p) ? 'Unstar' : 'Star', onSelect: () => stars.toggle(p) },
           session.can('pipelines.move', project) && { label: 'Move to folder', onSelect: () => setMoving(true) },
+          session.can('pipelines.edit', project) && (p.enabled ? { label: 'Disable', onSelect: () => setDisabling(true) } : { label: 'Resume', onSelect: resume }),
           session.can('pipelines.delete', project) && { label: 'Delete', danger: true, onSelect: () => setRemoving(true) },
         ].filter(Boolean)}
       />
@@ -73,7 +94,14 @@ export default function Pipeline({ project, id, session }) {
           <Glyph name="back" size={20} />
         </a>
         <div className="min-w-0 flex-[1_1_320px]">
-          <h1 className={`${H1} break-words`}>{p?.name ?? 'Pipeline'}</h1>
+          <h1 className={`${H1} break-words`}>
+            {p?.name ?? 'Pipeline'}
+            {p && !p.enabled && (
+              <span className="ml-3 align-middle">
+                <Chip lamp="disabled">Disabled</Chip>
+              </span>
+            )}
+          </h1>
           {p && (
             <p className="mt-1.5 flex flex-wrap gap-x-[22px] gap-y-1.5 text-sm text-ink-2">
               <span>{p.folder ? `Folder ${p.folder}` : 'No folder'}</span>
@@ -113,6 +141,21 @@ export default function Pipeline({ project, id, session }) {
       </Panel>
       {queueing && <QueueDialog project={project} pipeline={p} onClose={() => setQueueing(false)} />}
       {moving && <Move project={project} pipeline={p} pipelines={list.data} onClose={() => setMoving(false)} onMoved={list.reload} />}
+      {disabling && (
+        <Confirm
+          title={`Disable pipeline ${p.name}?`}
+          label="Disable pipeline"
+          method="POST"
+          path={`${base}/disable`}
+          text="While it is disabled, its triggers (pushes, pull requests, schedules, pipeline completions) are ignored and no run can be queued. Runs already queued or running go on. Resume does not replay the triggers it missed."
+          onClose={(done) => {
+            setDisabling(false);
+            if (!done) return;
+            toast(`Pipeline ${p.name} disabled`);
+            list.reload();
+          }}
+        />
+      )}
       {removing && (
         <DeletePipeline
           project={project}

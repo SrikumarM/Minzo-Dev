@@ -33,6 +33,7 @@ type pipelineJSON struct {
 	CreatedAt     string       `json:"createdAt"`
 	LastRun       *runItemJSON `json:"lastRun"` // its newest run on any branch that the caller sees; null: none
 	Folder        string       `json:"folder"`  // its /-separated folder path; "": the root (plan R63)
+	Enabled       bool         `json:"enabled"` // false: disabled, so no run starts
 }
 
 // failingJSON is a pipeline that fails on its default branch (docs/web-ui.md, Failing pipelines).
@@ -53,7 +54,8 @@ type firstErrorJSON struct {
 
 func toPipeline(p store.Pipeline) pipelineJSON {
 	out := pipelineJSON{ID: p.ID, Name: p.Name, Connection: p.Connection, Repo: p.Repo, DefaultBranch: p.DefaultBranch,
-		YAMLPath: p.YAMLPath, StatusName: p.StatusName, CreatedAt: ts(p.CreatedAt), Folder: p.Folder}
+		YAMLPath: p.YAMLPath, StatusName: p.StatusName, CreatedAt: ts(p.CreatedAt), Folder: p.Folder,
+		Enabled: p.Enabled}
 	if p.RulesError != "" {
 		out.RulesError = &p.RulesError
 	}
@@ -379,6 +381,9 @@ func (s *Server) historyRoutes() []route {
 		r("PATCH", "/api/projects/{p}/pipelines/{id}", rbac.PipelinesMove, s.movePipeline),
 		r("PATCH", "/api/projects/{p}/pipelines/{id}/settings", rbac.PipelinesEdit, s.editPipeline),
 		r("DELETE", "/api/projects/{p}/pipelines/{id}", rbac.PipelinesDelete, s.deletePipeline),
+		r("GET", "/api/projects/{p}/pipelines/{id}/delete-preview", rbac.PipelinesDelete, s.pipelineDeletePreview),
+		r("POST", "/api/projects/{p}/pipelines/{id}/disable", rbac.PipelinesEdit, s.setPipelineEnabled(false)),
+		r("POST", "/api/projects/{p}/pipelines/{id}/resume", rbac.PipelinesEdit, s.setPipelineEnabled(true)),
 		r("GET", "/api/projects/{p}/pipelines/{id}/yaml", rbac.PipelinesView, s.pipelineYAML),
 		r("PUT", "/api/projects/{p}/pipelines/{id}/yaml", rbac.PipelinesEdit, s.commitPipelineYAML),
 		r("GET", "/api/projects/{p}/pipelines/{id}/stages", rbac.RunsView, s.pipelineStages),
@@ -487,27 +492,74 @@ func (s *Server) editPipeline(c *call) error {
 	return nil
 }
 
-// deletePipeline deletes a pipeline that has no runs (409 otherwise): a run's history, logs and
-// artifacts stay until retention removes them, so a pipeline with runs stays too.
-// shortcut: a pipeline with runs cannot be deleted, add a delete that removes its runs, logs and artifacts when teams need to clear old pipelines (TD-142).
+// deletePipeline deletes a pipeline. Without ?force=true only a pipeline without runs goes (409
+// otherwise, naming the count). With it, and the pipeline's exact name in the body's confirm, the
+// pipeline goes with all its runs and everything that hangs off them; that also takes runs.delete
+// at All in the project, since other people's runs go too. An unfinished run, a downstream run
+// that still reads its artifacts, or a run_finished event not handled yet blocks it.
 func (s *Server) deletePipeline(c *call) error {
+	force := c.r.URL.Query().Get("force") == "true"
+	var b struct{ Confirm string }
+	if force {
+		if err := decode(c, &b); err != nil {
+			return err
+		}
+	}
 	p, err := s.projectPipeline(c, rbac.PipelinesDelete)
 	if err != nil {
 		return err
+	}
+	if force && c.p.Scope(rbac.RunsDelete, p.Project) != rbac.All {
+		return &apiError{status: http.StatusForbidden, code: "forbidden", reason: "permission", perm: string(rbac.RunsDelete),
+			msg: "deleting a pipeline with its runs needs runs.delete for every run of project " + p.Project}
+	}
+	if force && b.Confirm != p.Name {
+		return refused(http.StatusBadRequest, "confirm_mismatch", "confirm must be the pipeline name %q exactly", p.Name)
 	}
 	err = s.tx(c, func(tx pgx.Tx) error {
 		if _, err := store.LockPipeline(c.ctx(), tx, p.ID); err != nil {
 			return err
 		}
-		err := store.DeletePipeline(c.ctx(), tx, p.ID)
-		if errors.Is(err, store.ErrConflict) {
-			return conflictErr("pipeline %q has runs, so it cannot be deleted", p.Name)
+		data := map[string]any{"project": p.Project, "name": p.Name, "repo": p.Repo, "yamlPath": p.YAMLPath}
+		if force {
+			if err := store.LockPipelineRuns(c.ctx(), tx, p.ID); err != nil {
+				return err
+			}
+			d, err := store.PipelineDeletionOf(c.ctx(), tx, p.ID)
+			if err != nil {
+				return err
+			}
+			switch {
+			case d.ActiveRuns > 0:
+				return refused(http.StatusConflict, "active_runs", "pipeline %q has %d unfinished runs; cancel them or wait until they finish, then delete it",
+					p.Name, d.ActiveRuns)
+			case d.DownstreamActive > 0:
+				return refused(http.StatusConflict, "downstream_active",
+					"%d runs of other pipelines still read the artifacts of pipeline %q (unfinished, or redeploy sources); wait until they finish, or delete their redeploy runs first",
+					d.DownstreamActive, p.Name)
+			case d.Finishing > 0:
+				return refused(http.StatusConflict, "run_finishing", "a run of pipeline %q has just finished and its triggers are being handled; try again in a moment", p.Name)
+			}
+			if err := store.ForceDeletePipeline(c.ctx(), tx, p.ID); err != nil {
+				return err
+			}
+			data["force"], data["runs"], data["artifacts"], data["artifactBytes"], data["retainedRuns"] =
+				true, d.Runs, d.Artifacts, d.ArtifactBytes, d.RetainedRuns
+		} else {
+			err := store.DeletePipeline(c.ctx(), tx, p.ID)
+			if errors.Is(err, store.ErrConflict) {
+				d, derr := store.PipelineDeletionOf(c.ctx(), tx, p.ID)
+				if derr != nil {
+					return derr
+				}
+				return conflictErr("pipeline %q has %d runs; delete it with force=true to delete them too, with their logs, artifacts and deployment history",
+					p.Name, d.Runs)
+			}
+			if err != nil {
+				return err
+			}
 		}
-		if err != nil {
-			return err
-		}
-		if err := c.audit(tx, "pipeline.delete", "pipeline", itoa(p.ID), map[string]any{"project": p.Project, "name": p.Name,
-			"repo": p.Repo, "yamlPath": p.YAMLPath}); err != nil {
+		if err := c.audit(tx, "pipeline.delete", "pipeline", itoa(p.ID), data); err != nil {
 			return err
 		}
 		return store.SyncPollSet(c.ctx(), tx)
@@ -520,6 +572,79 @@ func (s *Server) deletePipeline(c *call) error {
 	}
 	c.w.WriteHeader(http.StatusNoContent)
 	return nil
+}
+
+// pipelineDeletionJSON is what a force delete of a pipeline destroys.
+type pipelineDeletionJSON struct {
+	Runs             int               `json:"runs"`
+	ActiveRuns       int               `json:"activeRuns"`
+	DownstreamActive int               `json:"downstreamActive"`
+	Finishing        int               `json:"finishing"`
+	Artifacts        int               `json:"artifacts"`
+	ArtifactBytes    int64             `json:"artifactBytes"`
+	RetainedRuns     int               `json:"retainedRuns"`
+	Deployments      []deploymentsJSON `json:"deployments"`
+	Downstream       []downstreamJSON  `json:"downstreamPipelines"`
+}
+
+type deploymentsJSON struct {
+	Environment string `json:"environment"`
+	Runs        int    `json:"runs"`
+}
+
+type downstreamJSON struct {
+	Project string `json:"project"`
+	Name    string `json:"name"`
+	Runs    int    `json:"runs"`
+}
+
+// pipelineDeletePreview answers what deleting a pipeline with force destroys, for the dialog.
+func (s *Server) pipelineDeletePreview(c *call) error {
+	p, err := s.projectPipeline(c, rbac.PipelinesDelete)
+	if err != nil {
+		return err
+	}
+	d, err := store.PipelineDeletionOf(c.ctx(), s.pool, p.ID)
+	if err != nil {
+		return err
+	}
+	out := pipelineDeletionJSON{Runs: d.Runs, ActiveRuns: d.ActiveRuns, DownstreamActive: d.DownstreamActive, Finishing: d.Finishing, Artifacts: d.Artifacts, ArtifactBytes: d.ArtifactBytes,
+		RetainedRuns: d.RetainedRuns, Deployments: []deploymentsJSON{}, Downstream: []downstreamJSON{}}
+	for _, e := range d.Deployments {
+		out.Deployments = append(out.Deployments, deploymentsJSON(e))
+	}
+	for _, x := range d.Downstream {
+		out.Downstream = append(out.Downstream, downstreamJSON{Project: x.Project, Name: x.Name, Runs: x.Runs})
+	}
+	writeJSON(c.w, http.StatusOK, out)
+	return nil
+}
+
+// setPipelineEnabled disables or resumes a pipeline; a call that changes nothing is not audited.
+// Triggers missed while it was disabled are not replayed.
+func (s *Server) setPipelineEnabled(enabled bool) func(*call) error {
+	action := map[bool]string{true: "pipeline.resume", false: "pipeline.disable"}[enabled]
+	return func(c *call) error {
+		p, err := s.projectPipeline(c, rbac.PipelinesEdit)
+		if err != nil {
+			return err
+		}
+		err = s.tx(c, func(tx pgx.Tx) error {
+			changed, err := store.SetPipelineEnabled(c.ctx(), tx, p.ID, enabled)
+			if err != nil || !changed {
+				return err
+			}
+			return c.audit(tx, action, "pipeline", itoa(p.ID), map[string]any{"project": p.Project, "name": p.Name})
+		})
+		if err != nil {
+			return err
+		}
+		if p, err = store.PipelineByID(c.ctx(), s.pool, p.ID); err != nil {
+			return err
+		}
+		writeJSON(c.w, http.StatusOK, toPipeline(p))
+		return nil
+	}
 }
 
 // stageRowJSON is a stage of a pipeline on its Stages tab (plan R68).

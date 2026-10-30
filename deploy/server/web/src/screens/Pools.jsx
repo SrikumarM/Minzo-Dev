@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Pools (docs/web-ui.md section 9): the pools and how many agents each holds, and New pool. A pool
-// opens its agents on the Agents tab (R6). Global: reading needs pools.view in a global role, so a
+// Pools (docs/web-ui.md section 9): the pools and how many agents each holds, New pool, and Delete
+// in each pool's menu. A pool opens its agents on the Agents tab (R6). Global: reading needs pools.view in a global role, so a
 // user with only project roles sees the server's 403 in the panel (KTD5).
 import { useState } from 'react';
 import { api } from '../lib/api.js';
-import { useAction, usePoll } from '../hooks.js';
+import { useAction, usePoll, useSession } from '../hooks.js';
+import { Confirm } from '../ui/Confirm.jsx';
+import { DangerDelete } from '../ui/DangerDelete.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
 import { Field } from '../ui/Field.jsx';
 import { Icon } from '../ui/Icon.jsx';
+import { OverflowMenu } from '../ui/OverflowMenu.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { Table } from '../ui/Table.jsx';
@@ -16,6 +19,7 @@ import { LinkTabs } from '../ui/Tabs.jsx';
 import { useToast } from '../ui/Toast.jsx';
 import { everyPage } from '../lib/dashboard.js';
 import { NAME_HINT } from '../lib/names.js';
+import { poolDeletionBlocker, poolDeletionItems, poolInUse } from '../lib/pipelines.js';
 
 export const STATUSES = ['idle', 'busy', 'offline', 'disabled'];
 const SUB = 'text-[12.5px] text-ink-2';
@@ -49,7 +53,9 @@ function Counts({ agents: c }) {
 export default function Pools({ session }) {
   const pools = usePoll(() => everyPage('/api/pools'), 15000);
   const [creating, setCreating] = useState(false);
+  const [removing, setRemoving] = useState(null);
   const toast = useToast();
+  const canDelete = session.can('pools.delete');
   const newPool = session.can('pools.create') && (
     <button type="button" className="primary" onClick={() => setCreating(true)}>
       New pool
@@ -82,12 +88,28 @@ export default function Pools({ session }) {
                   <a className="font-semibold" href={`/agents?pool=${encodeURIComponent(p.name)}`} aria-label={`Show agents of ${p.name}`}>
                     Show agents
                   </a>
+                  {canDelete && (
+                    <span className="ml-2 inline-block align-middle">
+                      <OverflowMenu label={`More actions for pool ${p.name}`} items={[{ label: 'Delete', danger: true, onSelect: () => setRemoving(p) }]} />
+                    </span>
+                  )}
                 </td>
               </tr>
             ))}
           </Table>
         )}
       </Panel>
+      {removing && (
+        <DeletePool
+          pool={removing}
+          onClose={(done) => {
+            setRemoving(null);
+            if (!done) return;
+            toast(`Pool ${removing.name} deleted`);
+            pools.reload();
+          }}
+        />
+      )}
       {creating && (
         <NewPool
           onClose={(name) => {
@@ -99,6 +121,51 @@ export default function Pools({ session }) {
         />
       )}
     </>
+  );
+}
+
+// DeletePool reads what refers to the pool first. A pool with no agent, no live token or robot
+// naming it and no queued or running job gets the plain confirmation, which names the tokens and
+// robots that go with it; one in use gets the danger dialog that lists what goes and asks for the
+// name. Queued or running jobs block either, and so does a permission at All scope the delete needs
+// (agents.delete, regtokens.revoke, robots.revoke). A preview that fails shows its error.
+function DeletePool({ pool, onClose }) {
+  const session = useSession();
+  const path = `/api/pools/${pool.id}`;
+  const preview = usePoll(() => api(`${path}/delete-preview`), undefined, [path]);
+  if (preview.loading) return null;
+  const u = preview.data;
+  if (!u) {
+    return (
+      <Dialog size="sm" title={`Delete pool ${pool.name}?`} onClose={() => onClose(false)} error={preview.error}>
+        <p>What the delete would remove could not be read.</p>
+      </Dialog>
+    );
+  }
+  const inUse = poolInUse(u);
+  const blocker = poolDeletionBlocker(u, (perm) => session.scope(perm));
+  if (!inUse && !blocker) {
+    const also = [...u.deletedTokens.map((t) => `registration token ${t}`), ...u.deletedRobots.map((r) => `robot ${r}`)];
+    return (
+      <Confirm
+        title={`Delete pool ${pool.name}?`}
+        label="Delete pool"
+        path={path}
+        text={`The pool ${pool.name} goes${also.length ? `, with ${also.join(', ')}, whose only pool it is` : ''}. Pipelines that name it fail their jobs with "pool '${pool.name}' does not exist".`}
+        onClose={onClose}
+      />
+    );
+  }
+  return (
+    <DangerDelete
+      title={inUse ? `Delete pool ${pool.name} and its agents` : `Delete pool ${pool.name}?`}
+      name={inUse ? pool.name : undefined}
+      items={poolDeletionItems(u, pool.name)}
+      blocker={blocker}
+      path={path}
+      label={inUse ? 'Delete pool and agents' : 'Delete pool'}
+      onClose={onClose}
+    />
   );
 }
 

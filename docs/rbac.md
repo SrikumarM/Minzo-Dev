@@ -17,6 +17,7 @@ Related: [security.md](security.md), [api/rest.md](api/rest.md), [environments-a
 - [Migration from M14](#migration-from-m14)
 - [Retention pins](#retention-pins)
 - [Migration 0013 (M14e)](#migration-0013-m14e)
+- [Migration 0022 (global template libraries)](#migration-0022-global-template-libraries)
 - [Authentication](#authentication)
 - [Audit log](#audit-log)
 - [Open items](#open-items)
@@ -65,18 +66,20 @@ The catalogue is fixed by the product (`internal/server/rbac/catalogue.go`), in 
 | `runs.stage.start` | Runs | Start manual stages | Project | yes | All | All |  | Own | All | All |
 | `runs.rerun` | Runs | Rerun stages and jobs of finished runs | Project | yes | All | All |  | Own | All | All |
 | `runs.retain` | Runs | Retain runs and release leases | Project | yes | All | All |  | Own | All | All |
+| `runs.delete` | Runs | Delete finished runs that hold no pin; at All, also a pipeline with all its runs | Project | yes | All |  |  |  |  |  |
 | `approvals.view` | Approvals | View approvals | Project | yes | All | All | All | Own | All | All |
 | `approvals.decide` | Approvals | Approve or reject releases | Project |  | All |  |  |  | All |  |
 | `environments.view` | Environments | View environments | Project | yes | All | All | All |  | All | All |
 | `environments.create` | Environments | Create environments | Project | yes | All |  |  |  |  |  |
 | `environments.checks.edit` | Environments | Edit approvals and checks | Project | yes | All |  |  |  |  |  |
 | `environments.resources.edit` | Environments | Edit and remove resources | Project | yes | All |  |  |  |  |  |
-| `templates.view` | Templates | View template libraries and their history | Project | yes | All | All | All | Own | All | All |
-| `templates.create` | Templates | Create template libraries | Project | yes | All | All |  | Own |  | All |
-| `templates.edit` | Templates | Change template files, tags and restore versions, and sync with git | Project | yes | All | All |  | Own |  | All |
-| `templates.delete` | Templates | Delete template libraries | Project | yes | All | All |  | Own |  | All |
+| `templates.view` | Templates | View template libraries and their history | Global | yes | All | All | All | Own | All | All |
+| `templates.create` | Templates | Create template libraries | Global | yes | All | All |  | Own |  | All |
+| `templates.edit` | Templates | Change template files, tags and the projects a library applies to, restore versions, and sync with git | Global | yes | All | All |  | Own |  | All |
+| `templates.delete` | Templates | Delete template libraries | Global | yes | All | All |  | Own |  | All |
 | `pools.view` | Pools | View pools | Global |  | All | All | All |  | All | All |
 | `pools.create` | Pools | Create pools | Global |  | All |  |  |  |  |  |
+| `pools.delete` | Pools | Delete pools, and with force their agents | Global |  | All |  |  |  |  |  |
 | `agents.view` | Agents | View agents | Global | yes | All | All | All |  | All | All |
 | `agents.edit` | Agents | Enable, disable and edit agents | Global | yes | All |  |  |  |  |  |
 | `agents.delete` | Agents | Delete agents | Global | yes | All |  |  |  |  |  |
@@ -165,7 +168,7 @@ A user holds at most one global role and at most one role in each project. A new
 Each permission is judged in one of three ways (the Judged column above):
 
 - **Project:** inside a project, a user's project role is used instead of their global role, even when it is lower: a global Admin who is a Viewer in `platform` holds only Viewer's grants there. Outside the projects where they hold a role, their global role applies.
-- **Global:** pools, agents, registration tokens, robots, tasks, users, roles, projects and the audit log have no project. Their permissions are judged on the global role wherever they are asked, so a user who holds only project roles cannot reach them, and a global Admin lowered to Viewer in `platform` can still change their own role back. The `role.revoke` row is the record when they do.
+- **Global:** template libraries (since [ADR 0031](adr/0031-global-template-libraries.md)), pools, agents, registration tokens, robots, tasks, users, roles, projects and the audit log have no project. Their permissions are judged on the global role wherever they are asked, so a user who holds only project roles cannot reach them, and a global Admin lowered to Viewer in `platform` can still change their own role back. The `role.revoke` row is the record when they do.
 - **Any:** `guide.view` takes the widest scope over every role the user holds, globally or in any project.
 
 | User | Global role | Project role | Effective in `platform` | Effective in `payments` |
@@ -227,6 +230,7 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `GET /api/regtokens`, `POST /api/regtokens`, `POST /api/regtokens/{id}/revoke`, `POST /api/regtokens/{id}/renew` | `regtokens.view`, `regtokens.create`, `regtokens.revoke`, `regtokens.renew` |
 | `/api/robots` | `robots.view`, `robots.create`, `robots.rotate`, `robots.revoke` |
 | `GET /api/pools`, `POST /api/pools` | `pools.view`, `pools.create` |
+| `DELETE /api/pools/{id}`, `GET /api/pools/{id}/delete-preview` | `pools.delete`; a delete that removes agents, tokens or robots also needs `agents.delete`, `regtokens.revoke` or `robots.revoke` at All |
 | `GET /api/agents`, `PATCH /api/agents/{id}`, `DELETE /api/agents/{id}` | `agents.view`, `agents.edit`, `agents.delete` |
 | `GET /api/tasks` | `tasks.view` |
 | `POST /api/tasks/import` | `tasks.import` |
@@ -243,14 +247,17 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `POST /api/projects/{p}/pipelines` | `pipelines.create` |
 | `PATCH /api/projects/{p}/pipelines/{id}` (folder) | `pipelines.move` |
 | `PATCH /api/projects/{p}/pipelines/{id}/settings` | `pipelines.edit` |
-| `DELETE /api/projects/{p}/pipelines/{id}` | `pipelines.delete` |
+| `DELETE /api/projects/{p}/pipelines/{id}`, `GET …/delete-preview` | `pipelines.delete`; a force delete, which deletes the pipeline's runs too, also needs `runs.delete` at All in the project and the pipeline's name in the body |
+| `POST /api/projects/{p}/pipelines/{id}/disable`, `/resume` | `pipelines.edit` |
 | `GET /api/projects/{p}/pipelines/{id}/yaml` | `pipelines.view` |
 | `PUT /api/projects/{p}/pipelines/{id}/yaml` | `pipelines.edit` |
-| `GET /api/projects/{p}/templates`, `GET /api/projects/{p}/templates/{id}`, `/versions`, `/versions/{version}` | `templates.view`; at Own a caller sees only the libraries they created |
-| `POST /api/projects/{p}/templates` | `templates.create` |
-| `DELETE /api/projects/{p}/templates/{id}` | `templates.delete` |
-| `POST /api/projects/{p}/templates/{id}/versions`, `PUT` and `DELETE /api/projects/{p}/templates/{id}/tags/{tag}` | `templates.edit` |
-| `POST /api/projects/{p}/templates/{id}/push`, `POST /api/projects/{p}/templates/{id}/pull` | `templates.edit`, and the chosen connection must be visible under `connections.view` |
+| `GET /api/templates`, `GET /api/templates/{id}`, `/versions`, `/versions/{version}` | `templates.view`, judged on the global role; at Own a caller sees only the libraries they created |
+| `POST /api/templates` | `templates.create`; each project the library applies to also needs `pipelines.edit` there, and `allProjects` needs `templates.create` and `pipelines.edit` both at All on the global role |
+| `PATCH /api/templates/{id}` | `templates.edit` (the description and the projects the library applies to); adding a project needs `pipelines.edit` there, and `allProjects` needs `templates.edit` and `pipelines.edit` both at All on the global role. Taking projects away needs nothing more |
+| `DELETE /api/templates/{id}` | `templates.delete` |
+| `POST /api/templates/{id}/versions`, `PUT` and `DELETE /api/templates/{id}/tags/{tag}` | `templates.edit` |
+| `POST /api/templates/{id}/push`, `POST /api/templates/{id}/pull` | `templates.edit`, plus `connections.view` on the chosen connection and `pipelines.edit`, both in the project the body names |
+| `GET /api/projects/{p}/templates` | `pipelines.view` in `{p}`, no Own rule: the name, description and head of each library that applies to `{p}`, for pickers |
 | `GET /api/projects/{p}/folders`, `POST /api/projects/{p}/folders`, `DELETE /api/projects/{p}/folders?path=` | `pipelines.view`, `pipelines.folders.create`, `pipelines.folders.delete`; at Own a caller lists and deletes only the records they created; on delete a record of another user answers `404` when `pipelines.view` is Own, and `403 own_scope` when `pipelines.view` is All and `pipelines.folders.delete` is Own; a create without `pipelines.view` answers `404` |
 | `POST /api/projects/{p}/pipelines/{id}/runs`, `GET …/parameters` | `runs.queue`; the parameters read may fetch from the git host |
 | `GET /api/runs…`, `GET /api/projects/{p}/deployments/current`, `GET /api/dispatches/{id}/logs` | `runs.view`, in the run's project |
@@ -259,6 +266,7 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `POST /api/runs/{id}/authorize` | `runs.authorize` |
 | `POST /api/runs/{id}/stages/{name}/start` | `runs.stage.start` |
 | `POST /api/runs/{id}/stages/{name}/rerun` | `runs.rerun`; at Own only a run that is the caller's own by the Runs row above, else `403 own_scope`. A stage that deploys follows its environment's checks again, not an extra permission |
+| `DELETE /api/runs/{id}`, `GET /api/runs/{id}/delete-preview` | `runs.delete`; at Own only a run that is the caller's own by the Runs row above |
 | `GET /api/runs/{id}/leases` | `runs.view` |
 | `POST /api/runs/{id}/leases`, `DELETE /api/runs/{id}/leases/{leaseId}` | `runs.retain`; at Own only a run that is the caller's own; a pin is released by its creator or by an All holder ([Retention pins](#retention-pins)) |
 | `GET /api/runs/{id}/change`, `GET /api/runs/facets` | `runs.view` |
@@ -306,6 +314,12 @@ Both actions are audited: `run.retain` (the run, the pin's id and note) and `run
 ## Migration 0013 (M14e)
 
 Migration `0013_attempts_leases_favourites_logs.sql` adds the permissions `runs.rerun` and `runs.retain` to the catalogue and grants them to every role that holds `runs.queue`, each at the scope that role has for `runs.queue` (All stays All, Own stays Own). That covers the built-in `release_manager`, `developer`, `user` and `own` roles and every custom role. Admin needs no rows. Then it raises `rbac_state.version`, so every replica reloads its role matrix on its next request, and a user's `effective` list shows the new permissions without a restart. A role without `runs.queue`, such as `viewer`, gains neither. An admin who wants a role to rerun but not queue edits the role afterwards. The migration is forward only, like the others.
+
+## Migration 0022 (global template libraries)
+
+Migration `0022_global_template_libraries.sql` makes template libraries global ([ADR 0031](adr/0031-global-template-libraries.md)) and the catalogue judges `templates.view`, `templates.create`, `templates.edit` and `templates.delete` on the global role. A role's grants belong to the role, not to the assignment it is used through, so the smallest correct mapping changes no grant: every role keeps its `templates.*` grants at the same scope, and they now apply through a user's global role. A user whose global role held them keeps the same access, now to every library rather than to one project's. A user who reached templates only through a project role loses them, as with pools; an admin gives such a user a global role that holds the template permissions. Own still means the libraries the user created.
+
+A library applying to a project changes what that project's pipelines may run, so `templates.*` on the global role is not enough to widen it: adding a project needs `pipelines.edit` in that project, and every project needs the template permission and `pipelines.edit` both at All on the global role. Push and pull need `pipelines.edit` in the connection's project too. A library renamed by the migration keeps its old name refused in its project, so the library that kept the name cannot be read there through it ([templates.md](templates.md#upgrade-to-global-libraries-migration-0022)).
 
 ## Authentication
 
@@ -428,11 +442,11 @@ Events. The auth, user, role, API token, project and denial events are written s
 | Connections | `connection.create`, `connection.update`, `connection.delete` |
 | Secrets | `variablegroup.create`, `variablegroup.update`, `variablegroup.delete`, `securefile.upload`, `securefile.delete` |
 | Tasks | `task.import` (with the task id, name, version, sha256 and size; the CLI writes it with no actor) |
-| Pools and agents | `pool.create`, `agent.register`, `agent.reregister`, `agent.update` (enable, disable, capabilities), `agent.delete` |
+| Pools and agents | `pool.create`, `pool.delete` (name, `force`, the agent count and the token and robot names), `agent.register`, `agent.reregister`, `agent.update` (enable, disable, capabilities), `agent.delete` |
 | Registration tokens and robots | `regtoken.create`, `regtoken.revoke`, `regtoken.renew`, `robot.create`, `robot.rotate`, `robot.revoke` |
 | Environments | `environment.create`, `environment.checks.update`, `environment.resource.update`, `environment.resource.remove` |
-| Pipelines | `pipeline.create`, `pipeline.update`, `folder.create`, `folder.delete` |
-| Runs | `run.queue`, `run.cancel`, `run.authorize`, `run.stage.start`, `run.redeploy`, `run.rerun`, `run.retain`, `run.release` |
+| Pipelines | `pipeline.create`, `pipeline.update`, `pipeline.delete` (with `force: true` and the counts of runs, artifacts, bytes and retained runs on a force delete), `pipeline.disable`, `pipeline.resume`, `folder.create`, `folder.delete` |
+| Runs | `run.queue`, `run.cancel`, `run.authorize`, `run.stage.start`, `run.redeploy`, `run.rerun`, `run.retain`, `run.release`, `run.delete` (pipeline, run number, build number and counts) |
 | Approvals | `approval.approve`, `approval.reject`, `approval.expire` (system) |
 | Denials | `access.denied` (any mutation refused with `403` or `409`, with the route, method, reason and missing permission) |
 

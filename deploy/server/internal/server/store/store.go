@@ -67,6 +67,8 @@ var (
 	// ErrConflict is returned when a row would break a unique rule, such as a username taken
 	// in another case.
 	ErrConflict = errors.New("conflict")
+	// ErrPipelineDisabled is returned when a run would start on a disabled pipeline.
+	ErrPipelineDisabled = errors.New("pipeline disabled")
 )
 
 // Open connects to url and waits up to wait for the database to answer, so a server started

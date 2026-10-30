@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// DangerDelete: the dialog of a delete that destroys more than the object, such as a pipeline with
+// its run history, a pool with its agents or a run with its logs. It lists what goes for good and
+// says it cannot be undone. With name, its red button is enabled only once the name is typed
+// exactly, and it sends DELETE path?force=true with {confirm: name}; without, it sends DELETE path.
+// A blocker (such as unfinished runs) shows instead of the field and keeps the button disabled.
+// Closes with onClose(true) when the call succeeds.
+// Props: title, name (optional), items (the sentences of what is destroyed), blocker, path, label (submit), onClose.
+import { useState } from 'react';
+import { useAction } from '../hooks.js';
+import { api } from '../lib/api.js';
+import { Dialog } from './Dialog.jsx';
+import { Field } from './Field.jsx';
+
+export function DangerDelete({ title, name, items, blocker, path, label, onClose }) {
+  const [typed, setTyped] = useState('');
+  const act = useAction();
+  const submit = async () => {
+    const call = () => (name ? api(`${path}?force=true`, { method: 'DELETE', body: { confirm: typed } }) : api(path, { method: 'DELETE' }));
+    if (await act.run(call)) onClose(true);
+  };
+  return (
+    <Dialog
+      title={title}
+      onClose={() => onClose(false)}
+      onSubmit={submit}
+      submitLabel={label}
+      busy={act.busy}
+      submitDisabled={Boolean(blocker) || (name && typed !== name)}
+      error={act.error}
+      danger
+    >
+      <p className="font-semibold">This deletes for good:</p>
+      <ul className="mb-3 list-disc pl-5 [&>li]:mb-1">
+        {items.map((t) => (
+          <li key={t}>{t}</li>
+        ))}
+      </ul>
+      <p className="font-semibold text-bad">This cannot be undone.</p>
+      {blocker ? (
+        <p role="alert" className="rounded-ctl bg-warn-tint px-3.5 py-[11px] text-warn">
+          {blocker}
+        </p>
+      ) : (
+        name && (
+          <Field label={`Type ${name} to confirm`}>
+            <input autoComplete="off" spellCheck={false} value={typed} onChange={(e) => setTyped(e.target.value)} />
+          </Field>
+        )
+      )}
+    </Dialog>
+  );
+}

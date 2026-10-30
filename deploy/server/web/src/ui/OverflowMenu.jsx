@@ -7,7 +7,8 @@
 // it. Keyboard: the first item takes focus on open, Up and Down move (wrapping), Home and End jump,
 // Tab closes it.
 // Props: label (the button's accessible name, "More actions for <object>"), items
-// ([{label, onSelect} or {label, href, newTab?}; danger: true for a destructive one]), trigger (node shown
+// ([{label, onSelect} or {label, href, newTab?}; danger: true for a destructive one; disabled: true with
+// a title for one that cannot run now, which stays focusable and says why]), trigger (node shown
 // in the button instead of the "more" glyph, such as the user row), className (of the button).
 import { useId, useRef, useState } from 'react';
 import { Glyph } from './Glyph.jsx';
@@ -65,8 +66,11 @@ export function OverflowMenu({ label, items, trigger, className = 'icon' }) {
               type="button"
               role="menuitem"
               tabIndex={-1}
-              className={`${ITEM} ${it.danger ? 'text-bad hover:text-bad' : ''}`}
+              className={`${ITEM} ${it.danger ? 'text-bad hover:text-bad' : ''} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+              aria-disabled={it.disabled || undefined}
+              title={it.title}
               onClick={() => {
+                if (it.disabled) return;
                 close('select');
                 it.onSelect();
               }}

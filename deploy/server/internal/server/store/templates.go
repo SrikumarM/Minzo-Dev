@@ -17,14 +17,16 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// TemplateLibrary is a project's library of template files (ADR 0027). Head is its newest version
-// number, 0 before the first save; HeadID is that version's id.
+// TemplateLibrary is a library of template files (ADR 0027). It belongs to no project (ADR 0031):
+// it applies to every project when AllProjects, else to the projects named in Projects. Head is
+// its newest version number, 0 before the first save; HeadID is that version's id.
 type TemplateLibrary struct {
 	ID          int64
-	Project     string
 	Name        string
 	Description string
-	CreatedBy   *int64 // its owner by plan R18
+	AllProjects bool
+	Projects    []string // stored spellings, by name without regard to case
+	CreatedBy   *int64   // its owner by plan R18
 	CreatedAt   time.Time
 	Head        int
 	HeadID      string
@@ -32,10 +34,11 @@ type TemplateLibrary struct {
 	Sync        TemplateSync
 }
 
-// TemplateSync is the git repository a library's last push or pull used. Connection is the
-// connection's name; ConnectionID is nil when none was set or the connection was deleted.
+// TemplateSync is the git repository a library's last push or pull used. Project and Connection
+// name the git connection; ConnectionID is nil when none was set or the connection was deleted.
 type TemplateSync struct {
 	ConnectionID *int64
+	Project      string
 	Connection   string
 	Repo         string
 	Branch       string
@@ -75,32 +78,73 @@ func TemplateVersionID(parent string, files map[string]string) string {
 	return hex.EncodeToString(h.Sum(nil))[:40]
 }
 
-const libraryCols = `l.id, p.name, l.name, l.description, l.created_by_user_id, l.created_at,
-	coalesce(h.number, 0), coalesce(h.id, ''), h.created_at,
-	l.sync_connection_id, coalesce(c.name, ''), l.sync_repo, l.sync_branch, l.sync_folder, l.synced_at, l.synced_commit
-	FROM template_libraries l JOIN projects p ON p.id = l.project_id
-	LEFT JOIN connections c ON c.id = l.sync_connection_id
+const libraryCols = `l.id, l.name, l.description, l.all_projects,
+	coalesce((SELECT array_agg(p.name ORDER BY lower(p.name)) FROM template_library_projects lp JOIN projects p ON p.id = lp.project_id
+		WHERE lp.library_id = l.id), '{}'),
+	l.created_by_user_id, l.created_at, coalesce(h.number, 0), coalesce(h.id, ''), h.created_at,
+	l.sync_connection_id, coalesce(cp.name, ''), coalesce(c.name, ''), l.sync_repo, l.sync_branch, l.sync_folder, l.synced_at, l.synced_commit
+	FROM template_libraries l
+	LEFT JOIN connections c ON c.id = l.sync_connection_id LEFT JOIN projects cp ON cp.id = c.project_id
 	LEFT JOIN LATERAL (SELECT v.number, v.id, v.created_at FROM template_versions v WHERE v.library_id = l.id
 		ORDER BY v.number DESC LIMIT 1) h ON true`
 
 func scanLibrary(row pgx.Row) (TemplateLibrary, error) {
 	var l TemplateLibrary
 	s := &l.Sync
-	err := row.Scan(&l.ID, &l.Project, &l.Name, &l.Description, &l.CreatedBy, &l.CreatedAt, &l.Head, &l.HeadID, &l.HeadAt,
-		&s.ConnectionID, &s.Connection, &s.Repo, &s.Branch, &s.Folder, &s.At, &s.Commit)
+	err := row.Scan(&l.ID, &l.Name, &l.Description, &l.AllProjects, &l.Projects, &l.CreatedBy, &l.CreatedAt, &l.Head, &l.HeadID, &l.HeadAt,
+		&s.ConnectionID, &s.Project, &s.Connection, &s.Repo, &s.Branch, &s.Folder, &s.At, &s.Commit)
 	return l, err
 }
 
-// CreateTemplateLibrary inserts l in project l.Project. A missing project returns ErrNotFound and a
-// name taken in it, in any case, ErrConflict.
+// CreateTemplateLibrary inserts l with its applicability. A name taken, in any case, returns
+// ErrConflict and a project that does not exist ErrNotFound; call it in a transaction.
 func CreateTemplateLibrary(ctx context.Context, db DB, l TemplateLibrary) (TemplateLibrary, error) {
-	err := db.QueryRow(ctx, `INSERT INTO template_libraries (project_id, name, description, created_by_user_id)
-		SELECT id, $2, $3, $4 FROM projects WHERE name = $1 RETURNING id, created_at`,
-		l.Project, l.Name, l.Description, l.CreatedBy).Scan(&l.ID, &l.CreatedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return l, ErrNotFound
+	err := db.QueryRow(ctx, `INSERT INTO template_libraries (name, description, created_by_user_id)
+		VALUES ($1, $2, $3) RETURNING id, created_at`, l.Name, l.Description, l.CreatedBy).Scan(&l.ID, &l.CreatedAt)
+	if err != nil {
+		return l, conflict(err)
 	}
-	return l, conflict(err)
+	l.Projects, err = SetTemplateProjects(ctx, db, l.ID, l.AllProjects, l.Projects)
+	return l, err
+}
+
+// SetTemplateProjects makes library id apply to every project when all, else to projects, named
+// in any case, and returns their stored spellings by name. A project that does not exist returns
+// ErrNotFound; call it in a transaction.
+func SetTemplateProjects(ctx context.Context, db DB, id int64, all bool, projects []string) ([]string, error) {
+	if all {
+		projects = nil
+	}
+	if _, err := db.Exec(ctx, "UPDATE template_libraries SET all_projects = $2 WHERE id = $1", id, all); err != nil {
+		return nil, err
+	}
+	if _, err := db.Exec(ctx, "DELETE FROM template_library_projects WHERE library_id = $1", id); err != nil {
+		return nil, err
+	}
+	rows, err := db.Query(ctx, `WITH ins AS (INSERT INTO template_library_projects (library_id, project_id)
+		SELECT $1, id FROM projects WHERE lower(name) IN (SELECT lower(n) FROM unnest($2::text[]) n) RETURNING project_id)
+		SELECT p.name FROM ins JOIN projects p ON p.id = ins.project_id ORDER BY lower(p.name)`, id, projects)
+	if err != nil {
+		return nil, err
+	}
+	stored, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
+	}
+	asked := map[string]bool{}
+	for _, p := range projects {
+		asked[strings.ToLower(p)] = true
+	}
+	if len(stored) != len(asked) {
+		return nil, ErrNotFound
+	}
+	return stored, nil
+}
+
+// UpdateTemplateDescription sets the description of library id.
+func UpdateTemplateDescription(ctx context.Context, db DB, id int64, description string) error {
+	_, err := db.Exec(ctx, "UPDATE template_libraries SET description = $2 WHERE id = $1", id, description)
+	return err
 }
 
 // TemplateLibraryByID returns library id.
@@ -109,10 +153,15 @@ func TemplateLibraryByID(ctx context.Context, db DB, id int64) (TemplateLibrary,
 	return l, one(err)
 }
 
-// TemplateLibraryByName returns the library of project named name, without regard to case.
-func TemplateLibraryByName(ctx context.Context, db DB, project, name string) (TemplateLibrary, error) {
-	l, err := scanLibrary(db.QueryRow(ctx, "SELECT "+libraryCols+" WHERE p.name = $1 AND lower(l.name) = lower($2)", project, name))
+// TemplateLibraryByName returns the library named name, without regard to case.
+func TemplateLibraryByName(ctx context.Context, db DB, name string) (TemplateLibrary, error) {
+	l, err := scanLibrary(db.QueryRow(ctx, "SELECT "+libraryCols+" WHERE lower(l.name) = lower($1)", name))
 	return l, one(err)
+}
+
+// AppliesTo reports whether l applies to project, given in its stored spelling.
+func (l TemplateLibrary) AppliesTo(project string) bool {
+	return l.AllProjects || slices.Contains(l.Projects, project)
 }
 
 // LockTemplateLibrary locks library id until tx ends, so two saves cannot both take the next
@@ -122,15 +171,35 @@ func LockTemplateLibrary(ctx context.Context, tx pgx.Tx, id int64) error {
 	return err
 }
 
-// ListTemplateLibraries returns the libraries of project that v shows, by name.
-func ListTemplateLibraries(ctx context.Context, db DB, project string, v Visibility) ([]TemplateLibrary, error) {
-	where, args := v.Where("p.name", "l", OwnedTemplateLibrarySQL, 2)
-	rows, err := db.Query(ctx, "SELECT "+libraryCols+" WHERE p.name = $1 AND "+where+" ORDER BY lower(l.name), l.id",
-		append([]any{project}, args...)...)
+// ListTemplateLibraries returns, by name, the libraries a caller sees at scope ("all", or "own":
+// those user created); project, when not "", keeps the ones that apply to it (stored spelling).
+func ListTemplateLibraries(ctx context.Context, db DB, scope string, user int64, project string) ([]TemplateLibrary, error) {
+	rows, err := db.Query(ctx, "SELECT "+libraryCols+` WHERE ($1 = 'all' OR $1 = 'own' AND `+OwnedTemplateLibrarySQL("l", "$2::bigint")+`)
+		AND ($3 = '' OR l.all_projects OR EXISTS (SELECT FROM template_library_projects lp JOIN projects p ON p.id = lp.project_id
+			WHERE lp.library_id = l.id AND p.name = $3))
+		ORDER BY lower(l.name), l.id`, scope, user, project)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (TemplateLibrary, error) { return scanLibrary(r) })
+}
+
+// TemplateRename is a library that migration 0022 renamed because an older library of another
+// project had its name.
+type TemplateRename struct {
+	LibraryID int64
+	Project   string
+	OldName   string
+	NewName   string
+}
+
+// TemplateRenames returns the renames migration 0022 recorded, by library id.
+func TemplateRenames(ctx context.Context, db DB) ([]TemplateRename, error) {
+	rows, err := db.Query(ctx, "SELECT library_id, project, old_name, new_name FROM template_library_renames ORDER BY library_id")
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[TemplateRename])
 }
 
 // DeleteTemplateLibrary deletes library id with its versions and tags.
@@ -218,17 +287,30 @@ func DeleteTemplateTag(ctx context.Context, db DB, id int64, name string) error 
 
 var hexID = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
-// PinTemplateLibrary resolves a repository resource of type library: name is a library of project,
-// and ref is main, latest or refs/heads/main for the newest version, a tag as refs/tags/<tag> or
+// PinTemplateLibrary resolves a repository resource of type library of a pipeline in project: name
+// is a library that applies to project (ADR 0031), and ref is main, latest or refs/heads/main for the newest version, a tag as refs/tags/<tag> or
 // its bare name, or a version id. It returns the version with its files and the full ref it was
 // pinned from ("" for a version id). An unknown library, tag or id is an error that says so.
 func PinTemplateLibrary(ctx context.Context, db DB, project, name, ref string) (TemplateVersion, string, error) {
-	l, err := TemplateLibraryByName(ctx, db, project, name)
-	if errors.Is(err, ErrNotFound) {
-		return TemplateVersion{}, "", fmt.Errorf("project '%s' has no template library '%s'", project, name)
-	}
-	if err != nil {
+	l, err := TemplateLibraryByName(ctx, db, name)
+	if err != nil && !errors.Is(err, ErrNotFound) {
 		return TemplateVersion{}, "", err
+	}
+	// A name migration 0022 took from this project's library means that library, even after
+	// another library of that name comes to apply here, so the pipeline never reads the other's files.
+	var renamed string
+	rerr := db.QueryRow(ctx, `SELECT new_name FROM template_library_renames WHERE lower(project) = lower($1)
+		AND lower(old_name) = lower($2) AND library_id <> $3`, project, name, l.ID).Scan(&renamed)
+	if rerr == nil {
+		return TemplateVersion{}, "", fmt.Errorf("template library '%s' was renamed to '%s' for project %s in the upgrade; change the YAML", name, renamed, project)
+	} else if !errors.Is(rerr, pgx.ErrNoRows) {
+		return TemplateVersion{}, "", rerr
+	}
+	if errors.Is(err, ErrNotFound) {
+		return TemplateVersion{}, "", fmt.Errorf("there is no template library '%s'", name)
+	}
+	if !l.AppliesTo(project) {
+		return TemplateVersion{}, "", fmt.Errorf("template library '%s' does not apply to project '%s'", l.Name, project)
 	}
 	var v TemplateVersion
 	full := ref

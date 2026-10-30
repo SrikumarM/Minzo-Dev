@@ -39,27 +39,32 @@ var (
 	versionHex     = regexp.MustCompile(`^[0-9a-f]{40}$`)
 )
 
-// templateRoutes declares the template library routes (ADR 0027); table appends them.
+// templateRoutes declares the template library routes (ADR 0027). Libraries are global (ADR 0031),
+// so their routes are judged on the global role, as the pool routes are; the project list for
+// pickers is judged in its project. table appends them.
 func (s *Server) templateRoutes() []route {
 	r := func(method, pattern string, perm rbac.Permission, h func(*call) error) route {
-		return route{Route: rbac.Route{Method: method, Pattern: pattern, Perm: perm, Judged: rbac.Project}, h: h}
+		return route{Route: rbac.Route{Method: method, Pattern: pattern, Perm: perm, Judged: rbac.Global}, h: h}
 	}
 	return []route{
-		r("GET", "/api/projects/{p}/templates", rbac.TemplatesView, s.templateLibraries),
-		r("POST", "/api/projects/{p}/templates", rbac.TemplatesCreate, s.createTemplateLibrary),
-		r("GET", "/api/projects/{p}/templates/{id}", rbac.TemplatesView, s.templateLibrary),
-		r("DELETE", "/api/projects/{p}/templates/{id}", rbac.TemplatesDelete, s.deleteTemplateLibrary),
-		r("GET", "/api/projects/{p}/templates/{id}/versions", rbac.TemplatesView, s.templateVersions),
-		r("GET", "/api/projects/{p}/templates/{id}/versions/{version}", rbac.TemplatesView, s.templateVersion),
-		r("POST", "/api/projects/{p}/templates/{id}/versions", rbac.TemplatesEdit, s.saveTemplateVersion),
-		r("PUT", "/api/projects/{p}/templates/{id}/tags/{tag}", rbac.TemplatesEdit, s.setTemplateTag),
-		r("DELETE", "/api/projects/{p}/templates/{id}/tags/{tag}", rbac.TemplatesEdit, s.deleteTemplateTag),
-		r("POST", "/api/projects/{p}/templates/{id}/push", rbac.TemplatesEdit, s.pushTemplates),
-		r("POST", "/api/projects/{p}/templates/{id}/pull", rbac.TemplatesEdit, s.pullTemplates),
+		r("GET", "/api/templates", rbac.TemplatesView, s.templateLibraries),
+		r("POST", "/api/templates", rbac.TemplatesCreate, s.createTemplateLibrary),
+		r("GET", "/api/templates/{id}", rbac.TemplatesView, s.templateLibrary),
+		r("PATCH", "/api/templates/{id}", rbac.TemplatesEdit, s.updateTemplateLibrary),
+		r("DELETE", "/api/templates/{id}", rbac.TemplatesDelete, s.deleteTemplateLibrary),
+		r("GET", "/api/templates/{id}/versions", rbac.TemplatesView, s.templateVersions),
+		r("GET", "/api/templates/{id}/versions/{version}", rbac.TemplatesView, s.templateVersion),
+		r("POST", "/api/templates/{id}/versions", rbac.TemplatesEdit, s.saveTemplateVersion),
+		r("PUT", "/api/templates/{id}/tags/{tag}", rbac.TemplatesEdit, s.setTemplateTag),
+		r("DELETE", "/api/templates/{id}/tags/{tag}", rbac.TemplatesEdit, s.deleteTemplateTag),
+		r("POST", "/api/templates/{id}/push", rbac.TemplatesEdit, s.pushTemplates),
+		r("POST", "/api/templates/{id}/pull", rbac.TemplatesEdit, s.pullTemplates),
+		{Route: rbac.Route{Method: "GET", Pattern: "/api/projects/{p}/templates", Perm: rbac.PipelinesView, Judged: rbac.Project}, h: s.projectTemplateLibraries},
 	}
 }
 
 type templateSyncJSON struct {
+	Project    string  `json:"project"`
 	Connection string  `json:"connection"`
 	Repo       string  `json:"repo"`
 	Branch     string  `json:"branch"`
@@ -76,9 +81,10 @@ type templateTagJSON struct {
 
 type templateLibraryJSON struct {
 	ID          int64             `json:"id"`
-	Project     string            `json:"project"`
 	Name        string            `json:"name"`
 	Description string            `json:"description"`
+	AllProjects bool              `json:"allProjects"`
+	Projects    []string          `json:"projects"`
 	CreatedAt   string            `json:"createdAt"`
 	Head        int               `json:"head"`
 	HeadID      string            `json:"headId"`
@@ -98,10 +104,13 @@ type templateVersionJSON struct {
 }
 
 func toLibrary(l store.TemplateLibrary) templateLibraryJSON {
-	out := templateLibraryJSON{ID: l.ID, Project: l.Project, Name: l.Name, Description: l.Description, CreatedAt: ts(l.CreatedAt),
-		Head: l.Head, HeadID: l.HeadID, HeadAt: optTS(l.HeadAt)}
+	out := templateLibraryJSON{ID: l.ID, Name: l.Name, Description: l.Description, AllProjects: l.AllProjects, Projects: l.Projects,
+		CreatedAt: ts(l.CreatedAt), Head: l.Head, HeadID: l.HeadID, HeadAt: optTS(l.HeadAt)}
+	if out.Projects == nil {
+		out.Projects = []string{}
+	}
 	if l.Sync.Repo != "" {
-		out.Sync = &templateSyncJSON{l.Sync.Connection, l.Sync.Repo, l.Sync.Branch, l.Sync.Folder, optTS(l.Sync.At), l.Sync.Commit}
+		out.Sync = &templateSyncJSON{l.Sync.Project, l.Sync.Connection, l.Sync.Repo, l.Sync.Branch, l.Sync.Folder, optTS(l.Sync.At), l.Sync.Commit}
 	}
 	return out
 }
@@ -110,9 +119,9 @@ func toVersion(v store.TemplateVersion) templateVersionJSON {
 	return templateVersionJSON{v.Number, v.ID, v.Parent, v.Message, v.Author, ts(v.CreatedAt), v.Files}
 }
 
-// templateLibraries lists the project's libraries the caller can see.
+// templateLibraries lists the libraries the caller can see.
 func (s *Server) templateLibraries(c *call) error {
-	ls, err := store.ListTemplateLibraries(c.ctx(), s.pool, c.r.PathValue("p"), c.p.Visibility(rbac.TemplatesView))
+	ls, err := store.ListTemplateLibraries(c.ctx(), s.pool, c.p.Scope(rbac.TemplatesView, "").String(), c.p.User.ID, "")
 	if err != nil {
 		return err
 	}
@@ -124,8 +133,96 @@ func (s *Server) templateLibraries(c *call) error {
 	return nil
 }
 
+// projectTemplateLibraries lists the libraries that apply to project {p}, for pickers: anyone who
+// may read the project's pipelines may know which libraries its pipelines can read, so it shows
+// the name, the description and the head, but no files, sync or applicability.
+func (s *Server) projectTemplateLibraries(c *call) error {
+	ls, err := store.ListTemplateLibraries(c.ctx(), s.pool, "all", 0, c.r.PathValue("p"))
+	if err != nil {
+		return err
+	}
+	type item struct {
+		Name        string `json:"name"`
+		Description string `json:"description"`
+		Head        int    `json:"head"`
+		HeadID      string `json:"headId"`
+	}
+	items := make([]item, len(ls))
+	for i, l := range ls {
+		items[i] = item{l.Name, l.Description, l.Head, l.HeadID}
+	}
+	writeJSON(c.w, http.StatusOK, list{Items: items})
+	return nil
+}
+
+// checkApplicability checks the projects field of a create or update body and spells each
+// project as stored; a project that does not exist stays as typed and fails later.
+func checkApplicability(c *call, projects []string) error {
+	if len(projects) > 1000 {
+		return badRequest("projects must list at most 1000 projects")
+	}
+	for i := range projects {
+		if !nameRule.MatchString(projects[i]) {
+			return badRequest("projects must be project names")
+		}
+		if err := c.project(&projects[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// mayApply checks that the caller may make a library apply where it did not (ADR 0031): a library
+// changes what a project's pipelines run, so adding project X needs pipelines.edit in X, and every
+// project at once needs perm and pipelines.edit both at All on the global role. Taking projects
+// away needs nothing more than perm on the library.
+func mayApply(c *call, perm rbac.Permission, wasAll bool, was []string, all bool, projects []string) error {
+	switch {
+	case wasAll:
+		return nil
+	case all:
+		if c.p.Scope(perm, "") != rbac.All || c.p.Scope(rbac.PipelinesEdit, "") != rbac.All {
+			return &apiError{status: http.StatusForbidden, code: "forbidden", reason: "permission", perm: string(rbac.PipelinesEdit),
+				msg: "a library applies to every project only for a caller who holds " + string(perm) + " and pipelines.edit at All on their global role"}
+		}
+		return nil
+	}
+	for _, p := range projects {
+		if !slices.ContainsFunc(was, func(w string) bool { return strings.EqualFold(w, p) }) && !c.p.Can(rbac.PipelinesEdit, p) {
+			return &apiError{status: http.StatusForbidden, code: "forbidden", reason: "permission", perm: string(rbac.PipelinesEdit),
+				msg: "adding project " + p + " to a library needs pipelines.edit in " + p}
+		}
+	}
+	return nil
+}
+
+// sameProjects reports whether a and b name the same projects without regard to case or order.
+func sameProjects(a, b []string) bool {
+	fold := func(l []string) []string {
+		out := make([]string, len(l))
+		for i, s := range l {
+			out[i] = strings.ToLower(s)
+		}
+		slices.Sort(out)
+		return slices.Compact(out)
+	}
+	return slices.Equal(fold(a), fold(b))
+}
+
+// projectsErr turns an unknown project of an applicability into a 400.
+func projectsErr(err error) error {
+	if errors.Is(err, store.ErrNotFound) {
+		return badRequest("projects names a project that does not exist")
+	}
+	return err
+}
+
 func (s *Server) createTemplateLibrary(c *call) error {
-	var b struct{ Name, Description string }
+	var b struct {
+		Name, Description string
+		AllProjects       bool
+		Projects          []string
+	}
 	if err := decode(c, &b); err != nil {
 		return err
 	}
@@ -135,23 +232,28 @@ func (s *Server) createTemplateLibrary(c *call) error {
 	if len(b.Description) > 1000 {
 		return badRequest("description must be at most 1000 bytes")
 	}
-	project := c.r.PathValue("p")
-	// The caller will own what they create (plan R18).
-	if err := access(c, rbac.TemplatesCreate, project, true, "project"); err != nil {
+	if err := checkApplicability(c, b.Projects); err != nil {
 		return err
 	}
-	l := store.TemplateLibrary{Project: project, Name: b.Name, Description: strings.TrimSpace(b.Description), CreatedBy: &c.p.User.ID}
+	// The caller will own what they create (plan R18).
+	if err := access(c, rbac.TemplatesCreate, "", true, "template library"); err != nil {
+		return err
+	}
+	if err := mayApply(c, rbac.TemplatesCreate, false, nil, b.AllProjects, b.Projects); err != nil {
+		return err
+	}
+	l := store.TemplateLibrary{Name: b.Name, Description: strings.TrimSpace(b.Description), AllProjects: b.AllProjects, Projects: b.Projects,
+		CreatedBy: &c.p.User.ID}
 	err := s.tx(c, func(tx pgx.Tx) (err error) {
 		l, err = store.CreateTemplateLibrary(c.ctx(), tx, l)
 		switch {
-		case errors.Is(err, store.ErrNotFound):
-			return notFound("project")
 		case errors.Is(err, store.ErrConflict):
-			return conflictErr("template library %q exists in project %q", l.Name, l.Project)
+			return conflictErr("template library %q exists; names ignore case", l.Name)
 		case err != nil:
-			return err
+			return projectsErr(err)
 		}
-		return c.audit(tx, "template.create", "templatelibrary", itoa(l.ID), map[string]any{"project": l.Project, "name": l.Name})
+		return c.audit(tx, "template.create", "templatelibrary", itoa(l.ID), map[string]any{"name": l.Name, "allProjects": l.AllProjects,
+			"projects": l.Projects})
 	})
 	if err != nil {
 		return err
@@ -160,20 +262,86 @@ func (s *Server) createTemplateLibrary(c *call) error {
 	return nil
 }
 
-// pathLibrary loads the {id} library of project {p} and checks perm on it.
+// pathLibrary loads the {id} library and checks perm on it.
 func (s *Server) pathLibrary(c *call, perm rbac.Permission) (store.TemplateLibrary, error) {
 	id, err := pathID(c, "id")
 	if err != nil {
 		return store.TemplateLibrary{}, notFound("template library")
 	}
 	l, err := store.TemplateLibraryByID(c.ctx(), s.pool, id)
-	if errors.Is(err, store.ErrNotFound) || err == nil && l.Project != c.r.PathValue("p") {
+	if errors.Is(err, store.ErrNotFound) {
 		return l, notFound("template library")
 	}
 	if err != nil {
 		return l, err
 	}
-	return l, access(c, perm, l.Project, store.Owns(l.CreatedBy, c.p.User.ID), "template library")
+	return l, access(c, perm, "", store.Owns(l.CreatedBy, c.p.User.ID), "template library")
+}
+
+// updateTemplateLibrary changes a library's description and the projects it applies to; a field
+// left out keeps its value, and a change that changes nothing writes nothing.
+func (s *Server) updateTemplateLibrary(c *call) error {
+	var b struct {
+		Description *string
+		AllProjects *bool
+		Projects    *[]string
+	}
+	if err := decode(c, &b); err != nil {
+		return err
+	}
+	if b.Description != nil && len(*b.Description) > 1000 {
+		return badRequest("description must be at most 1000 bytes")
+	}
+	if b.Projects != nil {
+		if err := checkApplicability(c, *b.Projects); err != nil {
+			return err
+		}
+	}
+	l, err := s.pathLibrary(c, rbac.TemplatesEdit)
+	if err != nil {
+		return err
+	}
+	err = s.tx(c, func(tx pgx.Tx) error {
+		// Under the library's lock, so two changes cannot each start from the same old value.
+		if err := store.LockTemplateLibrary(c.ctx(), tx, l.ID); err != nil {
+			return err
+		}
+		cur, err := store.TemplateLibraryByID(c.ctx(), tx, l.ID)
+		if err != nil {
+			return err
+		}
+		data := map[string]any{"name": cur.Name}
+		if b.Description != nil && strings.TrimSpace(*b.Description) != cur.Description {
+			data["description"] = strings.TrimSpace(*b.Description)
+			if err := store.UpdateTemplateDescription(c.ctx(), tx, l.ID, data["description"].(string)); err != nil {
+				return err
+			}
+		}
+		all, projects := cur.AllProjects, cur.Projects
+		if b.AllProjects != nil {
+			all = *b.AllProjects
+		}
+		if b.Projects != nil {
+			projects = *b.Projects
+		}
+		if all != cur.AllProjects || !all && !sameProjects(projects, cur.Projects) {
+			if err := mayApply(c, rbac.TemplatesEdit, cur.AllProjects, cur.Projects, all, projects); err != nil {
+				return err
+			}
+			if projects, err = store.SetTemplateProjects(c.ctx(), tx, l.ID, all, projects); err != nil {
+				return projectsErr(err)
+			}
+			data["allProjects"], data["projects"] = all, projects
+		}
+		if len(data) == 1 {
+			return nil
+		}
+		return c.audit(tx, "template.update", "templatelibrary", itoa(l.ID), data)
+	})
+	if err != nil {
+		return err
+	}
+	return s.templateLibrary(c)
 }
 
 // templateLibrary returns a library with its tags.
@@ -206,7 +374,7 @@ func (s *Server) deleteTemplateLibrary(c *call) error {
 		if err := store.DeleteTemplateLibrary(c.ctx(), tx, l.ID); err != nil {
 			return err
 		}
-		return c.audit(tx, "template.delete", "templatelibrary", itoa(l.ID), map[string]any{"project": l.Project, "name": l.Name})
+		return c.audit(tx, "template.delete", "templatelibrary", itoa(l.ID), map[string]any{"name": l.Name})
 	})
 	if err != nil {
 		return err
@@ -290,6 +458,12 @@ func checkTemplateFiles(files map[string]string) error {
 			return unprocessable(nil, "%s holds a NUL byte, so it is not a text file", p)
 		}
 		total += len(body)
+		// git holds a path as a file or as a folder, never both, so a push could not write it.
+		for i := range len(p) {
+			if _, file := files[p[:i]]; file && p[i] == '/' {
+				return badRequest("%s is a file, so it cannot also be the folder of %s", p[:i], p)
+			}
+		}
 	}
 	if total > maxTemplateBytes {
 		return unprocessable(nil, "the files of a version are over the %d MB limit", maxTemplateBytes>>20)
@@ -326,7 +500,7 @@ func (s *Server) addVersion(c *call, tx pgx.Tx, l store.TemplateLibrary, base st
 	if err := store.AddTemplateVersion(c.ctx(), tx, l.ID, v); err != nil {
 		return v, false, err
 	}
-	data["project"], data["name"], data["version"], data["id"] = l.Project, l.Name, v.Number, v.ID
+	data["name"], data["version"], data["id"] = l.Name, v.Number, v.ID
 	v.CreatedAt = time.Now()
 	return v, true, c.audit(tx, action, "templatelibrary", itoa(l.ID), data)
 }
@@ -440,8 +614,8 @@ func (s *Server) setTemplateTag(c *call) error {
 		if err := store.SetTemplateTag(c.ctx(), tx, l.ID, tag, v.Number); err != nil {
 			return err
 		}
-		return c.audit(tx, "template.tag.set", "templatelibrary", itoa(l.ID), map[string]any{"project": l.Project, "name": l.Name,
-			"tag": tag, "version": v.Number, "id": v.ID})
+		return c.audit(tx, "template.tag.set", "templatelibrary", itoa(l.ID), map[string]any{"name": l.Name, "tag": tag,
+			"version": v.Number, "id": v.ID})
 	})
 	if err != nil {
 		return err
@@ -465,7 +639,7 @@ func (s *Server) deleteTemplateTag(c *call) error {
 		} else if err != nil {
 			return err
 		}
-		return c.audit(tx, "template.tag.delete", "templatelibrary", itoa(l.ID), map[string]any{"project": l.Project, "name": l.Name, "tag": tag})
+		return c.audit(tx, "template.tag.delete", "templatelibrary", itoa(l.ID), map[string]any{"name": l.Name, "tag": tag})
 	})
 	if err != nil {
 		return err
@@ -474,8 +648,8 @@ func (s *Server) deleteTemplateTag(c *call) error {
 	return nil
 }
 
-// syncTarget is the git repository of a push or pull: a git connection of the library's project
-// the caller can see, a repository, a branch and a folder.
+// syncTarget is the git repository of a push or pull: a git connection the caller can see, of the
+// project the body names (a library has none of its own), a repository, a branch and a folder.
 type syncTarget struct {
 	conn   store.Connection
 	repo   string
@@ -485,10 +659,16 @@ type syncTarget struct {
 	head   string // the branch head after a fetch
 }
 
-func (s *Server) openSyncTarget(c *call, l store.TemplateLibrary, conn, repo, branch, folder string) (*syncTarget, error) {
-	t := &syncTarget{repo: strings.Trim(strings.TrimSpace(repo), "/"), branch: strings.TrimPrefix(strings.TrimSpace(branch), "refs/heads/"),
-		folder: strings.Trim(strings.TrimSpace(folder), "/")}
+func (s *Server) openSyncTarget(c *call, b syncBody) (*syncTarget, error) {
+	project := b.Project
+	t := &syncTarget{repo: strings.Trim(strings.TrimSpace(b.Repo), "/"), branch: strings.TrimPrefix(strings.TrimSpace(b.Branch), "refs/heads/"),
+		folder: strings.Trim(strings.TrimSpace(b.Folder), "/")}
+	if err := c.project(&project); err != nil {
+		return nil, err
+	}
 	switch {
+	case project == "":
+		return nil, badRequest("project must name the project of the git connection")
 	case t.repo == "" || len(t.repo) > 300:
 		return nil, badRequest("repo must be the repository path, at most 300 bytes")
 	case gitprovider.CheckRef("refs/heads/"+t.branch) != nil:
@@ -500,15 +680,20 @@ func (s *Server) openSyncTarget(c *call, l store.TemplateLibrary, conn, repo, br
 		return nil, badGateway("this server reads no git repository")
 	}
 	var err error
-	t.conn, err = store.ConnectionByName(c.ctx(), s.pool, l.Project, conn)
+	t.conn, err = store.ConnectionByName(c.ctx(), s.pool, project, b.Connection)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, notFound("connection")
 	}
 	if err != nil {
 		return nil, err
 	}
-	if err := access(c, rbac.ConnectionsView, l.Project, store.Owns(t.conn.CreatedBy, c.p.User.ID), "connection"); err != nil {
+	if err := access(c, rbac.ConnectionsView, project, store.Owns(t.conn.CreatedBy, c.p.User.ID), "connection"); err != nil {
 		return nil, err
+	}
+	// A push writes with the connection's token and a pull copies a repository of the project into
+	// a global library: the same trust as committing a pipeline's YAML in that project.
+	if !c.p.Can(rbac.PipelinesEdit, project) {
+		return nil, missing(rbac.PipelinesEdit)
 	}
 	if !gitprovider.IsGit(t.conn.Kind) {
 		return nil, badRequest("connection %q is a %s connection, not a git connection", t.conn.Name, t.conn.Kind)
@@ -543,7 +728,7 @@ func (t *syncTarget) record(commit string) store.TemplateSync {
 	return store.TemplateSync{ConnectionID: &t.conn.ID, Repo: t.repo, Branch: t.branch, Folder: t.folder, Commit: commit}
 }
 
-type syncBody struct{ Connection, Repo, Branch, Folder, Message string }
+type syncBody struct{ Project, Connection, Repo, Branch, Folder, Message string }
 
 // pushTemplates commits the library's head version into the folder of a branch as one commit by
 // the caller, so the folder's .yml and .yaml files are then exactly the library's files. A push to
@@ -567,7 +752,7 @@ func (s *Server) pushTemplates(c *call) error {
 	} else if err != nil {
 		return err
 	}
-	t, err := s.openSyncTarget(c, l, b.Connection, b.Repo, b.Branch, b.Folder)
+	t, err := s.openSyncTarget(c, b)
 	if err != nil {
 		return err
 	}
@@ -605,7 +790,7 @@ func (s *Server) pushTemplates(c *call) error {
 		if err := store.SetTemplateSync(c.ctx(), tx, l.ID, t.record(commit)); err != nil {
 			return err
 		}
-		return c.audit(tx, "template.push", "templatelibrary", itoa(l.ID), map[string]any{"project": l.Project, "name": l.Name,
+		return c.audit(tx, "template.push", "templatelibrary", itoa(l.ID), map[string]any{"name": l.Name, "project": t.conn.Project,
 			"version": head.Number, "connection": t.conn.Name, "repo": t.repo, "branch": t.branch, "folder": t.folder, "commit": commit})
 	})
 	if err != nil {
@@ -626,7 +811,7 @@ func (s *Server) pullTemplates(c *call) error {
 	if err != nil {
 		return err
 	}
-	t, err := s.openSyncTarget(c, l, b.Connection, b.Repo, b.Branch, b.Folder)
+	t, err := s.openSyncTarget(c, b)
 	if err != nil {
 		return err
 	}
@@ -653,7 +838,7 @@ func (s *Server) pullTemplates(c *call) error {
 	var v store.TemplateVersion
 	var added bool
 	err = s.tx(c, func(tx pgx.Tx) (err error) {
-		v, added, err = s.addVersion(c, tx, l, "-", files, msg, "template.pull", map[string]any{"connection": t.conn.Name,
+		v, added, err = s.addVersion(c, tx, l, "-", files, msg, "template.pull", map[string]any{"project": t.conn.Project, "connection": t.conn.Name,
 			"repo": t.repo, "branch": t.branch, "folder": t.folder, "commit": t.head})
 		if err != nil {
 			return err

@@ -1117,7 +1117,7 @@ func (b *builder) resources(n *ytree.Node) ([]plan.Pipeline, []plan.Container) {
 				}
 				for _, k := range []string{"endpoint", "trigger"} {
 					if v := rf[k]; v != nil {
-						b.errorf(v.Pos, "a repository resource of type library has no '%s': its library is in the pipeline's project", k)
+						b.errorf(v.Pos, "a repository resource of type library has no '%s': the library is kept on this server", k)
 					}
 				}
 				continue

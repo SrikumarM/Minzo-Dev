@@ -122,3 +122,110 @@ export const myPin = (leases, me) => leases.items.find((l) => l.kind === 'pin' &
 // keepPending is the star flips a poll leaves in place: those of a pipeline with a call in flight
 // (inFlight maps its id to the number of calls not answered yet). The others are the server's now.
 export const keepPending = (flips, inFlight) => Object.fromEntries(Object.entries(flips).filter(([id]) => (inFlight.get(Number(id)) ?? 0) > 0));
+
+const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const names = (xs) => xs.join(', ');
+
+// deletionItems are the sentences of what a pipeline's force delete destroys, from its delete
+// preview, each left out when its count is zero; size reads a byte count.
+export function deletionItems(d, size) {
+  return [
+    `${count(d.runs, 'run')} with their logs and test results`,
+    d.artifacts > 0 && `${count(d.artifacts, 'artifact')} (${size(d.artifactBytes)})`,
+    d.deployments.length > 0 &&
+      `Deployment history in ${d.deployments.length === 1 ? 'environment' : 'environments'} ${names(d.deployments.map((e) => e.environment))}: ${d.deployments.length === 1 ? 'it' : 'they'} will show no deployment from this pipeline`,
+    d.retainedRuns > 0 && `${count(d.retainedRuns, 'retained run')} ${d.retainedRuns === 1 ? 'loses its pin' : 'lose their pins'}`,
+    d.downstreamPipelines.length > 0 &&
+      `Downstream ${d.downstreamPipelines.length === 1 ? 'pipeline' : 'pipelines'} ${names(d.downstreamPipelines.map((x) => x.name))} can no longer redeploy runs that used its artifacts`,
+  ].filter(Boolean);
+}
+
+// pipelineDeletionBlocker says what keeps a pipeline's force delete from running and what to do,
+// from its delete preview, or '' when nothing does.
+export function pipelineDeletionBlocker(d) {
+  const n = (k, one, many) => (k === 1 ? one : many);
+  return [
+    d.activeRuns > 0 &&
+      `${n(d.activeRuns, '1 run of this pipeline has', `${d.activeRuns} runs of this pipeline have`)} not finished. Cancel ${n(d.activeRuns, 'it or wait until it finishes', 'them or wait until they finish')}, then delete the pipeline.`,
+    d.downstreamActive > 0 &&
+      `${n(d.downstreamActive, '1 run', `${d.downstreamActive} runs`)} of other pipelines still ${n(d.downstreamActive, 'reads', 'read')} its artifacts (unfinished, or a redeploy source). Wait until ${n(d.downstreamActive, 'it finishes', 'they finish')}, or delete their redeploy runs first.`,
+    d.finishing > 0 && 'A run of this pipeline has just finished. Try again in a moment.',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+// poolDeletionItems are the sentences of what deleting a pool destroys or changes, from its delete
+// preview, each left out when its count is zero.
+export function poolDeletionItems(u, pool) {
+  const kept = (live, gone) => live.filter((t) => !gone.includes(t));
+  const tokens = kept(u.tokens, u.deletedTokens);
+  const robots = kept(u.robots, u.deletedRobots);
+  const places = new Map();
+  for (const r of u.resources) {
+    const key = `${r.project}/${r.environment}`;
+    places.set(key, [...(places.get(key) ?? []), r.name]);
+  }
+  const targets = [...places].map(([env, rs]) => `${env}: ${names(rs)}`).join('; ');
+  const gone = (xs, one, many) =>
+    xs.length > 0 && `${xs.length === 1 ? one : many} ${names(xs)} ${xs.length === 1 ? 'is' : 'are'} deleted, since this is ${xs.length === 1 ? 'its' : 'their'} only pool (one that still owns an agent in another pool is revoked instead)`;
+  return [
+    u.agents > 0 && `${count(u.agents, 'agent')}: deleted, and their credentials stop working`,
+    u.resources.length > 0 && `Deployment ${u.resources.length === 1 ? 'target' : 'targets'} ${targets}: removed from ${u.resources.length === 1 ? 'its environment' : 'their environments'}`,
+    tokens.length > 0 && `Registration ${tokens.length === 1 ? 'token' : 'tokens'} ${names(tokens)} ${tokens.length === 1 ? 'loses' : 'lose'} the pool`,
+    gone(u.deletedTokens, 'Registration token', 'Registration tokens'),
+    robots.length > 0 && `${robots.length === 1 ? 'Robot' : 'Robots'} ${names(robots)} ${robots.length === 1 ? 'loses' : 'lose'} the pool`,
+    gone(u.deletedRobots, 'Robot', 'Robots'),
+    `Pipelines that name the pool fail their jobs with "pool '${pool}' does not exist"`,
+  ].filter(Boolean);
+}
+
+// poolInUse tells whether a pool needs the force delete: agents, live tokens or robots naming it, or
+// queued or running jobs.
+export const poolInUse = (u) => u.agents > 0 || u.tokens.length > 0 || u.robots.length > 0 || u.activeDispatches > 0;
+
+// poolDeletionBlocker says what keeps a pool's delete from running, or '' when nothing does: queued
+// or running jobs, or a permission at All scope the delete needs (scope(perm) is the caller's scope).
+export function poolDeletionBlocker(u, scope) {
+  const needs = [
+    u.agents > 0 && 'agents.delete',
+    u.deletedTokens.length > 0 && 'regtokens.revoke',
+    u.deletedRobots.length > 0 && 'robots.revoke',
+  ].filter((p) => p && scope(p) !== 'all');
+  return [
+    u.activeDispatches > 0 &&
+      `${u.activeDispatches === 1 ? '1 job is' : `${u.activeDispatches} jobs are`} queued or running in this pool. Cancel ${u.activeDispatches === 1 ? 'its run or wait until it finishes' : 'their runs or wait until they finish'}, then delete the pool.`,
+    needs.length > 0 && `Deleting this pool needs ${names(needs)} at All scope, which you do not hold.`,
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+// runDeletionItems are the sentences of what deleting one run loses, from its delete preview; size
+// reads a byte count.
+export function runDeletionItems(d, size) {
+  const current = d.deployments.filter((e) => e.current).map((e) => e.environment);
+  const envs = d.deployments.map((e) => e.environment);
+  const downstream = d.downstreamRuns.map((r) => `${r.pipeline} #${r.number}`);
+  return [
+    d.artifacts > 0 ? `Its logs, test results and ${count(d.artifacts, 'artifact')} (${size(d.artifactBytes)})` : 'Its logs and test results',
+    envs.length > 0 &&
+      `${envs.length === 1 ? 'Environment' : 'Environments'} ${names(envs)} ${envs.length === 1 ? 'loses' : 'lose'} this deployment from ${envs.length === 1 ? 'its' : 'their'} history` +
+        (current.length > 0 ? `; ${names(current)}, where it is the current deployment, ${current.length === 1 ? 'shows' : 'show'} the previous one` : ''),
+    downstream.length > 0 && `Downstream ${downstream.length === 1 ? 'run' : 'runs'} ${names(downstream)} can no longer redeploy with its artifacts`,
+  ].filter(Boolean);
+}
+
+// runDeletionBlocker says what keeps a run from being deleted and what to do, or '' when nothing does.
+export function runDeletionBlocker(d) {
+  return [
+    d.active && 'The run has not finished. Cancel it or wait until it finishes, then delete it.',
+    d.retained && 'The run is retained by a pin. Release the pin first; View retention leases shows who holds it.',
+    d.downstreamActive && 'Runs of other pipelines still read its artifacts (unfinished, or a redeploy source). Wait until they finish, or delete their redeploy runs first.',
+    d.finishing && 'The run has just finished. Try again in a moment.',
+    d.redeployRuns.length > 0 &&
+      `${d.redeployRuns.length === 1 ? 'Redeploy run' : 'Redeploy runs'} ${names(d.redeployRuns.map((n) => `#${n}`))} ${d.redeployRuns.length === 1 ? 'was' : 'were'} made from this run. Delete ${d.redeployRuns.length === 1 ? 'it' : 'them'} first.`,
+  ]
+    .filter(Boolean)
+    .join(' ');
+}

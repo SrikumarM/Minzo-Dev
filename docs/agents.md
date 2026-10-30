@@ -37,6 +37,8 @@ The agent only makes **outbound HTTPS** calls to the server ([ADR 0001](adr/0001
 | **Capabilities** | Key/value facts about the agent. System capabilities are detected at start: the agent's name, OS, architecture, version and host name, and the path of each known tool on `PATH`. `--capability key=value` values are reported with them. An admin sets user capabilities with `PATCH /api/agents/{id}` | `Agent.OS=Linux`, `docker=/usr/bin/docker` |
 | **Demands** | Requirements a job puts on the agent. The dispatcher hands a job only to an agent whose capabilities satisfy all its demands | `demands: [ docker ]`, `Agent.OS -equals Linux` |
 
+**Deleting a pool** (since 2026-10-30, permission `pools.delete`, Admin only by default): a pool that no agent, live registration token or robot, or queued or running job uses is deleted at once. A pool in use is refused with what uses it; a force delete, which asks for the pool's name, deletes its agents as `DELETE /api/agents/{id}` does (their credentials stop working, and their environment resources leave their environments). Any delete takes the pool out of every token and robot and deletes a token or robot left with no pool, or revokes it while an agent of another pool still names it as its registrar. Deleting agents, tokens or robots this way also needs `agents.delete`, `regtokens.revoke` or `robots.revoke` at All. Queued or running jobs for the pool block even a force delete: cancel them or let them finish. Finished jobs keep their history. A pipeline whose YAML names a deleted pool is not changed; its job fails when a later run schedules it, with `pool '<name>' does not exist`. See [api/rest.md](api/rest.md#delete-apipoolsid).
+
 System capabilities, detected each time the agent starts:
 
 | Capability | Value |
@@ -177,7 +179,7 @@ curl -sS -X POST https://ci.example.internal/api/regtokens/4/revoke \
 
 Creating a token that names a pool or environment that does not exist answers `400`, naming it, so a typo cannot make a token for nothing. `GET /api/regtokens` lists tokens only, never robots.
 
-A revoked, expired or used-up token is refused from that moment. Agents it already registered keep working. Tokens cannot be edited after creation. An expired or active token that was not revoked can be renewed: `POST /api/regtokens/{id}/renew` (permission `regtokens.renew`, **Renew** in the web UI) sets its expiry to now plus 1 to 365 days and changes nothing else, so the same `rt_` value registers agents again with the same pools and environments, and the use count stays (a used-up token is renewed in date only). A revoked token and a robot cannot be renewed; create a new token instead.
+A revoked, expired or used-up token is refused from that moment. Agents it already registered keep working. Tokens cannot be edited after creation, except that deleting a pool takes it out of their pools ([Deleting a pool](#concepts)). An expired or active token that was not revoked can be renewed: `POST /api/regtokens/{id}/renew` (permission `regtokens.renew`, **Renew** in the web UI) sets its expiry to now plus 1 to 365 days and changes nothing else, so the same `rt_` value registers agents again with the same pools and environments, and the use count stays (a used-up token is renewed in date only). A revoked token and a robot cannot be renewed; create a new token instead.
 
 Good practice:
 

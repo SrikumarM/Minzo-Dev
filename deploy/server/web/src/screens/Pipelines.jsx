@@ -12,12 +12,14 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 import { NAME_HINT } from '../lib/names.js';
 import { allPages } from '../lib/dashboard.js';
-import { activeFilters, filterQuery, folderTree, keepPending, myPin, requesterOf, runTitle, shortSha, starFirst, triggerGlyph, triggerLabel } from '../lib/pipelines.js';
-import { shortBranch } from '../lib/run.js';
+import { activeFilters, deletionItems, filterQuery, pipelineDeletionBlocker, folderTree, keepPending, myPin, requesterOf, runTitle, shortSha, starFirst, triggerGlyph, triggerLabel } from '../lib/pipelines.js';
+import { bytes, shortBranch } from '../lib/run.js';
 import { projectPath } from '../lib/router.js';
-import { navigate, useAction, usePoll } from '../hooks.js';
+import { navigate, useAction, usePoll, useSession } from '../hooks.js';
 import { Avatar } from '../ui/Avatar.jsx';
+import { Chip } from '../ui/Chip.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
+import { DangerDelete } from '../ui/DangerDelete.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
 import { Empty } from '../ui/Empty.jsx';
@@ -37,6 +39,7 @@ import { Tabs } from '../ui/Tabs.jsx';
 import { Duration, Time } from '../ui/Time.jsx';
 import { Toolbar } from '../ui/Toolbar.jsx';
 import { useToast } from '../ui/Toast.jsx';
+import { DeleteRun } from './run/DeleteRun.jsx';
 import { LeasesDialog } from './run/Retention.jsx';
 import { QueueDialog } from './QueueDialog.jsx';
 
@@ -53,6 +56,9 @@ const NAME = 'block truncate font-semibold no-underline hover:underline';
 const LINK = 'block truncate no-underline hover:underline';
 const SUB = 'flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[12.5px] text-ink-2';
 const END = 'text-sm whitespace-nowrap text-ink-2 tabular-nums';
+
+// PAUSED is the tooltip of a run action that a disabled pipeline refuses.
+export const PAUSED = 'The pipeline is disabled. Resume it to run it.';
 
 // pipelinesOf reads every page of a project's pipelines.
 // shortcut: Recent and All read every page of the pipeline list, add server-side recent order and folder paging when a project passes about 500 pipelines (TD-94)
@@ -139,7 +145,7 @@ export default function Pipelines({ project, query, session }) {
   const shown = tab === 'recent' ? found.filter((p) => p.lastRun || stars.isFav(p)) : found;
   const noun = (n) => `${n} ${n === 1 ? 'pipeline' : 'pipelines'}`;
   const menu = (p) => [
-    session.can('runs.queue', project) && { label: 'Run pipeline', onSelect: () => setRunning(p) },
+    session.can('runs.queue', project) && p.enabled && { label: 'Run pipeline', onSelect: () => setRunning(p) },
     session.can('pipelines.edit', project) && { label: 'Edit', href: projectPath(project, `/pipelines/${p.id}/edit`) },
     session.can('pipelines.move', project) && { label: 'Move to folder', onSelect: () => setMoving(p) },
     { label: 'Copy link', onSelect: () => copyLink(pipeHref(project, p), toast) },
@@ -310,6 +316,7 @@ function RecentRow({ project, p }) {
         <a className={NAME} href={pipeHref(project, p)}>
           {p.name}
         </a>
+        {!p.enabled && <Chip lamp="disabled">Disabled</Chip>}
         {p.folder && (
           <span className={`${SUB} max-sm:hidden`}>
             <Glyph name="folder" size={14} />
@@ -379,6 +386,11 @@ function Tree({ project, node, open, stars, menu, onDelete }) {
               <a className={`${NAME} sm:max-w-[60%] sm:shrink-0`} href={pipeHref(project, p)}>
                 {p.name}
               </a>
+              {!p.enabled && (
+                <span className="shrink-0">
+                  <Chip lamp="disabled">Disabled</Chip>
+                </span>
+              )}
               {p.lastRun ? (
                 <a className={`${LINK} min-w-0 text-ink-2`} href={`/runs/${p.lastRun.id}`}>
                   {runTitle(p.lastRun)}
@@ -455,7 +467,8 @@ export function RunFilters({ project, filters, onChange, fields, className = '' 
 // more (R62, R67). names (pipeline id to name) adds the Pipeline column; fields are the pickers of
 // the filter bar; toggle keeps the bar behind a filter button until it is asked for or a filter is
 // set (the pipeline page); title heads the card. A phone shows the bar in a dialog behind a Filters
-// button. Each row has a menu: Retain, Release my pin, View retention leases and Open (ADR 0026).
+// button. Each row has a menu: Retain, Release my pin, View retention leases, Delete (runs.delete) and
+// Open (ADR 0026).
 const HISTORY = 'grid grid-cols-[18px_minmax(0,1fr)_28px] items-center gap-x-3.5 gap-y-1';
 const WITHOUT_NAMES = 'sm:grid-cols-[18px_minmax(0,1fr)_160px_104px_28px]';
 const WITH_NAMES = 'sm:grid-cols-[18px_minmax(0,1fr)_minmax(0,140px)_160px_104px_28px]';
@@ -465,6 +478,7 @@ export function RunHistory({ project, pipelineId, names, fields, title, toggle =
   const [bar, setBar] = useState(false);
   const [sheet, setSheet] = useState(false);
   const [leases, setLeases] = useState(null);
+  const [removing, setRemoving] = useState(null);
   const [pins, setPins] = useState({});
   const applied = useDebounced(filters, 300);
   const base = `/api/runs?project=${encodeURIComponent(project)}${pipelineId ? `&pipelineId=${pipelineId}` : ''}${filterQuery(applied)}&limit=50`;
@@ -486,6 +500,7 @@ export function RunHistory({ project, pipelineId, names, fields, title, toggle =
   };
   const n = activeFilters(filters);
   const canRetain = session.can('runs.retain', project);
+  const canDelete = session.can('runs.delete', project);
   const cols = `${HISTORY} ${names ? WITH_NAMES : WITHOUT_NAMES}`;
 
   const retain = async (r) => {
@@ -514,6 +529,7 @@ export function RunHistory({ project, pipelineId, names, fields, title, toggle =
     canRetain && r.status === 'completed' && { label: 'Retain', onSelect: () => retain(r) },
     canRetain && r.status === 'completed' && pinned && { label: 'Release my pin', onSelect: () => release(r) },
     { label: 'View retention leases', onSelect: () => setLeases(r) },
+    canDelete && { label: 'Delete', danger: true, onSelect: () => setRemoving(r) },
     { label: 'Open', href: `/runs/${r.id}` },
   ].filter(Boolean);
 
@@ -570,6 +586,17 @@ export function RunHistory({ project, pipelineId, names, fields, title, toggle =
         </Dialog>
       )}
       {leases && <LeasesDialog runId={leases.id} title={`Retention leases of ${leases.buildNumber}`} onClose={() => setLeases(null)} onChange={poll.reload} />}
+      {removing && (
+        <DeleteRun
+          run={removing}
+          onClose={(done) => {
+            setRemoving(null);
+            if (!done) return;
+            setOlder((o) => ({ ...o, items: o.items.filter((x) => x.id !== removing.id) }));
+            poll.reload();
+          }}
+        />
+      )}
     </>
   );
 }
@@ -661,19 +688,56 @@ export function EditPipeline({ project, pipeline, onClose, onSaved }) {
   );
 }
 
-// DeletePipeline removes a pipeline that has no runs; the server answers 409 for one that has.
+// DeletePipeline reads the pipeline's delete preview first: one without runs gets the plain
+// confirmation; one with runs gets the danger dialog that lists the history it destroys and asks for
+// the name, which unfinished runs and runs of other pipelines still reading its artifacts block. The
+// force delete needs runs.delete at All scope too, so without it the dialog only says so. A preview
+// that fails shows its error.
 export function DeletePipeline({ project, pipeline, onClose }) {
   const toast = useToast();
+  const session = useSession();
+  const path = `/api/projects/${encodeURIComponent(project)}/pipelines/${pipeline.id}`;
+  const preview = usePoll(() => api(`${path}/delete-preview`), undefined, [path]);
+  const done = (ok) => {
+    if (ok) toast(`Pipeline ${pipeline.name} deleted`);
+    onClose(ok);
+  };
+  if (preview.loading) return null;
+  const d = preview.data;
+  if (!d) {
+    return (
+      <Dialog size="sm" title={`Delete pipeline ${pipeline.name}?`} onClose={() => onClose(false)} error={preview.error}>
+        <p>What the delete would remove could not be read.</p>
+      </Dialog>
+    );
+  }
+  if (d.runs === 0) {
+    return (
+      <Confirm
+        title={`Delete pipeline ${pipeline.name}?`}
+        label="Delete pipeline"
+        path={path}
+        text={`The pipeline ${pipeline.name} goes, with its triggers and schedules.`}
+        onClose={done}
+      />
+    );
+  }
+  if (session.scope('runs.delete', project) !== 'all') {
+    return (
+      <Dialog size="sm" title={`Delete pipeline ${pipeline.name}?`} onClose={() => onClose(false)}>
+        <p>{`${pipeline.name} has ${d.runs === 1 ? '1 run' : `${d.runs} runs`}; deleting it with its history needs runs.delete for every run of the project, which you do not hold.`}</p>
+      </Dialog>
+    );
+  }
   return (
-    <Confirm
-      title={`Delete pipeline ${pipeline.name}?`}
-      label="Delete pipeline"
-      path={`/api/projects/${encodeURIComponent(project)}/pipelines/${pipeline.id}`}
-      text={`The pipeline ${pipeline.name} goes, with its triggers and schedules. A pipeline that has runs cannot be deleted.`}
-      onClose={(done) => {
-        if (done) toast(`Pipeline ${pipeline.name} deleted`);
-        onClose(done);
-      }}
+    <DangerDelete
+      title="Delete pipeline and all its history"
+      name={pipeline.name}
+      items={deletionItems(d, bytes)}
+      blocker={pipelineDeletionBlocker(d)}
+      path={path}
+      label="Delete pipeline and history"
+      onClose={done}
     />
   );
 }

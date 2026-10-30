@@ -189,6 +189,10 @@ The root value is the default; a stage can override it with its own `lockBehavio
 Push (CI) trigger for the repository that holds the pipeline file. A matching push starts a run
 with `Build.Reason` = `IndividualCI` (or `BatchedCI` when batching applies).
 
+A disabled pipeline ignores every trigger: `trigger`, `pr`, `schedules`, and the `trigger` of a
+repository or pipeline resource. Resuming it does not replay what it missed; a schedule fires at its
+next time ([api/rest.md](api/rest.md#post-apiprojectsppipelinesiddisable)).
+
 Forms:
 
 ```yaml
@@ -395,7 +399,7 @@ steps:
 | Key | Type | Default | Notes |
 |---|---|---|---|
 | `repository` | string | required | Alias used by `@alias` and `checkout: <alias>`. Must not be `self` or `none`, which `checkout` uses. |
-| `type` | `git` \| `github` \| `gitlab` \| `library` | `git` | With `type: git`, the kind of the service connection in `endpoint` decides the git host. `library` reads a template library of the pipeline's project ([templates.md](templates.md)): `name` is the library, `ref` is `main` (the newest version), a tag (`refs/tags/<tag>` or its bare name) or a version id, and `endpoint`, `trigger` and `checkout` of its alias are diagnostics. |
+| `type` | `git` \| `github` \| `gitlab` \| `library` | `git` | With `type: git`, the kind of the service connection in `endpoint` decides the git host. `library` reads a template library that applies to the pipeline's project ([templates.md](templates.md)): `name` is the library, global and without regard to case, `ref` is `main` (the newest version), a tag (`refs/tags/<tag>` or its bare name) or a version id, and `endpoint`, `trigger` and `checkout` of its alias are diagnostics. |
 | `name` | string | required | Repository path under the connection URL, for example `platform/pipeline-templates`; `project/repo` on `ms-git-repos` ([git-hosts.md](git-hosts.md#1-capabilities-by-connection-kind)). |
 | `ref` | string | `refs/heads/main` | Branch, tag or 40-character commit SHA, in lowercase hex. A short name is a branch. `${{ }}` is allowed here. |
 | `endpoint` | string | the pipeline's own connection | Name of the git connection, in the pipeline's project, that gives access to the repository. A missing connection, or one that is not a git kind, is a diagnostic. With `type: github` or `type: gitlab`, the connection must be of that kind. |

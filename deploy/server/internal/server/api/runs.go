@@ -187,6 +187,11 @@ func checkQueueBranch(branch string) error {
 	return nil
 }
 
+// pipelineDisabled refuses a new run of a disabled pipeline.
+func pipelineDisabled(name string) error {
+	return refused(http.StatusConflict, "pipeline_disabled", "pipeline %s is disabled; resume it to queue runs", name)
+}
+
 // queueRun compiles a pipeline at the head of a branch and queues a Manual run (R29). The git
 // work runs before the transaction; runs.Create writes the run.queue audit row.
 func (s *Server) queueRun(c *call) error {
@@ -201,6 +206,9 @@ func (s *Server) queueRun(c *call) error {
 	p, err := s.projectPipeline(c, rbac.RunsQueue)
 	if err != nil {
 		return err
+	}
+	if !p.Enabled { // spares the git work; runs.Create refuses it again under the pipeline lock
+		return pipelineDisabled(p.Name)
 	}
 	if err := checkQueueBranch(b.Branch); err != nil {
 		return err
@@ -226,7 +234,11 @@ func (s *Server) queueRun(c *call) error {
 		return unprocessable(prep.Diagnostics, "pipeline did not compile")
 	}
 	var run store.Run
-	if err := s.tx(c, func(tx pgx.Tx) (err error) { run, err = runs.Create(c.ctx(), tx, prep); return err }); err != nil {
+	err = s.tx(c, func(tx pgx.Tx) (err error) { run, err = runs.Create(c.ctx(), tx, prep); return err })
+	if errors.Is(err, store.ErrPipelineDisabled) {
+		return pipelineDisabled(p.Name)
+	}
+	if err != nil {
 		return err
 	}
 	writeJSON(c.w, http.StatusCreated, toRun(run))
@@ -402,6 +414,12 @@ func (s *Server) redeployRun(c *call) error {
 	if err != nil {
 		return err
 	}
+	// A redeploy is a new run, so a disabled pipeline refuses it too.
+	if pl, err := store.PipelineByID(c.ctx(), s.pool, src.PipelineID); err != nil {
+		return err
+	} else if !pl.Enabled {
+		return pipelineDisabled(pl.Name)
+	}
 	prep, err := s.opts.Runs.PrepareRedeploy(c.ctx(), src, &c.p.User)
 	var nr *runs.NotRedeployable
 	if errors.As(err, &nr) {
@@ -414,6 +432,9 @@ func (s *Server) redeployRun(c *call) error {
 	err = s.tx(c, func(tx pgx.Tx) (err error) { run, err = runs.CreateRedeploy(c.ctx(), tx, prep); return err })
 	if errors.As(err, &nr) {
 		return conflictErr("%s", nr.Error())
+	}
+	if errors.Is(err, store.ErrPipelineDisabled) {
+		return pipelineDisabled(src.Pipeline)
 	}
 	if err != nil {
 		return err

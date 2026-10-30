@@ -4,13 +4,13 @@
 // newest version in the code editor; Save adds every pending change as one version on top of the
 // version that was read (409 when someone saved in between). History lists the versions with
 // their changes and restores one; Tags names versions for pipelines to pin. Sync pushes the newest
-// version to a folder of a git branch, or pulls that folder as a new version. Without
+// version to a folder of a git branch, or pulls that folder as a new version. Libraries are global
+// (ADR 0031): the header shows the projects a library applies to, and Edit changes them. Without
 // templates.edit everything is read-only.
 import { useEffect, useState } from 'react';
 import { ApiError, api } from '../lib/api.js';
 import { everyPage } from '../lib/dashboard.js';
-import { projectPath } from '../lib/router.js';
-import { changes, fileDiffs, pathProblem } from '../lib/templates.js';
+import { changes, fileDiffs } from '../lib/templates.js';
 import { groupRepos } from '../lib/wizard.js';
 import { navigate, useAction, usePoll } from '../hooks.js';
 import { CodeEditor } from '../ui/CodeEditor.jsx';
@@ -18,6 +18,7 @@ import { Confirm } from '../ui/Confirm.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
 import { Empty } from '../ui/Empty.jsx';
 import { Field } from '../ui/Field.jsx';
+import { FileTree } from '../ui/FileTree.jsx';
 import { Glyph } from '../ui/Glyph.jsx';
 import { OverflowMenu } from '../ui/OverflowMenu.jsx';
 import { H1 } from '../ui/PageHeader.jsx';
@@ -27,7 +28,7 @@ import { Table } from '../ui/Table.jsx';
 import { Tabs } from '../ui/Tabs.jsx';
 import { Time } from '../ui/Time.jsx';
 import { useToast } from '../ui/Toast.jsx';
-import { templatesPath } from './Templates.jsx';
+import { Applicability, AppliesTo, templatesPath } from './Templates.jsx';
 
 const TABS = [
   { id: 'files', label: 'Files' },
@@ -44,8 +45,8 @@ const version = (base, ref) =>
     throw e;
   });
 
-export default function TemplateLibrary({ project, id, session }) {
-  const base = `${templatesPath(project)}/${id}`;
+export default function TemplateLibrary({ id, session }) {
+  const base = `${templatesPath}/${id}`;
   const lib = usePoll(() => api(base), null, [base]);
   // The tab and the open file live here: a reload remounts Library.
   const [tab, setTab] = useState('files');
@@ -53,15 +54,16 @@ export default function TemplateLibrary({ project, id, session }) {
   return (
     <Panel poll={lib} emptyText="">
       {(l) => (
-        <Library project={project} base={base} l={l} reload={lib.reload} can={(perm) => session.can(perm, project)} view={{ tab, setTab, open, setOpen }} />
+        <Library session={session} base={base} l={l} reload={lib.reload} can={(perm) => session.can(perm)} view={{ tab, setTab, open, setOpen }} />
       )}
     </Panel>
   );
 }
 
-function Library({ project, base, l, reload, can, view: { tab, setTab, open, setOpen } }) {
+function Library({ session, base, l, reload, can, view: { tab, setTab, open, setOpen } }) {
   const head = usePoll(() => (l.head > 0 ? version(base, 'head') : Promise.resolve(EMPTY)), null, [base, l.headId]);
   const [work, setWork] = useState(null); // null: no edits; else every file of the working copy
+  const [folders, setFolders] = useState([]); // folders made in the browser that hold no file yet
   const [dialog, setDialog] = useState(null); // {kind, ...}
   const toast = useToast();
   const mayEdit = can('templates.edit');
@@ -79,9 +81,13 @@ function Library({ project, base, l, reload, can, view: { tab, setTab, open, set
   }, [dirty]);
 
   const edit = (next) => setWork(next);
+  const discard = () => {
+    setWork(null);
+    setFolders([]);
+  };
   const saved = (text) => {
     toast(text);
-    setWork(null);
+    discard();
     reload();
   };
   const menu = [
@@ -92,13 +98,21 @@ function Library({ project, base, l, reload, can, view: { tab, setTab, open, set
   return (
     <>
       <header className="mb-[22px] flex flex-wrap items-center gap-3.5">
-        <a className="grid size-[38px] shrink-0 place-items-center rounded-full text-ink no-underline hover:bg-tint" href={projectPath(project, '/templates')} aria-label="Back to Templates">
+        <a className="grid size-[38px] shrink-0 place-items-center rounded-full text-ink no-underline hover:bg-tint" href="/templates" aria-label="Back to Templates">
           <Glyph name="back" size={20} />
         </a>
         <div className="min-w-0 flex-[1_1_320px]">
           <h1 className={`${H1} break-words`}>{l.name}</h1>
           <p className="mt-1.5 flex flex-wrap gap-x-[22px] gap-y-1.5 text-sm text-ink-2">
             {l.description && <span>{l.description}</span>}
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              Applies to <AppliesTo l={l} />
+              {mayEdit && (
+                <button type="button" className="text" aria-label="Edit where the library applies" onClick={() => setDialog({ kind: 'applies' })}>
+                  Edit
+                </button>
+              )}
+            </span>
             <span>
               {l.head > 0 ? (
                 <>
@@ -139,67 +153,32 @@ function Library({ project, base, l, reload, can, view: { tab, setTab, open, set
       {tab === 'files' && (
         <Panel poll={head}>
           {() => (
-            <div className="grid gap-4 md:grid-cols-[240px_minmax(0,1fr)]">
-              <nav aria-label="Files" className="min-w-0">
-                <ul className="border-t-2 border-ink">
-                  {paths.map((p) => (
-                    <li key={p}>
-                      <button
-                        type="button"
-                        aria-current={p === current ? 'true' : undefined}
-                        onClick={() => setOpen(p)}
-                        className="flex min-h-9 w-full items-center justify-between gap-2 rounded-none border-0 border-b border-rule px-2 text-left font-mono text-[12.5px] font-normal break-all hover:bg-tint aria-[current=true]:bg-tint aria-[current=true]:font-semibold"
-                      >
-                        {p}
-                        {p in pending && <span className="shrink-0 font-sans text-xs text-warn">{head.data.files[p] === undefined ? 'new' : 'edited'}</span>}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-                {Object.entries(pending)
-                  .filter(([, v]) => v === null)
-                  .map(([p]) => (
-                    <p key={p} className="border-b border-rule px-2 py-2 font-mono text-[12.5px] break-all text-ink-2 line-through">
-                      {p} <span className="font-sans text-xs no-underline">deleted</span>
-                    </p>
-                  ))}
-                {mayEdit && (
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    <button type="button" onClick={() => setDialog({ kind: 'file' })}>
-                      New file
-                    </button>
-                    {dirty && (
-                      <button type="button" className="text" onClick={() => setWork(null)}>
-                        Discard edits
-                      </button>
-                    )}
-                  </div>
+            <div className="grid gap-4 min-[720px]:grid-cols-[264px_minmax(0,1fr)]">
+              <div className="min-w-0">
+                <FileTree
+                  label={`Files of ${l.name}`}
+                  files={files}
+                  head={head.data.files}
+                  folders={folders}
+                  open={current}
+                  onOpen={setOpen}
+                  onChange={(next) => {
+                    edit(next.files);
+                    setFolders(next.folders);
+                  }}
+                  mayEdit={mayEdit}
+                  storageKey={`ci.templates.${l.id}`}
+                />
+                {mayEdit && dirty && (
+                  <button type="button" className="text mt-2.5 ml-2" onClick={discard}>
+                    Discard edits
+                  </button>
                 )}
-              </nav>
+              </div>
               <section className="min-w-0" aria-label={current ? `File ${current}` : 'No file'}>
                 {current ? (
                   <>
-                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                      <h2 className="font-mono text-sm font-semibold break-all">{current}</h2>
-                      {mayEdit && (
-                        <span className="flex flex-wrap gap-2">
-                          <button type="button" className="text" onClick={() => setDialog({ kind: 'file', from: current })}>
-                            Rename
-                          </button>
-                          <button
-                            type="button"
-                            className="text"
-                            onClick={() => {
-                              const next = { ...files };
-                              delete next[current];
-                              edit(next);
-                            }}
-                          >
-                            Delete file
-                          </button>
-                        </span>
-                      )}
-                    </div>
+                    <h2 className="mb-2 flex min-h-9 items-center font-mono text-sm font-semibold break-all">{current}</h2>
                     <CodeEditor
                       key={current}
                       label={`YAML of ${current}`}
@@ -213,7 +192,7 @@ function Library({ project, base, l, reload, can, view: { tab, setTab, open, set
                     <p className="mt-1.5 text-xs text-ink-2">Shift+Alt+F formats the file, Ctrl+F searches, Ctrl+S saves the library.</p>
                   </>
                 ) : (
-                  <Empty>This library has no files yet.{mayEdit ? ' Choose New file to add one.' : ''}</Empty>
+                  <Empty>This library has no files yet.{mayEdit ? ' Choose New file in the Files column to add one.' : ''}</Empty>
                 )}
               </section>
             </div>
@@ -226,30 +205,12 @@ function Library({ project, base, l, reload, can, view: { tab, setTab, open, set
       {dialog?.kind === 'save' && (
         <SaveDialog base={base} head={head.data} pending={pending} onClose={() => setDialog(null)} onSaved={(v) => saved(`Saved version ${v.number}`)} />
       )}
-      {dialog?.kind === 'file' && (
-        <FileDialog
-          files={files}
-          from={dialog.from}
-          onClose={() => setDialog(null)}
-          onDone={(p) => {
-            const next = { ...files };
-            if (dialog.from) {
-              next[p] = next[dialog.from];
-              delete next[dialog.from];
-            } else {
-              next[p] = 'steps:\n  - script: echo hello\n';
-            }
-            edit(next);
-            setOpen(p);
-            setDialog(null);
-          }}
-        />
-      )}
+      {dialog?.kind === 'applies' && <AppliesDialog base={base} l={l} projects={session.projects} onClose={() => setDialog(null)} onSaved={() => saved('Where the library applies is saved')} />}
       {dialog?.kind === 'restore' && (
         <RestoreDialog base={base} headId={l.headId} v={dialog.v} onClose={() => setDialog(null)} onSaved={(v) => saved(`Restored as version ${v.number}`)} />
       )}
       {dialog?.kind === 'tag' && <TagDialog base={base} l={l} onClose={() => setDialog(null)} onSaved={(t) => saved(`Tag ${t.name} points at version ${t.version}`)} />}
-      {dialog?.kind === 'sync' && <SyncDialog project={project} base={base} l={l} dirty={dirty} onClose={() => setDialog(null)} onDone={saved} />}
+      {dialog?.kind === 'sync' && <SyncDialog projects={session.projects} base={base} l={l} dirty={dirty} onClose={() => setDialog(null)} onDone={saved} />}
       {dialog?.kind === 'delete' && (
         <Confirm
           title={`Delete template library ${l.name}?`}
@@ -260,7 +221,7 @@ function Library({ project, base, l, reload, can, view: { tab, setTab, open, set
             setDialog(null);
             if (done) {
               toast(`Template library ${l.name} deleted`);
-              navigate(projectPath(project, '/templates'));
+              navigate('/templates');
             }
           }}
         />
@@ -440,21 +401,21 @@ function SaveDialog({ base, head, pending, onClose, onSaved }) {
   );
 }
 
-// FileDialog names a new file, or a new name for file from.
-function FileDialog({ files, from, onClose, onDone }) {
-  const [path, setPath] = useState(from ?? 'steps/');
-  const [error, setError] = useState('');
-  const submit = () => {
-    const p = path.trim();
-    const problem = p === from ? '' : pathProblem(p, files);
-    if (problem) setError(problem);
-    else onDone(p);
+// AppliesDialog changes the projects library l applies to.
+function AppliesDialog({ base, l, projects, onClose, onSaved }) {
+  const [where, setWhere] = useState({ allProjects: l.allProjects, projects: l.projects });
+  const act = useAction();
+  const submit = async () => {
+    const res = await act.run(() => api(base, { method: 'PATCH', body: where }));
+    if (res) {
+      onSaved();
+      onClose();
+    }
   };
   return (
-    <Dialog title={from ? `Rename ${from}` : 'New file'} onClose={onClose} onSubmit={submit} submitLabel={from ? 'Rename' : 'Add file'} error={error}>
-      <Field label="Path" hint="Folders and a name ending in .yml or .yaml, such as steps/build.yml.">
-        <input required maxLength={256} className="font-mono" value={path} onChange={(e) => setPath(e.target.value)} />
-      </Field>
+    <Dialog title={`Where ${l.name} applies`} onClose={onClose} onSubmit={submit} submitLabel="Save" busy={act.busy} error={act.error}>
+      <Applicability value={where} onChange={setWhere} projects={projects} />
+      <p className="text-sm text-ink-2">A pipeline of a project the library no longer applies to fails to compile on its next run.</p>
     </Dialog>
   );
 }
@@ -499,10 +460,11 @@ function TagDialog({ base, l, onClose, onSaved }) {
 }
 
 // SyncDialog pushes the newest version to, or pulls a new version from, a folder of a git branch,
-// through one of the project's git connections.
-function SyncDialog({ project, base, l, dirty, onClose, onDone }) {
+// through a git connection of a project: a library has no project, so the dialog asks for one.
+function SyncDialog({ projects, base, l, dirty, onClose, onDone }) {
   const conns = usePoll(() => everyPage('/api/connections'), null, []);
   const [form, setForm] = useState({
+    project: l.sync?.project ?? '',
     connection: l.sync?.connection ?? '',
     repo: l.sync?.repo ?? '',
     branch: l.sync?.branch || 'main',
@@ -514,6 +476,7 @@ function SyncDialog({ project, base, l, dirty, onClose, onDone }) {
   const [group, setGroup] = useState(() => (l.sync?.repo ?? '').replace(/\/[^/]*$/, ''));
   const act = useAction();
   const set = (patch) => setForm({ ...form, ...patch });
+  const project = form.project;
   const options = (conns.data?.items ?? [])
     .filter((c) => c.project === project && GIT_KINDS.includes(c.kind))
     .map((c) => ({ value: c.name, label: `${c.name} (${c.kind})` }));
@@ -535,7 +498,7 @@ function SyncDialog({ project, base, l, dirty, onClose, onDone }) {
 
   const push = form.direction === 'push';
   const submit = async () => {
-    const body = { connection: form.connection, repo: form.repo, branch: form.branch, folder: form.folder };
+    const body = { project, connection: form.connection, repo: form.repo, branch: form.branch, folder: form.folder };
     if (push && form.message.trim()) body.message = form.message.trim();
     const res = await act.run(() => api(`${base}/${form.direction}`, { method: 'POST', body }));
     if (!res) return;
@@ -573,7 +536,15 @@ function SyncDialog({ project, base, l, dirty, onClose, onDone }) {
           Pull from git as a new version
         </label>
       </fieldset>
-      {conns.data && options.length === 0 ? (
+      <div className="mb-3.5">
+        <Select
+          label="Project of the connection"
+          value={project}
+          options={projects.map((p) => ({ value: p, label: p }))}
+          onChange={(v) => setForm({ ...form, project: v, connection: '', repo: '' })}
+        />
+      </div>
+      {!project ? null : conns.data && options.length === 0 ? (
         <p className="mb-3.5 text-ink-2">{project} has no git connection you can see. Add one under Connections.</p>
       ) : (
         <div className="mb-3.5">

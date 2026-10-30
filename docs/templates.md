@@ -1,12 +1,20 @@
 # Template libraries
 
-A template library keeps pipeline templates on the server, with a version history, so a team can write templates without a git repository. Pipelines can use a library and git template repositories side by side. **Sync** copies a library to a git repository for backup and review, or reads it back. The design is in [ADR 0027](adr/0027-template-libraries-code-editor-and-run-back-link.md).
+A template library keeps pipeline templates on the server, with a version history, so a team can write templates without a git repository. A library is global, like a pool: it belongs to no project, and it applies to every project or to the projects you choose. Pipelines of those projects can use it beside git template repositories. **Sync** copies a library to a git repository for backup and review, or reads it back. The design is in [ADR 0027](adr/0027-template-libraries-code-editor-and-run-back-link.md) and [ADR 0031](adr/0031-global-template-libraries.md).
 
 ## Create and edit a library
 
-Open **Templates** in the sidebar (under Delivery) and choose **New library**. A name is 1 to 100 letters, digits, `.`, `_` or `-`; pipelines write it in YAML.
+Open **Templates** in the sidebar (beside Pools and agents) and choose **New library**. A name is 1 to 100 letters, digits, `.`, `_` or `-`, unique across every project without regard to case; pipelines write it in YAML. **Applies to** is the **All projects** switch, which includes projects created later, or a list of projects picked by typing. A library that applies to no project yet is fine while you prepare it. **Edit** beside "Applies to" on the library page changes the list later. Adding a project needs `pipelines.edit` in that project, because the library changes what its pipelines may run; **All projects** needs the template permission and `pipelines.edit` both at All on your global role. Taking a project away needs only `templates.edit`.
 
-A library holds `.yml` and `.yaml` files in folders, such as `steps/build.yml`. Open a file to edit it in the code editor; **New file** adds one, and the file menu renames or deletes it. **Save** asks for a message and adds a version:
+A library holds `.yml` and `.yaml` files in folders, such as `steps/build.yml`. The **Files** tab shows them as a tree, folders first: select a file to edit it in the code editor. The tree's buttons, and the keys below, change the working copy:
+
+- **New file** and **New folder** create an item inside the selected folder. A folder exists only through its files, so a new folder that still holds no file is not saved.
+- **Rename** (`F2`) takes a new path. Renaming a folder moves every file under it, and is refused when a file already has a new path.
+- **Delete** (the `Delete` key) removes a file, or a folder with every file under it, after a confirmation.
+- Up and Down move through the tree, Right opens a folder or enters it, Left closes it or goes to its folder, and Enter opens a file. The tree remembers which folders you closed, per library, in this browser; every other folder, including a new one, is open.
+- A path is a file or a folder, never both, because git keeps it as one or the other: `steps.yml/build.yml` is refused while `steps.yml` is a file, and the server refuses such a save with `400`.
+
+**Save** asks for a message and adds a version:
 
 - Every save is a new version with a number (1, 2, 3), an id (40 hex characters), a message, an author and a time. Versions are never changed or deleted.
 - **History** lists the versions. Select one to see its files and its changes against the version before it; **Restore** makes its files the newest version again, as a new version.
@@ -24,7 +32,7 @@ resources:
   repositories:
     - repository: lib
       type: library
-      name: ci-templates          # the library, in this pipeline's project
+      name: ci-templates          # a library that applies to this pipeline's project
       ref: refs/tags/v1.0.0       # optional: default is main, the newest version
 
     - repository: templates       # a git template repository still works
@@ -52,20 +60,22 @@ stages:
 
 The run records the version id it read, so reruns and redeploys use the same files even after the library changes. Pin production pipelines to a tag or a version id; `main` follows every save.
 
+A pipeline can read a library only when the library applies to the pipeline's project; otherwise the compile says "template library '`<name>`' does not apply to project '`<project>`'". Removing a project from a library makes that project's pipelines fail on their next run.
+
 A library has no files on disk: `checkout: lib` is an error, and so are `endpoint` and `trigger` on a library resource. The **Validate** button of the pipeline editor reads libraries as a run does.
 
-To require a library in an environment's `required_template` check, name it `library:<name>`, for example `"repository": "library:ci-templates"`.
+To require a library in an environment's `required_template` check, name it `library:<name>`, for example `"repository": "library:ci-templates"`. Library names are global, so the check means the same library in every project.
 
 ## Sync with a git repository
 
 **Sync** on a library page opens a dialog:
 
-1. Choose one of the project's git connections. The list shows the connections you can view.
+1. A library has no project, so choose the **Project of the connection**, then one of its git connections. The list shows the connections you can view there. Push and pull also need `pipelines.edit` in that project, because they write with its connection's token and bring its files into a library other projects may read.
 2. Choose the repository (or type its path), the branch and a folder, for example `ci`. Leave the folder empty for the repository root.
 3. **Push to git** commits the newest version into the folder as one commit by you, with the connection's token. The folder's `.yml` and `.yaml` files then match the library exactly: files the library no longer has are deleted; other files, such as a README, stay. A push to the repository root deletes nothing, because the root also holds pipeline and other YAML files. The push needs a token with write access, and a protected branch refuses it.
 4. **Pull from git** reads the folder's `.yml` and `.yaml` files at the branch head and adds them as a new version when they differ from the newest one.
 
-The dialog remembers the last connection, repository, branch and folder. Sync never runs on its own.
+The dialog remembers the last project, connection, repository, branch and folder. Sync never runs on its own.
 
 ## Permissions
 
@@ -73,7 +83,15 @@ The dialog remembers the last connection, repository, branch and folder. Sync ne
 |---|---|
 | `templates.view` | See libraries, files, history and tags |
 | `templates.create` | Create libraries |
-| `templates.edit` | Save, restore, tag, push and pull |
+| `templates.edit` | Save, restore, tag, change the projects a library applies to, push and pull (adding a project, push and pull also need `pipelines.edit` in that project) |
 | `templates.delete` | Delete a library with its history |
 
-Every role gets `templates.view` where it has `pipelines.view`, and the other three where it has `pipelines.edit`. Deleting a library makes the pipelines that use it fail to compile on their next run.
+These permissions are judged on your global role, as the pool permissions are: a role in a project does not reach libraries. At Own scope you see and change only the libraries you created. Deleting a library makes the pipelines that use it fail to compile on their next run.
+
+## Upgrade to global libraries (migration 0022)
+
+Before migration `0022_global_template_libraries.sql`, each library belonged to one project. The migration keeps every library, with its versions, tags and sync settings, and makes it apply to that project only.
+
+- **Names.** Names become unique across projects. When libraries of two projects share a name in any case, the oldest keeps it and each later one is renamed `<name>-<project>`, cut to 100 characters, or, when that name is taken too, `<name>-<id>`, then `<name>-<id>-1`, `-2` and so on. The server logs one warning for each rename at the start that runs the migration (`template library renamed`, with the project, the old and the new name), and the table `template_library_renames` keeps them. Change the pipelines of that project to the new name: until then they fail to compile with "template library '`<old>`' was renamed to '`<new>`' for project `<project>` in the upgrade; change the YAML". The old name stays refused in that project even when the library that kept it is later made to apply there, so a pipeline never reads the other project's library by mistake. A `required_template` check that names `library:<old name>` needs the new name too.
+- **Permissions.** No role changes. A role's `templates.*` grants now apply through a user's global role only ([rbac.md](rbac.md#project-scoped-vs-global-roles)). A user who reached templates only through a role in a project loses them; give such users a global role with the template permissions.
+- **Addresses and API.** The routes move from `/api/projects/{p}/templates…` to `/api/templates…` ([api/rest.md](api/rest.md#template-libraries)); `GET /api/projects/{p}/templates` stays as a read-only list of the libraries that apply to the project. Push and pull bodies name the connection's `project`. Old web addresses under `/p/{project}/templates` open the new ones.

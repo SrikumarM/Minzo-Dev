@@ -66,6 +66,7 @@ Every error has the same body:
 
 | HTTP | `code` | When |
 |---|---|---|
+| 400 | `confirm_mismatch` | A force delete whose `confirm` is not the exact name of the pipeline or pool ([DELETE …/pipelines/{id}](#delete-apiprojectsppipelinesid), [DELETE /api/pools/{id}](#delete-apipoolsid)) |
 | 400 | `bad_request` | Malformed JSON, missing field, unknown field, invalid query parameter, a connection field that breaks its rule ([/api/connections](#apiconnections)), a pool or environment that does not exist ([Registration tokens](#registration-tokens)) |
 | 401 | `unauthorized` | No session or token, expired session or token, wrong login, a webhook delivery that failed verification or reached a connection that takes no webhooks |
 | 403 | `forbidden` | Permission missing, `X-Requested-With` missing, an API token on a session-only route, a wrong current password, or the user is not an approver for this check |
@@ -85,6 +86,11 @@ Every error has the same body:
 | 409 | `too_many_pins` | A run is retained while its pipeline holds 100 pins ([POST /api/runs/{id}/leases](#post-apirunsidleases)) |
 | 409 | `too_many_favourites` | A pipeline is starred while the caller stars 200 ([favourite](#put-and-delete-apiprojectsppipelinesidfavourite)) |
 | 409 | `busy` | An audit chain verify is already running in this server process ([POST /api/audit/verify](#post-apiauditverify)) |
+| 409 | `active_runs`, `active_run` | A pipeline force delete while a run of the pipeline has not finished, a run delete of an unfinished run ([DELETE …/pipelines/{id}](#delete-apiprojectsppipelinesid), [DELETE /api/runs/{id}](#delete-apirunsid)) |
+| 409 | `retained`, `redeploy_source` | A run delete of a pinned run, or of the source of a redeploy run ([DELETE /api/runs/{id}](#delete-apirunsid)) |
+| 409 | `pool_in_use`, `active_dispatches` | A pool delete while agents, tokens, robots or jobs use the pool ([DELETE /api/pools/{id}](#delete-apipoolsid)) |
+| 409 | `downstream_active`, `run_finishing` | A run delete or pipeline force delete while a run of another pipeline still reads the artifacts, or while a run's `run_finished` event is not handled yet ([DELETE /api/runs/{id}](#delete-apirunsid)) |
+| 409 | `pipeline_disabled` | A queue or redeploy on a disabled pipeline ([POST …/disable](#post-apiprojectsppipelinesiddisable)) |
 | 413 | `too_large` | A webhook delivery over 25 MiB ([Webhooks](#webhooks)), a secure file over 1 MiB ([/api/secure-files](#apisecure-files)) |
 | 422 | `unprocessable` | The request is valid JSON but cannot be processed: pipeline compile errors, a parameter value not allowed, a branch that cannot be queued, a pipeline's connection that is not a git kind, a repository that cannot be read, invalid check config, a secure file name that is not a valid file name or is all digits |
 | 429 | `rate_limited` | Login or password-change rate limit ([../rbac.md](../rbac.md#login-rate-limit)), or the repository list limit of the New pipeline wizard ([GET /api/connections/{id}/repositories](#get-apiconnectionsidrepositories)) |
@@ -271,7 +277,7 @@ Permission: `pipelines.view`. Paginated, in id order. At Own, only the pipelines
                  "createdAt": "2026-10-20T08:30:00Z", "cancelRequested": false,
                  "sourceMessage": "Fix login redirect",
                  "startedAt": "2026-10-20T08:30:02Z", "finishedAt": "2026-10-20T08:36:40Z"},
-     "folder": "web/iis", "favourite": true}
+     "folder": "web/iis", "enabled": true, "favourite": true}
   ],
   "nextCursor": null
 }
@@ -282,6 +288,8 @@ Permission: `pipelines.view`. Paginated, in id order. At Own, only the pipelines
 `folder` is the pipeline's folder path, names separated by `/`, or `""` for the root (since M14b). The web UI builds the folder tree from the pipelines' folders and the folder records ([GET /api/projects/{p}/folders](#get-apiprojectspfolders)); a folder exists while a record or a pipeline uses it. Create and move store each segment in the spelling the project already uses for that path without case: the folder records first, then the pipelines' folders ([ADR 0025](../adr/0025-case-insensitive-names-folder-records-token-renewal-overlay-layer-and-demo-seed.md)).
 
 `rulesError` says why the last read of the pipeline file on the default branch failed, or what it left out: an invalid cron, or a repository trigger the server cannot use. The pipeline then keeps its previous schedules and resource triggers ([../git-hosts.md](../git-hosts.md#rules-from-the-default-branch)). It is `null` when the last read succeeded. Pipeline-settings variables are not returned.
+
+`enabled` is `false` while the pipeline is disabled ([POST …/disable](#post-apiprojectsppipelinesiddisable)).
 
 `lastRun` is the pipeline's newest run on any branch that the caller sees under `runs.view`, as an item of [`GET /api/runs`](#get-apiruns) without `stages`, or `null` when there is none.
 
@@ -382,9 +390,52 @@ Errors: `400 bad_request` (a field that breaks its rule), `403 forbidden` (no `p
 
 ### DELETE /api/projects/{p}/pipelines/{id}
 
-Permission: `pipelines.delete`. Deletes a pipeline that has no runs, with its rules, schedules, counters, cache entries and trigger events. Response `204 No Content`. Audited as `pipeline.delete`, with the project, the name, the repository and the YAML path. A pipeline with runs is `409 conflict`: its runs, logs and artifacts stay until retention removes them ([TD-142](../tech-debt.md#register)).
+Permission: `pipelines.delete`. Without `?force=true`, deletes a pipeline that has no runs, with its rules, schedules, counters, cache entries and trigger events; the cache entries' objects are queued for deletion. A pipeline with runs is `409 conflict`, and the message gives the number of runs and says that `force=true` deletes them too.
 
-Errors: `403 forbidden` (no `pipelines.delete`), `403 own_scope` (`pipelines.delete` at Own on a pipeline the caller did not create), `404 not_found` (no such pipeline in project `{p}`, or one the caller cannot see), `409 conflict` (the pipeline has runs).
+With `?force=true` (since 2026-10-30), which also needs `runs.delete` at All in the project because other people's runs go too (`403 forbidden` otherwise; at Own it is not enough), the pipeline goes with all its runs and everything that hangs off them, in one transaction: stages, jobs, dispatches with their logs, timelines, variables and test results, approvals, environment locks, pins, counters, artifacts and trigger events. Each object of its artifacts and cache entries is queued in the deletion schedule, due now, so the retention sweep deletes it ([../artifacts-and-redeploy.md](../artifacts-and-redeploy.md#retention)). The body must confirm the pipeline's name, exactly and with the same case:
+
+```json
+{"confirm": "orders-api"}
+```
+
+What else this removes: the environments that runs of the pipeline deployed to lose those deployments from their history (their current deployment from this pipeline is then none), and a run of another pipeline that pinned one of its runs through `resources.pipelines` keeps its row but can no longer be redeployed: the redeploy answers `409 conflict`, `run 1180 cannot be redeployed: run 1102, which its pipeline resources pinned, was deleted with its pipeline`. [GET …/delete-preview](#get-apiprojectsppipelinesiddelete-preview) counts all of it first.
+
+Response `204 No Content`. Audited as `pipeline.delete`, with the project, the name, the repository and the YAML path, and with `force: true` the counts `runs`, `artifacts`, `artifactBytes` and `retainedRuns`.
+
+Errors: `400 confirm_mismatch` (`confirm` is not the name), `403 forbidden` (no `pipelines.delete`), `403 own_scope` (`pipelines.delete` at Own on a pipeline the caller did not create), `404 not_found` (no such pipeline in project `{p}`, or one the caller cannot see), `409 conflict` (the pipeline has runs, without `force`), `409 active_runs` (with `force`, while a run of the pipeline is queued, running or waiting for an approval, a manual stage or a check: cancel it or wait until it finishes), `409 downstream_active` (with `force`, while a run of another pipeline that pinned one of its runs is unfinished or a redeploy source, so it still reads the artifacts: wait, or delete its redeploy runs first), `409 run_finishing` (with `force`, while a run's `run_finished` event is not handled yet, so the downstream runs it starts are not lost: try again in a moment). A force delete locks every run of the pipeline first, so a rerun, a pin or a redeploy of one waits for it.
+
+### GET /api/projects/{p}/pipelines/{id}/delete-preview
+
+Permission: `pipelines.delete` (since 2026-10-30). What a force delete would destroy, for the confirmation dialog:
+
+```json
+{"runs": 42, "activeRuns": 0, "downstreamActive": 0, "finishing": 0, "artifacts": 31, "artifactBytes": 912680448, "retainedRuns": 2,
+ "deployments": [{"environment": "production", "runs": 12}, {"environment": "staging", "runs": 30}],
+ "downstreamPipelines": [{"project": "platform", "name": "smoke-tests", "runs": 4}]}
+```
+
+| Field | Meaning |
+|---|---|
+| `runs`, `activeRuns` | All its runs, and those not finished, which block the delete |
+| `downstreamActive`, `finishing` | Runs of other pipelines that pinned one of its runs and are unfinished or redeploy sources, and its runs whose `run_finished` event is not handled yet; both block the delete |
+| `artifacts`, `artifactBytes` | Its artifacts whose objects are still stored, and their size |
+| `retainedRuns` | Its runs that hold a pin |
+| `deployments` | Each environment its runs deployed to, with how many of its runs did |
+| `downstreamPipelines` | Each other pipeline whose runs pinned one of its runs as a pipeline resource, with how many runs did |
+
+Errors as for the delete: `403`, `404`.
+
+### POST /api/projects/{p}/pipelines/{id}/disable
+
+Permission: `pipelines.edit`; at Own, only on a pipeline the caller created (since 2026-10-30). Disables the pipeline; [POST …/resume](#post-apiprojectsppipelinesidresume) enables it again. Request body: none. Response `200 OK` with the pipeline, as in the list without `lastRun`. Both are idempotent: a call that changes nothing still answers `200` and writes no audit row. Audited as `pipeline.disable` and `pipeline.resume`, with the project and the name.
+
+While a pipeline is disabled it starts no run. Every trigger is ignored: a push, a pull request, a schedule, a repository resource trigger and a pipeline-completion trigger; the trigger queue handles the event without an error and without a retry. A queue ([POST …/runs](#post-apiprojectsppipelinesidruns), the wizard's Save and run included) and a [redeploy](#post-apirunsidredeploy), which is a new run, answer `409 pipeline_disabled`, `pipeline orders-api is disabled; resume it to queue runs`. Runs already queued or running continue; a rerun of an existing run's stages and jobs, and the approvals of existing runs, still work. Resume does not replay the triggers it missed: a schedule fires at its next time and a push builds when the next one comes. A pull request pushed while the pipeline is disabled gets no run and no status, so a required check for it stays pending until the pipeline is resumed and a new push arrives.
+
+Errors: `403 forbidden` (no `pipelines.edit`), `403 own_scope`, `404 not_found`.
+
+### POST /api/projects/{p}/pipelines/{id}/resume
+
+Permission: `pipelines.edit`, with the Own rule of disable (since 2026-10-30). Enables a disabled pipeline again. Request body: none. Response `200 OK` with the pipeline; idempotent, audited as `pipeline.resume` only when it changes something. Triggers missed while it was disabled are not replayed. Errors as for disable.
 
 ### GET /api/projects/{p}/pipelines/{id}/yaml
 
@@ -410,42 +461,46 @@ Errors: `400 bad_request` (a field that breaks its rule, or a `yaml` equal to th
 
 ### Template libraries
 
-A project's template libraries (ADR 0027; the rules are in [../templates.md](../templates.md)). A library holds `.yml` and `.yaml` files with a linear history of versions; a pipeline reads them through a repository resource of `type: library`. A library is the caller's own when they created it.
+The template libraries (ADR 0027; the rules are in [../templates.md](../templates.md)). A library holds `.yml` and `.yaml` files with a linear history of versions; a pipeline reads them through a repository resource of `type: library`. Libraries are global, like pools ([ADR 0031](../adr/0031-global-template-libraries.md)): each applies to every project (`allProjects`) or to the projects in `projects`, and a pipeline reads only a library that applies to its project. The `templates.*` permissions are judged on the global role. A library is the caller's own when they created it.
 
-### GET /api/projects/{p}/templates
+### GET /api/templates
 
-Permission: `templates.view`. The libraries of `{p}` the caller can see, by name, in `items` (not paged).
+Permission: `templates.view`. The libraries the caller can see, by name, in `items` (not paged).
 
 ```json
-{"items": [{"id": 4, "project": "web", "name": "ci-templates", "description": "Shared steps", "createdAt": "2026-10-28T09:00:00Z",
-  "head": 3, "headId": "9b1c…", "headAt": "2026-10-28T10:12:00Z",
-  "sync": {"connection": "templates-repo", "repo": "platform/ci-templates", "branch": "main", "folder": "ci", "syncedAt": "2026-10-28T10:13:00Z", "commit": "41aa…"}}],
+{"items": [{"id": 4, "name": "ci-templates", "description": "Shared steps", "allProjects": false, "projects": ["api", "web"],
+  "createdAt": "2026-10-28T09:00:00Z", "head": 3, "headId": "9b1c…", "headAt": "2026-10-28T10:12:00Z",
+  "sync": {"project": "web", "connection": "templates-repo", "repo": "platform/ci-templates", "branch": "main", "folder": "ci", "syncedAt": "2026-10-28T10:13:00Z", "commit": "41aa…"}}],
  "nextCursor": null}
 ```
 
-`head` is the newest version number, `0` before the first save, and `headId` its id. `sync` is the repository of the last push or pull, `null` when there was none.
+`projects` lists the projects the library applies to by name, `[]` when `allProjects` is `true`. `head` is the newest version number, `0` before the first save, and `headId` its id. `sync` is the repository of the last push or pull and the project of its connection, `null` when there was none.
 
-### POST /api/projects/{p}/templates
+### POST /api/templates
 
-Permission: `templates.create`. Body `{"name": "ci-templates", "description": "Shared steps"}`. `name` is 1 to 100 letters, digits, `.`, `_` or `-`, starting with a letter or digit, unique in the project without regard to case; `description` is optional, at most 1,000 bytes. Response `201 Created` with the library, `head: 0`. Audited as `template.create`. Errors: `400 bad_request`, `403 forbidden`, `409 conflict` (the name is taken).
+Permission: `templates.create`. Body `{"name": "ci-templates", "description": "Shared steps", "allProjects": false, "projects": ["web", "api"]}`. `name` is 1 to 100 letters, digits, `.`, `_` or `-`, starting with a letter or digit, unique across the server without regard to case; `description` is optional, at most 1,000 bytes. `allProjects` defaults to `false`; `projects` names existing projects in any case (stored as spelled), and is ignored when `allProjects` is `true`. A library that applies to no project is allowed. Each project in `projects` also needs `pipelines.edit` in that project, and `allProjects: true` needs `templates.create` and `pipelines.edit` both at All on the global role, because a library changes what the pipelines of the projects it applies to may run. Response `201 Created` with the library, `head: 0`. Audited as `template.create` with the name and where it applies. Errors: `400 bad_request` (a field that breaks its rule, or a project that does not exist), `403 forbidden` (also `pipelines.edit` missing as above, with `perm` `pipelines.edit`), `409 conflict` (the name is taken).
 
-### GET /api/projects/{p}/templates/{id}
+### GET /api/templates/{id}
 
 Permission: `templates.view`. The library as in the list, plus `tags: [{"name": "v1.0.0", "version": 2, "id": "…"}]` by name. Errors: `404 not_found`.
 
-### DELETE /api/projects/{p}/templates/{id}
+### PATCH /api/templates/{id}
+
+Permission: `templates.edit`. Body `{"description": "…", "allProjects": false, "projects": ["web"]}`; a field left out keeps its value. Adding a project needs `pipelines.edit` in it, and turning `allProjects` on needs `templates.edit` and `pipelines.edit` both at All on the global role; taking projects away, or turning `allProjects` off, needs nothing more. Changing where a library applies makes the pipelines of a project it no longer applies to fail to compile on their next run. Response `200 OK` with the library as `GET` returns it. Audited as `template.update` with the changed fields; a body that changes nothing is not audited. Errors: as for `POST`, and `404 not_found`.
+
+### DELETE /api/templates/{id}
 
 Permission: `templates.delete`. Deletes the library with every version and tag. Pipelines that use it fail to compile from then on, with a diagnostic that names the missing library; a redeploy reuses its stored Plan and is not affected. Response `204 No Content`. Audited as `template.delete`.
 
-### GET /api/projects/{p}/templates/{id}/versions
+### GET /api/templates/{id}/versions
 
 Permission: `templates.view`. The history, newest first, 50 at a time; `?before=<number>` continues below that version. Each item is `{"number", "id", "parent", "message", "author", "createdAt"}` without files.
 
-### GET /api/projects/{p}/templates/{id}/versions/{version}
+### GET /api/templates/{id}/versions/{version}
 
 Permission: `templates.view`. One version with its files, `{"files": {"steps/build.yml": "…"}}` added to the history fields. `{version}` is a number, a version id or `head`. Errors: `404 not_found`.
 
-### POST /api/projects/{p}/templates/{id}/versions
+### POST /api/templates/{id}/versions
 
 Permission: `templates.edit`. Adds a version on top of the head. Either changes:
 
@@ -453,35 +508,39 @@ Permission: `templates.edit`. Adds a version on top of the head. Either changes:
 {"base": "9b1c…", "changes": {"steps/build.yml": "steps:\n  - script: make\n", "old.yml": null}, "message": "Build with make"}
 ```
 
-or a restore, `{"base": "9b1c…", "restore": 1}`, which makes the files of version 1 the new head. `base` is the id of the head the change started from, `""` for a library without versions; another head is `409 conflict` and nothing changes. A `null` content deletes the path. `message` defaults to "Update `<paths>`" or "Restore version `<n>`", at most 2,000 bytes. A path is relative, of letters, digits, `.`, `_` and `-` segments, ending in `.yml` or `.yaml`, at most 256 bytes; a version holds at most 200 files of at most 256 KB each and 4 MB in all. The version id is SHA-256 over the parent id and the files, cut to 40 hex digits. Response `201 Created` with the new version without files. Audited as `template.version.create` with the paths or the restored number.
+or a restore, `{"base": "9b1c…", "restore": 1}`, which makes the files of version 1 the new head. `base` is the id of the head the change started from, `""` for a library without versions; another head is `409 conflict` and nothing changes. A `null` content deletes the path. `message` defaults to "Update `<paths>`" or "Restore version `<n>`", at most 2,000 bytes. A path is relative, of letters, digits, `.`, `_` and `-` segments, ending in `.yml` or `.yaml`, at most 256 bytes; a version holds at most 200 files of at most 256 KB each and 4 MB in all. A folder exists only through the paths of its files. The version id is SHA-256 over the parent id and the files, cut to 40 hex digits. Response `201 Created` with the new version without files. Audited as `template.version.create` with the paths or the restored number.
 
-Errors: `400 bad_request` (neither or both of `changes` and `restore`, a bad `base`, or files equal to the head), `404 not_found` (a restore of a version that does not exist), `409 conflict` (the head moved), `422 unprocessable` (a path or size limit).
+Errors: `400 bad_request` (neither or both of `changes` and `restore`, a bad `base`, files equal to the head, or a path that is both a file and the folder of another path, such as `a.yml` and `a.yml/b.yml`, which git cannot hold), `404 not_found` (a restore of a version that does not exist), `409 conflict` (the head moved), `422 unprocessable` (a path or size limit).
 
-### PUT /api/projects/{p}/templates/{id}/tags/{tag}
+### PUT /api/templates/{id}/tags/{tag}
 
 Permission: `templates.edit`. Body `{"version": 2}`. Points the tag at that version, moving it when it exists. `{tag}` follows the library name rule, is a valid git tag name and is not `main`, `latest` or a version id. Response `200 OK` with `{"name", "version", "id"}`. Audited as `template.tag.set`. Errors: `400 bad_request`, `404 not_found` (no such version).
 
-### DELETE /api/projects/{p}/templates/{id}/tags/{tag}
+### DELETE /api/templates/{id}/tags/{tag}
 
 Permission: `templates.edit`. Deletes the tag. Pipelines that pin it fail to compile from then on. Response `204 No Content`. Audited as `template.tag.delete`. Errors: `404 not_found` (no such tag).
 
-### POST /api/projects/{p}/templates/{id}/push
+### POST /api/templates/{id}/push
 
-Permission: `templates.edit`, and `connections.view` on the connection. Body:
+Permission: `templates.edit`, plus `connections.view` on the connection and `pipelines.edit`, both judged in the connection's project. Body:
 
 ```json
-{"connection": "templates-repo", "repo": "platform/ci-templates", "branch": "main", "folder": "ci", "message": "Release v1"}
+{"project": "web", "connection": "templates-repo", "repo": "platform/ci-templates", "branch": "main", "folder": "ci", "message": "Release v1"}
 ```
 
-Commits the head version into `folder` (default the repository root) of `branch` as one commit by the caller, with the connection's token, as [PUT /api/projects/{p}/pipelines/{id}/yaml](#put-apiprojectsppipelinesidyaml) does: each library file is written under the folder, and every other `.yml` or `.yaml` file under the folder is deleted; other files stay. A push to the repository root deletes nothing, because its YAML files are not the library's alone. The push is a fast-forward. `message` defaults to "Templates `<name>` version `<n>`: `<message>`". The connection, repository, branch and folder are stored on the library. Response `200 OK` with `{"commit": "<SHA>", "version": 3, "unchanged": false}`; a folder that already holds the files is `unchanged: true` with the branch head and no new commit. Audited as `template.push`.
+A library has no project, so `project` names the project of the git connection, in any case. Commits the head version into `folder` (default the repository root) of `branch` as one commit by the caller, with the connection's token, as [PUT /api/projects/{p}/pipelines/{id}/yaml](#put-apiprojectsppipelinesidyaml) does: each library file is written under the folder, and every other `.yml` or `.yaml` file under the folder is deleted; other files stay. A push to the repository root deletes nothing, because its YAML files are not the library's alone. The push is a fast-forward. `message` defaults to "Templates `<name>` version `<n>`: `<message>`". The connection, repository, branch and folder are stored on the library. Response `200 OK` with `{"commit": "<SHA>", "version": 3, "unchanged": false}`; a folder that already holds the files is `unchanged: true` with the branch head and no new commit. Audited as `template.push`.
 
-Errors: `400 bad_request` (a field that breaks its rule, a connection that is not a git connection, or a library without versions), `404 not_found` (no such connection, or no such branch on the host), `409 conflict` (the branch moved during the push), `502 bad_gateway` (the host refused the push or could not be reached).
+Errors: `400 bad_request` (a field that breaks its rule, no `project`, a connection that is not a git connection, or a library without versions), `404 not_found` (no such connection in the project, one the caller cannot view, or no such branch on the host), `409 conflict` (the branch moved during the push), `502 bad_gateway` (the host refused the push or could not be reached).
 
-### POST /api/projects/{p}/templates/{id}/pull
+### POST /api/templates/{id}/pull
 
-Permission: `templates.edit`, and `connections.view` on the connection. Body as for push, without `message`. Reads every `.yml` and `.yaml` file under `folder` at the head of `branch`, by its path relative to the folder, and adds them as a version on top of the head ("Pull from `<repo>@<branch> <sha8>`") when they differ from it. Response `200 OK` with `{"commit": "<SHA>", "version": 4, "unchanged": false}`; `unchanged: true` names the head. Audited as `template.pull` when a version is added.
+Permission: `templates.edit`, plus `connections.view` on the connection and `pipelines.edit`, both judged in the connection's project. Body as for push, without `message`. Reads every `.yml` and `.yaml` file under `folder` at the head of `branch`, by its path relative to the folder, and adds them as a version on top of the head ("Pull from `<repo>@<branch> <sha8>`") when they differ from it. Response `200 OK` with `{"commit": "<SHA>", "version": 4, "unchanged": false}`; `unchanged: true` names the head. Audited as `template.pull` when a version is added.
 
 Errors: as for push, plus `422 unprocessable` (more than 200 files under the folder, or a file over a limit).
+
+### GET /api/projects/{p}/templates
+
+Permission: `pipelines.view` in `{p}`, with no Own rule. The libraries that apply to `{p}`, by name, for pickers: `{"items": [{"name": "ci-templates", "description": "Shared steps", "head": 3, "headId": "9b1c…"}], "nextCursor": null}`. It shows no files, sync settings or applicability; read those with `GET /api/templates/{id}`.
 
 ### PUT and DELETE /api/projects/{p}/pipelines/{id}/favourite
 
@@ -603,7 +662,7 @@ Response `201 Created`:
 
 `number` counts the pipeline's runs from 1. `buildNumber` comes from the root `name` and `name` is the display name: the build number and, unless `appendCommitMessageToRunName` is `false`, the first line of the commit message ([../yaml-reference.md](../yaml-reference.md#run-name-format)). `requestedBy` is the queuing user's display name, else their username. Audited as `run.queue`.
 
-Errors: `404 not_found` (no such pipeline in project `{p}`), `422 unprocessable` (a tag or SHA as `branch`; with `diagnostics`: a compile error, a branch the repository does not have, a missing pipeline file, an unknown parameter or a value not in `values`), `502 bad_gateway` (the fetch from the git host failed: the host is unreachable or refused the connection's token). No run is created on an error.
+Errors: `404 not_found` (no such pipeline in project `{p}`), `409 pipeline_disabled` (the pipeline is [disabled](#post-apiprojectsppipelinesiddisable)), `422 unprocessable` (a tag or SHA as `branch`; with `diagnostics`: a compile error, a branch the repository does not have, a missing pipeline file, an unknown parameter or a value not in `values`), `502 bad_gateway` (the fetch from the git host failed: the host is unreachable or refused the connection's token). No run is created on an error.
 
 ### GET /api/projects/{p}/pipelines/{id}/parameters
 
@@ -1112,6 +1171,9 @@ The new run gets its own `number` and its own `buildNumber`, from the stored `na
 | The Plan has a deployment job | `run 1170 cannot be redeployed: it has no deployment job` |
 | Each pinned commit the deployment hooks check out can still be fetched | `run 1180 cannot be redeployed: the commit a41d03b… of repository 'templates' can no longer be fetched: <error>` |
 | Each repository the deployment hooks check out was pinned | `run 1180 cannot be redeployed: repository 'tools' was not pinned by the run` |
+| Each run its pipeline resources pinned still exists | `run 1180 cannot be redeployed: run 1102, which its pipeline resources pinned, was deleted with its pipeline` |
+
+A redeploy on a [disabled](#post-apiprojectsppipelinesiddisable) pipeline is `409 pipeline_disabled` instead.
 
 ```json
 {"error": {"code": "conflict", "message": "run 1177 cannot be redeployed: result is Failed (Succeeded required)"}}
@@ -1183,6 +1245,34 @@ Permission: `runs.view` in the run's project (since M14e). The commit the run bu
 `shortSha` is the first 8 characters. `parent` is the first parent, or `""` for a root commit, whose paths are measured from the empty tree. `paths` holds at most 200 paths and `totalPaths` the number the commit changed, which may be larger. When the mirror lacks the parent, `paths` is `[]`.
 
 Errors: `404 not_found` (no such run, or one the caller cannot see) and `404 commit_unavailable` when the server no longer holds the run's commit: mirrors are never garbage collected today, but a run without a commit, or a mirror that was removed, answers it ([TD-41](../tech-debt.md#register)).
+
+### DELETE /api/runs/{id}
+
+Permission: `runs.delete` in the run's project (since 2026-10-30); at Own, only a run the caller owns (they requested it or created its pipeline), and a run the caller cannot see is `404 not_found`. `runs.delete` has no default grant except Admin. Deletes one finished run with every row that hangs off it, as a [pipeline force delete](#delete-apiprojectsppipelinesid) does for all of a pipeline's runs: stages, jobs, dispatches with their logs, timelines, variables and test results, approvals, counters, artifacts and its handled `run_finished` trigger event. A schedule's state that names the run moves to the pipeline's newest other run, keeping its commit, so an `always: false` schedule does not build that commit again. Its artifacts' objects are queued in the deletion schedule, due now, so the retention sweep frees them at once. Request body: none. Response `204 No Content`.
+
+The pipeline's run counter stays: the deleted run's number is never used again. An environment the run deployed to loses that deployment from its history; when it was the environment's current deployment from the pipeline, the previous successful one becomes current. A run of another pipeline that pinned it as a pipeline resource keeps its row but can no longer be redeployed (`409 conflict`, as above).
+
+| Case | Response |
+|---|---|
+| The run has not finished | `409 active_run`: cancel it or wait until it finishes |
+| The run holds a pin | `409 retained`: release the pin first ([DELETE …/leases/{leaseId}](#delete-apirunsidleasesleaseid)) |
+| A redeploy run names it as its source | `409 redeploy_source`: delete those runs first |
+| A run of another pipeline that pinned it is unfinished or a redeploy source | `409 downstream_active`: it still reads the artifacts; wait, or delete its redeploy runs first (the rule retention prunes by) |
+| Its `run_finished` event is not handled yet | `409 run_finishing`: try again in a moment, so the downstream runs that event starts are not lost |
+
+Audited as `run.delete`, with the project, pipeline, run number, build number, `artifacts`, `artifactBytes`, `environments` and `downstreamRuns` (a count).
+
+### GET /api/runs/{id}/delete-preview
+
+Permission: `runs.delete` (since 2026-10-30). What deleting the run destroys, and what blocks it, for the confirmation dialog:
+
+```json
+{"active": false, "retained": false, "downstreamActive": false, "finishing": false, "artifacts": 3, "artifactBytes": 48211, "redeployRuns": [],
+ "deployments": [{"environment": "production", "current": true}],
+ "downstreamRuns": [{"id": 1290, "project": "platform", "pipeline": "smoke-tests", "number": 7}]}
+```
+
+`current` is `true` when the run is the environment's current deployment from its pipeline (the same rule as the `environment` lease). `redeployRuns` are the numbers of its redeploy runs; `active`, `retained`, `downstreamActive`, `finishing` and a non-empty `redeployRuns` block the delete.
 
 ### GET /api/runs/{id}/leases
 
@@ -1703,7 +1793,31 @@ Permission: `pools.create`, global role.
 {"name": "linux-docker-prod", "description": "Docker hosts for production"}
 ```
 
-A name follows the project name rule: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit. It keeps the case typed and is unique without regard to case. A description is at most 500 characters. Response `201 Created` with the pool. A name in use in any case is `409 conflict`, "names ignore case". Audited as `pool.create`. There is no route to rename or delete a pool.
+A name follows the project name rule: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit. It keeps the case typed and is unique without regard to case. A description is at most 500 characters. Response `201 Created` with the pool. A name in use in any case is `409 conflict`, "names ignore case". Audited as `pool.create`. There is no route to rename a pool.
+
+### DELETE /api/pools/{id}
+
+Permission: `pools.delete`, global role (since 2026-10-30). Deletes a pool that nothing uses. A pool with agents, one that a live registration token or robot (not revoked, not expired) names in its pools, or one with queued or running jobs is `409 pool_in_use`; the message lists each use.
+
+With `?force=true` and the pool's exact name in the body, `{"confirm": "linux-docker-prod"}`, the pool goes with its agents, each deleted as [DELETE /api/agents/{id}](#delete-apiagentsid) does, so their secrets stop working at once. Their environment resources go with them, so those deployment targets leave their environments. The pool is taken out of the pools of every registration token and robot, revoked and expired ones too, on a plain delete as well; a token or robot left with no pool is deleted, or revoked when an agent of another pool still names it as the one that registered it, so that agent keeps its owner. Queued or running jobs for the pool still block it: `409 active_dispatches`, cancel them or wait. Finished jobs keep their history without a pool.
+
+The caller needs the permissions that guard what goes, at All: `agents.delete` when the pool has agents, `regtokens.revoke` when a token is deleted, `robots.revoke` when a robot is; otherwise `403 forbidden` names the missing one.
+
+Nothing changes in pipelines whose YAML names the pool: a job of a later run that asks for it fails when it is scheduled, `pool 'linux-docker-prod' does not exist`, as for any unknown pool.
+
+Response `204 No Content`. Audited as `pool.delete`, with the name, `force`, `agents` and `resources` (counts), and the names of `tokens`, `robots`, `deletedTokens` and `deletedRobots`. Errors: `400 confirm_mismatch`, `403 forbidden` (no `pools.delete`), `404 not_found`, `409 pool_in_use`, `409 active_dispatches`.
+
+### GET /api/pools/{id}/delete-preview
+
+Permission: `pools.delete`, global role (since 2026-10-30). What uses the pool, for the confirmation dialog:
+
+```json
+{"agents": 3, "resources": [{"project": "platform", "environment": "production", "name": "web-01"}],
+ "tokens": ["linux-rollout"], "robots": ["autoscaler"], "deletedTokens": ["linux-rollout", "old-rollout"],
+ "deletedRobots": [], "activeDispatches": 0}
+```
+
+`tokens` and `robots` are the live ones that name the pool, which block a plain delete; `deletedTokens` and `deletedRobots` are those, live or not, whose only pool it is, which any delete removes. `resources` are the environment resources of its agents.
 
 ### GET /api/agents
 

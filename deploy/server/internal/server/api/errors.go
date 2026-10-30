@@ -36,6 +36,12 @@ func conflictErr(format string, args ...any) error {
 	return &apiError{status: http.StatusConflict, code: "conflict", msg: fmt.Sprintf(format, args...), reason: "conflict"}
 }
 
+// refused is a 400 or 409 with a code of its own, such as confirm_mismatch or active_runs; the
+// code is also the reason in the access.denied row of a 409.
+func refused(status int, code, format string, args ...any) error {
+	return &apiError{status: status, code: code, msg: fmt.Sprintf(format, args...), reason: code}
+}
+
 // unprocessable refuses a valid request the server cannot carry out, such as a pipeline that does
 // not compile; diags, when not nil, say why.
 func unprocessable(diags []diag.Diagnostic, format string, args ...any) error {

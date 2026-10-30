@@ -417,8 +417,8 @@ func (w *Worker) schedule(ctx context.Context, e store.TriggerEvent) error {
 		return err
 	}
 	pl, err := store.PipelineByID(ctx, w.db, e.PipelineID)
-	if err != nil {
-		return err
+	if err != nil || !pl.Enabled {
+		return err // a disabled pipeline's firing is ignored, not replayed on resume
 	}
 	m, err := w.mirror(ctx, pl.RepositoryID)
 	if err != nil {
@@ -470,6 +470,9 @@ func (w *Worker) fire(ctx context.Context, e store.TriggerEvent, pl store.Pipeli
 // give the pipeline's commit, the event fails for a retry; after its last attempt the run is a
 // failed run that names the error (KTD10).
 func (w *Worker) start(ctx context.Context, e store.TriggerEvent, req Request, skip func(store.DB) (bool, error), after func(pgx.Tx, store.Run) error) error {
+	if !req.Pipeline.Enabled {
+		return nil // a disabled pipeline ignores its triggers; create checks again under the lock
+	}
 	req.TriggerEventID = e.ID
 	p, err := w.c.Prepare(ctx, req)
 	if errors.Is(err, ErrHost) && e.Attempts >= maxAttempts {
@@ -503,8 +506,8 @@ func (w *Worker) create(ctx context.Context, p *Prepared, skip func(store.DB) (b
 		}
 		return err
 	})
-	if errors.Is(err, store.ErrConflict) {
-		return nil
+	if errors.Is(err, store.ErrConflict) || errors.Is(err, store.ErrPipelineDisabled) {
+		return nil // made already, or the pipeline was disabled meanwhile: the trigger is ignored
 	}
 	return err
 }

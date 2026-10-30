@@ -25,6 +25,7 @@ const (
 	RunsStageStart            Permission = "runs.stage.start"
 	RunsRerun                 Permission = "runs.rerun"
 	RunsRetain                Permission = "runs.retain"
+	RunsDelete                Permission = "runs.delete"
 	ApprovalsView             Permission = "approvals.view"
 	ApprovalsDecide           Permission = "approvals.decide"
 	EnvironmentsView          Permission = "environments.view"
@@ -37,6 +38,7 @@ const (
 	TemplatesDelete           Permission = "templates.delete"
 	PoolsView                 Permission = "pools.view"
 	PoolsCreate               Permission = "pools.create"
+	PoolsDelete               Permission = "pools.delete"
 	AgentsView                Permission = "agents.view"
 	AgentsEdit                Permission = "agents.edit"
 	AgentsDelete              Permission = "agents.delete"
@@ -158,18 +160,20 @@ var Catalogue = []Entry{
 	{RunsStageStart, "Runs", "Pipelines", "Start manual stages", Project, true},
 	{RunsRerun, "Runs", "Pipelines", "Rerun stages and jobs of finished runs", Project, true},
 	{RunsRetain, "Runs", "Pipelines", "Retain runs and release leases", Project, true},
+	{RunsDelete, "Runs", "Pipelines", "Delete finished runs that hold no pin; at All, also a pipeline with all its runs", Project, true},
 	{ApprovalsView, "Approvals", "Pipelines", "View approvals", Project, true},
 	{ApprovalsDecide, "Approvals", "Pipelines", "Approve or reject releases", Project, false},
 	{EnvironmentsView, "Environments", "Environments", "View environments", Project, true},
 	{EnvironmentsCreate, "Environments", "Environments", "Create environments", Project, true},
 	{EnvironmentsChecksEdit, "Environments", "Environments", "Edit approvals and checks", Project, true},
 	{EnvironmentsResourcesEdit, "Environments", "Environments", "Edit and remove resources", Project, true},
-	{TemplatesView, "Templates", "Templates", "View template libraries and their history", Project, true},
-	{TemplatesCreate, "Templates", "Templates", "Create template libraries", Project, true},
-	{TemplatesEdit, "Templates", "Templates", "Change template files, tags and restore versions, and sync with git", Project, true},
-	{TemplatesDelete, "Templates", "Templates", "Delete template libraries", Project, true},
+	{TemplatesView, "Templates", "Templates", "View template libraries and their history", Global, true},
+	{TemplatesCreate, "Templates", "Templates", "Create template libraries", Global, true},
+	{TemplatesEdit, "Templates", "Templates", "Change template files, tags and the projects a library applies to, restore versions, and sync with git", Global, true},
+	{TemplatesDelete, "Templates", "Templates", "Delete template libraries", Global, true},
 	{PoolsView, "Pools", "Pools and agents", "View pools", Global, false},
 	{PoolsCreate, "Pools", "Pools and agents", "Create pools", Global, false},
+	{PoolsDelete, "Pools", "Pools and agents", "Delete pools, and with force their agents", Global, false},
 	{AgentsView, "Agents", "Pools and agents", "View agents", Global, true},
 	{AgentsEdit, "Agents", "Pools and agents", "Enable, disable and edit agents", Global, true},
 	{AgentsDelete, "Agents", "Pools and agents", "Delete agents", Global, true},

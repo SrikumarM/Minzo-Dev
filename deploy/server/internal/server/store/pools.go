@@ -4,7 +4,10 @@ package store
 
 import (
 	"context"
+	"fmt"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // Pool is a named group of agents.
@@ -71,4 +74,120 @@ func ListPools(ctx context.Context, db DB, after int64, limit int) ([]Pool, erro
 		ps = append(ps, p)
 	}
 	return ps, rows.Err()
+}
+
+// PoolUse is what refers to a pool: its agents with their environment resources, the live
+// registration tokens and robots whose pools name it, the tokens and robots a delete removes,
+// and the queued or running dispatches that target it.
+type PoolUse struct {
+	Agents    int
+	Resources []PoolResource // its agents' environment resources, which go with the agents
+	// Tokens and Robots are the live ones (not revoked, not expired) whose pools name it, in id
+	// order: they block a plain delete.
+	Tokens, Robots []string
+	// DeletedTokens and DeletedRobots are every token or robot, live or not, whose only pool it
+	// is: a delete removes them (or revokes one an agent of another pool still names).
+	DeletedTokens, DeletedRobots []string
+	ActiveDispatches             int
+}
+
+// PoolResource is an environment resource of an agent of a pool.
+type PoolResource struct {
+	Project, Environment, Name string
+}
+
+// InUse reports whether anything that blocks a plain delete refers to the pool.
+func (u PoolUse) InUse() bool {
+	return u.Agents > 0 || len(u.Tokens) > 0 || len(u.Robots) > 0 || u.ActiveDispatches > 0
+}
+
+// LockPool returns the id and name of pool id and locks its row until tx ends, so no agent
+// registers into it and no dispatch targets it meanwhile. ErrNotFound: no such pool.
+func LockPool(ctx context.Context, tx pgx.Tx, id int64) (string, error) {
+	var name string
+	err := tx.QueryRow(ctx, "SELECT name FROM pools WHERE id = $1 FOR UPDATE", id).Scan(&name)
+	return name, one(err)
+}
+
+// PoolUseOf returns what refers to pool id, named name. Tokens and robots name pools without case.
+func PoolUseOf(ctx context.Context, db DB, id int64, name string) (PoolUse, error) {
+	const names = `coalesce((SELECT array_agg(name ORDER BY id) FROM registration_tokens t WHERE kind = $2
+		AND EXISTS (SELECT 1 FROM unnest(t.allowed_pools) n WHERE lower(n) = lower($1)) AND %s), '{}')`
+	live := fmt.Sprintf(names, "revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now())")
+	only := fmt.Sprintf(names, "NOT EXISTS (SELECT 1 FROM unnest(t.allowed_pools) n WHERE lower(n) <> lower($1))")
+	u := PoolUse{}
+	for _, kind := range []string{KindToken, KindRobot} {
+		var l, o []string
+		if err := db.QueryRow(ctx, "SELECT "+live+", "+only, name, kind).Scan(&l, &o); err != nil {
+			return u, err
+		}
+		if kind == KindToken {
+			u.Tokens, u.DeletedTokens = l, o
+		} else {
+			u.Robots, u.DeletedRobots = l, o
+		}
+	}
+	err := db.QueryRow(ctx, `SELECT (SELECT count(*) FROM agents WHERE pool_id = $1),
+			(SELECT count(*) FROM dispatches WHERE pool_id = $1 AND status IN ('queued', 'running'))`, id).
+		Scan(&u.Agents, &u.ActiveDispatches)
+	if err != nil {
+		return u, err
+	}
+	rows, err := db.Query(ctx, `SELECT pj.name, e.name, er.name FROM environment_resources er JOIN agents a ON a.id = er.agent_id
+		JOIN environments e ON e.id = er.environment_id JOIN projects pj ON pj.id = e.project_id
+		WHERE a.pool_id = $1 ORDER BY pj.name, e.name, er.name`, id)
+	if err != nil {
+		return u, err
+	}
+	u.Resources, err = pgx.CollectRows(rows, pgx.RowToStructByPos[PoolResource])
+	return u, err
+}
+
+// DeletePool deletes pool id, named name, which the caller locked (LockPool) and found without
+// queued or running dispatches. Its agents go as DeleteAgent deletes each, so their credentials
+// stop working; the pool leaves the pools of every token and robot, and a token or robot left with
+// no pool is deleted, or revoked while an agent of another pool still names it. Finished
+// dispatches keep their history without a pool (migration 0021).
+func DeletePool(ctx context.Context, tx pgx.Tx, id int64, name string) error {
+	rows, err := tx.Query(ctx, "SELECT id FROM agents WHERE pool_id = $1 ORDER BY id", id)
+	if err != nil {
+		return err
+	}
+	agents, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return err
+	}
+	for _, a := range agents {
+		if err := DeleteAgent(ctx, tx, a); err != nil {
+			return err
+		}
+	}
+	rows, err = tx.Query(ctx, `UPDATE registration_tokens t
+		SET allowed_pools = array(SELECT n FROM unnest(t.allowed_pools) n WHERE lower(n) <> lower($1))
+		WHERE EXISTS (SELECT 1 FROM unnest(t.allowed_pools) n WHERE lower(n) = lower($1))
+		RETURNING CASE WHEN cardinality(allowed_pools) = 0 THEN id END`, name)
+	if err != nil {
+		return err
+	}
+	emptied, err := pgx.CollectRows(rows, pgx.RowTo[*int64])
+	if err != nil {
+		return err
+	}
+	for _, t := range emptied {
+		if t == nil {
+			continue
+		}
+		// An agent of another pool that the token last registered keeps it as its owner (R18), so
+		// that token is revoked instead.
+		tag, err := tx.Exec(ctx, `DELETE FROM registration_tokens WHERE id = $1
+			AND NOT EXISTS (SELECT 1 FROM agents WHERE registration_token_id = $1)`, *t)
+		if err == nil && tag.RowsAffected() == 0 {
+			_, err = tx.Exec(ctx, "UPDATE registration_tokens SET revoked_at = coalesce(revoked_at, now()) WHERE id = $1", *t)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	_, err = tx.Exec(ctx, "DELETE FROM pools WHERE id = $1", id)
+	return err
 }

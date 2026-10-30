@@ -190,7 +190,7 @@ URLs are issued only to the agent running the dispatch, under its job token. The
 An artifact never changes after commit:
 
 - **Unique per run, name and attempt.** A unique index on `(run_id, lower(name), attempt)`. A second publish of `drop` or `Drop` in run 1234 fails inside one attempt. A rerun is a new attempt, so it can publish `drop` again, and the earlier row stays.
-- **Insert-only rows.** A database trigger rejects every `UPDATE`, `DELETE` and `TRUNCATE` on `artifacts`. One path is allowed: the `admin_prune` function may set `pruned_at` once, and change nothing else.
+- **Insert-only rows.** A database trigger rejects every `UPDATE`, `DELETE` and `TRUNCATE` on `artifacts`. Two paths are allowed: the `admin_prune` function may set `pruned_at` once, and change nothing else; and since 2026-10-30 the `admin_delete_artifacts` function deletes the rows of runs that a run delete or a pipeline force delete removes ([api/rest.md](api/rest.md#delete-apirunsid)).
 - **One key per dispatch.** A PUT URL writes only its dispatch's own key, and signs the size.
 - **Verified on every download.** The sha256 recorded at commit is checked on every download, including downloads in a redeploy months later.
 - **Bucket protection (recommended).** Turn on bucket versioning and object lock so that nobody can overwrite or delete an object outside the platform either. On a versioned bucket, add a lifecycle rule that expires noncurrent versions and delete markers; otherwise pruned objects keep using space. See [security.md](security.md#hardening-checklist-for-operators).
@@ -225,6 +225,7 @@ The same daily pass deletes objects from the bucket. The `object_deletions` tabl
 
 - A presigned PUT adds its key, due 15 minutes plus the longer of 1 hour and the time to send the archive at 1 MiB/s. The commit removes it, only while it is not due yet.
 - Pruning adds the key, due at once.
+- Deleting a run (`DELETE /api/runs/{id}`) or force-deleting a pipeline adds the key of each of its artifacts not pruned yet, and a pipeline delete each of its cache entries' keys, due at once, so the next pass frees the space without waiting for the retention age (since 2026-10-30).
 
 The same pass deletes `PipelineCache@1` entries saved more than 7 days ago and schedules their objects.
 

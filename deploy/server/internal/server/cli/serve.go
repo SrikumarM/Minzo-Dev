@@ -83,6 +83,9 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 	defer pool.Close()
 	for _, name := range applied {
 		log.Info("applied migration", "file", name)
+		if name == "0022_global_template_libraries.sql" {
+			logTemplateRenames(ctx, pool, log)
+		}
 	}
 	roles, err := rbac.NewCache(ctx, pool)
 	if err != nil {
@@ -239,4 +242,19 @@ func downloads(dir string) http.Handler {
 		w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 		http.ServeContent(w, r, name, st.ModTime(), f)
 	})
+}
+
+// logTemplateRenames warns once per template library that migration 0022 renamed when libraries
+// became global: pipelines that name the old name fail to compile until their YAML names the new
+// one (docs/templates.md). The migration has committed, so a failed read only loses the warnings;
+// template_library_renames still holds them.
+func logTemplateRenames(ctx context.Context, db store.DB, log *slog.Logger) {
+	renames, err := store.TemplateRenames(ctx, db)
+	if err != nil {
+		log.Error("template library renames could not be read; see the table template_library_renames", "err", err)
+	}
+	for _, r := range renames {
+		log.Warn("template library renamed: names are global now; change the pipelines of the project that name it",
+			"library", r.LibraryID, "project", r.Project, "old", r.OldName, "new", r.NewName)
+	}
 }

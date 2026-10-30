@@ -182,6 +182,9 @@ func stagesMet(names []string, stages []store.RunStage) bool {
 // startWithFile starts the run req asks for when the pipeline's file exists at the commit it
 // builds: req.SHA, or for "" the head of its branch, which a missing branch lacks too (R27).
 func (w *Worker) startWithFile(ctx context.Context, e store.TriggerEvent, req Request) error {
+	if !req.Pipeline.Enabled {
+		return nil // a disabled pipeline ignores pipeline triggers
+	}
 	m, err := w.mirror(ctx, req.Pipeline.RepositoryID)
 	if err != nil {
 		return err
