@@ -61,6 +61,10 @@ func Capabilities(name string, user map[string]string) map[string]string {
 	if p, err := executor.BashPath(); err == nil {
 		caps["bash"] = p
 	}
+	// Container jobs run on Linux with the docker CLI (ADR 0030); the compiler demands this.
+	if caps["docker"] != "" && runtime.GOOS == "linux" {
+		caps[protocol.CapabilityContainerJobs] = "true"
+	}
 	// The automatic demands of the build tasks: Maven's program is mvn, Node.js's is node, and on
 	// Windows MSBuild, Visual Studio and SqlPackage live in install folders rather than on PATH;
 	// on macOS xcode is the developer folder of the selected Xcode.

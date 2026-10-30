@@ -1,6 +1,6 @@
 # Pipeline YAML reference
 
-> Status: implemented in v1. Keys marked post-v1 are rejected with "not supported yet".
+> Status: implemented in v1. Container jobs (`resources.containers`, `container`, `services`, step `target`) are implemented after v1 (2026-10-29), in [ADR 0030](adr/0030-container-jobs-same-path-mounts.md).
 
 This page defines every key the platform accepts in a pipeline file (`pipeline.yml` by default)
 and in template files, with its type, default and behaviour. Expression syntax is in
@@ -49,7 +49,7 @@ both `stages:` and `jobs:`) is a compile error.
 |---|---|
 | `stages:` | Full form: a list of stages, each with jobs. |
 | `jobs:` | One implicit stage that holds the listed jobs. |
-| `steps:` | One implicit stage with one implicit job. This shape also accepts `condition`, `continueOnError`, `timeoutInMinutes`, `cancelTimeoutInMinutes`, `strategy`, `workspace` and `templateContext` (see [jobs](#jobs)); `displayName` and `dependsOn` are rejected. |
+| `steps:` | One implicit stage with one implicit job. This shape also accepts `condition`, `continueOnError`, `timeoutInMinutes`, `cancelTimeoutInMinutes`, `strategy`, `workspace`, `templateContext`, `container` and `services` (see [jobs](#jobs)); `displayName` and `dependsOn` are rejected. |
 | `extends:` | The whole pipeline body comes from a template. See [templates](#templates). |
 
 The implicit stage and the implicit job are both named `__default`. The Plan writes them out under that name.
@@ -507,11 +507,12 @@ Each pipeline resource exposes `resources.pipeline.<alias>.runID`, `.runName`, `
 
 ### Container resources
 
-> **Post-v1** (deferred 2026-10-21, see [roadmap](roadmap.md#post-v1-deferred-2026-10-21)). In v1 the compiler rejects this key with a "not supported yet" error. The design below is kept so v1 leaves room for it.
+> Status: implemented after v1 (2026-10-29), in [ADR 0030](adr/0030-container-jobs-same-path-mounts.md). It was deferred from v1 on 2026-10-21, see [roadmap](roadmap.md#post-v1-deferred-2026-10-21).
 
-`resources.containers[]` declares container images for container jobs (`container`) and service
-containers (`services`). Container jobs run on Linux agents with Docker; Windows container jobs
-are a later milestone.
+`resources.containers[]` declares container images for container jobs (`container`), service
+containers (`services`) and step targets (`target`). Container jobs run on Linux agents with
+Docker; Windows container jobs are open item O6. What the agent does with them is in
+[agents.md](agents.md#container-jobs).
 
 ```yaml
 resources:
@@ -527,26 +528,30 @@ resources:
       ports: [ '5432:5432' ]
       options: --health-cmd "pg_isready" --health-interval 5s
       mountReadOnly:
-        externals: true
         tasks: true
 ```
 
 | Key | Type | Default | Notes |
 |---|---|---|---|
-| `container` | string | required | Alias used by job `container`, job `services` and step `target`. |
-| `image` | string | required | Image reference. |
-| `endpoint` | string | — | Registry service connection. The agent logs in with `docker login --password-stdin`. |
-| `env` | mapping | — | Environment variables for the container. `$(var)` macros are expanded. |
-| `ports` | list | — | Port mappings in `docker` CLI form. |
-| `volumes` | list | — | Volume mappings in `docker` CLI form (`host:container`). |
-| `options` | string | — | Extra flags passed to the container create command. |
-| `mapDockerSocket` | boolean | TBD | Mounts the host's Docker socket into the container. |
-| `mountReadOnly.work` | boolean | `false` | Work folder, mounted at `/__w`. |
-| `mountReadOnly.externals` | boolean | `true` | Agent externals (node24), mounted at `/__a/externals`. |
-| `mountReadOnly.tools` | boolean | TBD | Tools folder (`Agent.ToolsDirectory`). Mount point TBD. |
-| `mountReadOnly.tasks` | boolean | `true` | Task bundles, mounted at `/__a/tasks`. |
+| `container` | string | required | Alias used by job `container`, job `services` and step `target`: letters, digits, `_`, `.` and `-`, starting with a letter or digit. Unique. |
+| `image` | string | required | Image reference. The agent pulls it at the start of each job that uses it. |
+| `endpoint` | string | — | A `registry` service connection, checked at compile time like a task's `connection:registry` input unless it holds a `$(var)` macro. The agent writes its login into the job's own docker config before the pulls; no `docker login` runs. A run from a fork receives no connections, so pulling an image that needs a login fails there. |
+| `env` | mapping | — | Environment variables of the container. `$(var)` macros are expanded by the agent, secrets included; the values reach `docker` through its environment, never its arguments. |
+| `ports` | list | — | Port mappings in `docker` CLI form, passed as `-p`. |
+| `volumes` | list | — | Volume mappings in `docker` CLI form (`host:container`), passed as `-v`. |
+| `options` | string | — | Extra flags for `docker create` (or `docker run` for a service), split into words like a task's `arguments`. Nothing is refused: the pipeline author owns the agent ([security.md](security.md)). |
+| `mapDockerSocket` | boolean | `false` | `true` mounts the host's `/var/run/docker.sock` into the container, which gives it root on the host. |
+| `mountReadOnly.work` | boolean | `false` | The work folder, mounted at its own path. |
+| `mountReadOnly.tools` | boolean | `true` | The tools folder (`Agent.ToolsDirectory`), mounted at its own path. |
+| `mountReadOnly.tasks` | boolean | `true` | The plugin task bundles (`_work/_tasks`), mounted at its own path. |
+| `mountReadOnly.externals` | boolean | `true` | Accepted and has no effect: the agent has no externals folder. |
 
-`${{ }}` is allowed inside `resources.containers`.
+The agent mounts its folders at the same absolute paths inside a container as on the host, so
+`Pipeline.Workspace`, `Build.SourcesDirectory`, `Agent.TempDirectory` and the other folder
+variables mean the same path in a container step and in a host step ([ADR 0030](adr/0030-container-jobs-same-path-mounts.md)).
+
+`${{ }}` is allowed inside `resources.containers`: it is expanded with the root's parameters and
+variables, like a repository resource's `ref`.
 
 ## parameters
 
@@ -930,8 +935,8 @@ jobs:
 | `strategy.matrix` | mapping | — | Named legs; each leg is a mapping of variables. One copy of the job per leg. |
 | `strategy.maxParallel` | number | all legs | Most legs running at the same time. The Plan writes the leg count when it is not set. |
 | `strategy.parallel` | number | — | Runs N identical copies (slots) of the job. |
-| `container` | string | — | **Post-v1.** Alias from `resources.containers`. All steps run inside it by default. Linux agents only. Inline container definitions TBD. |
-| `services` | mapping | — | **Post-v1.** `name: containerAlias`. Each service starts on the job network with `name` as its host name. |
+| `container` | string \| mapping | — | The job container: a `resources.containers` alias, an image reference (any other string, such as `ubuntu:24.04`), or a mapping with the keys of a [container resource](#container-resources) except `container`. Every step runs in it unless its `target` says otherwise. Since 2026-10-29. |
+| `services` | mapping | — | `name: containerAlias`. Each service starts on the job's network with `name` as its host name, before the job container. A name uses letters, digits, `_` and `-`, and is not `job`. Since 2026-10-29. |
 | `workspace.clean` | `outputs` \| `resources` \| `all` | — | What to delete before the job starts. See below. |
 | `steps` | list | required | See [steps](#steps). |
 | `templateContext` | mapping | — | Free-form data for `extends` templates. Details TBD. |
@@ -1017,6 +1022,45 @@ A `pool: server` job runs in the server. It never reaches an agent and has no di
 - A server job has no workspace. `checkout: none` is allowed; any other `checkout` step is a
   compile error.
 
+### Container jobs
+
+A job with `container`, `services`, or a step whose `target` names a container is a container
+job (since 2026-10-29, [ADR 0030](adr/0030-container-jobs-same-path-mounts.md)).
+
+```yaml
+resources:
+  containers:
+    - container: sdk
+      image: registry.internal/mirror/dotnet-sdk:8.0
+      endpoint: internal-registry
+    - container: pg
+      image: registry.internal/mirror/postgres:16
+      endpoint: internal-registry
+      env:
+        POSTGRES_PASSWORD: $(TestDbPassword)
+jobs:
+  - job: Test
+    pool: linux-docker-builds
+    container: sdk
+    services:
+      postgres: pg                      # reachable as host name postgres
+    steps:
+      - script: dotnet test             # runs in sdk
+      - script: docker image ls
+        target: host                    # runs on the agent
+```
+
+- The compiler adds the demand `containerJobs` to the job's pool. Only an agent that runs container
+  jobs reports that capability: on Linux, with the docker CLI. A Windows or macOS agent, or an agent
+  built before container jobs, never claims the job. The Plan shows the demand.
+- `container`, `services` and any step `target`, even `target: host`, are compile errors in a
+  `pool: server` job. `container`, `services` and a step `target` that names a container are
+  compile errors in a deployment to VM resources ([TD-223](tech-debt.md#register)).
+- A service needs a container alias: `services: { db: }` is a compile error.
+- The agent starts the containers in an `Initialize containers` step before the first step, and
+  removes them when the job ends, also after a cancel or a timeout ([agents.md](agents.md#container-jobs)).
+- Which tasks run in the container and which on the host: [agents.md](agents.md#container-jobs).
+
 ## Deployment jobs
 
 A deployment job deploys to an **environment**. It has the job keys except `steps`, `strategy`
@@ -1072,7 +1116,7 @@ jobs:
 | `deployment` | string | required | Job name, unique in the stage. Same rules as `job`. |
 | `environment` | string \| mapping | required | See below. |
 | `strategy` | mapping | required | `runOnce` or `rolling`. |
-| `displayName`, `dependsOn`, `condition`, `continueOnError`, `timeoutInMinutes`, `cancelTimeoutInMinutes`, `variables`, `pool`, `container`, `services`, `workspace`, `templateContext`, `uses` | | | Same as in [jobs](#jobs) (`container` and `services` are post-v1 and rejected). `pool: server` is a compile error: a deployment's hooks run on agents. A VM deployment needs no `pool`, because its targets run on their own agents. |
+| `displayName`, `dependsOn`, `condition`, `continueOnError`, `timeoutInMinutes`, `cancelTimeoutInMinutes`, `variables`, `pool`, `container`, `services`, `workspace`, `templateContext`, `uses` | | | Same as in [jobs](#jobs). `pool: server` is a compile error: a deployment's hooks run on agents. A VM deployment needs no `pool`, because its targets run on their own agents; it cannot use `container`, `services` or a step `target` that names a container ([TD-223](tech-debt.md#register)). |
 | `steps` | — | — | Not allowed. Steps go in the strategy hooks. |
 | `strategy.matrix`, `strategy.parallel` | — | — | Not allowed on a deployment. |
 
@@ -1361,7 +1405,7 @@ Every step accepts these keys.
 | `env` | mapping | — | Extra environment variables, with `$(var)` macros expanded. The only way to pass a secret to a process, and the only way to set a name the agent never maps from variables, such as `PATH` or `NODE_OPTIONS` ([variables.md](variables.md#environment-variable-mapping)). |
 | `timeoutInMinutes` | number | `0` | `0` means no step-level limit (the job timeout still applies). A step past it is stopped and fails; the job goes on with the next step. |
 | `retryCountOnTaskFailure` | number | `0` | Retries after a failure. Maximum `10`; a higher value is a compile error at the value. A step is never retried after its timeout, a cancel or a stop. Each attempt's log starts with `Attempt n of m`. |
-| `target` (**post-v1**) | `host` \| container alias | the job container in a container job, else `host` | Where the step runs. |
+| `target` | `host` \| container alias | the job container in a container job, else `host` | Where the step runs. Any other value is a compile error. An alias other than the job container's is started like the job container at the start of the job. Not a key of a `checkout` step, which always runs on the host. See [Container jobs](#container-jobs). |
 
 ```yaml
 - bash: ./integration-tests.sh
@@ -1632,7 +1676,7 @@ The compiler rejects these with a precise error at `file:line:col`. Nothing is s
 | `checkout.lfs` | Git LFS is not shipped. |
 | `checkout.fetchFilter`, `fetchTags: true`, `submodules` other than `false` | The git proxy serves only the pinned commit: no partial clone, no tags, no submodules. |
 | `retryCountOnTaskFailure` above `10` | The maximum is `10`. |
-| `container`, `services`, `resources.containers`, step `target` | Post-v1: "not supported yet" (on a `checkout` step, `target` is an unknown key). Windows container jobs come after the Linux ones; how the compiler detects a Windows target is TBD. |
+| `container`, `services` or any step `target` (`target: host` too) in a `pool: server` job; `container`, `services` or a step `target` naming a container in a deployment to VM resources | Container jobs run on pool agents. `target` on a `checkout` step is an unknown key. |
 | Unknown keys | Rejected with a did-you-mean suggestion. |
 | Unknown tasks or versions | Rejected with a did-you-mean suggestion. |
 | A task without `@Major` | "task 'X' needs a major version". |

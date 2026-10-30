@@ -49,12 +49,7 @@ func startDeployment(ctx context.Context, rc *runCtx, in *instance) error {
 	if err != nil || !ok {
 		return err
 	}
-	var steps []*plan.Step
-	for _, h := range append(slices.Clone(lifecycleHooks), "onFailure", "onSuccess") {
-		if hk := in.job.Deployment.Hooks[h]; hk != nil {
-			steps = append(steps, hk.Steps...)
-		}
-	}
+	steps := jobSteps(in.job, append(slices.Clone(lifecycleHooks), "onFailure", "onSuccess"))
 	if ok, err := rc.checkConnections(ctx, in, steps, vars); err != nil || !ok {
 		return err
 	}
@@ -342,12 +337,7 @@ func (rc *runCtx) queue(ctx context.Context, in *instance, ds []store.NewDispatc
 			return false, err
 		}
 	}
-	var steps []*plan.Step
-	for _, h := range hooks {
-		if hk := in.job.Deployment.Hooks[h]; hk != nil {
-			steps = append(steps, hk.Steps...)
-		}
-	}
+	steps := jobSteps(in.job, hooks)
 	for i, d := range ds {
 		if d.PinnedAgentID == nil {
 			d.Demands = rc.taskDemands(d.Demands, steps)

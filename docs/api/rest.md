@@ -1015,7 +1015,7 @@ A stage stopped by an environment check shows the reason on its job instances:
 | `batchNo` | The batch of a VM deployment's dispatch, from 1. Left out otherwise |
 | `resource` | The target resource of a VM deployment's dispatch. Left out otherwise |
 | `agent` | The agent that claimed the dispatch, else the agent it is pinned to, else `null`. Also `null` when that agent was deleted |
-| `header` | What the claim saw (since M14e): `pool`, `agent`, `agentId`, `os`, `arch`, `agentVersion`, `image` when the job has a container (post-v1, so absent today) and `capabilities`, a count. It is a snapshot taken at the claim, so a renamed or deleted agent keeps its old name there ([TD-123](../tech-debt.md#register)). `null` for a dispatch no agent has claimed yet, and for one claimed before M14e |
+| `header` | What the claim saw (since M14e): `pool`, `agent`, `agentId`, `os`, `arch`, `agentVersion`, `image` when the job has a container (since 2026-10-29) and `capabilities`, a count. It is a snapshot taken at the claim, so a renamed or deleted agent keeps its old name there ([TD-123](../tech-debt.md#register)). `null` for a dispatch no agent has claimed yet, and for one claimed before M14e |
 | `artifacts` | How many artifacts the dispatch published (since M14e) |
 | `steps` | The dispatch's step records, by `seq`. `[]` until its agent reports one, and for a dispatch no agent ran |
 | `seq` | The step's position in the job, from 1. The `stepSeq` of its log lines. Since M14e seq 0 is the record `Initialize job` and seq `steps+1` is `Finalize job`, both written by the agent ([agent-protocol.md](agent-protocol.md#standard-records)); a job run by an older agent has neither |

@@ -583,18 +583,33 @@ type dockerRun struct {
 }
 
 func newDockerRun(s *stepRun, dir string) (*dockerRun, error) {
-	host := os.Getenv("DOCKER_CONFIG")
-	if home, err := os.UserHomeDir(); host == "" && err == nil {
-		host = filepath.Join(home, ".docker")
-	}
-	cfg, err := jobDockerConfig(s.temp, host)
+	cfg, err := jobDockerConfig(s.temp, agentDockerConfig())
 	if err != nil {
 		return nil, err
 	}
-	// The later steps of the job, scripts included, use the job's config and its logins too.
+	// The later steps of the job, scripts included, use the job's config and its logins too. A
+	// variable never reaches a DOCKER_ environment variable, so the job's env carries it.
 	s.setVariable("DOCKER_CONFIG", cfg)
+	s.setJobEnv("DOCKER_CONFIG", cfg)
+	env := slices.Clip(s.env)
+	if s.ctr == nil { // in a container the docker CLI is the container's, and the step's env is its own
+		env = agentDockerEnv(env)
+	}
 	// The last of a name wins, so this replaces any DOCKER_CONFIG of the agent or the step.
-	return &dockerRun{s: s, dir: dir, env: append(slices.Clip(s.env), "DOCKER_CONFIG="+cfg), config: cfg}, nil
+	return &dockerRun{s: s, dir: dir, env: append(env, "DOCKER_CONFIG="+cfg), config: cfg}, nil
+}
+
+// agentDockerEnv is env with the agent's own DOCKER_ variables, or their absence, in place of any
+// a step's env: or an earlier task set, so none points the agent's docker CLI at another daemon.
+func agentDockerEnv(env []string) []string {
+	docker := func(kv string) bool { return strings.HasPrefix(strings.ToUpper(kv), "DOCKER_") }
+	out := slices.DeleteFunc(slices.Clone(env), docker)
+	for _, kv := range os.Environ() {
+		if docker(kv) {
+			out = append(out, kv)
+		}
+	}
+	return out
 }
 
 // runAll runs cmds in order until one fails, and sets the output variable name to the output
@@ -659,7 +674,7 @@ func (d *dockerRun) run(argv []string, out string) (bool, error) {
 		argv = append([]string{p}, argv[1:]...)
 	}
 	d.s.command(argv)
-	p, err := d.s.procs.start(argv, d.dir, d.env, func(line string, cut bool) {
+	p, err := d.s.start(argv, d.dir, d.env, func(line string, cut bool) {
 		d.s.onLine(line, cut)
 		if f == nil {
 			return
@@ -669,7 +684,7 @@ func (d *dockerRun) run(argv []string, out string) (bool, error) {
 		if _, err := io.WriteString(f, d.s.m.MaskLine(line, cut)+"\n"); err != nil && werr == nil {
 			werr = err
 		}
-	}, d.s.lineLimit)
+	}, procOpts{})
 	if err != nil {
 		return false, err
 	}
@@ -711,6 +726,15 @@ func (d *dockerRun) composeConfig(c composeCall) (*composeConfig, error) {
 		return nil, fmt.Errorf("the compose configuration cannot be read: %w", err)
 	}
 	return &cfg, nil
+}
+
+// agentDockerConfig is the agent account's docker config folder.
+func agentDockerConfig() string {
+	host := os.Getenv("DOCKER_CONFIG")
+	if home, err := os.UserHomeDir(); host == "" && err == nil {
+		host = filepath.Join(home, ".docker")
+	}
+	return host
 }
 
 // jobDockerConfig returns the job's docker config folder, <Agent.TempDirectory>/docker, made

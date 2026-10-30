@@ -28,6 +28,8 @@ const (
 // stepKind is the kind of the record of step s.
 func stepKind(s *messageStep) string {
 	switch {
+	case s.InitContainers:
+		return protocol.KindInit
 	case s.PostCache > 0 || strings.HasPrefix(s.DisplayName, "Post-job: "):
 		return protocol.KindPost
 	case s.Kind == stepCheckout:

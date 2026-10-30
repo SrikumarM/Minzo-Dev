@@ -5,13 +5,17 @@
 package agent
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"strings"
 )
 
 // Config is agent.json: what the agent needs to find its server, apart from its secret.
@@ -26,6 +30,9 @@ type Config struct {
 	Capabilities     map[string]string `json:"capabilities"`
 	HeartbeatSeconds int               `json:"heartbeatSeconds"`
 	PollWaitSeconds  int               `json:"pollWaitSeconds"`
+	// InstallID is this install's random id, unique across servers, which labels and names the
+	// containers of its container jobs. An install configured before it has none; see InstallIDOf.
+	InstallID string `json:"installId,omitempty"`
 }
 
 // Credentials is credentials.json.
@@ -98,7 +105,52 @@ func Load(dir string) (Config, Credentials, error) {
 	if c.URL == "" || c.AgentID == 0 || cr.Secret == "" {
 		return c, cr, fmt.Errorf("%s is incomplete; run ci-agent configure again", dir)
 	}
+	if c.InstallID != "" && !installID.MatchString(c.InstallID) {
+		return c, cr, fmt.Errorf("%s: installId must be 32 lower-case hex digits", filepath.Join(dir, ConfigFile))
+	}
+	if !filepath.IsAbs(c.Work) { // configure stores it absolute; an older one may not have
+		w, err := filepath.Abs(c.Work)
+		if err != nil {
+			return c, cr, err
+		}
+		c.Work = w
+	}
 	return c, cr, nil
+}
+
+var installID = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+// NewInstallID returns a random install id.
+func NewInstallID() string {
+	b := make([]byte, 16)
+	rand.Read(b) // never fails
+	return hex.EncodeToString(b)
+}
+
+// KeptInstallID is the install id of the agent.json in dir, so configuring an install again keeps
+// it, or a new one.
+func KeptInstallID(dir string) string {
+	var c Config
+	if b, err := os.ReadFile(filepath.Join(dir, ConfigFile)); err == nil && json.Unmarshal(b, &c) == nil && installID.MatchString(c.InstallID) {
+		return c.InstallID
+	}
+	return NewInstallID()
+}
+
+// InstallIDOf is c's install id. An install configured before install ids keeps one in the work
+// folder's .install-id, made on the first call, because the agent may not rewrite agent.json.
+func InstallIDOf(c Config) (string, error) {
+	if c.InstallID != "" {
+		return c.InstallID, nil
+	}
+	file := filepath.Join(c.Work, ".install-id")
+	if b, err := os.ReadFile(file); err == nil {
+		if id := strings.TrimSpace(string(b)); installID.MatchString(id) {
+			return id, nil
+		}
+	}
+	id := NewInstallID()
+	return id, os.WriteFile(file, []byte(id+"\n"), 0o644)
 }
 
 func readJSON(path string, v any) error {

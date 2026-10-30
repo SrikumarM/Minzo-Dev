@@ -63,7 +63,7 @@ type PipelineTrigger struct {
 // ReadTriggers reads the trigger rules of a root file as written, before expansion, so the
 // server can read them even from a pipeline that fails to compile.
 func ReadTriggers(root *ytree.Node, l *diag.List) Triggers {
-	b := &builder{l: l}
+	b := &builder{l: l, raw: true}
 	if root.Kind != ytree.Map {
 		return b.trig
 	}

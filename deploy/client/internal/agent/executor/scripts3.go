@@ -118,7 +118,7 @@ func runShScript(_ context.Context, s *stepRun) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	bash, err := BashPath()
+	bash, err := s.bashPath()
 	if err != nil {
 		return "", err
 	}

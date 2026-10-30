@@ -1,6 +1,6 @@
 # Agent protocol (v1)
 
-> Status: implemented in v1. Every route below is served except the externals download, which is post-v1 ([TD-101](../tech-debt.md#register)). The task bundle download is implemented after v1 (2026-10-29), with plugin tasks ([ADR 0029](../adr/0029-plugin-tasks-import-and-agent-runtime.md)). Container jobs, and with them the job message's `container` and `services`, are post-v1 too.
+> Status: implemented in v1. Every route below is served except the externals download, which is post-v1 ([TD-101](../tech-debt.md#register)). The task bundle download is implemented after v1 (2026-10-29), with plugin tasks ([ADR 0029](../adr/0029-plugin-tasks-import-and-agent-runtime.md)). Container jobs, and with them the job message's `container`, `services` and `targets` and the step fields `target` and `initContainers`, are implemented after v1 (2026-10-29), in [ADR 0030](../adr/0030-container-jobs-same-path-mounts.md).
 
 This document defines the HTTPS protocol between `ci-agent` and `ci-server`: registration, heartbeat, the long-poll job claim, the JobMessage, timeline and log upload, variables, completion, artifacts, task bundles, externals and the git proxy. The agent only makes outbound calls (ADR 0001).
 
@@ -304,8 +304,9 @@ A lifecycle dispatch of a VM deployment target:
 | `secrets` | map | Only the secrets this job references: those of the variable groups named at its pipeline, stage or job level, and the secret outputs it maps from jobs it depends on. Set at claim, in the answer only. Never logged; added to the masker at once. Always empty for a run from a fork |
 | `repositories[]` | array | The repositories the run pinned: `self` first, then the Plan's repository resources in order. Each has `alias`, proxy `url`, pinned `sha`, `ref` and `name` (the repository path). The `url` carries the dispatch id. A run from a fork pins only `self` |
 | `pipelineResources` | string[] | The aliases of the run's pipeline resources, sorted. A download refuses an artifact whose folder would be one of them. The job message carries no artifact list: `POST /artifacts/resolve` names a step's artifacts when it runs |
-| `container` | object or null | Job container spec, for container jobs (post-v1). `null` |
-| `services` | map | Service containers by alias (post-v1). Empty |
+| `container` | object or null | The job container of a container job, else `null` (since 2026-10-29). See [Containers](#containers) |
+| `services` | map | The service containers by service name, each an object like `container`. Empty without services |
+| `targets` | map | The other containers the job's enabled steps name in `target`, by alias, each an object like `container`. Left out when there are none |
 | `connections` | map | The registry, package-feed, kubernetes, ssh and generic connections the job's steps name, by name, with their kind, URL and auth ([Connections](#connections)). Set at claim, in the answer only. Always empty for a run from a fork |
 | `steps[]` | array | Steps in order, see below |
 
@@ -335,6 +336,32 @@ A lifecycle dispatch of a VM deployment target:
 
 The stored job message keeps `connections: {}`; the dispatch keeps only the names and kinds. The agent adds each token, each password, each `username:password`, each ssh private key and passphrase (a multi-line key line by line too) and the credential values of a kubeconfig (`token`, `client-key-data`, `password`, `id-token`, `refresh-token`, `client-secret`) to its masker before the first step runs, with their base64 forms, so a Basic auth header is masked too. The server's masking pass hides the same values in every text the agent sends ([../security.md](../security.md#5-masking-pass-2-server)). A step whose input names a connection the job did not receive fails, naming the input and the connection. A name that only a step sets at run time is not delivered ([TD-75](../tech-debt.md#register)).
 
+### Containers
+
+A container job's `container`, each `services` entry and each `targets` entry is a container object (since 2026-10-29, [ADR 0030](../adr/0030-container-jobs-same-path-mounts.md)). The server copies it from the Plan's `resources.containers` item, or from a job's inline container, and expands the `$(var)` macros of `endpoint` with the job's variables:
+
+```json
+"container": {"alias": "sdk", "image": "registry.internal/sdk:8.0", "endpoint": "internal-registry",
+              "env": {"DB_PASSWORD": "$(TestDbPassword)"}, "ports": ["8080:80"], "volumes": [],
+              "options": "--cpus 2", "mapDockerSocket": false,
+              "mountReadOnly": {"work": false, "externals": true, "tools": true, "tasks": true}},
+"services": {"postgres": {"alias": "pg", "image": "registry.internal/postgres:16", "mapDockerSocket": false,
+                          "mountReadOnly": {"work": false, "externals": true, "tools": true, "tasks": true}}}
+```
+
+| Field | Meaning |
+|---|---|
+| `alias` | The `resources.containers` alias; left out for an inline job container |
+| `image` | The image reference the agent pulls |
+| `endpoint` | The name of a `registry` connection in `connections`, left out when there is none. Its name joins the dispatch's connection refs like a step's registry input, so the claim delivers it; a run from a fork gets none |
+| `env` | Environment of the container; the agent expands the `$(var)` macros, secrets included |
+| `ports`, `volumes` | Passed to `docker` as `-p` and `-v` |
+| `options` | Extra `docker create` (or `docker run`) flags, split into words like a task's `arguments` |
+| `mapDockerSocket` | `true` mounts `/var/run/docker.sock` |
+| `mountReadOnly` | Which agent folders the job container and a target container get read-only. `externals` has no effect |
+
+A container job's first step is the server's `Initialize containers` step: `{"seq": 1, "kind": "task", "initContainers": true, "displayName": "Initialize containers", "task": {"name": "InitializeContainers", "version": "1.0.0", "handler": "native"}, "condition": "succeeded()", …}`. The agent starts the network and the containers in it and writes its record with kind `init` ([../agents.md](../agents.md#container-jobs)). The compiler gives a container job the demand `containerJobs`, a capability only an agent that runs container jobs reports (Linux, with the docker CLI), so an agent built before container jobs never claims one. Were it to run the job, it would fail this step with `the task InitializeContainers@1.0.0 is not available on this agent` and run the steps whose condition still holds, such as `always()`, on the host.
+
 There is no `job.cycle`. The agent derives `Strategy.CycleName` from each step's `hook`: `PreIteration` for `preDeploy`, `Iteration` for `deploy`, `routeTraffic` and `postRouteTraffic`, `PostIteration` for `onFailure` and `onSuccess` ([../deployment-strategies.md](../deployment-strategies.md#5-lifecycle-hooks)).
 
 Step fields:
@@ -361,6 +388,8 @@ Step fields:
 | `timeoutInMinutes` | all | `0` means no step timeout beyond the job's. A step past it is stopped and fails with `the step timed out after N minutes`; the job goes on |
 | `retryCountOnTaskFailure` | task | Retries on failure, at most 10. Never after a cancel, a stop or the step's timeout |
 | `autoDownload` | task, deployments | `true` on the step the server adds at the start of a `deploy` hook whose Plan hook downloads automatically: `ArtifactDownload` with `buildType: current`, display name "Download artifacts". A run without artifacts makes it succeed |
+| `target` | task, when set | Where the step runs: `host`, or a container alias, which names the job container when it is the job container's alias and else an entry of `targets`. Without it the step runs in the job container of a container job, else on the host. Checkout steps have none and run on the host |
+| `initContainers` | task | `true` on the `Initialize containers` step the server puts first in a container job ([Containers](#containers)) |
 | `postCache` | task | The `seq` of a `PipelineCache@1` step. The server adds one such step per cache step after the job's last step, newest first, named `Post-job: <display name>` with condition `succeeded()`. It saves the cache under the key the restore step resolved, unless that step had an exact hit |
 
 ### Step kinds
@@ -410,7 +439,7 @@ Since M14e the agent writes two records that are not steps of the job message, s
 | `seq` | `name` | `kind` | When |
 |---|---|---|---|
 | `0` | `Initialize job` | `init` | At the start of the run, before step 1 |
-| `1` to `steps` | The step's display name | `checkout`, `task` or `post` | `post` for a `Post-job: ` step the server added for a cache step |
+| `1` to `steps` | The step's display name | `checkout`, `task`, `post` or `init` | `post` for a `Post-job: ` step the server added for a cache step; `init` for the `Initialize containers` step of a container job, seq 1 |
 | `steps+1` | `Finalize job` | `finalize` | At the end of the run, after the last step |
 
 A step that is skipped has a record with its kind and no log lines. `inputs` are on the running record of a task or checkout step. A checkout record's inputs are the repository and the checkout options that were set. The step's `env` is not an input. An inline script whose text holds a `##ci[task.setsecret` command, or `issecret=true` on `task.setvariable`, is not printed in the log, because the text may spell out the value: its command line reads `##[command](the script declares a secret, so it is not shown)`.
@@ -749,8 +778,7 @@ The reports of a job (the spool drain) end with the job token's longest life, 27
 
 Milestone M5 settled the heartbeat `status` values (`idle`, `busy`), a lost claim (requeued unless started; since M7 canceled when it or its run has a cancel request), `complete` (not repeatable; a second call gets `401 job_token_invalid`), the agent's behaviour on `401` (exit 3 on `unauthorized`, drop the job on `job_token_invalid`), and `register` conflicts (re-registering a name always takes the agent over; a resource name taken in an environment is `409 conflict`). See [ADR 0013](../adr/0013-agent-registration-claims-and-liveness.md).
 
-- **TBD:** the step `target` field (post-v1, with container jobs).
-- **TBD:** the shapes of `container` and `services`. They are sent empty until container jobs (post-v1).
+- Settled after v1 (2026-10-29), with container jobs: the shapes of `container`, `services` and `targets`, the step fields `target` and `initContainers`, and the `Initialize containers` step ([Containers](#containers), [ADR 0030](../adr/0030-container-jobs-same-path-mounts.md)).
 - Settled in M12: the shape of `connections` and its delivery at claim ([Connections](#connections)), the `ConnectionMissing` issue code, the `postCache` step field and the `cache` routes.
 - Settled in M7: the shape and size limit of `outputs` in `complete`, the issue codes `AgentDisabled`, `TargetRemoved` and `OutputsDropped`, the claim test for deployment targets, and the job message: a `hook` and a `name` on each step, no `job.cycle`, and checkout options passed as written.
 - **TBD:** protocol negotiation when a server and an agent differ in version (`/v2` alongside `/v1`). In v1 they ship together.

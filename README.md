@@ -58,8 +58,8 @@ platform implements that language independently under its own vendor-neutral nam
   [docs/artifacts-and-redeploy.md](docs/artifacts-and-redeploy.md).
 - **Git hosts.** GitHub, GitLab, `ms-git-repos` and generic git, chosen per service connection.
   Git credentials stay on the server; agents fetch through a job-token proxy.
-- **Container jobs** on Linux agents (post-v1): `container`, `services`, `resources.containers`,
-  step `target`. v1 rejects these keys with "not supported yet".
+- **Container jobs** on Linux agents (built after v1): `container`, `services`,
+  `resources.containers`, step `target`. See [docs/agents.md](docs/agents.md#container-jobs).
 - **Native task catalogue** (all versions start at `@1`): the 20 Tier 1 tasks run in v1. A plugin
   SDK for Node, PowerShell and native processes is built after v1. See
   [docs/tasks/README.md](docs/tasks/README.md) and [docs/plugin-sdk.md](docs/plugin-sdk.md).

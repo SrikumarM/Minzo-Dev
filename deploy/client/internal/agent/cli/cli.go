@@ -85,9 +85,18 @@ func runAgent(sig <-chan service.Signal, log *slog.Logger, getenv func(string) s
 	if err := agent.CleanWork(c.Work); err != nil {
 		log.Warn("the work folder's _temp and _spool could not be emptied", "err", err)
 	}
+	installID, err := agent.InstallIDOf(c)
+	if err != nil {
+		log.Warn("the install id could not be kept in the work folder, so container jobs cannot run", "err", err)
+		installID = ""
+	}
+	if err := executor.RemoveStaleContainers(installID); err != nil {
+		log.Warn("the containers and networks a container job left could not be removed", "err", err)
+	}
 	client := agent.NewClient(c.URL, cr.Secret)
 	caps := agent.Capabilities(c.Name, c.Capabilities)
-	cfg := executor.Config{Client: client, Work: c.Work, Secret: cr.Secret, Agent: agentVariables(c), Capabilities: len(caps)}
+	cfg := executor.Config{Client: client, Work: c.Work, Secret: cr.Secret, Agent: agentVariables(c), Capabilities: len(caps),
+		InstallID: installID}
 	l := &agent.Loop{Client: client, Log: log.With("agent", c.Name),
 		Caps: caps, Heartbeat: seconds(c.HeartbeatSeconds, 10),
 		PollWait: seconds(c.PollWaitSeconds, 30),

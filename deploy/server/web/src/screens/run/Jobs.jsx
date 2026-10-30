@@ -270,7 +270,7 @@ function Dispatch({ d, picked, open, fold, flip, live }) {
   );
 }
 
-// Initialize job and Finalize job are the agent's own steps, shown muted
+// Initialize job, Initialize containers and Finalize job are the agent's own steps, shown muted
 function Steps({ d, indent, picked, open, live }) {
   if (d.steps.length === 0) return null;
   const streamed = live?.id === d.id ? live.steps : {};

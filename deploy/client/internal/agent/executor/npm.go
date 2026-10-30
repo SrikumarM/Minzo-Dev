@@ -144,7 +144,7 @@ func runNpmFeedAuth(_ context.Context, s *stepRun) (string, error) {
 func writeUserNpmrc(s *stepRun, lines []string) (string, error) {
 	prev := envValue(s.env, "NPM_CONFIG_USERCONFIG")
 	if prev == "" {
-		if home, err := os.UserHomeDir(); err == nil {
+		if home, err := s.homeDir(); err == nil {
 			prev = filepath.Join(home, ".npmrc")
 		}
 	}

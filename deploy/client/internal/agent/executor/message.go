@@ -45,6 +45,11 @@ type jobMessage struct {
 	// download must not take for an artifact (R40).
 	PipelineResources []string       `json:"pipelineResources"`
 	Steps             []*messageStep `json:"steps"`
+	// Container, Services and Targets are a container job's job container, its services by name
+	// and the other containers its steps target, by alias (ADR 0030, containers.go).
+	Container *protocol.Container            `json:"container"`
+	Services  map[string]*protocol.Container `json:"services"`
+	Targets   map[string]*protocol.Container `json:"targets"`
 }
 
 // repository is a repository the job may check out through the git proxy.
@@ -84,6 +89,10 @@ type messageStep struct {
 	// PostCache marks the post-job step the scheduler adds for each PipelineCache@1 step: the seq
 	// of that step, whose resolved key and hit it saves under (KTD7).
 	PostCache int `json:"postCache"`
+	// Target is where the step runs: "" for the job's default, host, or a container alias;
+	// InitContainers marks the Initialize containers step the scheduler adds first (ADR 0030).
+	Target         string `json:"target"`
+	InitContainers bool   `json:"initContainers"`
 	// Options holds every field of the step as sent, so checkout reads its options (path, clean,
 	// fetchDepth, …), which the server passes as strings.
 	Options map[string]any `json:"-"`

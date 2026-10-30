@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -83,6 +84,10 @@ func configure(args []string, stdout, stderr io.Writer, getenv func(string) stri
 	}
 
 	dir := agent.ConfigDir(getenv)
+	// A relative work folder would be a named volume in a container job's docker run -v.
+	if *work, err = filepath.Abs(*work); err != nil {
+		return fail("--work %q: %v", *work, err)
+	}
 	for _, d := range []string{dir, *work} {
 		if err := agent.PrepareDir(d); err != nil {
 			return fail("cannot write %s: %v", d, err)
@@ -117,7 +122,8 @@ func configure(args []string, stdout, stderr io.Writer, getenv func(string) stri
 	}
 
 	cfg := agent.Config{URL: strings.TrimSuffix(*server, "/"), AgentID: reg.AgentID, Name: *name, Pool: *pool, Work: *work,
-		Capabilities: caps, HeartbeatSeconds: reg.HeartbeatSeconds, PollWaitSeconds: reg.PollWaitSeconds}
+		Capabilities: caps, HeartbeatSeconds: reg.HeartbeatSeconds, PollWaitSeconds: reg.PollWaitSeconds,
+		InstallID: agent.KeptInstallID(dir)}
 	if err := agent.Save(dir, cfg, agent.Credentials{Secret: reg.Secret}); err != nil {
 		return fail("registered as agent %d, but writing %s failed: %v. Running configure again re-registers and spends another token use", reg.AgentID, dir, err)
 	}

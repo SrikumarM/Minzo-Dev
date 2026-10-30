@@ -118,11 +118,11 @@ func curlQuote(v string) string {
 func capture(s *stepRun, argv, env []string) ([]string, procResult, error) {
 	var mu sync.Mutex
 	var out []string
-	p, err := s.procs.startWith(argv, s.workDir, env, func(l string, _ bool) {
+	p, err := s.start(argv, s.workDir, env, func(l string, _ bool) {
 		mu.Lock()
 		out = append(out, strings.TrimRight(l, "\r"))
 		mu.Unlock()
-	}, s.lineLimit, procOpts{onStderr: s.onLine, outLimit: func() int { return math.MaxInt32 }})
+	}, procOpts{onStderr: s.onLine, outLimit: func() int { return math.MaxInt32 }})
 	if err != nil {
 		return nil, procResult{}, err
 	}

@@ -60,7 +60,7 @@ func runCommandLine(_ context.Context, s *stepRun) (string, error) {
 		}
 		return runScript(s, []string{"cmd.exe"}, dir, s.env, cmdExeLine(file), false)
 	}
-	bash, err := BashPath()
+	bash, err := s.bashPath()
 	if err != nil {
 		return "", err
 	}
@@ -84,7 +84,7 @@ func runBashScript(_ context.Context, s *stepRun) (string, error) {
 	}
 	dir := workingDir(s, s.sources)
 	if strings.EqualFold(s.inputs["targetType"], "inline") {
-		bash, err := BashPath()
+		bash, err := s.bashPath()
 		if err != nil {
 			return "", err
 		}
@@ -119,7 +119,7 @@ func runBashScript(_ context.Context, s *stepRun) (string, error) {
 	if runtime.GOOS != "windows" {
 		s.warn(fmt.Sprintf("the script %s is not executable, so it runs with bash", file))
 	}
-	bash, err := BashPath()
+	bash, err := s.bashPath()
 	if err != nil {
 		return "", err
 	}
@@ -219,10 +219,16 @@ func psQuote(s string) string { return "'" + psQuotes.Replace(s) + "'" }
 func runPythonRun(_ context.Context, s *stepRun) (string, error) {
 	py := s.inputs["pythonInterpreter"]
 	var err error
-	if py == "" {
+	switch {
+	case py == "" && s.ctr != nil:
+		py, err = stepLookPath(s, "python")
+	case py == "":
 		py, err = exec.LookPath("python")
-	} else if fi, serr := os.Stat(py); serr != nil || fi.IsDir() {
-		err = fmt.Errorf("%s is not a file", py)
+	case s.ctr != nil: // a path inside the container
+	default:
+		if fi, serr := os.Stat(py); serr != nil || fi.IsDir() {
+			err = fmt.Errorf("%s is not a file", py)
+		}
 	}
 	if err != nil {
 		s.addIssue(protocol.Issue{Type: protocol.IssueError, Message: "No interpreter found: " + err.Error()})
@@ -276,7 +282,7 @@ func runLines(s *stepRun, argv []string, dir string, env []string, cmdLine strin
 			tap(line)
 		}
 	}
-	p, err := s.procs.startWith(argv, dir, env, onOut, s.lineLimit, procOpts{cmdLine: cmdLine,
+	p, err := s.start(argv, dir, env, onOut, procOpts{cmdLine: cmdLine,
 		onStderr: func(line string, cut bool) {
 			stderr.Store(true)
 			onLine(line, cut)

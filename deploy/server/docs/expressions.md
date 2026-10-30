@@ -24,7 +24,7 @@ accept expressions are listed in [yaml-reference.md](yaml-reference.md).
 
 | Syntax | When evaluated | Where usable | Undefined value |
 |---|---|---|---|
-| `${{ <expr> }}` | Compile time, on the server, while templates expand. | Keys or values inside `stages`, `jobs`, `steps`, `variables`, and in `resources.repositories[].ref` (`resources.containers` is post-v1). Also in template-call `parameters`, including `extends.parameters`, and in root `pool`, `lockBehavior` and `appendCommitMessageToRunName`. An error in `trigger`, `pr`, `schedules`, `name` and `resources.pipelines`, which the server reads before it has a trigger context. | `''` |
+| `${{ <expr> }}` | Compile time, on the server, while templates expand. | Keys or values inside `stages`, `jobs`, `steps`, `variables`, in `resources.repositories[].ref`, and in `resources.containers` (since 2026-10-29). Also in template-call `parameters`, including `extends.parameters`, and in root `pool`, `lockBehavior` and `appendCommitMessageToRunName`. An error in `trigger`, `pr`, `schedules`, `name` and `resources.pipelines`, which the server reads before it has a trigger context. | `''` |
 | `$[ <expr> ]` | Runtime, on the server, when the stage or job is about to start. | The **whole** value of a variable. `condition` values are runtime expressions as well and are written without the wrapper. | `''` |
 | `$(name)` | Runtime, on the agent, just before each step; on the server for `pool: server` job inputs, pool names and the connection and secure-file names a step names. | A macro inside step inputs: task inputs, inline script text, `env` values. Also pool names fed by matrix variables. | Left literal |
 

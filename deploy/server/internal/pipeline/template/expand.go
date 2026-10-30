@@ -139,7 +139,8 @@ func Expand(in Input, l *diag.List) Result {
 }
 
 // pin resolves every resources.repositories entry to a commit before any template is read.
-// Its ref may use ${{ }} with the root parameters; nothing else in resources is expanded.
+// Its ref may use ${{ }} with the root parameters; of the rest of resources only containers is
+// expanded (raw).
 func (e *expander) pin(root *ytree.Node, s *scope) []PinnedRepo {
 	res := root.Get("resources")
 	if res == nil || res.Kind != ytree.Map || res.Get("repositories") == nil {
@@ -230,7 +231,7 @@ func (e *expander) extends(root, ext *ytree.Node, s *scope) *ytree.Node {
 		}
 		switch {
 		case contains(rawRootKeys, p.Key.Value):
-			out.Pairs = append(out.Pairs, p)
+			out.Pairs = append(out.Pairs, ytree.Pair{Key: p.Key, Value: e.raw(p.Key.Value, p.Value, s)})
 		case p.Key.Value != "extends":
 			if v := e.value(p.Value, s, p.Key.Value, false); v != nil {
 				out.Pairs = append(out.Pairs, ytree.Pair{Key: p.Key, Value: v})
@@ -562,7 +563,7 @@ func (e *expander) mapping(n *ytree.Node, s *scope, kind mapKind) *ytree.Node {
 			merge(e.value(p.Value, s, "", false), p.Key)
 		default:
 			if kind == mapRoot && contains(rawRootKeys, p.Key.Value) {
-				add(p.Key, p.Value)
+				add(p.Key, e.raw(p.Key.Value, p.Value, s))
 				break
 			}
 			k := e.scalar(p.Key, s)
@@ -578,6 +579,24 @@ func (e *expander) mapping(n *ytree.Node, s *scope, kind mapKind) *ytree.Node {
 		c = chain{}
 	}
 	return e.count(out)
+}
+
+// raw is the value of raw root key k as written, except resources.containers, whose ${{ }}
+// expand with the root's parameters and variables (ADR 0030).
+func (e *expander) raw(k string, v *ytree.Node, s *scope) *ytree.Node {
+	if k != "resources" || v.Kind != ytree.Map || v.Get("containers") == nil {
+		return v
+	}
+	out := &ytree.Node{Kind: ytree.Map, Pos: v.Pos}
+	for _, p := range v.Pairs {
+		if p.Key.Value == "containers" {
+			if p.Value = e.value(p.Value, s, "containers", false); p.Value == nil {
+				continue
+			}
+		}
+		out.Pairs = append(out.Pairs, p)
+	}
+	return out
 }
 
 // body expands the body of an if, elseif, else or each in a mapping. An empty body expands to

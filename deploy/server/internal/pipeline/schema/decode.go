@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package schema turns an expanded pipeline tree into a Plan: it decodes every documented
-// key, rejects unknown, unsupported and post-v1 keys, rewrites shorthand steps to tasks
+// key, rejects unknown and unsupported keys, rewrites shorthand steps to tasks
 // (ADR 0008), and validates names, dependencies, pools, tasks and runtime expressions.
 package schema
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -74,9 +75,12 @@ const (
 type builder struct {
 	c         Checker
 	l         *diag.List
-	repos     []string // repository aliases, for checkout
-	libraries []string // aliases of repository resources of type library, which checkout refuses
-	pipelines []string // pipeline resource aliases, for download
+	repos     []string                   // repository aliases, for checkout
+	libraries []string                   // aliases of repository resources of type library, which checkout refuses
+	pipelines []string                   // pipeline resource aliases, for download
+	ctrs      map[string]*plan.Container // resources.containers by alias
+	targetAt  *ytree.Node                // the first step target of the job being decoded that names a container
+	raw       bool                       // ReadTriggers: the tree is not expanded, so containers are skipped
 	trig      Triggers
 	at        map[any]where
 }
@@ -106,8 +110,6 @@ func (b *builder) fields(n *ytree.Node, level string, allowed []string, what str
 		switch {
 		case contains(allowed, k):
 			out[k] = p.Value
-		case postV1[level+"."+k]:
-			b.errorf(p.Key.Pos, "'%s' is not supported yet", k)
 		case rejected[level+"."+k] != "":
 			b.errorf(p.Key.Pos, "'%s.%s' is not supported: %s", level, k, rejected[level+"."+k])
 		case k == "uses" && (level == "job" || level == "deployment" || level == "root"):
@@ -163,7 +165,7 @@ func (b *builder) root(n *ytree.Node) *plan.Plan {
 		p.Name = b.text(v, "name")
 	}
 	p.Resources.Repositories = []plan.Repository{}
-	p.Resources.Pipelines = b.resources(f["resources"])
+	p.Resources.Pipelines, p.Resources.Containers = b.resources(f["resources"])
 	b.triggers(f)
 
 	switch shape.Key.Value {
@@ -282,6 +284,7 @@ func (b *builder) jobs(n *ytree.Node, stagePool, rootPool *ytree.Node) []*plan.J
 func (b *builder) job(n *ytree.Node, f map[string]*ytree.Node, inherited *ytree.Node, implicit bool) *plan.Job {
 	j := &plan.Job{Name: DefaultName, Kind: plan.KindJob, DependsOn: []string{}, Condition: DefaultCondition,
 		TimeoutInMinutes: DefaultJobTimeout, CancelTimeoutInMinutes: DefaultCancelTimeout}
+	b.targetAt = nil
 	nameKey := "job"
 	if f["deployment"] != nil {
 		nameKey, j.Kind = "deployment", plan.KindDeployment
@@ -318,6 +321,7 @@ func (b *builder) job(n *ytree.Node, f map[string]*ytree.Node, inherited *ytree.
 	if j.Kind == plan.KindDeployment {
 		b.deployment(j, f, poolNode)
 		b.timeouts(j, f)
+		b.containerJob(j, n, f)
 		return j
 	}
 	j.Pool = b.resolvePool(poolNode, n, j.Name)
@@ -336,7 +340,119 @@ func (b *builder) job(n *ytree.Node, f map[string]*ytree.Node, inherited *ytree.
 		self := &plan.Step{Kind: plan.StepCheckout, Repository: "self", DisplayName: "Checkout self", Condition: DefaultCondition, Enabled: true}
 		j.Steps = append([]*plan.Step{self}, j.Steps...)
 	}
+	b.containerJob(j, n, f)
 	return j
+}
+
+// containerJob decodes a job's container and services. A container job, which has either or a
+// step that targets a container, demands an agent that runs container jobs; in pool: server or on
+// VM targets it is an error (ADR 0030).
+func (b *builder) containerJob(j *plan.Job, n *ytree.Node, f map[string]*ytree.Node) {
+	if v := f["container"]; v != nil {
+		if c := b.ctrs[v.Value]; v.Kind == ytree.Scalar && c != nil {
+			cp := *c
+			j.Container = &cp
+		} else if v.Kind == ytree.Scalar { // not an alias: an image reference
+			j.Container = &plan.Container{Image: b.text(v, "container"), MountReadOnly: defaultMounts}
+		} else {
+			j.Container = b.container(v, true)
+		}
+	}
+	if v := f["services"]; v != nil {
+		if v.Kind != ytree.Map {
+			b.errorf(v.Pos, "services must be a mapping of service names to resources.containers aliases")
+		} else {
+			j.Services = map[string]string{}
+			for _, p := range v.Pairs {
+				name, alias := p.Key.Value, b.text(p.Value, "service")
+				switch {
+				// The job container is named ci_<install>_<dispatch>_job and a target's ci_<install>_<dispatch>_job.<alias>.
+				case !serviceName.MatchString(name) || strings.EqualFold(name, "job"):
+					b.errorf(p.Key.Pos, "service name '%s' may use only letters, digits, '_' and '-', must start with a letter or digit, and must not be 'job'", name)
+				case alias == "":
+					b.errorf(p.Key.Pos, "service '%s' names no container: give it a resources.containers alias", name)
+				case b.ctrs[alias] == nil:
+					b.errorf(p.Value.Pos, "service '%s' names container '%s', which resources.containers does not declare", name, alias)
+				}
+				j.Services[name] = alias
+			}
+		}
+	}
+	at := keyOf(n, "container")
+	if at == nil {
+		at = keyOf(n, "services")
+	}
+	if at == nil {
+		at = b.targetAt
+	}
+	switch {
+	case at == nil:
+	case j.Pool != nil && j.Pool.Server:
+		b.errorf(at.Pos, "job '%s' runs in pool: server, which has no agent to run containers", j.Name)
+	case j.Environment != nil && j.Environment.ResourceType == "virtualMachine":
+		// shortcut: a deployment to VM resources runs no containers, start them on each target agent when teams need it (TD-223)
+		b.errorf(at.Pos, "deployment '%s' targets VM resources, whose agents do not run container jobs; deploy from a pool instead", j.Name)
+	case j.Pool != nil && !slices.ContainsFunc(j.Pool.Demands, func(x string) bool { return strings.EqualFold(x, protocol.CapabilityContainerJobs) }):
+		// An agent from before container jobs lacks the capability, so it never takes the job.
+		j.Pool.Demands = append(j.Pool.Demands, protocol.CapabilityContainerJobs)
+	}
+}
+
+// defaultMounts are the mountReadOnly defaults: the tools and tasks folders read-only.
+var defaultMounts = plan.MountReadOnly{Externals: true, Tools: true, Tasks: true}
+
+var (
+	containerAlias = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
+	serviceName    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$`)
+)
+
+// container decodes a resources.containers item, or with inline a job's container mapping, which
+// has no alias.
+func (b *builder) container(n *ytree.Node, inline bool) *plan.Container {
+	keys, what := containerKeys, "a container resource"
+	if inline {
+		keys, what = containerKeys[1:], "an inline container"
+	}
+	f := b.fields(n, "container", keys, what)
+	c := &plan.Container{MountReadOnly: defaultMounts}
+	if v := f["container"]; v != nil {
+		if c.Alias = b.text(v, "container"); c.Alias != "" && !containerAlias.MatchString(c.Alias) {
+			b.errorf(v.Pos, "container alias '%s' may use only letters, digits, '_', '.' and '-', and must start with a letter or digit", c.Alias)
+		}
+	} else if !inline && n.Kind == ytree.Map {
+		b.errorf(n.Pos, "a container resource needs 'container', its alias")
+	}
+	if v := f["image"]; v != nil {
+		c.Image = b.text(v, "image")
+	} else if n.Kind == ytree.Map {
+		b.errorf(n.Pos, "%s needs 'image'", what)
+	}
+	if v := f["endpoint"]; v != nil {
+		c.Endpoint = b.text(v, "endpoint")
+		// A $(macro) names its connection at run time; the claim checks it then.
+		if cc, ok := b.c.(interface{ CheckConnection(name, kind string) error }); ok && c.Endpoint != "" && !strings.Contains(c.Endpoint, "$(") {
+			if err := cc.CheckConnection(c.Endpoint, "registry"); err != nil {
+				b.errorf(v.Pos, "endpoint: %v", err)
+			}
+		}
+	}
+	if v := f["env"]; v != nil {
+		c.Env = b.stringMap(v, "env")
+	}
+	if v := f["ports"]; v != nil {
+		c.Ports = b.stringList(v, "ports")
+	}
+	if v := f["volumes"]; v != nil {
+		c.Volumes = b.stringList(v, "volumes")
+	}
+	c.Options = b.textOr(f["options"], "")
+	c.MapDockerSocket = b.boolean(f["mapDockerSocket"], false)
+	if v := f["mountReadOnly"]; v != nil {
+		m := b.fields(v, "mountReadOnly", mountKeys, "mountReadOnly")
+		c.MountReadOnly = plan.MountReadOnly{Work: b.boolean(m["work"], false), Externals: b.boolean(m["externals"], true),
+			Tools: b.boolean(m["tools"], true), Tasks: b.boolean(m["tasks"], true)}
+	}
+	return c
 }
 
 // timeouts checks the bounds of R53 once the job's pool is known: a pool: server job may wait
@@ -643,6 +759,9 @@ func (b *builder) step(n *ytree.Node, server bool) (s *plan.Step, downloadNone b
 	case "checkout":
 		allowed = append(allowed, checkoutKeys...)
 	}
+	if k != "checkout" { // checkout always runs on the host
+		allowed = append(allowed, "target")
+	}
 	level := "step"
 	if k == "checkout" {
 		level = "checkout"
@@ -666,6 +785,17 @@ func (b *builder) step(n *ytree.Node, server bool) (s *plan.Step, downloadNone b
 	}
 	if v := f["env"]; v != nil {
 		s.Env = b.stringMap(v, "env")
+	}
+	if v := f["target"]; v != nil {
+		switch s.Target = b.text(v, "target"); {
+		case server:
+			b.errorf(keyOf(n, "target").Pos, "'target' cannot be used in a pool: server job, which has no agent")
+		case s.Target == "host":
+		case b.ctrs[s.Target] == nil:
+			b.errorf(v.Pos, "target '%s' must be host or a resources.containers alias", s.Target)
+		case b.targetAt == nil:
+			b.targetAt = keyOf(n, "target")
+		}
 	}
 	value := kind.Value
 	if k == "checkout" {
@@ -948,14 +1078,33 @@ func (b *builder) variables(n *ytree.Node) []plan.Variable {
 	return out
 }
 
-// resources decodes resources.repositories (pinned before expansion; checked here for keys)
-// and resources.pipelines.
-func (b *builder) resources(n *ytree.Node) []plan.Pipeline {
+// resources decodes resources.repositories (pinned before expansion; checked here for keys),
+// resources.pipelines and resources.containers.
+func (b *builder) resources(n *ytree.Node) ([]plan.Pipeline, []plan.Container) {
 	out := []plan.Pipeline{}
 	if n == nil {
-		return out
+		return out, nil
 	}
 	f := b.fields(n, "resources", resourceKeys, "resources")
+	var ctrs []plan.Container
+	if v := f["containers"]; v != nil && !b.raw { // may hold template expressions before expansion
+		if v.Kind != ytree.List && !v.IsNull() {
+			b.errorf(v.Pos, "resources.containers must be a list")
+		}
+		b.ctrs = map[string]*plan.Container{}
+		for _, item := range v.Items {
+			c := b.container(item, false)
+			if c.Alias == "" {
+				continue
+			}
+			if b.ctrs[c.Alias] != nil {
+				b.errorf(item.Pos, "container resource '%s' is declared twice", c.Alias)
+				continue
+			}
+			b.ctrs[c.Alias] = c
+			ctrs = append(ctrs, *c)
+		}
+	}
 	if v := f["repositories"]; v != nil && v.Kind == ytree.List {
 		for _, item := range v.Items {
 			rf := b.fields(item, "repository", repoKeys, "a repository resource")
@@ -988,7 +1137,7 @@ func (b *builder) resources(n *ytree.Node) []plan.Pipeline {
 		b.noTemplateExpr(v, "resources.pipelines")
 		if v.Kind != ytree.List {
 			b.errorf(v.Pos, "resources.pipelines must be a list")
-			return out
+			return out, ctrs
 		}
 		for _, item := range v.Items {
 			pf := b.fields(item, "pipeline", pipelineKeys, "a pipeline resource")
@@ -1011,7 +1160,7 @@ func (b *builder) resources(n *ytree.Node) []plan.Pipeline {
 			}
 		}
 	}
-	return out
+	return out, ctrs
 }
 
 // noTemplateExpr rejects ${{ }} in keys the server reads before it has a trigger context.

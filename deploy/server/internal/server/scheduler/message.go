@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/batikair/pipelines/internal/pipeline/expr"
 	"github.com/batikair/pipelines/internal/pipeline/plan"
 	"github.com/batikair/pipelines/internal/protocol"
 	"github.com/batikair/pipelines/internal/server/store"
@@ -34,6 +35,9 @@ type jobMessage struct {
 	// PipelineResources are the run's pipeline resource aliases, whose folders a download refuses
 	// as an artifact's destination (R40).
 	PipelineResources []string `json:"pipelineResources"`
+
+	// Targets are the containers step targets name besides the job container, by alias (ADR 0030).
+	Targets map[string]*protocol.Container `json:"targets,omitempty"`
 }
 
 type messageRun struct {
@@ -91,16 +95,18 @@ func (rc *runCtx) dispatch(ctx context.Context, in *instance, d store.NewDispatc
 			delete(vars, k)
 		}
 	}
-	steps := in.job.Steps
-	if dep := in.job.Deployment; dep != nil {
-		steps = nil
-		for _, h := range hooks {
-			if hk := dep.Hooks[h]; hk != nil {
-				steps = append(steps, hk.Steps...)
+	steps := jobSteps(in.job, hooks)
+	d.ConnectionRefs = rc.connectionRefs(steps, vars)
+	// The registry connections of the containers the job starts reach the claim like step inputs.
+	ctrs := rc.containers(in.job, steps, vars)
+	for _, c := range append(append(slices.Collect(maps.Values(ctrs.services)), slices.Collect(maps.Values(ctrs.targets))...), ctrs.job) {
+		if c != nil && c.Endpoint != "" && !strings.Contains(c.Endpoint, "$(") {
+			if d.ConnectionRefs == nil {
+				d.ConnectionRefs = map[string]string{}
 			}
+			d.ConnectionRefs[c.Endpoint] = "registry"
 		}
 	}
-	d.ConnectionRefs = rc.connectionRefs(steps, vars)
 	var err error
 	if d.ForkEnvironments, err = rc.forkEnvironments(ctx, in); err != nil {
 		return 0, err
@@ -109,19 +115,87 @@ func (rc *runCtx) dispatch(ctx context.Context, in *instance, d store.NewDispatc
 	if err != nil {
 		return 0, err
 	}
-	msg := rc.jobMessage(in, id, vars, hooks, d.TargetName)
+	msg := rc.message(in, id, vars, hooks, d.TargetName, ctrs)
 	if msg.Job.Pool, err = store.PoolNameByID(ctx, rc.tx, d.PoolID); err != nil {
 		return 0, err
 	}
 	return id, store.SetDispatchMessage(ctx, rc.tx, id, msg)
 }
 
+// jobSteps are the steps a dispatch of j runs: the job's, or for a deployment those of hooks.
+func jobSteps(j *plan.Job, hooks []string) []*plan.Step {
+	if j.Deployment == nil {
+		return j.Steps
+	}
+	var steps []*plan.Step
+	for _, h := range hooks {
+		if hk := j.Deployment.Hooks[h]; hk != nil {
+			steps = append(steps, hk.Steps...)
+		}
+	}
+	return steps
+}
+
+// dispatchContainers are the containers a dispatch starts (ADR 0030): the job container, the
+// services by name and the other containers the enabled steps target, by alias.
+type dispatchContainers struct {
+	job               *protocol.Container
+	services, targets map[string]*protocol.Container
+}
+
+// containers returns the containers a dispatch of j running steps starts, each with its
+// endpoint's $(macros) expanded with vars; all nil for a job without containers.
+func (rc *runCtx) containers(j *plan.Job, steps []*plan.Step, vars map[string]string) dispatchContainers {
+	var job *protocol.Container
+	var services, targets map[string]*protocol.Container
+	byAlias := func(alias string) *protocol.Container {
+		for _, c := range rc.plan.Resources.Containers {
+			if c.Alias == alias {
+				c.Endpoint = expr.ExpandMacros(c.Endpoint, lookup(vars))
+				return &c
+			}
+		}
+		return nil
+	}
+	if j.Container != nil {
+		c := *j.Container
+		c.Endpoint = expr.ExpandMacros(c.Endpoint, lookup(vars))
+		job = &c
+	}
+	for name, alias := range j.Services {
+		if c := byAlias(alias); c != nil {
+			if services == nil {
+				services = map[string]*protocol.Container{}
+			}
+			services[name] = c
+		}
+	}
+	for _, s := range steps {
+		if !s.Enabled || s.Target == "" || s.Target == "host" || job != nil && s.Target == job.Alias || targets[s.Target] != nil {
+			continue
+		}
+		if c := byAlias(s.Target); c != nil {
+			if targets == nil {
+				targets = map[string]*protocol.Container{}
+			}
+			targets[s.Target] = c
+		}
+	}
+	return dispatchContainers{job, services, targets}
+}
+
 // jobMessage builds the job message of dispatch id of instance in, with variables vars. A plain job
 // runs its steps. A deployment dispatch runs the steps of hooks, the Plan's hook names in order,
 // each step naming its hook (R21); hooks the job does not define are left out. target is a VM
 // deployment's resource name, "" for none. Disabled steps are left out and the others numbered
-// from 1.
+// from 1. A container job's first step is the agent's Initialize containers step (ADR 0030).
 func (rc *runCtx) jobMessage(in *instance, id int64, vars map[string]string, hooks []string, target string) jobMessage {
+	return rc.message(in, id, vars, hooks, target, rc.containers(in.job, jobSteps(in.job, hooks), vars))
+}
+
+// message is jobMessage with the containers ctrs the dispatch starts, which dispatch has already
+// worked out for the claim's connections.
+func (rc *runCtx) message(in *instance, id int64, vars map[string]string, hooks []string, target string, ctrs dispatchContainers) jobMessage {
 	j := in.job
 	m := jobMessage{
 		Run: messageRun{ID: rc.run.ID, BuildNumber: rc.run.BuildNumber, IsRedeploy: rc.run.Reason == "Redeploy",
@@ -149,6 +223,19 @@ func (rc *runCtx) jobMessage(in *instance, id int64, vars map[string]string, hoo
 	}
 	if e := j.Environment; e != nil {
 		m.Job.Environment = &messageEnvironment{Name: e.Name, ResourceName: target}
+	}
+	if ctrs.job != nil {
+		m.Container = ctrs.job
+	}
+	for name, c := range ctrs.services {
+		m.Services[name] = c
+	}
+	m.Targets = ctrs.targets
+	if ctrs.job != nil || ctrs.services != nil || ctrs.targets != nil {
+		task := map[string]string{"name": "InitializeContainers", "version": "1.0.0", "handler": "native"}
+		m.Steps = append(m.Steps, map[string]any{"seq": 1, "kind": plan.StepTask, "initContainers": true, "task": task,
+			"displayName": "Initialize containers", "condition": "succeeded()", "continueOnError": false, "timeoutInMinutes": 0,
+			"inputs": map[string]string{}, "env": map[string]string{}, "retryCountOnTaskFailure": 0})
 	}
 	type restore struct {
 		seq  int
@@ -222,6 +309,9 @@ func messageStep(seq int, hook string, s *plan.Step) map[string]any {
 	}
 	if hook != "" {
 		m["hook"] = hook
+	}
+	if s.Target != "" {
+		m["target"] = s.Target
 	}
 	return m
 }

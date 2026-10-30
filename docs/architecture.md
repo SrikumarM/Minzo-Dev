@@ -1,6 +1,6 @@
 # Architecture
 
-> Status: implemented in v1. Plugin tasks are implemented after v1 (2026-10-29). Parts marked post-v1 (container jobs, externals) and the
+> Status: implemented in v1. Plugin tasks and container jobs are implemented after v1 (2026-10-29). Parts marked post-v1 (externals) and the
 > metrics of section 11 are not built.
 
 This page describes how the platform is built: requirements, components, the end-to-end flow
@@ -94,7 +94,7 @@ first production quarter.
 - No inbound connections to agents. No credentials for targets on the server.
 - No third-party CI brand names in code, YAML, docs or UI ([TRADEMARKS.md](TRADEMARKS.md)).
 - The React SPA is embedded in the server binary (`go:embed`).
-- Container jobs run on Linux agents only in v1.
+- Container jobs run on Linux agents only (built after v1).
 - One job at a time per agent.
 
 ## 5. Component diagram
@@ -187,7 +187,7 @@ and `scheduler` share them without an import cycle.
 | Executor | `agent/executor` | Step loop: condition, macros, env, task, timeouts, retries, `continueOnError`, cancel, stop and kill. Each step runs in a process group on Linux or a Job Object on Windows ([ADR 0016](adr/0016-agent-executor-spool-and-job-reports.md)). |
 | Reports | `agent/executor` | Spools every masked line to `_spool/<dispatchId>.jsonl`; one uploader sends step records, secret variables and log batches with retries. |
 | Tasks | `agent/executor` | Native script tasks (`CommandLine@1`, `BashScript@1`, `PowerShellScript@1`, `PythonRun@1`) since M8; `ArtifactPublish@1` and `ArtifactDownload@1` since M9; `SecureFileDownload@1` since M11. Since M12 the other Tier 1 tasks: the file and archive tasks, `ConfigTransform@1` with a Go XDT engine, `PipelineCache@1`, `ContainerImage@1` and `ComposeServices@1` over the `docker` CLI with a per-job docker config, `HttpRequest@1` through `internal/httptask`, and the IIS tasks over `appcmd` on Windows ([ADR 0020](adr/0020-tier1-tasks-connections-cache-and-server-http.md)). After v1, the node, pwsh, powershell and process handlers of plugin tasks, with the bundle cache and the embedded SDKs ([ADR 0029](adr/0029-plugin-tasks-import-and-agent-runtime.md)). |
-| Container | — | Docker network, service containers, job container, `docker exec` (post-v1). |
+| Container | `agent/executor` | Container jobs after v1: the `Initialize containers` step creates the job's network, writes registry logins into the job's docker config, starts health-checked services, then the job container and the step targets with the work, tools and task folders mounted at their own paths; process-starting steps run through `docker exec` with values passed by name; the job's end and the agent's start remove them ([ADR 0030](adr/0030-container-jobs-same-path-mounts.md)). |
 | Logging commands | `agent/executor` | `##ci[...]` parser and `##[...]` formatting lines. See [logging-commands.md](logging-commands.md). |
 | Masker | `mask` | One `strings.Replacer` over secret values and their base64 and URL-escaped forms, longest first; the server masks with the same package. |
 | Git | `agent/executor` | Checkout through the server proxy, the job token passed to git in its environment. |
@@ -564,3 +564,4 @@ refused registration, with the name, pool and client address ([security.md](secu
 | [0025](adr/0025-case-insensitive-names-folder-records-token-renewal-overlay-layer-and-demo-seed.md) | Names keep their case and are compared without it, pipeline folders are records, expired registration tokens can be renewed, one overlay layer places every menu and modal, and a guarded command seeds demo data |
 | [0026](adr/0026-stage-attempts-retention-leases-structured-job-logs-and-new-pipeline-wizard.md) | Reruns are new stage attempts inside the same run, retention leases name why a run is kept, job logs gain standard steps, folding groups and task inputs, and the New pipeline wizard is a page that lists repositories and never writes to one |
 | [0029](adr/0029-plugin-tasks-import-and-agent-runtime.md) | Plugin tasks are imported as immutable bundles, pinned at compile and run by the agent with its own SDKs |
+| [0030](adr/0030-container-jobs-same-path-mounts.md) | Container jobs run on Linux agents by demand, mount the agent's folders at their own paths, start in a server-added Initialize containers step, and pass every value to `docker` by name |

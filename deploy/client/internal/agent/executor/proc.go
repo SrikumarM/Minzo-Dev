@@ -38,6 +38,7 @@ type stepProc struct {
 	mu             sync.Mutex    // held while a line writer runs
 	detached       bool          // wait returned: output is still read, but dropped
 	stopOnce       sync.Once
+	onExit         func()
 }
 
 // procResult is how a step process ended.
@@ -60,6 +61,7 @@ type procOpts struct {
 	onStderr func(line string, cut bool) // stderr lines go here instead of to onLine
 	cmdLine  string                      // Windows: the exact command line, which Go's argument quoting cannot give cmd.exe
 	outLimit func() int                  // stdout lines are cut here instead of at lineLimit
+	onExit   func()                      // runs in wait once the main process has exited
 }
 
 // startWith is start with the options o.
@@ -88,6 +90,7 @@ func (j *jobProcs) startWith(argv []string, dir string, env []string, onLine fun
 		stderr:  &lineWriter{emit: onLine, limit: lineLimit},
 		pipes:   pipes,
 		drained: make(chan struct{}),
+		onExit:  o.onExit,
 	}
 	if o.onStderr != nil {
 		p.stderr.emit = o.onStderr
@@ -195,6 +198,9 @@ func (p *stepProc) stop() {
 // reused. Call it once.
 func (p *stepProc) wait() procResult {
 	err := p.cmd.Wait()
+	if p.onExit != nil {
+		p.onExit()
+	}
 	select {
 	case <-p.drained:
 	case <-time.After(procWaitDelay):

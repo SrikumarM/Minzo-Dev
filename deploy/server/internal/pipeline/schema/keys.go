@@ -6,10 +6,10 @@ package schema
 // key with a did-you-mean suggestion, unless rejected below with a reason.
 var (
 	rootKeys       = []string{"name", "appendCommitMessageToRunName", "trigger", "pr", "schedules", "parameters", "resources", "variables", "pool", "lockBehavior", "stages", "jobs", "steps"}
-	stepsRootKeys  = []string{"condition", "continueOnError", "timeoutInMinutes", "cancelTimeoutInMinutes", "strategy", "workspace", "templateContext"}
+	stepsRootKeys  = []string{"condition", "continueOnError", "timeoutInMinutes", "cancelTimeoutInMinutes", "strategy", "workspace", "templateContext", "container", "services"}
 	stageKeys      = []string{"stage", "displayName", "dependsOn", "condition", "variables", "pool", "jobs", "lockBehavior", "trigger", "isSkippable", "templateContext"}
-	jobKeys        = []string{"job", "displayName", "dependsOn", "condition", "continueOnError", "timeoutInMinutes", "cancelTimeoutInMinutes", "variables", "pool", "strategy", "workspace", "steps", "templateContext"}
-	deploymentKeys = []string{"deployment", "environment", "strategy", "displayName", "dependsOn", "condition", "continueOnError", "timeoutInMinutes", "cancelTimeoutInMinutes", "variables", "pool", "workspace", "templateContext"}
+	jobKeys        = []string{"job", "displayName", "dependsOn", "condition", "continueOnError", "timeoutInMinutes", "cancelTimeoutInMinutes", "variables", "pool", "strategy", "workspace", "steps", "templateContext", "container", "services"}
+	deploymentKeys = []string{"deployment", "environment", "strategy", "displayName", "dependsOn", "condition", "continueOnError", "timeoutInMinutes", "cancelTimeoutInMinutes", "variables", "pool", "workspace", "templateContext", "container", "services"}
 	matrixKeys     = []string{"matrix", "maxParallel", "parallel"}
 	runOnceKeys    = []string{"preDeploy", "deploy", "routeTraffic", "postRouteTraffic", "on"}
 	rollingKeys    = []string{"maxParallel", "preDeploy", "deploy", "routeTraffic", "postRouteTraffic", "on"}
@@ -19,8 +19,10 @@ var (
 	envKeys        = []string{"name", "resourceName", "resourceId", "resourceType", "tags"}
 	workspaceKeys  = []string{"clean"}
 	varItemKeys    = []string{"name", "value", "readonly", "group"}
-	resourceKeys   = []string{"repositories", "pipelines"}
+	resourceKeys   = []string{"repositories", "pipelines", "containers"}
 	repoKeys       = []string{"repository", "type", "name", "ref", "endpoint", "trigger"}
+	containerKeys  = []string{"container", "image", "endpoint", "env", "ports", "volumes", "options", "mapDockerSocket", "mountReadOnly"}
+	mountKeys      = []string{"work", "externals", "tools", "tasks"}
 	pipelineKeys   = []string{"pipeline", "source", "project", "version", "branch", "tags", "trigger"}
 	pipeTrigKeys   = []string{"enabled", "branches", "stages", "tags"}
 	triggerKeys    = []string{"batch", "branches", "paths", "tags"}
@@ -45,10 +47,4 @@ var rejected = map[string]string{
 	"checkout.lfs":         "git LFS is not shipped",
 	"checkout.fetchFilter": "the git proxy serves only the pinned commit, not a partial clone",
 	"hook.pool":            "all hooks of a target run on one agent; set 'pool' on the deployment",
-}
-
-// postV1 lists keys that v1 rejects as "not supported yet" (docs/roadmap.md, post-v1).
-var postV1 = map[string]bool{
-	"job.container": true, "job.services": true, "deployment.container": true, "deployment.services": true,
-	"root.container": true, "root.services": true, "resources.containers": true, "step.target": true,
 }

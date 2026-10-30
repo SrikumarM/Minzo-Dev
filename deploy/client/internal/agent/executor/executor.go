@@ -34,6 +34,9 @@ type Config struct {
 	// Capabilities is how many capabilities the agent reports, for the Initialize job log; 0 prints
 	// nothing.
 	Capabilities int
+	// InstallID is the agent install's id, which labels and names the containers of its container
+	// jobs; "" runs none.
+	InstallID string
 }
 
 // agentStopped is the error of a job the agent stopped before it finished (R37).
@@ -104,6 +107,7 @@ type job struct {
 	quality  *codeQualityState // the last CodeQualityPrepare@1's settings (codequality.go), under endsMu
 	outputs  map[string]output // non-secret outputs by lower-cased <name>.<variable>
 	caches   sync.Map          // *cacheState by the seq of its PipelineCache@1 restore step (cache.go)
+	ctrs     *jobContainers    // a container job's network and containers, once Initialize containers ran (containers.go)
 
 	worst      string
 	failed     bool // a step ended Failed after continueOnError
@@ -148,6 +152,10 @@ func Run(ctx context.Context, cfg Config, ctl *Control, raw json.RawMessage) (pr
 			Issues: []protocol.Issue{{Type: protocol.IssueError, Message: j.m.Mask("the log spool could not be created: " + err.Error())}}}, true
 	}
 	j.rep.setFinalSeq(j.finalSeq())
+	// What an earlier container job left, because its removal failed, goes before this job runs.
+	if err := RemoveStaleContainers(cfg.InstallID); err != nil {
+		j.warn("the containers an earlier container job left could not be removed: " + err.Error())
+	}
 	initStep, initStart := j.beginInit()
 	err = j.prepare()
 	j.endInit(initStep, initStart, err)
@@ -159,6 +167,11 @@ func Run(ctx context.Context, cfg Config, ctl *Control, raw json.RawMessage) (pr
 	}
 	canceled := ctl.canceled()
 	j.procs.killAll()
+	if j.ctrs != nil {
+		if err := j.ctrs.remove(); err != nil {
+			j.warn("the job's containers could not be removed: " + err.Error())
+		}
+	}
 	j.endsMu.Lock()
 	for _, undo := range slices.Backward(j.ends) {
 		if err := undo(); err != nil {
@@ -409,8 +422,15 @@ func stepName(s *messageStep) string {
 
 // runStep runs the attempts of a step and returns its result before continueOnError (KTD7).
 func (j *job) runStep(s *stepRun) string {
+	if s.ctrErr != nil {
+		s.addIssue(protocol.Issue{Type: protocol.IssueError, Message: s.ctrErr.Error()})
+		return protocol.Failed
+	}
 	run := taskRunners[taskKey(s.step)]
-	if s.step.Kind == stepTask && s.step.Task.ID != "" {
+	switch {
+	case s.step.InitContainers:
+		run = runInitContainers
+	case s.step.Kind == stepTask && s.step.Task.ID != "":
 		run = runPlugin
 	}
 	if run == nil {
@@ -573,6 +593,10 @@ type stepRun struct {
 	procs        *jobProcs
 	jobToken     string
 	repositories []repository
+	// ctr is the container the step's processes run in, nil for the host; ctrErr says why the
+	// container it targets is not running (containers.go).
+	ctr    *runningContainer
+	ctrErr error
 
 	mu     sync.Mutex
 	issues []protocol.Issue // the step's own; the last attempt's logged issues join them
@@ -663,8 +687,15 @@ func (j *job) newStepRun(s *messageStep, cancelTime bool) *stepRun {
 		stepEnv = map[string]string{}
 	}
 	maps.Copy(stepEnv, expand(s.Env))
+	// In a container the agent's own environment stays out: PATH is the image's, and HOME a job
+	// folder, because the agent's uid has none in the image.
+	// shortcut: the uid has no passwd entry, so a tool that looks up its user name, such as ssh, fails; give the container a passwd line when teams need such tools there (TD-225)
+	base := os.Environ()
+	if sr.ctr, sr.ctrErr = j.container(s); sr.ctr != nil {
+		base = []string{"PATH=" + sr.ctr.path, "HOME=" + j.containerHome()}
+	}
 	var skipped []string
-	sr.env, skipped = environ(os.Environ(), j.vars, stepEnv, j.paths)
+	sr.env, skipped = environ(base, j.vars, stepEnv, j.paths)
 	for _, n := range skipped {
 		sr.warnOnce("env "+n, fmt.Sprintf("no variable was mapped to the environment variable %s: only a step's env: may set it", n))
 	}
@@ -674,7 +705,7 @@ func (j *job) newStepRun(s *messageStep, cancelTime bool) *stepRun {
 // exec runs argv in dir with env until it exits, its output going to the step's log. The
 // process tree is stopped when the attempt ends early.
 func (s *stepRun) exec(argv []string, dir string, env []string) (procResult, error) {
-	p, err := s.procs.start(argv, dir, env, s.onLine, s.lineLimit)
+	p, err := s.start(argv, dir, env, s.onLine, procOpts{})
 	if err != nil {
 		return procResult{}, err
 	}

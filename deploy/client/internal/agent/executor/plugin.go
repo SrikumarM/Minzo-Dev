@@ -59,7 +59,14 @@ func runPlugin(ctx context.Context, s *stepRun) (string, error) {
 	if err := checkAgentVersion(t, version.Version); err != nil {
 		return "", err
 	}
-	handler, h, err := pickHandler(t, runtime.GOOS, runtime.GOARCH, func(exe string) bool { _, err := exec.LookPath(exe); return err == nil })
+	handler, h, err := pickHandler(t, runtime.GOOS, runtime.GOARCH, func(exe string) bool {
+		if s.ctr != nil { // a handler of a step in a container runs inside it
+			_, err := stepLookPath(s, exe)
+			return err == nil
+		}
+		_, err := exec.LookPath(exe)
+		return err == nil
+	})
 	if err != nil {
 		return "", err
 	}

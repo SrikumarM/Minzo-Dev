@@ -9,6 +9,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"strings"
+
+	"github.com/batikair/pipelines/internal/protocol"
 )
 
 // Version is the planVersion this package writes.
@@ -38,7 +40,15 @@ type Resources struct {
 	Self         Repository   `json:"self"`
 	Repositories []Repository `json:"repositories"`
 	Pipelines    []Pipeline   `json:"pipelines"`
+	Containers   []Container  `json:"containers,omitempty"`
 }
+
+// Container is a resources.containers item, or a job's inline container (ADR 0030), with every
+// default written out.
+type Container = protocol.Container
+
+// MountReadOnly says which agent folders a container gets read-only.
+type MountReadOnly = protocol.MountReadOnly
 
 // Repository is a repository pinned to a commit. Self has only Ref and SHA.
 type Repository struct {
@@ -138,6 +148,10 @@ type Job struct {
 	Steps                  []*Step      `json:"steps,omitempty"`
 	Environment            *Environment `json:"environment,omitempty"`
 	Deployment             *Deployment  `json:"deployment,omitempty"`
+	// Container is the job container: a copy of its resources.containers item, or an inline one
+	// with no alias. Services map each service name to its resources.containers alias (ADR 0030).
+	Container *Container        `json:"container,omitempty"`
+	Services  map[string]string `json:"services,omitempty"`
 }
 
 // Pool is where a job runs. Server marks pool: server.
@@ -202,6 +216,9 @@ type Step struct {
 	TimeoutInMinutes        int               `json:"timeoutInMinutes"`
 	RetryCountOnTaskFailure int               `json:"retryCountOnTaskFailure"`
 	Env                     map[string]string `json:"env,omitempty"`
+	// Target is where a task step runs: host or a resources.containers alias; "" is the default,
+	// the job container in a container job, else the host (ADR 0030).
+	Target string `json:"target,omitempty"`
 	// A task step: the catalogue name, its major and pinned version, and its inputs under
 	// their manifest names, as strings, with task defaults not filled in.
 	Task    string            `json:"task,omitempty"`

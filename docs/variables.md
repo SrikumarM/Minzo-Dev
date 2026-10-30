@@ -338,6 +338,12 @@ non-secret variables, then the step's `env` mapping with its `$(var)` macros exp
 `PATH` prepends from `task.prependpath`, the latest first. A step `env` key with the
 same name as a mapped variable therefore wins.
 
+A step that runs in a container (since 2026-10-29) starts from the image's `PATH` instead of the
+agent's own environment; the mapped variables, the step's `env` and the prepends follow in the same
+order, and reach the container by name through `docker exec -e`, never as arguments. The folder
+variables hold the same paths there, because the agent mounts its folders at their own paths
+([agents.md](agents.md#container-jobs)).
+
 ```yaml
 variables:
   dotnetConfiguration: Release
@@ -350,8 +356,8 @@ steps:
       DOTNETCONFIGURATION: Debug
 ```
 
-A variable is never mapped onto a name that makes a shell, an interpreter or git run code or
-send traffic elsewhere. The step gets the warning `no variable was mapped to the environment
+A variable is never mapped onto a name that makes a shell, an interpreter, git or docker run code
+or send traffic elsewhere. The step gets the warning `no variable was mapped to the environment
 variable <NAME>: only a step's env: may set it`, once per name. The names:
 
 - `PATH`, `PATHEXT`, `COMSPEC`, `BASH_ENV`, `ENV`, `SHELLOPTS`, `BASHOPTS`, `PS4`
@@ -360,7 +366,7 @@ variable <NAME>: only a step's env: may set it`, once per name. The names:
   `PERL5LIB`, `RUBYOPT`, `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS`, `JDK_JAVA_OPTIONS`, `PSMODULEPATH`
 - `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`, `SSL_CERT_FILE`, `SSL_CERT_DIR`,
   `CURL_CA_BUNDLE`, `REQUESTS_CA_BUNDLE`
-- every name that starts with `LD_`, `DYLD_` or `GIT_`
+- every name that starts with `LD_`, `DYLD_`, `GIT_` or `DOCKER_`, so no variable points the agent's `docker` CLI at another daemon
 
 A step's `env:` can still set any of them.
 

@@ -56,8 +56,10 @@ The full image name is the registry host from `containerRegistry` followed by `r
 
 1. The agent expands `$(var)` macros in the inputs.
 2. Every docker command of the job runs with `DOCKER_CONFIG` set to a folder of its own under
-   `$(Agent.TempDirectory)`. The task also sets the variable `DOCKER_CONFIG` to that folder, so
-   the `docker` commands of later script steps use it too. The folder starts from the agent account's docker config without
+   `$(Agent.TempDirectory)`. The task also puts `DOCKER_CONFIG` in the environment of the job's
+   later steps, so the `docker` commands of later script steps use it too. The `docker` CLI the
+   task runs always gets the agent account's own `DOCKER_*` settings: a step's `env:` cannot set
+   them, and no variable maps onto a `DOCKER_` name. The folder starts from the agent account's docker config without
    its `auths`, `credsStore` and `credHelpers` entries, so the job sees no login of the host
    and no credential helper sees the job's logins. The host's `contexts` folder is copied in,
    and its `cli-plugins` folder is added to `cliPluginsExtraDirs`, so contexts, proxy settings

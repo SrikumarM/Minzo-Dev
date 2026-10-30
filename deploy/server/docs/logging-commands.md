@@ -451,7 +451,7 @@ A job log is a list of steps. Step 0 and the last step belong to the agent: the 
 | Step | Name | What it logs |
 |---|---|---|
 | `0` | `Initialize job` | Two groups, both collapsed in the viewer. `Job preparation`: the agent's name and id, its version, operating system and architecture, host name, work folder, the workspace folders the job created, the pool, the job and its instance, strategy and environment, the job and cancel timeouts, the agent's capability count, the demands the job matched when the server sends them, and `Run attempt` when the run was rerun. `Job preparation parameters`: the variables (a secret as `name: ***`), read-only variable names, the repositories with the pinned sha and ref, the connections as `name (kind)` and never their auth, the steps with their kind and condition, and the tasks with their versions |
-| `1` to `steps` | The step's display name | The step's frame, below |
+| `1` to `steps` | The step's display name | The step's frame, below. In a container job step `1` is `Initialize containers` (since 2026-10-29): the frame around each `docker` command that starts the network, the pulls, the services and the containers ([agents.md](agents.md#container-jobs)) |
 | `steps+1` | `Finalize job` | The temp folder emptied, the output variables the job set (a secret as `***`), `Issues: N errors, M warnings`, `Result` and `Duration` of the whole job |
 
 `Job preparation parameters` lists at most 500 entries in all, taken across the variables, repositories, connections, steps and tasks in that order, then `  and N more`.

@@ -153,6 +153,9 @@ func (c checker) PoolExists(name string) bool { return c.r.PoolExists(name) }
 
 func (c checker) EnvironmentExists(name string) bool { return c.r.EnvironmentExists(name) }
 
+// CheckConnection checks a container resource's endpoint like a connection:registry input.
+func (c checker) CheckConnection(name, kind string) error { return c.r.CheckConnection(name, kind) }
+
 func (c checker) Task(t *schema.TaskStep, l *diag.List) bool {
 	task, err := c.resolve(t.Ref)
 	if err != nil {

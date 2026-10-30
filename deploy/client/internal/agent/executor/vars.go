@@ -70,7 +70,8 @@ func envName(name string) string {
 }
 
 // envDenied are environment variables a variable is never mapped onto, because they make shells,
-// interpreters and git run code or send traffic elsewhere; a step's env: still sets them (KTD9).
+// interpreters, git and docker run code or send traffic elsewhere; a step's env: still sets them
+// (KTD9). envNameDenied adds the LD_, DYLD_, GIT_ and DOCKER_ names.
 var envDenied = map[string]bool{
 	"PATH": true, "PATHEXT": true, "COMSPEC": true, "BASH_ENV": true, "ENV": true, "SHELLOPTS": true,
 	"BASHOPTS": true, "PS4": true, "NODE_OPTIONS": true, "NODE_TLS_REJECT_UNAUTHORIZED": true,
@@ -82,7 +83,8 @@ var envDenied = map[string]bool{
 }
 
 func envNameDenied(n string) bool {
-	return envDenied[n] || strings.HasPrefix(n, "LD_") || strings.HasPrefix(n, "DYLD_") || strings.HasPrefix(n, "GIT_")
+	return envDenied[n] || strings.HasPrefix(n, "LD_") || strings.HasPrefix(n, "DYLD_") || strings.HasPrefix(n, "GIT_") ||
+		strings.HasPrefix(n, "DOCKER_")
 }
 
 // environ builds a step's process environment (R5): base, then every non-secret variable mapped by
@@ -104,7 +106,9 @@ func environ(base []string, vs variables, stepEnv map[string]string, paths []str
 		}
 		n := envName(v.name)
 		if envNameDenied(n) {
-			skipped = append(skipped, n)
+			if e, set := stepEnv[n]; !set || e != v.value { // no warning when the env holds the value anyway
+				skipped = append(skipped, n)
+			}
 			continue
 		}
 		put(n, v.value)

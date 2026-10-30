@@ -32,6 +32,10 @@ const JobTokenHeader = "X-Job-Token"
 // shows as the agent's hostname.
 const CapabilityComputerName = "Agent.ComputerName"
 
+// CapabilityContainerJobs is the capability of an agent that runs container jobs: Linux, with the
+// docker CLI. The compiler demands it of a container job (ADR 0030).
+const CapabilityContainerJobs = "containerJobs"
+
 // Agent states a heartbeat reports.
 const (
 	StatusIdle = "idle"
@@ -154,6 +158,30 @@ type StepTask struct {
 type TaskHandler struct {
 	Target    string   `json:"target"`
 	Platforms []string `json:"platforms,omitempty"`
+}
+
+// Container is a container of a container job (ADR 0030): a resources.containers item, or a job's
+// inline container with no alias, as the Plan stores it and the job message sends it. Endpoint
+// names the registry connection the agent logs in with; Env values may hold $(var) macros.
+type Container struct {
+	Alias           string            `json:"alias,omitempty"`
+	Image           string            `json:"image"`
+	Endpoint        string            `json:"endpoint,omitempty"`
+	Env             map[string]string `json:"env,omitempty"`
+	Ports           []string          `json:"ports,omitempty"`
+	Volumes         []string          `json:"volumes,omitempty"`
+	Options         string            `json:"options,omitempty"`
+	MapDockerSocket bool              `json:"mapDockerSocket"`
+	MountReadOnly   MountReadOnly     `json:"mountReadOnly"`
+}
+
+// MountReadOnly says which agent folders a container gets read-only. Externals has no effect: the
+// agent has no externals folder.
+type MountReadOnly struct {
+	Work      bool `json:"work"`
+	Externals bool `json:"externals"`
+	Tools     bool `json:"tools"`
+	Tasks     bool `json:"tasks"`
 }
 
 // MaxTaskBundle is the most bytes a plugin task bundle zip may have (ADR 0029).

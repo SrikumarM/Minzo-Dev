@@ -422,8 +422,9 @@ Work folder layout:
 - `ci-agent run` empties `_temp` and `_spool` when it starts, because a job that was running
   when the agent last stopped may have left files there. A locked file only gives a warning.
 - The folder variables are listed in [variables.md](variables.md).
-- Container jobs are post-v1. In them the agent is to mount `<work>` at `/__w`, externals at
-  `/__a/externals` (read-only) and tasks at `/__a/tasks` (read-only).
+- In a container job (since 2026-10-29) the agent mounts `<work>`, `<work>/_tool` (read-only)
+  and `<work>/_tasks` (read-only) at their own paths, so the folder variables hold inside the
+  container too ([agents.md](agents.md#container-jobs)).
 
 ## TLS
 

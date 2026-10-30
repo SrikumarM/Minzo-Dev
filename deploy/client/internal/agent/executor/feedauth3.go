@@ -119,7 +119,7 @@ func runMavenFeedAuth(_ context.Context, s *stepRun) (string, error) {
 		s.warn("no feed connection was given, so no credentials were written")
 		return protocol.Succeeded, nil
 	}
-	home, err := os.UserHomeDir()
+	home, err := s.homeDir()
 	if err != nil {
 		return "", err
 	}
@@ -461,7 +461,7 @@ func runGradleFeedAuth(_ context.Context, s *stepRun) (string, error) {
 	case envValue(s.env, "GRADLE_USER_HOME") != "":
 		home = envValue(s.env, "GRADLE_USER_HOME")
 	default:
-		h, err := os.UserHomeDir()
+		h, err := s.homeDir()
 		if err != nil {
 			return "", err
 		}

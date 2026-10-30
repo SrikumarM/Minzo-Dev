@@ -430,7 +430,7 @@ elevated. A Windows end-to-end runner stays [TD-13](tech-debt.md#register).
 
 ### M13: (moved to post-v1)
 
-Container jobs were deferred on 2026-10-21. See [Post-v1](#post-v1-deferred-2026-10-21).
+Container jobs were deferred on 2026-10-21 and built after v1, on 2026-10-29. See [Post-v1](#post-v1-deferred-2026-10-21).
 
 ### M14: Web UI (React SPA)
 
@@ -634,11 +634,11 @@ failed step. `make test` does not run it.
 
 Deferred because the v1 need (build, then rolling deploys to the IIS and Docker fleets with
 approvals and redeploy) does not require them. The docs keep their design so the v1 code leaves
-room for them. Until then, the compiler rejects their keys with a "not supported yet" error.
+room for them. Until an item is built, the compiler rejects its keys with a "not supported yet" error.
 
 | Item | Design doc | Why it can wait |
 |---|---|---|
-| Container jobs: `container`, `services`, `resources.containers`, step `target` (old M13) | [yaml-reference.md](yaml-reference.md) | Builds run on agents with the SDK installed; Docker deploys call `docker` from scripts |
+| Container jobs: `container`, `services`, `resources.containers`, step `target` (old M13) | [yaml-reference.md](yaml-reference.md#container-jobs), [agents.md](agents.md#container-jobs) | Built 2026-10-29 ([ADR 0030](adr/0030-container-jobs-same-path-mounts.md)): Linux agents with Docker, the job network, registry logins in the job's docker config, health-checked services, the job and target containers with same-path mounts, `docker exec` with values passed by name, and cleanup at the job's end and the agent's start. Deployments to VM resources run no containers ([TD-223](tech-debt.md#register)); Windows container jobs stay open (O6) |
 | Plugin SDK: `task.yaml` import, node/pwsh/process handlers, `sdk/node`, `sdk/powershell`, node externals | [plugin-sdk.md](plugin-sdk.md) | Built 2026-10-29 ([ADR 0029](adr/0029-plugin-tasks-import-and-agent-runtime.md)): import by CLI and API, compile-time pinning, the agent's bundle cache, handlers and SDKs (`deploy/client/sdk/`), and the Guide's Import button. Node comes from the tool cache instead of externals (TD-101 stays open) |
 | `ci-migrate` tool (old M15 step 1) | [migration/README.md](migration/README.md) | Built 2026-10-29: `tools/migrate/`, a separate Go module, with its task map and input renames generated from `migration/` and golden tests |
 | Tier 2 and Tier 3 tasks | [tasks/README.md](tasks/README.md), [ADR 0028](adr/0028-tier2-tasks-ship-by-manifest.md) | In progress since 2026-10-28, batch by batch: every T2 task is built (T2-1 to T2-6, 2026-10-28): the tool cache, the `package-feed` connection kind and the test-results store with the run page's Tests tab came with them. Tier 3 batches T3-1 to T3-5 are built (37 of 40 tasks, with the `kubernetes` connection kind and git connections in task inputs), and batch macOS builds the other three, `XcodeBuild`, `InstallSigningCertificate` and `InstallProvisioningProfile`, with macOS agent support; neither those tasks nor the macOS agent have run on a real Mac yet ([TD-212](tech-debt.md#register)). The six Gated remote-login tasks are built, with the `ssh` connection kind and `CI_ALLOW_REMOTE_LOGIN_TASKS`; the Cloud and Svc tiers are not planned for now |

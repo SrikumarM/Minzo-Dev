@@ -1,6 +1,6 @@
 # Agents
 
-> Status: pools, registration tokens, registration, the heartbeat, the job poll, the watchdog, capability detection and service install are implemented in milestone M5. Running jobs and the workspace are implemented in M8. Robots are implemented in M14b. Container jobs and externals are not in v1 (post-v1).
+> Status: pools, registration tokens, registration, the heartbeat, the job poll, the watchdog, capability detection and service install are implemented in milestone M5. Running jobs and the workspace are implemented in M8. Robots are implemented in M14b. Container jobs are implemented after v1 (2026-10-29), in [ADR 0030](adr/0030-container-jobs-same-path-mounts.md). Externals are not in v1 (post-v1).
 
 `ci-agent` is the pull agent that runs jobs on build machines and deployment targets. This document covers pools, environments, capabilities and demands, auto-registration, installation on Linux, Windows and macOS, and the heartbeat and long-poll loops. It also covers the workspace, cancellation, container jobs and troubleshooting.
 
@@ -448,7 +448,7 @@ On macOS the installers `InstallGo@1`, `InstallNode@1`, `InstallDotNet@1`, `Inst
 
 | File | Contents | Protection |
 |---|---|---|
-| `agent.json` | Server URL, agent id, name, pool, work folder, `--capability` values, heartbeat and poll intervals | Linux: mode `0644`, owner root |
+| `agent.json` | Server URL, agent id, name, pool, work folder (made absolute), `--capability` values, heartbeat and poll intervals, and the install id that names the containers of [container jobs](#container-jobs) | Linux: mode `0644`, owner root |
 | `credentials.json` | Agent secret | Linux: mode `0600` from creation, owner `ci-agent`. macOS: mode `0600`, owner the build user. Windows: created with the protected DACL `D:P(A;;FA;;;SY)(A;;FA;;;BA)`: SYSTEM and Administrators only |
 
 On Linux, `configure` run as root gives `credentials.json` to `ci-agent` when that user exists; otherwise `service install` does it. `agent.json` and the config folder stay owned by root. On Windows the service runs as LocalSystem, so `configure` makes Administrators the owner of the config and work folders and sets the protected, inherited DACL `D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)` on them, also when they already exist. A user who created a folder first can then no longer change what the service reads.
@@ -464,7 +464,8 @@ Example contents:
   "work": "D:\\ci\\_work",
   "capabilities": {},
   "heartbeatSeconds": 10,
-  "pollWaitSeconds": 30
+  "pollWaitSeconds": 30,
+  "installId": "5f0c2a9e41b37d6c8e2f90a1b4c7d3e6"
 }
 ```
 
@@ -613,23 +614,40 @@ The executor is implemented in milestone M8 ([ADR 0016](adr/0016-agent-executor-
 
 ## Container jobs
 
-Container jobs (`container:`, `services:`, step `target:`) are post-v1: v1 rejects them at compile time on every agent with "not supported yet". This section is the design for Linux agents with Docker; Windows container jobs come later (open item O6).
+Since 2026-10-29 a job can run its steps in containers on a Linux agent with Docker: `container:`, `services:` and step `target:` ([yaml-reference.md](yaml-reference.md#container-jobs), [ADR 0030](adr/0030-container-jobs-same-path-mounts.md)). The compiler gives such a job the demand `containerJobs`. Only an agent that runs container jobs reports that capability: on Linux, when the docker CLI is on its `PATH`. So a Windows or macOS agent, or an agent built before container jobs, never claims one; Windows container jobs are open item O6.
 
 Requirements:
 
-- Docker CLI on the agent, and permission for the agent's account to use the Docker daemon.
-- Images reachable from the agent. Registry login uses a `registry` service connection (`docker login --password-stdin`).
-- The job image must provide `tail`, because the job container is kept alive with `tail -f /dev/null`.
+- The Docker CLI on the agent's `PATH` (the `docker` capability), and permission for the agent's account to use the Docker daemon: the `docker` group for `ci-agent` on Linux.
+- Images reachable from the agent. A container resource's `endpoint` names a `registry` connection; the agent writes its login into the job's own docker config, never the host's.
+- The job image must provide `tail`, because the job container is kept alive with `tail -f /dev/null`, and `sh` for tool lookups. A script step needs `bash` in the image, and a PowerShell step `pwsh`.
+- An agent that itself runs in a container must have its work folder at the same path on the Docker host, because the daemon resolves the mounts there.
+- An install id. `configure` writes a random `installId` to `agent.json` and keeps it when you configure the install again. An agent configured before container jobs keeps one in `<work>/.install-id`, made at its first start. The id keeps apart the containers of agents of different servers that share one Docker daemon.
 
-What the agent does:
+What the agent does, in the `Initialize containers` step the server puts first in the job message (a record of kind `init`, after `Initialize job`). Every network and container gets the labels `ci.agent=<install id>` and `ci.dispatch=<dispatch id>`. Below, `<p>` is `ci_<install>_<dispatch>`, where `<install>` is the first 8 hex digits of the install id:
 
-1. `docker network create ci_<dispatch>`.
-2. For each service: `docker run -d --network … --network-alias <name> <image> <options>`.
-3. Job container: `docker create --network … -v <work>:/__w -v <externals>:/__a/externals:ro -v <tasks>:/__a/tasks:ro --entrypoint tail <image> -f /dev/null`, then start it.
-4. Steps run with `docker exec -w <wd> -e … <ctr> <cmd>`. `target: host` runs a step on the agent itself.
-5. Cleanup always runs at the end: containers, then the network.
+1. `docker network create <p>`.
+2. The registry login of each `endpoint` into the job's docker config, `<Agent.TempDirectory>/docker`, as `ContainerImage@1` does.
+3. `docker pull` of each image, once.
+4. For each service, by name: `docker run -e NAME … -d --name <p>_<name> --network <p> --network-alias <name> <ports> <volumes> <options> <image>`. When the service has a health check, from its image or its `options`, the agent waits until it reports `healthy`, at most 5 minutes; `unhealthy` or the time limit fails the step.
+5. The job container: `docker create -e NAME … --name <p>_job --network <p> -v <work>:<work> -v <tools>:<tools>:ro -v <work>/_tasks:<work>/_tasks:ro <ports> <volumes> <options> --entrypoint tail <image> -f /dev/null`, then `docker start`. A step target other than the job container starts the same way as `<p>_job.<alias>`. `mountReadOnly` sets `:ro` per folder; `mapDockerSocket: true` adds `-v /var/run/docker.sock:/var/run/docker.sock`.
+6. A step that runs in a container starts each process with `docker exec -i --workdir <dir> --user <agent uid>:<agent gid> -e NAME … <container> <command>`, so files it writes in the work folder belong to the agent's account.
+7. At the end of the job, also after a cancel, a timeout or a failed `Initialize containers`: `docker rm -f` of the containers labeled with the install id and the dispatch id, then `docker network rm` of the network. When `ci-agent run` starts, and when each job starts, a Linux agent removes every container and network labeled with its install id: what a job left when the agent stopped or when that removal failed. A Docker daemon the agent cannot reach is skipped without a warning.
 
-`mapDockerSocket` gives the container control of the host's Docker daemon, which equals root on the host. Avoid it on shared agents. See [security.md](security.md).
+The folders are mounted at their own paths, so `Pipeline.Workspace`, `Build.SourcesDirectory`, `Agent.TempDirectory`, `Agent.ToolsDirectory` and every other folder variable mean the same path in a container and on the host. A value never reaches `docker`'s arguments: each `-e NAME` takes its value from the environment the agent gives the `docker` CLI, so a secret is never in a process list. A name that starts with `DOCKER_`, such as a `DOCKER_HOST` for a Docker-in-Docker service, would change the agent's own `docker` CLI there, so it goes into a `--env-file` of mode 0600 in `Agent.TempDirectory`, which the agent deletes when the `docker` command ends; such a value cannot hold a line break. A container step's environment is the step's `env:` and the variables the agent maps for a host step ([variables.md](variables.md#environment-variable-mapping)), without the agent's own environment; `PATH` is the image's, with the folders earlier steps prepended. `HOME` is `<Agent.TempDirectory>/home`, which the agent creates in `Initialize containers` and which the job's end empties with the temp folder. The agent's uid has no home and no user name in the image, so a tool that looks up its user, such as `ssh`, may print "No user exists for uid" ([TD-225](tech-debt.md#register)). With `mountReadOnly.work: true`, `HOME` is read-only too. `-e` and the env of a container resource set the container's environment when it is created.
+
+Where each step runs, unless its `target` says otherwise:
+
+| Runs | Steps |
+|---|---|
+| In the container | Script steps (`script`, `bash`, `pwsh`, `powershell`, `PythonRun@1`) and every other task that starts a process: the CLI tasks (`GoCli@1`, `NpmCli@1`, `ContainerImage@1`, `KubectlRun@1`, …) and the `process`, `node` and `pwsh` handlers of plugin tasks. The agent looks a tool up on the container's `PATH` (`sh -c 'command -v <tool>'`), not its own. A tool an installer task put in the tool cache runs from the same path in the container, if the image's C library suits it. The feed tasks (`MavenFeedAuth@1`, `GradleFeedAuth@1`, `NpmFeedAuth@1`) write the user files under the step's `HOME`, which the container sees |
+| On the host | `checkout`; `SshKeySetup@1`, which changes the agent account's `~/.ssh`; the built-in installer tasks (`InstallNode@1`, `InstallPython@1`, `InstallRuby@1` and every other `Install…@1` task), because they write the tool cache, which a container mounts read-only by default; and the tasks that run inside the agent and start no process: `FileCopy@1`, `FileDelete@1`, `FileArchive@1`, `FileExtract@1`, `ConfigTransform@1`, `ArtifactPublish@1`, `ArtifactDownload@1`, `PipelineCache@1`, `SecureFileDownload@1`, `HttpRequest@1` and the other in-process tasks. They read and write the same-path files the container sees |
+
+`ContainerImage@1` and `ComposeServices@1` in a container need the `docker` CLI in the image and `mapDockerSocket: true`; give them `target: host` to use the agent's own Docker instead.
+
+Stopping a step that runs in a container ends its `docker exec` client; a process it started inside the container may run on until the job's end removes the container ([TD-224](tech-debt.md#register)).
+
+`mapDockerSocket`, `options` and `volumes` give the container control of the host's Docker daemon or of host folders, which equals root on the host. Avoid them on shared agents. See [security.md](security.md#pipeline-code-on-the-agent).
 
 ## Externals
 
@@ -704,7 +722,10 @@ If a secret may have leaked, first disable the agent (`PATCH /api/agents/{id}` w
 | Checkout fails with `401` / `403` from the git proxy | Job token expired, or the SHA is not pinned in the run | Check the job timeout. Only SHAs pinned at compile time can be fetched |
 | `BashScript@1` never runs on a Windows agent | Missing `bash` capability: Git for Windows is not installed | Install Git for Windows and restart the agent, or put a `bash.exe` on `PATH`. WSL bash is not used |
 | `PythonRun@1` fails with `No interpreter found` | No `python` on `PATH` | Install `python-is-python3` on Debian and Ubuntu, or set `pythonInterpreter` |
-| Compile fails with `'container' is not supported yet` | Container jobs are post-v1, on every agent | Use `ContainerImage@1`, `ComposeServices@1` or a script step |
+| A container job stays queued | No agent of the pool reports the `containerJobs` capability: none runs Linux with the docker CLI on its `PATH`, or each was built before container jobs | Install Docker on a Linux agent of the pool, or update the agent, and restart it |
+| `Initialize containers` fails with `the agent has no install id` | The agent could not write `<work>/.install-id` at its start (an install configured before container jobs) | Make the work folder writable for the agent's account, or run `configure` again, and restart the agent |
+| `Initialize containers` fails at `docker pull` with an access error | The image needs a login and the container resource has no `endpoint`, or the run comes from a fork, which receives no connections | Set `endpoint` to a `registry` connection; a fork run cannot pull such an image |
+| A container step fails with `bash is not on the PATH of the container` | The job image has no bash | Use an image with bash, or `target: host` for the step |
 
 ## Open items
 
@@ -714,6 +735,7 @@ Milestone M5 settled the hold-until-enabled flag (`startDisabled`), the re-regis
 - **TBD:** demand operators beyond `-equals`.
 - **TBD:** joining several environments from the command line (the register API takes a list), and creating an environment at registration.
 - **TBD:** ARM64 agent builds and their downloads.
+- Settled after v1 (2026-10-29), with container jobs: Linux only, by the demand `containerJobs`; the agent's folders mounted at their own paths; `mapDockerSocket` off by default; values passed to `docker` by name ([Container jobs](#container-jobs), [ADR 0030](adr/0030-container-jobs-same-path-mounts.md)).
 - Settled in M15: v1 has no externals download; Windows agents need Git for Windows on `PATH`. The externals route and `CI_EXTERNALS_DIR` are post-v1 ([TD-101](tech-debt.md#register)). Checksums of downloaded agent binaries are part of [TD-16](tech-debt.md#register).
 - Settled in M8: the temp, tools and spool folders ([Workspace layout](#workspace-layout)); steps run as the agent's service account ([security.md](security.md#pipeline-code-on-the-agent)); the stop grace, the report deadline and the requeue cap.
-- Tracked in [tech-debt.md](tech-debt.md): TD-05 (Node runtime must track a supported LTS line), TD-13 (no automated Windows end-to-end run, elevated `configure` and the service mode included), TD-16 (no agent self-update, no agent binary checksums), TD-19 (one job per agent), TD-38 (claims read 100 candidates), TD-39 (a dispatch wakes every poll of its pool), TD-40 (a fleet-wide partition marks every agent offline), TD-54 (no submodules), TD-55 (a process that leaves its process group escapes the kill on Linux), TD-210 (the macOS LaunchAgent restarts after a refused secret), TD-212 (macOS support never run on a real Mac). TD-01 (watchdog grace) and TD-37 (placeholder runner) are resolved.
+- Tracked in [tech-debt.md](tech-debt.md): TD-05 (Node runtime must track a supported LTS line), TD-13 (no automated Windows end-to-end run, elevated `configure` and the service mode included), TD-16 (no agent self-update, no agent binary checksums), TD-19 (one job per agent), TD-38 (claims read 100 candidates), TD-39 (a dispatch wakes every poll of its pool), TD-40 (a fleet-wide partition marks every agent offline), TD-54 (no submodules), TD-55 (a process that leaves its process group escapes the kill on Linux), TD-210 (the macOS LaunchAgent restarts after a refused secret), TD-212 (macOS support never run on a real Mac), TD-223 (no containers in a deployment to VM resources), TD-224 (a stopped container step's process runs until the job ends), TD-225 (the agent's user has no name in a container image). TD-01 (watchdog grace) and TD-37 (placeholder runner) are resolved.
