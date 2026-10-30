@@ -59,26 +59,39 @@ GET  /externals/{name}                                      (post-v1)
 
 ## Authentication
 
+New agents authenticate with an Ed25519 key ([ADR 0033](../adr/0033-agent-key-sign-in.md)).
+`configure` sends the base64 public key at registration and stores the private key in `agent.key`.
+Before other calls the agent posts a signed `{agentId,iat,exp}` assertion to `POST /token`; `exp`
+is at most five minutes after `iat`. The server rejects expired, future or replayed assertions and
+returns a one-hour `cat_` bearer token. An existing `cas_` agent uses `POST /key` once to install
+its public key; the server then deletes the legacy secret.
+
+Every heartbeat includes the running agent version. Its reply may include
+`update: {version,url,sha256}` for a dashboard-requested same-server update ([ADR 0034](../adr/0034-agent-self-update.md)).
+
 | Endpoint | `Authorization` | `X-Job-Token` |
 |---|---|---|
 | `POST /register` | none; the registration token is in the body | no |
-| `POST /heartbeat`, `GET /jobs/next` | `Bearer <agentSecret>` | no |
-| `POST /dispatches/{id}/*` | `Bearer <agentSecret>` | yes |
-| `POST /artifacts/presign`, `POST /artifacts/commit`, `POST /artifacts/resolve` | `Bearer <agentSecret>` | yes |
-| `POST /cache/restore`, `POST /cache/save`, `POST /cache/commit` | `Bearer <agentSecret>` | yes |
-| `GET /tasks/…` | `Bearer <agentSecret>` | no |
-| `GET /externals/…` (post-v1) | `Bearer <agentSecret>` | no |
+| `POST /token` | none; body contains the signed assertion | no |
+| `POST /key` | legacy `Bearer cas_…`; one-time migration only | no |
+| `POST /heartbeat`, `GET /jobs/next` | `Bearer <agentAccess>` | no |
+| `POST /dispatches/{id}/*` | `Bearer <agentAccess>` | yes |
+| `POST /artifacts/presign`, `POST /artifacts/commit`, `POST /artifacts/resolve` | `Bearer <agentAccess>` | yes |
+| `POST /cache/restore`, `POST /cache/save`, `POST /cache/commit` | `Bearer <agentAccess>` | yes |
+| `GET /tasks/…` | `Bearer <agentAccess>` | no |
+| `GET /externals/…` (post-v1) | `Bearer <agentAccess>` | no |
 | `* /git/{dispatchId}/…` | `bearer <jobToken>` (git `http.extraheader`) | no |
 
-Three credentials, each a prefix followed by 43 base64url characters (32 random bytes). The server stores only their SHA-256.
+Bearer credentials use a prefix followed by 43 base64url characters (32 random bytes). The server stores only their SHA-256. The persistent agent credential is instead an Ed25519 private key whose public half is stored by the server.
 
 | Credential | Prefix | Issued |
 |---|---|---|
 | Registration token | `rt_` | By an admin, `POST /api/regtokens` |
-| Agent secret | `cas_` | At `/register`, once per registration |
+| Agent access | `cat_` | At `/token`, valid for one hour |
+| Legacy agent secret | `cas_` | Earlier installs only; exchanged once at `/key` |
 | Job token | `jt_` | At claim, in the JobMessage |
 
-The agent API reads only the `Authorization` header. It ignores cookies, needs no `X-Requested-With`, and RBAC does not apply. It accepts only an agent secret: an API token (`cit_…`), a session cookie or a missing header gets `401 unauthorized`. The user API (`/api/*`) refuses an agent secret in the same way.
+The agent API reads only the `Authorization` header after token exchange. It ignores cookies, needs no `X-Requested-With`, and RBAC does not apply. It accepts only an agent access token (or a legacy secret on `/key`): an API token (`cit_…`), a session cookie or a missing header gets `401 unauthorized`. The user API (`/api/*`) refuses agent credentials in the same way.
 
 The **job token** (`jt_…`) arrives in the JobMessage. It is accepted only for that dispatch, from the agent that claimed it, while the dispatch is running. Completing the dispatch, or the server failing it, clears it. At the latest that happens at `timeout_at` plus the cancel grace, when the watchdog fails the dispatch with `TimedOut`. A dispatch id in the path that does not match the token's dispatch is refused. Since M6 it also opens the git proxy for the commits its run pinned; from M9 it covers the run's artifacts.
 
@@ -86,7 +99,7 @@ A `401` carries one of two codes, and the agent treats them differently:
 
 | `code` | Meaning | Agent |
 |---|---|---|
-| `unauthorized` | The agent's own secret was refused: the agent was deleted, or re-registered with a new secret | Stops, logs "run Agenthall configure again", exits with code 3 |
+| `unauthorized` | The agent's access or signed assertion was refused: the agent was deleted, disabled, or re-registered with a new key | Stops, logs "run Agenthall configure again", exits with code 3 |
 | `job_token_invalid` | The job token is not valid for a running dispatch of this agent | Drops the job and goes on |
 
 ## POST /register
@@ -102,6 +115,7 @@ Called once by `Agenthall configure`, and again on each re-registration. See [..
   "os": "Windows",
   "arch": "X64",
   "version": "1.0.0",
+  "publicKey": "base64-raw-Ed25519-public-key",
   "capabilities": {"Agent.Name": "web-01", "Agent.OS": "Windows", "Agent.OSArchitecture": "X64",
                    "Agent.Version": "1.0.0", "Agent.ComputerName": "WEB-01",
                    "powershell": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"}
@@ -116,10 +130,10 @@ Called once by `Agenthall configure`, and again on each re-registration. See [..
 Response `200 OK`:
 
 ```json
-{"agentId": 57, "secret": "cas_…", "heartbeatSeconds": 10, "pollWaitSeconds": 30}
+{"agentId": 57, "poolId": 9, "heartbeatSeconds": 10, "pollWaitSeconds": 30}
 ```
 
-The secret is shown only here. The server checks, in one transaction:
+The response contains no persistent bearer secret. The server checks, in one transaction:
 
 1. The token row, locked so concurrent registrations count its uses exactly: the hash matches, it is not revoked or expired, and `uses < maxUses` when a limit is set.
 2. The pool is in `allowedPools`. A missing pool is created when the token has `autoCreate`.
@@ -138,14 +152,14 @@ The secret is shown only here. The server checks, in one transaction:
 
 A refused registration is logged as a warning with the name, pool and client address, never the token.
 
-**Re-registration.** Registering a name that already exists in the pool takes over that agent. A valid token that allows the pool is enough. The agent keeps its id and gets a new secret; the old secret stops working at once. Its environment memberships become the requested ones, its reported capabilities are replaced and its user capabilities kept. A dispatch it was running fails with `AgentLost`. It is offline until its next heartbeat. It is never enabled this way: an agent an admin disabled stays disabled, and a `startDisabled` token disables it. Each re-registration spends one token use.
+**Re-registration.** Registering a name that already exists in the pool takes over that agent. A valid token that allows the pool is enough. The agent keeps its id and gets a new public key; assertions from the old key and its access token stop working at once. Its environment memberships become the requested ones, its reported capabilities are replaced and its user capabilities kept. A dispatch it was running fails with `AgentLost`. It is offline until its next heartbeat. It is never enabled this way: an agent an admin disabled stays disabled, and a `startDisabled` token disables it. Each re-registration spends one token use.
 
 ## POST /heartbeat
 
 Every `heartbeatSeconds` (10 s).
 
 ```json
-{"status": "busy", "dispatchId": 90211}
+{"status": "busy", "dispatchId": 90211, "version": "1.0.0"}
 ```
 
 | Field | Meaning |
@@ -153,17 +167,20 @@ Every `heartbeatSeconds` (10 s).
 | `status` | `idle` or `busy`. Any other value is `400 bad_request` |
 | `dispatchId` | The dispatch the agent runs, with `busy` |
 | `capabilities` | The agent's capabilities. Sent with every heartbeat until one carrying them is accepted, so after each start. They replace the stored reported capabilities |
+| `version` | The running agent version, used to finish or offer a requested update |
+| `updateVersion`, `updateStatus`, `updateError` | Version and result left by the detached updater: `done` or `failed`, with an error for failure. The version prevents a stale result from acknowledging a later rollout |
 
 Response `200 OK`:
 
 ```json
-{"cancel": [90211], "drain": false}
+{"cancel": [90211], "drain": false, "update": {"version": "1.0.1", "url": "/download/Agenthall-windows-amd64.exe", "sha256": "…"}}
 ```
 
 | Field | Meaning |
 |---|---|
 | `cancel` | Dispatches the agent must stop now, or not start: running dispatches of this agent with a cancel request or past `timeout_at`, and the named `dispatchId` when it no longer runs on this agent (the server finished, requeued or failed it meanwhile). Empty list when there are none |
 | `drain` | `true` while the agent is disabled: finish the current job, then stop claiming new ones |
+| `update` | Present after a dashboard update request when this idle agent is behind. The URL is same-server and the checksum must match before replacement |
 
 The server, in one transaction:
 
@@ -172,7 +189,7 @@ The server, in one transaction:
 - handles a claim the agent no longer reports (below)
 - answers the `cancel` list and `drain`
 
-A disabled agent still heartbeats and gets `200`. A deleted agent, or an old secret after re-registration, gets `401 unauthorized`.
+A disabled agent still heartbeats and gets `200`. A deleted agent, an old access token after re-registration, or an assertion from the replaced key gets `401 unauthorized`.
 
 **Started rule.** A dispatch is started when a heartbeat naming it is accepted, or when it is completed. The agent runs nothing on a claimed dispatch before such a heartbeat is accepted, and drops the dispatch without running it when that heartbeat lists it in `cancel`: the server failed or requeued it while the agent could not reach it, for example after the watchdog marked the agent offline.
 
@@ -187,7 +204,7 @@ Without a heartbeat for 45 s (`CI_HEARTBEAT_TIMEOUT`) the watchdog marks the age
 
 ```http
 GET /api/agent/v1/jobs/next?wait=30
-Authorization: Bearer <agentSecret>
+Authorization: Bearer <agentAccess>
 ```
 
 `wait` is 1 to 30 seconds, default 30. A larger or smaller number is clamped; a value that is not a number means 30.
@@ -585,7 +602,7 @@ Step code can read the job token, so the server enforces every limit itself.
 
 ```http
 POST /api/agent/v1/dispatches/90211/complete
-Authorization: Bearer <agentSecret>
+Authorization: Bearer <agentAccess>
 X-Job-Token: jt_…
 
 {"result": "Failed", "outputs": {"meta.packageName": "MyProdDotNetApp.zip"},
@@ -683,7 +700,7 @@ An entry is deleted 7 days after its save, and its object soon after.
 
 Downloads a plugin task bundle, as `application/zip` with its `Content-Length`. `{id}` is the task's UUID from `task.yaml`; `{version}` is the exact version pinned in the job message, for example `/api/agent/v1/tasks/7f3c2a64-8c0e-4b8a-9d38-5b8f0d1c2e11/1.0.0.zip`. An id or version that was never imported is `404 not_found`.
 
-The route takes the agent secret alone, not `X-Job-Token`: any enabled agent may download any imported task. A bundle holds code and the defaults of its manifest, which every project can already run by naming the task, and no secret; the job token would add a per-job check without protecting anything more. The agent downloads with a timeout of 10 minutes and reads at most 100 MiB, the import limit.
+The route takes the agent access token alone, not `X-Job-Token`: any enabled agent may download any imported task. A bundle holds code and the defaults of its manifest, which every project can already run by naming the task, and no secret; the job token would add a per-job check without protecting anything more. The agent downloads with a timeout of 10 minutes and reads at most 100 MiB, the import limit.
 
 The agent checks the zip against `task.sha256` from the job message and caches it at `_work/_tasks/<name>_<id>/<version>.zip`. Each step that runs the task checks the cached zip against `task.sha256` again, downloads it again on a mismatch, and extracts it with the rules of every agent extraction into a new folder under the job's temp folder. Native tasks are built into the agent and need no bundle. See [../plugin-sdk.md](../plugin-sdk.md#agent-cache).
 
@@ -699,7 +716,7 @@ URL: `/api/agent/v1/git/{dispatchId}/{alias}.git/…`, as given in `repositories
 
 Rules:
 
-- **Job-token auth.** The job token goes in `Authorization: Bearer <jobToken>` through `http.extraheader`; the scheme matches in any case. The token must belong to a dispatch that is running, has the `{dispatchId}` of the path, and belongs to a run. The agent secret is not needed, and the user API's credentials are not accepted.
+- **Job-token auth.** The job token goes in `Authorization: Bearer <jobToken>` through `http.extraheader`; the scheme matches in any case. The token must belong to a dispatch that is running, has the `{dispatchId}` of the path, and belongs to a run. Agent access is not needed, and the user API's credentials are not accepted.
 - **upload-pack only, protocol v2 only.** Only `GET /git/{dispatchId}/{alias}.git/info/refs?service=git-upload-pack` and `POST /git/{dispatchId}/{alias}.git/git-upload-pack` are served, and both need the header `Git-Protocol: version=2`, which git sends when it speaks protocol v2 (`-c protocol.version=2`).
 - **No refs.** An `ls-refs` request is answered with an empty list (`0000`), so no branch or tag name leaves the server. Fetch the pinned SHA by name.
 - **Pinned SHAs only.** Every `want` must be the SHA pinned for the alias in the run (`repositories[].sha`), as 40 lowercase hex characters. The other arguments allowed are `have`, `shallow`, `deepen <n>` with `n` from 1 to 99,999,999, `done`, `thin-pack`, `ofs-delta`, `no-progress`, `wait-for-done` and `sideband-all`. `include-tag` is removed from the request, so no tag object is sent. Anything else is refused, including `filter`, `want-ref`, `deepen-relative`, `deepen-since`, `deepen-not` and every command other than `ls-refs` and `fetch`. The only capabilities allowed are `agent`, `session-id` and `object-format=sha1`.
@@ -782,6 +799,6 @@ Milestone M5 settled the heartbeat `status` values (`idle`, `busy`), a lost clai
 - Settled in M12: the shape of `connections` and its delivery at claim ([Connections](#connections)), the `ConnectionMissing` issue code, the `postCache` step field and the `cache` routes.
 - Settled in M7: the shape and size limit of `outputs` in `complete`, the issue codes `AgentDisabled`, `TargetRemoved` and `OutputsDropped`, the claim test for deployment targets, and the job message: a `hook` and a `name` on each step, no `job.cycle`, and checkout options passed as written.
 - **TBD:** protocol negotiation when a server and an agent differ in version (`/v2` alongside `/v1`). In v1 they ship together.
-- Settled after v1 (2026-10-29), with plugin tasks: `/tasks` downloads take the agent secret alone, not `X-Job-Token` ([GET /tasks/{id}/{version}.zip](#get-tasksidversionzip)), and the plugin step fields `task.id`, `task.sha256`, `task.execution`, `task.minimumAgentVersion` and `task.inputTypes` ([ADR 0029](../adr/0029-plugin-tasks-import-and-agent-runtime.md)).
+- Settled after v1 (2026-10-29), with plugin tasks: `/tasks` downloads take agent access alone, not `X-Job-Token` ([GET /tasks/{id}/{version}.zip](#get-tasksidversionzip)), and the plugin step fields `task.id`, `task.sha256`, `task.execution`, `task.minimumAgentVersion` and `task.inputTypes` ([ADR 0029](../adr/0029-plugin-tasks-import-and-agent-runtime.md)).
 - Settled in M14e: the timeline record fields `kind` and `inputs`, the standard records at seq 0 and `steps+1` and their log lines, the limits `MaxRecordInputs` (50) and `MaxInputValue` (4 KiB), and the message fields `job.pool` and `run.attempt`. All are additions to `v1`, and an older agent or server keeps working ([Standard records](#standard-records)).
 - Settled in M8: log line numbers start at 1; `variables` takes secret variables only; the limits and answers of `timeline`, `logs` and `variables` ([Job report answers](#job-report-answers)); the job message's `job.workspace` and `readOnlyVariables`; an agent that comes back learns that the server failed its dispatch from the heartbeat's `cancel` list and the `401` on its next report ([Cancel and timeout](#cancel-and-timeout)); fetch filters, tags and submodules are compile errors.

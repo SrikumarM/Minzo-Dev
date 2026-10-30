@@ -14,8 +14,10 @@ import (
 	"net/http"
 	"net/netip"
 	"slices"
+	"sync"
 	"time"
 
+	"github.com/batikair/pipelines/internal/protocol"
 	"github.com/batikair/pipelines/internal/server/auth"
 	"github.com/batikair/pipelines/internal/server/dispatcher"
 	"github.com/batikair/pipelines/internal/server/gitprovider"
@@ -40,6 +42,12 @@ type Server struct {
 	mux     *http.ServeMux
 	disp    *dispatcher.Dispatcher
 	opts    Options
+	// Release metadata is calculated once: listing a fleet must not reread and hash the binaries
+	// for every agent. Publishing a new release requires the same server restart that changes
+	// AgentVersion.
+	releaseOnce   sync.Once
+	agentReleases map[string]protocol.AgentUpdate
+	releaseErrors map[string]error
 	// checkSlots bounds the pipeline checks that reach a git host at once on this replica.
 	checkSlots chan struct{}
 }
@@ -77,6 +85,9 @@ type Options struct {
 	Objects objects.Store
 	// Tasks is the compiler's task catalogue, which GET /api/tasks lists.
 	Tasks *tasks.Catalog
+	// AgentDir contains the centrally published AgentHall binaries. AgentVersion is the version
+	// stamped into those binaries for update offers.
+	AgentDir, AgentVersion string
 	// ArtifactKeepRuns and ArtifactRetentionDays are CI_ARTIFACT_KEEP_RUNS and
 	// CI_ARTIFACT_RETENTION_DAYS, which the run leases route reports and words its labels with.
 	ArtifactKeepRuns, ArtifactRetentionDays int
@@ -197,6 +208,8 @@ func (s *Server) table() []route {
 		r("GET", "/api/tasks", rbac.TasksView, s.listTasks),
 		r("POST", "/api/tasks/import", rbac.TasksImport, s.importTask),
 		r("PATCH", "/api/agents/{id}", rbac.AgentsEdit, s.updateAgent),
+		r("POST", "/api/agents/{id}/update", rbac.AgentsUpdate, s.requestAgentUpdate),
+		r("POST", "/api/pools/{id}/agents/update", rbac.AgentsUpdate, s.requestPoolUpdate),
 		r("DELETE", "/api/agents/{id}", rbac.AgentsDelete, s.deleteAgent),
 		project(r("GET", "/api/environments", rbac.EnvironmentsView, s.environments)),
 		project(r("POST", "/api/environments", rbac.EnvironmentsCreate, s.createEnvironment)),

@@ -3,6 +3,7 @@
 package api
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -21,7 +22,7 @@ import (
 const pollWait = 30 * time.Second
 
 // agentRoute is a route of the agent API. Its gate reads only the Authorization header: no
-// cookie, CSRF header or role applies, and only an agent secret is accepted.
+// cookie, CSRF header or role applies, and only an agent credential is accepted.
 type agentRoute struct {
 	method, pattern string
 	public          bool // POST /register carries its registration token in the body
@@ -34,12 +35,15 @@ type agentCall struct {
 	r          *http.Request
 	key        store.AgentKey // the calling agent; zero on a public route
 	secretHash []byte
+	legacy     bool
 }
 
 func (s *Server) agentTable() []agentRoute {
 	p := protocol.BasePath
 	return []agentRoute{
 		{"POST", p + "/register", true, s.register},
+		{"POST", p + "/token", true, s.agentToken},
+		{"POST", p + "/key", false, s.agentKey},
 		{"POST", p + "/heartbeat", false, s.heartbeat},
 		{"GET", p + "/jobs/next", false, s.nextJob},
 		{"POST", p + "/dispatches/{id}/timeline", false, s.timelineRecords},
@@ -78,11 +82,18 @@ func (s *Server) handleAgent(rt agentRoute) http.HandlerFunc {
 func (s *Server) agentGate(c *agentCall, rt agentRoute) error {
 	if !rt.public {
 		v, ok := strings.CutPrefix(c.r.Header.Get("Authorization"), "Bearer ")
-		if !ok || !strings.HasPrefix(v, auth.AgentSecretPrefix) {
+		if !ok || !(strings.HasPrefix(v, auth.AgentSecretPrefix) || strings.HasPrefix(v, auth.AgentAccessPrefix)) {
 			return errAgentUnauthorized
 		}
 		c.secretHash = auth.Hash(v)
-		k, err := store.AgentBySecret(c.r.Context(), s.pool, c.secretHash)
+		c.legacy = strings.HasPrefix(v, auth.AgentSecretPrefix)
+		var k store.AgentKey
+		var err error
+		if c.legacy {
+			k, err = store.AgentBySecret(c.r.Context(), s.pool, c.secretHash)
+		} else {
+			k, err = store.AgentByAccess(c.r.Context(), s.pool, c.secretHash)
+		}
 		if errors.Is(err, store.ErrNotFound) {
 			return errAgentUnauthorized
 		}
@@ -96,7 +107,7 @@ func (s *Server) agentGate(c *agentCall, rt agentRoute) error {
 
 var (
 	errAgentUnauthorized = &apiError{status: http.StatusUnauthorized, code: protocol.CodeUnauthorized,
-		msg: "the server refused this agent's secret; run Agenthall configure again"}
+		msg: "the server refused this agent's credential; run Agenthall configure again"}
 	errJobToken = &apiError{status: http.StatusUnauthorized, code: protocol.CodeJobTokenInvalid,
 		msg: "the job token is not valid for a running dispatch of this agent"}
 )
@@ -121,14 +132,24 @@ func (s *Server) register(c *agentCall) error {
 		}
 		b.Environments[i].Tags = cleanTags(e.Tags)
 	}
-	secret, hash := auth.NewAgentSecret()
+	var secret string
+	var hash, public []byte
+	if b.PublicKey != "" {
+		decoded, decodeErr := base64.RawStdEncoding.DecodeString(b.PublicKey)
+		if decodeErr != nil || len(decoded) != 32 {
+			return badRequest("publicKey must be a base64 Ed25519 public key")
+		}
+		public = decoded
+	} else {
+		secret, hash = auth.NewAgentSecret()
+	}
 	addr := auth.ClientAddr(c.r, s.proxies)
 	var reg store.Registered
 	err := store.InTx(c.r.Context(), s.pool, func(tx pgx.Tx) error {
 		var err error
 		reg, err = store.Register(c.r.Context(), tx, store.Registration{TokenHash: auth.Hash(b.Token), Name: b.Name, Pool: b.Pool,
 			Environments: b.Environments, Hostname: b.Capabilities[protocol.CapabilityComputerName], OS: b.OS, Arch: b.Arch,
-			Version: b.Version, Capabilities: b.Capabilities, SecretHash: hash})
+			Version: b.Version, Capabilities: b.Capabilities, SecretHash: hash, PublicKey: public})
 		if err != nil {
 			return err
 		}
@@ -162,8 +183,52 @@ func (s *Server) register(c *agentCall) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(c.w, http.StatusOK, protocol.RegisterResponse{AgentID: reg.AgentID, Secret: secret,
+	writeJSON(c.w, http.StatusOK, protocol.RegisterResponse{AgentID: reg.AgentID, PoolID: reg.PoolID, Secret: secret,
 		HeartbeatSeconds: int(s.opts.Heartbeat / time.Second), PollWaitSeconds: int(pollWait / time.Second)})
+	return nil
+}
+
+func (s *Server) agentToken(c *agentCall) error {
+	var b protocol.AgentTokenRequest
+	if err := readJSON(c.w, c.r, &b); err != nil {
+		return err
+	}
+	sig, err := base64.RawStdEncoding.DecodeString(b.Signature)
+	if err != nil {
+		return errAgentUnauthorized
+	}
+	token, hash := auth.NewAgentAccess()
+	now := time.Now()
+	err = store.InTx(c.r.Context(), s.pool, func(tx pgx.Tx) error {
+		return store.IssueAgentAccess(c.r.Context(), tx, b.AgentTokenClaims, sig, hash, now)
+	})
+	if errors.Is(err, store.ErrRefused) || errors.Is(err, store.ErrNotFound) {
+		return errAgentUnauthorized
+	}
+	if err != nil {
+		return err
+	}
+	expires := now.Add(time.Hour).Unix()
+	writeJSON(c.w, http.StatusOK, protocol.AgentTokenResponse{Token: token, ExpiresAt: expires})
+	return nil
+}
+
+func (s *Server) agentKey(c *agentCall) error {
+	if !c.legacy {
+		return badRequest("this agent already uses key authentication")
+	}
+	var b protocol.AgentKeyRequest
+	if err := readJSON(c.w, c.r, &b); err != nil {
+		return err
+	}
+	public, err := base64.RawStdEncoding.DecodeString(b.PublicKey)
+	if err != nil || len(public) != 32 {
+		return badRequest("publicKey must be a base64 Ed25519 public key")
+	}
+	if err := store.SetAgentKey(c.r.Context(), s.pool, c.key.ID, c.secretHash, public); err != nil {
+		return errAgentUnauthorized
+	}
+	c.w.WriteHeader(http.StatusNoContent)
 	return nil
 }
 
@@ -203,11 +268,21 @@ func (s *Server) heartbeat(c *agentCall) error {
 	if b.Status != protocol.StatusIdle && b.Status != protocol.StatusBusy {
 		return badRequest("status must be idle or busy")
 	}
+	if b.UpdateStatus != "" && b.UpdateStatus != "done" && b.UpdateStatus != "failed" {
+		return badRequest("updateStatus must be done or failed")
+	}
+	if b.UpdateStatus != "" && (b.UpdateVersion == "" || len(b.UpdateVersion) > 100) {
+		return badRequest("updateVersion is required with updateStatus and must be at most 100 bytes")
+	}
+	if len(b.UpdateError) > 2000 {
+		return badRequest("updateError must be at most 2000 bytes")
+	}
 	var res store.BeatResult
 	err := store.InTx(c.r.Context(), s.pool, func(tx pgx.Tx) error {
 		var err error
-		res, err = store.Heartbeat(c.r.Context(), tx, store.Beat{SecretHash: c.secretHash, Status: b.Status,
-			DispatchID: b.DispatchID, Capabilities: b.Capabilities, LostAfter: s.opts.LostClaim})
+		res, err = store.Heartbeat(c.r.Context(), tx, store.Beat{AgentID: c.key.ID, SecretHash: c.secretHash, Status: b.Status,
+			DispatchID: b.DispatchID, Capabilities: b.Capabilities, LostAfter: s.opts.LostClaim,
+			Version: b.Version, UpdateVersion: b.UpdateVersion, UpdateStatus: b.UpdateStatus, UpdateError: b.UpdateError})
 		return err
 	})
 	if errors.Is(err, store.ErrNotFound) { // deleted or re-registered since the gate
@@ -216,7 +291,13 @@ func (s *Server) heartbeat(c *agentCall) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(c.w, http.StatusOK, protocol.HeartbeatResponse{Cancel: res.Cancel, Drain: !res.Enabled})
+	out := protocol.HeartbeatResponse{Cancel: res.Cancel, Drain: !res.Enabled}
+	if res.UpdateVersion != "" && res.UpdateVersion != b.Version && (res.UpdateStatus == "pending" || res.UpdateStatus == "updating") {
+		if rel, e := s.agentRelease(c.key.OS, c.key.Arch); e == nil {
+			out.Update = &rel
+		}
+	}
+	writeJSON(c.w, http.StatusOK, out)
 	return nil
 }
 

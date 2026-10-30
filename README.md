@@ -1,12 +1,14 @@
-# Self-hosted YAML pipeline platform
+# AgentHall
+
+![AgentHall](docs/assets/logo.svg)
 
 > Status: v1 is implemented (milestones M1-M15). Features marked post-v1 are designed but not built.
 
 This page explains what the platform is, why it exists, how to use it, and where
 every design document lives. Start here if you are evaluating, building or contributing to it.
 
-Working name: the final product name is open item O1 (see [roadmap](docs/roadmap.md#open-items)).
-Until then the binaries are `Agenthall-server`, `Agenthall` and `Agenthall-migrate`, and the Go module is
+The product name is **AgentHall**. The binaries are `Agenthall-server`, `Agenthall` and
+`Agenthall-migrate`, and the Go module remains
 `github.com/batikair/pipelines`.
 
 ## What it is

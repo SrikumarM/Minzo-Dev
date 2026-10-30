@@ -4,13 +4,18 @@ package cli
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
 	"errors"
+	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -31,6 +36,7 @@ import (
 	"github.com/batikair/pipelines/internal/server/secrets"
 	"github.com/batikair/pipelines/internal/server/store"
 	"github.com/batikair/pipelines/internal/server/watchdog"
+	"github.com/batikair/pipelines/internal/version"
 	"github.com/batikair/pipelines/web"
 	"github.com/jackc/pgx/v5"
 )
@@ -173,7 +179,8 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 	mux.Handle("/", web.Handler())
 	mux.Handle("/api/", api.New(pool, roles, api.Options{SessionTTL: cfg.SessionTTL, TrustedProxies: cfg.TrustedProxies, Log: log,
 		Hub: hub, PollStop: pollStop, Sealer: sealer, Wake: worker.Wake, PublicURL: cfg.PublicURL, Mirrors: mirrors, Runs: creator,
-		Objects: objs, Tasks: comp.Tasks(), ArtifactKeepRuns: cfg.ArtifactKeepRuns, ArtifactRetentionDays: cfg.ArtifactRetentionDays}))
+		Objects: objs, Tasks: comp.Tasks(), AgentDir: cfg.AgentDir, AgentVersion: version.Version,
+		ArtifactKeepRuns: cfg.ArtifactKeepRuns, ArtifactRetentionDays: cfg.ArtifactRetentionDays}))
 	// No WriteTimeout: a proxied checkout streams for as long as the pack takes.
 	srv := &http.Server{
 		Handler:           mux,
@@ -227,7 +234,9 @@ var agentFiles = map[string]string{
 func downloads(dir string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("name")
-		file, ok := agentFiles[name]
+		checksum := strings.HasSuffix(name, ".sha256")
+		lookup := strings.TrimSuffix(name, ".sha256")
+		file, ok := agentFiles[lookup]
 		if !ok {
 			http.NotFound(w, r)
 			return
@@ -241,6 +250,16 @@ func downloads(dir string) http.Handler {
 		st, err := f.Stat()
 		if err != nil || !st.Mode().IsRegular() {
 			http.NotFound(w, r)
+			return
+		}
+		if checksum {
+			h := sha256.New()
+			if _, err := io.Copy(h, f); err != nil {
+				http.Error(w, "checksum failed", http.StatusInternalServerError)
+				return
+			}
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			fmt.Fprintf(w, "%s  %s\n", hex.EncodeToString(h.Sum(nil)), lookup)
 			return
 		}
 		w.Header().Set("Content-Type", "application/octet-stream")

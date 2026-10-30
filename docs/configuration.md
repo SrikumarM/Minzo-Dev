@@ -213,7 +213,7 @@ before the agents.
 | `CI_GIT_POLL_WORKERS` | `4` | No | Concurrent git host polls per replica, for connections with `triggerMode` `poll` or `both`. An integer from 1 to 64. See [git-hosts.md](git-hosts.md#35-interval-and-rate-limits). |
 | `CI_LOG_RETENTION_DAYS` | `30` | No | Days to keep a dispatch's log lines after the dispatch finished. An integer from 0 to 3650; `0` keeps them for ever. The leader deletes them once a day, and once at start. A run with a pin keeps its logs until the pin is released; the other retention leases keep artifacts only. A dispatch's secret variables go at the same time, but only once its run is completed, so a run that waits at a manual stage keeps the secret outputs its later stages read. |
 | `CI_HEARTBEAT_TIMEOUT` | `45s` | No | An agent with no heartbeat for this long is marked offline and its running dispatches fail with `AgentLost`. Also the length of the watchdog's grace after a gap ([agents.md](agents.md#heartbeat-long-poll-and-the-watchdog)). A Go duration of at least `15s`. |
-| `CI_AGENT_DIR` | `/usr/share/ci/agents` | No | Folder holding `Agenthall-linux-amd64` and `Agenthall-windows-amd64.exe`, served without sign-in at `/download/<name>`, and also at the names from before the rename, `/download/ci-agent-linux-amd64` and `/download/ci-agent-windows-amd64.exe`. The server image ships both, built with the server's version. A missing file is `404`; the server still starts. No checksum is published for them ([TD-16](tech-debt.md#register)). |
+| `CI_AGENT_DIR` | `/usr/share/ci/agents` | No | Folder holding `Agenthall-linux-amd64` and `Agenthall-windows-amd64.exe`, served without sign-in at `/download/<name>` with SHA-256 at `<name>.sha256`, and also at the names from before the rename. The server image ships both, built with the server's version. |
 | `CI_DEMO_PASSWORD` | generated | No | Password of every demo user, read by `seed-demo` only. Empty: `seed-demo` generates one and prints it once. Never applied to a demo user that already exists. |
 | `CI_SESSION_TTL` | `12h` | No | Idle timeout of a UI session: a session unused for this long ends. A positive Go duration such as `12h` or `30m`. Sessions also end 7 days after login, whatever this value. |
 | `CI_TRUSTED_PROXIES` | empty | No | Comma-separated CIDRs or addresses of the reverse proxies in front of the server. When the TCP peer is one of them, the client address for the login rate limit is the rightmost `X-Forwarded-For` entry that is not ([rbac.md](rbac.md#login-rate-limit)). Empty means the peer is always the client. List only the proxies themselves: any host in the list can choose the address the limit counts. |
@@ -334,7 +334,7 @@ These values have no setting in v1. They are listed so operators know what to ex
 |---|---|
 | `Agenthall configure ...` | Register with the server and write the local config. Flags below. Run it as root or Administrator; on macOS as the build user. |
 | `Agenthall run` | Run the heartbeat and job poll in the foreground until stopped (containers, debugging). Logs to standard error. The services run this command. |
-| `Agenthall service install` | Windows: create or update the SCM service `agenthall`: automatic (delayed) start, LocalSystem, restart after 5 s on a crash, Event Log source `agenthall`. Linux: create the system user `agenthall` when missing, give it the work folder and `credentials.json` (the config folder and `agent.json` stay with root), write `/etc/systemd/system/agenthall.service` and reload systemd. Neither starts the service. macOS: refused as root; run it as the build user. It writes the LaunchAgent `~/Library/LaunchAgents/agenthall.plist` and starts it at once in that user's session. See [agents.md](agents.md#linux-install) and [agents.md](agents.md#macos-install). |
+| `Agenthall service install` | Creates or updates the `agenthall` service, gives its account the work folder and `agent.key`, and configures restart after an update handoff. See [agents.md](agents.md#linux-install). |
 | `Agenthall service uninstall` | Stop and remove the service. Nothing to remove is not an error. |
 | `Agenthall version` | Print the agent version. |
 
@@ -347,6 +347,7 @@ secret (run `configure` again). Neither service restarts on `3`.
 Agenthall configure --url https://ci.example --token rt_xxx --pool windows-iis-prod \
                    [--name web-01] [--work D:\ci\_work] \
                     [--environment production [--tags iis,web]] [--capability key=value ...]
+                    [--env NAME ... | --no-env]
 ```
 
 | Flag | Required | Description |
@@ -355,18 +356,20 @@ Agenthall configure --url https://ci.example --token rt_xxx --pool windows-iis-p
 | `--token` | Yes | Registration token (`rt_...`). Tokens are scoped to pools and environments, expire, may have a use limit, and can be revoked. |
 | `--pool` | Yes | Pool to join. The token must allow it. If the token has `autoCreate`, a missing pool is created. |
 | `--name` | No | Agent name, unique within the pool ignoring case: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`. Default: the host name. |
-| `--work` | No | Work folder. Default: `/var/lib/agenthall` on Linux, `C:\ProgramData\agenthall\work` on Windows, `~/agenthall/work` on macOS. |
+| `--work` | No | Work folder. Default: `_work` beside the Agenthall executable. A relative path is resolved beside the executable. |
 | `--environment` | No | One environment to join as a `virtualMachine` resource: a bare name, which must match exactly one of the token's environments, or `project/environment`. The token must allow it. |
 | `--tags` | No | Comma-separated tags for the environment resource, for example `iis,web`. Needs `--environment`. Deployment jobs select targets by tags. |
 | `--capability` | No | Capability as `key=value`, matched by job `demands`. Repeatable. Reported with the detected capabilities, replacing a detected one with the same name. Admins set user capabilities with `PATCH /api/agents/{id}`. |
+| `--env` | No | Save one configure-time environment variable for service jobs. Repeatable. `PATH` is saved automatically. |
+| `--no-env` | No | Remove a previously saved environment and do not save `PATH`. Cannot be combined with `--env`. |
 | `--insecure-dev` | No | Allow an `http://` server URL. Local development only. |
 
 Behaviour:
 
 - `configure` checks it can write the config folder, then calls `POST /api/agent/v1/register`,
   retrying network errors and `5xx` answers up to 5 attempts, and writes `agent.json` and
-  `credentials.json` (below). A refused registration prints the server's message and exits 1.
-- Running `configure` again with the same name re-registers. The server rotates the agent secret
+  `agent.json`, `agent.key` and `env.json` (below). A refused registration prints the server's message and exits 1.
+- Running `configure` again with the same name re-registers. The server replaces the agent public key
   and keeps the agent id. See [agents.md](agents.md#re-registration-and-secret-rotation).
 - Heartbeat interval and poll wait come from the server; there are no agent flags for them.
 - The agent downloads no externals in v1. A Windows agent needs Git for Windows 2.31 or later on
@@ -377,7 +380,7 @@ Behaviour:
 
 | Variable | Default | Required | Description |
 |---|---|---|---|
-| `CI_AGENT_CONFIG_DIR` | `/etc/agenthall` on Linux, `C:\ProgramData\agenthall` on Windows, `~/agenthall` on macOS | No | Config folder holding `agent.json` and `credentials.json`, for containers and tests. Unset, `run` and `service install` read the old folder (`/etc/ci-agent`, `C:\ProgramData\ci-agent`, `~/ci-agent`) while only that one has an `agent.json`; `configure` always writes the new one ([upgrading](agents.md#upgrading-from-ci-agent)). |
+| `CI_AGENT_CONFIG_DIR` | `/etc/agenthall` on Linux, `C:\ProgramData\agenthall` on Windows, `~/agenthall` on macOS | No | Config folder holding `agent.json`, `agent.key` and `env.json`. An old `ci-agent` folder is still read for migration. |
 
 `Agenthall` reads no other `CI_` variable.
 
@@ -391,11 +394,12 @@ line; `Agenthall` does not read them. The cloud-init example deletes its env fil
 
 | File or folder | Contents | Protection |
 |---|---|---|
-| `agent.json` | `url`, `agentId`, `name`, `pool`, `work`, `capabilities` (the `--capability` values), `heartbeatSeconds`, `pollWaitSeconds` | Linux: mode `0644`, owner root, so the service cannot change the work folder that `service install` reads as root. Windows: inherits the config folder's DACL. |
-| `credentials.json` | Agent secret (`cas_…`) | Linux: mode `0600` from creation, owner `agenthall`. macOS: mode `0600` from creation, owner the build user. Windows: created with the DACL `D:P(A;;FA;;;SY)(A;;FA;;;BA)`, `SYSTEM` and `Administrators` only. |
+| `agent.json` | `url`, `agentId`, `poolId`, `name`, `pool`, `work`, capabilities and timing | Linux: mode `0644`, owner root. Windows: inherits the config folder's DACL. |
+| `agent.key` | Ed25519 PKCS#8 private key | Mode `0600`; service account only (SYSTEM and Administrators on Windows). |
+| `env.json` | PATH plus repeatable `--env NAME` selections | Mode `0600`; service account only (SYSTEM and Administrators on Windows). |
 | `<work>/` | Job workspaces and the task cache | Linux: owned by `agenthall`. Windows: owner Administrators, DACL `D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)`. |
 
-`agent.json` and `credentials.json` live in `/etc/agenthall` on Linux, `C:\ProgramData\agenthall` on Windows and `~/agenthall` on macOS, or in `CI_AGENT_CONFIG_DIR`. On Windows `configure` sets the same owner and DACL as the work folder on the config folder, also when it already exists.
+These files live in `/etc/agenthall` on Linux, `C:\ProgramData\agenthall` on Windows and `~/agenthall` on macOS, or in `CI_AGENT_CONFIG_DIR`.
 
 Work folder layout:
 

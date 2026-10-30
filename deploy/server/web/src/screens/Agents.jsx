@@ -46,6 +46,7 @@ export default function Agents({ session, query: address }) {
   const [failed, setFailed] = useState(null);
   const toast = useToast();
   const edit = session.can('agents.edit');
+  const canUpdate = session.can('agents.update');
   const remove = session.can('agents.delete');
   const changed = () => agents.reload();
   const toggle = async (a) => {
@@ -60,6 +61,14 @@ export default function Agents({ session, query: address }) {
   };
   const more = (a) =>
     [
+      canUpdate && a.updateAvailable && { label: 'Update agent', onSelect: async () => {
+        setFailed(null);
+        try {
+          await api(`/api/agents/${a.id}/update`, { method: 'POST' });
+          toast(`Update requested for ${a.name}`);
+        } catch (e) { setFailed(e); }
+        changed();
+      } },
       edit && { label: a.enabled ? 'Disable agent' : 'Enable agent', onSelect: () => toggle(a) },
       remove && { label: 'Delete agent', danger: true, onSelect: () => setDeleting(a) },
     ].filter(Boolean);
@@ -94,7 +103,7 @@ export default function Agents({ session, query: address }) {
               </div>
             )}
             {rows.length > 0 && (
-              <Table label="Agents" head={['Name', 'Status', 'Pool', 'Version', 'Last heartbeat', 'Environments', ...(edit || remove ? [''] : [])]}>
+              <Table label="Agents" head={['Name', 'Status', 'Pool', 'Version', 'Update', 'Last heartbeat', 'Environments', ...(edit || remove || canUpdate ? [''] : [])]}>
                 {rows.map((a) => (
                   <tr key={a.id}>
                     <td className="whitespace-nowrap">
@@ -108,6 +117,10 @@ export default function Agents({ session, query: address }) {
                     </td>
                     <td className="font-mono text-[12.5px]">{a.pool}</td>
                     <td className="font-mono text-[12.5px]">{a.version}</td>
+                    <td className="text-sm">
+                      {a.updateStatus ? <span className={a.updateStatus === 'failed' ? 'font-semibold text-bad' : 'text-ink-2'}>{{ pending: 'Pending', updating: 'Updating', done: 'Updated', failed: 'Failed' }[a.updateStatus] ?? a.updateStatus}</span> : a.updateAvailable ? <span className="text-ink-2">Available</span> : <span className="text-ink-2">Current</span>}
+                      {a.updateError && <div className="max-w-64 text-xs text-bad">{a.updateError}</div>}
+                    </td>
                     <td className="text-sm whitespace-nowrap text-ink-2">
                       <Time iso={a.lastHeartbeatAt} />
                     </td>
@@ -120,7 +133,7 @@ export default function Agents({ session, query: address }) {
                         </div>
                       ))}
                     </td>
-                    {(edit || remove) && (
+                    {(edit || remove || canUpdate) && (
                       <td className="w-px text-right">
                         <OverflowMenu label={`More actions for ${a.name}`} items={more(a)} />
                       </td>

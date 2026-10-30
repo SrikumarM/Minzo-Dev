@@ -4,6 +4,7 @@ package cli
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"flag"
 	"fmt"
@@ -27,7 +28,7 @@ var (
 	hostname         = os.Hostname
 )
 
-// configure registers this machine and writes agent.json and credentials.json.
+// configure registers this machine and writes agent.json and agent.key.
 func configure(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
 	fs := flag.NewFlagSet("configure", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -39,6 +40,16 @@ func configure(args []string, stdout, stderr io.Writer, getenv func(string) stri
 	environment := fs.String("environment", "", "environment to join, as name or project/name")
 	tags := fs.String("tags", "", "comma-separated tags of the environment resource")
 	insecure := fs.Bool("insecure-dev", false, "allow an http:// URL (development only)")
+	noEnv := fs.Bool("no-env", false, "do not save PATH for service jobs")
+	var envNames []string
+	fs.Func("env", "environment variable to save (repeatable; PATH is saved automatically)", func(s string) error {
+		s = strings.TrimSpace(s)
+		if s == "" || strings.Contains(s, "=") {
+			return errors.New("want a variable name")
+		}
+		envNames = append(envNames, s)
+		return nil
+	})
 	caps := map[string]string{}
 	fs.Func("capability", "key=value user capability (repeatable)", func(s string) error {
 		k, v, ok := strings.Cut(s, "=")
@@ -60,6 +71,9 @@ func configure(args []string, stdout, stderr io.Writer, getenv func(string) stri
 		return exitUsage
 	case *tags != "" && *environment == "":
 		fmt.Fprintln(stderr, "Agenthall configure: --tags needs --environment")
+		return exitUsage
+	case *noEnv && len(envNames) > 0:
+		fmt.Fprintln(stderr, "Agenthall configure: --no-env cannot be combined with --env")
 		return exitUsage
 	}
 	fail := func(format string, a ...any) int {
@@ -84,8 +98,7 @@ func configure(args []string, stdout, stderr io.Writer, getenv func(string) stri
 	}
 
 	dir := agent.ConfigDir(getenv)
-	// A relative work folder would be a named volume in a container job's docker run -v.
-	if *work, err = filepath.Abs(*work); err != nil {
+	if *work, err = agent.ResolveWork(*work); err != nil {
 		return fail("--work %q: %v", *work, err)
 	}
 	for _, d := range []string{dir, *work} {
@@ -94,8 +107,12 @@ func configure(args []string, stdout, stderr io.Writer, getenv func(string) stri
 		}
 	}
 
+	public, private, err := agent.NewKey()
+	if err != nil {
+		return fail("create agent key: %v", err)
+	}
 	req := protocol.RegisterRequest{Token: *token, Name: *name, Pool: *pool, OS: agent.OSName(), Arch: agent.Arch(),
-		Version: version.Version, Capabilities: agent.Capabilities(*name, caps)}
+		Version: version.Version, Capabilities: agent.Capabilities(*name, caps), PublicKey: base64.RawStdEncoding.EncodeToString(public)}
 	if *environment != "" {
 		var ts []string
 		for _, t := range strings.Split(*tags, ",") {
@@ -121,11 +138,24 @@ func configure(args []string, stdout, stderr io.Writer, getenv func(string) stri
 		return fail("registration failed: %v", err)
 	}
 
-	cfg := agent.Config{URL: strings.TrimSuffix(*server, "/"), AgentID: reg.AgentID, Name: *name, Pool: *pool, Work: *work,
+	cfg := agent.Config{URL: strings.TrimSuffix(*server, "/"), AgentID: reg.AgentID, PoolID: reg.PoolID, Name: *name, Pool: *pool, Work: *work,
 		Capabilities: caps, HeartbeatSeconds: reg.HeartbeatSeconds, PollWaitSeconds: reg.PollWaitSeconds,
 		InstallID: agent.KeptInstallID(dir)}
-	if err := agent.Save(dir, cfg, agent.Credentials{Secret: reg.Secret}); err != nil {
+	if err := agent.SaveKey(dir, cfg, private); err != nil {
 		return fail("registered as agent %d, but writing %s failed: %v. Running configure again re-registers and spends another token use", reg.AgentID, dir, err)
+	}
+	if *noEnv {
+		if err := agent.RemoveEnv(dir); err != nil {
+			return fail("registered as agent %d, but removing %s failed: %v", reg.AgentID, filepath.Join(dir, agent.EnvFile), err)
+		}
+	} else {
+		saved := map[string]string{"PATH": getenv("PATH")}
+		for _, k := range envNames {
+			saved[k] = getenv(k)
+		}
+		if err := agent.SaveEnv(dir, saved); err != nil {
+			return fail("registered as agent %d, but writing %s failed: %v", reg.AgentID, filepath.Join(dir, agent.EnvFile), err)
+		}
 	}
 	fmt.Fprintf(stdout, "registered agent %s (id %d) in pool %s; files in %s\n", *name, reg.AgentID, *pool, dir)
 	return exitOK

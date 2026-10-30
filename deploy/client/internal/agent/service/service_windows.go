@@ -158,7 +158,9 @@ func (h *handler) Execute(_ []string, r <-chan svc.ChangeRequest, s chan<- svc.S
 			s <- status
 		case h.code = <-done:
 			// A service-specific exit code is a non-crash failure, so exit 3 does not restart.
-			return h.code != 0, uint32(h.code)
+			// Exit 4 is the updater handoff and deliberately uses a Win32 failure so recovery
+			// restarts the service after the detached helper has swapped the executable.
+			return h.code != 4, uint32(h.code)
 		}
 	}
 }

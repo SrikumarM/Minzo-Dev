@@ -5,9 +5,12 @@
 package agent
 
 import (
+	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -22,6 +25,7 @@ import (
 type Config struct {
 	URL     string `json:"url"`
 	AgentID int64  `json:"agentId"`
+	PoolID  int64  `json:"poolId"`
 	Name    string `json:"name"`
 	Pool    string `json:"pool"`
 	Work    string `json:"work"`
@@ -37,13 +41,16 @@ type Config struct {
 
 // Credentials is credentials.json.
 type Credentials struct {
-	Secret string `json:"secret"`
+	Secret     string             `json:"secret"`
+	PrivateKey ed25519.PrivateKey `json:"-"`
 }
 
 // The file names in the config directory.
 const (
 	ConfigFile      = "agent.json"
 	CredentialsFile = "credentials.json"
+	EnvFile         = "env.json"
+	KeyFile         = "agent.key"
 )
 
 // ServiceUser is the account the Linux service runs as.
@@ -100,14 +107,31 @@ func defaultDir(getenv func(string) string, name string) string {
 }
 
 // DefaultWork returns the default work folder.
-func DefaultWork(getenv func(string) string) string {
-	switch runtime.GOOS {
-	case "windows":
-		return filepath.Join(programData(getenv), "agenthall", "work")
-	case "darwin":
-		return filepath.Join(getenv("HOME"), "agenthall", "work")
+func DefaultWork(_ func(string) string) string {
+	exe, err := os.Executable()
+	if err == nil {
+		exe, err = filepath.EvalSymlinks(exe)
 	}
-	return "/var/lib/agenthall"
+	if err != nil {
+		return "_work"
+	}
+	return filepath.Join(filepath.Dir(exe), "_work")
+}
+
+// ResolveWork makes a relative work path relative to the agent executable, not the caller's
+// current directory. Configure stores the resulting absolute path.
+func ResolveWork(work string) (string, error) {
+	if filepath.IsAbs(work) {
+		return filepath.Clean(work), nil
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	if exe, err = filepath.EvalSymlinks(exe); err != nil {
+		return "", err
+	}
+	return filepath.Abs(filepath.Join(filepath.Dir(exe), work))
 }
 
 func programData(getenv func(string) string) string {
@@ -124,17 +148,19 @@ func Load(dir string) (Config, Credentials, error) {
 	if err := readJSON(filepath.Join(dir, ConfigFile), &c); err != nil {
 		return c, cr, err
 	}
-	if err := readJSON(filepath.Join(dir, CredentialsFile), &cr); err != nil {
+	if key, err := ReadKey(filepath.Join(dir, KeyFile)); err == nil {
+		cr.PrivateKey = key
+	} else if err := readJSON(filepath.Join(dir, CredentialsFile), &cr); err != nil {
 		return c, cr, err
 	}
-	if c.URL == "" || c.AgentID == 0 || cr.Secret == "" {
+	if c.URL == "" || c.AgentID == 0 || cr.Secret == "" && len(cr.PrivateKey) == 0 {
 		return c, cr, fmt.Errorf("%s is incomplete; run Agenthall configure again", dir)
 	}
 	if c.InstallID != "" && !installID.MatchString(c.InstallID) {
 		return c, cr, fmt.Errorf("%s: installId must be 32 lower-case hex digits", filepath.Join(dir, ConfigFile))
 	}
 	if !filepath.IsAbs(c.Work) { // configure stores it absolute; an older one may not have
-		w, err := filepath.Abs(c.Work)
+		w, err := ResolveWork(c.Work)
 		if err != nil {
 			return c, cr, err
 		}
@@ -241,6 +267,90 @@ func Save(dir string, c Config, cr Credentials) error {
 		return err
 	}
 	return giveToServiceUser(filepath.Join(dir, CredentialsFile))
+}
+
+// NewKey creates an Ed25519 private key for a new registration.
+func NewKey() (ed25519.PublicKey, ed25519.PrivateKey, error) { return ed25519.GenerateKey(rand.Reader) }
+
+// SaveKey writes agent.json and a PKCS#8 PEM private key, removing a legacy bearer credential.
+func SaveKey(dir string, c Config, key ed25519.PrivateKey) error {
+	cb, _ := json.MarshalIndent(c, "", "  ")
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		return err
+	}
+	if err := writeFile(dir, ConfigFile, append(cb, '\n'), false); err != nil {
+		return err
+	}
+	if err := writeFile(dir, KeyFile, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), true); err != nil {
+		return err
+	}
+	_ = os.Remove(filepath.Join(dir, CredentialsFile))
+	return giveToServiceUser(filepath.Join(dir, KeyFile))
+}
+
+// ReadKey reads a PKCS#8 PEM Ed25519 private key.
+func ReadKey(path string) (ed25519.PrivateKey, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	block, _ := pem.Decode(b)
+	if block == nil {
+		return nil, errors.New("private key is not PEM")
+	}
+	v, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if err != nil {
+		return nil, err
+	}
+	key, ok := v.(ed25519.PrivateKey)
+	if !ok {
+		return nil, errors.New("private key is not Ed25519")
+	}
+	return key, nil
+}
+
+// SaveEnv writes the configure-time environment selected for service jobs. PATH is normally the
+// only automatic entry; callers may add explicitly named non-secret variables.
+func SaveEnv(dir string, env map[string]string) error {
+	b, _ := json.MarshalIndent(env, "", "  ")
+	if err := writeFile(dir, EnvFile, append(b, '\n'), true); err != nil {
+		return err
+	}
+	return giveToServiceUser(filepath.Join(dir, EnvFile))
+}
+
+// ApplyEnv applies env.json when present. A missing file is compatible with older installs.
+func ApplyEnv(dir string) error {
+	var env map[string]string
+	b, err := os.ReadFile(filepath.Join(dir, EnvFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(b, &env); err != nil {
+		return fmt.Errorf("%s: %w", filepath.Join(dir, EnvFile), err)
+	}
+	for k, v := range env {
+		if strings.EqualFold(k, "CI_AGENT_CONFIG_DIR") {
+			continue
+		}
+		if err := os.Setenv(k, v); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// RemoveEnv removes a previously saved configure-time environment.
+func RemoveEnv(dir string) error {
+	err := os.Remove(filepath.Join(dir, EnvFile))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
 }
 
 func writeFile(dir, name string, data []byte, private bool) (err error) {

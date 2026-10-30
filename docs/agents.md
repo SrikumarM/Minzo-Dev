@@ -96,7 +96,7 @@ sequenceDiagram
     S->>D: each environment resolved among allowedEnvironments, and exists?
     S->>D: insert or take over the agent (secret hash, enabled unless held), replace its resources, uses + 1, audit
     S-->>A: {agentId, secret, heartbeatSeconds: 10, pollWaitSeconds: 30}
-    A->>A: write agent.json + credentials.json (restricted)
+    A->>A: write agent.json + agent.key + env.json
     VM->>A: Agenthall service install, then start the service
     loop every 10 s
         A->>S: POST /heartbeat {status, capabilities until accepted}
@@ -224,7 +224,8 @@ The agents a robot registered are listed by `GET /api/agents?registeredBy={id}`.
 
 ```
 Agenthall configure --url URL --token TOKEN --pool POOL [--name NAME] [--work DIR]
-                    [--environment ENV [--tags a,b]] [--capability key=value ...] [--insecure-dev]
+                    [--environment ENV [--tags a,b]] [--capability key=value ...]
+                    [--env NAME ... | --no-env] [--insecure-dev]
 Agenthall run                  # foreground: heartbeat and job poll until stopped
 Agenthall service install      # Windows: SCM service "agenthall"; Linux: systemd unit; macOS: LaunchAgent
 Agenthall service uninstall
@@ -239,7 +240,7 @@ Agenthall version
 | `--token` | yes | Registration token (`rt_…`) |
 | `--pool` | yes | Pool to join. Must be in the token's `allowedPools` |
 | `--name` | no | Agent name, unique per pool ignoring case: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`. Also the resource name in environments. Default: the host name |
-| `--work` | no | Work folder. Default: `/var/lib/agenthall` on Linux, `C:\ProgramData\agenthall\work` on Windows, `~/agenthall/work` on macOS |
+| `--work` | no | Work folder. Default: `_work` beside the Agenthall executable; relative values are resolved beside it |
 | `--environment` | no | One environment to join as a `virtualMachine` resource: a bare name, which must match exactly one of the token's environments, or `project/environment` |
 | `--tags` | no | Comma-separated tags for that resource, for example `iis,web`. Needs `--environment` |
 | `--capability` | no | `key=value` capability, reported with the detected ones. Repeatable |
@@ -250,7 +251,7 @@ What `configure` does:
 1. Checks the flags. It refuses an `http://` URL without `--insecure-dev`, and a host name that breaks the name rule when `--name` is not given.
 2. Creates the config folder and the work folder, and checks that it can write the config folder. A failure here stops it before it spends a token use. On Windows it also protects both folders ([Credentials storage](#credentials-storage)).
 3. Calls `POST /api/agent/v1/register`. A network error or a `5xx` answer is retried, up to 5 attempts, waiting 1 s and doubling. Any other error stops it with the server's message.
-4. Writes `agent.json` and `credentials.json`. If this fails after the server registered the agent, running `configure` again re-registers it and spends another token use.
+4. Writes `agent.json`, `agent.key` and `env.json`. If this fails after registration, configure again.
 
 Exit codes of `Agenthall`:
 
@@ -308,7 +309,7 @@ What it does:
 
 1. Creates the `agenthall` system user in the `docker` group, and writes the settings, including the registration token, to a root-only file (`0600`).
 2. Downloads the agent binary from the server.
-3. Registers: pool `linux-docker-prod`, environment `production` with tags `docker,orders`. `configure` gives `credentials.json` to the `agenthall` user.
+3. Registers: pool `linux-docker-prod`, environment `production` with tags `docker,orders`. `configure` gives `agent.key` to the `agenthall` user.
 4. Shreds the settings file, so the token does not stay on disk.
 5. Installs the systemd unit, then enables and starts the service.
 
@@ -317,7 +318,7 @@ What it does:
 `Agenthall service install`, run as root:
 
 1. Creates the system user `agenthall` when it is missing (`useradd --system`, no home folder created, shell `/usr/sbin/nologin`). It never adds the user to other groups, such as `docker`.
-2. Gives the work folder and `credentials.json` to `agenthall`, without following links. The config folder and `agent.json` stay owned by root and read-only to the service: install reads the work folder from `agent.json` as root, so the service account, and the jobs it runs, must not be able to change it. File modes are not changed, and nothing else in the folders.
+2. Gives the work folder and `agent.key` to `agenthall`, without following links. The config folder and `agent.json` stay owned by root and read-only to the service: install reads the work folder from `agent.json` as root, so the service account, and the jobs it runs, must not be able to change it. File modes are not changed, and nothing else in the folders.
 3. Writes `/etc/systemd/system/agenthall.service` and runs `systemctl daemon-reload`. It does not start the service.
 
 Running it again updates the unit. Without `systemctl` or `useradd` it fails and suggests running `Agenthall run` under your own supervisor. `Agenthall service uninstall` runs `systemctl disable --now agenthall` and deletes the unit; when there is no unit it does nothing.
@@ -419,7 +420,7 @@ mkdir -p ~/bin && cp Agenthall-darwin-arm64 ~/bin/Agenthall
 ~/bin/Agenthall service install
 ```
 
-`configure` writes `agent.json` and `credentials.json` (mode `0600`) to `~/agenthall`, and the work folder defaults to `~/agenthall/work`.
+`configure` writes `agent.json`, `agent.key` (mode `0600`) and `env.json` to `~/agenthall`; `_work` defaults beside the executable.
 
 ### LaunchAgent
 
@@ -451,9 +452,19 @@ On macOS the installers `InstallGo@1`, `InstallNode@1`, `InstallDotNet@1`, `Inst
 | File | Contents | Protection |
 |---|---|---|
 | `agent.json` | Server URL, agent id, name, pool, work folder (made absolute), `--capability` values, heartbeat and poll intervals, and the install id that names the containers of [container jobs](#container-jobs) | Linux: mode `0644`, owner root |
-| `credentials.json` | Agent secret | Linux: mode `0600` from creation, owner `agenthall`. macOS: mode `0600`, owner the build user. Windows: created with the protected DACL `D:P(A;;FA;;;SY)(A;;FA;;;BA)`: SYSTEM and Administrators only |
+| `agent.key` | Ed25519 private key in PKCS#8 PEM; the server stores only its public key | Linux: mode `0600` from creation, owner `agenthall`. macOS: mode `0600`, owner the build user. Windows: SYSTEM and Administrators only |
+| `env.json` | Configure-time PATH and variables explicitly selected with repeatable `--env`; `--no-env` removes it | Mode `0600`; service account only (SYSTEM and Administrators on Windows) |
 
-On Linux, `configure` run as root gives `credentials.json` to `agenthall` when that user exists; otherwise `service install` does it. `agent.json` and the config folder stay owned by root. On Windows the service runs as LocalSystem, so `configure` makes Administrators the owner of the config and work folders and sets the protected, inherited DACL `D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)` on them, also when they already exist. A user who created a folder first can then no longer change what the service reads.
+On Linux, `configure` run as root gives `agent.key` to `agenthall` when that user exists; otherwise `service install` does it. A legacy `credentials.json` is exchanged for a key at the next start and then removed. `agent.json` records both `pool` and `poolId`.
+
+## Updating agents from the dashboard
+
+An administrator with `agents.update` chooses **Update agent** or **Update all agents** for a pool.
+A busy agent finishes its job, drains, downloads the server's binary, verifies SHA-256, stages it,
+and exits for its service manager to restart. The dashboard shows pending, updating, done or failed.
+The old executable remains as `.old`; if the replacement cannot start its `version` command, the
+helper restores it before restart. Linux installations made by `install-agent.sh` use
+`/opt/agenthall`, which is writable only by the `agenthall` service account for this purpose.
 
 Example contents:
 
@@ -475,7 +486,7 @@ Example contents:
 {"secret": "cas_…"}
 ```
 
-Do not clone a configured agent, for example by baking `credentials.json` into a VM image. Two processes with one secret act as one agent: each one's heartbeats requeue or fail with `AgentLost` the dispatch the other claimed. Configure each machine with the registration token instead.
+Do not clone a configured agent or bake `agent.key` into a VM image. Configure each machine with the registration token instead.
 
 The secret is `cas_` followed by 43 characters. The server stores only its SHA-256. The secret works only on the agent API; it is never valid for the user API, git or object storage. Git goes through the job-token proxy, and artifacts use presigned URLs. See [security.md](security.md#token-types-and-lifetimes).
 
@@ -738,6 +749,6 @@ Milestone M5 settled the hold-until-enabled flag (`startDisabled`), the re-regis
 - **TBD:** joining several environments from the command line (the register API takes a list), and creating an environment at registration.
 - **TBD:** ARM64 agent builds and their downloads.
 - Settled after v1 (2026-10-29), with container jobs: Linux only, by the demand `containerJobs`; the agent's folders mounted at their own paths; `mapDockerSocket` off by default; values passed to `docker` by name ([Container jobs](#container-jobs), [ADR 0030](adr/0030-container-jobs-same-path-mounts.md)).
-- Settled in M15: v1 has no externals download; Windows agents need Git for Windows on `PATH`. The externals route and `CI_EXTERNALS_DIR` are post-v1 ([TD-101](tech-debt.md#register)). Checksums of downloaded agent binaries are part of [TD-16](tech-debt.md#register).
+- Settled in M15: v1 has no externals download; Windows agents need Git for Windows on `PATH`. Dashboard self-update and checksums were added after v1 ([ADR 0034](adr/0034-agent-self-update.md)).
 - Settled in M8: the temp, tools and spool folders ([Workspace layout](#workspace-layout)); steps run as the agent's service account ([security.md](security.md#pipeline-code-on-the-agent)); the stop grace, the report deadline and the requeue cap.
-- Tracked in [tech-debt.md](tech-debt.md): TD-05 (Node runtime must track a supported LTS line), TD-13 (no automated Windows end-to-end run, elevated `configure` and the service mode included), TD-16 (no agent self-update, no agent binary checksums), TD-19 (one job per agent), TD-38 (claims read 100 candidates), TD-39 (a dispatch wakes every poll of its pool), TD-40 (a fleet-wide partition marks every agent offline), TD-54 (no submodules), TD-55 (a process that leaves its process group escapes the kill on Linux), TD-210 (the macOS LaunchAgent restarts after a refused secret), TD-212 (macOS support never run on a real Mac), TD-223 (no containers in a deployment to VM resources), TD-224 (a stopped container step's process runs until the job ends), TD-225 (the agent's user has no name in a container image). TD-01 (watchdog grace) and TD-37 (placeholder runner) are resolved.
+- Tracked in [tech-debt.md](tech-debt.md): TD-05 (Node runtime must track a supported LTS line), TD-13 (no automated Windows end-to-end run, elevated `configure` and the service mode included), TD-19 (one job per agent), TD-38 (claims read 100 candidates), TD-39 (a dispatch wakes every poll of its pool), TD-40 (a fleet-wide partition marks every agent offline), TD-54 (no submodules), TD-55 (a process that leaves its process group escapes the kill on Linux), TD-210 (the macOS LaunchAgent restarts after a refused secret), TD-212 (macOS support never run on a real Mac), TD-223 (no containers in a deployment to VM resources), TD-224 (a stopped container step's process runs until the job ends), TD-225 (the agent's user has no name in a container image). TD-01 (watchdog grace), TD-16 (agent self-update) and TD-37 (placeholder runner) are resolved.

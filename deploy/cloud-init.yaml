@@ -32,15 +32,20 @@ write_files:
 runcmd:
   - set -eu
   - set -a; . /etc/agenthall/bootstrap.env; set +a
-  - curl -fsSL "$CI_URL/download/Agenthall-linux-amd64" -o /usr/local/bin/Agenthall
-  - chmod 0755 /usr/local/bin/Agenthall
+  - install -d -o agenthall -g agenthall -m 0755 /opt/agenthall
+  - curl -fsSL "$CI_URL/download/Agenthall-linux-amd64" -o /opt/agenthall/Agenthall
+  - >-
+    test "$(sha256sum /opt/agenthall/Agenthall | awk '{print $1}')" =
+    "$(curl -fsSL "$CI_URL/download/Agenthall-linux-amd64.sha256" | awk '{print $1}')"
+  - chmod 0755 /opt/agenthall/Agenthall
+  - chown agenthall:agenthall /opt/agenthall/Agenthall
   - install -d -o agenthall -g agenthall -m 0750 /var/lib/agenthall
   - >-
-    Agenthall configure --url "$CI_URL" --token "$CI_REG_TOKEN"
+    /opt/agenthall/Agenthall configure --url "$CI_URL" --token "$CI_REG_TOKEN"
     --pool "$CI_POOL" --environment "$CI_ENVIRONMENT" --tags "$CI_TAGS"
     --work /var/lib/agenthall
   - shred -u /etc/agenthall/bootstrap.env
-  # configure gives credentials.json to the agenthall user created above (agent.json stays root's);
+  # configure gives agent.key to the agenthall user created above (agent.json stays root's);
   # service install writes /etc/systemd/system/agenthall.service.
-  - Agenthall service install
+  - /opt/agenthall/Agenthall service install
   - systemctl enable --now agenthall

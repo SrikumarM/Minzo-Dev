@@ -1,8 +1,8 @@
-# Runbook: rotate a registration token and an agent secret
+# Runbook: rotate a registration token and an agent key
 
 > Status: the routes and commands below are implemented in milestone M5; robots in M14b. The **Tokens**, **Robots** and **Pools and agents** screens do the same as the API calls shown.
 
-Use this runbook to replace the registration token that new agents use, to rotate a robot, to rotate the secret of an existing agent, or to contain a leaked credential. Each procedure keeps the fleet deploying while you rotate.
+Use this runbook to replace the registration token that new agents use, to rotate a robot, to replace the key of an existing agent, or to contain a leaked credential. Each procedure keeps the fleet deploying while you rotate.
 
 Background: [../agents.md](../agents.md#registration-tokens), [../agents.md](../agents.md#robots), [../agents.md](../agents.md#re-registration-and-secret-rotation), [../security.md](../security.md#token-types-and-lifetimes).
 
@@ -20,7 +20,7 @@ The two credentials are independent:
 |---|---|---|
 | Registration token (`rt_…`) | Only by `Agenthall configure` | New registrations and re-registrations only. Running agents are not affected |
 | Robot (`rt_…`, never expires) | Only by `Agenthall configure`, from the autoscaler's secret store | VMs that boot after the rotation. Running agents are not affected |
-| Agent secret (`cas_…`) | Every agent API call | That one agent. It must re-run `configure` |
+| Agent private key (`agent.key`) | Signs assertions used to obtain one-hour `cat_…` access tokens | That one agent. It must re-run `configure` |
 
 ## Prerequisites and access
 
@@ -70,13 +70,13 @@ The two credentials are independent:
 
 5. **Clean up.** Search scripts and repositories for the old value, or for `rt_`, and remove it.
 
-### B. Rotate the secret of one agent
+### B. Replace the key of one agent
 
 1. **Wait until the agent is idle.** Check that `currentDispatchId` is `null` in `GET /api/agents`. A dispatch it is running when you re-register fails with `AgentLost`. For a deployment target, do not rotate during a deployment window.
 
 2. **Have a valid registration token** whose scope includes this agent's pool and environments. Each `configure` spends one of its `maxUses`. If the token has `startDisabled`, the agent ends disabled and you must enable it in step 5.
 
-3. **Re-run configure with the same name, pool, environment and tags.** The server rotates the secret and keeps the agent id. Pass `--environment` and `--tags` again: the agent's environment memberships become exactly the ones you pass.
+3. **Re-run configure with the same name, pool, environment and tags.** The server replaces the public key and keeps the agent id. Pass `--environment` and `--tags` again: the agent's environment memberships become exactly the ones you pass.
 
    Linux:
 
@@ -99,7 +99,7 @@ The two credentials are independent:
 
    Use the same `--name` as before (letter case does not matter). A different name registers a new agent instead of rotating this one.
 
-4. `credentials.json` now holds the new secret. The old secret stops working at once. The agent shows `offline` until the restarted service sends its first heartbeat.
+4. `agent.key` now holds the new private key. Assertions signed by the old key stop working at once. The agent shows `offline` until the restarted service obtains access and sends its first heartbeat.
 
 5. **Enable the agent if it is disabled.** Re-registration never enables an agent. If you disabled it first (procedure C), or the token has `startDisabled`, it stays disabled until you enable it:
 
@@ -111,7 +111,7 @@ The two credentials are independent:
 
 ### C. Contain a leaked credential
 
-1. **Agent secret or host compromised:** disable the agent at once. Its heartbeat then answers `drain: true` and it gets no more work:
+1. **Agent key or host compromised:** disable the agent at once. Its heartbeat then answers `drain: true` and it gets no more work:
 
    ```bash
    curl -sS -X PATCH https://ci.example.internal/api/agents/57 \
@@ -119,9 +119,9 @@ The two credentials are independent:
      -H "Content-Type: application/json" -d '{"enabled": false}'
    ```
 
-   Then rotate the secret (procedure B). The agent stays disabled after the rotation until an admin enables it (procedure B, step 5).
+   Then replace the key (procedure B). The agent stays disabled after the replacement until an admin enables it (procedure B, step 5).
 
-   If the host itself is compromised, delete the agent instead. Its secret stops working at once, its environment resources go with it, and the dispatch it was running and the queued dispatches pinned to it fail with `AgentLost`:
+   If the host itself is compromised, delete the agent instead. Its key and access stop working at once, its environment resources go with it, and the dispatch it was running and the queued dispatches pinned to it fail with `AgentLost`:
 
    ```bash
    curl -sS -X DELETE https://ci.example.internal/api/agents/57 \

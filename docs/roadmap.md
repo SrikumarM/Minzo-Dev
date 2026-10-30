@@ -708,7 +708,7 @@ and after a halted rolling deploy (shown as mixed).
 
 | # | Item | Default if not decided |
 |---|---|---|
-| O1 | Product name (module, SDK package, binaries) | `ci-*` binaries, module `github.com/batikair/pipelines` |
+| O1 | Product name (module, SDK package, binaries) | Settled: AgentHall; `Agenthall*` binaries; module path remains `github.com/batikair/pipelines` ([ADR 0032](adr/0032-product-name-agenthall.md)) |
 | O2 | Identifier for the `ms-git-repos` connection kind | `ms-git-repos` (allowlisted) |
 | O3 | Redeploy: allow template-repo checkout at the pinned SHA, or zero git | Settled in M9: pinned-SHA checkout ([ADR 0017](adr/0017-artifact-records-resolve-and-redeploy-runs.md)) |
 | O4 | Registry mirror hostname in examples | `registry.internal/mirror/*` placeholder |

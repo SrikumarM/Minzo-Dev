@@ -17,14 +17,18 @@ $token = 'rt_REPLACE_ME'
 $agentDir = 'C:\Program Files\AgentHall'
 
 New-Item -ItemType Directory -Force -Path $agentDir | Out-Null
-Invoke-WebRequest -UseBasicParsing "$url/download/Agenthall-windows-amd64.exe" -OutFile "$agentDir\Agenthall.exe"
+$agentExe = "$agentDir\Agenthall.exe"
+Invoke-WebRequest -UseBasicParsing "$url/download/Agenthall-windows-amd64.exe" -OutFile $agentExe
+$expected = ((Invoke-WebRequest -UseBasicParsing "$url/download/Agenthall-windows-amd64.exe.sha256").Content -split '\s+')[0].ToLowerInvariant()
+$actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $agentExe).Hash.ToLowerInvariant()
+if ($actual -ne $expected) { Remove-Item -LiteralPath $agentExe -Force; throw 'AgentHall download checksum mismatch.' }
 
-& "$agentDir\Agenthall.exe" configure --url $url --token $token `
+& $agentExe configure --url $url --token $token `
     --pool windows-iis-prod --environment production --tags 'iis,web' `
     --work 'D:\ci\_work'
 if ($LASTEXITCODE -ne 0) { throw "Agenthall configure failed ($LASTEXITCODE)" }
 
-& "$agentDir\Agenthall.exe" service install
+& $agentExe service install
 if ($LASTEXITCODE -ne 0) { throw "Agenthall service install failed ($LASTEXITCODE)" }
 Start-Service agenthall
 </powershell>

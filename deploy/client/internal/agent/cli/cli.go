@@ -31,11 +31,13 @@ const (
 	exitFailed  = 1
 	exitUsage   = 2
 	exitRefused = 3
+	exitUpdate  = 4
 )
 
 const usage = `usage:
   Agenthall configure --url URL --token TOKEN --pool POOL [--name NAME] [--work DIR]
-                      [--environment ENV [--tags a,b]] [--capability key=value ...] [--insecure-dev]
+                      [--environment ENV [--tags a,b]] [--capability key=value ...]
+                      [--env NAME ... | --no-env] [--insecure-dev]
   Agenthall run
   Agenthall service install | uninstall
   Agenthall version
@@ -67,6 +69,12 @@ func Run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 			}
 		}()
 		return runAgent(sig, slog.New(slog.NewTextHandler(stderr, nil)), getenv)
+	case cmd == "apply-update" && len(rest) == 1:
+		if err := agent.ApplyUpdate(rest[0]); err != nil {
+			fmt.Fprintln(stderr, "Agenthall update:", err)
+			return exitFailed
+		}
+		return exitOK
 	case cmd == "service" && len(rest) == 1 && (rest[0] == "install" || rest[0] == "uninstall"):
 		return serviceCmd(rest[0], stdout, stderr, getenv)
 	}
@@ -77,6 +85,10 @@ func Run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 // runAgent runs the agent until a stop signal ends it or its secret is refused.
 func runAgent(sig <-chan service.Signal, log *slog.Logger, getenv func(string) string) int {
 	dir := agent.LoadDir(getenv)
+	if err := agent.ApplyEnv(dir); err != nil {
+		log.Error("cannot apply saved environment", "err", err)
+		return exitFailed
+	}
 	c, cr, err := agent.Load(dir)
 	if err != nil {
 		log.Error("cannot start", "err", err)
@@ -94,12 +106,35 @@ func runAgent(sig <-chan service.Signal, log *slog.Logger, getenv func(string) s
 		log.Warn("the containers and networks a container job left could not be removed", "err", err)
 	}
 	client := agent.NewClient(c.URL, cr.Secret)
+	if len(cr.PrivateKey) == 0 {
+		public, private, keyErr := agent.NewKey()
+		if keyErr != nil {
+			log.Error("cannot create agent key", "err", keyErr)
+			return exitFailed
+		}
+		if keyErr = client.UpgradeKey(context.Background(), public); keyErr != nil {
+			log.Error("cannot upgrade the legacy agent credential", "err", keyErr)
+			return exitFailed
+		}
+		if keyErr = agent.SaveKey(dir, c, private); keyErr != nil {
+			log.Error("the server accepted the agent key but it could not be saved", "err", keyErr)
+			return exitFailed
+		}
+		cr.Secret, cr.PrivateKey = "", private
+		client = agent.NewClient(c.URL, "")
+	}
+	client.UseKey(c.AgentID, cr.PrivateKey)
+	updateVersion, updateStatus, updateError := agent.UpdateResult(c.Work)
 	caps := agent.Capabilities(c.Name, c.Capabilities)
 	cfg := executor.Config{Client: client, Work: c.Work, Secret: cr.Secret, Agent: agentVariables(c), Capabilities: len(caps),
 		InstallID: installID}
 	l := &agent.Loop{Client: client, Log: log.With("agent", c.Name),
 		Caps: caps, Heartbeat: seconds(c.HeartbeatSeconds, 10),
 		PollWait: seconds(c.PollWaitSeconds, 30),
+		Version:  version.Version, UpdateVersion: updateVersion, UpdateStatus: updateStatus, UpdateError: updateError,
+		Update: func(ctx context.Context, u protocol.AgentUpdate) error {
+			return agent.StageUpdate(ctx, client, c.Work, u)
+		},
 		Runner: func(ctx context.Context, ctl *executor.Control, raw json.RawMessage) (protocol.CompleteRequest, bool) {
 			return executor.Run(ctx, cfg, ctl, raw)
 		}}
@@ -123,6 +158,9 @@ func runAgent(sig <-chan service.Signal, log *slog.Logger, getenv func(string) s
 	if err := l.Run(context.Background()); errors.Is(err, agent.ErrRefused) {
 		log.Error(err.Error())
 		return exitRefused
+	} else if errors.Is(err, agent.ErrUpdateReady) {
+		log.Info("update staged; exiting for the service manager to restart", "version", version.Version)
+		return exitUpdate
 	}
 	log.Info("stopped")
 	return exitOK

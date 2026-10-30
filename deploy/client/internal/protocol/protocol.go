@@ -97,6 +97,29 @@ type RegisterRequest struct {
 	Arch         string               `json:"arch"`
 	Version      string               `json:"version"`
 	Capabilities map[string]string    `json:"capabilities"`
+	PublicKey    string               `json:"publicKey,omitempty"`
+}
+
+// AgentTokenRequest is an Ed25519-signed short-lived assertion. Signature covers the JSON of
+// AgentTokenClaims exactly as Marshal encodes it.
+type AgentTokenClaims struct {
+	AgentID int64 `json:"agentId"`
+	IAT     int64 `json:"iat"`
+	Exp     int64 `json:"exp"`
+}
+
+type AgentTokenRequest struct {
+	AgentTokenClaims
+	Signature string `json:"signature"`
+}
+
+type AgentTokenResponse struct {
+	Token     string `json:"token"`
+	ExpiresAt int64  `json:"expiresAt"`
+}
+
+type AgentKeyRequest struct {
+	PublicKey string `json:"publicKey"`
 }
 
 // EnvironmentRequest names an environment to join, bare or as project/environment, and the
@@ -109,6 +132,7 @@ type EnvironmentRequest struct {
 // RegisterResponse carries the agent's secret, shown only here.
 type RegisterResponse struct {
 	AgentID          int64  `json:"agentId"`
+	PoolID           int64  `json:"poolId"`
 	Secret           string `json:"secret"`
 	HeartbeatSeconds int    `json:"heartbeatSeconds"`
 	PollWaitSeconds  int    `json:"pollWaitSeconds"`
@@ -117,15 +141,27 @@ type RegisterResponse struct {
 // HeartbeatRequest is the body of POST /heartbeat. Capabilities are sent until a heartbeat
 // carrying them is accepted.
 type HeartbeatRequest struct {
-	Status       string            `json:"status"`
-	DispatchID   *int64            `json:"dispatchId,omitempty"`
-	Capabilities map[string]string `json:"capabilities,omitempty"`
+	Status        string            `json:"status"`
+	DispatchID    *int64            `json:"dispatchId,omitempty"`
+	Capabilities  map[string]string `json:"capabilities,omitempty"`
+	Version       string            `json:"version,omitempty"`
+	UpdateVersion string            `json:"updateVersion,omitempty"`
+	UpdateStatus  string            `json:"updateStatus,omitempty"`
+	UpdateError   string            `json:"updateError,omitempty"`
+}
+
+// AgentUpdate is a same-server binary update requested by an administrator.
+type AgentUpdate struct {
+	Version string `json:"version"`
+	URL     string `json:"url"`
+	SHA256  string `json:"sha256"`
 }
 
 // HeartbeatResponse lists the dispatches the agent must stop and whether it may claim work.
 type HeartbeatResponse struct {
-	Cancel []int64 `json:"cancel"`
-	Drain  bool    `json:"drain"`
+	Cancel []int64      `json:"cancel"`
+	Drain  bool         `json:"drain"`
+	Update *AgentUpdate `json:"update,omitempty"`
 }
 
 // JobMessage is the envelope of a claimed job. The fields that describe the job itself are stored

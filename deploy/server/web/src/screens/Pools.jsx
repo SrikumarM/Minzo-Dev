@@ -56,6 +56,7 @@ export default function Pools({ session }) {
   const [removing, setRemoving] = useState(null);
   const toast = useToast();
   const canDelete = session.can('pools.delete');
+  const canUpdate = session.can('agents.update');
   const newPool = session.can('pools.create') && (
     <button type="button" className="primary" onClick={() => setCreating(true)}>
       New pool
@@ -88,9 +89,18 @@ export default function Pools({ session }) {
                   <a className="font-semibold" href={`/agents?pool=${encodeURIComponent(p.name)}`} aria-label={`Show agents of ${p.name}`}>
                     Show agents
                   </a>
-                  {canDelete && (
+                  {(canDelete || canUpdate) && (
                     <span className="ml-2 inline-block align-middle">
-                      <OverflowMenu label={`More actions for pool ${p.name}`} items={[{ label: 'Delete', danger: true, onSelect: () => setRemoving(p) }]} />
+                      <OverflowMenu label={`More actions for pool ${p.name}`} items={[
+                        canUpdate && { label: 'Update all agents', onSelect: async () => {
+                          try {
+                            const r = await api(`/api/pools/${p.id}/agents/update`, { method: 'POST' });
+                            toast(`Update requested for ${r.agents} agents in ${p.name}`);
+                            pools.reload();
+                          } catch (e) { toast(e.message || 'Pool update failed'); }
+                        } },
+                        canDelete && { label: 'Delete', danger: true, onSelect: () => setRemoving(p) },
+                      ].filter(Boolean)} />
                     </span>
                   )}
                 </td>

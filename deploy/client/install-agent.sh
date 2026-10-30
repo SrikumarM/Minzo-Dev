@@ -27,14 +27,21 @@ bin=""
 for f in "$here/Agenthall-linux-amd64" "$here/dist/Agenthall-linux-amd64"; do
 	[ -f "$f" ] && { bin="$f"; break; }
 done
+install_dir=/opt/agenthall
+mkdir -p "$install_dir"
 if [ -n "$bin" ]; then
-	install -m 0755 "$bin" /usr/local/bin/Agenthall
+	install -m 0755 "$bin" "$install_dir/Agenthall"
 else
-	curl -fsSL "$url/download/Agenthall-linux-amd64" -o /usr/local/bin/Agenthall
-	chmod 0755 /usr/local/bin/Agenthall
+	curl -fsSL "$url/download/Agenthall-linux-amd64" -o "$install_dir/Agenthall"
+	expected="$(curl -fsSL "$url/download/Agenthall-linux-amd64.sha256" | awk '{print $1}')"
+	actual="$(sha256sum "$install_dir/Agenthall" | awk '{print $1}')"
+	[ "$actual" = "$expected" ] || { echo "AgentHall download checksum mismatch" >&2; exit 1; }
+	chmod 0755 "$install_dir/Agenthall"
 fi
 
-/usr/local/bin/Agenthall configure --url "$url" --token "$token" --pool "$pool" --name "$name"
-/usr/local/bin/Agenthall service install
+"$install_dir/Agenthall" configure --url "$url" --token "$token" --pool "$pool" --name "$name"
+"$install_dir/Agenthall" service install
+# The service account may replace only this product directory during a verified self-update.
+chown agenthall:agenthall "$install_dir"
 systemctl enable --now agenthall
 systemctl --no-pager status agenthall

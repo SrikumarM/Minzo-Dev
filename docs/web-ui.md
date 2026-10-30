@@ -585,6 +585,7 @@ Two pages share one strip of two links above them and one sidebar item, **Pools 
 |---|---|---|
 | **Enable agent** or **Disable agent** (overflow) | `agents.edit` | `PATCH /api/agents/{id}` with `enabled` |
 | Edit user capabilities (in the detail, one `name=value` per line) | `agents.edit` | `PATCH /api/agents/{id}` with `userCapabilities` |
+| **Update agent** (overflow), or **Update all agents** on a pool | `agents.update` | Requests the server's current checksum-verified AgentHall build; status is pending, updating, done or failed |
 | **Delete agent** (overflow). The confirmation says this also removes its environment resources and stops its secret working. | `agents.delete` | `DELETE /api/agents/{id}` |
 
 ## 10. Tokens and robots

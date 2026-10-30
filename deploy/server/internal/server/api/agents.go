@@ -3,12 +3,17 @@
 package api
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/batikair/pipelines/internal/protocol"
 	"github.com/batikair/pipelines/internal/server/rbac"
 	"github.com/batikair/pipelines/internal/server/store"
 	"github.com/jackc/pgx/v5"
@@ -22,6 +27,10 @@ type agentJSON struct {
 	OS                string             `json:"os"`
 	Arch              string             `json:"arch"`
 	Version           string             `json:"version"`
+	UpdateAvailable   bool               `json:"updateAvailable"`
+	UpdateVersion     string             `json:"updateVersion,omitempty"`
+	UpdateStatus      string             `json:"updateStatus,omitempty"`
+	UpdateError       string             `json:"updateError,omitempty"`
 	Status            string             `json:"status"`
 	Enabled           bool               `json:"enabled"`
 	LastHeartbeatAt   *string            `json:"lastHeartbeatAt"`
@@ -34,6 +43,7 @@ type agentJSON struct {
 
 func toAgent(a store.Agent) agentJSON {
 	out := agentJSON{ID: a.ID, Pool: a.Pool, Name: a.Name, Hostname: a.Hostname, OS: a.OS, Arch: a.Arch, Version: a.Version,
+		UpdateVersion: a.UpdateRequestedVersion, UpdateStatus: a.UpdateStatus, UpdateError: a.UpdateError,
 		Status: a.State, Enabled: a.Enabled, CurrentDispatchID: a.CurrentDispatchID, Capabilities: a.SystemCapabilities,
 		UserCapabilities: a.UserCapabilities, Environments: a.Environments, RegisteredAt: ts(a.RegisteredAt)}
 	if a.LastHeartbeatAt != nil {
@@ -41,6 +51,35 @@ func toAgent(a store.Agent) agentJSON {
 		out.LastHeartbeatAt = &s
 	}
 	return out
+}
+
+func (s *Server) agentRelease(osName, arch string) (protocol.AgentUpdate, error) {
+	var name string
+	switch strings.ToLower(osName) + "/" + strings.ToLower(arch) {
+	case "linux/x64", "linux/amd64":
+		name = "Agenthall-linux-amd64"
+	case "windows/x64", "windows/amd64":
+		name = "Agenthall-windows-amd64.exe"
+	default:
+		return protocol.AgentUpdate{}, badRequest("no centrally published AgentHall binary for %s/%s", osName, arch)
+	}
+	s.releaseOnce.Do(func() {
+		s.agentReleases = make(map[string]protocol.AgentUpdate, 2)
+		s.releaseErrors = make(map[string]error, 2)
+		for _, releaseName := range []string{"Agenthall-linux-amd64", "Agenthall-windows-amd64.exe"} {
+			b, err := os.ReadFile(filepath.Join(s.opts.AgentDir, releaseName))
+			if err != nil {
+				s.releaseErrors[releaseName] = &apiError{status: http.StatusServiceUnavailable, code: "agent_binary_missing", msg: "the server has no published " + releaseName}
+				continue
+			}
+			h := sha256.Sum256(b)
+			s.agentReleases[releaseName] = protocol.AgentUpdate{Version: s.opts.AgentVersion, URL: "/download/" + releaseName, SHA256: hex.EncodeToString(h[:])}
+		}
+	})
+	if err := s.releaseErrors[name]; err != nil {
+		return protocol.AgentUpdate{}, err
+	}
+	return s.agentReleases[name], nil
 }
 
 // agentStates are the values of an agent's status and of the ?status= filter.
@@ -73,6 +112,8 @@ func (s *Server) agents(c *call) error {
 	items := make([]agentJSON, len(as))
 	for i, a := range as {
 		items[i] = toAgent(a)
+		_, releaseErr := s.agentRelease(a.OS, a.Arch)
+		items[i].UpdateAvailable = releaseErr == nil && a.Version != s.opts.AgentVersion
 	}
 	writeJSON(c.w, http.StatusOK, paged(items, limit, func(a agentJSON) int64 { return a.ID }))
 	return nil
@@ -179,5 +220,64 @@ func (s *Server) deleteAgent(c *call) error {
 		return err
 	}
 	c.w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func (s *Server) requestAgentUpdate(c *call) error {
+	id, err := pathID(c, "id")
+	if err != nil {
+		return notFound("agent")
+	}
+	err = s.tx(c, func(tx pgx.Tx) error {
+		a, err := store.AgentByID(c.ctx(), tx, id)
+		if err != nil {
+			return err
+		}
+		if _, err := s.agentRelease(a.OS, a.Arch); err != nil {
+			return err
+		}
+		if a.Version == s.opts.AgentVersion {
+			return conflictErr("agent %q already runs %s", a.Name, s.opts.AgentVersion)
+		}
+		if err := store.RequestAgentUpdate(c.ctx(), tx, id, s.opts.AgentVersion); err != nil {
+			return err
+		}
+		return c.audit(tx, "agent.update.request", "agent", itoa(id), map[string]any{"version": s.opts.AgentVersion})
+	})
+	if errors.Is(err, store.ErrNotFound) {
+		return notFound("agent")
+	}
+	if err != nil {
+		return err
+	}
+	c.w.WriteHeader(http.StatusAccepted)
+	return nil
+}
+
+func (s *Server) requestPoolUpdate(c *call) error {
+	id, err := pathID(c, "id")
+	if err != nil {
+		return notFound("pool")
+	}
+	var n int64
+	err = s.tx(c, func(tx pgx.Tx) error {
+		if _, err := store.PoolNameByID(c.ctx(), tx, id); err != nil {
+			return err
+		}
+		// A pool may contain mixed operating systems; only centrally published platforms are queued.
+		var err error
+		n, err = store.RequestPoolUpdate(c.ctx(), tx, id, s.opts.AgentVersion)
+		if err != nil {
+			return err
+		}
+		return c.audit(tx, "agent.update.pool.request", "pool", itoa(id), map[string]any{"version": s.opts.AgentVersion, "agents": n})
+	})
+	if errors.Is(err, store.ErrNotFound) {
+		return notFound("pool")
+	}
+	if err != nil {
+		return err
+	}
+	writeJSON(c.w, http.StatusAccepted, map[string]any{"agents": n, "version": s.opts.AgentVersion})
 	return nil
 }

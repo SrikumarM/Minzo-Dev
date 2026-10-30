@@ -10,7 +10,7 @@ After=network-online.target docker.service
 Type=simple
 User=agenthall
 Group=agenthall
-ExecStart=/usr/local/bin/Agenthall run
+ExecStart=/opt/agenthall/Agenthall run
 Restart=on-failure
 RestartSec=5
 RestartPreventExitStatus=3
@@ -20,7 +20,7 @@ KillSignal=SIGTERM
 TimeoutStopSec=300
 NoNewPrivileges=true
 ProtectSystem=full
-ReadWritePaths=/var/lib/agenthall
+ReadWritePaths=/opt/agenthall/_work /opt/agenthall
 
 [Install]
 WantedBy=multi-user.target

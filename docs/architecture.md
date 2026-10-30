@@ -178,7 +178,7 @@ and `scheduler` share them without an import cycle.
 
 | Component | Package | Responsibility |
 |---|---|---|
-| Config and registration | `agent`, `agent/cli` | `configure` flags, `agent.json` and `credentials.json` with their protection, the agent API client, re-registration, exit codes. See [configuration.md](configuration.md). |
+| Config and registration | `agent`, `agent/cli` | `configure` flags, `agent.json`, `agent.key` and `env.json`, short-lived access tokens, re-registration and exit codes. See [configuration.md](configuration.md). |
 | Heartbeat | `agent` | Every 10 s: report status and current dispatch, and capabilities until accepted; receive cancel list and drain flag. |
 | Poll | `agent` | Long-poll `jobs/next` after the first accepted heartbeat, back-off with jitter, one job at a time; a `busy` heartbeat is accepted before a job starts. Stop signals: the first lets the job end, the second kills it. |
 | Capabilities | `agent` | Detect name, OS, architecture, version, host name and tools on `PATH`, and bash through the script tasks' resolver; lay `--capability` values over them. |
@@ -530,7 +530,7 @@ refused registration, with the name, pool and client address ([security.md](secu
 - KMS-backed master key and key rotation.
 - OIDC / SSO login.
 - Multi-region or HA object storage.
-- Agent self-update.
+- Automatic unattended updates; dashboard-requested same-server updates are built ([ADR 0034](adr/0034-agent-self-update.md)).
 - Windows container jobs (O6), Kubernetes and canary strategies.
 
 ## 13. Decision records
@@ -566,3 +566,6 @@ refused registration, with the name, pool and client address ([security.md](secu
 | [0029](adr/0029-plugin-tasks-import-and-agent-runtime.md) | Plugin tasks are imported as immutable bundles, pinned at compile and run by the agent with its own SDKs |
 | [0030](adr/0030-container-jobs-same-path-mounts.md) | Container jobs run on Linux agents by demand, mount the agent's folders at their own paths, start in a server-added Initialize containers step, and pass every value to `docker` by name |
 | [0031](adr/0031-global-template-libraries.md) | Template libraries are global like pools, apply to every project or to chosen ones, are judged on the global role, and show their files as an explorer tree |
+| [0032](adr/0032-product-name-agenthall.md) | AgentHall is the product name and existing wire names remain compatible |
+| [0033](adr/0033-agent-key-sign-in.md) | Agents use Ed25519 keys and short-lived access tokens |
+| [0034](adr/0034-agent-self-update.md) | Administrators request checksum-verified, same-server agent updates from the dashboard |

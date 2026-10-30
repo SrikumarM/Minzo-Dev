@@ -308,7 +308,7 @@ The task then appears on the Guide home in the web UI and in `GET /api/tasks`. A
 
 ## Agent cache
 
-When a job runs a plugin task, the agent downloads the bundle once, with its agent secret:
+When a job runs a plugin task, the agent downloads the bundle once, with its short-lived agent access token:
 
 ```
 GET /api/agent/v1/tasks/<id>/<version>.zip
@@ -405,7 +405,7 @@ Settled when the plugin tasks were built after v1 ([ADR 0029](adr/0029-plugin-ta
 - **PowerShell SDK names:** the names in the table above are final.
 - **API upload:** `POST /api/tasks/import` (permission `tasks.import`), beside `Agenthall-server task import`.
 - **O1, the SDK package name:** `@ci/task-sdk`.
-- **Bundle download:** any enabled agent may download any imported task with its agent secret, without the job token: a bundle holds no secret ([api/agent-protocol.md](api/agent-protocol.md#get-tasksidversionzip)). The agent caches the checked zip, checks it again on every use and extracts it for each step under the job's temp folder.
+- **Bundle download:** any enabled agent may download any imported task with its agent access token, without the job token: a bundle holds no secret ([api/agent-protocol.md](api/agent-protocol.md#get-tasksidversionzip)). The agent caches the checked zip, checks it again on every use and extracts it for each step under the job's temp folder.
 - **Node.js:** only a copy from `https://nodejs.org/dist` whose sha256 was verified.
 - **Older agents:** no server-side routing by agent version. An agent built before plugin tasks ignores `task.id` and fails the step with `the task <name>@<version> is not available on this agent`. The server does not route plugin steps by agent version, and `minimumAgentVersion` is checked only by the agent that runs the step.
 - **`CI_ACCESS_TOKEN`:** not set, unlike the first design: the job token never enters a step's environment.

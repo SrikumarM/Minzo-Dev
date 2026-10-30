@@ -532,8 +532,9 @@ stateDiagram-v2
 PNG: [flowcharts-detailed-05a-agent-register-claim.png](diagrams/flowcharts-detailed-05a-agent-register-claim.png)
 
 Shows the first half of the agent protocol. All paths are under `/api/agent/v1`. Every call is
-made by the agent. Registration carries the registration token in its body. Every later call
-carries the agent secret (`cas_`), and every call about a dispatch carries the job token (`jt_`).
+made by the agent. Registration carries the registration token and a new Ed25519 public key in its body.
+The agent signs an assertion to obtain a one-hour access token (`cat_`) for later calls, and every
+call about a dispatch also carries the job token (`jt_`).
 Secrets and connections are opened at claim time and exist only in that one reply. Follows
 `internal/server/api/agentapi.go`, `internal/server/dispatcher/claim.go`,
 `internal/server/store/agents.go`, `internal/agent/run.go` and `internal/protocol/protocol.go`.
@@ -546,11 +547,13 @@ sequenceDiagram
     participant DB as PostgreSQL
 
     Note over A,S: Base path /api/agent/v1. The agent always dials out.
-    A->>S: register (token rt_, name, pool, environments, OS, capabilities)
+    A->>S: register (token rt_, public key, name, pool, environments, OS, capabilities)
     S->>DB: lock token row, check expiry, uses and allowed pools
     S->>DB: upsert agent by pool and name, join environments, audit agent.register
-    S-->>A: agentId, secret cas_, heartbeatSeconds 10, pollWaitSeconds 30
-    Note over A: Credentials are stored in credentials.json
+    S-->>A: agentId, poolId, heartbeatSeconds 10, pollWaitSeconds 30
+    Note over A: Private key is stored in agent.key; PATH and selected variables in env.json
+    A->>S: token (agentId, issued/expiry times, Ed25519 signature)
+    S-->>A: one-hour access token cat_
 
     loop every 10 s while running
         A->>S: heartbeat (status idle or busy, dispatchId, capabilities until accepted)
@@ -689,7 +692,7 @@ stopped. Follows `internal/agent/executor/executor.go`, `control.go` and `joblog
 
 ```mermaid
 flowchart TD
-    J0["Job message decoded.<br/>Masker built from secrets, job token, agent secret,<br/>connection auth"] --> J1["Reporter and spool created"]
+    J0["Job message decoded.<br/>Masker built from secrets, job token, agent access,<br/>connection auth"] --> J1["Reporter and spool created"]
     J1 --> J2["Record 0: Initialize job"]
     J2 --> J3["prepare: variables, secrets, read-only names,<br/>empty _temp, folders _work/definitionId/s, a, b,<br/>TestResults, _tool, workspace.clean"]
     J3 -- "fails" --> JF["Result Failed, issue added"]

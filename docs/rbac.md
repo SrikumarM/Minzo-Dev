@@ -82,6 +82,7 @@ The catalogue is fixed by the product (`internal/server/rbac/catalogue.go`), in 
 | `pools.delete` | Pools | Delete pools, and with force their agents | Global |  | All |  |  |  |  |  |
 | `agents.view` | Agents | View agents | Global | yes | All | All | All |  | All | All |
 | `agents.edit` | Agents | Enable, disable and edit agents | Global | yes | All |  |  |  |  |  |
+| `agents.update` | Agents | Update agents from the server build | Global | yes | All |  |  |  |  |  |
 | `agents.delete` | Agents | Delete agents | Global | yes | All |  |  |  |  |  |
 | `regtokens.view` | Tokens | View registration tokens | Global | yes | All |  |  |  |  |  |
 | `regtokens.create` | Tokens | Create registration tokens | Global |  | All |  |  |  |  |  |
@@ -206,7 +207,7 @@ Environments belong to a project, so their routes are judged in the environment'
 
   See [environments-and-approvals.md](environments-and-approvals.md#5-who-can-approve) and [tasks/ManualApproval.md](tasks/ManualApproval.md).
 - Every mutation refused with `403` or `409` by a signed-in caller writes one `access.denied` row, in its own transaction. Refused reads, `401` and `429` write none.
-- The agent API (`/api/agent/v1`) does not use RBAC. It has its own route table and gate, which read only the `Authorization` header: the agent secret (`cas_…`), plus the job token (`X-Job-Token`) on job-scoped calls. Cookies are ignored and no CSRF header is needed. An API token gets `401` there, and the user API gives `401` to an agent secret. See [api/agent-protocol.md](api/agent-protocol.md#authentication).
+- The agent API (`/api/agent/v1`) does not use RBAC. It has its own route table and gate, which read only the `Authorization` header: the short-lived agent access token (`cat_…`), plus the job token (`X-Job-Token`) on job-scoped calls. The public `/token` route verifies an Ed25519 assertion first. Cookies are ignored and no CSRF header is needed. An API token gets `401` there, and the user API gives `401` to agent credentials. See [api/agent-protocol.md](api/agent-protocol.md#authentication).
 - The webhook endpoint (`/api/hooks/{connectionId}`) has no session and sits outside both route tables. It is verified with the connection's webhook secret. See [security.md](security.md#webhook-verification).
 - The git proxy (`/api/agent/v1/git/…`) sits outside both route tables too. It accepts only a running dispatch's job token, as `Authorization: Bearer`. See [api/agent-protocol.md](api/agent-protocol.md#git-smart-http-proxy).
 
@@ -232,6 +233,7 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `GET /api/pools`, `POST /api/pools` | `pools.view`, `pools.create` |
 | `DELETE /api/pools/{id}`, `GET /api/pools/{id}/delete-preview` | `pools.delete`; a delete that removes agents, tokens or robots also needs `agents.delete`, `regtokens.revoke` or `robots.revoke` at All |
 | `GET /api/agents`, `PATCH /api/agents/{id}`, `DELETE /api/agents/{id}` | `agents.view`, `agents.edit`, `agents.delete` |
+| `POST /api/agents/{id}/update`, `POST /api/pools/{id}/agents/update` | `agents.update` |
 | `GET /api/tasks` | `tasks.view` |
 | `POST /api/tasks/import` | `tasks.import` |
 | `GET /api/guide`, `GET /api/guide/{page}` | `guide.view` |

@@ -61,7 +61,7 @@ How the platform reacts to a lost agent:
    Test-NetConnection ci.example.internal -Port 443     # or the port of CI_PUBLIC_URL
    ```
 
-   A service that stopped with exit code 3 had its secret refused: the agent was deleted or re-registered elsewhere. It does not restart on its own; run `configure` again ([rotate-registration-token-and-agent-secret.md](rotate-registration-token-and-agent-secret.md)).
+   A service that stopped with exit code 3 had its credential refused: the agent was deleted or re-registered elsewhere. It does not restart on its own; run `configure` again ([rotate-registration-token-and-agent-secret.md](rotate-registration-token-and-agent-secret.md)).
 
 3. **Act on the case that matches.**
 

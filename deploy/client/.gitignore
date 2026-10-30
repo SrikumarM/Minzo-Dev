@@ -4,6 +4,8 @@
 /dist/
 /Agenthall-linux-amd64
 /Agenthall-windows-amd64.exe
+/Agenthall-linux-amd64.sha256
+/Agenthall-windows-amd64.exe.sha256
 /ci-agent-linux-amd64
 /ci-agent-windows-amd64.exe
 *.syso

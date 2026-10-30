@@ -37,4 +37,9 @@ x86_64-w64-mingw32-windres --preprocessor=cpp -O coff -i "$rc" -o "$syso"
 ldflags="-s -w -X github.com/batikair/pipelines/internal/version.Version=$VERSION"
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$ldflags" -o Agenthall-linux-amd64 ./cmd/Agenthall
 CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$ldflags" -o Agenthall-windows-amd64.exe ./cmd/Agenthall
+test "$(./Agenthall-linux-amd64 version)" = "Agenthall $VERSION"
+x86_64-w64-mingw32-objdump -x Agenthall-windows-amd64.exe | grep -q '\.rsrc'
+strings -el Agenthall-windows-amd64.exe | grep -q 'AgentHall'
+sha256sum Agenthall-linux-amd64 >Agenthall-linux-amd64.sha256
+sha256sum Agenthall-windows-amd64.exe >Agenthall-windows-amd64.exe.sha256
 echo "built Agenthall-linux-amd64 and Agenthall-windows-amd64.exe, version $VERSION"

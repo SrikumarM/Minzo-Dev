@@ -79,7 +79,7 @@ KillSignal=SIGTERM
 TimeoutStopSec=300
 NoNewPrivileges=true
 ProtectSystem=full
-ReadWritePaths=` + work + `
+ReadWritePaths=` + work + ` ` + filepath.Dir(exe) + `
 
 [Install]
 WantedBy=multi-user.target
@@ -112,7 +112,7 @@ func (s Systemd) run(name string, args ...string) error {
 	return nil
 }
 
-// Install creates the agenthall user when missing, gives it the work folder and credentials.json,
+// Install creates the agenthall user when missing, gives it the work folder and agent.key,
 // writes the unit and reloads systemd. It never adds the user to other groups (AS11). Running it
 // again updates the unit. The config folder and agent.json stay owned by root: install runs as
 // root and reads the work path from agent.json, so the service account must not be able to change
@@ -131,7 +131,7 @@ func (s Systemd) Install() error {
 		return err
 	}
 	// Lchown: a link planted in the work folder is changed itself, never its target.
-	for _, p := range []string{s.Work, filepath.Join(s.Config, "credentials.json")} {
+	for _, p := range []string{s.Work, filepath.Join(s.Config, "credentials.json"), filepath.Join(s.Config, "agent.key"), filepath.Join(s.Config, "env.json")} {
 		if err := os.Lchown(p, uid, gid); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}

@@ -4,6 +4,8 @@ package store
 
 import (
 	"context"
+	"crypto/ed25519"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -16,24 +18,27 @@ import (
 
 // Agent is a registered agent as admins and readers see it.
 type Agent struct {
-	ID                 int64
-	PoolID             int64
-	Pool               string
-	Name               string
-	Hostname           string
-	OS                 string
-	Arch               string
-	Version            string
-	State              string // idle, busy, offline or disabled
-	Enabled            bool
-	LastHeartbeatAt    *time.Time
-	CurrentDispatchID  *int64
-	SystemCapabilities map[string]string
-	UserCapabilities   map[string]string
-	Environments       []Membership
-	RegisteredAt       time.Time
-	RegisteredBy       *int64 // the token or robot that last registered it
-	Owner              *int64 // the creator of that token or robot: the agent's owner by plan R18
+	ID                     int64
+	PoolID                 int64
+	Pool                   string
+	Name                   string
+	Hostname               string
+	OS                     string
+	Arch                   string
+	Version                string
+	UpdateRequestedVersion string
+	UpdateStatus           string
+	UpdateError            string
+	State                  string // idle, busy, offline or disabled
+	Enabled                bool
+	LastHeartbeatAt        *time.Time
+	CurrentDispatchID      *int64
+	SystemCapabilities     map[string]string
+	UserCapabilities       map[string]string
+	Environments           []Membership
+	RegisteredAt           time.Time
+	RegisteredBy           *int64 // the token or robot that last registered it
+	Owner                  *int64 // the creator of that token or robot: the agent's owner by plan R18
 }
 
 // Membership is an agent's resource in an environment.
@@ -45,7 +50,7 @@ type Membership struct {
 
 const agentCols = `a.id, a.pool_id, p.name, a.name, a.hostname, a.os, a.arch, a.version, ` + agentState + `, a.enabled,
 	a.last_heartbeat_at, (SELECT d.id FROM dispatches d WHERE d.agent_id = a.id AND d.status = 'running'),
-	a.system_capabilities, a.user_capabilities,
+	a.system_capabilities, a.user_capabilities, coalesce(a.update_requested_version, ''), a.update_status, a.update_error,
 	coalesce((SELECT jsonb_agg(jsonb_build_object('project', pr.name, 'environment', e.name, 'tags', r.tags) ORDER BY pr.name, e.name)
 		FROM environment_resources r JOIN environments e ON e.id = r.environment_id JOIN projects pr ON pr.id = e.project_id
 		WHERE r.agent_id = a.id), '[]'),
@@ -55,7 +60,8 @@ const agentCols = `a.id, a.pool_id, p.name, a.name, a.hostname, a.os, a.arch, a.
 func scanAgent(row pgx.Row) (Agent, error) {
 	var a Agent
 	err := row.Scan(&a.ID, &a.PoolID, &a.Pool, &a.Name, &a.Hostname, &a.OS, &a.Arch, &a.Version, &a.State, &a.Enabled,
-		&a.LastHeartbeatAt, &a.CurrentDispatchID, &a.SystemCapabilities, &a.UserCapabilities, &a.Environments, &a.RegisteredAt,
+		&a.LastHeartbeatAt, &a.CurrentDispatchID, &a.SystemCapabilities, &a.UserCapabilities, &a.UpdateRequestedVersion,
+		&a.UpdateStatus, &a.UpdateError, &a.Environments, &a.RegisteredAt,
 		&a.RegisteredBy, &a.Owner)
 	return a, err
 }
@@ -102,6 +108,20 @@ func UpdateAgent(ctx context.Context, db DB, id int64, enabled *bool, userCaps m
 		user_capabilities = coalesce($3::jsonb, user_capabilities) WHERE id = $1`, id, enabled, nullMap(userCaps)))
 }
 
+// RequestAgentUpdate asks an agent to install version on its next idle heartbeat.
+func RequestAgentUpdate(ctx context.Context, db DB, id int64, version string) error {
+	return affected(db.Exec(ctx, `UPDATE agents SET update_requested_version = $2, update_status = 'pending',
+		update_error = '', update_requested_at = now(), update_finished_at = NULL WHERE id = $1`, id, version))
+}
+
+// RequestPoolUpdate asks every agent of pool id not already on version to update.
+func RequestPoolUpdate(ctx context.Context, db DB, poolID int64, version string) (int64, error) {
+	tag, err := db.Exec(ctx, `UPDATE agents SET update_requested_version = $2, update_status = 'pending',
+		update_error = '', update_requested_at = now(), update_finished_at = NULL
+		WHERE pool_id = $1 AND version <> $2 AND lower(os) IN ('linux','windows') AND lower(arch) IN ('x64','amd64')`, poolID, version)
+	return tag.RowsAffected(), err
+}
+
 // DeleteAgent deletes agent id with its resources. The dispatch it runs and the queued ones pinned
 // to it fail with AgentLost first, so none is left running without an agent or becomes claimable
 // by another agent.
@@ -121,6 +141,8 @@ func DeleteAgent(ctx context.Context, tx pgx.Tx, id int64) error {
 type AgentKey struct {
 	ID                 int64
 	PoolID             int64
+	OS                 string
+	Arch               string
 	Enabled            bool
 	SystemCapabilities map[string]string
 	UserCapabilities   map[string]string
@@ -129,9 +151,53 @@ type AgentKey struct {
 // AgentBySecret returns the agent whose secret has hash, or ErrNotFound.
 func AgentBySecret(ctx context.Context, db DB, hash []byte) (AgentKey, error) {
 	var k AgentKey
-	err := db.QueryRow(ctx, `SELECT id, pool_id, enabled, system_capabilities, user_capabilities FROM agents
-		WHERE secret_hash = $1`, hash).Scan(&k.ID, &k.PoolID, &k.Enabled, &k.SystemCapabilities, &k.UserCapabilities)
+	err := db.QueryRow(ctx, `SELECT id, pool_id, os, arch, enabled AND update_requested_version IS NULL,
+		system_capabilities, user_capabilities FROM agents WHERE secret_hash = $1`, hash).
+		Scan(&k.ID, &k.PoolID, &k.OS, &k.Arch, &k.Enabled, &k.SystemCapabilities, &k.UserCapabilities)
 	return k, one(err)
+}
+
+// AgentByAccess returns an agent for an unexpired short-lived access token.
+func AgentByAccess(ctx context.Context, db DB, hash []byte) (AgentKey, error) {
+	var k AgentKey
+	err := db.QueryRow(ctx, `SELECT id, pool_id, os, arch, enabled AND update_requested_version IS NULL,
+		system_capabilities, user_capabilities FROM agents
+		WHERE access_hash = $1 AND access_expires_at > now()`, hash).
+		Scan(&k.ID, &k.PoolID, &k.OS, &k.Arch, &k.Enabled, &k.SystemCapabilities, &k.UserCapabilities)
+	return k, one(err)
+}
+
+// IssueAgentAccess verifies a non-replayed assertion and stores the new access token hash.
+func IssueAgentAccess(ctx context.Context, tx pgx.Tx, claims protocol.AgentTokenClaims, signature, accessHash []byte,
+	now time.Time) error {
+	var public []byte
+	var last *time.Time
+	if err := one(tx.QueryRow(ctx, `SELECT public_key, last_assertion_at FROM agents WHERE id = $1 FOR UPDATE`, claims.AgentID).
+		Scan(&public, &last)); err != nil {
+		return err
+	}
+	iat, exp := time.Unix(claims.IAT, 0), time.Unix(claims.Exp, 0)
+	if len(public) != ed25519.PublicKeySize || exp.Before(now.Add(-time.Minute)) || iat.After(now.Add(time.Minute)) ||
+		exp.After(iat.Add(5*time.Minute)) || !exp.After(iat) || last != nil && !iat.After(*last) {
+		return ErrRefused
+	}
+	b, _ := json.Marshal(claims)
+	if !ed25519.Verify(ed25519.PublicKey(public), b, signature) {
+		return ErrRefused
+	}
+	_, err := tx.Exec(ctx, `UPDATE agents SET access_hash = $2, access_expires_at = $3,
+		last_assertion_at = $4 WHERE id = $1`, claims.AgentID, accessHash, now.Add(time.Hour), iat)
+	return err
+}
+
+// SetAgentKey upgrades a legacy bearer-secret agent to public-key authentication.
+func SetAgentKey(ctx context.Context, db DB, id int64, secretHash, public []byte) error {
+	if len(public) != ed25519.PublicKeySize {
+		return ErrRefused
+	}
+	return affected(db.Exec(ctx, `UPDATE agents SET public_key = $3, secret_hash = NULL,
+		access_hash = NULL, access_expires_at = NULL, last_assertion_at = NULL
+		WHERE id = $1 AND secret_hash = $2`, id, secretHash, public))
 }
 
 // Errors of a refused registration, besides ErrNotFound (missing pool or environment) and
@@ -173,6 +239,7 @@ type Registration struct {
 	Version      string
 	Capabilities map[string]string
 	SecretHash   []byte
+	PublicKey    []byte
 }
 
 // Registered describes a successful registration.
@@ -251,16 +318,18 @@ func Register(ctx context.Context, tx pgx.Tx, r Registration) (Registered, error
 	// The robot rule sits in the upsert's WHERE, which judges the existing row once it is locked,
 	// so a concurrent first registration of the name cannot slip past it. A refused takeover
 	// updates nothing and returns no row.
-	err = tx.QueryRow(ctx, `INSERT INTO agents (pool_id, name, hostname, os, arch, version, secret_hash, enabled, system_capabilities,
+	err = tx.QueryRow(ctx, `INSERT INTO agents (pool_id, name, hostname, os, arch, version, secret_hash, public_key, enabled, system_capabilities,
 			registration_token_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, NOT $8::boolean, $9, $10)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOT $9::boolean, $10, $11)
 		ON CONFLICT (pool_id, lower(name)) DO UPDATE SET hostname = EXCLUDED.hostname, os = EXCLUDED.os,
-			arch = EXCLUDED.arch, version = EXCLUDED.version, secret_hash = EXCLUDED.secret_hash,
-			enabled = agents.enabled AND NOT $8::boolean, online = false, offline_at = now(), reported_state = 'idle',
+			arch = EXCLUDED.arch, version = EXCLUDED.version, secret_hash = EXCLUDED.secret_hash, public_key = EXCLUDED.public_key,
+			access_hash = NULL, access_expires_at = NULL, last_assertion_at = NULL,
+			enabled = agents.enabled AND NOT $9::boolean, online = false, offline_at = now(), reported_state = 'idle',
 			system_capabilities = EXCLUDED.system_capabilities, registration_token_id = EXCLUDED.registration_token_id
-		WHERE NOT $11::boolean OR agents.registration_token_id = $10
+		WHERE NOT $12::boolean OR agents.registration_token_id = $11
 		RETURNING id, name, xmax = 0`,
-		out.PoolID, r.Name, r.Hostname, r.OS, r.Arch, r.Version, r.SecretHash, hold, caps, out.TokenID, out.Robot).Scan(&out.AgentID, &out.Name, &inserted)
+		out.PoolID, r.Name, r.Hostname, r.OS, r.Arch, r.Version, nullBytes(r.SecretHash), nullBytes(r.PublicKey), hold, caps, out.TokenID, out.Robot).
+		Scan(&out.AgentID, &out.Name, &inserted)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, refuse(ErrTakeover, unknownToken)
 	}
@@ -337,18 +406,25 @@ func resolveEnvironment(allowed []string, name string) (string, error) {
 
 // Beat is one heartbeat.
 type Beat struct {
-	SecretHash   []byte
-	Status       string
-	DispatchID   *int64            // the dispatch the agent reports running
-	Capabilities map[string]string // nil: unchanged
-	LostAfter    time.Duration     // how old an unreported claim must be before it is requeued or failed
+	AgentID       int64
+	SecretHash    []byte
+	Status        string
+	DispatchID    *int64            // the dispatch the agent reports running
+	Capabilities  map[string]string // nil: unchanged
+	LostAfter     time.Duration     // how old an unreported claim must be before it is requeued or failed
+	Version       string
+	UpdateVersion string
+	UpdateStatus  string
+	UpdateError   string
 }
 
 // BeatResult is the server's side of a heartbeat.
 type BeatResult struct {
-	AgentID int64
-	Enabled bool
-	Cancel  []int64
+	AgentID       int64
+	Enabled       bool
+	Cancel        []int64
+	UpdateVersion string
+	UpdateStatus  string
 }
 
 // Heartbeat records b: the agent is online now. A dispatch the agent reports is started; one that
@@ -360,8 +436,18 @@ type BeatResult struct {
 func Heartbeat(ctx context.Context, tx pgx.Tx, b Beat) (BeatResult, error) {
 	var out BeatResult
 	err := tx.QueryRow(ctx, `UPDATE agents SET last_heartbeat_at = now(), online = true, offline_at = NULL,
-		reported_state = $2, system_capabilities = coalesce($3::jsonb, system_capabilities)
-		WHERE secret_hash = $1 RETURNING id, enabled`, b.SecretHash, b.Status, nullMap(b.Capabilities)).Scan(&out.AgentID, &out.Enabled)
+		reported_state = $3, system_capabilities = coalesce($4::jsonb, system_capabilities),
+		version = CASE WHEN $5 <> '' THEN $5 ELSE version END,
+		update_status = CASE WHEN $6 <> '' AND update_requested_version = $8 THEN $6 WHEN update_requested_version = $5 THEN 'done'
+			WHEN update_requested_version IS NOT NULL AND update_requested_version <> $5 AND update_status = 'pending' THEN 'updating'
+			ELSE update_status END,
+		update_requested_version = CASE WHEN update_requested_version = $5 OR ($6 = 'failed' AND update_requested_version = $8) THEN NULL ELSE update_requested_version END,
+		update_error = CASE WHEN $6 <> '' AND update_requested_version = $8 THEN $7 WHEN update_requested_version = $5 THEN '' ELSE update_error END,
+		update_finished_at = CASE WHEN ($6 IN ('done','failed') AND update_requested_version = $8) OR update_requested_version = $5 THEN now() ELSE update_finished_at END
+		WHERE id = $1 AND (secret_hash = $2 OR (access_hash = $2 AND access_expires_at > now()))
+		RETURNING id, enabled, coalesce(update_requested_version, ''), update_status`,
+		b.AgentID, b.SecretHash, b.Status, nullMap(b.Capabilities), b.Version, b.UpdateStatus, b.UpdateError, b.UpdateVersion).
+		Scan(&out.AgentID, &out.Enabled, &out.UpdateVersion, &out.UpdateStatus)
 	if err != nil {
 		return out, one(err)
 	}
@@ -440,4 +526,11 @@ func nonNil(s []string) []string {
 		return []string{}
 	}
 	return s
+}
+
+func nullBytes(b []byte) any {
+	if len(b) == 0 {
+		return nil
+	}
+	return b
 }

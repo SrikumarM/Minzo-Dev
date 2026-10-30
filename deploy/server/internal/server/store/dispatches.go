@@ -286,7 +286,9 @@ type Claimed struct {
 // already runs a dispatch.
 func Claim(ctx context.Context, tx pgx.Tx, agent int64, secretHash []byte, ids []int64, tokenHash []byte, token string) (Claimed, error) {
 	var c Claimed
-	if err := one(tx.QueryRow(ctx, `SELECT id FROM agents WHERE id = $1 AND secret_hash = $2 AND enabled AND online
+	if err := one(tx.QueryRow(ctx, `SELECT id FROM agents WHERE id = $1
+		AND (secret_hash = $2 OR (access_hash = $2 AND access_expires_at > now())) AND enabled AND online
+		AND update_requested_version IS NULL
 		FOR SHARE`, agent, secretHash).Scan(&agent)); err != nil {
 		return c, err
 	}

@@ -1882,6 +1882,19 @@ Response `200 OK` with the agent. An unknown agent is `404 not_found`. Audited a
 
 Permission: `agents.delete`, global role; at Own, only on the caller's own agents. Deletes the agent and its environment resources. Its secret stops working at once. The dispatch it was running, and the queued dispatches pinned to it, fail with the issue `AgentLost`. Response `204 No Content`. Audited as `agent.delete`.
 
+### POST /api/agents/{id}/update
+
+Permission: `agents.update`, global role. Requests the server's current AgentHall version for one
+agent. The agent drains after its active job, verifies the same-server binary's SHA-256, swaps it
+and restarts. Response `202 Accepted`; an agent already current is `409 conflict` and an OS or
+architecture without a published binary is `400 bad_request`. Audited as `agent.update.request`.
+
+### POST /api/pools/{id}/agents/update
+
+Permission: `agents.update`, global role. Requests the current version for every eligible Linux
+and Windows x64 agent in the pool. Response `202` with `{agents,version}`. An unknown pool is
+`404 not_found`. Audited as `agent.update.pool.request`.
+
 ## Admin
 
 ### Registration tokens

@@ -17,6 +17,7 @@ const TokenPrefix = "cit_"
 const (
 	RegTokenPrefix    = "rt_"
 	AgentSecretPrefix = "cas_"
+	AgentAccessPrefix = "cat_"
 	JobTokenPrefix    = "jt_"
 )
 
@@ -25,6 +26,9 @@ func NewRegToken() (value string, hash []byte) { return prefixed(RegTokenPrefix)
 
 // NewAgentSecret returns a new agent secret and the hash stored for it.
 func NewAgentSecret() (value string, hash []byte) { return prefixed(AgentSecretPrefix) }
+
+// NewAgentAccess returns a short-lived access credential issued after a signed assertion.
+func NewAgentAccess() (value string, hash []byte) { return prefixed(AgentAccessPrefix) }
 
 // NewJobToken returns a new job token and the hash stored for it.
 func NewJobToken() (value string, hash []byte) { return prefixed(JobTokenPrefix) }

@@ -32,7 +32,12 @@ New-Item -ItemType Directory -Force -Path $dir | Out-Null
 # next to this script, or in dist\ where make cross puts it
 $local = @((Join-Path $PSScriptRoot 'Agenthall-windows-amd64.exe'), (Join-Path $PSScriptRoot 'dist\Agenthall-windows-amd64.exe')) | Where-Object { Test-Path $_ } | Select-Object -First 1
 if ($local) { Copy-Item $local $exe -Force }
-else { Invoke-WebRequest -UseBasicParsing "$Url/download/Agenthall-windows-amd64.exe" -OutFile $exe }
+else {
+    Invoke-WebRequest -UseBasicParsing "$Url/download/Agenthall-windows-amd64.exe" -OutFile $exe
+    $expected = ((Invoke-WebRequest -UseBasicParsing "$Url/download/Agenthall-windows-amd64.exe.sha256").Content -split '\s+')[0].ToLowerInvariant()
+    $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash.ToLowerInvariant()
+    if ($actual -ne $expected) { Remove-Item -LiteralPath $exe -Force; throw 'AgentHall download checksum mismatch.' }
+}
 
 $cfg = @('configure', '--url', $Url, '--token', $Token, '--pool', $Pool, '--name', $Name, '--work', $Work)
 if ($Environment) { $cfg += @('--environment', $Environment) }

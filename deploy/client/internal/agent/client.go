@@ -5,6 +5,8 @@ package agent
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +15,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/batikair/pipelines/internal/protocol"
@@ -20,15 +23,92 @@ import (
 
 // Client calls the agent API of one server.
 type Client struct {
-	base   string
-	secret string
-	http   *http.Client
+	server      string
+	base        string
+	secret      string
+	http        *http.Client
+	mu          sync.Mutex
+	agentID     int64
+	key         ed25519.PrivateKey
+	accessUntil time.Time
+}
+
+// UseKey enables signed assertions and short-lived access tokens.
+func (c *Client) UseKey(agentID int64, key ed25519.PrivateKey) { c.agentID, c.key = agentID, key }
+
+func (c *Client) ensureAccess(ctx context.Context) error {
+	if len(c.key) == 0 {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.secret != "" && time.Until(c.accessUntil) > 5*time.Minute {
+		return nil
+	}
+	now := time.Now()
+	claims := protocol.AgentTokenClaims{AgentID: c.agentID, IAT: now.Unix(), Exp: now.Add(5 * time.Minute).Unix()}
+	b, _ := json.Marshal(claims)
+	reqBody := protocol.AgentTokenRequest{AgentTokenClaims: claims, Signature: base64.RawStdEncoding.EncodeToString(ed25519.Sign(c.key, b))}
+	var body bytes.Buffer
+	if err := json.NewEncoder(&body).Encode(reqBody); err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/token", &body)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("agent token request answered %s", resp.Status)
+	}
+	var out protocol.AgentTokenResponse
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return err
+	}
+	c.secret, c.accessUntil = out.Token, time.Unix(out.ExpiresAt, 0)
+	return nil
+}
+
+func (c *Client) bearer() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.secret
 }
 
 // NewClient returns a client of the server at base that authenticates with secret ("" before
 // registration).
 func NewClient(base, secret string) *Client {
-	return &Client{base: strings.TrimSuffix(base, "/") + protocol.BasePath, secret: secret, http: &http.Client{}}
+	server := strings.TrimSuffix(base, "/")
+	return &Client{server: server, base: server + protocol.BasePath, secret: secret, http: &http.Client{}}
+}
+
+// DownloadUpdate downloads a same-server update path. Arbitrary and cross-origin URLs are
+// refused so a compromised update row cannot turn the agent into a general downloader.
+func (c *Client) DownloadUpdate(ctx context.Context, path string, w io.Writer) error {
+	if !strings.HasPrefix(path, "/download/Agenthall-") || strings.Contains(path, "..") {
+		return fmt.Errorf("update URL %q is not an AgentHall download on this server", path)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.server+path, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("download answered %s", resp.Status)
+	}
+	_, err = io.Copy(w, io.LimitReader(resp.Body, 256<<20))
+	return err
 }
 
 // APIError is an error answer of the server.
@@ -90,6 +170,11 @@ const (
 // the answer to out when it is an io.Writer. It returns the status, which is 204 when there was no
 // content.
 func (c *Client) do(ctx context.Context, method, path string, timeout time.Duration, headers map[string]string, body, out any) (int, error) {
+	if path != "/register" && path != "/token" {
+		if err := c.ensureAccess(ctx); err != nil {
+			return 0, err
+		}
+	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var rd io.Reader
@@ -111,8 +196,8 @@ func (c *Client) do(ctx context.Context, method, path string, timeout time.Durat
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	if c.secret != "" {
-		req.Header.Set("Authorization", "Bearer "+c.secret)
+	if secret := c.bearer(); secret != "" {
+		req.Header.Set("Authorization", "Bearer "+secret)
 	}
 	for k, v := range headers {
 		req.Header.Set(k, v)
@@ -149,6 +234,13 @@ func (c *Client) Register(ctx context.Context, r protocol.RegisterRequest) (prot
 	var out protocol.RegisterResponse
 	_, err := c.do(ctx, "POST", "/register", requestTimeout, nil, r, &out)
 	return out, err
+}
+
+// UpgradeKey replaces a legacy long-lived bearer secret with an Ed25519 public key.
+func (c *Client) UpgradeKey(ctx context.Context, public ed25519.PublicKey) error {
+	_, err := c.do(ctx, "POST", "/key", requestTimeout, nil,
+		protocol.AgentKeyRequest{PublicKey: base64.RawStdEncoding.EncodeToString(public)}, nil)
+	return err
 }
 
 // Heartbeat reports the agent's status.
