@@ -6,7 +6,7 @@ This page explains what the platform is, why it exists, how to use it, and where
 every design document lives. Start here if you are evaluating, building or contributing to it.
 
 Working name: the final product name is open item O1 (see [roadmap](docs/roadmap.md#open-items)).
-Until then the binaries are `ci-server`, `ci-agent` and `ci-migrate`, and the Go module is
+Until then the binaries are `Agenthall-server`, `Agenthall` and `Agenthall-migrate`, and the Go module is
 `github.com/batikair/pipelines`.
 
 ## What it is
@@ -15,9 +15,9 @@ The platform is a self-hosted CI/CD engine, published under Apache-2.0. It has t
 
 | Part | What it does |
 |---|---|
-| `ci-server` (Go) | Receives git webhooks, compiles YAML pipelines, enforces access control and approval gates, schedules work, stores state in PostgreSQL and artifacts in S3-compatible storage. Serves the web UI. |
-| `ci-agent` (Go) | Runs on build machines and deployment targets (Linux and Windows; macOS too, not yet run on a real Mac). Pulls jobs from the server over outbound HTTPS, runs the steps, streams logs back. |
-| `ci-migrate` (Go, separate module) | One-time converter for existing pipeline YAML. See [docs/migration/README.md](docs/migration/README.md). |
+| `Agenthall-server` (Go) | Receives git webhooks, compiles YAML pipelines, enforces access control and approval gates, schedules work, stores state in PostgreSQL and artifacts in S3-compatible storage. Serves the web UI. |
+| `Agenthall` (Go) | Runs on build machines and deployment targets (Linux and Windows; macOS too, not yet run on a real Mac). Pulls jobs from the server over outbound HTTPS, runs the steps, streams logs back. |
+| `Agenthall-migrate` (Go, separate module) | One-time converter for existing pipeline YAML. See [docs/migration/README.md](docs/migration/README.md). |
 
 Pipelines use the stage / job / step / deployment YAML style that many teams already know: the
 same keywords, the template system, the expression syntax and the deployment strategies. The
@@ -70,7 +70,7 @@ platform implements that language independently under its own vendor-neutral nam
 
 The steps below use the web UI; every step has an API equivalent ([docs/api/rest.md](docs/api/rest.md)).
 
-**1. Start the server stack** (PostgreSQL, S3-compatible storage, `ci-server`):
+**1. Start the server stack** (PostgreSQL, S3-compatible storage, `Agenthall-server`):
 
 The stack needs two secrets in the environment and a TLS certificate for `localhost` in
 `deploy/tls/server.crt` and `deploy/tls/server.key` (the folder is gitignored):
@@ -101,10 +101,10 @@ equivalent is `POST /api/regtokens` (see [docs/api/rest.md](docs/api/rest.md)).
 server's certificate (add it to the system trust store if it is self-signed):
 
 ```sh
-sudo curl -fsSL https://localhost:8443/download/ci-agent-linux-amd64 -o /usr/local/bin/ci-agent
-sudo chmod 0755 /usr/local/bin/ci-agent
-sudo ci-agent configure --url https://localhost:8443 --token rt_xxx --pool linux-docker-builds --name dev-01
-sudo ci-agent run     # foreground; use "ci-agent service install" for a service
+sudo curl -fsSL https://localhost:8443/download/Agenthall-linux-amd64 -o /usr/local/bin/Agenthall
+sudo chmod 0755 /usr/local/bin/Agenthall
+sudo Agenthall configure --url https://localhost:8443 --token rt_xxx --pool linux-docker-builds --name dev-01
+sudo Agenthall run     # foreground; use "Agenthall service install" for a service
 ```
 
 The agent appears as **online** under **Pools and agents** within one heartbeat (10 s).
@@ -154,8 +154,8 @@ The v1 layout. The paths marked post-v1 do not exist yet ([docs/roadmap.md](docs
 
 ```
 LICENSE  NOTICE  README.md  Makefile  go.mod
-cmd/ci-server/        serve | migrate | bootstrap-admin | audit verify | version
-cmd/ci-agent/         configure | run | service install/uninstall | version
+cmd/Agenthall-server/        serve | migrate | bootstrap-admin | audit verify | version
+cmd/Agenthall/         configure | run | service install/uninstall | version
 internal/pipeline/    shared by server and agent: schema, template, expr, plan, cron
 internal/protocol/    agent <-> server DTOs (versioned "v1")
 internal/mask/        secret masker
@@ -168,14 +168,14 @@ internal/agent/       config, registration, heartbeat, poll, capabilities, servi
                       executor (workspace, tasks, logging commands, git)
 migrations/           SQL migrations (0001_init.sql ...)
 web/                  React SPA (JavaScript and JSX, built with Vite, styled with Tailwind CSS),
-                      embedded in ci-server
+                      embedded in Agenthall-server
 deploy/               docker-compose.yml, server.Dockerfile, cloud-init.yaml, user-data.ps1,
-                      ci-agent.service
+                      agenthall.service
 examples/             example pipelines, templates, scripts and a plugin
 docs/                 documentation (index below)
 test/e2e/             end-to-end scenario on real containers (run.sh)
-deploy/client/sdk/    plugin task SDKs (Node, PowerShell), embedded in ci-agent
-tools/migrate/        ci-migrate, a separate Go module
+deploy/client/sdk/    plugin task SDKs (Node, PowerShell), embedded in Agenthall
+tools/migrate/        Agenthall-migrate, a separate Go module
 ```
 
 Component-level detail is in [docs/architecture.md](docs/architecture.md).
@@ -183,7 +183,7 @@ Component-level detail is in [docs/architecture.md](docs/architecture.md).
 ## Development
 
 The `Makefile` targets need Go 1.27: `make build`, `make test`, `make lint` (`go vet` and
-`staticcheck`) and `make cross` (Linux and Windows `ci-agent` binaries in `bin/`). On a host
+`staticcheck`) and `make cross` (Linux and Windows `Agenthall` binaries in `bin/`). On a host
 without Go, run any of them in the `golang:1.27` Docker image:
 
 ```sh
@@ -235,12 +235,12 @@ exits. `make test` does not run it:
 test/e2e/run.sh
 ```
 
-`ci-migrate` is a separate Go module in `tools/migrate/`, so `make` does not build or test it.
+`Agenthall-migrate` is a separate Go module in `tools/migrate/`, so `make` does not build or test it.
 Its tests read `docs/migration/`, and `go generate` there rewrites `tasks_gen.go` from those
 tables. On a host without Go, run the same commands in `golang:1.27` with the repository mounted:
 
 ```sh
-cd tools/migrate && go test ./... && go build -o ci-migrate .
+cd tools/migrate && go test ./... && go build -o Agenthall-migrate .
 docker run --rm -v "$PWD:/w" -w /w/tools/migrate golang:1.27 go test ./...   # from the repository root
 ```
 
@@ -269,7 +269,7 @@ docker run --rm -v "$PWD:/w" -w /w/tools/migrate golang:1.27 go test ./...   # f
 | [docs/environments-and-approvals.md](docs/environments-and-approvals.md) | Checks, Pending Approval, locks |
 | [docs/artifacts-and-redeploy.md](docs/artifacts-and-redeploy.md) | Immutable artifacts, redeploy guard |
 | [docs/tasks/README.md](docs/tasks/README.md) | Task catalogue and tiers, one page per task |
-| [docs/migration/README.md](docs/migration/README.md) | Converting existing pipeline YAML with `ci-migrate` |
+| [docs/migration/README.md](docs/migration/README.md) | Converting existing pipeline YAML with `Agenthall-migrate` |
 
 **Operators and integrators**
 
@@ -297,7 +297,7 @@ docker run --rm -v "$PWD:/w" -w /w/tools/migrate golang:1.27 go test ./...   # f
 | [examples/nightly-db-maintenance/](examples/nightly-db-maintenance/pipeline.yml) | Agentless job, `ManualApproval@1`, schedules, pipeline resource trigger |
 | [examples/plugins/webhook-notify/](examples/plugins/webhook-notify/) | Plugin task bundle |
 | [examples/environment-checks/](examples/environment-checks/production.json) | A production environment's check list |
-| [deploy/](deploy/) | Agent bootstrap: `cloud-init.yaml`, `user-data.ps1`, `ci-agent.service` |
+| [deploy/](deploy/) | Agent bootstrap: `cloud-init.yaml`, `user-data.ps1`, `agenthall.service` |
 
 ## License
 

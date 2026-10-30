@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// ci-migrate converts Azure Pipelines YAML into the platform's pipeline.yml format, offline, and
-// reports what it cannot convert as TODO(ci-migrate) comments. See docs/migration/README.md.
+// Agenthall-migrate converts Azure Pipelines YAML into the platform's pipeline.yml format, offline,
+// and reports what it cannot convert as TODO(ci-migrate) comments, a marker kept from before the
+// rename to AgentHall (ADR 0032). See docs/migration/README.md.
 package main
 
 //go:generate go run gen.go
@@ -17,7 +18,7 @@ import (
 	"strings"
 )
 
-const usage = "usage: ci-migrate convert -i <input.yml> -o <output.yml> [--templates-dir <dir>]"
+const usage = "usage: Agenthall-migrate convert -i <input.yml> -o <output.yml> [--templates-dir <dir>]"
 
 var todoLine = regexp.MustCompile(`^\s*# TODO\(ci-migrate\): (.*)$`)
 
@@ -63,7 +64,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return nil
 		})
 		if err != nil {
-			fmt.Fprintln(stderr, "ci-migrate:", err)
+			fmt.Fprintln(stderr, "Agenthall-migrate:", err)
 			return 1
 		}
 	}
@@ -77,12 +78,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 	for _, f := range files {
 		src, err := os.ReadFile(f.src)
 		if err != nil {
-			fmt.Fprintln(stderr, "ci-migrate:", err)
+			fmt.Fprintln(stderr, "Agenthall-migrate:", err)
 			return 1
 		}
 		data, changed, err := convert(src)
 		if err != nil {
-			fmt.Fprintf(stderr, "ci-migrate: %s: %v\n", f.src, err)
+			fmt.Fprintf(stderr, "Agenthall-migrate: %s: %v\n", f.src, err)
 			return 1
 		}
 		if !f.always && !changed {
@@ -105,7 +106,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if r.write {
 			t, err := writeTemp(r.dst, r.data)
 			if err != nil {
-				fmt.Fprintln(stderr, "ci-migrate:", err)
+				fmt.Fprintln(stderr, "Agenthall-migrate:", err)
 				return 1
 			}
 			temps, dsts = append(temps, t), append(dsts, r.dst)
@@ -113,7 +114,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	for i, t := range temps {
 		if err := os.Rename(t, dsts[i]); err != nil {
-			fmt.Fprintln(stderr, "ci-migrate:", err)
+			fmt.Fprintln(stderr, "Agenthall-migrate:", err)
 			return 1
 		}
 		temps[i] = ""
@@ -141,7 +142,7 @@ func writeTemp(dst string, data []byte) (string, error) {
 	if fi, err := os.Stat(dst); err == nil {
 		mode = fi.Mode().Perm()
 	}
-	f, err := os.CreateTemp(filepath.Dir(dst), ".ci-migrate-*")
+	f, err := os.CreateTemp(filepath.Dir(dst), ".Agenthall-migrate-*")
 	if err != nil {
 		return "", err
 	}

@@ -1,17 +1,18 @@
 # SPDX-License-Identifier: Apache-2.0
 #
-# Installs ci-agent on this Windows machine as a service. Run it in an elevated PowerShell, from
-# this folder (it uses ci-agent-windows-amd64.exe next to it or in dist\, or downloads it from the server):
+# Installs the AgentHall agent (Agenthall.exe) on this Windows machine as a service. Run it in an
+# elevated PowerShell, from this folder (it uses Agenthall-windows-amd64.exe next to it or in dist\,
+# or downloads it from the server):
 #   .\install-agent.ps1 -Url https://ci.internal.lan -Token rt_... -Pool windows
-# Build the binaries first with the commands at the top of install-agent.sh (they write
-# ci-agent-linux-amd64 and ci-agent-windows-amd64.exe next to go.mod).
+# Build the binaries first with build-agents.sh, as the top of install-agent.sh shows (it writes
+# Agenthall-linux-amd64 and Agenthall-windows-amd64.exe next to go.mod).
 # Git for Windows 2.31 or later must be on PATH (checkout, and bash for BashScript@1).
 param(
     [Parameter(Mandatory)][string]$Url,
     [Parameter(Mandatory)][string]$Token,
     [Parameter(Mandatory)][string]$Pool,
     [string]$Name = $env:COMPUTERNAME,
-    [string]$Work = 'C:\ProgramData\ci-agent\work',
+    [string]$Work = 'C:\ProgramData\agenthall\work',
     [string]$Environment = '',
     [string]$Tags = '',
     [switch]$InsecureDev
@@ -25,22 +26,22 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) { Write-Warning 'git i
 
 # Only Administrators can write under Program Files, so no other user can replace the binary the
 # LocalSystem service runs.
-$dir = 'C:\Program Files\ci-agent'
-$exe = Join-Path $dir 'ci-agent.exe'
+$dir = 'C:\Program Files\AgentHall'
+$exe = Join-Path $dir 'Agenthall.exe'
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
 # next to this script, or in dist\ where make cross puts it
-$local = @((Join-Path $PSScriptRoot 'ci-agent-windows-amd64.exe'), (Join-Path $PSScriptRoot 'dist\ci-agent-windows-amd64.exe')) | Where-Object { Test-Path $_ } | Select-Object -First 1
+$local = @((Join-Path $PSScriptRoot 'Agenthall-windows-amd64.exe'), (Join-Path $PSScriptRoot 'dist\Agenthall-windows-amd64.exe')) | Where-Object { Test-Path $_ } | Select-Object -First 1
 if ($local) { Copy-Item $local $exe -Force }
-else { Invoke-WebRequest -UseBasicParsing "$Url/download/ci-agent-windows-amd64.exe" -OutFile $exe }
+else { Invoke-WebRequest -UseBasicParsing "$Url/download/Agenthall-windows-amd64.exe" -OutFile $exe }
 
 $cfg = @('configure', '--url', $Url, '--token', $Token, '--pool', $Pool, '--name', $Name, '--work', $Work)
 if ($Environment) { $cfg += @('--environment', $Environment) }
 if ($Tags) { $cfg += @('--tags', $Tags) }
 if ($InsecureDev) { $cfg += '--insecure-dev' }
 & $exe @cfg
-if ($LASTEXITCODE -ne 0) { throw "ci-agent configure failed ($LASTEXITCODE)" }
+if ($LASTEXITCODE -ne 0) { throw "Agenthall configure failed ($LASTEXITCODE)" }
 
 & $exe service install
-if ($LASTEXITCODE -ne 0) { throw "ci-agent service install failed ($LASTEXITCODE)" }
-Start-Service ci-agent
-Get-Service ci-agent
+if ($LASTEXITCODE -ne 0) { throw "Agenthall service install failed ($LASTEXITCODE)" }
+Start-Service agenthall
+Get-Service agenthall

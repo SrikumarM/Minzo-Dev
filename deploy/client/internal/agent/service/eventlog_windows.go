@@ -14,7 +14,7 @@ import (
 	"golang.org/x/sys/windows/svc/eventlog"
 )
 
-// eventHandler writes slog records to the Windows Event Log (Application, source ci-agent),
+// eventHandler writes slog records to the Windows Event Log (Application, source agenthall),
 // formatted as text.
 type eventHandler struct {
 	el  *eventlog.Log

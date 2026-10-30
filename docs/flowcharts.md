@@ -19,7 +19,7 @@ flowchart LR
         Repo[("Repository")]
     end
 
-    subgraph Server["ci-server (Go, one or more replicas)"]
+    subgraph Server["Agenthall-server (Go, one or more replicas)"]
         Hook["Webhook and poller"]
         Compiler["Compiler"]
         Sched["Scheduler (leader)"]
@@ -31,7 +31,7 @@ flowchart LR
 
     DB[("PostgreSQL")]
     Store[("Object store")]
-    Agent["ci-agent (on each target)"]
+    Agent["Agenthall (on each target)"]
     User(["Person in a browser"])
 
     Repo -- "webhook delivery" --> Hook
@@ -94,13 +94,13 @@ PNG: [flowcharts-03-agent-life.png](diagrams/flowcharts-03-agent-life.png)
 
 ```mermaid
 flowchart TD
-    A["ci-agent configure with a registration token"] --> B{"Token valid? (not expired, not revoked, pool allowed)"}
+    A["Agenthall configure with a registration token"] --> B{"Token valid? (not expired, not revoked, pool allowed)"}
     B -- "no" --> X(["Refused"])
     B -- "yes" --> C["Server stores the agent and gives it its own secret"]
     C --> D{"Hold until enabled?"}
     D -- "yes" --> E["Agent waits, disabled, until an admin enables it"]
     D -- "no" --> F
-    E --> F["ci-agent run"]
+    E --> F["Agenthall run"]
     F --> G["Heartbeat every 10 s"]
     F --> H["Long-poll for a job, up to 30 s"]
     H --> I{"Job for this agent?"}

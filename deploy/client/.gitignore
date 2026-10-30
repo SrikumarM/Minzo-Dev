@@ -1,5 +1,9 @@
-# Build output and the agent binaries: build them as install-agent.sh describes.
+# Build output and the agent binaries: build them with build-agents.sh (older builds had the
+# ci-agent names), and its Windows resource file.
 /bin/
 /dist/
+/Agenthall-linux-amd64
+/Agenthall-windows-amd64.exe
 /ci-agent-linux-amd64
 /ci-agent-windows-amd64.exe
+*.syso

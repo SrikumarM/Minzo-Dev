@@ -17,8 +17,8 @@ import (
 	"github.com/batikair/pipelines/internal/protocol"
 )
 
-// ErrRefused ends Run when the server refuses the agent's secret; ci-agent then exits 3.
-var ErrRefused = errors.New("the server refused this agent's secret; run ci-agent configure again")
+// ErrRefused ends Run when the server refuses the agent's secret; Agenthall then exits 3.
+var ErrRefused = errors.New("the server refused this agent's secret; run Agenthall configure again")
 
 // Loop is a running agent: a heartbeat every Heartbeat, and one job poll at a time while idle.
 type Loop struct {

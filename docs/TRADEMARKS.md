@@ -19,7 +19,7 @@ UI label.
   to.
 - The platform is **not affiliated with, sponsored by or endorsed by any CI/CD vendor**.
 - The platform's own name is not final (open item O1 in [roadmap](roadmap.md#open-items)). The
-  working names `ci-server`, `ci-agent`, `ci-migrate` and `github.com/batikair/pipelines` carry
+  working names `Agenthall-server`, `Agenthall`, `Agenthall-migrate` and `github.com/batikair/pipelines` carry
   no trademark claim.
 
 ## Naming rules for contributors
@@ -35,7 +35,7 @@ UI label.
 
 ## Where third-party names may appear
 
-Only these places may name the third-party pipeline format that `ci-migrate` converts:
+Only these places may name the third-party pipeline format that `Agenthall-migrate` converts:
 
 | Path | Why |
 |---|---|

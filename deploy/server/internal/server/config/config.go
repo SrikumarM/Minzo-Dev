@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package config reads the ci-server settings from the environment (docs/configuration.md).
+// Package config reads the Agenthall-server settings from the environment (docs/configuration.md).
 package config
 
 import (

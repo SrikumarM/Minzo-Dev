@@ -75,7 +75,7 @@ jobs:
 
 ### Deployment with VM resources
 
-Each target is a VM whose agent joined the environment at registration (`ci-agent configure --environment production --tags iis,web`, see [agents.md](agents.md)). Every target runs its own hooks on its own agent. Excerpt from [examples/templates-repo/stages/deploy-iis.yml](../examples/templates-repo/stages/deploy-iis.yml):
+Each target is a VM whose agent joined the environment at registration (`Agenthall configure --environment production --tags iis,web`, see [agents.md](agents.md)). Every target runs its own hooks on its own agent. Excerpt from [examples/templates-repo/stages/deploy-iis.yml](../examples/templates-repo/stages/deploy-iis.yml):
 
 ```yaml
 - deployment: DeployIIS

@@ -53,17 +53,17 @@ func configure(args []string, stdout, stderr io.Writer, getenv func(string) stri
 	}
 	switch {
 	case fs.NArg() > 0:
-		fmt.Fprintf(stderr, "ci-agent configure: unexpected argument %q\n", fs.Arg(0))
+		fmt.Fprintf(stderr, "Agenthall configure: unexpected argument %q\n", fs.Arg(0))
 		return exitUsage
 	case *server == "" || *token == "" || *pool == "":
-		fmt.Fprintln(stderr, "ci-agent configure: --url, --token and --pool are required")
+		fmt.Fprintln(stderr, "Agenthall configure: --url, --token and --pool are required")
 		return exitUsage
 	case *tags != "" && *environment == "":
-		fmt.Fprintln(stderr, "ci-agent configure: --tags needs --environment")
+		fmt.Fprintln(stderr, "Agenthall configure: --tags needs --environment")
 		return exitUsage
 	}
 	fail := func(format string, a ...any) int {
-		fmt.Fprintf(stderr, "ci-agent configure: "+format+"\n", a...)
+		fmt.Fprintf(stderr, "Agenthall configure: "+format+"\n", a...)
 		return exitFailed
 	}
 	u, err := url.Parse(*server)
@@ -113,7 +113,7 @@ func configure(args []string, stdout, stderr io.Writer, getenv func(string) stri
 		if err == nil || !agent.Retryable(err) || attempt == registerAttempts {
 			break
 		}
-		fmt.Fprintf(stderr, "ci-agent configure: %v; retrying in %v\n", err, delay)
+		fmt.Fprintf(stderr, "Agenthall configure: %v; retrying in %v\n", err, delay)
 		time.Sleep(delay)
 		delay *= 2
 	}

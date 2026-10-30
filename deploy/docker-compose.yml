@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 #
-# Local server stack: PostgreSQL 16, S3-compatible object storage and ci-server.
+# Local server stack: PostgreSQL 16, S3-compatible object storage and Agenthall-server.
 #   docker compose -f deploy/docker-compose.yml up -d
 # Settings are described in docs/configuration.md. Set CI_MASTER_KEY and CI_S3_SECRET in the
 # environment. Put the server's certificate and key in

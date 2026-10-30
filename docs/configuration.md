@@ -1,10 +1,10 @@
 # Configuration
 
 > Status: implemented in v1. A test checks that the variable tables below list exactly the `CI_`
-> variables `ci-server` and `ci-agent` read. Plugin task import is implemented after v1
+> variables `Agenthall-server` and `Agenthall` read. Plugin task import is implemented after v1
 > (2026-10-29); agent externals are post-v1.
 
-This page lists every setting of `ci-server` and `ci-agent`: server environment variables, agent
+This page lists every setting of `Agenthall-server` and `Agenthall`: server environment variables, agent
 `configure` flags, file locations and TLS. It is for operators who install and run the platform.
 
 ## Server
@@ -13,13 +13,13 @@ This page lists every setting of `ci-server` and `ci-agent`: server environment 
 
 | Command | Purpose |
 |---|---|
-| `ci-server serve` | Run the server (API, webhooks, agent API, git proxy, agent downloads, UI; the git poller and the trigger queue workers on every replica; watchdog, cron runner and scheduler when leader). Applies pending migrations first, then listens. Stops gracefully on `SIGINT` or `SIGTERM`: held job polls end at once with `204`, and other requests get up to 10 s to finish. |
-| `ci-server migrate` | Apply the embedded SQL migrations from `migrations/` and exit. Each file runs once, in its own transaction, under a database lock, so replicas starting together apply it once. A failed file leaves the database at the last applied migration; the command exits 1 naming the file. A database with a migration this binary does not have is refused. |
-| `ci-server bootstrap-admin --username admin [--force]` | Create the first global Admin, or re-enable that user as one, and print a one-time password on stdout. Refused while an enabled global Admin exists, unless `--force` is given to recover access. See [rbac.md](rbac.md#bootstrap-admin). |
-| `ci-server audit verify [--anchor <seq>:<hash>]` | Walk the audit hash chain and print `verified` with the row count and head, or `broken` with the first break, then the unsealed rows. With `--anchor`, also fail when the chain no longer holds that row with that hash. Stores the result for the Audit log screen. Exits 0 when verified, 1 when broken and 2 on any error. Applies pending migrations first, like `migrate`. See [security.md](security.md#audit-log-integrity). |
-| `ci-server seed-demo --i-understand-this-is-demo-data` | Fill a development database with sample data so every screen of the web UI has rows. Refuses with status 2, before it writes anything, unless every guard holds. **Development databases only; the data cannot be removed.** See [Demo data](#demo-data-seed-demo). |
-| `ci-server version` | Print the version. |
-| `ci-server task import <dir\|zip>` | Import a plugin task bundle: check the folder or zip and its `task.yaml`, store the zip in the object store, record the task and write a `task.import` audit row. Reads the settings of `serve`, needs the object store (`CI_S3_BUCKET`), and applies pending migrations first, like `migrate`. Prints `imported <name> <version> (<name>@<major>)`. Exits 1 on any error, such as a refused bundle or a version imported already. See [plugin-sdk.md](plugin-sdk.md#importing-a-bundle). |
+| `Agenthall-server serve` | Run the server (API, webhooks, agent API, git proxy, agent downloads, UI; the git poller and the trigger queue workers on every replica; watchdog, cron runner and scheduler when leader). Applies pending migrations first, then listens. Stops gracefully on `SIGINT` or `SIGTERM`: held job polls end at once with `204`, and other requests get up to 10 s to finish. |
+| `Agenthall-server migrate` | Apply the embedded SQL migrations from `migrations/` and exit. Each file runs once, in its own transaction, under a database lock, so replicas starting together apply it once. A failed file leaves the database at the last applied migration; the command exits 1 naming the file. A database with a migration this binary does not have is refused. |
+| `Agenthall-server bootstrap-admin --username admin [--force]` | Create the first global Admin, or re-enable that user as one, and print a one-time password on stdout. Refused while an enabled global Admin exists, unless `--force` is given to recover access. See [rbac.md](rbac.md#bootstrap-admin). |
+| `Agenthall-server audit verify [--anchor <seq>:<hash>]` | Walk the audit hash chain and print `verified` with the row count and head, or `broken` with the first break, then the unsealed rows. With `--anchor`, also fail when the chain no longer holds that row with that hash. Stores the result for the Audit log screen. Exits 0 when verified, 1 when broken and 2 on any error. Applies pending migrations first, like `migrate`. See [security.md](security.md#audit-log-integrity). |
+| `Agenthall-server seed-demo --i-understand-this-is-demo-data` | Fill a development database with sample data so every screen of the web UI has rows. Refuses with status 2, before it writes anything, unless every guard holds. **Development databases only; the data cannot be removed.** See [Demo data](#demo-data-seed-demo). |
+| `Agenthall-server version` | Print the version. |
+| `Agenthall-server task import <dir\|zip>` | Import a plugin task bundle: check the folder or zip and its `task.yaml`, store the zip in the object store, record the task and write a `task.import` audit row. Reads the settings of `serve`, needs the object store (`CI_S3_BUCKET`), and applies pending migrations first, like `migrate`. Prints `imported <name> <version> (<name>@<major>)`. Exits 1 on any error, such as a refused bundle or a version imported already. See [plugin-sdk.md](plugin-sdk.md#importing-a-bundle). |
 
 ### Demo data (`seed-demo`)
 
@@ -33,7 +33,7 @@ This page lists every setting of `ci-server` and `ci-agent`: server environment 
 >   work.** Do not put it in a script or an alias that can reach a database you care about
 >   ([TD-124](tech-debt.md#register)).
 
-`ci-server seed-demo --i-understand-this-is-demo-data` writes sample data so a new install can be
+`Agenthall-server seed-demo --i-understand-this-is-demo-data` writes sample data so a new install can be
 shown with every screen filled. It reads `CI_DATABASE_URL` and `CI_MASTER_KEY` (it seals the demo
 connection, variable group and secure file secrets the way `serve` does), applies pending
 migrations, and never starts a server. `serve` never runs it, and a test checks that `serve` cannot
@@ -89,10 +89,10 @@ authorization, because the scheduler starts any other queued run at once
 ([TD-125](tech-debt.md#register)).
 
 ```sh
-ci-server migrate
-ci-server bootstrap-admin --username admin
-CI_PUBLIC_URL=http://localhost:8080 CI_MASTER_KEY=...   ci-server seed-demo --i-understand-this-is-demo-data
-CI_HEARTBEAT_TIMEOUT=720h ci-server serve
+Agenthall-server migrate
+Agenthall-server bootstrap-admin --username admin
+CI_PUBLIC_URL=http://localhost:8080 CI_MASTER_KEY=...   Agenthall-server seed-demo --i-understand-this-is-demo-data
+CI_HEARTBEAT_TIMEOUT=720h Agenthall-server serve
 ```
 
 ### Upgrading with replicas running
@@ -143,8 +143,8 @@ Every role keeps the access it had ([rbac.md](rbac.md#migration-from-m14)).
    server exits, and the next start tries again.
 4. After the start, the sealer on the leader chains every earlier audit row in id order,
    1,000 rows per transaction, without stopping between batches. Until it is done the Audit
-   log screen and `ci-server audit verify` report unsealed rows. When none is left, run
-   `ci-server audit verify`, expect `verified` with every row, and keep the first `audit head`
+   log screen and `Agenthall-server audit verify` report unsealed rows. When none is left, run
+   `Agenthall-server audit verify`, expect `verified` with every row, and keep the first `audit head`
    line from the server log as your anchor ([security.md](security.md#audit-log-integrity)).
 5. Agents need no change: robots use the registration path and the `rt_` prefix of
    registration tokens.
@@ -213,7 +213,7 @@ before the agents.
 | `CI_GIT_POLL_WORKERS` | `4` | No | Concurrent git host polls per replica, for connections with `triggerMode` `poll` or `both`. An integer from 1 to 64. See [git-hosts.md](git-hosts.md#35-interval-and-rate-limits). |
 | `CI_LOG_RETENTION_DAYS` | `30` | No | Days to keep a dispatch's log lines after the dispatch finished. An integer from 0 to 3650; `0` keeps them for ever. The leader deletes them once a day, and once at start. A run with a pin keeps its logs until the pin is released; the other retention leases keep artifacts only. A dispatch's secret variables go at the same time, but only once its run is completed, so a run that waits at a manual stage keeps the secret outputs its later stages read. |
 | `CI_HEARTBEAT_TIMEOUT` | `45s` | No | An agent with no heartbeat for this long is marked offline and its running dispatches fail with `AgentLost`. Also the length of the watchdog's grace after a gap ([agents.md](agents.md#heartbeat-long-poll-and-the-watchdog)). A Go duration of at least `15s`. |
-| `CI_AGENT_DIR` | `/usr/share/ci/agents` | No | Folder holding `ci-agent-linux-amd64` and `ci-agent-windows-amd64.exe`, served without sign-in at `/download/<name>`. The server image ships both, built with the server's version. A missing file is `404`; the server still starts. No checksum is published for them ([TD-16](tech-debt.md#register)). |
+| `CI_AGENT_DIR` | `/usr/share/ci/agents` | No | Folder holding `Agenthall-linux-amd64` and `Agenthall-windows-amd64.exe`, served without sign-in at `/download/<name>`, and also at the names from before the rename, `/download/ci-agent-linux-amd64` and `/download/ci-agent-windows-amd64.exe`. The server image ships both, built with the server's version. A missing file is `404`; the server still starts. No checksum is published for them ([TD-16](tech-debt.md#register)). |
 | `CI_DEMO_PASSWORD` | generated | No | Password of every demo user, read by `seed-demo` only. Empty: `seed-demo` generates one and prints it once. Never applied to a demo user that already exists. |
 | `CI_SESSION_TTL` | `12h` | No | Idle timeout of a UI session: a session unused for this long ends. A positive Go duration such as `12h` or `30m`. Sessions also end 7 days after login, whatever this value. |
 | `CI_TRUSTED_PROXIES` | empty | No | Comma-separated CIDRs or addresses of the reverse proxies in front of the server. When the TCP peer is one of them, the client address for the login rate limit is the rightmost `X-Forwarded-For` entry that is not ([rbac.md](rbac.md#login-rate-limit)). Empty means the peer is always the client. List only the proxies themselves: any host in the list can choose the address the limit counts. |
@@ -332,11 +332,11 @@ These values have no setting in v1. They are listed so operators know what to ex
 
 | Command | Purpose |
 |---|---|
-| `ci-agent configure ...` | Register with the server and write the local config. Flags below. Run it as root or Administrator; on macOS as the build user. |
-| `ci-agent run` | Run the heartbeat and job poll in the foreground until stopped (containers, debugging). Logs to standard error. The services run this command. |
-| `ci-agent service install` | Windows: create or update the SCM service `ci-agent`: automatic (delayed) start, LocalSystem, restart after 5 s on a crash, Event Log source `ci-agent`. Linux: create the system user `ci-agent` when missing, give it the work folder and `credentials.json` (the config folder and `agent.json` stay with root), write `/etc/systemd/system/ci-agent.service` and reload systemd. Neither starts the service. macOS: refused as root; run it as the build user. It writes the LaunchAgent `~/Library/LaunchAgents/ci-agent.plist` and starts it at once in that user's session. See [agents.md](agents.md#linux-install) and [agents.md](agents.md#macos-install). |
-| `ci-agent service uninstall` | Stop and remove the service. Nothing to remove is not an error. |
-| `ci-agent version` | Print the agent version. |
+| `Agenthall configure ...` | Register with the server and write the local config. Flags below. Run it as root or Administrator; on macOS as the build user. |
+| `Agenthall run` | Run the heartbeat and job poll in the foreground until stopped (containers, debugging). Logs to standard error. The services run this command. |
+| `Agenthall service install` | Windows: create or update the SCM service `agenthall`: automatic (delayed) start, LocalSystem, restart after 5 s on a crash, Event Log source `agenthall`. Linux: create the system user `agenthall` when missing, give it the work folder and `credentials.json` (the config folder and `agent.json` stay with root), write `/etc/systemd/system/agenthall.service` and reload systemd. Neither starts the service. macOS: refused as root; run it as the build user. It writes the LaunchAgent `~/Library/LaunchAgents/agenthall.plist` and starts it at once in that user's session. See [agents.md](agents.md#linux-install) and [agents.md](agents.md#macos-install). |
+| `Agenthall service uninstall` | Stop and remove the service. Nothing to remove is not an error. |
+| `Agenthall version` | Print the agent version. |
 
 Exit codes: `0` stopped or done, `1` failure, `2` usage error, `3` the server refused the agent's
 secret (run `configure` again). Neither service restarts on `3`.
@@ -344,9 +344,9 @@ secret (run `configure` again). Neither service restarts on `3`.
 ### `configure` flags
 
 ```sh
-ci-agent configure --url https://ci.example --token rt_xxx --pool windows-iis-prod \
+Agenthall configure --url https://ci.example --token rt_xxx --pool windows-iis-prod \
                    [--name web-01] [--work D:\ci\_work] \
-                   [--environment production [--tags iis,web]] [--capability key=value ...]
+                    [--environment production [--tags iis,web]] [--capability key=value ...]
 ```
 
 | Flag | Required | Description |
@@ -355,7 +355,7 @@ ci-agent configure --url https://ci.example --token rt_xxx --pool windows-iis-pr
 | `--token` | Yes | Registration token (`rt_...`). Tokens are scoped to pools and environments, expire, may have a use limit, and can be revoked. |
 | `--pool` | Yes | Pool to join. The token must allow it. If the token has `autoCreate`, a missing pool is created. |
 | `--name` | No | Agent name, unique within the pool ignoring case: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`. Default: the host name. |
-| `--work` | No | Work folder. Default: `/var/lib/ci-agent` on Linux, `C:\ProgramData\ci-agent\work` on Windows, `~/ci-agent/work` on macOS. |
+| `--work` | No | Work folder. Default: `/var/lib/agenthall` on Linux, `C:\ProgramData\agenthall\work` on Windows, `~/agenthall/work` on macOS. |
 | `--environment` | No | One environment to join as a `virtualMachine` resource: a bare name, which must match exactly one of the token's environments, or `project/environment`. The token must allow it. |
 | `--tags` | No | Comma-separated tags for the environment resource, for example `iis,web`. Needs `--environment`. Deployment jobs select targets by tags. |
 | `--capability` | No | Capability as `key=value`, matched by job `demands`. Repeatable. Reported with the detected capabilities, replacing a detected one with the same name. Admins set user capabilities with `PATCH /api/agents/{id}`. |
@@ -377,14 +377,14 @@ Behaviour:
 
 | Variable | Default | Required | Description |
 |---|---|---|---|
-| `CI_AGENT_CONFIG_DIR` | `/etc/ci-agent` on Linux, `C:\ProgramData\ci-agent` on Windows, `~/ci-agent` on macOS | No | Config folder holding `agent.json` and `credentials.json`, for containers and tests. |
+| `CI_AGENT_CONFIG_DIR` | `/etc/agenthall` on Linux, `C:\ProgramData\agenthall` on Windows, `~/agenthall` on macOS | No | Config folder holding `agent.json` and `credentials.json`, for containers and tests. Unset, `run` and `service install` read the old folder (`/etc/ci-agent`, `C:\ProgramData\ci-agent`, `~/ci-agent`) while only that one has an `agent.json`; `configure` always writes the new one ([upgrading](agents.md#upgrading-from-ci-agent)). |
 
-`ci-agent` reads no other `CI_` variable.
+`Agenthall` reads no other `CI_` variable.
 
 Bootstrap scripts ([deploy/cloud-init.yaml](../deploy/cloud-init.yaml),
 [deploy/user-data.ps1](../deploy/user-data.ps1)) use shell variables such as `CI_URL`,
 `CI_REG_TOKEN`, `CI_POOL`, `CI_ENVIRONMENT` and `CI_TAGS`. They only feed the `configure` command
-line; `ci-agent` does not read them. The cloud-init example deletes its env file after
+line; `Agenthall` does not read them. The cloud-init example deletes its env file after
 `configure`. See [agents.md](agents.md).
 
 ### Agent file locations
@@ -392,10 +392,10 @@ line; `ci-agent` does not read them. The cloud-init example deletes its env file
 | File or folder | Contents | Protection |
 |---|---|---|
 | `agent.json` | `url`, `agentId`, `name`, `pool`, `work`, `capabilities` (the `--capability` values), `heartbeatSeconds`, `pollWaitSeconds` | Linux: mode `0644`, owner root, so the service cannot change the work folder that `service install` reads as root. Windows: inherits the config folder's DACL. |
-| `credentials.json` | Agent secret (`cas_…`) | Linux: mode `0600` from creation, owner `ci-agent`. macOS: mode `0600` from creation, owner the build user. Windows: created with the DACL `D:P(A;;FA;;;SY)(A;;FA;;;BA)`, `SYSTEM` and `Administrators` only. |
-| `<work>/` | Job workspaces and the task cache | Linux: owned by `ci-agent`. Windows: owner Administrators, DACL `D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)`. |
+| `credentials.json` | Agent secret (`cas_…`) | Linux: mode `0600` from creation, owner `agenthall`. macOS: mode `0600` from creation, owner the build user. Windows: created with the DACL `D:P(A;;FA;;;SY)(A;;FA;;;BA)`, `SYSTEM` and `Administrators` only. |
+| `<work>/` | Job workspaces and the task cache | Linux: owned by `agenthall`. Windows: owner Administrators, DACL `D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)`. |
 
-`agent.json` and `credentials.json` live in `/etc/ci-agent` on Linux, `C:\ProgramData\ci-agent` on Windows and `~/ci-agent` on macOS, or in `CI_AGENT_CONFIG_DIR`. On Windows `configure` sets the same owner and DACL as the work folder on the config folder, also when it already exists.
+`agent.json` and `credentials.json` live in `/etc/agenthall` on Linux, `C:\ProgramData\agenthall` on Windows and `~/agenthall` on macOS, or in `CI_AGENT_CONFIG_DIR`. On Windows `configure` sets the same owner and DACL as the work folder on the config folder, also when it already exists.
 
 Work folder layout:
 
@@ -419,7 +419,7 @@ Work folder layout:
   workspace before the job. See [yaml-reference.md](yaml-reference.md#jobs).
 - A `checkout` `path:` is relative to `Pipeline.Workspace`.
 - `SecureFileDownload@1` writes to the agent temp folder and deletes the file at job end.
-- `ci-agent run` empties `_temp` and `_spool` when it starts, because a job that was running
+- `Agenthall run` empties `_temp` and `_spool` when it starts, because a job that was running
   when the agent last stopped may have left files there. A locked file only gives a warning.
 - The folder variables are listed in [variables.md](variables.md).
 - In a container job (since 2026-10-29) the agent mounts `<work>`, `<work>/_tool` (read-only)

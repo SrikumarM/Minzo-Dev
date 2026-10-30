@@ -96,7 +96,7 @@ func (s *Server) agentGate(c *agentCall, rt agentRoute) error {
 
 var (
 	errAgentUnauthorized = &apiError{status: http.StatusUnauthorized, code: protocol.CodeUnauthorized,
-		msg: "the server refused this agent's secret; run ci-agent configure again"}
+		msg: "the server refused this agent's secret; run Agenthall configure again"}
 	errJobToken = &apiError{status: http.StatusUnauthorized, code: protocol.CodeJobTokenInvalid,
 		msg: "the job token is not valid for a running dispatch of this agent"}
 )

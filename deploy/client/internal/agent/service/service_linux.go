@@ -17,7 +17,7 @@ func Install(exe, work, config string) error { return system(exe, work, config).
 func Uninstall() error { return system("", "", "").Uninstall() }
 
 func system(exe, work, config string) Systemd {
-	return Systemd{Exe: exe, Work: work, Config: config, UnitPath: "/etc/systemd/system/ci-agent.service",
+	return Systemd{Exe: exe, Work: work, Config: config, UnitPath: "/etc/systemd/system/" + Name + ".service",
 		Command: func(name string, args ...string) error {
 			cmd := exec.Command(name, args...)
 			cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr

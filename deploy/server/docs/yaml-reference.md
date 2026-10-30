@@ -763,7 +763,7 @@ pool: server                            # agentless: runs on the server
 | `vmImage` | — | — | Rejected. There are no hosted agents. |
 
 Demands are matched against each agent's capabilities: the detected ones, values given with
-`ci-agent configure --capability key=value`, and user capabilities set by an admin (see
+`Agenthall configure --capability key=value`, and user capabilities set by an admin (see
 [agents.md](agents.md#concepts), which lists the detected capabilities). Names, the `-equals`
 operator and values ignore case. A demand in any other form never matches.
 Some tasks add demands on their own, as their pages list under "Automatic demands": `bash` for

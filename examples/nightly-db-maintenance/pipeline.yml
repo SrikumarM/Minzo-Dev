@@ -45,7 +45,7 @@ stages:
           name: linux-docker-prod
           demands:
             - Agent.OS -equals Linux
-            - psql                       # user capability: ci-agent configure --capability psql=16
+            - psql                       # user capability: Agenthall configure --capability psql=16
         steps:
           - download: api
             artifact: db-scripts

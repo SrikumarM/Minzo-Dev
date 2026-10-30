@@ -11,8 +11,13 @@
 /deploy/server/.env
 /deploy/server/tls/*
 !/deploy/server/tls/.gitkeep
+/deploy/server/agenthall-server-image.tar
 /deploy/server/ci-server-image.tar
+/deploy/client/Agenthall-linux-amd64
+/deploy/client/Agenthall-windows-amd64.exe
 /deploy/client/ci-agent-linux-amd64
 /deploy/client/ci-agent-windows-amd64.exe
+*.syso
+/tools/migrate/Agenthall-migrate*
 /tools/migrate/ci-migrate*
 old-source/*

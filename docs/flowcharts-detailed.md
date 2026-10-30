@@ -48,11 +48,11 @@ and `internal/server/store` (the lock keys).
 flowchart LR
     subgraph Out["Outside the server"]
         Browser(["Browser"])
-        Agent["ci-agent on each target<br/>(dials out only)"]
+        Agent["Agenthall on each target<br/>(dials out only)"]
         Host(["Git host"])
     end
 
-    subgraph Replica["Every ci-server replica"]
+    subgraph Replica["Every Agenthall-server replica"]
         Listen["HTTP listener<br/>/api, /download, git proxy, SPA"]
         Hook["Webhook receiver<br/>POST /api/hooks/id"]
         Poll["Poller<br/>CI_GIT_POLL_WORKERS loops"]
@@ -541,8 +541,8 @@ Secrets and connections are opened at claim time and exist only in that one repl
 ```mermaid
 sequenceDiagram
     autonumber
-    participant A as ci-agent
-    participant S as ci-server (any replica)
+    participant A as Agenthall
+    participant S as Agenthall-server (any replica)
     participant DB as PostgreSQL
 
     Note over A,S: Base path /api/agent/v1. The agent always dials out.
@@ -594,7 +594,7 @@ sequenceDiagram
     autonumber
     participant X as Executor
     participant R as Job reporter and spool
-    participant S as ci-server
+    participant S as Agenthall-server
     participant G as Git proxy and mirror
 
     X->>R: record seq 0 Initialize job (kind init), running
@@ -642,8 +642,8 @@ run. Follows `internal/server/api/artifacts.go`, `internal/server/api/cache.go`,
 ```mermaid
 sequenceDiagram
     autonumber
-    participant A as ci-agent
-    participant S as ci-server
+    participant A as Agenthall
+    participant S as Agenthall-server
     participant O as Object store
     participant DB as PostgreSQL
 
@@ -1231,7 +1231,7 @@ flowchart TD
     end
 
     subgraph Ver["Verify"]
-        V1["ci-server audit verify [--anchor seq:hash],<br/>POST /api/audit/verify (audit.verify)"] --> V2["Walk the chain in sequence order"]
+        V1["Agenthall-server audit verify [--anchor seq:hash],<br/>POST /api/audit/verify (audit.verify)"] --> V2["Walk the chain in sequence order"]
         V2 --> V3{"Gap, previous-hash mismatch,<br/>hash mismatch, or anchor missing or different?"}
         V3 -- "yes" --> V4(["Break with kind, seq and row id"])
         V3 -- "no" --> V5(["Intact: head seq, hash, time, unsealed row count"])
@@ -1392,7 +1392,7 @@ browser resumes after the last line it saw. Follows `web/src/hooks.js`, `web/src
 sequenceDiagram
     autonumber
     participant B as Browser (Run page)
-    participant S as ci-server
+    participant S as Agenthall-server
     participant DB as PostgreSQL
 
     loop every 3 s while the run is not final (30 s after)
@@ -1435,7 +1435,7 @@ sequenceDiagram
     autonumber
     participant U as User
     participant W as Wizard (SPA)
-    participant S as ci-server
+    participant S as Agenthall-server
 
     U->>W: open /p/project/pipelines/new
     W->>S: GET /api/connection-kinds, GET /api/connections?project=, GET /api/projects/p/pipelines
@@ -1832,15 +1832,15 @@ flowchart LR
     Hosts(["Git host"])
 
     subgraph One["One host"]
-        Srv["ci-server<br/>:8443 (CI_LISTEN), TLS in the process<br/>leader and every other role"]
+        Srv["Agenthall-server<br/>:8443 (CI_LISTEN), TLS in the process<br/>leader and every other role"]
         PG[("PostgreSQL 16")]
         Obj[("Object store")]
         Cache[("Git mirror cache volume<br/>CI_GIT_CACHE_DIR")]
     end
 
     subgraph Targets["Target machines (no inbound ports)"]
-        A1["ci-agent"]
-        A2["ci-agent"]
+        A1["Agenthall"]
+        A2["Agenthall"]
     end
 
     User -- "HTTPS" --> Srv
@@ -1874,12 +1874,12 @@ flowchart TD
     Hosts(["Git host"])
 
     subgraph Agents["Target machines"]
-        AG["ci-agent x N<br/>dial the public URL, outbound only"]
+        AG["Agenthall x N<br/>dial the public URL, outbound only"]
     end
 
     LB["Reverse proxy or load balancer<br/>TLS, idle and read timeout 60 s or more,<br/>no buffering of text/event-stream,<br/>large bodies on /api/agent/v1/git/<br/>CI_TRUSTED_PROXIES for client addresses"]
 
-    subgraph Rep["ci-server replicas"]
+    subgraph Rep["Agenthall-server replicas"]
         R1["Replica 1 (leader)<br/>API, polls, git proxy, SSE<br/>poller, queue, status workers<br/>scheduler, watchdog, cron, retention, sealer"]
         R2["Replica 2<br/>API, polls, git proxy, SSE<br/>poller, queue, status workers"]
         R3["Replica 3<br/>same as replica 2"]

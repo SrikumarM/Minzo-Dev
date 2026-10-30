@@ -193,7 +193,7 @@ CI_CONNECTION_WEBHOOK_URL=https://chat.example.internal/hooks/release
 CI_VAR_BUILD_BUILDNUMBER=20261020.3
 CI_CONNECTION_WEBHOOK_SCHEME=token
 CI_CONNECTION_WEBHOOK_AUTH_TOKEN=***
-CI_TASK_DIR=/var/lib/ci-agent/_work/_temp/task-WebhookNotify-3141592653
+CI_TASK_DIR=/var/lib/agenthall/_work/_temp/task-WebhookNotify-3141592653
 CI_AGENT_VERSION=1.0.0
 ```
 
@@ -284,11 +284,11 @@ try {
 ## Importing a bundle
 
 ```bash
-ci-server task import ./examples/plugins/webhook-notify    # a folder
-ci-server task import ./webhook-notify-1.0.0.zip           # or a zip
+Agenthall-server task import ./examples/plugins/webhook-notify    # a folder
+Agenthall-server task import ./webhook-notify-1.0.0.zip           # or a zip
 ```
 
-The command reads the database and object-store settings of `ci-server serve` ([configuration.md](configuration.md)). Or import through the API, with the `tasks.import` permission (Admin): `POST /api/tasks/import` with the zip as the body and `Content-Type: application/zip` ([api/rest.md](api/rest.md#post-apitasksimport)), or the **Import task** button on the Guide home in the web UI. Every way runs the same checks, writes a `task.import` audit row, and:
+The command reads the database and object-store settings of `Agenthall-server serve` ([configuration.md](configuration.md)). Or import through the API, with the `tasks.import` permission (Admin): `POST /api/tasks/import` with the zip as the body and `Content-Type: application/zip` ([api/rest.md](api/rest.md#post-apitasksimport)), or the **Import task** button on the Guide home in the web UI. Every way runs the same checks, writes a `task.import` audit row, and:
 
 1. checks the bundle and `task.yaml` (below); a folder is zipped first, with the same rules
 2. stores the zip in the object store under `tasks/<id>/<version>-<random>.zip`
@@ -370,7 +370,7 @@ It uses the global `fetch` of Node.js 24, and sets the declared output `statusCo
 Import it:
 
 ```bash
-ci-server task import ./examples/plugins/webhook-notify
+Agenthall-server task import ./examples/plugins/webhook-notify
 ```
 
 Create a `generic` service connection named `release-chat` whose URL is the incoming-webhook URL. Then use the task, for example in a deployment's `on.success` hook:
@@ -403,7 +403,7 @@ Settled when the plugin tasks were built after v1 ([ADR 0029](adr/0029-plugin-ta
 - **Result:** a non-zero exit fails the step even after `setResult('Succeeded')`; `task.complete result=Failed` fails it even after exit 0; `SucceededWithIssues` with exit 0 gives `SucceededWithIssues`.
 - **`category` and help text:** `category` is free text, the built-in list a recommendation; `label` is optional and `helpMarkDown` accepted and ignored.
 - **PowerShell SDK names:** the names in the table above are final.
-- **API upload:** `POST /api/tasks/import` (permission `tasks.import`), beside `ci-server task import`.
+- **API upload:** `POST /api/tasks/import` (permission `tasks.import`), beside `Agenthall-server task import`.
 - **O1, the SDK package name:** `@ci/task-sdk`.
 - **Bundle download:** any enabled agent may download any imported task with its agent secret, without the job token: a bundle holds no secret ([api/agent-protocol.md](api/agent-protocol.md#get-tasksidversionzip)). The agent caches the checked zip, checks it again on every use and extracts it for each step under the job's temp folder.
 - **Node.js:** only a copy from `https://nodejs.org/dist` whose sha256 was verified.

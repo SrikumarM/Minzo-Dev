@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package cli is the ci-agent command line: configure, run, service install and uninstall, and
+// Package cli is the Agenthall command line: configure, run, service install and uninstall, and
 // version (docs/agents.md).
 package cli
 
@@ -34,11 +34,11 @@ const (
 )
 
 const usage = `usage:
-  ci-agent configure --url URL --token TOKEN --pool POOL [--name NAME] [--work DIR]
-                     [--environment ENV [--tags a,b]] [--capability key=value ...] [--insecure-dev]
-  ci-agent run
-  ci-agent service install | uninstall
-  ci-agent version
+  Agenthall configure --url URL --token TOKEN --pool POOL [--name NAME] [--work DIR]
+                      [--environment ENV [--tags a,b]] [--capability key=value ...] [--insecure-dev]
+  Agenthall run
+  Agenthall service install | uninstall
+  Agenthall version
 `
 
 // Run runs the command in args and returns the exit code.
@@ -49,7 +49,7 @@ func Run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 	}
 	switch cmd, rest := args[0], args[1:]; {
 	case cmd == "version" && len(rest) == 0:
-		fmt.Fprintf(stdout, "ci-agent %s\n", version.Version)
+		fmt.Fprintf(stdout, "Agenthall %s\n", version.Version)
 		return exitOK
 	case cmd == "configure":
 		return configure(rest, stdout, stderr, getenv)
@@ -76,7 +76,7 @@ func Run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 
 // runAgent runs the agent until a stop signal ends it or its secret is refused.
 func runAgent(sig <-chan service.Signal, log *slog.Logger, getenv func(string) string) int {
-	dir := agent.ConfigDir(getenv)
+	dir := agent.LoadDir(getenv)
 	c, cr, err := agent.Load(dir)
 	if err != nil {
 		log.Error("cannot start", "err", err)
@@ -148,10 +148,10 @@ func seconds(n, def int) time.Duration {
 }
 
 func serviceCmd(action string, stdout, stderr io.Writer, getenv func(string) string) int {
-	dir := agent.ConfigDir(getenv)
+	dir := agent.LoadDir(getenv)
 	if action == "uninstall" {
 		if err := service.Uninstall(); err != nil {
-			fmt.Fprintln(stderr, "ci-agent: service uninstall:", err)
+			fmt.Fprintln(stderr, "Agenthall: service uninstall:", err)
 			return exitFailed
 		}
 		fmt.Fprintln(stdout, "service removed")
@@ -159,7 +159,7 @@ func serviceCmd(action string, stdout, stderr io.Writer, getenv func(string) str
 	}
 	c, _, err := agent.Load(dir)
 	if err != nil {
-		fmt.Fprintln(stderr, "ci-agent: service install:", err)
+		fmt.Fprintln(stderr, "Agenthall: service install:", err)
 		return exitFailed
 	}
 	exe, err := os.Executable()
@@ -167,13 +167,13 @@ func serviceCmd(action string, stdout, stderr io.Writer, getenv func(string) str
 		exe, err = filepath.EvalSymlinks(exe)
 	}
 	if err != nil {
-		fmt.Fprintln(stderr, "ci-agent: service install:", err)
+		fmt.Fprintln(stderr, "Agenthall: service install:", err)
 		return exitFailed
 	}
 	if err := service.Install(exe, c.Work, dir); err != nil {
-		fmt.Fprintln(stderr, "ci-agent: service install:", err)
+		fmt.Fprintln(stderr, "Agenthall: service install:", err)
 		return exitFailed
 	}
-	fmt.Fprintln(stdout, "service installed; start it with systemctl enable --now ci-agent or Start-Service ci-agent (on macOS launchd has started it)")
+	fmt.Fprintln(stdout, "service installed; start it with systemctl enable --now agenthall or Start-Service agenthall (on macOS launchd has started it)")
 	return exitOK
 }

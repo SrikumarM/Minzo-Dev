@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Glyph: an icon from lucide-react at 16px with a 1.5 stroke (ADR 0024), or the product mark,
-// which stays house-drawn: a line through three stations ending at a lit one. Decorative: give
+// which stays house-drawn: the AgentHall hall, a roof over three pipeline pillars. Decorative: give
 // the control that holds it a visible label or an aria-label. Status lamps stay in Icon.jsx.
 // Props: name (a key of GLYPHS, or mark), size (px, default 16).
 import {
@@ -86,11 +86,12 @@ export function Glyph({ name, size = 16 }) {
   if (name === 'mark') {
     return (
       <svg viewBox="0 0 32 32" width={size + 10} height={size + 10} aria-hidden="true" focusable="false" className="shrink-0">
-        <path d="M3 23 9.5 13l7 7L29 7" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-        <circle cx="3" cy="23" r="2.75" fill="currentColor" />
-        <circle cx="9.5" cy="13" r="2.75" fill="currentColor" />
-        <circle cx="16.5" cy="20" r="2.75" fill="currentColor" />
-        <circle cx="29" cy="7" r="3.5" className="fill-live" />
+        <path d="M4 12 16 4.5 28 12M4 28h24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M9 17v8M16 17v8M23 17v8" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+        {/* The brand amber, fixed in both themes (docs/assets/logo.svg). */}
+        <circle cx="9" cy="15" r="2" fill="#E8A23A" />
+        <circle cx="16" cy="15" r="2" fill="#E8A23A" />
+        <circle cx="23" cy="15" r="2" fill="#E8A23A" />
       </svg>
     );
   }

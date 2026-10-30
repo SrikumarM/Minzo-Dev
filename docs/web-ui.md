@@ -2,7 +2,7 @@
 
 > Status: implemented in milestone M14 ([ADR 0021](adr/0021-web-ui-spa-embed-and-live-logs.md)) and redesigned in M14b, which added the Tokens, Robots, Roles, Projects and Guide screens, the pipeline and environment tabs and approvals on the run page ([ADR 0022](adr/0022-roles-own-scope-robots-audit-chain-and-guide.md)). M14d changed the shell and the overlays after review feedback: names that ignore case, Pools and Agents as two tabs, token renewal, one overlay layer with a centred dialog, a Projects category and an icon rail in the sidebar, pipeline folders that can be created on their own, and no Tasks screen ([ADR 0025](adr/0025-case-insensitive-names-folder-records-token-renewal-overlay-layer-and-demo-seed.md)). M14e rebuilt the Pipelines screens and the run page after a reference flow, added stage reruns, retention leases, the detailed job log, the New pipeline page, and a project switcher in place of the sidebar's Projects category ([ADR 0026](adr/0026-stage-attempts-retention-leases-structured-job-logs-and-new-pipeline-wizard.md)). The API additions still deferred are listed in [section 16](#16-api-additions-this-ui-needs) with their tech-debt ids, and each screen says what it does without them.
 
-The web UI is the React SPA that `ci-server` serves. This document lists every screen: what it is for, what it shows, which actions it offers, the permission each action needs, and the REST call behind it. It starts with the **Dashboard**, the home screen that shows in one view what is failing, what waits for the user's review, what is deployed where, and whether the agents can take work. [Section 19](#19-visual-design) is the visual design.
+The web UI is the React SPA that `Agenthall-server` serves. This document lists every screen: what it is for, what it shows, which actions it offers, the permission each action needs, and the REST call behind it. It starts with the **Dashboard**, the home screen that shows in one view what is failing, what waits for the user's review, what is deployed where, and whether the agents can take work. [Section 19](#19-visual-design) is the visual design.
 
 Related: [api/rest.md](api/rest.md), [rbac.md](rbac.md), [environments-and-approvals.md](environments-and-approvals.md), [deployment-strategies.md](deployment-strategies.md), [artifacts-and-redeploy.md](artifacts-and-redeploy.md), [agents.md](agents.md), [git-hosts.md](git-hosts.md), [flowcharts-detailed.md](flowcharts-detailed.md#14a-web-ui-route-map) (route map, screens and API calls, wizard), [roadmap.md](roadmap.md#m14-web-ui-react-spa).
 
@@ -241,7 +241,7 @@ Route `/overview`, opened from **All projects** in the project switcher. It save
 
 **Login.** Route `/login`. Permission: none.
 
-- **Form:** username and password. The first admin is created with `ci-server bootstrap-admin` ([README](../README.md#5-minute-quick-start-target-ux)).
+- **Form:** username and password. The first admin is created with `Agenthall-server bootstrap-admin` ([README](../README.md#5-minute-quick-start-target-ux)).
 - **Submit:** `POST /api/auth/login`, then `GET /api/me`, `GET /api/permissions`, `GET /api/roles` and the projects, then the return URL or the last project's Dashboard.
 - **One-time password.** When the login answer has `mustChangePassword: true` (a new account, a reset or `bootstrap-admin`), the SPA shows a **Choose a password** form before anything else: current password, new password twice, `POST /api/me/password`. Every other call answers `403 password_change_required` until then.
 
@@ -589,7 +589,7 @@ Two pages share one strip of two links above them and one sidebar item, **Pools 
 
 ## 10. Tokens and robots
 
-Both screens create `rt_` values that register agents with `ci-agent configure --token` ([agents.md](agents.md)). A value shows once after create (and after a robot's rotate), with **Copy**; closing the dialog discards it. Allowed pools are a searchable multi-select fed by the pools list (at least one), and allowed environments a searchable multi-select of `project/environment` entries fed by the environments list; neither takes typed text. See [runbooks/rotate-registration-token-and-agent-secret.md](runbooks/rotate-registration-token-and-agent-secret.md).
+Both screens create `rt_` values that register agents with `Agenthall configure --token` ([agents.md](agents.md)). A value shows once after create (and after a robot's rotate), with **Copy**; closing the dialog discards it. Allowed pools are a searchable multi-select fed by the pools list (at least one), and allowed environments a searchable multi-select of `project/environment` entries fed by the environments list; neither takes typed text. See [runbooks/rotate-registration-token-and-agent-secret.md](runbooks/rotate-registration-token-and-agent-secret.md).
 
 ### Tokens
 
@@ -871,7 +871,7 @@ Figures are tabular wherever they align or update. Copy is sentence case everywh
 
 ### Layout
 
-**Shell.** A 236px sidebar on fog holds, from the top: the mark and the wordmark "pipelines" (800, 118% wide) with the button that folds it to a rail, then the categories of [section 1](#1-layout-and-navigation) as text items under 12px semibold group labels in ink-2 that are disclosure buttons with a chevron. The current page is filled ink with paper text, and the Dashboard item carries the only count, in a wait-coloured badge. Guide, My account and the user row with **Sign out** sit at the bottom. The sidebar stays in view while the screen scrolls. The screen sits on paper with a 28px top padding and a 16 to 44px side gutter, at most 1380px wide. At 900px and below the sidebar folds behind a **Menu** button in a 48px fog top bar and opens as a full-height drawer over a scrim.
+**Shell.** A 236px sidebar on fog holds, from the top: the mark and the wordmark "AgentHall" (800, 118% wide) with the button that folds it to a rail, then the categories of [section 1](#1-layout-and-navigation) as text items under 12px semibold group labels in ink-2 that are disclosure buttons with a chevron. The current page is filled ink with paper text, and the Dashboard item carries the only count, in a wait-coloured badge. Guide, My account and the user row with **Sign out** sit at the bottom. The sidebar stays in view while the screen scrolls. The screen sits on paper with a 28px top padding and a 16 to 44px side gutter, at most 1380px wide. At 900px and below the sidebar folds behind a **Menu** button in a 48px fog top bar and opens as a full-height drawer over a scrim.
 
 **Page head.** On a project page the project switcher stands above the h1: a small semibold ink-2 button with the project's name and a chevron ([section 1](#1-layout-and-navigation)). The h1, a line about the data in ink-2 under it, and the screen's actions at the right. Item pages (a pipeline, an environment) lead with a 38px round back link. The run page and the pipeline page follow the title with a line of facts: separate phrases with the values in ink, never joined by middle dots. The "•" in a run title stays, because it is the run's documented title ([Run titles](#run-titles)).
 
@@ -924,7 +924,7 @@ M14e changed the rail, added tooltips and gave the run page its own parts. This 
 | Monospace for small data labels | Partly, from the reference | Mono only for what is read character by character: build numbers, SHAs, paths, logs |
 | A top bar with search, a bell and an avatar | No | No top bar on a desktop; search belongs to each list |
 | KPI tiles and sparklines | No | The Dashboard answers with the items themselves |
-| The reference's product name | No | The product name stays "pipelines", and the reference's mark is redrawn as the house mark |
+| The reference's product name | No | The product name stays our own ("AgentHall" since [ADR 0032](adr/0032-product-name-agenthall.md)), and the reference's mark is redrawn as the house mark |
 
 Not ported from the reference, because the API has no data for them or they would change a documented behaviour: stage pass-rate bars on the pipeline page, the per-run duration chart, a pool page with its own tabs (Pools and Agents are two pages under one strip of links), Active and Disabled tabs on Users, the roles list-and-editor split view, approve and reject on the Dashboard (decisions stay on the run page, [section 7](#7-approvals-on-the-run-page)), and expandable environment rows.
 

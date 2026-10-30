@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package plugins imports plugin task bundles (ADR 0029): ci-server task import and
+// Package plugins imports plugin task bundles (ADR 0029): Agenthall-server task import and
 // POST /api/tasks/import share Import.
 package plugins
 

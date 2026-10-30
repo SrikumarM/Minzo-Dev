@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package cli runs the ci-server commands: serve, migrate, bootstrap-admin, audit verify,
+// Package cli runs the Agenthall-server commands: serve, migrate, bootstrap-admin, audit verify,
 // seed-demo, task import and version (docs/configuration.md).
 package cli
 
@@ -26,7 +26,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const usage = `usage: ci-server <command>
+const usage = `usage: Agenthall-server <command>
 
 commands:
   serve                                 run the server; applies pending migrations first
@@ -63,7 +63,7 @@ func Run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 	log := slog.New(slog.NewTextHandler(stderr, nil))
 	switch cmd, rest := args[0], args[1:]; {
 	case cmd == "version" && len(rest) == 0:
-		fmt.Fprintf(stdout, "ci-server %s\n", version.Version)
+		fmt.Fprintf(stdout, "Agenthall-server %s\n", version.Version)
 		return 0
 	case cmd == "serve" && len(rest) == 0:
 		return exit(log, serve(ctx, getenv, log, nil))
@@ -104,7 +104,7 @@ func open(ctx context.Context, cfg config.Config) (*pgxpool.Pool, []string, erro
 	return pool, applied, nil
 }
 
-// auditVerify runs ci-server audit verify (plan R45, R46): it prints the head of a verified chain
+// auditVerify runs Agenthall-server audit verify (plan R45, R46): it prints the head of a verified chain
 // or its first break, and the unsealed rows, and stores the result as POST /api/audit/verify does.
 func auditVerify(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer, log *slog.Logger) int {
 	fs := flag.NewFlagSet("audit verify", flag.ContinueOnError)
@@ -159,7 +159,7 @@ func auditVerify(ctx context.Context, args []string, getenv func(string) string,
 	return code
 }
 
-// taskImport runs ci-server task import: it imports the bundle folder or zip at path as
+// taskImport runs Agenthall-server task import: it imports the bundle folder or zip at path as
 // POST /api/tasks/import does, with a CLI audit row (ADR 0029).
 func taskImport(ctx context.Context, getenv func(string) string, path string, stdout io.Writer) error {
 	cfg, err := config.Load(getenv)

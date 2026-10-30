@@ -178,7 +178,7 @@ func fetchOnce(ctx context.Context, u string, o fetchOpts, read func(io.Reader, 
 	for k, v := range o.header {
 		req.Header[k] = v
 	}
-	req.Header.Set("User-Agent", "ci-agent/"+version.Version)
+	req.Header.Set("User-Agent", "Agenthall/"+version.Version)
 	c := toolClient
 	if o.client != nil {
 		c = o.client

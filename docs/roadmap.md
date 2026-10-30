@@ -32,7 +32,7 @@ Done. No Go, SPA or SQL code. The output is the design documents and example fil
 | [api/rest.md](api/rest.md), [api/agent-protocol.md](api/agent-protocol.md) | APIs |
 | [migration/README.md](migration/README.md) | Migration tool (the only document that names the third-party format) |
 | `roadmap.md`, [tech-debt.md](tech-debt.md) | This page, debt register |
-| `examples/**`, `deploy/cloud-init.yaml`, `deploy/user-data.ps1`, `deploy/ci-agent.service` | Example pipelines, templates, scripts, plugin, agent bootstrap |
+| `examples/**`, `deploy/cloud-init.yaml`, `deploy/user-data.ps1`, `deploy/agenthall.service` | Example pipelines, templates, scripts, plugin, agent bootstrap |
 
 **Checks**
 
@@ -51,7 +51,7 @@ Done. No Go, SPA or SQL code. The output is the design documents and example fil
 
 ### M1: Scaffold and licensing
 
-1. Create `go.mod`, `cmd/ci-server`, `cmd/ci-agent`, and a `Makefile` with `build`, `test`,
+1. Create `go.mod`, `cmd/Agenthall-server`, `cmd/Agenthall`, and a `Makefile` with `build`, `test`,
    `lint`, `cross`, `web`.
 2. Add `LICENSE` (Apache-2.0), `NOTICE`, `docs/TRADEMARKS.md`, SPDX headers, and
    `internal/lint/brand_test.go`.
@@ -238,11 +238,11 @@ Done. What shipped:
 **Accept when:** end-to-end runs the hello-world pipeline on Linux and Windows agents.
 
 How it is met: `TestExecutorAcceptance` (`internal/server/cli/executor_e2e_test.go`) wires an
-agent loop as `ci-agent run` does and runs the hello-world pipeline against `serve` and a git host
+agent loop as `Agenthall run` does and runs the hello-world pipeline against `serve` and a git host
 through the server's git proxy: the run succeeds, the timeline lists its four steps, and their
 logs read back through the API. A second pipeline masks a secret and prints 10,000 lines, all
 stored, within 2 s of the bare script. The Windows half is a manual run of the cross-compiled
-`ci-agent.exe` on a Windows host against the server in Docker.
+`Agenthall.exe` on a Windows host against the server in Docker.
 
 ### M9: Artifacts and redeploy guard
 
@@ -448,7 +448,7 @@ Done. What shipped:
    (`node:24.21.0-trixie-slim`, and the Playwright image of the `@playwright/test` pin), so Node
    is never needed on the host. `make web` calls it, and `deploy/server.Dockerfile` builds the
    bundle in a Node stage, so a released image always carries the UI.
-3. `ci-server` embeds `web/dist` with `go:embed` and serves it outside `/api/`: deep links answer
+3. `Agenthall-server` embeds `web/dist` with `go:embed` and serves it outside `/api/`: deep links answer
    `index.html`, hashed assets are cached for a year, and a plain Go build serves a placeholder
    that names `make web`. The page carries a strict Content-Security-Policy, and server text
    renders as text only ([security.md](security.md#threat-model)). With its own TLS the server
@@ -498,7 +498,7 @@ Done. What shipped ([ADR 0022](adr/0022-roles-own-scope-robots-audit-chain-and-g
    assignments, and the last enabled global Admin cannot be disabled or demoted.
 3. Registration splits into tokens (1 to 365 days) and robots, which never expire and can be
    rotated or revoked ([agents.md](agents.md)).
-4. Audit rows are sealed into a SHA-256 hash chain by a sealer on the leader; `ci-server audit
+4. Audit rows are sealed into a SHA-256 hash chain by a sealer on the leader; `Agenthall-server audit
    verify`, the verify API and the Audit screen check it.
 5. The Guide renders the task pages and the authoring references, each task marked Available or
    Not in v1.
@@ -559,7 +559,7 @@ Done. What shipped ([ADR 0025](adr/0025-case-insensitive-names-folder-records-to
    tabs under one sidebar item. The Tasks screen is removed and `/tasks` opens the Guide; its API
    and permissions stay. Tokens has Renew and Pipelines has New folder. (M14e later took the Projects
    category out of the sidebar for a project switcher above the page title.)
-6. `ci-server seed-demo --i-understand-this-is-demo-data` fills an empty database with sample data
+6. `Agenthall-server seed-demo --i-understand-this-is-demo-data` fills an empty database with sample data
    for every screen and refuses to run against real work ([configuration.md](configuration.md)).
 7. TD-112 to TD-116 and TD-122 added.
 
@@ -640,7 +640,7 @@ room for them. Until an item is built, the compiler rejects its keys with a "not
 |---|---|---|
 | Container jobs: `container`, `services`, `resources.containers`, step `target` (old M13) | [yaml-reference.md](yaml-reference.md#container-jobs), [agents.md](agents.md#container-jobs) | Built 2026-10-29 ([ADR 0030](adr/0030-container-jobs-same-path-mounts.md)): Linux agents with Docker, the job network, registry logins in the job's docker config, health-checked services, the job and target containers with same-path mounts, `docker exec` with values passed by name, and cleanup at the job's end and the agent's start. Deployments to VM resources run no containers ([TD-223](tech-debt.md#register)); Windows container jobs stay open (O6) |
 | Plugin SDK: `task.yaml` import, node/pwsh/process handlers, `sdk/node`, `sdk/powershell`, node externals | [plugin-sdk.md](plugin-sdk.md) | Built 2026-10-29 ([ADR 0029](adr/0029-plugin-tasks-import-and-agent-runtime.md)): import by CLI and API, compile-time pinning, the agent's bundle cache, handlers and SDKs (`deploy/client/sdk/`), and the Guide's Import button. Node comes from the tool cache instead of externals (TD-101 stays open) |
-| `ci-migrate` tool (old M15 step 1) | [migration/README.md](migration/README.md) | Built 2026-10-29: `tools/migrate/`, a separate Go module, with its task map and input renames generated from `migration/` and golden tests |
+| `Agenthall-migrate` tool (old M15 step 1) | [migration/README.md](migration/README.md) | Built 2026-10-29: `tools/migrate/`, a separate Go module, with its task map and input renames generated from `migration/` and golden tests |
 | Tier 2 and Tier 3 tasks | [tasks/README.md](tasks/README.md), [ADR 0028](adr/0028-tier2-tasks-ship-by-manifest.md) | In progress since 2026-10-28, batch by batch: every T2 task is built (T2-1 to T2-6, 2026-10-28): the tool cache, the `package-feed` connection kind and the test-results store with the run page's Tests tab came with them. Tier 3 batches T3-1 to T3-5 are built (37 of 40 tasks, with the `kubernetes` connection kind and git connections in task inputs), and batch macOS builds the other three, `XcodeBuild`, `InstallSigningCertificate` and `InstallProvisioningProfile`, with macOS agent support; neither those tasks nor the macOS agent have run on a real Mac yet ([TD-212](tech-debt.md#register)). The six Gated remote-login tasks are built, with the `ssh` connection kind and `CI_ALLOW_REMOTE_LOGIN_TASKS`; the Cloud and Svc tiers are not planned for now |
 | Cloud, Svc and Dep tier tasks (77 of the 167) | [tasks/README.md](tasks/README.md), [migration/task-map.md](migration/task-map.md) | Cloud needs provider adapters and Svc needs platform services, and neither is planned for now; Dep is not planned |
 
@@ -660,7 +660,7 @@ room for them. Until an item is built, the compiler rejects its keys with a "not
 ### Static checks
 
 - `go vet`, `staticcheck`
-- `GOOS=windows go build ./cmd/ci-agent`
+- `GOOS=windows go build ./cmd/Agenthall`
 - the licence lints (`internal/lint/license_test.go`, `npm_license_test.go`), in `make test`
 
 ### End-to-end scenario
@@ -669,7 +669,7 @@ room for them. Until an item is built, the compiler rejects its keys with a "not
 a local git host, and 3 Linux agents, each in its own container. The scenario starts with a
 successful baseline run, which step 7 redeploys.
 
-1. Agents register with `ci-agent configure` into pool `linux-docker-builds` and environment `production` (tags
+1. Agents register with `Agenthall configure` into pool `linux-docker-builds` and environment `production` (tags
    `docker,orders`).
 2. Local bare repos for the app and the templates, with a `generic-git` connection.
 3. A push fires the webhook. The build runs on a build agent and publishes `image-ref`.
@@ -691,8 +691,8 @@ successful baseline run, which step 7 redeploys.
 Not run in v1: it needs an elevated Windows host. It stays with
 [TD-13](tech-debt.md#register)'s Windows end-to-end runner.
 
-`ci-agent configure --pool windows-iis-prod --environment staging --tags iis`, then
-`ci-agent service install`. Run the IIS deploy stage
+`Agenthall configure --pool windows-iis-prod --environment staging --tags iis`, then
+`Agenthall service install`. Run the IIS deploy stage
 ([examples/templates-repo/stages/deploy-iis.yml](../examples/templates-repo/stages/deploy-iis.yml))
 against a local IIS test site, or against a dry-run script variant that needs no
 WebAdministration module when IIS is not installed.

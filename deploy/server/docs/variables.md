@@ -64,12 +64,12 @@ Available in jobs that run on an agent. Not available in `pool: server` jobs.
 | Name | Example value | Compile time | Description |
 |---|---|---|---|
 | `Agent.Id` | `42` | no | Numeric id the server assigned at registration. |
-| `Agent.Name` | `web-01` | no | Agent name (`ci-agent configure --name`). Default when `--name` is absent: the host name. |
+| `Agent.Name` | `web-01` | no | Agent name (`Agenthall configure --name`). Default when `--name` is absent: the host name. |
 | `Agent.MachineName` | `WEB-01` | no | Host name of the machine. |
 | `Agent.OS` | `Windows` | no | `Linux`, `Windows` or `Darwin` (macOS). |
 | `Agent.OSArchitecture` | `X64` | no | CPU architecture: `X64` or `ARM64`, as the agent's capability of the same name. |
 | `Agent.Version` | `1.0.0` | no | Agent version. |
-| `Agent.HomeDirectory` | `C:\Program Files\ci-agent` | no | Folder that holds the agent binary. |
+| `Agent.HomeDirectory` | `C:\Program Files\AgentHall` | no | Folder that holds the agent binary. |
 | `Agent.WorkFolder` | `D:\ci\_work` | no | Root work folder (`--work`). |
 | `Agent.BuildDirectory` | `D:\ci\_work\7` | no | Workspace of this pipeline on this agent: `_work/<pipelineId>/`. |
 | `Agent.TempDirectory` | `D:\ci\_work\_temp` | no | Temporary folder for the job: `_work/_temp`. Emptied when each job starts and ends. Script tasks write their inline scripts here; `SecureFileDownload@1` writes here. |

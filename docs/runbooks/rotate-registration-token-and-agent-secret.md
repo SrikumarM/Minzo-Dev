@@ -18,8 +18,8 @@ The two credentials are independent:
 
 | Credential | Used | Rotating it affects |
 |---|---|---|
-| Registration token (`rt_…`) | Only by `ci-agent configure` | New registrations and re-registrations only. Running agents are not affected |
-| Robot (`rt_…`, never expires) | Only by `ci-agent configure`, from the autoscaler's secret store | VMs that boot after the rotation. Running agents are not affected |
+| Registration token (`rt_…`) | Only by `Agenthall configure` | New registrations and re-registrations only. Running agents are not affected |
+| Robot (`rt_…`, never expires) | Only by `Agenthall configure`, from the autoscaler's secret store | VMs that boot after the rotation. Running agents are not affected |
 | Agent secret (`cas_…`) | Every agent API call | That one agent. It must re-run `configure` |
 
 ## Prerequisites and access
@@ -81,20 +81,20 @@ The two credentials are independent:
    Linux:
 
    ```bash
-   sudo systemctl stop ci-agent
-   sudo ci-agent configure --url https://ci.example.internal --token rt_NEW \
+   sudo systemctl stop agenthall
+   sudo Agenthall configure --url https://ci.example.internal --token rt_NEW \
      --pool linux-docker-prod --name orders-03 \
-     --environment production --tags docker,orders --work /var/lib/ci-agent
-   sudo systemctl start ci-agent
+     --environment production --tags docker,orders --work /var/lib/agenthall
+   sudo systemctl start agenthall
    ```
 
    Windows:
 
    ```powershell
-   Stop-Service ci-agent
-   & 'C:\Program Files\ci-agent\ci-agent.exe' configure --url https://ci.example.internal --token 'rt_NEW' `
+   Stop-Service agenthall
+   & 'C:\Program Files\AgentHall\Agenthall.exe' configure --url https://ci.example.internal --token 'rt_NEW' `
        --pool windows-iis-prod --name web-01 --environment production --tags 'iis,web' --work 'D:\ci\_work'
-   Start-Service ci-agent
+   Start-Service agenthall
    ```
 
    Use the same `--name` as before (letter case does not matter). A different name registers a new agent instead of rotating this one.
@@ -166,7 +166,7 @@ To retire a robot, revoke it (**Revoke robot** on the **Robots** screen, or `POS
 
 - **Token:** both tokens work until you revoke the old one. Revoke only after the test in A3 passes. If the new token has the wrong scope, create another one; tokens cannot be edited.
 - **Robot:** there is no way back to the old value. If the new value was lost before it reached the secret store, rotate again.
-- **Secret:** there is no way back to the old secret; this is by design. If `configure` failed after the server rotated the secret, `ci-agent run` exits with code 3 and logs that the server refused its secret. Run `configure` again with a valid token.
+- **Secret:** there is no way back to the old secret; this is by design. If `configure` failed after the server rotated the secret, `Agenthall run` exits with code 3 and logs that the server refused its secret. Run `configure` again with a valid token.
 - **Duplicate agent** (you used a different `--name` by mistake): delete the extra agent with `DELETE /api/agents/{id}`.
 - **Agent left its environment** (you left out `--environment`): run `configure` again with the right `--environment` and `--tags`.
 

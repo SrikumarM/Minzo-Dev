@@ -42,7 +42,7 @@ import Audit from './screens/Audit.jsx';
 import Guide from './screens/Guide.jsx';
 import { everyPage } from './lib/dashboard.js';
 
-export const WORDMARK = 'pipelines';
+export const WORDMARK = 'AgentHall';
 // BRAND sets the wordmark heavy and wide beside the mark, in the sidebar and on the sign-in page.
 export const BRAND = 'flex items-center gap-2.5 px-1.5 text-base font-extrabold tracking-[-0.01em] text-ink font-stretch-[118%]';
 

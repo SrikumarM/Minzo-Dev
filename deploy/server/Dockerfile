@@ -1,14 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
 #
-# ci-server image. Build from this folder (the folder is the whole build context):
-#   docker build -f Dockerfile --build-arg VERSION=1.2.3 -t ci-server .
-# To install on a host without the source: build here, `docker save ci-server:local -o
-# ci-server-image.tar`, and copy the tar next to setup.sh (it loads it).
+# Agenthall-server image. Build from this folder (the folder is the whole build context):
+#   docker build -f Dockerfile --build-arg VERSION=1.2.3 -t agenthall-server:local .
+# To install on a host without the source: build here, `docker save agenthall-server:local -o
+# agenthall-server-image.tar`, and copy the tar next to setup.sh (it loads it).
 # The binaries are static and the server runs as a non-root user. TLS files are mounted at run
 # time, never copied in (docker-compose.yml mounts ./tls). The agent binaries for GET /download/
-# come from agents/ (ci-agent-linux-amd64 and ci-agent-windows-amd64.exe, built from the client
-# repository; they are not committed) and are in /usr/share/ci/agents (CI_AGENT_DIR). Refresh them
-# there, then rebuild the image.
+# come from agents/ (Agenthall-linux-amd64 and Agenthall-windows-amd64.exe, built by
+# build-agents.sh in the client repository; they are not committed) and are in
+# /usr/share/ci/agents (CI_AGENT_DIR). Refresh them there, then rebuild the image.
 
 # The web UI bundle, built on the same Node tag as the web UI build: npm ci, then npm run build.
 FROM node:24.21.0-trixie-slim AS web
@@ -24,10 +24,10 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 COPY --from=web /web/dist ./web/dist
-ARG VERSION=dev
+ARG VERSION=1.0.0
 RUN CGO_ENABLED=0 go build -trimpath \
 	-ldflags "-s -w -X github.com/batikair/pipelines/internal/version.Version=${VERSION}" \
-	-o /out/ci-server ./cmd/ci-server
+	-o /out/Agenthall-server ./cmd/Agenthall-server
 
 # The same Debian release and git as the golang:1.27 build and test image. The server runs git
 # for its mirrors in /var/lib/ci/git (CI_GIT_CACHE_DIR), owned by the server user so a fresh
@@ -37,9 +37,9 @@ RUN apt-get update && \
 	apt-get install -y --no-install-recommends git ca-certificates && \
 	rm -rf /var/lib/apt/lists/* && \
 	install -d -o 65532 -g 65532 /var/lib/ci/git
-COPY --from=build /out/ci-server /ci-server
+COPY --from=build /out/Agenthall-server /Agenthall-server
 COPY agents/ /usr/share/ci/agents/
 USER 65532:65532
 EXPOSE 8443
-ENTRYPOINT ["/ci-server"]
+ENTRYPOINT ["/Agenthall-server"]
 CMD ["serve"]

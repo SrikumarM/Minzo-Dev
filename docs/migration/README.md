@@ -2,7 +2,7 @@
 
 > Status: implemented after v1 (2026-10-29). It was deferred from v1 on 2026-10-21, see [roadmap](../roadmap.md#post-v1-deferred-2026-10-21).
 
-`ci-migrate` is a one-time converter. It turns Azure Pipelines YAML files into the platform's `pipeline.yml` format and reports everything it cannot convert. This is the only document that names the source format. It does so only to say what the tool reads.
+`Agenthall-migrate` is a one-time converter. It turns Azure Pipelines YAML files into the platform's `pipeline.yml` format and reports everything it cannot convert. This is the only document that names the source format. It does so only to say what the tool reads.
 
 Azure, Azure DevOps and Azure Pipelines are trademarks of Microsoft. The platform is not affiliated with or endorsed by Microsoft. See [../TRADEMARKS.md](../TRADEMARKS.md).
 
@@ -10,7 +10,7 @@ Related: [../yaml-reference.md](../yaml-reference.md), [../variables.md](../vari
 
 ## Contents
 
-- [What ci-migrate is](#what-ci-migrate-is)
+- [What Agenthall-migrate is](#what-agenthall-migrate-is)
 - [Usage](#usage)
   - [Output and report](#output-and-report)
 - [What it converts](#what-it-converts)
@@ -29,9 +29,9 @@ Related: [../yaml-reference.md](../yaml-reference.md), [../variables.md](../vari
 - [After conversion](#after-conversion)
 - [Open items](#open-items)
 
-## What ci-migrate is
+## What Agenthall-migrate is
 
-- A separate Go module in `tools/migrate/`, built as the `ci-migrate` binary.
+- A separate Go module in `tools/migrate/`, built as the `Agenthall-migrate` binary.
 - The core engine knows only the platform's own names. All knowledge of the source format lives in this tool, so the engine never needs it.
 - It runs offline on files. It does not call any server and does not read server-side configuration.
 - It is tested with golden input and output pairs.
@@ -42,13 +42,13 @@ Related: [../yaml-reference.md](../yaml-reference.md), [../variables.md](../vari
 Build it from the repository root (Go 1.27):
 
 ```bash
-cd tools/migrate && go build -o ci-migrate .
+cd tools/migrate && go build -o Agenthall-migrate .
 ```
 
 ## Usage
 
 ```bash
-ci-migrate convert -i azure-pipelines.yml -o pipeline.yml [--templates-dir ./templates]
+Agenthall-migrate convert -i azure-pipelines.yml -o pipeline.yml [--templates-dir ./templates]
 ```
 
 | Flag | Meaning |
@@ -61,11 +61,11 @@ Convert an app repository and its template repository:
 
 ```bash
 cd app-repo
-ci-migrate convert -i azure-pipelines.yml -o pipeline.yml
+Agenthall-migrate convert -i azure-pipelines.yml -o pipeline.yml
 echo "exit: $?"
 
 cd ../templates-repo
-ci-migrate convert -i pipelines/dotnet-iis.yml -o pipelines/dotnet-iis.yml --templates-dir .
+Agenthall-migrate convert -i pipelines/dotnet-iis.yml -o pipelines/dotnet-iis.yml --templates-dir .
 ```
 
 Commit the output on a branch and review every `# TODO(ci-migrate):` line before you merge.
@@ -263,7 +263,7 @@ Use the exit code in a batch script to list repositories that need attention:
 
 ```bash
 for repo in */; do
-  ( cd "$repo" && ci-migrate convert -i azure-pipelines.yml -o pipeline.yml ) || echo "manual work: $repo"
+  ( cd "$repo" && Agenthall-migrate convert -i azure-pipelines.yml -o pipeline.yml ) || echo "manual work: $repo"
 done
 ```
 
@@ -355,7 +355,7 @@ steps:
 Run:
 
 ```bash
-$ ci-migrate convert -i azure-pipelines.yml -o pipeline.yml
+$ Agenthall-migrate convert -i azure-pipelines.yml -o pipeline.yml
 pipeline.yml:5: TODO(ci-migrate): pool.vmImage is not supported (no hosted agents). Name a self-hosted pool.
 pipeline.yml:19: TODO(ci-migrate): set the service connection that hosts this repository.
 pipeline.yml:48: TODO(ci-migrate): CloudCli@1 needs a cloud provider adapter (backlog); it will not compile yet.
@@ -442,7 +442,7 @@ Three TODOs remain, so the exit code is `2`.
 
 ## After conversion
 
-`ci-migrate` does not touch server configuration. Recreate it on the platform:
+`Agenthall-migrate` does not touch server configuration. Recreate it on the platform:
 
 1. **Service connections.** One per git host (`ms-git-repos` for Azure Repos, `github`, `gitlab`, `generic-git`) and per registry. Replace every `TODO-connection`. See [../api/rest.md](../api/rest.md#apiconnections).
 2. **Pools and agents.** Create self-hosted pools and register agents. Replace every `TODO-pool`. See [../agents.md](../agents.md).

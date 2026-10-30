@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Command ci-agent runs pipeline jobs on build machines and deployment targets.
+// Command Agenthall-server is the AgentHall control server: API, scheduler, git mirror and web UI.
 package main
 
 import (
 	"os"
 
-	"github.com/batikair/pipelines/internal/agent/cli"
+	"github.com/batikair/pipelines/internal/server/cli"
 )
 
 func main() {

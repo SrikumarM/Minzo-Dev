@@ -54,7 +54,7 @@ func (s *Server) listTasks(c *call) error {
 	return nil
 }
 
-// importTask imports the plugin task bundle zip in the body (ADR 0029), as ci-server task import
+// importTask imports the plugin task bundle zip in the body (ADR 0029), as Agenthall-server task import
 // does, with an audit row.
 func (s *Server) importTask(c *call) error {
 	if ct, _, _ := mime.ParseMediaType(c.r.Header.Get("Content-Type")); ct != "application/zip" {

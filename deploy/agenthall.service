@@ -1,16 +1,16 @@
 # SPDX-License-Identifier: Apache-2.0
 #
-# ci-agent systemd unit, as written by `ci-agent service install`.
+# agenthall systemd unit, as written by `Agenthall service install`.
 [Unit]
-Description=CI agent (pull-based pipeline runner)
+Description=AgentHall agent (pull-based pipeline runner)
 Wants=network-online.target
 After=network-online.target docker.service
 
 [Service]
 Type=simple
-User=ci-agent
-Group=ci-agent
-ExecStart=/usr/local/bin/ci-agent run
+User=agenthall
+Group=agenthall
+ExecStart=/usr/local/bin/Agenthall run
 Restart=on-failure
 RestartSec=5
 RestartPreventExitStatus=3
@@ -20,7 +20,7 @@ KillSignal=SIGTERM
 TimeoutStopSec=300
 NoNewPrivileges=true
 ProtectSystem=full
-ReadWritePaths=/var/lib/ci-agent
+ReadWritePaths=/var/lib/agenthall
 
 [Install]
 WantedBy=multi-user.target
