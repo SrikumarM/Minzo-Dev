@@ -573,7 +573,9 @@ refused registration, with the name, pool and client address ([security.md](secu
 | [0033](adr/0033-agent-key-sign-in.md) | Agents use Ed25519 keys and short-lived access tokens |
 | [0034](adr/0034-agent-self-update.md) | Administrators request checksum-verified, same-server agent updates from the dashboard |
 | [0035](adr/0035-status-check-context-agenthall.md) | Git host status checks are posted as `agenthall/<statusName>` |
-| [0040](adr/0040-pipeline-graph-layout.md) | The pipeline graph is a pure layered layout painted as HTML nodes over SVG lines, with no layout dependency |
-| [0041](adr/0041-agent-downloads-page.md) | A Downloads page lists the agent packages the server holds; `/download/` serves a fixed allowlist |
 | [0036](adr/0036-notifications.md) | Project notifications by email and webhook, queued in the event's transaction and delivered by workers with retries |
 | [0037](adr/0037-retention-policy-and-pruner.md) | A database-held retention policy (global, project, pipeline) drives a leader pruner that deletes runs through the run delete path, plus cache age and size limits |
+| [0038](adr/0038-deployment-history.md) | Deployment history and the current version are derived at read time from run jobs, approvals, dispatches and artifacts |
+| [0039](adr/0039-environment-rollback.md) | Rollback is a server-checked redeploy of an earlier successful deployment, audited as a rollback |
+| [0040](adr/0040-pipeline-graph-layout.md) | The pipeline graph is a pure layered layout painted as HTML nodes over SVG lines, with no layout dependency |
+| [0041](adr/0041-agent-downloads-page.md) | A Downloads page lists the agent packages the server holds; `/download/` serves a fixed allowlist |
