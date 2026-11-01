@@ -20,6 +20,7 @@ const ROUTES = {
   library: '/p/:project/library',
   approvals: '/approvals',
   agents: '/agents',
+  downloads: '/agents/downloads',
   pools: '/pools',
   templates: '/templates',
   template: '/templates/:id',

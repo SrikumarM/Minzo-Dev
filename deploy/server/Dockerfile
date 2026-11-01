@@ -8,7 +8,9 @@
 # time, never copied in (docker-compose.yml mounts ./tls). The agent binaries for GET /download/
 # come from agents/ (agenthall-client-linux-amd64 and agenthall-client-windows-amd64.exe, built by
 # build-agents.sh in the client repository; they are not committed) and are in
-# /usr/share/ci/agents (CI_AGENT_DIR). Refresh them there, then rebuild the image.
+# /usr/share/ci/agents (CI_AGENT_DIR), with agenthall-client-linux-amd64.tar.gz, install-agent.sh and
+# install-agent.ps1 when those are in agents/ too (the Downloads page lists what is there). Refresh them
+# there, then rebuild the image.
 
 # The web UI bundle, built on the same Node tag as the web UI build: npm ci, then npm run build.
 FROM node:24.21.0-trixie-slim AS web

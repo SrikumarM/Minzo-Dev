@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package api
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+// AgentFiles maps each name served under /download/ to its file in the agents folder (ADR 0041).
+// The names from before the rename to AgentHall (ADR 0032) serve the new binaries, so older
+// install scripts keep working. Nothing else in that folder is reachable.
+// shortcut: the install scripts and the package reach the folder by hand, so a missing file is just not listed, until a build step stages them (TD-270)
+var AgentFiles = map[string]string{
+	"agenthall-client-linux-amd64": "agenthall-client-linux-amd64", "agenthall-client-windows-amd64.exe": "agenthall-client-windows-amd64.exe",
+	"agenthall-client-linux-amd64.tar.gz": "agenthall-client-linux-amd64.tar.gz",
+	"install-agent.sh":                    "install-agent.sh", "install-agent.ps1": "install-agent.ps1",
+	"ci-agent-linux-amd64": "agenthall-client-linux-amd64", "ci-agent-windows-amd64.exe": "agenthall-client-windows-amd64.exe",
+}
+
+// agentPackage is one downloadable file the downloads page lists. versioned files carry the agent
+// version: a binary's own, and the Linux package's (it holds the Linux binary).
+type agentPackage struct{ name, os, arch, versionFrom string }
+
+var agentPackages = []agentPackage{
+	{"agenthall-client-linux-amd64", "linux", "amd64", "agenthall-client-linux-amd64"},
+	{"agenthall-client-linux-amd64.tar.gz", "linux", "amd64", "agenthall-client-linux-amd64"},
+	{"install-agent.sh", "linux", "", ""},
+	{"agenthall-client-windows-amd64.exe", "windows", "amd64", "agenthall-client-windows-amd64.exe"},
+	{"install-agent.ps1", "windows", "", ""},
+}
+
+type packageJSON struct {
+	Name    string `json:"name"`
+	OS      string `json:"os"`
+	Arch    string `json:"arch,omitempty"`
+	Version string `json:"version,omitempty"`
+	Size    int64  `json:"size"`
+	SHA256  string `json:"sha256"`
+}
+
+// hashCache keeps each file's SHA-256 until its size or modification time changes, so the page
+// does not rehash the binaries on every request.
+type hashCache struct {
+	mu sync.Mutex
+	m  map[string]hashEntry
+}
+
+type hashEntry struct {
+	size int64
+	mod  time.Time
+	sum  string
+}
+
+func (h *hashCache) sum(path string, size int64, mod time.Time) (string, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if e, ok := h.m[path]; ok && e.size == size && e.mod.Equal(mod) {
+		return e.sum, nil
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	d := sha256.New()
+	if _, err := io.Copy(d, f); err != nil {
+		return "", err
+	}
+	if h.m == nil {
+		h.m = map[string]hashEntry{}
+	}
+	e := hashEntry{size, mod, hex.EncodeToString(d.Sum(nil))}
+	h.m[path] = e
+	return e.sum, nil
+}
+
+// agentPackageList lists the files of the agents folder that exist, with the details the downloads
+// page shows. serverUrl is CI_PUBLIC_URL, empty when unset (the page then uses its own origin).
+func (s *Server) agentPackageList(c *call) error {
+	items := []packageJSON{}
+	for _, p := range agentPackages {
+		path := filepath.Join(s.opts.AgentDir, p.name)
+		st, err := os.Stat(path)
+		if err != nil || !st.Mode().IsRegular() {
+			continue
+		}
+		sum, err := s.hashes.sum(path, st.Size(), st.ModTime())
+		if err != nil {
+			continue
+		}
+		v := ""
+		if p.versionFrom != "" {
+			// build-agents.sh writes <binary>.version; without it the binary is the server's own build.
+			v = s.opts.AgentVersion
+			if vb, err := os.ReadFile(filepath.Join(s.opts.AgentDir, p.versionFrom+".version")); err == nil {
+				v = strings.TrimSpace(string(vb))
+			}
+		}
+		items = append(items, packageJSON{p.name, p.os, p.arch, v, st.Size(), sum})
+	}
+	writeJSON(c.w, http.StatusOK, map[string]any{"serverUrl": s.opts.PublicURL, "items": items})
+	return nil
+}

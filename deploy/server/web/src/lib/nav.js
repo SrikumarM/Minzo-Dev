@@ -27,6 +27,8 @@ const GROUPS = [
       { screen: 'Pools and agents', icon: 'agents', path: '/agents', without: ['agents.view', '/pools'], routes: ['agents', 'pools'] },
       { screen: 'Tokens', icon: 'tokens', path: '/admin/regtokens', routes: ['regtokens'] },
       { screen: 'Robots', icon: 'robots', path: '/admin/robots', routes: ['robots'] },
+      // Agent packages and install commands (ADR 0041); judged by agents.view, which the catalogue files under Pools and agents.
+      { screen: 'Downloads', perm: 'agents.view', icon: 'downloads', path: '/agents/downloads', routes: ['downloads'] },
     ],
   },
   {
@@ -77,9 +79,9 @@ export const can = (catalogue, effective, perm, project) => Boolean(scopeOf(cata
 // ignore case (R3), so a remembered or typed spelling still finds its project.
 export const stored = (projects, name) => (name ? projects.find((p) => p.toLowerCase() === String(name).toLowerCase()) : undefined);
 
-const shows = (catalogue, effective, { screen, rest }, project) =>
+const shows = (catalogue, effective, { screen, rest, perm }, project) =>
   (rest === undefined || project != null) &&
-  catalogue.some((e) => e.screen === screen && e.id.endsWith('.view') && can(catalogue, effective, e.id, project));
+  (perm ? can(catalogue, effective, perm, project) : catalogue.some((e) => e.screen === screen && e.id.endsWith('.view') && can(catalogue, effective, e.id, project)));
 
 const byName = (a, b) => a.toLowerCase().localeCompare(b.toLowerCase()) || (a < b ? -1 : a > b ? 1 : 0);
 

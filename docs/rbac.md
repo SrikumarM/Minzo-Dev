@@ -234,6 +234,7 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `DELETE /api/pools/{id}`, `GET /api/pools/{id}/delete-preview` | `pools.delete`; a delete that removes agents, tokens or robots also needs `agents.delete`, `regtokens.revoke` or `robots.revoke` at All |
 | `GET /api/agents`, `PATCH /api/agents/{id}`, `DELETE /api/agents/{id}` | `agents.view`, `agents.edit`, `agents.delete` |
 | `POST /api/agents/{id}/update`, `POST /api/pools/{id}/agents/update` | `agents.update` |
+| `GET /api/agent-packages` | `agents.view` |
 | `GET /api/tasks` | `tasks.view` |
 | `POST /api/tasks/import` | `tasks.import` |
 | `GET /api/guide`, `GET /api/guide/{page}` | `guide.view` |

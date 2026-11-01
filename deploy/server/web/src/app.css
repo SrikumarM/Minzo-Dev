@@ -201,9 +201,10 @@
 }
 
 /* Native controls. A plain button is the outlined secondary; .primary is the one ink fill per view;
-   .danger is outlined in red; .icon is a square icon-only button; .text reads as a link. */
+   .danger is outlined in red; .icon is a square icon-only button; .text reads as a link; a.button is a link drawn as the plain button. */
 @layer components {
-  button {
+  button,
+  a.button {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -217,8 +218,10 @@
     font: 600 14px/1.2 var(--font-sans);
     white-space: nowrap;
     cursor: pointer;
+    text-decoration: none;
   }
-  button:hover {
+  button:hover,
+  a.button:hover {
     border-color: var(--ink);
     background: var(--tint);
   }
@@ -292,6 +295,7 @@
     font-size: 12.5px;
   }
   @media (max-width: 639.98px) {
+    a.button,
     button,
     input:not([type='checkbox'], [type='radio']),
     select {

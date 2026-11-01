@@ -48,6 +48,7 @@ type Server struct {
 	releaseOnce   sync.Once
 	agentReleases map[string]protocol.AgentUpdate
 	releaseErrors map[string]error
+	hashes        hashCache
 	// checkSlots bounds the pipeline checks that reach a git host at once on this replica.
 	checkSlots chan struct{}
 }
@@ -205,6 +206,7 @@ func (s *Server) table() []route {
 		r("GET", "/api/pools/{id}/delete-preview", rbac.PoolsDelete, s.poolDeletePreview),
 		r("DELETE", "/api/pools/{id}", rbac.PoolsDelete, s.deletePool),
 		r("GET", "/api/agents", rbac.AgentsView, s.agents),
+		r("GET", "/api/agent-packages", rbac.AgentsView, s.agentPackageList),
 		r("GET", "/api/tasks", rbac.TasksView, s.listTasks),
 		r("POST", "/api/tasks/import", rbac.TasksImport, s.importTask),
 		r("PATCH", "/api/agents/{id}", rbac.AgentsEdit, s.updateAgent),

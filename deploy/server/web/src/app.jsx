@@ -33,6 +33,7 @@ import Agents from './screens/Agents.jsx';
 import Pools from './screens/Pools.jsx';
 import Tokens from './screens/Tokens.jsx';
 import Robots from './screens/Robots.jsx';
+import Downloads from './screens/Downloads.jsx';
 import Connections from './screens/Connections.jsx';
 import Library from './screens/Library.jsx';
 import Users from './screens/Users.jsx';
@@ -74,6 +75,7 @@ const SCREENS = {
   pools: Pools,
   regtokens: Tokens,
   robots: Robots,
+  downloads: Downloads,
   connections: Connections,
   library: Library,
   users: Users,

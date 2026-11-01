@@ -119,8 +119,10 @@ The server serves the agent binaries of its own version without sign-in, so a ma
 |---|---|
 | `GET /download/agenthall-client-linux-amd64` | Linux x64 agent |
 | `GET /download/agenthall-client-windows-amd64.exe` | Windows x64 agent |
+| `GET /download/agenthall-client-linux-amd64.tar.gz` | Linux package: the binary, `agenthall.service` and `install-agent.sh` |
+| `GET /download/install-agent.sh`, `GET /download/install-agent.ps1` | The install scripts (Linux, Windows) |
 
-The server image carries both in `/usr/share/ci/agents` (`CI_AGENT_DIR`), copied from its `agents/` folder at build time. `Range` requests are supported. A missing file, or any other name, is `404`. [Building and publishing agent binaries](#building-and-publishing-agent-binaries) says how that folder is filled.
+The server image carries both in `/usr/share/ci/agents` (`CI_AGENT_DIR`), copied from its `agents/` folder at build time. `Range` requests are supported. A missing file, or any other name, is `404`. Signed-in users with `agents.view` find these files, with their version, size and SHA-256 and the install commands, on **Downloads** in the sidebar ([ADR 0041](adr/0041-agent-downloads-page.md)); only files present in the folder are listed. [Building and publishing agent binaries](#building-and-publishing-agent-binaries) says how that folder is filled.
 
 ## Registration tokens
 
@@ -485,11 +487,11 @@ It writes these files into `deploy/client`:
 | `agenthall-client-windows-amd64.exe` | Windows x64 agent, with version details and the AgentHall icon (`cmd/agenthall-client/agenthall.ico`) |
 | `agenthall-client-linux-amd64.sha256`, `agenthall-client-windows-amd64.exe.sha256` | SHA-256 of each binary, to check a copy by hand. The server computes the checksum it serves itself |
 | `agenthall-client-linux-amd64.version`, `agenthall-client-windows-amd64.exe.version` | The version the server offers for that binary |
-| `agenthall-client-linux-amd64.tar.gz` | Linux package: a folder `agenthall-client/` with the binary, `agenthall.service` and `install-agent.sh`. The server does not serve it |
+| `agenthall-client-linux-amd64.tar.gz` | Linux package: a folder `agenthall-client/` with the binary, `agenthall.service` and `install-agent.sh`. The server serves it, once copied into its `agents/` folder (below) |
 
 `VERSION` sets the version stamped into both binaries, for example `-e VERSION=1.0.1` on the `docker run` line. The default is `1.0.0`; it may hold letters, digits, `.`, `+` and `-`. The leading numbers also set the Windows file version. The script checks that the Linux binary reports `agenthall-client <VERSION>`.
 
-To publish a build, copy the two binaries and their `.version` files into the server's `agents/` folder (`deploy/server/agents/` in the repository). The server offers the version in `<file>.version`, or its own version when that file is missing, so copy the `.version` files too. Then restart the server: it reads each binary's SHA-256 once, the first time an update is offered, and keeps it until restart. A replaced binary without a restart makes every update fail with a checksum error. The server image copies `agents/` in when it is built, so rebuild the image as well.
+To publish a build, copy the two binaries and their `.version` files into the server's `agents/` folder (`deploy/server/agents/` in the repository). For the Downloads page and `/download/`, copy `agenthall-client-linux-amd64.tar.gz`, `install-agent.sh` and `install-agent.ps1` (all from `deploy/client`) there too; the image build cannot reach `deploy/client` ([TD-270](tech-debt.md#register)). The page hashes each file itself and notices a replaced file with no restart. The server offers the version in `<file>.version`, or its own version when that file is missing, so copy the `.version` files too. Then restart the server: it reads each binary's SHA-256 once, the first time an update is offered, and keeps it until restart. A replaced binary without a restart makes every update fail with a checksum error. The server image copies `agents/` in when it is built, so rebuild the image as well.
 
 An update is requested only for an agent whose version is older than the release in `agents/`. Versions compare by their leading dotted numbers, so `1.2.10` is newer than `1.2.9`. `dev` counts as older than any numbered version. The single-agent request answers `409` for an agent that is not older, and the pool request skips it. The check runs when the request is made: a heartbeat then offers the requested version to the agent, so replacing `agents/` with an older build before an agent takes the update can still send a downgrade.
 

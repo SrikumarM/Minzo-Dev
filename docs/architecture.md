@@ -571,3 +571,4 @@ refused registration, with the name, pool and client address ([security.md](secu
 | [0034](adr/0034-agent-self-update.md) | Administrators request checksum-verified, same-server agent updates from the dashboard |
 | [0035](adr/0035-status-check-context-agenthall.md) | Git host status checks are posted as `agenthall/<statusName>` |
 | [0040](adr/0040-pipeline-graph-layout.md) | The pipeline graph is a pure layered layout painted as HTML nodes over SVG lines, with no layout dependency |
+| [0041](adr/0041-agent-downloads-page.md) | A Downloads page lists the agent packages the server holds; `/download/` serves a fixed allowlist |

@@ -46,6 +46,7 @@ A labelled left sidebar holds the product mark and name, the screens in labelled
 | Agents | Pools and agents | `/agents`, or `/pools` | Global |
 | Agents | Tokens | `/admin/regtokens` | Global |
 | Agents | Robots | `/admin/robots` | Global |
+| Agents | Downloads | `/agents/downloads` | Global; shown with `agents.view` ([section 10](#downloads)) |
 | Project settings | Connections | `/p/{project}/connections` | Project |
 | Project settings | Library | `/p/{project}/library` | Project |
 | Administration | Projects | `/admin/projects` | Global |
@@ -629,6 +630,13 @@ Route `/admin/robots`. Permission: `robots.view`. A robot is a registration toke
 | **Create robot** (dialog): name, allowed pools, allowed environments, hold until enabled, max uses. No auto-create and no expiry. | `robots.create`, from a signed-in session | `POST /api/robots` |
 | **Rotate value** (overflow). The confirmation says the old value stops at once and registered agents keep working. | `robots.rotate`, from a signed-in session | `POST /api/robots/{id}/rotate`; the new value shows once |
 | **Revoke robot** (overflow). It cannot be brought back. | `robots.revoke` | `POST /api/robots/{id}/revoke` |
+
+### Downloads
+
+Route `/agents/downloads`, the last item of the Agents group. Permission: `agents.view` (no catalogue entry of its own: the sidebar item carries the permission, [ADR 0041](adr/0041-agent-downloads-page.md)). Data: `GET /api/agent-packages` ([api/rest.md](api/rest.md#get-apiagent-packages)).
+
+- **Table:** one row per package the server holds: name (with Agent binary, Linux package or Install script beneath), platform ("Linux x64", "Windows"), version, size, the first 12 characters of the SHA-256 with a **Copy** button that copies all 64, and a **Download** link to `/download/<name>` (a plain `<a download>`, drawn as the outlined button by `a.button` in `app.css`). A file the server does not hold is not listed; with none the page reads "The server has no agent packages."
+- **Quick install:** the documented install flow for Linux (`install-agent.sh <server url> <token> <pool>` as root) and Windows (`install-agent.ps1 -Url -Token -Pool` in an elevated PowerShell), each in a block with **Copy**. The server URL is the API's `serverUrl` (`CI_PUBLIC_URL`), else the page's origin; `<TOKEN>` and `<POOL>` stay placeholders, and a link opens Tokens.
 
 ## 11. Connections
 
