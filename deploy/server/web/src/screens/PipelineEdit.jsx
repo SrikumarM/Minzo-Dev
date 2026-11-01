@@ -23,18 +23,19 @@ import { Panel } from '../ui/Panel.jsx';
 import { useToast } from '../ui/Toast.jsx';
 import { EditPipeline, pipelinesOf } from './Pipelines.jsx';
 import { BranchPicker } from './wizard/parts.jsx';
+import { PolicyPanel } from './Retention.jsx';
 
 export default function PipelineEdit({ project, id, session }) {
   const list = usePoll(() => pipelinesOf(project), null, [project, id]);
   const p = list.data?.find((x) => x.id === id);
   return (
     <Panel poll={list} empty={() => !p} emptyText={`No pipeline ${id} in ${project}. Pick one from Pipelines.`}>
-      {() => <Editor project={project} p={p} mayEdit={session.can('pipelines.edit', project)} onSaved={list.reload} />}
+      {() => <Editor project={project} p={p} session={session} mayEdit={session.can('pipelines.edit', project)} onSaved={list.reload} />}
     </Panel>
   );
 }
 
-function Editor({ project, p, mayEdit, onSaved }) {
+function Editor({ project, p, session, mayEdit, onSaved }) {
   const base = `/api/projects/${encodeURIComponent(project)}`;
   const [branch, setBranch] = useState(p.defaultBranch);
   const file = usePoll(() => api(`${base}/pipelines/${p.id}/yaml?branch=${encodeURIComponent(branch)}`), null, [p.id, p.yamlPath, branch]);
@@ -159,6 +160,17 @@ function Editor({ project, p, mayEdit, onSaved }) {
         />
       )}
       {settings && <EditPipeline project={project} pipeline={p} onClose={() => setSettings(false)} onSaved={onSaved} />}
+      {session.can('retention.view', project) && (
+        <div className="mt-9">
+          <PolicyPanel
+            title="Retention"
+            base={`${base}/pipelines/${p.id}/retention`}
+            canEdit={session.can('retention.edit', project)}
+            clearable
+            intro={`Overrides the policy of ${project} for this pipeline. Leave a field empty to inherit it. 0 means no limit.`}
+          />
+        </div>
+      )}
     </>
   );
 }

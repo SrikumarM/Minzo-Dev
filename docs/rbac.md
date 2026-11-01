@@ -121,6 +121,9 @@ The catalogue is fixed by the product (`internal/server/rbac/catalogue.go`), in 
 | `audit.verify` | Audit log | Verify the audit chain | Global | yes | All | All | All |  | All | All |
 | `tasks.view` | Tasks | View installed tasks | Global |  | All | All | All | All | All | All |
 | `tasks.import` | Tasks | Import task bundles | Global |  | All |  |  |  |  |  |
+| `retention.view` | Retention | View retention policies, storage usage and the dry run | Project |  | All | All | All |  | All | All |
+| `retention.edit` | Retention | Change a project or pipeline retention policy | Project |  | All |  |  |  |  |  |
+| `retention.defaults.edit` | Retention | Change the global default retention policy | Global |  | All |  |  |  |  |  |
 | `guide.view` | Guide | Read the Guide | Any |  | All | All | All | All | All | All |
 
 Notes:
@@ -281,6 +284,10 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `GET /api/connections/{id}/repositories` | `pipelines.create`, and the connection must be visible under `connections.view` (at Own, one the caller created) |
 | `POST /api/projects/{p}/pipeline-checks` | `pipelines.create` |
 | `GET /api/approvals`, `POST /api/approvals/{id}/approve`, `…/reject` | `approvals.view`, then the approval rules above in the handler |
+| `GET /api/retention/default` | `retention.view` anywhere |
+| `PUT /api/retention/default`, `POST /api/retention/default/preview` | `retention.defaults.edit`, judged on a global assignment only |
+| `GET /api/projects/{p}/retention`, `POST …/retention/preview`, and the same under `…/pipelines/{id}` | `retention.view` in `{p}`; a pipeline route also needs the pipeline visible under `pipelines.view` |
+| `PUT /api/projects/{p}/retention`, `PUT …/pipelines/{id}/retention` | `retention.edit` in `{p}`; every change writes `retention.update` to the audit log |
 
 ## Migration from M14
 
@@ -326,6 +333,10 @@ Migration `0013_attempts_leases_favourites_logs.sql` adds the permissions `runs.
 Migration `0022_global_template_libraries.sql` makes template libraries global ([ADR 0031](adr/0031-global-template-libraries.md)) and the catalogue judges `templates.view`, `templates.create`, `templates.edit` and `templates.delete` on the global role. A role's grants belong to the role, not to the assignment it is used through, so the smallest correct mapping changes no grant: every role keeps its `templates.*` grants at the same scope, and they now apply through a user's global role. A user whose global role held them keeps the same access, now to every library rather than to one project's. A user who reached templates only through a project role loses them, as with pools; an admin gives such a user a global role that holds the template permissions. Own still means the libraries the user created.
 
 A library applying to a project changes what that project's pipelines may run, so `templates.*` on the global role is not enough to widen it: adding a project needs `pipelines.edit` in that project, and every project needs the template permission and `pipelines.edit` both at All on the global role. Push and pull need `pipelines.edit` in the connection's project too. A library renamed by the migration keeps its old name refused in its project, so the library that kept the name cannot be read there through it ([templates.md](templates.md#upgrade-to-global-libraries-migration-0022)).
+
+## Migration 0025 (retention policies)
+
+Migration `0025_retention_policies.sql` adds the permissions [`retention.view`, `retention.edit` and `retention.defaults.edit`](#permission-matrix) ([ADR 0037](adr/0037-retention-policy-and-pruner.md)). It grants `retention.view` at All to every role that holds `runs.view` at All (`release_manager`, `developer`, `viewer`, `user` and custom roles with that grant; not `own`). `retention.edit` and `retention.defaults.edit` have no default grant: only Admin, which holds the whole catalogue, changes a retention policy until an admin gives the permission to a role. A role with `retention.edit` in one project changes that project's and its pipelines' policies; the global default needs `retention.defaults.edit` in a global assignment. Then it raises `rbac_state.version`.
 
 ## Authentication
 

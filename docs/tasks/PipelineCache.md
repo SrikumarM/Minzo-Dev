@@ -82,7 +82,7 @@ Read it as `$(<cacheHitVar value>)` or `variables['<cacheHitVar value>']`.
    a presigned PUT. A failed save is a logged warning and never fails the job.
 9. An entry never changes after it is saved, and holds at most 5 GiB. When two jobs save the
    same key, the first save wins and the second is skipped.
-10. An entry is removed 7 days after it was saved, whether or not it was restored since. No
+10. An entry is removed when the retention policy says: `cacheDays` after it was saved (default 7 days), whether or not it was restored since, or, least recently used first, once the pipeline's cache passes `cacheMaxMb` ([ADR 0037](../adr/0037-retention-policy-and-pruner.md)). No
     route removes one sooner: when an entry is bad, change the key
     ([TD-73](../tech-debt.md#register)).
 

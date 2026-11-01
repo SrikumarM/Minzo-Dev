@@ -141,6 +141,7 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 				retention.NewArtifactPruner(pool, objs, log, retention.ArtifactOptions{Days: cfg.ArtifactRetentionDays,
 					Keep: cfg.ArtifactKeepRuns}).Run(ctx)
 			})
+			term.Go(func() { retention.NewRunPruner(pool, objs, log, retention.RunOptions{}).Run(ctx) })
 			term.Go(func() {
 				scheduler.New(pool, log, scheduler.Options{Recompute: recompute, StatusWake: statuses.Wake, Tasks: comp.Tasks(),
 					PublicURL: cfg.PublicURL, Sealer: sealer}).Run(ctx)
@@ -184,7 +185,7 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 	mux.Handle("/api/", api.New(pool, roles, api.Options{SessionTTL: cfg.SessionTTL, TrustedProxies: cfg.TrustedProxies, Log: log,
 		Hub: hub, PollStop: pollStop, Sealer: sealer, Wake: worker.Wake, PublicURL: cfg.PublicURL, Mirrors: mirrors, Runs: creator,
 		Objects: objs, Tasks: comp.Tasks(), AgentDir: cfg.AgentDir, AgentVersion: version.Version, Notifier: sender,
-		ArtifactKeepRuns: cfg.ArtifactKeepRuns, ArtifactRetentionDays: cfg.ArtifactRetentionDays}))
+		ArtifactKeepRuns: cfg.ArtifactKeepRuns, ArtifactRetentionDays: cfg.ArtifactRetentionDays, LogRetentionDays: cfg.LogRetentionDays}))
 	// No WriteTimeout: a proxied checkout streams for as long as the pack takes.
 	srv := &http.Server{
 		Handler:           mux,

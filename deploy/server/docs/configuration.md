@@ -301,6 +301,19 @@ openssl rand -base64 32
 > Losing `CI_MASTER_KEY` makes every stored secret and connection credential unreadable. Key
 > rotation is not designed yet ([tech-debt.md](tech-debt.md)).
 
+### Retention policy (migration 0025)
+
+Four settings stay environment variables and keep their meaning: `CI_LOG_RETENTION_DAYS` (log lines), `CI_ARTIFACT_RETENTION_DAYS` and `CI_ARTIFACT_KEEP_RUNS` (artifacts). They prune the *contents* of finished runs, for every project alike. Since 2026-11-01 ([ADR 0037](adr/0037-retention-policy-and-pruner.md)) a separate, database-held policy decides which whole runs are deleted, and how long and how large a pipeline's cache may be. It is set in the web UI or the API ([api/rest.md](api/rest.md#retention)), globally (Administration, Retention defaults), per project (Project settings, Retention) and per pipeline (the pipeline's edit screen), each field inheriting from the next wider level:
+
+| Policy field | Built-in default | Replaces |
+|---|---|---|
+| `keepRuns`: newest finished runs of a pipeline kept | `0`, no limit | new |
+| `keepDays`: days a run is kept after it finishes | `0`, no limit | new |
+| `cacheDays`: days a cache entry is kept after its save | `7` | the fixed 7 days of the cache expiry |
+| `cacheMaxMb`: size one pipeline's cache may reach | `0`, no limit | new; the least recently used entries go first |
+
+An upgrade changes nothing until a policy sets a limit: runs are kept for ever and cache entries expire after 7 days, as before. A run is deleted only when it is beyond the newest `keepRuns` of its pipeline **and** older than `keepDays` (a field at `0` does not limit); pins, an environment's current deployment, redeploy sources, runs another run reads, unfinished runs and the newest successful run of each pipeline are never deleted ([artifacts-and-redeploy.md](artifacts-and-redeploy.md#retention-policy)). The environment variables above still apply to the logs and artifacts of the runs the policy keeps; the policy cannot override them per project. The Retention defaults screen shows their values read-only.
+
 ### Values fixed by the design
 
 These values have no setting in v1. They are listed so operators know what to expect.
@@ -334,10 +347,11 @@ These values have no setting in v1. They are listed so operators know what to ex
 | Job timeout | `timeoutInMinutes` default 60; 0 means the maximum, 360 |
 | Job cancel timeout | `cancelTimeoutInMinutes` default 5 |
 | Artifact retention pass | Leader only, at each leader term start and then daily. It prunes as `CI_ARTIFACT_RETENTION_DAYS` and `CI_ARTIFACT_KEEP_RUNS` say, then deletes due objects |
+| Run retention pass | Leader only, at each leader term start and then hourly (every minute while a backlog is left). It deletes at most 2,000 runs per pass, 20 to a transaction with 100 ms between transactions, through the run delete path, then sweeps due objects. It does nothing while no policy sets `keepRuns` or `keepDays`. Each pass is logged, and each deleted run is audited as `run.delete` with `by: retention` |
 | Presigned artifact URL | Valid 15 min, for one object and one method |
 | Uncommitted upload | Due for deletion 15 min + max(1 h, its size at 1 MiB/s) after the presign. The first daily pass more than 5 min after that deletes the object |
 | Artifact caps | 100 uploads per dispatch, 1,000 artifacts per run, `properties` at most 16 KiB, one archive at most 5 GiB ([TD-15](tech-debt.md#register)); a download stops past 64 GiB expanded or 1,000,000 entries |
-| Cache entries | `PipelineCache@1`: one entry at most 5 GiB, a key at most 1,024 bytes. The artifact retention pass deletes entries saved more than 7 days ago and queues their objects for deletion ([TD-73](tech-debt.md#register)) |
+| Cache entries | `PipelineCache@1`: one entry at most 5 GiB, a key at most 1,024 bytes. The artifact retention pass deletes entries saved more than `cacheDays` ago (default 7 days; [Retention policy](#retention-policy-migration-0025)), and the least recently used beyond `cacheMaxMb`, and queues their objects for deletion ([TD-73](tech-debt.md#register)) |
 | `pool: server` HTTP requests | `HttpRequest@1` requests leave from 16 workers on the leader. A request's timeout is the smallest of its `timeoutSeconds`, 300 s and the job's remaining time; an attempt with no result 30 s after that timeout is sent again |
 | Live log streams | Each polls the database once a second; `: keepalive` after 15 s without an event; ends after 5 minutes; at most 1,000 open per replica, then `503` ([TD-87](tech-debt.md#register)) |
 | Web UI refresh | Lists and the Dashboard every 15 s; the run page every 5 s until the run is final; nothing while the tab is hidden |

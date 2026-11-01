@@ -1,0 +1,320 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package api
+
+import (
+	"errors"
+	"net/http"
+
+	"github.com/batikair/pipelines/internal/server/rbac"
+	"github.com/batikair/pipelines/internal/server/store"
+	"github.com/jackc/pgx/v5"
+)
+
+// retentionRoutes declares the retention policy routes (ADR 0037); table appends them.
+func (s *Server) retentionRoutes() []route {
+	r := func(method, pattern string, perm rbac.Permission, j rbac.Judged, h func(*call) error) route {
+		return route{Route: rbac.Route{Method: method, Pattern: pattern, Perm: perm, Judged: j}, h: h}
+	}
+	const proj, pipe = "/api/projects/{p}/retention", "/api/projects/{p}/pipelines/{id}/retention"
+	return []route{
+		r("GET", "/api/retention/default", rbac.RetentionView, rbac.Project, s.retentionDefault),
+		r("PUT", "/api/retention/default", rbac.RetentionDefaultsEdit, rbac.Global, s.setRetentionDefault),
+		r("POST", "/api/retention/default/preview", rbac.RetentionDefaultsEdit, rbac.Global, s.previewRetentionDefault),
+		r("GET", proj, rbac.RetentionView, rbac.Project, s.retentionProject),
+		r("PUT", proj, rbac.RetentionEdit, rbac.Project, s.setRetentionProject),
+		r("POST", proj+"/preview", rbac.RetentionView, rbac.Project, s.previewRetentionProject),
+		r("GET", pipe, rbac.RetentionView, rbac.Project, s.retentionPipeline),
+		r("PUT", pipe, rbac.RetentionEdit, rbac.Project, s.setRetentionPipeline),
+		r("POST", pipe+"/preview", rbac.RetentionView, rbac.Project, s.previewRetentionPipeline),
+	}
+}
+
+// Limits of a policy field.
+const (
+	maxKeepRuns   = 100_000
+	maxDays       = 3650
+	maxCacheMaxMB = 10_000_000
+	// previewMax is the most candidates the dry run counts; previewItems the most it lists.
+	previewMax   = 10_000
+	previewItems = 100
+)
+
+// policyJSON is a policy level: null inherits, 0 is no limit.
+type policyJSON struct {
+	KeepRuns   *int `json:"keepRuns"`
+	KeepDays   *int `json:"keepDays"`
+	CacheDays  *int `json:"cacheDays"`
+	CacheMaxMB *int `json:"cacheMaxMb"`
+}
+
+func (p policyJSON) store() store.Policy { return store.Policy(p) }
+
+func toPolicy(p store.Policy) policyJSON { return policyJSON(p) }
+
+func (p policyJSON) validate() error {
+	for _, f := range []struct {
+		name string
+		v    *int
+		max  int
+	}{{"keepRuns", p.KeepRuns, maxKeepRuns}, {"keepDays", p.KeepDays, maxDays}, {"cacheDays", p.CacheDays, maxDays}, {"cacheMaxMb", p.CacheMaxMB, maxCacheMaxMB}} {
+		if f.v != nil && (*f.v < 0 || *f.v > f.max) {
+			return badRequest("%s must be an integer from 0 to %d; leave it out to inherit", f.name, f.max)
+		}
+	}
+	return nil
+}
+
+// retentionJSON is one level of the policy with what it inherits and what applies.
+type retentionJSON struct {
+	Policy    policyJSON `json:"policy"`
+	Inherited policyJSON `json:"inherited"` // what clearing the level's own fields gives
+	Effective policyJSON `json:"effective"`
+}
+
+func (s *Server) retentionLevel(c *call, scope store.RetentionScope) (retentionJSON, error) {
+	eff, inh, err := store.EffectivePolicy(c.ctx(), s.pool, scope)
+	if err != nil {
+		return retentionJSON{}, err
+	}
+	own, err := store.PolicyAt(c.ctx(), s.pool, scope)
+	return retentionJSON{toPolicy(own), toPolicy(inh), toPolicy(eff)}, err
+}
+
+// retentionDefault returns the global default with the server settings that also shape retention.
+func (s *Server) retentionDefault(c *call) error {
+	lv, err := s.retentionLevel(c, store.RetentionScope{})
+	if err != nil {
+		return err
+	}
+	writeJSON(c.w, http.StatusOK, struct {
+		retentionJSON
+		Environment struct {
+			LogRetentionDays      int `json:"logRetentionDays"`
+			ArtifactRetentionDays int `json:"artifactRetentionDays"`
+			ArtifactKeepRuns      int `json:"artifactKeepRuns"`
+		} `json:"environment"`
+	}{lv, struct {
+		LogRetentionDays      int `json:"logRetentionDays"`
+		ArtifactRetentionDays int `json:"artifactRetentionDays"`
+		ArtifactKeepRuns      int `json:"artifactKeepRuns"`
+	}{s.opts.LogRetentionDays, s.opts.ArtifactRetentionDays, s.opts.ArtifactKeepRuns}})
+	return nil
+}
+
+type usageJSON struct {
+	Runs                 int64 `json:"runs"`
+	ArtifactBytes        int64 `json:"artifactBytes"`
+	CacheBytes           int64 `json:"cacheBytes"`
+	LogBytesEstimate     int64 `json:"logBytesEstimate"` // stored log lines times store.LogLineBytes
+	LogBytesIsAnEstimate bool  `json:"logBytesIsEstimate"`
+}
+
+type pipelineUsageJSON struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	usageJSON
+}
+
+func usageOf(u store.PipelineStorage) usageJSON {
+	return usageJSON{u.Runs, u.ArtifactBytes, u.CacheBytes, u.LogLines * store.LogLineBytes, true}
+}
+
+// retentionProject returns the project's override, what applies and the storage the project uses.
+func (s *Server) retentionProject(c *call) error {
+	id, err := s.retentionProjectID(c)
+	if err != nil {
+		return err
+	}
+	lv, err := s.retentionLevel(c, store.RetentionScope{Project: id})
+	if err != nil {
+		return err
+	}
+	rows, err := store.ProjectStorage(c.ctx(), s.pool, id)
+	if err != nil {
+		return err
+	}
+	total := usageJSON{LogBytesIsAnEstimate: true}
+	pipelines := make([]pipelineUsageJSON, len(rows))
+	for i, r := range rows {
+		u := usageOf(r)
+		pipelines[i] = pipelineUsageJSON{r.ID, r.Name, u}
+		total.Runs += u.Runs
+		total.ArtifactBytes += u.ArtifactBytes
+		total.CacheBytes += u.CacheBytes
+		total.LogBytesEstimate += u.LogBytesEstimate
+	}
+	writeJSON(c.w, http.StatusOK, struct {
+		retentionJSON
+		Usage     usageJSON           `json:"usage"`
+		Pipelines []pipelineUsageJSON `json:"pipelines"`
+	}{lv, total, pipelines})
+	return nil
+}
+
+func (s *Server) retentionProjectID(c *call) (int64, error) {
+	id, err := store.ProjectID(c.ctx(), s.pool, c.r.PathValue("p"))
+	if errors.Is(err, store.ErrNotFound) {
+		return 0, notFound("project")
+	}
+	return id, err
+}
+
+func (s *Server) retentionPipeline(c *call) error {
+	p, err := s.projectPipeline(c, rbac.RetentionView)
+	if err != nil {
+		return err
+	}
+	scope, err := s.pipelineScope(c, p)
+	if err != nil {
+		return err
+	}
+	lv, err := s.retentionLevel(c, scope)
+	if err != nil {
+		return err
+	}
+	writeJSON(c.w, http.StatusOK, lv)
+	return nil
+}
+
+func (s *Server) setRetentionDefault(c *call) error {
+	return s.setRetention(c, store.RetentionScope{}, "global", map[string]any{})
+}
+
+func (s *Server) setRetentionProject(c *call) error {
+	id, err := s.retentionProjectID(c)
+	if err != nil {
+		return err
+	}
+	return s.setRetention(c, store.RetentionScope{Project: id}, "project:"+c.r.PathValue("p"), map[string]any{"project": c.r.PathValue("p")})
+}
+
+func (s *Server) setRetentionPipeline(c *call) error {
+	p, err := s.projectPipeline(c, rbac.RetentionEdit)
+	if err != nil {
+		return err
+	}
+	scope, err := s.pipelineScope(c, p)
+	if err != nil {
+		return err
+	}
+	return s.setRetention(c, scope, "pipeline:"+itoa(p.ID),
+		map[string]any{"project": p.Project, "pipeline": p.Name})
+}
+
+// setRetention replaces the policy at scope with the body, which is a policyJSON; null fields
+// inherit, and at a project or pipeline an all-null body removes the override. Audit row
+// retention.update records the policy before and after.
+func (s *Server) setRetention(c *call, scope store.RetentionScope, target string, data map[string]any) error {
+	var b policyJSON
+	if err := decode(c, &b); err != nil {
+		return err
+	}
+	if err := b.validate(); err != nil {
+		return err
+	}
+	err := s.tx(c, func(tx pgx.Tx) error {
+		before, err := store.PolicyAt(c.ctx(), tx, scope)
+		if err != nil {
+			return err
+		}
+		if err := store.SetPolicy(c.ctx(), tx, scope, b.store(), c.p.User.ID); err != nil {
+			return err
+		}
+		data["before"], data["after"] = toPolicy(before), b
+		return c.audit(tx, "retention.update", "retention", target, data)
+	})
+	if err != nil {
+		return err
+	}
+	lv, err := s.retentionLevel(c, scope)
+	if err != nil {
+		return err
+	}
+	writeJSON(c.w, http.StatusOK, lv)
+	return nil
+}
+
+func (s *Server) previewRetentionDefault(c *call) error {
+	return s.previewRetention(c, store.RetentionScope{})
+}
+
+func (s *Server) previewRetentionProject(c *call) error {
+	id, err := s.retentionProjectID(c)
+	if err != nil {
+		return err
+	}
+	return s.previewRetention(c, store.RetentionScope{Project: id})
+}
+
+func (s *Server) previewRetentionPipeline(c *call) error {
+	p, err := s.projectPipeline(c, rbac.RetentionView)
+	if err != nil {
+		return err
+	}
+	scope, err := s.pipelineScope(c, p)
+	if err != nil {
+		return err
+	}
+	return s.previewRetention(c, scope)
+}
+
+type candidateJSON struct {
+	ID            int64   `json:"id"`
+	Project       string  `json:"project"`
+	Pipeline      string  `json:"pipeline"`
+	Number        int64   `json:"number"`
+	BuildNumber   string  `json:"buildNumber"`
+	Result        string  `json:"result"`
+	FinishedAt    *string `json:"finishedAt"`
+	ArtifactBytes int64   `json:"artifactBytes"`
+}
+
+// previewRetention is the dry run: the runs the policy at scope deletes now. A body {"policy": {...}}
+// asks what that policy would delete before it is saved; without a body the stored policy is read.
+// It lists the oldest previewItems runs of at most previewMax counted.
+// shortcut: one page and a capped count, no cursor and no reason per kept run, add both when a large policy needs an audit (TD-254)
+func (s *Server) previewRetention(c *call, scope store.RetentionScope) error {
+	var b struct {
+		Policy *policyJSON `json:"policy"`
+	}
+	if c.r.ContentLength != 0 {
+		if err := decode(c, &b); err != nil {
+			return err
+		}
+	}
+	var proposed *store.Policy
+	if b.Policy != nil {
+		if err := b.Policy.validate(); err != nil {
+			return err
+		}
+		p := b.Policy.store()
+		proposed = &p
+	}
+	ids, err := store.PreviewCandidates(c.ctx(), s.pool, scope, proposed, previewMax)
+	if err != nil {
+		return err
+	}
+	list := ids[:min(len(ids), previewItems)]
+	runs, bytes, err := store.CandidateRuns(c.ctx(), s.pool, ids, list)
+	if err != nil {
+		return err
+	}
+	items := make([]candidateJSON, len(runs))
+	for i, r := range runs {
+		items[i] = candidateJSON{r.ID, r.Project, r.Pipeline, r.Number, r.BuildNumber, r.Result, optTS(r.FinishedAt), r.ArtifactBytes}
+	}
+	writeJSON(c.w, http.StatusOK, struct {
+		Count         int             `json:"count"`
+		Capped        bool            `json:"capped"` // more than previewMax runs match; count is previewMax
+		ArtifactBytes int64           `json:"artifactBytes"`
+		Items         []candidateJSON `json:"items"`
+	}{len(ids), len(ids) >= previewMax, bytes, items})
+	return nil
+}
+
+// pipelineScope is the policy level of pipeline p.
+func (s *Server) pipelineScope(c *call, p store.Pipeline) (store.RetentionScope, error) {
+	id, err := store.ProjectID(c.ctx(), s.pool, p.Project)
+	return store.RetentionScope{Project: id, Pipeline: p.ID}, err
+}

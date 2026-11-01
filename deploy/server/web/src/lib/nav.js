@@ -38,6 +38,7 @@ const GROUPS = [
       { screen: 'Connections', icon: 'connections', rest: '/connections', routes: ['connections'] },
       { screen: 'Library', icon: 'library', rest: '/library', routes: ['library'] },
       { screen: 'Notifications', icon: 'notifications', rest: '/notifications', routes: ['notifications'] },
+      { screen: 'Retention', icon: 'retention', rest: '/retention', routes: ['retention'] },
     ],
   },
   {
@@ -49,6 +50,8 @@ const GROUPS = [
       { screen: 'Users', icon: 'users', path: '/admin/users', routes: ['users'] },
       { screen: 'Roles', icon: 'roles', path: '/admin/roles', routes: ['roles'] },
       { screen: 'Audit log', icon: 'audit', path: '/admin/audit', routes: ['audit'] },
+      // The global default policy: shown to a holder of retention.defaults.edit, which has no .view of its own.
+      { screen: 'Retention defaults', icon: 'retention', path: '/admin/retention', perm: 'retention.defaults.edit', routes: ['retention-default'] },
     ],
   },
 ];

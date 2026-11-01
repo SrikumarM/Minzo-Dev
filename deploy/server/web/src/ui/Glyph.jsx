@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   Bell,
   BookOpen,
+  Archive,
   Bot,
   Cable,
   Check,
@@ -45,6 +46,7 @@ import {
 } from 'lucide-react';
 
 const GLYPHS = {
+  retention: Archive,
   dashboard: LayoutDashboard,
   pipelines: Workflow,
   environments: Server,

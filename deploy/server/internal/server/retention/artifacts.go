@@ -59,12 +59,13 @@ func (p *ArtifactPruner) Run(ctx context.Context) {
 // pageSize is the rows one query of a pass reads.
 const pageSize = 1000
 
-// cacheDays is how long a cache entry is kept after its save (R14).
+// shortcut: Days and Keep are the global CI_ARTIFACT_* settings, not per project, move them into retention_policies when a project needs its own (TD-251)
+// cacheDays is how long a cache entry is kept after its save when no retention policy says (R14, ADR 0037).
 const cacheDays = 7
 
 // Pass prunes the artifacts of every expired run that is not kept, each run in its own transaction
 // under its row lock, when Days is not 0. It deletes the cache entries saved more than cacheDays
-// ago. Then it sweeps every deletion mark that is due, whatever Days says. A run or an object it
+// ago, or as the policy says, and the least recently used entries beyond a cache size cap. Then it sweeps every deletion mark that is due, whatever Days says. A run or an object it
 // fails on is left for the next pass.
 func (p *ArtifactPruner) Pass(ctx context.Context) error {
 	var pruned int
@@ -98,31 +99,45 @@ func (p *ArtifactPruner) Pass(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	var deleted, failed int
+	evicted, err := store.EvictCache(ctx, p.pool)
+	if err != nil {
+		return err
+	}
+	expired += evicted
+	deleted, failed, err := sweepDue(ctx, p.pool, p.objects, p.log)
+	if err != nil {
+		return err
+	}
+	if pruned > 0 || expired > 0 || deleted > 0 || failed > 0 {
+		p.log.Info("artifact retention", "pruned", pruned, "cacheExpired", expired, "swept", deleted, "failed", failed)
+	}
+	return nil
+}
+
+// sweepDue deletes the object of every deletion mark that is due, in key order, page by page. An
+// object it fails on keeps its mark for the next sweep; only a cancelled ctx is an error. Both the
+// artifact pruner and the run pruner end with it.
+func sweepDue(ctx context.Context, pool *pgxpool.Pool, st objects.Store, log *slog.Logger) (deleted, failed int, err error) {
 	after := ""
 	for {
-		keys, err := store.DueDeletions(ctx, p.pool, after, pageSize)
+		keys, err := store.DueDeletions(ctx, pool, after, pageSize)
 		if err != nil {
-			return err
+			return deleted, failed, err
 		}
 		for _, key := range keys {
-			if err := store.SweepDeletion(ctx, p.pool, key, p.objects.Delete); err != nil {
+			if err := store.SweepDeletion(ctx, pool, key, st.Delete); err != nil {
 				if ctx.Err() != nil {
-					return err
+					return deleted, failed, err
 				}
-				p.log.Warn("artifact retention: object not deleted; the next pass tries again", "key", key, "err", err)
+				log.Warn("artifact retention: object not deleted; the next pass tries again", "key", key, "err", err)
 				failed++
 				continue
 			}
 			deleted++
 		}
 		if len(keys) < pageSize {
-			break
+			return deleted, failed, nil
 		}
 		after = keys[len(keys)-1]
 	}
-	if pruned > 0 || expired > 0 || deleted > 0 || failed > 0 {
-		p.log.Info("artifact retention", "pruned", pruned, "cacheExpired", expired, "swept", deleted, "failed", failed)
-	}
-	return nil
 }

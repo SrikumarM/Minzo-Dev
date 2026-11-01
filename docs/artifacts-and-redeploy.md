@@ -260,6 +260,17 @@ Rollback reach is `CI_ARTIFACT_RETENTION_DAYS` on a busy pipeline. `CI_ARTIFACT_
 
 Log retention is a separate setting (`CI_LOG_RETENTION_DAYS`, see [configuration.md](configuration.md)).
 
+### Retention policy
+
+Since 2026-11-01 ([ADR 0037](adr/0037-retention-policy-and-pruner.md)) the leader also deletes whole runs, as a policy says; the pass above only prunes the artifacts of runs it leaves in place. The policy has a global default, a project override and a pipeline override ([api/rest.md](api/rest.md#retention)).
+
+- **What a limit means.** `keepRuns` N keeps the newest N finished runs of each pipeline; `keepDays` D keeps a run for D days after it finished; `0` or unset at every level means no limit. A run is deleted only when it is outside every limit that is set: beyond the newest N **and** older than D days. With only one limit set, that one decides; with neither, no run is deleted. Counting is per pipeline, over finished runs of any result.
+- **Never deleted.** The run delete route's guard and the retention leases above decide it, in one query shared by the pruner and the dry run: a run with a pin (a lease with no expiry; there is no other pin concept), a run that is an environment's current deployment, a redeploy source, a run an unfinished or redeploy-source run reads as a resource, the newest successful run of each pipeline (the rollback base), and every run that has not finished. The pruner checks the same guard again under each run's row lock, so a pin made after the query still wins. A redeploy run is deleted before its source; the source follows on a later pass.
+- **How a run goes.** Through `store.DeleteRuns`, the code behind `DELETE /api/runs/{id}`: stages, jobs, dispatches with logs and timelines, variables, test results, approvals, counters and trigger events. The objects of its artifacts are queued in the deletion schedule and swept like any other. The pipeline's run counter stays, so a number is never reused.
+- **Cache.** `cacheDays` expires an entry that many days after its save; `cacheMaxMb` evicts, per pipeline, the least recently used entries beyond that size. An entry is used when saved and, at most once an hour, when restored.
+- **Dry run.** The Retention screens and `POST …/retention/preview` run the pruner's query over the policy being edited, in a transaction that is rolled back, and list the runs it would delete now.
+- **Storage usage.** `GET /api/projects/{p}/retention` sums artifact and cache bytes per pipeline. Logs are counted in lines (`dispatches.log_line_count`) and sized at 100 bytes a line, so the log figure is an estimate.
+
 ## Storage configuration
 
 | Variable | Purpose |

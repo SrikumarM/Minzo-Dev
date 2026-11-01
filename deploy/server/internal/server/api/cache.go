@@ -111,6 +111,7 @@ func (s *Server) restoreCache(c *agentCall) error {
 	} else if err != nil {
 		return err
 	}
+	_ = store.TouchCache(ctx, s.pool, e.ID) // best effort: it only orders the size cap's eviction
 	u, err := st.PresignGet(ctx, e.ObjectKey, protocol.ArtifactURLTTL)
 	if err != nil {
 		return err

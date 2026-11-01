@@ -101,13 +101,3 @@ func CommitCache(ctx context.Context, db DB, k JobKey, e NewCacheEntry) (bool, e
 	}
 	return false, refuse(ErrExpired, "the upload expired before commit; the cache is saved by a later run")
 }
-
-// ExpireCache deletes the cache entries saved more than days ago and marks their objects due for
-// deletion now, so the sweep deletes them (R14). It returns how many entries it deleted.
-func ExpireCache(ctx context.Context, db DB, days int) (int64, error) {
-	tag, err := db.Exec(ctx, `WITH gone AS (DELETE FROM cache_entries WHERE created_at < now() - make_interval(days => $1)
-		RETURNING object_key)
-		INSERT INTO object_deletions (object_key, due_at) SELECT object_key, now() FROM gone
-		ON CONFLICT (object_key) DO UPDATE SET due_at = least(object_deletions.due_at, now())`, days)
-	return tag.RowsAffected(), err
-}

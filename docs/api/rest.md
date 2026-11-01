@@ -2573,6 +2573,79 @@ In `poll` mode the endpoint rejects every delivery for the connection. A connect
 
 A delivery id seen on that connection in the last 10 minutes, on any replica, is acknowledged with `202` and ignored. The id is stored in the transaction that records the changes, so a delivery that failed can be delivered again. A delivery without an id is never treated as a repeat. A change is looked up only among the delivering connection's repositories, so one connection's secret cannot record a change of another connection's repository. See [../security.md](../security.md#webhook-verification).
 
+## Retention
+
+Since 2026-11-01 ([ADR 0037](../adr/0037-retention-policy-and-pruner.md)). A retention policy says how many finished runs, and for how long, the leader keeps, and how long and how large a pipeline's build cache may grow. It exists at three levels: the global default, a project and a pipeline, each field falling back to the next wider level and then to the built-in default (keep every run, keep cache entries 7 days, no cache size limit). Concepts and the rules for which runs are never deleted are in [../artifacts-and-redeploy.md](../artifacts-and-redeploy.md#retention-policy). The permissions are `retention.view`, `retention.edit` (both judged in the project) and `retention.defaults.edit` (global; held by Admin only unless a role is given it), see [../rbac.md](../rbac.md).
+
+A policy level is this object. Every field is optional on a write; `null` or a missing field inherits, `0` means no limit.
+
+| Field | Range | Meaning |
+|---|---|---|
+| `keepRuns` | 0 to 100000 | The newest finished runs of each pipeline to keep |
+| `keepDays` | 0 to 3650 | Days after a run finishes that it is kept |
+| `cacheDays` | 0 to 3650 | Days after a `PipelineCache@1` entry is saved that it is kept |
+| `cacheMaxMb` | 0 to 10000000 | Size one pipeline's cache may grow to, in MB; the least recently used entries go first |
+
+`keepRuns` and `keepDays` combine so a run is kept if either limit keeps it: a finished run is deleted only when it is beyond the newest `keepRuns` runs of its pipeline (when `keepRuns` is above 0) **and** finished more than `keepDays` days ago (when `keepDays` is above 0). With both at 0 nothing is deleted.
+
+Reads answer this body, where `policy` is the level's own fields, `inherited` what clearing them would give and `effective` what applies:
+
+```json
+{"policy": {"keepRuns": 20, "keepDays": null, "cacheDays": null, "cacheMaxMb": 500},
+ "inherited": {"keepRuns": 0, "keepDays": 0, "cacheDays": 7, "cacheMaxMb": 0},
+ "effective": {"keepRuns": 20, "keepDays": 0, "cacheDays": 7, "cacheMaxMb": 500}}
+```
+
+### GET /api/retention/default
+
+Permission: `retention.view` anywhere. The global default policy, plus `environment`, the server settings that also shape retention and no policy overrides: `{"logRetentionDays": 30, "artifactRetentionDays": 30, "artifactKeepRuns": 10}` (`CI_LOG_RETENTION_DAYS`, `CI_ARTIFACT_RETENTION_DAYS`, `CI_ARTIFACT_KEEP_RUNS`).
+
+### PUT /api/retention/default
+
+Permission: `retention.defaults.edit`, global. Replaces the default with the body (a policy object). `400 bad_request` for a value out of range or an unknown field. Audit row `retention.update`, target `retention` `global`, with `before` and `after`. Answers `200` with the new level.
+
+### POST /api/retention/default/preview
+
+Permission: `retention.defaults.edit`, global. The dry run over every project: see [the preview body](#post-apiprojectspretentionpreview).
+
+### GET /api/projects/{p}/retention
+
+Permission: `retention.view` in the project. The project's level as above, plus the storage it uses:
+
+| Field | Meaning |
+|---|---|
+| `usage` | `{runs, artifactBytes, cacheBytes, logBytesEstimate, logBytesIsEstimate}` for the whole project |
+| `pipelines` | One item per pipeline: `id`, `name` and the same figures |
+
+`artifactBytes` and `cacheBytes` are the sizes of the stored objects not yet pruned. Logs are counted in lines, not bytes: `logBytesEstimate` is the number of stored log lines, those not purged yet, times 100 bytes, and `logBytesIsEstimate` is always `true`. `404 not_found` for a project that does not exist.
+
+### PUT /api/projects/{p}/retention
+
+Permission: `retention.edit` in the project. Replaces the project's override with the body; a body with every field `null` or missing removes the override. Audit row `retention.update` (target `project:<name>`, with `before` and `after`). `200` with the new level.
+
+### POST /api/projects/{p}/retention/preview
+
+Permission: `retention.view` in the project. The dry run: which finished runs of the project the leader would delete now. The body is optional; `{"policy": {…}}` previews that policy as if it were the project's override, without saving it (the server stores it in a transaction it rolls back, then runs the very query the pruner runs, so the list is what the next pass deletes). Without a body the stored policy is read. Nothing is deleted and no audit row is written.
+
+```json
+{"count": 12, "capped": false, "artifactBytes": 48211093,
+ "items": [{"id": 4, "project": "platform", "pipeline": "app", "number": 4, "buildNumber": "20261001.4", "result": "Succeeded", "finishedAt": "2026-10-01T09:30:00Z", "artifactBytes": 1048576}]}
+```
+
+`items` lists the oldest 100; `count` counts at most 10,000 and `capped` is `true` when more match. A run that gets a pin, a deployment or a redeploy between the preview and the pass is skipped by the pass, so the pass can delete fewer runs than the preview listed, never more of the same policy.
+
+### GET /api/projects/{p}/pipelines/{id}/retention
+
+Permission: `retention.view` in the project, and the pipeline visible to the caller. The pipeline's level, with `inherited` taken from its project and the default. `404 not_found` for a pipeline that is not in the project.
+
+### PUT /api/projects/{p}/pipelines/{id}/retention
+
+Permission: `retention.edit`. As the project route, for the pipeline; audit target `pipeline:<id>`.
+
+### POST /api/projects/{p}/pipelines/{id}/retention/preview
+
+Permission: `retention.view`. The dry run for one pipeline, as the project route.
+
 ## Open items
 
 - `{p}` is the project name.

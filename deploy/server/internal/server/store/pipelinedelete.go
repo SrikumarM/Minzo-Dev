@@ -249,3 +249,20 @@ func SetPipelineEnabled(ctx context.Context, tx pgx.Tx, id int64, enabled bool) 
 	tag, err := tx.Exec(ctx, `UPDATE pipelines SET enabled = $2 WHERE id = $1 AND enabled <> $2`, id, enabled)
 	return tag.RowsAffected() > 0, err
 }
+
+// Blocked reports whether the delete of the run is refused: it has not finished, a person pinned
+// it, it is a redeploy source, a run that reads it is unfinished or a redeploy source, or its
+// run_finished event is not handled. The run delete route and the retention pruner both apply it.
+func (d RunDeletion) Blocked() bool {
+	return d.Active || d.Retained || len(d.Redeploys) > 0 || d.DownstreamActive || d.Finishing
+}
+
+// Current reports whether the run is an environment's current deployment from its pipeline.
+func (d RunDeletion) Current() bool {
+	for _, e := range d.Deployments {
+		if e.Current {
+			return true
+		}
+	}
+	return false
+}

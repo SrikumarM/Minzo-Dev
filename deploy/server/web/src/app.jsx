@@ -37,6 +37,7 @@ import Downloads from './screens/Downloads.jsx';
 import Connections from './screens/Connections.jsx';
 import Library from './screens/Library.jsx';
 import Notifications from './screens/Notifications.jsx';
+import Retention, { RetentionDefault } from './screens/Retention.jsx';
 import Users from './screens/Users.jsx';
 import Roles from './screens/Roles.jsx';
 import Projects, { NewProject } from './screens/Projects.jsx';
@@ -80,6 +81,8 @@ const SCREENS = {
   connections: Connections,
   library: Library,
   notifications: Notifications,
+  retention: Retention,
+  'retention-default': RetentionDefault,
   users: Users,
   roles: Roles,
   projects: Projects,

@@ -1,0 +1,230 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Retention (docs/web-ui.md, ADR 0037): the policy of a level (the global default, a project, a
+// pipeline) as a form whose empty fields inherit, the dry run that lists the runs the policy
+// would delete now, and, for a project, the storage it uses. PolicyPanel is shared by the project
+// screen, the global default screen (Administration) and the pipeline edit screen.
+// Props: see the route table in app.jsx.
+import { useState } from 'react';
+import { api } from '../lib/api.js';
+import { FIELDS, describe, inheritWord, previewSentence, toBody, toForm } from '../lib/retention.js';
+import { bytes } from '../lib/run.js';
+import { projectPath } from '../lib/router.js';
+import { useAction, usePoll } from '../hooks.js';
+import { Diagnostics } from '../ui/Diagnostics.jsx';
+import { Field } from '../ui/Field.jsx';
+import { PageHeader } from '../ui/PageHeader.jsx';
+import { Panel } from '../ui/Panel.jsx';
+import { Table } from '../ui/Table.jsx';
+import { Time } from '../ui/Time.jsx';
+import { useToast } from '../ui/Toast.jsx';
+
+const KEPT = 'Pinned runs, an environment’s current deployment, redeploy sources, runs another run uses, unfinished runs and the newest successful run of a pipeline are always kept.';
+
+export default function Retention({ project, session }) {
+  const base = `/api/projects/${encodeURIComponent(project)}/retention`;
+  const data = usePoll(() => api(base), null, [project]);
+  return (
+    <>
+      <PageHeader title="Retention" description={`How long ${project} keeps finished runs and its build cache, and what it stores now.`} />
+      <PolicyPanel
+        title="Project policy"
+        base={base}
+        canEdit={session.can('retention.edit', project)}
+        clearable
+        intro="Leave a field empty to inherit it from the default policy. 0 means no limit."
+        onSaved={data.reload}
+      />
+      <Panel title="Storage" poll={data} className="mt-9" empty={(d) => d.pipelines.length === 0} emptyText={`${project} has no pipelines yet.`}>
+        {(d) => <Usage project={project} d={d} />}
+      </Panel>
+    </>
+  );
+}
+
+// RetentionDefault is the global default policy, under Administration; only a holder of
+// retention.defaults.edit changes it.
+export function RetentionDefault({ session }) {
+  const info = usePoll(() => api('/api/retention/default'), null, []);
+  const env = info.data?.environment;
+  return (
+    <>
+      <PageHeader title="Retention defaults" description="The policy every project and pipeline inherits until it sets its own." />
+      <PolicyPanel title="Default policy" base="/api/retention/default" canEdit={session.can('retention.defaults.edit')} intro="Runs are kept for ever until a limit is set here or in a project. 0 means no limit." />
+      {env && (
+        <Panel title="Set by the server environment" className="mt-9">
+          <p className="mb-2 max-w-[64ch] text-ink-2">
+            These apply to the logs and artifacts of the runs a policy keeps. A project cannot override them.
+          </p>
+          <dl className="grid max-w-[64ch] grid-cols-[1fr_auto] gap-y-1.5 border-t-2 border-ink pt-2">
+            <dt>Log lines are purged after (CI_LOG_RETENTION_DAYS)</dt>
+            <dd className="num font-semibold tabular-nums">{env.logRetentionDays === 0 ? 'never' : `${env.logRetentionDays} days`}</dd>
+            <dt>Artifacts are pruned after (CI_ARTIFACT_RETENTION_DAYS)</dt>
+            <dd className="num font-semibold tabular-nums">{env.artifactRetentionDays === 0 ? 'never' : `${env.artifactRetentionDays} days`}</dd>
+            <dt>Newest successful runs that keep artifacts (CI_ARTIFACT_KEEP_RUNS)</dt>
+            <dd className="num font-semibold tabular-nums">{env.artifactKeepRuns}</dd>
+          </dl>
+        </Panel>
+      )}
+    </>
+  );
+}
+
+// PolicyPanel is the form of the policy at base (GET and PUT base, POST base/preview). canEdit
+// shows Save; clearable adds Remove override for a level that can inherit everything.
+export function PolicyPanel({ title, base, canEdit, clearable, intro, onSaved }) {
+  const poll = usePoll(() => api(base), null, [base]);
+  return (
+    <Panel title={title} poll={poll}>
+      {(d) => <PolicyForm key={JSON.stringify(d.policy)} base={base} d={d} canEdit={canEdit} clearable={clearable} intro={intro} reload={() => (poll.reload(), onSaved?.())} />}
+    </Panel>
+  );
+}
+
+function PolicyForm({ base, d, canEdit, clearable, intro, reload }) {
+  const [form, setForm] = useState(toForm(d.policy));
+  const [preview, setPreview] = useState(null);
+  const save = useAction();
+  const dry = useAction();
+  const toast = useToast();
+  const parsed = toBody(form);
+  const set = (key) => (e) => {
+    setForm({ ...form, [key]: e.target.value });
+    setPreview(null);
+  };
+  // what applies if the form were saved: its own fields over what the level inherits
+  const applied = Object.fromEntries(FIELDS.map((f) => [f.key, parsed.body?.[f.key] ?? d.inherited[f.key]]));
+
+  const submit = async (e, body = parsed.body) => {
+    e.preventDefault();
+    if (!body || !(await save.run(() => api(base, { method: 'PUT', body })))) return;
+    toast(clearable && Object.values(body).every((v) => v === null) ? 'Override removed' : 'Retention policy saved');
+    reload();
+  };
+  const run = async () => {
+    const res = await dry.run(() => api(`${base}/preview`, { method: 'POST', body: { policy: parsed.body } }));
+    if (res) setPreview(res.value);
+  };
+
+  return (
+    <form onSubmit={submit} noValidate>
+      {intro && <p className="mb-3.5 max-w-[64ch] text-ink-2">{intro}</p>}
+      <div className="grid max-w-[720px] gap-x-6 sm:grid-cols-2">
+        {FIELDS.map((f) => (
+          <Field key={f.key} label={f.label} hint={f.unit}>
+            <input
+              type="text"
+              inputMode="numeric"
+              disabled={!canEdit}
+              value={form[f.key]}
+              placeholder={inheritWord(d.inherited[f.key])}
+              onChange={set(f.key)}
+            />
+          </Field>
+        ))}
+      </div>
+      <p className="mb-1 max-w-[64ch]" role="status">
+        {parsed.error ? <span className="text-bad">{parsed.error}</span> : describe(applied)}
+      </p>
+      <p className="mb-3.5 max-w-[64ch] text-sm text-ink-2">{KEPT}</p>
+      <Diagnostics error={save.error || dry.error} />
+      <div className="flex flex-wrap gap-2">
+        {canEdit && (
+          <button type="submit" className="primary" disabled={save.busy || Boolean(parsed.error)}>
+            Save policy
+          </button>
+        )}
+        <button type="button" disabled={dry.busy || Boolean(parsed.error)} onClick={run}>
+          Preview deletions
+        </button>
+        {canEdit && clearable && !Object.values(d.policy).every((v) => v == null) && (
+          <button type="button" className="text" disabled={save.busy} onClick={(e) => submit(e, {})}>
+            Remove override
+          </button>
+        )}
+      </div>
+      {preview && <Preview p={preview} />}
+    </form>
+  );
+}
+
+// Preview is the dry run: how many runs the policy deletes now and the oldest of them.
+function Preview({ p }) {
+  return (
+    <section className="mt-6" aria-label="Dry run">
+      <p className="mb-2 font-semibold" role="status">
+        {previewSentence(p)}
+      </p>
+      {p.items.length > 0 && (
+        <>
+          <Table label="Runs the policy deletes" head={['Pipeline', 'Run', 'Result', 'Finished', { label: 'Artifacts', num: true }]}>
+            {p.items.map((r) => (
+              <tr key={r.id}>
+                <td>{r.pipeline}</td>
+                <td>
+                  <a className="font-bold no-underline hover:underline" href={`/runs/${r.id}`}>
+                    {r.buildNumber || `#${r.number}`}
+                  </a>
+                </td>
+                <td>{r.result}</td>
+                <td className="text-sm whitespace-nowrap text-ink-2">
+                  <Time iso={r.finishedAt} />
+                </td>
+                <td className="num">{bytes(r.artifactBytes)}</td>
+              </tr>
+            ))}
+          </Table>
+          {p.count > p.items.length && <p className="mt-2 text-sm text-ink-2">Showing the oldest {p.items.length} of {p.count.toLocaleString('en-US')}.</p>}
+        </>
+      )}
+    </section>
+  );
+}
+
+// Usage is the project's storage: artifacts and cache are measured, logs are counted in lines
+// and sized at an average line (the answer's logBytesIsEstimate).
+function Usage({ project, d }) {
+  const u = d.usage;
+  const cell = 'flex flex-col gap-0.5';
+  return (
+    <>
+      <dl className="mb-5 flex flex-wrap gap-x-10 gap-y-3">
+        <div className={cell}>
+          <dt className="text-sm text-ink-2">Artifacts</dt>
+          <dd className="text-lg font-bold tabular-nums">{bytes(u.artifactBytes)}</dd>
+        </div>
+        <div className={cell}>
+          <dt className="text-sm text-ink-2">Cache</dt>
+          <dd className="text-lg font-bold tabular-nums">{bytes(u.cacheBytes)}</dd>
+        </div>
+        <div className={cell}>
+          <dt className="text-sm text-ink-2">Logs, estimated</dt>
+          <dd className="text-lg font-bold tabular-nums">{bytes(u.logBytesEstimate)}</dd>
+        </div>
+        <div className={cell}>
+          <dt className="text-sm text-ink-2">Runs</dt>
+          <dd className="text-lg font-bold tabular-nums">{u.runs.toLocaleString('en-US')}</dd>
+        </div>
+      </dl>
+      <Table
+        label="Storage by pipeline"
+        head={['Pipeline', { label: 'Runs', num: true }, { label: 'Artifacts', num: true }, { label: 'Cache', num: true }, { label: 'Logs, estimated', num: true }]}
+      >
+        {d.pipelines.map((p) => (
+          <tr key={p.id}>
+            <td>
+              <a className="font-bold no-underline hover:underline" href={projectPath(project, `/pipelines/${p.id}`)}>
+                {p.name}
+              </a>
+            </td>
+            <td className="num">{p.runs.toLocaleString('en-US')}</td>
+            <td className="num">{bytes(p.artifactBytes)}</td>
+            <td className="num">{bytes(p.cacheBytes)}</td>
+            <td className="num">{bytes(p.logBytesEstimate)}</td>
+          </tr>
+        ))}
+      </Table>
+      <p className="mt-2 max-w-[64ch] text-sm text-ink-2">Log sizes are an estimate: the server counts stored lines and sizes each at 100 bytes.</p>
+    </>
+  );
+}

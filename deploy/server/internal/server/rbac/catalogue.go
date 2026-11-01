@@ -80,6 +80,9 @@ const (
 	AuditVerify               Permission = "audit.verify"
 	TasksView                 Permission = "tasks.view"
 	TasksImport               Permission = "tasks.import"
+	RetentionView             Permission = "retention.view"
+	RetentionEdit             Permission = "retention.edit"
+	RetentionDefaultsEdit     Permission = "retention.defaults.edit"
 	GuideView                 Permission = "guide.view"
 )
 
@@ -218,6 +221,9 @@ var Catalogue = []Entry{
 	{AuditVerify, "Audit log", "Audit log", "Verify the audit chain", Global, true},
 	{TasksView, "Tasks", "Tasks", "View installed tasks", Global, false},
 	{TasksImport, "Tasks", "Tasks", "Import task bundles", Global, false},
+	{RetentionView, "Retention", "Retention", "View retention policies, storage usage and the dry run", Project, false},
+	{RetentionEdit, "Retention", "Retention", "Change a project or pipeline retention policy", Project, false},
+	{RetentionDefaultsEdit, "Retention", "Retention", "Change the global default retention policy", Global, false},
 	{GuideView, "Guide", "Guide", "Read the Guide", Any, false},
 }
 
