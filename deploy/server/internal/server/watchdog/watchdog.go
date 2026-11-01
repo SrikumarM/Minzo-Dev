@@ -78,12 +78,18 @@ func (w *Watchdog) Pass(ctx context.Context) error {
 		// shortcut: a network partition between the agents and every server replica marks the
 		// whole fleet offline and fails its running jobs; hold back when most agents go silent at
 		// once, if partitions are seen in production (TD-40).
-		n, err := store.MarkStaleOffline(ctx, w.db, w.o.Timeout)
+		gone, err := store.MarkStaleOfflineIDs(ctx, w.db, w.o.Timeout)
 		if err != nil {
 			return err
 		}
-		if n > 0 {
-			w.log.Info("agents offline", "count", n)
+		if len(gone) > 0 {
+			w.log.Info("agents offline", "count", len(gone))
+			// shortcut: an agent that goes offline just as the leader dies is never announced, because the
+			// mark and the queue insert are two statements; announce from a column the mark sets if this is
+			// missed in practice (TD-246)
+			if err := store.EnqueueAgentOffline(ctx, w.db, gone); err != nil && ctx.Err() == nil {
+				w.log.Error("notification not queued", "event", store.EventAgentOffline, "err", err)
+			}
 		}
 	}
 	for _, step := range []struct {

@@ -337,7 +337,7 @@ When the scheduler reaches an `approval` check:
 
 1. It inserts an `approvals` row: run, stage, environment, a snapshot of the check's config, `status = pending`, `expires_at`. The requester is read from the run when someone decides.
 2. It sets the stage status to `waiting` with `waitingReason: approval`. The UI shows "Pending Approval". While nothing else of the run is queued or running, the run's `waitingReason` is `approval` and its git status reads `Waiting for approval: <environment>`.
-3. The approval appears in `GET /api/approvals?status=pending`. Email and webhook notification are a later add-on (TD-11).
+3. The approval appears in `GET /api/approvals?status=pending`. A project channel subscribed to `approval.waiting` tells approvers by email or webhook ([ADR 0036](adr/0036-notifications.md)).
 4. Approvers decide on the run page of the web UI, which the Dashboard's "Waiting for your review" panel links to, or through the API.
 5. When the approval reaches `minApprovals`, it becomes `approved`. On its next 2 s tick the scheduler moves the stage on to the next check.
 

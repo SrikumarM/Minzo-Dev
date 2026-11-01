@@ -18,6 +18,7 @@ import (
 	"github.com/batikair/pipelines/internal/pipeline/plan"
 	"github.com/batikair/pipelines/internal/pipeline/schema"
 	"github.com/batikair/pipelines/internal/protocol"
+	"github.com/batikair/pipelines/internal/server/notify"
 	"github.com/batikair/pipelines/internal/server/servertasks"
 	"github.com/batikair/pipelines/internal/server/store"
 )
@@ -225,6 +226,9 @@ func (rc *runCtx) manualApproval(ctx context.Context, in *instance, cur *stepRec
 		}
 		p.ApprovalID, err = store.CreateApproval(ctx, rc.tx, store.NewApproval{RunID: rc.run.ID, StageID: in.StageID,
 			Kind: "manual", JobID: in.ID, Step: index, Config: m, ExpiresAt: expires})
+		if err == nil {
+			notify.Emit(ctx, rc.tx, rc.log, store.EventApprovalWaiting, rc.run.ID, p.ApprovalID, nil)
+		}
 		return p, false, nil, err
 	}
 	a, err := store.ApprovalByID(ctx, rc.tx, p.ApprovalID)

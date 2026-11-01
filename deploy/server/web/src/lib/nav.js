@@ -37,6 +37,7 @@ const GROUPS = [
     items: [
       { screen: 'Connections', icon: 'connections', rest: '/connections', routes: ['connections'] },
       { screen: 'Library', icon: 'library', rest: '/library', routes: ['library'] },
+      { screen: 'Notifications', icon: 'notifications', rest: '/notifications', routes: ['notifications'] },
     ],
   },
   {

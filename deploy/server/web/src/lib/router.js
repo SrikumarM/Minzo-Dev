@@ -18,6 +18,7 @@ const ROUTES = {
   environment: '/p/:project/environments/:id',
   connections: '/p/:project/connections',
   library: '/p/:project/library',
+  notifications: '/p/:project/notifications',
   approvals: '/approvals',
   agents: '/agents',
   downloads: '/agents/downloads',

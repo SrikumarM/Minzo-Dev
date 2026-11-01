@@ -1,0 +1,324 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package notify
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"io"
+	"mime"
+	"net"
+	"net/http"
+	"net/mail"
+	"net/netip"
+	"net/smtp"
+	"net/textproto"
+	"net/url"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/batikair/pipelines/internal/server/secrets"
+	"github.com/batikair/pipelines/internal/server/store"
+)
+
+// SendError is a failed send. Permanent ones are not retried: the channel or the receiver refuses
+// the message itself, so the same message would be refused again. Its text never holds a webhook URL
+// or an SMTP password.
+type SendError struct {
+	Msg       string
+	Permanent bool
+}
+
+func (e *SendError) Error() string { return e.Msg }
+
+func permanent(format string, args ...any) error {
+	return &SendError{Msg: fmt.Sprintf(format, args...), Permanent: true}
+}
+
+func transient(format string, args ...any) error {
+	return &SendError{Msg: fmt.Sprintf(format, args...)}
+}
+
+const (
+	// maxBody is the largest webhook body sent; the formatters stay far below it.
+	maxBody = 64 << 10
+	// maxURL is the longest webhook URL stored.
+	maxURL = 2048
+	// sendTimeout bounds one send, a webhook post or an SMTP conversation.
+	sendTimeout = 20 * time.Second
+)
+
+// CheckWebhookURL checks a webhook URL a user typed: https, a host, no user info, no fragment. A
+// query is allowed, since Teams Workflows URLs carry their signature in one. The same rules as the
+// connections' URLs otherwise (gitprovider.CheckConnectionURL), which allow https only.
+func CheckWebhookURL(raw string) (*url.URL, error) {
+	u, err := url.Parse(raw)
+	if err != nil || len(raw) > maxURL || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
+		return nil, errors.New("url must be an https URL of at most 2048 characters without user info or fragment")
+	}
+	if p := u.Port(); p != "" {
+		if n, err := strconv.Atoi(p); err != nil || n < 1 || n > 65535 {
+			return nil, errors.New("url has an invalid port")
+		}
+	}
+	if ip, err := netip.ParseAddr(u.Hostname()); err == nil && forbidden(ip) {
+		return nil, errors.New("url must not name a loopback, link-local, unspecified or multicast address")
+	}
+	return u, nil
+}
+
+// forbidden reports whether a webhook may not be sent to ip: the host itself, the link-local range
+// where cloud metadata services listen, and addresses nobody listens on. Private ranges stay
+// allowed, since the server and its chat receivers often share an internal network.
+func forbidden(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	return ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified()
+}
+
+// guard refuses a connection to a forbidden address. It runs on the address the resolver returned,
+// so a name that resolves to one is refused as well (DNS rebinding included).
+func guard(_, address string, _ syscall.RawConn) error {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return err
+	}
+	if ip, err := netip.ParseAddr(host); err != nil || forbidden(ip) {
+		return errors.New("the address is not allowed for notifications")
+	}
+	return nil
+}
+
+// NewClient returns the HTTP client of webhook posts: timeouts, no redirects (a redirect could lead
+// to a host the user never named), and the guard on every connection.
+// shortcut: private ranges are allowed and a proxy from HTTPS_PROXY is dialled in place of the receiver, so
+// the guard does not judge its target; add an allowed-hosts setting and an explicit proxy setting if
+// users who edit notifications are less trusted than the network (TD-248)
+func NewClient() *http.Client {
+	d := &net.Dialer{Timeout: 10 * time.Second, Control: guard}
+	return &http.Client{
+		Timeout: sendTimeout,
+		Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: d.DialContext, TLSHandshakeTimeout: 10 * time.Second,
+			ResponseHeaderTimeout: 15 * time.Second, MaxIdleConns: 4, IdleConnTimeout: time.Minute},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}
+
+// post sends body as JSON to the webhook at raw, a checked URL, with hc.
+func post(ctx context.Context, hc *http.Client, raw string, body []byte) error {
+	if len(body) > maxBody {
+		return permanent("the message is larger than %d bytes", maxBody)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, raw, bytes.NewReader(body))
+	if err != nil {
+		return permanent("%v", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "AgentHall-notifications")
+	resp, err := hc.Do(req)
+	if err != nil {
+		// A *url.Error holds the URL; keep only what went wrong.
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err
+		}
+		return transient("the webhook could not be reached: %s", redact(err.Error(), raw))
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		return nil
+	}
+	reply, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+	msg := fmt.Sprintf("the webhook answered %d", resp.StatusCode)
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		msg += " (redirects are not followed)"
+	}
+	if s := strings.TrimSpace(redact(string(reply), raw)); s != "" && !strings.ContainsAny(s, "\r\n\x00") {
+		msg += ": " + s
+	}
+	// 408 and 429 and the server errors may pass; any other refusal will repeat.
+	if resp.StatusCode == http.StatusRequestTimeout || resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
+		return transient("%s", msg)
+	}
+	return permanent("%s", msg)
+}
+
+// redact hides the webhook URL raw, and its path and query, which hold the secret token, in s: a
+// receiver may echo what it was called on.
+func redact(s, raw string) string {
+	pairs := []string{raw, "***"}
+	if u, err := url.Parse(raw); err == nil {
+		for _, part := range []string{u.RequestURI(), u.EscapedPath(), u.RawQuery} {
+			if len(part) > 1 {
+				pairs = append(pairs, part, "***")
+			}
+		}
+	}
+	return strings.NewReplacer(pairs...).Replace(s)
+}
+
+// SMTP is the mail server settings (CI_SMTP_*). A zero Host means email is not configured.
+type SMTP struct {
+	Host, Username, Password, From string
+	Port                           int
+	// TLS is starttls (the connection upgrades before anything else is sent, and fails when the
+	// server cannot), tls (the connection is encrypted from the start) or none.
+	TLS string
+}
+
+// Configured reports whether the server can send email.
+func (s SMTP) Configured() bool { return s.Host != "" }
+
+// shortcut: PLAIN login only, a connection per message and plain text, and the TLS paths are tested against
+// no TLS mail server; add an OAuth login, a TLS test server and message signing when a team needs them (TD-247)
+// sendMail sends one message to the recipients through s.
+func sendMail(ctx context.Context, s SMTP, to []string, subject, body string) error {
+	if !s.Configured() {
+		return permanent("email is not configured on this server: set CI_SMTP_HOST and CI_SMTP_FROM")
+	}
+	from, err := mail.ParseAddress(s.From)
+	if err != nil {
+		return permanent("CI_SMTP_FROM is not an address")
+	}
+	var rcpt, header []string
+	for _, r := range to {
+		a, err := mail.ParseAddress(r)
+		if err != nil || strings.ContainsAny(r, "\r\n") {
+			return permanent("recipient %q is not an address", clip(r))
+		}
+		rcpt = append(rcpt, a.Address)
+		header = append(header, a.String())
+	}
+	deadline := time.Now().Add(sendTimeout)
+	ctx, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
+	addr := net.JoinHostPort(s.Host, strconv.Itoa(s.Port))
+	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return transient("the mail server could not be reached: %v", unwrapOp(err))
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(deadline)
+	cfg := &tls.Config{ServerName: s.Host, MinVersion: tls.VersionTLS12}
+	if s.TLS == "tls" {
+		conn = tls.Client(conn, cfg)
+	}
+	c, err := smtp.NewClient(conn, s.Host)
+	if err != nil {
+		return transient("the mail server did not greet: %v", err)
+	}
+	defer c.Close()
+	if s.TLS == "starttls" {
+		if ok, _ := c.Extension("STARTTLS"); !ok {
+			return permanent("the mail server does not offer STARTTLS; set CI_SMTP_TLS=none to send unencrypted")
+		}
+		if err := c.StartTLS(cfg); err != nil {
+			return transient("STARTTLS failed: %v", err)
+		}
+	}
+	if s.Username != "" {
+		// PlainAuth refuses to send the password over an unencrypted connection to a remote host.
+		if err := c.Auth(smtp.PlainAuth("", s.Username, s.Password, s.Host)); err != nil {
+			return mailError("the mail server refused the login", err)
+		}
+	}
+	if err := c.Mail(from.Address); err != nil {
+		return mailError("the mail server refused the sender", err)
+	}
+	for _, r := range rcpt {
+		if err := c.Rcpt(r); err != nil {
+			return mailError("the mail server refused a recipient", err)
+		}
+	}
+	w, err := c.Data()
+	if err != nil {
+		return mailError("the mail server refused the message", err)
+	}
+	if _, err := io.WriteString(w, message(from, header, subject, body)); err != nil {
+		return transient("the mail connection failed: %v", err)
+	}
+	if err := w.Close(); err != nil {
+		return mailError("the mail server refused the message", err)
+	}
+	return c.Quit()
+}
+
+// unwrapOp drops the local and remote addresses a net error repeats.
+func unwrapOp(err error) error {
+	var oe *net.OpError
+	if errors.As(err, &oe) {
+		return oe.Err
+	}
+	return err
+}
+
+// mailError classes an SMTP reply: 5xx will repeat, anything else may pass.
+func mailError(what string, err error) error {
+	msg := fmt.Sprintf("%s: %v", what, err)
+	var te *textproto.Error
+	if errors.As(err, &te) && te.Code >= 500 {
+		return permanent("%s", msg)
+	}
+	return transient("%s", msg)
+}
+
+// message builds the RFC 5322 text: encoded subject, base64 body, so no header can be split and
+// no line is too long.
+func message(from *mail.Address, to []string, subject, body string) string {
+	subject = strings.NewReplacer("\r", " ", "\n", " ").Replace(subject)
+	var b strings.Builder
+	fmt.Fprintf(&b, "From: %s\r\nTo: %s\r\nSubject: %s\r\nDate: %s\r\nMIME-Version: 1.0\r\n", from.String(), strings.Join(to, ", "),
+		mime.QEncoding.Encode("utf-8", subject), time.Now().Format(time.RFC1123Z))
+	b.WriteString("Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n")
+	enc := base64.StdEncoding.EncodeToString([]byte(body))
+	for len(enc) > 76 {
+		b.WriteString(enc[:76] + "\r\n")
+		enc = enc[76:]
+	}
+	b.WriteString(enc + "\r\n")
+	return b.String()
+}
+
+// Sender sends a message to a channel. It is safe for concurrent use.
+type Sender struct {
+	sealer *secrets.Sealer
+	hc     *http.Client
+	smtp   SMTP
+}
+
+// NewSender returns a Sender that opens webhook URLs with s and sends email through smtp.
+func NewSender(s *secrets.Sealer, smtp SMTP) *Sender {
+	return &Sender{sealer: s, hc: NewClient(), smtp: smtp}
+}
+
+// EmailConfigured reports whether channels of kind email can send.
+func (s *Sender) EmailConfigured() bool { return s.smtp.Configured() }
+
+// Send sends e to channel ch.
+func (s *Sender) Send(ctx context.Context, ch store.NotificationChannel, e Event) error {
+	if ch.Kind == "email" {
+		subject, body := Mail(e)
+		return sendMail(ctx, s.smtp, ch.Recipients, subject, body)
+	}
+	raw, err := s.sealer.Open(secrets.NotificationURLPurpose, ch.URLEnc)
+	if err != nil {
+		return permanent("the stored webhook URL cannot be opened with this master key; set the URL again")
+	}
+	body, err := Webhook(ch.Format, e)
+	if err != nil {
+		return permanent("%v", err)
+	}
+	if _, err := CheckWebhookURL(string(raw)); err != nil {
+		return permanent("%v", err)
+	}
+	return post(ctx, s.hc, string(raw), body)
+}
+
+// UseClient replaces the HTTP client of webhook posts. Tests point it at a test receiver; the
+// server never calls it.
+func (s *Sender) UseClient(hc *http.Client) { s.hc = hc }

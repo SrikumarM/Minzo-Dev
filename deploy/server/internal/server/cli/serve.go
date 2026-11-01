@@ -28,6 +28,7 @@ import (
 	"github.com/batikair/pipelines/internal/server/gitprovider"
 	"github.com/batikair/pipelines/internal/server/gitproxy"
 	"github.com/batikair/pipelines/internal/server/leader"
+	"github.com/batikair/pipelines/internal/server/notify"
 	"github.com/batikair/pipelines/internal/server/objects"
 	"github.com/batikair/pipelines/internal/server/rbac"
 	"github.com/batikair/pipelines/internal/server/retention"
@@ -113,6 +114,8 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 	creator := &runs.Creator{DB: pool, Compiler: comp, Mirrors: mirrors, Sealer: sealer, PublicURL: cfg.PublicURL}
 	worker := runs.NewWorker(pool, creator, log, runs.Options{})
 	statuses := gitprovider.NewStatusWorker(pool, sealer, hostClient, log, gitprovider.StatusOptions{})
+	sender := notify.NewSender(sealer, notify.SMTP{Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername,
+		Password: cfg.SMTPPassword, From: cfg.SMTPFrom, TLS: cfg.SMTPTLS})
 	recompute := func(ctx context.Context, tx pgx.Tx, pipeline int64, sha string) error {
 		return gitprovider.Recompute(ctx, tx, cfg.PublicURL, pipeline, sha)
 	}
@@ -149,6 +152,7 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 	})
 	wg.Go(func() { worker.Run(ctx) })
 	wg.Go(func() { statuses.Run(ctx) })
+	wg.Go(func() { notify.NewWorker(pool, sender, log, notify.Options{PublicURL: cfg.PublicURL}).Run(ctx) })
 	wg.Go(func() {
 		gitprovider.NewPoller(pool, mirrors, sealer, hostClient, log,
 			gitprovider.PollerOptions{Workers: cfg.GitPollWorkers, Wake: worker.Wake}).Run(ctx)
@@ -179,7 +183,7 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 	mux.Handle("/", web.Handler())
 	mux.Handle("/api/", api.New(pool, roles, api.Options{SessionTTL: cfg.SessionTTL, TrustedProxies: cfg.TrustedProxies, Log: log,
 		Hub: hub, PollStop: pollStop, Sealer: sealer, Wake: worker.Wake, PublicURL: cfg.PublicURL, Mirrors: mirrors, Runs: creator,
-		Objects: objs, Tasks: comp.Tasks(), AgentDir: cfg.AgentDir, AgentVersion: version.Version,
+		Objects: objs, Tasks: comp.Tasks(), AgentDir: cfg.AgentDir, AgentVersion: version.Version, Notifier: sender,
 		ArtifactKeepRuns: cfg.ArtifactKeepRuns, ArtifactRetentionDays: cfg.ArtifactRetentionDays}))
 	// No WriteTimeout: a proxied checkout streams for as long as the pack takes.
 	srv := &http.Server{

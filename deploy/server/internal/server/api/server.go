@@ -21,6 +21,7 @@ import (
 	"github.com/batikair/pipelines/internal/server/auth"
 	"github.com/batikair/pipelines/internal/server/dispatcher"
 	"github.com/batikair/pipelines/internal/server/gitprovider"
+	"github.com/batikair/pipelines/internal/server/notify"
 	"github.com/batikair/pipelines/internal/server/objects"
 	"github.com/batikair/pipelines/internal/server/rbac"
 	"github.com/batikair/pipelines/internal/server/runs"
@@ -89,6 +90,8 @@ type Options struct {
 	// AgentDir contains the centrally published AgentHall binaries. AgentVersion is the version
 	// stamped into those binaries for update offers.
 	AgentDir, AgentVersion string
+	// Notifier sends the test messages of the notification channels (ADR 0036); nil: a sender with no email.
+	Notifier *notify.Sender
 	// ArtifactKeepRuns and ArtifactRetentionDays are CI_ARTIFACT_KEEP_RUNS and
 	// CI_ARTIFACT_RETENTION_DAYS, which the run leases route reports and words its labels with.
 	ArtifactKeepRuns, ArtifactRetentionDays int
@@ -128,6 +131,9 @@ func newServer(pool *pgxpool.Pool, roles *rbac.Cache, o Options, extra ...route)
 	}
 	if o.PollStop == nil {
 		o.PollStop = context.Background()
+	}
+	if o.Notifier == nil {
+		o.Notifier = notify.NewSender(o.Sealer, notify.SMTP{})
 	}
 	if o.Wake == nil {
 		o.Wake = func() {}
@@ -256,7 +262,7 @@ func (s *Server) table() []route {
 		project(r("POST", "/api/approvals/{id}/approve", rbac.ApprovalsView, s.approve)),
 		project(r("POST", "/api/approvals/{id}/reject", rbac.ApprovalsView, s.reject)),
 	}, s.roleRoutes(), s.robotRoutes(), s.auditRoutes(), s.guideRoutes(), s.historyRoutes(), s.environmentRoutes(),
-		s.renewRoutes(), s.folderRoutes(), s.rerunRoutes(), s.leaseRoutes(), s.favouriteRoutes(), s.changeRoutes(), s.wizardRoutes(), s.templateRoutes())
+		s.renewRoutes(), s.folderRoutes(), s.rerunRoutes(), s.leaseRoutes(), s.favouriteRoutes(), s.changeRoutes(), s.wizardRoutes(), s.templateRoutes(), s.notificationRoutes())
 }
 
 func (s *Server) handle(rt route) http.HandlerFunc {

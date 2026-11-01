@@ -96,6 +96,8 @@ The catalogue is fixed by the product (`internal/server/rbac/catalogue.go`), in 
 | `connections.create` | Connections | Create connections. A kubernetes connection's kubeconfig can run a command on the agent (exec plugin) | Project | yes | All |  |  |  |  |  |
 | `connections.edit` | Connections | Edit connections. A kubernetes connection's kubeconfig can run a command on the agent (exec plugin) | Project | yes | All |  |  |  |  |  |
 | `connections.delete` | Connections | Delete connections | Project | yes | All |  |  |  |  |  |
+| `notifications.view` | Notifications | View notification channels and subscriptions | Project | no | All | All | All |  | All | All |
+| `notifications.edit` | Notifications | Create, change, delete and test notification channels and subscriptions | Project | no | All |  |  |  |  |  |
 | `variablegroups.view` | Library | View variable groups | Project | yes | All | All | All |  | All | All |
 | `variablegroups.create` | Library | Create variable groups | Project | yes | All |  |  |  |  |  |
 | `variablegroups.edit` | Library | Edit variable groups | Project | yes | All |  |  |  |  |  |
@@ -243,6 +245,7 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `POST /api/environments/{id}/checks` | `environments.checks.edit` |
 | `PATCH` and `DELETE /api/environments/{id}/resources/{resourceId}` | `environments.resources.edit` |
 | `/api/connections` (`POST /api/connections/test` needs `connections.create`) | `connections.view`, `connections.create`, `connections.edit`, `connections.delete` |
+| `GET`, `POST`, `PATCH`, `DELETE /api/projects/{p}/notifications/…` | `notifications.view` for the lists, `notifications.edit` for every change and for a test send, in project `{p}` |
 | `/api/variable-groups` | `variablegroups.view`, `variablegroups.create`, `variablegroups.edit`, `variablegroups.delete` |
 | `/api/secure-files` | `securefiles.view`, `securefiles.upload`, `securefiles.delete` |
 | `GET /api/projects/{p}/pipelines…` | `pipelines.view` |
@@ -405,6 +408,10 @@ The command refuses while any enabled global Admin exists. When every admin is l
 
 An OIDC provider (for example the company SSO) is a later add-on.
 
+## Migration 0024 (notifications)
+
+Migration `0024_notifications.sql` adds `notifications.view` and `notifications.edit` ([ADR 0036](adr/0036-notifications.md)). Both are judged in the project and are not ownable: a channel is shared by the project, so Own could not confine it. Every role that holds `connections.view` at All gets `notifications.view`, and every role that holds `connections.edit` at All gets `notifications.edit`. A role that holds either only at Own gets neither, since the new permissions have no Own scope. Admin needs no rows. The migration raises `rbac_state.version`, so replicas reload the matrix on their next request.
+
 ## Audit log
 
 Every privileged action and every denied mutation writes one `audit_log` row:
@@ -443,6 +450,7 @@ Events. The auth, user, role, API token, project and denial events are written s
 | API tokens | `apitoken.create`, `apitoken.revoke` |
 | Projects | `project.create` |
 | Connections | `connection.create`, `connection.update`, `connection.delete` |
+| Notifications | `notification.channel.create`, `notification.channel.update`, `notification.channel.delete`, `notification.channel.test` (with `ok` and the error), `notification.subscription.create`, `notification.subscription.update`, `notification.subscription.delete`. A webhook URL is audited as `"***"` |
 | Secrets | `variablegroup.create`, `variablegroup.update`, `variablegroup.delete`, `securefile.upload`, `securefile.delete` |
 | Tasks | `task.import` (with the task id, name, version, sha256 and size; the CLI writes it with no actor) |
 | Pools and agents | `pool.create`, `pool.delete` (name, `force`, the agent count and the token and robot names), `agent.register`, `agent.reregister`, `agent.update` (enable, disable, capabilities), `agent.delete` |

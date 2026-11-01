@@ -12,6 +12,7 @@ import (
 	"github.com/batikair/pipelines/internal/pipeline/plan"
 	"github.com/batikair/pipelines/internal/protocol"
 	"github.com/batikair/pipelines/internal/server/checks"
+	"github.com/batikair/pipelines/internal/server/notify"
 	"github.com/batikair/pipelines/internal/server/store"
 )
 
@@ -62,11 +63,13 @@ func (rc *runCtx) gate(ctx context.Context, st store.RunStage) error {
 						failed = fmt.Errorf("environment '%s': approval: the stored config is invalid: %v", e.Name, err)
 						break
 					}
-					if _, err := store.CreateApproval(ctx, rc.tx, store.NewApproval{RunID: rc.run.ID, StageID: st.ID,
+					approval, err := store.CreateApproval(ctx, rc.tx, store.NewApproval{RunID: rc.run.ID, StageID: st.ID,
 						Kind: "environment", EnvironmentID: e.ID, Config: cfg,
-						ExpiresAt: rc.now.Add(time.Duration(cfg.TimeoutMinutes) * time.Minute)}); err != nil {
+						ExpiresAt: rc.now.Add(time.Duration(cfg.TimeoutMinutes) * time.Minute)})
+					if err != nil {
 						return err
 					}
+					notify.Emit(ctx, rc.tx, rc.log, store.EventApprovalWaiting, rc.run.ID, approval, nil)
 					return rc.wait(ctx, st, "approval", e.ID)
 				case err != nil:
 					return err

@@ -66,5 +66,5 @@ func (rc *runCtx) skipRun(ctx context.Context) error {
 			return err
 		}
 	}
-	return finish(ctx, rc.tx, rc.run.ID, protocol.Canceled)
+	return finish(ctx, rc.tx, rc.log, rc.run.ID, protocol.Canceled)
 }

@@ -6,6 +6,7 @@
 // Props: name (a key of GLYPHS, or mark), size (px, default 16).
 import {
   ArrowLeft,
+  Bell,
   BookOpen,
   Bot,
   Cable,
@@ -53,6 +54,7 @@ const GLYPHS = {
   downloads: Download,
   robots: Bot,
   connections: Cable,
+  notifications: Bell,
   library: Library,
   users: Users,
   roles: ShieldCheck,

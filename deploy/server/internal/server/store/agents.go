@@ -531,9 +531,8 @@ func Heartbeat(ctx context.Context, tx pgx.Tx, b Beat) (BeatResult, error) {
 
 // MarkStaleOffline marks offline every online agent whose last heartbeat is older than timeout.
 func MarkStaleOffline(ctx context.Context, db DB, timeout time.Duration) (int64, error) {
-	tag, err := db.Exec(ctx, `UPDATE agents SET online = false, offline_at = now()
-		WHERE online AND last_heartbeat_at < now() - make_interval(secs => $1)`, timeout.Seconds())
-	return tag.RowsAffected(), err
+	ids, err := MarkStaleOfflineIDs(ctx, db, timeout)
+	return int64(len(ids)), err
 }
 
 // nullMap sends a nil map as SQL NULL, so coalesce keeps the stored value.

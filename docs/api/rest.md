@@ -2127,6 +2127,45 @@ Every write recomputes the poll set. Writes are audited as `connection.create`, 
 
 The `auth` token needs the scopes for the connection's mode: read for git, pull request read for polling, status write when `reportStatus` is `true` ([../git-hosts.md](../git-hosts.md#71-tokens)).
 
+### Notifications
+
+Permission: `notifications.view` to list, `notifications.edit` for every change and for a test send, both judged in the project `{p}` of the path ([../rbac.md](../rbac.md)). A channel and a subscription belong to one project and are reached through that project's path only; one of another project is `404 not_found`. Design and delivery rules: [ADR 0036](../adr/0036-notifications.md).
+
+| Route | Does |
+|---|---|
+| `GET /api/projects/{p}/notifications/channels` | Lists the project's channels in id order, with the state of their deliveries. Answers `{"items": […], "emailConfigured": bool}`; `emailConfigured` is `false` until `CI_SMTP_HOST` is set |
+| `POST /api/projects/{p}/notifications/channels` | Creates a channel. `201 Created` with the channel |
+| `PATCH /api/projects/{p}/notifications/channels/{id}` | Changes a channel. `200 OK` with the channel |
+| `DELETE /api/projects/{p}/notifications/channels/{id}` | Deletes the channel with its subscriptions and queued deliveries. `204 No Content` |
+| `POST /api/projects/{p}/notifications/channels/{id}/test` | Sends a test message now and answers with the result |
+| `GET /api/projects/{p}/notifications/subscriptions` | Lists the project's subscriptions in id order |
+| `POST /api/projects/{p}/notifications/subscriptions` | Subscribes a channel to events. `201 Created` with the subscription |
+| `PATCH /api/projects/{p}/notifications/subscriptions/{id}` | Replaces the subscription's `events`. `200 OK` |
+| `DELETE /api/projects/{p}/notifications/subscriptions/{id}` | Deletes a subscription. `204 No Content` |
+
+```json
+POST /api/projects/platform/notifications/channels
+{"kind": "webhook", "name": "Release chat", "format": "teams", "url": "https://example.webhook.office.com/webhookb2/…"}
+```
+
+```json
+{"id": 3, "project": "platform", "name": "Release chat", "kind": "webhook", "format": "teams", "urlSet": true, "enabled": true,
+ "createdAt": "2026-11-01T09:00:00Z",
+ "delivery": {"pending": 0, "lastOk": true, "lastAt": "2026-11-01T09:20:11Z", "lastError": null}}
+```
+
+An email channel has `"kind": "email"` and `"recipients": ["dev@example.com"]` in place of `format` and `url`.
+
+- `kind` is `email` or `webhook` and cannot change. `name` is 1 to 100 characters and unique in the project in any letter case (`409 conflict`).
+- A webhook channel needs `format` (`teams`, `slack` or `json`) and `url`. The `url` must be `https`, at most 2048 characters, with a host that is not a loopback, link-local, unspecified or multicast address, and with no user info or fragment; a query is allowed. Anything else is `400 bad_request`. The URL is a credential: it is sealed with `CI_MASTER_KEY`, and **no response, log or audit row shows it**. A channel shows `"urlSet": true` instead, and `PATCH` with a `url` replaces it. An edit without `url` keeps it.
+- An email channel needs `recipients`: 1 to 20 plain addresses (no display name), repeats in another letter case dropped. `format` and `url` on an email channel, and `recipients` on a webhook channel, are `400 bad_request`.
+- `enabled` (default `true`): a disabled channel gets no new events, and the deliveries it still holds are given up.
+- `delivery.pending` counts the messages waiting to be sent or retried. `lastOk`, `lastAt` and `lastError` describe the newest message that was sent or given up (`lastOk` is `null` before the first); `lastError` says why it was given up, and never holds a URL or a password.
+- The test route answers `200` with `{"ok": true}` or `{"ok": false, "error": "the webhook answered 400: invalid_payload"}`: a refusal by the receiver is a result, not an API error. It sends one `Test notification` message through the channel's format. Each user may test 10 times a minute (`429 rate_limited`).
+- A subscription is `{"channelId": 3, "pipelineId": null, "events": ["run.failed", "approval.waiting"]}`. `pipelineId: null` is the whole project; a pipeline id narrows it to that pipeline of the project. A channel has at most one subscription for each scope (`409 conflict`; change its `events` instead). `channelId` and `pipelineId` that name nothing in the project are `422 unprocessable`.
+- `events` names one or more of `run.failed`, `run.succeeded` (opt-in: nothing sends it unless named), `approval.waiting`, `deployment.finished` and `agent.offline`; anything else is `400 bad_request`. `agent.offline` applies to the whole project (see [ADR 0036](../adr/0036-notifications.md)): it cannot be named on a pipeline subscription.
+- Writes are audited as `notification.channel.create`, `notification.channel.update`, `notification.channel.delete`, `notification.channel.test` and `notification.subscription.create`, `…update` and `…delete`. A webhook URL is audited as `"***"`.
+
 ### /api/variable-groups
 
 Permission: `variablegroups.view` to list, `variablegroups.create`, `variablegroups.edit` and `variablegroups.delete` in the group's project to write. A group belongs to one project and is the caller's own when they created it. A caller who cannot see it under `variablegroups.view` gets `404 not_found` for it; an edit or delete held only at Own on a visible group that is not theirs is `403 own_scope`. Any pipeline of the project may use it ([../variables.md](../variables.md#variable-groups)).

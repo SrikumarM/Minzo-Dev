@@ -17,6 +17,8 @@ const (
 	RunVariablePurpose   = "runVariable.value"
 	VariableGroupPurpose = "variableGroup.secrets"
 	SecureFilePurpose    = "secureFile.content"
+	// NotificationURLPurpose seals a notification webhook channel's URL (ADR 0036).
+	NotificationURLPurpose = "notification.url"
 )
 
 // version is the first byte of a sealed value. A random 12-byte nonce and the GCM ciphertext

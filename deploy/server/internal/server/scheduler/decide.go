@@ -423,7 +423,7 @@ func (rc *runCtx) do(ctx context.Context, a action) error {
 		if err := store.AddRunDiagnostic(ctx, tx, id, a.msg); err != nil {
 			return err
 		}
-		return finish(ctx, tx, id, protocol.Failed)
+		return finish(ctx, tx, rc.log, id, protocol.Failed)
 	case opSkipRun:
 		return rc.skipRun(ctx)
 	case opWait:
@@ -479,7 +479,7 @@ func (rc *runCtx) do(ctx context.Context, a action) error {
 				return err
 			}
 		}
-		return finish(ctx, tx, id, a.result)
+		return finish(ctx, tx, rc.log, id, a.result)
 	}
 	return fmt.Errorf("unknown action %q", a.op)
 }

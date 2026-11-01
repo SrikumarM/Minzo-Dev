@@ -14,6 +14,7 @@ import (
 
 	"github.com/batikair/pipelines/internal/pipeline/plan"
 	"github.com/batikair/pipelines/internal/protocol"
+	"github.com/batikair/pipelines/internal/server/notify"
 	"github.com/batikair/pipelines/internal/server/runs"
 	"github.com/batikair/pipelines/internal/server/store"
 	"github.com/jackc/pgx/v5"
@@ -301,12 +302,21 @@ func (s *Scheduler) recompute(ctx context.Context, tx pgx.Tx, run store.Run) (bo
 }
 
 // finish completes run id with result and queues its run_finished event in the same transaction
-// (R38).
-func finish(ctx context.Context, tx pgx.Tx, id int64, result string) error {
+// (R38), and the run.failed or run.succeeded notification (ADR 0036), which never fails the finish.
+func finish(ctx context.Context, tx pgx.Tx, log *slog.Logger, id int64, result string) error {
 	if err := store.FinishRun(ctx, tx, id, result); err != nil {
 		return err
 	}
-	return runs.Finished(ctx, tx, id)
+	if err := runs.Finished(ctx, tx, id); err != nil {
+		return err
+	}
+	switch {
+	case result == protocol.Failed:
+		notify.Emit(ctx, tx, log, store.EventRunFailed, id, 0, nil)
+	case protocol.Passed(result):
+		notify.Emit(ctx, tx, log, store.EventRunSucceeded, id, 0, nil)
+	}
+	return nil
 }
 
 // giveUp fails run id after maxFailures failed reconciles, in a transaction of its own, through
@@ -350,7 +360,7 @@ func (s *Scheduler) giveUp(ctx context.Context, id int64, cause error) error {
 		if err := store.EndUnfinished(ctx, tx, id, "the run failed: "+msg); err != nil {
 			return err
 		}
-		if err := finish(ctx, tx, id, protocol.Failed); err != nil {
+		if err := finish(ctx, tx, s.log, id, protocol.Failed); err != nil {
 			return err
 		}
 		recomputed, err = s.recompute(ctx, tx, run)
@@ -371,7 +381,14 @@ func (rc *runCtx) markRunning(ctx context.Context, in *instance, minutes int) er
 func (rc *runCtx) complete(ctx context.Context, in *instance, result string, issues ...protocol.Issue) error {
 	in.Status, in.Result, in.FinishedAt = "completed", &result, &rc.now
 	in.Issues = append(in.Issues, issues...)
-	return store.SetJob(ctx, rc.tx, in.RunJob)
+	if err := store.SetJob(ctx, rc.tx, in.RunJob); err != nil {
+		return err
+	}
+	if in.Kind == "deployment" && in.job != nil && in.job.Environment != nil && (result == protocol.Failed || protocol.Passed(result)) {
+		notify.Emit(ctx, rc.tx, rc.log, store.EventDeploymentFinished, rc.run.ID, in.ID,
+			map[string]string{"job": in.Name, "environment": in.job.Environment.Name, "result": result})
+	}
+	return nil
 }
 
 // fail completes in Failed with an error issue msg.

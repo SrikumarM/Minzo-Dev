@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/mail"
 	"net/netip"
 	"net/url"
 	"strconv"
@@ -40,6 +41,9 @@ type Config struct {
 	ArtifactKeepRuns int
 	// AllowRemoteLoginTasks lets steps use the Gated tasks, which log in to another machine.
 	AllowRemoteLoginTasks bool
+	// SMTP* send the email notifications (ADR 0036); SMTPHost "": email is not configured. SMTPTLS is starttls, tls or none.
+	SMTPHost, SMTPUsername, SMTPPassword, SMTPFrom, SMTPTLS string
+	SMTPPort                                                int
 	// PublicURL and MasterKey are set by LoadServe only.
 	PublicURL string
 	MasterKey []byte // 32 bytes, decoded from base64
@@ -124,6 +128,7 @@ func Load(getenv func(string) string) (Config, error) {
 	if c.AllowRemoteLoginTasks, err = strconv.ParseBool(or(getenv("CI_ALLOW_REMOTE_LOGIN_TASKS"), "false")); err != nil {
 		errs = append(errs, errors.New("CI_ALLOW_REMOTE_LOGIN_TASKS must be true or false"))
 	}
+	errs = append(errs, loadSMTP(getenv, &c)...)
 	for _, e := range []struct{ name, v string }{{"CI_S3_ENDPOINT", c.S3Endpoint}, {"CI_S3_PUBLIC_ENDPOINT", c.S3PublicEndpoint}} {
 		if u, err := url.Parse(e.v); e.v != "" && (err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https")) {
 			errs = append(errs, fmt.Errorf("%s must be an absolute http or https URL, such as https://objects.example.internal", e.name))
@@ -161,4 +166,41 @@ func or(s, def string) string {
 		return def
 	}
 	return s
+}
+
+// loadSMTP reads CI_SMTP_* into c and returns what is wrong with them. Nothing is checked while
+// CI_SMTP_HOST is empty. Error text never includes the password.
+func loadSMTP(getenv func(string) string, c *Config) (errs []error) {
+	c.SMTPHost, c.SMTPUsername, c.SMTPPassword, c.SMTPFrom = getenv("CI_SMTP_HOST"), getenv("CI_SMTP_USERNAME"), getenv("CI_SMTP_PASSWORD"), getenv("CI_SMTP_FROM")
+	if c.SMTPHost == "" {
+		return nil
+	}
+	port := getenv("CI_SMTP_PORT")
+	c.SMTPTLS = getenv("CI_SMTP_TLS")
+	if c.SMTPTLS == "" {
+		c.SMTPTLS = "starttls"
+		if port == "465" {
+			c.SMTPTLS = "tls"
+		}
+	}
+	if port == "" {
+		port = "587"
+		if c.SMTPTLS == "tls" {
+			port = "465"
+		}
+	}
+	var err error
+	if c.SMTPPort, err = strconv.Atoi(port); err != nil || c.SMTPPort < 1 || c.SMTPPort > 65535 {
+		errs = append(errs, fmt.Errorf("CI_SMTP_PORT %q must be an integer from 1 to 65535", port))
+	}
+	if c.SMTPTLS != "starttls" && c.SMTPTLS != "tls" && c.SMTPTLS != "none" {
+		errs = append(errs, fmt.Errorf("CI_SMTP_TLS %q must be starttls, tls or none", c.SMTPTLS))
+	}
+	if a, err := mail.ParseAddress(c.SMTPFrom); err != nil || a.Address == "" {
+		errs = append(errs, errors.New("CI_SMTP_FROM must be an email address such as agenthall@example.internal when CI_SMTP_HOST is set"))
+	}
+	if (c.SMTPUsername == "") != (c.SMTPPassword == "") {
+		errs = append(errs, errors.New("set both CI_SMTP_USERNAME and CI_SMTP_PASSWORD, or neither"))
+	}
+	return errs
 }

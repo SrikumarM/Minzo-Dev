@@ -55,6 +55,8 @@ const (
 	ConnectionsCreate         Permission = "connections.create"
 	ConnectionsEdit           Permission = "connections.edit"
 	ConnectionsDelete         Permission = "connections.delete"
+	NotificationsView         Permission = "notifications.view"
+	NotificationsEdit         Permission = "notifications.edit"
 	VariableGroupsView        Permission = "variablegroups.view"
 	VariableGroupsCreate      Permission = "variablegroups.create"
 	VariableGroupsEdit        Permission = "variablegroups.edit"
@@ -191,6 +193,8 @@ var Catalogue = []Entry{
 	{ConnectionsCreate, "Connections", "Connections", "Create connections. A kubernetes connection's kubeconfig can run a command on the agent (exec plugin)", Project, true},
 	{ConnectionsEdit, "Connections", "Connections", "Edit connections. A kubernetes connection's kubeconfig can run a command on the agent (exec plugin)", Project, true},
 	{ConnectionsDelete, "Connections", "Connections", "Delete connections", Project, true},
+	{NotificationsView, "Notifications", "Notifications", "View notification channels and subscriptions", Project, false},
+	{NotificationsEdit, "Notifications", "Notifications", "Create, change, delete and test notification channels and subscriptions", Project, false},
 	{VariableGroupsView, "Library", "Library", "View variable groups", Project, true},
 	{VariableGroupsCreate, "Library", "Library", "Create variable groups", Project, true},
 	{VariableGroupsEdit, "Library", "Library", "Edit variable groups", Project, true},
