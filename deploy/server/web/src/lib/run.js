@@ -238,6 +238,16 @@ export function rerunButtons({ stage, last, runDone, allowed }) {
   return stage.rerunBlocked ? buttons.map(({ mode, label }) => ({ mode, label, blocked: stage.rerunBlocked })) : buttons;
 }
 
+// firstLog is where a job's log opens: its first failed step, else its first dispatch (seq null:
+// the job itself).
+export function firstLog(job) {
+  for (const d of job.dispatches) {
+    const s = d.steps.find((x) => x.result === 'Failed');
+    if (s) return { dispatchId: d.id, seq: s.seq };
+  }
+  return job.dispatches[0] && { dispatchId: job.dispatches[0].id, seq: null };
+}
+
 // deploysTo is the environment names the plan's jobs of a stage deploy to.
 export const deploysTo = (planStage) => [...new Set((planStage?.jobs ?? []).map((j) => j.environment?.name).filter(Boolean))];
 

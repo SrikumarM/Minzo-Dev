@@ -17,8 +17,9 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronsUpDown, ClipboardCheck, Archive } from 'lucide-react';
 import {
-  approvalsLine, approvalsOfAttempt, artifactsLine, attemptLine, attemptsOf, cardLine, checksLine, deploysTo, isLastStage, jobName, named, passedLine, rerunButtons, shownAttempt, stageColumns, track,
+  approvalsLine, approvalsOfAttempt, artifactsLine, attemptLine, attemptsOf, cardLine, checksLine, deploysTo, firstLog, isLastStage, jobName, named, passedLine, rerunButtons, shownAttempt, stageColumns,
 } from '../../lib/run.js';
+import { edgeTone } from '../../lib/graph.js';
 import { statusOf } from '../../lib/status.js';
 import { elapsed } from '../../lib/time.js';
 import { Chip } from '../../ui/Chip.jsx';
@@ -32,11 +33,10 @@ const key = (name) => name.toLowerCase();
 const DOT = 4; // px radius of the dot where a line meets a card
 
 // leg is the look of the line into a stage (plan U8).
+const TONES = { rule: 'stroke-rule fill-rule', live: 'stroke-live fill-live', bad: 'stroke-bad fill-bad', ok: 'stroke-ok fill-ok' };
 function leg(s) {
-  if (track(s).into !== 'ran') return { tone: 'stroke-rule fill-rule', dashed: true };
-  if (s.status === 'running') return { tone: 'stroke-live fill-live' };
-  if (s.status === 'completed' && s.result === 'Failed') return { tone: 'stroke-bad fill-bad' };
-  return { tone: 'stroke-ok fill-ok' };
+  const { kind, dashed } = edgeTone(s);
+  return dashed ? { tone: TONES[kind], dashed } : { tone: TONES[kind] };
 }
 
 export function StageGraph({ plan, timeline, history, approvals, artifacts, onJob, onReview, rerun }) {
@@ -131,15 +131,6 @@ export function StageGraph({ plan, timeline, history, approvals, artifacts, onJo
       </div>
     </div>
   );
-}
-
-// firstLog is where a job's log opens: its first failed step, else its first dispatch.
-function firstLog(job) {
-  for (const d of job.dispatches) {
-    const s = d.steps.find((x) => x.result === 'Failed');
-    if (s) return { dispatchId: d.id, seq: s.seq };
-  }
-  return job.dispatches[0] && { dispatchId: job.dispatches[0].id, seq: null };
 }
 
 const LINE = 'flex items-center gap-2';

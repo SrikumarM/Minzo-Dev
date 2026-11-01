@@ -3,8 +3,8 @@
 // Run (docs/web-ui.md section 6, design 5, plan R71-R73, R82-R86): the approvals banner, the header
 // (status, "#number - commit message", the pipeline, Run new and an overflow menu with Cancel,
 // Redeploy, Copy link, Retain and Delete), the retention banner, then two tabs. Summary holds the summary
-// card, the errors, the Stages and Jobs sub-tabs (stage cards with rerun, or the jobs and their
-// log), the Repositories table and the git status; Tests shows the published test runs and coverage
+// card, the errors, the Stages, Jobs and Graph sub-tabs (stage cards with rerun, the jobs and
+// their log, or the stage and job graph of run/Graph.jsx), the Repositories table and the git status; Tests shows the published test runs and coverage
 // (run/Tests.jsx); Environments lists the run's deployment jobs.
 // The run, its timeline (every attempt once the run was rerun), its approvals and its leases poll
 // together every 3 s until the run is final (KTD6, R74), then every 30 s while the tab is visible. Props: see the route table in app.jsx.
@@ -30,6 +30,7 @@ import { PAUSED, pipelinesOf } from './Pipelines.jsx';
 import { QueueDialog } from './QueueDialog.jsx';
 import { DeleteRun } from './run/DeleteRun.jsx';
 import { Environments } from './run/Environments.jsx';
+import { PipelineGraph } from './run/Graph.jsx';
 import { Jobs } from './run/Jobs.jsx';
 import { Repositories } from './run/Repositories.jsx';
 import { LeasesDialog, RetentionBanner } from './run/Retention.jsx';
@@ -46,6 +47,7 @@ const TABS = [
 const VIEWS = [
   { id: 'stages', label: 'Stages' },
   { id: 'jobs', label: 'Jobs' },
+  { id: 'graph', label: 'Graph' },
 ];
 
 // A new run id starts a fresh page: its own poll, picked log and dialogs.
@@ -211,7 +213,9 @@ function RunPage({ id, session }) {
               <Tabs label="Summary view" tabs={VIEWS} value={view} onChange={setView} />
             </div>
             <div className="p-5 max-sm:p-3">
-              {view === 'stages' ? (
+              {view === 'graph' ? (
+                run.plan ? <PipelineGraph plan={run.plan} timeline={timeline} onJob={pick} /> : <p className="text-ink-2">This run has no plan, so it has no graph.</p>
+              ) : view === 'stages' ? (
                 run.plan ? (
                   <StageGraph
                     plan={run.plan}

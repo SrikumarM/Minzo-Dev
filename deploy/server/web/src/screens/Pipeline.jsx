@@ -2,7 +2,8 @@
 //
 // Pipeline (plan R63-R70, M14e design 4): the back arrow, the name and folder, Edit (the YAML editor,
 // screens/PipelineEdit.jsx), Run pipeline and a menu (Copy link, Star, Move to folder, Disable or
-// Resume, Delete), then the Runs, Stages, Branches and Analytics tabs in cards. A disabled pipeline
+// Resume, Delete), then the Runs, Stages, Graph, Branches and Analytics tabs in cards (Graph draws the
+// plan of the latest run, run/Graph.jsx). A disabled pipeline
 // shows a Disabled badge and its Run pipeline button is disabled.
 // Everything polls every 15 s (R74).
 // Props: see the route table in app.jsx.
@@ -10,6 +11,7 @@ import { useState } from 'react';
 import { api } from '../lib/api.js';
 import { passRate, runTitle } from '../lib/pipelines.js';
 import { named, shortBranch } from '../lib/run.js';
+import { anchorHash } from '../lib/logs.js';
 import { projectPath } from '../lib/router.js';
 import { span } from '../lib/time.js';
 import { navigate, usePoll } from '../hooks.js';
@@ -27,10 +29,12 @@ import { Duration, Time } from '../ui/Time.jsx';
 import { useToast } from '../ui/Toast.jsx';
 import { CARD, DeletePipeline, Move, PAUSED, RunHistory, copyLink, pipelinesOf, useStars } from './Pipelines.jsx';
 import { QueueDialog } from './QueueDialog.jsx';
+import { PipelineGraph } from './run/Graph.jsx';
 
 const TABS = [
   { id: 'runs', label: 'Runs' },
   { id: 'stages', label: 'Stages' },
+  { id: 'graph', label: 'Graph' },
   { id: 'branches', label: 'Branches' },
   { id: 'analytics', label: 'Analytics' },
 ];
@@ -134,6 +138,7 @@ export default function Pipeline({ project, id, session }) {
             <Tabs label="Pipeline history" tabs={TABS} value={tab} onChange={setTab} />
             {tab === 'runs' && <RunHistory project={project} pipelineId={id} session={session} toggle fields={['state', 'requestedFor', 'branch']} emptyText={`No run of ${p.name} yet. Run the pipeline to start one.`} />}
             {tab === 'stages' && <Stages base={base} />}
+            {tab === 'graph' && <Graph project={project} pipelineId={id} />}
             {tab === 'branches' && <Branches base={base} />}
             {tab === 'analytics' && <Analytics base={base} />}
           </>
@@ -207,6 +212,36 @@ function Stages({ base }) {
             </tr>
           ))}
         </Table>
+      )}
+    </Panel>
+  );
+}
+
+// Graph: the stages and jobs of the pipeline's latest run joined by their dependsOn, with the run's
+// live status; a job opens its log on the run page. A pipeline that never ran has no plan to draw.
+// shortcut: the graph is the latest run's plan, not the YAML on the default branch, so an edit shows after the next run; compile a preview when that matters (TD-266)
+function Graph({ project, pipelineId }) {
+  const poll = usePoll(
+    async () => {
+      const list = await api(`/api/runs?project=${encodeURIComponent(project)}&pipelineId=${pipelineId}&limit=1`);
+      const latest = list.items[0];
+      if (!latest) return null;
+      const run = await api(`/api/runs/${latest.id}`);
+      return { latest, plan: run.plan, timeline: await api(`/api/runs/${latest.id}/timeline`) };
+    },
+    15000,
+    [project, pipelineId],
+  );
+  return (
+    <Panel className={CARD} poll={poll} empty={(d) => !d?.plan} emptyText="No run of this pipeline has a plan to draw yet. Run the pipeline to see its stages and jobs.">
+      {(d) => (
+        <>
+          <p className="mb-3 flex flex-wrap items-center gap-x-2 text-sm text-ink-2">
+            <span>The plan of the latest run. Select a job to open its log.</span>
+            <RunRef run={d.latest} />
+          </p>
+          <PipelineGraph plan={d.plan} timeline={d.timeline} onJob={({ dispatchId, seq }) => navigate(`/runs/${d.latest.id}${anchorHash({ step: seq ?? 1, dispatch: dispatchId })}`)} />
+        </>
       )}
     </Panel>
   );
