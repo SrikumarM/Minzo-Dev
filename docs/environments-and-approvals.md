@@ -468,6 +468,10 @@ Every decision writes an `approval.approve` or `approval.reject` row in `audit_l
 
 Changes to checks and resources are audited too: who changed which check of which environment, with the old and new config.
 
+## 8a. Deployment history
+
+The Environment page's Deployments tab shows the version live per pipeline (build, commit, artifacts, approvers) above a timeline of every deployment with its result, approvers and duration, and each VM resource opens the history of the deployments that reached it. All of it is derived from `run_jobs`, `approvals` and `dispatches` at read time ([ADR 0038](adr/0038-deployment-history.md), [API](api/rest.md#get-apienvironmentsidcurrent)).
+
 ## 9. Why checks are never in YAML
 
 Checks live on the environment, in server configuration (ADR 0004, see [adr/](adr/)).

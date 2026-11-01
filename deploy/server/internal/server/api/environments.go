@@ -42,12 +42,19 @@ type deploymentJSON struct {
 	StartedAt     *string `json:"startedAt"`
 	FinishedAt    *string `json:"finishedAt"`
 	Attempt       int     `json:"attempt"` // the attempt of its stage: a rerun is a new deployment
+	SourceBranch  string  `json:"sourceBranch"`
+	SourceSha     string  `json:"sourceSha"`
+	// RedeployOfRunID is the source run of a redeploy run, whose artifacts and commit were deployed; nil: not a redeploy.
+	RedeployOfRunID *int64   `json:"redeployOfRunId"`
+	Approvers       []string `json:"approvers"` // who approved the environment's approval check of the stage
+	Artifacts       []string `json:"artifacts"` // the names of the artifacts deployed
 }
 
 func toDeployment(d store.Deployment) *deploymentJSON {
 	out := &deploymentJSON{ID: d.ID, RunID: d.RunID, BuildNumber: d.BuildNumber, SourceMessage: d.Message, Pipeline: d.Pipeline,
 		Stage: d.Stage, Job: d.Job, Status: d.Status, Result: d.Result, StartedAt: optTS(d.StartedAt), FinishedAt: optTS(d.FinishedAt),
-		Attempt: d.Attempt}
+		Attempt: d.Attempt, SourceBranch: d.SourceBranch, SourceSha: d.SourceSHA, RedeployOfRunID: d.RedeployOfRunID,
+		Approvers: nonNilStrings(d.Approvers), Artifacts: nonNilStrings(d.Artifacts)}
 	if d.RequestedBy != "" {
 		out.RequestedBy = &d.RequestedBy
 	}
@@ -336,5 +343,9 @@ func (s *Server) replaceChecks(c *call) error {
 // KTD3).
 func (s *Server) environmentRoutes() []route {
 	return []route{{Route: rbac.Route{Method: "GET", Pattern: "/api/environments/{id}/deployments", Perm: rbac.EnvironmentsView,
-		Judged: rbac.Project}, h: s.environmentDeployments}}
+		Judged: rbac.Project}, h: s.environmentDeployments},
+		{Route: rbac.Route{Method: "GET", Pattern: "/api/environments/{id}/current", Perm: rbac.EnvironmentsView,
+			Judged: rbac.Project}, h: s.environmentCurrent},
+		{Route: rbac.Route{Method: "GET", Pattern: "/api/environments/{id}/resources/{resourceId}/deployments", Perm: rbac.EnvironmentsView,
+			Judged: rbac.Project}, h: s.resourceDeployments}}
 }

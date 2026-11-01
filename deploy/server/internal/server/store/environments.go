@@ -75,7 +75,21 @@ type Deployment struct {
 	StartedAt   *time.Time
 	FinishedAt  *time.Time // set once completed
 	Attempt     int        // the attempt of its stage; a rerun is a new deployment, the earlier one stays in the history
+	// SourceBranch and SourceSHA are the run's commit; RedeployOfRunID is set for a redeploy run, whose
+	// artifacts and commit are its source's.
+	SourceBranch    string
+	SourceSHA       string
+	RedeployOfRunID *int64
+	Approvers       []string // who approved the environment's approval check of the stage, by name
+	Artifacts       []string // the names of the artifacts the deployment deployed: its run's, or its source's for a redeploy
 }
+
+// approversSQL and artifactsSQL are the correlated subqueries of a deployment row over run r,
+// stage s and environment e.
+const approversSQL = `ARRAY(SELECT u.username FROM approvals a JOIN approval_decisions ad ON ad.approval_id = a.id AND ad.decision = 'approve'
+		JOIN users u ON u.id = ad.user_id WHERE a.stage_id = s.id AND a.environment_id = e.id AND a.kind = 'environment'
+		AND a.status = 'approved' ORDER BY ad.created_at, u.username)`
+const artifactsSQL = `ARRAY(SELECT DISTINCT x.name FROM artifacts x WHERE x.run_id = coalesce(r.redeploy_of_run_id, r.id) ORDER BY 1)`
 
 // Deployments returns, for each environment of envs in id order, up to limit of its started
 // deployments, newest (highest ID) first, with an ID below before (0: from the newest), of the
@@ -89,7 +103,8 @@ func Deployments(ctx context.Context, db DB, envs []int64, runs Visibility, befo
 				CASE WHEN bool_and(j.status = 'completed') THEN (array_agg(j.result ORDER BY array_position(
 					ARRAY['Canceled', 'Failed', 'SucceededWithIssues', 'Succeeded'], j.result) NULLS LAST))[1] END AS result,
 				coalesce(u.username, '') AS requested_by, min(j.started_at) AS started_at,
-				CASE WHEN bool_and(j.status = 'completed') THEN max(j.finished_at) END AS finished_at, s.attempt
+				CASE WHEN bool_and(j.status = 'completed') THEN max(j.finished_at) END AS finished_at, s.attempt,
+				r.source_branch, r.source_sha, r.redeploy_of_run_id, `+approversSQL+`, `+artifactsSQL+`
 			FROM run_jobs j JOIN runs r ON r.id = j.run_id JOIN pipelines pl ON pl.id = r.pipeline_id AND pl.project_id = e.project_id
 				JOIN run_stages s ON s.id = j.stage_id LEFT JOIN users u ON u.id = r.requested_by_user_id
 			WHERE j.environment = e.name AND j.kind = 'deployment' AND j.carried_from_job_id IS NULL AND `+where+`

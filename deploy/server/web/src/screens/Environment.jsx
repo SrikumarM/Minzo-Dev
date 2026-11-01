@@ -23,6 +23,9 @@ import { Duration, Time } from '../ui/Time.jsx';
 import { useToast } from '../ui/Toast.jsx';
 import ChecksEditor from './ChecksEditor.jsx';
 import { everyPage } from '../lib/dashboard.js';
+import { list } from '../lib/deployments.js';
+import { shortSha } from '../lib/pipelines.js';
+import { shortBranch } from '../lib/run.js';
 
 const TABS = [
   { id: 'deployments', label: 'Deployments' },
@@ -59,10 +62,9 @@ export default function Environment({ project, id, session }) {
   );
 }
 
-// Deployments lists every deployment job to the environment, newest first, 50 at a time (plan R89).
-function Deployments({ id, env }) {
-  const path = `/api/environments/${id}/deployments`;
-  const first = usePoll(() => api(path), null, [id]);
+// usePages reads the first page of a deployment list and the pages Load more adds (cursor paging).
+function usePages(path) {
+  const first = usePoll(() => api(path), null, [path]);
   const [more, setMore] = useState({ items: [], next: undefined }); // next undefined: take the first page's
   const act = useAction();
   const next = more.next === undefined ? first.data?.nextCursor : more.next;
@@ -70,56 +72,129 @@ function Deployments({ id, env }) {
     const page = await act.run(() => api(`${path}?cursor=${encodeURIComponent(next)}`));
     if (page) setMore({ items: [...more.items, ...page.value.items], next: page.value.nextCursor });
   };
+  return { first, more, next, act, loadMore };
+}
+
+// Board is the deployment timeline of a page: one row per deployment with its result, run, commit,
+// artifacts, who approved and how long it took.
+function Board({ label, pages }) {
+  const { first, more, next, act, loadMore } = pages;
+  const rows = [...first.data.items, ...more.items];
+  const head = ['Result', 'Run', 'Pipeline', 'Stage and job', 'Requested by', 'Approved by', 'Commit', 'Artifacts', 'Started', { label: 'Duration', num: true }];
   return (
-    <Panel
-      poll={first}
-      empty={(d) => d.items.length === 0}
-      emptyText={`No deployments yet. A run deploys here when one of its deployment jobs names ${env}.`}
-    >
-      {(d) => {
-        const rows = [...d.items, ...more.items];
-        return (
-          <>
-            <Table label="Deployments" head={['Result', 'Run', 'Pipeline', 'Stage and job', 'Requested by', 'Started', { label: 'Duration', num: true }]}>
-              {rows.map((r) => (
-                <tr key={r.id}>
-                  <td>
-                    <Status status={r.status} result={r.result} />
-                  </td>
-                  <td>
-                    <a className="font-mono text-[12.5px] font-semibold no-underline hover:underline" href={`/runs/${r.runId}`}>
-                      {r.buildNumber}
+    <>
+      <Table label={label} head={head}>
+        {rows.map((r) => (
+          <tr key={r.id}>
+            <td>
+              <Status status={r.status} result={r.result} />
+            </td>
+            <td>
+              <a className="font-mono text-[12.5px] font-semibold no-underline hover:underline" href={`/runs/${r.runId}`}>
+                {r.buildNumber}
+              </a>
+              {r.redeployOfRunId && <span className="block text-[12.5px] text-ink-2">Redeploy of run {r.redeployOfRunId}</span>}
+              {r.sourceMessage && <span className="block max-w-[40ch] truncate text-[12.5px] text-ink-2">{r.sourceMessage}</span>}
+            </td>
+            <td>{r.pipeline}</td>
+            <td>
+              {r.stage}
+              <span className="block text-[12.5px] text-ink-2">{r.job}</span>
+            </td>
+            <td>{r.requestedBy ?? dash}</td>
+            <td>{r.approvers?.length ? r.approvers.join(', ') : dash}</td>
+            <td>
+              {r.sourceSha ? <span className="font-mono text-[12.5px]">{shortSha(r.sourceSha)}</span> : dash}
+              {r.sourceBranch && <span className="block text-[12.5px] text-ink-2">{shortBranch(r.sourceBranch)}</span>}
+            </td>
+            <td className="text-sm">{list(r.artifacts)}</td>
+            <td className="text-sm whitespace-nowrap text-ink-2">
+              <Time iso={r.startedAt} />
+            </td>
+            <td className="num text-sm text-ink-2">
+              <Duration start={r.startedAt} end={r.finishedAt} />
+            </td>
+          </tr>
+        ))}
+      </Table>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <span className="text-sm text-ink-2 tabular-nums">{rows.length === 1 ? '1 deployment' : `${rows.length} deployments`}</span>
+        {next && (
+          <button type="button" onClick={loadMore} disabled={act.busy}>
+            Load more
+          </button>
+        )}
+      </div>
+      <Diagnostics error={act.error} />
+    </>
+  );
+}
+
+// Deployments shows the version live per pipeline above the timeline of every deployment job to the
+// environment, newest first, 50 at a time (plan R89, ADR 0038).
+function Deployments({ id, env }) {
+  const current = usePoll(() => api(`/api/environments/${id}/current`), 15000, [id]);
+  const pages = usePages(`/api/environments/${id}/deployments`);
+  return (
+    <>
+      <Panel
+        title="Current version"
+        poll={current}
+        empty={(d) => d.items.length === 0}
+        emptyText={`Nothing is live in ${env} yet. A pipeline shows here once a run of it has deployed here and passed.`}
+      >
+        {(d) => (
+          <Table label="Current version by pipeline" head={['Pipeline', 'Version', 'Commit', 'Artifacts', 'Approved by', 'Deployed']}>
+            {d.items.map((i) => (
+              <tr key={i.pipelineId}>
+                <th scope="row">{i.pipeline}</th>
+                <td>
+                  <a className="font-mono text-[12.5px] font-semibold no-underline hover:underline" href={`/runs/${i.live.runId}`}>
+                    {i.live.buildNumber}
+                  </a>
+                  {i.live.isRedeploy && <span className="block text-[12.5px] text-ink-2">Redeploy of {i.live.redeployOfBuildNumber}</span>}
+                  {i.mixed && (
+                    <a className="block text-[12.5px]" href={`/runs/${i.mixed.runId}`}>
+                      Mixed: {i.mixed.count} of {i.mixed.total} targets on {i.mixed.buildNumber}
                     </a>
-                    {r.sourceMessage && <span className="block max-w-[40ch] truncate text-[12.5px] text-ink-2">{r.sourceMessage}</span>}
-                  </td>
-                  <td>{r.pipeline}</td>
-                  <td>
-                    {r.stage}
-                    <span className="block text-[12.5px] text-ink-2">{r.job}</span>
-                  </td>
-                  <td>{r.requestedBy ?? dash}</td>
-                  <td className="text-sm whitespace-nowrap text-ink-2">
-                    <Time iso={r.startedAt} />
-                  </td>
-                  <td className="num text-sm text-ink-2">
-                    <Duration start={r.startedAt} end={r.finishedAt} />
-                  </td>
-                </tr>
-              ))}
-            </Table>
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-              <span className="text-sm text-ink-2 tabular-nums">{rows.length === 1 ? '1 deployment' : `${rows.length} deployments`}</span>
-              {next && (
-                <button type="button" onClick={loadMore} disabled={act.busy}>
-                  Load more
-                </button>
-              )}
-            </div>
-            <Diagnostics error={act.error} />
-          </>
-        );
-      }}
-    </Panel>
+                  )}
+                </td>
+                <td>
+                  <span className="font-mono text-[12.5px]">{shortSha(i.live.sourceSha)}</span>
+                  <span className="block text-[12.5px] text-ink-2">{shortBranch(i.live.sourceBranch)}</span>
+                </td>
+                <td className="text-sm">{list(i.artifacts)}</td>
+                <td className="text-sm">{list(i.approvers)}</td>
+                <td className="text-sm whitespace-nowrap text-ink-2">
+                  <Time iso={i.live.finishedAt} />
+                </td>
+              </tr>
+            ))}
+          </Table>
+        )}
+      </Panel>
+      <Panel
+        title="Timeline"
+        className="mt-6"
+        poll={pages.first}
+        empty={(d) => d.items.length === 0}
+        emptyText={`No deployments yet. A run deploys here when one of its deployment jobs names ${env}.`}
+      >
+        {() => <Board label="Deployments" pages={pages} />}
+      </Panel>
+    </>
+  );
+}
+
+// ResourceHistory lists the deployments that reached one resource, newest first (ADR 0038).
+function ResourceHistory({ env, resource, onClose }) {
+  const pages = usePages(`/api/environments/${env}/resources/${resource.id}/deployments`);
+  return (
+    <Dialog size="lg" title={`Deployments to ${resource.name}`} onClose={onClose}>
+      <Panel poll={pages.first} empty={(d) => d.items.length === 0} emptyText={`Nothing has been deployed to ${resource.name} yet.`}>
+        {() => <Board label={`Deployments to ${resource.name}`} pages={pages} />}
+      </Panel>
+    </Dialog>
   );
 }
 
@@ -127,6 +202,7 @@ function Resources({ id, env, edit }) {
   const list = usePoll(() => everyPage(`/api/environments/${id}/resources`), 15000, [id]);
   const [tagging, setTagging] = useState(null);
   const [removing, setRemoving] = useState(null);
+  const [history, setHistory] = useState(null);
   const toast = useToast();
   const done = (set, text) => (changed) => {
     set(null);
@@ -144,7 +220,7 @@ function Resources({ id, env, edit }) {
         emptyAction={<a href="/admin/regtokens">Registration tokens</a>}
       >
         {(d) => (
-          <Table label="Resources" head={['Name', 'Agent status', 'Enabled', 'Tags', ...(edit ? [''] : [])]}>
+          <Table label="Resources" head={['Name', 'Agent status', 'Enabled', 'Tags', '']}>
             {d.items.map((r) => (
               <tr key={r.id}>
                 <td className="font-semibold">{r.name}</td>
@@ -153,21 +229,27 @@ function Resources({ id, env, edit }) {
                 </td>
                 <td>{r.enabled ? 'Yes' : 'No'}</td>
                 <td>{r.tags.length ? r.tags.join(', ') : dash}</td>
-                {edit && (
-                  <td className="text-right">
-                    <span className="inline-flex items-center gap-2">
-                      <button type="button" className="text" aria-label={`Edit tags of ${r.name}`} onClick={() => setTagging(r)}>
-                        Edit tags
-                      </button>
-                      <OverflowMenu label={`More actions for ${r.name}`} items={[{ label: 'Remove', danger: true, onSelect: () => setRemoving(r) }]} />
-                    </span>
-                  </td>
-                )}
+                <td className="text-right">
+                  <span className="inline-flex items-center gap-2">
+                    <button type="button" className="text" aria-label={`Deployments to ${r.name}`} onClick={() => setHistory(r)}>
+                      History
+                    </button>
+                    {edit && (
+                      <>
+                        <button type="button" className="text" aria-label={`Edit tags of ${r.name}`} onClick={() => setTagging(r)}>
+                          Edit tags
+                        </button>
+                        <OverflowMenu label={`More actions for ${r.name}`} items={[{ label: 'Remove', danger: true, onSelect: () => setRemoving(r) }]} />
+                      </>
+                    )}
+                  </span>
+                </td>
               </tr>
             ))}
           </Table>
         )}
       </Panel>
+      {history && <ResourceHistory env={id} resource={history} onClose={() => setHistory(null)} />}
       {tagging && <EditTags env={id} resource={tagging} onClose={done(setTagging, `Tags of ${tagging.name} saved`)} />}
       {removing && (
         <Confirm

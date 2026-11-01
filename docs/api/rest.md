@@ -1725,8 +1725,39 @@ Permission: `environments.view` in the environment's project. The environment's 
 | `requestedBy` | The username of the run's requester, or `null` for a run started by a trigger |
 | `startedAt`, `finishedAt` | When the first instance started, and when the last finished. `finishedAt` is `null` until the deployment is completed |
 | `attempt` | The attempt of the stage that deployed (since M14e). A rerun of a deploying stage is a new deployment with a higher `attempt`; the earlier one stays in the history |
+| `sourceBranch`, `sourceSha` | The run's branch and commit (since the deployment history, [ADR 0038](../adr/0038-deployment-history.md)). A redeploy run carries its source's |
+| `redeployOfRunId` | The source run of a redeploy run, whose artifacts and commit were deployed; `null` for any other run |
+| `approvers` | The usernames that approved the environment's approval check of the stage, in the order they approved; `[]` when there was none |
+| `artifacts` | The names of the artifacts deployed: the run's own, or the source run's for a redeploy; `[]` when it has none |
 
 A deployment is one deployment job of one stage attempt of one run to this environment, with all its instances. Only jobs that started count. Job instances that a `failed` rerun carried over are not a deployment of the new attempt. The rows are grouped at read time ([TD-95](../tech-debt.md#register)).
+
+### GET /api/environments/{id}/current
+
+Permission: `environments.view` in the environment's project (since the deployment history, [ADR 0038](../adr/0038-deployment-history.md)). The version live in the environment, one entry per pipeline that has deployed there, in pipeline id order. It reads the cells that [`GET /api/projects/{p}/deployments/current`](#get-apiprojectspdeploymentscurrent) draws, so the two agree, and at Own it keeps only the entries whose live run is the caller's. Not paginated.
+
+```json
+{
+  "items": [
+    {"pipelineId": 12, "pipeline": "dotnet-iis-app",
+     "live": {"runId": 1250, "buildNumber": "20261023.5", "sourceBranch": "refs/heads/main", "sourceSha": "9f1c2e7…",
+              "requestedBy": "Ana Lim", "startedAt": "2026-10-23T09:02:11Z", "finishedAt": "2026-10-23T09:09:40Z",
+              "isRedeploy": true, "redeployOfBuildNumber": "20261023.3"},
+     "artifacts": ["drop"], "approvers": ["lee.release"],
+     "mixed": null}
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `live` | The live run, as in `deployments/current` |
+| `artifacts`, `approvers` | The artifact names the live run deployed (its source's for a redeploy), and who approved the environment check on the live run |
+| `mixed` | For a VM environment whose targets run different builds: `{count, total, runId, buildNumber}`; else `null` |
+
+### GET /api/environments/{id}/resources/{resourceId}/deployments
+
+Permission: `environments.view` in the environment's project. The deployments that reached one resource, newest first: its started `lifecycle` dispatches, of the runs the caller sees under `runs.view`. Paginated (`limit`, `cursor`, 50 a page). The items have the shape of [`GET /api/environments/{id}/deployments`](#get-apienvironmentsiddeployments), except that `id` is the dispatch id, `status` is `completed` once the dispatch finished and `result` is that target's own. A resource that is not in the environment has an empty page; a malformed `resourceId` is `404 not_found`.
 
 ### GET /api/projects/{p}/deployments/current
 
