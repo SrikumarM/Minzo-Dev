@@ -466,7 +466,7 @@ Events. The auth, user, role, API token, project and denial events are written s
 | Tasks | `task.import` (with the task id, name, version, sha256 and size; the CLI writes it with no actor) |
 | Pools and agents | `pool.create`, `pool.delete` (name, `force`, the agent count and the token and robot names), `agent.register`, `agent.reregister`, `agent.update` (enable, disable, capabilities), `agent.delete` |
 | Registration tokens and robots | `regtoken.create`, `regtoken.revoke`, `regtoken.renew`, `robot.create`, `robot.rotate`, `robot.revoke` |
-| Environments | `environment.create`, `environment.checks.update`, `environment.resource.update`, `environment.resource.remove` |
+| Environments | `environment.create`, `environment.checks.update`, `environment.resource.update`, `environment.resource.remove`, `environment.rollback` |
 | Pipelines | `pipeline.create`, `pipeline.update`, `pipeline.delete` (with `force: true` and the counts of runs, artifacts, bytes and retained runs on a force delete), `pipeline.disable`, `pipeline.resume`, `folder.create`, `folder.delete` |
 | Runs | `run.queue`, `run.cancel`, `run.authorize`, `run.stage.start`, `run.redeploy`, `run.rerun`, `run.retain`, `run.release`, `run.delete` (pipeline, run number, build number and counts) |
 | Approvals | `approval.approve`, `approval.reject`, `approval.expire` (system) |

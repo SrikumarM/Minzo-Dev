@@ -468,9 +468,9 @@ Every decision writes an `approval.approve` or `approval.reject` row in `audit_l
 
 Changes to checks and resources are audited too: who changed which check of which environment, with the old and new config.
 
-## 8a. Deployment history
+## 8a. Deployment history and rollback
 
-The Environment page's Deployments tab shows the version live per pipeline (build, commit, artifacts, approvers) above a timeline of every deployment with its result, approvers and duration, and each VM resource opens the history of the deployments that reached it. All of it is derived from `run_jobs`, `approvals` and `dispatches` at read time ([ADR 0038](adr/0038-deployment-history.md), [API](api/rest.md#get-apienvironmentsidcurrent)).
+The Environment page's Deployments tab shows the version live per pipeline (build, commit, artifacts, approvers) above a timeline of every deployment with its result, approvers and duration, and each VM resource opens the history of the deployments that reached it. All of it is derived from `run_jobs`, `approvals` and `dispatches` at read time ([ADR 0038](adr/0038-deployment-history.md), [API](api/rest.md#get-apienvironmentsidcurrent)). **Roll back** redeploys an earlier successful deployment of a pipeline through the redeploy path, so the environment's checks and approvals run again for the new run; it needs `runs.redeploy` and is audited as `environment.rollback` ([ADR 0039](adr/0039-environment-rollback.md), [API](api/rest.md#post-apienvironmentsidrollback)).
 
 ## 9. Why checks are never in YAML
 

@@ -414,33 +414,45 @@ func (s *Server) redeployRun(c *call) error {
 	if err != nil {
 		return err
 	}
-	// A redeploy is a new run, so a disabled pipeline refuses it too.
-	if pl, err := store.PipelineByID(c.ctx(), s.pool, src.PipelineID); err != nil {
-		return err
-	} else if !pl.Enabled {
-		return pipelineDisabled(pl.Name)
-	}
-	prep, err := s.opts.Runs.PrepareRedeploy(c.ctx(), src, &c.p.User)
-	var nr *runs.NotRedeployable
-	if errors.As(err, &nr) {
-		return conflictErr("%s", nr.Error())
-	}
-	if err != nil {
-		return err
-	}
-	var run store.Run
-	err = s.tx(c, func(tx pgx.Tx) (err error) { run, err = runs.CreateRedeploy(c.ctx(), tx, prep); return err })
-	if errors.As(err, &nr) {
-		return conflictErr("%s", nr.Error())
-	}
-	if errors.Is(err, store.ErrPipelineDisabled) {
-		return pipelineDisabled(src.Pipeline)
-	}
+	run, err := s.redeploy(c, src, nil)
 	if err != nil {
 		return err
 	}
 	writeJSON(c.w, http.StatusCreated, toRun(run))
 	return nil
+}
+
+// redeploy queues the redeploy of src for the caller and, when after is set, runs it in the same
+// transaction as the run's creation (the rollback's audit row).
+func (s *Server) redeploy(c *call, src store.Run, after func(tx pgx.Tx, run store.Run) error) (store.Run, error) {
+	// A redeploy is a new run, so a disabled pipeline refuses it too.
+	if pl, err := store.PipelineByID(c.ctx(), s.pool, src.PipelineID); err != nil {
+		return store.Run{}, err
+	} else if !pl.Enabled {
+		return store.Run{}, pipelineDisabled(pl.Name)
+	}
+	prep, err := s.opts.Runs.PrepareRedeploy(c.ctx(), src, &c.p.User)
+	var nr *runs.NotRedeployable
+	if errors.As(err, &nr) {
+		return store.Run{}, conflictErr("%s", nr.Error())
+	}
+	if err != nil {
+		return store.Run{}, err
+	}
+	var run store.Run
+	err = s.tx(c, func(tx pgx.Tx) (err error) {
+		if run, err = runs.CreateRedeploy(c.ctx(), tx, prep); err != nil || after == nil {
+			return err
+		}
+		return after(tx, run)
+	})
+	if errors.As(err, &nr) {
+		return run, conflictErr("%s", nr.Error())
+	}
+	if errors.Is(err, store.ErrPipelineDisabled) {
+		return run, pipelineDisabled(src.Pipeline)
+	}
+	return run, err
 }
 
 // changeRun runs fn in one transaction on the path's run, locked FOR UPDATE before fn checks its

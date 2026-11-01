@@ -1743,8 +1743,10 @@ Permission: `environments.view` in the environment's project (since the deployme
      "live": {"runId": 1250, "buildNumber": "20261023.5", "sourceBranch": "refs/heads/main", "sourceSha": "9f1c2e7…",
               "requestedBy": "Ana Lim", "startedAt": "2026-10-23T09:02:11Z", "finishedAt": "2026-10-23T09:09:40Z",
               "isRedeploy": true, "redeployOfBuildNumber": "20261023.3"},
+     "sourceRunId": 1241,
      "artifacts": ["drop"], "approvers": ["lee.release"],
-     "mixed": null}
+     "mixed": null,
+     "rollbackTo": {"runId": 1180, "buildNumber": "20261018.1", "sourceSha": "a41d03b…", "finishedAt": "2026-10-18T14:21:30Z"}}
   ]
 }
 ```
@@ -1752,12 +1754,33 @@ Permission: `environments.view` in the environment's project (since the deployme
 | Field | Meaning |
 |---|---|
 | `live` | The live run, as in `deployments/current` |
+| `sourceRunId` | The run a redeploy of the live version starts from: the live run, or its source when the live run is a redeploy |
 | `artifacts`, `approvers` | The artifact names the live run deployed (its source's for a redeploy), and who approved the environment check on the live run |
 | `mixed` | For a VM environment whose targets run different builds: `{count, total, runId, buildNumber}`; else `null` |
+| `rollbackTo` | The run [`POST /api/environments/{id}/rollback`](#post-apienvironmentsidrollback) would redeploy by default: the newest earlier successful deployment of the pipeline to the environment. `null` when there is none, or the caller does not see it |
 
 ### GET /api/environments/{id}/resources/{resourceId}/deployments
 
 Permission: `environments.view` in the environment's project. The deployments that reached one resource, newest first: its started `lifecycle` dispatches, of the runs the caller sees under `runs.view`. Paginated (`limit`, `cursor`, 50 a page). The items have the shape of [`GET /api/environments/{id}/deployments`](#get-apienvironmentsiddeployments), except that `id` is the dispatch id, `status` is `completed` once the dispatch finished and `result` is that target's own. A resource that is not in the environment has an empty page; a malformed `resourceId` is `404 not_found`.
+
+### POST /api/environments/{id}/rollback
+
+Permission: `runs.redeploy` in the environment's project, and the environment must be visible (`environments.view`). At Own, only to a run the caller owns (`403 own_scope`). Rolls back one pipeline in the environment: it redeploys, through the redeploy path and its guard ([POST /api/runs/{id}/redeploy](#post-apirunsidredeploy)), an earlier successful deployment of the pipeline to this environment ([ADR 0039](../adr/0039-environment-rollback.md)).
+
+```json
+{"pipelineId": 12, "runId": 1180}
+```
+
+`pipelineId` is required. `runId` is optional: omitted, the target is `rollbackTo` of the current version. Response `201 Created` with the new run, as the redeploy route answers.
+
+| Status | When |
+|---|---|
+| `404 not_found` | The environment, or the target run for a caller who cannot see it |
+| `403 forbidden`, `403 own_scope` | The caller lacks `runs.redeploy`, or holds it only at Own and does not own the target |
+| `409 conflict` | The pipeline has nothing live in the environment, no earlier successful deployment, or `runId` is the live version; or the redeploy guard refuses the target (pruned artifacts, a pull request run, a disabled pipeline) with the redeploy route's message |
+| `422 unprocessable` | `runId` did not deploy successfully to this environment |
+
+Audited as `environment.rollback` (target the environment) beside the `run.redeploy` row of the new run. Its data: `project`, `environment`, `pipeline`, `fromRunId` and `fromBuildNumber` (the live version), `toRunId` and `toBuildNumber` (the run redeployed), `runId` and `buildNumber` (the new run).
 
 ### GET /api/projects/{p}/deployments/current
 

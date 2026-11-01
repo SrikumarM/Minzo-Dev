@@ -8,6 +8,48 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// RollbackCandidate is a run that deployed to an environment and passed: RunID is the run to
+// redeploy, the source run when the deployment was a redeploy (ADR 0039).
+type RollbackCandidate struct {
+	PipelineID int64
+	RunID      int64
+}
+
+// RollbackCandidates returns, newest deployment first, the runs of environment env's project that
+// deployed to it with every started deployment job passed, of the runs that runs shows. A run that
+// is a redeploy names its source, and a source appears once per pipeline (ADR 0039). A pull request
+// run or a run that did not end Succeeded is no candidate: a redeploy of it would be refused.
+// shortcut: reads the environment's whole deployment history on each call, write a deployment row on
+// completion when p95 passes 100 ms (TD-255)
+func RollbackCandidates(ctx context.Context, db DB, env int64, runs Visibility) ([]RollbackCandidate, error) {
+	where, args := runs.Where("p.name", "r", OwnedRunSQL, 2)
+	rows, err := db.Query(ctx, `SELECT r.pipeline_id, coalesce(r.redeploy_of_run_id, r.id)
+		FROM environments e JOIN projects p ON p.id = e.project_id JOIN pipelines pl ON pl.project_id = e.project_id
+			JOIN runs r ON r.pipeline_id = pl.id
+			JOIN run_jobs j ON j.run_id = r.id AND j.kind = 'deployment' AND j.environment = e.name AND j.started_at IS NOT NULL
+		WHERE e.id = $1 AND r.result = 'Succeeded' AND r.pull_request IS NULL AND `+where+`
+			AND (j.superseded_at IS NULL OR j.result IN ('Succeeded', 'SucceededWithIssues'))
+		GROUP BY r.id
+		HAVING bool_and(coalesce(j.result IN ('Succeeded', 'SucceededWithIssues'), false))
+		ORDER BY max(j.id) DESC`, append([]any{env}, args...)...)
+	if err != nil {
+		return nil, err
+	}
+	all, err := pgx.CollectRows(rows, pgx.RowToStructByPos[RollbackCandidate])
+	if err != nil {
+		return nil, err
+	}
+	seen := map[RollbackCandidate]bool{}
+	out := all[:0]
+	for _, c := range all {
+		if !seen[c] {
+			seen[c] = true
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
 // RunApprovers returns the names of the users who approved the environment check of run's stages
 // that deploy to environment env, in the order they approved.
 func RunApprovers(ctx context.Context, db DB, run, env int64) ([]string, error) {

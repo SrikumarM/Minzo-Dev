@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { api } from '../lib/api.js';
 import { splitList } from '../lib/admin.js';
 import { projectPath } from '../lib/router.js';
-import { useAction, usePoll } from '../hooks.js';
+import { navigate, useAction, usePoll } from '../hooks.js';
 import { Dialog } from '../ui/Dialog.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
@@ -23,7 +23,7 @@ import { Duration, Time } from '../ui/Time.jsx';
 import { useToast } from '../ui/Toast.jsx';
 import ChecksEditor from './ChecksEditor.jsx';
 import { everyPage } from '../lib/dashboard.js';
-import { list } from '../lib/deployments.js';
+import { list, rollbackFor, sourceRunId } from '../lib/deployments.js';
 import { shortSha } from '../lib/pipelines.js';
 import { shortBranch } from '../lib/run.js';
 
@@ -55,7 +55,7 @@ export default function Environment({ project, id, session }) {
         </div>
       </div>
       <Tabs label="Environment views" tabs={TABS} value={tab} onChange={setTab} />
-      {tab === 'deployments' && <Deployments key={id} id={id} env={name} />}
+      {tab === 'deployments' && <Deployments key={id} id={id} env={name} canRollback={session.can('runs.redeploy', project)} />}
       {tab === 'checks' && <ChecksEditor key={id} id={id} env={name} edit={session.can('environments.checks.edit', project)} roles={session.roles} />}
       {tab === 'resources' && <Resources id={id} env={name} edit={session.can('environments.resources.edit', project)} />}
     </>
@@ -76,14 +76,15 @@ function usePages(path) {
 }
 
 // Board is the deployment timeline of a page: one row per deployment with its result, run, commit,
-// artifacts, who approved and how long it took.
-function Board({ label, pages }) {
+// artifacts, who approved and how long it took. action(row) is the node of the row's last cell, or
+// null for a table without one.
+function Board({ label, pages, action }) {
   const { first, more, next, act, loadMore } = pages;
   const rows = [...first.data.items, ...more.items];
   const head = ['Result', 'Run', 'Pipeline', 'Stage and job', 'Requested by', 'Approved by', 'Commit', 'Artifacts', 'Started', { label: 'Duration', num: true }];
   return (
     <>
-      <Table label={label} head={head}>
+      <Table label={label} head={action ? [...head, ''] : head}>
         {rows.map((r) => (
           <tr key={r.id}>
             <td>
@@ -114,6 +115,7 @@ function Board({ label, pages }) {
             <td className="num text-sm text-ink-2">
               <Duration start={r.startedAt} end={r.finishedAt} />
             </td>
+            {action && <td className="text-right">{action(r)}</td>}
           </tr>
         ))}
       </Table>
@@ -130,11 +132,26 @@ function Board({ label, pages }) {
   );
 }
 
-// Deployments shows the version live per pipeline above the timeline of every deployment job to the
-// environment, newest first, 50 at a time (plan R89, ADR 0038).
-function Deployments({ id, env }) {
+// Deployments shows the version live per pipeline (with Roll back) above the timeline of every
+// deployment job to the environment, newest first, 50 at a time (plan R89, ADR 0038 and 0039).
+function Deployments({ id, env, canRollback }) {
   const current = usePoll(() => api(`/api/environments/${id}/current`), 15000, [id]);
   const pages = usePages(`/api/environments/${id}/deployments`);
+  const [rolling, setRolling] = useState(null); // {cur, target: {runId, label}}
+  const done = (changed) => {
+    setRolling(null);
+    if (changed) current.reload();
+  };
+  const rollRow = (r) => {
+    const cur = rollbackFor(r, current.data?.items ?? []);
+    if (!canRollback || !cur) return null;
+    const label = r.redeployOfRunId ? `${r.buildNumber} (run ${r.redeployOfRunId})` : r.buildNumber;
+    return (
+      <button type="button" className="text" aria-label={`Roll back ${env} to ${r.buildNumber}`} onClick={() => setRolling({ cur, target: { runId: sourceRunId(r), label } })}>
+        Roll back to this
+      </button>
+    );
+  };
   return (
     <>
       <Panel
@@ -144,7 +161,7 @@ function Deployments({ id, env }) {
         emptyText={`Nothing is live in ${env} yet. A pipeline shows here once a run of it has deployed here and passed.`}
       >
         {(d) => (
-          <Table label="Current version by pipeline" head={['Pipeline', 'Version', 'Commit', 'Artifacts', 'Approved by', 'Deployed']}>
+          <Table label="Current version by pipeline" head={['Pipeline', 'Version', 'Commit', 'Artifacts', 'Approved by', 'Deployed', ...(canRollback ? [''] : [])]}>
             {d.items.map((i) => (
               <tr key={i.pipelineId}>
                 <th scope="row">{i.pipeline}</th>
@@ -168,6 +185,21 @@ function Deployments({ id, env }) {
                 <td className="text-sm whitespace-nowrap text-ink-2">
                   <Time iso={i.live.finishedAt} />
                 </td>
+                {canRollback && (
+                  <td className="text-right">
+                    {i.rollbackTo ? (
+                      <button
+                        type="button"
+                        aria-label={`Roll back ${i.pipeline} in ${env}`}
+                        onClick={() => setRolling({ cur: i, target: { runId: i.rollbackTo.runId, label: i.rollbackTo.buildNumber } })}
+                      >
+                        Roll back
+                      </button>
+                    ) : (
+                      <span className="text-sm text-ink-2">No earlier version</span>
+                    )}
+                  </td>
+                )}
               </tr>
             ))}
           </Table>
@@ -180,9 +212,31 @@ function Deployments({ id, env }) {
         empty={(d) => d.items.length === 0}
         emptyText={`No deployments yet. A run deploys here when one of its deployment jobs names ${env}.`}
       >
-        {() => <Board label="Deployments" pages={pages} />}
+        {() => <Board label="Deployments" pages={pages} action={canRollback ? rollRow : null} />}
       </Panel>
+      {rolling && <Rollback id={id} env={env} {...rolling} onClose={done} />}
     </>
+  );
+}
+
+// Rollback confirms the redeploy of an earlier version: the current version and the one to roll
+// back to. It opens the new run, which waits for the environment's checks like any redeploy.
+function Rollback({ id, env, cur, target, onClose }) {
+  const act = useAction();
+  const submit = async () => {
+    const body = { pipelineId: cur.pipelineId, runId: target.runId };
+    const run = await act.run(() => api(`/api/environments/${id}/rollback`, { method: 'POST', body }));
+    if (run) navigate(`/runs/${run.value.id}`);
+  };
+  return (
+    <Dialog size="sm" title={`Roll back ${cur.pipeline} in ${env}?`} onClose={() => onClose(false)} onSubmit={submit} submitLabel="Roll back" busy={act.busy} error={act.error} danger>
+      <p>
+        {env} runs <strong className="font-mono">{cur.live.buildNumber}</strong>. Rolling back to <strong className="font-mono">{target.label}</strong> queues a redeploy of that run.
+      </p>
+      <p className="mt-2 text-ink-2">
+        The redeploy reuses that run's artifacts and commit, runs every deployment job of it, and waits for the approvals and checks of each environment it deploys to.
+      </p>
+    </Dialog>
   );
 }
 
@@ -192,7 +246,7 @@ function ResourceHistory({ env, resource, onClose }) {
   return (
     <Dialog size="lg" title={`Deployments to ${resource.name}`} onClose={onClose}>
       <Panel poll={pages.first} empty={(d) => d.items.length === 0} emptyText={`Nothing has been deployed to ${resource.name} yet.`}>
-        {() => <Board label={`Deployments to ${resource.name}`} pages={pages} />}
+        {() => <Board label={`Deployments to ${resource.name}`} pages={pages} action={null} />}
       </Panel>
     </Dialog>
   );
