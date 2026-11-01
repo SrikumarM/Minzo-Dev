@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 #
-# agenthall systemd unit, as written by `Agenthall service install`.
+# agenthall systemd unit, as written by `agenthall-client service install`.
 [Unit]
 Description=AgentHall agent (pull-based pipeline runner)
 Wants=network-online.target
@@ -10,7 +10,7 @@ After=network-online.target docker.service
 Type=simple
 User=agenthall
 Group=agenthall
-ExecStart=/opt/agenthall/Agenthall run
+ExecStart=/opt/agenthall/agenthall-client run
 Restart=on-failure
 RestartSec=5
 RestartPreventExitStatus=3

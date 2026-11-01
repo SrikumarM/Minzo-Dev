@@ -225,8 +225,8 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 // agentFiles maps each name served under /download/ to its file. The names from before the rename
 // to AgentHall (ADR 0032) serve the new files, so older install scripts keep working.
 var agentFiles = map[string]string{
-	"Agenthall-linux-amd64": "Agenthall-linux-amd64", "Agenthall-windows-amd64.exe": "Agenthall-windows-amd64.exe",
-	"ci-agent-linux-amd64": "Agenthall-linux-amd64", "ci-agent-windows-amd64.exe": "Agenthall-windows-amd64.exe",
+	"agenthall-client-linux-amd64": "agenthall-client-linux-amd64", "agenthall-client-windows-amd64.exe": "agenthall-client-windows-amd64.exe",
+	"ci-agent-linux-amd64": "agenthall-client-linux-amd64", "ci-agent-windows-amd64.exe": "agenthall-client-windows-amd64.exe",
 }
 
 // downloads serves the agent binaries in dir without sign-in, so a new machine can fetch the

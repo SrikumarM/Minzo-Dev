@@ -54,12 +54,12 @@ var Windows = struct {
 }
 
 // Unit returns the systemd unit for the binary at exe with the given work folder.
-// deploy/agenthall.service is this text for the defaults. Exit 3 means the secret was refused, so
+// deploy/client/agenthall.service is this text for the defaults. Exit 3 means the secret was refused, so
 // systemd does not restart it. The config folder stays read-only to the service.
 func Unit(exe, work string) string {
 	return `# SPDX-License-Identifier: Apache-2.0
 #
-# agenthall systemd unit, as written by ` + "`Agenthall service install`" + `.
+# agenthall systemd unit, as written by ` + "`agenthall-client service install`" + `.
 [Unit]
 Description=AgentHall agent (pull-based pipeline runner)
 Wants=network-online.target
@@ -99,7 +99,7 @@ type Systemd struct {
 }
 
 // errNoSystemd explains what to do on a host without systemd.
-var errNoSystemd = errors.New("this host has no systemd tools; run `Agenthall run` under your own supervisor instead")
+var errNoSystemd = errors.New("this host has no systemd tools; run `agenthall-client run` under your own supervisor instead")
 
 func (s Systemd) run(name string, args ...string) error {
 	err := s.Command(name, args...)
@@ -166,7 +166,7 @@ func (s Systemd) Uninstall() error {
 func Plist(exe, config, path, log string) string {
 	return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- SPDX-License-Identifier: Apache-2.0. agenthall launchd agent, as written by ` + "`Agenthall service install`" + `. -->
+<!-- SPDX-License-Identifier: Apache-2.0. agenthall launchd agent, as written by ` + "`agenthall-client service install`" + `. -->
 <plist version="1.0">
 <dict>
 	<key>Label</key>

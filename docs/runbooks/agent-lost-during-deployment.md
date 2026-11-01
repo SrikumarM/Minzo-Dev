@@ -57,7 +57,7 @@ How the platform reacts to a lost agent:
    ```powershell
    Get-Service agenthall
    Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='agenthall'} -MaxEvents 50
-   Get-WinEvent -LogName System -MaxEvents 50 | Where-Object Message -match 'Agenthall|restart|shutdown'
+   Get-WinEvent -LogName System -MaxEvents 50 | Where-Object Message -match 'agenthall-client|restart|shutdown'
    Test-NetConnection ci.example.internal -Port 443     # or the port of CI_PUBLIC_URL
    ```
 
@@ -115,7 +115,7 @@ How the platform reacts to a lost agent:
 
 ## Rollback
 
-- **You removed a resource (case C) and the host comes back healthy.** Re-run `Agenthall configure` on it with the same `--name`, `--environment` and `--tags`; resources are created at registration. Re-registration never enables an agent you disabled, so then enable it (`PATCH /api/agents/{id}` with `{"enabled": true}`). See [rotate-registration-token-and-agent-secret.md](rotate-registration-token-and-agent-secret.md) for the configure command.
+- **You removed a resource (case C) and the host comes back healthy.** Re-run `agenthall-client configure` on it with the same `--name`, `--environment` and `--tags`; resources are created at registration. Re-registration never enables an agent you disabled, so then enable it (`PATCH /api/agents/{id}` with `{"enabled": true}`). See [rotate-registration-token-and-agent-secret.md](rotate-registration-token-and-agent-secret.md) for the configure command.
 - **The manual rollback script failed.** Restore the site from the newest backup zip under the backup root by hand, then escalate.
 
 ## Escalation

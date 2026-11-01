@@ -3,7 +3,7 @@
 #
 # One-time server setup on a host with Docker (run it in Git Bash on Windows):
 #   ./setup.sh https://ci.internal.lan:8443
-# It writes .env with random secrets (kept if it exists), starts PostgreSQL and Agenthall-server, and
+# It writes .env with random secrets (kept if it exists), starts PostgreSQL and agenthall-server, and
 # prints the one-time password of the first admin. Put TLS files in ./tls first (server.crt,
 # server.key), or pass --no-tls to run plain HTTP behind a reverse proxy.
 # The bucket comes from the environment (see .env.template): CI_S3_ENDPOINT, CI_S3_PUBLIC_ENDPOINT,

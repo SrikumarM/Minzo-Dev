@@ -154,7 +154,7 @@ func Load(dir string) (Config, Credentials, error) {
 		return c, cr, err
 	}
 	if c.URL == "" || c.AgentID == 0 || cr.Secret == "" && len(cr.PrivateKey) == 0 {
-		return c, cr, fmt.Errorf("%s is incomplete; run Agenthall configure again", dir)
+		return c, cr, fmt.Errorf("%s is incomplete; run agenthall-client configure again", dir)
 	}
 	if c.InstallID != "" && !installID.MatchString(c.InstallID) {
 		return c, cr, fmt.Errorf("%s: installId must be 32 lower-case hex digits", filepath.Join(dir, ConfigFile))
@@ -207,7 +207,7 @@ func InstallIDOf(c Config) (string, error) {
 func readJSON(path string, v any) error {
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return fmt.Errorf("%w; run Agenthall configure first", err)
+		return fmt.Errorf("%w; run agenthall-client configure first", err)
 	}
 	if err := json.Unmarshal(b, v); err != nil {
 		return fmt.Errorf("%s: %w", path, err)

@@ -177,7 +177,7 @@ var Catalogue = []Entry{
 	{PoolsDelete, "Pools", "Pools and agents", "Delete pools, and with force their agents", Global, false},
 	{AgentsView, "Agents", "Pools and agents", "View agents", Global, true},
 	{AgentsEdit, "Agents", "Pools and agents", "Enable, disable and edit agents", Global, true},
-	{AgentsUpdate, "Agents", "Pools and agents", "Update agents from the server build", Global, true},
+	{AgentsUpdate, "Agents", "Pools and agents", "Update agents to the build the server offers", Global, true},
 	{AgentsDelete, "Agents", "Pools and agents", "Delete agents", Global, true},
 	{RegTokensView, "Tokens", "Tokens", "View registration tokens", Global, true},
 	{RegTokensCreate, "Tokens", "Tokens", "Create registration tokens", Global, false},

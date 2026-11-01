@@ -88,9 +88,11 @@ func NewClient(base, secret string) *Client {
 }
 
 // DownloadUpdate downloads a same-server update path. Arbitrary and cross-origin URLs are
-// refused so a compromised update row cannot turn the agent into a general downloader.
+// refused so a compromised update row cannot turn the agent into a general downloader: the path
+// must be a plain /download/agenthall-client-* file name, and a redirect is an error.
 func (c *Client) DownloadUpdate(ctx context.Context, path string, w io.Writer) error {
-	if !strings.HasPrefix(path, "/download/Agenthall-") || strings.Contains(path, "..") {
+	name, ok := strings.CutPrefix(path, "/download/")
+	if !ok || !strings.HasPrefix(name, "agenthall-client-") || strings.ContainsAny(name, "/\\?#%:@") || strings.Contains(name, "..") {
 		return fmt.Errorf("update URL %q is not an AgentHall download on this server", path)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
@@ -99,7 +101,9 @@ func (c *Client) DownloadUpdate(ctx context.Context, path string, w io.Writer) e
 	if err != nil {
 		return err
 	}
-	resp, err := c.http.Do(req)
+	hc := *c.http
+	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := hc.Do(req)
 	if err != nil {
 		return err
 	}

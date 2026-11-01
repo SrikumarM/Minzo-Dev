@@ -8,6 +8,8 @@ import { useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 import { capabilitiesText, parseCapabilities } from '../lib/admin.js';
 import { useAction, usePoll } from '../hooks.js';
+import { updateChip } from '../lib/agentUpdate.js';
+import { Chip } from '../ui/Chip.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
@@ -118,8 +120,8 @@ export default function Agents({ session, query: address }) {
                     <td className="font-mono text-[12.5px]">{a.pool}</td>
                     <td className="font-mono text-[12.5px]">{a.version}</td>
                     <td className="text-sm">
-                      {a.updateStatus ? <span className={a.updateStatus === 'failed' ? 'font-semibold text-bad' : 'text-ink-2'}>{{ pending: 'Pending', updating: 'Updating', done: 'Updated', failed: 'Failed' }[a.updateStatus] ?? a.updateStatus}</span> : a.updateAvailable ? <span className="text-ink-2">Available</span> : <span className="text-ink-2">Current</span>}
-                      {a.updateError && <div className="max-w-64 text-xs text-bad">{a.updateError}</div>}
+                      {(({ lamp, label }) => (lamp ? <Chip lamp={lamp}>{label}</Chip> : <span className="text-ink-2">{label}</span>))(updateChip(a))}
+                      {a.updateError && <div className="mt-1 max-w-64 text-xs text-bad">{a.updateError}</div>}
                     </td>
                     <td className="text-sm whitespace-nowrap text-ink-2">
                       <Time iso={a.lastHeartbeatAt} />

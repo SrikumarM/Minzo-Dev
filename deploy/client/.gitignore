@@ -2,10 +2,12 @@
 # ci-agent names), and its Windows resource file.
 /bin/
 /dist/
-/Agenthall-linux-amd64
-/Agenthall-windows-amd64.exe
-/Agenthall-linux-amd64.sha256
-/Agenthall-windows-amd64.exe.sha256
+/agenthall-client-linux-amd64
+/agenthall-client-windows-amd64.exe
+/agenthall-client-linux-amd64.sha256
+/agenthall-client-windows-amd64.exe.sha256
+/agenthall-client-*.version
+/agenthall-client-linux-amd64.tar.gz
 /ci-agent-linux-amd64
 /ci-agent-windows-amd64.exe
 *.syso

@@ -82,7 +82,7 @@ The catalogue is fixed by the product (`internal/server/rbac/catalogue.go`), in 
 | `pools.delete` | Pools | Delete pools, and with force their agents | Global |  | All |  |  |  |  |  |
 | `agents.view` | Agents | View agents | Global | yes | All | All | All |  | All | All |
 | `agents.edit` | Agents | Enable, disable and edit agents | Global | yes | All |  |  |  |  |  |
-| `agents.update` | Agents | Update agents from the server build | Global | yes | All |  |  |  |  |  |
+| `agents.update` | Agents | Update agents to the build the server offers | Global | yes | All |  |  |  |  |  |
 | `agents.delete` | Agents | Delete agents | Global | yes | All |  |  |  |  |  |
 | `regtokens.view` | Tokens | View registration tokens | Global | yes | All |  |  |  |  |  |
 | `regtokens.create` | Tokens | Create registration tokens | Global |  | All |  |  |  |  |  |
@@ -124,7 +124,7 @@ The catalogue is fixed by the product (`internal/server/rbac/catalogue.go`), in 
 Notes:
 
 - `dashboard.view` and `projects.view` guard a screen and no route: the Dashboard panels follow `pipelines.view`, `runs.view` and `approvals.view`, and the sidebar's project list needs only a signed-in user.
-- `tasks.import` guards `POST /api/tasks/import` and the **Import task** button on the Guide home, since plugin tasks were built after v1 (2026-10-29, [ADR 0029](adr/0029-plugin-tasks-import-and-agent-runtime.md)). `Agenthall-server task import` runs on the server host and needs no role.
+- `tasks.import` guards `POST /api/tasks/import` and the **Import task** button on the Guide home, since plugin tasks were built after v1 (2026-10-29, [ADR 0029](adr/0029-plugin-tasks-import-and-agent-runtime.md)). `agenthall-server task import` runs on the server host and needs no role.
 - A Developer or User cannot approve a production release or redeploy a historic build, even for pipelines they own.
 - A Release Manager cannot change environment checks. The people who pass the gate cannot move it.
 - Viewing shows masked logs. The agent masks them before upload, and the server masks them again before it stores them ([security.md](security.md#5-masking-pass-2-server)). Secret values and secure file content are write-only through the API; no read endpoint returns them, and a reader sees a group's plain values and the names of its secrets.
@@ -184,7 +184,7 @@ Environments belong to a project, so their routes are judged in the environment'
 
 - **No escalation.** A user can create a role only with grants they hold themselves, globally, at the same or wider scope, and edit one only when they hold every grant it has now and every grant it will have. They can assign a role in a project, or remove or replace an assignment there, only when their own grants in that project cover every grant of the role involved. Resetting another user's password, and disabling or enabling another user, need the same cover of every grant the target holds, so a user administrator cannot take over or lock out an account more powerful than their own. Admin covers everything. A refusal is `403 escalation`, naming the missing permissions.
 - **No self-service approver status.** A user who is not a global Admin cannot add, change or remove their own assignments (`403 self_assignment`), so no one can make themselves an approver. Approvers are matched by role id, not by grants, so a user who is not a global Admin also cannot create a user with, or assign, a role that an approval check's `approverRoles` names, nor reset the password of or disable a user who holds one, unless they hold that role themselves in the same project or globally. Otherwise a user administrator could make or take over an approver account and approve as it. A refusal under this rule is `403 approver_role`. Both refusals are audited like the other refusals.
-- **Last Admin.** The API refuses to disable, demote or remove the last enabled user who holds Admin in a global assignment: `409 last_admin`, and nothing changes. `Agenthall-server bootstrap-admin` and its `--force` recovery work as before ([Bootstrap admin](#bootstrap-admin)).
+- **Last Admin.** The API refuses to disable, demote or remove the last enabled user who holds Admin in a global assignment: `409 last_admin`, and nothing changes. `agenthall-server bootstrap-admin` and its `--force` recovery work as before ([Bootstrap admin](#bootstrap-admin)).
 - **Locked and in-use roles.** Editing or deleting `admin` gives `409 locked`. A role still held by a user, or named in an approval check's `approverRoles`, cannot be deleted: `409 in_use`, naming each user and check.
 
 ## Enforcement
@@ -392,7 +392,7 @@ Authorization: Bearer <api token>
 On a fresh install there are no users. Create the first admin on the server host:
 
 ```bash
-Agenthall-server bootstrap-admin --username admin
+agenthall-server bootstrap-admin --username admin
 # prints a one-time password
 ```
 

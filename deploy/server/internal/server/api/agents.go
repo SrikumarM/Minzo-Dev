@@ -57,29 +57,78 @@ func (s *Server) agentRelease(osName, arch string) (protocol.AgentUpdate, error)
 	var name string
 	switch strings.ToLower(osName) + "/" + strings.ToLower(arch) {
 	case "linux/x64", "linux/amd64":
-		name = "Agenthall-linux-amd64"
+		name = "agenthall-client-linux-amd64"
 	case "windows/x64", "windows/amd64":
-		name = "Agenthall-windows-amd64.exe"
+		name = "agenthall-client-windows-amd64.exe"
 	default:
 		return protocol.AgentUpdate{}, badRequest("no centrally published AgentHall binary for %s/%s", osName, arch)
 	}
 	s.releaseOnce.Do(func() {
 		s.agentReleases = make(map[string]protocol.AgentUpdate, 2)
 		s.releaseErrors = make(map[string]error, 2)
-		for _, releaseName := range []string{"Agenthall-linux-amd64", "Agenthall-windows-amd64.exe"} {
+		for _, releaseName := range []string{"agenthall-client-linux-amd64", "agenthall-client-windows-amd64.exe"} {
 			b, err := os.ReadFile(filepath.Join(s.opts.AgentDir, releaseName))
 			if err != nil {
 				s.releaseErrors[releaseName] = &apiError{status: http.StatusServiceUnavailable, code: "agent_binary_missing", msg: "the server has no published " + releaseName}
 				continue
 			}
 			h := sha256.Sum256(b)
-			s.agentReleases[releaseName] = protocol.AgentUpdate{Version: s.opts.AgentVersion, URL: "/download/" + releaseName, SHA256: hex.EncodeToString(h[:])}
+			// build-agents.sh writes the binary's version beside it; without that file the binary
+			// is taken to be the server's own build, as the server image ships them.
+			v := s.opts.AgentVersion
+			if vb, err := os.ReadFile(filepath.Join(s.opts.AgentDir, releaseName+".version")); err == nil {
+				v = strings.TrimSpace(string(vb))
+			}
+			s.agentReleases[releaseName] = protocol.AgentUpdate{Version: v, URL: "/download/" + releaseName, SHA256: hex.EncodeToString(h[:])}
 		}
 	})
 	if err := s.releaseErrors[name]; err != nil {
 		return protocol.AgentUpdate{}, err
 	}
 	return s.agentReleases[name], nil
+}
+
+// olderVersion reports whether agent version have is older than want, comparing the leading
+// dotted numbers (1.2.10 > 1.2.9). A version with no leading number, such as dev, is older than
+// any numbered one, and a want with none updates nothing, so the button never downgrades.
+func olderVersion(have, want string) bool {
+	h, w := versionParts(have), versionParts(want)
+	if w == nil {
+		return false
+	}
+	if h == nil {
+		return true
+	}
+	for i := range max(len(h), len(w)) {
+		var a, b int
+		if i < len(h) {
+			a = h[i]
+		}
+		if i < len(w) {
+			b = w[i]
+		}
+		if a != b {
+			return a < b
+		}
+	}
+	return false
+}
+
+func versionParts(v string) []int {
+	var out []int
+	for _, p := range strings.Split(v, ".") {
+		n, err := strconv.Atoi(p)
+		if err != nil {
+			// 1.2.3-rc1: keep the digits before the first non-digit, then stop.
+			d := strings.IndexFunc(p, func(r rune) bool { return r < '0' || r > '9' })
+			if n, err = strconv.Atoi(p[:max(d, 0)]); err == nil {
+				out = append(out, n)
+			}
+			break
+		}
+		out = append(out, n)
+	}
+	return out
 }
 
 // agentStates are the values of an agent's status and of the ?status= filter.
@@ -112,8 +161,8 @@ func (s *Server) agents(c *call) error {
 	items := make([]agentJSON, len(as))
 	for i, a := range as {
 		items[i] = toAgent(a)
-		_, releaseErr := s.agentRelease(a.OS, a.Arch)
-		items[i].UpdateAvailable = releaseErr == nil && a.Version != s.opts.AgentVersion
+		rel, releaseErr := s.agentRelease(a.OS, a.Arch)
+		items[i].UpdateAvailable = releaseErr == nil && olderVersion(a.Version, rel.Version)
 	}
 	writeJSON(c.w, http.StatusOK, paged(items, limit, func(a agentJSON) int64 { return a.ID }))
 	return nil
@@ -233,16 +282,17 @@ func (s *Server) requestAgentUpdate(c *call) error {
 		if err != nil {
 			return err
 		}
-		if _, err := s.agentRelease(a.OS, a.Arch); err != nil {
+		rel, err := s.agentRelease(a.OS, a.Arch)
+		if err != nil {
 			return err
 		}
-		if a.Version == s.opts.AgentVersion {
-			return conflictErr("agent %q already runs %s", a.Name, s.opts.AgentVersion)
+		if !olderVersion(a.Version, rel.Version) {
+			return conflictErr("agent %q already runs %s or newer", a.Name, rel.Version)
 		}
-		if err := store.RequestAgentUpdate(c.ctx(), tx, id, s.opts.AgentVersion); err != nil {
+		if err := store.RequestAgentUpdate(c.ctx(), tx, id, rel.Version); err != nil {
 			return err
 		}
-		return c.audit(tx, "agent.update.request", "agent", itoa(id), map[string]any{"version": s.opts.AgentVersion})
+		return c.audit(tx, "agent.update.request", "agent", itoa(id), map[string]any{"version": rel.Version})
 	})
 	if errors.Is(err, store.ErrNotFound) {
 		return notFound("agent")
@@ -266,11 +316,14 @@ func (s *Server) requestPoolUpdate(c *call) error {
 		}
 		// A pool may contain mixed operating systems; only centrally published platforms are queued.
 		var err error
-		n, err = store.RequestPoolUpdate(c.ctx(), tx, id, s.opts.AgentVersion)
+		n, err = store.RequestPoolUpdate(c.ctx(), tx, id, func(osName, arch, v string) (string, bool) {
+			rel, err := s.agentRelease(osName, arch)
+			return rel.Version, err == nil && olderVersion(v, rel.Version)
+		})
 		if err != nil {
 			return err
 		}
-		return c.audit(tx, "agent.update.pool.request", "pool", itoa(id), map[string]any{"version": s.opts.AgentVersion, "agents": n})
+		return c.audit(tx, "agent.update.pool.request", "pool", itoa(id), map[string]any{"agents": n})
 	})
 	if errors.Is(err, store.ErrNotFound) {
 		return notFound("pool")
@@ -278,6 +331,6 @@ func (s *Server) requestPoolUpdate(c *call) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(c.w, http.StatusAccepted, map[string]any{"agents": n, "version": s.opts.AgentVersion})
+	writeJSON(c.w, http.StatusAccepted, map[string]any{"agents": n})
 	return nil
 }

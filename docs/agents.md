@@ -2,7 +2,7 @@
 
 > Status: pools, registration tokens, registration, the heartbeat, the job poll, the watchdog, capability detection and service install are implemented in milestone M5. Running jobs and the workspace are implemented in M8. Robots are implemented in M14b. Container jobs are implemented after v1 (2026-10-29), in [ADR 0030](adr/0030-container-jobs-same-path-mounts.md). Externals are not in v1 (post-v1).
 
-`Agenthall` is the pull agent that runs jobs on build machines and deployment targets. This document covers pools, environments, capabilities and demands, auto-registration, installation on Linux, Windows and macOS, and the heartbeat and long-poll loops. It also covers the workspace, cancellation, container jobs and troubleshooting.
+`agenthall-client` is the pull agent that runs jobs on build machines and deployment targets. This document covers pools, environments, capabilities and demands, auto-registration, installation on Linux, Windows and macOS, and the heartbeat and long-poll loops. It also covers the workspace, cancellation, container jobs and troubleshooting.
 
 Related: [architecture.md](architecture.md), [api/agent-protocol.md](api/agent-protocol.md), [environments-and-approvals.md](environments-and-approvals.md), [deployment-strategies.md](deployment-strategies.md), [security.md](security.md), [runbooks/rotate-registration-token-and-agent-secret.md](runbooks/rotate-registration-token-and-agent-secret.md), [ADR 0013](adr/0013-agent-registration-claims-and-liveness.md).
 
@@ -12,11 +12,14 @@ Related: [architecture.md](architecture.md), [api/agent-protocol.md](api/agent-p
 - [Auto-registration flow](#auto-registration-flow)
 - [Registration tokens](#registration-tokens)
 - [Robots](#robots)
-- [Agenthall commands and configure flags](#agenthall-commands-and-configure-flags)
+- [agenthall-client commands and configure flags](#agenthall-client-commands-and-configure-flags)
 - [Linux install](#linux-install)
 - [Windows install](#windows-install)
+- [Upgrading from ci-agent](#upgrading-from-ci-agent)
 - [macOS install](#macos-install)
 - [Credentials storage](#credentials-storage)
+- [Building and publishing agent binaries](#building-and-publishing-agent-binaries)
+- [Updating agents from the dashboard](#updating-agents-from-the-dashboard)
 - [Heartbeat, long-poll and the watchdog](#heartbeat-long-poll-and-the-watchdog)
 - [Workspace layout](#workspace-layout)
 - [Running jobs](#running-jobs)
@@ -84,12 +87,12 @@ A new VM boots, downloads the agent from the server, registers with a pre-shared
 sequenceDiagram
     autonumber
     participant VM as New VM (cloud-init / user-data)
-    participant A as Agenthall
-    participant S as Agenthall-server
+    participant A as agenthall-client
+    participant S as agenthall-server
     participant D as PostgreSQL
-    VM->>S: GET /download/Agenthall-linux-amd64 (or -windows-amd64.exe), no sign-in
+    VM->>S: GET /download/agenthall-client-linux-amd64 (or -windows-amd64.exe), no sign-in
     S-->>VM: agent binary
-    VM->>A: Agenthall configure --url --token rt_… --pool … [--environment … --tags …]
+    VM->>A: agenthall-client configure --url --token rt_… --pool … [--environment … --tags …]
     A->>S: POST /api/agent/v1/register {token, name, pool, environments, os, arch, version, capabilities}
     S->>D: lock the token row: known, not revoked, not expired, uses < maxUses?
     S->>D: pool in allowedPools? (create it if autoCreate)
@@ -97,7 +100,7 @@ sequenceDiagram
     S->>D: insert or take over the agent (secret hash, enabled unless held), replace its resources, uses + 1, audit
     S-->>A: {agentId, secret, heartbeatSeconds: 10, pollWaitSeconds: 30}
     A->>A: write agent.json + agent.key + env.json
-    VM->>A: Agenthall service install, then start the service
+    VM->>A: agenthall-client service install, then start the service
     loop every 10 s
         A->>S: POST /heartbeat {status, capabilities until accepted}
         S-->>A: {cancel: [], drain: false}
@@ -114,10 +117,10 @@ The server serves the agent binaries of its own version without sign-in, so a ma
 
 | URL | File |
 |---|---|
-| `GET /download/Agenthall-linux-amd64` | Linux x64 agent |
-| `GET /download/Agenthall-windows-amd64.exe` | Windows x64 agent |
+| `GET /download/agenthall-client-linux-amd64` | Linux x64 agent |
+| `GET /download/agenthall-client-windows-amd64.exe` | Windows x64 agent |
 
-The server image carries both in `/usr/share/ci/agents` (`CI_AGENT_DIR`). `Range` requests are supported. A missing file, or any other name, is `404`.
+The server image carries both in `/usr/share/ci/agents` (`CI_AGENT_DIR`), copied from its `agents/` folder at build time. `Range` requests are supported. A missing file, or any other name, is `404`. [Building and publishing agent binaries](#building-and-publishing-agent-binaries) says how that folder is filled.
 
 ## Registration tokens
 
@@ -190,7 +193,7 @@ Good practice:
 
 ## Robots
 
-A robot is a registration token for an autoscaling group: each new VM runs `Agenthall configure --token` with the robot's value, as with any token, and scale-out never stops for an expiry. Robots are rows of the same table with the same `rt_` value, stored only as SHA-256, so the agent needs no change ([ADR 0022](adr/0022-roles-own-scope-robots-audit-chain-and-guide.md)). The **Robots** screen manages them; the routes need `robots.view`, `robots.create`, `robots.rotate` and `robots.revoke`, which only Admin holds by default. At Own scope a caller sees and acts on only the robots they created.
+A robot is a registration token for an autoscaling group: each new VM runs `agenthall-client configure --token` with the robot's value, as with any token, and scale-out never stops for an expiry. Robots are rows of the same table with the same `rt_` value, stored only as SHA-256, so the agent needs no change ([ADR 0022](adr/0022-roles-own-scope-robots-audit-chain-and-guide.md)). The **Robots** screen manages them; the routes need `robots.view`, `robots.create`, `robots.rotate` and `robots.revoke`, which only Admin holds by default. At Own scope a caller sees and acts on only the robots they created.
 
 > **Warning.** A robot never expires. Anyone holding its value can register agents into its pools until it is revoked or rotated. Keep it in the autoscaler's secret store, never in a VM image, and rotate it after any suspected exposure.
 
@@ -220,16 +223,16 @@ The agents a robot registered are listed by `GET /api/agents?registeredBy={id}`.
 
 **Agent names.** A robot that never expires would make a name takeover permanent, so a robot re-registers an existing agent name only when that agent was last registered by the same robot. Any other re-registration with a robot is refused with the same `401` as an unknown token, so the answer does not reveal which names exist. The server logs a warning `agent registration refused` with the name, the pool and the client address. A hostname recycled by the cloud provider hits this rule when the old agent was registered by another token or robot: delete that agent, or configure each VM with a unique `--name`.
 
-## Agenthall commands and configure flags
+## agenthall-client commands and configure flags
 
 ```
-Agenthall configure --url URL --token TOKEN --pool POOL [--name NAME] [--work DIR]
+agenthall-client configure --url URL --token TOKEN --pool POOL [--name NAME] [--work DIR]
                     [--environment ENV [--tags a,b]] [--capability key=value ...]
                     [--env NAME ... | --no-env] [--insecure-dev]
-Agenthall run                  # foreground: heartbeat and job poll until stopped
-Agenthall service install      # Windows: SCM service "agenthall"; Linux: systemd unit; macOS: LaunchAgent
-Agenthall service uninstall
-Agenthall version
+agenthall-client run                  # foreground: heartbeat and job poll until stopped
+agenthall-client service install      # Windows: SCM service "agenthall"; Linux: systemd unit; macOS: LaunchAgent
+agenthall-client service uninstall
+agenthall-client version
 ```
 
 `configure` flags:
@@ -240,7 +243,7 @@ Agenthall version
 | `--token` | yes | Registration token (`rt_…`) |
 | `--pool` | yes | Pool to join. Must be in the token's `allowedPools` |
 | `--name` | no | Agent name, unique per pool ignoring case: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`. Also the resource name in environments. Default: the host name |
-| `--work` | no | Work folder. Default: `_work` beside the Agenthall executable; relative values are resolved beside it |
+| `--work` | no | Work folder. Default: `_work` beside the agenthall-client executable; relative values are resolved beside it |
 | `--environment` | no | One environment to join as a `virtualMachine` resource: a bare name, which must match exactly one of the token's environments, or `project/environment` |
 | `--tags` | no | Comma-separated tags for that resource, for example `iis,web`. Needs `--environment` |
 | `--capability` | no | `key=value` capability, reported with the detected ones. Repeatable |
@@ -253,7 +256,7 @@ What `configure` does:
 3. Calls `POST /api/agent/v1/register`. A network error or a `5xx` answer is retried, up to 5 attempts, waiting 1 s and doubling. Any other error stops it with the server's message.
 4. Writes `agent.json`, `agent.key` and `env.json`. If this fails after registration, configure again.
 
-Exit codes of `Agenthall`:
+Exit codes of `agenthall-client`:
 
 | Code | Meaning |
 |---|---|
@@ -268,7 +271,7 @@ Exit codes of `Agenthall`:
 
 ### cloud-init
 
-[deploy/cloud-init.yaml](../deploy/cloud-init.yaml):
+[deploy/client/cloud-init.yaml](../deploy/client/cloud-init.yaml):
 
 ```yaml
 #cloud-config
@@ -293,15 +296,15 @@ write_files:
 runcmd:
   - set -eu
   - set -a; . /etc/agenthall/bootstrap.env; set +a
-  - curl -fsSL "$CI_URL/download/Agenthall-linux-amd64" -o /usr/local/bin/Agenthall
-  - chmod 0755 /usr/local/bin/Agenthall
+  - curl -fsSL "$CI_URL/download/agenthall-client-linux-amd64" -o /usr/local/bin/agenthall-client
+  - chmod 0755 /usr/local/bin/agenthall-client
   - install -d -o agenthall -g agenthall -m 0750 /var/lib/agenthall
   - >-
-    Agenthall configure --url "$CI_URL" --token "$CI_REG_TOKEN"
+    agenthall-client configure --url "$CI_URL" --token "$CI_REG_TOKEN"
     --pool "$CI_POOL" --environment "$CI_ENVIRONMENT" --tags "$CI_TAGS"
     --work /var/lib/agenthall
   - shred -u /etc/agenthall/bootstrap.env
-  - Agenthall service install
+  - agenthall-client service install
   - systemctl enable --now agenthall
 ```
 
@@ -315,15 +318,15 @@ What it does:
 
 ### systemd
 
-`Agenthall service install`, run as root:
+`agenthall-client service install`, run as root:
 
 1. Creates the system user `agenthall` when it is missing (`useradd --system`, no home folder created, shell `/usr/sbin/nologin`). It never adds the user to other groups, such as `docker`.
 2. Gives the work folder and `agent.key` to `agenthall`, without following links. The config folder and `agent.json` stay owned by root and read-only to the service: install reads the work folder from `agent.json` as root, so the service account, and the jobs it runs, must not be able to change it. File modes are not changed, and nothing else in the folders.
 3. Writes `/etc/systemd/system/agenthall.service` and runs `systemctl daemon-reload`. It does not start the service.
 
-Running it again updates the unit. Without `systemctl` or `useradd` it fails and suggests running `Agenthall run` under your own supervisor. `Agenthall service uninstall` runs `systemctl disable --now agenthall` and deletes the unit; when there is no unit it does nothing.
+Running it again updates the unit. Without `systemctl` or `useradd` it fails and suggests running `agenthall-client run` under your own supervisor. `agenthall-client service uninstall` runs `systemctl disable --now agenthall` and deletes the unit; when there is no unit it does nothing.
 
-The unit runs `Agenthall run` as `agenthall` with `Restart=on-failure` and `RestartPreventExitStatus=3`, so a refused secret does not restart in a loop. `KillMode=mixed` and `TimeoutStopSec=300` give a running job its stop grace and report ([Running jobs](#running-jobs)); systemd then kills what is left in the service's cgroup. The repository ships the unit for the default paths as [deploy/agenthall.service](../deploy/agenthall.service).
+The unit runs `agenthall-client run` as `agenthall` with `Restart=on-failure` and `RestartPreventExitStatus=3`, so a refused secret does not restart in a loop. `KillMode=mixed` and `TimeoutStopSec=300` give a running job its stop grace and report ([Running jobs](#running-jobs)); systemd then kills what is left in the service's cgroup. The repository ships the unit for the default paths as [deploy/client/agenthall.service](../deploy/client/agenthall.service).
 
 ```bash
 sudo systemctl status agenthall
@@ -331,7 +334,7 @@ sudo journalctl -u agenthall -f
 sudo systemctl restart agenthall
 ```
 
-Manual install on an existing host follows the same steps: download the binary, run `Agenthall configure` as root, then `Agenthall service install` and `systemctl enable --now agenthall`. Either order of `configure` and `service install` leaves the secret readable by the service. The wrapper `deploy/install-agent.sh` is not written yet.
+Manual install on an existing host follows the same steps: download the binary, run `agenthall-client configure` as root, then `agenthall-client service install` and `systemctl enable --now agenthall`. Either order of `configure` and `service install` leaves the secret readable by the service. `deploy/client/install-agent.sh` does these steps in one run, run as root: `install-agent.sh <server url> <registration token> <pool> [agent name]`. It also upgrades a host that still runs `ci-agent` ([Upgrading from ci-agent](#upgrading-from-ci-agent)).
 
 Linux prerequisites:
 
@@ -345,7 +348,7 @@ Linux prerequisites:
 
 ### user-data
 
-[deploy/user-data.ps1](../deploy/user-data.ps1):
+[deploy/client/user-data.ps1](../deploy/client/user-data.ps1):
 
 ```powershell
 <powershell>
@@ -358,15 +361,15 @@ $token    = 'rt_REPLACE_ME'
 $agentDir = 'C:\Program Files\AgentHall'
 
 New-Item -ItemType Directory -Force -Path $agentDir | Out-Null
-Invoke-WebRequest -UseBasicParsing "$url/download/Agenthall-windows-amd64.exe" -OutFile "$agentDir\Agenthall.exe"
+Invoke-WebRequest -UseBasicParsing "$url/download/agenthall-client-windows-amd64.exe" -OutFile "$agentDir\agenthall-client.exe"
 
-& "$agentDir\Agenthall.exe" configure --url $url --token $token `
+& "$agentDir\agenthall-client.exe" configure --url $url --token $token `
     --pool windows-iis-prod --environment production --tags 'iis,web' `
     --work 'D:\ci\_work'
-if ($LASTEXITCODE -ne 0) { throw "Agenthall configure failed ($LASTEXITCODE)" }
+if ($LASTEXITCODE -ne 0) { throw "agenthall-client configure failed ($LASTEXITCODE)" }
 
-& "$agentDir\Agenthall.exe" service install
-if ($LASTEXITCODE -ne 0) { throw "Agenthall service install failed ($LASTEXITCODE)" }
+& "$agentDir\agenthall-client.exe" service install
+if ($LASTEXITCODE -ne 0) { throw "agenthall-client service install failed ($LASTEXITCODE)" }
 Start-Service agenthall
 </powershell>
 ```
@@ -375,30 +378,39 @@ The token stays readable in the instance's user-data for the life of the VM. Giv
 
 ### Windows service
 
-`Agenthall service install`, run as Administrator, creates or updates the SCM service `agenthall`. Elevated `configure` and the service mode were checked by hand only; the automated Windows runner is [TD-13](tech-debt.md#register).
+`agenthall-client service install`, run as Administrator, creates or updates the SCM service `agenthall`. Elevated `configure` and the service mode were checked by hand only; the automated Windows runner is [TD-13](tech-debt.md#register).
 
 | Setting | Value |
 |---|---|
 | Display name | `CI agent` |
 | Start type | Automatic (delayed start) |
 | Account | `LocalSystem`, which IIS management needs |
-| Command | `"<path>\Agenthall.exe" run` |
+| Command | `"<path>\agenthall-client.exe" run` |
 | Recovery | Restart after 5 s, 3 times; the failure count resets after 1 day |
 | Non-crash failures | No restart. An exit with a non-zero code, such as `3`, is one |
 | Event Log | Source `agenthall` in the Application log |
 
-It does not start the service. `Agenthall service uninstall` stops and deletes the service and removes the event source; when there is no service it does nothing.
+It does not start the service. `agenthall-client service uninstall` stops and deletes the service and removes the event source; when there is no service it does nothing.
 
 ```powershell
 Get-Service agenthall
 Restart-Service agenthall
-& 'C:\Program Files\AgentHall\Agenthall.exe' version
+& 'C:\Program Files\AgentHall\agenthall-client.exe' version
 Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='agenthall'} -MaxEvents 50
 ```
 
-Keep the binary in `C:\Program Files\AgentHall`: only Administrators can write there, so no other user can replace what the service runs. The wrapper `deploy/install-agent.ps1` is not written yet. v1 has no externals download ([TD-101](tech-debt.md#register)), so install Git for Windows 2.31 or later (2.35 for a sparse checkout) and put it on `PATH`. It also gives `BashScript@1` its bash, which the agent finds and reports as the `bash` capability. WSL bash is not used.
+Keep the binary in `C:\Program Files\AgentHall`: only Administrators can write there, so no other user can replace what the service runs. `deploy/client/install-agent.ps1` does these steps from an elevated PowerShell (`-Url`, `-Token` and `-Pool` are required; `-Name`, `-Work`, `-Environment`, `-Tags` and `-InsecureDev` are optional). It also upgrades a host that still runs `ci-agent`. v1 has no externals download ([TD-101](tech-debt.md#register)), so install Git for Windows 2.31 or later (2.35 for a sparse checkout) and put it on `PATH`. It also gives `BashScript@1` its bash, which the agent finds and reports as the `bash` capability. WSL bash is not used.
 
 The service accepts Stop and Shutdown. A Stop is a stop signal: while a job winds down, the service reports `StopPending` with a checkpoint every 10 s, so the service manager keeps waiting. Shutdown kills the running job at once and sends one `complete` attempt.
+
+## Upgrading from ci-agent
+
+Before the rename to AgentHall ([ADR 0032](adr/0032-product-name-agenthall.md)) the agent was called `ci-agent`. The install scripts upgrade such a host in place and register it again under the same name, which keeps its agent id:
+
+- `install-agent.sh` (Linux): if `/etc/systemd/system/ci-agent.service` exists, it runs `systemctl disable --now ci-agent`, deletes that unit and reloads systemd. If `/etc/ci-agent/agent.json` exists and `/etc/agenthall/agent.json` does not, it copies `/etc/ci-agent` into `/etc/agenthall`.
+- `install-agent.ps1` (Windows): if the `ci-agent` service exists, it stops and deletes it. If `C:\ProgramData\ci-agent\agent.json` exists and `C:\ProgramData\agenthall\agent.json` does not, it copies `C:\ProgramData\ci-agent` into `C:\ProgramData\agenthall`.
+
+The old folders are left in place.
 
 ## macOS install
 
@@ -409,27 +421,27 @@ On macOS the agent runs as the build user, not as a service account: Xcode signs
 The server does not serve a macOS binary. Build one on any machine with Go, from `deploy/client`:
 
 ```bash
-CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o Agenthall-darwin-arm64 ./cmd/Agenthall
+CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o agenthall-client-darwin-arm64 ./cmd/agenthall-client
 ```
 
 Use `GOARCH=amd64` for an Intel Mac. A file fetched with a browser carries the quarantine attribute; remove it with `xattr -d com.apple.quarantine`. Then:
 
 ```bash
-mkdir -p ~/bin && cp Agenthall-darwin-arm64 ~/bin/Agenthall
-~/bin/Agenthall configure --url https://ci.example.internal --token rt_REPLACE_ME --pool macos-builds
-~/bin/Agenthall service install
+mkdir -p ~/bin && cp agenthall-client-darwin-arm64 ~/bin/agenthall-client
+~/bin/agenthall-client configure --url https://ci.example.internal --token rt_REPLACE_ME --pool macos-builds
+~/bin/agenthall-client service install
 ```
 
 `configure` writes `agent.json`, `agent.key` (mode `0600`) and `env.json` to `~/agenthall`; `_work` defaults beside the executable.
 
 ### LaunchAgent
 
-`Agenthall service install` refuses to run as root. It:
+`agenthall-client service install` refuses to run as root. It:
 
 1. Writes `~/Library/LaunchAgents/agenthall.plist`. The plist runs `<binary> run` with `CI_AGENT_CONFIG_DIR` set to the config folder and `PATH` as it was during install, because launchd's own `PATH` lacks folders such as Homebrew's. It starts at load and restarts after a failure exit, at most once a minute. On a stop launchd sends SIGTERM and, after 300 s, SIGKILL, which gives a running job its stop grace ([Running jobs](#running-jobs)). `ProcessType` `Interactive` keeps macOS from throttling builds as background work. Standard error goes to `~/Library/Logs/agenthall.log`.
 2. Boots out a loaded `agenthall` and runs `launchctl bootstrap gui/<uid>` on the plist, which starts the agent.
 
-Running it again rewrites the plist and restarts the agent. `Agenthall service uninstall` boots the agent out and deletes the plist; without a plist it does nothing. The agent runs only while the user is logged in. launchd cannot spare one exit code, so after a refused secret (exit `3`) the agent starts again once a minute until you run `configure` again or uninstall it ([TD-210](tech-debt.md#register)).
+Running it again rewrites the plist and restarts the agent. `agenthall-client service uninstall` boots the agent out and deletes the plist; without a plist it does nothing. The agent runs only while the user is logged in. launchd cannot spare one exit code, so after a refused secret (exit `3`) the agent starts again once a minute until you run `configure` again or uninstall it ([TD-210](tech-debt.md#register)).
 
 ```bash
 launchctl print gui/$(id -u)/agenthall
@@ -457,13 +469,40 @@ On macOS the installers `InstallGo@1`, `InstallNode@1`, `InstallDotNet@1`, `Inst
 
 On Linux, `configure` run as root gives `agent.key` to `agenthall` when that user exists; otherwise `service install` does it. A legacy `credentials.json` is exchanged for a key at the next start and then removed. `agent.json` records both `pool` and `poolId`.
 
+## Building and publishing agent binaries
+
+`deploy/client/build-agents.sh` builds the agent binaries that the server offers. Run it from `deploy/client` in the `golang:1.27` image:
+
+```sh
+docker run --rm -v "$PWD:/src" -w /src golang:1.27 sh build-agents.sh
+```
+
+It writes these files into `deploy/client`:
+
+| File | What it is |
+|---|---|
+| `agenthall-client-linux-amd64` | Linux x64 agent, static, no cgo |
+| `agenthall-client-windows-amd64.exe` | Windows x64 agent, with version details and the AgentHall icon (`cmd/agenthall-client/agenthall.ico`) |
+| `agenthall-client-linux-amd64.sha256`, `agenthall-client-windows-amd64.exe.sha256` | SHA-256 of each binary, to check a copy by hand. The server computes the checksum it serves itself |
+| `agenthall-client-linux-amd64.version`, `agenthall-client-windows-amd64.exe.version` | The version the server offers for that binary |
+| `agenthall-client-linux-amd64.tar.gz` | Linux package: a folder `agenthall-client/` with the binary, `agenthall.service` and `install-agent.sh`. The server does not serve it |
+
+`VERSION` sets the version stamped into both binaries, for example `-e VERSION=1.0.1` on the `docker run` line. The default is `1.0.0`; it may hold letters, digits, `.`, `+` and `-`. The leading numbers also set the Windows file version. The script checks that the Linux binary reports `agenthall-client <VERSION>`.
+
+To publish a build, copy the two binaries and their `.version` files into the server's `agents/` folder (`deploy/server/agents/` in the repository). The server offers the version in `<file>.version`, or its own version when that file is missing, so copy the `.version` files too. Then restart the server: it reads each binary's SHA-256 once, the first time an update is offered, and keeps it until restart. A replaced binary without a restart makes every update fail with a checksum error. The server image copies `agents/` in when it is built, so rebuild the image as well.
+
+An update is requested only for an agent whose version is older than the release in `agents/`. Versions compare by their leading dotted numbers, so `1.2.10` is newer than `1.2.9`. `dev` counts as older than any numbered version. The single-agent request answers `409` for an agent that is not older, and the pool request skips it. The check runs when the request is made: a heartbeat then offers the requested version to the agent, so replacing `agents/` with an older build before an agent takes the update can still send a downgrade.
+
 ## Updating agents from the dashboard
 
 An administrator with `agents.update` chooses **Update agent** or **Update all agents** for a pool.
 A busy agent finishes its job, drains, downloads the server's binary, verifies SHA-256, stages it,
 and exits for its service manager to restart. The dashboard shows pending, updating, done or failed.
-The old executable remains as `.old`; if the replacement cannot start its `version` command, the
-helper restores it before restart. Linux installations made by `install-agent.sh` use
+The old executable is kept as `.old` until the agent next starts, which removes it. If the replacement does not print the offered version, or any
+other step fails, the old binary stays in place, keeps running and the failure shows on the
+Agents page. A pending update keeps the agent from taking jobs until it updates or reports a
+failure; an agent built before this feature ignores the request, so it stays drained (there is no
+cancel; delete and re-register it, or update it by hand). Linux installations made by `install-agent.sh` use
 `/opt/agenthall`, which is writable only by the `agenthall` service account for this purpose.
 
 Example contents:
@@ -504,7 +543,7 @@ The agent runs two loops. It starts polling only after its first heartbeat is ac
 
 **Drain**: while an agent is disabled, every heartbeat answers `drain: true` and the server offers it no work. The agent finishes its current job and stops polling; it keeps heartbeating, so it stays online. Enabling it resumes polling at the next heartbeat. A disabled agent's environment resources are left out of the deployments that start meanwhile, with a warning, and a queued deployment dispatch pinned to it fails with `AgentDisabled` ([deployment-strategies.md](deployment-strategies.md#removed-disabled-and-moved-targets)).
 
-**Refused secret**: when the server answers `401 unauthorized` (the agent was deleted, or re-registered from another `configure`), `run` logs "run Agenthall configure again" and exits with code 3.
+**Refused secret**: when the server answers `401 unauthorized` (the agent was deleted, or re-registered from another `configure`), `run` logs "run agenthall-client configure again" and exits with code 3.
 
 **Wake-up**: a held poll keeps no database connection. Each server replica holds one `LISTEN ci_dispatch` connection. A trigger notifies it whenever a dispatch is queued, and it wakes every poll waiting on that pool. After the listener reconnects it wakes every held poll, because notifications sent while it was away are lost. When the server shuts down, held polls end at once with `204`.
 
@@ -568,7 +607,7 @@ A network partition that cuts every agent off from every replica still marks the
 - `checkout` with `path:` is relative to `$(Pipeline.Workspace)`. The path must stay inside the workspace, must not be `a`, `b` or `TestResults` or inside them, and must not hold or sit inside another repository's checkout ([yaml-reference.md](yaml-reference.md#checkout)).
 - `workspace.clean` deletes before the job: `outputs` the folder `b/`, `resources` the folder `s/`, `all` the whole workspace. See [yaml-reference.md](yaml-reference.md#jobs).
 - Script tasks write their inline script to a file in `_temp`.
-- At start, `Agenthall run` empties `_temp` and `_spool`, which a job running when the agent last stopped may have left.
+- At start, `agenthall-client run` empties `_temp` and `_spool`, which a job running when the agent last stopped may have left.
 - Secure files from `SecureFileDownload@1` go to the agent temp folder and are deleted at job end.
 - Variables for these paths: [variables.md](variables.md).
 
@@ -604,7 +643,7 @@ Every installer download follows the same rules:
   (a 404, or a 403 as S3-style hosts answer for a missing file) gives a warning, not a failure. A checksum that does not match fails the install.
 - Logs: a download URL is logged without its query string and user information, which may
   hold a signature or token.
-- Requests carry the `User-Agent` `Agenthall/<version>`.
+- Requests carry the `User-Agent` `agenthall-client/<version>`.
 - Archives are extracted by the agent itself, entry by entry, with the same path and size
   checks as `FileExtract@1`: no `tar`, `unzip` or 7-Zip is needed on the agent.
 
@@ -645,7 +684,7 @@ What the agent does, in the `Initialize containers` step the server puts first i
 4. For each service, by name: `docker run -e NAME … -d --name <p>_<name> --network <p> --network-alias <name> <ports> <volumes> <options> <image>`. When the service has a health check, from its image or its `options`, the agent waits until it reports `healthy`, at most 5 minutes; `unhealthy` or the time limit fails the step.
 5. The job container: `docker create -e NAME … --name <p>_job --network <p> -v <work>:<work> -v <tools>:<tools>:ro -v <work>/_tasks:<work>/_tasks:ro <ports> <volumes> <options> --entrypoint tail <image> -f /dev/null`, then `docker start`. A step target other than the job container starts the same way as `<p>_job.<alias>`. `mountReadOnly` sets `:ro` per folder; `mapDockerSocket: true` adds `-v /var/run/docker.sock:/var/run/docker.sock`.
 6. A step that runs in a container starts each process with `docker exec -i --workdir <dir> --user <agent uid>:<agent gid> -e NAME … <container> <command>`, so files it writes in the work folder belong to the agent's account.
-7. At the end of the job, also after a cancel, a timeout or a failed `Initialize containers`: `docker rm -f` of the containers labeled with the install id and the dispatch id, then `docker network rm` of the network. When `Agenthall run` starts, and when each job starts, a Linux agent removes every container and network labeled with its install id: what a job left when the agent stopped or when that removal failed. A Docker daemon the agent cannot reach is skipped without a warning.
+7. At the end of the job, also after a cancel, a timeout or a failed `Initialize containers`: `docker rm -f` of the containers labeled with the install id and the dispatch id, then `docker network rm` of the network. When `agenthall-client run` starts, and when each job starts, a Linux agent removes every container and network labeled with its install id: what a job left when the agent stopped or when that removal failed. A Docker daemon the agent cannot reach is skipped without a warning.
 
 The folders are mounted at their own paths, so `Pipeline.Workspace`, `Build.SourcesDirectory`, `Agent.TempDirectory`, `Agent.ToolsDirectory` and every other folder variable mean the same path in a container and on the host. A value never reaches `docker`'s arguments: each `-e NAME` takes its value from the environment the agent gives the `docker` CLI, so a secret is never in a process list. A name that starts with `DOCKER_`, such as a `DOCKER_HOST` for a Docker-in-Docker service, would change the agent's own `docker` CLI there, so it goes into a `--env-file` of mode 0600 in `Agent.TempDirectory`, which the agent deletes when the `docker` command ends; such a value cannot hold a line break. A container step's environment is the step's `env:` and the variables the agent maps for a host step ([variables.md](variables.md#environment-variable-mapping)), without the agent's own environment; `PATH` is the image's, with the folders earlier steps prepended. `HOME` is `<Agent.TempDirectory>/home`, which the agent creates in `Initialize containers` and which the job's end empties with the temp folder. The agent's uid has no home and no user name in the image, so a tool that looks up its user, such as `ssh`, may print "No user exists for uid" ([TD-225](tech-debt.md#register)). With `mountReadOnly.work: true`, `HOME` is read-only too. `-e` and the env of a container resource set the container's environment when it is created.
 
@@ -689,7 +728,7 @@ Running `configure` again with the **same name** in the same pool (ignoring case
 
 ```bash
 sudo systemctl stop agenthall
-sudo Agenthall configure --url https://ci.example.internal --token rt_NEW \
+sudo agenthall-client configure --url https://ci.example.internal --token rt_NEW \
   --pool linux-docker-prod --name orders-03 \
   --environment production --tags docker,orders --work /var/lib/agenthall
 sudo systemctl start agenthall
@@ -697,7 +736,7 @@ sudo systemctl start agenthall
 
 ```powershell
 Stop-Service agenthall
-& 'C:\Program Files\AgentHall\Agenthall.exe' configure --url https://ci.example.internal --token 'rt_NEW' `
+& 'C:\Program Files\AgentHall\agenthall-client.exe' configure --url https://ci.example.internal --token 'rt_NEW' `
     --pool windows-iis-prod --name web-01 --environment production --tags 'iis,web' --work 'D:\ci\_work'
 Start-Service agenthall
 ```
@@ -722,7 +761,7 @@ If a secret may have leaked, first disable the agent (`PATCH /api/agents/{id}` w
 | Agent registered, stays `offline` | The service was not started, so no heartbeat was sent | `systemctl enable --now agenthall` / `Start-Service agenthall` |
 | Agent online, jobs stay queued | Demands not met, wrong pool, or agent busy | Compare job demands with the agent's capabilities; add `--capability`, a user capability, or install the tool |
 | Agent shows `offline` | Service stopped, host down, or no outbound HTTPS | `systemctl status agenthall` / `Get-Service agenthall`; check the firewall and proxy to the server URL |
-| `Agenthall run` exits with code 3, logging that the server refused its secret | The agent was deleted, or re-registered by another `configure` with the same name | Re-run `configure` on this host with a valid token |
+| `agenthall-client run` exits with code 3, logging that the server refused its secret | The agent was deleted, or re-registered by another `configure` with the same name | Re-run `configure` on this host with a valid token |
 | Many agents offline at once | Network partition between agents and the server, or a long outage | The watchdog waits one heartbeat timeout after its own gaps; a partition it cannot tell apart ([TD-40](tech-debt.md#register)) |
 | Deployment fails with `target offline: web-04` | An enabled target agent is not online | Bring it online, or take it out of the target set. See [deployment-strategies.md](deployment-strategies.md#2-target-selection) |
 | Dispatch failed with `AgentLost` | No heartbeat for 45 s during a job, or the agent was deleted or re-registered | [runbooks/agent-lost-during-deployment.md](runbooks/agent-lost-during-deployment.md) |

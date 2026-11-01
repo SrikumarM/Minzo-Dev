@@ -64,7 +64,7 @@ Available in jobs that run on an agent. Not available in `pool: server` jobs.
 | Name | Example value | Compile time | Description |
 |---|---|---|---|
 | `Agent.Id` | `42` | no | Numeric id the server assigned at registration. |
-| `Agent.Name` | `web-01` | no | Agent name (`Agenthall configure --name`). Default when `--name` is absent: the host name. |
+| `Agent.Name` | `web-01` | no | Agent name (`agenthall-client configure --name`). Default when `--name` is absent: the host name. |
 | `Agent.MachineName` | `WEB-01` | no | Host name of the machine. |
 | `Agent.OS` | `Windows` | no | `Linux`, `Windows` or `Darwin` (macOS). |
 | `Agent.OSArchitecture` | `X64` | no | CPU architecture: `X64` or `ARM64`, as the agent's capability of the same name. |

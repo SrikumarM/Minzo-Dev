@@ -3,7 +3,7 @@
 /old-source/web/dist/*
 !/old-source/web/dist/.gitkeep
 /old-source/web/node_modules/
-# TLS files for deploy/docker-compose.yml; never commit keys.
+# Stray TLS files from the old top-level compose setup; never commit keys.
 /deploy/tls/
 *.png
 !docs/diagrams/*.png
@@ -13,13 +13,15 @@
 !/deploy/server/tls/.gitkeep
 /deploy/server/agenthall-server-image.tar
 /deploy/server/ci-server-image.tar
-/deploy/client/Agenthall-linux-amd64
-/deploy/client/Agenthall-windows-amd64.exe
-/deploy/client/Agenthall-linux-amd64.sha256
-/deploy/client/Agenthall-windows-amd64.exe.sha256
+/deploy/client/agenthall-client-linux-amd64
+/deploy/client/agenthall-client-windows-amd64.exe
+/deploy/client/agenthall-client-linux-amd64.sha256
+/deploy/client/agenthall-client-windows-amd64.exe.sha256
+/deploy/client/agenthall-client-*.version
+/deploy/client/agenthall-client-linux-amd64.tar.gz
 /deploy/client/ci-agent-linux-amd64
 /deploy/client/ci-agent-windows-amd64.exe
 *.syso
-/tools/migrate/Agenthall-migrate*
+/tools/migrate/agenthall-migrate*
 /tools/migrate/ci-migrate*
 old-source/*

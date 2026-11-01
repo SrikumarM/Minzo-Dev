@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package api serves the /api routes of Agenthall-server. Every user route is declared in one table with
+// Package api serves the /api routes of agenthall-server. Every user route is declared in one table with
 // the permission it needs, and every request passes the same gates before its handler runs:
 // authentication, the CSRF header, the one-time-password gate, then the permission check
 // (docs/rbac.md, ADR 0012). The agent API under /api/agent/v1 has its own table and gate, which

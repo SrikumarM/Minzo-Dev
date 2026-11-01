@@ -69,7 +69,7 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool, files fs.FS) (applied []st
 	}
 	for v := range done {
 		if v > len(ms) {
-			return nil, fmt.Errorf("migrate: the database has migration %04d, which this binary does not have; run a newer Agenthall-server", v)
+			return nil, fmt.Errorf("migrate: the database has migration %04d, which this binary does not have; run a newer agenthall-server", v)
 		}
 	}
 	for _, m := range ms {

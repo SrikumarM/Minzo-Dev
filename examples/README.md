@@ -31,7 +31,7 @@ reusable stages, steps and scripts. App pipelines reference it through
 | [nightly-db-maintenance/pipeline.yml](nightly-db-maintenance/pipeline.yml) | `stages:` root | `schedules`, pipeline-resource trigger, `pool: server` with `ManualApproval@1` + `Wait@1`, demands |
 | [plugins/webhook-notify/](plugins/webhook-notify/) | plugin bundle | **Post-v1 (plugin SDK deferred).** `task.yaml` manifest + Node handler using the task SDK |
 | [environment-checks/production.json](environment-checks/production.json) | admin API payload | Production checks: branch control, required template, **approval**, exclusive lock |
-| [../deploy/cloud-init.yaml](../deploy/cloud-init.yaml), [../deploy/user-data.ps1](../deploy/user-data.ps1) | bootstrap | Linux and Windows agent auto-registration into a pool + environment |
+| [../deploy/client/cloud-init.yaml](../deploy/client/cloud-init.yaml), [../deploy/client/user-data.ps1](../deploy/client/user-data.ps1) | bootstrap | Linux and Windows agent auto-registration into a pool + environment |
 
 ## How the production flow works with these files
 

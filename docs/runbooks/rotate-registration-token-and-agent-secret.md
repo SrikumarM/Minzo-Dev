@@ -18,8 +18,8 @@ The two credentials are independent:
 
 | Credential | Used | Rotating it affects |
 |---|---|---|
-| Registration token (`rt_…`) | Only by `Agenthall configure` | New registrations and re-registrations only. Running agents are not affected |
-| Robot (`rt_…`, never expires) | Only by `Agenthall configure`, from the autoscaler's secret store | VMs that boot after the rotation. Running agents are not affected |
+| Registration token (`rt_…`) | Only by `agenthall-client configure` | New registrations and re-registrations only. Running agents are not affected |
+| Robot (`rt_…`, never expires) | Only by `agenthall-client configure`, from the autoscaler's secret store | VMs that boot after the rotation. Running agents are not affected |
 | Agent private key (`agent.key`) | Signs assertions used to obtain one-hour `cat_…` access tokens | That one agent. It must re-run `configure` |
 
 ## Prerequisites and access
@@ -48,8 +48,8 @@ The two credentials are independent:
    The response shows the token once, in `token`. Put it straight into the secret store. Note its `id`.
 
 2. **Update every place that uses the token:**
-   - `CI_REG_TOKEN` in `deploy/cloud-init.yaml`-based templates
-   - `$token` in `deploy/user-data.ps1`-based templates
+   - `CI_REG_TOKEN` in `deploy/client/cloud-init.yaml`-based templates
+   - `$token` in `deploy/client/user-data.ps1`-based templates
    - launch templates and autoscaling configuration
 
 3. **Test.** Boot one new VM, or run `configure` on a test host. It must appear `idle` in the right pool, and in the right environment with the right tags:
@@ -82,7 +82,7 @@ The two credentials are independent:
 
    ```bash
    sudo systemctl stop agenthall
-   sudo Agenthall configure --url https://ci.example.internal --token rt_NEW \
+   sudo agenthall-client configure --url https://ci.example.internal --token rt_NEW \
      --pool linux-docker-prod --name orders-03 \
      --environment production --tags docker,orders --work /var/lib/agenthall
    sudo systemctl start agenthall
@@ -92,7 +92,7 @@ The two credentials are independent:
 
    ```powershell
    Stop-Service agenthall
-   & 'C:\Program Files\AgentHall\Agenthall.exe' configure --url https://ci.example.internal --token 'rt_NEW' `
+   & 'C:\Program Files\AgentHall\agenthall-client.exe' configure --url https://ci.example.internal --token 'rt_NEW' `
        --pool windows-iis-prod --name web-01 --environment production --tags 'iis,web' --work 'D:\ci\_work'
    Start-Service agenthall
    ```
@@ -166,7 +166,7 @@ To retire a robot, revoke it (**Revoke robot** on the **Robots** screen, or `POS
 
 - **Token:** both tokens work until you revoke the old one. Revoke only after the test in A3 passes. If the new token has the wrong scope, create another one; tokens cannot be edited.
 - **Robot:** there is no way back to the old value. If the new value was lost before it reached the secret store, rotate again.
-- **Secret:** there is no way back to the old secret; this is by design. If `configure` failed after the server rotated the secret, `Agenthall run` exits with code 3 and logs that the server refused its secret. Run `configure` again with a valid token.
+- **Secret:** there is no way back to the old secret; this is by design. If `configure` failed after the server rotated the secret, `agenthall-client run` exits with code 3 and logs that the server refused its secret. Run `configure` again with a valid token.
 - **Duplicate agent** (you used a different `--name` by mistake): delete the extra agent with `DELETE /api/agents/{id}`.
 - **Agent left its environment** (you left out `--environment`): run `configure` again with the right `--environment` and `--tags`.
 

@@ -16,7 +16,7 @@ import (
 	"github.com/batikair/pipelines/migrations"
 )
 
-// seedDemo runs Agenthall-server seed-demo (plan R25 to R28): it refuses with status 2, before writing,
+// seedDemo runs agenthall-server seed-demo (plan R25 to R28): it refuses with status 2, before writing,
 // unless every guard holds, and otherwise fills the database with demo data.
 func seedDemo(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer, log *slog.Logger) int {
 	fs := flag.NewFlagSet("seed-demo", flag.ContinueOnError)
@@ -50,7 +50,7 @@ func seedDemo(ctx context.Context, args []string, getenv func(string) string, st
 	defer pool.Close()
 	reasons, err := demoseed.Check(ctx, pool, *long, getenv("CI_PUBLIC_URL"))
 	if err != nil {
-		return exit(log, fmt.Errorf("check the database: %w (run Agenthall-server migrate and bootstrap-admin first)", err))
+		return exit(log, fmt.Errorf("check the database: %w (run agenthall-server migrate and bootstrap-admin first)", err))
 	}
 	if len(reasons) > 0 {
 		return refuse(reasons)

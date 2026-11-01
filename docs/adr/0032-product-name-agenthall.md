@@ -5,7 +5,7 @@
 ## Decision
 
 The product is **AgentHall**. User-facing prose and the web wordmark use that spelling. Released
-programs are `Agenthall`, `Agenthall-server` and `Agenthall-migrate`; service, account, image and
+programs are `agenthall-client`, `agenthall-server` and `agenthall-migrate`; service, account, image and
 configuration-directory identifiers that must be lower case use `agenthall`.
 
 The existing compatibility surface is not renamed: `CI_*` environment settings, `##ci[` logging

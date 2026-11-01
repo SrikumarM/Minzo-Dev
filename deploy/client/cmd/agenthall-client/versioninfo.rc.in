@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// The Windows version details of Agenthall.exe. build-agents.sh fills in the @...@ fields, compiles
+// The Windows version details of agenthall-client.exe. build-agents.sh fills in the @...@ fields, compiles
 // this with windres into rsrc_windows_amd64.syso for the Windows build, and deletes the result.
 @ICON@
 1 VERSIONINFO
@@ -18,9 +18,9 @@ BEGIN
 			VALUE "CompanyName", "Batik Air Malaysia"
 			VALUE "FileDescription", "AgentHall agent"
 			VALUE "FileVersion", "@VERSION@"
-			VALUE "InternalName", "Agenthall"
+			VALUE "InternalName", "agenthall-client"
 			VALUE "LegalCopyright", "Copyright 2026 Batik Air Malaysia and contributors"
-			VALUE "OriginalFilename", "Agenthall.exe"
+			VALUE "OriginalFilename", "agenthall-client.exe"
 			VALUE "ProductName", "AgentHall"
 			VALUE "ProductVersion", "@VERSION@"
 		END

@@ -83,7 +83,7 @@ Steps:
 sequenceDiagram
     autonumber
     participant A as Agent (ArtifactPublish@1)
-    participant S as Agenthall-server
+    participant S as agenthall-server
     participant D as PostgreSQL
     participant O as Object storage
     A->>A: tar + gzip to a temp file, sha256 while writing
@@ -142,7 +142,7 @@ Agents reach the object-storage endpoint (`CI_S3_PUBLIC_ENDPOINT`) directly with
 sequenceDiagram
     autonumber
     participant A as Agent (ArtifactDownload@1 / deploy hook)
-    participant S as Agenthall-server
+    participant S as agenthall-server
     participant D as PostgreSQL
     participant O as Object storage
     A->>S: POST /api/agent/v1/artifacts/resolve {dispatchId, buildType:"current", artifact:"drop"}
@@ -271,7 +271,7 @@ Log retention is a separate setting (`CI_LOG_RETENTION_DAYS`, see [configuration
 | `CI_ARTIFACT_RETENTION_DAYS`, `CI_ARTIFACT_KEEP_RUNS` | [Retention](#retention) |
 | Credentials | From the standard S3 SDK chain: environment variables, shared files or an instance role. They are never sent to agents |
 
-Self-hosted SeaweedFS, as in the compose file ([deploy/docker-compose.yml](../deploy/docker-compose.yml)), where an `objects-init` service creates the bucket:
+Self-hosted SeaweedFS, as in the compose file ([deploy/server/docker-compose.yml](../deploy/server/docker-compose.yml)), where an `objects-init` service creates the bucket:
 
 ```bash
 CI_S3_ENDPOINT=http://objects:8333

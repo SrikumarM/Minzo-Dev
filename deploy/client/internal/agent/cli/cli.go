@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package cli is the Agenthall command line: configure, run, service install and uninstall, and
+// Package cli is the agenthall-client command line: configure, run, service install and uninstall, and
 // version (docs/agents.md).
 package cli
 
@@ -35,12 +35,12 @@ const (
 )
 
 const usage = `usage:
-  Agenthall configure --url URL --token TOKEN --pool POOL [--name NAME] [--work DIR]
+  agenthall-client configure --url URL --token TOKEN --pool POOL [--name NAME] [--work DIR]
                       [--environment ENV [--tags a,b]] [--capability key=value ...]
                       [--env NAME ... | --no-env] [--insecure-dev]
-  Agenthall run
-  Agenthall service install | uninstall
-  Agenthall version
+  agenthall-client run
+  agenthall-client service install | uninstall
+  agenthall-client version
 `
 
 // Run runs the command in args and returns the exit code.
@@ -51,7 +51,7 @@ func Run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 	}
 	switch cmd, rest := args[0], args[1:]; {
 	case cmd == "version" && len(rest) == 0:
-		fmt.Fprintf(stdout, "Agenthall %s\n", version.Version)
+		fmt.Fprintf(stdout, "agenthall-client %s\n", version.Version)
 		return exitOK
 	case cmd == "configure":
 		return configure(rest, stdout, stderr, getenv)
@@ -69,12 +69,6 @@ func Run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 			}
 		}()
 		return runAgent(sig, slog.New(slog.NewTextHandler(stderr, nil)), getenv)
-	case cmd == "apply-update" && len(rest) == 1:
-		if err := agent.ApplyUpdate(rest[0]); err != nil {
-			fmt.Fprintln(stderr, "Agenthall update:", err)
-			return exitFailed
-		}
-		return exitOK
 	case cmd == "service" && len(rest) == 1 && (rest[0] == "install" || rest[0] == "uninstall"):
 		return serviceCmd(rest[0], stdout, stderr, getenv)
 	}
@@ -96,6 +90,12 @@ func runAgent(sig <-chan service.Signal, log *slog.Logger, getenv func(string) s
 	}
 	if err := agent.CleanWork(c.Work); err != nil {
 		log.Warn("the work folder's _temp and _spool could not be emptied", "err", err)
+	}
+	if exe, err := os.Executable(); err == nil {
+		// The binary a self-update replaced (ADR 0034); the new one started, so it is not needed.
+		if exe, err = filepath.EvalSymlinks(exe); err == nil {
+			_ = os.Remove(exe + ".old")
+		}
 	}
 	installID, err := agent.InstallIDOf(c)
 	if err != nil {
@@ -124,16 +124,15 @@ func runAgent(sig <-chan service.Signal, log *slog.Logger, getenv func(string) s
 		client = agent.NewClient(c.URL, "")
 	}
 	client.UseKey(c.AgentID, cr.PrivateKey)
-	updateVersion, updateStatus, updateError := agent.UpdateResult(c.Work)
 	caps := agent.Capabilities(c.Name, c.Capabilities)
 	cfg := executor.Config{Client: client, Work: c.Work, Secret: cr.Secret, Agent: agentVariables(c), Capabilities: len(caps),
 		InstallID: installID}
 	l := &agent.Loop{Client: client, Log: log.With("agent", c.Name),
 		Caps: caps, Heartbeat: seconds(c.HeartbeatSeconds, 10),
 		PollWait: seconds(c.PollWaitSeconds, 30),
-		Version:  version.Version, UpdateVersion: updateVersion, UpdateStatus: updateStatus, UpdateError: updateError,
+		Version:  version.Version,
 		Update: func(ctx context.Context, u protocol.AgentUpdate) error {
-			return agent.StageUpdate(ctx, client, c.Work, u)
+			return agent.StageUpdate(ctx, client, u)
 		},
 		Runner: func(ctx context.Context, ctl *executor.Control, raw json.RawMessage) (protocol.CompleteRequest, bool) {
 			return executor.Run(ctx, cfg, ctl, raw)
@@ -189,7 +188,7 @@ func serviceCmd(action string, stdout, stderr io.Writer, getenv func(string) str
 	dir := agent.LoadDir(getenv)
 	if action == "uninstall" {
 		if err := service.Uninstall(); err != nil {
-			fmt.Fprintln(stderr, "Agenthall: service uninstall:", err)
+			fmt.Fprintln(stderr, "agenthall-client: service uninstall:", err)
 			return exitFailed
 		}
 		fmt.Fprintln(stdout, "service removed")
@@ -197,7 +196,7 @@ func serviceCmd(action string, stdout, stderr io.Writer, getenv func(string) str
 	}
 	c, _, err := agent.Load(dir)
 	if err != nil {
-		fmt.Fprintln(stderr, "Agenthall: service install:", err)
+		fmt.Fprintln(stderr, "agenthall-client: service install:", err)
 		return exitFailed
 	}
 	exe, err := os.Executable()
@@ -205,11 +204,11 @@ func serviceCmd(action string, stdout, stderr io.Writer, getenv func(string) str
 		exe, err = filepath.EvalSymlinks(exe)
 	}
 	if err != nil {
-		fmt.Fprintln(stderr, "Agenthall: service install:", err)
+		fmt.Fprintln(stderr, "agenthall-client: service install:", err)
 		return exitFailed
 	}
 	if err := service.Install(exe, c.Work, dir); err != nil {
-		fmt.Fprintln(stderr, "Agenthall: service install:", err)
+		fmt.Fprintln(stderr, "agenthall-client: service install:", err)
 		return exitFailed
 	}
 	fmt.Fprintln(stdout, "service installed; start it with systemctl enable --now agenthall or Start-Service agenthall (on macOS launchd has started it)")

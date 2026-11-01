@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Command Agenthall-server is the AgentHall control server: API, scheduler, git mirror and web UI.
+// Command agenthall-server is the AgentHall control server: API, scheduler, git mirror and web UI.
 package main
 
 import (

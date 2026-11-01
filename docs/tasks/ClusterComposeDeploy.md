@@ -59,7 +59,7 @@ steps:
   - task: ClusterComposeDeploy@1
     inputs:
       clusterConnection: fabric-prod
-      composeFilePath: deploy/docker-compose.yml
+      composeFilePath: deploy/server/docker-compose.yml
       applicationName: fabric:/Orders
       registryCredentials: ContainerRegistryEndpoint
       dockerRegistryConnection: registry-prod

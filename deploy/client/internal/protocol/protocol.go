@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package protocol holds the messages of agent protocol v1, shared by Agenthall-server and Agenthall
+// Package protocol holds the messages of agent protocol v1, shared by agenthall-server and agenthall-client
 // (docs/api/agent-protocol.md).
 package protocol
 

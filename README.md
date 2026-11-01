@@ -1,14 +1,14 @@
-# AgentHall
+<img src="docs/assets/logo.svg" width="64" alt="">
 
-![AgentHall](docs/assets/logo.svg)
+# AgentHall
 
 > Status: v1 is implemented (milestones M1-M15). Features marked post-v1 are designed but not built.
 
 This page explains what the platform is, why it exists, how to use it, and where
 every design document lives. Start here if you are evaluating, building or contributing to it.
 
-The product name is **AgentHall**. The binaries are `Agenthall-server`, `Agenthall` and
-`Agenthall-migrate`, and the Go module remains
+The product name is **AgentHall**. The binaries are `agenthall-server`, `agenthall-client` and
+`agenthall-migrate`, and the Go module remains
 `github.com/batikair/pipelines`.
 
 ## What it is
@@ -17,9 +17,9 @@ The platform is a self-hosted CI/CD engine, published under Apache-2.0. It has t
 
 | Part | What it does |
 |---|---|
-| `Agenthall-server` (Go) | Receives git webhooks, compiles YAML pipelines, enforces access control and approval gates, schedules work, stores state in PostgreSQL and artifacts in S3-compatible storage. Serves the web UI. |
-| `Agenthall` (Go) | Runs on build machines and deployment targets (Linux and Windows; macOS too, not yet run on a real Mac). Pulls jobs from the server over outbound HTTPS, runs the steps, streams logs back. |
-| `Agenthall-migrate` (Go, separate module) | One-time converter for existing pipeline YAML. See [docs/migration/README.md](docs/migration/README.md). |
+| `agenthall-server` (Go) | Receives git webhooks, compiles YAML pipelines, enforces access control and approval gates, schedules work, stores state in PostgreSQL and artifacts in S3-compatible storage. Serves the web UI. |
+| `agenthall-client` (Go) | Runs on build machines and deployment targets (Linux and Windows; macOS too, not yet run on a real Mac). Pulls jobs from the server over outbound HTTPS, runs the steps, streams logs back. |
+| `agenthall-migrate` (Go, separate module) | One-time converter for existing pipeline YAML. See [docs/migration/README.md](docs/migration/README.md). |
 
 Pipelines use the stage / job / step / deployment YAML style that many teams already know: the
 same keywords, the template system, the expression syntax and the deployment strategies. The
@@ -72,26 +72,20 @@ platform implements that language independently under its own vendor-neutral nam
 
 The steps below use the web UI; every step has an API equivalent ([docs/api/rest.md](docs/api/rest.md)).
 
-**1. Start the server stack** (PostgreSQL, S3-compatible storage, `Agenthall-server`):
+**1. Start the server stack** (PostgreSQL, S3-compatible storage, `agenthall-server`):
 
-The stack needs two secrets in the environment and a TLS certificate for `localhost` in
-`deploy/tls/server.crt` and `deploy/tls/server.key` (the folder is gitignored):
+The stack needs a TLS certificate for `localhost` in `deploy/server/tls/server.crt` and
+`deploy/server/tls/server.key` (the folder is gitignored):
 
 ```sh
 git clone https://github.com/batikair/pipelines.git
-cd pipelines
-export CI_MASTER_KEY="$(openssl rand -base64 32)"   # keep it: it opens every stored secret
-export CI_S3_SECRET="$(openssl rand -hex 16)"
-mkdir -p deploy/tls   # then copy server.crt and server.key into it
-docker compose -f deploy/docker-compose.yml up -d
+cd pipelines/deploy/server
+mkdir -p tls   # then copy server.crt and server.key into it
+./setup.sh https://localhost:8443   # writes .env with random secrets and starts the stack
 ```
 
-**2. Create the first admin.** The command prints a one-time password.
-
-```sh
-docker compose -f deploy/docker-compose.yml run --rm server \
-  bootstrap-admin --username admin
-```
+**2. Note the admin password.** `setup.sh` creates the first admin, `admin`, and prints its
+one-time password.
 
 Sign in at `https://localhost:8443` (the default `CI_LISTEN` is `:8443`).
 
@@ -103,10 +97,10 @@ equivalent is `POST /api/regtokens` (see [docs/api/rest.md](docs/api/rest.md)).
 server's certificate (add it to the system trust store if it is self-signed):
 
 ```sh
-sudo curl -fsSL https://localhost:8443/download/Agenthall-linux-amd64 -o /usr/local/bin/Agenthall
-sudo chmod 0755 /usr/local/bin/Agenthall
-sudo Agenthall configure --url https://localhost:8443 --token rt_xxx --pool linux-docker-builds --name dev-01
-sudo Agenthall run     # foreground; use "Agenthall service install" for a service
+sudo curl -fsSL https://localhost:8443/download/agenthall-client-linux-amd64 -o /usr/local/bin/agenthall-client
+sudo chmod 0755 /usr/local/bin/agenthall-client
+sudo agenthall-client configure --url https://localhost:8443 --token rt_xxx --pool linux-docker-builds --name dev-01
+sudo agenthall-client run     # foreground; use "agenthall-client service install" for a service
 ```
 
 The agent appears as **online** under **Pools and agents** within one heartbeat (10 s).
@@ -156,8 +150,8 @@ The v1 layout. The paths marked post-v1 do not exist yet ([docs/roadmap.md](docs
 
 ```
 LICENSE  NOTICE  README.md  Makefile  go.mod
-cmd/Agenthall-server/        serve | migrate | bootstrap-admin | audit verify | version
-cmd/Agenthall/         configure | run | service install/uninstall | version
+cmd/agenthall-server/        serve | migrate | bootstrap-admin | audit verify | version
+cmd/agenthall-client/         configure | run | service install/uninstall | version
 internal/pipeline/    shared by server and agent: schema, template, expr, plan, cron
 internal/protocol/    agent <-> server DTOs (versioned "v1")
 internal/mask/        secret masker
@@ -170,14 +164,15 @@ internal/agent/       config, registration, heartbeat, poll, capabilities, servi
                       executor (workspace, tasks, logging commands, git)
 migrations/           SQL migrations (0001_init.sql ...)
 web/                  React SPA (JavaScript and JSX, built with Vite, styled with Tailwind CSS),
-                      embedded in Agenthall-server
-deploy/               docker-compose.yml, server.Dockerfile, cloud-init.yaml, user-data.ps1,
+                      embedded in agenthall-server
+deploy/server/        server install: Dockerfile, docker-compose.yml, setup.sh, agents/ (agent binaries)
+deploy/client/        agent build (build-agents.sh), install scripts, cloud-init.yaml, user-data.ps1,
                       agenthall.service
 examples/             example pipelines, templates, scripts and a plugin
 docs/                 documentation (index below)
 test/e2e/             end-to-end scenario on real containers (run.sh)
-deploy/client/sdk/    plugin task SDKs (Node, PowerShell), embedded in Agenthall
-tools/migrate/        Agenthall-migrate, a separate Go module
+deploy/client/sdk/    plugin task SDKs (Node, PowerShell), embedded in agenthall-client
+tools/migrate/        agenthall-migrate, a separate Go module
 ```
 
 Component-level detail is in [docs/architecture.md](docs/architecture.md).
@@ -185,7 +180,7 @@ Component-level detail is in [docs/architecture.md](docs/architecture.md).
 ## Development
 
 The `Makefile` targets need Go 1.27: `make build`, `make test`, `make lint` (`go vet` and
-`staticcheck`) and `make cross` (Linux and Windows `Agenthall` binaries in `bin/`). On a host
+`staticcheck`) and `make cross` (Linux and Windows `agenthall-client` binaries in `bin/`). On a host
 without Go, run any of them in the `golang:1.27` Docker image:
 
 ```sh
@@ -208,9 +203,8 @@ scripts/testdb.sh stop
 While it runs, `scripts/dev.sh` connects the toolchain container to it and makes a missing
 database a test failure. Without it, the database tests are skipped with a message.
 
-The server image builds from the repository root with
-`docker build -f deploy/server.Dockerfile .`. It builds the web UI in a Node stage first, so the
-image always carries it.
+The server image builds from its folder with `docker build -t agenthall-server:local deploy/server`.
+The Dockerfile builds the web UI in a Node stage first, so the image always carries it.
 
 The web UI's JavaScript steps run in pinned Docker images through `scripts/web.sh`, so Node is
 never needed on the host and `node_modules` never exists in the working tree:
@@ -237,12 +231,12 @@ exits. `make test` does not run it:
 test/e2e/run.sh
 ```
 
-`Agenthall-migrate` is a separate Go module in `tools/migrate/`, so `make` does not build or test it.
+`agenthall-migrate` is a separate Go module in `tools/migrate/`, so `make` does not build or test it.
 Its tests read `docs/migration/`, and `go generate` there rewrites `tasks_gen.go` from those
 tables. On a host without Go, run the same commands in `golang:1.27` with the repository mounted:
 
 ```sh
-cd tools/migrate && go test ./... && go build -o Agenthall-migrate .
+cd tools/migrate && go test ./... && go build -o agenthall-migrate .
 docker run --rm -v "$PWD:/w" -w /w/tools/migrate golang:1.27 go test ./...   # from the repository root
 ```
 
@@ -271,7 +265,7 @@ docker run --rm -v "$PWD:/w" -w /w/tools/migrate golang:1.27 go test ./...   # f
 | [docs/environments-and-approvals.md](docs/environments-and-approvals.md) | Checks, Pending Approval, locks |
 | [docs/artifacts-and-redeploy.md](docs/artifacts-and-redeploy.md) | Immutable artifacts, redeploy guard |
 | [docs/tasks/README.md](docs/tasks/README.md) | Task catalogue and tiers, one page per task |
-| [docs/migration/README.md](docs/migration/README.md) | Converting existing pipeline YAML with `Agenthall-migrate` |
+| [docs/migration/README.md](docs/migration/README.md) | Converting existing pipeline YAML with `agenthall-migrate` |
 
 **Operators and integrators**
 
@@ -299,7 +293,7 @@ docker run --rm -v "$PWD:/w" -w /w/tools/migrate golang:1.27 go test ./...   # f
 | [examples/nightly-db-maintenance/](examples/nightly-db-maintenance/pipeline.yml) | Agentless job, `ManualApproval@1`, schedules, pipeline resource trigger |
 | [examples/plugins/webhook-notify/](examples/plugins/webhook-notify/) | Plugin task bundle |
 | [examples/environment-checks/](examples/environment-checks/production.json) | A production environment's check list |
-| [deploy/](deploy/) | Agent bootstrap: `cloud-init.yaml`, `user-data.ps1`, `agenthall.service` |
+| [deploy/client/](deploy/client/) | Agent build and bootstrap: `build-agents.sh`, `cloud-init.yaml`, `user-data.ps1`, `agenthall.service` |
 
 ## License
 

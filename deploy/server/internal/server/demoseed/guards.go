@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package demoseed fills a development database with sample data so every screen of the web UI
-// has rows (ADR 0025, "Seed data"). Only Agenthall-server seed-demo imports it: serve never does, and a
+// has rows (ADR 0025, "Seed data"). Only agenthall-server seed-demo imports it: serve never does, and a
 // test in internal/server/cli checks the import graph.
 package demoseed
 

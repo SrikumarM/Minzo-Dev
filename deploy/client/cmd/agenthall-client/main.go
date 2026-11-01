@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Command Agenthall is the AgentHall agent: it runs pipeline jobs on build machines and deployment targets.
+// Command agenthall-client is the AgentHall agent: it runs pipeline jobs on build machines and deployment targets.
 package main
 
 import (

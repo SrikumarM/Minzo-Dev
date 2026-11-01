@@ -1,9 +1,9 @@
 # Task map: source catalogue → platform tasks
 
-> Status: `Agenthall-migrate` is implemented after v1 (2026-10-29); its generator reads this table.
+> Status: `agenthall-migrate` is implemented after v1 (2026-10-29); its generator reads this table.
 
 This is the canonical map from every task in the Azure Pipelines task reference to the
-platform's own task. Writers of `docs/tasks/*` use it for names and tiers, and `Agenthall-migrate`
+platform's own task. Writers of `docs/tasks/*` use it for names and tiers, and `agenthall-migrate`
 uses it to rename tasks. It is the only place, together with
 [README.md](README.md), that names source tasks.
 
@@ -31,7 +31,7 @@ uses it to rename tasks. It is the only place, together with
 - **Source versions** are the latest the reference lists. A writer who finds a newer one
   corrects the row.
 - **Note.** A Svc row names the platform service the task needs (`needs ...`), and a Dep row
-  names its replacement task when it has one (`use ...`). `Agenthall-migrate` puts both in its TODO
+  names its replacement task when it has one (`use ...`). `agenthall-migrate` puts both in its TODO
   comments, and its generator fails on a Svc row without `needs `.
 
 ## Map

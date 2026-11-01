@@ -124,7 +124,7 @@ export default function Robots({ session }) {
   );
 }
 
-const shownMessage = `Copy it now: it is shown only once. Register an agent with Agenthall configure --token and this value. ${WARNING}`;
+const shownMessage = `Copy it now: it is shown only once. Register an agent with agenthall-client configure --token and this value. ${WARNING}`;
 
 function CreateRobot({ onClose }) {
   const [form, setForm] = useState(blankTargets);

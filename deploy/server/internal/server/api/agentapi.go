@@ -107,7 +107,7 @@ func (s *Server) agentGate(c *agentCall, rt agentRoute) error {
 
 var (
 	errAgentUnauthorized = &apiError{status: http.StatusUnauthorized, code: protocol.CodeUnauthorized,
-		msg: "the server refused this agent's credential; run Agenthall configure again"}
+		msg: "the server refused this agent's credential; run agenthall-client configure again"}
 	errJobToken = &apiError{status: http.StatusUnauthorized, code: protocol.CodeJobTokenInvalid,
 		msg: "the job token is not valid for a running dispatch of this agent"}
 )
@@ -292,7 +292,8 @@ func (s *Server) heartbeat(c *agentCall) error {
 		return err
 	}
 	out := protocol.HeartbeatResponse{Cancel: res.Cancel, Drain: !res.Enabled}
-	if res.UpdateVersion != "" && res.UpdateVersion != b.Version && (res.UpdateStatus == "pending" || res.UpdateStatus == "updating") {
+	// Only an idle agent is told to update; a busy one gets it on the first heartbeat after its job.
+	if b.Status == protocol.StatusIdle && res.UpdateVersion != "" && res.UpdateVersion != b.Version && (res.UpdateStatus == "pending" || res.UpdateStatus == "updating") {
 		if rel, e := s.agentRelease(c.key.OS, c.key.Arch); e == nil {
 			out.Update = &rel
 		}

@@ -17,25 +17,22 @@ import (
 	"github.com/batikair/pipelines/internal/protocol"
 )
 
-// ErrRefused ends Run when the server refuses the agent's credential; Agenthall then exits 3.
-var ErrRefused = errors.New("the server refused this agent's credential; run Agenthall configure again")
+// ErrRefused ends Run when the server refuses the agent's credential; agenthall-client then exits 3.
+var ErrRefused = errors.New("the server refused this agent's credential; run agenthall-client configure again")
 
 // ErrUpdateReady asks the command to exit after a verified replacement has been staged.
 var ErrUpdateReady = errors.New("an AgentHall update is ready; restart the service")
 
 // Loop is a running agent: a heartbeat every Heartbeat, and one job poll at a time while idle.
 type Loop struct {
-	Client        *Client
-	Log           *slog.Logger
-	Caps          map[string]string // sent with heartbeats until one is accepted (AS14)
-	Heartbeat     time.Duration
-	PollWait      time.Duration
-	Runner        Runner
-	Version       string
-	Update        func(context.Context, protocol.AgentUpdate) error
-	UpdateVersion string
-	UpdateStatus  string
-	UpdateError   string
+	Client    *Client
+	Log       *slog.Logger
+	Caps      map[string]string // sent with heartbeats until one is accepted (AS14)
+	Heartbeat time.Duration
+	PollWait  time.Duration
+	Runner    Runner
+	Version   string
+	Update    func(context.Context, protocol.AgentUpdate) error // stages the new executable (ADR 0034); nil ignores updates
 
 	// Sleep waits d or until ctx ends; nil is a real wait. Tests replace it.
 	Sleep func(ctx context.Context, d time.Duration)
@@ -48,7 +45,8 @@ type Loop struct {
 	ctl      *executor.Control // the current job's control, or nil
 	stops    int               // stop signals received
 	killed   bool
-	stopped  chan struct{} // closed by the first stop signal
+	stopped  chan struct{}             // closed by the first stop signal
+	updFail  protocol.HeartbeatRequest // the last failed update, sent until a heartbeat is accepted
 }
 
 // Runner runs a claimed job under ctl and returns the request to complete it with, and false
@@ -169,8 +167,10 @@ func refusedOrNil(err error) error {
 // beat sends one heartbeat with the agent's status, handles the answer and returns its cancel
 // list. A cancel naming the running dispatch cancels its job (R36).
 func (l *Loop) beat(ctx context.Context) ([]int64, error) {
-	req := protocol.HeartbeatRequest{Status: protocol.StatusIdle, Version: l.Version,
-		UpdateVersion: l.UpdateVersion, UpdateStatus: l.UpdateStatus, UpdateError: l.UpdateError}
+	l.mu.Lock()
+	req := protocol.HeartbeatRequest{Status: protocol.StatusIdle, Version: l.Version, UpdateVersion: l.updFail.UpdateVersion,
+		UpdateStatus: l.updFail.UpdateStatus, UpdateError: l.updFail.UpdateError}
+	l.mu.Unlock()
 	if id := l.current.Load(); id != 0 {
 		req.Status, req.DispatchID = protocol.StatusBusy, &id
 	}
@@ -194,20 +194,28 @@ func (l *Loop) beat(ctx context.Context) ([]int64, error) {
 	if err != nil {
 		return nil, err
 	}
-	// A successful heartbeat acknowledges the detached updater's result. Do not let that old
-	// result interfere with a later release request.
-	l.UpdateVersion, l.UpdateStatus, l.UpdateError = "", "", ""
+	l.mu.Lock()
+	l.updFail = protocol.HeartbeatRequest{} // the server has the failure now
+	l.mu.Unlock()
 	if sendCaps {
 		l.capsSent.Store(true)
 	}
+	// An update is taken only while no job runs; the server holds back claims from an agent with
+	// an update requested, so none starts meanwhile.
 	if resp.Update != nil && l.current.Load() == 0 && l.Update != nil {
 		l.drained.Store(true)
 		if err := l.Update(ctx, *resp.Update); err != nil {
-			l.UpdateVersion, l.UpdateStatus, l.UpdateError = resp.Update.Version, "failed", err.Error()
+			l.mu.Lock()
+			l.updFail = protocol.HeartbeatRequest{UpdateVersion: resp.Update.Version, UpdateStatus: "failed", UpdateError: err.Error()}
+			l.mu.Unlock()
 			l.Log.Error("agent update failed", "version", resp.Update.Version, "err", err)
 			return nil, err
 		}
-		return nil, ErrUpdateReady
+		// A claim already in flight when the update was asked for may have started a job during the
+		// download; the new executable then waits for the next restart instead of killing the job.
+		if l.current.Load() == 0 {
+			return nil, ErrUpdateReady
+		}
 	}
 	if was := l.drained.Swap(resp.Drain); was != resp.Drain {
 		l.Log.Info("drain changed", "drained", resp.Drain)

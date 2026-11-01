@@ -7,6 +7,7 @@ package service
 import (
 	"fmt"
 	"log/slog"
+	"os"
 	"strings"
 	"time"
 
@@ -158,9 +159,12 @@ func (h *handler) Execute(_ []string, r <-chan svc.ChangeRequest, s chan<- svc.S
 			s <- status
 		case h.code = <-done:
 			// A service-specific exit code is a non-crash failure, so exit 3 does not restart.
-			// Exit 4 is the updater handoff and deliberately uses a Win32 failure so recovery
-			// restarts the service after the detached helper has swapped the executable.
-			return h.code != 4, uint32(h.code)
+			// Exit 4 follows a self-update swap (ADR 0034): leaving without reporting STOPPED counts
+			// as a crash, so the recovery actions start the new binary.
+			if h.code == 4 {
+				os.Exit(4)
+			}
+			return true, uint32(h.code)
 		}
 	}
 }

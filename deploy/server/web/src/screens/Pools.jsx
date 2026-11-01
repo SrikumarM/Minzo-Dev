@@ -54,6 +54,7 @@ export default function Pools({ session }) {
   const pools = usePoll(() => everyPage('/api/pools'), 15000);
   const [creating, setCreating] = useState(false);
   const [removing, setRemoving] = useState(null);
+  const [updating, setUpdating] = useState(null);
   const toast = useToast();
   const canDelete = session.can('pools.delete');
   const canUpdate = session.can('agents.update');
@@ -92,13 +93,7 @@ export default function Pools({ session }) {
                   {(canDelete || canUpdate) && (
                     <span className="ml-2 inline-block align-middle">
                       <OverflowMenu label={`More actions for pool ${p.name}`} items={[
-                        canUpdate && { label: 'Update all agents', onSelect: async () => {
-                          try {
-                            const r = await api(`/api/pools/${p.id}/agents/update`, { method: 'POST' });
-                            toast(`Update requested for ${r.agents} agents in ${p.name}`);
-                            pools.reload();
-                          } catch (e) { toast(e.message || 'Pool update failed'); }
-                        } },
+                        canUpdate && { label: 'Update all agents', onSelect: () => setUpdating(p) },
                         canDelete && { label: 'Delete', danger: true, onSelect: () => setRemoving(p) },
                       ].filter(Boolean)} />
                     </span>
@@ -116,6 +111,17 @@ export default function Pools({ session }) {
             setRemoving(null);
             if (!done) return;
             toast(`Pool ${removing.name} deleted`);
+            pools.reload();
+          }}
+        />
+      )}
+      {updating && (
+        <UpdateAll
+          pool={updating}
+          onClose={(n) => {
+            setUpdating(null);
+            if (n == null) return;
+            toast(`Update requested for ${n} ${n === 1 ? 'agent' : 'agents'} in ${updating.name}`);
             pools.reload();
           }}
         />
@@ -193,6 +199,20 @@ function NewPool({ onClose }) {
       <Field label="Description">
         <input maxLength={500} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
       </Field>
+    </Dialog>
+  );
+}
+
+// UpdateAll asks before it tells every agent of the pool to update; an agent restarts when it does.
+function UpdateAll({ pool, onClose }) {
+  const act = useAction();
+  const submit = async () => {
+    const r = await act.run(() => api(`/api/pools/${pool.id}/agents/update`, { method: 'POST' }));
+    if (r) onClose(r.value?.agents ?? 0);
+  };
+  return (
+    <Dialog size="sm" title={`Update all agents in ${pool.name}?`} onClose={() => onClose(null)} onSubmit={submit} submitLabel="Update agents" busy={act.busy} error={act.error}>
+      <p>Every agent of the pool {pool.name} that runs an older version is asked to update agenthall-client to the server's version.</p>
     </Dialog>
   );
 }

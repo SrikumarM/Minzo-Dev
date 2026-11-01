@@ -172,7 +172,7 @@ steps:
   - task: ComposeServices@1
     inputs:
       containerregistrytype: Container Registry
-      dockerComposeFile: deploy/docker-compose.yml
+      dockerComposeFile: deploy/server/docker-compose.yml
       action: Run a specific service
       serviceName: migrate
       detached: false

@@ -66,7 +66,7 @@ export default function Tokens({ session }) {
   const rows = (list.data?.items ?? []).filter((t) => matches(t, search) && (!state || tokenState(t, now).label === state));
   return (
     <>
-      <PageHeader title="Tokens" description="Registration tokens register agents with Agenthall configure --token and expire within 365 days." actions={create} />
+      <PageHeader title="Tokens" description="Registration tokens register agents with agenthall-client configure --token and expire within 365 days." actions={create} />
       <Toolbar searchLabel="Search tokens" search={search} onSearch={setSearch} count={list.data && counted(rows.length, 'token')}>
         <select aria-label="State" value={state} onChange={(e) => setState(e.target.value)}>
           <option value="">All states</option>
@@ -310,7 +310,7 @@ function CreateToken({ onClose }) {
     return (
       <ShownOnce
         title="Registration token created"
-        message="Copy it now: it is shown only once. Register an agent with Agenthall configure --token and this value."
+        message="Copy it now: it is shown only once. Register an agent with agenthall-client configure --token and this value."
         label={`Token for ${created.name}`}
         value={created.token}
         onClose={onClose}

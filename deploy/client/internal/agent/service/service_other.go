@@ -9,7 +9,7 @@ import (
 	"log/slog"
 )
 
-var errUnsupported = errors.New("services are supported on Linux, Windows and macOS; run `Agenthall run` under your own supervisor")
+var errUnsupported = errors.New("services are supported on Linux, Windows and macOS; run `agenthall-client run` under your own supervisor")
 
 // Install is not supported on this system.
 func Install(exe, work, config string) error { return errUnsupported }

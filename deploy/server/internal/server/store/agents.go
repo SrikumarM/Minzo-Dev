@@ -114,12 +114,35 @@ func RequestAgentUpdate(ctx context.Context, db DB, id int64, version string) er
 		update_error = '', update_requested_at = now(), update_finished_at = NULL WHERE id = $1`, id, version))
 }
 
-// RequestPoolUpdate asks every agent of pool id not already on version to update.
-func RequestPoolUpdate(ctx context.Context, db DB, poolID int64, version string) (int64, error) {
-	tag, err := db.Exec(ctx, `UPDATE agents SET update_requested_version = $2, update_status = 'pending',
-		update_error = '', update_requested_at = now(), update_finished_at = NULL
-		WHERE pool_id = $1 AND version <> $2 AND lower(os) IN ('linux','windows') AND lower(arch) IN ('x64','amd64')`, poolID, version)
-	return tag.RowsAffected(), err
+// RequestPoolUpdate asks every agent of pool id for which target answers a version to update to
+// it, and returns how many it asked.
+func RequestPoolUpdate(ctx context.Context, tx pgx.Tx, poolID int64, target func(os, arch, version string) (string, bool)) (int64, error) {
+	rows, err := tx.Query(ctx, `SELECT id, os, arch, version FROM agents WHERE pool_id = $1 FOR UPDATE`, poolID)
+	if err != nil {
+		return 0, err
+	}
+	want := map[int64]string{}
+	for rows.Next() {
+		var id int64
+		var os, arch, v string
+		if err := rows.Scan(&id, &os, &arch, &v); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		if to, ok := target(os, arch, v); ok {
+			want[id] = to
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	for id, v := range want {
+		if err := RequestAgentUpdate(ctx, tx, id, v); err != nil {
+			return 0, err
+		}
+	}
+	return int64(len(want)), nil
 }
 
 // DeleteAgent deletes agent id with its resources. The dispatch it runs and the queued ones pinned
@@ -406,7 +429,7 @@ func resolveEnvironment(allowed []string, name string) (string, error) {
 
 // Beat is one heartbeat.
 type Beat struct {
-	AgentID       int64
+	AgentID       int64 // 0: the credential alone names the agent
 	SecretHash    []byte
 	Status        string
 	DispatchID    *int64            // the dispatch the agent reports running
@@ -444,7 +467,7 @@ func Heartbeat(ctx context.Context, tx pgx.Tx, b Beat) (BeatResult, error) {
 		update_requested_version = CASE WHEN update_requested_version = $5 OR ($6 = 'failed' AND update_requested_version = $8) THEN NULL ELSE update_requested_version END,
 		update_error = CASE WHEN $6 <> '' AND update_requested_version = $8 THEN $7 WHEN update_requested_version = $5 THEN '' ELSE update_error END,
 		update_finished_at = CASE WHEN ($6 IN ('done','failed') AND update_requested_version = $8) OR update_requested_version = $5 THEN now() ELSE update_finished_at END
-		WHERE id = $1 AND (secret_hash = $2 OR (access_hash = $2 AND access_expires_at > now()))
+		WHERE ($1::bigint = 0 OR id = $1) AND (secret_hash = $2 OR (access_hash = $2 AND access_expires_at > now()))
 		RETURNING id, enabled, coalesce(update_requested_version, ''), update_status`,
 		b.AgentID, b.SecretHash, b.Status, nullMap(b.Capabilities), b.Version, b.UpdateStatus, b.UpdateError, b.UpdateVersion).
 		Scan(&out.AgentID, &out.Enabled, &out.UpdateVersion, &out.UpdateStatus)

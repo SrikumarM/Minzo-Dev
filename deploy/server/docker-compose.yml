@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 #
-# Agenthall-server with PostgreSQL 16 and an S3-compatible bucket, for one host.
+# agenthall-server with PostgreSQL 16 and an S3-compatible bucket, for one host.
 # Default: the bucket lives in AWS S3 or OCI Object Storage (set the CI_S3_* lines in .env).
 # On-premises with no cloud bucket: uncomment the three blocks marked "ON-PREM ONLY" below (the
 # SeaweedFS store, its bucket creation, the server's depends_on, and the objects-data volume) and use the
