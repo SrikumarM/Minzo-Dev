@@ -121,7 +121,7 @@ first production quarter.
 │ [artifacts] S3-compatible presigned PUT/GET (server-held creds/IAM role)               │
 │ [secrets] AES-256-GCM at rest · second-pass log scrub   [cron] schedules               │
 │ [status reporter] run state ─► git_status_outbox ─► any replica claims (SKIP LOCKED)   │
-│   ─► post ci/<statusName> to the host · retry with backoff                             │
+│   ─► post agenthall/<statusName> to the host · retry with backoff                             │
 │ [web] React SPA (go:embed) + SSE live logs                                             │
 └───────────────┬───────────────────────────────────────────────────────▲────────────────┘
                 ▼ PostgreSQL                                              │ HTTPS, outbound only
@@ -140,7 +140,7 @@ first production quarter.
 | Webhook receiver | `api` (`hooks.go`), `gitprovider` | `POST /api/hooks/{connectionId}` since M6: verify the request per connection kind (constant-time compare; `gitlab` and `ms-git-repos` from the headers before the body is read), keep delivery ids for 10 min against replays, normalize push and PR events per kind, and record each change ([dedup](git-hosts.md#4-deduplication)). | every replica |
 | Trigger poller | `gitprovider` | Since M6, for `poll` and `both` connections: claim due repositories (`FOR UPDATE SKIP LOCKED` plus a 2 min lease), list refs with `git ls-remote` and open pull requests through the host API, and record each change. `CI_GIT_POLL_WORKERS` loops per replica. See [git-hosts.md](git-hosts.md#3-polling). | every replica |
 | Trigger queue worker and run creation | `runs` | Since M6: claim `trigger_events` rows (`FOR UPDATE SKIP LOCKED` plus a 2 min lease, 2 loops per replica, a 1 s poll and a local wake-up), match each event to pipelines with their trigger, PR, schedule and resource filters, keep each pipeline's default-branch rules, and create runs. Also creates manual runs for `POST …/queue`. Since M7 it also cancels a pull request's older runs (`pr.autoCancel`), writes the neutral pass, recomputes the commit's git status, and starts pipeline triggers from `run_finished` events. See [git-hosts.md](git-hosts.md#4-deduplication). | every replica |
-| Status reporter | `gitprovider` | Since M7. Ownership: `Recompute` runs inside each transaction that changes a run's state, takes an advisory lock per commit and status name, computes the one status of the pipeline on the commit, and upserts its `git_status_outbox` row when the state or description changed. Delivery: two worker loops per replica claim one due row at a time (`FOR UPDATE SKIP LOCKED`, a 60 s lease), post it as `ci/<statusName>` with a 20 s timeout, and retry with backoff. They look every second, and a recompute on the same replica wakes them. See [git-hosts.md](git-hosts.md#54-delivery-through-an-outbox). | every replica |
+| Status reporter | `gitprovider` | Since M7. Ownership: `Recompute` runs inside each transaction that changes a run's state, takes an advisory lock per commit and status name, computes the one status of the pipeline on the commit, and upserts its `git_status_outbox` row when the state or description changed. Delivery: two worker loops per replica claim one due row at a time (`FOR UPDATE SKIP LOCKED`, a 60 s lease), post it as `agenthall/<statusName>` with a 20 s timeout, and retry with backoff. They look every second, and a recompute on the same replica wakes them. See [git-hosts.md](git-hosts.md#54-delivery-through-an-outbox). | every replica |
 | Git mirror cache | `gitprovider` | Since M6: one bare repository per repository in `CI_GIT_CACHE_DIR`, made with `git init --bare` (`gc.auto=0`) and fetched on demand with `git fetch`; read with `ls-remote`, `cat-file`, `rev-parse`, `diff`, `merge-base`, `log` and `for-each-ref` ([ADR 0014](adr/0014-git-mirrors-proxy-and-trigger-queue.md)). | every replica |
 | Compiler | `compiler`, `internal/pipeline/*` | Fetch YAML at a SHA through the mirror; pin repository resources; expand templates; evaluate `${{ }}`; normalize shorthands to tasks; validate; emit Plan JSON and `templates_used`. Trigger matching happens in `runs`. | every replica |
 | Configuration | `config` | Read and check the `CI_` environment variables. | every replica |
@@ -245,7 +245,7 @@ and `scheduler` share them without an import cycle.
     result.
 13. **Status.** From queue to result, each state change of the run is written to
     `git_status_outbox` when its connection has `reportStatus` on. A status worker posts it to the
-    host as `ci/<statusName>` ([git-hosts.md](git-hosts.md#5-status-reporting)). Posting never
+    host as `agenthall/<statusName>` ([git-hosts.md](git-hosts.md#5-status-reporting)). Posting never
     delays the run.
 
 ```mermaid
@@ -569,3 +569,4 @@ refused registration, with the name, pool and client address ([security.md](secu
 | [0032](adr/0032-product-name-agenthall.md) | AgentHall is the product name and existing wire names remain compatible |
 | [0033](adr/0033-agent-key-sign-in.md) | Agents use Ed25519 keys and short-lived access tokens |
 | [0034](adr/0034-agent-self-update.md) | Administrators request checksum-verified, same-server agent updates from the dashboard |
+| [0035](adr/0035-status-check-context-agenthall.md) | Git host status checks are posted as `agenthall/<statusName>` |

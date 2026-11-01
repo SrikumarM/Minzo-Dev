@@ -480,7 +480,7 @@ func PostStatus(ctx context.Context, hc *http.Client, kind, connURL, path string
 			TargetURL   string `json:"target_url,omitempty"`
 			Description string `json:"description"`
 			Context     string `json:"context"`
-		}{s.State, s.Link, s.Description, "ci/" + s.Name})
+		}{s.State, s.Link, s.Description, "agenthall/" + s.Name})
 	case GitLab:
 		// The project path is one escaped segment: group%2Fapp.
 		u := base.JoinPath("api/v4").String() + "/projects/" + url.PathEscape(path) + "/statuses/" + url.PathEscape(s.SHA)
@@ -490,7 +490,7 @@ func PostStatus(ctx context.Context, hc *http.Client, kind, connURL, path string
 			TargetURL   string `json:"target_url,omitempty"`
 			Description string `json:"description"`
 			Ref         string `json:"ref,omitempty"`
-		}{s.State, "ci/" + s.Name, s.Link, s.Description, s.Ref})
+		}{s.State, "agenthall/" + s.Name, s.Link, s.Description, s.Ref})
 	case MSGit:
 		project, repo, err := msgitSplit(path)
 		if err != nil {
@@ -511,7 +511,7 @@ func PostStatus(ctx context.Context, hc *http.Client, kind, connURL, path string
 			Description string        `json:"description"`
 			TargetURL   string        `json:"targetUrl,omitempty"`
 			Context     statusContext `json:"context"`
-		}{s.State, s.Description, s.Link, statusContext{"ci", s.Name}})
+		}{s.State, s.Description, s.Link, statusContext{"agenthall", s.Name}})
 	}
 	return fmt.Errorf("a %s connection has no status API", kind)
 }

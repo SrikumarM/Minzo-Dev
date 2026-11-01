@@ -240,7 +240,7 @@ For each run on a `github`, `gitlab` or `ms-git-repos` connection with `reportSt
 
 | Item | Rule |
 |---|---|
-| Check name | `ci/<statusName>`. `statusName` is a pipeline field. It defaults to the pipeline name at creation and cannot be changed afterwards ([TD-79](tech-debt.md#register)) |
+| Check name | `agenthall/<statusName>`. `statusName` is a pipeline field. It defaults to the pipeline name at creation and cannot be changed afterwards ([TD-79](tech-debt.md#register)) |
 | Uniqueness | `statusName` is unique among the pipelines that build the same host repository through a `github`, `gitlab` or `ms-git-repos` connection, whether or not that connection reports. Repositories and names are compared after normalizing: lowercase host, path and `statusName`, no trailing `.git`. A pipeline create, or a connection URL change, that collides returns `409 conflict`, so two pipelines never write one required check, even after reporting is switched on later |
 | Commit | A pull request run reports on the pull request's head commit, `System.PullRequest.SourceCommitId` ([variables.md](variables.md)). Every other run reports on the commit it built, `Build.SourceVersion`. A run without a commit, and a redeploy run, is never reported |
 | Repository | The pipeline's own repository only. Repository resources get no status |
@@ -277,7 +277,7 @@ Reporting never delays or changes a run. Runs move on whether or not a post succ
 
 ### 5.3 One status when several runs share a commit
 
-Several runs of one pipeline can build the same commit: a push run and a pull request run from one push, a manual run, a re-run (a redeploy takes no part). Several pull requests can also share one head commit. On GitHub and GitLab they all write the same `ci/<statusName>` on that commit, so the server computes one status for it whenever one of those runs changes state:
+Several runs of one pipeline can build the same commit: a push run and a pull request run from one push, a manual run, a re-run (a redeploy takes no part). Several pull requests can also share one head commit. On GitHub and GitLab they all write the same `agenthall/<statusName>` on that commit, so the server computes one status for it whenever one of those runs changes state:
 
 1. **Pull request result.** For each open pull request whose recorded head is the commit, its result is its newest pull request run of the pipeline on that commit, or its neutral pass when that is newer. A re-run replaces only its own pull request's earlier result, so a re-run can clear an earlier failure.
 2. **Pull requests outrank other runs.** When at least one pull request has a result on the commit, the status is the worst of those results: `failed` and `canceled`, then `pending` and `running`, then `succeeded` and the neutral pass. Among equal results, the lowest pull request number owns the status. Push and manual runs on that commit are not posted.
@@ -345,9 +345,9 @@ GitLab's `skipped` is not used for the neutral pass. With "Pipelines must succee
 
 | Host | Call | Name and limits |
 |---|---|---|
-| `github` | `POST /repos/{owner}/{repo}/statuses/{sha}` with `state`, `target_url`, `description`, `context` | `context` = `ci/<statusName>`. At most 1,000 statuses per commit and context. Length limits of `description` and `context`: **TBD** |
-| `gitlab` | `POST /projects/:id/statuses/:sha` with `state`, `name`, `target_url`, `description`, `ref` | `name` = `ci/<statusName>`. `ref` = the branch or tag name, without `refs/heads/` or `refs/tags/`; for a pull request run, the pull request's source branch. `name`, `target_url`, `description` and `ref` are at most 255 characters each. Each post creates or updates an external pipeline, which "Pipelines must succeed" counts |
-| `ms-git-repos` | The commit target: `POST …/commits/{sha}/statuses`. Each pull request target: `POST …/pullRequests/{id}/statuses`. `api-version=7.1` | `context` = `{"genre": "ci", "name": "<statusName>"}`, so the policy reads it as `ci/<statusName>`. The merge policy reads pull request statuses; whether a commit status alone satisfies it: **TBD**. Pull request statuses are posted without an iteration ([TD-31](tech-debt.md#register)) |
+| `github` | `POST /repos/{owner}/{repo}/statuses/{sha}` with `state`, `target_url`, `description`, `context` | `context` = `agenthall/<statusName>`. At most 1,000 statuses per commit and context. Length limits of `description` and `context`: **TBD** |
+| `gitlab` | `POST /projects/:id/statuses/:sha` with `state`, `name`, `target_url`, `description`, `ref` | `name` = `agenthall/<statusName>`. `ref` = the branch or tag name, without `refs/heads/` or `refs/tags/`; for a pull request run, the pull request's source branch. `name`, `target_url`, `description` and `ref` are at most 255 characters each. Each post creates or updates an external pipeline, which "Pipelines must succeed" counts |
+| `ms-git-repos` | The commit target: `POST …/commits/{sha}/statuses`. Each pull request target: `POST …/pullRequests/{id}/statuses`. `api-version=7.1` | `context` = `{"genre": "agenthall", "name": "<statusName>"}`, so the policy reads it as `agenthall/<statusName>`. The merge policy reads pull request statuses; whether a commit status alone satisfies it: **TBD**. Pull request statuses are posted without an iteration ([TD-31](tech-debt.md#register)) |
 
 ## 7. Host setup
 
@@ -365,7 +365,7 @@ Give each connection the token with the least reach that still does the job.
 - Do not use classic GitHub tokens. Reading a private repository needs the full `repo` scope, which can also push to every repository the user can reach.
 - Do not use a personal GitLab token with `api` scope for a real user. It can write through the API to every project that user can reach.
 - On GitLab, Developers reportedly get `403` when posting statuses on protected branches. Whether Maintainer is required there: **TBD**.
-- The token used for polling and status reporting stays on the server. The compiler rejects, with a diagnostic, any step input that references a git connection with `reportStatus` on or `triggerMode` `poll` or `both`, and the server never places such a connection in a job: since M7 the scheduler checks the step inputs again when it starts a job, and fails the job when one names such a connection. A pull request author can edit the pipeline YAML, so without this rule a step could carry out a token that forges `ci/<statusName>`. Pipeline steps that call the host, such as `PullRequestComment@1` and `GitReleaseManage@1`, use a separate connection with only the scopes they need.
+- The token used for polling and status reporting stays on the server. The compiler rejects, with a diagnostic, any step input that references a git connection with `reportStatus` on or `triggerMode` `poll` or `both`, and the server never places such a connection in a job: since M7 the scheduler checks the step inputs again when it starts a job, and fails the job when one names such a connection. A pull request author can edit the pipeline YAML, so without this rule a step could carry out a token that forges `agenthall/<statusName>`. Pipeline steps that call the host, such as `PullRequestComment@1` and `GitReleaseManage@1`, use a separate connection with only the scopes they need.
 - Since Tier 3 batch T3-4 the token of such a separate connection reaches the job. A task input of type `connection:git` takes a `github`, `gitlab` or `ms-git-repos` connection that neither polls nor reports status (a `generic-git` connection has no host API, so the pipeline fails to compile), and the claim delivers its kind, URL and token, as for a registry connection. The claim checks the poll and status rule again, so a connection switched to polling or reporting after the job started fails the job with `ConnectionMissing`. A job of a run from a fork receives no connection ([security.md](security.md#pull-requests-from-forks)). The tasks call the host's API from the agent, so give the connection only what its task needs:
 
   | Task | `github` (fine-grained token) | `gitlab` | `ms-git-repos` |
@@ -383,9 +383,11 @@ Run the pipeline once first, so the host has seen the check name.
 
 | Host | Steps |
 |---|---|
-| `github` | Branch protection or a ruleset: require status checks, add `ci/<statusName>`, keep the source as any source. The name appears in the list only after a status with it was posted in the last 7 days. The required check must pass on the latest commit of the pull request |
+| `github` | Branch protection or a ruleset: require status checks, add `agenthall/<statusName>`, keep the source as any source. The name appears in the list only after a status with it was posted in the last 7 days. The required check must pass on the latest commit of the pull request |
 | `gitlab` | Settings, Merge requests: turn on "Pipelines must succeed". GitLab does not select by name: every status on the head commit must pass |
-| `ms-git-repos` | Branch policies, Status checks, add a policy for `ci/<statusName>` (genre/name). Set: Required; Policy applicability "Apply by default", so a pull request cannot complete before a status arrives; Reset conditions "Reset status whenever there are new changes"; Authorized account = the connection's account, so no other account can satisfy the policy |
+| `ms-git-repos` | Branch policies, Status checks, add a policy for `agenthall/<statusName>` (genre/name). Set: Required; Policy applicability "Apply by default", so a pull request cannot complete before a status arrives; Reset conditions "Reset status whenever there are new changes"; Authorized account = the connection's account, so no other account can satisfy the policy |
+
+Before this change the check was named `ci/<statusName>`; a host rule that still requires that name must be changed to `agenthall/<statusName>` ([ADR 0035](adr/0035-status-check-context-agenthall.md)). The old name is not posted any more.
 
 Without "Reset status whenever there are new changes", a pass from an earlier push can complete a pull request whose new commits were never built. Whether the reset applies to a status posted without an iteration: **TBD** ([TD-31](tech-debt.md#register)).
 

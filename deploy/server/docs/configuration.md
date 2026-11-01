@@ -193,6 +193,16 @@ before the agents.
    with a default changes metadata only, but the new indexes on `run_stages`, `run_jobs` and
    `artifacts` are built while those tables are locked, so the pause grows with their size.
 
+### Upgrading to the `agenthall/` check name
+
+Status checks are now posted as `agenthall/<statusName>` instead of `ci/<statusName>`
+([ADR 0035](adr/0035-status-check-context-agenthall.md)). Before the first run on the new version,
+change every GitHub branch protection or ruleset, and every ms-git-repos status-check policy
+(genre `agenthall`), that requires `ci/<statusName>` so that it requires `agenthall/<statusName>`.
+Until you do, a required check is never satisfied and pull requests wait. The server posts only the
+new name and does not post the old one; GitLab needs no change ("Pipelines must succeed" ignores
+names).
+
 ### Environment variables
 
 | Variable | Default | Required | Description |

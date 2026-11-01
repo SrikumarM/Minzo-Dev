@@ -310,7 +310,7 @@ A star belongs to the user and follows the pipeline into any folder. It is a per
 
 Route `/p/{project}/pipelines/{id}`.
 
-- **Header:** a back arrow to Pipelines, the name (with a **Disabled** chip while the pipeline is disabled), "Folder `<path>`" or "No folder", and the facts: connection, repository and default branch, YAML path, and the status check name `ci/<statusName>` ([git-hosts.md](git-hosts.md#51-what-is-reported)).
+- **Header:** a back arrow to Pipelines, the name (with a **Disabled** chip while the pipeline is disabled), "Folder `<path>`" or "No folder", and the facts: connection, repository and default branch, YAML path, and the status check name `agenthall/<statusName>` ([git-hosts.md](git-hosts.md#51-what-is-reported)).
 - **Data:** the pipeline comes from the project's pipeline list, because there is no single-pipeline `GET` ([TD-84](tech-debt.md#register)). Each tab polls every 15 s.
 
 | Action | Permission | Calls |
@@ -418,7 +418,7 @@ Three tabs, **Summary** (default), **Tests** (since the fifth Tier 2 batch, [bel
 - **Errors:** compile diagnostics as `file:line:col message`, and every error issue in the timeline as `stage > job > step: message`, without the implicit stage and job names of a pipeline that declares none. An issue carries no log position (its `lineNumber` is a line of a source file), so its link opens the step's log at the first `##[error]` line that contains the issue message, else at the step's first `##[error]` line, else at its last line. An issue on a job instance, which no step reported, has no link.
 - **Stages** and **Jobs**, two sub-tabs of one card: the stage cards and the jobs view, below. A link with a `#step=` anchor opens Jobs.
 - **Repositories:** a table with the columns Resource name (the alias, `self` first), Repository (the path, with the connection's name under it), Branch/Tag, Version (the sha, 10 characters, with a copy button; the full sha on hover) and Related ("None" for a repository, or for a pipeline resource the run it was resolved from). Pipeline resources are in the same table. Below 640px each row stacks its cells under their column names.
-- **Git status:** shown when the run reports status, from `gitStatus` on [`GET /api/runs/{id}`](api/rest.md#get-apirunsid). One line: the check name `ci/<statusName>`, the state last posted, and the delivery state: delivered, pending, or failed with the host's error. See [git-hosts.md](git-hosts.md#5-status-reporting). The page reads the run every 30 s once it is final, but `gitStatus` is read with the run only while it is open, so a delivery after the run ends may show late ([TD-85](tech-debt.md#register), open item 18.5).
+- **Git status:** shown when the run reports status, from `gitStatus` on [`GET /api/runs/{id}`](api/rest.md#get-apirunsid). One line: the check name `agenthall/<statusName>`, the state last posted, and the delivery state: delivered, pending, or failed with the host's error. See [git-hosts.md](git-hosts.md#5-status-reporting). The page reads the run every 30 s once it is final, but `gitStatus` is read with the run only while it is open, so a delivery after the run ends may show late ([TD-85](tech-debt.md#register), open item 18.5).
 
 ### Tests
 
