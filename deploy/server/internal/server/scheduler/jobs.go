@@ -41,7 +41,12 @@ func startJob(ctx context.Context, rc *runCtx, in *instance) error {
 		return err
 	}
 	minutes := cmp.Or(in.job.TimeoutInMinutes, schema.MaxJobTimeout)
-	if _, err := rc.dispatch(ctx, in, store.NewDispatch{PoolID: pool, Demands: rc.taskDemands(in.job.Pool.Demands, in.job.Steps), TimeoutMinutes: minutes,
+	demands := rc.taskDemands(in.job.Pool.Demands, in.job.Steps)
+	if in.job.Container != nil {
+		// the steps run in the job container, whose image brings their tools: the host needs only docker
+		demands = append(slices.Clone(in.job.Pool.Demands), "docker")
+	}
+	if _, err := rc.dispatch(ctx, in, store.NewDispatch{PoolID: pool, Demands: demands, TimeoutMinutes: minutes,
 		CancelTimeoutMinutes: cmp.Or(in.job.CancelTimeoutInMinutes, schema.MaxCancelTimeout)}, vars, nil); err != nil {
 		return err
 	}
