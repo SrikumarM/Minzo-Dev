@@ -1,0 +1,6 @@
+# Keep host build output and secrets out of the image build. node_modules copied from another OS
+# would overwrite the image's own npm ci install and break `vite` (no exec bit).
+web/node_modules
+web/dist
+.env
+tls
