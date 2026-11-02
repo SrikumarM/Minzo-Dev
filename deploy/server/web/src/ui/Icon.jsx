@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Icon: a status lamp, drawn inline (no image request). A filled disc with a knocked-out mark is
-// a settled state; a ring is a state still open. Running spins; under reduced motion it pulses gently instead (app.css .lamp-spin).
+// a settled state; a ring is a state still open. Running spins; under reduced motion the whole lamp pulses instead (app.css .lamp-live).
 // Props: name, a lamp from lib/status.js (succeeded, issues, failed, canceled, running, queued,
 // held, waiting, skipped, idle, busy, offline, disabled, unknown); size (px, default 16).
 // Decorative: the label is beside it. data-lamp names the lamp for the stage graph and the flows.
@@ -53,7 +53,7 @@ export function Icon({ name, size = 16 }) {
   return (
     <svg
       data-lamp={name}
-      className={`shrink-0 ${TEXT[TONE[name] ?? 'idle']}`}
+      className={`shrink-0 ${TEXT[TONE[name] ?? 'idle']}${base === 'spin' ? ' lamp-live' : ''}`}
       viewBox="0 0 16 16"
       width={size}
       height={size}
