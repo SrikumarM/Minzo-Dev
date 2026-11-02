@@ -13,6 +13,8 @@ import { Confirm } from '../ui/Confirm.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Field } from '../ui/Field.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
+import { Tabs } from '../ui/Tabs.jsx';
+import { Preferences } from './Preferences.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { Table } from '../ui/Table.jsx';
 import { Time } from '../ui/Time.jsx';
@@ -53,7 +55,24 @@ export function PasswordForm({ submitLabel, onDone }) {
   );
 }
 
-export default function Account({ session }) {
+const TABS = [
+  { id: 'account', label: 'Account' },
+  { id: 'preferences', label: 'Preferences' },
+];
+
+// The address /account?tab=preferences opens the Preferences tab.
+export default function Account({ session, query }) {
+  const [tab, setTab] = useState(query?.get('tab') === 'preferences' ? 'preferences' : 'account');
+  return (
+    <>
+      <PageHeader title="My account" description={`Signed in as ${session.me.username}.`} />
+      <Tabs label="Account views" tabs={TABS} value={tab} onChange={setTab} />
+      {tab === 'preferences' ? <Preferences session={session} /> : <AccountTab />}
+    </>
+  );
+}
+
+function AccountTab() {
   const tokens = usePoll(() => everyPage('/api/me/tokens'), 15000);
   const [creating, setCreating] = useState(false);
   const [revoking, setRevoking] = useState(null);
@@ -61,7 +80,6 @@ export default function Account({ session }) {
   const now = Date.now();
   return (
     <>
-      <PageHeader title="My account" description={`Signed in as ${session.me.username}.`} />
       <Panel title="Password">
         <div className="border-t-2 border-ink px-1.5 pt-3.5">
           <p className="mb-3.5 max-w-[64ch] text-ink-2">Changing the password signs out your other sessions; API tokens keep working.</p>

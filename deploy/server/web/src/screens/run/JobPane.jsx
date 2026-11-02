@@ -22,6 +22,7 @@ import { OverflowMenu } from '../../ui/OverflowMenu.jsx';
 import { Status } from '../../ui/Status.jsx';
 import { Table } from '../../ui/Table.jsx';
 import { gutter, PlainRow, StepLog } from './StepLog.jsx';
+import { settings } from '../../lib/prefs.js';
 
 // a button or link drawn on the log pane
 const ON_LOG = 'min-h-8 border-log-dim px-3 text-sm text-log-ink hover:border-log-ink hover:bg-log-ink/10 max-sm:min-h-11';
@@ -140,8 +141,8 @@ function StepPane({ run, dispatch, log, seq, line, target, multi, onBack }) {
   const rows = useMemo(() => visibleRows(tree.nodes, isOpen), [tree, overrides, running]);
   const toggle = useCallback((g) => setOverrides((m) => new Map(m).set(g.key, !(m.has(g.key) ? m.get(g.key) : openByDefault(g, ctxRef.current)))), []);
   const setAll = (open) => setOverrides(new Map(tree.groups.map((g) => [g.key, open])));
-  const [showTs, setShowTs] = useState(false);
-  const [wrap, setWrap] = useState(true);
+  const [showTs, setShowTs] = useState(settings.logTimestamps);
+  const [wrap, setWrap] = useState(settings.logWrap);
 
   // the link to a line, or to the step
   const linkTo = (lineNo) => `${location.origin}${location.pathname}${location.search}${anchorHash({ step: seq, line: lineNo, dispatch: multi ? dispatch.id : null })}`;

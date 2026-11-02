@@ -582,3 +582,4 @@ refused registration, with the name, pool and client address ([security.md](secu
 | [0042](adr/0042-one-task-per-function.md) | One task per function: the older and compatibility tasks are removed, and a pipeline that names one is told the replacement |
 | [0043](adr/0043-single-file-artifacts-stored-as-is.md) | A single file artifact is stored as it is under its own name; a folder stays a tar.gz; the shape is read from the object key |
 | [0044](adr/0044-silent-webhook-connections-warn-and-suggest-poll.md) | A webhook-only connection that no host has called is flagged on the Connections screen, which suggests poll mode |
+| [0045](adr/0045-user-preferences.md) | A user's preferences are one server-held JSON document, read and written only through `/api/me/preferences` |

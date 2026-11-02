@@ -42,6 +42,7 @@ import { useToast } from '../ui/Toast.jsx';
 import { DeleteRun } from './run/DeleteRun.jsx';
 import { LeasesDialog } from './run/Retention.jsx';
 import { QueueDialog } from './QueueDialog.jsx';
+import { settings } from '../lib/prefs.js';
 
 const TABS = [
   { id: 'recent', label: 'Recent' },
@@ -499,7 +500,7 @@ export function RunHistory({ project, pipelineId, names, fields, title, toggle =
     addEventListener('popstate', back);
     return () => removeEventListener('popstate', back);
   }, []);
-  const base = `/api/runs?project=${encodeURIComponent(project)}${pipelineId ? `&pipelineId=${pipelineId}` : ''}${filterQuery(applied)}&limit=50`;
+  const base = `/api/runs?project=${encodeURIComponent(project)}${pipelineId ? `&pipelineId=${pipelineId}` : ''}${filterQuery(applied)}&limit=${settings.pageSize}`;
   const poll = usePoll(() => api(base), 15000, [base]);
   const [older, setOlder] = useState({ base, items: [], cursor: undefined });
   const more = useAction();

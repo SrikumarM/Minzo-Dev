@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Time: an API time in the browser's zone, relative under 7 days, the absolute time and zone on hover.
+// Time: an API time in the browser's zone (or the one chosen in Preferences), relative under 7 days
+// unless the user chose absolute times, the absolute time and zone on hover.
 // Props: iso (RFC 3339 or null, which shows a muted "-").
 // Duration: elapsed time from start to end, or to now while running. Props: start, end.
 import { useSyncExternalStore } from 'react';
 import { getTick, subscribeTick } from '../lib/clock.js';
-import { absolute, elapsed, relative } from '../lib/time.js';
+import { absolute, elapsed, relative, stamp } from '../lib/time.js';
+import { settings } from '../lib/prefs.js';
 
 const quiet = () => () => {};
 
@@ -13,7 +15,7 @@ export function Time({ iso }) {
   if (!iso) return <span className="text-ink-2">-</span>;
   return (
     <time dateTime={iso} title={absolute(iso)}>
-      {relative(iso)}
+      {settings.timestamps === 'absolute' ? stamp(iso) : relative(iso)}
     </time>
   );
 }

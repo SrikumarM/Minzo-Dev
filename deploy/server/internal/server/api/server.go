@@ -191,6 +191,8 @@ func (s *Server) table() []route {
 		pending(sessionOnly(r("POST", "/api/auth/logout", rbac.Authenticated, s.logout))),
 		pending(r("GET", "/api/me", rbac.Authenticated, s.me)),
 		pending(r("POST", "/api/me/password", rbac.Authenticated, s.changePassword)),
+		r("GET", "/api/me/preferences", rbac.Authenticated, s.myPreferences),
+		r("PUT", "/api/me/preferences", rbac.Authenticated, s.setMyPreferences),
 		r("GET", "/api/me/tokens", rbac.Authenticated, s.myTokens),
 		sessionOnly(r("POST", "/api/me/tokens", rbac.Authenticated, s.createToken)),
 		r("DELETE", "/api/me/tokens/{id}", rbac.Authenticated, s.revokeMyToken),

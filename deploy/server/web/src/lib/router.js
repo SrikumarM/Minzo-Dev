@@ -86,9 +86,13 @@ export function switchPath(path, project) {
   return projectPath(project, rest.length ? '/' + rest.join('/') : '');
 }
 
-export function landing(next, projects, last) {
-  const p = stored(projects, last) ?? projects[0];
-  return safeNext(next) ?? (p ? projectPath(p) : '/');
+// landing is where a fresh session goes: next, else the user's landing page (Preferences) in their
+// default project, else the last project used, else the first. prefs is optional.
+export function landing(next, projects, last, prefs) {
+  const p = stored(projects, prefs?.defaultProject) ?? stored(projects, last) ?? projects[0];
+  if (!p) return safeNext(next) ?? '/';
+  const page = { pipelines: '/pipelines', overview: null }[prefs?.landingPage];
+  return safeNext(next) ?? (prefs?.landingPage === 'overview' ? '/overview' : projectPath(p, page ?? ''));
 }
 
 // redirect is where a moved path goes, else null: the Approvals inbox became the Dashboard's

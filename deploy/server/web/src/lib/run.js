@@ -4,6 +4,8 @@
 // the stage cards' lines, the approvals banner, the Redeploy rule, error issues and the log line
 // they open, and the VM dispatch grid.
 import { lineKind, parseCursor } from './logs.js';
+import { settings } from './prefs.js';
+import { clockOpts, zone } from './time.js';
 
 // stageColumns lays plan stages out in dependsOn columns: a stage sits one column past its
 // deepest dependency, and each column keeps plan order. The compiler refuses cycles.
@@ -314,7 +316,8 @@ export const myPin = (leases, userId) => leases?.items.find((l) => l.kind === 'p
 export const attemptSpan = (run) => ({ start: run.attemptStartedAt ?? run.startedAt ?? null, end: run.finishedAt ?? null });
 
 // when reads a time as "24 Oct 2026, 18:46" in the given zone (the browser's by default).
-export const when = (iso, timeZone) => (iso ? new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(Date.parse(iso)) : '');
+export const when = (iso, timeZone = settings.timeZone) =>
+  iso ? new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', ...(settings.timeFormat === 'auto' ? {} : clockOpts()), timeZone: zone(timeZone) }).format(Date.parse(iso)) : '';
 
 // shortRef drops refs/heads/ and refs/tags/ from a ref.
 export const shortRef = (ref) => (ref ?? '').replace(/^refs\/(heads|tags)\//, '');

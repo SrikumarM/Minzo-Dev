@@ -2,7 +2,8 @@
 //
 // Log-line logic for the log viewer: kinds, groups, search, anchors and the job header. A line is
 // only ever rendered as text.
-import { elapsed } from './time.js';
+import { settings } from './prefs.js';
+import { clockOpts, elapsed, zone } from './time.js';
 
 // parseCursor reads an SSE event id "<stepSeq>:<lineNo>", or returns null.
 export function parseCursor(id) {
@@ -118,11 +119,12 @@ export const anchorHash = ({ step, line, dispatch }) => `#step=${step}${line ? `
 export function clock(ts) {
   const d = new Date(ts);
   if (Number.isNaN(d.getTime())) return '';
-  const p = (n, w = 2) => String(n).padStart(w, '0');
-  return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)}`;
+  return new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3, ...clockOpts(), timeZone: zone() }).format(d);
 }
 
-const WHEN = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+// auto keeps the 12-hour clock this header always had; Preferences can choose either.
+const when = (t) =>
+  new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', ...(settings.timeFormat === '24h' ? { hourCycle: 'h23' } : { hour12: true }), timeZone: zone() }).format(t);
 
 // jobHeader is the dispatch header as the pane's first lines: Pool, Image, Agent, OS, Started and
 // Duration, leaving out what the dispatch does not know.
@@ -133,7 +135,7 @@ export function jobHeader(header, startedAt, finishedAt, now = Date.now()) {
     ['Image', h.image],
     ['Agent', h.agent],
     ['OS', [h.os, h.arch].filter(Boolean).join('/')],
-    ['Started', startedAt && WHEN.format(Date.parse(startedAt)).replace(',', '')],
+    ['Started', startedAt && when(Date.parse(startedAt)).replace(',', '')],
     ['Duration', startedAt && elapsed(startedAt, finishedAt, now)],
   ];
   return rows.filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`);

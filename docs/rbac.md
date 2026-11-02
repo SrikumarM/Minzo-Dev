@@ -221,7 +221,7 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | Route | Permission |
 |---|---|
 | `POST /api/auth/login` | public |
-| `POST /api/auth/logout`, `/api/me`, `/api/me/password`, `/api/me/tokens…`, `GET /api/permissions`, `GET /api/projects` | signed-in |
+| `POST /api/auth/logout`, `/api/me`, `/api/me/password`, `/api/me/preferences` (own only),`/api/me/tokens…`, `GET /api/permissions`, `GET /api/projects` | signed-in |
 | `GET /api/roles` | signed-in; the grants of each role only with `roles.view` |
 | `/api/roles` (writes) | `roles.create`, `roles.edit`, `roles.delete` |
 | `POST /api/projects` | `projects.create` |
@@ -456,7 +456,7 @@ Events. The auth, user, role, API token, project and denial events are written s
 
 | Area | Events |
 |---|---|
-| Auth | `auth.login`, `auth.login_failed` (`data.reason`: `unknown_user`, `bad_password` or `disabled`), `auth.logout`, `auth.rate_limited`, `auth.bootstrap_admin` (`data.forced`), `auth.password_change` |
+| Auth | `auth.login`, `auth.login_failed` (`data.reason`: `unknown_user`, `bad_password` or `disabled`), `auth.logout`, `auth.rate_limited`, `auth.bootstrap_admin` (`data.forced`), `auth.password_change`, `user.preferences_update` |
 | Users and roles | `user.create`, `user.update` (display name or email), `user.disable`, `user.enable`, `user.password_reset`, `role.assign`, `role.revoke` (one row per changed assignment), `role.create`, `role.update` (old and new grants), `role.delete` |
 | API tokens | `apitoken.create`, `apitoken.revoke` |
 | Projects | `project.create` |

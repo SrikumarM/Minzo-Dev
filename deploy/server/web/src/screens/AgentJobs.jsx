@@ -15,9 +15,10 @@ import { Panel } from '../ui/Panel.jsx';
 import { Status } from '../ui/Status.jsx';
 import { Table } from '../ui/Table.jsx';
 import { Duration, Time } from '../ui/Time.jsx';
+import { settings } from '../lib/prefs.js';
 
 export function JobsTable({ path, pool = false }) {
-  const base = `${path}?limit=50`;
+  const base = `${path}?limit=${settings.pageSize}`;
   const poll = usePoll(() => api(base), 10000, [base]);
   const [older, setOlder] = useState({ base, items: [], cursor: undefined });
   const more = useAction();

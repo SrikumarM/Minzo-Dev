@@ -29,7 +29,7 @@ const KIND = {
 const ROW = 'group/row relative grid grid-cols-[var(--gw)_minmax(0,1fr)] gap-x-3 border-l-[3px] pr-4';
 // the number is the line's copy-link button; it looks like a number until the row is hovered
 const NUMBER =
-  'min-h-0 w-full justify-end gap-1 rounded-none border-0 p-0 text-right font-mono text-[12.5px] font-normal text-log-dim tabular-nums hover:bg-transparent hover:text-log-ink group-hover/row:text-log-ink focus-visible:text-log-ink';
+  'min-h-0 w-full justify-end gap-1 rounded-none border-0 p-0 text-right font-mono text-[length:var(--log-size,12.5px)] font-normal text-log-dim tabular-nums hover:bg-transparent hover:text-log-ink group-hover/row:text-log-ink focus-visible:text-log-ink';
 
 export const gutter = (digits) => ({ '--gw': `${Math.max(3, digits)}ch` });
 
@@ -123,7 +123,7 @@ export function StepLog({ rows, digits, query, current, mark, showTs, wrap, isOp
       {rows.length > 0 && (
         <div
           ref={frame}
-          className="relative min-h-0 flex-1 overflow-auto py-2 font-mono text-[12.5px] leading-5 focus-visible:-outline-offset-2"
+          className="relative min-h-0 flex-1 overflow-auto py-2 font-mono text-[length:var(--log-size,12.5px)] leading-5 focus-visible:-outline-offset-2"
           style={gutter(digits)}
           role="region"
           aria-label="Log lines"

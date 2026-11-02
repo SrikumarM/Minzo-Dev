@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { api, configure } from './lib/api.js';
 import { NAV_KEY, can, parse, scopeOf, sidebar, stateValue, stored, toggleGroup, toggleRail } from './lib/nav.js';
 import { canonicalProject, landing, redirect } from './lib/router.js';
+import { use as applyPrefs } from './lib/prefs.js';
 import { read, write } from './lib/storage.js';
 import { SessionContext, navigate, usePoll, useRoute } from './hooks.js';
 import { Diagnostics } from './ui/Diagnostics.jsx';
@@ -119,8 +120,10 @@ export default function App() {
     try {
       const me = await api('/api/me');
       if (me.mustChangePassword) return setSession({ me, roles: [], projects: [], catalogue: [] });
-      const [roles, projects, catalogue] = await Promise.all([api('/api/roles'), everyPage('/api/projects'), api('/api/permissions')]);
-      setSession({ me, roles: roles.items, projects: projects.items.map((p) => p.name), catalogue: catalogue.items });
+      const [roles, projects, catalogue, saved] = await Promise.all([api('/api/roles'), everyPage('/api/projects'), api('/api/permissions'), api('/api/me/preferences').catch(() => null)]);
+      // A server without the route, or a failed read, leaves the defaults rather than blocking the page.
+      const prefs = applyPrefs(saved);
+      setSession({ me, roles: roles.items, projects: projects.items.map((p) => p.name), catalogue: catalogue.items, prefs });
     } catch (err) {
       if (err.status === 401) setSession(null);
       else setBootError(err);
@@ -146,7 +149,7 @@ export default function App() {
   // /approvals opens the Dashboard (R81).
   let away = null;
   if (signedIn && (route.name === 'login' || (route.name === 'home' && session.projects.length > 0))) {
-    away = landing(route.query.get('next'), session.projects, remembered());
+    away = landing(route.query.get('next'), session.projects, remembered(), session.prefs);
   } else if (signedIn) {
     away = redirect(route.path, session.projects, remembered());
     // A project typed in another case becomes its stored spelling before any screen reads it (R4).
@@ -296,7 +299,11 @@ function Shell({ route, session, onSignedOut, children }) {
   const { me, projects, catalogue } = session;
   const [picked, setPicked] = useState(remembered);
   const [navOpen, setNavOpen] = useState(false);
-  const [navState, setNavState] = useState(() => parse(read(NAV_KEY)));
+  // A user who never moved the sidebar gets the starting state they chose in Preferences.
+  const [navState, setNavState] = useState(() => {
+    const kept = read(NAV_KEY);
+    return kept ? parse(kept) : { ...parse(null), rail: session.prefs.sidebarCollapsed };
+  });
   const [signOutError, setSignOutError] = useState(null);
   const [userMenu, setUserMenu] = useState(false);
   const [edges, setEdges] = useState({ top: false, bottom: false });

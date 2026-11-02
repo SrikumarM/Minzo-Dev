@@ -209,6 +209,39 @@ The new password is 12 to 256 characters and differs from the current one. The c
 
 Errors: `400 bad_request` (new password too short, too long or unchanged), `403 forbidden` (wrong current password), `429 rate_limited`.
 
+## Preferences
+
+### GET /api/me/preferences
+
+Permission: a signed-in caller; the route takes no user id, so it reads the caller's own preferences only. Always `200`: a field never saved has its default.
+
+```json
+{"theme": "system", "motion": "system", "timeZone": "", "timeFormat": "auto", "timestamps": "relative",
+ "dateFormat": "medium", "landingPage": "dashboard", "defaultProject": "", "logWrap": false,
+ "logTimestamps": false, "logFontSize": "normal", "sidebarCollapsed": false, "pageSize": 50,
+ "notifyRunFailed": false, "notifyRunSucceeded": false, "notifyEmail": ""}
+```
+
+### PUT /api/me/preferences
+
+Permission: a signed-in caller, own preferences only (a session needs `X-Requested-With: ci`). Replaces the document; a field the body leaves out takes its default, and an unknown field is `400 bad_request`. Response `200` with the stored document. Audited as `user.preferences_update`.
+
+| Field | Values |
+|---|---|
+| `theme` | `system`, `light`, `dark` |
+| `motion` | `system` (follow the operating system), `reduce` (animation off), `full` (animation on; the running lamp spins even when the system asks for reduced motion) |
+| `timeZone` | `""` (the browser's) or a zone name such as `Asia/Jakarta` or `UTC` |
+| `timeFormat` | `auto`, `12h`, `24h` |
+| `timestamps` | `relative` ("12 min ago", a date after 7 days) or `absolute` |
+| `dateFormat` | `medium` (15 Oct 2026), `iso` (2026-10-15), `dmy` (15/10/2026), `mdy` (10/15/2026) |
+| `landingPage` | `dashboard`, `pipelines`, `overview`: where sign-in lands |
+| `defaultProject` | A project name or `""` (the last project used). A name the user cannot see is ignored |
+| `logWrap`, `logTimestamps` | Whether a step log starts with long lines wrapped, and with timestamps |
+| `logFontSize` | `small`, `normal`, `large` |
+| `sidebarCollapsed` | The sidebar starts as a rail until the user changes it |
+| `pageSize` | `25`, `50`, `100`: rows per page of run lists |
+| `notifyRunFailed`, `notifyRunSucceeded`, `notifyEmail` | Saved for personal run notifications; nothing is delivered yet ([TD-271](../tech-debt.md#register)) |
+
 ## API tokens
 
 ### GET /api/me/tokens

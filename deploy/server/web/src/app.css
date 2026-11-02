@@ -43,7 +43,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme='light']) {
     --fog: #141c2e;
     --paper: #0d1424;
     --panel: #172036;
@@ -69,6 +69,36 @@
     --log-dim: #93a3c6;
     --scrim: rgb(0 0 0 / 0.6);
   }
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --fog: #141c2e;
+  --paper: #0d1424;
+  --panel: #172036;
+  --ink: #e6ebf4;
+  --ink-2: #a9b5cb;
+  --rule: #2c3852;
+  --edge: #66769a;
+  --tint: #1c2740;
+  --on-ink: #0d1424;
+  --live: #7fa2ff;
+  --ok: #4cc38a;
+  --bad: #ff7a8a;
+  --wait: #b49cff;
+  --warn: #e3b04b;
+  --idle: #9aa6b4;
+  --live-tint: #1b2a52;
+  --ok-tint: #133325;
+  --bad-tint: #3d1c25;
+  --wait-tint: #2c2347;
+  --warn-tint: #3a2c10;
+  --log: #0a0f1a;
+  --log-ink: #dfe6f3;
+  --log-dim: #93a3c6;
+  --scrim: rgb(0 0 0 / 0.6);
 }
 
 /* Tailwind's own palette, faces, sizes, radii, shadows and breakpoints are cleared, so the tokens
@@ -189,18 +219,30 @@
   dialog::backdrop {
     background: var(--scrim);
   }
+  /* Reduced motion: the system asks for it and Preferences does not say "full", or Preferences says
+     "reduce". The two selector groups carry the same rules, since a media query cannot be an "or". */
   @media (prefers-reduced-motion: reduce) {
-    *,
-    *::before,
-    *::after,
-    ::backdrop {
+    :root:not([data-motion='full']) *,
+    :root:not([data-motion='full']) *::before,
+    :root:not([data-motion='full']) *::after,
+    :root:not([data-motion='full']) dialog::backdrop {
       animation: none !important;
       transition: none !important;
     }
     /* the running ring does not turn; the whole lamp breathes, so "running" is still seen */
-    .lamp-live {
+    :root:not([data-motion='full']) .lamp-live {
       animation: lamp-pulse 1.4s ease-in-out infinite !important;
     }
+  }
+  :root[data-motion='reduce'] *,
+  :root[data-motion='reduce'] *::before,
+  :root[data-motion='reduce'] *::after,
+  :root[data-motion='reduce'] dialog::backdrop {
+    animation: none !important;
+    transition: none !important;
+  }
+  :root[data-motion='reduce'] .lamp-live {
+    animation: lamp-pulse 1.4s ease-in-out infinite !important;
   }
   @keyframes lamp-pulse {
     50% {
@@ -399,7 +441,7 @@
   --code-meta: #8a1fae;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme='light']) {
     --code-key: #9cdcfe;
     --code-string: #ce9178;
     --code-number: #b5cea8;
@@ -407,4 +449,12 @@
     --code-comment: #7fae6c;
     --code-meta: #d59bd0;
   }
+}
+:root[data-theme='dark'] {
+  --code-key: #9cdcfe;
+  --code-string: #ce9178;
+  --code-number: #b5cea8;
+  --code-literal: #79a8ee;
+  --code-comment: #7fae6c;
+  --code-meta: #d59bd0;
 }
