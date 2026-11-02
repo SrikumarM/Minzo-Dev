@@ -1,0 +1,4 @@
+pool: linux-docker-builds
+steps:
+  - template: steps/bad.yml
+  - template: steps/bad.yml

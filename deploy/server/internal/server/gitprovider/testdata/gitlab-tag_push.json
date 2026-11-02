@@ -1,0 +1,21 @@
+{
+  "object_kind": "tag_push",
+  "event_name": "tag_push",
+  "before": "0000000000000000000000000000000000000000",
+  "after": "dddddddddddddddddddddddddddddddddddddddd",
+  "ref": "refs/tags/v1.0",
+  "ref_protected": false,
+  "checkout_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "user_id": 4,
+  "user_name": "Dev One",
+  "project_id": 15,
+  "project": {
+    "id": 15,
+    "name": "app",
+    "git_http_url": "https://gitlab.example.com/acme/app.git",
+    "path_with_namespace": "acme/app",
+    "default_branch": "main"
+  },
+  "commits": [],
+  "total_commits_count": 0
+}

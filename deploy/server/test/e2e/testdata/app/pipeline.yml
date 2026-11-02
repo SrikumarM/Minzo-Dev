@@ -1,0 +1,18 @@
+# The end-to-end scenario's app pipeline (test/e2e/run.sh), modelled on examples/docker-api-app:
+# a thin pipeline that extends the deploy template, which production's required_template check
+# names.
+trigger: [ main ]
+
+resources:
+  repositories:
+    - repository: templates
+      type: git
+      name: team/templates
+      ref: refs/heads/main
+
+extends:
+  template: stages/deploy.yml@templates
+  parameters:
+    environment: production
+    tags: docker,orders
+    variableGroup: e2e-secrets          # holds REGISTRY_TOKEN (secret)

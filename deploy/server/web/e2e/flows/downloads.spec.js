@@ -1,0 +1,53 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// The Downloads page (ADR 0041): reached from the Agents group of the sidebar, it lists the agent
+// packages the server holds and shows the install commands with the server's address. The harness
+// has no agents folder, so the real list is empty; the table is checked on a stubbed listing, and
+// the server's own listing and allowlist are covered by the Go tests.
+import { test, expect, as } from '../setup.mjs';
+
+test.use({ storageState: as('admin') });
+
+const SHA = 'a'.repeat(64);
+const LISTING = {
+  serverUrl: 'https://ci.example.test',
+  items: [
+    { name: 'agenthall-client-linux-amd64', os: 'linux', arch: 'amd64', version: '1.4.2', size: 12582912, sha256: SHA },
+    { name: 'install-agent.ps1', os: 'windows', size: 4096, sha256: 'b'.repeat(64) },
+  ],
+};
+
+test('the sidebar item opens the page, which shows an empty state and the install commands', async ({ page }) => {
+  await page.goto('/p/web');
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Downloads' }).click();
+  await expect(page).toHaveURL(/\/agents\/downloads$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Downloads' })).toBeVisible();
+  await expect(page.getByText('The server has no agent packages.')).toBeVisible();
+
+  // The commands carry the server's configured address, else this page's origin, and a token placeholder.
+  const listing = await (await page.request.get('/api/agent-packages')).json();
+  const base = listing.serverUrl || new URL(page.url()).origin;
+  const linux = page.getByLabel('Linux (run as root) install commands', { exact: true });
+  await expect(linux).toContainText(`${base}/download/install-agent.sh`);
+  await expect(linux).toContainText('<TOKEN>');
+  await expect(page.getByLabel('Windows (elevated PowerShell) install commands', { exact: true })).toContainText(`-Url ${base} -Token <TOKEN>`);
+  await expect(page.getByRole('link', { name: 'Tokens', exact: true }).last()).toHaveAttribute('href', '/admin/regtokens');
+  await page.getByRole('button', { name: 'Copy Linux (run as root) install commands' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Copied' })).toBeVisible();
+});
+
+test('a package row shows platform, version, size, SHA-256 with Copy, and a Download link', async ({ page }) => {
+  await page.route(/\/api\/agent-packages$/, (route) => route.fulfill({ json: LISTING }));
+  await page.goto('/agents/downloads');
+  const row = page.getByRole('row', { name: /agenthall-client-linux-amd64/ });
+  await expect(row).toContainText('Linux x64');
+  await expect(row).toContainText('1.4.2');
+  await expect(row).toContainText('12 MiB');
+  await expect(row).toContainText(SHA.slice(0, 12));
+  await expect(row.getByRole('link', { name: 'Download agenthall-client-linux-amd64' })).toHaveAttribute('href', '/download/agenthall-client-linux-amd64');
+  await row.getByRole('button', { name: 'Copy SHA-256 of agenthall-client-linux-amd64' }).click();
+  await expect(row.getByRole('status')).toHaveText('Copied');
+  await expect(page.getByRole('row', { name: /install-agent\.ps1/ })).toContainText('Windows');
+  // The commands use the configured server address from the listing.
+  await expect(page.getByLabel('Linux (run as root) install commands', { exact: true })).toContainText('https://ci.example.test/download/install-agent.sh');
+});

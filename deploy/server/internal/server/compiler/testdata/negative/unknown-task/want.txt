@@ -1,0 +1,1 @@
+error pipeline.yml:3:5: unknown task 'CopyFile@1'; did you mean 'FileCopy@1'?

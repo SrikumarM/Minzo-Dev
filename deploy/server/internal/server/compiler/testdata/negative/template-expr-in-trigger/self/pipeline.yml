@@ -1,0 +1,6 @@
+trigger:
+  branches:
+    include: [ '${{ variables.releaseBranch }}' ]
+pool: linux-docker-builds
+steps:
+  - script: make

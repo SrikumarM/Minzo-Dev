@@ -1,8 +1,8 @@
 /bin/
 # The web UI build output and dependencies; scripts/web.sh keeps node_modules out of the tree.
-/old-source/web/dist/*
-!/old-source/web/dist/.gitkeep
-/old-source/web/node_modules/
+/deploy/server/web/dist/*
+!/deploy/server/web/dist/.gitkeep
+/deploy/server/web/node_modules/
 # Stray TLS files from the old top-level compose setup; never commit keys.
 /deploy/tls/
 *.png
@@ -24,4 +24,3 @@
 *.syso
 /tools/migrate/agenthall-migrate*
 /tools/migrate/ci-migrate*
-old-source/*

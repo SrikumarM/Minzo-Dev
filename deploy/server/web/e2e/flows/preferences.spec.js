@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// My account > Preferences (ADR 0045): the choices are saved on the server and applied at once and
+// after a reload; the animation choice brings the running spinner back when the system asks for
+// reduced motion; the landing page and default project decide where sign-in lands; times follow
+// the chosen zone and style. Every test puts the admin's preferences back to the defaults, since
+// the admin is shared with the other flows.
+import { test, expect, as, seed } from '../setup.mjs';
+
+test.use({ storageState: as('admin') });
+
+const asAdmin = (playwright) => {
+  const { sessions, sessionCookie } = seed();
+  return playwright.request.newContext({
+    baseURL: 'http://localhost:8080',
+    extraHTTPHeaders: { 'X-Requested-With': 'ci', Cookie: `${sessionCookie}=${sessions.admin}` },
+  });
+};
+const put = async (playwright, prefs) => {
+  const admin = await asAdmin(playwright);
+  const res = await admin.put('/api/me/preferences', { data: prefs });
+  expect(res.ok(), `PUT preferences: ${res.status()} ${await res.text()}`).toBe(true);
+};
+test.afterEach(async ({ playwright }) => put(playwright, {}));
+
+const running = () => ({
+  dispatchId: 7, runId: 47, buildNumber: '20261102.7', pipeline: 'deploy-ok', project: 'web', job: 'Compile', instance: '', hook: 'job',
+  status: 'running', result: null, queuedAt: '2026-10-23T14:05:09Z', claimedAt: '2026-10-23T14:05:10Z',
+  startedAt: new Date(Date.now() - 5000).toISOString(), finishedAt: null, agentId: 1, agent: 'spare-01',
+});
+
+async function openJobs(page) {
+  await page.route('**/api/agents/*/jobs*', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [running()], nextCursor: null }) }),
+  );
+  await page.goto('/agents');
+  await page.getByRole('row').filter({ hasText: 'spare-01' }).getByRole('button', { name: 'spare-01', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'spare-01' });
+  await dialog.getByRole('button', { name: 'Jobs', exact: true }).click();
+  return dialog.getByRole('region', { name: 'Jobs' });
+}
+const animation = (el) => el.evaluate((x) => getComputedStyle(x).animationName);
+
+test('the Preferences tab saves, applies the theme and survives a reload', async ({ page }) => {
+  await page.goto('/account?tab=preferences');
+  const form = page.getByRole('form', { name: 'Preferences' });
+  await expect(form.getByRole('button', { name: 'Save preferences' })).toBeDisabled();
+  await form.getByLabel('Theme').selectOption('dark');
+  await form.getByLabel('Rows per page in run lists').selectOption('25');
+  await form.getByLabel('Email address').fill('admin@example.com');
+  await form.getByRole('button', { name: 'Save preferences' }).click();
+  await expect(page.getByText('Preferences saved')).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.getByRole('group', { name: 'Account views' }).getByRole('button', { name: 'Preferences' }).click();
+  await expect(page.getByLabel('Theme')).toHaveValue('dark');
+  await expect(page.getByLabel('Email address')).toHaveValue('admin@example.com');
+  // The Account tab is still the default address.
+  await page.goto('/account');
+  await expect(page.getByRole('heading', { name: 'API tokens' })).toBeVisible();
+});
+
+test('a bad email is stopped by the form and nothing is saved or applied', async ({ page }) => {
+  await page.goto('/account?tab=preferences');
+  const form = page.getByRole('form', { name: 'Preferences' });
+  await form.getByLabel('Theme').selectOption('dark');
+  await form.getByLabel('Email address').fill('nope');
+  // the browser's own email check stops the submit, so no request is sent
+  await form.getByRole('button', { name: 'Save preferences' }).click();
+  await expect(page.locator('html')).not.toHaveAttribute('data-theme', 'dark');
+});
+
+test('animation On brings the spinner back under reduced motion; Off keeps it still but pulsing', async ({ page, playwright }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  let table = await openJobs(page);
+  let lamp = table.locator('svg[data-lamp="running"]').first();
+  await expect(lamp).toBeVisible();
+  expect(await animation(lamp.locator('.lamp-spin'))).toBe('none');
+  expect(await animation(lamp)).toBe('lamp-pulse');
+
+  await put(playwright, { motion: 'full' });
+  await page.reload();
+  table = await openJobs(page);
+  lamp = table.locator('svg[data-lamp="running"]').first();
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'full');
+  expect(await animation(lamp.locator('.lamp-spin'))).toBe('spin');
+
+  await put(playwright, { motion: 'reduce' });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.reload();
+  table = await openJobs(page);
+  lamp = table.locator('svg[data-lamp="running"]').first();
+  expect(await animation(lamp.locator('.lamp-spin'))).toBe('none');
+  expect(await animation(lamp)).toBe('lamp-pulse');
+});
+
+test('times follow the chosen zone, style and clock', async ({ page, playwright }) => {
+  await put(playwright, { timeZone: 'Asia/Jakarta', timestamps: 'absolute', dateFormat: 'iso', timeFormat: '12h' });
+  const table = await openJobs(page);
+  // queued at 14:05:09 UTC is 21:05:09 in Jakarta
+  await expect(table.locator('time[datetime="2026-10-23T14:05:09Z"]').first()).toHaveText('2026-10-23 9:05:09 pm');
+});
+
+test('sign-in lands on the chosen page of the default project', async ({ page, playwright }) => {
+  await put(playwright, { landingPage: 'pipelines', defaultProject: 'web' });
+  await page.goto('/');
+  await expect(page).toHaveURL(/\/p\/web\/pipelines$/);
+});

@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package agent
+
+import (
+	"bytes"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestParseDotEnv(t *testing.T) {
+	text := "\xef\xbb\xbf# tools\r\nPATH=/opt/tools/bin:/usr/bin\r\n\r\nLANG=\"en_US.UTF-8\"\nNAME='it''s'\nEMPTY=\nSPACED = a b \nNOEQUALS\n1BAD=x\nCI_AGENT_CONFIG_DIR=/x\nci_url=https://evil\nHOME2=$HOME/x\nLANG=C\n"
+	keys, env, problems := ParseDotEnv(text)
+	if want := []string{"PATH", "LANG", "NAME", "EMPTY", "SPACED", "HOME2"}; !slices.Equal(keys, want) {
+		t.Errorf("keys %v, want %v", keys, want)
+	}
+	for k, want := range map[string]string{"PATH": "/opt/tools/bin:/usr/bin", "LANG": "C", "NAME": "it''s", "EMPTY": "", "SPACED": "a b", "HOME2": "$HOME/x"} {
+		if env[k] != want {
+			t.Errorf("%s = %q, want %q", k, env[k], want)
+		}
+	}
+	if len(problems) != 4 {
+		t.Fatalf("problems %q, want the line with no =, the bad name and the two CI_ lines", problems)
+	}
+	for _, p := range problems {
+		if strings.Contains(p, "evil") || strings.Contains(p, "/x") {
+			t.Errorf("a problem names a value: %q", p)
+		}
+	}
+	if _, ok := env["CI_AGENT_CONFIG_DIR"]; ok {
+		t.Error("CI_ setting was loaded")
+	}
+}
+
+func TestCreateDotEnvIsEmptyAndNeverOverwritten(t *testing.T) {
+	dir := t.TempDir()
+	if err := CreateDotEnv(dir); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(filepath.Join(dir, DotEnvFile))
+	if err != nil || fi.Size() != 0 {
+		t.Fatalf("stat %v, %v; want an empty file", fi, err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, DotEnvFile), []byte("LANG=C\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := CreateDotEnv(dir); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, DotEnvFile)); string(b) != "LANG=C\n" {
+		t.Errorf("an existing .env was changed to %q", b)
+	}
+}
+
+func TestApplyDotEnvOverridesLogsNamesAndNotValues(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("DOTENV_TEST_A", "service")
+	t.Setenv("DOTENV_TEST_PATH", "service")
+	os.WriteFile(filepath.Join(dir, DotEnvFile), []byte("DOTENV_TEST_A=\"from-dotenv\"\nDOTENV_TEST_B=secret-value\nCI_URL=https://other\n"), 0o644)
+	var logs bytes.Buffer
+	if err := ApplyDotEnv(dir, slog.New(slog.NewTextHandler(&logs, nil))); err != nil {
+		t.Fatal(err)
+	}
+	if os.Getenv("DOTENV_TEST_A") != "from-dotenv" || os.Getenv("DOTENV_TEST_B") != "secret-value" {
+		t.Errorf("environment A=%q B=%q", os.Getenv("DOTENV_TEST_A"), os.Getenv("DOTENV_TEST_B"))
+	}
+	if os.Getenv("CI_URL") != "" {
+		t.Error("CI_URL was set")
+	}
+	out := logs.String()
+	if !strings.Contains(out, "DOTENV_TEST_A,DOTENV_TEST_B") || strings.Contains(out, "secret-value") || strings.Contains(out, "from-dotenv") {
+		t.Errorf("log %s", out)
+	}
+	os.Unsetenv("DOTENV_TEST_B")
+	// a missing file is fine
+	if err := ApplyDotEnv(t.TempDir(), slog.New(slog.NewTextHandler(&logs, nil))); err != nil {
+		t.Error(err)
+	}
+}

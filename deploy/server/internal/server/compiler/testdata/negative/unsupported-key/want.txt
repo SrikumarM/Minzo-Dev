@@ -1,0 +1,1 @@
+error pipeline.yml:2:3: 'pool.vmImage' is not supported: there are no hosted agents; use 'pool.name'

@@ -1,0 +1,4 @@
+error pipeline.yml:8:9: 'checkout.fetchFilter' is not supported: the git proxy serves only the pinned commit, not a partial clone
+error pipeline.yml:7:20: 'fetchTags: true' is not supported: the git proxy sends no tags; remove it or set it to false
+error pipeline.yml:9:21: 'submodules: true' is not supported: the git proxy serves only the pinned commit; remove it or set it to false
+error pipeline.yml:11:21: 'submodules: recursive' is not supported: the git proxy serves only the pinned commit; remove it or set it to false

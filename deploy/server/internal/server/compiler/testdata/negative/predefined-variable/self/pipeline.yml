@@ -1,0 +1,5 @@
+pool: linux-docker-builds
+variables:
+  Build.SourceBranch: refs/heads/main
+steps:
+  - script: make

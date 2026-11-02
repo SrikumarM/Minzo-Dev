@@ -1,0 +1,571 @@
+{
+  "planVersion": 1,
+  "name": "$(Date:yyyyMMdd)$(Rev:.r)",
+  "appendCommitMessageToRunName": true,
+  "lockBehavior": "sequential",
+  "parameters": [
+    {
+      "name": "maxParallel",
+      "type": "string",
+      "value": "1"
+    }
+  ],
+  "resources": {
+    "self": {
+      "ref": "refs/heads/main",
+      "sha": "1111111111111111111111111111111111111111"
+    },
+    "repositories": [
+      {
+        "alias": "templates",
+        "name": "platform/pipeline-templates",
+        "type": "git",
+        "endpoint": "templates-repo",
+        "ref": "refs/tags/v3.2.0",
+        "sha": "2222222222222222222222222222222222222222"
+      }
+    ],
+    "pipelines": []
+  },
+  "variables": [
+    {
+      "name": "dotnetConfiguration",
+      "value": "Release"
+    },
+    {
+      "name": "artifactName",
+      "value": "drop"
+    },
+    {
+      "name": "isReleaseBranch",
+      "value": "True"
+    },
+    {
+      "group": "my-prod-dotnet-app"
+    }
+  ],
+  "templatesUsed": [
+    {
+      "alias": "templates",
+      "path": "pipelines/dotnet-iis.yml",
+      "sha": "2222222222222222222222222222222222222222",
+      "extends": true
+    },
+    {
+      "alias": "templates",
+      "path": "variables/common.yml",
+      "sha": "2222222222222222222222222222222222222222",
+      "extends": false
+    },
+    {
+      "alias": "templates",
+      "path": "stages/build-dotnet.yml",
+      "sha": "2222222222222222222222222222222222222222",
+      "extends": false
+    },
+    {
+      "alias": "templates",
+      "path": "stages/deploy-iis.yml",
+      "sha": "2222222222222222222222222222222222222222",
+      "extends": false
+    }
+  ],
+  "stages": [
+    {
+      "name": "Build",
+      "displayName": "Build & publish",
+      "dependsOn": [],
+      "condition": "and(succeeded(), ne(variables['Build.IsRedeploy'], 'True'))",
+      "lockBehavior": "sequential",
+      "trigger": "automatic",
+      "variables": [],
+      "jobs": [
+        {
+          "name": "Compile",
+          "kind": "job",
+          "displayName": "Compile MyProdDotNetApp",
+          "dependsOn": [],
+          "condition": "succeeded()",
+          "continueOnError": false,
+          "timeoutInMinutes": 60,
+          "cancelTimeoutInMinutes": 5,
+          "pool": {
+            "name": "linux-docker-builds",
+            "demands": [
+              "dotnet"
+            ]
+          },
+          "variables": [],
+          "steps": [
+            {
+              "kind": "checkout",
+              "displayName": "Checkout self",
+              "condition": "succeeded()",
+              "continueOnError": false,
+              "enabled": true,
+              "timeoutInMinutes": 0,
+              "retryCountOnTaskFailure": 0,
+              "repository": "self",
+              "checkout": {
+                "fetchDepth": "0"
+              }
+            },
+            {
+              "kind": "task",
+              "displayName": "Restore",
+              "condition": "succeeded()",
+              "continueOnError": false,
+              "enabled": true,
+              "timeoutInMinutes": 0,
+              "retryCountOnTaskFailure": 0,
+              "task": "CommandLine",
+              "major": 1,
+              "version": "1.0.0",
+              "inputs": {
+                "script": "dotnet restore src/MyProdDotNetApp/MyProdDotNetApp.csproj"
+              }
+            },
+            {
+              "kind": "task",
+              "displayName": "Unit tests",
+              "condition": "succeeded()",
+              "continueOnError": false,
+              "enabled": true,
+              "timeoutInMinutes": 0,
+              "retryCountOnTaskFailure": 0,
+              "task": "CommandLine",
+              "major": 1,
+              "version": "1.0.0",
+              "inputs": {
+                "script": "dotnet test src/MyProdDotNetApp/MyProdDotNetApp.csproj -c $(dotnetConfiguration) --logger trx"
+              }
+            },
+            {
+              "kind": "task",
+              "displayName": "Publish",
+              "condition": "succeeded()",
+              "continueOnError": false,
+              "enabled": true,
+              "timeoutInMinutes": 0,
+              "retryCountOnTaskFailure": 0,
+              "task": "CommandLine",
+              "major": 1,
+              "version": "1.0.0",
+              "inputs": {
+                "script": "dotnet publish src/MyProdDotNetApp/MyProdDotNetApp.csproj -c $(dotnetConfiguration) -o $(Build.ArtifactStagingDirectory)/site"
+              }
+            },
+            {
+              "kind": "task",
+              "displayName": "Zip site",
+              "condition": "succeeded()",
+              "continueOnError": false,
+              "enabled": true,
+              "timeoutInMinutes": 0,
+              "retryCountOnTaskFailure": 0,
+              "task": "FileArchive",
+              "major": 1,
+              "version": "1.0.0",
+              "inputs": {
+                "archiveFile": "$(Build.ArtifactStagingDirectory)/pkg/MyProdDotNetApp.zip",
+                "archiveType": "zip",
+                "includeRootFolder": "false",
+                "rootFolderOrFile": "$(Build.ArtifactStagingDirectory)/site"
+              }
+            },
+            {
+              "kind": "task",
+              "displayName": "Publish artifact (immutable)",
+              "condition": "succeeded()",
+              "continueOnError": false,
+              "enabled": true,
+              "timeoutInMinutes": 0,
+              "retryCountOnTaskFailure": 0,
+              "task": "ArtifactPublish",
+              "major": 1,
+              "version": "1.0.0",
+              "inputs": {
+                "artifact": "$(artifactName)",
+                "targetPath": "$(Build.ArtifactStagingDirectory)/pkg"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Deploy_staging",
+      "displayName": "Deploy to staging",
+      "dependsOn": [
+        "Build"
+      ],
+      "condition": "and(succeeded(), eq(variables['isReleaseBranch'], 'True'))",
+      "lockBehavior": "sequential",
+      "trigger": "automatic",
+      "variables": [],
+      "jobs": [
+        {
+          "name": "DeployIIS",
+          "kind": "deployment",
+          "displayName": "IIS staging",
+          "dependsOn": [],
+          "condition": "succeeded()",
+          "continueOnError": false,
+          "timeoutInMinutes": 60,
+          "cancelTimeoutInMinutes": 5,
+          "variables": [],
+          "environment": {
+            "name": "staging",
+            "resourceType": "virtualMachine",
+            "tags": "iis"
+          },
+          "deployment": {
+            "strategy": "rolling",
+            "maxParallel": "1",
+            "hooks": {
+              "deploy": {
+                "steps": [
+                  {
+                    "kind": "checkout",
+                    "displayName": "Checkout templates",
+                    "condition": "succeeded()",
+                    "continueOnError": false,
+                    "enabled": true,
+                    "timeoutInMinutes": 0,
+                    "retryCountOnTaskFailure": 0,
+                    "repository": "templates",
+                    "checkout": {
+                      "path": "templates"
+                    }
+                  },
+                  {
+                    "kind": "task",
+                    "displayName": "Deploy via repo script",
+                    "condition": "succeeded()",
+                    "continueOnError": false,
+                    "enabled": true,
+                    "timeoutInMinutes": 0,
+                    "retryCountOnTaskFailure": 0,
+                    "task": "PowerShellScript",
+                    "major": 1,
+                    "version": "1.0.0",
+                    "inputs": {
+                      "arguments": "-AppName 'MyProdDotNetApp' -PackagePath '$(Pipeline.Workspace)/drop/MyProdDotNetApp.zip' -BackupRoot 'D:\\ci-backups'",
+                      "filePath": "$(Pipeline.Workspace)/templates/scripts/windows/iis-standard-deploy.ps1",
+                      "targetType": "filePath"
+                    }
+                  }
+                ],
+                "autoDownload": true
+              },
+              "onFailure": {
+                "steps": [
+                  {
+                    "kind": "checkout",
+                    "displayName": "Checkout templates",
+                    "condition": "succeeded()",
+                    "continueOnError": false,
+                    "enabled": true,
+                    "timeoutInMinutes": 0,
+                    "retryCountOnTaskFailure": 0,
+                    "repository": "templates",
+                    "checkout": {
+                      "path": "templates"
+                    }
+                  },
+                  {
+                    "kind": "task",
+                    "displayName": "Emergency rollback",
+                    "condition": "succeeded()",
+                    "continueOnError": false,
+                    "enabled": true,
+                    "timeoutInMinutes": 0,
+                    "retryCountOnTaskFailure": 0,
+                    "task": "PowerShellScript",
+                    "major": 1,
+                    "version": "1.0.0",
+                    "inputs": {
+                      "script": "Write-Warning \"Deployment failed on $(Environment.ResourceName). Rolling back...\"\n& \"$(Pipeline.Workspace)/templates/scripts/windows/iis-standard-rollback.ps1\" `\n  -AppName 'MyProdDotNetApp' -BackupRoot 'D:\\ci-backups'\n",
+                      "targetType": "inline"
+                    }
+                  }
+                ]
+              },
+              "onSuccess": {
+                "steps": [
+                  {
+                    "kind": "task",
+                    "displayName": "Record success",
+                    "condition": "succeeded()",
+                    "continueOnError": false,
+                    "enabled": true,
+                    "timeoutInMinutes": 0,
+                    "retryCountOnTaskFailure": 0,
+                    "task": "PowerShellScript",
+                    "major": 1,
+                    "version": "1.0.0",
+                    "inputs": {
+                      "script": "Write-Host \"$(Environment.ResourceName) now runs $(Build.BuildNumber)\"",
+                      "targetType": "inline"
+                    }
+                  }
+                ]
+              },
+              "postRouteTraffic": {
+                "steps": [
+                  {
+                    "kind": "task",
+                    "displayName": "Health check",
+                    "condition": "succeeded()",
+                    "continueOnError": false,
+                    "enabled": true,
+                    "timeoutInMinutes": 0,
+                    "retryCountOnTaskFailure": 0,
+                    "task": "HttpRequest",
+                    "major": 1,
+                    "version": "1.0.0",
+                    "inputs": {
+                      "expectedStatus": "200",
+                      "method": "GET",
+                      "retries": "10",
+                      "retryIntervalSeconds": "6",
+                      "url": "http://localhost:8080/health"
+                    }
+                  }
+                ]
+              },
+              "preDeploy": {
+                "steps": [
+                  {
+                    "kind": "task",
+                    "displayName": "Pre-flight",
+                    "condition": "succeeded()",
+                    "continueOnError": false,
+                    "enabled": true,
+                    "timeoutInMinutes": 0,
+                    "retryCountOnTaskFailure": 0,
+                    "task": "PowerShellScript",
+                    "major": 1,
+                    "version": "1.0.0",
+                    "inputs": {
+                      "script": "Write-Host \"Pre-flight on $(Environment.ResourceName) for build $(Build.BuildNumber)\"\nif (-not (Get-Module -ListAvailable WebAdministration)) { throw 'IIS is not installed' }\n",
+                      "targetType": "inline"
+                    }
+                  }
+                ]
+              },
+              "routeTraffic": {
+                "steps": [
+                  {
+                    "kind": "task",
+                    "displayName": "Start app pool",
+                    "condition": "succeeded()",
+                    "continueOnError": false,
+                    "enabled": true,
+                    "timeoutInMinutes": 0,
+                    "retryCountOnTaskFailure": 0,
+                    "task": "IISSiteManage",
+                    "major": 1,
+                    "version": "1.0.0",
+                    "inputs": {
+                      "ActionIISApplicationPool": "StartAppPool",
+                      "IISDeploymentType": "IISApplicationPool",
+                      "StartStopRecycleAppPoolName": "MyProdDotNetApp"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Deploy_production",
+      "displayName": "Deploy to production",
+      "dependsOn": [
+        "Deploy_staging"
+      ],
+      "condition": "and(succeeded(), eq(variables['isReleaseBranch'], 'True'))",
+      "lockBehavior": "sequential",
+      "trigger": "automatic",
+      "variables": [],
+      "jobs": [
+        {
+          "name": "DeployIIS",
+          "kind": "deployment",
+          "displayName": "IIS production",
+          "dependsOn": [],
+          "condition": "succeeded()",
+          "continueOnError": false,
+          "timeoutInMinutes": 60,
+          "cancelTimeoutInMinutes": 5,
+          "variables": [],
+          "environment": {
+            "name": "production",
+            "resourceType": "virtualMachine",
+            "tags": "iis,web"
+          },
+          "deployment": {
+            "strategy": "rolling",
+            "maxParallel": "1",
+            "hooks": {
+              "deploy": {
+                "steps": [
+                  {
+                    "kind": "checkout",
+                    "displayName": "Checkout templates",
+                    "condition": "succeeded()",
+                    "continueOnError": false,
+                    "enabled": true,
+                    "timeoutInMinutes": 0,
+                    "retryCountOnTaskFailure": 0,
+                    "repository": "templates",
+                    "checkout": {
+                      "path": "templates"
+                    }
+                  },
+                  {
+                    "kind": "task",
+                    "displayName": "Deploy via repo script",
+                    "condition": "succeeded()",
+                    "continueOnError": false,
+                    "enabled": true,
+                    "timeoutInMinutes": 0,
+                    "retryCountOnTaskFailure": 0,
+                    "task": "PowerShellScript",
+                    "major": 1,
+                    "version": "1.0.0",
+                    "inputs": {
+                      "arguments": "-AppName 'MyProdDotNetApp' -PackagePath '$(Pipeline.Workspace)/drop/MyProdDotNetApp.zip' -BackupRoot 'D:\\ci-backups'",
+                      "filePath": "$(Pipeline.Workspace)/templates/scripts/windows/iis-standard-deploy.ps1",
+                      "targetType": "filePath"
+                    }
+                  }
+                ],
+                "autoDownload": true
+              },
+              "onFailure": {
+                "steps": [
+                  {
+                    "kind": "checkout",
+                    "displayName": "Checkout templates",
+                    "condition": "succeeded()",
+                    "continueOnError": false,
+                    "enabled": true,
+                    "timeoutInMinutes": 0,
+                    "retryCountOnTaskFailure": 0,
+                    "repository": "templates",
+                    "checkout": {
+                      "path": "templates"
+                    }
+                  },
+                  {
+                    "kind": "task",
+                    "displayName": "Emergency rollback",
+                    "condition": "succeeded()",
+                    "continueOnError": false,
+                    "enabled": true,
+                    "timeoutInMinutes": 0,
+                    "retryCountOnTaskFailure": 0,
+                    "task": "PowerShellScript",
+                    "major": 1,
+                    "version": "1.0.0",
+                    "inputs": {
+                      "script": "Write-Warning \"Deployment failed on $(Environment.ResourceName). Rolling back...\"\n& \"$(Pipeline.Workspace)/templates/scripts/windows/iis-standard-rollback.ps1\" `\n  -AppName 'MyProdDotNetApp' -BackupRoot 'D:\\ci-backups'\n",
+                      "targetType": "inline"
+                    }
+                  }
+                ]
+              },
+              "onSuccess": {
+                "steps": [
+                  {
+                    "kind": "task",
+                    "displayName": "Record success",
+                    "condition": "succeeded()",
+                    "continueOnError": false,
+                    "enabled": true,
+                    "timeoutInMinutes": 0,
+                    "retryCountOnTaskFailure": 0,
+                    "task": "PowerShellScript",
+                    "major": 1,
+                    "version": "1.0.0",
+                    "inputs": {
+                      "script": "Write-Host \"$(Environment.ResourceName) now runs $(Build.BuildNumber)\"",
+                      "targetType": "inline"
+                    }
+                  }
+                ]
+              },
+              "postRouteTraffic": {
+                "steps": [
+                  {
+                    "kind": "task",
+                    "displayName": "Health check",
+                    "condition": "succeeded()",
+                    "continueOnError": false,
+                    "enabled": true,
+                    "timeoutInMinutes": 0,
+                    "retryCountOnTaskFailure": 0,
+                    "task": "HttpRequest",
+                    "major": 1,
+                    "version": "1.0.0",
+                    "inputs": {
+                      "expectedStatus": "200",
+                      "method": "GET",
+                      "retries": "10",
+                      "retryIntervalSeconds": "6",
+                      "url": "http://localhost:8080/health"
+                    }
+                  }
+                ]
+              },
+              "preDeploy": {
+                "steps": [
+                  {
+                    "kind": "task",
+                    "displayName": "Pre-flight",
+                    "condition": "succeeded()",
+                    "continueOnError": false,
+                    "enabled": true,
+                    "timeoutInMinutes": 0,
+                    "retryCountOnTaskFailure": 0,
+                    "task": "PowerShellScript",
+                    "major": 1,
+                    "version": "1.0.0",
+                    "inputs": {
+                      "script": "Write-Host \"Pre-flight on $(Environment.ResourceName) for build $(Build.BuildNumber)\"\nif (-not (Get-Module -ListAvailable WebAdministration)) { throw 'IIS is not installed' }\n",
+                      "targetType": "inline"
+                    }
+                  }
+                ]
+              },
+              "routeTraffic": {
+                "steps": [
+                  {
+                    "kind": "task",
+                    "displayName": "Start app pool",
+                    "condition": "succeeded()",
+                    "continueOnError": false,
+                    "enabled": true,
+                    "timeoutInMinutes": 0,
+                    "retryCountOnTaskFailure": 0,
+                    "task": "IISSiteManage",
+                    "major": 1,
+                    "version": "1.0.0",
+                    "inputs": {
+                      "ActionIISApplicationPool": "StartAppPool",
+                      "IISDeploymentType": "IISApplicationPool",
+                      "StartStopRecycleAppPoolName": "MyProdDotNetApp"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

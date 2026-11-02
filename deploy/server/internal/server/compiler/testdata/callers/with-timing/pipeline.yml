@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Calls steps/with-timing.yml, which no example calls, so its expansion has a stored Plan.
+resources:
+  repositories:
+    - repository: templates
+      type: git
+      name: platform/pipeline-templates
+      ref: refs/tags/v3.2.0
+      endpoint: templates-repo
+
+pool: linux-docker-builds
+
+steps:
+  - template: steps/with-timing.yml@templates
+    parameters:
+      steps:
+        - script: make test
+          displayName: Tests
+        - bash: ./lint.sh
+          env:
+            STRICT: '1'
+      extraEnv:
+        LOG_LEVEL: debug

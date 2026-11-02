@@ -1,0 +1,141 @@
+{
+  "planVersion": 1,
+  "appendCommitMessageToRunName": true,
+  "lockBehavior": "sequential",
+  "parameters": [],
+  "resources": {
+    "self": {
+      "ref": "refs/heads/main",
+      "sha": "1111111111111111111111111111111111111111"
+    },
+    "repositories": [
+      {
+        "alias": "templates",
+        "name": "platform/pipeline-templates",
+        "type": "git",
+        "endpoint": "templates-repo",
+        "ref": "refs/tags/v3.2.0",
+        "sha": "2222222222222222222222222222222222222222"
+      }
+    ],
+    "pipelines": []
+  },
+  "variables": [],
+  "templatesUsed": [
+    {
+      "alias": "templates",
+      "path": "steps/with-timing.yml",
+      "sha": "2222222222222222222222222222222222222222",
+      "extends": false
+    }
+  ],
+  "stages": [
+    {
+      "name": "__default",
+      "displayName": "__default",
+      "dependsOn": [],
+      "condition": "succeeded()",
+      "lockBehavior": "sequential",
+      "trigger": "automatic",
+      "variables": [],
+      "jobs": [
+        {
+          "name": "__default",
+          "kind": "job",
+          "displayName": "__default",
+          "dependsOn": [],
+          "condition": "succeeded()",
+          "continueOnError": false,
+          "timeoutInMinutes": 60,
+          "cancelTimeoutInMinutes": 5,
+          "pool": {
+            "name": "linux-docker-builds"
+          },
+          "variables": [],
+          "steps": [
+            {
+              "kind": "checkout",
+              "displayName": "Checkout self",
+              "condition": "succeeded()",
+              "continueOnError": false,
+              "enabled": true,
+              "timeoutInMinutes": 0,
+              "retryCountOnTaskFailure": 0,
+              "repository": "self"
+            },
+            {
+              "kind": "task",
+              "displayName": "Start timer",
+              "condition": "succeeded()",
+              "continueOnError": false,
+              "enabled": true,
+              "timeoutInMinutes": 0,
+              "retryCountOnTaskFailure": 0,
+              "task": "BashScript",
+              "major": 1,
+              "version": "1.0.0",
+              "inputs": {
+                "script": "echo \"##[section]start\"\necho \"##ci[task.setvariable variable=startedAt]$(date -u +%FT%TZ)\"\n",
+                "targetType": "inline"
+              }
+            },
+            {
+              "kind": "task",
+              "displayName": "Tests",
+              "condition": "succeeded()",
+              "continueOnError": false,
+              "enabled": true,
+              "timeoutInMinutes": 0,
+              "retryCountOnTaskFailure": 0,
+              "task": "CommandLine",
+              "major": 1,
+              "version": "1.0.0",
+              "inputs": {
+                "script": "make test"
+              }
+            },
+            {
+              "kind": "task",
+              "displayName": "./lint.sh",
+              "condition": "succeeded()",
+              "continueOnError": false,
+              "enabled": true,
+              "timeoutInMinutes": 0,
+              "retryCountOnTaskFailure": 0,
+              "env": {
+                "STRICT": "1"
+              },
+              "task": "BashScript",
+              "major": 1,
+              "version": "1.0.0",
+              "inputs": {
+                "script": "./lint.sh",
+                "targetType": "inline"
+              }
+            },
+            {
+              "kind": "task",
+              "displayName": "Report timing",
+              "condition": "succeeded()",
+              "continueOnError": false,
+              "enabled": true,
+              "timeoutInMinutes": 0,
+              "retryCountOnTaskFailure": 0,
+              "env": {
+                "LOG_LEVEL": "debug",
+                "STARTED_AT": "$(startedAt)"
+              },
+              "task": "BashScript",
+              "major": 1,
+              "version": "1.0.0",
+              "inputs": {
+                "script": "echo \"##[section]end\"\necho \"started at $STARTED_AT, finished at $(date -u +%FT%TZ)\"\n",
+                "targetType": "inline"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

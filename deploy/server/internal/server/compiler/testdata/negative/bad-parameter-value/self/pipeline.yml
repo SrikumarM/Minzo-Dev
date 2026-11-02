@@ -1,0 +1,5 @@
+pool: linux-docker-builds
+steps:
+  - template: steps/build.yml
+    parameters:
+      configuration: Debugg

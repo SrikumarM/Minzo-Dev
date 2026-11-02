@@ -1,0 +1,3 @@
+error pipeline.yml:9:11: 'hook.pool' is not supported: all hooks of a target run on one agent; set 'pool' on the deployment
+error pipeline.yml:4:29: cancelTimeoutInMinutes must be at most 60, not 61
+error pipeline.yml:16:21: deployment 'Release' has two steps named 'meta'

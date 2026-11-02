@@ -1,0 +1,101 @@
+{
+  "planVersion": 1,
+  "appendCommitMessageToRunName": true,
+  "lockBehavior": "sequential",
+  "parameters": [],
+  "resources": {
+    "self": {
+      "ref": "refs/heads/main",
+      "sha": "1111111111111111111111111111111111111111"
+    },
+    "repositories": [],
+    "pipelines": []
+  },
+  "variables": [],
+  "templatesUsed": [],
+  "stages": [
+    {
+      "name": "__default",
+      "displayName": "__default",
+      "dependsOn": [],
+      "condition": "succeeded()",
+      "lockBehavior": "sequential",
+      "trigger": "automatic",
+      "variables": [],
+      "jobs": [
+        {
+          "name": "__default",
+          "kind": "job",
+          "displayName": "__default",
+          "dependsOn": [],
+          "condition": "succeeded()",
+          "continueOnError": false,
+          "timeoutInMinutes": 60,
+          "cancelTimeoutInMinutes": 5,
+          "pool": {
+            "name": "linux-docker-builds"
+          },
+          "variables": [],
+          "steps": [
+            {
+              "kind": "checkout",
+              "displayName": "Checkout self",
+              "condition": "succeeded()",
+              "continueOnError": false,
+              "enabled": true,
+              "timeoutInMinutes": 0,
+              "retryCountOnTaskFailure": 0,
+              "repository": "self"
+            },
+            {
+              "kind": "task",
+              "displayName": "Say hello",
+              "condition": "succeeded()",
+              "continueOnError": false,
+              "enabled": true,
+              "timeoutInMinutes": 0,
+              "retryCountOnTaskFailure": 0,
+              "task": "CommandLine",
+              "major": 1,
+              "version": "1.0.0",
+              "inputs": {
+                "script": "echo \"Hello from $(Agent.Name) building $(Build.SourceBranchName) @ $(Build.SourceVersion)\""
+              }
+            },
+            {
+              "kind": "task",
+              "displayName": "Set a variable",
+              "condition": "succeeded()",
+              "continueOnError": false,
+              "enabled": true,
+              "timeoutInMinutes": 0,
+              "retryCountOnTaskFailure": 0,
+              "task": "BashScript",
+              "major": 1,
+              "version": "1.0.0",
+              "inputs": {
+                "script": "echo \"##ci[task.setvariable variable=greeting]hello\"\necho \"##[group]Environment\"\nenv | sort\necho \"##[endgroup]\"\n",
+                "targetType": "inline"
+              }
+            },
+            {
+              "kind": "task",
+              "displayName": "Read it in the next step",
+              "condition": "succeeded()",
+              "continueOnError": false,
+              "enabled": true,
+              "timeoutInMinutes": 0,
+              "retryCountOnTaskFailure": 0,
+              "task": "CommandLine",
+              "major": 1,
+              "version": "1.0.0",
+              "inputs": {
+                "script": "echo \"greeting is $(greeting)\""
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

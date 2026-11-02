@@ -146,32 +146,35 @@ Next steps: a production deployment with a rolling strategy and an approval gate
 
 ## Repository layout
 
-The v1 layout. The paths marked post-v1 do not exist yet ([docs/roadmap.md](docs/roadmap.md#post-v1-deferred-2026-10-21)).
+The server and the agent are two Go modules that share the module path
+`github.com/batikair/pipelines`. Each test sits next to the code it checks.
 
 ```
-LICENSE  NOTICE  README.md  Makefile  go.mod
-cmd/agenthall-server/        serve | migrate | bootstrap-admin | audit verify | version
-cmd/agenthall-client/         configure | run | service install/uninstall | version
-internal/pipeline/    shared by server and agent: schema, template, expr, plan, cron
-internal/protocol/    agent <-> server DTOs (versioned "v1")
-internal/mask/        secret masker
-internal/httptask/    HttpRequest@1, shared by the agent and the server
-internal/lint/        brand-word, SPDX and licence lint tests
-internal/server/      api, auditchain, auth, checks, cli, compiler, config, cronrunner,
-                      dispatcher, gitprovider, gitproxy, guide, leader, objects, rbac,
-                      retention, runs, scheduler, secrets, servertasks, store, tasks, watchdog
-internal/agent/       config, registration, heartbeat, poll, capabilities, service,
-                      executor (workspace, tasks, logging commands, git)
-migrations/           SQL migrations (0001_init.sql ...)
-web/                  React SPA (JavaScript and JSX, built with Vite, styled with Tailwind CSS),
-                      embedded in agenthall-server
-deploy/server/        server install: Dockerfile, docker-compose.yml, setup.sh, agents/ (agent binaries)
-deploy/client/        agent build (build-agents.sh), install scripts, cloud-init.yaml, user-data.ps1,
-                      agenthall.service
+LICENSE  NOTICE  README.md
+deploy/server/        the server module and its install folder
+  cmd/agenthall-server/   serve | migrate | bootstrap-admin | audit verify | version
+  internal/pipeline/      schema, template, expr, plan, cron
+  internal/protocol/      agent <-> server DTOs (versioned "v1"), also in deploy/client
+  internal/mask/          secret masker, also in deploy/client
+  internal/httptask/      HttpRequest@1, also in deploy/client
+  internal/lint/          brand-word, SPDX and licence lint tests
+  internal/server/        api, auditchain, auth, checks, cli, compiler, config, cronrunner,
+                          dispatcher, gitprovider, gitproxy, guide, leader, objects, rbac,
+                          retention, runs, scheduler, secrets, servertasks, store, tasks, watchdog
+  migrations/             SQL migrations (0001_init.sql ...)
+  web/                    React SPA (Vite, Tailwind CSS), embedded in agenthall-server; e2e/ holds
+                          the browser tests
+  test/e2e/               end-to-end scenario on real containers (run.sh)
+  scripts/                dev.sh, testdb.sh, web.sh, combined.sh
+  Dockerfile  docker-compose.yml  setup.sh  agents/ (agent binaries)
+deploy/client/        the agent module and its install folder
+  cmd/agenthall-client/   configure | run | service install/uninstall | version
+  internal/agent/         config, registration, heartbeat, poll, capabilities, service,
+                          executor (workspace, tasks, logging commands, git)
+  sdk/                    plugin task SDKs (Node, PowerShell), embedded in agenthall-client
+  build-agents.sh  install-agent.sh/.ps1  cloud-init.yaml  user-data.ps1  agenthall.service
 examples/             example pipelines, templates, scripts and a plugin
 docs/                 documentation (index below)
-test/e2e/             end-to-end scenario on real containers (run.sh)
-deploy/client/sdk/    plugin task SDKs (Node, PowerShell), embedded in agenthall-client
 tools/migrate/        agenthall-migrate, a separate Go module
 ```
 
@@ -179,56 +182,61 @@ Component-level detail is in [docs/architecture.md](docs/architecture.md).
 
 ## Development
 
-The `Makefile` targets need Go 1.27: `make build`, `make test`, `make lint` (`go vet` and
-`staticcheck`) and `make cross` (Linux and Windows `agenthall-client` binaries in `bin/`). On a host
-without Go, run any of them in the `golang:1.27` Docker image:
+Every command runs in Docker, so the host needs only Docker and, on Windows, Git Bash.
+`scripts/dev.sh` runs one command in the `golang:1.27` image. It copies the module folder, plus the
+repository's `docs/` and `examples/`, into the container and copies back the files the command
+writes, so it works even when Docker cannot mount the repository's drive.
+
+Each module's own tests:
 
 ```sh
-scripts/dev.sh make test
+cd deploy/server && scripts/dev.sh go test ./...
+cd deploy/client && scripts/dev.sh go test ./...
 ```
 
-The script copies the working tree into the container and copies back the files the command
-writes, so it works even when Docker cannot mount the repository's drive. On Windows, run it
-from Git Bash.
-
-The server's database tests need PostgreSQL 16. Start a disposable one first; it keeps its data
-in memory, so nothing is written to the host:
+The server's database and object-store tests need PostgreSQL 16 and an S3-compatible store. Start
+disposable ones first; they keep their data in memory, so nothing is written to the host:
 
 ```sh
-scripts/testdb.sh start
-scripts/dev.sh make test
-scripts/testdb.sh stop
+deploy/server/scripts/testdb.sh start
+cd deploy/server && scripts/dev.sh go test ./...
+deploy/server/scripts/testdb.sh stop
 ```
 
-While it runs, `scripts/dev.sh` connects the toolchain container to it and makes a missing
-database a test failure. Without it, the database tests are skipped with a message.
+While they run, `scripts/dev.sh` connects the toolchain container to them and makes a missing
+database a test failure. Without them, those tests are skipped with a message.
+
+Some tests need the server and the agent together. They carry the build tag `integration` and run
+in a tree that `scripts/combined.sh` joins from both modules in `bin/combined/`:
+
+```sh
+cd deploy/server
+scripts/combined.sh scripts/dev.sh go test -tags integration ./internal/...
+```
 
 The server image builds from its folder with `docker build -t agenthall-server:local deploy/server`.
 The Dockerfile builds the web UI in a Node stage first, so the image always carries it.
 
 The web UI's JavaScript steps run in pinned Docker images through `scripts/web.sh`, so Node is
-never needed on the host and `node_modules` never exists in the working tree:
+never needed on the host and `node_modules` never exists in the working tree. Run them from
+`deploy/server`:
 
 ```sh
-make web                                # same as scripts/web.sh build
-scripts/web.sh lock                     # regenerate web/package-lock.json from web/package.json
-scripts/web.sh build                    # install from the lockfile, run the self-checks, build web/dist
-scripts/web.sh e2e                      # the browser tests, against the test database and store
-scripts/web.sh e2e flows/smoke.spec.js  # one spec
+scripts/web.sh lock                                     # regenerate web/package-lock.json
+scripts/web.sh build                                    # install, run the self-checks, build web/dist
+scripts/combined.sh scripts/web.sh e2e                  # the browser tests
+scripts/combined.sh scripts/web.sh e2e flows/smoke.spec.js  # one spec
 ```
 
-`make web` runs on the host and needs only Docker. Rebuild the server afterwards to embed the
-bundle. A plain Go build needs no Node step: without a built bundle, the server serves a
-placeholder page that names `make web`. Browser test reports, traces and screenshots land in
-`bin/web-e2e/`.
+A plain Go build needs no Node step: without a built bundle, the server serves a placeholder page.
+Browser test reports, traces and screenshots land in `bin/combined/bin/web-e2e/`.
 
 The end-to-end scenario of [docs/roadmap.md](docs/roadmap.md#end-to-end-scenario) runs on real
 containers: the server image, PostgreSQL, the object store, a local git host and three agents.
-It needs only bash and Docker, leaves its files in `bin/e2e/`, and removes what it created when it
-exits. `make test` does not run it:
+It needs only bash and Docker, and removes what it created when it exits:
 
 ```sh
-test/e2e/run.sh
+cd deploy/server && scripts/combined.sh test/e2e/run.sh
 ```
 
 `agenthall-migrate` is a separate Go module in `tools/migrate/`, so `make` does not build or test it.

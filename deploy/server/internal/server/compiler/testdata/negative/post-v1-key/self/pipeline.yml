@@ -1,0 +1,8 @@
+pool: server
+jobs:
+  - job: Build
+    container: buildenv:latest
+    steps:
+      - task: Wait@1
+        inputs:
+          delayForMinutes: '1'

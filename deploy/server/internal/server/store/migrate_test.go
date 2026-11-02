@@ -1,0 +1,547 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package store_test
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/batikair/pipelines/internal/server/store"
+	"github.com/batikair/pipelines/internal/server/store/storetest"
+	"github.com/batikair/pipelines/migrations"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func emptyPool(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	pool, err := store.Open(context.Background(), storetest.Database(t, false), 10*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
+}
+
+func TestMigrateEmptyThenAgain(t *testing.T) {
+	ctx := context.Background()
+	pool := emptyPool(t)
+	applied, err := store.Migrate(ctx, pool, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(applied) != len(mustList(t)) || applied[0] != "0001_init.sql" {
+		t.Fatalf("applied %v", applied)
+	}
+	for _, table := range []string{"users", "projects", "roles", "role_grants", "rbac_state",
+		"user_roles", "sessions", "api_tokens", "login_attempts", "audit_log", "audit_chain_state",
+		"pools", "registration_tokens", "agents", "environments", "environment_resources", "dispatches",
+		"connections", "repositories", "pipelines", "pipeline_rules", "repo_poll_state", "repo_refs", "trigger_events",
+		"webhook_deliveries", "runs", "run_name_counters", "schedule_state",
+		"run_stages", "run_jobs", "pipeline_counters", "run_counter_values", "git_status_outbox", "pull_neutral_passes",
+		"timeline", "log_lines", "run_variables", "artifacts", "object_deletions",
+		"environment_checks", "approvals", "approval_decisions", "environment_locks",
+		"variable_groups", "secure_files", "cache_entries", "run_server_results"} {
+		var ok bool
+		if err := pool.QueryRow(ctx, "SELECT to_regclass($1) IS NOT NULL", table).Scan(&ok); err != nil || !ok {
+			t.Errorf("table %s missing (%v)", table, err)
+		}
+	}
+	// Migration 0011 replaces the permission tables with role_grants and the catalogue (R32).
+	for _, table := range []string{"permissions", "role_permissions"} {
+		var gone bool
+		if err := pool.QueryRow(ctx, "SELECT to_regclass($1) IS NULL", table).Scan(&gone); err != nil || !gone {
+			t.Errorf("table %s still exists (%v)", table, err)
+		}
+	}
+
+	again, err := store.Migrate(ctx, pool, migrations.FS)
+	if err != nil || len(again) != 0 {
+		t.Fatalf("second run applied %v, %v", again, err)
+	}
+}
+
+func TestMigrateConcurrent(t *testing.T) {
+	ctx := context.Background()
+	pool := emptyPool(t)
+	var wg sync.WaitGroup
+	results := make([][]string, 2)
+	errs := make([]error, 2)
+	for i := range 2 {
+		wg.Go(func() { results[i], errs[i] = store.Migrate(ctx, pool, migrations.FS) })
+	}
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("migration %d: %v", i, err)
+		}
+	}
+	if total := len(results[0]) + len(results[1]); total != len(mustList(t)) {
+		t.Fatalf("applied %v and %v; each migration must run exactly once", results[0], results[1])
+	}
+}
+
+func TestMigrateFailureKeepsEarlier(t *testing.T) {
+	ctx := context.Background()
+	pool := emptyPool(t)
+	files := fstest.MapFS{
+		"0001_a.sql": {Data: []byte("CREATE TABLE a (id int);")},
+		"0002_b.sql": {Data: []byte("CREATE TABLE b (id int); SELECT no_such_function();")},
+	}
+	applied, err := store.Migrate(ctx, pool, files)
+	if err == nil || !strings.Contains(err.Error(), "0002_b.sql") {
+		t.Fatalf("err = %v, want one naming 0002_b.sql", err)
+	}
+	if len(applied) != 1 || applied[0] != "0001_a.sql" {
+		t.Fatalf("applied %v", applied)
+	}
+	var a, b bool
+	if err := pool.QueryRow(ctx, "SELECT to_regclass('a') IS NOT NULL, to_regclass('b') IS NOT NULL").Scan(&a, &b); err != nil {
+		t.Fatal(err)
+	}
+	if !a || b {
+		t.Fatalf("table a exists %v, table b exists %v; want true, false", a, b)
+	}
+	// The failed run released its lock: a fixed migration now applies.
+	files["0002_b.sql"] = &fstest.MapFile{Data: []byte("CREATE TABLE b (id int);")}
+	if applied, err := store.Migrate(ctx, pool, files); err != nil || len(applied) != 1 {
+		t.Fatalf("rerun applied %v, %v", applied, err)
+	}
+}
+
+func TestMigrateUnknownVersion(t *testing.T) {
+	ctx := context.Background()
+	pool := emptyPool(t)
+	two := fstest.MapFS{
+		"0001_a.sql": {Data: []byte("SELECT 1;")},
+		"0002_b.sql": {Data: []byte("SELECT 1;")},
+	}
+	if _, err := store.Migrate(ctx, pool, two); err != nil {
+		t.Fatal(err)
+	}
+	delete(two, "0002_b.sql")
+	_, err := store.Migrate(ctx, pool, two)
+	if err == nil || !strings.Contains(err.Error(), "0002") {
+		t.Fatalf("err = %v, want one naming migration 0002", err)
+	}
+}
+
+func TestMigrateBadFiles(t *testing.T) {
+	for name, files := range map[string]fstest.MapFS{
+		"gap":       {"0001_a.sql": {}, "0003_c.sql": {}},
+		"duplicate": {"0001_a.sql": {}, "0001_b.sql": {}},
+		"start":     {"0002_a.sql": {}},
+		"name":      {"0001_Bad-Name.sql": {}},
+	} {
+		// The files are checked before the database is touched, so no pool is needed.
+		if _, err := store.Migrate(context.Background(), nil, files); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+}
+
+// TestMigrateChecks covers U1: migration 0007 restricts the queued dispatches of fork runs that
+// M7 created, and a stage names an environment exactly when it waits for an approval or a lock.
+func TestMigrateChecks(t *testing.T) {
+	pool, upTo6 := migratedBefore(t, "0007")
+	pl := oldPipeline(t, pool)
+	p := insertID(t, pool, "INSERT INTO pools (name) VALUES ('linux') RETURNING id")
+	dispatch := func(pr any, status string) int64 {
+		t.Helper()
+		r := oldRun(t, pool, pl, "1", "1", nil, pr)
+		return insertID(t, pool, "INSERT INTO dispatches (pool_id, run_id, status) VALUES ($1, $2, $3) RETURNING id", p, r, status)
+	}
+	fork := map[string]any{"number": 7, "isFork": true}
+	queuedFork, runningFork, queuedOwn := dispatch(fork, "queued"), dispatch(fork, "running"), dispatch(map[string]any{"number": 8}, "queued")
+	if applied, err := store.Migrate(ctx, pool, migrations.FS); err != nil || len(applied) != len(mustList(t))-upTo6 {
+		t.Fatalf("applied %v, %v", applied, err)
+	}
+	for id, want := range map[int64]string{queuedFork: "{}", runningFork: "", queuedOwn: ""} {
+		var got *string
+		if err := pool.QueryRow(ctx, "SELECT fork_environments::text FROM dispatches WHERE id = $1", id).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if (got == nil) != (want == "") || got != nil && *got != want {
+			t.Errorf("dispatch %d: fork_environments %v, want %q", id, got, want)
+		}
+	}
+
+	env := insertID(t, pool, "INSERT INTO environments (project_id, name) SELECT project_id, 'production' FROM pipelines WHERE id = $1 RETURNING id", pl)
+	var run int64
+	pool.QueryRow(ctx, "SELECT run_id FROM dispatches WHERE id = $1", queuedOwn).Scan(&run)
+	for i, c := range []struct {
+		reason string
+		env    *int64
+		ok     bool
+	}{
+		{"", nil, true}, {"manual", nil, true}, {"approval", &env, true}, {"lock", &env, true},
+		{"lock", nil, false}, {"approval", nil, false}, {"manual", &env, false}, {"", &env, false},
+	} {
+		_, err := pool.Exec(ctx, `INSERT INTO run_stages (run_id, name, position, status, waiting_reason, waiting_environment_id)
+			VALUES ($1, $2, $3, 'waiting', nullif($4, ''), $5)`, run, fmt.Sprint("S", i), i, c.reason, c.env)
+		if (err == nil) != c.ok {
+			t.Errorf("stage waiting for %q on %v: err %v, want ok %v", c.reason, c.env, err, c.ok)
+		}
+	}
+}
+
+// TestMigrateWeb covers U4: migration 0010 gives each deployment job instance of an earlier run the
+// environment its Plan job names, on every matrix leg and per stage, and leaves plain jobs NULL.
+func TestMigrateWeb(t *testing.T) {
+	pool, _ := migratedBefore(t, "0010")
+	ship := func(env string) map[string]any {
+		return map[string]any{"name": "Ship", "kind": "deployment", "environment": map[string]any{"name": env}}
+	}
+	r := oldRun(t, pool, oldPipeline(t, pool), "1", "1", map[string]any{"stages": []any{
+		map[string]any{"name": "Staging", "jobs": []any{map[string]any{"name": "Compile", "kind": "job"}, ship("staging")}},
+		map[string]any{"name": "Prod", "jobs": []any{ship("production")}},
+	}}, nil)
+	// The rows the scheduler wrote before 0010: Ship in Staging is a matrix of two legs.
+	if _, err := pool.Exec(ctx, `WITH s AS (INSERT INTO run_stages (run_id, name, position)
+			VALUES ($1, 'Staging', 0), ($1, 'Prod', 1) RETURNING id, name)
+		INSERT INTO run_jobs (run_id, stage_id, name, instance, position, total, kind)
+		SELECT $1, s.id, j.name, j.instance, 1, 1, j.kind FROM s JOIN (VALUES
+			('Staging', 'Compile', '', 'job'), ('Staging', 'Ship', 'eu', 'deployment'), ('Staging', 'Ship', 'us', 'deployment'),
+			('Prod', 'Ship', '', 'deployment')) AS j(stage, name, instance, kind) ON j.stage = s.name`, r); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Migrate(ctx, pool, migrations.FS); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := pool.Query(ctx, `SELECT s.name || '/' || j.name || '/' || j.instance || '=' || coalesce(j.environment, 'NULL')
+		FROM run_jobs j JOIN run_stages s ON s.id = j.stage_id WHERE j.run_id = $1 ORDER BY j.id`, r)
+	got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	want := []string{"Staging/Compile/=NULL", "Staging/Ship/eu=staging", "Staging/Ship/us=staging", "Prod/Ship/=production"}
+	if err != nil || strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Fatalf("jobs %v, %v; want %v", got, err, want)
+	}
+	for _, index := range []string{"runs_pipeline_id_idx", "run_jobs_environment_idx", "dispatches_lifecycle_succeeded_idx"} {
+		var ok bool
+		if err := pool.QueryRow(ctx, "SELECT to_regclass($1) IS NOT NULL", index).Scan(&ok); err != nil || !ok {
+			t.Errorf("index %s missing (%v)", index, err)
+		}
+	}
+}
+
+// TestMigrateAccess covers U1: migration 0011 maps the seeded permissions to catalogue grants
+// (R32) and adds the User and Own roles (R21), keeps every assignment, backfills creators from the
+// audit log (R19), each agent's registering token and each run's commit subject (R66, AE17), and
+// checks that a token expires and a robot neither expires nor auto-creates pools (R35, R36).
+func TestMigrateAccess(t *testing.T) {
+	pool, _ := migratedBefore(t, "0011")
+	tan := insertID(t, pool, "INSERT INTO users (username, password_hash) VALUES ('dev.tan', '') RETURNING id")
+	if _, err := pool.Exec(ctx, "INSERT INTO user_roles (user_id, role_id) VALUES ($1, 'developer')", tan); err != nil {
+		t.Fatal(err)
+	}
+	pl := oldPipeline(t, pool)
+	other := insertID(t, pool, `INSERT INTO pipelines (project_id, name, repository_id, default_branch, yaml_path, status_name)
+		SELECT project_id, 'other', repository_id, 'main', 'ci.yml', 'other' FROM pipelines WHERE id = $1 RETURNING id`, pl)
+	env := insertID(t, pool, "INSERT INTO environments (project_id, name) SELECT project_id, 'staging' FROM pipelines WHERE id = $1 RETURNING id", pl)
+	conn := insertID(t, pool, "SELECT id FROM connections")
+	group := insertID(t, pool, `INSERT INTO variable_groups (project_id, name, variables)
+		SELECT project_id, 'shared', '{}' FROM pipelines WHERE id = $1 RETURNING id`, pl)
+	linux := insertID(t, pool, "INSERT INTO pools (name) VALUES ('linux') RETURNING id")
+	token := func(name string) int64 {
+		return insertID(t, pool, `INSERT INTO registration_tokens (name, token_hash, allowed_pools, expires_at)
+			VALUES ($1::text, sha256($1::text::bytea), '{linux}', now() + interval '7 days') RETURNING id`, name)
+	}
+	t5, t6 := token("fleet-5"), token("fleet-6")
+	agent := insertID(t, pool, `INSERT INTO agents (pool_id, name, secret_hash, enabled) VALUES ($1, 'vm-7', '\x01', true) RETURNING id`, linux)
+	for _, a := range []struct {
+		actor          any
+		action, target string
+		id             int64
+		data           string
+	}{
+		{tan, "pipeline.create", "pipeline", pl, `{}`},
+		{tan, "environment.create", "environment", env, `{}`},
+		{tan, "connection.create", "connection", conn, `{}`},
+		{tan, "variablegroup.create", "variablegroup", group, `{}`},
+		{nil, "agent.register", "agent", agent, fmt.Sprintf(`{"registrationTokenId": %d}`, t5)},
+		{nil, "agent.reregister", "agent", agent, fmt.Sprintf(`{"registrationTokenId": %d}`, t6)},
+	} {
+		if _, err := pool.Exec(ctx, `INSERT INTO audit_log (actor_user_id, action, target_type, target_id, data)
+			VALUES ($1, $2, $3, $4, $5::jsonb)`, a.actor, a.action, a.target, fmt.Sprint(a.id), a.data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	oldRun(t, pool, pl, "20261023.2", "20261023.2 Fix the build", nil, nil)
+	oldRun(t, pool, pl, "20261023.3", "20261023.3", nil, nil)
+
+	// Only 0011: later migrations add permissions and bump rbac_state (names_migrate_test.go).
+	migrateBefore(t, pool, "0012")
+
+	for _, c := range []struct {
+		table string
+		id    int64
+		want  *int64
+	}{
+		{"pipelines", pl, &tan}, {"pipelines", other, nil}, {"environments", env, &tan},
+		{"connections", conn, &tan}, {"variable_groups", group, &tan},
+	} {
+		var got *int64
+		if err := pool.QueryRow(ctx, "SELECT created_by_user_id FROM "+c.table+" WHERE id = $1", c.id).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if (got == nil) != (c.want == nil) || got != nil && *got != *c.want {
+			t.Errorf("%s %d: created_by_user_id %v, want %v", c.table, c.id, got, c.want)
+		}
+	}
+	var regToken int64
+	if err := pool.QueryRow(ctx, "SELECT registration_token_id FROM agents WHERE id = $1", agent).Scan(&regToken); err != nil || regToken != t6 {
+		t.Errorf("agent registration_token_id %d, %v; want %d", regToken, err, t6)
+	}
+	rows, _ := pool.Query(ctx, "SELECT build_number || '=' || source_message || '|' || folder FROM runs JOIN pipelines p ON p.id = pipeline_id ORDER BY runs.id")
+	if got, err := pgx.CollectRows(rows, pgx.RowTo[string]); err != nil || strings.Join(got, " ") != "20261023.2=Fix the build| 20261023.3=|" {
+		t.Errorf("runs %q, %v", got, err)
+	}
+	var version, assignments int
+	if err := pool.QueryRow(ctx, "SELECT (SELECT version FROM rbac_state), (SELECT count(*) FROM user_roles WHERE user_id = $1 AND role_id = 'developer')",
+		tan).Scan(&version, &assignments); err != nil || version != 1 || assignments != 1 {
+		t.Errorf("rbac_state version %d, developer assignments %d, %v; want 1, 1", version, assignments, err)
+	}
+
+	// The R32 table, written out: `*.read` is every .view but regtokens.view and robots.view, plus
+	// audit.verify. admin has no rows: the checker grants it everything.
+	all := func(perms ...string) []string {
+		var out []string
+		for _, p := range perms {
+			out = append(out, p+":all")
+		}
+		return out
+	}
+	read := all("dashboard.view", "pipelines.view", "runs.view", "approvals.view", "environments.view", "connections.view",
+		"variablegroups.view", "securefiles.view", "pools.view", "agents.view", "tasks.view", "guide.view", "users.view",
+		"roles.view", "projects.view", "audit.view", "audit.verify")
+	developer := append(all("pipelines.create", "pipelines.move", "runs.queue", "runs.authorize", "runs.stage.start", "runs.cancel"), read...)
+	want := map[string][]string{
+		"admin/Admin":                     nil,
+		"release_manager/Release Manager": append(all("runs.queue", "runs.authorize", "runs.stage.start", "runs.cancel", "approvals.decide", "runs.redeploy"), read...),
+		"developer/Developer":             developer,
+		"viewer/Viewer":                   read,
+		"user/User":                       developer,
+		"own/Own": append(all("pipelines.create", "tasks.view", "guide.view"), "dashboard.view:own", "pipelines.view:own",
+			"pipelines.move:own", "runs.view:own", "runs.queue:own", "runs.cancel:own", "runs.stage.start:own", "approvals.view:own"),
+	}
+	rows, _ = pool.Query(ctx, `SELECT r.id || '/' || r.name, coalesce(array_agg(g.permission || ':' || g.scope)
+			FILTER (WHERE g.role_id IS NOT NULL), '{}')
+		FROM roles r LEFT JOIN role_grants g ON g.role_id = r.id GROUP BY r.id`)
+	got := map[string][]string{}
+	var role string
+	var grants []string
+	if _, err := pgx.ForEachRow(rows, []any{&role, &grants}, func() error {
+		slices.Sort(grants)
+		got[role] = grants
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(want) {
+		t.Errorf("roles %v, want %d roles", slices.Sorted(maps.Keys(got)), len(want))
+	}
+	for r, w := range want {
+		slices.Sort(w)
+		if g, ok := got[r]; !ok || !slices.Equal(g, w) {
+			t.Errorf("%s grants\n got %v\nwant %v", r, g, w)
+		}
+	}
+
+	for i, c := range []struct {
+		kind                string
+		expires, autoCreate bool
+		ok                  bool
+	}{
+		{"token", true, false, true}, {"token", true, true, true}, {"robot", false, false, true},
+		{"robot", true, false, false}, {"token", false, false, false}, {"robot", false, true, false},
+	} {
+		_, err := pool.Exec(ctx, `INSERT INTO registration_tokens (name, token_hash, allowed_pools, kind, expires_at, auto_create)
+			VALUES ($1::text, sha256($1::text::bytea), '{linux}', $2, CASE WHEN $3 THEN now() + interval '7 days' END, $4)`,
+			fmt.Sprint("check-", i), c.kind, c.expires, c.autoCreate)
+		if (err == nil) != c.ok {
+			t.Errorf("%s with expiry %v, auto-create %v: err %v, want ok %v", c.kind, c.expires, c.autoCreate, err, c.ok)
+		}
+	}
+}
+
+// migratedBefore returns a database with the migrations before version applied, and their count.
+func migratedBefore(t *testing.T, version string) (*pgxpool.Pool, int) {
+	t.Helper()
+	pool := emptyPool(t)
+	return pool, migrateBefore(t, pool, version)
+}
+
+// migrateBefore applies the migrations before version to pool and returns their count.
+func migrateBefore(t *testing.T, pool *pgxpool.Pool, version string) int {
+	t.Helper()
+	files := fstest.MapFS{}
+	for _, name := range mustList(t) {
+		if name < version {
+			b, err := migrations.FS.ReadFile(name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			files[name] = &fstest.MapFile{Data: b}
+		}
+	}
+	if _, err := store.Migrate(ctx, pool, files); err != nil {
+		t.Fatal(err)
+	}
+	return len(files)
+}
+
+// insertID runs sql, which returns one id.
+func insertID(t *testing.T, pool *pgxpool.Pool, sql string, args ...any) int64 {
+	t.Helper()
+	var id int64
+	if err := pool.QueryRow(ctx, sql, args...).Scan(&id); err != nil {
+		t.Fatalf("%s: %v", sql, err)
+	}
+	return id
+}
+
+// oldPipeline inserts project platform with a connection, a repository and pipeline app, and
+// oldRun a run of a pipeline. Migration tests build on old schemas, so these name only the columns
+// of migration 0003, never the store's current INSERTs.
+func oldPipeline(t *testing.T, pool *pgxpool.Pool) int64 {
+	t.Helper()
+	return insertID(t, pool, `WITH p AS (INSERT INTO projects (name) VALUES ('platform') RETURNING id),
+		c AS (INSERT INTO connections (project_id, name, kind, url, auth_enc, trigger_mode, poll_interval_seconds, report_status)
+			SELECT id, 'repos', 'github', 'https://git.example', '', 'webhook', 60, false FROM p RETURNING id, project_id),
+		r AS (INSERT INTO repositories (connection_id, path, path_key) SELECT id, 'platform/app', 'platform/app' FROM c RETURNING id)
+		INSERT INTO pipelines (project_id, name, repository_id, default_branch, yaml_path, status_name)
+		SELECT c.project_id, 'app', r.id, 'main', 'ci.yml', 'app' FROM c, r RETURNING id`)
+}
+
+func oldRun(t *testing.T, pool *pgxpool.Pool, pipeline int64, buildNumber, name string, plan, pullRequest any) int64 {
+	t.Helper()
+	return insertID(t, pool, `INSERT INTO runs (pipeline_id, number, build_number, name, status, reason, source_branch, source_sha,
+			plan, pull_request)
+		VALUES ($1, (SELECT count(*) + 1 FROM runs WHERE pipeline_id = $1), $2, $3, 'queued', 'Manual', 'refs/heads/main', '', $4, $5)
+		RETURNING id`, pipeline, buildNumber, name, plan, pullRequest)
+}
+
+func mustList(t *testing.T) []string {
+	t.Helper()
+	entries, err := migrations.FS.ReadDir(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".sql") {
+			names = append(names, e.Name())
+		}
+	}
+	return names
+}
+
+// TestMigrateAttempts covers migration 0013 (ADR 0026) on a 0012 database with data: old rows get
+// attempt 1 and are current, one current row per stage is enforced while a superseded row and a
+// new attempt may share the name, artifacts take a second attempt of one name, the new tables
+// exist, and runs.rerun and runs.retain follow runs.queue at its scope.
+func TestMigrateAttempts(t *testing.T) {
+	pool, _ := migratedBefore(t, "0013")
+	if _, err := pool.Exec(ctx, "INSERT INTO roles (id, name) VALUES ('custom', 'Custom')"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "INSERT INTO role_grants VALUES ('custom', 'runs.queue', 'own'), ('custom', 'runs.view', 'all')"); err != nil {
+		t.Fatal(err)
+	}
+	pl := oldPipeline(t, pool)
+	run := oldRun(t, pool, pl, "20261024.1", "20261024.1", nil, nil)
+	stage := insertID(t, pool, "INSERT INTO run_stages (run_id, name, position) VALUES ($1, 'Build', 0) RETURNING id", run)
+	job := insertID(t, pool, "INSERT INTO run_jobs (run_id, stage_id, name, position, total, kind) VALUES ($1, $2, 'b', 0, 1, 'job') RETURNING id", run, stage)
+	var version int64
+	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&version)
+
+	if _, err := store.Migrate(ctx, pool, migrations.FS); err != nil {
+		t.Fatal(err)
+	}
+	var stageAttempt, jobAttempt, runAttempt int
+	var stageOld, jobOld *time.Time
+	var carried *int64
+	if err := pool.QueryRow(ctx, `SELECT s.attempt, s.superseded_at, j.attempt, j.superseded_at, j.carried_from_job_id, r.attempt
+		FROM run_stages s, run_jobs j, runs r WHERE s.id = $1 AND j.id = $2 AND r.id = $3`, stage, job, run).
+		Scan(&stageAttempt, &stageOld, &jobAttempt, &jobOld, &carried, &runAttempt); err != nil {
+		t.Fatal(err)
+	}
+	if stageAttempt != 1 || jobAttempt != 1 || runAttempt != 1 || stageOld != nil || jobOld != nil || carried != nil {
+		t.Errorf("old rows: attempts %d %d %d, superseded %v %v, carried %v", stageAttempt, jobAttempt, runAttempt, stageOld, jobOld, carried)
+	}
+
+	// A second current row of one stage is refused; a superseded one and its next attempt may coexist.
+	if _, err := pool.Exec(ctx, "INSERT INTO run_stages (run_id, name, position, attempt) VALUES ($1, 'Build', 0, 2)", run); err == nil {
+		t.Error("a second current row of stage Build was accepted")
+	}
+	if _, err := pool.Exec(ctx, "UPDATE run_stages SET superseded_at = now() WHERE id = $1", stage); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "INSERT INTO run_stages (run_id, name, position, attempt) VALUES ($1, 'Build', 0, 2)", run); err != nil {
+		t.Errorf("attempt 2 beside a superseded attempt 1: %v", err)
+	}
+	if _, err := pool.Exec(ctx, "INSERT INTO run_stages (run_id, name, position, attempt, superseded_at) VALUES ($1, 'Build', 0, 2, now())", run); err == nil {
+		t.Error("attempt 2 of one stage twice was accepted")
+	}
+
+	// Artifacts: a name may repeat in another attempt, not inside one.
+	linux := insertID(t, pool, "INSERT INTO pools (name) VALUES ('linux') RETURNING id")
+	disp := insertID(t, pool, "INSERT INTO dispatches (pool_id, run_id) VALUES ($1, $2) RETURNING id", linux, run)
+	sha := strings.Repeat("a", 64)
+	artifact := func(key string, attempt int) error {
+		_, err := pool.Exec(ctx, `INSERT INTO artifacts (run_id, dispatch_id, name, object_key, sha256, size, attempt)
+			VALUES ($1, $2, 'Drop', $3, $4, 1, $5)`, run, disp, key, sha, attempt)
+		return err
+	}
+	if err := artifact("k1", 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := artifact("k2", 2); err != nil {
+		t.Errorf("the same artifact name in attempt 2: %v", err)
+	}
+	if err := artifact("k3", 2); err == nil {
+		t.Error("the same artifact name twice in one attempt was accepted")
+	}
+
+	var kind string
+	if _, err := pool.Exec(ctx, "INSERT INTO timeline (dispatch_id, seq, name, status) VALUES ($1, 0, 'Initialize job', 'running')", disp); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, "SELECT kind FROM timeline WHERE dispatch_id = $1", disp).Scan(&kind); err != nil || kind != "task" {
+		t.Errorf("timeline kind %q, %v; want the default task", kind, err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE timeline SET kind = 'bogus'"); err == nil {
+		t.Error("an unknown timeline kind was accepted")
+	}
+
+	user := insertID(t, pool, "INSERT INTO users (username, password_hash) VALUES ('alice', '') RETURNING id")
+	if _, err := pool.Exec(ctx, "INSERT INTO run_leases (run_id, kind, created_by_user_id) VALUES ($1, 'pin', $2)", run, user); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "INSERT INTO run_leases (run_id, kind, created_by_user_id) VALUES ($1, 'pin', $2)", run, user); err == nil {
+		t.Error("a second pin of one user on one run was accepted")
+	}
+	if _, err := pool.Exec(ctx, "INSERT INTO run_leases (run_id, kind, created_by_user_id) VALUES ($1, 'recent', $2)", run, user); err == nil {
+		t.Error("a stored lease of a derived kind was accepted")
+	}
+	if _, err := pool.Exec(ctx, "INSERT INTO pipeline_favourites (user_id, pipeline_id) VALUES ($1, $2)", user, pl); err != nil {
+		t.Fatal(err)
+	}
+
+	var grants string
+	if err := pool.QueryRow(ctx, `SELECT string_agg(permission || ' ' || scope, ', ' ORDER BY permission) FROM role_grants
+		WHERE role_id = 'custom' AND permission IN ('runs.rerun', 'runs.retain')`).Scan(&grants); err != nil || grants != "runs.rerun own, runs.retain own" {
+		t.Errorf("custom role holds %q, %v", grants, err)
+	}
+	var after int64
+	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&after)
+	if after != version+7 { // 0013, 0014, 0015, 0021, 0023, 0024 and 0025 each bump it
+		t.Errorf("rbac_state version %d, was %d", after, version)
+	}
+}

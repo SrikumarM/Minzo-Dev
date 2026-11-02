@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: Apache-2.0
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { match, safeNext, landing, redirect, canonicalProject, switchPath } from './router.js';
+
+test('match finds every route of docs/web-ui.md section 1 and the extra routes', () => {
+  const cases = [
+    ['/p/web', 'dashboard', { project: 'web' }],
+    ['/p/web/pipelines', 'pipelines', { project: 'web' }],
+    ['/approvals', 'approvals', {}],
+    ['/p/web/environments', 'environments', { project: 'web' }],
+    ['/agents', 'agents', {}],
+    ['/pools', 'pools', {}],
+    ['/admin/regtokens', 'regtokens', {}],
+    ['/p/web/connections', 'connections', { project: 'web' }],
+    ['/p/web/library', 'library', { project: 'web' }],
+    ['/admin/users', 'users', {}],
+    ['/admin/audit', 'audit', {}],
+    ['/admin/robots', 'robots', {}],
+    ['/admin/roles', 'roles', {}],
+    ['/admin/projects', 'projects', {}],
+    ['/guide', 'guide', {}],
+    ['/guide/yaml-reference', 'guidePage', { page: 'yaml-reference' }],
+    ['/guide/CmdLine%402', 'guidePage', { page: 'CmdLine@2' }],
+    ['/runs/12', 'run', { id: 12 }],
+    ['/p/web/pipelines/new', 'pipelines-new', { project: 'web' }],
+    ['/p/web/pipelines/3', 'pipeline', { project: 'web', id: 3 }],
+    ['/p/web/environments/4', 'environment', { project: 'web', id: 4 }],
+    ['/login', 'login', {}],
+    ['/account', 'account', {}],
+    ['/', 'home', {}],
+  ];
+  for (const [path, name, params] of cases) assert.deepEqual(match(path), { name, params }, path);
+});
+
+test('match sends an unknown path to Not found', () => {
+  for (const path of ['/nope', '/guide/', '/guide/a/b', '/runs/x', '/p/web/pipelines/3/x', '/agents/', '/tasks', '/p/%E0%A4%A/pipelines']) {
+    assert.equal(match(path).name, 'notfound', path);
+  }
+});
+
+test('safeNext accepts a known path and refuses other sites, scripts and /login', () => {
+  assert.equal(safeNext('/runs/12'), '/runs/12');
+  assert.equal(safeNext('/p/web/pipelines?branch=main'), '/p/web/pipelines?branch=main');
+  for (const next of ['//x', 'https://x', '/\\x', 'javascript:alert(1)', '/login', '/login?next=/runs/1', '/nope', null]) {
+    assert.equal(safeNext(next), null, String(next));
+  }
+});
+
+test('landing goes to next, else the last project when still listed, else the first, else home', () => {
+  assert.equal(landing('/runs/12', ['web'], 'web'), '/runs/12');
+  assert.equal(landing('//x', ['web', 'api'], 'api'), '/p/api');
+  assert.equal(landing(null, ['web', 'api'], 'gone'), '/p/web');
+  assert.equal(landing(null, [], 'gone'), '/');
+  assert.equal(landing(null, ['Mixed-Case', 'web'], 'MIXED-CASE'), '/p/Mixed-Case', 'a remembered project in another case still lands');
+  assert.equal(landing(null, ['null', 'web'], null), '/p/null', 'nothing remembered: the first project, not one named like the empty value');
+});
+
+test('canonicalProject spells the project as stored and leaves other paths alone', () => {
+  const projects = ['Mixed-Case', 'web'];
+  assert.equal(canonicalProject('/p/MIXED-CASE', projects), '/p/Mixed-Case');
+  assert.equal(canonicalProject('/p/mixed-case/pipelines/3', projects), '/p/Mixed-Case/pipelines/3');
+  assert.equal(canonicalProject('/p/web/pipelines', projects), '/p/web/pipelines', 'the stored spelling: no change');
+  assert.equal(canonicalProject('/p/WEB', ['web']), '/p/web');
+  assert.equal(canonicalProject('/p/unknown/pipelines', projects), '/p/unknown/pipelines', 'unknown project: unchanged');
+  assert.equal(canonicalProject('/agents', projects), '/agents');
+  assert.equal(canonicalProject('/runs/12', projects), '/runs/12');
+});
+
+test('AE23: /approvals redirects to the Dashboard of the last project, other paths stay', () => {
+  assert.equal(redirect('/approvals', ['web', 'api'], 'api'), '/p/api');
+  assert.equal(redirect('/approvals', ['web', 'api'], 'gone'), '/p/web');
+  assert.equal(redirect('/approvals', [], null), '/');
+  assert.equal(redirect('/tasks', ['web'], 'web'), '/guide', 'the removed Tasks screen opens the Guide');
+  for (const path of ['/p/web', '/agents', '/nope']) assert.equal(redirect(path, ['web'], 'web'), null, path);
+  // A bookmark still survives sign-in, and then redirects.
+  assert.equal(safeNext('/approvals'), '/approvals');
+});
+
+test('switchPath keeps the screen in another project, drops an object id, and sends a run to the Dashboard', () => {
+  const cases = [
+    ['/p/A/pipelines', 'B', '/p/B/pipelines'],
+    ['/p/A', 'B', '/p/B'],
+    ['/p/A/pipelines/new', 'B', '/p/B/pipelines/new'],
+    ['/p/A/pipelines/5', 'B', '/p/B/pipelines'],
+    ['/p/A/environments/3', 'B', '/p/B/environments'],
+    ['/p/A/library', 'my proj', '/p/my%20proj/library'],
+    ['/runs/12', 'B', '/p/B'],
+    ['/admin/users', 'B', '/p/B'],
+  ];
+  for (const [path, to, want] of cases) assert.equal(switchPath(path, to), want, path);
+});

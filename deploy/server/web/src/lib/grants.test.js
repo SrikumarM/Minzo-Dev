@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: Apache-2.0
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { grant, menus, reach, roleId } from './grants.js';
+
+// A slice of GET /api/permissions, in its order.
+const e = (id, area, screen, judged, ownable) => ({ id, area, screen, label: id, judged, ownable });
+const CATALOGUE = [
+  e('dashboard.view', 'Dashboard', 'Dashboard', 'project', true),
+  e('pipelines.view', 'Pipelines', 'Pipelines', 'project', true),
+  e('pipelines.create', 'Pipelines', 'Pipelines', 'project', true),
+  e('runs.view', 'Runs', 'Pipelines', 'project', true),
+  e('runs.cancel', 'Runs', 'Pipelines', 'project', true),
+  e('runs.stage.start', 'Runs', 'Pipelines', 'project', true),
+  e('approvals.view', 'Approvals', 'Pipelines', 'project', true),
+  e('approvals.decide', 'Approvals', 'Pipelines', 'project', false),
+  e('pools.view', 'Pools', 'Pools and agents', 'global', false),
+  e('agents.view', 'Agents', 'Pools and agents', 'global', true),
+  e('roles.view', 'Roles', 'Roles', 'global', false),
+  e('roles.edit', 'Roles', 'Roles', 'global', false),
+  e('guide.view', 'Guide', 'Guide', 'any', false),
+];
+
+test('menus groups the catalogue by sidebar menu, screen and area, in sidebar order', () => {
+  const tree = menus(CATALOGUE);
+  assert.deepEqual(
+    tree.map((m) => [m.label, m.screens.map((s) => [s.screen, s.areas.map((a) => [a.area, a.entries.map((x) => x.id)])])]),
+    [
+      [null, [['Dashboard', [['Dashboard', ['dashboard.view']]]]]],
+      [
+        'Delivery',
+        [
+          [
+            'Pipelines',
+            [
+              ['Pipelines', ['pipelines.view', 'pipelines.create']],
+              ['Runs', ['runs.view', 'runs.cancel', 'runs.stage.start']],
+              ['Approvals', ['approvals.view', 'approvals.decide']],
+            ],
+          ],
+        ],
+      ],
+      ['Agents', [['Pools and agents', [['Pools', ['pools.view']], ['Agents', ['agents.view']]]]]],
+      ['Administration', [['Roles', [['Roles', ['roles.view', 'roles.edit']]]]]],
+      [null, [['Guide', [['Guide', ['guide.view']]]]]],
+    ],
+  );
+});
+
+test('ticking an action also grants its view at the same scope; clearing the view clears the actions', () => {
+  let g = grant(CATALOGUE, {}, 'runs.cancel', 'own');
+  assert.deepEqual(g, { 'runs.cancel': 'own', 'runs.view': 'own' });
+  g = grant(CATALOGUE, g, 'runs.stage.start', 'all');
+  assert.deepEqual(g, { 'runs.cancel': 'own', 'runs.view': 'all', 'runs.stage.start': 'all' });
+  // A view already wider than the action stays as it is.
+  assert.deepEqual(grant(CATALOGUE, { 'runs.view': 'all' }, 'runs.cancel', 'own'), { 'runs.view': 'all', 'runs.cancel': 'own' });
+  // Clearing runs.view clears every runs.* grant and nothing else.
+  assert.deepEqual(grant(CATALOGUE, { ...g, 'pipelines.view': 'own' }, 'runs.view', null), { 'pipelines.view': 'own' });
+  // Clearing an action keeps its view.
+  assert.deepEqual(grant(CATALOGUE, g, 'runs.cancel', null), { 'runs.view': 'all', 'runs.stage.start': 'all' });
+});
+
+test('narrowing a view to Own narrows the ownable actions of its area, and a non-ownable grant is always All', () => {
+  const g = { 'approvals.view': 'all', 'approvals.decide': 'all', 'runs.view': 'all', 'runs.cancel': 'all' };
+  assert.deepEqual(grant(CATALOGUE, g, 'runs.view', 'own'), { ...g, 'runs.view': 'own', 'runs.cancel': 'own' });
+  assert.deepEqual(grant(CATALOGUE, g, 'approvals.view', 'own'), { ...g, 'approvals.view': 'own' });
+  assert.deepEqual(grant(CATALOGUE, {}, 'approvals.decide', 'own'), { 'approvals.decide': 'all', 'approvals.view': 'all' });
+  assert.deepEqual(grant(CATALOGUE, {}, 'roles.edit', 'all'), { 'roles.edit': 'all', 'roles.view': 'all' });
+});
+
+test('reach lists the screens a grant set opens, by menu, marking the screens limited to own items', () => {
+  const own = { 'dashboard.view': 'own', 'pipelines.view': 'own', 'runs.view': 'own', 'guide.view': 'all' };
+  const flat = (r) => r.flatMap((m) => m.items.map((i) => `${i.label}${i.own ? ' (own)' : ''}`));
+  assert.deepEqual(flat(reach(CATALOGUE, own)), ['Dashboard (own)', 'Pipelines (own)', 'Guide', 'My account']);
+  // One view at All among the screen's views is enough for the screen to reach every item.
+  assert.deepEqual(flat(reach(CATALOGUE, { 'pools.view': 'all', 'agents.view': 'own', 'roles.view': 'all' })), [
+    'Pools and agents',
+    'Downloads',
+    'Roles',
+    'My account',
+  ]);
+  assert.deepEqual(
+    reach(CATALOGUE, { 'roles.view': 'all' }).map((m) => m.label),
+    ['Administration', null],
+  );
+});
+
+test('a role name proposes its id', () => {
+  assert.equal(roleId('Contractor'), 'contractor');
+  assert.equal(roleId(' Release Manager '), 'release_manager');
+  assert.equal(roleId('QA - night shift (2)'), 'qa_night_shift_2');
+  assert.equal(roleId('2nd line'), 'nd_line');
+  assert.equal(roleId('Ünïcode'), 'n_code');
+  assert.equal(roleId('x'.repeat(70)).length, 64);
+  assert.equal(roleId('***'), '');
+});

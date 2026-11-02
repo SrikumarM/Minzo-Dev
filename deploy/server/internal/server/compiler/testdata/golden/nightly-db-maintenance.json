@@ -1,0 +1,161 @@
+{
+  "planVersion": 1,
+  "appendCommitMessageToRunName": true,
+  "lockBehavior": "sequential",
+  "parameters": [],
+  "resources": {
+    "self": {
+      "ref": "refs/heads/main",
+      "sha": "1111111111111111111111111111111111111111"
+    },
+    "repositories": [],
+    "pipelines": [
+      {
+        "alias": "api",
+        "source": "orders-api"
+      }
+    ]
+  },
+  "variables": [],
+  "templatesUsed": [],
+  "stages": [
+    {
+      "name": "Confirm",
+      "displayName": "Confirm",
+      "dependsOn": [],
+      "condition": "succeeded()",
+      "lockBehavior": "sequential",
+      "trigger": "automatic",
+      "variables": [],
+      "jobs": [
+        {
+          "name": "Approve",
+          "kind": "job",
+          "displayName": "Approve",
+          "dependsOn": [],
+          "condition": "succeeded()",
+          "continueOnError": false,
+          "timeoutInMinutes": 120,
+          "cancelTimeoutInMinutes": 5,
+          "pool": {
+            "server": true
+          },
+          "variables": [],
+          "steps": [
+            {
+              "kind": "task",
+              "displayName": "ManualApproval@1",
+              "condition": "succeeded()",
+              "continueOnError": false,
+              "enabled": true,
+              "timeoutInMinutes": 0,
+              "retryCountOnTaskFailure": 0,
+              "task": "ManualApproval",
+              "major": 1,
+              "version": "1.0.0",
+              "inputs": {
+                "approvers": "ops.lead, dba.oncall",
+                "instructions": "Confirm the maintenance window before the index rebuild.",
+                "notifyUsers": "ops.lead",
+                "onTimeout": "reject"
+              }
+            },
+            {
+              "kind": "task",
+              "displayName": "Wait@1",
+              "condition": "succeeded()",
+              "continueOnError": false,
+              "enabled": true,
+              "timeoutInMinutes": 0,
+              "retryCountOnTaskFailure": 0,
+              "task": "Wait",
+              "major": 1,
+              "version": "1.0.0",
+              "inputs": {
+                "delayForMinutes": "5"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Run",
+      "displayName": "Run",
+      "dependsOn": [
+        "Confirm"
+      ],
+      "condition": "succeeded()",
+      "lockBehavior": "sequential",
+      "trigger": "automatic",
+      "variables": [],
+      "jobs": [
+        {
+          "name": "Maintain",
+          "kind": "job",
+          "displayName": "Maintain",
+          "dependsOn": [],
+          "condition": "succeeded()",
+          "continueOnError": false,
+          "timeoutInMinutes": 60,
+          "cancelTimeoutInMinutes": 5,
+          "pool": {
+            "name": "linux-docker-prod",
+            "demands": [
+              "Agent.OS -equals Linux",
+              "psql"
+            ]
+          },
+          "variables": [],
+          "steps": [
+            {
+              "kind": "checkout",
+              "displayName": "Checkout self",
+              "condition": "succeeded()",
+              "continueOnError": false,
+              "enabled": true,
+              "timeoutInMinutes": 0,
+              "retryCountOnTaskFailure": 0,
+              "repository": "self"
+            },
+            {
+              "kind": "task",
+              "displayName": "Download db-scripts",
+              "condition": "succeeded()",
+              "continueOnError": false,
+              "enabled": true,
+              "timeoutInMinutes": 0,
+              "retryCountOnTaskFailure": 0,
+              "task": "ArtifactDownload",
+              "major": 1,
+              "version": "1.0.0",
+              "inputs": {
+                "artifactName": "db-scripts",
+                "buildType": "api"
+              }
+            },
+            {
+              "kind": "task",
+              "displayName": "Run maintenance.sql",
+              "condition": "succeeded()",
+              "continueOnError": false,
+              "enabled": true,
+              "timeoutInMinutes": 0,
+              "retryCountOnTaskFailure": 0,
+              "env": {
+                "DB_URL": "$(MaintenanceDbUrl)"
+              },
+              "task": "BashScript",
+              "major": 1,
+              "version": "1.0.0",
+              "inputs": {
+                "script": "psql \"$DB_URL\" -v ON_ERROR_STOP=1 -f \"$(Pipeline.Workspace)/api/db-scripts/maintenance.sql\"",
+                "targetType": "inline"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

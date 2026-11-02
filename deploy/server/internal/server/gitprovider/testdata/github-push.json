@@ -1,0 +1,33 @@
+{
+  "ref": "refs/heads/main",
+  "before": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "after": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "created": false,
+  "deleted": false,
+  "forced": false,
+  "base_ref": null,
+  "compare": "https://github.com/acme/app/compare/aaaaaaaaaaaa...bbbbbbbbbbbb",
+  "commits": [
+    {
+      "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "tree_id": "dddddddddddddddddddddddddddddddddddddddd",
+      "distinct": true,
+      "message": "Fix the build",
+      "timestamp": "2026-10-22T09:15:00Z",
+      "author": {"name": "Dev One", "email": "dev@example.com", "username": "dev1"},
+      "committer": {"name": "Dev One", "email": "dev@example.com", "username": "dev1"},
+      "added": [],
+      "removed": [],
+      "modified": ["pipeline.yml"]
+    }
+  ],
+  "head_commit": {
+    "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "message": "Fix the build",
+    "timestamp": "2026-10-22T09:15:00Z",
+    "author": {"name": "Dev One", "email": "dev@example.com", "username": "dev1"}
+  },
+  "repository": {"id": 1001, "name": "app", "full_name": "acme/app", "private": true, "default_branch": "main"},
+  "pusher": {"name": "dev1", "email": "dev@example.com"},
+  "sender": {"login": "dev1", "id": 501, "type": "User"}
+}

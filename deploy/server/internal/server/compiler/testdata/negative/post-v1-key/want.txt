@@ -1,0 +1,1 @@
+error pipeline.yml:4:5: job 'Build' runs in pool: server, which has no agent to run containers

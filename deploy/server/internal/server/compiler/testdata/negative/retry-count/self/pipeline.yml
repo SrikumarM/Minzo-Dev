@@ -1,0 +1,9 @@
+# A step retries at most 10 times (R34).
+jobs:
+  - job: Build
+    pool: linux-docker-builds
+    steps:
+      - script: make
+        retryCountOnTaskFailure: 11
+      - script: make test
+        retryCountOnTaskFailure: 10

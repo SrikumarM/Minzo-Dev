@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: Apache-2.0
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { installCommands, kind, platform, sizeText } from './downloads.js';
+import { match } from './router.js';
+
+test('platform names the OS and architecture, or the OS alone for a script', () => {
+  assert.equal(platform({ os: 'linux', arch: 'amd64' }), 'Linux x64');
+  assert.equal(platform({ os: 'windows', arch: 'amd64' }), 'Windows x64');
+  assert.equal(platform({ os: 'windows' }), 'Windows');
+  assert.equal(platform({ os: 'freebsd', arch: 'riscv' }), 'freebsd riscv');
+});
+
+test('kind tells binaries, the Linux package and install scripts apart', () => {
+  assert.equal(kind('agenthall-client-linux-amd64'), 'Agent binary');
+  assert.equal(kind('agenthall-client-windows-amd64.exe'), 'Agent binary');
+  assert.equal(kind('agenthall-client-linux-amd64.tar.gz'), 'Linux package');
+  assert.equal(kind('install-agent.sh'), 'Install script');
+  assert.equal(kind('install-agent.ps1'), 'Install script');
+});
+
+test('sizeText uses binary units', () => {
+  assert.equal(sizeText(0), '0 B');
+  assert.equal(sizeText(1023), '1023 B');
+  assert.equal(sizeText(2048), '2.0 KiB');
+  assert.equal(sizeText(12 * 1024 * 1024), '12 MiB');
+  assert.equal(sizeText(5.5 * 1024 * 1024), '5.5 MiB');
+});
+
+test('installCommands fill the server address, drop a trailing slash and keep the placeholders', () => {
+  const c = installCommands('https://ci.example.test/');
+  assert.equal(c.linux.split('\n')[0], 'curl -fsSL https://ci.example.test/download/install-agent.sh -o install-agent.sh');
+  assert.equal(c.linux.split('\n')[1], 'sudo bash install-agent.sh https://ci.example.test <TOKEN> <POOL>');
+  assert.match(c.windows, /-Url https:\/\/ci\.example\.test -Token <TOKEN> -Pool <POOL>$/);
+  assert.match(c.windows, /download\/install-agent\.ps1 -OutFile/);
+});
+
+test('the route is /agents/downloads', () => {
+  assert.equal(match('/agents/downloads').name, 'downloads');
+  assert.equal(match('/agents').name, 'agents');
+});
