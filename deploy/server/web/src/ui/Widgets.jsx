@@ -1,0 +1,132 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Widgets for the all-projects Dashboard (ADR 0046): figures and two small charts drawn as inline
+// SVG, from the tokens, with no chart library. Colour is never the only signal: each chart has the
+// counts as text beside it and a spoken summary.
+// StatTiles({children}): the grid of tiles, a description list. StatTile({label, value, note, tone}):
+// one figure with its label and a line under it; tone is 'bad' or 'wait' to colour the value.
+// TrendChart({days, capped}): stacked bars of succeeded, failed and other runs per day, oldest first
+// (days from lib/dashboard.js overviewStats). PoolHealth({pools}): one bar per agent pool.
+import { RULE } from './Table.jsx';
+import { Loading, Skeleton } from './Skeleton.jsx';
+
+export function StatTiles({ children }) {
+  return <dl className="mb-[34px] grid grid-cols-2 gap-3 sm:grid-cols-3 min-[1360px]:grid-cols-6">{children}</dl>;
+}
+
+export function StatTilesSkeleton() {
+  return (
+    <Loading label="Loading figures" className="mb-[34px] grid grid-cols-2 gap-3 sm:grid-cols-3 min-[1360px]:grid-cols-6">
+      {Array.from({ length: 6 }, (_, i) => (
+        <Skeleton key={i} className="h-[112px] rounded-panel" />
+      ))}
+    </Loading>
+  );
+}
+
+const TONE = { bad: 'text-bad', wait: 'text-wait' };
+
+export function StatTile({ label, value, note, tone }) {
+  return (
+    <div className="min-w-0 rounded-panel border border-rule bg-panel px-4 py-3.5">
+      <dt className="text-sm font-semibold text-ink-2">{label}</dt>
+      <dd className={`mt-1.5 text-figure font-extrabold tracking-[-0.015em] tabular-nums [overflow-wrap:anywhere] font-stretch-[116%] ${TONE[tone] ?? ''}`}>{value}</dd>
+      <dd className="mt-1 text-sm text-ink-2">{note}</dd>
+    </div>
+  );
+}
+
+// dayName reads "Mon" for a local-midnight time, and "Today" for the last day of the chart.
+const dayName = (at, last) => (last ? 'Today' : new Date(at).toLocaleDateString('en-GB', { weekday: 'short' }));
+const BARS = [
+  ['ok', 'fill-ok', 'succeeded'],
+  ['failed', 'fill-bad', 'failed'],
+  ['other', 'fill-idle', 'other'],
+];
+const HEIGHT = 100;
+
+// shortcut: days are the browser's calendar days, not the zone chosen in Preferences, change
+// overviewStats to take a zone when a user on a VDI in another zone needs the two to agree.
+export function TrendChart({ days, capped }) {
+  const total = (d) => d.ok + d.failed + d.other;
+  const max = Math.max(1, ...days.map(total));
+  const says = (d, i) => `${dayName(d.at, i === days.length - 1)}: ${d.ok} succeeded, ${d.failed} failed, ${d.other} other`;
+  return (
+    <figure className="m-0">
+      <div className="border-b border-rule">
+        <svg role="img" aria-label={`Runs per day, last ${days.length} days. ${days.map(says).join('. ')}.`} viewBox={`0 0 ${days.length} ${HEIGHT}`} preserveAspectRatio="none" className="block h-36 w-full">
+          {days.map((d, i) => {
+            let y = HEIGHT;
+            return (
+              <g key={d.at}>
+                <title>{says(d, i)}</title>
+                {BARS.map(([key, fill]) => {
+                  const h = (d[key] / max) * HEIGHT;
+                  y -= h;
+                  return h > 0 ? <rect key={key} x={i + 0.18} y={y} width={0.64} height={h} className={fill} /> : null;
+                })}
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+      <ol className="grid grid-cols-7 text-center text-xs text-ink-2 tabular-nums" aria-hidden="true">
+        {days.map((d, i) => (
+          <li key={d.at} className="pt-1.5">
+            <span className="block">{dayName(d.at, i === days.length - 1)}</span>
+            <b className="block text-sm font-semibold text-ink">{total(d)}</b>
+          </li>
+        ))}
+      </ol>
+      <figcaption className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm text-ink-2">
+        {BARS.map(([key, fill, word]) => (
+          <span key={key} className="inline-flex items-center gap-1.5">
+            <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+              <rect width="10" height="10" rx="2" className={fill} />
+            </svg>
+            {word[0].toUpperCase() + word.slice(1)} {days.reduce((n, d) => n + d[key], 0)}
+          </span>
+        ))}
+      </figcaption>
+      {capped && <p className="mt-2 text-xs text-ink-2">At least one project has more runs than were read, so its older days may be short.</p>}
+    </figure>
+  );
+}
+
+const AGENTS = [
+  ['idle', 'fill-ok', 'idle'],
+  ['busy', 'fill-live', 'busy'],
+  ['offline', 'fill-bad', 'offline'],
+  ['disabled', 'fill-idle', 'disabled'],
+];
+
+export function PoolHealth({ pools }) {
+  return (
+    <ul className={RULE}>
+      {pools.map((p) => {
+        const a = { idle: 0, busy: 0, offline: 0, disabled: 0, ...p.agents };
+        const total = AGENTS.reduce((n, [k]) => n + a[k], 0);
+        const words = AGENTS.filter(([k]) => a[k] > 0).map(([k, , word]) => `${a[k]} ${word}`);
+        let x = 0;
+        return (
+          <li key={p.id} className="border-b border-rule px-1.5 py-3">
+            <div className="flex items-baseline justify-between gap-3">
+              <a className="min-w-0 truncate font-semibold" href={`/agents?pool=${encodeURIComponent(p.name)}`}>
+                {p.name}
+              </a>
+              <span className="text-sm whitespace-nowrap text-ink-2 tabular-nums">{total === 0 ? 'No agents' : `${a.idle + a.busy} of ${total} online`}</span>
+            </div>
+            <svg role="img" aria-label={total === 0 ? `${p.name} has no agents` : `${p.name}: ${words.join(', ')}`} viewBox={`0 0 ${Math.max(total, 1)} 1`} preserveAspectRatio="none" className="mt-2 block h-2.5 w-full rounded-chip bg-tint">
+              {AGENTS.map(([key, fill]) => {
+                const at = x;
+                x += a[key];
+                return a[key] > 0 ? <rect key={key} x={at} width={a[key]} height="1" className={fill} /> : null;
+              })}
+            </svg>
+            {total > 0 && <p className="mt-1.5 text-xs text-ink-2">{words.join(', ')}</p>}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

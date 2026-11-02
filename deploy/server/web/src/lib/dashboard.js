@@ -94,3 +94,85 @@ export function overviewRows(projects, lists, approvals) {
   });
   return rows.sort((a, b) => b.failed - a.failed || b.waiting - a.waiting || a.project.localeCompare(b.project, undefined, { sensitivity: 'base' }));
 }
+
+export const TREND_DAYS = 7;
+
+// median is the middle of xs (the mean of the two middle ones for an even count), null for none.
+export function median(xs) {
+  if (xs.length === 0) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  const m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+// dayStart is local midnight of the day t falls in; days step by calendar day, so a day with a
+// clock change is still one bucket.
+const dayStart = (t, add = 0) => {
+  const d = new Date(t);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + add).getTime();
+};
+
+// overviewStats folds runs (the list route's items, any projects) into the figures of the
+// all-projects Dashboard: runs created today and how many of those failed; over the last TREND_DAYS
+// days the success rate (Succeeded or SucceededWithIssues of the runs that Succeeded, had issues or
+// Failed; a canceled or skipped run is neither), the median time in seconds of those runs, and one bucket per
+// day, oldest first, counting ok, failed and other runs; and right now the runs in progress, how
+// many of them are running and how many queued or waiting. rate and median are null with nothing to
+// measure.
+export function overviewStats(runs, now = Date.now()) {
+  const today = dayStart(now);
+  const first = dayStart(now, -(TREND_DAYS - 1));
+  const daily = Array.from({ length: TREND_DAYS }, (_, i) => ({ at: dayStart(first, i), ok: 0, failed: 0, other: 0 }));
+  const seconds = [];
+  let todayRuns = 0;
+  let todayFailed = 0;
+  let active = 0;
+  let running = 0;
+  for (const r of runs) {
+    if (r.status !== 'completed') {
+      active++;
+      if (r.status === 'running' && !r.waitingReason) running++;
+    }
+    const made = Date.parse(r.createdAt);
+    if (!(made >= first)) continue;
+    const bucket = daily.findLast((d) => d.at <= made); // a run made after now (clock skew) lands today
+    const good = r.status === 'completed' && (r.result === 'Succeeded' || r.result === 'SucceededWithIssues');
+    const bad = r.status === 'completed' && r.result === 'Failed';
+    bucket[good ? 'ok' : bad ? 'failed' : 'other']++;
+    if (made >= today) {
+      todayRuns++;
+      if (bad) todayFailed++;
+    }
+    const took = (Date.parse(r.finishedAt) - Date.parse(r.startedAt)) / 1000;
+    if ((good || bad) && took >= 0) seconds.push(took); // a canceled run's time says nothing about the pipeline
+  }
+  const ok = daily.reduce((n, d) => n + d.ok, 0);
+  const failed = daily.reduce((n, d) => n + d.failed, 0);
+  return {
+    today: todayRuns,
+    todayFailed,
+    rate: ok + failed ? ok / (ok + failed) : null,
+    finished: ok + failed,
+    median: median(seconds),
+    active,
+    running,
+    queued: active - running,
+    daily,
+  };
+}
+
+// windowCapped is true when a run list read newest first with the given limit stops inside the
+// trend window: it came back full and its oldest run is still within TREND_DAYS days, so older
+// runs of that window were not read.
+export function windowCapped(items, limit, now = Date.now()) {
+  if (items.length < limit) return false;
+  return Date.parse(items[items.length - 1].createdAt) >= dayStart(now, -(TREND_DAYS - 1));
+}
+
+// poolTotals adds up the agents of pools ({agents: {idle, busy, offline, disabled}}); online is
+// idle plus busy, and total counts every agent.
+export function poolTotals(pools) {
+  const t = { idle: 0, busy: 0, offline: 0, disabled: 0 };
+  for (const p of pools) for (const k of Object.keys(t)) t[k] += p.agents?.[k] ?? 0;
+  return { ...t, online: t.idle + t.busy, total: t.idle + t.busy + t.offline + t.disabled };
+}

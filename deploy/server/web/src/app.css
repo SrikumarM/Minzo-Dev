@@ -147,6 +147,8 @@
   --text-lg--line-height: 24px;
   --text-xl: 19px;
   --text-xl--line-height: 26px;
+  --text-figure: clamp(22px, 2.2vw, 28px); /* the figure of a stat tile */
+  --text-figure--line-height: 1.15;
   --text-display: clamp(24px, 3vw, 34px);
   --text-display--line-height: 1.12;
 
