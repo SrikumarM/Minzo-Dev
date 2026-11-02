@@ -3,6 +3,8 @@
 // Times and durations (docs/web-ui.md section 2). The API sends UTC; these show the browser's zone
 // (timeZone undefined) in en-GB order, so dates read "15 Oct 2026" everywhere.
 
+import { serverNow } from './clock.js';
+
 const MIN = 60;
 const HOUR = 3600;
 const DAY = 86400;
@@ -34,9 +36,10 @@ export function relative(iso, now = Date.now(), timeZone) {
 export const absolute = (iso, timeZone) =>
   new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'long', timeZone }).format(Date.parse(iso));
 
-// elapsed runs from start to end, or to now while not finished; "-" before it starts.
+// elapsed runs from start to end, or to now (the server's clock, lib/clock.js) while not finished;
+// "-" before it starts, and never negative.
 // shortcut: no waitedSeconds on runs, so a run shows one elapsed time, not "ran · waited"; split it once the server sends waitedSeconds (TD-78)
-export function elapsed(start, end, now = Date.now()) {
+export function elapsed(start, end, now = serverNow()) {
   if (!start) return '-';
   return span(((end ? Date.parse(end) : now) - Date.parse(start)) / 1000);
 }

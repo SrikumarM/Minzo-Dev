@@ -3,6 +3,8 @@
 // The one fetch wrapper (KTD4). Every call sends X-Requested-With: ci and rides on the session
 // cookie. A failure throws ApiError; retry is true only for a network error or a 5xx.
 
+import { noteServerTime } from './clock.js';
+
 const handlers = { navigate() {}, passwordDue() {}, here: () => '/' };
 
 // configure sets how a 401 navigates, where the user is now, and what a password_change_required does.
@@ -27,11 +29,14 @@ export async function api(path, { method = 'GET', body } = {}) {
   const headers = { 'X-Requested-With': 'ci' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   let res;
+  const sentAt = Date.now();
   try {
     res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   } catch {
     throw new ApiError(0, 'network', 'Could not reach the server. Check the connection, then retry.');
   }
+  const date = res.headers?.get?.('Date');
+  if (date) noteServerTime(date, sentAt);
   const data = res.status === 204 ? null : await res.json().catch(() => null);
   if (res.ok) return data;
   const e = data?.error ?? {};

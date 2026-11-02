@@ -197,6 +197,15 @@
       animation: none !important;
       transition: none !important;
     }
+    /* the running ring does not turn; it breathes, so "running" is still seen */
+    .lamp-spin {
+      animation: lamp-pulse 1.8s ease-in-out infinite !important;
+    }
+  }
+  @keyframes lamp-pulse {
+    50% {
+      opacity: 0.35;
+    }
   }
 }
 

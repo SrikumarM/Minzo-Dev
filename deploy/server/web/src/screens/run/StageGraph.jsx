@@ -21,7 +21,6 @@ import {
 } from '../../lib/run.js';
 import { edgeTone } from '../../lib/graph.js';
 import { statusOf } from '../../lib/status.js';
-import { elapsed } from '../../lib/time.js';
 import { Chip } from '../../ui/Chip.jsx';
 import { Glyph } from '../../ui/Glyph.jsx';
 import { Icon } from '../../ui/Icon.jsx';
@@ -187,7 +186,11 @@ function Station({ p, plan, s: current, attempts, approvals: all, artifacts, onJ
         {p.dependsOn?.length > 0 && <p className="sr-only">After {p.dependsOn.join(', ')}</p>}
         <p className={`${LINE} justify-between`}>
           <span>{cardLine(s, p.jobs.length)}</span>
-          {s.startedAt && <span className="tabular-nums">{elapsed(s.startedAt, s.finishedAt)}</span>}
+          {s.startedAt && (
+            <span className="tabular-nums">
+              <Duration start={s.startedAt} end={s.finishedAt} />
+            </span>
+          )}
         </p>
         {checks && (
           <p className="flex flex-wrap items-center gap-1.5">

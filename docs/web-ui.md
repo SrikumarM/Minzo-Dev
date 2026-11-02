@@ -102,6 +102,8 @@ The status values are in [api/rest.md](api/rest.md#status-values). A waiting rea
 
 In v1 a run, stage or step shows one elapsed time: from its start to its end, or to now while it runs, in at most two units ("4 min 11 s"). The ran and waited split below waits for `waitedSeconds` on run objects, which the server does not record yet ([TD-78](tech-debt.md#register)).
 
+**Live durations.** While a run, stage, job or step runs, its time counts up once a second in the browser from the server's start time, with no extra API call: every running `Duration` reads one shared 1 s ticker (`lib/clock.js`), so a page with hundreds of steps holds one timer, and the timer runs only while a running duration is on screen. A finished item shows the server's final figure and ticks nothing. "Now" is the browser's clock moved by the skew the server's `Date` header shows (a skew under 1.5 s is the header's whole-second rounding and is ignored), and a duration never reads below 0. Status itself still arrives by the run page's 3 s poll ([Refresh](#refresh)), not by a stream. A running status lamp is a turning ring; under `prefers-reduced-motion` it pulses gently instead.
+
 A run that holds at an approval gate for two days did not build for two days. The split shows every run duration as two numbers:
 
 - **Waited**: wall-clock time during which at least one stage was `waiting` for approval or waiting for the environment lock, and no job of the run was queued or running. Parallel waiting stages are not added together.

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Icon: a status lamp, drawn inline (no image request). A filled disc with a knocked-out mark is
-// a settled state; a ring is a state still open. Running spins (off under reduced motion).
+// a settled state; a ring is a state still open. Running spins; under reduced motion it pulses gently instead (app.css .lamp-spin).
 // Props: name, a lamp from lib/status.js (succeeded, issues, failed, canceled, running, queued,
 // held, waiting, skipped, idle, busy, offline, disabled, unknown); size (px, default 16).
 // Decorative: the label is beside it. data-lamp names the lamp for the stage graph and the flows.
@@ -71,7 +71,7 @@ export function Icon({ name, size = 16 }) {
       {base === 'spin' && (
         <>
           <circle cx="8" cy="8" r="6.2" strokeOpacity=".25" strokeWidth="2.2" />
-          <path d="M8 1.8a6.2 6.2 0 0 1 6.2 6.2" strokeWidth="2.2" className="origin-center animate-spin [animation-duration:1.1s]" />
+          <path d="M8 1.8a6.2 6.2 0 0 1 6.2 6.2" strokeWidth="2.2" className="lamp-spin origin-center animate-spin [animation-duration:1.1s]" />
         </>
       )}
       {MARKS[mark] && <path d={MARKS[mark]} className={knock ? 'stroke-on-ink' : undefined} />}
