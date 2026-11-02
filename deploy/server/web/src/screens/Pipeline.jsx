@@ -284,7 +284,7 @@ function Analytics({ base }) {
   return (
     <Panel className={CARD} poll={poll}>
       {(a) => (
-        <dl className="grid max-w-[720px] gap-x-11 border-t-2 border-ink sm:grid-cols-2">
+        <dl className="grid gap-x-11 border-t-2 border-ink sm:grid-cols-2">
           <div className="border-b border-rule px-1.5 py-4">
             <dt className="font-semibold text-ink-2">Pass rate</dt>
             <dd className={FIGURE}>{passRate(a) ?? '-'}</dd>

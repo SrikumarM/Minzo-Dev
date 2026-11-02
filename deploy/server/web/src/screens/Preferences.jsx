@@ -13,7 +13,7 @@ import { CHECK, Field } from '../ui/Field.jsx';
 import { H2 } from '../ui/Panel.jsx';
 import { useToast } from '../ui/Toast.jsx';
 
-const SECTION = 'mb-8 max-w-[520px]';
+const SECTION = 'mb-8 min-w-0';
 const HEAD = `${H2} mb-3 border-t-2 border-ink pt-3`;
 
 function Choice({ label, hint, value, options, onChange }) {
@@ -67,7 +67,7 @@ export function Preferences({ session }) {
   };
 
   return (
-    <form onSubmit={submit} aria-label="Preferences">
+    <form onSubmit={submit} aria-label="Preferences" className="grid items-start gap-x-12 lg:grid-cols-2">
       <section className={SECTION} aria-labelledby="pref-look">
         <h2 id="pref-look" className={HEAD}>
           Appearance
@@ -202,14 +202,16 @@ export function Preferences({ session }) {
         </Field>
       </section>
 
-      <Diagnostics error={act.error} />
-      <div className="flex items-center gap-3">
-        <button type="submit" className="primary" disabled={act.busy || !dirty}>
-          Save preferences
-        </button>
-        <button type="button" disabled={act.busy || !dirty} onClick={() => setF(saved)}>
-          Discard changes
-        </button>
+      <div className="lg:col-span-2">
+        <Diagnostics error={act.error} />
+        <div className="flex items-center gap-3">
+          <button type="submit" className="primary" disabled={act.busy || !dirty}>
+            Save preferences
+          </button>
+          <button type="button" disabled={act.busy || !dirty} onClick={() => setF(saved)}>
+            Discard changes
+          </button>
+        </div>
       </div>
     </form>
   );

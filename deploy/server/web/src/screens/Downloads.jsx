@@ -49,11 +49,11 @@ export default function Downloads() {
           </Table>
         )}
       </Panel>
-      <section className="mt-8 max-w-[96ch]" aria-labelledby="quick-install">
+      <section className="mt-8" aria-labelledby="quick-install">
         <h2 id="quick-install" className={H3}>
           Quick install
         </h2>
-        <p className="mb-3 text-ink-2">
+        <p className="mb-3 max-w-[72ch] text-ink-2">
           Replace &lt;TOKEN&gt; with a registration token from <a href="/admin/regtokens">Tokens</a> and &lt;POOL&gt; with the pool it allows. The script
           downloads the agent from this server and checks its SHA-256.
         </p>

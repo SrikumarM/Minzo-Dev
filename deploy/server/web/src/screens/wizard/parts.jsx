@@ -37,7 +37,7 @@ export function StepBar({ step, onGo }) {
   const at = stepIndex(step);
   return (
     <nav aria-label="New pipeline steps">
-      <ol className="grid max-w-[920px] grid-cols-4 gap-1.5">
+      <ol className="grid grid-cols-4 gap-1.5">
         {STEPS.map((s, i) => {
           const label = (
             <span className={`flex items-center gap-1.5 truncate pb-1.5 text-lg max-sm:gap-1 max-sm:text-[13px] ${i === at ? 'font-bold text-ink' : i < at ? 'font-medium text-ink' : 'font-medium text-ink-2'}`}>

@@ -21,7 +21,7 @@ export default function Configure({ project, state, onBranch, onTemplate, onExis
   const items = starters.data?.items ?? [];
   const shown = all ? items : items.slice(0, SHOWN);
   return (
-    <div className="max-w-[960px]">
+    <div>
       <div className="mb-5 flex flex-wrap items-end gap-x-8 gap-y-1">
         <p className="mb-3.5 flex min-h-9 min-w-0 items-center [overflow-wrap:anywhere] max-sm:mb-0">
           <span>

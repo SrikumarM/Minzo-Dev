@@ -45,7 +45,7 @@ export default function Repos({ project, conn, conns, state, onConnection, onPic
   }
   const options = conns.map((c) => ({ value: c.name, label: c.name }));
   return (
-    <div className="max-w-[960px]">
+    <div>
       <div className="mb-4 flex flex-wrap items-center gap-x-4 rounded-ctl bg-tint px-3 py-1.5 text-ink-2 max-sm:gap-y-1">
         <label className="flex min-w-48 flex-[1_1_240px] items-center gap-2">
           <Glyph name="search" />

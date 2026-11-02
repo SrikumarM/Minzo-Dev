@@ -270,7 +270,7 @@ function GuidePage({ page }) {
       )}
       <Panel poll={doc}>
         {(d) => (
-          <article className="max-w-[960px]">
+          <article>
             <Blocks blocks={d.blocks} />
           </article>
         )}

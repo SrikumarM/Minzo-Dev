@@ -109,7 +109,7 @@ function PolicyForm({ base, d, canEdit, clearable, intro, reload }) {
   return (
     <form onSubmit={submit} noValidate>
       {intro && <p className="mb-3.5 max-w-[64ch] text-ink-2">{intro}</p>}
-      <div className="grid max-w-[720px] gap-x-6 sm:grid-cols-2">
+      <div className="grid gap-x-6 sm:grid-cols-2 lg:grid-cols-3">
         {FIELDS.map((f) => (
           <Field key={f.key} label={f.label} hint={f.unit}>
             <input

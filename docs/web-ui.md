@@ -77,6 +77,10 @@ A labelled left sidebar holds the product mark and name, the screens in labelled
 
 Every screen is built from the same parts: a page header with the title and the screen's primary action; a toolbar with search and filters above each list; tables with right-aligned numeric columns and at most one row action plus an overflow menu ("More actions for `<object>`"); status chips; create and edit forms in a centred dialog (full screen below 640px); confirmations that name the object; toasts for completed actions; and empty states that say what to do next. A choice of an existing object (pool, environment, project, role, user, connection, pipeline or folder) is a searchable select fed by the API, never a free-text field. The pickers read every page of their list and filter in the browser ([TD-96](tech-debt.md#register)). Every menu, select, multi-select and popover closes on a click outside it, when focus leaves it, on Escape and when the user navigates; a click on its button toggles it, and Escape inside a list in a dialog closes the list and leaves the dialog open. A list is as wide as its field or button and stays inside the window, opening above the field when there is more room there.
 
+### Width
+
+A screen fills the window beside the sidebar; the content area has no maximum width ([ADR 0046](adr/0046-ui-refresh-full-width-skeletons-overview-widgets-audit-explorer.md)). Tables, code, the Guide article, the wizard steps and panels use the whole width. Prose keeps a readable line: paragraphs and list items stop at 72 characters, and a page description at 64. A single-purpose form (sign in, change password) keeps the width of its fields. Preferences sets its sections in two columns from 1080px.
+
 ### Status labels
 
 Every status shows a lamp shape **and** a text label. Colour is never the only signal.

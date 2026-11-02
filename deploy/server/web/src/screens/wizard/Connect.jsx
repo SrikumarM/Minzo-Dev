@@ -27,7 +27,7 @@ export default function Connect({ project, conns, kinds, here, mayAdd, onPick })
     );
   }
   return (
-    <ul className={`${LIST} max-w-[960px]`} aria-label="Git connections">
+    <ul className={`${LIST}`} aria-label="Git connections">
       {conns.map((c, i) => (
         <li key={c.id} className={`${ROW_RULE} flex flex-wrap items-center gap-x-4`}>
           <button type="button" className={`${ROW_BUTTON} min-w-0 flex-1 basis-60`} onClick={() => onPick(c)}>

@@ -493,7 +493,7 @@ function Shell({ route, session, onSignedOut, children }) {
           )}
         </div>
       </nav>
-      <main ref={mainRef} tabIndex={-1} inert={navOpen || undefined} className="mx-auto w-full max-w-[1380px] min-w-0 px-4 pt-7 pb-16 sm:px-[clamp(16px,3.2vw,44px)]">
+      <main ref={mainRef} tabIndex={-1} inert={navOpen || undefined} className="w-full min-w-0 px-4 pt-7 pb-16 sm:px-[clamp(16px,3.2vw,44px)]">
         {(route.params.project || route.name === 'overview') && <ProjectSwitch project={route.params.project ?? null} />}
         {children}
       </main>
