@@ -10,7 +10,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"mime"
 	"net/http"
+	"path"
 	"strconv"
 	"strings"
 
@@ -18,6 +20,7 @@ import (
 	"github.com/batikair/pipelines/internal/pipeline/plan"
 	"github.com/batikair/pipelines/internal/protocol"
 	"github.com/batikair/pipelines/internal/server/objects"
+	"github.com/batikair/pipelines/internal/server/rbac"
 	"github.com/batikair/pipelines/internal/server/runs"
 	"github.com/batikair/pipelines/internal/server/store"
 )
@@ -78,7 +81,10 @@ func (s *Server) presignArtifact(c *agentCall) error {
 			return err
 		}
 		// The key comes from the gated dispatch's own run; a body runId never chooses where an upload goes.
-		key := objects.Key(run.Project, run.Pipeline, run.ID, req.Artifact, k.Dispatch)
+		key, err := artifactKey(run, req.Artifact, k.Dispatch, req.File)
+		if err != nil {
+			return err
+		}
 		if err := store.MarkUpload(ctx, s.pool, k, req.Artifact, key, req.Size); err != nil {
 			var p *store.Published
 			if errors.As(err, &p) {
@@ -89,11 +95,17 @@ func (s *Server) presignArtifact(c *agentCall) error {
 			}
 			return artifactError(err)
 		}
-		u, err := st.PresignPut(ctx, key, req.Size, protocol.ArtifactURLTTL)
+		var u, contentType string
+		if ns, ok := st.(objects.NamedStore); ok && req.File != "" {
+			contentType = fileContentType(req.File)
+			u, err = ns.PresignPutAs(ctx, key, req.Size, contentType, protocol.ArtifactURLTTL)
+		} else {
+			u, err = st.PresignPut(ctx, key, req.Size, protocol.ArtifactURLTTL)
+		}
 		if err != nil {
 			return err
 		}
-		writeJSON(c.w, http.StatusOK, protocol.PresignResponse{URL: u})
+		writeJSON(c.w, http.StatusOK, protocol.PresignResponse{URL: u, ContentType: contentType})
 		return nil
 	case protocol.ArtifactGet:
 		target, err := s.readableRun(ctx, run, cmp.Or(req.RunID, current(run)))
@@ -117,6 +129,46 @@ func (s *Server) presignArtifact(c *agentCall) error {
 		return nil
 	}
 	return badRequest("op must be put or get")
+}
+
+// downloadArtifact sends a signed-in reader of the run to a presigned download of one of its
+// artifacts, so the bytes go from the bucket to the browser and not through the server. The
+// download is saved as the original file name, or as <artifact>.tar.gz for a folder.
+func (s *Server) downloadArtifact(c *call) error {
+	r, err := s.pathRun(c, rbac.RunsView)
+	if err != nil {
+		return err
+	}
+	st, err := s.objectStore()
+	if err != nil {
+		return err
+	}
+	name := c.r.PathValue("name")
+	a, err := store.RunArtifact(c.ctx(), s.pool, r.ID, name)
+	if errors.Is(err, store.ErrNotFound) {
+		return notFound(fmt.Sprintf("artifact '%s' of run %d", name, r.ID))
+	} else if err != nil {
+		return err
+	}
+	if a.PrunedAt != nil {
+		return prunedErr(a, r.ID)
+	}
+	file, ok := objects.FileName(a.ObjectKey)
+	if !ok {
+		file = a.Name + ".tar.gz"
+	}
+	var u string
+	if ns, ok := st.(objects.NamedStore); ok {
+		u, err = ns.PresignGetAs(c.ctx(), a.ObjectKey, file, protocol.ArtifactURLTTL)
+	} else {
+		u, err = st.PresignGet(c.ctx(), a.ObjectKey, protocol.ArtifactURLTTL)
+	}
+	if err != nil {
+		return err
+	}
+	c.w.Header().Set("Cache-Control", "no-store")
+	http.Redirect(c.w, c.r, u, http.StatusFound)
+	return nil
 }
 
 // commitArtifact records an upload once the stored object has the reported size (R4).
@@ -164,7 +216,10 @@ func (s *Server) commitArtifact(c *agentCall) error {
 	if err != nil {
 		return jobError(err)
 	}
-	key := objects.Key(run.Project, run.Pipeline, run.ID, req.Artifact, k.Dispatch)
+	key, err := artifactKey(run, req.Artifact, k.Dispatch, req.File)
+	if err != nil {
+		return err
+	}
 	switch size, err := st.Size(ctx, key); {
 	case errors.Is(err, objects.ErrNotFound):
 		return errUploadExpired
@@ -184,6 +239,23 @@ func (s *Server) commitArtifact(c *agentCall) error {
 	}
 	writeJSON(c.w, status, protocol.ResolvedArtifact{Name: req.Artifact, SHA256: req.SHA256, Size: req.Size})
 	return nil
+}
+
+// artifactKey is the object key of an upload: a folder's tar.gz, or with file set one file stored
+// as it is under its own name.
+func artifactKey(run store.Run, artifact string, dispatch int64, file string) (string, error) {
+	if file == "" {
+		return objects.Key(run.Project, run.Pipeline, run.ID, artifact, dispatch), nil
+	}
+	if err := objects.CheckFileName(file); err != nil {
+		return "", badRequest("%v", err)
+	}
+	return objects.FileKey(run.Project, run.Pipeline, run.ID, artifact, dispatch, file), nil
+}
+
+// fileContentType is the Content-Type an uploaded file is stored with: the one its extension names.
+func fileContentType(file string) string {
+	return cmp.Or(mime.TypeByExtension(strings.ToLower(path.Ext(file))), "application/octet-stream")
 }
 
 func checkSize(n int64) error {
@@ -282,7 +354,8 @@ func (s *Server) resolveArtifacts(c *agentCall) error {
 			}
 			continue
 		}
-		out.Artifacts = append(out.Artifacts, protocol.ResolvedArtifact{Name: a.Name, SHA256: a.SHA256, Size: a.Size})
+		file, _ := objects.FileName(a.ObjectKey)
+		out.Artifacts = append(out.Artifacts, protocol.ResolvedArtifact{Name: a.Name, SHA256: a.SHA256, Size: a.Size, File: file})
 	}
 	if req.Artifact != "" && len(out.Artifacts) == 0 {
 		return notFound(fmt.Sprintf("artifact '%s' of run %d", req.Artifact, target.ID))

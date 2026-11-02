@@ -400,21 +400,25 @@ const (
 )
 
 // PresignRequest is the body of POST /artifacts/presign. Size is the archive's size, for put;
-// RunID is the run the artifact belongs to, for get, as resolve returned it.
+// File is the name of the file for a put of one file stored as it is, and empty for a folder's
+// tar.gz; RunID is the run the artifact belongs to, for get, as resolve returned it.
 type PresignRequest struct {
 	DispatchID int64  `json:"dispatchId"`
 	Op         string `json:"op"`
 	Artifact   string `json:"artifact"`
 	Size       int64  `json:"size,omitempty"`
+	File       string `json:"file,omitempty"`
 	RunID      int64  `json:"runId,omitempty"`
 }
 
 // PresignResponse carries a URL valid for one object, one method and 15 minutes. SHA256 and Size
-// are the stored artifact's, for get.
+// are the stored artifact's, for get. ContentType, set for the put of one file, is the
+// Content-Type header the upload must send, because the URL is signed with it.
 type PresignResponse struct {
-	URL    string `json:"url"`
-	SHA256 string `json:"sha256,omitempty"`
-	Size   int64  `json:"size,omitempty"`
+	URL         string `json:"url"`
+	SHA256      string `json:"sha256,omitempty"`
+	Size        int64  `json:"size,omitempty"`
+	ContentType string `json:"contentType,omitempty"`
 }
 
 // PresignConflict is the error body of a put presign for a name the run already holds:
@@ -426,13 +430,14 @@ type PresignConflict struct {
 	CommittedSHA256 string `json:"committedSha256"`
 }
 
-// CommitRequest is the body of POST /artifacts/commit. Properties is a JSON object whose keys start
-// with user-.
+// CommitRequest is the body of POST /artifacts/commit. File is the same as in the put it commits.
+// Properties is a JSON object whose keys start with user-.
 type CommitRequest struct {
 	DispatchID int64           `json:"dispatchId"`
 	Artifact   string          `json:"artifact"`
 	SHA256     string          `json:"sha256"`
 	Size       int64           `json:"size"`
+	File       string          `json:"file,omitempty"`
 	Properties json.RawMessage `json:"properties,omitempty"`
 }
 
@@ -473,11 +478,14 @@ type SecureFileResponse struct {
 	Content []byte `json:"content"`
 }
 
-// ResolvedArtifact is one artifact of a resolved run.
+// ResolvedArtifact is one artifact of a resolved run. File is the name of the file when the
+// artifact is one file stored as it is; empty when it is a tar.gz of a folder, which is how every
+// artifact published before single files was stored.
 type ResolvedArtifact struct {
 	Name   string `json:"name"`
 	SHA256 string `json:"sha256"`
 	Size   int64  `json:"size"`
+	File   string `json:"file,omitempty"`
 }
 
 // MaxCacheKey is the most bytes a cache key or a restore key prefix may have.

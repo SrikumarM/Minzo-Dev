@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -77,6 +78,28 @@ func (s *S3) PresignPut(ctx context.Context, key string, size int64, ttl time.Du
 
 func (s *S3) PresignGet(ctx context.Context, key string, ttl time.Duration) (string, error) {
 	r, err := s.presign.PresignGetObject(ctx, &s3.GetObjectInput{Bucket: &s.bucket, Key: &key}, expires(ttl))
+	if err != nil {
+		return "", fmt.Errorf("object store: presign download: %w", err)
+	}
+	return r.URL, nil
+}
+
+// PresignPutAs signs the Content-Type too, so the uploader must send it.
+func (s *S3) PresignPutAs(ctx context.Context, key string, size int64, contentType string, ttl time.Duration) (string, error) {
+	r, err := s.presign.PresignPutObject(ctx, &s3.PutObjectInput{
+		Bucket: &s.bucket, Key: &key, ContentLength: aws.Int64(size), ContentType: &contentType,
+	}, expires(ttl))
+	if err != nil {
+		return "", fmt.Errorf("object store: presign upload: %w", err)
+	}
+	return r.URL, nil
+}
+
+// PresignGetAs makes the store answer with Content-Disposition: attachment, so a browser saves the
+// object as filename.
+func (s *S3) PresignGetAs(ctx context.Context, key, filename string, ttl time.Duration) (string, error) {
+	disposition := mime.FormatMediaType("attachment", map[string]string{"filename": filename})
+	r, err := s.presign.PresignGetObject(ctx, &s3.GetObjectInput{Bucket: &s.bucket, Key: &key, ResponseContentDisposition: &disposition}, expires(ttl))
 	if err != nil {
 		return "", fmt.Errorf("object store: presign download: %w", err)
 	}

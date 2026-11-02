@@ -643,8 +643,8 @@ The three artifact routes carry the dispatch id in the body and need the job tok
 
 Publish:
 
-1. The agent packs the `.tar.gz` into a temporary file under `_temp` while it computes the sha256.
-2. `POST /artifacts/presign` `{"dispatchId": 90207, "op": "put", "artifact": "drop", "size": 48213377}` returns `{url}`. The URL signs the size, so the store refuses a body of another length. The object key is `<project>/<pipeline>/<runId>/drop/90207.tar.gz`.
+1. The agent packs a folder into a `.tar.gz` in a temporary file under `_temp` while it computes the sha256. A single file is hashed and uploaded as it is, and the requests below also carry `"file": "<its name>"` (`presign` and `commit`).
+2. `POST /artifacts/presign` `{"dispatchId": 90207, "op": "put", "artifact": "drop", "size": 48213377}` returns `{url}`. With `"file": "dev-build.zip"` the answer also has `"contentType"`, and the agent sends exactly that `Content-Type` header with the `PUT`, because the URL is signed with it. The key of a file is `<project>/<pipeline>/<runId>/<artifact>/<dispatchId>/<file name>`, and a name that holds a path separator, a control character, `: * ? " < > |`, or is empty, `.`, `..` or over 255 bytes is `400 bad_request`. The URL signs the size, so the store refuses a body of another length. The object key is `<project>/<pipeline>/<runId>/drop/90207.tar.gz`.
 3. The agent sends the file with `PUT` to `url`, with `Content-Length` and without any agent header.
 4. `POST /artifacts/commit` `{"dispatchId": 90207, "artifact": "drop", "sha256": "5f1c0d…e9", "size": 48213377}` returns `201 Created`. The server checks the stored size with `HeadObject` and inserts the row. `properties`, when sent, is a JSON object whose keys start with `user-`, at most 16 KiB.
 

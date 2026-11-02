@@ -256,6 +256,7 @@ func (s *Server) table() []route {
 		project(r("POST", "/api/runs/{id}/authorize", rbac.RunsAuthorize, s.authorizeRun)),
 		project(r("POST", "/api/runs/{id}/stages/{name}/start", rbac.RunsStageStart, s.startStage)),
 		project(r("GET", "/api/dispatches/{id}/logs", rbac.RunsView, s.dispatchLogs)),
+		project(r("GET", "/api/runs/{id}/artifacts/{name}/download", rbac.RunsView, s.downloadArtifact)),
 		project(r("GET", "/api/runs/{id}/tests", rbac.RunsView, s.runTests)),
 		project(r("GET", "/api/runs/{id}/tests/{testRunId}", rbac.RunsView, s.runTestFailures)),
 		// approve and reject apply their per-kind rules in the handler: a ManualApproval@1 approver

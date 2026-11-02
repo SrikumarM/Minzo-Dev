@@ -70,7 +70,8 @@ Allowed values column means any value.
      reads a fork run's artifacts.
 2. For each artifact, the agent asks the server for a presigned GET URL. The job token limits
    the request to artifacts this dispatch may read. A pruned artifact cannot be downloaded.
-3. The agent downloads the tar.gz to `$(Agent.TempDirectory)` and computes its sha256. A
+3. The agent downloads the artifact (a tar.gz, or the single file itself) to
+   `$(Agent.TempDirectory)` and computes its sha256. A
    sha256 that differs from the value stored at publish time fails the task, and nothing of
    that artifact is extracted. A network error or a `5xx` answer is retried with a fresh URL,
    up to 5 attempts.
@@ -79,6 +80,10 @@ Allowed values column means any value.
    link whose target leaves it; at most 64 GiB and 1,000,000 entries. Any failure fails the
    task with nothing of that artifact extracted. A Windows agent fails an archive that holds a
    link, naming it.
+   An artifact that was published as a single file is not an archive: the agent checks its
+   sha256, then writes the file under its own name, for example `dev-build.zip`, into the folder
+   the rules below name, with no extraction. A file already there is replaced. `itemPattern` is
+   tested against the file name.
 5. The agent extracts the files into the target folder, with permission bits only:
    - `targetPath` left at its default: an artifact of the current run, or of a specific run,
      lands in `$(Pipeline.Workspace)/<artifact>`. An artifact of a pipeline resource lands in

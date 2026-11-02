@@ -7,7 +7,8 @@
 ## Purpose
 
 Uploads a file or folder from the agent to the platform's object storage as a named artifact of
-the current run. Once published, an artifact cannot be changed or replaced. It is the task
+the current run. A single file is stored as it is, under its own name and extension, so
+`dev-build.zip` stays a zip; a folder is stored as a tar.gz. Once published, an artifact cannot be changed or replaced. It is the task
 behind the `publish` shorthand.
 
 ## Platforms & demands
@@ -43,19 +44,29 @@ None.
 1. The compiler rejects `publishLocation: filepath`, and any of `fileSharePath`, `parallel` or
    `parallelCount`, with a compile error.
 2. When `artifact` is empty, the agent names it `<job>_<dispatchId>_<step seq>`.
-3. The agent packs `targetPath` into a tar.gz file under `$(Agent.TempDirectory)` and computes
-   its sha256 as it writes. A presigned upload needs the size first, so the archive is staged
-   on disk. A single file is packed as a one-entry archive. The archive keeps regular files,
-   folders and relative links that stay inside `targetPath`, with permission bits only (no
-   owners, no setuid). A link whose target is absolute or leaves `targetPath` fails the task,
-   naming the link. An archive over 5 GB fails the task.
-4. The agent asks the server for a presigned PUT URL for this dispatch, the artifact name and
-   the archive's size. The URL is valid for 15 minutes and for that size only.
-5. The agent uploads the file to
-   `<bucket>/<project>/<pipeline>/<runId>/<artifact>/<dispatchId>.tar.gz`. A network error or a
-   `5xx` answer is retried with a fresh URL, up to 5 attempts.
-6. The agent commits the upload with the sha256 and the size. The server reads the object's
-   size from storage, checks it against the reported size, and stores the sha256.
+3. What happens next depends on what `targetPath` is:
+   - A single file is uploaded as it is, with no archive. The agent computes its sha256 and
+     takes its size. The file keeps its name; its permission bits are not kept, so publish the
+     folder when a mode such as the executable bit matters. A file over 5 GB fails the task.
+   - A folder is packed into a tar.gz file under `$(Agent.TempDirectory)`, and the agent
+     computes its sha256 as it writes. A presigned upload needs the size first, so the archive
+     is staged on disk. The archive keeps regular files, folders and relative links that stay
+     inside `targetPath`, with permission bits only (no owners, no setuid). A link whose target
+     is absolute or leaves `targetPath` fails the task, naming the link. An archive over 5 GB
+     fails the task.
+4. The agent asks the server for a presigned PUT URL for this dispatch, the artifact name, the
+   size and, for a single file, its name. The URL is valid for 15 minutes and for that size
+   only. For a single file the server also names a `Content-Type`, taken from the file's
+   extension (`application/octet-stream` when it knows none), and the agent sends it.
+5. The agent uploads the bytes to
+   `<bucket>/<project>/<pipeline>/<runId>/<artifact>/<dispatchId>.tar.gz` for a folder, or
+   `<bucket>/<project>/<pipeline>/<runId>/<artifact>/<dispatchId>/<file name>` for a single
+   file. A network error or a `5xx` answer is retried with a fresh URL, up to 5 attempts.
+6. The agent commits the upload with the sha256 and the size, and the file name for a single
+   file. The server reads the object's size from storage, checks it against the reported size,
+   and stores the sha256. The artifact is a single file exactly when its stored key has the
+   file name segment, so the database has no extra column. Artifacts published before single
+   files were stored as one are tar.gz and download as before.
 7. The server records the artifact in an insert-only table. The database rejects any update
    or delete of that row.
 8. The temporary file is deleted, whatever the outcome, also when the step is canceled.
@@ -78,6 +89,8 @@ Immutability rules:
 
 The task fails when:
 - `targetPath` does not exist.
+- The file name of a single file has a character a file name cannot hold on every platform: `/`,
+  `\`, `:`, `*`, `?`, `"`, `<`, `>`, `|`, a control character, or more than 255 bytes.
 - The name has a character that is not allowed, or is already used in this run.
 - `properties` is not a JSON object, or a key does not start with `user-`.
 - The upload fails, or the upload expired before commit.

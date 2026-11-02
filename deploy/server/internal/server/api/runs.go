@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/batikair/pipelines/internal/server/gitprovider"
+	"github.com/batikair/pipelines/internal/server/objects"
 	"github.com/batikair/pipelines/internal/server/rbac"
 	"github.com/batikair/pipelines/internal/server/runs"
 	"github.com/batikair/pipelines/internal/server/store"
@@ -101,6 +102,7 @@ type artifactJSON struct {
 	Pruned    bool   `json:"pruned"`
 	Stage     string `json:"stage"` // the stage of the job that published it; "": none (plan R71)
 	Attempt   int    `json:"attempt"`
+	File      string `json:"file"` // the file name of an artifact that is one file stored as it is; "": a folder's tar.gz
 }
 
 // gitStatusJSON is one status the run reports to the git host (docs/git-hosts.md section 5.4).
@@ -351,8 +353,9 @@ func (s *Server) run(c *call) error {
 	}
 	as := make([]artifactJSON, len(arts))
 	for i, a := range arts {
+		file, _ := objects.FileName(a.ObjectKey)
 		as[i] = artifactJSON{Name: a.Name, Size: a.Size, SHA256: a.SHA256, CreatedAt: ts(a.CreatedAt), Pruned: a.PrunedAt != nil,
-			Stage: a.Stage, Attempt: a.Attempt}
+			Stage: a.Stage, Attempt: a.Attempt, File: file}
 	}
 	repos, err := s.runRepositories(c, r)
 	if err != nil {

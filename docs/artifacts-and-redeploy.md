@@ -1,6 +1,6 @@
 # Artifacts and redeploy
 
-> Status: implemented in milestone M9 ([ADR 0017](adr/0017-artifact-records-resolve-and-redeploy-runs.md)). Since M10 a redeploy passes the environment checks like any run. A person cannot download an artifact through the REST API or the UI yet; the M14 run page lists a run's artifacts (TD-80). Since M14e artifacts belong to a stage attempt, and retention names the reasons a run is kept as leases ([Attempts](#attempts), [Retention leases](#retention-leases)).
+> Status: implemented in milestone M9 ([ADR 0017](adr/0017-artifact-records-resolve-and-redeploy-runs.md)). Since M10 a redeploy passes the environment checks like any run. A person downloads an artifact from the run page, which links to `GET /api/runs/{id}/artifacts/{name}/download` ([api/rest.md](api/rest.md#get-apirunsidartifactsnamedownload)). Since M14e artifacts belong to a stage attempt, and retention names the reasons a run is kept as leases ([Attempts](#attempts), [Retention leases](#retention-leases)).
 
 This document describes how build artifacts are stored, verified and kept immutable in S3-compatible object storage. It also covers the redeploy guard, which deploys a historic build's exact artifacts without rebuilding or checking out the app source.
 
@@ -32,11 +32,22 @@ Agents never hold object-storage credentials ([ADR 0003](adr/0003-presigned-obje
 
 ## Storage layout
 
-One artifact is one gzipped tar object in the bucket `CI_S3_BUCKET`:
+One artifact is one object in the bucket `CI_S3_BUCKET`. A folder is a gzipped tar:
 
 ```
 <project>/<pipeline>/<runId>/<artifact>/<dispatchId>.tar.gz
 ```
+
+A single file is stored as it is, under its own name and extension and with a `Content-Type`
+from the extension, so `dev-build.zip` stays a zip ([ADR 0043](adr/0043-single-file-artifacts-stored-as-is.md)):
+
+```
+<project>/<pipeline>/<runId>/<artifact>/<dispatchId>/<file name>
+```
+
+The two shapes differ by one key segment, and the server reads the shape from the key, so the
+`artifacts` table has no column for it. Every artifact published before this change is a tar.gz
+and downloads as before.
 
 Each part is path-escaped. The dispatch id is the dispatch that published the artifact. A URL handed to a dispatch can write only that dispatch's key, so a late upload from a lost dispatch never overwrites an object another dispatch committed.
 
@@ -74,7 +85,7 @@ Each artifact has one row in the `artifacts` table:
 
 Steps:
 
-1. The agent packs `targetPath`, a folder or a single file, as tar and gzip into a temporary file under `_temp`, and computes the sha256 as it goes. A presigned PUT needs a `Content-Length`, so the archive is spooled first. The file is deleted afterwards, whatever the outcome.
+1. The agent packs `targetPath`, when it is a folder, as tar and gzip into a temporary file under `_temp`, and computes the sha256 as it goes. A single file is not packed: it is hashed and uploaded as it is. A presigned PUT needs a `Content-Length`, so the archive is spooled first. The file is deleted afterwards, whatever the outcome.
 2. It asks the server for a presigned PUT URL for the dispatch, name and size, and uploads the file to it. The URL signs the size, so the store refuses a body of another length.
 3. It calls `commit` with the sha256 and size. The server runs `HeadObject` to check that the stored size matches, then inserts the row. A size mismatch fails the step and records nothing.
 4. The row is insert-only. A second publish of the same name in the same run and attempt, in any letter case, fails with `409 conflict`. A rerun of the stage is a new attempt and may publish the name again ([Attempts](#attempts)).
@@ -496,4 +507,4 @@ What changed:
 - **TD-41:** git mirrors are never garbage collected; redeploy checkouts rely on that. See [tech-debt.md](tech-debt.md#register).
 - **TD-57:** no grant lets one project read another project's artifacts.
 - **TD-58:** runs carry no tags, so `tags` filters match no run.
-- Not built: a person downloading an artifact through the REST API or the UI (the M14 run page shows the list, TD-80); object-store keys for task bundles (post-v1). `PipelineCache@1` archives share the bucket under `cache/` ([tasks/PipelineCache.md](tasks/PipelineCache.md)).
+- Not built: object-store keys for task bundles (post-v1). `PipelineCache@1` archives share the bucket under `cache/` ([tasks/PipelineCache.md](tasks/PipelineCache.md)).

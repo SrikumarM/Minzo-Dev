@@ -70,9 +70,17 @@ func storeDo(req *http.Request) (*http.Response, error) {
 
 // storePut uploads size bytes of body to the presigned URL u.
 func storePut(ctx context.Context, u string, body io.Reader, size int64) error {
+	return storePutAs(ctx, u, body, size, "")
+}
+
+// storePutAs is storePut that sends a Content-Type, which a URL signed with one requires.
+func storePutAs(ctx context.Context, u string, body io.Reader, size int64, contentType string) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, u, body)
 	if err != nil {
 		return storeErr(err)
+	}
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
 	}
 	req.ContentLength = size // a file body would otherwise go chunked, which S3 refuses
 	resp, err := storeDo(req)
@@ -170,11 +178,35 @@ func runArtifactPublish(ctx context.Context, s *stepRun) (string, error) {
 }
 
 // publishArtifact is the publish of runArtifactPublish once its inputs are read; limit above 0
-// fails an archive larger than limit bytes before anything is uploaded.
+// fails an artifact larger than limit bytes before anything is uploaded. A file is uploaded as it
+// is, under its own name; a folder is packed into a tar.gz.
 func (s *stepRun) publishArtifact(ctx context.Context, target, name string, props json.RawMessage, limit int64) (string, error) {
-	id := s.j.msg.DispatchID
-	if _, err := os.Stat(target); err != nil {
+	fi, err := os.Stat(target)
+	if err != nil {
 		return "", fmt.Errorf("the path to publish cannot be read: %w", err)
+	}
+	if fi.Mode().IsRegular() {
+		f, err := os.Open(target)
+		if err != nil {
+			return "", fmt.Errorf("the path to publish cannot be read: %w", err)
+		}
+		defer f.Close()
+		h := sha256.New()
+		n, err := io.Copy(h, f)
+		if err != nil {
+			return "", fmt.Errorf("read %s: %w", target, err)
+		}
+		if limit > 0 && n > limit {
+			return "", fmt.Errorf("the artifact %s is %d bytes, over the limit of %d", name, n, limit)
+		}
+		sum := hex.EncodeToString(h.Sum(nil))
+		s.log(fmt.Sprintf("Publishing the file %s as it is: %d bytes with the sha256 %s", target, n, sum))
+		s.stat("Artifact", name)
+		s.stat("Path", target)
+		s.stat("File", fi.Name())
+		s.stat("Size", sizeText(n))
+		s.stat("SHA-256", sum)
+		return s.putArtifact(ctx, f, name, fi.Name(), sum, n, props)
 	}
 	tmp, err := os.CreateTemp(s.temp, "artifact-*.tar.gz")
 	if err != nil {
@@ -205,16 +237,23 @@ func (s *stepRun) publishArtifact(ctx context.Context, target, name string, prop
 		s.stat("Compression saved", fmt.Sprintf("%.1f%%", max(0, 100*(1-float64(size.n)/float64(packed.bytes)))))
 	}
 	s.stat("SHA-256", sum)
-	put := protocol.PresignRequest{DispatchID: id, Op: protocol.ArtifactPut, Artifact: name, Size: size.n}
+	return s.putArtifact(ctx, tmp, name, "", sum, size.n, props)
+}
+
+// putArtifact uploads the size bytes of src with a presigned PUT and commits them. file is the
+// name of a single file stored as it is, empty for a folder's tar.gz.
+func (s *stepRun) putArtifact(ctx context.Context, src *os.File, name, file, sum string, size int64, props json.RawMessage) (string, error) {
+	id := s.j.msg.DispatchID
+	put := protocol.PresignRequest{DispatchID: id, Op: protocol.ArtifactPut, Artifact: name, Size: size, File: file}
 	attempts, upStart := 0, time.Now()
-	err = s.try(ctx, "The upload of "+name, func(ctx context.Context) error {
+	err := s.try(ctx, "The upload of "+name, func(ctx context.Context) error {
 		attempts++
 		p, err := s.presign(ctx, put)
 		if err != nil {
 			return err
 		}
-		body := &progressReader{r: io.NewSectionReader(tmp, 0, size.n), total: size.n, t: s.newTransfer("Upload progress")}
-		return storePut(ctx, p.URL, body, size.n)
+		body := &progressReader{r: io.NewSectionReader(src, 0, size), total: size, t: s.newTransfer("Upload progress")}
+		return storePutAs(ctx, p.URL, body, size, p.ContentType)
 	})
 	var c interface {
 		CommittedBy() int64
@@ -227,7 +266,7 @@ func (s *stepRun) publishArtifact(ctx context.Context, target, name string, prop
 	if err != nil {
 		return "", fmt.Errorf("upload the artifact %s: %w", name, err)
 	}
-	commit := protocol.CommitRequest{DispatchID: id, Artifact: name, SHA256: sum, Size: size.n, Properties: props}
+	commit := protocol.CommitRequest{DispatchID: id, Artifact: name, SHA256: sum, Size: size, File: file, Properties: props}
 	if err := s.try(ctx, "The commit of "+name, func(ctx context.Context) error {
 		return s.j.cfg.Client.Commit(ctx, s.jobToken, commit)
 	}); err != nil {
@@ -236,7 +275,7 @@ func (s *stepRun) publishArtifact(ctx context.Context, target, name string, prop
 	upDur := time.Since(upStart)
 	s.stat("Upload attempts", strconv.Itoa(attempts))
 	s.stat("Upload duration", durationText(upDur))
-	s.stat("Average rate", rateText(size.n, upDur))
+	s.stat("Average rate", rateText(size, upDur))
 	s.log("Published the artifact " + name)
 	return protocol.Succeeded, nil
 }
@@ -371,18 +410,24 @@ func (s *stepRun) downloadArtifact(ctx context.Context, runID int64, a protocol.
 	if got := hex.EncodeToString(h.Sum(nil)); got != a.SHA256 {
 		return fmt.Errorf("the artifact %s has the sha256 %s, not the %s it was published with, so nothing of it was extracted", a.Name, got, a.SHA256)
 	}
-	files, err := scanArchive(ctx, tmp.Name())
-	if err != nil {
-		return fmt.Errorf("the artifact %s is not extracted: %w", a.Name, err)
-	}
-	root, err := openDest(base, rel, own)
-	if err != nil {
-		return fmt.Errorf("the folder of the artifact %s: %w", a.Name, err)
-	}
-	defer root.Close()
-	n, err := extractArchive(ctx, tmp.Name(), root, keep)
-	if err != nil {
-		return fmt.Errorf("extract the artifact %s: %w", a.Name, err)
+	var files, n int
+	if a.File != "" {
+		files = 1
+		if n, err = s.placeFile(tmp, a, base, rel, own, keep); err != nil {
+			return err
+		}
+	} else {
+		if files, err = scanArchive(ctx, tmp.Name()); err != nil {
+			return fmt.Errorf("the artifact %s is not extracted: %w", a.Name, err)
+		}
+		root, err := openDest(base, rel, own)
+		if err != nil {
+			return fmt.Errorf("the folder of the artifact %s: %w", a.Name, err)
+		}
+		defer root.Close()
+		if n, err = extractArchive(ctx, tmp.Name(), root, keep); err != nil {
+			return fmt.Errorf("extract the artifact %s: %w", a.Name, err)
+		}
 	}
 	if n == 0 && files > 0 {
 		s.warn("itemPattern kept no file of the artifact " + a.Name)
@@ -395,6 +440,40 @@ func (s *stepRun) downloadArtifact(ctx context.Context, runID int64, a protocol.
 	s.stat("SHA-256 verified", a.SHA256)
 	s.stat("Download duration", durationText(time.Since(start)))
 	return nil
+}
+
+// placeFile writes the downloaded file of an artifact that was published as one file, under its
+// own name in base/rel, with no extraction. It returns 1, or 0 when itemPattern drops the file.
+func (s *stepRun) placeFile(src *os.File, a protocol.ResolvedArtifact, base, rel string, own bool, keep func(string) bool) (int, error) {
+	if a.File == "" || a.File == "." || a.File == ".." || strings.ContainsAny(a.File, `/\:`) {
+		return 0, fmt.Errorf("the artifact %s names the file %q, which is not a plain file name", a.Name, a.File)
+	}
+	if !keep(a.File) {
+		return 0, nil
+	}
+	root, err := openDest(base, rel, own)
+	if err != nil {
+		return 0, fmt.Errorf("the folder of the artifact %s: %w", a.Name, err)
+	}
+	defer root.Close()
+	// Remove first, so a link left at the name is replaced and never written through.
+	if err := root.Remove(a.File); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return 0, fmt.Errorf("replace %s: %w", a.File, err)
+	}
+	out, err := root.OpenFile(a.File, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return 0, fmt.Errorf("write %s: %w", a.File, err)
+	}
+	if _, err := src.Seek(0, io.SeekStart); err == nil {
+		_, err = io.Copy(out, src)
+	}
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return 0, fmt.Errorf("write %s: %w", a.File, err)
+	}
+	return 1, nil
 }
 
 // openDest opens base/rel as a root that refuses escapes, through links already on disk too.

@@ -34,7 +34,7 @@ the Allowed values column means any value.
 | `TargetPath` | — | string | — | — | When `publishLocation` = `FilePath` | Share folder that would receive the files. Not supported (compile error), because `FilePath` is not. |
 | `Parallel` | — | boolean | `false` | `true`, `false` | No. Shown when `publishLocation` = `FilePath` | Copy to the share with several threads. Not supported (compile error). |
 | `ParallelCount` | — | string | `8` | `1` to `128` | No. Shown when `publishLocation` = `FilePath` and `Parallel` = `true` | Number of copy threads. Not supported (compile error). |
-| `StoreAsTar` | — | boolean | `false` | `true`, `false` | No | Pack the files into a tar archive before upload, so Unix file modes survive. The platform always uploads a tar.gz, so this input changes nothing. |
+| `StoreAsTar` | — | boolean | `false` | `true`, `false` | No | Pack the files into a tar archive before upload, so Unix file modes survive. The platform uploads a folder as a tar.gz and a single file as it is, so this input changes nothing. |
 | `FileCopyOptions` | — | string | — | — | No. Shown when `publishLocation` = `FilePath` | Extra options for the file-share copy tool. Not supported (compile error). |
 
 ## Outputs
@@ -45,11 +45,11 @@ None.
 
 1. The compiler rejects `publishLocation: FilePath`, and any of `TargetPath`, `Parallel`,
    `ParallelCount` or `FileCopyOptions`, with a compile error.
-2. The agent packs `PathtoPublish` into a tar.gz stream, computes its sha256 and uploads it with
-   a presigned PUT URL. The steps are the same as in
+2. The agent uploads `PathtoPublish` with a presigned PUT URL: a single file as it is, a folder
+   packed into a tar.gz stream, with its sha256. The steps are the same as in
    [`ArtifactPublish@1`](ArtifactPublish.md#behaviour).
-3. With `MaxArtifactSize` above `0`, the task fails when the packed archive (the tar.gz that
-   would be uploaded) is larger, before anything is uploaded.
+3. With `MaxArtifactSize` above `0`, the task fails when the file, or the packed archive (the tar.gz
+   that would be uploaded) of a folder, is larger, before anything is uploaded.
 4. The server records the artifact in the same insert-only table as `ArtifactPublish@1`. A
    second publish of the same name in the run fails.
 5. `ArtifactDownload@1` and `BuildArtifactDownload@1` both download the result.

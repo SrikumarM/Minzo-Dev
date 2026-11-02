@@ -967,9 +967,9 @@ Permission: `runs.view` in the run's project. A run the caller cannot see is `40
 | `gitStatus` | The statuses this run reports to the git host (below) |
 | `attempt`, `requestedFor` | As in the run object: 1 plus the number of reruns that reopened the run, and the requester's name (since M14e) |
 | `repositories` | The repositories the run pinned, `self` first and then the Plan's repository resources in order (since M14e): the `alias`, the repository `path`, the name of the `connection` it is reached by, the pinned `ref` (absent in the stored resource when the YAML gave a SHA, then `""`) and the `sha`. A pipeline resource is not listed. The run page shows it, so the UI keeps no knowledge of hosts. Always a list |
-| `artifacts` | The artifacts the run published, by name: `name`, `size` in bytes, the archive's `sha256`, `createdAt` (the commit time), `pruned`, `true` once retention pruned it, `stage` (since M14b), the stage of the job that published it, or `""` when none is recorded, and `attempt` (since M14e), the attempt of that stage. A name that a rerun published again is listed once, from the newest attempt. A pruned artifact cannot be downloaded, and its run cannot be redeployed ([../artifacts-and-redeploy.md](../artifacts-and-redeploy.md#retention)). Always a list |
+| `artifacts` | The artifacts the run published, by name: `name`, `size` in bytes, the archive's `sha256`, `createdAt` (the commit time), `pruned`, `true` once retention pruned it, `stage` (since M14b), the stage of the job that published it, or `""` when none is recorded, and `attempt` (since M14e), the attempt of that stage, and `file`, the file name of an artifact that was published as a single file and stored as it is, or `""` for a folder's tar.gz. A name that a rerun published again is listed once, from the newest attempt. A pruned artifact cannot be downloaded, and its run cannot be redeployed ([../artifacts-and-redeploy.md](../artifacts-and-redeploy.md#retention)). Always a list |
 
-Queue-time variables are stored with the run but never returned. Run tags do not exist, so `tags` is not returned ([TD-58](../tech-debt.md#register)). No REST route downloads an artifact yet; only agents download them ([TD-80](../tech-debt.md#register)).
+Queue-time variables are stored with the run but never returned. Run tags do not exist, so `tags` is not returned ([TD-58](../tech-debt.md#register)). [GET /api/runs/{id}/artifacts/{name}/download](#get-apirunsidartifactsnamedownload) downloads one of the artifacts from the browser.
 
 `gitStatus` lists the statuses this run owns on the git host, one entry per target, and is always a list. It is empty when the connection does not report status, and for a run that does not own its commit's status: when another run owns it, the entry is on that run ([../git-hosts.md](../git-hosts.md#53-one-status-when-several-runs-share-a-commit)). Delivery goes through an outbox ([../git-hosts.md](../git-hosts.md#54-delivery-through-an-outbox)).
 
@@ -1336,6 +1336,10 @@ Audited as `run.retain`, with the project, pipeline, run number, `leaseId` and `
 Permission: `runs.retain` in the run's project (since M14e). Releases a pin. Request body: none. Response `204 No Content`. The pin's creator may release it, and so may a holder of `runs.retain` at All. A holder at Own releases only their own pin, on a run that is theirs. Anyone else gets `403 own_scope`. A lease id that is not a pin of this run, such as a derived lease, is `404 not_found`. Releasing the last pin does not prune anything at once: the run is then kept or pruned by the other leases and the age rule.
 
 Audited as `run.release`, with the project, pipeline, run number, `leaseId` and `kind`.
+
+### GET /api/runs/{id}/artifacts/{name}/download
+
+Permission: `runs.view` in the run's project. Redirects (`302 Found`, `Cache-Control: no-store`) to a presigned `GET` URL of the object store, valid for 15 minutes, so the browser downloads from the bucket and no byte goes through the server. The download is saved as the original file name for an artifact that was published as a single file (`dev-build.zip`), and as `<name>.tar.gz` for a folder. The store sends that name in `Content-Disposition`. A run the caller cannot see, an unknown name and a pruned artifact are `404 not_found`; a caller without the permission gets `403 forbidden`. The route writes no audit row.
 
 ### GET /api/runs/{id}/tests
 
