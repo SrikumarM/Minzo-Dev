@@ -14,6 +14,7 @@ import { Glyph } from './ui/Glyph.jsx';
 import { PageHeader } from './ui/PageHeader.jsx';
 import { Popover } from './ui/Popover.jsx';
 import { ProjectSwitch } from './ui/ProjectSwitch.jsx';
+import { ListSkeleton } from './ui/Skeleton.jsx';
 import { Tip } from './ui/Tip.jsx';
 import { Toasts } from './ui/Toast.jsx';
 import Login, { ChoosePassword } from './screens/Login.jsx';
@@ -170,7 +171,12 @@ export default function App() {
       </main>
     );
   }
-  if (session === undefined || away) return <main className="px-4 py-16 text-center text-ink-2">Loading</main>;
+  if (session === undefined || away)
+    return (
+      <main className="mx-auto max-w-[720px] px-4 py-16">
+        <ListSkeleton rows={4} />
+      </main>
+    );
   if (session === null) {
     return <Login onSignedIn={(user) => (user.mustChangePassword ? setSession({ me: user, roles: [], projects: [], catalogue: [] }) : load())} />;
   }

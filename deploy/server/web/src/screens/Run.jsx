@@ -23,6 +23,7 @@ import { Icon } from '../ui/Icon.jsx';
 import { OverflowMenu } from '../ui/OverflowMenu.jsx';
 import { H1, ProjectLink } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
+import { RunSkeleton } from '../ui/Skeleton.jsx';
 import { Status } from '../ui/Status.jsx';
 import { Tabs } from '../ui/Tabs.jsx';
 import { useToast } from '../ui/Toast.jsx';
@@ -91,6 +92,8 @@ function RunPage({ id, session }) {
   const act = useAction();
 
   if (!d) {
+    // the loading screen has the page's shape; a failed first read says so under the run's number
+    if (!poll.error) return <RunSkeleton label={`Loading run ${id}`} />;
     return (
       <>
         <h1 className={`${H1} mb-[26px]`}>Run {id}</h1>

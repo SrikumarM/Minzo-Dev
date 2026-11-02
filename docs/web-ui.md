@@ -81,6 +81,10 @@ Every screen is built from the same parts: a page header with the title and the 
 
 A screen fills the window beside the sidebar; the content area has no maximum width ([ADR 0046](adr/0046-ui-refresh-full-width-skeletons-overview-widgets-audit-explorer.md)). Tables, code, the Guide article, the wizard steps and panels use the whole width. Prose keeps a readable line: paragraphs and list items stop at 72 characters, and a page description at 64. A single-purpose form (sign in, change password) keeps the width of its fields. Preferences sets its sections in two columns from 1080px.
 
+### Loading
+
+A panel or page that has no data yet shows a skeleton, not the word "Loading": grey blocks in the shape of what is coming (`ui/Skeleton.jsx`). `Panel` draws list rows, or table rows with `shape="table"`; the run page draws its own header, tabs, summary, stage cards and log area until its first poll answers, and the wizard, the change and retention dialogs and the first load of the session draw list rows. A light shimmer crosses the blocks. Under `prefers-reduced-motion`, or **Motion: reduce** in Preferences, the shimmer stops and the blocks are still. Each skeleton is a status region that a screen reader announces as "Loading" (on the run page, "Loading run 13"); a failed first read replaces it with the error and Retry. The running lamp is not a loading screen: it keeps its pulse under reduced motion, because it is the only sign that a run is live. The flow `loading.spec.js` checks the skeleton, the shimmer and the still skeleton.
+
 ### Status labels
 
 Every status shows a lamp shape **and** a text label. Colour is never the only signal.

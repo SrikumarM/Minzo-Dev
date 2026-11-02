@@ -16,6 +16,7 @@ import Repos from './wizard/Repos.jsx';
 import Review from './wizard/Review.jsx';
 import { Heading, StepBar } from './wizard/parts.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
+import { ListSkeleton } from '../ui/Skeleton.jsx';
 
 export default function NewPipeline({ project, query, session }) {
   const enc = encodeURIComponent(project);
@@ -59,7 +60,7 @@ export default function NewPipeline({ project, query, session }) {
       </>
     );
   } else if (!data.data) {
-    body = <p className="border-t-2 border-ink py-4 text-ink-2">Loading</p>;
+    body = <ListSkeleton />;
   } else if (step === 'connect') {
     body = <Connect project={project} conns={data.data.conns} kinds={data.data.kinds} here={here} mayAdd={session.can('connections.create', project)} onPick={(c) => go({ connection: c.name, step: 'select' })} />;
   } else if (step === 'select') {

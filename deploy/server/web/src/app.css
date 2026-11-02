@@ -403,6 +403,22 @@
   }
 }
 
+/* The loading screen's blocks (ui/Skeleton.jsx, ADR 0046): the rule colour at two strengths, so the
+   block reads on the canvas and on a panel in both themes. The shimmer is one sweep of the lighter
+   band; the reduced-motion rules above set animation to none, which leaves the block still. */
+@layer components {
+  .skeleton {
+    border-radius: var(--radius-chip);
+    background: linear-gradient(90deg, color-mix(in srgb, var(--rule) 55%, transparent) 30%, color-mix(in srgb, var(--rule) 20%, transparent) 50%, color-mix(in srgb, var(--rule) 55%, transparent) 70%) 100% 0 / 300% 100%;
+    animation: skeleton-sweep 1.6s ease-in-out infinite;
+  }
+  @keyframes skeleton-sweep {
+    to {
+      background-position: 0 0;
+    }
+  }
+}
+
 /* ---- The log pane (M14e, jobs view): tokens and classes for screens/run/JobPane.jsx and StepLog.jsx.
    The pane is dark in both themes, so these hold one value for both. ---- */
 :root {

@@ -8,6 +8,7 @@ import { api } from '../../lib/api.js';
 import { usePoll } from '../../hooks.js';
 import { CopyButton } from '../../ui/Copy.jsx';
 import { Dialog } from '../../ui/Dialog.jsx';
+import { ListSkeleton } from '../../ui/Skeleton.jsx';
 
 export function ChangeDialog({ runId, onClose }) {
   const poll = usePoll(() => api(`/api/runs/${runId}/change`), null, [runId]);
@@ -22,7 +23,7 @@ export function ChangeDialog({ runId, onClose }) {
       </p>
     );
   } else if (!c) {
-    body = <p className="text-ink-2">Loading</p>;
+    body = <ListSkeleton rows={3} />;
   } else {
     body = (
       <>

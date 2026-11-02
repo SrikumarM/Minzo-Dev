@@ -17,6 +17,7 @@ import { Dialog } from '../../ui/Dialog.jsx';
 import { Field } from '../../ui/Field.jsx';
 import { Time } from '../../ui/Time.jsx';
 import { useToast } from '../../ui/Toast.jsx';
+import { ListSkeleton } from '../../ui/Skeleton.jsx';
 
 export function RetentionBanner({ leases, onView }) {
   const text = retentionText(leases);
@@ -57,7 +58,7 @@ export function LeasesDialog({ runId, title, onClose, onChange }) {
 
   let body;
   if (data.error) body = <p role="alert" className="text-bad">{data.error.message}</p>;
-  else if (!leases) body = <p className="text-ink-2">Loading</p>;
+  else if (!leases) body = <ListSkeleton rows={3} />;
   else
     body = (
       <>

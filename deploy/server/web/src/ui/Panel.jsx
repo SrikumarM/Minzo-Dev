@@ -5,14 +5,16 @@
 // Props: title, count (number beside the title), actions (node at the heading's right),
 // poll ({data, error, loading, reload} from usePoll; leave out for static content),
 // empty (data => true when there is nothing to show), emptyText, emptyAction (node, when permitted),
+// shape ("table" draws table rows while it loads; the default draws list rows),
 // className (layout utilities), children (data => node, or a node).
 import { useId } from 'react';
 import { Empty } from './Empty.jsx';
+import { ListSkeleton, TableSkeleton } from './Skeleton.jsx';
 
 export const H3 = 'mb-2 text-[14.5px] font-bold';
 export const H2 = 'text-lg font-bold tracking-[-0.005em] font-stretch-[112%]';
 
-export function Panel({ title, count, actions, poll, empty, emptyText, emptyAction, className = '', children }) {
+export function Panel({ title, count, actions, poll, empty, emptyText, emptyAction, shape, className = '', children }) {
   const id = useId();
   const { data, error, reload } = poll ?? {};
   let body;
@@ -31,7 +33,7 @@ export function Panel({ title, count, actions, poll, empty, emptyText, emptyActi
       </p>
     );
   } else if (poll && data === undefined) {
-    body = <p className="border-t-2 border-ink py-4 text-ink-2">Loading</p>;
+    body = shape === 'table' ? <TableSkeleton /> : <ListSkeleton />;
   } else if (empty?.(data)) {
     body = (
       <div className="border-t-2 border-ink">

@@ -13,6 +13,7 @@ import { Empty } from '../../ui/Empty.jsx';
 import { Field } from '../../ui/Field.jsx';
 import { Glyph } from '../../ui/Glyph.jsx';
 import { Select } from '../../ui/Select.jsx';
+import { ListSkeleton } from '../../ui/Skeleton.jsx';
 import { BranchGlyph, FolderGlyph, LIST, ROW_BUTTON, ROW_RULE, RepoGlyph } from './parts.jsx';
 
 export default function Repos({ project, conn, conns, state, onConnection, onPick }) {
@@ -85,7 +86,7 @@ export default function Repos({ project, conn, conns, state, onConnection, onPic
 function Repositories({ list, q, onPick, onType }) {
   const [open, setOpen] = useState({}); // folder -> true or false; a folder not in it takes the default
   if (list.error && list.items.length === 0) return null; // the alert above says why
-  if (list.loading && list.items.length === 0) return <p className={`${LIST} py-4 text-ink-2`}>Loading repositories</p>;
+  if (list.loading && list.items.length === 0) return <ListSkeleton rows={4} label="Loading repositories" />;
   const items = filterRepos(list.items, q);
   const truncated = list.truncated && (
     <p className="mt-4 text-ink-2" role="status">
