@@ -16,7 +16,7 @@ import (
 // task is one row of the task map; tasks_gen.go holds them all.
 type task struct {
 	name, tier string
-	hint       string // the replacement of a Dep task, or the service a Svc task needs
+	hint       string // the replacement of a Dep task, the service a Svc task needs, or what to check after an older task became this one
 	renames    []rename
 }
 
@@ -158,7 +158,7 @@ func (c *converter) task(step, ref *yaml.Node) {
 		c.todo(step, "task "+ref.Value+" is not in the task map. Replace it with a platform task or a script step.", "")
 		return
 	}
-	name := t.name + "@1"
+	name, was := t.name+"@1", ref.Value
 	c.set(ref, name)
 	if _, in := get(step, "inputs"); in != nil && in.Kind == yaml.MappingNode {
 		c.inputs(in, t.renames)
@@ -167,6 +167,9 @@ func (c *converter) task(step, ref *yaml.Node) {
 		if r.kind == "output" {
 			c.outputs[strings.ToLower(r.from)] = r.to
 		}
+	}
+	if t.hint != "" && t.tier != "Dep" && t.tier != "Svc" {
+		c.todo(step, was+" became "+name+"; check "+t.hint, "")
 	}
 	switch t.tier {
 	case "Cloud":

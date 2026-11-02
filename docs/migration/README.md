@@ -218,6 +218,11 @@ What the tool does per tier:
 
 A TODO left in the output makes the exit code `2`.
 
+An older source task that does the same work as a newer one (for example `NodeTool@0` and
+`UseNode@1`) maps to the newer one's platform task and is converted like any other row of that
+tier. When the Note column of [task-map.md](task-map.md) starts with `check`, the tool adds a TODO
+with that text, because a rename cannot carry the difference over.
+
 - The source task name matches without case, and its version is ignored: every major version
   of a source task becomes the same `@1` platform task.
 - A task that is not in the task map, such as a marketplace extension, is kept with a TODO.

@@ -11,6 +11,9 @@ uses it to rename tasks. It is the only place, together with
 
 - **Name.** Every platform task has its own PascalCase name, and it never equals the source
   name. Every task is versioned `@1`.
+- **Older versions.** A source task that is an older form of another source task maps to the
+  newer one's platform task, so each function has one platform task. A `check ...` note names what
+  an input rename cannot carry over; `agenthall-migrate` puts it in a TODO comment.
 - **Inputs.** Inputs are cloned from the **latest** version of the source task: names, casing,
   aliases, types, defaults, allowed values and visibility rules. The one exception: an input
   name or value that carries a vendor product brand gets a generic replacement, recorded in
@@ -126,15 +129,15 @@ uses it to rename tasks. It is the only place, together with
 | 86 | DownloadGithubNpmPackage@1 | GitHostNpmDownload@1 | Package | Dep | use `NpmCli@1` |
 | 87 | Npm@1 | NpmCli@1 | Package | T2 | |
 | 88 | NuGetCommand@2 | NuGetCli@1 | Package | T2 | |
-| 89 | NuGet@0 | NuGetLegacy@1 | Package | Dep | use `NuGetCli@1` |
-| 90 | NuGetInstaller@0 | NuGetRestoreLegacy@1 | Package | Dep | use `NuGetCli@1` |
+| 89 | NuGet@0 | NuGetCli@1 | Package | T2 | check the command: NuGetCli@1 reads `arguments` only with `command: custom`, where it holds the whole nuget command line |
+| 90 | NuGetInstaller@0 | NuGetCli@1 | Package | T2 | check the restore inputs: restoreMode, nuGetRestoreArgs, nuGetVersion and nuGetPath have no input in NuGetCli@1 (InstallNuGet@1 puts nuget on PATH), and nugetConfigPath needs feedsToUse: config |
 | 91 | NuGetRestore@1 | NuGetPackageRestore@1 | Package | Dep | use `NuGetCli@1` |
 | 92 | NuGetPackager@0 | NuGetPack@1 | Package | Dep | use `NuGetCli@1` |
 | 93 | NuGetPublisher@0 | NuGetPush@1 | Package | Dep | use `NuGetCli@1` |
 | 94 | PyPIPublisher@0 | PythonPackagePublish@1 | Package | Dep | deprecated at source |
 | 95 | UniversalPackages@1 | GenericPackages@1 | Package | Svc | needs package feeds |
 | 96 | AppCenterTest@1 | MobileAppTest@1 | Test | Cloud | |
-| 97 | VSMobileCenterTest@0 | MobileAppTestLegacy@1 | Test | Dep | use `MobileAppTest@1` |
+| 97 | VSMobileCenterTest@0 | MobileAppTest@1 | Test | Cloud | |
 | 98 | AzureLoadTest@1 | LoadTestRun@1 | Test | Cloud | |
 | 99 | AzureTestPlan@0 | TestPlanRun@1 | Test | Svc | needs test plans |
 | 100 | ContainerStructureTest@0 | ImageStructureTest@1 | Test | T3 | |
@@ -143,7 +146,7 @@ uses it to rename tasks. It is the only place, together with
 | 103 | RunVisualStudioTestsusingTestAgent@1 | RemoteTestAgentRun@1 | Test | Dep | remote login; use `TestPlatformRun@1` |
 | 104 | DeployVisualStudioTestAgent@2 | RemoteTestAgentDeploy@1 | Test | Dep | remote login |
 | 105 | VSTest@3 | TestPlatformRun@1 | Test | T2 | |
-| 106 | DotNetCoreInstaller@1 | InstallDotNetLegacy@1 | Tool | Dep | use `InstallDotNet@1` |
+| 106 | DotNetCoreInstaller@1 | InstallDotNet@1 | Tool | T2 | |
 | 107 | DockerInstaller@0 | InstallDocker@1 | Tool | T3 | |
 | 108 | DuffleInstaller@0 | InstallDuffle@1 | Tool | Dep | |
 | 109 | GoTool@0 | InstallGo@1 | Tool | T2 | |
@@ -155,7 +158,7 @@ uses it to rename tasks. It is the only place, together with
 | 115 | NuGetToolInstaller@1 | InstallNuGet@1 | Tool | T2 | |
 | 116 | UseDotNet@2 | InstallDotNet@1 | Tool | T2 | |
 | 117 | UseNode@1 | InstallNode@1 | Tool | T2 | |
-| 118 | NodeTool@0 | InstallNodeLegacy@1 | Tool | Dep | use `InstallNode@1` |
+| 118 | NodeTool@0 | InstallNode@1 | Tool | T2 | |
 | 119 | UsePythonVersion@0 | InstallPython@1 | Tool | T2 | |
 | 120 | UseRubyVersion@0 | InstallRuby@1 | Tool | T3 | |
 | 121 | VisualStudioTestPlatformInstaller@1 | InstallTestPlatform@1 | Tool | T2 | |
@@ -173,9 +176,9 @@ uses it to rename tasks. It is the only place, together with
 | 133 | CmdLine@2 | CommandLine@1 | Utility | T1 | |
 | 134 | PowerShell@2 | PowerShellScript@1 | Utility | T1 | |
 | 135 | PythonScript@0 | PythonRun@1 | Utility | T1 | |
-| 136 | ShellScript@2 | ShScript@1 | Utility | T3 | |
+| 136 | ShellScript@2 | BashScript@1 | Utility | T1 | check the working folder: BashScript@1 starts in `workingDirectory` (default `$(Build.SourcesDirectory)`), not in the script folder, and has no disableAutoCwd |
 | 137 | Cache@2 | PipelineCache@1 | Utility | T1 | |
-| 138 | CacheBeta@1 | PipelineCacheLegacy@1 | Utility | Dep | use `PipelineCache@1` |
+| 138 | CacheBeta@1 | PipelineCache@1 | Utility | T1 | check cacheHitVar: a hit on a restoreKeys prefix sets it to `inexact`, not `true` |
 | 139 | CopyPublishBuildArtifacts@1 | ArtifactCopyPublish@1 | Utility | Dep | use `FileCopy@1` then `ArtifactPublish@1` |
 | 140 | cURLUploader@2 | CurlUpload@1 | Utility | T3 | |
 | 141 | FtpUpload@2 | FtpTransfer@1 | Utility | T3 | |

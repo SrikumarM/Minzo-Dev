@@ -58,9 +58,9 @@ func Generate(dir string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	byPlatform := map[string]*row{}
+	byPlatform := map[string][]*row{} // an older source task maps to the task of the newer one
 	for _, r := range rows {
-		byPlatform[r.platform] = r
+		byPlatform[r.platform] = append(byPlatform[r.platform], r)
 	}
 	if err := inputRenames(filepath.Join(dir, "input-renames.md"), byPlatform); err != nil {
 		return nil, err
@@ -144,13 +144,19 @@ func taskMap(path string) ([]*row, error) {
 				return nil, fmt.Errorf("%s:%d: a Svc row must name the service it needs (\"needs ...\")", path, lines[i])
 			}
 			r.hint = needs
+		default:
+			// An older source task folded into the newer one's platform task: "check ..." tells what a
+			// rename cannot carry over.
+			if m, ok := strings.CutPrefix(c[5], "check "); ok {
+				r.hint = m
+			}
 		}
 		rows = append(rows, r)
 	}
 	return rows, nil
 }
 
-func inputRenames(path string, byPlatform map[string]*row) error {
+func inputRenames(path string, byPlatform map[string][]*row) error {
 	cells, lines, err := tables(path, renamesHeader, 3)
 	if err != nil {
 		return err
@@ -161,8 +167,8 @@ func inputRenames(path string, byPlatform map[string]*row) error {
 		if t == nil {
 			return fail
 		}
-		r := byPlatform[strings.TrimSuffix(t[1], "@1")]
-		if r == nil {
+		rs := byPlatform[strings.TrimSuffix(t[1], "@1")]
+		if rs == nil {
 			return fmt.Errorf("%s:%d: task %s is not in the task map", path, lines[i], t[1])
 		}
 		to := tick.FindStringSubmatch(c[2])
@@ -177,7 +183,9 @@ func inputRenames(path string, byPlatform map[string]*row) error {
 			return fail
 		}
 		if lit != "" {
-			r.renames = append(r.renames, lit)
+			for _, r := range rs {
+				r.renames = append(r.renames, lit)
+			}
 		}
 	}
 	return nil

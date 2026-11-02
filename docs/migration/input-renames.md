@@ -241,7 +241,6 @@ its alias), `feedConnection` works on all of them.
 | `GenericPackages@1` | alias `adoServiceConnection` | alias `feedConnection` |
 | `GenericPackages@1` | alias `azureDevOpsServiceConnection` | alias `feedConnection` (merged with the alias above) |
 | `MobileAppTest@1` | `artifactsDirectory` default `$(Build.ArtifactStagingDirectory)/AppCenterTest` | default `$(Build.ArtifactStagingDirectory)/MobileAppTest` |
-| `MobileAppTestLegacy@1` | `artifactsDir` default `$(Build.ArtifactStagingDirectory)/MobileCenterTest` | default `$(Build.ArtifactStagingDirectory)/MobileAppTest` |
 | `LoadTestRun@1` | input `azureSubscription` | `cloudConnection` |
 | `LoadTestRun@1` | alias `connectedServiceNameARM` | alias `connectedServiceNameCloud` |
 | `LoadTestRun@1` | `outputVariableName` default `ALTOutputVar` (also the output name) | default `LoadTestOutputVar` |
@@ -327,3 +326,19 @@ Notes:
 - The `FunctionInvoke@1` `headers` default also uses `$(system.HostType)`,
   `$(system.TimelineId)` and `$(system.TaskInstanceId)`. They carry no brand and are kept, but
   the platform does not define them yet (TBD).
+
+## Older tasks folded into newer ones
+
+Source tasks that are older forms of another source task map to the same platform task (see
+[task-map.md](task-map.md)). Their inputs differ in name only, not in brand, and the renames
+below apply to every source task that maps to the platform task.
+
+| Platform task | Source input or value | Platform input or value |
+|---|---|---|
+| `InstallNode@1` | `versionSpec` (input) | `version` (input) |
+| `MobileAppTest@1` | `uitestStoreFile` (input) | `uitestStorePath` (input) |
+| `NuGetCli@1` | `verbosity` (input) | `verbosityRestore` (input) |
+| `BashScript@1` | `scriptPath` (input) | `filePath` (input) |
+| `BashScript@1` | `args` (input) | `arguments` (input) |
+| `BashScript@1` | `cwd` (input) | `workingDirectory` (input) |
+| `BashScript@1` | `failOnStandardError` (input) | `failOnStderr` (input) |

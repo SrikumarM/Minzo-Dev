@@ -579,3 +579,4 @@ refused registration, with the name, pool and client address ([security.md](secu
 | [0039](adr/0039-environment-rollback.md) | Rollback is a server-checked redeploy of an earlier successful deployment, audited as a rollback |
 | [0040](adr/0040-pipeline-graph-layout.md) | The pipeline graph is a pure layered layout painted as HTML nodes over SVG lines, with no layout dependency |
 | [0041](adr/0041-agent-downloads-page.md) | A Downloads page lists the agent packages the server holds; `/download/` serves a fixed allowlist |
+| [0042](adr/0042-one-task-per-function.md) | One task per function: the older and compatibility tasks are removed, and a pipeline that names one is told the replacement |

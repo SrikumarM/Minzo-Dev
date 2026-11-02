@@ -14,17 +14,16 @@ import (
 	"github.com/batikair/pipelines/internal/protocol"
 )
 
-// The script-file tasks of batch T3-1 (docs/tasks/CmdScript.md and ShScript.md, ADR 0028).
+// The script-file tasks of batch T3-1 (docs/tasks/CmdScript.md, ADR 0028).
 func init() {
 	taskRunners["CmdScript@1"] = runCmdScript
-	taskRunners["ShScript@1"] = runShScript
 }
 
 // runCmdScript runs a batch file with cmd.exe and, with modifyEnvironment, carries the
 // variables it set over to the later steps of the job.
 func runCmdScript(_ context.Context, s *stepRun) (string, error) {
 	if runtime.GOOS != "windows" {
-		return "", errors.New("CmdScript@1 runs on Windows agents only: use ShScript@1 or BashScript@1")
+		return "", errors.New("CmdScript@1 runs on Windows agents only: use BashScript@1")
 	}
 	file, err := scriptFile(s, "filename")
 	if err != nil {
@@ -99,31 +98,6 @@ func envChanges(start []string, setOutput string) (set, skipped []string) {
 		set = append(set, k+"="+v)
 	}
 	return set, skipped
-}
-
-// runShScript runs bash <scriptPath> <args>, in the script's folder unless disableAutoCwd.
-func runShScript(_ context.Context, s *stepRun) (string, error) {
-	file, err := scriptFile(s, "scriptPath")
-	if err != nil {
-		return "", err
-	}
-	dir := filepath.Dir(file)
-	if boolInput(s, "disableAutoCwd", false) {
-		dir = s.workDir
-		if d := s.inputs["cwd"]; d != "" {
-			dir = s.underWorkDir(d)
-		}
-	}
-	args, err := splitArgs(s.inputs["args"])
-	if err != nil {
-		return "", err
-	}
-	bash, err := s.bashPath()
-	if err != nil {
-		return "", err
-	}
-	stderrInput(s)
-	return runCLI(s, append([]string{bash, filepath.ToSlash(file)}, args...), dir, s.env)
 }
 
 // scriptFile is the file input name under System.DefaultWorkingDirectory; it must exist.

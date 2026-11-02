@@ -32,6 +32,18 @@ type Catalog struct {
 // ErrRemoteLogin is the error Resolve wraps for a Gated task while AllowRemoteLogin is off.
 var ErrRemoteLogin = errors.New("an admin must set CI_ALLOW_REMOTE_LOGIN_TASKS=true")
 
+// removed maps each task that earlier catalogues listed to its replacement, so a pipeline that
+// still names it fails with the task to use instead of "unknown task" (ADR 0042).
+var removed = map[string]string{
+	"ShScript":            "BashScript@1",
+	"PipelineCacheLegacy": "PipelineCache@1",
+	"InstallNodeLegacy":   "InstallNode@1",
+	"InstallDotNetLegacy": "InstallDotNet@1",
+	"NuGetLegacy":         "NuGetCli@1 with command: custom",
+	"NuGetRestoreLegacy":  "NuGetCli@1 with command: restore",
+	"MobileAppTestLegacy": "MobileAppTest@1",
+}
+
 // Task is one catalogue entry.
 type Task struct {
 	Name     string // catalogue case, e.g. "FileCopy"
@@ -195,6 +207,11 @@ func (c *Catalog) Resolve(ref string) (*Task, error) {
 	}
 	t := c.find(name, major)
 	if t == nil {
+		for old, use := range removed {
+			if equalFold(old, name) {
+				return nil, fmt.Errorf("%s@%d was removed; use %s", old, major, use)
+			}
+		}
 		return nil, fmt.Errorf("unknown task '%s'%s", ref, didYouMean(c.suggest(name)))
 	}
 	if !t.Ships() {

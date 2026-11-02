@@ -30,7 +30,6 @@ tasks:
   - {name: InstallSigningCertificate, major: 1, tier: T3, category: Utility}
   - {name: PullRequestComment, major: 1, tier: T3, category: Utility}
   - {name: ReleaseAssetDownload, major: 1, tier: T3, category: Utility}
-  - {name: ShScript, major: 1, tier: T3, category: Utility}
   - {name: ShareArtifactDownload, major: 1, tier: T3, category: Utility}
   - {name: SshKeySetup, major: 1, tier: T3, category: Utility}
   - {name: ClusterAppVersionUpdate, major: 1, tier: Cloud, category: Utility}
@@ -48,7 +47,6 @@ tasks:
   - {name: ArtifactCopyPublish, major: 1, tier: Dep, category: Utility}
   - {name: InstallTaskNodeRunner, major: 1, tier: Dep, category: Utility}
   - {name: LoadBalancerMembership, major: 1, tier: Dep, category: Utility}
-  - {name: PipelineCacheLegacy, major: 1, tier: Dep, category: Utility}
   - {name: ComposeServices, major: 1, tier: T1, category: Build}
   - {name: ContainerImage, major: 1, tier: T1, category: Build}
   - {name: DotNetCli, major: 1, tier: T2, category: Build}
@@ -138,11 +136,9 @@ tasks:
   - {name: GenericPackages, major: 1, tier: Svc, category: Package}
   - {name: CondaEnv, major: 1, tier: Dep, category: Package}
   - {name: GitHostNpmDownload, major: 1, tier: Dep, category: Package}
-  - {name: NuGetLegacy, major: 1, tier: Dep, category: Package}
   - {name: NuGetPack, major: 1, tier: Dep, category: Package}
   - {name: NuGetPackageRestore, major: 1, tier: Dep, category: Package}
   - {name: NuGetPush, major: 1, tier: Dep, category: Package}
-  - {name: NuGetRestoreLegacy, major: 1, tier: Dep, category: Package}
   - {name: PythonPackagePublish, major: 1, tier: Dep, category: Package}
   - {name: CoveragePublish, major: 1, tier: T2, category: Test}
   - {name: TestPlatformRun, major: 1, tier: T2, category: Test}
@@ -151,7 +147,6 @@ tasks:
   - {name: LoadTestRun, major: 1, tier: Cloud, category: Test}
   - {name: MobileAppTest, major: 1, tier: Cloud, category: Test}
   - {name: TestPlanRun, major: 1, tier: Svc, category: Test}
-  - {name: MobileAppTestLegacy, major: 1, tier: Dep, category: Test}
   - {name: RemoteTestAgentDeploy, major: 1, tier: Dep, category: Test}
   - {name: RemoteTestAgentRun, major: 1, tier: Dep, category: Test}
   - {name: InstallDotNet, major: 1, tier: T2, category: Tool}
@@ -167,6 +162,4 @@ tasks:
   - {name: InstallRuby, major: 1, tier: T3, category: Tool}
   - {name: InstallFunctionTools, major: 1, tier: Cloud, category: Tool}
   - {name: InstallKubelogin, major: 1, tier: Cloud, category: Tool}
-  - {name: InstallDotNetLegacy, major: 1, tier: Dep, category: Tool}
   - {name: InstallDuffle, major: 1, tier: Dep, category: Tool}
-  - {name: InstallNodeLegacy, major: 1, tier: Dep, category: Tool}

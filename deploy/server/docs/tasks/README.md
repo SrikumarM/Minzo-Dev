@@ -93,11 +93,11 @@ Every task below has a full reference page now. The tier decides when it is impl
 |---|---|---|
 | T1 | v1 | 20 |
 | T2 | after the v1 core | 24 |
-| T3 | built after v1 | 40 |
+| T3 | built after v1 | 39 |
 | Cloud | provider-pluggable via a `cloud` connection; backlog | 40 |
 | Svc | needs a platform service that does not exist yet (feeds, test plans, symbols, code scanning, work items); backlog | 11 |
 | Gated | logs in to remote machines; built after v1 (batch Gated), and rejected unless an admin sets `CI_ALLOW_REMOTE_LOGIN_TASKS=true` | 6 |
-| Dep | deprecated at the source; spec only, not planned | 26 |
+| Dep | deprecated at the source; spec only, not planned | 20 |
 
 A task ships once it is built, whatever its tier: it then has a manifest and the agent or the
 server runs it ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)). Using a task that has
@@ -118,7 +118,7 @@ batches:
 
 Tier 3 is built the same way. These batches are built:
 
-- T3-1: `CmdScript@1`, `ShScript@1`, `CMakeBuild@1`, `AntBuild@1`, `GruntRun@1`, `GulpRun@1`,
+- T3-1: `CmdScript@1`, `CMakeBuild@1`, `AntBuild@1`, `GruntRun@1`, `GulpRun@1`,
   `CurlUpload@1`, `FtpTransfer@1`, `SshKeySetup@1`, `MySqlScriptRun@1` on the agent, with the
   `cmd`, `cmake` and `ant` capabilities, and `ManualPause@1` in the server, over the manual
   approval path.
@@ -178,7 +178,6 @@ Some inputs of these tasks are still compile errors; each page says which and wh
 | [`InstallSigningCertificate@1`](InstallSigningCertificate.md) | T3 | Imports an Apple code-signing certificate into a keychain on a macOS build agent, so that later Xcode steps can sign iOS/macOS apps. |
 | [`PullRequestComment@1`](PullRequestComment.md) | T3 | Writes a comment on a pull request or an issue on the git host, for example a test summary or a link to a preview environment. |
 | [`ReleaseAssetDownload@1`](ReleaseAssetDownload.md) | T3 | Downloads the assets attached to a release on the git host, such as installers or binaries that another repository publishes. |
-| [`ShScript@1`](ShScript.md) | T3 | Runs a shell script file from the workspace with bash, with the script's own folder as the default working directory. |
 | [`ShareArtifactDownload@1`](ShareArtifactDownload.md) | T3 | Copies an artifact that an earlier process left on a file share, such as `\\fileserver\drop`, onto the agent. |
 | [`SshKeySetup@1`](SshKeySetup.md) | T3 | Makes an SSH private key from the secure-files library available to the rest of the job, for git over SSH and other ssh tooling on the agent. |
 | [`ClusterAppVersionUpdate@1`](ClusterAppVersionUpdate.md) | Cloud | Updates the application and service versions in the manifest files of a packaged application for a cloud cluster service. |
@@ -196,7 +195,6 @@ Some inputs of these tasks are still compile errors; each page says which and wh
 | [`ArtifactCopyPublish@1`](ArtifactCopyPublish.md) | Dep | Copies matching files into the staging folder, then publishes them in one step: either to the platform's artifact store or to a file share. |
 | [`InstallTaskNodeRunner@1`](InstallTaskNodeRunner.md) | Dep | At the source, this task installs an older Node.js runtime that the agent then uses to run JavaScript tasks written for that runtime. |
 | [`LoadBalancerMembership@1`](LoadBalancerMembership.md) | Dep | Takes the machine the job runs on out of a cloud load balancer's back-end pool, or puts it back. |
-| [`PipelineCacheLegacy@1`](PipelineCacheLegacy.md) | Dep | The earlier form of the key-based cache. |
 
 ### Build
 
@@ -301,11 +299,9 @@ Some inputs of these tasks are still compile errors; each page says which and wh
 | [`GenericPackages@1`](GenericPackages.md) | Svc | Downloads or publishes a generic package: a named, versioned set of files of any type, kept in a platform package feed. |
 | [`CondaEnv@1`](CondaEnv.md) | Dep | Creates or reuses a Conda environment, installs packages into it, and activates it for the later steps of the job. |
 | [`GitHostNpmDownload@1`](GitHostNpmDownload.md) | Dep | Downloads one version of an npm package from the npm registry of a git host, through a `package-feed` connection, into a folder on the agent. |
-| [`NuGetLegacy@1`](NuGetLegacy.md) | Dep | Runs one `nuget.exe` command, such as `restore`, `pack` or `push`, with free-form arguments. |
 | [`NuGetPack@1`](NuGetPack.md) | Dep | Creates NuGet packages from `.csproj` or `.nuspec` files with `nuget pack`, and can stamp an automatic version on them. |
 | [`NuGetPackageRestore@1`](NuGetPackageRestore.md) | Dep | Restores the NuGet packages of a solution before a build, from one chosen feed and nuget.org, or from the feeds in a `NuGet.config`. |
 | [`NuGetPush@1`](NuGetPush.md) | Dep | Pushes `.nupkg` files to a NuGet feed with `nuget push`, using a chosen version of `nuget.exe`. |
-| [`NuGetRestoreLegacy@1`](NuGetRestoreLegacy.md) | Dep | Restores the packages of a solution, or installs the packages listed in a `packages.config`, with a chosen version of `nuget.exe`. |
 | [`PythonPackagePublish@1`](PythonPackagePublish.md) | Dep | Builds a source distribution of a Python package, and optionally a universal wheel, then uploads them to a package index with `twine`. |
 
 ### Test
@@ -319,7 +315,6 @@ Some inputs of these tasks are still compile errors; each page says which and wh
 | [`LoadTestRun@1`](LoadTestRun.md) | Cloud | Starts an Apache JMeter load test in a managed load-testing service, waits for it to finish, and fails the step when the test's pass/fail criteria are not met. |
 | [`MobileAppTest@1`](MobileAppTest.md) | Cloud | Runs UI test suites against an Android `.apk` or iOS `.ipa` on real devices in a hosted device-test service. |
 | [`TestPlanRun@1`](TestPlanRun.md) | Svc | Runs the test points of a test plan. |
-| [`MobileAppTestLegacy@1`](MobileAppTestLegacy.md) | Dep | The earlier form of `MobileAppTest@1`: it prepares UI tests for a mobile app and runs them on devices in a hosted device-test service, through a `cloud` connection. |
 | [`RemoteTestAgentDeploy@1`](RemoteTestAgentDeploy.md) | Dep | Installs and configures a test agent on remote Windows machines over WinRM, so that `RemoteTestAgentRun@1` can run tests on them. |
 | [`RemoteTestAgentRun@1`](RemoteTestAgentRun.md) | Dep | Runs functional tests on remote Windows test machines through the test agents that `RemoteTestAgentDeploy@1` installed there. |
 
@@ -340,9 +335,7 @@ Some inputs of these tasks are still compile errors; each page says which and wh
 | [`InstallRuby@1`](InstallRuby.md) | T3 | Selects a Ruby version from the agent's tool cache and can put it on `PATH` for the rest of the job. |
 | [`InstallFunctionTools@1`](InstallFunctionTools.md) | Cloud | Installs the local command-line tools for a cloud provider's serverless function apps, so later steps can build, run and publish functions. |
 | [`InstallKubelogin@1`](InstallKubelogin.md) | Cloud | Installs kubelogin, a kubectl credential plugin that gets cluster tokens from a cloud provider's identity service. |
-| [`InstallDotNetLegacy@1`](InstallDotNetLegacy.md) | Dep | The older .NET installer. |
 | [`InstallDuffle@1`](InstallDuffle.md) | Dep | Installs a version of Duffle, a command-line tool that builds and installs CNAB bundles, and puts it on `PATH` for the rest of the job. |
-| [`InstallNodeLegacy@1`](InstallNodeLegacy.md) | Dep | The older Node.js installer. |
 
 ## Adding tasks
 
