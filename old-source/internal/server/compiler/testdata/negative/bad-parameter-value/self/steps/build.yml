@@ -1,6 +1,0 @@
-parameters:
-  - name: configuration
-    type: string
-    values: [Debug, Release]
-steps:
-  - script: make ${{ parameters.configuration }}

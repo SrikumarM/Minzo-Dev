@@ -1,9 +1,0 @@
-pool: linux-docker-builds
-jobs:
-  - job: Build
-    steps:
-      - script: make
-  - job: Release
-    dependOn: Build
-    steps:
-      - script: make release

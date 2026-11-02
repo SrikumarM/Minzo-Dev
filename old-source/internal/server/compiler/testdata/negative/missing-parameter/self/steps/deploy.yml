@@ -1,5 +1,0 @@
-parameters:
-  - name: environment
-    type: string
-steps:
-  - script: ./deploy.sh ${{ parameters.environment }}

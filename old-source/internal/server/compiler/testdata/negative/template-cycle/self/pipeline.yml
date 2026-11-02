@@ -1,3 +1,0 @@
-pool: linux-docker-builds
-steps:
-  - template: steps/a.yml

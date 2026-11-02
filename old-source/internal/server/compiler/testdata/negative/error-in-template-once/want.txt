@@ -1,1 +1,0 @@
-error steps/bad.yml:3:5: unknown key 'workingDir' in a 'script' step (included from pipeline.yml:3)

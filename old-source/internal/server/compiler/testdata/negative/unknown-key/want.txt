@@ -1,1 +1,0 @@
-error pipeline.yml:7:5: unknown key 'dependOn' in job 'Release'; did you mean 'dependsOn'?

@@ -1,6 +1,0 @@
-pool: linux-docker-builds
-jobs:
-  - job: Build
-    container: buildenv:latest
-    steps:
-      - script: make

@@ -1,5 +1,0 @@
-.git
-bin
-deploy/tls
-web/node_modules
-web/dist

@@ -1,1 +1,0 @@
-error pipeline.yml:5:5: duplicate key 'mode' after template expansion

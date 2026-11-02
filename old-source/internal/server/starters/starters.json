@@ -1,9 +1,0 @@
-[
-  {"id": "go", "title": "Go", "description": "Build and test a Go module, and publish the binary.", "icon": "code", "order": 1},
-  {"id": "node", "title": "Node.js", "description": "Install, lint, test and build a Node.js project, with a package cache.", "icon": "package", "order": 2},
-  {"id": "python", "title": "Python", "description": "Install the requirements into a virtual environment and run the tests.", "icon": "braces", "order": 3},
-  {"id": "container-image", "title": "Container image", "description": "Build an image from a Dockerfile and push it to a registry.", "icon": "container", "order": 4},
-  {"id": "multi-stage", "title": "Build and deploy to an environment", "description": "A build stage, then a deployment stage that targets an environment.", "icon": "layers", "order": 5},
-  {"id": "starter", "title": "Starter pipeline", "description": "A minimal pipeline: a checkout and two script steps.", "icon": "terminal", "order": 6},
-  {"id": "existing", "title": "Existing YAML file", "description": "Use a pipeline file that is already in the repository.", "icon": "file", "order": 7}
-]

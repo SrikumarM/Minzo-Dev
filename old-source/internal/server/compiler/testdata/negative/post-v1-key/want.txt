@@ -1,1 +1,0 @@
-error pipeline.yml:4:5: 'container' is not supported yet

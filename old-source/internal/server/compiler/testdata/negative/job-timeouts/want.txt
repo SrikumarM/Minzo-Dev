@@ -1,2 +1,0 @@
-error pipeline.yml:4:23: timeoutInMinutes must be at most 360 for a job on an agent, not 361
-error pipeline.yml:9:23: timeoutInMinutes must be at most 43200 for a pool: server job, not 43201

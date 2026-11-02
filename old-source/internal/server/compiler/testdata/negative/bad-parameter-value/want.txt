@@ -1,1 +1,0 @@
-error pipeline.yml:5:22: parameter 'configuration' must be one of 'Debug', 'Release', not 'Debugg'
