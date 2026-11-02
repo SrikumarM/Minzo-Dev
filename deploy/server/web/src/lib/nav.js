@@ -51,7 +51,7 @@ const GROUPS = [
       { screen: 'Roles', icon: 'roles', path: '/admin/roles', routes: ['roles'] },
       { screen: 'Audit log', icon: 'audit', path: '/admin/audit', routes: ['audit'] },
       // The global default policy: shown to a holder of retention.defaults.edit, which has no .view of its own.
-      { screen: 'Retention defaults', icon: 'retention', path: '/admin/retention', perm: 'retention.defaults.edit', routes: ['retention-default'] },
+      { screen: 'Retention defaults', icon: 'retention-defaults', path: '/admin/retention', perm: 'retention.defaults.edit', routes: ['retention-default'] },
     ],
   },
 ];

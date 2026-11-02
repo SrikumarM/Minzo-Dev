@@ -38,6 +38,7 @@ import {
   ScrollText,
   Search,
   Server,
+  Settings2,
   ShieldCheck,
   Trash2,
   Users,
@@ -47,6 +48,7 @@ import {
 
 const GLYPHS = {
   retention: Archive,
+  'retention-defaults': Settings2,
   dashboard: LayoutDashboard,
   pipelines: Workflow,
   environments: Server,

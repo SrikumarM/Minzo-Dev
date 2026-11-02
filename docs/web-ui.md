@@ -36,7 +36,7 @@ A call or field that is still deferred carries its tech-debt id, for example ([T
 
 ## 1. Layout and navigation
 
-A labelled left sidebar holds the product mark and name, the screens in labelled categories, and at the bottom the Guide, My account and the user row with **Sign out**. The project is chosen in a switcher at the top of the page, not in the sidebar (see **Project switcher** below). At 900px and below the sidebar folds away: a top bar shows a **Menu** button, which opens the sidebar as a drawer over the page; Escape, the close button, a click outside it or any navigation closes it, and the rest of the page cannot be reached while it is open. At 901px and wider the whole sidebar can fold to an icon rail.
+A labelled left sidebar holds the product mark and name, the screens in labelled categories (every item led by its 16px lucide icon, the same icon the rail shows, named once in the nav model `lib/nav.js`; the icons are decorative and the label is the accessible name, and **Sign out** has one too), and at the bottom the Guide, My account and the user row with **Sign out**. The project is chosen in a switcher at the top of the page, not in the sidebar (see **Project switcher** below). At 900px and below the sidebar folds away: a top bar shows a **Menu** button, which opens the sidebar as a drawer over the page; Escape, the close button, a click outside it or any navigation closes it, and the rest of the page cannot be reached while it is open. At 901px and wider the whole sidebar can fold to an icon rail.
 
 | Group | Screen | Route | Scope |
 |---|---|---|---|

@@ -237,7 +237,10 @@ function NavLink({ item, rail, route, count }) {
   return (
     <li>
       <a href={item.href} aria-current={current} className={ROW_OPEN}>
-        <span className="min-w-0 truncate">{item.label}</span>
+        <span className="flex min-w-0 items-center gap-2">
+          <Glyph name={item.icon} />
+          <span className="min-w-0 truncate">{item.label}</span>
+        </span>
         {badge && (
           <span className="rounded-chip bg-wait px-1.5 py-[3px] text-[11px] leading-none font-bold text-on-ink tabular-nums">
             <span aria-hidden="true">{count}</span>
@@ -463,6 +466,7 @@ function Shell({ route, session, onSignedOut, children }) {
               <Popover open={userMenu} anchor={userRef} onClose={() => setUserMenu(false)} aria-label="Account" className="w-56 p-3">
                 <p className="truncate font-semibold">{name}</p>
                 <button type="button" className="mt-2 w-full" onClick={signOut}>
+                  <Glyph name="signout" />
                   Sign out
                 </button>
                 <Diagnostics error={signOutError} />
@@ -472,7 +476,8 @@ function Shell({ route, session, onSignedOut, children }) {
             <>
               <div className="flex items-center justify-between gap-2 border-t border-rule px-2.5 pt-3 text-sm">
                 <span className="min-w-0 truncate font-semibold">{name}</span>
-                <button type="button" className="text" onClick={signOut}>
+                <button type="button" className="text inline-flex items-center gap-1.5 no-underline" onClick={signOut}>
+                  <Glyph name="signout" />
                   Sign out
                 </button>
               </div>
