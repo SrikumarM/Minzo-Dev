@@ -31,6 +31,18 @@ const dash = <span className="text-ink-2">-</span>;
 // a sentence the form says about the choice above it: a warning, or a quiet hint
 const WARN = 'mb-3.5 rounded-ctl bg-warn-tint px-3 py-2 text-sm text-warn';
 const HINT = '-mt-1.5 mb-3.5 text-sm text-ink-2';
+// what each kind connects to and what pipelines use it for, shown under the Kind choice
+const KIND_NOTES = {
+  github: 'A GitHub or GitHub Enterprise account. Pipelines check out its repositories, start on its pushes and pull requests, and post their result back on each commit.',
+  gitlab: 'A GitLab server (gitlab.com or your own). Same uses as GitHub: checkout, triggers on push and merge request, and result status on each commit.',
+  'ms-git-repos': 'A hosted git repos organisation (the ms-git-repos kind). Same uses: checkout, triggers on push and pull request, and result status on each commit.',
+  'generic-git': 'Any other git server, reached by its clone URL. Checkout and triggers by polling or webhook only; no result status, because a plain git server has no status API.',
+  registry: 'A container image registry. Used to log in before pulling or pushing images, in ContainerImage tasks and container jobs.',
+  'package-feed': 'A package feed such as npm, NuGet, Maven or pip. Used by the feed sign-in tasks so builds can restore and publish packages.',
+  kubernetes: 'A Kubernetes cluster, given by its kubeconfig. Used by the kubectl, Helm and manifest deploy tasks.',
+  ssh: 'A machine reached over SSH with a username and key. Used by the SSH command and file copy tasks, for targets that run no agent.',
+  generic: 'Any other service: a URL with an optional username, password or token. Used by tasks such as HttpRequest.',
+};
 
 export default function Connections({ project, session }) {
   const list = usePoll(() => everyPage('/api/connections'), 15000);
@@ -226,9 +238,12 @@ function ConnectionForm({ conn, project, onClose }) {
       error={act.error}
     >
       {conn ? (
-        <p className="mb-3.5 text-ink-2">Kind {conn.kind}. The kind cannot change.</p>
+        <>
+          <p className="mb-1.5 text-ink-2">Kind {conn.kind}. The kind cannot change.</p>
+          <p className={HINT.replace('-mt-1.5 ', '')}>{KIND_NOTES[conn.kind]}</p>
+        </>
       ) : (
-        <Field label="Kind">
+        <Field label="Kind" hint={KIND_NOTES[f.kind]}>
           <select value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value, method: AUTH[e.target.value][0], reportStatus: e.target.value !== 'generic-git' })}>
             {KINDS.map((k) => (
               <option key={k}>{k}</option>
