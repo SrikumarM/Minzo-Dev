@@ -69,6 +69,10 @@ export function safeNext(next) {
   return name === 'notfound' || name === 'login' ? null : next;
 }
 
+// backTarget is the path a Back button goes to: none (history back) when the app navigated here
+// from one of its own pages, else the parent list.
+export const backTarget = (moves, parent) => (moves > 0 ? null : parent);
+
 export const projectPath = (project, rest = '') => '/p/' + encodeURIComponent(project) + rest;
 
 // switchPath is the address that shows the same screen in another project: /p/A/pipelines becomes

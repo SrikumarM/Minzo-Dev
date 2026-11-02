@@ -9,7 +9,7 @@
 // onOpen(issue).
 import { useState } from 'react';
 import { Archive, CalendarClock, Clock } from 'lucide-react';
-import { attemptSpan, bytes, errorIssues, repositoryRows, repositorySummary, shortBranch, when } from '../../lib/run.js';
+import { artifactDownloadPath, attemptSpan, bytes, errorIssues, repositoryRows, repositorySummary, shortBranch, when } from '../../lib/run.js';
 import { triggerLabel } from '../../lib/pipelines.js';
 import { Avatar } from '../../ui/Avatar.jsx';
 import { Chip } from '../../ui/Chip.jsx';
@@ -144,11 +144,13 @@ function ParametersDialog({ run, onClose }) {
   );
 }
 
-// shortcut: no artifact download from the browser, so artifacts list name, size and SHA-256 only; add Download once the REST route exists (A7) (TD-80)
+// Download is a link to the route that redirects to a presigned URL of the bucket, so the browser
+// fetches the bytes from the bucket and the server moves none. The route needs runs.view, which
+// opening the run already took; a pruned artifact has nothing to download.
 function ArtifactsDialog({ run, onClose }) {
   return (
     <Dialog title="Published artifacts" size="lg" onClose={onClose}>
-      <Table label="Artifacts" head={['Name', 'Stage', { label: 'Size', num: true }, 'SHA-256']}>
+      <Table label="Artifacts" head={['Name', 'Stage', { label: 'Size', num: true }, 'SHA-256', '']}>
         {run.artifacts.map((a) => (
           <tr key={`${a.name}${a.attempt}`}>
             <td>
@@ -160,6 +162,13 @@ function ArtifactsDialog({ run, onClose }) {
             <td>{a.stage || '-'}</td>
             <td className="num">{bytes(a.size)}</td>
             <td className="font-mono text-xs break-all">{a.sha256}</td>
+            <td className="w-px text-right">
+              {!a.pruned && (
+                <a className="button" href={artifactDownloadPath(run.id, a.name)} aria-label={`Download ${a.name}`}>
+                  Download
+                </a>
+              )}
+            </td>
           </tr>
         ))}
       </Table>

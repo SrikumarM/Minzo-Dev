@@ -4,14 +4,27 @@
 // session context, polling (ADR 0021 "Polling elsewhere"), dismissing what is open (useDismiss) and
 // the busy/error state of an action.
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { match } from './lib/router.js';
+import { backTarget, match } from './lib/router.js';
 
 const MOVED = 'ci:navigate';
+
+// moves counts the entries navigate pushed since the page loaded: while there are any, the entry
+// before this one is a page of the app.
+let moves = 0;
 
 // navigate shows path without a page load; replace keeps the history entry count.
 export function navigate(path, { replace = false } = {}) {
   history[replace ? 'replaceState' : 'pushState'](null, '', path);
+  if (!replace) moves++;
   dispatchEvent(new Event(MOVED));
+}
+
+// goBack returns to the page the user came from, and to parent, a path, when the page was opened
+// directly (a typed address, a bookmark, a reload).
+export function goBack(parent) {
+  const to = backTarget(moves, parent);
+  if (to) navigate(to);
+  else history.back();
 }
 
 function subscribe(changed) {

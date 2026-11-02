@@ -248,6 +248,20 @@ export function firstLog(job) {
   return job.dispatches[0] && { dispatchId: job.dispatches[0].id, seq: null };
 }
 
+// stageLog is where the title of a stage card opens: the log of the first job that has one, or
+// undefined for a stage that ran no job (or whose attempt a rerun superseded).
+export function stageLog(stage) {
+  if (stage.supersededAt) return undefined;
+  for (const j of stage.jobs) {
+    const log = j.id && firstLog(j);
+    if (log) return log;
+  }
+  return undefined;
+}
+
+// artifactDownloadPath is the route that redirects to a presigned download of a run's artifact.
+export const artifactDownloadPath = (runId, name) => `/api/runs/${runId}/artifacts/${encodeURIComponent(name)}/download`;
+
 // deploysTo is the environment names the plan's jobs of a stage deploy to.
 export const deploysTo = (planStage) => [...new Set((planStage?.jobs ?? []).map((j) => j.environment?.name).filter(Boolean))];
 

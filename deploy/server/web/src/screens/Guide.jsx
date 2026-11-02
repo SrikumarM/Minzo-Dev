@@ -11,11 +11,12 @@
 import { useEffect, useState } from 'react';
 import { ApiError, api } from '../lib/api.js';
 import { byCategory, filterTasks, plain, status, tiers } from '../lib/guide.js';
-import { useAction, usePoll } from '../hooks.js';
+import { goBack, useAction, usePoll } from '../hooks.js';
 import { Chip } from '../ui/Chip.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
 import { Empty } from '../ui/Empty.jsx';
 import { Field } from '../ui/Field.jsx';
+import { Glyph } from '../ui/Glyph.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
 import { H2, Panel } from '../ui/Panel.jsx';
 import { Table } from '../ui/Table.jsx';
@@ -247,6 +248,11 @@ function GuidePage({ page }) {
   return (
     <>
       <PageHeader
+        back={
+          <button type="button" className="icon mt-1 shrink-0" aria-label="Back" onClick={() => goBack('/guide')}>
+            <Glyph name="back" size={20} />
+          </button>
+        }
         title={doc.data?.title ?? 'Guide'}
         description={
           <>

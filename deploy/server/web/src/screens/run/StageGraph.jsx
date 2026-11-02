@@ -17,7 +17,7 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronsUpDown, ClipboardCheck, Archive } from 'lucide-react';
 import {
-  approvalsLine, approvalsOfAttempt, artifactsLine, attemptLine, attemptsOf, cardLine, checksLine, deploysTo, firstLog, isLastStage, jobName, named, passedLine, rerunButtons, shownAttempt, stageColumns,
+  approvalsLine, approvalsOfAttempt, artifactsLine, attemptLine, attemptsOf, cardLine, checksLine, deploysTo, firstLog, isLastStage, jobName, named, passedLine, rerunButtons, shownAttempt, stageColumns, stageLog,
 } from '../../lib/run.js';
 import { edgeTone } from '../../lib/graph.js';
 import { statusOf } from '../../lib/status.js';
@@ -152,11 +152,25 @@ function Station({ p, plan, s: current, attempts, approvals: all, artifacts, onJ
   const reviewable = approvals.some((a) => a.status === 'pending' && a.canApprove);
   const buttons = rerunButtons({ stage: s, last: isLastStage(plan.stages, p.name), runDone: rerun.runDone, allowed: rerun.allowed });
   const ask = (b) => setRerunning(b);
+  const first = stageLog(s); // where the title opens
   return (
     <li className="rounded-ctl border border-rule bg-panel" data-stage={key(p.name)}>
       <div data-head className="flex items-center gap-2.5 px-3.5 pt-3 pb-1">
         <Icon name={lamp} size={22} />
-        <h3 className="min-w-0 flex-1 text-base font-bold font-stretch-[108%] [overflow-wrap:anywhere]">{named(p.name)}</h3>
+        <h3 className="min-w-0 flex-1 text-base font-bold font-stretch-[108%] [overflow-wrap:anywhere]">
+          {first ? (
+            <button
+              type="button"
+              className="text min-w-0 justify-start text-left text-base font-bold font-stretch-[108%] whitespace-normal no-underline hover:underline [overflow-wrap:anywhere]"
+              aria-label={`Open jobs of stage ${named(p.name)}`}
+              onClick={() => onJob(first)}
+            >
+              {named(p.name)}
+            </button>
+          ) : (
+            named(p.name)
+          )}
+        </h3>
         <button
           type="button"
           className="icon -mr-1.5 h-8 min-h-8 w-8 aria-expanded:bg-tint aria-expanded:text-ink"
