@@ -15,7 +15,7 @@ import (
 func msgitSplit(path string) (project, repo string, err error) {
 	project, repo, ok := strings.Cut(strings.Trim(path, "/"), "/")
 	if !ok || project == "" || repo == "" || strings.Contains(repo, "/") {
-		return "", "", fmt.Errorf("an ms-git-repos repository path is project/repository, not %q", path)
+		return "", "", fmt.Errorf("an ms-git-repos repository path is project/repository, not %q (the organization belongs in the connection URL, such as https://dev.azure.com/<organization>)", path)
 	}
 	return project, repo, nil
 }

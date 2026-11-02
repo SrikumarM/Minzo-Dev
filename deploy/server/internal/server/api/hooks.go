@@ -83,6 +83,9 @@ func (s *Server) receive(w http.ResponseWriter, r *http.Request) (bool, error) {
 	if signed && !gitprovider.Verify(c.Kind, r.Header, body, secret) {
 		return false, errHookUnauthorized
 	}
+	if err := store.TouchWebhook(ctx, s.pool, c.ID); err != nil {
+		s.log.Warn("webhook time not recorded", "connection", c.ID, "err", err)
+	}
 	d, err := gitprovider.Parse(c.Kind, r.Header, body)
 	if err != nil {
 		s.log.Warn("webhook delivery ignored", "connection", c.ID, "err", err)

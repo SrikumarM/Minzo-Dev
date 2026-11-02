@@ -32,6 +32,10 @@ type statusStateJSON struct {
 	LastErrorAt *string `json:"lastErrorAt"` // when it failed
 }
 
+// webhookSilentAfter is how long a webhook-only connection with a pipeline may go without a delivery
+// before the Connections screen suggests poll mode: a cloud host cannot reach an internal server.
+const webhookSilentAfter = 15 * time.Minute
+
 // connectionJSON is a connection without its secrets (R3). The git fields are left out on the
 // other kinds.
 type connectionJSON struct {
@@ -45,6 +49,8 @@ type connectionJSON struct {
 	PollIntervalSeconds int              `json:"pollIntervalSeconds,omitempty"`
 	ReportStatus        *bool            `json:"reportStatus,omitempty"`
 	PollState           *pollStateJSON   `json:"pollState,omitempty"`
+	WebhookLastAt       *string          `json:"webhookLastAt,omitempty"` // the last verified webhook delivery; absent: none yet
+	WebhookSilent       bool             `json:"webhookSilent,omitempty"` // webhook-only, a pipeline registered, and no delivery for webhookSilentAfter
 	StatusState         *statusStateJSON `json:"statusState,omitempty"`
 	CreatedAt           string           `json:"createdAt"`
 }
@@ -55,6 +61,9 @@ func (s *Server) toConnection(ctx context.Context, db store.DB, c store.Connecti
 	if gitprovider.IsGit(c.Kind) {
 		out.WebhookURL = strings.TrimSuffix(s.opts.PublicURL, "/") + "/api/hooks/" + itoa(c.ID)
 		out.TriggerMode, out.PollIntervalSeconds, out.ReportStatus = c.TriggerMode, c.PollIntervalSeconds, &c.ReportStatus
+		out.WebhookLastAt = optTS(c.WebhookLastAt)
+		out.WebhookSilent = c.TriggerMode == "webhook" && c.WebhookLastAt == nil && c.FirstPipelineAt != nil &&
+			time.Since(*c.FirstPipelineAt) > webhookSilentAfter
 		p := c.Poll
 		out.PollState = &pollStateJSON{LastPollAt: optTS(p.LastPollAt), NextPollAt: optTS(p.NextPollAt), LastResult: p.LastResult,
 			LastError: p.LastError}

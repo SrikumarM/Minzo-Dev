@@ -79,7 +79,14 @@ export default function Connections({ project, session }) {
                     <span className="block text-[12.5px] break-all text-ink-2">{c.url}</span>
                   </td>
                   <td>{c.kind}</td>
-                  <td>{c.triggerMode ?? dash}</td>
+                  <td>
+                    <span className="grid justify-items-start gap-1">
+                      {c.triggerMode ?? dash}
+                      {c.webhookSilent && (
+                        <Problem label="No webhook received" text="The host has not called this server since a pipeline was added. If the host cannot reach it, for example a cloud host and an internal server, edit the connection and choose poll." />
+                      )}
+                    </span>
+                  </td>
                   <td>
                     {webhooked(c.triggerMode) ? (
                       <span className="grid justify-items-start gap-1">
@@ -276,7 +283,7 @@ function ConnectionForm({ conn, project, onClose }) {
 
       {git && (
         <>
-          <Field label="Trigger mode" hint="Use poll only when the git host cannot reach this server.">
+          <Field label="Trigger mode" hint="webhook: the host calls this server. poll: this server asks the host, for a host that cannot reach it (a cloud host and an internal server). both: webhooks start runs and polling catches what they miss.">
             <select value={f.triggerMode} onChange={set('triggerMode')}>
               <option>webhook</option>
               <option>poll</option>

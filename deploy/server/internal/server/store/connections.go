@@ -24,8 +24,10 @@ type Connection struct {
 	PollIntervalSeconds int
 	ReportStatus        bool
 	RateLimitedUntil    *time.Time
-	Poll                PollState // read only
-	CreatedBy           *int64    // its owner by plan R18; nil: none
+	Poll                PollState  // read only
+	WebhookLastAt       *time.Time // the last verified webhook delivery; nil: none yet
+	FirstPipelineAt     *time.Time // when the oldest pipeline on its repositories was registered; nil: none; read only
+	CreatedBy           *int64     // its owner by plan R18; nil: none
 	CreatedAt           time.Time
 }
 
@@ -40,7 +42,8 @@ type PollState struct {
 
 const connectionCols = `c.id, p.name, c.name, c.kind, c.url, c.auth_enc, c.webhook_secret_enc, c.trigger_mode,
 	c.poll_interval_seconds, c.report_status, c.rate_limited_until, s.last_poll_at, s.next_poll_at, s.last_result,
-	s.last_error, c.created_by_user_id, c.created_at
+	s.last_error, c.webhook_last_at, (SELECT min(pl.created_at) FROM pipelines pl JOIN repositories r ON r.id = pl.repository_id
+		WHERE r.connection_id = c.id), c.created_by_user_id, c.created_at
 	FROM connections c JOIN projects p ON p.id = c.project_id
 	LEFT JOIN LATERAL (SELECT min(s.last_poll_at) last_poll_at, min(s.next_poll_at) next_poll_at,
 		(array_agg(s.last_result ORDER BY array_position(ARRAY['error', 'rate_limited', 'baseline', 'changed', 'unchanged'],
@@ -53,7 +56,7 @@ func scanConnection(row pgx.Row) (Connection, error) {
 	var c Connection
 	err := row.Scan(&c.ID, &c.Project, &c.Name, &c.Kind, &c.URL, &c.Auth, &c.WebhookSecret, &c.TriggerMode,
 		&c.PollIntervalSeconds, &c.ReportStatus, &c.RateLimitedUntil, &c.Poll.LastPollAt, &c.Poll.NextPollAt,
-		&c.Poll.LastResult, &c.Poll.LastError, &c.CreatedBy, &c.CreatedAt)
+		&c.Poll.LastResult, &c.Poll.LastError, &c.WebhookLastAt, &c.FirstPipelineAt, &c.CreatedBy, &c.CreatedAt)
 	return c, err
 }
 
@@ -69,6 +72,13 @@ func CreateConnection(ctx context.Context, db DB, c Connection) (Connection, err
 		return c, ErrNotFound
 	}
 	return c, conflict(err)
+}
+
+// TouchWebhook records that a verified delivery reached connection id, at most once a minute.
+func TouchWebhook(ctx context.Context, db DB, id int64) error {
+	_, err := db.Exec(ctx, `UPDATE connections SET webhook_last_at = now() WHERE id = $1
+		AND (webhook_last_at IS NULL OR webhook_last_at < now() - interval '1 minute')`, id)
+	return err
 }
 
 // ConnectionByID returns connection id.

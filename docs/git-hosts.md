@@ -48,6 +48,8 @@ A connection belongs to one project. Its `url` is the host's base address, `http
 | `ms-git-repos` | The organization's address | Exactly `project/repo` | `<url>/<project>/_git/<repo>` | `<url>/<project>/_apis/git/repositories/<repo>` |
 | `generic-git` | The git server's base address | Any path under it | `<url>/<path>` | None |
 
+On `ms-git-repos` the connection URL carries the organization (`https://dev.azure.com/<organization>`) and the path is only `project/repo`; a path with the organization in it is refused, and a poll with such a path shows that message as Poll health.
+
 A repository path may not be empty or start with `/`, and may not contain `..`, a backslash, `@`, `?`, `#`, `%` or a scheme. The clone URL must keep the connection's host. A repository is identified within its connection by its path without `.git` or slashes at either end, lowercased except on `generic-git`, so `Platform/App` and `platform/app` are one repository on the hosts that ignore case. Two connections that reach one host repository keep separate state and separate mirrors.
 
 Git sends the connection's credentials in an `Authorization` header set through the environment, never in a URL or an argument:
@@ -75,6 +77,8 @@ Rules:
 - A connection without a webhook secret never accepts a delivery, in any mode. The connection form warns when `triggerMode` is `webhook` or `both` and no secret is set.
 - In `webhook` mode a delivery that never arrives is lost, unless the host redelivers it or a user queues the run by hand. This is [TD-21](tech-debt.md#register). `both` mode closes the gap.
 - A run started from a poll is the same as one started from a webhook: same filters, same `Build.Reason`, same variables. The only differences are latency and batching ([section 3.4](#34-polling-compared-with-webhooks)).
+
+A `webhook` connection that has a pipeline older than 15 minutes and has never received a verified delivery is flagged "No webhook received" on the Connections screen ([ADR 0044](adr/0044-silent-webhook-connections-warn-and-suggest-poll.md)). It usually means the host cannot reach `CI_PUBLIC_URL`: a cloud host and a server on an internal network. Edit the connection and choose `poll` (or `both`, once the host can reach the server). Poll health then shows the last poll or its error. Remember the baseline ([section 3.3](#33-baseline-on-the-first-poll)): switching from `webhook` to `poll` records the refs as they are and builds nothing, so push again after the first poll.
 
 When the host cannot reach the server, the preferred fix is a reverse proxy that publishes only the webhook path ([section 8](#8-reaching-the-server-through-a-dmz-proxy)). It keeps runs starting within seconds and costs no API calls. Use `poll` only where no inbound path is allowed.
 

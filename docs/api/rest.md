@@ -2169,6 +2169,8 @@ Git connection fields. They exist on `github`, `gitlab`, `ms-git-repos` and `gen
 | `webhookSecret` | none | Write-only. A string, or `null`. Needed for deliveries in `webhook` and `both` modes. A connection without it accepts no delivery |
 | `webhookUrl` | read-only | `<CI_PUBLIC_URL>/api/hooks/{id}`, the address to give the git host |
 | `pollState` | read-only | A summary over the connection's polled repositories ([../git-hosts.md](../git-hosts.md#3-polling)), below |
+| `webhookLastAt` | read-only | When a verified webhook delivery last arrived; absent until one has |
+| `webhookSilent` | read-only | `true` in `webhook` mode when a pipeline older than 15 minutes uses the connection and no delivery ever arrived ([ADR 0044](../adr/0044-silent-webhook-connections-warn-and-suggest-poll.md)); absent otherwise |
 | `statusState` | read-only | The delivery state of the connection's run statuses ([../git-hosts.md](../git-hosts.md#54-delivery-through-an-outbox)), below |
 
 `pollState` fields. Each is `null` until a poll has set it.
