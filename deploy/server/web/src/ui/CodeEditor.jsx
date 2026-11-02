@@ -1,23 +1,40 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // CodeEditor: a YAML code editor on CodeMirror 6 (ADR 0027). Highlighting, line numbers, folding,
-// bracket matching, search and replace (Ctrl+F), multiple cursors, undo, comment toggling (Ctrl+/)
-// and Tab indentation come from its basic setup. Lint marks are the YAML parser's errors as the
-// text changes, plus the server's diagnostics for this file after Validate. Shift+Alt+F formats the
-// document (one undo reverts it); Ctrl+S calls onSave. The editor lives in an open shadow root.
+// bracket matching, search and replace, multiple cursors, undo, comment toggling and Tab indentation
+// come from its basic setup; this file adds column (box) selection on the keyboard, the VS Code and
+// Notepad++ line keys, indent guides, a visible-whitespace toggle, a status bar and a key help
+// popover (lib/editorkeys.js lists every binding). Lint marks are the YAML parser's errors as the
+// text changes, plus the server's diagnostics for this file after Validate. Ctrl+S calls onSave;
+// Shift+Alt+F formats the document (one undo reverts it). Esc then Tab leaves the editor, since Tab
+// indents. The editor lives in an open shadow root.
 // Props: value, onChange(text), label (the text box's accessible name), readOnly, diagnostics
 // ([{line, col, message, severity}] of this file, or null), onSave, onFormatError(message),
 // ref (receives {format()}), minHeight (CSS length, default 60vh).
-import { useEffect, useImperativeHandle, useRef } from 'react';
+import { useEffect, useId, useImperativeHandle, useRef, useState } from 'react';
 import { basicSetup, EditorView } from 'codemirror';
-import { Annotation, Compartment, EditorState, Transaction } from '@codemirror/state';
-import { keymap } from '@codemirror/view';
-import { indentWithTab } from '@codemirror/commands';
-import { HighlightStyle, indentUnit, syntaxHighlighting } from '@codemirror/language';
+import { Annotation, Compartment, EditorSelection, EditorState, Prec, RangeSetBuilder, StateEffect, StateField, Transaction } from '@codemirror/state';
+import { Decoration, drawSelection, highlightWhitespace, keymap, ViewPlugin } from '@codemirror/view';
+import { copyLineDown, deleteToLineStart, indentSelection, indentWithTab, redoSelection, selectLine, undoSelection } from '@codemirror/commands';
+import { foldAll, getIndentUnit, HighlightStyle, indentUnit, syntaxHighlighting, unfoldAll } from '@codemirror/language';
 import { forceLinting, linter, lintGutter } from '@codemirror/lint';
+import { gotoLine, openSearchPanel, selectMatches, selectSelectionMatches } from '@codemirror/search';
 import { yaml } from '@codemirror/lang-yaml';
 import { tags } from '@lezer/highlight';
+import { boxMove, boxRanges } from '../lib/editorbox.js';
+import { KEY_GROUPS, formatKeys, isMac } from '../lib/editorkeys.js';
+import { activeGuide, guideLevels } from '../lib/indentguides.js';
 import { format, problems } from '../lib/yamlformat.js';
+import { Popover } from './Popover.jsx';
+
+// Indent guides are drawn as a background on each .cm-line (a class per level count and per active
+// guide, since the CSP refuses style attributes); levels past MAX_GUIDES share the last class.
+const MAX_GUIDES = 24;
+const guideRules = {};
+for (let i = 1; i <= MAX_GUIDES; i++) {
+  guideRules[`.cm-ig-${i}`] = { '--ig-w': `calc(${i} * var(--ig-unit, 2) * 1ch)` };
+  guideRules[`.cm-ig-a${i - 1}`] = { '--ig-x': `calc(${i - 1} * var(--ig-unit, 2) * 1ch)` };
+}
 
 // The look follows the app's tokens (app.css), so it is right in both themes.
 const theme = EditorView.theme({
@@ -32,10 +49,20 @@ const theme = EditorView.theme({
   '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': { backgroundColor: 'var(--live-tint)' },
   '.cm-selectionMatch': { backgroundColor: 'var(--warn-tint)' },
   '.cm-matchingBracket': { outline: '1px solid var(--edge)' },
+  '.cm-foldPlaceholder': { backgroundColor: 'var(--tint)', color: 'var(--ink-2)', border: '1px solid var(--rule)' },
   '.cm-panels': { backgroundColor: 'var(--paper)', color: 'var(--ink)' },
   '.cm-tooltip': { backgroundColor: 'var(--panel)', border: '1px solid var(--rule)', color: 'var(--ink)' },
   '.cm-diagnostic-error': { borderLeftColor: 'var(--bad)' },
   '.cm-diagnostic-warning': { borderLeftColor: 'var(--warn)' },
+  // a faint rule at every indent level, the active block's guide stronger
+  '.cm-ig': {
+    backgroundImage: 'linear-gradient(var(--edge), var(--edge)), repeating-linear-gradient(to right, var(--rule) 0 1px, transparent 1px calc(var(--ig-unit, 2) * 1ch))',
+    backgroundRepeat: 'no-repeat',
+    backgroundOrigin: 'content-box',
+    backgroundSize: '1px 100%, var(--ig-w) 100%',
+    backgroundPosition: 'var(--ig-x, -99px) 0, 0 0',
+  },
+  ...guideRules,
 });
 
 const highlight = HighlightStyle.define([
@@ -57,6 +84,173 @@ function toPos(doc, line, col) {
   return Math.min(l.from + Math.max(0, (col || 1) - 1), l.to);
 }
 
+// --- indent guides ---
+
+const lineDecos = new Map();
+const lineDeco = (cls) => lineDecos.get(cls) ?? lineDecos.set(cls, Decoration.line({ class: cls })).get(cls);
+
+// shortcut: the levels and the decorations are rebuilt for the whole document on each edit, which
+// a pipeline file (tens to a few thousand lines) takes in well under a frame; limit them to
+// view.visibleRanges when files of tens of thousands of lines are edited here.
+const indentGuides = ViewPlugin.fromClass(
+  class {
+    constructor(view) {
+      this.unit = 0;
+      this.lines = [];
+      this.levels = [];
+      this.build(view, true);
+    }
+    update(u) {
+      if (u.docChanged || u.selectionSet || getIndentUnit(u.state) !== this.unit) this.build(u.view, u.docChanged || getIndentUnit(u.state) !== this.unit);
+    }
+    build(view, relevel) {
+      const { state } = view;
+      if (relevel) {
+        this.unit = getIndentUnit(state);
+        this.lines = state.doc.toString().split('\n');
+        this.levels = guideLevels(this.lines, this.unit);
+        view.contentDOM.style.setProperty('--ig-unit', String(this.unit)); // CSSOM, which the CSP allows
+      }
+      const act = activeGuide(this.levels, state.doc.lineAt(state.selection.main.head).number - 1, this.lines);
+      const b = new RangeSetBuilder();
+      this.levels.forEach((n, i) => {
+        if (n === 0) return;
+        const hot = act && i >= act.from && i <= act.to && n > act.guide;
+        const from = state.doc.line(i + 1).from;
+        b.add(from, from, lineDeco(`cm-ig cm-ig-${Math.min(n, MAX_GUIDES)}${hot ? ` cm-ig-a${Math.min(act.guide, MAX_GUIDES - 1)}` : ''}`));
+      });
+      this.decorations = b.finish();
+    }
+  },
+  { decorations: (p) => p.decorations },
+);
+
+// --- column (box) selection with the keyboard ---
+
+// boxField holds the box the last column-select key made, so Up and Down keep their column on short
+// lines; any other change of the selection or the text forgets it.
+const setBox = StateEffect.define();
+const boxField = StateField.define({
+  create: () => null,
+  update(box, tr) {
+    for (const e of tr.effects) if (e.is(setBox)) return e.value;
+    return tr.selection || tr.docChanged ? null : box;
+  },
+});
+
+// columnSelect grows the box one step in dir ('Left', 'Right', 'Up' or 'Down') from the current
+// selection (a box made with the mouse counts) and selects its span on every line.
+function columnSelect(view, dir) {
+  const { state } = view;
+  const doc = state.doc;
+  const lens = [];
+  for (let i = 1; i <= doc.lines; i++) lens.push(doc.line(i).length);
+  const at = (pos) => ({ line: doc.lineAt(pos).number - 1, col: pos - doc.lineAt(pos).from });
+  let box = state.field(boxField);
+  if (!box) {
+    const { ranges, main } = state.selection;
+    const a = at(ranges.length === 1 ? main.anchor : main === ranges[0] ? ranges.at(-1).anchor : ranges[0].anchor);
+    const h = at(main.head);
+    box = { aLine: a.line, aCol: a.col, hLine: h.line, hCol: h.col };
+  }
+  box = boxMove(box, dir, lens);
+  const spans = boxRanges(box, lens);
+  const sel = EditorSelection.create(
+    spans.map((s) => EditorSelection.range(doc.line(s.line + 1).from + s.anchor, doc.line(s.line + 1).from + s.head)),
+    box.hLine - Math.min(box.aLine, box.hLine),
+  );
+  view.dispatch({ selection: sel, effects: setBox.of(box), scrollIntoView: true, userEvent: 'select' });
+  return true;
+}
+
+// --- line and case commands CodeMirror has no command for ---
+
+const change = (view, f) => {
+  if (view.state.readOnly) return false;
+  view.dispatch(view.state.update(view.state.changeByRange(f), { scrollIntoView: true, userEvent: 'input' }));
+  return true;
+};
+const recase = (fn) => (view) =>
+  change(view, (r) => {
+    const text = fn(view.state.sliceDoc(r.from, r.to));
+    return r.empty ? { range: r } : { changes: { from: r.from, to: r.to, insert: text }, range: EditorSelection.range(r.from, r.from + text.length) };
+  });
+// A new line above, indented like the line the cursor is on.
+const insertLineAbove = (view) =>
+  change(view, (r) => {
+    const line = view.state.doc.lineAt(r.from);
+    const indent = /^\s*/.exec(line.text)[0];
+    return { changes: { from: line.from, insert: `${indent}\n` }, range: EditorSelection.cursor(line.from + indent.length) };
+  });
+// Join each selected line with the next (a one-line cursor joins that line and the one after), with
+// one space between the texts; a blank line is just removed.
+function joinLines(view) {
+  if (view.state.readOnly) return false;
+  const doc = view.state.doc;
+  const done = new Set();
+  const changes = [];
+  for (const r of view.state.selection.ranges) {
+    const first = doc.lineAt(r.from).number;
+    const last = Math.min(Math.max(doc.lineAt(r.to).number, first + 1), doc.lines);
+    for (let n = first; n < last; n++) {
+      if (done.has(n)) continue;
+      done.add(n);
+      const cur = doc.line(n);
+      const next = doc.line(n + 1);
+      const curBlank = cur.text.trim() === '';
+      const nextBlank = next.text.trim() === '';
+      const trail = cur.text.length - cur.text.trimEnd().length;
+      const lead = next.text.length - next.text.trimStart().length;
+      changes.push(nextBlank ? { from: cur.to, to: next.to } : { from: cur.to - (curBlank ? 0 : trail), to: next.from + lead, insert: curBlank ? '' : ' ' });
+    }
+  }
+  if (changes.length) view.dispatch({ changes, scrollIntoView: true, userEvent: 'input' });
+  return true;
+}
+
+// The cursor stops blinking when the person asks for less motion (Preferences or the system).
+const stillCursor = () => {
+  const m = document.documentElement.dataset.motion;
+  return m === 'reduce' || (m !== 'full' && matchMedia('(prefers-reduced-motion: reduce)').matches);
+};
+
+// stats is what the status bar shows of a state.
+function stats(state) {
+  const { ranges, main } = state.selection;
+  const line = state.doc.lineAt(main.head);
+  return { ln: line.number, col: main.head - line.from + 1, sel: ranges.reduce((n, r) => n + r.to - r.from, 0), cursors: ranges.length };
+}
+
+function KeyHelp({ open, anchor, onClose, id }) {
+  const mac = isMac();
+  return (
+    <Popover open={open} anchor={anchor} onClose={onClose} align="end" limit={640} id={id} role="group" aria-label="Editor keyboard shortcuts" className="w-[min(860px,94vw)] p-4">
+      <div className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
+        {KEY_GROUPS.map((g) => (
+          <section key={g.name}>
+            <h3 className="mb-1 text-xs font-semibold tracking-wide text-ink-2 uppercase">{g.name}</h3>
+            <dl>
+              {g.rows.map((r) => (
+                <div key={r.keys.join()} className="flex items-baseline justify-between gap-3 py-0.5 text-sm">
+                  <dt className="min-w-0">{r.what}</dt>
+                  <dd className="flex shrink-0 flex-wrap justify-end gap-x-1 text-right">
+                    {(mac && r.mac ? r.mac : r.keys).map((k, i) => (
+                      <span key={k}>
+                        {i > 0 && <span className="text-ink-2"> / </span>}
+                        <kbd className="rounded-sm border border-rule bg-paper px-1 font-mono text-xs whitespace-nowrap">{formatKeys(k, mac)}</kbd>
+                      </span>
+                    ))}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        ))}
+      </div>
+    </Popover>
+  );
+}
+
 export function CodeEditor({ value, onChange, label, readOnly = false, diagnostics = null, onSave, onFormatError, ref, minHeight = '60vh' }) {
   const host = useRef(null);
   const view = useRef(null);
@@ -64,6 +258,12 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
   const props = useRef({});
   props.current = { onChange, onSave, onFormatError, diagnostics };
   const editable = useRef(new Compartment());
+  const spaces = useRef(new Compartment());
+  const [stat, setStat] = useState({ ln: 1, col: 1, sel: 0, cursors: 1 });
+  const [showSpaces, setShowSpaces] = useState(false);
+  const [help, setHelp] = useState(false);
+  const helpButton = useRef(null);
+  const helpId = useId();
 
   const runFormat = (v) => {
     const text = v.state.doc.toString();
@@ -88,6 +288,30 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
       }
       return out;
     }, { delay: 300 });
+    // Above the defaults, so Alt+Shift+Arrow is a column selection and not "select syntax node" or
+    // "copy line"; duplicate line is Ctrl+Shift+D instead. Mod is Ctrl, or Cmd on macOS.
+    const keys = Prec.high(
+      keymap.of([
+        ...['Left', 'Right', 'Up', 'Down'].flatMap((d) => ['Shift-Alt-', 'Mod-Shift-Alt-'].map((p) => ({ key: `${p}Arrow${d}`, run: (v) => columnSelect(v, d), preventDefault: true }))),
+        { key: 'Mod-s', preventDefault: true, run: () => (props.current.onSave?.(), true) },
+        { key: 'Shift-Alt-f', preventDefault: true, run: (ev) => !ev.state.readOnly && runFormat(ev) },
+        { key: 'Mod-Shift-f', preventDefault: true, run: indentSelection },
+        { key: 'Mod-Shift-d', preventDefault: true, run: copyLineDown },
+        { key: 'Mod-l', mac: 'Ctrl-l', preventDefault: true, run: selectLine },
+        { key: 'Alt-Enter', scope: 'editor search-panel', preventDefault: true, run: (v) => selectMatches(v) || selectSelectionMatches(v) },
+        { key: 'Mod-Shift-Enter', preventDefault: true, run: insertLineAbove },
+        { key: 'Mod-j', preventDefault: true, run: joinLines },
+        { key: 'Mod-Shift-u', preventDefault: true, run: recase((t) => t.toUpperCase()) },
+        { key: 'Mod-u', preventDefault: true, run: recase((t) => t.toLowerCase()) },
+        { key: 'Alt-u', preventDefault: true, run: undoSelection },
+        { key: 'Shift-Alt-u', preventDefault: true, run: redoSelection },
+        { key: 'Mod-Shift-Backspace', preventDefault: true, run: deleteToLineStart },
+        { key: 'Mod-g', preventDefault: true, run: gotoLine },
+        { key: 'Mod-h', mac: 'Mod-Alt-f', preventDefault: true, run: openSearchPanel },
+        { key: 'Mod-k Mod-0', preventDefault: true, run: foldAll },
+        { key: 'Mod-k Mod-j', preventDefault: true, run: unfoldAll },
+      ]),
+    );
     // In a shadow root CodeMirror styles itself with constructed style sheets instead of a <style>
     // element, which the server's Content-Security-Policy (style-src 'self') refuses.
     const root = host.current.shadowRoot ?? host.current.attachShadow({ mode: 'open' });
@@ -97,15 +321,16 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
       state: EditorState.create({
         doc: value,
         extensions: [
+          keys,
           basicSetup,
-          keymap.of([
-            indentWithTab,
-            { key: 'Mod-s', preventDefault: true, run: () => (props.current.onSave?.(), true) },
-            { key: 'Shift-Alt-f', preventDefault: true, run: (ev) => !ev.state.readOnly && runFormat(ev) },
-          ]),
+          keymap.of([indentWithTab]),
           yaml(),
           indentUnit.of('  '),
           EditorState.tabSize.of(2),
+          boxField,
+          indentGuides,
+          stillCursor() ? drawSelection({ cursorBlinkRate: 0 }) : [],
+          spaces.current.of([]),
           syntaxHighlighting(highlight),
           lint,
           lintGutter(),
@@ -115,6 +340,10 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
           editable.current.of([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]),
           EditorView.updateListener.of((u) => {
             if (u.docChanged && !u.transactions.some((t) => t.annotation(outside))) props.current.onChange?.(u.state.doc.toString());
+            if (u.docChanged || u.selectionSet) {
+              const s = stats(u.state);
+              setStat((p) => (p.ln === s.ln && p.col === s.col && p.sel === s.sel && p.cursors === s.cursors ? p : s));
+            }
           }),
         ],
       }),
@@ -137,10 +366,36 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
     view.current?.dispatch({ effects: editable.current.reconfigure([EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)]) });
   }, [readOnly]);
   useEffect(() => {
+    view.current?.dispatch({ effects: spaces.current.reconfigure(showSpaces ? highlightWhitespace() : []) });
+  }, [showSpaces]);
+  useEffect(() => {
     if (view.current) forceLinting(view.current);
   }, [diagnostics]);
 
   useImperativeHandle(ref, () => ({ format: () => view.current && !readOnly && runFormat(view.current) }), [readOnly]);
 
-  return <div ref={host} data-editor="yaml" />;
+  return (
+    <div>
+      <div className="mb-1.5 flex items-center justify-end gap-4 text-sm">
+        <button type="button" className="text" aria-pressed={showSpaces} onClick={() => setShowSpaces((s) => !s)}>
+          Show whitespace
+        </button>
+        <button ref={helpButton} type="button" className="text" aria-expanded={help} aria-controls={helpId} onClick={() => setHelp((h) => !h)}>
+          Keyboard shortcuts
+        </button>
+        <KeyHelp open={help} anchor={helpButton} onClose={() => setHelp(false)} id={helpId} />
+      </div>
+      <div ref={host} data-editor="yaml" />
+      <div role="group" aria-label="Editor status" className="mt-1 flex flex-wrap items-center gap-x-4 text-xs text-ink-2 tabular-nums">
+        <span>
+          Ln {stat.ln}, Col {stat.col}
+        </span>
+        {stat.cursors > 1 && <span>{stat.cursors} cursors</span>}
+        {stat.sel > 0 && <span>{stat.sel} selected</span>}
+        <span className="ml-auto">Spaces: 2</span>
+        <span>YAML</span>
+        {readOnly && <span>Read only</span>}
+      </div>
+    </div>
+  );
 }
