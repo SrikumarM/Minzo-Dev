@@ -113,6 +113,11 @@ export function SummaryCard({ run }) {
                 Nothing published
               </span>
             )}
+            {run.artifacts.some((a) => a.warning) && (
+              <span className="ml-2 align-middle">
+                <Chip lamp="issues">Old agent</Chip>
+              </span>
+            )}
           </p>
         </div>
       </div>
@@ -158,6 +163,7 @@ function ArtifactsDialog({ run, onClose }) {
                 {a.name}
                 {a.pruned && <Chip lamp="disabled">Pruned</Chip>}
               </span>
+              {a.warning && <p className="mt-1 max-w-prose text-xs text-warn">{a.warning}</p>}
             </td>
             <td>{a.stage || '-'}</td>
             <td className="num">{bytes(a.size)}</td>

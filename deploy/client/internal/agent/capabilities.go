@@ -47,11 +47,12 @@ func Arch() string {
 func Capabilities(name string, user map[string]string) map[string]string {
 	host, _ := os.Hostname()
 	caps := map[string]string{
-		"Agent.Name":                    name,
-		"Agent.OS":                      OSName(),
-		"Agent.OSArchitecture":          Arch(),
-		"Agent.Version":                 version.Version,
-		protocol.CapabilityComputerName: host,
+		"Agent.Name":                     name,
+		"Agent.OS":                       OSName(),
+		"Agent.OSArchitecture":           Arch(),
+		"Agent.Version":                  version.Version,
+		protocol.CapabilityComputerName:  host,
+		protocol.CapabilityFileArtifacts: "true",
 	}
 	for _, t := range tools {
 		if p, err := exec.LookPath(t); err == nil {

@@ -103,6 +103,7 @@ type artifactJSON struct {
 	Stage     string `json:"stage"` // the stage of the job that published it; "": none (plan R71)
 	Attempt   int    `json:"attempt"`
 	File      string `json:"file"` // the file name of an artifact that is one file stored as it is; "": a folder's tar.gz
+	Warning   string `json:"warning,omitempty"`
 }
 
 // gitStatusJSON is one status the run reports to the git host (docs/git-hosts.md section 5.4).
@@ -356,6 +357,9 @@ func (s *Server) run(c *call) error {
 		file, _ := objects.FileName(a.ObjectKey)
 		as[i] = artifactJSON{Name: a.Name, Size: a.Size, SHA256: a.SHA256, CreatedAt: ts(a.CreatedAt), Pruned: a.PrunedAt != nil,
 			Stage: a.Stage, Attempt: a.Attempt, File: file}
+		if file == "" && a.OldAgent != "" {
+			as[i].Warning = "Published by the agent " + a.OldAgent + ", which is older than single-file artifacts: a single file it publishes is stored inside a .tar.gz. Update the agent to store it as it is."
+		}
 	}
 	repos, err := s.runRepositories(c, r)
 	if err != nil {

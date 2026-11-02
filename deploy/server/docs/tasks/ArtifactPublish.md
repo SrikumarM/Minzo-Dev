@@ -67,6 +67,8 @@ None.
    and stores the sha256. The artifact is a single file exactly when its stored key has the
    file name segment, so the database has no extra column. Artifacts published before single
    files were stored as one are tar.gz and download as before.
+   An agent built before then (for example 1.2.3-rc1) still packs a single file into a tar.gz; the run page
+   marks such artifacts with a warning to update the agent.
 7. The server records the artifact in an insert-only table. The database rejects any update
    or delete of that row.
 8. The temporary file is deleted, whatever the outcome, also when the step is canceled.

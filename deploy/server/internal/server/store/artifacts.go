@@ -27,15 +27,18 @@ type Artifact struct {
 	PrunedAt   *time.Time
 	Stage      string // the stage of the job that published it; "": none (plan R71)
 	Attempt    int    // the attempt of that stage (ADR 0026); a rerun may publish a name again
+	OldAgent   string // "name (version)" of the agent that published it when that agent predates single-file artifacts; "": it does not
 }
 
 const artifactCols = `id, run_id, dispatch_id, name, object_key, sha256, size, properties, created_at, pruned_at,
 	coalesce((SELECT s.name FROM dispatches d JOIN run_jobs j ON j.id = d.job_id JOIN run_stages s ON s.id = j.stage_id
-		WHERE d.id = artifacts.dispatch_id), ''), attempt`
+		WHERE d.id = artifacts.dispatch_id), ''), attempt,
+	coalesce((SELECT g.name || ' (' || g.version || ')' FROM dispatches d JOIN agents g ON g.id = d.agent_id
+		WHERE d.id = artifacts.dispatch_id AND NOT jsonb_exists(g.system_capabilities, '` + protocol.CapabilityFileArtifacts + `')), '')`
 
 func scanArtifact(row pgx.Row) (Artifact, error) {
 	var a Artifact
-	err := row.Scan(&a.ID, &a.RunID, &a.DispatchID, &a.Name, &a.ObjectKey, &a.SHA256, &a.Size, &a.Properties, &a.CreatedAt, &a.PrunedAt, &a.Stage, &a.Attempt)
+	err := row.Scan(&a.ID, &a.RunID, &a.DispatchID, &a.Name, &a.ObjectKey, &a.SHA256, &a.Size, &a.Properties, &a.CreatedAt, &a.PrunedAt, &a.Stage, &a.Attempt, &a.OldAgent)
 	return a, err
 }
 

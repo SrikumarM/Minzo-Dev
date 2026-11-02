@@ -32,6 +32,14 @@ go and does no extraction; the sha256 is checked first, as for archives. `GET
 Content-Type and the download's Content-Disposition when it implements `objects.NamedStore`; a
 store without it (the test fake) gets plain URLs.
 
+**Agents older than this.** The shape is chosen by the agent: it sends `file` in the presign and the
+commit, and an agent built before this ADR (for example 1.2.3-rc1) never does, so it packs a single
+file into a tar.gz and the server stores what it is sent. The server cannot tell such a file from a
+folder, so it does not refuse. Instead an agent reports the capability `singleFileArtifacts`
+(`protocol.CapabilityFileArtifacts`), and the run detail adds a `warning` to every tar.gz artifact
+whose agent lacks it; the run page shows the text under the artifact and an "Old agent" chip beside
+"published". The fix is to update the agent (Agents, Update); the warning goes with the next run.
+
 **Unchanged.** Immutability (insert-only rows, one name per run and attempt), the redeploy guard,
 retention (it deletes the key stored in the row) and the 5 GB cap.
 

@@ -36,6 +36,10 @@ const CapabilityComputerName = "Agent.ComputerName"
 // docker CLI. The compiler demands it of a container job (ADR 0030).
 const CapabilityContainerJobs = "containerJobs"
 
+// CapabilityFileArtifacts is the capability of an agent that stores a single-file artifact as it is
+// (ADR 0043). An agent without it packs every artifact into a tar.gz, and the run page warns.
+const CapabilityFileArtifacts = "singleFileArtifacts"
+
 // Agent states a heartbeat reports.
 const (
 	StatusIdle = "idle"
