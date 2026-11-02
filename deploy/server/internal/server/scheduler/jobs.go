@@ -211,6 +211,21 @@ func (rc *runCtx) connectionRefs(steps []*plan.Step, vars map[string]string) map
 	return refs
 }
 
+// toolInstalls maps a built-in tool-installer task (lower case) to the demands it satisfies for the
+// steps after it in the same job, so a job can install Node before NpmCli on a bare agent.
+var toolInstalls = map[string][]string{
+	"installnode":    {"node", "node.js", "npm"},
+	"installjava":    {"java"},
+	"installdocker":  {"docker"},
+	"installpython":  {"python", "python3"},
+	"installgo":      {"go"},
+	"installdotnet":  {"dotnet"},
+	"installhelm":    {"helm"},
+	"installkubectl": {"kubectl"},
+	"installnuget":   {"nuget"},
+	"installruby":    {"ruby"},
+}
+
 // taskDemands returns demands plus the manifest demands of the enabled task steps of steps, each
 // once in any letter case (R29). Only a dispatch that any agent of its pool may claim gets them: a
 // dispatch pinned to a target agent keeps the job's own, so a wrong target fails at the step
@@ -221,15 +236,22 @@ func (rc *runCtx) taskDemands(demands []string, steps []*plan.Step) []string {
 	}
 	// shortcut: a manifest lists fixed demands, so one that depends on an input value or the agent's platform (pwsh against powershell, say) is not added, add per-input demands when a task needs them (TD-74)
 	out := slices.Clone(demands)
+	var installed []string // tools an earlier tool-installer step of this job puts on the agent
 	for _, s := range steps {
 		if !s.Enabled || s.Kind != plan.StepTask {
 			continue
+		}
+		if s.TaskID == "" {
+			installed = append(installed, toolInstalls[strings.ToLower(s.Task)]...)
 		}
 		t, err := rc.task(s)
 		if err != nil {
 			continue // the compile resolved it; the agent reports a task it cannot run
 		}
 		for _, d := range t.Demands {
+			if slices.ContainsFunc(installed, func(i string) bool { return strings.EqualFold(i, d) }) {
+				continue
+			}
 			if !slices.ContainsFunc(out, func(o string) bool { return strings.EqualFold(o, d) }) {
 				out = append(out, d)
 			}
