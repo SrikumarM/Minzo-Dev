@@ -256,7 +256,7 @@ What `configure` does:
 1. Checks the flags. It refuses an `http://` URL without `--insecure-dev`, and a host name that breaks the name rule when `--name` is not given.
 2. Creates the config folder and the work folder, and checks that it can write the config folder. A failure here stops it before it spends a token use. On Windows it also protects both folders ([Credentials storage](#credentials-storage)).
 3. Calls `POST /api/agent/v1/register`. A network error or a `5xx` answer is retried, up to 5 attempts, waiting 1 s and doubling. Any other error stops it with the server's message.
-4. Writes `agent.json`, `agent.key` and `env.json`. If this fails after registration, configure again.
+4. Writes `agent.json`, `agent.key` and `env.json`, and creates an empty `.env` unless one exists. If this fails after registration, configure again.
 
 Exit codes of `agenthall-client`:
 
@@ -468,6 +468,9 @@ On macOS the installers `InstallGo@1`, `InstallNode@1`, `InstallDotNet@1`, `Inst
 | `agent.json` | Server URL, agent id, name, pool, work folder (made absolute), `--capability` values, heartbeat and poll intervals, and the install id that names the containers of [container jobs](#container-jobs) | Linux: mode `0644`, owner root |
 | `agent.key` | Ed25519 private key in PKCS#8 PEM; the server stores only its public key | Linux: mode `0600` from creation, owner `agenthall`. macOS: mode `0600`, owner the build user. Windows: SYSTEM and Administrators only |
 | `env.json` | Configure-time PATH and variables explicitly selected with repeatable `--env`; `--no-env` removes it | Mode `0600`; service account only (SYSTEM and Administrators on Windows) |
+| `.env` | Variables the operator adds for every job, one `NAME=value` per line. `configure` creates it empty when it is missing and never writes into it or overwrites it | Mode `0644`; owned by the service account |
+
+**`.env`.** Edit the file beside `agent.json` to give every job an environment variable, such as a `PATH` with custom tool folders or a `LANG`. Blank lines and lines that start with `#` are skipped; one pair of single or double quotes around a value is removed; nothing is expanded, so `$HOME` stays the text `$HOME`. At start the agent sets each variable in its own environment, over the service's, so every job inherits it; a `PATH` here replaces the whole `PATH`. The log names the variables it loaded and never their values. A line with no `=`, a name that is not letters, digits and `_` (not starting with a digit), or a name that starts with `CI_` (the agent's own settings, such as its server and its credentials) is ignored with a warning. The file is read once at start, so restart the agent after a change. `.env` is the file to edit; `env.json` is only the snapshot `configure` took, and it is applied first, so a variable in `.env` wins.
 
 On Linux, `configure` run as root gives `agent.key` to `agenthall` when that user exists; otherwise `service install` does it. A legacy `credentials.json` is exchanged for a key at the next start and then removed. `agent.json` records both `pool` and `poolId`.
 

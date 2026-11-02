@@ -131,7 +131,7 @@ func (s Systemd) Install() error {
 		return err
 	}
 	// Lchown: a link planted in the work folder is changed itself, never its target.
-	for _, p := range []string{s.Work, filepath.Join(s.Config, "credentials.json"), filepath.Join(s.Config, "agent.key"), filepath.Join(s.Config, "env.json")} {
+	for _, p := range []string{s.Work, filepath.Join(s.Config, "credentials.json"), filepath.Join(s.Config, "agent.key"), filepath.Join(s.Config, "env.json"), filepath.Join(s.Config, ".env")} {
 		if err := os.Lchown(p, uid, gid); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}

@@ -157,6 +157,9 @@ func configure(args []string, stdout, stderr io.Writer, getenv func(string) stri
 			return fail("registered as agent %d, but writing %s failed: %v", reg.AgentID, filepath.Join(dir, agent.EnvFile), err)
 		}
 	}
+	if err := agent.CreateDotEnv(dir); err != nil {
+		return fail("registered as agent %d, but creating %s failed: %v", reg.AgentID, filepath.Join(dir, agent.DotEnvFile), err)
+	}
 	fmt.Fprintf(stdout, "registered agent %s (id %d) in pool %s; files in %s\n", *name, reg.AgentID, *pool, dir)
 	return exitOK
 }

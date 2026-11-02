@@ -83,6 +83,10 @@ func runAgent(sig <-chan service.Signal, log *slog.Logger, getenv func(string) s
 		log.Error("cannot apply saved environment", "err", err)
 		return exitFailed
 	}
+	if err := agent.ApplyDotEnv(dir, log); err != nil {
+		log.Error("cannot read .env", "err", err)
+		return exitFailed
+	}
 	c, cr, err := agent.Load(dir)
 	if err != nil {
 		log.Error("cannot start", "err", err)
