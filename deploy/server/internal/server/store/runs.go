@@ -175,7 +175,7 @@ func RunByID(ctx context.Context, db DB, id int64) (Run, error) {
 // RunFilter narrows ListRunsFiltered; a zero field keeps every run.
 type RunFilter struct {
 	Pipeline     int64
-	Q            string // substring of the pipeline name, run name or build number; a whole number is a run number too
+	Q            string // substring of the pipeline or run name, or a whole build number; a whole number is a run number too
 	State        string // queued, running, waiting, succeeded (with issues too), failed or canceled
 	Repository   string // the repository path, in any case
 	RequestedFor string // substring of the requester's user name or display name, or of requested_for
@@ -194,7 +194,7 @@ func ListRuns(ctx context.Context, db DB, project string, vis Visibility, pipeli
 	return ListRunsFiltered(ctx, db, project, vis, RunFilter{Pipeline: pipeline}, before, limit)
 }
 
-// ListRunsFiltered is ListRuns narrowed by f. A Q filter looks at the newest MaxRunScan runs the other
+// ListRunsFiltered is ListRuns narrowed by f. A Q filter matches a pipeline or run name as a substring and a build number or run number exactly; it looks at the newest MaxRunScan runs the other
 // conditions leave, from before, then keeps the matches.
 // shortcut: q is a substring scan of the visible runs with no index, add a trigram index when a
 // pipeline passes 10,000 runs (TD-127).
@@ -221,7 +221,7 @@ func ListRunsFiltered(ctx context.Context, db DB, project string, vis Visibility
 			AND `+where+` ORDER BY r.id DESC LIMIT $10)
 		SELECT `+runListCols+` WHERE r.id IN (SELECT id FROM base)
 			AND ($11 = '' OR strpos(lower(p.name), lower($11)) > 0 OR strpos(lower(r.name), lower($11)) > 0
-				OR strpos(lower(r.build_number), lower($11)) > 0 OR r.number = $12)
+				OR lower(r.build_number) = lower($11) OR r.number = $12)
 		ORDER BY r.id DESC LIMIT $4`,
 		append([]any{project, f.Pipeline, before, limit, f.State, f.Repository, f.RequestedFor, f.Branch, f.Pinned, scan, q, number}, args...)...))
 }

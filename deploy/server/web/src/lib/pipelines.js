@@ -111,6 +111,26 @@ export function filterQuery(filters) {
     .join('');
 }
 
+// filtersFromSearch reads the filters out of a page's query string ("?tab=runs&state=failed"), so a
+// reload, a shared link and the Back button bring them back; other parameters are ignored.
+export function filtersFromSearch(search) {
+  const params = new URLSearchParams(search);
+  return Object.fromEntries(RUN_FILTERS.filter((k) => params.get(k)).map((k) => [k, params.get(k)]));
+}
+
+// searchWithFilters is search with the run filters replaced by filters (blank ones left out) and every
+// other parameter, such as tab, kept in its place.
+export function searchWithFilters(search, filters) {
+  const params = new URLSearchParams(search);
+  for (const k of RUN_FILTERS) {
+    const v = String(filters[k] ?? '').trim();
+    if (v) params.set(k, v);
+    else params.delete(k);
+  }
+  const out = params.toString();
+  return out ? '?' + out : '';
+}
+
 // activeFilters counts the filters that are set.
 export const activeFilters = (filters) => RUN_FILTERS.filter((k) => String(filters[k] ?? '').trim()).length;
 

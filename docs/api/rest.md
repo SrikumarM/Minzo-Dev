@@ -852,7 +852,7 @@ Permission: `runs.view` in project `?project=`. The project's runs that the call
 |---|---|
 | `project` | Required. Without it: `400 bad_request` |
 | `pipelineId` | Optional. Only that pipeline's runs. Not a whole number from 1: `400 bad_request` |
-| `q` | Optional (since M14e). A substring of the pipeline name, the run name or the build number, in any letter case. A leading `#` is ignored. A whole number also matches the run's `number` in its pipeline, so `42` finds run #42 |
+| `q` | Optional (since M14e). A substring of the pipeline name or the run name, in any letter case, or a whole build number (`20261102.3` finds that run; `20261102` finds none). A leading `#` is ignored. A whole number also matches the run's `number` in its pipeline, so `42` finds run #42 |
 | `state` | Optional. `queued`, `running`, `waiting`, `succeeded`, `failed` or `canceled`; another value is `400 bad_request`. `queued` and `running` leave out a run that waits for a person; `waiting` is an unfinished run with a `waitingReason`; `succeeded` takes `Succeeded` and `SucceededWithIssues` |
 | `repository` | Optional. The repository path of the run's pipeline, compared in any letter case |
 | `requestedFor` | Optional. A substring, in any letter case, of the run's `requestedFor` text or of the requesting user's user name or display name |

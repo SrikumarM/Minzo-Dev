@@ -12,7 +12,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 import { NAME_HINT } from '../lib/names.js';
 import { allPages } from '../lib/dashboard.js';
-import { activeFilters, deletionItems, filterQuery, pipelineDeletionBlocker, folderTree, keepPending, myPin, requesterOf, runTitle, shortSha, starFirst, triggerGlyph, triggerLabel } from '../lib/pipelines.js';
+import { activeFilters, deletionItems, filterQuery, filtersFromSearch, searchWithFilters, pipelineDeletionBlocker, folderTree, keepPending, myPin, requesterOf, runTitle, shortSha, starFirst, triggerGlyph, triggerLabel } from '../lib/pipelines.js';
 import { bytes, shortBranch } from '../lib/run.js';
 import { projectPath } from '../lib/router.js';
 import { navigate, useAction, usePoll, useSession } from '../hooks.js';
@@ -444,19 +444,26 @@ export function RunFilters({ project, filters, onChange, fields, className = '' 
   const set = (k) => (v) => onChange({ ...filters, [k]: v });
   return (
     <div className={`flex flex-wrap items-center gap-x-3 ${className}`}>
-      <label className="relative flex min-w-0 flex-[1_1_220px] items-center text-ink-2">
-        <span className="pointer-events-none absolute left-2.5">
+      <label className="relative mb-3.5 flex min-w-0 flex-[1_1_220px] items-center text-ink-2">
+        <span className="pointer-events-none absolute left-2.5 grid place-items-center">
           <PipeGlyph name="filter" />
         </span>
         <span className="sr-only">Filter by pipeline name or run number</span>
-        <input type="search" className="mb-3.5 pl-8" placeholder="Filter by pipeline name or run number" value={filters.q ?? ''} onChange={(e) => set('q')(e.target.value)} />
+        <input type="search" className="pl-8" placeholder="Filter by pipeline name or run number" value={filters.q ?? ''} onChange={(e) => set('q')(e.target.value)} />
       </label>
       {fields.map((k) => (
         <div key={k} className="min-w-0 flex-[0_1_170px] max-sm:flex-[1_1_100%]">
           <Select label={LABEL[k]} hideLabel value={filters[k] ?? ''} onChange={set(k)} options={[{ value: '', label: ANY[k] }, ...values[k]]} />
         </div>
       ))}
-      <button type="button" className="icon mb-3.5" aria-label="Clear filters" onClick={() => onChange({})} disabled={activeFilters(filters) === 0}>
+      <button
+        type="button"
+        className="icon mb-3.5 text-ink hover:bg-tint disabled:text-ink-2 disabled:opacity-40"
+        aria-label="Clear filters"
+        title="Clear filters"
+        onClick={() => onChange({})}
+        disabled={activeFilters(filters) === 0}
+      >
         <Glyph name="close" />
       </button>
     </div>
@@ -474,13 +481,24 @@ const WITHOUT_NAMES = 'sm:grid-cols-[18px_minmax(0,1fr)_160px_104px_28px]';
 const WITH_NAMES = 'sm:grid-cols-[18px_minmax(0,1fr)_minmax(0,140px)_160px_104px_28px]';
 
 export function RunHistory({ project, pipelineId, names, fields, title, toggle = false, emptyText, session }) {
-  const [filters, setFilters] = useState({});
+  // The filters live in the address (?q=&state=&repository=&requestedFor=&branch=), so a reload, a
+  // shared link and Back keep them; typing replaces the entry, once it settles.
+  const [filters, setFilters] = useState(() => filtersFromSearch(location.search));
   const [bar, setBar] = useState(false);
   const [sheet, setSheet] = useState(false);
   const [leases, setLeases] = useState(null);
   const [removing, setRemoving] = useState(null);
   const [pins, setPins] = useState({});
   const applied = useDebounced(filters, 300);
+  useEffect(() => {
+    const search = searchWithFilters(location.search, applied);
+    if (search !== location.search) history.replaceState(null, '', location.pathname + search + location.hash);
+  }, [applied]);
+  useEffect(() => {
+    const back = () => setFilters(filtersFromSearch(location.search)); // Back or Forward between two filter states
+    addEventListener('popstate', back);
+    return () => removeEventListener('popstate', back);
+  }, []);
   const base = `/api/runs?project=${encodeURIComponent(project)}${pipelineId ? `&pipelineId=${pipelineId}` : ''}${filterQuery(applied)}&limit=50`;
   const poll = usePoll(() => api(base), 15000, [base]);
   const [older, setOlder] = useState({ base, items: [], cursor: undefined });
