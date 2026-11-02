@@ -583,3 +583,4 @@ refused registration, with the name, pool and client address ([security.md](secu
 | [0043](adr/0043-single-file-artifacts-stored-as-is.md) | A single file artifact is stored as it is under its own name; a folder stays a tar.gz; the shape is read from the object key |
 | [0044](adr/0044-silent-webhook-connections-warn-and-suggest-poll.md) | A webhook-only connection that no host has called is flagged on the Connections screen, which suggests poll mode |
 | [0045](adr/0045-user-preferences.md) | A user's preferences are one server-held JSON document, read and written only through `/api/me/preferences` |
+| [0046](adr/0046-ui-refresh-full-width-skeletons-overview-widgets-audit-explorer.md) | The web UI fills the window, loads as skeletons, gets Overview figures and charts from existing routes, and an Audit explorer with details and CSV export |

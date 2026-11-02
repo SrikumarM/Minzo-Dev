@@ -1,37 +1,47 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Audit log (docs/web-ui.md section 15): the chain state and Verify in the header (plan R48), then
-// the events newest first, filtered by the server, except an action area (approval.*) and the
-// search box, which the SPA applies to the pages loaded so far. /admin/audit?row=<id> opens the
-// list at that row, the chain's first broken row.
-import { Fragment, useState } from 'react';
+// Audit log (docs/web-ui.md section 15, ADR 0046): the chain state and Verify in the header (plan
+// R48), a filter panel (actor, action, target type and id, from and to, quick ranges) that the server
+// applies, a search box over the events loaded so far, then the events newest first with the time
+// both relative and absolute, a row that opens to the event's details (the changes as a before/after
+// table, the other data, the raw JSON), Load more, and Export CSV of everything the filters keep.
+// Only an action area (approval.*) and the search are applied by the SPA, to the pages loaded.
+// /admin/audit?row=<id> opens the list at that row, the chain's first broken row.
+import { Fragment, useId, useState } from 'react';
 import { api } from '../lib/api.js';
 import { auditAction, auditRows, rowCursor } from '../lib/admin.js';
+import { RANGES, auditCsv, auditMatches, localInput } from '../lib/audit.js';
 import { everyPage } from '../lib/dashboard.js';
+import { absolute } from '../lib/time.js';
 import { useAction, usePoll } from '../hooks.js';
 import { Chip } from '../ui/Chip.jsx';
-import { Dialog } from '../ui/Dialog.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Field } from '../ui/Field.jsx';
+import { Glyph } from '../ui/Glyph.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
-import { Select } from '../ui/Select.jsx';
 import { Table } from '../ui/Table.jsx';
 import { Time } from '../ui/Time.jsx';
 import { useToast } from '../ui/Toast.jsx';
 import { Toolbar } from '../ui/Toolbar.jsx';
+import { Details } from './audit/Details.jsx';
 
 const EMPTY = { actor: '', action: '', targetType: '', targetId: '', since: '', until: '' };
-const DIALOG_FILTERS = ['action', 'targetType', 'targetId', 'since', 'until'];
+const PAGE = 100;
+// Export reads pages of EXPORT_PAGE until the filtered history ends or EXPORT_MAX rows are in.
+// shortcut: the export is built in the browser from the list route, stop at 20,000 rows; add a
+// streaming export route when a log needs more in one file.
+const EXPORT_PAGE = 200;
+const EXPORT_MAX = 20000;
 
 // query builds the server filters; datetime-local values are the browser's zone, sent as UTC.
-function query(f, row) {
-  const q = new URLSearchParams({ limit: '100' });
+function query(f, { limit = PAGE, cursor } = {}) {
+  const q = new URLSearchParams({ limit: String(limit) });
   const { action } = auditAction(f.action);
-  for (const [k, v] of Object.entries({ actor: f.actor, action, targetType: f.targetType.trim(), targetId: f.targetId.trim() })) if (v) q.set(k, v);
+  for (const [k, v] of Object.entries({ actor: f.actor.trim(), action, targetType: f.targetType.trim(), targetId: f.targetId.trim() })) if (v) q.set(k, v);
   if (f.since) q.set('since', new Date(f.since).toISOString());
   if (f.until) q.set('until', new Date(f.until).toISOString());
-  if (row) q.set('cursor', rowCursor(row));
+  if (cursor) q.set('cursor', cursor);
   return q.toString();
 }
 
@@ -88,26 +98,40 @@ function Chain({ chain }) {
   );
 }
 
+// download saves text as a CSV file; the byte order mark makes a spreadsheet read it as UTF-8.
+function download(name, text) {
+  const url = URL.createObjectURL(new Blob(['﻿', text], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export default function Audit({ session, query: params }) {
   const row = Number(params.get('row')) || null;
   const [applied, setApplied] = useState(EMPTY);
-  const [filtering, setFiltering] = useState(false);
+  const [draft, setDraft] = useState(EMPTY);
+  const [panel, setPanel] = useState(false);
   const [search, setSearch] = useState('');
-  const qs = query(applied, row);
+  const [open, setOpen] = useState(() => new Set());
+  const [exported, setExported] = useState(null); // rows read so far while an export runs
+  const base = useId();
+  const qs = query(applied, { cursor: row && rowCursor(row) });
   const { area } = auditAction(applied.action);
   const first = usePoll(() => api(`/api/audit?${qs}`), 15000, [qs]);
   const chain = usePoll(() => api('/api/audit/chain'), 15000);
   const actors = usePoll(() => (session.can('users.view') ? everyPage('/api/users') : null), null);
   const [more, setMore] = useState({ qs: '', pages: [], cursor: null });
-  const [shown, setShown] = useState(null);
   const act = useAction();
   const verify = useAction();
+  const save = useAction();
   const toast = useToast();
   const extra = more.qs === qs ? more : { pages: [], cursor: null };
   const next = extra.pages.length ? extra.cursor : first.data?.nextCursor;
-  const q = search.trim().toLowerCase();
-  const rows = (d) =>
-    auditRows([d.items, ...extra.pages], area).filter((e) => !q || [e.action, e.actor ?? 'system', e.targetType, e.targetId].some((v) => v.toLowerCase().includes(q)));
+  const rows = (d) => auditRows([d.items, ...extra.pages], area).filter((e) => auditMatches(e, search));
 
   const loadMore = async () => {
     const res = await act.run(() => api(`/api/audit?${qs}&cursor=${encodeURIComponent(next)}`));
@@ -119,44 +143,130 @@ export default function Audit({ session, query: params }) {
     toast(res.value.state === 'verified' ? 'Audit chain verified' : 'Audit chain verify found a break');
     chain.reload();
   };
+  const exportCsv = async () => {
+    const res = await save.run(async () => {
+      const all = [];
+      let cursor = null;
+      do {
+        const page = await api(`/api/audit?${query(applied, { limit: EXPORT_PAGE, cursor })}`);
+        all.push(...page.items);
+        cursor = page.nextCursor;
+        setExported(all.length);
+      } while (cursor && all.length < EXPORT_MAX);
+      return { events: auditRows([all], area).filter((e) => auditMatches(e, search)), cut: cursor != null };
+    });
+    setExported(null);
+    if (!res) return;
+    const { events, cut } = res.value;
+    download(`audit-${new Date().toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-')}.csv`, auditCsv(events));
+    toast(`Exported ${n(events.length)} events${cut ? `, the newest ${n(EXPORT_MAX)}; narrow the filters for the rest` : ''}`);
+  };
+  const apply = (f) => {
+    setDraft(f);
+    setApplied(f);
+    setOpen(new Set());
+  };
+  const range = (ms) => apply({ ...draft, since: localInput(Date.now() - ms), until: '' });
+  const toggle = (id) =>
+    setOpen((s) => {
+      const t = new Set(s);
+      t.has(id) ? t.delete(id) : t.add(id);
+      return t;
+    });
+
+  const count = Object.values(applied).filter(Boolean).length;
+  const filtered = count > 0;
   const moreButton = next && (
     <button type="button" disabled={act.busy} onClick={loadMore}>
-      Load more
+      {act.busy ? 'Loading' : 'Load more'}
     </button>
   );
-  const inDialog = DIALOG_FILTERS.filter((k) => applied[k]).length;
-  const filtered = Object.values(applied).some(Boolean);
   const verifyButton = session.can('audit.verify') && (
     <button type="button" className="primary" disabled={verify.busy} onClick={runVerify}>
       {verify.busy ? 'Verifying' : 'Verify'}
     </button>
   );
+  const set = (k) => (e) => setDraft({ ...draft, [k]: e.target.value });
 
   return (
     <>
       <PageHeader title="Audit log" description={<Chain chain={chain} />} actions={verifyButton} />
       <Diagnostics error={verify.error} />
-      <Toolbar searchLabel="Search loaded events" search={search} onSearch={setSearch} count={first.data && `${rows(first.data).length} events`}>
-        {actors.data && (
-          <div className="w-[min(200px,100%)] [&_input]:w-0 [&>div]:mb-0">
-            <Select
-              label="Actor"
-              hideLabel
-              value={applied.actor}
-              onChange={(actor) => setApplied({ ...applied, actor })}
-              options={[{ value: '', label: 'Every actor' }, ...actors.data.items.map((u) => ({ value: u.username, label: u.username }))]}
-            />
-          </div>
-        )}
-        <button type="button" onClick={() => setFiltering(true)}>
-          {inDialog ? `Filters (${inDialog})` : 'Filters'}
+      <Toolbar
+        searchLabel="Search loaded events"
+        search={search}
+        onSearch={setSearch}
+        count={first.data && `${rows(first.data).length} events${next ? ' loaded, more available' : ''}`}
+      >
+        <button type="button" aria-expanded={panel} aria-controls={`${base}-filters`} onClick={() => setPanel(!panel)}>
+          <Glyph name={panel ? 'chevron' : 'next'} />
+          {count ? `Filters (${count})` : 'Filters'}
         </button>
         {filtered && (
-          <button type="button" className="text" onClick={() => setApplied(EMPTY)}>
+          <button type="button" className="text" onClick={() => apply(EMPTY)}>
             Clear filters
           </button>
         )}
+        <button type="button" disabled={save.busy || !first.data} onClick={exportCsv}>
+          <Glyph name="export" />
+          {save.busy ? `Exporting ${n(exported ?? 0)} events` : 'Export CSV'}
+        </button>
       </Toolbar>
+      <Diagnostics error={save.error} />
+      {panel && (
+        <form
+          id={`${base}-filters`}
+          aria-label="Filter events"
+          className="mb-5 rounded-panel border border-rule bg-panel px-4 pt-4 pb-1"
+          onSubmit={(e) => {
+            e.preventDefault();
+            apply(draft);
+          }}
+        >
+          <div className="grid gap-x-4 sm:grid-cols-2 lg:grid-cols-3">
+            <Field label="Actor" hint="Who did it. Leave empty for every actor.">
+              {actors.data ? (
+                <select value={draft.actor} onChange={set('actor')}>
+                  <option value="">Every actor</option>
+                  {actors.data.items.map((u) => (
+                    <option key={u.username} value={u.username}>
+                      {u.username}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input value={draft.actor} onChange={set('actor')} autoComplete="off" />
+              )}
+            </Field>
+            <Field label="Action" hint="An action such as role.update, or an area such as approval.*">
+              <input value={draft.action} onChange={set('action')} autoComplete="off" />
+            </Field>
+            <Field label="Target type" hint="Such as user, role or run.">
+              <input value={draft.targetType} onChange={set('targetType')} autoComplete="off" />
+            </Field>
+            <Field label="Target id" hint="Needs a target type.">
+              <input value={draft.targetId} onChange={set('targetId')} autoComplete="off" />
+            </Field>
+            <Field label="From">
+              <input type="datetime-local" value={draft.since} onChange={set('since')} />
+            </Field>
+            <Field label="To">
+              <input type="datetime-local" value={draft.until} onChange={set('until')} />
+            </Field>
+          </div>
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <button type="submit" className="primary">
+              Apply filters
+            </button>
+            <span className="ml-2 text-sm text-ink-2">Quick range</span>
+            {RANGES.map((r) => (
+              <button key={r.label} type="button" onClick={() => range(r.ms)}>
+                {r.label}
+              </button>
+            ))}
+          </div>
+        </form>
+      )}
       {row && (
         <p className="mb-3 text-ink-2">
           Showing events from row {row} down. <a href="/admin/audit">Show the newest</a>
@@ -164,93 +274,62 @@ export default function Audit({ session, query: params }) {
       )}
       <Panel
         poll={first}
+        shape="table"
         empty={(d) => rows(d).length === 0}
         emptyText={
-          next ? 'No event in the loaded pages matches. Load more to search older events.' : filtered || q ? 'No events match these filters.' : 'No events yet.'
+          next ? 'No event in the loaded pages matches. Load more to search older events.' : filtered || search.trim() ? 'No events match these filters.' : 'No events yet.'
         }
         emptyAction={moreButton}
       >
         {(d) => (
           <>
-            <Table label="Audit events" head={['Time', 'Actor', 'Action', 'Target', '']}>
-              {rows(d).map((e) => (
-                <Fragment key={e.id}>
-                  <tr className={e.id === row ? '[&>td]:bg-tint' : undefined}>
-                    <td className="text-sm whitespace-nowrap text-ink-2">
-                      <Time iso={e.at} />
-                    </td>
-                    <td>{e.actor ?? <span className="text-ink-2">system</span>}</td>
-                    <td>
-                      <span className="font-mono text-[12.5px]">{e.action}</span>
-                      {e.id === chain.data?.break?.rowId && (
-                        <>
-                          {' '}
-                          <Chip lamp="failed">First break</Chip>
-                        </>
-                      )}
-                    </td>
-                    <td>
-                      <Target e={e} />
-                    </td>
-                    <td className="text-right whitespace-nowrap">
-                      {e.data && (
-                        <button type="button" className="text" aria-expanded={shown === e.id} onClick={() => setShown(shown === e.id ? null : e.id)}>
-                          {shown === e.id ? 'Hide data' : 'Show data'}
+            <Table label="Audit events" head={['Time', 'Actor', 'Action', 'Target', 'Details']}>
+              {rows(d).map((e) => {
+                const shown = open.has(e.id);
+                const panelId = `${base}-e${e.id}`;
+                return (
+                  <Fragment key={e.id}>
+                    <tr className={e.id === row ? '[&>td]:bg-tint' : undefined}>
+                      <td className="text-sm whitespace-nowrap">
+                        <Time iso={e.at} />
+                        <span className="block text-xs text-ink-2">{absolute(e.at)}</span>
+                      </td>
+                      <td>{e.actor ?? <span className="text-ink-2">system</span>}</td>
+                      <td>
+                        <span className="font-mono text-[12.5px]">{e.action}</span>
+                        {e.id === chain.data?.break?.rowId && (
+                          <>
+                            {' '}
+                            <Chip lamp="failed">First break</Chip>
+                          </>
+                        )}
+                      </td>
+                      <td>
+                        <Target e={e} />
+                      </td>
+                      <td className="text-right whitespace-nowrap">
+                        <button type="button" aria-expanded={shown} aria-controls={shown ? panelId : undefined} aria-label={`${shown ? 'Hide' : 'Show'} details of ${e.action} on ${e.targetType} ${e.targetId}`} onClick={() => toggle(e.id)}>
+                          <Glyph name={shown ? 'chevron' : 'next'} />
+                          Details
                         </button>
-                      )}
-                    </td>
-                  </tr>
-                  {shown === e.id && (
-                    <tr>
-                      <td colSpan={5}>
-                        <pre className="max-h-[360px] overflow-auto rounded-ctl bg-log px-3.5 py-3 text-[12.5px] leading-relaxed whitespace-pre-wrap break-all text-log-ink">
-                          {JSON.stringify(e.data, null, 2)}
-                        </pre>
                       </td>
                     </tr>
-                  )}
-                </Fragment>
-              ))}
+                    {shown && (
+                      <tr>
+                        <td colSpan={5} className="bg-tint">
+                          <Details event={e} id={panelId} />
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
             </Table>
             {moreButton && <div className="mt-3.5 flex gap-2">{moreButton}</div>}
             <Diagnostics error={act.error} />
           </>
         )}
       </Panel>
-      {filtering && (
-        <Filters
-          value={applied}
-          onClose={(f) => {
-            setFiltering(false);
-            if (f) setApplied(f);
-          }}
-        />
-      )}
     </>
-  );
-}
-
-// Filters edits the filters that do not fit the toolbar, applied together.
-function Filters({ value, onClose }) {
-  const [draft, setDraft] = useState(value);
-  const set = (k) => (e) => setDraft({ ...draft, [k]: e.target.value });
-  return (
-    <Dialog title="Filter events" onClose={() => onClose(null)} onSubmit={() => onClose(draft)} submitLabel="Apply filters">
-      <Field label="Action" hint="An action such as role.update, or an area such as approval.*">
-        <input value={draft.action} onChange={set('action')} />
-      </Field>
-      <Field label="Target type" hint="Such as user, role or run.">
-        <input value={draft.targetType} onChange={set('targetType')} />
-      </Field>
-      <Field label="Target id">
-        <input value={draft.targetId} onChange={set('targetId')} />
-      </Field>
-      <Field label="From">
-        <input type="datetime-local" value={draft.since} onChange={set('since')} />
-      </Field>
-      <Field label="To">
-        <input type="datetime-local" value={draft.until} onChange={set('until')} />
-      </Field>
-    </Dialog>
   );
 }

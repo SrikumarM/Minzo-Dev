@@ -56,6 +56,7 @@ const GLYPHS = {
   agents: Cpu,
   tokens: KeyRound,
   downloads: Download,
+  export: Download,
   robots: Bot,
   connections: Cable,
   notifications: Bell,

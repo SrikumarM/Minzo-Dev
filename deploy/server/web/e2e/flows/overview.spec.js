@@ -23,7 +23,7 @@ test('All projects in the switcher opens the overview of every project', async (
 
 test('the overview shows six figures, the 7-day runs chart and the health of each agent pool', async ({ page }) => {
   await page.goto('/overview');
-  const tile = (label) => page.getByText(label, { exact: true }).locator('xpath=..');
+  const tile = (label) => page.locator('dl > div').filter({ has: page.getByText(label, { exact: true }) });
   for (const label of ['Runs today', 'Success rate', 'Median duration', 'Running or queued', 'Agents online', 'Waiting for review']) {
     await expect(tile(label)).toBeVisible();
   }

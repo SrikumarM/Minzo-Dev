@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Pure helpers for the Audit log's explorer (docs/web-ui.md section 15, ADR 0046): the free-text
+// match, the details of an event as fields or as a before/after diff, the quick date ranges and the
+// CSV export. The filters the server applies are in lib/admin.js (auditAction, auditRows).
+
+// auditMatches is true when every word of text appears in the event's action, actor ("system" for
+// none), target or data, ignoring case.
+export function auditMatches(e, text) {
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return true;
+  const hay = [e.action, e.actor ?? 'system', e.targetType, e.targetId, e.data ? JSON.stringify(e.data) : ''].join('\n').toLowerCase();
+  return words.every((w) => hay.includes(w));
+}
+
+const plain = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
+
+// shown is a value as a cell reads it: a string as it is, anything else as compact JSON.
+export const shown = (v) => (v === undefined ? '' : typeof v === 'string' ? v : JSON.stringify(v));
+
+// flatten lists the leaves of a document by dotted path; an array or an empty object is one leaf.
+export function flatten(value, prefix = '') {
+  if (!plain(value) || Object.keys(value).length === 0) return [{ path: prefix, value }];
+  return Object.entries(value).flatMap(([k, v]) => flatten(v, prefix ? `${prefix}.${k}` : k));
+}
+
+const PAIRS = [
+  ['old', 'new'],
+  ['before', 'after'],
+];
+
+// auditDetails reads an event's data as {diff, fields}. When data holds an old/new (or
+// before/after) pair, diff lists each leaf that differs as {path, kind: changed | added | removed,
+// before, after} (null otherwise) and fields lists the rest of the data; without a pair fields lists
+// all of it. A pair of values that are not objects (two lists) is one row with the path "value".
+export function auditDetails(data) {
+  if (!plain(data)) return { diff: null, fields: [] };
+  const pair = PAIRS.find(([a, b]) => a in data && b in data);
+  if (!pair) return { diff: null, fields: flatten(data).filter((f) => f.path) };
+  const [a, b] = pair;
+  const side = (v) => new Map(flatten(v).map((f) => [f.path || 'value', f.value]));
+  const before = side(data[a]);
+  const after = side(data[b]);
+  const diff = [];
+  for (const path of new Set([...before.keys(), ...after.keys()])) {
+    const x = before.get(path);
+    const y = after.get(path);
+    if (JSON.stringify(x) === JSON.stringify(y)) continue;
+    diff.push({ path, kind: !before.has(path) ? 'added' : !after.has(path) ? 'removed' : 'changed', before: x, after: y });
+  }
+  const { [a]: _a, [b]: _b, ...rest } = data;
+  return { diff, fields: flatten(rest).filter((f) => f.path) };
+}
+
+// localInput is t (ms) as a datetime-local field reads it, in the browser's zone.
+export function localInput(t) {
+  const d = new Date(t);
+  const two = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+
+// RANGES are the quick date ranges: a label and how far back "From" is set; "To" is left open.
+export const RANGES = [
+  { label: 'Last hour', ms: 3600000 },
+  { label: 'Last 24 hours', ms: 86400000 },
+  { label: 'Last 7 days', ms: 7 * 86400000 },
+  { label: 'Last 30 days', ms: 30 * 86400000 },
+];
+
+const COLUMNS = ['id', 'time', 'actor', 'action', 'targetType', 'targetId', 'data'];
+
+// A cell that starts with = + - @ or a control character would run as a formula in a spreadsheet,
+// so it gets a leading quote; a cell with a comma, quote or line break is quoted.
+function cell(v) {
+  let s = String(v ?? '');
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return /[",\r\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
+}
+
+// auditCsv writes events as CSV with a header line, CRLF line ends and the data as JSON; an event
+// with no actor reads "system" as it does on the screen.
+export function auditCsv(events) {
+  const lines = events.map((e) => [e.id, e.at, e.actor ?? 'system', e.action, e.targetType, e.targetId, e.data ? JSON.stringify(e.data) : ''].map(cell).join(','));
+  return [COLUMNS.join(','), ...lines].join('\r\n') + '\r\n';
+}

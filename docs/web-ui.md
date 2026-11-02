@@ -782,8 +782,14 @@ Route `/admin/audit`, or `/admin/audit?row=<id>` to open the list at one row. Pe
   - **Not yet checked:** "No verify has run on this chain yet."
   - Unsealed rows, when there are any: how many wait for the sealer and since when.
 - **Verify** (`audit.verify`) runs `POST /api/audit/verify` and shows the new state.
-- **Table:** time, actor (or "system"), action, target. **Show data** expands a row's `data` as JSON; secret values are already redacted ([rbac.md](rbac.md#audit-log)).
-- **Filters:** a search over the loaded rows, an actor select (with `users.view`), and a **Filters** dialog for action, target type and id, and time range. The API matches one action name; an action area (for example `approval.*`) is filtered in the SPA from the loaded pages.
+- **Table:** time (relative, with the absolute time and zone under it), actor (or "system"), action, target. Each row has a **Details** button (`aria-expanded`) that opens the event under it; several can be open. Secret values are already redacted ([rbac.md](rbac.md#audit-log)). The opened row shows:
+  - the event id, the time in the user's zone and in UTC, the actor, the action and the target;
+  - **Changes**, when the event's data holds an `old` and `new` (or `before` and `after`) pair: one row for each field that differs, marked Changed, Added or Removed in words as well as colour, with its before and after values; nested objects are compared field by field under dotted names, lists as whole values;
+  - **Details**, a field and value table of the rest of the data (nested objects under dotted names), or "This event carries no extra details.";
+  - **Raw JSON** (a disclosure) with a copy button.
+- **Filters:** **Filters** opens a panel above the table with Actor (a select with `users.view`, else a text field), Action, Target type, Target id, From and To, and **Apply filters**; the quick ranges Last hour, Last 24 hours, Last 7 days and Last 30 days set From to that long ago, clear To and apply at once. The button shows how many filters are on (`Filters (3)`), and **Clear filters** removes them. The server applies actor, action, target type and id, from and to (`actor`, `action`, `targetType`, `targetId`, `since`, `until` of [`GET /api/audit`](api/rest.md#audit-log)); the API matches one action name, so an action area (for example `approval.*`) is filtered in the SPA from the loaded pages. From and To are the browser's zone.
+- **Search** is over the events loaded so far: every word must appear in the action, actor, target or data, ignoring case. It does not read older pages; **Load more** reads them.
+- **Export CSV** reads every page of the current server filter, 200 rows at a time (button text "Exporting n events" while it runs), keeps the rows the area filter and the search keep, and saves `audit-YYYYMMDD-HHMM.csv`: a header line `id,time,actor,action,targetType,targetId,data`, the time as the API sent it (UTC), the data as JSON, UTF-8 with a byte order mark. A cell that starts with `=`, `+`, `-` or `@` gets a leading quote so a spreadsheet does not run it. The export stops at the newest 20,000 rows and says so. No server change was needed ([ADR 0046](adr/0046-ui-refresh-full-width-skeletons-overview-widgets-audit-explorer.md)).
 - A target that is a run links to its page.
 
 ## 16. API additions this UI needs
