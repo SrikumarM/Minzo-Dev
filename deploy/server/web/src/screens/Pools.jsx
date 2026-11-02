@@ -15,11 +15,12 @@ import { OverflowMenu } from '../ui/OverflowMenu.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { Table } from '../ui/Table.jsx';
-import { LinkTabs } from '../ui/Tabs.jsx';
+import { LinkTabs, Tabs } from '../ui/Tabs.jsx';
 import { useToast } from '../ui/Toast.jsx';
 import { everyPage } from '../lib/dashboard.js';
 import { NAME_HINT } from '../lib/names.js';
 import { poolDeletionBlocker, poolDeletionItems, poolInUse } from '../lib/pipelines.js';
+import { JobsTable } from './AgentJobs.jsx';
 
 export const STATUSES = ['idle', 'busy', 'offline', 'disabled'];
 const SUB = 'text-[12.5px] text-ink-2';
@@ -55,6 +56,7 @@ export default function Pools({ session }) {
   const [creating, setCreating] = useState(false);
   const [removing, setRemoving] = useState(null);
   const [updating, setUpdating] = useState(null);
+  const [open, setOpen] = useState(null);
   const toast = useToast();
   const canDelete = session.can('pools.delete');
   const canUpdate = session.can('agents.update');
@@ -80,7 +82,9 @@ export default function Pools({ session }) {
             {d.items.map((p) => (
               <tr key={p.id}>
                 <td>
-                  <div className="font-semibold">{p.name}</div>
+                  <button type="button" className="text font-semibold no-underline hover:underline" onClick={() => setOpen(p)}>
+                    {p.name}
+                  </button>
                   {p.description && <div className={SUB}>{p.description}</div>}
                 </td>
                 <td>
@@ -104,6 +108,7 @@ export default function Pools({ session }) {
           </Table>
         )}
       </Panel>
+      {open && <PoolDetail pool={open} onClose={() => setOpen(null)} />}
       {removing && (
         <DeletePool
           pool={removing}
@@ -137,6 +142,25 @@ export default function Pools({ session }) {
         />
       )}
     </>
+  );
+}
+
+// PoolDetail is the pool's dialog: Info (description and agents by status) and Jobs, the jobs
+// queued for the pool and run by its agents, newest first, with the agent that took each.
+function PoolDetail({ pool, onClose }) {
+  const [tab, setTab] = useState('info');
+  return (
+    <Dialog title={pool.name} size="lg" onClose={onClose}>
+      <Tabs label="Pool details" tabs={[{ id: 'info', label: 'Info' }, { id: 'jobs', label: 'Jobs' }]} value={tab} onChange={setTab} />
+      {tab === 'jobs' ? (
+        <JobsTable path={`/api/pools/${pool.id}/jobs`} pool />
+      ) : (
+        <>
+          <p className="mb-3">{pool.description || <span className="text-ink-2">No description.</span>}</p>
+          <Counts agents={pool.agents} />
+        </>
+      )}
+    </Dialog>
   );
 }
 

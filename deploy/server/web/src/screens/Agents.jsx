@@ -26,6 +26,7 @@ import { Time } from '../ui/Time.jsx';
 import { Toolbar } from '../ui/Toolbar.jsx';
 import { useToast } from '../ui/Toast.jsx';
 import { everyPage } from '../lib/dashboard.js';
+import { JobsTable } from './AgentJobs.jsx';
 import { AgentTabs, STATUSES } from './Pools.jsx';
 
 const STATUS_TABS = [{ id: '', label: 'All' }, ...STATUSES.map((s) => ({ id: s, label: s[0].toUpperCase() + s.slice(1) }))];
@@ -43,7 +44,8 @@ export default function Agents({ session, query: address }) {
   const last = useRef(undefined);
   if (polled.data) last.current = polled.data;
   const agents = { ...polled, data: polled.data ?? (polled.error ? undefined : last.current) };
-  const [open, setOpen] = useState(null);
+  const [open, setOpen] = useState(null); // the id of the agent whose dialog is open
+  const [updating, setUpdating] = useState(null); // the agent the update dialog asks about
   const [deleting, setDeleting] = useState(null);
   const [failed, setFailed] = useState(null);
   const toast = useToast();
@@ -61,16 +63,20 @@ export default function Agents({ session, query: address }) {
     }
     changed();
   };
+  // requestUpdate asks one agent to update; the list's Update button and its menu call it.
+  const requestUpdate = async (a) => {
+    setFailed(null);
+    try {
+      await api(`/api/agents/${a.id}/update`, { method: 'POST' });
+      toast(`Update requested for ${a.name}`);
+    } catch (e) {
+      setFailed(e);
+    }
+    changed();
+  };
   const more = (a) =>
     [
-      canUpdate && a.updateAvailable && { label: 'Update agent', onSelect: async () => {
-        setFailed(null);
-        try {
-          await api(`/api/agents/${a.id}/update`, { method: 'POST' });
-          toast(`Update requested for ${a.name}`);
-        } catch (e) { setFailed(e); }
-        changed();
-      } },
+      canUpdate && a.updateAvailable && { label: 'Update agent', onSelect: () => requestUpdate(a) },
       edit && { label: a.enabled ? 'Disable agent' : 'Enable agent', onSelect: () => toggle(a) },
       remove && { label: 'Delete agent', danger: true, onSelect: () => setDeleting(a) },
     ].filter(Boolean);
@@ -109,7 +115,7 @@ export default function Agents({ session, query: address }) {
                 {rows.map((a) => (
                   <tr key={a.id}>
                     <td className="whitespace-nowrap">
-                      <button type="button" className="text no-underline hover:underline" onClick={() => setOpen(a)}>
+                      <button type="button" className="text no-underline hover:underline" onClick={() => setOpen(a.id)}>
                         {a.name}
                       </button>
                       <div className={SUB}>{[a.hostname, `${a.os} ${a.arch}`].filter(Boolean).join(', ')}</div>
@@ -121,6 +127,11 @@ export default function Agents({ session, query: address }) {
                     <td className="font-mono text-[12.5px]">{a.version}</td>
                     <td className="text-sm">
                       {(({ lamp, label }) => (lamp ? <Chip lamp={lamp}>{label}</Chip> : <span className="text-ink-2">{label}</span>))(updateChip(a))}
+                      {canUpdate && a.updateAvailable && !a.updateStatus && (
+                        <button type="button" className="ml-2 min-h-7 px-2 text-xs" aria-label={`Update ${a.name}`} onClick={() => requestUpdate(a)}>
+                          Update
+                        </button>
+                      )}
                       {a.updateError && <div className="mt-1 max-w-64 text-xs text-bad">{a.updateError}</div>}
                     </td>
                     <td className="text-sm whitespace-nowrap text-ink-2">
@@ -147,7 +158,20 @@ export default function Agents({ session, query: address }) {
           </>
         )}
       </Panel>
-      {open && <AgentDetail agent={open} edit={edit} onSaved={changed} onClose={() => setOpen(null)} />}
+      {open && agents.data?.items.some((a) => a.id === open) && (
+        <AgentDetail agent={agents.data.items.find((a) => a.id === open)} edit={edit} canUpdate={canUpdate} onUpdate={setUpdating} onSaved={changed} onClose={() => setOpen(null)} />
+      )}
+      {updating && (
+        <UpdateAgent
+          agent={updating}
+          onClose={(done) => {
+            setUpdating(null);
+            if (!done) return;
+            toast(`Update requested for ${updating.name}`);
+            changed();
+          }}
+        />
+      )}
       {deleting && (
         <Confirm
           title={`Delete agent ${deleting.name}?`}
@@ -166,8 +190,12 @@ export default function Agents({ session, query: address }) {
   );
 }
 
-// AgentDetail shows the capabilities and, with agents.edit, saves the user capabilities.
-function AgentDetail({ agent, edit, onSaved, onClose }) {
+// AgentDetail is the agent's dialog. Info holds the capabilities and, with agents.edit, saves the
+// user capabilities; Jobs lists the jobs the agent ran or runs. The header carries the version and,
+// with agents.update, the agent's own update: "Update agent" when a newer version is published,
+// "Update pending..." while one is asked for, the last error when it failed, else "Current".
+function AgentDetail({ agent, edit, canUpdate, onUpdate, onSaved, onClose }) {
+  const [tab, setTab] = useState('info');
   const [caps, setCaps] = useState(capabilitiesText(agent.userCapabilities));
   const [capsError, setCapsError] = useState(null);
   const act = useAction();
@@ -180,8 +208,15 @@ function AgentDetail({ agent, edit, onSaved, onClose }) {
     onSaved();
     onClose();
   };
+  const pending = agent.updateStatus === 'pending' || agent.updateStatus === 'updating';
+  const failedUpdate = agent.updateStatus === 'failed';
+  const button = canUpdate && agent.updateAvailable && !pending && (
+    <button type="button" className="min-h-7 px-2 text-xs" onClick={() => onUpdate(agent)}>
+      Update agent
+    </button>
+  );
   return (
-    <Dialog title={agent.name} onClose={onClose} onSubmit={edit ? save : undefined} submitLabel="Save capabilities" busy={act.busy} error={act.error}>
+    <Dialog title={agent.name} size="lg" onClose={onClose} onSubmit={edit && tab === 'info' ? save : undefined} submitLabel="Save capabilities" busy={act.busy} error={act.error}>
       <p className="mb-5 flex flex-wrap items-center gap-x-[22px] gap-y-1.5 text-sm text-ink-2">
         <Status status={agent.status} />
         <span>
@@ -191,20 +226,51 @@ function AgentDetail({ agent, edit, onSaved, onClose }) {
         <span>
           Registered <Time iso={agent.registeredAt} />
         </span>
+        <span data-testid="agent-version" className="inline-flex flex-wrap items-center gap-x-2.5 gap-y-1">
+          <span>
+            Version <b className="font-mono font-semibold text-ink">{agent.version}</b>
+          </span>
+          {pending && <span>Update pending...</span>}
+          {failedUpdate && <span className="text-bad">{agent.updateError || 'The last update failed'}</span>}
+          {!pending && !failedUpdate && !agent.updateAvailable && <span>Current</span>}
+          {button}
+        </span>
       </p>
-      <h3 className={H3}>System capabilities</h3>
-      <CapsTable label="System capabilities" map={agent.capabilities} />
-      <h3 className={`${H3} mt-6`}>User capabilities</h3>
-      {edit ? (
-        <>
-          <Field label="User capabilities" hint="One name=value per line. Each replaces a reported capability with the same name.">
-            <textarea rows={4} value={caps} onChange={(e) => setCaps(e.target.value)} />
-          </Field>
-          <Diagnostics error={capsError} />
-        </>
+      <Tabs label="Agent details" tabs={[{ id: 'info', label: 'Info' }, { id: 'jobs', label: 'Jobs' }]} value={tab} onChange={setTab} />
+      {tab === 'jobs' ? (
+        <JobsTable path={`/api/agents/${agent.id}/jobs`} />
       ) : (
-        <CapsTable label="User capabilities" map={agent.userCapabilities} />
+        <>
+          <h3 className={H3}>System capabilities</h3>
+          <CapsTable label="System capabilities" map={agent.capabilities} />
+          <h3 className={`${H3} mt-6`}>User capabilities</h3>
+          {edit ? (
+            <>
+              <Field label="User capabilities" hint="One name=value per line. Each replaces a reported capability with the same name.">
+                <textarea rows={4} value={caps} onChange={(e) => setCaps(e.target.value)} />
+              </Field>
+              <Diagnostics error={capsError} />
+            </>
+          ) : (
+            <CapsTable label="User capabilities" map={agent.userCapabilities} />
+          )}
+        </>
       )}
+    </Dialog>
+  );
+}
+
+// UpdateAgent asks before it tells one agent to update; the agent restarts when it does.
+function UpdateAgent({ agent, onClose }) {
+  const act = useAction();
+  const submit = async () => {
+    if (await act.run(() => api(`/api/agents/${agent.id}/update`, { method: 'POST' }))) onClose(true);
+  };
+  return (
+    <Dialog size="sm" title={`Update agent ${agent.name}?`} onClose={() => onClose(false)} onSubmit={submit} submitLabel="Update agent" busy={act.busy} error={act.error}>
+      <p>
+        {agent.name} runs {agent.version} and is asked to update agenthall-client to the server's version. It restarts when it does.
+      </p>
     </Dialog>
   );
 }

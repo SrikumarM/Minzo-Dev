@@ -579,7 +579,7 @@ Route `/p/{project}/environments/{id}`. A back arrow to the list, the environmen
 
 Two pages share one strip of two links above them and one sidebar item, **Pools and agents**, which is current on either page. **Agents** at `/agents` is the default, or `/agents?pool=<name>` for one pool; **Pools** is at `/pools`. A tab shows only when its view permission is held (`agents.view`, `pools.view`), and the sidebar item opens `/pools` for a user who cannot view agents. A direct visit without the permission shows the server's refusal as before.
 
-**Pools** (`/pools`). Data: `GET /api/pools`.
+**Pools** (`/pools`). Data: `GET /api/pools`. A pool's name opens its dialog with two tabs: **Info** (the description and the agents by status) and **Jobs** (below, with an Agent column).
 
 - Table: name with its description, then the agents of the pool by status ("3 idle", "1 offline", each with its lamp; "No agents" when empty). **Show agents** is a plain link to `/agents?pool=<name>`, so a middle click opens it in a new tab.
 - **New pool** (`pools.create`, dialog: name and description): `POST /api/pools`. A pool cannot be renamed. A name that differs from another pool's only by case is refused (`409`).
@@ -588,14 +588,17 @@ Two pages share one strip of two links above them and one sidebar item, **Pools 
 **Agents** (`/agents`). Data: `GET /api/agents`, filtered by `pool` and `status`. Under Own scope only the agents registered by a token or robot the user created.
 
 - **Toolbar:** search by name or hostname, a pool select, and status tabs (All, Idle, Busy, Offline, Disabled).
-- **Table:** name with hostname, OS and architecture under it, status, pool, agent version, last heartbeat (relative), environments with tags.
+- **Table:** name with hostname, OS and architecture under it, status, pool, agent version, an **Update** column (a chip, and with `agents.update` an **Update** button on an agent with a newer build available, which asks the same call as the overflow item), last heartbeat (relative), environments with tags.
 - **Status** is one of:
   - **Idle:** online, no current dispatch.
   - **Busy:** online with `currentDispatchId`.
   - **Offline:** no heartbeat for 45 s ([agents.md](agents.md)).
   - **Disabled.**
 
-**Agent detail** opens in a dialog from the agent's name and shows the system capabilities (read-only) and the user capabilities.
+**Agent detail** opens in a dialog from the agent's name, with two tabs. Its status line shows the agent's version and its update state: an **Update agent** button (with `agents.update`) when a newer build is published, "Update pending..." while one is asked for, the last error when it failed, else "Current". The button asks for confirmation, then calls `POST /api/agents/{id}/update`.
+
+- **Info:** the system capabilities (read-only) and the user capabilities, with Save capabilities under `agents.edit`.
+- **Jobs:** the jobs the agent ran or runs, newest first, from `GET /api/agents/{id}/jobs` (50 a page, **Load more**). Columns: status (the status lamp), the job's name with the run's build number and pipeline under it, project, queued (relative time), waited (claimed minus queued, `<1s` when tiny, live while the job still queues) and duration (live while it runs). The job's name opens the run on that job's log (`/runs/{id}#step=1&dispatch={dispatchId}`). The pool's Jobs tab is the same table with an **Agent** column, from `GET /api/pools/{id}/jobs`. Only jobs of projects where the viewer holds `runs.view` are listed.
 
 | Action | Permission | Calls |
 |---|---|---|

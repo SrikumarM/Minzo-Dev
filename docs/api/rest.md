@@ -1956,6 +1956,23 @@ Response `200 OK` with the agent. An unknown agent is `404 not_found`. Audited a
 
 Permission: `agents.delete`, global role; at Own, only on the caller's own agents. Deletes the agent and its environment resources. Its secret stops working at once. The dispatch it was running, and the queued dispatches pinned to it, fail with the issue `AgentLost`. Response `204 No Content`. Audited as `agent.delete`.
 
+### GET /api/agents/{id}/jobs
+
+Permission: `agents.view` (global). The jobs an agent ran or runs, one item per dispatch, newest first. Query: `limit` (default 50, at most 200) and `cursor`. Answer: `{items, nextCursor}`, and `nextCursor` is `null` on the last page. A job of a project in which the caller lacks `runs.view` (at Own, a job of a run that is not theirs) is left out, so the caller cannot tell that it exists. `404 not_found` for an agent that does not exist.
+
+```json
+{"items": [{"dispatchId": 90207, "runId": 1234, "buildNumber": "20261102.3", "pipeline": "dotnet-iis-app", "project": "platform",
+  "job": "Compile", "instance": "", "hook": "job", "status": "finished", "result": "Succeeded",
+  "queuedAt": "2026-11-02T09:00:00Z", "claimedAt": "2026-11-02T09:00:02Z", "startedAt": "2026-11-02T09:00:03Z",
+  "finishedAt": "2026-11-02T09:01:10Z", "agentId": 12, "agent": "build-1"}], "nextCursor": null}
+```
+
+`status` is `queued`, `running` or `finished`; `result` is `null` until it finishes. `claimedAt`, `startedAt` and `finishedAt` are `null` until they happen. Read-only; nothing is audited.
+
+### GET /api/pools/{id}/jobs
+
+The same answer for a pool: every dispatch queued for it, with the `agentId` and `agent` that took it (`null` while it queues). Permission: `agents.view`. `404 not_found` for a pool that does not exist.
+
 ### POST /api/agents/{id}/update
 
 Permission: `agents.update`, global role. Requests the server's current AgentHall version for one

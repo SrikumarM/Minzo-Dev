@@ -218,6 +218,8 @@ func (s *Server) table() []route {
 		r("GET", "/api/tasks", rbac.TasksView, s.listTasks),
 		r("POST", "/api/tasks/import", rbac.TasksImport, s.importTask),
 		r("PATCH", "/api/agents/{id}", rbac.AgentsEdit, s.updateAgent),
+		r("GET", "/api/agents/{id}/jobs", rbac.AgentsView, s.agentJobs),
+		r("GET", "/api/pools/{id}/jobs", rbac.AgentsView, s.poolJobs),
 		r("POST", "/api/agents/{id}/update", rbac.AgentsUpdate, s.requestAgentUpdate),
 		r("POST", "/api/pools/{id}/agents/update", rbac.AgentsUpdate, s.requestPoolUpdate),
 		r("DELETE", "/api/agents/{id}", rbac.AgentsDelete, s.deleteAgent),
