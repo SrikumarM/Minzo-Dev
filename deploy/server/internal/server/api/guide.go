@@ -19,38 +19,51 @@ func (s *Server) guideRoutes() []route {
 	}
 }
 
-// guideTaskJSON is a catalogue row with whether this server has the task's manifest (R51).
-type guideTaskJSON struct {
-	guide.Task
-	Available bool `json:"available"`
+// available names each task this server has a manifest for, as a step names it.
+func (s *Server) available() map[string]bool {
+	m := map[string]bool{}
+	for _, t := range s.opts.Tasks.List() {
+		m[fmt.Sprintf("%s@%d", t.Name, t.Major)] = true
+	}
+	return m
 }
 
-// guideIndex answers GET /api/guide: every task page in catalogue order, and the references. A
+// guideIndex answers GET /api/guide: the tasks this server has, in catalogue order, and the
+// references; a task not in this build is left out rather than listed as unavailable. A
 // page set that does not parse answers 500 here and on guidePage only (plan KTD15).
 func (s *Server) guideIndex(c *call) error {
 	ix, err := guide.Load()
 	if err != nil {
 		return err
 	}
-	available := map[string]bool{}
-	for _, t := range s.opts.Tasks.List() {
-		available[fmt.Sprintf("%s@%d", t.Name, t.Major)] = true
-	}
-	tasks := make([]guideTaskJSON, len(ix.Tasks))
-	for i, t := range ix.Tasks {
-		tasks[i] = guideTaskJSON{Task: t, Available: available[t.Name]}
+	available := s.available()
+	tasks := []guide.Task{}
+	for _, t := range ix.Tasks {
+		if available[t.Name] {
+			tasks = append(tasks, t)
+		}
 	}
 	writeJSON(c.w, http.StatusOK, map[string]any{"tasks": tasks, "references": ix.References})
 	return nil
 }
 
-// guidePage answers GET /api/guide/{page} with one page's title and blocks.
+// guidePage answers GET /api/guide/{page} with one page's title and blocks; the page of a task
+// this server does not have is not found.
 func (s *Server) guidePage(c *call) error {
 	ix, err := guide.Load()
 	if err != nil {
 		return err
 	}
 	p := ix.Pages[c.r.PathValue("page")]
+	if p != nil {
+		available := s.available()
+		for _, t := range ix.Tasks {
+			if t.Page == p.ID && !available[t.Name] {
+				p = nil
+				break
+			}
+		}
+	}
 	if p == nil {
 		return notFound("guide page")
 	}

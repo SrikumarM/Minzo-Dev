@@ -2569,14 +2569,13 @@ The Guide serves the task pages and the authoring references that ship with the 
 
 ### GET /api/guide
 
-Permission: `guide.view`, judged on the widest scope of any role the caller holds, so a caller with a role only in some project has it too. The index: every task of the catalogue in [../tasks/README.md](../tasks/README.md) order, and the four references.
+Permission: `guide.view`, judged on the widest scope of any role the caller holds, so a caller with a role only in some project has it too. The index: every task this server has, as [GET /api/tasks](#get-apitasks) lists it, in [../tasks/README.md](../tasks/README.md) order, and the four references. A catalogue task the server does not have is left out.
 
 ```json
 {
   "tasks": [
     {"name": "ArtifactDownload@1", "page": "ArtifactDownload", "category": "Utility", "tier": "T1", "tierMeaning": "v1",
-     "purpose": "Downloads artifacts from the current run, from a pipeline resource, or from a chosen run of another pipeline, and checks each one against its stored sha256.",
-     "available": true}
+     "purpose": "Downloads artifacts from the current run, from a pipeline resource, or from a chosen run of another pipeline, and checks each one against its stored sha256."}
   ],
   "references": [
     {"page": "yaml-reference", "title": "…"},
@@ -2594,13 +2593,12 @@ Permission: `guide.view`, judged on the widest scope of any role the caller hold
 | `category` | The catalogue heading the task is listed under |
 | `tier`, `tierMeaning` | The task's tier and what the tier means, from the README's Tiers table |
 | `purpose` | The catalogue's purpose line, as plain text |
-| `available` | `true` when this server has the task, as [GET /api/tasks](#get-apitasks) lists it |
 
 The answer is not paginated.
 
 ### GET /api/guide/{page}
 
-Permission: `guide.view`. One page: its id, the text of its level-1 heading, and the blocks after it. An unknown page id is `404 not_found`.
+Permission: `guide.view`. One page: its id, the text of its level-1 heading, and the blocks after it. An unknown page id, or the page of a task the server does not have, is `404 not_found`.
 
 ```json
 {

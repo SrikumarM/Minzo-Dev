@@ -10,7 +10,7 @@
 // Import button for tasks.import (ADR 0029).
 import { useEffect, useState } from 'react';
 import { ApiError, api } from '../lib/api.js';
-import { byCategory, filterTasks, plain, status, tiers } from '../lib/guide.js';
+import { byCategory, filterTasks, plain, tiers } from '../lib/guide.js';
 import { goBack, useAction, usePoll } from '../hooks.js';
 import { Chip } from '../ui/Chip.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
@@ -44,11 +44,9 @@ function GuideHome({ session }) {
   const index = usePoll(() => api('/api/guide'));
   const [text, setText] = useState('');
   const [tier, setTier] = useState('');
-  const [available, setAvailable] = useState('');
   const clear = () => {
     setText('');
     setTier('');
-    setAvailable('');
   };
   return (
     <>
@@ -56,7 +54,7 @@ function GuideHome({ session }) {
       <Panel poll={index}>
         {(d) => {
           if (!d.tasks.length && !d.references.length) return <Empty>No pages in this build.</Empty>;
-          const shown = filterTasks(d.tasks, { text, tier, available });
+          const shown = filterTasks(d.tasks, { text, tier });
           return (
             <>
               <section className="mb-[34px]" aria-labelledby="guide-refs">
@@ -86,14 +84,6 @@ function GuideHome({ session }) {
                     ))}
                   </select>
                 </label>
-                <label className="w-[180px] max-sm:w-full">
-                  <span className="sr-only">Availability</span>
-                  <select value={available} onChange={(e) => setAvailable(e.target.value)}>
-                    <option value="">Any availability</option>
-                    <option value="yes">Available</option>
-                    <option value="no">Not in v1</option>
-                  </select>
-                </label>
               </Toolbar>
               {shown.length === 0 ? (
                 <div className="border-t-2 border-ink">
@@ -115,7 +105,7 @@ function GuideHome({ session }) {
                       <span className="ml-2 text-base font-semibold text-ink-2 tabular-nums font-stretch-100%">{g.tasks.length}</span>
                     </h2>
                     <div className={REGISTER}>
-                      <Table label={`${g.category} tasks`} head={['Task', 'Tier', 'Purpose', 'Availability']}>
+                      <Table label={`${g.category} tasks`} head={['Task', 'Tier', 'Purpose']}>
                         {g.tasks.map((t) => (
                           <tr key={t.name}>
                             <td>
@@ -123,7 +113,6 @@ function GuideHome({ session }) {
                             </td>
                             <td>{t.tier}</td>
                             <td>{t.purpose}</td>
-                            <td>{t.available ? <Chip lamp="succeeded">{status(t)}</Chip> : <span className="text-sm text-ink-2">{status(t)}</span>}</td>
                           </tr>
                         ))}
                       </Table>
@@ -236,7 +225,7 @@ function jump(anchor) {
 
 function GuidePage({ page }) {
   const doc = usePoll(() => api('/api/guide/' + encodeURIComponent(page)), null, [page]);
-  // The index gives a task page its status (R51); a reference page has none.
+  // The index gives a task page its category and tier; a reference page has none.
   const index = usePoll(() => api('/api/guide'));
   const task = index.data?.tasks.find((t) => t.page === page);
 
@@ -263,11 +252,6 @@ function GuidePage({ page }) {
           </>
         }
       />
-      {task && (
-        <p data-testid="task-status" className="mb-5 [&>span]:whitespace-normal">
-          <Chip lamp={task.available ? 'succeeded' : 'disabled'}>{status(task)}</Chip>
-        </p>
-      )}
       <Panel poll={doc}>
         {(d) => (
           <article>

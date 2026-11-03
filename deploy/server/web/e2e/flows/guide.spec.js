@@ -22,7 +22,7 @@ test('F4: searching "copy" finds FileCopy@1 as Available, whose page has the inp
     await expect(page.getByRole('link', { name: ref, exact: true })).toHaveAttribute('href', /^\/guide\//);
   }
   await expect(page.getByRole('heading', { level: 2, name: /^Utility/ })).toBeVisible();
-  await expect(page.getByText('160 of 160 tasks')).toBeVisible();
+  await expect(page.getByText('89 of 89 tasks')).toBeVisible();
   await noSideScroll(page);
   await shot(page, 'guide');
 
@@ -30,13 +30,10 @@ test('F4: searching "copy" finds FileCopy@1 as Available, whose page has the inp
   await page.evaluate(() => (window.spa = true));
   await page.getByRole('searchbox', { name: 'Search tasks' }).fill('copy');
   await expect(page.getByRole('link', { name: 'CloudCli@1', exact: true })).toHaveCount(0);
-  const row = taskRow(page, 'FileCopy@1');
-  await expect(row.getByRole('cell').last()).toHaveText('Available');
-  await row.getByRole('link').click();
+  await taskRow(page, 'FileCopy@1').getByRole('link').click();
 
   await expect(h1(page, 'FileCopy@1')).toBeVisible();
   await expect(page).toHaveURL('/guide/FileCopy');
-  await expect(page.getByTestId('task-status')).toHaveText('Available');
   const inputs = page.getByRole('region', { name: 'Inputs' });
   await expect(inputs.getByRole('columnheader', { name: 'Input', exact: true })).toBeVisible();
   await expect(inputs.getByRole('cell', { name: 'SourceFolder', exact: true })).toBeVisible();
@@ -63,22 +60,17 @@ test('F4: searching "copy" finds FileCopy@1 as Available, whose page has the inp
   expect(await page.evaluate(() => window.spa)).toBe(true);
 });
 
-test('AE14: CloudCli@1 is not in v1, and /tasks opens the Guide, which lists FileCopy@1 with its link', async ({ page }) => {
+test('AE14: a task not in this build is left out, and /tasks opens the Guide, which lists FileCopy@1 with its link', async ({ page }) => {
   await page.goto('/guide');
-  await page.getByLabel('Availability').selectOption({ label: 'Not in v1' });
-  await page.getByLabel('Tier').selectOption('Cloud');
-  await expect(page.getByRole('link', { name: 'FileCopy@1', exact: true })).toHaveCount(0);
-  const row = taskRow(page, 'CloudCli@1');
-  await expect(row.getByRole('cell').nth(1)).toHaveText('Cloud');
-  await expect(row.getByRole('cell').last()).toHaveText('Not in v1: provider-pluggable via a cloud connection; backlog');
+  await expect(page.getByLabel('Availability')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'CloudCli@1', exact: true })).toHaveCount(0);
+  await page.getByLabel('Tier').selectOption('T1');
+  await expect(taskRow(page, 'FileCopy@1').getByRole('cell').nth(1)).toHaveText('T1');
   await page.getByRole('searchbox', { name: 'Search tasks' }).fill('no task has this');
   await expect(page.getByText('No task matches this search and these filters.')).toBeVisible();
   await page.getByRole('button', { name: 'Clear search and filters' }).click();
-  await expect(page.getByText('160 of 160 tasks')).toBeVisible();
+  await expect(page.getByText('89 of 89 tasks')).toBeVisible();
 
-  await page.goto('/guide/CloudCli');
-  await expect(h1(page, 'CloudCli@1')).toBeVisible();
-  await expect(page.getByTestId('task-status')).toHaveText('Not in v1: provider-pluggable via a cloud connection; backlog');
 
   // AE12: the Tasks screen is gone; its address opens the Guide, whose list has every task.
   await page.goto('/tasks');
@@ -86,7 +78,7 @@ test('AE14: CloudCli@1 is not in v1, and /tasks opens the Guide, which lists Fil
   await expect(h1(page, 'Guide')).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Tasks' })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'FileCopy@1', exact: true })).toHaveAttribute('href', '/guide/FileCopy');
-  await expect(page.getByText('160 of 160 tasks')).toBeVisible();
+  await expect(page.getByText('89 of 89 tasks')).toBeVisible();
   await noSideScroll(page);
   await page.getByRole('link', { name: 'FileCopy@1', exact: true }).click();
   await expect(h1(page, 'FileCopy@1')).toBeVisible();

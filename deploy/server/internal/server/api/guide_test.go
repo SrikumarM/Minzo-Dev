@@ -35,7 +35,6 @@ func TestGuide(t *testing.T) {
 
 	type task struct {
 		Name, Page, Category, Tier, TierMeaning, Purpose string
-		Available                                        bool
 	}
 	var index struct {
 		Tasks      []task
@@ -45,23 +44,21 @@ func TestGuide(t *testing.T) {
 		t.Fatal(err)
 	}
 	byName := map[string]task{}
-	available := 0
 	for _, tk := range index.Tasks {
 		byName[tk.Name] = tk
-		if tk.Available {
-			available++
-		}
 	}
 	if got, want := byName["FileCopy@1"], (task{Name: "FileCopy@1", Page: "FileCopy", Category: "Utility", Tier: "T1", TierMeaning: "v1",
-		Purpose: "Copies the files under a source folder that match a set of glob patterns into a target folder.", Available: true}); got != want {
+		Purpose: "Copies the files under a source folder that match a set of glob patterns into a target folder."}); got != want {
 		t.Errorf("FileCopy@1 = %+v\nwant %+v", got, want)
 	}
-	if got := byName["CloudCli@1"]; got.Available || got.Tier != "Cloud" || got.TierMeaning != "provider-pluggable via a cloud connection; backlog" || got.Category != "Deploy" {
-		t.Errorf("CloudCli@1 = %+v, want not available, Cloud, backlog, Deploy", got)
+	// A task this build does not ship is left out, and so is its page.
+	if got, ok := byName["CloudCli@1"]; ok {
+		t.Errorf("CloudCli@1 = %+v, want it left out", got)
 	}
-	// Every task the catalogue ships is marked, so a name written differently in README.md shows.
-	if n := len(e.s.opts.Tasks.List()); available != n {
-		t.Errorf("%d tasks available, want the %d the catalogue ships", available, n)
+	e.do(req{method: "GET", path: "/api/guide/CloudCli", bearer: devTan}).want(http.StatusNotFound)
+	// Every task the catalogue ships is listed, so a name written differently in README.md shows.
+	if n := len(e.s.opts.Tasks.List()); len(index.Tasks) != n {
+		t.Errorf("%d tasks listed, want the %d the catalogue ships", len(index.Tasks), n)
 	}
 	if len(index.References) != 5 || index.References[1].Page != "templates" || index.References[0].Page != "yaml-reference" || index.References[0].Title != "Pipeline YAML reference" {
 		t.Errorf("references %+v", index.References)
