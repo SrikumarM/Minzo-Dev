@@ -23,8 +23,9 @@ log could filter, but not search the event data, show a row's details as a list,
    tokens, so it follows the theme. The app's reduced-motion rules already set `animation: none` on
    every element when the system or Preferences asks for it, so the skeleton is then still. Every
    skeleton is a `role="status"` region with a screen-reader-only "Loading" (`Panel` keeps its `aria-busy`). The
-   running lamp keeps its pulse under reduced motion ([ADR 0045](0045-user-preferences.md)): there
-   it is the only sign that a run is live.
+   running lamp's ring keeps turning under reduced motion, replacing the pulse
+   [ADR 0045](0045-user-preferences.md) chose: it is the only sign that a run is live, and users read
+   the pulse as a blink rather than as loading.
 3. *Overview.* The all-projects Dashboard gains a row of six stat tiles (runs today, success rate and
    median duration over 7 days, running or queued, agents online, reviews waiting), a 7-day
    success/failure bar chart and an agent pool health widget (both inline SVG or CSS, no chart

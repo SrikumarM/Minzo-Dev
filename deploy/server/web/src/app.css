@@ -231,9 +231,9 @@
       animation: none !important;
       transition: none !important;
     }
-    /* the running ring does not turn; the whole lamp breathes, so "running" is still seen */
-    :root:not([data-motion='full']) .lamp-live {
-      animation: lamp-pulse 1.4s ease-in-out infinite !important;
+    /* the running ring keeps turning: it is the one live signal, and a small loading spinner */
+    :root:not([data-motion='full']) .lamp-spin {
+      animation: spin 1.1s linear infinite !important;
     }
   }
   :root[data-motion='reduce'] *,
@@ -243,13 +243,8 @@
     animation: none !important;
     transition: none !important;
   }
-  :root[data-motion='reduce'] .lamp-live {
-    animation: lamp-pulse 1.4s ease-in-out infinite !important;
-  }
-  @keyframes lamp-pulse {
-    50% {
-      opacity: 0.2;
-    }
+  :root[data-motion='reduce'] .lamp-spin {
+    animation: spin 1.1s linear infinite !important;
   }
 }
 

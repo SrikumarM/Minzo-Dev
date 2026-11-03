@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Icon: a status lamp, drawn inline (no image request). A filled disc with a knocked-out mark is
-// a settled state; a ring is a state still open. Running spins; under reduced motion the whole lamp pulses instead (app.css .lamp-live).
+// a settled state; a ring is a state still open. Running spins, under reduced motion too (app.css .lamp-spin).
 // Props: name, a lamp from lib/status.js (succeeded, issues, failed, canceled, running, queued,
 // held, waiting, skipped, idle, busy, offline, disabled, unknown); size (px, default 16).
 // Decorative: the label is beside it. data-lamp names the lamp for the stage graph and the flows.
