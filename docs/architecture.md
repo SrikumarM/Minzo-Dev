@@ -584,3 +584,4 @@ refused registration, with the name, pool and client address ([security.md](secu
 | [0044](adr/0044-silent-webhook-connections-warn-and-suggest-poll.md) | A webhook-only connection that no host has called is flagged on the Connections screen, which suggests poll mode |
 | [0045](adr/0045-user-preferences.md) | A user's preferences are one server-held JSON document, read and written only through `/api/me/preferences` |
 | [0046](adr/0046-ui-refresh-full-width-skeletons-overview-widgets-audit-explorer.md) | The web UI fills the window, loads as skeletons, gets Overview figures and charts from existing routes, and an Audit explorer with details and CSV export |
+| [0047](adr/0047-database-backup-and-restore.md) | The server backs up its database with `pg_dump`, encrypted to a per-job X25519 public key, to S3 destinations; restore runs from the CLI or the UI in maintenance mode |
