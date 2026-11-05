@@ -75,9 +75,13 @@ name typed as confirmation, and the private key file.
 was changed. `--clean` drops only the objects in the archive. A table that a later migration added
 would stay with its current rows, and the migration that creates it would then fail on the
 restored `schema_migrations`. Instead, `pg_restore --no-owner --no-acl -f -` turns the archive into
-SQL. That SQL runs through `psql --single-transaction -v ON_ERROR_STOP=1` after a
-`DROP SCHEMA public CASCADE; CREATE SCHEMA public;` in the same transaction. The restore is just
-as atomic, and every table is replaced. Both CLI paths use the same function.
+SQL. `psql -v ON_ERROR_STOP=1` runs `BEGIN`, `DROP SCHEMA public CASCADE; CREATE SCHEMA public;`,
+that SQL, and `COMMIT`. `COMMIT` is sent only after `pg_restore` has exited 0, so a broken archive
+ends psql's input inside the transaction and the server rolls it back. (`--single-transaction`
+commits at end of input, even when `pg_restore` failed halfway.) The restore is as atomic as the
+brief's command, and every table is replaced. `pg_restore` 17 writes `SET transaction_timeout`,
+which PostgreSQL 16 does not know; that line is dropped from the stream. Both restore paths use
+the same function, and an integration test restores a real backup into PostgreSQL 16.
 
 **What a backup is not.** Artifacts and caches in object storage are not in the backup. A restored
 run can point at an artifact that retention has since deleted. Sessions, the audit log and the
@@ -97,3 +101,4 @@ backup history are those of the backup. Users who signed in after the backup mus
 - One backup is at most 10 000 parts of 8 MiB, about 80 GB (TD-273).
 - Failed history rows are never pruned (TD-274).
 - A job's deleted history leaves its objects in the bucket (TD-275).
+- A job's history lists its newest 100 runs, with no paging (TD-276).

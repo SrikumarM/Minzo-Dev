@@ -33,6 +33,7 @@ A call or field that is still deferred carries its tech-debt id, for example ([T
 21. [The New pipeline wizard](#21-the-new-pipeline-wizard)
 22. [Notifications](#22-notifications)
 23. [Retention](#23-retention)
+24. [Database backups](#24-database-backups)
 
 ## 1. Layout and navigation
 
@@ -1066,3 +1067,19 @@ Added 2026-11-01 ([ADR 0037](adr/0037-retention-policy-and-pruner.md)). Three pl
 **Pipeline override.** The pipeline edit screen ends with a **Retention** section (shown with `retention.view`): the same form with the pipeline's override, inheriting from the project; the dry run covers that pipeline only.
 
 **Global default** (`/admin/retention`, route `retention-default`, sidebar group Administration, shown to `retention.defaults.edit` only). The header reads "Retention defaults". **Default policy** is the form (without Remove override). **Set by the server environment** lists `CI_LOG_RETENTION_DAYS`, `CI_ARTIFACT_RETENTION_DAYS` and `CI_ARTIFACT_KEEP_RUNS` read-only. The global dry run covers every project.
+
+## 24. Database backups
+
+Added 2026-11-05 ([ADR 0047](adr/0047-database-backup-and-restore.md), operator guide [backup-and-restore.md](backup-and-restore.md)). Two screens in the sidebar group Administration, both shown with `backups.view`, in `screens/Backups.jsx`.
+
+**Design plan.** Nothing new is introduced: the tokens of section 19, and the Robots and Notifications pattern of a page header with the create button, one `Table`, forms in a `md` `Dialog`, and row actions in an `OverflowMenu`. Status uses `Chip` with the existing lamps (Queued, Running, Succeeded, Failed; Enabled and Disabled for a job). Schedules show as the cron in `code`, under a column headed "Schedule (UTC)", because jobs run in UTC. The one loud moment is the restore, a danger dialog. It has the warning box (`warn-tint`), says what is lost, names the key fingerprint the file must match, waits for the database name to be typed, and adds the master key acknowledgement only when the server asks for it. Copy names actions by what happens: **Add destination**, **Test**, **Run now**, **Restore database**.
+
+**Backup destinations** (`/admin/backups/destinations`, route `backup-destinations`). The header reads "Backup destinations". The table lists name, bucket, prefix, region and endpoint ("Default" when empty), and the number of jobs. With `backups.manage`, **Add destination** opens the form (name, bucket, prefix, region, endpoint; the hints say the artifact bucket is refused and that empty uses the artifact store's settings). The row menu has **Test** (a toast says whether the probe object was written and deleted, or the store's error), **Edit** and **Delete**. Delete is refused while a job uses the destination. No credential field exists.
+
+**Backup jobs** (`/admin/backups/jobs`, route `backup-jobs`). The header reads "Backup jobs". The table lists name (a button that opens the history), destination, schedule, keep, state and the last backup's status and time ("Never run" before the first). **Add backup job** is disabled until a destination exists. The form has name, destination, schedule (default `0 2 * * *`), keep the newest backups (default 7), **Run on the schedule**, and the public key. The row menu has **History**, **Run now** (toast "Backup of <job> queued"), **Edit** and **Delete**.
+
+**History** is a `lg` dialog. It shows the key fingerprint and destination, a **Run now** button, and a table polled every 5 s: started, duration, size, object key (or the error of a failed run), and status, with a "Safety" note on the safety backup a live restore took. With `backups.restore`, a succeeded row has **Restore**.
+
+**Restore** asks for the private key file and the typed database name. **Restore database** stays disabled until both are given. The server's refusals (wrong key, missing object, newer schema) show in the dialog. A 409 `master_key_mismatch` adds the checkbox "Restore anyway: secrets made under another master key will not decrypt". Once accepted, the dialog says the server is restoring and restarting.
+
+**Maintenance banner.** While a restore runs, every API call answers `503 maintenance`. `lib/api.js` raises the window event `agenthall:maintenance`, and the shell shows a warning line above the page, "The database is being restored from a backup. AgentHall restarts when it is done; reload the page in a few minutes." The line goes away with the next successful call.

@@ -305,6 +305,17 @@ Projects send notifications to email and webhook channels ([ADR 0036](adr/0036-n
 - **Email.** `starttls` fails the send when the server does not offer it, rather than sending in clear text; `tls` encrypts from the first byte; `none` is for a trusted relay, and the `PLAIN` login is then refused unless the server is on the same host. The server certificate is checked against `CI_SMTP_HOST`. Subject, recipients and body cannot add headers: recipients are checked as plain addresses at save and at send, and the subject and body are encoded.
 - **Who may use it.** `notifications.view` lists channels, with no secret; `notifications.edit` creates, changes, deletes and tests them, in the project only. A channel is reached through its own project's path, so a project's editor cannot touch another project's channel.
 
+## Database backups
+
+The server backs up its database to S3 buckets ([ADR 0047](adr/0047-database-backup-and-restore.md), [backup-and-restore.md](backup-and-restore.md)). The key model:
+
+- **Public key only on the server.** Each job stores an X25519 public key. A backup seals a random 32-byte file key to it with HPKE (DHKEM X25519, HKDF-SHA256, AES-256-GCM, Go's `crypto/hpke`), and the dump is encrypted with AES-256-GCM under that file key in 64 KiB chunks. The private key is made by `agenthall-server backup keygen` on the operator's machine and kept offline, so a stolen server, database or bucket does not open any backup.
+- **Integrity.** Each chunk's nonce is a counter plus a final-chunk flag, and its additional data is the hash of the cleartext header, which is also the HPKE context. A dropped, reordered, cut-off or changed chunk, and a changed header, fail the decryption; a restore stops at the first bad chunk inside its transaction, which then rolls back.
+- **Header.** The cleartext header names the format, the recipient key's fingerprint, the server version, the schema version and an HMAC-SHA256 fingerprint of `CI_MASTER_KEY` (keyed by the master key, over a fixed label). It never holds the master key or anything sealed by it.
+- **Restore.** The private key is supplied at restore time: a file read by `agenthall-server restore`, or uploaded in the restore dialog and kept in the request's memory and the restore's, never written to the database, a log line or an audit row. Restoring needs `backups.restore` and the database name typed again, and takes a safety backup first.
+- **Credentials.** Destinations hold no credential. The server uses the artifact store's (`AWS_*` or the instance role), and refuses the artifact bucket itself as a destination. The database password reaches `pg_dump`, `pg_restore` and `psql` in `PGPASSWORD`, not on their command line.
+- **What stays sealed.** Connection credentials, secrets and secure files are in the backup still sealed with `CI_MASTER_KEY`; a restore under another master key needs an explicit acknowledgement, and those values then do not open.
+
 ## YAML resource limits
 
 The compiler rejects input that exceeds these limits, with a diagnostic:
