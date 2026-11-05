@@ -33,6 +33,8 @@ const ROUTES = {
   roles: '/admin/roles',
   projects: '/admin/projects',
   'retention-default': '/admin/retention',
+  'backup-destinations': '/admin/backups/destinations',
+  'backup-jobs': '/admin/backups/jobs',
   guide: '/guide',
   guidePage: '/guide/:page',
   run: '/runs/:id',

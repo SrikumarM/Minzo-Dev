@@ -12,6 +12,15 @@ export function configure(h) {
   Object.assign(handlers, h);
 }
 
+// maintenance tells the shell, by the event agenthall:maintenance, when the server starts or stops
+// answering 503 maintenance during a database restore (ADR 0047), so it shows or hides its banner.
+let inMaintenance = false;
+function maintenance(on) {
+  if (on === inMaintenance || typeof window === 'undefined') return;
+  inMaintenance = on;
+  window.dispatchEvent(new CustomEvent('agenthall:maintenance', { detail: on }));
+}
+
 export class ApiError extends Error {
   constructor(status, code, message, diagnostics = []) {
     super(message);
@@ -38,7 +47,10 @@ export async function api(path, { method = 'GET', body } = {}) {
   const date = res.headers?.get?.('Date');
   if (date) noteServerTime(date, sentAt);
   const data = res.status === 204 ? null : await res.json().catch(() => null);
-  if (res.ok) return data;
+  if (res.ok) {
+    maintenance(false);
+    return data;
+  }
   const e = data?.error ?? {};
   const message = e.message ? sentence(e.message) : `The server answered HTTP ${res.status}. Retry in a moment.`;
   const err = new ApiError(res.status, e.code ?? '', message, e.diagnostics ?? []);
@@ -47,5 +59,6 @@ export async function api(path, { method = 'GET', body } = {}) {
     handlers.navigate('/login?next=' + encodeURIComponent(here));
   }
   if (res.status === 403 && err.code === 'password_change_required') handlers.passwordDue();
+  if (res.status === 503 && err.code === 'maintenance') maintenance(true);
   throw err;
 }

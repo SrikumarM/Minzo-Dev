@@ -40,6 +40,7 @@ import Connections from './screens/Connections.jsx';
 import Library from './screens/Library.jsx';
 import Notifications from './screens/Notifications.jsx';
 import Retention, { RetentionDefault } from './screens/Retention.jsx';
+import BackupJobs, { BackupDestinations } from './screens/Backups.jsx';
 import Users from './screens/Users.jsx';
 import Roles from './screens/Roles.jsx';
 import Projects, { NewProject } from './screens/Projects.jsx';
@@ -85,6 +86,8 @@ const SCREENS = {
   notifications: Notifications,
   retention: Retention,
   'retention-default': RetentionDefault,
+  'backup-destinations': BackupDestinations,
+  'backup-jobs': BackupJobs,
   users: Users,
   roles: Roles,
   projects: Projects,
@@ -314,6 +317,12 @@ function Shell({ route, session, onSignedOut, children }) {
   const [userMenu, setUserMenu] = useState(false);
   const [edges, setEdges] = useState({ top: false, bottom: false });
   const mainRef = useRef(null);
+  const [maintenance, setMaintenance] = useState(false);
+  useEffect(() => {
+    const on = (e) => setMaintenance(e.detail);
+    window.addEventListener('agenthall:maintenance', on);
+    return () => window.removeEventListener('agenthall:maintenance', on);
+  }, []);
   const menuRef = useRef(null);
   const scroller = useRef(null);
   const userRef = useRef(null);
@@ -500,6 +509,11 @@ function Shell({ route, session, onSignedOut, children }) {
         </div>
       </nav>
       <main ref={mainRef} tabIndex={-1} inert={navOpen || undefined} className="w-full min-w-0 px-4 pt-7 pb-16 sm:px-[clamp(16px,3.2vw,44px)]">
+        {maintenance && (
+          <p role="status" className="mb-4 rounded-ctl bg-warn-tint px-3.5 py-[11px] font-semibold text-warn">
+            The database is being restored from a backup. AgentHall restarts when it is done; reload the page in a few minutes.
+          </p>
+        )}
         {(route.params.project || route.name === 'overview') && <ProjectSwitch project={route.params.project ?? null} />}
         {children}
       </main>

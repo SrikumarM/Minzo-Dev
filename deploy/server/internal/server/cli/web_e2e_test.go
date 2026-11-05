@@ -21,6 +21,8 @@ import (
 	"github.com/batikair/pipelines/internal/agent/executor"
 	"github.com/batikair/pipelines/internal/protocol"
 	"github.com/batikair/pipelines/internal/server/auth"
+	"github.com/batikair/pipelines/internal/server/backup"
+	"github.com/batikair/pipelines/internal/server/objects"
 	"github.com/batikair/pipelines/internal/server/gitprovider/gittest"
 	"github.com/batikair/pipelines/internal/server/objects/objectstest"
 	"github.com/batikair/pipelines/internal/server/store"
@@ -244,7 +246,8 @@ func TestWebHarness(t *testing.T) {
 	// localhost, not 127.0.0.1: Chromium keeps the Secure __Host- cookie on http://localhost only.
 	s := startServe(t, map[string]string{"CI_DATABASE_URL": dbURL, "CI_LISTEN": "127.0.0.1:8080", "CI_GIT_CACHE_DIR": t.TempDir(),
 		"CI_PUBLIC_URL": "http://localhost:8080", "CI_MASTER_KEY": masterKey, "CI_S3_BUCKET": "ci-artifacts",
-		"CI_HEARTBEAT_TIMEOUT": "15s"})
+		"CI_HEARTBEAT_TIMEOUT": "15s", "CI_S3_ENDPOINT": os.Getenv("CI_TEST_S3_ENDPOINT")})
+	seedBackups(t, db)
 
 	// A second server, on its own fresh database, has no project, for the first-run flows. Its users
 	// are void.admin, the bootstrap-style global Admin, and void.user, who holds no role.
@@ -638,5 +641,38 @@ func voidUsers(t *testing.T, out webSeed, hash string) {
 		}
 		out.Users[u.name] = webPassword
 		out.Sessions[u.name] = session
+	}
+}
+
+// seedBackups makes the backup flows' bucket ci-backups, and the job seeded-nightly on destination
+// seeded with one succeeded backup whose object is missing: the restore dialog can then be driven
+// to the server's refusal, which never touches the database.
+func seedBackups(t *testing.T, db *pgxpool.Pool) {
+	b, err := objects.NewS3(ctx, objects.S3Options{Endpoint: os.Getenv("CI_TEST_S3_ENDPOINT"), Bucket: "ci-backups", Region: "us-east-1"})
+	if err == nil {
+		err = b.EnsureBucket(ctx)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, pub, err := backup.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dest, err := store.SaveBackupDestination(ctx, db, store.BackupDestination{Name: "seeded", Bucket: "ci-backups", Prefix: "seeded"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := store.SaveBackupJob(ctx, db, store.BackupJob{Name: "seeded-nightly", DestinationID: dest, Cron: "0 2 * * *", KeepLast: 7,
+		Enabled: false, PublicKey: pub})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := store.StartBackup(ctx, db, job, "manual")
+	if err == nil {
+		err = store.FinishBackup(ctx, db, run.ID, "seeded/missing.agenthall-backup", 4096, "")
+	}
+	if err != nil {
+		t.Fatal(err)
 	}
 }

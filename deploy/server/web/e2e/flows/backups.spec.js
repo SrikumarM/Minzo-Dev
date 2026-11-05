@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Database backups (ADR 0047): Administration > Backup destinations and Backup jobs. A destination
+// is added (the artifact bucket is refused) and tested against the harness store; a job is added
+// (a bad cron and key are refused) and run now, which leaves a row in its history. The harness has
+// no pg_dump, so that row fails with pg_dump's error, which is what the page must show. The restore
+// dialog is driven on the harness's seeded backup, whose object is missing: its button waits for
+// the key file and the typed database name, and the server refuses before touching anything.
+import { test, expect, as } from '../setup.mjs';
+
+const suffix = Math.random().toString(36).slice(2, 8);
+const nav = (page) => page.getByRole('navigation');
+
+test.describe.configure({ mode: 'serial' });
+
+test.describe('as admin', () => {
+  test.use({ storageState: as('admin'), allowCalls: ['400 /api/backups/'] });
+
+  test('add and test a destination; the artifact bucket is refused', async ({ page }) => {
+    await page.goto('/p/web');
+    await nav(page).getByRole('link', { name: 'Backup destinations', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Backup destinations' })).toBeVisible();
+    await expect(page.getByRole('row').filter({ hasText: 'ci-backups' }).first()).toBeVisible();
+
+    await page.getByRole('button', { name: 'Add destination' }).first().click();
+    const dialog = page.getByRole('dialog', { name: 'Add destination' });
+    await dialog.getByLabel('Name', { exact: true }).fill(`e2e-${suffix}`);
+    await dialog.getByLabel(/^Bucket/).fill('ci-artifacts');
+    await dialog.getByRole('button', { name: 'Add destination' }).click();
+    await expect(dialog.getByText(/is the artifact bucket/)).toBeVisible();
+    await dialog.getByLabel(/^Bucket/).fill('ci-backups');
+    await dialog.getByLabel(/^Prefix/).fill(`e2e/${suffix}`);
+    await dialog.getByRole('button', { name: 'Add destination' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Destination added' })).toBeVisible();
+
+    const row = page.getByRole('row').filter({ hasText: `e2e-${suffix}` });
+    await row.getByRole('button', { name: `More actions for e2e-${suffix}` }).click();
+    await page.getByRole('menuitem', { name: 'Test' }).click();
+    await expect(page.getByRole('status').filter({ hasText: `e2e-${suffix} is reachable` })).toBeVisible();
+  });
+
+  test('add a job, run it now, and see the run in its history', async ({ page }) => {
+    await page.goto('/admin/backups/jobs');
+    await expect(page.getByRole('heading', { level: 1, name: 'Backup jobs' })).toBeVisible();
+    await expect(page.getByRole('columnheader', { name: 'Schedule (UTC)' })).toBeVisible();
+
+    await page.getByRole('button', { name: 'Add backup job' }).first().click();
+    const dialog = page.getByRole('dialog', { name: 'Add backup job' });
+    await dialog.getByLabel('Name', { exact: true }).fill(`e2e-job-${suffix}`);
+    await dialog.getByLabel(/^Destination/).selectOption({ label: `e2e-${suffix} (ci-backups)` });
+    await dialog.getByLabel(/^Schedule/).fill('0 3 * *');
+    await dialog.getByLabel(/^Public key/).fill('not a key');
+    await dialog.getByRole('button', { name: 'Add backup job' }).click();
+    await expect(dialog.getByText(/cron needs five fields/)).toBeVisible();
+    await dialog.getByLabel(/^Schedule/).fill('0 3 * * *');
+    await dialog.getByRole('button', { name: 'Add backup job' }).click();
+    await expect(dialog.getByText(/the public key must be/)).toBeVisible();
+    await dialog.getByLabel(/^Public key/).fill('agenthall-backup-public:' + Buffer.alloc(32, 9).toString('base64'));
+    await dialog.getByRole('button', { name: 'Add backup job' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Backup job added' })).toBeVisible();
+
+    const row = page.getByRole('row').filter({ hasText: `e2e-job-${suffix}` });
+    await expect(row.getByText('Never run')).toBeVisible();
+    await row.getByRole('button', { name: `More actions for e2e-job-${suffix}` }).click();
+    await page.getByRole('menuitem', { name: 'Run now' }).click();
+    await expect(page.getByRole('status').filter({ hasText: `Backup of e2e-job-${suffix} queued` })).toBeVisible();
+
+    await row.getByRole('button', { name: `e2e-job-${suffix}`, exact: true }).click();
+    const history = page.getByRole('dialog', { name: `e2e-job-${suffix} history` });
+    const run = history.getByRole('row').nth(1);
+    // no pg_dump in the harness: the run ends failed, with pg_dump named in its error
+    await expect(run.getByText('Failed')).toBeVisible({ timeout: 60_000 });
+    await expect(run.getByText(/pg_dump/)).toBeVisible();
+    await expect(run.getByRole('button', { name: 'Restore' })).toHaveCount(0);
+  });
+
+  test('the restore dialog waits for the key and the database name, and the server checks the backup first', async ({ page }) => {
+    await page.goto('/admin/backups/jobs');
+    await page.getByRole('button', { name: 'seeded-nightly', exact: true }).click();
+    const history = page.getByRole('dialog', { name: 'seeded-nightly history' });
+    await history.getByRole('button', { name: 'Restore' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Restore this backup?' });
+    await expect(dialog.getByText('Every table of the database is replaced')).toBeVisible();
+    const go = dialog.getByRole('button', { name: 'Restore database' });
+    await expect(go).toBeDisabled();
+    await dialog.getByLabel(/^Private key file/).setInputFiles({ name: 'k.key', mimeType: 'text/plain', buffer: Buffer.from('agenthall-backup-private:' + Buffer.alloc(32, 7).toString('base64')) });
+    await expect(go).toBeDisabled();
+    await dialog.getByLabel(/^Type .+ to confirm$/).fill('wrong');
+    await expect(go).toBeDisabled();
+    const name = (await dialog.getByText(/^Type .+ to confirm$/).textContent()).replace(/^Type (.+) to confirm$/, '$1');
+    await dialog.getByLabel(/^Type .+ to confirm$/).fill(name);
+    await go.click();
+    // the seeded backup's object is not in the bucket: refused, nothing restored
+    await expect(dialog.getByText(/not found/i)).toBeVisible();
+    await expect(page.getByText('The database is being restored')).toHaveCount(0);
+  });
+});
+
+test.describe('without backups.view', () => {
+  test.use({ storageState: as('dev.a') });
+
+  test('the backup screens are not in the sidebar', async ({ page }) => {
+    await page.goto('/p/web');
+    await expect(nav(page).getByRole('link', { name: 'Pipelines', exact: true })).toBeVisible();
+    await expect(nav(page).getByRole('link', { name: 'Backup jobs' })).toHaveCount(0);
+    await expect(nav(page).getByRole('link', { name: 'Backup destinations' })).toHaveCount(0);
+  });
+});

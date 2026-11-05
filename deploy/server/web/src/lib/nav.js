@@ -52,6 +52,9 @@ const GROUPS = [
       { screen: 'Audit log', icon: 'audit', path: '/admin/audit', routes: ['audit'] },
       // The global default policy: shown to a holder of retention.defaults.edit, which has no .view of its own.
       { screen: 'Retention defaults', icon: 'retention-defaults', path: '/admin/retention', perm: 'retention.defaults.edit', routes: ['retention-default'] },
+      // Database backups (ADR 0047): both screens show to a holder of backups.view.
+      { screen: 'Backup destinations', icon: 'backup-destinations', path: '/admin/backups/destinations', perm: 'backups.view', routes: ['backup-destinations'] },
+      { screen: 'Backup jobs', icon: 'backup-jobs', path: '/admin/backups/jobs', perm: 'backups.view', routes: ['backup-jobs'] },
     ],
   },
 ];
