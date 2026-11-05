@@ -1,0 +1,267 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package store
+
+import (
+	"context"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// BackupDestination is an S3 bucket backups go to (ADR 0047). It holds no credential.
+type BackupDestination struct {
+	ID       int64     `json:"id"`
+	Name     string    `json:"name"`
+	Bucket   string    `json:"bucket"`
+	Prefix   string    `json:"prefix"`
+	Region   string    `json:"region"`
+	Endpoint string    `json:"endpoint"`
+	Jobs     int       `json:"jobs"` // jobs that use it
+	Updated  time.Time `json:"updatedAt"`
+}
+
+const backupDestCols = `d.id, d.name, d.bucket, d.prefix, d.region, d.endpoint,
+	(SELECT count(*) FROM backup_jobs j WHERE j.destination_id = d.id), d.updated_at`
+
+func scanBackupDest(r pgx.Row) (d BackupDestination, err error) {
+	err = r.Scan(&d.ID, &d.Name, &d.Bucket, &d.Prefix, &d.Region, &d.Endpoint, &d.Jobs, &d.Updated)
+	return d, err
+}
+
+// ListBackupDestinations returns every destination by name.
+func ListBackupDestinations(ctx context.Context, db DB) ([]BackupDestination, error) {
+	rows, err := db.Query(ctx, "SELECT "+backupDestCols+" FROM backup_destinations d ORDER BY lower(d.name)")
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (BackupDestination, error) { return scanBackupDest(r) })
+}
+
+// GetBackupDestination returns destination id or ErrNotFound.
+func GetBackupDestination(ctx context.Context, db DB, id int64) (BackupDestination, error) {
+	d, err := scanBackupDest(db.QueryRow(ctx, "SELECT "+backupDestCols+" FROM backup_destinations d WHERE d.id = $1", id))
+	return d, one(err)
+}
+
+// SaveBackupDestination inserts d when d.ID is 0, else updates it, and returns its id.
+// ErrConflict: the name is taken; ErrNotFound: no destination d.ID.
+func SaveBackupDestination(ctx context.Context, db DB, d BackupDestination) (int64, error) {
+	if d.ID == 0 {
+		err := db.QueryRow(ctx, `INSERT INTO backup_destinations (name, bucket, prefix, region, endpoint) VALUES ($1, $2, $3, $4, $5)
+			RETURNING id`, d.Name, d.Bucket, d.Prefix, d.Region, d.Endpoint).Scan(&d.ID)
+		return d.ID, conflict(err)
+	}
+	tag, err := db.Exec(ctx, `UPDATE backup_destinations SET name = $2, bucket = $3, prefix = $4, region = $5, endpoint = $6,
+		updated_at = now() WHERE id = $1`, d.ID, d.Name, d.Bucket, d.Prefix, d.Region, d.Endpoint)
+	if err != nil {
+		return 0, conflict(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return 0, ErrNotFound
+	}
+	return d.ID, nil
+}
+
+// DeleteBackupDestination deletes destination id. ErrConflict: a job uses it.
+func DeleteBackupDestination(ctx context.Context, db DB, id int64) error {
+	var used bool
+	if err := db.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM backup_jobs WHERE destination_id = $1)", id).Scan(&used); err != nil {
+		return err
+	}
+	if used {
+		return ErrConflict
+	}
+	return affected(db.Exec(ctx, "DELETE FROM backup_destinations WHERE id = $1", id))
+}
+
+// BackupJob is a scheduled backup to one destination.
+type BackupJob struct {
+	ID            int64      `json:"id"`
+	Name          string     `json:"name"`
+	DestinationID int64      `json:"destinationId"`
+	Destination   string     `json:"destination"`
+	Cron          string     `json:"cron"`
+	KeepLast      int        `json:"keepLast"`
+	Enabled       bool       `json:"enabled"`
+	PublicKey     string     `json:"publicKey"`
+	Updated       time.Time  `json:"updatedAt"`
+	Last          *BackupRun `json:"lastRun"`
+}
+
+const backupJobCols = `j.id, j.name, j.destination_id, d.name, j.cron, j.keep_last, j.enabled, j.public_key, j.updated_at`
+
+func scanBackupJob(r pgx.Row) (j BackupJob, err error) {
+	err = r.Scan(&j.ID, &j.Name, &j.DestinationID, &j.Destination, &j.Cron, &j.KeepLast, &j.Enabled, &j.PublicKey, &j.Updated)
+	return j, err
+}
+
+// ListBackupJobs returns every job by name, each with its newest run.
+func ListBackupJobs(ctx context.Context, db DB) ([]BackupJob, error) {
+	rows, err := db.Query(ctx, "SELECT "+backupJobCols+" FROM backup_jobs j JOIN backup_destinations d ON d.id = j.destination_id ORDER BY lower(j.name)")
+	if err != nil {
+		return nil, err
+	}
+	jobs, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (BackupJob, error) { return scanBackupJob(r) })
+	if err != nil {
+		return nil, err
+	}
+	for i := range jobs {
+		runs, err := ListBackupRuns(ctx, db, jobs[i].ID, 1)
+		if err != nil {
+			return nil, err
+		}
+		if len(runs) > 0 {
+			jobs[i].Last = &runs[0]
+		}
+	}
+	return jobs, nil
+}
+
+// GetBackupJob returns job id or ErrNotFound.
+func GetBackupJob(ctx context.Context, db DB, id int64) (BackupJob, error) {
+	j, err := scanBackupJob(db.QueryRow(ctx, "SELECT "+backupJobCols+" FROM backup_jobs j JOIN backup_destinations d ON d.id = j.destination_id WHERE j.id = $1", id))
+	return j, one(err)
+}
+
+// SaveBackupJob inserts j when j.ID is 0, else updates it, and returns its id. ErrConflict: the
+// name is taken; ErrNotFound: no job j.ID or no destination j.DestinationID.
+func SaveBackupJob(ctx context.Context, db DB, j BackupJob) (int64, error) {
+	var ok bool
+	if err := db.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM backup_destinations WHERE id = $1)", j.DestinationID).Scan(&ok); err != nil {
+		return 0, err
+	}
+	if !ok {
+		return 0, ErrNotFound
+	}
+	if j.ID == 0 {
+		err := db.QueryRow(ctx, `INSERT INTO backup_jobs (name, destination_id, cron, keep_last, enabled, public_key)
+			VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`, j.Name, j.DestinationID, j.Cron, j.KeepLast, j.Enabled, j.PublicKey).Scan(&j.ID)
+		return j.ID, conflict(err)
+	}
+	tag, err := db.Exec(ctx, `UPDATE backup_jobs SET name = $2, destination_id = $3, cron = $4, keep_last = $5, enabled = $6,
+		public_key = $7, updated_at = now() WHERE id = $1`, j.ID, j.Name, j.DestinationID, j.Cron, j.KeepLast, j.Enabled, j.PublicKey)
+	if err != nil {
+		return 0, conflict(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return 0, ErrNotFound
+	}
+	return j.ID, nil
+}
+
+// DeleteBackupJob deletes job id with its history; the objects stay in the bucket.
+// shortcut: a deleted job's backups stay in the bucket unlisted, offer to delete them when operators ask (TD-275)
+func DeleteBackupJob(ctx context.Context, db DB, id int64) error {
+	return affected(db.Exec(ctx, "DELETE FROM backup_jobs WHERE id = $1", id))
+}
+
+// BackupRun is one backup of a job, queued, running or finished.
+type BackupRun struct {
+	ID         int64      `json:"id"`
+	JobID      int64      `json:"jobId"`
+	Trigger    string     `json:"trigger"` // schedule, manual or safety
+	Status     string     `json:"status"`  // queued, running, succeeded or failed
+	QueuedAt   time.Time  `json:"queuedAt"`
+	StartedAt  *time.Time `json:"startedAt"`
+	FinishedAt *time.Time `json:"finishedAt"`
+	Size       *int64     `json:"sizeBytes"`
+	ObjectKey  *string    `json:"objectKey"`
+	Error      *string    `json:"error"`
+}
+
+const backupRunCols = `id, job_id, trigger, status, queued_at, started_at, finished_at, size_bytes, object_key, error`
+
+func scanBackupRun(r pgx.Row) (b BackupRun, err error) {
+	err = r.Scan(&b.ID, &b.JobID, &b.Trigger, &b.Status, &b.QueuedAt, &b.StartedAt, &b.FinishedAt, &b.Size, &b.ObjectKey, &b.Error)
+	return b, err
+}
+
+// ListBackupRuns returns the newest limit runs of job, newest first.
+func ListBackupRuns(ctx context.Context, db DB, job int64, limit int) ([]BackupRun, error) {
+	rows, err := db.Query(ctx, "SELECT "+backupRunCols+" FROM backup_runs WHERE job_id = $1 ORDER BY id DESC LIMIT $2", job, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (BackupRun, error) { return scanBackupRun(r) })
+}
+
+// GetBackupRun returns run id or ErrNotFound.
+func GetBackupRun(ctx context.Context, db DB, id int64) (BackupRun, error) {
+	b, err := scanBackupRun(db.QueryRow(ctx, "SELECT "+backupRunCols+" FROM backup_runs WHERE id = $1", id))
+	return b, one(err)
+}
+
+// QueueBackup queues a run of job and returns its id. A scheduled run names its cron minute, and a
+// minute already queued returns ErrConflict.
+func QueueBackup(ctx context.Context, db DB, job int64, trigger string, minute *time.Time, user *int64) (int64, error) {
+	var id int64
+	err := db.QueryRow(ctx, `INSERT INTO backup_runs (job_id, trigger, status, scheduled_for, requested_by_user_id)
+		VALUES ($1, $2, 'queued', $3, $4) RETURNING id`, job, trigger, minute, user).Scan(&id)
+	return id, conflict(err)
+}
+
+// ClaimBackup marks the oldest queued run running and returns it, or ErrNotFound. The caller holds
+// LockBackup, so no other claim races it.
+func ClaimBackup(ctx context.Context, db DB) (BackupRun, error) {
+	b, err := scanBackupRun(db.QueryRow(ctx, `UPDATE backup_runs SET status = 'running', started_at = now()
+		WHERE id = (SELECT id FROM backup_runs WHERE status = 'queued' ORDER BY id LIMIT 1) RETURNING `+backupRunCols))
+	return b, one(err)
+}
+
+// StartBackup inserts a running run of job, for a backup the caller runs at once (the safety backup).
+func StartBackup(ctx context.Context, db DB, job int64, trigger string) (BackupRun, error) {
+	b, err := scanBackupRun(db.QueryRow(ctx, `INSERT INTO backup_runs (job_id, trigger, status, started_at)
+		VALUES ($1, $2, 'running', now()) RETURNING `+backupRunCols, job, trigger))
+	return b, err
+}
+
+// FinishBackup records the end of run id: succeeded with its object and size, or failed with msg.
+func FinishBackup(ctx context.Context, db DB, id int64, key string, size int64, msg string) error {
+	status, k, s, e := "succeeded", &key, &size, (*string)(nil)
+	if msg != "" {
+		status, k, s, e = "failed", nil, nil, &msg
+	}
+	return affected(db.Exec(ctx, `UPDATE backup_runs SET status = $2, finished_at = now(), object_key = $3, size_bytes = $4, error = $5
+		WHERE id = $1`, id, status, k, s, e))
+}
+
+// FailInterruptedBackups fails the runs a stopped server left running. The caller holds LockBackup.
+func FailInterruptedBackups(ctx context.Context, db DB) error {
+	_, err := db.Exec(ctx, `UPDATE backup_runs SET status = 'failed', finished_at = now(),
+		error = 'the server stopped during the backup' WHERE status = 'running'`)
+	return err
+}
+
+// ExpiredBackups returns the succeeded runs of job beyond its newest keep, oldest first.
+// shortcut: failed runs are never pruned, keep the newest few hundred when a history grows long (TD-274)
+func ExpiredBackups(ctx context.Context, db DB, job int64, keep int) ([]BackupRun, error) {
+	rows, err := db.Query(ctx, "SELECT "+backupRunCols+` FROM backup_runs WHERE job_id = $1 AND status = 'succeeded'
+		ORDER BY id DESC OFFSET $2`, job, keep)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (BackupRun, error) { return scanBackupRun(r) })
+}
+
+// DeleteBackupRun deletes the history row of run id.
+func DeleteBackupRun(ctx context.Context, db DB, id int64) error {
+	_, err := db.Exec(ctx, "DELETE FROM backup_runs WHERE id = $1", id)
+	return err
+}
+
+// SchemaVersion returns the newest applied migration's number and file name.
+func SchemaVersion(ctx context.Context, db DB) (int, string, error) {
+	var v int
+	var name string
+	err := db.QueryRow(ctx, "SELECT version, name FROM schema_migrations ORDER BY version DESC LIMIT 1").Scan(&v, &name)
+	return v, name, err
+}
+
+// RecordSafetyBackup adds the safety backup a live restore took to the restored history, when the
+// restored database still has its job.
+func RecordSafetyBackup(ctx context.Context, db DB, job int64, started time.Time, key string, size int64) error {
+	_, err := db.Exec(ctx, `INSERT INTO backup_runs (job_id, trigger, status, started_at, finished_at, size_bytes, object_key)
+		SELECT $1, 'safety', 'succeeded', $2, now(), $3, $4 WHERE EXISTS (SELECT 1 FROM backup_jobs WHERE id = $1)`, job, started, size, key)
+	return err
+}

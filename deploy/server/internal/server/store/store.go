@@ -27,6 +27,8 @@ const (
 	LockBootstrap = 3
 	// LockAuditChain is held by each audit sealer pass for its transaction (ADR 0022).
 	LockAuditChain = 4
+	// LockBackup is held, on a connection of its own, while a database backup or restore runs (ADR 0047).
+	LockBackup = 5
 )
 
 // XactLock takes advisory lock key until tx ends.

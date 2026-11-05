@@ -102,3 +102,37 @@ func TestKey(t *testing.T) {
 		t.Errorf("Key = %q, want %q", got, want)
 	}
 }
+
+// TestUpload: a stream of several parts arrives whole; a stream that fails leaves no object.
+func TestUpload(t *testing.T) {
+	s := objectstest.S3(t)
+	ctx := context.Background()
+	data := bytes.Repeat([]byte("0123456789abcdef"), (8<<20)/16*2+100)
+	n, err := s.Upload(ctx, "big", bytes.NewReader(data))
+	if err != nil || n != int64(len(data)) {
+		t.Fatalf("upload: %d %v", n, err)
+	}
+	r, err := s.Get(ctx, "big")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := io.ReadAll(r)
+	r.Close()
+	if !bytes.Equal(got, data) {
+		t.Fatalf("read back %d bytes", len(got))
+	}
+	if n, err := s.Upload(ctx, "empty", bytes.NewReader(nil)); err != nil || n != 0 {
+		t.Fatalf("empty: %d %v", n, err)
+	}
+	broken := io.MultiReader(bytes.NewReader(data[:100]), iotest{})
+	if _, err := s.Upload(ctx, "broken", broken); err == nil {
+		t.Fatal("a failed stream uploaded")
+	}
+	if _, err := s.Size(ctx, "broken"); !errors.Is(err, objects.ErrNotFound) {
+		t.Fatalf("broken object: %v", err)
+	}
+}
+
+type iotest struct{}
+
+func (iotest) Read([]byte) (int, error) { return 0, errors.New("dump failed") }

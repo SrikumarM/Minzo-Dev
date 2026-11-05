@@ -14,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go"
 )
 
@@ -168,3 +169,55 @@ func notFound(err error) bool {
 	var status interface{ HTTPStatusCode() int }
 	return errors.As(err, &status) && status.HTTPStatusCode() == 404
 }
+
+// partSize is the size of each part Upload sends but the last; S3 needs at least 5 MiB.
+// shortcut: fixed 8 MiB parts cap an upload at 10 000 parts, about 80 GB, size parts from an expected size when a database grows past that (TD-273)
+const partSize = 8 << 20
+
+// Upload streams r to key as a multipart upload and returns the bytes written. Only a nil error
+// from r completes the upload: any error aborts it, so a cut-off stream leaves no object.
+func (s *S3) Upload(ctx context.Context, key string, r io.Reader) (int64, error) {
+	up, err := s.client.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{Bucket: &s.bucket, Key: &key})
+	if err != nil {
+		return 0, fmt.Errorf("object store: upload %s: %w", key, err)
+	}
+	size, err := s.parts(ctx, key, up.UploadId, r)
+	if err != nil {
+		_, _ = s.client.AbortMultipartUpload(context.WithoutCancel(ctx), &s3.AbortMultipartUploadInput{Bucket: &s.bucket, Key: &key, UploadId: up.UploadId})
+		return 0, err
+	}
+	return size, nil
+}
+
+func (s *S3) parts(ctx context.Context, key string, id *string, r io.Reader) (int64, error) {
+	var done []types.CompletedPart
+	var size int64
+	buf := make([]byte, partSize)
+	for n := int32(1); ; n++ {
+		k, err := io.ReadFull(r, buf)
+		if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+			return 0, err
+		}
+		last := err != nil
+		if k > 0 || len(done) == 0 {
+			out, err := s.client.UploadPart(ctx, &s3.UploadPartInput{Bucket: &s.bucket, Key: &key, UploadId: id, PartNumber: aws.Int32(n),
+				Body: bytes.NewReader(buf[:k]), ContentLength: aws.Int64(int64(k))})
+			if err != nil {
+				return 0, fmt.Errorf("object store: upload %s part %d: %w", key, n, err)
+			}
+			done = append(done, types.CompletedPart{ETag: out.ETag, PartNumber: aws.Int32(n)})
+			size += int64(k)
+		}
+		if last {
+			break
+		}
+	}
+	if _, err := s.client.CompleteMultipartUpload(ctx, &s3.CompleteMultipartUploadInput{Bucket: &s.bucket, Key: &key, UploadId: id,
+		MultipartUpload: &types.CompletedMultipartUpload{Parts: done}}); err != nil {
+		return 0, fmt.Errorf("object store: complete %s: %w", key, err)
+	}
+	return size, nil
+}
+
+// Name returns the bucket's name.
+func (s *S3) Name() string { return s.bucket }
