@@ -1,0 +1,393 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package api
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/batikair/pipelines/internal/server/backup"
+	"github.com/batikair/pipelines/internal/server/cronrunner"
+	"github.com/batikair/pipelines/internal/server/rbac"
+	"github.com/batikair/pipelines/internal/server/store"
+	"github.com/jackc/pgx/v5"
+)
+
+// backupRoutes declares the database backup routes (ADR 0047); table appends them.
+func (s *Server) backupRoutes() []route {
+	r := func(method, pattern string, perm rbac.Permission, h func(*call) error) route {
+		return route{Route: rbac.Route{Method: method, Pattern: pattern, Perm: perm, Judged: rbac.Global}, h: h}
+	}
+	const dest, job = "/api/backups/destinations", "/api/backups/jobs"
+	return []route{
+		r("GET", dest, rbac.BackupsView, s.backupDestinations),
+		r("POST", dest, rbac.BackupsManage, s.saveBackupDestination),
+		r("PUT", dest+"/{id}", rbac.BackupsManage, s.saveBackupDestination),
+		r("DELETE", dest+"/{id}", rbac.BackupsManage, s.deleteBackupDestination),
+		r("POST", dest+"/{id}/test", rbac.BackupsManage, s.testBackupDestination),
+		r("GET", job, rbac.BackupsView, s.backupJobs),
+		r("POST", job, rbac.BackupsManage, s.saveBackupJob),
+		r("PUT", job+"/{id}", rbac.BackupsManage, s.saveBackupJob),
+		r("DELETE", job+"/{id}", rbac.BackupsManage, s.deleteBackupJob),
+		r("POST", job+"/{id}/run", rbac.BackupsManage, s.runBackupJob),
+		r("GET", job+"/{id}/runs", rbac.BackupsView, s.backupRuns),
+		r("POST", "/api/backups/runs/{id}/restore", rbac.BackupsRestore, s.restoreBackup),
+	}
+}
+
+func (s *Server) backupDestinations(c *call) error {
+	ds, err := store.ListBackupDestinations(c.ctx(), s.pool)
+	if err != nil {
+		return err
+	}
+	writeJSON(c.w, http.StatusOK, map[string]any{"items": ds})
+	return nil
+}
+
+var (
+	bucketRule = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
+	regionRule = regexp.MustCompile(`^[a-z0-9-]{0,50}$`)
+)
+
+// saveBackupDestination creates a destination (POST) or replaces one (PUT). The artifact bucket is
+// refused: backups must not share its lifecycle rules or its pruner.
+func (s *Server) saveBackupDestination(c *call) error {
+	var b struct {
+		Name     string `json:"name"`
+		Bucket   string `json:"bucket"`
+		Prefix   string `json:"prefix"`
+		Region   string `json:"region"`
+		Endpoint string `json:"endpoint"`
+	}
+	if err := decode(c, &b); err != nil {
+		return err
+	}
+	d := store.BackupDestination{Name: strings.TrimSpace(b.Name), Bucket: strings.TrimSpace(b.Bucket), Prefix: strings.Trim(strings.TrimSpace(b.Prefix), "/"),
+		Region: strings.TrimSpace(b.Region), Endpoint: strings.TrimSpace(b.Endpoint)}
+	switch {
+	case d.Name == "" || len(d.Name) > 100:
+		return badRequest("name must be 1 to 100 characters")
+	case !bucketRule.MatchString(d.Bucket):
+		return badRequest("bucket must be an S3 bucket name: 3 to 63 lowercase letters, digits, '.' and '-'")
+	case d.Bucket == s.opts.Backups.S3.Bucket:
+		return badRequest("bucket %s is the artifact bucket (CI_S3_BUCKET); give backups a bucket of their own", d.Bucket)
+	case len(d.Prefix) > 200:
+		return badRequest("prefix must be at most 200 characters")
+	case !regionRule.MatchString(d.Region):
+		return badRequest("region must be a region name such as eu-west-1, or empty for CI_S3_REGION")
+	}
+	if d.Endpoint != "" {
+		if u, err := url.Parse(d.Endpoint); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || len(d.Endpoint) > 300 {
+			return badRequest("endpoint must be an absolute http or https URL, or empty for CI_S3_ENDPOINT")
+		}
+	}
+	action := "backup.destination.create"
+	if c.r.Method == http.MethodPut {
+		id, err := pathID(c, "id")
+		if err != nil {
+			return err
+		}
+		d.ID, action = id, "backup.destination.update"
+	}
+	err := s.tx(c, func(tx pgx.Tx) error {
+		id, err := store.SaveBackupDestination(c.ctx(), tx, d)
+		if err != nil {
+			return err
+		}
+		d.ID = id
+		return c.audit(tx, action, "backup_destination", itoa(id), map[string]any{"name": d.Name, "bucket": d.Bucket,
+			"prefix": d.Prefix, "region": d.Region, "endpoint": d.Endpoint})
+	})
+	switch {
+	case errors.Is(err, store.ErrConflict):
+		return conflictErr("a destination named %s exists", d.Name)
+	case errors.Is(err, store.ErrNotFound):
+		return notFound("destination")
+	case err != nil:
+		return err
+	}
+	saved, err := store.GetBackupDestination(c.ctx(), s.pool, d.ID)
+	if err != nil {
+		return err
+	}
+	writeJSON(c.w, map[bool]int{true: http.StatusCreated, false: http.StatusOK}[c.r.Method == http.MethodPost], saved)
+	return nil
+}
+
+func (s *Server) deleteBackupDestination(c *call) error {
+	id, err := pathID(c, "id")
+	if err != nil {
+		return err
+	}
+	err = s.tx(c, func(tx pgx.Tx) error {
+		d, err := store.GetBackupDestination(c.ctx(), tx, id)
+		if err != nil {
+			return err
+		}
+		if err := store.DeleteBackupDestination(c.ctx(), tx, id); err != nil {
+			return err
+		}
+		return c.audit(tx, "backup.destination.delete", "backup_destination", itoa(id), map[string]any{"name": d.Name, "bucket": d.Bucket})
+	})
+	switch {
+	case errors.Is(err, store.ErrConflict):
+		return refused(http.StatusConflict, "in_use", "a backup job uses this destination; delete the job or move it to another destination first")
+	case errors.Is(err, store.ErrNotFound):
+		return notFound("destination")
+	case err != nil:
+		return err
+	}
+	c.w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// testBackupDestination writes and deletes a probe object and answers {ok, error}.
+func (s *Server) testBackupDestination(c *call) error {
+	id, err := pathID(c, "id")
+	if err != nil {
+		return err
+	}
+	d, err := store.GetBackupDestination(c.ctx(), s.pool, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return notFound("destination")
+	}
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(c.ctx(), 30*time.Second)
+	defer cancel()
+	probe := s.opts.Backups.Probe(ctx, d)
+	out := map[string]any{"ok": probe == nil}
+	if probe != nil {
+		out["error"] = probe.Error()
+	}
+	if err := c.audit(s.pool, "backup.destination.test", "backup_destination", itoa(id), out); err != nil {
+		return err
+	}
+	writeJSON(c.w, http.StatusOK, out)
+	return nil
+}
+
+// backupJobJSON is a job with its key's fingerprint, which the history and the restore dialog show.
+type backupJobJSON struct {
+	store.BackupJob
+	KeyFingerprint string `json:"keyFingerprint"`
+}
+
+func jobJSON(j store.BackupJob) backupJobJSON {
+	out := backupJobJSON{BackupJob: j}
+	if k, err := backup.ParsePublic(j.PublicKey); err == nil {
+		out.KeyFingerprint = backup.Fingerprint(k)
+	}
+	return out
+}
+
+func (s *Server) backupJobs(c *call) error {
+	jobs, err := store.ListBackupJobs(c.ctx(), s.pool)
+	if err != nil {
+		return err
+	}
+	items := make([]backupJobJSON, len(jobs))
+	for i, j := range jobs {
+		items[i] = jobJSON(j)
+	}
+	var db string
+	if err := s.pool.QueryRow(c.ctx(), "SELECT current_database()").Scan(&db); err != nil {
+		return err
+	}
+	writeJSON(c.w, http.StatusOK, map[string]any{"items": items, "database": db})
+	return nil
+}
+
+// saveBackupJob creates a job (POST) or replaces one (PUT). The cron is read in UTC.
+func (s *Server) saveBackupJob(c *call) error {
+	var b struct {
+		Name          string `json:"name"`
+		DestinationID int64  `json:"destinationId"`
+		Cron          string `json:"cron"`
+		KeepLast      int    `json:"keepLast"`
+		Enabled       *bool  `json:"enabled"`
+		PublicKey     string `json:"publicKey"`
+	}
+	if err := decode(c, &b); err != nil {
+		return err
+	}
+	j := store.BackupJob{Name: strings.TrimSpace(b.Name), DestinationID: b.DestinationID, Cron: strings.TrimSpace(b.Cron),
+		KeepLast: b.KeepLast, Enabled: b.Enabled == nil || *b.Enabled, PublicKey: strings.TrimSpace(b.PublicKey)}
+	if j.Name == "" || len(j.Name) > 100 {
+		return badRequest("name must be 1 to 100 characters")
+	}
+	if _, err := cronrunner.Parse(j.Cron); err != nil {
+		return badRequest("cron: %v", err)
+	}
+	if j.KeepLast < 1 || j.KeepLast > 1000 {
+		return badRequest("keepLast must be an integer from 1 to 1000")
+	}
+	if _, err := backup.ParsePublic(j.PublicKey); err != nil {
+		return badRequest("publicKey: %v", err)
+	}
+	action := "backup.job.create"
+	if c.r.Method == http.MethodPut {
+		id, err := pathID(c, "id")
+		if err != nil {
+			return err
+		}
+		j.ID, action = id, "backup.job.update"
+	}
+	err := s.tx(c, func(tx pgx.Tx) error {
+		id, err := store.SaveBackupJob(c.ctx(), tx, j)
+		if err != nil {
+			return err
+		}
+		j.ID = id
+		return c.audit(tx, action, "backup_job", itoa(id), map[string]any{"name": j.Name, "destinationId": j.DestinationID,
+			"cron": j.Cron, "keepLast": j.KeepLast, "enabled": j.Enabled, "keyFingerprint": jobJSON(j).KeyFingerprint})
+	})
+	switch {
+	case errors.Is(err, store.ErrConflict):
+		return conflictErr("a backup job named %s exists", j.Name)
+	case errors.Is(err, store.ErrNotFound):
+		return notFound("backup job or destination")
+	case err != nil:
+		return err
+	}
+	saved, err := store.GetBackupJob(c.ctx(), s.pool, j.ID)
+	if err != nil {
+		return err
+	}
+	writeJSON(c.w, map[bool]int{true: http.StatusCreated, false: http.StatusOK}[c.r.Method == http.MethodPost], jobJSON(saved))
+	return nil
+}
+
+func (s *Server) pathBackupJob(c *call, db store.DB) (store.BackupJob, error) {
+	id, err := pathID(c, "id")
+	if err != nil {
+		return store.BackupJob{}, err
+	}
+	j, err := store.GetBackupJob(c.ctx(), db, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return j, notFound("backup job")
+	}
+	return j, err
+}
+
+func (s *Server) deleteBackupJob(c *call) error {
+	err := s.tx(c, func(tx pgx.Tx) error {
+		j, err := s.pathBackupJob(c, tx)
+		if err != nil {
+			return err
+		}
+		if err := store.DeleteBackupJob(c.ctx(), tx, j.ID); err != nil {
+			return err
+		}
+		return c.audit(tx, "backup.job.delete", "backup_job", itoa(j.ID), map[string]any{"name": j.Name})
+	})
+	if err != nil {
+		return err
+	}
+	c.w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// runBackupJob queues a run of the job; the leader's backup loop takes it.
+func (s *Server) runBackupJob(c *call) error {
+	var id int64
+	err := s.tx(c, func(tx pgx.Tx) error {
+		j, err := s.pathBackupJob(c, tx)
+		if err != nil {
+			return err
+		}
+		if id, err = store.QueueBackup(c.ctx(), tx, j.ID, "manual", nil, &c.p.User.ID); err != nil {
+			return err
+		}
+		return c.audit(tx, "backup.job.run", "backup_job", itoa(j.ID), map[string]any{"name": j.Name, "run": id})
+	})
+	if err != nil {
+		return err
+	}
+	s.opts.Backups.Wake()
+	run, err := store.GetBackupRun(c.ctx(), s.pool, id)
+	if err != nil {
+		return err
+	}
+	writeJSON(c.w, http.StatusAccepted, run)
+	return nil
+}
+
+// backupRuns lists the newest 100 runs of a job.
+// shortcut: one page of 100, no cursor, add one if a job's history needs paging (TD-276)
+func (s *Server) backupRuns(c *call) error {
+	j, err := s.pathBackupJob(c, s.pool)
+	if err != nil {
+		return err
+	}
+	runs, err := store.ListBackupRuns(c.ctx(), s.pool, j.ID, 100)
+	if err != nil {
+		return err
+	}
+	writeJSON(c.w, http.StatusOK, map[string]any{"items": runs})
+	return nil
+}
+
+// restoreBackup checks the key, the schema and the master key, then restores in the background in
+// maintenance mode and restarts the server (ADR 0047). The private key stays in this request's
+// memory and the restore's; it is never stored or logged.
+func (s *Server) restoreBackup(c *call) error {
+	var b struct {
+		Confirm              string `json:"confirm"`
+		PrivateKey           string `json:"privateKey"`
+		AcknowledgeMasterKey bool   `json:"acknowledgeMasterKey"`
+	}
+	if err := decode(c, &b); err != nil {
+		return err
+	}
+	id, err := pathID(c, "id")
+	if err != nil {
+		return err
+	}
+	run, err := store.GetBackupRun(c.ctx(), s.pool, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return notFound("backup")
+	}
+	if err != nil {
+		return err
+	}
+	var db string
+	if err := s.pool.QueryRow(c.ctx(), "SELECT current_database()").Scan(&db); err != nil {
+		return err
+	}
+	if b.Confirm != db {
+		return refused(http.StatusBadRequest, "confirm_mismatch", "type the database name %s to confirm the restore", db)
+	}
+	if run.Status != "succeeded" || run.ObjectKey == nil {
+		return refused(http.StatusConflict, "not_restorable", "only a succeeded backup can be restored")
+	}
+	key, err := backup.ParsePrivate(b.PrivateKey)
+	if err != nil {
+		return badRequest("privateKey: %v", err)
+	}
+	r := backup.LiveRestore{Run: run, Key: key, Acknowledged: b.AcknowledgeMasterKey, By: c.p.User.Username,
+		Stop: s.opts.StopLoops, Restart: s.opts.Restart}
+	ctx, cancel := context.WithTimeout(c.ctx(), time.Minute)
+	defer cancel()
+	h, err := s.opts.Backups.Prepare(ctx, r)
+	if errors.Is(err, backup.ErrMasterKey) {
+		return refused(http.StatusConflict, "master_key_mismatch", "%v; acknowledge it to restore anyway", err)
+	}
+	if err != nil {
+		return badRequest("%v", err)
+	}
+	// Written to the current database: a successful restore replaces it and writes backup.restore.
+	if err := c.audit(s.pool, "backup.restore_start", "backup_run", itoa(run.ID), map[string]any{"objectKey": *run.ObjectKey,
+		"schemaVersion": h.SchemaVersion, "serverVersion": h.ServerVersion, "masterKeyAcknowledged": b.AcknowledgeMasterKey}); err != nil {
+		return err
+	}
+	s.opts.Backups.Start(r)
+	writeJSON(c.w, http.StatusAccepted, map[string]any{"status": "restoring", "backup": h})
+	return nil
+}

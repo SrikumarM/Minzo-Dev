@@ -124,6 +124,9 @@ The catalogue is fixed by the product (`internal/server/rbac/catalogue.go`), in 
 | `retention.view` | Retention | View retention policies, storage usage and the dry run | Project |  | All | All | All |  | All | All |
 | `retention.edit` | Retention | Change a project or pipeline retention policy | Project |  | All |  |  |  |  |  |
 | `retention.defaults.edit` | Retention | Change the global default retention policy | Global |  | All |  |  |  |  |  |
+| `backups.view` | Backups | View backup destinations, backup jobs and their history | Global |  | All |  |  |  |  |  |
+| `backups.manage` | Backups | Create, change, delete and test backup destinations, and create, change, delete and run backup jobs | Global |  | All |  |  |  |  |  |
+| `backups.restore` | Backups | Restore the database from a backup, replacing all current data | Global |  | All |  |  |  |  |  |
 | `guide.view` | Guide | Read the Guide | Any |  | All | All | All | All | All | All |
 
 Notes:

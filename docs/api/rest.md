@@ -29,6 +29,7 @@ Field names in the response examples follow the data model. The examples show th
 - [Audit log](#audit-log)
 - [Guide](#guide)
 - [Webhooks](#webhooks)
+- [Backups](#backups)
 - [Open items](#open-items)
 
 ## Conventions
@@ -2753,6 +2754,70 @@ Permission: `retention.edit`. As the project route, for the pipeline; audit targ
 ### POST /api/projects/{p}/pipelines/{id}/retention/preview
 
 Permission: `retention.view`. The dry run for one pipeline, as the project route.
+
+## Backups
+
+Since 2026-11-05 ([ADR 0047](../adr/0047-database-backup-and-restore.md)). The server backs up its own database to S3 destinations on a schedule, encrypted to a public key whose private half it never holds. The operator guide is [../backup-and-restore.md](../backup-and-restore.md). Every route is global and needs `backups.view`, `backups.manage` or `backups.restore`; only Admin holds them by default ([../rbac.md](../rbac.md)). Every change writes an audit row: `backup.destination.create`, `.update`, `.delete`, `.test`, `backup.job.create`, `.update`, `.delete`, `.run`, `backup.restore_start`, then `backup.restore` or `backup.restore_failed`.
+
+While a restore runs, every API call answers `503` with code `maintenance` until the server restarts.
+
+### GET /api/backups/destinations
+
+Permission: `backups.view`. `{"items": [...]}`, each `{"id", "name", "bucket", "prefix", "region", "endpoint", "jobs", "updatedAt"}`, by name. `jobs` counts the jobs that use it. No credential is stored: a destination is reached with the artifact store's (`AWS_*`); an empty `region` or `endpoint` uses `CI_S3_REGION` or `CI_S3_ENDPOINT`.
+
+### POST /api/backups/destinations
+
+Permission: `backups.manage`. Body `{"name", "bucket", "prefix", "region", "endpoint"}`; `prefix`, `region` and `endpoint` are optional. `400 bad_request` for a name of more than 100 characters, a bucket that is not an S3 bucket name or is `CI_S3_BUCKET`, a region that is not a region name, or an endpoint that is not an absolute http or https URL. `409 conflict` for a taken name. Answers `201` with the destination.
+
+### PUT /api/backups/destinations/{id}
+
+Permission: `backups.manage`. Replaces the destination with the body, checked as on create. Answers `200`.
+
+### DELETE /api/backups/destinations/{id}
+
+Permission: `backups.manage`. `409 in_use` while a job uses it. Answers `204`.
+
+### POST /api/backups/destinations/{id}/test
+
+Permission: `backups.manage`. Writes and deletes the object `<prefix>/.agenthall-probe`. Answers `200` with `{"ok": true}` or `{"ok": false, "error": "..."}`.
+
+### GET /api/backups/jobs
+
+Permission: `backups.view`. `{"items": [...], "database": "ci"}`. Each item is `{"id", "name", "destinationId", "destination", "cron", "keepLast", "enabled", "publicKey", "keyFingerprint", "updatedAt", "lastRun"}`; `lastRun` is the newest history row or `null`. `database` is the name a restore must be confirmed with.
+
+### POST /api/backups/jobs
+
+Permission: `backups.manage`. Body `{"name", "destinationId", "cron", "keepLast", "enabled", "publicKey"}`. `cron` has five fields and is read in UTC. `keepLast`, 1 to 1000, is how many succeeded backups the job keeps; older ones are deleted from the bucket after each success. `enabled` defaults to `true`. `publicKey` is the line `agenthall-server backup keygen` prints. `400 bad_request` for any of them out of shape, `404 not_found` for an unknown destination, `409 conflict` for a taken name. Answers `201` with the job.
+
+### PUT /api/backups/jobs/{id}
+
+Permission: `backups.manage`. Replaces the job with the body, checked as on create. Answers `200`.
+
+### DELETE /api/backups/jobs/{id}
+
+Permission: `backups.manage`. Deletes the job and its history. Its objects stay in the bucket. Answers `204`.
+
+### POST /api/backups/jobs/{id}/run
+
+Permission: `backups.manage`. Queues a backup now; the leader runs one backup at a time across the cluster. Answers `202` with the history row.
+
+### GET /api/backups/jobs/{id}/runs
+
+Permission: `backups.view`. The newest 100 history rows: `{"items": [{"id", "jobId", "trigger", "status", "queuedAt", "startedAt", "finishedAt", "sizeBytes", "objectKey", "error"}]}`. `trigger` is `schedule`, `manual` or `safety` (taken before a live restore); `status` is `queued`, `running`, `succeeded` or `failed`.
+
+### POST /api/backups/runs/{id}/restore
+
+Permission: `backups.restore`. Replaces the whole database with a succeeded backup. Body `{"confirm": "<database>", "privateKey": "<the key file's text>", "acknowledgeMasterKey": false}`. The private key is used in memory and never stored or logged.
+
+| Refusal | Answer |
+|---|---|
+| `confirm` is not the database name (`GET /api/backups/jobs` `database`) | `400 confirm_mismatch` |
+| The row did not succeed | `409 not_restorable` |
+| The key is not a private key, is not the job's key, or the backup does not decrypt | `400 bad_request` |
+| The backup's schema is newer than this server | `400 bad_request` |
+| The backup was made under another `CI_MASTER_KEY`, and `acknowledgeMasterKey` is not `true` | `409 master_key_mismatch` |
+
+Otherwise it answers `202 {"status": "restoring", "backup": {header}}`. The server enters maintenance mode, stops its background work, takes a safety backup to the job's destination, restores in one transaction, migrates and exits so its restart policy starts it again. A failed restore leaves the data as it was; the server restarts either way.
 
 ## Open items
 

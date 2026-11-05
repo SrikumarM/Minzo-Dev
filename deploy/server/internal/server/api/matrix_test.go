@@ -41,7 +41,8 @@ var matrixCallers = []struct {
 }
 
 // matrixRow is one route. want has one letter per caller: y for a 2xx answer, n for 403, h for
-// 404 (hidden: the object is in a project the caller cannot read). An anonymous call gets 401,
+// 404 (hidden: the object is in a project the caller cannot read), v for 400 (past the gates, the
+// body refused: the restore, whose 2xx would replace the test database). An anonymous call gets 401,
 // except on a public route, where it gets the 2xx.
 type matrixRow struct {
 	method, pattern string
@@ -456,7 +457,8 @@ func matrixRows() []matrixRow {
 			return "/api/approvals/" + itoa(f.approval()) + "/reject", map[string]string{"comment": "no"}
 		}},
 	}, roleMatrixRows(), robotMatrixRows(), auditMatrixRows(), guideMatrixRows(), historyMatrixRows(), environmentMatrixRows(),
-		rerunMatrixRows(), leaseMatrixRows(), favouriteMatrixRows(), changeMatrixRows(), wizardMatrixRows(), templateMatrixRows(), notificationMatrixRows(), retentionMatrixRows())
+		rerunMatrixRows(), leaseMatrixRows(), favouriteMatrixRows(), changeMatrixRows(), wizardMatrixRows(), templateMatrixRows(), notificationMatrixRows(), retentionMatrixRows(),
+		backupMatrixRows())
 }
 
 // TestRoutePermissions covers plan R16: every route needs one catalogue permission, a signed-in
@@ -547,7 +549,7 @@ func TestMatrix(t *testing.T) {
 	for _, row := range rows {
 		for i, c := range matrixCallers {
 			got := call(row, &users[i])
-			if want := map[byte]string{'y': "2xx", 'n': "403", 'h': "404"}[row.want[i]]; class(got.Code) != want {
+			if want := map[byte]string{'y': "2xx", 'n': "403", 'h': "404", 'v': "400"}[row.want[i]]; class(got.Code) != want {
 				t.Errorf("%s %s as %s: status %d, want %s: %s", row.method, row.pattern, c.name, got.Code, want, got.Body.String())
 			}
 		}

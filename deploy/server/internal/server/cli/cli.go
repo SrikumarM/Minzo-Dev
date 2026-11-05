@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package cli runs the agenthall-server commands: serve, migrate, bootstrap-admin, audit verify,
-// seed-demo, task import and version (docs/configuration.md).
+// seed-demo, task import, backup keygen, restore and version (docs/configuration.md).
 package cli
 
 import (
@@ -44,6 +44,14 @@ commands:
   task import <folder|zip>              import a plugin task bundle (docs/plugin-sdk.md);
                                         exits 1 when refused, also for a version
                                         imported already
+  backup keygen --out <file>            write a new backup private key to <file> (mode 0600)
+                                        and print its public key for a backup job
+  restore --key <file> (--destination-url s3://<bucket>/<key> | --file <path>)
+          [--endpoint <url>] [--region <name>] [--force]
+          [--accept-master-key-mismatch]
+                                        replace the database with a backup, then migrate;
+                                        run it before serve; refuses a database with
+                                        tables unless --force (docs/backup-and-restore.md)
   version                               print the version
 `
 
@@ -75,6 +83,10 @@ func Run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 		return seedDemo(ctx, rest, getenv, stdout, stderr, log)
 	case cmd == "audit" && len(rest) > 0 && rest[0] == "verify":
 		return auditVerify(ctx, rest[1:], getenv, stdout, stderr, log)
+	case cmd == "backup" && len(rest) > 0 && rest[0] == "keygen":
+		return backupKeygen(rest[1:], stdout, stderr)
+	case cmd == "restore":
+		return restore(ctx, rest, getenv, stdout, stderr, log)
 	case cmd == "task" && len(rest) == 2 && rest[0] == "import":
 		return exit(log, taskImport(ctx, getenv, rest[1], stdout))
 	}

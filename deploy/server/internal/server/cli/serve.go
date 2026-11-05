@@ -21,6 +21,7 @@ import (
 
 	"github.com/batikair/pipelines/internal/server/api"
 	"github.com/batikair/pipelines/internal/server/auditchain"
+	"github.com/batikair/pipelines/internal/server/backup"
 	"github.com/batikair/pipelines/internal/server/compiler"
 	"github.com/batikair/pipelines/internal/server/config"
 	"github.com/batikair/pipelines/internal/server/cronrunner"
@@ -119,6 +120,13 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 	recompute := func(ctx context.Context, tx pgx.Tx, pipeline int64, sha string) error {
 		return gitprovider.Recompute(ctx, tx, cfg.PublicURL, pipeline, sha)
 	}
+	backups := (&backup.Service{Pool: pool, DatabaseURL: cfg.DatabaseURL, MasterKey: string(cfg.MasterKey), Log: log,
+		S3: objects.S3Options{Endpoint: cfg.S3Endpoint, Region: cfg.S3Region, Bucket: cfg.S3Bucket}}).Init()
+	// A live restore stops the loops but not the HTTP server, which answers 503 until restart
+	// closes, after the restore, and the server exits for its restart policy (ADR 0047).
+	serverCtx := ctx
+	restart := make(chan struct{})
+	var restartOnce sync.Once
 	// The background loops stop, and are waited for, before the pool closes.
 	var wg sync.WaitGroup
 	defer wg.Wait()
@@ -147,6 +155,7 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 					PublicURL: cfg.PublicURL, Sealer: sealer}).Run(ctx)
 			})
 			term.Go(func() { auditchain.NewSealer(pool, log, auditchain.Options{}).Run(ctx) })
+			term.Go(func() { backups.Run(ctx) })
 			watchdog.New(pool, log, watchdog.Options{Timeout: cfg.HeartbeatTimeout}).Run(ctx)
 			term.Wait()
 		})
@@ -180,12 +189,19 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 	mux := http.NewServeMux()
 	mux.Handle("GET /download/{name}", downloads(cfg.AgentDir))
 	// Outside the API's gates: the dispatch's job token is the proxy's only credential (ADR 0002).
-	mux.Handle(gitproxy.Pattern, proxy)
+	mux.Handle(gitproxy.Pattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if backups.Maintenance() {
+			http.Error(w, "the database is being restored from a backup", http.StatusServiceUnavailable)
+			return
+		}
+		proxy.ServeHTTP(w, r)
+	}))
 	mux.Handle("/", web.Handler())
 	mux.Handle("/api/", api.New(pool, roles, api.Options{SessionTTL: cfg.SessionTTL, TrustedProxies: cfg.TrustedProxies, Log: log,
 		Hub: hub, PollStop: pollStop, Sealer: sealer, Wake: worker.Wake, PublicURL: cfg.PublicURL, Mirrors: mirrors, Runs: creator,
 		Objects: objs, Tasks: comp.Tasks(), AgentDir: cfg.AgentDir, AgentVersion: version.Version, Notifier: sender,
-		ArtifactKeepRuns: cfg.ArtifactKeepRuns, ArtifactRetentionDays: cfg.ArtifactRetentionDays, LogRetentionDays: cfg.LogRetentionDays}))
+		ArtifactKeepRuns: cfg.ArtifactKeepRuns, ArtifactRetentionDays: cfg.ArtifactRetentionDays, LogRetentionDays: cfg.LogRetentionDays,
+		Backups: backups, StopLoops: stopLoops, Restart: func() { restartOnce.Do(func() { close(restart) }) }}))
 	// No WriteTimeout: a proxied checkout streams for as long as the pack takes.
 	srv := &http.Server{
 		Handler:           mux,
@@ -213,7 +229,8 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 	select {
 	case err := <-done:
 		return err
-	case <-ctx.Done():
+	case <-serverCtx.Done():
+	case <-restart:
 	}
 	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
@@ -222,6 +239,11 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 	}
 	if err := <-done; !errors.Is(err, http.ErrServerClosed) {
 		return err
+	}
+	select {
+	case <-restart:
+		return errors.New("a backup restore ended; exiting so the restart policy starts the server again")
+	default:
 	}
 	log.Info("stopped")
 	return nil

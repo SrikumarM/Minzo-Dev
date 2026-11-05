@@ -83,6 +83,9 @@ const (
 	RetentionView             Permission = "retention.view"
 	RetentionEdit             Permission = "retention.edit"
 	RetentionDefaultsEdit     Permission = "retention.defaults.edit"
+	BackupsView               Permission = "backups.view"
+	BackupsManage             Permission = "backups.manage"
+	BackupsRestore            Permission = "backups.restore"
 	GuideView                 Permission = "guide.view"
 )
 
@@ -224,6 +227,9 @@ var Catalogue = []Entry{
 	{RetentionView, "Retention", "Retention", "View retention policies, storage usage and the dry run", Project, false},
 	{RetentionEdit, "Retention", "Retention", "Change a project or pipeline retention policy", Project, false},
 	{RetentionDefaultsEdit, "Retention", "Retention", "Change the global default retention policy", Global, false},
+	{BackupsView, "Backups", "Backups", "View backup destinations, backup jobs and their history", Global, false},
+	{BackupsManage, "Backups", "Backups", "Create, change, delete and test backup destinations, and create, change, delete and run backup jobs", Global, false},
+	{BackupsRestore, "Backups", "Backups", "Restore the database from a backup, replacing all current data", Global, false},
 	{GuideView, "Guide", "Guide", "Read the Guide", Any, false},
 }
 

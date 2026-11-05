@@ -70,6 +70,8 @@ var (
 	errBadLogin     = &apiError{status: http.StatusUnauthorized, code: "unauthorized", msg: "wrong username or password"}
 	errRateLimited  = &apiError{status: http.StatusTooManyRequests, code: "rate_limited", msg: "too many attempts; wait a minute and try again"}
 	errInternal     = &apiError{status: http.StatusInternalServerError, code: "internal", msg: "internal error; the server log has the details"}
-	errPasswordDue  = &apiError{status: http.StatusForbidden, code: "password_change_required",
+	errMaintenance  = &apiError{status: http.StatusServiceUnavailable, code: "maintenance",
+		msg: "the database is being restored from a backup; AgentHall restarts when it is done, try again in a few minutes"}
+	errPasswordDue = &apiError{status: http.StatusForbidden, code: "password_change_required",
 		msg: "change your one-time password first", reason: "password_change_required"}
 )

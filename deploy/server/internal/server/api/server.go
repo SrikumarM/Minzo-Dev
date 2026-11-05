@@ -19,6 +19,7 @@ import (
 
 	"github.com/batikair/pipelines/internal/protocol"
 	"github.com/batikair/pipelines/internal/server/auth"
+	"github.com/batikair/pipelines/internal/server/backup"
 	"github.com/batikair/pipelines/internal/server/dispatcher"
 	"github.com/batikair/pipelines/internal/server/gitprovider"
 	"github.com/batikair/pipelines/internal/server/notify"
@@ -97,6 +98,11 @@ type Options struct {
 	ArtifactKeepRuns, ArtifactRetentionDays int
 	// LogRetentionDays is CI_LOG_RETENTION_DAYS, which the retention routes report beside the policy.
 	LogRetentionDays int
+	// Backups runs the database backups and restores (ADR 0047); nil: one with no bucket settings.
+	Backups *backup.Service
+	// StopLoops stops the server's background loops before a live restore, and Restart exits the
+	// server after it; nil: nothing.
+	StopLoops, Restart func()
 }
 
 // route is a declared route with its handler.
@@ -140,6 +146,15 @@ func newServer(pool *pgxpool.Pool, roles *rbac.Cache, o Options, extra ...route)
 	if o.Wake == nil {
 		o.Wake = func() {}
 	}
+	if o.Backups == nil {
+		o.Backups = (&backup.Service{Pool: pool, Log: o.Log}).Init()
+	}
+	if o.StopLoops == nil {
+		o.StopLoops = func() {}
+	}
+	if o.Restart == nil {
+		o.Restart = func() {}
+	}
 	if o.Heartbeat == 0 {
 		o.Heartbeat = 10 * time.Second
 	}
@@ -164,8 +179,14 @@ func newServer(pool *pgxpool.Pool, roles *rbac.Cache, o Options, extra ...route)
 	return s
 }
 
-// ServeHTTP serves the API.
-func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.ServeHTTP(w, r) }
+// ServeHTTP serves the API, or answers 503 to every call while a restore runs (ADR 0047).
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if s.opts.Backups.Maintenance() {
+		writeError(w, errMaintenance)
+		return
+	}
+	s.mux.ServeHTTP(w, r)
+}
 
 // Routes returns every declared route.
 func (s *Server) Routes() []rbac.Route {
@@ -269,7 +290,8 @@ func (s *Server) table() []route {
 		project(r("POST", "/api/approvals/{id}/approve", rbac.ApprovalsView, s.approve)),
 		project(r("POST", "/api/approvals/{id}/reject", rbac.ApprovalsView, s.reject)),
 	}, s.roleRoutes(), s.robotRoutes(), s.auditRoutes(), s.guideRoutes(), s.historyRoutes(), s.environmentRoutes(),
-		s.renewRoutes(), s.folderRoutes(), s.rerunRoutes(), s.leaseRoutes(), s.favouriteRoutes(), s.changeRoutes(), s.wizardRoutes(), s.templateRoutes(), s.notificationRoutes(), s.retentionRoutes())
+		s.renewRoutes(), s.folderRoutes(), s.rerunRoutes(), s.leaseRoutes(), s.favouriteRoutes(), s.changeRoutes(), s.wizardRoutes(), s.templateRoutes(), s.notificationRoutes(), s.retentionRoutes(),
+		s.backupRoutes())
 }
 
 func (s *Server) handle(rt route) http.HandlerFunc {
