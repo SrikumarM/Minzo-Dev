@@ -54,6 +54,13 @@ const theme = EditorView.theme({
   '.cm-tooltip': { backgroundColor: 'var(--panel)', border: '1px solid var(--rule)', color: 'var(--ink)' },
   '.cm-diagnostic-error': { borderLeftColor: 'var(--bad)' },
   '.cm-diagnostic-warning': { borderLeftColor: 'var(--warn)' },
+  // CodeMirror draws these marks as data: SVGs, which the CSP (img-src 'self') blocks; plain CSS instead
+  '.cm-lintRange': { backgroundImage: 'none', textDecoration: 'underline wavy', textUnderlineOffset: '3px' },
+  '.cm-lintRange-error': { textDecorationColor: 'var(--bad)' },
+  '.cm-lintRange-warning': { textDecorationColor: 'var(--warn)' },
+  '.cm-lint-marker': { content: 'none', width: '0.6em', height: '0.6em', margin: '0.35em 0.2em', borderRadius: '50%' },
+  '.cm-lint-marker-error': { backgroundColor: 'var(--bad)' },
+  '.cm-lint-marker-warning': { backgroundColor: 'var(--warn)' },
   // a faint rule at every indent level, the active block's guide stronger
   '.cm-ig': {
     backgroundImage: 'linear-gradient(var(--edge), var(--edge)), repeating-linear-gradient(to right, var(--rule) 0 1px, transparent 1px calc(var(--ig-unit, 2) * 1ch))',
