@@ -44,6 +44,7 @@ type Server struct {
 	mux     *http.ServeMux
 	disp    *dispatcher.Dispatcher
 	opts    Options
+	oidc    *auth.OIDC
 	// Release metadata is calculated once: listing a fleet must not reread and hash the binaries
 	// for every agent. Publishing a new release requires the same server restart that changes
 	// AgentVersion.
@@ -103,6 +104,9 @@ type Options struct {
 	// StopLoops stops the server's background loops before a live restore, and Restart exits the
 	// server after it; nil: nothing.
 	StopLoops, Restart func()
+	// OIDC is the OpenID Connect client of single sign-on (ADR 0048); nil: one with the guarded
+	// HTTP client.
+	OIDC *auth.OIDC
 }
 
 // route is a declared route with its handler.
@@ -155,6 +159,9 @@ func newServer(pool *pgxpool.Pool, roles *rbac.Cache, o Options, extra ...route)
 	if o.Restart == nil {
 		o.Restart = func() {}
 	}
+	if o.OIDC == nil {
+		o.OIDC = &auth.OIDC{}
+	}
 	if o.Heartbeat == 0 {
 		o.Heartbeat = 10 * time.Second
 	}
@@ -162,7 +169,7 @@ func newServer(pool *pgxpool.Pool, roles *rbac.Cache, o Options, extra ...route)
 		o.LostClaim = 30 * time.Second
 	}
 	s := &Server{pool: pool, rbac: roles, authn: &auth.Authenticator{DB: pool, Idle: o.SessionTTL},
-		proxies: o.TrustedProxies, log: o.Log, mux: http.NewServeMux(), disp: dispatcher.New(pool, o.Hub, o.Log, o.Sealer), opts: o,
+		proxies: o.TrustedProxies, log: o.Log, mux: http.NewServeMux(), disp: dispatcher.New(pool, o.Hub, o.Log, o.Sealer), opts: o, oidc: o.OIDC,
 		checkSlots: make(chan struct{}, maxChecksRunning)}
 	s.routes = append(s.table(), extra...)
 	for _, rt := range s.routes {
@@ -173,6 +180,8 @@ func newServer(pool *pgxpool.Pool, roles *rbac.Cache, o Options, extra ...route)
 	}
 	// Outside both tables: a host sends no session, token or X-Requested-With (KTD17).
 	s.mux.HandleFunc("POST /api/hooks/{id}", s.hook)
+	// Outside the table too: a provider's redirect sends no X-Requested-With (ADR 0048).
+	s.mux.HandleFunc("GET "+callbackPath, s.oidcCallback)
 	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, notFound("route").(*apiError))
 	})
@@ -291,7 +300,7 @@ func (s *Server) table() []route {
 		project(r("POST", "/api/approvals/{id}/reject", rbac.ApprovalsView, s.reject)),
 	}, s.roleRoutes(), s.robotRoutes(), s.auditRoutes(), s.guideRoutes(), s.historyRoutes(), s.environmentRoutes(),
 		s.renewRoutes(), s.folderRoutes(), s.rerunRoutes(), s.leaseRoutes(), s.favouriteRoutes(), s.changeRoutes(), s.wizardRoutes(), s.templateRoutes(), s.notificationRoutes(), s.retentionRoutes(),
-		s.backupRoutes())
+		s.backupRoutes(), s.ssoRoutes())
 }
 
 func (s *Server) handle(rt route) http.HandlerFunc {
@@ -328,6 +337,9 @@ func (s *Server) gates(c *call) error {
 	}
 	if caller.User.MustChangePassword && !c.rt.pending {
 		return errPasswordDue
+	}
+	if mfaDue(caller) && !c.rt.pending {
+		return errMFADue
 	}
 	if c.rt.SessionOnly && caller.Via != auth.ViaSession {
 		return forbidden("session_only", "this call needs a signed-in browser session, not an API token")

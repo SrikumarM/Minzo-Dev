@@ -30,6 +30,7 @@ Field names in the response examples follow the data model. The examples show th
 - [Guide](#guide)
 - [Webhooks](#webhooks)
 - [Backups](#backups)
+- [Single sign-on and second factor](#single-sign-on-and-second-factor)
 - [Open items](#open-items)
 
 ## Conventions
@@ -162,7 +163,9 @@ Set-Cookie: __Host-ci_session=…; Path=/; HttpOnly; Secure; SameSite=Strict
 
 The cookie has no expiry date, so the browser drops it when it closes. When `mustChangePassword` is `true`, the client must call `POST /api/me/password` next.
 
-Errors: `400 bad_request` (missing field), `401 unauthorized` (unknown user, wrong password or disabled user, all with the same body), `403 forbidden` (no `X-Requested-With`), `429 rate_limited`.
+When the user has a second factor ([ADR 0048](../adr/0048-oidc-sso-and-totp-mfa.md)), a right password answers `200` with `{"mfaRequired": true, "mfaToken": "…"}` and no cookie; the client sends the token and a code to `POST /api/auth/mfa` within five minutes.
+
+Errors: `400 bad_request` (missing field), `401 unauthorized` (unknown user, wrong password or disabled user, all with the same body), `403 forbidden` (no `X-Requested-With`), `403 sso_required` (right password, but "require single sign-on" is on, a provider is enabled and the user is not a global Admin), `429 rate_limited`.
 
 ### POST /api/auth/logout
 
@@ -193,6 +196,8 @@ Permission: a signed-in caller, session or token. Works while a one-time passwor
   }
 }
 ```
+
+`mfaEnabled` is true once the user confirmed a second factor. `mfaEnrolmentRequired` (only on `/api/me`) is true while "require a second factor" is on and the caller, signed in with a password, has none: every route but `GET /api/me`, the `/api/me/mfa` set-up routes, `POST /api/me/password` and logout then answers `403 mfa_enrolment_required`.
 
 `effective` is what the caller may do (since M14b). `global` maps each catalogue permission the caller holds globally to its scope, `all` or `own`; `projects` does the same for each project where the caller holds a role, judged as the server judges a route in that project: their role there replaces their global role for project-judged permissions, global-judged permissions come from the global role, and `guide.view` takes the widest scope of any role. A permission the caller does not hold is left out. The example is shortened. The web UI builds its menus and buttons from it.
 
@@ -2818,6 +2823,74 @@ Permission: `backups.restore`. Replaces the whole database with a succeeded back
 | The backup was made under another `CI_MASTER_KEY`, and `acknowledgeMasterKey` is not `true` | `409 master_key_mismatch` |
 
 Otherwise it answers `202 {"status": "restoring", "backup": {header}}`. The server enters maintenance mode, stops its background work, takes a safety backup to the job's destination, restores in one transaction, migrates and exits so its restart policy starts it again. A failed restore leaves the data as it was; the server restarts either way.
+
+## Single sign-on and second factor
+
+Since 2026-11-06 ([ADR 0048](../adr/0048-oidc-sso-and-totp-mfa.md)). Sign-in through OpenID Connect providers, and a TOTP second factor for local accounts. The set-up guide is [../sso.md](../sso.md). The provider and settings routes are global and need `auth.view` or `auth.manage`; only Admin holds them by default ([../rbac.md](../rbac.md)). Audit rows: `auth.oidc_provider_create`, `auth.oidc_provider_update`, `auth.oidc_provider_delete`, `auth.settings_update`, `auth.login` (with `"via": "oidc"`), `auth.login_failed`, `auth.mfa_failed`, `user.identity_link`, `user.mfa_enrol`, `user.mfa_disable`, `user.mfa_reset`.
+
+### GET /api/auth/sso
+
+Permission: none. Needs `X-Requested-With: ci`. The sign-in page's buttons: `{"providers": [{"id": 1, "label": "Sign in with Corp"}]}`, enabled providers only.
+
+### POST /api/auth/oidc/{id}/start
+
+Permission: none. Needs `X-Requested-With: ci`. Body `{"next": "/p/web"}` (optional; a path on this site, anything else becomes `/`). Sets the cookie `__Host-ci_oidc` (`SameSite=Lax`, ten minutes) that seals the state, nonce and PKCE verifier, and answers `{"url": "https://idp…/authorize?…"}` for the browser to go to. `404` for an unknown or disabled provider, `409 no_public_url` without `CI_PUBLIC_URL`, `502 provider_unreachable` when discovery fails.
+
+### GET /api/auth/oidc/callback
+
+Permission: none; the provider redirects the browser here, so no `X-Requested-With` is needed. The redirect URI to register with the provider is `CI_PUBLIC_URL` followed by `/api/auth/oidc/callback`. On success it starts a session and answers `303` to `next`. On failure it answers `303` to `/login?sso_error=<code>`, where code is `expired` (state cookie missing, old or not matching), `denied` (the provider returned an error), `provider` (discovery or the code exchange failed), `token` (the ID token failed a check), `domain` (no verified email in an allowed domain), `no_account` (no linked user and auto-create is off), `disabled` or `internal`. Never the provider's or the token's text.
+
+### POST /api/auth/mfa
+
+Permission: none. Needs `X-Requested-With: ci`. Body `{"token": "…", "code": "123456"}`; `code` is a 6-digit TOTP code or a recovery code (`abcd-efgh-ijkl-mnop`, case and dashes ignored). Counts against the login limits. Answers like a login: `200` with the session cookie and `{"user": …}`. A code works once. `401 unauthorized` for a wrong or used code, `401 mfa_expired` for an expired or forged token or one from before a password change, `429 rate_limited`.
+
+### GET /api/auth/providers
+
+Permission: `auth.view`. `{"items": [...], "redirectUri": "https://ci.example.com/api/auth/oidc/callback"}`, each `{"id", "name", "issuer", "clientId", "scopes", "buttonLabel", "enabled", "allowedDomains", "groupClaim", "groupRoles": [{"group", "role", "project"}], "autoCreate", "linkByEmail", "allowPrivate", "updatedAt"}`. The client secret is never returned.
+
+### POST /api/auth/providers
+
+Permission: `auth.manage`. Body as an item plus `"clientSecret"`, without `id` and `updatedAt`. `issuer` must be https without user info, query or fragment; `scopes` must include `openid` (default `openid profile email`); `groupRoles` need a `groupClaim`, an existing role and, for `project`, an existing project; `allowedDomains` are domain names. `400 bad_request` otherwise, `409 conflict` for a taken name. Answers `201` with the provider.
+
+### PUT /api/auth/providers/{id}
+
+Permission: `auth.manage`. Replaces the provider; an empty or absent `clientSecret` keeps the stored one. Answers `200`.
+
+### DELETE /api/auth/providers/{id}
+
+Permission: `auth.manage`. Users and their links stay; role assignments the provider's mapping made become hand-made ones. `204`.
+
+### POST /api/auth/providers/{id}/test
+
+Permission: `auth.manage`. Fetches the discovery document afresh: `{"ok": true, "authorizationEndpoint", "tokenEndpoint", "jwksUri"}` or `{"ok": false, "error": "…"}`.
+
+### GET /api/auth/settings
+
+Permission: `auth.view`. `{"requireSso": false, "requireMfa": false}`.
+
+### PUT /api/auth/settings
+
+Permission: `auth.manage`. Body as the answer. `requireSso` refuses password sign-in to users who are not global Admins while a provider is enabled. `requireMfa` makes local accounts set up a second factor before anything else.
+
+### GET /api/me/mfa
+
+Permission: a signed-in caller. `{"enabled": true, "required": false, "recoveryCodesLeft": 9, "hasPassword": true}`.
+
+### POST /api/me/mfa
+
+Permission: a signed-in session. Starts the set-up with a new secret: `{"secret": "BASE32…", "uri": "otpauth://totp/AgentHall:rm.lee?secret=…&issuer=AgentHall"}`. Not in force until confirmed. `409 conflict` when a second factor is on, `409 sso_account` for an account without a password.
+
+### POST /api/me/mfa/confirm
+
+Permission: a signed-in session. Body `{"code": "123456"}`. Turns the second factor on and answers `{"recoveryCodes": ["abcd-efgh-ijkl-mnop", …]}`, ten codes, shown once. `400 bad_request` for a wrong code, `409 conflict` without a started set-up.
+
+### DELETE /api/me/mfa
+
+Permission: a signed-in session. Body `{"code": "…"}`, a current code or a recovery code. Counts against the username login limits. `204`, `401 unauthorized` for a wrong code, `409 mfa_required` while the setting requires a second factor.
+
+### POST /api/users/{id}/mfa-reset
+
+Permission: `users.resetpassword`, a signed-in session, with the guards of a password reset. Removes the user's second factor and recovery codes. `204`, `404` when the user has none.
 
 ## Open items
 

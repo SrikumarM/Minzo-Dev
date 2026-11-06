@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/batikair/pipelines/internal/server/api"
+	"github.com/batikair/pipelines/internal/server/auth"
 	"github.com/batikair/pipelines/internal/server/auditchain"
 	"github.com/batikair/pipelines/internal/server/backup"
 	"github.com/batikair/pipelines/internal/server/compiler"
@@ -53,6 +54,8 @@ var (
 	gitCA       string
 	hostClient  = http.DefaultClient
 	objectStore objects.Store // nil: the S3 bucket of the settings
+	// oidcClient makes the single sign-on provider calls; nil: the guarded client (ADR 0048).
+	oidcClient *http.Client
 )
 
 // serve runs the server until ctx ends. ready, when set, is called with the listening address.
@@ -198,7 +201,7 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 	}))
 	mux.Handle("/", web.Handler())
 	mux.Handle("/api/", api.New(pool, roles, api.Options{SessionTTL: cfg.SessionTTL, TrustedProxies: cfg.TrustedProxies, Log: log,
-		Hub: hub, PollStop: pollStop, Sealer: sealer, Wake: worker.Wake, PublicURL: cfg.PublicURL, Mirrors: mirrors, Runs: creator,
+		Hub: hub, PollStop: pollStop, Sealer: sealer, OIDC: &auth.OIDC{Client: oidcClient}, Wake: worker.Wake, PublicURL: cfg.PublicURL, Mirrors: mirrors, Runs: creator,
 		Objects: objs, Tasks: comp.Tasks(), AgentDir: cfg.AgentDir, AgentVersion: version.Version, Notifier: sender,
 		ArtifactKeepRuns: cfg.ArtifactKeepRuns, ArtifactRetentionDays: cfg.ArtifactRetentionDays, LogRetentionDays: cfg.LogRetentionDays,
 		Backups: backups, StopLoops: stopLoops, Restart: func() { restartOnce.Do(func() { close(restart) }) }}))

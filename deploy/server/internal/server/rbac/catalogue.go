@@ -86,6 +86,8 @@ const (
 	BackupsView               Permission = "backups.view"
 	BackupsManage             Permission = "backups.manage"
 	BackupsRestore            Permission = "backups.restore"
+	AuthView                  Permission = "auth.view"
+	AuthManage                Permission = "auth.manage"
 	GuideView                 Permission = "guide.view"
 )
 
@@ -230,6 +232,8 @@ var Catalogue = []Entry{
 	{BackupsView, "Backups", "Backups", "View backup destinations, backup jobs and their history", Global, false},
 	{BackupsManage, "Backups", "Backups", "Create, change, delete and test backup destinations, and create, change, delete and run backup jobs", Global, false},
 	{BackupsRestore, "Backups", "Backups", "Restore the database from a backup, replacing all current data", Global, false},
+	{AuthView, "Sign-in", "Sign-in", "View the single sign-on providers and the sign-in settings", Global, false},
+	{AuthManage, "Sign-in", "Sign-in", "Add, change, delete and test single sign-on providers, and change the sign-in settings", Global, false},
 	{GuideView, "Guide", "Guide", "Read the Guide", Any, false},
 }
 

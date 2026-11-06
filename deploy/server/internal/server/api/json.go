@@ -137,13 +137,14 @@ type userJSON struct {
 	Email              string     `json:"email"`
 	Disabled           bool       `json:"disabled"`
 	MustChangePassword bool       `json:"mustChangePassword"`
+	MFAEnabled         bool       `json:"mfaEnabled"`
 	Roles              []roleJSON `json:"roles"`
 	CreatedAt          string     `json:"createdAt"`
 }
 
 func toUser(u store.User) userJSON {
 	return userJSON{ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Email: u.Email,
-		Disabled: u.Disabled, MustChangePassword: u.MustChangePassword, Roles: toRoles(u.Roles), CreatedAt: ts(u.CreatedAt)}
+		Disabled: u.Disabled, MustChangePassword: u.MustChangePassword, MFAEnabled: u.MFAEnabled, Roles: toRoles(u.Roles), CreatedAt: ts(u.CreatedAt)}
 }
 
 func toRoles(as []store.Assignment) []roleJSON {

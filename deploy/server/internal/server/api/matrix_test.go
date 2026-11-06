@@ -458,7 +458,7 @@ func matrixRows() []matrixRow {
 		}},
 	}, roleMatrixRows(), robotMatrixRows(), auditMatrixRows(), guideMatrixRows(), historyMatrixRows(), environmentMatrixRows(),
 		rerunMatrixRows(), leaseMatrixRows(), favouriteMatrixRows(), changeMatrixRows(), wizardMatrixRows(), templateMatrixRows(), notificationMatrixRows(), retentionMatrixRows(),
-		backupMatrixRows())
+		backupMatrixRows(), ssoMatrixRows())
 }
 
 // TestRoutePermissions covers plan R16: every route needs one catalogue permission, a signed-in
@@ -555,8 +555,13 @@ func TestMatrix(t *testing.T) {
 		}
 		got := call(row, nil)
 		want := http.StatusUnauthorized
-		if row.pattern == "/api/auth/login" {
+		switch row.pattern {
+		case "/api/auth/login", "/api/auth/sso":
 			want = http.StatusOK
+		case "/api/auth/oidc/{id}/start":
+			want = http.StatusNotFound
+		case "/api/auth/mfa":
+			want = http.StatusBadRequest
 		}
 		if got.Code != want {
 			t.Errorf("%s %s anonymous: status %d, want %d", row.method, row.pattern, got.Code, want)

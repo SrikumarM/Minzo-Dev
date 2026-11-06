@@ -18,6 +18,7 @@ import (
 
 	"github.com/batikair/pipelines/internal/server/auth"
 	"github.com/batikair/pipelines/internal/server/rbac"
+	"github.com/batikair/pipelines/internal/server/secrets"
 	"github.com/batikair/pipelines/internal/server/store"
 	"github.com/batikair/pipelines/internal/server/store/storetest"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -42,6 +43,9 @@ func newEnvWith(t *testing.T, o Options, extra ...route) *env {
 		t.Fatal(err)
 	}
 	o.SessionTTL, o.Log = time.Hour, slog.New(slog.NewTextHandler(io.Discard, nil))
+	if o.Sealer == nil {
+		o.Sealer, _ = secrets.New(make([]byte, 32))
+	}
 	return &env{t: t, pool: pool, s: newServer(pool, roles, o, extra...)}
 }
 

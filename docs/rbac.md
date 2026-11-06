@@ -127,6 +127,8 @@ The catalogue is fixed by the product (`internal/server/rbac/catalogue.go`), in 
 | `backups.view` | Backups | View backup destinations, backup jobs and their history | Global |  | All |  |  |  |  |  |
 | `backups.manage` | Backups | Create, change, delete and test backup destinations, and create, change, delete and run backup jobs | Global |  | All |  |  |  |  |  |
 | `backups.restore` | Backups | Restore the database from a backup, replacing all current data | Global |  | All |  |  |  |  |  |
+| `auth.view` | Sign-in | View the single sign-on providers and the sign-in settings | Global |  | All |  |  |  |  |  |
+| `auth.manage` | Sign-in | Add, change, delete and test single sign-on providers, and change the sign-in settings | Global |  | All |  |  |  |  |  |
 | `guide.view` | Guide | Read the Guide | Any |  | All | All | All | All | All | All |
 
 Notes:

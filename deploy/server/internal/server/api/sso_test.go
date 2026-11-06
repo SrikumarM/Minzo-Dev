@@ -1,0 +1,463 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package api
+
+import (
+	"encoding/base32"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/batikair/pipelines/internal/server/auth"
+	"github.com/batikair/pipelines/internal/server/auth/oidctest"
+	"github.com/batikair/pipelines/internal/server/store"
+	"github.com/jackc/pgx/v5"
+)
+
+// ssoMatrixRows are the matrix rows of the sign-in routes; matrixRows appends them. The provider
+// routes use an issuer on loopback without "allow private", so Test never leaves the host.
+func ssoMatrixRows() []matrixRow {
+	body := func(f *fixtures) map[string]any {
+		return map[string]any{"name": "m" + f.next(), "issuer": "https://127.0.0.1:1", "clientId": "c", "clientSecret": "s", "enabled": true}
+	}
+	provider := func(f *fixtures) int64 {
+		id, err := store.SaveOIDCProvider(ctx, f.e.pool, store.OIDCProvider{Name: "x" + f.next(), Issuer: "https://127.0.0.1:1", ClientID: "c",
+			Secret: f.e.s.opts.Sealer.Seal(oidcSecretPurpose, []byte("s")), Scopes: "openid"})
+		if err != nil {
+			f.e.t.Fatal(err)
+		}
+		return id
+	}
+	secret := []byte("12345678901234567890")
+	mfa := func(f *fixtures, u store.User, confirmed bool) {
+		f.e.pool.Exec(ctx, "DELETE FROM user_mfa WHERE user_id = $1", u.ID)
+		f.e.pool.Exec(ctx, "INSERT INTO user_mfa (user_id, secret, confirmed_at) VALUES ($1, $2, CASE WHEN $3 THEN now() END)",
+			u.ID, f.e.s.opts.Sealer.Seal(mfaSecretPurpose, secret), confirmed)
+	}
+	code := func() string { return auth.TOTPCode(secret, time.Now()) }
+	return []matrixRow{
+		{"GET", "/api/auth/sso", "yyyyyyyy", static("/api/auth/sso", nil)},
+		{"POST", "/api/auth/oidc/{id}/start", "hhhhhhhh", static("/api/auth/oidc/999999/start", map[string]string{})},
+		{"POST", "/api/auth/mfa", "vvvvvvvv", static("/api/auth/mfa", map[string]string{})},
+		{"GET", "/api/auth/providers", "ynnnnnnn", static("/api/auth/providers", nil)},
+		{"POST", "/api/auth/providers", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) { return "/api/auth/providers", body(f) }},
+		{"PUT", "/api/auth/providers/{id}", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
+			return "/api/auth/providers/" + itoa(provider(f)), body(f)
+		}},
+		{"DELETE", "/api/auth/providers/{id}", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
+			return "/api/auth/providers/" + itoa(provider(f)), nil
+		}},
+		{"POST", "/api/auth/providers/{id}/test", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
+			return "/api/auth/providers/" + itoa(provider(f)) + "/test", nil
+		}},
+		{"GET", "/api/auth/settings", "ynnnnnnn", static("/api/auth/settings", nil)},
+		{"PUT", "/api/auth/settings", "ynnnnnnn", static("/api/auth/settings", map[string]bool{"requireSso": false, "requireMfa": false})},
+		{"GET", "/api/me/mfa", "yyyyyyyy", static("/api/me/mfa", nil)},
+		{"POST", "/api/me/mfa", "yyyyyyyy", func(f *fixtures, u store.User) (string, any) {
+			f.e.pool.Exec(ctx, "DELETE FROM user_mfa WHERE user_id = $1", u.ID)
+			return "/api/me/mfa", nil
+		}},
+		{"POST", "/api/me/mfa/confirm", "yyyyyyyy", func(f *fixtures, u store.User) (string, any) {
+			mfa(f, u, false)
+			return "/api/me/mfa/confirm", map[string]string{"code": code()}
+		}},
+		{"DELETE", "/api/me/mfa", "yyyyyyyy", func(f *fixtures, u store.User) (string, any) {
+			mfa(f, u, true)
+			return "/api/me/mfa", map[string]string{"code": code()}
+		}},
+		{"POST", "/api/users/{id}/mfa-reset", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
+			mfa(f, f.target, true)
+			return "/api/users/" + itoa(f.target.ID) + "/mfa-reset", nil
+		}},
+	}
+}
+
+// ssoEnv is an api env with a fake provider configured as provider id.
+type ssoEnv struct {
+	*env
+	idp   *oidctest.Provider
+	id    int64
+	admin store.User
+}
+
+func newSSOEnv(t *testing.T) *ssoEnv {
+	idp := oidctest.New("agenthall", "s3cret:&")
+	t.Cleanup(idp.Close)
+	e := newEnvWith(t, Options{PublicURL: "https://ci.example", OIDC: &auth.OIDC{Client: idp.Client()}})
+	admin := e.user("root", global("admin"))
+	store.CreateProject(ctx, e.pool, "web")
+	r := e.do(req{method: "POST", path: "/api/auth/providers", cookie: e.session(admin), csrf: true, body: map[string]any{
+		"name": "Corp", "issuer": idp.URL, "clientId": "agenthall", "clientSecret": "s3cret:&", "enabled": true, "allowPrivate": true,
+		"groupClaim": "groups", "autoCreate": true,
+		"groupRoles": []map[string]string{{"group": "ci-admins", "role": "admin"}, {"group": "web-devs", "role": "developer", "project": "WEB"}},
+	}}).want(http.StatusCreated)
+	m := r.json()
+	if _, leaked := m["clientSecret"]; leaked || strings.Contains(r.Body.String(), "s3cret") {
+		t.Fatal("the client secret came back:", r.Body.String())
+	}
+	return &ssoEnv{env: e, idp: idp, id: int64(m["id"].(float64)), admin: admin}
+}
+
+// signIn runs the browser's part of a sign-in as the provider's current user and returns the
+// callback's answer and the session cookie it set.
+func (e *ssoEnv) signIn(next string, tamper func(q url.Values)) (*http.Response, string) {
+	e.t.Helper()
+	r := e.do(req{method: "POST", path: "/api/auth/oidc/" + itoa(e.id) + "/start", csrf: true, body: map[string]string{"next": next}}).want(http.StatusOK)
+	var state *http.Cookie
+	for _, c := range r.Result().Cookies() {
+		if c.Name == oidcCookie {
+			state = c
+		}
+	}
+	if state == nil || state.SameSite != http.SameSiteLaxMode || !state.Secure || !state.HttpOnly || state.Path != "/" {
+		e.t.Fatalf("state cookie %+v", state)
+	}
+	authURL := r.json()["url"].(string)
+	hc := e.idp.Client()
+	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	ar, err := hc.Get(authURL)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	back, _ := url.Parse(ar.Header.Get("Location"))
+	if back.Host != "ci.example" || back.Path != callbackPath {
+		e.t.Fatalf("redirected to %s", back)
+	}
+	q := back.Query()
+	if tamper != nil {
+		tamper(q)
+	}
+	hr, _ := http.NewRequest("GET", callbackPath+"?"+q.Encode(), nil)
+	hr.AddCookie(state)
+	hr.RemoteAddr = "192.0.2.50:4000"
+	rec := newRecorder()
+	e.s.ServeHTTP(rec, hr)
+	res := rec.Result()
+	for _, c := range res.Cookies() {
+		if c.Name == auth.CookieName && c.Value != "" {
+			return res, c.Value
+		}
+	}
+	return res, ""
+}
+
+func TestOIDCSignIn(t *testing.T) {
+	e := newSSOEnv(t)
+
+	// The sign-in page lists the provider.
+	b := e.do(req{method: "GET", path: "/api/auth/sso", csrf: true}).want(http.StatusOK).Body.String()
+	if !strings.Contains(b, "Sign in with Corp") {
+		t.Fatal(b)
+	}
+
+	// A first sign-in creates the user, maps the groups and lands on next.
+	e.idp.SetUser(map[string]any{"sub": "u-1", "email": "Ana@corp.example", "email_verified": true, "name": "Ana Lim",
+		"preferred_username": "ana@corp.example", "groups": []string{"web-devs", "ci-admins"}})
+	res, cookie := e.signIn("/runs?x=1", nil)
+	if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/runs?x=1" || cookie == "" {
+		t.Fatalf("callback %d %s", res.StatusCode, res.Header.Get("Location"))
+	}
+	me := e.do(req{method: "GET", path: "/api/me", cookie: cookie}).want(http.StatusOK).Body.String()
+	if !strings.Contains(me, `"username":"ana"`) || !strings.Contains(me, `"role":"admin"`) || !strings.Contains(me, `"project":"web"`) {
+		t.Fatal(me)
+	}
+	if es := e.audits("auth.login"); len(es) != 1 || es[0].Data["via"] != "oidc" {
+		t.Fatalf("auth.login rows %+v", es)
+	}
+	u, _ := store.UserByName(ctx, e.pool, "ana")
+
+	// An admin's hand-made assignment survives; a group the token no longer names is removed.
+	store.CreateProject(ctx, e.pool, "other")
+	if _, err := e.pool.Exec(ctx, "INSERT INTO user_roles (user_id, role_id, project_id) SELECT $1, 'viewer', id FROM projects WHERE name = 'other'", u.ID); err != nil {
+		t.Fatal(err)
+	}
+	e.idp.SetUser(map[string]any{"sub": "u-1", "email": "ana@corp.example", "email_verified": true, "groups": []string{"ci-admins"}})
+	if _, c := e.signIn("/", nil); c == "" {
+		t.Fatal("second sign-in failed")
+	}
+	u, _ = store.UserByID(ctx, e.pool, u.ID)
+	if len(u.Roles) != 2 || u.Roles[0] != globalAdmin || u.Roles[1] != (store.Assignment{Role: "viewer", Project: "other"}) {
+		t.Fatalf("roles %+v", u.Roles)
+	}
+	// A token without the group claim changes nothing.
+	e.idp.SetUser(map[string]any{"sub": "u-1"})
+	e.signIn("/", nil)
+	if u2, _ := store.UserByID(ctx, e.pool, u.ID); len(u2.Roles) != 2 {
+		t.Fatalf("roles changed without a group claim: %+v", u2.Roles)
+	}
+
+	// An SSO session is not asked for the local second factor, even when it is required.
+	store.SetAuthSettings(ctx, e.pool, store.AuthSettings{RequireMFA: true})
+	_, c := e.signIn("/", nil)
+	e.do(req{method: "GET", path: "/api/projects", cookie: c}).want(http.StatusOK)
+	store.SetAuthSettings(ctx, e.pool, store.AuthSettings{})
+
+	// An open redirect in next is dropped.
+	if res, _ := e.signIn("//evil.example/x", nil); res.Header.Get("Location") != "/" {
+		t.Fatal(res.Header.Get("Location"))
+	}
+}
+
+func TestOIDCSignInRefusals(t *testing.T) {
+	e := newSSOEnv(t)
+	e.idp.SetUser(map[string]any{"sub": "u-9", "email": "x@corp.example", "email_verified": true})
+	fail := func(want string, tamper func(url.Values)) {
+		t.Helper()
+		res, c := e.signIn("/", tamper)
+		if c != "" || res.Header.Get("Location") != "/login?sso_error="+want {
+			t.Fatalf("got %s, cookie %q; want %s", res.Header.Get("Location"), c, want)
+		}
+	}
+	fail("expired", func(q url.Values) { q.Set("state", "forged") })
+	fail("provider", func(q url.Values) { q.Set("code", "replayed") })
+	fail("denied", func(q url.Values) { q.Set("error", "access_denied") })
+
+	// Allowed domains need a verified email in one of them.
+	e.pool.Exec(ctx, "UPDATE oidc_providers SET allowed_domains = '{corp.example}'")
+	e.idp.SetUser(map[string]any{"sub": "u-9", "email": "x@corp.example", "email_verified": false})
+	fail("domain", nil)
+
+	// Without auto-create, an unknown account is refused, and linking needs a verified email.
+	e.pool.Exec(ctx, "UPDATE oidc_providers SET auto_create = false, allowed_domains = '{}'")
+	e.idp.SetUser(map[string]any{"sub": "u-9", "email": "dev@corp.example", "email_verified": true})
+	fail("no_account", nil)
+	dev := e.user("dev")
+	e.pool.Exec(ctx, "UPDATE users SET email = 'Dev@corp.example' WHERE id = $1", dev.ID)
+	e.pool.Exec(ctx, "UPDATE oidc_providers SET link_by_email = true")
+	e.idp.SetUser(map[string]any{"sub": "u-9", "email": "dev@corp.example", "email_verified": false})
+	fail("no_account", nil)
+	e.idp.SetUser(map[string]any{"sub": "u-9", "email": "dev@corp.example", "email_verified": true})
+	if _, c := e.signIn("/", nil); c == "" {
+		t.Fatal("link by verified email failed")
+	}
+	if es := e.audits("user.identity_link"); len(es) != 1 || es[0].TargetID != itoa(dev.ID) {
+		t.Fatalf("link rows %+v", es)
+	}
+
+	// A disabled user is refused; a disabled provider is refused and not listed.
+	e.pool.Exec(ctx, "UPDATE users SET disabled = true WHERE id = $1", dev.ID)
+	fail("disabled", nil)
+	e.pool.Exec(ctx, "UPDATE oidc_providers SET enabled = false")
+	if b := e.do(req{method: "GET", path: "/api/auth/sso", csrf: true}).Body.String(); strings.Contains(b, "Corp") {
+		t.Fatal(b)
+	}
+	e.do(req{method: "POST", path: "/api/auth/oidc/" + itoa(e.id) + "/start", csrf: true, body: map[string]string{}}).want(http.StatusNotFound)
+	for _, ev := range e.audits("auth.login_failed") {
+		if s := ev.Data["reason"].(string); strings.Contains(s, "secret") || strings.Contains(s, ".") {
+			t.Fatalf("reason %q", s)
+		}
+	}
+}
+
+func TestOIDCProviderAdmin(t *testing.T) {
+	e := newSSOEnv(t)
+	c := e.session(e.admin)
+	path := "/api/auth/providers/" + itoa(e.id)
+	// Test fetches discovery.
+	if m := e.do(req{method: "POST", path: path + "/test", cookie: c, csrf: true}).want(http.StatusOK).json(); m["ok"] != true {
+		t.Fatal(m)
+	}
+	// An empty secret on update keeps the stored one.
+	p0, _ := store.GetOIDCProvider(ctx, e.pool, e.id)
+	e.do(req{method: "PUT", path: path, cookie: c, csrf: true, body: map[string]any{"name": "Corp", "issuer": e.idp.URL, "clientId": "agenthall",
+		"enabled": true, "allowPrivate": true}}).want(http.StatusOK)
+	p1, _ := store.GetOIDCProvider(ctx, e.pool, e.id)
+	if string(p0.Secret) != string(p1.Secret) {
+		t.Fatal("secret changed")
+	}
+	for _, bad := range []map[string]any{
+		{"name": "x", "issuer": "http://idp.example", "clientId": "c", "clientSecret": "s"},
+		{"name": "x", "issuer": "https://idp.example", "clientId": "c", "clientSecret": "s", "scopes": "profile"},
+		{"name": "x", "issuer": "https://idp.example", "clientId": "c", "clientSecret": "s", "groupClaim": "g", "groupRoles": []map[string]string{{"group": "a", "role": "nope"}}},
+		{"name": "x", "issuer": "https://idp.example", "clientId": "c", "clientSecret": "s", "allowedDomains": []string{"not a domain"}},
+		{"name": "x", "issuer": "https://idp.example", "clientId": "c"},
+	} {
+		e.do(req{method: "POST", path: "/api/auth/providers", cookie: c, csrf: true, body: bad}).want(http.StatusBadRequest)
+	}
+	// Without "allow private", a loopback issuer is refused by the guard.
+	e2 := newEnvWith(t, Options{PublicURL: "https://ci.example"})
+	a2 := e2.user("root", global("admin"))
+	r := e2.do(req{method: "POST", path: "/api/auth/providers", cookie: e2.session(a2), csrf: true, body: map[string]any{"name": "Corp",
+		"issuer": e.idp.URL, "clientId": "c", "clientSecret": "s", "enabled": true}}).want(http.StatusCreated)
+	m := e2.do(req{method: "POST", path: "/api/auth/providers/" + itoa(int64(r.json()["id"].(float64))) + "/test", cookie: e2.session(a2), csrf: true}).json()
+	if m["ok"] != false || !strings.Contains(m["error"].(string), "not allowed") {
+		t.Fatal(m)
+	}
+	// Delete keeps the users; the mapping's assignments become hand-made.
+	e.idp.SetUser(map[string]any{"sub": "u-1", "email": "a@corp.example", "email_verified": true, "groups": []string{"web-devs"}})
+	e.signIn("/", nil)
+	e.do(req{method: "DELETE", path: path, cookie: c, csrf: true}).want(http.StatusNoContent)
+	var src string
+	e.pool.QueryRow(ctx, "SELECT source FROM user_roles ur JOIN users u ON u.id = ur.user_id WHERE u.username = 'a'").Scan(&src)
+	if src != "" {
+		t.Fatalf("source %q", src)
+	}
+	for _, a := range []string{"auth.oidc_provider_create", "auth.oidc_provider_update", "auth.oidc_provider_delete"} {
+		if len(e.audits(a)) == 0 {
+			t.Errorf("no %s row", a)
+		}
+	}
+}
+
+func TestRequireSSO(t *testing.T) {
+	e := newSSOEnv(t)
+	dev := e.user("dev.tan")
+	e.do(req{method: "PUT", path: "/api/auth/settings", cookie: e.session(e.admin), csrf: true, body: map[string]bool{"requireSso": true}}).want(http.StatusOK)
+	r, c := e.login("dev.tan", password("dev.tan"), "192.0.2.1")
+	if r.Code != http.StatusForbidden || r.code() != "sso_required" || c != "" {
+		t.Fatalf("%d %s", r.Code, r.Body.String())
+	}
+	// A wrong password still says only "wrong".
+	if r, _ := e.login("dev.tan", "wrong-password", "192.0.2.2"); r.Code != http.StatusUnauthorized {
+		t.Fatal(r.Code)
+	}
+	// Admins keep the password as break-glass.
+	if _, c := e.login("root", password("root"), "192.0.2.3"); c == "" {
+		t.Fatal("admin refused")
+	}
+	// No enabled provider: the setting does nothing.
+	e.pool.Exec(ctx, "UPDATE oidc_providers SET enabled = false")
+	if _, c := e.login("dev.tan", password("dev.tan"), "192.0.2.4"); c == "" {
+		t.Fatal("refused without a provider")
+	}
+	_ = dev
+}
+
+// enrol sets up a second factor for u through the API and returns the secret and recovery codes.
+func enrol(e *env, cookie string) ([]byte, []string) {
+	e.t.Helper()
+	m := e.do(req{method: "POST", path: "/api/me/mfa", cookie: cookie, csrf: true}).want(http.StatusOK).json()
+	secret, err := base32Decode(m["secret"].(string))
+	if err != nil || !strings.HasPrefix(m["uri"].(string), "otpauth://totp/AgentHall:") {
+		e.t.Fatal(m, err)
+	}
+	e.do(req{method: "POST", path: "/api/me/mfa/confirm", cookie: cookie, csrf: true, body: map[string]string{"code": "000000"}}).want(http.StatusBadRequest)
+	r := e.do(req{method: "POST", path: "/api/me/mfa/confirm", cookie: cookie, csrf: true,
+		body: map[string]string{"code": auth.TOTPCode(secret, time.Now())}}).want(http.StatusOK).json()
+	var codes []string
+	for _, c := range r["recoveryCodes"].([]any) {
+		codes = append(codes, c.(string))
+	}
+	return secret, codes
+}
+
+func TestMFALogin(t *testing.T) {
+	e := newEnv(t)
+	u := e.user("dev.tan")
+	secret, codes := enrol(e, e.session(u))
+	if len(codes) != 10 {
+		t.Fatal(codes)
+	}
+	// A second enrolment is refused while one is on.
+	e.do(req{method: "POST", path: "/api/me/mfa", cookie: e.session(u), csrf: true}).want(http.StatusConflict)
+
+	// The password step answers a token, no session.
+	r, c := e.login("dev.tan", password("dev.tan"), "192.0.2.1")
+	m := r.want(http.StatusOK).json()
+	if c != "" || m["mfaRequired"] != true {
+		t.Fatalf("%s", r.Body.String())
+	}
+	tok := m["mfaToken"].(string)
+	n := 10
+	mfa := func(token, code string) resp {
+		n++ // a fresh address each time: the limits have their own test
+		return e.do(req{method: "POST", path: "/api/auth/mfa", csrf: true, addr: "192.0.2." + itoa(int64(n)), body: map[string]string{"token": token, "code": code}})
+	}
+	session := func(r resp) string {
+		for _, ck := range r.Result().Cookies() {
+			if ck.Name == auth.CookieName && ck.Value != "" {
+				return ck.Value
+			}
+		}
+		return ""
+	}
+	// The code used at enrolment is a replay; the next step's code works once.
+	mfa(tok, auth.TOTPCode(secret, time.Now())).want(http.StatusUnauthorized)
+	next := auth.TOTPCode(secret, time.Now().Add(30*time.Second))
+	if session(mfa(tok, next)) == "" {
+		t.Fatal("next step refused")
+	}
+	mfa(tok, next).want(http.StatusUnauthorized)
+	// A recovery code works once, typed in any case.
+	if session(mfa(tok, strings.ToUpper(codes[0]))) == "" {
+		t.Fatal("recovery code refused")
+	}
+	mfa(tok, codes[0]).want(http.StatusUnauthorized)
+	if m := e.do(req{method: "GET", path: "/api/me/mfa", cookie: e.session(u)}).json(); m["recoveryCodesLeft"] != float64(9) {
+		t.Fatal(m)
+	}
+	// A forged or tampered token is refused.
+	if r := mfa(tok[:len(tok)-2]+"AA", codes[1]); r.code() != "mfa_expired" {
+		t.Fatal(r.Body.String())
+	}
+	// A password reset voids an outstanding token.
+	store.InTx(ctx, e.pool, func(tx pgx.Tx) error {
+		h, _ := auth.HashPassword(ctx, "another-password-1")
+		return store.SetPassword(ctx, tx, u.ID, h, false)
+	})
+	if r := mfa(tok, codes[1]); r.code() != "mfa_expired" {
+		t.Fatal(r.Body.String())
+	}
+	if len(e.audits("auth.mfa_failed")) < 3 || len(e.audits("user.mfa_enrol")) != 1 {
+		t.Fatal("audit rows missing")
+	}
+}
+
+func TestMFAFailuresCountTowardLockout(t *testing.T) {
+	e := newEnv(t)
+	u := e.user("dev.tan")
+	enrol(e, e.session(u))
+	r, _ := e.login("dev.tan", password("dev.tan"), "192.0.2.1")
+	tok := r.json()["mfaToken"].(string)
+	var last resp
+	for range 6 {
+		last = e.do(req{method: "POST", path: "/api/auth/mfa", csrf: true, addr: "192.0.2.1", body: map[string]string{"token": tok, "code": "aaaa-bbbb"}})
+	}
+	if last.Code != http.StatusTooManyRequests {
+		t.Fatalf("status %d", last.Code)
+	}
+}
+
+func TestRequireMFAAndReset(t *testing.T) {
+	e := newEnv(t)
+	admin := e.user("root", global("admin"))
+	u := e.user("dev.tan", global("developer"))
+	ac := e.session(admin)
+	e.do(req{method: "PUT", path: "/api/auth/settings", cookie: ac, csrf: true, body: map[string]bool{"requireMfa": true}}).want(http.StatusOK)
+	enrol(e, ac) // the setting binds the admin too
+	c := e.session(u)
+	// Until enrolment, only the enrolment and pending routes answer.
+	r := e.do(req{method: "GET", path: "/api/projects", cookie: c}).want(http.StatusForbidden)
+	if r.code() != "mfa_enrolment_required" {
+		t.Fatal(r.Body.String())
+	}
+	e.do(req{method: "GET", path: "/api/me", cookie: c}).want(http.StatusOK)
+	// API tokens are unaffected.
+	e.do(req{method: "GET", path: "/api/projects", bearer: e.token(u)}).want(http.StatusOK)
+	secret, _ := enrol(e, c)
+	e.do(req{method: "GET", path: "/api/projects", cookie: c}).want(http.StatusOK)
+	// Turning it off is refused while required.
+	e.do(req{method: "DELETE", path: "/api/me/mfa", cookie: c, csrf: true, body: map[string]string{"code": auth.TOTPCode(secret, time.Now().Add(30*time.Second))}}).want(http.StatusConflict)
+
+	// An admin resets it; the user must enrol again.
+	e.do(req{method: "POST", path: "/api/users/" + itoa(u.ID) + "/mfa-reset", cookie: ac, csrf: true}).want(http.StatusNoContent)
+	e.do(req{method: "POST", path: "/api/users/" + itoa(u.ID) + "/mfa-reset", cookie: ac, csrf: true}).want(http.StatusNotFound)
+	e.do(req{method: "GET", path: "/api/projects", cookie: c}).want(http.StatusForbidden)
+	if es := e.audits("user.mfa_reset"); len(es) != 1 || es[0].ActorID != admin.ID {
+		t.Fatalf("reset rows %+v", es)
+	}
+	// Not required: turning off needs a valid code.
+	store.SetAuthSettings(ctx, e.pool, store.AuthSettings{})
+	secret, _ = enrol(e, c)
+	e.do(req{method: "DELETE", path: "/api/me/mfa", cookie: c, csrf: true, body: map[string]string{"code": "000000"}}).want(http.StatusUnauthorized)
+	e.do(req{method: "DELETE", path: "/api/me/mfa", cookie: c, csrf: true, body: map[string]string{"code": auth.TOTPCode(secret, time.Now().Add(30*time.Second))}}).want(http.StatusNoContent)
+}
+
+func newRecorder() *httptest.ResponseRecorder { return httptest.NewRecorder() }
+
+func base32Decode(s string) ([]byte, error) {
+	return base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(s)
+}

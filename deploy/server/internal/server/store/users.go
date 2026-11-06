@@ -26,6 +26,12 @@ type User struct {
 	// RBACVersion is the rbac_state version read with the user; a newer one than the cached role
 	// matrix makes the matrix reload (plan R25).
 	RBACVersion int64
+	// MFAEnabled is true once the user confirmed a TOTP second factor; RequireMFA is the sign-in
+	// setting read with the user (ADR 0048).
+	MFAEnabled, RequireMFA bool
+	// SessionVia is how the session the user was read through started ("password" or "oidc");
+	// empty when not read through a session.
+	SessionVia string
 }
 
 // Assignment is one role a user holds, globally (Project "") or in one project.
@@ -42,12 +48,14 @@ const userCols = `u.id, u.username, u.email, u.display_name, u.password_hash, u.
 		ORDER BY p.name NULLS FIRST, ur.role_id)
 		FROM user_roles ur LEFT JOIN projects p ON p.id = ur.project_id
 		WHERE ur.user_id = u.id), '[]'),
-	(SELECT version FROM rbac_state)`
+	(SELECT version FROM rbac_state),
+	EXISTS (SELECT 1 FROM user_mfa m WHERE m.user_id = u.id AND m.confirmed_at IS NOT NULL),
+	coalesce((SELECT require_mfa FROM auth_settings), false)`
 
 func scanUser(row pgx.Row, extra ...any) (User, error) {
 	var u User
 	err := row.Scan(append([]any{&u.ID, &u.Username, &u.Email, &u.DisplayName, &u.PasswordHash,
-		&u.MustChangePassword, &u.Disabled, &u.CreatedAt, &u.UpdatedAt, &u.Roles, &u.RBACVersion}, extra...)...)
+		&u.MustChangePassword, &u.Disabled, &u.CreatedAt, &u.UpdatedAt, &u.Roles, &u.RBACVersion, &u.MFAEnabled, &u.RequireMFA}, extra...)...)
 	return u, err
 }
 

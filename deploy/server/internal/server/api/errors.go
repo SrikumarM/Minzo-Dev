@@ -72,6 +72,8 @@ var (
 	errInternal     = &apiError{status: http.StatusInternalServerError, code: "internal", msg: "internal error; the server log has the details"}
 	errMaintenance  = &apiError{status: http.StatusServiceUnavailable, code: "maintenance",
 		msg: "the database is being restored from a backup; AgentHall restarts when it is done, try again in a few minutes"}
+	errSSORequired = &apiError{status: http.StatusForbidden, code: "sso_required",
+		msg: "this account signs in through single sign-on; use the provider button"}
 	errPasswordDue = &apiError{status: http.StatusForbidden, code: "password_change_required",
 		msg: "change your one-time password first", reason: "password_change_required"}
 )

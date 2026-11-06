@@ -29,7 +29,7 @@ func TestRoutesDocumented(t *testing.T) {
 		patterns = append(patterns, rt.method+" "+rt.pattern)
 	}
 	// GET /download/{name} is mounted by cli/serve.go, which this package cannot import.
-	patterns = append(patterns, "POST /api/hooks/{id}", gitproxy.Pattern, "GET /download/{name}")
+	patterns = append(patterns, "POST /api/hooks/{id}", "GET "+callbackPath, gitproxy.Pattern, "GET /download/{name}")
 	mux := http.NewServeMux()
 	for _, p := range patterns {
 		mux.HandleFunc(p, func(http.ResponseWriter, *http.Request) {})

@@ -57,6 +57,23 @@ func (s *Server) login(c *call) error {
 		}
 		return errBadLogin
 	}
+	required, err := s.ssoRequired(c.ctx(), u)
+	if err != nil {
+		return err
+	}
+	if required {
+		ev := store.Event{ActorID: u.ID, Action: "auth.login_failed", TargetType: "user", TargetID: strconv.FormatInt(u.ID, 10),
+			Data: map[string]any{"reason": "sso_required", "address": addr}}
+		if err := store.Audit(c.ctx(), s.pool, ev); err != nil {
+			return err
+		}
+		return errSSORequired
+	}
+	// A confirmed second factor: no session yet, only a short-lived token for the code step.
+	if u.MFAEnabled {
+		writeJSON(c.w, http.StatusOK, map[string]any{"mfaRequired": true, "mfaToken": s.sealPending(u)})
+		return nil
+	}
 	value, hash := auth.NewSessionID()
 	err = s.tx(c, func(tx pgx.Tx) error {
 		// A disable or reset that committed after the password check wins.

@@ -24,7 +24,9 @@ func (s *Server) me(c *call) error {
 	writeJSON(c.w, http.StatusOK, struct {
 		userJSON
 		Effective effective `json:"effective"`
-	}{toUser(c.p.User), e})
+		// MFAEnrolmentRequired: every route but enrolment answers 403 until a second factor is set up.
+		MFAEnrolmentRequired bool `json:"mfaEnrolmentRequired"`
+	}{toUser(c.p.User), e, mfaDue(c.caller)})
 	return nil
 }
 
