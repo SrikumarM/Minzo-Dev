@@ -320,6 +320,10 @@ An upgrade changes nothing until a policy sets a limit: runs are kept for ever a
 
 Migration 0029 adds the backup destinations, jobs and history ([ADR 0047](adr/0047-database-backup-and-restore.md)). No setting is added: destinations and jobs are configured in the web UI and reach their buckets with the artifact store's credentials and, unless a destination overrides them, `CI_S3_ENDPOINT` and `CI_S3_REGION`. Backups need `pg_dump`, `pg_restore` and `psql` 17 or newer in the server image (the Dockerfile installs `postgresql-client`). Jobs run on the leader, one backup at a time, and their cron is read in UTC. See [backup-and-restore.md](backup-and-restore.md).
 
+### Single sign-on and two-step sign-in (migration 0030)
+
+Migration 0030 adds the sign-in providers, the sign-in settings, provider links, the second factor and its recovery codes, a `via` column on sessions and a `source` column on role assignments ([ADR 0048](adr/0048-oidc-sso-and-totp-mfa.md)). No setting is added: providers and the two settings are configured in the web UI. Single sign-on needs `CI_PUBLIC_URL`, the base of the redirect URI `<CI_PUBLIC_URL>/api/auth/oidc/callback`. See [sso.md](sso.md).
+
 ### Values fixed by the design
 
 These values have no setting in v1. They are listed so operators know what to expect.

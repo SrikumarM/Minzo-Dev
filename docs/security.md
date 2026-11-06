@@ -316,6 +316,18 @@ The server backs up its database to S3 buckets ([ADR 0047](adr/0047-database-bac
 - **Credentials.** Destinations hold no credential. The server uses the artifact store's (`AWS_*` or the instance role), and refuses the artifact bucket itself as a destination. The database password reaches `pg_dump`, `pg_restore` and `psql` in `PGPASSWORD`, not on their command line.
 - **What stays sealed.** Connection credentials, secrets and secure files are in the backup still sealed with `CI_MASTER_KEY`; a restore under another master key needs an explicit acknowledgement, and those values then do not open.
 
+## Single sign-on and two-step sign-in
+
+People can sign in through OpenID Connect providers, and local accounts can add a TOTP second factor ([ADR 0048](adr/0048-oidc-sso-and-totp-mfa.md), [sso.md](sso.md)).
+
+- **Flow.** Authorization Code with PKCE (S256), `state` and `nonce`, run by the server. The state, nonce and code verifier are sealed with `CI_MASTER_KEY` into the cookie `__Host-ci_oidc` (`SameSite=Lax`, so it survives the provider's redirect back; ten minutes), and checked in constant time on the callback. The post-sign-in path is kept only when it is a path on this site.
+- **ID tokens.** Checked with the Go standard library only: RS256, PS256 or ES256 by a key from the provider's JWKS; `none` and HMAC algorithms are refused, the algorithm must fit the key, and `jku`, `jwk` and `x5u` headers are ignored. `iss` must equal the configured issuer, which must equal the discovery document's; `aud` must contain the client id and `azp` must be it; `exp` and `iat` allow 60 seconds of skew; `nonce` must match. An unknown `kid` refetches the JWKS at most once a minute.
+- **Outbound calls.** Discovery, JWKS and the token endpoint are https only, with timeouts, no redirects and no environment proxy. The dial guard refuses link-local, multicast and unspecified addresses always, and loopback and private addresses unless the provider's "allow private" box is ticked.
+- **Secrets.** The client secret is sealed with `CI_MASTER_KEY` (purpose `oidc.clientSecret`), never returned by the API and never audited. Provider error descriptions and token contents never reach a URL, a page or the audit log; failures record a reason code.
+- **Accounts.** A person is matched by issuer and subject. Linking to an existing user by email needs the admin's opt-in and a verified email, and an email two users share links neither. An account the server creates has no password. Group mappings change only the role assignments they made; the last enabled global Admin is never removed.
+- **Require SSO.** Password sign-in can be refused to everyone but global Admins, who keep it as break-glass.
+- **TOTP.** RFC 6238, SHA-1, 6 digits, 30-second steps, one step of drift. The 20-byte secret is sealed (purpose `mfa.totp`). A step at or before the last accepted one is refused, so a code works once. Ten recovery codes of 80 random bits are stored as SHA-256 hashes and work once each. Between the password and the code, the browser holds a sealed five-minute token (purpose `mfa.pending`) bound to the password hash, not a session. Codes count against the login limits. An admin reset needs `users.resetpassword` and the guards of a password reset, and is audited. Sessions that started through a provider are not asked for the local factor; API tokens are not affected.
+
 ## YAML resource limits
 
 The compiler rejects input that exceeds these limits, with a diagnostic:

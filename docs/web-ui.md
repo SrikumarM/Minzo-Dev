@@ -34,6 +34,7 @@ A call or field that is still deferred carries its tech-debt id, for example ([T
 22. [Notifications](#22-notifications)
 23. [Retention](#23-retention)
 24. [Database backups](#24-database-backups)
+25. [Sign-in and two-step sign-in](#25-sign-in-and-two-step-sign-in)
 
 ## 1. Layout and navigation
 
@@ -1083,3 +1084,19 @@ Added 2026-11-05 ([ADR 0047](adr/0047-database-backup-and-restore.md), operator 
 **Restore** asks for the private key file and the typed database name. **Restore database** stays disabled until both are given. The server's refusals (wrong key, missing object, newer schema) show in the dialog. A 409 `master_key_mismatch` adds the checkbox "Restore anyway: secrets made under another master key will not decrypt". Once accepted, the dialog says the server is restoring and restarting.
 
 **Maintenance banner.** While a restore runs, every API call answers `503 maintenance`. `lib/api.js` raises the window event `agenthall:maintenance`, and the shell shows a warning line above the page, "The database is being restored from a backup. AgentHall restarts when it is done; reload the page in a few minutes." The line goes away with the next successful call.
+
+## 25. Sign-in and two-step sign-in
+
+Added 2026-11-06 ([ADR 0048](adr/0048-oidc-sso-and-totp-mfa.md), set-up guide [sso.md](sso.md)).
+
+**Design plan.** Nothing new is introduced: the tokens of section 19, the Backups pattern for the admin screen, and the sign-in page's centred panel for the extra steps. The one decision is order on the sign-in page: when a provider is enabled its buttons come first, because that is how most people sign in then, and the password form follows under a hairline rule reading "or with a local account". The QR code is drawn in the browser as one SVG path (`lib/qr.js`, `ui/QrCode.jsx`), black on white in both themes so cameras read it, with the key in monospace beside it for typing. Copy names the feature "two-step sign-in" and the actions **Set up**, **Turn on**, **Turn off**, **Verify code**, **Reset two-step sign-in**.
+
+**Sign in** (`/login`). Provider buttons ("Sign in with Corp", or the provider's label) start `POST /api/auth/oidc/{id}/start` and go to the provider. A `?sso_error=` code shows as a plain sentence above the form. A right password for a user with a second factor turns the panel into **Enter your code**: one field that takes the 6-digit code or a recovery code, **Verify code**, and, once the five-minute token has expired, **Back to sign in**.
+
+**Set up two-step sign-in** is a page outside the shell, like Choose a password, shown when `/api/me` answers `mfaEnrolmentRequired` or any call answers `403 mfa_enrolment_required`.
+
+**My account** gets a **Two-step sign-in** panel between Password and API tokens. Off: a line saying what it adds, and **Set up**, which opens a dialog: the QR code, the key with Copy, the code field and **Turn on**; then the ten recovery codes in a two-column monospace list with Copy and **I saved the codes**. On: how many recovery codes are left, and **Turn off** (asks for a code) unless an admin requires it. An account without a password says its provider asks for the second step.
+
+**Sign-in** (`/admin/sign-in`, route `sign-in`, sidebar group Administration, shown with `auth.view`). The header reads "Sign-in", with **Add provider** for `auth.manage`. A **Settings** panel holds two checkboxes, saved on change: "Require single sign-on for everyone but global Admins" and "Require two-step sign-in for local accounts", each with a line of what it does. The redirect URI to register follows, with Copy. **Providers** lists name, issuer, client ID, how users are found ("Created on first sign-in", "Linked by email", "N group mappings") and an Enabled or Disabled chip; the row menu has **Test** (a toast with the result), **Edit** and **Delete**. The provider form is a `lg` dialog: name, issuer URL, client ID, client secret (never shown; empty on edit keeps it), scopes, button label, allowed email domains, four checkboxes, and **Group mappings**: the group claim and rows of group, role and project (or Global) with **Add mapping** and **Remove**.
+
+**Users** gets **Reset two-step sign-in** in a user's menu, for `users.resetpassword`, when the user has it on.

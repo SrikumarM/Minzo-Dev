@@ -379,6 +379,9 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	value, hash := auth.NewSessionID()
+	// shortcut: the session is not checked with the provider again, so a person removed there keeps
+	// it until CI_SESSION_TTL or the 7-day lifetime; add back-channel logout or a periodic refresh
+	// check when offboarding must end sessions at once (TD-277)
 	err = store.InTx(r.Context(), s.pool, func(tx pgx.Tx) error {
 		if err := store.CreateSSOSession(r.Context(), tx, u.ID, hash); err != nil {
 			return err
@@ -541,6 +544,9 @@ func usernameFrom(v string) string {
 
 // syncGroups applies the provider's group mappings when the token carries the group claim; a
 // token without it changes nothing (Google sends none; Entra ID drops it past 200 groups).
+// shortcut: mappings apply at sign-in only, and an overage pointer (_claim_names) is not followed;
+// sync on a schedule through the provider's API when group changes must apply mid-session or users
+// in many groups need mappings (TD-278)
 func (s *Server) syncGroups(ctx context.Context, tx pgx.Tx, p store.OIDCProvider, c auth.Claims, userID int64) error {
 	if p.GroupClaim == "" || len(p.GroupRoles) == 0 {
 		return nil

@@ -209,6 +209,8 @@ func (s *Server) confirmMFA(c *call) error {
 	if step == 0 {
 		return badRequest("the code does not match; check the device clock and type the code shown now")
 	}
+	// shortcut: a new set of recovery codes needs turning the factor off and on; add a regenerate
+	// route when users run low often (TD-279)
 	codes, hashes := auth.NewRecoveryCodes(10)
 	err = s.tx(c, func(tx pgx.Tx) error {
 		if _, err := store.UseStep(c.ctx(), tx, u.ID, step); err != nil {
