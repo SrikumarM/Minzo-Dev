@@ -46,6 +46,118 @@ test('Edit opens the YAML editor: it validates the text and Save commits it, sho
   await expect(editor).toContainText('Run unit tests');
 });
 
+// open starts the editor on broken.yml with text as its content and returns the pieces the next checks use.
+async function open(page, text) {
+  await page.goto(`/p/web/pipelines/${seed().pipelines.broken}/edit`);
+  const editor = page.getByRole('textbox', { name: 'YAML of broken.yml' });
+  await expect(editor).toContainText('Run unit tests');
+  await type(page, editor, text);
+  return { editor, lines: page.locator('.cm-line'), status: page.getByRole('group', { name: 'Editor status' }) };
+}
+
+test('Alt+Shift+Arrow selects a column and typing edits every line of it', async ({ page }) => {
+  const { editor, lines, status } = await open(page, 'a: 1\nb: 2\nc: 3\n');
+  await page.keyboard.press('ControlOrMeta+Home');
+  await page.keyboard.press('Alt+Shift+ArrowDown');
+  await page.keyboard.press('Alt+Shift+ArrowDown');
+  await expect(status).toContainText('3 cursors');
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Alt+Shift+ArrowRight');
+  await expect(status).toContainText('9 selected');
+  await page.keyboard.type('Z');
+  await expect(lines.nth(0)).toHaveText('Z1');
+  await expect(lines.nth(1)).toHaveText('Z2');
+  await expect(lines.nth(2)).toHaveText('Z3');
+
+  // Up shrinks the box again, and Ctrl+Shift+Alt+Arrow is the same selection (VS Code's keys)
+  await page.keyboard.press('ControlOrMeta+Home');
+  await page.keyboard.press('ControlOrMeta+Shift+Alt+ArrowDown');
+  await page.keyboard.press('ControlOrMeta+Shift+Alt+ArrowDown');
+  await expect(status).toContainText('3 cursors');
+  await page.keyboard.press('Alt+Shift+ArrowUp');
+  await expect(status).toContainText('2 cursors');
+  // Esc is back to one cursor, and Ctrl+Alt+Down adds a cursor below
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('ControlOrMeta+Alt+ArrowDown');
+  await expect(status).toContainText('2 cursors');
+  await page.keyboard.press('Escape');
+  await expect(status).not.toContainText('cursors');
+  await expect(editor).toBeFocused();
+});
+
+test('VS Code and Notepad++ line keys: move, duplicate, comment, delete, occurrences, join, save', async ({ page }) => {
+  const { editor, lines, status } = await open(page, 'one: 1\ntwo: 2\nthree: 3\n');
+  await lines.nth(0).click();
+  await page.keyboard.press('Alt+ArrowDown');
+  await expect(lines.nth(0)).toHaveText('two: 2');
+  await expect(lines.nth(1)).toHaveText('one: 1');
+  await page.keyboard.press('ControlOrMeta+Shift+D');
+  await expect(lines.nth(1)).toHaveText('one: 1');
+  await expect(lines.nth(2)).toHaveText('one: 1');
+  await page.keyboard.press('ControlOrMeta+/');
+  await expect(lines.nth(2)).toHaveText('# one: 1');
+  await page.keyboard.press('ControlOrMeta+Shift+K');
+  await expect(lines.nth(2)).toHaveText('three: 3');
+
+  // Ctrl+J joins the line with the next one
+  await page.keyboard.press('ControlOrMeta+Home');
+  await page.keyboard.press('ControlOrMeta+j');
+  await expect(lines.nth(0)).toHaveText('two: 2 one: 1');
+  await page.keyboard.press('ControlOrMeta+Shift+Enter');
+  await expect(lines.nth(0)).toHaveText('');
+  await expect(lines.nth(1)).toHaveText('two: 2 one: 1');
+
+  await type(page, editor, 'x: 1\nx: 2\nx: 3\n');
+  await page.keyboard.press('ControlOrMeta+Home');
+  await page.keyboard.press('ControlOrMeta+d');
+  await page.keyboard.press('ControlOrMeta+Shift+L');
+  await expect(status).toContainText('3 cursors');
+  await page.keyboard.type('y');
+  await expect(lines.nth(2)).toHaveText('y: 3');
+
+  // Ctrl+S opens the save dialog and the browser's own save does not
+  await page.keyboard.press('ControlOrMeta+s');
+  const dialog = page.getByRole('dialog', { name: 'Save broken.yml' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+  // Esc then Tab leaves the editor, since Tab alone indents
+  await editor.click();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Tab');
+  await expect(editor).not.toBeFocused();
+});
+
+test('indent guides follow the nesting, the status bar shows the caret and the key help lists the keys', async ({ page }) => {
+  const { editor, lines, status } = await open(page, 'a: 1\nb:\n  c:\n    d: 4\n  e: 5\nf: 6\n');
+  await expect(lines.nth(0)).not.toHaveClass(/cm-ig/);
+  await expect(lines.nth(2)).toHaveClass(/cm-ig-1/);
+  await expect(lines.nth(3)).toHaveClass(/cm-ig-2/);
+  await expect(lines.nth(3)).toHaveCSS('background-image', /gradient/);
+  // the guide of the block holding the caret is the active one, on its lines only
+  await lines.nth(3).click();
+  await expect(status).toContainText('Ln 4');
+  await expect(lines.nth(3)).toHaveClass(/cm-ig-a1/);
+  await expect(lines.nth(4)).not.toHaveClass(/cm-ig-a/);
+  await expect(page.locator('.cm-ig-a1')).toHaveCount(1);
+  await expect(status).toContainText('Spaces: 2');
+  await expect(status).toContainText('YAML');
+
+  const whitespace = page.getByRole('button', { name: 'Show whitespace' });
+  await whitespace.click();
+  await expect(whitespace).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.cm-highlightSpace').first()).toBeAttached();
+
+  await page.getByRole('button', { name: 'Keyboard shortcuts' }).click();
+  const help = page.getByRole('group', { name: 'Editor keyboard shortcuts' });
+  await expect(help).toBeVisible();
+  for (const group of ['Selection', 'Multi-cursor', 'Lines', 'Folding', 'Search', 'File']) await expect(help.getByRole('heading', { name: group })).toBeVisible();
+  await expect(help).toContainText('Ctrl+Shift+Alt+Arrows');
+  await expect(help).toContainText('Ctrl+Shift+D');
+  await page.keyboard.press('Escape');
+  await expect(help).toBeHidden();
+  await expect(editor).toBeVisible();
+});
+
 test('the run page links back to its pipeline', async ({ page }) => {
   await page.goto(`/runs/${seed().runs.broken.id}`);
   await page.getByRole('link', { name: 'Back to broken' }).click();
