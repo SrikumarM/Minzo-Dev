@@ -585,3 +585,4 @@ refused registration, with the name, pool and client address ([security.md](secu
 | [0045](adr/0045-user-preferences.md) | A user's preferences are one server-held JSON document, read and written only through `/api/me/preferences` |
 | [0046](adr/0046-ui-refresh-full-width-skeletons-overview-widgets-audit-explorer.md) | The web UI fills the window, loads as skeletons, gets Overview figures and charts from existing routes, and an Audit explorer with details and CSV export |
 | [0047](adr/0047-database-backup-and-restore.md) | The server backs up its database with `pg_dump`, encrypted to a per-job X25519 public key, to S3 destinations; restore runs from the CLI or the UI in maintenance mode |
+| [0048](adr/0048-oidc-sso-and-totp-mfa.md) | Sign-in through OpenID Connect providers (code flow with PKCE, ID tokens verified with the standard library) and a TOTP second factor for local accounts, both built into the server |
