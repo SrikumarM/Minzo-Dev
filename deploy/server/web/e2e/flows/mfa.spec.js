@@ -4,7 +4,7 @@
 // recovery code, and an admin resets it. Two sign-ins of two attempts each stay inside the
 // server's 5-a-minute limit per address.
 import { createHmac } from 'node:crypto';
-import { test, expect, as, seed, shot } from '../setup.mjs';
+import { test, expect, as, control, seed, shot } from '../setup.mjs';
 
 // totp is the RFC 6238 code of a base32 secret at time ms.
 function totp(secret, ms) {
@@ -37,6 +37,7 @@ async function signIn(browser, code) {
 }
 
 test('set up two-step sign-in, sign in with a code and a recovery code, and an admin resets it', async ({ page, browser }) => {
+  await control('/login-attempts/clear'); // two sign-ins of two attempts each below
   const me = page;
   await me.goto('/account');
   const panel = me.getByRole('region', { name: 'Two-step sign-in' });

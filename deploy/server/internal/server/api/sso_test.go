@@ -201,6 +201,15 @@ func TestOIDCSignIn(t *testing.T) {
 	}
 }
 
+func TestSafeNext(t *testing.T) {
+	for in, want := range map[string]string{"/runs?x=1": "/runs?x=1", "/p/web": "/p/web", "/\t/evil.example": "/", "/\t\\evil": "/",
+		`/\evil`: "/", "//evil": "/", "https://x": "/", "": "/", "/a\x7f": "/", "/a\nb": "/"} {
+		if got := safeNext(in); got != want {
+			t.Errorf("safeNext(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestOIDCSignInRefusals(t *testing.T) {
 	e := newSSOEnv(t)
 	e.idp.SetUser(map[string]any{"sub": "u-9", "email": "x@corp.example", "email_verified": true})
@@ -375,7 +384,9 @@ func TestMFALogin(t *testing.T) {
 		return ""
 	}
 	// The code used at enrolment is a replay; the next step's code works once.
-	mfa(tok, auth.TOTPCode(secret, time.Now())).want(http.StatusUnauthorized)
+	var used int64 // the enrolment's step, whatever the clock says now
+	e.pool.QueryRow(ctx, "SELECT last_step FROM user_mfa WHERE user_id = $1", u.ID).Scan(&used)
+	mfa(tok, auth.TOTPCode(secret, time.Unix(used*30, 0))).want(http.StatusUnauthorized)
 	next := auth.TOTPCode(secret, time.Now().Add(30*time.Second))
 	if session(mfa(tok, next)) == "" {
 		t.Fatal("next step refused")

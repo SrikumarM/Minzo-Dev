@@ -56,7 +56,9 @@ export async function api(path, { method = 'GET', body } = {}) {
   const message = e.message ? sentence(e.message) : `The server answered HTTP ${res.status}. Retry in a moment.`;
   const err = new ApiError(res.status, e.code ?? '', message, e.diagnostics ?? []);
   const here = handlers.here();
-  if (res.status === 401 && !path.startsWith('/api/auth/') && !here.startsWith('/login')) {
+  // the sign-in calls answer 401 for a wrong password or code, which is not a lost session
+  const signingIn = /^\/api\/auth\/(login|mfa|sso|oidc\/)/.test(path);
+  if (res.status === 401 && !signingIn && !here.startsWith('/login')) {
     handlers.navigate('/login?next=' + encodeURIComponent(here));
   }
   if (res.status === 403 && err.code === 'password_change_required') handlers.passwordDue();

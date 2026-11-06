@@ -301,9 +301,12 @@ func (s *Server) setAuthSettings(c *call) error {
 	return nil
 }
 
-// safeNext keeps a post-sign-in path only when it is a path on this site.
+// safeNext keeps a post-sign-in path only when it is a path on this site. Control characters and
+// backslashes are refused anywhere: browsers drop tabs and read \ as / in a Location, so /<tab>/x
+// and /\x would leave the site.
 func safeNext(next string) string {
-	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.HasPrefix(next, "/\\") || strings.ContainsAny(next, "\r\n") || len(next) > 2000 {
+	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || len(next) > 2000 ||
+		strings.ContainsFunc(next, func(r rune) bool { return r < 0x20 || r == 0x7f || r == '\\' }) {
 		return "/"
 	}
 	return next

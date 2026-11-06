@@ -291,6 +291,15 @@ func TestWebHarness(t *testing.T) {
 		stops[n]()
 		w.WriteHeader(http.StatusNoContent)
 	})
+	// The browser flows all sign in from one address, which may sign in 5 times a minute; a flow
+	// that signs in several times clears the counts first.
+	mux.HandleFunc("POST /login-attempts/clear", func(w http.ResponseWriter, r *http.Request) {
+		if _, err := db.Exec(r.Context(), "DELETE FROM login_attempts"); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("POST /done", func(w http.ResponseWriter, r *http.Request) {
 		doneOnce.Do(func() { close(done) })
 		w.WriteHeader(http.StatusNoContent)

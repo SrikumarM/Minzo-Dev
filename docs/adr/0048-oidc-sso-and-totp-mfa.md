@@ -90,7 +90,7 @@ Users who sign in through a provider skip the local second factor: their provide
 **Audit.** `auth.login` (with `"via": "oidc"` and the provider), `auth.login_failed` (with a reason
 code), `auth.mfa_failed`, `auth.oidc_provider_create|update|delete`, `auth.settings_update`,
 `user.mfa_enrol`, `user.mfa_disable`, `user.mfa_reset`, `user.identity_link`, `user.create` for an
-auto-created user, and `user.roles_update` for a mapping change.
+auto-created user, and `role.assign` and `role.revoke` (with `"via": "oidc"`) for a mapping change.
 
 **Alternatives.** A loadable plugin: rejected above. An OIDC library: no new dependencies are
 allowed, and the verification needed is about 300 lines. SAML: OIDC covers Entra ID, Keycloak,
