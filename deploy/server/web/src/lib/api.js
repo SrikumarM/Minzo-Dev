@@ -5,9 +5,10 @@
 
 import { noteServerTime } from './clock.js';
 
-const handlers = { navigate() {}, passwordDue() {}, here: () => '/' };
+const handlers = { navigate() {}, passwordDue() {}, mfaDue() {}, here: () => '/' };
 
-// configure sets how a 401 navigates, where the user is now, and what a password_change_required does.
+// configure sets how a 401 navigates, where the user is now, and what a password_change_required or
+// mfa_enrolment_required does.
 export function configure(h) {
   Object.assign(handlers, h);
 }
@@ -55,10 +56,11 @@ export async function api(path, { method = 'GET', body } = {}) {
   const message = e.message ? sentence(e.message) : `The server answered HTTP ${res.status}. Retry in a moment.`;
   const err = new ApiError(res.status, e.code ?? '', message, e.diagnostics ?? []);
   const here = handlers.here();
-  if (res.status === 401 && path !== '/api/auth/login' && !here.startsWith('/login')) {
+  if (res.status === 401 && !path.startsWith('/api/auth/') && !here.startsWith('/login')) {
     handlers.navigate('/login?next=' + encodeURIComponent(here));
   }
   if (res.status === 403 && err.code === 'password_change_required') handlers.passwordDue();
+  if (res.status === 403 && err.code === 'mfa_enrolment_required') handlers.mfaDue();
   if (res.status === 503 && err.code === 'maintenance') maintenance(true);
   throw err;
 }

@@ -16,6 +16,7 @@ import { Dialog } from '../ui/Dialog.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Field } from '../ui/Field.jsx';
 import { Glyph } from '../ui/Glyph.jsx';
+import { Confirm } from '../ui/Confirm.jsx';
 import { OverflowMenu } from '../ui/OverflowMenu.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
@@ -57,6 +58,7 @@ export default function Users({ session }) {
   const menu = (u) =>
     [
       may('users.resetpassword') && { label: 'Reset password', onSelect: () => setOpen({ kind: 'reset', user: u }) },
+      may('users.resetpassword') && u.mfaEnabled && { label: 'Reset two-step sign-in', onSelect: () => setOpen({ kind: 'mfa', user: u }) },
       may('users.tokens') && { label: 'API tokens', onSelect: () => setOpen({ kind: 'tokens', user: u }) },
       may('users.disable') &&
         (u.disabled
@@ -110,6 +112,16 @@ export default function Users({ session }) {
       </Panel>
       {(open?.kind === 'new' || open?.kind === 'edit') && <UserDialog user={open.user} roles={roleList} session={session} onClose={done} />}
       {open?.kind === 'reset' && <ResetPassword user={open.user} onClose={done} />}
+      {open?.kind === 'mfa' && (
+        <Confirm
+          title={`Reset two-step sign-in of ${open.user.username}?`}
+          label="Reset two-step sign-in"
+          path={`/api/users/${open.user.id}/mfa-reset`}
+          method="POST"
+          text={`${open.user.username} signs in with the password alone until they set up an authenticator app again. Do this only after checking who is asking, for a user who lost the device and the recovery codes.`}
+          onClose={(ok) => done(ok ? `Two-step sign-in of ${open.user.username} reset` : null)}
+        />
+      )}
       {open?.kind === 'tokens' && <UserTokens user={open.user} onClose={() => setOpen(null)} />}
       {open?.kind === 'disable' && (
         <Ask

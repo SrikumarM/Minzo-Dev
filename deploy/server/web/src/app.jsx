@@ -17,7 +17,7 @@ import { ProjectSwitch } from './ui/ProjectSwitch.jsx';
 import { ListSkeleton } from './ui/Skeleton.jsx';
 import { Tip } from './ui/Tip.jsx';
 import { Toasts } from './ui/Toast.jsx';
-import Login, { ChoosePassword } from './screens/Login.jsx';
+import Login, { ChoosePassword, SetUpTwoStep } from './screens/Login.jsx';
 import Account from './screens/Account.jsx';
 import NotFound from './screens/NotFound.jsx';
 import Dashboard from './screens/Dashboard.jsx';
@@ -41,6 +41,7 @@ import Library from './screens/Library.jsx';
 import Notifications from './screens/Notifications.jsx';
 import Retention, { RetentionDefault } from './screens/Retention.jsx';
 import BackupJobs, { BackupDestinations } from './screens/Backups.jsx';
+import SignIn from './screens/SignIn.jsx';
 import Users from './screens/Users.jsx';
 import Roles from './screens/Roles.jsx';
 import Projects, { NewProject } from './screens/Projects.jsx';
@@ -88,6 +89,7 @@ const SCREENS = {
   'retention-default': RetentionDefault,
   'backup-destinations': BackupDestinations,
   'backup-jobs': BackupJobs,
+  'sign-in': SignIn,
   users: Users,
   roles: Roles,
   projects: Projects,
@@ -123,7 +125,7 @@ export default function App() {
     setBootError(null);
     try {
       const me = await api('/api/me');
-      if (me.mustChangePassword) return setSession({ me, roles: [], projects: [], catalogue: [] });
+      if (me.mustChangePassword || me.mfaEnrolmentRequired) return setSession({ me, roles: [], projects: [], catalogue: [] });
       const [roles, projects, catalogue, saved] = await Promise.all([api('/api/roles'), everyPage('/api/projects'), api('/api/permissions'), api('/api/me/preferences').catch(() => null)]);
       // A server without the route, or a failed read, leaves the defaults rather than blocking the page.
       const prefs = applyPrefs(saved);
@@ -142,13 +144,14 @@ export default function App() {
         navigate(path, { replace: true });
       },
       passwordDue: () => setSession((s) => s && { ...s, me: { ...s.me, mustChangePassword: true } }),
+      mfaDue: () => setSession((s) => s && { ...s, me: { ...s.me, mfaEnrolmentRequired: true } }),
     });
     document.addEventListener('click', follow);
     load();
     return () => document.removeEventListener('click', follow);
   }, []);
 
-  const signedIn = session && !session.me.mustChangePassword;
+  const signedIn = session && !session.me.mustChangePassword && !session.me.mfaEnrolmentRequired;
   // Where a fresh session or a moved path goes: sign-in lands on next or the last project, and
   // /approvals opens the Dashboard (R81).
   let away = null;
@@ -184,6 +187,7 @@ export default function App() {
     return <Login onSignedIn={(user) => (user.mustChangePassword ? setSession({ me: user, roles: [], projects: [], catalogue: [] }) : load())} />;
   }
   if (session.me.mustChangePassword) return <ChoosePassword onDone={load} />;
+  if (session.me.mfaEnrolmentRequired) return <SetUpTwoStep onDone={load} />;
 
   const value = {
     ...session,

@@ -16,7 +16,8 @@ test('newcomer chooses a password before anything else loads', async ({ page }) 
   await login(page, 'newcomer');
   await expect(page.getByRole('heading', { level: 1, name: 'Choose a password' })).toBeVisible();
   await expect(page.getByRole('navigation')).toHaveCount(0);
-  expect([...new Set(calls)].sort()).toEqual(['/api/auth/login', '/api/me']);
+  // /api/auth/sso lists the single sign-on buttons of the sign-in page (ADR 0048)
+  expect([...new Set(calls)].sort()).toEqual(['/api/auth/login', '/api/auth/sso', '/api/me']);
 
   await page.getByLabel('Current password').fill(seed().users.newcomer);
   await page.getByLabel(/^New password/).fill('newcomer-own-password');

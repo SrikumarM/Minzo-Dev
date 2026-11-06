@@ -55,6 +55,8 @@ const GROUPS = [
       // Database backups (ADR 0047): both screens show to a holder of backups.view.
       { screen: 'Backup destinations', icon: 'backup-destinations', path: '/admin/backups/destinations', perm: 'backups.view', routes: ['backup-destinations'] },
       { screen: 'Backup jobs', icon: 'backup-jobs', path: '/admin/backups/jobs', perm: 'backups.view', routes: ['backup-jobs'] },
+      // Single sign-on providers and the sign-in settings (ADR 0048).
+      { screen: 'Sign-in', icon: 'sign-in', path: '/admin/sign-in', perm: 'auth.view', routes: ['sign-in'] },
     ],
   },
 ];

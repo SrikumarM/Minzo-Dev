@@ -35,6 +35,7 @@ const ROUTES = {
   'retention-default': '/admin/retention',
   'backup-destinations': '/admin/backups/destinations',
   'backup-jobs': '/admin/backups/jobs',
+  'sign-in': '/admin/sign-in',
   guide: '/guide',
   guidePage: '/guide/:page',
   run: '/runs/:id',

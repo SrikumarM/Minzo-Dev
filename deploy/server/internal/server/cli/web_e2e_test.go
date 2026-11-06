@@ -21,6 +21,7 @@ import (
 	"github.com/batikair/pipelines/internal/agent/executor"
 	"github.com/batikair/pipelines/internal/protocol"
 	"github.com/batikair/pipelines/internal/server/auth"
+	"github.com/batikair/pipelines/internal/server/auth/oidctest"
 	"github.com/batikair/pipelines/internal/server/backup"
 	"github.com/batikair/pipelines/internal/server/objects"
 	"github.com/batikair/pipelines/internal/server/gitprovider/gittest"
@@ -210,6 +211,9 @@ type webSeed struct {
 	// EmptyURL is a second server on a fresh database with no project: users void.admin (global
 	// Admin) and void.user (no role) have sessions on it (their names are in Users and Sessions).
 	EmptyURL string `json:"emptyURL"`
+	// OIDCIssuer is the fake sign-in provider (oidctest) with client id agenthall-e2e and secret
+	// e2e-secret; it signs in sso.user at once. Nothing configures it: the Sign-in flow adds it.
+	OIDCIssuer string `json:"oidcIssuer"`
 }
 
 type webRun struct {
@@ -243,6 +247,11 @@ func TestWebHarness(t *testing.T) {
 	db := connect(t, dbURL)
 	t.Cleanup(func() { gitCA, hostClient, objectStore = "", http.DefaultClient, nil })
 	gitCA, hostClient, objectStore = host.CAFile, host.Client(), objs
+	idp := oidctest.New("agenthall-e2e", "e2e-secret")
+	t.Cleanup(func() { idp.Close(); oidcClient = nil })
+	idp.SetUser(map[string]any{"sub": "sso-1", "email": "sso.user@corp.example", "email_verified": true,
+		"preferred_username": "sso.user", "name": "Sso User"})
+	oidcClient = idp.Client()
 	// localhost, not 127.0.0.1: Chromium keeps the Secure __Host- cookie on http://localhost only.
 	s := startServe(t, map[string]string{"CI_DATABASE_URL": dbURL, "CI_LISTEN": "127.0.0.1:8080", "CI_GIT_CACHE_DIR": t.TempDir(),
 		"CI_PUBLIC_URL": "http://localhost:8080", "CI_MASTER_KEY": masterKey, "CI_S3_BUCKET": "ci-artifacts",
@@ -300,7 +309,7 @@ func TestWebHarness(t *testing.T) {
 		out := webSeed{Users: map[string]string{}, Projects: []string{"web", "platform", "Mixed-Case"}, Pipelines: map[string]int64{},
 			Sessions: map[string]string{}, SessionCookie: auth.CookieName,
 			Runs: map[string]webRun{}, Approvals: map[string]int64{}, Environments: map[string]int64{}, Tokens: map[string]int64{},
-			WebhookSecret: "web-e2e-webhook-secret", EmptyURL: voidURL}
+			WebhookSecret: "web-e2e-webhook-secret", EmptyURL: voidURL, OIDCIssuer: idp.URL}
 		hash, err := auth.HashPassword(ctx, webPassword)
 		if err != nil {
 			t.Fatal(err)
@@ -327,6 +336,8 @@ func TestWebHarness(t *testing.T) {
 			{"dev.tan", "Dev Tan", []store.Assignment{{Role: "own", Project: "web"}}},
 			{"dev.user", "Dev User", []store.Assignment{{Role: "user", Project: "web"}}},
 			{"dev.tokens", "Dev Tokens", []store.Assignment{{Role: "token_owner"}}},
+			// mfa.user sets up two-step sign-in in the MFA flow.
+			{"mfa.user", "Mfa User", []store.Assignment{{Role: "viewer", Project: "web"}}},
 		}
 		// token_owner sees, renews and revokes only the registration tokens it created.
 		if err := store.InTx(ctx, db, func(tx pgx.Tx) error {
