@@ -71,8 +71,8 @@ platform implements that language independently under its own vendor-neutral nam
 - **Single sign-on and two-step sign-in.** OIDC providers (Entra ID, Keycloak, Okta, Google) with
   group-to-role mapping, and authenticator-app codes for local accounts. See
   [Sign-in: SSO and two-step](#sign-in-sso-and-two-step).
-- **Built-in Guide, notifications, retention and audit.** Task docs in the app, email and webhook
-  notifications, per-project retention, and a tamper-evident audit log with CSV export.
+- **Built-in Guide, notifications, retention and audit.** Task docs in the app, email, chat
+  (Slack, Teams, Discord, Google Chat, Telegram) and webhook notifications, also personal ones for the runs you queue, per-project retention, and a tamper-evident audit log with CSV export.
 - **Safety.** Heartbeat watchdog fails stale jobs, secrets are masked on the agent and again on
   the server, and `on.failure` hooks roll back. See [docs/security.md](docs/security.md).
 
@@ -461,18 +461,17 @@ A menu shows only to a user whose role holds that screen's `.view` permission ([
 | Agents | **Downloads** | The agent files this server offers at `/download/...`, their SHA-256, and copy-paste install commands for Linux and Windows. |
 | Project settings | **Connections** | Git hosts (GitHub, GitLab, `ms-git-repos`, generic git), container registries, package feeds, Kubernetes, SSH and generic connections, with their credentials (encrypted, never shown again). Each git connection has a trigger mode: `webhook`, `poll` or `both`. **Test** checks the credentials. |
 | Project settings | **Library** | Variable groups (plain and secret values) and secure files (certificates, keys) that pipelines reference. |
-| Project settings | **Notifications** | Email or webhook channels and the run and approval events they receive. Email needs the `CI_SMTP_*` settings. |
+| Project settings | **Notifications** | Channels to email, Slack, Microsoft Teams, Discord, Google Chat, Telegram or any webhook, and the run, approval, deployment and agent events they receive. Each app gets its own message with the status, branch, who queued the run, duration and a link. URLs and bot tokens are encrypted and never shown again. Email needs the `CI_SMTP_*` settings. Set-up of each app: [docs/notifications.md](docs/notifications.md). |
 | Project settings | **Retention** | How many runs and days this project keeps, and its cache limits. Inherits from Retention defaults. |
 | Administration | **Projects** | Create, rename and delete projects. |
 | Administration | **Users** | Create users, assign roles globally or per project, disable, reset a password, reset two-step sign-in. |
 | Administration | **Roles** | Define roles from the fixed permission catalogue; each grant covers **All** items or the user's **Own**. |
 | Administration | **Audit log** | Every security-relevant action, in a tamper-evident hash chain. Filter by actor, action, target and time, search, see before and after values, export CSV. |
 | Administration | **Retention defaults** | The global retention policy that projects and pipelines inherit. |
-| Administration | **Backup destinations** | S3 buckets for database backups: name, bucket, optional prefix, endpoint and region. They use the artifact store's credentials; the artifact bucket itself is refused. **Test** writes and deletes a probe object. |
-| Administration | **Backup jobs** | Scheduled database backups: a destination, a 5-field cron (UTC), how many backups to keep, and the recipient **public key**. **Run now**, a history (size, duration, status), and **Restore** from a history row. See [Database backup and restore](#database-backup-and-restore). |
+| Administration | **Database backups** | Three tabs. **Overview**: the database size, the PostgreSQL version, the size of every table (data, indexes, estimated rows) and each job's last and next backup. **Jobs**: scheduled backups with a destination, a 5-field cron (UTC), how many to keep and the recipient **public key**; **Run now**, a history (size, duration, status), and **Restore** from a history row. **Destinations**: S3 buckets for backups (name, bucket, optional prefix, endpoint and region), using the artifact store's credentials; the artifact bucket itself is refused, and **Test** writes and deletes a probe object. See [Database backup and restore](#database-backup-and-restore). |
 | Administration | **Sign-in** | Single sign-on (OIDC) providers and the sign-in settings: require SSO for non-admins, require two-step sign-in, link users by verified email, auto-create users, group-to-role mappings. See [Sign-in: SSO and two-step](#sign-in-sso-and-two-step). |
 | (bottom) | **Guide** | The documentation of every task this server has, and the pipeline-writing references, inside the app. |
-| (bottom) | **My account** | Change your password, set up or turn off two-step sign-in (authenticator app and recovery codes), and preferences: theme, time zone, date and time format, animation. |
+| (bottom) | **My account** | Change your password, set up or turn off two-step sign-in (authenticator app and recovery codes), and preferences: theme, time zone, date and time format, animation, and **Notifications for runs I queued**: your own email, Slack, Teams, Discord, Google Chat or Telegram destinations, each with the events it gets (a run you queued failed, succeeded, or waits for approval). |
 
 ### Database backup and restore
 
@@ -489,8 +488,8 @@ Full guide: [docs/backup-and-restore.md](docs/backup-and-restore.md). Design: [A
    docker run --rm -v "$PWD:/k" agenthall-server:local backup keygen --out /k/backup.key
    # prints the public key; backup.key is the private key (mode 0600)
    ```
-2. **Administration > Backup destinations > Add**: a bucket other than `CI_S3_BUCKET`. **Test** it.
-3. **Administration > Backup jobs > Add**: the destination, a cron such as `0 2 * * *` (02:00 UTC every day), keep the last `14`, and paste the public key. Click **Run now** once and check that the history row says succeeded.
+2. **Administration > Database backups > Destinations > Add**: a bucket other than `CI_S3_BUCKET`. **Test** it.
+3. **Administration > Database backups > Jobs > Add**: the destination, a cron such as `0 2 * * *` (02:00 UTC every day), keep the last `14`, and paste the public key. Click **Run now** once and check that the history row says succeeded.
 
 **Restore into a fresh container** (a new server, or disaster recovery). The database must be empty: the command refuses a database that has tables unless `--force` is given.
 
@@ -504,7 +503,7 @@ docker compose up -d                     # start the server
 
 Use `--file <path>` instead of `--destination-url` for a local file. Run the server with the same `CI_MASTER_KEY` as when the backup was made, or the stored secrets will not decrypt; the restore refuses a different key unless `--accept-master-key-mismatch` is given. After the restore, the server applies its newer migrations. A backup from a **newer** server is refused.
 
-**Restore on a running server** (Backup jobs > history row > **Restore**; needs the `backups.restore` permission):
+**Restore on a running server** (Database backups > Jobs > history row > **Restore**; needs the `backups.restore` permission):
 
 1. Upload the private key file (kept in memory only, never stored) and type the database name to confirm.
 2. The server first takes a **safety backup** of the current database to the same destination.

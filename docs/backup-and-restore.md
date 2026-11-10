@@ -61,7 +61,7 @@ Keep the private key away from the server:
 
 ## 2. Add a destination
 
-Go to **Administration > Backup destinations > Add destination**.
+Go to **Administration > Database backups > Destinations > Add destination**.
 
 - **Bucket**: a bucket only for backups. The artifact bucket is refused, because artifact
   retention and lifecycle rules must never touch backups. Create the bucket first in your
@@ -79,7 +79,7 @@ No credential is entered in the UI or stored in the database.
 
 ## 3. Add a backup job
 
-Go to **Administration > Backup jobs > Add backup job**.
+Go to **Administration > Database backups > Jobs > Add backup job**.
 
 - **Destination**: one of the destinations.
 - **Schedule**: a five-field cron, read in **UTC**. `0 2 * * *` is every day at 02:00 UTC.
@@ -133,7 +133,7 @@ applies this server's migrations, so a backup from an older server works.
 
 ## Restore in the running server
 
-1. Open **Administration > Backup jobs**, click the job, and choose **Restore** on a succeeded row.
+1. Open **Administration > Database backups > Jobs**, click the job, and choose **Restore** on a succeeded row.
 2. Choose the private key file. It is sent to the server for this restore only, held in memory,
    and never stored or logged.
 3. Type the database name to confirm.
