@@ -1,0 +1,49 @@
+{
+  "attachments": [
+    {
+      "color": "#c62828",
+      "fallback": "Run failed: a\u0026lt;b\u0026gt;\u0026amp;c #20261101.1 on main",
+      "fields": [
+        {
+          "short": true,
+          "title": "Project",
+          "value": "web"
+        },
+        {
+          "short": true,
+          "title": "Pipeline",
+          "value": "a\u0026lt;b\u0026gt;\u0026amp;c"
+        },
+        {
+          "short": true,
+          "title": "Run",
+          "value": "Fix the login"
+        },
+        {
+          "short": true,
+          "title": "Branch",
+          "value": "main"
+        },
+        {
+          "short": true,
+          "title": "Result",
+          "value": "Failed"
+        },
+        {
+          "short": true,
+          "title": "Queued by",
+          "value": "Alice"
+        },
+        {
+          "short": true,
+          "title": "Duration",
+          "value": "3m12s"
+        }
+      ],
+      "footer": "AgentHall",
+      "title": "Run failed: a\u0026lt;b\u0026gt;\u0026amp;c #20261101.1 on main",
+      "title_link": "https://ci.example/runs/7"
+    }
+  ],
+  "text": "❌ Run failed: a\u0026lt;b\u0026gt;\u0026amp;c #20261101.1 on main"
+}

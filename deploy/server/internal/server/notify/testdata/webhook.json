@@ -1,0 +1,15 @@
+{
+  "event": "run.failed",
+  "time": "2026-11-01T10:00:00Z",
+  "project": "web",
+  "pipeline": "a\u003cb\u003e\u0026c",
+  "runId": 7,
+  "buildNumber": "20261101.1",
+  "runName": "Fix the login",
+  "branch": "main",
+  "queuedBy": "Alice",
+  "duration": "3m12s",
+  "result": "Failed",
+  "url": "https://ci.example/runs/7",
+  "text": "Run failed: a\u003cb\u003e\u0026c #20261101.1 on main"
+}

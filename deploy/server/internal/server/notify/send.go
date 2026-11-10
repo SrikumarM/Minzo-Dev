@@ -18,6 +18,7 @@ import (
 	"net/smtp"
 	"net/textproto"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -71,6 +72,63 @@ func CheckWebhookURL(raw string) (*url.URL, error) {
 		return nil, errors.New("url must not name a loopback, link-local, unspecified or multicast address")
 	}
 	return u, nil
+}
+
+// chatHosts are the hosts each chat kind's webhook URL may name: the host itself or a subdomain.
+var chatHosts = map[string][]string{
+	KindSlack:      {"hooks.slack.com"},
+	KindTeams:      {"webhook.office.com", "logic.azure.com", "powerplatform.com"},
+	KindDiscord:    {"discord.com", "discordapp.com"},
+	KindGoogleChat: {"chat.googleapis.com"},
+}
+
+// CheckChannelURL checks the URL a user typed for a channel of kind: CheckWebhookURL, and for a
+// chat kind a host of that platform (ADR 0049). It runs when a URL is set, not on every send, so a
+// channel converted from a webhook keeps the URL it had.
+func CheckChannelURL(kind, raw string) (*url.URL, error) {
+	u, err := CheckWebhookURL(raw)
+	if err != nil {
+		return nil, err
+	}
+	hosts, ok := chatHosts[kind]
+	if !ok {
+		return u, nil
+	}
+	if p := u.Port(); p != "" && p != "443" {
+		return nil, fmt.Errorf("a %s webhook URL has no port", kind)
+	}
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	for _, h := range hosts {
+		if host == h || strings.HasSuffix(host, "."+h) {
+			return u, nil
+		}
+	}
+	return nil, fmt.Errorf("a %s webhook URL must be on %s", kind, strings.Join(hosts, ", "))
+}
+
+// telegramAPI is the base of the Telegram Bot API; tests do not change it, they swap the client.
+const telegramAPI = "https://api.telegram.org"
+
+var (
+	telegramToken = regexp.MustCompile(`^[0-9]{1,20}:[A-Za-z0-9_-]{20,100}$`)
+	telegramChat  = regexp.MustCompile(`^(-?[0-9]{1,20}|@[A-Za-z][A-Za-z0-9_]{3,31})$`)
+)
+
+// TelegramURL returns the sendMessage URL of a bot token; it is the secret the channel seals. The
+// token's shape is checked first, so it cannot change the URL's path or add a query.
+func TelegramURL(token string) (string, error) {
+	if !telegramToken.MatchString(token) {
+		return "", errors.New("botToken must be a Telegram bot token, the digits:letters text BotFather gives")
+	}
+	return telegramAPI + "/bot" + token + "/sendMessage", nil
+}
+
+// CheckChatID checks a Telegram chat id: a number (negative for groups and channels) or @channelname.
+func CheckChatID(id string) error {
+	if !telegramChat.MatchString(id) {
+		return errors.New("chatId must be a chat number such as -1001234567890 or a @channelname")
+	}
+	return nil
 }
 
 // forbidden reports whether a webhook may not be sent to ip: the host itself, the link-local range
@@ -301,7 +359,7 @@ func (s *Sender) EmailConfigured() bool { return s.smtp.Configured() }
 
 // Send sends e to channel ch.
 func (s *Sender) Send(ctx context.Context, ch store.NotificationChannel, e Event) error {
-	if ch.Kind == "email" {
+	if ch.Kind == KindEmail {
 		subject, body := Mail(e)
 		return sendMail(ctx, s.smtp, ch.Recipients, subject, body)
 	}
@@ -309,7 +367,7 @@ func (s *Sender) Send(ctx context.Context, ch store.NotificationChannel, e Event
 	if err != nil {
 		return permanent("the stored webhook URL cannot be opened with this master key; set the URL again")
 	}
-	body, err := Webhook(ch.Format, e)
+	body, err := Message(ch.Kind, ch.ChatID, e)
 	if err != nil {
 		return permanent("%v", err)
 	}

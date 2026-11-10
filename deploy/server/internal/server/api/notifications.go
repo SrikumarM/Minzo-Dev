@@ -52,18 +52,19 @@ type channelJSON struct {
 	Project    string            `json:"project"`
 	Name       string            `json:"name"`
 	Kind       string            `json:"kind"`
-	Format     string            `json:"format,omitempty"`
 	URLSet     *bool             `json:"urlSet,omitempty"`
+	ChatID     string            `json:"chatId,omitempty"`
 	Recipients []string          `json:"recipients,omitempty"`
+	Events     []string          `json:"events,omitempty"` // a personal channel's events
 	Enabled    bool              `json:"enabled"`
 	CreatedAt  string            `json:"createdAt"`
 	Delivery   deliveryStateJSON `json:"delivery"`
 }
 
 func toChannel(c store.NotificationChannel) channelJSON {
-	out := channelJSON{ID: c.ID, Project: c.Project, Name: c.Name, Kind: c.Kind, Format: c.Format, Recipients: c.Recipients,
+	out := channelJSON{ID: c.ID, Project: c.Project, Name: c.Name, Kind: c.Kind, ChatID: c.ChatID, Recipients: c.Recipients,
 		Enabled: c.Enabled, CreatedAt: ts(c.CreatedAt)}
-	if c.Kind == "webhook" {
+	if c.Kind != notify.KindEmail {
 		set := true
 		out.URLSet = &set
 	}
@@ -89,17 +90,18 @@ func (s *Server) notificationChannels(c *call) error {
 }
 
 // channelFields are what a create sets and an edit may change. An omitted field keeps its value;
-// url is write-only.
+// url and botToken are write-only.
 type channelFields struct {
 	Name       *string
-	Format     *string
 	URL        *string
+	BotToken   *string
+	ChatID     *string
 	Recipients *[]string
 	Enabled    *bool
 }
 
 // apply checks b against ch and writes it over ch, sealing the URL. It returns the audit data;
-// the URL is audited as "***".
+// the URL and the bot token are audited as "***".
 func (s *Server) applyChannel(ch *store.NotificationChannel, b channelFields) (map[string]any, error) {
 	data := map[string]any{"project": ch.Project}
 	if b.Name != nil {
@@ -111,9 +113,9 @@ func (s *Server) applyChannel(ch *store.NotificationChannel, b channelFields) (m
 	if b.Enabled != nil {
 		ch.Enabled, data["enabled"] = *b.Enabled, *b.Enabled
 	}
-	if ch.Kind == "email" {
-		if b.Format != nil || b.URL != nil {
-			return nil, badRequest("format and url exist on webhook channels only")
+	if ch.Kind == notify.KindEmail {
+		if b.URL != nil || b.BotToken != nil || b.ChatID != nil {
+			return nil, badRequest("url, botToken and chatId do not exist on email channels")
 		}
 		if b.Recipients != nil {
 			rs, err := checkRecipients(*b.Recipients)
@@ -130,14 +132,36 @@ func (s *Server) applyChannel(ch *store.NotificationChannel, b channelFields) (m
 	if b.Recipients != nil {
 		return nil, badRequest("recipients exist on email channels only")
 	}
-	if b.Format != nil {
-		ch.Format, data["format"] = *b.Format, *b.Format
+	if ch.Kind == notify.KindTelegram {
+		if b.URL != nil {
+			return nil, badRequest("a telegram channel takes botToken and chatId, not url")
+		}
+		if b.ChatID != nil {
+			if err := notify.CheckChatID(*b.ChatID); err != nil {
+				return nil, badRequest("%v", err)
+			}
+			ch.ChatID, data["chatId"] = *b.ChatID, *b.ChatID
+		}
+		if b.BotToken != nil {
+			u, err := notify.TelegramURL(*b.BotToken)
+			if err != nil {
+				return nil, badRequest("%v", err)
+			}
+			ch.URLEnc, data["botToken"] = s.opts.Sealer.Seal(secrets.NotificationURLPurpose, []byte(u)), "***"
+		}
+		switch {
+		case ch.ChatID == "":
+			return nil, badRequest("chatId is required")
+		case len(ch.URLEnc) == 0:
+			return nil, badRequest("botToken is required")
+		}
+		return data, nil
 	}
-	if !slices.Contains([]string{notify.FormatTeams, notify.FormatSlack, notify.FormatJSON}, ch.Format) {
-		return nil, badRequest("format must be teams, slack or json")
+	if b.BotToken != nil || b.ChatID != nil {
+		return nil, badRequest("botToken and chatId exist on telegram channels only")
 	}
 	if b.URL != nil {
-		if _, err := notify.CheckWebhookURL(*b.URL); err != nil {
+		if _, err := notify.CheckChannelURL(ch.Kind, *b.URL); err != nil {
 			return nil, badRequest("%v", err)
 		}
 		ch.URLEnc, data["url"] = s.opts.Sealer.Seal(secrets.NotificationURLPurpose, []byte(*b.URL)), "***"
@@ -175,8 +199,8 @@ func (s *Server) createNotificationChannel(c *call) error {
 	if err := decode(c, &b); err != nil {
 		return err
 	}
-	if b.Kind != "email" && b.Kind != "webhook" {
-		return badRequest("kind must be email or webhook")
+	if !slices.Contains(notify.Kinds, b.Kind) {
+		return badRequest("kind must be one of %s", strings.Join(notify.Kinds, ", "))
 	}
 	ch := store.NotificationChannel{Project: c.r.PathValue("p"), Kind: b.Kind, Enabled: true, CreatedBy: &c.p.User.ID}
 	data, err := s.applyChannel(&ch, b.channelFields)
@@ -289,6 +313,11 @@ func (s *Server) testNotificationChannel(c *call) error {
 	if err != nil {
 		return err
 	}
+	return s.sendTest(c, ch)
+}
+
+// sendTest sends a test message to ch now and answers with the result.
+func (s *Server) sendTest(c *call, ch store.NotificationChannel) error {
 	if n, err := store.RecordAttempt(c.ctx(), s.pool, "notifytest:"+itoa(c.p.User.ID)); err != nil {
 		return err
 	} else if n > testsPerMinute {

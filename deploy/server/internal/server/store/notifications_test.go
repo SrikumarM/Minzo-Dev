@@ -14,7 +14,7 @@ import (
 
 func mustChannel(t *testing.T, db store.DB, project, name string) store.NotificationChannel {
 	t.Helper()
-	c, err := store.CreateChannel(ctx, db, store.NotificationChannel{Project: project, Name: name, Kind: "webhook", Format: "slack",
+	c, err := store.CreateChannel(ctx, db, store.NotificationChannel{Project: project, Name: name, Kind: "slack",
 		URLEnc: []byte("sealed"), Enabled: true})
 	if err != nil {
 		t.Fatal(err)
@@ -50,20 +50,22 @@ func TestChannelRules(t *testing.T) {
 	pool := storetest.New(t)
 	notifyRun(t, pool)
 	a := mustChannel(t, pool, "platform", "Chat")
-	if _, err := store.CreateChannel(ctx, pool, store.NotificationChannel{Project: "platform", Name: "chat", Kind: "webhook", Format: "json",
+	if _, err := store.CreateChannel(ctx, pool, store.NotificationChannel{Project: "platform", Name: "chat", Kind: "webhook",
 		URLEnc: []byte("x"), Enabled: true}); !errors.Is(err, store.ErrConflict) {
 		t.Errorf("a name taken in another case: %v", err)
 	}
-	if _, err := store.CreateChannel(ctx, pool, store.NotificationChannel{Project: "nope", Name: "c", Kind: "webhook", Format: "json",
+	if _, err := store.CreateChannel(ctx, pool, store.NotificationChannel{Project: "nope", Name: "c", Kind: "webhook",
 		URLEnc: []byte("x")}); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("an unknown project: %v", err)
 	}
 	// The table refuses shapes the API never builds.
 	for _, bad := range []store.NotificationChannel{
 		{Project: "platform", Name: "e1", Kind: "email"},
-		{Project: "platform", Name: "e2", Kind: "webhook", Format: "json"},
-		{Project: "platform", Name: "e3", Kind: "email", Recipients: []string{"a@example.com"}, Format: "json", URLEnc: []byte("x")},
-		{Project: "platform", Name: "e4", Kind: "webhook", Format: "pager", URLEnc: []byte("x")},
+		{Project: "platform", Name: "e2", Kind: "webhook"},
+		{Project: "platform", Name: "e3", Kind: "email", Recipients: []string{"a@example.com"}, URLEnc: []byte("x")},
+		{Project: "platform", Name: "e4", Kind: "pager", URLEnc: []byte("x")},
+		{Project: "platform", Name: "e5", Kind: "telegram", URLEnc: []byte("x")},
+		{Project: "platform", Name: "e6", Kind: "slack", ChatID: "1", URLEnc: []byte("x")},
 	} {
 		if _, err := store.CreateChannel(ctx, pool, bad); err == nil {
 			t.Errorf("channel %+v was accepted", bad)
@@ -278,5 +280,60 @@ func TestDeliveriesFollowChannel(t *testing.T) {
 	}
 	if err := store.DeleteChannel(ctx, pool, c.ID); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("deleting twice: %v", err)
+	}
+}
+
+// TestPersonalChannels covers ADR 0049: a personal channel gets the events of the runs its owner
+// queued, and no one else's; it is claimed like a project channel, with no project.
+func TestPersonalChannels(t *testing.T) {
+	pool := storetest.New(t)
+	p := runPipeline(t, pool)
+	alice, bob := mustUser(t, pool, "alice"), mustUser(t, pool, "bob")
+	run, err := createRun(t, pool, store.NewRun{PipelineID: p.ID, Reason: "Manual", SourceBranch: "refs/heads/main", SourceSHA: "a",
+		RequestedByUserID: alice.ID, RequestedFor: "Alice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	personal := func(u store.User, name string, enabled bool, events ...string) store.NotificationChannel {
+		c, err := store.CreateChannel(ctx, pool, store.NotificationChannel{UserID: &u.ID, Name: name, Kind: "telegram", ChatID: "42",
+			URLEnc: []byte("sealed"), Enabled: enabled})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.SetChannelEvents(ctx, pool, c.ID, events); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	mine := personal(alice, "phone", true, store.EventRunFailed)
+	personal(alice, "quiet", true, store.EventRunSucceeded)
+	personal(alice, "off", false, store.EventRunFailed)
+	personal(bob, "phone", true, store.EventRunFailed) // not bob's run
+	if _, err := store.CreateChannel(ctx, pool, store.NotificationChannel{UserID: &alice.ID, Name: "PHONE", Kind: "telegram",
+		ChatID: "1", URLEnc: []byte("x")}); !errors.Is(err, store.ErrConflict) {
+		t.Errorf("a personal name taken in another case: %v", err)
+	}
+	if err := store.SetChannelEvents(ctx, pool, mine.ID, []string{store.EventRunFailed, store.EventApprovalWaiting}); err != nil {
+		t.Fatal(err) // the second set replaces the subscription's events
+	}
+	if ev, err := store.UserChannelEvents(ctx, pool, alice.ID); err != nil || len(ev[mine.ID]) != 2 || len(ev) != 3 {
+		t.Errorf("alice's events %v, %v", ev, err)
+	}
+
+	if err := store.EnqueueRunEvent(ctx, pool, store.EventRunFailed, run.ID, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	if n := queued(t, pool); n != 1 {
+		t.Fatalf("%d deliveries, want 1: only alice's enabled channel that wants run.failed", n)
+	}
+	d, err := store.ClaimDelivery(ctx, pool, time.Minute)
+	if err != nil || d.Channel.ID != mine.ID || d.Channel.Project != "" || d.Channel.ChatID != "42" || *d.Channel.UserID != alice.ID {
+		t.Fatalf("claimed %+v, %v", d, err)
+	}
+	if cs, err := store.ListUserChannels(ctx, pool, bob.ID); err != nil || len(cs) != 1 || cs[0].Name != "phone" {
+		t.Errorf("bob's channels %+v, %v", cs, err)
+	}
+	if cs, err := store.ListChannels(ctx, pool, "platform"); err != nil || len(cs) != 0 {
+		t.Errorf("personal channels listed with the project: %+v, %v", cs, err)
 	}
 }

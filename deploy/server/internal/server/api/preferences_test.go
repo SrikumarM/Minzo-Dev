@@ -28,15 +28,14 @@ func TestMyPreferences(t *testing.T) {
 
 	saved := put(alice, map[string]any{"theme": "dark", "motion": "full", "timeZone": "Asia/Jakarta", "timeFormat": "24h",
 		"timestamps": "absolute", "dateFormat": "iso", "landingPage": "pipelines", "defaultProject": "web", "logWrap": true,
-		"logTimestamps": true, "logFontSize": "large", "sidebarCollapsed": true, "pageSize": 100, "notifyRunFailed": true,
-		"notifyEmail": "alice@example.com"}).want(http.StatusOK).json()
-	if saved["theme"] != "dark" || saved["pageSize"] != float64(100) || saved["notifyEmail"] != "alice@example.com" {
+		"logTimestamps": true, "logFontSize": "large", "sidebarCollapsed": true, "pageSize": 100}).want(http.StatusOK).json()
+	if saved["theme"] != "dark" || saved["pageSize"] != float64(100) {
 		t.Fatalf("saved %v", saved)
 	}
 	if g := get(alice); g["motion"] != "full" || g["timeZone"] != "Asia/Jakarta" || g["landingPage"] != "pipelines" || g["logWrap"] != true {
 		t.Fatalf("alice reads %v", g)
 	}
-	if g := get(bob); g["theme"] != "system" || g["notifyEmail"] != "" || g["defaultProject"] != "" {
+	if g := get(bob); g["theme"] != "system" || g["defaultProject"] != "" {
 		t.Fatalf("bob reads alice's preferences: %v", g)
 	}
 	// A PUT replaces: a field left out is back at its default.
@@ -54,8 +53,7 @@ func TestMyPreferences(t *testing.T) {
 		"pageSize":   {"pageSize": 7},
 		"timeZone":   {"timeZone": "../../etc"},
 		"landing":    {"landingPage": "settings"},
-		"email":      {"notifyEmail": "not an address"},
-		"email name": {"notifyEmail": "Alice <alice@example.com>"},
+		"gone field": {"notifyEmail": "alice@example.com"}, // personal channels now (ADR 0049)
 		"unknown":    {"userId": 1},
 	} {
 		if r := put(alice, body); r.Code != http.StatusBadRequest {

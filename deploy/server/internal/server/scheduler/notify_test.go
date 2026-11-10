@@ -14,7 +14,7 @@ import (
 // its id.
 func (f *fixture) subscribed() int64 {
 	f.t.Helper()
-	c, err := store.CreateChannel(ctx, f.db, store.NotificationChannel{Project: "platform", Name: "chat", Kind: "webhook", Format: "json",
+	c, err := store.CreateChannel(ctx, f.db, store.NotificationChannel{Project: "platform", Name: "chat", Kind: "webhook",
 		URLEnc: []byte("sealed"), Enabled: true})
 	if err != nil {
 		f.t.Fatal(err)

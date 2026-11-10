@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package notify sends the notifications of ADR 0036: it turns run, approval, deployment and agent
-// events into messages for email and webhook channels, queues them in the same transaction as the
+// events into messages for email, webhook and chat channels (ADR 0049), queues them in the same transaction as the
 // event, and delivers them from the queue with retries.
 package notify
 
@@ -30,7 +30,10 @@ type Event struct {
 	Pipeline    string    `json:"pipeline,omitempty"`
 	RunID       int64     `json:"runId,omitempty"`
 	BuildNumber string    `json:"buildNumber,omitempty"`
+	RunName     string    `json:"runName,omitempty"` // the run's title, when it is not its build number
 	Branch      string    `json:"branch,omitempty"`
+	QueuedBy    string    `json:"queuedBy,omitempty"`
+	Duration    string    `json:"duration,omitempty"` // from start to finish of a completed run
 	Result      string    `json:"result,omitempty"`
 	Stage       string    `json:"stage,omitempty"`
 	Environment string    `json:"environment,omitempty"`
@@ -63,6 +66,9 @@ func (e Event) Title() string {
 		return fmt.Sprintf("Deployment %s to %s finished (%s): %s", e.Job, e.Environment, e.Result, run)
 	case store.EventAgentOffline:
 		return fmt.Sprintf("Agent %s (pool %s) is offline", e.Agent, e.Pool)
+	}
+	if e.Project == "" { // a personal channel
+		return "Test notification from AgentHall"
 	}
 	return "Test notification from AgentHall for project " + e.Project
 }
@@ -114,10 +120,10 @@ func Resolve(ctx context.Context, db store.DB, publicURL string, d store.Deliver
 		if errors.Is(err, store.ErrNotFound) {
 			return e, ErrGone
 		}
-		e.Pipeline, e.RunID, e.BuildNumber, e.Branch = a.Pipeline, a.RunID, a.BuildNumber, a.SourceBranch
+		if err != nil {
+			return e, err
+		}
 		e.Stage, e.Environment, e.Job = a.Stage, a.Environment, a.Job
-		e.URL = fmt.Sprintf("%s/runs/%d", base, a.RunID)
-		return e, err
 	}
 	r, err := store.RunByID(ctx, db, d.RunID)
 	if errors.Is(err, store.ErrNotFound) {
@@ -126,9 +132,17 @@ func Resolve(ctx context.Context, db store.DB, publicURL string, d store.Deliver
 	if err != nil {
 		return e, err
 	}
-	e.Pipeline, e.RunID, e.BuildNumber, e.Branch = r.Pipeline, r.ID, r.BuildNumber, r.SourceBranch
-	if r.Result != nil {
+	// A personal channel has no project; the run says which.
+	e.Project, e.Pipeline, e.RunID, e.BuildNumber, e.Branch, e.QueuedBy = r.Project, r.Pipeline, r.ID, r.BuildNumber, r.SourceBranch,
+		r.RequestedFor
+	if r.Name != r.BuildNumber {
+		e.RunName = r.Name
+	}
+	if r.Result != nil && d.Event != store.EventApprovalWaiting {
 		e.Result = *r.Result
+	}
+	if r.StartedAt != nil && r.FinishedAt != nil && d.Event != store.EventApprovalWaiting {
+		e.Duration = r.FinishedAt.Sub(*r.StartedAt).Round(time.Second).String()
 	}
 	if d.Event == store.EventDeploymentFinished {
 		e.Job, e.Environment, e.Result = data.Job, data.Environment, data.Result

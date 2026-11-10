@@ -87,7 +87,7 @@ func newRig(t *testing.T) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.channel, err = store.CreateChannel(ctx, pool, store.NotificationChannel{Project: "platform", Name: "chat", Kind: "webhook", Format: "slack",
+	r.channel, err = store.CreateChannel(ctx, pool, store.NotificationChannel{Project: "platform", Name: "chat", Kind: "slack",
 		URLEnc: sealer.Seal(secrets.NotificationURLPurpose, []byte("https://hooks.example.test/services/abc-secret")), Enabled: true})
 	if err != nil {
 		t.Fatal(err)

@@ -1,0 +1,3 @@
+{
+  "text": "❌ *Run failed: a\u0026lt;b\u0026gt;\u0026amp;c #20261101.1 on main*\nProject: web\nPipeline: a\u0026lt;b\u0026gt;\u0026amp;c\nRun: Fix the login\nBranch: main\nResult: Failed\nQueued by: Alice\nDuration: 3m12s\n\u003chttps://ci.example/runs/7|Open in AgentHall\u003e"
+}

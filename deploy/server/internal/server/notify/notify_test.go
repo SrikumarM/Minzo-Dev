@@ -4,19 +4,26 @@ package notify
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"flag"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/batikair/pipelines/internal/server/secrets"
 	"github.com/batikair/pipelines/internal/server/store"
 )
 
@@ -43,61 +50,164 @@ func TestTitles(t *testing.T) {
 	}
 }
 
-func TestWebhookFormats(t *testing.T) {
-	var j map[string]any
-	body, err := Webhook(FormatJSON, sample)
-	if err != nil || json.Unmarshal(body, &j) != nil {
-		t.Fatalf("json: %s, %v", body, err)
-	}
-	if j["event"] != "run.failed" || j["project"] != "web" || j["runId"] != float64(7) || j["url"] != sample.URL || j["text"] != sample.Title() {
-		t.Errorf("json body %v", j)
-	}
+var update = flag.Bool("update", false, "rewrite the golden message files in testdata")
 
+// TestMessages compares the body of each kind with its golden file in testdata (go test -update
+// rewrites them): one failed run with every run fact.
+func TestMessages(t *testing.T) {
 	e := sample
-	e.Pipeline = "a<b>&c"
-	body, err = Webhook(FormatSlack, e)
-	j = nil
-	if err != nil || json.Unmarshal(body, &j) != nil || len(j) != 1 {
-		t.Fatalf("slack: %s, %v", body, err)
-	}
-	text := j["text"].(string)
-	for _, want := range []string{"*Run failed: a&lt;b&gt;&amp;c #20261101.1 on main*", "Branch: main", "<https://ci.example/runs/7|Open in AgentHall>"} {
-		if !strings.Contains(text, want) {
-			t.Errorf("slack text %q lacks %q", text, want)
+	e.Pipeline, e.QueuedBy, e.Duration, e.RunName = "a<b>&c", "Alice", "3m12s", "Fix the login"
+	for _, kind := range Kinds {
+		if kind == KindEmail {
+			continue
+		}
+		body, err := Message(kind, "-1001234567890", e)
+		if err != nil {
+			t.Fatal(kind, err)
+		}
+		var pretty bytes.Buffer
+		if err := json.Indent(&pretty, body, "", "  "); err != nil {
+			t.Fatal(kind, err)
+		}
+		pretty.WriteByte('\n')
+		path := filepath.Join("testdata", kind+".json")
+		if *update {
+			if err := os.WriteFile(path, pretty.Bytes(), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		want, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := pretty.String(); got != strings.ReplaceAll(string(want), "\r\n", "\n") {
+			t.Errorf("%s message:\n%s\nwant:\n%s", kind, got, want)
 		}
 	}
+	if _, err := Message("pager", "", sample); err == nil {
+		t.Error("an unknown kind was accepted")
+	}
+}
 
-	body, err = Webhook(FormatTeams, sample)
-	j = nil
-	if err != nil || json.Unmarshal(body, &j) != nil {
-		t.Fatalf("teams: %s, %v", body, err)
+func TestTelegramEscape(t *testing.T) {
+	if got := TelegramEscape(`<b>"x" & 'y'</b>`); got != "&lt;b&gt;&#34;x&#34; &amp; &#39;y&#39;&lt;/b&gt;" {
+		t.Errorf("escaped %q", got)
 	}
-	att := j["attachments"].([]any)[0].(map[string]any)
-	card := att["content"].(map[string]any)
-	if j["type"] != "message" || att["contentType"] != "application/vnd.microsoft.card.adaptive" || card["type"] != "AdaptiveCard" {
-		t.Errorf("teams envelope %s", body)
+	e := sample
+	e.Branch = "</b><a href=\"https://evil.example\">x</a>"
+	body, _ := Message(KindTelegram, "1", e)
+	var m map[string]any
+	if err := json.Unmarshal(body, &m); err != nil {
+		t.Fatal(err)
 	}
-	if card["actions"].([]any)[0].(map[string]any)["url"] != sample.URL || !strings.Contains(string(body), `"title":"Pipeline","value":"build"`) {
-		t.Errorf("teams card %s", body)
-	}
-
-	if _, err := Webhook("pager", sample); err == nil {
-		t.Error("an unknown format was accepted")
+	text := m["text"].(string)
+	if strings.Contains(text, "evil.example\">") || strings.Count(text, "<a ") != 1 || m["parse_mode"] != "HTML" || m["chat_id"] != "1" {
+		t.Errorf("telegram text %q", text)
 	}
 }
 
 func TestMessagesAreBounded(t *testing.T) {
 	e := sample
 	e.Branch = strings.Repeat("é", 5000)
-	for _, f := range []string{FormatJSON, FormatSlack, FormatTeams} {
-		body, err := Webhook(f, e)
+	for _, k := range Kinds[1:] {
+		body, err := Message(k, "1", e)
 		if err != nil || len(body) > maxBody/4 {
-			t.Errorf("%s: %d bytes, %v", f, len(body), err)
+			t.Errorf("%s: %d bytes, %v", k, len(body), err)
 		}
 	}
 	subject, _ := Mail(Event{Kind: store.EventRunFailed, Pipeline: "a\r\nBcc: x@example.com", BuildNumber: "1"})
 	if strings.ContainsAny(subject, "\r\n") {
 		t.Errorf("subject %q holds a line break", subject)
+	}
+}
+
+func TestCheckChannelURL(t *testing.T) {
+	for kind, oks := range map[string][]string{
+		KindSlack:      {"https://hooks.slack.com/services/T0/B0/xyz"},
+		KindTeams:      {"https://contoso.webhook.office.com/webhookb2/a", "https://prod-1.westus.logic.azure.com:443/workflows/x?sig=1", "https://default1.environment.api.powerplatform.com/x", "https://X.WEBHOOK.OFFICE.COM./a"},
+		KindDiscord:    {"https://discord.com/api/webhooks/1/abc", "https://discordapp.com/api/webhooks/1/abc", "https://ptb.discord.com/api/webhooks/1/a"},
+		KindGoogleChat: {"https://chat.googleapis.com/v1/spaces/AAA/messages?key=k&token=t"},
+		KindWebhook:    {"https://10.0.0.5:8443/hook", "https://hooks.example.internal/x"},
+	} {
+		for _, u := range oks {
+			if _, err := CheckChannelURL(kind, u); err != nil {
+				t.Errorf("%s %s refused: %v", kind, u, err)
+			}
+		}
+	}
+	for kind, bads := range map[string][]string{
+		KindSlack:      {"https://hooks.slack.com.evil.example/x", "https://evilhooks.slack.com/x", "http://hooks.slack.com/x", "https://hooks.slack.com:8443/x"},
+		KindTeams:      {"https://evilwebhook.office.com/x", "https://webhook.office.com.evil.example/x", "https://office.com/x"},
+		KindDiscord:    {"https://discord.gg/x", "https://notdiscord.com/x"},
+		KindGoogleChat: {"https://googleapis.com/x", "https://chat.googleapis.com.evil.example/x"},
+		KindWebhook:    {"https://127.0.0.1/x", "http://hooks.example/x"},
+	} {
+		for _, u := range bads {
+			if _, err := CheckChannelURL(kind, u); err == nil {
+				t.Errorf("%s %s accepted", kind, u)
+			}
+		}
+	}
+}
+
+func TestTelegramURL(t *testing.T) {
+	const tok = "123456789:AAEhBOweik6ad9r_QvJXbqK5-fakeTOKEN0"
+	if u, err := TelegramURL(tok); err != nil || u != "https://api.telegram.org/bot"+tok+"/sendMessage" {
+		t.Errorf("url %q, %v", u, err)
+	}
+	for _, bad := range []string{"", "abc", "123:short", "123:AAEhBOweik6ad9r_QvJXbqK5/../x", "123:AAEhBOweik6ad9r_QvJXbqK5?x=1fakeTOKEN",
+		"123:AAEhBOweik6ad9r_QvJXbqK5 fakeTOKEN0"} {
+		if _, err := TelegramURL(bad); err == nil || strings.Contains(err.Error(), bad) && bad != "" {
+			t.Errorf("token %q: %v", bad, err)
+		}
+	}
+	for id, ok := range map[string]bool{"42": true, "-1001234567890": true, "@my_channel": true, "@ab": false, "4 2": false, "": false, "x": false} {
+		if err := CheckChatID(id); (err == nil) != ok {
+			t.Errorf("chat %q: %v", id, err)
+		}
+	}
+}
+
+// TestSendTelegram posts through a fake Bot API: the sealed URL holds the token, the body names
+// the chat, and a refusal does not repeat the token.
+func TestSendTelegram(t *testing.T) {
+	const tok = "123456789:AAEhBOweik6ad9r_QvJXbqK5-fakeTOKEN0"
+	var path, chat string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var m map[string]any
+		json.NewDecoder(r.Body).Decode(&m)
+		path, chat = r.URL.Path, fmt.Sprint(m["chat_id"])
+		if chat == "7" {
+			http.Error(w, `{"ok":false,"description":"Bad Request: chat not found `+r.URL.Path+`"}`, 400)
+		}
+	}))
+	defer srv.Close()
+	hc := srv.Client()
+	target, _ := url.Parse(srv.URL)
+	inner := hc.Transport.(*http.Transport)
+	// The fake answers for api.telegram.org: every request is dialled to it.
+	inner.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, target.Host)
+	}
+	inner.TLSClientConfig.InsecureSkipVerify = true
+	sealer, err := secrets.New(make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ := TelegramURL(tok)
+	s := NewSender(sealer, SMTP{})
+	s.UseClient(hc)
+	ch := store.NotificationChannel{Kind: KindTelegram, ChatID: "-100", URLEnc: sealer.Seal(secrets.NotificationURLPurpose, []byte(u))}
+	if err := s.Send(context.Background(), ch, sample); err != nil {
+		t.Fatal(err)
+	}
+	if path != "/bot"+tok+"/sendMessage" || chat != "-100" {
+		t.Errorf("posted to %s for chat %s", path, chat)
+	}
+	ch.ChatID = "7"
+	err = s.Send(context.Background(), ch, sample)
+	if err == nil || strings.Contains(err.Error(), "fakeTOKEN") || !strings.Contains(err.Error(), "chat not found") {
+		t.Errorf("refusal %v", err)
 	}
 }
 
@@ -172,7 +282,7 @@ func TestPostDelivers(t *testing.T) {
 		got.body, got.ctype = string(b[:n]), r.Header.Get("Content-Type")
 		got.Unlock()
 	})
-	body, _ := Webhook(FormatSlack, sample)
+	body, _ := Message(KindSlack, "", sample)
 	if err := post(context.Background(), hc, url, body); err != nil {
 		t.Fatal(err)
 	}

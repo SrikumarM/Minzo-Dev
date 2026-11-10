@@ -16,6 +16,7 @@ Field names in the response examples follow the data model. The examples show th
 - [Errors](#errors)
 - [Pagination](#pagination)
 - [Auth](#auth)
+- [Personal notifications](#personal-notifications)
 - [API tokens](#api-tokens)
 - [Projects](#projects)
 - [Pipelines](#pipelines)
@@ -224,8 +225,7 @@ Permission: a signed-in caller; the route takes no user id, so it reads the call
 ```json
 {"theme": "system", "motion": "system", "timeZone": "", "timeFormat": "auto", "timestamps": "relative",
  "dateFormat": "medium", "landingPage": "dashboard", "defaultProject": "", "logWrap": false,
- "logTimestamps": false, "logFontSize": "normal", "sidebarCollapsed": false, "pageSize": 50,
- "notifyRunFailed": false, "notifyRunSucceeded": false, "notifyEmail": ""}
+ "logTimestamps": false, "logFontSize": "normal", "sidebarCollapsed": false, "pageSize": 50}
 ```
 
 ### PUT /api/me/preferences
@@ -246,7 +246,30 @@ Permission: a signed-in caller, own preferences only (a session needs `X-Request
 | `logFontSize` | `small`, `normal`, `large` |
 | `sidebarCollapsed` | The sidebar starts as a rail until the user changes it |
 | `pageSize` | `25`, `50`, `100`: rows per page of run lists |
-| `notifyRunFailed`, `notifyRunSucceeded`, `notifyEmail` | Saved for personal run notifications; nothing is delivered yet ([TD-271](../tech-debt.md#register)) |
+
+Notifications for the runs a user queued are not preferences: they are the caller's own destinations under [/api/me/notifications](#personal-notifications). The `notifyRunFailed`, `notifyRunSucceeded` and `notifyEmail` fields of earlier versions became a personal email destination when the server upgraded (migration 0031), and a `PUT` that names them is `400 bad_request`.
+
+## Personal notifications
+
+Permission: a signed-in caller, own destinations only: the routes take no user id, and another user's destination is `404 not_found`. Design: [ADR 0049](../adr/0049-chat-notifications-and-backups-screen.md); set-up of each app: [../notifications.md](../notifications.md).
+
+| Route | Does |
+|---|---|
+| `GET /api/me/notifications` | Lists the caller's destinations in id order, each with its `events` and delivery state. Answers `{"items": […], "emailConfigured": bool, "events": [the events a destination may name]}` |
+| `POST /api/me/notifications` | Adds a destination. `201 Created` with it |
+| `PATCH /api/me/notifications/{id}` | Changes a destination's fields or `events`. `204 No Content` |
+| `DELETE /api/me/notifications/{id}` | Deletes it with its queued messages. `204 No Content` |
+| `POST /api/me/notifications/{id}/test` | Sends a test message now; the same answer and rate limit as a project channel's test |
+
+```json
+POST /api/me/notifications
+{"kind": "telegram", "name": "Phone", "botToken": "123456789:AAE…", "chatId": "42", "events": ["run.failed", "approval.waiting"]}
+```
+
+- A destination gets the events of the runs the caller queued: a run they queued by hand, a redeploy they started, and a rerun of either (a rerun reopens the same run, which keeps its requester). Runs started by a trigger, a schedule or another user are not theirs.
+- `events` names one or more of `run.failed`, `run.succeeded` and `approval.waiting` (a run the caller queued waits for an approval); anything else is `400 bad_request`.
+- `kind` is `email`, `slack`, `teams`, `discord`, `googlechat` or `telegram`, with the fields of a [project channel](#notifications) of that kind. A generic `webhook` is a project channel only: any user may add a destination, and a webhook may name any host. `name` is unique among the caller's destinations in any letter case (`409 conflict`). A user has at most 10 destinations.
+- Secrets are sealed and never returned, as on a project channel. Writes are audited as `notification.channel.create`, `…update`, `…delete` and `…test` with `"personal": true`.
 
 ## API tokens
 
@@ -2261,26 +2284,28 @@ Permission: `notifications.view` to list, `notifications.edit` for every change 
 
 ```json
 POST /api/projects/platform/notifications/channels
-{"kind": "webhook", "name": "Release chat", "format": "teams", "url": "https://example.webhook.office.com/webhookb2/…"}
+{"kind": "teams", "name": "Release chat", "url": "https://example.webhook.office.com/webhookb2/…"}
 ```
 
 ```json
-{"id": 3, "project": "platform", "name": "Release chat", "kind": "webhook", "format": "teams", "urlSet": true, "enabled": true,
+{"id": 3, "project": "platform", "name": "Release chat", "kind": "teams", "urlSet": true, "enabled": true,
  "createdAt": "2026-11-01T09:00:00Z",
  "delivery": {"pending": 0, "lastOk": true, "lastAt": "2026-11-01T09:20:11Z", "lastError": null}}
 ```
 
-An email channel has `"kind": "email"` and `"recipients": ["dev@example.com"]` in place of `format` and `url`.
+An email channel has `"kind": "email"` and `"recipients": ["dev@example.com"]` in place of `url`. A Telegram channel has `"botToken"` (write-only) and `"chatId"` in place of `url`.
 
-- `kind` is `email` or `webhook` and cannot change. `name` is 1 to 100 characters and unique in the project in any letter case (`409 conflict`).
-- A webhook channel needs `format` (`teams`, `slack` or `json`) and `url`. The `url` must be `https`, at most 2048 characters, with a host that is not a loopback, link-local, unspecified or multicast address, and with no user info or fragment; a query is allowed. Anything else is `400 bad_request`. The URL is a credential: it is sealed with `CI_MASTER_KEY`, and **no response, log or audit row shows it**. A channel shows `"urlSet": true` instead, and `PATCH` with a `url` replaces it. An edit without `url` keeps it.
-- An email channel needs `recipients`: 1 to 20 plain addresses (no display name), repeats in another letter case dropped. `format` and `url` on an email channel, and `recipients` on a webhook channel, are `400 bad_request`.
+- `kind` is `email`, `slack`, `teams`, `discord`, `googlechat`, `telegram` or `webhook` and cannot change. `name` is 1 to 100 characters and unique in the project in any letter case (`409 conflict`). Each kind sends that app's own message ([../notifications.md](../notifications.md)); `webhook` posts the event itself as JSON.
+- Every kind but `email` and `telegram` needs `url`. The `url` must be `https`, at most 2048 characters, with a host that is not a loopback, link-local, unspecified or multicast address, and with no user info or fragment; a query is allowed. A chat kind's URL must also be on that app's host: `hooks.slack.com` (slack); a subdomain of `webhook.office.com`, `logic.azure.com` or `powerplatform.com` (teams); `discord.com` or `discordapp.com` (discord); `chat.googleapis.com` (googlechat), on port 443. Anything else is `400 bad_request`. The host rule applies when a URL is set: a channel that migration 0031 converted from a webhook keeps the URL it had. The URL is a credential: it is sealed with `CI_MASTER_KEY`, and **no response, log or audit row shows it**. A channel shows `"urlSet": true` instead, and `PATCH` with a `url` replaces it. An edit without `url` keeps it.
+- A Telegram channel needs `botToken` (the `digits:letters` token BotFather gives) and `chatId` (a chat number such as `-1001234567890`, or `@channelname`). The token is sealed like a URL and never shown (`"urlSet": true`); `chatId` is shown.
+- An email channel needs `recipients`: 1 to 20 plain addresses (no display name), repeats in another letter case dropped. A field of another kind (`url`, `botToken`, `chatId`, `recipients`) is `400 bad_request`.
 - `enabled` (default `true`): a disabled channel gets no new events, and the deliveries it still holds are given up.
 - `delivery.pending` counts the messages waiting to be sent or retried. `lastOk`, `lastAt` and `lastError` describe the newest message that was sent or given up (`lastOk` is `null` before the first); `lastError` says why it was given up, and never holds a URL or a password.
-- The test route answers `200` with `{"ok": true}` or `{"ok": false, "error": "the webhook answered 400: invalid_payload"}`: a refusal by the receiver is a result, not an API error. It sends one `Test notification` message through the channel's format. Each user may test 10 times a minute (`429 rate_limited`).
+- The test route answers `200` with `{"ok": true}` or `{"ok": false, "error": "the webhook answered 400: invalid_payload"}`: a refusal by the receiver is a result, not an API error. It sends one `Test notification` message in the channel's kind. Each user may test 10 times a minute (`429 rate_limited`).
 - A subscription is `{"channelId": 3, "pipelineId": null, "events": ["run.failed", "approval.waiting"]}`. `pipelineId: null` is the whole project; a pipeline id narrows it to that pipeline of the project. A channel has at most one subscription for each scope (`409 conflict`; change its `events` instead). `channelId` and `pipelineId` that name nothing in the project are `422 unprocessable`.
 - `events` names one or more of `run.failed`, `run.succeeded` (opt-in: nothing sends it unless named), `approval.waiting`, `deployment.finished` and `agent.offline`; anything else is `400 bad_request`. `agent.offline` applies to the whole project (see [ADR 0036](../adr/0036-notifications.md)): it cannot be named on a pipeline subscription.
-- Writes are audited as `notification.channel.create`, `notification.channel.update`, `notification.channel.delete`, `notification.channel.test` and `notification.subscription.create`, `…update` and `…delete`. A webhook URL is audited as `"***"`.
+- Writes are audited as `notification.channel.create`, `notification.channel.update`, `notification.channel.delete`, `notification.channel.test` and `notification.subscription.create`, `…update` and `…delete`. A webhook URL and a bot token are audited as `"***"`.
+- Breaking change in migration 0031: `format` is gone. A `webhook` channel of format `slack` or `teams` became a channel of that kind, one of format `json` stayed `webhook`.
 
 ### /api/variable-groups
 

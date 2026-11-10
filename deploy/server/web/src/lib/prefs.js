@@ -19,9 +19,6 @@ export const DEFAULTS = {
   logFontSize: 'normal',
   sidebarCollapsed: false,
   pageSize: 50,
-  notifyRunFailed: false,
-  notifyRunSucceeded: false,
-  notifyEmail: '',
 };
 
 // The values each choice may take; the server refuses any other, and normalize drops one it meets.

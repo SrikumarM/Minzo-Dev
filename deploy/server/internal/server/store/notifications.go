@@ -22,17 +22,19 @@ const (
 // NotificationEvents lists every event a subscription may name, in the order the screen shows them.
 var NotificationEvents = []string{EventRunFailed, EventRunSucceeded, EventApprovalWaiting, EventDeploymentFinished, EventAgentOffline}
 
-// NotificationChannel is a place to send notifications to: an email channel's Recipients, or a
-// webhook's sealed URL in the Format's JSON. Pending to LastErrorAt describe its deliveries and are
-// filled by ListChannels only.
+// NotificationChannel is a place to send notifications to: an email channel's Recipients, or the
+// sealed URL of a webhook or chat channel, in its kind's JSON. A project channel has a ProjectID; a
+// personal one a UserID, and gets the events of the runs that user queued (ADR 0049). Pending to
+// LastErrorAt describe its deliveries and are filled by ListChannels and ListUserChannels only.
 type NotificationChannel struct {
 	ID          int64
-	ProjectID   int64
-	Project     string
+	ProjectID   *int64 // nil for a personal channel
+	Project     string // "" for a personal channel
+	UserID      *int64 // the owner of a personal channel
 	Name        string
-	Kind        string // email or webhook
-	Format      string // teams, slack or json for a webhook; "" for email
-	URLEnc      []byte // the sealed webhook URL; nil for email
+	Kind        string // email, webhook, slack, teams, discord, googlechat or telegram
+	URLEnc      []byte // the sealed URL; nil for email
+	ChatID      string // the chat a telegram channel posts to; "" for other kinds
 	Recipients  []string
 	Enabled     bool
 	CreatedBy   *int64
@@ -44,26 +46,36 @@ type NotificationChannel struct {
 	LastErrorAt *time.Time
 }
 
-const channelCols = `c.id, c.project_id, p.name, c.name, c.kind, coalesce(c.format, ''), c.url_enc, c.recipients, c.enabled,
-	c.created_by_user_id, c.created_at`
+const channelCols = `c.id, c.project_id, coalesce(p.name, ''), c.user_id, c.name, c.kind, c.url_enc, coalesce(c.chat_id, ''),
+	c.recipients, c.enabled, c.created_by_user_id, c.created_at`
 
 // channelDest lists where the channelCols of a row are scanned into.
 func channelDest(c *NotificationChannel) []any {
-	return []any{&c.ID, &c.ProjectID, &c.Project, &c.Name, &c.Kind, &c.Format, &c.URLEnc, &c.Recipients, &c.Enabled, &c.CreatedBy,
-		&c.CreatedAt}
+	return []any{&c.ID, &c.ProjectID, &c.Project, &c.UserID, &c.Name, &c.Kind, &c.URLEnc, &c.ChatID, &c.Recipients, &c.Enabled,
+		&c.CreatedBy, &c.CreatedAt}
 }
 
 // ListChannels returns the channels of project in id order, each with the state of its deliveries.
 func ListChannels(ctx context.Context, db DB, project string) ([]NotificationChannel, error) {
+	return listChannels(ctx, db, "p.name = $1", project)
+}
+
+// ListUserChannels returns the personal channels of user in id order, each with the state of its
+// deliveries.
+func ListUserChannels(ctx context.Context, db DB, user int64) ([]NotificationChannel, error) {
+	return listChannels(ctx, db, "c.user_id = $1", user)
+}
+
+func listChannels(ctx context.Context, db DB, where string, arg any) ([]NotificationChannel, error) {
 	rows, err := db.Query(ctx, "SELECT "+channelCols+`, (SELECT count(*) FROM notification_deliveries d
 			WHERE d.channel_id = c.id AND d.delivered_at IS NULL AND d.stopped_at IS NULL),
 			l.ok, l.at, coalesce(l.err, ''), l.err_at
-		FROM notification_channels c JOIN projects p ON p.id = c.project_id
+		FROM notification_channels c LEFT JOIN projects p ON p.id = c.project_id
 		LEFT JOIN LATERAL (SELECT d.delivered_at IS NOT NULL AS ok, coalesce(d.delivered_at, d.stopped_at) AS at,
 				CASE WHEN d.stopped_at IS NOT NULL THEN d.last_error END AS err, d.last_error_at AS err_at
 			FROM notification_deliveries d WHERE d.channel_id = c.id AND (d.delivered_at IS NOT NULL OR d.stopped_at IS NOT NULL)
 			ORDER BY coalesce(d.delivered_at, d.stopped_at) DESC, d.id DESC LIMIT 1) l ON true
-		WHERE p.name = $1 ORDER BY c.id`, project)
+		WHERE `+where+` ORDER BY c.id`, arg)
 	if err != nil {
 		return nil, err
 	}
@@ -77,27 +89,31 @@ func ListChannels(ctx context.Context, db DB, project string) ([]NotificationCha
 func ChannelByID(ctx context.Context, db DB, id int64) (NotificationChannel, error) {
 	var c NotificationChannel
 	err := db.QueryRow(ctx, "SELECT "+channelCols+` FROM notification_channels c
-		JOIN projects p ON p.id = c.project_id WHERE c.id = $1`, id).Scan(channelDest(&c)...)
+		LEFT JOIN projects p ON p.id = c.project_id WHERE c.id = $1`, id).Scan(channelDest(&c)...)
 	return c, one(err)
 }
 
-// CreateChannel inserts c in its project and returns it with its id. ErrNotFound: no such project;
-// ErrConflict: the project has a channel of that name in any case.
+// CreateChannel inserts c in its project, or for its user when c.UserID is set, and returns it with
+// its id. ErrNotFound: no such project; ErrConflict: the project or user has a channel of that name
+// in any case.
 func CreateChannel(ctx context.Context, db DB, c NotificationChannel) (NotificationChannel, error) {
-	err := db.QueryRow(ctx, `INSERT INTO notification_channels (project_id, name, kind, format, url_enc, recipients, enabled,
-			created_by_user_id)
-		SELECT id, $2, $3, nullif($4, ''), $5, $6, $7, $8 FROM projects WHERE name = $1 RETURNING id, project_id, created_at`,
-		c.Project, c.Name, c.Kind, c.Format, c.URLEnc, nonNil(c.Recipients), c.Enabled, c.CreatedBy).Scan(&c.ID, &c.ProjectID, &c.CreatedAt)
+	err := db.QueryRow(ctx, `INSERT INTO notification_channels (project_id, user_id, name, kind, url_enc, chat_id, recipients,
+			enabled, created_by_user_id)
+		SELECT (SELECT id FROM projects WHERE name = $1), $2, $3, $4, $5, nullif($6, ''), $7, $8, $9
+		WHERE $2::bigint IS NOT NULL OR EXISTS (SELECT FROM projects WHERE name = $1)
+		RETURNING id, project_id, created_at`,
+		c.Project, c.UserID, c.Name, c.Kind, c.URLEnc, c.ChatID, nonNil(c.Recipients), c.Enabled, c.CreatedBy).
+		Scan(&c.ID, &c.ProjectID, &c.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, ErrNotFound
 	}
 	return c, conflict(err)
 }
 
-// UpdateChannel writes the name, format, URL, recipients and enabled flag of c.
+// UpdateChannel writes the name, URL, chat, recipients and enabled flag of c.
 func UpdateChannel(ctx context.Context, db DB, c NotificationChannel) error {
-	return conflict(affected(db.Exec(ctx, `UPDATE notification_channels SET name = $2, format = nullif($3, ''), url_enc = $4,
-			recipients = $5, enabled = $6 WHERE id = $1`, c.ID, c.Name, c.Format, c.URLEnc, nonNil(c.Recipients), c.Enabled)))
+	return conflict(affected(db.Exec(ctx, `UPDATE notification_channels SET name = $2, url_enc = $3, chat_id = nullif($4, ''),
+			recipients = $5, enabled = $6 WHERE id = $1`, c.ID, c.Name, c.URLEnc, c.ChatID, nonNil(c.Recipients), c.Enabled)))
 }
 
 // DeleteChannel deletes channel id with its subscriptions and queued deliveries.
@@ -150,13 +166,36 @@ func UpdateSubscription(ctx context.Context, db DB, id int64, events []string) e
 	return affected(db.Exec(ctx, "UPDATE notification_subscriptions SET events = $2 WHERE id = $1", id, events))
 }
 
+// SetChannelEvents makes the whole-scope subscription of channel get events: a personal channel's
+// one subscription (ADR 0049).
+func SetChannelEvents(ctx context.Context, db DB, channel int64, events []string) error {
+	_, err := db.Exec(ctx, `INSERT INTO notification_subscriptions (channel_id, events) VALUES ($1, $2)
+		ON CONFLICT (channel_id, coalesce(pipeline_id, 0)) DO UPDATE SET events = excluded.events`, channel, events)
+	return err
+}
+
+// UserChannelEvents returns the events of each personal channel of user.
+func UserChannelEvents(ctx context.Context, db DB, user int64) (map[int64][]string, error) {
+	rows, err := db.Query(ctx, `SELECT s.channel_id, s.events FROM notification_subscriptions s
+		JOIN notification_channels c ON c.id = s.channel_id WHERE c.user_id = $1 AND s.pipeline_id IS NULL`, user)
+	if err != nil {
+		return nil, err
+	}
+	out := map[int64][]string{}
+	var id int64
+	var events []string
+	_, err = pgx.ForEachRow(rows, []any{&id, &events}, func() error { out[id] = append([]string(nil), events...); return nil })
+	return out, err
+}
+
 // DeleteSubscription deletes subscription id.
 func DeleteSubscription(ctx context.Context, db DB, id int64) error {
 	return affected(db.Exec(ctx, "DELETE FROM notification_subscriptions WHERE id = $1", id))
 }
 
 // EnqueueRunEvent queues event for every enabled channel of the project of run, that subscribes to
-// it for the project or for the run's pipeline: one cheap statement, so a scheduler transaction
+// it for the project or for the run's pipeline, and for every enabled personal channel of the user
+// who queued run that subscribes to it (ADR 0049): one cheap statement, so a scheduler transaction
 // pays one round trip (ADR 0036). ref is the approval or job instance the event is about, 0: none;
 // data is JSON or nil.
 func EnqueueRunEvent(ctx context.Context, db DB, event string, run, ref int64, data []byte) error {
@@ -169,6 +208,11 @@ func EnqueueRunEvent(ctx context.Context, db DB, event string, run, ref int64, d
 		JOIN notification_channels c ON c.project_id = p.project_id AND c.enabled
 		JOIN notification_subscriptions s ON s.channel_id = c.id AND (s.pipeline_id IS NULL OR s.pipeline_id = p.id)
 			AND $2 = ANY(s.events)
+		WHERE r.id = $1
+		UNION
+		SELECT c.id, $2, r.id, nullif($3::bigint, 0), $4::jsonb
+		FROM runs r JOIN notification_channels c ON c.user_id = r.requested_by_user_id AND c.enabled
+		JOIN notification_subscriptions s ON s.channel_id = c.id AND $2 = ANY(s.events)
 		WHERE r.id = $1`, run, event, ref, data)
 	return err
 }
@@ -207,8 +251,8 @@ func ClaimDelivery(ctx context.Context, db DB, lease time.Duration) (Delivery, e
 				AND (claimed_until IS NULL OR claimed_until < now())
 			ORDER BY due_at, id LIMIT 1 FOR UPDATE SKIP LOCKED)
 		UPDATE notification_deliveries d SET claimed_until = now() + make_interval(secs => $1), attempts = d.attempts + 1
-		FROM next, notification_channels c, projects p
-		WHERE d.id = next.id AND c.id = d.channel_id AND p.id = c.project_id
+		FROM next, notification_channels c LEFT JOIN projects p ON p.id = c.project_id
+		WHERE d.id = next.id AND c.id = d.channel_id
 		RETURNING d.id, d.event, d.run_id, d.agent_id, d.ref_id, d.data, d.attempts, `+channelCols, lease.Seconds()).
 		Scan(append([]any{&d.ID, &d.Event, &run, &agent, &ref, &d.Data, &d.Attempts}, channelDest(&d.Channel)...)...)
 	d.RunID, d.AgentID, d.RefID = zero(run), zero(agent), zero(ref)

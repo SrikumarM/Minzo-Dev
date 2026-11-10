@@ -545,3 +545,50 @@ func TestMigrateAttempts(t *testing.T) {
 		t.Errorf("rbac_state version %d, was %d", after, version)
 	}
 }
+
+// TestMigrateChatKinds covers migration 0031 (ADR 0049): a webhook's format becomes its kind, the
+// URL stays, and saved notify preferences become a personal email channel and leave the document.
+func TestMigrateChatKinds(t *testing.T) {
+	pool, _ := migratedBefore(t, "0031")
+	oldPipeline(t, pool)
+	for _, f := range []string{"json", "slack", "teams"} {
+		if _, err := pool.Exec(ctx, `INSERT INTO notification_channels (project_id, name, kind, format, url_enc)
+			SELECT id, $1, 'webhook', $1, 'sealed' FROM projects`, f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	alice := insertID(t, pool, "INSERT INTO users (username, password_hash) VALUES ('alice', '') RETURNING id")
+	bob := insertID(t, pool, "INSERT INTO users (username, password_hash) VALUES ('bob', '') RETURNING id")
+	if _, err := pool.Exec(ctx, `INSERT INTO user_preferences (user_id, data) VALUES
+		($1, '{"theme": "dark", "notifyRunFailed": true, "notifyEmail": "alice@example.com"}'),
+		($2, '{"notifyRunFailed": false, "notifyRunSucceeded": false, "notifyEmail": "bob@example.com"}')`, alice, bob); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Migrate(ctx, pool, migrations.FS); err != nil {
+		t.Fatal(err)
+	}
+	var kinds []string
+	if err := pool.QueryRow(ctx, `SELECT array_agg(kind || ':' || convert_from(url_enc, 'UTF8') ORDER BY name)
+		FROM notification_channels WHERE project_id IS NOT NULL`).Scan(&kinds); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(kinds, ",") != "webhook:sealed,slack:sealed,teams:sealed" {
+		t.Errorf("converted channels %v", kinds)
+	}
+	var user int64
+	var recipients, events []string
+	if err := pool.QueryRow(ctx, `SELECT c.user_id, c.recipients, s.events FROM notification_channels c
+		JOIN notification_subscriptions s ON s.channel_id = c.id WHERE c.user_id IS NOT NULL`).Scan(&user, &recipients, &events); err != nil {
+		t.Fatal(err) // bob chose no event, so he has no channel: one row only
+	}
+	if user != alice || recipients[0] != "alice@example.com" || len(events) != 1 || events[0] != store.EventRunFailed {
+		t.Errorf("personal channel of %d to %v for %v", user, recipients, events)
+	}
+	var left int
+	pool.QueryRow(ctx, "SELECT count(*) FROM user_preferences WHERE data ? 'notifyEmail' OR data ? 'notifyRunFailed'").Scan(&left)
+	var theme string
+	pool.QueryRow(ctx, "SELECT data->>'theme' FROM user_preferences WHERE user_id = $1", alice).Scan(&theme)
+	if left != 0 || theme != "dark" {
+		t.Errorf("%d documents keep notify fields; theme %q", left, theme)
+	}
+}

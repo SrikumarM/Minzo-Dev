@@ -1,0 +1,54 @@
+{
+  "allowed_mentions": {
+    "parse": []
+  },
+  "embeds": [
+    {
+      "color": 12986408,
+      "fields": [
+        {
+          "inline": true,
+          "name": "Project",
+          "value": "web"
+        },
+        {
+          "inline": true,
+          "name": "Pipeline",
+          "value": "a\u003cb\u003e\u0026c"
+        },
+        {
+          "inline": true,
+          "name": "Run",
+          "value": "Fix the login"
+        },
+        {
+          "inline": true,
+          "name": "Branch",
+          "value": "main"
+        },
+        {
+          "inline": true,
+          "name": "Result",
+          "value": "Failed"
+        },
+        {
+          "inline": true,
+          "name": "Queued by",
+          "value": "Alice"
+        },
+        {
+          "inline": true,
+          "name": "Duration",
+          "value": "3m12s"
+        }
+      ],
+      "footer": {
+        "text": "AgentHall"
+      },
+      "timestamp": "2026-11-01T10:00:00Z",
+      "title": "Run failed: a\u003cb\u003e\u0026c #20261101.1 on main",
+      "url": "https://ci.example/runs/7"
+    }
+  ],
+  "username": "AgentHall"
+}

@@ -43,7 +43,7 @@ func notifEnv(t *testing.T) (*gitEnv, store.Pipeline) {
 
 func (e *gitEnv) webhook(name string, extra map[string]any) map[string]any {
 	e.t.Helper()
-	b := map[string]any{"kind": "webhook", "name": name, "format": "slack", "url": hookURL}
+	b := map[string]any{"kind": "webhook", "name": name, "url": hookURL}
 	for k, v := range extra {
 		b[k] = v
 	}
@@ -55,7 +55,7 @@ func TestNotificationSecretsNeverReturned(t *testing.T) {
 	e, _ := notifEnv(t)
 	got := e.webhook("Chat", nil)
 	id := int64(got["id"].(float64))
-	if got["urlSet"] != true || got["url"] != nil || got["format"] != "slack" || got["enabled"] != true || got["project"] != "platform" {
+	if got["urlSet"] != true || got["url"] != nil || got["kind"] != "webhook" || got["enabled"] != true || got["project"] != "platform" {
 		t.Fatalf("channel %v", got)
 	}
 	patched := e.call("PATCH", notifBase+"channels/"+itoa(id), map[string]any{"name": "Chat2"}).want(http.StatusOK)
@@ -112,21 +112,33 @@ func TestNotificationChannelRules(t *testing.T) {
 		body map[string]any
 		want int
 	}{
-		"same name in another case": {map[string]any{"kind": "webhook", "name": "chat", "format": "json", "url": hookURL}, 409},
+		"same name in another case": {map[string]any{"kind": "webhook", "name": "chat", "url": hookURL}, 409},
 		"no kind":                   {map[string]any{"name": "x", "url": hookURL}, 400},
-		"http url":                  {map[string]any{"kind": "webhook", "name": "x", "format": "json", "url": "http://hooks.example.test/x"}, 400},
-		"url with user info":        {map[string]any{"kind": "webhook", "name": "x", "format": "json", "url": "https://u:p@hooks.example.test/x"}, 400},
-		"loopback url":              {map[string]any{"kind": "webhook", "name": "x", "format": "json", "url": "https://127.0.0.1/x"}, 400},
-		"metadata url":              {map[string]any{"kind": "webhook", "name": "x", "format": "json", "url": "https://169.254.169.254/latest"}, 400},
-		"no url":                    {map[string]any{"kind": "webhook", "name": "x", "format": "json"}, 400},
-		"no format":                 {map[string]any{"kind": "webhook", "name": "x", "url": hookURL}, 400},
-		"unknown format":            {map[string]any{"kind": "webhook", "name": "x", "format": "pager", "url": hookURL}, 400},
-		"recipients on a webhook":   {map[string]any{"kind": "webhook", "name": "x", "format": "json", "url": hookURL, "recipients": []string{"a@example.com"}}, 400},
-		"unknown field":             {map[string]any{"kind": "webhook", "name": "x", "format": "json", "url": hookURL, "token": "t"}, 400},
-		"long name":                 {map[string]any{"kind": "webhook", "name": strings.Repeat("n", 101), "format": "json", "url": hookURL}, 400},
+		"http url":                  {map[string]any{"kind": "webhook", "name": "x", "url": "http://hooks.example.test/x"}, 400},
+		"url with user info":        {map[string]any{"kind": "webhook", "name": "x", "url": "https://u:p@hooks.example.test/x"}, 400},
+		"loopback url":              {map[string]any{"kind": "webhook", "name": "x", "url": "https://127.0.0.1/x"}, 400},
+		"metadata url":              {map[string]any{"kind": "webhook", "name": "x", "url": "https://169.254.169.254/latest"}, 400},
+		"no url":                    {map[string]any{"kind": "webhook", "name": "x"}, 400},
+		"unknown kind":              {map[string]any{"kind": "pager", "name": "x", "url": hookURL}, 400},
+		"slack on another host":     {map[string]any{"kind": "slack", "name": "x", "url": hookURL}, 400},
+		"teams look-alike host":     {map[string]any{"kind": "teams", "name": "x", "url": "https://evilwebhook.office.com/x"}, 400},
+		"discord on another host":   {map[string]any{"kind": "discord", "name": "x", "url": "https://discord.gg/x"}, 400},
+		"google chat elsewhere":     {map[string]any{"kind": "googlechat", "name": "x", "url": "https://chat.example.test/x"}, 400},
+		"telegram with a url":       {map[string]any{"kind": "telegram", "name": "x", "url": hookURL, "chatId": "1"}, 400},
+		"telegram bad token":        {map[string]any{"kind": "telegram", "name": "x", "botToken": "1:abc/../x", "chatId": "1"}, 400},
+		"telegram without chat":     {map[string]any{"kind": "telegram", "name": "x", "botToken": tgToken}, 400},
+		"chat id on slack":          {map[string]any{"kind": "slack", "name": "x", "url": "https://hooks.slack.com/services/a", "chatId": "1"}, 400},
+		"ok slack":                  {map[string]any{"kind": "slack", "name": "Slack", "url": "https://hooks.slack.com/services/T0/B0/x"}, 201},
+		"ok teams":                  {map[string]any{"kind": "teams", "name": "Teams", "url": "https://contoso.webhook.office.com/webhookb2/x"}, 201},
+		"ok discord":                {map[string]any{"kind": "discord", "name": "Discord", "url": "https://discord.com/api/webhooks/1/x"}, 201},
+		"ok google chat":            {map[string]any{"kind": "googlechat", "name": "GChat", "url": "https://chat.googleapis.com/v1/spaces/A/messages?key=k"}, 201},
+		"ok telegram":               {map[string]any{"kind": "telegram", "name": "Telegram", "botToken": tgToken, "chatId": "-100123"}, 201},
+		"recipients on a webhook":   {map[string]any{"kind": "webhook", "name": "x", "url": hookURL, "recipients": []string{"a@example.com"}}, 400},
+		"unknown field":             {map[string]any{"kind": "webhook", "name": "x", "url": hookURL, "token": "t"}, 400},
+		"long name":                 {map[string]any{"kind": "webhook", "name": strings.Repeat("n", 101), "url": hookURL}, 400},
 		"email without recipients":  {map[string]any{"kind": "email", "name": "x"}, 400},
 		"email with a url":          {map[string]any{"kind": "email", "name": "x", "recipients": []string{"a@example.com"}, "url": hookURL}, 400},
-		"email with a format":       {map[string]any{"kind": "email", "name": "x", "recipients": []string{"a@example.com"}, "format": "json"}, 400},
+		"email with a chat id":      {map[string]any{"kind": "email", "name": "x", "recipients": []string{"a@example.com"}, "chatId": "1"}, 400},
 		"not an address":            {map[string]any{"kind": "email", "name": "x", "recipients": []string{"not-an-address"}}, 400},
 		"a name and address":        {map[string]any{"kind": "email", "name": "x", "recipients": []string{"Dev <dev@example.com>"}}, 400},
 		"an address with a newline": {map[string]any{"kind": "email", "name": "x", "recipients": []string{"a@example.com\r\nBcc: b@example.com"}}, 400},
@@ -136,12 +148,20 @@ func TestNotificationChannelRules(t *testing.T) {
 			t.Errorf("%s: status %d, want %d: %s", name, got.Code, c.want, got.Body.String())
 		}
 	}
-	mail := e.call("GET", notifBase+"channels", nil).json()["items"].([]any)[1].(map[string]any)
+	var mail map[string]any
+	for _, it := range e.call("GET", notifBase+"channels", nil).json()["items"].([]any) {
+		if m := it.(map[string]any); m["name"] == "Mail" {
+			mail = m
+		}
+		if m := it.(map[string]any); m["name"] == "Telegram" && (m["chatId"] != "-100123" || m["urlSet"] != true || strings.Contains(toJSON(m), "AAE")) {
+			t.Errorf("telegram channel %v", m)
+		}
+	}
 	if r := mail["recipients"].([]any); len(r) != 2 || mail["urlSet"] != nil {
 		t.Errorf("email channel %v: recipients are kept once, in order, and shown", mail)
 	}
 	id := itoa(int64(mail["id"].(float64)))
-	for _, b := range []map[string]any{{"url": hookURL}, {"format": "json"}, {"recipients": []string{}}} {
+	for _, b := range []map[string]any{{"url": hookURL}, {"botToken": "1:x"}, {"recipients": []string{}}} {
 		if got := e.call("PATCH", notifBase+"channels/"+id, b); got.Code != http.StatusBadRequest {
 			t.Errorf("PATCH email channel with %v: %d", b, got.Code)
 		}
@@ -159,7 +179,7 @@ func TestNotificationChannelRules(t *testing.T) {
 func TestNotificationScopedToProject(t *testing.T) {
 	e, _ := notifEnv(t)
 	other := e.call("POST", "/api/projects/other/notifications/channels",
-		map[string]any{"kind": "webhook", "name": "Chat", "format": "json", "url": hookURL}).want(http.StatusCreated).json()
+		map[string]any{"kind": "webhook", "name": "Chat", "url": hookURL}).want(http.StatusCreated).json()
 	id := itoa(int64(other["id"].(float64)))
 	e.call("GET", notifBase+"channels", nil).want(http.StatusOK)
 	if items := e.call("GET", notifBase+"channels", nil).json()["items"].([]any); len(items) != 0 {

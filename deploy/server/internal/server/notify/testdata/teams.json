@@ -1,0 +1,64 @@
+{
+  "attachments": [
+    {
+      "content": {
+        "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+        "actions": [
+          {
+            "title": "Open in AgentHall",
+            "type": "Action.OpenUrl",
+            "url": "https://ci.example/runs/7"
+          }
+        ],
+        "body": [
+          {
+            "color": "Attention",
+            "size": "Medium",
+            "text": "❌ Run failed: a\u003cb\u003e\u0026c #20261101.1 on main",
+            "type": "TextBlock",
+            "weight": "Bolder",
+            "wrap": true
+          },
+          {
+            "facts": [
+              {
+                "title": "Project",
+                "value": "web"
+              },
+              {
+                "title": "Pipeline",
+                "value": "a\u003cb\u003e\u0026c"
+              },
+              {
+                "title": "Run",
+                "value": "Fix the login"
+              },
+              {
+                "title": "Branch",
+                "value": "main"
+              },
+              {
+                "title": "Result",
+                "value": "Failed"
+              },
+              {
+                "title": "Queued by",
+                "value": "Alice"
+              },
+              {
+                "title": "Duration",
+                "value": "3m12s"
+              }
+            ],
+            "type": "FactSet"
+          }
+        ],
+        "type": "AdaptiveCard",
+        "version": "1.4"
+      },
+      "contentType": "application/vnd.microsoft.card.adaptive",
+      "contentUrl": null
+    }
+  ],
+  "type": "message"
+}

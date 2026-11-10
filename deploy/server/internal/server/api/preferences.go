@@ -5,7 +5,6 @@ package api
 import (
 	"encoding/json"
 	"net/http"
-	"net/mail"
 	"regexp"
 	"slices"
 	"strconv"
@@ -31,11 +30,7 @@ type preferences struct {
 	LogFontSize      string `json:"logFontSize"` // small, normal or large
 	SidebarCollapsed bool   `json:"sidebarCollapsed"`
 	PageSize         int    `json:"pageSize"` // 25, 50 or 100
-	// shortcut: the three notify fields are stored but nothing sends to a user, notifications are project channels, add a per-requester delivery (TD-271)
-	// shortcut: the three notify fields are stored but nothing sends to a user, notifications are project channels, add a per-requester delivery (TD-271)
-	NotifyRunFailed    bool   `json:"notifyRunFailed"`
-	NotifyRunSucceeded bool   `json:"notifyRunSucceeded"`
-	NotifyEmail        string `json:"notifyEmail"`
+	// Notifications for the runs a user queued are personal channels (/api/me/notifications, ADR 0049).
 }
 
 func defaultPreferences() preferences {
@@ -70,11 +65,6 @@ func (p preferences) check() error {
 	}
 	if utf8.RuneCountInString(p.DefaultProject) > 100 {
 		return badRequest("defaultProject is over 100 characters")
-	}
-	if p.NotifyEmail != "" {
-		if a, err := mail.ParseAddress(p.NotifyEmail); err != nil || a.Address != p.NotifyEmail || len(p.NotifyEmail) > 254 {
-			return badRequest("notifyEmail must be an email address")
-		}
 	}
 	return nil
 }
