@@ -61,7 +61,10 @@ Keep the private key away from the server:
 
 ## 2. Add a destination
 
-Go to **Administration > Database backups > Destinations > Add destination**.
+Go to **Administration > Database backups > Destinations > Add destination** and pick a **Type**:
+**S3 bucket** or **Local folder**.
+
+### S3 bucket
 
 - **Bucket**: a bucket only for backups. The artifact bucket is refused, because artifact
   retention and lifecycle rules must never touch backups. Create the bucket first in your
@@ -76,6 +79,29 @@ The server reaches the bucket with the **same credentials as the artifact store*
 No credential is entered in the UI or stored in the database.
 
 **Test** in the row's menu writes a small object, `<prefix>/.agenthall-probe`, and deletes it again.
+
+### Local folder
+
+Since 2026-11-10 ([ADR 0050](adr/0050-local-backup-destinations.md)). A local destination is a
+folder on the server's host, under `CI_BACKUP_DIR` (default `/var/lib/ci/backups`, the `backups`
+volume in `docker-compose.yml`).
+
+- **Folder**: a relative path under `CI_BACKUP_DIR`, for example `prod` or `agenthall/prod`: up to
+  200 letters, digits, `.`, `_`, `-` and `/`. A path that starts with `/`, has a `.` or `..`
+  segment, or leads out of `CI_BACKUP_DIR` through a symlink is refused.
+
+The server creates the folders with mode `0700` and the backup files with mode `0600`, owned by the
+server user (uid 65532). Each file is written to a temporary name, synced and renamed, so a file
+with the final name is always complete. Keep the newest, history, **Test** (writes and deletes
+`.agenthall-probe` in the folder) and **Restore** work as for a bucket.
+
+> **Warning.** A local backup is on the same host as the database. It does not protect you
+> against losing that host or its disk. Copy the folder to another machine or to object storage
+> on a schedule, for example with `rsync` or `rclone` from the host's volume path
+> (`docker volume inspect <project>_backups`).
+
+With more than one server replica, the folder is on the leader's host only: use an S3 bucket
+there ([TD-284](tech-debt.md#register)).
 
 ## 3. Add a backup job
 
@@ -117,7 +143,10 @@ the private key file, and the old `.env` (at least `CI_MASTER_KEY`).
    ```
 
    For a copy of the file on disk, use `--file /keys/backup.agenthall-backup` instead of
-   `--destination-url`, after mounting the file. A destination with its own region or endpoint
+   `--destination-url`, after mounting the file. A backup of a local destination is already in
+   the `backups` volume, which `docker compose run` mounts:
+   `--file /var/lib/ci/backups/<folder>/<job>/<time>-<run>.agenthall-backup` (the history row's
+   object key is the part after `<folder>/`). A destination with its own region or endpoint
    needs `--region` or `--endpoint`.
 
 3. Start the server:

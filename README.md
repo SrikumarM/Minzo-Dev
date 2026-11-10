@@ -66,7 +66,7 @@ platform implements that language independently under its own vendor-neutral nam
   SDK for Node, PowerShell and native processes is built after v1. See
   [docs/tasks/README.md](docs/tasks/README.md) and [docs/plugin-sdk.md](docs/plugin-sdk.md).
 - **Database backups.** Scheduled, encrypted (public/private key) PostgreSQL backups to an S3
-  bucket, configured in the website, with restore into a fresh container or a running server.
+  bucket or a local folder on the server's host, configured in the website, with restore into a fresh container or a running server.
   See [Database backup and restore](#database-backup-and-restore).
 - **Single sign-on and two-step sign-in.** OIDC providers (Entra ID, Keycloak, Okta, Google) with
   group-to-role mapping, and authenticator-app codes for local accounts. See
@@ -468,7 +468,7 @@ A menu shows only to a user whose role holds that screen's `.view` permission ([
 | Administration | **Roles** | Define roles from the fixed permission catalogue; each grant covers **All** items or the user's **Own**. |
 | Administration | **Audit log** | Every security-relevant action, in a tamper-evident hash chain. Filter by actor, action, target and time, search, see before and after values, export CSV. |
 | Administration | **Retention defaults** | The global retention policy that projects and pipelines inherit. |
-| Administration | **Database backups** | Three tabs. **Overview**: the database size, the PostgreSQL version, the size of every table (data, indexes, estimated rows) and each job's last and next backup. **Jobs**: scheduled backups with a destination, a 5-field cron (UTC), how many to keep and the recipient **public key**; **Run now**, a history (size, duration, status), and **Restore** from a history row. **Destinations**: S3 buckets for backups (name, bucket, optional prefix, endpoint and region), using the artifact store's credentials; the artifact bucket itself is refused, and **Test** writes and deletes a probe object. See [Database backup and restore](#database-backup-and-restore). |
+| Administration | **Database backups** | Three tabs. **Overview**: the database size, the PostgreSQL version, the size of every table (data, indexes, estimated rows) and each job's last and next backup. **Jobs**: scheduled backups with a destination, a 5-field cron (UTC), how many to keep and the recipient **public key**; **Run now**, a history (size, duration, status), and **Restore** from a history row. **Destinations**: a **Type** of S3 bucket (name, bucket, optional prefix, endpoint and region, using the artifact store's credentials; the artifact bucket itself is refused) or Local folder (a folder under `CI_BACKUP_DIR`, on the database's host, so copy it off the host); **Test** writes and deletes a probe object. See [Database backup and restore](#database-backup-and-restore). |
 | Administration | **Sign-in** | Single sign-on (OIDC) providers and the sign-in settings: require SSO for non-admins, require two-step sign-in, link users by verified email, auto-create users, group-to-role mappings. See [Sign-in: SSO and two-step](#sign-in-sso-and-two-step). |
 | (bottom) | **Guide** | The documentation of every task this server has, and the pipeline-writing references, inside the app. |
 | (bottom) | **My account** | Change your password, set up or turn off two-step sign-in (authenticator app and recovery codes), and preferences: theme, time zone, date and time format, animation, and **Notifications for runs I queued**: your own email, Slack, Teams, Discord, Google Chat or Telegram destinations, each with the events it gets (a run you queued failed, succeeded, or waits for approval). |
@@ -488,7 +488,7 @@ Full guide: [docs/backup-and-restore.md](docs/backup-and-restore.md). Design: [A
    docker run --rm -v "$PWD:/k" agenthall-server:local backup keygen --out /k/backup.key
    # prints the public key; backup.key is the private key (mode 0600)
    ```
-2. **Administration > Database backups > Destinations > Add**: a bucket other than `CI_S3_BUCKET`. **Test** it.
+2. **Administration > Database backups > Destinations > Add**: an S3 bucket other than `CI_S3_BUCKET`, or a local folder under `CI_BACKUP_DIR` (it sits on the same host as the database, so copy it off the host). **Test** it.
 3. **Administration > Database backups > Jobs > Add**: the destination, a cron such as `0 2 * * *` (02:00 UTC every day), keep the last `14`, and paste the public key. Click **Run now** once and check that the history row says succeeded.
 
 **Restore into a fresh container** (a new server, or disaster recovery). The database must be empty: the command refuses a database that has tables unless `--force` is given.

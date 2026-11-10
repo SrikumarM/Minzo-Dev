@@ -2793,15 +2793,15 @@ While a restore runs, every API call answers `503` with code `maintenance` until
 
 ### GET /api/backups/destinations
 
-Permission: `backups.view`. `{"items": [...]}`, each `{"id", "name", "bucket", "prefix", "region", "endpoint", "jobs", "updatedAt"}`, by name. `jobs` counts the jobs that use it. No credential is stored: a destination is reached with the artifact store's (`AWS_*`); an empty `region` or `endpoint` uses `CI_S3_REGION` or `CI_S3_ENDPOINT`.
+Permission: `backups.view`. `{"items": [...]}`, each `{"id", "name", "type", "path", "bucket", "prefix", "region", "endpoint", "jobs", "updatedAt"}`, by name. `type` is `s3` or `local` ([ADR 0050](../adr/0050-local-backup-destinations.md)); a local destination has only `path`, its folder under `CI_BACKUP_DIR`, and empty S3 fields. `jobs` counts the jobs that use it. No credential is stored: a destination is reached with the artifact store's (`AWS_*`); an empty `region` or `endpoint` uses `CI_S3_REGION` or `CI_S3_ENDPOINT`.
 
 ### POST /api/backups/destinations
 
-Permission: `backups.manage`. Body `{"name", "bucket", "prefix", "region", "endpoint"}`; `prefix`, `region` and `endpoint` are optional. `400 bad_request` for a name of more than 100 characters, a bucket that is not an S3 bucket name or is `CI_S3_BUCKET`, a region that is not a region name, or an endpoint that is not an absolute http or https URL. `409 conflict` for a taken name. Answers `201` with the destination.
+Permission: `backups.manage`. Body `{"name", "type", "bucket", "prefix", "region", "endpoint"}` for an S3 bucket, or `{"name", "type": "local", "path"}` for a folder; `type` defaults to `s3`, and `prefix`, `region` and `endpoint` are optional. A local destination ignores the S3 fields, and `400 bad_request` refuses a `path` that is empty, longer than 200 characters, absolute, or has a character other than letters, digits, `.`, `_`, `-` and `/` or a `.` or `..` segment; a type other than `s3` or `local` is refused too. `400 bad_request` for a name of more than 100 characters, a bucket that is not an S3 bucket name or is `CI_S3_BUCKET`, a region that is not a region name, or an endpoint that is not an absolute http or https URL. `409 conflict` for a taken name. Answers `201` with the destination.
 
 ### PUT /api/backups/destinations/{id}
 
-Permission: `backups.manage`. Replaces the destination with the body, checked as on create. Answers `200`.
+Permission: `backups.manage`. Replaces the destination with the body, checked as on create. `409 in_use` when a job uses the destination and the body changes its type, folder, bucket or prefix: the jobs' backups are there. Answers `200`.
 
 ### DELETE /api/backups/destinations/{id}
 
@@ -2809,7 +2809,7 @@ Permission: `backups.manage`. `409 in_use` while a job uses it. Answers `204`.
 
 ### POST /api/backups/destinations/{id}/test
 
-Permission: `backups.manage`. Writes and deletes the object `<prefix>/.agenthall-probe`. Answers `200` with `{"ok": true}` or `{"ok": false, "error": "..."}`.
+Permission: `backups.manage`. Writes and deletes the object `<prefix>/.agenthall-probe`, or the file `.agenthall-probe` in a local destination's folder; a folder that leads out of `CI_BACKUP_DIR` through a symlink fails the test. Answers `200` with `{"ok": true}` or `{"ok": false, "error": "..."}`.
 
 ### GET /api/backups/jobs
 

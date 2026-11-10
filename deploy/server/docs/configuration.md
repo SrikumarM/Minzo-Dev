@@ -222,6 +222,7 @@ names).
 | `CI_ARTIFACT_RETENTION_DAYS` | `30` | No | Days to keep a finished run's artifacts. An integer from 0 to 3650; `0` never prunes. Redeploy sources, the newest `CI_ARTIFACT_KEEP_RUNS` runs, the runs they pin, the run an environment's newest successful deployment came from, and every run a person retained with a pin are kept ([artifacts-and-redeploy.md](artifacts-and-redeploy.md#retention-leases)). A run that a rerun reopened is never pruned while it runs. |
 | `CI_ARTIFACT_KEEP_RUNS` | `10` | No | Newest `Succeeded` runs of each pipeline whose artifacts are kept whatever their age. An integer from 0 to 1000; `0` keeps none by count. Pull request runs and redeploy runs do not count. The count is per pipeline, not per branch ([TD-128](tech-debt.md#register)). The leases route returns both settings ([api/rest.md](api/rest.md#get-apirunsidleases)). |
 | `CI_GIT_CACHE_DIR` | `/var/lib/ci/git` | No | Bare git mirrors, one per repository, as `<repositoryId>.git`. Per replica; keep it across restarts. Needs space for every connected repo, and mirrors never shrink ([TD-41](tech-debt.md#register)). The server image creates the default folder owned by uid 65532, the server user. |
+| `CI_BACKUP_DIR` | `/var/lib/ci/backups` | No | Folder that local backup destinations are folders in ([ADR 0050](adr/0050-local-backup-destinations.md), [backup-and-restore.md](backup-and-restore.md#local-folder)). Read when a backup, test or restore uses a local destination, not at start, so an install with S3 destinations only needs no folder. The server image creates the default folder owned by uid 65532 with mode `0700`, and `docker-compose.yml` mounts the volume `backups` there. A local backup sits on the same host as the database, so it does not survive losing that host: copy it off the host. With several replicas the folder is the leader's only ([TD-284](tech-debt.md#register)). |
 | `CI_GIT_POLL_WORKERS` | `4` | No | Concurrent git host polls per replica, for connections with `triggerMode` `poll` or `both`. An integer from 1 to 64. See [git-hosts.md](git-hosts.md#35-interval-and-rate-limits). |
 | `CI_LOG_RETENTION_DAYS` | `30` | No | Days to keep a dispatch's log lines after the dispatch finished. An integer from 0 to 3650; `0` keeps them for ever. The leader deletes them once a day, and once at start. A run with a pin keeps its logs until the pin is released; the other retention leases keep artifacts only. A dispatch's secret variables go at the same time, but only once its run is completed, so a run that waits at a manual stage keeps the secret outputs its later stages read. |
 | `CI_HEARTBEAT_TIMEOUT` | `45s` | No | An agent with no heartbeat for this long is marked offline and its running dispatches fail with `AgentLost`. Also the length of the watchdog's grace after a gap ([agents.md](agents.md#heartbeat-long-poll-and-the-watchdog)). A Go duration of at least `15s`. |
@@ -288,6 +289,7 @@ CI_S3_REGION=us-east-1
 CI_ARTIFACT_RETENTION_DAYS=30
 CI_ARTIFACT_KEEP_RUNS=10
 CI_GIT_CACHE_DIR=/var/lib/ci/git
+CI_BACKUP_DIR=/var/lib/ci/backups
 CI_GIT_POLL_WORKERS=4
 CI_HEARTBEAT_TIMEOUT=45s
 CI_AGENT_DIR=/usr/share/ci/agents
@@ -319,6 +321,10 @@ An upgrade changes nothing until a policy sets a limit: runs are kept for ever a
 ### Database backups (migration 0029)
 
 Migration 0029 adds the backup destinations, jobs and history ([ADR 0047](adr/0047-database-backup-and-restore.md)). No setting is added: destinations and jobs are configured in the web UI and reach their buckets with the artifact store's credentials and, unless a destination overrides them, `CI_S3_ENDPOINT` and `CI_S3_REGION`. Backups need `pg_dump`, `pg_restore` and `psql` 17 or newer in the server image (the Dockerfile installs `postgresql-client`). Jobs run on the leader, one backup at a time, and their cron is read in UTC. See [backup-and-restore.md](backup-and-restore.md).
+
+### Local backup destinations (migration 0032)
+
+Migration 0032 gives a backup destination a `type`, `s3` (every existing destination) or `local`, and a `path`, the folder of a local destination under `CI_BACKUP_DIR` ([ADR 0050](adr/0050-local-backup-destinations.md)). One check per type replaces the bucket length check of 0029. Mount a volume at `CI_BACKUP_DIR` before adding a local destination; the compose files do. Forward only, like every migration.
 
 ### Single sign-on and two-step sign-in (migration 0030)
 
