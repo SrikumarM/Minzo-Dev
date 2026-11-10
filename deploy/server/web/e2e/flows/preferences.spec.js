@@ -47,7 +47,6 @@ test('the Preferences tab saves, applies the theme and survives a reload', async
   await expect(form.getByRole('button', { name: 'Save preferences' })).toBeDisabled();
   await form.getByLabel('Theme').selectOption('dark');
   await form.getByLabel('Rows per page in run lists').selectOption('25');
-  await form.getByLabel('Email address').fill('admin@example.com');
   await form.getByRole('button', { name: 'Save preferences' }).click();
   await expect(page.getByText('Preferences saved')).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
@@ -55,20 +54,32 @@ test('the Preferences tab saves, applies the theme and survives a reload', async
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.getByRole('group', { name: 'Account views' }).getByRole('button', { name: 'Preferences' }).click();
   await expect(page.getByLabel('Theme')).toHaveValue('dark');
-  await expect(page.getByLabel('Email address')).toHaveValue('admin@example.com');
   // The Account tab is still the default address.
   await page.goto('/account');
   await expect(page.getByRole('heading', { name: 'API tokens' })).toBeVisible();
 });
 
-test('a bad email is stopped by the form and nothing is saved or applied', async ({ page }) => {
+test('a personal destination is added with its events, test-sent and deleted', async ({ page }) => {
   await page.goto('/account?tab=preferences');
-  const form = page.getByRole('form', { name: 'Preferences' });
-  await form.getByLabel('Theme').selectOption('dark');
-  await form.getByLabel('Email address').fill('nope');
-  // the browser's own email check stops the submit, so no request is sent
-  await form.getByRole('button', { name: 'Save preferences' }).click();
-  await expect(page.locator('html')).not.toHaveAttribute('data-theme', 'dark');
+  const section = page.getByRole('region', { name: 'Notifications for runs I queued' });
+  await expect(section).not.toContainText('nothing is sent');
+  await section.getByRole('button', { name: 'Add destination' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New destination' });
+  await dialog.getByLabel('Name', { exact: true }).fill('e2e-me');
+  await dialog.getByLabel('Recipients').fill('admin@example.com');
+  await expect(dialog.getByRole('checkbox', { name: 'A run I queued failed' })).toBeChecked();
+  await dialog.getByRole('checkbox', { name: 'A run I queued is waiting for approval' }).check();
+  await dialog.getByRole('button', { name: 'Add destination' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Destination e2e-me added' })).toBeVisible();
+  const row = section.getByRole('row').filter({ hasText: 'e2e-me' });
+  await expect(row).toContainText('A run I queued failed, A run I queued is waiting for approval');
+  // The harness has no mail server: the test send answers with what to set.
+  await row.getByRole('button', { name: 'Send a test message to e2e-me' }).click();
+  await expect(row.getByRole('status')).toContainText('CI_SMTP_HOST');
+  await row.getByRole('button', { name: 'More actions for e2e-me' }).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await page.getByRole('dialog', { name: 'Delete destination e2e-me?' }).getByRole('button', { name: 'Delete destination' }).click();
+  await expect(section.getByRole('row').filter({ hasText: 'e2e-me' })).toHaveCount(0);
 });
 
 test('the running spinner turns whatever the animation preference and the system ask', async ({ page, playwright }) => {

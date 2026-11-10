@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Notifications (docs/web-ui.md section 22): the project's channels (email, webhook) and the
+// Notifications (docs/web-ui.md section 22): the project's channels (email, chat apps, webhook) and the
 // subscriptions that send them run, approval, deployment and agent events. A webhook URL is
 // write-only: the edit form shows "Set" with Replace and never a value.
 import { useState } from 'react';
 import { api } from '../lib/api.js';
 import { allPages } from '../lib/dashboard.js';
-import { EVENTS, FORMATS, channelBody, deliveryLine, eventLabel, formatLabel, subscriptionBody, testResult } from '../lib/notifications.js';
+import { EVENTS, KINDS, PERSONAL_EVENTS, channelBody, deliveryLine, eventLabel, kindLabel, subscriptionBody, testResult } from '../lib/notifications.js';
 import { useAction, usePoll } from '../hooks.js';
 import { Chip } from '../ui/Chip.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
@@ -18,6 +18,9 @@ import { Panel } from '../ui/Panel.jsx';
 import { Table } from '../ui/Table.jsx';
 import { Time } from '../ui/Time.jsx';
 import { useToast } from '../ui/Toast.jsx';
+
+// sendsTo is where a channel's messages go, without its secret.
+export const sendsTo = (c) => (c.kind === 'email' ? c.recipients.join(', ') : c.kind === 'telegram' ? `Chat ${c.chatId}, bot token: Set` : 'Webhook URL: Set');
 
 const SUB = 'block text-[12.5px] text-ink-2';
 const WARN = 'mb-3.5 rounded-ctl bg-warn-tint px-3 py-2 text-sm text-warn';
@@ -54,7 +57,7 @@ export default function Notifications({ project, session }) {
     <>
       <PageHeader
         title="Notifications"
-        description={`Tell people when something in ${project} needs them: by email, or in Teams, Slack or any system that takes a webhook.`}
+        description={`Tell people when something in ${project} needs them: by email, in Slack, Teams, Discord, Google Chat or Telegram, or in any system that takes a webhook.`}
         actions={
           edit && (
             <button type="button" className="primary" onClick={() => setEditing({})}>
@@ -86,9 +89,9 @@ export default function Notifications({ project, session }) {
                     <tr key={c.id}>
                       <td>
                         <span className="font-semibold">{c.name}</span>
-                        <span className={SUB}>{c.kind === 'email' ? 'Email' : `Webhook, ${formatLabel(c.format)}`}</span>
+                        <span className={SUB}>{kindLabel(c.kind)}</span>
                       </td>
-                      <td className="max-w-[28ch] break-words">{c.kind === 'email' ? c.recipients.join(', ') : 'Webhook URL: Set'}</td>
+                      <td className="max-w-[28ch] break-words">{sendsTo(c)}</td>
                       <td>
                         <span className="grid justify-items-start gap-1">
                           <Chip lamp={c.enabled ? 'succeeded' : 'disabled'}>{c.enabled ? 'Active' : 'Disabled'}</Chip>
@@ -182,7 +185,7 @@ export default function Notifications({ project, session }) {
       {editing && (
         <ChannelForm
           channel={editing.id ? editing : null}
-          base={base}
+          path={`${base}/channels`}
           onClose={(name) => {
             setEditing(null);
             if (name) {
@@ -243,81 +246,101 @@ export default function Notifications({ project, session }) {
   );
 }
 
-function ChannelForm({ channel, base, onClose }) {
+// ChannelForm adds or edits a channel at path (the collection URL). personal: a destination of My
+// account, which picks its events and leaves out the generic webhook (ADR 0049).
+export function ChannelForm({ channel, path, personal = false, onClose }) {
   const [f, setF] = useState(() => ({
-    kind: channel?.kind ?? 'webhook',
+    kind: channel?.kind ?? (personal ? 'email' : 'slack'),
     name: channel?.name ?? '',
-    format: channel?.format ?? 'teams',
     url: '',
+    chatId: channel?.chatId ?? '',
     replaceUrl: !channel,
     recipients: (channel?.recipients ?? []).join('\n'),
     enabled: channel?.enabled ?? true,
+    ...(personal && { events: channel?.events ?? ['run.failed'] }),
   }));
   const act = useAction();
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
+  const toggle = (id) => (e) => setF({ ...f, events: e.target.checked ? [...f.events, id] : f.events.filter((x) => x !== id) });
   const submit = async () => {
     const body = channelBody(channel, f);
-    const call = channel ? () => api(`${base}/channels/${channel.id}`, { method: 'PATCH', body }) : () => api(`${base}/channels`, { method: 'POST', body });
+    const call = channel ? () => api(`${path}/${channel.id}`, { method: 'PATCH', body }) : () => api(path, { method: 'POST', body });
     if (await act.run(call)) onClose(f.name.trim());
   };
-  const email = f.kind === 'email';
+  const kind = KINDS.find((k) => k.id === f.kind);
+  const telegram = f.kind === 'telegram';
+  const secret = telegram ? 'Bot token' : 'Webhook URL';
   return (
     <Dialog
-      title={channel ? `Edit ${channel.name}` : 'New channel'}
+      title={channel ? `Edit ${channel.name}` : personal ? 'New destination' : 'New channel'}
       onClose={() => onClose(null)}
       onSubmit={submit}
-      submitLabel={channel ? 'Save channel' : 'Create channel'}
+      submitLabel={channel ? 'Save' : personal ? 'Add destination' : 'Create channel'}
+      submitDisabled={personal && f.events.length === 0}
       busy={act.busy}
       error={act.error}
     >
       {channel ? (
-        <p className="text-ink-2">{email ? 'An email channel.' : 'A webhook channel.'} The kind cannot change.</p>
+        <p className="text-ink-2">A {kind?.label ?? f.kind} channel. The kind cannot change.</p>
       ) : (
         <Field label="Kind">
           <select value={f.kind} onChange={set('kind')}>
-            <option value="webhook">Webhook (Teams, Slack or JSON)</option>
-            <option value="email">Email</option>
+            {KINDS.filter((k) => !personal || k.personal).map((k) => (
+              <option key={k.id} value={k.id}>
+                {k.label}
+              </option>
+            ))}
           </select>
         </Field>
       )}
       <Field label="Name">
         <input required maxLength={100} value={f.name} onChange={set('name')} />
       </Field>
-      {email ? (
+      {f.kind === 'email' ? (
         <Field label="Recipients" hint="Email addresses, one per line. Up to 20.">
           <textarea required rows={4} autoComplete="off" spellCheck={false} value={f.recipients} onChange={set('recipients')} />
         </Field>
       ) : (
         <>
-          <Field label="Message format">
-            <select value={f.format} onChange={set('format')}>
-              {FORMATS.map((x) => (
-                <option key={x.id} value={x.id}>
-                  {x.label}
-                </option>
-              ))}
-            </select>
-          </Field>
           {f.replaceUrl ? (
-            <Field label="Webhook URL" hint="An https address. The URL is a password: it is stored encrypted and never shown again.">
+            <Field
+              label={secret}
+              hint={`${telegram ? 'The token @BotFather gives, like 123456789:AAE…' : kind?.hint} It works like a password: it is stored encrypted and never shown again.`}
+            >
               <input type="password" required autoComplete="off" value={f.url} onChange={set('url')} />
             </Field>
           ) : (
             <div className="mb-3.5 flex flex-col gap-[5px]">
-              <span className={LABEL}>Webhook URL</span>
+              <span className={LABEL}>{secret}</span>
               <span className="flex min-h-9 items-center justify-between gap-3 rounded-ctl bg-tint px-2.5 font-semibold">
                 Set
-                <button type="button" className="text" aria-label="Replace webhook url" onClick={() => setF({ ...f, replaceUrl: true })}>
+                <button type="button" className="text" aria-label={`Replace ${secret.toLowerCase()}`} onClick={() => setF({ ...f, replaceUrl: true })}>
                   Replace
                 </button>
               </span>
             </div>
           )}
+          {telegram && (
+            <Field label="Chat id" hint="Add the bot to the chat, send a message, and read chat.id at api.telegram.org/bot<token>/getUpdates. A group's id is negative; a public channel may be @name.">
+              <input required autoComplete="off" spellCheck={false} value={f.chatId} onChange={set('chatId')} />
+            </Field>
+          )}
         </>
+      )}
+      {personal && (
+        <fieldset className="mb-1 border-0 p-0">
+          <legend className={`${LABEL} mb-1.5`}>Send when</legend>
+          {PERSONAL_EVENTS.map((e) => (
+            <label key={e.id} className={CHECK}>
+              <input type="checkbox" checked={f.events.includes(e.id)} onChange={toggle(e.id)} />
+              {e.label}
+            </label>
+          ))}
+        </fieldset>
       )}
       <label className={CHECK}>
         <input type="checkbox" checked={f.enabled} onChange={set('enabled')} />
-        Send to this channel
+        {personal ? 'Send to this destination' : 'Send to this channel'}
       </label>
     </Dialog>
   );

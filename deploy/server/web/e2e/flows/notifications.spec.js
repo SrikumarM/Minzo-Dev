@@ -24,13 +24,13 @@ test.describe('as admin', () => {
     await page.getByRole('button', { name: 'New channel' }).first().click();
     const dialog = page.getByRole('dialog', { name: 'New channel' });
     await dialog.getByLabel('Name', { exact: true }).fill('e2e-chat');
-    await dialog.getByLabel('Message format').selectOption('slack');
+    await dialog.getByLabel('Kind').selectOption('webhook');
     await dialog.getByLabel('Webhook URL').fill(HOOK);
     await dialog.getByRole('button', { name: 'Create channel' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Channel e2e-chat created' })).toBeVisible();
 
-    const row = page.getByRole('row').filter({ hasText: 'Webhook, Slack' }); // the subscription's row names the channel too
-    await expect(row).toContainText('Webhook, Slack');
+    const row = page.getByRole('row').filter({ hasText: 'Webhook (JSON)' }); // the subscription's row names the channel too
+    await expect(row).toContainText('Webhook (JSON)');
     await expect(row).toContainText('Webhook URL: Set');
     await expect(row).toContainText('Active');
     await expect(row).toContainText('Nothing sent yet');

@@ -14,28 +14,50 @@ export const EVENTS = [
 
 export const eventLabel = (id) => EVENTS.find((e) => e.id === id)?.label ?? id;
 
-export const FORMATS = [
-  { id: 'teams', label: 'Microsoft Teams' },
-  { id: 'slack', label: 'Slack' },
-  { id: 'json', label: 'Plain JSON' },
+// KINDS are the channel kinds, in the order the dialog lists them, with where to get each one's
+// address (docs/notifications.md). personal: a personal destination may be of that kind.
+export const KINDS = [
+  { id: 'email', label: 'Email', personal: true },
+  { id: 'slack', label: 'Slack', personal: true, hint: 'In Slack, api.slack.com/apps › your app › Incoming Webhooks › Add New Webhook. It starts with https://hooks.slack.com/.' },
+  {
+    id: 'teams',
+    label: 'Microsoft Teams',
+    personal: true,
+    hint: 'In the Teams channel, ⋯ › Workflows › Post to a channel when a webhook request is received. Copy the URL the workflow shows.',
+  },
+  { id: 'discord', label: 'Discord', personal: true, hint: 'In Discord, Server Settings › Integrations › Webhooks › New Webhook › Copy Webhook URL.' },
+  { id: 'googlechat', label: 'Google Chat', personal: true, hint: 'In the space, Apps & integrations › Webhooks › Add webhook. It starts with https://chat.googleapis.com/.' },
+  { id: 'telegram', label: 'Telegram', personal: true },
+  { id: 'webhook', label: 'Webhook (JSON)', personal: false, hint: 'Any https address. It gets the event as JSON.' },
 ];
 
-export const formatLabel = (id) => FORMATS.find((f) => f.id === id)?.label ?? id;
+export const kindLabel = (id) => KINDS.find((k) => k.id === id)?.label ?? id;
+
+// PERSONAL_EVENTS are the events of a personal destination: those of runs the user queued.
+export const PERSONAL_EVENTS = [
+  { id: 'run.failed', label: 'A run I queued failed' },
+  { id: 'run.succeeded', label: 'A run I queued succeeded' },
+  { id: 'approval.waiting', label: 'A run I queued is waiting for approval' },
+];
 
 // recipientsOf reads the Recipients box: addresses separated by commas, semicolons, spaces or lines.
 export const recipientsOf = (text) => text.split(/[\s,;]+/).filter(Boolean);
 
 // channelBody is the request body of the channel dialog. An edit sends only what the user changed:
-// the webhook URL only when replaced, and never the kind.
+// the URL or bot token only when replaced, and never the kind. f.events is sent when set (a
+// personal destination), in the order of PERSONAL_EVENTS.
 export function channelBody(channel, f) {
   const body = { name: f.name.trim(), enabled: f.enabled };
   if (!channel) body.kind = f.kind;
   if (f.kind === 'email') {
     body.recipients = recipientsOf(f.recipients);
-  } else {
-    body.format = f.format;
-    if (f.replaceUrl) body.url = f.url.trim();
+  } else if (f.kind === 'telegram') {
+    body.chatId = f.chatId.trim();
+    if (f.replaceUrl) body.botToken = f.url.trim();
+  } else if (f.replaceUrl) {
+    body.url = f.url.trim();
   }
+  if (f.events) body.events = PERSONAL_EVENTS.map((e) => e.id).filter((id) => f.events.includes(id));
   return body;
 }
 

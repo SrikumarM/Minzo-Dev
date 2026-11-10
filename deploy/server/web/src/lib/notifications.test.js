@@ -10,18 +10,24 @@ test('recipients split on commas, semicolons, spaces and lines', () => {
   assert.deepEqual(recipientsOf(''), []);
 });
 
-test('a new webhook channel sends its kind, format and URL; an edit sends the URL only when replaced', () => {
-  const f = { kind: 'webhook', name: ' Chat ', format: 'slack', url: ' https://hooks.example/x ', replaceUrl: true, recipients: '', enabled: true };
-  assert.deepEqual(channelBody(null, f), { name: 'Chat', enabled: true, kind: 'webhook', format: 'slack', url: 'https://hooks.example/x' });
+test('a new slack channel sends its kind and URL; an edit sends the URL only when replaced', () => {
+  const f = { kind: 'slack', name: ' Chat ', url: ' https://hooks.slack.com/x ', chatId: '', replaceUrl: true, recipients: '', enabled: true };
+  assert.deepEqual(channelBody(null, f), { name: 'Chat', enabled: true, kind: 'slack', url: 'https://hooks.slack.com/x' });
   const edit = channelBody({ id: 1 }, { ...f, replaceUrl: false, url: '' });
-  assert.deepEqual(edit, { name: 'Chat', enabled: true, format: 'slack' });
-  assert.equal('url' in edit, false, 'a kept URL is never sent');
+  assert.deepEqual(edit, { name: 'Chat', enabled: true });
   assert.equal('kind' in edit, false, 'the kind never changes');
 });
 
-test('an email channel sends its recipients and no format or URL', () => {
-  const f = { kind: 'email', name: 'Mail', format: 'teams', url: 'https://x', replaceUrl: true, recipients: 'a@x.io\nb@x.io', enabled: false };
+test('a telegram channel sends its bot token as botToken, and its chat id', () => {
+  const f = { kind: 'telegram', name: 'TG', url: ' 1:abc ', chatId: ' -100 ', replaceUrl: true, recipients: '', enabled: true };
+  assert.deepEqual(channelBody(null, f), { name: 'TG', enabled: true, kind: 'telegram', chatId: '-100', botToken: '1:abc' });
+  assert.deepEqual(channelBody({ id: 1 }, { ...f, replaceUrl: false }), { name: 'TG', enabled: true, chatId: '-100' });
+});
+
+test('an email channel sends its recipients and no URL; a personal one its events in order', () => {
+  const f = { kind: 'email', name: 'Mail', url: 'https://x', chatId: '', replaceUrl: true, recipients: 'a@x.io\nb@x.io', enabled: false };
   assert.deepEqual(channelBody(null, f), { name: 'Mail', enabled: false, kind: 'email', recipients: ['a@x.io', 'b@x.io'] });
+  assert.deepEqual(channelBody(null, { ...f, events: ['approval.waiting', 'run.failed'] }).events, ['run.failed', 'approval.waiting']);
 });
 
 test('a subscription keeps the order of the events and null for the whole project', () => {
