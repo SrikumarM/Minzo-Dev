@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# agenthall-server with an external PostgreSQL: a managed service (Amazon RDS, Azure Database for
+# PostgreSQL, Google Cloud SQL, OCI Database with PostgreSQL) or a database server you run
+# yourself. Use it instead of docker-compose.yml; no database container runs on this host.
+#   docker compose -f docker-compose.external-db.yml up -d --build
+#   docker compose -f docker-compose.external-db.yml run --rm server bootstrap-admin --username admin
+# With TLS files in ./tls, add the TLS file (or set COMPOSE_FILE in .env):
+#   docker compose -f docker-compose.external-db.yml -f docker-compose.tls.yml up -d --build
+# Settings are in .env, as for docker-compose.yml, plus CI_DATABASE_URL (.env.template). The
+# database must be PostgreSQL 16 or newer, empty before the first start (the server creates its
+# tables), reachable from this host, and the user must own the database. Connect directly or
+# through session pooling: transaction pooling breaks the server (docs/configuration.md).
+name: ADO
+services:
+  server:
+    # Use a prebuilt image when CI_SERVER_IMAGE is loaded (docker load -i agenthall-server-image.tar),
+    # otherwise build it from this folder.
+    image: ${CI_SERVER_IMAGE:-agenthall-server:local}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${CI_PORT:-8443}:${CI_PORT:-8443}"
+    environment:
+      # postgres://<user>:<password>@<host>:5432/<database>?sslmode=require. sslmode=verify-full
+      # also checks the certificate: the image trusts public CAs only, so for a provider's own CA
+      # mount its bundle (volumes below) and add &sslrootcert=/etc/ci/db-ca.pem.
+      CI_DATABASE_URL: ${CI_DATABASE_URL:?set CI_DATABASE_URL in .env}
+      CI_LISTEN: ":${CI_PORT:-8443}"
+      CI_PUBLIC_URL: ${CI_PUBLIC_URL:?run ./setup.sh or fill .env}
+      CI_TLS_CERT: ${CI_TLS_CERT:-}
+      CI_TLS_KEY: ${CI_TLS_KEY:-}
+      CI_MASTER_KEY: ${CI_MASTER_KEY:?run ./setup.sh or fill .env}
+      CI_S3_ENDPOINT: ${CI_S3_ENDPOINT:-}
+      CI_S3_PUBLIC_ENDPOINT: ${CI_S3_PUBLIC_ENDPOINT:-}
+      CI_S3_BUCKET: ${CI_S3_BUCKET:?run ./setup.sh or fill .env}
+      CI_S3_REGION: ${CI_S3_REGION:-us-east-1}
+      AWS_ACCESS_KEY_ID: ${CI_S3_ACCESS_KEY:-}
+      AWS_SECRET_ACCESS_KEY: ${CI_S3_SECRET:-}
+    volumes:
+      - git-cache:/var/lib/ci/git
+      # - ./db-ca.pem:/etc/ci/db-ca.pem:ro
+
+volumes:
+  git-cache:
