@@ -422,7 +422,7 @@ The command refuses while any enabled global Admin exists. When every admin is l
 
 ### Single sign-on
 
-An OIDC provider (for example the company SSO) is a later add-on.
+OIDC providers (Entra ID, Keycloak, Okta, Google and others) sign users in and map their groups to roles, and local accounts can require two-step sign-in. See [sso.md](sso.md).
 
 ## Migration 0024 (notifications)
 

@@ -82,8 +82,9 @@ The steps below use the web UI; every step has an API equivalent ([docs/api/rest
 
 **1. Start the server stack** (PostgreSQL, S3-compatible storage, `agenthall-server`):
 
-The stack needs a TLS certificate for `localhost` in `deploy/server/tls/server.crt` and
-`deploy/server/tls/server.key` (the folder is gitignored):
+The stack needs a TLS certificate in `deploy/server/tls/server.crt` and
+`deploy/server/tls/server.key` (the folder is gitignored). How to make one, and the file owner
+the server needs, is in [Make the TLS certificate](#1-make-the-tls-certificate):
 
 ```sh
 git clone https://github.com/batikair/pipelines.git
@@ -93,7 +94,8 @@ mkdir -p tls   # then copy server.crt and server.key into it
 ```
 
 **2. Note the admin password.** `setup.sh` creates the first admin, `admin`, and prints its
-one-time password.
+one-time password once. Lost it, or need to reset it later? See
+[Install, TLS and the admin password](#2-start-the-stack-and-get-the-first-admin-password).
 
 Sign in at `https://localhost:8443` (the default `CI_LISTEN` is `:8443`).
 
@@ -151,6 +153,146 @@ Next steps: a production deployment with a rolling strategy and an approval gate
 [examples/dotnet-iis-app/](examples/dotnet-iis-app/pipeline.yml) and
 [examples/templates-repo/](examples/templates-repo/). Environment checks are described in
 [docs/environments-and-approvals.md](docs/environments-and-approvals.md).
+
+## Install, TLS and the admin password
+
+Everything below runs on the server host, in `deploy/server`, with Docker and Compose v2.
+
+### 1. Make the TLS certificate
+
+The server only serves HTTPS (or plain HTTP behind a reverse proxy that does TLS, with
+`./setup.sh <url> --no-tls`). It reads two PEM files from `deploy/server/tls/`, a folder git
+ignores: `server.crt` (the certificate, with any intermediate certificates after it) and
+`server.key` (its private key).
+
+**Option A: a certificate from your company CA (recommended).** Ask for a certificate whose
+Subject Alternative Names list every name and IP people and agents use, for example
+`ci.example.internal` and `10.91.1.104`. Save the certificate chain as `tls/server.crt` and the
+key as `tls/server.key`. Agents and browsers already trust the company CA.
+
+**Option B: a self-signed certificate** for a test server or until Option A is ready:
+
+```sh
+cd deploy/server
+mkdir -p tls
+openssl req -x509 -newkey rsa:3072 -sha256 -days 825 -nodes \
+  -keyout tls/server.key -out tls/server.crt \
+  -subj "/CN=ci.example.internal" \
+  -addext "subjectAltName=DNS:ci.example.internal,DNS:localhost,IP:10.91.1.104,IP:127.0.0.1" \
+  -addext "keyUsage=digitalSignature,keyEncipherment" \
+  -addext "extendedKeyUsage=serverAuth"
+```
+
+Replace the names and IPs with your own: a name or IP missing from `subjectAltName` gives a
+certificate error when it is used. Browsers warn about a self-signed certificate, and every agent
+machine must trust it, because agents refuse a certificate they cannot check:
+
+```sh
+# Linux agent (Debian/Ubuntu)
+sudo cp server.crt /usr/local/share/ca-certificates/agenthall.crt && sudo update-ca-certificates
+# Linux agent (RHEL/Rocky/Alma)
+sudo cp server.crt /etc/pki/ca-trust/source/anchors/agenthall.crt && sudo update-ca-trust
+```
+
+```powershell
+# Windows agent, as Administrator
+Import-Certificate -FilePath .\server.crt -CertStoreLocation Cert:\LocalMachine\Root
+```
+
+**Let the server read the key.** The server runs as user `65532` inside the container, so the key
+must be readable by that user, and by no one else:
+
+```sh
+sudo chown 65532:65532 tls/server.key tls/server.crt
+sudo chmod 600 tls/server.key
+sudo chmod 644 tls/server.crt
+```
+
+Without this, the server stops at start with
+`open /etc/ci/tls/server.key: permission denied`.
+
+**Renewing.** Replace both files (keep the owner and modes above), then restart the server:
+`docker compose restart server`. Check what the server presents with:
+
+```sh
+openssl s_client -connect ci.example.internal:8443 -servername ci.example.internal </dev/null 2>/dev/null \
+  | openssl x509 -noout -subject -ext subjectAltName -enddate
+```
+
+### 2. Start the stack and get the first admin password
+
+```sh
+cd deploy/server
+./setup.sh https://ci.example.internal:8443
+```
+
+`setup.sh` writes `.env` with random secrets, builds and starts the stack, waits for the server,
+then creates the first global Admin, `admin`, and prints its **one-time password** on the
+terminal, once. Copy it at that moment.
+
+- Sign in at the URL you gave, user `admin`, with that password. The server makes you choose a new
+  password before anything else.
+- Back up `.env`, above all `CI_MASTER_KEY`: it decrypts every stored secret, and a lost key cannot
+  be recovered.
+- Then create a named account for each person under **Administration > Users**, and keep `admin`
+  for recovery only.
+
+If you ran the stack without `setup.sh`, or the password scrolled away before you copied it
+(and no one has signed in as `admin` yet), create the admin by hand:
+
+```sh
+docker compose run --rm server bootstrap-admin --username admin
+```
+
+With the external database file, add `-f docker-compose.external-db.yml` after `docker compose`.
+The command refuses while an enabled global Admin exists:
+`an enabled global Admin exists; sign in as that Admin, or run bootstrap-admin with --force to recover access`. Use the steps below
+in that case.
+
+**External or managed PostgreSQL** (Amazon RDS, Azure Database for PostgreSQL, Cloud SQL, OCI,
+or your own database server): use `docker-compose.external-db.yml`, which runs only the server.
+Create an empty PostgreSQL 16+ database owned by its user, then put its URL in `.env`:
+
+```sh
+CI_DATABASE_URL=postgres://ci:<password>@<db-host>:5432/ci?sslmode=require
+```
+
+URL-encode special characters in the password (`@` is `%40`). Then start it and create the admin:
+
+```sh
+docker compose -f docker-compose.external-db.yml -f docker-compose.tls.yml up -d --build
+docker compose -f docker-compose.external-db.yml run --rm server bootstrap-admin --username admin
+```
+
+Leave out `-f docker-compose.tls.yml` behind a TLS-terminating proxy. For `sslmode=verify-full`
+with a provider CA, mount its bundle (the commented `db-ca.pem` line in the file) and add
+`&sslrootcert=/etc/ci/db-ca.pem`. Connect directly or through session pooling; transaction
+pooling breaks the server.
+
+### 3. Reset a forgotten password
+
+**One user, while an admin can still sign in:** **Administration > Users**, open the user,
+**Reset password**. The screen shows a new one-time password once; give it to the user, who must
+choose a new one at the next sign-in. The same screen resets a user's two-step sign-in.
+
+**Every admin is locked out (forced recovery):** run on the server host:
+
+```sh
+docker compose run --rm server bootstrap-admin --username admin --force
+```
+
+It prints a new one-time password for `admin` and makes `admin` an enabled global Admin again.
+It also ends all of that user's sessions and API tokens, keeps their project roles, and writes an
+`auth.bootstrap_admin` audit row with `"forced": true`. Any user name works, for example
+`--username alice` to recover a named admin. Only someone with Docker access on the server
+host can run this, which is the point: treat that access as admin access.
+
+A user who has two-step sign-in on and lost the phone signs in with one of their recovery codes,
+or asks an admin to reset their two-step sign-in. Forced recovery does not turn off the admin's
+own two-step sign-in: reset it from another admin account, or sign in with a recovery code. When
+no admin can pass two-step sign-in, recover with a new user name, which creates a fresh Admin
+without it: `bootstrap-admin --username recovery --force`. Then reset the others from **Users**
+and disable `recovery`.
 
 ## Reference: every option
 
