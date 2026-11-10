@@ -10,10 +10,13 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// BackupDestination is an S3 bucket backups go to (ADR 0047). It holds no credential.
+// BackupDestination is an S3 bucket (ADR 0047) or a folder under CI_BACKUP_DIR (ADR 0050) that
+// backups go to. It holds no credential.
 type BackupDestination struct {
 	ID       int64     `json:"id"`
 	Name     string    `json:"name"`
+	Type     string    `json:"type"` // s3 or local
+	Path     string    `json:"path"` // local: the folder under CI_BACKUP_DIR
 	Bucket   string    `json:"bucket"`
 	Prefix   string    `json:"prefix"`
 	Region   string    `json:"region"`
@@ -22,11 +25,11 @@ type BackupDestination struct {
 	Updated  time.Time `json:"updatedAt"`
 }
 
-const backupDestCols = `d.id, d.name, d.bucket, d.prefix, d.region, d.endpoint,
+const backupDestCols = `d.id, d.name, d.type, d.path, d.bucket, d.prefix, d.region, d.endpoint,
 	(SELECT count(*) FROM backup_jobs j WHERE j.destination_id = d.id), d.updated_at`
 
 func scanBackupDest(r pgx.Row) (d BackupDestination, err error) {
-	err = r.Scan(&d.ID, &d.Name, &d.Bucket, &d.Prefix, &d.Region, &d.Endpoint, &d.Jobs, &d.Updated)
+	err = r.Scan(&d.ID, &d.Name, &d.Type, &d.Path, &d.Bucket, &d.Prefix, &d.Region, &d.Endpoint, &d.Jobs, &d.Updated)
 	return d, err
 }
 
@@ -48,13 +51,16 @@ func GetBackupDestination(ctx context.Context, db DB, id int64) (BackupDestinati
 // SaveBackupDestination inserts d when d.ID is 0, else updates it, and returns its id.
 // ErrConflict: the name is taken; ErrNotFound: no destination d.ID.
 func SaveBackupDestination(ctx context.Context, db DB, d BackupDestination) (int64, error) {
+	if d.Type == "" {
+		d.Type = "s3"
+	}
 	if d.ID == 0 {
-		err := db.QueryRow(ctx, `INSERT INTO backup_destinations (name, bucket, prefix, region, endpoint) VALUES ($1, $2, $3, $4, $5)
-			RETURNING id`, d.Name, d.Bucket, d.Prefix, d.Region, d.Endpoint).Scan(&d.ID)
+		err := db.QueryRow(ctx, `INSERT INTO backup_destinations (name, bucket, prefix, region, endpoint, type, path)
+			VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`, d.Name, d.Bucket, d.Prefix, d.Region, d.Endpoint, d.Type, d.Path).Scan(&d.ID)
 		return d.ID, conflict(err)
 	}
 	tag, err := db.Exec(ctx, `UPDATE backup_destinations SET name = $2, bucket = $3, prefix = $4, region = $5, endpoint = $6,
-		updated_at = now() WHERE id = $1`, d.ID, d.Name, d.Bucket, d.Prefix, d.Region, d.Endpoint)
+		type = $7, path = $8, updated_at = now() WHERE id = $1`, d.ID, d.Name, d.Bucket, d.Prefix, d.Region, d.Endpoint, d.Type, d.Path)
 	if err != nil {
 		return 0, conflict(err)
 	}

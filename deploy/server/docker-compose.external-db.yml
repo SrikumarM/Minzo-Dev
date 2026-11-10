@@ -41,7 +41,10 @@ services:
       AWS_SECRET_ACCESS_KEY: ${CI_S3_SECRET:-}
     volumes:
       - git-cache:/var/lib/ci/git
+      # Local backup destinations (CI_BACKUP_DIR). A backup here is on the database's host: copy it off it.
+      - backups:/var/lib/ci/backups
       # - ./db-ca.pem:/etc/ci/db-ca.pem:ro
 
 volumes:
   git-cache:
+  backups:

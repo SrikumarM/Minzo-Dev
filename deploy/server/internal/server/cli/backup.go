@@ -54,7 +54,7 @@ func restore(ctx context.Context, args []string, getenv func(string) string, std
 	fs := flag.NewFlagSet("restore", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	from := fs.String("destination-url", "", "s3://bucket/key of the backup")
-	file := fs.String("file", "", "a local copy of the backup, instead of --destination-url")
+	file := fs.String("file", "", "a backup file, such as one of a local destination under CI_BACKUP_DIR, instead of --destination-url")
 	keyFile := fs.String("key", "", "the private key file")
 	endpoint := fs.String("endpoint", "", "the destination's S3 endpoint, when it overrides CI_S3_ENDPOINT")
 	region := fs.String("region", "", "the destination's region, when it overrides CI_S3_REGION")

@@ -101,9 +101,12 @@ services:
       AWS_SECRET_ACCESS_KEY: ${CI_S3_SECRET:-}
     volumes:
       - git-cache:/var/lib/ci/git
+      # Local backup destinations (CI_BACKUP_DIR). A backup here is on the database's host: copy it off it.
+      - backups:/var/lib/ci/backups
 
 volumes:
   postgres-data:
   # ON-PREM ONLY (3 of 3): data of the store.
   # objects-data:
   git-cache:
+  backups:

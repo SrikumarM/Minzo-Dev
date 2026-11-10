@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/batikair/pipelines/internal/server/objects"
 	"github.com/batikair/pipelines/internal/server/store"
 	"github.com/batikair/pipelines/migrations"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -129,7 +128,7 @@ func (s *Service) Prepare(ctx context.Context, r LiveRestore) (Header, error) {
 	return h, Check(h, s.MasterKey, r.Acknowledged)
 }
 
-func (s *Service) runBucket(ctx context.Context, run store.BackupRun) (*objects.S3, error) {
+func (s *Service) runBucket(ctx context.Context, run store.BackupRun) (Target, error) {
 	job, err := store.GetBackupJob(ctx, s.Pool, run.JobID)
 	if err != nil {
 		return nil, err
@@ -138,7 +137,7 @@ func (s *Service) runBucket(ctx context.Context, run store.BackupRun) (*objects.
 	if err != nil {
 		return nil, err
 	}
-	return s.Bucket(ctx, dest)
+	return s.Target(ctx, dest)
 }
 
 // Start enters maintenance mode and restores in the background; Prepare has passed. It stops the

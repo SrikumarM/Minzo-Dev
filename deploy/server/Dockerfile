@@ -33,13 +33,14 @@ RUN CGO_ENABLED=0 go build -trimpath \
 
 # The same Debian release and git as the golang:1.27 build and test image. The server runs git
 # for its mirrors in /var/lib/ci/git (CI_GIT_CACHE_DIR), owned by the server user so a fresh
-# volume there is writable. postgresql-client (17 in trixie; it dumps and restores PostgreSQL 16)
+# volume there is writable; /var/lib/ci/backups (CI_BACKUP_DIR) likewise, 0700, for local backup
+# destinations (ADR 0050). postgresql-client (17 in trixie; it dumps and restores PostgreSQL 16)
 # gives the database backups pg_dump, pg_restore and psql (ADR 0047).
 FROM debian:trixie-slim
 RUN apt-get update && \
 	apt-get install -y --no-install-recommends git ca-certificates postgresql-client && \
 	rm -rf /var/lib/apt/lists/* && \
-	install -d -o 65532 -g 65532 /var/lib/ci/git
+	install -d -o 65532 -g 65532 /var/lib/ci/git && 	install -d -o 65532 -g 65532 -m 0700 /var/lib/ci/backups
 COPY --from=build /out/agenthall-server /agenthall-server
 COPY agents/ /usr/share/ci/agents/
 USER 65532:65532

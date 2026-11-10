@@ -35,7 +35,9 @@ type Service struct {
 	MasterKey   string
 	// S3 is the artifact store's settings: Endpoint and Region are a destination's defaults, and
 	// Bucket is refused as a destination.
-	S3  objects.S3Options
+	S3 objects.S3Options
+	// Dir is CI_BACKUP_DIR, the folder local destinations are folders in.
+	Dir string
 	Log *slog.Logger
 	// Tick is the time between passes [15 s].
 	Tick time.Duration
@@ -76,8 +78,12 @@ func (s *Service) Wake() {
 // shortcut: the flag is per replica, other replicas keep serving during a restore, share it through the database when replicas are common (TD-272)
 func (s *Service) Maintenance() bool { return s.maint.Load() }
 
-// Bucket returns the store of destination d with the artifact store's credentials.
-func (s *Service) Bucket(ctx context.Context, d store.BackupDestination) (*objects.S3, error) {
+// Target returns the store of destination d: its folder under Dir, or its bucket with the artifact
+// store's credentials.
+func (s *Service) Target(ctx context.Context, d store.BackupDestination) (Target, error) {
+	if d.Type == "local" {
+		return Local{Base: s.Dir, Sub: d.Path}, nil
+	}
 	o := objects.S3Options{Endpoint: or(d.Endpoint, s.S3.Endpoint), Region: or(d.Region, s.S3.Region), Bucket: d.Bucket}
 	return objects.NewS3(ctx, o)
 }
@@ -91,7 +97,7 @@ func or(a, b string) string {
 
 // Probe writes and deletes a small object in d, to show the server can reach it.
 func (s *Service) Probe(ctx context.Context, d store.BackupDestination) error {
-	b, err := s.Bucket(ctx, d)
+	b, err := s.Target(ctx, d)
 	if err != nil {
 		return err
 	}
@@ -210,7 +216,7 @@ func (s *Service) lock(ctx context.Context, wait bool) (func(), bool, error) {
 // runOne runs a claimed backup, records how it ended and then prunes the job's old backups.
 func (s *Service) runOne(ctx context.Context, run store.BackupRun) (key string, size int64, err error) {
 	var job store.BackupJob
-	var b *objects.S3
+	var b Target
 	defer func() {
 		msg := ""
 		if err != nil {
@@ -231,19 +237,19 @@ func (s *Service) runOne(ctx context.Context, run store.BackupRun) (key string, 
 	if err != nil {
 		return "", 0, err
 	}
-	if b, err = s.Bucket(ctx, dest); err != nil {
+	if b, err = s.Target(ctx, dest); err != nil {
 		return "", 0, err
 	}
 	key = ObjectKey(dest.Prefix, job.Name, time.Now(), run.ID)
 	if size, err = s.backup(ctx, job, b, key); err != nil {
 		return "", 0, err
 	}
-	s.Log.Info("backup stored", "job", job.Name, "bucket", dest.Bucket, "key", key, "bytes", size)
+	s.Log.Info("backup stored", "job", job.Name, "type", dest.Type, "bucket", dest.Bucket, "path", dest.Path, "key", key, "bytes", size)
 	return key, size, nil
 }
 
 // prune deletes the job's succeeded backups beyond its newest KeepLast, object first.
-func (s *Service) prune(ctx context.Context, job store.BackupJob, b *objects.S3) {
+func (s *Service) prune(ctx context.Context, job store.BackupJob, b Target) {
 	old, err := store.ExpiredBackups(ctx, s.Pool, job.ID, job.KeepLast)
 	for _, r := range old {
 		if err = b.Delete(ctx, *r.ObjectKey); err == nil {
@@ -262,13 +268,17 @@ var unsafeKey = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 
 // ObjectKey is <prefix>/<job>/<UTC time>-<run>.agenthall-backup, the job name made safe for a key.
 func ObjectKey(prefix, job string, at time.Time, run int64) string {
-	return path.Join(strings.Trim(prefix, "/"), unsafeKey.ReplaceAllString(job, "-"),
+	name := unsafeKey.ReplaceAllString(job, "-")
+	if name == "." || name == ".." { // would leave the prefix
+		name = "-"
+	}
+	return path.Join(strings.Trim(prefix, "/"), name,
 		fmt.Sprintf("%s-%d.agenthall-backup", at.UTC().Format("20060102T150405Z"), run))
 }
 
 // backup streams pg_dump through Encrypt to key in b. The upload completes only when pg_dump exited
 // 0 and the final chunk is written; any error aborts it.
-func (s *Service) backup(ctx context.Context, job store.BackupJob, b *objects.S3, key string) (int64, error) {
+func (s *Service) backup(ctx context.Context, job store.BackupJob, b Target, key string) (int64, error) {
 	pub, err := ParsePublic(job.PublicKey)
 	if err != nil {
 		return 0, err
@@ -292,10 +302,11 @@ func (s *Service) backup(ctx context.Context, job store.BackupJob, b *objects.S3
 	}()
 	size, err := b.Upload(ctx, key, pr)
 	pr.CloseWithError(errors.New("upload stopped")) // ends pg_dump if the upload failed first
-	if derr := <-done; derr != nil {
-		return 0, derr
+	derr := <-done
+	if err != nil { // the upload's error is the cause; pg_dump then only saw "upload stopped"
+		return 0, err
 	}
-	return size, err
+	return size, derr
 }
 
 func (s *Service) header(ctx context.Context) (Header, error) {

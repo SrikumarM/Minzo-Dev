@@ -51,7 +51,10 @@ func backupMatrixRows() []matrixRow {
 		{"GET", "/api/backups/destinations", "ynnnnnnn", static("/api/backups/destinations", nil)},
 		{"POST", "/api/backups/destinations", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) { return "/api/backups/destinations", dest(f) }},
 		{"PUT", "/api/backups/destinations/{id}", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
-			d, _ := backupFixture(f)
+			d, err := store.SaveBackupDestination(ctx, f.e.pool, store.BackupDestination{Name: "p" + f.next(), Bucket: "unused"})
+			if err != nil {
+				f.e.t.Fatal(err)
+			}
 			return "/api/backups/destinations/" + itoa(d), dest(f)
 		}},
 		{"DELETE", "/api/backups/destinations/{id}", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
@@ -138,6 +141,8 @@ func TestBackupRoutes(t *testing.T) {
 		t.Fatalf("job %v", j)
 	}
 
+	// a destination in use cannot go, nor move
+	do("PUT", "/api/backups/destinations/"+itoa(dest), map[string]any{"name": "s3", "type": "local", "path": "x"}).want(http.StatusConflict)
 	// a destination in use cannot go
 	if do("DELETE", "/api/backups/destinations/"+itoa(dest), nil).want(http.StatusConflict).code() != "in_use" {
 		t.Fatal("in use")
@@ -171,6 +176,26 @@ func TestBackupRoutes(t *testing.T) {
 	}
 	do("DELETE", "/api/backups/jobs/"+id, nil).want(http.StatusNoContent)
 	do("DELETE", "/api/backups/destinations/"+itoa(dest), nil).want(http.StatusNoContent)
+
+	// local destinations (ADR 0050): a folder under CI_BACKUP_DIR, never outside it
+	for _, p := range []string{"", "/etc", "../x", "a/../../x", "a/./b"} {
+		do("POST", "/api/backups/destinations", map[string]any{"name": "loc", "type": "local", "path": p}).want(http.StatusBadRequest)
+	}
+	do("POST", "/api/backups/destinations", map[string]any{"name": "loc", "type": "ftp", "bucket": "b-ok"}).want(http.StatusBadRequest)
+	e.s.opts.Backups.Dir = t.TempDir()
+	l := do("POST", "/api/backups/destinations", map[string]any{"name": "loc", "type": "local", "path": "prod", "bucket": "ignored"}).
+		want(http.StatusCreated).json()
+	if l["type"] != "local" || l["path"] != "prod" || l["bucket"] != "" {
+		t.Fatalf("local destination %v", l)
+	}
+	if probe := do("POST", "/api/backups/destinations/"+itoa(int64(l["id"].(float64)))+"/test", nil).want(http.StatusOK).json(); probe["ok"] != true {
+		t.Fatalf("test %v", probe)
+	}
+	// switching it to S3 clears the folder
+	s3 := do("PUT", "/api/backups/destinations/"+itoa(int64(l["id"].(float64))), map[string]any{"name": "loc", "bucket": "b-loc"}).want(http.StatusOK).json()
+	if s3["type"] != "s3" || s3["path"] != "" {
+		t.Fatalf("switched destination %v", s3)
+	}
 }
 
 // TestMaintenance: while a restore runs, every API call answers 503 maintenance.

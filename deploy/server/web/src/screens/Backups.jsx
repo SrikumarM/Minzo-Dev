@@ -2,7 +2,7 @@
 //
 // Database backups (ADR 0047, ADR 0049): Administration > Database backups, with three tabs.
 // Overview shows the database's size, its table sizes and each job's last and next backup;
-// Destinations lists the S3 buckets backups go to, with Test; Jobs lists the scheduled jobs, each
+// Destinations lists the S3 buckets and local folders (ADR 0050) backups go to, with Test; Jobs lists the scheduled jobs, each
 // with Run now and its history, from which a backup can be restored. Design: the Robots and Notifications pattern, nothing new: a page
 // header with the create button, one table, forms in a md Dialog, row actions in an overflow menu.
 // The restore is the one loud moment: a danger dialog with the warning box, the key fingerprint the
@@ -27,6 +27,7 @@ import { useToast } from '../ui/Toast.jsx';
 
 const WARN_BOX = 'mb-4 max-w-[72ch] rounded-ctl bg-warn-tint px-3.5 py-[11px] text-warn';
 const dash = <span className="text-ink-2">-</span>;
+const TYPES = { s3: 'S3 bucket', local: 'Local folder' };
 
 export function BackupDestinations({ session }) {
   const list = usePoll(() => api('/api/backups/destinations'), 30000);
@@ -51,20 +52,21 @@ export function BackupDestinations({ session }) {
     <>
       <PageHeader
         title="Database backups"
-        description="S3 buckets that database backups go to. They use the artifact store's credentials, so none are entered here."
+        description="S3 buckets or server folders that database backups go to. Buckets use the artifact store's credentials, so none are entered here."
         actions={create}
       />
       <BackupTabs current="destinations" />
-      <Panel poll={list} empty={(d) => d.items.length === 0} emptyText="No destinations. Add a bucket for backups first, then a backup job." emptyAction={create}>
+      <Panel poll={list} empty={(d) => d.items.length === 0} emptyText="No destinations. Add a bucket or folder for backups first, then a backup job." emptyAction={create}>
         {(d) => (
-          <Table label="Backup destinations" head={['Name', 'Bucket', 'Prefix', 'Region', 'Endpoint', { label: 'Jobs', num: true }, ...(manage ? [''] : [])]}>
+          <Table label="Backup destinations" head={['Name', 'Type', 'Location', 'Prefix', 'Region', 'Endpoint', { label: 'Jobs', num: true }, ...(manage ? [''] : [])]}>
             {d.items.map((x) => (
               <tr key={x.id}>
                 <td className="font-semibold">{x.name}</td>
-                <td>{x.bucket}</td>
+                <td>{TYPES[x.type]}</td>
+                <td className="[overflow-wrap:anywhere]">{x.type === 'local' ? x.path : x.bucket}</td>
                 <td>{x.prefix || dash}</td>
-                <td>{x.region || <span className="text-ink-2">Default</span>}</td>
-                <td className="[overflow-wrap:anywhere]">{x.endpoint || <span className="text-ink-2">Default</span>}</td>
+                <td>{x.type === 'local' ? dash : x.region || <span className="text-ink-2">Default</span>}</td>
+                <td className="[overflow-wrap:anywhere]">{x.type === 'local' ? dash : x.endpoint || <span className="text-ink-2">Default</span>}</td>
                 <td className="num">{x.jobs}</td>
                 {manage && (
                   <td className="w-px text-right">
@@ -101,7 +103,7 @@ export function BackupDestinations({ session }) {
           label="Delete destination"
           path={`/api/backups/destinations/${deleting.id}`}
           method="DELETE"
-          text="The backups already in the bucket stay there."
+          text="The backups already in its bucket or folder stay there."
           onClose={(done) => {
             setDeleting(null);
             if (done) {
@@ -116,12 +118,13 @@ export function BackupDestinations({ session }) {
 }
 
 function DestinationForm({ dest, onClose }) {
-  const [form, setForm] = useState({ name: '', bucket: '', prefix: '', region: '', endpoint: '', ...dest });
+  const [form, setForm] = useState({ name: '', type: 's3', path: '', bucket: '', prefix: '', region: '', endpoint: '', ...dest });
+  const local = form.type === 'local';
   const act = useAction();
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
   const submit = async () => {
-    const { name, bucket, prefix, region, endpoint } = form;
-    const body = { name, bucket, prefix, region, endpoint };
+    const { name, type, path, bucket, prefix, region, endpoint } = form;
+    const body = local ? { name, type, path } : { name, type, bucket, prefix, region, endpoint };
     const call = dest.id ? api(`/api/backups/destinations/${dest.id}`, { method: 'PUT', body }) : api('/api/backups/destinations', { method: 'POST', body });
     if (await act.run(() => call)) onClose(true);
   };
@@ -130,6 +133,24 @@ function DestinationForm({ dest, onClose }) {
       <Field label="Name">
         <input required maxLength={100} value={form.name} onChange={set('name')} />
       </Field>
+      <Field label="Type">
+        <select value={form.type} onChange={set('type')}>
+          {Object.entries(TYPES).map(([v, l]) => (
+            <option key={v} value={v}>
+              {l}
+            </option>
+          ))}
+        </select>
+      </Field>
+      {local ? (
+        <>
+          <p className={WARN_BOX}>A local backup sits on the same host as the database, so it does not survive losing that host. Copy the folder to another place.</p>
+          <Field label="Folder" hint="A folder under the server's CI_BACKUP_DIR, such as prod or agenthall/prod.">
+            <input required maxLength={200} spellCheck={false} value={form.path} onChange={set('path')} />
+          </Field>
+        </>
+      ) : (
+        <>
       <Field label="Bucket" hint="Not the artifact bucket: backups need a bucket of their own.">
         <input required spellCheck={false} value={form.bucket} onChange={set('bucket')} />
       </Field>
@@ -142,6 +163,8 @@ function DestinationForm({ dest, onClose }) {
       <Field label="Endpoint" hint="Optional. Empty uses the artifact store's endpoint.">
         <input type="url" spellCheck={false} value={form.endpoint} onChange={set('endpoint')} />
       </Field>
+        </>
+      )}
     </Dialog>
   );
 }
@@ -341,7 +364,7 @@ export default function BackupJobs({ session }) {
           label="Delete backup job"
           path={`/api/backups/jobs/${deleting.id}`}
           method="DELETE"
-          text="Its history goes; the backups already in the bucket stay there."
+          text="Its history goes; the backups already in its destination stay there."
           onClose={(done) => {
             setDeleting(null);
             if (done) {
@@ -383,7 +406,7 @@ function JobForm({ job, destinations, onClose }) {
         <select value={form.destinationId} onChange={set('destinationId')}>
           {destinations.map((d) => (
             <option key={d.id} value={d.id}>
-              {d.name} ({d.bucket})
+              {d.name} ({d.type === 'local' ? d.path : d.bucket})
             </option>
           ))}
         </select>
@@ -391,7 +414,7 @@ function JobForm({ job, destinations, onClose }) {
       <Field label="Schedule" hint="Five-field cron, read in UTC. 0 2 * * * is every day at 02:00 UTC.">
         <input required spellCheck={false} value={form.cron} onChange={set('cron')} />
       </Field>
-      <Field label="Keep the newest backups" hint="Older successful backups of this job are deleted from the bucket after each new one.">
+      <Field label="Keep the newest backups" hint="Older successful backups of this job are deleted from its destination after each new one.">
         <input type="number" min={1} max={1000} required value={form.keepLast} onChange={set('keepLast')} />
       </Field>
       <label className={CHECK}>

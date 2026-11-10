@@ -2,7 +2,8 @@
 //
 // Database backups (ADR 0047, ADR 0049): Administration > Database backups, tabs Overview, Jobs and
 // Destinations. The Overview lists the table sizes and each job's last and next backup. A destination
-// is added (the artifact bucket is refused) and tested against the harness store; a job is added
+// is added (the artifact bucket is refused) and tested against the harness store, and a local one
+// (ADR 0050) against a folder of the harness; a job is added
 // (a bad cron and key are refused) and run now, which leaves a row in its history. The harness has
 // no pg_dump, so that row fails with pg_dump's error, which is what the page must show. The restore
 // dialog is driven on the harness's seeded backup, whose object is missing: its button waits for
@@ -56,6 +57,35 @@ test.describe('as admin', () => {
     await row.getByRole('button', { name: `More actions for e2e-${suffix}` }).click();
     await page.getByRole('menuitem', { name: 'Test' }).click();
     await expect(page.getByRole('status').filter({ hasText: `e2e-${suffix} is reachable` })).toBeVisible();
+  });
+
+  test('a local destination shows only its folder, refuses a path out of CI_BACKUP_DIR and passes the test', async ({ page }) => {
+    await page.goto('/admin/backups/destinations');
+    await page.getByRole('button', { name: 'Add destination' }).first().click();
+    const dialog = page.getByRole('dialog', { name: 'Add destination' });
+    await dialog.getByLabel('Name', { exact: true }).fill(`e2e-local-${suffix}`);
+    await dialog.getByLabel('Type').selectOption({ label: 'Local folder' });
+    await expect(dialog.getByLabel(/^Bucket/)).toHaveCount(0);
+    await expect(dialog.getByText(/does not survive losing that host/)).toBeVisible();
+    await dialog.getByLabel(/^Folder/).fill('../etc');
+    await dialog.getByRole('button', { name: 'Add destination' }).click();
+    await expect(dialog.getByText(/path must/)).toBeVisible();
+    await dialog.getByLabel(/^Folder/).fill(`e2e/${suffix}`);
+    await dialog.getByRole('button', { name: 'Add destination' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Destination added' })).toBeVisible();
+
+    const row = page.getByRole('row').filter({ hasText: `e2e-local-${suffix}` });
+    await expect(row.getByRole('cell', { name: 'Local folder' })).toBeVisible();
+    await row.getByRole('button', { name: `More actions for e2e-local-${suffix}` }).click();
+    await page.getByRole('menuitem', { name: 'Test' }).click();
+    await expect(page.getByRole('status').filter({ hasText: `e2e-local-${suffix} is reachable` })).toBeVisible();
+    // Switching back to S3 shows the bucket fields again.
+    await row.getByRole('button', { name: `More actions for e2e-local-${suffix}` }).click();
+    await page.getByRole('menuitem', { name: 'Edit' }).click();
+    const edit = page.getByRole('dialog', { name: `Edit e2e-local-${suffix}` });
+    await edit.getByLabel('Type').selectOption({ label: 'S3 bucket' });
+    await expect(edit.getByLabel(/^Bucket/)).toBeVisible();
+    await expect(edit.getByLabel(/^Folder/)).toHaveCount(0);
   });
 
   test('add a job, run it now, and see the run in its history', async ({ page }) => {

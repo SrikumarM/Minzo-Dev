@@ -29,6 +29,8 @@ type Config struct {
 	AgentDir string
 	// GitCacheDir holds this replica's bare git mirrors.
 	GitCacheDir string
+	// BackupDir is the folder local backup destinations are folders in (ADR 0050).
+	BackupDir string
 	// GitPollWorkers is how many git host polls run at once on this replica.
 	GitPollWorkers int
 	// LogRetentionDays is how many days log lines are kept after their dispatch finished; 0: for ever.
@@ -83,6 +85,7 @@ func Load(getenv func(string) string) (Config, error) {
 		TLSKey:      getenv("CI_TLS_KEY"),
 		AgentDir:    or(getenv("CI_AGENT_DIR"), "/usr/share/ci/agents"),
 		GitCacheDir: or(getenv("CI_GIT_CACHE_DIR"), "/var/lib/ci/git"),
+		BackupDir:   or(getenv("CI_BACKUP_DIR"), "/var/lib/ci/backups"),
 		S3Endpoint:  getenv("CI_S3_ENDPOINT"),
 		S3Bucket:    getenv("CI_S3_BUCKET"),
 		// The SDK refuses an empty region; S3-compatible stores accept any.

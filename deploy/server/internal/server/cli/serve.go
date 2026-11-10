@@ -123,7 +123,7 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 	recompute := func(ctx context.Context, tx pgx.Tx, pipeline int64, sha string) error {
 		return gitprovider.Recompute(ctx, tx, cfg.PublicURL, pipeline, sha)
 	}
-	backups := (&backup.Service{Pool: pool, DatabaseURL: cfg.DatabaseURL, MasterKey: string(cfg.MasterKey), Log: log,
+	backups := (&backup.Service{Pool: pool, DatabaseURL: cfg.DatabaseURL, MasterKey: string(cfg.MasterKey), Log: log, Dir: cfg.BackupDir,
 		S3: objects.S3Options{Endpoint: cfg.S3Endpoint, Region: cfg.S3Region, Bucket: cfg.S3Bucket}}).Init()
 	// A live restore stops the loops but not the HTTP server, which answers 503 until restart
 	// closes, after the restore, and the server exits for its restart policy (ADR 0047).

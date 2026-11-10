@@ -7,6 +7,8 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +23,9 @@ import (
 func TestObjectKey(t *testing.T) {
 	at := time.Date(2026, 11, 5, 3, 4, 5, 0, time.UTC)
 	if got := ObjectKey("/db/", "nightly / main", at, 7); got != "db/nightly-main/20261105T030405Z-7.agenthall-backup" {
+		t.Fatal(got)
+	}
+	if got := ObjectKey("p", "..", at, 1); got != "p/-/20261105T030405Z-1.agenthall-backup" {
 		t.Fatal(got)
 	}
 	if got := ObjectKey("", "a", at, 1); got != "a/20261105T030405Z-1.agenthall-backup" {
@@ -151,5 +156,63 @@ func TestBackupAndRestore(t *testing.T) {
 	}
 	if err := check.QueryRow(ctx, "SELECT name FROM backup_jobs WHERE id = $1", job).Scan(&name); err != nil || name != "changed" {
 		t.Fatalf("after a failed restore: %q %v", name, err)
+	}
+}
+
+// TestLocalBackup takes backups to a local destination, prunes the older one and reads the newer
+// one back for a restore. It needs pg_dump, like TestBackupAndRestore.
+func TestLocalBackup(t *testing.T) {
+	if _, err := exec.LookPath("pg_dump"); err != nil {
+		t.Skip("pg_dump is not installed; install postgresql-client to run this test")
+	}
+	ctx := context.Background()
+	url := storetest.Database(t, true)
+	pool, err := pgxpool.New(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	priv, pub, err := GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dest, err := store.SaveBackupDestination(ctx, pool, store.BackupDestination{Name: "d", Type: "local", Path: "prod"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := store.SaveBackupJob(ctx, pool, store.BackupJob{Name: "nightly", DestinationID: dest, Cron: "0 3 * * *", KeepLast: 1, Enabled: true, PublicKey: pub})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	s := (&Service{Pool: pool, DatabaseURL: url, MasterKey: "mk", Dir: dir}).Init()
+	var runs []store.BackupRun
+	for range 2 {
+		if _, err := store.QueueBackup(ctx, pool, job, "manual", nil, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.pass(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if runs, err = store.ListBackupRuns(ctx, pool, job, 10); err != nil || runs[0].Status != "succeeded" {
+			t.Fatalf("runs %+v %v", runs, err)
+		}
+	}
+	if len(runs) != 1 {
+		t.Fatalf("history %+v", runs)
+	}
+	files, _ := filepath.Glob(filepath.Join(dir, "prod", "nightly", "*"))
+	if len(files) != 1 || filepath.Base(files[0]) != path.Base(*runs[0].ObjectKey) {
+		t.Fatalf("files %v, newest %s", files, *runs[0].ObjectKey)
+	}
+	key, err := ParsePrivate(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h, err := s.Prepare(ctx, LiveRestore{Run: runs[0], Key: key}); err != nil || h.SchemaVersion != Migrations() {
+		t.Fatalf("prepare: %+v %v", h, err)
+	}
+	if err := s.Probe(ctx, store.BackupDestination{Type: "local", Path: "probe"}); err != nil {
+		t.Fatal(err)
 	}
 }

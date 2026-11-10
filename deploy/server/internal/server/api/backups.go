@@ -60,6 +60,8 @@ var (
 func (s *Server) saveBackupDestination(c *call) error {
 	var b struct {
 		Name     string `json:"name"`
+		Type     string `json:"type"`
+		Path     string `json:"path"`
 		Bucket   string `json:"bucket"`
 		Prefix   string `json:"prefix"`
 		Region   string `json:"region"`
@@ -68,7 +70,21 @@ func (s *Server) saveBackupDestination(c *call) error {
 	if err := decode(c, &b); err != nil {
 		return err
 	}
-	d := store.BackupDestination{Name: strings.TrimSpace(b.Name), Bucket: strings.TrimSpace(b.Bucket), Prefix: strings.Trim(strings.TrimSpace(b.Prefix), "/"),
+	if b.Type == "local" {
+		// A local destination is only its folder; the S3 fields stay empty.
+		d := store.BackupDestination{Name: strings.TrimSpace(b.Name), Type: "local", Path: strings.TrimSpace(b.Path)}
+		if d.Name == "" || len(d.Name) > 100 {
+			return badRequest("name must be 1 to 100 characters")
+		}
+		if err := backup.CheckLocalPath(d.Path); err != nil {
+			return badRequest("%v", err)
+		}
+		return s.storeBackupDestination(c, d)
+	}
+	if b.Type != "" && b.Type != "s3" {
+		return badRequest("type must be s3 or local")
+	}
+	d := store.BackupDestination{Name: strings.TrimSpace(b.Name), Type: "s3", Bucket: strings.TrimSpace(b.Bucket), Prefix: strings.Trim(strings.TrimSpace(b.Prefix), "/"),
 		Region: strings.TrimSpace(b.Region), Endpoint: strings.TrimSpace(b.Endpoint)}
 	switch {
 	case d.Name == "" || len(d.Name) > 100:
@@ -87,6 +103,11 @@ func (s *Server) saveBackupDestination(c *call) error {
 			return badRequest("endpoint must be an absolute http or https URL, or empty for CI_S3_ENDPOINT")
 		}
 	}
+	return s.storeBackupDestination(c, d)
+}
+
+// storeBackupDestination saves the checked destination d and answers it.
+func (s *Server) storeBackupDestination(c *call, d store.BackupDestination) error {
 	action := "backup.destination.create"
 	if c.r.Method == http.MethodPut {
 		id, err := pathID(c, "id")
@@ -94,6 +115,17 @@ func (s *Server) saveBackupDestination(c *call) error {
 			return err
 		}
 		d.ID, action = id, "backup.destination.update"
+		// A destination's jobs have backups in it: moving it would orphan them and let pruning drop their history.
+		old, err := store.GetBackupDestination(c.ctx(), s.pool, id)
+		if errors.Is(err, store.ErrNotFound) {
+			return notFound("destination")
+		}
+		if err != nil {
+			return err
+		}
+		if old.Jobs > 0 && (old.Type != d.Type || old.Path != d.Path || old.Bucket != d.Bucket || old.Prefix != d.Prefix) {
+			return refused(http.StatusConflict, "in_use", "a backup job uses this destination; its type, folder, bucket and prefix cannot change while jobs keep backups there")
+		}
 	}
 	err := s.tx(c, func(tx pgx.Tx) error {
 		id, err := store.SaveBackupDestination(c.ctx(), tx, d)
@@ -101,7 +133,7 @@ func (s *Server) saveBackupDestination(c *call) error {
 			return err
 		}
 		d.ID = id
-		return c.audit(tx, action, "backup_destination", itoa(id), map[string]any{"name": d.Name, "bucket": d.Bucket,
+		return c.audit(tx, action, "backup_destination", itoa(id), map[string]any{"name": d.Name, "type": d.Type, "path": d.Path, "bucket": d.Bucket,
 			"prefix": d.Prefix, "region": d.Region, "endpoint": d.Endpoint})
 	})
 	switch {
@@ -133,7 +165,7 @@ func (s *Server) deleteBackupDestination(c *call) error {
 		if err := store.DeleteBackupDestination(c.ctx(), tx, id); err != nil {
 			return err
 		}
-		return c.audit(tx, "backup.destination.delete", "backup_destination", itoa(id), map[string]any{"name": d.Name, "bucket": d.Bucket})
+		return c.audit(tx, "backup.destination.delete", "backup_destination", itoa(id), map[string]any{"name": d.Name, "type": d.Type, "path": d.Path, "bucket": d.Bucket})
 	})
 	switch {
 	case errors.Is(err, store.ErrConflict):

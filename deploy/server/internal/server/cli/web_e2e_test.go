@@ -253,7 +253,7 @@ func TestWebHarness(t *testing.T) {
 		"preferred_username": "sso.user", "name": "Sso User"})
 	oidcClient = idp.Client()
 	// localhost, not 127.0.0.1: Chromium keeps the Secure __Host- cookie on http://localhost only.
-	s := startServe(t, map[string]string{"CI_DATABASE_URL": dbURL, "CI_LISTEN": "127.0.0.1:8080", "CI_GIT_CACHE_DIR": t.TempDir(),
+	s := startServe(t, map[string]string{"CI_DATABASE_URL": dbURL, "CI_LISTEN": "127.0.0.1:8080", "CI_GIT_CACHE_DIR": t.TempDir(), "CI_BACKUP_DIR": t.TempDir(),
 		"CI_PUBLIC_URL": "http://localhost:8080", "CI_MASTER_KEY": masterKey, "CI_S3_BUCKET": "ci-artifacts",
 		"CI_HEARTBEAT_TIMEOUT": "15s", "CI_S3_ENDPOINT": os.Getenv("CI_TEST_S3_ENDPOINT")})
 	seedBackups(t, db)
