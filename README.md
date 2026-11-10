@@ -65,6 +65,14 @@ platform implements that language independently under its own vendor-neutral nam
 - **Native task catalogue** (all versions start at `@1`): the 20 Tier 1 tasks run in v1. A plugin
   SDK for Node, PowerShell and native processes is built after v1. See
   [docs/tasks/README.md](docs/tasks/README.md) and [docs/plugin-sdk.md](docs/plugin-sdk.md).
+- **Database backups.** Scheduled, encrypted (public/private key) PostgreSQL backups to an S3
+  bucket, configured in the website, with restore into a fresh container or a running server.
+  See [Database backup and restore](#database-backup-and-restore).
+- **Single sign-on and two-step sign-in.** OIDC providers (Entra ID, Keycloak, Okta, Google) with
+  group-to-role mapping, and authenticator-app codes for local accounts. See
+  [Sign-in: SSO and two-step](#sign-in-sso-and-two-step).
+- **Built-in Guide, notifications, retention and audit.** Task docs in the app, email and webhook
+  notifications, per-project retention, and a tamper-evident audit log with CSV export.
 - **Safety.** Heartbeat watchdog fails stale jobs, secrets are masked on the agent and again on
   the server, and `on.failure` hooks roll back. See [docs/security.md](docs/security.md).
 
@@ -143,6 +151,254 @@ Next steps: a production deployment with a rolling strategy and an approval gate
 [examples/dotnet-iis-app/](examples/dotnet-iis-app/pipeline.yml) and
 [examples/templates-repo/](examples/templates-repo/). Environment checks are described in
 [docs/environments-and-approvals.md](docs/environments-and-approvals.md).
+
+## Reference: every option
+
+This section lists every command, setting and screen, with what each one does. The same tables,
+with upgrade notes, are in [docs/configuration.md](docs/configuration.md).
+
+### Server commands
+
+Run them as `agenthall-server <command>`, or in Docker as
+`docker compose run --rm server <command>` from `deploy/server`.
+
+| Command | Purpose |
+|---|---|
+| `agenthall-server serve` | Run the server (API, webhooks, agent API, git proxy, agent downloads, UI; the git poller and the trigger queue workers on every replica; watchdog, cron runner and scheduler when leader). Applies pending migrations first, then listens. Stops gracefully on `SIGINT` or `SIGTERM`: held job polls end at once with `204`, and other requests get up to 10 s to finish. |
+| `agenthall-server migrate` | Apply the embedded SQL migrations from `migrations/` and exit. Each file runs once, in its own transaction, under a database lock, so replicas starting together apply it once. A failed file leaves the database at the last applied migration; the command exits 1 naming the file. A database with a migration this binary does not have is refused. |
+| `agenthall-server bootstrap-admin --username admin [--force]` | Create the first global Admin, or re-enable that user as one, and print a one-time password on stdout. Refused while an enabled global Admin exists, unless `--force` is given to recover access. See [rbac.md](docs/rbac.md#bootstrap-admin). |
+| `agenthall-server audit verify [--anchor <seq>:<hash>]` | Walk the audit hash chain and print `verified` with the row count and head, or `broken` with the first break, then the unsealed rows. With `--anchor`, also fail when the chain no longer holds that row with that hash. Stores the result for the Audit log screen. Exits 0 when verified, 1 when broken and 2 on any error. Applies pending migrations first, like `migrate`. See [security.md](docs/security.md#audit-log-integrity). |
+| `agenthall-server seed-demo --i-understand-this-is-demo-data` | Fill a development database with sample data so every screen of the web UI has rows. Refuses with status 2, before it writes anything, unless every guard holds. **Development databases only; the data cannot be removed.** See [Demo data](docs/configuration.md#demo-data-seed-demo). |
+| `agenthall-server version` | Print the version. |
+| `agenthall-server backup keygen --out <file>` | Write a new database backup private key to `<file>` (mode 0600; an existing file is refused) and print its public key for a backup job. Needs no settings. See [backup-and-restore.md](docs/backup-and-restore.md#1-make-a-key-pair). |
+| `agenthall-server restore --key <file> (--destination-url s3://<bucket>/<key> \| --file <path>) [--endpoint <url>] [--region <name>] [--force] [--accept-master-key-mismatch]` | Replace the database with an encrypted backup, then apply pending migrations. Run it before `serve`. Reads `CI_DATABASE_URL`, and `CI_S3_ENDPOINT`, `CI_S3_REGION` and the `AWS_*` credentials for `--destination-url`. Refuses a database that has tables unless `--force`, a backup from a newer server, and, when `CI_MASTER_KEY` is set and differs from the backup's, unless `--accept-master-key-mismatch`. Needs `pg_restore` and `psql`, which the image has. See [backup-and-restore.md](docs/backup-and-restore.md#restore-into-a-fresh-container). |
+| `agenthall-server task import <dir\|zip>` | Import a plugin task bundle: check the folder or zip and its `task.yaml`, store the zip in the object store, record the task and write a `task.import` audit row. Reads the settings of `serve`, needs the object store (`CI_S3_BUCKET`), and applies pending migrations first, like `migrate`. Prints `imported <name> <version> (<name>@<major>)`. Exits 1 on any error, such as a refused bundle or a version imported already. See [plugin-sdk.md](docs/plugin-sdk.md#importing-a-bundle). |
+
+### Server settings (environment variables)
+
+Set them in `deploy/server/.env` (written by `setup.sh`) or in your container platform.
+
+| Variable | Default | Required | Description |
+|---|---|---|---|
+| `CI_DATABASE_URL` | — | Yes | PostgreSQL connection string (`postgres://` or `postgresql://`). Put TLS options (`sslmode`) here. Commands wait up to 30 s for the database at start. |
+| `CI_LISTEN` | `:8443` | No | Listen address. |
+| `CI_PUBLIC_URL` | — | Yes, for `serve` | External base URL, for example `https://ci.example.internal`: an absolute `http` or `https` URL. A trailing `/` is ignored. Used in UI links, in URLs handed to agents (git proxy), for each connection's `webhookUrl`, and as `System.ServerUri`. |
+| `CI_TLS_CERT` | empty | No* | Path to the TLS certificate (PEM). |
+| `CI_TLS_KEY` | empty | No* | Path to the TLS private key (PEM). |
+| `CI_MASTER_KEY` | — | Yes, for `serve` | Secrets master key: 32 random bytes in standard base64. Encrypts connection auth and webhook secrets, secret runtime variables, variable group secrets and secure files with AES-256-GCM ([security.md](docs/security.md#1-at-rest)). Losing it loses all of them. No error message quotes it. |
+| `CI_S3_ENDPOINT` | empty | No | S3-compatible endpoint URL the server calls: an absolute `http` or `https` URL. Empty means the default service endpoint. Requests use path-style addressing. |
+| `CI_S3_PUBLIC_ENDPOINT` | `CI_S3_ENDPOINT` | No | Endpoint the agents dial: an absolute `http` or `https` URL. Presigned URLs sign this host, so set it when agents reach the store under another name or port than the server, for example `http://localhost:8333` while the server uses `http://objects:8333`. |
+| `CI_S3_BUCKET` | — | Yes, for `serve` | Bucket for artifacts and `PipelineCache@1` entries. The server does not create the bucket; create it first. |
+| `CI_S3_REGION` | `us-east-1` | No | Bucket region. S3-compatible stores accept any value. |
+| `CI_ARTIFACT_RETENTION_DAYS` | `30` | No | Days to keep a finished run's artifacts. An integer from 0 to 3650; `0` never prunes. Redeploy sources, the newest `CI_ARTIFACT_KEEP_RUNS` runs, the runs they pin, the run an environment's newest successful deployment came from, and every run a person retained with a pin are kept ([artifacts-and-redeploy.md](docs/artifacts-and-redeploy.md#retention-leases)). A run that a rerun reopened is never pruned while it runs. |
+| `CI_ARTIFACT_KEEP_RUNS` | `10` | No | Newest `Succeeded` runs of each pipeline whose artifacts are kept whatever their age. An integer from 0 to 1000; `0` keeps none by count. Pull request runs and redeploy runs do not count. The count is per pipeline, not per branch ([TD-128](docs/tech-debt.md#register)). The leases route returns both settings ([api/rest.md](docs/api/rest.md#get-apirunsidleases)). |
+| `CI_GIT_CACHE_DIR` | `/var/lib/ci/git` | No | Bare git mirrors, one per repository, as `<repositoryId>.git`. Per replica; keep it across restarts. Needs space for every connected repo, and mirrors never shrink ([TD-41](docs/tech-debt.md#register)). The server image creates the default folder owned by uid 65532, the server user. |
+| `CI_GIT_POLL_WORKERS` | `4` | No | Concurrent git host polls per replica, for connections with `triggerMode` `poll` or `both`. An integer from 1 to 64. See [git-hosts.md](docs/git-hosts.md#35-interval-and-rate-limits). |
+| `CI_LOG_RETENTION_DAYS` | `30` | No | Days to keep a dispatch's log lines after the dispatch finished. An integer from 0 to 3650; `0` keeps them for ever. The leader deletes them once a day, and once at start. A run with a pin keeps its logs until the pin is released; the other retention leases keep artifacts only. A dispatch's secret variables go at the same time, but only once its run is completed, so a run that waits at a manual stage keeps the secret outputs its later stages read. |
+| `CI_HEARTBEAT_TIMEOUT` | `45s` | No | An agent with no heartbeat for this long is marked offline and its running dispatches fail with `AgentLost`. Also the length of the watchdog's grace after a gap ([agents.md](docs/agents.md#heartbeat-long-poll-and-the-watchdog)). A Go duration of at least `15s`. |
+| `CI_AGENT_DIR` | `/usr/share/ci/agents` | No | Folder holding `agenthall-client-linux-amd64`, `agenthall-client-windows-amd64.exe`, `agenthall-client-linux-amd64.tar.gz`, `install-agent.sh` and `install-agent.ps1` (a missing one is not served), served without sign-in at `/download/<name>` with SHA-256 at `<name>.sha256`, and also at the names from before the rename. A `<name>.version` file beside a binary sets the version offered for self-update; without it the server's own version is offered. The server reads each binary's SHA-256 once, at the first update offer, so restart it after replacing a binary. The server image copies in the `agents/` folder of `deploy/server` at build time ([agents.md](docs/agents.md#building-and-publishing-agent-binaries)). The Downloads page lists the files present (`GET /api/agent-packages`, [ADR 0041](docs/adr/0041-agent-downloads-page.md)). |
+| `CI_DEMO_PASSWORD` | generated | No | Password of every demo user, read by `seed-demo` only. Empty: `seed-demo` generates one and prints it once. Never applied to a demo user that already exists. |
+| `CI_SESSION_TTL` | `12h` | No | Idle timeout of a UI session: a session unused for this long ends. A positive Go duration such as `12h` or `30m`. Sessions also end 7 days after login, whatever this value. |
+| `CI_TRUSTED_PROXIES` | empty | No | Comma-separated CIDRs or addresses of the reverse proxies in front of the server. When the TCP peer is one of them, the client address for the login rate limit is the rightmost `X-Forwarded-For` entry that is not ([rbac.md](docs/rbac.md#login-rate-limit)). Empty means the peer is always the client. List only the proxies themselves: any host in the list can choose the address the limit counts. |
+| `CI_ALLOW_REMOTE_LOGIN_TASKS` | `false` | No | `true` lets steps use the Gated tasks, which log in to another machine over SSH or WinRM: `SshCommand@1`, `SshFileCopy@1`, `RemotePowerShell@1`, `RemoteWindowsFileCopy@1`, `IISRemoteDeploy@1` and `SqlRemoteDacpacDeploy@1` ([tasks/README.md](docs/tasks/README.md)). The value is read the way Go's `strconv.ParseBool` reads it: `true`, `True`, `TRUE`, `t`, `T` or `1` turns it on, `false`, `False`, `FALSE`, `f`, `F` or `0` leaves it off, and any other value stops the server at start. While it is `false` the compiler refuses such a step (`task 'SshCommand@1' logs in to another machine; an admin must set CI_ALLOW_REMOTE_LOGIN_TASKS=true`), and the scheduler fails a job that holds one when it starts, so a run compiled before a restart that turned it off does not run it. These tasks break the agent's pull-only model on purpose ([security.md](docs/security.md#remote-login-tasks)). Every replica must have the same value. |
+| `CI_SMTP_HOST` | — | No | Mail server for email notification channels ([ADR 0036](docs/adr/0036-notifications.md)). Empty leaves email off: an email channel can be saved, and its test send and deliveries fail with `email is not configured on this server`. Webhook channels need no mail server. |
+| `CI_SMTP_PORT` | `587`, or `465` with `CI_SMTP_TLS=tls` | No | The mail server's port, 1 to 65535. Read only when `CI_SMTP_HOST` is set. |
+| `CI_SMTP_TLS` | `starttls`, or `tls` when `CI_SMTP_PORT` is `465` | No | `starttls`: the connection upgrades to TLS before the login or the message, and the send fails when the server does not offer STARTTLS. `tls`: the connection is encrypted from the first byte (implicit TLS, usually port 465). `none`: no encryption, for a relay on a trusted network; with `CI_SMTP_USERNAME` set, the login is then refused unless the server is on the same host, since the password would cross the network in clear text. The server certificate is always checked against `CI_SMTP_HOST`. |
+| `CI_SMTP_USERNAME` | — | No | Login name (SMTP `AUTH PLAIN`). Set it together with `CI_SMTP_PASSWORD`, or neither. |
+| `CI_SMTP_PASSWORD` | — | No | Login password. Never written to a log, an error message or the audit log. |
+| `CI_SMTP_FROM` | — | When `CI_SMTP_HOST` is set | The sender address, such as `agenthall@example.internal` or `AgentHall <agenthall@example.internal>`. |
+
+\* TLS is required on every connection. Set both `CI_TLS_CERT` and `CI_TLS_KEY`, or neither and
+terminate TLS at a reverse proxy in front of the server; setting only one stops the server at
+start. See [TLS](docs/configuration.md#tls).
+
+Only `serve` needs `CI_PUBLIC_URL`, `CI_MASTER_KEY` and `CI_S3_BUCKET`: it refuses to start when
+one is missing or invalid, while `migrate`, `bootstrap-admin` and `audit verify` run without them.
+`seed-demo` needs `CI_MASTER_KEY` and reads `CI_PUBLIC_URL` as a guard.
+Error messages never show the password in `CI_DATABASE_URL` or the value of `CI_MASTER_KEY`.
+
+One setting of the design is post-v1, and no code reads it: `CI_EXTERNALS_DIR`, the folder
+of runtimes the server would serve to agents, such as `mingit-x64.zip`, together with the agent's
+externals route ([TD-101](docs/tech-debt.md#register)). Plugin tasks do not need it: their `node`
+handler takes a Node.js 24 verified from the upstream mirror, from the agent's tool cache or
+downloaded there. `CI_ALLOW_REMOTE_LOGIN_TASKS` is read since batch Gated, after
+v1 (ADR 0028).
+
+At start, `serve` finds `git-http-backend` through `git --exec-path` and exits when git is
+missing. The server image ships git 2.47 on `debian:trixie-slim`.
+
+Each replica holds two database connections outside its connection pool: one `LISTEN ci_dispatch`
+connection that wakes held job polls, and one that holds or tries for the leader lock
+(`pg_try_advisory_lock(1)`). A transaction-pooling proxy in front of PostgreSQL breaks both;
+connect the server directly or use session pooling. The leader session sets
+`idle_session_timeout = '15s'` and pings every 5 s, so when the leader's host dies PostgreSQL ends
+its session and frees the lock within about 15 s, and another replica takes it within 5 s more. A
+new leader starts its watchdog in grace for one `CI_HEARTBEAT_TIMEOUT`, so after a leader change
+an agent lost at the same time shows offline that much later than the usual 60 s.
+
+**Object storage credentials** are not platform variables. The S3 client reads the standard SDK
+environment variables (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`), the
+shared credential files or an instance role. Only the server needs them; agents use presigned URLs
+([ADR 0003](docs/adr/0003-presigned-object-storage-urls.md)). The server presigns, reads object sizes
+and deletes objects, so the credentials need `PutObject`, `GetObject` and `DeleteObject` on the
+bucket. On a versioned bucket, add a lifecycle rule that expires noncurrent versions and delete
+markers, or pruned and swept objects keep using space.
+
+### Agent commands
+
+| Command | Purpose |
+|---|---|
+| `agenthall-client configure ...` | Register with the server and write the local config. Flags below. Run it as root or Administrator; on macOS as the build user. |
+| `agenthall-client run` | Run the heartbeat and job poll in the foreground until stopped (containers, debugging). Logs to standard error. The services run this command. |
+| `agenthall-client service install` | Creates or updates the `agenthall` service, gives its account the work folder and `agent.key`, and configures restart after an update handoff. See [agents.md](docs/agents.md#linux-install). |
+| `agenthall-client service uninstall` | Stop and remove the service. Nothing to remove is not an error. |
+| `agenthall-client version` | Print the agent version. |
+
+Exit codes: `0` stopped or done, `1` failure, `2` usage error, `3` the server refused the agent's
+secret (run `configure` again). Neither service restarts on `3`.
+
+### Agent `configure` options
+
+```sh
+agenthall-client configure --url https://ci.example --token rt_xxx --pool windows-iis-prod \
+                   [--name web-01] [--work D:\ci\_work] \
+                    [--environment production [--tags iis,web]] [--capability key=value ...]
+                    [--env NAME ... | --no-env]
+```
+
+| Flag | Required | Description |
+|---|---|---|
+| `--url` | Yes | Server URL. Must be `https://` unless `--insecure-dev` is set. |
+| `--token` | Yes | Registration token (`rt_...`). Tokens are scoped to pools and environments, expire, may have a use limit, and can be revoked. |
+| `--pool` | Yes | Pool to join. The token must allow it. If the token has `autoCreate`, a missing pool is created. |
+| `--name` | No | Agent name, unique within the pool ignoring case: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`. Default: the host name. |
+| `--work` | No | Work folder. Default: `_work` beside the agenthall-client executable. A relative path is resolved beside the executable. |
+| `--environment` | No | One environment to join as a `virtualMachine` resource: a bare name, which must match exactly one of the token's environments, or `project/environment`. The token must allow it. |
+| `--tags` | No | Comma-separated tags for the environment resource, for example `iis,web`. Needs `--environment`. Deployment jobs select targets by tags. |
+| `--capability` | No | Capability as `key=value`, matched by job `demands`. Repeatable. Reported with the detected capabilities, replacing a detected one with the same name. Admins set user capabilities with `PATCH /api/agents/{id}`. |
+| `--env` | No | Save one configure-time environment variable for service jobs. Repeatable. `PATH` is saved automatically. |
+| `--no-env` | No | Remove a previously saved environment and do not save `PATH`. Cannot be combined with `--env`. |
+| `--insecure-dev` | No | Allow an `http://` server URL. Local development only. |
+
+### Agent settings and files
+
+| Variable | Default | Required | Description |
+|---|---|---|---|
+| `CI_AGENT_CONFIG_DIR` | `/etc/agenthall` on Linux, `C:\ProgramData\agenthall` on Windows, `~/agenthall` on macOS | No | Config folder holding `agent.json`, `agent.key` and `env.json`. An old `ci-agent` folder is still read for migration. |
+
+`agenthall-client` reads no other `CI_` variable.
+
+Bootstrap scripts ([deploy/client/cloud-init.yaml](deploy/client/cloud-init.yaml),
+[deploy/client/user-data.ps1](deploy/client/user-data.ps1)) use shell variables such as `CI_URL`,
+`CI_REG_TOKEN`, `CI_POOL`, `CI_ENVIRONMENT` and `CI_TAGS`. They only feed the `configure` command
+line; `agenthall-client` does not read them. The cloud-init example deletes its env file after
+`configure`. See [agents.md](docs/agents.md).
+
+| File or folder | Contents | Protection |
+|---|---|---|
+| `agent.json` | `url`, `agentId`, `poolId`, `name`, `pool`, `work`, capabilities and timing | Linux: mode `0644`, owner root. Windows: inherits the config folder's DACL. |
+| `agent.key` | Ed25519 PKCS#8 private key | Mode `0600`; service account only (SYSTEM and Administrators on Windows). |
+| `env.json` | PATH plus repeatable `--env NAME` selections | Mode `0600`; service account only (SYSTEM and Administrators on Windows). |
+| `<work>/` | Job workspaces and the task cache | Linux: owned by `agenthall`. Windows: owner Administrators, DACL `D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)`. |
+
+These files live in `/etc/agenthall` on Linux, `C:\ProgramData\agenthall` on Windows and `~/agenthall` on macOS, or in `CI_AGENT_CONFIG_DIR`.
+
+### Website menus
+
+A menu shows only to a user whose role holds that screen's `.view` permission ([docs/rbac.md](docs/rbac.md)). Project screens need a project chosen in the project switcher at the top. Every screen and the API it calls is in [docs/web-ui.md](docs/web-ui.md).
+
+| Menu | Screen | What you do there |
+|---|---|---|
+| (top) | **Dashboard** | The current project at a glance: recent runs, failures, deployments and reviews waiting for you. **Overview** (all projects) adds stat tiles, a 7-day runs chart and agent pool health. |
+| Delivery | **Pipelines** | List, star and organise pipelines in folders. Create one with the wizard (connection, repository, YAML file). Edit the YAML in the built-in editor (column selection, multi-cursor, indent guides, VS Code and Notepad++ keys). Run, rerun, cancel and redeploy. A run page shows stages, jobs, the graph, live logs, tests and artifacts. |
+| Delivery | **Environments** | Deployment targets such as `production`, their agent resources and tags, deployment history, and the checks that guard them: approvals, branch control, required template, business hours, exclusive lock. An approval holds the stage in **Pending Approval** until an approver acts on the run page. |
+| Agents | **Templates** | Template libraries: versioned pipeline templates synced from git, tagged, and shared with chosen projects or all of them. |
+| Agents | **Pools and agents** | Agent pools and their agents: online state, version, capabilities and current job. Enable, disable and delete agents. **Update** moves an agent to the server's own build (self-update). |
+| Agents | **Tokens** | Registration tokens (`rt_...`) that let a new machine join a pool or environment: scope, expiry, use limit, revoke. |
+| Agents | **Robots** | Robot accounts and their API tokens for scripts and other systems; a robot holds a role like a user. |
+| Agents | **Downloads** | The agent files this server offers at `/download/...`, their SHA-256, and copy-paste install commands for Linux and Windows. |
+| Project settings | **Connections** | Git hosts (GitHub, GitLab, `ms-git-repos`, generic git), container registries, package feeds, Kubernetes, SSH and generic connections, with their credentials (encrypted, never shown again). Each git connection has a trigger mode: `webhook`, `poll` or `both`. **Test** checks the credentials. |
+| Project settings | **Library** | Variable groups (plain and secret values) and secure files (certificates, keys) that pipelines reference. |
+| Project settings | **Notifications** | Email or webhook channels and the run and approval events they receive. Email needs the `CI_SMTP_*` settings. |
+| Project settings | **Retention** | How many runs and days this project keeps, and its cache limits. Inherits from Retention defaults. |
+| Administration | **Projects** | Create, rename and delete projects. |
+| Administration | **Users** | Create users, assign roles globally or per project, disable, reset a password, reset two-step sign-in. |
+| Administration | **Roles** | Define roles from the fixed permission catalogue; each grant covers **All** items or the user's **Own**. |
+| Administration | **Audit log** | Every security-relevant action, in a tamper-evident hash chain. Filter by actor, action, target and time, search, see before and after values, export CSV. |
+| Administration | **Retention defaults** | The global retention policy that projects and pipelines inherit. |
+| Administration | **Backup destinations** | S3 buckets for database backups: name, bucket, optional prefix, endpoint and region. They use the artifact store's credentials; the artifact bucket itself is refused. **Test** writes and deletes a probe object. |
+| Administration | **Backup jobs** | Scheduled database backups: a destination, a 5-field cron (UTC), how many backups to keep, and the recipient **public key**. **Run now**, a history (size, duration, status), and **Restore** from a history row. See [Database backup and restore](#database-backup-and-restore). |
+| Administration | **Sign-in** | Single sign-on (OIDC) providers and the sign-in settings: require SSO for non-admins, require two-step sign-in, link users by verified email, auto-create users, group-to-role mappings. See [Sign-in: SSO and two-step](#sign-in-sso-and-two-step). |
+| (bottom) | **Guide** | The documentation of every task this server has, and the pipeline-writing references, inside the app. |
+| (bottom) | **My account** | Change your password, set up or turn off two-step sign-in (authenticator app and recovery codes), and preferences: theme, time zone, date and time format, animation. |
+
+### Database backup and restore
+
+Full guide: [docs/backup-and-restore.md](docs/backup-and-restore.md). Design: [ADR 0047](docs/adr/0047-database-backup-and-restore.md).
+
+**What is backed up.** The whole PostgreSQL database: users, roles, projects, pipelines, runs, logs, connections, encrypted secrets and the audit log, as a `pg_dump` custom-format archive. **Not** backed up: artifacts and cache entries in the object store, and `CI_MASTER_KEY`. Back those up separately.
+
+**Encryption.** Each backup is encrypted for one X25519 **public key**, with AES-256-GCM in chunks, so a cut or changed file is detected. The server stores only the public key; only the holder of the **private key** can read a backup. If the private key is lost, nobody can restore those backups, the server included. Keep two offline copies.
+
+**Set up, step by step:**
+
+1. Make a key pair on a trusted machine and keep the private key offline:
+   ```sh
+   docker run --rm -v "$PWD:/k" agenthall-server:local backup keygen --out /k/backup.key
+   # prints the public key; backup.key is the private key (mode 0600)
+   ```
+2. **Administration > Backup destinations > Add**: a bucket other than `CI_S3_BUCKET`. **Test** it.
+3. **Administration > Backup jobs > Add**: the destination, a cron such as `0 2 * * *` (02:00 UTC every day), keep the last `14`, and paste the public key. Click **Run now** once and check that the history row says succeeded.
+
+**Restore into a fresh container** (a new server, or disaster recovery). The database must be empty: the command refuses a database that has tables unless `--force` is given.
+
+```sh
+cd deploy/server
+docker compose up -d postgres            # the database only, not the server
+docker compose run --rm -v "$PWD/backup.key:/k/backup.key:ro" server \
+  restore --key /k/backup.key --destination-url s3://<bucket>/<object-key>
+docker compose up -d                     # start the server
+```
+
+Use `--file <path>` instead of `--destination-url` for a local file. Run the server with the same `CI_MASTER_KEY` as when the backup was made, or the stored secrets will not decrypt; the restore refuses a different key unless `--accept-master-key-mismatch` is given. After the restore, the server applies its newer migrations. A backup from a **newer** server is refused.
+
+**Restore on a running server** (Backup jobs > history row > **Restore**; needs the `backups.restore` permission):
+
+1. Upload the private key file (kept in memory only, never stored) and type the database name to confirm.
+2. The server first takes a **safety backup** of the current database to the same destination.
+3. The site enters **maintenance mode**: other requests get `503` and the website shows a banner.
+4. The backup is restored in **one transaction**. If anything fails, nothing changes and the current data stays.
+5. Migrations run and the server restarts itself (the compose file restarts it).
+
+What happens to the current data: it is **replaced** by the backup's, users and sessions included, so everyone signs in again. The safety backup from step 2 lets you go back.
+
+### Sign-in: SSO and two-step
+
+Full guide: [docs/sso.md](docs/sso.md). Design: [ADR 0048](docs/adr/0048-oidc-sso-and-totp-mfa.md).
+
+**Single sign-on (OIDC)** works with Microsoft Entra ID, Keycloak, Okta, Google and any OpenID Connect provider. Add a provider in **Administration > Sign-in > Add provider**:
+
+| Field | Meaning |
+|---|---|
+| Display name, button label | The text of the button on the sign-in page. |
+| Issuer URL | The provider's issuer, `https://` only. **Test** reads its discovery document. |
+| Client ID, client secret | From the app you register at the provider. The secret is encrypted and never shown again. |
+| Redirect URI | Shown on the screen: `<CI_PUBLIC_URL>/api/auth/oidc/callback`. Register exactly this at the provider. |
+| Scopes | Default `openid email profile`. Add your provider's group scope to use group mappings. |
+| Allowed email domains | Only these domains may sign in. Empty: any domain. |
+| Group claim, group mappings | The ID-token claim that holds the groups, and which group gives which role, globally or in a project. Applied again at every sign-in. Roles you assigned by hand are never touched. |
+| Auto-create users | Create the account at the first sign-in. Off: an admin must create the user first. |
+| Allow private addresses | Let the server reach a provider on a private or loopback address, such as an internal Keycloak. Off by default. |
+
+Settings on the same screen:
+
+| Setting | Effect |
+|---|---|
+| Require SSO | While a provider is enabled, only global Admins may sign in with a password (break-glass access). |
+| Link by verified email | An SSO user whose verified email matches an existing local user signs in as that user. |
+| Require two-step sign-in | Every local account must set up an authenticator app before it can use anything else. |
+
+**Two-step sign-in (TOTP)** for local accounts: open **My account > Two-step sign-in > Set up**, scan the QR code with an authenticator app (Microsoft Authenticator, Google Authenticator, 1Password and others), enter a code, and **save the 10 recovery codes**. They are shown once, and each works once. At sign-in, a code step follows the password. An admin can reset a user's two-step sign-in under **Users**. SSO users skip this step because their provider enforces MFA. API tokens are not affected.
 
 ## Repository layout
 
@@ -256,7 +512,7 @@ docker run --rm -v "$PWD:/w" -w /w/tools/migrate golang:1.27 go test ./...   # f
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | Requirements, components, end-to-end flow, storage, trade-offs, scale and failure modes |
 | [docs/flowcharts.md](docs/flowcharts.md), [docs/flowcharts-detailed.md](docs/flowcharts-detailed.md) | Flowcharts as Mermaid diagrams with PNG copies: an overview, and detailed ones drawn from the code ([PNG index](docs/diagrams/README.md)) |
-| [docs/adr/](docs/adr/) | Architecture decision records: [0001 pull model](docs/adr/0001-pull-model-long-poll.md), [0002 git proxy](docs/adr/0002-git-creds-job-token-proxy.md), [0003 presigned URLs](docs/adr/0003-presigned-object-storage-urls.md), [0004 checks on environments](docs/adr/0004-checks-on-environments.md), [0005 redeploy guard](docs/adr/0005-redeploy-guard-plan-rewrite.md), [0006 scheduler leader](docs/adr/0006-scheduler-leader-skip-locked.md), [0007 task catalogue](docs/adr/0007-native-task-catalogue-plugin-sdk.md), [0008 shorthands](docs/adr/0008-shorthands-compile-to-tasks.md), [0009 git host status](docs/adr/0009-report-run-status-to-git-hosts.md), [0010 trigger polling](docs/adr/0010-poll-git-hosts-for-triggers.md), [0011 Plan format](docs/adr/0011-plan-format.md), [0012 sessions, tokens and route permissions](docs/adr/0012-sessions-tokens-and-route-permissions.md), [0013 agent registration, claims and liveness](docs/adr/0013-agent-registration-claims-and-liveness.md), [0014 git mirrors, proxy and trigger queue](docs/adr/0014-git-mirrors-proxy-and-trigger-queue.md), [0015 scheduler, deployments and status outbox](docs/adr/0015-scheduler-reconcile-deployments-and-status-outbox.md), and 0016 to 0023 in the folder |
+| [docs/adr/](docs/adr/) | Architecture decision records: [0001 pull model](docs/adr/0001-pull-model-long-poll.md), [0002 git proxy](docs/adr/0002-git-creds-job-token-proxy.md), [0003 presigned URLs](docs/adr/0003-presigned-object-storage-urls.md), [0004 checks on environments](docs/adr/0004-checks-on-environments.md), [0005 redeploy guard](docs/adr/0005-redeploy-guard-plan-rewrite.md), [0006 scheduler leader](docs/adr/0006-scheduler-leader-skip-locked.md), [0007 task catalogue](docs/adr/0007-native-task-catalogue-plugin-sdk.md), [0008 shorthands](docs/adr/0008-shorthands-compile-to-tasks.md), [0009 git host status](docs/adr/0009-report-run-status-to-git-hosts.md), [0010 trigger polling](docs/adr/0010-poll-git-hosts-for-triggers.md), [0011 Plan format](docs/adr/0011-plan-format.md), [0012 sessions, tokens and route permissions](docs/adr/0012-sessions-tokens-and-route-permissions.md), [0013 agent registration, claims and liveness](docs/adr/0013-agent-registration-claims-and-liveness.md), [0014 git mirrors, proxy and trigger queue](docs/adr/0014-git-mirrors-proxy-and-trigger-queue.md), [0015 scheduler, deployments and status outbox](docs/adr/0015-scheduler-reconcile-deployments-and-status-outbox.md), and 0016 to 0048 in the folder |
 | [docs/security.md](docs/security.md) | Threat model, secrets, masking, transport |
 | [docs/roadmap.md](docs/roadmap.md) | Phase A, milestones M1–M15, post-v1 items, open items |
 | [docs/tech-debt.md](docs/tech-debt.md) | Deliberate shortcuts and their remediation plan |
@@ -282,6 +538,8 @@ docker run --rm -v "$PWD:/w" -w /w/tools/migrate golang:1.27 go test ./...   # f
 | [docs/agents.md](docs/agents.md) | Pools, environments, auto-registration, install, heartbeat |
 | [docs/rbac.md](docs/rbac.md) | Roles and permissions |
 | [docs/configuration.md](docs/configuration.md) | Server environment variables, agent flags, file locations, TLS |
+| [docs/backup-and-restore.md](docs/backup-and-restore.md) | Database backups: keys, destinations, jobs, restore into a fresh or running server |
+| [docs/sso.md](docs/sso.md) | Single sign-on (OIDC) set-up per provider, and two-step sign-in |
 | [docs/git-hosts.md](docs/git-hosts.md) | Webhook and polling triggers, run status as a required check, host tokens, DMZ proxy |
 | [docs/runbooks/](docs/runbooks/) | Operational runbooks |
 | [docs/web-ui.md](docs/web-ui.md) | Web UI screens, the Dashboard, and the API each screen calls |
