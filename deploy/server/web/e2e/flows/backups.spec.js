@@ -69,7 +69,7 @@ test.describe('as admin', () => {
     await expect(dialog.getByText(/does not survive losing that host/)).toBeVisible();
     await dialog.getByLabel(/^Folder/).fill('../etc');
     await dialog.getByRole('button', { name: 'Add destination' }).click();
-    await expect(dialog.getByText(/path must/)).toBeVisible();
+    await expect(dialog.getByText(/path must/i)).toBeVisible();
     await dialog.getByLabel(/^Folder/).fill(`e2e/${suffix}`);
     await dialog.getByRole('button', { name: 'Add destination' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Destination added' })).toBeVisible();
