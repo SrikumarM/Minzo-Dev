@@ -3,10 +3,14 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/batikair/pipelines/internal/server/backup"
+	"github.com/batikair/pipelines/internal/server/cronrunner"
 	"github.com/batikair/pipelines/internal/server/store"
 )
 
@@ -62,6 +66,7 @@ func backupMatrixRows() []matrixRow {
 			return "/api/backups/destinations/" + itoa(d) + "/test", nil
 		}},
 		{"GET", "/api/backups/jobs", "ynnnnnnn", static("/api/backups/jobs", nil)},
+		{"GET", "/api/backups/database", "ynnnnnnn", static("/api/backups/database", nil)},
 		{"POST", "/api/backups/jobs", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) { return "/api/backups/jobs", jobBody(f) }},
 		{"PUT", "/api/backups/jobs/{id}", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
 			_, j := backupFixture(f)
@@ -174,5 +179,64 @@ func TestMaintenance(t *testing.T) {
 	e.s.opts.Backups.Start(backup.LiveRestore{Stop: func() { select {} }})
 	if got := e.do(req{method: "GET", path: "/api/me"}); got.Code != http.StatusServiceUnavailable || got.code() != "maintenance" {
 		t.Fatalf("status %d %s", got.Code, got.Body.String())
+	}
+}
+
+// TestBackupDatabase: the Overview's sizes come from the catalogue, every table of the schema by
+// total size, with the parts adding up and no row of any table.
+func TestBackupDatabase(t *testing.T) {
+	e := newEnv(t)
+	tok := e.token(e.user("bd", global("admin")))
+	if _, err := e.pool.Exec(ctx, "ANALYZE users"); err != nil {
+		t.Fatal(err)
+	}
+	r := e.do(req{method: "GET", path: "/api/backups/database", bearer: tok}).want(http.StatusOK)
+	var d store.DatabaseSize
+	if err := json.Unmarshal(r.Body.Bytes(), &d); err != nil {
+		t.Fatal(err)
+	}
+	if d.Name == "" || d.TotalBytes <= 0 || d.Version == "" || len(d.Tables) < 20 {
+		t.Fatalf("database %+v", d)
+	}
+	var users *store.TableSize
+	for i, x := range d.Tables {
+		if i > 0 && x.TotalBytes > d.Tables[i-1].TotalBytes {
+			t.Errorf("%s (%d) after %s (%d): not sorted by total size", x.Name, x.TotalBytes, d.Tables[i-1].Name, d.Tables[i-1].TotalBytes)
+		}
+		if x.TotalBytes < x.TableBytes+x.IndexBytes {
+			t.Errorf("%s: total %d below table %d + indexes %d", x.Name, x.TotalBytes, x.TableBytes, x.IndexBytes)
+		}
+		if x.Name == "users" {
+			users = &d.Tables[i]
+		}
+	}
+	if users == nil || users.Rows < 1 {
+		t.Errorf("users %+v", users)
+	}
+	if strings.Contains(r.Body.String(), "password_hash") || strings.Contains(r.Body.String(), "argon2") {
+		t.Error("the answer holds table data")
+	}
+}
+
+func TestNextMatch(t *testing.T) {
+	from := time.Date(2026, 11, 10, 3, 0, 30, 0, time.UTC)
+	for cron, want := range map[string]string{"0 3 * * *": "2026-11-11T03:00:00Z", "*/15 * * * *": "2026-11-10T03:15:00Z",
+		"30 4 * * 1": "2026-11-16T04:30:00Z",
+		"0 0 29 2 *": "", // the next 29 February is over a year away
+	} {
+		spec, err := cronrunner.Parse(cron)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, ok := nextMatch(spec, from)
+		if cron == "0 0 29 2 *" {
+			if ok {
+				t.Errorf("%s: %v, want none within a year", cron, got)
+			}
+			continue
+		}
+		if !ok || got.Format(time.RFC3339) != want {
+			t.Errorf("%s: %v %v, want %s", cron, got, ok, want)
+		}
 	}
 }

@@ -4,6 +4,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -264,4 +265,43 @@ func RecordSafetyBackup(ctx context.Context, db DB, job int64, started time.Time
 	_, err := db.Exec(ctx, `INSERT INTO backup_runs (job_id, trigger, status, started_at, finished_at, size_bytes, object_key)
 		SELECT $1, 'safety', 'succeeded', $2, now(), $3, $4 WHERE EXISTS (SELECT 1 FROM backup_jobs WHERE id = $1)`, job, started, size, key)
 	return err
+}
+
+// TableSize is the size of one table of the server's schema (ADR 0049).
+type TableSize struct {
+	Name       string `json:"name"`
+	TotalBytes int64  `json:"totalBytes"` // table, indexes and TOAST
+	TableBytes int64  `json:"tableBytes"`
+	IndexBytes int64  `json:"indexBytes"`
+	Rows       int64  `json:"estimatedRows"`
+}
+
+// DatabaseSize is the database's size, its server version and its tables by total size.
+type DatabaseSize struct {
+	Name       string      `json:"database"`
+	TotalBytes int64       `json:"totalBytes"`
+	Version    string      `json:"postgresVersion"`
+	Tables     []TableSize `json:"tables"`
+}
+
+// shortcut: estimated rows come from the planner statistics and only the current schema is listed, so a
+// table never analysed shows its live-tuple count and other schemas are left out; count exactly or list
+// every schema when an operator needs it (TD-282)
+// ReadDatabaseSize reads the sizes from the catalogue in one query; it reads no table data.
+func ReadDatabaseSize(ctx context.Context, db DB) (DatabaseSize, error) {
+	var d DatabaseSize
+	var raw []byte
+	err := db.QueryRow(ctx, `SELECT current_database(), pg_database_size(current_database()), current_setting('server_version'),
+		coalesce((SELECT json_agg(t ORDER BY t."totalBytes" DESC, t.name) FROM (
+			SELECT c.relname AS name, pg_total_relation_size(c.oid) AS "totalBytes", pg_relation_size(c.oid) AS "tableBytes",
+				pg_indexes_size(c.oid) AS "indexBytes",
+				CASE WHEN c.reltuples >= 0 THEN c.reltuples::bigint ELSE coalesce(s.n_live_tup, 0) END AS "estimatedRows"
+			FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+			LEFT JOIN pg_stat_user_tables s ON s.relid = c.oid
+			WHERE n.nspname = current_schema() AND c.relkind IN ('r', 'p')) t), '[]')`).
+		Scan(&d.Name, &d.TotalBytes, &d.Version, &raw)
+	if err != nil {
+		return d, err
+	}
+	return d, json.Unmarshal(raw, &d.Tables)
 }

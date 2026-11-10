@@ -37,6 +37,7 @@ func (s *Server) backupRoutes() []route {
 		r("POST", job+"/{id}/run", rbac.BackupsManage, s.runBackupJob),
 		r("GET", job+"/{id}/runs", rbac.BackupsView, s.backupRuns),
 		r("POST", "/api/backups/runs/{id}/restore", rbac.BackupsRestore, s.restoreBackup),
+		r("GET", "/api/backups/database", rbac.BackupsView, s.backupDatabase),
 	}
 }
 
@@ -176,7 +177,8 @@ func (s *Server) testBackupDestination(c *call) error {
 // backupJobJSON is a job with its key's fingerprint, which the history and the restore dialog show.
 type backupJobJSON struct {
 	store.BackupJob
-	KeyFingerprint string `json:"keyFingerprint"`
+	KeyFingerprint string  `json:"keyFingerprint"`
+	NextRun        *string `json:"nextRun"` // when the schedule next fires (UTC); null when disabled or never within a year
 }
 
 func jobJSON(j store.BackupJob) backupJobJSON {
@@ -184,7 +186,36 @@ func jobJSON(j store.BackupJob) backupJobJSON {
 	if k, err := backup.ParsePublic(j.PublicKey); err == nil {
 		out.KeyFingerprint = backup.Fingerprint(k)
 	}
+	if spec, err := cronrunner.Parse(j.Cron); err == nil && j.Enabled {
+		if t, ok := nextMatch(spec, time.Now()); ok {
+			out.NextRun = optTS(&t)
+		}
+	}
 	return out
+}
+
+// shortcut: the next run is found by testing each minute of the coming year, up to 527,040 tests per job on
+// each list; give cronrunner a Next that skips by field when jobs or lists grow (TD-283)
+// nextMatch returns the first minute after from that spec fires in, within a year.
+func nextMatch(spec cronrunner.Spec, from time.Time) (time.Time, bool) {
+	t := from.UTC().Truncate(time.Minute).Add(time.Minute)
+	for end := t.AddDate(1, 0, 1); t.Before(end); t = t.Add(time.Minute) {
+		if spec.Matches(t) {
+			return t, true
+		}
+	}
+	return time.Time{}, false
+}
+
+// backupDatabase answers the database's size, version and table sizes (ADR 0049); it reads the
+// catalogue only, never table data.
+func (s *Server) backupDatabase(c *call) error {
+	d, err := store.ReadDatabaseSize(c.ctx(), s.pool)
+	if err != nil {
+		return err
+	}
+	writeJSON(c.w, http.StatusOK, d)
+	return nil
 }
 
 func (s *Server) backupJobs(c *call) error {

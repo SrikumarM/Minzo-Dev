@@ -11,7 +11,6 @@ import {
   Archive,
   Bot,
   Cable,
-  Cloud,
   Check,
   ChevronDown,
   ChevronRight,
@@ -52,8 +51,7 @@ import {
 const GLYPHS = {
   retention: Archive,
   'retention-defaults': Settings2,
-  'backup-destinations': Cloud,
-  'backup-jobs': DatabaseBackup,
+  backups: DatabaseBackup,
   'sign-in': LockKeyhole,
   dashboard: LayoutDashboard,
   pipelines: Workflow,

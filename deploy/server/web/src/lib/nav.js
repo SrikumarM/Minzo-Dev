@@ -52,9 +52,8 @@ const GROUPS = [
       { screen: 'Audit log', icon: 'audit', path: '/admin/audit', routes: ['audit'] },
       // The global default policy: shown to a holder of retention.defaults.edit, which has no .view of its own.
       { screen: 'Retention defaults', icon: 'retention-defaults', path: '/admin/retention', perm: 'retention.defaults.edit', routes: ['retention-default'] },
-      // Database backups (ADR 0047): both screens show to a holder of backups.view.
-      { screen: 'Backup destinations', icon: 'backup-destinations', path: '/admin/backups/destinations', perm: 'backups.view', routes: ['backup-destinations'] },
-      { screen: 'Backup jobs', icon: 'backup-jobs', path: '/admin/backups/jobs', perm: 'backups.view', routes: ['backup-jobs'] },
+      // Database backups (ADR 0047, ADR 0049): one screen, tabs Overview, Jobs and Destinations, for a holder of backups.view.
+      { screen: 'Database backups', icon: 'backups', path: '/admin/backups', perm: 'backups.view', routes: ['backups', 'backup-jobs', 'backup-destinations'] },
       // Single sign-on providers and the sign-in settings (ADR 0048).
       { screen: 'Sign-in', icon: 'sign-in', path: '/admin/sign-in', perm: 'auth.view', routes: ['sign-in'] },
     ],

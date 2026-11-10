@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Database backups (ADR 0047): Administration > Backup destinations and Backup jobs. A destination
+// Database backups (ADR 0047, ADR 0049): Administration > Database backups, tabs Overview, Jobs and
+// Destinations. The Overview lists the table sizes and each job's last and next backup. A destination
 // is added (the artifact bucket is refused) and tested against the harness store; a job is added
 // (a bad cron and key are refused) and run now, which leaves a row in its history. The harness has
 // no pg_dump, so that row fails with pg_dump's error, which is what the page must show. The restore
@@ -16,10 +17,28 @@ test.describe.configure({ mode: 'serial' });
 test.describe('as admin', () => {
   test.use({ storageState: as('admin'), allowCalls: ['400 /api/backups/'] });
 
-  test('add and test a destination; the artifact bucket is refused', async ({ page }) => {
+  test('one sidebar item opens the Overview, with the table sizes and the jobs', async ({ page }) => {
     await page.goto('/p/web');
-    await nav(page).getByRole('link', { name: 'Backup destinations', exact: true }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Backup destinations' })).toBeVisible();
+    await nav(page).getByRole('link', { name: 'Database backups', exact: true }).click();
+    await expect(page).toHaveURL(/\/admin\/backups$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Database backups' })).toBeVisible();
+    const tabs = page.getByRole('navigation', { name: 'Database backups' });
+    await expect(tabs.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByText('PostgreSQL', { exact: true })).toBeVisible();
+    const sizes = page.getByRole('region', { name: 'Table sizes' });
+    await expect(sizes.getByRole('row').filter({ hasText: 'notification_channels' })).toBeVisible();
+    await expect(sizes.getByRole('row').filter({ hasText: /^All \d+ tables/ })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Last and next backups' }).getByRole('row').filter({ hasText: 'seeded-nightly' })).toBeVisible();
+    // The old addresses are the tabs.
+    await tabs.getByRole('link', { name: 'Jobs' }).click();
+    await expect(page).toHaveURL(/\/admin\/backups\/jobs$/);
+    await expect(nav(page).getByRole('link', { name: 'Database backups', exact: true })).toHaveAttribute('aria-current', 'page');
+  });
+
+  test('add and test a destination; the artifact bucket is refused', async ({ page }) => {
+    await page.goto('/admin/backups/destinations');
+    await expect(page.getByRole('heading', { level: 1, name: 'Database backups' })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Database backups' }).getByRole('link', { name: 'Destinations' })).toHaveAttribute('aria-current', 'page');
     await expect(page.getByRole('row').filter({ hasText: 'ci-backups' }).first()).toBeVisible();
 
     await page.getByRole('button', { name: 'Add destination' }).first().click();
@@ -41,7 +60,7 @@ test.describe('as admin', () => {
 
   test('add a job, run it now, and see the run in its history', async ({ page }) => {
     await page.goto('/admin/backups/jobs');
-    await expect(page.getByRole('heading', { level: 1, name: 'Backup jobs' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Database backups' })).toBeVisible();
     await expect(page.getByRole('columnheader', { name: 'Schedule (UTC)' })).toBeVisible();
 
     await page.getByRole('button', { name: 'Add backup job' }).first().click();
@@ -102,7 +121,6 @@ test.describe('without backups.view', () => {
   test('the backup screens are not in the sidebar', async ({ page }) => {
     await page.goto('/p/web');
     await expect(nav(page).getByRole('link', { name: 'Pipelines', exact: true })).toBeVisible();
-    await expect(nav(page).getByRole('link', { name: 'Backup jobs' })).toHaveCount(0);
-    await expect(nav(page).getByRole('link', { name: 'Backup destinations' })).toHaveCount(0);
+    await expect(nav(page).getByRole('link', { name: 'Database backups' })).toHaveCount(0);
   });
 });

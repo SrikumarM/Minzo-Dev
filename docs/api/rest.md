@@ -2813,7 +2813,18 @@ Permission: `backups.manage`. Writes and deletes the object `<prefix>/.agenthall
 
 ### GET /api/backups/jobs
 
-Permission: `backups.view`. `{"items": [...], "database": "ci"}`. Each item is `{"id", "name", "destinationId", "destination", "cron", "keepLast", "enabled", "publicKey", "keyFingerprint", "updatedAt", "lastRun"}`; `lastRun` is the newest history row or `null`. `database` is the name a restore must be confirmed with.
+Permission: `backups.view`. `{"items": [...], "database": "ci"}`. Each item is `{"id", "name", "destinationId", "destination", "cron", "keepLast", "enabled", "publicKey", "keyFingerprint", "updatedAt", "lastRun", "nextRun"}`; `lastRun` is the newest history row or `null`. `nextRun` is when the schedule next fires (UTC), or `null` for a disabled job or a schedule that does not fire within a year. `database` is the name a restore must be confirmed with.
+
+### GET /api/backups/database
+
+Permission: `backups.view`. Read-only: the database's size and every table of the server's schema, for the Overview tab of Database backups ([ADR 0049](../adr/0049-chat-notifications-and-backups-screen.md)). One catalogue query; no table data is read.
+
+```json
+{"database": "ci", "totalBytes": 48234496, "postgresVersion": "16.4",
+ "tables": [{"name": "log_lines", "totalBytes": 20971520, "tableBytes": 15728640, "indexBytes": 5193728, "estimatedRows": 81234}, …]}
+```
+
+`tables` is sorted by `totalBytes` (the table, its indexes and TOAST: `pg_total_relation_size`), largest first. `tableBytes` is `pg_relation_size` and `indexBytes` `pg_indexes_size`. `estimatedRows` is the planner's estimate (`reltuples`), or the live-row count of `pg_stat_user_tables` for a table never analysed. Tables of other schemas are not listed ([TD-282](../tech-debt.md#register)).
 
 ### POST /api/backups/jobs
 

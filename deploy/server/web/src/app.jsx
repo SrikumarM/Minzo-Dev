@@ -40,7 +40,7 @@ import Connections from './screens/Connections.jsx';
 import Library from './screens/Library.jsx';
 import Notifications from './screens/Notifications.jsx';
 import Retention, { RetentionDefault } from './screens/Retention.jsx';
-import BackupJobs, { BackupDestinations } from './screens/Backups.jsx';
+import BackupJobs, { BackupDestinations, BackupOverview } from './screens/Backups.jsx';
 import SignIn from './screens/SignIn.jsx';
 import Users from './screens/Users.jsx';
 import Roles from './screens/Roles.jsx';
@@ -87,6 +87,7 @@ const SCREENS = {
   notifications: Notifications,
   retention: Retention,
   'retention-default': RetentionDefault,
+  backups: BackupOverview,
   'backup-destinations': BackupDestinations,
   'backup-jobs': BackupJobs,
   'sign-in': SignIn,

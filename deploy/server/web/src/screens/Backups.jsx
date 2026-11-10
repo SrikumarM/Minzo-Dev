@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Database backups (ADR 0047): Administration > Backup destinations lists the S3 buckets backups go
-// to, with Test, and Backup jobs lists the scheduled jobs, each with Run now and its history, from
-// which a backup can be restored. Design: the Robots and Notifications pattern, nothing new: a page
+// Database backups (ADR 0047, ADR 0049): Administration > Database backups, with three tabs.
+// Overview shows the database's size, its table sizes and each job's last and next backup;
+// Destinations lists the S3 buckets backups go to, with Test; Jobs lists the scheduled jobs, each
+// with Run now and its history, from which a backup can be restored. Design: the Robots and Notifications pattern, nothing new: a page
 // header with the create button, one table, forms in a md Dialog, row actions in an overflow menu.
 // The restore is the one loud moment: a danger dialog with the warning box, the key fingerprint the
 // file must match, the database name typed to confirm, and the master key acknowledgement only when
@@ -20,6 +21,7 @@ import { OverflowMenu } from '../ui/OverflowMenu.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { Table } from '../ui/Table.jsx';
+import { LinkTabs } from '../ui/Tabs.jsx';
 import { Time } from '../ui/Time.jsx';
 import { useToast } from '../ui/Toast.jsx';
 
@@ -48,10 +50,11 @@ export function BackupDestinations({ session }) {
   return (
     <>
       <PageHeader
-        title="Backup destinations"
+        title="Database backups"
         description="S3 buckets that database backups go to. They use the artifact store's credentials, so none are entered here."
         actions={create}
       />
+      <BackupTabs current="destinations" />
       <Panel poll={list} empty={(d) => d.items.length === 0} emptyText="No destinations. Add a bucket for backups first, then a backup job." emptyAction={create}>
         {(d) => (
           <Table label="Backup destinations" head={['Name', 'Bucket', 'Prefix', 'Region', 'Endpoint', { label: 'Jobs', num: true }, ...(manage ? [''] : [])]}>
@@ -146,6 +149,107 @@ function DestinationForm({ dest, onClose }) {
 const STATUS = { queued: ['queued', 'Queued'], running: ['running', 'Running'], succeeded: ['succeeded', 'Succeeded'], failed: ['failed', 'Failed'] };
 const RunChip = ({ run }) => (run ? <Chip lamp={STATUS[run.status][0]}>{STATUS[run.status][1]}</Chip> : <span className="text-ink-2">Never run</span>);
 
+// BackupTabs are the three tabs of Database backups; each is its own address, so the old
+// /admin/backups/jobs and /admin/backups/destinations links land on their tab.
+function BackupTabs({ current }) {
+  const tabs = [
+    { id: 'overview', label: 'Overview', href: '/admin/backups' },
+    { id: 'jobs', label: 'Jobs', href: '/admin/backups/jobs' },
+    { id: 'destinations', label: 'Destinations', href: '/admin/backups/destinations' },
+  ];
+  return <LinkTabs label="Database backups" tabs={tabs} value={current} />;
+}
+
+const FACT = 'grid gap-0.5';
+const FACT_LABEL = 'text-xs font-semibold text-ink-2';
+const total = (rows, k) => rows.reduce((n, t) => n + t[k], 0);
+
+// BackupOverview is the Overview tab (ADR 0049): what is being backed up and how it is going. The
+// table sizes carry the one visual: a bar per table, its share of all the tables.
+export function BackupOverview() {
+  const db = usePoll(() => api('/api/backups/database'), 60000);
+  const jobs = usePoll(() => api('/api/backups/jobs'), 30000);
+  return (
+    <>
+      <PageHeader title="Database backups" description="How large the database is, which tables make it large, and how its backups are doing." />
+      <BackupTabs current="overview" />
+      <div className="grid gap-9">
+        <Panel poll={db}>
+          {(d) => {
+            const sum = total(d.tables, 'totalBytes');
+            return (
+              <>
+                <dl className="mb-6 flex flex-wrap gap-x-10 gap-y-3">
+                  <div className={FACT}>
+                    <dt className={FACT_LABEL}>Database</dt>
+                    <dd className="font-semibold">{d.database}</dd>
+                  </div>
+                  <div className={FACT}>
+                    <dt className={FACT_LABEL}>Size</dt>
+                    <dd className="text-2xl font-bold tabular-nums">{bytes(d.totalBytes)}</dd>
+                  </div>
+                  <div className={FACT}>
+                    <dt className={FACT_LABEL}>PostgreSQL</dt>
+                    <dd className="font-semibold">{d.postgresVersion}</dd>
+                  </div>
+                </dl>
+                <Table
+                  label="Table sizes"
+                  head={['Table', { label: 'Total', num: true }, { label: 'Data', num: true }, { label: 'Indexes', num: true }, { label: 'Rows (estimate)', num: true }]}
+                >
+                  {d.tables.map((t) => (
+                    <tr key={t.name}>
+                      <td className="min-w-[24ch]">
+                        <code>{t.name}</code>
+                        <span className="mt-1 block h-1 rounded-full bg-tint" aria-hidden="true">
+                          <span className="block h-1 rounded-full bg-ink" style={{ width: `${sum ? Math.max((t.totalBytes / sum) * 100, 0.5) : 0}%` }} />
+                        </span>
+                      </td>
+                      <td className="num font-semibold">{bytes(t.totalBytes)}</td>
+                      <td className="num">{bytes(t.tableBytes)}</td>
+                      <td className="num">{bytes(t.indexBytes)}</td>
+                      <td className="num">{t.estimatedRows.toLocaleString()}</td>
+                    </tr>
+                  ))}
+                  <tr className="border-t-2 border-ink">
+                    <td className="font-semibold">All {d.tables.length} tables</td>
+                    <td className="num font-bold">{bytes(sum)}</td>
+                    <td className="num">{bytes(total(d.tables, 'tableBytes'))}</td>
+                    <td className="num">{bytes(total(d.tables, 'indexBytes'))}</td>
+                    <td className="num">{total(d.tables, 'estimatedRows').toLocaleString()}</td>
+                  </tr>
+                </Table>
+              </>
+            );
+          }}
+        </Panel>
+        <Panel
+          title="Backup jobs"
+          poll={jobs}
+          empty={(d) => d.items.length === 0}
+          emptyText="No backup jobs yet. Add a destination, then a job, to back the database up on a schedule."
+          emptyAction={<a href="/admin/backups/jobs">Open Jobs</a>}
+        >
+          {(d) => (
+            <Table label="Last and next backups" head={['Job', 'Last backup', { label: 'Size', num: true }, 'Next run (UTC)']}>
+              {d.items.map((j) => (
+                <tr key={j.id}>
+                  <td className="font-semibold">{j.name}</td>
+                  <td className="text-sm whitespace-nowrap">
+                    <RunChip run={j.lastRun} /> {j.lastRun && <Time iso={j.lastRun.finishedAt ?? j.lastRun.queuedAt} />}
+                  </td>
+                  <td className="num">{j.lastRun?.sizeBytes != null ? bytes(j.lastRun.sizeBytes) : dash}</td>
+                  <td className="text-sm">{j.nextRun ? <Time iso={j.nextRun} /> : <span className="text-ink-2">{j.enabled ? 'Not within a year' : 'Disabled'}</span>}</td>
+                </tr>
+              ))}
+            </Table>
+          )}
+        </Panel>
+      </div>
+    </>
+  );
+}
+
 export default function BackupJobs({ session }) {
   const jobs = usePoll(() => api('/api/backups/jobs'), 10000);
   const dests = usePoll(() => api('/api/backups/destinations'), 60000);
@@ -173,10 +277,11 @@ export default function BackupJobs({ session }) {
   return (
     <>
       <PageHeader
-        title="Backup jobs"
+        title="Database backups"
         description="Scheduled, encrypted backups of the database. Each is encrypted to the job's public key; restoring needs the private key, which the server never keeps."
         actions={create}
       />
+      <BackupTabs current="jobs" />
       <Panel
         poll={jobs}
         empty={(d) => d.items.length === 0}
