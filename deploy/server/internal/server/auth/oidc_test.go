@@ -289,13 +289,13 @@ func TestTOTPVectors(t *testing.T) {
 	}
 	at := time.Unix(1111111111, 0)
 	step := at.Unix() / 30
-	if CheckTOTP(secret, "050471", at) != step {
+	if CheckTOTP(secret, "050471", at, 0) != step {
 		t.Fatal("current step")
 	}
-	if CheckTOTP(secret, TOTPCode(secret, at.Add(-30*time.Second)), at) != step-1 || CheckTOTP(secret, TOTPCode(secret, at.Add(30*time.Second)), at) != step+1 {
+	if CheckTOTP(secret, TOTPCode(secret, at.Add(-30*time.Second)), at, 0) != step-1 || CheckTOTP(secret, TOTPCode(secret, at.Add(30*time.Second)), at, 0) != step+1 {
 		t.Fatal("drift of one step")
 	}
-	if CheckTOTP(secret, TOTPCode(secret, at.Add(-90*time.Second)), at) != 0 || CheckTOTP(secret, "12345", at) != 0 {
+	if CheckTOTP(secret, TOTPCode(secret, at.Add(-90*time.Second)), at, 0) != 0 || CheckTOTP(secret, "12345", at, 0) != 0 {
 		t.Fatal("too far or too short")
 	}
 	if u := TOTPURI("AgentHall", "dev tan", secret); u != "otpauth://totp/AgentHall:dev%20tan?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=AgentHall" {

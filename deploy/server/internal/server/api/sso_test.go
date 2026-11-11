@@ -38,6 +38,11 @@ func ssoMatrixRows() []matrixRow {
 			u.ID, f.e.s.opts.Sealer.Seal(mfaSecretPurpose, secret), confirmed)
 	}
 	code := func() string { return auth.TOTPCode(secret, time.Now()) }
+	// two consecutive codes of a device 3 minutes fast
+	pair := func() map[string]string {
+		at := time.Now().Add(3 * time.Minute)
+		return map[string]string{"code1": auth.TOTPCode(secret, at), "code2": auth.TOTPCode(secret, at.Add(30*time.Second))}
+	}
 	return []matrixRow{
 		{"GET", "/api/auth/sso", "yyyyyyyy", static("/api/auth/sso", nil)},
 		{"POST", "/api/auth/oidc/{id}/start", "hhhhhhhh", static("/api/auth/oidc/999999/start", map[string]string{})},
@@ -71,6 +76,19 @@ func ssoMatrixRows() []matrixRow {
 		{"POST", "/api/users/{id}/mfa-reset", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
 			mfa(f, f.target, true)
 			return "/api/users/" + itoa(f.target.ID) + "/mfa-reset", nil
+		}},
+		{"POST", "/api/me/mfa/resync", "yyyyyyyy", func(f *fixtures, u store.User) (string, any) {
+			mfa(f, u, true)
+			return "/api/me/mfa/resync", pair()
+		}},
+		{"POST", "/api/me/mfa/reset", "yyyyyyyy", func(f *fixtures, u store.User) (string, any) {
+			mfa(f, u, true)
+			store.InTx(ctx, f.e.pool, func(tx pgx.Tx) error { return store.SetPassword(ctx, tx, u.ID, f.pwHash, false) })
+			return "/api/me/mfa/reset", map[string]string{"password": "matrix-password-1", "code": code()}
+		}},
+		{"POST", "/api/users/{id}/mfa-resync", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
+			mfa(f, f.target, true)
+			return "/api/users/" + itoa(f.target.ID) + "/mfa-resync", pair()
 		}},
 	}
 }
@@ -453,10 +471,16 @@ func TestRequireMFAAndReset(t *testing.T) {
 	// Turning it off is refused while required.
 	e.do(req{method: "DELETE", path: "/api/me/mfa", cookie: c, csrf: true, body: map[string]string{"code": auth.TOTPCode(secret, time.Now().Add(30*time.Second))}}).want(http.StatusConflict)
 
-	// An admin resets it; the user must enrol again.
+	// An admin resets it and ends the user's sessions; the user must enrol again.
 	e.do(req{method: "POST", path: "/api/users/" + itoa(u.ID) + "/mfa-reset", cookie: ac, csrf: true}).want(http.StatusNoContent)
 	e.do(req{method: "POST", path: "/api/users/" + itoa(u.ID) + "/mfa-reset", cookie: ac, csrf: true}).want(http.StatusNotFound)
+	e.do(req{method: "GET", path: "/api/me", cookie: c}).want(http.StatusUnauthorized)
+	c = e.session(u)
 	e.do(req{method: "GET", path: "/api/projects", cookie: c}).want(http.StatusForbidden)
+	// The admin path refuses the admin's own factor.
+	if r := e.do(req{method: "POST", path: "/api/users/" + itoa(admin.ID) + "/mfa-reset", cookie: ac, csrf: true}); r.code() != "own_account" {
+		t.Fatal(r.Body.String())
+	}
 	if es := e.audits("user.mfa_reset"); len(es) != 1 || es[0].ActorID != admin.ID {
 		t.Fatalf("reset rows %+v", es)
 	}
@@ -471,4 +495,126 @@ func newRecorder() *httptest.ResponseRecorder { return httptest.NewRecorder() }
 
 func base32Decode(s string) ([]byte, error) {
 	return base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(s)
+}
+
+// codePair is two consecutive codes of a device whose clock is off by drift.
+func codePair(secret []byte, drift time.Duration) map[string]string {
+	at := time.Now().Add(drift)
+	return map[string]string{"code1": auth.TOTPCode(secret, at), "code2": auth.TOTPCode(secret, at.Add(30*time.Second))}
+}
+
+func TestMFAResync(t *testing.T) {
+	e := newEnv(t)
+	admin := e.user("root", global("admin"))
+	dev := e.user("dev.lee", global("developer"))
+	u := e.user("dev.tan", global("developer"))
+	c := e.session(u)
+	secret, _ := enrol(e, c)
+	offset := func() (n int64) {
+		e.pool.QueryRow(ctx, "SELECT offset_steps FROM user_mfa WHERE user_id = $1", u.ID).Scan(&n)
+		return n
+	}
+	n := 10
+	resync := func(cookie, path string, body map[string]string) resp {
+		n++ // a fresh address each time: the limits have their own test
+		return e.do(req{method: "POST", path: path, cookie: cookie, csrf: true, addr: "198.51.100." + itoa(int64(n)), body: body})
+	}
+
+	// Self: a device 5 minutes fast. Wrong, out-of-window and non-consecutive pairs are refused.
+	resync(c, "/api/me/mfa/resync", map[string]string{"code1": "000000", "code2": "111111"}).want(http.StatusUnauthorized)
+	resync(c, "/api/me/mfa/resync", codePair(secret, 15*time.Minute)).want(http.StatusUnauthorized)
+	gap := codePair(secret, 5*time.Minute)
+	gap["code2"] = auth.TOTPCode(secret, time.Now().Add(5*time.Minute+time.Minute))
+	resync(c, "/api/me/mfa/resync", gap).want(http.StatusUnauthorized)
+	p := codePair(secret, 5*time.Minute)
+	resync(c, "/api/me/mfa/resync", p).want(http.StatusNoContent)
+	if o := offset(); o < 10 || o > 12 {
+		t.Fatalf("offset %d", o)
+	}
+	// The same pair again is a replay.
+	resync(c, "/api/me/mfa/resync", p).want(http.StatusUnauthorized)
+	// Sign-in now takes the device's later code, not the server's.
+	r, _ := e.login("dev.tan", password("dev.tan"), "192.0.2.1")
+	tok := r.json()["mfaToken"].(string)
+	e.do(req{method: "POST", path: "/api/auth/mfa", csrf: true, addr: "192.0.2.2", body: map[string]string{"token": tok,
+		"code": auth.TOTPCode(secret, time.Now().Add(5*time.Minute+time.Minute))}}).want(http.StatusOK)
+	// The server's own current code no longer works.
+	r, _ = e.login("dev.tan", password("dev.tan"), "192.0.2.6")
+	e.do(req{method: "POST", path: "/api/auth/mfa", csrf: true, addr: "192.0.2.7", body: map[string]string{"token": r.json()["mfaToken"].(string),
+		"code": auth.TOTPCode(secret, time.Now())}}).want(http.StatusUnauthorized)
+
+	// At sign-in: codes from before the last accepted one never resync, so a device set back
+	// waits for its clock to pass them (ADR 0051).
+	r, _ = e.login("dev.tan", password("dev.tan"), "192.0.2.3")
+	tok = r.json()["mfaToken"].(string)
+	p = codePair(secret, -4*time.Minute)
+	e.do(req{method: "POST", path: "/api/auth/mfa", csrf: true, addr: "192.0.2.4", body: map[string]string{"token": tok, "code": p["code1"], "code2": p["code2"]}}).want(http.StatusUnauthorized)
+	// The device runs 8 minutes fast: two codes on the code step resync and sign in.
+	p = codePair(secret, 8*time.Minute)
+	e.do(req{method: "POST", path: "/api/auth/mfa", csrf: true, addr: "192.0.2.5", body: map[string]string{"token": tok, "code": p["code1"], "code2": p["code2"]}}).want(http.StatusOK)
+	if o := offset(); o < 16 || o > 18 {
+		t.Fatalf("offset %d", o)
+	}
+	// Used codes cannot resync again.
+	e.do(req{method: "POST", path: "/api/auth/mfa", csrf: true, addr: "192.0.2.8", body: map[string]string{"token": tok, "code": p["code1"], "code2": p["code2"]}}).want(http.StatusUnauthorized)
+	if es := e.audits("auth.login"); es[len(es)-1].Data["mfa"] != "resync" {
+		t.Fatalf("login rows %+v", es)
+	}
+
+	// Admin: needs the reset permission, and not on the admin's own factor.
+	path := "/api/users/" + itoa(u.ID) + "/mfa-resync"
+	resync(e.session(dev), path, codePair(secret, 9*time.Minute)).want(http.StatusForbidden)
+	if r := resync(e.session(admin), "/api/users/"+itoa(admin.ID)+"/mfa-resync", codePair(secret, 9*time.Minute)); r.code() != "own_account" {
+		t.Fatal(r.Body.String())
+	}
+	resync(e.session(admin), path, codePair(secret, 9*time.Minute)).want(http.StatusNoContent)
+	if o := offset(); o < 18 || o > 20 {
+		t.Fatalf("offset %d", o)
+	}
+	es := e.audits("user.mfa_resync")
+	if len(es) != 2 || es[0].ActorID != u.ID || es[1].ActorID != admin.ID || es[1].TargetID != itoa(u.ID) {
+		t.Fatalf("resync rows %+v", es)
+	}
+	// A new enrolment starts without the old drift.
+	e.do(req{method: "POST", path: "/api/users/" + itoa(u.ID) + "/mfa-reset", cookie: e.session(admin), csrf: true}).want(http.StatusNoContent)
+	enrol(e, e.session(u))
+	if o := offset(); o != 0 {
+		t.Fatalf("offset %d after a new enrolment", o)
+	}
+}
+
+func TestMFASelfReset(t *testing.T) {
+	e := newEnv(t)
+	u := e.user("dev.tan", global("developer"))
+	c := e.session(u)
+	other := e.session(u)
+	secret, codes := enrol(e, c)
+	store.SetAuthSettings(ctx, e.pool, store.AuthSettings{RequireMFA: true})
+	reset := func(pw, code string) resp {
+		return e.do(req{method: "POST", path: "/api/me/mfa/reset", cookie: c, csrf: true, body: map[string]string{"password": pw, "code": code}})
+	}
+	reset("", codes[0]).want(http.StatusBadRequest)
+	// A wrong password is refused before the code is spent.
+	if r := reset("wrong-password", codes[0]); r.code() != "forbidden" || r.Code != http.StatusForbidden {
+		t.Fatal(r.Body.String())
+	}
+	reset(password("dev.tan"), "000000").want(http.StatusUnauthorized)
+	// An unused recovery code does, even while the setting requires a factor.
+	reset(password("dev.tan"), codes[0]).want(http.StatusNoContent)
+	e.do(req{method: "GET", path: "/api/me", cookie: other}).want(http.StatusUnauthorized)
+	if m := e.do(req{method: "GET", path: "/api/me/mfa", cookie: c}).want(http.StatusOK).json(); m["enabled"] != false {
+		t.Fatal(m)
+	}
+	// Required: straight back to set-up.
+	if r := e.do(req{method: "GET", path: "/api/projects", cookie: c}); r.code() != "mfa_enrolment_required" {
+		t.Fatal(r.Body.String())
+	}
+	if es := e.audits("user.mfa_self_reset"); len(es) != 1 || es[0].ActorID != u.ID {
+		t.Fatalf("reset rows %+v", es)
+	}
+	// Until a new enrolment, the reset route is closed like every other.
+	reset(password("dev.tan"), codes[1]).want(http.StatusForbidden)
+	// With a current code it works too.
+	secret, _ = enrol(e, c)
+	reset(password("dev.tan"), auth.TOTPCode(secret, time.Now().Add(30*time.Second))).want(http.StatusNoContent)
 }

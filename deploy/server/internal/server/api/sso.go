@@ -57,6 +57,9 @@ func (s *Server) ssoRoutes() []route {
 		pending(sessionOnly(r("POST", "/api/me/mfa", rbac.Authenticated, s.startMFA))),
 		pending(sessionOnly(r("POST", "/api/me/mfa/confirm", rbac.Authenticated, s.confirmMFA))),
 		sessionOnly(r("DELETE", "/api/me/mfa", rbac.Authenticated, s.disableMFA)),
+		sessionOnly(r("POST", "/api/me/mfa/resync", rbac.Authenticated, s.resyncMyMFA)),
+		sessionOnly(r("POST", "/api/me/mfa/reset", rbac.Authenticated, s.resetMyMFA)),
+		sessionOnly(r("POST", "/api/users/{id}/mfa-resync", rbac.UsersResetPassword, s.adminResyncMFA)),
 		sessionOnly(r("POST", "/api/users/{id}/mfa-reset", rbac.UsersResetPassword, s.resetMFA)),
 	}
 }

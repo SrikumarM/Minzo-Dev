@@ -244,12 +244,14 @@ func deleteAssignment(ctx context.Context, tx pgx.Tx, userID int64, a Assignment
 type MFA struct {
 	Secret    []byte
 	Confirmed bool
+	// Offset is the device clock's drift in time steps, set by a resync.
+	Offset int64
 }
 
 // GetMFA returns the user's second factor, or ErrNotFound.
 func GetMFA(ctx context.Context, db DB, userID int64) (MFA, error) {
 	var m MFA
-	err := db.QueryRow(ctx, "SELECT secret, confirmed_at IS NOT NULL FROM user_mfa WHERE user_id = $1", userID).Scan(&m.Secret, &m.Confirmed)
+	err := db.QueryRow(ctx, "SELECT secret, confirmed_at IS NOT NULL, offset_steps FROM user_mfa WHERE user_id = $1", userID).Scan(&m.Secret, &m.Confirmed, &m.Offset)
 	return m, one(err)
 }
 
@@ -257,7 +259,7 @@ func GetMFA(ctx context.Context, db DB, userID int64) (MFA, error) {
 // one is not replaced: ErrConflict.
 func StartMFA(ctx context.Context, db DB, userID int64, sealed []byte) error {
 	tag, err := db.Exec(ctx, `INSERT INTO user_mfa (user_id, secret) VALUES ($1, $2)
-		ON CONFLICT (user_id) DO UPDATE SET secret = $2, last_step = 0 WHERE user_mfa.confirmed_at IS NULL`, userID, sealed)
+		ON CONFLICT (user_id) DO UPDATE SET secret = $2, last_step = 0, offset_steps = 0 WHERE user_mfa.confirmed_at IS NULL`, userID, sealed)
 	if err != nil {
 		return err
 	}
@@ -271,6 +273,15 @@ func StartMFA(ctx context.Context, db DB, userID int64, sealed []byte) error {
 // the previous; a code at or before it is a replay.
 func UseStep(ctx context.Context, db DB, userID, step int64) (bool, error) {
 	tag, err := db.Exec(ctx, "UPDATE user_mfa SET last_step = $2 WHERE user_id = $1 AND last_step < $2", userID, step)
+	return tag.RowsAffected() == 1, err
+}
+
+// ResyncMFA stores the drift of a confirmed second factor and records second as the last accepted
+// step, provided first is later than the last accepted one: codes already used cannot resync.
+// It reports whether it did.
+func ResyncMFA(ctx context.Context, db DB, userID, offset, first, second int64) (bool, error) {
+	tag, err := db.Exec(ctx, `UPDATE user_mfa SET offset_steps = $2, last_step = $4
+		WHERE user_id = $1 AND confirmed_at IS NOT NULL AND last_step < $3`, userID, offset, first, second)
 	return tag.RowsAffected() == 1, err
 }
 

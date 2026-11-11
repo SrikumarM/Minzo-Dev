@@ -56,13 +56,14 @@ func (s *Server) sealPending(u store.User) string {
 	return b64url(s.opts.Sealer.Seal(mfaPendingPurpose, b))
 }
 
-// mfaLogin finishes a password sign-in with a TOTP code or a recovery code.
+// mfaLogin finishes a password sign-in with a TOTP code or a recovery code, or, given two
+// consecutive codes (code and code2), resyncs a drifted device clock and signs in (ADR 0051).
 func (s *Server) mfaLogin(c *call) error {
-	var b struct{ Token, Code string }
+	var b struct{ Token, Code, Code2 string }
 	if err := decode(c, &b); err != nil {
 		return err
 	}
-	if b.Token == "" || b.Code == "" || len(b.Code) > 64 {
+	if b.Token == "" || b.Code == "" || len(b.Code) > 64 || len(b.Code2) > 64 {
 		return badRequest("token and code are required")
 	}
 	raw, err := unb64url(b.Token)
@@ -88,7 +89,14 @@ func (s *Server) mfaLogin(c *call) error {
 	if u.Disabled || subtle.ConstantTimeCompare(passFingerprint(u.PasswordHash), p.Pass) != 1 {
 		return &apiError{status: http.StatusUnauthorized, code: "mfa_expired", msg: "the sign-in has expired; enter your password again"}
 	}
-	via, ok, err := s.checkSecondFactor(c, u.ID, b.Code)
+	var via string
+	var ok bool
+	if b.Code2 != "" {
+		via = "resync"
+		_, ok, err = s.resyncTOTP(c, u.ID, b.Code, b.Code2)
+	} else {
+		via, ok, err = s.checkSecondFactor(c, u.ID, b.Code)
+	}
 	if err != nil {
 		return err
 	}
@@ -139,7 +147,7 @@ func (s *Server) checkSecondFactor(c *call, userID int64, code string) (string, 
 		if err != nil {
 			return "", false, err
 		}
-		step := auth.CheckTOTP(secret, code, time.Now())
+		step := auth.CheckTOTP(secret, code, time.Now(), m.Offset)
 		if step == 0 {
 			return "", false, nil
 		}
@@ -205,7 +213,7 @@ func (s *Server) confirmMFA(c *call) error {
 	if err != nil {
 		return err
 	}
-	step := auth.CheckTOTP(secret, b.Code, time.Now())
+	step := auth.CheckTOTP(secret, b.Code, time.Now(), 0) // StartMFA cleared any offset
 	if step == 0 {
 		return badRequest("the code does not match; check the device clock and type the code shown now")
 	}
@@ -265,12 +273,20 @@ func (s *Server) disableMFA(c *call) error {
 	return nil
 }
 
-// resetMFA removes a user's second factor, for a user who lost the device and the recovery codes.
-// Like a password reset it takes over the account, so it needs the same guards.
+// errOwnMFA refuses the admin paths on the caller's own factor: they skip the password and code
+// the My account paths ask for, so a stolen admin session could otherwise drop the factor.
+var errOwnMFA = refusal(http.StatusConflict, "own_account", "manage your own second factor on My account")
+
+// resetMFA removes a user's second factor, for a user who lost the device and the recovery codes,
+// and ends the user's sessions. Like a password reset it takes over the account, so it needs the
+// same guards.
 func (s *Server) resetMFA(c *call) error {
 	u, err := s.pathUser(c)
 	if err != nil {
 		return err
+	}
+	if u.ID == c.p.User.ID {
+		return errOwnMFA
 	}
 	err = s.tx(c, func(tx pgx.Tx) error {
 		if u, err = store.LockUser(c.ctx(), tx, u.ID); err != nil {
@@ -285,12 +301,177 @@ func (s *Server) resetMFA(c *call) error {
 		if err := store.DeleteMFA(c.ctx(), tx, u.ID); err != nil {
 			return err
 		}
+		if err := store.DeleteSessions(c.ctx(), tx, u.ID, nil); err != nil {
+			return err
+		}
 		return c.audit(tx, "user.mfa_reset", "user", strconv.FormatInt(u.ID, 10), nil)
 	})
 	if errors.Is(err, store.ErrNotFound) {
 		return notFound("second factor")
 	}
 	if err != nil {
+		return err
+	}
+	c.w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// resyncTOTP measures the drift of user's device from two consecutive codes and stores it; codes
+// at or before the last accepted step are refused. It answers the offset found.
+func (s *Server) resyncTOTP(c *call, userID int64, code1, code2 string) (int64, bool, error) {
+	m, err := store.GetMFA(c.ctx(), s.pool, userID)
+	if errors.Is(err, store.ErrNotFound) || (err == nil && !m.Confirmed) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	secret, err := s.opts.Sealer.Open(mfaSecretPurpose, m.Secret)
+	if err != nil {
+		return 0, false, err
+	}
+	off, first, second, ok := auth.ResyncTOTP(secret, code1, code2, time.Now())
+	if !ok {
+		return 0, false, nil
+	}
+	ok, err = store.ResyncMFA(c.ctx(), s.pool, userID, off, first, second)
+	return off, ok, err
+}
+
+// resyncBody is two consecutive codes of the authenticator app.
+type resyncBody struct{ Code1, Code2 string }
+
+func (b resyncBody) check() error {
+	if b.Code1 == "" || b.Code2 == "" || len(b.Code1) > 64 || len(b.Code2) > 64 {
+		return badRequest("code1 and code2 are required")
+	}
+	return nil
+}
+
+// resyncMyMFA resyncs the caller's device clock from two consecutive codes.
+func (s *Server) resyncMyMFA(c *call) error {
+	var b resyncBody
+	if err := decode(c, &b); err != nil {
+		return err
+	}
+	if err := b.check(); err != nil {
+		return err
+	}
+	u := c.p.User
+	if err := s.limit(c.ctx(), u.ID, u.Username, auth.ClientAddr(c.r, s.proxies), false); err != nil {
+		return err
+	}
+	off, ok, err := s.resyncTOTP(c, u.ID, b.Code1, b.Code2)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errBadCode
+	}
+	if err := c.audit(s.pool, "user.mfa_resync", "user", strconv.FormatInt(u.ID, 10), map[string]any{"offsetSteps": off}); err != nil {
+		return err
+	}
+	c.w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// resetMyMFA removes the caller's second factor, for a lost or replaced device. It needs the
+// password and a current code or an unused recovery code, and ends the caller's other sessions.
+// Unlike disableMFA it is allowed while the setting requires a factor; the caller must then set
+// one up again before anything else.
+func (s *Server) resetMyMFA(c *call) error {
+	var b struct{ Password, Code string }
+	if err := decode(c, &b); err != nil {
+		return err
+	}
+	if b.Password == "" || b.Code == "" || len(b.Code) > 64 {
+		return badRequest("password and code are required")
+	}
+	u := c.p.User
+	if u.PasswordHash == "" {
+		return refusal(http.StatusConflict, "sso_account", "this account signs in through single sign-on, whose provider asks for the second factor")
+	}
+	if err := s.limit(c.ctx(), u.ID, u.Username, auth.ClientAddr(c.r, s.proxies), false); err != nil {
+		return err
+	}
+	// the password first, so a wrong one does not spend the code
+	ok, err := auth.CheckPassword(c.ctx(), u.PasswordHash, b.Password)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return forbidden("bad_password", "the current password is wrong")
+	}
+	_, ok, err = s.checkSecondFactor(c, u.ID, b.Code)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errBadCode
+	}
+	err = s.tx(c, func(tx pgx.Tx) error {
+		if err := c.hold(tx); err != nil {
+			return err
+		}
+		if err := store.DeleteMFA(c.ctx(), tx, u.ID); err != nil {
+			return err
+		}
+		if err := store.DeleteSessions(c.ctx(), tx, u.ID, c.caller.SessionHash); err != nil {
+			return err
+		}
+		return c.audit(tx, "user.mfa_self_reset", "user", strconv.FormatInt(u.ID, 10), nil)
+	})
+	if errors.Is(err, store.ErrNotFound) {
+		return notFound("second factor")
+	}
+	if err != nil {
+		return err
+	}
+	c.w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// adminResyncMFA resyncs a user's device clock from two consecutive codes the user reads out. It
+// changes no credential, but it acts on the user's factor, so it shares the reset's guards.
+func (s *Server) adminResyncMFA(c *call) error {
+	var b resyncBody
+	if err := decode(c, &b); err != nil {
+		return err
+	}
+	if err := b.check(); err != nil {
+		return err
+	}
+	u, err := s.pathUser(c)
+	if err != nil {
+		return err
+	}
+	if u.ID == c.p.User.ID {
+		return errOwnMFA
+	}
+	// every attempt counts against the user's limits, so the route is no faster way to guess
+	if err := s.limit(c.ctx(), u.ID, u.Username, auth.ClientAddr(c.r, s.proxies), false); err != nil {
+		return err
+	}
+	err = s.tx(c, func(tx pgx.Tx) error {
+		if u, err = store.LockUser(c.ctx(), tx, u.ID); err != nil {
+			return err
+		}
+		if err := s.coversRoles(c, u.Roles); err != nil {
+			return err
+		}
+		return approverRole(c, tx, u.Roles)
+	})
+	if err != nil {
+		return err
+	}
+	off, ok, err := s.resyncTOTP(c, u.ID, b.Code1, b.Code2)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errBadCode
+	}
+	if err := c.audit(s.pool, "user.mfa_resync", "user", strconv.FormatInt(u.ID, 10), map[string]any{"offsetSteps": off}); err != nil {
 		return err
 	}
 	c.w.WriteHeader(http.StatusNoContent)

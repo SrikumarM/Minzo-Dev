@@ -21,6 +21,9 @@ const (
 	totpStep   = 30
 	totpDigits = 6
 	totpSkew   = 1
+	// ResyncWindow is how far, in steps either way, a resync looks for a drifted device clock:
+	// 20 steps of 30 seconds is 10 minutes. The user_mfa.offset_steps check holds the same bound.
+	ResyncWindow = 20
 )
 
 // NewTOTPSecret returns 20 random bytes, the RFC 4226 recommended length for SHA-1.
@@ -56,14 +59,15 @@ func totpAt(secret []byte, n int64) string {
 // TOTPCode returns the code of secret at t; tests and the e2e harness use it.
 func TOTPCode(secret []byte, t time.Time) string { return totpAt(secret, t.Unix()/totpStep) }
 
-// CheckTOTP returns the time step code matches at now, within one step of drift, or 0. The caller
-// must refuse a step at or before the last one it accepted, so a code works once.
-func CheckTOTP(secret []byte, code string, now time.Time) int64 {
+// CheckTOTP returns the time step code matches at now shifted by offset steps (the device's drift
+// a resync measured), within one step of drift, or 0. The caller must refuse a step at or before
+// the last one it accepted, so a code works once.
+func CheckTOTP(secret []byte, code string, now time.Time, offset int64) int64 {
 	code = strings.TrimSpace(code)
 	if len(code) != totpDigits {
 		return 0
 	}
-	n := now.Unix() / totpStep
+	n := now.Unix()/totpStep + offset
 	var found int64
 	for i := n - totpSkew; i <= n+totpSkew; i++ {
 		// every candidate is compared, so the time taken does not say which step matched
@@ -72,6 +76,34 @@ func CheckTOTP(secret []byte, code string, now time.Time) int64 {
 		}
 	}
 	return found
+}
+
+// ResyncTOTP finds the device's drift from two consecutive codes, code2 being the one the device
+// shows now: the step offset, within ResyncWindow of now, of code2's step, where code1 matches the
+// step before. It returns the offset and the steps of both codes; ok is false when no offset fits,
+// or more than one does. The caller must refuse first at or before the last accepted step, so used
+// codes cannot resync.
+func ResyncTOTP(secret []byte, code1, code2 string, now time.Time) (offset, first, second int64, ok bool) {
+	code1, code2 = strings.TrimSpace(code1), strings.TrimSpace(code2)
+	if len(code1) != totpDigits || len(code2) != totpDigits {
+		return 0, 0, 0, false
+	}
+	n := now.Unix() / totpStep
+	matches := 0
+	for d := int64(-ResyncWindow); d <= ResyncWindow; d++ {
+		// every candidate is compared, so the time taken does not say which offset matched
+		a := subtle.ConstantTimeCompare([]byte(totpAt(secret, n+d-1)), []byte(code1))
+		b := subtle.ConstantTimeCompare([]byte(totpAt(secret, n+d)), []byte(code2))
+		if a&b == 1 {
+			matches++
+			offset, first, second = d, n+d-1, n+d
+		}
+	}
+	// a second fit is all but impossible (two 6-digit matches), but an ambiguous drift is refused
+	if matches != 1 {
+		return 0, 0, 0, false
+	}
+	return offset, first, second, true
 }
 
 // NewRecoveryCodes returns n recovery codes of 80 random bits, formatted xxxx-xxxx-xxxx-xxxx in
