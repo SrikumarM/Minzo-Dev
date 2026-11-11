@@ -330,6 +330,10 @@ Migration 0030 adds the sign-in providers, the sign-in settings, provider links,
 
 Migration 0032 gives a backup destination a `type`, `s3` (every existing destination) or `local`, and a `path`, the folder of a local destination under `CI_BACKUP_DIR` ([ADR 0050](adr/0050-local-backup-destinations.md)). One check per type replaces the bucket length check of 0029. Mount a volume at `CI_BACKUP_DIR` before adding a local destination; the compose files do. Forward only, like every migration.
 
+### Two-step sign-in clock drift (migration 0033)
+
+Migration 0033 adds `offset_steps` to the second factor, the drift of a user's authenticator clock in 30-second steps that a resync measured, from -20 to 20 ([ADR 0051](adr/0051-two-step-resync-and-self-reset.md)). Existing factors get 0, which checks codes as before. Forward only, like every migration.
+
 ### Values fixed by the design
 
 These values have no setting in v1. They are listed so operators know what to expect.

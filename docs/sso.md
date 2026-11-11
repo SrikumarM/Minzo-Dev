@@ -137,9 +137,27 @@ are accepted for clock drift. A recovery code signs in once if the device is los
 up before they can do anything else. It does not apply to people who sign in through a provider:
 the provider decides whether to ask for a second factor, so require one there.
 
-When someone has lost both the device and the recovery codes, an admin with "Reset passwords" uses
-**Reset two-step sign-in** on the Users screen after checking who is asking. The user then signs in
-with the password alone and sets it up again. Every set-up, turn-off and reset is in the audit log.
+### When codes are refused or the device is lost
+
+([ADR 0051](adr/0051-two-step-resync-and-self-reset.md))
+
+- **Codes refused because the phone's clock is off.** Use **Resync**: type the code the app shows
+  now, wait for the next one, and type that too. The server finds how far the clock is off, up to
+  10 minutes either way, and follows it from then on. Resync is on **My account > Two-step
+  sign-in**, and on the sign-in code step after a refused code. An admin can also resync a user
+  under **Users > Resync two-step sign-in**, typing two codes the user reads out. Codes already
+  used never resync, so a phone whose clock was set back works again once real time passes the
+  last code it used.
+- **Phone lost or replaced, codes at hand.** Sign in with a recovery code if needed, then use
+  **My account > Two-step sign-in > Reset**. It asks for your password and a current code or an
+  unused recovery code, removes the old key and recovery codes, and ends your other sessions. Set
+  it up again on the new phone; when two-step sign-in is required, set-up opens straight away.
+- **No device and no recovery codes.** An admin with "Reset passwords" uses **Reset two-step
+  sign-in** on the Users screen after checking who is asking. It also ends the user's sessions.
+  The user then signs in with the password alone and sets it up again.
+
+The admin resync and reset refuse your own account: an admin uses My account like everyone else.
+Every set-up, resync, turn-off and reset is in the audit log.
 
 API tokens are not affected by two-step sign-in.
 

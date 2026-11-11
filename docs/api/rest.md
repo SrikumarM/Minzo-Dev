@@ -2880,6 +2880,8 @@ Permission: none; the provider redirects the browser here, so no `X-Requested-Wi
 
 Permission: none. Needs `X-Requested-With: ci`. Body `{"token": "…", "code": "123456"}`; `code` is a 6-digit TOTP code or a recovery code (`abcd-efgh-ijkl-mnop`, case and dashes ignored). Counts against the login limits. Answers like a login: `200` with the session cookie and `{"user": …}`. A code works once. `401 unauthorized` for a wrong or used code, `401 mfa_expired` for an expired or forged token or one from before a password change, `429 rate_limited`.
 
+Since 2026-11-11 ([ADR 0051](../adr/0051-two-step-resync-and-self-reset.md)) the body may add `"code2"`: then `code` and `code2` are two consecutive TOTP codes, the second the one the app shows now, and the call resyncs the device's clock (up to 10 minutes either way) and signs in. Codes at or before the last accepted one are refused with `401 unauthorized`. The audit row is `auth.login` with `"mfa": "resync"`.
+
 ### GET /api/auth/providers
 
 Permission: `auth.view`. `{"items": [...], "redirectUri": "https://ci.example.com/api/auth/oidc/callback"}`, each `{"id", "name", "issuer", "clientId", "scopes", "buttonLabel", "enabled", "allowedDomains", "groupClaim", "groupRoles": [{"group", "role", "project"}], "autoCreate", "linkByEmail", "allowPrivate", "updatedAt"}`. The client secret is never returned.
@@ -2924,9 +2926,21 @@ Permission: a signed-in session. Body `{"code": "123456"}`. Turns the second fac
 
 Permission: a signed-in session. Body `{"code": "…"}`, a current code or a recovery code. Counts against the username login limits. `204`, `401 unauthorized` for a wrong code, `409 mfa_required` while the setting requires a second factor.
 
+### POST /api/me/mfa/resync
+
+Permission: a signed-in session. Body `{"code1": "123456", "code2": "234567"}`, two consecutive codes, `code2` the one the app shows now. Finds the device's clock drift within 10 minutes and checks later codes with it ([ADR 0051](../adr/0051-two-step-resync-and-self-reset.md)). Counts against the username login limits. `204`, `400 bad_request` without both codes, `401 unauthorized` when no drift fits, the codes were used already or no factor is on. Audit `user.mfa_resync` with `offsetSteps`.
+
+### POST /api/me/mfa/reset
+
+Permission: a signed-in session. Body `{"password": "…", "code": "…"}`, the current password and a current code or an unused recovery code. Removes the second factor and recovery codes and ends the caller's other sessions. Allowed while the setting requires a second factor: the caller must then set one up again. Counts against the username login limits. `204`, `403 forbidden` (`bad_password`) for a wrong password (checked first, so no code is spent), `401 unauthorized` for a wrong code, `409 sso_account` for an account without a password. Audit `user.mfa_self_reset`.
+
 ### POST /api/users/{id}/mfa-reset
 
-Permission: `users.resetpassword`, a signed-in session, with the guards of a password reset. Removes the user's second factor and recovery codes. `204`, `404` when the user has none.
+Permission: `users.resetpassword`, a signed-in session, with the guards of a password reset. Removes the user's second factor and recovery codes and ends the user's sessions. `204`, `404` when the user has none, `409 own_account` for the caller's own account (use `POST /api/me/mfa/reset`).
+
+### POST /api/users/{id}/mfa-resync
+
+Permission: `users.resetpassword`, a signed-in session, with the guards of a password reset. Body as `POST /api/me/mfa/resync`, with codes the user reads out. Counts against the user's login limits. `204`, `401 unauthorized` when no drift fits, `409 own_account` for the caller's own account. Audit `user.mfa_resync` with the admin as actor.
 
 ## Open items
 

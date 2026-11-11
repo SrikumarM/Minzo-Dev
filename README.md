@@ -287,8 +287,8 @@ It also ends all of that user's sessions and API tokens, keeps their project rol
 `--username alice` to recover a named admin. Only someone with Docker access on the server
 host can run this, which is the point: treat that access as admin access.
 
-A user who has two-step sign-in on and lost the phone signs in with one of their recovery codes,
-or asks an admin to reset their two-step sign-in. Forced recovery does not turn off the admin's
+A user who has two-step sign-in on and lost the phone signs in with one of their recovery codes
+and resets it on **My account**, or asks an admin to reset their two-step sign-in. Forced recovery does not turn off the admin's
 own two-step sign-in: reset it from another admin account, or sign in with a recovery code. When
 no admin can pass two-step sign-in, recover with a new user name, which creates a fresh Admin
 without it: `bootstrap-admin --username recovery --force`. Then reset the others from **Users**
@@ -464,14 +464,14 @@ A menu shows only to a user whose role holds that screen's `.view` permission ([
 | Project settings | **Notifications** | Channels to email, Slack, Microsoft Teams, Discord, Google Chat, Telegram or any webhook, and the run, approval, deployment and agent events they receive. Each app gets its own message with the status, branch, who queued the run, duration and a link. URLs and bot tokens are encrypted and never shown again. Email needs the `CI_SMTP_*` settings. Set-up of each app: [docs/notifications.md](docs/notifications.md). |
 | Project settings | **Retention** | How many runs and days this project keeps, and its cache limits. Inherits from Retention defaults. |
 | Administration | **Projects** | Create, rename and delete projects. |
-| Administration | **Users** | Create users, assign roles globally or per project, disable, reset a password, reset two-step sign-in. |
+| Administration | **Users** | Create users, assign roles globally or per project, disable, reset a password, resync or reset two-step sign-in. |
 | Administration | **Roles** | Define roles from the fixed permission catalogue; each grant covers **All** items or the user's **Own**. |
 | Administration | **Audit log** | Every security-relevant action, in a tamper-evident hash chain. Filter by actor, action, target and time, search, see before and after values, export CSV. |
 | Administration | **Retention defaults** | The global retention policy that projects and pipelines inherit. |
 | Administration | **Database backups** | Three tabs. **Overview**: the database size, the PostgreSQL version, the size of every table (data, indexes, estimated rows) and each job's last and next backup. **Jobs**: scheduled backups with a destination, a 5-field cron (UTC), how many to keep and the recipient **public key**; **Run now**, a history (size, duration, status), and **Restore** from a history row. **Destinations**: a **Type** of S3 bucket (name, bucket, optional prefix, endpoint and region, using the artifact store's credentials; the artifact bucket itself is refused) or Local folder (a folder under `CI_BACKUP_DIR`, on the database's host, so copy it off the host); **Test** writes and deletes a probe object. See [Database backup and restore](#database-backup-and-restore). |
 | Administration | **Sign-in** | Single sign-on (OIDC) providers and the sign-in settings: require SSO for non-admins, require two-step sign-in, link users by verified email, auto-create users, group-to-role mappings. See [Sign-in: SSO and two-step](#sign-in-sso-and-two-step). |
 | (bottom) | **Guide** | The documentation of every task this server has, and the pipeline-writing references, inside the app. |
-| (bottom) | **My account** | Change your password, set up or turn off two-step sign-in (authenticator app and recovery codes), and preferences: theme, time zone, date and time format, animation, and **Notifications for runs I queued**: your own email, Slack, Teams, Discord, Google Chat or Telegram destinations, each with the events it gets (a run you queued failed, succeeded, or waits for approval). |
+| (bottom) | **My account** | Change your password, set up, resync, reset or turn off two-step sign-in (authenticator app and recovery codes), and preferences: theme, time zone, date and time format, animation, and **Notifications for runs I queued**: your own email, Slack, Teams, Discord, Google Chat or Telegram destinations, each with the events it gets (a run you queued failed, succeeded, or waits for approval). |
 
 ### Database backup and restore
 
@@ -539,7 +539,7 @@ Settings on the same screen:
 | Link by verified email | An SSO user whose verified email matches an existing local user signs in as that user. |
 | Require two-step sign-in | Every local account must set up an authenticator app before it can use anything else. |
 
-**Two-step sign-in (TOTP)** for local accounts: open **My account > Two-step sign-in > Set up**, scan the QR code with an authenticator app (Microsoft Authenticator, Google Authenticator, 1Password and others), enter a code, and **save the 10 recovery codes**. They are shown once, and each works once. At sign-in, a code step follows the password. An admin can reset a user's two-step sign-in under **Users**. SSO users skip this step because their provider enforces MFA. API tokens are not affected.
+**Two-step sign-in (TOTP)** for local accounts: open **My account > Two-step sign-in > Set up**, scan the QR code with an authenticator app (Microsoft Authenticator, Google Authenticator, 1Password and others), enter a code, and **save the 10 recovery codes**. They are shown once, and each works once. At sign-in, a code step follows the password. Codes refused because the phone's clock is off: **Resync** with two codes in a row, on **My account** or on the code step. Lost or replaced phone: **My account > Two-step sign-in > Reset** with your password and a code or recovery code. An admin can resync or reset a user's two-step sign-in under **Users** ([ADR 0051](docs/adr/0051-two-step-resync-and-self-reset.md)). SSO users skip this step because their provider enforces MFA. API tokens are not affected.
 
 ## Repository layout
 
