@@ -2924,15 +2924,15 @@ Permission: a signed-in session. Body `{"code": "123456"}`. Turns the second fac
 
 ### DELETE /api/me/mfa
 
-Permission: a signed-in session. Body `{"code": "…"}`, a current code or a recovery code. Counts against the username login limits. `204`, `401 unauthorized` for a wrong code, `409 mfa_required` while the setting requires a second factor.
+Permission: a signed-in session. Body `{"code": "…"}`, a current code or a recovery code. Counts against the username login limits. `204`, `400 bad_code` for a wrong code (not 401, which would end the session), `409 mfa_required` while the setting requires a second factor.
 
 ### POST /api/me/mfa/resync
 
-Permission: a signed-in session. Body `{"code1": "123456", "code2": "234567"}`, two consecutive codes, `code2` the one the app shows now. Finds the device's clock drift within 10 minutes and checks later codes with it ([ADR 0051](../adr/0051-two-step-resync-and-self-reset.md)). Counts against the username login limits. `204`, `400 bad_request` without both codes, `401 unauthorized` when no drift fits, the codes were used already or no factor is on. Audit `user.mfa_resync` with `offsetSteps`.
+Permission: a signed-in session. Body `{"code1": "123456", "code2": "234567"}`, two consecutive codes, `code2` the one the app shows now. Finds the device's clock drift within 10 minutes and checks later codes with it ([ADR 0051](../adr/0051-two-step-resync-and-self-reset.md)). Counts against the username login limits. `204`, `400 bad_request` without both codes, `400 bad_code` when no drift fits, the codes were used already or no factor is on. Audit `user.mfa_resync` with `offsetSteps`.
 
 ### POST /api/me/mfa/reset
 
-Permission: a signed-in session. Body `{"password": "…", "code": "…"}`, the current password and a current code or an unused recovery code. Removes the second factor and recovery codes and ends the caller's other sessions. Allowed while the setting requires a second factor: the caller must then set one up again. Counts against the username login limits. `204`, `403 forbidden` (`bad_password`) for a wrong password (checked first, so no code is spent), `401 unauthorized` for a wrong code, `409 sso_account` for an account without a password. Audit `user.mfa_self_reset`.
+Permission: a signed-in session. Body `{"password": "…", "code": "…"}`, the current password and a current code or an unused recovery code. Removes the second factor and recovery codes and ends the caller's other sessions. Allowed while the setting requires a second factor: the caller must then set one up again. Counts against the username login limits. `204`, `403 forbidden` (`bad_password`) for a wrong password (checked first, so no code is spent), `400 bad_code` for a wrong code, `409 sso_account` for an account without a password. Audit `user.mfa_self_reset`.
 
 ### POST /api/users/{id}/mfa-reset
 
@@ -2940,7 +2940,7 @@ Permission: `users.resetpassword`, a signed-in session, with the guards of a pas
 
 ### POST /api/users/{id}/mfa-resync
 
-Permission: `users.resetpassword`, a signed-in session, with the guards of a password reset. Body as `POST /api/me/mfa/resync`, with codes the user reads out. Counts against the user's login limits. `204`, `401 unauthorized` when no drift fits, `409 own_account` for the caller's own account. Audit `user.mfa_resync` with the admin as actor.
+Permission: `users.resetpassword`, a signed-in session, with the guards of a password reset. Body as `POST /api/me/mfa/resync`, with codes the user reads out. Counts against the user's login limits, after the guards. `204`, `400 bad_code` when no drift fits, `409 own_account` for the caller's own account. Audit `user.mfa_resync` with the admin as actor.
 
 ## Open items
 

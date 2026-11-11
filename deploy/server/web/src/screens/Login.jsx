@@ -147,6 +147,17 @@ function CodeStep({ token, onSignedIn, onRestart }) {
             <button type="submit" className="primary" disabled={act.busy}>
               {pair ? 'Resync and sign in' : 'Verify code'}
             </button>
+            {pair && (
+              <button
+                type="button"
+                onClick={() => {
+                  act.clear();
+                  setPair(null);
+                }}
+              >
+                Back
+              </button>
+            )}
             {refused && !pair && (
               <button
                 type="button"

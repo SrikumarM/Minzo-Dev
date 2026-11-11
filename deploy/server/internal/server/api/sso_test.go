@@ -487,7 +487,7 @@ func TestRequireMFAAndReset(t *testing.T) {
 	// Not required: turning off needs a valid code.
 	store.SetAuthSettings(ctx, e.pool, store.AuthSettings{})
 	secret, _ = enrol(e, c)
-	e.do(req{method: "DELETE", path: "/api/me/mfa", cookie: c, csrf: true, body: map[string]string{"code": "000000"}}).want(http.StatusUnauthorized)
+	e.do(req{method: "DELETE", path: "/api/me/mfa", cookie: c, csrf: true, body: map[string]string{"code": "000000"}}).want(http.StatusBadRequest)
 	e.do(req{method: "DELETE", path: "/api/me/mfa", cookie: c, csrf: true, body: map[string]string{"code": auth.TOTPCode(secret, time.Now().Add(30*time.Second))}}).want(http.StatusNoContent)
 }
 
@@ -521,18 +521,19 @@ func TestMFAResync(t *testing.T) {
 	}
 
 	// Self: a device 5 minutes fast. Wrong, out-of-window and non-consecutive pairs are refused.
-	resync(c, "/api/me/mfa/resync", map[string]string{"code1": "000000", "code2": "111111"}).want(http.StatusUnauthorized)
-	resync(c, "/api/me/mfa/resync", codePair(secret, 15*time.Minute)).want(http.StatusUnauthorized)
+	resync(c, "/api/me/mfa/resync", map[string]string{"code1": "000000", "code2": "111111"}).want(http.StatusBadRequest)
+	e.do(req{method: "GET", path: "/api/me", cookie: c}).want(http.StatusOK) // a wrong code does not sign out
+	resync(c, "/api/me/mfa/resync", codePair(secret, 15*time.Minute)).want(http.StatusBadRequest)
 	gap := codePair(secret, 5*time.Minute)
 	gap["code2"] = auth.TOTPCode(secret, time.Now().Add(5*time.Minute+time.Minute))
-	resync(c, "/api/me/mfa/resync", gap).want(http.StatusUnauthorized)
+	resync(c, "/api/me/mfa/resync", gap).want(http.StatusBadRequest)
 	p := codePair(secret, 5*time.Minute)
 	resync(c, "/api/me/mfa/resync", p).want(http.StatusNoContent)
 	if o := offset(); o < 10 || o > 12 {
 		t.Fatalf("offset %d", o)
 	}
 	// The same pair again is a replay.
-	resync(c, "/api/me/mfa/resync", p).want(http.StatusUnauthorized)
+	resync(c, "/api/me/mfa/resync", p).want(http.StatusBadRequest)
 	// Sign-in now takes the device's later code, not the server's.
 	r, _ := e.login("dev.tan", password("dev.tan"), "192.0.2.1")
 	tok := r.json()["mfaToken"].(string)
@@ -598,7 +599,7 @@ func TestMFASelfReset(t *testing.T) {
 	if r := reset("wrong-password", codes[0]); r.code() != "forbidden" || r.Code != http.StatusForbidden {
 		t.Fatal(r.Body.String())
 	}
-	reset(password("dev.tan"), "000000").want(http.StatusUnauthorized)
+	reset(password("dev.tan"), "000000").want(http.StatusBadRequest)
 	// An unused recovery code does, even while the setting requires a factor.
 	reset(password("dev.tan"), codes[0]).want(http.StatusNoContent)
 	e.do(req{method: "GET", path: "/api/me", cookie: other}).want(http.StatusUnauthorized)

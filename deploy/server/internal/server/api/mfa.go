@@ -29,6 +29,9 @@ var (
 	errMFADue = &apiError{status: http.StatusForbidden, code: "mfa_enrolment_required",
 		msg: "set up a second sign-in factor on My account first", reason: "mfa_enrolment_required"}
 	errBadCode = &apiError{status: http.StatusUnauthorized, code: "unauthorized", msg: "wrong or used code"}
+	// errWrongCode is errBadCode for a signed-in caller: a 401 would end the session (fail clears
+	// the cookie and the web app goes to the sign-in page), so a typo would sign the caller out.
+	errWrongCode = &apiError{status: http.StatusBadRequest, code: "bad_code", msg: "wrong or used code"}
 )
 
 // mfaDue reports whether the caller must enrol a second factor before anything else: the setting
@@ -93,7 +96,7 @@ func (s *Server) mfaLogin(c *call) error {
 	var ok bool
 	if b.Code2 != "" {
 		via = "resync"
-		_, ok, err = s.resyncTOTP(c, u.ID, b.Code, b.Code2)
+		_, ok, err = s.resyncTOTP(c, s.pool, u.ID, b.Code, b.Code2)
 	} else {
 		via, ok, err = s.checkSecondFactor(c, u.ID, b.Code)
 	}
@@ -258,7 +261,7 @@ func (s *Server) disableMFA(c *call) error {
 		return err
 	}
 	if !ok {
-		return errBadCode
+		return errWrongCode
 	}
 	err = s.tx(c, func(tx pgx.Tx) error {
 		if err := store.DeleteMFA(c.ctx(), tx, u.ID); err != nil {
@@ -318,8 +321,8 @@ func (s *Server) resetMFA(c *call) error {
 
 // resyncTOTP measures the drift of user's device from two consecutive codes and stores it; codes
 // at or before the last accepted step are refused. It answers the offset found.
-func (s *Server) resyncTOTP(c *call, userID int64, code1, code2 string) (int64, bool, error) {
-	m, err := store.GetMFA(c.ctx(), s.pool, userID)
+func (s *Server) resyncTOTP(c *call, db store.DB, userID int64, code1, code2 string) (int64, bool, error) {
+	m, err := store.GetMFA(c.ctx(), db, userID)
 	if errors.Is(err, store.ErrNotFound) || (err == nil && !m.Confirmed) {
 		return 0, false, nil
 	}
@@ -334,7 +337,7 @@ func (s *Server) resyncTOTP(c *call, userID int64, code1, code2 string) (int64, 
 	if !ok {
 		return 0, false, nil
 	}
-	ok, err = store.ResyncMFA(c.ctx(), s.pool, userID, off, first, second)
+	ok, err = store.ResyncMFA(c.ctx(), db, userID, off, first, second)
 	return off, ok, err
 }
 
@@ -361,14 +364,20 @@ func (s *Server) resyncMyMFA(c *call) error {
 	if err := s.limit(c.ctx(), u.ID, u.Username, auth.ClientAddr(c.r, s.proxies), false); err != nil {
 		return err
 	}
-	off, ok, err := s.resyncTOTP(c, u.ID, b.Code1, b.Code2)
+	err := s.tx(c, func(tx pgx.Tx) error {
+		if err := c.hold(tx); err != nil {
+			return err
+		}
+		off, ok, err := s.resyncTOTP(c, tx, u.ID, b.Code1, b.Code2)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return errWrongCode
+		}
+		return c.audit(tx, "user.mfa_resync", "user", strconv.FormatInt(u.ID, 10), map[string]any{"offsetSteps": off})
+	})
 	if err != nil {
-		return err
-	}
-	if !ok {
-		return errBadCode
-	}
-	if err := c.audit(s.pool, "user.mfa_resync", "user", strconv.FormatInt(u.ID, 10), map[string]any{"offsetSteps": off}); err != nil {
 		return err
 	}
 	c.w.WriteHeader(http.StatusNoContent)
@@ -407,7 +416,7 @@ func (s *Server) resetMyMFA(c *call) error {
 		return err
 	}
 	if !ok {
-		return errBadCode
+		return errWrongCode
 	}
 	err = s.tx(c, func(tx pgx.Tx) error {
 		if err := c.hold(tx); err != nil {
@@ -448,11 +457,10 @@ func (s *Server) adminResyncMFA(c *call) error {
 	if u.ID == c.p.User.ID {
 		return errOwnMFA
 	}
-	// every attempt counts against the user's limits, so the route is no faster way to guess
-	if err := s.limit(c.ctx(), u.ID, u.Username, auth.ClientAddr(c.r, s.proxies), false); err != nil {
-		return err
-	}
-	err = s.tx(c, func(tx pgx.Tx) error {
+	guards := func(tx pgx.Tx) error {
+		if err := c.hold(tx); err != nil {
+			return err
+		}
 		if u, err = store.LockUser(c.ctx(), tx, u.ID); err != nil {
 			return err
 		}
@@ -460,18 +468,29 @@ func (s *Server) adminResyncMFA(c *call) error {
 			return err
 		}
 		return approverRole(c, tx, u.Roles)
+	}
+	// the guards run before the limit, so a caller who may not act on the user cannot use up the
+	// user's attempts; every attempt that passes them counts, so the route is no faster way to guess
+	if err := s.tx(c, guards); err != nil {
+		return err
+	}
+	if err := s.limit(c.ctx(), u.ID, u.Username, auth.ClientAddr(c.r, s.proxies), false); err != nil {
+		return err
+	}
+	err = s.tx(c, func(tx pgx.Tx) error {
+		if err := guards(tx); err != nil {
+			return err
+		}
+		off, ok, err := s.resyncTOTP(c, tx, u.ID, b.Code1, b.Code2)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return errWrongCode
+		}
+		return c.audit(tx, "user.mfa_resync", "user", strconv.FormatInt(u.ID, 10), map[string]any{"offsetSteps": off})
 	})
 	if err != nil {
-		return err
-	}
-	off, ok, err := s.resyncTOTP(c, u.ID, b.Code1, b.Code2)
-	if err != nil {
-		return err
-	}
-	if !ok {
-		return errBadCode
-	}
-	if err := c.audit(s.pool, "user.mfa_resync", "user", strconv.FormatInt(u.ID, 10), map[string]any{"offsetSteps": off}); err != nil {
 		return err
 	}
 	c.w.WriteHeader(http.StatusNoContent)

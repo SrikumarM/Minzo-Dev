@@ -36,8 +36,17 @@ or replaced phone also had no way to start over without an admin.
 - **Admin reset** (ADR 0048) now also ends the user's sessions.
 - **Own account.** The admin resync and reset refuse the caller's own factor
   (`409 own_account`): they skip the password and code, so a stolen admin session could otherwise
-  drop the admin's factor. Admins use My account like everyone else.
+  drop the admin's factor. Admins use My account like everyone else. A sole admin with no device
+  and no recovery codes recovers as the README describes: `bootstrap-admin --username recovery
+  --force` on the server host creates a fresh Admin, who resets the others.
+- A wrong code on a signed-in route answers `400 bad_code`, not 401: a 401 clears the session
+  cookie, so a typo would sign the caller out. `DELETE /api/me/mfa` changes the same way. The
+  sign-in route keeps 401.
 - A new set-up starts with offset 0.
+- A pair of codes not yet used stays good for a resync for up to 10 minutes, against 90 seconds
+  for a sign-in code. Accepted: every resync route already needs the password (the sealed pending
+  token) or a live session, and guessing a pair is about 41 in 10^12 per attempt under the login
+  limits.
 
 ## Options considered
 
@@ -55,5 +64,6 @@ or replaced phone also had no way to start over without an admin.
 - One migration, one column with a constant default and a check over a small table.
 - Three routes and a second-code field on `/api/auth/mfa`. The admin reset ends sessions, which
   changes what the reset user sees next: a sign-in page rather than set-up.
-- A device clock set back after a resync is refused until real time passes the last accepted step,
-  at most 10 minutes plus the drift. A reset is the way out sooner.
+- A device clock set back after a resync, including a phone that corrects its own clock, is
+  refused until real time passes the last accepted step, at most about 10 minutes. A recovery code
+  and a reset are the way out sooner (TD-285).
