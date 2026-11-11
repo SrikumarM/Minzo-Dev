@@ -14,7 +14,7 @@ import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Field } from '../ui/Field.jsx';
 import { Glyph } from '../ui/Glyph.jsx';
 import { BRAND, WORDMARK } from '../app.jsx';
-import { EnrolTwoStep, PasswordForm } from './Account.jsx';
+import { CodePair, EnrolTwoStep, PasswordForm } from './Account.jsx';
 
 const LOGIN_ERRORS = {
   401: 'Wrong username or password.',
@@ -108,32 +108,57 @@ export default function Login({ onSignedIn }) {
   );
 }
 
-// CodeStep asks for the authenticator code, or a recovery code, after a right password.
+// CodeStep asks for the authenticator code, or a recovery code, after a right password. After a
+// refused code it offers a resync: two codes in a row, for an app whose clock is off (ADR 0051).
 function CodeStep({ token, onSignedIn, onRestart }) {
   const [code, setCode] = useState('');
+  const [pair, setPair] = useState(null); // { code1, code2 } while resyncing
   const act = useAction();
   const expired = act.error?.code === 'mfa_expired';
   const submit = async (e) => {
     e.preventDefault();
-    const res = await act.run(() => api('/api/auth/mfa', { method: 'POST', body: { token, code: code.trim() } }));
+    const body = pair ? { token, code: pair.code1, code2: pair.code2 } : { token, code: code.trim() };
+    const res = await act.run(() => api('/api/auth/mfa', { method: 'POST', body }));
     if (res) onSignedIn(res.value.user);
   };
+  const refused = act.error?.status === 401 && !expired;
   return (
-    <Page title="Enter your code">
-      <p>Open your authenticator app and type the 6-digit code it shows for AgentHall. Lost the device? Type one of your recovery codes instead.</p>
+    <Page title={pair ? 'Resync your app' : 'Enter your code'}>
+      {pair ? (
+        <p>Type the code your authenticator app shows now, wait for it to change, then type the next one. The server finds how far the app's clock is off, up to 10 minutes.</p>
+      ) : (
+        <p>Open your authenticator app and type the 6-digit code it shows for AgentHall. Lost the device? Type one of your recovery codes instead.</p>
+      )}
       <form onSubmit={submit}>
-        <Field label="Code">
-          <input autoComplete="one-time-code" inputMode="text" required autoFocus spellCheck={false} maxLength={32} value={code} onChange={(e) => setCode(e.target.value)} />
-        </Field>
-        <Diagnostics error={act.error && (expired ? 'The sign-in has expired. Enter your password again.' : act.error.status === 401 ? 'Wrong or already used code. Wait for the next code and try again.' : (LOGIN_ERRORS[act.error.status] ?? act.error))} />
+        {pair ? (
+          <CodePair {...pair} onChange={setPair} />
+        ) : (
+          <Field label="Code">
+            <input autoComplete="one-time-code" inputMode="text" required autoFocus spellCheck={false} maxLength={32} value={code} onChange={(e) => setCode(e.target.value)} />
+          </Field>
+        )}
+        <Diagnostics error={act.error && (expired ? 'The sign-in has expired. Enter your password again.' : refused ? (pair ? 'Those codes do not fit. Type two new codes in a row.' : 'Wrong or already used code. Wait for the next code and try again.') : (LOGIN_ERRORS[act.error.status] ?? act.error))} />
         {expired ? (
           <button type="button" className="primary" onClick={onRestart}>
             Back to sign in
           </button>
         ) : (
-          <button type="submit" className="primary" disabled={act.busy}>
-            Verify code
-          </button>
+          <span className="flex flex-wrap gap-2">
+            <button type="submit" className="primary" disabled={act.busy}>
+              {pair ? 'Resync and sign in' : 'Verify code'}
+            </button>
+            {refused && !pair && (
+              <button
+                type="button"
+                onClick={() => {
+                  act.clear();
+                  setPair({ code1: '', code2: '' });
+                }}
+              >
+                Resync
+              </button>
+            )}
+          </span>
         )}
       </form>
     </Page>

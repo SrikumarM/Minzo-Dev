@@ -148,10 +148,10 @@ function AccountTab() {
   );
 }
 
-// TwoStep shows whether the second sign-in step is on, and sets it up or turns it off.
+// TwoStep shows whether the second sign-in step is on, and sets it up, resyncs, resets or turns it off.
 function TwoStep() {
   const state = usePoll(() => api('/api/me/mfa'), null);
-  const [open, setOpen] = useState(null); // 'enrol' or 'off'
+  const [open, setOpen] = useState(null); // 'enrol', 'off', 'resync' or 'reset'
   const toast = useToast();
   const close = (message) => {
     setOpen(null);
@@ -164,12 +164,21 @@ function TwoStep() {
   if (d && !d.hasPassword) text = 'You sign in through single sign-on. Your sign-in provider asks for the second step.';
   else if (d?.enabled) {
     text = `On. Signing in asks for a code from your authenticator app after the password. ${d.recoveryCodesLeft} of 10 recovery codes left.`;
-    if (!d.required)
-      action = (
-        <button type="button" onClick={() => setOpen('off')}>
-          Turn off
+    action = (
+      <span className="flex flex-wrap gap-2">
+        <button type="button" onClick={() => setOpen('resync')}>
+          Resync
         </button>
-      );
+        <button type="button" onClick={() => setOpen('reset')}>
+          Reset
+        </button>
+        {!d.required && (
+          <button type="button" onClick={() => setOpen('off')}>
+            Turn off
+          </button>
+        )}
+      </span>
+    );
   } else if (d) {
     text = 'Off. Add a code from an authenticator app to your password, so a stolen password alone cannot sign in.';
     action = (
@@ -191,6 +200,16 @@ function TwoStep() {
         </Dialog>
       )}
       {open === 'off' && <TurnOff onClose={close} />}
+      {open === 'resync' && <ResyncTwoStep title="Resync your authenticator app" path="/api/me/mfa/resync" onClose={(ok) => close(ok && 'Authenticator app resynced')} />}
+      {open === 'reset' && (
+        <ResetTwoStep
+          onClose={(message) => {
+            // required: the shell's next load shows Set up two-step sign-in
+            if (message && d.required) window.location.reload();
+            else close(message);
+          }}
+        />
+      )}
     </Panel>
   );
 }
@@ -275,6 +294,59 @@ function TurnOff({ onClose }) {
   return (
     <Dialog size="sm" title="Turn off two-step sign-in?" onClose={() => onClose(null)} onSubmit={submit} submitLabel="Turn off" busy={act.busy} error={act.error} danger>
       <p className="mb-3">Signing in then needs only your password. Your recovery codes stop working.</p>
+      <Field label="Code from the app, or a recovery code">
+        <input autoComplete="one-time-code" required maxLength={32} value={code} onChange={(e) => setCode(e.target.value)} />
+      </Field>
+    </Dialog>
+  );
+}
+
+// CodePair asks for two consecutive codes of an authenticator app, for a resync (ADR 0051).
+export function CodePair({ code1, code2, onChange }) {
+  const input = (value, key) => (
+    <input autoComplete="off" inputMode="numeric" required maxLength={6} spellCheck={false} value={value} onChange={(e) => onChange({ code1, code2, [key]: e.target.value.trim() })} />
+  );
+  return (
+    <>
+      <Field label="Code shown now">{input(code1, 'code1')}</Field>
+      <Field label="Next code" hint="Wait for the app to show a new code, then type it.">
+        {input(code2, 'code2')}
+      </Field>
+    </>
+  );
+}
+
+// ResyncTwoStep resyncs a drifted authenticator clock from two consecutive codes; Users reuses it
+// for an admin who types the codes a user reads out.
+export function ResyncTwoStep({ title, path, intro, onClose }) {
+  const [codes, setCodes] = useState({ code1: '', code2: '' });
+  const act = useAction();
+  const submit = async () => {
+    if (await act.run(() => api(path, { method: 'POST', body: codes }))) onClose(true);
+  };
+  return (
+    <Dialog size="sm" title={title} onClose={() => onClose(false)} onSubmit={submit} submitLabel="Resync" busy={act.busy} error={act.error}>
+      <p className="mb-3">{intro ?? 'When codes from the app are refused, its clock may be off. Two codes in a row show the server how far, up to 10 minutes.'}</p>
+      <CodePair {...codes} onChange={setCodes} />
+    </Dialog>
+  );
+}
+
+// ResetTwoStep removes the second step for a lost or replaced device. Other sessions end; when an
+// administrator requires the step, set-up opens straight after.
+function ResetTwoStep({ onClose }) {
+  const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
+  const act = useAction();
+  const submit = async () => {
+    if (await act.run(() => api('/api/me/mfa/reset', { method: 'POST', body: { password, code: code.trim() } }))) onClose('Two-step sign-in reset. Set it up again on the new device.');
+  };
+  return (
+    <Dialog size="sm" title="Reset two-step sign-in?" onClose={() => onClose(null)} onSubmit={submit} submitLabel="Reset" busy={act.busy} error={act.error} danger>
+      <p className="mb-3">For a lost or replaced device. The app's key and your recovery codes stop working, and your other sessions end. Set it up again afterwards.</p>
+      <Field label="Current password">
+        <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+      </Field>
       <Field label="Code from the app, or a recovery code">
         <input autoComplete="one-time-code" required maxLength={32} value={code} onChange={(e) => setCode(e.target.value)} />
       </Field>

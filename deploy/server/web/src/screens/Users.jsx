@@ -23,6 +23,7 @@ import { Panel } from '../ui/Panel.jsx';
 import { Select } from '../ui/Select.jsx';
 import { Table } from '../ui/Table.jsx';
 import { Time } from '../ui/Time.jsx';
+import { ResyncTwoStep } from './Account.jsx';
 import { useToast } from '../ui/Toast.jsx';
 import { Toolbar } from '../ui/Toolbar.jsx';
 
@@ -58,7 +59,8 @@ export default function Users({ session }) {
   const menu = (u) =>
     [
       may('users.resetpassword') && { label: 'Reset password', onSelect: () => setOpen({ kind: 'reset', user: u }) },
-      may('users.resetpassword') && u.mfaEnabled && { label: 'Reset two-step sign-in', onSelect: () => setOpen({ kind: 'mfa', user: u }) },
+      may('users.resetpassword') && u.mfaEnabled && u.id !== session.me.id && { label: 'Resync two-step sign-in', onSelect: () => setOpen({ kind: 'resync', user: u }) },
+      may('users.resetpassword') && u.mfaEnabled && u.id !== session.me.id && { label: 'Reset two-step sign-in', onSelect: () => setOpen({ kind: 'mfa', user: u }) },
       may('users.tokens') && { label: 'API tokens', onSelect: () => setOpen({ kind: 'tokens', user: u }) },
       may('users.disable') &&
         (u.disabled
@@ -112,13 +114,21 @@ export default function Users({ session }) {
       </Panel>
       {(open?.kind === 'new' || open?.kind === 'edit') && <UserDialog user={open.user} roles={roleList} session={session} onClose={done} />}
       {open?.kind === 'reset' && <ResetPassword user={open.user} onClose={done} />}
+      {open?.kind === 'resync' && (
+        <ResyncTwoStep
+          title={`Resync two-step sign-in of ${open.user.username}?`}
+          path={`/api/users/${open.user.id}/mfa-resync`}
+          intro={`Ask ${open.user.username} to read out the code their app shows now, then the next one. Check who is asking first.`}
+          onClose={(ok) => done(ok ? `Two-step sign-in of ${open.user.username} resynced` : null)}
+        />
+      )}
       {open?.kind === 'mfa' && (
         <Confirm
           title={`Reset two-step sign-in of ${open.user.username}?`}
           label="Reset two-step sign-in"
           path={`/api/users/${open.user.id}/mfa-reset`}
           method="POST"
-          text={`${open.user.username} signs in with the password alone until they set up an authenticator app again. Do this only after checking who is asking, for a user who lost the device and the recovery codes.`}
+          text={`${open.user.username} signs in with the password alone until they set up an authenticator app again, and their sessions end. Do this only after checking who is asking, for a user who lost the device and the recovery codes.`}
           onClose={(ok) => done(ok ? `Two-step sign-in of ${open.user.username} reset` : null)}
         />
       )}
