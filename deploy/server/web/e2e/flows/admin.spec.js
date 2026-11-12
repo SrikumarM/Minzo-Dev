@@ -57,8 +57,11 @@ test.describe('as admin', () => {
     await edit.getByRole('button', { name: 'Save user' }).click();
     await expect(toast(page, 'User contractor.lim saved')).toBeVisible();
     await expect(page.getByRole('row').filter({ hasText: 'contractor.lim' })).toContainText('Contractor in web');
-    // One text action and the overflow menu per row: never a row of three or more buttons (R6).
-    for (const row of await page.getByRole('row').all()) expect(await row.getByRole('button').count()).toBeLessThan(3);
+    // Row actions are icon buttons, each named by its aria-label and its tooltip (ADR 0052).
+    for (const button of await page.getByRole('row').getByRole('button').all()) {
+      await expect(button).toHaveAttribute('aria-label', /\S/);
+      await expect(button).toHaveAttribute('data-tip', /\S/);
+    }
     await shot(page, 'users');
 
     await firstSignIn(page, 'contractor.lim', otp, '/account');

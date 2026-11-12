@@ -64,7 +64,7 @@ async function enrol(me) {
   await expect(list.getByRole('listitem')).toHaveCount(10);
   const codes = await list.getByRole('listitem').allTextContents();
   await dialog.getByRole('button', { name: 'I saved the codes' }).click();
-  await expect(me.getByText('Two-step sign-in is on')).toBeVisible();
+  await expect(me.getByText('Two-step sign-in is on').last()).toBeVisible(); // the toast of an earlier set-up may still show
   await expect(panel.getByText(/^On\./)).toBeVisible();
   return { secret, codes };
 }

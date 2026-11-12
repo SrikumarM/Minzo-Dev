@@ -75,6 +75,9 @@ test.describe('as relmgr', () => {
     await verify.getByRole('list', { name: 'Jobs of Verify' }).getByRole('button').first().click();
     await expect(page.getByRole('region', { name: 'Job details' })).not.toBeEmpty();
     await page.getByRole('button', { name: 'Stages', exact: true }).click();
+    // the Stages view starts its cards collapsed again
+    await toggle(page, 'Verify').click();
+    await toggle(page, 'Deploy_production').click();
     await verify.getByRole('combobox', { name: 'Attempt of Verify' }).selectOption({ label: 'Attempt 2, Succeeded' });
 
     await approve(page);
