@@ -36,8 +36,7 @@ test.describe('as admin', () => {
     await once.getByRole('button', { name: 'Close' }).click();
 
     await page.goto('/admin/roles');
-    await page.getByRole('button', { name: 'More actions for Own' }).click();
-    await page.getByRole('menuitem', { name: 'Clone' }).click();
+    await page.getByRole('button', { name: 'Clone Own' }).click();
     const dialog = page.getByRole('dialog', { name: 'Clone Own' });
     await dialog.getByLabel(/^Name/).fill('Contractor');
     await expect(dialog.getByLabel(/^Id/)).toHaveValue('contractor');
@@ -85,8 +84,7 @@ test.describe('as admin', () => {
     await expect(admin).toContainText('It cannot be edited or deleted, so no role change can lock everyone out.');
     await expect(admin.getByRole('button', { name: 'Edit Admin' })).toHaveCount(0);
 
-    await page.getByRole('button', { name: 'More actions for Release Manager' }).click();
-    await page.getByRole('menuitem', { name: 'Delete' }).click();
+    await page.getByRole('button', { name: 'Delete Release Manager' }).click();
     const ask = page.getByRole('dialog', { name: 'Delete role Release Manager?' });
     await ask.getByRole('button', { name: 'Delete role' }).click();
     await expect(ask.getByRole('alert')).toContainText('named by the approval check of web/production');
@@ -143,5 +141,21 @@ test.describe('as admin', () => {
     await edit.getByRole('button', { name: 'Save user' }).click();
     await expect(edit.getByRole('alert')).toContainText(/^You do not hold .*approvals\.decide/);
     await expect(edit).toBeVisible();
+  });
+  test('deleting a user asks for the username, and the user leaves the list; your own row has no delete', async ({ page }) => {
+    await page.goto('/admin/users');
+    await page.evaluate(() =>
+      fetch('/api/users', { method: 'POST', headers: { 'X-Requested-With': 'ci', 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'leaver.ong' }) }),
+    );
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Delete admin' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Delete leaver.ong' }).click();
+    const ask = page.getByRole('dialog', { name: 'Delete leaver.ong?' });
+    const submit = ask.getByRole('button', { name: 'Delete user' });
+    await expect(submit).toBeDisabled();
+    await ask.getByLabel('Type leaver.ong to confirm').fill('leaver.ong');
+    await submit.click();
+    await expect(page.getByRole('status').filter({ hasText: 'User leaver.ong deleted' })).toBeVisible();
+    await expect(page.getByText('leaver.ong', { exact: true })).toHaveCount(0);
   });
 });

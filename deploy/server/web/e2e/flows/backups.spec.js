@@ -54,8 +54,7 @@ test.describe('as admin', () => {
     await expect(page.getByRole('status').filter({ hasText: 'Destination added' })).toBeVisible();
 
     const row = page.getByRole('row').filter({ hasText: `e2e-${suffix}` });
-    await row.getByRole('button', { name: `More actions for e2e-${suffix}` }).click();
-    await page.getByRole('menuitem', { name: 'Test' }).click();
+    await row.getByRole('button', { name: `Test e2e-${suffix}` }).click();
     await expect(page.getByRole('status').filter({ hasText: `e2e-${suffix} is reachable` })).toBeVisible();
   });
 
@@ -76,12 +75,10 @@ test.describe('as admin', () => {
 
     const row = page.getByRole('row').filter({ hasText: `e2e-local-${suffix}` });
     await expect(row.getByRole('cell', { name: 'Local folder' })).toBeVisible();
-    await row.getByRole('button', { name: `More actions for e2e-local-${suffix}` }).click();
-    await page.getByRole('menuitem', { name: 'Test' }).click();
+    await row.getByRole('button', { name: `Test e2e-local-${suffix}` }).click();
     await expect(page.getByRole('status').filter({ hasText: `e2e-local-${suffix} is reachable` })).toBeVisible();
     // Switching back to S3 shows the bucket fields again.
-    await row.getByRole('button', { name: `More actions for e2e-local-${suffix}` }).click();
-    await page.getByRole('menuitem', { name: 'Edit' }).click();
+    await row.getByRole('button', { name: `Edit e2e-local-${suffix}` }).click();
     const edit = page.getByRole('dialog', { name: `Edit e2e-local-${suffix}` });
     await edit.getByLabel('Type').selectOption({ label: 'S3 bucket' });
     await expect(edit.getByLabel(/^Bucket/)).toBeVisible();
@@ -110,8 +107,7 @@ test.describe('as admin', () => {
 
     const row = page.getByRole('row').filter({ hasText: `e2e-job-${suffix}` });
     await expect(row.getByText('Never run')).toBeVisible();
-    await row.getByRole('button', { name: `More actions for e2e-job-${suffix}` }).click();
-    await page.getByRole('menuitem', { name: 'Run now' }).click();
+    await row.getByRole('button', { name: `Run e2e-job-${suffix} now` }).click();
     await expect(page.getByRole('status').filter({ hasText: `Backup of e2e-job-${suffix} queued` })).toBeVisible();
 
     await row.getByRole('button', { name: `e2e-job-${suffix}`, exact: true }).click();

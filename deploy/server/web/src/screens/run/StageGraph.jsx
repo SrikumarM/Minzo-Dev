@@ -8,13 +8,14 @@
 // a completed stage "Rerun just this stage" with "Rerun all jobs" behind an arrow, the last stage
 // "Rerun Stage", a failed stage "Rerun failed jobs" and "Rerun all jobs" (lib/run.js rerunButtons).
 // A stage that ran more than once says "Attempt 2 of 2" and offers a select of the earlier attempts
-// to see their jobs. Below 640px the cards stack and the line runs down beside them, so the page
+// to see their jobs, whose logs open like the current one's. ?stage={name} on the run page (a lamp
+// of the runs list) opens that card expanded and scrolls it into view. Below 640px the cards stack and the line runs down beside them, so the page
 // never scrolls sideways (R8).
 // Props: plan (the run's plan), timeline (current attempts), history (every attempt of every stage,
-// the timeline's own stages while no stage was rerun), approvals (every approval of this run),
+// the timeline's own stages while no stage was rerun), focus (a stage name to open), approvals (every approval of this run),
 // artifacts (the run's), onJob({dispatchId, seq}), onReview (opens the approvals), rerun
 // ({runId, runDone, allowed, onDone}).
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronsUpDown, ClipboardCheck, Archive } from 'lucide-react';
 import {
   approvalsLine, approvalsOfAttempt, artifactsLine, attemptLine, attemptsOf, cardLine, checksLine, deploysTo, firstLog, isLastStage, jobName, named, passedLine, rerunButtons, shownAttempt, stageColumns, stageLog,
@@ -38,7 +39,7 @@ function leg(s) {
   return dashed ? { tone: TONES[kind], dashed } : { tone: TONES[kind] };
 }
 
-export function StageGraph({ plan, timeline, history, approvals, artifacts, onJob, onReview, rerun }) {
+export function StageGraph({ plan, timeline, history, focus, approvals, artifacts, onJob, onReview, rerun }) {
   const box = useRef(null);
   const [lines, setLines] = useState([]);
   const live = new Map(timeline.stages.map((s) => [key(s.name), s]));
@@ -116,6 +117,7 @@ export function StageGraph({ plan, timeline, history, approvals, artifacts, onJo
                     plan={plan}
                     s={stageOf(p)}
                     attempts={attemptsOf(history, p.name)}
+                    focused={focus != null && key(focus) === key(p.name)}
                     approvals={approvals.filter((a) => key(a.stage) === key(p.name))}
                     artifacts={artifacts.filter((a) => a.stage && key(a.stage) === key(p.name)).length}
                     onJob={onJob}
@@ -134,9 +136,13 @@ export function StageGraph({ plan, timeline, history, approvals, artifacts, onJo
 
 const LINE = 'flex items-center gap-2';
 
-function Station({ p, plan, s: current, attempts, approvals: all, artifacts, onJob, onReview, rerun }) {
+function Station({ p, plan, s: current, attempts, focused, approvals: all, artifacts, onJob, onReview, rerun }) {
   const id = useId();
-  const [open, setOpen] = useState(false);
+  const card = useRef(null);
+  const [open, setOpen] = useState(focused);
+  useEffect(() => {
+    if (focused) card.current?.scrollIntoView({ block: 'center' });
+  }, [focused]);
   const [picked, setPicked] = useState(null); // an earlier attempt the card shows
   const [rerunning, setRerunning] = useState(null); // {mode, label} of the confirm dialog
   const s = attempts.length ? shownAttempt(attempts, picked) : current;
@@ -153,7 +159,7 @@ function Station({ p, plan, s: current, attempts, approvals: all, artifacts, onJ
   const ask = (b) => setRerunning(b);
   const first = stageLog(s); // where the title opens
   return (
-    <li className="rounded-ctl border border-rule bg-panel" data-stage={key(p.name)}>
+    <li ref={card} className={`rounded-ctl border bg-panel ${focused ? 'border-ink' : 'border-rule'}`} data-stage={key(p.name)} aria-current={focused ? 'true' : undefined}>
       <div data-head className="flex items-center gap-2.5 px-3.5 pt-3 pb-1">
         <Icon name={lamp} size={22} />
         <h3 className="min-w-0 flex-1 text-base font-bold font-stretch-[108%] [overflow-wrap:anywhere]">
@@ -234,7 +240,7 @@ function Station({ p, plan, s: current, attempts, approvals: all, artifacts, onJ
         )}
         <ul className="grid gap-1.5 text-[12.5px]" aria-label={`Jobs of ${named(p.name)}`}>
           {jobs.map((j, i) => {
-            const log = j.id && !s.supersededAt && firstLog(j);
+            const log = j.id && firstLog(j);
             return (
               <li key={j.id ?? i} className="flex items-center gap-2">
                 <Icon name={statusOf(j).lamp} size={16} />

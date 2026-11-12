@@ -4,7 +4,7 @@
 // "Existing YAML file" starter opens a panel that checks a file on the branch.
 import { useEffect, useId, useState } from 'react';
 import { api } from '../../lib/api.js';
-import { DEFAULT_PATH, checkKey, failure, found } from '../../lib/wizard.js';
+import { DEFAULT_PATH, checkKey, failure, found, suggest } from '../../lib/wizard.js';
 import { useAction, usePoll } from '../../hooks.js';
 import { Diagnostics } from '../../ui/Diagnostics.jsx';
 import { Field } from '../../ui/Field.jsx';
@@ -69,12 +69,15 @@ export default function Configure({ project, state, onBranch, onTemplate, onExis
 }
 
 // ExistingFile checks a pipeline file on the branch. Opening it reads the branch once, so every
-// YAML file on it is listed at once, under any name; picking one checks it, and a path can still
-// be typed. The diagnostics of a typed path wait for a Check.
+// YAML file on it is listed at once (at most 500), under any name, with a filter box; picking one
+// checks it. A path can still be typed, which is the way in when the listing fails. The
+// diagnostics of a typed path wait for a Check.
 function ExistingFile({ project, state, onContinue }) {
   const id = useId();
   const [path, setPath] = useState(state.path || DEFAULT_PATH);
   const [result, setResult] = useState(null); // {key, shown, ...check}
+  const [filter, setFilter] = useState('');
+  const [listing, setListing] = useState(true); // the first read of the branch is under way
   const act = useAction();
   const key = checkKey(state.connection, state.repo, state.branch, path.trim());
 
@@ -93,11 +96,13 @@ function ExistingFile({ project, state, onContinue }) {
   };
   useEffect(() => {
     setResult(null);
-    run(path.trim(), true);
+    setListing(true);
+    run(path.trim(), true).finally(() => setListing(false));
   }, [state.branch]);
 
   const current = result?.key === key ? result : null;
   const candidates = result?.candidates ?? [];
+  const shown = suggest(candidates, filter);
   const submit = (e) => {
     e.preventDefault();
     if (path.trim() && !act.busy) run(path.trim(), false);
@@ -107,10 +112,23 @@ function ExistingFile({ project, state, onContinue }) {
       {candidates.length > 0 && (
         <div className="mb-3.5">
           <p className="mb-1 text-sm font-semibold text-ink-2" id={`${id}-files`}>
-            YAML files on {state.branch} ({candidates.length})
+            YAML files on {state.branch} ({result.candidatesTruncated ? `the first ${candidates.length}` : candidates.length})
           </p>
+          {candidates.length > 8 && (
+            <input
+              type="search"
+              className="mb-1.5"
+              aria-label={`Filter the YAML files on ${state.branch}`}
+              placeholder="Filter by path"
+              autoComplete="off"
+              spellCheck={false}
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+            />
+          )}
+          {shown.length === 0 && <p className="text-sm text-ink-2">No file path contains {filter.trim()}.</p>}
           <ul className="max-h-56 overflow-auto rounded-ctl border border-rule" aria-labelledby={`${id}-files`}>
-            {candidates.map((c) => (
+            {shown.map((c) => (
               <li key={c} className={ROW_RULE}>
                 <button
                   type="button"
@@ -127,6 +145,11 @@ function ExistingFile({ project, state, onContinue }) {
             ))}
           </ul>
         </div>
+      )}
+      {listing && !result && (
+        <p className="mb-3 text-sm text-ink-2" role="status">
+          Listing the YAML files on {state.branch}
+        </p>
       )}
       <Field label="YAML path" hint={candidates.length > 0 ? 'Pick a file above, or type a path. Any file name works.' : 'The path of the file in the repository, from its root. Any file name works.'}>
         <input value={path} autoComplete="off" spellCheck={false} onChange={(e) => setPath(e.target.value)} />

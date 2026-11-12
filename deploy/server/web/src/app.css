@@ -388,7 +388,7 @@
     position: fixed;
     left: var(--tip-x, 64px);
     top: var(--tip-y, 0);
-    translate: 0 -50%;
+    translate: var(--tip-shift, 0) -50%;
     z-index: 70;
     padding: 4px 9px;
     border-radius: var(--radius-chip);

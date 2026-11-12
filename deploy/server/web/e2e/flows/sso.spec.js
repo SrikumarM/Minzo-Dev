@@ -9,8 +9,12 @@ test.use({ storageState: as('admin') });
 
 test('an admin adds a provider and a new person signs in with it', async ({ page, browser }) => {
   try {
+    // the old address opens the SSO tab of Users
     await page.goto('/admin/sign-in');
-    await expect(page.getByRole('heading', { level: 1, name: 'Sign-in' })).toBeVisible();
+    await expect(page).toHaveURL(/\/admin\/users\/sso$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Users' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'SSO' })).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('link', { name: 'MFA' })).toBeVisible();
     await expect(page.getByText('/api/auth/oidc/callback')).toBeVisible();
     // the header's button; the empty list repeats it
     await page.getByRole('button', { name: 'Add provider' }).first().click();
@@ -27,8 +31,7 @@ test('an admin adds a provider and a new person signs in with it', async ({ page
     await expect(row.getByText('Enabled')).toBeVisible();
     await expect(row.getByText('Created on first sign-in')).toBeVisible();
 
-    await page.getByRole('button', { name: 'More actions for Corp' }).click();
-    await page.getByRole('menuitem', { name: 'Test' }).click();
+    await page.getByRole('button', { name: 'Test Corp' }).click();
     await expect(page.getByText('Corp answered')).toBeVisible();
     await shot(page, 'sign-in-admin');
 

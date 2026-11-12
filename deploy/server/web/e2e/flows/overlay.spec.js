@@ -4,7 +4,7 @@
 // leaves, on Escape and on a second click of its trigger; a select list is as wide as its field,
 // inside the viewport, never clipped by the dialog around it, and opens above the field on a short
 // viewport; Escape closes the list and leaves the dialog open.
-import { test, expect, as, shot } from '../setup.mjs';
+import { test, expect, as, seed, shot } from '../setup.mjs';
 
 test.use({ storageState: as('admin') });
 
@@ -48,8 +48,9 @@ async function geometry(list, field) {
 
 test.describe('AE7: menus and selects close on their own', () => {
   test('an overflow menu closes on an outside click, on focus leaving, on Escape and on its button', async ({ page }) => {
-    await page.goto('/admin/roles');
-    const more = page.getByRole('button', { name: 'More actions for Own' });
+    // the admin tables use icon buttons now (ADR 0052); the run page keeps its overflow menu
+    await page.goto(`/runs/${seed().runs['deploy-halt'].id}`);
+    const more = page.getByRole('button', { name: 'More actions for this run' });
     await closesEveryWay(page, {
       open: () => more.click(),
       panel: page.getByRole('menu'),

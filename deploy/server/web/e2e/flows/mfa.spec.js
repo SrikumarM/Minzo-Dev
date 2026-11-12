@@ -97,9 +97,11 @@ test('set up two-step sign-in, sign in, resync, reset it yourself, and an admin 
   // An admin resyncs mfa.user from two codes read out: 8 minutes fast.
   const admin = await browser.newContext({ storageState: as('admin') });
   const a = await admin.newPage();
-  await a.goto('/admin/users');
-  await a.getByRole('button', { name: 'More actions for mfa.user' }).click();
-  await a.getByRole('menuitem', { name: 'Resync two-step sign-in' }).click();
+  // Users > MFA lists it: on, with its set-up date and the recovery codes left.
+  await a.goto('/admin/users/mfa');
+  const mfaRow = a.getByRole('row').filter({ hasText: 'mfa.user' });
+  await expect(mfaRow.getByText('On', { exact: true })).toBeVisible();
+  await a.getByRole('button', { name: 'Resync two-step sign-in of mfa.user' }).click();
   dialog = a.getByRole('dialog', { name: 'Resync two-step sign-in of mfa.user?' });
   [c1, c2] = pair(secret, 480000);
   await dialog.getByLabel('Code shown now').fill(c1);
@@ -118,13 +120,13 @@ test('set up two-step sign-in, sign in, resync, reset it yourself, and an admin 
 
   // An admin resets it.
   await a.reload();
-  await a.getByRole('button', { name: 'More actions for mfa.user' }).click();
-  await a.getByRole('menuitem', { name: 'Reset two-step sign-in' }).click();
+  await a.getByRole('button', { name: 'Reset two-step sign-in of mfa.user' }).click();
   await a.getByRole('dialog').getByRole('button', { name: 'Reset two-step sign-in' }).click();
   await expect(a.getByText('Two-step sign-in of mfa.user reset')).toBeVisible();
-  await a.getByRole('button', { name: 'More actions for mfa.user' }).click();
-  await expect(a.getByRole('menuitem', { name: 'Reset password' })).toBeVisible();
-  await expect(a.getByRole('menuitem', { name: 'Reset two-step sign-in' })).toHaveCount(0);
-  await expect(a.getByRole('menuitem', { name: 'Resync two-step sign-in' })).toHaveCount(0);
+  await expect(mfaRow.getByText('Off', { exact: true })).toBeVisible();
+  await expect(a.getByRole('button', { name: 'Reset two-step sign-in of mfa.user' })).toHaveCount(0);
+  await expect(a.getByRole('button', { name: 'Resync two-step sign-in of mfa.user' })).toHaveCount(0);
+  // your own row has no admin action
+  await expect(a.getByRole('button', { name: 'Reset two-step sign-in of admin' })).toHaveCount(0);
   await admin.close();
 });

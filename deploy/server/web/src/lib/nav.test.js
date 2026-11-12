@@ -199,6 +199,17 @@ test('project screens follow the project assignment over the global one, and nee
   assert.equal(items(undefined).includes('Delivery: Pipelines'), false);
 });
 
+test('auth.view alone shows Users, linked to its SSO tab', () => {
+  const cat = [...CATALOGUE, { id: 'auth.view', screen: 'Sign-in', judged: 'global' }];
+  const only = sidebar(cat, { global: { 'auth.view': 'all' }, projects: {} }).groups.flatMap((g) => g.items);
+  assert.deepEqual(
+    only.map((i) => [i.label, i.href]),
+    [['Users', '/admin/users/sso']],
+  );
+  const both = sidebar(cat, { global: { 'auth.view': 'all', 'users.view': 'all' }, projects: {} }).groups.flatMap((g) => g.items);
+  assert.equal(both.find((i) => i.label === 'Users').href, '/admin/users');
+});
+
 test('can judges a permission like the server: project role first, global-only on the global role', () => {
   const cat = [...CATALOGUE, { id: 'runs.cancel', screen: 'Pipelines', judged: 'project' }, { id: 'users.create', screen: 'Users', judged: 'global' }];
   const effective = {

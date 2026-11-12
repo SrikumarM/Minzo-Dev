@@ -16,10 +16,10 @@ test('stageLog opens the first job that has a log, at its first failed step', ()
   assert.deepEqual(stageLog({ jobs: [job(0), job(6, [{ seq: 2, result: 'Succeeded' }, { seq: 3, result: 'Failed' }])] }), { dispatchId: 6, seq: 3 });
 });
 
-test('stageLog is undefined for a stage with no job to open, or one a rerun superseded', () => {
+test('stageLog is undefined for a stage with no job to open; an earlier attempt still opens', () => {
   assert.equal(stageLog({ jobs: [] }), undefined);
   assert.equal(stageLog({ jobs: [{ name: 'pending', dispatches: [] }] }), undefined);
-  assert.equal(stageLog({ supersededAt: '2026-11-02T00:00:00Z', jobs: [job(5)] }), undefined);
+  assert.deepEqual(stageLog({ supersededAt: '2026-11-02T00:00:00Z', jobs: [job(5)] }), { dispatchId: 5, seq: null });
 });
 
 test('backTarget goes back in history after an in-app move and to the parent list otherwise', () => {

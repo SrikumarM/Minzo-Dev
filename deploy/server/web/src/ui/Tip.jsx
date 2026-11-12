@@ -2,7 +2,8 @@
 //
 // Tip: a tooltip for an icon-only control, drawn by CSS from data-tip (app.css) so no scroller
 // around the control can clip it. The one script is aim: on pointer enter and on focus it writes
-// where the tip goes (right of the control, centred on it) as two custom properties through CSSOM,
+// where the tip goes (right of the control, centred on it; left of it near the window's right
+// edge, as for a table's row actions) as custom properties through CSSOM,
 // which the CSP allows. title stays for touch and screen readers. Props: label, children (one
 // element that takes data attributes and handlers: an anchor or a button).
 import { cloneElement } from 'react';
@@ -10,7 +11,9 @@ import { cloneElement } from 'react';
 function aim(e) {
   const el = e.currentTarget;
   const r = el.getBoundingClientRect();
-  el.style.setProperty('--tip-x', `${r.right + 8}px`);
+  const left = r.right + 240 > innerWidth;
+  el.style.setProperty('--tip-x', `${left ? r.left - 8 : r.right + 8}px`);
+  el.style.setProperty('--tip-shift', left ? '-100%' : '0');
   el.style.setProperty('--tip-y', `${r.top + r.height / 2}px`);
 }
 

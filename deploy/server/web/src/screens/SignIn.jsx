@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Administration > Sign-in (ADR 0048): the single sign-on providers and the two sign-in settings.
+// Administration > Users > SSO (ADR 0048, ADR 0052): the single sign-on providers and the sign-in
+// settings; /admin/sign-in redirects here.
 // Design: the Backups pattern, nothing new: a page header with the add button, the settings as a
-// short panel of two checkboxes, one table of providers with row actions in an overflow menu, and
+// short panel of two checkboxes, one table of providers with Test, Edit and Delete as icon buttons, and
 // the provider form in a Dialog. The redirect URI sits in the header's description with Copy,
 // because it is the one value an admin must carry to the provider's console.
 import { useState } from 'react';
@@ -14,11 +15,12 @@ import { CopyButton } from '../ui/Copy.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
 import { CHECK, Field } from '../ui/Field.jsx';
-import { OverflowMenu } from '../ui/OverflowMenu.jsx';
+import { IconButton } from '../ui/IconButton.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { Table } from '../ui/Table.jsx';
 import { useToast } from '../ui/Toast.jsx';
+import { USERS_HEADER, UserTabs } from './Users.jsx';
 
 export default function SignIn({ session }) {
   const list = usePoll(() => api('/api/auth/providers'), 30000);
@@ -42,7 +44,8 @@ export default function SignIn({ session }) {
   const redirect = list.data?.redirectUri;
   return (
     <>
-      <PageHeader title="Sign-in" description="Single sign-on through OpenID Connect providers, and what local accounts must do to sign in." actions={add} />
+      <PageHeader title="Users" description={USERS_HEADER} actions={add} />
+      <UserTabs current="sso" session={session} />
       <Settings manage={manage} />
       {redirect && (
         <p className="mt-[34px] mb-2 flex flex-wrap items-center gap-2 text-ink-2">
@@ -63,14 +66,11 @@ export default function SignIn({ session }) {
                 <td>{p.enabled ? <Chip lamp="succeeded">Enabled</Chip> : <Chip lamp="disabled">Disabled</Chip>}</td>
                 {manage && (
                   <td className="w-px text-right">
-                    <OverflowMenu
-                      label={`More actions for ${p.name}`}
-                      items={[
-                        { label: 'Test', onSelect: () => test(p) },
-                        { label: 'Edit', onSelect: () => setEditing(p) },
-                        { label: 'Delete', danger: true, onSelect: () => setDeleting(p) },
-                      ]}
-                    />
+                    <span className="inline-flex items-center gap-0.5 whitespace-nowrap">
+                      <IconButton icon="resync" label={`Test ${p.name}`} onClick={() => test(p)} />
+                      <IconButton icon="rename" label={`Edit ${p.name}`} onClick={() => setEditing(p)} />
+                      <IconButton icon="trash" label={`Delete ${p.name}`} danger onClick={() => setDeleting(p)} />
+                    </span>
                   </td>
                 )}
               </tr>

@@ -334,3 +334,16 @@ test('approvalsOfAttempt keeps the approvals of the attempt a stage card shows',
   assert.deepEqual(approvalsOfAttempt(all, undefined).map((x) => x.id), [1, 4]);
   assert.equal(checksLine({ status: 'waiting' }, approvalsOfAttempt([{ ...a(5, 1), status: 'pending' }, { ...a(6, 2), status: 'pending' }], 2)), '1 check in progress');
 });
+
+test('withAttempt lists the earlier attempt of the stage a picked log belongs to', async () => {
+  const { withAttempt } = await import('./run.js');
+  const job = (id) => ({ id, name: 'j', dispatches: [{ id, steps: [] }] });
+  const build = { name: 'Build', attempt: 1, jobs: [job(1)] };
+  const deploy1 = { name: 'Deploy', attempt: 1, supersededAt: '2026-11-01T00:00:00Z', jobs: [job(2)] };
+  const deploy2 = { name: 'Deploy', attempt: 2, jobs: [job(3)] };
+  const timeline = { runId: 7, stages: [build, deploy2] };
+  const history = [build, deploy1, deploy2];
+  assert.deepEqual(withAttempt(timeline, history, 2).stages, [build, deploy1]);
+  assert.equal(withAttempt(timeline, history, 3), timeline);
+  assert.equal(withAttempt(timeline, history, null), timeline);
+});

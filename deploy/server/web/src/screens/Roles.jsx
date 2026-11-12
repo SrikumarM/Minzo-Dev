@@ -13,7 +13,7 @@ import { Chip } from '../ui/Chip.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
 import { Field } from '../ui/Field.jsx';
 import { Glyph } from '../ui/Glyph.jsx';
-import { OverflowMenu } from '../ui/OverflowMenu.jsx';
+import { IconButton } from '../ui/IconButton.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { Table } from '../ui/Table.jsx';
@@ -43,10 +43,11 @@ export default function Roles({ session }) {
       New role
     </button>
   );
-  const menu = (r) =>
+  const actions = (r) =>
     [
-      may('roles.create') && { label: 'Clone', onSelect: () => setOpen({ kind: 'clone', role: r }) },
-      r.id !== ADMIN && may('roles.delete') && { label: 'Delete', danger: true, onSelect: () => setOpen({ kind: 'delete', role: r }) },
+      r.id !== ADMIN && (may('roles.edit') ? { icon: 'rename', label: `Edit ${r.name}`, kind: 'edit' } : { icon: 'view', label: `View ${r.name}`, kind: 'view' }),
+      may('roles.create') && { icon: 'clone', label: `Clone ${r.name}`, kind: 'clone' },
+      r.id !== ADMIN && may('roles.delete') && { icon: 'trash', label: `Delete ${r.name}`, kind: 'delete', danger: true },
     ].filter(Boolean);
 
   return (
@@ -57,7 +58,6 @@ export default function Roles({ session }) {
         {(d) => (
           <Table label="Roles" head={['Role', { label: 'Permissions', num: true }, { label: 'Users', num: true }, '']}>
             {shown(d).map((r) => {
-              const items = menu(r);
               const locked = r.id === ADMIN;
               return (
                 <tr key={r.id}>
@@ -73,13 +73,10 @@ export default function Roles({ session }) {
                   <td className="num">{locked ? 'All' : Object.keys(r.grants ?? {}).length}</td>
                   <td className="num">{r.holders?.length ?? 0}</td>
                   <td className="w-px text-right">
-                    <span className="inline-flex items-center gap-1 whitespace-nowrap">
-                      {!locked && (
-                        <button type="button" className="text" aria-label={`${may('roles.edit') ? 'Edit' : 'View'} ${r.name}`} onClick={() => setOpen({ kind: may('roles.edit') ? 'edit' : 'view', role: r })}>
-                          {may('roles.edit') ? 'Edit' : 'View'}
-                        </button>
-                      )}
-                      {items.length > 0 && <OverflowMenu label={`More actions for ${r.name}`} items={items} />}
+                    <span className="inline-flex items-center gap-0.5 whitespace-nowrap">
+                      {actions(r).map((a) => (
+                        <IconButton key={a.kind} icon={a.icon} label={a.label} danger={a.danger} onClick={() => setOpen({ kind: a.kind, role: r })} />
+                      ))}
                     </span>
                   </td>
                 </tr>

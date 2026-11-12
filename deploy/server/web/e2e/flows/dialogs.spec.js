@@ -16,8 +16,7 @@ const openForm = async (page) => {
 
 const openConfirmation = async (page) => {
   await page.goto('/admin/users');
-  await page.getByRole('button', { name: 'More actions for relmgr' }).click();
-  await page.getByRole('menuitem', { name: 'Reset password' }).click();
+  await page.getByRole('button', { name: 'Reset the password of relmgr' }).click();
   return page.getByRole('dialog', { name: 'Reset the password of relmgr?' });
 };
 

@@ -251,14 +251,23 @@ export function firstLog(job) {
 }
 
 // stageLog is where the title of a stage card opens: the log of the first job that has one, or
-// undefined for a stage that ran no job (or whose attempt a rerun superseded).
+// undefined for a stage that ran no job. An earlier attempt's logs open too: they stay with its rows.
 export function stageLog(stage) {
-  if (stage.supersededAt) return undefined;
   for (const j of stage.jobs) {
     const log = j.id && firstLog(j);
     if (log) return log;
   }
   return undefined;
+}
+
+// withAttempt is the timeline the Jobs view lists: the current attempts, except that the stage of
+// dispatchId shows the earlier attempt it belongs to, so a log picked on an earlier attempt opens
+// with that attempt's jobs beside it.
+export function withAttempt(timeline, history, dispatchId) {
+  const has = (s) => s.jobs.some((j) => j.dispatches.some((d) => d.id === dispatchId));
+  const old = dispatchId != null && history.find((s) => s.supersededAt && has(s));
+  if (!old) return timeline;
+  return { ...timeline, stages: timeline.stages.map((s) => (s.name.toLowerCase() === old.name.toLowerCase() ? old : s)) };
 }
 
 // artifactDownloadPath is the route that redirects to a presigned download of a run's artifact.

@@ -47,15 +47,14 @@ const GROUPS = [
     items: [
       // Projects (list and New project) is reachable with no project at all, which the switcher is not.
       { screen: 'Projects', icon: 'projects', path: '/admin/projects', routes: ['projects'] },
-      { screen: 'Users', icon: 'users', path: '/admin/users', routes: ['users'] },
+      // Users has the tabs Users, MFA and SSO (ADR 0052); a holder of auth.view alone sees it, opening on SSO.
+      { screen: 'Users', icon: 'users', path: '/admin/users', or: 'auth.view', without: ['users.view', '/admin/users/sso'], routes: ['users', 'users-mfa', 'users-sso'] },
       { screen: 'Roles', icon: 'roles', path: '/admin/roles', routes: ['roles'] },
       { screen: 'Audit log', icon: 'audit', path: '/admin/audit', routes: ['audit'] },
       // The global default policy: shown to a holder of retention.defaults.edit, which has no .view of its own.
       { screen: 'Retention defaults', icon: 'retention-defaults', path: '/admin/retention', perm: 'retention.defaults.edit', routes: ['retention-default'] },
       // Database backups (ADR 0047, ADR 0049): one screen, tabs Overview, Jobs and Destinations, for a holder of backups.view.
       { screen: 'Database backups', icon: 'backups', path: '/admin/backups', perm: 'backups.view', routes: ['backups', 'backup-jobs', 'backup-destinations'] },
-      // Single sign-on providers and the sign-in settings (ADR 0048).
-      { screen: 'Sign-in', icon: 'sign-in', path: '/admin/sign-in', perm: 'auth.view', routes: ['sign-in'] },
     ],
   },
 ];
@@ -87,9 +86,10 @@ export const can = (catalogue, effective, perm, project) => Boolean(scopeOf(cata
 // ignore case (R3), so a remembered or typed spelling still finds its project.
 export const stored = (projects, name) => (name ? projects.find((p) => p.toLowerCase() === String(name).toLowerCase()) : undefined);
 
-const shows = (catalogue, effective, { screen, rest, perm }, project) =>
+const shows = (catalogue, effective, { screen, rest, perm, or }, project) =>
   (rest === undefined || project != null) &&
-  (perm ? can(catalogue, effective, perm, project) : catalogue.some((e) => e.screen === screen && e.id.endsWith('.view') && can(catalogue, effective, e.id, project)));
+  ((or && can(catalogue, effective, or, project)) ||
+    (perm ? can(catalogue, effective, perm, project) : catalogue.some((e) => e.screen === screen && e.id.endsWith('.view') && can(catalogue, effective, e.id, project))));
 
 const byName = (a, b) => a.toLowerCase().localeCompare(b.toLowerCase()) || (a < b ? -1 : a > b ? 1 : 0);
 

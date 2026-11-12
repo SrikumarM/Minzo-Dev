@@ -14,7 +14,7 @@ import { api } from '../lib/api.js';
 import { allPages } from '../lib/dashboard.js';
 import { runTitle } from '../lib/pipelines.js';
 import { projectPath } from '../lib/router.js';
-import { autoPick, banner, canRedeploy, currentStages, finalFresh, myPin } from '../lib/run.js';
+import { autoPick, banner, canRedeploy, currentStages, finalFresh, myPin, withAttempt } from '../lib/run.js';
 import { statusOf } from '../lib/status.js';
 import { navigate, useAction, usePoll } from '../hooks.js';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
@@ -56,7 +56,7 @@ export default function Run(props) {
   return <RunPage key={props.id} {...props} />;
 }
 
-function RunPage({ id, session }) {
+function RunPage({ id, session, query }) {
   const last = useRef(null);
   const toast = useToast();
   // shortcut: gitStatus is not refreshed after the run is final, so a status delivered later shows only on reload; poll it on its own if that matters (TD-85)
@@ -224,6 +224,7 @@ function RunPage({ id, session }) {
                     plan={run.plan}
                     timeline={timeline}
                     history={history}
+                    focus={query?.get('stage')}
                     approvals={approvals}
                     artifacts={run.artifacts}
                     onJob={pick}
@@ -236,7 +237,7 @@ function RunPage({ id, session }) {
               ) : (
                 <Jobs
                   run={run}
-                  timeline={timeline}
+                  timeline={withAttempt(timeline, history, sel?.dispatchId)}
                   picked={sel}
                   onPick={pick}
                   pipeline={pipeline?.name}

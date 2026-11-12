@@ -114,8 +114,10 @@ test('an existing file is checked, its diagnostics shown, and Save and run queue
   await toConfigure(page);
   await row(page, /^Existing YAML file/).click();
   const path = page.getByLabel('YAML path');
-  // opening the panel read the usual place once: the file that exists is suggested
+  // opening the panel read the usual place once: the file that exists is suggested, and every
+  // YAML file on the branch is listed to pick from
   await expect(page.getByText('pipeline.yml')).toBeVisible();
+  await expect(page.getByText(/^YAML files on main \(\d+\)$/)).toBeVisible();
   await path.fill('ci/missing.yml');
   await page.getByRole('button', { name: 'Check', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('There is no ci/missing.yml on main.');

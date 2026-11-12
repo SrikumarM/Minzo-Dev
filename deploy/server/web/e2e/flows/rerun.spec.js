@@ -71,6 +71,10 @@ test.describe('as relmgr', () => {
     await verify.getByRole('combobox', { name: 'Attempt of Verify' }).selectOption({ label: 'Attempt 1, Failed' });
     await expect(verify).toContainText('Attempt 1 of 2');
     await expect(verify).toContainText('Failed');
+    // a job of the earlier attempt opens its own log: the Jobs view lists that attempt
+    await verify.getByRole('list', { name: 'Jobs of Verify' }).getByRole('button').first().click();
+    await expect(page.getByRole('region', { name: 'Job details' })).not.toBeEmpty();
+    await page.getByRole('button', { name: 'Stages', exact: true }).click();
     await verify.getByRole('combobox', { name: 'Attempt of Verify' }).selectOption({ label: 'Attempt 2, Succeeded' });
 
     await approve(page);

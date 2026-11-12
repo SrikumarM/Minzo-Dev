@@ -4,7 +4,7 @@
 // Overview shows the database's size, its table sizes and each job's last and next backup;
 // Destinations lists the S3 buckets and local folders (ADR 0050) backups go to, with Test; Jobs lists the scheduled jobs, each
 // with Run now and its history, from which a backup can be restored. Design: the Robots and Notifications pattern, nothing new: a page
-// header with the create button, one table, forms in a md Dialog, row actions in an overflow menu.
+// header with the create button, one table, forms in a md Dialog, row actions as icon buttons.
 // The restore is the one loud moment: a danger dialog with the warning box, the key fingerprint the
 // file must match, the database name typed to confirm, and the master key acknowledgement only when
 // the server asks for it.
@@ -17,7 +17,7 @@ import { Chip } from '../ui/Chip.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
 import { CHECK, Field } from '../ui/Field.jsx';
-import { OverflowMenu } from '../ui/OverflowMenu.jsx';
+import { IconButton } from '../ui/IconButton.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { Table } from '../ui/Table.jsx';
@@ -70,14 +70,11 @@ export function BackupDestinations({ session }) {
                 <td className="num">{x.jobs}</td>
                 {manage && (
                   <td className="w-px text-right">
-                    <OverflowMenu
-                      label={`More actions for ${x.name}`}
-                      items={[
-                        { label: 'Test', onSelect: () => test(x) },
-                        { label: 'Edit', onSelect: () => setEditing(x) },
-                        { label: 'Delete', danger: true, onSelect: () => setDeleting(x) },
-                      ]}
-                    />
+                    <span className="inline-flex items-center gap-0.5 whitespace-nowrap">
+                      <IconButton icon="resync" label={`Test ${x.name}`} onClick={() => test(x)} />
+                      <IconButton icon="rename" label={`Edit ${x.name}`} onClick={() => setEditing(x)} />
+                      <IconButton icon="trash" label={`Delete ${x.name}`} danger onClick={() => setDeleting(x)} />
+                    </span>
                   </td>
                 )}
               </tr>
@@ -330,15 +327,16 @@ export default function BackupJobs({ session }) {
                   <RunChip run={j.lastRun} /> {j.lastRun && <Time iso={j.lastRun.queuedAt} />}
                 </td>
                 <td className="w-px text-right">
-                  <OverflowMenu
-                    label={`More actions for ${j.name}`}
-                    items={[
-                      { label: 'History', onSelect: () => setHistory(j.id) },
-                      manage && { label: 'Run now', onSelect: () => run(j) },
-                      manage && { label: 'Edit', onSelect: () => setEditing(j) },
-                      manage && { label: 'Delete', danger: true, onSelect: () => setDeleting(j) },
-                    ].filter(Boolean)}
-                  />
+                  <span className="inline-flex items-center gap-0.5 whitespace-nowrap">
+                    <IconButton icon="history" label={`History of ${j.name}`} onClick={() => setHistory(j.id)} />
+                    {manage && (
+                      <>
+                        <IconButton icon="play" label={`Run ${j.name} now`} onClick={() => run(j)} />
+                        <IconButton icon="rename" label={`Edit ${j.name}`} onClick={() => setEditing(j)} />
+                        <IconButton icon="trash" label={`Delete ${j.name}`} danger onClick={() => setDeleting(j)} />
+                      </>
+                    )}
+                  </span>
                 </td>
               </tr>
             ))}
