@@ -25,17 +25,17 @@ are in [api/rest.md](api/rest.md#single-sign-on-and-second-factor).
   `https://ci.example.com`. The provider sends the browser back to
   **`<CI_PUBLIC_URL>/api/auth/oidc/callback`**, for example
   `https://ci.example.com/api/auth/oidc/callback`. Register exactly that redirect URI with the
-  provider. Administration › Sign-in shows it with a Copy button.
+  provider. Administration › Users › SSO shows it with a Copy button.
 - The server must reach the provider's issuer URL over https. A provider on a private network or
   on the same host is refused unless its "Allow an issuer on a private or loopback address" box is
   ticked. Link-local addresses (cloud metadata) are always refused. Provider calls do not use
   `HTTPS_PROXY`.
-- Administration › Sign-in needs `auth.view` to see and `auth.manage` to change. Only Admin holds
+- Administration › Users › SSO needs `auth.view` to see and `auth.manage` to change. Only Admin holds
   them by default.
 
 ## Add a provider
 
-On **Administration › Sign-in**, select **Add provider** and fill in:
+On **Administration › Users › SSO**, select **Add provider** and fill in:
 
 | Field | What to enter |
 | --- | --- |
@@ -145,15 +145,15 @@ the provider decides whether to ask for a second factor, so require one there.
   now, wait for the next one, and type that too. The server finds how far the clock is off, up to
   10 minutes either way, and follows it from then on. Resync is on **My account > Two-step
   sign-in**, and on the sign-in code step after a refused code. An admin can also resync a user
-  under **Users > Resync two-step sign-in**, typing two codes the user reads out. Codes already
+  under **Users > MFA > Resync**, typing two codes the user reads out. Codes already
   used never resync, so a phone whose clock was set back works again once real time passes the
   last code it used.
 - **Phone lost or replaced, codes at hand.** Sign in with a recovery code if needed, then use
   **My account > Two-step sign-in > Reset**. It asks for your password and a current code or an
   unused recovery code, removes the old key and recovery codes, and ends your other sessions. Set
   it up again on the new phone; when two-step sign-in is required, set-up opens straight away.
-- **No device and no recovery codes.** An admin with "Reset passwords" uses **Reset two-step
-  sign-in** on the Users screen after checking who is asking. It also ends the user's sessions.
+- **No device and no recovery codes.** An admin with "Reset passwords" uses **Reset** on the MFA tab
+  of Users after checking who is asking. It also ends the user's sessions.
   The user then signs in with the password alone and sets it up again.
 
 The admin resync and reset refuse your own account: an admin uses My account like everyone else.

@@ -464,12 +464,11 @@ A menu shows only to a user whose role holds that screen's `.view` permission ([
 | Project settings | **Notifications** | Channels to email, Slack, Microsoft Teams, Discord, Google Chat, Telegram or any webhook, and the run, approval, deployment and agent events they receive. Each app gets its own message with the status, branch, who queued the run, duration and a link. URLs and bot tokens are encrypted and never shown again. Email needs the `CI_SMTP_*` settings. Set-up of each app: [docs/notifications.md](docs/notifications.md). |
 | Project settings | **Retention** | How many runs and days this project keeps, and its cache limits. Inherits from Retention defaults. |
 | Administration | **Projects** | Create, rename and delete projects. |
-| Administration | **Users** | Create users, assign roles globally or per project, disable, reset a password, resync or reset two-step sign-in. |
+| Administration | **Users** | Tabs Users, MFA and SSO. Users: create users, assign roles globally or per project, disable, delete, reset a password. MFA: each user's two-step sign-in, with resync and reset. SSO: single sign-on (OIDC) providers and the sign-in settings: require SSO for non-admins, require two-step sign-in, link users by verified email, auto-create users, group-to-role mappings. See [Sign-in: SSO and two-step](#sign-in-sso-and-two-step). |
 | Administration | **Roles** | Define roles from the fixed permission catalogue; each grant covers **All** items or the user's **Own**. |
 | Administration | **Audit log** | Every security-relevant action, in a tamper-evident hash chain. Filter by actor, action, target and time, search, see before and after values, export CSV. |
 | Administration | **Retention defaults** | The global retention policy that projects and pipelines inherit. |
 | Administration | **Database backups** | Three tabs. **Overview**: the database size, the PostgreSQL version, the size of every table (data, indexes, estimated rows) and each job's last and next backup. **Jobs**: scheduled backups with a destination, a 5-field cron (UTC), how many to keep and the recipient **public key**; **Run now**, a history (size, duration, status), and **Restore** from a history row. **Destinations**: a **Type** of S3 bucket (name, bucket, optional prefix, endpoint and region, using the artifact store's credentials; the artifact bucket itself is refused) or Local folder (a folder under `CI_BACKUP_DIR`, on the database's host, so copy it off the host); **Test** writes and deletes a probe object. See [Database backup and restore](#database-backup-and-restore). |
-| Administration | **Sign-in** | Single sign-on (OIDC) providers and the sign-in settings: require SSO for non-admins, require two-step sign-in, link users by verified email, auto-create users, group-to-role mappings. See [Sign-in: SSO and two-step](#sign-in-sso-and-two-step). |
 | (bottom) | **Guide** | The documentation of every task this server has, and the pipeline-writing references, inside the app. |
 | (bottom) | **My account** | Change your password, set up, resync, reset or turn off two-step sign-in (authenticator app and recovery codes), and preferences: theme, time zone, date and time format, animation, and **Notifications for runs I queued**: your own email, Slack, Teams, Discord, Google Chat or Telegram destinations, each with the events it gets (a run you queued failed, succeeded, or waits for approval). |
 
@@ -517,7 +516,7 @@ What happens to the current data: it is **replaced** by the backup's, users and 
 
 Full guide: [docs/sso.md](docs/sso.md). Design: [ADR 0048](docs/adr/0048-oidc-sso-and-totp-mfa.md).
 
-**Single sign-on (OIDC)** works with Microsoft Entra ID, Keycloak, Okta, Google and any OpenID Connect provider. Add a provider in **Administration > Sign-in > Add provider**:
+**Single sign-on (OIDC)** works with Microsoft Entra ID, Keycloak, Okta, Google and any OpenID Connect provider. Add a provider in **Administration > Users > SSO > Add provider**:
 
 | Field | Meaning |
 |---|---|

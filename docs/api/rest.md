@@ -871,7 +871,8 @@ Permission: `pipelines.create` in `{p}`. Checks what the wizard is about to regi
 | `sha` | The commit the check read |
 | `content` | The file's text. Left out when the file is missing. Cut at 256 KiB, with `truncated: true` |
 | `diagnostics` | `severity`, `file`, `line`, `col` and `message`, as in [Errors](#errors) |
-| `candidates` | Every `.yml` and `.yaml` file at that commit, whatever its name, in path order, at most 200. The wizard lists them so the user picks the pipeline file |
+| `candidates` | Every `.yml` and `.yaml` file at that commit, whatever its name, in path order, at most 500. The wizard lists them so the user picks the pipeline file. The list comes from the fetched commit's tree, so it is the same for every git connection kind |
+| `candidatesTruncated` | `true` when the commit has more than 500 such files and `candidates` holds the first 500; absent otherwise |
 
 `branch` and `yamlPath` go together. `branch` is a branch name, with or without `refs/heads/`. `yamlPath` is a clean path inside the repository, at most 255 characters, naming a `.yml` or `.yaml` file. The check fetches only the newest commit of the branch. Repository resources of the same connection are pinned and read from throwaway mirrors, at most 5; a repository resource of another connection is not read, so a pipeline that needs one shows a diagnostic ([TD-132](../tech-debt.md#register)).
 
@@ -2418,11 +2419,12 @@ Users have no project, so these permissions are judged on the caller's global ro
 
 | Route | Permission | Does |
 |---|---|---|
-| `GET /api/users` | `users.view` | Lists users in id order; at Own, only the caller. Paginated |
+| `GET /api/users` | `users.view` | Lists users that are not deleted, in id order; at Own, only the caller. Paginated. A user with two-step sign-in on also has `mfaEnrolledAt` and `recoveryCodesLeft` (list only) |
 | `GET /api/users/{id}` | `users.view` | One user, shaped like [GET /api/me](#get-apime) without `effective` |
 | `POST /api/users` | `users.create`, signed-in session only | Creates a user |
 | `PATCH /api/users/{id}` | `users.edit` | Changes `displayName`, `email` and `roles` |
 | `POST /api/users/{id}/disable`, `POST /api/users/{id}/enable` | `users.disable` | Disables or enables the user (since M14b). Request body: none. Response `200 OK` with the user |
+| `DELETE /api/users/{id}` | `users.disable`, signed-in session only | Deletes the user (since ADR 0052). Request body `{"confirm": "<username>"}`. Response `204 No Content` |
 | `POST /api/users/{id}/password-reset` | `users.resetpassword`, signed-in session only | Issues a new one-time password |
 | `GET /api/users/{id}/tokens`, `DELETE /api/users/{id}/tokens/{tokenId}` | `users.tokens` | Lists or revokes the user's API tokens |
 
@@ -2438,21 +2440,22 @@ HTTP/1.1 201 Created
 ```
 
 - A username is 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, unique in any letter case (`409 conflict` otherwise). A display name is at most 100 characters, an email at most 254.
-- `roles` holds at most one global role (`"project": null`) and at most one role per project. An unknown role or project is `400`. Users are never deleted; disable them.
+- `roles` holds at most one global role (`"project": null`) and at most one role per project. An unknown role or project is `400`.
 - The one-time password is shown once. The user must replace it at first sign-in.
 - In `PATCH`, an absent field stays as it is, and `"roles": []` removes every role. Since M14b, `PATCH` changes the profile and the role assignments only: a body with `disabled` is `400 bad_request`, as an unknown field. Use the disable and enable routes.
 - Disabling a user ends their sessions and deletes their API tokens; enabling them brings none back. Disabling or enabling a user who already is so answers `200` and writes no audit row.
 - A password reset returns `{"oneTimePassword": "…"}`, ends the user's sessions and deletes their API tokens.
-- Audited as `user.create`, `user.update` (the changed profile fields), `role.assign` and `role.revoke` (one row per assignment added or removed), `user.disable`, `user.enable` and `user.password_reset`.
+- A delete keeps the user's row, so runs, approvals, leases and audit entries keep naming the user ([ADR 0052](../adr/0052-delete-user-and-users-tabs.md)): the row is marked deleted and disabled, its email and password are cleared, and its roles, sessions, API tokens, sign-in identities, second factor, stars and personal notification channels are deleted. A deleted user is `404` on every `/api/users/{id}` route and leaves the list. The username stays taken (`409 conflict` on a create). A `confirm` that is not the username exactly is `400 confirm_mismatch`; deleting yourself is `409 own_account`.
+- Audited as `user.create`, `user.update` (the changed profile fields), `role.assign` and `role.revoke` (one row per assignment added or removed), `user.disable`, `user.enable`, `user.delete` (the username and roles) and `user.password_reset`.
 
 Guards ([../rbac.md](../rbac.md#guards)):
 
 | Case | Response |
 |---|---|
 | A create or `PATCH` adds or removes an assignment whose role grants a permission the caller does not hold, in that assignment's project (globally for a global assignment), at the same or a wider scope | `403 escalation`, naming the missing permissions: `you do not hold roles.edit, users.disable` |
-| A password reset, disable or enable of a user who holds such an assignment: the action takes over or locks out the account, so the caller must cover every grant the user holds | `403 escalation` |
+| A password reset, disable, enable or delete of a user who holds such an assignment: the action takes over or locks out the account, so the caller must cover every grant the user holds | `403 escalation` |
 | A caller without a global Admin assignment changes their own role assignments, so no one makes themselves an approver | `403 self_assignment` |
-| A `PATCH` that removes, or a disable that ends, the last enabled global Admin assignment | `409 last_admin` |
+| A `PATCH` that removes, or a disable or delete that ends, the last enabled global Admin assignment | `409 last_admin` |
 
 ### /api/roles
 
