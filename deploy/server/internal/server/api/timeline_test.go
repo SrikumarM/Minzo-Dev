@@ -251,4 +251,15 @@ func TestTimelineAttempts(t *testing.T) {
 	if first := all.Stages[0].Jobs; len(first) != 2 || first[0].Attempt != 1 || first[0].Carried || len(first[0].Dispatches) != 1 {
 		t.Fatalf("superseded jobs %+v", first)
 	}
+
+	// The logs of a superseded attempt stay readable by its dispatch id, as the run page's attempt
+	// select opens them.
+	exec(`INSERT INTO log_lines (dispatch_id, step_seq, line_no, ts, text) VALUES ($1, 1, 1, now(), 'attempt one')`, d)
+	var logs struct{ Items []struct{ Text string } }
+	if err := json.Unmarshal(e.call("GET", "/api/dispatches/"+itoa(all.Stages[0].Jobs[0].Dispatches[0].ID)+"/logs", nil).want(http.StatusOK).Body.Bytes(), &logs); err != nil {
+		t.Fatal(err)
+	}
+	if len(logs.Items) != 1 || logs.Items[0].Text != "attempt one" {
+		t.Fatalf("logs of attempt 1 %+v", logs)
+	}
 }

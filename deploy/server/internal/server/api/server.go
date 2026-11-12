@@ -234,6 +234,7 @@ func (s *Server) table() []route {
 		sessionOnly(r("POST", "/api/users", rbac.UsersCreate, s.createUser)),
 		r("GET", "/api/users/{id}", rbac.UsersView, s.user),
 		r("PATCH", "/api/users/{id}", rbac.UsersEdit, s.updateUser),
+		sessionOnly(r("DELETE", "/api/users/{id}", rbac.UsersDisable, s.deleteUser)),
 		sessionOnly(r("POST", "/api/users/{id}/password-reset", rbac.UsersResetPassword, s.resetPassword)),
 		r("GET", "/api/users/{id}/tokens", rbac.UsersTokens, s.userTokens),
 		r("DELETE", "/api/users/{id}/tokens/{tokenId}", rbac.UsersTokens, s.revokeUserToken),

@@ -276,6 +276,20 @@ func TestPipelineChecks(t *testing.T) {
 		!slices.Equal(toStrings(ok["candidates"]), []string{".ci/pipeline.yml", "deploy/Any Name.YAML", "pipeline.yml"}) {
 		t.Errorf("ok check = %v", ok)
 	}
+	if ok["candidatesTruncated"] != nil {
+		t.Errorf("a short list is flagged truncated: %v", ok["candidatesTruncated"])
+	}
+	// A branch with more YAML files than maxCheckFiles lists the first ones in path order and says so;
+	// a path that is not there still gets the list.
+	many := map[string]string{}
+	for i := range maxCheckFiles + 5 {
+		many[fmt.Sprintf("conf/%04d.yml", i)] = "a: 1\n"
+	}
+	e.host.Repo(t, "team/many").Commit("main", "init", many)
+	lots := check(file("team/many", "main", "pipeline.yml")).want(http.StatusOK).json()
+	if c := toStrings(lots["candidates"]); len(c) != maxCheckFiles || c[0] != "conf/0000.yml" || lots["candidatesTruncated"] != true {
+		t.Errorf("many files: %d candidates, truncated %v", len(c), lots["candidatesTruncated"])
+	}
 	if got := check(file("team/app", "refs/heads/main", "pipeline.yml")).want(http.StatusOK).json(); got["ok"] != true {
 		t.Errorf("full branch ref = %v", got)
 	}

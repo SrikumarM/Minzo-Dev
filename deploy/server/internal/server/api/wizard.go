@@ -57,7 +57,7 @@ const (
 	// textFile names the text of a text-only check in its diagnostics.
 	textFile = "pipeline.yml"
 	// maxCheckFiles is how many YAML files a branch check lists.
-	maxCheckFiles = 200
+	maxCheckFiles = 500
 	// maxCheckRepos is how many repository resources one check pins.
 	maxCheckRepos = 5
 )
@@ -373,6 +373,8 @@ type checkJSON struct {
 	Truncated   bool              `json:"truncated,omitempty"`
 	Diagnostics []diag.Diagnostic `json:"diagnostics"`
 	Candidates  []string          `json:"candidates,omitempty"`
+	// CandidatesTruncated says the branch has more YAML files than the maxCheckFiles listed.
+	CandidatesTruncated bool `json:"candidatesTruncated,omitempty"`
 }
 
 // compile compiles file of src at sha, a commit of ref, with the resolver res.
@@ -621,8 +623,8 @@ func (s *Server) checkBranchFile(ctx context.Context, c *call, conn store.Connec
 		text := string(data)
 		res.Content = &text
 	}
-	if files, err := m.YAMLFiles(ctx, sha, maxCheckFiles); err == nil {
-		res.Candidates = files
+	if files, err := m.YAMLFiles(ctx, sha, maxCheckFiles+1); err == nil {
+		res.Candidates, res.CandidatesTruncated = files[:min(len(files), maxCheckFiles)], len(files) > maxCheckFiles
 	}
 	writeJSON(c.w, http.StatusOK, res)
 	return nil

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/batikair/pipelines/internal/server/rbac"
 	"github.com/batikair/pipelines/internal/server/store"
 )
 
@@ -253,5 +254,103 @@ func TestListLimitClamp(t *testing.T) {
 	}
 	if n := len(e.do(req{method: "GET", path: "/api/users", bearer: e.token(admin)}).json()["items"].([]any)); n != 50 {
 		t.Fatalf("default page %d items, want 50", n)
+	}
+}
+
+// TestDeleteUser covers ADR 0052: a delete confirms the username, keeps the row and its history,
+// ends the credentials, writes user.delete, and refuses yourself, a caller without users.disable
+// and the last enabled global Admin.
+func TestDeleteUser(t *testing.T) {
+	e := newEnv(t)
+	admin := e.user("admin", global("admin"))
+	ck := e.session(admin)
+	gone := e.user("gone.lee", global("developer"))
+	tok := e.token(gone)
+	path := "/api/users/" + itoa(gone.ID)
+	del := func(cookie, p, confirm string) resp {
+		return e.do(req{method: "DELETE", path: p, cookie: cookie, csrf: true, body: map[string]string{"confirm": confirm}})
+	}
+
+	if del(ck, path, "gone").want(http.StatusBadRequest).code() != "confirm_mismatch" {
+		t.Fatal("a wrong confirm was not refused")
+	}
+	if del(ck, "/api/users/"+itoa(admin.ID), "admin").want(http.StatusConflict).code() != "own_account" {
+		t.Fatal("deleting yourself was not refused")
+	}
+	dev := e.user("dev.tan", global("developer"))
+	del(e.session(dev), path, "gone.lee").want(http.StatusForbidden)
+
+	del(ck, path, "gone.lee").want(http.StatusNoContent)
+	var deleted bool
+	if err := e.pool.QueryRow(ctx, "SELECT deleted_at IS NOT NULL AND disabled AND email = '' FROM users WHERE id = $1", gone.ID).Scan(&deleted); err != nil || !deleted {
+		t.Fatalf("row not kept as deleted: %v %v", deleted, err)
+	}
+	e.do(req{method: "GET", path: "/api/me", bearer: tok}).want(http.StatusUnauthorized)
+	e.do(req{method: "GET", path: path, cookie: ck}).want(http.StatusNotFound)
+	del(ck, path, "gone.lee").want(http.StatusNotFound)
+	list := e.do(req{method: "GET", path: "/api/users", cookie: ck}).want(http.StatusOK).json()["items"].([]any)
+	for _, u := range list {
+		if u.(map[string]any)["username"] == "gone.lee" {
+			t.Fatal("a deleted user is listed")
+		}
+	}
+	if a := e.audits("user.delete"); len(a) != 1 || a[0].Data["username"] != "gone.lee" || a[0].ActorID != admin.ID {
+		t.Fatalf("user.delete rows %+v", a)
+	}
+	// the username stays taken
+	e.do(req{method: "POST", path: "/api/users", cookie: ck, csrf: true, body: map[string]string{"username": "gone.lee"}}).want(http.StatusConflict)
+	// the bootstrap command's enable brings a deleted account back
+	tx, err := e.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetDisabled(ctx, tx, gone.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.UserByID(ctx, e.pool, gone.ID); err != nil {
+		t.Fatalf("an enabled deleted user is not found: %v", err)
+	}
+
+	// A caller who holds every grant but is no Admin cannot delete the last enabled global Admin.
+	all := map[string]string{}
+	for _, p := range rbac.Catalogue {
+		all[string(p.ID)] = "all"
+	}
+	e.role("super", all)
+	super := e.user("super", global("super"))
+	if del(e.session(super), "/api/users/"+itoa(admin.ID), "admin").want(http.StatusConflict).code() != "last_admin" {
+		t.Fatal("the last Admin was deleted")
+	}
+	if u, err := store.UserByID(ctx, e.pool, admin.ID); err != nil || len(u.Roles) != 1 {
+		t.Fatalf("admin changed: %+v %v", u, err)
+	}
+}
+
+// TestUserListMFA: the user list carries the enrolment date and the recovery codes left.
+func TestUserListMFA(t *testing.T) {
+	e := newEnv(t)
+	admin := e.user("admin", global("admin"))
+	lee := e.user("lee")
+	if _, err := e.pool.Exec(ctx, "INSERT INTO user_mfa (user_id, secret, confirmed_at) VALUES ($1, $2, now())", lee.ID, []byte{0}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(ctx, "INSERT INTO user_mfa_recovery (user_id, code_hash) VALUES ($1, $2), ($1, $3)", lee.ID, []byte{1}, []byte{2}); err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range e.do(req{method: "GET", path: "/api/users", cookie: e.session(admin)}).want(http.StatusOK).json()["items"].([]any) {
+		u := it.(map[string]any)
+		switch u["username"] {
+		case "lee":
+			if u["mfaEnrolledAt"] == nil || u["recoveryCodesLeft"] != 2.0 {
+				t.Fatalf("lee %+v", u)
+			}
+		case "admin":
+			if _, ok := u["mfaEnrolledAt"]; ok {
+				t.Fatalf("admin %+v", u)
+			}
+		}
 	}
 }

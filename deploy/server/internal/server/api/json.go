@@ -131,15 +131,18 @@ type roleJSON struct {
 }
 
 type userJSON struct {
-	ID                 int64      `json:"id"`
-	Username           string     `json:"username"`
-	DisplayName        string     `json:"displayName"`
-	Email              string     `json:"email"`
-	Disabled           bool       `json:"disabled"`
-	MustChangePassword bool       `json:"mustChangePassword"`
-	MFAEnabled         bool       `json:"mfaEnabled"`
-	Roles              []roleJSON `json:"roles"`
-	CreatedAt          string     `json:"createdAt"`
+	ID                 int64  `json:"id"`
+	Username           string `json:"username"`
+	DisplayName        string `json:"displayName"`
+	Email              string `json:"email"`
+	Disabled           bool   `json:"disabled"`
+	MustChangePassword bool   `json:"mustChangePassword"`
+	MFAEnabled         bool   `json:"mfaEnabled"`
+	// MFAEnrolledAt and RecoveryCodesLeft come with the user list only (Users > Two-step tab).
+	MFAEnrolledAt     *string    `json:"mfaEnrolledAt,omitempty"`
+	RecoveryCodesLeft *int       `json:"recoveryCodesLeft,omitempty"`
+	Roles             []roleJSON `json:"roles"`
+	CreatedAt         string     `json:"createdAt"`
 }
 
 func toUser(u store.User) userJSON {

@@ -75,7 +75,7 @@ func bootstrap(ctx context.Context, pool *pgxpool.Pool, username string, force b
 		if n > 0 && !force {
 			return errAdminExists
 		}
-		u, err := store.UserByName(ctx, tx, username)
+		u, err := store.AnyUserByName(ctx, tx, username)
 		switch {
 		case errors.Is(err, store.ErrNotFound):
 			u, err = store.CreateUser(ctx, tx, username, "", "", hash, true)

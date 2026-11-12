@@ -25,9 +25,21 @@ func (s *Server) users(c *call) error {
 	if err != nil {
 		return err
 	}
+	ids := make([]int64, len(us))
+	for i, u := range us {
+		ids[i] = u.ID
+	}
+	mfa, err := store.ListMFAStatus(c.ctx(), s.pool, ids)
+	if err != nil {
+		return err
+	}
 	items := make([]userJSON, len(us))
 	for i, u := range us {
 		items[i] = toUser(u)
+		if m, ok := mfa[u.ID]; ok {
+			left := m.RecoveryLeft
+			items[i].MFAEnrolledAt, items[i].RecoveryCodesLeft = optTS(m.EnrolledAt), &left
+		}
 	}
 	writeJSON(c.w, http.StatusOK, paged(items, limit, func(u userJSON) int64 { return u.ID }))
 	return nil
@@ -370,4 +382,56 @@ func (s *Server) setDisabled(disabled bool) func(*call) error {
 		writeJSON(c.w, http.StatusOK, toUser(u))
 		return nil
 	}
+}
+
+// deleteUser deletes a user (ADR 0052): the row stays, so the history that names the user stays.
+// The body must confirm the username. It needs the disable guards: every grant the user holds and
+// every approver role. Deleting yourself is refused, and so is deleting the last enabled global
+// Admin (plan R28).
+func (s *Server) deleteUser(c *call) error {
+	var b struct{ Confirm string }
+	if err := decode(c, &b); err != nil {
+		return err
+	}
+	u, err := s.pathUser(c)
+	if err != nil {
+		return err
+	}
+	if u.ID == c.p.User.ID {
+		return refusal(http.StatusConflict, "own_account", "you cannot delete your own account")
+	}
+	if b.Confirm != u.Username { // a username never changes, so no lock is needed to compare it
+		return refusal(http.StatusBadRequest, "confirm_mismatch", "confirm must be the username %q exactly", u.Username)
+	}
+	err = s.tx(c, func(tx pgx.Tx) (err error) {
+		if err := store.XactLock(c.ctx(), tx, store.LockBootstrap); err != nil {
+			return err
+		}
+		if u, err = store.LockUser(c.ctx(), tx, u.ID); err != nil {
+			return err
+		}
+		if err := s.coversRoles(c, u.Roles); err != nil {
+			return err
+		}
+		if err := approverRole(c, tx, u.Roles); err != nil {
+			return err
+		}
+		if err := store.DeleteUser(c.ctx(), tx, u.ID); err != nil {
+			return err
+		}
+		if slices.Contains(u.Roles, globalAdmin) {
+			if err := lastAdmin(c, tx); err != nil {
+				return err
+			}
+		}
+		return c.audit(tx, "user.delete", "user", itoa(u.ID), map[string]any{"username": u.Username, "roles": toRoles(u.Roles)})
+	})
+	if errors.Is(err, store.ErrNotFound) {
+		return notFound("user")
+	}
+	if err != nil {
+		return err
+	}
+	c.w.WriteHeader(http.StatusNoContent)
+	return nil
 }

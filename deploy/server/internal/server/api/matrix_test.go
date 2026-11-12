@@ -195,6 +195,10 @@ func matrixRows() []matrixRow {
 		{"PATCH", "/api/users/{id}", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/users/" + itoa(f.target.ID), map[string]string{"displayName": "T" + f.next()}
 		}},
+		{"DELETE", "/api/users/{id}", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
+			name := "gone" + f.next() // a delete consumes its user, so every call gets its own
+			return "/api/users/" + itoa(f.e.user(name).ID), map[string]string{"confirm": name}
+		}},
 		{"POST", "/api/users/{id}/password-reset", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/users/" + itoa(f.target.ID) + "/password-reset", nil
 		}},

@@ -70,22 +70,30 @@ func CreateUser(ctx context.Context, db DB, username, email, displayName, hash s
 	return UserByID(ctx, db, id)
 }
 
-// UserByID returns the user with id, or ErrNotFound.
+// UserByID returns the user with id, or ErrNotFound; a deleted user is not found.
 func UserByID(ctx context.Context, db DB, id int64) (User, error) {
-	u, err := scanUser(db.QueryRow(ctx, "SELECT "+userCols+" FROM users u WHERE u.id = $1", id))
+	u, err := scanUser(db.QueryRow(ctx, "SELECT "+userCols+" FROM users u WHERE u.id = $1 AND u.deleted_at IS NULL", id))
 	return u, one(err)
 }
 
-// UserByName returns the user whose username matches name in any letter case, or ErrNotFound.
+// UserByName returns the user whose username matches name in any letter case, or ErrNotFound; a
+// deleted user is not found.
 func UserByName(ctx context.Context, db DB, name string) (User, error) {
+	u, err := scanUser(db.QueryRow(ctx, "SELECT "+userCols+" FROM users u WHERE lower(u.username) = lower($1) AND u.deleted_at IS NULL", name))
+	return u, one(err)
+}
+
+// AnyUserByName is UserByName that also finds a deleted user, for the bootstrap command, which
+// brings a deleted account of that name back (ADR 0052).
+func AnyUserByName(ctx context.Context, db DB, name string) (User, error) {
 	u, err := scanUser(db.QueryRow(ctx, "SELECT "+userCols+" FROM users u WHERE lower(u.username) = lower($1)", name))
 	return u, one(err)
 }
 
-// ListUsers returns up to limit users with an id above after, in id order: every user, or only
+// ListUsers returns up to limit users that are not deleted with an id above after, in id order: every user, or only
 // the account owner when owner is not nil (a caller at Own scope, plan R18).
 func ListUsers(ctx context.Context, db DB, owner *int64, after int64, limit int) ([]User, error) {
-	rows, err := db.Query(ctx, "SELECT "+userCols+" FROM users u WHERE u.id > $1 AND ($3::bigint IS NULL OR "+OwnedUserSQL("u", "$3")+
+	rows, err := db.Query(ctx, "SELECT "+userCols+" FROM users u WHERE u.id > $1 AND u.deleted_at IS NULL AND ($3::bigint IS NULL OR "+OwnedUserSQL("u", "$3")+
 		") ORDER BY u.id LIMIT $2", after, limit, owner)
 	if err != nil {
 		return nil, err
@@ -151,14 +159,15 @@ func SetPassword(ctx context.Context, tx pgx.Tx, id int64, hash string, mustChan
 }
 
 // SetDisabled disables or enables a user. Disabling also deletes the user's sessions and API
-// tokens, after locking the user's row as SetPassword does; enabling brings none back.
+// tokens, after locking the user's row as SetPassword does; enabling brings none back. Enabling
+// also undeletes: only the bootstrap command reaches a deleted user by name (ADR 0052).
 func SetDisabled(ctx context.Context, tx pgx.Tx, id int64, disabled bool) error {
 	if err := lockUser(ctx, tx, id); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, `WITH s AS (DELETE FROM sessions WHERE user_id = $1 AND $2),
 		t AS (DELETE FROM api_tokens WHERE user_id = $1 AND $2)
-		UPDATE users SET disabled = $2, updated_at = now() WHERE id = $1`, id, disabled)
+		UPDATE users SET disabled = $2, deleted_at = CASE WHEN $2 THEN deleted_at END, updated_at = now() WHERE id = $1`, id, disabled)
 	return err
 }
 
@@ -208,4 +217,59 @@ func CountEnabledGlobalAdmins(ctx context.Context, db DB) (int, error) {
 	err := db.QueryRow(ctx, `SELECT count(*) FROM users u JOIN user_roles ur ON ur.user_id = u.id
 		WHERE ur.role_id = 'admin' AND ur.project_id IS NULL AND NOT u.disabled`).Scan(&n)
 	return n, err
+}
+
+// DeleteUser deletes a user and keeps the row (ADR 0052): the runs, approvals, leases and audit
+// rows that name the user keep their history. The row is marked deleted and disabled, its email
+// and password are cleared, and its roles, sessions, API tokens, sign-in identities, second
+// factor, stars and personal notification channels are deleted. The username stays taken. It
+// locks the user's row first, as SetPassword does.
+func DeleteUser(ctx context.Context, tx pgx.Tx, id int64) error {
+	if err := lockUser(ctx, tx, id); err != nil {
+		return err
+	}
+	for _, q := range []string{
+		"DELETE FROM user_roles WHERE user_id = $1",
+		"DELETE FROM sessions WHERE user_id = $1",
+		"DELETE FROM api_tokens WHERE user_id = $1",
+		"DELETE FROM user_identities WHERE user_id = $1",
+		"DELETE FROM user_mfa_recovery WHERE user_id = $1",
+		"DELETE FROM user_mfa WHERE user_id = $1",
+		"DELETE FROM pipeline_favourites WHERE user_id = $1",
+		"DELETE FROM notification_channels WHERE user_id = $1",
+	} {
+		if _, err := tx.Exec(ctx, q, id); err != nil {
+			return err
+		}
+	}
+	// '!' is no argon2id PHC string, so no password matches it
+	return affected(tx.Exec(ctx, `UPDATE users SET deleted_at = now(), disabled = true, email = '', password_hash = '!',
+		must_change_password = false, updated_at = now() WHERE id = $1 AND deleted_at IS NULL`, id))
+}
+
+// MFAStatus is a user's second factor as the Users > Two-step tab lists it.
+type MFAStatus struct {
+	UserID       int64
+	EnrolledAt   *time.Time
+	RecoveryLeft int
+}
+
+// ListMFAStatus returns the confirmed second factors of the users in ids that have one.
+func ListMFAStatus(ctx context.Context, db DB, ids []int64) (map[int64]MFAStatus, error) {
+	rows, err := db.Query(ctx, `SELECT m.user_id, m.confirmed_at,
+		(SELECT count(*) FROM user_mfa_recovery r WHERE r.user_id = m.user_id AND r.used_at IS NULL)
+		FROM user_mfa m WHERE m.user_id = ANY($1) AND m.confirmed_at IS NOT NULL`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]MFAStatus{}
+	for rows.Next() {
+		var m MFAStatus
+		if err := rows.Scan(&m.UserID, &m.EnrolledAt, &m.RecoveryLeft); err != nil {
+			return nil, err
+		}
+		out[m.UserID] = m
+	}
+	return out, rows.Err()
 }
