@@ -15,11 +15,9 @@ BEGIN
 	BEGIN
 		BLOCK "040904b0"
 		BEGIN
-			VALUE "CompanyName", "Batik Air Malaysia"
 			VALUE "FileDescription", "AgentHall agent"
 			VALUE "FileVersion", "@VERSION@"
 			VALUE "InternalName", "agenthall-client"
-			VALUE "LegalCopyright", "Copyright 2026 Batik Air Malaysia and contributors"
 			VALUE "OriginalFilename", "agenthall-client.exe"
 			VALUE "ProductName", "AgentHall"
 			VALUE "ProductVersion", "@VERSION@"
