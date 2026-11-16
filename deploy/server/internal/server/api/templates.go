@@ -834,6 +834,10 @@ func (s *Server) pullTemplates(c *call) error {
 		}
 		files[rel] = string(body)
 	}
+	// An empty pull would replace every file with nothing; usually the folder name is wrong.
+	if len(files) == 0 {
+		return unprocessable(nil, "no .yml or .yaml files under '%s' on %s@%s; check the folder (a path in the repository, not a branch)", t.folder, t.repo, t.branch)
+	}
 	msg := cmp.Or(strings.TrimSpace(b.Message), fmt.Sprintf("Pull from %s@%s %s", t.repo, t.branch, t.head[:8]))
 	var v store.TemplateVersion
 	var added bool

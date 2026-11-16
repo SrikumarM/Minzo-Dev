@@ -40,7 +40,8 @@ const EMPTY = { number: 0, id: '', files: {} };
 
 // version reads one version of the library at base; a library without versions has the empty one.
 const version = (base, ref) =>
-  api(`${base}/versions/${ref}`).catch((e) => {
+  // files is left out of the JSON when a version has none.
+  api(`${base}/versions/${ref}`).then((v) => ({ ...v, files: v.files ?? {} })).catch((e) => {
     if (e instanceof ApiError && e.status === 404 && ref === 'head') return EMPTY;
     throw e;
   });
