@@ -600,6 +600,16 @@ Permission: `templates.edit`, plus `connections.view` on the connection and `pip
 
 Errors: as for push, plus `422 unprocessable` (more than 200 files under the folder, or a file over a limit).
 
+### POST /api/templates/{id}/folders
+
+Permission and checks as for pull. Body as for pull; `folder` is ignored. Lists the folders at the head of `branch` that hold `.yml` or `.yaml` files at any depth, for the Sync dialog's folder picker. Each parent folder of a YAML file is listed, sorted by path, with `files`, the number of YAML files a pull of that folder would read; `""` is the repository root, listed only when the root holds a YAML file itself, and then counts every YAML file. A folder name that a pull would refuse is left out. Only the first 500 YAML files of the branch are counted, and `truncated` says there were more. Response `200 OK`:
+
+```json
+{"folders": [{"path": "", "files": 3}, {"path": "ci", "files": 2}, {"path": "ci/steps", "files": 1}], "truncated": false}
+```
+
+A branch with no YAML files is `{"folders": [], "truncated": false}`. Errors: as for pull, with `404 not_found` for a branch that does not exist. Not audited.
+
 ### GET /api/projects/{p}/templates
 
 Permission: `pipelines.view` in `{p}`, with no Own rule. The libraries that apply to `{p}`, by name, for pickers: `{"items": [{"name": "ci-templates", "description": "Shared steps", "head": 3, "headId": "9b1c…"}], "nextCursor": null}`. It shows no files, sync settings or applicability; read those with `GET /api/templates/{id}`.

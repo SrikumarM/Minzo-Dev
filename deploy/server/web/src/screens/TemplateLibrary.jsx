@@ -475,6 +475,9 @@ function SyncDialog({ projects, base, l, dirty, onClose, onDone }) {
   });
   const [repos, setRepos] = useState([]); // groupRepos of every repository the connection lists
   const [group, setGroup] = useState(() => (l.sync?.repo ?? '').replace(/\/[^/]*$/, ''));
+  // The branch's folders that hold YAML files; a pull picks one of them, a push may also name a new one.
+  const [found, setFound] = useState({ state: 'idle', folders: [] });
+  const [pullFolder, setPullFolder] = useState(l.sync ? l.sync.folder : null); // null: none chosen; '' is the root
   const act = useAction();
   const set = (patch) => setForm({ ...form, ...patch });
   const project = form.project;
@@ -497,9 +500,33 @@ function SyncDialog({ projects, base, l, dirty, onClose, onDone }) {
     };
   }, [conn?.id]);
 
+  // Refetch the folders when the branch changes, after typing pauses.
+  const target = form.connection && form.repo.trim() && form.branch.trim() ? [project, form.connection, form.repo.trim(), form.branch.trim()] : null;
+  useEffect(() => {
+    setFound({ state: target ? 'loading' : 'idle', folders: [] });
+    if (!target) return undefined;
+    let live = true;
+    const timer = setTimeout(() => {
+      const [p, connection, repo, branch] = target;
+      api(`${base}/folders`, { method: 'POST', body: { project: p, connection, repo, branch } })
+        .then((d) => {
+          if (!live) return;
+          setFound({ state: 'ready', folders: d.folders });
+          setPullFolder((f) => (d.folders.some((x) => x.path === f) ? f : null));
+        })
+        .catch((e) => live && setFound({ state: 'error', folders: [], error: e.message }));
+    }, 400);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [target?.join('|')]);
+
   const push = form.direction === 'push';
+  const files = (n) => `${n} ${n === 1 ? 'file' : 'files'}`;
+  const pullReady = found.state === 'ready' && pullFolder !== null;
   const submit = async () => {
-    const body = { project, connection: form.connection, repo: form.repo, branch: form.branch, folder: form.folder };
+    const body = { project, connection: form.connection, repo: form.repo, branch: form.branch, folder: push ? form.folder : pullFolder };
     if (push && form.message.trim()) body.message = form.message.trim();
     const res = await act.run(() => api(`${base}/${form.direction}`, { method: 'POST', body }));
     if (!res) return;
@@ -522,7 +549,7 @@ function SyncDialog({ projects, base, l, dirty, onClose, onDone }) {
       onClose={onClose}
       onSubmit={submit}
       submitLabel={push ? 'Push to git' : 'Pull from git'}
-      submitDisabled={!form.connection || !form.repo.trim() || (push && l.head === 0) || (!push && dirty)}
+      submitDisabled={!form.connection || !form.repo.trim() || (push && l.head === 0) || (!push && (dirty || !pullReady))}
       busy={act.busy}
       error={act.error}
     >
@@ -578,9 +605,44 @@ function SyncDialog({ projects, base, l, dirty, onClose, onDone }) {
       <Field label="Branch">
         <input required className="font-mono" value={form.branch} onChange={(e) => set({ branch: e.target.value })} />
       </Field>
-      <Field label="Folder" hint="Leave empty for the repository root.">
-        <input className="font-mono" value={form.folder} placeholder="ci" onChange={(e) => set({ folder: e.target.value })} />
-      </Field>
+      {push ? (
+        <Field label="Folder" hint="An existing folder or a new one. Leave empty for the root.">
+          <input className="font-mono" list="sync-folders" value={form.folder} placeholder="ci" onChange={(e) => set({ folder: e.target.value })} />
+          <datalist id="sync-folders">
+            {found.folders
+              .filter((f) => f.path)
+              .map((f) => (
+                <option key={f.path} value={f.path}>
+                  {files(f.files)}
+                </option>
+              ))}
+          </datalist>
+        </Field>
+      ) : found.state === 'ready' && found.folders.length > 0 ? (
+        <div className="mb-3.5">
+          <Select
+            label="Folder"
+            value={pullFolder === null ? '' : pullFolder || '/'}
+            options={found.folders.map((f) => ({ value: f.path || '/', label: `${f.path || '(repository root)'} (${files(f.files)})` }))}
+            onChange={(v) => setPullFolder(v === '/' ? '' : v)}
+          />
+        </div>
+      ) : (
+        <Field
+          label="Folder"
+          hint={
+            found.state === 'loading'
+              ? 'Loading the folders on this branch...'
+              : found.state === 'ready'
+                ? 'No .yml or .yaml files on this branch'
+                : found.state === 'error'
+                  ? found.error
+                  : 'Pick where to read from first.'
+          }
+        >
+          <input className="font-mono" disabled aria-busy={found.state === 'loading'} value="" placeholder="Folder" />
+        </Field>
+      )}
       {push ? (
         <>
           <Field label="Commit message" hint={`Default: Templates ${l.name} version ${l.head}: <its message>`}>

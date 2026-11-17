@@ -59,6 +59,7 @@ func (s *Server) templateRoutes() []route {
 		r("DELETE", "/api/templates/{id}/tags/{tag}", rbac.TemplatesEdit, s.deleteTemplateTag),
 		r("POST", "/api/templates/{id}/push", rbac.TemplatesEdit, s.pushTemplates),
 		r("POST", "/api/templates/{id}/pull", rbac.TemplatesEdit, s.pullTemplates),
+		r("POST", "/api/templates/{id}/folders", rbac.TemplatesEdit, s.templateFolders),
 		{Route: rbac.Route{Method: "GET", Pattern: "/api/projects/{p}/templates", Perm: rbac.PipelinesView, Judged: rbac.Project}, h: s.projectTemplateLibraries},
 	}
 }
@@ -797,6 +798,56 @@ func (s *Server) pushTemplates(c *call) error {
 		return err
 	}
 	writeJSON(c.w, http.StatusOK, map[string]any{"commit": commit, "version": head.Number, "unchanged": unchanged})
+	return nil
+}
+
+// templateFolders lists the folders of a branch that hold .yml or .yaml files, at any depth, with
+// how many a pull of each would read; "" is the repository root, listed when it holds one itself.
+// Only the first maxCheckFiles files are counted, as the wizard's branch check lists them.
+func (s *Server) templateFolders(c *call) error {
+	var b syncBody
+	if err := decode(c, &b); err != nil {
+		return err
+	}
+	if _, err := s.pathLibrary(c, rbac.TemplatesEdit); err != nil {
+		return err
+	}
+	b.Folder = ""
+	t, err := s.openSyncTarget(c, b)
+	if err != nil {
+		return err
+	}
+	paths, err := t.mirror.YAMLFiles(c.ctx(), t.head, maxCheckFiles+1)
+	if err != nil {
+		return err
+	}
+	truncated := len(paths) > maxCheckFiles
+	counts := map[string]int{}
+	for _, p := range paths[:min(len(paths), maxCheckFiles)] {
+		if !strings.Contains(p, "/") {
+			counts[""]++
+		}
+		for i, ch := range p {
+			if ch == '/' {
+				counts[p[:i]]++
+			}
+		}
+	}
+	if counts[""] > 0 {
+		counts[""] = min(len(paths), maxCheckFiles)
+	}
+	type folder struct {
+		Path  string `json:"path"`
+		Files int    `json:"files"`
+	}
+	folders := []folder{}
+	for _, p := range slices.Sorted(maps.Keys(counts)) {
+		// A folder a pull would refuse (a space, say) is not offered.
+		if templateFolder.MatchString(p) {
+			folders = append(folders, folder{p, counts[p]})
+		}
+	}
+	writeJSON(c.w, http.StatusOK, map[string]any{"folders": folders, "truncated": truncated})
 	return nil
 }
 

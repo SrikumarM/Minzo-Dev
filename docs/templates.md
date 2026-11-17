@@ -71,9 +71,9 @@ To require a library in an environment's `required_template` check, name it `lib
 **Sync** on a library page opens a dialog:
 
 1. A library has no project, so choose the **Project of the connection**, then one of its git connections. The list shows the connections you can view there. Push and pull also need `pipelines.edit` in that project, because they write with its connection's token and bring its files into a library other projects may read.
-2. Choose the repository (or type its path), the branch and a folder, for example `ci`. Leave the folder empty for the repository root.
+2. Choose the repository (or type its path) and the branch. The dialog then lists the folders of that branch that hold `.yml` or `.yaml` files, at any depth, with how many each holds; **(repository root)** appears when the root holds one. For a pull, choose one of them: **Pull from git** stays off until the list has loaded and a folder is chosen, and a branch with no YAML files says "No .yml or .yaml files on this branch". For a push, type a folder, for example `ci`, or pick an existing one from the suggestions; a new folder is fine, and an empty folder is the repository root.
 3. **Push to git** commits the newest version into the folder as one commit by you, with the connection's token. The folder's `.yml` and `.yaml` files then match the library exactly: files the library no longer has are deleted; other files, such as a README, stay. A push to the repository root deletes nothing, because the root also holds pipeline and other YAML files. The push needs a token with write access, and a protected branch refuses it.
-4. **Pull from git** reads the folder's `.yml` and `.yaml` files at the branch head and adds them as a new version when they differ from the newest one.
+4. **Pull from git** reads the folder's `.yml` and `.yaml` files at the branch head and adds them as a new version when they differ from the newest one. A folder with no YAML files is refused, so a pull never empties the library.
 
 The dialog remembers the last project, connection, repository, branch and folder. Sync never runs on its own.
 

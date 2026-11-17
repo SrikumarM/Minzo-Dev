@@ -337,6 +337,11 @@
     color: var(--ink-2);
     opacity: 1;
   }
+  input:disabled {
+    background: var(--tint);
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
   input[readonly] {
     background: var(--tint);
     font-family: var(--font-mono);

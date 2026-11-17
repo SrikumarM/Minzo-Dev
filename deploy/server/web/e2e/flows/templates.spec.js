@@ -137,6 +137,33 @@ test('Sync picks the project, then the repository from every repository the conn
   }
 });
 
+test('Pull picks a folder of the branch that holds YAML files, and waits for one', async ({ page, request }) => {
+  const lib = await (await request.post('/api/templates', { headers: H, data: { name: 'puller', projects: ['web'] } })).json();
+  try {
+    await page.goto(`/templates/${lib.id}`);
+    await page.getByRole('button', { name: 'Sync' }).click();
+    const sync = page.getByRole('dialog', { name: 'Sync puller with git' });
+    await sync.getByLabel('Pull from git as a new version').check();
+    const pull = sync.getByRole('button', { name: 'Pull from git' });
+    await expect(pull).toBeDisabled();
+    await pickOption(sync, 'Project of the connection', 'web');
+    await pickOption(sync, 'Connection', 'web-git (generic-git)');
+    await sync.getByRole('textbox', { name: /^Repository/ }).fill('team/platform');
+    // team/platform holds pipeline.yml at its root only; nothing is chosen until the folder is.
+    await sync.getByRole('combobox', { name: 'Folder' }).click();
+    await page.getByRole('option', { name: '(repository root) (1 file)' }).click();
+    await expect(pull).toBeEnabled();
+    // Another branch refetches; one that does not exist leaves Pull disabled.
+    await sync.getByLabel('Branch', { exact: true }).fill('nope');
+    await expect(pull).toBeDisabled();
+    await sync.getByLabel('Branch', { exact: true }).fill('main');
+    await expect(sync.getByRole('combobox', { name: 'Folder' })).toBeVisible();
+    await sync.getByRole('button', { name: 'Cancel' }).click();
+  } finally {
+    await request.delete(`/api/templates/${lib.id}`, { headers: H });
+  }
+});
+
 test('the Files tab is an explorer tree: folders open and close, new folders and files, rename, delete, keyboard', async ({ page, request }) => {
   const lib = await (await request.post('/api/templates', { headers: H, data: { name: 'tree-lib', allProjects: true } })).json();
   const body = 'steps:\n  - script: echo\n';

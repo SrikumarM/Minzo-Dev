@@ -74,6 +74,9 @@ func templateMatrixRows() []matrixRow {
 		{"POST", "/api/templates/{id}/pull", "ynynnnyh", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/templates/" + itoa(lib(f)) + "/pull", sync(f)
 		}},
+		{"POST", "/api/templates/{id}/folders", "ynynnnyh", func(f *fixtures, _ store.User) (string, any) {
+			return "/api/templates/" + itoa(lib(f)) + "/folders", sync(f)
+		}},
 		// The pickers' list is judged by pipelines.view in the project, with no Own rule.
 		{"GET", "/api/projects/{p}/templates", "yyyynnyy", func(f *fixtures, _ store.User) (string, any) {
 			lib(f)
@@ -210,6 +213,16 @@ func TestTemplateLibraries(t *testing.T) {
 	// builds commits apart from what the server pushed, so the pull reads a second repository.)
 	e.host.Repo(t, "team/tpl2").Commit("main", "init", map[string]string{"ci/steps/build.yml": libSteps, "ci/new.yaml": "c: 3\n", "top.yml": "d: 4\n"})
 	sync["repo"] = "team/tpl2"
+	// The folder picker lists each folder holding YAML at any depth, with how many a pull would read.
+	folders := e.call("POST", at+"/folders", sync).want(http.StatusOK).json()
+	if got := fmt.Sprint(folders["folders"]); got != "[map[files:3 path:] map[files:2 path:ci] map[files:1 path:ci/steps]]" {
+		t.Errorf("folders %s", got)
+	}
+	e.host.Repo(t, "team/notpl").Commit("main", "init", map[string]string{"README.md": "x\n"})
+	if got := e.call("POST", at+"/folders", map[string]any{"project": "platform", "connection": "repos", "repo": "team/notpl", "branch": "main"}).want(http.StatusOK).json(); fmt.Sprint(got["folders"]) != "[]" {
+		t.Errorf("folders of a branch with no YAML %v", got)
+	}
+	e.call("POST", at+"/folders", map[string]any{"project": "platform", "connection": "repos", "repo": "team/tpl2", "branch": "nope"}).want(http.StatusNotFound)
 	pulled := e.call("POST", at+"/pull", sync).want(http.StatusOK).json()
 	if pulled["version"] != float64(4) || pulled["unchanged"] != false {
 		t.Fatalf("pull %v", pulled)
