@@ -383,7 +383,7 @@ Done. What shipped:
 1. All 20 Tier 1 tasks run natively. The agent gains runners for `FileCopy@1`, `FileDelete@1`,
    `FileArchive@1`, `FileExtract@1` (an ordered glob matcher and standard-library zip, tar and
    gzip), `ConfigTransform@1` (a Go XDT engine with an XPath subset,
-   [TD-71](tech-debt.md#register)), `PipelineCache@1`, `ContainerImage@1` and
+   [TD-71](tech-debt.md#register)), `PipelineCache@1`, `Container@1` and
    `ComposeServices@1` (the `docker` and `docker compose` CLIs with a per-job docker config),
    `HttpRequest@1`, and `IISSiteDeploy@1` and `IISSiteManage@1` (`appcmd`, Windows agents only)
    ([ADR 0020](adr/0020-tier1-tasks-connections-cache-and-server-http.md)). Inputs a v1 runner

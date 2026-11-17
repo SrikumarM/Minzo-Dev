@@ -24,3 +24,17 @@ func TestResolveRemovedTask(t *testing.T) {
 		t.Errorf("unknown task: %v", err)
 	}
 }
+
+// A renamed task resolves, in any case, to the task it is now; the old name is no task of its own.
+func TestResolveRenamedTask(t *testing.T) {
+	c := load(t)
+	for old, cur := range renamed {
+		task, err := c.Resolve(strings.ToLower(old) + "@1")
+		if err != nil || task.Name != cur {
+			t.Errorf("%s@1: %v, %v; want %s", old, task, err, cur)
+		}
+		if c.HasName(old) {
+			t.Errorf("%s: HasName = true", old)
+		}
+	}
+}

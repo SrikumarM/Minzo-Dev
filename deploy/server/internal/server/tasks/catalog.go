@@ -44,6 +44,12 @@ var removed = map[string]string{
 	"MobileAppTestLegacy": "MobileAppTest@1",
 }
 
+// renamed maps each task name that earlier catalogues used to its current name, so a pipeline
+// that still names it compiles as the new task, with a warning (ADR 0053).
+var renamed = map[string]string{
+	"ContainerImage": "Container",
+}
+
 // Task is one catalogue entry.
 type Task struct {
 	Name     string // catalogue case, e.g. "FileCopy"
@@ -206,6 +212,11 @@ func (c *Catalog) Resolve(ref string) (*Task, error) {
 		return nil, fmt.Errorf("task '%s' needs a major version, such as '%s@1'", ref, name)
 	}
 	t := c.find(name, major)
+	for old, cur := range renamed {
+		if t == nil && equalFold(old, name) {
+			t = c.find(cur, major)
+		}
+	}
 	if t == nil {
 		for old, use := range removed {
 			if equalFold(old, name) {

@@ -15,9 +15,9 @@ import (
 	"github.com/batikair/pipelines/internal/protocol"
 )
 
-// TestContainerImageArgv covers R15 and KTD1: the docker command lines of each command, with
+// TestContainerArgv covers R15 and KTD1: the docker command lines of each command, with
 // buildAndPush's tags and labels and without its arguments.
-func TestContainerImageArgv(t *testing.T) {
+func TestContainerArgv(t *testing.T) {
 	labels := []string{"org.opencontainers.image.revision=abc"}
 	for _, c := range []struct {
 		in   map[string]string
@@ -246,10 +246,10 @@ func dockerStep(task string, inputs map[string]string, kv ...any) map[string]any
 	return fakeStep(inputs, append([]any{"task", map[string]string{"name": task, "version": "1.0.0"}}, kv...)...)
 }
 
-// TestContainerImageJob covers R15, R17 and AE: login writes the registry entry that the build
+// TestContainerTaskJob covers R15, R17 and AE: login writes the registry entry that the build
 // and push see, logout removes it, no docker login runs, and the output files hold the docker
 // output masked.
-func TestContainerImageJob(t *testing.T) {
+func TestContainerTaskJob(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the fake docker is a shell script")
 	}
@@ -260,13 +260,13 @@ func TestContainerImageJob(t *testing.T) {
 	writeTree(t, src, map[string]string{"app/Dockerfile": "FROM alpine:3.20\n"})
 	f := &fakeReports{}
 	req := runInWork(t, f, work, registryMessage(
-		dockerStep("ContainerImage", map[string]string{"command": "login", "containerRegistry": "reg"}),
+		dockerStep("Container", map[string]string{"command": "login", "containerRegistry": "reg"}),
 		// No containerRegistry: the login of step 1 is what the build and push see.
-		dockerStep("ContainerImage", map[string]string{"repository": "reg.example/acme/api", "tags": "7", "Dockerfile": "**/Dockerfile"}, "name", "img"),
+		dockerStep("Container", map[string]string{"repository": "reg.example/acme/api", "tags": "7", "Dockerfile": "**/Dockerfile"}, "name", "img"),
 		fakeStep(map[string]string{"sh": "i=0; echo \"$(img.DockerOutput)\" | while read f; do i=$((i+1)); cp \"$f\" '" + outs + "'/$i; done"}),
-		dockerStep("ContainerImage", map[string]string{"command": "logout", "containerRegistry": "reg"}),
+		dockerStep("Container", map[string]string{"command": "logout", "containerRegistry": "reg"}),
 		// A pickList value matches its option in any letter case, as the compiler accepts it.
-		dockerStep("ContainerImage", map[string]string{"command": "Start", "container": "c1"}),
+		dockerStep("Container", map[string]string{"command": "Start", "container": "c1"}),
 		// A later script step sees the job's docker config.
 		fakeStep(map[string]string{"sh": "test \"$DOCKER_CONFIG\" = \"$(DOCKER_CONFIG)\" && test -f \"$DOCKER_CONFIG/config.json\""}),
 	))

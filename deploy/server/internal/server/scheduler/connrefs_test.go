@@ -34,9 +34,9 @@ func TestConnectionRefs(t *testing.T) {
 	image.Variables = planVars("registry", "acr")
 	image.Steps = []*plan.Step{
 		{Kind: plan.StepCheckout, Repository: "self", Condition: "succeeded()", Enabled: true},
-		step("ContainerImage", true, map[string]string{"containerRegistry": "$(registry)", "command": "push"}),
+		step("Container", true, map[string]string{"containerRegistry": "$(registry)", "command": "push"}),
 		step("HttpRequest", true, map[string]string{"serviceConnection": "api"}),
-		step("ContainerImage", false, map[string]string{"containerRegistry": "unused", "command": "push"}),
+		step("Container", false, map[string]string{"containerRegistry": "unused", "command": "push"}),
 	}
 	plain := job("Plain")
 	plain.Steps = []*plan.Step{step("BashScript", true, map[string]string{"script": "true"})}

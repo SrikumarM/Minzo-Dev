@@ -7,7 +7,7 @@
 ## Purpose
 
 Builds a container image from a Dockerfile and, when a registry connection is given, pushes it
-with every tag. It is a smaller alternative to `ContainerImage@1` for agents that build images
+with every tag. It is a smaller alternative to `Container@1` for agents that build images
 without a local docker engine.
 
 ## Platforms & demands
@@ -52,7 +52,7 @@ None.
    The task finds `buildctl` and `docker` on the step's `PATH`, so a client an earlier
    `InstallDocker@1` step put there is used.
 3. With `dockerRegistryServiceConnection` set, it logs in and pushes every tag. The login is the
-   one of `ContainerImage@1`: the connection's user name and password go into the registry
+   one of `Container@1`: the connection's user name and password go into the registry
    entry of the job's own docker config, in `$(Agent.TempDirectory)`, which `docker` and
    `buildctl` both read through `DOCKER_CONFIG`. No `docker login` runs, so the password is on
    no command line and on no process's input. The agent empties the folder, and with it the

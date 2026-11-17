@@ -7,7 +7,7 @@ pool: linux
 
 steps:
   - checkout: self
-  - task: ContainerImage@1
+  - task: Container@1
     displayName: Build and push the image
     inputs:
       command: buildAndPush

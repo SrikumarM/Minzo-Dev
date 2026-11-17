@@ -142,7 +142,7 @@ func TestImageSignVerify(t *testing.T) {
 echo t > signing/ts/x509/tsa/stamp/tsa.crt && echo '{"version":"1.0","trustPolicies":[]}' > signing/policy.json && mkdir -p flat`)
 	in := map[string]string{"command": "verify", "artifactRefs": " reg.internal/a@sha256:1 , reg.internal/b@sha256:2,",
 		"trustPolicy": "signing/policy.json", "trustStore": "signing/ts", "signatureFormat": "jws"}
-	// As ContainerImage@1 login sets it in the job's env; a variable never maps onto a DOCKER_ name.
+	// As Container@1 login sets it in the job's env; a variable never maps onto a DOCKER_ name.
 	msg := fakeMessage(repo, installStep("ImageSign", in, "env", map[string]string{"DOCKER_CONFIG": "/job/docker"}))
 	f := &fakeReports{}
 	runInWork(t, f, t.TempDir(), msg)

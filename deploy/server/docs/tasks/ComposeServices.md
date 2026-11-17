@@ -75,7 +75,7 @@ The task uses Compose v2 by default. The older standalone compose binary is used
    `nopIfNoDockerComposeFile: true`, and fails otherwise. Add each of
    `additionalDockerComposeFiles` after it.
 3. Log in to the registry. Every command runs with `DOCKER_CONFIG` set to the job's own docker
-   config, as in [ContainerImage](ContainerImage.md#behaviour): no host login reaches the job,
+   config, as in [Container](Container.md#behaviour): no host login reaches the job,
    and no `docker login` runs. A step's `env:` cannot set `DOCKER_*` settings for the CLI;
    only `dockerHostEndpoint` changes `DOCKER_HOST`.
    - `Container Registry` writes the login of `dockerRegistryEndpoint`, when it is set, into

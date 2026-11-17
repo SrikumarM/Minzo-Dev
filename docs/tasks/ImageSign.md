@@ -109,7 +109,7 @@ None.
      and warn that the flag is deprecated.
 5. `verify` needs the CLI on `PATH`, so run `install` earlier in the job. Registry credentials
    come from a docker config: notation reads the one that `DOCKER_CONFIG` names, or
-   `~/.docker/config.json` of the agent's user. `ContainerImage@1` with `command: login` sets
+   `~/.docker/config.json` of the agent's user. `Container@1` with `command: login` sets
    `DOCKER_CONFIG` to the job's own docker config for the later steps, so its login reaches
    `verify`. A public registry needs no login.
 6. The task fails when any reference fails to verify. Every reference is tried, so the log
@@ -121,7 +121,7 @@ Install the CLI and verify an image before deployment:
 
 ```yaml
 steps:
-  - task: ContainerImage@1
+  - task: Container@1
     inputs:
       command: login
       containerRegistry: internal-registry

@@ -45,7 +45,7 @@ Rules:
   input whose default is such a value when the input applies to the step, for example
   `HelmRun@1` without `connectionType` (default `Cloud`) for a command that reaches the cluster.
 - Some tasks add demands to their job, listed under "Automatic demands" on their page: `bash`
-  for `BashScript@1`, `docker` for `ContainerImage@1` and `ComposeServices@1`, and
+  for `BashScript@1`, `docker` for `Container@1` and `ComposeServices@1`, and
   `Agent.OS -equals Windows` for the IIS tasks. The server adds them to each dispatch that any
   agent of the pool may claim; a dispatch pinned to one deployment target gets none, so a
   wrong target fails at the step instead of waiting. A demand that would depend on an input
@@ -201,7 +201,7 @@ Some inputs of these tasks are still compile errors; each page says which and wh
 | Task | Tier | Purpose |
 |---|---|---|
 | [`ComposeServices@1`](ComposeServices.md) | T1 | Wraps Docker Compose v2 (`docker compose`) to build, push, run, lock and combine multi-container applications described in compose files, or to run any other compose command. |
-| [`ContainerImage@1`](ContainerImage.md) | T1 | Wraps the docker CLI to build, push, start and stop images and containers, and to log in to a registry through a registry connection. |
+| [`Container@1`](Container.md) | T1 | Wraps the docker CLI to build, push, start and stop images and containers, and to log in to a registry through a registry connection. |
 | [`DotNetCli@1`](DotNetCli.md) | T2 | Runs a `dotnet` CLI command on one or more projects or solutions: build, test, pack, publish, restore, run, push, or any other subcommand. |
 | [`GoCli@1`](GoCli.md) | T2 | Runs a `go` command: `get`, `build`, `test`, or any other subcommand with your own arguments. |
 | [`GradleBuild@1`](GradleBuild.md) | T2 | Runs Gradle tasks through the project's Gradle wrapper. |
@@ -329,7 +329,7 @@ Some inputs of these tasks are still compile errors; each page says which and wh
 | [`InstallNuGet@1`](InstallNuGet.md) | T2 | Installs a version of the NuGet command-line client and puts it on `PATH`, so `NuGetCli@1` and script steps in the rest of the job use that version. |
 | [`InstallPython@1`](InstallPython.md) | T2 | Selects a Python version from the agent's tool cache, downloading it first when it is missing, and can put it on `PATH` for the rest of the job. |
 | [`InstallTestPlatform@1`](InstallTestPlatform.md) | T2 | Installs the .NET test platform package, the console test runner and its data collectors, so `TestPlatformRun@1` can run tests on an agent that has no IDE installed. |
-| [`InstallDocker@1`](InstallDocker.md) | T3 | Puts a chosen version of the docker CLI on the agent, so later steps in the job, such as `ContainerImage@1`, use that client. |
+| [`InstallDocker@1`](InstallDocker.md) | T3 | Puts a chosen version of the docker CLI on the agent, so later steps in the job, such as `Container@1`, use that client. |
 | [`InstallHelm@1`](InstallHelm.md) | T3 | Installs a Helm client version and puts it on `PATH` for the rest of the job, ready for `HelmRun@1` or a script step. |
 | [`InstallKubectl@1`](InstallKubectl.md) | T3 | Installs a kubectl client version and puts it on `PATH` for the rest of the job, ready for `KubectlRun@1` or a script step. |
 | [`InstallRuby@1`](InstallRuby.md) | T3 | Selects a Ruby version from the agent's tool cache and can put it on `PATH` for the rest of the job. |

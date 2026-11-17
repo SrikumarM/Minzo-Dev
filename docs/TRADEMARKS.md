@@ -50,7 +50,7 @@ The brand lint test excludes `tools/migrate/`, `internal/server/gitprovider/kind
 
 | Instead of | Write |
 |---|---|
-| A task named after a vendor product | A task named after what it does or the technology it drives: `IISSiteDeploy@1`, `ContainerImage@1` |
+| A task named after a vendor product | A task named after what it does or the technology it drives: `IISSiteDeploy@1`, `Container@1` |
 | A vendor-specific variable prefix | The platform's prefixes: `Build.*`, `System.*`, `Agent.*`, `CI_*` (see [variables.md](variables.md)) |
 | A vendor logging prefix | `##ci[area.action ...]` (see [logging-commands.md](logging-commands.md)) |
 | A vendor default pipeline file name | `pipeline.yml` |

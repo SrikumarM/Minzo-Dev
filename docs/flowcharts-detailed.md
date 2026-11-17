@@ -751,7 +751,7 @@ flowchart LR
     K -- "ArtifactPublish@1, ArtifactDownload@1,<br/>SecureFileDownload@1" --> AR["Artifact and secure file runners<br/>(presign, archive, sha256 check)"]
     K -- "FileCopy@1, FileDelete@1,<br/>FileArchive@1, FileExtract@1" --> FI["File runners (in process)"]
     K -- "PipelineCache@1, ConfigTransform@1" --> CF["Cache and config transform<br/>(XDT engine in Go)"]
-    K -- "ContainerImage@1, ComposeServices@1" --> DK["Container runners, per-job<br/>container config, Linux agents"]
+    K -- "Container@1, ComposeServices@1" --> DK["Container runners, per-job<br/>container config, Linux agents"]
     K -- "IISSiteDeploy@1, IISSiteManage@1" --> IS["IIS runners over appcmd, Windows only"]
     K -- "HttpRequest@1" --> HT["HTTP runner (internal/httptask)"]
     K -- "unknown" --> NA["Failed: not available on this agent"]

@@ -32,7 +32,8 @@ func init() {
 	taskRunners["FileExtract@1"] = runFileExtract
 	taskRunners["PipelineCache@1"] = runPipelineCache
 	taskRunners["ConfigTransform@1"] = runConfigTransform
-	taskRunners["ContainerImage@1"] = runContainerImage
+	taskRunners["Container@1"] = runContainer
+	taskRunners["ContainerImage@1"] = runContainer // the old name, sent by a server older than ADR 0053
 	taskRunners["ComposeServices@1"] = runComposeServices
 	taskRunners["IISSiteDeploy@1"] = runIISSiteDeploy
 	taskRunners["IISSiteManage@1"] = runIISSiteManage

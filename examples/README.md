@@ -26,7 +26,7 @@ reusable stages, steps and scripts. App pipelines reference it through
 | [templates-repo/steps/with-timing.yml](templates-repo/steps/with-timing.yml) | step template | `stepList` parameter, `${{ insert }}` |
 | [templates-repo/stages/deploy-docker.yml](templates-repo/stages/deploy-docker.yml) | stage template | `${{ if }}/${{ else }}` choosing **runOnce** or **rolling**, explicit secret mapping |
 | [templates-repo/scripts/](templates-repo/scripts/) | scripts | Git-versioned deploy and rollback scripts (`.ps1` for IIS, `.sh` for Docker) |
-| [docker-api-app/pipeline.yml](docker-api-app/pipeline.yml) | `stages:` root | Stage-template form `- template: …@templates`, `ContainerImage@1`, runOnce to staging, `25%` rolling to production |
+| [docker-api-app/pipeline.yml](docker-api-app/pipeline.yml) | `stages:` root | Stage-template form `- template: …@templates`, `Container@1`, runOnce to staging, `25%` rolling to production |
 | [library-ci/pipeline.yml](library-ci/pipeline.yml) | `jobs:` root | Matrix + `maxParallel` with matrix variables in `pool`, output variables across jobs, `$[ ]` runtime expression |
 | [nightly-db-maintenance/pipeline.yml](nightly-db-maintenance/pipeline.yml) | `stages:` root | `schedules`, pipeline-resource trigger, `pool: server` with `ManualApproval@1` + `Wait@1`, demands |
 | [plugins/webhook-notify/](plugins/webhook-notify/) | plugin bundle | **Post-v1 (plugin SDK deferred).** `task.yaml` manifest + Node handler using the task SDK |

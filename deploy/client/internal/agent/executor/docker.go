@@ -23,12 +23,12 @@ import (
 	"github.com/batikair/pipelines/internal/protocol"
 )
 
-// ContainerImage@1 and ComposeServices@1 drive the docker and docker compose CLIs (R15 to R17).
+// Container@1 and ComposeServices@1 drive the docker and docker compose CLIs (R15 to R17).
 // Every command line comes from a pure builder (KTD1), and every command runs with the job's own
 // docker config (KTD8).
 
-// runContainerImage runs one ContainerImage command and sets DockerOutput to its output files.
-func runContainerImage(_ context.Context, s *stepRun) (string, error) {
+// runContainer runs one Container command and sets DockerOutput to its output files.
+func runContainer(_ context.Context, s *stepRun) (string, error) {
 	reg, err := s.connection("containerRegistry", "registry")
 	if err != nil {
 		return "", err
@@ -56,7 +56,7 @@ func runContainerImage(_ context.Context, s *stepRun) (string, error) {
 	switch in["command"] {
 	case "login", "logout":
 		if reg == nil {
-			return "", fmt.Errorf("task 'ContainerImage' needs input 'containerRegistry' when command = %s", in["command"])
+			return "", fmt.Errorf("task 'Container' needs input 'containerRegistry' when command = %s", in["command"])
 		}
 		if in["command"] == "login" {
 			s.log(fmt.Sprintf("the login to %s is written to the job's docker config for the later steps", host))
@@ -92,7 +92,7 @@ func runContainerImage(_ context.Context, s *stepRun) (string, error) {
 	return d.runAll(cmds, "DockerOutput")
 }
 
-// containerImageArgv is the docker command lines of a ContainerImage command, from its inputs
+// containerImageArgv is the docker command lines of a Container command, from its inputs
 // with the defaults and buildContext filled in: host is the registry connection's host, "" for
 // none, dockerfile the matched Dockerfile and labels its OCI labels. login and logout run no
 // command: they write and remove the registry entry of the job's config (KTD8).
@@ -114,7 +114,7 @@ func containerImageArgv(in map[string]string, host, dockerfile string, labels []
 			images = []string{repo}
 		}
 	} else if cmd == "push" || cmd == "buildAndPush" {
-		return nil, fmt.Errorf("task 'ContainerImage' needs input 'repository' when command = %s", cmd)
+		return nil, fmt.Errorf("task 'Container' needs input 'repository' when command = %s", cmd)
 	}
 	pushes := func(args []string) [][]string {
 		var out [][]string
@@ -146,11 +146,11 @@ func containerImageArgv(in map[string]string, host, dockerfile string, labels []
 	case "start", "stop":
 		c := in["container"]
 		if c == "" {
-			return nil, fmt.Errorf("task 'ContainerImage' needs input 'container' when command = %s", cmd)
+			return nil, fmt.Errorf("task 'Container' needs input 'container' when command = %s", cmd)
 		}
 		out = append(out, append(append([]string{"docker", cmd}, args...), c))
 	default:
-		return nil, fmt.Errorf("task 'ContainerImage' has an unknown command '%s'", cmd)
+		return nil, fmt.Errorf("task 'Container' has an unknown command '%s'", cmd)
 	}
 	return out, nil
 }

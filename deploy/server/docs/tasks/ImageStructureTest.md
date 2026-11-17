@@ -38,7 +38,7 @@ None.
 
 ## Behaviour
 
-1. Log in to the registry of `dockerRegistryServiceConnection` as `ContainerImage@1` does: the
+1. Log in to the registry of `dockerRegistryServiceConnection` as `Container@1` does: the
    connection's user name and password go into the registry entry of the job's own docker
    config, and no `docker login` runs, so the password is on no command line.
 2. Pull `<registry host>/<repository>:<tag>` with `docker pull`.

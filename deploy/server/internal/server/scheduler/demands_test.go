@@ -29,7 +29,7 @@ func TestTaskDemands(t *testing.T) {
 	iis.Steps = []*plan.Step{step("IISSiteManage", true)}
 	image := job("Image")
 	image.Pool = &plan.Pool{Name: "linux", Demands: []string{"DOCKER"}}
-	image.Steps = []*plan.Step{step("ContainerImage", true), step("ComposeServices", true)}
+	image.Steps = []*plan.Step{step("Container", true), step("ComposeServices", true)}
 	off := job("Off")
 	off.Steps = []*plan.Step{step("IISSiteDeploy", false)}
 	web := deployment("Web", plan.Environment{Name: "staging"}, "runOnce", "")

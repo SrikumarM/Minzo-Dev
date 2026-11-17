@@ -25,7 +25,7 @@ var tasks = map[string]task{
 	}},
 	"cmake":          {name: "CMakeBuild", tier: "T3"},
 	"containerbuild": {name: "ImageBuild", tier: "T3"},
-	"docker":         {name: "ContainerImage", tier: "T1"},
+	"docker":         {name: "Container", tier: "T1"},
 	"dockercompose": {name: "ComposeServices", tier: "T1", renames: []rename{
 		{kind: "value", input: "containerregistrytype", from: "Azure Container Registry", to: "Cloud Container Registry"},
 		{kind: "key", from: "azureContainerRegistry", to: "cloudContainerRegistry"},

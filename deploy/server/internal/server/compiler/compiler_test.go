@@ -499,3 +499,14 @@ func TestMissingPipelineFile(t *testing.T) {
 		t.Fatalf("got %v", res.Diagnostics)
 	}
 }
+
+// A step that names a renamed task compiles as the new task, with a warning (ADR 0053).
+func TestRenamedTaskCompiles(t *testing.T) {
+	p, ds := compileOK(t, pipeline("  - task: ContainerImage@1\n    inputs:\n      command: stop\n      container: c1\n"))
+	if got := strings.Join(steps(t, p), " "); !strings.Contains(got, `"task":"Container","major":1`) {
+		t.Errorf("steps %s, want Container@1", got)
+	}
+	if got := fmt.Sprint(ds); !strings.Contains(got, "pipeline.yml:3:5: warning: ContainerImage@1 is now Container@1") {
+		t.Errorf("diagnostics %s, want the rename warning", got)
+	}
+}

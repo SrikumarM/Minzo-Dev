@@ -37,7 +37,7 @@ const KIND_NOTES = {
   gitlab: 'A GitLab server (gitlab.com or your own). Same uses as GitHub: checkout, triggers on push and merge request, and result status on each commit.',
   'ms-git-repos': 'A hosted git repos organisation (the ms-git-repos kind). Same uses: checkout, triggers on push and pull request, and result status on each commit.',
   'generic-git': 'Any other git server, reached by its clone URL. Checkout and triggers by polling or webhook only; no result status, because a plain git server has no status API.',
-  registry: 'A container image registry. Used to log in before pulling or pushing images, in ContainerImage tasks and container jobs.',
+  registry: 'A container image registry. Used to log in before pulling or pushing images, in Container tasks and container jobs.',
   'package-feed': 'A package feed such as npm, NuGet, Maven or pip. Used by the feed sign-in tasks so builds can restore and publish packages.',
   kubernetes: 'A Kubernetes cluster, given by its kubeconfig. Used by the kubectl, Helm and manifest deploy tasks.',
   ssh: 'A machine reached over SSH with a username and key. Used by the SSH command and file copy tasks, for targets that run no agent.',

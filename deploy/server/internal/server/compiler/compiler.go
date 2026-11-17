@@ -183,6 +183,9 @@ func (c checker) Task(t *schema.TaskStep, l *diag.List) bool {
 	if task.Name == "HttpRequest" && !httpBaseURL(task, out, t.Server, l) {
 		ok = false
 	}
+	if name, _, _ := strings.Cut(t.Ref, "@"); !strings.EqualFold(name, task.Name) {
+		l.Warnf(t.RefPos, "%s@%d is now %s@%d", name, task.Major, task.Name, task.Major)
+	}
 	t.Name, t.Major, t.Version = task.Name, task.Major, task.Version
 	if task.Plugin != nil {
 		t.TaskID = task.Plugin.ID

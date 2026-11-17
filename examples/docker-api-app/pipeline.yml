@@ -2,7 +2,7 @@
 #
 # Pipeline "orders-api": Linux Docker fleet.
 # Shows: stage-template form (`- template: ...@templates`), runOnce to staging,
-# percentage rolling to production, variable groups, ContainerImage@1, two artifacts.
+# percentage rolling to production, variable groups, Container@1, two artifacts.
 trigger: [ main ]
 
 resources:
@@ -25,7 +25,7 @@ stages:
         pool: linux-docker-builds
         steps:
           - checkout: self
-          - task: ContainerImage@1
+          - task: Container@1
             displayName: Build & push image
             inputs:
               command: buildAndPush

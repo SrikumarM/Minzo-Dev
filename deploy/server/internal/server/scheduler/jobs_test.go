@@ -198,7 +198,7 @@ func TestStepConnectionRecheck(t *testing.T) {
 	j := job("Image")
 	j.Variables = planVars("registry", "repos")
 	j.Steps = []*plan.Step{{Kind: plan.StepTask, DisplayName: "Push", Condition: "succeeded()", Enabled: true,
-		Task: "ContainerImage", Major: 1, Version: "1.0.0", Inputs: map[string]string{"containerRegistry": "$(registry)", "command": "push"}}}
+		Task: "Container", Major: 1, Version: "1.0.0", Inputs: map[string]string{"containerRegistry": "$(registry)", "command": "push"}}}
 	run := f.newRun(newPlan(stage("Build", nil, j)))
 	// The connection starts to poll after the run compiled.
 	if _, err := f.db.Exec(ctx, "UPDATE connections SET trigger_mode = 'poll' WHERE name = 'repos'"); err != nil {
