@@ -802,7 +802,7 @@ func (s *Server) pushTemplates(c *call) error {
 }
 
 // templateFolders lists the folders of a branch that hold .yml or .yaml files, at any depth, with
-// how many a pull of each would read; "" is the repository root, listed when it holds one itself.
+// how many a pull of each would read; "" is the repository root, listed whenever the branch holds one.
 // Only the first maxCheckFiles files are counted, as the wizard's branch check lists them.
 func (s *Server) templateFolders(c *call) error {
 	var b syncBody
@@ -824,17 +824,12 @@ func (s *Server) templateFolders(c *call) error {
 	truncated := len(paths) > maxCheckFiles
 	counts := map[string]int{}
 	for _, p := range paths[:min(len(paths), maxCheckFiles)] {
-		if !strings.Contains(p, "/") {
-			counts[""]++
-		}
+		counts[""]++ // the root pulls every file of the branch
 		for i, ch := range p {
 			if ch == '/' {
 				counts[p[:i]]++
 			}
 		}
-	}
-	if counts[""] > 0 {
-		counts[""] = min(len(paths), maxCheckFiles)
 	}
 	type folder struct {
 		Path  string `json:"path"`

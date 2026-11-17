@@ -218,6 +218,11 @@ func TestTemplateLibraries(t *testing.T) {
 	if got := fmt.Sprint(folders["folders"]); got != "[map[files:3 path:] map[files:2 path:ci] map[files:1 path:ci/steps]]" {
 		t.Errorf("folders %s", got)
 	}
+	// The root is offered even when its YAML sits only in folders; a root pull reads them all.
+	e.host.Repo(t, "team/nested").Commit("main", "init", map[string]string{"pipeline-v3/a.yml": "a: 1\n", "pipeline-v3/b.yml": "b: 2\n"})
+	if got := e.call("POST", at+"/folders", map[string]any{"project": "platform", "connection": "repos", "repo": "team/nested", "branch": "main"}).want(http.StatusOK).json(); fmt.Sprint(got["folders"]) != "[map[files:2 path:] map[files:2 path:pipeline-v3]]" {
+		t.Errorf("folders of a branch with YAML only in a folder %v", got)
+	}
 	e.host.Repo(t, "team/notpl").Commit("main", "init", map[string]string{"README.md": "x\n"})
 	if got := e.call("POST", at+"/folders", map[string]any{"project": "platform", "connection": "repos", "repo": "team/notpl", "branch": "main"}).want(http.StatusOK).json(); fmt.Sprint(got["folders"]) != "[]" {
 		t.Errorf("folders of a branch with no YAML %v", got)
