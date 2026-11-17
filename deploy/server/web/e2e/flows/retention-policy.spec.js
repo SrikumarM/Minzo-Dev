@@ -89,7 +89,10 @@ test('set the project policy, preview what it deletes, see the storage', async (
 
 test('the pipeline edit screen carries the pipeline override; the global default is under Administration', async ({ page }) => {
   await page.goto(`/p/web/pipelines/${pipeline}/edit`);
-  await expect(page.getByRole('heading', { name: 'Retention', exact: true })).toBeVisible();
+  // The override sits in a dialog behind the Retention button, not under the editor.
+  await expect(page.getByText(/Overrides the policy of web for this pipeline/)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Retention', exact: true }).click();
+  await expect(page.getByRole('dialog').getByRole('heading', { name: 'Retention', exact: true })).toBeVisible();
   await expect(page.getByText(/Overrides the policy of web for this pipeline/)).toBeVisible();
 
   await page.goto('/admin/retention');

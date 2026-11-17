@@ -43,6 +43,7 @@ function Editor({ project, p, session, mayEdit, onSaved }) {
   const [check, setCheck] = useState(null); // {ok, diagnostics}
   const [saving, setSaving] = useState(false);
   const [settings, setSettings] = useState(false);
+  const [retention, setRetention] = useState(false);
   const validate = useAction();
   const toast = useToast();
   const editor = useRef(null);
@@ -88,6 +89,11 @@ function Editor({ project, p, session, mayEdit, onSaved }) {
               Settings
             </button>
           )}
+          {session.can('retention.view', project) && (
+            <button type="button" onClick={() => setRetention(true)}>
+              Retention
+            </button>
+          )}
           {mayEdit && (
             <button type="button" disabled={!file.data} onClick={() => editor.current?.format()} title="Shift+Alt+F">
               Format
@@ -113,6 +119,19 @@ function Editor({ project, p, session, mayEdit, onSaved }) {
           </button>
         )}
       </div>
+      {/* The result of Validate sits under the buttons, above the editor, where it is seen. */}
+      <div className="mb-3 empty:hidden">
+        <Diagnostics error={validate.error && failure(validate.error)} />
+        {check &&
+          (check.ok ? (
+            <p className="flex items-center gap-2 text-ok" role="status">
+              <Icon name="succeeded" />
+              The YAML compiles.
+            </p>
+          ) : (
+            <Diagnostics error={{ message: 'The YAML does not compile.', diagnostics: check.diagnostics }} />
+          ))}
+      </div>
       <Panel poll={file}>
         {(f) => (
           <>
@@ -134,16 +153,6 @@ function Editor({ project, p, session, mayEdit, onSaved }) {
           </>
         )}
       </Panel>
-      <Diagnostics error={validate.error && failure(validate.error)} />
-      {check &&
-        (check.ok ? (
-          <p className="mt-3 flex items-center gap-2 text-ok" role="status">
-            <Icon name="succeeded" />
-            The YAML compiles.
-          </p>
-        ) : (
-          <Diagnostics error={{ message: 'The YAML does not compile.', diagnostics: check.diagnostics }} />
-        ))}
       {saving && (
         <Commit
           base={`${base}/pipelines/${p.id}/yaml`}
@@ -160,8 +169,8 @@ function Editor({ project, p, session, mayEdit, onSaved }) {
         />
       )}
       {settings && <EditPipeline project={project} pipeline={p} onClose={() => setSettings(false)} onSaved={onSaved} />}
-      {session.can('retention.view', project) && (
-        <div className="mt-9">
+      {retention && (
+        <Dialog title={`Retention of ${p.name}`} size="lg" onClose={() => setRetention(false)}>
           <PolicyPanel
             title="Retention"
             base={`${base}/pipelines/${p.id}/retention`}
@@ -169,7 +178,7 @@ function Editor({ project, p, session, mayEdit, onSaved }) {
             clearable
             intro={`Overrides the policy of ${project} for this pipeline. Leave a field empty to inherit it. 0 means no limit.`}
           />
-        </div>
+        </Dialog>
       )}
     </>
   );
