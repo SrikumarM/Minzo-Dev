@@ -194,6 +194,37 @@ func TestFetchBranchBringsOnlyThatBranch(t *testing.T) {
 	}
 }
 
+func TestFetchBranchTreeReadsOnlyWhatItNeeds(t *testing.T) {
+	const auth = "Basic dTpw"
+	srv := gittest.New(t, auth)
+	repo := srv.Repo(t, "team/app")
+	sha := repo.Commit("main", "one", map[string]string{"ci/a.yml": "a: 1\n", "big.bin": strings.Repeat("x", 1<<20)})
+	remote, err := NewRemote(GenericGit, srv.URL, "team/app", Auth{Username: "u", Password: "p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	m := (&Mirrors{Dir: t.TempDir(), CAFile: srv.CAFile}).Mirror(1, remote)
+	if err := m.FetchBranchTree(ctx, "main"); err != nil {
+		t.Fatal(err)
+	}
+	// Folders arrive; file contents do not.
+	missing, err := m.ms.runEnv(ctx, m.Path, "", []string{"GIT_NO_LAZY_FETCH=1"}, nil, "rev-list", "--objects", "--missing=print", "refs/heads/main")
+	if err != nil || strings.Count("\n"+string(missing), "\n?") != 2 {
+		t.Errorf("missing objects after the tree fetch = %q, %v; want both files", missing, err)
+	}
+	if files, err := m.YAMLFiles(ctx, sha, 10); err != nil || !reflect.DeepEqual(files, []string{"ci/a.yml"}) {
+		t.Errorf("YAMLFiles = %v, %v", files, err)
+	}
+	// A read fetches that one file, with the connection's credential.
+	if body, err := m.ReadFile(ctx, sha, "ci/a.yml"); err != nil || string(body) != "a: 1\n" {
+		t.Fatalf("ReadFile = %q, %v", body, err)
+	}
+	if missing, _ := m.ms.runEnv(ctx, m.Path, "", []string{"GIT_NO_LAZY_FETCH=1"}, nil, "rev-list", "--objects", "--missing=print", "refs/heads/main"); strings.Count("\n"+string(missing), "\n?") != 1 {
+		t.Errorf("after one read %q; want only big.bin missing", missing)
+	}
+}
+
 func TestHeads(t *testing.T) {
 	srv := gittest.New(t, "")
 	repo := srv.Repo(t, "team/app")

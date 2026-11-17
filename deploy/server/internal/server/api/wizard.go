@@ -596,7 +596,7 @@ func (s *Server) checkBranchFile(ctx context.Context, c *call, conn store.Connec
 	}
 	defer os.RemoveAll(dir)
 	m := s.opts.Mirrors.Scratch(dir).Mirror(1, remote)
-	if err := m.FetchBranch(ctx, branch); err != nil {
+	if err := m.FetchBranchTree(ctx, branch); err != nil {
 		return hostUnreachable("cannot fetch branch %s of %s: %v", branch, remote.Path, err)
 	}
 	sha, err := m.RevParse(ctx, ref)

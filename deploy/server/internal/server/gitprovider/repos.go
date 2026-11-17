@@ -243,6 +243,33 @@ func (m *Mirror) FetchBranch(ctx context.Context, branch string) error {
 	return err
 }
 
+// FetchBranchTree fetches the newest commit of branch with its folders but without file contents
+// (a partial clone, blob:none). ReadFile then fetches only the files it reads, so a check of a large
+// repository does not download every file. Use it only on a throwaway mirror: the missing contents
+// would break a mirror that serves checkouts. A host without partial clone sends everything, as
+// FetchBranch does.
+func (m *Mirror) FetchBranchTree(ctx context.Context, branch string) error {
+	ref := "refs/heads/" + branch
+	if err := CheckRef(ref); err != nil {
+		return err
+	}
+	m.lock.Lock()
+	defer m.lock.Unlock()
+	if err := m.create(ctx); err != nil {
+		return err
+	}
+	// A named promisor remote lets git fetch a missing file on demand.
+	for _, kv := range [][2]string{{"core.repositoryformatversion", "1"}, {"extensions.partialclone", "origin"},
+		{"remote.origin.url", m.remote.URL}, {"remote.origin.promisor", "true"}, {"remote.origin.partialclonefilter", "blob:none"}} {
+		if _, err := m.git(ctx, nil, "config", "--end-of-options", kv[0], kv[1]); err != nil {
+			return err
+		}
+	}
+	m.lazy = true
+	_, err := m.ms.run(ctx, m.Path, m.remote.header, nil, "fetch", "--quiet", "--depth=1", "--filter=blob:none", "--end-of-options", "origin", "+"+ref+":"+ref)
+	return err
+}
+
 // Heads lists the host's branches by short name, sorted, and the branch the host's HEAD names, or
 // "" when it names none (an empty repository, or a host that does not say). It needs no mirror.
 func (m *Mirror) Heads(ctx context.Context) (def string, branches []string, err error) {

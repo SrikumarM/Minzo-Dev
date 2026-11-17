@@ -46,6 +46,7 @@ type Mirror struct {
 	ms     *Mirrors
 	remote Remote
 	lock   *sync.Mutex // serializes fetches of this repository on this replica
+	lazy   bool        // a partial clone (FetchBranchTree): local reads may fetch file contents
 }
 
 // Mirror returns the mirror of repository id. It creates nothing until a fetch.
@@ -445,9 +446,14 @@ func (m *Mirror) fetch(ctx context.Context, prune bool, refspecs ...string) erro
 	return err
 }
 
-// git runs a local git command in the mirror; it carries no credential.
+// git runs a local git command in the mirror. It carries no credential, except in a partial clone,
+// where a read may fetch a missing file from the host.
 func (m *Mirror) git(ctx context.Context, stdin io.Reader, args ...string) ([]byte, error) {
-	return m.ms.run(ctx, m.Path, "", stdin, args...)
+	header := ""
+	if m.lazy {
+		header = m.remote.header
+	}
+	return m.ms.run(ctx, m.Path, header, stdin, args...)
 }
 
 // run runs git in repository gitDir ("" for none) and returns its stdout. Credentials reach git
