@@ -87,7 +87,8 @@ function RunPage({ id, session, query }) {
   const [picked, setPicked] = useState(null);
   const lastAuto = useRef(null); // the log stays open on the step it followed once the run ends
   const [tab, setTab] = useState('summary');
-  const [view, setView] = useState(/(^|[#&])step=/.test(location.hash) ? 'jobs' : 'stages'); // a log anchor opens the Jobs view
+  // A log anchor or a stage lamp (?stage=) opens the Jobs view.
+  const [view, setView] = useState(/(^|[#&])step=/.test(location.hash) || query?.get('stage') ? 'jobs' : 'stages');
   const [dialog, setDialog] = useState(null); // 'queue', 'review', 'leases' or 'delete'
   const act = useAction();
 
@@ -115,7 +116,9 @@ function RunPage({ id, session, query }) {
   };
   const auto = autoPick(timeline);
   if (auto) lastAuto.current = auto;
-  const sel = picked ?? auto ?? lastAuto.current;
+  // A stage lamp's link opens that stage's first job, until the user picks another.
+  const lamped = timeline.stages.find((s) => s.name === query?.get('stage'))?.jobs.flatMap((j) => j.dispatches)[0];
+  const sel = picked ?? (lamped && { dispatchId: lamped.id, seq: null }) ?? auto ?? lastAuto.current;
   const waiting = banner(approvals);
   const pin = myPin(leases, session.me.id);
 

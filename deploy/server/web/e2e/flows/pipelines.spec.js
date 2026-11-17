@@ -37,14 +37,10 @@ test('Recent, All and Runs list the pipelines and their runs', async ({ page }) 
   const strip = table.getByRole('list', { name: `Stages of ${halt.buildNumber}` });
   await expect(strip.getByRole('listitem')).toHaveText(['Build: Succeeded', 'Deploy_production: Failed']);
   await shot(page, 'pipelines-runs');
-  // a stage lamp opens the run page on that stage: its card expanded, in view
+  // a stage lamp opens the run page in the Jobs view, on that stage's first job
   await strip.getByRole('link', { name: 'Deploy_production: Failed' }).click();
   await expect(page).toHaveURL(new RegExp(`/runs/${halt.id}\\?stage=Deploy_production$`));
-  const focused = page.locator('[data-stage="deploy_production"]');
-  await expect(focused).toHaveAttribute('aria-current', 'true');
-  await expect(focused.getByRole('button', { name: 'Jobs of Deploy_production' })).toHaveAttribute('aria-expanded', 'true');
-  await expect(focused).toBeInViewport();
-});
+  await expect(page.getByRole('heading', { name: `Jobs in run #${halt.buildNumber}` })).toBeVisible();});
 
 test('AE7: at 360px a Recent row keeps the lamp, name and time on line 1 and the run title on line 2', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 });
