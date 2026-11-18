@@ -33,17 +33,48 @@ export const SSO_ERRORS = {
   internal: 'Something went wrong on the server. Try again.',
 };
 
-// Page is the one centred column outside the shell: the product, then the form on its panel.
+// What the product is, in three lines, for the panel beside the form.
+const POINTS = [
+  ['Pipelines as YAML', 'Stages, jobs and approvals, kept in your own repositories.'],
+  ['Your agents, your machines', 'Jobs run on the Linux and Windows agents you register.'],
+  ['Every run on record', 'Logs, artifacts, test results and an audit trail in one place.'],
+];
+
+// Page is the split card outside the shell: the form on the left, the product on the right; on a
+// phone the product panel drops under the form.
 function Page({ title, children }) {
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center gap-6 bg-fog px-4 py-12">
-      <p className={BRAND}>
-        <Glyph name="mark" />
-        {WORDMARK}
-      </p>
-      <div className="w-full max-w-[400px] rounded-panel border border-rule bg-panel px-6 pt-6 pb-7 shadow-toast [&_form>button]:mt-1 [&_form>button]:w-full [&>p]:mb-4 [&>p]:text-ink-2">
-        <h1 className="mb-5 text-[26px] leading-tight font-extrabold tracking-[-0.015em] font-stretch-[116%]">{title}</h1>
-        {children}
+    <main className="grid min-h-dvh place-items-center bg-fog px-4 py-10">
+      <div className="grid w-full max-w-[1040px] overflow-hidden rounded-[22px] border border-rule bg-panel shadow-toast shell:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+        <section className="flex flex-col justify-center px-7 py-10 sm:px-12 sm:py-14 [&_form>button]:mt-1 [&_form>button]:w-full [&>p]:mb-4 [&>p]:text-ink-2">
+          <p className={`${BRAND} mb-8 !px-0`}>
+            <Glyph name="mark" />
+            {WORDMARK}
+          </p>
+          <p className="!mb-2 text-xs font-bold tracking-[0.2em] !text-live uppercase">Self-hosted CI/CD</p>
+          <h1 className="mb-6 text-[30px] leading-tight font-extrabold tracking-[-0.015em] font-stretch-[116%]">{title}</h1>
+          {children}
+        </section>
+        <aside className="relative isolate flex flex-col justify-end overflow-hidden bg-log px-8 py-10 text-log-ink sm:px-12 sm:py-14" aria-label={`About ${WORDMARK}`}>
+          {/* rings drawn behind the text, as pipeline stages radiating out */}
+          <div aria-hidden="true" className="absolute -top-24 -right-24 -z-10 size-[420px] rounded-full border border-log-ink/15" />
+          <div aria-hidden="true" className="absolute -top-8 -right-8 -z-10 size-[290px] rounded-full border border-log-ink/15" />
+          <div aria-hidden="true" className="absolute top-8 right-8 -z-10 size-[160px] rounded-full border border-log-ink/20" />
+          <p className="mb-3 text-xs font-bold tracking-[0.2em] text-log-dim uppercase">{WORDMARK}</p>
+          <p className="mb-4 text-[34px] leading-[1.08] font-extrabold tracking-[-0.02em] font-stretch-[116%] max-sm:text-[28px]">Build, test and deploy on hardware you own.</p>
+          <p className="mb-8 max-w-[44ch] text-log-dim">One place to run your pipelines, watch every job live and release with approvals.</p>
+          <ul className="grid gap-4">
+            {POINTS.map(([head, text]) => (
+              <li key={head} className="flex gap-3">
+                <span aria-hidden="true" className="mt-1.5 size-2.5 shrink-0 rounded-full bg-ok" />
+                <span>
+                  <b className="block font-semibold">{head}</b>
+                  <span className="text-sm text-log-dim">{text}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </aside>
       </div>
     </main>
   );
