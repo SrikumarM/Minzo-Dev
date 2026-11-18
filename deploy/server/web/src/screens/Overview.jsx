@@ -82,6 +82,7 @@ export default function Overview({ session }) {
         </Panel>
         <Panel
           title="Agent pools"
+          scroll
           poll={poll}
           empty={(d) => !d.pools?.length}
           emptyText={viewPools ? 'No agent pool exists yet.' : 'Agent pools show for a user who may view agents.'}
@@ -90,7 +91,7 @@ export default function Overview({ session }) {
           {(d) => <PoolHealth pools={d.pools} />}
         </Panel>
       </div>
-      <Panel className="mt-[34px]" title="Projects" poll={poll} shape="table" empty={(d) => d.rows.length === 0} emptyText="You can see no project yet.">
+      <Panel className="mt-[34px]" title="Projects" scroll poll={poll} shape="table" empty={(d) => d.rows.length === 0} emptyText="You can see no project yet.">
         {(d) => (
           <Table
             label="Projects"
@@ -124,7 +125,7 @@ export default function Overview({ session }) {
         )}
       </Panel>
       <div className="mt-[34px] grid items-start gap-[34px] lg:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] lg:gap-11">
-        <Panel title="Recent runs" poll={poll} empty={(d) => d.runs.length === 0} emptyText="No run has started in any project yet.">
+        <Panel title="Recent runs" scroll poll={poll} empty={(d) => d.runs.length === 0} emptyText="No run has started in any project yet.">
           {(d) => <RunList runs={d.runs} showProject />}
         </Panel>
         {reviews && <Reviews />}

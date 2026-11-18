@@ -53,6 +53,7 @@ function Failing({ p, project, className }) {
     <Panel
       className={className}
       title="Failing pipelines"
+      scroll
       count={poll.data?.length}
       poll={poll}
       empty={(d) => d.length === 0}
@@ -86,7 +87,7 @@ function Failing({ p, project, className }) {
 export function Reviews() {
   const poll = usePoll(async () => (await everyPage('/api/approvals?decidable=true')).items, EVERY);
   return (
-    <Panel title="Waiting for your review" count={poll.data?.length} poll={poll} empty={(d) => d.length === 0} emptyText="No approval waits for your decision.">
+    <Panel title="Waiting for your review" scroll count={poll.data?.length} poll={poll} empty={(d) => d.length === 0} emptyText="No approval waits for your decision.">
       {(d) => (
         <ul className={RULE}>
           {d.map((a) => {
@@ -120,6 +121,7 @@ function Deployed({ p, project, link }) {
     <Panel
       className="mt-[34px]"
       title="What's deployed where"
+      scroll
       poll={poll}
       empty={(d) => d.items.length === 0}
       emptyText="No pipeline has deployed to an environment yet."
@@ -149,6 +151,7 @@ function Agents({ project, global }) {
     <Panel
       className="mt-[34px]"
       title="Agents"
+      scroll
       poll={poll}
       empty={(d) => d.pools.length === 0 && d.targets.length === 0}
       emptyText={global ? 'No agent pool exists, and no deployment target is offline.' : 'No deployment target of this project is offline.'}
@@ -208,7 +211,7 @@ function Recent({ p, project, link }) {
     [project],
   );
   return (
-    <Panel title="Recent runs" poll={poll} empty={(d) => d.length === 0} emptyText="No run has started in this project yet." emptyAction={link || null}>
+    <Panel title="Recent runs" scroll poll={poll} empty={(d) => d.length === 0} emptyText="No run has started in this project yet." emptyAction={link || null}>
       {(d) => <RunList runs={d} />}
     </Panel>
   );
