@@ -13,7 +13,9 @@ import (
 )
 
 // robotRoutes declares the robot routes (plan R33-R39); table appends them (plan KTD3). Create
-// and rotate mint a value that never expires, so they need a signed-in session (ADR 0022).
+// and rotate mint a value that never expires, so they need a signed-in session (ADR 0022). An
+// edit can widen what that value reaches, so it needs the same session and robots.create, which
+// is never Own.
 func (s *Server) robotRoutes() []route {
 	r := func(method, pattern string, perm rbac.Permission, h func(*call) error) route {
 		return route{Route: rbac.Route{Method: method, Pattern: pattern, Perm: perm}, h: h}
@@ -22,6 +24,7 @@ func (s *Server) robotRoutes() []route {
 	return []route{
 		r("GET", "/api/robots", rbac.RobotsView, s.robots),
 		sessionOnly(r("POST", "/api/robots", rbac.RobotsCreate, s.createRobot)),
+		sessionOnly(r("PUT", "/api/robots/{id}", rbac.RobotsCreate, s.editRobot)),
 		sessionOnly(r("POST", "/api/robots/{id}/rotate", rbac.RobotsRotate, s.rotateRobot)),
 		r("POST", "/api/robots/{id}/revoke", rbac.RobotsRevoke, s.revokeRobot),
 	}
@@ -73,6 +76,50 @@ func (s *Server) createRobot(c *call) error {
 	out := toRobot(t)
 	out.Token = value
 	writeJSON(c.w, http.StatusCreated, out)
+	return nil
+}
+
+// editRobot replaces a robot's name, pools, environments, startDisabled and maxUses with the
+// create body; the value stays. Agents it registered keep their pool and environments: the change
+// applies to registrations from now on. A revoked robot answers 409.
+func (s *Server) editRobot(c *call) error {
+	id, err := pathID(c, "id")
+	if err != nil {
+		return notFound("robot")
+	}
+	t, err := regTokenBody(c, store.KindRobot)
+	if err != nil {
+		return err
+	}
+	err = s.tx(c, func(tx pgx.Tx) error {
+		if err := c.hold(tx); err != nil {
+			return err
+		}
+		old, err := store.RegTokenByID(c.ctx(), tx, id, store.KindRobot)
+		if errors.Is(err, store.ErrNotFound) {
+			return notFound("robot")
+		}
+		if err != nil {
+			return err
+		}
+		if old.RevokedAt != nil {
+			return conflictErr("robot %q is revoked; create a new robot instead", old.Name)
+		}
+		if err := checkTargets(c, tx, &t); err != nil {
+			return err
+		}
+		if t, err = store.EditRobot(c.ctx(), tx, id, t); err != nil {
+			return err
+		}
+		return c.audit(tx, "robot.edit", "robot", itoa(id), map[string]any{"name": t.Name, "allowedPools": t.AllowedPools,
+			"allowedEnvironments": t.AllowedEnvironments, "startDisabled": t.StartDisabled, "maxUses": t.MaxUses,
+			"before": map[string]any{"name": old.Name, "allowedPools": old.AllowedPools, "allowedEnvironments": old.AllowedEnvironments,
+				"startDisabled": old.StartDisabled, "maxUses": old.MaxUses}})
+	})
+	if err != nil {
+		return err
+	}
+	writeJSON(c.w, http.StatusOK, toRobot(t))
 	return nil
 }
 

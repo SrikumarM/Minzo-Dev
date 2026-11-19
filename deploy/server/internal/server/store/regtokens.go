@@ -127,6 +127,18 @@ func RotateRobot(ctx context.Context, db DB, id int64, hash []byte) (RegToken, e
 	return RegTokenByID(ctx, db, id, KindRobot)
 }
 
+// EditRobot sets the name, pools, environments, startDisabled and maxUses of robot id from t and
+// returns the robot. It refuses a revoked robot with ErrNotFound, so a revoke that commits between
+// the caller's read and this update is not undone. Agents the robot registered keep their pool.
+func EditRobot(ctx context.Context, db DB, id int64, t RegToken) (RegToken, error) {
+	if err := affected(db.Exec(ctx, `UPDATE registration_tokens SET name = $2, allowed_pools = $3, allowed_environments = $4,
+		start_disabled = $5, max_uses = $6 WHERE id = $1 AND kind = 'robot' AND revoked_at IS NULL`,
+		id, t.Name, t.AllowedPools, t.AllowedEnvironments, t.StartDisabled, t.MaxUses)); err != nil {
+		return RegToken{}, err
+	}
+	return RegTokenByID(ctx, db, id, KindRobot)
+}
+
 // MissingTarget returns the first of pools and environments (project/environment) that does not
 // exist, as `pool "name"` or `environment "project/name"`, or "" when all exist (ADR 0022, Robot
 // tokens).

@@ -86,74 +86,17 @@ func (s *Server) createRegToken(c *call) error {
 // newRegToken checks the create body of a token or robot of kind, stores it and audits
 // regtoken.create or robot.create (plan R33-R36). It returns the stored row and its value.
 func (s *Server) newRegToken(c *call, kind string) (store.RegToken, string, error) {
-	var b struct {
-		Name                string
-		AllowedPools        []string
-		AllowedEnvironments []string
-		AutoCreate          bool
-		StartDisabled       bool
-		ExpiresAt           *time.Time
-		MaxUses             *int
-	}
-	if err := decode(c, &b); err != nil {
+	t, err := regTokenBody(c, kind)
+	if err != nil {
 		return store.RegToken{}, "", err
 	}
-	if n := utf8.RuneCountInString(b.Name); n < 1 || n > 100 {
-		return store.RegToken{}, "", badRequest("name must be 1 to 100 characters")
-	}
-	if len(b.AllowedPools) == 0 {
-		return store.RegToken{}, "", badRequest("allowedPools must name at least one pool")
-	}
-	for _, p := range b.AllowedPools {
-		if !nameRule.MatchString(p) {
-			return store.RegToken{}, "", badName(fmt.Sprintf("pool %q", p))
-		}
-	}
-	for _, e := range b.AllowedEnvironments {
-		project, name, ok := strings.Cut(e, "/")
-		if !ok || !nameRule.MatchString(project) || !nameRule.MatchString(name) {
-			return store.RegToken{}, "", badRequest("environment %q must be written project/environment", e)
-		}
-	}
-	now := time.Now()
-	switch {
-	case kind == store.KindRobot && b.AutoCreate: // plan R34: a robot never creates pools
-		return store.RegToken{}, "", badRequest("a robot cannot auto-create pools")
-	case kind == store.KindRobot && b.ExpiresAt != nil: // plan R36
-		return store.RegToken{}, "", badRequest("a robot never expires; leave expiresAt out")
-	case kind == store.KindToken && (b.ExpiresAt == nil || !b.ExpiresAt.After(now) || b.ExpiresAt.After(now.AddDate(0, 0, 365))):
-		return store.RegToken{}, "", badRequest("expiresAt must be a time in the next 365 days")
-	}
-	if b.MaxUses != nil && *b.MaxUses < 1 {
-		return store.RegToken{}, "", badRequest("maxUses must be at least 1, or left out for no limit")
-	}
-	t := store.RegToken{Kind: kind, Name: b.Name, AllowedPools: dedupe(b.AllowedPools), AllowedEnvironments: dedupe(b.AllowedEnvironments),
-		AutoCreate: b.AutoCreate, StartDisabled: b.StartDisabled, MaxUses: b.MaxUses, CreatedBy: &c.p.User.ID}
-	if b.ExpiresAt != nil {
-		t.ExpiresAt = *b.ExpiresAt
-	}
 	value, hash := auth.NewRegToken()
-	err := s.tx(c, func(tx pgx.Tx) (err error) {
+	err = s.tx(c, func(tx pgx.Tx) (err error) {
 		if err := c.hold(tx); err != nil {
 			return err
 		}
-		ps, es, err := store.CanonicalTargets(c.ctx(), tx, t.AllowedPools, t.AllowedEnvironments)
-		if err != nil {
+		if err := checkTargets(c, tx, &t); err != nil {
 			return err
-		}
-		t.AllowedPools, t.AllowedEnvironments = dedupe(ps), dedupe(es)
-		// Every named pool and environment must exist (ADR 0022), except the pools of a token that
-		// may create them (plan Outstanding Questions default).
-		pools := t.AllowedPools
-		if t.AutoCreate {
-			pools = nil
-		}
-		missing, err := store.MissingTarget(c.ctx(), tx, pools, t.AllowedEnvironments)
-		if err != nil {
-			return err
-		}
-		if missing != "" {
-			return badRequest("%s does not exist", missing)
 		}
 		if t, err = store.CreateRegToken(c.ctx(), tx, t, hash); err != nil {
 			return err
@@ -167,6 +110,81 @@ func (s *Server) newRegToken(c *call, kind string) (store.RegToken, string, erro
 		return c.audit(tx, "regtoken.create", "regtoken", itoa(t.ID), data)
 	})
 	return t, value, err
+}
+
+// regTokenBody reads and checks the body of a token or robot of kind: the create body, which a
+// robot edit also takes. The caller still runs checkTargets inside its transaction.
+func regTokenBody(c *call, kind string) (store.RegToken, error) {
+	var b struct {
+		Name                string
+		AllowedPools        []string
+		AllowedEnvironments []string
+		AutoCreate          bool
+		StartDisabled       bool
+		ExpiresAt           *time.Time
+		MaxUses             *int
+	}
+	if err := decode(c, &b); err != nil {
+		return store.RegToken{}, err
+	}
+	if n := utf8.RuneCountInString(b.Name); n < 1 || n > 100 {
+		return store.RegToken{}, badRequest("name must be 1 to 100 characters")
+	}
+	if len(b.AllowedPools) == 0 {
+		return store.RegToken{}, badRequest("allowedPools must name at least one pool")
+	}
+	for _, p := range b.AllowedPools {
+		if !nameRule.MatchString(p) {
+			return store.RegToken{}, badName(fmt.Sprintf("pool %q", p))
+		}
+	}
+	for _, e := range b.AllowedEnvironments {
+		project, name, ok := strings.Cut(e, "/")
+		if !ok || !nameRule.MatchString(project) || !nameRule.MatchString(name) {
+			return store.RegToken{}, badRequest("environment %q must be written project/environment", e)
+		}
+	}
+	now := time.Now()
+	switch {
+	case kind == store.KindRobot && b.AutoCreate: // plan R34: a robot never creates pools
+		return store.RegToken{}, badRequest("a robot cannot auto-create pools")
+	case kind == store.KindRobot && b.ExpiresAt != nil: // plan R36
+		return store.RegToken{}, badRequest("a robot never expires; leave expiresAt out")
+	case kind == store.KindToken && (b.ExpiresAt == nil || !b.ExpiresAt.After(now) || b.ExpiresAt.After(now.AddDate(0, 0, 365))):
+		return store.RegToken{}, badRequest("expiresAt must be a time in the next 365 days")
+	}
+	if b.MaxUses != nil && *b.MaxUses < 1 {
+		return store.RegToken{}, badRequest("maxUses must be at least 1, or left out for no limit")
+	}
+	t := store.RegToken{Kind: kind, Name: b.Name, AllowedPools: dedupe(b.AllowedPools), AllowedEnvironments: dedupe(b.AllowedEnvironments),
+		AutoCreate: b.AutoCreate, StartDisabled: b.StartDisabled, MaxUses: b.MaxUses, CreatedBy: &c.p.User.ID}
+	if b.ExpiresAt != nil {
+		t.ExpiresAt = *b.ExpiresAt
+	}
+	return t, nil
+}
+
+// checkTargets spells t's pools and environments as stored and refuses one that does not exist
+// (ADR 0022), except the pools of a token that may create them (plan Outstanding Questions
+// default).
+func checkTargets(c *call, tx pgx.Tx, t *store.RegToken) error {
+	ps, es, err := store.CanonicalTargets(c.ctx(), tx, t.AllowedPools, t.AllowedEnvironments)
+	if err != nil {
+		return err
+	}
+	t.AllowedPools, t.AllowedEnvironments = dedupe(ps), dedupe(es)
+	pools := t.AllowedPools
+	if t.AutoCreate {
+		pools = nil
+	}
+	missing, err := store.MissingTarget(c.ctx(), tx, pools, t.AllowedEnvironments)
+	if err != nil {
+		return err
+	}
+	if missing != "" {
+		return badRequest("%s does not exist", missing)
+	}
+	return nil
 }
 
 // revokeRegToken refuses the token from now on. Revoking it again succeeds and keeps the first

@@ -100,7 +100,7 @@ test('a token with auto-create also takes a pool name that does not exist yet', 
   await expect(row).toContainText('Auto-create');
 });
 
-test('a robot never expires, warns, shows its value once, lists its agents, rotates and is revoked by name', async ({ page }) => {
+test('a robot never expires, warns, shows its value once, lists its agents, is edited, rotates and is revoked by name', async ({ page }) => {
   const warning = /never expires.*register agents into its pools.*secret store, not in a VM image/;
   await page.goto('/admin/robots');
   await expect(page.getByText(warning)).toBeVisible();
@@ -140,6 +140,20 @@ test('a robot never expires, warns, shows its value once, lists its agents, rota
   await expect(detail).toContainText('admin');
   await shot(page, 'robot-detail');
   await detail.getByRole('button', { name: 'Close' }).first().click();
+
+  // Edit adds a pool and an environment to the robot; its value stays.
+  await page.getByRole('button', { name: 'More actions for e2e-autoscaler' }).click();
+  await page.getByRole('menuitem', { name: 'Edit robot' }).click();
+  const editing = page.getByRole('dialog', { name: 'Edit robot e2e-autoscaler' });
+  await expect(editing.getByRole('button', { name: 'Remove spare' })).toBeVisible();
+  await pick(editing, 'Allowed pools', 'linux');
+  await pick(editing, 'Allowed environments', 'web/staging');
+  await shot(page, 'robot-edit');
+  await editing.getByRole('button', { name: 'Save robot' }).click();
+  await expect(editing).toBeHidden();
+  await expect(page.getByText('Robot saved')).toBeVisible();
+  await expect(row).toContainText('linux');
+  await expect(row).toContainText('web/staging');
 
   // Rotate shows a new value once.
   await page.getByRole('button', { name: 'More actions for e2e-autoscaler' }).click();

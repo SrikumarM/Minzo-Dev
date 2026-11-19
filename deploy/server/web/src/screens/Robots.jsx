@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Robots (plan R33-R39, F2): registration values for autoscaled fleets that never expire and never
-// create pools. A new or rotated value lives only in the shown-once dialog's state. A robot's
-// detail lists the agents it registered (GET /api/agents?registeredBy=<id>).
+// create pools. A new or rotated value lives only in the shown-once dialog's state. Edit changes a
+// robot's pools and environments for later registrations; the value stays. A robot's detail lists
+// the agents it registered (GET /api/agents?registeredBy=<id>).
 import { Fragment, useState } from 'react';
 import { api } from '../lib/api.js';
 import { useAction, usePoll } from '../hooks.js';
@@ -31,9 +32,11 @@ export default function Robots({ session }) {
   const [search, setSearch] = useState('');
   const [creating, setCreating] = useState(false);
   const [open, setOpen] = useState(null);
+  const [editing, setEditing] = useState(null);
   const [rotating, setRotating] = useState(null);
   const [revoking, setRevoking] = useState(null);
   const toast = useToast();
+  const edit = session.can('robots.create');
   const rotate = session.can('robots.rotate');
   const revoke = session.can('robots.revoke');
   const create = session.can('robots.create') && (
@@ -45,6 +48,7 @@ export default function Robots({ session }) {
   const shown = list.data?.items.find((r) => r.id === open); // the polled robot, so its uses and last use stay current
   const more = (r) =>
     [
+      edit && { label: 'Edit robot', onSelect: () => setEditing(r) },
       rotate && { label: 'Rotate value', onSelect: () => setRotating(r) },
       revoke && { label: 'Revoke robot', danger: true, onSelect: () => setRevoking(r) },
     ].filter(Boolean);
@@ -60,7 +64,7 @@ export default function Robots({ session }) {
           ) : (
             <Table
               label="Robots"
-              head={['Name', 'State', 'Allowed pools', 'Allowed environments', { label: 'Uses', num: true }, 'Last used', 'Expires', ...(rotate || revoke ? [''] : [])]}
+              head={['Name', 'State', 'Allowed pools', 'Allowed environments', { label: 'Uses', num: true }, 'Last used', 'Expires', ...(edit || rotate || revoke ? [''] : [])]}
             >
               {rows.map((r) => (
                 <tr key={r.id}>
@@ -77,7 +81,7 @@ export default function Robots({ session }) {
                     <Time iso={r.lastUsedAt} />
                   </td>
                   <td className="text-sm whitespace-nowrap text-ink-2">Never expires</td>
-                  {(rotate || revoke) && (
+                  {(edit || rotate || revoke) && (
                     <td className="w-px text-right">{!r.revokedAt && <OverflowMenu label={`More actions for ${r.name}`} items={more(r)} />}</td>
                   )}
                 </tr>
@@ -95,6 +99,18 @@ export default function Robots({ session }) {
         />
       )}
       {shown && <RobotDetail robot={shown} onClose={() => setOpen(null)} />}
+      {editing && (
+        <EditRobot
+          robot={editing}
+          onClose={(done) => {
+            setEditing(null);
+            if (done) {
+              toast('Robot saved');
+              list.reload();
+            }
+          }}
+        />
+      )}
       {rotating && (
         <RotateRobot
           robot={rotating}
@@ -144,6 +160,34 @@ function CreateRobot({ onClose }) {
   return (
     <Dialog title="Create robot" onClose={onClose} onSubmit={submit} submitLabel="Create robot" busy={act.busy} error={(tried && noPool(form)) || act.error}>
       <p className={WARN_BOX}>{WARNING}</p>
+      <Field label="Name" hint="What the robot registers, for example the autoscaler's scale set name.">
+        <input required maxLength={100} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+      </Field>
+      <TargetFields form={form} setForm={setForm} />
+    </Dialog>
+  );
+}
+
+// EditRobot replaces the robot's name, pools, environments, hold and max uses (PUT
+// /api/robots/{id}); agents it already registered keep their pool.
+function EditRobot({ robot: r, onClose }) {
+  const [form, setForm] = useState({
+    name: r.name,
+    pools: r.allowedPools,
+    environments: r.allowedEnvironments,
+    startDisabled: r.startDisabled,
+    maxUses: r.maxUses == null ? '' : String(r.maxUses),
+  });
+  const [tried, setTried] = useState(false);
+  const act = useAction();
+  const submit = async () => {
+    setTried(true);
+    if (noPool(form)) return;
+    if (await act.run(() => api(`/api/robots/${r.id}`, { method: 'PUT', body: targetBody(form) }))) onClose(true);
+  };
+  return (
+    <Dialog title={`Edit robot ${r.name}`} onClose={() => onClose(false)} onSubmit={submit} submitLabel="Save robot" busy={act.busy} error={(tried && noPool(form)) || act.error}>
+      <p className="mb-4 max-w-[72ch] text-ink-2">The value stays the same. Changes apply to agents that register from now on; agents it already registered keep their pool.</p>
       <Field label="Name" hint="What the robot registers, for example the autoscaler's scale set name.">
         <input required maxLength={100} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
       </Field>

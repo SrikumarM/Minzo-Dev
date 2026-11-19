@@ -661,6 +661,7 @@ Route `/admin/robots`. Permission: `robots.view`. A robot is a registration toke
 | Action | Permission | Calls |
 |---|---|---|
 | **Create robot** (dialog): name, allowed pools, allowed environments, hold until enabled, max uses. No auto-create and no expiry. | `robots.create`, from a signed-in session | `POST /api/robots` |
+| **Edit robot** (overflow): the create dialog's fields, filled in. The value stays; agents it already registered keep their pool. | `robots.create`, from a signed-in session | `PUT /api/robots/{id}` |
 | **Rotate value** (overflow). The confirmation says the old value stops at once and registered agents keep working. | `robots.rotate`, from a signed-in session | `POST /api/robots/{id}/rotate`; the new value shows once |
 | **Revoke robot** (overflow). It cannot be brought back. | `robots.revoke` | `POST /api/robots/{id}/revoke` |
 

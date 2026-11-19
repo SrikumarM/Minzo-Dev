@@ -2122,10 +2122,11 @@ A robot is a registration token that never expires and never creates pools, for 
 |---|---|---|
 | `GET /api/robots` | `robots.view` | Lists the robots in id order, revoked ones included, never with their value. Paginated |
 | `POST /api/robots` | `robots.create`, signed-in session only | Creates a robot. The value is in this response only. Response `201 Created` |
+| `PUT /api/robots/{id}` | `robots.create`, signed-in session only | Replaces the robot's `name`, `allowedPools`, `allowedEnvironments`, `startDisabled` and `maxUses` with the create body; a field left out is cleared. The value, uses and creator stay. Agents it already registered keep their pool and environments; the change applies to registrations from now on. Response `200 OK` with the robot, without `token`. A revoked robot answers `409 conflict`. Audited as `robot.edit`, with the new fields and the old ones under `before` |
 | `POST /api/robots/{id}/rotate` | `robots.rotate`, signed-in session only | Gives the robot a new value; the old one stops at once, and the agents it registered keep their own secrets. Response `200 OK` with the robot and the new `token`, shown once |
 | `POST /api/robots/{id}/revoke` | `robots.revoke` | Refuses the robot from now on, for good. Response `204 No Content`. Revoking again also answers `204` and keeps the first time |
 
-Every permission is judged on the global role. Create and rotate mint a credential that never expires, so an API token gets `403 forbidden` there.
+Every permission is judged on the global role. Create and rotate mint a credential that never expires, and an edit can widen what it reaches, so an API token gets `403 forbidden` there. The edit needs `robots.create`, which is never Own, for the same reason.
 
 ```json
 POST /api/robots

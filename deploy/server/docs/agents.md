@@ -195,7 +195,7 @@ Good practice:
 
 ## Robots
 
-A robot is a registration token for an autoscaling group: each new VM runs `agenthall-client configure --token` with the robot's value, as with any token, and scale-out never stops for an expiry. Robots are rows of the same table with the same `rt_` value, stored only as SHA-256, so the agent needs no change ([ADR 0022](adr/0022-roles-own-scope-robots-audit-chain-and-guide.md)). The **Robots** screen manages them; the routes need `robots.view`, `robots.create`, `robots.rotate` and `robots.revoke`, which only Admin holds by default. At Own scope a caller sees and acts on only the robots they created.
+A robot is a registration token for an autoscaling group: each new VM runs `agenthall-client configure --token` with the robot's value, as with any token, and scale-out never stops for an expiry. Robots are rows of the same table with the same `rt_` value, stored only as SHA-256, so the agent needs no change ([ADR 0022](adr/0022-roles-own-scope-robots-audit-chain-and-guide.md)). The **Robots** screen manages them; the routes need `robots.view`, `robots.create` (also for an edit), `robots.rotate` and `robots.revoke`, which only Admin holds by default. At Own scope a caller sees and acts on only the robots they created.
 
 > **Warning.** A robot never expires. Anyone holding its value can register agents into its pools until it is revoked or rotated. Keep it in the autoscaler's secret store, never in a VM image, and rotate it after any suspected exposure.
 
@@ -207,6 +207,7 @@ How a robot differs from a token:
 | `maxUses` | Optional | Optional; unlimited when left out |
 | `autoCreate` | Optional | Refused (`400`): a robot registers only into pools that exist |
 | Rotate | No: create a new token | `POST /api/robots/{id}/rotate` issues a new value for the same robot |
+| Change pools and environments | No: create a new token | `PUT /api/robots/{id}`; the value stays |
 | Re-registering an existing agent name | Any agent in its pools | Only agents this robot registered itself |
 | Create with an API token | Allowed | Refused (`403 forbidden`): create and rotate need a signed-in session, because the value never expires |
 
@@ -216,12 +217,13 @@ The routes:
 |---|---|
 | `GET /api/robots` | Lists robots, never tokens and never a value: allowed pools and environments, `startDisabled`, `maxUses`, `uses`, `lastUsedAt`, `rotatedAt`, `revokedAt`, `createdBy` (username) and `createdAt`. Paginated |
 | `POST /api/robots` | Creates a robot from `name`, `allowedPools` (at least one, each must exist), `allowedEnvironments` (each must exist), `startDisabled` and `maxUses`. The value is in this response only, in `token`. Session only |
+| `PUT /api/robots/{id}` | Replaces `name`, `allowedPools`, `allowedEnvironments`, `startDisabled` and `maxUses` with the create body (each pool and environment must exist). The value stays, so VMs need no change. Agents it already registered keep their pool and environments; only later registrations follow the new lists. A revoked robot answers `409`. Needs `robots.create`. Session only |
 | `POST /api/robots/{id}/rotate` | Replaces the value. The old value is refused at once; there is no overlap window. Agents it registered keep their own `cas_` secrets and keep running jobs, so only VMs that boot afterwards need the new value. The new value is in this response only. A revoked robot answers `409`. Session only |
 | `POST /api/robots/{id}/revoke` | Revokes the robot for good. Response `204`, also when it was revoked before |
 
 The agents a robot registered are listed by `GET /api/agents?registeredBy={id}`. The filter takes the id of any token or robot and matches the one that last registered each agent.
 
-`robot.create`, `robot.rotate` and `robot.revoke` are audited with the robot's id as target and its name in the data. A registration through a robot writes `agent.register` or `agent.reregister` with `robotId` and `robotName` in place of `registrationTokenId` and `registrationTokenName`.
+`robot.create`, `robot.edit`, `robot.rotate` and `robot.revoke` are audited with the robot's id as target and its name in the data. A registration through a robot writes `agent.register` or `agent.reregister` with `robotId` and `robotName` in place of `registrationTokenId` and `registrationTokenName`.
 
 **Agent names.** A robot that never expires would make a name takeover permanent, so a robot re-registers an existing agent name only when that agent was last registered by the same robot. Any other re-registration with a robot is refused with the same `401` as an unknown token, so the answer does not reveal which names exist. The server logs a warning `agent registration refused` with the name, the pool and the client address. A hostname recycled by the cloud provider hits this rule when the old agent was registered by another token or robot: delete that agent, or configure each VM with a unique `--name`.
 

@@ -36,6 +36,9 @@ func robotMatrixRows() []matrixRow {
 			f.agent() // creates pool matrix
 			return "/api/robots", map[string]any{"name": "matrix", "allowedPools": []string{"matrix"}}
 		}},
+		{"PUT", "/api/robots/{id}", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
+			return "/api/robots/" + itoa(f.robot()), map[string]any{"name": "matrix", "allowedPools": []string{"matrix"}}
+		}},
 		{"POST", "/api/robots/{id}/rotate", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/robots/" + itoa(f.robot()) + "/rotate", nil
 		}},
@@ -126,6 +129,30 @@ func TestRobots(t *testing.T) {
 	}
 	as("POST", "/api/regtokens/"+itoa(robot.ID)+"/revoke", nil).want(http.StatusNotFound)
 
+	// An edit changes the pools and environments of later registrations; the value stays.
+	store.CreatePool(ctx, e.pool, "linux-big", "", false)
+	path := "/api/robots/" + itoa(robot.ID)
+	edit := map[string]any{"name": "linux-scale", "allowedPools": []string{"linux-scale", "LINUX-BIG"}, "allowedEnvironments": []string{}}
+	if got := e.do(req{method: "PUT", path: path, bearer: tok, body: edit}); got.Code != http.StatusForbidden {
+		t.Fatalf("edit with an API token: %d", got.Code)
+	}
+	if got := as("PUT", path, map[string]any{"name": "linux-scale", "allowedPools": []string{"linux-gone"}}); got.Code != http.StatusBadRequest ||
+		!strings.Contains(got.Body.String(), `pool \"linux-gone\" does not exist`) {
+		t.Fatalf("edit naming a missing pool: %d %s", got.Code, got.Body.String())
+	}
+	as("PUT", "/api/robots/999", edit).want(http.StatusNotFound)
+	var edited robotJSON
+	json.Unmarshal(as("PUT", path, edit).want(http.StatusOK).Body.Bytes(), &edited)
+	if strings.Join(edited.AllowedPools, ",") != "linux-scale,linux-big" || len(edited.AllowedEnvironments) != 0 ||
+		edited.MaxUses != nil || edited.Uses != 2 || edited.Token != "" {
+		t.Fatalf("edited %+v", edited)
+	}
+	e.agent(robot.Token, "vm-12", "linux-big")
+	if rows := e.audits("robot.edit"); len(rows) != 1 || rows[0].TargetID != itoa(robot.ID) ||
+		rows[0].Data["before"].(map[string]any)["maxUses"] != float64(3) {
+		t.Fatalf("robot.edit %+v", rows)
+	}
+
 	// AE9: after a rotate the old value is refused at once, and vm-9 keeps getting jobs.
 	if got := e.do(req{method: "POST", path: "/api/robots/" + itoa(robot.ID) + "/rotate", bearer: tok}); got.Code != http.StatusForbidden {
 		t.Fatalf("rotate with an API token: %d", got.Code)
@@ -152,10 +179,11 @@ func TestRobots(t *testing.T) {
 		t.Fatalf("revoked robot: %d %s", got.Code, got.Body.String())
 	}
 	as("POST", "/api/robots/"+itoa(robot.ID)+"/rotate", nil).want(http.StatusConflict)
+	as("PUT", path, edit).want(http.StatusConflict)
 	as("POST", "/api/robots/999/rotate", nil).want(http.StatusNotFound)
 
-	// R39: robot.create, robot.rotate and robot.revoke carry the robot's id and name.
-	for _, action := range []string{"robot.create", "robot.rotate", "robot.revoke"} {
+	// R39: robot.create, robot.edit, robot.rotate and robot.revoke carry the robot's id and name.
+	for _, action := range []string{"robot.create", "robot.edit", "robot.rotate", "robot.revoke"} {
 		if rows := e.audits(action); len(rows) != 1 || rows[0].TargetType != "robot" || rows[0].TargetID != itoa(robot.ID) ||
 			rows[0].Data["name"] != "linux-scale" {
 			t.Errorf("%s %+v", action, rows)

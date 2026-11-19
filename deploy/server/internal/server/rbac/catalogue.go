@@ -194,7 +194,7 @@ var Catalogue = []Entry{
 	{RegTokensRevoke, "Tokens", "Tokens", "Revoke registration tokens", Global, true},
 	{RegTokensRenew, "Tokens", "Tokens", "Renew registration tokens", Global, true},
 	{RobotsView, "Robots", "Robots", "View robots", Global, true},
-	{RobotsCreate, "Robots", "Robots", "Create robots", Global, false},
+	{RobotsCreate, "Robots", "Robots", "Create and edit robots", Global, false},
 	{RobotsRotate, "Robots", "Robots", "Rotate robots", Global, true},
 	{RobotsRevoke, "Robots", "Robots", "Revoke robots", Global, true},
 	{ConnectionsView, "Connections", "Connections", "View connections", Project, true},

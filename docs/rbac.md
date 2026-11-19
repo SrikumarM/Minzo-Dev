@@ -89,7 +89,7 @@ The catalogue is fixed by the product (`internal/server/rbac/catalogue.go`), in 
 | `regtokens.revoke` | Tokens | Revoke registration tokens | Global | yes | All |  |  |  |  |  |
 | `regtokens.renew` | Tokens | Renew registration tokens | Global | yes | All |  |  |  |  |  |
 | `robots.view` | Robots | View robots | Global | yes | All |  |  |  |  |  |
-| `robots.create` | Robots | Create robots | Global |  | All |  |  |  |  |  |
+| `robots.create` | Robots | Create and edit robots | Global |  | All |  |  |  |  |  |
 | `robots.rotate` | Robots | Rotate robots | Global | yes | All |  |  |  |  |  |
 | `robots.revoke` | Robots | Revoke robots | Global | yes | All |  |  |  |  |  |
 | `connections.view` | Connections | View connections | Project | yes | All | All | All |  | All | All |
@@ -142,7 +142,7 @@ Notes:
 
 ## Scopes: All and Own
 
-A grant on an ownable permission is scoped All (every item in its reach) or Own (the user's own items). Non-ownable permissions are always All. `regtokens.create` and `robots.create` are not ownable: a token can re-register any agent name in its pools, whoever registered it, so Own could not confine what the token does.
+A grant on an ownable permission is scoped All (every item in its reach) or Own (the user's own items). Non-ownable permissions are always All. `regtokens.create` and `robots.create` are not ownable: a token can re-register any agent name in its pools, whoever registered it, so Own could not confine what the token does. `robots.create` also covers editing a robot's pools and environments, for the same reason.
 
 | Area | An item is the user's own when |
 |---|---|
@@ -470,7 +470,7 @@ Events. The auth, user, role, API token, project and denial events are written s
 | Secrets | `variablegroup.create`, `variablegroup.update`, `variablegroup.delete`, `securefile.upload`, `securefile.delete` |
 | Tasks | `task.import` (with the task id, name, version, sha256 and size; the CLI writes it with no actor) |
 | Pools and agents | `pool.create`, `pool.delete` (name, `force`, the agent count and the token and robot names), `agent.register`, `agent.reregister`, `agent.update` (enable, disable, capabilities), `agent.delete` |
-| Registration tokens and robots | `regtoken.create`, `regtoken.revoke`, `regtoken.renew`, `robot.create`, `robot.rotate`, `robot.revoke` |
+| Registration tokens and robots | `regtoken.create`, `regtoken.revoke`, `regtoken.renew`, `robot.create`, `robot.edit`, `robot.rotate`, `robot.revoke` |
 | Environments | `environment.create`, `environment.checks.update`, `environment.resource.update`, `environment.resource.remove`, `environment.rollback` |
 | Pipelines | `pipeline.create`, `pipeline.update`, `pipeline.delete` (with `force: true` and the counts of runs, artifacts, bytes and retained runs on a force delete), `pipeline.disable`, `pipeline.resume`, `folder.create`, `folder.delete` |
 | Runs | `run.queue`, `run.cancel`, `run.authorize`, `run.stage.start`, `run.redeploy`, `run.rerun`, `run.retain`, `run.release`, `run.delete` (pipeline, run number, build number and counts) |
