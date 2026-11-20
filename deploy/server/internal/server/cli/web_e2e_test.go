@@ -690,7 +690,7 @@ func seedBackups(t *testing.T, db *pgxpool.Pool) {
 	}
 	run, err := store.StartBackup(ctx, db, job, "manual")
 	if err == nil {
-		err = store.FinishBackup(ctx, db, run.ID, "seeded/missing.agenthall-backup", 4096, "")
+		err = store.FinishBackup(ctx, db, run.ID, "seeded/missing.minzo-backup", 4096, "")
 	}
 	if err != nil {
 		t.Fatal(err)

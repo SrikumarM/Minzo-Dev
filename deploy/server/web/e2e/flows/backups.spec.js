@@ -101,7 +101,7 @@ test.describe('as admin', () => {
     await dialog.getByLabel(/^Schedule/).fill('0 3 * * *');
     await dialog.getByRole('button', { name: 'Add backup job' }).click();
     await expect(dialog.getByText(/the public key must be/)).toBeVisible();
-    await dialog.getByLabel(/^Public key/).fill('agenthall-backup-public:' + Buffer.alloc(32, 9).toString('base64'));
+    await dialog.getByLabel(/^Public key/).fill('minzo-backup-public:' + Buffer.alloc(32, 9).toString('base64'));
     await dialog.getByRole('button', { name: 'Add backup job' }).click();
     await expect(page.getByRole('status').filter({ hasText: 'Backup job added' })).toBeVisible();
 
@@ -128,7 +128,7 @@ test.describe('as admin', () => {
     await expect(dialog.getByText('Every table of the database is replaced')).toBeVisible();
     const go = dialog.getByRole('button', { name: 'Restore database' });
     await expect(go).toBeDisabled();
-    await dialog.getByLabel(/^Private key file/).setInputFiles({ name: 'k.key', mimeType: 'text/plain', buffer: Buffer.from('agenthall-backup-private:' + Buffer.alloc(32, 7).toString('base64')) });
+    await dialog.getByLabel(/^Private key file/).setInputFiles({ name: 'k.key', mimeType: 'text/plain', buffer: Buffer.from('minzo-backup-private:' + Buffer.alloc(32, 7).toString('base64')) });
     await expect(go).toBeDisabled();
     await dialog.getByLabel(/^Type .+ to confirm$/).fill('wrong');
     await expect(go).toBeDisabled();

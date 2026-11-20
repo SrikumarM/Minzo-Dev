@@ -22,19 +22,19 @@ import (
 
 func TestObjectKey(t *testing.T) {
 	at := time.Date(2026, 11, 5, 3, 4, 5, 0, time.UTC)
-	if got := ObjectKey("/db/", "nightly / main", at, 7); got != "db/nightly-main/20261105T030405Z-7.agenthall-backup" {
+	if got := ObjectKey("/db/", "nightly / main", at, 7); got != "db/nightly-main/20261105T030405Z-7.minzo-backup" {
 		t.Fatal(got)
 	}
-	if got := ObjectKey("p", "..", at, 1); got != "p/-/20261105T030405Z-1.agenthall-backup" {
+	if got := ObjectKey("p", "..", at, 1); got != "p/-/20261105T030405Z-1.minzo-backup" {
 		t.Fatal(got)
 	}
-	if got := ObjectKey("", "a", at, 1); got != "a/20261105T030405Z-1.agenthall-backup" {
+	if got := ObjectKey("", "a", at, 1); got != "a/20261105T030405Z-1.minzo-backup" {
 		t.Fatal(got)
 	}
 }
 
 func TestCheck(t *testing.T) {
-	h := Header{SchemaVersion: Migrations(), MasterKeyFingerprint: MasterKeyFingerprint("k1")}
+	h := Header{Format: format, SchemaVersion: Migrations(), MasterKeyFingerprint: MasterKeyFingerprint("k1", format)}
 	if err := Check(h, "k1", false); err != nil {
 		t.Fatal(err)
 	}
@@ -42,6 +42,15 @@ func TestCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := Check(h, "k2", true); err != nil {
+		t.Fatal(err)
+	}
+	// a format 1 header carries the fingerprint a v1 server wrote; under the same master key it
+	// must not read as a different one (ADR 0055)
+	v1 := Header{Format: formatV1, SchemaVersion: Migrations(), MasterKeyFingerprint: MasterKeyFingerprint("k1", formatV1)}
+	if err := Check(v1, "k1", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := Check(v1, "k2", false); !errors.Is(err, ErrMasterKey) {
 		t.Fatal(err)
 	}
 	h.SchemaVersion++

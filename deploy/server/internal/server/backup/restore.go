@@ -28,7 +28,7 @@ func Check(h Header, masterKey string, acknowledged bool) error {
 		return fmt.Errorf("the backup has schema version %d (%s), newer than this server's %d; restore it with minzo-server %s or newer",
 			h.SchemaVersion, h.SchemaName, n, h.ServerVersion)
 	}
-	if masterKey != "" && h.MasterKeyFingerprint != MasterKeyFingerprint(masterKey) && !acknowledged {
+	if masterKey != "" && h.MasterKeyFingerprint != MasterKeyFingerprint(masterKey, h.Format) && !acknowledged {
 		return ErrMasterKey
 	}
 	return nil

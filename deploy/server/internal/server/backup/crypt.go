@@ -29,14 +29,27 @@ import (
 // AES-256-GCM under the file key; its nonce is an 11-byte counter and a final flag, and its
 // additional data is the SHA-256 of the header, so chunks cannot be dropped, reordered or cut off
 // and the header cannot be changed.
+//
+// The strings below are cryptographic inputs, not labels, so the rename of the product made a new
+// format rather than an edit: format 2 is Minzo throughout and the reader still accepts format 1,
+// whose values stay here under a V1 name because every backup already taken needs them (ADR 0055).
 const (
-	magic     = "AGENTHALL-BACKUP\n"
-	format    = 1
-	chunkSize = 64 << 10
-	maxHeader = 64 << 10
-	hpkeInfo  = "agenthall backup v1\n"
-	pubPrefix = "agenthall-backup-public:"
-	keyPrefix = "agenthall-backup-private:"
+	magic       = "MINZO-BACKUP\n"
+	magicV1     = "AGENTHALL-BACKUP\n"
+	format      = 2
+	formatV1    = 1
+	chunkSize   = 64 << 10
+	maxHeader   = 64 << 10
+	hpkeInfo    = "minzo backup v2\n"
+	hpkeInfoV1  = "agenthall backup v1\n"
+	pubPrefix   = "minzo-backup-public:"
+	pubPrefixV1 = "agenthall-backup-public:"
+	keyPrefix   = "minzo-backup-private:"
+	keyPrefixV1 = "agenthall-backup-private:"
+	// masterLabel is the HMAC label of MasterKeyFingerprint; the V1 one is still read, because
+	// every format 1 header holds its output.
+	masterLabel   = "minzo backup master key fingerprint"
+	masterLabelV1 = "agenthall backup master key fingerprint"
 )
 
 // Header is the cleartext start of a backup file: enough to decide whether, and with which key, a
@@ -70,10 +83,23 @@ func EncodePublic(k *ecdh.PublicKey) string {
 	return pubPrefix + base64.StdEncoding.EncodeToString(k.Bytes())
 }
 
+// keyBytes decodes a key's text under the current prefix or the one AgentHall printed: the key is
+// the same X25519 bytes either way, so a key file made before the rename still works (ADR 0055).
+func keyBytes(s, prefix, prefixV1 string) ([]byte, bool) {
+	s = strings.TrimSpace(s)
+	for _, p := range []string{prefix, prefixV1} {
+		if rest, ok := strings.CutPrefix(s, p); ok {
+			b, err := base64.StdEncoding.DecodeString(rest)
+			return b, err == nil
+		}
+	}
+	return nil, false
+}
+
 // ParsePublic reads the text form of a public key.
 func ParsePublic(s string) (*ecdh.PublicKey, error) {
-	b, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(strings.TrimSpace(s), pubPrefix))
-	if err != nil || !strings.HasPrefix(strings.TrimSpace(s), pubPrefix) {
+	b, ok := keyBytes(s, pubPrefix, pubPrefixV1)
+	if !ok {
 		return nil, errors.New("the public key must be the line minzo-server backup keygen printed, starting " + pubPrefix)
 	}
 	k, err := ecdh.X25519().NewPublicKey(b)
@@ -85,9 +111,8 @@ func ParsePublic(s string) (*ecdh.PublicKey, error) {
 
 // ParsePrivate reads a private key file's text.
 func ParsePrivate(s string) (*ecdh.PrivateKey, error) {
-	s = strings.TrimSpace(s)
-	b, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(s, keyPrefix))
-	if err != nil || !strings.HasPrefix(s, keyPrefix) {
+	b, ok := keyBytes(s, keyPrefix, keyPrefixV1)
+	if !ok {
 		return nil, errors.New("the private key must be the file minzo-server backup keygen wrote, starting " + keyPrefix)
 	}
 	k, err := ecdh.X25519().NewPrivateKey(b)
@@ -104,10 +129,17 @@ func Fingerprint(k *ecdh.PublicKey) string {
 }
 
 // MasterKeyFingerprint tells whether two servers share CI_MASTER_KEY without recording it: an HMAC
-// keyed by the master key, of a fixed label.
-func MasterKeyFingerprint(masterKey string) string {
+// keyed by the master key, of the label of the format being judged. The label belongs to the
+// format, not to the server: a format 1 header holds the output of the AgentHall label, so judging
+// an old backup with the Minzo one would report it as made under another master key. Every format
+// but 1 is judged with the current label.
+func MasterKeyFingerprint(masterKey string, format int) string {
+	label := masterLabel
+	if format == formatV1 {
+		label = masterLabelV1
+	}
 	m := hmac.New(sha256.New, []byte(masterKey))
-	m.Write([]byte("agenthall backup master key fingerprint"))
+	m.Write([]byte(label))
 	return hex.EncodeToString(m.Sum(nil)[:8])
 }
 
@@ -206,11 +238,40 @@ func (w *writer) seal(final bool) error {
 	return err
 }
 
+var errNotBackup = errors.New("not a Minzo backup file")
+
+// readMagic reads the file's first bytes and returns the format they name. The shorter magic is
+// read first and extended only when it does not match: reading the longer one would swallow four
+// bytes of a format 2 file's header length.
+func readMagic(r io.Reader) (int, error) {
+	m := make([]byte, len(magic))
+	if _, err := io.ReadFull(r, m); err != nil {
+		return 0, errNotBackup
+	}
+	if string(m) == magic {
+		return format, nil
+	}
+	rest := make([]byte, len(magicV1)-len(magic))
+	if _, err := io.ReadFull(r, rest); err != nil || string(m)+string(rest) != magicV1 {
+		return 0, errNotBackup
+	}
+	return formatV1, nil
+}
+
+// infoFor is a format's HPKE info. It is part of the sealing of the file key, so a format 1 file
+// opens only under the format 1 info.
+func infoFor(format int) string {
+	if format == formatV1 {
+		return hpkeInfoV1
+	}
+	return hpkeInfo
+}
+
 // ReadHeader reads the cleartext header and the sealed file key from r, leaving r at the first chunk.
 func ReadHeader(r io.Reader) (h Header, raw, sealed []byte, err error) {
-	m := make([]byte, len(magic))
-	if _, err = io.ReadFull(r, m); err != nil || string(m) != magic {
-		return h, nil, nil, errors.New("not an AgentHall backup file")
+	magicFormat, err := readMagic(r)
+	if err != nil {
+		return h, nil, nil, err
 	}
 	read := func() ([]byte, error) {
 		var n uint32
@@ -233,8 +294,11 @@ func ReadHeader(r io.Reader) (h Header, raw, sealed []byte, err error) {
 	if err = json.Unmarshal(raw, &h); err != nil {
 		return h, nil, nil, fmt.Errorf("backup header: %w", err)
 	}
-	if h.Format != format {
-		return h, nil, nil, fmt.Errorf("backup format %d is not known to this server", h.Format)
+	// The magic is outside the HPKE info and the chunks' additional data, so this check is the only
+	// thing binding it to the header: a file that starts as one format and claims another is
+	// refused, rather than read as whichever of the two suits it.
+	if h.Format != magicFormat {
+		return h, nil, nil, fmt.Errorf("the backup file starts as format %d but its header says format %d", magicFormat, h.Format)
 	}
 	return h, raw, sealed, nil
 }
@@ -254,7 +318,7 @@ func Decrypt(r io.Reader, priv *ecdh.PrivateKey) (Header, io.Reader, error) {
 	if err != nil {
 		return h, nil, err
 	}
-	fileKey, err := hpke.Open(sk, hpkeKDF, hpkeAEAD, append([]byte(hpkeInfo), raw...), sealed)
+	fileKey, err := hpke.Open(sk, hpkeKDF, hpkeAEAD, append([]byte(infoFor(h.Format)), raw...), sealed)
 	if err != nil {
 		return h, nil, errors.New("the backup header or its key does not decrypt: the file was changed")
 	}

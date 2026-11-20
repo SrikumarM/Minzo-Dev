@@ -101,8 +101,8 @@ func (s *Service) Probe(ctx context.Context, d store.BackupDestination) error {
 	if err != nil {
 		return err
 	}
-	key := path.Join(d.Prefix, ".agenthall-probe")
-	if err := b.Put(ctx, key, []byte("agenthall backup destination probe\n")); err != nil {
+	key := path.Join(d.Prefix, ".minzo-probe")
+	if err := b.Put(ctx, key, []byte("minzo backup destination probe\n")); err != nil {
 		return err
 	}
 	return b.Delete(ctx, key)
@@ -266,14 +266,16 @@ func (s *Service) prune(ctx context.Context, job store.BackupJob, b Target) {
 
 var unsafeKey = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 
-// ObjectKey is <prefix>/<job>/<UTC time>-<run>.agenthall-backup, the job name made safe for a key.
+// ObjectKey is <prefix>/<job>/<UTC time>-<run>.minzo-backup, the job name made safe for a key.
+// Nothing reads a destination by this suffix: a backup is found through the key its history row
+// records, so objects named .agenthall-backup before the rename stay restorable (ADR 0055).
 func ObjectKey(prefix, job string, at time.Time, run int64) string {
 	name := unsafeKey.ReplaceAllString(job, "-")
 	if name == "." || name == ".." { // would leave the prefix
 		name = "-"
 	}
 	return path.Join(strings.Trim(prefix, "/"), name,
-		fmt.Sprintf("%s-%d.agenthall-backup", at.UTC().Format("20060102T150405Z"), run))
+		fmt.Sprintf("%s-%d.minzo-backup", at.UTC().Format("20060102T150405Z"), run))
 }
 
 // backup streams pg_dump through Encrypt to key in b. The upload completes only when pg_dump exited
@@ -312,7 +314,7 @@ func (s *Service) backup(ctx context.Context, job store.BackupJob, b Target, key
 func (s *Service) header(ctx context.Context) (Header, error) {
 	v, name, err := store.SchemaVersion(ctx, s.Pool)
 	return Header{ServerVersion: version.Version, SchemaVersion: v, SchemaName: name,
-		MasterKeyFingerprint: MasterKeyFingerprint(s.MasterKey), CreatedAt: time.Now().UTC()}, err
+		MasterKeyFingerprint: MasterKeyFingerprint(s.MasterKey, format), CreatedAt: time.Now().UTC()}, err
 }
 
 // dump writes pg_dump --format=custom of the database to w.
