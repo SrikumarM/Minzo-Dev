@@ -240,6 +240,28 @@ posted. On ms-git-repos the two policies overlap instead, so there is no window 
 no change ("Pipelines must succeed" ignores names). Statuses already on existing commits keep the
 `agenthall/` name.
 
+### Upgrading to the Minzo backup format
+
+Database backups are written in format 2, whose magic, HPKE info, key text prefixes, master key
+HMAC label, object-key suffix and destination probe are all named Minzo
+([ADR 0055](adr/0055-minzo-backup-format.md)).
+
+- **Nothing to do for the backups you already have.** This version reads format 1 as well as
+  format 2, so every existing backup still restores from the UI and from `minzo-server restore`.
+- **Key files need no change.** A private key file and a job's stored public key starting
+  `agenthall-backup-private:` or `agenthall-backup-public:` are the same X25519 key under either
+  prefix: they are accepted as they are, and take new format 2 backups.
+  `minzo-server backup keygen` prints the new `minzo-backup-public:` prefix from now on.
+- **New backups are named `.minzo-backup` and an older server cannot read them.** It matches only
+  the old magic and fails with `not an AgentHall backup file`. So if you may roll the image back,
+  keep a backup taken *before* this upgrade: that one restores under either version. The safety
+  backup a live restore takes is format 2 as well, so it is readable only by this version or newer.
+- Objects already in the destination keep their `.agenthall-backup` names, and the server finds
+  every backup by the key its history row records, not by the suffix. A destination therefore
+  holds both names after the upgrade, which is expected.
+- **Test** on a destination now writes and deletes `<prefix>/.minzo-probe` instead of
+  `.agenthall-probe`. Update a bucket policy or a folder rule that names the old probe object.
+
 ### Environment variables
 
 | Variable | Default | Required | Description |

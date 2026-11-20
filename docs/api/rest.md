@@ -2823,7 +2823,7 @@ Permission: `backups.manage`. `409 in_use` while a job uses it. Answers `204`.
 
 ### POST /api/backups/destinations/{id}/test
 
-Permission: `backups.manage`. Writes and deletes the object `<prefix>/.agenthall-probe`, or the file `.agenthall-probe` in a local destination's folder; a folder that leads out of `CI_BACKUP_DIR` through a symlink fails the test. Answers `200` with `{"ok": true}` or `{"ok": false, "error": "..."}`.
+Permission: `backups.manage`. Writes and deletes the object `<prefix>/.minzo-probe`, or the file `.minzo-probe` in a local destination's folder; a folder that leads out of `CI_BACKUP_DIR` through a symlink fails the test. Answers `200` with `{"ok": true}` or `{"ok": false, "error": "..."}`.
 
 ### GET /api/backups/jobs
 

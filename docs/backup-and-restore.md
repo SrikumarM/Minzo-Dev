@@ -4,8 +4,13 @@ Minzo Dev can back up its own PostgreSQL database to S3 buckets on a schedule. Y
 command line, into a fresh container, or from the web UI while the server runs. Each backup is
 encrypted to a public key. The server never holds the private key, so someone who takes the server
 or the bucket cannot read the backups. The design is in
-[ADR 0047](adr/0047-database-backup-and-restore.md), and the routes are in
+[ADR 0047](adr/0047-database-backup-and-restore.md) and
+[ADR 0055](adr/0055-minzo-backup-format.md), and the routes are in
 [api/rest.md](api/rest.md#backups).
+
+Files are written in format 2. This server also restores the format 1 files it wrote before the
+product was renamed, and accepts a key file with either prefix; an older server cannot read a
+format 2 file ([configuration.md](configuration.md#upgrading-to-the-minzo-backup-format)).
 
 ## Contents
 
@@ -48,7 +53,7 @@ docker compose run --rm -v "$PWD:/keys" --user "$(id -u)" server backup keygen -
 ```
 
 The command writes the private key to `minzo-backup.key` with mode 0600, and prints one line
-starting `agenthall-backup-public:`. That line is the public key, and it goes into the backup job.
+starting `minzo-backup-public:`. That line is the public key, and it goes into the backup job.
 
 Keep the private key away from the server:
 
@@ -78,7 +83,7 @@ The server reaches the bucket with the **same credentials as the artifact store*
 `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject` and the multipart actions on the backup bucket.
 No credential is entered in the UI or stored in the database.
 
-**Test** in the row's menu writes a small object, `<prefix>/.agenthall-probe`, and deletes it again.
+**Test** in the row's menu writes a small object, `<prefix>/.minzo-probe`, and deletes it again.
 
 ### Local folder
 
@@ -93,7 +98,7 @@ volume in `docker-compose.yml`).
 The server creates the folders with mode `0700` and the backup files with mode `0600`, owned by the
 server user (uid 65532). Each file is written to a temporary name, synced and renamed, so a file
 with the final name is always complete. Keep the newest, history, **Test** (writes and deletes
-`.agenthall-probe` in the folder) and **Restore** work as for a bucket.
+`.minzo-probe` in the folder) and **Restore** work as for a bucket.
 
 > **Warning.** A local backup is on the same host as the database. It does not protect you
 > against losing that host or its disk. Copy the folder to another machine or to object storage
@@ -119,7 +124,7 @@ any error.
 
 Only one backup runs at a time in the whole cluster. The dump is streamed through the encryption
 straight into the bucket, so it never lands on the server's disk. Objects are named
-`<prefix>/<job>/<UTC time>-<run>.agenthall-backup`. A dump needs `pg_dump` 17 or newer, which the
+`<prefix>/<job>/<UTC time>-<run>.minzo-backup`. A dump needs `pg_dump` 17 or newer, which the
 server image includes. It dumps the PostgreSQL 16 of the compose file.
 
 ## Restore into a fresh container
@@ -139,13 +144,13 @@ the private key file, and the old `.env` (at least `CI_MASTER_KEY`).
    ```sh
    docker compose run --rm -v "$PWD/minzo-backup.key:/keys/backup.key:ro" server \
      restore --key /keys/backup.key \
-     --destination-url s3://my-backups/minzo/prod/nightly/20261105T020000Z-42.agenthall-backup
+     --destination-url s3://my-backups/minzo/prod/nightly/20261105T020000Z-42.minzo-backup
    ```
 
-   For a copy of the file on disk, use `--file /keys/backup.agenthall-backup` instead of
+   For a copy of the file on disk, use `--file /keys/backup.minzo-backup` instead of
    `--destination-url`, after mounting the file. A backup of a local destination is already in
    the `backups` volume, which `docker compose run` mounts:
-   `--file /var/lib/ci/backups/<folder>/<job>/<time>-<run>.agenthall-backup` (the history row's
+   `--file /var/lib/ci/backups/<folder>/<job>/<time>-<run>.minzo-backup` (the history row's
    object key is the part after `<folder>/`). A destination with its own region or endpoint
    needs `--region` or `--endpoint`.
 
@@ -209,6 +214,7 @@ Keep `CI_MASTER_KEY` with your `.env` backup. It is not in the database backup.
 | **Test** says `AccessDenied` or `NoSuchBucket` | The artifact credentials cannot write to that bucket, or it does not exist. Create it, and grant the actions listed in [2. Add a destination](#2-add-a-destination). |
 | `this backup is encrypted for key X; the private key given is Y` | The key file belongs to another job, or the job's public key changed after this backup. Use the private key whose fingerprint is X; the job's history shows the current one. |
 | `the backup file is cut short or was changed` | The object is incomplete or was changed. Restore an older backup. |
+| `not a Minzo backup file`, or `not an AgentHall backup file` from an older image | The file is not a backup, or it is a format 2 backup being restored by a server older than the rename. Use this version or newer ([ADR 0055](adr/0055-minzo-backup-format.md)). |
 | `the backup has schema version N ..., newer than this server's` | The backup is from a newer Minzo Dev. Upgrade the image, then restore. |
 | `the database already has N tables` | Add `--force` to `restore`. It replaces them all. |
 | The UI shows the maintenance banner for a long time | Read the server log. A large database takes as long as `pg_dump` plus `psql` take. A failed restore logs `restore failed; the database is unchanged` and restarts. |
