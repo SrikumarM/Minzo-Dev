@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // TestSSHConnection: an ssh connection takes ssh://host[:port] and a username with a private key

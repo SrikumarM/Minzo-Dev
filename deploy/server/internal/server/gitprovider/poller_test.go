@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/server/gitprovider/gittest"
+	"minzo.dev/minzo/internal/server/gitprovider/gittest"
 )
 
 // pollEnv is a github connection to a test host serving team/app, with a fake pull request API

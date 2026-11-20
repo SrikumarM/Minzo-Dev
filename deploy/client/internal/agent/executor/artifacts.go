@@ -23,7 +23,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // The artifact tasks of docs/tasks/ run in the agent: the server hands out presigned URLs, and

@@ -26,7 +26,7 @@ tar -C "$server" --exclude=./.env --exclude=./agents --exclude=./tls --exclude=.
 cp -r "$client/internal/agent" "$client/internal/gittest" "$client/internal/objectstest" "$tree/internal/"
 cp -r "$client/cmd/." "$tree/cmd/"
 cp -r "$client/sdk" "$tree/sdk" # the agent embeds the plugin task SDKs
-cp "$client/agenthall.service" "$tree/" # read by internal/agent/service/service_test.go
+cp "$client/minzo.service" "$tree/" # read by internal/agent/service/service_test.go
 cp -r "$server/../../examples" "$tree/examples"
 cp -r "$server/../../docs/." "$tree/docs/" # the tests check the full docs/, a superset of the copies here
 cp "$server/docs/embed.go" "$tree/docs/" # the server's own list of Guide pages

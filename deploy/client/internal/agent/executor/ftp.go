@@ -14,7 +14,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // FtpTransfer@1 (docs/tasks/FtpTransfer.md, ADR 0028) drives curl, one FTP session per curl run:

@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/batikair/pipelines/internal/pipeline/plan"
-	"github.com/batikair/pipelines/internal/protocol"
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/pipeline/plan"
+	"minzo.dev/minzo/internal/protocol"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // The step records and log lines of a demo dispatch have the shapes the agent writes (design 7.2):

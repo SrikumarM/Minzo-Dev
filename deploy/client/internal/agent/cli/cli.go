@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package cli is the agenthall-client command line: configure, run, service install and uninstall, and
+// Package cli is the minzo-client command line: configure, run, service install and uninstall, and
 // version (docs/agents.md).
 package cli
 
@@ -18,11 +18,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/batikair/pipelines/internal/agent"
-	"github.com/batikair/pipelines/internal/agent/executor"
-	"github.com/batikair/pipelines/internal/agent/service"
-	"github.com/batikair/pipelines/internal/protocol"
-	"github.com/batikair/pipelines/internal/version"
+	"minzo.dev/minzo/internal/agent"
+	"minzo.dev/minzo/internal/agent/executor"
+	"minzo.dev/minzo/internal/agent/service"
+	"minzo.dev/minzo/internal/protocol"
+	"minzo.dev/minzo/internal/version"
 )
 
 // Exit codes (KTD13).
@@ -35,12 +35,12 @@ const (
 )
 
 const usage = `usage:
-  agenthall-client configure --url URL --token TOKEN --pool POOL [--name NAME] [--work DIR]
+  minzo-client configure --url URL --token TOKEN --pool POOL [--name NAME] [--work DIR]
                       [--environment ENV [--tags a,b]] [--capability key=value ...]
                       [--env NAME ... | --no-env] [--insecure-dev]
-  agenthall-client run
-  agenthall-client service install | uninstall
-  agenthall-client version
+  minzo-client run
+  minzo-client service install | uninstall
+  minzo-client version
 `
 
 // Run runs the command in args and returns the exit code.
@@ -51,7 +51,7 @@ func Run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 	}
 	switch cmd, rest := args[0], args[1:]; {
 	case cmd == "version" && len(rest) == 0:
-		fmt.Fprintf(stdout, "agenthall-client %s\n", version.Version)
+		fmt.Fprintf(stdout, "minzo-client %s\n", version.Version)
 		return exitOK
 	case cmd == "configure":
 		return configure(rest, stdout, stderr, getenv)
@@ -192,7 +192,7 @@ func serviceCmd(action string, stdout, stderr io.Writer, getenv func(string) str
 	dir := agent.LoadDir(getenv)
 	if action == "uninstall" {
 		if err := service.Uninstall(); err != nil {
-			fmt.Fprintln(stderr, "agenthall-client: service uninstall:", err)
+			fmt.Fprintln(stderr, "minzo-client: service uninstall:", err)
 			return exitFailed
 		}
 		fmt.Fprintln(stdout, "service removed")
@@ -200,7 +200,7 @@ func serviceCmd(action string, stdout, stderr io.Writer, getenv func(string) str
 	}
 	c, _, err := agent.Load(dir)
 	if err != nil {
-		fmt.Fprintln(stderr, "agenthall-client: service install:", err)
+		fmt.Fprintln(stderr, "minzo-client: service install:", err)
 		return exitFailed
 	}
 	exe, err := os.Executable()
@@ -208,13 +208,13 @@ func serviceCmd(action string, stdout, stderr io.Writer, getenv func(string) str
 		exe, err = filepath.EvalSymlinks(exe)
 	}
 	if err != nil {
-		fmt.Fprintln(stderr, "agenthall-client: service install:", err)
+		fmt.Fprintln(stderr, "minzo-client: service install:", err)
 		return exitFailed
 	}
 	if err := service.Install(exe, c.Work, dir); err != nil {
-		fmt.Fprintln(stderr, "agenthall-client: service install:", err)
+		fmt.Fprintln(stderr, "minzo-client: service install:", err)
 		return exitFailed
 	}
-	fmt.Fprintln(stdout, "service installed; start it with systemctl enable --now agenthall or Start-Service agenthall (on macOS launchd has started it)")
+	fmt.Fprintln(stdout, "service installed; start it with systemctl enable --now minzo or Start-Service minzo (on macOS launchd has started it)")
 	return exitOK
 }

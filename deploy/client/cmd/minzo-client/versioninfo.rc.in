@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// The Windows version details of agenthall-client.exe. build-agents.sh fills in the @...@ fields, compiles
+// The Windows version details of minzo-client.exe. build-agents.sh fills in the @...@ fields, compiles
 // this with windres into rsrc_windows_amd64.syso for the Windows build, and deletes the result.
 @ICON@
 1 VERSIONINFO
@@ -17,8 +17,8 @@ BEGIN
 		BEGIN
 			VALUE "FileDescription", "AgentHall agent"
 			VALUE "FileVersion", "@VERSION@"
-			VALUE "InternalName", "agenthall-client"
-			VALUE "OriginalFilename", "agenthall-client.exe"
+			VALUE "InternalName", "minzo-client"
+			VALUE "OriginalFilename", "minzo-client.exe"
 			VALUE "ProductName", "AgentHall"
 			VALUE "ProductVersion", "@VERSION@"
 		END

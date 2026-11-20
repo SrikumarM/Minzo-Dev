@@ -18,9 +18,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/batikair/pipelines/internal/mask"
-	"github.com/batikair/pipelines/internal/pipeline/expr"
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/mask"
+	"minzo.dev/minzo/internal/pipeline/expr"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // Config is what the executor needs from the agent besides the job message.

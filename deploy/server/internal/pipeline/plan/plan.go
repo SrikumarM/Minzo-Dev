@@ -10,7 +10,7 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // Version is the planVersion this package writes.

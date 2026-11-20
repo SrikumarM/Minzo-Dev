@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // ApkSign@1 (docs/tasks/ApkSign.md, ADR 0028).

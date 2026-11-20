@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // fileStep is a step of task name@1 with inputs that runs after a failed step too; tasks_test.go

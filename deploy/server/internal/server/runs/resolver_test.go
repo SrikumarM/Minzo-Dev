@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/server/gitprovider"
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/gitprovider"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // TestPinRepositoryResources: a tag pins to its commit, a SHA the mirror lacks is fetched first,

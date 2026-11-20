@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/server/auditchain"
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/auditchain"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // auditMatrixRows are the matrix rows of auditRoutes; matrixRows appends them (plan KTD3).

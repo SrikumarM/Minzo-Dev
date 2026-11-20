@@ -16,7 +16,7 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // archiveCaps bound what one downloaded archive may expand to (R50); tests lower them.

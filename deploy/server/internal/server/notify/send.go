@@ -24,8 +24,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/batikair/pipelines/internal/server/secrets"
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/secrets"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // SendError is a failed send. Permanent ones are not retried: the channel or the receiver refuses

@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/server/auth"
-	"github.com/batikair/pipelines/internal/server/dispatcher"
-	"github.com/batikair/pipelines/internal/server/secrets"
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/auth"
+	"minzo.dev/minzo/internal/server/dispatcher"
+	"minzo.dev/minzo/internal/server/secrets"
+	"minzo.dev/minzo/internal/server/store"
 	"github.com/jackc/pgx/v5"
 )
 

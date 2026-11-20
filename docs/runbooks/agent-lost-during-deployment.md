@@ -47,17 +47,17 @@ How the platform reacts to a lost agent:
    Linux:
 
    ```bash
-   sudo systemctl status agenthall
-   sudo journalctl -u agenthall --since "1 hour ago"
+   sudo systemctl status minzo
+   sudo journalctl -u minzo --since "1 hour ago"
    curl -sSI https://ci.example.internal/ | head -n 1
    ```
 
    Windows:
 
    ```powershell
-   Get-Service agenthall
-   Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='agenthall'} -MaxEvents 50
-   Get-WinEvent -LogName System -MaxEvents 50 | Where-Object Message -match 'agenthall-client|restart|shutdown'
+   Get-Service minzo
+   Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='minzo'} -MaxEvents 50
+   Get-WinEvent -LogName System -MaxEvents 50 | Where-Object Message -match 'minzo-client|restart|shutdown'
    Test-NetConnection ci.example.internal -Port 443     # or the port of CI_PUBLIC_URL
    ```
 
@@ -115,7 +115,7 @@ How the platform reacts to a lost agent:
 
 ## Rollback
 
-- **You removed a resource (case C) and the host comes back healthy.** Re-run `agenthall-client configure` on it with the same `--name`, `--environment` and `--tags`; resources are created at registration. Re-registration never enables an agent you disabled, so then enable it (`PATCH /api/agents/{id}` with `{"enabled": true}`). See [rotate-registration-token-and-agent-secret.md](rotate-registration-token-and-agent-secret.md) for the configure command.
+- **You removed a resource (case C) and the host comes back healthy.** Re-run `minzo-client configure` on it with the same `--name`, `--environment` and `--tags`; resources are created at registration. Re-registration never enables an agent you disabled, so then enable it (`PATCH /api/agents/{id}` with `{"enabled": true}`). See [rotate-registration-token-and-agent-secret.md](rotate-registration-token-and-agent-secret.md) for the configure command.
 - **The manual rollback script failed.** Restore the site from the newest backup zip under the backup root by hand, then escalate.
 
 ## Escalation

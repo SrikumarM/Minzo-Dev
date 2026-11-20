@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 #
-# agenthall-server with an external PostgreSQL: a managed service (Amazon RDS, Azure Database for
+# minzo-server with an external PostgreSQL: a managed service (Amazon RDS, Azure Database for
 # PostgreSQL, Google Cloud SQL, OCI Database with PostgreSQL) or a database server you run
 # yourself. Use it instead of docker-compose.yml; no database container runs on this host.
 #   docker compose -f docker-compose.external-db.yml up -d --build
@@ -14,9 +14,9 @@
 name: ADO
 services:
   server:
-    # Use a prebuilt image when CI_SERVER_IMAGE is loaded (docker load -i agenthall-server-image.tar),
+    # Use a prebuilt image when CI_SERVER_IMAGE is loaded (docker load -i minzo-server-image.tar),
     # otherwise build it from this folder.
-    image: ${CI_SERVER_IMAGE:-agenthall-server:local}
+    image: ${CI_SERVER_IMAGE:-minzo-server:local}
     build:
       context: .
       dockerfile: Dockerfile

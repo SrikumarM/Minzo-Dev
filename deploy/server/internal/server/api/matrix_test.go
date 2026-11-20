@@ -12,13 +12,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/protocol"
-	"github.com/batikair/pipelines/internal/server/auth"
-	"github.com/batikair/pipelines/internal/server/gitprovider"
-	"github.com/batikair/pipelines/internal/server/objects"
-	"github.com/batikair/pipelines/internal/server/objects/objectstest"
-	"github.com/batikair/pipelines/internal/server/rbac"
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/protocol"
+	"minzo.dev/minzo/internal/server/auth"
+	"minzo.dev/minzo/internal/server/gitprovider"
+	"minzo.dev/minzo/internal/server/objects"
+	"minzo.dev/minzo/internal/server/objects/objectstest"
+	"minzo.dev/minzo/internal/server/rbac"
+	"minzo.dev/minzo/internal/server/store"
 	"github.com/jackc/pgx/v5"
 )
 

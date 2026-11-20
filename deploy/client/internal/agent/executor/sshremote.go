@@ -18,7 +18,7 @@ import (
 	"strings"
 	"unicode/utf16"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // SshCommand@1 and SshFileCopy@1 (docs/tasks/SshCommand.md, docs/tasks/SshFileCopy.md, ADR 0028)

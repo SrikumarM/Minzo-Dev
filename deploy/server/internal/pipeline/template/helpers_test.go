@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/pipeline/diag"
-	"github.com/batikair/pipelines/internal/pipeline/ytree"
+	"minzo.dev/minzo/internal/pipeline/diag"
+	"minzo.dev/minzo/internal/pipeline/ytree"
 )
 
 // run expands files, keyed "alias:path"; the root is "self:pipeline.yml". Each alias is

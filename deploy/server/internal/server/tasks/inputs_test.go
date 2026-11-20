@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/pipeline/diag"
+	"minzo.dev/minzo/internal/pipeline/diag"
 )
 
 func TestCheckInputs(t *testing.T) {

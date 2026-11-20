@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // appcmdPath is IIS's appcmd.exe.

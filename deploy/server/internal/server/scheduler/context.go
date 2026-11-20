@@ -8,10 +8,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/batikair/pipelines/internal/pipeline/expr"
-	"github.com/batikair/pipelines/internal/pipeline/plan"
-	"github.com/batikair/pipelines/internal/protocol"
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/pipeline/expr"
+	"minzo.dev/minzo/internal/pipeline/plan"
+	"minzo.dev/minzo/internal/protocol"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // dependency is one direct dependency a condition sees: a stage, or a job with every instance

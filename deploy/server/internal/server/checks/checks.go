@@ -13,8 +13,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/batikair/pipelines/internal/pipeline/plan"
-	"github.com/batikair/pipelines/internal/server/compiler"
+	"minzo.dev/minzo/internal/pipeline/plan"
+	"minzo.dev/minzo/internal/server/compiler"
 )
 
 // The kinds of check (docs/environments-and-approvals.md section 3).

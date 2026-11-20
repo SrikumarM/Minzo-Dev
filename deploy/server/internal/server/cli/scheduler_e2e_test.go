@@ -20,11 +20,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/protocol"
-	"github.com/batikair/pipelines/internal/server/auth"
-	"github.com/batikair/pipelines/internal/server/gitprovider/gittest"
-	"github.com/batikair/pipelines/internal/server/store"
-	"github.com/batikair/pipelines/internal/server/store/storetest"
+	"minzo.dev/minzo/internal/protocol"
+	"minzo.dev/minzo/internal/server/auth"
+	"minzo.dev/minzo/internal/server/gitprovider/gittest"
+	"minzo.dev/minzo/internal/server/store"
+	"minzo.dev/minzo/internal/server/store/storetest"
 )
 
 // statusHost is the git host's API in the scheduler acceptance test (KTD22): it records every

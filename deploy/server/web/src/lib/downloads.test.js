@@ -12,9 +12,9 @@ test('platform names the OS and architecture, or the OS alone for a script', () 
 });
 
 test('kind tells binaries, the Linux package and install scripts apart', () => {
-  assert.equal(kind('agenthall-client-linux-amd64'), 'Agent binary');
-  assert.equal(kind('agenthall-client-windows-amd64.exe'), 'Agent binary');
-  assert.equal(kind('agenthall-client-linux-amd64.tar.gz'), 'Linux package');
+  assert.equal(kind('minzo-client-linux-amd64'), 'Agent binary');
+  assert.equal(kind('minzo-client-windows-amd64.exe'), 'Agent binary');
+  assert.equal(kind('minzo-client-linux-amd64.tar.gz'), 'Linux package');
   assert.equal(kind('install-agent.sh'), 'Install script');
   assert.equal(kind('install-agent.ps1'), 'Install script');
 });

@@ -12,10 +12,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/batikair/pipelines/internal/pipeline/plan"
-	"github.com/batikair/pipelines/internal/pipeline/schema"
-	"github.com/batikair/pipelines/internal/protocol"
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/pipeline/plan"
+	"minzo.dev/minzo/internal/pipeline/schema"
+	"minzo.dev/minzo/internal/protocol"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // The deployment engine (KTD11, docs/deployment-strategies.md). A deployment without VM resources

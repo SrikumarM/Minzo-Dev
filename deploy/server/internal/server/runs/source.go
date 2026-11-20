@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 
-	"github.com/batikair/pipelines/internal/pipeline/ytree"
+	"minzo.dev/minzo/internal/pipeline/ytree"
 )
 
 // ReadFile reads path at commit sha of the repository that alias names in this run, from its

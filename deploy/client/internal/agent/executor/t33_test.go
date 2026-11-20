@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 func t33Message(steps ...map[string]any) map[string]any {

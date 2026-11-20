@@ -2,7 +2,7 @@
 
 > Status: pools, registration tokens, registration, the heartbeat, the job poll, the watchdog, capability detection and service install are implemented in milestone M5. Running jobs and the workspace are implemented in M8. Robots are implemented in M14b. Container jobs are implemented after v1 (2026-10-29), in [ADR 0030](adr/0030-container-jobs-same-path-mounts.md). Externals are not in v1 (post-v1).
 
-`agenthall-client` is the pull agent that runs jobs on build machines and deployment targets. This document covers pools, environments, capabilities and demands, auto-registration, installation on Linux, Windows and macOS, and the heartbeat and long-poll loops. It also covers the workspace, cancellation, container jobs and troubleshooting.
+`minzo-client` is the pull agent that runs jobs on build machines and deployment targets. This document covers pools, environments, capabilities and demands, auto-registration, installation on Linux, Windows and macOS, and the heartbeat and long-poll loops. It also covers the workspace, cancellation, container jobs and troubleshooting.
 
 Related: [architecture.md](architecture.md), [api/agent-protocol.md](api/agent-protocol.md), [environments-and-approvals.md](environments-and-approvals.md), [deployment-strategies.md](deployment-strategies.md), [security.md](security.md), [runbooks/rotate-registration-token-and-agent-secret.md](runbooks/rotate-registration-token-and-agent-secret.md), [ADR 0013](adr/0013-agent-registration-claims-and-liveness.md).
 
@@ -12,7 +12,7 @@ Related: [architecture.md](architecture.md), [api/agent-protocol.md](api/agent-p
 - [Auto-registration flow](#auto-registration-flow)
 - [Registration tokens](#registration-tokens)
 - [Robots](#robots)
-- [agenthall-client commands and configure flags](#agenthall-client-commands-and-configure-flags)
+- [minzo-client commands and configure flags](#minzo-client-commands-and-configure-flags)
 - [Linux install](#linux-install)
 - [Windows install](#windows-install)
 - [Upgrading from ci-agent](#upgrading-from-ci-agent)
@@ -87,12 +87,12 @@ A new VM boots, downloads the agent from the server, registers with a pre-shared
 sequenceDiagram
     autonumber
     participant VM as New VM (cloud-init / user-data)
-    participant A as agenthall-client
-    participant S as agenthall-server
+    participant A as minzo-client
+    participant S as minzo-server
     participant D as PostgreSQL
-    VM->>S: GET /download/agenthall-client-linux-amd64 (or -windows-amd64.exe), no sign-in
+    VM->>S: GET /download/minzo-client-linux-amd64 (or -windows-amd64.exe), no sign-in
     S-->>VM: agent binary
-    VM->>A: agenthall-client configure --url --token rt_… --pool … [--environment … --tags …]
+    VM->>A: minzo-client configure --url --token rt_… --pool … [--environment … --tags …]
     A->>S: POST /api/agent/v1/register {token, name, pool, environments, os, arch, version, capabilities}
     S->>D: lock the token row: known, not revoked, not expired, uses < maxUses?
     S->>D: pool in allowedPools? (create it if autoCreate)
@@ -100,7 +100,7 @@ sequenceDiagram
     S->>D: insert or take over the agent (secret hash, enabled unless held), replace its resources, uses + 1, audit
     S-->>A: {agentId, secret, heartbeatSeconds: 10, pollWaitSeconds: 30}
     A->>A: write agent.json + agent.key + env.json
-    VM->>A: agenthall-client service install, then start the service
+    VM->>A: minzo-client service install, then start the service
     loop every 10 s
         A->>S: POST /heartbeat {status, capabilities until accepted}
         S-->>A: {cancel: [], drain: false}
@@ -117,9 +117,9 @@ The server serves the agent binaries of its own version without sign-in, so a ma
 
 | URL | File |
 |---|---|
-| `GET /download/agenthall-client-linux-amd64` | Linux x64 agent |
-| `GET /download/agenthall-client-windows-amd64.exe` | Windows x64 agent |
-| `GET /download/agenthall-client-linux-amd64.tar.gz` | Linux package: the binary, `agenthall.service` and `install-agent.sh` |
+| `GET /download/minzo-client-linux-amd64` | Linux x64 agent |
+| `GET /download/minzo-client-windows-amd64.exe` | Windows x64 agent |
+| `GET /download/minzo-client-linux-amd64.tar.gz` | Linux package: the binary, `minzo.service` and `install-agent.sh` |
 | `GET /download/install-agent.sh`, `GET /download/install-agent.ps1` | The install scripts (Linux, Windows) |
 
 The server image carries both in `/usr/share/ci/agents` (`CI_AGENT_DIR`), copied from its `agents/` folder at build time. `Range` requests are supported. A missing file, or any other name, is `404`. Signed-in users with `agents.view` find these files, with their version, size and SHA-256 and the install commands, on **Downloads** in the sidebar ([ADR 0041](adr/0041-agent-downloads-page.md)); only files present in the folder are listed. [Building and publishing agent binaries](#building-and-publishing-agent-binaries) says how that folder is filled.
@@ -195,7 +195,7 @@ Good practice:
 
 ## Robots
 
-A robot is a registration token for an autoscaling group: each new VM runs `agenthall-client configure --token` with the robot's value, as with any token, and scale-out never stops for an expiry. Robots are rows of the same table with the same `rt_` value, stored only as SHA-256, so the agent needs no change ([ADR 0022](adr/0022-roles-own-scope-robots-audit-chain-and-guide.md)). The **Robots** screen manages them; the routes need `robots.view`, `robots.create` (also for an edit), `robots.rotate` and `robots.revoke`, which only Admin holds by default. At Own scope a caller sees and acts on only the robots they created.
+A robot is a registration token for an autoscaling group: each new VM runs `minzo-client configure --token` with the robot's value, as with any token, and scale-out never stops for an expiry. Robots are rows of the same table with the same `rt_` value, stored only as SHA-256, so the agent needs no change ([ADR 0022](adr/0022-roles-own-scope-robots-audit-chain-and-guide.md)). The **Robots** screen manages them; the routes need `robots.view`, `robots.create` (also for an edit), `robots.rotate` and `robots.revoke`, which only Admin holds by default. At Own scope a caller sees and acts on only the robots they created.
 
 > **Warning.** A robot never expires. Anyone holding its value can register agents into its pools until it is revoked or rotated. Keep it in the autoscaler's secret store, never in a VM image, and rotate it after any suspected exposure.
 
@@ -227,16 +227,16 @@ The agents a robot registered are listed by `GET /api/agents?registeredBy={id}`.
 
 **Agent names.** A robot that never expires would make a name takeover permanent, so a robot re-registers an existing agent name only when that agent was last registered by the same robot. Any other re-registration with a robot is refused with the same `401` as an unknown token, so the answer does not reveal which names exist. The server logs a warning `agent registration refused` with the name, the pool and the client address. A hostname recycled by the cloud provider hits this rule when the old agent was registered by another token or robot: delete that agent, or configure each VM with a unique `--name`.
 
-## agenthall-client commands and configure flags
+## minzo-client commands and configure flags
 
 ```
-agenthall-client configure --url URL --token TOKEN --pool POOL [--name NAME] [--work DIR]
+minzo-client configure --url URL --token TOKEN --pool POOL [--name NAME] [--work DIR]
                     [--environment ENV [--tags a,b]] [--capability key=value ...]
                     [--env NAME ... | --no-env] [--insecure-dev]
-agenthall-client run                  # foreground: heartbeat and job poll until stopped
-agenthall-client service install      # Windows: SCM service "agenthall"; Linux: systemd unit; macOS: LaunchAgent
-agenthall-client service uninstall
-agenthall-client version
+minzo-client run                  # foreground: heartbeat and job poll until stopped
+minzo-client service install      # Windows: SCM service "minzo"; Linux: systemd unit; macOS: LaunchAgent
+minzo-client service uninstall
+minzo-client version
 ```
 
 `configure` flags:
@@ -247,7 +247,7 @@ agenthall-client version
 | `--token` | yes | Registration token (`rt_…`) |
 | `--pool` | yes | Pool to join. Must be in the token's `allowedPools` |
 | `--name` | no | Agent name, unique per pool ignoring case: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`. Also the resource name in environments. Default: the host name |
-| `--work` | no | Work folder. Default: `_work` beside the agenthall-client executable; relative values are resolved beside it |
+| `--work` | no | Work folder. Default: `_work` beside the minzo-client executable; relative values are resolved beside it |
 | `--environment` | no | One environment to join as a `virtualMachine` resource: a bare name, which must match exactly one of the token's environments, or `project/environment` |
 | `--tags` | no | Comma-separated tags for that resource, for example `iis,web`. Needs `--environment` |
 | `--capability` | no | `key=value` capability, reported with the detected ones. Repeatable |
@@ -260,7 +260,7 @@ What `configure` does:
 3. Calls `POST /api/agent/v1/register`. A network error or a `5xx` answer is retried, up to 5 attempts, waiting 1 s and doubling. Any other error stops it with the server's message.
 4. Writes `agent.json`, `agent.key` and `env.json`, and creates an empty `.env` unless one exists. If this fails after registration, configure again.
 
-Exit codes of `agenthall-client`:
+Exit codes of `minzo-client`:
 
 | Code | Meaning |
 |---|---|
@@ -269,7 +269,7 @@ Exit codes of `agenthall-client`:
 | `2` | Usage error |
 | `3` | `run`: the server refused the agent's secret. Run `configure` again. The Linux and Windows services do not restart on this code; the macOS LaunchAgent restarts once a minute ([TD-210](tech-debt.md#register)) |
 
-`run` logs to standard error. As a Windows service it logs to the Windows Event Log instead (Application log, source `agenthall`). As a macOS LaunchAgent its standard error goes to `~/Library/Logs/agenthall.log`.
+`run` logs to standard error. As a Windows service it logs to the Windows Event Log instead (Application log, source `minzo`). As a macOS LaunchAgent its standard error goes to `~/Library/Logs/minzo.log`.
 
 ## Linux install
 
@@ -283,12 +283,12 @@ groups:
   - docker
 users:
   - default
-  - name: agenthall
+  - name: minzo
     system: true
     shell: /usr/sbin/nologin
     groups: [ docker ]                   # only needed for container jobs / Docker deploys
 write_files:
-  - path: /etc/agenthall/bootstrap.env
+  - path: /etc/minzo/bootstrap.env
     permissions: '0600'
     owner: root:root
     content: |
@@ -299,46 +299,46 @@ write_files:
       CI_TAGS=docker,orders
 runcmd:
   - set -eu
-  - set -a; . /etc/agenthall/bootstrap.env; set +a
-  - curl -fsSL "$CI_URL/download/agenthall-client-linux-amd64" -o /usr/local/bin/agenthall-client
-  - chmod 0755 /usr/local/bin/agenthall-client
-  - install -d -o agenthall -g agenthall -m 0750 /var/lib/agenthall
+  - set -a; . /etc/minzo/bootstrap.env; set +a
+  - curl -fsSL "$CI_URL/download/minzo-client-linux-amd64" -o /usr/local/bin/minzo-client
+  - chmod 0755 /usr/local/bin/minzo-client
+  - install -d -o minzo -g minzo -m 0750 /var/lib/minzo
   - >-
-    agenthall-client configure --url "$CI_URL" --token "$CI_REG_TOKEN"
+    minzo-client configure --url "$CI_URL" --token "$CI_REG_TOKEN"
     --pool "$CI_POOL" --environment "$CI_ENVIRONMENT" --tags "$CI_TAGS"
-    --work /var/lib/agenthall
-  - shred -u /etc/agenthall/bootstrap.env
-  - agenthall-client service install
-  - systemctl enable --now agenthall
+    --work /var/lib/minzo
+  - shred -u /etc/minzo/bootstrap.env
+  - minzo-client service install
+  - systemctl enable --now minzo
 ```
 
 What it does:
 
-1. Creates the `agenthall` system user in the `docker` group, and writes the settings, including the registration token, to a root-only file (`0600`).
+1. Creates the `minzo` system user in the `docker` group, and writes the settings, including the registration token, to a root-only file (`0600`).
 2. Downloads the agent binary from the server.
-3. Registers: pool `linux-docker-prod`, environment `production` with tags `docker,orders`. `configure` gives `agent.key` to the `agenthall` user.
+3. Registers: pool `linux-docker-prod`, environment `production` with tags `docker,orders`. `configure` gives `agent.key` to the `minzo` user.
 4. Shreds the settings file, so the token does not stay on disk.
 5. Installs the systemd unit, then enables and starts the service.
 
 ### systemd
 
-`agenthall-client service install`, run as root:
+`minzo-client service install`, run as root:
 
-1. Creates the system user `agenthall` when it is missing (`useradd --system`, no home folder created, shell `/usr/sbin/nologin`). It never adds the user to other groups, such as `docker`.
-2. Gives the work folder and `agent.key` to `agenthall`, without following links. The config folder and `agent.json` stay owned by root and read-only to the service: install reads the work folder from `agent.json` as root, so the service account, and the jobs it runs, must not be able to change it. File modes are not changed, and nothing else in the folders.
-3. Writes `/etc/systemd/system/agenthall.service` and runs `systemctl daemon-reload`. It does not start the service.
+1. Creates the system user `minzo` when it is missing (`useradd --system`, no home folder created, shell `/usr/sbin/nologin`). It never adds the user to other groups, such as `docker`.
+2. Gives the work folder and `agent.key` to `minzo`, without following links. The config folder and `agent.json` stay owned by root and read-only to the service: install reads the work folder from `agent.json` as root, so the service account, and the jobs it runs, must not be able to change it. File modes are not changed, and nothing else in the folders.
+3. Writes `/etc/systemd/system/minzo.service` and runs `systemctl daemon-reload`. It does not start the service.
 
-Running it again updates the unit. Without `systemctl` or `useradd` it fails and suggests running `agenthall-client run` under your own supervisor. `agenthall-client service uninstall` runs `systemctl disable --now agenthall` and deletes the unit; when there is no unit it does nothing.
+Running it again updates the unit. Without `systemctl` or `useradd` it fails and suggests running `minzo-client run` under your own supervisor. `minzo-client service uninstall` runs `systemctl disable --now minzo` and deletes the unit; when there is no unit it does nothing.
 
-The unit runs `agenthall-client run` as `agenthall` with `Restart=on-failure` and `RestartPreventExitStatus=3`, so a refused secret does not restart in a loop. `KillMode=mixed` and `TimeoutStopSec=300` give a running job its stop grace and report ([Running jobs](#running-jobs)); systemd then kills what is left in the service's cgroup. The repository ships the unit for the default paths as [deploy/client/agenthall.service](../deploy/client/agenthall.service).
+The unit runs `minzo-client run` as `minzo` with `Restart=on-failure` and `RestartPreventExitStatus=3`, so a refused secret does not restart in a loop. `KillMode=mixed` and `TimeoutStopSec=300` give a running job its stop grace and report ([Running jobs](#running-jobs)); systemd then kills what is left in the service's cgroup. The repository ships the unit for the default paths as [deploy/client/minzo.service](../deploy/client/minzo.service).
 
 ```bash
-sudo systemctl status agenthall
-sudo journalctl -u agenthall -f
-sudo systemctl restart agenthall
+sudo systemctl status minzo
+sudo journalctl -u minzo -f
+sudo systemctl restart minzo
 ```
 
-Manual install on an existing host follows the same steps: download the binary, run `agenthall-client configure` as root, then `agenthall-client service install` and `systemctl enable --now agenthall`. Either order of `configure` and `service install` leaves the secret readable by the service. `deploy/client/install-agent.sh` does these steps in one run, run as root: `install-agent.sh <server url> <registration token> <pool> [agent name]`. It also upgrades a host that still runs `ci-agent` ([Upgrading from ci-agent](#upgrading-from-ci-agent)).
+Manual install on an existing host follows the same steps: download the binary, run `minzo-client configure` as root, then `minzo-client service install` and `systemctl enable --now minzo`. Either order of `configure` and `service install` leaves the secret readable by the service. `deploy/client/install-agent.sh` does these steps in one run, run as root: `install-agent.sh <server url> <registration token> <pool> [agent name]`. It also upgrades a host that still runs `ci-agent` ([Upgrading from ci-agent](#upgrading-from-ci-agent)).
 
 Linux prerequisites:
 
@@ -346,7 +346,7 @@ Linux prerequisites:
 - `git` 2.31 or later on `PATH`, for checkout; 2.35 or later for a sparse checkout
 - `bash`
 - `python` on `PATH` for `PythonRun@1`. There is no `python3` fallback, so on Debian and Ubuntu install `python-is-python3` or set `pythonInterpreter`
-- Docker, only for container jobs. Add `agenthall` to the `docker` group yourself, as the cloud-init example does.
+- Docker, only for container jobs. Add `minzo` to the `docker` group yourself, as the cloud-init example does.
 
 ## Windows install
 
@@ -362,19 +362,19 @@ $url      = 'https://ci.example.internal'
 $token    = 'rt_REPLACE_ME'
 # Only Administrators can write under Program Files, so no other user can replace the binary
 # the LocalSystem service runs.
-$agentDir = 'C:\Program Files\AgentHall'
+$agentDir = 'C:\Program Files\Minzo'
 
 New-Item -ItemType Directory -Force -Path $agentDir | Out-Null
-Invoke-WebRequest -UseBasicParsing "$url/download/agenthall-client-windows-amd64.exe" -OutFile "$agentDir\agenthall-client.exe"
+Invoke-WebRequest -UseBasicParsing "$url/download/minzo-client-windows-amd64.exe" -OutFile "$agentDir\minzo-client.exe"
 
-& "$agentDir\agenthall-client.exe" configure --url $url --token $token `
+& "$agentDir\minzo-client.exe" configure --url $url --token $token `
     --pool windows-iis-prod --environment production --tags 'iis,web' `
     --work 'D:\ci\_work'
-if ($LASTEXITCODE -ne 0) { throw "agenthall-client configure failed ($LASTEXITCODE)" }
+if ($LASTEXITCODE -ne 0) { throw "minzo-client configure failed ($LASTEXITCODE)" }
 
-& "$agentDir\agenthall-client.exe" service install
-if ($LASTEXITCODE -ne 0) { throw "agenthall-client service install failed ($LASTEXITCODE)" }
-Start-Service agenthall
+& "$agentDir\minzo-client.exe" service install
+if ($LASTEXITCODE -ne 0) { throw "minzo-client service install failed ($LASTEXITCODE)" }
+Start-Service minzo
 </powershell>
 ```
 
@@ -382,39 +382,41 @@ The token stays readable in the instance's user-data for the life of the VM. Giv
 
 ### Windows service
 
-`agenthall-client service install`, run as Administrator, creates or updates the SCM service `agenthall`. Elevated `configure` and the service mode were checked by hand only; the automated Windows runner is [TD-13](tech-debt.md#register).
+`minzo-client service install`, run as Administrator, creates or updates the SCM service `minzo`. Elevated `configure` and the service mode were checked by hand only; the automated Windows runner is [TD-13](tech-debt.md#register).
 
 | Setting | Value |
 |---|---|
 | Display name | `CI agent` |
 | Start type | Automatic (delayed start) |
 | Account | `LocalSystem`, which IIS management needs |
-| Command | `"<path>\agenthall-client.exe" run` |
+| Command | `"<path>\minzo-client.exe" run` |
 | Recovery | Restart after 5 s, 3 times; the failure count resets after 1 day |
 | Non-crash failures | No restart. An exit with a non-zero code, such as `3`, is one |
-| Event Log | Source `agenthall` in the Application log |
+| Event Log | Source `minzo` in the Application log |
 
-It does not start the service. `agenthall-client service uninstall` stops and deletes the service and removes the event source; when there is no service it does nothing.
+It does not start the service. `minzo-client service uninstall` stops and deletes the service and removes the event source; when there is no service it does nothing.
 
 ```powershell
-Get-Service agenthall
-Restart-Service agenthall
-& 'C:\Program Files\AgentHall\agenthall-client.exe' version
-Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='agenthall'} -MaxEvents 50
+Get-Service minzo
+Restart-Service minzo
+& 'C:\Program Files\Minzo\minzo-client.exe' version
+Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='minzo'} -MaxEvents 50
 ```
 
-Keep the binary in `C:\Program Files\AgentHall`: only Administrators can write there, so no other user can replace what the service runs. `deploy/client/install-agent.ps1` does these steps from an elevated PowerShell (`-Url`, `-Token` and `-Pool` are required; `-Name`, `-Work`, `-Environment`, `-Tags` and `-InsecureDev` are optional). It also upgrades a host that still runs `ci-agent`. v1 has no externals download ([TD-101](tech-debt.md#register)), so install Git for Windows 2.31 or later (2.35 for a sparse checkout) and put it on `PATH`. It also gives `BashScript@1` its bash, which the agent finds and reports as the `bash` capability. WSL bash is not used.
+Keep the binary in `C:\Program Files\Minzo`: only Administrators can write there, so no other user can replace what the service runs. `deploy/client/install-agent.ps1` does these steps from an elevated PowerShell (`-Url`, `-Token` and `-Pool` are required; `-Name`, `-Work`, `-Environment`, `-Tags` and `-InsecureDev` are optional). It also upgrades a host that still runs `ci-agent`. v1 has no externals download ([TD-101](tech-debt.md#register)), so install Git for Windows 2.31 or later (2.35 for a sparse checkout) and put it on `PATH`. It also gives `BashScript@1` its bash, which the agent finds and reports as the `bash` capability. WSL bash is not used.
 
 The service accepts Stop and Shutdown. A Stop is a stop signal: while a job winds down, the service reports `StopPending` with a checkpoint every 10 s, so the service manager keeps waiting. Shutdown kills the running job at once and sends one `complete` attempt.
 
 ## Upgrading from ci-agent
 
-Before the rename to AgentHall ([ADR 0032](adr/0032-product-name-agenthall.md)) the agent was called `ci-agent`. The install scripts upgrade such a host in place and register it again under the same name, which keeps its agent id:
+The agent was called `ci-agent` before the rename to AgentHall ([ADR 0032](adr/0032-product-name-agenthall.md)) and `agenthall` before the rename to Minzo Dev. The install scripts upgrade a host that runs either in place and register it again under the same name, which keeps its agent id. They try `agenthall` first, so the newer of two configurations wins:
 
-- `install-agent.sh` (Linux): if `/etc/systemd/system/ci-agent.service` exists, it runs `systemctl disable --now ci-agent`, deletes that unit and reloads systemd. If `/etc/ci-agent/agent.json` exists and `/etc/agenthall/agent.json` does not, it copies `/etc/ci-agent` into `/etc/agenthall`.
-- `install-agent.ps1` (Windows): if the `ci-agent` service exists, it stops and deletes it. If `C:\ProgramData\ci-agent\agent.json` exists and `C:\ProgramData\agenthall\agent.json` does not, it copies `C:\ProgramData\ci-agent` into `C:\ProgramData\agenthall`.
+- `install-agent.sh` (Linux), for `$old` in `agenthall` then `ci-agent`: if `/etc/systemd/system/$old.service` exists, it runs `systemctl disable --now $old`, deletes that unit and reloads systemd. If `/etc/$old/agent.json` exists and `/etc/minzo/agent.json` does not, it copies `/etc/$old` into `/etc/minzo`.
+- `install-agent.ps1` (Windows), for the same two names: if the service exists, it stops and deletes it. If `C:\ProgramData\<old>\agent.json` exists and `C:\ProgramData\minzo\agent.json` does not, it copies `C:\ProgramData\<old>` into `C:\ProgramData\minzo`.
 
-The old folders are left in place.
+The old service has to go: it holds the same credential, so left running it would keep polling for jobs beside the new one. The old folders and the old binary are left in place.
+
+An `agenthall` agent that is not reinstalled cannot update itself: the server no longer serves the `agenthall-client-*` download names, and that agent only accepts an update whose path starts `/download/agenthall-client-`.
 
 ## macOS install
 
@@ -425,32 +427,32 @@ On macOS the agent runs as the build user, not as a service account: Xcode signs
 The server does not serve a macOS binary. Build one on any machine with Go, from `deploy/client`:
 
 ```bash
-CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o agenthall-client-darwin-arm64 ./cmd/agenthall-client
+CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-s -w" -o minzo-client-darwin-arm64 ./cmd/minzo-client
 ```
 
 Use `GOARCH=amd64` for an Intel Mac. A file fetched with a browser carries the quarantine attribute; remove it with `xattr -d com.apple.quarantine`. Then:
 
 ```bash
-mkdir -p ~/bin && cp agenthall-client-darwin-arm64 ~/bin/agenthall-client
-~/bin/agenthall-client configure --url https://ci.example.internal --token rt_REPLACE_ME --pool macos-builds
-~/bin/agenthall-client service install
+mkdir -p ~/bin && cp minzo-client-darwin-arm64 ~/bin/minzo-client
+~/bin/minzo-client configure --url https://ci.example.internal --token rt_REPLACE_ME --pool macos-builds
+~/bin/minzo-client service install
 ```
 
-`configure` writes `agent.json`, `agent.key` (mode `0600`) and `env.json` to `~/agenthall`; `_work` defaults beside the executable.
+`configure` writes `agent.json`, `agent.key` (mode `0600`) and `env.json` to `~/minzo`; `_work` defaults beside the executable.
 
 ### LaunchAgent
 
-`agenthall-client service install` refuses to run as root. It:
+`minzo-client service install` refuses to run as root. It:
 
-1. Writes `~/Library/LaunchAgents/agenthall.plist`. The plist runs `<binary> run` with `CI_AGENT_CONFIG_DIR` set to the config folder and `PATH` as it was during install, because launchd's own `PATH` lacks folders such as Homebrew's. It starts at load and restarts after a failure exit, at most once a minute. On a stop launchd sends SIGTERM and, after 300 s, SIGKILL, which gives a running job its stop grace ([Running jobs](#running-jobs)). `ProcessType` `Interactive` keeps macOS from throttling builds as background work. Standard error goes to `~/Library/Logs/agenthall.log`.
-2. Boots out a loaded `agenthall` and runs `launchctl bootstrap gui/<uid>` on the plist, which starts the agent.
+1. Writes `~/Library/LaunchAgents/minzo.plist`. The plist runs `<binary> run` with `CI_AGENT_CONFIG_DIR` set to the config folder and `PATH` as it was during install, because launchd's own `PATH` lacks folders such as Homebrew's. It starts at load and restarts after a failure exit, at most once a minute. On a stop launchd sends SIGTERM and, after 300 s, SIGKILL, which gives a running job its stop grace ([Running jobs](#running-jobs)). `ProcessType` `Interactive` keeps macOS from throttling builds as background work. Standard error goes to `~/Library/Logs/minzo.log`.
+2. Boots out a loaded `minzo` and runs `launchctl bootstrap gui/<uid>` on the plist, which starts the agent.
 
-Running it again rewrites the plist and restarts the agent. `agenthall-client service uninstall` boots the agent out and deletes the plist; without a plist it does nothing. The agent runs only while the user is logged in. launchd cannot spare one exit code, so after a refused secret (exit `3`) the agent starts again once a minute until you run `configure` again or uninstall it ([TD-210](tech-debt.md#register)).
+Running it again rewrites the plist and restarts the agent. `minzo-client service uninstall` boots the agent out and deletes the plist; without a plist it does nothing. The agent runs only while the user is logged in. launchd cannot spare one exit code, so after a refused secret (exit `3`) the agent starts again once a minute until you run `configure` again or uninstall it ([TD-210](tech-debt.md#register)).
 
 ```bash
-launchctl print gui/$(id -u)/agenthall
-launchctl kickstart -k gui/$(id -u)/agenthall    # restart
-tail -f ~/Library/Logs/agenthall.log
+launchctl print gui/$(id -u)/minzo
+launchctl kickstart -k gui/$(id -u)/minzo    # restart
+tail -f ~/Library/Logs/minzo.log
 ```
 
 macOS prerequisites:
@@ -463,18 +465,18 @@ On macOS the installers `InstallGo@1`, `InstallNode@1`, `InstallDotNet@1`, `Inst
 
 ## Credentials storage
 
-`configure` writes two files to the config folder: `/etc/agenthall` on Linux, `C:\ProgramData\agenthall` on Windows, `~/agenthall` on macOS. `CI_AGENT_CONFIG_DIR` overrides it, for containers and tests. Each file is written to a temporary file and renamed into place.
+`configure` writes two files to the config folder: `/etc/minzo` on Linux, `C:\ProgramData\minzo` on Windows, `~/minzo` on macOS. `CI_AGENT_CONFIG_DIR` overrides it, for containers and tests. Each file is written to a temporary file and renamed into place.
 
 | File | Contents | Protection |
 |---|---|---|
 | `agent.json` | Server URL, agent id, name, pool, work folder (made absolute), `--capability` values, heartbeat and poll intervals, and the install id that names the containers of [container jobs](#container-jobs) | Linux: mode `0644`, owner root |
-| `agent.key` | Ed25519 private key in PKCS#8 PEM; the server stores only its public key | Linux: mode `0600` from creation, owner `agenthall`. macOS: mode `0600`, owner the build user. Windows: SYSTEM and Administrators only |
+| `agent.key` | Ed25519 private key in PKCS#8 PEM; the server stores only its public key | Linux: mode `0600` from creation, owner `minzo`. macOS: mode `0600`, owner the build user. Windows: SYSTEM and Administrators only |
 | `env.json` | Configure-time PATH and variables explicitly selected with repeatable `--env`; `--no-env` removes it | Mode `0600`; service account only (SYSTEM and Administrators on Windows) |
 | `.env` | Variables the operator adds for every job, one `NAME=value` per line. `configure` creates it empty when it is missing and never writes into it or overwrites it | Mode `0644`; owned by the service account |
 
 **`.env`.** Edit the file beside `agent.json` to give every job an environment variable, such as a `PATH` with custom tool folders or a `LANG`. Blank lines and lines that start with `#` are skipped; one pair of single or double quotes around a value is removed; nothing is expanded, so `$HOME` stays the text `$HOME`. At start the agent sets each variable in its own environment, over the service's, so every job inherits it; a `PATH` here replaces the whole `PATH`. The log names the variables it loaded and never their values. A line with no `=`, a name that is not letters, digits and `_` (not starting with a digit), or a name that starts with `CI_` (the agent's own settings, such as its server and its credentials) is ignored with a warning. The file is read once at start, so restart the agent after a change. `.env` is the file to edit; `env.json` is only the snapshot `configure` took, and it is applied first, so a variable in `.env` wins.
 
-On Linux, `configure` run as root gives `agent.key` to `agenthall` when that user exists; otherwise `service install` does it. A legacy `credentials.json` is exchanged for a key at the next start and then removed. `agent.json` records both `pool` and `poolId`.
+On Linux, `configure` run as root gives `agent.key` to `minzo` when that user exists; otherwise `service install` does it. A legacy `credentials.json` is exchanged for a key at the next start and then removed. `agent.json` records both `pool` and `poolId`.
 
 ## Building and publishing agent binaries
 
@@ -488,15 +490,15 @@ It writes these files into `deploy/client`:
 
 | File | What it is |
 |---|---|
-| `agenthall-client-linux-amd64` | Linux x64 agent, static, no cgo |
-| `agenthall-client-windows-amd64.exe` | Windows x64 agent, with version details and the AgentHall icon (`cmd/agenthall-client/agenthall.ico`) |
-| `agenthall-client-linux-amd64.sha256`, `agenthall-client-windows-amd64.exe.sha256` | SHA-256 of each binary, to check a copy by hand. The server computes the checksum it serves itself |
-| `agenthall-client-linux-amd64.version`, `agenthall-client-windows-amd64.exe.version` | The version the server offers for that binary |
-| `agenthall-client-linux-amd64.tar.gz` | Linux package: a folder `agenthall-client/` with the binary, `agenthall.service` and `install-agent.sh`. The server serves it, once copied into its `agents/` folder (below) |
+| `minzo-client-linux-amd64` | Linux x64 agent, static, no cgo |
+| `minzo-client-windows-amd64.exe` | Windows x64 agent, with version details and the AgentHall icon (`cmd/minzo-client/agenthall.ico`) |
+| `minzo-client-linux-amd64.sha256`, `minzo-client-windows-amd64.exe.sha256` | SHA-256 of each binary, to check a copy by hand. The server computes the checksum it serves itself |
+| `minzo-client-linux-amd64.version`, `minzo-client-windows-amd64.exe.version` | The version the server offers for that binary |
+| `minzo-client-linux-amd64.tar.gz` | Linux package: a folder `minzo-client/` with the binary, `minzo.service` and `install-agent.sh`. The server serves it, once copied into its `agents/` folder (below) |
 
-`VERSION` sets the version stamped into both binaries, for example `-e VERSION=1.0.1` on the `docker run` line. The default is `1.0.0`; it may hold letters, digits, `.`, `+` and `-`. The leading numbers also set the Windows file version. The script checks that the Linux binary reports `agenthall-client <VERSION>`.
+`VERSION` sets the version stamped into both binaries, for example `-e VERSION=1.0.1` on the `docker run` line. The default is `1.0.0`; it may hold letters, digits, `.`, `+` and `-`. The leading numbers also set the Windows file version. The script checks that the Linux binary reports `minzo-client <VERSION>`.
 
-To publish a build, copy the two binaries and their `.version` files into the server's `agents/` folder (`deploy/server/agents/` in the repository). For the Downloads page and `/download/`, copy `agenthall-client-linux-amd64.tar.gz`, `install-agent.sh` and `install-agent.ps1` (all from `deploy/client`) there too; the image build cannot reach `deploy/client` ([TD-270](tech-debt.md#register)). The page hashes each file itself and notices a replaced file with no restart. The server offers the version in `<file>.version`, or its own version when that file is missing, so copy the `.version` files too. Then restart the server: it reads each binary's SHA-256 once, the first time an update is offered, and keeps it until restart. A replaced binary without a restart makes every update fail with a checksum error. The server image copies `agents/` in when it is built, so rebuild the image as well.
+To publish a build, copy the two binaries and their `.version` files into the server's `agents/` folder (`deploy/server/agents/` in the repository). For the Downloads page and `/download/`, copy `minzo-client-linux-amd64.tar.gz`, `install-agent.sh` and `install-agent.ps1` (all from `deploy/client`) there too; the image build cannot reach `deploy/client` ([TD-270](tech-debt.md#register)). The page hashes each file itself and notices a replaced file with no restart. The server offers the version in `<file>.version`, or its own version when that file is missing, so copy the `.version` files too. Then restart the server: it reads each binary's SHA-256 once, the first time an update is offered, and keeps it until restart. A replaced binary without a restart makes every update fail with a checksum error. The server image copies `agents/` in when it is built, so rebuild the image as well.
 
 An update is requested only for an agent whose version is older than the release in `agents/`. Versions compare by their leading dotted numbers, so `1.2.10` is newer than `1.2.9`. `dev` counts as older than any numbered version. The single-agent request answers `409` for an agent that is not older, and the pool request skips it. The check runs when the request is made: a heartbeat then offers the requested version to the agent, so replacing `agents/` with an older build before an agent takes the update can still send a downgrade.
 
@@ -510,7 +512,7 @@ other step fails, the old binary stays in place, keeps running and the failure s
 Agents page. A pending update keeps the agent from taking jobs until it updates or reports a
 failure; an agent built before this feature ignores the request, so it stays drained (there is no
 cancel; delete and re-register it, or update it by hand). Linux installations made by `install-agent.sh` use
-`/opt/agenthall`, which is writable only by the `agenthall` service account for this purpose.
+`/opt/minzo`, which is writable only by the `minzo` service account for this purpose.
 
 Example contents:
 
@@ -550,7 +552,7 @@ The agent runs two loops. It starts polling only after its first heartbeat is ac
 
 **Drain**: while an agent is disabled, every heartbeat answers `drain: true` and the server offers it no work. The agent finishes its current job and stops polling; it keeps heartbeating, so it stays online. Enabling it resumes polling at the next heartbeat. A disabled agent's environment resources are left out of the deployments that start meanwhile, with a warning, and a queued deployment dispatch pinned to it fails with `AgentDisabled` ([deployment-strategies.md](deployment-strategies.md#removed-disabled-and-moved-targets)).
 
-**Refused secret**: when the server answers `401 unauthorized` (the agent was deleted, or re-registered from another `configure`), `run` logs "run agenthall-client configure again" and exits with code 3.
+**Refused secret**: when the server answers `401 unauthorized` (the agent was deleted, or re-registered from another `configure`), `run` logs "run minzo-client configure again" and exits with code 3.
 
 **Wake-up**: a held poll keeps no database connection. Each server replica holds one `LISTEN ci_dispatch` connection. A trigger notifies it whenever a dispatch is queued, and it wakes every poll waiting on that pool. After the listener reconnects it wakes every held poll, because notifications sent while it was away are lost. When the server shuts down, held polls end at once with `204`.
 
@@ -595,7 +597,7 @@ A network partition that cuts every agent off from every replica still marks the
 ## Workspace layout
 
 ```
-<work>/                                   --work, e.g. /var/lib/agenthall or D:\ci\_work
+<work>/                                   --work, e.g. /var/lib/minzo or D:\ci\_work
 ├── _temp/                                 $(Agent.TempDirectory): emptied at each job's start and end
 ├── _tool/                                 $(Agent.ToolsDirectory): tool installers, kept between jobs
 ├── _spool/<dispatchId>.jsonl              log lines waiting for upload, removed at job end
@@ -614,7 +616,7 @@ A network partition that cuts every agent off from every replica still marks the
 - `checkout` with `path:` is relative to `$(Pipeline.Workspace)`. The path must stay inside the workspace, must not be `a`, `b` or `TestResults` or inside them, and must not hold or sit inside another repository's checkout ([yaml-reference.md](yaml-reference.md#checkout)).
 - `workspace.clean` deletes before the job: `outputs` the folder `b/`, `resources` the folder `s/`, `all` the whole workspace. See [yaml-reference.md](yaml-reference.md#jobs).
 - Script tasks write their inline script to a file in `_temp`.
-- At start, `agenthall-client run` empties `_temp` and `_spool`, which a job running when the agent last stopped may have left.
+- At start, `minzo-client run` empties `_temp` and `_spool`, which a job running when the agent last stopped may have left.
 - Secure files from `SecureFileDownload@1` go to the agent temp folder and are deleted at job end.
 - Variables for these paths: [variables.md](variables.md).
 
@@ -650,7 +652,7 @@ Every installer download follows the same rules:
   (a 404, or a 403 as S3-style hosts answer for a missing file) gives a warning, not a failure. A checksum that does not match fails the install.
 - Logs: a download URL is logged without its query string and user information, which may
   hold a signature or token.
-- Requests carry the `User-Agent` `agenthall-client/<version>`.
+- Requests carry the `User-Agent` `minzo-client/<version>`.
 - Archives are extracted by the agent itself, entry by entry, with the same path and size
   checks as `FileExtract@1`: no `tar`, `unzip` or 7-Zip is needed on the agent.
 
@@ -660,7 +662,7 @@ The executor is implemented in milestone M8 ([ADR 0016](adr/0016-agent-executor-
 
 - **One job at a time.** An agent claims one dispatch, runs it, completes it, and only then polls again. The server allows one running dispatch per agent. A deployment target that is busy delays its batch.
 - **Steps.** For each step in order the agent evaluates `condition` (empty means `succeeded()`) with `Agent.JobStatus`, expands `$(var)` macros in the inputs and `env:`, builds the environment ([variables.md](variables.md#environment-variable-mapping)), and runs the task. It applies `timeoutInMinutes`, `retryCountOnTaskFailure` and `continueOnError`. A step past its timeout is stopped and fails with `the step timed out after N minutes`. A failed task step runs again up to `retryCountOnTaskFailure` times, at most 10; each attempt's log starts with `Attempt n of m`, and only the last attempt's variables and issues count. A step is never retried after its timeout, a cancel or a stop.
-- **Step account.** Steps run as the agent's service account: `agenthall` on Linux, LocalSystem on Windows, the build user on macOS. See [security.md](security.md#pipeline-code-on-the-agent).
+- **Step account.** Steps run as the agent's service account: `minzo` on Linux, LocalSystem on Windows, the build user on macOS. See [security.md](security.md#pipeline-code-on-the-agent).
 - **Logs.** Each output line goes through the `##ci` parser, then the secret masker, then a spool file in `<work>/_spool`, from which one uploader sends batches: 1 s after a batch's first line, at 200 lines, or at the step's end. While the server cannot be reached the lines wait in the spool. A dispatch keeps at most 1,000,000 lines: the last one is a marker that says so, and the job gets a warning. See [logging-commands.md](logging-commands.md) and [api/agent-protocol.md](api/agent-protocol.md#post-dispatchesidlogs).
 - **Process trees.** Each step process starts in its own process tree, which the agent can kill whole:
   - Linux and macOS: its own process group (`setpgid`). A kill sends SIGTERM to the group, then SIGKILL after 5 s. A process that leaves the group with `setsid` or `setpgid` escapes the kill ([TD-55](tech-debt.md#register)). On Linux systemd kills it when the service stops. On macOS launchd kills only the processes left in the agent's own process group, so such a process outlives the LaunchAgent.
@@ -677,7 +679,7 @@ Since 2026-10-29 a job can run its steps in containers on a Linux agent with Doc
 
 Requirements:
 
-- The Docker CLI on the agent's `PATH` (the `docker` capability), and permission for the agent's account to use the Docker daemon: the `docker` group for `agenthall` on Linux.
+- The Docker CLI on the agent's `PATH` (the `docker` capability), and permission for the agent's account to use the Docker daemon: the `docker` group for `minzo` on Linux.
 - Images reachable from the agent. A container resource's `endpoint` names a `registry` connection; the agent writes its login into the job's own docker config, never the host's.
 - The job image must provide `tail`, because the job container is kept alive with `tail -f /dev/null`, and `sh` for tool lookups. A script step needs `bash` in the image, and a PowerShell step `pwsh`.
 - An agent that itself runs in a container must have its work folder at the same path on the Docker host, because the daemon resolves the mounts there.
@@ -691,7 +693,7 @@ What the agent does, in the `Initialize containers` step the server puts first i
 4. For each service, by name: `docker run -e NAME … -d --name <p>_<name> --network <p> --network-alias <name> <ports> <volumes> <options> <image>`. When the service has a health check, from its image or its `options`, the agent waits until it reports `healthy`, at most 5 minutes; `unhealthy` or the time limit fails the step.
 5. The job container: `docker create -e NAME … --name <p>_job --network <p> -v <work>:<work> -v <tools>:<tools>:ro -v <work>/_tasks:<work>/_tasks:ro <ports> <volumes> <options> --entrypoint tail <image> -f /dev/null`, then `docker start`. A step target other than the job container starts the same way as `<p>_job.<alias>`. `mountReadOnly` sets `:ro` per folder; `mapDockerSocket: true` adds `-v /var/run/docker.sock:/var/run/docker.sock`.
 6. A step that runs in a container starts each process with `docker exec -i --workdir <dir> --user <agent uid>:<agent gid> -e NAME … <container> <command>`, so files it writes in the work folder belong to the agent's account.
-7. At the end of the job, also after a cancel, a timeout or a failed `Initialize containers`: `docker rm -f` of the containers labeled with the install id and the dispatch id, then `docker network rm` of the network. When `agenthall-client run` starts, and when each job starts, a Linux agent removes every container and network labeled with its install id: what a job left when the agent stopped or when that removal failed. A Docker daemon the agent cannot reach is skipped without a warning.
+7. At the end of the job, also after a cancel, a timeout or a failed `Initialize containers`: `docker rm -f` of the containers labeled with the install id and the dispatch id, then `docker network rm` of the network. When `minzo-client run` starts, and when each job starts, a Linux agent removes every container and network labeled with its install id: what a job left when the agent stopped or when that removal failed. A Docker daemon the agent cannot reach is skipped without a warning.
 
 The folders are mounted at their own paths, so `Pipeline.Workspace`, `Build.SourcesDirectory`, `Agent.TempDirectory`, `Agent.ToolsDirectory` and every other folder variable mean the same path in a container and on the host. A value never reaches `docker`'s arguments: each `-e NAME` takes its value from the environment the agent gives the `docker` CLI, so a secret is never in a process list. A name that starts with `DOCKER_`, such as a `DOCKER_HOST` for a Docker-in-Docker service, would change the agent's own `docker` CLI there, so it goes into a `--env-file` of mode 0600 in `Agent.TempDirectory`, which the agent deletes when the `docker` command ends; such a value cannot hold a line break. A container step's environment is the step's `env:` and the variables the agent maps for a host step ([variables.md](variables.md#environment-variable-mapping)), without the agent's own environment; `PATH` is the image's, with the folders earlier steps prepended. `HOME` is `<Agent.TempDirectory>/home`, which the agent creates in `Initialize containers` and which the job's end empties with the temp folder. The agent's uid has no home and no user name in the image, so a tool that looks up its user, such as `ssh`, may print "No user exists for uid" ([TD-225](tech-debt.md#register)). With `mountReadOnly.work: true`, `HOME` is read-only too. `-e` and the env of a container resource set the container's environment when it is created.
 
@@ -734,18 +736,18 @@ Running `configure` again with the **same name** in the same pool (ignoring case
 - With a [robot](#robots), only an agent this robot registered can be re-registered. A token re-registers any agent in its pools, including one a robot registered.
 
 ```bash
-sudo systemctl stop agenthall
-sudo agenthall-client configure --url https://ci.example.internal --token rt_NEW \
+sudo systemctl stop minzo
+sudo minzo-client configure --url https://ci.example.internal --token rt_NEW \
   --pool linux-docker-prod --name orders-03 \
-  --environment production --tags docker,orders --work /var/lib/agenthall
-sudo systemctl start agenthall
+  --environment production --tags docker,orders --work /var/lib/minzo
+sudo systemctl start minzo
 ```
 
 ```powershell
-Stop-Service agenthall
-& 'C:\Program Files\AgentHall\agenthall-client.exe' configure --url https://ci.example.internal --token 'rt_NEW' `
+Stop-Service minzo
+& 'C:\Program Files\Minzo\minzo-client.exe' configure --url https://ci.example.internal --token 'rt_NEW' `
     --pool windows-iis-prod --name web-01 --environment production --tags 'iis,web' --work 'D:\ci\_work'
-Start-Service agenthall
+Start-Service minzo
 ```
 
 Full procedure: [runbooks/rotate-registration-token-and-agent-secret.md](runbooks/rotate-registration-token-and-agent-secret.md).
@@ -765,10 +767,10 @@ If a secret may have leaked, first disable the agent (`PATCH /api/agents/{id}` w
 | `configure` refuses the URL | `http://` URL; TLS is required | Use `https://`. `--insecure-dev` is for development only |
 | `configure` says it cannot write the config folder | Not run as root or Administrator | Run it as root, or from an elevated PowerShell |
 | Agent registered, never runs jobs | Token holds new agents until enabled, or an admin disabled it | Enable the agent in **Pools and agents** or with `PATCH /api/agents/{id}` |
-| Agent registered, stays `offline` | The service was not started, so no heartbeat was sent | `systemctl enable --now agenthall` / `Start-Service agenthall` |
+| Agent registered, stays `offline` | The service was not started, so no heartbeat was sent | `systemctl enable --now minzo` / `Start-Service minzo` |
 | Agent online, jobs stay queued | Demands not met, wrong pool, or agent busy | Compare job demands with the agent's capabilities; add `--capability`, a user capability, or install the tool |
-| Agent shows `offline` | Service stopped, host down, or no outbound HTTPS | `systemctl status agenthall` / `Get-Service agenthall`; check the firewall and proxy to the server URL |
-| `agenthall-client run` exits with code 3, logging that the server refused its secret | The agent was deleted, or re-registered by another `configure` with the same name | Re-run `configure` on this host with a valid token |
+| Agent shows `offline` | Service stopped, host down, or no outbound HTTPS | `systemctl status minzo` / `Get-Service minzo`; check the firewall and proxy to the server URL |
+| `minzo-client run` exits with code 3, logging that the server refused its secret | The agent was deleted, or re-registered by another `configure` with the same name | Re-run `configure` on this host with a valid token |
 | Many agents offline at once | Network partition between agents and the server, or a long outage | The watchdog waits one heartbeat timeout after its own gaps; a partition it cannot tell apart ([TD-40](tech-debt.md#register)) |
 | Deployment fails with `target offline: web-04` | An enabled target agent is not online | Bring it online, or take it out of the target set. See [deployment-strategies.md](deployment-strategies.md#2-target-selection) |
 | Dispatch failed with `AgentLost` | No heartbeat for 45 s during a job, or the agent was deleted or re-registered | [runbooks/agent-lost-during-deployment.md](runbooks/agent-lost-during-deployment.md) |

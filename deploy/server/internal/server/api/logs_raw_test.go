@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // TestDispatchLogsStepSearchRaw covers ADR 0026: ?step= pages one step (step 0 included) by line

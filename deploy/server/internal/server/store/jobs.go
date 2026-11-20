@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/batikair/pipelines/internal/pipeline/plan"
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/pipeline/plan"
+	"minzo.dev/minzo/internal/protocol"
 	"github.com/jackc/pgx/v5"
 )
 

@@ -20,7 +20,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // sonarCall POSTs or GETs path of the server with basic auth and decodes JSON into v when set.

@@ -7,8 +7,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/server/gitprovider"
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/gitprovider"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // TestParameters covers KTD12: the declarations at the head of a branch, required ones included,

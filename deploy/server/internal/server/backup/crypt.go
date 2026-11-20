@@ -74,7 +74,7 @@ func EncodePublic(k *ecdh.PublicKey) string {
 func ParsePublic(s string) (*ecdh.PublicKey, error) {
 	b, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(strings.TrimSpace(s), pubPrefix))
 	if err != nil || !strings.HasPrefix(strings.TrimSpace(s), pubPrefix) {
-		return nil, errors.New("the public key must be the line agenthall-server backup keygen printed, starting " + pubPrefix)
+		return nil, errors.New("the public key must be the line minzo-server backup keygen printed, starting " + pubPrefix)
 	}
 	k, err := ecdh.X25519().NewPublicKey(b)
 	if err != nil {
@@ -88,7 +88,7 @@ func ParsePrivate(s string) (*ecdh.PrivateKey, error) {
 	s = strings.TrimSpace(s)
 	b, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(s, keyPrefix))
 	if err != nil || !strings.HasPrefix(s, keyPrefix) {
-		return nil, errors.New("the private key must be the file agenthall-server backup keygen wrote, starting " + keyPrefix)
+		return nil, errors.New("the private key must be the file minzo-server backup keygen wrote, starting " + keyPrefix)
 	}
 	k, err := ecdh.X25519().NewPrivateKey(b)
 	if err != nil {

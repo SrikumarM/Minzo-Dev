@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/pipeline/plan"
-	"github.com/batikair/pipelines/internal/protocol"
-	"github.com/batikair/pipelines/internal/server/store"
-	"github.com/batikair/pipelines/internal/server/tasks"
+	"minzo.dev/minzo/internal/pipeline/plan"
+	"minzo.dev/minzo/internal/protocol"
+	"minzo.dev/minzo/internal/server/store"
+	"minzo.dev/minzo/internal/server/tasks"
 )
 
 // agent inserts an enabled agent called name in pool and returns its id.

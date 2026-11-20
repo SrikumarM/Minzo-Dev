@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // fakeDockerCLI is a docker CLI that appends each call to $FAKE_DOCKER_LOG as "call: [arg] ...",

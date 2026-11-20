@@ -10,10 +10,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/batikair/pipelines/internal/server/objects"
-	"github.com/batikair/pipelines/internal/server/plugins"
-	"github.com/batikair/pipelines/internal/server/store"
-	"github.com/batikair/pipelines/internal/server/tasks"
+	"minzo.dev/minzo/internal/server/objects"
+	"minzo.dev/minzo/internal/server/plugins"
+	"minzo.dev/minzo/internal/server/store"
+	"minzo.dev/minzo/internal/server/tasks"
 )
 
 // taskJSON is a task as GET /api/tasks lists it (R40, KTD15). Its inputs are in the Guide
@@ -54,7 +54,7 @@ func (s *Server) listTasks(c *call) error {
 	return nil
 }
 
-// importTask imports the plugin task bundle zip in the body (ADR 0029), as agenthall-server task import
+// importTask imports the plugin task bundle zip in the body (ADR 0029), as minzo-server task import
 // does, with an audit row.
 func (s *Server) importTask(c *call) error {
 	if ct, _, _ := mime.ParseMediaType(c.r.Header.Get("Content-Type")); ct != "application/zip" {

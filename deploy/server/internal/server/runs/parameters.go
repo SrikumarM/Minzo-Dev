@@ -8,12 +8,12 @@ import (
 	"fmt"
 	"io/fs"
 
-	"github.com/batikair/pipelines/internal/pipeline/diag"
-	"github.com/batikair/pipelines/internal/pipeline/template"
-	"github.com/batikair/pipelines/internal/pipeline/ytree"
-	"github.com/batikair/pipelines/internal/server/compiler"
-	"github.com/batikair/pipelines/internal/server/gitprovider"
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/pipeline/diag"
+	"minzo.dev/minzo/internal/pipeline/template"
+	"minzo.dev/minzo/internal/pipeline/ytree"
+	"minzo.dev/minzo/internal/server/compiler"
+	"minzo.dev/minzo/internal/server/gitprovider"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // Params are the runtime parameters a pipeline's root file declares at the head of a branch.

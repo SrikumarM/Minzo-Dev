@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // $(Build.BuildId) is not known at expansion: it stays as the mark the insert replaces, in any case.

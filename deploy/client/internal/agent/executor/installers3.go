@@ -16,7 +16,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // The installers of batch T3-2 (docs/tasks/InstallDocker.md, InstallHelm.md, InstallKubectl.md

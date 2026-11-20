@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // Batch T3-5: ImageSign@1.

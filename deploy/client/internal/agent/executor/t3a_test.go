@@ -8,7 +8,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // always runs a step after a failed one, so one job checks several failures.

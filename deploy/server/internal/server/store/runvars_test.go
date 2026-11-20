@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/protocol"
-	"github.com/batikair/pipelines/internal/server/store"
-	"github.com/batikair/pipelines/internal/server/store/storetest"
+	"minzo.dev/minzo/internal/protocol"
+	"minzo.dev/minzo/internal/server/store"
+	"minzo.dev/minzo/internal/server/store/storetest"
 )
 
 // TestSetRunVariables covers R30: case variants of one name are one row with the dispatch's run,

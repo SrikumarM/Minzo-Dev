@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // recTool puts sh script name first on PATH. Each call writes its arguments, its working folder

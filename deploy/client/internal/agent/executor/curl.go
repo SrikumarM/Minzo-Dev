@@ -12,7 +12,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // CurlUpload@1 (docs/tasks/CurlUpload.md, ADR 0028). curl reads the credentials from a config

@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // fakeSonar is a SonarQube web API: credential checks, server tasks that go through statuses

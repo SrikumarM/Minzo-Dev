@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/batikair/pipelines/internal/server/guide"
-	"github.com/batikair/pipelines/internal/server/rbac"
+	"minzo.dev/minzo/internal/server/guide"
+	"minzo.dev/minzo/internal/server/rbac"
 )
 
 // guideRoutes declares the Guide routes (plan R49-R58); table appends them (plan KTD3). The Guide

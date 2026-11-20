@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/batikair/pipelines/internal/version"
+	"minzo.dev/minzo/internal/version"
 )
 
 // The tool cache of the installer tasks (ADR 0028): <Agent.ToolsDirectory>/<tool>/<version>/<arch>/
@@ -178,7 +178,7 @@ func fetchOnce(ctx context.Context, u string, o fetchOpts, read func(io.Reader, 
 	for k, v := range o.header {
 		req.Header[k] = v
 	}
-	req.Header.Set("User-Agent", "agenthall-client/"+version.Version)
+	req.Header.Set("User-Agent", "minzo-client/"+version.Version)
 	c := toolClient
 	if o.client != nil {
 		c = o.client

@@ -17,17 +17,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/agent"
-	"github.com/batikair/pipelines/internal/agent/executor"
-	"github.com/batikair/pipelines/internal/protocol"
-	"github.com/batikair/pipelines/internal/server/auth"
-	"github.com/batikair/pipelines/internal/server/auth/oidctest"
-	"github.com/batikair/pipelines/internal/server/backup"
-	"github.com/batikair/pipelines/internal/server/objects"
-	"github.com/batikair/pipelines/internal/server/gitprovider/gittest"
-	"github.com/batikair/pipelines/internal/server/objects/objectstest"
-	"github.com/batikair/pipelines/internal/server/store"
-	"github.com/batikair/pipelines/internal/server/store/storetest"
+	"minzo.dev/minzo/internal/agent"
+	"minzo.dev/minzo/internal/agent/executor"
+	"minzo.dev/minzo/internal/protocol"
+	"minzo.dev/minzo/internal/server/auth"
+	"minzo.dev/minzo/internal/server/auth/oidctest"
+	"minzo.dev/minzo/internal/server/backup"
+	"minzo.dev/minzo/internal/server/objects"
+	"minzo.dev/minzo/internal/server/gitprovider/gittest"
+	"minzo.dev/minzo/internal/server/objects/objectstest"
+	"minzo.dev/minzo/internal/server/store"
+	"minzo.dev/minzo/internal/server/store/storetest"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -211,7 +211,7 @@ type webSeed struct {
 	// EmptyURL is a second server on a fresh database with no project: users void.admin (global
 	// Admin) and void.user (no role) have sessions on it (their names are in Users and Sessions).
 	EmptyURL string `json:"emptyURL"`
-	// OIDCIssuer is the fake sign-in provider (oidctest) with client id agenthall-e2e and secret
+	// OIDCIssuer is the fake sign-in provider (oidctest) with client id minzo-e2e and secret
 	// e2e-secret; it signs in sso.user at once. Nothing configures it: the Sign-in flow adds it.
 	OIDCIssuer string `json:"oidcIssuer"`
 }
@@ -247,7 +247,7 @@ func TestWebHarness(t *testing.T) {
 	db := connect(t, dbURL)
 	t.Cleanup(func() { gitCA, hostClient, objectStore = "", http.DefaultClient, nil })
 	gitCA, hostClient, objectStore = host.CAFile, host.Client(), objs
-	idp := oidctest.New("agenthall-e2e", "e2e-secret")
+	idp := oidctest.New("minzo-e2e", "e2e-secret")
 	t.Cleanup(func() { idp.Close(); oidcClient = nil })
 	idp.SetUser(map[string]any{"sub": "sso-1", "email": "sso.user@corp.example", "email_verified": true,
 		"preferred_username": "sso.user", "name": "Sso User"})

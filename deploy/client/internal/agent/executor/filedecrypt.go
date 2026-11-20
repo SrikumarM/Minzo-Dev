@@ -16,7 +16,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // opensslCiphers are the openssl enc ciphers FileDecrypt@1 reads, all in CBC mode: key size,

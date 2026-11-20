@@ -1,4 +1,4 @@
-module github.com/batikair/pipelines/tools/migrate
+module minzo.dev/minzo/tools/migrate
 
 go 1.27
 

@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/batikair/pipelines/internal/httptask"
-	"github.com/batikair/pipelines/internal/pipeline/expr"
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/httptask"
+	"minzo.dev/minzo/internal/pipeline/expr"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // runHTTPRequest sends the HttpRequest@1 request of the step from the agent, retrying in process

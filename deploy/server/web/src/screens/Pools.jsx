@@ -236,7 +236,7 @@ function UpdateAll({ pool, onClose }) {
   };
   return (
     <Dialog size="sm" title={`Update all agents in ${pool.name}?`} onClose={() => onClose(null)} onSubmit={submit} submitLabel="Update agents" busy={act.busy} error={act.error}>
-      <p>Every agent of the pool {pool.name} that runs an older version is asked to update agenthall-client to the server's version.</p>
+      <p>Every agent of the pool {pool.name} that runs an older version is asked to update minzo-client to the server's version.</p>
     </Dialog>
   );
 }

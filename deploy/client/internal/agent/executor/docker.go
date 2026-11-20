@@ -20,7 +20,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // Container@1 and ComposeServices@1 drive the docker and docker compose CLIs (R15 to R17).

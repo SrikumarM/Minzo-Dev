@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // TestPackageFeedConnection: a package-feed connection takes a token or a user name and

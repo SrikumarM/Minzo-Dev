@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/batikair/pipelines/internal/server/objects"
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/objects"
+	"minzo.dev/minzo/internal/server/store"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 func apkStep(inputs map[string]string, kv ...any) map[string]any {

@@ -14,12 +14,12 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/batikair/pipelines/internal/pipeline/diag"
-	"github.com/batikair/pipelines/internal/pipeline/plan"
-	"github.com/batikair/pipelines/internal/server/compiler"
-	"github.com/batikair/pipelines/internal/server/gitprovider"
-	"github.com/batikair/pipelines/internal/server/secrets"
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/pipeline/diag"
+	"minzo.dev/minzo/internal/pipeline/plan"
+	"minzo.dev/minzo/internal/server/compiler"
+	"minzo.dev/minzo/internal/server/gitprovider"
+	"minzo.dev/minzo/internal/server/secrets"
+	"minzo.dev/minzo/internal/server/store"
 	"github.com/jackc/pgx/v5"
 )
 

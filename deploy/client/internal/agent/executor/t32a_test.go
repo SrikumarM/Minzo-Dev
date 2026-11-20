@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // Batch T3-2, part A: the docker, Helm, kubectl and Ruby installers, ImageBuild and

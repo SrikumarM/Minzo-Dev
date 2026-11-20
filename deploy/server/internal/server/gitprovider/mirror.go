@@ -20,7 +20,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/batikair/pipelines/internal/pipeline/ytree"
+	"minzo.dev/minzo/internal/pipeline/ytree"
 )
 
 // Mirrors holds one replica's bare mirrors, one per repository, at Dir/<repositoryId>.git (KTD7).

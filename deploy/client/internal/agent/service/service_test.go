@@ -13,19 +13,19 @@ import (
 )
 
 func TestUnitMatchesDeployFile(t *testing.T) {
-	want, err := os.ReadFile("../../../agenthall.service")
+	want, err := os.ReadFile("../../../minzo.service")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := Unit("/opt/agenthall/agenthall-client", "/opt/agenthall/_work"); got != string(want) {
-		t.Fatalf("deploy/client/agenthall.service differs from the generated unit:\n%s", got)
+	if got := Unit("/opt/minzo/minzo-client", "/opt/minzo/_work"); got != string(want) {
+		t.Fatalf("deploy/client/minzo.service differs from the generated unit:\n%s", got)
 	}
 }
 
 func TestWindowsDefinition(t *testing.T) {
 	w := Windows
-	if Name != "agenthall" || w.Account != "LocalSystem" || !w.DelayedAutoStart || strings.Join(w.Args, " ") != "run" ||
-		w.RestartDelay != 5*time.Second || w.Restarts != 3 || w.ResetPeriod != 24*time.Hour || w.EventSource != "agenthall" {
+	if Name != "minzo" || w.Account != "LocalSystem" || !w.DelayedAutoStart || strings.Join(w.Args, " ") != "run" ||
+		w.RestartDelay != 5*time.Second || w.Restarts != 3 || w.ResetPeriod != 24*time.Hour || w.EventSource != "minzo" {
 		t.Fatalf("definition %+v", w)
 	}
 }
@@ -40,8 +40,8 @@ func fakeSystem(t *testing.T) (*Systemd, *[]string) {
 	os.WriteFile(filepath.Join(config, "credentials.json"), []byte("{}"), 0o600)
 	var cmds []string
 	exists := false
-	s := &Systemd{Exe: "/usr/local/bin/agenthall-client", Work: filepath.Join(root, "work"), Config: config,
-		UnitPath: filepath.Join(root, "agenthall.service"),
+	s := &Systemd{Exe: "/usr/local/bin/minzo-client", Work: filepath.Join(root, "work"), Config: config,
+		UnitPath: filepath.Join(root, "minzo.service"),
 		Command: func(name string, args ...string) error {
 			cmds = append(cmds, strings.TrimSpace(name+" "+strings.Join(args, " ")))
 			if name == "useradd" {
@@ -64,7 +64,7 @@ func TestSystemdUninstall(t *testing.T) {
 		t.Fatalf("uninstall without a unit: %v, %q", err, *cmds)
 	}
 	os.WriteFile(s.UnitPath, []byte(Unit(s.Exe, s.Work)), 0o644)
-	if err := s.Uninstall(); err != nil || strings.Join(*cmds, "; ") != "systemctl disable --now agenthall; systemctl daemon-reload" {
+	if err := s.Uninstall(); err != nil || strings.Join(*cmds, "; ") != "systemctl disable --now minzo; systemctl daemon-reload" {
 		t.Fatalf("uninstall: %v, %q", err, *cmds)
 	}
 	if _, err := os.Stat(s.UnitPath); !errors.Is(err, os.ErrNotExist) {
@@ -75,7 +75,7 @@ func TestSystemdUninstall(t *testing.T) {
 func TestNoSystemd(t *testing.T) {
 	s, _ := fakeSystem(t)
 	s.Command = func(name string, _ ...string) error { return &exec.Error{Name: name, Err: exec.ErrNotFound} }
-	if err := s.Install(); err == nil || !strings.Contains(err.Error(), "agenthall-client run") {
+	if err := s.Install(); err == nil || !strings.Contains(err.Error(), "minzo-client run") {
 		t.Fatalf("install without useradd: %v", err)
 	}
 }

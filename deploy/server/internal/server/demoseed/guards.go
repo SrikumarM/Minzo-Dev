@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package demoseed fills a development database with sample data so every screen of the web UI
-// has rows (ADR 0025, "Seed data"). Only agenthall-server seed-demo imports it: serve never does, and a
+// has rows (ADR 0025, "Seed data"). Only minzo-server seed-demo imports it: serve never does, and a
 // test in internal/server/cli checks the import graph.
 package demoseed
 
@@ -11,7 +11,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // Prefix starts the name of every demo project; the guards tell demo data from real work by it.

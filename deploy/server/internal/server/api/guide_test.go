@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // guideMatrixRows are the matrix rows of guideRoutes; matrixRows appends them (plan KTD3).

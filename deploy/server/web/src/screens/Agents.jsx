@@ -269,7 +269,7 @@ function UpdateAgent({ agent, onClose }) {
   return (
     <Dialog size="sm" title={`Update agent ${agent.name}?`} onClose={() => onClose(false)} onSubmit={submit} submitLabel="Update agent" busy={act.busy} error={act.error}>
       <p>
-        {agent.name} runs {agent.version} and is asked to update agenthall-client to the server's version. It restarts when it does.
+        {agent.name} runs {agent.version} and is asked to update minzo-client to the server's version. It restarts when it does.
       </p>
     </Dialog>
   );

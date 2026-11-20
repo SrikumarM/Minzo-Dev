@@ -5,7 +5,7 @@
 // this tree, so every later error can still point at the text that caused it.
 package ytree
 
-import "github.com/batikair/pipelines/internal/pipeline/diag"
+import "minzo.dev/minzo/internal/pipeline/diag"
 
 // Kind is the shape of a Node.
 type Kind uint8

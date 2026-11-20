@@ -9,10 +9,10 @@ import (
 	"net/http"
 	"slices"
 
-	"github.com/batikair/pipelines/internal/pipeline/plan"
-	"github.com/batikair/pipelines/internal/protocol"
-	"github.com/batikair/pipelines/internal/server/rbac"
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/pipeline/plan"
+	"minzo.dev/minzo/internal/protocol"
+	"minzo.dev/minzo/internal/server/rbac"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // timelineJSON is a run's stages, job instances and dispatches (R41), each dispatch with the step

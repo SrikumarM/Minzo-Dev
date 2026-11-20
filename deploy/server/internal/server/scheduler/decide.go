@@ -8,10 +8,10 @@ import (
 	"slices"
 	"time"
 
-	"github.com/batikair/pipelines/internal/pipeline/plan"
-	"github.com/batikair/pipelines/internal/protocol"
-	"github.com/batikair/pipelines/internal/server/store"
-	"github.com/batikair/pipelines/internal/server/tasks"
+	"minzo.dev/minzo/internal/pipeline/plan"
+	"minzo.dev/minzo/internal/protocol"
+	"minzo.dev/minzo/internal/server/store"
+	"minzo.dev/minzo/internal/server/tasks"
 )
 
 // snapshot is what one pass of a reconcile decides on: the run and its rows as read under the

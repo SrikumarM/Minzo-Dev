@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // PipelineCache@1 (docs/tasks/PipelineCache.md) restores a folder by key through presigned URLs

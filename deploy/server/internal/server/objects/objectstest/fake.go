@@ -20,7 +20,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/server/objects"
+	"minzo.dev/minzo/internal/server/objects"
 )
 
 // Request is one request the fake served.

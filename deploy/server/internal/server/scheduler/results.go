@@ -3,8 +3,8 @@
 package scheduler
 
 import (
-	"github.com/batikair/pipelines/internal/protocol"
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/protocol"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // rank orders the results that count, from best to worst (R6). Skipped and unknown results are 0.

@@ -10,12 +10,12 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/batikair/pipelines/internal/pipeline/expr"
-	"github.com/batikair/pipelines/internal/pipeline/plan"
-	"github.com/batikair/pipelines/internal/pipeline/schema"
-	"github.com/batikair/pipelines/internal/server/gitprovider"
-	"github.com/batikair/pipelines/internal/server/store"
-	"github.com/batikair/pipelines/internal/server/tasks"
+	"minzo.dev/minzo/internal/pipeline/expr"
+	"minzo.dev/minzo/internal/pipeline/plan"
+	"minzo.dev/minzo/internal/pipeline/schema"
+	"minzo.dev/minzo/internal/server/gitprovider"
+	"minzo.dev/minzo/internal/server/store"
+	"minzo.dev/minzo/internal/server/tasks"
 )
 
 // forkAgent fails a fork run's job whose pool has no agent the claim's fork rule allows (R36).

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/pipeline/diag"
+	"minzo.dev/minzo/internal/pipeline/diag"
 )
 
 // TestUnsupportedDefault: a left-out input whose default is not supported is a compile error

@@ -8,9 +8,9 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/server/auditchain"
-	"github.com/batikair/pipelines/internal/server/store"
-	"github.com/batikair/pipelines/internal/server/store/storetest"
+	"minzo.dev/minzo/internal/server/auditchain"
+	"minzo.dev/minzo/internal/server/store"
+	"minzo.dev/minzo/internal/server/store/storetest"
 )
 
 // TestVerifyEditedRow covers AE11: with 10,000 sealed rows, an edit of row 5,000's data made with

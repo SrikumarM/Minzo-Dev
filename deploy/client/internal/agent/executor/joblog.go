@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/batikair/pipelines/internal/mask"
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/mask"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // The standard records and lines of the detailed job log (ADR 0026): seq 0 Initialize job, a

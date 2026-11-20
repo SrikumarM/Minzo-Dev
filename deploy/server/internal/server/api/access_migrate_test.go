@@ -10,10 +10,10 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/batikair/pipelines/internal/server/rbac"
-	"github.com/batikair/pipelines/internal/server/store"
-	"github.com/batikair/pipelines/internal/server/store/storetest"
-	"github.com/batikair/pipelines/migrations"
+	"minzo.dev/minzo/internal/server/rbac"
+	"minzo.dev/minzo/internal/server/store"
+	"minzo.dev/minzo/internal/server/store/storetest"
+	"minzo.dev/minzo/migrations"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 

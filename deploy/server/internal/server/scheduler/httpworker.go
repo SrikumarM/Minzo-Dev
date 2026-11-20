@@ -11,11 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/batikair/pipelines/internal/httptask"
-	"github.com/batikair/pipelines/internal/mask"
-	"github.com/batikair/pipelines/internal/protocol"
-	"github.com/batikair/pipelines/internal/server/gitprovider"
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/httptask"
+	"minzo.dev/minzo/internal/mask"
+	"minzo.dev/minzo/internal/protocol"
+	"minzo.dev/minzo/internal/server/gitprovider"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // httpWorkers is the size of the leader's pool of HttpRequest@1 workers, and of its queue.

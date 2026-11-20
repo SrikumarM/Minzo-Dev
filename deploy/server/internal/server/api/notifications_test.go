@@ -13,9 +13,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/server/notify"
-	"github.com/batikair/pipelines/internal/server/secrets"
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/notify"
+	"minzo.dev/minzo/internal/server/secrets"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 const (

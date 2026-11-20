@@ -5,8 +5,8 @@ package scheduler
 import (
 	"context"
 
-	"github.com/batikair/pipelines/internal/protocol"
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/protocol"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // The cancel cascade (KTD14, R23, R49). With a cancel request, every stage or instance that has

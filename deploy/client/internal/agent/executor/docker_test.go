@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // TestContainerArgv covers R15 and KTD1: the docker command lines of each command, with

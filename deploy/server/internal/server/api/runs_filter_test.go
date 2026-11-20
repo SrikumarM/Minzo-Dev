@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // TestListRunsFilters covers ADR 0026: q, state, repository, requestedFor, branch and pinned narrow

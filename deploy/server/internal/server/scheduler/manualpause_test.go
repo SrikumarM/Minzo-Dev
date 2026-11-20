@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/pipeline/plan"
-	"github.com/batikair/pipelines/internal/protocol"
-	"github.com/batikair/pipelines/internal/server/servertasks"
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/pipeline/plan"
+	"minzo.dev/minzo/internal/protocol"
+	"minzo.dev/minzo/internal/server/servertasks"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // pauseStep returns an enabled ManualPause@1 step with inputs.

@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // roleMatrixRows are the matrix rows of roleRoutes; matrixRows appends them (plan KTD3).

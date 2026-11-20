@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // DefaultNameFormat is the build number format of a pipeline without `name`.

@@ -11,7 +11,7 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // Options are the purger's settings. The zero durations and sizes take the defaults in brackets.

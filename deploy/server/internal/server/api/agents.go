@@ -13,9 +13,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/batikair/pipelines/internal/protocol"
-	"github.com/batikair/pipelines/internal/server/rbac"
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/protocol"
+	"minzo.dev/minzo/internal/server/rbac"
+	"minzo.dev/minzo/internal/server/store"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -57,16 +57,16 @@ func (s *Server) agentRelease(osName, arch string) (protocol.AgentUpdate, error)
 	var name string
 	switch strings.ToLower(osName) + "/" + strings.ToLower(arch) {
 	case "linux/x64", "linux/amd64":
-		name = "agenthall-client-linux-amd64"
+		name = "minzo-client-linux-amd64"
 	case "windows/x64", "windows/amd64":
-		name = "agenthall-client-windows-amd64.exe"
+		name = "minzo-client-windows-amd64.exe"
 	default:
 		return protocol.AgentUpdate{}, badRequest("no centrally published AgentHall binary for %s/%s", osName, arch)
 	}
 	s.releaseOnce.Do(func() {
 		s.agentReleases = make(map[string]protocol.AgentUpdate, 2)
 		s.releaseErrors = make(map[string]error, 2)
-		for _, releaseName := range []string{"agenthall-client-linux-amd64", "agenthall-client-windows-amd64.exe"} {
+		for _, releaseName := range []string{"minzo-client-linux-amd64", "minzo-client-windows-amd64.exe"} {
 			b, err := os.ReadFile(filepath.Join(s.opts.AgentDir, releaseName))
 			if err != nil {
 				s.releaseErrors[releaseName] = &apiError{status: http.StatusServiceUnavailable, code: "agent_binary_missing", msg: "the server has no published " + releaseName}

@@ -9,7 +9,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // AdminRole is the locked built-in role that holds every catalogue permission at All, including

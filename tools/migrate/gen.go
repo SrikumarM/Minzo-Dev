@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/batikair/pipelines/tools/migrate/internal/gen"
+	"minzo.dev/minzo/tools/migrate/internal/gen"
 )
 
 func main() {

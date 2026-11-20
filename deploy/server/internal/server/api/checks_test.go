@@ -8,7 +8,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // TestChecksRoutes covers R1, R2, R4 and AE16.

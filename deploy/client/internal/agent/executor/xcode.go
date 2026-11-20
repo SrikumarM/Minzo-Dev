@@ -14,7 +14,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // XcodeBuild@1 (docs/tasks/XcodeBuild.md, ADR 0028), built in batch macOS.

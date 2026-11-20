@@ -12,8 +12,8 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/batikair/pipelines/internal/pipeline/schema"
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/pipeline/schema"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // Rules is the part of a pipeline's stored rules (store.Rules.Rules) that the runner reads: the

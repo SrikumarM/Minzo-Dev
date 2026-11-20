@@ -14,7 +14,7 @@ import (
 )
 
 func TestCheckLocalPath(t *testing.T) {
-	for _, ok := range []string{"prod", "agenthall/prod", "a.b_c-d/e"} {
+	for _, ok := range []string{"prod", "minzo/prod", "a.b_c-d/e"} {
 		if err := CheckLocalPath(ok); err != nil {
 			t.Errorf("%q: %v", ok, err)
 		}

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // zipOf builds a zip of name, body pairs as given, so tests can hold names a packer never writes.

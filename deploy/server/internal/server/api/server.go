@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package api serves the /api routes of agenthall-server. Every user route is declared in one table with
+// Package api serves the /api routes of minzo-server. Every user route is declared in one table with
 // the permission it needs, and every request passes the same gates before its handler runs:
 // authentication, the CSRF header, the one-time-password gate, then the permission check
 // (docs/rbac.md, ADR 0012). The agent API under /api/agent/v1 has its own table and gate, which
@@ -17,18 +17,18 @@ import (
 	"sync"
 	"time"
 
-	"github.com/batikair/pipelines/internal/protocol"
-	"github.com/batikair/pipelines/internal/server/auth"
-	"github.com/batikair/pipelines/internal/server/backup"
-	"github.com/batikair/pipelines/internal/server/dispatcher"
-	"github.com/batikair/pipelines/internal/server/gitprovider"
-	"github.com/batikair/pipelines/internal/server/notify"
-	"github.com/batikair/pipelines/internal/server/objects"
-	"github.com/batikair/pipelines/internal/server/rbac"
-	"github.com/batikair/pipelines/internal/server/runs"
-	"github.com/batikair/pipelines/internal/server/secrets"
-	"github.com/batikair/pipelines/internal/server/store"
-	"github.com/batikair/pipelines/internal/server/tasks"
+	"minzo.dev/minzo/internal/protocol"
+	"minzo.dev/minzo/internal/server/auth"
+	"minzo.dev/minzo/internal/server/backup"
+	"minzo.dev/minzo/internal/server/dispatcher"
+	"minzo.dev/minzo/internal/server/gitprovider"
+	"minzo.dev/minzo/internal/server/notify"
+	"minzo.dev/minzo/internal/server/objects"
+	"minzo.dev/minzo/internal/server/rbac"
+	"minzo.dev/minzo/internal/server/runs"
+	"minzo.dev/minzo/internal/server/secrets"
+	"minzo.dev/minzo/internal/server/store"
+	"minzo.dev/minzo/internal/server/tasks"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )

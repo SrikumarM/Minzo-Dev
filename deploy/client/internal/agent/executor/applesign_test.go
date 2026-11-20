@@ -21,7 +21,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // onMac runs the Apple tasks' macOS path with fake tools for the rest of the test; openssl is

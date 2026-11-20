@@ -1,13 +1,13 @@
 # Input renames
 
-> Status: `agenthall-migrate` is implemented after v1 (2026-10-29); its generator reads these tables.
+> Status: `minzo-migrate` is implemented after v1 (2026-10-29); its generator reads these tables.
 
 Every input name, alias, allowed value, default or output that carried a vendor product brand in
-the source catalogue, and the generic name the platform uses instead. `agenthall-migrate`
+the source catalogue, and the generic name the platform uses instead. `minzo-migrate`
 applies these renames. Everything not listed here keeps its source name, casing included.
 See [task-map.md](task-map.md) for task names.
 
-`agenthall-migrate` reads every table headed `Platform task | Source input or value | Platform input or
+`minzo-migrate` reads every table headed `Platform task | Source input or value | Platform input or
 value` and fails on a row it cannot read. It applies input and alias renames (the input is
 renamed in the step), value renames (only on the input the row names) and output-variable
 renames. Rows for a default, a type, a demand or a variable inside a default rename nothing in a
@@ -21,7 +21,7 @@ own-product connection becomes `platformServiceConnection`; an external CI serve
 
 Inputs, aliases, allowed values and outputs that carry a vendor or third-party CI brand, with
 the generic name the platform uses instead. Everything else on these task pages keeps the
-source name. `agenthall-migrate` applies these renames when it converts a pipeline.
+source name. `minzo-migrate` applies these renames when it converts a pipeline.
 
 | Platform task | Source input or value | Platform input or value |
 |---|---|---|
@@ -147,7 +147,7 @@ Inputs that are not listed keep their source name exactly. Task names come from
 
 The platform clones task inputs from the latest source version, except where an input name,
 alias or value carries a vendor product brand. This page records each generic replacement in
-the Deploy tasks of [task-map](task-map.md) rows 57–76. `agenthall-migrate` uses it to
+the Deploy tasks of [task-map](task-map.md) rows 57–76. `minzo-migrate` uses it to
 rewrite inputs.
 
 Rows without an entry here keep their source inputs unchanged. Inputs that the platform adds
@@ -199,7 +199,7 @@ Rows without an entry here keep their source inputs unchanged. Inputs that the p
 
 ### Other deviations from the source
 
-These are not brand renames, but `agenthall-migrate` must know them.
+These are not brand renames, but `minzo-migrate` must know them.
 
 | Platform task | Source | Platform |
 |---|---|---|
@@ -288,7 +288,7 @@ values. See [../task-map.md](task-map.md) for the task names.
 
 Each row is an input name, alias, allowed value or default value whose source form carries a
 vendor product brand, or names the external CI server. It gets a generic platform form.
-`agenthall-migrate` applies these renames when it converts a task. Inputs not listed keep
+`minzo-migrate` applies these renames when it converts a task. Inputs not listed keep
 their source names, casing, aliases, defaults and allowed values unchanged.
 
 Tasks in this slice with no renames: `InstallSigningCertificate@1`,

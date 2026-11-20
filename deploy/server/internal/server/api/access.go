@@ -5,7 +5,7 @@ package api
 import (
 	"net/http"
 
-	"github.com/batikair/pipelines/internal/server/rbac"
+	"minzo.dev/minzo/internal/server/rbac"
 )
 
 // access checks perm on an item of project, called what, which the caller owns when owned (plan

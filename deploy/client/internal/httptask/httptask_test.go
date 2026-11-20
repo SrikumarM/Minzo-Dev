@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/mask"
+	"minzo.dev/minzo/internal/mask"
 )
 
 // serve starts a test server that answers every request with h.

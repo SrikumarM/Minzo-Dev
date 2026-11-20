@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/server/backup"
-	"github.com/batikair/pipelines/internal/server/cronrunner"
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/backup"
+	"minzo.dev/minzo/internal/server/cronrunner"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 func testPublicKey(t testing.TB) string {

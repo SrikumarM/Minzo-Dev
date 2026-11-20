@@ -13,7 +13,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // BuildArtifactPublish@1 and BuildArtifactDownload@1 are the older input sets of the artifact

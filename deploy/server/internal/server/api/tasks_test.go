@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/server/tasks"
+	"minzo.dev/minzo/internal/server/tasks"
 )
 
 func catalog(t *testing.T) *tasks.Catalog {

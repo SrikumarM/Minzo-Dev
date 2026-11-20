@@ -8,7 +8,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // TestJobConnections covers R25 to R27 and AE7: a step reads the connection its input names, and

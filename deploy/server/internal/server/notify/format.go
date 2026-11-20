@@ -9,7 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // Channel kinds (ADR 0036, ADR 0049). Every kind but email posts JSON to a sealed URL.

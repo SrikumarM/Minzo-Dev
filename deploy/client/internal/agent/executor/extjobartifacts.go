@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // ExternalJobArtifactDownload@1 (docs/tasks/ExternalJobArtifactDownload.md, batch T3-5) downloads

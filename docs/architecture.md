@@ -52,8 +52,8 @@ first production quarter.
 | Area | Target or assumption |
 |---|---|
 | Scale | Up to ~500 registered agents and ~200 concurrent dispatches. Single region. |
-| Server footprint | One `agenthall-server` replica at 2 vCPU / 4 GB handles the target scale, plus a PostgreSQL instance and S3-compatible storage. |
-| Replicas | Multiple `agenthall-server` replicas are supported. One replica is the scheduler leader through a PostgreSQL advisory lock ([ADR 0006](adr/0006-scheduler-leader-skip-locked.md)). |
+| Server footprint | One `minzo-server` replica at 2 vCPU / 4 GB handles the target scale, plus a PostgreSQL instance and S3-compatible storage. |
+| Replicas | Multiple `minzo-server` replicas are supported. One replica is the scheduler leader through a PostgreSQL advisory lock ([ADR 0006](adr/0006-scheduler-leader-skip-locked.md)). |
 | Availability | 99.5 % per month for the control plane (about 3.6 h of downtime). Running jobs tolerate short server outages (see §10). |
 | Heartbeat | Agent heartbeat every 10 s. An agent is offline when its last heartbeat is older than 45 s (`CI_HEARTBEAT_TIMEOUT`). |
 | Loss detection | The watchdog runs every 15 s, so an agent is declared lost between 45 s and 60 s after its last heartbeat, once the watchdog has run without a gap for one heartbeat timeout ([ADR 0013](adr/0013-agent-registration-claims-and-liveness.md)). |
@@ -104,7 +104,7 @@ first production quarter.
    │ push / PR webhook  (HMAC / token verified per connection)
    │                                                          ▲ poll refs, PRs  ▲ post status
    ▼                                                          │ (outbound)      │ (outbound)
-┌──────────────────────────────── agenthall-server (Go) ─────────────┴─────────────────┴────────┐
+┌──────────────────────────────── minzo-server (Go) ─────────────┴─────────────────┴────────┐
 │ [webhook] ─┬─► trigger_events (dedup) ─► trigger/pr/repo-trigger filter ─► [compiler]  │
 │ [poller] ──┘   poll / both connections · any replica claims due repos (SKIP LOCKED)    │
 │   fetch pipeline.yml @sha (git mirror) ─► pin every resources.repositories to a SHA    │
@@ -125,7 +125,7 @@ first production quarter.
 │ [web] React SPA (go:embed) + SSE live logs                                             │
 └───────────────┬───────────────────────────────────────────────────────▲────────────────┘
                 ▼ PostgreSQL                                              │ HTTPS, outbound only
-                                     agenthall-client (systemd unit / Windows service)
+                                     minzo-client (systemd unit / Windows service)
                                      register ─► heartbeat 10s ─► long-poll 30s ─► job:
                                      checkout (git via proxy) · tasks (native)
                                      · ##ci parser · mask · log batches
@@ -147,7 +147,7 @@ first production quarter.
 | Store | `store`, `migrations/` | The pgx pool, every SQL statement, the audit writer, and the forward-only migrations runner (advisory lock 2). Tests get a fresh database per test from `store/storetest`. Migration `0013_attempts_leases_favourites_logs.sql` (M14e) holds the schema of stage attempts, retention pins, favourites, step kinds and inputs, and the dispatch header. | every replica |
 | Auth and RBAC | `auth`, `rbac` | argon2id passwords, sessions, API tokens, the login rate limit's client address; the role matrix, `Principal.Can` and `rbac.Require` on every `/api/*` route. See [rbac.md](rbac.md) and [ADR 0012](adr/0012-sessions-tokens-and-route-permissions.md). | every replica |
 | REST API and SSE | `api` | UI and script API, declared as one route table that the RBAC matrix test walks; live log stream. See [api/rest.md](api/rest.md). | every replica |
-| Commands | `cli` | `agenthall-server serve`, `migrate`, `bootstrap-admin` (advisory lock 3), `audit verify` and `version`; `serve` migrates, loads the role matrix, starts housekeeping, the wake-up listener, the leader election, the trigger poller, the trigger queue workers and the status workers, then listens; the git proxy sits on the same listener outside the API's gates. It also serves the agent binaries at `/download/` without sign-in, from `CI_AGENT_DIR`. | every replica |
+| Commands | `cli` | `minzo-server serve`, `migrate`, `bootstrap-admin` (advisory lock 3), `audit verify` and `version`; `serve` migrates, loads the role matrix, starts housekeeping, the wake-up listener, the leader election, the trigger poller, the trigger queue workers and the status workers, then listens; the git proxy sits on the same listener outside the API's gates. It also serves the agent binaries at `/download/` without sign-in, from `CI_AGENT_DIR`. | every replica |
 | Leader | `leader` | Holds `pg_try_advisory_lock(1)` on a dedicated connection with `idle_session_timeout = 15s`, pings it every 5 s, retries every 5 s when another replica leads; runs the watchdog, since M6 the cron runner, since M7 the scheduler, log and artifact retention, and since M14b the audit sealer, only while leading. Each term starts them anew. | every replica competes |
 | Scheduler | `scheduler` | Since M7: the reconcile loop (see [The reconcile loop](#the-reconcile-loop)). Carries each run from `queued` to one result: stage and job graph, server-side conditions and `$[ ]` values with their dependency contexts, variables and `counter()`, matrix and parallel copies with `maxParallel`, job messages, the deployment engine (targets, batches, the halt rule, outcome hooks), server jobs, the cancel cascade, fork authorization and the fork rules. Since M10 the stage gate: environment checks, approvals and their expiry, and exclusive locks; and `ManualApproval@1`. See [ADR 0015](adr/0015-scheduler-reconcile-deployments-and-status-outbox.md) and [ADR 0018](adr/0018-environment-checks-approvals-and-locks.md). | leader only |
 | Checks | `checks` | Since M10: validates an environment's check list (`branch_control`, `required_template`, `approval`, `exclusive_lock`) for the checks routes, and evaluates `branch_control` and `required_template` for the scheduler's stage gate, which runs each environment's checks in their stored order. Pure, no database. | every replica (validation), leader (evaluation) |
@@ -185,7 +185,7 @@ and `scheduler` share them without an import cycle.
 | Heartbeat | `agent` | Every 10 s: report status and current dispatch, and capabilities until accepted; receive cancel list and drain flag. |
 | Poll | `agent` | Long-poll `jobs/next` after the first accepted heartbeat, back-off with jitter, one job at a time; a `busy` heartbeat is accepted before a job starts. Stop signals: the first lets the job end, the second kills it. |
 | Capabilities | `agent` | Detect name, OS, architecture, version, host name and tools on `PATH`, and bash through the script tasks' resolver; lay `--capability` values over them. |
-| Service | `agent/service` | `service install` and `uninstall`: the systemd unit and the `agenthall` user on Linux; the SCM service and the Event Log source on Windows. |
+| Service | `agent/service` | `service install` and `uninstall`: the systemd unit and the `minzo` user on Linux; the SCM service and the Event Log source on Windows. |
 | Workspace | `agent/executor` | `_work/<pipelineId>/` layout, the `_temp`, `_tool` and `_spool` folders, and `workspace.clean`. |
 | Executor | `agent/executor` | Step loop: condition, macros, env, task, timeouts, retries, `continueOnError`, cancel, stop and kill. Each step runs in a process group on Linux or a Job Object on Windows ([ADR 0016](adr/0016-agent-executor-spool-and-job-reports.md)). |
 | Reports | `agent/executor` | Spools every masked line to `_spool/<dispatchId>.jsonl`; one uploader sends step records, secret variables and log batches with retries. |
@@ -199,7 +199,7 @@ and `scheduler` share them without an import cycle.
 
 | Component | Path | Responsibility |
 |---|---|---|
-| Migration converter | `tools/migrate/` | `agenthall-migrate`, built after v1 (2026-10-29) as a separate Go module whose only dependency is the YAML library the server uses. Converts another CI product's pipeline YAML into `pipeline.yml` offline and marks what it cannot convert with TODO comments. Its task map is generated from [migration/](migration/README.md). The server and the agent never import it, so the engine knows only the platform's own names. |
+| Migration converter | `tools/migrate/` | `minzo-migrate`, built after v1 (2026-10-29) as a separate Go module whose only dependency is the YAML library the server uses. Converts another CI product's pipeline YAML into `pipeline.yml` offline and marks what it cannot convert with TODO comments. Its task map is generated from [migration/](migration/README.md). The server and the agent never import it, so the engine knows only the platform's own names. |
 
 ## 7. End-to-end data flow
 
@@ -256,12 +256,12 @@ sequenceDiagram
     autonumber
     participant Dev as Developer
     participant Git as Git host
-    participant API as agenthall-server API
+    participant API as minzo-server API
     participant Mir as Git mirror
     participant DB as PostgreSQL
     participant Sch as Scheduler (leader)
     participant RM as Release Manager
-    participant Ag as agenthall-client
+    participant Ag as minzo-client
     participant S3 as Object storage
 
     Dev->>Git: git push
@@ -350,7 +350,7 @@ sequenceDiagram
 
 ### Horizontal server replicas
 
-- Run N identical `agenthall-server` replicas behind a load balancer. Every replica serves the UI API,
+- Run N identical `minzo-server` replicas behind a load balancer. Every replica serves the UI API,
   webhooks, the agent API (including held long-polls and claims), the git proxy and SSE. Every
   replica also runs the trigger poller, the trigger queue workers and, from M7, the status
   workers.

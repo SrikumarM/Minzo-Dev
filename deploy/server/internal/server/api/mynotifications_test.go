@@ -8,8 +8,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/server/secrets"
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/secrets"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 const tgToken = "123456789:AAEhBOweik6ad9r_QvJXbqK5-fakeTOKEN0"

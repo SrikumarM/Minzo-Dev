@@ -15,7 +15,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // xformOpts are what ConfigTransform, and IISSiteDeploy through it, ask of transformFolder.

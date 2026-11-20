@@ -5,7 +5,7 @@ package scheduler
 import (
 	"testing"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 func TestWorst(t *testing.T) {

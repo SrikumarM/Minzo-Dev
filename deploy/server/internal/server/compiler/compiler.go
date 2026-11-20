@@ -12,13 +12,13 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/batikair/pipelines/internal/httptask"
-	"github.com/batikair/pipelines/internal/pipeline/diag"
-	"github.com/batikair/pipelines/internal/pipeline/plan"
-	"github.com/batikair/pipelines/internal/pipeline/schema"
-	"github.com/batikair/pipelines/internal/pipeline/template"
-	"github.com/batikair/pipelines/internal/pipeline/ytree"
-	"github.com/batikair/pipelines/internal/server/tasks"
+	"minzo.dev/minzo/internal/httptask"
+	"minzo.dev/minzo/internal/pipeline/diag"
+	"minzo.dev/minzo/internal/pipeline/plan"
+	"minzo.dev/minzo/internal/pipeline/schema"
+	"minzo.dev/minzo/internal/pipeline/template"
+	"minzo.dev/minzo/internal/pipeline/ytree"
+	"minzo.dev/minzo/internal/server/tasks"
 )
 
 // Compiler holds the task catalogue, loaded once.

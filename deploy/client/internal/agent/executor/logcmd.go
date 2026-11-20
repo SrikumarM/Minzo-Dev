@@ -8,8 +8,8 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/batikair/pipelines/internal/mask"
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/mask"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // logCmdKind says what a step's output line is to the logging command parser.

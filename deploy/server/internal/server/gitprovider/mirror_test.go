@@ -17,8 +17,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/pipeline/ytree"
-	"github.com/batikair/pipelines/internal/server/gitprovider/gittest"
+	"minzo.dev/minzo/internal/pipeline/ytree"
+	"minzo.dev/minzo/internal/server/gitprovider/gittest"
 )
 
 const testToken = "tok-3f9a1c77e2"

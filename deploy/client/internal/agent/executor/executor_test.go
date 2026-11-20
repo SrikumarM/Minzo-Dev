@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // fakeTask is the Fake@1 step handler. Its inputs say what an attempt does, in this order:

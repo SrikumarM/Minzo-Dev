@@ -13,10 +13,10 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/batikair/pipelines/internal/server/auditchain"
-	"github.com/batikair/pipelines/internal/server/store"
-	"github.com/batikair/pipelines/internal/server/store/storetest"
-	"github.com/batikair/pipelines/migrations"
+	"minzo.dev/minzo/internal/server/auditchain"
+	"minzo.dev/minzo/internal/server/store"
+	"minzo.dev/minzo/internal/server/store/storetest"
+	"minzo.dev/minzo/migrations"
 )
 
 // TestSealUpgrade covers AE13 (R42, R43): 2,000 rows written at migration 0010 get sequences 1 to

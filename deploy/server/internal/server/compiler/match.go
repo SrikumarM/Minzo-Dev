@@ -5,7 +5,7 @@ package compiler
 import (
 	"strings"
 
-	"github.com/batikair/pipelines/internal/pipeline/schema"
+	"minzo.dev/minzo/internal/pipeline/schema"
 )
 
 // MatchRef reports whether a push of ref starts a run under a `trigger` or `pr` rule. ref is a

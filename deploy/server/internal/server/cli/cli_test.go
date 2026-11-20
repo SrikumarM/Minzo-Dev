@@ -24,10 +24,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/server/auditchain"
-	"github.com/batikair/pipelines/internal/server/auth"
-	"github.com/batikair/pipelines/internal/server/store"
-	"github.com/batikair/pipelines/internal/server/store/storetest"
+	"minzo.dev/minzo/internal/server/auditchain"
+	"minzo.dev/minzo/internal/server/auth"
+	"minzo.dev/minzo/internal/server/store"
+	"minzo.dev/minzo/internal/server/store/storetest"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -52,7 +52,7 @@ func run(t *testing.T, env map[string]string, args ...string) (code int, stdout,
 }
 
 func TestUsageAndVersion(t *testing.T) {
-	if code, out, _ := run(t, nil, "version"); code != 0 || out != "agenthall-server 1.0.0\n" {
+	if code, out, _ := run(t, nil, "version"); code != 0 || out != "minzo-server 1.0.0\n" {
 		t.Fatalf("version: %d %q", code, out)
 	}
 	for _, args := range [][]string{nil, {"nope"}, {"version", "x"}, {"bootstrap-admin"}, {"bootstrap-admin", "--username", "bad name"}} {

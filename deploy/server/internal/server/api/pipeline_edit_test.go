@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // Edit renames a pipeline and moves its file and branch, keeping the status name and queueing a

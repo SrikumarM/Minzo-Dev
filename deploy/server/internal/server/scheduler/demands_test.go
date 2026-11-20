@@ -6,8 +6,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/pipeline/plan"
-	"github.com/batikair/pipelines/internal/server/tasks"
+	"minzo.dev/minzo/internal/pipeline/plan"
+	"minzo.dev/minzo/internal/server/tasks"
 )
 
 // TestTaskDemands: the manifest demands of a job's task steps join each dispatch an agent pool

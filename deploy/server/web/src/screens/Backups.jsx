@@ -142,7 +142,7 @@ function DestinationForm({ dest, onClose }) {
       {local ? (
         <>
           <p className={WARN_BOX}>A local backup sits on the same host as the database, so it does not survive losing that host. Copy the folder to another place.</p>
-          <Field label="Folder" hint="A folder under the server's CI_BACKUP_DIR, such as prod or agenthall/prod.">
+          <Field label="Folder" hint="A folder under the server's CI_BACKUP_DIR, such as prod or minzo/prod.">
             <input required maxLength={200} spellCheck={false} value={form.path} onChange={set('path')} />
           </Field>
         </>
@@ -151,7 +151,7 @@ function DestinationForm({ dest, onClose }) {
       <Field label="Bucket" hint="Not the artifact bucket: backups need a bucket of their own.">
         <input required spellCheck={false} value={form.bucket} onChange={set('bucket')} />
       </Field>
-      <Field label="Prefix" hint="Optional folder for the backups in the bucket, such as agenthall/prod.">
+      <Field label="Prefix" hint="Optional folder for the backups in the bucket, such as minzo/prod.">
         <input spellCheck={false} value={form.prefix} onChange={set('prefix')} />
       </Field>
       <Field label="Region" hint="Optional. Empty uses the artifact store's region.">
@@ -419,7 +419,7 @@ function JobForm({ job, destinations, onClose }) {
         <input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />
         Run on the schedule
       </label>
-      <Field label="Public key" hint="The line agenthall-server backup keygen printed. Keep its private key offline: it is the only way to restore.">
+      <Field label="Public key" hint="The line minzo-server backup keygen printed. Keep its private key offline: it is the only way to restore.">
         <textarea required rows={2} spellCheck={false} value={form.publicKey} onChange={set('publicKey')} />
       </Field>
     </Dialog>

@@ -20,12 +20,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/server/auditchain"
-	"github.com/batikair/pipelines/internal/server/auth"
-	"github.com/batikair/pipelines/internal/server/scheduler"
-	"github.com/batikair/pipelines/internal/server/store"
-	"github.com/batikair/pipelines/internal/server/store/storetest"
-	"github.com/batikair/pipelines/internal/server/watchdog"
+	"minzo.dev/minzo/internal/server/auditchain"
+	"minzo.dev/minzo/internal/server/auth"
+	"minzo.dev/minzo/internal/server/scheduler"
+	"minzo.dev/minzo/internal/server/store"
+	"minzo.dev/minzo/internal/server/store/storetest"
+	"minzo.dev/minzo/internal/server/watchdog"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -181,7 +181,7 @@ func TestSeedDemoGuards(t *testing.T) {
 		want  string
 	}{
 		{"no flag", nil, nil, nil, 2, seedFlag},
-		{"unknown flag", nil, nil, []string{"--yes"}, 2, "usage: agenthall-server"},
+		{"unknown flag", nil, nil, []string{"--yes"}, 2, "usage: minzo-server"},
 		{"no admin", func(t *testing.T, db *pgxpool.Pool) {
 			if _, err := db.Exec(ctx, "DELETE FROM user_roles; DELETE FROM users"); err != nil {
 				t.Fatal(err)
@@ -355,7 +355,7 @@ func TestServeDoesNotImportDemoSeed(t *testing.T) {
 		if strings.Contains(path, "demoseed") {
 			t.Fatalf("serve.go imports %s", path)
 		}
-		if strings.HasPrefix(path, "github.com/batikair/pipelines/") {
+		if strings.HasPrefix(path, "minzo.dev/minzo/") {
 			args = append(args, path)
 		}
 	}
@@ -366,7 +366,7 @@ func TestServeDoesNotImportDemoSeed(t *testing.T) {
 	if strings.Contains(string(out), "demoseed") {
 		t.Fatalf("serve.go reaches demoseed through its imports:\n%s", out)
 	}
-	if !strings.Contains(string(out), "github.com/batikair/pipelines/internal/server/store") {
+	if !strings.Contains(string(out), "minzo.dev/minzo/internal/server/store") {
 		t.Fatalf("the import list looks empty:\n%s", out)
 	}
 }

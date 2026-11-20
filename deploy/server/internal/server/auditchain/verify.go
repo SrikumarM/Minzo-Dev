@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // The kinds of chain break Verify reports (plan R45, R46).

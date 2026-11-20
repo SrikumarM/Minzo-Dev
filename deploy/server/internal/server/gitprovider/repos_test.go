@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/server/gitprovider/gittest"
+	"minzo.dev/minzo/internal/server/gitprovider/gittest"
 )
 
 // listHost serves four repositories and the list endpoints, which want token.

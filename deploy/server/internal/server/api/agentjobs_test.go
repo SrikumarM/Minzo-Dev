@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // withJob is a running dispatch of run that belongs to a job instance called name, which the Jobs

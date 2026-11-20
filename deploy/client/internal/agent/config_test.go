@@ -109,7 +109,7 @@ func TestConfigDir(t *testing.T) {
 	if d := ConfigDir(env(map[string]string{"CI_AGENT_CONFIG_DIR": "/tmp/x"})); d != "/tmp/x" {
 		t.Fatalf("override: %s", d)
 	}
-	if runtime.GOOS == "linux" && (ConfigDir(env(nil)) != "/etc/agenthall" || !strings.HasSuffix(DefaultWork(env(nil)), "/_work")) {
+	if runtime.GOOS == "linux" && (ConfigDir(env(nil)) != "/etc/minzo" || !strings.HasSuffix(DefaultWork(env(nil)), "/_work")) {
 		t.Fatal("Linux defaults")
 	}
 }

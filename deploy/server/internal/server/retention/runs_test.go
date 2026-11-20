@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/server/objects/objectstest"
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/objects/objectstest"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 func runPruner(f *fixture, objs *objectstest.Fake, o RunOptions) *RunPruner {

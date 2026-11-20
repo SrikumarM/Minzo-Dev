@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // logBatchLines is the most lines one log post carries (R27).

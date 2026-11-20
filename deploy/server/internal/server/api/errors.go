@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/batikair/pipelines/internal/pipeline/diag"
-	"github.com/batikair/pipelines/internal/server/rbac"
+	"minzo.dev/minzo/internal/pipeline/diag"
+	"minzo.dev/minzo/internal/server/rbac"
 )
 
 // apiError is an error with the HTTP status and code the client sees (docs/api/rest.md#errors).

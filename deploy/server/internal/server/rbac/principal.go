@@ -5,7 +5,7 @@ package rbac
 import (
 	"slices"
 
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // Principal is a signed-in caller with their role assignments.

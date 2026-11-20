@@ -16,7 +16,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 const relSHA = "0123456789abcdef0123456789abcdef01234567"

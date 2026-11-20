@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/protocol"
-	"github.com/batikair/pipelines/internal/server/auth"
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/protocol"
+	"minzo.dev/minzo/internal/server/auth"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // streamFixture is a dispatch of a run of project platform, running on an agent with three steps,

@@ -18,7 +18,7 @@ import (
 )
 
 // Name is the service name on both systems, and the Windows Event Log source.
-const Name = "agenthall"
+const Name = "minzo"
 
 // Signal is a request to the running agent from its console or its service manager (KTD18).
 type Signal int
@@ -54,12 +54,12 @@ var Windows = struct {
 }
 
 // Unit returns the systemd unit for the binary at exe with the given work folder.
-// deploy/client/agenthall.service is this text for the defaults. Exit 3 means the secret was refused, so
+// deploy/client/minzo.service is this text for the defaults. Exit 3 means the secret was refused, so
 // systemd does not restart it. The config folder stays read-only to the service.
 func Unit(exe, work string) string {
 	return `# SPDX-License-Identifier: Apache-2.0
 #
-# agenthall systemd unit, as written by ` + "`agenthall-client service install`" + `.
+# minzo systemd unit, as written by ` + "`minzo-client service install`" + `.
 [Unit]
 Description=AgentHall agent (pull-based pipeline runner)
 Wants=network-online.target
@@ -67,8 +67,8 @@ After=network-online.target docker.service
 
 [Service]
 Type=simple
-User=agenthall
-Group=agenthall
+User=minzo
+Group=minzo
 ExecStart=` + exe + ` run
 Restart=on-failure
 RestartSec=5
@@ -90,7 +90,7 @@ WantedBy=multi-user.target
 // temporary folders and fake commands.
 type Systemd struct {
 	Exe, Work, Config string
-	// UnitPath is where the unit is written, normally /etc/systemd/system/agenthall.service.
+	// UnitPath is where the unit is written, normally /etc/systemd/system/minzo.service.
 	UnitPath string
 	// Command runs a program and returns its error.
 	Command func(name string, args ...string) error
@@ -99,7 +99,7 @@ type Systemd struct {
 }
 
 // errNoSystemd explains what to do on a host without systemd.
-var errNoSystemd = errors.New("this host has no systemd tools; run `agenthall-client run` under your own supervisor instead")
+var errNoSystemd = errors.New("this host has no systemd tools; run `minzo-client run` under your own supervisor instead")
 
 func (s Systemd) run(name string, args ...string) error {
 	err := s.Command(name, args...)
@@ -112,7 +112,7 @@ func (s Systemd) run(name string, args ...string) error {
 	return nil
 }
 
-// Install creates the agenthall user when missing, gives it the work folder and agent.key,
+// Install creates the minzo user when missing, gives it the work folder and agent.key,
 // writes the unit and reloads systemd. It never adds the user to other groups (AS11). Running it
 // again updates the unit. The config folder and agent.json stay owned by root: install runs as
 // root and reads the work path from agent.json, so the service account must not be able to change
@@ -166,7 +166,7 @@ func (s Systemd) Uninstall() error {
 func Plist(exe, config, path, log string) string {
 	return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- SPDX-License-Identifier: Apache-2.0. agenthall launchd agent, as written by ` + "`agenthall-client service install`" + `. -->
+<!-- SPDX-License-Identifier: Apache-2.0. minzo launchd agent, as written by ` + "`minzo-client service install`" + `. -->
 <plist version="1.0">
 <dict>
 	<key>Label</key>
@@ -214,8 +214,8 @@ func xmlText(s string) string {
 // so tests can use temporary folders and fake commands.
 type Launchd struct {
 	Exe, Config, Path string
-	// PlistPath is where the plist is written, normally ~/Library/LaunchAgents/agenthall.plist,
-	// and Log the agent's log, normally ~/Library/Logs/agenthall.log.
+	// PlistPath is where the plist is written, normally ~/Library/LaunchAgents/minzo.plist,
+	// and Log the agent's log, normally ~/Library/Logs/minzo.log.
 	PlistPath, Log string
 	// Domain is the user's launchd domain, gui/<uid>.
 	Domain string

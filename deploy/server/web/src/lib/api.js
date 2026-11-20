@@ -13,13 +13,13 @@ export function configure(h) {
   Object.assign(handlers, h);
 }
 
-// maintenance tells the shell, by the event agenthall:maintenance, when the server starts or stops
+// maintenance tells the shell, by the event minzo:maintenance, when the server starts or stops
 // answering 503 maintenance during a database restore (ADR 0047), so it shows or hides its banner.
 let inMaintenance = false;
 function maintenance(on) {
   if (on === inMaintenance || typeof window === 'undefined') return;
   inMaintenance = on;
-  window.dispatchEvent(new CustomEvent('agenthall:maintenance', { detail: on }));
+  window.dispatchEvent(new CustomEvent('minzo:maintenance', { detail: on }));
 }
 
 export class ApiError extends Error {

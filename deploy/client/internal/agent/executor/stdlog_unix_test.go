@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // named sets the display name of a step built by taskStep, which fixes it to the task name.

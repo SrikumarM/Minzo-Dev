@@ -14,7 +14,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // ReleaseAssetDownload@1 (docs/tasks/ReleaseAssetDownload.md, batch T3-4) downloads release assets

@@ -11,11 +11,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/batikair/pipelines/internal/pipeline/diag"
-	"github.com/batikair/pipelines/internal/pipeline/expr"
-	"github.com/batikair/pipelines/internal/pipeline/plan"
-	"github.com/batikair/pipelines/internal/pipeline/ytree"
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/pipeline/diag"
+	"minzo.dev/minzo/internal/pipeline/expr"
+	"minzo.dev/minzo/internal/pipeline/plan"
+	"minzo.dev/minzo/internal/pipeline/ytree"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // Checker answers what the YAML alone cannot. The server implements it with the task

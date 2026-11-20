@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // startSh runs script with sh and returns its process and a channel of its output lines.

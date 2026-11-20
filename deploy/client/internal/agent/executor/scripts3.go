@@ -11,7 +11,7 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // The script-file tasks of batch T3-1 (docs/tasks/CmdScript.md, ADR 0028).

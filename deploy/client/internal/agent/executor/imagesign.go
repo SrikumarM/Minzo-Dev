@@ -15,7 +15,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // ImageSign@1 (docs/tasks/ImageSign.md, ADR 0028) installs the Notary Project CLI, notation, and

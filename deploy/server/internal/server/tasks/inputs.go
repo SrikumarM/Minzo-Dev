@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/batikair/pipelines/internal/pipeline/diag"
-	"github.com/batikair/pipelines/internal/pipeline/expr"
+	"minzo.dev/minzo/internal/pipeline/diag"
+	"minzo.dev/minzo/internal/pipeline/expr"
 )
 
 // InputValue is one task input as written on a step, after template expansion.

@@ -21,7 +21,7 @@ test('an admin adds a provider and a new person signs in with it', async ({ page
     const form = page.getByRole('dialog', { name: 'Add provider' });
     await form.getByLabel('Name', { exact: true }).fill('Corp');
     await form.getByLabel('Issuer URL').fill(seed().oidcIssuer);
-    await form.getByLabel('Client ID').fill('agenthall-e2e');
+    await form.getByLabel('Client ID').fill('minzo-e2e');
     await form.getByLabel('Client secret').fill('e2e-secret');
     await form.getByLabel('Create a user on first sign-in').check();
     await form.getByLabel('Allow an issuer on a private or loopback address').check();

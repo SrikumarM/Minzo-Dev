@@ -10,7 +10,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // ShareArtifactDownload@1 (docs/tasks/ShareArtifactDownload.md, ADR 0028).

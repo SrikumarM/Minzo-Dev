@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/server/gitprovider"
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/gitprovider"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // TestCheckGitConnectionInput: a connection:git input takes a quiet github, gitlab or

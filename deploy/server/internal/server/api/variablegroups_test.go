@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/server/secrets"
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/secrets"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // groupSecrets opens the stored secrets of group id.

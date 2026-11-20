@@ -6,8 +6,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/server/store"
-	"github.com/batikair/pipelines/internal/server/store/storetest"
+	"minzo.dev/minzo/internal/server/store"
+	"minzo.dev/minzo/internal/server/store/storetest"
 )
 
 // TestLibraryNames covers R3 and R15: a group or file name is unique in its project in any case,

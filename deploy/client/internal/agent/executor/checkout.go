@@ -12,7 +12,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 func init() { taskRunners[stepCheckout] = checkout }

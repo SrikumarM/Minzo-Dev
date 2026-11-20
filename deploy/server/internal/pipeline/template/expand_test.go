@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/pipeline/ytree"
+	"minzo.dev/minzo/internal/pipeline/ytree"
 )
 
 func TestIfElseifElse(t *testing.T) {

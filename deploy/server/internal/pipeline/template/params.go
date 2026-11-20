@@ -7,9 +7,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/batikair/pipelines/internal/pipeline/diag"
-	"github.com/batikair/pipelines/internal/pipeline/expr"
-	"github.com/batikair/pipelines/internal/pipeline/ytree"
+	"minzo.dev/minzo/internal/pipeline/diag"
+	"minzo.dev/minzo/internal/pipeline/expr"
+	"minzo.dev/minzo/internal/pipeline/ytree"
 )
 
 // paramTypes are the parameter types of docs/yaml-reference.md. An absent type is string.

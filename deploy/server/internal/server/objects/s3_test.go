@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/server/objects"
-	"github.com/batikair/pipelines/internal/server/objects/objectstest"
+	"minzo.dev/minzo/internal/server/objects"
+	"minzo.dev/minzo/internal/server/objects/objectstest"
 )
 
 func put(t *testing.T, u string, body []byte) int {

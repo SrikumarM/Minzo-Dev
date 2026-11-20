@@ -15,9 +15,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/batikair/pipelines/internal/agent"
-	"github.com/batikair/pipelines/internal/protocol"
-	"github.com/batikair/pipelines/internal/version"
+	"minzo.dev/minzo/internal/agent"
+	"minzo.dev/minzo/internal/protocol"
+	"minzo.dev/minzo/internal/version"
 )
 
 // registerAttempts bounds configure's tries against network errors and 5xx answers; retryDelay
@@ -64,20 +64,20 @@ func configure(args []string, stdout, stderr io.Writer, getenv func(string) stri
 	}
 	switch {
 	case fs.NArg() > 0:
-		fmt.Fprintf(stderr, "agenthall-client configure: unexpected argument %q\n", fs.Arg(0))
+		fmt.Fprintf(stderr, "minzo-client configure: unexpected argument %q\n", fs.Arg(0))
 		return exitUsage
 	case *server == "" || *token == "" || *pool == "":
-		fmt.Fprintln(stderr, "agenthall-client configure: --url, --token and --pool are required")
+		fmt.Fprintln(stderr, "minzo-client configure: --url, --token and --pool are required")
 		return exitUsage
 	case *tags != "" && *environment == "":
-		fmt.Fprintln(stderr, "agenthall-client configure: --tags needs --environment")
+		fmt.Fprintln(stderr, "minzo-client configure: --tags needs --environment")
 		return exitUsage
 	case *noEnv && len(envNames) > 0:
-		fmt.Fprintln(stderr, "agenthall-client configure: --no-env cannot be combined with --env")
+		fmt.Fprintln(stderr, "minzo-client configure: --no-env cannot be combined with --env")
 		return exitUsage
 	}
 	fail := func(format string, a ...any) int {
-		fmt.Fprintf(stderr, "agenthall-client configure: "+format+"\n", a...)
+		fmt.Fprintf(stderr, "minzo-client configure: "+format+"\n", a...)
 		return exitFailed
 	}
 	u, err := url.Parse(*server)
@@ -130,7 +130,7 @@ func configure(args []string, stdout, stderr io.Writer, getenv func(string) stri
 		if err == nil || !agent.Retryable(err) || attempt == registerAttempts {
 			break
 		}
-		fmt.Fprintf(stderr, "agenthall-client configure: %v; retrying in %v\n", err, delay)
+		fmt.Fprintf(stderr, "minzo-client configure: %v; retrying in %v\n", err, delay)
 		time.Sleep(delay)
 		delay *= 2
 	}

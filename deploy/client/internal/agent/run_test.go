@@ -17,8 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/agent/executor"
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/agent/executor"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // fakeServer is the agent API as a script. Each handler gets the call's number (from 1) and

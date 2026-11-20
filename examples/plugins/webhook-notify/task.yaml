@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Example plugin task. Package this folder as a zip and import it:
-#   agenthall-server task import ./examples/plugins/webhook-notify
+#   minzo-server task import ./examples/plugins/webhook-notify
 # Then use it in a pipeline as:  - task: WebhookNotify@1
 id: 7f3c2a64-8c0e-4b8a-9d38-5b8f0d1c2e11     # stable UUID across versions
 name: WebhookNotify

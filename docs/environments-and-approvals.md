@@ -51,7 +51,7 @@ The environment name follows the project name rule: 1 to 64 characters from `A-Z
 A VM joins an environment when its agent registers. The agent stays a member of its pool; the environment resource is an extra membership. Registration never creates an environment; create it first.
 
 ```bash
-agenthall-client configure --url https://ci.example.internal --token rt_xxx \
+minzo-client configure --url https://ci.example.internal --token rt_xxx \
   --pool windows-iis-prod --name web-01 \
   --environment production --tags iis,web
 ```
@@ -79,7 +79,7 @@ The server then:
 Rules:
 
 - The resource name is the agent name. Name your agents so they sort well (`web-01`, not `web-1`). Rolling batches follow name order. See [deployment-strategies.md](deployment-strategies.md#2-target-selection).
-- One agent is at most one resource per environment. The register body takes an array, so one agent can join several environments; `agenthall-client configure` takes one `--environment`.
+- One agent is at most one resource per environment. The register body takes an array, so one agent can join several environments; `minzo-client configure` takes one `--environment`.
 - Admins can edit tags or remove a resource later (UI: Environments, or the API below). Both are audited (`environment.resource.update`, `environment.resource.remove`). A change applies to jobs that start after it. Running jobs keep their target snapshot, but a removed target fails in them (see [Resources in deployments](#resources-in-deployments)).
 - A removed resource comes back only when its agent re-registers with that environment.
 - A deployment selects the resources that carry **all** of its `tags`.
@@ -488,5 +488,5 @@ Checks live on the environment, in server configuration (ADR 0004, see [adr/](ad
 - **Settled in M10:** the server follows `ordinal` as given and never reorders by kind; `POST /api/environments/{id}/checks` replaces the whole list and takes only the numeric id; the `approval` defaults and limits are in [section 3](#approval); `approverUsers` holds usernames; a run cancel cancels a pending approval; a lock wait has no timeout of its own; a pull request run passes `branch_control` only through an entry that matches `refs/pull/<n>/head`.
 - **Settled in M14e:** a rerun of a stage asks every check again, approvals and lock queue included ([Reruns](#reruns)); an earlier attempt's approvals and deployments stay in history with their attempt number.
 - **TBD:** creating an environment at agent registration. M5 refuses an environment that does not exist with `404`.
-- **TBD:** joining several environments from the CLI. M5's `agenthall-client configure` takes one `--environment`; the register API takes a list.
+- **TBD:** joining several environments from the CLI. M5's `minzo-client configure` takes one `--environment`; the register API takes a list.
 - **TBD:** the requester of a trigger-started run, for the self-approval rule: mapping a git host identity to a user (TD-59).

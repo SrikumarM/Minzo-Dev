@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // jobMessage is the job message of docs/api/agent-protocol.md as the executor reads it.

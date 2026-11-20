@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/server/store"
-	"github.com/batikair/pipelines/internal/server/store/storetest"
+	"minzo.dev/minzo/internal/server/store"
+	"minzo.dev/minzo/internal/server/store/storetest"
 )
 
 // The insert writes the run's id in place of the mark, in the build number, the name and the

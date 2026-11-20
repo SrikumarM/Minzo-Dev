@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/agent"
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/agent"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 func init() { retryDelay = time.Millisecond }
@@ -127,7 +127,7 @@ func TestConfigureHostName(t *testing.T) {
 }
 
 func TestUsage(t *testing.T) {
-	if code, out, _ := run(nil, "version"); code != 0 || out != "agenthall-client 1.0.0\n" {
+	if code, out, _ := run(nil, "version"); code != 0 || out != "minzo-client 1.0.0\n" {
 		t.Fatalf("version: %d %q", code, out)
 	}
 	for _, args := range [][]string{nil, {"nope"}, {"version", "x"}, {"service"}, {"service", "start"}, {"configure"},

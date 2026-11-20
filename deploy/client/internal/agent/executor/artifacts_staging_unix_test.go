@@ -7,7 +7,7 @@ package executor
 import (
 	"testing"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // A dev pipeline writes dev-build.zip under the staging folder in one step and publishes it by the

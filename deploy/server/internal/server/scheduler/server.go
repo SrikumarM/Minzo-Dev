@@ -13,14 +13,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/batikair/pipelines/internal/httptask"
-	"github.com/batikair/pipelines/internal/pipeline/expr"
-	"github.com/batikair/pipelines/internal/pipeline/plan"
-	"github.com/batikair/pipelines/internal/pipeline/schema"
-	"github.com/batikair/pipelines/internal/protocol"
-	"github.com/batikair/pipelines/internal/server/notify"
-	"github.com/batikair/pipelines/internal/server/servertasks"
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/httptask"
+	"minzo.dev/minzo/internal/pipeline/expr"
+	"minzo.dev/minzo/internal/pipeline/plan"
+	"minzo.dev/minzo/internal/pipeline/schema"
+	"minzo.dev/minzo/internal/protocol"
+	"minzo.dev/minzo/internal/server/notify"
+	"minzo.dev/minzo/internal/server/servertasks"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // serverState is run_jobs.server_state of a pool: server instance (KTD10), which the timeline

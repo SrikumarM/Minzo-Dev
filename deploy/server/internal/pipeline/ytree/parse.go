@@ -11,7 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/batikair/pipelines/internal/pipeline/diag"
+	"minzo.dev/minzo/internal/pipeline/diag"
 	"go.yaml.in/yaml/v3"
 )
 

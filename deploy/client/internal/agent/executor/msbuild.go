@@ -18,7 +18,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // MsBuildRun@1 and SolutionBuild@1 share one runner: SolutionBuild also needs a Visual Studio

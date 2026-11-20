@@ -19,9 +19,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/httptask"
-	"github.com/batikair/pipelines/internal/mask"
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/httptask"
+	"minzo.dev/minzo/internal/mask"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // stdStep is a step 1 of a job with a reporter that masks s3cr3t, for the helpers of stdlog.go;

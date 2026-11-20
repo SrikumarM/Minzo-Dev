@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/pipeline/ytree"
-	"github.com/batikair/pipelines/internal/server/compiler"
+	"minzo.dev/minzo/internal/pipeline/ytree"
+	"minzo.dev/minzo/internal/server/compiler"
 )
 
 type memSource string

@@ -7,7 +7,7 @@
 /.env
 /tls/*
 !/tls/.gitkeep
-/agenthall-server-image.tar
+/minzo-server-image.tar
 /ci-server-image.tar
 # The agent binaries are built from the client repository (see build-agents.sh there).
 /agents/*

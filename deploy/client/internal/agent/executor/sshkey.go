@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // SshKeySetup@1 (docs/tasks/SshKeySetup.md, ADR 0028). What it adds to the agent user's ssh

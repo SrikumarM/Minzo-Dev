@@ -19,7 +19,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // isolate points the caches dotnet, NuGet, MSBuild and npm write to into a temp folder, so the

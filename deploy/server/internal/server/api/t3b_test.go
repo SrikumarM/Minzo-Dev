@@ -9,9 +9,9 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/protocol"
-	"github.com/batikair/pipelines/internal/server/secrets"
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/protocol"
+	"minzo.dev/minzo/internal/server/secrets"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // TestSshKeySetupSecureFile: an SshKeySetup step's sshKeySecureFile opens the gate as a

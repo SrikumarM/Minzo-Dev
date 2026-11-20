@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // fakeFeedTool puts a sh script called name first on PATH. Each call writes its arguments, its

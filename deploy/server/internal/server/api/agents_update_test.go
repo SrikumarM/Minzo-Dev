@@ -12,13 +12,13 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/protocol"
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/protocol"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 func TestAgentReleaseIsHashedAndCached(t *testing.T) {
 	dir := t.TempDir()
-	name := "agenthall-client-linux-amd64"
+	name := "minzo-client-linux-amd64"
 	contents := []byte("release one")
 	if err := os.WriteFile(filepath.Join(dir, name), contents, 0o755); err != nil {
 		t.Fatal(err)
@@ -43,7 +43,7 @@ func TestAgentReleaseIsHashedAndCached(t *testing.T) {
 
 func TestAgentReleaseVersionComesFromSidecar(t *testing.T) {
 	dir := t.TempDir()
-	name := "agenthall-client-windows-amd64.exe"
+	name := "minzo-client-windows-amd64.exe"
 	os.WriteFile(filepath.Join(dir, name), []byte("exe"), 0o755)
 	os.WriteFile(filepath.Join(dir, name+".version"), []byte("1.4.0\n"), 0o644)
 	s := &Server{opts: Options{AgentDir: dir, AgentVersion: "1.0.0"}}
@@ -88,8 +88,8 @@ func TestOlderVersion(t *testing.T) {
 func TestAgentUpdateRequest(t *testing.T) {
 	dir := t.TempDir()
 	bin := []byte("release")
-	os.WriteFile(filepath.Join(dir, "agenthall-client-linux-amd64"), bin, 0o755)
-	os.WriteFile(filepath.Join(dir, "agenthall-client-linux-amd64.version"), []byte("1.2.0"), 0o644)
+	os.WriteFile(filepath.Join(dir, "minzo-client-linux-amd64"), bin, 0o755)
+	os.WriteFile(filepath.Join(dir, "minzo-client-linux-amd64.version"), []byte("1.2.0"), 0o644)
 	sum := sha256.Sum256(bin)
 	e := newEnvWith(t, Options{AgentDir: dir, AgentVersion: "1.0.0"})
 	admin := e.token(e.user("admin", global("admin")))
@@ -136,7 +136,7 @@ func TestAgentUpdateRequest(t *testing.T) {
 		t.Fatalf("a busy agent was handed %+v", got.Update)
 	}
 	got := beat(idleBeat)
-	if got.Update == nil || got.Update.Version != "1.2.0" || got.Update.URL != "/download/agenthall-client-linux-amd64" ||
+	if got.Update == nil || got.Update.Version != "1.2.0" || got.Update.URL != "/download/minzo-client-linux-amd64" ||
 		got.Update.SHA256 != hex.EncodeToString(sum[:]) {
 		t.Fatalf("idle agent was handed %+v", got.Update)
 	}
@@ -177,8 +177,8 @@ func publishAgentRelease(e *env, version string) {
 		e.t.Fatal(err)
 	}
 	e.t.Cleanup(func() { os.RemoveAll(dir) })
-	os.WriteFile(filepath.Join(dir, "agenthall-client-linux-amd64"), []byte("release"), 0o755)
-	os.WriteFile(filepath.Join(dir, "agenthall-client-linux-amd64.version"), []byte(version), 0o644)
+	os.WriteFile(filepath.Join(dir, "minzo-client-linux-amd64"), []byte("release"), 0o755)
+	os.WriteFile(filepath.Join(dir, "minzo-client-linux-amd64.version"), []byte(version), 0o644)
 	e.s.opts.AgentDir = dir
 	e.s.releaseOnce = sync.Once{} // an earlier GET /api/agents cached the missing binary
 }

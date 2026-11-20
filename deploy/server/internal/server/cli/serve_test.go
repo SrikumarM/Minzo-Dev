@@ -18,12 +18,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/protocol"
-	"github.com/batikair/pipelines/internal/server/auth"
-	"github.com/batikair/pipelines/internal/server/gitprovider"
-	"github.com/batikair/pipelines/internal/server/secrets"
-	"github.com/batikair/pipelines/internal/server/store"
-	"github.com/batikair/pipelines/internal/server/store/storetest"
+	"minzo.dev/minzo/internal/protocol"
+	"minzo.dev/minzo/internal/server/auth"
+	"minzo.dev/minzo/internal/server/gitprovider"
+	"minzo.dev/minzo/internal/server/secrets"
+	"minzo.dev/minzo/internal/server/store"
+	"minzo.dev/minzo/internal/server/store/storetest"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -82,14 +82,14 @@ func post(t *testing.T, url, bearer string, body, out any) int {
 func TestServeAgents(t *testing.T) {
 	dir := t.TempDir()
 	binary := bytes.Repeat([]byte("ci-agent"), 4<<20) // 32 MiB: more than the socket buffers hold
-	if err := os.WriteFile(filepath.Join(dir, "agenthall-client-linux-amd64"), binary, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "minzo-client-linux-amd64"), binary, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	url := storetest.Database(t, false)
 	s := startServe(t, map[string]string{"CI_DATABASE_URL": url, "CI_LISTEN": "127.0.0.1:0", "CI_AGENT_DIR": dir,
 		"CI_PUBLIC_URL": publicURL, "CI_MASTER_KEY": masterKey, "CI_S3_BUCKET": "ci-artifacts"})
 
-	r, _ := http.NewRequest("GET", s.base+"/download/agenthall-client-linux-amd64", nil)
+	r, _ := http.NewRequest("GET", s.base+"/download/minzo-client-linux-amd64", nil)
 	r.Header.Set("Range", "bytes=0-7")
 	resp, err := http.DefaultClient.Do(r)
 	if err != nil {
@@ -100,7 +100,7 @@ func TestServeAgents(t *testing.T) {
 	if resp.StatusCode != http.StatusPartialContent || string(part) != "ci-agent" {
 		t.Fatalf("range: %d %q", resp.StatusCode, part)
 	}
-	for _, name := range []string{"agenthall-client-windows-amd64.exe", "agenthall-server", "..%2fetc%2fpasswd"} {
+	for _, name := range []string{"minzo-client-windows-amd64.exe", "minzo-server", "..%2fetc%2fpasswd"} {
 		resp, err := http.Get(s.base + "/download/" + name)
 		if err != nil {
 			t.Fatal(err)
@@ -140,7 +140,7 @@ func TestServeAgents(t *testing.T) {
 	}()
 
 	// A download is in flight when shutdown starts.
-	resp, err = http.Get(s.base + "/download/agenthall-client-linux-amd64")
+	resp, err = http.Get(s.base + "/download/minzo-client-linux-amd64")
 	if err != nil {
 		t.Fatal(err)
 	}

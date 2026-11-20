@@ -14,7 +14,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 const t35Policy = `{"version":"1.0","trustPolicies":[{"name":"rt","registryScopes":["*"],` +

@@ -18,8 +18,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/batikair/pipelines/internal/mask"
-	"github.com/batikair/pipelines/internal/pipeline/expr"
+	"minzo.dev/minzo/internal/mask"
+	"minzo.dev/minzo/internal/pipeline/expr"
 )
 
 // MaxBody is the most of a response body Do reads (R20).

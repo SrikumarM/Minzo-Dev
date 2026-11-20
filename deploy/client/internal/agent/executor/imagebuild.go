@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // ImageBuild@1 and ImageStructureTest@1 of batch T3-2 (docs/tasks/ImageBuild.md and

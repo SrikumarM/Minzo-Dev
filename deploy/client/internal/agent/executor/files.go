@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/batikair/pipelines/internal/pipeline/expr"
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/pipeline/expr"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // runFileCopy copies the files under SourceFolder that Contents matches into TargetFolder

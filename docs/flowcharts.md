@@ -19,7 +19,7 @@ flowchart LR
         Repo[("Repository")]
     end
 
-    subgraph Server["agenthall-server (Go, one or more replicas)"]
+    subgraph Server["minzo-server (Go, one or more replicas)"]
         Hook["Webhook and poller"]
         Compiler["Compiler"]
         Sched["Scheduler (leader)"]
@@ -31,7 +31,7 @@ flowchart LR
 
     DB[("PostgreSQL")]
     Store[("Object store")]
-    Agent["agenthall-client (on each target)"]
+    Agent["minzo-client (on each target)"]
     User(["Person in a browser"])
 
     Repo -- "webhook delivery" --> Hook
@@ -94,13 +94,13 @@ PNG: [flowcharts-03-agent-life.png](diagrams/flowcharts-03-agent-life.png)
 
 ```mermaid
 flowchart TD
-    A["agenthall-client configure with a registration token"] --> B{"Token valid? (not expired, not revoked, pool allowed)"}
+    A["minzo-client configure with a registration token"] --> B{"Token valid? (not expired, not revoked, pool allowed)"}
     B -- "no" --> X(["Refused"])
     B -- "yes" --> C["Server stores the agent and gives it its own secret"]
     C --> D{"Hold until enabled?"}
     D -- "yes" --> E["Agent waits, disabled, until an admin enables it"]
     D -- "no" --> F
-    E --> F["agenthall-client run"]
+    E --> F["minzo-client run"]
     F --> G["Heartbeat every 10 s"]
     F --> H["Long-poll for a job, up to 30 s"]
     H --> I{"Job for this agent?"}

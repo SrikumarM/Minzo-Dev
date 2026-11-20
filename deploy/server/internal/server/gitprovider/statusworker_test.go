@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // deliveryEnv is a statusEnv with a status worker whose host calls go to answer.

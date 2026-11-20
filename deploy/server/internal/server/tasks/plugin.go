@@ -19,7 +19,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 	"go.yaml.in/yaml/v3"
 )
 

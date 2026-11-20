@@ -13,7 +13,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // The Kubernetes tasks of batch T3-2 (docs/tasks/KubectlRun.md, HelmRun.md and K8sManifest.md,

@@ -20,9 +20,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/batikair/pipelines/internal/protocol"
-	"github.com/batikair/pipelines/internal/version"
-	"github.com/batikair/pipelines/sdk"
+	"minzo.dev/minzo/internal/protocol"
+	"minzo.dev/minzo/internal/version"
+	"minzo.dev/minzo/sdk"
 )
 
 // Plugin tasks (ADR 0029, docs/plugin-sdk.md). A task step whose task has an id runs one handler

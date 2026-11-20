@@ -14,21 +14,21 @@ $url   = 'https://ci.example.internal'
 $token = 'rt_REPLACE_ME'
 # Only Administrators can write under Program Files, so no other user can replace the binary
 # the LocalSystem service runs.
-$agentDir = 'C:\Program Files\AgentHall'
+$agentDir = 'C:\Program Files\Minzo'
 
 New-Item -ItemType Directory -Force -Path $agentDir | Out-Null
-$agentExe = "$agentDir\agenthall-client.exe"
-Invoke-WebRequest -UseBasicParsing "$url/download/agenthall-client-windows-amd64.exe" -OutFile $agentExe
-$expected = ((Invoke-WebRequest -UseBasicParsing "$url/download/agenthall-client-windows-amd64.exe.sha256").Content -split '\s+')[0].ToLowerInvariant()
+$agentExe = "$agentDir\minzo-client.exe"
+Invoke-WebRequest -UseBasicParsing "$url/download/minzo-client-windows-amd64.exe" -OutFile $agentExe
+$expected = ((Invoke-WebRequest -UseBasicParsing "$url/download/minzo-client-windows-amd64.exe.sha256").Content -split '\s+')[0].ToLowerInvariant()
 $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $agentExe).Hash.ToLowerInvariant()
 if ($actual -ne $expected) { Remove-Item -LiteralPath $agentExe -Force; throw 'AgentHall download checksum mismatch.' }
 
 & $agentExe configure --url $url --token $token `
     --pool windows-iis-prod --environment production --tags 'iis,web' `
     --work 'D:\ci\_work'
-if ($LASTEXITCODE -ne 0) { throw "agenthall-client configure failed ($LASTEXITCODE)" }
+if ($LASTEXITCODE -ne 0) { throw "minzo-client configure failed ($LASTEXITCODE)" }
 
 & $agentExe service install
-if ($LASTEXITCODE -ne 0) { throw "agenthall-client service install failed ($LASTEXITCODE)" }
-Start-Service agenthall
+if ($LASTEXITCODE -ne 0) { throw "minzo-client service install failed ($LASTEXITCODE)" }
+Start-Service minzo
 </powershell>

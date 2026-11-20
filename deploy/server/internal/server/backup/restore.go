@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/batikair/pipelines/internal/server/store"
-	"github.com/batikair/pipelines/migrations"
+	"minzo.dev/minzo/internal/server/store"
+	"minzo.dev/minzo/migrations"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -25,7 +25,7 @@ var ErrMasterKey = errors.New("this backup was made with a different CI_MASTER_K
 // acknowledged, one made under another master key. masterKey empty skips the master key check.
 func Check(h Header, masterKey string, acknowledged bool) error {
 	if n := Migrations(); h.SchemaVersion > n {
-		return fmt.Errorf("the backup has schema version %d (%s), newer than this server's %d; restore it with agenthall-server %s or newer",
+		return fmt.Errorf("the backup has schema version %d (%s), newer than this server's %d; restore it with minzo-server %s or newer",
 			h.SchemaVersion, h.SchemaName, n, h.ServerVersion)
 	}
 	if masterKey != "" && h.MasterKeyFingerprint != MasterKeyFingerprint(masterKey) && !acknowledged {

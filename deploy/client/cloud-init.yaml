@@ -1,7 +1,7 @@
 #cloud-config
 # SPDX-License-Identifier: Apache-2.0
 #
-# Linux agent bootstrap: download the agent (agenthall-client) from the server, auto-register into a pool and
+# Linux agent bootstrap: download the agent (minzo-client) from the server, auto-register into a pool and
 # (optionally) an environment, install as a systemd service. No SSH keys or passwords
 # are given to the server; the agent connects outbound only.
 #
@@ -9,17 +9,17 @@
 # environment below: instance user-data is readable by anything on the instance that can
 # reach the metadata service.
 groups:
-  - docker                             # created up front so the agenthall user can join it
+  - docker                             # created up front so the minzo user can join it
 
 users:
   - default
-  - name: agenthall
+  - name: minzo
     system: true
     shell: /usr/sbin/nologin
     groups: [ docker ]                   # only needed for container jobs / Docker deploys
 
 write_files:
-  - path: /etc/agenthall/bootstrap.env
+  - path: /etc/minzo/bootstrap.env
     permissions: '0600'
     owner: root:root
     content: |
@@ -31,21 +31,21 @@ write_files:
 
 runcmd:
   - set -eu
-  - set -a; . /etc/agenthall/bootstrap.env; set +a
-  - install -d -o agenthall -g agenthall -m 0755 /opt/agenthall
-  - curl -fsSL "$CI_URL/download/agenthall-client-linux-amd64" -o /opt/agenthall/agenthall-client
+  - set -a; . /etc/minzo/bootstrap.env; set +a
+  - install -d -o minzo -g minzo -m 0755 /opt/minzo
+  - curl -fsSL "$CI_URL/download/minzo-client-linux-amd64" -o /opt/minzo/minzo-client
   - >-
-    test "$(sha256sum /opt/agenthall/agenthall-client | awk '{print $1}')" =
-    "$(curl -fsSL "$CI_URL/download/agenthall-client-linux-amd64.sha256" | awk '{print $1}')"
-  - chmod 0755 /opt/agenthall/agenthall-client
-  - chown agenthall:agenthall /opt/agenthall/agenthall-client
-  - install -d -o agenthall -g agenthall -m 0750 /var/lib/agenthall
+    test "$(sha256sum /opt/minzo/minzo-client | awk '{print $1}')" =
+    "$(curl -fsSL "$CI_URL/download/minzo-client-linux-amd64.sha256" | awk '{print $1}')"
+  - chmod 0755 /opt/minzo/minzo-client
+  - chown minzo:minzo /opt/minzo/minzo-client
+  - install -d -o minzo -g minzo -m 0750 /var/lib/minzo
   - >-
-    /opt/agenthall/agenthall-client configure --url "$CI_URL" --token "$CI_REG_TOKEN"
+    /opt/minzo/minzo-client configure --url "$CI_URL" --token "$CI_REG_TOKEN"
     --pool "$CI_POOL" --environment "$CI_ENVIRONMENT" --tags "$CI_TAGS"
-    --work /var/lib/agenthall
-  - shred -u /etc/agenthall/bootstrap.env
-  # configure gives agent.key to the agenthall user created above (agent.json stays root's);
-  # service install writes /etc/systemd/system/agenthall.service.
-  - /opt/agenthall/agenthall-client service install
-  - systemctl enable --now agenthall
+    --work /var/lib/minzo
+  - shred -u /etc/minzo/bootstrap.env
+  # configure gives agent.key to the minzo user created above (agent.json stays root's);
+  # service install writes /etc/systemd/system/minzo.service.
+  - /opt/minzo/minzo-client service install
+  - systemctl enable --now minzo

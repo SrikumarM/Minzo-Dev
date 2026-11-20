@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/server/auth"
-	"github.com/batikair/pipelines/internal/server/auth/oidctest"
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/auth"
+	"minzo.dev/minzo/internal/server/auth/oidctest"
+	"minzo.dev/minzo/internal/server/store"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -102,13 +102,13 @@ type ssoEnv struct {
 }
 
 func newSSOEnv(t *testing.T) *ssoEnv {
-	idp := oidctest.New("agenthall", "s3cret:&")
+	idp := oidctest.New("minzo", "s3cret:&")
 	t.Cleanup(idp.Close)
 	e := newEnvWith(t, Options{PublicURL: "https://ci.example", OIDC: &auth.OIDC{Client: idp.Client()}})
 	admin := e.user("root", global("admin"))
 	store.CreateProject(ctx, e.pool, "web")
 	r := e.do(req{method: "POST", path: "/api/auth/providers", cookie: e.session(admin), csrf: true, body: map[string]any{
-		"name": "Corp", "issuer": idp.URL, "clientId": "agenthall", "clientSecret": "s3cret:&", "enabled": true, "allowPrivate": true,
+		"name": "Corp", "issuer": idp.URL, "clientId": "minzo", "clientSecret": "s3cret:&", "enabled": true, "allowPrivate": true,
 		"groupClaim": "groups", "autoCreate": true,
 		"groupRoles": []map[string]string{{"group": "ci-admins", "role": "admin"}, {"group": "web-devs", "role": "developer", "project": "WEB"}},
 	}}).want(http.StatusCreated)
@@ -289,7 +289,7 @@ func TestOIDCProviderAdmin(t *testing.T) {
 	}
 	// An empty secret on update keeps the stored one.
 	p0, _ := store.GetOIDCProvider(ctx, e.pool, e.id)
-	e.do(req{method: "PUT", path: path, cookie: c, csrf: true, body: map[string]any{"name": "Corp", "issuer": e.idp.URL, "clientId": "agenthall",
+	e.do(req{method: "PUT", path: path, cookie: c, csrf: true, body: map[string]any{"name": "Corp", "issuer": e.idp.URL, "clientId": "minzo",
 		"enabled": true, "allowPrivate": true}}).want(http.StatusOK)
 	p1, _ := store.GetOIDCProvider(ctx, e.pool, e.id)
 	if string(p0.Secret) != string(p1.Secret) {

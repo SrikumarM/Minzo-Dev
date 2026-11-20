@@ -19,7 +19,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // CodeQualityPrepare@1, CodeQualityAnalyze@1 and CodeQualityPublish@1 (docs/tasks/CodeQuality*.md,

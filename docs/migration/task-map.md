@@ -1,9 +1,9 @@
 # Task map: source catalogue → platform tasks
 
-> Status: `agenthall-migrate` is implemented after v1 (2026-10-29); its generator reads this table.
+> Status: `minzo-migrate` is implemented after v1 (2026-10-29); its generator reads this table.
 
 This is the canonical map from every task in the Azure Pipelines task reference to the
-platform's own task. Writers of `docs/tasks/*` use it for names and tiers, and `agenthall-migrate`
+platform's own task. Writers of `docs/tasks/*` use it for names and tiers, and `minzo-migrate`
 uses it to rename tasks. It is the only place, together with
 [README.md](README.md), that names source tasks.
 
@@ -13,7 +13,7 @@ uses it to rename tasks. It is the only place, together with
   name. Every task is versioned `@1`.
 - **Older versions.** A source task that is an older form of another source task maps to the
   newer one's platform task, so each function has one platform task. A `check ...` note names what
-  an input rename cannot carry over; `agenthall-migrate` puts it in a TODO comment.
+  an input rename cannot carry over; `minzo-migrate` puts it in a TODO comment.
 - **Inputs.** Inputs are cloned from the **latest** version of the source task: names, casing,
   aliases, types, defaults, allowed values and visibility rules. The one exception: an input
   name or value that carries a vendor product brand gets a generic replacement, recorded in
@@ -34,7 +34,7 @@ uses it to rename tasks. It is the only place, together with
 - **Source versions** are the latest the reference lists. A writer who finds a newer one
   corrects the row.
 - **Note.** A Svc row names the platform service the task needs (`needs ...`), and a Dep row
-  names its replacement task when it has one (`use ...`). `agenthall-migrate` puts both in its TODO
+  names its replacement task when it has one (`use ...`). `minzo-migrate` puts both in its TODO
   comments, and its generator fails on a Svc row without `needs `.
 
 ## Map

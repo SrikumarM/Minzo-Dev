@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"unicode"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // The script and artifact tasks of docs/tasks/ (R9, KTD12; artifacts.go).

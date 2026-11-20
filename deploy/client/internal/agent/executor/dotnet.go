@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // InstallDotNet@1 (docs/tasks/InstallDotNet.md): resolves releases against the .NET release

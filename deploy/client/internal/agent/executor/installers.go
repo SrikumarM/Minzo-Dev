@@ -19,7 +19,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // The installer tasks of the second Tier 2 batch (docs/tasks/Install*.md, ADR 0028). Each puts

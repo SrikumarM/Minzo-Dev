@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // TestDispatchLogs covers R28: a reader of the run's project pages through a dispatch's lines; an

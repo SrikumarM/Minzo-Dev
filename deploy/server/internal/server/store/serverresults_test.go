@@ -6,8 +6,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/server/store"
-	"github.com/batikair/pipelines/internal/server/store/storetest"
+	"minzo.dev/minzo/internal/server/store"
+	"minzo.dev/minzo/internal/server/store/storetest"
 )
 
 // TestServerResults covers KTD10: an attempt has no result until one is added, and the first

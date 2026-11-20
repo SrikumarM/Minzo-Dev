@@ -12,7 +12,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // The fake agent API keeps the test reports it was sent per fakeReports, outside the struct the

@@ -20,7 +20,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // The feed tasks of batch T3-3 (docs/tasks/MavenFeedAuth.md, GradleFeedAuth.md, PipFeedAuth.md,

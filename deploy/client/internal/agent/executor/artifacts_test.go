@@ -26,8 +26,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/objectstest"
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/objectstest"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // fakeArtifacts is the artifact side of fakeReports: one run, fakeRunID, whose committed

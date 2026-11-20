@@ -14,7 +14,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // t34Call is one request a fake git host saw.

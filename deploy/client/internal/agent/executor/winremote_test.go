@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // fakeWinPowerShell puts a fake powershell on PATH that records its arguments, the REMOTE_TASK_

@@ -6,8 +6,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/server/store"
-	"github.com/batikair/pipelines/internal/server/store/storetest"
+	"minzo.dev/minzo/internal/server/store"
+	"minzo.dev/minzo/internal/server/store/storetest"
 )
 
 // TestListRunsFiltered covers ADR 0026: each filter of the runs list on its own and together, the

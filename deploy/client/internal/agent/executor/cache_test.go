@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // fakeCache is the cache side of fakeReports: one scope, whose committed entries live in the fake

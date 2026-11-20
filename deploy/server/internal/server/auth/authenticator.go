@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // CookieName is the session cookie. The __Host- prefix makes browsers accept it only with

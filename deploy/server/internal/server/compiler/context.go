@@ -3,8 +3,8 @@
 package compiler
 
 import (
-	"github.com/batikair/pipelines/internal/pipeline/ytree"
-	"github.com/batikair/pipelines/internal/server/tasks"
+	"minzo.dev/minzo/internal/pipeline/ytree"
+	"minzo.dev/minzo/internal/server/tasks"
 )
 
 // Context is what the trigger that starts a run supplies.

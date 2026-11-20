@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // TestFolders covers AE13 and R21-R24: records keep the first spelling, a delete refuses a folder

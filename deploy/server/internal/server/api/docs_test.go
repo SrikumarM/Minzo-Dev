@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/protocol"
-	"github.com/batikair/pipelines/internal/server/gitproxy"
+	"minzo.dev/minzo/internal/protocol"
+	"minzo.dev/minzo/internal/server/gitproxy"
 )
 
 // routeMention is a "METHOD /path" mention in a docs page.

@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/protocol"
-	"github.com/batikair/pipelines/internal/server/auth"
-	"github.com/batikair/pipelines/internal/server/store"
-	"github.com/batikair/pipelines/internal/server/store/storetest"
+	"minzo.dev/minzo/internal/protocol"
+	"minzo.dev/minzo/internal/server/auth"
+	"minzo.dev/minzo/internal/server/store"
+	"minzo.dev/minzo/internal/server/store/storetest"
 )
 
 // TestAgentAcceptance is the M5 roadmap acceptance with the default timers: a real agent
@@ -30,11 +30,11 @@ func TestAgentAcceptance(t *testing.T) {
 	if err != nil {
 		t.Skip("the go tool is not on PATH, so the agent cannot be built")
 	}
-	bin := filepath.Join(t.TempDir(), "agenthall-client")
-	build := exec.Command(goTool, "build", "-o", bin, "./cmd/agenthall-client")
+	bin := filepath.Join(t.TempDir(), "minzo-client")
+	build := exec.Command(goTool, "build", "-o", bin, "./cmd/minzo-client")
 	build.Dir = "../../.."
 	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build agenthall-client: %v\n%s", err, out)
+		t.Fatalf("build minzo-client: %v\n%s", err, out)
 	}
 
 	url := storetest.Database(t, false)

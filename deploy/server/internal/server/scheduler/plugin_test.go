@@ -13,13 +13,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/pipeline/ytree"
-	"github.com/batikair/pipelines/internal/server/compiler"
-	"github.com/batikair/pipelines/internal/server/objects"
-	"github.com/batikair/pipelines/internal/server/objects/objectstest"
-	"github.com/batikair/pipelines/internal/server/plugins"
-	"github.com/batikair/pipelines/internal/server/store"
-	"github.com/batikair/pipelines/internal/server/tasks"
+	"minzo.dev/minzo/internal/pipeline/ytree"
+	"minzo.dev/minzo/internal/server/compiler"
+	"minzo.dev/minzo/internal/server/objects"
+	"minzo.dev/minzo/internal/server/objects/objectstest"
+	"minzo.dev/minzo/internal/server/plugins"
+	"minzo.dev/minzo/internal/server/store"
+	"minzo.dev/minzo/internal/server/tasks"
 )
 
 // pluginResolver answers a compile in the fixture's project, with the imported plugin tasks.

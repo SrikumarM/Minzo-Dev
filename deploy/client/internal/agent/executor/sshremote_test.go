@@ -13,7 +13,7 @@ import (
 	"testing"
 	"unicode/utf16"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 const sshTestKey = "-----BEGIN OPENSSH PRIVATE KEY-----\r\nKEYDATA-0123\r\n-----END OPENSSH PRIVATE KEY-----"

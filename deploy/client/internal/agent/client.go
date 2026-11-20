@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // Client calls the agent API of one server.
@@ -89,10 +89,10 @@ func NewClient(base, secret string) *Client {
 
 // DownloadUpdate downloads a same-server update path. Arbitrary and cross-origin URLs are
 // refused so a compromised update row cannot turn the agent into a general downloader: the path
-// must be a plain /download/agenthall-client-* file name, and a redirect is an error.
+// must be a plain /download/minzo-client-* file name, and a redirect is an error.
 func (c *Client) DownloadUpdate(ctx context.Context, path string, w io.Writer) error {
 	name, ok := strings.CutPrefix(path, "/download/")
-	if !ok || !strings.HasPrefix(name, "agenthall-client-") || strings.ContainsAny(name, "/\\?#%:@") || strings.Contains(name, "..") {
+	if !ok || !strings.HasPrefix(name, "minzo-client-") || strings.ContainsAny(name, "/\\?#%:@") || strings.Contains(name, "..") {
 		return fmt.Errorf("update URL %q is not an AgentHall download on this server", path)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)

@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/server/leader"
-	"github.com/batikair/pipelines/internal/server/store/storetest"
+	"minzo.dev/minzo/internal/server/leader"
+	"minzo.dev/minzo/internal/server/store/storetest"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )

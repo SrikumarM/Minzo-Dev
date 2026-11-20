@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // TestKubernetesConnection: a kubernetes connection takes a kubeconfig, or a token with an

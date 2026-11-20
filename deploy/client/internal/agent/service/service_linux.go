@@ -7,7 +7,7 @@ import (
 	"os"
 	"os/exec"
 
-	"github.com/batikair/pipelines/internal/agent"
+	"minzo.dev/minzo/internal/agent"
 )
 
 // Install installs the service for the binary at exe.

@@ -6,7 +6,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 func init() { taskRunners["TestResultsPublish@1"] = runTestResultsPublish }

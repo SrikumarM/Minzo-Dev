@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Command agenthall-server is the AgentHall control server: API, scheduler, git mirror and web UI.
+// Command minzo-server is the AgentHall control server: API, scheduler, git mirror and web UI.
 package main
 
 import (
 	"os"
 
-	"github.com/batikair/pipelines/internal/server/cli"
+	"minzo.dev/minzo/internal/server/cli"
 )
 
 func main() {

@@ -8,9 +8,9 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/batikair/pipelines/internal/agent/executor"
-	"github.com/batikair/pipelines/internal/protocol"
-	"github.com/batikair/pipelines/internal/version"
+	"minzo.dev/minzo/internal/agent/executor"
+	"minzo.dev/minzo/internal/protocol"
+	"minzo.dev/minzo/internal/version"
 )
 
 // tools are the programs reported as capabilities when found on PATH, with their path (R23);

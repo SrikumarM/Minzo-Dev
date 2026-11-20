@@ -12,7 +12,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 func secureFileStep(ref string, kv ...any) map[string]any {

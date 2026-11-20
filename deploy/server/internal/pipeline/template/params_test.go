@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/pipeline/diag"
-	"github.com/batikair/pipelines/internal/pipeline/ytree"
+	"minzo.dev/minzo/internal/pipeline/diag"
+	"minzo.dev/minzo/internal/pipeline/ytree"
 )
 
 func rootParams(t *testing.T, text string) ([]RootParam, []diag.Diagnostic) {

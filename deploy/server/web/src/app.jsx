@@ -326,8 +326,8 @@ function Shell({ route, session, onSignedOut, children }) {
   const [maintenance, setMaintenance] = useState(false);
   useEffect(() => {
     const on = (e) => setMaintenance(e.detail);
-    window.addEventListener('agenthall:maintenance', on);
-    return () => window.removeEventListener('agenthall:maintenance', on);
+    window.addEventListener('minzo:maintenance', on);
+    return () => window.removeEventListener('minzo:maintenance', on);
   }, []);
   const menuRef = useRef(null);
   const scroller = useRef(null);

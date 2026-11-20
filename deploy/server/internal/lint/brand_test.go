@@ -76,7 +76,7 @@ func TestBannedMatcher(t *testing.T) {
 		"xcodebuild -scheme App archive",
 		"scopes vso.code and vso.code_status",
 		"$(System.TeamProject)-devops-deployment",
-		"github.com/batikair/pipelines",
+		"github.com/example/pipelines",
 		"GitLab merge requests",
 		"Azure Key Vault",
 		"a GitLab client",

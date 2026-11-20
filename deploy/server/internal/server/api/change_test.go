@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/server/gitprovider"
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/gitprovider"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // mirroredRun returns a new run of pipeline app whose commit the server's mirror holds.

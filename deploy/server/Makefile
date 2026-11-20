@@ -5,7 +5,7 @@
 # `make web` runs on the host itself: it builds the web UI in Docker (scripts/web.sh).
 
 VERSION ?= dev
-LDFLAGS := -X github.com/batikair/pipelines/internal/version.Version=$(VERSION)
+LDFLAGS := -X minzo.dev/minzo/internal/version.Version=$(VERSION)
 STATICCHECK := honnef.co/go/tools/cmd/staticcheck@v0.8.2
 
 .PHONY: build test lint web

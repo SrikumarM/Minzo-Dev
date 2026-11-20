@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // leaseMatrixRows are the matrix rows of this unit's routes; matrixRows appends them (plan KTD3).

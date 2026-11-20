@@ -13,13 +13,13 @@ import (
 	"os"
 	"strings"
 
-	"github.com/batikair/pipelines/internal/server/backup"
-	"github.com/batikair/pipelines/internal/server/config"
-	"github.com/batikair/pipelines/internal/server/objects"
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/backup"
+	"minzo.dev/minzo/internal/server/config"
+	"minzo.dev/minzo/internal/server/objects"
+	"minzo.dev/minzo/internal/server/store"
 )
 
-// backupKeygen runs agenthall-server backup keygen --out <file> (ADR 0047): the private key goes
+// backupKeygen runs minzo-server backup keygen --out <file> (ADR 0047): the private key goes
 // to a new file only its owner can read, the public key to stdout.
 func backupKeygen(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("backup keygen", flag.ContinueOnError)
@@ -48,7 +48,7 @@ func backupKeygen(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// restore runs agenthall-server restore (ADR 0047): it decrypts a backup from a bucket or a file
+// restore runs minzo-server restore (ADR 0047): it decrypts a backup from a bucket or a file
 // with the private key, refuses a database with tables unless forced, restores and migrates.
 func restore(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer, log *slog.Logger) int {
 	fs := flag.NewFlagSet("restore", flag.ContinueOnError)
@@ -104,7 +104,7 @@ func restore(ctx context.Context, args []string, getenv func(string) string, std
 		if tables > 0 && !*force {
 			return fmt.Errorf("the database already has %d tables; restore replaces all of them only with --force", tables)
 		}
-		fmt.Fprintf(stdout, "restoring a backup of agenthall-server %s, schema %d (%s), made %s\n", h.ServerVersion, h.SchemaVersion,
+		fmt.Fprintf(stdout, "restoring a backup of minzo-server %s, schema %d (%s), made %s\n", h.ServerVersion, h.SchemaVersion,
 			h.SchemaName, h.CreatedAt.Format("2006-01-02 15:04:05Z"))
 		if err := backup.Restore(ctx, cfg.DatabaseURL, plain); err != nil {
 			return err
@@ -115,7 +115,7 @@ func restore(ctx context.Context, args []string, getenv func(string) string, std
 		}
 		defer migrated.Close()
 		if err := store.Audit(ctx, migrated, store.Event{Action: "backup.restore", TargetType: "backup", TargetID: or(*from, *file),
-			Data: map[string]any{"by": "agenthall-server restore"}}); err != nil {
+			Data: map[string]any{"by": "minzo-server restore"}}); err != nil {
 			return err
 		}
 		fmt.Fprintln(stdout, "restored; start the server")

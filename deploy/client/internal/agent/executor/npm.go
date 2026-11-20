@@ -13,7 +13,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // NpmCli@1 and NpmFeedAuth@1 (docs/tasks/NpmCli.md and NpmFeedAuth.md, ADR 0028). Feed

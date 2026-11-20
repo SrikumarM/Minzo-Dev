@@ -2,7 +2,7 @@
 
 > Status: implemented in milestone M14 ([ADR 0021](adr/0021-web-ui-spa-embed-and-live-logs.md)) and redesigned in M14b, which added the Tokens, Robots, Roles, Projects and Guide screens, the pipeline and environment tabs and approvals on the run page ([ADR 0022](adr/0022-roles-own-scope-robots-audit-chain-and-guide.md)). M14d changed the shell and the overlays after review feedback: names that ignore case, Pools and Agents as two tabs, token renewal, one overlay layer with a centred dialog, a Projects category and an icon rail in the sidebar, pipeline folders that can be created on their own, and no Tasks screen ([ADR 0025](adr/0025-case-insensitive-names-folder-records-token-renewal-overlay-layer-and-demo-seed.md)). M14e rebuilt the Pipelines screens and the run page after a reference flow, added stage reruns, retention leases, the detailed job log, the New pipeline page, and a project switcher in place of the sidebar's Projects category ([ADR 0026](adr/0026-stage-attempts-retention-leases-structured-job-logs-and-new-pipeline-wizard.md)). The API additions still deferred are listed in [section 16](#16-api-additions-this-ui-needs) with their tech-debt ids, and each screen says what it does without them.
 
-The web UI is the React SPA that `agenthall-server` serves. This document lists every screen: what it is for, what it shows, which actions it offers, the permission each action needs, and the REST call behind it. It starts with the **Dashboard**, the home screen that shows in one view what is failing, what waits for the user's review, what is deployed where, and whether the agents can take work. [Section 19](#19-visual-design) is the visual design.
+The web UI is the React SPA that `minzo-server` serves. This document lists every screen: what it is for, what it shows, which actions it offers, the permission each action needs, and the REST call behind it. It starts with the **Dashboard**, the home screen that shows in one view what is failing, what waits for the user's review, what is deployed where, and whether the agents can take work. [Section 19](#19-visual-design) is the visual design.
 
 Related: [api/rest.md](api/rest.md), [rbac.md](rbac.md), [environments-and-approvals.md](environments-and-approvals.md), [deployment-strategies.md](deployment-strategies.md), [artifacts-and-redeploy.md](artifacts-and-redeploy.md), [agents.md](agents.md), [git-hosts.md](git-hosts.md), [flowcharts-detailed.md](flowcharts-detailed.md#14a-web-ui-route-map) (route map, screens and API calls, wizard), [roadmap.md](roadmap.md#m14-web-ui-react-spa).
 
@@ -263,7 +263,7 @@ Route `/overview`, opened from **All projects** in the project switcher. It save
 
 **Login.** Route `/login`. Permission: none.
 
-- **Form:** username and password. The first admin is created with `agenthall-server bootstrap-admin` ([README](../README.md#5-minute-quick-start-target-ux)).
+- **Form:** username and password. The first admin is created with `minzo-server bootstrap-admin` ([README](../README.md#5-minute-quick-start-target-ux)).
 - **Submit:** `POST /api/auth/login`, then `GET /api/me`, `GET /api/permissions`, `GET /api/roles` and the projects, then the return URL or the last project's Dashboard.
 - **One-time password.** When the login answer has `mustChangePassword: true` (a new account, a reset or `bootstrap-admin`), the SPA shows a **Choose a password** form before anything else: current password, new password twice, `POST /api/me/password`. Every other call answers `403 password_change_required` until then.
 
@@ -634,7 +634,7 @@ Two pages share one strip of two links above them and one sidebar item, **Pools 
 
 ## 10. Tokens and robots
 
-Both screens create `rt_` values that register agents with `agenthall-client configure --token` ([agents.md](agents.md)). A value shows once after create (and after a robot's rotate), with **Copy**; closing the dialog discards it. Allowed pools are a searchable multi-select fed by the pools list (at least one), and allowed environments a searchable multi-select of `project/environment` entries fed by the environments list; neither takes typed text. See [runbooks/rotate-registration-token-and-agent-secret.md](runbooks/rotate-registration-token-and-agent-secret.md).
+Both screens create `rt_` values that register agents with `minzo-client configure --token` ([agents.md](agents.md)). A value shows once after create (and after a robot's rotate), with **Copy**; closing the dialog discards it. Allowed pools are a searchable multi-select fed by the pools list (at least one), and allowed environments a searchable multi-select of `project/environment` entries fed by the environments list; neither takes typed text. See [runbooks/rotate-registration-token-and-agent-secret.md](runbooks/rotate-registration-token-and-agent-secret.md).
 
 ### Tokens
 
@@ -1093,7 +1093,7 @@ Added 2026-11-05 ([ADR 0047](adr/0047-database-backup-and-restore.md), operator 
 
 **Restore** asks for the private key file and the typed database name. **Restore database** stays disabled until both are given. The server's refusals (wrong key, missing object, newer schema) show in the dialog. A 409 `master_key_mismatch` adds the checkbox "Restore anyway: secrets made under another master key will not decrypt". Once accepted, the dialog says the server is restoring and restarting.
 
-**Maintenance banner.** While a restore runs, every API call answers `503 maintenance`. `lib/api.js` raises the window event `agenthall:maintenance`, and the shell shows a warning line above the page, "The database is being restored from a backup. AgentHall restarts when it is done; reload the page in a few minutes." The line goes away with the next successful call.
+**Maintenance banner.** While a restore runs, every API call answers `503 maintenance`. `lib/api.js` raises the window event `minzo:maintenance`, and the shell shows a warning line above the page, "The database is being restored from a backup. AgentHall restarts when it is done; reload the page in a few minutes." The line goes away with the next successful call.
 
 ## 25. Sign-in and two-step sign-in
 

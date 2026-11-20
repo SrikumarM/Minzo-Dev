@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/batikair/pipelines/internal/pipeline/plan"
+	"minzo.dev/minzo/internal/pipeline/plan"
 	"github.com/jackc/pgx/v5"
 )
 

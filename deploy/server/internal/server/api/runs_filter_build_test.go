@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // The text filter matches a name as a substring, and a build number or a run number exactly: part of

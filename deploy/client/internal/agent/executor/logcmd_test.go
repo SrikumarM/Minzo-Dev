@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/mask"
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/mask"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 func TestParseLogCmdSetVariable(t *testing.T) {

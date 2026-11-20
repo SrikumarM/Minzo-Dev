@@ -23,8 +23,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/server/secrets"
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/secrets"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 var sample = Event{Kind: store.EventRunFailed, Time: time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC), Project: "web", Pipeline: "build",
@@ -407,7 +407,7 @@ func startSMTP(t *testing.T, starttls bool, rejectRcpt string) *fakeSMTP {
 func (f *fakeSMTP) smtp(t *testing.T, mutate func(*SMTP)) SMTP {
 	host, port, _ := net.SplitHostPort(f.addr)
 	p, _ := net.LookupPort("tcp", port)
-	s := SMTP{Host: host, Port: p, From: "AgentHall <agenthall@example.internal>", TLS: "none"}
+	s := SMTP{Host: host, Port: p, From: "AgentHall <minzo@example.internal>", TLS: "none"}
 	if mutate != nil {
 		mutate(&s)
 	}
@@ -425,7 +425,7 @@ func TestSendMail(t *testing.T) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	joined := strings.Join(f.cmds, "\n")
-	for _, want := range []string{"MAIL FROM:<agenthall@example.internal>", "RCPT TO:<dev@example.com>", "RCPT TO:<ops@example.com>", "AUTH PLAIN"} {
+	for _, want := range []string{"MAIL FROM:<minzo@example.internal>", "RCPT TO:<dev@example.com>", "RCPT TO:<ops@example.com>", "AUTH PLAIN"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("dialogue lacks %q:\n%s", want, joined)
 		}

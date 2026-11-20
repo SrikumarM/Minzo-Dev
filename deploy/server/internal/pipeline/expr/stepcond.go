@@ -7,7 +7,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // StepCondition evaluates the condition text of a step in a job whose result so far is job, with

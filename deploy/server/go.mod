@@ -1,4 +1,4 @@
-module github.com/batikair/pipelines
+module minzo.dev/minzo
 
 go 1.27
 

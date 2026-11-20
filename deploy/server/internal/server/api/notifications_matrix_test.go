@@ -3,8 +3,8 @@
 package api
 
 import (
-	"github.com/batikair/pipelines/internal/server/secrets"
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/secrets"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // channel creates a webhook channel of project matrix whose URL the sender refuses to dial, so a

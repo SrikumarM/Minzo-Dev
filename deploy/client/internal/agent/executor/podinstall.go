@@ -6,7 +6,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // PodInstall@1 (docs/tasks/PodInstall.md, ADR 0028): pod install, after pod repo update when

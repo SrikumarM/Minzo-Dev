@@ -20,7 +20,7 @@ import (
 	"sync"
 	"unicode"
 
-	"github.com/batikair/pipelines/docs"
+	"minzo.dev/minzo/docs"
 )
 
 // Block is one block of a page. Type says which fields are set; a field the type does not use, or

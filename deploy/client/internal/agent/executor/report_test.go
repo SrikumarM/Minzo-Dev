@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/mask"
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/mask"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // statusErr is a server answer, as agent.APIError reports it.

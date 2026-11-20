@@ -13,12 +13,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/batikair/pipelines/internal/agent/executor"
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/agent/executor"
+	"minzo.dev/minzo/internal/protocol"
 )
 
-// ErrRefused ends Run when the server refuses the agent's credential; agenthall-client then exits 3.
-var ErrRefused = errors.New("the server refused this agent's credential; run agenthall-client configure again")
+// ErrRefused ends Run when the server refuses the agent's credential; minzo-client then exits 3.
+var ErrRefused = errors.New("the server refused this agent's credential; run minzo-client configure again")
 
 // ErrUpdateReady asks the command to exit after a verified replacement has been staged.
 var ErrUpdateReady = errors.New("an AgentHall update is ready; restart the service")

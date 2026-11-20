@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/pipeline/plan"
+	"minzo.dev/minzo/internal/pipeline/plan"
 )
 
 func known(id string) bool { return id == "admin" || id == "release_manager" }

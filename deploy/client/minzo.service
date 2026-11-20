@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 #
-# agenthall systemd unit, as written by `agenthall-client service install`.
+# minzo systemd unit, as written by `minzo-client service install`.
 [Unit]
 Description=AgentHall agent (pull-based pipeline runner)
 Wants=network-online.target
@@ -8,9 +8,9 @@ After=network-online.target docker.service
 
 [Service]
 Type=simple
-User=agenthall
-Group=agenthall
-ExecStart=/opt/agenthall/agenthall-client run
+User=minzo
+Group=minzo
+ExecStart=/opt/minzo/minzo-client run
 Restart=on-failure
 RestartSec=5
 RestartPreventExitStatus=3
@@ -20,7 +20,7 @@ KillSignal=SIGTERM
 TimeoutStopSec=300
 NoNewPrivileges=true
 ProtectSystem=full
-ReadWritePaths=/opt/agenthall/_work /opt/agenthall
+ReadWritePaths=/opt/minzo/_work /opt/minzo
 
 [Install]
 WantedBy=multi-user.target

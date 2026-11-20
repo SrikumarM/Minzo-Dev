@@ -9,7 +9,7 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // Options are the watchdog's timers. The zero durations take the defaults in brackets.

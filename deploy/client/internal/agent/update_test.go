@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 func sumHex(b []byte) string { h := sha256.Sum256(b); return hex.EncodeToString(h[:]) }
@@ -42,7 +42,7 @@ func TestStageUpdateChecksumMismatchKeepsOldBinary(t *testing.T) {
 	defer srv.Close()
 	exe, before := exeState(t)
 	err := StageUpdate(context.Background(), NewClient(srv.URL, ""), protocol.AgentUpdate{
-		Version: "9.9.9", URL: "/download/agenthall-client-linux-amd64", SHA256: sumHex([]byte("the release"))})
+		Version: "9.9.9", URL: "/download/minzo-client-linux-amd64", SHA256: sumHex([]byte("the release"))})
 	if err == nil || !strings.Contains(err.Error(), "checksum") {
 		t.Fatalf("StageUpdate = %v, want a checksum error", err)
 	}
@@ -67,7 +67,7 @@ func TestStageUpdateRejectsBinaryThatDoesNotStart(t *testing.T) {
 	defer srv.Close()
 	exe, before := exeState(t)
 	err := StageUpdate(context.Background(), NewClient(srv.URL, ""), protocol.AgentUpdate{
-		Version: "9.9.9", URL: "/download/agenthall-client-linux-amd64", SHA256: sumHex(body)})
+		Version: "9.9.9", URL: "/download/minzo-client-linux-amd64", SHA256: sumHex(body)})
 	if err == nil {
 		t.Fatal("StageUpdate accepted a binary that is not an agent")
 	}
@@ -85,8 +85,8 @@ func TestDownloadUpdateOnlyFromThisServersAgentFiles(t *testing.T) {
 	defer other.Close()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
-		if r.URL.Path == "/download/agenthall-client-moved" {
-			http.Redirect(w, r, other.URL+"/download/agenthall-client-x", http.StatusFound)
+		if r.URL.Path == "/download/minzo-client-moved" {
+			http.Redirect(w, r, other.URL+"/download/minzo-client-x", http.StatusFound)
 			return
 		}
 		w.Write([]byte("ok"))
@@ -94,11 +94,11 @@ func TestDownloadUpdateOnlyFromThisServersAgentFiles(t *testing.T) {
 	defer srv.Close()
 	c := NewClient(srv.URL, "")
 	for _, p := range []string{
-		other.URL + "/download/agenthall-client-linux-amd64", "//evil.example/download/agenthall-client-x",
-		"/download/ci-agent-linux-amd64", "/download/", "/other/agenthall-client-x", "download/agenthall-client-x",
-		"/download/agenthall-client-../../etc/passwd", "/download/agenthall-client-a/b", "/download/agenthall-client-a?x=1",
-		"/download/agenthall-client-a#f", "/download/agenthall-client-%2e%2e", "/download/agenthall-client-a\\b",
-		"/download/agenthall-client-a@evil.example", "",
+		other.URL + "/download/minzo-client-linux-amd64", "//evil.example/download/minzo-client-x",
+		"/download/ci-agent-linux-amd64", "/download/", "/other/minzo-client-x", "download/minzo-client-x",
+		"/download/minzo-client-../../etc/passwd", "/download/minzo-client-a/b", "/download/minzo-client-a?x=1",
+		"/download/minzo-client-a#f", "/download/minzo-client-%2e%2e", "/download/minzo-client-a\\b",
+		"/download/minzo-client-a@evil.example", "",
 	} {
 		if err := c.DownloadUpdate(context.Background(), p, new(strings.Builder)); err == nil {
 			t.Errorf("DownloadUpdate(%q) was allowed", p)
@@ -108,12 +108,12 @@ func TestDownloadUpdateOnlyFromThisServersAgentFiles(t *testing.T) {
 		t.Fatalf("refused paths still reached a server %d times", hits.Load())
 	}
 	var got strings.Builder
-	if err := c.DownloadUpdate(context.Background(), "/download/agenthall-client-linux-amd64", &got); err != nil || got.String() != "ok" {
+	if err := c.DownloadUpdate(context.Background(), "/download/minzo-client-linux-amd64", &got); err != nil || got.String() != "ok" {
 		t.Fatalf("a valid path: %q, %v", got.String(), err)
 	}
 	// A redirect is an error and is not followed, even to a name that looks right.
 	hits.Store(0)
-	if err := c.DownloadUpdate(context.Background(), "/download/agenthall-client-moved", new(strings.Builder)); err == nil {
+	if err := c.DownloadUpdate(context.Background(), "/download/minzo-client-moved", new(strings.Builder)); err == nil {
 		t.Fatal("a redirect was followed")
 	}
 	if hits.Load() != 1 {
@@ -132,7 +132,7 @@ func updateServer(t *testing.T, update *protocol.AgentUpdate, seen *[]protocol.H
 
 func TestHeartbeatUpdatesOnlyWhenIdle(t *testing.T) {
 	var seen []protocol.HeartbeatRequest
-	c := updateServer(t, &protocol.AgentUpdate{Version: "2.0.0", URL: "/download/agenthall-client-linux-amd64", SHA256: "x"}, &seen)
+	c := updateServer(t, &protocol.AgentUpdate{Version: "2.0.0", URL: "/download/minzo-client-linux-amd64", SHA256: "x"}, &seen)
 	var calls atomic.Int32
 	l := newLoop(c, &warnings{})
 	l.Update = func(context.Context, protocol.AgentUpdate) error { calls.Add(1); return nil }
@@ -178,7 +178,7 @@ func TestFailedUpdateIsReportedOnceAndAgentKeepsRunning(t *testing.T) {
 		seen = append(seen, r)
 		resp := protocol.HeartbeatResponse{Cancel: []int64{}}
 		if i == 1 {
-			resp.Update = &protocol.AgentUpdate{Version: "2.0.0", URL: "/download/agenthall-client-linux-amd64", SHA256: "x"}
+			resp.Update = &protocol.AgentUpdate{Version: "2.0.0", URL: "/download/minzo-client-linux-amd64", SHA256: "x"}
 		}
 		return http.StatusOK, resp
 	}}

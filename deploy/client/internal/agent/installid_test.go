@@ -8,7 +8,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // An install configured before install ids gets one in its work folder, the same on every start;

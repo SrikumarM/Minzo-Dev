@@ -14,7 +14,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // InstallPython@1 (docs/tasks/InstallPython.md). CPython comes from the release registry of

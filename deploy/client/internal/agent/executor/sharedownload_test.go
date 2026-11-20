@@ -9,7 +9,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 func shareStep(inputs map[string]string, kv ...any) map[string]any {

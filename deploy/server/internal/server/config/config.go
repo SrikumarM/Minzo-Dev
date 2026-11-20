@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package config reads the agenthall-server settings from the environment (docs/configuration.md).
+// Package config reads the minzo-server settings from the environment (docs/configuration.md).
 package config
 
 import (
@@ -200,7 +200,7 @@ func loadSMTP(getenv func(string) string, c *Config) (errs []error) {
 		errs = append(errs, fmt.Errorf("CI_SMTP_TLS %q must be starttls, tls or none", c.SMTPTLS))
 	}
 	if a, err := mail.ParseAddress(c.SMTPFrom); err != nil || a.Address == "" {
-		errs = append(errs, errors.New("CI_SMTP_FROM must be an email address such as agenthall@example.internal when CI_SMTP_HOST is set"))
+		errs = append(errs, errors.New("CI_SMTP_FROM must be an email address such as minzo@example.internal when CI_SMTP_HOST is set"))
 	}
 	if (c.SMTPUsername == "") != (c.SMTPPassword == "") {
 		errs = append(errs, errors.New("set both CI_SMTP_USERNAME and CI_SMTP_PASSWORD, or neither"))

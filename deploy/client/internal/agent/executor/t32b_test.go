@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // fakeKubeScript records each call of kubectl or helm in its own file under REC: the tool and its

@@ -123,7 +123,7 @@ This plan covers the pipeline compiler, roadmap milestones M1 to M3. The breakdo
 
 - The local `golang:1.27` image includes `make` and `git`. Verified on 2026-10-21.
 - Go packages are downloaded from the public Go module proxy inside the container. Dependencies stay few and use licenses allowed by `docs/TRADEMARKS.md`.
-- The module path is `github.com/batikair/pipelines`, the roadmap default for open item O1. It is cheap to change before code depends on it.
+- The module path is the roadmap default for open item O1. It is cheap to change before code depends on it.
 
 ### Sources / Research
 
@@ -342,7 +342,7 @@ U1 and U2 make the M1 commit. U3 and U4 make the M2 commit. U5 to U9 make the M3
   - `README.md` (development section)
   - `docs/tech-debt.md` (row for the `dev.sh` copy-back shortcut)
 - **Approach:**
-  1. `go.mod` with module `github.com/batikair/pipelines` and the `go` line of the image's release (TD-06 asks for the current release).
+  1. `go.mod` with the module path of the day and the `go` line of the image's release (TD-06 asks for the current release).
   2. Both binaries accept `version` and print the build version; anything else prints usage and exits non-zero. Real commands come in later milestones.
   3. `Makefile` targets per KTD3: `build`, `test` (`go test ./...`), `lint` (`go vet` plus `staticcheck` run through `go run` at a pinned version), `cross`, and `web` as a placeholder that says the SPA arrives in M14.
   4. `scripts/dev.sh` per KTD3; it passes its arguments through and returns the command's exit code, so `scripts/dev.sh make test` works from Git Bash on Windows. `.gitignore` lists `bin/`; `.gitattributes` per KTD3, after which tracked files still checked out with CRLF are checked out again (their content is unchanged).

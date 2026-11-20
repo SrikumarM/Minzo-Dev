@@ -23,7 +23,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 const helloID = "7f3c2a64-8c0e-4b8a-9d38-5b8f0d1c2e11"

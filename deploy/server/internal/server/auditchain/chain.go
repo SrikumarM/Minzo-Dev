@@ -10,7 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // atFormat is RFC 3339 in UTC with microseconds, the precision PostgreSQL stores (plan R41).

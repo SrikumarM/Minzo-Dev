@@ -5,7 +5,7 @@ package compiler
 import (
 	"testing"
 
-	"github.com/batikair/pipelines/internal/pipeline/schema"
+	"minzo.dev/minzo/internal/pipeline/schema"
 )
 
 func TestMatchRef(t *testing.T) {

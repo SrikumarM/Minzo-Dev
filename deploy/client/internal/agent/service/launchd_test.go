@@ -15,9 +15,9 @@ import (
 // restarts after a failure, gives a job 300 s to stop, runs as an interactive process, logs to
 // the log file, escapes XML and is well-formed.
 func TestPlist(t *testing.T) {
-	p := Plist("/Users/ci/bin/agenthall-client", "/Users/ci/agenthall", "/opt/homebrew/bin:/usr/bin", "/Users/ci/Library/Logs/a&b.log")
-	for _, want := range []string{"<string>agenthall</string>", "<string>/Users/ci/bin/agenthall-client</string>\n\t\t<string>run</string>",
-		"<key>CI_AGENT_CONFIG_DIR</key>\n\t\t<string>/Users/ci/agenthall</string>", "<key>PATH</key>\n\t\t<string>/opt/homebrew/bin:/usr/bin</string>",
+	p := Plist("/Users/ci/bin/minzo-client", "/Users/ci/minzo", "/opt/homebrew/bin:/usr/bin", "/Users/ci/Library/Logs/a&b.log")
+	for _, want := range []string{"<string>minzo</string>", "<string>/Users/ci/bin/minzo-client</string>\n\t\t<string>run</string>",
+		"<key>CI_AGENT_CONFIG_DIR</key>\n\t\t<string>/Users/ci/minzo</string>", "<key>PATH</key>\n\t\t<string>/opt/homebrew/bin:/usr/bin</string>",
 		"<key>RunAtLoad</key>\n\t<true/>", "<key>SuccessfulExit</key>\n\t\t<false/>", "<key>ExitTimeOut</key>\n\t<integer>300</integer>",
 		"<key>ProcessType</key>\n\t<string>Interactive</string>", "<string>/Users/ci/Library/Logs/a&amp;b.log</string>"} {
 		if !strings.Contains(p, want) {
@@ -41,7 +41,7 @@ func TestPlist(t *testing.T) {
 func TestLaunchdInstall(t *testing.T) {
 	var calls []string
 	fail := false
-	l := Launchd{Exe: "/bin/agenthall-client", Config: "/c", Path: "/usr/bin", PlistPath: filepath.Join(t.TempDir(), "LaunchAgents", "agenthall.plist"),
+	l := Launchd{Exe: "/bin/minzo-client", Config: "/c", Path: "/usr/bin", PlistPath: filepath.Join(t.TempDir(), "LaunchAgents", "minzo.plist"),
 		Log: "/l", Domain: "gui/501", Command: func(name string, args ...string) error {
 			calls = append(calls, name+" "+strings.Join(args, " "))
 			if fail && args[0] == "bootstrap" || args[0] == "bootout" {
@@ -52,10 +52,10 @@ func TestLaunchdInstall(t *testing.T) {
 	if err := l.Install(); err != nil {
 		t.Fatal(err)
 	}
-	if b, err := os.ReadFile(l.PlistPath); err != nil || string(b) != Plist("/bin/agenthall-client", "/c", "/usr/bin", "/l") {
+	if b, err := os.ReadFile(l.PlistPath); err != nil || string(b) != Plist("/bin/minzo-client", "/c", "/usr/bin", "/l") {
 		t.Fatalf("plist %q: %v", b, err)
 	}
-	if want := "launchctl bootout gui/501/agenthall|launchctl bootstrap gui/501 " + l.PlistPath; strings.Join(calls, "|") != want {
+	if want := "launchctl bootout gui/501/minzo|launchctl bootstrap gui/501 " + l.PlistPath; strings.Join(calls, "|") != want {
 		t.Errorf("calls %q, want %q", calls, want)
 	}
 	fail = true
@@ -66,7 +66,7 @@ func TestLaunchdInstall(t *testing.T) {
 	if err := l.Uninstall(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(l.PlistPath); !os.IsNotExist(err) || strings.Join(calls, "|") != "launchctl bootout gui/501/agenthall" {
+	if _, err := os.Stat(l.PlistPath); !os.IsNotExist(err) || strings.Join(calls, "|") != "launchctl bootout gui/501/minzo" {
 		t.Errorf("after uninstall: %v, calls %q", err, calls)
 	}
 	calls = nil

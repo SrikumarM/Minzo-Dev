@@ -3,9 +3,9 @@
 package schema
 
 import (
-	"github.com/batikair/pipelines/internal/pipeline/diag"
-	"github.com/batikair/pipelines/internal/pipeline/plan"
-	"github.com/batikair/pipelines/internal/pipeline/ytree"
+	"minzo.dev/minzo/internal/pipeline/diag"
+	"minzo.dev/minzo/internal/pipeline/plan"
+	"minzo.dev/minzo/internal/pipeline/ytree"
 )
 
 // Triggers are the run-starting rules the server reads from a pipeline file (M6). They are

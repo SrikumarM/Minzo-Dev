@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // retentionMatrixRows are the matrix rows of the retention routes; matrixRows appends them.

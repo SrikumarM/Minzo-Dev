@@ -12,7 +12,7 @@ const SHA = 'a'.repeat(64);
 const LISTING = {
   serverUrl: 'https://ci.example.test',
   items: [
-    { name: 'agenthall-client-linux-amd64', os: 'linux', arch: 'amd64', version: '1.4.2', size: 12582912, sha256: SHA },
+    { name: 'minzo-client-linux-amd64', os: 'linux', arch: 'amd64', version: '1.4.2', size: 12582912, sha256: SHA },
     { name: 'install-agent.ps1', os: 'windows', size: 4096, sha256: 'b'.repeat(64) },
   ],
 };
@@ -39,13 +39,13 @@ test('the sidebar item opens the page, which shows an empty state and the instal
 test('a package row shows platform, version, size, SHA-256 with Copy, and a Download link', async ({ page }) => {
   await page.route(/\/api\/agent-packages$/, (route) => route.fulfill({ json: LISTING }));
   await page.goto('/agents/downloads');
-  const row = page.getByRole('row', { name: /agenthall-client-linux-amd64/ });
+  const row = page.getByRole('row', { name: /minzo-client-linux-amd64/ });
   await expect(row).toContainText('Linux x64');
   await expect(row).toContainText('1.4.2');
   await expect(row).toContainText('12 MiB');
   await expect(row).toContainText(SHA.slice(0, 12));
-  await expect(row.getByRole('link', { name: 'Download agenthall-client-linux-amd64' })).toHaveAttribute('href', '/download/agenthall-client-linux-amd64');
-  await row.getByRole('button', { name: 'Copy SHA-256 of agenthall-client-linux-amd64' }).click();
+  await expect(row.getByRole('link', { name: 'Download minzo-client-linux-amd64' })).toHaveAttribute('href', '/download/minzo-client-linux-amd64');
+  await row.getByRole('button', { name: 'Copy SHA-256 of minzo-client-linux-amd64' }).click();
   await expect(row.getByRole('status')).toHaveText('Copied');
   await expect(page.getByRole('row', { name: /install-agent\.ps1/ })).toContainText('Windows');
   // The commands use the configured server address from the listing.

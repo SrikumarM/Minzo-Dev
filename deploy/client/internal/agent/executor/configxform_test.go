@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // transformMessage is a job of steps with the variables vars and the secrets secrets.

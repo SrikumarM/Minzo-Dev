@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // ExternalJobQueue@1 (docs/tasks/ExternalJobQueue.md, batch T3-5) queues a job on an external CI

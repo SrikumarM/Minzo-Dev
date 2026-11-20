@@ -2,7 +2,7 @@
 
 > Status: implemented in v1. Every route below is served except the externals download, which is post-v1 ([TD-101](../tech-debt.md#register)). The task bundle download is implemented after v1 (2026-10-29), with plugin tasks ([ADR 0029](../adr/0029-plugin-tasks-import-and-agent-runtime.md)). Container jobs, and with them the job message's `container`, `services` and `targets` and the step fields `target` and `initContainers`, are implemented after v1 (2026-10-29), in [ADR 0030](../adr/0030-container-jobs-same-path-mounts.md).
 
-This document defines the HTTPS protocol between `agenthall-client` and `agenthall-server`: registration, heartbeat, the long-poll job claim, the JobMessage, timeline and log upload, variables, completion, artifacts, task bundles, externals and the git proxy. The agent only makes outbound calls (ADR 0001).
+This document defines the HTTPS protocol between `minzo-client` and `minzo-server`: registration, heartbeat, the long-poll job claim, the JobMessage, timeline and log upload, variables, completion, artifacts, task bundles, externals and the git proxy. The agent only makes outbound calls (ADR 0001).
 
 Related: [../agents.md](../agents.md), [rest.md](rest.md), [../artifacts-and-redeploy.md](../artifacts-and-redeploy.md), [../logging-commands.md](../logging-commands.md), [../security.md](../security.md), [ADR 0013](../adr/0013-agent-registration-claims-and-liveness.md).
 
@@ -99,12 +99,12 @@ A `401` carries one of two codes, and the agent treats them differently:
 
 | `code` | Meaning | Agent |
 |---|---|---|
-| `unauthorized` | The agent's access or signed assertion was refused: the agent was deleted, disabled, or re-registered with a new key | Stops, logs "run agenthall-client configure again", exits with code 3 |
+| `unauthorized` | The agent's access or signed assertion was refused: the agent was deleted, disabled, or re-registered with a new key | Stops, logs "run minzo-client configure again", exits with code 3 |
 | `job_token_invalid` | The job token is not valid for a running dispatch of this agent | Drops the job and goes on |
 
 ## POST /register
 
-Called once by `agenthall-client configure`, and again on each re-registration. See [../agents.md](../agents.md#auto-registration-flow).
+Called once by `minzo-client configure`, and again on each re-registration. See [../agents.md](../agents.md#auto-registration-flow).
 
 ```json
 {
@@ -173,7 +173,7 @@ Every `heartbeatSeconds` (10 s).
 Response `200 OK`:
 
 ```json
-{"cancel": [90211], "drain": false, "update": {"version": "1.0.1", "url": "/download/agenthall-client-windows-amd64.exe", "sha256": "…"}}
+{"cancel": [90211], "drain": false, "update": {"version": "1.0.1", "url": "/download/minzo-client-windows-amd64.exe", "sha256": "…"}}
 ```
 
 | Field | Meaning |
@@ -763,8 +763,8 @@ A stop signal to the agent itself is not a cancel: see [../agents.md](../agents.
 
 ```mermaid
 sequenceDiagram
-    participant S as agenthall-server
-    participant A as agenthall-client
+    participant S as minzo-server
+    participant A as minzo-client
     participant P as Step process tree
     Note over S: run canceled, or timeout_at passed
     A->>S: POST /heartbeat {status:"busy", dispatchId:90211}

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package cli runs the agenthall-server commands: serve, migrate, bootstrap-admin, audit verify,
+// Package cli runs the minzo-server commands: serve, migrate, bootstrap-admin, audit verify,
 // seed-demo, task import, backup keygen, restore and version (docs/configuration.md).
 package cli
 
@@ -15,18 +15,18 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/batikair/pipelines/internal/server/auditchain"
-	"github.com/batikair/pipelines/internal/server/config"
-	"github.com/batikair/pipelines/internal/server/objects"
-	"github.com/batikair/pipelines/internal/server/plugins"
-	"github.com/batikair/pipelines/internal/server/store"
-	"github.com/batikair/pipelines/internal/server/tasks"
-	"github.com/batikair/pipelines/internal/version"
-	"github.com/batikair/pipelines/migrations"
+	"minzo.dev/minzo/internal/server/auditchain"
+	"minzo.dev/minzo/internal/server/config"
+	"minzo.dev/minzo/internal/server/objects"
+	"minzo.dev/minzo/internal/server/plugins"
+	"minzo.dev/minzo/internal/server/store"
+	"minzo.dev/minzo/internal/server/tasks"
+	"minzo.dev/minzo/internal/version"
+	"minzo.dev/minzo/migrations"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-const usage = `usage: agenthall-server <command>
+const usage = `usage: minzo-server <command>
 
 commands:
   serve                                 run the server; applies pending migrations first
@@ -71,7 +71,7 @@ func Run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 	log := slog.New(slog.NewTextHandler(stderr, nil))
 	switch cmd, rest := args[0], args[1:]; {
 	case cmd == "version" && len(rest) == 0:
-		fmt.Fprintf(stdout, "agenthall-server %s\n", version.Version)
+		fmt.Fprintf(stdout, "minzo-server %s\n", version.Version)
 		return 0
 	case cmd == "serve" && len(rest) == 0:
 		return exit(log, serve(ctx, getenv, log, nil))
@@ -116,7 +116,7 @@ func open(ctx context.Context, cfg config.Config) (*pgxpool.Pool, []string, erro
 	return pool, applied, nil
 }
 
-// auditVerify runs agenthall-server audit verify (plan R45, R46): it prints the head of a verified chain
+// auditVerify runs minzo-server audit verify (plan R45, R46): it prints the head of a verified chain
 // or its first break, and the unsealed rows, and stores the result as POST /api/audit/verify does.
 func auditVerify(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer, log *slog.Logger) int {
 	fs := flag.NewFlagSet("audit verify", flag.ContinueOnError)
@@ -171,7 +171,7 @@ func auditVerify(ctx context.Context, args []string, getenv func(string) string,
 	return code
 }
 
-// taskImport runs agenthall-server task import: it imports the bundle folder or zip at path as
+// taskImport runs minzo-server task import: it imports the bundle folder or zip at path as
 // POST /api/tasks/import does, with a CLI audit row (ADR 0029).
 func taskImport(ctx context.Context, getenv func(string) string, path string, stdout io.Writer) error {
 	cfg, err := config.Load(getenv)

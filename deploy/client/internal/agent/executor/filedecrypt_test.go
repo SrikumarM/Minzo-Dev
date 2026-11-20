@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // The vectors are `printf 'hello secret\n' | openssl enc -<cipher> -pass pass:pw` from OpenSSL 3.5,

@@ -20,7 +20,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 func TestRealT32AInstallDocker(t *testing.T) {

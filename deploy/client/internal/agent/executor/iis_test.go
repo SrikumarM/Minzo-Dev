@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/mask"
+	"minzo.dev/minzo/internal/mask"
 )
 
 // renderCmds shows each command as its words, "-" in front of one whose failure is only logged

@@ -17,7 +17,7 @@ func createPrivate(path string) (*os.File, error) {
 // secureDir leaves folder permissions to the operating system's defaults outside Windows.
 func secureDir(string) error { return nil }
 
-// giveToServiceUser hands paths to the agenthall user when it exists and this process runs as
+// giveToServiceUser hands paths to the minzo user when it exists and this process runs as
 // root; otherwise service install does it later (AS11). Lchown never follows a link.
 func giveToServiceUser(paths ...string) error {
 	if os.Geteuid() != 0 {

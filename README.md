@@ -7,9 +7,9 @@
 This page explains what the platform is, why it exists, how to use it, and where
 every design document lives. Start here if you are evaluating, building or contributing to it.
 
-The product name is **AgentHall**. The binaries are `agenthall-server`, `agenthall-client` and
-`agenthall-migrate`, and the Go module remains
-`github.com/batikair/pipelines`.
+The product name is **AgentHall**. The binaries are `minzo-server`, `minzo-client` and
+`minzo-migrate`, and the Go module remains
+`minzo.dev/minzo`.
 
 ## What it is
 
@@ -17,9 +17,9 @@ The platform is a self-hosted CI/CD engine, published under Apache-2.0. It has t
 
 | Part | What it does |
 |---|---|
-| `agenthall-server` (Go) | Receives git webhooks, compiles YAML pipelines, enforces access control and approval gates, schedules work, stores state in PostgreSQL and artifacts in S3-compatible storage. Serves the web UI. |
-| `agenthall-client` (Go) | Runs on build machines and deployment targets (Linux and Windows; macOS too, not yet run on a real Mac). Pulls jobs from the server over outbound HTTPS, runs the steps, streams logs back. |
-| `agenthall-migrate` (Go, separate module) | One-time converter for existing pipeline YAML. See [docs/migration/README.md](docs/migration/README.md). |
+| `minzo-server` (Go) | Receives git webhooks, compiles YAML pipelines, enforces access control and approval gates, schedules work, stores state in PostgreSQL and artifacts in S3-compatible storage. Serves the web UI. |
+| `minzo-client` (Go) | Runs on build machines and deployment targets (Linux and Windows; macOS too, not yet run on a real Mac). Pulls jobs from the server over outbound HTTPS, runs the steps, streams logs back. |
+| `minzo-migrate` (Go, separate module) | One-time converter for existing pipeline YAML. See [docs/migration/README.md](docs/migration/README.md). |
 
 Pipelines use the stage / job / step / deployment YAML style that many teams already know: the
 same keywords, the template system, the expression syntax and the deployment strategies. The
@@ -80,15 +80,15 @@ platform implements that language independently under its own vendor-neutral nam
 
 The steps below use the web UI; every step has an API equivalent ([docs/api/rest.md](docs/api/rest.md)).
 
-**1. Start the server stack** (PostgreSQL, S3-compatible storage, `agenthall-server`):
+**1. Start the server stack** (PostgreSQL, S3-compatible storage, `minzo-server`):
 
 The stack needs a TLS certificate in `deploy/server/tls/server.crt` and
 `deploy/server/tls/server.key` (the folder is gitignored). How to make one, and the file owner
 the server needs, is in [Make the TLS certificate](#1-make-the-tls-certificate):
 
 ```sh
-git clone https://github.com/batikair/pipelines.git
-cd pipelines/deploy/server
+git clone <repository-url> minzo
+cd minzo/deploy/server
 mkdir -p tls   # then copy server.crt and server.key into it
 ./setup.sh https://localhost:8443   # writes .env with random secrets and starts the stack
 ```
@@ -107,10 +107,10 @@ equivalent is `POST /api/regtokens` (see [docs/api/rest.md](docs/api/rest.md)).
 server's certificate (add it to the system trust store if it is self-signed):
 
 ```sh
-sudo curl -fsSL https://localhost:8443/download/agenthall-client-linux-amd64 -o /usr/local/bin/agenthall-client
-sudo chmod 0755 /usr/local/bin/agenthall-client
-sudo agenthall-client configure --url https://localhost:8443 --token rt_xxx --pool linux-docker-builds --name dev-01
-sudo agenthall-client run     # foreground; use "agenthall-client service install" for a service
+sudo curl -fsSL https://localhost:8443/download/minzo-client-linux-amd64 -o /usr/local/bin/minzo-client
+sudo chmod 0755 /usr/local/bin/minzo-client
+sudo minzo-client configure --url https://localhost:8443 --token rt_xxx --pool linux-docker-builds --name dev-01
+sudo minzo-client run     # foreground; use "minzo-client service install" for a service
 ```
 
 The agent appears as **online** under **Pools and agents** within one heartbeat (10 s).
@@ -189,9 +189,9 @@ machine must trust it, because agents refuse a certificate they cannot check:
 
 ```sh
 # Linux agent (Debian/Ubuntu)
-sudo cp server.crt /usr/local/share/ca-certificates/agenthall.crt && sudo update-ca-certificates
+sudo cp server.crt /usr/local/share/ca-certificates/minzo.crt && sudo update-ca-certificates
 # Linux agent (RHEL/Rocky/Alma)
-sudo cp server.crt /etc/pki/ca-trust/source/anchors/agenthall.crt && sudo update-ca-trust
+sudo cp server.crt /etc/pki/ca-trust/source/anchors/minzo.crt && sudo update-ca-trust
 ```
 
 ```powershell
@@ -301,20 +301,20 @@ with upgrade notes, are in [docs/configuration.md](docs/configuration.md).
 
 ### Server commands
 
-Run them as `agenthall-server <command>`, or in Docker as
+Run them as `minzo-server <command>`, or in Docker as
 `docker compose run --rm server <command>` from `deploy/server`.
 
 | Command | Purpose |
 |---|---|
-| `agenthall-server serve` | Run the server (API, webhooks, agent API, git proxy, agent downloads, UI; the git poller and the trigger queue workers on every replica; watchdog, cron runner and scheduler when leader). Applies pending migrations first, then listens. Stops gracefully on `SIGINT` or `SIGTERM`: held job polls end at once with `204`, and other requests get up to 10 s to finish. |
-| `agenthall-server migrate` | Apply the embedded SQL migrations from `migrations/` and exit. Each file runs once, in its own transaction, under a database lock, so replicas starting together apply it once. A failed file leaves the database at the last applied migration; the command exits 1 naming the file. A database with a migration this binary does not have is refused. |
-| `agenthall-server bootstrap-admin --username admin [--force]` | Create the first global Admin, or re-enable that user as one, and print a one-time password on stdout. Refused while an enabled global Admin exists, unless `--force` is given to recover access. See [rbac.md](docs/rbac.md#bootstrap-admin). |
-| `agenthall-server audit verify [--anchor <seq>:<hash>]` | Walk the audit hash chain and print `verified` with the row count and head, or `broken` with the first break, then the unsealed rows. With `--anchor`, also fail when the chain no longer holds that row with that hash. Stores the result for the Audit log screen. Exits 0 when verified, 1 when broken and 2 on any error. Applies pending migrations first, like `migrate`. See [security.md](docs/security.md#audit-log-integrity). |
-| `agenthall-server seed-demo --i-understand-this-is-demo-data` | Fill a development database with sample data so every screen of the web UI has rows. Refuses with status 2, before it writes anything, unless every guard holds. **Development databases only; the data cannot be removed.** See [Demo data](docs/configuration.md#demo-data-seed-demo). |
-| `agenthall-server version` | Print the version. |
-| `agenthall-server backup keygen --out <file>` | Write a new database backup private key to `<file>` (mode 0600; an existing file is refused) and print its public key for a backup job. Needs no settings. See [backup-and-restore.md](docs/backup-and-restore.md#1-make-a-key-pair). |
-| `agenthall-server restore --key <file> (--destination-url s3://<bucket>/<key> \| --file <path>) [--endpoint <url>] [--region <name>] [--force] [--accept-master-key-mismatch]` | Replace the database with an encrypted backup, then apply pending migrations. Run it before `serve`. Reads `CI_DATABASE_URL`, and `CI_S3_ENDPOINT`, `CI_S3_REGION` and the `AWS_*` credentials for `--destination-url`. Refuses a database that has tables unless `--force`, a backup from a newer server, and, when `CI_MASTER_KEY` is set and differs from the backup's, unless `--accept-master-key-mismatch`. Needs `pg_restore` and `psql`, which the image has. See [backup-and-restore.md](docs/backup-and-restore.md#restore-into-a-fresh-container). |
-| `agenthall-server task import <dir\|zip>` | Import a plugin task bundle: check the folder or zip and its `task.yaml`, store the zip in the object store, record the task and write a `task.import` audit row. Reads the settings of `serve`, needs the object store (`CI_S3_BUCKET`), and applies pending migrations first, like `migrate`. Prints `imported <name> <version> (<name>@<major>)`. Exits 1 on any error, such as a refused bundle or a version imported already. See [plugin-sdk.md](docs/plugin-sdk.md#importing-a-bundle). |
+| `minzo-server serve` | Run the server (API, webhooks, agent API, git proxy, agent downloads, UI; the git poller and the trigger queue workers on every replica; watchdog, cron runner and scheduler when leader). Applies pending migrations first, then listens. Stops gracefully on `SIGINT` or `SIGTERM`: held job polls end at once with `204`, and other requests get up to 10 s to finish. |
+| `minzo-server migrate` | Apply the embedded SQL migrations from `migrations/` and exit. Each file runs once, in its own transaction, under a database lock, so replicas starting together apply it once. A failed file leaves the database at the last applied migration; the command exits 1 naming the file. A database with a migration this binary does not have is refused. |
+| `minzo-server bootstrap-admin --username admin [--force]` | Create the first global Admin, or re-enable that user as one, and print a one-time password on stdout. Refused while an enabled global Admin exists, unless `--force` is given to recover access. See [rbac.md](docs/rbac.md#bootstrap-admin). |
+| `minzo-server audit verify [--anchor <seq>:<hash>]` | Walk the audit hash chain and print `verified` with the row count and head, or `broken` with the first break, then the unsealed rows. With `--anchor`, also fail when the chain no longer holds that row with that hash. Stores the result for the Audit log screen. Exits 0 when verified, 1 when broken and 2 on any error. Applies pending migrations first, like `migrate`. See [security.md](docs/security.md#audit-log-integrity). |
+| `minzo-server seed-demo --i-understand-this-is-demo-data` | Fill a development database with sample data so every screen of the web UI has rows. Refuses with status 2, before it writes anything, unless every guard holds. **Development databases only; the data cannot be removed.** See [Demo data](docs/configuration.md#demo-data-seed-demo). |
+| `minzo-server version` | Print the version. |
+| `minzo-server backup keygen --out <file>` | Write a new database backup private key to `<file>` (mode 0600; an existing file is refused) and print its public key for a backup job. Needs no settings. See [backup-and-restore.md](docs/backup-and-restore.md#1-make-a-key-pair). |
+| `minzo-server restore --key <file> (--destination-url s3://<bucket>/<key> \| --file <path>) [--endpoint <url>] [--region <name>] [--force] [--accept-master-key-mismatch]` | Replace the database with an encrypted backup, then apply pending migrations. Run it before `serve`. Reads `CI_DATABASE_URL`, and `CI_S3_ENDPOINT`, `CI_S3_REGION` and the `AWS_*` credentials for `--destination-url`. Refuses a database that has tables unless `--force`, a backup from a newer server, and, when `CI_MASTER_KEY` is set and differs from the backup's, unless `--accept-master-key-mismatch`. Needs `pg_restore` and `psql`, which the image has. See [backup-and-restore.md](docs/backup-and-restore.md#restore-into-a-fresh-container). |
+| `minzo-server task import <dir\|zip>` | Import a plugin task bundle: check the folder or zip and its `task.yaml`, store the zip in the object store, record the task and write a `task.import` audit row. Reads the settings of `serve`, needs the object store (`CI_S3_BUCKET`), and applies pending migrations first, like `migrate`. Prints `imported <name> <version> (<name>@<major>)`. Exits 1 on any error, such as a refused bundle or a version imported already. See [plugin-sdk.md](docs/plugin-sdk.md#importing-a-bundle). |
 
 ### Server settings (environment variables)
 
@@ -338,7 +338,7 @@ Set them in `deploy/server/.env` (written by `setup.sh`) or in your container pl
 | `CI_GIT_POLL_WORKERS` | `4` | No | Concurrent git host polls per replica, for connections with `triggerMode` `poll` or `both`. An integer from 1 to 64. See [git-hosts.md](docs/git-hosts.md#35-interval-and-rate-limits). |
 | `CI_LOG_RETENTION_DAYS` | `30` | No | Days to keep a dispatch's log lines after the dispatch finished. An integer from 0 to 3650; `0` keeps them for ever. The leader deletes them once a day, and once at start. A run with a pin keeps its logs until the pin is released; the other retention leases keep artifacts only. A dispatch's secret variables go at the same time, but only once its run is completed, so a run that waits at a manual stage keeps the secret outputs its later stages read. |
 | `CI_HEARTBEAT_TIMEOUT` | `45s` | No | An agent with no heartbeat for this long is marked offline and its running dispatches fail with `AgentLost`. Also the length of the watchdog's grace after a gap ([agents.md](docs/agents.md#heartbeat-long-poll-and-the-watchdog)). A Go duration of at least `15s`. |
-| `CI_AGENT_DIR` | `/usr/share/ci/agents` | No | Folder holding `agenthall-client-linux-amd64`, `agenthall-client-windows-amd64.exe`, `agenthall-client-linux-amd64.tar.gz`, `install-agent.sh` and `install-agent.ps1` (a missing one is not served), served without sign-in at `/download/<name>` with SHA-256 at `<name>.sha256`, and also at the names from before the rename. A `<name>.version` file beside a binary sets the version offered for self-update; without it the server's own version is offered. The server reads each binary's SHA-256 once, at the first update offer, so restart it after replacing a binary. The server image copies in the `agents/` folder of `deploy/server` at build time ([agents.md](docs/agents.md#building-and-publishing-agent-binaries)). The Downloads page lists the files present (`GET /api/agent-packages`, [ADR 0041](docs/adr/0041-agent-downloads-page.md)). |
+| `CI_AGENT_DIR` | `/usr/share/ci/agents` | No | Folder holding `minzo-client-linux-amd64`, `minzo-client-windows-amd64.exe`, `minzo-client-linux-amd64.tar.gz`, `install-agent.sh` and `install-agent.ps1` (a missing one is not served), served without sign-in at `/download/<name>` with SHA-256 at `<name>.sha256`, and also at the names from before the rename. A `<name>.version` file beside a binary sets the version offered for self-update; without it the server's own version is offered. The server reads each binary's SHA-256 once, at the first update offer, so restart it after replacing a binary. The server image copies in the `agents/` folder of `deploy/server` at build time ([agents.md](docs/agents.md#building-and-publishing-agent-binaries)). The Downloads page lists the files present (`GET /api/agent-packages`, [ADR 0041](docs/adr/0041-agent-downloads-page.md)). |
 | `CI_DEMO_PASSWORD` | generated | No | Password of every demo user, read by `seed-demo` only. Empty: `seed-demo` generates one and prints it once. Never applied to a demo user that already exists. |
 | `CI_SESSION_TTL` | `12h` | No | Idle timeout of a UI session: a session unused for this long ends. A positive Go duration such as `12h` or `30m`. Sessions also end 7 days after login, whatever this value. |
 | `CI_TRUSTED_PROXIES` | empty | No | Comma-separated CIDRs or addresses of the reverse proxies in front of the server. When the TCP peer is one of them, the client address for the login rate limit is the rightmost `X-Forwarded-For` entry that is not ([rbac.md](docs/rbac.md#login-rate-limit)). Empty means the peer is always the client. List only the proxies themselves: any host in the list can choose the address the limit counts. |
@@ -348,7 +348,7 @@ Set them in `deploy/server/.env` (written by `setup.sh`) or in your container pl
 | `CI_SMTP_TLS` | `starttls`, or `tls` when `CI_SMTP_PORT` is `465` | No | `starttls`: the connection upgrades to TLS before the login or the message, and the send fails when the server does not offer STARTTLS. `tls`: the connection is encrypted from the first byte (implicit TLS, usually port 465). `none`: no encryption, for a relay on a trusted network; with `CI_SMTP_USERNAME` set, the login is then refused unless the server is on the same host, since the password would cross the network in clear text. The server certificate is always checked against `CI_SMTP_HOST`. |
 | `CI_SMTP_USERNAME` | — | No | Login name (SMTP `AUTH PLAIN`). Set it together with `CI_SMTP_PASSWORD`, or neither. |
 | `CI_SMTP_PASSWORD` | — | No | Login password. Never written to a log, an error message or the audit log. |
-| `CI_SMTP_FROM` | — | When `CI_SMTP_HOST` is set | The sender address, such as `agenthall@example.internal` or `AgentHall <agenthall@example.internal>`. |
+| `CI_SMTP_FROM` | — | When `CI_SMTP_HOST` is set | The sender address, such as `minzo@example.internal` or `AgentHall <minzo@example.internal>`. |
 
 \* TLS is required on every connection. Set both `CI_TLS_CERT` and `CI_TLS_KEY`, or neither and
 terminate TLS at a reverse proxy in front of the server; setting only one stops the server at
@@ -390,11 +390,11 @@ markers, or pruned and swept objects keep using space.
 
 | Command | Purpose |
 |---|---|
-| `agenthall-client configure ...` | Register with the server and write the local config. Flags below. Run it as root or Administrator; on macOS as the build user. |
-| `agenthall-client run` | Run the heartbeat and job poll in the foreground until stopped (containers, debugging). Logs to standard error. The services run this command. |
-| `agenthall-client service install` | Creates or updates the `agenthall` service, gives its account the work folder and `agent.key`, and configures restart after an update handoff. See [agents.md](docs/agents.md#linux-install). |
-| `agenthall-client service uninstall` | Stop and remove the service. Nothing to remove is not an error. |
-| `agenthall-client version` | Print the agent version. |
+| `minzo-client configure ...` | Register with the server and write the local config. Flags below. Run it as root or Administrator; on macOS as the build user. |
+| `minzo-client run` | Run the heartbeat and job poll in the foreground until stopped (containers, debugging). Logs to standard error. The services run this command. |
+| `minzo-client service install` | Creates or updates the `minzo` service, gives its account the work folder and `agent.key`, and configures restart after an update handoff. See [agents.md](docs/agents.md#linux-install). |
+| `minzo-client service uninstall` | Stop and remove the service. Nothing to remove is not an error. |
+| `minzo-client version` | Print the agent version. |
 
 Exit codes: `0` stopped or done, `1` failure, `2` usage error, `3` the server refused the agent's
 secret (run `configure` again). Neither service restarts on `3`.
@@ -402,7 +402,7 @@ secret (run `configure` again). Neither service restarts on `3`.
 ### Agent `configure` options
 
 ```sh
-agenthall-client configure --url https://ci.example --token rt_xxx --pool windows-iis-prod \
+minzo-client configure --url https://ci.example --token rt_xxx --pool windows-iis-prod \
                    [--name web-01] [--work D:\ci\_work] \
                     [--environment production [--tags iis,web]] [--capability key=value ...]
                     [--env NAME ... | --no-env]
@@ -414,7 +414,7 @@ agenthall-client configure --url https://ci.example --token rt_xxx --pool window
 | `--token` | Yes | Registration token (`rt_...`). Tokens are scoped to pools and environments, expire, may have a use limit, and can be revoked. |
 | `--pool` | Yes | Pool to join. The token must allow it. If the token has `autoCreate`, a missing pool is created. |
 | `--name` | No | Agent name, unique within the pool ignoring case: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`. Default: the host name. |
-| `--work` | No | Work folder. Default: `_work` beside the agenthall-client executable. A relative path is resolved beside the executable. |
+| `--work` | No | Work folder. Default: `_work` beside the minzo-client executable. A relative path is resolved beside the executable. |
 | `--environment` | No | One environment to join as a `virtualMachine` resource: a bare name, which must match exactly one of the token's environments, or `project/environment`. The token must allow it. |
 | `--tags` | No | Comma-separated tags for the environment resource, for example `iis,web`. Needs `--environment`. Deployment jobs select targets by tags. |
 | `--capability` | No | Capability as `key=value`, matched by job `demands`. Repeatable. Reported with the detected capabilities, replacing a detected one with the same name. Admins set user capabilities with `PATCH /api/agents/{id}`. |
@@ -426,14 +426,14 @@ agenthall-client configure --url https://ci.example --token rt_xxx --pool window
 
 | Variable | Default | Required | Description |
 |---|---|---|---|
-| `CI_AGENT_CONFIG_DIR` | `/etc/agenthall` on Linux, `C:\ProgramData\agenthall` on Windows, `~/agenthall` on macOS | No | Config folder holding `agent.json`, `agent.key` and `env.json`. An old `ci-agent` folder is still read for migration. |
+| `CI_AGENT_CONFIG_DIR` | `/etc/minzo` on Linux, `C:\ProgramData\minzo` on Windows, `~/minzo` on macOS | No | Config folder holding `agent.json`, `agent.key` and `env.json`. An old `ci-agent` folder is still read for migration. |
 
-`agenthall-client` reads no other `CI_` variable.
+`minzo-client` reads no other `CI_` variable.
 
 Bootstrap scripts ([deploy/client/cloud-init.yaml](deploy/client/cloud-init.yaml),
 [deploy/client/user-data.ps1](deploy/client/user-data.ps1)) use shell variables such as `CI_URL`,
 `CI_REG_TOKEN`, `CI_POOL`, `CI_ENVIRONMENT` and `CI_TAGS`. They only feed the `configure` command
-line; `agenthall-client` does not read them. The cloud-init example deletes its env file after
+line; `minzo-client` does not read them. The cloud-init example deletes its env file after
 `configure`. See [agents.md](docs/agents.md).
 
 | File or folder | Contents | Protection |
@@ -441,9 +441,9 @@ line; `agenthall-client` does not read them. The cloud-init example deletes its 
 | `agent.json` | `url`, `agentId`, `poolId`, `name`, `pool`, `work`, capabilities and timing | Linux: mode `0644`, owner root. Windows: inherits the config folder's DACL. |
 | `agent.key` | Ed25519 PKCS#8 private key | Mode `0600`; service account only (SYSTEM and Administrators on Windows). |
 | `env.json` | PATH plus repeatable `--env NAME` selections | Mode `0600`; service account only (SYSTEM and Administrators on Windows). |
-| `<work>/` | Job workspaces and the task cache | Linux: owned by `agenthall`. Windows: owner Administrators, DACL `D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)`. |
+| `<work>/` | Job workspaces and the task cache | Linux: owned by `minzo`. Windows: owner Administrators, DACL `D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)`. |
 
-These files live in `/etc/agenthall` on Linux, `C:\ProgramData\agenthall` on Windows and `~/agenthall` on macOS, or in `CI_AGENT_CONFIG_DIR`.
+These files live in `/etc/minzo` on Linux, `C:\ProgramData\minzo` on Windows and `~/minzo` on macOS, or in `CI_AGENT_CONFIG_DIR`.
 
 ### Website menus
 
@@ -484,7 +484,7 @@ Full guide: [docs/backup-and-restore.md](docs/backup-and-restore.md). Design: [A
 
 1. Make a key pair on a trusted machine and keep the private key offline:
    ```sh
-   docker run --rm -v "$PWD:/k" agenthall-server:local backup keygen --out /k/backup.key
+   docker run --rm -v "$PWD:/k" minzo-server:local backup keygen --out /k/backup.key
    # prints the public key; backup.key is the private key (mode 0600)
    ```
 2. **Administration > Database backups > Destinations > Add**: an S3 bucket other than `CI_S3_BUCKET`, or a local folder under `CI_BACKUP_DIR` (it sits on the same host as the database, so copy it off the host). **Test** it.
@@ -543,12 +543,12 @@ Settings on the same screen:
 ## Repository layout
 
 The server and the agent are two Go modules that share the module path
-`github.com/batikair/pipelines`. Each test sits next to the code it checks.
+`minzo.dev/minzo`. Each test sits next to the code it checks.
 
 ```
 LICENSE  NOTICE  README.md
 deploy/server/        the server module and its install folder
-  cmd/agenthall-server/   serve | migrate | bootstrap-admin | audit verify | version
+  cmd/minzo-server/   serve | migrate | bootstrap-admin | audit verify | version
   internal/pipeline/      schema, template, expr, plan, cron
   internal/protocol/      agent <-> server DTOs (versioned "v1"), also in deploy/client
   internal/mask/          secret masker, also in deploy/client
@@ -558,20 +558,20 @@ deploy/server/        the server module and its install folder
                           dispatcher, gitprovider, gitproxy, guide, leader, objects, rbac,
                           retention, runs, scheduler, secrets, servertasks, store, tasks, watchdog
   migrations/             SQL migrations (0001_init.sql ...)
-  web/                    React SPA (Vite, Tailwind CSS), embedded in agenthall-server; e2e/ holds
+  web/                    React SPA (Vite, Tailwind CSS), embedded in minzo-server; e2e/ holds
                           the browser tests
   test/e2e/               end-to-end scenario on real containers (run.sh)
   scripts/                dev.sh, testdb.sh, web.sh, combined.sh
   Dockerfile  docker-compose.yml  setup.sh  agents/ (agent binaries)
 deploy/client/        the agent module and its install folder
-  cmd/agenthall-client/   configure | run | service install/uninstall | version
+  cmd/minzo-client/   configure | run | service install/uninstall | version
   internal/agent/         config, registration, heartbeat, poll, capabilities, service,
                           executor (workspace, tasks, logging commands, git)
-  sdk/                    plugin task SDKs (Node, PowerShell), embedded in agenthall-client
-  build-agents.sh  install-agent.sh/.ps1  cloud-init.yaml  user-data.ps1  agenthall.service
+  sdk/                    plugin task SDKs (Node, PowerShell), embedded in minzo-client
+  build-agents.sh  install-agent.sh/.ps1  cloud-init.yaml  user-data.ps1  minzo.service
 examples/             example pipelines, templates, scripts and a plugin
 docs/                 documentation (index below)
-tools/migrate/        agenthall-migrate, a separate Go module
+tools/migrate/        minzo-migrate, a separate Go module
 ```
 
 Component-level detail is in [docs/architecture.md](docs/architecture.md).
@@ -610,7 +610,7 @@ cd deploy/server
 scripts/combined.sh scripts/dev.sh go test -tags integration ./internal/...
 ```
 
-The server image builds from its folder with `docker build -t agenthall-server:local deploy/server`.
+The server image builds from its folder with `docker build -t minzo-server:local deploy/server`.
 The Dockerfile builds the web UI in a Node stage first, so the image always carries it.
 
 The web UI's JavaScript steps run in pinned Docker images through `scripts/web.sh`, so Node is
@@ -635,12 +635,12 @@ It needs only bash and Docker, and removes what it created when it exits:
 cd deploy/server && scripts/combined.sh test/e2e/run.sh
 ```
 
-`agenthall-migrate` is a separate Go module in `tools/migrate/`, so `make` does not build or test it.
+`minzo-migrate` is a separate Go module in `tools/migrate/`, so `make` does not build or test it.
 Its tests read `docs/migration/`, and `go generate` there rewrites `tasks_gen.go` from those
 tables. On a host without Go, run the same commands in `golang:1.27` with the repository mounted:
 
 ```sh
-cd tools/migrate && go test ./... && go build -o agenthall-migrate .
+cd tools/migrate && go test ./... && go build -o minzo-migrate .
 docker run --rm -v "$PWD:/w" -w /w/tools/migrate golang:1.27 go test ./...   # from the repository root
 ```
 
@@ -669,7 +669,7 @@ docker run --rm -v "$PWD:/w" -w /w/tools/migrate golang:1.27 go test ./...   # f
 | [docs/environments-and-approvals.md](docs/environments-and-approvals.md) | Checks, Pending Approval, locks |
 | [docs/artifacts-and-redeploy.md](docs/artifacts-and-redeploy.md) | Immutable artifacts, redeploy guard |
 | [docs/tasks/README.md](docs/tasks/README.md) | Task catalogue and tiers, one page per task |
-| [docs/migration/README.md](docs/migration/README.md) | Converting existing pipeline YAML with `agenthall-migrate` |
+| [docs/migration/README.md](docs/migration/README.md) | Converting existing pipeline YAML with `minzo-migrate` |
 
 **Operators and integrators**
 
@@ -699,7 +699,7 @@ docker run --rm -v "$PWD:/w" -w /w/tools/migrate golang:1.27 go test ./...   # f
 | [examples/nightly-db-maintenance/](examples/nightly-db-maintenance/pipeline.yml) | Agentless job, `ManualApproval@1`, schedules, pipeline resource trigger |
 | [examples/plugins/webhook-notify/](examples/plugins/webhook-notify/) | Plugin task bundle |
 | [examples/environment-checks/](examples/environment-checks/production.json) | A production environment's check list |
-| [deploy/client/](deploy/client/) | Agent build and bootstrap: `build-agents.sh`, `cloud-init.yaml`, `user-data.ps1`, `agenthall.service` |
+| [deploy/client/](deploy/client/) | Agent build and bootstrap: `build-agents.sh`, `cloud-init.yaml`, `user-data.ps1`, `minzo.service` |
 
 ## License
 

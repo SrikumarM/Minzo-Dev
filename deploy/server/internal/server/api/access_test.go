@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/server/rbac"
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/rbac"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // TestAccess covers AE1 and AE3: an item outside the caller's Own view scope is hidden, and a

@@ -44,10 +44,10 @@ jobs and runs them, and `backups.restore` restores. Only Admin holds them by def
 On a machine you trust, with the server image:
 
 ```sh
-docker compose run --rm -v "$PWD:/keys" --user "$(id -u)" server backup keygen --out /keys/agenthall-backup.key
+docker compose run --rm -v "$PWD:/keys" --user "$(id -u)" server backup keygen --out /keys/minzo-backup.key
 ```
 
-The command writes the private key to `agenthall-backup.key` with mode 0600, and prints one line
+The command writes the private key to `minzo-backup.key` with mode 0600, and prints one line
 starting `agenthall-backup-public:`. That line is the public key, and it goes into the backup job.
 
 Keep the private key away from the server:
@@ -69,7 +69,7 @@ Go to **Administration > Database backups > Destinations > Add destination** and
 - **Bucket**: a bucket only for backups. The artifact bucket is refused, because artifact
   retention and lifecycle rules must never touch backups. Create the bucket first in your
   storage. A lifecycle rule or object lock on it is a good second line of defence.
-- **Prefix** (optional): a folder in the bucket, for example `agenthall/prod`.
+- **Prefix** (optional): a folder in the bucket, for example `minzo/prod`.
 - **Region** and **Endpoint** (optional): only when the bucket is somewhere other than the
   artifact store. Empty uses `CI_S3_REGION` and `CI_S3_ENDPOINT`.
 
@@ -86,7 +86,7 @@ Since 2026-11-10 ([ADR 0050](adr/0050-local-backup-destinations.md)). A local de
 folder on the server's host, under `CI_BACKUP_DIR` (default `/var/lib/ci/backups`, the `backups`
 volume in `docker-compose.yml`).
 
-- **Folder**: a relative path under `CI_BACKUP_DIR`, for example `prod` or `agenthall/prod`: up to
+- **Folder**: a relative path under `CI_BACKUP_DIR`, for example `prod` or `minzo/prod`: up to
   200 letters, digits, `.`, `_`, `-` and `/`. A path that starts with `/`, has a `.` or `..`
   segment, or leads out of `CI_BACKUP_DIR` through a symlink is refused.
 
@@ -137,9 +137,9 @@ the private key file, and the old `.env` (at least `CI_MASTER_KEY`).
 2. Restore, with the key file mounted read-only:
 
    ```sh
-   docker compose run --rm -v "$PWD/agenthall-backup.key:/keys/backup.key:ro" server \
+   docker compose run --rm -v "$PWD/minzo-backup.key:/keys/backup.key:ro" server \
      restore --key /keys/backup.key \
-     --destination-url s3://my-backups/agenthall/prod/nightly/20261105T020000Z-42.agenthall-backup
+     --destination-url s3://my-backups/minzo/prod/nightly/20261105T020000Z-42.agenthall-backup
    ```
 
    For a copy of the file on disk, use `--file /keys/backup.agenthall-backup` instead of

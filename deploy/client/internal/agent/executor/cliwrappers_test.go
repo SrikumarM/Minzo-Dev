@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // writeTool writes a sh script name into dir that prints its folder and each argument, then runs

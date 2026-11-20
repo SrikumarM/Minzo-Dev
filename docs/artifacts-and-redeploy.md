@@ -94,7 +94,7 @@ Steps:
 sequenceDiagram
     autonumber
     participant A as Agent (ArtifactPublish@1)
-    participant S as agenthall-server
+    participant S as minzo-server
     participant D as PostgreSQL
     participant O as Object storage
     A->>A: tar + gzip to a temp file, sha256 while writing
@@ -153,7 +153,7 @@ Agents reach the object-storage endpoint (`CI_S3_PUBLIC_ENDPOINT`) directly with
 sequenceDiagram
     autonumber
     participant A as Agent (ArtifactDownload@1 / deploy hook)
-    participant S as agenthall-server
+    participant S as minzo-server
     participant D as PostgreSQL
     participant O as Object storage
     A->>S: POST /api/agent/v1/artifacts/resolve {dispatchId, buildType:"current", artifact:"drop"}

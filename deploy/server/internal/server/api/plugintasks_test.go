@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/server/objects/objectstest"
-	"github.com/batikair/pipelines/internal/server/store"
-	"github.com/batikair/pipelines/internal/server/tasks"
+	"minzo.dev/minzo/internal/server/objects/objectstest"
+	"minzo.dev/minzo/internal/server/store"
+	"minzo.dev/minzo/internal/server/tasks"
 )
 
 // pluginBundle is the example plugin's bundle zip at version, as POST /api/tasks/import takes it.

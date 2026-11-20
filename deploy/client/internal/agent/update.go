@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // StageUpdate downloads u beside the running executable, verifies its SHA-256 and that it starts
@@ -78,7 +78,7 @@ func startsAs(ctx context.Context, file, version string) error {
 	if err != nil {
 		return fmt.Errorf("the downloaded binary did not start: %w", err)
 	}
-	if want := "agenthall-client " + version; strings.TrimSpace(string(out)) != want {
+	if want := "minzo-client " + version; strings.TrimSpace(string(out)) != want {
 		return fmt.Errorf("the downloaded binary reports %q, want %q", strings.TrimSpace(string(out)), want)
 	}
 	return nil

@@ -5,7 +5,7 @@ package agent
 import (
 	"testing"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // The server warns on runs published by an agent without this capability, so every build reports it.

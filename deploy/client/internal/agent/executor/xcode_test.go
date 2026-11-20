@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // TestXcodeBuild: xcodebuild gets the workspace (or a project by its extension), scheme,

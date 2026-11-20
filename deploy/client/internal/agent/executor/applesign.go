@@ -24,7 +24,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // InstallSigningCertificate@1 and InstallProvisioningProfile@1 (docs/tasks/), built in batch

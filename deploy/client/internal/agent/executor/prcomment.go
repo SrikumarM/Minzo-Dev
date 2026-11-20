@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // PullRequestComment@1 (docs/tasks/PullRequestComment.md, batch T3-4) posts a comment through the

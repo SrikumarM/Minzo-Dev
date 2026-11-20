@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/agent/executor"
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/agent/executor"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 var _ executor.ReportClient = (*Client)(nil)

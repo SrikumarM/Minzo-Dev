@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/gittest"
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/gittest"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 const checkoutToken = "cjt_checkout_token_1"

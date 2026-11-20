@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 const libSteps = "steps:\n  - script: echo from the library\n"
@@ -244,7 +244,7 @@ func TestTemplateLibraries(t *testing.T) {
 	}
 	e.call("POST", at+"/pull", map[string]any{"project": "platform", "connection": "repos", "repo": "team/tpl2", "branch": "main", "folder": "../x"}).want(http.StatusBadRequest)
 	// A folder with no YAML files, such as a branch name typed as the folder, adds no empty version.
-	e.call("POST", at+"/pull", map[string]any{"project": "platform", "connection": "repos", "repo": "team/tpl2", "branch": "main", "folder": "srikumar/v5"}).want(http.StatusUnprocessableEntity)
+	e.call("POST", at+"/pull", map[string]any{"project": "platform", "connection": "repos", "repo": "team/tpl2", "branch": "main", "folder": "release/v5"}).want(http.StatusUnprocessableEntity)
 
 	got := e.call("GET", at, nil).want(http.StatusOK).json()
 	if s := got["sync"].(map[string]any); s["project"] != "platform" || s["connection"] != "repos" || s["repo"] != "team/tpl2" || s["folder"] != "ci" || s["commit"] != pulled["commit"] {

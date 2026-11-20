@@ -28,7 +28,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // authServer is a basic-auth HTTP file server: GET reads, PUT writes. Every request without

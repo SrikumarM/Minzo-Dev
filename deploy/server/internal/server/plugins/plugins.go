@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package plugins imports plugin task bundles (ADR 0029): agenthall-server task import and
+// Package plugins imports plugin task bundles (ADR 0029): minzo-server task import and
 // POST /api/tasks/import share Import.
 package plugins
 
@@ -15,9 +15,9 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/batikair/pipelines/internal/server/objects"
-	"github.com/batikair/pipelines/internal/server/store"
-	"github.com/batikair/pipelines/internal/server/tasks"
+	"minzo.dev/minzo/internal/server/objects"
+	"minzo.dev/minzo/internal/server/store"
+	"minzo.dev/minzo/internal/server/tasks"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )

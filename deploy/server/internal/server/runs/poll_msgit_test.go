@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/batikair/pipelines/internal/server/gitprovider"
-	"github.com/batikair/pipelines/internal/server/gitprovider/gittest"
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/server/gitprovider"
+	"minzo.dev/minzo/internal/server/gitprovider/gittest"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // A host API that lists no pull requests, for a connection whose host cannot be reached by webhook.

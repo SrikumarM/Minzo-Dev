@@ -54,7 +54,7 @@ const (
 )
 
 // ServiceUser is the account the Linux service runs as.
-const ServiceUser = "agenthall"
+const ServiceUser = "minzo"
 
 // Security descriptors applied on Windows (KTD11). The service runs as
 // LocalSystem, so only SYSTEM and Administrators may read the secret or change the files the
@@ -67,13 +67,13 @@ const (
 )
 
 // ConfigDir returns the config directory configure writes: CI_AGENT_CONFIG_DIR when set, else
-// /etc/agenthall, %ProgramData%\agenthall, or on macOS ~/agenthall, because there the agent runs as
+// /etc/minzo, %ProgramData%\minzo, or on macOS ~/minzo, because there the agent runs as
 // the build user.
 func ConfigDir(getenv func(string) string) string {
 	if d := getenv("CI_AGENT_CONFIG_DIR"); d != "" {
 		return d
 	}
-	return defaultDir(getenv, "agenthall")
+	return defaultDir(getenv, "minzo")
 }
 
 // LoadDir returns the config directory run and service install read: ConfigDir, or the folder of an
@@ -154,7 +154,7 @@ func Load(dir string) (Config, Credentials, error) {
 		return c, cr, err
 	}
 	if c.URL == "" || c.AgentID == 0 || cr.Secret == "" && len(cr.PrivateKey) == 0 {
-		return c, cr, fmt.Errorf("%s is incomplete; run agenthall-client configure again", dir)
+		return c, cr, fmt.Errorf("%s is incomplete; run minzo-client configure again", dir)
 	}
 	if c.InstallID != "" && !installID.MatchString(c.InstallID) {
 		return c, cr, fmt.Errorf("%s: installId must be 32 lower-case hex digits", filepath.Join(dir, ConfigFile))
@@ -207,7 +207,7 @@ func InstallIDOf(c Config) (string, error) {
 func readJSON(path string, v any) error {
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return fmt.Errorf("%w; run agenthall-client configure first", err)
+		return fmt.Errorf("%w; run minzo-client configure first", err)
 	}
 	if err := json.Unmarshal(b, v); err != nil {
 		return fmt.Errorf("%s: %w", path, err)
@@ -254,7 +254,7 @@ func CleanWork(work string) error {
 
 // Save writes agent.json and credentials.json into dir. Each file is written to a temporary file
 // that is renamed into place, and credentials.json has its final protection from its creation:
-// mode 0600 on Linux and macOS, CredentialsSDDL on Windows. When the agenthall user exists and this process
+// mode 0600 on Linux and macOS, CredentialsSDDL on Windows. When the minzo user exists and this process
 // may change owners, credentials.json is given to it; agent.json stays with root, which reads its
 // work path during service install.
 func Save(dir string, c Config, cr Credentials) error {

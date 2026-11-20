@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/pipeline/plan"
-	"github.com/batikair/pipelines/internal/pipeline/ytree"
+	"minzo.dev/minzo/internal/pipeline/plan"
+	"minzo.dev/minzo/internal/pipeline/ytree"
 )
 
 var update = flag.Bool("update", false, "rewrite the stored expected Plans; review every change before committing")

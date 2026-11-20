@@ -9,9 +9,9 @@ import (
 	"testing/fstest"
 	"time"
 
-	"github.com/batikair/pipelines/internal/server/store"
-	"github.com/batikair/pipelines/internal/server/store/storetest"
-	"github.com/batikair/pipelines/migrations"
+	"minzo.dev/minzo/internal/server/store"
+	"minzo.dev/minzo/internal/server/store/storetest"
+	"minzo.dev/minzo/migrations"
 )
 
 // TestNamesMigration covers migration 0012 (ADR 0025): on a 0011 schema with data, the three plain

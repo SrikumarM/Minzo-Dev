@@ -9,7 +9,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 func buildPublishStep(inputs map[string]string) map[string]any {

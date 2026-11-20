@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/batikair/pipelines/internal/pipeline/diag"
+	"minzo.dev/minzo/internal/pipeline/diag"
 )
 
 // TestImageSignCompile: command sign is a compile error, with plugin set or left to its default,

@@ -18,8 +18,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/batikair/pipelines/internal/pipeline/expr"
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/pipeline/expr"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // Container jobs (ADR 0030, docs/agents.md#container-jobs). The Initialize containers step the

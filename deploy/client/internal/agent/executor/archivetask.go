@@ -17,7 +17,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/batikair/pipelines/internal/protocol"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // runFileArchive packs rootFolderOrFile into archiveFile as zip, tar or tar.gz (R5, KTD3). An

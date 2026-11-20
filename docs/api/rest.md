@@ -39,7 +39,7 @@ Field names in the response examples follow the data model. The examples show th
 | Item | Rule |
 |---|---|
 | Base URL | `https://ci.example.internal/api` |
-| Agent downloads | `GET /download/{name}` serves `agenthall-client-linux-amd64` and `agenthall-client-windows-amd64.exe` without sign-in, `agenthall-client-linux-amd64.tar.gz`, `install-agent.sh` and `install-agent.ps1` (since 2026-11-01, [ADR 0041](../adr/0041-agent-downloads-page.md)), and the same files under their names from before the rename, `ci-agent-linux-amd64` and `ci-agent-windows-amd64.exe` ([ADR 0032](../adr/0032-product-name-agenthall.md)); any other name is `404` ([../agents.md](../agents.md)) |
+| Agent downloads | `GET /download/{name}` serves `minzo-client-linux-amd64` and `minzo-client-windows-amd64.exe` without sign-in, `minzo-client-linux-amd64.tar.gz`, `install-agent.sh` and `install-agent.ps1` (since 2026-11-01, [ADR 0041](../adr/0041-agent-downloads-page.md)), and the same files under their names from before the rename, `ci-agent-linux-amd64` and `ci-agent-windows-amd64.exe` ([ADR 0032](../adr/0032-product-name-agenthall.md)); any other name is `404` ([../agents.md](../agents.md)) |
 | Other paths | A `GET` outside `/api/` and `/download/` answers the web UI's page, never a JSON `404` ([../web-ui.md](../web-ui.md)) |
 | Format | JSON, UTF-8. Send `Content-Type: application/json` with a body |
 | Timestamps | RFC 3339, UTC: `2026-10-20T08:40:02Z` |
@@ -1958,7 +1958,7 @@ Permission: `agents.view`, global role. Lists the files of the server's agents f
 {
   "serverUrl": "https://ci.example.com",
   "items": [
-    {"name": "agenthall-client-linux-amd64", "os": "linux", "arch": "amd64", "version": "1.0.0", "size": 12582912, "sha256": "9f2c..."},
+    {"name": "minzo-client-linux-amd64", "os": "linux", "arch": "amd64", "version": "1.0.0", "size": 12582912, "sha256": "9f2c..."},
     {"name": "install-agent.ps1", "os": "windows", "size": 9214, "sha256": "41ab..."}
   ]
 }
@@ -2399,7 +2399,7 @@ Items have no `id`: a plugin task is named by its name, as in YAML, and an impor
 
 #### POST /api/tasks/import
 
-Permission: `tasks.import`, global role (Admin). Imports a plugin task bundle, as `agenthall-server task import <dir|zip>` does ([../plugin-sdk.md](../plugin-sdk.md#importing-a-bundle)). The body is the bundle zip itself, with `Content-Type: application/zip`; a folder must be zipped first, with `task.yaml` at the zip's root.
+Permission: `tasks.import`, global role (Admin). Imports a plugin task bundle, as `minzo-server task import <dir|zip>` does ([../plugin-sdk.md](../plugin-sdk.md#importing-a-bundle)). The body is the bundle zip itself, with `Content-Type: application/zip`; a folder must be zipped first, with `task.yaml` at the zip's root.
 
 ```bash
 curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/zip" \
@@ -2602,7 +2602,7 @@ Permission: `audit.verify`, global role. Walks the whole chain in sequence order
 
 `anchor` is `<seq>:<hash>`, a sequence from 1 and 64 hex digits, taken from an `audit head` server log line or an earlier verify. With it, the verify also fails with `anchor missing` when the chain no longer holds that row with that hash. Only a verify without an anchor stores its result for [GET /api/audit/chain](#get-apiauditchain); an anchored one only returns it. A malformed anchor is `400 bad_request`: `anchor must be <sequence>:<64 hex digits>`.
 
-One verify runs at a time in each server process: a second call while one runs answers `409 busy`. A full walk takes about 20 s at 2 million rows ([TD-93](../tech-debt.md#register)). The command `agenthall-server audit verify [--anchor <seq>:<hash>]` runs the same verify from the shell and exits 0 for a verified chain, 1 for a broken one and 2 for any error.
+One verify runs at a time in each server process: a second call while one runs answers `409 busy`. A full walk takes about 20 s at 2 million rows ([TD-93](../tech-debt.md#register)). The command `minzo-server audit verify [--anchor <seq>:<hash>]` runs the same verify from the shell and exits 0 for a verified chain, 1 for a broken one and 2 for any error.
 
 ### GET /api/audit/chain
 
@@ -2842,7 +2842,7 @@ Permission: `backups.view`. Read-only: the database's size and every table of th
 
 ### POST /api/backups/jobs
 
-Permission: `backups.manage`. Body `{"name", "destinationId", "cron", "keepLast", "enabled", "publicKey"}`. `cron` has five fields and is read in UTC. `keepLast`, 1 to 1000, is how many succeeded backups the job keeps; older ones are deleted from the bucket after each success. `enabled` defaults to `true`. `publicKey` is the line `agenthall-server backup keygen` prints. `400 bad_request` for any of them out of shape, `404 not_found` for an unknown destination, `409 conflict` for a taken name. Answers `201` with the job.
+Permission: `backups.manage`. Body `{"name", "destinationId", "cron", "keepLast", "enabled", "publicKey"}`. `cron` has five fields and is read in UTC. `keepLast`, 1 to 1000, is how many succeeded backups the job keeps; older ones are deleted from the bucket after each success. `enabled` defaults to `true`. `publicKey` is the line `minzo-server backup keygen` prints. `400 bad_request` for any of them out of shape, `404 not_found` for an unknown destination, `409 conflict` for a taken name. Answers `201` with the job.
 
 ### PUT /api/backups/jobs/{id}
 

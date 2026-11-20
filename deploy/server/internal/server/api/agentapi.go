@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/batikair/pipelines/internal/protocol"
-	"github.com/batikair/pipelines/internal/server/auth"
-	"github.com/batikair/pipelines/internal/server/store"
+	"minzo.dev/minzo/internal/protocol"
+	"minzo.dev/minzo/internal/server/auth"
+	"minzo.dev/minzo/internal/server/store"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -107,7 +107,7 @@ func (s *Server) agentGate(c *agentCall, rt agentRoute) error {
 
 var (
 	errAgentUnauthorized = &apiError{status: http.StatusUnauthorized, code: protocol.CodeUnauthorized,
-		msg: "the server refused this agent's credential; run agenthall-client configure again"}
+		msg: "the server refused this agent's credential; run minzo-client configure again"}
 	errJobToken = &apiError{status: http.StatusUnauthorized, code: protocol.CodeJobTokenInvalid,
 		msg: "the job token is not valid for a running dispatch of this agent"}
 )
