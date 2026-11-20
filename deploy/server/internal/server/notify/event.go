@@ -68,9 +68,9 @@ func (e Event) Title() string {
 		return fmt.Sprintf("Agent %s (pool %s) is offline", e.Agent, e.Pool)
 	}
 	if e.Project == "" { // a personal channel
-		return "Test notification from AgentHall"
+		return "Test notification from Minzo Dev"
 	}
-	return "Test notification from AgentHall for project " + e.Project
+	return "Test notification from Minzo Dev for project " + e.Project
 }
 
 // shortcut: every matching event is one message, with no digest, rate limit or de-duplication key (a matrix

@@ -2,5 +2,5 @@
   "chat_id": "-1001234567890",
   "disable_web_page_preview": true,
   "parse_mode": "HTML",
-  "text": "❌ \u003cb\u003eRun failed: a\u0026lt;b\u0026gt;\u0026amp;c #20261101.1 on main\u003c/b\u003e\nProject: web\nPipeline: a\u0026lt;b\u0026gt;\u0026amp;c\nRun: Fix the login\nBranch: main\nResult: Failed\nQueued by: Alice\nDuration: 3m12s\n\u003ca href=\"https://ci.example/runs/7\"\u003eOpen in AgentHall\u003c/a\u003e"
+  "text": "❌ \u003cb\u003eRun failed: a\u0026lt;b\u0026gt;\u0026amp;c #20261101.1 on main\u003c/b\u003e\nProject: web\nPipeline: a\u0026lt;b\u0026gt;\u0026amp;c\nRun: Fix the login\nBranch: main\nResult: Failed\nQueued by: Alice\nDuration: 3m12s\n\u003ca href=\"https://ci.example/runs/7\"\u003eOpen in Minzo Dev\u003c/a\u003e"
 }

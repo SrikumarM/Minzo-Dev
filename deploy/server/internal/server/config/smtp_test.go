@@ -28,7 +28,7 @@ func TestSMTPSettings(t *testing.T) {
 	}{
 		{"defaults", []string{"CI_SMTP_HOST", "mail", "CI_SMTP_FROM", "ci@example.internal"}, "starttls", 587},
 		{"port 465 is implicit TLS", []string{"CI_SMTP_HOST", "mail", "CI_SMTP_FROM", "ci@example.internal", "CI_SMTP_PORT", "465"}, "tls", 465},
-		{"tls mode takes 465", []string{"CI_SMTP_HOST", "mail", "CI_SMTP_FROM", "AgentHall <ci@example.internal>", "CI_SMTP_TLS", "tls"}, "tls", 465},
+		{"tls mode takes 465", []string{"CI_SMTP_HOST", "mail", "CI_SMTP_FROM", "Minzo Dev <ci@example.internal>", "CI_SMTP_TLS", "tls"}, "tls", 465},
 		{"relay", []string{"CI_SMTP_HOST", "relay", "CI_SMTP_FROM", "ci@example.internal", "CI_SMTP_PORT", "25", "CI_SMTP_TLS", "none"}, "none", 25},
 		{"login", []string{"CI_SMTP_HOST", "mail", "CI_SMTP_FROM", "ci@example.internal", "CI_SMTP_USERNAME", "u", "CI_SMTP_PASSWORD", "p"}, "starttls", 587},
 	} {

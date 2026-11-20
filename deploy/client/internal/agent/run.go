@@ -21,7 +21,7 @@ import (
 var ErrRefused = errors.New("the server refused this agent's credential; run minzo-client configure again")
 
 // ErrUpdateReady asks the command to exit after a verified replacement has been staged.
-var ErrUpdateReady = errors.New("an AgentHall update is ready; restart the service")
+var ErrUpdateReady = errors.New("a Minzo Dev update is ready; restart the service")
 
 // Loop is a running agent: a heartbeat every Heartbeat, and one job poll at a time while idle.
 type Loop struct {

@@ -93,7 +93,7 @@ func NewClient(base, secret string) *Client {
 func (c *Client) DownloadUpdate(ctx context.Context, path string, w io.Writer) error {
 	name, ok := strings.CutPrefix(path, "/download/")
 	if !ok || !strings.HasPrefix(name, "minzo-client-") || strings.ContainsAny(name, "/\\?#%:@") || strings.Contains(name, "..") {
-		return fmt.Errorf("update URL %q is not an AgentHall download on this server", path)
+		return fmt.Errorf("update URL %q is not a Minzo Dev download on this server", path)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()

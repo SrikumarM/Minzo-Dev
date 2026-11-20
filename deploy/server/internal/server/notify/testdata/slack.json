@@ -40,7 +40,7 @@
           "value": "3m12s"
         }
       ],
-      "footer": "AgentHall",
+      "footer": "Minzo Dev",
       "title": "Run failed: a\u0026lt;b\u0026gt;\u0026amp;c #20261101.1 on main",
       "title_link": "https://ci.example/runs/7"
     }

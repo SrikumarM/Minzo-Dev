@@ -84,7 +84,7 @@ var (
 	toneCard  = map[string]string{"good": "Good", "bad": "Attention", "wait": "Warning", "info": "Accent"}
 )
 
-const openLabel = "Open in AgentHall"
+const openLabel = "Open in Minzo Dev"
 
 // Message returns the JSON body of event e for a channel of kind; chat is the chat id of a
 // telegram channel. webhook is the event itself; the chat kinds are each platform's own message:
@@ -107,7 +107,7 @@ func Message(kind, chat string, e Event) ([]byte, error) {
 			fields = append(fields, map[string]any{"title": f[0], "value": slackEscape(f[1]), "short": true})
 		}
 		att := map[string]any{"color": fmt.Sprintf("#%06x", toneRGB[t]), "title": slackEscape(title), "fields": fields,
-			"footer": "AgentHall", "fallback": slackEscape(title)}
+			"footer": "Minzo Dev", "fallback": slackEscape(title)}
 		if e.URL != "" {
 			att["title_link"] = e.URL
 		}
@@ -134,7 +134,7 @@ func Message(kind, chat string, e Event) ([]byte, error) {
 		for _, f := range facts(e) {
 			fields = append(fields, map[string]any{"name": f[0], "value": f[1], "inline": true})
 		}
-		embed := map[string]any{"title": title, "color": toneRGB[t], "fields": fields, "footer": map[string]string{"text": "AgentHall"}}
+		embed := map[string]any{"title": title, "color": toneRGB[t], "fields": fields, "footer": map[string]string{"text": "Minzo Dev"}}
 		if e.URL != "" {
 			embed["url"] = e.URL
 		}
@@ -142,7 +142,7 @@ func Message(kind, chat string, e Event) ([]byte, error) {
 			embed["timestamp"] = e.Time.UTC().Format("2006-01-02T15:04:05Z")
 		}
 		// No mentions: a pipeline or branch name must not ping anyone.
-		v = map[string]any{"username": "AgentHall", "embeds": []any{embed}, "allowed_mentions": map[string]any{"parse": []string{}}}
+		v = map[string]any{"username": "Minzo Dev", "embeds": []any{embed}, "allowed_mentions": map[string]any{"parse": []string{}}}
 	case KindGoogleChat:
 		var b strings.Builder
 		b.WriteString(toneEmoji[t] + " *" + slackEscape(title) + "*")
@@ -189,5 +189,5 @@ func Mail(e Event) (subject, body string) {
 	if e.URL != "" {
 		b.WriteString("\n" + e.URL + "\n")
 	}
-	return "[AgentHall] " + clip(strings.NewReplacer("\r", " ", "\n", " ").Replace(e.Title())), b.String()
+	return "[Minzo] " + clip(strings.NewReplacer("\r", " ", "\n", " ").Replace(e.Title())), b.String()
 }

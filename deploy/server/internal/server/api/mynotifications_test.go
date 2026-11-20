@@ -87,7 +87,7 @@ func TestPersonalNotifications(t *testing.T) {
 	r := call(alice, "POST", "/"+id+"/test", nil).want(http.StatusOK).json()
 	seen.Lock()
 	if r["ok"] != true || seen.path != "/bot"+tgToken+"/sendMessage" || !strings.Contains(seen.body, `"chat_id":"@team_alerts"`) ||
-		!strings.Contains(seen.body, "Test notification from AgentHall") {
+		!strings.Contains(seen.body, "Test notification from Minzo Dev") {
 		t.Errorf("test send %v to %s: %s", r, seen.path, seen.body)
 	}
 	seen.Unlock()

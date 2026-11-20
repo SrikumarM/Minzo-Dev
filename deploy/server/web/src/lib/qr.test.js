@@ -14,7 +14,7 @@ test('format and version bits match the standard tables', () => {
   assert.equal(versionBits(10).toString(2).padStart(18, '0'), '001010010011010011');
 });
 
-const URI = 'otpauth://totp/AgentHall:dev.tan?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=AgentHall';
+const URI = 'otpauth://totp/Minzo%20Dev:dev.tan?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Minzo+Dev';
 
 test('an otpauth URI fits version 6 with finders, timing and the dark module in place', () => {
   const m = encode(URI);

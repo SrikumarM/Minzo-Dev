@@ -298,7 +298,7 @@ func TestTOTPVectors(t *testing.T) {
 	if CheckTOTP(secret, TOTPCode(secret, at.Add(-90*time.Second)), at, 0) != 0 || CheckTOTP(secret, "12345", at, 0) != 0 {
 		t.Fatal("too far or too short")
 	}
-	if u := TOTPURI("AgentHall", "dev tan", secret); u != "otpauth://totp/AgentHall:dev%20tan?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=AgentHall" {
+	if u := TOTPURI("Minzo Dev", "dev tan", secret); u != "otpauth://totp/Minzo%20Dev:dev%20tan?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Minzo+Dev" {
 		t.Fatal(u)
 	}
 }

@@ -87,7 +87,7 @@ test.describe('as admin', () => {
     await expect(nav(page).getByRole('button', { name: 'Collapse sidebar' })).toHaveCount(0);
     // order: mark, expand, items, Guide, My account, user
     const ys = [];
-    for (const l of [nav(page).getByRole('link', { name: 'AgentHall', exact: true }), nav(page).getByRole('button', { name: 'Expand sidebar' }), nav(page).getByRole('link', { name: 'Dashboard' }), nav(page).getByRole('link', { name: 'Guide' }), nav(page).getByRole('link', { name: 'My account' }), nav(page).getByRole('button', { name: /^Account menu/ })]) ys.push((await l.boundingBox()).y);
+    for (const l of [nav(page).getByRole('link', { name: 'Minzo Dev', exact: true }), nav(page).getByRole('button', { name: 'Expand sidebar' }), nav(page).getByRole('link', { name: 'Dashboard' }), nav(page).getByRole('link', { name: 'Guide' }), nav(page).getByRole('link', { name: 'My account' }), nav(page).getByRole('button', { name: /^Account menu/ })]) ys.push((await l.boundingBox()).y);
     expect([...ys].sort((a, b) => a - b)).toEqual(ys);
     await shot(page, 'sidebar-rail');
   });

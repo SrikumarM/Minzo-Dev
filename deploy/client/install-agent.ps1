@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 #
-# Installs the AgentHall agent (minzo-client.exe) on this Windows machine as a service. Run it in an
+# Installs the Minzo Dev agent (minzo-client.exe) on this Windows machine as a service. Run it in an
 # elevated PowerShell, from this folder (it uses minzo-client-windows-amd64.exe next to it or in dist\,
 # or downloads it from the server):
 #   .\install-agent.ps1 -Url https://ci.internal.lan -Token rt_... -Pool windows
@@ -36,7 +36,7 @@ else {
     Invoke-WebRequest -UseBasicParsing "$Url/download/minzo-client-windows-amd64.exe" -OutFile $exe
     $expected = ((Invoke-WebRequest -UseBasicParsing "$Url/download/minzo-client-windows-amd64.exe.sha256").Content -split '\s+')[0].ToLowerInvariant()
     $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash.ToLowerInvariant()
-    if ($actual -ne $expected) { Remove-Item -LiteralPath $exe -Force; throw 'AgentHall download checksum mismatch.' }
+    if ($actual -ne $expected) { Remove-Item -LiteralPath $exe -Force; throw 'Minzo Dev download checksum mismatch.' }
 }
 
 # An agent installed under an earlier name: stop and delete its service, and keep its config so the

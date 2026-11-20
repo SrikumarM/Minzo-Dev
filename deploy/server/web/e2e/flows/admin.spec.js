@@ -65,7 +65,7 @@ test.describe('as admin', () => {
     await shot(page, 'users');
 
     await firstSignIn(page, 'contractor.lim', otp, '/account');
-    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveText(['AgentHall', 'Dashboard', 'Pipelines', 'Guide', 'My account']); // Templates is global (ADR 0031)
+    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveText(['Minzo Dev', 'Dashboard', 'Pipelines', 'Guide', 'My account']); // Templates is global (ADR 0031)
   });
 
   test('AE5: the last Admin cannot set their own global role to Viewer, and nothing changes', async ({ page }) => {

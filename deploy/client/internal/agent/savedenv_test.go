@@ -14,14 +14,14 @@ func TestSavedEnvironmentCanBeRemoved(t *testing.T) {
 		t.Skip("the private-file ACL requires an elevated Windows token")
 	}
 	dir := t.TempDir()
-	t.Setenv("AGENTHALL_ENV_TEST", "before")
-	if err := SaveEnv(dir, map[string]string{"AGENTHALL_ENV_TEST": "after"}); err != nil {
+	t.Setenv("MINZO_ENV_TEST", "before")
+	if err := SaveEnv(dir, map[string]string{"MINZO_ENV_TEST": "after"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := ApplyEnv(dir); err != nil {
 		t.Fatal(err)
 	}
-	if got := os.Getenv("AGENTHALL_ENV_TEST"); got != "after" {
+	if got := os.Getenv("MINZO_ENV_TEST"); got != "after" {
 		t.Fatalf("environment = %q, want after", got)
 	}
 	if err := RemoveEnv(dir); err != nil {

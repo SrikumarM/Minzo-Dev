@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package agent is the AgentHall agent's core: its files, its client of the agent API
+// Package agent is the Minzo Dev agent's core: its files, its client of the agent API
 // (docs/api/agent-protocol.md), capability detection and the heartbeat and poll loops.
 package agent
 

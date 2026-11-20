@@ -21,7 +21,7 @@ import (
 const (
 	mfaSecretPurpose  = "mfa.totp"
 	mfaPendingPurpose = "mfa.pending"
-	mfaIssuer         = "AgentHall"
+	mfaIssuer         = "Minzo Dev"
 	mfaPendingTTL     = 5 * time.Minute
 )
 

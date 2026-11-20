@@ -4,7 +4,7 @@
 # Builds the agent binaries minzo-client-linux-amd64 and minzo-client-windows-amd64.exe, their
 # .sha256 and .version files and the Linux package minzo-client-linux-amd64.tar.gz into this folder.
 # The Windows one carries its version details (cmd/minzo-client/versioninfo.rc.in) and, when
-# cmd/minzo-client/agenthall.ico exists, its icon. Run it in the golang:1.27 image from this folder:
+# cmd/minzo-client/minzo.ico exists, its icon. Run it in the golang:1.27 image from this folder:
 #   docker run --rm -v "$PWD:/src" -w /src golang:1.27 sh build-agents.sh
 # VERSION (default 1.0.0) is stamped into both, for example -e VERSION=1.0.1; its leading numbers
 # make the Windows file version.
@@ -28,7 +28,7 @@ trap 'rm -f "$syso" "$rc"' EXIT
 # 1.2.3-rc1 gives 1,2,3,0; a version with no leading number, such as dev, gives 0,0,0,0.
 set -- $(echo "${VERSION%%[!0-9.]*}" | tr . ' ') 0 0 0 0
 icon=""
-[ -f "$dir/agenthall.ico" ] && icon="1 ICON \"$dir/agenthall.ico\""
+[ -f "$dir/minzo.ico" ] && icon="1 ICON \"$dir/minzo.ico\""
 sed -e "s|@VERSION@|$VERSION|g" -e "s|@FILEVERSION@|$1,$2,$3,$4|g" -e "s|@ICON@|$icon|" \
 	"$dir/versioninfo.rc.in" >"$rc"
 # windres preprocesses with the image's cpp, as no mingw gcc is installed. Go links a .syso in the
@@ -40,7 +40,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$ldflags" -o 
 CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$ldflags" -o minzo-client-windows-amd64.exe ./cmd/minzo-client
 test "$(./minzo-client-linux-amd64 version)" = "minzo-client $VERSION"
 x86_64-w64-mingw32-objdump -x minzo-client-windows-amd64.exe | grep -q '\.rsrc'
-strings -el minzo-client-windows-amd64.exe | grep -q 'AgentHall'
+strings -el minzo-client-windows-amd64.exe | grep -q 'Minzo Dev'
 # Sidecars for the server's agents/ folder: the checksum, and the version the server offers
 # agents as an update (docs/agents.md, ADR 0034).
 for f in minzo-client-linux-amd64 minzo-client-windows-amd64.exe; do

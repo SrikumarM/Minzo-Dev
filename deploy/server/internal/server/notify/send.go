@@ -177,7 +177,7 @@ func post(ctx context.Context, hc *http.Client, raw string, body []byte) error {
 		return permanent("%v", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "AgentHall-notifications")
+	req.Header.Set("User-Agent", "Minzo-notifications")
 	resp, err := hc.Do(req)
 	if err != nil {
 		// A *url.Error holds the URL; keep only what went wrong.

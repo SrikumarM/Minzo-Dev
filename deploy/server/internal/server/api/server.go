@@ -89,7 +89,7 @@ type Options struct {
 	Objects objects.Store
 	// Tasks is the compiler's task catalogue, which GET /api/tasks lists.
 	Tasks *tasks.Catalog
-	// AgentDir contains the centrally published AgentHall binaries. AgentVersion is the version
+	// AgentDir contains the centrally published Minzo Dev binaries. AgentVersion is the version
 	// stamped into those binaries for update offers.
 	AgentDir, AgentVersion string
 	// Notifier sends the test messages of the notification channels (ADR 0036); nil: a sender with no email.

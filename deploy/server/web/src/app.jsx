@@ -49,7 +49,7 @@ import Audit from './screens/Audit.jsx';
 import Guide from './screens/Guide.jsx';
 import { everyPage } from './lib/dashboard.js';
 
-export const WORDMARK = 'AgentHall';
+export const WORDMARK = 'Minzo Dev';
 // BRAND sets the wordmark heavy and wide beside the mark, in the sidebar and on the sign-in page.
 export const BRAND = 'flex items-center gap-2.5 px-1.5 text-base font-extrabold tracking-[-0.01em] text-ink font-stretch-[118%]';
 
@@ -517,7 +517,7 @@ function Shell({ route, session, onSignedOut, children }) {
       <main ref={mainRef} tabIndex={-1} inert={navOpen || undefined} className="w-full min-w-0 px-4 pt-7 pb-16 sm:px-[clamp(16px,3.2vw,44px)]">
         {maintenance && (
           <p role="status" className="mb-4 rounded-ctl bg-warn-tint px-3.5 py-[11px] font-semibold text-warn">
-            The database is being restored from a backup. AgentHall restarts when it is done; reload the page in a few minutes.
+            The database is being restored from a backup. Minzo Dev restarts when it is done; reload the page in a few minutes.
           </p>
         )}
         {(route.params.project || route.name === 'overview') && <ProjectSwitch project={route.params.project ?? null} />}

@@ -61,7 +61,7 @@ func (s *Server) agentRelease(osName, arch string) (protocol.AgentUpdate, error)
 	case "windows/x64", "windows/amd64":
 		name = "minzo-client-windows-amd64.exe"
 	default:
-		return protocol.AgentUpdate{}, badRequest("no centrally published AgentHall binary for %s/%s", osName, arch)
+		return protocol.AgentUpdate{}, badRequest("no centrally published Minzo Dev binary for %s/%s", osName, arch)
 	}
 	s.releaseOnce.Do(func() {
 		s.agentReleases = make(map[string]protocol.AgentUpdate, 2)

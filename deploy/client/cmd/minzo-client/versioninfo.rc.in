@@ -15,11 +15,11 @@ BEGIN
 	BEGIN
 		BLOCK "040904b0"
 		BEGIN
-			VALUE "FileDescription", "AgentHall agent"
+			VALUE "FileDescription", "Minzo agent"
 			VALUE "FileVersion", "@VERSION@"
 			VALUE "InternalName", "minzo-client"
 			VALUE "OriginalFilename", "minzo-client.exe"
-			VALUE "ProductName", "AgentHall"
+			VALUE "ProductName", "Minzo Dev"
 			VALUE "ProductVersion", "@VERSION@"
 		END
 	END

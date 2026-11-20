@@ -43,12 +43,12 @@
         }
       ],
       "footer": {
-        "text": "AgentHall"
+        "text": "Minzo Dev"
       },
       "timestamp": "2026-11-01T10:00:00Z",
       "title": "Run failed: a\u003cb\u003e\u0026c #20261101.1 on main",
       "url": "https://ci.example/runs/7"
     }
   ],
-  "username": "AgentHall"
+  "username": "Minzo Dev"
 }

@@ -42,7 +42,7 @@ func TestTitles(t *testing.T) {
 		{Event{Kind: store.EventDeploymentFinished, Pipeline: "p", BuildNumber: "1", Job: "deploy", Environment: "prod", Result: "Succeeded"},
 			"Deployment deploy to prod finished (Succeeded): p #1"},
 		{Event{Kind: store.EventAgentOffline, Agent: "web-01", Pool: "linux"}, "Agent web-01 (pool linux) is offline"},
-		{Event{Kind: EventTest, Project: "web"}, "Test notification from AgentHall for project web"},
+		{Event{Kind: EventTest, Project: "web"}, "Test notification from Minzo Dev for project web"},
 	} {
 		if got := c.e.Title(); got != c.want {
 			t.Errorf("%s: title %q, want %q", c.e.Kind, got, c.want)
@@ -407,7 +407,7 @@ func startSMTP(t *testing.T, starttls bool, rejectRcpt string) *fakeSMTP {
 func (f *fakeSMTP) smtp(t *testing.T, mutate func(*SMTP)) SMTP {
 	host, port, _ := net.SplitHostPort(f.addr)
 	p, _ := net.LookupPort("tcp", port)
-	s := SMTP{Host: host, Port: p, From: "AgentHall <minzo@example.internal>", TLS: "none"}
+	s := SMTP{Host: host, Port: p, From: "Minzo Dev <minzo@example.internal>", TLS: "none"}
 	if mutate != nil {
 		mutate(&s)
 	}
@@ -435,7 +435,7 @@ func TestSendMail(t *testing.T) {
 	if err != nil || string(raw) != body {
 		t.Errorf("body %q, %v; want %q", raw, err, body)
 	}
-	for _, want := range []string{"To: <dev@example.com>, <ops@example.com>", "Subject: [AgentHall] Run failed: build #20261101.1 on main", "Content-Transfer-Encoding: base64"} {
+	for _, want := range []string{"To: <dev@example.com>, <ops@example.com>", "Subject: [Minzo] Run failed: build #20261101.1 on main", "Content-Transfer-Encoding: base64"} {
 		if !strings.Contains(head, want) {
 			t.Errorf("header lacks %q:\n%s", want, head)
 		}

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Command minzo-client is the AgentHall agent: it runs pipeline jobs on build machines and deployment targets.
+// Command minzo-client is the Minzo Dev agent: it runs pipeline jobs on build machines and deployment targets.
 package main
 
 import (

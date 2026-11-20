@@ -275,7 +275,7 @@ func TestNotificationTestSend(t *testing.T) {
 		t.Fatalf("test send %v", got)
 	}
 	seen.Lock()
-	if !strings.Contains(seen.body, "Test notification from AgentHall for project platform") || !strings.Contains(seen.body, "https://ci.example.internal") {
+	if !strings.Contains(seen.body, "Test notification from Minzo Dev for project platform") || !strings.Contains(seen.body, "https://ci.example.internal") {
 		t.Errorf("the receiver got %q", seen.body)
 	}
 	seen.Unlock()

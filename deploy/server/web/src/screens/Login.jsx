@@ -158,7 +158,7 @@ function CodeStep({ token, onSignedIn, onRestart }) {
       {pair ? (
         <p>Type the code your authenticator app shows now, wait for it to change, then type the next one. The server finds how far the app's clock is off, up to 10 minutes.</p>
       ) : (
-        <p>Open your authenticator app and type the 6-digit code it shows for AgentHall. Lost the device? Type one of your recovery codes instead.</p>
+        <p>Open your authenticator app and type the 6-digit code it shows for Minzo Dev. Lost the device? Type one of your recovery codes instead.</p>
       )}
       <form onSubmit={submit}>
         {pair ? (

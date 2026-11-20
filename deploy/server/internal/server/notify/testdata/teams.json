@@ -5,7 +5,7 @@
         "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
         "actions": [
           {
-            "title": "Open in AgentHall",
+            "title": "Open in Minzo Dev",
             "type": "Action.OpenUrl",
             "url": "https://ci.example/runs/7"
           }

@@ -358,7 +358,7 @@ func enrol(e *env, cookie string) ([]byte, []string) {
 	e.t.Helper()
 	m := e.do(req{method: "POST", path: "/api/me/mfa", cookie: cookie, csrf: true}).want(http.StatusOK).json()
 	secret, err := base32Decode(m["secret"].(string))
-	if err != nil || !strings.HasPrefix(m["uri"].(string), "otpauth://totp/AgentHall:") {
+	if err != nil || !strings.HasPrefix(m["uri"].(string), "otpauth://totp/Minzo%20Dev:") {
 		e.t.Fatal(m, err)
 	}
 	e.do(req{method: "POST", path: "/api/me/mfa/confirm", cookie: cookie, csrf: true, body: map[string]string{"code": "000000"}}).want(http.StatusBadRequest)

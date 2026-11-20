@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 #
-# Installs the AgentHall agent (minzo-client) on this Linux machine as a systemd service. Run as root,
+# Installs the Minzo Dev agent (minzo-client) on this Linux machine as a systemd service. Run as root,
 # from this folder (it uses minzo-client-linux-amd64 next to it or in dist/, or downloads it from the
 # server):
 #   sudo ./install-agent.sh https://ci.internal.lan rt_... linux-pool [agent-name]
@@ -49,7 +49,7 @@ else
 	curl -fsSL "$url/download/minzo-client-linux-amd64" -o "$install_dir/minzo-client"
 	expected="$(curl -fsSL "$url/download/minzo-client-linux-amd64.sha256" | awk '{print $1}')"
 	actual="$(sha256sum "$install_dir/minzo-client" | awk '{print $1}')"
-	[ "$actual" = "$expected" ] || { echo "AgentHall download checksum mismatch" >&2; exit 1; }
+	[ "$actual" = "$expected" ] || { echo "Minzo Dev download checksum mismatch" >&2; exit 1; }
 	chmod 0755 "$install_dir/minzo-client"
 fi
 

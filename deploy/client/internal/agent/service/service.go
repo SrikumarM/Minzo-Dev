@@ -42,8 +42,8 @@ var Windows = struct {
 	ResetPeriod  time.Duration
 	EventSource  string
 }{
-	DisplayName:      "AgentHall agent",
-	Description:      "Runs pipeline jobs for the AgentHall server.",
+	DisplayName:      "Minzo agent",
+	Description:      "Runs pipeline jobs for the Minzo server.",
 	Account:          "LocalSystem",
 	Args:             []string{"run"},
 	DelayedAutoStart: true,
@@ -61,7 +61,7 @@ func Unit(exe, work string) string {
 #
 # minzo systemd unit, as written by ` + "`minzo-client service install`" + `.
 [Unit]
-Description=AgentHall agent (pull-based pipeline runner)
+Description=Minzo agent (pull-based pipeline runner)
 Wants=network-online.target
 After=network-online.target docker.service
 

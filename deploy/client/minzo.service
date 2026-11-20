@@ -2,7 +2,7 @@
 #
 # minzo systemd unit, as written by `minzo-client service install`.
 [Unit]
-Description=AgentHall agent (pull-based pipeline runner)
+Description=Minzo agent (pull-based pipeline runner)
 Wants=network-online.target
 After=network-online.target docker.service
 
