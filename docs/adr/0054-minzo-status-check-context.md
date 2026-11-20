@@ -35,11 +35,13 @@ Wire names (`CI_*`, `##ci[`, `refs/ci/pr/<n>`) do not change.
     pull request that the policy used to gate completes with nothing enforcing the check.
   - GitLab selects no name and needs no change.
 
-  Administrators switch every rule to `minzo/<statusName>` in the same window as the deploy
-  ([configuration.md](../configuration.md#upgrading-to-the-minzo-check-name)). GitHub's branch
-  protection picker lists a check name only after a status with it was posted in the last 7 days,
-  so a rule that must be edited before the first post is edited through the REST API, which takes
-  any context string.
+  Administrators move every rule to `minzo/<statusName>` before deploying
+  ([configuration.md](../configuration.md#upgrading-to-the-minzo-check-name)). On GitHub that edit
+  and the deploy are one window, because a rule requires every check it names, so the old and the
+  new name cannot overlap; the branch protection picker also lists a check name only after a status
+  with it was posted in the last 7 days, so a rule edited before the first post is edited through
+  the REST API, which takes any context string. On ms-git-repos the new policy is added beside the
+  old one and the old one is deleted after the first `minzo/` status, so nothing is ungated.
 - `gitStatus.name` on [`GET /api/runs/{id}`](../api/rest.md#get-apirunsid) carries the new name, and
   the Pipeline and Pipelines screens show it.
 - Old statuses on existing commits keep the `agenthall/` name; they are not rewritten. Commits
@@ -48,5 +50,7 @@ Wire names (`CI_*`, `##ci[`, `refs/ci/pr/<n>`) do not change.
   post in `PostStatus` (`gitprovider/kinds.go`) — and it is deliberately not taken: it would leave
   two checks on every commit and keep a dead product name alive on the hosts.
 - ADR 0035, its text and its file name stay as the record of the previous move, and so does the
-  `#upgrading-to-the-agenthall-check-name` section in `configuration.md`. An operator upgrading
-  across both renames reads both sections.
+  `#upgrading-to-the-agenthall-check-name` section in `configuration.md`, and so does the text of
+  the pre-0032 ADRs, ADR 0009 among them, that still name `ci/<statusName>`. None of it is
+  rewritten: each ADR records the decision of its day. An operator upgrading across both renames
+  reads both `configuration.md` sections.

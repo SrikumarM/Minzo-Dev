@@ -211,10 +211,13 @@ Status checks are now posted as `minzo/<statusName>` instead of `agenthall/<stat
 ([ADR 0054](adr/0054-minzo-status-check-context.md)). The server posts only the new name and does
 not post the old one, and there is no alias.
 
-1. **Before you deploy this version, change every host rule that requires the old name.** Change
-   every GitHub branch protection rule and ruleset, and every ms-git-repos status-check policy
-   (genre `agenthall`), that requires `agenthall/<statusName>` so that it requires
-   `minzo/<statusName>` — on ms-git-repos, genre `minzo` with the same name.
+1. **Before you deploy this version, change every host rule that requires the old name.**
+   - **GitHub:** in every branch protection rule and ruleset, replace `agenthall/<statusName>`
+     with `minzo/<statusName>` under "Require status checks to pass".
+   - **ms-git-repos:** add a second status-check policy, genre `minzo` and the same name, beside
+     the `agenthall` one with the same settings, and delete the `agenthall` policy once the first
+     `minzo/` status has arrived. Replacing it outright instead would open the gap in step 2 for a
+     policy set to "Apply only when status is posted", because nothing posts `minzo` yet.
 2. **Until you do, the rule no longer does its job, and the server raises no error.** A GitHub
    rule, and an ms-git-repos policy whose applicability is "Apply by default", wait for a status
    that never arrives, so every pull request on the protected branch blocks. An ms-git-repos policy
@@ -230,10 +233,12 @@ not post the old one, and there is no alias.
    settings > Repositories > the repository > Policies > the branch > Status checks, one policy per
    check, each with its own genre and name.
 
-Because of the picker, plan the edit and the deploy as one window: a GitHub rule changed early
-blocks pull requests until the deploy lands, and one changed late leaves the gap in step 2. GitLab
-needs no change ("Pipelines must succeed" ignores names). Statuses already on existing commits keep
-the `agenthall/` name.
+On GitHub the edit and the deploy belong in one window: changed early the rule blocks pull requests
+until the deploy lands, changed late it leaves the gap in step 2. Naming both checks in the rule is
+not a way out, because a GitHub rule requires every check it names, and one of the two is never
+posted. On ms-git-repos the two policies overlap instead, so there is no window to hit. GitLab needs
+no change ("Pipelines must succeed" ignores names). Statuses already on existing commits keep the
+`agenthall/` name.
 
 ### Environment variables
 
