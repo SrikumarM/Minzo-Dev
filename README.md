@@ -1,13 +1,13 @@
 <img src="docs/assets/logo.svg" width="64" alt="">
 
-# AgentHall
+# Minzo Dev
 
 > Status: v1 is implemented (milestones M1-M15). Features marked post-v1 are designed but not built.
 
 This page explains what the platform is, why it exists, how to use it, and where
 every design document lives. Start here if you are evaluating, building or contributing to it.
 
-The product name is **AgentHall**. The binaries are `minzo-server`, `minzo-client` and
+The product name is **Minzo Dev**. The binaries are `minzo-server`, `minzo-client` and
 `minzo-migrate`, and the Go module remains
 `minzo.dev/minzo`.
 
@@ -348,7 +348,7 @@ Set them in `deploy/server/.env` (written by `setup.sh`) or in your container pl
 | `CI_SMTP_TLS` | `starttls`, or `tls` when `CI_SMTP_PORT` is `465` | No | `starttls`: the connection upgrades to TLS before the login or the message, and the send fails when the server does not offer STARTTLS. `tls`: the connection is encrypted from the first byte (implicit TLS, usually port 465). `none`: no encryption, for a relay on a trusted network; with `CI_SMTP_USERNAME` set, the login is then refused unless the server is on the same host, since the password would cross the network in clear text. The server certificate is always checked against `CI_SMTP_HOST`. |
 | `CI_SMTP_USERNAME` | — | No | Login name (SMTP `AUTH PLAIN`). Set it together with `CI_SMTP_PASSWORD`, or neither. |
 | `CI_SMTP_PASSWORD` | — | No | Login password. Never written to a log, an error message or the audit log. |
-| `CI_SMTP_FROM` | — | When `CI_SMTP_HOST` is set | The sender address, such as `minzo@example.internal` or `AgentHall <minzo@example.internal>`. |
+| `CI_SMTP_FROM` | — | When `CI_SMTP_HOST` is set | The sender address, such as `minzo@example.internal` or `Minzo Dev <minzo@example.internal>`. |
 
 \* TLS is required on every connection. Set both `CI_TLS_CERT` and `CI_TLS_KEY`, or neither and
 terminate TLS at a reverse proxy in front of the server; setting only one stops the server at

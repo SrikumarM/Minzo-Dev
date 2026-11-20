@@ -1,6 +1,6 @@
 # Single sign-on and two-step sign-in
 
-AgentHall can sign people in through an OpenID Connect provider, such as Microsoft Entra ID,
+Minzo Dev can sign people in through an OpenID Connect provider, such as Microsoft Entra ID,
 Keycloak, Okta or Google, and can ask local accounts for a code from an authenticator app after the
 password. Both are built into the server ([ADR 0048](adr/0048-oidc-sso-and-totp-mfa.md)). The routes
 are in [api/rest.md](api/rest.md#single-sign-on-and-second-factor).
@@ -21,7 +21,7 @@ are in [api/rest.md](api/rest.md#single-sign-on-and-second-factor).
 
 ## Before you start
 
-- `CI_PUBLIC_URL` must be set to the address people open AgentHall at, such as
+- `CI_PUBLIC_URL` must be set to the address people open Minzo Dev at, such as
   `https://ci.example.com`. The provider sends the browser back to
   **`<CI_PUBLIC_URL>/api/auth/oidc/callback`**, for example
   `https://ci.example.com/api/auth/oidc/callback`. Register exactly that redirect URI with the
@@ -63,7 +63,7 @@ token and key addresses, or the reason it failed. Sign out and check the button 
    token matches.
 4. For group mappings, **Token configuration › Add groups claim**, security groups. Group claim:
    `groups`. Entra sends group **object ids**, not names, so map ids. A user in more than 200 groups
-   gets no `groups` claim; AgentHall then leaves their roles as they are. App roles, in the claim
+   gets no `groups` claim; Minzo Dev then leaves their roles as they are. App roles, in the claim
    `roles`, avoid both problems.
 5. Entra often leaves out `email_verified`. Linking by email and allowed domains need it, so with
    Entra rely on "Create a user on first sign-in" and link the accounts by hand if needed.
@@ -92,7 +92,7 @@ token and key addresses, or the reason it failed. Sign out and check the button 
 1. In Google Cloud, **APIs & Services › Credentials › Create credentials › OAuth client ID**, type
    **Web application**. Authorised redirect URI: `https://ci.example.com/api/auth/oidc/callback`.
 2. Issuer URL: `https://accounts.google.com`.
-3. Google sends no group claim, so leave group mappings empty and give roles in AgentHall. Use
+3. Google sends no group claim, so leave group mappings empty and give roles in Minzo Dev. Use
    "Allowed email domains" with your Workspace domain, since any Google account can otherwise sign
    in.
 
@@ -115,7 +115,7 @@ the next sign-in, not during a session.
 Deleting a provider keeps its users; the roles its mappings gave become ordinary roles. Adding a
 provider with the same issuer again finds the same users.
 
-Disabling a user in AgentHall stops their sign-in through any provider. Removing a person at the
+Disabling a user in Minzo Dev stops their sign-in through any provider. Removing a person at the
 provider stops new sign-ins; a session they already have lasts until it is idle for
 `CI_SESSION_TTL` or reaches its 7-day lifetime.
 
@@ -132,6 +132,10 @@ code with an authenticator app (any app that supports time-based codes), type th
 and save the ten recovery codes, which are shown once. Signing in then asks for the 6-digit code
 after the password. Each code works once, and codes from one step before or after the current one
 are accepted for clock drift. A recovery code signs in once if the device is lost.
+
+The app labels the entry **Minzo Dev**. A phone enrolled before the rename from AgentHall keeps
+showing the old label and its codes keep working, because the shared secret is unchanged; the label
+changes only when the person enrols again.
 
 "Require two-step sign-in for local accounts" makes every user who signs in with a password set it
 up before they can do anything else. It does not apply to people who sign in through a provider:

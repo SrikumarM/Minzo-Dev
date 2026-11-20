@@ -629,7 +629,7 @@ Two pages share one strip of two links above them and one sidebar item, **Pools 
 |---|---|---|
 | **Enable agent** or **Disable agent** (overflow) | `agents.edit` | `PATCH /api/agents/{id}` with `enabled` |
 | Edit user capabilities (in the detail, one `name=value` per line) | `agents.edit` | `PATCH /api/agents/{id}` with `userCapabilities` |
-| **Update agent** (overflow), or **Update all agents** on a pool | `agents.update` | Requests the server's current checksum-verified AgentHall build; status is pending, updating, done or failed |
+| **Update agent** (overflow), or **Update all agents** on a pool | `agents.update` | Requests the server's current checksum-verified Minzo Dev build; status is pending, updating, done or failed |
 | **Delete agent** (overflow). The confirmation says this also removes its environment resources and stops its secret working. | `agents.delete` | `DELETE /api/agents/{id}` |
 
 ## 10. Tokens and robots
@@ -936,7 +936,7 @@ Figures are tabular wherever they align or update. Copy is sentence case everywh
 
 ### Layout
 
-**Shell.** A 236px sidebar on fog holds, from the top: the mark and the wordmark "AgentHall" (800, 118% wide) with the button that folds it to a rail, then the categories of [section 1](#1-layout-and-navigation) as text items under 12px semibold group labels in ink-2 that are disclosure buttons with a chevron. The current page is filled ink with paper text, and the Dashboard item carries the only count, in a wait-coloured badge. Guide, My account and the user row with **Sign out** sit at the bottom. The sidebar stays in view while the screen scrolls. The screen sits on paper with a 28px top padding and a 16 to 44px side gutter, at most 1380px wide. At 900px and below the sidebar folds behind a **Menu** button in a 48px fog top bar and opens as a full-height drawer over a scrim.
+**Shell.** A 236px sidebar on fog holds, from the top: the mark and the wordmark "Minzo Dev" (800, 118% wide) with the button that folds it to a rail, then the categories of [section 1](#1-layout-and-navigation) as text items under 12px semibold group labels in ink-2 that are disclosure buttons with a chevron. The current page is filled ink with paper text, and the Dashboard item carries the only count, in a wait-coloured badge. Guide, My account and the user row with **Sign out** sit at the bottom. The sidebar stays in view while the screen scrolls. The screen sits on paper with a 28px top padding and a 16 to 44px side gutter, at most 1380px wide. At 900px and below the sidebar folds behind a **Menu** button in a 48px fog top bar and opens as a full-height drawer over a scrim.
 
 **Page head.** On a project page the project switcher stands above the h1: a small semibold ink-2 button with the project's name and a chevron ([section 1](#1-layout-and-navigation)). The h1, a line about the data in ink-2 under it, and the screen's actions at the right. Item pages (a pipeline, an environment) lead with a 38px round back link. The run page and the pipeline page follow the title with a line of facts: separate phrases with the values in ink, never joined by middle dots. The "•" in a run title stays, because it is the run's documented title ([Run titles](#run-titles)).
 
@@ -990,7 +990,7 @@ M14e changed the rail, added tooltips and gave the run page its own parts. This 
 | Monospace for small data labels | Partly, from the reference | Mono only for what is read character by character: build numbers, SHAs, paths, logs |
 | A top bar with search, a bell and an avatar | No | No top bar on a desktop; search belongs to each list |
 | KPI tiles and sparklines | No | The Dashboard answers with the items themselves |
-| The reference's product name | No | The product name stays our own ("AgentHall" since [ADR 0032](adr/0032-product-name-agenthall.md)), and the reference's mark is redrawn as the house mark |
+| The reference's product name | No | The product name stays our own ("Minzo Dev", formerly AgentHall, [ADR 0032](adr/0032-product-name-agenthall.md)), and the reference's mark is redrawn as the house mark |
 
 Not ported from the reference, because the API has no data for them or they would change a documented behaviour: stage pass-rate bars on the pipeline page, the per-run duration chart, a pool page with its own tabs (Pools and Agents are two pages under one strip of links), Active and Disabled tabs on Users, the roles list-and-editor split view, approve and reject on the Dashboard (decisions stay on the run page, [section 7](#7-approvals-on-the-run-page)), and expandable environment rows.
 
@@ -1093,7 +1093,7 @@ Added 2026-11-05 ([ADR 0047](adr/0047-database-backup-and-restore.md), operator 
 
 **Restore** asks for the private key file and the typed database name. **Restore database** stays disabled until both are given. The server's refusals (wrong key, missing object, newer schema) show in the dialog. A 409 `master_key_mismatch` adds the checkbox "Restore anyway: secrets made under another master key will not decrypt". Once accepted, the dialog says the server is restoring and restarting.
 
-**Maintenance banner.** While a restore runs, every API call answers `503 maintenance`. `lib/api.js` raises the window event `minzo:maintenance`, and the shell shows a warning line above the page, "The database is being restored from a backup. AgentHall restarts when it is done; reload the page in a few minutes." The line goes away with the next successful call.
+**Maintenance banner.** While a restore runs, every API call answers `503 maintenance`. `lib/api.js` raises the window event `minzo:maintenance`, and the shell shows a warning line above the page, "The database is being restored from a backup. Minzo Dev restarts when it is done; reload the page in a few minutes." The line goes away with the next successful call.
 
 ## 25. Sign-in and two-step sign-in
 

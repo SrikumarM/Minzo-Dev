@@ -491,7 +491,7 @@ It writes these files into `deploy/client`:
 | File | What it is |
 |---|---|
 | `minzo-client-linux-amd64` | Linux x64 agent, static, no cgo |
-| `minzo-client-windows-amd64.exe` | Windows x64 agent, with version details and the AgentHall icon (`cmd/minzo-client/agenthall.ico`) |
+| `minzo-client-windows-amd64.exe` | Windows x64 agent, with version details and the Minzo Dev icon (`cmd/minzo-client/minzo.ico`) |
 | `minzo-client-linux-amd64.sha256`, `minzo-client-windows-amd64.exe.sha256` | SHA-256 of each binary, to check a copy by hand. The server computes the checksum it serves itself |
 | `minzo-client-linux-amd64.version`, `minzo-client-windows-amd64.exe.version` | The version the server offers for that binary |
 | `minzo-client-linux-amd64.tar.gz` | Linux package: a folder `minzo-client/` with the binary, `minzo.service` and `install-agent.sh`. The server serves it, once copied into its `agents/` folder (below) |

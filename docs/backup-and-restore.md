@@ -1,6 +1,6 @@
 # Database backup and restore
 
-AgentHall can back up its own PostgreSQL database to S3 buckets on a schedule. You restore from the
+Minzo Dev can back up its own PostgreSQL database to S3 buckets on a schedule. You restore from the
 command line, into a fresh container, or from the web UI while the server runs. Each backup is
 encrypted to a public key. The server never holds the private key, so someone who takes the server
 or the bucket cannot read the backups. The design is in
@@ -209,7 +209,7 @@ Keep `CI_MASTER_KEY` with your `.env` backup. It is not in the database backup.
 | **Test** says `AccessDenied` or `NoSuchBucket` | The artifact credentials cannot write to that bucket, or it does not exist. Create it, and grant the actions listed in [2. Add a destination](#2-add-a-destination). |
 | `this backup is encrypted for key X; the private key given is Y` | The key file belongs to another job, or the job's public key changed after this backup. Use the private key whose fingerprint is X; the job's history shows the current one. |
 | `the backup file is cut short or was changed` | The object is incomplete or was changed. Restore an older backup. |
-| `the backup has schema version N ..., newer than this server's` | The backup is from a newer AgentHall. Upgrade the image, then restore. |
+| `the backup has schema version N ..., newer than this server's` | The backup is from a newer Minzo Dev. Upgrade the image, then restore. |
 | `the database already has N tables` | Add `--force` to `restore`. It replaces them all. |
 | The UI shows the maintenance banner for a long time | Read the server log. A large database takes as long as `pg_dump` plus `psql` take. A failed restore logs `restore failed; the database is unchanged` and restarts. |
 | The server did not come back after a live restore | It exited on purpose. Check that the container has a restart policy, or start it again. |

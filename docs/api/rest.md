@@ -2048,7 +2048,7 @@ The same answer for a pool: every dispatch queued for it, with the `agentId` and
 
 ### POST /api/agents/{id}/update
 
-Permission: `agents.update`, global role. Requests the server's current AgentHall version for one
+Permission: `agents.update`, global role. Requests the server's current Minzo Dev version for one
 agent. The agent drains after its active job, verifies the same-server binary's SHA-256, swaps it
 and restarts. Response `202 Accepted`; an agent already current is `409 conflict` and an OS or
 architecture without a published binary is `400 bad_request`. Audited as `agent.update.request`.
@@ -2930,7 +2930,7 @@ Permission: a signed-in caller. `{"enabled": true, "required": false, "recoveryC
 
 ### POST /api/me/mfa
 
-Permission: a signed-in session. Starts the set-up with a new secret: `{"secret": "BASE32…", "uri": "otpauth://totp/AgentHall:rm.lee?secret=…&issuer=AgentHall"}`. Not in force until confirmed. `409 conflict` when a second factor is on, `409 sso_account` for an account without a password.
+Permission: a signed-in session. Starts the set-up with a new secret: `{"secret": "BASE32…", "uri": "otpauth://totp/Minzo%20Dev:rm.lee?secret=…&issuer=Minzo+Dev"}`. Not in force until confirmed. `409 conflict` when a second factor is on, `409 sso_account` for an account without a password.
 
 ### POST /api/me/mfa/confirm
 
