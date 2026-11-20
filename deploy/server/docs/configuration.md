@@ -205,6 +205,36 @@ Until you do, a required check is never satisfied and pull requests wait. The se
 new name and does not post the old one; GitLab needs no change ("Pipelines must succeed" ignores
 names).
 
+### Upgrading to the `minzo/` check name
+
+Status checks are now posted as `minzo/<statusName>` instead of `agenthall/<statusName>`
+([ADR 0054](adr/0054-minzo-status-check-context.md)). The server posts only the new name and does
+not post the old one, and there is no alias.
+
+1. **Before you deploy this version, change every host rule that requires the old name.** Change
+   every GitHub branch protection rule and ruleset, and every ms-git-repos status-check policy
+   (genre `agenthall`), that requires `agenthall/<statusName>` so that it requires
+   `minzo/<statusName>` — on ms-git-repos, genre `minzo` with the same name.
+2. **Until you do, the rule no longer does its job, and the server raises no error.** A GitHub
+   rule, and an ms-git-repos policy whose applicability is "Apply by default", wait for a status
+   that never arrives, so every pull request on the protected branch blocks. An ms-git-repos policy
+   set to "Apply only when status is posted" silently stops applying: a pull request completes with
+   nothing enforcing that check. Nothing in the server, the run page or the host reports this, so
+   the only signal is the rule itself.
+3. **Finding the rules.** On GitHub they are per repository: Settings > Branches (branch protection
+   rules) and Settings > Rules > Rulesets, under "Require status checks to pass". The picker lists a
+   check name only after a status with it was posted in the last 7 days, so `minzo/<statusName>` is
+   not offered before the first run on the new version; add it through the REST API instead, which
+   takes any name (`PATCH /repos/{owner}/{repo}/branches/{branch}/protection/required_status_checks`,
+   or the ruleset's `required_status_checks` rule). On ms-git-repos they are per branch: Project
+   settings > Repositories > the repository > Policies > the branch > Status checks, one policy per
+   check, each with its own genre and name.
+
+Because of the picker, plan the edit and the deploy as one window: a GitHub rule changed early
+blocks pull requests until the deploy lands, and one changed late leaves the gap in step 2. GitLab
+needs no change ("Pipelines must succeed" ignores names). Statuses already on existing commits keep
+the `agenthall/` name.
+
 ### Environment variables
 
 | Variable | Default | Required | Description |

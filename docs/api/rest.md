@@ -415,7 +415,7 @@ Permission: `pipelines.create`. The caller becomes the pipeline's creator, so it
 | `statusName` | Optional, 1 to 100 characters. It defaults to `name` |
 | `settings.variables` | Optional. Pipeline-settings variables, name to value ([../variables.md](../variables.md#queue-time-and-pipeline-settings-variables)) |
 
-The server posts run statuses to the git host as `agenthall/<statusName>` ([../git-hosts.md](../git-hosts.md#51-what-is-reported)). `statusName` is unique among the pipelines that build the same host repository through a `github`, `gitlab` or `ms-git-repos` connection, compared in any letter case; a collision returns `409 conflict`. A later pipeline rename does not change it.
+The server posts run statuses to the git host as `minzo/<statusName>` ([../git-hosts.md](../git-hosts.md#51-what-is-reported)). `statusName` is unique among the pipelines that build the same host repository through a `github`, `gitlab` or `ms-git-repos` connection, compared in any letter case; a collision returns `409 conflict`. A later pipeline rename does not change it.
 
 Before it answers, the server checks the repository and the default branch with `git ls-remote`. It does not read the pipeline file. It stores the pipeline, queues a refresh that reads the file's schedules and resource triggers from the default branch, and adds the repository to the poll set when its connection polls. A missing or broken pipeline file therefore still answers `201`; the problem shows in `rulesError` once the refresh has run. Audited as `pipeline.create`, with the folder and the names of the pipeline-settings variables but not their values.
 
@@ -1008,7 +1008,7 @@ Permission: `runs.view` in the run's project. A run the caller cannot see is `40
   "firstFinishedAt": null,
   "attemptStartedAt": null,
   "gitStatus": [
-    {"target": "commit", "sha": "9f1c2e7…", "name": "agenthall/dotnet-iis-app", "state": "running",
+    {"target": "commit", "sha": "9f1c2e7…", "name": "minzo/dotnet-iis-app", "state": "running",
      "description": "Running", "delivery": "delivered", "lastError": null}
   ],
   "artifacts": [
@@ -1051,7 +1051,7 @@ Queue-time variables are stored with the run but never returned. Run tags do not
 | `target` | `commit` or `pullRequest`. Only `ms-git-repos` has `pullRequest` entries: one per open pull request whose head is the commit and whose result this run is |
 | `pullRequest` | The pull request number of a `pullRequest` target. Left out for `commit` |
 | `sha` | Commit the status is on |
-| `name` | Check name, `agenthall/<statusName>` |
+| `name` | Check name, `minzo/<statusName>` |
 | `state` | The newest state, in one set for every host: `pending`, `running`, `succeeded`, `failed`, `canceled` or `neutral`. Each host gets its own names for them ([../git-hosts.md](../git-hosts.md#6-status-states-and-apis-per-host)) |
 | `description` | The fixed description ([../git-hosts.md](../git-hosts.md#51-what-is-reported)) |
 | `delivery` | `delivered` when the host has the newest state; `pending` when it is not posted yet or is being retried; `failed` when the server stopped retrying it |
