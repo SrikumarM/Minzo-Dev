@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"minzo.dev/minzo/internal/server/auth"
 	"minzo.dev/minzo/internal/server/auth/oidctest"
 	"minzo.dev/minzo/internal/server/store"
-	"github.com/jackc/pgx/v5"
 )
 
 // ssoMatrixRows are the matrix rows of the sign-in routes; matrixRows appends them. The provider

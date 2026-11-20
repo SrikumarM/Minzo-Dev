@@ -11,11 +11,11 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"minzo.dev/minzo/internal/pipeline/plan"
 	"minzo.dev/minzo/internal/server/gitprovider"
 	"minzo.dev/minzo/internal/server/gitprovider/gittest"
 	"minzo.dev/minzo/internal/server/store"
-	"github.com/jackc/pgx/v5"
 )
 
 func checkout(alias string) *plan.Step { return &plan.Step{Kind: plan.StepCheckout, Repository: alias} }

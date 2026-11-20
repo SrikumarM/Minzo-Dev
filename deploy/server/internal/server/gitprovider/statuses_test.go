@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"minzo.dev/minzo/internal/server/store"
 	"github.com/jackc/pgx/v5"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 const publicURL = "https://ci.example/"

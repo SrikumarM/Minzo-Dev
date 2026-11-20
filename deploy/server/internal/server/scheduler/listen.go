@@ -6,8 +6,8 @@ import (
 	"context"
 	"strconv"
 
-	"minzo.dev/minzo/internal/server/store"
 	"github.com/jackc/pgx/v5"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // listen listens for ci_run notifications on its own connection until ctx ends (KTD3 step 1).

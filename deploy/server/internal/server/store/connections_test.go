@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"minzo.dev/minzo/internal/server/store"
-	"minzo.dev/minzo/internal/server/store/storetest"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"minzo.dev/minzo/internal/server/store"
+	"minzo.dev/minzo/internal/server/store/storetest"
 )
 
 // mustConnection creates connection name of kind in project, creating the project when missing.

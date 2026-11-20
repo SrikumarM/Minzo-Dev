@@ -6,9 +6,9 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/jackc/pgx/v5"
 	"minzo.dev/minzo/internal/server/rbac"
 	"minzo.dev/minzo/internal/server/store"
-	"github.com/jackc/pgx/v5"
 )
 
 // retentionRoutes declares the retention policy routes (ADR 0037); table appends them.

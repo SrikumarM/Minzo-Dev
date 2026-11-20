@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"minzo.dev/minzo/internal/server/store"
 	"github.com/jackc/pgx/v5"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // Hub wakes the polls waiting on a pool when the database notifies that work was queued there.

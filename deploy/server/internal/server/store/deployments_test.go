@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"minzo.dev/minzo/internal/protocol"
 	"minzo.dev/minzo/internal/server/store"
 	"minzo.dev/minzo/internal/server/store/storetest"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // target is one target of a VM deployment leg and the result of its lifecycle dispatch.

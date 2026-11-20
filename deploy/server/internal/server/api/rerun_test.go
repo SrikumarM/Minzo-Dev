@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"minzo.dev/minzo/internal/pipeline/plan"
-	"minzo.dev/minzo/internal/server/store"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"minzo.dev/minzo/internal/pipeline/plan"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // rerunMatrixRows are the matrix rows of this unit's routes; matrixRows appends them (plan KTD3).

@@ -17,10 +17,10 @@ import (
 	"testing"
 	"time"
 
-	"minzo.dev/minzo/internal/server/store"
-	"minzo.dev/minzo/migrations"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"minzo.dev/minzo/internal/server/store"
+	"minzo.dev/minzo/migrations"
 )
 
 // templateLock serializes template creation across test processes; it is not one of the

@@ -15,11 +15,11 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"minzo.dev/minzo/internal/server/objects"
 	"minzo.dev/minzo/internal/server/store"
 	"minzo.dev/minzo/internal/server/tasks"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 var (

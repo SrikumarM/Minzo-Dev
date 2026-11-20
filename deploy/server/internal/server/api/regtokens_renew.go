@@ -7,9 +7,9 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"minzo.dev/minzo/internal/server/rbac"
 	"minzo.dev/minzo/internal/server/store"
-	"github.com/jackc/pgx/v5"
 )
 
 // renewRoutes declares the route that renews a registration token (ADR 0025); table appends it.

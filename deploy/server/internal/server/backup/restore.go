@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"minzo.dev/minzo/internal/server/store"
 	"minzo.dev/minzo/migrations"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // ErrMasterKey refuses a backup made under another CI_MASTER_KEY until the caller acknowledges it.

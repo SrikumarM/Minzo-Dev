@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"minzo.dev/minzo/internal/server/store"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // The retry rules of a failed delivery (ADR 0036): the wait doubles from minBackoff up to

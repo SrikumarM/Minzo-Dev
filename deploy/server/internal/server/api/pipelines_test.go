@@ -15,13 +15,13 @@ import (
 
 	"minzo.dev/minzo/internal/protocol"
 
+	"github.com/jackc/pgx/v5"
 	"minzo.dev/minzo/internal/server/compiler"
 	"minzo.dev/minzo/internal/server/gitprovider"
 	"minzo.dev/minzo/internal/server/gitprovider/gittest"
 	"minzo.dev/minzo/internal/server/runs"
 	"minzo.dev/minzo/internal/server/secrets"
 	"minzo.dev/minzo/internal/server/store"
-	"github.com/jackc/pgx/v5"
 )
 
 // gitEnv is an env whose connections reach a test git host, with pool linux and a global admin.

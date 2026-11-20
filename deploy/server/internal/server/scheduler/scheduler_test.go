@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"minzo.dev/minzo/internal/pipeline/plan"
 	"minzo.dev/minzo/internal/protocol"
 	"minzo.dev/minzo/internal/server/store"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // wantRun fails the test unless run id has status and result ("" for none).

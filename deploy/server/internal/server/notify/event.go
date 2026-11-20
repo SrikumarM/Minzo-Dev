@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"minzo.dev/minzo/internal/server/store"
 	"github.com/jackc/pgx/v5"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // EventTest is the kind of the message a test send carries; it is never queued.

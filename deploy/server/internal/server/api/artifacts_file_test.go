@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"minzo.dev/minzo/internal/protocol"
 	"minzo.dev/minzo/internal/server/objects"
 	"minzo.dev/minzo/internal/server/store"
-	"github.com/jackc/pgx/v5"
 )
 
 // uploadFile presigns a put of one file, stores body under the presigned key and commits it.

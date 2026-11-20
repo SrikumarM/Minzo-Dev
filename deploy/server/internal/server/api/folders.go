@@ -6,9 +6,9 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/jackc/pgx/v5"
 	"minzo.dev/minzo/internal/server/rbac"
 	"minzo.dev/minzo/internal/server/store"
-	"github.com/jackc/pgx/v5"
 )
 
 // folderRoutes declares the pipeline folder routes (ADR 0025); table appends them. The path of a

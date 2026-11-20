@@ -13,9 +13,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"minzo.dev/minzo/internal/server/secrets"
 	"minzo.dev/minzo/internal/server/store"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // The retry rules of a failed status post (docs/git-hosts.md section 5.4).

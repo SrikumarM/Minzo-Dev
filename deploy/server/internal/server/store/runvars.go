@@ -7,8 +7,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"minzo.dev/minzo/internal/protocol"
 	"github.com/jackc/pgx/v5"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // RunVariable is a sealed secret variable a step of a dispatch set.

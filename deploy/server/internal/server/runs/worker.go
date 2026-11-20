@@ -15,6 +15,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"minzo.dev/minzo/internal/pipeline/diag"
 	"minzo.dev/minzo/internal/pipeline/schema"
 	"minzo.dev/minzo/internal/pipeline/ytree"
@@ -22,8 +24,6 @@ import (
 	"minzo.dev/minzo/internal/server/cronrunner"
 	"minzo.dev/minzo/internal/server/gitprovider"
 	"minzo.dev/minzo/internal/server/store"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const (

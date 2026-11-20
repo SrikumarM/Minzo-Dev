@@ -9,12 +9,12 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
 	"minzo.dev/minzo/internal/pipeline/schema"
 	"minzo.dev/minzo/internal/protocol"
 	"minzo.dev/minzo/internal/server/compiler"
 	"minzo.dev/minzo/internal/server/gitprovider"
 	"minzo.dev/minzo/internal/server/store"
-	"github.com/jackc/pgx/v5"
 )
 
 // Finished queues the run_finished event of run id (KTD10). Callers call it in the transaction

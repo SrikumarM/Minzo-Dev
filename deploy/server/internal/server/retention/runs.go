@@ -9,10 +9,10 @@ import (
 	"strconv"
 	"time"
 
-	"minzo.dev/minzo/internal/server/objects"
-	"minzo.dev/minzo/internal/server/store"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"minzo.dev/minzo/internal/server/objects"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // RunOptions are the run pruner's settings. The zero values take the defaults in brackets.

@@ -13,11 +13,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"minzo.dev/minzo/internal/server/objects"
 	"minzo.dev/minzo/internal/server/objects/objectstest"
 	"minzo.dev/minzo/internal/server/store"
 	"minzo.dev/minzo/internal/server/store/storetest"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func TestObjectKey(t *testing.T) {

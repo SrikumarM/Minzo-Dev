@@ -11,11 +11,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"minzo.dev/minzo/internal/server/backup"
 	"minzo.dev/minzo/internal/server/cronrunner"
 	"minzo.dev/minzo/internal/server/rbac"
 	"minzo.dev/minzo/internal/server/store"
-	"github.com/jackc/pgx/v5"
 )
 
 // backupRoutes declares the database backup routes (ADR 0047); table appends them.

@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"minzo.dev/minzo/internal/pipeline/plan"
 	"minzo.dev/minzo/internal/protocol"
 	"minzo.dev/minzo/internal/server/store"
-	"github.com/jackc/pgx/v5"
 )
 
 // rerun reruns stage of run in mode, in one transaction.

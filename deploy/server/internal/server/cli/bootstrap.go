@@ -12,11 +12,11 @@ import (
 	"regexp"
 	"strconv"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"minzo.dev/minzo/internal/server/auth"
 	"minzo.dev/minzo/internal/server/config"
 	"minzo.dev/minzo/internal/server/store"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 var usernameRule = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)

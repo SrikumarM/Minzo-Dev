@@ -10,9 +10,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"minzo.dev/minzo/internal/protocol"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // failSet finishes a dispatch as Failed with one issue; $1 is its code and $2 its message.

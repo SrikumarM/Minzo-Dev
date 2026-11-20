@@ -10,12 +10,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"minzo.dev/minzo/internal/server/gitprovider/gittest"
 	"minzo.dev/minzo/internal/server/secrets"
 	"minzo.dev/minzo/internal/server/store"
 	"minzo.dev/minzo/internal/server/store/storetest"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // recordEnv is a database with one connection of kind and its repository team/app.

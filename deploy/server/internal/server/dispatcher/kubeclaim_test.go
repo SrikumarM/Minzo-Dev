@@ -7,13 +7,13 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"minzo.dev/minzo/internal/protocol"
 	"minzo.dev/minzo/internal/server/auth"
 	"minzo.dev/minzo/internal/server/dispatcher"
 	"minzo.dev/minzo/internal/server/gitprovider"
 	"minzo.dev/minzo/internal/server/secrets"
 	"minzo.dev/minzo/internal/server/store"
-	"github.com/jackc/pgx/v5"
 )
 
 // TestClaimKubernetesConnections: the claim delivers a kubernetes connection's kubeconfig, or

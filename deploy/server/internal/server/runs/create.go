@@ -14,13 +14,13 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/jackc/pgx/v5"
 	"minzo.dev/minzo/internal/pipeline/diag"
 	"minzo.dev/minzo/internal/pipeline/plan"
 	"minzo.dev/minzo/internal/server/compiler"
 	"minzo.dev/minzo/internal/server/gitprovider"
 	"minzo.dev/minzo/internal/server/secrets"
 	"minzo.dev/minzo/internal/server/store"
-	"github.com/jackc/pgx/v5"
 )
 
 // ErrHost marks a failure to fetch the pipeline's own commit: the git host cannot be reached, or no

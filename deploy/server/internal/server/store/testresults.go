@@ -7,8 +7,8 @@ import (
 	"encoding/json"
 	"time"
 
-	"minzo.dev/minzo/internal/protocol"
 	"github.com/jackc/pgx/v5"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // testReportGate follows jobGate: ok holds the dispatch when step $4 is one of its task steps and

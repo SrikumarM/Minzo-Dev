@@ -8,9 +8,9 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"minzo.dev/minzo/internal/pipeline/plan"
 	"minzo.dev/minzo/internal/protocol"
-	"github.com/jackc/pgx/v5"
 )
 
 // NewJob is a job instance to create: a plain job, a matrix leg or a parallel slot.

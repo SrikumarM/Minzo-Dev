@@ -10,11 +10,11 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"minzo.dev/minzo/internal/server/rbac"
 	"minzo.dev/minzo/internal/server/store"
 	"minzo.dev/minzo/internal/server/store/storetest"
 	"minzo.dev/minzo/migrations"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // m14Routes is the M14 route table, frozen: each user route with the permission it needed and

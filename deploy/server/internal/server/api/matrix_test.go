@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"minzo.dev/minzo/internal/protocol"
 	"minzo.dev/minzo/internal/server/auth"
 	"minzo.dev/minzo/internal/server/gitprovider"
@@ -19,7 +20,6 @@ import (
 	"minzo.dev/minzo/internal/server/objects/objectstest"
 	"minzo.dev/minzo/internal/server/rbac"
 	"minzo.dev/minzo/internal/server/store"
-	"github.com/jackc/pgx/v5"
 )
 
 // matrixCallers are the callers every route is tried with, in the order of a row's want string.

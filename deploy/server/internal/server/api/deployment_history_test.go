@@ -8,9 +8,9 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"minzo.dev/minzo/internal/protocol"
 	"minzo.dev/minzo/internal/server/store"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // historyRun creates a redeployable run (Succeeded, artifact drop) of pipeline that deployed to

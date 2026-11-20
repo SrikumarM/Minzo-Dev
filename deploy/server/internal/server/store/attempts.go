@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"minzo.dev/minzo/internal/pipeline/plan"
 	"github.com/jackc/pgx/v5"
+	"minzo.dev/minzo/internal/pipeline/plan"
 )
 
 // The modes of a rerun (ADR 0026): stage and all give the stage a full new attempt; failed carries

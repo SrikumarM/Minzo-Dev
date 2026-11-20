@@ -19,12 +19,12 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"minzo.dev/minzo/internal/server/cronrunner"
 	"minzo.dev/minzo/internal/server/objects"
 	"minzo.dev/minzo/internal/server/store"
 	"minzo.dev/minzo/internal/version"
 	"minzo.dev/minzo/migrations"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Service runs backups and restores of the database at DatabaseURL. One serves every replica's API;

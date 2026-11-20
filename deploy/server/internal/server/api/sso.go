@@ -15,10 +15,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"minzo.dev/minzo/internal/server/auth"
 	"minzo.dev/minzo/internal/server/rbac"
 	"minzo.dev/minzo/internal/server/store"
-	"github.com/jackc/pgx/v5"
 )
 
 // The OpenID Connect sign-in (ADR 0048).
@@ -99,7 +99,9 @@ func (s *Server) oidcProviders(c *call) error {
 	return nil
 }
 
-func (s *Server) redirectURI() string { return strings.TrimSuffix(s.opts.PublicURL, "/") + callbackPath }
+func (s *Server) redirectURI() string {
+	return strings.TrimSuffix(s.opts.PublicURL, "/") + callbackPath
+}
 
 var (
 	domainRule = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
@@ -608,4 +610,3 @@ func (s *Server) ssoRequired(ctx context.Context, u store.User) (bool, error) {
 	ps, err := store.ListOIDCProviders(ctx, s.pool)
 	return slices.ContainsFunc(ps, func(p store.OIDCProvider) bool { return p.Enabled }), err
 }
-

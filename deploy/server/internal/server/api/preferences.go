@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"unicode/utf8"
 
-	"minzo.dev/minzo/internal/server/store"
 	"github.com/jackc/pgx/v5"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // preferences is a user's own settings (ADR 0045). A field the stored document or a PUT leaves

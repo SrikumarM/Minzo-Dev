@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"minzo.dev/minzo/internal/protocol"
 	"github.com/jackc/pgx/v5"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // Agent is a registered agent as admins and readers see it.

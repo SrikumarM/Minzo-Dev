@@ -12,13 +12,13 @@ import (
 	"slices"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"minzo.dev/minzo/internal/pipeline/plan"
 	"minzo.dev/minzo/internal/protocol"
 	"minzo.dev/minzo/internal/server/notify"
 	"minzo.dev/minzo/internal/server/runs"
 	"minzo.dev/minzo/internal/server/store"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 const (

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"minzo.dev/minzo/internal/server/store"
 	"github.com/jackc/pgx/v5"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // environmentMatrixRows are the matrix rows of environmentRoutes; matrixRows appends them (plan KTD3).

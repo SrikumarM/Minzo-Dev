@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"minzo.dev/minzo/internal/server/store"
 	"minzo.dev/minzo/internal/server/store/storetest"
-	"github.com/jackc/pgx/v5"
 )
 
 // mustPipeline registers p, on branch main with pipeline.yml and its name as status name unless

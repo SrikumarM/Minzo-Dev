@@ -7,9 +7,9 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"minzo.dev/minzo/internal/server/store"
 	"minzo.dev/minzo/internal/server/store/storetest"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func ip(n int) *int { return &n }

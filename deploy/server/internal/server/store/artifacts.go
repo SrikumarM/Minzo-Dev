@@ -8,9 +8,9 @@ import (
 	"errors"
 	"time"
 
-	"minzo.dev/minzo/internal/protocol"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // Artifact is an artifact row.

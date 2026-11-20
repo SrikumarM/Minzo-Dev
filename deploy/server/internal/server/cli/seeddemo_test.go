@@ -20,14 +20,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"minzo.dev/minzo/internal/server/auditchain"
 	"minzo.dev/minzo/internal/server/auth"
 	"minzo.dev/minzo/internal/server/scheduler"
 	"minzo.dev/minzo/internal/server/store"
 	"minzo.dev/minzo/internal/server/store/storetest"
 	"minzo.dev/minzo/internal/server/watchdog"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const seedFlag = "--i-understand-this-is-demo-data"

@@ -7,8 +7,8 @@ import (
 	"net/http"
 	"strconv"
 
-	"minzo.dev/minzo/internal/server/store"
 	"github.com/jackc/pgx/v5"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 type projectJSON struct {

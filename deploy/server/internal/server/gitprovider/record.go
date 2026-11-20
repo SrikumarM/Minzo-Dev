@@ -7,9 +7,9 @@ import (
 	"strconv"
 	"time"
 
-	"minzo.dev/minzo/internal/server/store"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // Sighting is one report of the state of a branch, tag or pull request: a webhook delivery's

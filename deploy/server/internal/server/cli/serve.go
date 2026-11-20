@@ -19,9 +19,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"minzo.dev/minzo/internal/server/api"
-	"minzo.dev/minzo/internal/server/auth"
 	"minzo.dev/minzo/internal/server/auditchain"
+	"minzo.dev/minzo/internal/server/auth"
 	"minzo.dev/minzo/internal/server/backup"
 	"minzo.dev/minzo/internal/server/compiler"
 	"minzo.dev/minzo/internal/server/config"
@@ -41,7 +42,6 @@ import (
 	"minzo.dev/minzo/internal/server/watchdog"
 	"minzo.dev/minzo/internal/version"
 	"minzo.dev/minzo/web"
-	"github.com/jackc/pgx/v5"
 )
 
 // housekeeping is how often expired sessions, old login counters, old webhook delivery ids and

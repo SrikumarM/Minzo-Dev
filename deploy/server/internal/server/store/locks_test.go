@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"minzo.dev/minzo/internal/server/store"
-	"minzo.dev/minzo/internal/server/store/storetest"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"minzo.dev/minzo/internal/server/store"
+	"minzo.dev/minzo/internal/server/store/storetest"
 )
 
 // lockStage creates a running run of pipeline with one stage Deploy, which waits for the lock of

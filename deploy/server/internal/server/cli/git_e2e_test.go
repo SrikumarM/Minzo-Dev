@@ -19,11 +19,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"minzo.dev/minzo/internal/server/auth"
 	"minzo.dev/minzo/internal/server/gitprovider/gittest"
 	"minzo.dev/minzo/internal/server/store"
 	"minzo.dev/minzo/internal/server/store/storetest"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // TestMain doubles as the post-receive hook of the acceptance test's repositories: git runs this

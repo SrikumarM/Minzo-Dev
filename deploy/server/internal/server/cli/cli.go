@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"minzo.dev/minzo/internal/server/auditchain"
 	"minzo.dev/minzo/internal/server/config"
 	"minzo.dev/minzo/internal/server/objects"
@@ -23,7 +24,6 @@ import (
 	"minzo.dev/minzo/internal/server/tasks"
 	"minzo.dev/minzo/internal/version"
 	"minzo.dev/minzo/migrations"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const usage = `usage: minzo-server <command>

@@ -8,9 +8,9 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"minzo.dev/minzo/internal/server/store"
 	"minzo.dev/minzo/internal/server/store/storetest"
-	"github.com/jackc/pgx/v5"
 )
 
 // TestRoleWrites covers plan R25 on the store side: every role write bumps rbac_state.version,

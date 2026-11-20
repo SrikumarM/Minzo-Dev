@@ -6,10 +6,10 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/jackc/pgx/v5"
 	"minzo.dev/minzo/internal/server/auth"
 	"minzo.dev/minzo/internal/server/rbac"
 	"minzo.dev/minzo/internal/server/store"
-	"github.com/jackc/pgx/v5"
 )
 
 // robotRoutes declares the robot routes (plan R33-R39); table appends them (plan KTD3). Create

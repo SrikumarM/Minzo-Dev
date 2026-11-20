@@ -11,8 +11,8 @@ import (
 	"slices"
 	"time"
 
-	"minzo.dev/minzo/internal/protocol"
 	"github.com/jackc/pgx/v5"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // lastPerSeq keeps one record per seq, in first-seen order, chosen by the upsert's rule: a later

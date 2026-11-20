@@ -5,8 +5,8 @@ package runs
 import (
 	"testing"
 
-	"minzo.dev/minzo/internal/server/store"
 	"github.com/jackc/pgx/v5"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // events counts the trigger events of kind of run id.

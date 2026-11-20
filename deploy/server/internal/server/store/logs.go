@@ -8,10 +8,10 @@ import (
 	"math"
 	"time"
 
-	"minzo.dev/minzo/internal/protocol"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // AddLogLines stores lines of step as line numbers from, from+1 and so on, each text without NUL

@@ -14,8 +14,8 @@ import (
 	"strconv"
 	"strings"
 
-	"minzo.dev/minzo/internal/pipeline/diag"
 	"go.yaml.in/yaml/v3"
+	"minzo.dev/minzo/internal/pipeline/diag"
 )
 
 //go:embed catalog.yaml manifests/*.yaml

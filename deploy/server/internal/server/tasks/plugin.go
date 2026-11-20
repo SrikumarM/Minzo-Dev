@@ -19,8 +19,8 @@ import (
 	"strconv"
 	"strings"
 
-	"minzo.dev/minzo/internal/protocol"
 	"go.yaml.in/yaml/v3"
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // Plugin task bundles (ADR 0029, docs/plugin-sdk.md): a zip with task.yaml at its root and the

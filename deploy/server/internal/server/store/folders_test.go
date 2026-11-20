@@ -6,9 +6,9 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"minzo.dev/minzo/internal/server/store"
 	"minzo.dev/minzo/internal/server/store/storetest"
-	"github.com/jackc/pgx/v5"
 )
 
 // TestFolders covers the store side of R22-R24: the spelling of a segment is the first one a

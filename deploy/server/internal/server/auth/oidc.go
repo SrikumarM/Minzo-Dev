@@ -520,4 +520,3 @@ func (o *OIDC) Exchange(ctx context.Context, d Discovery, allowPrivate bool, cli
 	}
 	return body.IDToken, nil
 }
-

@@ -11,8 +11,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"minzo.dev/minzo/internal/pipeline/diag"
 	"go.yaml.in/yaml/v3"
+	"minzo.dev/minzo/internal/pipeline/diag"
 )
 
 // Per-run limits (docs/yaml-reference.md). A Budget carries the running totals across every

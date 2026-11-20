@@ -6,9 +6,9 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"minzo.dev/minzo/internal/server/store"
 	"minzo.dev/minzo/internal/server/store/storetest"
-	"github.com/jackc/pgx/v5"
 )
 
 // TestCounter covers R7: counter(prefix, seed) grows by one per run, and every read of one run gets

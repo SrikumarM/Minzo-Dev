@@ -12,10 +12,10 @@ import (
 	"sync"
 	"time"
 
-	"minzo.dev/minzo/internal/server/secrets"
-	"minzo.dev/minzo/internal/server/store"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"minzo.dev/minzo/internal/server/secrets"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // PollerOptions are the poller's settings. The zero values take the defaults in brackets.

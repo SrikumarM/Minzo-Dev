@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	"minzo.dev/minzo/internal/server/store"
 	"github.com/jackc/pgx/v5"
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // The fixed status descriptions (docs/git-hosts.md section 5.1). A description never carries

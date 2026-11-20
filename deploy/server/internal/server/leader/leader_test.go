@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"minzo.dev/minzo/internal/server/leader"
-	"minzo.dev/minzo/internal/server/store/storetest"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"minzo.dev/minzo/internal/server/leader"
+	"minzo.dev/minzo/internal/server/store/storetest"
 )
 
 // replica is one competing server.

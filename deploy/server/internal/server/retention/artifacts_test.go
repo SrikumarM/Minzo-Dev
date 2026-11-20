@@ -12,9 +12,9 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"minzo.dev/minzo/internal/server/objects/objectstest"
 	"minzo.dev/minzo/internal/server/store"
-	"github.com/jackc/pgx/v5"
 )
 
 // artifactRun makes a Succeeded run that finished days ago, with artifact drop in the fake store
