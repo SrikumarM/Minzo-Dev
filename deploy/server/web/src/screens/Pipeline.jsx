@@ -120,7 +120,7 @@ export default function Pipeline({ project, id, session }) {
                 YAML path <b className="font-mono font-semibold text-ink">{p.yamlPath}</b>
               </span>
               <span>
-                Status check <b className="font-semibold text-ink">agenthall/{p.statusName}</b>
+                Status check <b className="font-semibold text-ink">minzo/{p.statusName}</b>
               </span>
             </p>
           )}

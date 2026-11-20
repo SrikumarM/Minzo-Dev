@@ -17,7 +17,7 @@ type HostStatus struct {
 	SHA string
 	// Pull is the pull request an ms-git-repos pull request target goes to; 0: the commit.
 	Pull int
-	// Name is the pipeline's statusName. The hosts show agenthall/<Name>.
+	// Name is the pipeline's statusName. The hosts show minzo/<Name>.
 	Name string
 	// State is the host's own state (hostStates).
 	State       string

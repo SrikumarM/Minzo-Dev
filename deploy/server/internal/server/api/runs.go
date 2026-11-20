@@ -132,7 +132,7 @@ func toRunItem(r store.Run) runItemJSON {
 }
 
 func toGitStatus(o store.StatusRow) gitStatusJSON {
-	g := gitStatusJSON{Target: "commit", PullRequest: o.PullNumber, SHA: o.SHA, Name: "agenthall/" + o.StatusName, State: o.State,
+	g := gitStatusJSON{Target: "commit", PullRequest: o.PullNumber, SHA: o.SHA, Name: "minzo/" + o.StatusName, State: o.State,
 		Description: o.Description, Delivery: "delivered"}
 	if o.PullNumber != 0 {
 		g.Target = "pullRequest"

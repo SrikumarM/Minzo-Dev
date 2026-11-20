@@ -700,7 +700,7 @@ export function EditPipeline({ project, pipeline, onClose, onSaved }) {
       <Field label="YAML path" hint="Path of the pipeline file in the repository, any file name.">
         <input required maxLength={255} value={yamlPath} onChange={(e) => setYamlPath(e.target.value)} />
       </Field>
-      <Field label="Default branch" hint={`The status check stays agenthall/${pipeline.statusName}.`}>
+      <Field label="Default branch" hint={`The status check stays minzo/${pipeline.statusName}.`}>
         <input required value={defaultBranch} onChange={(e) => setDefaultBranch(e.target.value)} />
       </Field>
     </Dialog>

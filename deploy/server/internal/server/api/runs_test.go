@@ -427,7 +427,7 @@ func TestRunGitStatus(t *testing.T) {
 		t.Fatalf("run %v", got)
 	}
 	status := func(target string, pull int, delivery string, lastError any) map[string]any {
-		s := map[string]any{"target": target, "sha": r.SourceSHA, "name": "agenthall/app", "state": "pending",
+		s := map[string]any{"target": target, "sha": r.SourceSHA, "name": "minzo/app", "state": "pending",
 			"description": "Queued", "delivery": delivery, "lastError": lastError}
 		if pull != 0 {
 			s["pullRequest"] = float64(pull)

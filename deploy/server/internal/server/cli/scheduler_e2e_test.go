@@ -176,7 +176,7 @@ func (e *gitE2E) runJob(name, result string) {
 
 // TestSchedulerAcceptance is the M7 roadmap acceptance against a fake git host, through serve. A
 // pull request run on a github connection posts pending and then success on its head under
-// agenthall/<statusName>; its first posts get 503 and are retried after the backoff (AE11, AE12). The
+// minzo/<statusName>; its first posts get 503 and are retried after the backoff (AE11, AE12). The
 // next head's posts get 401: the row stops, and the run's gitStatus and the connection's
 // statusState show it (AE12).
 func TestSchedulerAcceptance(t *testing.T) {
@@ -254,7 +254,7 @@ func TestSchedulerAcceptance(t *testing.T) {
 		*done.Result != protocol.Succeeded {
 		t.Fatalf("run %+v, want completed Succeeded", done)
 	}
-	if g := e.gitStatus(run); g.Target != "commit" || g.SHA != head || g.Name != "agenthall/app" {
+	if g := e.gitStatus(run); g.Target != "commit" || g.SHA != head || g.Name != "minzo/app" {
 		t.Fatalf("gitStatus %+v", g)
 	}
 
@@ -263,7 +263,7 @@ func TestSchedulerAcceptance(t *testing.T) {
 	var states []string
 	retried := false
 	for i, post := range posts {
-		if post.method != "POST" || post.auth != "Bearer "+token || post.body["context"] != "agenthall/app" ||
+		if post.method != "POST" || post.auth != "Bearer "+token || post.body["context"] != "minzo/app" ||
 			post.body["target_url"] != fmt.Sprintf("%s/runs/%d", publicURL, run) {
 			t.Fatalf("post %d: %+v", i, post)
 		}
@@ -292,7 +292,7 @@ func TestSchedulerAcceptance(t *testing.T) {
 		g := e.gitStatus(second)
 		return g.State == "running" && g.Delivery == "failed"
 	})
-	if g := e.gitStatus(second); g.SHA != next || g.Name != "agenthall/app" || g.LastError == nil || !strings.Contains(*g.LastError, "401") {
+	if g := e.gitStatus(second); g.SHA != next || g.Name != "minzo/app" || g.LastError == nil || !strings.Contains(*g.LastError, "401") {
 		t.Fatalf("gitStatus %+v, want the 401 error", g)
 	}
 	if posts := fake.sent(host.URL + "/api/v3/repos/team/app/statuses/" + next); len(posts) == 0 ||

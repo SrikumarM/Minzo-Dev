@@ -14,7 +14,7 @@ import (
 )
 
 // TestPostStatus covers docs/git-hosts.md section 6: each kind posts to its documented path with
-// its auth header, agenthall/<statusName> as name or context, the run link and the description.
+// its auth header, minzo/<statusName> as name or context, the run link and the description.
 func TestPostStatus(t *testing.T) {
 	sha := shaA
 	desc := "Failed: " + strings.Repeat("é", 132) // 140 characters, cut by status ownership
@@ -27,26 +27,26 @@ func TestPostStatus(t *testing.T) {
 	}{
 		{"github", GitHub, "https://github.com", HostStatus{SHA: sha, Name: "app", State: "failure", Description: desc, Link: link},
 			"https://api.github.com/repos/team/app/statuses/" + sha, "Authorization", "Bearer " + testToken,
-			map[string]any{"state": "failure", "target_url": link, "description": desc, "context": "agenthall/app"}},
+			map[string]any{"state": "failure", "target_url": link, "description": desc, "context": "minzo/app"}},
 		{"github enterprise", GitHub, "https://git.example/", HostStatus{SHA: sha, Name: "app", State: "success", Description: DescNeutral},
 			"https://git.example/api/v3/repos/team/app/statuses/" + sha, "Authorization", "Bearer " + testToken,
-			map[string]any{"state": "success", "description": DescNeutral, "context": "agenthall/app"}},
+			map[string]any{"state": "success", "description": DescNeutral, "context": "minzo/app"}},
 		{"gitlab", GitLab, "https://git.example", HostStatus{SHA: sha, Name: "app", State: "running", Description: desc, Link: link,
 			Ref: "feature"},
 			"https://git.example/api/v4/projects/team%2Fapp/statuses/" + sha, "Private-Token", testToken,
-			map[string]any{"state": "running", "name": "agenthall/app", "target_url": link, "description": desc, "ref": "feature"}},
+			map[string]any{"state": "running", "name": "minzo/app", "target_url": link, "description": desc, "ref": "feature"}},
 		{"ms-git-repos commit", MSGit, "https://git.example/acme", HostStatus{SHA: sha, Name: "app", State: "failed", Description: desc,
 			Link: link},
 			"https://git.example/acme/team/_apis/git/repositories/app/commits/" + sha + "/statuses?api-version=7.1", "Authorization",
 			basicAuth("", testToken),
 			map[string]any{"state": "failed", "description": desc, "targetUrl": link,
-				"context": map[string]any{"genre": "agenthall", "name": "app"}}},
+				"context": map[string]any{"genre": "minzo", "name": "app"}}},
 		{"ms-git-repos pull request", MSGit, "https://git.example/acme", HostStatus{SHA: sha, Pull: 7, Name: "app", State: "pending",
 			Description: DescQueued, Link: link},
 			"https://git.example/acme/team/_apis/git/repositories/app/pullRequests/7/statuses?api-version=7.1", "Authorization",
 			basicAuth("", testToken),
 			map[string]any{"state": "pending", "description": DescQueued, "targetUrl": link,
-				"context": map[string]any{"genre": "agenthall", "name": "app"}}},
+				"context": map[string]any{"genre": "minzo", "name": "app"}}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var got *http.Request
