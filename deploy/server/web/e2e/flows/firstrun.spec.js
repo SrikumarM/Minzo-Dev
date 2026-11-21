@@ -41,7 +41,6 @@ test.describe('the global Admin, with no project', () => {
     const screens = [
       ['/agents', 'Pools and agents'],
       ['/admin/regtokens', 'Tokens'],
-      ['/admin/robots', 'Robots'],
       ['/admin/users', 'Users'],
       ['/admin/roles', 'Roles'],
       ['/admin/projects', 'Projects'],

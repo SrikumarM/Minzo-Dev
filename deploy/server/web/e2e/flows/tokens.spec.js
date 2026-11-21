@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Renewing registration tokens (M14d U7): an expired token renews for 30 days under the same value
-// and shows Active (AE5, F1), a preset that would not extend a token is unavailable, a used-up token
-// says it renews in date only, a revoked token and a robot offer no Renew, a caller with Own scope
-// renews only their own token (AE6), and a revoke that wins the race stays in the dialog (409).
+// Extending the expiry of registration tokens (M14d U7): an expired token extends by 30 days under
+// the same value and shows Active (AE5, F1), a preset that would not extend a token is unavailable,
+// a used-up token says it extends in date only, a revoked token offers no action, a token inside a
+// fortnight of expiry is flagged Expiring soon and filterable (ADR 0056), a caller with Own scope
+// extends only their own token (AE6), and a revoke that wins the race stays in the dialog (409).
 import { test, expect, as, seed, shot, expectCentred } from '../setup.mjs';
 
 // asAdmin is an API client signed in as admin, with the session the harness made for it.
@@ -13,13 +14,13 @@ const asAdmin = (playwright) => {
   return playwright.request.newContext({ baseURL: 'http://localhost:8080', extraHTTPHeaders: headers });
 };
 
-// row is the table row of the token or robot called name; menu opens its actions.
+// row is the table row of the token called name; menu opens its actions.
 const row = (page, name) => page.getByRole('row').filter({ has: page.getByRole('cell', { name, exact: true }) });
 const menu = (page, name) => page.getByRole('button', { name: `More actions for ${name}` });
 const renew = async (page, name) => {
   await menu(page, name).click();
-  await page.getByRole('menuitem', { name: 'Renew token' }).click();
-  return page.getByRole('dialog', { name: `Renew token ${name}` });
+  await page.getByRole('menuitem', { name: 'Extend expiry' }).click();
+  return page.getByRole('dialog', { name: `Extend the expiry of ${name}` });
 };
 // preset is the segment of a day preset; the radio inside it is visually hidden.
 const preset = (dialog, days) => dialog.locator('label').filter({ has: dialog.page().getByRole('radio', { name: `${days} days` }) });
@@ -64,7 +65,7 @@ test.describe('as admin', () => {
     await expect(row(page, 'e2e-far')).toContainText('Active');
   });
 
-  test('a used-up token says Renew changes its date only', async ({ page }) => {
+  test('a used-up token says the extension changes its date only', async ({ page }) => {
     await page.goto('/admin/regtokens');
     await expect(row(page, 'e2e-spent')).toContainText('Used up');
     const dialog = await renew(page, 'e2e-spent');
@@ -73,24 +74,29 @@ test.describe('as admin', () => {
     await expect(dialog).toBeHidden();
   });
 
-  test('a revoked token has no actions and a robot has no Renew', async ({ page, playwright }) => {
+  test('a revoked token has no actions at all', async ({ page }) => {
     await page.goto('/admin/regtokens');
     await expect(row(page, 'e2e-revoked')).toContainText('Revoked');
     await expect(menu(page, 'e2e-revoked')).toHaveCount(0);
+  });
 
-    const admin = await asAdmin(playwright);
-    const res = await admin.post('/api/robots', { data: { name: 'e2e-renew-bot', allowedPools: ['spare'] } });
-    expect(res.ok(), `POST /api/robots: ${res.status()}`).toBe(true);
-    const { id } = await res.json();
-    try {
-      await page.goto('/admin/robots');
-      await menu(page, 'e2e-renew-bot').click();
-      await expect(page.getByRole('menuitem', { name: 'Rotate value' })).toBeVisible();
-      await expect(page.getByRole('menuitem', { name: 'Renew token' })).toHaveCount(0);
-    } finally {
-      await admin.post(`/api/robots/${id}/revoke`);
-      await admin.dispose();
-    }
+  // ADR 0056: a token inside 14 days of its expiry carries the flag beside its state, which is
+  // still Active, and the filter matches the flag rather than a label of its own.
+  test('a token inside a fortnight of expiry is flagged Expiring soon and still Active', async ({ page }) => {
+    await page.goto('/admin/regtokens');
+    const soon = row(page, 'e2e-tomorrow');
+    await expect(soon).toContainText('Active');
+    await expect(soon).toContainText('Expiring soon');
+    await expect(row(page, 'e2e-far')).not.toContainText('Expiring soon');
+    await shot(page, 'token-expiring-soon');
+
+    await page.getByLabel('State').selectOption('Expiring soon');
+    await expect(soon).toBeVisible();
+    await expect(row(page, 'e2e-far')).toHaveCount(0);
+    await expect(row(page, 'e2e-expired')).toHaveCount(0);
+    await page.getByLabel('State').selectOption('Active');
+    await expect(soon).toBeVisible();
+    await expect(row(page, 'e2e-far')).toBeVisible();
   });
 
   test('a revoke that wins the race stays in the dialog as an error and the row turns Revoked', async ({ page, playwright }) => {

@@ -15,7 +15,6 @@ const SCREENS = [
   ['Environments', '/p/web/environments'],
   ['Pools and agents', '/agents'],
   ['Tokens', '/admin/regtokens'],
-  ['Robots', '/admin/robots'],
   ['Connections', '/p/web/connections'],
   ['Library', '/p/web/library'],
   ['Notifications', '/p/web/notifications'],

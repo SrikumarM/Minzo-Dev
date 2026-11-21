@@ -2,9 +2,9 @@
 //
 // The Agents screens (plan U11): Pools and agents shows an agent Offline once it stops talking to
 // the server (the harness runs with CI_HEARTBEAT_TIMEOUT=15s, and the screen polls every 15 s);
-// Tokens and Robots pick pools and environments from the API's lists, show a new value once and
-// name the object they revoke; a robot never expires, warns where it is made, rotates and lists
-// the agents it registered (R33-R39, F2, AE8).
+// Tokens picks pools and environments from the API's lists, shows a new value once and names what
+// it revokes; a token marked "only its own agents" takes over no other token's agent names, lists
+// the agents it registered, is edited, rotates and is revoked by name (R33-R39, F2, AE8, ADR 0056).
 import { test, expect, as, control, seed, shot } from '../setup.mjs';
 
 test.use({ storageState: as('admin') });
@@ -22,7 +22,7 @@ async function pick(scope, label, value) {
 async function shownOnce(page, title, label) {
   const shown = page.getByRole('dialog', { name: title });
   const field = shown.getByLabel(label);
-  await expect(field).toHaveValue(/^rt_/);
+  await expect(field).toHaveValue(/^mz_/);
   const value = await field.inputValue();
   await shown.getByRole('button', { name: 'Copy' }).click();
   await expect(shown.getByRole('status')).toHaveText('Copied');
@@ -100,75 +100,70 @@ test('a token with auto-create also takes a pool name that does not exist yet', 
   await expect(row).toContainText('Auto-create');
 });
 
-test('a robot never expires, warns, shows its value once, lists its agents, is edited, rotates and is revoked by name', async ({ page }) => {
-  const warning = /never expires.*register agents into its pools.*secret store, not in a VM image/;
-  await page.goto('/admin/robots');
-  await expect(page.getByText(warning)).toBeVisible();
-  await page.getByRole('button', { name: 'Create robot' }).first().click(); // the empty state offers it too
-  const form = page.getByRole('dialog', { name: 'Create robot' });
-  await expect(form.getByText(warning)).toBeVisible();
-  // AE8 and R34: a robot has no expiry field and no auto-create.
-  await expect(form.getByLabel(/Expires/)).toHaveCount(0);
-  await expect(form.getByLabel(/Auto-create/)).toHaveCount(0);
+test('an own-agents-only token shows its value once, lists its agents, is edited, rotates and is revoked by name', async ({ page }) => {
+  await page.goto('/admin/regtokens');
+  await page.getByRole('button', { name: 'Create token' }).first().click(); // the empty state offers it too
+  const form = page.getByRole('dialog', { name: 'Create token' });
   await form.getByLabel(/^Name/).fill('e2e-autoscaler');
-  await form.getByRole('button', { name: 'Create robot' }).click();
+  await form.getByLabel(/^Only its own agents/).check();
+  await form.getByLabel(/^Expires in days/).fill('365');
+  await form.getByRole('button', { name: 'Create token' }).click();
   await expect(form.getByRole('alert')).toHaveText('Choose at least one pool.');
   await pick(form, 'Allowed pools', 'spare');
-  await shot(page, 'robot-create');
-  await form.getByRole('button', { name: 'Create robot' }).click();
+  await shot(page, 'own-agents-token-create');
+  await form.getByRole('button', { name: 'Create token' }).click();
 
-  // F2: the value shows once, with the warning.
-  const created = await shownOnce(page, 'Robot created', 'Token for e2e-autoscaler');
-  await expect(created.shown).toContainText('never expires');
-  await shot(page, 'robot-shown-once');
+  // F2: the value shows once.
+  const created = await shownOnce(page, 'Registration token created', 'Token for e2e-autoscaler');
   await created.shown.getByRole('button', { name: 'Close' }).click();
   const row = page.getByRole('row').filter({ has: page.getByRole('button', { name: 'e2e-autoscaler', exact: true }) });
-  await expect(row).toContainText('Never expires');
+  await expect(row).toContainText('Only its own agents');
   await expect(row).toContainText('Active');
 
-  // An autoscaled VM registers through the robot, as ci-agent configure --token does.
+  // An autoscaled VM registers through the token, as minzo-client configure --token does.
   const res = await page.request.post('/api/agent/v1/register', {
-    data: { token: created.value, name: 'robot-vm-01', pool: 'spare', os: 'linux', arch: 'amd64', version: 'e2e', capabilities: {} },
+    data: { token: created.value, name: 'scaled-vm-01', pool: 'spare', os: 'linux', arch: 'amd64', version: 'e2e', capabilities: {} },
   });
   expect(res.status()).toBe(200);
 
-  // R38: the robot's detail shows its fields and the agents it registered.
+  // R38: the token's detail shows its fields and the agents it registered.
   await row.getByRole('button', { name: 'e2e-autoscaler', exact: true }).click();
   const detail = page.getByRole('dialog', { name: 'e2e-autoscaler' });
-  await expect(detail.getByRole('row').filter({ hasText: 'robot-vm-01' })).toBeVisible();
-  await expect(detail).toContainText('Never expires');
+  await expect(detail.getByRole('row').filter({ hasText: 'scaled-vm-01' })).toBeVisible();
+  await expect(detail).toContainText('it re-registers only the names it registered');
   await expect(detail).toContainText('admin');
-  await shot(page, 'robot-detail');
+  await shot(page, 'token-detail');
   await detail.getByRole('button', { name: 'Close' }).first().click();
 
-  // Edit adds a pool and an environment to the robot; its value stays.
+  // Edit adds a pool and an environment; the value and the expiry stay.
   await page.getByRole('button', { name: 'More actions for e2e-autoscaler' }).click();
-  await page.getByRole('menuitem', { name: 'Edit robot' }).click();
-  const editing = page.getByRole('dialog', { name: 'Edit robot e2e-autoscaler' });
+  await page.getByRole('menuitem', { name: 'Edit token' }).click();
+  const editing = page.getByRole('dialog', { name: 'Edit token e2e-autoscaler' });
+  await expect(editing.getByLabel(/Expires in days/)).toHaveCount(0);
   await expect(editing.getByRole('button', { name: 'Remove spare' })).toBeVisible();
   await pick(editing, 'Allowed pools', 'linux');
   await pick(editing, 'Allowed environments', 'web/staging');
-  await shot(page, 'robot-edit');
-  await editing.getByRole('button', { name: 'Save robot' }).click();
+  await shot(page, 'token-edit');
+  await editing.getByRole('button', { name: 'Save token' }).click();
   await expect(editing).toBeHidden();
-  await expect(page.getByText('Robot saved')).toBeVisible();
+  await expect(page.getByText('Token saved')).toBeVisible();
   await expect(row).toContainText('linux');
   await expect(row).toContainText('web/staging');
 
   // Rotate shows a new value once.
   await page.getByRole('button', { name: 'More actions for e2e-autoscaler' }).click();
   await page.getByRole('menuitem', { name: 'Rotate value' }).click();
-  await page.getByRole('dialog', { name: 'Rotate robot e2e-autoscaler?' }).getByRole('button', { name: 'Rotate value' }).click();
-  const rotated = await shownOnce(page, 'Robot value rotated', 'Token for e2e-autoscaler');
+  await page.getByRole('dialog', { name: 'Rotate the value of e2e-autoscaler?' }).getByRole('button', { name: 'Rotate value' }).click();
+  const rotated = await shownOnce(page, 'Token value rotated', 'Token for e2e-autoscaler');
   expect(rotated.value).not.toBe(created.value);
   await rotated.shown.getByRole('button', { name: 'Close' }).click();
-  await shot(page, 'robots');
+  await shot(page, 'tokens-own-agents');
 
   await page.getByRole('button', { name: 'More actions for e2e-autoscaler' }).click();
-  await page.getByRole('menuitem', { name: 'Revoke robot' }).click();
-  const confirm = page.getByRole('dialog', { name: 'Revoke robot e2e-autoscaler?' });
-  await confirm.getByRole('button', { name: 'Revoke robot' }).click();
-  await expect(page.getByText('Robot revoked')).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Revoke token' }).click();
+  const confirm = page.getByRole('dialog', { name: 'Revoke token e2e-autoscaler?' });
+  await confirm.getByRole('button', { name: 'Revoke token' }).click();
+  await expect(page.getByText('Token revoked')).toBeVisible();
   await expect(row).toContainText('Revoked');
 });
 
