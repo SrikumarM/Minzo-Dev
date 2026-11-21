@@ -88,14 +88,21 @@ export function bytes(n) {
   return `${(n / 1048576).toFixed(1)} MB`;
 }
 
-// tokenState is a registration token's state as the browser labels it: the lamp, the word and
-// whether it can be renewed. A revoked token stays revoked whatever else holds; the server stays the
-// judge of what it accepts. A used-up token renews in date only (TD-116).
+// A token under this far from its expiry is flagged as expiring soon.
+const SOON = 14 * 86400000;
+
+// tokenState is a registration token's state as the browser labels it: the lamp, the word, whether
+// it can be renewed, and whether its expiry is near. A revoked token stays revoked whatever else
+// holds; the server stays the judge of what it accepts. A used-up token renews in date only
+// (TD-116). soon is a flag beside the label, not a label of its own, because the state filter
+// compares labels and a near-expiry token is still Active.
 export function tokenState(t, now) {
-  if (t.revokedAt) return { lamp: 'canceled', label: 'Revoked', renewable: false };
-  if (Date.parse(t.expiresAt) <= now) return { lamp: 'disabled', label: 'Expired', renewable: true };
-  if (t.maxUses != null && t.uses >= t.maxUses) return { lamp: 'disabled', label: 'Used up', renewable: true };
-  return { lamp: 'idle', label: 'Active', renewable: true };
+  if (t.revokedAt) return { lamp: 'canceled', label: 'Revoked', renewable: false, soon: false };
+  const expires = Date.parse(t.expiresAt);
+  if (expires <= now) return { lamp: 'disabled', label: 'Expired', renewable: true, soon: false };
+  const soon = expires - now < SOON;
+  if (t.maxUses != null && t.uses >= t.maxUses) return { lamp: 'disabled', label: 'Used up', renewable: true, soon };
+  return { lamp: 'idle', label: 'Active', renewable: true, soon };
 }
 
 // renewExpiry is the expiry a renewal for days sets: now plus days, as an ISO time (never the old

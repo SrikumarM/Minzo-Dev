@@ -28,8 +28,8 @@ test('deletionItems lists only what the preview counts', () => {
   ]);
 });
 
-test('poolDeletionItems names agents, their targets, and the tokens and robots it changes or deletes', () => {
-  const bare = { agents: 0, resources: [], tokens: [], robots: [], deletedTokens: [], deletedRobots: [], activeDispatches: 0 };
+test('poolDeletionItems names agents, their targets, and the registration tokens it changes or deletes', () => {
+  const bare = { agents: 0, resources: [], tokens: [], deletedTokens: [], activeDispatches: 0 };
   assert.deepEqual(poolDeletionItems(bare, 'linux'), [`Pipelines that name the pool fail their jobs with "pool 'linux' does not exist"`]);
   const items = poolDeletionItems(
     {
@@ -42,7 +42,6 @@ test('poolDeletionItems names agents, their targets, and the tokens and robots i
       ],
       tokens: ['ci', 'only'],
       deletedTokens: ['only', 'old'],
-      robots: ['r1', 'r2'],
     },
     'linux',
   );
@@ -52,21 +51,20 @@ test('poolDeletionItems names agents, their targets, and the tokens and robots i
     'Registration token ci loses the pool',
     'Registration tokens only, old are deleted, since this is their only pool (one that still owns an agent in another pool is revoked instead)',
   ]);
-  assert.equal(items[4], 'Robots r1, r2 lose the pool');
-  assert.equal(items.length, 6);
+  assert.equal(items.length, 5);
 });
 
 test('poolInUse and poolDeletionBlocker: jobs and missing All-scope permissions block', () => {
-  const bare = { agents: 0, resources: [], tokens: [], robots: [], deletedTokens: [], deletedRobots: [], activeDispatches: 0 };
+  const bare = { agents: 0, resources: [], tokens: [], deletedTokens: [], activeDispatches: 0 };
   const all = () => 'all';
   assert.equal(poolInUse({ ...bare, deletedTokens: ['x'] }), false, 'a token whose only pool it is goes with a plain delete');
   assert.equal(poolInUse({ ...bare, tokens: ['x'] }), true);
-  assert.equal(poolDeletionBlocker({ ...bare, agents: 1, deletedTokens: ['t'], deletedRobots: ['r'] }, all), '');
+  assert.equal(poolDeletionBlocker({ ...bare, agents: 1, deletedTokens: ['t'] }, all), '');
   assert.match(poolDeletionBlocker({ ...bare, activeDispatches: 1 }, all), /^1 job is queued or running/);
   const own = (p) => (p === 'agents.delete' ? 'own' : undefined);
   assert.equal(
-    poolDeletionBlocker({ ...bare, agents: 1, deletedTokens: ['t'], deletedRobots: ['r'] }, own),
-    'Deleting this pool needs agents.delete, regtokens.revoke, robots.revoke at All scope, which you do not hold.',
+    poolDeletionBlocker({ ...bare, agents: 1, deletedTokens: ['t'] }, own),
+    'Deleting this pool needs agents.delete, regtokens.revoke at All scope, which you do not hold.',
   );
 });
 

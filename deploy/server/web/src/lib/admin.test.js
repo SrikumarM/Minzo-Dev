@@ -103,11 +103,22 @@ test('an edit sends only what changed, and a secret only when replaced', () => {
 
 test('a token is Revoked, Expired, Used up or Active, and a revoked one cannot be renewed', () => {
   const now = Date.parse('2026-10-24T12:00:00Z');
-  const t = { expiresAt: '2026-11-01T00:00:00Z', uses: 1, maxUses: null, revokedAt: null };
-  assert.deepEqual(tokenState(t, now), { lamp: 'idle', label: 'Active', renewable: true });
-  assert.deepEqual(tokenState({ ...t, expiresAt: '2026-10-23T00:00:00Z' }, now), { lamp: 'disabled', label: 'Expired', renewable: true });
-  assert.deepEqual(tokenState({ ...t, uses: 3, maxUses: 3 }, now), { lamp: 'disabled', label: 'Used up', renewable: true });
-  assert.deepEqual(tokenState({ ...t, revokedAt: '2026-10-20T00:00:00Z', expiresAt: '2026-10-01T00:00:00Z' }, now), { lamp: 'canceled', label: 'Revoked', renewable: false });
+  const t = { expiresAt: '2026-12-01T00:00:00Z', uses: 1, maxUses: null, revokedAt: null };
+  assert.deepEqual(tokenState(t, now), { lamp: 'idle', label: 'Active', renewable: true, soon: false });
+  assert.deepEqual(tokenState({ ...t, expiresAt: '2026-10-23T00:00:00Z' }, now), { lamp: 'disabled', label: 'Expired', renewable: true, soon: false });
+  assert.deepEqual(tokenState({ ...t, uses: 3, maxUses: 3 }, now), { lamp: 'disabled', label: 'Used up', renewable: true, soon: false });
+  assert.deepEqual(tokenState({ ...t, revokedAt: '2026-10-20T00:00:00Z', expiresAt: '2026-10-01T00:00:00Z' }, now), { lamp: 'canceled', label: 'Revoked', renewable: false, soon: false });
+});
+
+test('a token inside 14 days of its expiry is flagged as expiring soon, and that is not a label', () => {
+  const now = Date.parse('2026-10-24T12:00:00Z');
+  const t = { uses: 1, maxUses: null, revokedAt: null };
+  // 13 days away is soon; 15 days away is not; the boundary at exactly 14 days is not.
+  assert.deepEqual(tokenState({ ...t, expiresAt: '2026-11-06T12:00:00Z' }, now), { lamp: 'idle', label: 'Active', renewable: true, soon: true });
+  assert.deepEqual(tokenState({ ...t, expiresAt: '2026-11-08T12:00:00Z' }, now), { lamp: 'idle', label: 'Active', renewable: true, soon: false });
+  assert.deepEqual(tokenState({ ...t, expiresAt: '2026-11-07T12:00:00Z' }, now), { lamp: 'idle', label: 'Active', renewable: true, soon: false });
+  // A used-up token keeps its own label and still carries the flag.
+  assert.equal(tokenState({ ...t, uses: 3, maxUses: 3, expiresAt: '2026-11-06T12:00:00Z' }, now).soon, true);
 });
 
 test('a renewal sets the expiry to now plus the days', () => {

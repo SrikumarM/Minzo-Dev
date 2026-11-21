@@ -3,7 +3,7 @@
 // Database backups (ADR 0047, ADR 0049): Administration > Database backups, with three tabs.
 // Overview shows the database's size, its table sizes and each job's last and next backup;
 // Destinations lists the S3 buckets and local folders (ADR 0050) backups go to, with Test; Jobs lists the scheduled jobs, each
-// with Run now and its history, from which a backup can be restored. Design: the Robots and Notifications pattern, nothing new: a page
+// with Run now and its history, from which a backup can be restored. Design: the Tokens and Notifications pattern, nothing new: a page
 // header with the create button, one table, forms in a md Dialog, row actions as icon buttons.
 // The restore is the one loud moment: a danger dialog with the warning box, the key fingerprint the
 // file must match, the database name typed to confirm, and the master key acknowledgement only when

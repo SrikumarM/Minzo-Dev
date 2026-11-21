@@ -164,11 +164,11 @@ function PoolDetail({ pool, onClose }) {
   );
 }
 
-// DeletePool reads what refers to the pool first. A pool with no agent, no live token or robot
-// naming it and no queued or running job gets the plain confirmation, which names the tokens and
-// robots that go with it; one in use gets the danger dialog that lists what goes and asks for the
-// name. Queued or running jobs block either, and so does a permission at All scope the delete needs
-// (agents.delete, regtokens.revoke, robots.revoke). A preview that fails shows its error.
+// DeletePool reads what refers to the pool first. A pool with no agent, no live registration token
+// naming it and no queued or running job gets the plain confirmation, which names the tokens that
+// go with it; one in use gets the danger dialog that lists what goes and asks for the name. Queued
+// or running jobs block either, and so does a permission at All scope the delete needs
+// (agents.delete, regtokens.revoke). A preview that fails shows its error.
 function DeletePool({ pool, onClose }) {
   const session = useSession();
   const path = `/api/pools/${pool.id}`;
@@ -185,7 +185,7 @@ function DeletePool({ pool, onClose }) {
   const inUse = poolInUse(u);
   const blocker = poolDeletionBlocker(u, (perm) => session.scope(perm));
   if (!inUse && !blocker) {
-    const also = [...u.deletedTokens.map((t) => `registration token ${t}`), ...u.deletedRobots.map((r) => `robot ${r}`)];
+    const also = u.deletedTokens.map((t) => `registration token ${t}`);
     return (
       <Confirm
         title={`Delete pool ${pool.name}?`}

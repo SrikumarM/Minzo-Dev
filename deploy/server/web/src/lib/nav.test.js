@@ -14,7 +14,6 @@ const CATALOGUE = [
   ['pools.view', 'Pools and agents', 'global'],
   ['agents.view', 'Pools and agents', 'global'],
   ['regtokens.view', 'Tokens', 'global'],
-  ['robots.view', 'Robots', 'global'],
   ['connections.view', 'Connections', 'project'],
   ['variablegroups.view', 'Library', 'project'],
   ['securefiles.view', 'Library', 'project'],
@@ -61,7 +60,7 @@ test('AE20: Own in web sees Dashboard, Pipelines, Guide and My account only', ()
 });
 
 test('a Viewer sees the Agents group with Pools and agents only, and every other screen', () => {
-  const views = all(VIEWS.filter((id) => id !== 'regtokens.view' && id !== 'robots.view'));
+  const views = all(VIEWS.filter((id) => id !== 'regtokens.view'));
   const nav = sidebar(CATALOGUE, { global: views, projects: {} }, 'web');
   assert.deepEqual(labels(nav), [
     '-: Dashboard',
@@ -135,7 +134,6 @@ test('a global Admin with no project still reaches Projects, and no project scre
   assert.deepEqual(labels(nav), [
     'Agents: Pools and agents',
     'Agents: Tokens',
-    'Agents: Robots',
     'Agents: Downloads',
     'Administration: Projects',
     'Administration: Users',

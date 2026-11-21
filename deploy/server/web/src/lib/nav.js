@@ -26,7 +26,6 @@ const GROUPS = [
       // Pools and agents opens the pools tab for a caller who cannot view agents (R7).
       { screen: 'Pools and agents', icon: 'agents', path: '/agents', without: ['agents.view', '/pools'], routes: ['agents', 'pools'] },
       { screen: 'Tokens', icon: 'tokens', path: '/admin/regtokens', routes: ['regtokens'] },
-      { screen: 'Robots', icon: 'robots', path: '/admin/robots', routes: ['robots'] },
       // Agent packages and install commands (ADR 0041); judged by agents.view, which the catalogue files under Pools and agents.
       { screen: 'Downloads', perm: 'agents.view', icon: 'downloads', path: '/agents/downloads', routes: ['downloads'] },
     ],

@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Tokens (docs/web-ui.md section 10, plan R33-R35): registration tokens that expire within 365
-// days. A new token's value lives only in the shown-once dialog's state and is gone when it closes.
-// Renew moves an expiry later and keeps the value, so no agent host is told anything (ADR 0025).
-// TargetFields and usesText are shared with Robots.jsx, whose create dialog picks the same targets.
-import { useState } from 'react';
+// Tokens (docs/web-ui.md section 10, plan R33-R35, ADR 0056): every registration token, including
+// the ones an autoscaler uses, which were the Robots screen until the token merge. A new or rotated
+// value lives only in the shown-once dialog's state and is gone when it closes. Extend expiry moves
+// an expiry later and keeps the value, so no agent host is told anything (ADR 0025); Rotate value
+// replaces it and resets the expiry to 365 days. A token's detail lists the agents it registered
+// (GET /api/agents?registeredBy=<id>).
+import { Fragment, useState } from 'react';
 import { api } from '../lib/api.js';
 import { useAction, usePoll } from '../hooks.js';
 import { Chip } from '../ui/Chip.jsx';
@@ -17,6 +19,7 @@ import { OverflowMenu } from '../ui/OverflowMenu.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { MultiSelect } from '../ui/Select.jsx';
+import { Status } from '../ui/Status.jsx';
 import { Table } from '../ui/Table.jsx';
 import { Time } from '../ui/Time.jsx';
 import { Toolbar } from '../ui/Toolbar.jsx';
@@ -52,9 +55,14 @@ export default function Tokens({ session }) {
   const [search, setSearch] = useState('');
   const [state, setState] = useState('');
   const [creating, setCreating] = useState(false);
+  const [open, setOpen] = useState(null);
+  const [editing, setEditing] = useState(null);
+  const [rotating, setRotating] = useState(null);
   const [revoking, setRevoking] = useState(null);
   const [renewing, setRenewing] = useState(null);
   const toast = useToast();
+  const edit = session.can('regtokens.create');
+  const rotate = session.can('regtokens.rotate');
   const revoke = session.can('regtokens.revoke');
   const renew = session.can('regtokens.renew');
   const create = session.can('regtokens.create') && (
@@ -63,14 +71,20 @@ export default function Tokens({ session }) {
     </button>
   );
   const now = Date.now();
-  const rows = (list.data?.items ?? []).filter((t) => matches(t, search) && (!state || tokenState(t, now).label === state));
+  const keep = (t) => {
+    if (!state) return true;
+    const st = tokenState(t, now);
+    return state === SOON ? st.soon : st.label === state;
+  };
+  const rows = (list.data?.items ?? []).filter((t) => matches(t, search) && keep(t));
+  const shown = list.data?.items.find((t) => t.id === open); // the polled token, so its uses and last use stay current
   return (
     <>
       <PageHeader title="Tokens" description="Registration tokens register agents with minzo-client configure --token and expire within 365 days." actions={create} />
       <Toolbar searchLabel="Search tokens" search={search} onSearch={setSearch} count={list.data && counted(rows.length, 'token')}>
         <select aria-label="State" value={state} onChange={(e) => setState(e.target.value)}>
           <option value="">All states</option>
-          {['Active', 'Expired', 'Used up', 'Revoked'].map((s) => (
+          {['Active', SOON, 'Expired', 'Used up', 'Revoked'].map((s) => (
             <option key={s}>{s}</option>
           ))}
         </select>
@@ -87,31 +101,50 @@ export default function Tokens({ session }) {
           ) : (
             <Table
               label="Registration tokens"
-              head={['Name', 'State', 'Allowed pools', 'Allowed environments', { label: 'Uses', num: true }, 'Expires', ...(revoke || renew ? [''] : [])]}
+              head={[
+                'Name',
+                'State',
+                'Allowed pools',
+                'Allowed environments',
+                { label: 'Uses', num: true },
+                'Last used',
+                'Expires',
+                ...(edit || rotate || revoke || renew ? [''] : []),
+              ]}
             >
               {rows.map((t) => {
-                const { lamp, label, renewable } = tokenState(t, now);
+                const { lamp, label, renewable, soon } = tokenState(t, now);
                 const menu = [
-                  renew && renewable && { label: 'Renew token', onSelect: () => setRenewing(t) },
+                  edit && !t.revokedAt && { label: 'Edit token', onSelect: () => setEditing(t) },
+                  renew && renewable && { label: 'Extend expiry', onSelect: () => setRenewing(t) },
+                  rotate && !t.revokedAt && { label: 'Rotate value', onSelect: () => setRotating(t) },
                   revoke && !t.revokedAt && { label: 'Revoke token', danger: true, onSelect: () => setRevoking(t) },
                 ].filter(Boolean);
-                const notes = [t.autoCreate && 'Auto-create', t.startDisabled && 'Hold until enabled'].filter(Boolean).join(', ');
+                const notes = [t.autoCreate && 'Auto-create', t.startDisabled && 'Hold until enabled', t.ownAgentsOnly && 'Only its own agents']
+                  .filter(Boolean)
+                  .join(', ');
                 return (
                   <tr key={t.id}>
                     <td>
-                      <div className="font-semibold">{t.name}</div>
+                      <button type="button" className="text font-semibold no-underline hover:underline" onClick={() => setOpen(t.id)}>
+                        {t.name}
+                      </button>
                       {notes && <div className="text-[12.5px] text-ink-2">{notes}</div>}
                     </td>
-                    <td>
+                    <td className="whitespace-nowrap">
                       <Chip lamp={lamp}>{label}</Chip>
+                      {soon && <span className="ml-1.5 text-[12.5px] font-semibold text-warn">{SOON}</span>}
                     </td>
                     <td>{listed(t.allowedPools)}</td>
                     <td>{listed(t.allowedEnvironments)}</td>
                     <td className="num">{usesText(t)}</td>
                     <td className="text-sm whitespace-nowrap text-ink-2">
+                      <Time iso={t.lastUsedAt} />
+                    </td>
+                    <td className="text-sm whitespace-nowrap text-ink-2">
                       <Time iso={t.expiresAt} />
                     </td>
-                    {(revoke || renew) && (
+                    {(edit || rotate || revoke || renew) && (
                       <td className="w-px text-right">{menu.length > 0 && <OverflowMenu label={`More actions for ${t.name}`} items={menu} />}</td>
                     )}
                   </tr>
@@ -125,6 +158,28 @@ export default function Tokens({ session }) {
         <CreateToken
           onClose={() => {
             setCreating(false);
+            list.reload();
+          }}
+        />
+      )}
+      {shown && <TokenDetail token={shown} onClose={() => setOpen(null)} />}
+      {editing && (
+        <EditToken
+          token={editing}
+          onClose={(done) => {
+            setEditing(null);
+            if (done) {
+              toast('Token saved');
+              list.reload();
+            }
+          }}
+        />
+      )}
+      {rotating && (
+        <RotateToken
+          token={rotating}
+          onClose={() => {
+            setRotating(null);
             list.reload();
           }}
         />
@@ -167,6 +222,8 @@ const PRESETS = [7, 30, 90, 365];
 const DEFAULT_DAYS = 30;
 const day = (ms) => new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium' }).format(ms);
 
+export const SOON = 'Expiring soon';
+
 // RenewToken sets a token's expiry to now plus the chosen days and keeps its value. A preset that
 // would not move the expiry later is unavailable, as the server refuses a renewal that shortens
 // (ADR 0025); with none left, Renew is disabled and says why. A 409 (a revoke won the race) stays
@@ -192,7 +249,7 @@ function RenewToken({ token, onClose, onRenewed, onStale }) {
     if (res) onRenewed(res.value);
   };
   return (
-    <Dialog size="sm" title={`Renew token ${token.name}`} onClose={onClose} onSubmit={submit} submitLabel="Renew" busy={act.busy} submitDisabled={days == null} error={act.error}>
+    <Dialog size="sm" title={`Extend the expiry of ${token.name}`} onClose={onClose} onSubmit={submit} submitLabel="Renew" busy={act.busy} submitDisabled={days == null} error={act.error}>
       <p>The token value does not change, so agents and scripts that use it keep working.</p>
       <fieldset className="mb-3.5 min-w-0" disabled={act.busy}>
         <legend className={`${LABEL} mb-2`}>Renew for</legend>
@@ -281,6 +338,10 @@ export function TargetFields({ form, setForm, autoCreate = false }) {
         <input type="checkbox" checked={form.startDisabled} onChange={set('startDisabled')} />
         Hold until enabled: agents start disabled until an admin enables them
       </label>
+      <label className={CHECK}>
+        <input type="checkbox" checked={form.ownAgentsOnly} onChange={set('ownAgentsOnly')} />
+        Only its own agents: this token can re-register an agent name only when it registered that name itself
+      </label>
       <Field label="Max uses" hint="Leave empty for unlimited uses.">
         <input type="number" min={1} value={form.maxUses} onChange={set('maxUses')} />
       </Field>
@@ -290,12 +351,18 @@ export function TargetFields({ form, setForm, autoCreate = false }) {
 
 // targetBody turns the shared fields into the create body.
 export function targetBody(form) {
-  const body = { name: form.name, allowedPools: form.pools, allowedEnvironments: form.environments, startDisabled: form.startDisabled };
+  const body = {
+    name: form.name,
+    allowedPools: form.pools,
+    allowedEnvironments: form.environments,
+    startDisabled: form.startDisabled,
+    ownAgentsOnly: form.ownAgentsOnly,
+  };
   if (form.maxUses) body.maxUses = Number(form.maxUses);
   return body;
 }
 
-export const blankTargets = { name: '', pools: [], environments: [], startDisabled: false, maxUses: '' };
+export const blankTargets = { name: '', pools: [], environments: [], startDisabled: false, ownAgentsOnly: false, maxUses: '' };
 
 export const noPool = (form) => (form.pools.length ? null : 'Choose at least one pool.');
 
@@ -341,6 +408,125 @@ function CreateToken({ onClose }) {
       <Field label="Expires in days" hint="1 to 365.">
         <input type="number" required min={1} max={365} value={form.days} onChange={set('days')} />
       </Field>
+    </Dialog>
+  );
+}
+
+// EditToken replaces the token's name, pools, environments, hold, own-agents-only and max uses (PUT
+// /api/regtokens/{id}); agents it already registered keep their pool. The expiry is not here: it
+// moves only through Extend expiry, and the server refuses a body that carries one.
+function EditToken({ token: t, onClose }) {
+  const [form, setForm] = useState({
+    name: t.name,
+    pools: t.allowedPools,
+    environments: t.allowedEnvironments,
+    startDisabled: t.startDisabled,
+    ownAgentsOnly: t.ownAgentsOnly,
+    maxUses: t.maxUses == null ? '' : String(t.maxUses),
+  });
+  const [tried, setTried] = useState(false);
+  const act = useAction();
+  const submit = async () => {
+    setTried(true);
+    if (noPool(form)) return;
+    if (await act.run(() => api(`/api/regtokens/${t.id}`, { method: 'PUT', body: targetBody(form) }))) onClose(true);
+  };
+  return (
+    <Dialog
+      title={`Edit token ${t.name}`}
+      onClose={() => onClose(false)}
+      onSubmit={submit}
+      submitLabel="Save token"
+      busy={act.busy}
+      error={(tried && noPool(form)) || act.error}
+    >
+      <p className="mb-4 max-w-[72ch] text-ink-2">
+        The value and the expiry stay the same. Changes apply to agents that register from now on; agents it already registered keep their pool.
+      </p>
+      <Field label="Name" hint="What the token is for, for example iis-prod-fleet-2026-10.">
+        <input required maxLength={100} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+      </Field>
+      <TargetFields form={form} setForm={setForm} />
+    </Dialog>
+  );
+}
+
+// RotateToken confirms by name, then shows the new value once; the old value stops at once and the
+// expiry is reset to 365 days (ADR 0056).
+function RotateToken({ token, onClose }) {
+  const [rotated, setRotated] = useState(null);
+  const act = useAction();
+  if (rotated) {
+    return (
+      <ShownOnce
+        title="Token value rotated"
+        message={`Copy it now: it is shown only once. Register an agent with minzo-client configure --token and this value. It expires on ${day(Date.parse(rotated.expiresAt))}.`}
+        label={`Token for ${rotated.name}`}
+        value={rotated.token}
+        onClose={onClose}
+      />
+    );
+  }
+  const submit = async () => {
+    const res = await act.run(() => api(`/api/regtokens/${token.id}/rotate`, { method: 'POST' }));
+    if (res) setRotated(res.value);
+  };
+  return (
+    <Dialog size="sm" title={`Rotate the value of ${token.name}?`} onClose={onClose} onSubmit={submit} submitLabel="Rotate value" busy={act.busy} error={act.error} danger>
+      <p>
+        {`The current value of ${token.name} stops working at once; put the new value wherever the old one is kept. The new value expires in 365 days. Agents it already registered keep working.`}
+      </p>
+    </Dialog>
+  );
+}
+
+const KV = 'border-b border-rule px-1.5 py-2.5';
+
+// TokenDetail shows a token's R38 fields and the agents it registered.
+function TokenDetail({ token: t, onClose }) {
+  const agents = usePoll(() => everyPage(`/api/agents?registeredBy=${t.id}`), 15000, [t.id]);
+  const facts = [
+    ['Allowed pools', listed(t.allowedPools)],
+    ['Allowed environments', listed(t.allowedEnvironments)],
+    ['Auto-create pools', t.autoCreate ? 'Yes, a listed pool is created on first use' : 'No'],
+    ['Hold until enabled', t.startDisabled ? 'Yes, agents start disabled' : 'No'],
+    ['Only its own agents', t.ownAgentsOnly ? 'Yes, it re-registers only the names it registered' : 'No'],
+    ['Uses', t.maxUses == null ? `${t.uses}, unlimited` : usesText(t)],
+    ['Last used', <Time iso={t.lastUsedAt} />],
+    ['Expires', <Time iso={t.expiresAt} />],
+    ['Created by', t.createdBy || <span className="text-ink-2">-</span>],
+    ['Created', <Time iso={t.createdAt} />],
+    ['Rotated', <Time iso={t.rotatedAt} />],
+    ['Revoked', <Time iso={t.revokedAt} />],
+  ];
+  return (
+    <Dialog title={t.name} onClose={onClose}>
+      <dl className="grid grid-cols-[160px_minmax(0,1fr)] border-t-2 border-ink max-sm:grid-cols-[120px_minmax(0,1fr)]">
+        {facts.map(([k, v]) => (
+          <Fragment key={k}>
+            <dt className={`${KV} font-semibold text-ink-2`}>{k}</dt>
+            <dd className={`${KV} [overflow-wrap:anywhere]`}>{v}</dd>
+          </Fragment>
+        ))}
+      </dl>
+      <Panel title="Agents it registered" poll={agents} empty={(d) => d.items.length === 0} emptyText="No agent has registered with this token yet." className="mt-[34px]">
+        {(d) => (
+          <Table label="Agents it registered" head={['Name', 'Status', 'Pool', 'Registered']}>
+            {d.items.map((a) => (
+              <tr key={a.id}>
+                <td className="font-semibold">{a.name}</td>
+                <td>
+                  <Status status={a.status} />
+                </td>
+                <td>{a.pool}</td>
+                <td className="text-sm whitespace-nowrap text-ink-2">
+                  <Time iso={a.registeredAt} />
+                </td>
+              </tr>
+            ))}
+          </Table>
+        )}
+      </Panel>
     </Dialog>
   );
 }

@@ -31,7 +31,6 @@ const ROUTES = {
   'users-mfa': '/admin/users/mfa',
   'users-sso': '/admin/users/sso',
   audit: '/admin/audit',
-  robots: '/admin/robots',
   roles: '/admin/roles',
   projects: '/admin/projects',
   'retention-default': '/admin/retention',

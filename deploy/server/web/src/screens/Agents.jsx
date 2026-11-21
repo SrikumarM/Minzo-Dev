@@ -93,7 +93,7 @@ export default function Agents({ session, query: address }) {
         count={agents.data && rows.length}
         poll={agents}
         empty={(d) => !filtered && d.items.length === 0}
-        emptyText="No agents. An agent appears here when it registers with a token or a robot."
+        emptyText="No agents. An agent appears here when it registers with a registration token."
         emptyAction={<a href="/admin/regtokens">Tokens</a>}
       >
         {() => (

@@ -180,7 +180,6 @@ export function pipelineDeletionBlocker(d) {
 export function poolDeletionItems(u, pool) {
   const kept = (live, gone) => live.filter((t) => !gone.includes(t));
   const tokens = kept(u.tokens, u.deletedTokens);
-  const robots = kept(u.robots, u.deletedRobots);
   const places = new Map();
   for (const r of u.resources) {
     const key = `${r.project}/${r.environment}`;
@@ -194,15 +193,13 @@ export function poolDeletionItems(u, pool) {
     u.resources.length > 0 && `Deployment ${u.resources.length === 1 ? 'target' : 'targets'} ${targets}: removed from ${u.resources.length === 1 ? 'its environment' : 'their environments'}`,
     tokens.length > 0 && `Registration ${tokens.length === 1 ? 'token' : 'tokens'} ${names(tokens)} ${tokens.length === 1 ? 'loses' : 'lose'} the pool`,
     gone(u.deletedTokens, 'Registration token', 'Registration tokens'),
-    robots.length > 0 && `${robots.length === 1 ? 'Robot' : 'Robots'} ${names(robots)} ${robots.length === 1 ? 'loses' : 'lose'} the pool`,
-    gone(u.deletedRobots, 'Robot', 'Robots'),
     `Pipelines that name the pool fail their jobs with "pool '${pool}' does not exist"`,
   ].filter(Boolean);
 }
 
-// poolInUse tells whether a pool needs the force delete: agents, live tokens or robots naming it, or
-// queued or running jobs.
-export const poolInUse = (u) => u.agents > 0 || u.tokens.length > 0 || u.robots.length > 0 || u.activeDispatches > 0;
+// poolInUse tells whether a pool needs the force delete: agents, live registration tokens naming
+// it, or queued or running jobs.
+export const poolInUse = (u) => u.agents > 0 || u.tokens.length > 0 || u.activeDispatches > 0;
 
 // poolDeletionBlocker says what keeps a pool's delete from running, or '' when nothing does: queued
 // or running jobs, or a permission at All scope the delete needs (scope(perm) is the caller's scope).
@@ -210,7 +207,6 @@ export function poolDeletionBlocker(u, scope) {
   const needs = [
     u.agents > 0 && 'agents.delete',
     u.deletedTokens.length > 0 && 'regtokens.revoke',
-    u.deletedRobots.length > 0 && 'robots.revoke',
   ].filter((p) => p && scope(p) !== 'all');
   return [
     u.activeDispatches > 0 &&
