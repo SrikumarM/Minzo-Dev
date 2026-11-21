@@ -24,7 +24,7 @@ write_files:
     owner: root:root
     content: |
       CI_URL=https://ci.example.internal
-      CI_REG_TOKEN=rt_REPLACE_ME
+      CI_REG_TOKEN=mz_REPLACE_ME
       CI_POOL=linux-docker-prod
       CI_ENVIRONMENT=production
       CI_TAGS=docker,orders

@@ -105,7 +105,7 @@ func TestOwnership(t *testing.T) {
 		}
 	}
 
-	// Agents: registered by a token or robot the user created; an agent with no token has no owner.
+	// Agents: registered by a token the user created; an agent with no token has no owner.
 	linux := insertID(t, pool, "INSERT INTO pools (name) VALUES ('linux') RETURNING id")
 	for i, o := range append(owners, nil) {
 		var token *int64

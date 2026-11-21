@@ -27,7 +27,7 @@ Two things to know before reading:
 8. [Attempts and rerun](#8-attempts-and-rerun)
 9. Retention: [9a leases and the pruner](#9a-retention-leases-and-the-pruner), [9b artifact publish](#9b-artifacts-publish), [9c artifact resolve](#9c-artifacts-resolve)
 10. Authorization: [10a gates of a request](#10a-authorization-gates-of-a-request), [10b item access and guards](#10b-authorization-item-access-and-guards), [10c role matrix across replicas](#10c-authorization-role-matrix-across-replicas)
-11. [Registration tokens and robots](#11-registration-tokens-and-robots)
+11. [Registration tokens](#11-registration-tokens)
 12. [Audit chain](#12-audit-chain)
 13. [Status reporting](#13-status-reporting)
 14. Web UI: [14a route map](#14a-web-ui-route-map), [14b screens and API calls](#14b-web-ui-screens-and-api-calls), [14c polling and log stream](#14c-web-ui-polling-and-log-stream), [14d new pipeline wizard](#14d-web-ui-new-pipeline-wizard)
@@ -1143,27 +1143,28 @@ sequenceDiagram
     Note over R2: admin has no role_grants rows: it holds every catalogue permission at all
 ```
 
-## 11. Registration tokens and robots
+## 11. Registration tokens
 
 PNG: [flowcharts-detailed-11-registration-tokens-robots.png](diagrams/flowcharts-detailed-11-registration-tokens-robots.png)
+(the image still shows the two kinds the token merge removed; it is regenerated with the next
+diagram pass)
 
-Shows the life of a registration token and of a robot, and what registration checks. Both are
-rows in `registration_tokens`, with `kind` `token` or `robot`. A token has an expiry and can be
-renewed. A robot never expires, can be rotated, and can only re-register agents it registered
-itself. The value is shown once; only its SHA-256 is stored. Follows
-`internal/server/api/regtokens.go`, `internal/server/api/regtokens_renew.go`,
-`internal/server/api/robots.go`, `internal/server/store/regtokens.go`,
-`internal/server/store/agents.go` (Register) and `migrations/0011_access.sql`.
+Shows the life of a registration token and what registration checks. Every token has an expiry
+within 365 days, which an extension moves and a rotation resets; a token marked `own_agents_only`
+can re-register only agents it registered itself. The value is shown once; only its SHA-256 is
+stored. Follows `internal/server/api/regtokens.go`,
+`internal/server/api/regtokens_renew.go`, `internal/server/store/regtokens.go`,
+`internal/server/store/agents.go` (Register), `migrations/0011_access.sql` and
+`migrations/0035_tokens_merge_robots.sql` ([ADR 0056](adr/0056-tokens-merge-robots.md)).
 
 ```mermaid
 flowchart TD
     subgraph Life["Token life"]
-        T1["POST /api/regtokens (regtokens.create)<br/>name, allowedPools, allowedEnvironments,<br/>autoCreate, startDisabled, maxUses,<br/>expiresAt within 365 days"] --> T2["Value rt_ shown once, hash stored"]
-        T2 --> T3["POST /api/regtokens/id/renew<br/>days 1 to 365, must extend, not revoked"]
-        T2 --> T4["POST /api/regtokens/id/revoke"]
-        R1["POST /api/robots (session only)<br/>no expiry, no autoCreate"] --> R2["Value shown once"]
-        R2 --> R3["POST /api/robots/id/rotate (session only):<br/>new hash, old value stops at once"]
-        R2 --> R4["POST /api/robots/id/revoke"]
+        T1["POST /api/regtokens (regtokens.create)<br/>name, allowedPools, allowedEnvironments,<br/>autoCreate, startDisabled, ownAgentsOnly,<br/>maxUses, expiresAt within 365 days"] --> T2["Value mz_ shown once, hash stored"]
+        T2 --> T3["POST /api/regtokens/id/renew (regtokens.renew)<br/>days 1 to 365, must extend, not revoked"]
+        T2 --> T5["PUT /api/regtokens/id (regtokens.create, session only)<br/>pools, environments, hold, ownAgentsOnly, maxUses;<br/>no expiresAt, no autoCreate"]
+        T2 --> T6["POST /api/regtokens/id/rotate (regtokens.rotate, session only):<br/>new hash and a fresh 365-day expiry,<br/>old value stops at once"]
+        T2 --> T4["POST /api/regtokens/id/revoke (regtokens.revoke)"]
     end
 
     subgraph Reg["Registration (POST /api/agent/v1/register)"]
@@ -1179,8 +1180,8 @@ flowchart TD
         G6 --> G7["Upsert agent on (pool, lower name)"]
         G7 --> G8{"Agent name already exists?"}
         G8 -- "no" --> G9["Insert, enabled = not startDisabled"]
-        G8 -- "yes, token" --> G10["Takes over: new secret, offline,<br/>old running dispatches fail with AgentLost"]
-        G8 -- "yes, robot" --> G11{"registration_token_id is this robot?"}
+        G8 -- "yes, ownAgentsOnly off" --> G10["Takes over: new secret, offline,<br/>old running dispatches fail with AgentLost"]
+        G8 -- "yes, ownAgentsOnly on" --> G11{"registration_token_id is this token?"}
         G11 -- "no" --> E4(["401 as unknown token: takeover refused"])
         G11 -- "yes" --> G10
         G9 --> G12["Replace environment_resources:<br/>delete the others, upsert named ones"]
@@ -1326,7 +1327,6 @@ flowchart LR
     Shell --> Ag["/agents : Pools and agents"]
     Shell --> Po["/pools"]
     Shell --> Tk["/admin/regtokens : Tokens"]
-    Shell --> Rb["/admin/robots : Robots"]
     Shell --> Us["/admin/users : Users"]
     Shell --> Ro["/admin/roles : Roles"]
     Shell --> Au["/admin/audit : Audit log"]
@@ -1335,7 +1335,7 @@ flowchart LR
     subgraph SB["Sidebar groups (lib/nav.js), each item shown by its view permission"]
         N0["top: Dashboard"]
         N1["Delivery: Pipelines, Environments"]
-        N2["Agents: Pools and agents, Tokens, Robots"]
+        N2["Agents: Pools and agents, Tokens, Downloads"]
         N3["Project settings: Connections, Library"]
         N4["Administration: Users, Roles, Audit log"]
         N5["bottom: Guide, My account"]
@@ -1361,7 +1361,6 @@ flowchart LR
         Rev["Run: Review panel (approvals)"]
         Envs["Environments and Environment"]
         Tok["Tokens"]
-        Rob["Robots"]
         Rol["Roles"]
         Aud["Audit log"]
         Gd["Guide"]
@@ -1373,8 +1372,7 @@ flowchart LR
     Jobs --> A4["GET /api/dispatches/id/logs<br/>(EventSource with stream=1, paged, search with q)"]
     Rev --> A5["POST /api/approvals/id/approve<br/>POST /api/approvals/id/reject"]
     Envs --> A6["GET /api/environments and .../resources<br/>GET /api/environments/id/deployments<br/>GET and POST /api/environments/id/checks<br/>PATCH and DELETE .../resources/resourceId"]
-    Tok --> A7["GET and POST /api/regtokens<br/>POST /api/regtokens/id/renew and revoke"]
-    Rob --> A8["GET and POST /api/robots<br/>POST /api/robots/id/rotate and revoke"]
+    Tok --> A7["GET and POST /api/regtokens<br/>PUT /api/regtokens/id<br/>POST /api/regtokens/id/renew, rotate and revoke"]
     Rol --> A9["GET /api/roles and /api/permissions<br/>POST /api/roles, PATCH and DELETE /api/roles/id"]
     Aud --> A10["GET /api/audit (cursor)<br/>GET /api/audit/chain<br/>POST /api/audit/verify"]
     Gd --> A11["GET /api/guide and /api/guide/page"]
@@ -1646,9 +1644,9 @@ erDiagram
     }
     registration_tokens {
         bigint id PK
-        text kind "token, robot"
         bytea token_hash UK
-        timestamptz expires_at "NULL for a robot"
+        timestamptz expires_at "NOT NULL, at most 365 days ahead"
+        boolean own_agents_only "re-registers only its own agent names"
         int max_uses
         int uses
         timestamptz revoked_at

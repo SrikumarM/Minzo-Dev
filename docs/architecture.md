@@ -490,7 +490,7 @@ format and endpoint are TBD. Suggested metrics:
 | `ci_db_pool_in_use` | gauge | — | Connection pressure. |
 | `ci_audit_unsealed_oldest_seconds` | gauge | — | Age of the oldest audit row the sealer has not chained. Sealing runs about once a second on the leader, so a growing age means no leader or a failing seal pass ([ADR 0022](adr/0022-roles-own-scope-robots-audit-chain-and-guide.md)). |
 | `ci_audit_verify_result` | gauge | `state` | 1 for the state of the last chain verify (`verified`, `broken`, `unchecked`), 0 for the others. |
-| `ci_robot_registrations_total` | counter | `robot` | Agent registrations through each robot; a leaked robot value shows as registrations above the autoscaler's rate. |
+| `ci_registrations_total` | counter | `token` | Agent registrations through each registration token; a leaked value shows as registrations above the autoscaler's rate. |
 | `ci_access_denied_total` | counter | `reason` | Refused changes. `escalation` is a grant the caller does not hold; `last_admin` would leave no enabled global Admin ([rbac.md](rbac.md)). |
 
 Suggested alerts (thresholds are starting points):
@@ -506,7 +506,7 @@ Suggested alerts (thresholds are starting points):
 | Log growth | `log_lines` table larger than the planned budget | ticket |
 | Audit sealing stalled | `ci_audit_unsealed_oldest_seconds > 60` for 5 min | ticket |
 | Audit chain broken | `ci_audit_verify_result{state="broken"} == 1` | page |
-| Robot registration burst | `rate(ci_robot_registrations_total[1h])` for one robot above twice the autoscaler's usual hourly peak | ticket |
+| Registration burst | `rate(ci_registrations_total[1h])` for one token above twice the autoscaler's usual hourly peak | ticket |
 | Escalation or last-Admin refusal | any increase of `ci_access_denied_total{reason=~"escalation|last_admin"}` | notify |
 
 The full set of polling and status reporting metrics (`ci_git_polls_total`,
@@ -516,7 +516,7 @@ is in [git-hosts.md](git-hosts.md#10-metrics-and-alerts).
 Until the metrics exist, the access and audit signals can be read without them. `GET /api/audit/chain`
 returns the state of the last verify, `unsealed` and `oldestUnsealedAt`. The audit log holds an
 `access.denied` row for each refused change, with `data.reason` naming the rule (`escalation` and `last_admin` among them),
-and an `agent.register` or `agent.reregister` row with `data.robotId` for each robot registration.
+and an `agent.register` or `agent.reregister` row with `data.registrationTokenId` for each registration.
 The server log has the hourly `audit head` line and an `agent registration refused` line for each
 refused registration, with the name, pool and client address ([security.md](security.md)).
 

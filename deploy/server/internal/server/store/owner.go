@@ -12,8 +12,8 @@ import "fmt"
 // approval's snapshot.
 
 // Owns reports whether owner, the item's owner column, is user: the creator of a pipeline,
-// environment, connection, variable group, token or robot, the uploader of a secure file, the
-// actor of an audit row, the id of an account, or for an agent the creator of the token or robot
+// environment, connection, variable group or registration token, the uploader of a secure file, the
+// actor of an audit row, the id of an account, or for an agent the creator of the registration token
 // that registered it.
 func Owns(owner *int64, user int64) bool { return owner != nil && *owner == user }
 

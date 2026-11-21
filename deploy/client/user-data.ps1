@@ -11,7 +11,7 @@ $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $url   = 'https://ci.example.internal'
-$token = 'rt_REPLACE_ME'
+$token = 'mz_REPLACE_ME'
 # Only Administrators can write under Program Files, so no other user can replace the binary
 # the LocalSystem service runs.
 $agentDir = 'C:\Program Files\Minzo'

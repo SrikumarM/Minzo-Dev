@@ -33,7 +33,7 @@ func configure(args []string, stdout, stderr io.Writer, getenv func(string) stri
 	fs := flag.NewFlagSet("configure", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	server := fs.String("url", "", "server URL, https://")
-	token := fs.String("token", "", "registration token (rt_...)")
+	token := fs.String("token", "", "registration token (mz_...)")
 	pool := fs.String("pool", "", "pool to join")
 	name := fs.String("name", "", "agent name (default: the host name)")
 	work := fs.String("work", agent.DefaultWork(getenv), "work folder")

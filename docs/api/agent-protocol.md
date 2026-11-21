@@ -86,7 +86,7 @@ Bearer credentials use a prefix followed by 43 base64url characters (32 random b
 
 | Credential | Prefix | Issued |
 |---|---|---|
-| Registration token | `rt_` | By an admin, `POST /api/regtokens` |
+| Registration token | `mz_`, or `rt_` on a value minted before the Minzo rename; both are accepted | By an admin, `POST /api/regtokens` |
 | Agent access | `cat_` | At `/token`, valid for one hour |
 | Legacy agent secret | `cas_` | Earlier installs only; exchanged once at `/key` |
 | Job token | `jt_` | At claim, in the JobMessage |

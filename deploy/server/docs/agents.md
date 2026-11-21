@@ -1,6 +1,6 @@
 # Agents
 
-> Status: pools, registration tokens, registration, the heartbeat, the job poll, the watchdog, capability detection and service install are implemented in milestone M5. Running jobs and the workspace are implemented in M8. Robots are implemented in M14b. Container jobs are implemented after v1 (2026-10-29), in [ADR 0030](adr/0030-container-jobs-same-path-mounts.md). Externals are not in v1 (post-v1).
+> Status: pools, registration tokens, registration, the heartbeat, the job poll, the watchdog, capability detection and service install are implemented in milestone M5. Running jobs and the workspace are implemented in M8. Robots are implemented in M14b and merged back into registration tokens in M1 ([ADR 0056](adr/0056-tokens-merge-robots.md)). Container jobs are implemented after v1 (2026-10-29), in [ADR 0030](adr/0030-container-jobs-same-path-mounts.md). Externals are not in v1 (post-v1).
 
 `minzo-client` is the pull agent that runs jobs on build machines and deployment targets. This document covers pools, environments, capabilities and demands, auto-registration, installation on Linux, Windows and macOS, and the heartbeat and long-poll loops. It also covers the workspace, cancellation, container jobs and troubleshooting.
 
@@ -11,7 +11,6 @@ Related: [architecture.md](architecture.md), [api/agent-protocol.md](api/agent-p
 - [Concepts](#concepts)
 - [Auto-registration flow](#auto-registration-flow)
 - [Registration tokens](#registration-tokens)
-- [Robots](#robots)
 - [minzo-client commands and configure flags](#minzo-client-commands-and-configure-flags)
 - [Linux install](#linux-install)
 - [Windows install](#windows-install)
@@ -40,7 +39,7 @@ The agent only makes **outbound HTTPS** calls to the server ([ADR 0001](adr/0001
 | **Capabilities** | Key/value facts about the agent. System capabilities are detected at start: the agent's name, OS, architecture, version and host name, and the path of each known tool on `PATH`. `--capability key=value` values are reported with them. An admin sets user capabilities with `PATCH /api/agents/{id}` | `Agent.OS=Linux`, `docker=/usr/bin/docker` |
 | **Demands** | Requirements a job puts on the agent. The dispatcher hands a job only to an agent whose capabilities satisfy all its demands | `demands: [ docker ]`, `Agent.OS -equals Linux` |
 
-**Deleting a pool** (since 2026-10-30, permission `pools.delete`, Admin only by default): a pool that no agent, live registration token or robot, or queued or running job uses is deleted at once. A pool in use is refused with what uses it; a force delete, which asks for the pool's name, deletes its agents as `DELETE /api/agents/{id}` does (their credentials stop working, and their environment resources leave their environments). Any delete takes the pool out of every token and robot and deletes a token or robot left with no pool, or revokes it while an agent of another pool still names it as its registrar. Deleting agents, tokens or robots this way also needs `agents.delete`, `regtokens.revoke` or `robots.revoke` at All. Queued or running jobs for the pool block even a force delete: cancel them or let them finish. Finished jobs keep their history. A pipeline whose YAML names a deleted pool is not changed; its job fails when a later run schedules it, with `pool '<name>' does not exist`. See [api/rest.md](api/rest.md#delete-apipoolsid).
+**Deleting a pool** (since 2026-10-30, permission `pools.delete`, Admin only by default): a pool that no agent, live registration token, or queued or running job uses is deleted at once. A pool in use is refused with what uses it; a force delete, which asks for the pool's name, deletes its agents as `DELETE /api/agents/{id}` does (their credentials stop working, and their environment resources leave their environments). Any delete takes the pool out of every token and deletes a token left with no pool, or revokes it while an agent of another pool still names it as its registrar. Deleting agents or tokens this way also needs `agents.delete` or `regtokens.revoke` at All. Queued or running jobs for the pool block even a force delete: cancel them or let them finish. Finished jobs keep their history. A pipeline whose YAML names a deleted pool is not changed; its job fails when a later run schedules it, with `pool '<name>' does not exist`. See [api/rest.md](api/rest.md#delete-apipoolsid).
 
 System capabilities, detected each time the agent starts:
 
@@ -92,7 +91,7 @@ sequenceDiagram
     participant D as PostgreSQL
     VM->>S: GET /download/minzo-client-linux-amd64 (or -windows-amd64.exe), no sign-in
     S-->>VM: agent binary
-    VM->>A: minzo-client configure --url --token rt_… --pool … [--environment … --tags …]
+    VM->>A: minzo-client configure --url --token mz_… --pool … [--environment … --tags …]
     A->>S: POST /api/agent/v1/register {token, name, pool, environments, os, arch, version, capabilities}
     S->>D: lock the token row: known, not revoked, not expired, uses < maxUses?
     S->>D: pool in allowedPools? (create it if autoCreate)
@@ -126,16 +125,19 @@ The server image carries both in `/usr/share/ci/agents` (`CI_AGENT_DIR`), copied
 
 ## Registration tokens
 
-A registration token lets machines register without a human. Listing, creating and revoking tokens needs `regtokens.view`, `regtokens.create` and `regtokens.revoke`, which only Admin holds by default ([rbac.md](rbac.md)). API tokens are accepted, so rollouts can be scripted. A caller who holds these permissions at Own scope sees and revokes only the tokens they created. The value is `rt_` followed by 43 characters. It is shown **once**; the server stores only its SHA-256. For an autoscaling group that must register machines for as long as it runs, use a [robot](#robots) instead.
+A registration token lets machines register without a human. Listing, creating, editing, revoking, extending and rotating tokens needs `regtokens.view`, `regtokens.create` (which also covers the edit), `regtokens.revoke`, `regtokens.renew` and `regtokens.rotate`, which only Admin holds by default ([rbac.md](rbac.md)). API tokens are accepted on list, create, extend and revoke, so rollouts can be scripted; the edit and the rotate need a signed-in session. A caller who holds these permissions at Own scope sees and acts on only the tokens they created. The value is `mz_` followed by 43 characters, or `rt_` on a token minted before the Minzo rename, which keeps working. It is shown **once**; the server stores only its SHA-256.
+
+For an autoscaling group that boots machines for as long as it runs, create a token with [**Only its own agents**](#tokens-for-an-autoscaler) and extend or rotate it before it expires.
 
 | Field | Meaning |
 |---|---|
 | `name` | Label, 1 to 100 characters, for example `iis-prod-fleet-2026-10` |
 | `allowedPools` | Pools an agent may join with this token. At least one. Each must exist, unless `autoCreate` is set |
 | `allowedEnvironments` | Environments an agent may join as a resource, each written `project/environment`. Each must exist. Empty: agents join no environment with this token |
-| `autoCreate` | Create a listed pool if it does not exist yet. The pool is marked `autoCreated` and a `pool.create` row is written. Tokens only: a robot never creates pools |
+| `autoCreate` | Create a listed pool if it does not exist yet. The pool is marked `autoCreated` and a `pool.create` row is written. Fixed at creation: the edit cannot change it |
 | `startDisabled` | "Hold until enabled": every agent registered or re-registered with this token is disabled until an admin enables it |
-| `expiresAt` | Required for a token. In the future and at most 365 days away. After it the token is refused. A robot has none |
+| `expiresAt` | Required. In the future and at most 365 days away. After it the token is refused. It moves only through an extension or a rotation, never through the edit |
+| `ownAgentsOnly` | "Only its own agents": the token re-registers an agent name only when it registered that name itself ([Tokens for an autoscaler](#tokens-for-an-autoscaler)) |
 | `maxUses` | Number of registrations allowed; left out means no limit. `uses` counts them. Re-registrations count too |
 | `revokedAt` | Set by a revoke. A revoked token is refused at once |
 
@@ -169,7 +171,7 @@ curl -sS https://ci.example.internal/api/regtokens \
   "uses": 0,
   "revokedAt": null,
   "createdAt": "2026-10-20T08:40:02Z",
-  "token": "rt_70f5zTjgd-TqlY4H8FU_5Pqg4ra37l5bKG6R5XsXPKg"
+  "token": "mz_70f5zTjgd-TqlY4H8FU_5Pqg4ra37l5bKG6R5XsXPKg"
 }
 ```
 
@@ -182,9 +184,19 @@ curl -sS -X POST https://ci.example.internal/api/regtokens/4/revoke \
   -H "Authorization: Bearer $CI_API_TOKEN" -H "X-Requested-With: ci"
 ```
 
-Creating a token that names a pool or environment that does not exist answers `400`, naming it, so a typo cannot make a token for nothing. `GET /api/regtokens` lists tokens only, never robots.
+Creating a token that names a pool or environment that does not exist answers `400`, naming it, so a typo cannot make a token for nothing.
 
-A revoked, expired or used-up token is refused from that moment. Agents it already registered keep working. Tokens cannot be edited after creation, except that deleting a pool takes it out of their pools ([Deleting a pool](#concepts)). An expired or active token that was not revoked can be renewed: `POST /api/regtokens/{id}/renew` (permission `regtokens.renew`, **Renew** in the web UI) sets its expiry to now plus 1 to 365 days and changes nothing else, so the same `rt_` value registers agents again with the same pools and environments, and the use count stays (a used-up token is renewed in date only). A revoked token and a robot cannot be renewed; create a new token instead.
+A revoked, expired or used-up token is refused from that moment. Agents it already registered keep working.
+
+A token that is not revoked can be changed in three ways, none of which touches the agents it already registered:
+
+| Change | Route and permission | Effect |
+|---|---|---|
+| **Edit token** | `PUT /api/regtokens/{id}`, `regtokens.create`, signed-in session only | Replaces `name`, `allowedPools`, `allowedEnvironments`, `startDisabled`, `ownAgentsOnly` and `maxUses`. The value and the expiry stay; the body may not carry `expiresAt` or `autoCreate`. Only registrations from now on follow the new lists |
+| **Extend expiry** | `POST /api/regtokens/{id}/renew`, `regtokens.renew` | Sets the expiry to now plus 1 to 365 days and changes nothing else, so the same value registers agents again with the same pools and environments, and the use count stays (a used-up token is extended in date only). The new expiry must be later than the current one. Works on an expired token too |
+| **Rotate value** | `POST /api/regtokens/{id}/rotate`, `regtokens.rotate`, signed-in session only | Issues a new value and a fresh 365-day expiry. The old value is refused at once; there is no overlap window. Agents it registered keep their own `cas_` secrets and keep running jobs, so only machines that register afterwards need the new value |
+
+A revoked token cannot be edited, extended or rotated (`409`); create a new token instead. Deleting a pool also takes it out of every token's pools ([Deleting a pool](#concepts)).
 
 Good practice:
 
@@ -193,39 +205,20 @@ Good practice:
 - Use `startDisabled` for production pools, so that a new agent cannot take work until an admin has looked at it.
 - Revoke the token when the rollout ends. Whoever holds a token for a pool can re-register an existing agent name in it ([Re-registration](#re-registration-and-secret-rotation)).
 
-## Robots
+### Tokens for an autoscaler
 
-A robot is a registration token for an autoscaling group: each new VM runs `minzo-client configure --token` with the robot's value, as with any token, and scale-out never stops for an expiry. Robots are rows of the same table with the same `rt_` value, stored only as SHA-256, so the agent needs no change ([ADR 0022](adr/0022-roles-own-scope-robots-audit-chain-and-guide.md)). The **Robots** screen manages them; the routes need `robots.view`, `robots.create` (also for an edit), `robots.rotate` and `robots.revoke`, which only Admin holds by default. At Own scope a caller sees and acts on only the robots they created.
+An autoscaling group boots machines for as long as it runs, and each new VM runs `minzo-client configure --token` with the same value. Such a token wants two things that an ordinary rollout token does not:
 
-> **Warning.** A robot never expires. Anyone holding its value can register agents into its pools until it is revoked or rotated. Keep it in the autoscaler's secret store, never in a VM image, and rotate it after any suspected exposure.
+- **Only its own agents** (`ownAgentsOnly`). The token re-registers an existing agent name only when that agent was last registered by the same token. Any other re-registration is refused with the same `401` as an unknown token, so the answer does not reveal which names exist, and the server logs a warning `agent registration refused` with the name, the pool and the client address. Without it, whoever holds a long-lived token for a pool can take over any agent name in it. A hostname recycled by the cloud provider hits this rule when the old agent was registered by another token: delete that agent, or configure each VM with a unique `--name`. The rule is judged inside the registration's upsert, on the locked agent row, so two concurrent registrations of one name cannot slip past it.
+- **A plan for the expiry.** Every token expires within 365 days; there is no never-expiring token. Before that date, **Extend expiry** moves it without changing the value, so no secret store is touched, or **Rotate value** issues a new value with a fresh 365 days. The Tokens screen flags a token as **Expiring soon** for its last 14 days.
 
-How a robot differs from a token:
+> **Warning.** Anyone holding the value can register agents into the token's pools until it expires, is revoked or is rotated. Keep it in the autoscaler's secret store, never in a VM image, and rotate it after any suspected exposure.
 
-| | Token | Robot |
-|---|---|---|
-| `expiresAt` | Required, at most 365 days away | None: never expires |
-| `maxUses` | Optional | Optional; unlimited when left out |
-| `autoCreate` | Optional | Refused (`400`): a robot registers only into pools that exist |
-| Rotate | No: create a new token | `POST /api/robots/{id}/rotate` issues a new value for the same robot |
-| Change pools and environments | No: create a new token | `PUT /api/robots/{id}`; the value stays |
-| Re-registering an existing agent name | Any agent in its pools | Only agents this robot registered itself |
-| Create with an API token | Allowed | Refused (`403 forbidden`): create and rotate need a signed-in session, because the value never expires |
+Before [ADR 0056](adr/0056-tokens-merge-robots.md) this was a separate kind, the robot, with its own screen, its own four permissions and no expiry at all. Migration 0035 turned every robot into a token with **Only its own agents** on and an expiry 365 days after the upgrade; see [configuration.md](configuration.md#upgrading-across-the-token-merge).
 
-The routes:
+The agents one token registered are listed by `GET /api/agents?registeredBy={id}`, which matches the token that last registered each agent.
 
-| Route | Does |
-|---|---|
-| `GET /api/robots` | Lists robots, never tokens and never a value: allowed pools and environments, `startDisabled`, `maxUses`, `uses`, `lastUsedAt`, `rotatedAt`, `revokedAt`, `createdBy` (username) and `createdAt`. Paginated |
-| `POST /api/robots` | Creates a robot from `name`, `allowedPools` (at least one, each must exist), `allowedEnvironments` (each must exist), `startDisabled` and `maxUses`. The value is in this response only, in `token`. Session only |
-| `PUT /api/robots/{id}` | Replaces `name`, `allowedPools`, `allowedEnvironments`, `startDisabled` and `maxUses` with the create body (each pool and environment must exist). The value stays, so VMs need no change. Agents it already registered keep their pool and environments; only later registrations follow the new lists. A revoked robot answers `409`. Needs `robots.create`. Session only |
-| `POST /api/robots/{id}/rotate` | Replaces the value. The old value is refused at once; there is no overlap window. Agents it registered keep their own `cas_` secrets and keep running jobs, so only VMs that boot afterwards need the new value. The new value is in this response only. A revoked robot answers `409`. Session only |
-| `POST /api/robots/{id}/revoke` | Revokes the robot for good. Response `204`, also when it was revoked before |
-
-The agents a robot registered are listed by `GET /api/agents?registeredBy={id}`. The filter takes the id of any token or robot and matches the one that last registered each agent.
-
-`robot.create`, `robot.edit`, `robot.rotate` and `robot.revoke` are audited with the robot's id as target and its name in the data. A registration through a robot writes `agent.register` or `agent.reregister` with `robotId` and `robotName` in place of `registrationTokenId` and `registrationTokenName`.
-
-**Agent names.** A robot that never expires would make a name takeover permanent, so a robot re-registers an existing agent name only when that agent was last registered by the same robot. Any other re-registration with a robot is refused with the same `401` as an unknown token, so the answer does not reveal which names exist. The server logs a warning `agent registration refused` with the name, the pool and the client address. A hostname recycled by the cloud provider hits this rule when the old agent was registered by another token or robot: delete that agent, or configure each VM with a unique `--name`.
+`regtoken.create`, `regtoken.edit`, `regtoken.rotate`, `regtoken.revoke` and `regtoken.renew` are audited with the token's id as target and its name in the data. A registration writes `agent.register` or `agent.reregister` with `registrationTokenId` and `registrationTokenName`; rows written before the merge carry `robotId` and `robotName` instead and are never rewritten, because the audit log is a hash chain.
 
 ## minzo-client commands and configure flags
 
@@ -244,7 +237,7 @@ minzo-client version
 | Flag | Required | Meaning |
 |---|---|---|
 | `--url` | yes | Server URL. Must be `https://` |
-| `--token` | yes | Registration token (`rt_…`) |
+| `--token` | yes | Registration token (`mz_…`) |
 | `--pool` | yes | Pool to join. Must be in the token's `allowedPools` |
 | `--name` | no | Agent name, unique per pool ignoring case: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`. Also the resource name in environments. Default: the host name |
 | `--work` | no | Work folder. Default: `_work` beside the minzo-client executable; relative values are resolved beside it |
@@ -293,7 +286,7 @@ write_files:
     owner: root:root
     content: |
       CI_URL=https://ci.example.internal
-      CI_REG_TOKEN=rt_REPLACE_ME
+      CI_REG_TOKEN=mz_REPLACE_ME
       CI_POOL=linux-docker-prod
       CI_ENVIRONMENT=production
       CI_TAGS=docker,orders
@@ -359,7 +352,7 @@ Linux prerequisites:
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $url      = 'https://ci.example.internal'
-$token    = 'rt_REPLACE_ME'
+$token    = 'mz_REPLACE_ME'
 # Only Administrators can write under Program Files, so no other user can replace the binary
 # the LocalSystem service runs.
 $agentDir = 'C:\Program Files\Minzo'
@@ -434,7 +427,7 @@ Use `GOARCH=amd64` for an Intel Mac. A file fetched with a browser carries the q
 
 ```bash
 mkdir -p ~/bin && cp minzo-client-darwin-arm64 ~/bin/minzo-client
-~/bin/minzo-client configure --url https://ci.example.internal --token rt_REPLACE_ME --pool macos-builds
+~/bin/minzo-client configure --url https://ci.example.internal --token mz_REPLACE_ME --pool macos-builds
 ~/bin/minzo-client service install
 ```
 
@@ -733,11 +726,11 @@ Running `configure` again with the **same name** in the same pool (ignoring case
 - It shows offline until its next heartbeat.
 - It is never enabled by a re-registration: an agent an admin disabled stays disabled. A `startDisabled` token disables it.
 - It spends one token use, and writes an `agent.reregister` audit row with the token's id and name and the client address.
-- With a [robot](#robots), only an agent this robot registered can be re-registered. A token re-registers any agent in its pools, including one a robot registered.
+- With a token marked [**Only its own agents**](#tokens-for-an-autoscaler), only an agent that token registered can be re-registered. A token without the mark re-registers any agent in its pools, including one such a token registered.
 
 ```bash
 sudo systemctl stop minzo
-sudo minzo-client configure --url https://ci.example.internal --token rt_NEW \
+sudo minzo-client configure --url https://ci.example.internal --token mz_NEW \
   --pool linux-docker-prod --name orders-03 \
   --environment production --tags docker,orders --work /var/lib/minzo
 sudo systemctl start minzo
@@ -745,7 +738,7 @@ sudo systemctl start minzo
 
 ```powershell
 Stop-Service minzo
-& 'C:\Program Files\Minzo\minzo-client.exe' configure --url https://ci.example.internal --token 'rt_NEW' `
+& 'C:\Program Files\Minzo\minzo-client.exe' configure --url https://ci.example.internal --token 'mz_NEW' `
     --pool windows-iis-prod --name web-01 --environment production --tags 'iis,web' --work 'D:\ci\_work'
 Start-Service minzo
 ```
@@ -758,8 +751,8 @@ If a secret may have leaked, first disable the agent (`PATCH /api/agents/{id}` w
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| `configure` fails with `401 unauthorized` | Token mistyped, expired, revoked, or `maxUses` reached; or a robot value that was rotated or revoked | Renew an expired token, or create a new one, and check `expiresAt`, `uses` and `revokedAt` with `GET /api/regtokens`. For a robot, put its current value in the autoscaler's secret store (rotate it if the value is lost), or create a new robot if it was revoked; check `GET /api/robots` |
-| A robot's `configure` fails with `401 unauthorized`, and the server logs `agent registration refused` with the agent's name and pool | The agent name exists in the pool and was registered by another token or robot, for example a hostname the cloud provider recycled | Delete that agent with `DELETE /api/agents/{id}`, or configure each VM with a unique `--name` |
+| `configure` fails with `401 unauthorized` | Token mistyped, expired, revoked, `maxUses` reached, or rotated since the value was copied | Extend an expired token, or create a new one, and check `expiresAt`, `uses` and `revokedAt` with `GET /api/regtokens`. After a rotation, put the current value in the autoscaler's secret store; rotate again if the value was lost before it got there |
+| `configure` fails with `401 unauthorized`, and the server logs `agent registration refused` with the agent's name and pool | The token is marked **Only its own agents** and the name exists in the pool under another token, for example a hostname the cloud provider recycled | Delete that agent with `DELETE /api/agents/{id}`, or configure each VM with a unique `--name` |
 | `configure` fails with `403 forbidden` | Pool or environment not in the token's scope | Use a token scoped to that pool and environment |
 | `configure` fails with `404 not_found` | The pool does not exist and the token has no `autoCreate`, or the environment does not exist | Create it with `POST /api/pools` or `POST /api/environments` |
 | `configure` fails with `400` "qualify it as project/name" | The bare `--environment` name matches several of the token's environments | Pass `--environment project/environment` |

@@ -100,7 +100,7 @@ one-time password once. Lost it, or need to reset it later? See
 Sign in at `https://localhost:8443` (the default `CI_LISTEN` is `:8443`).
 
 **3. Create a registration token.** In the UI, open **Tokens**, create a token with
-**Auto-create** and the new pool `linux-docker-builds`, and copy it. The token (`rt_…`) is shown once. The API
+**Auto-create** and the new pool `linux-docker-builds`, and copy it. The token (`mz_…`) is shown once. The API
 equivalent is `POST /api/regtokens` (see [docs/api/rest.md](docs/api/rest.md)).
 
 **4. Register an agent** on a Linux machine with git 2.31 or later. The machine must trust the
@@ -109,7 +109,7 @@ server's certificate (add it to the system trust store if it is self-signed):
 ```sh
 sudo curl -fsSL https://localhost:8443/download/minzo-client-linux-amd64 -o /usr/local/bin/minzo-client
 sudo chmod 0755 /usr/local/bin/minzo-client
-sudo minzo-client configure --url https://localhost:8443 --token rt_xxx --pool linux-docker-builds --name dev-01
+sudo minzo-client configure --url https://localhost:8443 --token mz_xxx --pool linux-docker-builds --name dev-01
 sudo minzo-client run     # foreground; use "minzo-client service install" for a service
 ```
 
@@ -402,7 +402,7 @@ secret (run `configure` again). Neither service restarts on `3`.
 ### Agent `configure` options
 
 ```sh
-minzo-client configure --url https://ci.example --token rt_xxx --pool windows-iis-prod \
+minzo-client configure --url https://ci.example --token mz_xxx --pool windows-iis-prod \
                    [--name web-01] [--work D:\ci\_work] \
                     [--environment production [--tags iis,web]] [--capability key=value ...]
                     [--env NAME ... | --no-env]
@@ -411,7 +411,7 @@ minzo-client configure --url https://ci.example --token rt_xxx --pool windows-ii
 | Flag | Required | Description |
 |---|---|---|
 | `--url` | Yes | Server URL. Must be `https://` unless `--insecure-dev` is set. |
-| `--token` | Yes | Registration token (`rt_...`). Tokens are scoped to pools and environments, expire, may have a use limit, and can be revoked. |
+| `--token` | Yes | Registration token (`mz_...`). Tokens are scoped to pools and environments, expire, may have a use limit, and can be revoked. |
 | `--pool` | Yes | Pool to join. The token must allow it. If the token has `autoCreate`, a missing pool is created. |
 | `--name` | No | Agent name, unique within the pool ignoring case: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`. Default: the host name. |
 | `--work` | No | Work folder. Default: `_work` beside the minzo-client executable. A relative path is resolved beside the executable. |
@@ -456,7 +456,7 @@ A menu shows only to a user whose role holds that screen's `.view` permission ([
 | Delivery | **Environments** | Deployment targets such as `production`, their agent resources and tags, deployment history, and the checks that guard them: approvals, branch control, required template, business hours, exclusive lock. An approval holds the stage in **Pending Approval** until an approver acts on the run page. |
 | Agents | **Templates** | Template libraries: versioned pipeline templates synced from git, tagged, and shared with chosen projects or all of them. |
 | Agents | **Pools and agents** | Agent pools and their agents: online state, version, capabilities and current job. Enable, disable and delete agents. **Update** moves an agent to the server's own build (self-update). |
-| Agents | **Tokens** | Registration tokens (`rt_...`) that let a new machine join a pool or environment: scope, expiry, use limit, revoke. |
+| Agents | **Tokens** | Registration tokens (`mz_...`) that let a new machine join a pool or environment: scope, expiry, use limit, edit, extend, rotate, revoke. |
 | Agents | **Robots** | Robot accounts and their API tokens for scripts and other systems; a robot holds a role like a user. |
 | Agents | **Downloads** | The agent files this server offers at `/download/...`, their SHA-256, and copy-paste install commands for Linux and Windows. |
 | Project settings | **Connections** | Git hosts (GitHub, GitLab, `ms-git-repos`, generic git), container registries, package feeds, Kubernetes, SSH and generic connections, with their credentials (encrypted, never shown again). Each git connection has a trigger mode: `webhook`, `poll` or `both`. **Test** checks the credentials. |

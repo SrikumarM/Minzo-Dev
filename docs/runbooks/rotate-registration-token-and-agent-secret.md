@@ -1,16 +1,16 @@
 # Runbook: rotate a registration token and an agent key
 
-> Status: the routes and commands below are implemented in milestone M5; robots in M14b. The **Tokens**, **Robots** and **Pools and agents** screens do the same as the API calls shown.
+> Status: the routes and commands below are implemented in milestone M5; a token's rotate and edit in M14b and M1 ([ADR 0056](../adr/0056-tokens-merge-robots.md)). The **Tokens** and **Pools and agents** screens do the same as the API calls shown.
 
-Use this runbook to replace the registration token that new agents use, to rotate a robot, to replace the key of an existing agent, or to contain a leaked credential. Each procedure keeps the fleet deploying while you rotate.
+Use this runbook to replace the registration token that new agents use, to rotate the token an autoscaler holds, to replace the key of an existing agent, or to contain a leaked credential. Each procedure keeps the fleet deploying while you rotate.
 
-Background: [../agents.md](../agents.md#registration-tokens), [../agents.md](../agents.md#robots), [../agents.md](../agents.md#re-registration-and-secret-rotation), [../security.md](../security.md#token-types-and-lifetimes).
+Background: [../agents.md](../agents.md#registration-tokens), [../agents.md](../agents.md#tokens-for-an-autoscaler), [../agents.md](../agents.md#re-registration-and-secret-rotation), [../security.md](../security.md#token-types-and-lifetimes).
 
 ## When to use
 
 - Scheduled rotation.
 - A fleet token is about to expire and autoscaling still needs it.
-  If the token is clean and only its date is the problem, **renew** it instead: `POST /api/regtokens/{id}/renew` with `{"days": 30}`, or Renew in the token's overflow menu on the Tokens screen. The value stays the same, so no host needs a new one. Renewing sets the expiry to now plus the days, works on an expired token that was not revoked, and keeps the use count. It needs `regtokens.renew`.
+  If the token is clean and only its date is the problem, **extend** it instead: `POST /api/regtokens/{id}/renew` with `{"days": 30}`, or **Extend expiry** in the token's overflow menu on the Tokens screen. The value stays the same, so no host needs a new one. Renewing sets the expiry to now plus the days, works on an expired token that was not revoked, and keeps the use count. It needs `regtokens.renew`.
 - A registration token appeared somewhere it should not (a log, a chat, a ticket).
 - An agent host may be compromised, or staff with host access leave.
 
@@ -18,17 +18,17 @@ The two credentials are independent:
 
 | Credential | Used | Rotating it affects |
 |---|---|---|
-| Registration token (`rt_…`) | Only by `minzo-client configure` | New registrations and re-registrations only. Running agents are not affected |
-| Robot (`rt_…`, never expires) | Only by `minzo-client configure`, from the autoscaler's secret store | VMs that boot after the rotation. Running agents are not affected |
+| Registration token (`mz_…`, or `rt_…` from before the Minzo rename) | Only by `minzo-client configure` | New registrations and re-registrations only. Running agents are not affected |
+| An autoscaler's registration token, the same kind of value, held in its secret store | Only by `minzo-client configure`, from the autoscaler's secret store | VMs that boot after the rotation. Running agents are not affected |
 | Agent private key (`agent.key`) | Signs assertions used to obtain one-hour `cat_…` access tokens | That one agent. It must re-run `configure` |
 
 ## Prerequisites and access
 
-- Admin, or a global role with `regtokens.view`, `regtokens.create`, `regtokens.revoke`, `regtokens.renew`, `robots.view`, `robots.rotate`, `robots.revoke`, `agents.view`, `agents.edit` and `agents.delete`. At Own scope you can act only on the tokens and robots you created and the agents they registered.
+- Admin, or a global role with `regtokens.view`, `regtokens.create`, `regtokens.revoke`, `regtokens.renew`, `regtokens.rotate`, `agents.view`, `agents.edit` and `agents.delete`. At Own scope you can act only on the tokens you created and the agents they registered.
 - Write access to wherever the token is stored: cloud-init templates, Windows user-data, launch templates, the secret store.
 - Root or Administrator on the agent host, for secret rotation.
-- An API token in `CI_API_TOKEN`. Creating registration tokens accepts an API token.
-- A signed-in browser session for robots: creating and rotating a robot refuses API tokens, because its value never expires. Use the **Robots** screen.
+- An API token in `CI_API_TOKEN`. Creating, extending and revoking a registration token accepts an API token.
+- A signed-in browser session to edit or rotate a token: both refuse API tokens, because an edit widens what an existing value reaches and a rotate mints a new one. Use the **Tokens** screen.
 
 ## Steps
 
@@ -68,7 +68,7 @@ The two credentials are independent:
 
    The answer is `204`, also when it was revoked before. Running agents keep working.
 
-5. **Clean up.** Search scripts and repositories for the old value, or for `rt_`, and remove it.
+5. **Clean up.** Search scripts and repositories for the old value, or for `mz_` and `rt_`, and remove it.
 
 ### B. Replace the key of one agent
 
@@ -82,7 +82,7 @@ The two credentials are independent:
 
    ```bash
    sudo systemctl stop minzo
-   sudo minzo-client configure --url https://ci.example.internal --token rt_NEW \
+   sudo minzo-client configure --url https://ci.example.internal --token mz_NEW \
      --pool linux-docker-prod --name orders-03 \
      --environment production --tags docker,orders --work /var/lib/minzo
    sudo systemctl start minzo
@@ -92,7 +92,7 @@ The two credentials are independent:
 
    ```powershell
    Stop-Service minzo
-   & 'C:\Program Files\Minzo\minzo-client.exe' configure --url https://ci.example.internal --token 'rt_NEW' `
+   & 'C:\Program Files\Minzo\minzo-client.exe' configure --url https://ci.example.internal --token 'mz_NEW' `
        --pool windows-iis-prod --name web-01 --environment production --tags 'iis,web' --work 'D:\ci\_work'
    Start-Service minzo
    ```
@@ -129,22 +129,24 @@ The two credentials are independent:
    ```
 
 2. **Registration token leaked:** revoke it (procedure A, step 4), then create a new one. Anyone who held it could have registered new agents, or re-registered an existing agent name in its pools.
-   **Robot leaked:** rotate it at once (procedure D), or revoke it if the autoscaling group is gone. Anyone who held it could have registered new agents into its pools; a robot can re-register only agents it registered itself. List them with `GET /api/agents?registeredBy={id}` and delete any you do not recognise.
+   **An autoscaler's token leaked:** rotate it at once (procedure D), or revoke it if the autoscaling group is gone. Anyone who held it could have registered new agents into its pools; a token marked "only its own agents" can re-register only agents it registered itself. List them with `GET /api/agents?registeredBy={id}` and delete any you do not recognise.
 3. **Rebuild** a compromised host from a clean image and register it with a new token.
-4. **Review the audit log** for `agent.register`, `agent.reregister`, `regtoken.create`, `regtoken.revoke`, `regtoken.renew`, `robot.create`, `robot.rotate`, `robot.revoke` and `agent.update`, and review which dispatches the agent ran. The registration rows carry `registrationTokenId` (or `robotId` for a robot) and `clientAddress`, so you can list every agent a leaked token or robot registered. The server log also warns `agent registration refused`, with name, pool and client address, for each refused attempt:
+4. **Review the audit log** for `agent.register`, `agent.reregister`, `regtoken.create`, `regtoken.edit`, `regtoken.rotate`, `regtoken.revoke`, `regtoken.renew` and `agent.update`, and review which dispatches the agent ran. The registration rows carry `registrationTokenId` and `clientAddress`, so you can list every agent a leaked token registered. Rows written before the token merge carry `robot.*` actions and `robotId` instead; the audit log is a hash chain, so they were never rewritten. The server log also warns `agent registration refused`, with name, pool and client address, for each refused attempt:
 
    ```bash
    curl -sS "https://ci.example.internal/api/audit?action=agent.reregister" \
      -H "Authorization: Bearer $CI_API_TOKEN"
    ```
 
-### D. Rotate a robot
+### D. Rotate the token an autoscaler holds
 
-Rotation issues a new value for the same robot and refuses the old one at once; there is no overlap window. Agents the robot registered keep their own secrets and keep running jobs. Only VMs that boot between the rotation and the secret-store update fail to register, so plan a short pause in scale-out, or accept that those VMs retry.
+Rotation issues a new value for the same token, refuses the old one at once, and resets the expiry to 365 days; there is no overlap window. Agents that token registered keep their own secrets and keep running jobs. Only VMs that boot between the rotation and the secret-store update fail to register, so plan a short pause in scale-out, or accept that those VMs retry.
 
-1. **Rotate.** On the **Robots** screen choose the robot, then **Rotate value**. The new value is shown once. The call behind it is `POST /api/robots/{id}/rotate` from a signed-in session.
+If the value is clean and only its date is near, use **Extend expiry** instead: that changes nothing the autoscaler holds, so there is no window at all.
+
+1. **Rotate.** On the **Tokens** screen choose the token, then **Rotate value**. The new value is shown once. The call behind it is `POST /api/regtokens/{id}/rotate` from a signed-in session.
 2. **Store the new value** in the autoscaler's secret store at once, replacing the old one. Never put it in a VM image.
-3. **Test.** Scale out by one VM. It must register: the robot's `uses` and `lastUsedAt` grow, and the agent appears in the robot's agent list:
+3. **Test.** Scale out by one VM. It must register: the token's `uses` and `lastUsedAt` grow, and the agent appears in the token's agent list:
 
    ```bash
    curl -sS "https://ci.example.internal/api/agents?registeredBy=7" \
@@ -153,19 +155,19 @@ Rotation issues a new value for the same robot and refuses the old one at once; 
 
 4. A VM that still holds the old value fails `configure` with `401 unauthorized`. Recycle it after the secret store holds the new value.
 
-To retire a robot, revoke it (**Revoke robot** on the **Robots** screen, or `POST /api/robots/{id}/revoke`). Revoking is permanent: a revoked robot cannot be rotated back to life (`409`); create a new robot instead.
+To retire the token, revoke it (**Revoke token** on the **Tokens** screen, or `POST /api/regtokens/{id}/revoke`). Revoking is permanent: a revoked token cannot be edited, extended or rotated back to life (`409`); create a new token instead.
 
 ## Verify
 
 - **Token:** a new VM registers with the new token and the token's `uses` goes up. `configure` with the old token fails with `401 unauthorized`.
-- **Robot:** a new VM registers with the new value, the robot's `uses` and `lastUsedAt` go up and its `rotatedAt` shows the rotation. `configure` with the old value fails with `401 unauthorized`. Agents registered before the rotation still run jobs.
+- **Rotated token:** a new VM registers with the new value, the token's `uses` and `lastUsedAt` go up and its `rotatedAt` shows the rotation. `configure` with the old value fails with `401 unauthorized`. Agents registered before the rotation still run jobs.
 - **Secret:** the agent is `idle` with the **same agent id**. Its `lastHeartbeatAt` is less than 10 s old. Its environment resource keeps its tags. The audit log has an `agent.reregister` entry.
 - The next job, or a test job, runs on the agent.
 
 ## Rollback
 
-- **Token:** both tokens work until you revoke the old one. Revoke only after the test in A3 passes. If the new token has the wrong scope, create another one; tokens cannot be edited.
-- **Robot:** there is no way back to the old value. If the new value was lost before it reached the secret store, rotate again.
+- **Token:** both tokens work until you revoke the old one. Revoke only after the test in A3 passes. If the new token has the wrong scope, **Edit token** corrects its pools and environments without changing its value.
+- **Rotated token:** there is no way back to the old value. If the new value was lost before it reached the secret store, rotate again.
 - **Secret:** there is no way back to the old secret; this is by design. If `configure` failed after the server rotated the secret, `minzo-client run` exits with code 3 and logs that the server refused its secret. Run `configure` again with a valid token.
 - **Duplicate agent** (you used a different `--name` by mistake): delete the extra agent with `DELETE /api/agents/{id}`.
 - **Agent left its environment** (you left out `--environment`): run `configure` again with the right `--environment` and `--tags`.

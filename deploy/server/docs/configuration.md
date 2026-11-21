@@ -58,7 +58,8 @@ pipeline that has none:
 
 - Projects `Demo-Shop` and `Demo-Platform`, the pools `demo-linux`, `Demo-Windows` and an empty
   `demo-spare`, six agents (idle, busy, disabled, offline), registration tokens that are active,
-  expiring tomorrow, expired, revoked and used up, and two robots.
+  expiring tomorrow, expired, revoked and used up, and two autoscaler tokens marked "only its own
+  agents".
 - The users `demo.admin` (a global Admin), `demo.alice`, `demo.bob`, `demo.carol`, `demo.dave`
   (disabled) and `demo.erin`, and the role `demo_deployer`. Every demo user has the password in
   `CI_DEMO_PASSWORD`; when it is empty the command generates one and prints it once, on the line
@@ -148,8 +149,7 @@ Every role keeps the access it had ([rbac.md](rbac.md#migration-from-m14)).
    log screen and `minzo-server audit verify` report unsealed rows. When none is left, run
    `minzo-server audit verify`, expect `verified` with every row, and keep the first `audit head`
    line from the server log as your anchor ([security.md](security.md#audit-log-integrity)).
-5. Agents need no change: robots use the registration path and the `rt_` prefix of
-   registration tokens.
+5. Agents need no change: a robot uses the registration path and the registration token prefix.
 
 ### Upgrading to M14d (migration 0012)
 
@@ -261,6 +261,40 @@ HMAC label, object-key suffix and destination probe are all named Minzo
   holds both names after the upgrade, which is expected.
 - **Test** on a destination now writes and deletes `<prefix>/.minzo-probe` instead of
   `.agenthall-probe`. Update a bucket policy or a folder rule that names the old probe object.
+
+### Upgrading across the token merge
+
+Robots are gone as a separate kind: they are registration tokens with **Only its own agents** set,
+and migration `0035_tokens_merge_robots.sql` converts them ([ADR 0056](adr/0056-tokens-merge-robots.md)).
+
+1. **Back up the database first.** The migration drops `registration_tokens.kind` and both of its
+   CHECK constraints, so there is no rollback script: rolling back means restoring the backup and
+   running the older image.
+2. **Stop every old replica before you start a new one.** An old replica queries
+   `WHERE kind = 'token'`, and once the column is gone those queries error at once.
+3. **Every converted robot now expires, 365 days after the upgrade.** Its value keeps working and
+   nothing changes for an agent already registered, but one year on, an autoscaler booting a new
+   machine gets `401 unauthorized`. After upgrading, open **Tokens**, find the converted ones — they
+   are the ones showing "Only its own agents" — and give each of them a plan: **Extend expiry**
+   keeps the value, so no secret store is touched, and **Rotate value** replaces it with a fresh
+   365 days. The screen flags a token for its last 14 days, which is thin notice for a yearly event,
+   so put the date in your own calendar as well.
+4. **A role that held only `robots.create` gains `regtokens.create`.** That is a real capability
+   gain: `regtokens.create` can also auto-create pools and mint tokens with the takeover rule off.
+   Review the roles that held any `robots.*` grant after the upgrade
+   ([rbac.md](rbac.md#permission-matrix)). No grant's scope widens: where a role already held the
+   Tokens permission at Own, the narrower scope is kept.
+5. **Move any SIEM rule off the old names.** `/api/robots` answers `404`;
+   `GET /api/pools/{id}/delete-preview` no longer sends `robots` or `deletedRobots`, and
+   `pool.delete` audit rows no longer carry them. New audit rows are `regtoken.create`,
+   `regtoken.edit`, `regtoken.rotate`, `regtoken.revoke` and `regtoken.renew`, and every
+   registration row carries `registrationTokenId` and `registrationTokenName`. The audit log is a
+   hash chain, so the historical `robot.*` rows and their `robotId` and `robotName` fields stay
+   exactly as they were written: a rule that watches them keeps matching history for ever, and
+   matches nothing new.
+6. **Agents need no change.** The registration route, the request body and the value a machine
+   already holds are untouched. Values minted from now on start `mz_` instead of `rt_`; both are
+   accepted, so nothing has to be re-issued.
 
 ### Environment variables
 
@@ -452,7 +486,7 @@ secret (run `configure` again). Neither service restarts on `3`.
 ### `configure` flags
 
 ```sh
-minzo-client configure --url https://ci.example --token rt_xxx --pool windows-iis-prod \
+minzo-client configure --url https://ci.example --token mz_xxx --pool windows-iis-prod \
                    [--name web-01] [--work D:\ci\_work] \
                     [--environment production [--tags iis,web]] [--capability key=value ...]
                     [--env NAME ... | --no-env]
@@ -461,7 +495,7 @@ minzo-client configure --url https://ci.example --token rt_xxx --pool windows-ii
 | Flag | Required | Description |
 |---|---|---|
 | `--url` | Yes | Server URL. Must be `https://` unless `--insecure-dev` is set. |
-| `--token` | Yes | Registration token (`rt_...`). Tokens are scoped to pools and environments, expire, may have a use limit, and can be revoked. |
+| `--token` | Yes | Registration token (`mz_...`). Tokens are scoped to pools and environments, expire, may have a use limit, and can be revoked. |
 | `--pool` | Yes | Pool to join. The token must allow it. If the token has `autoCreate`, a missing pool is created. |
 | `--name` | No | Agent name, unique within the pool ignoring case: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`. Default: the host name. |
 | `--work` | No | Work folder. Default: `_work` beside the minzo-client executable. A relative path is resolved beside the executable. |

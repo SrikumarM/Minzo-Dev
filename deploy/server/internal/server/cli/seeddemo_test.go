@@ -291,7 +291,7 @@ func TestSeedDemoListRoutes(t *testing.T) {
 		}
 		return page.Items
 	}
-	for _, path := range []string{"/api/projects", "/api/pools", "/api/agents", "/api/regtokens", "/api/robots", "/api/users", "/api/roles",
+	for _, path := range []string{"/api/projects", "/api/pools", "/api/agents", "/api/regtokens", "/api/users", "/api/roles",
 		"/api/connections", "/api/projects/Demo-Shop/pipelines", "/api/projects/Demo-Platform/pipelines", "/api/projects/Demo-Shop/folders",
 		"/api/approvals", "/api/environments", "/api/variable-groups", "/api/secure-files", "/api/audit"} {
 		list(path)

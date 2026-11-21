@@ -3,7 +3,7 @@
 # Installs the Minzo Dev agent (minzo-client.exe) on this Windows machine as a service. Run it in an
 # elevated PowerShell, from this folder (it uses minzo-client-windows-amd64.exe next to it or in dist\,
 # or downloads it from the server):
-#   .\install-agent.ps1 -Url https://ci.internal.lan -Token rt_... -Pool windows
+#   .\install-agent.ps1 -Url https://ci.internal.lan -Token mz_... -Pool windows
 # Build the binaries first with build-agents.sh, as the top of install-agent.sh shows (it writes
 # minzo-client-linux-amd64 and minzo-client-windows-amd64.exe next to go.mod).
 # Git for Windows 2.31 or later must be on PATH (checkout, and bash for BashScript@1).

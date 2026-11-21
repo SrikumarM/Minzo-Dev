@@ -249,8 +249,7 @@ flowchart TD
 
     subgraph Agents["Agents"]
         Pools["Pools and agents (tabs)"]
-        Tokens["Tokens (expire, renewable)"]
-        Robots["Robots (never expire)"]
+        Tokens["Tokens (expire; extend or rotate)"]
     end
 
     subgraph Settings["Project settings"]

@@ -4,7 +4,7 @@
 # Installs the Minzo Dev agent (minzo-client) on this Linux machine as a systemd service. Run as root,
 # from this folder (it uses minzo-client-linux-amd64 next to it or in dist/, or downloads it from the
 # server):
-#   sudo ./install-agent.sh https://ci.internal.lan rt_... linux-pool [agent-name]
+#   sudo ./install-agent.sh https://ci.internal.lan mz_... linux-pool [agent-name]
 # Build the binaries first with build-agents.sh in this folder (static, no cgo, version 1.0.0 unless
 # VERSION is set; the Windows one carries its version details):
 #   docker run --rm -v "$PWD:/src" -w /src golang:1.27 sh build-agents.sh
