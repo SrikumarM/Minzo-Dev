@@ -230,7 +230,7 @@ func TestArtifactRoutesToken(t *testing.T) {
 	j := f.job(run)
 	f.objs.Put(objects.Key("alpha", "app", run.ID, "drop", j.id), []byte("x"))
 	before := len(f.objs.Requests())
-	for _, token := range []string{"", "jt_wrong"} {
+	for _, token := range []string{"", "mzj_wrong"} {
 		bad := j
 		bad.token = token
 		for route, body := range map[string]any{

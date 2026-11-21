@@ -191,7 +191,7 @@ func TestClaimPinnedAndRefusals(t *testing.T) {
 		}
 		f.db.Exec(ctx, "UPDATE agents SET "+c.undo+" WHERE id = $1", a.key.ID)
 	}
-	if msg, _ := d.Claim(ctx, a.key, auth.Hash("cas_old")); msg != nil {
+	if msg, _ := d.Claim(ctx, a.key, auth.Hash("mzs_old")); msg != nil {
 		t.Fatalf("claim with a replaced secret: %s", msg)
 	}
 
@@ -202,7 +202,7 @@ func TestClaimPinnedAndRefusals(t *testing.T) {
 	}
 	var raw map[string]any
 	json.Unmarshal(msg, &raw)
-	if m.JobToken == "forged" || len(m.JobToken) != 3+43 || raw["job"] != "x" {
+	if m.JobToken == "forged" || len(m.JobToken) != len(auth.JobTokenPrefix)+43 || raw["job"] != "x" {
 		t.Fatalf("message %s; want the stored message with the envelope over it", msg)
 	}
 	row, _ := store.DispatchByID(ctx, f.db, pinned)

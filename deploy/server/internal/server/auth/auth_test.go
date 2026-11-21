@@ -65,7 +65,7 @@ func TestSecrets(t *testing.T) {
 	for _, c := range []struct {
 		prefix string
 		f      func() (string, []byte)
-	}{{"mzt_", auth.NewToken}, {"mz_", auth.NewRegToken}, {"cas_", auth.NewAgentSecret}, {"jt_", auth.NewJobToken}} {
+	}{{"mzt_", auth.NewToken}, {"mz_", auth.NewRegToken}, {"mzs_", auth.NewAgentSecret}, {"mzj_", auth.NewJobToken}} {
 		v, h := c.f()
 		if !strings.HasPrefix(v, c.prefix) || len(v) != len(c.prefix)+43 || string(h) != string(auth.Hash(v)) {
 			t.Fatalf("%s value %q", c.prefix, v)
@@ -81,16 +81,20 @@ func TestSecrets(t *testing.T) {
 	}
 }
 
-// TestLegacyPrefixesAccepted: verification takes both the Minzo prefixes and the ones minted
-// before the rename, and neither kind works on the other side's credential.
-func TestLegacyPrefixesAccepted(t *testing.T) {
+// TestPrefixesDoNotCross: the user API's prefix and the agent API's prefixes name different
+// credentials, so a value accepted on one side is refused on the other. A value with no known
+// prefix is refused before any database lookup.
+func TestPrefixesDoNotCross(t *testing.T) {
 	for _, c := range []struct {
 		value         string
 		api, regToken bool
 	}{
-		{"mzt_x", true, false}, {"cit_x", true, false},
-		{"mz_x", false, true}, {"rt_x", false, true},
-		{"cas_x", false, false}, {"jt_x", false, false}, {"x", false, false},
+		{auth.TokenPrefix + "x", true, false},
+		{auth.RegTokenPrefix + "x", false, true},
+		{auth.AgentSecretPrefix + "x", false, false},
+		{auth.AgentAccessPrefix + "x", false, false},
+		{auth.JobTokenPrefix + "x", false, false},
+		{"x", false, false},
 	} {
 		if auth.IsAPIToken(c.value) != c.api || auth.IsRegToken(c.value) != c.regToken {
 			t.Errorf("%q: IsAPIToken %v, IsRegToken %v; want %v, %v", c.value,
@@ -165,7 +169,7 @@ func TestAuthenticate(t *testing.T) {
 	for name, r := range map[string]*http.Request{
 		"nothing":                 req("", ""),
 		"junk bearer with cookie": req("Bearer junk", cookie),
-		"unknown token":           req("Bearer cit_unknown", ""),
+		"unknown token":           req("Bearer mzt_unknown", ""),
 		"basic":                   req("Basic abc", ""),
 		"unknown cookie":          req("", "nope"),
 	} {

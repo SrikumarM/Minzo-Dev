@@ -533,8 +533,8 @@ PNG: [flowcharts-detailed-05a-agent-register-claim.png](diagrams/flowcharts-deta
 
 Shows the first half of the agent protocol. All paths are under `/api/agent/v1`. Every call is
 made by the agent. Registration carries the registration token and a new Ed25519 public key in its body.
-The agent signs an assertion to obtain a one-hour access token (`cat_`) for later calls, and every
-call about a dispatch also carries the job token (`jt_`).
+The agent signs an assertion to obtain a one-hour access token (`mza_`) for later calls, and every
+call about a dispatch also carries the job token (`mzj_`).
 Secrets and connections are opened at claim time and exist only in that one reply. Follows
 `internal/server/api/agentapi.go`, `internal/server/dispatcher/claim.go`,
 `internal/server/store/agents.go`, `internal/agent/run.go` and `internal/protocol/protocol.go`.
@@ -553,7 +553,7 @@ sequenceDiagram
     S-->>A: agentId, poolId, heartbeatSeconds 10, pollWaitSeconds 30
     Note over A: Private key is stored in agent.key; PATH and selected variables in env.json
     A->>S: token (agentId, issued/expiry times, Ed25519 signature)
-    S-->>A: one-hour access token cat_
+    S-->>A: one-hour access token mza_
 
     loop every 10 s while running
         A->>S: heartbeat (status idle or busy, dispatchId, capabilities until accepted)
@@ -1027,7 +1027,7 @@ flowchart TD
 PNG: [flowcharts-detailed-10a-authorization-gates.png](diagrams/flowcharts-detailed-10a-authorization-gates.png)
 
 Shows the gates every `/api/*` request passes, in order. Authentication is a session cookie or an
-API token (`mzt_`, or `cit_` from before the Minzo rename). The agent API is separate and accepts only agent credentials. Follows
+API token (`mzt_`, or `mzt_` from before the Minzo rename). The agent API is separate and accepts only agent credentials. Follows
 `internal/server/api/server.go` (`gates`), `internal/server/auth/authenticator.go`,
 `internal/server/rbac/route.go`, `internal/server/rbac/principal.go` and
 `internal/server/rbac/catalogue.go`.
@@ -1036,11 +1036,11 @@ API token (`mzt_`, or `cit_` from before the Minzo rename). The agent API is sep
 flowchart TD
     Q0["Request to /api/..."] --> Q1{"Route kind"}
     Q1 -- "POST /api/auth/login (public)" --> Q2["Needs header X-Requested-With: ci"]
-    Q1 -- "agent route under /api/agent/v1" --> AG["Agent gate: Authorization Bearer cas_ only.<br/>No cookie, no CSRF, no role"]
+    Q1 -- "agent route under /api/agent/v1" --> AG["Agent gate: Authorization Bearer mzs_ only.<br/>No cookie, no CSRF, no role"]
     Q1 -- "POST /api/hooks/id" --> HK["No session: the signature is the credential"]
     Q1 -- "other user route" --> A1["Authenticate"]
     A1 --> A2{"Credential"}
-    A2 -- "Bearer mzt_ or cit_ token" --> A3["Token hash lookup, ViaToken"]
+    A2 -- "Bearer mzt_ or mzt_ token" --> A3["Token hash lookup, ViaToken"]
     A2 -- "cookie __Host-ci_session" --> A4["Session hash lookup, idle limit CI_SESSION_TTL,<br/>7 days at most, ViaSession"]
     A2 -- "none or invalid" --> E401(["401"])
     A3 --> P1

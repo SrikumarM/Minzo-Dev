@@ -195,73 +195,6 @@ before the agents.
    with a default changes metadata only, but the new indexes on `run_stages`, `run_jobs` and
    `artifacts` are built while those tables are locked, so the pause grows with their size.
 
-### Upgrading to the `agenthall/` check name
-
-Status checks are now posted as `agenthall/<statusName>` instead of `ci/<statusName>`
-([ADR 0035](adr/0035-status-check-context-agenthall.md)). Before the first run on the new version,
-change every GitHub branch protection or ruleset, and every ms-git-repos status-check policy
-(genre `agenthall`), that requires `ci/<statusName>` so that it requires `agenthall/<statusName>`.
-Until you do, a required check is never satisfied and pull requests wait. The server posts only the
-new name and does not post the old one; GitLab needs no change ("Pipelines must succeed" ignores
-names).
-
-### Upgrading to the `minzo/` check name
-
-Status checks are now posted as `minzo/<statusName>` instead of `agenthall/<statusName>`
-([ADR 0054](adr/0054-minzo-status-check-context.md)). The server posts only the new name and does
-not post the old one, and there is no alias.
-
-1. **Before you deploy this version, change every host rule that requires the old name.**
-   - **GitHub:** in every branch protection rule and ruleset, replace `agenthall/<statusName>`
-     with `minzo/<statusName>` under "Require status checks to pass".
-   - **ms-git-repos:** add a second status-check policy, genre `minzo` and the same name, beside
-     the `agenthall` one with the same settings, and delete the `agenthall` policy once the first
-     `minzo/` status has arrived. Replacing it outright instead would open the gap in step 2 for a
-     policy set to "Apply only when status is posted", because nothing posts `minzo` yet.
-2. **Until you do, the rule no longer does its job, and the server raises no error.** A GitHub
-   rule, and an ms-git-repos policy whose applicability is "Apply by default", wait for a status
-   that never arrives, so every pull request on the protected branch blocks. An ms-git-repos policy
-   set to "Apply only when status is posted" silently stops applying: a pull request completes with
-   nothing enforcing that check. Nothing in the server, the run page or the host reports this, so
-   the only signal is the rule itself.
-3. **Finding the rules.** On GitHub they are per repository: Settings > Branches (branch protection
-   rules) and Settings > Rules > Rulesets, under "Require status checks to pass". The picker lists a
-   check name only after a status with it was posted in the last 7 days, so `minzo/<statusName>` is
-   not offered before the first run on the new version; add it through the REST API instead, which
-   takes any name (`PATCH /repos/{owner}/{repo}/branches/{branch}/protection/required_status_checks`,
-   or the ruleset's `required_status_checks` rule). On ms-git-repos they are per branch: Project
-   settings > Repositories > the repository > Policies > the branch > Status checks, one policy per
-   check, each with its own genre and name.
-
-On GitHub the edit and the deploy belong in one window: changed early the rule blocks pull requests
-until the deploy lands, changed late it leaves the gap in step 2. Naming both checks in the rule is
-not a way out, because a GitHub rule requires every check it names, and one of the two is never
-posted. On ms-git-repos the two policies overlap instead, so there is no window to hit. GitLab needs
-no change ("Pipelines must succeed" ignores names). Statuses already on existing commits keep the
-`agenthall/` name.
-
-### Upgrading to the Minzo backup format
-
-Database backups are written in format 2, whose magic, HPKE info, key text prefixes, master key
-HMAC label, object-key suffix and destination probe are all named Minzo
-([ADR 0055](adr/0055-minzo-backup-format.md)).
-
-- **Nothing to do for the backups you already have.** This version reads format 1 as well as
-  format 2, so every existing backup still restores from the UI and from `minzo-server restore`.
-- **Key files need no change.** A private key file and a job's stored public key starting
-  `agenthall-backup-private:` or `agenthall-backup-public:` are the same X25519 key under either
-  prefix: they are accepted as they are, and take new format 2 backups.
-  `minzo-server backup keygen` prints the new `minzo-backup-public:` prefix from now on.
-- **New backups are named `.minzo-backup` and an older server cannot read them.** It matches only
-  the old magic and fails with `not an AgentHall backup file`. So if you may roll the image back,
-  keep a backup taken *before* this upgrade: that one restores under either version. The safety
-  backup a live restore takes is format 2 as well, so it is readable only by this version or newer.
-- Objects already in the destination keep their `.agenthall-backup` names, and the server finds
-  every backup by the key its history row records, not by the suffix. A destination therefore
-  holds both names after the upgrade, which is expected.
-- **Test** on a destination now writes and deletes `<prefix>/.minzo-probe` instead of
-  `.agenthall-probe`. Update a bucket policy or a folder rule that names the old probe object.
-
 ### Upgrading across the token merge
 
 Robots are gone as a separate kind: they are registration tokens with **Only its own agents** set,
@@ -302,7 +235,7 @@ and migration `0035_tokens_merge_robots.sql` converts them ([ADR 0056](adr/0056-
    exactly as they were written: a rule that watches them keeps matching history for ever, and
    matches nothing new.
 6. **Agents need no change.** The registration route, the request body and the value a machine
-   already holds are untouched. Values minted from now on start `mz_` instead of `rt_`; both are
+   already holds are untouched. Values minted from now on start `mz_` instead of `mz_`; both are
    accepted, so nothing has to be re-issued.
 
 ### Environment variables
@@ -326,7 +259,7 @@ and migration `0035_tokens_merge_robots.sql` converts them ([ADR 0056](adr/0056-
 | `CI_GIT_POLL_WORKERS` | `4` | No | Concurrent git host polls per replica, for connections with `triggerMode` `poll` or `both`. An integer from 1 to 64. See [git-hosts.md](git-hosts.md#35-interval-and-rate-limits). |
 | `CI_LOG_RETENTION_DAYS` | `30` | No | Days to keep a dispatch's log lines after the dispatch finished. An integer from 0 to 3650; `0` keeps them for ever. The leader deletes them once a day, and once at start. A run with a pin keeps its logs until the pin is released; the other retention leases keep artifacts only. A dispatch's secret variables go at the same time, but only once its run is completed, so a run that waits at a manual stage keeps the secret outputs its later stages read. |
 | `CI_HEARTBEAT_TIMEOUT` | `45s` | No | An agent with no heartbeat for this long is marked offline and its running dispatches fail with `AgentLost`. Also the length of the watchdog's grace after a gap ([agents.md](agents.md#heartbeat-long-poll-and-the-watchdog)). A Go duration of at least `15s`. |
-| `CI_AGENT_DIR` | `/usr/share/ci/agents` | No | **Fallback** folder holding `minzo-client-linux-amd64`, `minzo-client-windows-amd64.exe`, `minzo-client-linux-amd64.tar.gz`, `install-agent.sh` and `install-agent.ps1` (a missing one is not served), served without sign-in at `/download/<name>` with SHA-256 at `<name>.sha256`, and also at the names from before the rename. A `<name>.version` file beside a binary sets the version offered for self-update; without it the server's own version is offered. The server re-reads a file's SHA-256 when its size or modification time changes, so a replaced file needs no restart. The server image copies in the `agents/` folder of `deploy/server` at build time ([agents.md](agents.md#building-and-publishing-agent-binaries)). Since 2026-11-21 this folder is consulted **per file name, and only while nothing is uploaded under that name**: an upload on Downloads > Versions takes over that name and the copy here becomes unreachable, rollback included ([ADR 0058](adr/0058-uploaded-agent-versions.md)). The Downloads page lists the files present (`GET /api/agent-packages`, [ADR 0041](adr/0041-agent-downloads-page.md)). |
+| `CI_AGENT_DIR` | `/usr/share/ci/agents` | No | **Fallback** folder holding `minzo-client-linux-amd64`, `minzo-client-windows-amd64.exe`, `minzo-client-linux-amd64.tar.gz`, `install-agent.sh` and `install-agent.ps1` (a missing one is not served), served without sign-in at `/download/<name>` with SHA-256 at `<name>.sha256`. A `<name>.version` file beside a binary sets the version offered for self-update; without it the server's own version is offered. The server re-reads a file's SHA-256 when its size or modification time changes, so a replaced file needs no restart. The server image copies in the `agents/` folder of `deploy/server` at build time ([agents.md](agents.md#building-and-publishing-agent-binaries)). Since 2026-11-21 this folder is consulted **per file name, and only while nothing is uploaded under that name**: an upload on Downloads > Versions takes over that name and the copy here becomes unreachable, rollback included ([ADR 0058](adr/0058-uploaded-agent-versions.md)). The Downloads page lists the files present (`GET /api/agent-packages`, [ADR 0041](adr/0041-agent-downloads-page.md)). |
 | `CI_DEMO_PASSWORD` | generated | No | Password of every demo user, read by `seed-demo` only. Empty: `seed-demo` generates one and prints it once. Never applied to a demo user that already exists. |
 | `CI_SESSION_TTL` | `12h` | No | The idle timeout a session starts with: a session unused for this long ends. A positive Go duration such as `12h` or `30m`. **The database value wins after the upgrade to [ADR 0057](adr/0057-sign-in-screen-and-policy.md).** The server that first applies migration 0036 writes this value into the sign-in policy's `sessionIdleMinutes` once, so an operator who had set it keeps it; after that the policy is edited on Administration > Sign-in > Policy and this variable is ignored. A value the policy would refuse is clamped to the nearer end of its range, never dropped: `2m` is stored as the 5-minute floor and `30d` as the 7-day ceiling, so the upgrade can only keep or tighten the timeout you had, never loosen it. The absolute lifetime, 7 days after login, is the policy's `sessionAbsoluteHours`. |
 | `CI_TRUSTED_PROXIES` | empty | No | Comma-separated CIDRs or addresses of the reverse proxies in front of the server. When the TCP peer is one of them, the client address for the login rate limit is the rightmost `X-Forwarded-For` entry that is not ([rbac.md](rbac.md#login-rate-limit)). Empty means the peer is always the client. List only the proxies themselves: any host in the list can choose the address the limit counts. |

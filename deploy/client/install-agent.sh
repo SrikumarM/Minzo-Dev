@@ -27,20 +27,6 @@ bin=""
 for f in "$here/minzo-client-linux-amd64" "$here/dist/minzo-client-linux-amd64"; do
 	[ -f "$f" ] && { bin="$f"; break; }
 done
-# An agent installed under an earlier name: stop and remove its service, and keep its config so the
-# new folder starts from it. configure below registers again under the same name. ci-agent is the
-# name before AgentHall (ADR 0032), agenthall the one before Minzo Dev; newest first, so its config
-# wins. Left in place, the old unit keeps polling with the same credential beside the new one.
-for old in agenthall ci-agent; do
-	if [ -f "/etc/systemd/system/$old.service" ]; then
-		systemctl disable --now "$old" || true
-		rm -f "/etc/systemd/system/$old.service"
-		systemctl daemon-reload
-	fi
-	if [ -f "/etc/$old/agent.json" ] && [ ! -e /etc/minzo/agent.json ]; then
-		mkdir -p /etc/minzo && cp -a "/etc/$old/." /etc/minzo/
-	fi
-done
 install_dir=/opt/minzo
 mkdir -p "$install_dir"
 if [ -n "$bin" ]; then

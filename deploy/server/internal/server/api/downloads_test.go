@@ -21,7 +21,7 @@ func serveDownload(e *env, name string) *httptest.ResponseRecorder {
 
 // TestDownloadsAllowlist covers the names /download/ serves (ADR 0041) when nothing is uploaded,
 // so the server falls back to the folder the image was built with: the binaries, the Linux
-// package, the two install scripts and the old ci-agent aliases; nothing else in the folder.
+// package and the two install scripts; nothing else in the folder.
 func TestDownloadsAllowlist(t *testing.T) {
 	dir := t.TempDir()
 	for _, n := range []string{"minzo-client-linux-amd64", "minzo-client-linux-amd64.tar.gz", "minzo-client-windows-amd64.exe",
@@ -37,8 +37,6 @@ func TestDownloadsAllowlist(t *testing.T) {
 		"minzo-client-linux-amd64.tar.gz": "body of minzo-client-linux-amd64.tar.gz",
 		"install-agent.sh":                "body of install-agent.sh",
 		"install-agent.ps1":               "body of install-agent.ps1",
-		"ci-agent-linux-amd64":            "body of minzo-client-linux-amd64",
-		"ci-agent-windows-amd64.exe":      "body of minzo-client-windows-amd64.exe",
 	} {
 		if w := get(name); w.Code != http.StatusOK || w.Body.String() != body {
 			t.Errorf("%s: %d %q", name, w.Code, w.Body.String())

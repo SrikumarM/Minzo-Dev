@@ -42,7 +42,7 @@ func TestHeartbeatLostClaims(t *testing.T) {
 	r, secret := mustRegister(t, pool, tok, "orders-03", "p")
 
 	if err := store.InTx(ctx, pool, func(tx pgx.Tx) error {
-		_, err := store.Heartbeat(ctx, tx, store.Beat{SecretHash: auth.Hash("cas_unknown"), Status: protocol.StatusIdle})
+		_, err := store.Heartbeat(ctx, tx, store.Beat{SecretHash: auth.Hash("mzs_unknown"), Status: protocol.StatusIdle})
 		return err
 	}); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("unknown secret: err = %v", err)
@@ -309,7 +309,7 @@ func TestComplete(t *testing.T) {
 	for _, c := range []struct {
 		agent int64
 		token string
-	}{{r.AgentID, "jt_wrong"}, {other.AgentID, jt}} {
+	}{{r.AgentID, "mzj_wrong"}, {other.AgentID, jt}} {
 		if err := store.Complete(ctx, pool, d, c.agent, auth.Hash(c.token), protocol.Failed, issues, outputs); !errors.Is(err, store.ErrNotFound) {
 			t.Fatalf("agent %d token %q: err = %v", c.agent, c.token, err)
 		}

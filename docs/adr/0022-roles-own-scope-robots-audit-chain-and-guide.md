@@ -12,7 +12,7 @@ This record explains how M14b replaces the four fixed roles with roles that admi
 - A caller's assignments are already read on every request: `store.SessionUser` and `store.TokenUser` select `userCols`, which aggregates `user_roles`. Only the role-to-permission matrix is cached.
 - `inProject` (`api/environments.go`) and `pathRun` (`api/runs.go`) answer `404` for an object whose project the caller cannot read and `403` for a missing action. Lists filter by `HasGlobalRole` or the caller's project names.
 - `PATCH /api/users/{id}` can disable or demote the last enabled global Admin; only `bootstrap-admin` calls `store.CountEnabledGlobalAdmins`, under `store.LockBootstrap`.
-- `registration_tokens.expires_at` is `NOT NULL`, capped at 365 days by the handler. `store.Register` upserts on `(pool_id, lower(name))`; `agents` has no link to the token that registered it, except in audit data. `ci-agent configure` passes the token through; the server checks only the `rt_` prefix.
+- `registration_tokens.expires_at` is `NOT NULL`, capped at 365 days by the handler. `store.Register` upserts on `(pool_id, lower(name))`; `agents` has no link to the token that registered it, except in audit data. `ci-agent configure` passes the token through; the server checks only the `mz_` prefix.
 - `audit_log` has no sequence or hash. Every writer inserts: `store.Audit`, the raw insert in `store.ExpireApproval`, and the `access.denied` write on the pool. No code updates or deletes audit rows.
 - The leader lock (`internal/server/leader`) is held on its own connection; a replica learns it lost the lock only at its next ping, up to 5 s later. Advisory lock keys 1 to 3 are taken.
 - `scripts/web.sh` sends only `web/` into the build container, so the SPA build cannot read `docs/`. 167 task pages and four authoring references live under `docs/`. `migrations/embed.go` shows the embed pattern for a top-level folder.
@@ -54,9 +54,9 @@ This record explains how M14b replaces the four fixed roles with roles that admi
 
 **Robot tokens**
 
-- Robots are rows of `registration_tokens` with `kind = 'robot'`; `expires_at` becomes nullable, with checks that a token has an expiry, a robot has none, and a robot never auto-creates pools. `last_used_at` and `rotated_at` are added. Robots use the `rt_` prefix and the existing register route, so agents need no change.
+- Robots are rows of `registration_tokens` with `kind = 'robot'`; `expires_at` becomes nullable, with checks that a token has an expiry, a robot has none, and a robot never auto-creates pools. `last_used_at` and `rotated_at` are added. Robots use the `mz_` prefix and the existing register route, so agents need no change.
 - `store.Register` accepts `expires_at IS NULL` and records `last_used_at` and `agents.registration_token_id`. Before the upsert it reads the existing agent row `FOR UPDATE`; a robot that did not register that agent gets the same `401` as an unknown token, and the refusal is logged with name, pool and client address.
-- Rotate replaces the hash in place, so the old value stops at once and agents keep their `cas_` secrets. Robot create and rotate are session-only, like the other routes that mint a lasting credential. `/api/regtokens` lists tokens only, `/api/robots` robots only. Token and robot create check that each named pool and environment exists.
+- Rotate replaces the hash in place, so the old value stops at once and agents keep their `mzs_` secrets. Robot create and rotate are session-only, like the other routes that mint a lasting credential. `/api/regtokens` lists tokens only, `/api/robots` robots only. Token and robot create check that each named pool and environment exists.
 
 **Audit hash chain**
 

@@ -9,37 +9,25 @@ import (
 	"strings"
 )
 
-// TokenPrefix starts every API token minted now, so a leaked one is easy to recognise and a
-// bearer value without a known prefix is refused before any database lookup. LegacyTokenPrefix
-// started the ones minted before the Minzo rename; IsAPIToken still accepts them, so a token a
-// script already holds keeps working and nobody has to re-issue one on upgrade.
-const (
-	TokenPrefix       = "mzt_"
-	LegacyTokenPrefix = "cit_"
-)
+// TokenPrefix starts every API token, so a leaked one is easy to recognise and a bearer value
+// without it is refused before any database lookup.
+const TokenPrefix = "mzt_"
 
 // Prefixes of the agent credentials (docs/api/agent-protocol.md). The user API accepts only the
-// API token prefixes and the agent API only the registration and secret ones, so neither works on
-// the other side. LegacyRegTokenPrefix is the pre-rename registration prefix, still accepted by
-// IsRegToken: agents in the field hold those values.
+// API token prefix and the agent API only the registration and secret ones, so neither works on
+// the other side.
 const (
-	RegTokenPrefix       = "mz_"
-	LegacyRegTokenPrefix = "rt_"
-	AgentSecretPrefix    = "cas_"
-	AgentAccessPrefix    = "cat_"
-	JobTokenPrefix       = "jt_"
+	RegTokenPrefix    = "mz_"
+	AgentSecretPrefix = "mzs_"
+	AgentAccessPrefix = "mza_"
+	JobTokenPrefix    = "mzj_"
 )
 
-// IsAPIToken reports whether value carries an API token prefix, new or legacy. Verification goes
-// through here, so a caller never has to know there are two.
-func IsAPIToken(value string) bool {
-	return strings.HasPrefix(value, TokenPrefix) || strings.HasPrefix(value, LegacyTokenPrefix)
-}
+// IsAPIToken reports whether value carries the API token prefix.
+func IsAPIToken(value string) bool { return strings.HasPrefix(value, TokenPrefix) }
 
-// IsRegToken reports whether value carries a registration token prefix, new or legacy.
-func IsRegToken(value string) bool {
-	return strings.HasPrefix(value, RegTokenPrefix) || strings.HasPrefix(value, LegacyRegTokenPrefix)
-}
+// IsRegToken reports whether value carries the registration token prefix.
+func IsRegToken(value string) bool { return strings.HasPrefix(value, RegTokenPrefix) }
 
 // NewRegToken returns a new registration token value and the hash stored for it.
 func NewRegToken() (value string, hash []byte) { return prefixed(RegTokenPrefix) }

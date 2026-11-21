@@ -19,8 +19,6 @@
 /deploy/client/minzo-client-windows-amd64.exe.sha256
 /deploy/client/minzo-client-*.version
 /deploy/client/minzo-client-linux-amd64.tar.gz
-/deploy/client/ci-agent-linux-amd64
-/deploy/client/ci-agent-windows-amd64.exe
 *.syso
 /tools/migrate/minzo-migrate*
 /tools/migrate/ci-migrate*

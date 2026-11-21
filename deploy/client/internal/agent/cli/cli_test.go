@@ -41,7 +41,7 @@ func fakeRegister(t *testing.T, statuses ...int) (url string, calls *atomic.Int3
 			json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": "forbidden", "message": "pool \"x\" is not allowed by this token"}})
 			return
 		}
-		json.NewEncoder(w).Encode(protocol.RegisterResponse{AgentID: 57, Secret: "cas_secret", HeartbeatSeconds: 10, PollWaitSeconds: 30})
+		json.NewEncoder(w).Encode(protocol.RegisterResponse{AgentID: 57, Secret: "mzs_secret", HeartbeatSeconds: 10, PollWaitSeconds: 30})
 	}))
 	t.Cleanup(s.Close)
 	return s.URL, calls, got
@@ -50,7 +50,7 @@ func fakeRegister(t *testing.T, statuses ...int) (url string, calls *atomic.Int3
 func dirs(t *testing.T) (map[string]string, []string) {
 	root := t.TempDir()
 	env := map[string]string{"CI_AGENT_CONFIG_DIR": filepath.Join(root, "etc")}
-	return env, []string{"--work", filepath.Join(root, "work"), "--insecure-dev", "--token", "rt_x", "--pool", "linux"}
+	return env, []string{"--work", filepath.Join(root, "work"), "--insecure-dev", "--token", "mz_x", "--pool", "linux"}
 }
 
 func TestConfigure(t *testing.T) {
@@ -131,7 +131,7 @@ func TestUsage(t *testing.T) {
 		t.Fatalf("version: %d %q", code, out)
 	}
 	for _, args := range [][]string{nil, {"nope"}, {"version", "x"}, {"service"}, {"service", "start"}, {"configure"},
-		{"configure", "--url", "https://x", "--token", "rt_x", "--pool", "p", "--tags", "a"}, {"configure", "--capability", "nokey"}} {
+		{"configure", "--url", "https://x", "--token", "mz_x", "--pool", "p", "--tags", "a"}, {"configure", "--capability", "nokey"}} {
 		if code, _, errs := run(nil, args...); code != 2 || errs == "" {
 			t.Errorf("%q: code %d, stderr %q", args, code, errs)
 		}

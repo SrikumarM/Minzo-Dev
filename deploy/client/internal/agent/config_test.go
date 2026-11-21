@@ -32,13 +32,13 @@ func TestSaveLoad(t *testing.T) {
 	prepareDir(t, dir)
 	c := Config{URL: "https://ci.example.internal", AgentID: 7, Name: "web-01", Pool: "p", Work: "/w",
 		Capabilities: map[string]string{"docker": "no"}, HeartbeatSeconds: 10, PollWaitSeconds: 30}
-	for _, secret := range []string{"cas_one", "cas_two"} { // the second save replaces the first
+	for _, secret := range []string{"mzs_one", "mzs_two"} { // the second save replaces the first
 		if err := Save(dir, c, Credentials{Secret: secret}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	got, cr, err := Load(dir)
-	if err != nil || got.AgentID != 7 || got.Capabilities["docker"] != "no" || cr.Secret != "cas_two" {
+	if err != nil || got.AgentID != 7 || got.Capabilities["docker"] != "no" || cr.Secret != "mzs_two" {
 		t.Fatalf("loaded %+v %+v, %v", got, cr, err)
 	}
 	if runtime.GOOS != "windows" {

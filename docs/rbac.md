@@ -215,7 +215,7 @@ Environments belong to a project, so their routes are judged in the environment'
 
   See [environments-and-approvals.md](environments-and-approvals.md#5-who-can-approve) and [tasks/ManualApproval.md](tasks/ManualApproval.md).
 - Every mutation refused with `403` or `409` by a signed-in caller writes one `access.denied` row, in its own transaction. Refused reads, `401` and `429` write none.
-- The agent API (`/api/agent/v1`) does not use RBAC. It has its own route table and gate, which read only the `Authorization` header: the short-lived agent access token (`cat_…`), plus the job token (`X-Job-Token`) on job-scoped calls. The public `/token` route verifies an Ed25519 assertion first. Cookies are ignored and no CSRF header is needed. An API token gets `401` there, and the user API gives `401` to agent credentials. See [api/agent-protocol.md](api/agent-protocol.md#authentication).
+- The agent API (`/api/agent/v1`) does not use RBAC. It has its own route table and gate, which read only the `Authorization` header: the short-lived agent access token (`mza_…`), plus the job token (`X-Job-Token`) on job-scoped calls. The public `/token` route verifies an Ed25519 assertion first. Cookies are ignored and no CSRF header is needed. An API token gets `401` there, and the user API gives `401` to agent credentials. See [api/agent-protocol.md](api/agent-protocol.md#authentication).
 - The webhook endpoint (`/api/hooks/{connectionId}`) has no session and sits outside both route tables. It is verified with the connection's webhook secret. See [security.md](security.md#webhook-verification).
 - The git proxy (`/api/agent/v1/git/…`) sits outside both route tables too. It accepts only a running dispatch's job token, as `Authorization: Bearer`. See [api/agent-protocol.md](api/agent-protocol.md#git-smart-http-proxy).
 
@@ -405,7 +405,7 @@ Authorization: Bearer <api token>
 ```
 
 - A user creates, lists and revokes their own tokens (`/api/me/tokens`, see [api/rest.md](api/rest.md#api-tokens)). Only a signed-in browser session can create one; a token cannot create another.
-- The value is `mzt_` followed by 43 characters, or `cit_` on a token minted before the Minzo rename, which keeps working. It is shown once at creation and stored only as a SHA-256 (`api_tokens.token_hash`).
+- The value is `mzt_` followed by 43 characters, or `mzt_` on a token minted before the Minzo rename, which keeps working. It is shown once at creation and stored only as a SHA-256 (`api_tokens.token_hash`).
 - Each token belongs to a user and acts with that user's roles.
 - A token expires after 90 days by default, at most 365. `last_used_at` is updated on use, at most once a minute, so stale tokens are easy to find.
 - A user with `users.tokens` lists and revokes any user's tokens. Disabling a user or resetting their password deletes their tokens.

@@ -15,7 +15,7 @@ import (
 	"minzo.dev/minzo/internal/protocol"
 )
 
-const checkoutToken = "cjt_checkout_token_1"
+const checkoutToken = "mzj_checkout_token_1"
 
 // checkoutHost starts a git host that wants the header of token and trusts it for checkout.
 func checkoutHost(t *testing.T, token string) *gittest.Server {
@@ -188,16 +188,16 @@ func TestCheckoutReuse(t *testing.T) {
 
 func TestCheckoutPersistCredentials(t *testing.T) { // AE17
 	// Two hosts with the same commits, each wanting its own job's token.
-	first, second := checkoutHost(t, "cjt_first"), checkoutHost(t, "cjt_second")
+	first, second := checkoutHost(t, "mzj_first"), checkoutHost(t, "mzj_second")
 	sha := appRepo(t, first)[2]
 	appRepo(t, second)
 	work := t.TempDir()
-	f, req := runCheckout(t, work, "cjt_first", []repository{repoPin(first, "self", "team/app", sha)},
+	f, req := runCheckout(t, work, "mzj_first", []repository{repoPin(first, "self", "team/app", sha)},
 		checkoutStep("self", "persistCredentials", "true"))
 	wantSucceeded(t, f, req)
 	src := filepath.Join(work, "12", "s")
 	key := "http." + first.URL + "/team/app.git.extraheader"
-	if got := gitOut(t, src, "config", "--get-all", key); got != "AUTHORIZATION: bearer cjt_first" {
+	if got := gitOut(t, src, "config", "--get-all", key); got != "AUTHORIZATION: bearer mzj_first" {
 		t.Fatalf("persisted header %q", got)
 	}
 	// Later git commands send the header to the proxy URL, and to no other host.
@@ -213,11 +213,11 @@ func TestCheckoutPersistCredentials(t *testing.T) { // AE17
 		t.Fatal("the other host served git without its token")
 	}
 	for _, r := range second.Requests() {
-		if strings.Contains(r.Header.Get("Authorization"), "cjt_first") {
+		if strings.Contains(r.Header.Get("Authorization"), "mzj_first") {
 			t.Fatalf("the job token went to another host: %s %s", r.Method, r.Path)
 		}
 	}
-	f, req = runCheckout(t, work, "cjt_second", []repository{repoPin(second, "self", "team/app", sha)}, checkoutStep("self"))
+	f, req = runCheckout(t, work, "mzj_second", []repository{repoPin(second, "self", "team/app", sha)}, checkoutStep("self"))
 	wantSucceeded(t, f, req)
 	if cfg, _ := os.ReadFile(filepath.Join(src, ".git", "config")); strings.Contains(string(cfg), "extraheader") {
 		t.Fatalf("the earlier header stayed: %s", cfg)

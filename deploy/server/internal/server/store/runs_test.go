@@ -537,7 +537,7 @@ func TestDispatchOfRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hash := auth.Hash("jt_x")
+	hash := auth.Hash("mzj_x")
 	if _, err := store.RunningDispatchByToken(ctx, pool, hash); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("queued dispatch: err = %v", err)
 	}

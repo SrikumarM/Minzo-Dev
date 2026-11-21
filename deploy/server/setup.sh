@@ -81,9 +81,6 @@ fi
 
 if [ -f minzo-server-image.tar ]; then
 	docker load -i minzo-server-image.tar
-	# An .env written before a rename names the old image: ci-server before AgentHall (ADR 0032),
-	# agenthall-server before Minzo Dev. Left alone, compose keeps running the image .env names.
-	sed -i.bak -E 's/^CI_SERVER_IMAGE=(ci|agenthall)-server:local$/CI_SERVER_IMAGE=minzo-server:local/' .env && rm -f .env.bak
 	grep -q '^CI_SERVER_IMAGE=' .env || echo 'CI_SERVER_IMAGE=minzo-server:local' >>.env
 	docker compose up -d
 else

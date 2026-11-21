@@ -18,9 +18,9 @@ The two credentials are independent:
 
 | Credential | Used | Rotating it affects |
 |---|---|---|
-| Registration token (`mz_…`, or `rt_…` from before the Minzo rename) | Only by `minzo-client configure` | New registrations and re-registrations only. Running agents are not affected |
+| Registration token (`mz_…`, or `mz_…` from before the Minzo rename) | Only by `minzo-client configure` | New registrations and re-registrations only. Running agents are not affected |
 | An autoscaler's registration token, the same kind of value, held in its secret store | Only by `minzo-client configure`, from the autoscaler's secret store | VMs that boot after the rotation. Running agents are not affected |
-| Agent private key (`agent.key`) | Signs assertions used to obtain one-hour `cat_…` access tokens | That one agent. It must re-run `configure` |
+| Agent private key (`agent.key`) | Signs assertions used to obtain one-hour `mza_…` access tokens | That one agent. It must re-run `configure` |
 
 ## Prerequisites and access
 
@@ -68,7 +68,7 @@ The two credentials are independent:
 
    The answer is `204`, also when it was revoked before. Running agents keep working.
 
-5. **Clean up.** Search scripts and repositories for the old value, or for `mz_` and `rt_`, and remove it.
+5. **Clean up.** Search scripts and repositories for the old value, or for `mz_` and `mz_`, and remove it.
 
 ### B. Replace the key of one agent
 

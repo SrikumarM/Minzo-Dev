@@ -4,9 +4,7 @@ package backup
 
 import (
 	"bytes"
-	"crypto/hpke"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
 	"io"
@@ -121,133 +119,47 @@ func TestParseKeys(t *testing.T) {
 	if _, err := ParsePrivate(pub); err == nil {
 		t.Error("a public key parsed as private")
 	}
-	if MasterKeyFingerprint("a", format) == MasterKeyFingerprint("b", format) || strings.Contains(MasterKeyFingerprint("secret", format), "secret") {
+	if MasterKeyFingerprint("a") == MasterKeyFingerprint("b") || strings.Contains(MasterKeyFingerprint("secret"), "secret") {
 		t.Error("master key fingerprint")
 	}
 }
 
-// sealV1 writes a format 1 file the way the AgentHall server did, from literals rather than from
-// the package's V1 constants: a typo in one of those would otherwise pass every test here and
-// still lose every backup an operator already has.
-func sealV1(t *testing.T, pub string, h Header, plain []byte) []byte {
-	t.Helper()
-	k, err := ParsePublic(pub)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.Format, h.KeyFingerprint = 1, Fingerprint(k)
-	hj, err := json.Marshal(h)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fileKey := make([]byte, 32)
-	rand.Read(fileKey)
-	pk, err := hpke.NewDHKEMPublicKey(k)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sealedKey, err := hpke.Seal(pk, hpkeKDF, hpkeAEAD, append([]byte("agenthall backup v1\n"), hj...), fileKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out bytes.Buffer
-	out.WriteString("AGENTHALL-BACKUP\n")
-	binary.Write(&out, binary.BigEndian, uint32(len(hj)))
-	out.Write(hj)
-	binary.Write(&out, binary.BigEndian, uint32(len(sealedKey)))
-	out.Write(sealedKey)
-	gcm, err := newGCM(fileKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sum := sha256.Sum256(hj)
-	w := &writer{w: &out, gcm: gcm, aad: sum[:], buf: make([]byte, 0, chunkSize)}
-	if _, err := w.Write(plain); err != nil {
-		t.Fatal(err)
-	}
-	if err := w.Close(); err != nil {
-		t.Fatal(err)
-	}
-	return out.Bytes()
-}
-
-// TestFormat1Restores is the compatibility this server owes every backup already taken.
-func TestFormat1Restores(t *testing.T) {
+// TestWrongMagic: a file that does not start with this format's magic is not a backup.
+func TestWrongMagic(t *testing.T) {
 	priv, pub := keys(t)
-	plain := make([]byte, 2*chunkSize+9)
-	rand.Read(plain)
-	file := sealV1(t, pub, Header{ServerVersion: "0.9.0", SchemaVersion: 29}, plain)
-	got, err := open(t, priv, file)
-	if err != nil || !bytes.Equal(got, plain) {
-		t.Fatalf("a format 1 backup did not restore: %v", err)
+	file := seal(t, pub, []byte("data"))
+	bad := append([]byte("MINZO-BACKUQ\n"), file[len(magic):]...)
+	if _, err := open(t, priv, bad); err == nil || !strings.Contains(err.Error(), "not a Minzo backup file") {
+		t.Errorf("err %v", err)
 	}
-	h, _, _, err := ReadHeader(bytes.NewReader(file))
-	if err != nil || h.Format != formatV1 || h.ServerVersion != "0.9.0" {
-		t.Fatalf("header %+v %v", h, err)
+	if _, _, _, err := ReadHeader(bytes.NewReader(bad)); err == nil || !strings.Contains(err.Error(), "not a Minzo backup file") {
+		t.Errorf("ReadHeader: %v", err)
 	}
 }
 
-// TestMagicFormatMismatch: the magic is not covered by any authentication tag, so a file naming
-// one format and claiming another in its header is refused rather than read as either.
-func TestMagicFormatMismatch(t *testing.T) {
-	priv, pub := keys(t)
-	v2 := seal(t, pub, []byte("data"))
-	v1 := sealV1(t, pub, Header{}, []byte("data"))
-	for _, file := range [][]byte{
-		append([]byte(magicV1), v2[len(magic):]...), // a format 2 file under the format 1 magic
-		append([]byte(magic), v1[len(magicV1):]...), // and the other way round
-	} {
-		if _, err := open(t, priv, file); err == nil || !strings.Contains(err.Error(), "starts as format") {
-			t.Errorf("err %v", err)
-		}
-		if _, _, _, err := ReadHeader(bytes.NewReader(file)); err == nil || !strings.Contains(err.Error(), "starts as format") {
-			t.Errorf("ReadHeader: %v", err)
-		}
-	}
-}
-
-// TestOldKeyPrefixes: a key file written before the rename is the same key, and still takes and
-// opens a new format 2 backup.
-func TestOldKeyPrefixes(t *testing.T) {
-	priv, pub := keys(t)
-	oldPriv := strings.Replace(priv, keyPrefix, keyPrefixV1, 1)
-	oldPub := strings.Replace(pub, pubPrefix, pubPrefixV1, 1)
-	if oldPriv == priv || oldPub == pub {
-		t.Fatal("the key text does not carry the current prefix")
-	}
-	now, err := ParsePublic(pub)
+// TestHeaderFormatMustMatchMagic: the magic is not covered by any authentication tag, so the
+// header's own format field is checked against it and an unknown format is refused outright,
+// rather than read as this one.
+func TestHeaderFormatMustMatchMagic(t *testing.T) {
+	hj, err := json.Marshal(Header{Format: format + 1})
 	if err != nil {
 		t.Fatal(err)
 	}
-	old, err := ParsePublic(oldPub)
-	if err != nil || !bytes.Equal(old.Bytes(), now.Bytes()) {
-		t.Fatalf("the old public prefix parsed to another key: %v", err)
-	}
-	nowPriv, err := ParsePrivate(priv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	oldKey, err := ParsePrivate(oldPriv)
-	if err != nil || !bytes.Equal(oldKey.Bytes(), nowPriv.Bytes()) {
-		t.Fatalf("the old private prefix parsed to another key: %v", err)
-	}
-	file := seal(t, oldPub, []byte("data"))
-	if h, _, _, err := ReadHeader(bytes.NewReader(file)); err != nil || h.Format != format {
-		t.Fatalf("header %+v %v", h, err)
-	}
-	if got, err := open(t, oldPriv, file); err != nil || string(got) != "data" {
-		t.Fatalf("%q %v", got, err)
+	var b bytes.Buffer
+	b.WriteString(magic)
+	binary.Write(&b, binary.BigEndian, uint32(len(hj)))
+	b.Write(hj)
+	binary.Write(&b, binary.BigEndian, uint32(1))
+	b.WriteByte(0)
+	if _, _, _, err := ReadHeader(bytes.NewReader(b.Bytes())); err == nil || !strings.Contains(err.Error(), "starts as format") {
+		t.Errorf("ReadHeader: %v", err)
 	}
 }
 
-// TestMasterKeyFingerprintPerFormat pins both labels: the format 1 value is what an AgentHall
-// server wrote into every format 1 header, so changing it would make each of those backups look
-// like one made under another CI_MASTER_KEY.
-func TestMasterKeyFingerprintPerFormat(t *testing.T) {
-	if got := MasterKeyFingerprint("k1", formatV1); got != "5c9fe5e632a82ca4" {
-		t.Errorf("format 1 fingerprint of k1 = %q", got)
-	}
-	if got := MasterKeyFingerprint("k1", format); got != "bc7895f49f05703c" {
-		t.Errorf("format 2 fingerprint of k1 = %q", got)
+// TestMasterKeyFingerprint pins the label: it is an input to every header already written, so a
+// change would make each of those backups look like one made under another CI_MASTER_KEY.
+func TestMasterKeyFingerprint(t *testing.T) {
+	if got := MasterKeyFingerprint("k1"); got != "bc7895f49f05703c" {
+		t.Errorf("fingerprint of k1 = %q", got)
 	}
 }

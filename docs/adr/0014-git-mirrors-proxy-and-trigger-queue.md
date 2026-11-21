@@ -34,7 +34,7 @@ This record explains how the server keeps copies of git repositories, how an age
 
 **Proxy**
 
-- `/api/agent/v1/git/{dispatchId}/{alias}.git/...` accepts only the job token of that dispatch, as `Authorization: Bearer jt_…` (scheme in any case), while the dispatch is running and belongs to a run. The allowed commit is the one pinned for `alias` in the dispatch's run. ServeMux cannot match `{alias}.git`, so the route is `/api/agent/v1/git/{dispatchId}/{repo}/{rest...}` and `{repo}` must end in `.git`.
+- `/api/agent/v1/git/{dispatchId}/{alias}.git/...` accepts only the job token of that dispatch, as `Authorization: Bearer mzj_…` (scheme in any case), while the dispatch is running and belongs to a run. The allowed commit is the one pinned for `alias` in the dispatch's run. ServeMux cannot match `{alias}.git`, so the route is `/api/agent/v1/git/{dispatchId}/{repo}/{rest...}` and `{repo}` must end in `.git`.
 - It requires git protocol v2 (`Git-Protocol: version=2`) and passes only `GET info/refs?service=git-upload-pack` and `POST git-upload-pack`. It answers `ls-refs` itself with an empty list (`0000`), so no branch or tag name leaks.
 - It reads the whole request body, inflates gzip, caps it at 10 MiB and parses it as pkt-lines. The command must be `ls-refs` or `fetch`, and the only capabilities allowed are `agent`, `session-id` and `object-format=sha1`. A `fetch` passes only these argument lines:
   - `want <oid>` for the pinned SHA, written as 40 lowercase hex characters; at least one;

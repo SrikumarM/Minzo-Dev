@@ -35,7 +35,7 @@ changing sign-in, or running more than one replica. The roles and the permission
   `sessions` row holds their SHA-256. A session ends `CI_SESSION_TTL` after the last request
   (default `12h`), 7 days after login, at logout, when the user is disabled or an admin resets
   their password, or when the user changes their password in another session.
-- A script sends `Authorization: Bearer cit_<43 characters>`. The `api_tokens` row holds the
+- A script sends `Authorization: Bearer mzt_<43 characters>`. The `api_tokens` row holds the
   SHA-256 of the value, an expiry (default 90 days, at most 365) and `last_used_at`. A request
   that carries both credentials is judged by the token.
 - Passwords are argon2id (`m=19456 KiB, t=2, p=1`, 16-byte salt, 32-byte key), stored as a PHC

@@ -156,7 +156,7 @@ func TestJobGate(t *testing.T) {
 			}
 		}
 	}
-	check("wrong token", store.JobKey{Dispatch: k.Dispatch, Agent: k.Agent, TokenHash: auth.Hash("jt_wrong")})
+	check("wrong token", store.JobKey{Dispatch: k.Dispatch, Agent: k.Agent, TokenHash: auth.Hash("mzj_wrong")})
 	check("other agent", store.JobKey{Dispatch: k.Dispatch, Agent: other.Agent, TokenHash: k.TokenHash})
 	pool.Exec(ctx, "UPDATE dispatches SET started_at = NULL WHERE id = $1", k.Dispatch)
 	check("not started", k)

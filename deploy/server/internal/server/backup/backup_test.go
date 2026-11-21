@@ -34,7 +34,7 @@ func TestObjectKey(t *testing.T) {
 }
 
 func TestCheck(t *testing.T) {
-	h := Header{Format: format, SchemaVersion: Migrations(), MasterKeyFingerprint: MasterKeyFingerprint("k1", format)}
+	h := Header{Format: format, SchemaVersion: Migrations(), MasterKeyFingerprint: MasterKeyFingerprint("k1")}
 	if err := Check(h, "k1", false); err != nil {
 		t.Fatal(err)
 	}
@@ -42,15 +42,6 @@ func TestCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := Check(h, "k2", true); err != nil {
-		t.Fatal(err)
-	}
-	// a format 1 header carries the fingerprint a v1 server wrote; under the same master key it
-	// must not read as a different one (ADR 0055)
-	v1 := Header{Format: formatV1, SchemaVersion: Migrations(), MasterKeyFingerprint: MasterKeyFingerprint("k1", formatV1)}
-	if err := Check(v1, "k1", false); err != nil {
-		t.Fatal(err)
-	}
-	if err := Check(v1, "k2", false); !errors.Is(err, ErrMasterKey) {
 		t.Fatal(err)
 	}
 	h.SchemaVersion++

@@ -39,23 +39,6 @@ else {
     if ($actual -ne $expected) { Remove-Item -LiteralPath $exe -Force; throw 'Minzo Dev download checksum mismatch.' }
 }
 
-# An agent installed under an earlier name: stop and delete its service, and keep its config so the
-# new folder starts from it. configure below registers again under the same name. ci-agent is the
-# name before AgentHall (ADR 0032), agenthall the one before Minzo Dev; newest first, so its config
-# wins. Left in place, the old service keeps polling with the same credential beside the new one.
-$newCfg = 'C:\ProgramData\minzo'
-foreach ($old in @('agenthall', 'ci-agent')) {
-    if (Get-Service $old -ErrorAction SilentlyContinue) {
-        Stop-Service $old -Force
-        & sc.exe delete $old | Out-Null
-    }
-    $oldCfg = "C:\ProgramData\$old"
-    if ((Test-Path "$oldCfg\agent.json") -and -not (Test-Path "$newCfg\agent.json")) {
-        New-Item -ItemType Directory -Force -Path $newCfg | Out-Null
-        Copy-Item "$oldCfg\*" $newCfg -Recurse -Force
-    }
-}
-
 $cfg = @('configure', '--url', $Url, '--token', $Token, '--pool', $Pool, '--name', $Name, '--work', $Work)
 if ($Environment) { $cfg += @('--environment', $Environment) }
 if ($Tags) { $cfg += @('--tags', $Tags) }

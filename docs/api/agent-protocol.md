@@ -63,7 +63,7 @@ New agents authenticate with an Ed25519 key ([ADR 0033](../adr/0033-agent-key-si
 `configure` sends the base64 public key at registration and stores the private key in `agent.key`.
 Before other calls the agent posts a signed `{agentId,iat,exp}` assertion to `POST /token`; `exp`
 is at most five minutes after `iat`. The server rejects expired, future or replayed assertions and
-returns a one-hour `cat_` bearer token. An existing `cas_` agent uses `POST /key` once to install
+returns a one-hour `mza_` bearer token. An existing `mzs_` agent uses `POST /key` once to install
 its public key; the server then deletes the legacy secret.
 
 Every heartbeat includes the running agent version. Its reply may include
@@ -73,7 +73,7 @@ Every heartbeat includes the running agent version. Its reply may include
 |---|---|---|
 | `POST /register` | none; the registration token is in the body | no |
 | `POST /token` | none; body contains the signed assertion | no |
-| `POST /key` | legacy `Bearer cas_…`; one-time migration only | no |
+| `POST /key` | legacy `Bearer mzs_…`; one-time migration only | no |
 | `POST /heartbeat`, `GET /jobs/next` | `Bearer <agentAccess>` | no |
 | `POST /dispatches/{id}/*` | `Bearer <agentAccess>` | yes |
 | `POST /artifacts/presign`, `POST /artifacts/commit`, `POST /artifacts/resolve` | `Bearer <agentAccess>` | yes |
@@ -86,14 +86,14 @@ Bearer credentials use a prefix followed by 43 base64url characters (32 random b
 
 | Credential | Prefix | Issued |
 |---|---|---|
-| Registration token | `mz_`, or `rt_` on a value minted before the Minzo rename; both are accepted | By an admin, `POST /api/regtokens` |
-| Agent access | `cat_` | At `/token`, valid for one hour |
-| Legacy agent secret | `cas_` | Earlier installs only; exchanged once at `/key` |
-| Job token | `jt_` | At claim, in the JobMessage |
+| Registration token | `mz_`, or `mz_` on a value minted before the Minzo rename; both are accepted | By an admin, `POST /api/regtokens` |
+| Agent access | `mza_` | At `/token`, valid for one hour |
+| Legacy agent secret | `mzs_` | Earlier installs only; exchanged once at `/key` |
+| Job token | `mzj_` | At claim, in the JobMessage |
 
-The agent API reads only the `Authorization` header after token exchange. It ignores cookies, needs no `X-Requested-With`, and RBAC does not apply. It accepts only an agent access token (or a legacy secret on `/key`): an API token (`mzt_…` or `cit_…`), a session cookie or a missing header gets `401 unauthorized`. The user API (`/api/*`) refuses agent credentials in the same way.
+The agent API reads only the `Authorization` header after token exchange. It ignores cookies, needs no `X-Requested-With`, and RBAC does not apply. It accepts only an agent access token (or a legacy secret on `/key`): an API token (`mzt_…` or `mzt_…`), a session cookie or a missing header gets `401 unauthorized`. The user API (`/api/*`) refuses agent credentials in the same way.
 
-The **job token** (`jt_…`) arrives in the JobMessage. It is accepted only for that dispatch, from the agent that claimed it, while the dispatch is running. Completing the dispatch, or the server failing it, clears it. At the latest that happens at `timeout_at` plus the cancel grace, when the watchdog fails the dispatch with `TimedOut`. A dispatch id in the path that does not match the token's dispatch is refused. Since M6 it also opens the git proxy for the commits its run pinned; from M9 it covers the run's artifacts.
+The **job token** (`mzj_…`) arrives in the JobMessage. It is accepted only for that dispatch, from the agent that claimed it, while the dispatch is running. Completing the dispatch, or the server failing it, clears it. At the latest that happens at `timeout_at` plus the cancel grace, when the watchdog fails the dispatch with `TimedOut`. A dispatch id in the path that does not match the token's dispatch is refused. Since M6 it also opens the git proxy for the commits its run pinned; from M9 it covers the run's artifacts.
 
 A `401` carries one of two codes, and the agent treats them differently:
 
@@ -265,7 +265,7 @@ A lifecycle dispatch of a VM deployment target:
 {
   "protocol": "v1",
   "dispatchId": 90211,
-  "jobToken": "jt_…",
+  "jobToken": "mzj_…",
   "timeoutInMinutes": 60, "cancelTimeoutInMinutes": 5,
   "run": {"id": 1234, "buildNumber": "20261020.3", "isRedeploy": false, "reason": "IndividualCI", "attempt": 1},
   "job": {"name": "DeployIIS", "kind": "deployment", "displayName": "IIS production", "pool": "windows",
@@ -300,7 +300,7 @@ A lifecycle dispatch of a VM deployment target:
 |---|---|---|
 | `protocol` | string | Always `v1` for this version |
 | `dispatchId` | int | Id used in every job-scoped call |
-| `jobToken` | string | `jt_…`. Send as `X-Job-Token`; use for the git proxy |
+| `jobToken` | string | `mzj_…`. Send as `X-Job-Token`; use for the git proxy |
 | `timeoutInMinutes` | int | Job timeout, 1 to 360: the job's `timeoutInMinutes` (default 60), with `0` giving 360. The server sets `timeout_at` from it at claim |
 | `cancelTimeoutInMinutes` | int | Grace after a cancel request before the server fails the dispatch, 1 to 60: the job's `cancelTimeoutInMinutes` (default 5), with `0` giving 60 |
 | `run.id` | int | Run id (`Build.BuildId`) |
@@ -603,7 +603,7 @@ Step code can read the job token, so the server enforces every limit itself.
 ```http
 POST /api/agent/v1/dispatches/90211/complete
 Authorization: Bearer <agentAccess>
-X-Job-Token: jt_…
+X-Job-Token: mzj_…
 
 {"result": "Failed", "outputs": {"meta.packageName": "MyProdDotNetApp.zip"},
  "issues": [{"type": "error", "message": "the agent stopped before the job finished"}]}
@@ -729,7 +729,7 @@ Refusals use the error body of [rest.md](rest.md#errors):
 | Status | `code` | When |
 |---|---|---|
 | `400` | `bad_request` | No `Git-Protocol: version=2` header; a body that is not one protocol v2 command request; a `Content-Encoding` other than `gzip`; a command, capability or fetch argument not on the list; a fetch without a `want` |
-| `401` | `job_token_invalid` | No `Bearer jt_…` token, or one that does not belong to a running dispatch of a run with this `{dispatchId}`. Checked first, on every path |
+| `401` | `job_token_invalid` | No `Bearer mzj_…` token, or one that does not belong to a running dispatch of a run with this `{dispatchId}`. Checked first, on every path |
 | `403` | `forbidden` | A `want` of a commit the run did not pin for this alias; any `git-receive-pack` request |
 | `404` | `not_found` | Any other path or method; an alias the run did not pin; a pinned commit this replica lacks and cannot fetch, because the host no longer has it or cannot be reached. The message names the repository and the SHA |
 | `413` | `too_large` | A body over 10 MiB after inflation |

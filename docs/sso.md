@@ -133,9 +133,8 @@ and save the ten recovery codes, which are shown once. Signing in then asks for 
 after the password. Each code works once, and codes from one step before or after the current one
 are accepted for clock drift. A recovery code signs in once if the device is lost.
 
-The app labels the entry **Minzo Dev**. A phone enrolled before the rename from AgentHall keeps
-showing the old label and its codes keep working, because the shared secret is unchanged; the label
-changes only when the person enrols again.
+The app labels the entry **Minzo Dev**. The label is fixed when the person enrols and changes only
+when they enrol again; the shared secret does not depend on it.
 
 "Require two-step sign-in for local accounts" makes every user who signs in with a password set it
 up before they can do anything else. It does not apply to people who sign in through a provider:

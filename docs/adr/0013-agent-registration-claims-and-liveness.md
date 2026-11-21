@@ -22,11 +22,11 @@ This record explains how an agent joins the server, proves who it is, is woken w
 
 **Identity**
 
-- A registration token is `rt_` plus 43 base64url characters (32 random bytes); the server keeps its SHA-256. It names its allowed pools (at least one), its allowed environments as `project/environment` (possibly none), whether it may create a missing listed pool, whether its agents start disabled, an expiry at most 365 days away, and an optional use limit. Registration locks the token row, so the use limit holds under concurrent registrations.
-- An agent registers once with the token and gets its own secret: `cas_` plus 43 base64url characters, stored as SHA-256. Every later call carries `Authorization: Bearer cas_…`. The user API accepts only `cit_` tokens and sessions; the agent API accepts only `cas_` secrets, so neither credential works on the other side.
+- A registration token is `mz_` plus 43 base64url characters (32 random bytes); the server keeps its SHA-256. It names its allowed pools (at least one), its allowed environments as `project/environment` (possibly none), whether it may create a missing listed pool, whether its agents start disabled, an expiry at most 365 days away, and an optional use limit. Registration locks the token row, so the use limit holds under concurrent registrations.
+- An agent registers once with the token and gets its own secret: `mzs_` plus 43 base64url characters, stored as SHA-256. Every later call carries `Authorization: Bearer mzs_…`. The user API accepts only `mzt_` tokens and sessions; the agent API accepts only `mzs_` secrets, so neither credential works on the other side.
 - An agent name is unique in its pool, ignoring case. Registering an existing name re-registers that agent: same id, new secret, old secret refused at once, environment memberships replaced by the requested ones, reported capabilities replaced and user capabilities kept. Re-registration never enables an agent an admin disabled, and a token that holds new agents disables it again. A dispatch it was running fails with `AgentLost`, because the old process can no longer complete it. The row is audited as `agent.reregister` with the token's id and name and the client address.
 - An environment requested by its bare name is resolved among the token's environments; it must match exactly one. A qualified `project/environment` must be listed as such.
-- A claim issues a job token, `jt_` plus 43 characters, stored as SHA-256 on the dispatch. It is accepted only for that dispatch, by the agent that claimed it, while the dispatch is running.
+- A claim issues a job token, `mzj_` plus 43 characters, stored as SHA-256 on the dispatch. It is accepted only for that dispatch, by the agent that claimed it, while the dispatch is running.
 
 **Claiming**
 

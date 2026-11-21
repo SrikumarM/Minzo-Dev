@@ -110,7 +110,7 @@ sequenceDiagram
     end
 ```
 
-The registration token is used once, in `configure`. After that the agent authenticates with its own secret: `Authorization: Bearer cas_…`. A new agent is offline until its first heartbeat, and gets no work until then.
+The registration token is used once, in `configure`. After that the agent authenticates with its own secret: `Authorization: Bearer mzs_…`. A new agent is offline until its first heartbeat, and gets no work until then.
 
 The server serves the agent binaries of its own version without sign-in, so a machine can fetch the agent before it holds any credential:
 
@@ -125,7 +125,7 @@ The server image carries both in `/usr/share/ci/agents` (`CI_AGENT_DIR`), copied
 
 ## Registration tokens
 
-A registration token lets machines register without a human. Listing, creating, editing, revoking, extending and rotating tokens needs `regtokens.view`, `regtokens.create` (which also covers the edit), `regtokens.revoke`, `regtokens.renew` and `regtokens.rotate`, which only Admin holds by default ([rbac.md](rbac.md)). API tokens are accepted on list, create, extend and revoke, so rollouts can be scripted; the edit and the rotate need a signed-in session. A caller who holds these permissions at Own scope sees and acts on only the tokens they created. The value is `mz_` followed by 43 characters, or `rt_` on a token minted before the Minzo rename, which keeps working. It is shown **once**; the server stores only its SHA-256.
+A registration token lets machines register without a human. Listing, creating, editing, revoking, extending and rotating tokens needs `regtokens.view`, `regtokens.create` (which also covers the edit), `regtokens.revoke`, `regtokens.renew` and `regtokens.rotate`, which only Admin holds by default ([rbac.md](rbac.md)). API tokens are accepted on list, create, extend and revoke, so rollouts can be scripted; the edit and the rotate need a signed-in session. A caller who holds these permissions at Own scope sees and acts on only the tokens they created. The value is `mz_` followed by 43 characters. It is shown **once**; the server stores only its SHA-256.
 
 For an autoscaling group that boots machines for as long as it runs, create a token with [**Only its own agents**](#tokens-for-an-autoscaler) and extend or rotate it before it expires.
 
@@ -194,7 +194,7 @@ A token that is not revoked can be changed in three ways, none of which touches 
 |---|---|---|
 | **Edit token** | `PUT /api/regtokens/{id}`, `regtokens.create`, signed-in session only | Replaces `name`, `allowedPools`, `allowedEnvironments`, `startDisabled`, `ownAgentsOnly` and `maxUses`. The value and the expiry stay; the body may not carry `expiresAt` or `autoCreate`. Only registrations from now on follow the new lists |
 | **Extend expiry** | `POST /api/regtokens/{id}/renew`, `regtokens.renew` | Sets the expiry to now plus 1 to 365 days and changes nothing else, so the same value registers agents again with the same pools and environments, and the use count stays (a used-up token is extended in date only). The new expiry must be later than the current one. Works on an expired token too |
-| **Rotate value** | `POST /api/regtokens/{id}/rotate`, `regtokens.rotate`, signed-in session only | Issues a new value and a fresh 365-day expiry. The old value is refused at once; there is no overlap window. Agents it registered keep their own `cas_` secrets and keep running jobs, so only machines that register afterwards need the new value |
+| **Rotate value** | `POST /api/regtokens/{id}/rotate`, `regtokens.rotate`, signed-in session only | Issues a new value and a fresh 365-day expiry. The old value is refused at once; there is no overlap window. Agents it registered keep their own `mzs_` secrets and keep running jobs, so only machines that register afterwards need the new value |
 
 A revoked token cannot be edited, extended or rotated (`409`); create a new token instead. Deleting a pool also takes it out of every token's pools ([Deleting a pool](#concepts)).
 
@@ -400,17 +400,6 @@ Keep the binary in `C:\Program Files\Minzo`: only Administrators can write there
 
 The service accepts Stop and Shutdown. A Stop is a stop signal: while a job winds down, the service reports `StopPending` with a checkpoint every 10 s, so the service manager keeps waiting. Shutdown kills the running job at once and sends one `complete` attempt.
 
-## Upgrading from ci-agent
-
-The agent was called `ci-agent` before the rename to AgentHall ([ADR 0032](adr/0032-product-name-agenthall.md)) and `agenthall` before the rename to Minzo Dev. The install scripts upgrade a host that runs either in place and register it again under the same name, which keeps its agent id. They try `agenthall` first, so the newer of two configurations wins:
-
-- `install-agent.sh` (Linux), for `$old` in `agenthall` then `ci-agent`: if `/etc/systemd/system/$old.service` exists, it runs `systemctl disable --now $old`, deletes that unit and reloads systemd. If `/etc/$old/agent.json` exists and `/etc/minzo/agent.json` does not, it copies `/etc/$old` into `/etc/minzo`.
-- `install-agent.ps1` (Windows), for the same two names: if the service exists, it stops and deletes it. If `C:\ProgramData\<old>\agent.json` exists and `C:\ProgramData\minzo\agent.json` does not, it copies `C:\ProgramData\<old>` into `C:\ProgramData\minzo`.
-
-The old service has to go: it holds the same credential, so left running it would keep polling for jobs beside the new one. The old folders and the old binary are left in place.
-
-An `agenthall` agent that is not reinstalled cannot update itself: the server no longer serves the `agenthall-client-*` download names, and that agent only accepts an update whose path starts `/download/agenthall-client-`.
-
 ## macOS install
 
 > Built in batch macOS and not yet run on a real Mac ([TD-212](tech-debt.md#register)). The LaunchAgent, the `xcode` capability and the Apple tasks are tested on Linux against fake `launchctl`, `xcodebuild` and `security` programs.
@@ -584,12 +573,12 @@ Example contents:
 ```
 
 ```json
-{"secret": "cas_…"}
+{"secret": "mzs_…"}
 ```
 
 Do not clone a configured agent or bake `agent.key` into a VM image. Configure each machine with the registration token instead.
 
-The secret is `cas_` followed by 43 characters. The server stores only its SHA-256. The secret works only on the agent API; it is never valid for the user API, git or object storage. Git goes through the job-token proxy, and artifacts use presigned URLs. See [security.md](security.md#token-types-and-lifetimes).
+The secret is `mzs_` followed by 43 characters. The server stores only its SHA-256. The secret works only on the agent API; it is never valid for the user API, git or object storage. Git goes through the job-token proxy, and artifacts use presigned URLs. See [security.md](security.md#token-types-and-lifetimes).
 
 ## Heartbeat, long-poll and the watchdog
 

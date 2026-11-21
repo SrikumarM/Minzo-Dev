@@ -78,7 +78,7 @@ func Run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 
 // runAgent runs the agent until a stop signal ends it or its secret is refused.
 func runAgent(sig <-chan service.Signal, log *slog.Logger, getenv func(string) string) int {
-	dir := agent.LoadDir(getenv)
+	dir := agent.ConfigDir(getenv)
 	if err := agent.ApplyEnv(dir); err != nil {
 		log.Error("cannot apply saved environment", "err", err)
 		return exitFailed
@@ -189,7 +189,7 @@ func seconds(n, def int) time.Duration {
 }
 
 func serviceCmd(action string, stdout, stderr io.Writer, getenv func(string) string) int {
-	dir := agent.LoadDir(getenv)
+	dir := agent.ConfigDir(getenv)
 	if action == "uninstall" {
 		if err := service.Uninstall(); err != nil {
 			fmt.Fprintln(stderr, "minzo-client: service uninstall:", err)

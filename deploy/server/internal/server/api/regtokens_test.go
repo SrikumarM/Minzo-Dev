@@ -70,7 +70,7 @@ func TestRegTokenEditRotate(t *testing.T) {
 	// AE10: the token may not take over vm-7, which token fleet-2026-10 registered, and gets the
 	// unknown-token answer; it re-registers vm-9, which it registered itself.
 	fleet := e.regToken(store.RegToken{Name: "fleet-2026-10", AllowedPools: []string{"linux-scale"}})
-	unknown := e.register("rt_unknown", "vm-7", "linux-scale").want(http.StatusUnauthorized).Body.String()
+	unknown := e.register("mz_unknown", "vm-7", "linux-scale").want(http.StatusUnauthorized).Body.String()
 	e.agent(fleet, "vm-7", "linux-scale")
 	if got := e.register(scaler.Token, "vm-7", "linux-scale"); got.Code != http.StatusUnauthorized || got.Body.String() != unknown {
 		t.Fatalf("taking over vm-7: %d %s", got.Code, got.Body.String())

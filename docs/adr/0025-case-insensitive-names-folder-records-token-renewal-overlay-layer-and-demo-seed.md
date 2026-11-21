@@ -35,7 +35,7 @@ This record explains how M14d answers ten requests from the first demo of the M1
 
 **Token renewal**
 
-- `POST /api/regtokens/{id}/renew` with `{"days": 1..365}` sets `expires_at = now + days` and writes nothing else: the `rt_` value, hash, pools, environments, `max_uses` and `uses` stay, so the same value works again. The result must be later than the current expiry (a renewal never shortens a token). An expired token that was not revoked can be renewed; a revoked token answers `409`, and a robot id answers `404`.
+- `POST /api/regtokens/{id}/renew` with `{"days": 1..365}` sets `expires_at = now + days` and writes nothing else: the `mz_` value, hash, pools, environments, `max_uses` and `uses` stay, so the same value works again. The result must be later than the current expiry (a renewal never shortens a token). An expired token that was not revoked can be renewed; a revoked token answers `409`, and a robot id answers `404`.
 - Permission `regtokens.renew`, Global-judged and ownable like `regtokens.revoke`, granted by the migration to every role that holds revoke, at the same scope. Audit row `regtoken.renew` with the old and new expiry. The update is `... WHERE id = $1 AND kind = 'token' AND revoked_at IS NULL`, so a revoke that wins the race is reported, not overwritten.
 - The token's use count is not reset (TD-116). Agents already registered are unaffected, since they authenticate with their own secret.
 

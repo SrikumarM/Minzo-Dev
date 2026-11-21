@@ -115,7 +115,7 @@ func TestJobRoutesToken(t *testing.T) {
 		}
 	}
 	check("no token", "")
-	check("wrong token", "jt_wrong")
+	check("wrong token", "mzj_wrong")
 	f.post("complete", f.token, protocol.CompleteRequest{Result: protocol.Succeeded}).want(http.StatusNoContent)
 	f.pool.Exec(ctx, "UPDATE dispatches SET job_token_hash = $2 WHERE id = $1", f.id, auth.Hash(f.token))
 	check("finished", f.token)
@@ -355,7 +355,7 @@ func TestSecureFileRoute(t *testing.T) {
 	for _, ref := range []string{"x.pem", itoa(elsewhere)} { // another project's file, though a step names it
 		get(j, j.token, ref).want(http.StatusNotFound)
 	}
-	get(j, "cjt_wrong", "a.keystore").want(http.StatusUnauthorized)
+	get(j, "mzj_wrong", "a.keystore").want(http.StatusUnauthorized)
 	fork := newJob(true)
 	get(fork, fork.token, "a.keystore").want(http.StatusNotFound)
 	if err := store.DeleteSecureFile(ctx, f.pool, a); err != nil {

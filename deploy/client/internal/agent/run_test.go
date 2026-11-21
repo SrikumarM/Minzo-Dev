@@ -132,7 +132,7 @@ func startFake(t *testing.T, f *fakeServer) *Client {
 	})
 	s := httptest.NewServer(mux)
 	t.Cleanup(s.Close)
-	return NewClient(s.URL, "cas_test")
+	return NewClient(s.URL, "mzs_test")
 }
 
 // warnings counts warning records.
@@ -237,7 +237,7 @@ func TestJob(t *testing.T) {
 	f := &fakeServer{
 		next: func(n int) (int, any) {
 			if n == 1 {
-				return http.StatusOK, map[string]any{"protocol": "v1", "dispatchId": 7, "jobToken": "jt_x", "timeoutInMinutes": 60}
+				return http.StatusOK, map[string]any{"protocol": "v1", "dispatchId": 7, "jobToken": "mzj_x", "timeoutInMinutes": 60}
 			}
 			return idle(n)
 		},
@@ -263,7 +263,7 @@ func TestJob(t *testing.T) {
 	if failed < 0 || accepted < failed || done < accepted || index(ev[done:], "poll") < 0 {
 		t.Fatalf("events %q", ev)
 	}
-	if token != "jt_x" || got.Issues[0].Message != "test job" {
+	if token != "mzj_x" || got.Issues[0].Message != "test job" {
 		t.Fatalf("complete %+v with token %q", got, token)
 	}
 }
@@ -271,7 +271,7 @@ func TestJob(t *testing.T) {
 // firstJob hands out dispatch 7 on the first poll and no work after.
 func firstJob(n int) (int, any) {
 	if n == 1 {
-		return http.StatusOK, map[string]any{"protocol": "v1", "dispatchId": 7, "jobToken": "jt_x", "timeoutInMinutes": 60}
+		return http.StatusOK, map[string]any{"protocol": "v1", "dispatchId": 7, "jobToken": "mzj_x", "timeoutInMinutes": 60}
 	}
 	return idle(n)
 }
@@ -357,7 +357,7 @@ func TestRefusals(t *testing.T) {
 	g := &fakeServer{
 		next: func(n int) (int, any) {
 			if n == 1 {
-				return http.StatusOK, map[string]any{"dispatchId": 9, "jobToken": "jt_old"}
+				return http.StatusOK, map[string]any{"dispatchId": 9, "jobToken": "mzj_old"}
 			}
 			return idle(n)
 		},
@@ -430,7 +430,7 @@ func jobOf(steps ...map[string]any) func(int) (int, any) {
 	for i, s := range steps {
 		s["seq"] = i + 1
 	}
-	msg := map[string]any{"protocol": "v1", "dispatchId": 7, "jobToken": "jt_x", "timeoutInMinutes": 60,
+	msg := map[string]any{"protocol": "v1", "dispatchId": 7, "jobToken": "mzj_x", "timeoutInMinutes": 60,
 		"cancelTimeoutInMinutes": 5, "job": map[string]any{"name": "Build"},
 		"variables": map[string]string{"System.DefinitionId": "1"}, "steps": steps}
 	return func(n int) (int, any) {
@@ -453,7 +453,7 @@ func executorLoop(t *testing.T, f *fakeServer, got *[]protocol.CompleteRequest) 
 		return answer(n, id, tok, r)
 	}
 	l := newLoop(startFake(t, f), &warnings{})
-	cfg := executor.Config{Client: l.Client, Work: t.TempDir(), Secret: "cas_test"}
+	cfg := executor.Config{Client: l.Client, Work: t.TempDir(), Secret: "mzs_test"}
 	l.Runner = func(ctx context.Context, ctl *executor.Control, raw json.RawMessage) (protocol.CompleteRequest, bool) {
 		return executor.Run(ctx, cfg, ctl, raw)
 	}

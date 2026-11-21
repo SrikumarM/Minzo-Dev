@@ -391,8 +391,6 @@ Run the pipeline once first, so the host has seen the check name.
 | `gitlab` | Settings, Merge requests: turn on "Pipelines must succeed". GitLab does not select by name: every status on the head commit must pass |
 | `ms-git-repos` | Branch policies, Status checks, add a policy for `minzo/<statusName>` (genre/name). Set: Required; Policy applicability "Apply by default", so a pull request cannot complete before a status arrives; Reset conditions "Reset status whenever there are new changes"; Authorized account = the connection's account, so no other account can satisfy the policy |
 
-The check was named `ci/<statusName>` before [ADR 0035](adr/0035-status-check-context-agenthall.md) and `agenthall/<statusName>` before [ADR 0054](adr/0054-minzo-status-check-context.md); a host rule that still requires either name is never satisfied and must be changed to `minzo/<statusName>` ([configuration.md](configuration.md#upgrading-to-the-minzo-check-name)). Neither old name is posted any more.
-
 Without "Reset status whenever there are new changes", a pass from an earlier push can complete a pull request whose new commits were never built. Whether the reset applies to a status posted without an iteration: **TBD** ([TD-31](tech-debt.md#register)).
 
 Two limits apply on every host:

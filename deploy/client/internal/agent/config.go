@@ -76,26 +76,6 @@ func ConfigDir(getenv func(string) string) string {
 	return defaultDir(getenv, "minzo")
 }
 
-// LoadDir returns the config directory run and service install read: ConfigDir, or the folder of an
-// agent configured before the rename (/etc/ci-agent and so on, ADR 0032) while only that one has
-// an agent.json.
-func LoadDir(getenv func(string) string) string {
-	dir := ConfigDir(getenv)
-	if getenv("CI_AGENT_CONFIG_DIR") != "" {
-		return dir
-	}
-	return loadDir(dir, defaultDir(getenv, "ci-agent"))
-}
-
-func loadDir(dir, old string) string {
-	if _, err := os.Stat(filepath.Join(dir, ConfigFile)); err != nil {
-		if _, err := os.Stat(filepath.Join(old, ConfigFile)); err == nil {
-			return old
-		}
-	}
-	return dir
-}
-
 func defaultDir(getenv func(string) string, name string) string {
 	switch runtime.GOOS {
 	case "windows":

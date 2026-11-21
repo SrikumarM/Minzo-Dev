@@ -268,7 +268,7 @@ var unsafeKey = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 
 // ObjectKey is <prefix>/<job>/<UTC time>-<run>.minzo-backup, the job name made safe for a key.
 // Nothing reads a destination by this suffix: a backup is found through the key its history row
-// records, so objects named .agenthall-backup before the rename stay restorable (ADR 0055).
+// records, so the suffix is a label for an operator listing a bucket, not an index.
 func ObjectKey(prefix, job string, at time.Time, run int64) string {
 	name := unsafeKey.ReplaceAllString(job, "-")
 	if name == "." || name == ".." { // would leave the prefix
@@ -314,7 +314,7 @@ func (s *Service) backup(ctx context.Context, job store.BackupJob, b Target, key
 func (s *Service) header(ctx context.Context) (Header, error) {
 	v, name, err := store.SchemaVersion(ctx, s.Pool)
 	return Header{ServerVersion: version.Version, SchemaVersion: v, SchemaName: name,
-		MasterKeyFingerprint: MasterKeyFingerprint(s.MasterKey, format), CreatedAt: time.Now().UTC()}, err
+		MasterKeyFingerprint: MasterKeyFingerprint(s.MasterKey), CreatedAt: time.Now().UTC()}, err
 }
 
 // dump writes pg_dump --format=custom of the database to w.

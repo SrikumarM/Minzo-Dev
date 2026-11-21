@@ -201,7 +201,6 @@ func TestDownloadServesTheUploadedVersion(t *testing.T) {
 		"minzo-client-linux-amd64-1.4.0": elf + " old",
 		"minzo-client-linux-amd64-1.5.0": elf + " new",
 		"minzo-client-linux-amd64":       elf + " new", // the unversioned name is the newest upload
-		"ci-agent-linux-amd64":           elf + " new", // and so is the alias from before the rename
 	} {
 		w := serveDownload(e, name)
 		if w.Code != http.StatusOK || w.Body.String() != want {

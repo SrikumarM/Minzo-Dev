@@ -179,7 +179,7 @@ func TestDockerGuard(t *testing.T) {
 		Labels     map[string]string
 		HostConfig struct{ NetworkMode string }
 	}
-	b, _ := json.Marshal(agentSpec(2, "rt_x"))
+	b, _ := json.Marshal(agentSpec(2, "mz_x"))
 	if err := json.Unmarshal(b, &spec); err != nil || spec.Labels[e2eLabel] != "1" || spec.HostConfig.NetworkMode != e2eNetwork {
 		t.Errorf("agentSpec lacks the label or the network: %s", b)
 	}

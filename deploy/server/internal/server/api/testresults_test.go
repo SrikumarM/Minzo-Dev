@@ -65,7 +65,7 @@ func TestTestReportRoute(t *testing.T) {
 			t.Errorf("%s: %d %s", name, got.Code, got.Body.String())
 		}
 	}
-	if got := f.post("tests", "jt_wrong", ok); got.Code != http.StatusUnauthorized || got.code() != protocol.CodeJobTokenInvalid {
+	if got := f.post("tests", "mzj_wrong", ok); got.Code != http.StatusUnauthorized || got.code() != protocol.CodeJobTokenInvalid {
 		t.Errorf("wrong token: %d %s", got.Code, got.Body.String())
 	}
 

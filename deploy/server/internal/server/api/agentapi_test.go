@@ -79,7 +79,7 @@ func TestAgentCredentials(t *testing.T) {
 		"none":    {},
 		"token":   {bearer: e.token(admin)},
 		"cookie":  {cookie: e.session(admin), csrf: true},
-		"garbage": {bearer: "cas_nope"},
+		"garbage": {bearer: "mzs_nope"},
 	} {
 		for _, path := range []string{"/heartbeat", "/jobs/next?wait=1", "/dispatches/1/timeline", "/dispatches/1/logs",
 			"/dispatches/1/variables", "/dispatches/1/complete"} {
@@ -117,9 +117,9 @@ func TestRegisterErrors(t *testing.T) {
 		envs              []protocol.EnvironmentRequest
 		status            int
 	}{
-		{"rt_unknown", "x", "a", nil, http.StatusUnauthorized},
 		{"mz_unknown", "x", "a", nil, http.StatusUnauthorized},
-		{"cit_wrong_kind", "x", "a", nil, http.StatusUnauthorized},
+		{"mz_unknown", "x", "a", nil, http.StatusUnauthorized},
+		{"mzt_wrong_kind", "x", "a", nil, http.StatusUnauthorized},
 		{"mzt_wrong_kind", "x", "a", nil, http.StatusUnauthorized},
 		{tok, "x", "elsewhere", nil, http.StatusForbidden},
 		{tok, "x", "gone", nil, http.StatusNotFound},
@@ -213,7 +213,7 @@ func TestPollAndComplete(t *testing.T) {
 
 	var job protocol.JobMessage
 	json.Unmarshal(poll("1").want(http.StatusOK).Body.Bytes(), &job)
-	if job.DispatchID != pinned || !strings.HasPrefix(job.JobToken, "jt_") {
+	if job.DispatchID != pinned || !strings.HasPrefix(job.JobToken, "mzj_") {
 		t.Fatalf("job %+v", job)
 	}
 
@@ -237,7 +237,7 @@ func TestPollAndComplete(t *testing.T) {
 			body:    protocol.CompleteRequest{Result: result, Issues: []protocol.Issue{{Type: "error", Message: "cannot run jobs yet"}}}})
 	}
 	complete(job.JobToken, "Maybe").want(http.StatusBadRequest)
-	if got := complete("jt_stale", protocol.Failed); got.Code != http.StatusUnauthorized || got.code() != protocol.CodeJobTokenInvalid {
+	if got := complete("mzj_stale", protocol.Failed); got.Code != http.StatusUnauthorized || got.code() != protocol.CodeJobTokenInvalid {
 		t.Fatalf("stale job token: %d %s", got.Code, got.Body.String())
 	}
 	complete(job.JobToken, protocol.Failed).want(http.StatusNoContent)

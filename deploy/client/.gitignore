@@ -1,5 +1,4 @@
-# Build output and the agent binaries: build them with build-agents.sh (older builds had the
-# ci-agent names), and its Windows resource file.
+# Build output, the agent binaries built by build-agents.sh, and its Windows resource file.
 /bin/
 /dist/
 /minzo-client-linux-amd64
@@ -8,6 +7,4 @@
 /minzo-client-windows-amd64.exe.sha256
 /minzo-client-*.version
 /minzo-client-linux-amd64.tar.gz
-/ci-agent-linux-amd64
-/ci-agent-windows-amd64.exe
 *.syso

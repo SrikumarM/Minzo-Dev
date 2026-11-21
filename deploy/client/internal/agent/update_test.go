@@ -95,7 +95,7 @@ func TestDownloadUpdateOnlyFromThisServersAgentFiles(t *testing.T) {
 	c := NewClient(srv.URL, "")
 	for _, p := range []string{
 		other.URL + "/download/minzo-client-linux-amd64", "//evil.example/download/minzo-client-x",
-		"/download/ci-agent-linux-amd64", "/download/", "/other/minzo-client-x", "download/minzo-client-x",
+		"/download/", "/other/minzo-client-x", "download/minzo-client-x",
 		"/download/minzo-client-../../etc/passwd", "/download/minzo-client-a/b", "/download/minzo-client-a?x=1",
 		"/download/minzo-client-a#f", "/download/minzo-client-%2e%2e", "/download/minzo-client-a\\b",
 		"/download/minzo-client-a@evil.example", "",
@@ -225,10 +225,6 @@ func TestRunEndsWithErrUpdateReady(t *testing.T) {
 // can be uploaded (ADR 0058). The grammar the server validates an upload against was chosen so
 // that every name it can produce passes this agent's own guard, which is what stops a tampered
 // update row from turning the agent into a general downloader.
-//
-// This says nothing about agents installed before the rename to Minzo Dev: those accept only
-// /download/agenthall-client-* and refuse every minzo-client name, versioned or not, so the whole
-// fleet has to be reinstalled once by hand. That is a consequence of the rename, not of versions.
 func TestDownloadUpdateAcceptsVersionedNames(t *testing.T) {
 	var served atomic.Int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

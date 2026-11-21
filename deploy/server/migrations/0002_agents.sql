@@ -13,7 +13,7 @@ CREATE TABLE pools (
 	created_at   timestamptz NOT NULL DEFAULT now()
 );
 
--- token_hash is the SHA-256 of the rt_ value, which is shown once. allowed_environments holds
+-- token_hash is the SHA-256 of the mz_ value, which is shown once. allowed_environments holds
 -- project/environment names. max_uses NULL means unlimited.
 CREATE TABLE registration_tokens (
 	id                   bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -31,7 +31,7 @@ CREATE TABLE registration_tokens (
 	created_at           timestamptz NOT NULL DEFAULT now()
 );
 
--- secret_hash is the SHA-256 of the cas_ secret. An agent is offline from registration until its
+-- secret_hash is the SHA-256 of the mzs_ secret. An agent is offline from registration until its
 -- first heartbeat, so offline_at starts set. reported_state is what the last heartbeat said; the
 -- state shown to users is derived from online, enabled and the running dispatch.
 CREATE TABLE agents (

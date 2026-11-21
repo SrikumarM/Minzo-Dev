@@ -373,7 +373,7 @@ func TestOldServerRejectingInputsOnARecordKeepsIt(t *testing.T) {
 	f := &fakeReports{}
 	saved := reportTimes
 	reportTimes = reportTiming{batchWait: 20 * time.Millisecond, backoffMin: time.Millisecond, backoffMax: 20 * time.Millisecond}
-	r, err := newJobReporter(context.Background(), &strictOldServer{oldServer{fakeReports: f, last: 3}}, 7, "cjt_x", t.TempDir(), mask.New("s3cr3t"), func() {})
+	r, err := newJobReporter(context.Background(), &strictOldServer{oldServer{fakeReports: f, last: 3}}, 7, "mzj_x", t.TempDir(), mask.New("s3cr3t"), func() {})
 	reportTimes = saved
 	if err != nil {
 		t.Fatal(err)

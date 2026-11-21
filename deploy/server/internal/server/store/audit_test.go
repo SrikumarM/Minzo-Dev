@@ -19,9 +19,9 @@ func TestAuditRedacts(t *testing.T) {
 		Data: map[string]any{
 			"username": "dev.tan",
 			"password": "hunter2hunter2",
-			"nested":   map[string]any{"token": "cit_x", "keep": 1},
+			"nested":   map[string]any{"token": "mzt_x", "keep": 1},
 			"list":     []any{map[string]any{"secret": "s", "name": "n"}},
-			"agent":    map[string]any{"registrationToken": "rt_x", "agentSecret": "cas_x", "jobToken": "jt_x"},
+			"agent":    map[string]any{"registrationToken": "mz_x", "agentSecret": "mzs_x", "jobToken": "mzj_x"},
 			"connection": map[string]any{"name": "repos", "webhookSecret": "whs",
 				"auth": map[string]any{"username": "ci", "password": "pw"}},
 		}})

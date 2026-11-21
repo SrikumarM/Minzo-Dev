@@ -8,9 +8,8 @@ or the bucket cannot read the backups. The design is in
 [ADR 0055](adr/0055-minzo-backup-format.md), and the routes are in
 [api/rest.md](api/rest.md#backups).
 
-Files are written in format 2. This server also restores the format 1 files it wrote before the
-product was renamed, and accepts a key file with either prefix; an older server cannot read a
-format 2 file ([configuration.md](configuration.md#upgrading-to-the-minzo-backup-format)).
+Files are written and read in format 2. A server that does not know a file's format refuses it
+rather than guessing.
 
 ## Contents
 
@@ -214,7 +213,7 @@ Keep `CI_MASTER_KEY` with your `.env` backup. It is not in the database backup.
 | **Test** says `AccessDenied` or `NoSuchBucket` | The artifact credentials cannot write to that bucket, or it does not exist. Create it, and grant the actions listed in [2. Add a destination](#2-add-a-destination). |
 | `this backup is encrypted for key X; the private key given is Y` | The key file belongs to another job, or the job's public key changed after this backup. Use the private key whose fingerprint is X; the job's history shows the current one. |
 | `the backup file is cut short or was changed` | The object is incomplete or was changed. Restore an older backup. |
-| `not a Minzo backup file`, or `not an AgentHall backup file` from an older image | The file is not a backup, or it is a format 2 backup being restored by a server older than the rename. Use this version or newer ([ADR 0055](adr/0055-minzo-backup-format.md)). |
+| `not a Minzo backup file` | The file does not start with this format's magic, so it is not a backup this server wrote. |
 | `the backup has schema version N ..., newer than this server's` | The backup is from a newer Minzo Dev. Upgrade the image, then restore. |
 | `the database already has N tables` | Add `--force` to `restore`. It replaces them all. |
 | The UI shows the maintenance banner for a long time | Read the server log. A large database takes as long as `pg_dump` plus `psql` take. A failed restore logs `restore failed; the database is unchanged` and restarts. |

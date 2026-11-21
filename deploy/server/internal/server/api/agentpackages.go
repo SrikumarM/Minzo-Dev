@@ -20,15 +20,13 @@ import (
 // AgentFiles maps each unversioned name served under /download/ to its file in the agents folder
 // (ADR 0041). Each of these names resolves to the newest uploaded version of that file, and to
 // the copy in the agents folder only while nothing is uploaded under it (ADR 0058).
-// The names from before the rename to AgentHall (ADR 0032) serve the new binaries, so older
-// install scripts keep working. The agenthall-client-* names are deliberately not kept: the
-// rename to Minzo Dev is a clean break, so an already installed agent cannot self-update and
-// has to be reinstalled. Nothing else in that folder is reachable.
+// Only these names are reachable: no alias is served for any name used before this one, so an
+// agent installed under an older build cannot self-update and has to be reinstalled.
+// Nothing else in that folder is reachable.
 var AgentFiles = map[string]string{
 	"minzo-client-linux-amd64": "minzo-client-linux-amd64", "minzo-client-windows-amd64.exe": "minzo-client-windows-amd64.exe",
 	"minzo-client-linux-amd64.tar.gz": "minzo-client-linux-amd64.tar.gz",
 	"install-agent.sh":                "install-agent.sh", "install-agent.ps1": "install-agent.ps1",
-	"ci-agent-linux-amd64": "minzo-client-linux-amd64", "ci-agent-windows-amd64.exe": "minzo-client-windows-amd64.exe",
 }
 
 // agentPackage is one downloadable file the downloads page lists. versioned files carry the agent

@@ -132,7 +132,7 @@ func fakeMessage(steps ...map[string]any) map[string]any {
 	for i, s := range steps {
 		s["seq"] = i + 1
 	}
-	return map[string]any{"protocol": "v1", "dispatchId": 7, "jobToken": "cjt_token", "timeoutInMinutes": 60,
+	return map[string]any{"protocol": "v1", "dispatchId": 7, "jobToken": "mzj_token", "timeoutInMinutes": 60,
 		"cancelTimeoutInMinutes": 5, "job": map[string]any{"name": "Build", "kind": "job"},
 		"variables": map[string]string{"System.DefinitionId": "12"}, "secrets": map[string]string{},
 		"repositories": []any{}, "steps": steps}

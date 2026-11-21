@@ -36,7 +36,7 @@ func TestLoadWorkAndInstallID(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "conf")
 	prepareDir(t, dir)
 	c := Config{URL: "https://ci.example.internal", AgentID: 7, Name: "a", Pool: "p", Work: "rel-work", InstallID: "0123456789abcdef0123456789abcdef"}
-	if err := Save(dir, c, Credentials{Secret: "cas_x"}); err != nil {
+	if err := Save(dir, c, Credentials{Secret: "mzs_x"}); err != nil {
 		t.Fatal(err)
 	}
 	got, _, err := Load(dir)
@@ -48,7 +48,7 @@ func TestLoadWorkAndInstallID(t *testing.T) {
 		t.Fatal("configure does not keep the install id")
 	}
 	c.InstallID = "../../x"
-	if err := Save(dir, c, Credentials{Secret: "cas_x"}); err != nil {
+	if err := Save(dir, c, Credentials{Secret: "mzs_x"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := Load(dir); err == nil {
