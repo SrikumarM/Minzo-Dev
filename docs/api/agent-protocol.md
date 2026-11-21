@@ -35,23 +35,23 @@ Related: [../agents.md](../agents.md), [rest.md](rest.md), [../artifacts-and-red
 - Base path: `https://ci.example.internal/api/agent/v1`
 - Protocol version: `v1`. It appears in the path and in every JobMessage (`"protocol": "v1"`). The DTOs live in `internal/protocol/`.
 - JSON over HTTPS. The agent refuses `http://` unless `--insecure-dev` is set. Request bodies are at most 1 MiB, and unknown fields are rejected with `400 bad_request`.
-- Error bodies use the REST format: `{"error": {"code": "…", "message": "…"}}`. See [rest.md](rest.md#errors).
+- Error bodies use the REST format: `{"error": {"code": "â€¦", "message": "â€¦"}}`. See [rest.md](rest.md#errors).
 
 ```
 POST /register        {token, name, pool, environments:[{name,tags[]}], os, arch, version, capabilities}
-                   →  {agentId, secret, heartbeatSeconds:10, pollWaitSeconds:30}
-POST /heartbeat       {status, dispatchId?, capabilities?}  →  {cancel:[dispatchId], drain:bool}
-GET  /jobs/next?wait=30                                     →  204 | JobMessage
+                   â†’  {agentId, secret, heartbeatSeconds:10, pollWaitSeconds:30}
+POST /heartbeat       {status, dispatchId?, capabilities?}  â†’  {cancel:[dispatchId], drain:bool}
+GET  /jobs/next?wait=30                                     â†’  204 | JobMessage
 POST /dispatches/{id}/timeline   [{seq,name,kind?,inputs?,status,result,startedAt,finishedAt,issues}]
 POST /dispatches/{id}/logs       {stepSeq, fromLine, lines:[{ts,text}]}   (idempotent by line_no)
 POST /dispatches/{id}/variables  [{name,value,isSecret,isOutput,stepName}]
-POST /dispatches/{id}/complete   {result, outputs, issues}  →  204
-POST /artifacts/presign          {dispatchId, op:"put"|"get", artifact, size?, runId?} → {url, sha256?, size?}
-POST /artifacts/commit           {dispatchId, artifact, sha256, size, properties?}  →  201 | 200
-POST /artifacts/resolve          {dispatchId, buildType, …ArtifactDownload@1 inputs} → {runId, buildNumber, artifacts}
-POST /cache/restore              {dispatchId, key, restoreKeys?}  →  {url?, key?, size?, exact?}
-POST /cache/save                 {dispatchId, key, size}  →  {url?}
-POST /cache/commit               {dispatchId, key, size}  →  201 | 200
+POST /dispatches/{id}/complete   {result, outputs, issues}  â†’  204
+POST /artifacts/presign          {dispatchId, op:"put"|"get", artifact, size?, runId?} â†’ {url, sha256?, size?}
+POST /artifacts/commit           {dispatchId, artifact, sha256, size, properties?}  â†’  201 | 200
+POST /artifacts/resolve          {dispatchId, buildType, â€¦ArtifactDownload@1 inputs} â†’ {runId, buildNumber, artifacts}
+POST /cache/restore              {dispatchId, key, restoreKeys?}  â†’  {url?, key?, size?, exact?}
+POST /cache/save                 {dispatchId, key, size}  â†’  {url?}
+POST /cache/commit               {dispatchId, key, size}  â†’  201 | 200
 GET  /tasks/{id}/{version}.zip
 GET  /externals/{name}                                      (post-v1)
 *    /git/{dispatchId}/{alias}.git/...   smart-HTTP (upload-pack only), job-token auth
@@ -67,20 +67,20 @@ returns a one-hour `cat_` bearer token. An existing `cas_` agent uses `POST /key
 its public key; the server then deletes the legacy secret.
 
 Every heartbeat includes the running agent version. Its reply may include
-`update: {version,url,sha256}` for a dashboard-requested same-server update, sent to an idle agent whose version differs from the requested one; the request is refused for an agent that is not older than the release ([ADR 0034](../adr/0034-agent-self-update.md)).
+`update: {version,url,sha256}` for a dashboard-requested same-server update, sent to an idle agent whose version differs from the requested one. **The offered update is the version the agent was asked for, not the newest the server holds**, so it may be a downgrade ([ADR 0058](../adr/0058-uploaded-agent-versions.md)); without a version named, the request is refused for an agent that is not older than the newest release ([ADR 0034](../adr/0034-agent-self-update.md)).
 
 | Endpoint | `Authorization` | `X-Job-Token` |
 |---|---|---|
 | `POST /register` | none; the registration token is in the body | no |
 | `POST /token` | none; body contains the signed assertion | no |
-| `POST /key` | legacy `Bearer cas_…`; one-time migration only | no |
+| `POST /key` | legacy `Bearer cas_â€¦`; one-time migration only | no |
 | `POST /heartbeat`, `GET /jobs/next` | `Bearer <agentAccess>` | no |
 | `POST /dispatches/{id}/*` | `Bearer <agentAccess>` | yes |
 | `POST /artifacts/presign`, `POST /artifacts/commit`, `POST /artifacts/resolve` | `Bearer <agentAccess>` | yes |
 | `POST /cache/restore`, `POST /cache/save`, `POST /cache/commit` | `Bearer <agentAccess>` | yes |
-| `GET /tasks/…` | `Bearer <agentAccess>` | no |
-| `GET /externals/…` (post-v1) | `Bearer <agentAccess>` | no |
-| `* /git/{dispatchId}/…` | `bearer <jobToken>` (git `http.extraheader`) | no |
+| `GET /tasks/â€¦` | `Bearer <agentAccess>` | no |
+| `GET /externals/â€¦` (post-v1) | `Bearer <agentAccess>` | no |
+| `* /git/{dispatchId}/â€¦` | `bearer <jobToken>` (git `http.extraheader`) | no |
 
 Bearer credentials use a prefix followed by 43 base64url characters (32 random bytes). The server stores only their SHA-256. The persistent agent credential is instead an Ed25519 private key whose public half is stored by the server.
 
@@ -91,9 +91,9 @@ Bearer credentials use a prefix followed by 43 base64url characters (32 random b
 | Legacy agent secret | `cas_` | Earlier installs only; exchanged once at `/key` |
 | Job token | `jt_` | At claim, in the JobMessage |
 
-The agent API reads only the `Authorization` header after token exchange. It ignores cookies, needs no `X-Requested-With`, and RBAC does not apply. It accepts only an agent access token (or a legacy secret on `/key`): an API token (`mzt_…` or `cit_…`), a session cookie or a missing header gets `401 unauthorized`. The user API (`/api/*`) refuses agent credentials in the same way.
+The agent API reads only the `Authorization` header after token exchange. It ignores cookies, needs no `X-Requested-With`, and RBAC does not apply. It accepts only an agent access token (or a legacy secret on `/key`): an API token (`mzt_â€¦` or `cit_â€¦`), a session cookie or a missing header gets `401 unauthorized`. The user API (`/api/*`) refuses agent credentials in the same way.
 
-The **job token** (`jt_…`) arrives in the JobMessage. It is accepted only for that dispatch, from the agent that claimed it, while the dispatch is running. Completing the dispatch, or the server failing it, clears it. At the latest that happens at `timeout_at` plus the cancel grace, when the watchdog fails the dispatch with `TimedOut`. A dispatch id in the path that does not match the token's dispatch is refused. Since M6 it also opens the git proxy for the commits its run pinned; from M9 it covers the run's artifacts.
+The **job token** (`jt_â€¦`) arrives in the JobMessage. It is accepted only for that dispatch, from the agent that claimed it, while the dispatch is running. Completing the dispatch, or the server failing it, clears it. At the latest that happens at `timeout_at` plus the cancel grace, when the watchdog fails the dispatch with `TimedOut`. A dispatch id in the path that does not match the token's dispatch is refused. Since M6 it also opens the git proxy for the commits its run pinned; from M9 it covers the run's artifacts.
 
 A `401` carries one of two codes, and the agent treats them differently:
 
@@ -173,14 +173,14 @@ Every `heartbeatSeconds` (10 s).
 Response `200 OK`:
 
 ```json
-{"cancel": [90211], "drain": false, "update": {"version": "1.0.1", "url": "/download/minzo-client-windows-amd64.exe", "sha256": "…"}}
+{"cancel": [90211], "drain": false, "update": {"version": "1.0.1", "url": "/download/minzo-client-windows-amd64.exe", "sha256": "â€¦"}}
 ```
 
 | Field | Meaning |
 |---|---|
 | `cancel` | Dispatches the agent must stop now, or not start: running dispatches of this agent with a cancel request or past `timeout_at`, and the named `dispatchId` when it no longer runs on this agent (the server finished, requeued or failed it meanwhile). Empty list when there are none |
 | `drain` | `true` while the agent is disabled: finish the current job, then stop claiming new ones |
-| `update` | Present after a dashboard update request when this idle agent is behind. The URL is same-server and the checksum must match before replacement |
+| `update` | Present after a dashboard update request when this idle agent does not run the version it was asked for. The version offered is the requested one, which may be older than the agent's. The URL is same-server, carries that version in its file name, and the checksum must match before replacement; a redirect is refused |
 
 The server, in one transaction:
 
@@ -257,7 +257,7 @@ Known limits: a matching dispatch behind more than 100 queued ones this agent ca
 
 ## JobMessage
 
-Everything the agent needs to run one dispatch. The server sends the dispatch's stored message with the envelope fields added; an envelope field replaces a stored key with the same name. M5 defined the envelope (`protocol`, `dispatchId`, `jobToken`, `timeoutInMinutes`, `cancelTimeoutInMinutes`). Since M7 the scheduler stores the rest when it creates the dispatch, in the same transaction; it inserts the dispatch first, because the repository URLs carry its id. The agent's executor reads it. A message it cannot read, or one without `dispatchId` and `jobToken`, or with steps out of order, completes `Failed` with the issue `the job message could not be read: …`.
+Everything the agent needs to run one dispatch. The server sends the dispatch's stored message with the envelope fields added; an envelope field replaces a stored key with the same name. M5 defined the envelope (`protocol`, `dispatchId`, `jobToken`, `timeoutInMinutes`, `cancelTimeoutInMinutes`). Since M7 the scheduler stores the rest when it creates the dispatch, in the same transaction; it inserts the dispatch first, because the repository URLs carry its id. The agent's executor reads it. A message it cannot read, or one without `dispatchId` and `jobToken`, or with steps out of order, completes `Failed` with the issue `the job message could not be read: â€¦`.
 
 A lifecycle dispatch of a VM deployment target:
 
@@ -265,20 +265,20 @@ A lifecycle dispatch of a VM deployment target:
 {
   "protocol": "v1",
   "dispatchId": 90211,
-  "jobToken": "jt_…",
+  "jobToken": "jt_â€¦",
   "timeoutInMinutes": 60, "cancelTimeoutInMinutes": 5,
   "run": {"id": 1234, "buildNumber": "20261020.3", "isRedeploy": false, "reason": "IndividualCI", "attempt": 1},
   "job": {"name": "DeployIIS", "kind": "deployment", "displayName": "IIS production", "pool": "windows",
           "hooks": ["preDeploy", "deploy", "routeTraffic", "postRouteTraffic"], "strategy": "rolling",
           "environment": {"name": "production", "resourceName": "web-01"}},
-  "variables": {"Build.BuildId": "1234", "Build.SourceVersion": "9f1c…", "Environment.Name": "production",
+  "variables": {"Build.BuildId": "1234", "Build.SourceVersion": "9f1câ€¦", "Environment.Name": "production",
                 "Environment.ResourceName": "web-01", "Environment.ResourceId": "12", "Strategy.Name": "rolling",
                 "appName": "MyProdDotNetApp"},
   "secrets": {},
   "repositories": [{"alias": "self", "url": "https://ci.example.internal/api/agent/v1/git/90211/self.git",
-                    "sha": "9f1c…", "ref": "refs/heads/main", "name": "platform/orders-api"},
+                    "sha": "9f1câ€¦", "ref": "refs/heads/main", "name": "platform/orders-api"},
                    {"alias": "templates", "url": "https://ci.example.internal/api/agent/v1/git/90211/templates.git",
-                    "sha": "a41d…", "ref": "refs/tags/v3.2.0", "name": "platform/pipeline-templates"}],
+                    "sha": "a41dâ€¦", "ref": "refs/tags/v3.2.0", "name": "platform/pipeline-templates"}],
   "pipelineResources": [],
   "container": null, "services": {},
   "connections": {},
@@ -300,7 +300,7 @@ A lifecycle dispatch of a VM deployment target:
 |---|---|---|
 | `protocol` | string | Always `v1` for this version |
 | `dispatchId` | int | Id used in every job-scoped call |
-| `jobToken` | string | `jt_…`. Send as `X-Job-Token`; use for the git proxy |
+| `jobToken` | string | `jt_â€¦`. Send as `X-Job-Token`; use for the git proxy |
 | `timeoutInMinutes` | int | Job timeout, 1 to 360: the job's `timeoutInMinutes` (default 60), with `0` giving 360. The server sets `timeout_at` from it at claim |
 | `cancelTimeoutInMinutes` | int | Grace after a cancel request before the server fails the dispatch, 1 to 60: the job's `cancelTimeoutInMinutes` (default 5), with `0` giving 60 |
 | `run.id` | int | Run id (`Build.BuildId`) |
@@ -334,9 +334,9 @@ A lifecycle dispatch of a VM deployment target:
 ```json
 "connections": {
   "internal-registry": {"kind": "registry", "url": "registry.example.internal",
-                        "auth": {"username": "ci-push", "password": "…"}},
+                        "auth": {"username": "ci-push", "password": "â€¦"}},
   "change-api": {"kind": "generic", "url": "https://change.example.internal/api",
-                 "auth": {"token": "…"}}
+                 "auth": {"token": "â€¦"}}
 }
 ```
 
@@ -377,7 +377,7 @@ A container job's `container`, each `services` entry and each `targets` entry is
 | `mapDockerSocket` | `true` mounts `/var/run/docker.sock` |
 | `mountReadOnly` | Which agent folders the job container and a target container get read-only. `externals` has no effect |
 
-A container job's first step is the server's `Initialize containers` step: `{"seq": 1, "kind": "task", "initContainers": true, "displayName": "Initialize containers", "task": {"name": "InitializeContainers", "version": "1.0.0", "handler": "native"}, "condition": "succeeded()", …}`. The agent starts the network and the containers in it and writes its record with kind `init` ([../agents.md](../agents.md#container-jobs)). The compiler gives a container job the demand `containerJobs`, a capability only an agent that runs container jobs reports (Linux, with the docker CLI), so an agent built before container jobs never claims one. Were it to run the job, it would fail this step with `the task InitializeContainers@1.0.0 is not available on this agent` and run the steps whose condition still holds, such as `always()`, on the host.
+A container job's first step is the server's `Initialize containers` step: `{"seq": 1, "kind": "task", "initContainers": true, "displayName": "Initialize containers", "task": {"name": "InitializeContainers", "version": "1.0.0", "handler": "native"}, "condition": "succeeded()", â€¦}`. The agent starts the network and the containers in it and writes its record with kind `init` ([../agents.md](../agents.md#container-jobs)). The compiler gives a container job the demand `containerJobs`, a capability only an agent that runs container jobs reports (Linux, with the docker CLI), so an agent built before container jobs never claims one. Were it to run the job, it would fail this step with `the task InitializeContainers@1.0.0 is not available on this agent` and run the steps whose condition still holds, such as `always()`, on the host.
 
 There is no `job.cycle`. The agent derives `Strategy.CycleName` from each step's `hook`: `PreIteration` for `preDeploy`, `Iteration` for `deploy`, `routeTraffic` and `postRouteTraffic`, `PostIteration` for `onFailure` and `onSuccess` ([../deployment-strategies.md](../deployment-strategies.md#5-lifecycle-hooks)).
 
@@ -390,7 +390,7 @@ Step fields:
 | `hook` | deployments | The Plan name of the hook that holds the step: `preDeploy`, `deploy`, `routeTraffic`, `postRouteTraffic`, `onFailure` or `onSuccess` |
 | `name` | all, when set | The step's `name`. The agent keys the step's output variables by it (`<name>.<variable>`) |
 | `alias` | checkout | Repository alias |
-| `path`, `clean`, `fetchDepth`, … | checkout | The checkout options as written in the YAML, as strings. `path` is relative to `Pipeline.Workspace`. The agent does not expand `$(var)` macros in them |
+| `path`, `clean`, `fetchDepth`, â€¦ | checkout | The checkout options as written in the YAML, as strings. `path` is relative to `Pipeline.Workspace`. The agent does not expand `$(var)` macros in them |
 | `task.name`, `task.version` | task | Task name and exact pinned version, for example `IISSiteDeploy` and `1.0.0` |
 | `task.handler` | task | `native` for every built-in task. For a plugin task, the handlers its manifest lists, comma-separated in the order the agent tries them: `process`, `node`, `pwsh`, `powershell` ([../plugin-sdk.md](../plugin-sdk.md#execution-handlers)) |
 | `task.id`, `task.sha256` | plugin task | The task's UUID and the sha256 of its bundle zip, which the agent downloads from [GET /tasks/{id}/{version}.zip](#get-tasksidversionzip) and checks |
@@ -433,7 +433,7 @@ Reports step state. The body is an array of at most 1,000 records. Each record i
 ]
 ```
 
-Response: `204 No Content`. `issues` come from `##ci[task.logissue …]` and from the agent, for example an exit code or a timeout. See [../logging-commands.md](../logging-commands.md).
+Response: `204 No Content`. `issues` come from `##ci[task.logissue â€¦]` and from the agent, for example an exit code or a timeout. See [../logging-commands.md](../logging-commands.md).
 
 The agent sends a `running` record when a step starts and a `completed` record when it ends. A step whose condition is false gets one `completed` record with `Skipped` and no times. A record the agent has not sent yet is replaced by a later one of the same step, so a short step may show only its `completed` record. The agent masks secrets in names, issues and inputs, and keeps within the limits below before it sends. The server masks names, issues and inputs again before it stores them ([logs](#post-dispatchesidlogs)).
 
@@ -498,12 +498,12 @@ A dispatch stores at most 1,000,000 lines, the two standard steps included. Only
 
 ## POST /dispatches/{id}/variables
 
-Reports secret variables set with `##ci[task.setvariable …]`. Only secret variables come here. Non-secret output variables travel only in the `outputs` of [`complete`](#post-dispatchesidcomplete), so one place holds each value. The body is an array of at most 1,000 variables.
+Reports secret variables set with `##ci[task.setvariable â€¦]`. Only secret variables come here. Non-secret output variables travel only in the `outputs` of [`complete`](#post-dispatchesidcomplete), so one place holds each value. The body is an array of at most 1,000 variables.
 
 ```json
 [
-  {"name": "sessionKey", "value": "…", "isSecret": true, "isOutput": false, "stepName": "login"},
-  {"name": "deployToken", "value": "…", "isSecret": true, "isOutput": true, "stepName": ""}
+  {"name": "sessionKey", "value": "â€¦", "isSecret": true, "isOutput": false, "stepName": "login"},
+  {"name": "deployToken", "value": "â€¦", "isSecret": true, "isOutput": true, "stepName": ""}
 ]
 ```
 
@@ -559,7 +559,7 @@ Since the fifth Tier 2 batch ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifes
 A coverage summary sends `coverage` in place of `run`:
 
 ```json
-{"key": "Q7M2…", "stepSeq": 4, "coverage": {"format": "Cobertura + JaCoCo", "files": 2, "linesCovered": 1070, "linesTotal": 1300, "branchesCovered": 110, "branchesTotal": 180, "artifact": "Coverage_90211_4_Q7M2ABCD"}}
+{"key": "Q7M2â€¦", "stepSeq": 4, "coverage": {"format": "Cobertura + JaCoCo", "files": 2, "linesCovered": 1070, "linesTotal": 1300, "branchesCovered": 110, "branchesTotal": 180, "artifact": "Coverage_90211_4_Q7M2ABCD"}}
 ```
 
 Response: `204 No Content`.
@@ -589,7 +589,7 @@ A dispatch stores at most 200 test runs and coverage summaries together. A repor
 
 | Status | Code | When |
 |---|---|---|
-| `204` | — | Stored, or nothing new to store |
+| `204` | â€” | Stored, or nothing new to store |
 | `400` | `bad_request` | The body is not valid JSON, has an unknown field, is over 1 MiB, or breaks a rule above. Also a value the database cannot store. Sending it again gives the same answer |
 | `401` | `job_token_invalid` | The token is not the current one of a running, started dispatch of this agent ([Started rule](#post-heartbeat)). The dispatch is over for this agent |
 | `401` | `unauthorized` | The agent's own secret was refused |
@@ -603,7 +603,7 @@ Step code can read the job token, so the server enforces every limit itself.
 ```http
 POST /api/agent/v1/dispatches/90211/complete
 Authorization: Bearer <agentAccess>
-X-Job-Token: jt_…
+X-Job-Token: jt_â€¦
 
 {"result": "Failed", "outputs": {"meta.packageName": "MyProdDotNetApp.zip"},
  "issues": [{"type": "error", "message": "the agent stopped before the job finished"}]}
@@ -646,7 +646,7 @@ Publish:
 1. The agent packs a folder into a `.tar.gz` in a temporary file under `_temp` while it computes the sha256. A single file is hashed and uploaded as it is, and the requests below also carry `"file": "<its name>"` (`presign` and `commit`).
 2. `POST /artifacts/presign` `{"dispatchId": 90207, "op": "put", "artifact": "drop", "size": 48213377}` returns `{url}`. With `"file": "dev-build.zip"` the answer also has `"contentType"`, and the agent sends exactly that `Content-Type` header with the `PUT`, because the URL is signed with it. The key of a file is `<project>/<pipeline>/<runId>/<artifact>/<dispatchId>/<file name>`, and a name that holds a path separator, a control character, `: * ? " < > |`, or is empty, `.`, `..` or over 255 bytes is `400 bad_request`. The URL signs the size, so the store refuses a body of another length. The object key is `<project>/<pipeline>/<runId>/drop/90207.tar.gz`.
 3. The agent sends the file with `PUT` to `url`, with `Content-Length` and without any agent header.
-4. `POST /artifacts/commit` `{"dispatchId": 90207, "artifact": "drop", "sha256": "5f1c0d…e9", "size": 48213377}` returns `201 Created`. The server checks the stored size with `HeadObject` and inserts the row. `properties`, when sent, is a JSON object whose keys start with `user-`, at most 16 KiB.
+4. `POST /artifacts/commit` `{"dispatchId": 90207, "artifact": "drop", "sha256": "5f1c0dâ€¦e9", "size": 48213377}` returns `201 Created`. The server checks the stored size with `HeadObject` and inserts the row. `properties`, when sent, is a JSON object whose keys start with `user-`, at most 16 KiB.
 
 Answers:
 
@@ -662,7 +662,7 @@ Answers:
 
 Download:
 
-1. `POST /artifacts/resolve` `{"dispatchId": 90211, "buildType": "current", "artifact": "drop"}` returns `{"runId": 1234, "buildNumber": "20261020.3", "artifacts": [{"name": "drop", "sha256": "5f1c0d…e9", "size": 48213377}]}`. The body carries the `ArtifactDownload@1` inputs that pick the run, by name: `buildType` (`current`, `specific` or a pipeline resource alias), `project`, `definition`, `specificBuildWithTriggering`, `buildVersionToDownload`, `branchName`, `pipelineId`, `tags`, `allowPartiallySucceededBuilds`, `allowFailedBuilds`, and `artifact` (empty: every artifact that is not pruned).
+1. `POST /artifacts/resolve` `{"dispatchId": 90211, "buildType": "current", "artifact": "drop"}` returns `{"runId": 1234, "buildNumber": "20261020.3", "artifacts": [{"name": "drop", "sha256": "5f1c0dâ€¦e9", "size": 48213377}]}`. The body carries the `ArtifactDownload@1` inputs that pick the run, by name: `buildType` (`current`, `specific` or a pipeline resource alias), `project`, `definition`, `specificBuildWithTriggering`, `buildVersionToDownload`, `branchName`, `pipelineId`, `tags`, `allowPartiallySucceededBuilds`, `allowFailedBuilds`, and `artifact` (empty: every artifact that is not pruned).
 2. `POST /artifacts/presign` `{"dispatchId": 90211, "op": "get", "artifact": "drop", "runId": 1234}` returns `{url, sha256, size}`.
 3. The agent sends a `GET` to `url`, writes the body to `_temp` while it computes the sha256, compares it with the value resolve returned, checks every entry, then extracts.
 
@@ -680,8 +680,8 @@ The three cache routes serve `PipelineCache@1` ([../tasks/PipelineCache.md](../t
 
 A run reads two scopes: its own branch ref (`refs/pull/<n>/head` for a pull request run), then `refs/heads/` plus the pipeline's default branch. It saves only into its own branch scope. The object key is `cache/<pipelineId>/<sha256(scope|key)>/<dispatchId>.tar.gz`.
 
-1. `POST /cache/restore` `{"dispatchId": 90207, "key": "npm|Linux|9f86d0…08", "restoreKeys": ["npm|Linux|"]}` looks for `key` in each scope, then for each restore key, as a prefix, in each scope; the newest entry per prefix wins. A hit returns `{url, key, size, exact}`, where `url` is a presigned `GET` valid for 15 minutes and `exact` is `true` when `key` itself matched. A miss returns `{}`.
-2. `POST /cache/save` `{"dispatchId": 90207, "key": "npm|Linux|9f86d0…08", "size": 48213377}` returns `{url}`, a presigned `PUT` of exactly `size` bytes. It returns `{}` when the scope holds the key already: the first save wins, and the agent uploads nothing.
+1. `POST /cache/restore` `{"dispatchId": 90207, "key": "npm|Linux|9f86d0â€¦08", "restoreKeys": ["npm|Linux|"]}` looks for `key` in each scope, then for each restore key, as a prefix, in each scope; the newest entry per prefix wins. A hit returns `{url, key, size, exact}`, where `url` is a presigned `GET` valid for 15 minutes and `exact` is `true` when `key` itself matched. A miss returns `{}`.
+2. `POST /cache/save` `{"dispatchId": 90207, "key": "npm|Linux|9f86d0â€¦08", "size": 48213377}` returns `{url}`, a presigned `PUT` of exactly `size` bytes. It returns `{}` when the scope holds the key already: the first save wins, and the agent uploads nothing.
 3. `POST /cache/commit` with the same body returns `201 Created` once the stored object has `size` bytes.
 
 Answers:
@@ -712,7 +712,7 @@ Not served, and the agent downloads no externals: a Windows agent needs Git for 
 
 Agents never hold checkout credentials (ADR 0002); the only git token a job receives is a separate connection a `connection:git` task input names ([Connections](#connections)). Agents fetch through the server, which serves its bare mirrors with `git http-backend`. The proxy denies by default ([ADR 0014](../adr/0014-git-mirrors-proxy-and-trigger-queue.md)).
 
-URL: `/api/agent/v1/git/{dispatchId}/{alias}.git/…`, as given in `repositories[].url`. `{alias}` is a repository alias the run pinned: `self` or a repository resource.
+URL: `/api/agent/v1/git/{dispatchId}/{alias}.git/â€¦`, as given in `repositories[].url`. `{alias}` is a repository alias the run pinned: `self` or a repository resource.
 
 Rules:
 
@@ -729,7 +729,7 @@ Refusals use the error body of [rest.md](rest.md#errors):
 | Status | `code` | When |
 |---|---|---|
 | `400` | `bad_request` | No `Git-Protocol: version=2` header; a body that is not one protocol v2 command request; a `Content-Encoding` other than `gzip`; a command, capability or fetch argument not on the list; a fetch without a `want` |
-| `401` | `job_token_invalid` | No `Bearer jt_…` token, or one that does not belong to a running dispatch of a run with this `{dispatchId}`. Checked first, on every path |
+| `401` | `job_token_invalid` | No `Bearer jt_â€¦` token, or one that does not belong to a running dispatch of a run with this `{dispatchId}`. Checked first, on every path |
 | `403` | `forbidden` | A `want` of a commit the run did not pin for this alias; any `git-receive-pack` request |
 | `404` | `not_found` | Any other path or method; an alias the run did not pin; a pinned commit this replica lacks and cannot fetch, because the host no longer has it or cannot be reached. The message names the repository and the SHA |
 | `413` | `too_large` | A body over 10 MiB after inflation |
@@ -772,7 +772,7 @@ sequenceDiagram
     A->>P: Linux: SIGTERM to process group, SIGKILL after 5 s<br/>Windows: close Job Object (kill-on-close)
     A->>S: POST /dispatches/90211/timeline (step canceled)
     A->>S: POST /dispatches/90211/complete {result:"Canceled"}
-    Note over S: Canceled past timeout_at without a run cancel → Failed, TimedOut<br/>still running cancelTimeoutInMinutes after the request → fail with TimedOut
+    Note over S: Canceled past timeout_at without a run cancel â†’ Failed, TimedOut<br/>still running cancelTimeoutInMinutes after the request â†’ fail with TimedOut
 ```
 
 ## Errors, retries and back-off
@@ -780,9 +780,9 @@ sequenceDiagram
 | Call | Network error or `5xx` | Other errors |
 |---|---|---|
 | `register` | Retry up to 5 attempts, waiting 1 s and doubling | Any `4xx`: stop, print the server's message, exit 1 |
-| `heartbeat` | The first one after start is retried with back-off (1 s up to 60 s, ±20% jitter) until accepted. Later ones wait for the next interval. After 3 failures in a row, log one warning and keep trying. The job keeps running | `401 unauthorized`: the secret was refused; stop and exit 3 |
-| `jobs/next` | Back off from 1 s up to 60 s, ±20% jitter; start again from 1 s after a success | `204` is not an error: poll again at once. `401 unauthorized`: exit 3 |
-| `timeline`, `logs`, `variables` | Retry with back-off (1 s up to 60 s, ±20% jitter), and also on `404`, `405`, `408` and `429`, which an older replica can answer during an upgrade. Lines wait in the spool. All three are safe to resend. Retries end with the job's report deadline below | Any `401`: the dispatch is over; kill the job and send nothing more, `complete` included. `400`, `413`, `422` and any other `4xx`: drop that post with a job warning and go on |
+| `heartbeat` | The first one after start is retried with back-off (1 s up to 60 s, Â±20% jitter) until accepted. Later ones wait for the next interval. After 3 failures in a row, log one warning and keep trying. The job keeps running | `401 unauthorized`: the secret was refused; stop and exit 3 |
+| `jobs/next` | Back off from 1 s up to 60 s, Â±20% jitter; start again from 1 s after a success | `204` is not an error: poll again at once. `401 unauthorized`: exit 3 |
+| `timeline`, `logs`, `variables` | Retry with back-off (1 s up to 60 s, Â±20% jitter), and also on `404`, `405`, `408` and `429`, which an older replica can answer during an upgrade. Lines wait in the spool. All three are safe to resend. Retries end with the job's report deadline below | Any `401`: the dispatch is over; kill the job and send nothing more, `complete` included. `400`, `413`, `422` and any other `4xx`: drop that post with a job warning and go on |
 | `complete` | Retry with back-off until it lands or its deadline passes: the job token's longest life (the claim plus `timeoutInMinutes` plus `cancelTimeoutInMinutes`), 290 s after the first stop signal, or one attempt after a kill | `401 job_token_invalid`: the server has already finished, failed or requeued the dispatch; drop the result. `401 unauthorized`: exit 3. Any other `4xx`: log it and drop the result |
 | `presign`, `commit`, `resolve`, `tests`, and the object-store `PUT` and `GET` | Retry up to 5 attempts with back-off, also on `408` and `429`. A retried `PUT` or `GET` asks `presign` for a fresh URL first | `401 job_token_invalid`: the dispatch is over. Any other `4xx` fails the step with the server's message; `409` on a put presign naming this dispatch and the same sha256 is success |
 | git proxy | git's own retry; the step fails after it | `401 job_token_invalid`: the dispatch is over. `403`: SHA not pinned, or push attempted. `404`: alias not pinned, or the pinned commit is no longer available |

@@ -91,7 +91,7 @@ sequenceDiagram
     participant D as PostgreSQL
     VM->>S: GET /download/minzo-client-linux-amd64 (or -windows-amd64.exe), no sign-in
     S-->>VM: agent binary
-    VM->>A: minzo-client configure --url --token mz_… --pool … [--environment … --tags …]
+    VM->>A: minzo-client configure --url --token mz_â€¦ --pool â€¦ [--environment â€¦ --tags â€¦]
     A->>S: POST /api/agent/v1/register {token, name, pool, environments, os, arch, version, capabilities}
     S->>D: lock the token row: known, not revoked, not expired, uses < maxUses?
     S->>D: pool in allowedPools? (create it if autoCreate)
@@ -110,7 +110,7 @@ sequenceDiagram
     end
 ```
 
-The registration token is used once, in `configure`. After that the agent authenticates with its own secret: `Authorization: Bearer cas_…`. A new agent is offline until its first heartbeat, and gets no work until then.
+The registration token is used once, in `configure`. After that the agent authenticates with its own secret: `Authorization: Bearer cas_â€¦`. A new agent is offline until its first heartbeat, and gets no work until then.
 
 The server serves the agent binaries of its own version without sign-in, so a machine can fetch the agent before it holds any credential:
 
@@ -237,7 +237,7 @@ minzo-client version
 | Flag | Required | Meaning |
 |---|---|---|
 | `--url` | yes | Server URL. Must be `https://` |
-| `--token` | yes | Registration token (`mz_…`) |
+| `--token` | yes | Registration token (`mz_â€¦`) |
 | `--pool` | yes | Pool to join. Must be in the token's `allowedPools` |
 | `--name` | no | Agent name, unique per pool ignoring case: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`. Also the resource name in environments. Default: the host name |
 | `--work` | no | Work folder. Default: `_work` beside the minzo-client executable; relative values are resolved beside it |
@@ -491,15 +491,75 @@ It writes these files into `deploy/client`:
 
 `VERSION` sets the version stamped into both binaries, for example `-e VERSION=1.0.1` on the `docker run` line. The default is `1.0.0`; it may hold letters, digits, `.`, `+` and `-`. The leading numbers also set the Windows file version. The script checks that the Linux binary reports `minzo-client <VERSION>`.
 
-To publish a build, copy the two binaries and their `.version` files into the server's `agents/` folder (`deploy/server/agents/` in the repository). For the Downloads page and `/download/`, copy `minzo-client-linux-amd64.tar.gz`, `install-agent.sh` and `install-agent.ps1` (all from `deploy/client`) there too; the image build cannot reach `deploy/client` ([TD-270](tech-debt.md#register)). The page hashes each file itself and notices a replaced file with no restart. The server offers the version in `<file>.version`, or its own version when that file is missing, so copy the `.version` files too. Then restart the server: it reads each binary's SHA-256 once, the first time an update is offered, and keeps it until restart. A replaced binary without a restart makes every update fail with a checksum error. The server image copies `agents/` in when it is built, so rebuild the image as well.
+### Publishing a build by uploading it
 
-An update is requested only for an agent whose version is older than the release in `agents/`. Versions compare by their leading dotted numbers, so `1.2.10` is newer than `1.2.9`. `dev` counts as older than any numbered version. The single-agent request answers `409` for an agent that is not older, and the pool request skips it. The check runs when the request is made: a heartbeat then offers the requested version to the agent, so replacing `agents/` with an older build before an agent takes the update can still send a downgrade.
+Since 2026-11-21 a build is published in the dashboard, with no server rebuild and no restart
+([ADR 0058](adr/0058-uploaded-agent-versions.md)). A holder of `agents.versions` opens
+**Downloads > Versions**, drops in the files of one version, and the server keeps them in the
+artifact bucket. Each file carries its version in its name; rename the `build-agents.sh` output
+accordingly, where `<version>` is one to four dotted numbers with an optional alphanumeric suffix
+holding no dot, such as `1.4.0` or `1.4.0-rc1`:
+
+| Upload as | Built as |
+|---|---|
+| `minzo-client-linux-amd64-<version>` | `minzo-client-linux-amd64` |
+| `minzo-client-windows-amd64-<version>.exe` | `minzo-client-windows-amd64.exe` |
+| `minzo-client-linux-amd64-<version>.tar.gz` | `minzo-client-linux-amd64.tar.gz` |
+| `install-agent-<version>.sh` | `install-agent.sh` |
+| `install-agent-<version>.ps1` | `install-agent.ps1` |
+
+Each is then served both under the name it was uploaded as and under its unversioned name, which
+always resolves to the newest uploaded version. A file is never replaced: uploading the same file
+into the same version again answers `409`, because overwriting an object an agent is part-way
+through downloading would break that agent's checksum. Upload a new version instead.
+
+> **Upload the version your fleet runs today before you upload a newer one.** The copy in
+> `CI_AGENT_DIR` is only a fallback, and only while *nothing* is uploaded under that name. The
+> first upload of `minzo-client-linux-amd64-<version>` makes the image's own Linux binary
+> unreachable, so there is no way to roll agents back to it.
+
+**The server cannot check that a binary is the version its name claims.** The binaries are built
+without ldflags, so nothing inside the file carries a version; the server checks the name and the
+file's leading bytes, and that is all ([TD-289](tech-debt.md#register)). The first agent told to
+update is what verifies it: it runs `<new binary> version` and, on a mismatch, keeps its old
+binary and reports the failure, which appears as a failure count on the version row. **Watch that
+count before updating the rest of the fleet.** Nothing verifies the install scripts or the
+`.tar.gz` at any point — see [security.md](security.md).
+
+A version is deleted from the same screen when no agent reports it and none has it requested;
+otherwise the delete answers `409` naming both counts. Deleting the newest is allowed, so a bad
+upload can always be removed. Agents already running a deleted version keep running; they simply
+cannot be sent back to it.
+
+### Publishing a build through the server image
+
+Still supported, and the only way before the first upload. Copy the two binaries and their
+`.version` files into the server's `agents/` folder (`deploy/server/agents/` in the repository).
+For the Downloads page and `/download/`, copy `minzo-client-linux-amd64.tar.gz`,
+`install-agent.sh` and `install-agent.ps1` (all from `deploy/client`) there too; the image build
+cannot reach `deploy/client`. The server offers the version in `<file>.version`, or its own
+version when that file is missing, so copy the `.version` files too. The server re-reads a file's
+SHA-256 when its size or modification time changes, so a replaced file does not need a restart.
+The server image copies `agents/` in when it is built, so rebuild the image as well.
+
+### Which version an update goes to
+
+With no version named, an update is requested only for an agent whose version is older than the
+newest the server holds. Versions compare by their leading dotted numbers, so `1.2.10` is newer
+than `1.2.9`. `dev` counts as older than any numbered version. The single-agent request answers
+`409` for an agent that is not older, and the pool request skips it.
+
+With a version named — the **Version** list in the update dialog — an agent is sent to exactly
+that version, **including an older one**, which is the rollback. The pool request then asks every
+agent not already running it, not only the ones that are behind. A heartbeat offers the version the
+agent was asked for, never a different one.
 
 ## Updating agents from the dashboard
 
 An administrator with `agents.update` chooses **Update agent** or **Update all agents** for a pool.
-A busy agent finishes its job, drains, downloads the server's binary, verifies SHA-256, stages it,
-and exits for its service manager to restart. The dashboard shows pending, updating, done or failed.
+A busy agent finishes its job, drains, downloads the version it was asked for, verifies SHA-256, stages it,
+and exits for its service manager to restart. The dashboard shows pending, updating, done or failed,
+and **Rolling back** in place of Updating when the version it is going to is older than the one it reports.
 The old executable is kept as `.old` until the agent next starts, which removes it. If the replacement does not print the offered version, or any
 other step fails, the old binary stays in place, keeps running and the failure shows on the
 Agents page. A pending update keeps the agent from taking jobs until it updates or reports a
@@ -524,7 +584,7 @@ Example contents:
 ```
 
 ```json
-{"secret": "cas_…"}
+{"secret": "cas_â€¦"}
 ```
 
 Do not clone a configured agent or bake `agent.key` into a VM image. Configure each machine with the registration token instead.
@@ -537,7 +597,7 @@ The agent runs two loops. It starts polling only after its first heartbeat is ac
 
 **Heartbeat** (every `heartbeatSeconds`, 10 s): `POST /api/agent/v1/heartbeat` sends the status (`idle` or `busy`) and the current dispatch. The capabilities go with every heartbeat until one carrying them is accepted. The response carries a `cancel` list and a `drain` flag. After 3 failures in a row the agent logs one warning and keeps trying. The server decides whether the agent is lost.
 
-**Poll**: `GET /api/agent/v1/jobs/next?wait=30` is a long-poll. The server answers `204` after 30 s with no work, or returns a job message as soon as a dispatch is claimed. On errors the agent backs off from 1 s up to 60 s, with ±20% jitter, and starts again from 1 s after a success. The agent polls only when it is idle: **one job at a time**.
+**Poll**: `GET /api/agent/v1/jobs/next?wait=30` is a long-poll. The server answers `204` after 30 s with no work, or returns a job message as soon as a dispatch is claimed. On errors the agent backs off from 1 s up to 60 s, with Â±20% jitter, and starts again from 1 s after a success. The agent polls only when it is idle: **one job at a time**.
 
 **After a claim** the agent sends a `busy` heartbeat naming the dispatch and waits until one is accepted before it runs anything. From then the dispatch counts as started, so the server never hands it out again. When that heartbeat lists the dispatch in `cancel`, the server already failed or requeued it while the agent could not reach it, so the agent drops it without running it. It then runs the job ([Running jobs](#running-jobs)) and completes the dispatch with its job token, retrying network errors and `5xx` answers until the report deadline. When the server answers `401 job_token_invalid`, the dispatch is no longer the agent's: it drops the result and polls again. A stop signal that arrives before the start heartbeat is accepted completes the dispatch `Failed` with `the agent stopped before the job started`, instead of leaving it to fail as `AgentLost`.
 
@@ -570,7 +630,7 @@ A network partition that cuts every agent off from every replica still marks the
 | Heartbeat interval | 10 s (`heartbeatSeconds`) | agent |
 | Long-poll wait | 30 s (`pollWaitSeconds`); the HTTP client waits 10 s longer | agent |
 | Other agent requests | 30 s timeout | agent |
-| Poll and first-heartbeat back-off on errors | 1 s up to 60 s, ±20% jitter | agent |
+| Poll and first-heartbeat back-off on errors | 1 s up to 60 s, Â±20% jitter | agent |
 | `configure` retries | up to 5 attempts | agent |
 | `complete` and report retries | back-off as above until the job token's longest life, the stop deadline or a kill | agent |
 | Offline threshold | 45 s (`CI_HEARTBEAT_TIMEOUT`) | server |
@@ -591,18 +651,18 @@ A network partition that cuts every agent off from every replica still marks the
 
 ```
 <work>/                                   --work, e.g. /var/lib/minzo or D:\ci\_work
-├── _temp/                                 $(Agent.TempDirectory): emptied at each job's start and end
-├── _tool/                                 $(Agent.ToolsDirectory): tool installers, kept between jobs
-├── _spool/<dispatchId>.jsonl              log lines waiting for upload, removed at job end
-├── _tasks/<name>_<id>/<version>.zip       cached plugin task bundles; _tasks/_sdk/<version>/ the task SDKs
-└── <pipelineId>/                          $(Pipeline.Workspace), <pipelineId> = $(System.DefinitionId)
-    ├── s/                                 $(Build.SourcesDirectory): one checkout
-    │   └── <alias>/                       several checkouts: s/<alias>
-    ├── a/                                 $(Build.ArtifactStagingDirectory), recreated per job
-    ├── b/                                 $(Build.BinariesDirectory)
-    ├── TestResults/                       $(Common.TestResultsDirectory), recreated per job
-    ├── drop/                              downloaded artifact: $(Pipeline.Workspace)/<artifact>
-    └── templates/                         checkout with path: templates
+â”œâ”€â”€ _temp/                                 $(Agent.TempDirectory): emptied at each job's start and end
+â”œâ”€â”€ _tool/                                 $(Agent.ToolsDirectory): tool installers, kept between jobs
+â”œâ”€â”€ _spool/<dispatchId>.jsonl              log lines waiting for upload, removed at job end
+â”œâ”€â”€ _tasks/<name>_<id>/<version>.zip       cached plugin task bundles; _tasks/_sdk/<version>/ the task SDKs
+â””â”€â”€ <pipelineId>/                          $(Pipeline.Workspace), <pipelineId> = $(System.DefinitionId)
+    â”œâ”€â”€ s/                                 $(Build.SourcesDirectory): one checkout
+    â”‚   â””â”€â”€ <alias>/                       several checkouts: s/<alias>
+    â”œâ”€â”€ a/                                 $(Build.ArtifactStagingDirectory), recreated per job
+    â”œâ”€â”€ b/                                 $(Build.BinariesDirectory)
+    â”œâ”€â”€ TestResults/                       $(Common.TestResultsDirectory), recreated per job
+    â”œâ”€â”€ drop/                              downloaded artifact: $(Pipeline.Workspace)/<artifact>
+    â””â”€â”€ templates/                         checkout with path: templates
 ```
 
 - A pipeline's jobs share its workspace, so an agent reuses `s/` and `b/` from the pipeline's last job on that agent. `a/` and `TestResults/` are recreated for every job.
@@ -683,9 +743,9 @@ What the agent does, in the `Initialize containers` step the server puts first i
 1. `docker network create <p>`.
 2. The registry login of each `endpoint` into the job's docker config, `<Agent.TempDirectory>/docker`, as `Container@1` does.
 3. `docker pull` of each image, once.
-4. For each service, by name: `docker run -e NAME … -d --name <p>_<name> --network <p> --network-alias <name> <ports> <volumes> <options> <image>`. When the service has a health check, from its image or its `options`, the agent waits until it reports `healthy`, at most 5 minutes; `unhealthy` or the time limit fails the step.
-5. The job container: `docker create -e NAME … --name <p>_job --network <p> -v <work>:<work> -v <tools>:<tools>:ro -v <work>/_tasks:<work>/_tasks:ro <ports> <volumes> <options> --entrypoint tail <image> -f /dev/null`, then `docker start`. A step target other than the job container starts the same way as `<p>_job.<alias>`. `mountReadOnly` sets `:ro` per folder; `mapDockerSocket: true` adds `-v /var/run/docker.sock:/var/run/docker.sock`.
-6. A step that runs in a container starts each process with `docker exec -i --workdir <dir> --user <agent uid>:<agent gid> -e NAME … <container> <command>`, so files it writes in the work folder belong to the agent's account.
+4. For each service, by name: `docker run -e NAME â€¦ -d --name <p>_<name> --network <p> --network-alias <name> <ports> <volumes> <options> <image>`. When the service has a health check, from its image or its `options`, the agent waits until it reports `healthy`, at most 5 minutes; `unhealthy` or the time limit fails the step.
+5. The job container: `docker create -e NAME â€¦ --name <p>_job --network <p> -v <work>:<work> -v <tools>:<tools>:ro -v <work>/_tasks:<work>/_tasks:ro <ports> <volumes> <options> --entrypoint tail <image> -f /dev/null`, then `docker start`. A step target other than the job container starts the same way as `<p>_job.<alias>`. `mountReadOnly` sets `:ro` per folder; `mapDockerSocket: true` adds `-v /var/run/docker.sock:/var/run/docker.sock`.
+6. A step that runs in a container starts each process with `docker exec -i --workdir <dir> --user <agent uid>:<agent gid> -e NAME â€¦ <container> <command>`, so files it writes in the work folder belong to the agent's account.
 7. At the end of the job, also after a cancel, a timeout or a failed `Initialize containers`: `docker rm -f` of the containers labeled with the install id and the dispatch id, then `docker network rm` of the network. When `minzo-client run` starts, and when each job starts, a Linux agent removes every container and network labeled with its install id: what a job left when the agent stopped or when that removal failed. A Docker daemon the agent cannot reach is skipped without a warning.
 
 The folders are mounted at their own paths, so `Pipeline.Workspace`, `Build.SourcesDirectory`, `Agent.TempDirectory`, `Agent.ToolsDirectory` and every other folder variable mean the same path in a container and on the host. A value never reaches `docker`'s arguments: each `-e NAME` takes its value from the environment the agent gives the `docker` CLI, so a secret is never in a process list. A name that starts with `DOCKER_`, such as a `DOCKER_HOST` for a Docker-in-Docker service, would change the agent's own `docker` CLI there, so it goes into a `--env-file` of mode 0600 in `Agent.TempDirectory`, which the agent deletes when the `docker` command ends; such a value cannot hold a line break. A container step's environment is the step's `env:` and the variables the agent maps for a host step ([variables.md](variables.md#environment-variable-mapping)), without the agent's own environment; `PATH` is the image's, with the folders earlier steps prepended. `HOME` is `<Agent.TempDirectory>/home`, which the agent creates in `Initialize containers` and which the job's end empties with the temp folder. The agent's uid has no home and no user name in the image, so a tool that looks up its user, such as `ssh`, may print "No user exists for uid" ([TD-225](tech-debt.md#register)). With `mountReadOnly.work: true`, `HOME` is read-only too. `-e` and the env of a container resource set the container's environment when it is created.
@@ -694,8 +754,8 @@ Where each step runs, unless its `target` says otherwise:
 
 | Runs | Steps |
 |---|---|
-| In the container | Script steps (`script`, `bash`, `pwsh`, `powershell`, `PythonRun@1`) and every other task that starts a process: the CLI tasks (`GoCli@1`, `NpmCli@1`, `Container@1`, `KubectlRun@1`, …) and the `process`, `node` and `pwsh` handlers of plugin tasks. The agent looks a tool up on the container's `PATH` (`sh -c 'command -v <tool>'`), not its own. A tool an installer task put in the tool cache runs from the same path in the container, if the image's C library suits it. The feed tasks (`MavenFeedAuth@1`, `GradleFeedAuth@1`, `NpmFeedAuth@1`) write the user files under the step's `HOME`, which the container sees |
-| On the host | `checkout`; `SshKeySetup@1`, which changes the agent account's `~/.ssh`; the built-in installer tasks (`InstallNode@1`, `InstallPython@1`, `InstallRuby@1` and every other `Install…@1` task), because they write the tool cache, which a container mounts read-only by default; and the tasks that run inside the agent and start no process: `FileCopy@1`, `FileDelete@1`, `FileArchive@1`, `FileExtract@1`, `ConfigTransform@1`, `ArtifactPublish@1`, `ArtifactDownload@1`, `PipelineCache@1`, `SecureFileDownload@1`, `HttpRequest@1` and the other in-process tasks. They read and write the same-path files the container sees |
+| In the container | Script steps (`script`, `bash`, `pwsh`, `powershell`, `PythonRun@1`) and every other task that starts a process: the CLI tasks (`GoCli@1`, `NpmCli@1`, `Container@1`, `KubectlRun@1`, â€¦) and the `process`, `node` and `pwsh` handlers of plugin tasks. The agent looks a tool up on the container's `PATH` (`sh -c 'command -v <tool>'`), not its own. A tool an installer task put in the tool cache runs from the same path in the container, if the image's C library suits it. The feed tasks (`MavenFeedAuth@1`, `GradleFeedAuth@1`, `NpmFeedAuth@1`) write the user files under the step's `HOME`, which the container sees |
+| On the host | `checkout`; `SshKeySetup@1`, which changes the agent account's `~/.ssh`; the built-in installer tasks (`InstallNode@1`, `InstallPython@1`, `InstallRuby@1` and every other `Installâ€¦@1` task), because they write the tool cache, which a container mounts read-only by default; and the tasks that run inside the agent and start no process: `FileCopy@1`, `FileDelete@1`, `FileArchive@1`, `FileExtract@1`, `ConfigTransform@1`, `ArtifactPublish@1`, `ArtifactDownload@1`, `PipelineCache@1`, `SecureFileDownload@1`, `HttpRequest@1` and the other in-process tasks. They read and write the same-path files the container sees |
 
 `Container@1` and `ComposeServices@1` in a container need the `docker` CLI in the image and `mapDockerSocket: true`; give them `target: host` to use the agent's own Docker instead.
 

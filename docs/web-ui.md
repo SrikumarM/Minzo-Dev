@@ -49,7 +49,7 @@ A labelled left sidebar holds the product mark and name, the screens in labelled
 | Agents | Templates | `/templates`, `/templates/{id}` | Global ([section 12a](#12a-templates)) |
 | Agents | Pools and agents | `/agents`, or `/pools` | Global |
 | Agents | Tokens | `/admin/regtokens` | Global |
-| Agents | Downloads | `/agents/downloads` | Global; shown with `agents.view` ([section 10](#downloads)) |
+| Agents | Downloads | `/agents/downloads`, `/agents/downloads/versions` | Global; shown with `agents.view` ([section 10](#downloads)) |
 | Project settings | Connections | `/p/{project}/connections` | Project |
 | Project settings | Library | `/p/{project}/library` | Project |
 | Project settings | Notifications | `/p/{project}/notifications` | Project |
@@ -655,10 +655,13 @@ A revoked token has no overflow menu at all: nothing can be edited, extended, ro
 
 ### Downloads
 
-Route `/agents/downloads`, the last item of the Agents group. Permission: `agents.view` (no catalogue entry of its own: the sidebar item carries the permission, [ADR 0041](adr/0041-agent-downloads-page.md)). Data: `GET /api/agent-packages` ([api/rest.md](api/rest.md#get-apiagent-packages)).
+Routes `/agents/downloads` and `/agents/downloads/versions`, the last item of the Agents group. Permission: `agents.view` (no catalogue entry of its own: the sidebar item carries the permission, [ADR 0041](adr/0041-agent-downloads-page.md)). Two `LinkTabs`, **Packages** and **Versions**. Data: `GET /api/agent-packages` and `GET /api/agent-versions` ([api/rest.md](api/rest.md#get-apiagent-packages)).
 
 - **Table:** one row per package the server holds: name (with Agent binary, Linux package or Install script beneath), platform ("Linux x64", "Windows"), version, size, the first 12 characters of the SHA-256 with a **Copy** button that copies all 64, and a **Download** link to `/download/<name>` (a plain `<a download>`, drawn as the outlined button by `a.button` in `app.css`). A file the server does not hold is not listed; with none the page reads "The server has no agent packages."
 - **Quick install:** the documented install flow for Linux (`install-agent.sh <server url> <token> <pool>` as root) and Windows (`install-agent.ps1 -Url -Token -Pool` in an elevated PowerShell), each in a block with **Copy**. The server URL is the API's `serverUrl` (`CI_PUBLIC_URL`), else the page's origin; `<TOKEN>` and `<POOL>` stay placeholders, and a link opens Tokens.
+- **Versions tab** ([ADR 0058](adr/0058-uploaded-agent-versions.md)): one row per uploaded version with its version, the file names it holds, what the fleet does with it (`n running`, plus a **running** chip for `n updating` and a **failed** chip for `n failed`), who uploaded it and when, and a **Delete** icon button (`agents.versions`). With exactly one version the page notes that there is nothing to roll back to. With none it reads "No agent version has been uploaded."
+- **Upload version** (dialog; `agents.versions`): a drop zone with `onDragOver`/`onDrop` **and a Choose files button over a hidden `<input type="file" multiple>`**, so the upload is reachable by keyboard and announced to a screen reader rather than being drop-only. Names are parsed in the browser with the same five anchored patterns and version grammar the server uses (`lib/agentVersions.js`), so a bad name never leaves the page; the size is checked against 256 MiB for the same reason. A table of the chosen files shows each one's parsed version, size and status (`Ready`, `Uploaded`, or the reason it was refused). Each file is posted separately to `POST /api/agent-versions/{name}` with the file as the body, so one file's `409`, `413` or `422` is reported against that row and the others still go. The help text states that the version in the name is trusted until an agent checks it, that the first agent to update is what verifies a binary, and that nothing verifies the install scripts or the `.tar.gz` at all.
+- **Update dialogs.** On Agents and Pools, **Update agent** / **Update all agents** gain a **Version** `Select` once more than one version is uploaded, defaulting to the newest, and the title becomes "Update or roll back...". The agent dialog offers only versions holding a binary for that agent's platform and says so when the chosen version is older. A version with failures shows its count in the option. The Agents table's update chip reads **Rolling back** instead of Updating while an agent is being moved to an older version.
 
 ## 11. Connections
 

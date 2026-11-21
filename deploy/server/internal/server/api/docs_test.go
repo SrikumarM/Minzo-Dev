@@ -28,7 +28,8 @@ func TestRoutesDocumented(t *testing.T) {
 	for _, rt := range s.agentTable() {
 		patterns = append(patterns, rt.method+" "+rt.pattern)
 	}
-	// GET /download/{name} is mounted by cli/serve.go, which this package cannot import.
+	// GET /download/{name} is served by this package but mounted by cli/serve.go, so it is not in
+	// the route table: it needs no sign-in, and a row there would have to carry a permission.
 	patterns = append(patterns, "POST /api/hooks/{id}", "GET "+callbackPath, gitproxy.Pattern, "GET /download/{name}")
 	mux := http.NewServeMux()
 	for _, p := range patterns {
@@ -51,7 +52,7 @@ func TestRoutesDocumented(t *testing.T) {
 					path = path[:j]
 				}
 				path = strings.TrimRight(path, ".,;:")
-				if strings.ContainsAny(path, "*…") {
+				if strings.ContainsAny(path, "*â€¦") {
 					continue // a family of paths
 				}
 				if page == "agent-protocol.md" && !strings.HasPrefix(path, "/api/") && !strings.HasPrefix(path, "/download/") {
