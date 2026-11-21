@@ -290,7 +290,7 @@ Permission: a signed-in session; an API token gets `403`, so a token cannot crea
 {"name": "release script", "expiresInDays": 90}
 ```
 
-`name` is 1 to 100 characters. `expiresInDays` is 1 to 365, default 90. Response `201 Created`: the token as listed, plus `"token": "cit_…"`, the value. It is shown this once.
+`name` is 1 to 100 characters. `expiresInDays` is 1 to 365, default 90. Response `201 Created`: the token as listed, plus `"token": "mzt_…"`, the value (`cit_…` on a token minted before the Minzo rename; both are accepted). It is shown this once.
 
 ### DELETE /api/me/tokens/{id}
 

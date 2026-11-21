@@ -51,7 +51,7 @@ The environment name follows the project name rule: 1 to 64 characters from `A-Z
 A VM joins an environment when its agent registers. The agent stays a member of its pool; the environment resource is an extra membership. Registration never creates an environment; create it first.
 
 ```bash
-minzo-client configure --url https://ci.example.internal --token rt_xxx \
+minzo-client configure --url https://ci.example.internal --token mz_xxx \
   --pool windows-iis-prod --name web-01 \
   --environment production --tags iis,web
 ```
@@ -60,7 +60,7 @@ The agent sends this in `POST /api/agent/v1/register`:
 
 ```json
 {
-  "token": "rt_xxx",
+  "token": "mz_xxx",
   "name": "web-01",
   "pool": "windows-iis-prod",
   "environments": [ {"name": "production", "tags": ["iis", "web"]} ],

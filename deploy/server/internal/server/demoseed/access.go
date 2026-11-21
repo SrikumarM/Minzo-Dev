@@ -84,7 +84,10 @@ func (s *seeder) access() {
 		max     *int
 		hold    bool // start_disabled: its agents register disabled
 		own     bool // own_agents_only: an autoscaler's token, as migration 0035 leaves a robot
-		agents  []demoAgent
+		// wasNamed is what this row was called before the token merge, so re-seeding a database
+		// the older version seeded finds it and does not add a second, near-identical token.
+		wasNamed string
+		agents   []demoAgent
 	}{
 		{name: "Demo CI fleet", expires: 90 * day, pools: []string{"demo-linux"},
 			agents: []demoAgent{{name: "build-01", pool: "demo-linux", state: "idle"}, {name: "build-02", pool: "demo-linux", state: "busy"}}},
@@ -96,11 +99,13 @@ func (s *seeder) access() {
 		{name: "Demo single use", expires: 60 * day, pools: []string{"demo-linux"}, envs: []string{"Demo-Shop/vm-farm"}, max: &one,
 			agents: []demoAgent{{name: "web-01", pool: "demo-linux", state: "idle", envs: []protocol.EnvironmentRequest{{Name: "Demo-Shop/vm-farm", Tags: []string{"web"}}}}}},
 		{name: "demo-autoscaler-ci", expires: 365 * day, pools: []string{"Demo-Windows"}, own: true,
-			agents: []demoAgent{{name: "win-01", pool: "Demo-Windows", state: "idle"}}},
-		{name: "demo-autoscaler-rotated", expires: 365 * day, pools: []string{"demo-linux"}, own: true},
+			wasNamed: "demo-robot-ci",
+			agents:   []demoAgent{{name: "win-01", pool: "Demo-Windows", state: "idle"}}},
+		{name: "demo-autoscaler-rotated", expires: 365 * day, pools: []string{"demo-linux"}, own: true,
+			wasNamed: "demo-robot-rotated"},
 	}
 	for _, t := range tokens {
-		if !s.missing("SELECT FROM registration_tokens WHERE name = $1", t.name) {
+		if !s.missing("SELECT FROM registration_tokens WHERE name = $1 OR name = $2", t.name, t.wasNamed) {
 			continue
 		}
 		rt := store.RegToken{Name: t.name, AllowedPools: t.pools, AllowedEnvironments: nonNil(t.envs), StartDisabled: t.hold,

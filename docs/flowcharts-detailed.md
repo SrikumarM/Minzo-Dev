@@ -547,7 +547,7 @@ sequenceDiagram
     participant DB as PostgreSQL
 
     Note over A,S: Base path /api/agent/v1. The agent always dials out.
-    A->>S: register (token rt_, public key, name, pool, environments, OS, capabilities)
+    A->>S: register (token mz_, public key, name, pool, environments, OS, capabilities)
     S->>DB: lock token row, check expiry, uses and allowed pools
     S->>DB: upsert agent by pool and name, join environments, audit agent.register
     S-->>A: agentId, poolId, heartbeatSeconds 10, pollWaitSeconds 30
@@ -1027,7 +1027,7 @@ flowchart TD
 PNG: [flowcharts-detailed-10a-authorization-gates.png](diagrams/flowcharts-detailed-10a-authorization-gates.png)
 
 Shows the gates every `/api/*` request passes, in order. Authentication is a session cookie or an
-API token (`cit_`). The agent API is separate and accepts only agent credentials. Follows
+API token (`mzt_`, or `cit_` from before the Minzo rename). The agent API is separate and accepts only agent credentials. Follows
 `internal/server/api/server.go` (`gates`), `internal/server/auth/authenticator.go`,
 `internal/server/rbac/route.go`, `internal/server/rbac/principal.go` and
 `internal/server/rbac/catalogue.go`.
@@ -1040,7 +1040,7 @@ flowchart TD
     Q1 -- "POST /api/hooks/id" --> HK["No session: the signature is the credential"]
     Q1 -- "other user route" --> A1["Authenticate"]
     A1 --> A2{"Credential"}
-    A2 -- "Bearer cit_ token" --> A3["Token hash lookup, ViaToken"]
+    A2 -- "Bearer mzt_ or cit_ token" --> A3["Token hash lookup, ViaToken"]
     A2 -- "cookie __Host-ci_session" --> A4["Session hash lookup, idle limit CI_SESSION_TTL,<br/>7 days at most, ViaSession"]
     A2 -- "none or invalid" --> E401(["401"])
     A3 --> P1

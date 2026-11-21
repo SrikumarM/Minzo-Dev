@@ -398,7 +398,7 @@ Authorization: Bearer <api token>
 ```
 
 - A user creates, lists and revokes their own tokens (`/api/me/tokens`, see [api/rest.md](api/rest.md#api-tokens)). Only a signed-in browser session can create one; a token cannot create another.
-- The value is `cit_` followed by 43 characters. It is shown once at creation and stored only as a SHA-256 (`api_tokens.token_hash`).
+- The value is `mzt_` followed by 43 characters, or `cit_` on a token minted before the Minzo rename, which keeps working. It is shown once at creation and stored only as a SHA-256 (`api_tokens.token_hash`).
 - Each token belongs to a user and acts with that user's roles.
 - A token expires after 90 days by default, at most 365. `last_used_at` is updated on use, at most once a minute, so stale tokens are easy to find.
 - A user with `users.tokens` lists and revokes any user's tokens. Disabling a user or resetting their password deletes their tokens.

@@ -91,7 +91,7 @@ Bearer credentials use a prefix followed by 43 base64url characters (32 random b
 | Legacy agent secret | `cas_` | Earlier installs only; exchanged once at `/key` |
 | Job token | `jt_` | At claim, in the JobMessage |
 
-The agent API reads only the `Authorization` header after token exchange. It ignores cookies, needs no `X-Requested-With`, and RBAC does not apply. It accepts only an agent access token (or a legacy secret on `/key`): an API token (`cit_…`), a session cookie or a missing header gets `401 unauthorized`. The user API (`/api/*`) refuses agent credentials in the same way.
+The agent API reads only the `Authorization` header after token exchange. It ignores cookies, needs no `X-Requested-With`, and RBAC does not apply. It accepts only an agent access token (or a legacy secret on `/key`): an API token (`mzt_…` or `cit_…`), a session cookie or a missing header gets `401 unauthorized`. The user API (`/api/*`) refuses agent credentials in the same way.
 
 The **job token** (`jt_…`) arrives in the JobMessage. It is accepted only for that dispatch, from the agent that claimed it, while the dispatch is running. Completing the dispatch, or the server failing it, clears it. At the latest that happens at `timeout_at` plus the cancel grace, when the watchdog fails the dispatch with `TimedOut`. A dispatch id in the path that does not match the token's dispatch is refused. Since M6 it also opens the git proxy for the commits its run pinned; from M9 it covers the run's artifacts.
 
@@ -108,7 +108,7 @@ Called once by `minzo-client configure`, and again on each re-registration. See 
 
 ```json
 {
-  "token": "rt_70f5zTjgd-TqlY4H8FU_5Pqg4ra37l5bKG6R5XsXPKg",
+  "token": "mz_70f5zTjgd-TqlY4H8FU_5Pqg4ra37l5bKG6R5XsXPKg",
   "name": "web-01",
   "pool": "windows-iis-prod",
   "environments": [{"name": "production", "tags": ["iis", "web"]}],
