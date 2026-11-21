@@ -73,7 +73,7 @@ func TestRegTokens(t *testing.T) {
 	json.Unmarshal(create(map[string]any{"name": "fleet", "allowedPools": []string{"p", "p"}, "autoCreate": true,
 		"allowedEnvironments": []string{"platform/production"}, "expiresAt": in(24 * time.Hour), "maxUses": 2}).
 		want(http.StatusCreated).Body.Bytes(), &made)
-	if !strings.HasPrefix(made.Token, "rt_") || !slices.Equal(made.AllowedPools, []string{"p"}) {
+	if !strings.HasPrefix(made.Token, "mz_") || !slices.Equal(made.AllowedPools, []string{"p"}) {
 		t.Fatalf("created %+v", made)
 	}
 	e.register(made.Token, "web-01", "p").want(http.StatusOK) // creates pool p

@@ -46,7 +46,7 @@ type Authenticator struct {
 func (a *Authenticator) Authenticate(r *http.Request) (Caller, error) {
 	if hs := r.Header.Values("Authorization"); len(hs) > 0 {
 		scheme, value, ok := strings.Cut(hs[0], " ")
-		if len(hs) != 1 || !ok || !strings.EqualFold(scheme, "Bearer") || !strings.HasPrefix(value, TokenPrefix) {
+		if len(hs) != 1 || !ok || !strings.EqualFold(scheme, "Bearer") || !IsAPIToken(value) {
 			return Caller{}, ErrUnauthenticated
 		}
 		u, id, err := store.TokenUser(r.Context(), a.DB, Hash(value))

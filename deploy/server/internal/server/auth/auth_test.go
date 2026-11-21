@@ -60,7 +60,7 @@ func TestSecrets(t *testing.T) {
 	for _, c := range []struct {
 		prefix string
 		f      func() (string, []byte)
-	}{{"cit_", auth.NewToken}, {"rt_", auth.NewRegToken}, {"cas_", auth.NewAgentSecret}, {"jt_", auth.NewJobToken}} {
+	}{{"mzt_", auth.NewToken}, {"mz_", auth.NewRegToken}, {"cas_", auth.NewAgentSecret}, {"jt_", auth.NewJobToken}} {
 		v, h := c.f()
 		if !strings.HasPrefix(v, c.prefix) || len(v) != len(c.prefix)+43 || string(h) != string(auth.Hash(v)) {
 			t.Fatalf("%s value %q", c.prefix, v)
@@ -73,6 +73,24 @@ func TestSecrets(t *testing.T) {
 	}
 	if p := auth.OneTimePassword(); len(p) < 12 {
 		t.Fatalf("one-time password %q", p)
+	}
+}
+
+// TestLegacyPrefixesAccepted: verification takes both the Minzo prefixes and the ones minted
+// before the rename, and neither kind works on the other side's credential.
+func TestLegacyPrefixesAccepted(t *testing.T) {
+	for _, c := range []struct {
+		value         string
+		api, regToken bool
+	}{
+		{"mzt_x", true, false}, {"cit_x", true, false},
+		{"mz_x", false, true}, {"rt_x", false, true},
+		{"cas_x", false, false}, {"jt_x", false, false}, {"x", false, false},
+	} {
+		if auth.IsAPIToken(c.value) != c.api || auth.IsRegToken(c.value) != c.regToken {
+			t.Errorf("%q: IsAPIToken %v, IsRegToken %v; want %v, %v", c.value,
+				auth.IsAPIToken(c.value), auth.IsRegToken(c.value), c.api, c.regToken)
+		}
 	}
 }
 

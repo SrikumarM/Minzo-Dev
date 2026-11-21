@@ -167,7 +167,7 @@ func TestTokens(t *testing.T) {
 	r := create(map[string]any{"name": "deploy"}).want(http.StatusCreated)
 	tok := r.json()["token"].(string)
 	id := int64(r.json()["id"].(float64))
-	if len(tok) < 40 || tok[:4] != "cit_" {
+	if len(tok) < 40 || tok[:4] != "mzt_" {
 		t.Fatalf("token %q", tok)
 	}
 	if e.audits("apitoken.create")[0].Data["token"] != nil {

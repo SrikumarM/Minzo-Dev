@@ -89,7 +89,7 @@ func TestRobots(t *testing.T) {
 	}
 	var robot robotJSON
 	json.Unmarshal(r.Body.Bytes(), &robot)
-	if !strings.HasPrefix(robot.Token, "rt_") || robot.CreatedBy != "admin" || *robot.MaxUses != 3 || robot.LastUsedAt != nil {
+	if !strings.HasPrefix(robot.Token, "mz_") || robot.CreatedBy != "admin" || *robot.MaxUses != 3 || robot.LastUsedAt != nil {
 		t.Fatalf("created %+v", robot)
 	}
 
@@ -159,7 +159,7 @@ func TestRobots(t *testing.T) {
 	}
 	var rotated robotJSON
 	json.Unmarshal(as("POST", "/api/robots/"+itoa(robot.ID)+"/rotate", nil).want(http.StatusOK).Body.Bytes(), &rotated)
-	if !strings.HasPrefix(rotated.Token, "rt_") || rotated.Token == robot.Token || rotated.RotatedAt == nil {
+	if !strings.HasPrefix(rotated.Token, "mz_") || rotated.Token == robot.Token || rotated.RotatedAt == nil {
 		t.Fatalf("rotated %+v", rotated)
 	}
 	if got := e.register(robot.Token, "vm-10", "linux-scale"); got.Code != http.StatusUnauthorized || got.Body.String() != unknown {

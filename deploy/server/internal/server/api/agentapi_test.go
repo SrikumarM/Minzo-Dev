@@ -118,7 +118,9 @@ func TestRegisterErrors(t *testing.T) {
 		status            int
 	}{
 		{"rt_unknown", "x", "a", nil, http.StatusUnauthorized},
+		{"mz_unknown", "x", "a", nil, http.StatusUnauthorized},
 		{"cit_wrong_kind", "x", "a", nil, http.StatusUnauthorized},
+		{"mzt_wrong_kind", "x", "a", nil, http.StatusUnauthorized},
 		{tok, "x", "elsewhere", nil, http.StatusForbidden},
 		{tok, "x", "gone", nil, http.StatusNotFound},
 		{tok, "x", "a", []protocol.EnvironmentRequest{{Name: "production"}}, http.StatusBadRequest},

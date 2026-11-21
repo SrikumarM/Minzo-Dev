@@ -117,7 +117,7 @@ func (s *Server) register(c *agentCall) error {
 	if err := readJSON(c.w, c.r, &b); err != nil {
 		return err
 	}
-	if !strings.HasPrefix(b.Token, auth.RegTokenPrefix) {
+	if !auth.IsRegToken(b.Token) {
 		return &apiError{status: http.StatusUnauthorized, code: "unauthorized", msg: "the registration token is unknown, revoked, expired or used up"}
 	}
 	if !protocol.AgentNameRule.MatchString(b.Name) {
