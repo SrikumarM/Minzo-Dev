@@ -9,8 +9,10 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
+	"minzo.dev/minzo/internal/protocol"
 
 	"minzo.dev/minzo/internal/server/objects/objectstest"
 	"minzo.dev/minzo/internal/server/store"
@@ -228,4 +230,125 @@ func listVersions(t *testing.T, e *env, cookie string) []agentVersionJSON {
 		t.Fatal(err)
 	}
 	return out.Items
+}
+
+// TestRollbackAnAgentToAnUploadedVersion covers the whole chain this milestone exists for: an
+// agent on the newest build is sent back to an older uploaded one, is offered exactly that build,
+// and reaching it finishes the update instead of leaving the agent drained (ADR 0058).
+func TestRollbackAnAgentToAnUploadedVersion(t *testing.T) {
+	e := newEnvWith(t, Options{Objects: objectstest.New(t)})
+	admin := e.session(e.user("admin", global("admin")))
+	store.CreatePool(ctx, e.pool, "linux", "", false)
+	rt := e.regToken(store.RegToken{Name: "t", AllowedPools: []string{"linux"}})
+	id, secret := e.agent(rt, "a1", "linux")
+	uploadFile(t, e, "minzo-client-linux-amd64-1.4.0", elf+" old")
+	uploadFile(t, e, "minzo-client-linux-amd64-1.5.0", elf+" new")
+	old := listVersions(t, e, admin)
+	var sum140 string
+	for _, v := range old {
+		if v.Version == "1.4.0" {
+			sum140 = v.Files[0].SHA256
+		}
+	}
+
+	beat := func(b protocol.HeartbeatRequest) protocol.HeartbeatResponse {
+		t.Helper()
+		var out protocol.HeartbeatResponse
+		if err := json.Unmarshal(e.heartbeat(secret, b).want(http.StatusOK).Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	idle := func(v string) protocol.HeartbeatRequest {
+		return protocol.HeartbeatRequest{Status: protocol.StatusIdle, Version: v}
+	}
+	update := func(body any) resp {
+		return e.do(req{method: "POST", path: "/api/agents/" + itoa(id) + "/update", cookie: admin, csrf: true, body: body})
+	}
+	beat(idle("1.5.0")) // the agent is on the newest build
+
+	// No version, and an empty object, both mean "the newest", which it already runs.
+	update(nil).want(http.StatusConflict)
+	update(map[string]any{}).want(http.StatusConflict)
+	// A version nothing was uploaded for is a 404, not the newest under another name.
+	update(map[string]any{"version": "9.9.9"}).want(http.StatusNotFound)
+	update(map[string]any{"version": "../etc/passwd"}).want(http.StatusBadRequest)
+
+	// The rollback itself.
+	update(map[string]any{"version": "1.4.0"}).want(http.StatusAccepted)
+	rows := e.audits("agent.update.request")
+	if len(rows) != 1 || rows[0].Data["version"] != "1.4.0" || rows[0].Data["from"] != "1.5.0" ||
+		rows[0].Data["rollback"] != true {
+		t.Fatalf("audit rows %+v", rows)
+	}
+	// The agent is offered 1.4.0 under its versioned name with 1.4.0's digest, not the newest
+	// build: that mismatch is the bug that left an agent drained for ever.
+	got := beat(idle("1.5.0")).Update
+	if got == nil || got.Version != "1.4.0" || got.URL != "/download/minzo-client-linux-amd64-1.4.0" || got.SHA256 != sum140 {
+		t.Fatalf("the agent was offered %+v, want 1.4.0 and sha %s", got, sum140)
+	}
+	// Installing it completes the update: the request clears and nothing is offered again.
+	if u := beat(idle("1.4.0")).Update; u != nil {
+		t.Fatalf("after the rollback the agent was offered %+v", u)
+	}
+	var status string
+	var requested *string
+	e.pool.QueryRow(ctx, "SELECT update_status, update_requested_version FROM agents WHERE id = $1", id).
+		Scan(&status, &requested)
+	if status != "done" || requested != nil {
+		t.Fatalf("after the rollback: status %q, requested %v; want done and cleared", status, requested)
+	}
+	if u := beat(protocol.HeartbeatRequest{Status: protocol.StatusIdle, Version: "1.4.0"}); u.Drain {
+		t.Fatal("the agent is still drained after the rollback finished")
+	}
+
+	// The pool route takes a version too, and rolls the whole pool back.
+	w := e.do(req{method: "POST", path: "/api/pools/" + itoa(e.poolID("linux")) + "/agents/update",
+		cookie: admin, csrf: true, body: map[string]any{"version": "1.5.0"}}).want(http.StatusAccepted)
+	if !strings.Contains(w.Body.String(), `"agents":1`) {
+		t.Fatalf("pool update body %s", w.Body.String())
+	}
+}
+
+// TestUpdateRefusesAVersionDeletedMidRequest covers the lock. The version is resolved outside the
+// update's transaction, so a delete committing in between would leave the agent asked for a
+// version that is gone -- and an agent with a pending update claims no work, so it would be
+// drained for ever. The share lock turns that race into a 409.
+func TestUpdateRefusesAVersionDeletedMidRequest(t *testing.T) {
+	e := newEnvWith(t, Options{Objects: objectstest.New(t)})
+	admin := e.session(e.user("admin", global("admin")))
+	store.CreatePool(ctx, e.pool, "linux", "", false)
+	rt := e.regToken(store.RegToken{Name: "t", AllowedPools: []string{"linux"}})
+	id, secret := e.agent(rt, "a1", "linux")
+	uploadFile(t, e, "minzo-client-linux-amd64-1.4.0", elf+" old")
+	uploadFile(t, e, "minzo-client-linux-amd64-1.5.0", elf+" new")
+	e.heartbeat(secret, protocol.HeartbeatRequest{Status: protocol.StatusIdle, Version: "1.3.0"}).want(http.StatusOK)
+
+	// Hold a delete of 1.5.0 open with its FOR UPDATE taken, so the update request below blocks
+	// on the same row rather than racing it by luck.
+	tx, err := e.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.DeleteAgentVersion(ctx, tx, "1.5.0"); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan int, 1)
+	go func() {
+		done <- e.do(req{method: "POST", path: "/api/agents/" + itoa(id) + "/update",
+			cookie: admin, csrf: true, body: map[string]any{"version": "1.5.0"}}).Code
+	}()
+	// Let the request reach the lock, then let the delete win.
+	time.Sleep(200 * time.Millisecond)
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if code := <-done; code != http.StatusConflict {
+		t.Fatalf("an update to a version deleted mid-request answered %d, want 409", code)
+	}
+	var requested *string
+	e.pool.QueryRow(ctx, "SELECT update_requested_version FROM agents WHERE id = $1", id).Scan(&requested)
+	if requested != nil {
+		t.Fatalf("the agent was left asking for %q, which no longer exists", *requested)
+	}
 }

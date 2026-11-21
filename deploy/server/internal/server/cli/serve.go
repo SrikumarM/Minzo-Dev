@@ -217,8 +217,16 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 	mux.Handle("/api/", srvAPI)
 	// Mounted here and not in the API's route table: it is served without sign-in, so a new
 	// machine can fetch the agent before it has any credential, and a row in that table would
-	// have to carry a permission (docs/agents.md, ADR 0058).
-	mux.Handle("GET /download/{name}", srvAPI.Downloads())
+	// have to carry a permission (docs/agents.md, ADR 0058). It reads the database to resolve a
+	// version, so it is held off during a restore like the git proxy above.
+	downloads := srvAPI.Downloads()
+	mux.Handle("GET /download/{name}", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if backups.Maintenance() {
+			http.Error(w, "the database is being restored from a backup", http.StatusServiceUnavailable)
+			return
+		}
+		downloads.ServeHTTP(w, r)
+	}))
 	// No WriteTimeout: a proxied checkout streams for as long as the pack takes.
 	srv := &http.Server{
 		Handler:           mux,

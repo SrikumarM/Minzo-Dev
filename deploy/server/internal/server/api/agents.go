@@ -351,6 +351,26 @@ func updateVersionBody(c *call) (string, error) {
 	return b.Version, nil
 }
 
+// lockOffer share-locks the uploaded version an offer came from, so a delete cannot remove it
+// between the offer being resolved and the agents being pointed at it.
+//
+// An offer from CI_AGENT_DIR has no row to lock, and nothing can delete it either; it is told
+// apart by its URL, which is the plain name, while an upload's URL always carries its version. A
+// missing row for an uploaded version therefore means a delete won the race, and the caller is
+// refused rather than left asking agents for a version that is gone.
+func lockOffer(ctx context.Context, tx pgx.Tx, rel protocol.AgentUpdate, osName, arch string) error {
+	if rel.URL == "/download/"+releaseName(osName, arch) {
+		return nil // the copy the server image shipped
+	}
+	if err := store.LockAgentVersion(ctx, tx, rel.Version); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return conflictErr("version %s was deleted while this update was being prepared; try again", rel.Version)
+		}
+		return err
+	}
+	return nil
+}
+
 // requestAgentUpdate asks one agent to install a version. With a version named it may be a
 // downgrade: that is the rollback, and it is why the check below is skipped for an explicit
 // version while the no-body call still refuses to move an agent backwards by accident.
@@ -373,9 +393,11 @@ func (s *Server) requestAgentUpdate(c *call) error {
 			return err
 		}
 		// FOR SHARE on the version row, which delete takes FOR UPDATE, so a delete cannot commit
-		// between the check that this version exists and the agents being pointed at it. Only an
-		// uploaded version has a row; the disk fallback has none and nothing can delete it.
-		if err := store.LockAgentVersion(c.ctx(), tx, rel.Version); err != nil && !errors.Is(err, store.ErrNotFound) {
+		// between resolving this version and the agent being pointed at it. The version was
+		// resolved outside this transaction, so without the lock a delete could commit in between
+		// and the agent would be asked for a version that no longer exists -- and then stay
+		// drained for ever, which is the failure this whole milestone exists to remove.
+		if err := lockOffer(c.ctx(), tx, rel, a.OS, a.Arch); err != nil {
 			return err
 		}
 		if want == "" && !olderVersion(a.Version, rel.Version) {
@@ -420,9 +442,13 @@ func (s *Server) requestPoolUpdate(c *call) error {
 		if _, err := store.PoolNameByID(c.ctx(), tx, id); err != nil {
 			return err
 		}
-		if want != "" {
-			if err := store.LockAgentVersion(c.ctx(), tx, want); err != nil && !errors.Is(err, store.ErrNotFound) {
-				return err
+		// Every offer this call may hand out, whether or not a version was named: the newest-only
+		// path resolves an uploaded version too, and a delete racing it would drain those agents.
+		for _, v := range versionedFiles {
+			if rel, ok := rels[v.name]; ok {
+				if err := lockOffer(c.ctx(), tx, rel, v.os, v.arch); err != nil {
+					return err
+				}
 			}
 		}
 		// A pool may contain mixed operating systems; only centrally published platforms are queued.

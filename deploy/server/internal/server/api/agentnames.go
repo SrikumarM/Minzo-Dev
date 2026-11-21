@@ -110,6 +110,11 @@ func checkAgentFileBytes(f versionedFile, br *bufio.Reader) error {
 	if len(head) > scriptMax {
 		return fmt.Errorf("an install script must be at most %d KiB", scriptMax>>10)
 	}
+	// An empty body is valid UTF-8, so it would otherwise reach the insert and break the size
+	// check there as a 500.
+	if len(head) == 0 {
+		return errors.New("the file is empty")
+	}
 	if !utf8.Valid(head) {
 		return errors.New("an install script must be valid UTF-8 text")
 	}
