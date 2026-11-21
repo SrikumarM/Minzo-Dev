@@ -24,6 +24,8 @@ func capResult(body []byte, logPage bool) []byte {
 			return out
 		}
 	}
+	// shortcut: a non-log answer over the cap loses its cursor and has to be asked for again with
+	// a smaller limit, model the list envelopes here once a list of 100 items regularly overflows
 	notice, _ := json.Marshal(map[string]any{
 		"truncated": true,
 		"bytes":     len(body),

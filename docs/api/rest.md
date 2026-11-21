@@ -32,6 +32,7 @@ Field names in the response examples follow the data model. The examples show th
 - [Webhooks](#webhooks)
 - [Backups](#backups)
 - [Single sign-on and second factor](#single-sign-on-and-second-factor)
+- [MCP](#mcp)
 - [Open items](#open-items)
 
 ## Conventions
@@ -3034,6 +3035,18 @@ Permission: `users.resetpassword`, a signed-in session, with the guards of a pas
 ### POST /api/users/{id}/mfa-resync
 
 Permission: `users.resetpassword`, a signed-in session, with the guards of a password reset. Body as `POST /api/me/mfa/resync`, with codes the user reads out. Counts against the user's login limits, after the guards. `204`, `400 bad_code` when no drift fits, `409 own_account` for the caller's own account. Audit `user.mfa_resync` with the admin as actor.
+
+## MCP
+
+Since 2026-11-21 ([ADR 0059](../adr/0059-mcp-endpoint.md)). One route, which speaks the Model Context Protocol to an assistant such as Claude Code or Claude Desktop. The tool list, the client configuration, a `curl` smoke test and the prompt-injection warning are in [mcp.md](mcp.md); this page carries only the route.
+
+### POST /api/mcp
+
+Permission: a signed-in caller holding an **API token**. A browser session is refused with `403 forbidden` and the reason `token_only`, as a session-only route refuses a token with `session_only`. Streamable HTTP, stateless, answering JSON: send `Content-Type: application/json` and an `Accept` header holding both `application/json` and `text/event-stream`. Any other method on this address is an unserved route, so it answers `404 not_found`, and so does this one while `CI_MCP_ENABLED` is `false`.
+
+The body and the answer are JSON-RPC 2.0 as the protocol defines them; `initialize`, `tools/list` and `tools/call` are the methods a client uses. Each tool is a loopback: it builds a request for one fixed route on this page and runs it through the same gates, so a tool does exactly what the token could do with `curl`, with that route's permission and that route's audit row. There is no MCP permission and no MCP token kind.
+
+An action tool (`queue_run`, `cancel_run`, `rerun_stage`) writes an `mcp.tool` audit row with the tool name, arguments, route and inner status, beside the row its route writes. Read tools write none of their own. A refused inner call comes back as a tool result with `isError` and the REST error message, not as a JSON-RPC error.
 
 ## Open items
 
