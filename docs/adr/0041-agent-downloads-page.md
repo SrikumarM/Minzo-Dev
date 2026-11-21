@@ -6,8 +6,8 @@ A signed-in user who holds `agents.view` can open **Downloads** (Agents group of
 `/agents/downloads`) to fetch the agent packages the server holds and to copy the install commands.
 
 **Files.** `/download/{name}` serves a fixed allowlist, `api.AgentFiles`, from the agents folder
-(`MZ_AGENT_DIR`): the two binaries, `agenthall-client-linux-amd64.tar.gz`, `install-agent.sh`,
-`install-agent.ps1` and the `ci-agent-*` aliases of the binaries ([ADR 0032](0032-product-name-agenthall.md)).
+(`MZ_AGENT_DIR`): the two binaries, `minzo-client-linux-amd64.tar.gz`, `install-agent.sh` and
+`install-agent.ps1` ([ADR 0032](0032-product-name.md)).
 Any other name, including a path, is `404`. The route stays unauthenticated, as a new machine
 holds no credential yet, and every served file has a `<name>.sha256`. The scripts and the package
 are not secret: they hold no token and no server address.

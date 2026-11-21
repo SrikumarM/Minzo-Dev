@@ -193,7 +193,7 @@ func TestLoopbackCopiesCredentialOnly(t *testing.T) {
 	})
 	src := httptest.NewRequest("POST", "/api/mcp", nil)
 	src.Header.Set("Authorization", "Bearer mzt_secret")
-	src.Header.Set("Cookie", "ci_session=abc")
+	src.Header.Set("Cookie", "mz_session=abc")
 	src.Header.Set("X-Forwarded-For", "203.0.113.7")
 	src.Header.Set("Mcp-Session-Id", "s1")
 	src.RemoteAddr = "10.0.0.2:1234"

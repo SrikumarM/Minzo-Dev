@@ -377,7 +377,7 @@ An output variable is set by a named step and read by later steps, later jobs or
 Set it with `isOutput=true` in a step that has a `name`:
 
 ```yaml
-- bash: echo "##ci[task.setvariable variable=packageName;isOutput=true]MyApp.zip"
+- bash: echo "##mz[task.setvariable variable=packageName;isOutput=true]MyApp.zip"
   name: meta
 ```
 
@@ -418,7 +418,7 @@ Later job:
 jobs:
   - job: Version
     steps:
-      - bash: echo "##ci[task.setvariable variable=semver;isOutput=true]1.4.$(Build.BuildId)"
+      - bash: echo "##mz[task.setvariable variable=semver;isOutput=true]1.4.$(Build.BuildId)"
         name: calc
   - job: Release
     dependsOn: Version

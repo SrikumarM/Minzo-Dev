@@ -220,7 +220,7 @@ func TestRollingSimulation(t *testing.T) {
 }
 
 // Covers the latency criterion: with the scheduler running at its default 2 s tick, the dispatch
-// of a job exists within 3 s of the complete of the job it depends on. The complete's ci_run
+// of a job exists within 3 s of the complete of the job it depends on. The complete's mz_run
 // notification wakes the scheduler, so the tick is only the fallback.
 func TestDependentDispatchLatency(t *testing.T) {
 	f := newFixture(t)

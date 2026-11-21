@@ -37,12 +37,12 @@ syntax, the escapes and every command.
 ## Syntax
 
 ```text
-##ci[area.action key=value;key=value]message
+##mz[area.action key=value;key=value]message
 ```
 
 | Part | Meaning |
 |---|---|
-| `##ci[` | Fixed prefix. |
+| `##mz[` | Fixed prefix. |
 | `area.action` | The command, for example `task.setvariable`. |
 | `key=value;...` | Properties, separated by `;`. Optional. A space separates them from `area.action`. |
 | `]` | End of the command header. |
@@ -52,14 +52,14 @@ The agent scans every line a step writes to stdout and stderr. Print commands to
 step with `failOnStderr: true` fails on any stderr output.
 
 ```bash
-echo "##ci[task.setvariable variable=color]blue"
+echo "##mz[task.setvariable variable=color]blue"
 ```
 
 ```powershell
-Write-Host "##ci[task.setvariable variable=color]blue"
+Write-Host "##mz[task.setvariable variable=color]blue"
 ```
 
-The prefix, `area.action` and property names ignore case: `##CI[Task.SetVariable Variable=x]`
+The prefix, `area.action` and property names ignore case: `##MZ[Task.SetVariable Variable=x]`
 works. Whitespace before the prefix is allowed. Property values and the message keep their case.
 
 The agent parses the output of steps only. Lines the agent writes itself, such as `Attempt 2 of 3`
@@ -86,7 +86,7 @@ so that a literal `%3B` in your text survives.
 Bash helper:
 
 ```bash
-ci_escape() {
+mz_escape() {
   local s=$1
   s=${s//"%"/"%25"}
   s=${s//";"/"%3B"}
@@ -97,7 +97,7 @@ ci_escape() {
 }
 
 notes=$'line one\nline two; with [brackets]'
-echo "##ci[task.setvariable variable=releaseNotes]$(ci_escape "$notes")"
+echo "##mz[task.setvariable variable=releaseNotes]$(mz_escape "$notes")"
 ```
 
 PowerShell helper:
@@ -108,7 +108,7 @@ function ConvertTo-CiEscaped([string] $Value) {
 }
 
 $notes = "line one`nline two; with [brackets]"
-Write-Host "##ci[task.setvariable variable=releaseNotes]$(ConvertTo-CiEscaped $notes)"
+Write-Host "##mz[task.setvariable variable=releaseNotes]$(ConvertTo-CiEscaped $notes)"
 ```
 
 `script` steps on Windows run as cmd batch files, where `%` is special. Write `%%25` there to
@@ -155,24 +155,24 @@ earlier step set with `isReadOnly=true`, and every predefined name (`Agent.`, `B
 other than `System.Debug`, `Pipeline.`, `Environment.`, `Strategy.`, `resources.`).
 
 ```bash
-echo "##ci[task.setvariable variable=packageName]MyApp.zip"
-echo "##ci[task.setvariable variable=semver;isOutput=true]1.4.$BUILD_BUILDID"
-echo "##ci[task.setvariable variable=dbPassword;isSecret=true]$GENERATED_PASSWORD"
-echo "##ci[task.setvariable variable=region;isReadOnly=true]kul"
+echo "##mz[task.setvariable variable=packageName]MyApp.zip"
+echo "##mz[task.setvariable variable=semver;isOutput=true]1.4.$BUILD_BUILDID"
+echo "##mz[task.setvariable variable=dbPassword;isSecret=true]$GENERATED_PASSWORD"
+echo "##mz[task.setvariable variable=region;isReadOnly=true]kul"
 ```
 
 ```powershell
-Write-Host "##ci[task.setvariable variable=packageName]MyApp.zip"
-Write-Host "##ci[task.setvariable variable=semver;isOutput=true]1.4.$env:BUILD_BUILDID"
-Write-Host "##ci[task.setvariable variable=dbPassword;isSecret=true]$generatedPassword"
-Write-Host "##ci[task.setvariable variable=region;isReadOnly=true]kul"
+Write-Host "##mz[task.setvariable variable=packageName]MyApp.zip"
+Write-Host "##mz[task.setvariable variable=semver;isOutput=true]1.4.$env:BUILD_BUILDID"
+Write-Host "##mz[task.setvariable variable=dbPassword;isSecret=true]$generatedPassword"
+Write-Host "##mz[task.setvariable variable=region;isReadOnly=true]kul"
 ```
 
 In YAML:
 
 ```yaml
 steps:
-  - bash: echo "##ci[task.setvariable variable=semver;isOutput=true]1.4.$(Build.BuildId)"
+  - bash: echo "##mz[task.setvariable variable=semver;isOutput=true]1.4.$(Build.BuildId)"
     name: calc
   - script: echo "Version $(calc.semver)"       # next step: visible
 ```
@@ -187,12 +187,12 @@ as `***`. The message is the value. It does not create a variable.
 
 ```bash
 token=$(./get-token.sh)
-echo "##ci[task.setsecret]$token"
+echo "##mz[task.setsecret]$token"
 ```
 
 ```powershell
 $token = & ./get-token.ps1
-Write-Host "##ci[task.setsecret]$token"
+Write-Host "##mz[task.setsecret]$token"
 ```
 
 ## task.logissue
@@ -209,14 +209,14 @@ issue text.
 | `code` | string | — | Tool-specific code. |
 
 ```bash
-echo "##ci[task.logissue type=error;sourcepath=src/app.ts;linenumber=42;columnnumber=7;code=TS2304]Cannot find name 'foo'"
-echo "##ci[task.logissue type=warning]health check slow on $(hostname)"
+echo "##mz[task.logissue type=error;sourcepath=src/app.ts;linenumber=42;columnnumber=7;code=TS2304]Cannot find name 'foo'"
+echo "##mz[task.logissue type=warning]health check slow on $(hostname)"
 exit 1
 ```
 
 ```powershell
-Write-Host "##ci[task.logissue type=warning]Rolled back $AppName to $($latest.Name)"
-Write-Host "##ci[task.logissue type=error;code=DEPLOY01]Site '$AppName' not found"
+Write-Host "##mz[task.logissue type=warning]Rolled back $AppName to $($latest.Name)"
+Write-Host "##mz[task.logissue type=error;code=DEPLOY01]Site '$AppName' not found"
 exit 1
 ```
 
@@ -233,13 +233,13 @@ Sets the result of the current step. The message is optional text.
 
 ```bash
 if [ "$warnings" -gt 0 ]; then
-  echo "##ci[task.complete result=SucceededWithIssues]$warnings warnings"
+  echo "##mz[task.complete result=SucceededWithIssues]$warnings warnings"
 fi
 ```
 
 ```powershell
 if ($warnings -gt 0) {
-  Write-Host "##ci[task.complete result=SucceededWithIssues]$warnings warnings"
+  Write-Host "##mz[task.complete result=SucceededWithIssues]$warnings warnings"
 }
 ```
 
@@ -255,13 +255,13 @@ Prepends a folder to `PATH` for the following steps of the job. The message is t
 ```bash
 mkdir -p "$AGENT_TEMPDIRECTORY/bin"
 cp ./tools/mytool "$AGENT_TEMPDIRECTORY/bin/"
-echo "##ci[task.prependpath]$AGENT_TEMPDIRECTORY/bin"
+echo "##mz[task.prependpath]$AGENT_TEMPDIRECTORY/bin"
 ```
 
 ```powershell
 $bin = Join-Path $env:AGENT_TEMPDIRECTORY 'bin'
 New-Item -ItemType Directory -Force $bin | Out-Null
-Write-Host "##ci[task.prependpath]$bin"
+Write-Host "##mz[task.prependpath]$bin"
 ```
 
 ## task.setprogress
@@ -274,11 +274,11 @@ command and ignores it: nothing shows progress yet.
 | `value` | number | — | Percent done, `0` to `100`. Not checked, since the command is ignored. |
 
 ```bash
-echo "##ci[task.setprogress value=40]Uploaded 4 of 10 files"
+echo "##mz[task.setprogress value=40]Uploaded 4 of 10 files"
 ```
 
 ```powershell
-Write-Host "##ci[task.setprogress value=40]Uploaded 4 of 10 files"
+Write-Host "##mz[task.setprogress value=40]Uploaded 4 of 10 files"
 ```
 
 ## task.uploadfile
@@ -287,11 +287,11 @@ Uploads a file and attaches it to the step's log, so it can be downloaded with t
 message is the file path. Storage location TBD.
 
 ```bash
-echo "##ci[task.uploadfile]$BUILD_SOURCESDIRECTORY/test-output/report.html"
+echo "##mz[task.uploadfile]$BUILD_SOURCESDIRECTORY/test-output/report.html"
 ```
 
 ```powershell
-Write-Host "##ci[task.uploadfile]$env:BUILD_SOURCESDIRECTORY\test-output\report.html"
+Write-Host "##mz[task.uploadfile]$env:BUILD_SOURCESDIRECTORY\test-output\report.html"
 ```
 
 ## task.addattachment
@@ -304,11 +304,11 @@ Uploads a file as a typed, named attachment of the run. The message is the file 
 | `name` | string | required | Attachment name. |
 
 ```bash
-echo "##ci[task.addattachment type=sbom;name=orders-api]$BUILD_ARTIFACTSTAGINGDIRECTORY/sbom.json"
+echo "##mz[task.addattachment type=sbom;name=orders-api]$BUILD_ARTIFACTSTAGINGDIRECTORY/sbom.json"
 ```
 
 ```powershell
-Write-Host "##ci[task.addattachment type=sbom;name=orders-api]$env:BUILD_ARTIFACTSTAGINGDIRECTORY\sbom.json"
+Write-Host "##mz[task.addattachment type=sbom;name=orders-api]$env:BUILD_ARTIFACTSTAGINGDIRECTORY\sbom.json"
 ```
 
 TBD: how attachments are listed and downloaded.
@@ -320,12 +320,12 @@ Uploads a file shown on the run's summary page. The message is the file path. Fo
 
 ```bash
 printf '## Deploy\n- version: %s\n' "$SEMVER" > summary.md
-echo "##ci[task.uploadsummary]$PWD/summary.md"
+echo "##mz[task.uploadsummary]$PWD/summary.md"
 ```
 
 ```powershell
 "## Deploy`n- version: $env:SEMVER" | Set-Content -Encoding utf8 summary.md
-Write-Host "##ci[task.uploadsummary]$PWD\summary.md"
+Write-Host "##mz[task.uploadsummary]$PWD\summary.md"
 ```
 
 ## artifact.upload
@@ -339,11 +339,11 @@ same run fails (see [artifacts-and-redeploy.md](artifacts-and-redeploy.md)).
 | `artifactname` | string | required | Artifact name. |
 
 ```bash
-echo "##ci[artifact.upload artifactname=image-ref]$BUILD_ARTIFACTSTAGINGDIRECTORY/image.txt"
+echo "##mz[artifact.upload artifactname=image-ref]$BUILD_ARTIFACTSTAGINGDIRECTORY/image.txt"
 ```
 
 ```powershell
-Write-Host "##ci[artifact.upload artifactname=drop]$env:BUILD_ARTIFACTSTAGINGDIRECTORY\pkg"
+Write-Host "##mz[artifact.upload artifactname=drop]$env:BUILD_ARTIFACTSTAGINGDIRECTORY\pkg"
 ```
 
 ## build.updatebuildnumber
@@ -351,11 +351,11 @@ Write-Host "##ci[artifact.upload artifactname=drop]$env:BUILD_ARTIFACTSTAGINGDIR
 Changes the run number (`Build.BuildNumber`). The message is the new number.
 
 ```bash
-echo "##ci[build.updatebuildnumber]1.4.$BUILD_BUILDID"
+echo "##mz[build.updatebuildnumber]1.4.$BUILD_BUILDID"
 ```
 
 ```powershell
-Write-Host "##ci[build.updatebuildnumber]1.4.$env:BUILD_BUILDID"
+Write-Host "##mz[build.updatebuildnumber]1.4.$env:BUILD_BUILDID"
 ```
 
 TBD: whether later steps in the same job see the new value in `Build.BuildNumber`.
@@ -367,11 +367,11 @@ resource's `tags` filter pins no run ([TD-58](tech-debt.md#register),
 [yaml-reference.md](yaml-reference.md#pipeline-resources)).
 
 ```bash
-echo "##ci[build.addbuildtag]release-candidate"
+echo "##mz[build.addbuildtag]release-candidate"
 ```
 
 ```powershell
-Write-Host "##ci[build.addbuildtag]release-candidate"
+Write-Host "##mz[build.addbuildtag]release-candidate"
 ```
 
 ## build.uploadlog
@@ -379,11 +379,11 @@ Write-Host "##ci[build.addbuildtag]release-candidate"
 Uploads a file and adds it to the run's logs. The message is the file path.
 
 ```bash
-echo "##ci[build.uploadlog]$BUILD_SOURCESDIRECTORY/logs/migrate.log"
+echo "##mz[build.uploadlog]$BUILD_SOURCESDIRECTORY/logs/migrate.log"
 ```
 
 ```powershell
-Write-Host "##ci[build.uploadlog]$env:BUILD_SOURCESDIRECTORY\logs\migrate.log"
+Write-Host "##mz[build.uploadlog]$env:BUILD_SOURCESDIRECTORY\logs\migrate.log"
 ```
 
 ## Formatting commands
@@ -561,7 +561,7 @@ The viewer also offers the task's resolved inputs for each step (`inputs` on the
   `artifact.upload`, `build.updatebuildnumber`, `build.addbuildtag` and `build.uploadlog` are
   ignored. The step gets the warning `the logging command <name> is not supported yet, so it was
   ignored`, once per command.
-- **Unknown or malformed commands.** A line that starts with `##ci[` or `##[` but names an unknown
+- **Unknown or malformed commands.** A line that starts with `##mz[` or `##[` but names an unknown
   command, has no closing `]`, has a property without `=`, or breaks a property rule is not
   applied and stays in the log as text. The step gets one warning `a logging command could not be
   read and stays in the log as text: <reason>` for the first such line. The step does not fail.

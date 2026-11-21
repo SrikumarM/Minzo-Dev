@@ -17,7 +17,7 @@ test('each published artifact has a Download link that redirects to a presigned 
   const link = dialog.getByRole('link', { name: 'Download drop' });
   await expect(link).toHaveAttribute('href', `/api/runs/${r.id}/artifacts/drop/download`);
   // The browser follows the redirect to the bucket; the test reads it instead of following it.
-  const res = await page.request.get(await link.getAttribute('href'), { maxRedirects: 0, headers: { 'X-Requested-With': 'ci' } });
+  const res = await page.request.get(await link.getAttribute('href'), { maxRedirects: 0, headers: { 'X-Requested-With': 'minzo' } });
   expect(res.status()).toBe(302);
   expect(res.headers().location).toContain('X-Amz-Signature=');
   expect(res.headers().location).toContain('/drop/');

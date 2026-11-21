@@ -207,7 +207,7 @@ These are not brand renames, but `minzo-migrate` must know them.
 | `HttpRequest@1` | `serviceConnection` is required when `connectionType = connectedServiceName` | Also not required when the *extension* input `url` is set |
 | `HttpRequest@1` | Runs in agentless jobs only | Also runs on an agent (*extension*). `waitForCompletion: 'true'` stays server-only |
 | `IISSiteManage@1` | `ActionIISWebsite` allows `CreateOrUpdateWebsite`, `StartWebsite`, `StopWebsite` | Adds `RestoreBackup` (*extension*). `StartStopWebsiteName` is also required for it |
-| `SshCommand@1` | Remote output lines in the source's logging-command syntax | `##ci[...]` lines, under `enableRemoteLoggingCommands` |
+| `SshCommand@1` | Remote output lines in the source's logging-command syntax | `##mz[...]` lines, under `enableRemoteLoggingCommands` |
 
 ## Package and Test (rows 77–105)
 

@@ -75,7 +75,7 @@ test('an admin adds a provider and a new person signs in with it', async ({ page
     await expect(page.getByText('sso.user', { exact: true })).toBeVisible();
   } finally {
     // the other flows expect a sign-in page without provider buttons
-    const list = await (await page.request.get('/api/auth/providers', { headers: { 'X-Requested-With': 'ci' } })).json();
-    for (const p of list.items ?? []) await page.request.delete(`/api/auth/providers/${p.id}`, { headers: { 'X-Requested-With': 'ci' } });
+    const list = await (await page.request.get('/api/auth/providers', { headers: { 'X-Requested-With': 'minzo' } })).json();
+    for (const p of list.items ?? []) await page.request.delete(`/api/auth/providers/${p.id}`, { headers: { 'X-Requested-With': 'minzo' } });
   }
 });

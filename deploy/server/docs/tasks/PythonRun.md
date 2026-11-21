@@ -35,7 +35,7 @@ Allowed values column means any value.
 ## Outputs
 
 None of its own. A script can set output variables by printing
-`##ci[task.setvariable variable=<name>;isOutput=true]<value>`. Later steps in the job read
+`##mz[task.setvariable variable=<name>;isOutput=true]<value>`. Later steps in the job read
 them as `$(<stepName>.<name>)`.
 
 ## Behaviour
@@ -48,12 +48,12 @@ them as `$(<stepName>.<name>)`.
 4. The agent picks the interpreter: `pythonInterpreter` when set, otherwise `python` on
    `PATH`.
 5. The agent runs `<interpreter> <file> <arguments>` in `workingDirectory`.
-6. Output lines go through the `##ci` command parser, then the secret masker, then to the log.
+6. Output lines go through the `##mz` command parser, then the secret masker, then to the log.
 7. The step result:
    - Exit code `0`: Succeeded.
    - Any other exit code, including an uncaught exception: Failed.
    - `failOnStderr: true` and at least one line on stderr: Failed.
-   - A `##ci[task.complete result=...]` command sets the result explicitly.
+   - A `##mz[task.complete result=...]` command sets the result explicitly.
    - No interpreter found: Failed, with the issue `No interpreter found: …`.
 
 ## Examples
@@ -70,7 +70,7 @@ steps:
       script: |
         import os
         build_id = os.environ["BUILD_BUILDID"]
-        print(f"##ci[task.setvariable variable=semver;isOutput=true]1.4.{build_id}")
+        print(f"##mz[task.setvariable variable=semver;isOutput=true]1.4.{build_id}")
   - script: echo Version $(ver.semver)
 ```
 

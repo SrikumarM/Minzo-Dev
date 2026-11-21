@@ -35,7 +35,7 @@ changes for them. `runShScript` and its manifest are deleted.
   connection, other version schemes), so a rename cannot carry them over. They stay as
   specification-only pages until someone decides whether to drop them.
 
-**Migration.** `agenthall-migrate` maps each source task that these pages stood for to the
+**Migration.** `minzo-migrate` maps each source task that these pages stood for to the
 replacement ([task-map.md](../migration/task-map.md)), applies the input renames in
 [input-renames.md](../migration/input-renames.md), and adds a TODO where a rename cannot carry the
 difference over (a note that starts with `check`). A rename row applies to every source task that

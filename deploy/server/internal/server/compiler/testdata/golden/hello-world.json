@@ -74,7 +74,7 @@
               "major": 1,
               "version": "1.0.0",
               "inputs": {
-                "script": "echo \"##ci[task.setvariable variable=greeting]hello\"\necho \"##[group]Environment\"\nenv | sort\necho \"##[endgroup]\"\n",
+                "script": "echo \"##mz[task.setvariable variable=greeting]hello\"\necho \"##[group]Environment\"\nenv | sort\necho \"##[endgroup]\"\n",
                 "targetType": "inline"
               }
             },

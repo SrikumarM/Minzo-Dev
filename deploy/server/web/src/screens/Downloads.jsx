@@ -199,7 +199,7 @@ async function uploadAgentFile(file) {
   try {
     res = await fetch('/api/agent-versions/' + encodeURIComponent(file.name), {
       method: 'POST',
-      headers: { 'X-Requested-With': 'ci', 'Content-Type': 'application/octet-stream' },
+      headers: { 'X-Requested-With': 'minzo', 'Content-Type': 'application/octet-stream' },
       body: file,
     });
   } catch {

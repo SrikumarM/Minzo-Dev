@@ -365,7 +365,7 @@ Same stage:
 jobs:
   - job: Version
     steps:
-      - bash: echo "##ci[task.setvariable variable=semver;isOutput=true]1.4.$(Build.BuildId)"
+      - bash: echo "##mz[task.setvariable variable=semver;isOutput=true]1.4.$(Build.BuildId)"
         name: calc
   - job: Release
     dependsOn: Version
@@ -384,7 +384,7 @@ stages:
     jobs:
       - job: Compile
         steps:
-          - bash: echo "##ci[task.setvariable variable=packageName;isOutput=true]MyApp.zip"
+          - bash: echo "##mz[task.setvariable variable=packageName;isOutput=true]MyApp.zip"
             name: meta
   - stage: Deploy
     dependsOn: Build
@@ -419,7 +419,7 @@ jobs:
       runOnce:
         deploy:
           steps:
-            - bash: echo "##ci[task.setvariable variable=version;isOutput=true]1.4.2"
+            - bash: echo "##mz[task.setvariable variable=version;isOutput=true]1.4.2"
               name: meta
   - job: Smoke
     dependsOn: DeployApi
@@ -443,7 +443,7 @@ jobs:
         maxParallel: 1
         deploy:
           steps:
-            - powershell: Write-Host "##ci[task.setvariable variable=version;isOutput=true]1.4.2"
+            - powershell: Write-Host "##mz[task.setvariable variable=version;isOutput=true]1.4.2"
               name: meta
   - job: Verify
     dependsOn: DeployIIS
@@ -507,7 +507,7 @@ variables:
   patch: $[ counter(format('{0}.{1}', variables['major'], variables['minor']), 0) ]
 
 steps:
-  - script: echo "##ci[build.updatebuildnumber]$(major).$(minor).$(patch)"
+  - script: echo "##mz[build.updatebuildnumber]$(major).$(minor).$(patch)"
 ```
 
 Changing `minor` to `5` starts a new prefix, so `patch` restarts at `0`.

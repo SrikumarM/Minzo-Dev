@@ -134,8 +134,8 @@ echo "dir=$MZ_TASK_DIR"
 echo "vars=$MZ_VAR_A_B"
 echo "oops" >&2
 echo "node_path=$NODE_PATH"
-echo "##ci[task.setvariable variable=out;isOutput=true]42"
-echo "##ci[task.complete result=SucceededWithIssues]done"
+echo "##mz[task.setvariable variable=out;isOutput=true]42"
+echo "##mz[task.complete result=SucceededWithIssues]done"
 `
 	data := pluginZip(t, zipEntry{name: "task.yaml", body: "id: x"}, zipEntry{name: "bin/run.sh", body: script})
 	c := &bundleReports{fakeReports: &fakeReports{}, zip: data}
@@ -197,8 +197,8 @@ func TestPluginResults(t *testing.T) {
 		t.Skip("shell script targets")
 	}
 	data := pluginZip(t,
-		zipEntry{name: "exit3.sh", body: "#!/bin/sh\necho '##ci[task.complete result=Succeeded]ok'\nexit 3\n"},
-		zipEntry{name: "failed.sh", body: "#!/bin/sh\necho '##ci[task.complete result=Failed]bad'\n"},
+		zipEntry{name: "exit3.sh", body: "#!/bin/sh\necho '##mz[task.complete result=Succeeded]ok'\nexit 3\n"},
+		zipEntry{name: "failed.sh", body: "#!/bin/sh\necho '##mz[task.complete result=Failed]bad'\n"},
 		zipEntry{name: "ok.sh", body: "#!/bin/sh\necho fine\n"})
 	c := &bundleReports{fakeReports: &fakeReports{}, zip: data}
 	runWith(t, c, t.TempDir(), fakeMessage(

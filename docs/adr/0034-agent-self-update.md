@@ -2,9 +2,9 @@
 
 > Status: Accepted 2026-10-30.
 
-An administrator with `agents.update` may request the server's current AgentHall build for one
+An administrator with `agents.update` may request the server's current build for one
 agent or a pool. The desired version is returned by heartbeat only to the matching agent and only
-with a same-server `/download/agenthall-client-*` URL and SHA-256. The server prevents a requested agent
+with a same-server `/download/minzo-client-*` URL and SHA-256. The server prevents a requested agent
 from claiming another job; a busy agent finishes first.
 
 Only an idle agent updates. It downloads to `<exe>.new`, verifies the digest, checks that the new
@@ -20,4 +20,3 @@ The server offers the version in `<file>.version` beside each binary, or its own
 that file. An update is requested only for an agent whose version is older, comparing leading dotted
 numbers, with `dev` older than any numbered version. The check runs at the request, not at each heartbeat. The pool request answers `202` with `{agents}`,
 the count it queued. The `.old` file is removed at the agent's next start. The installers also
-upgrade a host that runs the pre-rename `ci-agent` service ([ADR 0032](0032-product-name-agenthall.md)).

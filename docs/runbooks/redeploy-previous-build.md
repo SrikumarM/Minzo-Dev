@@ -49,7 +49,7 @@ Do **not** use it to deploy new code (queue a normal run), or for a run whose ar
 
    ```bash
    curl -sS -X POST https://ci.example.internal/api/runs/1180/redeploy \
-     -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: ci"
+     -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: minzo"
    ```
 
    ```json
@@ -80,7 +80,7 @@ Do **not** use it to deploy new code (queue a normal run), or for a run whose ar
 
   ```bash
   curl -sS -X POST https://ci.example.internal/api/runs/1240/cancel \
-    -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: ci"
+    -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: minzo"
   ```
 
 ## Escalation

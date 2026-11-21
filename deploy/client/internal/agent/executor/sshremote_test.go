@@ -168,7 +168,7 @@ func failsWithMsg(t *testing.T, work string, msg map[string]any, text string) {
 func TestSshCommandScripts(t *testing.T) {
 	needSh(t)
 	newFakeTask(t)
-	sshTools(t, `echo '##ci[task.logissue type=warning]from the remote side'`)
+	sshTools(t, `echo '##mz[task.logissue type=warning]from the remote side'`)
 	t.Setenv("WANT_SECRET", "pw-secret-2")
 	f := &fakeReports{}
 	work := t.TempDir()
@@ -191,7 +191,7 @@ func TestSshCommandScripts(t *testing.T) {
 	}
 	up, run := calls[0].args, calls[1].args
 	remote := strings.TrimPrefix(up[len(up)-1], "[fd00::5]:")
-	if up[0] != "-q" || !regexp.MustCompile(`^ci-ssh-[0-9]+$`).MatchString(remote) || up[len(up)-2] != "./"+remote {
+	if up[0] != "-q" || !regexp.MustCompile(`^mz-ssh-[0-9]+$`).MatchString(remote) || up[len(up)-2] != "./"+remote {
 		t.Fatalf("scp %q", up)
 	}
 	if !strings.HasPrefix(calls[0].cwd, filepath.Join(work, "_temp", "ssh-")) {
@@ -212,14 +212,14 @@ func TestSshCommandScripts(t *testing.T) {
 	if slices.Contains(run, "-i") || !hasLine(t, f, 1, "askpass-ok") || !issueWith(f, 1, "host key of fd00::5 is not pinned") {
 		t.Errorf("password auth: %q %q", run, issueTexts(f.record(1).Issues))
 	}
-	if issueWith(f, 1, "from the remote side") || !hasLine(t, f, 1, "##ci[task.logissue type=warning]from the remote side") {
+	if issueWith(f, 1, "from the remote side") || !hasLine(t, f, 1, "##mz[task.logissue type=warning]from the remote side") {
 		t.Errorf("remote logging command ran: %q", issueTexts(f.record(1).Issues))
 	}
 	sshNoSecretArgs(t, calls)
 
 	calls = toolCalls(t, f, 2)
 	run = calls[1].args
-	if !strings.HasPrefix(run[len(run)-1], "/usr/bin/env python3 'ci-ssh-") || !slices.Contains(run, "BatchMode=yes") || hasLine(t, f, 2, "askpass-ok") {
+	if !strings.HasPrefix(run[len(run)-1], "/usr/bin/env python3 'mz-ssh-") || !slices.Contains(run, "BatchMode=yes") || hasLine(t, f, 2, "askpass-ok") {
 		t.Errorf("inline run %q", run)
 	}
 	if !issueWith(f, 2, "from the remote side") {

@@ -303,7 +303,7 @@ func (c *converter) text(n *yaml.Node, outRe *regexp.Regexp) {
 			// the blanks go; not counted as a change.
 			n.Value = trailingBlank.ReplaceAllString(n.Value, "")
 		}
-		s := vsoRe.ReplaceAllString(n.Value, "##ci[")
+		s := vsoRe.ReplaceAllString(n.Value, "##mz[")
 		s = strings.ReplaceAll(s, "%AZP25", "%25")
 		s = varRe.ReplaceAllStringFunc(s, func(v string) string {
 			return "System." + vars[strings.ToLower(v[len("System."):])]
@@ -339,7 +339,7 @@ func (c *converter) set(n *yaml.Node, v string) {
 // todo adds a TODO head comment to n, after any comment already there. A TODO that n carries
 // already, from an earlier run, is not added again.
 func (c *converter) todo(n *yaml.Node, reason, orig string) {
-	s := "# TODO(ci-migrate): " + reason
+	s := "# TODO(minzo-migrate): " + reason
 	if slices.Contains(strings.Split(n.HeadComment, "\n"), s) {
 		return
 	}

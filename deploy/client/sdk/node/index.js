@@ -2,7 +2,7 @@
 //
 // @ci/task-sdk: the Node SDK of plugin tasks (docs/plugin-sdk.md, ADR 0029). The agent ships it
 // and puts it on NODE_PATH, so a bundle need not vendor it. It reads the environment contract and
-// writes ##ci[...] logging commands on stdout; it has no dependencies.
+// writes ##mz[...] logging commands on stdout; it has no dependencies.
 'use strict';
 
 const fs = require('fs');
@@ -39,7 +39,7 @@ function command(name, props, message) {
   const list = Object.entries(props || {})
     .filter(([, v]) => v !== undefined && v !== null && v !== '')
     .map(([k, v]) => `${k}=${escape(v)}`);
-  process.stdout.write(`##ci[${name}${list.length ? ' ' + list.join(';') : ''}]${escape(message ?? '')}\n`);
+  process.stdout.write(`##mz[${name}${list.length ? ' ' + list.join(';') : ''}]${escape(message ?? '')}\n`);
 }
 
 function getInput(name, required) {

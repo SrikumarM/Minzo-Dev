@@ -25,7 +25,7 @@ import (
 const (
 	oidcSecretPurpose = "oidc.clientSecret"
 	oidcLoginPurpose  = "oidc.login"
-	oidcCookie        = "__Host-ci_oidc"
+	oidcCookie        = "__Host-mz_oidc"
 	callbackPath      = "/api/auth/oidc/callback"
 )
 

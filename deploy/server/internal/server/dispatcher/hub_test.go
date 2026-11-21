@@ -47,7 +47,7 @@ func TestHub(t *testing.T) {
 	}
 
 	time.Sleep(300 * time.Millisecond) // past a few quiet pings: the connection must still deliver
-	if _, err := db.Exec(ctx, "SELECT pg_notify('ci_dispatch', '1')"); err != nil {
+	if _, err := db.Exec(ctx, "SELECT pg_notify('mz_dispatch', '1')"); err != nil {
 		t.Fatal(err)
 	}
 	if !woken(one, 2*time.Second) || woken(two, 200*time.Millisecond) {

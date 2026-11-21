@@ -69,7 +69,7 @@ This record explains how the server keeps copies of git repositories, how an age
 | A temporary repository per run holding only its pinned commits | High | Disk and fetch cost per run, and cleanup on every replica. |
 | Credentials in the clone URL or a credential helper script | Low | A URL shows in process lists and git error text; a helper adds a file per call. |
 | Webhook replay and dedup in memory | Low | Each replica would see a different set; a delivery retried to another replica would start a second run. |
-| A `LISTEN ci_trigger` connection per replica | Low | A third connection outside the pool for at most 1 s of latency between replicas. |
+| A `LISTEN mz_trigger` connection per replica | Low | A third connection outside the pool for at most 1 s of latency between replicas. |
 | The leader compiles scheduled runs itself | Low | Hundreds of schedules at one minute would delay the next minutes; queued events spread the work over every replica. |
 | Run number from `max(number) + 1` | Low | Two concurrent creations read the same maximum. |
 | A Go git library (go-git) | Medium | Outside the dependency budget; the CLI is needed anyway for `http-backend`. |

@@ -35,5 +35,5 @@ for _ in $(seq 1 20); do
   sleep 3
 done
 
-echo "##ci[task.logissue type=error]health check failed for $IMAGE"
+echo "##mz[task.logissue type=error]health check failed for $IMAGE"
 exit 1

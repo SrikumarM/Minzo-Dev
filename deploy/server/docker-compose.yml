@@ -12,7 +12,7 @@
 # agent binaries in ./agents (see Dockerfile). Reachable ports: MZ_PORT (people and agents), and
 # every agent must reach the bucket (MZ_S3_PUBLIC_ENDPOINT; with the on-prem store, MZ_S3_PORT).
 # To run it beside another stack, give it its own project name and ports:
-#   COMPOSE_PROJECT_NAME=ci-test MZ_PORT=18443 MZ_S3_PORT=18333 docker compose up -d --build
+#   COMPOSE_PROJECT_NAME=minzo-test MZ_PORT=18443 MZ_S3_PORT=18333 docker compose up -d --build
 name: ADO
 services:
   postgres:
@@ -56,7 +56,7 @@ services:
   #     - -c
   #     - |
   #       for i in $$(seq 1 40); do
-  #         out=$$(echo 's3.bucket.create -name ci-artifacts' | weed shell -master=objects:9333 2>&1)
+  #         out=$$(echo 's3.bucket.create -name minzo-artifacts' | weed shell -master=objects:9333 2>&1)
   #         echo "$$out" | tail -2
   #         echo "$$out" | grep -qiE 'created bucket|exist' && exit 0
   #         sleep 5
@@ -100,9 +100,9 @@ services:
       AWS_ACCESS_KEY_ID: ${MZ_S3_ACCESS_KEY:-}
       AWS_SECRET_ACCESS_KEY: ${MZ_S3_SECRET:-}
     volumes:
-      - git-cache:/var/lib/ci/git
+      - git-cache:/var/lib/minzo/git
       # Local backup destinations (MZ_BACKUP_DIR). A backup here is on the database's host: copy it off it.
-      - backups:/var/lib/ci/backups
+      - backups:/var/lib/minzo/backups
 
 volumes:
   postgres-data:

@@ -23,7 +23,7 @@ private or loopback issuer". **Test** fetches the discovery document and reports
 
 1. `POST /api/auth/oidc/{id}/start` (public, CSRF header) makes the state, nonce and PKCE verifier,
    seals them with the provider id, the `next` path and a 10-minute expiry into the cookie
-   `__Host-ci_oidc` (purpose `oidc.login`), and answers the authorization URL. The SPA navigates to
+   `__Host-mz_oidc` (purpose `oidc.login`), and answers the authorization URL. The SPA navigates to
    it. Nothing is stored in the database, so any replica can finish the flow.
 2. The provider redirects to `GET /api/auth/oidc/callback`. That route is mounted outside the route
    table, like the webhook route, because a redirect carries no `X-Requested-With`. The state cookie

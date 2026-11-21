@@ -46,7 +46,7 @@ test('the header and the summary card of a finished run', async ({ page }) => {
 
 test('View change shows the commit and its changed files', async ({ page }) => {
   const r = run('redeploy');
-  const detail = await (await page.request.get(`/api/runs/${r.id}`, { headers: { 'X-Requested-With': 'ci' } })).json();
+  const detail = await (await page.request.get(`/api/runs/${r.id}`, { headers: { 'X-Requested-With': 'minzo' } })).json();
   await page.goto(`/runs/${r.id}`);
   await page.getByRole('button', { name: 'View change' }).click();
   const dialog = page.getByRole('dialog', { name: 'Change' });
@@ -85,7 +85,7 @@ test('Parameters shows what the run was queued with', async ({ page }) => {
 
 test('the Repositories table lists the pinned repository with its version', async ({ page }) => {
   const r = run('redeploy');
-  const detail = await (await page.request.get(`/api/runs/${r.id}`, { headers: { 'X-Requested-With': 'ci' } })).json();
+  const detail = await (await page.request.get(`/api/runs/${r.id}`, { headers: { 'X-Requested-With': 'minzo' } })).json();
   await page.goto(`/runs/${r.id}`);
   const table = page.getByRole('region', { name: 'Repositories', exact: true }).getByRole('table');
   await expect(table.getByRole('columnheader')).toHaveText(['Resource name', 'Repository', 'Branch/Tag', 'Version', 'Related']);

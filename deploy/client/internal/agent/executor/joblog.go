@@ -102,7 +102,7 @@ const hiddenScript = "(the script declares a secret, so it is not shown)"
 // which the masker learns only when the script runs.
 func hideSecretScript(text string) string {
 	l := strings.ToLower(text)
-	if strings.Contains(l, "##ci[") && (strings.Contains(l, "setsecret") || strings.Contains(l, "issecret")) {
+	if strings.Contains(l, "##mz[") && (strings.Contains(l, "setsecret") || strings.Contains(l, "issecret")) {
 		return hiddenScript
 	}
 	return text

@@ -71,7 +71,7 @@ The same work in a script step, which is the supported way:
 steps:
   - bash: |
       conda create --yes --name build-py311 python=3.11 numpy pandas
-      echo "##ci[task.prependpath]$(conda info --base)/envs/build-py311/bin"
+      echo "##mz[task.prependpath]$(conda info --base)/envs/build-py311/bin"
 ```
 
 ## Migrating

@@ -99,7 +99,7 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 				return err
 			}
 			log.Info("seeded the sign-in policy's idle timeout from MZ_SESSION_TTL",
-				"ci_session_ttl", cfg.SessionTTL, "idleMinutes", m)
+				"mz_session_ttl", cfg.SessionTTL, "idleMinutes", m)
 		}
 	}
 	roles, err := rbac.NewCache(ctx, pool)

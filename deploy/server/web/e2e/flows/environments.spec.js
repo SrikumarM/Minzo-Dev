@@ -15,7 +15,7 @@ let release; // {id, agentId}
 // asAdmin is an API client signed in as admin, with the session the harness made for it.
 const asAdmin = (playwright) => {
   const { sessions, sessionCookie } = seed();
-  const headers = { 'X-Requested-With': 'ci', Cookie: `${sessionCookie}=${sessions.admin}` };
+  const headers = { 'X-Requested-With': 'minzo', Cookie: `${sessionCookie}=${sessions.admin}` };
   return playwright.request.newContext({ baseURL: 'http://localhost:8080', extraHTTPHeaders: headers });
 };
 

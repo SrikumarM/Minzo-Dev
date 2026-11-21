@@ -14,7 +14,7 @@ function stub(answer) {
   return calls;
 }
 
-test('every call sends X-Requested-With: ci, a GET and a POST', async () => {
+test('every call sends X-Requested-With: minzo, a GET and a POST', async () => {
   const calls = stub({ status: 200, body: { items: [] } });
   assert.deepEqual(await api('/api/projects'), { items: [] });
   await api('/api/me/tokens', { method: 'POST', body: { name: 'ci' } });

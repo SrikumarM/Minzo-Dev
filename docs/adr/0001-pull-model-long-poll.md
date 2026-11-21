@@ -27,7 +27,7 @@ model.
   and a drain flag.
 - On errors the agent backs off from 1 s up to 60 s with jitter.
 - **Wake-up (decided in M5):** a held poll keeps no database connection. A trigger on the
-  dispatch table sends `NOTIFY ci_dispatch` with the pool id whenever a dispatch is queued. Each
+  dispatch table sends `NOTIFY mz_dispatch` with the pool id whenever a dispatch is queued. Each
   replica holds one `LISTEN` connection and wakes every poll held on that pool, which then tries
   to claim. After the listener reconnects it wakes every held poll on that replica, because
   notifications sent while it was disconnected are lost. Details and the rejected alternatives

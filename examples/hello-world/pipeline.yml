@@ -10,7 +10,7 @@ steps:
   - script: echo "Hello from $(Agent.Name) building $(Build.SourceBranchName) @ $(Build.SourceVersion)"
     displayName: Say hello
   - bash: |
-      echo "##ci[task.setvariable variable=greeting]hello"
+      echo "##mz[task.setvariable variable=greeting]hello"
       echo "##[group]Environment"
       env | sort
       echo "##[endgroup]"

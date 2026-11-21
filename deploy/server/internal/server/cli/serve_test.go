@@ -81,13 +81,13 @@ func post(t *testing.T, url, bearer string, body, out any) int {
 // TestServeAgents covers downloads and the shutdown of held polls (U6).
 func TestServeAgents(t *testing.T) {
 	dir := t.TempDir()
-	binary := bytes.Repeat([]byte("ci-agent"), 4<<20) // 32 MiB: more than the socket buffers hold
+	binary := bytes.Repeat([]byte("minzocli"), 4<<20) // 32 MiB: more than the socket buffers hold
 	if err := os.WriteFile(filepath.Join(dir, "minzo-client-linux-amd64"), binary, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	url := storetest.Database(t, false)
 	s := startServe(t, map[string]string{"MZ_DATABASE_URL": url, "MZ_LISTEN": "127.0.0.1:0", "MZ_AGENT_DIR": dir,
-		"MZ_PUBLIC_URL": publicURL, "MZ_MASTER_KEY": masterKey, "MZ_S3_BUCKET": "ci-artifacts"})
+		"MZ_PUBLIC_URL": publicURL, "MZ_MASTER_KEY": masterKey, "MZ_S3_BUCKET": "minzo-artifacts"})
 
 	r, _ := http.NewRequest("GET", s.base+"/download/minzo-client-linux-amd64", nil)
 	r.Header.Set("Range", "bytes=0-7")
@@ -97,7 +97,7 @@ func TestServeAgents(t *testing.T) {
 	}
 	part, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusPartialContent || string(part) != "ci-agent" {
+	if resp.StatusCode != http.StatusPartialContent || string(part) != "minzocli" {
 		t.Fatalf("range: %d %q", resp.StatusCode, part)
 	}
 	for _, name := range []string{"minzo-client-windows-amd64.exe", "minzo-server", "..%2fetc%2fpasswd"} {
@@ -223,7 +223,7 @@ func TestServeGit(t *testing.T) {
 	}
 
 	s := startServe(t, map[string]string{"MZ_DATABASE_URL": url, "MZ_LISTEN": "127.0.0.1:0", "MZ_GIT_CACHE_DIR": t.TempDir(),
-		"MZ_PUBLIC_URL": publicURL, "MZ_MASTER_KEY": masterKey, "MZ_S3_BUCKET": "ci-artifacts"})
+		"MZ_PUBLIC_URL": publicURL, "MZ_MASTER_KEY": masterKey, "MZ_S3_BUCKET": "minzo-artifacts"})
 	if code := post(t, s.base+"/api/hooks/999", "", map[string]string{}, nil); code != http.StatusUnauthorized {
 		t.Fatalf("POST /api/hooks/999: %d, want 401", code)
 	}

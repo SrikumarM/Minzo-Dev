@@ -16,7 +16,7 @@ async function type(page, editor, text) {
 
 test.use({ storageState: as('admin'), allowCalls: ['409 /api/projects/web/pipelines/', '502 /api/projects/web/pipelines/'] });
 
-const H = { 'X-Requested-With': 'ci' };
+const H = { 'X-Requested-With': 'minzo' };
 
 test('Edit opens the YAML editor: it validates the text and Save commits it, showing the host refusal', async ({ page }) => {
   await page.goto(`/p/web/pipelines/${seed().pipelines.broken}`);

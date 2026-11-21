@@ -35,7 +35,7 @@ To run a script file, call it from `script`, or use `BashScript@1`, `PowerShellS
 ## Outputs
 
 None of its own. A script can set output variables with
-`##ci[task.setvariable variable=<name>;isOutput=true]<value>`. Later steps in the job read
+`##mz[task.setvariable variable=<name>;isOutput=true]<value>`. Later steps in the job read
 them as `$(<stepName>.<name>)`.
 
 ## Behaviour
@@ -57,12 +57,12 @@ them as `$(<stepName>.<name>)`.
 5. On Windows, a batch file started from the script without `call` replaces the script. The
    lines after it never run. Tools such as `npm` are batch files on Windows, so write
    `call npm ci`.
-6. Output lines go through the `##ci` command parser, then the secret masker, then to the log.
+6. Output lines go through the `##mz` command parser, then the secret masker, then to the log.
 7. The step result:
    - Exit code `0`: Succeeded.
    - Any other exit code: Failed.
    - `failOnStderr: true` and at least one line on stderr: Failed.
-   - A `##ci[task.complete result=...]` command sets the result explicitly.
+   - A `##mz[task.complete result=...]` command sets the result explicitly.
 8. The step keys `timeoutInMinutes`, `retryCountOnTaskFailure` and `continueOnError` apply as
    for every step. `continueOnError: true` turns a failure into SucceededWithIssues.
 

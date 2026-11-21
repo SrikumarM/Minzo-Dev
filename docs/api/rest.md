@@ -40,13 +40,13 @@ Field names in the response examples follow the data model. The examples show th
 | Item | Rule |
 |---|---|
 | Base URL | `https://ci.example.internal/api` |
-| Agent downloads | `GET /download/{name}` serves `minzo-client-linux-amd64` and `minzo-client-windows-amd64.exe` without sign-in, `minzo-client-linux-amd64.tar.gz`, `install-agent.sh` and `install-agent.ps1` (since 2026-11-01, [ADR 0041](../adr/0041-agent-downloads-page.md)), and the same files under their names from before the rename, `ci-agent-linux-amd64` and `ci-agent-windows-amd64.exe` ([ADR 0032](../adr/0032-product-name-agenthall.md)); any other name is `404` ([../agents.md](../agents.md)) |
+| Agent downloads | `GET /download/{name}` serves `minzo-client-linux-amd64` and `minzo-client-windows-amd64.exe` without sign-in, `minzo-client-linux-amd64.tar.gz`, `install-agent.sh` and `install-agent.ps1` (since 2026-11-01, [ADR 0041](../adr/0041-agent-downloads-page.md)); any other name is `404` ([../agents.md](../agents.md)) |
 | Other paths | A `GET` outside `/api/` and `/download/` answers the web UI's page, never a JSON `404` ([../web-ui.md](../web-ui.md)) |
 | Format | JSON, UTF-8. Send `Content-Type: application/json` with a body |
 | Timestamps | RFC 3339, UTC: `2026-10-20T08:40:02Z` |
 | Auth, browser | Session cookie from `POST /api/auth/login` (`HttpOnly`, `Secure`, `SameSite=Strict`) |
 | Auth, scripts | `Authorization: Bearer <api token>` |
-| CSRF | Login, and every mutation (`POST`, `PATCH`, `DELETE`) authenticated by the session cookie, sends `X-Requested-With: ci`. Calls with an API token do not need it |
+| CSRF | Login, and every mutation (`POST`, `PATCH`, `DELETE`) authenticated by the session cookie, sends `X-Requested-With: minzo`. Calls with an API token do not need it |
 | Permissions | Every route declares its permission, a catalogue id such as `runs.view` ([GET /api/permissions](#get-apipermissions)), checked by `rbac.Require`. See [../rbac.md](../rbac.md#enforcement) |
 | Own scope | A role grants a permission at All or at Own. At Own, a list keeps only the caller's own items, an item outside the caller's view scope answers `404 not_found` as if it did not exist, and an action on a visible item the caller does not own answers `403 own_scope` ([../rbac.md](../rbac.md#scopes-all-and-own)) |
 | Bodies | At most 1 MiB. Unknown fields are rejected with `400 bad_request` |
@@ -57,7 +57,7 @@ A typical script call:
 ```bash
 curl -sS -X POST https://ci.example.internal/api/runs/1234/cancel \
   -H "Authorization: Bearer $MZ_API_TOKEN" \
-  -H "X-Requested-With: ci"
+  -H "X-Requested-With: minzo"
 ```
 
 ## Errors
@@ -144,19 +144,19 @@ GET /api/agents?limit=50&cursor=eyJpZCI6NTd9
 
 ### POST /api/auth/login
 
-Permission: none. Needs `X-Requested-With: ci`. Rate limited ([../rbac.md](../rbac.md#login-rate-limit)). The username matches in any letter case.
+Permission: none. Needs `X-Requested-With: minzo`. Rate limited ([../rbac.md](../rbac.md#login-rate-limit)). The username matches in any letter case.
 
 ```http
 POST /api/auth/login
 Content-Type: application/json
-X-Requested-With: ci
+X-Requested-With: minzo
 
 {"username": "rm.lee", "password": "…"}
 ```
 
 ```http
 HTTP/1.1 200 OK
-Set-Cookie: __Host-ci_session=…; Path=/; HttpOnly; Secure; SameSite=Strict
+Set-Cookie: __Host-mz_session=…; Path=/; HttpOnly; Secure; SameSite=Strict
 
 {"user": {"id": 3, "username": "rm.lee", "displayName": "R. Lee", "email": "rm.lee@example.internal",
           "disabled": false, "mustChangePassword": false,
@@ -231,7 +231,7 @@ Permission: a signed-in caller; the route takes no user id, so it reads the call
 
 ### PUT /api/me/preferences
 
-Permission: a signed-in caller, own preferences only (a session needs `X-Requested-With: ci`). Replaces the document; a field the body leaves out takes its default, and an unknown field is `400 bad_request`. Response `200` with the stored document. Audited as `user.preferences_update`.
+Permission: a signed-in caller, own preferences only (a session needs `X-Requested-With: minzo`). Replaces the document; a field the body leaves out takes its default, and an unknown field is `400 bad_request`. Response `200` with the stored document. Audited as `user.preferences_update`.
 
 | Field | Values |
 |---|---|
@@ -2233,7 +2233,7 @@ Permission: `connections.view` to list, `connections.create`, `connections.edit`
 ```http
 POST /api/connections
 Content-Type: application/json
-X-Requested-With: ci
+X-Requested-With: minzo
 
 {
   "project": "platform",
@@ -2936,11 +2936,11 @@ Since 2026-11-06 ([ADR 0048](../adr/0048-oidc-sso-and-totp-mfa.md)). Sign-in thr
 
 ### GET /api/auth/sso
 
-Permission: none. Needs `X-Requested-With: ci`. The sign-in page's buttons: `{"providers": [{"id": 1, "label": "Sign in with Corp"}]}`, enabled providers only.
+Permission: none. Needs `X-Requested-With: minzo`. The sign-in page's buttons: `{"providers": [{"id": 1, "label": "Sign in with Corp"}]}`, enabled providers only.
 
 ### POST /api/auth/oidc/{id}/start
 
-Permission: none. Needs `X-Requested-With: ci`. Body `{"next": "/p/web"}` (optional; a path on this site, anything else becomes `/`). Sets the cookie `__Host-ci_oidc` (`SameSite=Lax`, ten minutes) that seals the state, nonce and PKCE verifier, and answers `{"url": "https://idp…/authorize?…"}` for the browser to go to. `404` for an unknown or disabled provider, `409 no_public_url` without `MZ_PUBLIC_URL`, `502 provider_unreachable` when discovery fails.
+Permission: none. Needs `X-Requested-With: minzo`. Body `{"next": "/p/web"}` (optional; a path on this site, anything else becomes `/`). Sets the cookie `__Host-mz_oidc` (`SameSite=Lax`, ten minutes) that seals the state, nonce and PKCE verifier, and answers `{"url": "https://idp…/authorize?…"}` for the browser to go to. `404` for an unknown or disabled provider, `409 no_public_url` without `MZ_PUBLIC_URL`, `502 provider_unreachable` when discovery fails.
 
 ### GET /api/auth/oidc/callback
 
@@ -2948,7 +2948,7 @@ Permission: none; the provider redirects the browser here, so no `X-Requested-Wi
 
 ### POST /api/auth/mfa
 
-Permission: none. Needs `X-Requested-With: ci`. Body `{"token": "…", "code": "123456"}`; `code` is a 6-digit TOTP code or a recovery code (`abcd-efgh-ijkl-mnop`, case and dashes ignored). Counts against the login limits. Answers like a login: `200` with the session cookie and `{"user": …}`. A code works once. `401 unauthorized` for a wrong or used code, `401 mfa_expired` for an expired or forged token or one from before a password change, `429 rate_limited`.
+Permission: none. Needs `X-Requested-With: minzo`. Body `{"token": "…", "code": "123456"}`; `code` is a 6-digit TOTP code or a recovery code (`abcd-efgh-ijkl-mnop`, case and dashes ignored). Counts against the login limits. Answers like a login: `200` with the session cookie and `{"user": …}`. A code works once. `401 unauthorized` for a wrong or used code, `401 mfa_expired` for an expired or forged token or one from before a password change, `429 rate_limited`.
 
 Since 2026-11-11 ([ADR 0051](../adr/0051-two-step-resync-and-self-reset.md)) the body may add `"code2"`: then `code` and `code2` are two consecutive TOTP codes, the second the one the app shows now, and the call resyncs the device's clock (up to 10 minutes either way) and signs in. Codes at or before the last accepted one are refused with `401 unauthorized`. The audit row is `auth.login` with `"mfa": "resync"`.
 

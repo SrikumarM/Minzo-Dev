@@ -47,7 +47,7 @@ Allowed values column means any value.
 ## Outputs
 
 None of its own. A script can set output variables with
-`Write-Host "##ci[task.setvariable variable=<name>;isOutput=true]<value>"`. Later steps in
+`Write-Host "##mz[task.setvariable variable=<name>;isOutput=true]<value>"`. Later steps in
 the job read them as `$(<stepName>.<name>)`.
 
 ## Behaviour
@@ -72,7 +72,7 @@ the job read them as `$(<stepName>.<name>)`.
    `ignoreLASTEXITCODE: true` the `$LASTEXITCODE` check is left out. The check sits in
    `-Command`, not in the wrapper, because an `exit N` inside a dot-sourced file reaches the
    process as exit code 1.
-5. Output lines go through the `##ci` command parser, then the secret masker, then to the log.
+5. Output lines go through the `##mz` command parser, then the secret masker, then to the log.
    PowerShell can cut long error lines. A secret cut in the middle may then escape the masker,
    so keep secrets out of command lines that can end up in an error message.
 6. The step result:
@@ -81,7 +81,7 @@ the job read them as `$(<stepName>.<name>)`.
    - A non-zero exit code fails the step.
    - The `$LASTEXITCODE` check fails the step, unless `ignoreLASTEXITCODE: true`.
    - `failOnStderr: true` and at least one line on stderr or the error stream: Failed.
-   - A `##ci[task.complete result=...]` command sets the result explicitly.
+   - A `##mz[task.complete result=...]` command sets the result explicitly.
    - Otherwise the step succeeds.
 
 ### Shorthand

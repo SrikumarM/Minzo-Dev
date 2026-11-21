@@ -10,7 +10,7 @@ This record explains how M14 builds the SPA and ships it inside `ci-server`, how
 
 - No `web/` folder exists. `make web` only prints that the UI arrives in M14. docs/architecture.md section 4 embeds the SPA with `go:embed` and limits Go dependencies; this milestone adds none.
 - Agents send log batches about once a second through `AddLogLines`. `log_lines` is keyed by `(dispatch_id, step_seq, line_no)`, and only the paged log route reads it. ADR 0016 notes that live logs need a fan-out.
-- A browser signs in with the `__Host-ci_session` cookie (HttpOnly, Secure, SameSite=Strict) and sends `X-Requested-With: ci` on login and mutations (ADR 0012). Permissions are judged per project under the docs/rbac.md override rule.
+- A browser signs in with the `__Host-mz_session` cookie (HttpOnly, Secure, SameSite=Strict) and sends `X-Requested-With: minzo` on login and mutations (ADR 0012). Permissions are judged per project under the docs/rbac.md override rule.
 - docs/web-ui.md section 16 leaves thirteen API additions (A1 to A13) and section 18 five open items to M14. The approve call checks eligibility inline in `decide()` (ADR 0018). A deployment job's environment lives only in the run's plan JSON. The halt rule already writes Skipped dispatch rows for later batches (ADR 0015).
 - `serve.go` sets no `WriteTimeout`, because of the git proxy. The lint walk covers every folder except `.git` and `bin`; the licence lint reads Go modules only (TD-33).
 - Allowed licences are Apache-2.0, MIT, BSD and ISC, for npm packages and fonts alike. Scale: about 500 agents, about 200 concurrent dispatches, N replicas with no stickiness.
@@ -37,7 +37,7 @@ This record explains how M14 builds the SPA and ships it inside `ci-server`, how
 
 - `index.html`, the placeholder and assets carry `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`, plus `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`. API JSON keeps `no-store` and gets no CSP.
 - `index.html` has no inline script or style. Icons are inline SVG elements. Server text renders as React text children, never as HTML.
-- The SPA authenticates only with the session cookie and sends `X-Requested-With: ci` on every call. Browser storage holds only `ci.lastProject`, read and written inside try/catch.
+- The SPA authenticates only with the session cookie and sends `X-Requested-With: minzo` on every call. Browser storage holds only `ci.lastProject`, read and written inside try/catch.
 
 **Live logs over SSE**
 

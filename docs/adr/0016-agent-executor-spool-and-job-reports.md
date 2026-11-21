@@ -13,7 +13,7 @@ This record explains how an agent runs a claimed job and how its results reach t
 - Since M5 an agent claims a job, but a placeholder fails it at once (TD-37). Since M7 the scheduler sends complete job messages: steps, variables, repositories pinned to the git proxy.
 - The agent API has four routes. The protocol designs three more for step records, log batches and runtime variables, and `complete` revokes the job token, so every report must land before it.
 - A step may print without limit, start background children, ignore signals, or run for hours. The server may be unreachable for a while. The service may be stopped mid-job.
-- Agents run on Linux (systemd, user `ci-agent`) and Windows (service, LocalSystem). Tests run in a Linux container.
+- Agents run on Linux (systemd, user `minzo-client`) and Windows (service, LocalSystem). Tests run in a Linux container.
 - Secrets must not leave the agent unmasked, and a value marked secret at runtime is masked from that line on ([security.md](../security.md)).
 - Scale: about 500 agents, one job each. Go dependencies: the standard library, `pgx/v5` and `golang.org/x/sys`.
 
@@ -34,7 +34,7 @@ This record explains how an agent runs a claimed job and how its results reach t
 
 **Output path**
 
-- Both pipes of a step feed one line reader. Each line goes through the `##ci` parser, then the masker, then to a spool file `<work>/_spool/<dispatchId>.jsonl`, in that order. A secret set by a command is added to the masker before its own line is masked.
+- Both pipes of a step feed one line reader. Each line goes through the `##mz` parser, then the masker, then to a spool file `<work>/_spool/<dispatchId>.jsonl`, in that order. A secret set by a command is added to the masker before its own line is masked.
 - Command effects that change variables are buffered and applied after the step, so a step never sees its own changes.
 - An uploader goroutine tails the spool and posts one step's lines at a time: up to 200 lines or about 768 KiB of JSON, sent when full, 1 s after the first unsent line, or at step end. A post that fails on the network or with `5xx`, `404`, `405`, `408` or `429` is retried with back-off from the same line number; any other `4xx` but `401` is dropped with one job warning, because the same body would get the same answer. After line 1,000,000 of a dispatch the agent sends one marker line and nothing more. The server keeps the first copy of each `(dispatch, step, line)`, so a resend creates nothing.
 - Every line is spooled, not only the backlog of an outage. One path covers the normal and the outage case, order is the file's order, and memory stays flat.

@@ -2,7 +2,7 @@
 
 > Status: Accepted 2026-11-05.
 
-An operator could back up AgentHall only with their own `pg_dump` cron on the database host.
+An operator could back up the server only with their own `pg_dump` cron on the database host.
 Nothing was encrypted unless they added it, nothing was kept in a known place, and a restore was
 a manual procedure that nobody had tested.
 
@@ -47,11 +47,29 @@ key, except during a restore, when it is held only in memory. Only the Go standa
 - The header records the format version, the recipient key fingerprint, the server version, the
   schema version (the last applied migration), and an HMAC fingerprint of `MZ_MASTER_KEY`. It
   never records the key itself.
-- `agenthall-server backup keygen --out <file>` writes a new private key with mode 0600 and prints
+- `minzo-server backup keygen --out <file>` writes a new private key with mode 0600 and prints
   the public key.
+- The file is **format 2**, and every cryptographic input belongs to the format rather than to the
+  server, so a reader that knows the format knows these and no others:
+
+  | Where | Value | Role |
+  |---|---|---|
+  | `crypt.go` magic | `MINZO-BACKUP\n` | the file's first bytes; the reader matches them whole |
+  | `Header.Format` | `2` | the version in the cleartext header |
+  | HPKE `info` | `minzo backup v2\n` | prepended to the header JSON when the file key is sealed; the wrong `info` and the file key does not unseal at all |
+  | public key text | `minzo-backup-public:` | the text form of the X25519 public key a job stores |
+  | private key text | `minzo-backup-private:` | the text form of the private key an operator keeps offline |
+  | master key HMAC label | `minzo backup master key fingerprint` | the fixed label behind `MasterKeyFingerprint`, whose output each header carries and a restore recomputes |
+  | object key suffix | `.minzo-backup` | the stored object's name |
+  | destination probe | `.minzo-probe` | the write-then-delete reachability test on a destination |
+
+  Only this format is read. The magic sits outside the HPKE `info` and outside the chunks'
+  additional data, so nothing else binds it to the header: `ReadHeader` refuses a file whose magic
+  and `Format` disagree, and refuses any unknown `Format`, rather than reading it as whichever
+  would open. That mismatch is a lever for an attacker, not a legacy case.
 
 **Restore from the command line, into a fresh container.**
-`agenthall-server restore --destination-url s3://bucket/key --key private.key` (or `--file` for a
+`minzo-server restore --destination-url s3://bucket/key --key private.key` (or `--file` for a
 local copy) runs before `serve`. It refuses a database that already has tables unless `--force` is
 given. It then restores and migrates up to the current schema.
 

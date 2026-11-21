@@ -2,7 +2,7 @@
 #
 # TaskSdk: the PowerShell SDK of plugin tasks (docs/plugin-sdk.md, ADR 0029). The agent ships it
 # and puts its folder first on PSModulePath, so a bundle runs Import-Module TaskSdk. It has the
-# surface of the Node SDK: it reads the environment contract and writes ##ci[...] logging commands.
+# surface of the Node SDK: it reads the environment contract and writes ##mz[...] logging commands.
 
 # Secrets reach the process as MZ_SECRET_<NAME>. They are captured and deleted on import, so a
 # child process the task starts does not inherit them.
@@ -31,7 +31,7 @@ function Write-TaskCommand([string]$Command, [System.Collections.Specialized.Ord
     }
     $head = $Command
     if ($list.Count -gt 0) { $head += ' ' + ($list -join ';') }
-    [Console]::Out.WriteLine("##ci[$head]$(ConvertTo-TaskEscaped $Message)")
+    [Console]::Out.WriteLine("##mz[$head]$(ConvertTo-TaskEscaped $Message)")
 }
 
 function Get-TaskInput {

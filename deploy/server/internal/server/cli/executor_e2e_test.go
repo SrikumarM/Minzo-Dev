@@ -36,7 +36,7 @@ const tenThousand = `for i in $(seq 1 10000); do echo "line $i"; done`
 const executorPipeline = `pool: linux-docker-builds
 steps:
   - bash: |
-      echo "##ci[task.setsecret]s3cr3t-value"
+      echo "##mz[task.setsecret]s3cr3t-value"
       echo "token=s3cr3t-value"
     displayName: Mask a secret
   - bash: '` + tenThousand + `'
@@ -44,7 +44,7 @@ steps:
 `
 
 // TestExecutorAcceptance is the M8 roadmap acceptance on Linux (R41, AE1): an in-process agent
-// loop, wired as ci-agent run wires it, runs the hello-world pipeline against serve and a git host
+// loop, wired as minzo-client run wires it, runs the hello-world pipeline against serve and a git host
 // through the server's git proxy. The run succeeds, the timeline lists its four steps between Initialize job and Finalize job and their
 // logs read back through the API. A second pipeline masks a secret and prints 10,000 lines, all of
 // them stored, in no more than 2 s over the bare script (Success Criteria).
@@ -82,7 +82,7 @@ func TestExecutorAcceptance(t *testing.T) {
 	t.Cleanup(func() { gitCA, hostClient = "", http.DefaultClient })
 	gitCA, hostClient = host.CAFile, host.Client()
 	s := startServe(t, map[string]string{"MZ_DATABASE_URL": dbURL, "MZ_LISTEN": addr, "MZ_GIT_CACHE_DIR": t.TempDir(),
-		"MZ_PUBLIC_URL": "http://" + addr, "MZ_MASTER_KEY": masterKey, "MZ_S3_BUCKET": "ci-artifacts"})
+		"MZ_PUBLIC_URL": "http://" + addr, "MZ_MASTER_KEY": masterKey, "MZ_S3_BUCKET": "minzo-artifacts"})
 	e := &gitE2E{t: t, s: s, db: db, host: host, token: apiToken}
 	for path, body := range map[string]any{"/api/pools": map[string]string{"name": "linux-docker-builds"},
 		"/api/projects": map[string]string{"name": "shop"}} {

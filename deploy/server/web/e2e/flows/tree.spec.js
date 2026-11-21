@@ -4,9 +4,9 @@ import { test, expect, as, shot } from '../setup.mjs';
 test.use({ storageState: as('admin') });
 
 test('repositories fold into project folders that expand and collapse', async ({ page, request }) => {
-  const web = await (await request.get('/api/connections?project=web', { headers: { 'X-Requested-With': 'ci' } })).json();
+  const web = await (await request.get('/api/connections?project=web', { headers: { 'X-Requested-With': 'minzo' } })).json();
   const url = web.items.find((c) => c.name === 'web-git').url;
-  const made = await request.post('/api/connections', { headers: { 'X-Requested-With': 'ci' }, data: { project: 'Mixed-Case', name: 'tree-gh', kind: 'github', url, auth: { token: 'x' } } });
+  const made = await request.post('/api/connections', { headers: { 'X-Requested-With': 'minzo' }, data: { project: 'Mixed-Case', name: 'tree-gh', kind: 'github', url, auth: { token: 'x' } } });
   const { id } = await made.json();
   try {
     await page.route(`**/api/connections/${id}/repositories**`, (route) =>
@@ -35,6 +35,6 @@ test('repositories fold into project folders that expand and collapse', async ({
     await expect(page.getByRole('heading', { level: 1, name: 'Configure your pipeline' })).toBeVisible();
     await expect(page).toHaveURL(/repo=OD-IBE%2FCMS-MERN&branch=master/);
   } finally {
-    await request.delete(`/api/connections/${id}`, { headers: { 'X-Requested-With': 'ci' } });
+    await request.delete(`/api/connections/${id}`, { headers: { 'X-Requested-With': 'minzo' } });
   }
 });

@@ -25,7 +25,7 @@ New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
 if (Get-ChildItem -LiteralPath $path -Force | Select-Object -First 1) {
     $backup = Join-Path $backupDir ('{0:yyyyMMddHHmmss}.zip' -f (Get-Date))
     Compress-Archive -Path (Join-Path $path '*') -DestinationPath $backup
-    Write-Host "##ci[task.setvariable variable=backupFile]$backup"
+    Write-Host "##mz[task.setvariable variable=backupFile]$backup"
     Write-Host "Backup: $backup"
 } else {
     Write-Host 'Site folder empty: no backup taken (first deploy).'

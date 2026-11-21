@@ -167,7 +167,7 @@ API tokens are not affected by two-step sign-in.
 ## What is checked
 
 - The flow is the authorisation code flow with PKCE (S256), `state` and `nonce`. The state, nonce
-  and code verifier travel in an encrypted cookie, `__Host-ci_oidc`, for at most ten minutes.
+  and code verifier travel in an encrypted cookie, `__Host-mz_oidc`, for at most ten minutes.
 - The ID token must be signed with RS256, PS256 or ES256 by a key the provider publishes. `none`
   and HS256 are refused. Issuer, audience, authorised party, expiry and issue time (60 seconds of
   clock skew) and nonce are checked.

@@ -377,7 +377,7 @@ A successful login sets a session cookie. Its id is a row in `sessions`.
 
 | Property | Value |
 |---|---|
-| Name | `__Host-ci_session`: browsers accept it only with `Secure`, `Path=/` and no `Domain` |
+| Name | `__Host-mz_session`: browsers accept it only with `Secure`, `Path=/` and no `Domain` |
 | `HttpOnly` | yes: scripts cannot read it |
 | `Secure` | yes: sent over HTTPS only |
 | `SameSite` | `Strict` |
@@ -391,7 +391,7 @@ The cookie value is 32 random bytes; the `sessions` row stores only its SHA-256.
 Login, and every mutation (`POST`, `PATCH`, `DELETE`) authenticated by the session cookie, must send:
 
 ```
-X-Requested-With: ci
+X-Requested-With: minzo
 ```
 
 A cross-site form or image request cannot set this header. Together with `SameSite=Strict` it blocks cross-site request forgery. Without it the server answers `403 forbidden`. The SPA sends it on every call. Calls authenticated by an API token do not need it, because a browser never attaches a bearer token by itself.

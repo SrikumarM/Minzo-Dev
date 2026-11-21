@@ -272,7 +272,7 @@ func TestSeedDemoAuditVerifies(t *testing.T) {
 // rows, runs and agents show every state, and the expiring token renews.
 func TestSeedDemoListRoutes(t *testing.T) {
 	env, pool, _ := seeded(t)
-	env["MZ_LISTEN"], env["MZ_S3_BUCKET"] = "127.0.0.1:0", "ci-artifacts"
+	env["MZ_LISTEN"], env["MZ_S3_BUCKET"] = "127.0.0.1:0", "minzo-artifacts"
 	s := startServe(t, env)
 	demo, err := store.UserByName(ctx, pool, "demo.admin")
 	if err != nil {

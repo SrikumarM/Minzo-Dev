@@ -75,7 +75,7 @@
               "major": 1,
               "version": "1.0.0",
               "inputs": {
-                "script": "echo \"##[section]start\"\necho \"##ci[task.setvariable variable=startedAt]$(date -u +%FT%TZ)\"\n",
+                "script": "echo \"##[section]start\"\necho \"##mz[task.setvariable variable=startedAt]$(date -u +%FT%TZ)\"\n",
                 "targetType": "inline"
               }
             },

@@ -31,7 +31,7 @@ func TestIISWindows(t *testing.T) {
 		t.Skip("the test process is not elevated, so it cannot change IIS (TD-13)")
 	}
 	dir := t.TempDir()
-	name := fmt.Sprintf("ci-test-%d", time.Now().UnixNano())
+	name := fmt.Sprintf("minzo-test-%d", time.Now().UnixNano())
 	t.Cleanup(func() {
 		_ = exec.Command(appcmdPath(), "delete", "site", name).Run()
 		_ = exec.Command(appcmdPath(), "delete", "apppool", name).Run()

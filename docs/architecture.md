@@ -132,7 +132,7 @@ first production quarter.
                                      minzo-client (systemd unit / Windows service)
                                      register ─► heartbeat 10s ─► long-poll 30s ─► job:
                                      checkout (git via proxy) · tasks (native)
-                                     · ##ci parser · mask · log batches
+                                     · ##mz parser · mask · log batches
 ```
 
 ## 6. Component responsibilities
@@ -155,7 +155,7 @@ first production quarter.
 | Leader | `leader` | Holds `pg_try_advisory_lock(1)` on a dedicated connection with `idle_session_timeout = 15s`, pings it every 5 s, retries every 5 s when another replica leads; runs the watchdog, since M6 the cron runner, since M7 the scheduler, log and artifact retention, and since M14b the audit sealer, only while leading. Each term starts them anew. | every replica competes |
 | Scheduler | `scheduler` | Since M7: the reconcile loop (see [The reconcile loop](#the-reconcile-loop)). Carries each run from `queued` to one result: stage and job graph, server-side conditions and `$[ ]` values with their dependency contexts, variables and `counter()`, matrix and parallel copies with `maxParallel`, job messages, the deployment engine (targets, batches, the halt rule, outcome hooks), server jobs, the cancel cascade, fork authorization and the fork rules. Since M10 the stage gate: environment checks, approvals and their expiry, and exclusive locks; and `ManualApproval@1`. See [ADR 0015](adr/0015-scheduler-reconcile-deployments-and-status-outbox.md) and [ADR 0018](adr/0018-environment-checks-approvals-and-locks.md). | leader only |
 | Checks | `checks` | Since M10: validates an environment's check list (`branch_control`, `required_template`, `approval`, `exclusive_lock`) for the checks routes, and evaluates `branch_control` and `required_template` for the scheduler's stage gate, which runs each environment's checks in their stored order. Pure, no database. | every replica (validation), leader (evaluation) |
-| Dispatcher | `dispatcher` | Demand matching in Go, then the claim (`FOR UPDATE SKIP LOCKED`) for `jobs/next`; the wake-up hub, one `LISTEN ci_dispatch` connection per replica that wakes the polls held on a pool. See [ADR 0013](adr/0013-agent-registration-claims-and-liveness.md). | every replica |
+| Dispatcher | `dispatcher` | Demand matching in Go, then the claim (`FOR UPDATE SKIP LOCKED`) for `jobs/next`; the wake-up hub, one `LISTEN mz_dispatch` connection per replica that wakes the polls held on a pool. See [ADR 0013](adr/0013-agent-registration-claims-and-liveness.md). | every replica |
 | Agent API | `api` | `/api/agent/v1`, with its own route table and gate that accept only agent credentials: register, heartbeat, poll and complete since M5; timeline, logs and variables since M8; artifact presign, commit and resolve since M9; cache restore, save and commit since M12; task bundles since plugin tasks, after v1. Externals are post-v1. See [api/agent-protocol.md](api/agent-protocol.md). | every replica |
 | Git proxy | `gitproxy` | Since M6: `git http-backend` through `net/http/cgi`; job-token auth; protocol v2 `fetch` only, only for SHAs pinned in the run; no ref listing. See [api/agent-protocol.md](api/agent-protocol.md#git-smart-http-proxy). | every replica |
 | Watchdog | `watchdog` | Every 15 s: mark agents offline (after a grace of one heartbeat timeout following any gap), fail their dispatches with `AgentLost`, fail queued dispatches pinned to an agent offline for 5 min (outcome hooks excepted: they wait for their agent until their `wait_until`), request cancel past `timeout_at` and fail with `TimedOut` after the cancel grace. Since M7 it also fails queued lifecycle dispatches pinned to a disabled agent (`AgentDisabled`) and queued dispatches whose deployment target is no longer the pinned agent's resource (`TargetRemoved`); since M10 that step also fails a fork run's queued dispatch pinned to an agent the fork rule now bars. Failing a dispatch clears its job token. | leader only |
@@ -195,7 +195,7 @@ and `scheduler` share them without an import cycle.
 | Reports | `agent/executor` | Spools every masked line to `_spool/<dispatchId>.jsonl`; one uploader sends step records, secret variables and log batches with retries. |
 | Tasks | `agent/executor` | Native script tasks (`CommandLine@1`, `BashScript@1`, `PowerShellScript@1`, `PythonRun@1`) since M8; `ArtifactPublish@1` and `ArtifactDownload@1` since M9; `SecureFileDownload@1` since M11. Since M12 the other Tier 1 tasks: the file and archive tasks, `ConfigTransform@1` with a Go XDT engine, `PipelineCache@1`, `Container@1` and `ComposeServices@1` over the `docker` CLI with a per-job docker config, `HttpRequest@1` through `internal/httptask`, and the IIS tasks over `appcmd` on Windows ([ADR 0020](adr/0020-tier1-tasks-connections-cache-and-server-http.md)). After v1, the node, pwsh, powershell and process handlers of plugin tasks, with the bundle cache and the embedded SDKs ([ADR 0029](adr/0029-plugin-tasks-import-and-agent-runtime.md)). |
 | Container | `agent/executor` | Container jobs after v1: the `Initialize containers` step creates the job's network, writes registry logins into the job's docker config, starts health-checked services, then the job container and the step targets with the work, tools and task folders mounted at their own paths; process-starting steps run through `docker exec` with values passed by name; the job's end and the agent's start remove them ([ADR 0030](adr/0030-container-jobs-same-path-mounts.md)). |
-| Logging commands | `agent/executor` | `##ci[...]` parser and `##[...]` formatting lines. See [logging-commands.md](logging-commands.md). |
+| Logging commands | `agent/executor` | `##mz[...]` parser and `##[...]` formatting lines. See [logging-commands.md](logging-commands.md). |
 | Masker | `mask` | One `strings.Replacer` over secret values and their base64 and URL-escaped forms, longest first; the server masks with the same package. |
 | Git | `agent/executor` | Checkout through the server proxy, the job token passed to git in its environment. |
 
@@ -226,7 +226,7 @@ and `scheduler` share them without an import cycle.
    approving an environment approval needs `approvals.decide` (checked in the handler behind the
    `approvals.view` gate; a listed `ManualApproval@1` approver needs only `approvals.view`), redeploying needs `runs.redeploy`. Webhooks carry no
    session; the signature is their authentication.
-6. **Stage selection.** The scheduler leader wakes on `NOTIFY ci_run` (or its 2 s tick), locks
+6. **Stage selection.** The scheduler leader wakes on `NOTIFY mz_run` (or its 2 s tick), locks
    the run row, starts every stage whose dependencies are final and whose `condition` (default
    `succeeded()`) is true, and writes the result in one transaction
    ([The reconcile loop](#the-reconcile-loop)).
@@ -240,7 +240,7 @@ and `scheduler` share them without an import cycle.
 9. **Dispatch.** An idle agent's `GET /api/agent/v1/jobs/next?wait=30` claims a matching queued
    dispatch with `FOR UPDATE SKIP LOCKED` and receives a JobMessage with a short-lived job token.
 10. **Execute and heartbeat.** The agent checks out through the git proxy, runs the steps, parses
-    `##ci` commands, masks secrets, and posts timeline updates and log batches. Every 10 s it
+    `##mz` commands, masks secrets, and posts timeline updates and log batches. Every 10 s it
     sends a heartbeat and receives cancel and drain instructions.
 11. **Artifacts.** To publish, the agent asks for a presigned PUT, uploads straight to object
     storage, then calls `commit`; the server checks the object size and stores the sha256. To
@@ -370,7 +370,7 @@ sequenceDiagram
   connection outside the pgx pool's normal churn. A transaction-pooling connection pooler in
   front of PostgreSQL breaks session locks and `LISTEN`; connect the leader directly or use
   session pooling.
-- Each replica also holds one `LISTEN ci_dispatch` connection outside the pool. A trigger on
+- Each replica also holds one `LISTEN mz_dispatch` connection outside the pool. A trigger on
   `dispatches` notifies it whenever a dispatch is queued, and it wakes the polls held on that
   pool. After a reconnect it wakes every held poll, because notifications sent while it was away
   are lost. It pings after 5 s without a notification, so a half-open connection is noticed.
@@ -386,7 +386,7 @@ sequenceDiagram
 The scheduler (since M7, [ADR 0015](adr/0015-scheduler-reconcile-deployments-and-status-outbox.md))
 runs on the leader and reconciles one run at a time.
 
-- **Wake-ups.** It holds one `LISTEN ci_run` connection of its own. Database triggers send the
+- **Wake-ups.** It holds one `LISTEN mz_run` connection of its own. Database triggers send the
   run id when a dispatch of the run finishes, whoever finished it (agent, watchdog or scheduler),
   when a run is created, when a cancel or a fork authorization is written, and when a user starts
   a manual stage. A row inserted already finished (a skipped batch) sends nothing.
@@ -473,48 +473,48 @@ format and endpoint are TBD. Suggested metrics:
 
 | Metric | Type | Labels | Why |
 |---|---|---|---|
-| `ci_dispatch_queue_depth` | gauge | `pool` | Work waiting for agents. |
-| `ci_dispatch_wait_seconds` | histogram | `pool` | Time from queued to claimed. |
-| `ci_agents_online` | gauge | `pool` | Fleet health. |
-| `ci_agent_lost_total` | counter | `pool` | Heartbeat losses. |
-| `ci_agent_heartbeat_age_seconds` | histogram | — | Early warning before agents go offline. |
-| `ci_approval_pending_age_seconds` | gauge | `environment` | Oldest approval waiting. |
-| `ci_runs_total` | counter | `result`, `reason` | Throughput and failure rate. |
-| `ci_run_duration_seconds` | histogram | `pipeline` | Pipeline performance. |
-| `ci_scheduler_is_leader` | gauge | `replica` | Exactly one replica should report 1. |
-| `ci_scheduler_last_tick_age_seconds` | gauge | — | Detects a stuck leader. |
-| `ci_webhook_requests_total` | counter | `kind`, `outcome` | Includes signature failures and replays. |
-| `ci_compile_errors_total` | counter | — | YAML and template errors. |
-| `ci_log_lines_ingested_total` | counter | — | Log volume and DB growth. |
-| `ci_git_mirror_fetch_seconds` | histogram | `connection` | Git host latency. |
-| `ci_git_poll_lag_seconds` | gauge | `connection` | Polls falling behind their interval. |
-| `ci_git_status_outbox_oldest_seconds` | gauge | — | Status posts stuck in the outbox. |
-| `ci_gitproxy_bytes_total` | counter | — | Server bandwidth. |
-| `ci_artifact_bytes_total` | counter | `op` | Storage traffic. |
-| `ci_db_pool_in_use` | gauge | — | Connection pressure. |
-| `ci_audit_unsealed_oldest_seconds` | gauge | — | Age of the oldest audit row the sealer has not chained. Sealing runs about once a second on the leader, so a growing age means no leader or a failing seal pass ([ADR 0022](adr/0022-roles-own-scope-robots-audit-chain-and-guide.md)). |
-| `ci_audit_verify_result` | gauge | `state` | 1 for the state of the last chain verify (`verified`, `broken`, `unchecked`), 0 for the others. |
-| `ci_registrations_total` | counter | `token` | Agent registrations through each registration token; a leaked value shows as registrations above the autoscaler's rate. |
-| `ci_access_denied_total` | counter | `reason` | Refused changes. `escalation` is a grant the caller does not hold; `last_admin` would leave no enabled global Admin ([rbac.md](rbac.md)). |
+| `mz_dispatch_queue_depth` | gauge | `pool` | Work waiting for agents. |
+| `mz_dispatch_wait_seconds` | histogram | `pool` | Time from queued to claimed. |
+| `mz_agents_online` | gauge | `pool` | Fleet health. |
+| `mz_agent_lost_total` | counter | `pool` | Heartbeat losses. |
+| `mz_agent_heartbeat_age_seconds` | histogram | — | Early warning before agents go offline. |
+| `mz_approval_pending_age_seconds` | gauge | `environment` | Oldest approval waiting. |
+| `mz_runs_total` | counter | `result`, `reason` | Throughput and failure rate. |
+| `mz_run_duration_seconds` | histogram | `pipeline` | Pipeline performance. |
+| `mz_scheduler_is_leader` | gauge | `replica` | Exactly one replica should report 1. |
+| `mz_scheduler_last_tick_age_seconds` | gauge | — | Detects a stuck leader. |
+| `mz_webhook_requests_total` | counter | `kind`, `outcome` | Includes signature failures and replays. |
+| `mz_compile_errors_total` | counter | — | YAML and template errors. |
+| `mz_log_lines_ingested_total` | counter | — | Log volume and DB growth. |
+| `mz_git_mirror_fetch_seconds` | histogram | `connection` | Git host latency. |
+| `mz_git_poll_lag_seconds` | gauge | `connection` | Polls falling behind their interval. |
+| `mz_git_status_outbox_oldest_seconds` | gauge | — | Status posts stuck in the outbox. |
+| `mz_gitproxy_bytes_total` | counter | — | Server bandwidth. |
+| `mz_artifact_bytes_total` | counter | `op` | Storage traffic. |
+| `mz_db_pool_in_use` | gauge | — | Connection pressure. |
+| `mz_audit_unsealed_oldest_seconds` | gauge | — | Age of the oldest audit row the sealer has not chained. Sealing runs about once a second on the leader, so a growing age means no leader or a failing seal pass ([ADR 0022](adr/0022-roles-own-scope-robots-audit-chain-and-guide.md)). |
+| `mz_audit_verify_result` | gauge | `state` | 1 for the state of the last chain verify (`verified`, `broken`, `unchecked`), 0 for the others. |
+| `mz_registrations_total` | counter | `token` | Agent registrations through each registration token; a leaked value shows as registrations above the autoscaler's rate. |
+| `mz_access_denied_total` | counter | `reason` | Refused changes. `escalation` is a grant the caller does not hold; `last_admin` would leave no enabled global Admin ([rbac.md](rbac.md)). |
 
 Suggested alerts (thresholds are starting points):
 
 | Alert | Condition | Severity |
 |---|---|---|
-| No scheduler leader | `sum(ci_scheduler_is_leader) == 0` for 1 min | page |
-| Stuck scheduler | `ci_scheduler_last_tick_age_seconds > 30` | page |
-| Queue backing up | `ci_dispatch_queue_depth > 50` and `ci_dispatch_wait_seconds` p95 > 5 min, for 10 min | ticket |
-| Fleet shrinking | `ci_agents_online` drops by more than 20 % in 5 min | page |
-| Approval waiting | `ci_approval_pending_age_seconds > 4h` | notify |
+| No scheduler leader | `sum(mz_scheduler_is_leader) == 0` for 1 min | page |
+| Stuck scheduler | `mz_scheduler_last_tick_age_seconds > 30` | page |
+| Queue backing up | `mz_dispatch_queue_depth > 50` and `mz_dispatch_wait_seconds` p95 > 5 min, for 10 min | ticket |
+| Fleet shrinking | `mz_agents_online` drops by more than 20 % in 5 min | page |
+| Approval waiting | `mz_approval_pending_age_seconds > 4h` | notify |
 | Webhook signature failures | more than 10 in 5 min for one connection | ticket |
 | Log growth | `log_lines` table larger than the planned budget | ticket |
-| Audit sealing stalled | `ci_audit_unsealed_oldest_seconds > 60` for 5 min | ticket |
-| Audit chain broken | `ci_audit_verify_result{state="broken"} == 1` | page |
-| Registration burst | `rate(ci_registrations_total[1h])` for one token above twice the autoscaler's usual hourly peak | ticket |
-| Escalation or last-Admin refusal | any increase of `ci_access_denied_total{reason=~"escalation|last_admin"}` | notify |
+| Audit sealing stalled | `mz_audit_unsealed_oldest_seconds > 60` for 5 min | ticket |
+| Audit chain broken | `mz_audit_verify_result{state="broken"} == 1` | page |
+| Registration burst | `rate(mz_registrations_total[1h])` for one token above twice the autoscaler's usual hourly peak | ticket |
+| Escalation or last-Admin refusal | any increase of `mz_access_denied_total{reason=~"escalation|last_admin"}` | notify |
 
-The full set of polling and status reporting metrics (`ci_git_polls_total`,
-`ci_trigger_events_total`, `ci_git_status_posts_total` and the two gauges above) and their alerts
+The full set of polling and status reporting metrics (`mz_git_polls_total`,
+`mz_trigger_events_total`, `mz_git_status_posts_total` and the two gauges above) and their alerts
 is in [git-hosts.md](git-hosts.md#10-metrics-and-alerts).
 
 Until the metrics exist, the access and audit signals can be read without them. `GET /api/audit/chain`
@@ -573,10 +573,10 @@ refused registration, with the name, pool and client address ([security.md](secu
 | [0029](adr/0029-plugin-tasks-import-and-agent-runtime.md) | Plugin tasks are imported as immutable bundles, pinned at compile and run by the agent with its own SDKs |
 | [0030](adr/0030-container-jobs-same-path-mounts.md) | Container jobs run on Linux agents by demand, mount the agent's folders at their own paths, start in a server-added Initialize containers step, and pass every value to `docker` by name |
 | [0031](adr/0031-global-template-libraries.md) | Template libraries are global like pools, apply to every project or to chosen ones, are judged on the global role, and show their files as an explorer tree |
-| [0032](adr/0032-product-name-agenthall.md) | AgentHall is the product name and existing wire names remain compatible |
+| [0032](adr/0032-product-name.md) | Minzo Dev is the product name, on every surface, with no alias for an earlier one |
 | [0033](adr/0033-agent-key-sign-in.md) | Agents use Ed25519 keys and short-lived access tokens |
 | [0034](adr/0034-agent-self-update.md) | Administrators request checksum-verified, same-server agent updates from the dashboard |
-| [0035](adr/0035-status-check-context-agenthall.md) | Git host status checks are posted as `agenthall/<statusName>` |
+| [0035](adr/0035-status-check-context.md) | Git host status checks are posted as `minzo/<statusName>` |
 | [0036](adr/0036-notifications.md) | Project notifications by email and webhook, queued in the event's transaction and delivered by workers with retries |
 | [0037](adr/0037-retention-policy-and-pruner.md) | A database-held retention policy (global, project, pipeline) drives a leader pruner that deletes runs through the run delete path, plus cache age and size limits |
 | [0038](adr/0038-deployment-history.md) | Deployment history and the current version are derived at read time from run jobs, approvals, dispatches and artifacts |
@@ -593,6 +593,4 @@ refused registration, with the name, pool and client address ([security.md](secu
 | [0049](adr/0049-chat-notifications-and-backups-screen.md) | Notification channels of kind Slack, Teams, Discord, Google Chat and Telegram with each app's own message; personal channels that get the events of the runs a user queued through the same queue; one Database backups screen with an Overview of table sizes |
 | [0050](adr/0050-local-backup-destinations.md) | A backup destination is an S3 bucket or a local folder under `MZ_BACKUP_DIR`, reached through `os.Root` so no path or symlink leads out of it; a local backup sits on the database's host, so copy it off the host |
 | [0051](adr/0051-two-step-resync-and-self-reset.md) | Two consecutive codes resync a drifted authenticator clock (a stored offset within 10 minutes, never accepting a used code), and My account resets two-step sign-in with the password and a code; the admin paths end sessions and refuse the caller's own factor |
-| [0054](adr/0054-minzo-status-check-context.md) | Git host status checks are posted as `minzo/<statusName>`, with no alias for the former `agenthall/<statusName>` |
-| [0055](adr/0055-minzo-backup-format.md) | Backup files are format 2, with every cryptographic input renamed to Minzo; the reader accepts format 1 and old key files, and an older server cannot read a format 2 backup |
 | [0056](adr/0056-tokens-merge-robots.md) | Robots merge into registration tokens: one screen, one permission family, `own_agents_only` as a per-token flag, and a 365-day expiry on every migrated robot |

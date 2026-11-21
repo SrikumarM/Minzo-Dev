@@ -30,7 +30,7 @@ changing sign-in, or running more than one replica. The roles and the permission
 
 **Callers**
 
-- A browser signs in with `POST /api/auth/login` and gets the cookie `__Host-ci_session`
+- A browser signs in with `POST /api/auth/login` and gets the cookie `__Host-mz_session`
   (`Path=/`, `HttpOnly`, `Secure`, `SameSite=Strict`). The cookie holds 32 random bytes; the
   `sessions` row holds their SHA-256. A session ends `MZ_SESSION_TTL` after the last request
   (default `12h`), 7 days after login, at logout, when the user is disabled or an admin resets
@@ -40,7 +40,7 @@ changing sign-in, or running more than one replica. The roles and the permission
   that carries both credentials is judged by the token.
 - Passwords are argon2id (`m=19456 KiB, t=2, p=1`, 16-byte salt, 32-byte key), stored as a PHC
   string so the parameters can rise later without a migration. At most 4 hashes run at once.
-- Login, and every mutation signed by the cookie, must send `X-Requested-With: ci`; bearer calls
+- Login, and every mutation signed by the cookie, must send `X-Requested-With: minzo`; bearer calls
   are exempt because a browser never attaches a bearer token by itself.
 - Creating an API token, creating a user, resetting a password and logging out need a session;
   a bearer token is refused, so a stolen token cannot mint a lasting login.

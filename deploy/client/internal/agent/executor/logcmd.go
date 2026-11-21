@@ -22,7 +22,7 @@ const (
 	logCmdMalformed                     // looks like a command but is unknown or cannot be read
 )
 
-// logCmd is one parsed `##ci[...]` or `##[...]` line. The parser applies nothing: the executor
+// logCmd is one parsed `##mz[...]` or `##[...]` line. The parser applies nothing: the executor
 // buffers the effects of OK commands and applies them after the step.
 type logCmd struct {
 	Kind   logCmdKind
@@ -72,7 +72,7 @@ var logFormatNames = map[string]bool{
 func parseLogCmd(line string) logCmd {
 	s := strings.TrimLeftFunc(line, unicode.IsSpace)
 	switch {
-	case len(s) >= 5 && strings.EqualFold(s[:5], "##ci["):
+	case len(s) >= 5 && strings.EqualFold(s[:5], "##mz["):
 		return parseCICmd(s[5:])
 	case strings.HasPrefix(s, "##["):
 		end := strings.IndexByte(s, ']')

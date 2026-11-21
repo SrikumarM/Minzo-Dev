@@ -220,7 +220,7 @@ func TestBootstrapForce(t *testing.T) {
 
 func TestServe(t *testing.T) {
 	env := map[string]string{"MZ_DATABASE_URL": storetest.Database(t, false), "MZ_LISTEN": "127.0.0.1:0",
-		"MZ_PUBLIC_URL": publicURL, "MZ_MASTER_KEY": masterKey, "MZ_S3_BUCKET": "ci-artifacts"}
+		"MZ_PUBLIC_URL": publicURL, "MZ_MASTER_KEY": masterKey, "MZ_S3_BUCKET": "minzo-artifacts"}
 	serveAndGet(t, env, "http", http.DefaultClient)
 }
 
@@ -229,7 +229,7 @@ func TestServeTLS(t *testing.T) {
 	cert, key := filepath.Join(dir, "server.crt"), filepath.Join(dir, "server.key")
 	selfSigned(t, cert, key)
 	env := map[string]string{"MZ_DATABASE_URL": storetest.Database(t, true), "MZ_LISTEN": "127.0.0.1:0",
-		"MZ_TLS_CERT": cert, "MZ_TLS_KEY": key, "MZ_PUBLIC_URL": publicURL, "MZ_MASTER_KEY": masterKey, "MZ_S3_BUCKET": "ci-artifacts"}
+		"MZ_TLS_CERT": cert, "MZ_TLS_KEY": key, "MZ_PUBLIC_URL": publicURL, "MZ_MASTER_KEY": masterKey, "MZ_S3_BUCKET": "minzo-artifacts"}
 	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, ForceAttemptHTTP2: true}}
 	serveAndGet(t, env, "https", client)
 }

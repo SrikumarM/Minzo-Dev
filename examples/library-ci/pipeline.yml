@@ -27,7 +27,7 @@ jobs:
   - job: Version
     dependsOn: Test
     steps:
-      - bash: echo "##ci[task.setvariable variable=semver;isOutput=true]1.4.$(Build.BuildId)"
+      - bash: echo "##mz[task.setvariable variable=semver;isOutput=true]1.4.$(Build.BuildId)"
         name: calc
         displayName: Compute version
 

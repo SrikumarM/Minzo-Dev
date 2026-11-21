@@ -14,7 +14,7 @@ import (
 
 // CookieName is the session cookie. The __Host- prefix makes browsers accept it only with
 // Secure, Path=/ and no Domain, so a sibling host cannot set or read it.
-const CookieName = "__Host-ci_session"
+const CookieName = "__Host-mz_session"
 
 // ErrUnauthenticated means the request carries no valid credential.
 var ErrUnauthenticated = errors.New("unauthenticated")

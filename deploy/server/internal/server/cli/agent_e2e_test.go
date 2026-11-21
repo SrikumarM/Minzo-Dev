@@ -39,7 +39,7 @@ func TestAgentAcceptance(t *testing.T) {
 
 	url := storetest.Database(t, false)
 	env := map[string]string{"MZ_DATABASE_URL": url, "MZ_LISTEN": "127.0.0.1:0", "MZ_AGENT_DIR": t.TempDir(),
-		"MZ_PUBLIC_URL": publicURL, "MZ_MASTER_KEY": masterKey, "MZ_S3_BUCKET": "ci-artifacts"}
+		"MZ_PUBLIC_URL": publicURL, "MZ_MASTER_KEY": masterKey, "MZ_S3_BUCKET": "minzo-artifacts"}
 	if code, _, errs := run(t, env, "bootstrap-admin", "--username", "admin"); code != 0 {
 		t.Fatalf("bootstrap-admin: %s", errs)
 	}

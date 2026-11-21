@@ -13,7 +13,7 @@ import (
 )
 
 func TestParseDotEnv(t *testing.T) {
-	text := "\xef\xbb\xbf# tools\r\nPATH=/opt/tools/bin:/usr/bin\r\n\r\nLANG=\"en_US.UTF-8\"\nNAME='it''s'\nEMPTY=\nSPACED = a b \nNOEQUALS\n1BAD=x\nCI_AGENT_CONFIG_DIR=/x\nci_url=https://evil\nHOME2=$HOME/x\nLANG=C\n"
+	text := "\xef\xbb\xbf# tools\r\nPATH=/opt/tools/bin:/usr/bin\r\n\r\nLANG=\"en_US.UTF-8\"\nNAME='it''s'\nEMPTY=\nSPACED = a b \nNOEQUALS\n1BAD=x\nMZ_AGENT_CONFIG_DIR=/x\nmz_url=https://evil\nHOME2=$HOME/x\nLANG=C\n"
 	keys, env, problems := ParseDotEnv(text)
 	if want := []string{"PATH", "LANG", "NAME", "EMPTY", "SPACED", "HOME2"}; !slices.Equal(keys, want) {
 		t.Errorf("keys %v, want %v", keys, want)
@@ -60,7 +60,7 @@ func TestApplyDotEnvOverridesLogsNamesAndNotValues(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("DOTENV_TEST_A", "service")
 	t.Setenv("DOTENV_TEST_PATH", "service")
-	os.WriteFile(filepath.Join(dir, DotEnvFile), []byte("DOTENV_TEST_A=\"from-dotenv\"\nDOTENV_TEST_B=secret-value\nCI_URL=https://other\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, DotEnvFile), []byte("DOTENV_TEST_A=\"from-dotenv\"\nDOTENV_TEST_B=secret-value\nMZ_URL=https://other\n"), 0o644)
 	var logs bytes.Buffer
 	if err := ApplyDotEnv(dir, slog.New(slog.NewTextHandler(&logs, nil))); err != nil {
 		t.Fatal(err)

@@ -18,7 +18,7 @@ UI label.
   PostgreSQL, GitHub, GitLab) are used only to describe what a feature operates on or connects
   to.
 - The platform is **not affiliated with, sponsored by or endorsed by any CI/CD vendor**.
-- The platform's own name is **Minzo Dev**, formerly AgentHall ([ADR 0032](adr/0032-product-name-agenthall.md)). The
+- The platform's own name is **Minzo Dev** ([ADR 0032](adr/0032-product-name.md)). The
   binary names `minzo-server`, `minzo-client`, `minzo-migrate` and module path `minzo.dev/minzo` carry
   no trademark claim.
 
@@ -52,5 +52,5 @@ The brand lint test excludes `tools/migrate/`, `internal/server/gitprovider/kind
 |---|---|
 | A task named after a vendor product | A task named after what it does or the technology it drives: `IISSiteDeploy@1`, `Container@1` |
 | A vendor-specific variable prefix | The platform's prefixes: `Build.*`, `System.*`, `Agent.*`, `MZ_*` (see [variables.md](variables.md)) |
-| A vendor logging prefix | `##ci[area.action ...]` (see [logging-commands.md](logging-commands.md)) |
+| A vendor logging prefix | `##mz[area.action ...]` (see [logging-commands.md](logging-commands.md)) |
 | A vendor default pipeline file name | `pipeline.yml` |

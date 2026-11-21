@@ -29,11 +29,11 @@ sdk.logIssue('warning', 'slow; retry', { sourcePath: 'src/a.js', lineNumber: 3 }
 sdk.setResult('SucceededWithIssues', 'done');
 `);
   assert.deepEqual(out.trimEnd().split('\n'), [
-    '##ci[task.setvariable variable=statusCode;isSecret=false;isOutput=false]200',
-    '##ci[task.setvariable variable=token;isSecret=true;isOutput=true]a%3Bb%5Dc',
-    '##ci[task.setsecret]100%25%0Asure',
-    '##ci[task.logissue type=warning;sourcepath=src/a.js;linenumber=3]slow%3B retry',
-    '##ci[task.complete result=SucceededWithIssues]done',
+    '##mz[task.setvariable variable=statusCode;isSecret=false;isOutput=false]200',
+    '##mz[task.setvariable variable=token;isSecret=true;isOutput=true]a%3Bb%5Dc',
+    '##mz[task.setsecret]100%25%0Asure',
+    '##mz[task.logissue type=warning;sourcepath=src/a.js;linenumber=3]slow%3B retry',
+    '##mz[task.complete result=SucceededWithIssues]done',
   ]);
 });
 

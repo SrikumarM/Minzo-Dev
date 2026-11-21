@@ -213,7 +213,7 @@ Done. What shipped:
    ([ADR 0016](adr/0016-agent-executor-spool-and-job-reports.md)).
 2. `CommandLine@1`, `BashScript@1` (Git for Windows bash on Windows), `PowerShellScript@1` and
    `PythonRun@1`.
-3. The `##ci` parser and the masker: case-insensitive commands, unknown and malformed commands
+3. The `##mz` parser and the masker: case-insensitive commands, unknown and malformed commands
    kept as text with one warning, secrets masked from the setter line on
    ([logging-commands.md](logging-commands.md)).
 4. Every masked line spooled to `<work>/_spool`, then sent in batches of one step; step records
@@ -618,7 +618,7 @@ Done. What shipped ([ADR 0023](adr/0023-e2e-harness-docs-drift-tests-and-shared-
 4. Residual risks fixed: a `pool: server` `HttpRequest@1` attempt waits at most 300 s, a cache
    key over unreadable files is a miss, cache transfers have a size-based deadline, the log
    viewer stops on a lost log, a secure-file ref matches by name first (new all-digit names get
-   `422`), the `ci_run` and `ci_dispatch` listeners share one loop, and three agent tests skip or
+   `422`), the `mz_run` and `mz_dispatch` listeners share one loop, and three agent tests skip or
    pass on Windows.
 5. Residual risks recorded: TD-99 to TD-102 ([tech-debt.md](tech-debt.md#register)). TD-12 is
    resolved.
@@ -654,7 +654,7 @@ room for them. Until an item is built, the compiler rejects its keys with a "not
 - Rolling batches and the halt rule; matrix `maxParallel`.
 - Redeploy rewrite.
 - Masker: line splits, multiple secrets, runtime secrets, base64 forms.
-- RBAC matrix; webhook verifiers; `##ci` parsing and escapes.
+- RBAC matrix; webhook verifiers; `##mz` parsing and escapes.
 - Task input mapping; the brand-word lint.
 
 ### Static checks
@@ -708,7 +708,7 @@ and after a halted rolling deploy (shown as mixed).
 
 | # | Item | Default if not decided |
 |---|---|---|
-| O1 | Product name (module, SDK package, binaries) | Settled: Minzo Dev, formerly AgentHall; `minzo-client*` binaries; module path unchanged at the time ([ADR 0032](adr/0032-product-name-agenthall.md)) |
+| O1 | Product name (module, SDK package, binaries) | Settled: Minzo Dev; `minzo-client*` binaries; module path `minzo.dev/minzo` ([ADR 0032](adr/0032-product-name.md)) |
 | O2 | Identifier for the `ms-git-repos` connection kind | `ms-git-repos` (allowlisted) |
 | O3 | Redeploy: allow template-repo checkout at the pinned SHA, or zero git | Settled in M9: pinned-SHA checkout ([ADR 0017](adr/0017-artifact-records-resolve-and-redeploy-runs.md)) |
 | O4 | Registry mirror hostname in examples | `registry.internal/mirror/*` placeholder |

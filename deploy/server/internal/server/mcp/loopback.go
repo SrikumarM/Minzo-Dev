@@ -58,7 +58,7 @@ func loopback(rest http.Handler, src *http.Request, method, path string, q url.V
 		Body:          io.NopCloser(bytes.NewReader(body)),
 		ContentLength: int64(len(body)),
 	}
-	r.Header.Set("X-Requested-With", "ci")
+	r.Header.Set("X-Requested-With", "minzo")
 	if v := src.Header.Get("Authorization"); v != "" {
 		r.Header.Set("Authorization", v)
 	}

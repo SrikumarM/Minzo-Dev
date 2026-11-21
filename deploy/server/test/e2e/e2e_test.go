@@ -481,7 +481,7 @@ func (s *scenario) do(t *testing.T, c caller, method, path string, body, out any
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Requested-With", "ci")
+	req.Header.Set("X-Requested-With", "minzo")
 	if c.token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.token)
 	}
@@ -525,7 +525,7 @@ func (s *scenario) login(t *testing.T, user, pw string) caller {
 	b, _ := json.Marshal(map[string]string{"username": user, "password": pw})
 	req, _ := http.NewRequest("POST", s.base+"/api/auth/login", bytes.NewReader(b))
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Requested-With", "ci")
+	req.Header.Set("X-Requested-With", "minzo")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)

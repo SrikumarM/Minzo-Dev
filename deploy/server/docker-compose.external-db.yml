@@ -40,9 +40,9 @@ services:
       AWS_ACCESS_KEY_ID: ${MZ_S3_ACCESS_KEY:-}
       AWS_SECRET_ACCESS_KEY: ${MZ_S3_SECRET:-}
     volumes:
-      - git-cache:/var/lib/ci/git
+      - git-cache:/var/lib/minzo/git
       # Local backup destinations (MZ_BACKUP_DIR). A backup here is on the database's host: copy it off it.
-      - backups:/var/lib/ci/backups
+      - backups:/var/lib/minzo/backups
       # - ./db-ca.pem:/etc/ci/db-ca.pem:ro
 
 volumes:

@@ -85,10 +85,10 @@ echo "probe $DOCKER_PROBE"`},
 	}
 	// Nothing is left: no container or network of the dispatch.
 	jc := &jobContainers{docker: "docker", env: os.Environ()}
-	if out, err := jc.output(t.Context(), "ps", "-aq", "--filter", "label=ci.agent="+testInstallID); err != nil || out != "" {
+	if out, err := jc.output(t.Context(), "ps", "-aq", "--filter", "label=mz.agent="+testInstallID); err != nil || out != "" {
 		t.Fatalf("containers left: %q %v", out, err)
 	}
-	if out, err := jc.output(t.Context(), "network", "ls", "-q", "--filter", "name=ci_01234567_7"); err != nil || out != "" {
+	if out, err := jc.output(t.Context(), "network", "ls", "-q", "--filter", "name=mz_01234567_7"); err != nil || out != "" {
 		t.Fatalf("networks left: %q %v", out, err)
 	}
 }

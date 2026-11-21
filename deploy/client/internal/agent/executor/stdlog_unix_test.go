@@ -49,7 +49,7 @@ func TestStepFrame(t *testing.T) {
 // masker learns only when it runs, so neither the log nor the record's inputs show such a script.
 func TestScriptDeclaringASecretIsNotEchoed(t *testing.T) {
 	f := &fakeReports{}
-	script := "echo before\nsleep 0.3\necho \"##ci[task.setsecret]zz-literal-secret\"\necho after"
+	script := "echo before\nsleep 0.3\necho \"##mz[task.setsecret]zz-literal-secret\"\necho after"
 	runJob(t, f, stdMessage(1, named(taskStep("CommandLine", map[string]string{"script": script, "other": "keep"}), "Run")))
 	log := f.stepLines(t, 1)
 	if text := strings.Join(log, "\n"); strings.Contains(text, "zz-literal-secret") || !slices.Contains(log, "##[command]"+hiddenScript) ||

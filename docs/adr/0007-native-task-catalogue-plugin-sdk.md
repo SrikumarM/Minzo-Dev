@@ -25,7 +25,7 @@ platform's own manifest and SDK. It is for anyone adding a task or working on th
   pinned in the Plan.
 - Each task has a `task.yaml` manifest. Built-in tasks use `execution.native: {}`.
 - Plugins use the same manifest with `node`, `pwsh` or `process` handlers. Inputs reach the task
-  as `INPUT_<NAME>` environment variables; outputs come back through `##ci[...]` commands.
+  as `INPUT_<NAME>` environment variables; outputs come back through `##mz[...]` commands.
 - SDKs for Node (`sdk/node`) and PowerShell (`sdk/powershell`), each under 300 lines.
 - `ci-server task import <dir|zip>` validates and stores a plugin bundle.
 - Amended 2026-10-21: the catalogue now covers all 167 source tasks under platform names, with

@@ -59,11 +59,11 @@ flowchart LR
         QW["Trigger queue workers<br/>2 loops"]
         SW["Status workers<br/>2 loops"]
         Mir["Git mirror cache<br/>MZ_GIT_CACHE_DIR"]
-        Hub["Wake-up hub<br/>LISTEN ci_dispatch"]
+        Hub["Wake-up hub<br/>LISTEN mz_dispatch"]
     end
 
     subgraph Lead["Leader only (advisory lock 1)"]
-        Sch["Scheduler<br/>LISTEN ci_run, 2 s tick"]
+        Sch["Scheduler<br/>LISTEN mz_run, 2 s tick"]
         WD["Watchdog 15 s"]
         Cron["Cron runner 15 s"]
         Seal["Audit sealer 1 s"]
@@ -84,8 +84,8 @@ flowchart LR
 
     Replica -- "SQL: tables, claims with SKIP LOCKED" --> DB
     Lead -- "SQL, lock connection" --> DB
-    DB -- "NOTIFY ci_dispatch" --> Hub
-    DB -- "NOTIFY ci_run" --> Sch
+    DB -- "NOTIFY mz_dispatch" --> Hub
+    DB -- "NOTIFY mz_run" --> Sch
 
     Agent -- "HTTPS out: presigned PUT and GET" --> Obj
     Listen -- "presign only, no artifact bytes" --> Obj
@@ -276,7 +276,7 @@ flowchart TD
     M4 -- "git host cannot give the commit" --> M5(["502"])
     M4 -- "does not compile" --> M6(["422 with diagnostics"])
     M4 -- "compiled" --> M7["Create in one transaction,<br/>audit run.queue, 201"]
-    M7 --> M8["Scheduler wakes by NOTIFY ci_run"]
+    M7 --> M8["Scheduler wakes by NOTIFY mz_run"]
     M8 --> M9["Fork run: POST /api/runs/id/authorize<br/>Manual stage: POST /api/runs/id/stages/name/start"]
 ```
 
@@ -356,7 +356,7 @@ flowchart TD
     end
 
     subgraph Wake["What wakes the scheduler"]
-        N1["NOTIFY ci_run<br/>(dispatch finished, run created,<br/>cancel or authorize written,<br/>stage started, attempt raised)"] --> N4
+        N1["NOTIFY mz_run<br/>(dispatch finished, run created,<br/>cancel or authorize written,<br/>stage started, attempt raised)"] --> N4
         N2["After each LISTEN connect or reconnect:<br/>sweep every active run"] --> N4
         N3["Tick every 2 s: TickRunIDs<br/>(runs not waiting for a person,<br/>and runs whose status is stale)"] --> N4
         N4["Reconcile run id, one run at a time"]
@@ -573,7 +573,7 @@ sequenceDiagram
             Note over S,DB: A fork run's dispatch gets neither
         end
         alt nothing queued for this agent
-            S-->>A: 204 after 30 s, or when LISTEN ci_dispatch wakes the poll
+            S-->>A: 204 after 30 s, or when LISTEN mz_dispatch wakes the poll
         else claimed
             S-->>A: job message with jobToken, steps, variables, secrets, connections
         end
@@ -922,7 +922,7 @@ flowchart TD
     U11 --> U12["Audit run.rerun (stage, mode, attempt, cascaded)"]
     U12 --> U13["202 with the run and the new attempt"]
 
-    U11 -. "trigger runs_ci_run_attempt:<br/>NOTIFY ci_run" .-> E1["Scheduler reconciles the run again.<br/>New approvals, new lock pass"]
+    U11 -. "trigger runs_ci_run_attempt:<br/>NOTIFY mz_run" .-> E1["Scheduler reconciles the run again.<br/>New approvals, new lock pass"]
     E1 --> E2["Run finishes again: result may change.<br/>queue run_waiting, not run_finished,<br/>so downstream pipelines do not start twice"]
     E2 --> E3["status_stale makes the next reconcile<br/>post the new state to the git host"]
 ```
@@ -1035,17 +1035,17 @@ API token (`mzt_`, or `mzt_` from before the Minzo rename). The agent API is sep
 ```mermaid
 flowchart TD
     Q0["Request to /api/..."] --> Q1{"Route kind"}
-    Q1 -- "POST /api/auth/login (public)" --> Q2["Needs header X-Requested-With: ci"]
+    Q1 -- "POST /api/auth/login (public)" --> Q2["Needs header X-Requested-With: minzo"]
     Q1 -- "agent route under /api/agent/v1" --> AG["Agent gate: Authorization Bearer mzs_ only.<br/>No cookie, no CSRF, no role"]
     Q1 -- "POST /api/hooks/id" --> HK["No session: the signature is the credential"]
     Q1 -- "other user route" --> A1["Authenticate"]
     A1 --> A2{"Credential"}
     A2 -- "Bearer mzt_ or mzt_ token" --> A3["Token hash lookup, ViaToken"]
-    A2 -- "cookie __Host-ci_session" --> A4["Session hash lookup, idle limit MZ_SESSION_TTL,<br/>7 days at most, ViaSession"]
+    A2 -- "cookie __Host-mz_session" --> A4["Session hash lookup, idle limit MZ_SESSION_TTL,<br/>7 days at most, ViaSession"]
     A2 -- "none or invalid" --> E401(["401"])
     A3 --> P1
     A4 --> P1["Principal: user with role assignments,<br/>judged by the cached role matrix"]
-    P1 --> G1{"Session and a mutation without X-Requested-With: ci?"}
+    P1 --> G1{"Session and a mutation without X-Requested-With: minzo?"}
     G1 -- "yes" --> E403a(["403 csrf"])
     G1 -- "no" --> G2{"must_change_password and the route is not pending-safe?"}
     G2 -- "yes" --> E403b(["password change due"])
@@ -1904,7 +1904,7 @@ flowchart TD
     R1 --> PG
     R2 --> PG
     R3 --> PG
-    PG -. "NOTIFY ci_dispatch to every replica,<br/>NOTIFY ci_run to the leader" .-> Rep
+    PG -. "NOTIFY mz_dispatch to every replica,<br/>NOTIFY mz_run to the leader" .-> Rep
     AG -- "presigned PUT and GET" --> Obj
     R1 -- "presign, delete" --> Obj
     R2 -- "presign" --> Obj

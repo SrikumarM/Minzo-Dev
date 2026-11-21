@@ -189,7 +189,7 @@ function PluginTasks({ mayImport }) {
 async function importTask(file) {
   let res;
   try {
-    res = await fetch('/api/tasks/import', { method: 'POST', headers: { 'X-Requested-With': 'ci', 'Content-Type': 'application/zip' }, body: file });
+    res = await fetch('/api/tasks/import', { method: 'POST', headers: { 'X-Requested-With': 'minzo', 'Content-Type': 'application/zip' }, body: file });
   } catch {
     throw new ApiError(0, 'network', 'Could not reach the server. Check the connection, then retry.');
   }

@@ -304,9 +304,9 @@ func TestJobVariableNextStep(t *testing.T) {
 	newFakeTask(t)
 	f := &fakeReports{}
 	runJob(t, f, fakeMessage(
-		fakeStep(map[string]string{"env": "COLOR", "out": "##ci[task.setvariable variable=color]blue\n$(color)"}),
+		fakeStep(map[string]string{"env": "COLOR", "out": "##mz[task.setvariable variable=color]blue\n$(color)"}),
 		fakeStep(map[string]string{"env": "COLOR", "out": "$(color)"})))
-	if got, want := f.stepOutput(t, 1), []string{"COLOR unset", "##ci[task.setvariable variable=color]blue", "$(color)"}; !slices.Equal(got, want) {
+	if got, want := f.stepOutput(t, 1), []string{"COLOR unset", "##mz[task.setvariable variable=color]blue", "$(color)"}; !slices.Equal(got, want) {
 		t.Fatalf("step 1 lines %q", got)
 	}
 	if got, want := f.stepOutput(t, 2), []string{"COLOR=blue", "blue"}; !slices.Equal(got, want) {
@@ -318,7 +318,7 @@ func TestJobRetryKeepsLastAttemptVariables(t *testing.T) {
 	newFakeTask(t)
 	f := &fakeReports{}
 	runJob(t, f, fakeMessage(
-		fakeStep(map[string]string{"fails": "1", "out": "##ci[task.setvariable variable=x]{n}\n##ci[task.setvariable variable=only{n}]yes"},
+		fakeStep(map[string]string{"fails": "1", "out": "##mz[task.setvariable variable=x]{n}\n##mz[task.setvariable variable=only{n}]yes"},
 			"retryCountOnTaskFailure", 1),
 		fakeStep(map[string]string{"out": "$(x) $(only1) $(only2)"})))
 	if got := f.stepOutput(t, 2); !slices.Equal(got, []string{"2 $(only1) yes"}) {
@@ -330,10 +330,10 @@ func TestJobSecrets(t *testing.T) {
 	newFakeTask(t)
 	f := &fakeReports{}
 	req := runJob(t, f, fakeMessage(
-		fakeStep(map[string]string{"out": "##ci[task.setvariable variable=pw;isSecret=true]hunter2\n" +
-			"##ci[task.setvariable variable=k;isOutput=true]plain\n##ci[task.setvariable variable=k;isOutput=true;isSecret=true]sv"},
+		fakeStep(map[string]string{"out": "##mz[task.setvariable variable=pw;isSecret=true]hunter2\n" +
+			"##mz[task.setvariable variable=k;isOutput=true]plain\n##mz[task.setvariable variable=k;isOutput=true;isSecret=true]sv"},
 			"name", "meta"),
-		fakeStep(map[string]string{"out": "##ci[task.setvariable variable=pw]later"}),
+		fakeStep(map[string]string{"out": "##mz[task.setvariable variable=pw]later"}),
 		fakeStep(map[string]string{"env": "PW", "out": "$(pw) $(meta.k)"})))
 	if got := f.stepOutput(t, 3); !slices.Equal(got, []string{"PW unset", "*** ***"}) {
 		t.Fatalf("step 3 lines %q", got)
@@ -357,8 +357,8 @@ func TestJobReadOnlyVariables(t *testing.T) {
 	newFakeTask(t)
 	f := &fakeReports{}
 	msg := fakeMessage(
-		fakeStep(map[string]string{"out": "##ci[task.setvariable variable=Pinned]new\n" +
-			"##ci[task.setvariable variable=Build.BuildNumber]x\n##ci[task.setvariable variable=System.Debug]true"}),
+		fakeStep(map[string]string{"out": "##mz[task.setvariable variable=Pinned]new\n" +
+			"##mz[task.setvariable variable=Build.BuildNumber]x\n##mz[task.setvariable variable=System.Debug]true"}),
 		fakeStep(map[string]string{"out": "$(pinned) $(Build.BuildNumber) $(System.Debug)"}))
 	msg["variables"] = map[string]string{"System.DefinitionId": "12", "pinned": "orig", "Build.BuildNumber": "1.0"}
 	msg["readOnlyVariables"] = []string{"pinned"}
@@ -375,8 +375,8 @@ func TestJobOutputs(t *testing.T) {
 	newFakeTask(t)
 	f := &fakeReports{}
 	req := runJob(t, f, fakeMessage(
-		fakeStep(map[string]string{"out": "##ci[task.setvariable variable=x;isOutput=true]1"}),
-		fakeStep(map[string]string{"out": "##ci[task.setsecret]s3cr3t\n##ci[task.setvariable variable=url;isOutput=true]https://u:s3cr3t@h"},
+		fakeStep(map[string]string{"out": "##mz[task.setvariable variable=x;isOutput=true]1"}),
+		fakeStep(map[string]string{"out": "##mz[task.setsecret]s3cr3t\n##mz[task.setvariable variable=url;isOutput=true]https://u:s3cr3t@h"},
 			"name", "meta"),
 		fakeStep(map[string]string{"out": "$(x) $(meta.url)", "env": "META_URL"})))
 	if got := issueTexts(f.record(1).Issues); len(got) != 1 || !strings.Contains(got[0], "no name") {
@@ -394,8 +394,8 @@ func TestJobOutputsDropped(t *testing.T) { // AE13
 	newFakeTask(t)
 	f := &fakeReports{}
 	big := strings.Repeat("v", 35<<10)
-	req := runJob(t, f, fakeMessage(fakeStep(map[string]string{"out": "##ci[task.setvariable variable=a;isOutput=true]" + big +
-		"\n##ci[task.setvariable variable=b;isOutput=true]" + big}, "name", "meta")))
+	req := runJob(t, f, fakeMessage(fakeStep(map[string]string{"out": "##mz[task.setvariable variable=a;isOutput=true]" + big +
+		"\n##mz[task.setvariable variable=b;isOutput=true]" + big}, "name", "meta")))
 	if req.Outputs != nil || req.Result != protocol.Succeeded {
 		t.Fatalf("job %s with %d bytes of outputs", req.Result, len(req.Outputs))
 	}
@@ -574,9 +574,9 @@ func TestJobLoggingCommandEffects(t *testing.T) { // AE14
 	f := &fakeReports{}
 	dir := filepath.Join(string(os.PathSeparator)+"opt", "tool")
 	req := runJob(t, f, fakeMessage(
-		fakeStep(map[string]string{"out": "##ci[build.addbuildtag]x\n##ci[build.addbuildtag]y\n##ci[nope.nope]y\n##ci[nope.nope]z"}),
-		fakeStep(map[string]string{"fails": "1", "out": "##ci[task.logissue type=error;sourcepath=a.sh;linenumber=3]bad\n" +
-			"##ci[task.complete result=SucceededWithIssues]\n##ci[task.prependpath]" + dir}),
+		fakeStep(map[string]string{"out": "##mz[build.addbuildtag]x\n##mz[build.addbuildtag]y\n##mz[nope.nope]y\n##mz[nope.nope]z"}),
+		fakeStep(map[string]string{"fails": "1", "out": "##mz[task.logissue type=error;sourcepath=a.sh;linenumber=3]bad\n" +
+			"##mz[task.complete result=SucceededWithIssues]\n##mz[task.prependpath]" + dir}),
 		fakeStep(map[string]string{"env": "PATH"})))
 	if got := f.stepOutput(t, 1); len(got) != 4 {
 		t.Fatalf("step 1 lines %q", got)
@@ -682,8 +682,8 @@ func TestJobCutSetVariable(t *testing.T) {
 	newFakeTask(t)
 	f := &fakeReports{}
 	// The first value makes the masker's longest value about 43 KiB, so the second is longer.
-	sh := `printf '##ci[task.setvariable variable=big;issecret=true]'; head -c 40000 /dev/zero | tr '\0' v; echo
-printf '##ci[task.setsecret]'; head -c 100000 /dev/zero | tr '\0' w; echo`
+	sh := `printf '##mz[task.setvariable variable=big;issecret=true]'; head -c 40000 /dev/zero | tr '\0' v; echo
+printf '##mz[task.setsecret]'; head -c 100000 /dev/zero | tr '\0' w; echo`
 	runJob(t, f, fakeMessage(fakeStep(map[string]string{"sh": sh}), fakeStep(map[string]string{"out": "[$(big)]"})))
 	want := []string{
 		"error: the logging command task.setvariable was longer than 32 KiB and was not applied",

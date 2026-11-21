@@ -254,12 +254,12 @@ and migration `0035_tokens_merge_robots.sql` converts them ([ADR 0056](adr/0056-
 | `MZ_S3_REGION` | `us-east-1` | No | Bucket region. S3-compatible stores accept any value. |
 | `MZ_ARTIFACT_RETENTION_DAYS` | `30` | No | Days to keep a finished run's artifacts. An integer from 0 to 3650; `0` never prunes. Redeploy sources, the newest `MZ_ARTIFACT_KEEP_RUNS` runs, the runs they pin, the run an environment's newest successful deployment came from, and every run a person retained with a pin are kept ([artifacts-and-redeploy.md](artifacts-and-redeploy.md#retention-leases)). A run that a rerun reopened is never pruned while it runs. |
 | `MZ_ARTIFACT_KEEP_RUNS` | `10` | No | Newest `Succeeded` runs of each pipeline whose artifacts are kept whatever their age. An integer from 0 to 1000; `0` keeps none by count. Pull request runs and redeploy runs do not count. The count is per pipeline, not per branch ([TD-128](tech-debt.md#register)). The leases route returns both settings ([api/rest.md](api/rest.md#get-apirunsidleases)). |
-| `MZ_GIT_CACHE_DIR` | `/var/lib/ci/git` | No | Bare git mirrors, one per repository, as `<repositoryId>.git`. Per replica; keep it across restarts. Needs space for every connected repo, and mirrors never shrink ([TD-41](tech-debt.md#register)). The server image creates the default folder owned by uid 65532, the server user. |
-| `MZ_BACKUP_DIR` | `/var/lib/ci/backups` | No | Folder that local backup destinations are folders in ([ADR 0050](adr/0050-local-backup-destinations.md), [backup-and-restore.md](backup-and-restore.md#local-folder)). Read when a backup, test or restore uses a local destination, not at start, so an install with S3 destinations only needs no folder. The server image creates the default folder owned by uid 65532 with mode `0700`, and `docker-compose.yml` mounts the volume `backups` there. A local backup sits on the same host as the database, so it does not survive losing that host: copy it off the host. With several replicas the folder is the leader's only ([TD-284](tech-debt.md#register)). |
+| `MZ_GIT_CACHE_DIR` | `/var/lib/minzo/git` | No | Bare git mirrors, one per repository, as `<repositoryId>.git`. Per replica; keep it across restarts. Needs space for every connected repo, and mirrors never shrink ([TD-41](tech-debt.md#register)). The server image creates the default folder owned by uid 65532, the server user. |
+| `MZ_BACKUP_DIR` | `/var/lib/minzo/backups` | No | Folder that local backup destinations are folders in ([ADR 0050](adr/0050-local-backup-destinations.md), [backup-and-restore.md](backup-and-restore.md#local-folder)). Read when a backup, test or restore uses a local destination, not at start, so an install with S3 destinations only needs no folder. The server image creates the default folder owned by uid 65532 with mode `0700`, and `docker-compose.yml` mounts the volume `backups` there. A local backup sits on the same host as the database, so it does not survive losing that host: copy it off the host. With several replicas the folder is the leader's only ([TD-284](tech-debt.md#register)). |
 | `MZ_GIT_POLL_WORKERS` | `4` | No | Concurrent git host polls per replica, for connections with `triggerMode` `poll` or `both`. An integer from 1 to 64. See [git-hosts.md](git-hosts.md#35-interval-and-rate-limits). |
 | `MZ_LOG_RETENTION_DAYS` | `30` | No | Days to keep a dispatch's log lines after the dispatch finished. An integer from 0 to 3650; `0` keeps them for ever. The leader deletes them once a day, and once at start. A run with a pin keeps its logs until the pin is released; the other retention leases keep artifacts only. A dispatch's secret variables go at the same time, but only once its run is completed, so a run that waits at a manual stage keeps the secret outputs its later stages read. |
 | `MZ_HEARTBEAT_TIMEOUT` | `45s` | No | An agent with no heartbeat for this long is marked offline and its running dispatches fail with `AgentLost`. Also the length of the watchdog's grace after a gap ([agents.md](agents.md#heartbeat-long-poll-and-the-watchdog)). A Go duration of at least `15s`. |
-| `MZ_AGENT_DIR` | `/usr/share/ci/agents` | No | **Fallback** folder holding `minzo-client-linux-amd64`, `minzo-client-windows-amd64.exe`, `minzo-client-linux-amd64.tar.gz`, `install-agent.sh` and `install-agent.ps1` (a missing one is not served), served without sign-in at `/download/<name>` with SHA-256 at `<name>.sha256`. A `<name>.version` file beside a binary sets the version offered for self-update; without it the server's own version is offered. The server re-reads a file's SHA-256 when its size or modification time changes, so a replaced file needs no restart. The server image copies in the `agents/` folder of `deploy/server` at build time ([agents.md](agents.md#building-and-publishing-agent-binaries)). Since 2026-11-21 this folder is consulted **per file name, and only while nothing is uploaded under that name**: an upload on Downloads > Versions takes over that name and the copy here becomes unreachable, rollback included ([ADR 0058](adr/0058-uploaded-agent-versions.md)). The Downloads page lists the files present (`GET /api/agent-packages`, [ADR 0041](adr/0041-agent-downloads-page.md)). |
+| `MZ_AGENT_DIR` | `/usr/share/minzo/agents` | No | **Fallback** folder holding `minzo-client-linux-amd64`, `minzo-client-windows-amd64.exe`, `minzo-client-linux-amd64.tar.gz`, `install-agent.sh` and `install-agent.ps1` (a missing one is not served), served without sign-in at `/download/<name>` with SHA-256 at `<name>.sha256`. A `<name>.version` file beside a binary sets the version offered for self-update; without it the server's own version is offered. The server re-reads a file's SHA-256 when its size or modification time changes, so a replaced file needs no restart. The server image copies in the `agents/` folder of `deploy/server` at build time ([agents.md](agents.md#building-and-publishing-agent-binaries)). Since 2026-11-21 this folder is consulted **per file name, and only while nothing is uploaded under that name**: an upload on Downloads > Versions takes over that name and the copy here becomes unreachable, rollback included ([ADR 0058](adr/0058-uploaded-agent-versions.md)). The Downloads page lists the files present (`GET /api/agent-packages`, [ADR 0041](adr/0041-agent-downloads-page.md)). |
 | `MZ_DEMO_PASSWORD` | generated | No | Password of every demo user, read by `seed-demo` only. Empty: `seed-demo` generates one and prints it once. Never applied to a demo user that already exists. |
 | `MZ_SESSION_TTL` | `12h` | No | The idle timeout a session starts with: a session unused for this long ends. A positive Go duration such as `12h` or `30m`. **The database value wins after the upgrade to [ADR 0057](adr/0057-sign-in-screen-and-policy.md).** The server that first applies migration 0036 writes this value into the sign-in policy's `sessionIdleMinutes` once, so an operator who had set it keeps it; after that the policy is edited on Administration > Sign-in > Policy and this variable is ignored. A value the policy would refuse is clamped to the nearer end of its range, never dropped: `2m` is stored as the 5-minute floor and `30d` as the 7-day ceiling, so the upgrade can only keep or tighten the timeout you had, never loosen it. The absolute lifetime, 7 days after login, is the policy's `sessionAbsoluteHours`. |
 | `MZ_TRUSTED_PROXIES` | empty | No | Comma-separated CIDRs or addresses of the reverse proxies in front of the server. When the TCP peer is one of them, the client address for the login rate limit is the rightmost `X-Forwarded-For` entry that is not ([rbac.md](rbac.md#login-rate-limit)). Empty means the peer is always the client. List only the proxies themselves: any host in the list can choose the address the limit counts. |
@@ -291,7 +291,7 @@ v1 (ADR 0028).
 At start, `serve` finds `git-http-backend` through `git --exec-path` and exits when git is
 missing. The server image ships git 2.47 on `debian:trixie-slim`.
 
-Each replica holds two database connections outside its connection pool: one `LISTEN ci_dispatch`
+Each replica holds two database connections outside its connection pool: one `LISTEN mz_dispatch`
 connection that wakes held job polls, and one that holds or tries for the leader lock
 (`pg_try_advisory_lock(1)`). A transaction-pooling proxy in front of PostgreSQL breaks both;
 connect the server directly or use session pooling. The leader session sets
@@ -318,15 +318,15 @@ MZ_TLS_CERT=/etc/ci/tls/server.crt
 MZ_TLS_KEY=/etc/ci/tls/server.key
 MZ_MASTER_KEY=REPLACE_ME
 MZ_S3_ENDPOINT=https://objects.example.internal
-MZ_S3_BUCKET=ci-artifacts
+MZ_S3_BUCKET=minzo-artifacts
 MZ_S3_REGION=us-east-1
 MZ_ARTIFACT_RETENTION_DAYS=30
 MZ_ARTIFACT_KEEP_RUNS=10
-MZ_GIT_CACHE_DIR=/var/lib/ci/git
-MZ_BACKUP_DIR=/var/lib/ci/backups
+MZ_GIT_CACHE_DIR=/var/lib/minzo/git
+MZ_BACKUP_DIR=/var/lib/minzo/backups
 MZ_GIT_POLL_WORKERS=4
 MZ_HEARTBEAT_TIMEOUT=45s
-MZ_AGENT_DIR=/usr/share/ci/agents
+MZ_AGENT_DIR=/usr/share/minzo/agents
 MZ_SESSION_TTL=12h
 ```
 
@@ -519,7 +519,7 @@ Work folder layout:
 
 - **Server.** TLS is required. Either set `MZ_TLS_CERT` and `MZ_TLS_KEY` (TLS 1.2 or later), or
   terminate TLS at a reverse proxy and serve plain HTTP only to it. The session cookie is
-  `__Host-ci_session` and `Secure`, so browsers keep it only over HTTPS (or on `localhost`).
+  `__Host-mz_session` and `Secure`, so browsers keep it only over HTTPS (or on `localhost`).
 - **Agent.** Refuses `http://` server URLs unless `--insecure-dev` is set. The agent is a Go
   binary and trusts the operating system's certificate store; install a private CA there. It has
   no CA-file flag.

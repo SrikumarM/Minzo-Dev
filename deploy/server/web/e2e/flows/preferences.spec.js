@@ -13,7 +13,7 @@ const asAdmin = (playwright) => {
   const { sessions, sessionCookie } = seed();
   return playwright.request.newContext({
     baseURL: 'http://localhost:8080',
-    extraHTTPHeaders: { 'X-Requested-With': 'ci', Cookie: `${sessionCookie}=${sessions.admin}` },
+    extraHTTPHeaders: { 'X-Requested-With': 'minzo', Cookie: `${sessionCookie}=${sessions.admin}` },
   });
 };
 const put = async (playwright, prefs) => {

@@ -86,10 +86,10 @@ How the platform reacts to a lost agent:
      -H "Authorization: Bearer $MZ_API_TOKEN"
    # remove it from the environment
    curl -sS -X DELETE https://ci.example.internal/api/environments/7/resources/34 \
-     -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: ci"
+     -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: minzo"
    # disable the agent so it takes no work if it reappears
    curl -sS -X PATCH https://ci.example.internal/api/agents/60 \
-     -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: ci" \
+     -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: minzo" \
      -H "Content-Type: application/json" -d '{"enabled": false}'
    ```
 

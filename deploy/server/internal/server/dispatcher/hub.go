@@ -89,12 +89,12 @@ func (s *Sub) wake() {
 	}
 }
 
-// Run listens for ci_dispatch notifications on connections from connect until ctx ends. After
+// Run listens for mz_dispatch notifications on connections from connect until ctx ends. After
 // each (re)connect it wakes every waiter, because notifications sent while it was disconnected
 // are lost. A connection that fails, or fails a ping after a quiet spell, is replaced after a
 // back-off of 1 s doubling to 30 s.
 func (h *Hub) Run(ctx context.Context, connect func(context.Context) (*pgx.Conn, error)) {
-	(&store.Listener{Channel: "ci_dispatch", Name: "dispatch listener", Connect: connect, Quiet: h.quiet, Log: h.log,
+	(&store.Listener{Channel: "mz_dispatch", Name: "dispatch listener", Connect: connect, Quiet: h.quiet, Log: h.log,
 		Connected: h.WakeAll, Notify: func(payload string) {
 			if pool, err := strconv.ParseInt(payload, 10, 64); err == nil {
 				h.Wake(pool)

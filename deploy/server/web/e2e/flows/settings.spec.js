@@ -91,7 +91,7 @@ test('Library lists the variable groups and secure files of the project', async 
   const variables = { REGION: { value: 'eu-west', isSecret: false }, API_KEY: { value: 'e2e-group-secret', isSecret: true } };
   const status = await page.evaluate(
     async (body) =>
-      (await fetch('/api/variable-groups', { method: 'POST', headers: { 'X-Requested-With': 'ci', 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).status,
+      (await fetch('/api/variable-groups', { method: 'POST', headers: { 'X-Requested-With': 'minzo', 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).status,
     { project: 'web', name: 'e2e-shared', variables },
   );
   expect(status).toBe(201);

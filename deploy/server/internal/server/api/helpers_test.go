@@ -98,7 +98,7 @@ func (e *env) token(u store.User) string {
 }
 
 // req describes one request. cookie and bearer pick the credential; csrf sends
-// X-Requested-With: ci.
+// X-Requested-With: minzo.
 type req struct {
 	method, path string
 	body         any
@@ -140,7 +140,7 @@ func (e *env) do(r req) resp {
 		hr.Header.Set("Authorization", "Bearer "+r.bearer)
 	}
 	if r.csrf {
-		hr.Header.Set("X-Requested-With", "ci")
+		hr.Header.Set("X-Requested-With", "minzo")
 	}
 	if r.addr != "" {
 		hr.RemoteAddr = net.JoinHostPort(r.addr, "40000")

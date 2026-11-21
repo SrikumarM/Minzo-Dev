@@ -56,7 +56,7 @@ func agentName(n int) string { return fmt.Sprintf("%s%d", agentPrefix, n) }
 // registers once with the registration token and then runs (KTD3). State stays in the container
 // layer, so a restarted container resumes as the same agent.
 func agentSpec(n int, token string) map[string]any {
-	const run = `a=/usr/share/ci/agents/ci-agent-linux-amd64
+	const run = `a=/usr/share/minzo/agents/minzo-client-linux-amd64
 [ -f "$MZ_AGENT_CONFIG_DIR/agent.json" ] || "$a" configure --url http://server:8080 --insecure-dev --token "$E2E_TOKEN" \
   --pool linux-docker-builds --name "$E2E_NAME" --work /tmp/agent/work --environment shop/production --tags docker,orders || exit 1
 exec "$a" run`

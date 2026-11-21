@@ -69,14 +69,14 @@ run|create)
 	exit 0 ;;
 ps)
 	[ -n "${FAKE_DOCKER_DOWN:-}" ] && { echo "Cannot connect to the Docker daemon" >&2; exit 1; }
-	case "$*" in *ci.dispatch=*) cat "$log.ctrs" 2>/dev/null ;; *) echo "${FAKE_STALE:-}" ;; esac
+	case "$*" in *mz.dispatch=*) cat "$log.ctrs" 2>/dev/null ;; *) echo "${FAKE_STALE:-}" ;; esac
 	exit 0 ;;
 network)
 	case "$2" in
 	create) echo "$last" >> "$log.nets" ;;
 	ls)
 		[ -n "${FAKE_DOCKER_DOWN:-}" ] && exit 1
-		case "$*" in *ci.dispatch=*) cat "$log.nets" 2>/dev/null ;; *) echo "${FAKE_STALE:-}" ;; esac ;;
+		case "$*" in *mz.dispatch=*) cat "$log.nets" 2>/dev/null ;; *) echo "${FAKE_STALE:-}" ;; esac ;;
 	esac
 	exit 0 ;;
 pull) [ "$2" = "${FAKE_PULL_FAIL:-}" ] && { echo "pull access denied" >&2; exit 1; } ;;
@@ -85,7 +85,7 @@ exit 0
 `
 
 // testInstallID is the install id the container job tests run with; their names start with
-// ci_01234567_7.
+// mz_01234567_7.
 const testInstallID = "0123456789abcdef0123456789abcdef"
 
 // fakeDocker puts the fake docker CLI first on PATH and returns its log file.
@@ -196,9 +196,9 @@ func TestContainerJob(t *testing.T) {
 	lines := dockerLog(t, log)
 	tools, tasks := filepath.Join(work, "_tool"), filepath.Join(work, "_tasks")
 	user := strconv.Itoa(os.Getuid()) + ":" + strconv.Itoa(os.Getgid())
-	labels := []string{"--label", "ci.agent=" + testInstallID, "--label", "ci.dispatch=7"}
+	labels := []string{"--label", "mz.agent=" + testInstallID, "--label", "mz.dispatch=7"}
 	sources := filepath.Join(work, "12", "s")
-	n := "ci_01234567_7"
+	n := "mz_01234567_7"
 	var calls []string
 	for _, l := range lines {
 		if strings.HasPrefix(l, "call: [exec] [-e] [PATH]") {
@@ -208,7 +208,7 @@ func TestContainerJob(t *testing.T) {
 			calls = append(calls, l)
 		}
 	}
-	install, dispatch := "label=ci.agent="+testInstallID, "label=ci.dispatch=7"
+	install, dispatch := "label=mz.agent="+testInstallID, "label=mz.dispatch=7"
 	want := []string{
 		dcall("ps", "-aq", "--filter", install), dcall("network", "ls", "-q", "--filter", install),
 		dcall(append(append([]string{"network", "create"}, labels...), n)...),
@@ -328,7 +328,7 @@ func TestContainerInitFails(t *testing.T) {
 		t.Fatalf("issues %v", f.record(2).Issues)
 	}
 	lines := dockerLog(t, log)
-	if !slices.Contains(lines, dcall("network", "rm", "ci_01234567_7")) || slices.ContainsFunc(lines, func(l string) bool { return strings.HasPrefix(l, "call: [rm]") }) {
+	if !slices.Contains(lines, dcall("network", "rm", "mz_01234567_7")) || slices.ContainsFunc(lines, func(l string) bool { return strings.HasPrefix(l, "call: [rm]") }) {
 		t.Fatalf("cleanup calls\n%s", strings.Join(lines, "\n"))
 	}
 }
@@ -374,7 +374,7 @@ func TestContainerCancel(t *testing.T) {
 		t.Fatalf("result %s", req.Result)
 	}
 	lines := dockerLog(t, log)
-	n := "ci_01234567_7"
+	n := "mz_01234567_7"
 	if !slices.Contains(lines, dcall("rm", "-f", n+"_pg", n+"_job", n+"_job.tools")) || !slices.Contains(lines, dcall("network", "rm", n)) {
 		t.Fatalf("calls\n%s", strings.Join(lines, "\n"))
 	}
@@ -394,7 +394,7 @@ func TestRemoveStaleContainers(t *testing.T) {
 	if err := RemoveStaleContainers(testInstallID); err != nil {
 		t.Fatal(err)
 	}
-	label := "label=ci.agent=" + testInstallID
+	label := "label=mz.agent=" + testInstallID
 	want := []string{dcall("ps", "-aq", "--filter", label), dcall("rm", "-f", "aaa", "bbb"),
 		dcall("network", "ls", "-q", "--filter", label), dcall("network", "rm", "aaa", "bbb")}
 	if got := dockerLog(t, log); !slices.Equal(got, want) {

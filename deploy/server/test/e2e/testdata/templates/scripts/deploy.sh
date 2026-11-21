@@ -20,7 +20,7 @@ if [ "$HOLD_ON" = "$agent" ]; then
   sleep 600
 fi
 if [ "$FAIL_ON" = "$agent" ]; then
-  echo "##ci[task.logissue type=error]deploy to $agent failed"
+  echo "##mz[task.logissue type=error]deploy to $agent failed"
   exit 1
 fi
 echo "deployed to $agent"

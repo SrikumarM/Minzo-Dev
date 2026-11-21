@@ -85,9 +85,9 @@ func Load(getenv func(string) string) (Config, error) {
 		Listen:      or(getenv("MZ_LISTEN"), ":8443"),
 		TLSCert:     getenv("MZ_TLS_CERT"),
 		TLSKey:      getenv("MZ_TLS_KEY"),
-		AgentDir:    or(getenv("MZ_AGENT_DIR"), "/usr/share/ci/agents"),
-		GitCacheDir: or(getenv("MZ_GIT_CACHE_DIR"), "/var/lib/ci/git"),
-		BackupDir:   or(getenv("MZ_BACKUP_DIR"), "/var/lib/ci/backups"),
+		AgentDir:    or(getenv("MZ_AGENT_DIR"), "/usr/share/minzo/agents"),
+		GitCacheDir: or(getenv("MZ_GIT_CACHE_DIR"), "/var/lib/minzo/git"),
+		BackupDir:   or(getenv("MZ_BACKUP_DIR"), "/var/lib/minzo/backups"),
 		S3Endpoint:  getenv("MZ_S3_ENDPOINT"),
 		S3Bucket:    getenv("MZ_S3_BUCKET"),
 		// The SDK refuses an empty region; S3-compatible stores accept any.

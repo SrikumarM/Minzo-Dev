@@ -34,7 +34,7 @@ jobs:
       - bash: |
           echo "plain $REGISTRY_TOKEN"
           echo "b64 $(printf '%s' "$REGISTRY_TOKEN" | base64)"
-          echo "##ci[task.setvariable variable=tok;isOutput=true;isSecret=true]$REGISTRY_TOKEN"
+          echo "##mz[task.setvariable variable=tok;isOutput=true;isSecret=true]$REGISTRY_TOKEN"
         name: out
         env:
           REGISTRY_TOKEN: $(REGISTRY_TOKEN)
@@ -102,7 +102,7 @@ func TestSecretsAcceptance(t *testing.T) {
 	t.Cleanup(func() { gitCA, hostClient = "", http.DefaultClient })
 	gitCA, hostClient = host.CAFile, host.Client()
 	s := startServe(t, map[string]string{"MZ_DATABASE_URL": dbURL, "MZ_LISTEN": addr, "MZ_GIT_CACHE_DIR": t.TempDir(),
-		"MZ_PUBLIC_URL": "http://" + addr, "MZ_MASTER_KEY": masterKey, "MZ_S3_BUCKET": "ci-artifacts"})
+		"MZ_PUBLIC_URL": "http://" + addr, "MZ_MASTER_KEY": masterKey, "MZ_S3_BUCKET": "minzo-artifacts"})
 	e := &gitE2E{t: t, s: s, db: db, host: host, token: apiToken}
 	for path, body := range map[string]any{"/api/pools": map[string]string{"name": "linux-docker-builds"},
 		"/api/projects": map[string]string{"name": "shop"}} {

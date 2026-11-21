@@ -12,7 +12,7 @@ host. They asked for a **Local** type next to **S3 bucket** in the destination f
   Migration 0032 adds `type` and `path`. The S3 columns keep their `''` default and are empty for a
   local destination, and one check per type replaces the bucket length check of 0029.
 - A local destination is a folder, `path`, under one base folder set by `MZ_BACKUP_DIR` (default
-  `/var/lib/ci/backups`). `path` is relative: 1 to 200 letters, digits, `.`, `_`, `-` and `/`, with
+  `/var/lib/minzo/backups`). `path` is relative: 1 to 200 letters, digits, `.`, `_`, `-` and `/`, with
   no `.` or `..` segment. The API checks it on save.
 - Every file operation opens `MZ_BACKUP_DIR` as an `os.Root`. The root refuses a path or symlink
   that leads out of the base, at the moment of the open, so a symlink planted after the save
@@ -22,8 +22,8 @@ host. They asked for a **Local** type next to **S3 bucket** in the destination f
   the safety backup and Restore in the running server therefore take the same code path for both
   types. An upload writes `<key>.tmp`, syncs it, renames it to the key and syncs the folder. A file
   that is gone is not an error on delete, so pruning goes on after someone deletes a file by hand.
-- `agenthall-server restore` reads a local backup with `--file <path>`. No `local://` URL is added.
-- The image creates `/var/lib/ci/backups` owned by 65532, mode `0700`. Both compose files mount a
+- `minzo-server restore` reads a local backup with `--file <path>`. No `local://` URL is added.
+- The image creates `/var/lib/minzo/backups` owned by 65532, mode `0700`. Both compose files mount a
   named volume `backups` there.
 - The base folder is opened on use, not at start. An install with S3 destinations only needs no
   folder. A missing folder fails the backup or the Test with an error that names `MZ_BACKUP_DIR`.

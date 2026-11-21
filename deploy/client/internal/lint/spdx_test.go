@@ -71,7 +71,7 @@ func TestHasSPDX(t *testing.T) {
 
 func TestNeedsSPDX(t *testing.T) {
 	for rel, want := range map[string]bool{
-		"cmd/ci-agent/main.go":                    true,
+		"cmd/minzo-client/main.go":                true,
 		"scripts/dev.sh":                          true,
 		"deploy/user-data.ps1":                    true,
 		"examples/hello-world/pipeline.yml":       true,

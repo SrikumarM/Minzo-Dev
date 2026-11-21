@@ -5,7 +5,7 @@ command line, into a fresh container, or from the web UI while the server runs. 
 encrypted to a public key. The server never holds the private key, so someone who takes the server
 or the bucket cannot read the backups. The design is in
 [ADR 0047](adr/0047-database-backup-and-restore.md) and
-[ADR 0055](adr/0055-minzo-backup-format.md), and the routes are in
+[ADR 0047](adr/0047-database-backup-and-restore.md), and the routes are in
 [api/rest.md](api/rest.md#backups).
 
 Files are written and read in format 2. A server that does not know a file's format refuses it
@@ -87,7 +87,7 @@ No credential is entered in the UI or stored in the database.
 ### Local folder
 
 Since 2026-11-10 ([ADR 0050](adr/0050-local-backup-destinations.md)). A local destination is a
-folder on the server's host, under `MZ_BACKUP_DIR` (default `/var/lib/ci/backups`, the `backups`
+folder on the server's host, under `MZ_BACKUP_DIR` (default `/var/lib/minzo/backups`, the `backups`
 volume in `docker-compose.yml`).
 
 - **Folder**: a relative path under `MZ_BACKUP_DIR`, for example `prod` or `minzo/prod`: up to
@@ -149,7 +149,7 @@ the private key file, and the old `.env` (at least `MZ_MASTER_KEY`).
    For a copy of the file on disk, use `--file /keys/backup.minzo-backup` instead of
    `--destination-url`, after mounting the file. A backup of a local destination is already in
    the `backups` volume, which `docker compose run` mounts:
-   `--file /var/lib/ci/backups/<folder>/<job>/<time>-<run>.minzo-backup` (the history row's
+   `--file /var/lib/minzo/backups/<folder>/<job>/<time>-<run>.minzo-backup` (the history row's
    object key is the part after `<folder>/`). A destination with its own region or endpoint
    needs `--region` or `--endpoint`.
 

@@ -154,10 +154,10 @@ Connection kinds:
 - When a manifest lists several handlers, the server pins them all and the agent picks one at run time in a fixed order: `process` when its `platforms` list the agent's `<os>-<arch>`, then `node`, then `pwsh` when `pwsh` is on `PATH`, then `powershell` on a Windows agent. A step whose bundle has no handler the agent can run fails and names the handlers.
 - A `process` target runs as written. On Windows, a target without an extension runs as `<target>.exe` when that file exists. On Linux and macOS the agent sets the execute bits, so a bundle zipped on Windows works.
 - The process starts in `System.DefaultWorkingDirectory`, with the [environment contract](#environment-contract).
-- Results, variables and issues reach the agent only through `##ci[...]` logging commands on stdout. The SDKs write them for you. See [logging-commands.md](logging-commands.md).
+- Results, variables and issues reach the agent only through `##mz[...]` logging commands on stdout. The SDKs write them for you. See [logging-commands.md](logging-commands.md).
 - Output is masked like any other step output.
 - Output on stderr never fails the step, whatever the step's inputs hold: a plugin input named `failOnStderr` is the task's own.
-- The step fails when the process exits non-zero, even after `setResult('Succeeded')`. It fails when the process wrote `##ci[task.complete result=Failed]`, even if it exits 0. `SucceededWithIssues` with exit 0 gives `SucceededWithIssues`. Without `task.complete`, exit 0 succeeds.
+- The step fails when the process exits non-zero, even after `setResult('Succeeded')`. It fails when the process wrote `##mz[task.complete result=Failed]`, even if it exits 0. `SucceededWithIssues` with exit 0 gives `SucceededWithIssues`. Without `task.complete`, exit 0 succeeds.
 - An agent older than `minimumAgentVersion` fails the step with `task <name> needs agent <v> or later; this agent is <v>`. A development build (`dev`) runs every task. An agent built before plugin tasks ignores `task.id` and fails the step with `the task <name>@<version> is not available on this agent`. The server does not route plugin steps by agent version, and `minimumAgentVersion` is checked only by the agent that runs the step; give such pools a demand, or upgrade their agents.
 
 ## Environment contract
@@ -222,11 +222,11 @@ which(tool: string, required?: boolean): string | undefined
 | `getBoolInput` | `INPUT_<NAME>` parsed as a boolean: `true` in any case is true |
 | `getPathInput` | `INPUT_<NAME>` resolved against the working directory |
 | `getVariable` | `MZ_VAR_<NAME>`, or a secret captured from `MZ_SECRET_<NAME>` at load |
-| `setVariable` | Writes `##ci[task.setvariable variable=<name>;isSecret=…;isOutput=…]<value>` |
-| `setSecret` | Writes `##ci[task.setsecret]<value>`; the value is masked from then on |
+| `setVariable` | Writes `##mz[task.setvariable variable=<name>;isSecret=…;isOutput=…]<value>` |
+| `setSecret` | Writes `##mz[task.setsecret]<value>`; the value is masked from then on |
 | `getConnection` | `MZ_CONNECTION_<INPUT>_URL`, `_SCHEME`, `_AUTH_*`, `_DATA_*`; `auth` and `data` are keyed by the lower-cased field, such as `auth.token`. Throws when the step received no such connection |
-| `logIssue` | Writes `##ci[task.logissue type=…;sourcepath=…;linenumber=…;columnnumber=…;code=…]<message>` |
-| `setResult` | Writes `##ci[task.complete result=…]<message>` |
+| `logIssue` | Writes `##mz[task.logissue type=…;sourcepath=…;linenumber=…;columnnumber=…;code=…]<message>` |
+| `setResult` | Writes `##mz[task.complete result=…]<message>` |
 | `which` | Searches `PATH`, with `PATHEXT` on Windows. With `required: true`, a missing tool throws |
 
 Example:

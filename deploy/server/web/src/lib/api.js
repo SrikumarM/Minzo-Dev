@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The one fetch wrapper (KTD4). Every call sends X-Requested-With: ci and rides on the session
+// The one fetch wrapper (KTD4). Every call sends X-Requested-With: minzo and rides on the session
 // cookie. A failure throws ApiError; retry is true only for a network error or a 5xx.
 
 import { noteServerTime } from './clock.js';
@@ -36,7 +36,7 @@ export class ApiError extends Error {
 const sentence = (m) => m.charAt(0).toUpperCase() + m.slice(1) + (/[.!?]$/.test(m) ? '' : '.');
 
 export async function api(path, { method = 'GET', body } = {}) {
-  const headers = { 'X-Requested-With': 'ci' };
+  const headers = { 'X-Requested-With': 'minzo' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   let res;
   const sentAt = Date.now();

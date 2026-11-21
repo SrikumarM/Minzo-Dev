@@ -105,7 +105,7 @@ M10 follows the decision above, with these refinements:
 |---|---|---|
 | Checks injected into the Plan as server jobs | Medium | A YAML edit or a redeploy rewrite could move or drop them (plan, ADR 0004). |
 | A separate checks loop | Medium | Races with the reconcile over the same stage rows. |
-| An `approvals` trigger that sends `NOTIFY ci_run`, with approval-waiting runs taken off the tick through `runs.waiting_reason` | Medium | Hand-off under 1 s instead of about 2 s, and idle approval waits would cost nothing. Not needed for R18 or the 3 s target; it adds a trigger, a notify on check replace and a separate expiry sweep. The cost kept: each waiting run is one cheap reconcile per tick, which adds to the TD-47 sweep (TD-60). |
+| An `approvals` trigger that sends `NOTIFY mz_run`, with approval-waiting runs taken off the tick through `runs.waiting_reason` | Medium | Hand-off under 1 s instead of about 2 s, and idle approval waits would cost nothing. Not needed for R18 or the 3 s target; it adds a trigger, a notify on check replace and a separate expiry sweep. The cost kept: each waiting run is one cheap reconcile per tick, which adds to the TD-47 sweep (TD-60). |
 | A lock release notification to the next waiter | Low | Same trade: the tick already hands a freed lock on within about 2 s. |
 | Expire approvals in a watchdog step every 15 s | Low | A second writer and a 15 s delay. Every pending approval's run is on the tick, so the reconcile expires it within one tick. |
 | Waiter rows in `environment_locks` (holder and waiters in one table) | Medium | `run_stages` already records each waiting stage and its environment. A holders-only table keeps one holder per environment by its primary key. |

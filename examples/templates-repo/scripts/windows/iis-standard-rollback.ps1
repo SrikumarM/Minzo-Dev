@@ -24,4 +24,4 @@ Get-ChildItem -LiteralPath $path -Force | Remove-Item -Recurse -Force
 Expand-Archive -LiteralPath $latest.FullName -DestinationPath $path -Force
 Start-WebAppPool -Name $pool
 
-Write-Host "##ci[task.logissue type=warning]Rolled back $AppName to backup $($latest.Name)"
+Write-Host "##mz[task.logissue type=warning]Rolled back $AppName to backup $($latest.Name)"

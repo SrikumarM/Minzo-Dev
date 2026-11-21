@@ -14,7 +14,6 @@ Related: [architecture.md](architecture.md), [api/agent-protocol.md](api/agent-p
 - [minzo-client commands and configure flags](#minzo-client-commands-and-configure-flags)
 - [Linux install](#linux-install)
 - [Windows install](#windows-install)
-- [Upgrading from ci-agent](#upgrading-from-ci-agent)
 - [macOS install](#macos-install)
 - [Credentials storage](#credentials-storage)
 - [Building and publishing agent binaries](#building-and-publishing-agent-binaries)
@@ -121,7 +120,7 @@ The server serves the agent binaries of its own version without sign-in, so a ma
 | `GET /download/minzo-client-linux-amd64.tar.gz` | Linux package: the binary, `minzo.service` and `install-agent.sh` |
 | `GET /download/install-agent.sh`, `GET /download/install-agent.ps1` | The install scripts (Linux, Windows) |
 
-The server image carries both in `/usr/share/ci/agents` (`MZ_AGENT_DIR`), copied from its `agents/` folder at build time. `Range` requests are supported for a file served from that folder, but not for an uploaded version, which is streamed out of the bucket ([ADR 0058](adr/0058-uploaded-agent-versions.md)). A missing file, or any other name, is `404`. Signed-in users with `agents.view` find these files, with their version, size and SHA-256 and the install commands, on **Downloads** in the sidebar ([ADR 0041](adr/0041-agent-downloads-page.md)); only files present in the folder are listed. [Building and publishing agent binaries](#building-and-publishing-agent-binaries) says how that folder is filled.
+The server image carries both in `/usr/share/minzo/agents` (`MZ_AGENT_DIR`), copied from its `agents/` folder at build time. `Range` requests are supported for a file served from that folder, but not for an uploaded version, which is streamed out of the bucket ([ADR 0058](adr/0058-uploaded-agent-versions.md)). A missing file, or any other name, is `404`. Signed-in users with `agents.view` find these files, with their version, size and SHA-256 and the install commands, on **Downloads** in the sidebar ([ADR 0041](adr/0041-agent-downloads-page.md)); only files present in the folder are listed. [Building and publishing agent binaries](#building-and-publishing-agent-binaries) says how that folder is filled.
 
 ## Registration tokens
 
@@ -145,7 +144,7 @@ Create a token:
 
 ```bash
 curl -sS https://ci.example.internal/api/regtokens \
-  -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: ci" \
+  -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: minzo" \
   -H "Content-Type: application/json" \
   -d '{
         "name": "iis-prod-fleet-2026-10",
@@ -181,7 +180,7 @@ List tokens (never with their values) and revoke one:
 curl -sS https://ci.example.internal/api/regtokens \
   -H "Authorization: Bearer $MZ_API_TOKEN"
 curl -sS -X POST https://ci.example.internal/api/regtokens/4/revoke \
-  -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: ci"
+  -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: minzo"
 ```
 
 Creating a token that names a pool or environment that does not exist answers `400`, naming it, so a typo cannot make a token for nothing.
@@ -331,7 +330,7 @@ sudo journalctl -u minzo -f
 sudo systemctl restart minzo
 ```
 
-Manual install on an existing host follows the same steps: download the binary, run `minzo-client configure` as root, then `minzo-client service install` and `systemctl enable --now minzo`. Either order of `configure` and `service install` leaves the secret readable by the service. `deploy/client/install-agent.sh` does these steps in one run, run as root: `install-agent.sh <server url> <registration token> <pool> [agent name]`. It also upgrades a host that still runs `ci-agent` ([Upgrading from ci-agent](#upgrading-from-ci-agent)).
+Manual install on an existing host follows the same steps: download the binary, run `minzo-client configure` as root, then `minzo-client service install` and `systemctl enable --now minzo`. Either order of `configure` and `service install` leaves the secret readable by the service. `deploy/client/install-agent.sh` does these steps in one run, run as root: `install-agent.sh <server url> <registration token> <pool> [agent name]`.
 
 Linux prerequisites:
 
@@ -396,7 +395,7 @@ Restart-Service minzo
 Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='minzo'} -MaxEvents 50
 ```
 
-Keep the binary in `C:\Program Files\Minzo`: only Administrators can write there, so no other user can replace what the service runs. `deploy/client/install-agent.ps1` does these steps from an elevated PowerShell (`-Url`, `-Token` and `-Pool` are required; `-Name`, `-Work`, `-Environment`, `-Tags` and `-InsecureDev` are optional). It also upgrades a host that still runs `ci-agent`. v1 has no externals download ([TD-101](tech-debt.md#register)), so install Git for Windows 2.31 or later (2.35 for a sparse checkout) and put it on `PATH`. It also gives `BashScript@1` its bash, which the agent finds and reports as the `bash` capability. WSL bash is not used.
+Keep the binary in `C:\Program Files\Minzo`: only Administrators can write there, so no other user can replace what the service runs. `deploy/client/install-agent.ps1` does these steps from an elevated PowerShell (`-Url`, `-Token` and `-Pool` are required; `-Name`, `-Work`, `-Environment`, `-Tags` and `-InsecureDev` are optional). v1 has no externals download ([TD-101](tech-debt.md#register)), so install Git for Windows 2.31 or later (2.35 for a sparse checkout) and put it on `PATH`. It also gives `BashScript@1` its bash, which the agent finds and reports as the `bash` capability. WSL bash is not used.
 
 The service accepts Stop and Shutdown. A Stop is a stop signal: while a job winds down, the service reports `StopPending` with a checkpoint every 10 s, so the service manager keeps waiting. Shutdown kills the running job at once and sends one `complete` attempt.
 
@@ -596,7 +595,7 @@ The agent runs two loops. It starts polling only after its first heartbeat is ac
 
 **Refused secret**: when the server answers `401 unauthorized` (the agent was deleted, or re-registered from another `configure`), `run` logs "run minzo-client configure again" and exits with code 3.
 
-**Wake-up**: a held poll keeps no database connection. Each server replica holds one `LISTEN ci_dispatch` connection. A trigger notifies it whenever a dispatch is queued, and it wakes every poll waiting on that pool. After the listener reconnects it wakes every held poll, because notifications sent while it was away are lost. When the server shuts down, held polls end at once with `204`.
+**Wake-up**: a held poll keeps no database connection. Each server replica holds one `LISTEN mz_dispatch` connection. A trigger notifies it whenever a dispatch is queued, and it wakes every poll waiting on that pool. After the listener reconnects it wakes every held poll, because notifications sent while it was away are lost. When the server shuts down, held polls end at once with `204`.
 
 **Lost claim**: if the claim response never reached the agent, the next heartbeat that does not name the dispatch, at least 30 s after the claim, puts it back in the queue, still pinned if it was pinned. When the dispatch or its run has a cancel request, it ends `Canceled` instead and is never offered again. A dispatch that started more than 30 s before such a heartbeat fails with `AgentLost` instead, so it is never run twice. This is the case when the agent restarts during a job. A claim already requeued 3 times fails with `AgentLost` on its next loss, so a job message that crashes agents before they start it stops cycling through the pool.
 
@@ -705,7 +704,7 @@ The executor is implemented in milestone M8 ([ADR 0016](adr/0016-agent-executor-
 - **One job at a time.** An agent claims one dispatch, runs it, completes it, and only then polls again. The server allows one running dispatch per agent. A deployment target that is busy delays its batch.
 - **Steps.** For each step in order the agent evaluates `condition` (empty means `succeeded()`) with `Agent.JobStatus`, expands `$(var)` macros in the inputs and `env:`, builds the environment ([variables.md](variables.md#environment-variable-mapping)), and runs the task. It applies `timeoutInMinutes`, `retryCountOnTaskFailure` and `continueOnError`. A step past its timeout is stopped and fails with `the step timed out after N minutes`. A failed task step runs again up to `retryCountOnTaskFailure` times, at most 10; each attempt's log starts with `Attempt n of m`, and only the last attempt's variables and issues count. A step is never retried after its timeout, a cancel or a stop.
 - **Step account.** Steps run as the agent's service account: `minzo` on Linux, LocalSystem on Windows, the build user on macOS. See [security.md](security.md#pipeline-code-on-the-agent).
-- **Logs.** Each output line goes through the `##ci` parser, then the secret masker, then a spool file in `<work>/_spool`, from which one uploader sends batches: 1 s after a batch's first line, at 200 lines, or at the step's end. While the server cannot be reached the lines wait in the spool. A dispatch keeps at most 1,000,000 lines: the last one is a marker that says so, and the job gets a warning. See [logging-commands.md](logging-commands.md) and [api/agent-protocol.md](api/agent-protocol.md#post-dispatchesidlogs).
+- **Logs.** Each output line goes through the `##mz` parser, then the secret masker, then a spool file in `<work>/_spool`, from which one uploader sends batches: 1 s after a batch's first line, at 200 lines, or at the step's end. While the server cannot be reached the lines wait in the spool. A dispatch keeps at most 1,000,000 lines: the last one is a marker that says so, and the job gets a warning. See [logging-commands.md](logging-commands.md) and [api/agent-protocol.md](api/agent-protocol.md#post-dispatchesidlogs).
 - **Process trees.** Each step process starts in its own process tree, which the agent can kill whole:
   - Linux and macOS: its own process group (`setpgid`). A kill sends SIGTERM to the group, then SIGKILL after 5 s. A process that leaves the group with `setsid` or `setpgid` escapes the kill ([TD-55](tech-debt.md#register)). On Linux systemd kills it when the service stops. On macOS launchd kills only the processes left in the agent's own process group, so such a process outlives the LaunchAgent.
   - Windows: a Job Object with kill-on-close, so the tree dies even when the agent does. The process starts suspended and resumes once it is in the Job Object.
@@ -727,7 +726,7 @@ Requirements:
 - An agent that itself runs in a container must have its work folder at the same path on the Docker host, because the daemon resolves the mounts there.
 - An install id. `configure` writes a random `installId` to `agent.json` and keeps it when you configure the install again. An agent configured before container jobs keeps one in `<work>/.install-id`, made at its first start. The id keeps apart the containers of agents of different servers that share one Docker daemon.
 
-What the agent does, in the `Initialize containers` step the server puts first in the job message (a record of kind `init`, after `Initialize job`). Every network and container gets the labels `ci.agent=<install id>` and `ci.dispatch=<dispatch id>`. Below, `<p>` is `ci_<install>_<dispatch>`, where `<install>` is the first 8 hex digits of the install id:
+What the agent does, in the `Initialize containers` step the server puts first in the job message (a record of kind `init`, after `Initialize job`). Every network and container gets the labels `mz.agent=<install id>` and `mz.dispatch=<dispatch id>`. Below, `<p>` is `mz_<install>_<dispatch>`, where `<install>` is the first 8 hex digits of the install id:
 
 1. `docker network create <p>`.
 2. The registry login of each `endpoint` into the job's docker config, `<Agent.TempDirectory>/docker`, as `Container@1` does.

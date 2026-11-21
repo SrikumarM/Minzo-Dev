@@ -54,7 +54,7 @@ Each part is path-escaped. The dispatch id is the dispatch that published the ar
 Example: dispatch 90207 of run 1234 of pipeline `dotnet-iis-app` in project `platform` publishes `drop`:
 
 ```
-ci-artifacts / platform/dotnet-iis-app/1234/drop/90207.tar.gz
+minzo-artifacts / platform/dotnet-iis-app/1234/drop/90207.tar.gz
 ```
 
 Each artifact has one row in the `artifacts` table:
@@ -118,7 +118,7 @@ POST /api/agent/v1/artifacts/presign
 ```
 
 ```json
-{"url": "https://objects.example.internal/ci-artifacts/platform/dotnet-iis-app/1234/drop/90207.tar.gz?X-Amz-Algorithm=…&X-Amz-Signature=…"}
+{"url": "https://objects.example.internal/minzo-artifacts/platform/dotnet-iis-app/1234/drop/90207.tar.gz?X-Amz-Algorithm=…&X-Amz-Signature=…"}
 ```
 
 Commit:
@@ -298,7 +298,7 @@ Self-hosted SeaweedFS, as in the compose file ([deploy/server/docker-compose.yml
 ```bash
 MZ_S3_ENDPOINT=http://objects:8333
 MZ_S3_PUBLIC_ENDPOINT=http://localhost:8333   # what agents outside the compose network dial
-MZ_S3_BUCKET=ci-artifacts
+MZ_S3_BUCKET=minzo-artifacts
 MZ_S3_REGION=us-east-1
 AWS_ACCESS_KEY_ID=ci
 AWS_SECRET_ACCESS_KEY=…            # server only; MZ_S3_SECRET in the compose file
@@ -313,7 +313,7 @@ A redeploy takes a historic successful run and deploys **its** artifacts again. 
 ```http
 POST /api/runs/1180/redeploy
 Authorization: Bearer <api token>
-X-Requested-With: ci
+X-Requested-With: minzo
 ```
 
 Required permission: `runs.redeploy` in the run's project (Admin, Release Manager). The request has no body. It answers `201 Created` with the new run, queued:

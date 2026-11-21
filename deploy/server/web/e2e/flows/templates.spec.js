@@ -14,7 +14,7 @@ async function type(page, editor, text) {
   }, text);
 }
 
-const H = { 'X-Requested-With': 'ci' };
+const H = { 'X-Requested-With': 'minzo' };
 
 test.use({ storageState: as('admin') });
 

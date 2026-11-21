@@ -275,7 +275,7 @@ func TestManualWaitCountsAsFinished(t *testing.T) {
 	}
 }
 
-// listenRuns listens for ci_run on a connection of pool of its own.
+// listenRuns listens for mz_run on a connection of pool of its own.
 func listenRuns(t *testing.T, pool *pgxpool.Pool) *pgxpool.Conn {
 	t.Helper()
 	c, err := pool.Acquire(ctx)
@@ -283,13 +283,13 @@ func listenRuns(t *testing.T, pool *pgxpool.Pool) *pgxpool.Conn {
 		t.Fatal(err)
 	}
 	t.Cleanup(c.Release)
-	if _, err := c.Exec(ctx, "LISTEN ci_run"); err != nil {
+	if _, err := c.Exec(ctx, "LISTEN mz_run"); err != nil {
 		t.Fatal(err)
 	}
 	return c
 }
 
-// expectWake fails unless the next ci_run notification on l carries payload.
+// expectWake fails unless the next mz_run notification on l carries payload.
 func expectWake(t *testing.T, l *pgxpool.Conn, what, payload string) {
 	t.Helper()
 	wait, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -306,13 +306,13 @@ func expectWake(t *testing.T, l *pgxpool.Conn, what, payload string) {
 // expectNoWake fails when anything woke the scheduler since the last notification on l.
 func expectNoWake(t *testing.T, pool *pgxpool.Pool, l *pgxpool.Conn, what string) {
 	t.Helper()
-	if _, err := pool.Exec(ctx, "SELECT pg_notify('ci_run', 'mark')"); err != nil {
+	if _, err := pool.Exec(ctx, "SELECT pg_notify('mz_run', 'mark')"); err != nil {
 		t.Fatal(err)
 	}
 	expectWake(t, l, what, "mark")
 }
 
-// TestRunWakeups covers the ci_run triggers of KTD2.
+// TestRunWakeups covers the mz_run triggers of KTD2.
 func TestRunWakeups(t *testing.T) {
 	pool := storetest.New(t)
 	p := runPipeline(t, pool)

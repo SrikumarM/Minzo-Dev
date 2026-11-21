@@ -211,7 +211,7 @@ async function upload(project, name, file) {
   body.append('file', file);
   let res;
   try {
-    res = await fetch('/api/secure-files', { method: 'POST', headers: { 'X-Requested-With': 'ci' }, body });
+    res = await fetch('/api/secure-files', { method: 'POST', headers: { 'X-Requested-With': 'minzo' }, body });
   } catch {
     throw new ApiError(0, 'network', 'Could not reach the server. Check the connection, then retry.');
   }

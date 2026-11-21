@@ -150,7 +150,7 @@
               "major": 1,
               "version": "1.0.0",
               "inputs": {
-                "script": "echo \"##ci[task.setvariable variable=semver;isOutput=true]1.4.$(Build.BuildId)\"",
+                "script": "echo \"##mz[task.setvariable variable=semver;isOutput=true]1.4.$(Build.BuildId)\"",
                 "targetType": "inline"
               }
             }

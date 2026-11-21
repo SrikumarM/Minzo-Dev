@@ -38,7 +38,7 @@ The two credentials are independent:
 
    ```bash
    curl -sS https://ci.example.internal/api/regtokens \
-     -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: ci" \
+     -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: minzo" \
      -H "Content-Type: application/json" \
      -d '{"name": "linux-docker-prod-2026-11", "allowedPools": ["linux-docker-prod"],
           "allowedEnvironments": ["platform/production"], "autoCreate": false,
@@ -63,7 +63,7 @@ The two credentials are independent:
 
    ```bash
    curl -sS -X POST https://ci.example.internal/api/regtokens/3/revoke \
-     -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: ci"
+     -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: minzo"
    ```
 
    The answer is `204`, also when it was revoked before. Running agents keep working.
@@ -105,7 +105,7 @@ The two credentials are independent:
 
    ```bash
    curl -sS -X PATCH https://ci.example.internal/api/agents/57 \
-     -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: ci" \
+     -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: minzo" \
      -H "Content-Type: application/json" -d '{"enabled": true}'
    ```
 
@@ -115,7 +115,7 @@ The two credentials are independent:
 
    ```bash
    curl -sS -X PATCH https://ci.example.internal/api/agents/57 \
-     -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: ci" \
+     -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: minzo" \
      -H "Content-Type: application/json" -d '{"enabled": false}'
    ```
 
@@ -125,7 +125,7 @@ The two credentials are independent:
 
    ```bash
    curl -sS -X DELETE https://ci.example.internal/api/agents/57 \
-     -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: ci"
+     -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: minzo"
    ```
 
 2. **Registration token leaked:** revoke it (procedure A, step 4), then create a new one. Anyone who held it could have registered new agents, or re-registered an existing agent name in its pools.

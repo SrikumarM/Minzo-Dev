@@ -62,7 +62,7 @@ Some tasks set output variables. Give the step a `name:` and read the output lat
 job as `$(<stepName>.<output>)`. For example, a `SecureFileDownload@1` step named `cert`
 exposes `$(cert.secureFilePath)`.
 
-Script steps can set their own outputs with the `##ci[task.setvariable ...;isOutput=true]`
+Script steps can set their own outputs with the `##mz[task.setvariable ...;isOutput=true]`
 logging command. See [../logging-commands.md](../logging-commands.md).
 
 ## Shorthands

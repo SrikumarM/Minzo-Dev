@@ -170,10 +170,10 @@ test('Back and reload keep the step, and a finished step bar goes back', async (
 });
 
 test('a github connection lists its repositories: filter, clear and select', async ({ page, request }) => {
-  const web = await (await request.get('/api/connections?project=web', { headers: { 'X-Requested-With': 'ci' } })).json();
+  const web = await (await request.get('/api/connections?project=web', { headers: { 'X-Requested-With': 'minzo' } })).json();
   const url = web.items.find((c) => c.name === 'web-git').url;
   const made = await request.post('/api/connections', {
-    headers: { 'X-Requested-With': 'ci' },
+    headers: { 'X-Requested-With': 'minzo' },
     data: { project: 'Mixed-Case', name: 'wiz-gh', kind: 'github', url, auth: { token: 'x' } },
   });
   expect(made.status()).toBe(201);
@@ -203,7 +203,7 @@ test('a github connection lists its repositories: filter, clear and select', asy
     await row(page, /^Existing YAML file/).click();
     await expect(page.getByRole('alert')).toContainText(/cannot read repository|host/i);
   } finally {
-    await request.delete(`/api/connections/${id}`, { headers: { 'X-Requested-With': 'ci' } });
+    await request.delete(`/api/connections/${id}`, { headers: { 'X-Requested-With': 'minzo' } });
   }
 });
 

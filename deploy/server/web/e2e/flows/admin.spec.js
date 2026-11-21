@@ -132,7 +132,7 @@ test.describe('as admin', () => {
     await page.goto('/admin/users');
     const otp = await page.evaluate(async () => {
       const post = (path, body) =>
-        fetch(path, { method: 'POST', headers: { 'X-Requested-With': 'ci', 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
+        fetch(path, { method: 'POST', headers: { 'X-Requested-With': 'minzo', 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
       await post('/api/roles', { id: 'user_admin', name: 'User admin', grants: { 'users.view': 'all', 'users.edit': 'all', 'roles.view': 'all' } });
       return (await post('/api/users', { username: 'lee', roles: [{ role: 'user_admin', project: null }] })).oneTimePassword;
     });
@@ -148,7 +148,7 @@ test.describe('as admin', () => {
   test('deleting a user asks for the username, and the user leaves the list; your own row has no delete', async ({ page }) => {
     await page.goto('/admin/users');
     await page.evaluate(() =>
-      fetch('/api/users', { method: 'POST', headers: { 'X-Requested-With': 'ci', 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'leaver.ong' }) }),
+      fetch('/api/users', { method: 'POST', headers: { 'X-Requested-With': 'minzo', 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'leaver.ong' }) }),
     );
     await page.reload();
     await expect(page.getByRole('button', { name: 'Delete admin' })).toHaveCount(0);

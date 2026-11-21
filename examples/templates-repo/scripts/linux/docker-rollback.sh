@@ -10,11 +10,11 @@ PORT="${HOST_PORT:-8080}"
 STATE_FILE="/var/lib/ci-deploy/$NAME.previous"
 
 if [ ! -s "$STATE_FILE" ]; then
-  echo "##ci[task.logissue type=error]no previous image recorded for $NAME; nothing to roll back to"
+  echo "##mz[task.logissue type=error]no previous image recorded for $NAME; nothing to roll back to"
   exit 1
 fi
 
 prev="$(cat "$STATE_FILE")"
 docker rm -f "$NAME" >/dev/null 2>&1 || true
 docker run -d --name "$NAME" --restart unless-stopped -p "$PORT:8080" "$prev"
-echo "##ci[task.logissue type=warning]rolled back $NAME to $prev"
+echo "##mz[task.logissue type=warning]rolled back $NAME to $prev"

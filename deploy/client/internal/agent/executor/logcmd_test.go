@@ -13,28 +13,28 @@ import (
 )
 
 func TestParseLogCmdSetVariable(t *testing.T) {
-	c := parseLogCmd("##CI[Task.SetVariable Variable=x;IsOutput=TRUE]1")
+	c := parseLogCmd("##MZ[Task.SetVariable Variable=x;IsOutput=TRUE]1")
 	if c.Kind != logCmdOK || c.Name != "task.setvariable" || c.Variable != "x" || !c.IsOutput || c.IsSecret || c.Message != "1" {
 		t.Fatalf("parsed %+v", c)
 	}
-	if c := parseLogCmd("##ci[task.setvariable variable=x;isSecret=yes]v"); c.Kind != logCmdMalformed || !c.IsSecret {
+	if c := parseLogCmd("##mz[task.setvariable variable=x;isSecret=yes]v"); c.Kind != logCmdMalformed || !c.IsSecret {
 		t.Fatalf("a bad isSecret must be malformed and still secret: %+v", c)
 	}
-	if c := parseLogCmd("##ci[task.setvariable]v"); c.Kind != logCmdMalformed {
+	if c := parseLogCmd("##mz[task.setvariable]v"); c.Kind != logCmdMalformed {
 		t.Fatalf("no variable: %+v", c)
 	}
 }
 
 func TestParseLogCmdLogIssue(t *testing.T) {
-	c := parseLogCmd("  ##ci[task.logissue type=error;sourcepath=a.ps1;linenumber=11;code=E1]bad")
+	c := parseLogCmd("  ##mz[task.logissue type=error;sourcepath=a.ps1;linenumber=11;code=E1]bad")
 	want := logIssue{Type: "error", Message: "bad", SourcePath: "a.ps1", LineNumber: 11, Code: "E1"}
 	if c.Kind != logCmdOK || c.Issue != want {
 		t.Fatalf("parsed %+v", c)
 	}
 	for _, line := range []string{
-		"##ci[task.logissue]no type",
-		"##ci[task.logissue type=info]x",
-		"##ci[task.logissue type=error;linenumber=x]x",
+		"##mz[task.logissue]no type",
+		"##mz[task.logissue type=info]x",
+		"##mz[task.logissue type=error;linenumber=x]x",
 	} {
 		if c := parseLogCmd(line); c.Kind != logCmdMalformed {
 			t.Errorf("%q parsed %+v", line, c)
@@ -43,11 +43,11 @@ func TestParseLogCmdLogIssue(t *testing.T) {
 }
 
 func TestParseLogCmdEscapes(t *testing.T) {
-	c := parseLogCmd("##ci[task.setvariable variable=v;issecret=false]a%3Bb%0Dc%0Ad%5De%25f%253B%3b%zz%")
+	c := parseLogCmd("##mz[task.setvariable variable=v;issecret=false]a%3Bb%0Dc%0Ad%5De%25f%253B%3b%zz%")
 	if c.Kind != logCmdOK || c.Message != "a;b\rc\nd]e%f%3B;%zz%" {
 		t.Fatalf("message %q (%+v)", c.Message, c)
 	}
-	c = parseLogCmd("##ci[task.logissue type=warning;sourcepath=x%3By%5D.ts]m")
+	c = parseLogCmd("##mz[task.logissue type=warning;sourcepath=x%3By%5D.ts]m")
 	if c.Issue.SourcePath != "x;y].ts" {
 		t.Fatalf("property %q", c.Issue.SourcePath)
 	}
@@ -56,18 +56,18 @@ func TestParseLogCmdEscapes(t *testing.T) {
 func TestParseLogCmdKinds(t *testing.T) {
 	for line, kind := range map[string]logCmdKind{
 		"hello":                             logCmdText,
-		"echo ##ci[task.setsecret]x":        logCmdText,
-		"##ci[build.addbuildtag]x":          logCmdUnsupported,
-		"##ci[nope.nope]y":                  logCmdMalformed,
-		"##ci[task.setvariable variable=x":  logCmdMalformed,
-		"##ci[task.setvariable variable]x":  logCmdMalformed,
-		"##ci[task.prependpath] ":           logCmdMalformed,
-		"##ci[task.prependpath]/opt/bin":    logCmdOK,
-		"##ci[task.setprogress value=40]4":  logCmdOK,
+		"echo ##mz[task.setsecret]x":        logCmdText,
+		"##mz[build.addbuildtag]x":          logCmdUnsupported,
+		"##mz[nope.nope]y":                  logCmdMalformed,
+		"##mz[task.setvariable variable=x":  logCmdMalformed,
+		"##mz[task.setvariable variable]x":  logCmdMalformed,
+		"##mz[task.prependpath] ":           logCmdMalformed,
+		"##mz[task.prependpath]/opt/bin":    logCmdOK,
+		"##mz[task.setprogress value=40]4":  logCmdOK,
 		"\t##[Group]Restore":                logCmdOK,
 		"##[nope]x":                         logCmdMalformed,
 		"##[warning":                        logCmdMalformed,
-		"##ci[task.complete result=Failed]": logCmdOK,
+		"##mz[task.complete result=Failed]": logCmdOK,
 	} {
 		if c := parseLogCmd(line); c.Kind != kind {
 			t.Errorf("%q: kind %d, want %d (%+v)", line, c.Kind, kind, c)
@@ -76,13 +76,13 @@ func TestParseLogCmdKinds(t *testing.T) {
 }
 
 func TestParseLogCmdComplete(t *testing.T) {
-	if c := parseLogCmd("##ci[task.complete]done"); c.Kind != logCmdOK || c.Result != protocol.Succeeded {
+	if c := parseLogCmd("##mz[task.complete]done"); c.Kind != logCmdOK || c.Result != protocol.Succeeded {
 		t.Fatalf("no result: %+v", c)
 	}
-	if c := parseLogCmd("##ci[task.complete result=succeededwithissues]"); c.Result != protocol.SucceededWithIssues {
+	if c := parseLogCmd("##mz[task.complete result=succeededwithissues]"); c.Result != protocol.SucceededWithIssues {
 		t.Fatalf("result %q", c.Result)
 	}
-	if c := parseLogCmd("##ci[task.complete result=Canceled]"); c.Kind != logCmdMalformed {
+	if c := parseLogCmd("##mz[task.complete result=Canceled]"); c.Kind != logCmdMalformed {
 		t.Fatalf("Canceled: %+v", c)
 	}
 }
@@ -90,7 +90,7 @@ func TestParseLogCmdComplete(t *testing.T) {
 // Covers AE4: the setter line, later lines and the encoded forms all show ***.
 func TestProcessLogLineSetSecret(t *testing.T) {
 	m := mask.New()
-	text, keep, c := processLogLine("##ci[task.setsecret]s3cr3t", false, m, false)
+	text, keep, c := processLogLine("##mz[task.setsecret]s3cr3t", false, m, false)
 	if !keep || c.Kind != logCmdOK || strings.Contains(text, "s3cr3t") {
 		t.Fatalf("setter line %q keep=%v %+v", text, keep, c)
 	}
@@ -104,7 +104,7 @@ func TestProcessLogLineSetSecret(t *testing.T) {
 // Covers AE18: neither the decoded nor the escaped value appears.
 func TestProcessLogLineEscapedSecret(t *testing.T) {
 	m := mask.New()
-	text, _, c := processLogLine("##ci[task.setvariable variable=pw;isSecret=true]p%3Bw%25d", false, m, false)
+	text, _, c := processLogLine("##mz[task.setvariable variable=pw;isSecret=true]p%3Bw%25d", false, m, false)
 	if c.Message != "p;w%d" || strings.Contains(text, "p%3Bw%25d") {
 		t.Fatalf("setter line %q, value %q", text, c.Message)
 	}
@@ -117,7 +117,7 @@ func TestProcessLogLineEscapedSecret(t *testing.T) {
 
 func TestProcessLogLineIssueMasked(t *testing.T) {
 	m := mask.New("tok")
-	_, _, c := processLogLine("##ci[task.logissue type=error;sourcepath=tok.ps1;code=tok]bad tok", false, m, false)
+	_, _, c := processLogLine("##mz[task.logissue type=error;sourcepath=tok.ps1;code=tok]bad tok", false, m, false)
 	if c.Issue.Message != "bad ***" || c.Issue.SourcePath != "***.ps1" || c.Issue.Code != "***" {
 		t.Fatalf("issue %+v", c.Issue)
 	}
@@ -140,11 +140,11 @@ func TestProcessLogLineDebug(t *testing.T) {
 // not; other malformed lines mask nothing.
 func TestProcessLogLineMalformedSecret(t *testing.T) {
 	for _, line := range []string{
-		"##ci[task.setvariable variable=pw;issecret]hunter2",
-		"##ci[task.setvariable variable=pw;issecret=true;bogus]hunter2",
-		"##ci[task.setvariable variable=pw;bogus;isSecret=true]hunter2",
-		"##ci[task.setvariable\tvariable=pw;issecret=true]hunter2",
-		"##ci[ task.setvariable variable=pw;issecret=true]hunter2",
+		"##mz[task.setvariable variable=pw;issecret]hunter2",
+		"##mz[task.setvariable variable=pw;issecret=true;bogus]hunter2",
+		"##mz[task.setvariable variable=pw;bogus;isSecret=true]hunter2",
+		"##mz[task.setvariable\tvariable=pw;issecret=true]hunter2",
+		"##mz[ task.setvariable variable=pw;issecret=true]hunter2",
 	} {
 		m := mask.New()
 		text, _, c := processLogLine(line, false, m, false)
@@ -154,10 +154,10 @@ func TestProcessLogLineMalformedSecret(t *testing.T) {
 	}
 	m := mask.New()
 	for _, line := range []string{
-		"##ci[task.setvariable variable=x;bogus]blue",
-		"##ci[task.setvariable variable=x;issecret=false;bogus]blue",
-		"##ci[task.logissue type=info;issecret=true]blue",
-		"##ci[nope.nope issecret=true]blue",
+		"##mz[task.setvariable variable=x;bogus]blue",
+		"##mz[task.setvariable variable=x;issecret=false;bogus]blue",
+		"##mz[task.logissue type=info;issecret=true]blue",
+		"##mz[nope.nope issecret=true]blue",
 	} {
 		if text, _, c := processLogLine(line, false, m, false); c.Kind != logCmdMalformed || text != line {
 			t.Errorf("%q: %+v logged as %q", line, c, text)

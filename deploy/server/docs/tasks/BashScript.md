@@ -44,7 +44,7 @@ Allowed values column means any value.
 ## Outputs
 
 None of its own. A script can set output variables with
-`##ci[task.setvariable variable=<name>;isOutput=true]<value>`. Later steps in the job read
+`##mz[task.setvariable variable=<name>;isOutput=true]<value>`. Later steps in the job read
 them as `$(<stepName>.<name>)`.
 
 ## Behaviour
@@ -64,12 +64,12 @@ them as `$(<stepName>.<name>)`.
    warning, and the agent runs it as `bash <filePath> <arguments>` instead. On Windows the agent
    always runs `bash <filePath> <arguments>`, without a warning. `noProfile` and `noRc` apply to
    inline mode only.
-5. Output lines go through the `##ci` command parser, then the secret masker, then to the log.
+5. Output lines go through the `##mz` command parser, then the secret masker, then to the log.
 6. The step result:
    - Exit code `0`: Succeeded.
    - Any other exit code: Failed.
    - `failOnStderr: true` and at least one line on stderr: Failed.
-   - A `##ci[task.complete result=...]` command sets the result explicitly.
+   - A `##mz[task.complete result=...]` command sets the result explicitly.
    - A signal that ends the process: Failed, with the signal's name in the issue.
 
 ### Shorthand
@@ -100,7 +100,7 @@ Inline script that sets an output variable:
 ```yaml
 steps:
   - bash: |
-      echo "##ci[task.setvariable variable=packageName;isOutput=true]orders-api.zip"
+      echo "##mz[task.setvariable variable=packageName;isOutput=true]orders-api.zip"
     name: meta
     displayName: Record package name
   - bash: echo "Package is $(meta.packageName)"

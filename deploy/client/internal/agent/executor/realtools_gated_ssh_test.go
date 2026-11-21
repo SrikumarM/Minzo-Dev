@@ -65,7 +65,7 @@ func TestRealSsh(t *testing.T) {
 		installStep("SshFileCopy", map[string]string{"sshEndpoint": "pw", "sourceFolder": "site", "contents": "**/*.css", "targetFolder": "/tmp/up", "cleanTargetFolder": "true"}),
 		installStep("SshFileCopy", map[string]string{"sshEndpoint": "key", "sourceFolder": "site", "targetFolder": "/tmp/up/site", "cleanTargetFolder": "true"}),
 		installStep("SshFileCopy", map[string]string{"sshEndpoint": "pw", "sourceFolder": "site", "targetFolder": "/tmp/up/site", "overwrite": "false"}),
-		installStep("SshCommand", map[string]string{"sshEndpoint": "key", "commands": "cd /tmp/up && find . | sort | tr '\\n' ' ' && echo; ls ci-ssh-* ~/ci-ssh-* 2>/dev/null; true"}),
+		installStep("SshCommand", map[string]string{"sshEndpoint": "key", "commands": "cd /tmp/up && find . | sort | tr '\\n' ' ' && echo; ls mz-ssh-* ~/mz-ssh-* 2>/dev/null; true"}),
 		installStep("SshCommand", map[string]string{"sshEndpoint": "wrong", "commands": "echo should-not-run"}, "condition", "always()"),
 		installStep("SshCommand", map[string]string{"sshEndpoint": "badpw", "commands": "echo should-not-run"}, "condition", "always()"),
 	))
@@ -80,7 +80,7 @@ func TestRealSsh(t *testing.T) {
 	}{
 		{1, "hello-deploy"},
 		{2, "script-ran-with a b c"},
-		{3, "inline-ci-ssh-"},
+		{3, "inline-mz-ssh-"},
 		{6, "Skipping index.html"},
 		{7, ". ./.keep ./css ./css/app.css ./site ./site/.hidden ./site/css ./site/css/app.css ./site/index.html "},
 	} {
@@ -94,7 +94,7 @@ func TestRealSsh(t *testing.T) {
 	only := func(seq int, text string) bool {
 		return slices.ContainsFunc(f.stepOutput(t, seq), func(l string) bool { return strings.HasPrefix(l, text) })
 	}
-	if only(7, "ci-ssh-") || only(8, "should-not-run") || only(9, "should-not-run") {
+	if only(7, "mz-ssh-") || only(8, "should-not-run") || only(9, "should-not-run") {
 		t.Error("a script was left, or a step ran that should not have")
 	}
 	for i := 1; i <= 9; i++ {

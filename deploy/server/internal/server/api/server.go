@@ -335,10 +335,10 @@ func (s *Server) handle(rt route) http.HandlerFunc {
 
 // gates runs the checks every route passes, in order, then the handler.
 func (s *Server) gates(c *call) error {
-	csrf := c.r.Header.Get("X-Requested-With") == "ci"
+	csrf := c.r.Header.Get("X-Requested-With") == "minzo"
 	if c.rt.Perm == rbac.Public {
 		if !csrf {
-			return forbidden("csrf", "send the header X-Requested-With: ci")
+			return forbidden("csrf", "send the header X-Requested-With: minzo")
 		}
 		return c.rt.h(c)
 	}
@@ -354,7 +354,7 @@ func (s *Server) gates(c *call) error {
 		return err
 	}
 	if caller.Via == auth.ViaSession && mutation(c.r) && !csrf {
-		return forbidden("csrf", "send the header X-Requested-With: ci")
+		return forbidden("csrf", "send the header X-Requested-With: minzo")
 	}
 	if caller.User.MustChangePassword && !c.rt.pending {
 		return errPasswordDue

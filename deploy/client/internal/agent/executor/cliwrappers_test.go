@@ -78,7 +78,7 @@ func TestGoCli(t *testing.T) {
 	f := &fakeReports{}
 	runInWork(t, f, t.TempDir(), fakeMessage(
 		fakeStep(map[string]string{"sh": "mkdir -p sub", "env": "SYSTEM_DEFAULTWORKINGDIRECTORY BUILD_SOURCESDIRECTORY",
-			"out": "##ci[task.prependpath]" + bin}),
+			"out": "##mz[task.prependpath]" + bin}),
 		installStep("GoCli", map[string]string{"command": "custom", "customCommand": "mod tidy", "arguments": `-v 'a b'`, "workingDirectory": "sub"}),
 		installStep("GoCli", map[string]string{"command": "Test", "arguments": "-race ./..."}),
 		installStep("GoCli", map[string]string{"command": "custom"})))

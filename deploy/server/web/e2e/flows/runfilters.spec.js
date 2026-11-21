@@ -61,7 +61,7 @@ test('the filters come back after a reload, and after leaving the page and going
 });
 
 test('the pickers list the real repositories, requesters and branches of the project', async ({ page }) => {
-  const facets = await (await page.request.get('/api/runs/facets?project=web', { headers: { 'X-Requested-With': 'ci' } })).json();
+  const facets = await (await page.request.get('/api/runs/facets?project=web', { headers: { 'X-Requested-With': 'minzo' } })).json();
   expect(facets.repositories.length).toBeGreaterThan(0);
   await page.goto('/p/web/pipelines?tab=runs');
   await expect(runs(page).first()).toBeVisible();

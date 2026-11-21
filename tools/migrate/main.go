@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // minzo-migrate converts Azure Pipelines YAML into the platform's pipeline.yml format, offline,
-// and reports what it cannot convert as TODO(ci-migrate) comments, a marker kept from before the
-// rename to AgentHall (ADR 0032). See docs/migration/README.md.
+// and reports what it cannot convert as TODO(minzo-migrate) comments. See docs/migration/README.md.
 package main
 
 //go:generate go run gen.go
@@ -123,7 +122,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	for _, r := range results {
 		for i, line := range strings.Split(string(r.data), "\n") {
 			if m := todoLine.FindStringSubmatch(strings.TrimRight(line, "\r")); m != nil {
-				fmt.Fprintf(stdout, "%s:%d: TODO(ci-migrate): %s\n", r.dst, i+1, m[1])
+				fmt.Fprintf(stdout, "%s:%d: TODO(minzo-migrate): %s\n", r.dst, i+1, m[1])
 				todos++
 			}
 		}

@@ -17,7 +17,7 @@ reusable stages, steps and scripts. App pipelines reference it through
 
 | Path | Shape | What it demonstrates |
 |---|---|---|
-| [hello-world/pipeline.yml](hello-world/pipeline.yml) | `steps:` root | Smallest pipeline, macros, `##ci[task.setvariable]`, log groups |
+| [hello-world/pipeline.yml](hello-world/pipeline.yml) | `steps:` root | Smallest pipeline, macros, `##mz[task.setvariable]`, log groups |
 | [dotnet-iis-app/pipeline.yml](dotnet-iis-app/pipeline.yml) | `extends:` | Thin app pipeline, template repo pinned to a tag, runtime parameter that picks the rollout size |
 | [templates-repo/pipelines/dotnet-iis.yml](templates-repo/pipelines/dotnet-iis.yml) | extends template | Typed `object` parameter, `${{ each }}` over environments, variable template + library group |
 | [templates-repo/stages/build-dotnet.yml](templates-repo/stages/build-dotnet.yml) | stage template | Build on a host agent selected by `demands`, `FileArchive@1`, immutable `publish` |

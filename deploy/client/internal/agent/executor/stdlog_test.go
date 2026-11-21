@@ -228,7 +228,7 @@ func TestFinalizeJobLog(t *testing.T) {
 	newFakeTask(t)
 	f := &fakeReports{}
 	msg := stdMessage(1,
-		fakeStep(map[string]string{"out": "##ci[task.setvariable variable=plain;isOutput=true]one\n##ci[task.setvariable variable=hid;isOutput=true;issecret=true]two\n##ci[task.logissue type=warning]careful"}, "name", "mk"),
+		fakeStep(map[string]string{"out": "##mz[task.setvariable variable=plain;isOutput=true]one\n##mz[task.setvariable variable=hid;isOutput=true;issecret=true]two\n##mz[task.logissue type=warning]careful"}, "name", "mk"),
 		fakeStep(map[string]string{"result": "Failed"}, "continueOnError", true))
 	runJob(t, f, msg)
 	n := len(msg["steps"].([]map[string]any)) + 1

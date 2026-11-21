@@ -366,7 +366,7 @@ func (b *builder) containerJob(j *plan.Job, n *ytree.Node, f map[string]*ytree.N
 			for _, p := range v.Pairs {
 				name, alias := p.Key.Value, b.text(p.Value, "service")
 				switch {
-				// The job container is named ci_<install>_<dispatch>_job and a target's ci_<install>_<dispatch>_job.<alias>.
+				// The job container is named mz_<install>_<dispatch>_job and a target's mz_<install>_<dispatch>_job.<alias>.
 				case !serviceName.MatchString(name) || strings.EqualFold(name, "job"):
 					b.errorf(p.Key.Pos, "service name '%s' may use only letters, digits, '_' and '-', must start with a letter or digit, and must not be 'job'", name)
 				case alias == "":

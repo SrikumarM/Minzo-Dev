@@ -56,7 +56,7 @@ type jobContainers struct {
 	env     []string // its environment: the agent's, with the job's docker config
 	network string
 	temp    string   // the job's temp folder, where env files go
-	labels  []string // ci.agent=<install id> and ci.dispatch=<dispatch id>
+	labels  []string // mz.agent=<install id> and mz.dispatch=<dispatch id>
 
 	mu      sync.Mutex
 	closed  bool // removed: nothing more may be created
@@ -155,9 +155,9 @@ func runInitContainers(ctx context.Context, s *stepRun) (string, error) {
 	}
 	id := strconv.FormatInt(j.msg.DispatchID, 10)
 	// The install id tells apart the containers of agents of different servers on one daemon.
-	prefix := "ci_" + j.cfg.InstallID[:min(8, len(j.cfg.InstallID))] + "_" + id
+	prefix := "mz_" + j.cfg.InstallID[:min(8, len(j.cfg.InstallID))] + "_" + id
 	jc := &jobContainers{docker: docker, env: append(os.Environ(), "DOCKER_CONFIG="+cfg), network: prefix, temp: j.temp,
-		labels: []string{"ci.agent=" + j.cfg.InstallID, "ci.dispatch=" + id}, targets: map[string]*runningContainer{}}
+		labels: []string{"mz.agent=" + j.cfg.InstallID, "mz.dispatch=" + id}, targets: map[string]*runningContainer{}}
 	j.ctrs = jc
 	labels := []string{"--label", jc.labels[0], "--label", jc.labels[1]}
 	// run runs docker with args, the flags that pass env, the container's environment, after the
@@ -475,5 +475,5 @@ func RemoveStaleContainers(installID string) error {
 		return nil
 	}
 	jc := &jobContainers{docker: docker, env: os.Environ()}
-	return jc.removeLabeled(false, "ci.agent="+installID)
+	return jc.removeLabeled(false, "mz.agent="+installID)
 }

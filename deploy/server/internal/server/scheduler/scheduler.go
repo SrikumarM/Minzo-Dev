@@ -74,7 +74,7 @@ func New(db *pgxpool.Pool, log *slog.Logger, o Options) *Scheduler {
 		dropped: map[httpKey]int64{}}
 }
 
-// Run reconciles runs, one at a time, until ctx ends: each run a ci_run notification names, every
+// Run reconciles runs, one at a time, until ctx ends: each run a mz_run notification names, every
 // active run once the listener has (re)connected, and on each tick the runs store.TickRunIDs
 // returns. Its pool of HttpRequest@1 workers runs until ctx ends too.
 func (s *Scheduler) Run(ctx context.Context) {

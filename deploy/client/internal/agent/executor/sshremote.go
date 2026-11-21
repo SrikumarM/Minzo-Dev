@@ -205,7 +205,7 @@ func runSshCommand(_ context.Context, s *stepRun) (string, error) {
 			return "", err
 		}
 		// Line ends of a script edited on Windows would break the remote shell.
-		local, err := writeTemp(t.dir, "ci-ssh-*", []byte(unixText(text)))
+		local, err := writeTemp(t.dir, "mz-ssh-*", []byte(unixText(text)))
 		if err != nil {
 			return "", err
 		}

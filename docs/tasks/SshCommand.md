@@ -37,7 +37,7 @@ Runs shell commands, a script file or an inline script on a remote machine over 
 | `interactiveSession` | — | boolean | `false` | `false` | No | Not supported: `true` is a compile error. The task answers no remote prompts, so give the remote user passwordless `sudo` for the commands. |
 | `readyTimeout` | — | string | `20000` | Whole milliseconds above 0 | Yes | Milliseconds to wait for the connection and the SSH handshake, rounded up to whole seconds. |
 | `interactiveKeyboardAuthentication` | — | boolean | `false` | — | No | With a password connection, also log in with keyboard-interactive authentication, for servers that turn password authentication off. |
-| `enableRemoteLoggingCommands` | — | boolean | `false` | — | No | Run `##ci[...]` logging commands found in the remote output. When `false`, they are printed as plain text. Turn it on only when you trust the target. |
+| `enableRemoteLoggingCommands` | — | boolean | `false` | — | No | Run `##mz[...]` logging commands found in the remote output. When `false`, they are printed as plain text. Turn it on only when you trust the target. |
 
 ## Outputs
 
@@ -73,10 +73,10 @@ the log.
    - `commands`: each non-empty line in turn, each in its own `ssh` run. The first line that
      fails stops the run.
    - `script`: copy `scriptPath`, with Windows line ends turned into `\n`, with `scp` into the
-     remote user's home folder as `ci-ssh-<random>`, then run
+     remote user's home folder as `mz-ssh-<random>`, then run
      `chmod +x <file> && ./<file> <args>` and delete the file, in the same `ssh` run.
    - `inline`: copy `inline` the same way, run `<interpreterCommand> <file>`, then delete it.
-4. Remote output goes to the step log. `##ci[...]` lines in it run as logging commands only
+4. Remote output goes to the step log. `##mz[...]` lines in it run as logging commands only
    with `enableRemoteLoggingCommands: true`.
 5. A non-zero exit code fails the task. With `failOnStdErr: true`, output on standard error
    fails it too. `ssh` itself prints only errors (`LogLevel=ERROR`), so its own notices do

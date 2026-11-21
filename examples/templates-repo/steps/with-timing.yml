@@ -13,7 +13,7 @@ parameters:
 steps:
   - bash: |
       echo "##[section]start"
-      echo "##ci[task.setvariable variable=startedAt]$(date -u +%FT%TZ)"
+      echo "##mz[task.setvariable variable=startedAt]$(date -u +%FT%TZ)"
     displayName: Start timer
 
   - ${{ each step in parameters.steps }}:

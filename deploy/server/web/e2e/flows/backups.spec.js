@@ -45,7 +45,7 @@ test.describe('as admin', () => {
     await page.getByRole('button', { name: 'Add destination' }).first().click();
     const dialog = page.getByRole('dialog', { name: 'Add destination' });
     await dialog.getByLabel('Name', { exact: true }).fill(`e2e-${suffix}`);
-    await dialog.getByLabel(/^Bucket/).fill('ci-artifacts');
+    await dialog.getByLabel(/^Bucket/).fill('minzo-artifacts');
     await dialog.getByRole('button', { name: 'Add destination' }).click();
     await expect(dialog.getByText(/is the artifact bucket/)).toBeVisible();
     await dialog.getByLabel(/^Bucket/).fill('ci-backups');

@@ -451,17 +451,17 @@ Run the connection in `webhook` mode, or in `both` mode to also catch deliveries
 
 | Metric | Type | Labels | Notes |
 |---|---|---|---|
-| `ci_git_polls_total` | counter | `connection`, `outcome` | `outcome`: `changed`, `unchanged`, `rate_limited`, `error` |
-| `ci_git_poll_lag_seconds` | gauge | `connection` | Now minus the oldest due `next_poll_at`. Grows when workers cannot keep up |
-| `ci_trigger_events_total` | counter | `source`, `outcome` | `source`: `webhook`, `poll`. `outcome`: `new`, `duplicate`, `late` |
-| `ci_git_status_posts_total` | counter | `kind`, `outcome` | `outcome`: `delivered`, `retry`, `failed` |
-| `ci_git_status_outbox_oldest_seconds` | gauge | — | Age of the oldest due outbox row |
+| `mz_git_polls_total` | counter | `connection`, `outcome` | `outcome`: `changed`, `unchanged`, `rate_limited`, `error` |
+| `mz_git_poll_lag_seconds` | gauge | `connection` | Now minus the oldest due `next_poll_at`. Grows when workers cannot keep up |
+| `mz_trigger_events_total` | counter | `source`, `outcome` | `source`: `webhook`, `poll`. `outcome`: `new`, `duplicate`, `late` |
+| `mz_git_status_posts_total` | counter | `kind`, `outcome` | `outcome`: `delivered`, `retry`, `failed` |
+| `mz_git_status_outbox_oldest_seconds` | gauge | — | Age of the oldest due outbox row |
 
 | Alert | Condition | Severity |
 |---|---|---|
 | Polling failing | A connection's polls all failed for 10 min | page |
-| Polling behind | `ci_git_poll_lag_seconds` above 2 intervals for 10 min | ticket |
-| Status delivery stuck | `ci_git_status_outbox_oldest_seconds` above 15 min | ticket |
+| Polling behind | `mz_git_poll_lag_seconds` above 2 intervals for 10 min | ticket |
+| Status delivery stuck | `mz_git_status_outbox_oldest_seconds` above 15 min | ticket |
 | Status rejected | Any `failed` post with `401` or `403` | ticket |
 
 ## 11. Listing repositories

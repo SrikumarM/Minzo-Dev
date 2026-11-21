@@ -139,8 +139,8 @@ steps:
   - bash: |
       echo "Running unit tests"
       echo "##[error]Unit tests failed: 3 of 120"
-      echo "##ci[task.logissue type=error]Unit tests failed: 3 of 120"
-      echo "##ci[task.complete result=Failed]"
+      echo "##mz[task.logissue type=error]Unit tests failed: 3 of 120"
+      echo "##mz[task.complete result=Failed]"
     displayName: Run unit tests
 `,
 	// The live-log flow follows it for 30 s, longer than the log frame; its first line is markup
@@ -254,7 +254,7 @@ func TestWebHarness(t *testing.T) {
 	oidcClient = idp.Client()
 	// localhost, not 127.0.0.1: Chromium keeps the Secure __Host- cookie on http://localhost only.
 	s := startServe(t, map[string]string{"MZ_DATABASE_URL": dbURL, "MZ_LISTEN": "127.0.0.1:8080", "MZ_GIT_CACHE_DIR": t.TempDir(), "MZ_BACKUP_DIR": t.TempDir(),
-		"MZ_PUBLIC_URL": "http://localhost:8080", "MZ_MASTER_KEY": masterKey, "MZ_S3_BUCKET": "ci-artifacts",
+		"MZ_PUBLIC_URL": "http://localhost:8080", "MZ_MASTER_KEY": masterKey, "MZ_S3_BUCKET": "minzo-artifacts",
 		"MZ_HEARTBEAT_TIMEOUT": "15s", "MZ_S3_ENDPOINT": os.Getenv("MZ_TEST_S3_ENDPOINT")})
 	seedBackups(t, db)
 
@@ -629,7 +629,7 @@ func dbVoid(t *testing.T) string {
 	voidDB = connect(t, dbURL)
 	url := "http://localhost:8081"
 	startServe(t, map[string]string{"MZ_DATABASE_URL": dbURL, "MZ_LISTEN": "127.0.0.1:8081", "MZ_GIT_CACHE_DIR": t.TempDir(),
-		"MZ_PUBLIC_URL": url, "MZ_MASTER_KEY": masterKey, "MZ_S3_BUCKET": "ci-artifacts", "MZ_HEARTBEAT_TIMEOUT": "15s"})
+		"MZ_PUBLIC_URL": url, "MZ_MASTER_KEY": masterKey, "MZ_S3_BUCKET": "minzo-artifacts", "MZ_HEARTBEAT_TIMEOUT": "15s"})
 	return url
 }
 

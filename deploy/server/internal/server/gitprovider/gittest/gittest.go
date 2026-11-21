@@ -126,7 +126,7 @@ func (r *Repo) Commit(branch, message string, files map[string]string) string {
 	r.t.Helper()
 	ref := "refs/heads/" + branch
 	parent := strings.TrimSpace(git(r.t, r.Path, nil, "for-each-ref", "--format=%(objectname)", ref))
-	env := []string{"GIT_INDEX_FILE=" + filepath.Join(r.work, "ci-index")}
+	env := []string{"GIT_INDEX_FILE=" + filepath.Join(r.work, "mz-index")}
 	if parent == "" {
 		git(r.t, r.work, env, "read-tree", "--empty")
 	} else {

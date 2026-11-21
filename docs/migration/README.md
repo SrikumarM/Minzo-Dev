@@ -68,7 +68,7 @@ cd ../templates-repo
 minzo-migrate convert -i pipelines/dotnet-iis.yml -o pipelines/dotnet-iis.yml --templates-dir .
 ```
 
-Commit the output on a branch and review every `# TODO(ci-migrate):` line before you merge.
+Commit the output on a branch and review every `# TODO(minzo-migrate):` line before you merge.
 
 ### Output and report
 
@@ -76,7 +76,7 @@ Each TODO is a head comment on the line it concerns. When the tool replaced a va
 line gives the original:
 
 ```yaml
-# TODO(ci-migrate): pool.vmImage is not supported (no hosted agents). Name a self-hosted pool.
+# TODO(minzo-migrate): pool.vmImage is not supported (no hosted agents). Name a self-hosted pool.
 #   Original: vmImage: windows-latest
 pool:
   name: TODO-pool
@@ -86,7 +86,7 @@ On stdout the tool prints one line per TODO left in the files it read, with the 
 the output file, then a summary that counts the files it wrote. Errors go to stderr.
 
 ```text
-pipeline.yml:5: TODO(ci-migrate): pool.vmImage is not supported (no hosted agents). Name a self-hosted pool.
+pipeline.yml:5: TODO(minzo-migrate): pool.vmImage is not supported (no hosted agents). Name a self-hosted pool.
 converted 1 file(s), 1 TODO(s)
 ```
 
@@ -97,7 +97,7 @@ alone, so converting a file twice changes nothing and still exits `2` until ever
 
 1. The output file name is whatever `-o` says (`pipeline.yml` is the platform's default). No
    other file is renamed.
-2. Logging commands (`##vso[` to `##ci[`) and the `%AZP25` escape (to `%25`) in every string
+2. Logging commands (`##vso[` to `##mz[`) and the `%AZP25` escape (to `%25`) in every string
    value, which covers inline scripts.
 3. Predefined variable names, from the [variables table](#variables), including their
    environment-variable forms in scripts.
@@ -107,7 +107,7 @@ alone, so converting a file twice changes nothing and still exits `2` until ever
 
 Original YAML comments and key order are kept.
 
-It reports, as `# TODO(ci-migrate):` comments:
+It reports, as `# TODO(minzo-migrate):` comments:
 
 - tasks that will not compile yet (Cloud, Svc, Dep), Gated tasks, and tasks that are not in the
   task map
@@ -129,15 +129,15 @@ When any TODO remains, the tool exits with code `2`.
 
 | Source | Platform |
 |---|---|
-| `##vso[task.setvariable variable=x;isSecret=…;isOutput=…;isReadOnly=…]value` | `##ci[task.setvariable variable=x;isSecret=…;isOutput=…;isReadOnly=…]value` |
-| `##vso[task.setsecret]value` | `##ci[task.setsecret]value` |
-| `##vso[task.logissue type=error;…]msg` | `##ci[task.logissue type=error;…]msg` |
-| `##vso[task.complete result=…]msg` | `##ci[task.complete result=…]msg` |
-| `##vso[task.prependpath]path` | `##ci[task.prependpath]path` |
-| `##vso[task.setprogress value=…]` | `##ci[task.setprogress value=…]` |
-| `##vso[task.uploadfile]`, `task.addattachment`, `task.uploadsummary` | Same action under `##ci[` |
-| `##vso[artifact.upload artifactname=…]` | `##ci[artifact.upload artifactname=…]` |
-| `##vso[build.updatebuildnumber]`, `build.addbuildtag`, `build.uploadlog` | Same action under `##ci[` |
+| `##vso[task.setvariable variable=x;isSecret=…;isOutput=…;isReadOnly=…]value` | `##mz[task.setvariable variable=x;isSecret=…;isOutput=…;isReadOnly=…]value` |
+| `##vso[task.setsecret]value` | `##mz[task.setsecret]value` |
+| `##vso[task.logissue type=error;…]msg` | `##mz[task.logissue type=error;…]msg` |
+| `##vso[task.complete result=…]msg` | `##mz[task.complete result=…]msg` |
+| `##vso[task.prependpath]path` | `##mz[task.prependpath]path` |
+| `##vso[task.setprogress value=…]` | `##mz[task.setprogress value=…]` |
+| `##vso[task.uploadfile]`, `task.addattachment`, `task.uploadsummary` | Same action under `##mz[` |
+| `##vso[artifact.upload artifactname=…]` | `##mz[artifact.upload artifactname=…]` |
+| `##vso[build.updatebuildnumber]`, `build.addbuildtag`, `build.uploadlog` | Same action under `##mz[` |
 | `##[group]`, `##[endgroup]`, `##[section]`, `##[warning]`, `##[error]`, `##[debug]`, `##[command]` | Unchanged |
 
 See [../logging-commands.md](../logging-commands.md).
@@ -211,7 +211,7 @@ What the tool does per tier:
 |---|---|---|
 | T1 | Rename the task to `<Platform>@1` and apply the input renames | Runs |
 | T2, T3 | Same | Runs: every T2 and T3 task has shipped |
-| Cloud | Same, plus a `# TODO(ci-migrate):` noting that it needs a cloud provider adapter (backlog) | Compile error until an adapter exists |
+| Cloud | Same, plus a `# TODO(minzo-migrate):` noting that it needs a cloud provider adapter (backlog) | Compile error until an adapter exists |
 | Svc | Same, plus a TODO naming the platform service it needs (the Note column of [task-map.md](task-map.md)) | Compile error until that service exists |
 | Gated | Same, plus a TODO warning that it logs in to another machine | Rejected unless an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true` |
 | Dep | Rename to the deprecated twin **and** add a TODO naming the replacement task when the Note column of [task-map.md](task-map.md) names one ("use ..."), else saying it is not planned | Compile error (not planned) |
@@ -261,7 +261,7 @@ so it does not report Windows container jobs.
 | Code | Meaning |
 |---|---|
 | `0` | Converted cleanly. No TODO left |
-| `2` | Converted, but manual work remains: at least one `# TODO(ci-migrate):` |
+| `2` | Converted, but manual work remains: at least one `# TODO(minzo-migrate):` |
 | `1` | Usage error, or a file that could not be read, parsed as YAML or written. Nothing is replaced then: every file is converted and written to a temporary file beside it before any is renamed over its target, which also keeps a file converted in place whole if the tool stops halfway. The target's file mode is kept |
 
 Use the exit code in a batch script to list repositories that need attention:
@@ -361,9 +361,9 @@ Run:
 
 ```bash
 $ minzo-migrate convert -i azure-pipelines.yml -o pipeline.yml
-pipeline.yml:5: TODO(ci-migrate): pool.vmImage is not supported (no hosted agents). Name a self-hosted pool.
-pipeline.yml:19: TODO(ci-migrate): set the service connection that hosts this repository.
-pipeline.yml:48: TODO(ci-migrate): CloudCli@1 needs a cloud provider adapter (backlog); it will not compile yet.
+pipeline.yml:5: TODO(minzo-migrate): pool.vmImage is not supported (no hosted agents). Name a self-hosted pool.
+pipeline.yml:19: TODO(minzo-migrate): set the service connection that hosts this repository.
+pipeline.yml:48: TODO(minzo-migrate): CloudCli@1 needs a cloud provider adapter (backlog); it will not compile yet.
 converted 1 file(s), 3 TODO(s)
 $ echo $?
 2
@@ -376,7 +376,7 @@ trigger:
   branches:
     include: [main]
 
-# TODO(ci-migrate): pool.vmImage is not supported (no hosted agents). Name a self-hosted pool.
+# TODO(minzo-migrate): pool.vmImage is not supported (no hosted agents). Name a self-hosted pool.
 #   Original: vmImage: windows-latest
 pool:
   name: TODO-pool
@@ -390,7 +390,7 @@ resources:
       type: git
       name: Platform/pipeline-templates
       ref: refs/tags/v3.2.0
-      # TODO(ci-migrate): set the service connection that hosts this repository.
+      # TODO(minzo-migrate): set the service connection that hosts this repository.
       endpoint: TODO-connection
 
 steps:
@@ -406,8 +406,8 @@ steps:
       targetType: inline
       script: |
         $v = "1.0.$(Build.BuildId)"
-        Write-Host "##ci[task.setvariable variable=appVersion]$v"
-        Write-Host "##ci[task.logissue type=warning]Built for $(System.Project) with 100%25 tests"
+        Write-Host "##mz[task.setvariable variable=appVersion]$v"
+        Write-Host "##mz[task.logissue type=warning]Built for $(System.Project) with 100%25 tests"
         Write-Host "Server: $(System.ServerUri)"
   - task: FileArchive@1
     inputs:
@@ -419,7 +419,7 @@ steps:
     inputs:
       targetPath: $(Build.ArtifactStagingDirectory)/pkg
       artifact: drop
-  # TODO(ci-migrate): CloudCli@1 needs a cloud provider adapter (backlog); it will not compile yet.
+  # TODO(minzo-migrate): CloudCli@1 needs a cloud provider adapter (backlog); it will not compile yet.
   - task: CloudCli@1
     inputs:
       cloudConnection: prod-subscription
@@ -437,7 +437,7 @@ What changed:
 | `pool.vmImage` | Reported; placeholder pool |
 | `resources.repositories[templates]` | `endpoint` placeholder added |
 | `DotNetCoreCLI@2` | `DotNetCli@1` (tier 2) |
-| `PowerShell@2` | `PowerShellScript@1`; `##vso[` to `##ci[`; `%AZP25` to `%25`; `System.TeamProject` to `System.Project`; `System.CollectionUri` to `System.ServerUri` |
+| `PowerShell@2` | `PowerShellScript@1`; `##vso[` to `##mz[`; `%AZP25` to `%25`; `System.TeamProject` to `System.Project`; `System.CollectionUri` to `System.ServerUri` |
 | `ArchiveFiles@2` | `FileArchive@1` |
 | `PublishPipelineArtifact@1` | `ArtifactPublish@1` |
 | `AzureCLI@2` | `CloudCli@1`; `azureSubscription` to `cloudConnection`; TODO: Cloud tier (backlog) |
@@ -453,20 +453,20 @@ Three TODOs remain, so the exit code is `2`.
 2. **Pools and agents.** Create self-hosted pools and register agents. Replace every `TODO-pool`. See [../agents.md](../agents.md).
 3. **Environments and checks.** Create each environment and add its checks. Source approvals become an `approval` check; branch control, required template and exclusive lock map to `branch_control`, `required_template` and `exclusive_lock`. See [../environments-and-approvals.md](../environments-and-approvals.md).
 4. **Variable groups and secure files.** Recreate them. Map each secret explicitly in `env:`. Secrets are never mapped automatically. See [../variables.md](../variables.md).
-5. **Script files.** Change `##vso[` to `##ci[` in `.ps1` and `.sh` files.
+5. **Script files.** Change `##vso[` to `##mz[` in `.ps1` and `.sh` files.
 6. **Compile.** Queue a run on a branch and fix the diagnostics.
 
 ## Open items
 
 - **Decided (2026-10-29):** exit code `1` for a usage error or a file that cannot be read or
   parsed; nothing is written then ([Exit codes](#exit-codes)).
-- **Decided (2026-10-29):** a TODO is a head comment `# TODO(ci-migrate): <reason>`, plus
+- **Decided (2026-10-29):** a TODO is a head comment `# TODO(minzo-migrate): <reason>`, plus
   `#   Original: <key>: <value>` when a value was replaced. No script stubs are generated: every
   source task has a platform task.
 - **Decided (2026-10-29):** `--templates-dir` converts every `*.yml` and `*.yaml` under the
   folder in place, skipping `.git/`; `-i` and `-o` may be the same file.
 - **Decided (2026-10-29):** original YAML comments and key order are kept.
-- **Decided (2026-10-29):** stdout has one line per TODO, `<file>:<line>: TODO(ci-migrate): <reason>`,
+- **Decided (2026-10-29):** stdout has one line per TODO, `<file>:<line>: TODO(minzo-migrate): <reason>`,
   then `converted <n> file(s), <m> TODO(s)` ([Output and report](#output-and-report)).
 - **Decided (2026-10-29):** the environment-variable forms of renamed variables are rewritten in
   scripts ([Variables](#variables)).

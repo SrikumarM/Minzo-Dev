@@ -35,7 +35,7 @@ Create an environment:
 
 ```bash
 curl -sS https://ci.example.internal/api/environments \
-  -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: ci" \
+  -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: minzo" \
   -H "Content-Type: application/json" \
   -d '{"name": "production", "project": "platform"}'
 ```
@@ -89,12 +89,12 @@ Edit tags and remove a resource:
 ```bash
 # retag web-01
 curl -sS -X PATCH https://ci.example.internal/api/environments/7/resources/31 \
-  -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: ci" \
+  -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: minzo" \
   -H "Content-Type: application/json" -d '{"tags": ["iis", "web", "eu"]}'
 
 # remove web-04 from the environment (the agent stays in its pool)
 curl -sS -X DELETE https://ci.example.internal/api/environments/7/resources/34 \
-  -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: ci"
+  -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: minzo"
 ```
 
 ### Resources in deployments
@@ -139,7 +139,7 @@ The production configuration from the examples, for environment 7. The same payl
 ```http
 POST /api/environments/7/checks
 Content-Type: application/json
-X-Requested-With: ci
+X-Requested-With: minzo
 
 [
   {"kind": "branch_control",    "config": {"allowedBranches": ["refs/heads/main", "refs/heads/release/*"]}},
@@ -412,7 +412,7 @@ The requester is the user who queued the run by hand. For a redeploy, it is the 
 
 ```bash
 curl -sS -X POST https://ci.example.internal/api/approvals/512/reject \
-  -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: ci" \
+  -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: minzo" \
   -H "Content-Type: application/json" \
   -d '{"comment": "CAB-2291 not approved yet."}'
 ```
@@ -439,7 +439,7 @@ Request and response:
 ```http
 POST /api/approvals/512/approve
 Content-Type: application/json
-X-Requested-With: ci
+X-Requested-With: minzo
 
 {"comment": "CAB-2291 approved. Releasing 20261020.3."}
 ```

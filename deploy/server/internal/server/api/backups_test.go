@@ -100,7 +100,7 @@ func backupMatrixRows() []matrixRow {
 
 func TestBackupRoutes(t *testing.T) {
 	e := newEnv(t)
-	e.s.opts.Backups.S3.Bucket = "ci-artifacts"
+	e.s.opts.Backups.S3.Bucket = "minzo-artifacts"
 	admin := e.token(e.user("ba", global("admin")))
 	viewer := e.token(e.user("bv", global("viewer")))
 	do := func(method, path string, body any) resp {
@@ -111,7 +111,7 @@ func TestBackupRoutes(t *testing.T) {
 	// destinations: validation, the artifact bucket, a taken name
 	do("POST", "/api/backups/destinations", map[string]any{"name": "", "bucket": "b-ok"}).want(http.StatusBadRequest)
 	do("POST", "/api/backups/destinations", map[string]any{"name": "s3", "bucket": "Bad_Bucket"}).want(http.StatusBadRequest)
-	do("POST", "/api/backups/destinations", map[string]any{"name": "s3", "bucket": "ci-artifacts"}).want(http.StatusBadRequest)
+	do("POST", "/api/backups/destinations", map[string]any{"name": "s3", "bucket": "minzo-artifacts"}).want(http.StatusBadRequest)
 	do("POST", "/api/backups/destinations", map[string]any{"name": "s3", "bucket": "b-ok", "endpoint": "ftp://x"}).want(http.StatusBadRequest)
 	d := do("POST", "/api/backups/destinations", map[string]any{"name": "s3", "bucket": "b-ok", "prefix": "/db/"}).want(http.StatusCreated).json()
 	if d["prefix"] != "db" {

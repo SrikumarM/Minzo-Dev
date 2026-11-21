@@ -981,7 +981,7 @@ M14e changed the rail, added tooltips and gave the run page its own parts. This 
 | Monospace for small data labels | Partly, from the reference | Mono only for what is read character by character: build numbers, SHAs, paths, logs |
 | A top bar with search, a bell and an avatar | No | No top bar on a desktop; search belongs to each list |
 | KPI tiles and sparklines | No | The Dashboard answers with the items themselves |
-| The reference's product name | No | The product name stays our own ("Minzo Dev", formerly AgentHall, [ADR 0032](adr/0032-product-name-agenthall.md)), and the reference's mark is redrawn as the house mark |
+| The reference's product name | No | The product name stays our own ("Minzo Dev", [ADR 0032](adr/0032-product-name.md)), and the reference's mark is redrawn as the house mark |
 
 Not ported from the reference, because the API has no data for them or they would change a documented behaviour: stage pass-rate bars on the pipeline page, the per-run duration chart, a pool page with its own tabs (Pools and Agents are two pages under one strip of links), Active and Disabled tabs on Users, the roles list-and-editor split view, approve and reject on the Dashboard (decisions stay on the run page, [section 7](#7-approvals-on-the-run-page)), and expandable environment rows.
 
