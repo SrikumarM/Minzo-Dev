@@ -471,7 +471,12 @@ func Heartbeat(ctx context.Context, tx pgx.Tx, b Beat) (BeatResult, error) {
 			ELSE update_status END,
 		update_requested_version = CASE WHEN update_requested_version = $5 OR ($6 = 'failed' AND update_requested_version = $8) THEN NULL ELSE update_requested_version END,
 		update_error = CASE WHEN $6 <> '' AND update_requested_version = $8 THEN $7 WHEN update_requested_version = $5 THEN '' ELSE update_error END,
-		update_finished_at = CASE WHEN ($6 IN ('done','failed') AND update_requested_version = $8) OR update_requested_version = $5 THEN now() ELSE update_finished_at END
+		update_finished_at = CASE WHEN ($6 IN ('done','failed') AND update_requested_version = $8) OR update_requested_version = $5 THEN now() ELSE update_finished_at END,
+		-- Which version the update failed on. update_requested_version is cleared by the line
+		-- above, so without this nothing records what failed and a version whose binary does not
+		-- start looks unused on its row (ADR 0058).
+		update_failed_version = CASE WHEN $6 = 'failed' AND update_requested_version = $8 THEN $8
+			WHEN update_requested_version = $5 THEN NULL ELSE update_failed_version END
 		WHERE ($1::bigint = 0 OR id = $1) AND (secret_hash = $2 OR (access_hash = $2 AND access_expires_at > now()))
 		RETURNING id, enabled, coalesce(update_requested_version, ''), update_status`,
 		b.AgentID, b.SecretHash, b.Status, nullMap(b.Capabilities), b.Version, b.UpdateStatus, b.UpdateError, b.UpdateVersion).
