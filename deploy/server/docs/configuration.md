@@ -274,8 +274,8 @@ and migration `0035_tokens_merge_robots.sql` converts them ([ADR 0056](adr/0056-
    `WHERE kind = 'token'`, and once the column is gone those queries error at once.
 3. **Every converted robot now expires, 365 days after the upgrade.** Its value keeps working and
    nothing changes for an agent already registered, but one year on, an autoscaler booting a new
-   machine gets `401 unauthorized`. After upgrading, open **Tokens**, find the converted ones â€” they
-   are the ones showing "Only its own agents" â€” and give each of them a plan: **Extend expiry**
+   machine gets `401 unauthorized`. After upgrading, open **Tokens**, find the converted ones — they
+   are the ones showing "Only its own agents" — and give each of them a plan: **Extend expiry**
    keeps the value, so no secret store is touched, and **Rotate value** replaces it with a fresh
    365 days. The screen flags a token for its last 14 days, which is thin notice for a yearly event,
    so put the date in your own calendar as well.
@@ -291,7 +291,7 @@ and migration `0035_tokens_merge_robots.sql` converts them ([ADR 0056](adr/0056-
 
    What a role can **lose**: the mapping keeps the narrower of the two scopes, so a role that held
    the Tokens permission at All and the matching `robots.*` grant at Own comes out at Own. That is
-   deliberate â€” no grant is allowed to widen â€” but it takes reach away from a role that already had
+   deliberate — no grant is allowed to widen — but it takes reach away from a role that already had
    it, with nothing in the UI saying why. If a role should keep All, grant it again by hand.
 5. **Move any SIEM rule off the old names.** `/api/robots` answers `404`;
    `GET /api/pools/{id}/delete-preview` no longer sends `robots` or `deletedRobots`, and
@@ -309,15 +309,15 @@ and migration `0035_tokens_merge_robots.sql` converts them ([ADR 0056](adr/0056-
 
 | Variable | Default | Required | Description |
 |---|---|---|---|
-| `CI_DATABASE_URL` | â€” | Yes | PostgreSQL connection string (`postgres://` or `postgresql://`). Put TLS options (`sslmode`) here. Commands wait up to 30 s for the database at start. |
+| `CI_DATABASE_URL` | — | Yes | PostgreSQL connection string (`postgres://` or `postgresql://`). Put TLS options (`sslmode`) here. Commands wait up to 30 s for the database at start. |
 | `CI_LISTEN` | `:8443` | No | Listen address. |
-| `CI_PUBLIC_URL` | â€” | Yes, for `serve` | External base URL, for example `https://ci.example.internal`: an absolute `http` or `https` URL. A trailing `/` is ignored. Used in UI links, in URLs handed to agents (git proxy), for each connection's `webhookUrl`, and as `System.ServerUri`. |
+| `CI_PUBLIC_URL` | — | Yes, for `serve` | External base URL, for example `https://ci.example.internal`: an absolute `http` or `https` URL. A trailing `/` is ignored. Used in UI links, in URLs handed to agents (git proxy), for each connection's `webhookUrl`, and as `System.ServerUri`. |
 | `CI_TLS_CERT` | empty | No* | Path to the TLS certificate (PEM). |
 | `CI_TLS_KEY` | empty | No* | Path to the TLS private key (PEM). |
-| `CI_MASTER_KEY` | â€” | Yes, for `serve` | Secrets master key: 32 random bytes in standard base64. Encrypts connection auth and webhook secrets, secret runtime variables, variable group secrets and secure files with AES-256-GCM ([security.md](security.md#1-at-rest)). Losing it loses all of them. No error message quotes it. |
+| `CI_MASTER_KEY` | — | Yes, for `serve` | Secrets master key: 32 random bytes in standard base64. Encrypts connection auth and webhook secrets, secret runtime variables, variable group secrets and secure files with AES-256-GCM ([security.md](security.md#1-at-rest)). Losing it loses all of them. No error message quotes it. |
 | `CI_S3_ENDPOINT` | empty | No | S3-compatible endpoint URL the server calls: an absolute `http` or `https` URL. Empty means the default service endpoint. Requests use path-style addressing. |
 | `CI_S3_PUBLIC_ENDPOINT` | `CI_S3_ENDPOINT` | No | Endpoint the agents dial: an absolute `http` or `https` URL. Presigned URLs sign this host, so set it when agents reach the store under another name or port than the server, for example `http://localhost:8333` while the server uses `http://objects:8333`. |
-| `CI_S3_BUCKET` | â€” | Yes, for `serve` | Bucket for artifacts and `PipelineCache@1` entries. The server does not create the bucket; create it first. |
+| `CI_S3_BUCKET` | — | Yes, for `serve` | Bucket for artifacts and `PipelineCache@1` entries. The server does not create the bucket; create it first. |
 | `CI_S3_REGION` | `us-east-1` | No | Bucket region. S3-compatible stores accept any value. |
 | `CI_ARTIFACT_RETENTION_DAYS` | `30` | No | Days to keep a finished run's artifacts. An integer from 0 to 3650; `0` never prunes. Redeploy sources, the newest `CI_ARTIFACT_KEEP_RUNS` runs, the runs they pin, the run an environment's newest successful deployment came from, and every run a person retained with a pin are kept ([artifacts-and-redeploy.md](artifacts-and-redeploy.md#retention-leases)). A run that a rerun reopened is never pruned while it runs. |
 | `CI_ARTIFACT_KEEP_RUNS` | `10` | No | Newest `Succeeded` runs of each pipeline whose artifacts are kept whatever their age. An integer from 0 to 1000; `0` keeps none by count. Pull request runs and redeploy runs do not count. The count is per pipeline, not per branch ([TD-128](tech-debt.md#register)). The leases route returns both settings ([api/rest.md](api/rest.md#get-apirunsidleases)). |
@@ -331,12 +331,12 @@ and migration `0035_tokens_merge_robots.sql` converts them ([ADR 0056](adr/0056-
 | `CI_SESSION_TTL` | `12h` | No | The idle timeout a session starts with: a session unused for this long ends. A positive Go duration such as `12h` or `30m`. **The database value wins after the upgrade to [ADR 0057](adr/0057-sign-in-screen-and-policy.md).** The server that first applies migration 0036 writes this value into the sign-in policy's `sessionIdleMinutes` once, so an operator who had set it keeps it; after that the policy is edited on Administration > Sign-in > Policy and this variable is ignored. A value the policy would refuse is clamped to the nearer end of its range, never dropped: `2m` is stored as the 5-minute floor and `30d` as the 7-day ceiling, so the upgrade can only keep or tighten the timeout you had, never loosen it. The absolute lifetime, 7 days after login, is the policy's `sessionAbsoluteHours`. |
 | `CI_TRUSTED_PROXIES` | empty | No | Comma-separated CIDRs or addresses of the reverse proxies in front of the server. When the TCP peer is one of them, the client address for the login rate limit is the rightmost `X-Forwarded-For` entry that is not ([rbac.md](rbac.md#login-rate-limit)). Empty means the peer is always the client. List only the proxies themselves: any host in the list can choose the address the limit counts. |
 | `CI_ALLOW_REMOTE_LOGIN_TASKS` | `false` | No | `true` lets steps use the Gated tasks, which log in to another machine over SSH or WinRM: `SshCommand@1`, `SshFileCopy@1`, `RemotePowerShell@1`, `RemoteWindowsFileCopy@1`, `IISRemoteDeploy@1` and `SqlRemoteDacpacDeploy@1` ([tasks/README.md](tasks/README.md)). The value is read the way Go's `strconv.ParseBool` reads it: `true`, `True`, `TRUE`, `t`, `T` or `1` turns it on, `false`, `False`, `FALSE`, `f`, `F` or `0` leaves it off, and any other value stops the server at start. While it is `false` the compiler refuses such a step (`task 'SshCommand@1' logs in to another machine; an admin must set CI_ALLOW_REMOTE_LOGIN_TASKS=true`), and the scheduler fails a job that holds one when it starts, so a run compiled before a restart that turned it off does not run it. These tasks break the agent's pull-only model on purpose ([security.md](security.md#remote-login-tasks)). Every replica must have the same value. |
-| `CI_SMTP_HOST` | â€” | No | Mail server for email notification channels ([ADR 0036](adr/0036-notifications.md)). Empty leaves email off: an email channel can be saved, and its test send and deliveries fail with `email is not configured on this server`. Webhook channels need no mail server. |
+| `CI_SMTP_HOST` | — | No | Mail server for email notification channels ([ADR 0036](adr/0036-notifications.md)). Empty leaves email off: an email channel can be saved, and its test send and deliveries fail with `email is not configured on this server`. Webhook channels need no mail server. |
 | `CI_SMTP_PORT` | `587`, or `465` with `CI_SMTP_TLS=tls` | No | The mail server's port, 1 to 65535. Read only when `CI_SMTP_HOST` is set. |
 | `CI_SMTP_TLS` | `starttls`, or `tls` when `CI_SMTP_PORT` is `465` | No | `starttls`: the connection upgrades to TLS before the login or the message, and the send fails when the server does not offer STARTTLS. `tls`: the connection is encrypted from the first byte (implicit TLS, usually port 465). `none`: no encryption, for a relay on a trusted network; with `CI_SMTP_USERNAME` set, the login is then refused unless the server is on the same host, since the password would cross the network in clear text. The server certificate is always checked against `CI_SMTP_HOST`. |
-| `CI_SMTP_USERNAME` | â€” | No | Login name (SMTP `AUTH PLAIN`). Set it together with `CI_SMTP_PASSWORD`, or neither. |
-| `CI_SMTP_PASSWORD` | â€” | No | Login password. Never written to a log, an error message or the audit log. |
-| `CI_SMTP_FROM` | â€” | When `CI_SMTP_HOST` is set | The sender address, such as `minzo@example.internal` or `Minzo Dev <minzo@example.internal>`. |
+| `CI_SMTP_USERNAME` | — | No | Login name (SMTP `AUTH PLAIN`). Set it together with `CI_SMTP_PASSWORD`, or neither. |
+| `CI_SMTP_PASSWORD` | — | No | Login password. Never written to a log, an error message or the audit log. |
+| `CI_SMTP_FROM` | — | When `CI_SMTP_HOST` is set | The sender address, such as `minzo@example.internal` or `Minzo Dev <minzo@example.internal>`. |
 
 \* TLS is required on every connection. Set both `CI_TLS_CERT` and `CI_TLS_KEY`, or neither and
 terminate TLS at a reverse proxy in front of the server; setting only one stops the server at
@@ -453,7 +453,7 @@ These values have no setting in v1. They are listed so operators know what to ex
 | Queued dispatch pinned to an offline agent | Fails after 5 min |
 | Webhook replay window | 10 min (delivery-id cache) |
 | Webhook body | At most 25 MiB; larger is `413` |
-| Git poll | Lease 2 min, deadline 90 s per poll, next poll after `pollIntervalSeconds` Â± 10 %; an idle poller looks again after 1 s |
+| Git poll | Lease 2 min, deadline 90 s per poll, next poll after `pollIntervalSeconds` ± 10 %; an idle poller looks again after 1 s |
 | Trigger queue workers | 2 per replica. Lease 2 min, renewed while working; an idle worker looks again after 1 s unless woken. A failed event waits 10 s, doubling to 5 min; it gives up after 10 attempts, except a `check` |
 | Cron runner | Every 15 s, leader only; evaluates each minute (UTC, database clock) since its last pass in the term |
 | Git commands | 10 min timeout each |

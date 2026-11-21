@@ -9,7 +9,7 @@ import { api } from '../lib/api.js';
 import { capabilitiesText, parseCapabilities } from '../lib/admin.js';
 import { useAction, usePoll } from '../hooks.js';
 import { updateChip } from '../lib/agentUpdate.js';
-import { compareVersions } from '../lib/agentVersions.js';
+import { compareVersions, newestFirst } from '../lib/agentVersions.js';
 import { Chip } from '../ui/Chip.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
@@ -267,8 +267,9 @@ function AgentDetail({ agent, edit, canUpdate, onUpdate, onSaved, onClose }) {
 function UpdateAgent({ agent, onClose }) {
   const act = useAction();
   const versions = usePoll(() => api('/api/agent-versions'), 0);
-  // Only versions with a binary for this agent's platform; the list is newest first already.
-  const choices = (versions.data?.items ?? []).filter((v) =>
+  // Only versions with a binary for this agent's platform, ordered the way the server picks the
+  // newest, so the default shown is the one an untouched Select would actually install.
+  const choices = newestFirst(versions.data?.items).filter((v) =>
     v.files.some((f) => f.kind === 'binary' && f.os === agent.os.toLowerCase() && f.arch === arch(agent.arch)),
   );
   const [version, setVersion] = useState('');

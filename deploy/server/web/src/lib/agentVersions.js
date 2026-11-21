@@ -76,3 +76,12 @@ export function uploadError(file) {
   if (file.size > MAX_UPLOAD) return `${file.name} is larger than ${MAX_UPLOAD / 1024 / 1024} MiB.`;
   return null;
 }
+
+// newestFirst orders versions as the server picks "the newest": by version, not by upload time.
+// The list arrives ordered by created_at, so a 1.4.1 uploaded after 1.5.0 would otherwise sit at
+// the top and a dialog defaulting to it would say "roll back" while the server, sent no version,
+// installed 1.5.0. The sort is stable, so versions that compare equal (1.4.0 and 1.4.0-rc1) keep
+// the upload order the server breaks that tie by.
+export function newestFirst(items) {
+  return [...(items ?? [])].sort((a, b) => compareVersions(b.version, a.version));
+}

@@ -169,9 +169,13 @@ current.
   TD-271 records that the server trusts the name.
 - **A failure count above zero means that binary did not run.** It is per version, and it is the
   signal to stop rolling out rather than a cosmetic badge.
-- **Replicas must not be mixed across this migration** in the sense that an old replica keeps
-  serving its image's binaries and ignores uploads until it is replaced; it does not error, because
-  0037 only adds tables and a nullable column.
+- **Stop every old replica before using the Versions tab.** Migration 0037 only adds tables and a
+  nullable column, so an old replica does not error — which is the trap. An old replica still
+  answers a heartbeat with its own newest build whatever version was requested, so a rollback
+  requested through a new replica is carried out correctly only for agents whose next heartbeat
+  reaches a new replica; one that reaches an old replica is handed the wrong build and drains, which
+  is exactly the bug this ADR opens with. An old replica also ignores uploads entirely and keeps
+  serving the binaries its image was built with.
 - **`CI_AGENT_DIR` is now a fallback**, not the source. The claim in
   [configuration.md](../configuration.md) that the server hashes a binary once and must be
   restarted after a binary is replaced is no longer true of uploads, and the hash of a disk copy is

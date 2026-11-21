@@ -52,7 +52,7 @@ func TestRoutesDocumented(t *testing.T) {
 					path = path[:j]
 				}
 				path = strings.TrimRight(path, ".,;:")
-				if strings.ContainsAny(path, "*â€¦") {
+				if strings.ContainsAny(path, "*…") {
 					continue // a family of paths
 				}
 				if page == "agent-protocol.md" && !strings.HasPrefix(path, "/api/") && !strings.HasPrefix(path, "/download/") {

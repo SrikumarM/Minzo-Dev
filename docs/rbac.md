@@ -215,23 +215,23 @@ Environments belong to a project, so their routes are judged in the environment'
 
   See [environments-and-approvals.md](environments-and-approvals.md#5-who-can-approve) and [tasks/ManualApproval.md](tasks/ManualApproval.md).
 - Every mutation refused with `403` or `409` by a signed-in caller writes one `access.denied` row, in its own transaction. Refused reads, `401` and `429` write none.
-- The agent API (`/api/agent/v1`) does not use RBAC. It has its own route table and gate, which read only the `Authorization` header: the short-lived agent access token (`cat_â€¦`), plus the job token (`X-Job-Token`) on job-scoped calls. The public `/token` route verifies an Ed25519 assertion first. Cookies are ignored and no CSRF header is needed. An API token gets `401` there, and the user API gives `401` to agent credentials. See [api/agent-protocol.md](api/agent-protocol.md#authentication).
+- The agent API (`/api/agent/v1`) does not use RBAC. It has its own route table and gate, which read only the `Authorization` header: the short-lived agent access token (`cat_…`), plus the job token (`X-Job-Token`) on job-scoped calls. The public `/token` route verifies an Ed25519 assertion first. Cookies are ignored and no CSRF header is needed. An API token gets `401` there, and the user API gives `401` to agent credentials. See [api/agent-protocol.md](api/agent-protocol.md#authentication).
 - The webhook endpoint (`/api/hooks/{connectionId}`) has no session and sits outside both route tables. It is verified with the connection's webhook secret. See [security.md](security.md#webhook-verification).
-- The git proxy (`/api/agent/v1/git/â€¦`) sits outside both route tables too. It accepts only a running dispatch's job token, as `Authorization: Bearer`. See [api/agent-protocol.md](api/agent-protocol.md#git-smart-http-proxy).
+- The git proxy (`/api/agent/v1/git/…`) sits outside both route tables too. It accepts only a running dispatch's job token, as `Authorization: Bearer`. See [api/agent-protocol.md](api/agent-protocol.md#git-smart-http-proxy).
 
 Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 
 | Route | Permission |
 |---|---|
 | `POST /api/auth/login` | public |
-| `POST /api/auth/logout`, `/api/me`, `/api/me/password`, `/api/me/preferences` (own only),`/api/me/tokensâ€¦`, `GET /api/permissions`, `GET /api/projects` | signed-in |
+| `POST /api/auth/logout`, `/api/me`, `/api/me/password`, `/api/me/preferences` (own only),`/api/me/tokens…`, `GET /api/permissions`, `GET /api/projects` | signed-in |
 | `GET /api/roles` | signed-in; the grants of each role only with `roles.view` |
 | `/api/roles` (writes) | `roles.create`, `roles.edit`, `roles.delete` |
 | `POST /api/projects` | `projects.create` |
 | `GET /api/users`, `GET /api/users/{id}` | `users.view` |
 | `POST /api/users` | `users.create` |
 | `PATCH /api/users/{id}` (profile and assignments) | `users.edit` |
-| `POST /api/users/{id}/disable`, `â€¦/enable` | `users.disable` |
+| `POST /api/users/{id}/disable`, `…/enable` | `users.disable` |
 | `POST /api/users/{id}/password-reset` | `users.resetpassword` |
 | `GET /api/users/{id}/tokens`, `DELETE /api/users/{id}/tokens/{tokenId}` | `users.tokens` |
 | `GET /api/audit`, `GET /api/audit/chain` | `audit.view` |
@@ -241,24 +241,25 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `DELETE /api/pools/{id}`, `GET /api/pools/{id}/delete-preview` | `pools.delete`; a delete that removes agents or registration tokens also needs `agents.delete` or `regtokens.revoke` at All |
 | `GET /api/agents`, `PATCH /api/agents/{id}`, `DELETE /api/agents/{id}` | `agents.view`, `agents.edit`, `agents.delete` |
 | `POST /api/agents/{id}/update`, `POST /api/pools/{id}/agents/update` | `agents.update` |
-| `GET /api/agent-packages` | `agents.view` |
+| `GET /api/agent-packages`, `GET /api/agent-versions` | `agents.view` |
+| `POST /api/agent-versions/{name}`, `DELETE /api/agent-versions/{version}` | `agents.versions`; session only, so an API token cannot publish a binary the fleet will run ([ADR 0058](adr/0058-uploaded-agent-versions.md)) |
 | `GET /api/tasks` | `tasks.view` |
 | `POST /api/tasks/import` | `tasks.import` |
 | `GET /api/guide`, `GET /api/guide/{page}` | `guide.view` |
-| `GET /api/environmentsâ€¦` | `environments.view`, in the environment's project |
+| `GET /api/environments…` | `environments.view`, in the environment's project |
 | `POST /api/environments` | `environments.create` |
 | `POST /api/environments/{id}/checks` | `environments.checks.edit` |
 | `PATCH` and `DELETE /api/environments/{id}/resources/{resourceId}` | `environments.resources.edit` |
 | `/api/connections` (`POST /api/connections/test` needs `connections.create`) | `connections.view`, `connections.create`, `connections.edit`, `connections.delete` |
-| `GET`, `POST`, `PATCH`, `DELETE /api/projects/{p}/notifications/â€¦` | `notifications.view` for the lists, `notifications.edit` for every change and for a test send, in project `{p}` |
+| `GET`, `POST`, `PATCH`, `DELETE /api/projects/{p}/notifications/…` | `notifications.view` for the lists, `notifications.edit` for every change and for a test send, in project `{p}` |
 | `/api/variable-groups` | `variablegroups.view`, `variablegroups.create`, `variablegroups.edit`, `variablegroups.delete` |
 | `/api/secure-files` | `securefiles.view`, `securefiles.upload`, `securefiles.delete` |
-| `GET /api/projects/{p}/pipelinesâ€¦` | `pipelines.view` |
+| `GET /api/projects/{p}/pipelines…` | `pipelines.view` |
 | `GET /api/projects/{p}/pipelines/{id}/stages`, `/branches`, `/analytics` | `runs.view`; the pipeline must also be visible under `pipelines.view` |
 | `POST /api/projects/{p}/pipelines` | `pipelines.create` |
 | `PATCH /api/projects/{p}/pipelines/{id}` (folder) | `pipelines.move` |
 | `PATCH /api/projects/{p}/pipelines/{id}/settings` | `pipelines.edit` |
-| `DELETE /api/projects/{p}/pipelines/{id}`, `GET â€¦/delete-preview` | `pipelines.delete`; a force delete, which deletes the pipeline's runs too, also needs `runs.delete` at All in the project and the pipeline's name in the body |
+| `DELETE /api/projects/{p}/pipelines/{id}`, `GET …/delete-preview` | `pipelines.delete`; a force delete, which deletes the pipeline's runs too, also needs `runs.delete` at All in the project and the pipeline's name in the body |
 | `POST /api/projects/{p}/pipelines/{id}/disable`, `/resume` | `pipelines.edit` |
 | `GET /api/projects/{p}/pipelines/{id}/yaml` | `pipelines.view` |
 | `PUT /api/projects/{p}/pipelines/{id}/yaml` | `pipelines.edit` |
@@ -270,8 +271,8 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `POST /api/templates/{id}/push`, `POST /api/templates/{id}/pull` | `templates.edit`, plus `connections.view` on the chosen connection and `pipelines.edit`, both in the project the body names |
 | `GET /api/projects/{p}/templates` | `pipelines.view` in `{p}`, no Own rule: the name, description and head of each library that applies to `{p}`, for pickers |
 | `GET /api/projects/{p}/folders`, `POST /api/projects/{p}/folders`, `DELETE /api/projects/{p}/folders?path=` | `pipelines.view`, `pipelines.folders.create`, `pipelines.folders.delete`; at Own a caller lists and deletes only the records they created; on delete a record of another user answers `404` when `pipelines.view` is Own, and `403 own_scope` when `pipelines.view` is All and `pipelines.folders.delete` is Own; a create without `pipelines.view` answers `404` |
-| `POST /api/projects/{p}/pipelines/{id}/runs`, `GET â€¦/parameters` | `runs.queue`; the parameters read may fetch from the git host |
-| `GET /api/runsâ€¦`, `GET /api/projects/{p}/deployments/current`, `GET /api/dispatches/{id}/logs` | `runs.view`, in the run's project |
+| `POST /api/projects/{p}/pipelines/{id}/runs`, `GET …/parameters` | `runs.queue`; the parameters read may fetch from the git host |
+| `GET /api/runs…`, `GET /api/projects/{p}/deployments/current`, `GET /api/dispatches/{id}/logs` | `runs.view`, in the run's project |
 | `POST /api/runs/{id}/cancel` | `runs.cancel` |
 | `POST /api/runs/{id}/redeploy` | `runs.redeploy` |
 | `POST /api/runs/{id}/authorize` | `runs.authorize` |
@@ -285,11 +286,11 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `GET /api/connection-kinds`, `GET /api/starters`, `GET /api/starters/{id}` | a signed-in caller |
 | `GET /api/connections/{id}/repositories` | `pipelines.create`, and the connection must be visible under `connections.view` (at Own, one the caller created) |
 | `POST /api/projects/{p}/pipeline-checks` | `pipelines.create` |
-| `GET /api/approvals`, `POST /api/approvals/{id}/approve`, `â€¦/reject` | `approvals.view`, then the approval rules above in the handler |
+| `GET /api/approvals`, `POST /api/approvals/{id}/approve`, `…/reject` | `approvals.view`, then the approval rules above in the handler |
 | `GET /api/retention/default` | `retention.view` anywhere |
 | `PUT /api/retention/default`, `POST /api/retention/default/preview` | `retention.defaults.edit`, judged on a global assignment only |
-| `GET /api/projects/{p}/retention`, `POST â€¦/retention/preview`, and the same under `â€¦/pipelines/{id}` | `retention.view` in `{p}`; a pipeline route also needs the pipeline visible under `pipelines.view` |
-| `PUT /api/projects/{p}/retention`, `PUT â€¦/pipelines/{id}/retention` | `retention.edit` in `{p}`; every change writes `retention.update` to the audit log |
+| `GET /api/projects/{p}/retention`, `POST …/retention/preview`, and the same under `…/pipelines/{id}` | `retention.view` in `{p}`; a pipeline route also needs the pipeline visible under `pipelines.view` |
+| `PUT /api/projects/{p}/retention`, `PUT …/pipelines/{id}/retention` | `retention.edit` in `{p}`; every change writes `retention.update` to the audit log |
 
 ## Migration from M14
 

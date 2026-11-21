@@ -91,7 +91,7 @@ sequenceDiagram
     participant D as PostgreSQL
     VM->>S: GET /download/minzo-client-linux-amd64 (or -windows-amd64.exe), no sign-in
     S-->>VM: agent binary
-    VM->>A: minzo-client configure --url --token mz_â€¦ --pool â€¦ [--environment â€¦ --tags â€¦]
+    VM->>A: minzo-client configure --url --token mz_… --pool … [--environment … --tags …]
     A->>S: POST /api/agent/v1/register {token, name, pool, environments, os, arch, version, capabilities}
     S->>D: lock the token row: known, not revoked, not expired, uses < maxUses?
     S->>D: pool in allowedPools? (create it if autoCreate)
@@ -110,7 +110,7 @@ sequenceDiagram
     end
 ```
 
-The registration token is used once, in `configure`. After that the agent authenticates with its own secret: `Authorization: Bearer cas_â€¦`. A new agent is offline until its first heartbeat, and gets no work until then.
+The registration token is used once, in `configure`. After that the agent authenticates with its own secret: `Authorization: Bearer cas_…`. A new agent is offline until its first heartbeat, and gets no work until then.
 
 The server serves the agent binaries of its own version without sign-in, so a machine can fetch the agent before it holds any credential:
 
@@ -121,7 +121,7 @@ The server serves the agent binaries of its own version without sign-in, so a ma
 | `GET /download/minzo-client-linux-amd64.tar.gz` | Linux package: the binary, `minzo.service` and `install-agent.sh` |
 | `GET /download/install-agent.sh`, `GET /download/install-agent.ps1` | The install scripts (Linux, Windows) |
 
-The server image carries both in `/usr/share/ci/agents` (`CI_AGENT_DIR`), copied from its `agents/` folder at build time. `Range` requests are supported. A missing file, or any other name, is `404`. Signed-in users with `agents.view` find these files, with their version, size and SHA-256 and the install commands, on **Downloads** in the sidebar ([ADR 0041](adr/0041-agent-downloads-page.md)); only files present in the folder are listed. [Building and publishing agent binaries](#building-and-publishing-agent-binaries) says how that folder is filled.
+The server image carries both in `/usr/share/ci/agents` (`CI_AGENT_DIR`), copied from its `agents/` folder at build time. `Range` requests are supported for a file served from that folder, but not for an uploaded version, which is streamed out of the bucket ([ADR 0058](adr/0058-uploaded-agent-versions.md)). A missing file, or any other name, is `404`. Signed-in users with `agents.view` find these files, with their version, size and SHA-256 and the install commands, on **Downloads** in the sidebar ([ADR 0041](adr/0041-agent-downloads-page.md)); only files present in the folder are listed. [Building and publishing agent binaries](#building-and-publishing-agent-binaries) says how that folder is filled.
 
 ## Registration tokens
 
@@ -237,7 +237,7 @@ minzo-client version
 | Flag | Required | Meaning |
 |---|---|---|
 | `--url` | yes | Server URL. Must be `https://` |
-| `--token` | yes | Registration token (`mz_â€¦`) |
+| `--token` | yes | Registration token (`mz_…`) |
 | `--pool` | yes | Pool to join. Must be in the token's `allowedPools` |
 | `--name` | no | Agent name, unique per pool ignoring case: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`. Also the resource name in environments. Default: the host name |
 | `--work` | no | Work folder. Default: `_work` beside the minzo-client executable; relative values are resolved beside it |
@@ -584,7 +584,7 @@ Example contents:
 ```
 
 ```json
-{"secret": "cas_â€¦"}
+{"secret": "cas_…"}
 ```
 
 Do not clone a configured agent or bake `agent.key` into a VM image. Configure each machine with the registration token instead.
@@ -597,7 +597,7 @@ The agent runs two loops. It starts polling only after its first heartbeat is ac
 
 **Heartbeat** (every `heartbeatSeconds`, 10 s): `POST /api/agent/v1/heartbeat` sends the status (`idle` or `busy`) and the current dispatch. The capabilities go with every heartbeat until one carrying them is accepted. The response carries a `cancel` list and a `drain` flag. After 3 failures in a row the agent logs one warning and keeps trying. The server decides whether the agent is lost.
 
-**Poll**: `GET /api/agent/v1/jobs/next?wait=30` is a long-poll. The server answers `204` after 30 s with no work, or returns a job message as soon as a dispatch is claimed. On errors the agent backs off from 1 s up to 60 s, with Â±20% jitter, and starts again from 1 s after a success. The agent polls only when it is idle: **one job at a time**.
+**Poll**: `GET /api/agent/v1/jobs/next?wait=30` is a long-poll. The server answers `204` after 30 s with no work, or returns a job message as soon as a dispatch is claimed. On errors the agent backs off from 1 s up to 60 s, with ±20% jitter, and starts again from 1 s after a success. The agent polls only when it is idle: **one job at a time**.
 
 **After a claim** the agent sends a `busy` heartbeat naming the dispatch and waits until one is accepted before it runs anything. From then the dispatch counts as started, so the server never hands it out again. When that heartbeat lists the dispatch in `cancel`, the server already failed or requeued it while the agent could not reach it, so the agent drops it without running it. It then runs the job ([Running jobs](#running-jobs)) and completes the dispatch with its job token, retrying network errors and `5xx` answers until the report deadline. When the server answers `401 job_token_invalid`, the dispatch is no longer the agent's: it drops the result and polls again. A stop signal that arrives before the start heartbeat is accepted completes the dispatch `Failed` with `the agent stopped before the job started`, instead of leaving it to fail as `AgentLost`.
 
@@ -630,7 +630,7 @@ A network partition that cuts every agent off from every replica still marks the
 | Heartbeat interval | 10 s (`heartbeatSeconds`) | agent |
 | Long-poll wait | 30 s (`pollWaitSeconds`); the HTTP client waits 10 s longer | agent |
 | Other agent requests | 30 s timeout | agent |
-| Poll and first-heartbeat back-off on errors | 1 s up to 60 s, Â±20% jitter | agent |
+| Poll and first-heartbeat back-off on errors | 1 s up to 60 s, ±20% jitter | agent |
 | `configure` retries | up to 5 attempts | agent |
 | `complete` and report retries | back-off as above until the job token's longest life, the stop deadline or a kill | agent |
 | Offline threshold | 45 s (`CI_HEARTBEAT_TIMEOUT`) | server |
@@ -651,18 +651,18 @@ A network partition that cuts every agent off from every replica still marks the
 
 ```
 <work>/                                   --work, e.g. /var/lib/minzo or D:\ci\_work
-â”œâ”€â”€ _temp/                                 $(Agent.TempDirectory): emptied at each job's start and end
-â”œâ”€â”€ _tool/                                 $(Agent.ToolsDirectory): tool installers, kept between jobs
-â”œâ”€â”€ _spool/<dispatchId>.jsonl              log lines waiting for upload, removed at job end
-â”œâ”€â”€ _tasks/<name>_<id>/<version>.zip       cached plugin task bundles; _tasks/_sdk/<version>/ the task SDKs
-â””â”€â”€ <pipelineId>/                          $(Pipeline.Workspace), <pipelineId> = $(System.DefinitionId)
-    â”œâ”€â”€ s/                                 $(Build.SourcesDirectory): one checkout
-    â”‚   â””â”€â”€ <alias>/                       several checkouts: s/<alias>
-    â”œâ”€â”€ a/                                 $(Build.ArtifactStagingDirectory), recreated per job
-    â”œâ”€â”€ b/                                 $(Build.BinariesDirectory)
-    â”œâ”€â”€ TestResults/                       $(Common.TestResultsDirectory), recreated per job
-    â”œâ”€â”€ drop/                              downloaded artifact: $(Pipeline.Workspace)/<artifact>
-    â””â”€â”€ templates/                         checkout with path: templates
+├── _temp/                                 $(Agent.TempDirectory): emptied at each job's start and end
+├── _tool/                                 $(Agent.ToolsDirectory): tool installers, kept between jobs
+├── _spool/<dispatchId>.jsonl              log lines waiting for upload, removed at job end
+├── _tasks/<name>_<id>/<version>.zip       cached plugin task bundles; _tasks/_sdk/<version>/ the task SDKs
+└── <pipelineId>/                          $(Pipeline.Workspace), <pipelineId> = $(System.DefinitionId)
+    ├── s/                                 $(Build.SourcesDirectory): one checkout
+    │   └── <alias>/                       several checkouts: s/<alias>
+    ├── a/                                 $(Build.ArtifactStagingDirectory), recreated per job
+    ├── b/                                 $(Build.BinariesDirectory)
+    ├── TestResults/                       $(Common.TestResultsDirectory), recreated per job
+    ├── drop/                              downloaded artifact: $(Pipeline.Workspace)/<artifact>
+    └── templates/                         checkout with path: templates
 ```
 
 - A pipeline's jobs share its workspace, so an agent reuses `s/` and `b/` from the pipeline's last job on that agent. `a/` and `TestResults/` are recreated for every job.
@@ -743,9 +743,9 @@ What the agent does, in the `Initialize containers` step the server puts first i
 1. `docker network create <p>`.
 2. The registry login of each `endpoint` into the job's docker config, `<Agent.TempDirectory>/docker`, as `Container@1` does.
 3. `docker pull` of each image, once.
-4. For each service, by name: `docker run -e NAME â€¦ -d --name <p>_<name> --network <p> --network-alias <name> <ports> <volumes> <options> <image>`. When the service has a health check, from its image or its `options`, the agent waits until it reports `healthy`, at most 5 minutes; `unhealthy` or the time limit fails the step.
-5. The job container: `docker create -e NAME â€¦ --name <p>_job --network <p> -v <work>:<work> -v <tools>:<tools>:ro -v <work>/_tasks:<work>/_tasks:ro <ports> <volumes> <options> --entrypoint tail <image> -f /dev/null`, then `docker start`. A step target other than the job container starts the same way as `<p>_job.<alias>`. `mountReadOnly` sets `:ro` per folder; `mapDockerSocket: true` adds `-v /var/run/docker.sock:/var/run/docker.sock`.
-6. A step that runs in a container starts each process with `docker exec -i --workdir <dir> --user <agent uid>:<agent gid> -e NAME â€¦ <container> <command>`, so files it writes in the work folder belong to the agent's account.
+4. For each service, by name: `docker run -e NAME … -d --name <p>_<name> --network <p> --network-alias <name> <ports> <volumes> <options> <image>`. When the service has a health check, from its image or its `options`, the agent waits until it reports `healthy`, at most 5 minutes; `unhealthy` or the time limit fails the step.
+5. The job container: `docker create -e NAME … --name <p>_job --network <p> -v <work>:<work> -v <tools>:<tools>:ro -v <work>/_tasks:<work>/_tasks:ro <ports> <volumes> <options> --entrypoint tail <image> -f /dev/null`, then `docker start`. A step target other than the job container starts the same way as `<p>_job.<alias>`. `mountReadOnly` sets `:ro` per folder; `mapDockerSocket: true` adds `-v /var/run/docker.sock:/var/run/docker.sock`.
+6. A step that runs in a container starts each process with `docker exec -i --workdir <dir> --user <agent uid>:<agent gid> -e NAME … <container> <command>`, so files it writes in the work folder belong to the agent's account.
 7. At the end of the job, also after a cancel, a timeout or a failed `Initialize containers`: `docker rm -f` of the containers labeled with the install id and the dispatch id, then `docker network rm` of the network. When `minzo-client run` starts, and when each job starts, a Linux agent removes every container and network labeled with its install id: what a job left when the agent stopped or when that removal failed. A Docker daemon the agent cannot reach is skipped without a warning.
 
 The folders are mounted at their own paths, so `Pipeline.Workspace`, `Build.SourcesDirectory`, `Agent.TempDirectory`, `Agent.ToolsDirectory` and every other folder variable mean the same path in a container and on the host. A value never reaches `docker`'s arguments: each `-e NAME` takes its value from the environment the agent gives the `docker` CLI, so a secret is never in a process list. A name that starts with `DOCKER_`, such as a `DOCKER_HOST` for a Docker-in-Docker service, would change the agent's own `docker` CLI there, so it goes into a `--env-file` of mode 0600 in `Agent.TempDirectory`, which the agent deletes when the `docker` command ends; such a value cannot hold a line break. A container step's environment is the step's `env:` and the variables the agent maps for a host step ([variables.md](variables.md#environment-variable-mapping)), without the agent's own environment; `PATH` is the image's, with the folders earlier steps prepended. `HOME` is `<Agent.TempDirectory>/home`, which the agent creates in `Initialize containers` and which the job's end empties with the temp folder. The agent's uid has no home and no user name in the image, so a tool that looks up its user, such as `ssh`, may print "No user exists for uid" ([TD-225](tech-debt.md#register)). With `mountReadOnly.work: true`, `HOME` is read-only too. `-e` and the env of a container resource set the container's environment when it is created.
@@ -754,8 +754,8 @@ Where each step runs, unless its `target` says otherwise:
 
 | Runs | Steps |
 |---|---|
-| In the container | Script steps (`script`, `bash`, `pwsh`, `powershell`, `PythonRun@1`) and every other task that starts a process: the CLI tasks (`GoCli@1`, `NpmCli@1`, `Container@1`, `KubectlRun@1`, â€¦) and the `process`, `node` and `pwsh` handlers of plugin tasks. The agent looks a tool up on the container's `PATH` (`sh -c 'command -v <tool>'`), not its own. A tool an installer task put in the tool cache runs from the same path in the container, if the image's C library suits it. The feed tasks (`MavenFeedAuth@1`, `GradleFeedAuth@1`, `NpmFeedAuth@1`) write the user files under the step's `HOME`, which the container sees |
-| On the host | `checkout`; `SshKeySetup@1`, which changes the agent account's `~/.ssh`; the built-in installer tasks (`InstallNode@1`, `InstallPython@1`, `InstallRuby@1` and every other `Installâ€¦@1` task), because they write the tool cache, which a container mounts read-only by default; and the tasks that run inside the agent and start no process: `FileCopy@1`, `FileDelete@1`, `FileArchive@1`, `FileExtract@1`, `ConfigTransform@1`, `ArtifactPublish@1`, `ArtifactDownload@1`, `PipelineCache@1`, `SecureFileDownload@1`, `HttpRequest@1` and the other in-process tasks. They read and write the same-path files the container sees |
+| In the container | Script steps (`script`, `bash`, `pwsh`, `powershell`, `PythonRun@1`) and every other task that starts a process: the CLI tasks (`GoCli@1`, `NpmCli@1`, `Container@1`, `KubectlRun@1`, …) and the `process`, `node` and `pwsh` handlers of plugin tasks. The agent looks a tool up on the container's `PATH` (`sh -c 'command -v <tool>'`), not its own. A tool an installer task put in the tool cache runs from the same path in the container, if the image's C library suits it. The feed tasks (`MavenFeedAuth@1`, `GradleFeedAuth@1`, `NpmFeedAuth@1`) write the user files under the step's `HOME`, which the container sees |
+| On the host | `checkout`; `SshKeySetup@1`, which changes the agent account's `~/.ssh`; the built-in installer tasks (`InstallNode@1`, `InstallPython@1`, `InstallRuby@1` and every other `Install…@1` task), because they write the tool cache, which a container mounts read-only by default; and the tasks that run inside the agent and start no process: `FileCopy@1`, `FileDelete@1`, `FileArchive@1`, `FileExtract@1`, `ConfigTransform@1`, `ArtifactPublish@1`, `ArtifactDownload@1`, `PipelineCache@1`, `SecureFileDownload@1`, `HttpRequest@1` and the other in-process tasks. They read and write the same-path files the container sees |
 
 `Container@1` and `ComposeServices@1` in a container need the `docker` CLI in the image and `mapDockerSocket: true`; give them `target: host` to use the agent's own Docker instead.
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { compareVersions, MAX_UPLOAD, parseName, uploadError, VERSION_MAX } from './agentVersions.js';
+import { compareVersions, MAX_UPLOAD, newestFirst, parseName, uploadError, VERSION_MAX } from './agentVersions.js';
 
 // The same table internal/server/api/agentnames_test.go runs, so a name the browser lets through
 // and the server refuses, or the other way round, fails here.
@@ -71,4 +71,15 @@ test('uploadError names the reason a file cannot be uploaded', () => {
   assert.match(uploadError({ name: 'minzo-server', size: 10 }), /is not one of/);
   assert.match(uploadError({ name: 'minzo-client-linux-amd64-1.4.0', size: 0 }), /is empty/);
   assert.match(uploadError({ name: 'minzo-client-linux-amd64-1.4.0', size: MAX_UPLOAD + 1 }), /larger than 256 MiB/);
+});
+
+test('newestFirst orders by version, not by upload time', () => {
+  // The API returns newest upload first; 1.4.1 was uploaded after 1.5.0 but is not newer.
+  const items = [{ version: '1.4.1' }, { version: '1.5.0' }, { version: '1.10.0' }];
+  assert.deepEqual(newestFirst(items).map((v) => v.version), ['1.10.0', '1.5.0', '1.4.1']);
+  // Versions that compare equal keep the order they came in, which is the tie the server breaks
+  // by created_at, so the dialog's default and the server's choice agree.
+  const tied = [{ version: '1.4.0' }, { version: '1.4.0-rc1' }];
+  assert.deepEqual(newestFirst(tied).map((v) => v.version), ['1.4.0', '1.4.0-rc1']);
+  assert.deepEqual(newestFirst(undefined), []);
 });

@@ -17,6 +17,7 @@ import { Panel } from '../ui/Panel.jsx';
 import { Table } from '../ui/Table.jsx';
 import { LinkTabs, Tabs } from '../ui/Tabs.jsx';
 import { useToast } from '../ui/Toast.jsx';
+import { newestFirst } from '../lib/agentVersions.js';
 import { everyPage } from '../lib/dashboard.js';
 import { NAME_HINT } from '../lib/names.js';
 import { poolDeletionBlocker, poolDeletionItems, poolInUse } from '../lib/pipelines.js';
@@ -233,7 +234,8 @@ function NewPool({ onClose }) {
 function UpdateAll({ pool, onClose }) {
   const act = useAction();
   const versions = usePoll(() => api('/api/agent-versions'), 0);
-  const choices = (versions.data?.items ?? []).filter((v) => v.files.some((f) => f.kind === 'binary'));
+  // Ordered as the server picks the newest, so an untouched Select shows what it would install.
+  const choices = newestFirst(versions.data?.items).filter((v) => v.files.some((f) => f.kind === 'binary'));
   const [version, setVersion] = useState('');
   const submit = async () => {
     const body = version ? { version } : undefined;

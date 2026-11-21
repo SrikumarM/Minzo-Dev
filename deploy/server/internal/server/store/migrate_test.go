@@ -651,3 +651,30 @@ func TestMigrateTokensMerge(t *testing.T) {
 		t.Errorf("rbac_state version %d, was %d; %d robot.create rows kept", after, version, audits)
 	}
 }
+
+// TestMigrateAgentVersionsGrant covers migration 0037's only grant path (ADR 0058):
+// agents.versions goes to every role that holds tasks.import, because both ship code that agents
+// execute as their service account. Admin needs no row; it holds the whole catalogue.
+func TestMigrateAgentVersionsGrant(t *testing.T) {
+	pool, _ := migratedBefore(t, "0037")
+	if _, err := pool.Exec(ctx, `INSERT INTO roles (id, name) VALUES ('publisher', 'Publisher'), ('other', 'Other');
+		INSERT INTO role_grants VALUES ('publisher', 'tasks.import', 'all'), ('other', 'agents.update', 'all')`); err != nil {
+		t.Fatal(err)
+	}
+	var before int64
+	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&before)
+	if _, err := store.Migrate(ctx, pool, migrations.FS); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := pool.Query(ctx, `SELECT role_id || ' ' || scope FROM role_grants
+		WHERE permission = 'agents.versions' ORDER BY role_id`)
+	got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || strings.Join(got, ", ") != "publisher all" {
+		t.Errorf("agents.versions grants %q, %v; want only publisher all", got, err)
+	}
+	var after int64
+	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&after)
+	if after != before+1 {
+		t.Errorf("rbac_state version %d, was %d; a new permission must bump it so replicas reload", after, before)
+	}
+}
