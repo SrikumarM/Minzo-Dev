@@ -279,11 +279,20 @@ and migration `0035_tokens_merge_robots.sql` converts them ([ADR 0056](adr/0056-
    keeps the value, so no secret store is touched, and **Rotate value** replaces it with a fresh
    365 days. The screen flags a token for its last 14 days, which is thin notice for a yearly event,
    so put the date in your own calendar as well.
-4. **A role that held only `robots.create` gains `regtokens.create`.** That is a real capability
-   gain: `regtokens.create` can also auto-create pools and mint tokens with the takeover rule off.
-   Review the roles that held any `robots.*` grant after the upgrade
-   ([rbac.md](rbac.md#permission-matrix)). No grant's scope widens: where a role already held the
-   Tokens permission at Own, the narrower scope is kept.
+4. **Every custom role that held a `robots.*` grant changes reach, in both directions.** Review all
+   of them after the upgrade ([rbac.md](rbac.md#permission-matrix)). No built-in role is affected:
+   only `admin` held `robots.*`, and `admin` has no grant rows. What a custom role gains:
+   `robots.create` becomes `regtokens.create`, which can also auto-create pools and mint tokens
+   with the takeover rule off; `robots.view` becomes `regtokens.view`, so the role now sees every
+   registration token in its scope rather than only the ex-robots; `robots.revoke` becomes
+   `regtokens.revoke` **and** `regtokens.renew`, so it can extend any token in its scope; and
+   `robots.rotate` becomes `regtokens.rotate`, which now also resets the expiry to 365 days and so
+   doubles as an extension.
+
+   What a role can **lose**: the mapping keeps the narrower of the two scopes, so a role that held
+   the Tokens permission at All and the matching `robots.*` grant at Own comes out at Own. That is
+   deliberate — no grant is allowed to widen — but it takes reach away from a role that already had
+   it, with nothing in the UI saying why. If a role should keep All, grant it again by hand.
 5. **Move any SIEM rule off the old names.** `/api/robots` answers `404`;
    `GET /api/pools/{id}/delete-preview` no longer sends `robots` or `deletedRobots`, and
    `pool.delete` audit rows no longer carry them. New audit rows are `regtoken.create`,
