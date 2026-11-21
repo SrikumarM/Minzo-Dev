@@ -25,17 +25,17 @@ are in [api/rest.md](api/rest.md#single-sign-on-and-second-factor).
   `https://ci.example.com`. The provider sends the browser back to
   **`<CI_PUBLIC_URL>/api/auth/oidc/callback`**, for example
   `https://ci.example.com/api/auth/oidc/callback`. Register exactly that redirect URI with the
-  provider. Administration › Users › SSO shows it with a Copy button.
+  provider. Administration › Sign-in › Providers shows it with a Copy button.
 - The server must reach the provider's issuer URL over https. A provider on a private network or
   on the same host is refused unless its "Allow an issuer on a private or loopback address" box is
   ticked. Link-local addresses (cloud metadata) are always refused. Provider calls do not use
   `HTTPS_PROXY`.
-- Administration › Users › SSO needs `auth.view` to see and `auth.manage` to change. Only Admin holds
+- Administration › Sign-in › Providers needs `auth.view` to see and `auth.manage` to change. Only Admin holds
   them by default.
 
 ## Add a provider
 
-On **Administration › Users › SSO**, select **Add provider** and fill in:
+On **Administration › Sign-in › Providers**, select **Add provider** and fill in:
 
 | Field | What to enter |
 | --- | --- |

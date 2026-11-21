@@ -97,8 +97,8 @@ test('set up two-step sign-in, sign in, resync, reset it yourself, and an admin 
   // An admin resyncs mfa.user from two codes read out: 8 minutes fast.
   const admin = await browser.newContext({ storageState: as('admin') });
   const a = await admin.newPage();
-  // Users > MFA lists it: on, with its set-up date and the recovery codes left.
-  await a.goto('/admin/users/mfa');
+  // Sign-in > Two-step lists it: on, with its set-up date and the recovery codes left.
+  await a.goto('/admin/sign-in/two-step');
   const mfaRow = a.getByRole('row').filter({ hasText: 'mfa.user' });
   await expect(mfaRow.getByText('On', { exact: true })).toBeVisible();
   await a.getByRole('button', { name: 'Resync two-step sign-in of mfa.user' }).click();

@@ -352,13 +352,18 @@ Migration `0025_retention_policies.sql` adds the permissions [`retention.view`, 
 
 ### Login rate limit
 
-Every login attempt counts against three limits, shared by all server replicas:
+Every login attempt counts against three limits, shared by all server replicas. Each is a sign-in
+policy setting (Administration > Sign-in > Policy, [ADR 0057](adr/0057-sign-in-screen-and-policy.md));
+the defaults are what the server enforced before they were settings, and the ranges are floors a
+holder of `auth.manage` cannot go below:
 
-| Limit | Per minute |
-|---|---|
-| One client address, any username | 5 |
-| One username from one client address | 5 |
-| One username, all addresses | 50 |
+| Limit | Setting | Default per minute | Range |
+|---|---|---|---|
+| One client address, any username | `loginLimitAddress` | 5 | 1 to 100 |
+| One username from one client address | `loginLimitUserAddress` | 5 | 1 to 100 |
+| One username, all addresses | `loginLimitUser` | 50 | 1 to 1000 |
+
+A change reaches a replica within 5 seconds, which is the policy cache's TTL.
 
 The limits are counted in the order of the table, and counting stops at the first one passed: the server answers `429 rate_limited` without checking the password, and writes one `auth.rate_limited` row (`data.limit`, `data.address`, and the user as target when the username exists) when a limit is first passed in its minute. A refused attempt therefore never counts against the username, so one address adds at most 5 a minute to a user's count and cannot lock that user out. An IPv6 client is counted by its /64. Password changes count against the two username limits.
 

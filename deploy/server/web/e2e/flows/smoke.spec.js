@@ -19,6 +19,7 @@ const SCREENS = [
   ['Library', '/p/web/library'],
   ['Notifications', '/p/web/notifications'],
   ['Users', '/admin/users'],
+  ['Sign-in', '/admin/sign-in'],
   ['Roles', '/admin/roles'],
   ['Projects', '/admin/projects'],
   ['Audit log', '/admin/audit'],

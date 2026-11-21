@@ -1,21 +1,45 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// ADR 0048: an admin adds a single sign-on provider (the harness's fake one) on Administration >
-// Sign-in, tests it, and a new person signs in with its button and gets an account. The provider is
-// deleted at the end, so the other flows see the sign-in page without buttons.
+// ADR 0048 and 0057: an admin adds a single sign-on provider (the harness's fake one) on
+// Administration > Sign-in, tests it, and a new person signs in with its button and gets an
+// account. The Policy tab's floors are covered here too, because the screen is the same one. The
+// provider is deleted at the end, so the other flows see the sign-in page without buttons.
 import { test, expect, as, seed, shot } from '../setup.mjs';
 
 test.use({ storageState: as('admin') });
 
 test('an admin adds a provider and a new person signs in with it', async ({ page, browser }) => {
   try {
-    // the old address opens the SSO tab of Users
-    await page.goto('/admin/sign-in');
-    await expect(page).toHaveURL(/\/admin\/users\/sso$/);
-    await expect(page.getByRole('heading', { level: 1, name: 'Users' })).toBeVisible();
-    await expect(page.getByRole('link', { name: 'SSO' })).toHaveAttribute('aria-current', 'page');
-    await expect(page.getByRole('link', { name: 'MFA' })).toBeVisible();
+    // the tab address of ADR 0052 opens the screen again
+    await page.goto('/admin/users/sso');
+    await expect(page).toHaveURL(/\/admin\/sign-in$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Sign-in' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Providers' })).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('link', { name: 'Two-step' })).toBeVisible();
     await expect(page.getByText('/api/auth/oidc/callback')).toBeVisible();
+
+    // Policy: each number says its range, a value under a floor never leaves the page, and a
+    // change inside the range saves. Only the per-user login limit is moved and put back, because
+    // the policy is one row every other flow signs in against.
+    await page.getByRole('link', { name: 'Policy' }).click();
+    await expect(page).toHaveURL(/\/admin\/sign-in\/policy$/);
+    await expect(page.getByLabel('Require two-step sign-in for local accounts')).not.toBeChecked();
+    const shortest = page.getByLabel('Shortest password allowed');
+    await expect(shortest).toHaveValue('12');
+    await shortest.fill('8');
+    await expect(page.getByText('Shortest password allowed must be a whole number from 12 to 128.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Save policy' })).toBeDisabled();
+    await shortest.fill('12');
+    const attempts = page.getByLabel('Sign-in attempts a minute for one user from anywhere');
+    await attempts.fill('60');
+    await page.getByRole('button', { name: 'Save policy' }).click();
+    await expect(page.getByText('Sign-in policy saved')).toBeVisible();
+    await shot(page, 'sign-in-policy');
+    await page.getByLabel('Sign-in attempts a minute for one user from anywhere').fill('50');
+    await page.getByRole('button', { name: 'Save policy' }).click();
+    await expect(page.getByRole('link', { name: 'Providers' })).toBeVisible();
+    await page.getByRole('link', { name: 'Providers' }).click();
+    await expect(page).toHaveURL(/\/admin\/sign-in$/);
     // the header's button; the empty list repeats it
     await page.getByRole('button', { name: 'Add provider' }).first().click();
     const form = page.getByRole('dialog', { name: 'Add provider' });

@@ -2879,11 +2879,35 @@ Permission: `auth.manage`. Fetches the discovery document afresh: `{"ok": true, 
 
 ### GET /api/auth/settings
 
-Permission: `auth.view`. `{"requireSso": false, "requireMfa": false}`.
+Permission: `auth.view`. The sign-in settings and the sign-in policy ([ADR 0057](../adr/0057-sign-in-screen-and-policy.md)):
+
+```json
+{
+  "requireSso": false, "requireMfa": false,
+  "passwordMinLength": 12, "sessionIdleMinutes": 720, "sessionAbsoluteHours": 168,
+  "tokenDefaultDays": 90, "tokenMaxDays": 365,
+  "loginLimitAddress": 5, "loginLimitUserAddress": 5, "loginLimitUser": 50
+}
+```
 
 ### PUT /api/auth/settings
 
-Permission: `auth.manage`. Body as the answer. `requireSso` refuses password sign-in to users who are not global Admins while a provider is enabled. `requireMfa` makes local accounts set up a second factor before anything else.
+Permission: `auth.manage`. Body as the answer, and any subset of it: a key left out keeps its stored value. Answers the whole row. `requireSso` refuses password sign-in to users who are not global Admins while a provider is enabled. `requireMfa` makes local accounts set up a second factor before anything else.
+
+Each number has a range it must be inside, and `400 bad_request` names the first one that is not. None can be switched off, and none can be widened without limit: they replaced values that were fixed in the server binary ([ADR 0057](../adr/0057-sign-in-screen-and-policy.md)).
+
+| Key | Default | Range | What it decides |
+|---|---|---|---|
+| `passwordMinLength` | 12 | 12 to 128 | Shortest password `POST /api/me/password` accepts |
+| `sessionIdleMinutes` | `CI_SESSION_TTL`, else 720 | 5 to 10080 | A session unused for this long ends |
+| `sessionAbsoluteHours` | 168 | 1 to 720 | A session ends this long after sign-in, however active |
+| `tokenDefaultDays` | 90 | 1 to 365, not above `tokenMaxDays` | `expiresInDays` of a new API token when the body names none |
+| `tokenMaxDays` | 365 | 1 to 365 | Longest lifetime of an API token, and of a registration token's `expiresAt`, `/renew` and `/rotate` |
+| `loginLimitAddress` | 5 | 1 to 100 | Sign-in attempts a minute from one address ([rbac.md](../rbac.md#login-rate-limit)) |
+| `loginLimitUserAddress` | 5 | 1 to 100 | Sign-in attempts a minute for one user from one address |
+| `loginLimitUser` | 50 | 1 to 1000 | Sign-in attempts a minute for one user from anywhere |
+
+A saved change applies on the replica that served the call at once and on every other replica within 5 seconds. The `auth.settings_update` audit row carries `data.changed`, the keys that changed.
 
 ### GET /api/me/mfa
 

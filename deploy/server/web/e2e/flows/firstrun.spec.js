@@ -42,6 +42,7 @@ test.describe('the global Admin, with no project', () => {
       ['/agents', 'Pools and agents'],
       ['/admin/regtokens', 'Tokens'],
       ['/admin/users', 'Users'],
+      ['/admin/sign-in', 'Sign-in'],
       ['/admin/roles', 'Roles'],
       ['/admin/projects', 'Projects'],
       ['/admin/audit', 'Audit log'],
