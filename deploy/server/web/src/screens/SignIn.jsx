@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Administration > Users > SSO (ADR 0048, ADR 0052): the single sign-on providers and the sign-in
-// settings; /admin/sign-in redirects here.
-// Design: the Backups pattern, nothing new: a page header with the add button, the settings as a
-// short panel of two checkboxes, one table of providers with Test, Edit and Delete as icon buttons, and
-// the provider form in a Dialog. The redirect URI sits in the header's description with Copy,
-// because it is the one value an admin must carry to the provider's console.
+// Administration > Sign-in (ADR 0048, ADR 0057; it was the SSO tab of Users under ADR 0052): one
+// screen with the tabs Providers, Two-step and Policy. Providers holds the single sign-on
+// providers, Two-step each user's second factor, and Policy the sign-in policy, which was a set of
+// constants in the server binary until ADR 0057.
+// Design: the Backups pattern, nothing new: a page header with the tab's action, panels, icon
+// buttons on a row, and a Dialog for a form. The redirect URI sits above the providers with Copy,
+// because it is the one value an admin must carry to the provider's console. The Policy tab is the
+// Retention form: labelled number fields and one Save.
 import { useState } from 'react';
 import { api } from '../lib/api.js';
+import { POLICY_FIELDS, policyBody, policyForm } from '../lib/admin.js';
+import { everyPage } from '../lib/dashboard.js';
 import { useAction, usePoll } from '../hooks.js';
 import { Chip } from '../ui/Chip.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
@@ -16,11 +20,27 @@ import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
 import { CHECK, Field } from '../ui/Field.jsx';
 import { IconButton } from '../ui/IconButton.jsx';
+import { LinkTabs } from '../ui/Tabs.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { Table } from '../ui/Table.jsx';
+import { Time } from '../ui/Time.jsx';
+import { Toolbar } from '../ui/Toolbar.jsx';
+import { ResyncTwoStep } from './Account.jsx';
 import { useToast } from '../ui/Toast.jsx';
-import { USERS_HEADER, UserTabs } from './Users.jsx';
+
+const SIGN_IN_HEADER = 'How people sign in: the single sign-on providers, two-step sign-in and the sign-in policy.';
+
+// SignInTabs: Providers and Policy for a holder of auth.view, Two-step for a holder of users.view,
+// which is what the two tabs' routes need (ADR 0057).
+function SignInTabs({ current, session }) {
+  const tabs = [
+    session.can('auth.view') && { id: 'providers', label: 'Providers', href: '/admin/sign-in' },
+    session.can('users.view') && { id: 'two-step', label: 'Two-step', href: '/admin/sign-in/two-step' },
+    session.can('auth.view') && { id: 'policy', label: 'Policy', href: '/admin/sign-in/policy' },
+  ].filter(Boolean);
+  return tabs.length > 1 ? <LinkTabs label="Sign-in" tabs={tabs} value={current} /> : null;
+}
 
 export default function SignIn({ session }) {
   const list = usePoll(() => api('/api/auth/providers'), 30000);
@@ -44,9 +64,8 @@ export default function SignIn({ session }) {
   const redirect = list.data?.redirectUri;
   return (
     <>
-      <PageHeader title="Users" description={USERS_HEADER} actions={add} />
-      <UserTabs current="sso" session={session} />
-      <Settings manage={manage} />
+      <PageHeader title="Sign-in" description={SIGN_IN_HEADER} actions={add} />
+      <SignInTabs current="providers" session={session} />
       {redirect && (
         <p className="mt-[34px] mb-2 flex flex-wrap items-center gap-2 text-ink-2">
           Register this redirect URI with each provider:
@@ -111,40 +130,170 @@ export default function SignIn({ session }) {
   );
 }
 
-function Settings({ manage }) {
+// SignInPolicy is Sign-in > Policy: the two switches, which save on change, and the policy
+// numbers, which save together. The server refuses a number outside its range whatever the form
+// allows (ADR 0057); the form's own min and max only save a round trip.
+export function SignInPolicy({ session }) {
   const poll = usePoll(() => api('/api/auth/settings'), null);
+  const manage = session.can('auth.manage');
+  return (
+    <>
+      <PageHeader title="Sign-in" description={SIGN_IN_HEADER} />
+      <SignInTabs current="policy" session={session} />
+      <Panel title="Settings" poll={poll}>
+        {(d) => <Switches d={d} manage={manage} reload={poll.reload} />}
+      </Panel>
+      <Panel title="Policy" poll={poll} className="mt-9">
+        {(d) => <PolicyForm key={JSON.stringify(d)} d={d} manage={manage} reload={poll.reload} />}
+      </Panel>
+    </>
+  );
+}
+
+function Switches({ d, manage, reload }) {
   const act = useAction();
   const toast = useToast();
   const save = async (change) => {
-    const body = { ...poll.data, ...change };
-    if (await act.run(() => api('/api/auth/settings', { method: 'PUT', body }))) {
+    if (await act.run(() => api('/api/auth/settings', { method: 'PUT', body: change }))) {
       toast('Sign-in settings saved');
-      poll.reload();
+      reload();
     }
   };
-  const d = poll.data;
   return (
-    <Panel title="Settings" poll={poll}>
-      {() => (
-        <div className="border-t-2 border-ink px-1.5 pt-3.5">
-          <label className={CHECK}>
-            <input type="checkbox" disabled={!manage || act.busy} checked={d.requireSso} onChange={(e) => save({ requireSso: e.target.checked })} />
-            Require single sign-on for everyone but global Admins
-          </label>
-          <p className="-mt-2 mb-3.5 ml-6 max-w-[72ch] text-sm text-ink-2">
-            While a provider is enabled, other users cannot sign in with a password. Admins keep their password for when the provider is down.
-          </p>
-          <label className={CHECK}>
-            <input type="checkbox" disabled={!manage || act.busy} checked={d.requireMfa} onChange={(e) => save({ requireMfa: e.target.checked })} />
-            Require two-step sign-in for local accounts
-          </label>
-          <p className="-mt-2 mb-3.5 ml-6 max-w-[72ch] text-sm text-ink-2">
-            Users who sign in with a password must set up an authenticator app before anything else. Single sign-on users are not asked: their provider decides.
-          </p>
-          <Diagnostics error={act.error} />
-        </div>
+    <div className="border-t-2 border-ink px-1.5 pt-3.5">
+      <label className={CHECK}>
+        <input type="checkbox" disabled={!manage || act.busy} checked={d.requireSso} onChange={(e) => save({ requireSso: e.target.checked })} />
+        Require single sign-on for everyone but global Admins
+      </label>
+      <p className="-mt-2 mb-3.5 ml-6 max-w-[72ch] text-sm text-ink-2">
+        While a provider is enabled, other users cannot sign in with a password. Admins keep their password for when the provider is down.
+      </p>
+      <label className={CHECK}>
+        <input type="checkbox" disabled={!manage || act.busy} checked={d.requireMfa} onChange={(e) => save({ requireMfa: e.target.checked })} />
+        Require two-step sign-in for local accounts
+      </label>
+      <p className="-mt-2 mb-3.5 ml-6 max-w-[72ch] text-sm text-ink-2">
+        Users who sign in with a password must set up an authenticator app before anything else. Single sign-on users are not asked: their provider decides.
+      </p>
+      <Diagnostics error={act.error} />
+    </div>
+  );
+}
+
+function PolicyForm({ d, manage, reload }) {
+  const [form, setForm] = useState(policyForm(d));
+  const act = useAction();
+  const toast = useToast();
+  const parsed = policyBody(form);
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!parsed.body || !(await act.run(() => api('/api/auth/settings', { method: 'PUT', body: parsed.body })))) return;
+    toast('Sign-in policy saved');
+    reload();
+  };
+  return (
+    <form onSubmit={submit} noValidate>
+      <p className="mb-3.5 max-w-[72ch] text-ink-2">
+        These apply to every account at once, from the next request. Each has a smallest and largest value the server accepts: they replaced fixed values, and
+        none of them can be switched off.
+      </p>
+      <div className="grid gap-x-6 sm:grid-cols-2">
+        {POLICY_FIELDS.map((f) => (
+          <Field key={f.key} label={f.label} hint={`${f.unit}, ${f.min} to ${f.max}`}>
+            <input
+              type="text"
+              inputMode="numeric"
+              disabled={!manage}
+              value={form[f.key]}
+              onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
+            />
+          </Field>
+        ))}
+      </div>
+      {parsed.error && (
+        <p className="mb-1 max-w-[72ch] text-bad" role="status">
+          {parsed.error}
+        </p>
       )}
-    </Panel>
+      <Diagnostics error={act.error} />
+      {manage && (
+        <button type="submit" className="primary" disabled={act.busy || Boolean(parsed.error)}>
+          Save policy
+        </button>
+      )}
+    </form>
+  );
+}
+
+// SignInTwoStep is Sign-in > Two-step, each user's two-step sign-in: on or off, when it was set
+// up, the recovery codes left, and Resync and Reset for a holder of users.resetpassword. Your own
+// row has no action: the server refuses the admin paths on your own factor (409 own_account), so
+// My account does it.
+export function SignInTwoStep({ session }) {
+  const users = usePoll(() => everyPage('/api/users'), 15000);
+  const [search, setSearch] = useState('');
+  const [open, setOpen] = useState(null); // {kind, user}
+  const toast = useToast();
+  const manage = session.can('users.resetpassword');
+  const done = (text) => {
+    setOpen(null);
+    if (!text) return;
+    toast(text);
+    users.reload();
+  };
+  const q = search.trim().toLowerCase();
+  const shown = (d) => d.items.filter((u) => [u.username, u.displayName].some((v) => v.toLowerCase().includes(q)));
+  const on = (d) => d.items.filter((u) => u.mfaEnabled).length;
+  return (
+    <>
+      <PageHeader title="Sign-in" description={SIGN_IN_HEADER} />
+      <SignInTabs current="two-step" session={session} />
+      <Toolbar searchLabel="Search users" search={search} onSearch={setSearch} count={users.data && `${on(users.data)} of ${users.data.items.length} users use two-step sign-in`} />
+      <Panel poll={users} empty={(d) => shown(d).length === 0} emptyText="No user matches the search.">
+        {(d) => (
+          <Table label="Two-step sign-in of each user" head={['User', 'Two-step sign-in', 'Set up', 'Recovery codes left', '']}>
+            {shown(d).map((u) => (
+              <tr key={u.id}>
+                <td>
+                  <span className="block font-semibold">{u.username}</span>
+                  {u.displayName && <span className="block text-[12.5px] text-ink-2">{u.displayName}</span>}
+                </td>
+                <td>{u.mfaEnabled ? <Chip lamp="succeeded">On</Chip> : <Chip lamp="disabled">Off</Chip>}</td>
+                <td className="text-sm text-ink-2">{u.mfaEnrolledAt ? <Time iso={u.mfaEnrolledAt} /> : '-'}</td>
+                <td className="text-sm tabular-nums">{u.recoveryCodesLeft ?? '-'}</td>
+                <td className="w-px text-right">
+                  {manage && u.mfaEnabled && u.id !== session.me.id && (
+                    <span className="inline-flex items-center gap-0.5 whitespace-nowrap">
+                      <IconButton icon="resync" label={`Resync two-step sign-in of ${u.username}`} onClick={() => setOpen({ kind: 'resync', user: u })} />
+                      <IconButton icon="mfa-off" label={`Reset two-step sign-in of ${u.username}`} danger onClick={() => setOpen({ kind: 'mfa', user: u })} />
+                    </span>
+                  )}
+                  {u.mfaEnabled && u.id === session.me.id && <span className="text-[12.5px] whitespace-nowrap text-ink-2">On My account</span>}
+                </td>
+              </tr>
+            ))}
+          </Table>
+        )}
+      </Panel>
+      {open?.kind === 'resync' && (
+        <ResyncTwoStep
+          title={`Resync two-step sign-in of ${open.user.username}?`}
+          path={`/api/users/${open.user.id}/mfa-resync`}
+          intro={`Ask ${open.user.username} to read out the code their app shows now, then the next one. Check who is asking first.`}
+          onClose={(ok) => done(ok ? `Two-step sign-in of ${open.user.username} resynced` : null)}
+        />
+      )}
+      {open?.kind === 'mfa' && (
+        <Confirm
+          title={`Reset two-step sign-in of ${open.user.username}?`}
+          label="Reset two-step sign-in"
+          path={`/api/users/${open.user.id}/mfa-reset`}
+          method="POST"
+          text={`This turns two-step sign-in off: ${open.user.username} signs in with the password alone until they set up an authenticator app again, and their sessions end. Do this only after checking who is asking, for a user who lost the device and the recovery codes.`}
+          onClose={(ok) => done(ok ? `Two-step sign-in of ${open.user.username} reset` : null)}
+        />
+      )}
+    </>
   );
 }
 

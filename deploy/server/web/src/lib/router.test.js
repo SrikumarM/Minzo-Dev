@@ -71,8 +71,11 @@ test('AE23: /approvals redirects to the Dashboard of the last project, other pat
   assert.equal(redirect('/approvals', ['web', 'api'], 'gone'), '/p/web');
   assert.equal(redirect('/approvals', [], null), '/');
   assert.equal(redirect('/tasks', ['web'], 'web'), '/guide', 'the removed Tasks screen opens the Guide');
-  assert.equal(redirect('/admin/sign-in', ['web'], 'web'), '/admin/users/sso', 'Sign-in moved into the SSO tab of Users');
-  assert.equal(match('/admin/users/mfa').name, 'users-mfa');
+  assert.equal(redirect('/admin/users/sso', ['web'], 'web'), '/admin/sign-in', 'the SSO tab became the Sign-in screen again');
+  assert.equal(redirect('/admin/users/mfa', ['web'], 'web'), '/admin/sign-in/two-step', 'the MFA tab became the Two-step tab');
+  assert.equal(redirect('/admin/sign-in', ['web'], 'web'), null, 'Sign-in is a screen, not a redirect');
+  assert.equal(match('/admin/sign-in/two-step').name, 'sign-in-two-step');
+  assert.equal(match('/admin/sign-in/policy').name, 'sign-in-policy');
   for (const path of ['/p/web', '/agents', '/nope']) assert.equal(redirect(path, ['web'], 'web'), null, path);
   // A bookmark still survives sign-in, and then redirects.
   assert.equal(safeNext('/approvals'), '/approvals');

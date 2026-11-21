@@ -46,8 +46,10 @@ const GROUPS = [
     items: [
       // Projects (list and New project) is reachable with no project at all, which the switcher is not.
       { screen: 'Projects', icon: 'projects', path: '/admin/projects', routes: ['projects'] },
-      // Users has the tabs Users, MFA and SSO (ADR 0052); a holder of auth.view alone sees it, opening on SSO.
-      { screen: 'Users', icon: 'users', path: '/admin/users', or: 'auth.view', without: ['users.view', '/admin/users/sso'], routes: ['users', 'users-mfa', 'users-sso'] },
+      { screen: 'Users', icon: 'users', path: '/admin/users', routes: ['users'] },
+      // Sign-in is its own screen again, with the tabs Providers, Two-step and Policy (ADR 0057);
+      // a holder of users.view but not auth.view sees it, opening on Two-step.
+      { screen: 'Sign-in', icon: 'sign-in', path: '/admin/sign-in', or: 'users.view', without: ['auth.view', '/admin/sign-in/two-step'], routes: ['sign-in', 'sign-in-two-step', 'sign-in-policy'] },
       { screen: 'Roles', icon: 'roles', path: '/admin/roles', routes: ['roles'] },
       { screen: 'Audit log', icon: 'audit', path: '/admin/audit', routes: ['audit'] },
       // The global default policy: shown to a holder of retention.defaults.edit, which has no .view of its own.

@@ -28,8 +28,9 @@ const ROUTES = {
   template: '/templates/:id',
   regtokens: '/admin/regtokens',
   users: '/admin/users',
-  'users-mfa': '/admin/users/mfa',
-  'users-sso': '/admin/users/sso',
+  'sign-in': '/admin/sign-in',
+  'sign-in-two-step': '/admin/sign-in/two-step',
+  'sign-in-policy': '/admin/sign-in/policy',
   audit: '/admin/audit',
   roles: '/admin/roles',
   projects: '/admin/projects',
@@ -105,7 +106,9 @@ export function landing(next, projects, last, prefs) {
 // Templates screens open the global ones, where a library keeps its id (ADR 0031).
 export function redirect(path, projects, last) {
   if (path === '/tasks') return '/guide';
-  if (path === '/admin/sign-in') return '/admin/users/sso'; // Sign-in moved into Users (ADR 0052)
+  // Sign-in is a screen again, so the two tab addresses ADR 0052 gave it redirect back (ADR 0057).
+  if (path === '/admin/users/sso') return '/admin/sign-in';
+  if (path === '/admin/users/mfa') return '/admin/sign-in/two-step';
   const old = path.match(/^\/p\/[^/]+(\/templates(?:\/\d+)?)$/);
   if (old) return old[1];
   return match(path).name === 'approvals' ? landing(null, projects, last) : null;

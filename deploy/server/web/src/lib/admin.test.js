@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  auditAction, auditRows, bytes, capabilitiesText, connectionBody, groupBody, groupRows, parseCapabilities, rolesBody, rolesForm, rowCursor, splitList, renewExpiry, tokenState,
+  auditAction, auditRows, bytes, capabilitiesText, connectionBody, groupBody, groupRows, parseCapabilities, policyBody, policyForm, POLICY_FIELDS, rolesBody, rolesForm, rowCursor, splitList, renewExpiry, tokenState,
 } from './admin.js';
 
 test('an action ending in * is an area the browser filters; any other action goes to the server', () => {
@@ -123,4 +123,29 @@ test('a token inside 14 days of its expiry is flagged as expiring soon, and that
 
 test('a renewal sets the expiry to now plus the days', () => {
   assert.equal(renewExpiry(30, Date.parse('2026-10-24T12:00:00Z')), '2026-11-23T12:00:00.000Z');
+});
+
+test('the sign-in policy form refuses a value outside its range before the server has to', () => {
+  const settings = { requireSso: true, passwordMinLength: 12, sessionIdleMinutes: 720, sessionAbsoluteHours: 168, tokenDefaultDays: 90, tokenMaxDays: 365, loginLimitAddress: 5, loginLimitUserAddress: 5, loginLimitUser: 50 };
+  const form = policyForm(settings);
+  assert.equal(Object.keys(form).length, POLICY_FIELDS.length, 'the form holds the numbers only, not the switches');
+  const { body, error } = policyBody(form);
+  assert.equal(error, undefined);
+  for (const f of POLICY_FIELDS) assert.equal(body[f.key], settings[f.key]);
+
+  // Each floor is a floor: these replaced fixed values, so none can be lowered or switched off.
+  for (const f of POLICY_FIELDS) {
+    for (const bad of [f.min - 1, f.max + 1, 0, -1, '', '  ', 'abc', '12.5']) {
+      const got = policyBody({ ...form, [f.key]: String(bad) });
+      assert.equal(got.body, undefined, `${f.key} = ${bad} was accepted`);
+      assert.match(got.error, new RegExp(`${f.min} to ${f.max}`));
+    }
+    for (const ok of [f.min, f.max]) {
+      const one = { ...form, [f.key]: String(ok) };
+      if (f.key === 'tokenMaxDays') one.tokenDefaultDays = String(Math.min(ok, Number(form.tokenDefaultDays)));
+      assert.equal(policyBody(one).error, undefined, `${f.key} = ${ok} was refused`);
+    }
+  }
+  // A default lifetime longer than the maximum would make every token creation fail.
+  assert.match(policyBody({ ...form, tokenDefaultDays: '90', tokenMaxDays: '30' }).error, /not be longer/);
 });

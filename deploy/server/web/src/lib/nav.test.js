@@ -72,6 +72,7 @@ test('a Viewer sees the Agents group with Pools and agents only, and every other
     'Project settings: Library',
     'Administration: Projects',
     'Administration: Users',
+    'Administration: Sign-in',
     'Administration: Roles',
     'Administration: Audit log',
     '-: Guide',
@@ -137,6 +138,7 @@ test('a global Admin with no project still reaches Projects, and no project scre
     'Agents: Downloads',
     'Administration: Projects',
     'Administration: Users',
+    'Administration: Sign-in',
     'Administration: Roles',
     'Administration: Audit log',
     '-: Guide',
@@ -197,15 +199,19 @@ test('project screens follow the project assignment over the global one, and nee
   assert.equal(items(undefined).includes('Delivery: Pipelines'), false);
 });
 
-test('auth.view alone shows Users, linked to its SSO tab', () => {
+test('auth.view alone shows Sign-in; users.view alone shows it on the Two-step tab', () => {
   const cat = [...CATALOGUE, { id: 'auth.view', screen: 'Sign-in', judged: 'global' }];
-  const only = sidebar(cat, { global: { 'auth.view': 'all' }, projects: {} }).groups.flatMap((g) => g.items);
-  assert.deepEqual(
-    only.map((i) => [i.label, i.href]),
-    [['Users', '/admin/users/sso']],
-  );
-  const both = sidebar(cat, { global: { 'auth.view': 'all', 'users.view': 'all' }, projects: {} }).groups.flatMap((g) => g.items);
-  assert.equal(both.find((i) => i.label === 'Users').href, '/admin/users');
+  const items = (effective) => sidebar(cat, effective, undefined).groups.flatMap((g) => g.items).map((i) => [i.label, i.href]);
+  assert.deepEqual(items({ global: { 'auth.view': 'all' }, projects: {} }), [['Sign-in', '/admin/sign-in']]);
+  // users.view reaches the Two-step tab only, so the item opens there.
+  assert.deepEqual(items({ global: { 'users.view': 'all' }, projects: {} }), [
+    ['Users', '/admin/users'],
+    ['Sign-in', '/admin/sign-in/two-step'],
+  ]);
+  assert.deepEqual(items({ global: { 'auth.view': 'all', 'users.view': 'all' }, projects: {} }), [
+    ['Users', '/admin/users'],
+    ['Sign-in', '/admin/sign-in'],
+  ]);
 });
 
 test('can judges a permission like the server: project role first, global-only on the global role', () => {
