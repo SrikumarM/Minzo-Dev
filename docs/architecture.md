@@ -82,8 +82,12 @@ first production quarter.
 - Go server and Go agent; PostgreSQL; S3-compatible object storage.
 - Direct Go dependencies limited to `go.yaml.in/yaml/v3`, `github.com/jackc/pgx/v5`,
   `github.com/aws/aws-sdk-go-v2/{config,service/s3}` (S3 protocol client only),
-  `golang.org/x/crypto`, `golang.org/x/sys`. Everything else from the standard library. The
-  modules these require are allowed with them.
+  `golang.org/x/crypto`, `golang.org/x/sys`, and `github.com/modelcontextprotocol/go-sdk` (the
+  wire protocol of the MCP endpoint only). Everything else from the standard library. The modules
+  these require are allowed with them. The MCP SDK is the one dependency that implements a server
+  protocol rather than speaking to a store, and it adds seven modules; it is admitted because the
+  protocol it carries changes faster than this project can track, and the endpoint is built so
+  that one file replaces it ([ADR 0059](adr/0059-mcp-endpoint.md)).
 - Allowed dependency licenses: Apache-2.0, MIT, BSD, ISC. A lint test checks every linked module
   and that `NOTICE` names it (`internal/lint/license_test.go`). npm packages follow the same rule
   (MIT, ISC, Apache-2.0, BSD-2-Clause or BSD-3-Clause), with two exceptions: a font package under
