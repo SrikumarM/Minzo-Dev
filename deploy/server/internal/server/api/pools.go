@@ -87,9 +87,7 @@ type poolUseJSON struct {
 	Agents           int                `json:"agents"`
 	Resources        []poolResourceJSON `json:"resources"` // its agents' environment resources, deleted with them
 	Tokens           []string           `json:"tokens"`    // live tokens naming it
-	Robots           []string           `json:"robots"`    // live robots naming it
 	DeletedTokens    []string           `json:"deletedTokens"`
-	DeletedRobots    []string           `json:"deletedRobots"`
 	ActiveDispatches int                `json:"activeDispatches"`
 }
 
@@ -100,21 +98,21 @@ type poolResourceJSON struct {
 }
 
 func toPoolUse(u store.PoolUse) poolUseJSON {
-	out := poolUseJSON{Agents: u.Agents, Resources: []poolResourceJSON{}, Tokens: u.Tokens, Robots: u.Robots,
-		DeletedTokens: u.DeletedTokens, DeletedRobots: u.DeletedRobots, ActiveDispatches: u.ActiveDispatches}
+	out := poolUseJSON{Agents: u.Agents, Resources: []poolResourceJSON{}, Tokens: u.Tokens,
+		DeletedTokens: u.DeletedTokens, ActiveDispatches: u.ActiveDispatches}
 	for _, r := range u.Resources {
 		out.Resources = append(out.Resources, poolResourceJSON(r))
 	}
 	return out
 }
 
-// poolDeleteAllowed refuses a pool delete that would remove agents, tokens or robots the caller
-// may not delete everywhere: agents.delete, regtokens.revoke and robots.revoke at All.
+// poolDeleteAllowed refuses a pool delete that would remove agents or tokens the caller may not
+// delete everywhere: agents.delete and regtokens.revoke at All.
 func poolDeleteAllowed(c *call, u store.PoolUse) error {
 	for _, need := range []struct {
 		perm rbac.Permission
 		n    int
-	}{{rbac.AgentsDelete, u.Agents}, {rbac.RegTokensRevoke, len(u.DeletedTokens)}, {rbac.RobotsRevoke, len(u.DeletedRobots)}} {
+	}{{rbac.AgentsDelete, u.Agents}, {rbac.RegTokensRevoke, len(u.DeletedTokens)}} {
 		if need.n > 0 && c.p.Scope(need.perm, "") != rbac.All {
 			return &apiError{status: http.StatusForbidden, code: "forbidden", reason: "permission", perm: string(need.perm),
 				msg: "deleting this pool deletes what " + string(need.perm) + " guards; it needs that permission for all of them"}
@@ -145,9 +143,9 @@ func (s *Server) poolDeletePreview(c *call) error {
 }
 
 // deletePool deletes a pool nothing refers to. With ?force=true and the pool's exact name in the
-// body's confirm, it also deletes the pool's agents and takes the pool out of every token and
-// robot; queued or running dispatches for it still block the delete. Either way a token or robot
-// left with no pool is deleted, and the caller needs the permissions that delete what goes.
+// body's confirm, it also deletes the pool's agents and takes the pool out of every token;
+// queued or running dispatches for it still block the delete. Either way a token left with no pool
+// is deleted, and the caller needs the permissions that delete what goes.
 func (s *Server) deletePool(c *call) error {
 	id, err := pathID(c, "id")
 	if err != nil {
@@ -186,8 +184,7 @@ func (s *Server) deletePool(c *call) error {
 			return err
 		}
 		return c.audit(tx, "pool.delete", "pool", itoa(id), map[string]any{"name": name, "force": force, "agents": u.Agents,
-			"tokens": u.Tokens, "robots": u.Robots, "deletedTokens": u.DeletedTokens, "deletedRobots": u.DeletedRobots,
-			"resources": len(u.Resources)})
+			"tokens": u.Tokens, "deletedTokens": u.DeletedTokens, "resources": len(u.Resources)})
 	})
 	if errors.Is(err, store.ErrNotFound) {
 		return notFound("pool")
@@ -208,11 +205,8 @@ func poolUses(u store.PoolUse) string {
 	if len(u.Tokens) > 0 {
 		parts = append(parts, "registration tokens "+strings.Join(u.Tokens, ", "))
 	}
-	if len(u.Robots) > 0 {
-		parts = append(parts, "robots "+strings.Join(u.Robots, ", "))
-	}
 	if u.ActiveDispatches > 0 {
 		parts = append(parts, fmt.Sprintf("%d queued or running jobs", u.ActiveDispatches))
 	}
-	return strings.Join(parts, "; ") + "; delete it with force=true to delete its agents and take it out of those tokens and robots"
+	return strings.Join(parts, "; ") + "; delete it with force=true to delete its agents and take it out of those tokens"
 }

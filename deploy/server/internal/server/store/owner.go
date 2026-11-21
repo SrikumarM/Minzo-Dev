@@ -51,12 +51,12 @@ func OwnedTemplateLibrarySQL(alias, user string) string {
 // OwnedSecureFileSQL is Owns over secure_files.uploaded_by_user_id.
 func OwnedSecureFileSQL(alias, user string) string { return alias + ".uploaded_by_user_id = " + user }
 
-// OwnedAgentSQL is Owns over the creator of the token or robot that registered an agents row.
+// OwnedAgentSQL is Owns over the creator of the registration token that registered an agents row.
 func OwnedAgentSQL(alias, user string) string {
 	return fmt.Sprintf("EXISTS (SELECT FROM registration_tokens ot WHERE ot.id = %s.registration_token_id AND ot.created_by = %s)", alias, user)
 }
 
-// OwnedRegTokenSQL is Owns over registration_tokens.created_by, for tokens and robots.
+// OwnedRegTokenSQL is Owns over registration_tokens.created_by.
 func OwnedRegTokenSQL(alias, user string) string { return alias + ".created_by = " + user }
 
 // OwnedUserSQL is Owns over users.id: the caller's own account.

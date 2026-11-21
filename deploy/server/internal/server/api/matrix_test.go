@@ -460,7 +460,7 @@ func matrixRows() []matrixRow {
 		{"POST", "/api/approvals/{id}/reject", "yynnnhnh", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/approvals/" + itoa(f.approval()) + "/reject", map[string]string{"comment": "no"}
 		}},
-	}, roleMatrixRows(), robotMatrixRows(), auditMatrixRows(), guideMatrixRows(), historyMatrixRows(), environmentMatrixRows(),
+	}, roleMatrixRows(), regTokenMatrixRows(), auditMatrixRows(), guideMatrixRows(), historyMatrixRows(), environmentMatrixRows(),
 		rerunMatrixRows(), leaseMatrixRows(), favouriteMatrixRows(), changeMatrixRows(), wizardMatrixRows(), templateMatrixRows(), notificationMatrixRows(), retentionMatrixRows(),
 		backupMatrixRows(), ssoMatrixRows())
 }

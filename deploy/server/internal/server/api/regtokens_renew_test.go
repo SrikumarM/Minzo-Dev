@@ -81,7 +81,7 @@ func TestRenewRegToken(t *testing.T) {
 		t.Fatal("a renewed used-up token registered another agent")
 	}
 
-	// Refusals: days out of range, a renewal that would not extend, a revoked token, a robot, an unknown id.
+	// Refusals: days out of range, a renewal that would not extend, a revoked token, an unknown id.
 	for _, days := range []int{0, 366, -1} {
 		renew(active.ID, days).want(http.StatusBadRequest)
 	}
@@ -94,12 +94,6 @@ func TestRenewRegToken(t *testing.T) {
 	if r := renew(revoked.ID, 30).want(http.StatusConflict); !strings.Contains(r.Body.String(), "revoked") {
 		t.Errorf("revoked: %s", r.Body)
 	}
-	_, rh := auth.NewRegToken()
-	robot, err := store.CreateRegToken(ctx, e.pool, store.RegToken{Kind: store.KindRobot, Name: "bot", AllowedPools: []string{"p"}, AllowedEnvironments: []string{}}, rh)
-	if err != nil {
-		t.Fatal(err)
-	}
-	renew(robot.ID, 30).want(http.StatusNotFound)
 	renew(999999, 30).want(http.StatusNotFound)
 
 	// A revoke that commits between the handler's read and its update wins: the guarded update
@@ -107,7 +101,7 @@ func TestRenewRegToken(t *testing.T) {
 	if _, err := store.RenewRegToken(ctx, e.pool, revoked.ID, time.Now().AddDate(0, 0, 30)); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("renewing a revoked token: %v", err)
 	}
-	if after, _ := store.RegTokenByID(ctx, e.pool, revoked.ID, store.KindToken); after.ExpiresAt.After(time.Now().Add(2 * time.Hour)) {
+	if after, _ := store.RegTokenByID(ctx, e.pool, revoked.ID); after.ExpiresAt.After(time.Now().Add(2 * time.Hour)) {
 		t.Fatalf("a revoked token was renewed: %v", after.ExpiresAt)
 	}
 	if n := len(e.audits("regtoken.renew")); n != 3 {
@@ -165,7 +159,7 @@ func TestRenewNeverShrinks(t *testing.T) {
 			if err := <-done; !errors.Is(err, c.secondErr) {
 				t.Fatalf("second renewal: %v, want %v", err, c.secondErr)
 			}
-			if got, _ := store.RegTokenByID(ctx, e.pool, rt.ID, store.KindToken); got.ExpiresAt.Sub(long).Abs() > time.Minute {
+			if got, _ := store.RegTokenByID(ctx, e.pool, rt.ID); got.ExpiresAt.Sub(long).Abs() > time.Minute {
 				t.Fatalf("expiry %v, want the 365 day one %v", got.ExpiresAt, long)
 			}
 		})

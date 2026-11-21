@@ -177,7 +177,7 @@ func TestScope(t *testing.T) {
 		{"own in web only: guide", onlyOwn, rbac.GuideView, "", rbac.All},
 		{"own in web only: guide asked in platform", onlyOwn, rbac.GuideView, "platform", rbac.All},
 		{"own in web only: runs globally", onlyOwn, rbac.RunsView, "", rbac.None},
-		{"admin: robots.rotate, which has no grant rows", admin, rbac.RobotsRotate, "", rbac.All},
+		{"admin: regtokens.rotate, which has no grant rows", admin, rbac.RegTokensRotate, "", rbac.All},
 		{"admin: a permission outside the catalogue", admin, rbac.Permission("runs.purge"), "", rbac.None},
 	} {
 		if got := c.p.Scope(c.perm, c.project); got != c.want {

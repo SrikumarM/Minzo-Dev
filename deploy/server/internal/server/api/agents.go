@@ -134,9 +134,9 @@ func versionParts(v string) []int {
 // agentStates are the values of an agent's status and of the ?status= filter.
 var agentStates = map[string]bool{"idle": true, "busy": true, "offline": true, "disabled": true}
 
-// agents lists agents, filtered by ?pool=, ?status= and ?registeredBy= (the id of the token or
-// robot that last registered them, plan R38). At Own, only agents that the caller's tokens and
-// robots registered are listed (plan R18).
+// agents lists agents, filtered by ?pool=, ?status= and ?registeredBy= (the id of the
+// registration token that last registered them, plan R38). At Own, only agents that the caller's
+// own tokens registered are listed (plan R18).
 func (s *Server) agents(c *call) error {
 	limit, after, err := page(c)
 	if err != nil {
@@ -150,7 +150,7 @@ func (s *Server) agents(c *call) error {
 	if v := q.Get("registeredBy"); v != "" {
 		id, err := strconv.ParseInt(v, 10, 64)
 		if err != nil {
-			return badRequest("registeredBy must be the id of a registration token or robot")
+			return badRequest("registeredBy must be the id of a registration token")
 		}
 		f.RegisteredBy = &id
 	}

@@ -163,12 +163,11 @@ func (s *Server) register(c *agentCall) error {
 		if reg.Again {
 			action = "agent.reregister"
 		}
-		data := map[string]any{"name": reg.Name, "pool": reg.Pool, "environments": reg.Environments, "clientAddress": addr}
-		if reg.Robot { // plan R39
-			data["robotId"], data["robotName"] = reg.TokenID, reg.TokenName
-		} else {
-			data["registrationTokenId"], data["registrationTokenName"] = reg.TokenID, reg.TokenName
-		}
+		// Always registrationTokenId and registrationTokenName: robots are tokens now (ADR 0056).
+		// Audit rows written before the merge keep their robotId and robotName fields, because the
+		// log is a hash chain and is never rewritten.
+		data := map[string]any{"name": reg.Name, "pool": reg.Pool, "environments": reg.Environments, "clientAddress": addr,
+			"registrationTokenId": reg.TokenID, "registrationTokenName": reg.TokenName}
 		return store.Audit(c.r.Context(), tx, store.Event{Action: action, TargetType: "agent", TargetID: itoa(reg.AgentID), Data: data})
 	})
 	var refused *store.Refusal

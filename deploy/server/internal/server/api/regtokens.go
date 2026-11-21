@@ -16,6 +16,20 @@ import (
 	"minzo.dev/minzo/internal/server/store"
 )
 
+// regTokenRoutes declares the routes that change one token (ADR 0056); table appends them. Edit
+// and rotate need a signed-in session: an edit widens what an existing value reaches, and a rotate
+// mints a value, so neither may be done with a stolen API token. Renew and revoke may, because
+// neither hands out a new credential.
+func (s *Server) regTokenRoutes() []route {
+	sessionOnly := func(method, pattern string, perm rbac.Permission, h func(*call) error) route {
+		return route{Route: rbac.Route{Method: method, Pattern: pattern, Perm: perm, SessionOnly: true}, h: h}
+	}
+	return []route{
+		sessionOnly("PUT", "/api/regtokens/{id}", rbac.RegTokensCreate, s.editRegToken),
+		sessionOnly("POST", "/api/regtokens/{id}/rotate", rbac.RegTokensRotate, s.rotateRegToken),
+	}
+}
+
 type regTokenJSON struct {
 	ID                  int64    `json:"id"`
 	Name                string   `json:"name"`
@@ -23,19 +37,24 @@ type regTokenJSON struct {
 	AllowedEnvironments []string `json:"allowedEnvironments"`
 	AutoCreate          bool     `json:"autoCreate"`
 	StartDisabled       bool     `json:"startDisabled"`
+	OwnAgentsOnly       bool     `json:"ownAgentsOnly"`
 	ExpiresAt           string   `json:"expiresAt"`
 	MaxUses             *int     `json:"maxUses"`
 	Uses                int      `json:"uses"`
+	LastUsedAt          *string  `json:"lastUsedAt"`
+	RotatedAt           *string  `json:"rotatedAt"`
 	RevokedAt           *string  `json:"revokedAt"`
+	CreatedBy           string   `json:"createdBy"` // username, "" once the user is gone
 	CreatedAt           string   `json:"createdAt"`
-	// Token is the value, returned once at creation.
+	// Token is the value, returned once by create and rotate.
 	Token string `json:"token,omitempty"`
 }
 
 func toRegToken(t store.RegToken) regTokenJSON {
 	return regTokenJSON{ID: t.ID, Name: t.Name, AllowedPools: t.AllowedPools, AllowedEnvironments: t.AllowedEnvironments,
-		AutoCreate: t.AutoCreate, StartDisabled: t.StartDisabled, ExpiresAt: ts(t.ExpiresAt), MaxUses: t.MaxUses,
-		Uses: t.Uses, RevokedAt: optTS(t.RevokedAt), CreatedAt: ts(t.CreatedAt)}
+		AutoCreate: t.AutoCreate, StartDisabled: t.StartDisabled, OwnAgentsOnly: t.OwnAgentsOnly, ExpiresAt: ts(t.ExpiresAt),
+		MaxUses: t.MaxUses, Uses: t.Uses, LastUsedAt: optTS(t.LastUsedAt), RotatedAt: optTS(t.RotatedAt),
+		RevokedAt: optTS(t.RevokedAt), CreatedBy: t.CreatedByName, CreatedAt: ts(t.CreatedAt)}
 }
 
 // globalListOwner returns nil when the caller holds the Global-judged perm at All, else their
@@ -47,18 +66,12 @@ func globalListOwner(c *call, perm rbac.Permission) *int64 {
 	return &c.p.User.ID
 }
 
-// listRegTokens returns one page of the tokens or robots of kind the caller may see under perm.
-func (s *Server) listRegTokens(c *call, kind string, perm rbac.Permission) ([]store.RegToken, int, error) {
+func (s *Server) regTokens(c *call) error {
 	limit, after, err := page(c)
 	if err != nil {
-		return nil, 0, err
+		return err
 	}
-	ts, err := store.ListRegTokens(c.ctx(), s.pool, kind, globalListOwner(c, perm), after, limit)
-	return ts, limit, err
-}
-
-func (s *Server) regTokens(c *call) error {
-	ts, limit, err := s.listRegTokens(c, store.KindToken, rbac.RegTokensView)
+	ts, err := store.ListRegTokens(c.ctx(), s.pool, globalListOwner(c, rbac.RegTokensView), after, limit)
 	if err != nil {
 		return err
 	}
@@ -72,24 +85,31 @@ func (s *Server) regTokens(c *call) error {
 
 // createRegToken makes a registration token. API tokens may call it, so fleet rollouts can be
 // scripted (docs/runbooks/rotate-registration-token-and-agent-secret.md).
+// createRegToken checks the create body, stores the token and audits regtoken.create (plan
+// R33-R36). API tokens may call it, so fleet rollouts can be scripted.
 func (s *Server) createRegToken(c *call) error {
-	t, value, err := s.newRegToken(c, store.KindToken)
+	var b struct {
+		Name                string
+		AllowedPools        []string
+		AllowedEnvironments []string
+		AutoCreate          bool
+		StartDisabled       bool
+		OwnAgentsOnly       bool
+		ExpiresAt           *time.Time
+		MaxUses             *int
+	}
+	if err := decode(c, &b); err != nil {
+		return err
+	}
+	t, err := regTokenFields(b.Name, b.AllowedPools, b.AllowedEnvironments, b.StartDisabled, b.OwnAgentsOnly, b.MaxUses, c)
 	if err != nil {
 		return err
 	}
-	out := toRegToken(t)
-	out.Token = value
-	writeJSON(c.w, http.StatusCreated, out)
-	return nil
-}
-
-// newRegToken checks the create body of a token or robot of kind, stores it and audits
-// regtoken.create or robot.create (plan R33-R36). It returns the stored row and its value.
-func (s *Server) newRegToken(c *call, kind string) (store.RegToken, string, error) {
-	t, err := regTokenBody(c, kind)
-	if err != nil {
-		return store.RegToken{}, "", err
+	now := time.Now()
+	if b.ExpiresAt == nil || !b.ExpiresAt.After(now) || b.ExpiresAt.After(now.AddDate(0, 0, 365)) {
+		return badRequest("expiresAt must be a time in the next 365 days")
 	}
+	t.AutoCreate, t.ExpiresAt = b.AutoCreate, *b.ExpiresAt
 	value, hash := auth.NewRegToken()
 	err = s.tx(c, func(tx pgx.Tx) (err error) {
 		if err := c.hold(tx); err != nil {
@@ -101,67 +121,150 @@ func (s *Server) newRegToken(c *call, kind string) (store.RegToken, string, erro
 		if t, err = store.CreateRegToken(c.ctx(), tx, t, hash); err != nil {
 			return err
 		}
-		data := map[string]any{"name": t.Name, "allowedPools": t.AllowedPools, "allowedEnvironments": t.AllowedEnvironments,
-			"startDisabled": t.StartDisabled, "maxUses": t.MaxUses}
-		if kind == store.KindRobot {
-			return c.audit(tx, "robot.create", "robot", itoa(t.ID), data)
-		}
-		data["autoCreate"], data["expiresAt"] = t.AutoCreate, ts(t.ExpiresAt)
-		return c.audit(tx, "regtoken.create", "regtoken", itoa(t.ID), data)
+		return c.audit(tx, "regtoken.create", "regtoken", itoa(t.ID), map[string]any{"name": t.Name,
+			"allowedPools": t.AllowedPools, "allowedEnvironments": t.AllowedEnvironments, "startDisabled": t.StartDisabled,
+			"ownAgentsOnly": t.OwnAgentsOnly, "maxUses": t.MaxUses, "autoCreate": t.AutoCreate, "expiresAt": ts(t.ExpiresAt)})
 	})
-	return t, value, err
+	if err != nil {
+		return err
+	}
+	out := toRegToken(t)
+	out.Token = value
+	writeJSON(c.w, http.StatusCreated, out)
+	return nil
 }
 
-// regTokenBody reads and checks the body of a token or robot of kind: the create body, which a
-// robot edit also takes. The caller still runs checkTargets inside its transaction.
-func regTokenBody(c *call, kind string) (store.RegToken, error) {
+// editRegToken replaces a token's name, pools, environments, startDisabled, ownAgentsOnly and
+// maxUses; the value stays, and so does the expiry, which moves only through /renew. Agents it
+// already registered keep their pool and environments: the change applies to registrations from
+// now on. A revoked token answers 409.
+func (s *Server) editRegToken(c *call) error {
+	id, err := pathID(c, "id")
+	if err != nil {
+		return notFound("registration token")
+	}
 	var b struct {
 		Name                string
 		AllowedPools        []string
 		AllowedEnvironments []string
-		AutoCreate          bool
 		StartDisabled       bool
-		ExpiresAt           *time.Time
+		OwnAgentsOnly       bool
 		MaxUses             *int
 	}
 	if err := decode(c, &b); err != nil {
-		return store.RegToken{}, err
+		return err
 	}
-	if n := utf8.RuneCountInString(b.Name); n < 1 || n > 100 {
+	t, err := regTokenFields(b.Name, b.AllowedPools, b.AllowedEnvironments, b.StartDisabled, b.OwnAgentsOnly, b.MaxUses, c)
+	if err != nil {
+		return err
+	}
+	err = s.tx(c, func(tx pgx.Tx) error {
+		if err := c.hold(tx); err != nil {
+			return err
+		}
+		old, err := store.RegTokenByID(c.ctx(), tx, id)
+		if errors.Is(err, store.ErrNotFound) {
+			return notFound("registration token")
+		}
+		if err != nil {
+			return err
+		}
+		if old.RevokedAt != nil {
+			return conflictErr("registration token %q is revoked; create a new token instead", old.Name)
+		}
+		// checkTargets judges the stored row's auto-create, not the body's: the edit body has no
+		// autoCreate field, and without this an auto-create token could not be edited at all,
+		// because its pools include one that does not exist yet.
+		t.AutoCreate = old.AutoCreate
+		if err := checkTargets(c, tx, &t); err != nil {
+			return err
+		}
+		if t, err = store.EditRegToken(c.ctx(), tx, id, t); err != nil {
+			return err
+		}
+		return c.audit(tx, "regtoken.edit", "regtoken", itoa(id), map[string]any{"name": t.Name, "allowedPools": t.AllowedPools,
+			"allowedEnvironments": t.AllowedEnvironments, "startDisabled": t.StartDisabled, "ownAgentsOnly": t.OwnAgentsOnly,
+			"maxUses": t.MaxUses,
+			"before": map[string]any{"name": old.Name, "allowedPools": old.AllowedPools, "allowedEnvironments": old.AllowedEnvironments,
+				"startDisabled": old.StartDisabled, "ownAgentsOnly": old.OwnAgentsOnly, "maxUses": old.MaxUses}})
+	})
+	if err != nil {
+		return err
+	}
+	writeJSON(c.w, http.StatusOK, toRegToken(t))
+	return nil
+}
+
+// rotateRegToken gives the token a new value and a fresh 365-day expiry; the old value stops at
+// once, and the agents it registered keep their own secrets (plan R36). A revoked token stays
+// revoked.
+func (s *Server) rotateRegToken(c *call) error {
+	id, err := pathID(c, "id")
+	if err != nil {
+		return notFound("registration token")
+	}
+	value, hash := auth.NewRegToken()
+	expires := time.Now().AddDate(0, 0, 365)
+	var t store.RegToken
+	err = s.tx(c, func(tx pgx.Tx) error {
+		if err := c.hold(tx); err != nil {
+			return err
+		}
+		t, err = store.RegTokenByID(c.ctx(), tx, id)
+		if errors.Is(err, store.ErrNotFound) {
+			return notFound("registration token")
+		}
+		if err != nil {
+			return err
+		}
+		if err := access(c, rbac.RegTokensRotate, "", store.Owns(t.CreatedBy, c.p.User.ID), "registration token"); err != nil {
+			return err
+		}
+		if t.RevokedAt != nil {
+			return conflictErr("registration token %q is revoked; create a new token instead", t.Name)
+		}
+		was := ts(t.ExpiresAt)
+		if t, err = store.RotateRegToken(c.ctx(), tx, id, hash, expires); err != nil {
+			return err
+		}
+		return c.audit(tx, "regtoken.rotate", "regtoken", itoa(id), map[string]any{"name": t.Name,
+			"expiresAt": ts(t.ExpiresAt), "before": map[string]any{"expiresAt": was}})
+	})
+	if err != nil {
+		return err
+	}
+	out := toRegToken(t)
+	out.Token = value
+	writeJSON(c.w, http.StatusOK, out)
+	return nil
+}
+
+// regTokenFields checks the name, pools, environments and use limit that create and edit share.
+// The caller still runs checkTargets inside its transaction.
+func regTokenFields(name string, pools, environments []string, startDisabled, ownAgentsOnly bool, maxUses *int,
+	c *call) (store.RegToken, error) {
+	if n := utf8.RuneCountInString(name); n < 1 || n > 100 {
 		return store.RegToken{}, badRequest("name must be 1 to 100 characters")
 	}
-	if len(b.AllowedPools) == 0 {
+	if len(pools) == 0 {
 		return store.RegToken{}, badRequest("allowedPools must name at least one pool")
 	}
-	for _, p := range b.AllowedPools {
+	for _, p := range pools {
 		if !nameRule.MatchString(p) {
 			return store.RegToken{}, badName(fmt.Sprintf("pool %q", p))
 		}
 	}
-	for _, e := range b.AllowedEnvironments {
-		project, name, ok := strings.Cut(e, "/")
-		if !ok || !nameRule.MatchString(project) || !nameRule.MatchString(name) {
+	for _, e := range environments {
+		project, env, ok := strings.Cut(e, "/")
+		if !ok || !nameRule.MatchString(project) || !nameRule.MatchString(env) {
 			return store.RegToken{}, badRequest("environment %q must be written project/environment", e)
 		}
 	}
-	now := time.Now()
-	switch {
-	case kind == store.KindRobot && b.AutoCreate: // plan R34: a robot never creates pools
-		return store.RegToken{}, badRequest("a robot cannot auto-create pools")
-	case kind == store.KindRobot && b.ExpiresAt != nil: // plan R36
-		return store.RegToken{}, badRequest("a robot never expires; leave expiresAt out")
-	case kind == store.KindToken && (b.ExpiresAt == nil || !b.ExpiresAt.After(now) || b.ExpiresAt.After(now.AddDate(0, 0, 365))):
-		return store.RegToken{}, badRequest("expiresAt must be a time in the next 365 days")
-	}
-	if b.MaxUses != nil && *b.MaxUses < 1 {
+	if maxUses != nil && *maxUses < 1 {
 		return store.RegToken{}, badRequest("maxUses must be at least 1, or left out for no limit")
 	}
-	t := store.RegToken{Kind: kind, Name: b.Name, AllowedPools: dedupe(b.AllowedPools), AllowedEnvironments: dedupe(b.AllowedEnvironments),
-		AutoCreate: b.AutoCreate, StartDisabled: b.StartDisabled, MaxUses: b.MaxUses, CreatedBy: &c.p.User.ID}
-	if b.ExpiresAt != nil {
-		t.ExpiresAt = *b.ExpiresAt
-	}
-	return t, nil
+	return store.RegToken{Name: name, AllowedPools: dedupe(pools), AllowedEnvironments: dedupe(environments),
+		StartDisabled: startDisabled, OwnAgentsOnly: ownAgentsOnly, MaxUses: maxUses, CreatedBy: &c.p.User.ID}, nil
 }
 
 // checkTargets spells t's pools and environments as stored and refuses one that does not exist
@@ -187,34 +290,29 @@ func checkTargets(c *call, tx pgx.Tx, t *store.RegToken) error {
 	return nil
 }
 
-// revokeRegToken refuses the token from now on. Revoking it again succeeds and keeps the first
-// revocation time.
+// revokeRegToken refuses the token from now on, for good. Revoking it again succeeds and keeps
+// the first revocation time. A token outside the caller's view scope is not found (plan R20).
 func (s *Server) revokeRegToken(c *call) error {
-	return s.revokeKind(c, store.KindToken, rbac.RegTokensRevoke, "registration token", "regtoken")
-}
-
-// revokeKind revokes the token or robot of kind in the path, audited as <target>.revoke with its
-// name. An item outside the caller's view scope of perm's area is not found (plan R20).
-func (s *Server) revokeKind(c *call, kind string, perm rbac.Permission, what, target string) error {
+	const what = "registration token"
 	id, err := pathID(c, "id")
 	if err != nil {
 		return notFound(what)
 	}
 	err = s.tx(c, func(tx pgx.Tx) error {
-		t, err := store.RegTokenByID(c.ctx(), tx, id, kind)
+		t, err := store.RegTokenByID(c.ctx(), tx, id)
 		if errors.Is(err, store.ErrNotFound) {
 			return notFound(what)
 		}
 		if err != nil {
 			return err
 		}
-		if err := access(c, perm, "", store.Owns(t.CreatedBy, c.p.User.ID), what); err != nil {
+		if err := access(c, rbac.RegTokensRevoke, "", store.Owns(t.CreatedBy, c.p.User.ID), what); err != nil {
 			return err
 		}
 		if err := store.RevokeRegToken(c.ctx(), tx, id); err != nil {
 			return err
 		}
-		return c.audit(tx, target+".revoke", target, itoa(id), map[string]any{"name": t.Name})
+		return c.audit(tx, "regtoken.revoke", "regtoken", itoa(id), map[string]any{"name": t.Name})
 	})
 	if err != nil {
 		return err

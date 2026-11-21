@@ -37,7 +37,7 @@ func (s *Server) renewRegToken(c *call) error {
 		if err := c.hold(tx); err != nil {
 			return err
 		}
-		old, err := store.RegTokenByID(c.ctx(), tx, id, store.KindToken)
+		old, err := store.RegTokenByID(c.ctx(), tx, id)
 		if errors.Is(err, store.ErrNotFound) {
 			return notFound("registration token")
 		}

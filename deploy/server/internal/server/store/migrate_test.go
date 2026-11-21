@@ -541,7 +541,7 @@ func TestMigrateAttempts(t *testing.T) {
 	}
 	var after int64
 	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&after)
-	if after != version+7 { // 0013, 0014, 0015, 0021, 0023, 0024 and 0025 each bump it
+	if after != version+8 { // 0013, 0014, 0015, 0021, 0023, 0024, 0025 and 0035 each bump it
 		t.Errorf("rbac_state version %d, was %d", after, version)
 	}
 }
@@ -590,5 +590,64 @@ func TestMigrateChatKinds(t *testing.T) {
 	pool.QueryRow(ctx, "SELECT data->>'theme' FROM user_preferences WHERE user_id = $1", alice).Scan(&theme)
 	if left != 0 || theme != "dark" {
 		t.Errorf("%d documents keep notify fields; theme %q", left, theme)
+	}
+}
+
+// TestMigrateTokensMerge covers migration 0035 (ADR 0056): a robot becomes a registration token
+// with a 365-day expiry and the own-agents-only flag, a token keeps its expiry and gets the flag
+// off, the robots.* grants become their Tokens equivalents at the narrower of the two scopes, no
+// robots.* grant is left to make a role unsaveable, and the historical robot.* audit rows are
+// untouched.
+func TestMigrateTokensMerge(t *testing.T) {
+	pool, _ := migratedBefore(t, "0035")
+	mk := func(name, kind string, expires bool) int64 {
+		return insertID(t, pool, `INSERT INTO registration_tokens (name, token_hash, allowed_pools, kind, expires_at)
+			VALUES ($1::text, sha256($1::text::bytea), '{linux}', $2, CASE WHEN $3 THEN now() + interval '7 days' END)
+			RETURNING id`, name, kind, expires)
+	}
+	robot, token := mk("scaler", "robot", false), mk("fleet", "token", true)
+	if _, err := pool.Exec(ctx, `INSERT INTO roles (id, name) VALUES ('botsonly', 'Bots only'), ('mixed', 'Mixed');
+		INSERT INTO role_grants VALUES
+			('botsonly', 'robots.view', 'own'), ('botsonly', 'robots.create', 'all'),
+			('botsonly', 'robots.rotate', 'all'), ('botsonly', 'robots.revoke', 'own'),
+			-- mixed already holds regtokens.view at Own, so the All robots.view must not widen it.
+			('mixed', 'regtokens.view', 'own'), ('mixed', 'robots.view', 'all');
+		INSERT INTO audit_log (action, target_type, target_id, data)
+			VALUES ('robot.create', 'robot', '1', '{"name": "scaler"}')`); err != nil {
+		t.Fatal(err)
+	}
+	var version int64
+	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&version)
+
+	if _, err := store.Migrate(ctx, pool, migrations.FS); err != nil {
+		t.Fatal(err)
+	}
+
+	rows, _ := pool.Query(ctx, `SELECT name || ' ' || own_agents_only || ' ' ||
+		round(extract(epoch FROM expires_at - now()) / 86400) FROM registration_tokens ORDER BY id`)
+	got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || strings.Join(got, ", ") != "scaler true 365, fleet false 7" {
+		t.Errorf("tokens %q, %v", got, err)
+	}
+	// Both rows are reachable by id now: there is no kind to ask for.
+	for _, id := range []int64{robot, token} {
+		if _, err := store.RegTokenByID(ctx, pool, id); err != nil {
+			t.Errorf("token %d after the merge: %v", id, err)
+		}
+	}
+	rows, _ = pool.Query(ctx, `SELECT role_id || ' ' || permission || ' ' || scope FROM role_grants
+		WHERE role_id IN ('botsonly', 'mixed') ORDER BY role_id, permission`)
+	got, err = pgx.CollectRows(rows, pgx.RowTo[string])
+	want := "botsonly regtokens.create all, botsonly regtokens.renew own, botsonly regtokens.revoke own, " +
+		"botsonly regtokens.rotate all, botsonly regtokens.view own, mixed regtokens.view own"
+	if err != nil || strings.Join(got, ", ") != want {
+		t.Errorf("grants\n got %q, %v\nwant %q", got, err, want)
+	}
+	var after int64
+	var audits int
+	pool.QueryRow(ctx, `SELECT (SELECT version FROM rbac_state),
+		(SELECT count(*) FROM audit_log WHERE action = 'robot.create' AND target_type = 'robot')`).Scan(&after, &audits)
+	if after != version+1 || audits != 1 {
+		t.Errorf("rbac_state version %d, was %d; %d robot.create rows kept", after, version, audits)
 	}
 }

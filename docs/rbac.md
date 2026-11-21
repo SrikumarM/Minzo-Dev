@@ -32,7 +32,7 @@ The built-in roles:
 |---|---|---|---|
 | Admin | `admin` | Platform operators | No: it holds every catalogue permission at All, including permissions later releases add, and cannot be edited or deleted |
 | User | `user` | Everyday team members: Developer's grants | Yes |
-| Viewer | `viewer` | Read-only access to every screen except Tokens and Robots | Yes |
+| Viewer | `viewer` | Read-only access to every screen except Tokens | Yes |
 | Own | `own` | People who see and act only on their own pipelines, runs and approvals | Yes |
 
 Two M14 roles survive as ordinary editable roles, with the access they had before the upgrade ([Migration from M14](#migration-from-m14)):
@@ -85,13 +85,10 @@ The catalogue is fixed by the product (`internal/server/rbac/catalogue.go`), in 
 | `agents.update` | Agents | Update agents to the build the server offers | Global | yes | All |  |  |  |  |  |
 | `agents.delete` | Agents | Delete agents | Global | yes | All |  |  |  |  |  |
 | `regtokens.view` | Tokens | View registration tokens | Global | yes | All |  |  |  |  |  |
-| `regtokens.create` | Tokens | Create registration tokens | Global |  | All |  |  |  |  |  |
+| `regtokens.create` | Tokens | Create and edit registration tokens | Global |  | All |  |  |  |  |  |
 | `regtokens.revoke` | Tokens | Revoke registration tokens | Global | yes | All |  |  |  |  |  |
-| `regtokens.renew` | Tokens | Renew registration tokens | Global | yes | All |  |  |  |  |  |
-| `robots.view` | Robots | View robots | Global | yes | All |  |  |  |  |  |
-| `robots.create` | Robots | Create and edit robots | Global |  | All |  |  |  |  |  |
-| `robots.rotate` | Robots | Rotate robots | Global | yes | All |  |  |  |  |  |
-| `robots.revoke` | Robots | Revoke robots | Global | yes | All |  |  |  |  |  |
+| `regtokens.renew` | Tokens | Extend the expiry of registration tokens | Global | yes | All |  |  |  |  |  |
+| `regtokens.rotate` | Tokens | Rotate the value of registration tokens | Global | yes | All |  |  |  |  |  |
 | `connections.view` | Connections | View connections | Project | yes | All | All | All |  | All | All |
 | `connections.create` | Connections | Create connections. A kubernetes connection's kubeconfig can run a command on the agent (exec plugin) | Project | yes | All |  |  |  |  |  |
 | `connections.edit` | Connections | Edit connections. A kubernetes connection's kubeconfig can run a command on the agent (exec plugin) | Project | yes | All |  |  |  |  |  |
@@ -142,7 +139,7 @@ Notes:
 
 ## Scopes: All and Own
 
-A grant on an ownable permission is scoped All (every item in its reach) or Own (the user's own items). Non-ownable permissions are always All. `regtokens.create` and `robots.create` are not ownable: a token can re-register any agent name in its pools, whoever registered it, so Own could not confine what the token does. `robots.create` also covers editing a robot's pools and environments, for the same reason.
+A grant on an ownable permission is scoped All (every item in its reach) or Own (the user's own items). Non-ownable permissions are always All. `regtokens.create` is not ownable: a token can re-register any agent name in its pools, whoever registered it, so Own could not confine what the token does. It also covers editing a token's pools and environments, for the same reason.
 
 | Area | An item is the user's own when |
 |---|---|
@@ -152,8 +149,8 @@ A grant on an ownable permission is scoped All (every item in its reach) or Own 
 | Dashboard | every panel shows only the user's own pipelines, runs and approvals by the rows above |
 | Environments, connections, variable groups | the user created it |
 | Secure files | the user uploaded it |
-| Agents | the agent was registered by a token or robot the user created |
-| Tokens, robots | the user created it |
+| Agents | the agent was registered by a registration token the user created |
+| Tokens | the user created it |
 | Users | the user's own account |
 | Audit log | rows whose actor is the user |
 | `runs.queue` with Own | queueing a pipeline the user owns |
@@ -179,7 +176,7 @@ A user holds at most one global role and at most one role in each project. A new
 Each permission is judged in one of three ways (the Judged column above):
 
 - **Project:** inside a project, a user's project role is used instead of their global role, even when it is lower: a global Admin who is a Viewer in `platform` holds only Viewer's grants there. Outside the projects where they hold a role, their global role applies.
-- **Global:** template libraries (since [ADR 0031](adr/0031-global-template-libraries.md)), pools, agents, registration tokens, robots, tasks, users, roles, projects and the audit log have no project. Their permissions are judged on the global role wherever they are asked, so a user who holds only project roles cannot reach them, and a global Admin lowered to Viewer in `platform` can still change their own role back. The `role.revoke` row is the record when they do.
+- **Global:** template libraries (since [ADR 0031](adr/0031-global-template-libraries.md)), pools, agents, registration tokens, tasks, users, roles, projects and the audit log have no project. Their permissions are judged on the global role wherever they are asked, so a user who holds only project roles cannot reach them, and a global Admin lowered to Viewer in `platform` can still change their own role back. The `role.revoke` row is the record when they do.
 - **Any:** `guide.view` takes the widest scope over every role the user holds, globally or in any project.
 
 | User | Global role | Project role | Effective in `platform` | Effective in `payments` |
@@ -204,7 +201,7 @@ Environments belong to a project, so their routes are judged in the environment'
   1. authentication: no valid session or token gives `401 unauthorized`. The user read also returns the role version, and a replica whose cached roles are older reloads them before judging the request
   2. the CSRF header, for a mutation authenticated by the session cookie ([CSRF header](#csrf-header))
   3. the one-time password: until the user replaces it, every call except `GET /api/me`, `POST /api/me/password` and logout gives `403` with code `password_change_required`
-  4. session-only routes refuse API tokens with `403 forbidden`: creating an API token, creating a user, resetting a password, creating or rotating a robot, and logout. A stolen token therefore cannot mint a lasting credential
+  4. session-only routes refuse API tokens with `403 forbidden`: creating an API token, creating a user, resetting a password, editing or rotating a registration token, and logout. A stolen token therefore cannot mint a lasting credential
   5. `rbac.Require`: a missing permission gives `403 forbidden` naming it. A grant at Own scope passes this gate; the handler applies ownership
 
   A database error at any gate gives `500 internal`, never a pass.
@@ -239,9 +236,8 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `GET /api/audit`, `GET /api/audit/chain` | `audit.view` |
 | `POST /api/audit/verify` | `audit.verify` |
 | `GET /api/regtokens`, `POST /api/regtokens`, `POST /api/regtokens/{id}/revoke`, `POST /api/regtokens/{id}/renew` | `regtokens.view`, `regtokens.create`, `regtokens.revoke`, `regtokens.renew` |
-| `/api/robots` | `robots.view`, `robots.create`, `robots.rotate`, `robots.revoke` |
 | `GET /api/pools`, `POST /api/pools` | `pools.view`, `pools.create` |
-| `DELETE /api/pools/{id}`, `GET /api/pools/{id}/delete-preview` | `pools.delete`; a delete that removes agents, tokens or robots also needs `agents.delete`, `regtokens.revoke` or `robots.revoke` at All |
+| `DELETE /api/pools/{id}`, `GET /api/pools/{id}/delete-preview` | `pools.delete`; a delete that removes agents or registration tokens also needs `agents.delete` or `regtokens.revoke` at All |
 | `GET /api/agents`, `PATCH /api/agents/{id}`, `DELETE /api/agents/{id}` | `agents.view`, `agents.edit`, `agents.delete` |
 | `POST /api/agents/{id}/update`, `POST /api/pools/{id}/agents/update` | `agents.update` |
 | `GET /api/agent-packages` | `agents.view` |
@@ -300,7 +296,7 @@ Migration `0011_access.sql` keeps `admin`, `release_manager`, `developer` and `v
 
 | M14 permission | Catalogue permissions (All) |
 |---|---|
-| `*.read` | every `.view` permission except `regtokens.view` and `robots.view`; plus `audit.verify` |
+| `*.read` | every `.view` permission except `regtokens.view`; plus `audit.verify` |
 | `users.manage` | `users.create`, `users.edit`, `users.disable`, `users.resetpassword`, `users.tokens`, `roles.create`, `roles.edit`, `roles.delete` |
 | `projects.manage` | `projects.create` |
 | `connections.manage` | `connections.create`, `connections.edit`, `connections.delete` |
@@ -308,7 +304,7 @@ Migration `0011_access.sql` keeps `admin`, `release_manager`, `developer` and `v
 | `tasks.import` | `tasks.import` |
 | `pools.manage` | `pools.create` |
 | `agents.manage` | `agents.edit`, `agents.delete` |
-| `regtokens.manage` | `regtokens.view`, `regtokens.create`, `regtokens.revoke`, `robots.view`, `robots.create`, `robots.rotate`, `robots.revoke` |
+| `regtokens.manage` | `regtokens.view`, `regtokens.create`, `regtokens.revoke`, `regtokens.renew`, `regtokens.rotate` |
 | `environments.manage` | `environments.create`, `environments.checks.edit`, `environments.resources.edit` |
 | `pipelines.manage` | `pipelines.create`, `pipelines.move` |
 | `runs.queue` | `runs.queue`, `runs.authorize`, `runs.stage.start` |
@@ -457,7 +453,7 @@ Example:
 
 A success row commits in the same transaction as the action it records, so there is never a row for an action that did not happen.
 
-Events. The auth, user, role, API token, project and denial events are written since milestone M4. The pool, agent, registration token and environment events, except `environment.checks.update`, are written since M5. The connection events, `pipeline.create` and `run.queue` are written since M6, `run.cancel`, `run.authorize` and `run.stage.start` since M7, `run.redeploy` since M9, `run.rerun`, `run.retain` and `run.release` since M14e, and `environment.checks.update`, `approval.approve`, `approval.reject` and `approval.expire` since M10, and the role and robot events since M14b. Later milestones write the events of their areas.
+Events. The auth, user, role, API token, project and denial events are written since milestone M4. The pool, agent, registration token and environment events, except `environment.checks.update`, are written since M5. The connection events, `pipeline.create` and `run.queue` are written since M6, `run.cancel`, `run.authorize` and `run.stage.start` since M7, `run.redeploy` since M9, `run.rerun`, `run.retain` and `run.release` since M14e, and `environment.checks.update`, `approval.approve`, `approval.reject` and `approval.expire` since M10, and the role events since M14b. Later milestones write the events of their areas.
 
 | Area | Events |
 |---|---|
@@ -469,8 +465,8 @@ Events. The auth, user, role, API token, project and denial events are written s
 | Notifications | `notification.channel.create`, `notification.channel.update`, `notification.channel.delete`, `notification.channel.test` (with `ok` and the error), `notification.subscription.create`, `notification.subscription.update`, `notification.subscription.delete`. A webhook URL is audited as `"***"` |
 | Secrets | `variablegroup.create`, `variablegroup.update`, `variablegroup.delete`, `securefile.upload`, `securefile.delete` |
 | Tasks | `task.import` (with the task id, name, version, sha256 and size; the CLI writes it with no actor) |
-| Pools and agents | `pool.create`, `pool.delete` (name, `force`, the agent count and the token and robot names), `agent.register`, `agent.reregister`, `agent.update` (enable, disable, capabilities), `agent.delete` |
-| Registration tokens and robots | `regtoken.create`, `regtoken.revoke`, `regtoken.renew`, `robot.create`, `robot.edit`, `robot.rotate`, `robot.revoke` |
+| Pools and agents | `pool.create`, `pool.delete` (name, `force`, the agent count and the token names), `agent.register`, `agent.reregister`, `agent.update` (enable, disable, capabilities), `agent.delete` |
+| Registration tokens | `regtoken.create`, `regtoken.edit`, `regtoken.rotate`, `regtoken.revoke`, `regtoken.renew`. Rows written before the token merge also carry `robot.create`, `robot.edit`, `robot.rotate` and `robot.revoke`; the log is a hash chain, so they are never rewritten ([ADR 0056](adr/0056-tokens-merge-robots.md)) |
 | Environments | `environment.create`, `environment.checks.update`, `environment.resource.update`, `environment.resource.remove`, `environment.rollback` |
 | Pipelines | `pipeline.create`, `pipeline.update`, `pipeline.delete` (with `force: true` and the counts of runs, artifacts, bytes and retained runs on a force delete), `pipeline.disable`, `pipeline.resume`, `folder.create`, `folder.delete` |
 | Runs | `run.queue`, `run.cancel`, `run.authorize`, `run.stage.start`, `run.redeploy`, `run.rerun`, `run.retain`, `run.release`, `run.delete` (pipeline, run number, build number and counts) |
@@ -479,7 +475,7 @@ Events. The auth, user, role, API token, project and denial events are written s
 
 `auth.login_failed` for an unknown user records the client address but not the submitted username, because people sometimes type their password into that field.
 
-`agent.register` and `agent.reregister` have no actor: the agent registers itself with a registration token. Their `data` holds the agent's name, pool and environments, `registrationTokenId`, `registrationTokenName` (`robotId` and `robotName` for a robot) and `clientAddress`, so an admin can find every agent a leaked token registered. A pool a token creates writes `pool.create` with `"autoCreated": true` and the token id. No row holds a token or secret value.
+`agent.register` and `agent.reregister` have no actor: the agent registers itself with a registration token. Their `data` holds the agent's name, pool and environments, `registrationTokenId`, `registrationTokenName` and `clientAddress`, so an admin can find every agent a leaked token registered. A pool a token creates writes `pool.create` with `"autoCreated": true` and the token id. No row holds a token or secret value.
 
 `GET /api/audit` lists the log newest first, filtered by actor, action, target and time range ([api/rest.md](api/rest.md#audit-log)). It needs `audit.view`; at Own scope it lists only the rows whose actor is the caller.
 

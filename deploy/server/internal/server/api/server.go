@@ -299,7 +299,7 @@ func (s *Server) table() []route {
 		project(r("GET", "/api/approvals", rbac.ApprovalsView, s.approvals)),
 		project(r("POST", "/api/approvals/{id}/approve", rbac.ApprovalsView, s.approve)),
 		project(r("POST", "/api/approvals/{id}/reject", rbac.ApprovalsView, s.reject)),
-	}, s.roleRoutes(), s.robotRoutes(), s.auditRoutes(), s.guideRoutes(), s.historyRoutes(), s.environmentRoutes(),
+	}, s.roleRoutes(), s.regTokenRoutes(), s.auditRoutes(), s.guideRoutes(), s.historyRoutes(), s.environmentRoutes(),
 		s.renewRoutes(), s.folderRoutes(), s.rerunRoutes(), s.leaseRoutes(), s.favouriteRoutes(), s.changeRoutes(), s.wizardRoutes(), s.templateRoutes(), s.notificationRoutes(), s.myNotificationRoutes(), s.retentionRoutes(),
 		s.backupRoutes(), s.ssoRoutes())
 }

@@ -47,10 +47,7 @@ const (
 	RegTokensCreate           Permission = "regtokens.create"
 	RegTokensRevoke           Permission = "regtokens.revoke"
 	RegTokensRenew            Permission = "regtokens.renew"
-	RobotsView                Permission = "robots.view"
-	RobotsCreate              Permission = "robots.create"
-	RobotsRotate              Permission = "robots.rotate"
-	RobotsRevoke              Permission = "robots.revoke"
+	RegTokensRotate           Permission = "regtokens.rotate"
 	ConnectionsView           Permission = "connections.view"
 	ConnectionsCreate         Permission = "connections.create"
 	ConnectionsEdit           Permission = "connections.edit"
@@ -141,8 +138,8 @@ func (s Scope) MarshalText() ([]byte, error) { return []byte(s.String()), nil }
 
 // Entry is one catalogue permission: Area is the plan R16 area it belongs to, Screen the sidebar
 // screen it is shown on, Label what it allows. Ownable entries can be granted at Own.
-// regtokens.create and robots.create are not: a token takes over any agent name in its pools,
-// whoever registered it, so Own could not confine what the token does.
+// regtokens.create is not: a token takes over any agent name in its pools, whoever registered it,
+// so Own could not confine what the token does, and an edit reuses it for the same reason.
 type Entry struct {
 	ID      Permission `json:"id"`
 	Area    string     `json:"area"`
@@ -190,13 +187,10 @@ var Catalogue = []Entry{
 	{AgentsUpdate, "Agents", "Pools and agents", "Update agents to the build the server offers", Global, true},
 	{AgentsDelete, "Agents", "Pools and agents", "Delete agents", Global, true},
 	{RegTokensView, "Tokens", "Tokens", "View registration tokens", Global, true},
-	{RegTokensCreate, "Tokens", "Tokens", "Create registration tokens", Global, false},
+	{RegTokensCreate, "Tokens", "Tokens", "Create and edit registration tokens", Global, false},
 	{RegTokensRevoke, "Tokens", "Tokens", "Revoke registration tokens", Global, true},
-	{RegTokensRenew, "Tokens", "Tokens", "Renew registration tokens", Global, true},
-	{RobotsView, "Robots", "Robots", "View robots", Global, true},
-	{RobotsCreate, "Robots", "Robots", "Create and edit robots", Global, false},
-	{RobotsRotate, "Robots", "Robots", "Rotate robots", Global, true},
-	{RobotsRevoke, "Robots", "Robots", "Revoke robots", Global, true},
+	{RegTokensRenew, "Tokens", "Tokens", "Extend the expiry of registration tokens", Global, true},
+	{RegTokensRotate, "Tokens", "Tokens", "Rotate the value of registration tokens", Global, true},
 	{ConnectionsView, "Connections", "Connections", "View connections", Project, true},
 	{ConnectionsCreate, "Connections", "Connections", "Create connections. A kubernetes connection's kubeconfig can run a command on the agent (exec plugin)", Project, true},
 	{ConnectionsEdit, "Connections", "Connections", "Edit connections. A kubernetes connection's kubeconfig can run a command on the agent (exec plugin)", Project, true},

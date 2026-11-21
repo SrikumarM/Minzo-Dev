@@ -267,13 +267,13 @@ func TestEnvironmentsAPI(t *testing.T) {
 	}
 }
 
-// TestRegistrationOwnScope covers the Agents, Tokens and robots rows of plan R18: at Own a caller
-// sees and acts on only the tokens and robots they created and the agents those registered.
+// TestRegistrationOwnScope covers the Agents and Tokens rows of plan R18: at Own a caller sees and
+// acts on only the tokens they created and the agents those registered.
 func TestRegistrationOwnScope(t *testing.T) {
 	e := newEnv(t)
 	if _, err := e.pool.Exec(ctx, `INSERT INTO roles (id, name) VALUES ('fleet', 'Fleet');
 		INSERT INTO role_grants VALUES ('fleet', 'regtokens.view', 'own'), ('fleet', 'regtokens.revoke', 'own'),
-			('fleet', 'robots.view', 'own'), ('fleet', 'robots.revoke', 'own'), ('fleet', 'agents.view', 'own'), ('fleet', 'agents.edit', 'own');
+			('fleet', 'regtokens.rotate', 'own'), ('fleet', 'agents.view', 'own'), ('fleet', 'agents.edit', 'own');
 		UPDATE rbac_state SET version = version + 1`); err != nil {
 		t.Fatal(err)
 	}
@@ -287,13 +287,12 @@ func TestRegistrationOwnScope(t *testing.T) {
 	made := map[string]int64{}
 	value := map[string]string{}
 	for _, c := range []struct {
-		name, kind string
-		by         int64
-	}{{"mine", "token", ops.ID}, {"theirs", "token", other.ID}, {"my-robot", "robot", ops.ID}, {"their-robot", "robot", other.ID}} {
-		rt := store.RegToken{Kind: c.kind, Name: c.name, AllowedPools: []string{"p"}, AllowedEnvironments: []string{}, CreatedBy: &c.by}
-		if c.kind == "token" {
-			rt.ExpiresAt = time.Now().Add(time.Hour)
-		}
+		name string
+		own  bool // own_agents_only
+		by   int64
+	}{{"mine", false, ops.ID}, {"theirs", false, other.ID}, {"my-scaler", true, ops.ID}, {"their-scaler", true, other.ID}} {
+		rt := store.RegToken{Name: c.name, AllowedPools: []string{"p"}, AllowedEnvironments: []string{}, CreatedBy: &c.by,
+			OwnAgentsOnly: c.own, ExpiresAt: time.Now().Add(time.Hour)}
 		v, h := auth.NewRegToken()
 		saved, err := store.CreateRegToken(ctx, e.pool, rt, h)
 		if err != nil {
@@ -302,35 +301,32 @@ func TestRegistrationOwnScope(t *testing.T) {
 		made[c.name], value[c.name] = saved.ID, v
 	}
 	mineAgent, _ := e.agent(value["mine"], "a1", "p")
-	robotAgent, _ := e.agent(value["my-robot"], "a2", "p")
+	scalerAgent, _ := e.agent(value["my-scaler"], "a2", "p")
 	theirAgent, _ := e.agent(value["theirs"], "a3", "p")
 
-	if ts, _ := decodeList[regTokenJSON](t, as("GET", "/api/regtokens", nil)); len(ts) != 1 || ts[0].ID != made["mine"] {
+	if ts, _ := decodeList[regTokenJSON](t, as("GET", "/api/regtokens", nil)); len(ts) != 2 ||
+		ts[0].ID != made["mine"] || ts[1].ID != made["my-scaler"] {
 		t.Fatalf("tokens at Own %+v", ts)
 	}
-	if rs, _ := decodeList[robotJSON](t, as("GET", "/api/robots", nil)); len(rs) != 1 || rs[0].ID != made["my-robot"] {
-		t.Fatalf("robots at Own %+v", rs)
-	}
-	if got, _ := decodeList[agentJSON](t, as("GET", "/api/agents", nil)); len(got) != 2 || got[0].ID != mineAgent || got[1].ID != robotAgent {
+	if got, _ := decodeList[agentJSON](t, as("GET", "/api/agents", nil)); len(got) != 2 || got[0].ID != mineAgent || got[1].ID != scalerAgent {
 		t.Fatalf("agents at Own %+v", got)
 	}
 	as("POST", "/api/regtokens/"+itoa(made["theirs"])+"/revoke", nil).want(http.StatusNotFound)
-	as("POST", "/api/robots/"+itoa(made["their-robot"])+"/revoke", nil).want(http.StatusNotFound)
+	as("POST", "/api/regtokens/"+itoa(made["their-scaler"])+"/revoke", nil).want(http.StatusNotFound)
 	as("PATCH", "/api/agents/"+itoa(theirAgent), map[string]any{"enabled": false}).want(http.StatusNotFound)
 	as("POST", "/api/regtokens/"+itoa(made["mine"])+"/revoke", nil).want(http.StatusNoContent)
-	as("POST", "/api/robots/"+itoa(made["my-robot"])+"/revoke", nil).want(http.StatusNoContent)
-	as("PATCH", "/api/agents/"+itoa(robotAgent), map[string]any{"enabled": false}).want(http.StatusOK)
+	as("POST", "/api/regtokens/"+itoa(made["my-scaler"])+"/revoke", nil).want(http.StatusNoContent)
+	as("PATCH", "/api/agents/"+itoa(scalerAgent), map[string]any{"enabled": false}).want(http.StatusOK)
 
-	// A token takes over any agent name in its pools, so Own could not confine one: regtokens.create
-	// and robots.create cannot be granted at Own, and no token is ever made under an Own grant.
+	// A token takes over any agent name in its pools, so Own could not confine one:
+	// regtokens.create, which also guards the edit, cannot be granted at Own, and no token is ever
+	// made under an Own grant.
 	admin := e.token(e.user("admin", global("admin")))
-	for _, p := range []rbac.Permission{rbac.RegTokensCreate, rbac.RobotsCreate} {
-		if entry, _ := rbac.Lookup(p); entry.Ownable {
-			t.Errorf("%s is ownable", p)
-		}
-		e.do(req{method: "POST", path: "/api/roles", bearer: admin, body: map[string]any{"id": "maker", "name": "Maker",
-			"grants": map[string]string{string(p): "own"}}}).want(http.StatusBadRequest)
-		e.do(req{method: "PATCH", path: "/api/roles/fleet", bearer: admin, body: map[string]any{
-			"grants": map[string]string{string(rbac.RegTokensView): "own", string(p): "own"}}}).want(http.StatusBadRequest)
+	if entry, _ := rbac.Lookup(rbac.RegTokensCreate); entry.Ownable {
+		t.Errorf("%s is ownable", rbac.RegTokensCreate)
 	}
+	e.do(req{method: "POST", path: "/api/roles", bearer: admin, body: map[string]any{"id": "maker", "name": "Maker",
+		"grants": map[string]string{string(rbac.RegTokensCreate): "own"}}}).want(http.StatusBadRequest)
+	e.do(req{method: "PATCH", path: "/api/roles/fleet", bearer: admin, body: map[string]any{
+		"grants": map[string]string{string(rbac.RegTokensView): "own", string(rbac.RegTokensCreate): "own"}}}).want(http.StatusBadRequest)
 }

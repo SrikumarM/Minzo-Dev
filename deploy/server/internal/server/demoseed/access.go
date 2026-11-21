@@ -83,7 +83,7 @@ func (s *seeder) access() {
 		envs    []string
 		max     *int
 		hold    bool // start_disabled: its agents register disabled
-		robot   bool
+		own     bool // own_agents_only: an autoscaler's token, as migration 0035 leaves a robot
 		agents  []demoAgent
 	}{
 		{name: "Demo CI fleet", expires: 90 * day, pools: []string{"demo-linux"},
@@ -95,30 +95,19 @@ func (s *seeder) access() {
 		{name: "Demo retired", expires: 30 * day, pools: []string{"demo-spare"}},
 		{name: "Demo single use", expires: 60 * day, pools: []string{"demo-linux"}, envs: []string{"Demo-Shop/vm-farm"}, max: &one,
 			agents: []demoAgent{{name: "web-01", pool: "demo-linux", state: "idle", envs: []protocol.EnvironmentRequest{{Name: "Demo-Shop/vm-farm", Tags: []string{"web"}}}}}},
-		{name: "demo-robot-ci", pools: []string{"Demo-Windows"}, robot: true,
+		{name: "demo-autoscaler-ci", expires: 365 * day, pools: []string{"Demo-Windows"}, own: true,
 			agents: []demoAgent{{name: "win-01", pool: "Demo-Windows", state: "idle"}}},
-		{name: "demo-robot-rotated", pools: []string{"demo-linux"}, robot: true},
+		{name: "demo-autoscaler-rotated", expires: 365 * day, pools: []string{"demo-linux"}, own: true},
 	}
 	for _, t := range tokens {
-		kind := store.KindToken
-		if t.robot {
-			kind = store.KindRobot
-		}
-		if !s.missing("SELECT FROM registration_tokens WHERE kind = $1 AND name = $2", kind, t.name) {
+		if !s.missing("SELECT FROM registration_tokens WHERE name = $1", t.name) {
 			continue
 		}
-		rt := store.RegToken{Kind: kind, Name: t.name, AllowedPools: t.pools, AllowedEnvironments: nonNil(t.envs), StartDisabled: t.hold,
-			MaxUses: t.max, CreatedBy: &s.admin}
-		if !t.robot {
-			rt.ExpiresAt = s.now.Add(t.expires)
-		}
+		rt := store.RegToken{Name: t.name, AllowedPools: t.pools, AllowedEnvironments: nonNil(t.envs), StartDisabled: t.hold,
+			OwnAgentsOnly: t.own, ExpiresAt: s.now.Add(t.expires), MaxUses: t.max, CreatedBy: &s.admin}
 		_, hash := auth.NewRegToken() // a demo token's value is never needed
 		rt = must(store.CreateRegToken(s.ctx, s.tx, rt, hash))
-		if t.robot {
-			s.audit("robot.create", "robot", itoa(rt.ID), map[string]any{"name": t.name, "allowedPools": t.pools})
-		} else {
-			s.audit("regtoken.create", "regtoken", itoa(rt.ID), map[string]any{"name": t.name, "allowedPools": t.pools, "expiresAt": rt.ExpiresAt})
-		}
+		s.audit("regtoken.create", "regtoken", itoa(rt.ID), map[string]any{"name": t.name, "allowedPools": t.pools, "expiresAt": rt.ExpiresAt})
 		for _, a := range t.agents {
 			s.agent(hash, a)
 		}
@@ -128,10 +117,10 @@ func (s *seeder) access() {
 		case "Demo retired":
 			must0(store.RevokeRegToken(s.ctx, s.tx, rt.ID))
 			s.audit("regtoken.revoke", "regtoken", itoa(rt.ID), map[string]any{"name": t.name})
-		case "demo-robot-rotated":
+		case "demo-autoscaler-rotated":
 			_, newHash := auth.NewRegToken()
-			must(store.RotateRobot(s.ctx, s.tx, rt.ID, newHash))
-			s.audit("robot.rotate", "robot", itoa(rt.ID), map[string]any{"name": t.name})
+			must(store.RotateRegToken(s.ctx, s.tx, rt.ID, newHash, s.now.Add(365*day)))
+			s.audit("regtoken.rotate", "regtoken", itoa(rt.ID), map[string]any{"name": t.name})
 		}
 	}
 }

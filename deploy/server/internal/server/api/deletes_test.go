@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"minzo.dev/minzo/internal/protocol"
-	"minzo.dev/minzo/internal/server/auth"
 	"minzo.dev/minzo/internal/server/store"
 )
 
@@ -398,7 +397,7 @@ func TestPipelineDisable(t *testing.T) {
 
 // TestPoolDelete: an unused pool goes; one in use is refused with what uses it; a force delete
 // needs the exact name, refuses while jobs are queued for the pool, then deletes its agents (their
-// secrets stop working), takes it out of tokens and robots (deleting one left with no pool), keeps
+// secrets stop working), takes it out of the tokens naming it (deleting one left with no pool), keeps
 // finished dispatches without a pool, and is audited.
 func TestPoolDelete(t *testing.T) {
 	e := newEnv(t)
@@ -415,11 +414,7 @@ func TestPoolDelete(t *testing.T) {
 	store.CreatePool(ctx, e.pool, "other", "", false)
 	only := e.regToken(store.RegToken{Name: "only-build", AllowedPools: []string{"Build"}})
 	e.regToken(store.RegToken{Name: "both", AllowedPools: []string{"build", "other"}})
-	_, h := auth.NewRegToken()
-	if _, err := store.CreateRegToken(ctx, e.pool, store.RegToken{Kind: store.KindRobot, Name: "bot", AllowedPools: []string{"build"},
-		AllowedEnvironments: []string{}}, h); err != nil {
-		t.Fatal(err)
-	}
+	e.regToken(store.RegToken{Name: "bot", AllowedPools: []string{"build"}, OwnAgentsOnly: true})
 	e.regToken(store.RegToken{Name: "old-build", AllowedPools: []string{"build"}})
 	e.pool.Exec(ctx, "UPDATE registration_tokens SET revoked_at = now() WHERE name = 'old-build'")
 	agent, secret := e.agent(only, "a1", "build")
@@ -441,8 +436,8 @@ func TestPoolDelete(t *testing.T) {
 
 	path := "/api/pools/" + itoa(build.ID)
 	got := call("GET", path+"/delete-preview", nil).want(http.StatusOK).json()
-	if got["agents"] != float64(1) || fmt.Sprint(got["tokens"]) != "[only-build both]" || fmt.Sprint(got["robots"]) != "[bot]" ||
-		fmt.Sprint(got["deletedTokens"]) != "[only-build old-build]" || fmt.Sprint(got["deletedRobots"]) != "[bot]" ||
+	if got["agents"] != float64(1) || fmt.Sprint(got["tokens"]) != "[only-build both bot]" ||
+		fmt.Sprint(got["deletedTokens"]) != "[only-build bot old-build]" ||
 		fmt.Sprint(got["resources"]) != "[map[environment:production name:a1 project:platform]]" || got["activeDispatches"] != float64(0) {
 		t.Fatalf("preview %v", got)
 	}
@@ -454,14 +449,14 @@ func TestPoolDelete(t *testing.T) {
 	if n := g.count("SELECT count(*) FROM registration_tokens WHERE name = 'old-quiet'"); n != 0 {
 		t.Errorf("the revoked token left with no pool remains")
 	}
-	// pools.delete alone cannot delete agents, tokens or robots.
+	// pools.delete alone cannot delete agents or tokens.
 	customRole(t, e, "pooler", map[string]string{"pools.view": "all", "pools.delete": "all"})
 	pooler := e.token(e.user("p.ong", global("pooler")))
 	e.do(req{method: "DELETE", path: "/api/pools/" + itoa(build.ID) + "?force=true", body: map[string]string{"confirm": "build"},
 		bearer: pooler}).want(http.StatusForbidden)
 	r := call("DELETE", path, nil).want(http.StatusConflict)
-	if r.code() != "pool_in_use" || !strings.Contains(r.Body.String(), "1 agents") || !strings.Contains(r.Body.String(), "only-build, both") ||
-		!strings.Contains(r.Body.String(), "robots bot") {
+	if r.code() != "pool_in_use" || !strings.Contains(r.Body.String(), "1 agents") ||
+		!strings.Contains(r.Body.String(), "only-build, both, bot") {
 		t.Errorf("in use: %s", r.Body)
 	}
 	if c := call("DELETE", path+"?force=true", map[string]string{"confirm": "Build"}).want(http.StatusBadRequest).code(); c != "confirm_mismatch" {
@@ -485,7 +480,7 @@ func TestPoolDelete(t *testing.T) {
 		t.Errorf("token both has pools %v", pools)
 	}
 	if n := g.count("SELECT count(*) FROM registration_tokens WHERE name IN ('old-build', 'bot')"); n != 0 {
-		t.Errorf("%d emptied tokens or robots remain", n)
+		t.Errorf("%d emptied tokens remain", n)
 	}
 	if n := g.count("SELECT count(*) FROM registration_tokens WHERE name = 'only-build' AND revoked_at IS NOT NULL"); n != 1 {
 		t.Errorf("only-build, which owns an agent of another pool, was not kept revoked")

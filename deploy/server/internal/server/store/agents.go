@@ -37,8 +37,8 @@ type Agent struct {
 	UserCapabilities       map[string]string
 	Environments           []Membership
 	RegisteredAt           time.Time
-	RegisteredBy           *int64 // the token or robot that last registered it
-	Owner                  *int64 // the creator of that token or robot: the agent's owner by plan R18
+	RegisteredBy           *int64 // the registration token that last registered it
+	Owner                  *int64 // the creator of that token: the agent's owner by plan R18
 }
 
 // Membership is an agent's resource in an environment.
@@ -70,8 +70,8 @@ func scanAgent(row pgx.Row) (Agent, error) {
 type AgentFilter struct {
 	Pool         string // pool name
 	State        string
-	RegisteredBy *int64 // the token or robot that last registered the agent
-	Owner        *int64 // a user: only agents a token or robot they created registered (plan R18)
+	RegisteredBy *int64 // the registration token that last registered the agent
+	Owner        *int64 // a user: only agents a token they created registered (plan R18)
 }
 
 // ListAgents returns up to limit agents matching f with an id above after, in id order.
@@ -228,9 +228,9 @@ func SetAgentKey(ctx context.Context, db DB, id int64, secretHash, public []byte
 var (
 	// ErrRefused: the registration token is unknown, revoked, expired or used up.
 	ErrRefused = errors.New("refused")
-	// ErrTakeover: a robot tried to register an agent name that another token or robot
+	// ErrTakeover: an own-agents-only token tried to register an agent name that another token
 	// registered (plan R37). The agent sees the ErrRefused message.
-	ErrTakeover = fmt.Errorf("%w: the agent name was registered by another token or robot", ErrRefused)
+	ErrTakeover = fmt.Errorf("%w: the agent name was registered by another token", ErrRefused)
 	// ErrOutOfScope: the pool or an environment is not allowed by the token.
 	ErrOutOfScope = errors.New("out of scope")
 	// ErrAmbiguous: a bare environment name matches several of the token's environments.
@@ -267,31 +267,35 @@ type Registration struct {
 
 // Registered describes a successful registration.
 type Registered struct {
-	AgentID      int64
-	Name         string
-	Again        bool // an existing agent of that name was registered again
-	TokenID      int64
-	TokenName    string
-	Robot        bool // the token is a robot
-	PoolID       int64
-	Pool         string // the pool's stored spelling
-	PoolCreated  bool
-	Environments []string // project/environment
+	AgentID   int64
+	Name      string
+	Again     bool // an existing agent of that name was registered again
+	TokenID   int64
+	TokenName string
+	// OwnAgentsOnly: the token may re-register only an agent name it registered itself.
+	OwnAgentsOnly bool
+	PoolID        int64
+	Pool          string // the pool's stored spelling
+	PoolCreated   bool
+	Environments  []string // project/environment
 }
 
-// unknownToken is the message of a refused token, and of a robot refused an agent name.
+// unknownToken is the message of a refused token, and of one refused an agent name it does not
+// own.
 const unknownToken = "the registration token is unknown, revoked, expired or used up"
 
 // Register registers r in one transaction (ADR 0013, ADR 0022). It locks the token row, so
 // concurrent uses of one token count exactly, then the agent row, which it creates or takes over
-// by name. A robot takes over only an agent it registered itself (plan R37).
+// by name. An own-agents-only token takes over only an agent it registered itself (plan R37,
+// ADR 0056).
 func Register(ctx context.Context, tx pgx.Tx, r Registration) (Registered, error) {
 	var out Registered
 	var pools, envs []string
 	var auto, hold bool
-	err := tx.QueryRow(ctx, `SELECT id, name, kind = 'robot', allowed_pools, allowed_environments, auto_create, start_disabled
-		FROM registration_tokens WHERE token_hash = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now())
-		AND (max_uses IS NULL OR uses < max_uses) FOR UPDATE`, r.TokenHash).Scan(&out.TokenID, &out.TokenName, &out.Robot, &pools, &envs, &auto, &hold)
+	err := tx.QueryRow(ctx, `SELECT id, name, own_agents_only, allowed_pools, allowed_environments, auto_create, start_disabled
+		FROM registration_tokens WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now()
+		AND (max_uses IS NULL OR uses < max_uses) FOR UPDATE`, r.TokenHash).Scan(&out.TokenID, &out.TokenName,
+		&out.OwnAgentsOnly, &pools, &envs, &auto, &hold)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, refuse(ErrRefused, unknownToken)
 	}
@@ -338,7 +342,7 @@ func Register(ctx context.Context, tx pgx.Tx, r Registration) (Registered, error
 		caps = map[string]string{}
 	}
 	var inserted bool
-	// The robot rule sits in the upsert's WHERE, which judges the existing row once it is locked,
+	// The own-agents-only rule sits in the upsert's WHERE, which judges the existing row once it is locked,
 	// so a concurrent first registration of the name cannot slip past it. A refused takeover
 	// updates nothing and returns no row.
 	err = tx.QueryRow(ctx, `INSERT INTO agents (pool_id, name, hostname, os, arch, version, secret_hash, public_key, enabled, system_capabilities,
@@ -351,7 +355,8 @@ func Register(ctx context.Context, tx pgx.Tx, r Registration) (Registered, error
 			system_capabilities = EXCLUDED.system_capabilities, registration_token_id = EXCLUDED.registration_token_id
 		WHERE NOT $12::boolean OR agents.registration_token_id = $11
 		RETURNING id, name, xmax = 0`,
-		out.PoolID, r.Name, r.Hostname, r.OS, r.Arch, r.Version, nullBytes(r.SecretHash), nullBytes(r.PublicKey), hold, caps, out.TokenID, out.Robot).
+		out.PoolID, r.Name, r.Hostname, r.OS, r.Arch, r.Version, nullBytes(r.SecretHash), nullBytes(r.PublicKey), hold, caps, out.TokenID,
+		out.OwnAgentsOnly).
 		Scan(&out.AgentID, &out.Name, &inserted)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, refuse(ErrTakeover, unknownToken)

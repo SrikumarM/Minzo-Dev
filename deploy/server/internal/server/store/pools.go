@@ -77,18 +77,18 @@ func ListPools(ctx context.Context, db DB, after int64, limit int) ([]Pool, erro
 }
 
 // PoolUse is what refers to a pool: its agents with their environment resources, the live
-// registration tokens and robots whose pools name it, the tokens and robots a delete removes,
-// and the queued or running dispatches that target it.
+// registration tokens whose pools name it, the tokens a delete removes, and the queued or running
+// dispatches that target it.
 type PoolUse struct {
 	Agents    int
 	Resources []PoolResource // its agents' environment resources, which go with the agents
-	// Tokens and Robots are the live ones (not revoked, not expired) whose pools name it, in id
-	// order: they block a plain delete.
-	Tokens, Robots []string
-	// DeletedTokens and DeletedRobots are every token or robot, live or not, whose only pool it
-	// is: a delete removes them (or revokes one an agent of another pool still names).
-	DeletedTokens, DeletedRobots []string
-	ActiveDispatches             int
+	// Tokens are the live ones (not revoked, not expired) whose pools name it, in id order: they
+	// block a plain delete.
+	Tokens []string
+	// DeletedTokens is every token, live or not, whose only pool it is: a delete removes them (or
+	// revokes one an agent of another pool still names).
+	DeletedTokens    []string
+	ActiveDispatches int
 }
 
 // PoolResource is an environment resource of an agent of a pool.
@@ -98,7 +98,7 @@ type PoolResource struct {
 
 // InUse reports whether anything that blocks a plain delete refers to the pool.
 func (u PoolUse) InUse() bool {
-	return u.Agents > 0 || len(u.Tokens) > 0 || len(u.Robots) > 0 || u.ActiveDispatches > 0
+	return u.Agents > 0 || len(u.Tokens) > 0 || u.ActiveDispatches > 0
 }
 
 // LockPool returns the id and name of pool id and locks its row until tx ends, so no agent
@@ -109,23 +109,15 @@ func LockPool(ctx context.Context, tx pgx.Tx, id int64) (string, error) {
 	return name, one(err)
 }
 
-// PoolUseOf returns what refers to pool id, named name. Tokens and robots name pools without case.
+// PoolUseOf returns what refers to pool id, named name. Tokens name pools without case.
 func PoolUseOf(ctx context.Context, db DB, id int64, name string) (PoolUse, error) {
-	const names = `coalesce((SELECT array_agg(name ORDER BY id) FROM registration_tokens t WHERE kind = $2
-		AND EXISTS (SELECT 1 FROM unnest(t.allowed_pools) n WHERE lower(n) = lower($1)) AND %s), '{}')`
-	live := fmt.Sprintf(names, "revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now())")
+	const names = `coalesce((SELECT array_agg(name ORDER BY id) FROM registration_tokens t
+		WHERE EXISTS (SELECT 1 FROM unnest(t.allowed_pools) n WHERE lower(n) = lower($1)) AND %s), '{}')`
+	live := fmt.Sprintf(names, "revoked_at IS NULL AND expires_at > now()")
 	only := fmt.Sprintf(names, "NOT EXISTS (SELECT 1 FROM unnest(t.allowed_pools) n WHERE lower(n) <> lower($1))")
 	u := PoolUse{}
-	for _, kind := range []string{KindToken, KindRobot} {
-		var l, o []string
-		if err := db.QueryRow(ctx, "SELECT "+live+", "+only, name, kind).Scan(&l, &o); err != nil {
-			return u, err
-		}
-		if kind == KindToken {
-			u.Tokens, u.DeletedTokens = l, o
-		} else {
-			u.Robots, u.DeletedRobots = l, o
-		}
+	if err := db.QueryRow(ctx, "SELECT "+live+", "+only, name).Scan(&u.Tokens, &u.DeletedTokens); err != nil {
+		return u, err
 	}
 	err := db.QueryRow(ctx, `SELECT (SELECT count(*) FROM agents WHERE pool_id = $1),
 			(SELECT count(*) FROM dispatches WHERE pool_id = $1 AND status IN ('queued', 'running'))`, id).
@@ -145,8 +137,8 @@ func PoolUseOf(ctx context.Context, db DB, id int64, name string) (PoolUse, erro
 
 // DeletePool deletes pool id, named name, which the caller locked (LockPool) and found without
 // queued or running dispatches. Its agents go as DeleteAgent deletes each, so their credentials
-// stop working; the pool leaves the pools of every token and robot, and a token or robot left with
-// no pool is deleted, or revoked while an agent of another pool still names it. Finished
+// stop working; the pool leaves the pools of every token, and a token left with no pool is
+// deleted, or revoked while an agent of another pool still names it. Finished
 // dispatches keep their history without a pool (migration 0021).
 func DeletePool(ctx context.Context, tx pgx.Tx, id int64, name string) error {
 	rows, err := tx.Query(ctx, "SELECT id FROM agents WHERE pool_id = $1 ORDER BY id", id)

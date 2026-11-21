@@ -80,7 +80,7 @@ Every error has the same body:
 | 403 | `password_change_required` | The user must replace their one-time password first. Only `GET /api/me`, `POST /api/me/password` and logout work until then |
 | 404 | `not_found` | Unknown id, or an object the caller may not see |
 | 404 | `commit_unavailable` | The server no longer holds the commit of a run ([GET /api/runs/{id}/change](#get-apirunsidchange)) |
-| 409 | `conflict` | Self-approval, second decision by the same user, approval no longer pending, duplicate name, duplicate `statusName`, duplicate artifact, redeploy precondition not met, a run change its state does not allow ([Runs](#runs)), a revoked robot that is rotated |
+| 409 | `conflict` | Self-approval, second decision by the same user, approval no longer pending, duplicate name, duplicate `statusName`, duplicate artifact, redeploy precondition not met, a run change its state does not allow ([Runs](#runs)), a revoked registration token that is edited or rotated |
 | 409 | `folder_not_empty` | A folder delete while a pipeline or a child folder record is below the path |
 | 409 | `locked` | A change to the built-in `admin` role, which holds every permission |
 | 409 | `in_use` | A role that a user holds or an environment approval check names is deleted. The message names each use |
@@ -91,7 +91,7 @@ Every error has the same body:
 | 409 | `busy` | An audit chain verify is already running in this server process ([POST /api/audit/verify](#post-apiauditverify)) |
 | 409 | `active_runs`, `active_run` | A pipeline force delete while a run of the pipeline has not finished, a run delete of an unfinished run ([DELETE …/pipelines/{id}](#delete-apiprojectsppipelinesid), [DELETE /api/runs/{id}](#delete-apirunsid)) |
 | 409 | `retained`, `redeploy_source` | A run delete of a pinned run, or of the source of a redeploy run ([DELETE /api/runs/{id}](#delete-apirunsid)) |
-| 409 | `pool_in_use`, `active_dispatches` | A pool delete while agents, tokens, robots or jobs use the pool ([DELETE /api/pools/{id}](#delete-apipoolsid)) |
+| 409 | `pool_in_use`, `active_dispatches` | A pool delete while agents, tokens or jobs use the pool ([DELETE /api/pools/{id}](#delete-apipoolsid)) |
 | 409 | `downstream_active`, `run_finishing` | A run delete or pipeline force delete while a run of another pipeline still reads the artifacts, or while a run's `run_finished` event is not handled yet ([DELETE /api/runs/{id}](#delete-apirunsid)) |
 | 409 | `pipeline_disabled` | A queue or redeploy on a disabled pipeline ([POST …/disable](#post-apiprojectsppipelinesiddisable)) |
 | 413 | `too_large` | A webhook delivery over 25 MiB ([Webhooks](#webhooks)), a secure file over 1 MiB ([/api/secure-files](#apisecure-files)) |
@@ -1902,7 +1902,7 @@ Since M14e a deployment of a stage attempt that a rerun replaced still counts wh
 
 ## Agents and pools
 
-Pools and agents have no project, so their permissions are judged on the caller's global role only ([../rbac.md](../rbac.md#project-scoped-vs-global-roles)). An agent is the caller's own when the registration token or robot that last registered it is one the caller created; at `agents.view` Own, other agents do not exist for the caller.
+Pools and agents have no project, so their permissions are judged on the caller's global role only ([../rbac.md](../rbac.md#project-scoped-vs-global-roles)). An agent is the caller's own when the registration token that last registered it is one the caller created; at `agents.view` Own, other agents do not exist for the caller.
 
 ### GET /api/pools
 
@@ -1928,15 +1928,15 @@ A name follows the project name rule: 1 to 64 characters from `A-Z`, `a-z`, `0-9
 
 ### DELETE /api/pools/{id}
 
-Permission: `pools.delete`, global role (since 2026-10-30). Deletes a pool that nothing uses. A pool with agents, one that a live registration token or robot (not revoked, not expired) names in its pools, or one with queued or running jobs is `409 pool_in_use`; the message lists each use.
+Permission: `pools.delete`, global role (since 2026-10-30). Deletes a pool that nothing uses. A pool with agents, one that a live registration token (not revoked, not expired) names in its pools, or one with queued or running jobs is `409 pool_in_use`; the message lists each use.
 
-With `?force=true` and the pool's exact name in the body, `{"confirm": "linux-docker-prod"}`, the pool goes with its agents, each deleted as [DELETE /api/agents/{id}](#delete-apiagentsid) does, so their secrets stop working at once. Their environment resources go with them, so those deployment targets leave their environments. The pool is taken out of the pools of every registration token and robot, revoked and expired ones too, on a plain delete as well; a token or robot left with no pool is deleted, or revoked when an agent of another pool still names it as the one that registered it, so that agent keeps its owner. Queued or running jobs for the pool still block it: `409 active_dispatches`, cancel them or wait. Finished jobs keep their history without a pool.
+With `?force=true` and the pool's exact name in the body, `{"confirm": "linux-docker-prod"}`, the pool goes with its agents, each deleted as [DELETE /api/agents/{id}](#delete-apiagentsid) does, so their secrets stop working at once. Their environment resources go with them, so those deployment targets leave their environments. The pool is taken out of the pools of every registration token, revoked and expired ones too, on a plain delete as well; a token left with no pool is deleted, or revoked when an agent of another pool still names it as the one that registered it, so that agent keeps its owner. Queued or running jobs for the pool still block it: `409 active_dispatches`, cancel them or wait. Finished jobs keep their history without a pool.
 
-The caller needs the permissions that guard what goes, at All: `agents.delete` when the pool has agents, `regtokens.revoke` when a token is deleted, `robots.revoke` when a robot is; otherwise `403 forbidden` names the missing one.
+The caller needs the permissions that guard what goes, at All: `agents.delete` when the pool has agents, `regtokens.revoke` when a registration token is deleted; otherwise `403 forbidden` names the missing one.
 
 Nothing changes in pipelines whose YAML names the pool: a job of a later run that asks for it fails when it is scheduled, `pool 'linux-docker-prod' does not exist`, as for any unknown pool.
 
-Response `204 No Content`. Audited as `pool.delete`, with the name, `force`, `agents` and `resources` (counts), and the names of `tokens`, `robots`, `deletedTokens` and `deletedRobots`. Errors: `400 confirm_mismatch`, `403 forbidden` (no `pools.delete`), `404 not_found`, `409 pool_in_use`, `409 active_dispatches`.
+Response `204 No Content`. Audited as `pool.delete`, with the name, `force`, `agents` and `resources` (counts), and the names of `tokens` and `deletedTokens`. Errors: `400 confirm_mismatch`, `403 forbidden` (no `pools.delete`), `404 not_found`, `409 pool_in_use`, `409 active_dispatches`.
 
 ### GET /api/pools/{id}/delete-preview
 
@@ -1944,11 +1944,11 @@ Permission: `pools.delete`, global role (since 2026-10-30). What uses the pool, 
 
 ```json
 {"agents": 3, "resources": [{"project": "platform", "environment": "production", "name": "web-01"}],
- "tokens": ["linux-rollout"], "robots": ["autoscaler"], "deletedTokens": ["linux-rollout", "old-rollout"],
- "deletedRobots": [], "activeDispatches": 0}
+ "tokens": ["linux-rollout", "autoscaler"], "deletedTokens": ["linux-rollout", "old-rollout"],
+ "activeDispatches": 0}
 ```
 
-`tokens` and `robots` are the live ones that name the pool, which block a plain delete; `deletedTokens` and `deletedRobots` are those, live or not, whose only pool it is, which any delete removes. `resources` are the environment resources of its agents.
+`tokens` are the live registration tokens that name the pool, which block a plain delete; `deletedTokens` are the tokens, live or not, whose only pool it is, which any delete removes. The `robots` and `deletedRobots` fields of this answer went with the token merge ([ADR 0056](../adr/0056-tokens-merge-robots.md)). `resources` are the environment resources of its agents.
 
 ### GET /api/agent-packages
 
@@ -1974,7 +1974,7 @@ Permission: `agents.view`, global role. Paginated, in id order. At Own, only the
 |---|---|
 | `pool` | Pool name |
 | `status` | `idle`, `busy`, `offline` or `disabled`. Another value is `400 bad_request` |
-| `registeredBy` | The id of the registration token or robot that last registered the agent (since M14b). The Robots screen lists a robot's agents with it. A value that is not a number is `400 bad_request` |
+| `registeredBy` | The id of the registration token that last registered the agent (since M14b). A token's detail on the Tokens screen lists its agents with it. A value that is not a number is `400 bad_request` |
 
 ```json
 {
@@ -2063,14 +2063,16 @@ and Windows x64 agent in the pool. Response `202` with `{agents}`: the number of
 
 ### Registration tokens
 
-Permission: `regtokens.view` to list, `regtokens.create` to create, `regtokens.revoke` to revoke, `regtokens.renew` to renew, each in a global role. API tokens are accepted, so fleet rollouts can be scripted. A token is the caller's own when they created it; at `regtokens.view` Own, the caller sees only their own tokens. See [../agents.md](../agents.md#registration-tokens).
+Permission: `regtokens.view` to list, `regtokens.create` to create and edit, `regtokens.revoke` to revoke, `regtokens.renew` to extend an expiry, `regtokens.rotate` to replace a value, each in a global role. API tokens are accepted on the list, create, renew and revoke routes, so fleet rollouts can be scripted; the edit and the rotate need a signed-in session. A token is the caller's own when they created it; at `regtokens.view` Own, the caller sees only their own tokens. See [../agents.md](../agents.md#registration-tokens).
 
 | Route | Does |
 |---|---|
-| `GET /api/regtokens` | Lists the tokens in id order, revoked and expired ones included, never with their value. Robots are not listed here since M14b ([Robots](#robots)). Paginated |
+| `GET /api/regtokens` | Lists the tokens in id order, revoked and expired ones included, never with their value. Paginated |
 | `POST /api/regtokens` | Creates a token. The value is in this response only |
-| `POST /api/regtokens/{id}/revoke` | Revokes a token. Response `204 No Content`. Revoking again also answers `204` and keeps the first time. An unknown token, a robot id, or a token the caller cannot see is `404 not_found`; `regtokens.revoke` at Own on another user's visible token is `403 own_scope` |
-| `POST /api/regtokens/{id}/renew` | Renews a token that is not revoked, expired or active, under the same value. Body `{"days": 30}`, a whole number from 1 to 365. The expiry becomes now plus `days`, never the old expiry plus `days`, and nothing else changes: the value, pools, environments and use count stay, so a used-up token stays used up. Response `200` with the token as the list shows it (no `token` field). `400 bad_request` for `days` out of range or when the new expiry would not be later than the current one ("renewal must extend the token"); `409 conflict` for a revoked token, including one revoked while the renewal ran; an unknown token, a robot id, or a token the caller cannot see is `404 not_found`; `regtokens.renew` at Own on another user's visible token is `403 own_scope` |
+| `PUT /api/regtokens/{id}` | `regtokens.create`, signed-in session only. Replaces the token's `name`, `allowedPools`, `allowedEnvironments`, `startDisabled`, `ownAgentsOnly` and `maxUses`; a field left out is cleared. The body may not carry `expiresAt` or `autoCreate` (`400 bad_request`): the expiry moves only through `/renew`, and auto-create is fixed at creation. The value, uses, expiry and creator stay. Agents it already registered keep their pool and environments; the change applies to registrations from now on. Response `200 OK` with the token, without `token`. A revoked token answers `409 conflict`. Audited as `regtoken.edit`, with the new fields and the old ones under `before` |
+| `POST /api/regtokens/{id}/rotate` | `regtokens.rotate`, signed-in session only. Gives the token a new value and a fresh 365-day expiry; the old value stops at once, and the agents it registered keep their own secrets. Response `200 OK` with the token and the new `token` value, shown once. A revoked token answers `409 conflict`. Audited as `regtoken.rotate`, with the old and new expiry |
+| `POST /api/regtokens/{id}/revoke` | Revokes a token. Response `204 No Content`. Revoking again also answers `204` and keeps the first time. An unknown token, or one the caller cannot see, is `404 not_found`; `regtokens.revoke` at Own on another user's visible token is `403 own_scope` |
+| `POST /api/regtokens/{id}/renew` | Renews a token that is not revoked, expired or active, under the same value. Body `{"days": 30}`, a whole number from 1 to 365. The expiry becomes now plus `days`, never the old expiry plus `days`, and nothing else changes: the value, pools, environments and use count stay, so a used-up token stays used up. Response `200` with the token as the list shows it (no `token` field). `400 bad_request` for `days` out of range or when the new expiry would not be later than the current one ("renewal must extend the token"); `409 conflict` for a revoked token, including one revoked while the renewal ran; an unknown token, or one the caller cannot see, is `404 not_found`; `regtokens.renew` at Own on another user's visible token is `403 own_scope` |
 
 ```json
 POST /api/regtokens
@@ -2080,6 +2082,7 @@ POST /api/regtokens
   "allowedEnvironments": ["platform/production"],
   "autoCreate": false,
   "startDisabled": true,
+  "ownAgentsOnly": false,
   "expiresAt": "2026-10-27T00:00:00Z",
   "maxUses": 20
 }
@@ -2094,12 +2097,16 @@ HTTP/1.1 201 Created
   "allowedEnvironments": ["platform/production"],
   "autoCreate": false,
   "startDisabled": true,
+  "ownAgentsOnly": false,
   "expiresAt": "2026-10-27T00:00:00Z",
   "maxUses": 20,
   "uses": 0,
+  "lastUsedAt": null,
+  "rotatedAt": null,
   "revokedAt": null,
+  "createdBy": "admin",
   "createdAt": "2026-10-20T08:40:02Z",
-  "token": "rt_70f5zTjgd-TqlY4H8FU_5Pqg4ra37l5bKG6R5XsXPKg"
+  "token": "mz_70f5zTjgd-TqlY4H8FU_5Pqg4ra37l5bKG6R5XsXPKg"
 }
 ```
 
@@ -2112,55 +2119,9 @@ Rules, each `400 bad_request` when broken:
 - `maxUses`, when given, is at least 1; left out means no limit.
 - Every listed pool and environment exists (since M14b). The message names the first that does not: `pool "windows-iis-prod" does not exist` or `environment "platform/production" does not exist`. A token with `autoCreate: true` is exempt from the pool check, not from the environment check.
 
-Repeated pools or environments are stored once. `autoCreate` lets registration create a listed pool that does not exist. `startDisabled` holds every agent the token registers or re-registers until an admin enables it. Tokens cannot be edited, only renewed. Audited as `regtoken.create`, `regtoken.revoke` and `regtoken.renew` (old and new expiry, and the days).
+Repeated pools or environments are stored once. `autoCreate` lets registration create a listed pool that does not exist. `startDisabled` holds every agent the token registers or re-registers until an admin enables it. `ownAgentsOnly` lets the token re-register an agent name only when it registered that name itself: a second use of the name through another token is refused with the unknown-token answer, which is how an autoscaler's token is kept from taking over a hand-registered machine ([ADR 0056](../adr/0056-tokens-merge-robots.md)). Its agents are listed by [`GET /api/agents?registeredBy={id}`](#get-apiagents). Audited as `regtoken.create`, `regtoken.edit`, `regtoken.rotate`, `regtoken.revoke` and `regtoken.renew` (old and new expiry, and the days).
 
-### Robots
-
-A robot is a registration token that never expires and never creates pools, for autoscaled agents (since M14b, [../agents.md](../agents.md#robots)). Agents register with its `rt_` value through the same register route. A robot cannot re-register an agent that another token or robot registered. Its agents are listed by [`GET /api/agents?registeredBy={id}`](#get-apiagents). A robot is the caller's own when they created it; at `robots.view` Own, the caller sees only their own robots.
-
-| Route | Permission | Does |
-|---|---|---|
-| `GET /api/robots` | `robots.view` | Lists the robots in id order, revoked ones included, never with their value. Paginated |
-| `POST /api/robots` | `robots.create`, signed-in session only | Creates a robot. The value is in this response only. Response `201 Created` |
-| `PUT /api/robots/{id}` | `robots.create`, signed-in session only | Replaces the robot's `name`, `allowedPools`, `allowedEnvironments`, `startDisabled` and `maxUses` with the create body; a field left out is cleared. The value, uses and creator stay. Agents it already registered keep their pool and environments; the change applies to registrations from now on. Response `200 OK` with the robot, without `token`. A revoked robot answers `409 conflict`. Audited as `robot.edit`, with the new fields and the old ones under `before` |
-| `POST /api/robots/{id}/rotate` | `robots.rotate`, signed-in session only | Gives the robot a new value; the old one stops at once, and the agents it registered keep their own secrets. Response `200 OK` with the robot and the new `token`, shown once |
-| `POST /api/robots/{id}/revoke` | `robots.revoke` | Refuses the robot from now on, for good. Response `204 No Content`. Revoking again also answers `204` and keeps the first time |
-
-Every permission is judged on the global role. Create and rotate mint a credential that never expires, and an edit can widen what it reaches, so an API token gets `403 forbidden` there. The edit needs `robots.create`, which is never Own, for the same reason.
-
-```json
-POST /api/robots
-{
-  "name": "iis-prod-autoscaler",
-  "allowedPools": ["windows-iis-prod"],
-  "allowedEnvironments": ["platform/production"],
-  "startDisabled": false,
-  "maxUses": null
-}
-```
-
-```json
-HTTP/1.1 201 Created
-{
-  "id": 9,
-  "name": "iis-prod-autoscaler",
-  "allowedPools": ["windows-iis-prod"],
-  "allowedEnvironments": ["platform/production"],
-  "startDisabled": false,
-  "maxUses": null,
-  "uses": 0,
-  "lastUsedAt": null,
-  "rotatedAt": null,
-  "revokedAt": null,
-  "createdBy": "admin",
-  "createdAt": "2026-10-23T08:40:02Z",
-  "token": "rt_Qm3v…"
-}
-```
-
-The create body takes the token fields, with these rules: `name`, `allowedPools`, `allowedEnvironments` and `maxUses` as for a token; `autoCreate: true` is `400 bad_request` (`a robot cannot auto-create pools`), and so is any `expiresAt` (`a robot never expires; leave expiresAt out`). Every listed pool and environment must exist, with the token messages. `lastUsedAt` is the last registration with the robot, `rotatedAt` the last rotation, and `createdBy` the creator's username, `""` once that user is gone.
-
-Errors on rotate and revoke: `404 not_found` for an unknown robot, a registration token's id, or a robot the caller cannot see; `403 own_scope` for a robot that is visible but not theirs when the permission is held only at Own. Rotating a revoked robot is `409 conflict`: create a new robot instead. Audited as `robot.create`, `robot.rotate` and `robot.revoke`, with the name; never the value.
+`regtokens.create` is never granted at Own, and the edit reuses it: a token takes over any agent name in its pools, whoever registered it, so Own could not confine what the token does.
 
 ### /api/connections
 
@@ -2962,7 +2923,7 @@ Permission: `users.resetpassword`, a signed-in session, with the guards of a pas
 - Settled after v1 (2026-10-29), with plugin tasks: `POST /api/tasks/import` takes the bundle zip as its body, and `GET /api/tasks` lists plugin tasks with `plugin`, `version`, `friendlyName`, `description` and `category` ([ADR 0029](../adr/0029-plugin-tasks-import-and-agent-runtime.md)).
 - **TBD:** the identifier `ms-git-repos` itself (O2).
 - **TBD:** editing a pipeline after creation, `statusName` and pipeline-settings variables included. Since M14b `PATCH /api/projects/{p}/pipelines/{id}` exists but changes only `folder`; the full edit (A6) is still open, and it must answer `409 conflict` on a duplicate `statusName` ([TD-79](../tech-debt.md#register)).
-- Settled in M14b: permissions are catalogue ids, granted at All or Own, and `GET /api/permissions` lists them; `GET /api/me` carries `effective`; roles are created, edited and deleted through `/api/roles`, with the `locked`, `in_use` and `escalation` refusals and no clone route; user disable and enable have their own routes, and `PATCH /api/users/{id}` refuses `disabled`; robots live under `/api/robots`, and `/api/regtokens` lists tokens only; token and robot create check that each pool and environment exists; the audit chain routes and their shared body; the Guide routes and block trees, and `GET /api/tasks` without `inputs`; pipeline `folder`, the folder move and the Stages, Branches and Analytics routes; a create naming a connection the caller cannot see answers `404` instead of `422`; run `sourceMessage` (TD-77), the runs list stage strip (part of TD-76), artifact `stage`, and stage and job times and `dependsOn` in the timeline; the approval `runId` and `decidable` filters (part of TD-81); `GET /api/environments?project=` with `lastDeployment`, and `GET /api/environments/{id}/deployments` (TD-82); checks validation stays `422` for an unknown `approverRoles` role, not the `400` the plan's R30 named.
+- Settled in M14b: permissions are catalogue ids, granted at All or Own, and `GET /api/permissions` lists them; `GET /api/me` carries `effective`; roles are created, edited and deleted through `/api/roles`, with the `locked`, `in_use` and `escalation` refusals and no clone route; user disable and enable have their own routes, and `PATCH /api/users/{id}` refuses `disabled`; `/api/regtokens` holds registration tokens, and the separate autoscaler kind it once kept apart merged into it in M1 ([ADR 0056](../adr/0056-tokens-merge-robots.md)); create checks that each pool and environment exists; the audit chain routes and their shared body; the Guide routes and block trees, and `GET /api/tasks` without `inputs`; pipeline `folder`, the folder move and the Stages, Branches and Analytics routes; a create naming a connection the caller cannot see answers `404` instead of `422`; run `sourceMessage` (TD-77), the runs list stage strip (part of TD-76), artifact `stage`, and stage and job times and `dependsOn` in the timeline; the approval `runId` and `decidable` filters (part of TD-81); `GET /api/environments?project=` with `lastDeployment`, and `GET /api/environments/{id}/deployments` (TD-82); checks validation stays `422` for an unknown `approverRoles` role, not the `400` the plan's R30 named.
 - Settled in M14: the SSE event format, resume with `Last-Event-ID` or `?after=`, the keepalive, the 5-minute lifetime and the per-replica cap ([GET /api/dispatches/{id}/logs?stream=1](#get-apidispatchesidlogsstream1-sse)); run `project`; `GET /api/runs` with `project` and `pipelineId` only; the pipeline `lastRun` and `failing=true` with `failedRun`; the parameters route, which reads declarations without a compile; `canApprove` and `cannotApproveReason` on approval items and decision answers; `GET /api/projects/{p}/deployments/current` with the live run and the mixed line; `GET /api/tasks` without `id`. The web UI's other additions are deferred with tech-debt ids ([../web-ui.md](../web-ui.md#16-api-additions-this-ui-needs)): runs list filters and the stage summary (TD-76), `sourceMessage` (TD-77), `waitedSeconds` (TD-78), pipeline edit (TD-79), artifact download (TD-80), approval filters and a single-approval read (TD-81), the environment deployments route and list fields (TD-82), the other deployed-where lines (TD-83), a single-pipeline `GET` (TD-84).
 - Settled in M14e: the runs list filters and `facets` (resolves [TD-76](../tech-debt.md#register)); `requestedFor`, `attempt`, `pinned` and `repositories` on runs; the timeline's attempts, `checks`, `carried`, `header`, `artifacts`, step `kind` and `inputs`; the rerun route and its `409` codes; the retention lease routes and the pin rules; the commit and changed paths of a run; pipeline favourites; the log `step`, `q`, `format=raw` and `ts` parameters and the step 0 cursor; the five routes of the New pipeline wizard. Not built: run tags ([TD-126](../tech-debt.md#register)), a rerun that cascades to stages that already ran ([TD-117](../tech-debt.md#register)), and writing a starter to a repository ([TD-130](../tech-debt.md#register)).
 - Settled in M11: the variable group and secure file routes. A group or file belongs to one project and needs no pipeline linking ([TD-64](../tech-debt.md#register)).
