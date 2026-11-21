@@ -69,7 +69,7 @@ Every error has the same body:
 
 | HTTP | `code` | When |
 |---|---|---|
-| 400 | `confirm_mismatch` | A force delete whose `confirm` is not the exact name of the pipeline or pool ([DELETE …/pipelines/{id}](#delete-apiprojectsppipelinesid), [DELETE /api/pools/{id}](#delete-apipoolsid)) |
+| 400 | `confirm_mismatch` | A force delete whose `confirm` is not the exact name of the pipeline or pool ([DELETE Ã¢â‚¬Â¦/pipelines/{id}](#delete-apiprojectsppipelinesid), [DELETE /api/pools/{id}](#delete-apipoolsid)) |
 | 400 | `bad_request` | Malformed JSON, missing field, unknown field, invalid query parameter, a connection field that breaks its rule ([/api/connections](#apiconnections)), a pool or environment that does not exist ([Registration tokens](#registration-tokens)) |
 | 401 | `unauthorized` | No session or token, expired session or token, wrong login, a webhook delivery that failed verification or reached a connection that takes no webhooks |
 | 403 | `forbidden` | Permission missing, `X-Requested-With` missing, an API token on a session-only route, a wrong current password, or the user is not an approver for this check |
@@ -89,11 +89,11 @@ Every error has the same body:
 | 409 | `too_many_pins` | A run is retained while its pipeline holds 100 pins ([POST /api/runs/{id}/leases](#post-apirunsidleases)) |
 | 409 | `too_many_favourites` | A pipeline is starred while the caller stars 200 ([favourite](#put-and-delete-apiprojectsppipelinesidfavourite)) |
 | 409 | `busy` | An audit chain verify is already running in this server process ([POST /api/audit/verify](#post-apiauditverify)) |
-| 409 | `active_runs`, `active_run` | A pipeline force delete while a run of the pipeline has not finished, a run delete of an unfinished run ([DELETE …/pipelines/{id}](#delete-apiprojectsppipelinesid), [DELETE /api/runs/{id}](#delete-apirunsid)) |
+| 409 | `active_runs`, `active_run` | A pipeline force delete while a run of the pipeline has not finished, a run delete of an unfinished run ([DELETE Ã¢â‚¬Â¦/pipelines/{id}](#delete-apiprojectsppipelinesid), [DELETE /api/runs/{id}](#delete-apirunsid)) |
 | 409 | `retained`, `redeploy_source` | A run delete of a pinned run, or of the source of a redeploy run ([DELETE /api/runs/{id}](#delete-apirunsid)) |
 | 409 | `pool_in_use`, `active_dispatches` | A pool delete while agents, tokens or jobs use the pool ([DELETE /api/pools/{id}](#delete-apipoolsid)) |
 | 409 | `downstream_active`, `run_finishing` | A run delete or pipeline force delete while a run of another pipeline still reads the artifacts, or while a run's `run_finished` event is not handled yet ([DELETE /api/runs/{id}](#delete-apirunsid)) |
-| 409 | `pipeline_disabled` | A queue or redeploy on a disabled pipeline ([POST …/disable](#post-apiprojectsppipelinesiddisable)) |
+| 409 | `pipeline_disabled` | A queue or redeploy on a disabled pipeline ([POST Ã¢â‚¬Â¦/disable](#post-apiprojectsppipelinesiddisable)) |
 | 413 | `too_large` | A webhook delivery over 25 MiB ([Webhooks](#webhooks)), a secure file over 1 MiB ([/api/secure-files](#apisecure-files)) |
 | 422 | `unprocessable` | The request is valid JSON but cannot be processed: pipeline compile errors, a parameter value not allowed, a branch that cannot be queued, a pipeline's connection that is not a git kind, a repository that cannot be read, invalid check config, a secure file name that is not a valid file name or is all digits |
 | 429 | `rate_limited` | Login or password-change rate limit ([../rbac.md](../rbac.md#login-rate-limit)), or the repository list limit of the New pipeline wizard ([GET /api/connections/{id}/repositories](#get-apiconnectionsidrepositories)) |
@@ -132,7 +132,7 @@ GET /api/agents?limit=50&cursor=eyJpZCI6NTd9
 ```
 
 ```json
-{"items": [ … ], "nextCursor": "eyJpZCI6MTA3fQ"}
+{"items": [ Ã¢â‚¬Â¦ ], "nextCursor": "eyJpZCI6MTA3fQ"}
 ```
 
 `nextCursor` is `null` on the last page. Treat the cursor as opaque.
@@ -150,12 +150,12 @@ POST /api/auth/login
 Content-Type: application/json
 X-Requested-With: ci
 
-{"username": "rm.lee", "password": "…"}
+{"username": "rm.lee", "password": "Ã¢â‚¬Â¦"}
 ```
 
 ```http
 HTTP/1.1 200 OK
-Set-Cookie: __Host-ci_session=…; Path=/; HttpOnly; Secure; SameSite=Strict
+Set-Cookie: __Host-ci_session=Ã¢â‚¬Â¦; Path=/; HttpOnly; Secure; SameSite=Strict
 
 {"user": {"id": 3, "username": "rm.lee", "displayName": "R. Lee", "email": "rm.lee@example.internal",
           "disabled": false, "mustChangePassword": false,
@@ -164,7 +164,7 @@ Set-Cookie: __Host-ci_session=…; Path=/; HttpOnly; Secure; SameSite=Strict
 
 The cookie has no expiry date, so the browser drops it when it closes. When `mustChangePassword` is `true`, the client must call `POST /api/me/password` next.
 
-When the user has a second factor ([ADR 0048](../adr/0048-oidc-sso-and-totp-mfa.md)), a right password answers `200` with `{"mfaRequired": true, "mfaToken": "…"}` and no cookie; the client sends the token and a code to `POST /api/auth/mfa` within five minutes.
+When the user has a second factor ([ADR 0048](../adr/0048-oidc-sso-and-totp-mfa.md)), a right password answers `200` with `{"mfaRequired": true, "mfaToken": "Ã¢â‚¬Â¦"}` and no cookie; the client sends the token and a code to `POST /api/auth/mfa` within five minutes.
 
 Errors: `400 bad_request` (missing field), `401 unauthorized` (unknown user, wrong password or disabled user, all with the same body), `403 forbidden` (no `X-Requested-With`), `403 sso_required` (right password, but "require single sign-on" is on, a provider is enabled and the user is not a global Admin), `429 rate_limited`.
 
@@ -209,7 +209,7 @@ Permission: a signed-in caller, session or token. Works while a one-time passwor
 Permission: a signed-in caller. Works while a one-time password is pending. Counts against the username login limits.
 
 ```json
-{"currentPassword": "…", "newPassword": "…"}
+{"currentPassword": "Ã¢â‚¬Â¦", "newPassword": "Ã¢â‚¬Â¦"}
 ```
 
 The new password is 12 to 256 characters and differs from the current one. The change ends the caller's other sessions and keeps their API tokens. Response: `204 No Content`.
@@ -255,7 +255,7 @@ Permission: a signed-in caller, own destinations only: the routes take no user i
 
 | Route | Does |
 |---|---|
-| `GET /api/me/notifications` | Lists the caller's destinations in id order, each with its `events` and delivery state. Answers `{"items": […], "emailConfigured": bool, "events": [the events a destination may name]}` |
+| `GET /api/me/notifications` | Lists the caller's destinations in id order, each with its `events` and delivery state. Answers `{"items": [Ã¢â‚¬Â¦], "emailConfigured": bool, "events": [the events a destination may name]}` |
 | `POST /api/me/notifications` | Adds a destination. `201 Created` with it |
 | `PATCH /api/me/notifications/{id}` | Changes a destination's fields or `events`. `204 No Content` |
 | `DELETE /api/me/notifications/{id}` | Deletes it with its queued messages. `204 No Content` |
@@ -263,13 +263,13 @@ Permission: a signed-in caller, own destinations only: the routes take no user i
 
 ```json
 POST /api/me/notifications
-{"kind": "telegram", "name": "Phone", "botToken": "123456789:AAE…", "chatId": "42", "events": ["run.failed", "approval.waiting"]}
+{"kind": "telegram", "name": "Phone", "botToken": "123456789:AAEÃ¢â‚¬Â¦", "chatId": "42", "events": ["run.failed", "approval.waiting"]}
 ```
 
 - A destination gets the events of the runs the caller queued: a run they queued by hand, a redeploy they started, and a rerun of either (a rerun reopens the same run, which keeps its requester). Runs started by a trigger, a schedule or another user are not theirs.
 - `events` names one or more of `run.failed`, `run.succeeded` and `approval.waiting` (a run the caller queued waits for an approval); anything else is `400 bad_request`.
 - `kind` is `email`, `slack`, `teams`, `discord`, `googlechat` or `telegram`, with the fields of a [project channel](#notifications) of that kind. A generic `webhook` is a project channel only: any user may add a destination, and a webhook may name any host. `name` is unique among the caller's destinations in any letter case (`409 conflict`). A user has at most 10 destinations.
-- Secrets are sealed and never returned, as on a project channel. Writes are audited as `notification.channel.create`, `…update`, `…delete` and `…test` with `"personal": true`.
+- Secrets are sealed and never returned, as on a project channel. Writes are audited as `notification.channel.create`, `Ã¢â‚¬Â¦update`, `Ã¢â‚¬Â¦delete` and `Ã¢â‚¬Â¦test` with `"personal": true`.
 
 ## API tokens
 
@@ -290,7 +290,7 @@ Permission: a signed-in session; an API token gets `403`, so a token cannot crea
 {"name": "release script", "expiresInDays": 90}
 ```
 
-`name` is 1 to 100 characters. `expiresInDays` is 1 to 365, default 90. Response `201 Created`: the token as listed, plus `"token": "mzt_…"`, the value (`cit_…` on a token minted before the Minzo rename; both are accepted). It is shown this once.
+`name` is 1 to 100 characters. `expiresInDays` is 1 to 365, default 90. Response `201 Created`: the token as listed, plus `"token": "mzt_Ã¢â‚¬Â¦"`, the value (`cit_Ã¢â‚¬Â¦` on a token minted before the Minzo rename; both are accepted). It is shown this once.
 
 ### DELETE /api/me/tokens/{id}
 
@@ -334,7 +334,7 @@ Permission: `pipelines.view`. Paginated, in id order. At Own, only the pipelines
      "statusName": "dotnet-iis-app", "rulesError": null, "createdAt": "2026-10-20T08:40:02Z",
      "lastRun": {"id": 1234, "project": "platform", "pipelineId": 12, "number": 3, "buildNumber": "20261020.3",
                  "name": "20261020.3 Fix login redirect", "status": "completed", "result": "Succeeded",
-                 "reason": "Manual", "sourceBranch": "refs/heads/main", "sourceSha": "9f1c2e7…",
+                 "reason": "Manual", "sourceBranch": "refs/heads/main", "sourceSha": "9f1c2e7Ã¢â‚¬Â¦",
                  "isRedeploy": false, "redeployOfRunId": null, "requestedBy": "Dev Tan",
                  "createdAt": "2026-10-20T08:30:00Z", "cancelRequested": false,
                  "sourceMessage": "Fix login redirect",
@@ -351,7 +351,7 @@ Permission: `pipelines.view`. Paginated, in id order. At Own, only the pipelines
 
 `rulesError` says why the last read of the pipeline file on the default branch failed, or what it left out: an invalid cron, or a repository trigger the server cannot use. The pipeline then keeps its previous schedules and resource triggers ([../git-hosts.md](../git-hosts.md#rules-from-the-default-branch)). It is `null` when the last read succeeded. Pipeline-settings variables are not returned.
 
-`enabled` is `false` while the pipeline is disabled ([POST …/disable](#post-apiprojectsppipelinesiddisable)).
+`enabled` is `false` while the pipeline is disabled ([POST Ã¢â‚¬Â¦/disable](#post-apiprojectsppipelinesiddisable)).
 
 `lastRun` is the pipeline's newest run on any branch that the caller sees under `runs.view`, as an item of [`GET /api/runs`](#get-apiruns) without `stages`, or `null` when there is none.
 
@@ -367,8 +367,8 @@ A run counts toward the rule when it is completed, built the default branch (a s
     {"id": 14, "name": "orders-api", "connection": "app-repos", "repo": "platform/orders-api",
      "defaultBranch": "main", "yamlPath": "pipeline.yml", "statusName": "orders-api", "rulesError": null,
      "createdAt": "2026-10-20T08:40:02Z",
-     "lastRun": {"id": 1260, "…": "…", "isRedeploy": true, "result": "Succeeded"}, "folder": "",
-     "failedRun": {"id": 1251, "…": "…", "buildNumber": "20261021.4", "result": "Failed"},
+     "lastRun": {"id": 1260, "Ã¢â‚¬Â¦": "Ã¢â‚¬Â¦", "isRedeploy": true, "result": "Succeeded"}, "folder": "",
+     "failedRun": {"id": 1251, "Ã¢â‚¬Â¦": "Ã¢â‚¬Â¦", "buildNumber": "20261021.4", "result": "Failed"},
      "firstError": {"stage": "Deploy_dev", "job": "SetUp", "step": "Run script", "message": "exit code 1"},
      "failureStreak": 2,
      "failingSince": "2026-10-21T10:12:40Z"}
@@ -428,7 +428,7 @@ Response `201 Created`: the pipeline object, as in the list. Errors:
 
 ### PATCH /api/projects/{p}/pipelines/{id}
 
-Permission: `pipelines.move`. Moves the pipeline to another folder. The name, YAML path and default branch change through [PATCH …/settings](#patch-apiprojectsppipelinesidsettings).
+Permission: `pipelines.move`. Moves the pipeline to another folder. The name, YAML path and default branch change through [PATCH Ã¢â‚¬Â¦/settings](#patch-apiprojectsppipelinesidsettings).
 
 ```json
 {"folder": "web/legacy"}
@@ -460,7 +460,7 @@ With `?force=true` (since 2026-10-30), which also needs `runs.delete` at All in 
 {"confirm": "orders-api"}
 ```
 
-What else this removes: the environments that runs of the pipeline deployed to lose those deployments from their history (their current deployment from this pipeline is then none), and a run of another pipeline that pinned one of its runs through `resources.pipelines` keeps its row but can no longer be redeployed: the redeploy answers `409 conflict`, `run 1180 cannot be redeployed: run 1102, which its pipeline resources pinned, was deleted with its pipeline`. [GET …/delete-preview](#get-apiprojectsppipelinesiddelete-preview) counts all of it first.
+What else this removes: the environments that runs of the pipeline deployed to lose those deployments from their history (their current deployment from this pipeline is then none), and a run of another pipeline that pinned one of its runs through `resources.pipelines` keeps its row but can no longer be redeployed: the redeploy answers `409 conflict`, `run 1180 cannot be redeployed: run 1102, which its pipeline resources pinned, was deleted with its pipeline`. [GET Ã¢â‚¬Â¦/delete-preview](#get-apiprojectsppipelinesiddelete-preview) counts all of it first.
 
 Response `204 No Content`. Audited as `pipeline.delete`, with the project, the name, the repository and the YAML path, and with `force: true` the counts `runs`, `artifacts`, `artifactBytes` and `retainedRuns`.
 
@@ -489,9 +489,9 @@ Errors as for the delete: `403`, `404`.
 
 ### POST /api/projects/{p}/pipelines/{id}/disable
 
-Permission: `pipelines.edit`; at Own, only on a pipeline the caller created (since 2026-10-30). Disables the pipeline; [POST …/resume](#post-apiprojectsppipelinesidresume) enables it again. Request body: none. Response `200 OK` with the pipeline, as in the list without `lastRun`. Both are idempotent: a call that changes nothing still answers `200` and writes no audit row. Audited as `pipeline.disable` and `pipeline.resume`, with the project and the name.
+Permission: `pipelines.edit`; at Own, only on a pipeline the caller created (since 2026-10-30). Disables the pipeline; [POST Ã¢â‚¬Â¦/resume](#post-apiprojectsppipelinesidresume) enables it again. Request body: none. Response `200 OK` with the pipeline, as in the list without `lastRun`. Both are idempotent: a call that changes nothing still answers `200` and writes no audit row. Audited as `pipeline.disable` and `pipeline.resume`, with the project and the name.
 
-While a pipeline is disabled it starts no run. Every trigger is ignored: a push, a pull request, a schedule, a repository resource trigger and a pipeline-completion trigger; the trigger queue handles the event without an error and without a retry. A queue ([POST …/runs](#post-apiprojectsppipelinesidruns), the wizard's Save and run included) and a [redeploy](#post-apirunsidredeploy), which is a new run, answer `409 pipeline_disabled`, `pipeline orders-api is disabled; resume it to queue runs`. Runs already queued or running continue; a rerun of an existing run's stages and jobs, and the approvals of existing runs, still work. Resume does not replay the triggers it missed: a schedule fires at its next time and a push builds when the next one comes. A pull request pushed while the pipeline is disabled gets no run and no status, so a required check for it stays pending until the pipeline is resumed and a new push arrives.
+While a pipeline is disabled it starts no run. Every trigger is ignored: a push, a pull request, a schedule, a repository resource trigger and a pipeline-completion trigger; the trigger queue handles the event without an error and without a retry. A queue ([POST Ã¢â‚¬Â¦/runs](#post-apiprojectsppipelinesidruns), the wizard's Save and run included) and a [redeploy](#post-apirunsidredeploy), which is a new run, answer `409 pipeline_disabled`, `pipeline orders-api is disabled; resume it to queue runs`. Runs already queued or running continue; a rerun of an existing run's stages and jobs, and the approvals of existing runs, still work. Resume does not replay the triggers it missed: a schedule fires at its next time and a push builds when the next one comes. A pull request pushed while the pipeline is disabled gets no run and no status, so a required check for it stays pending until the pipeline is resumed and a new push arrives.
 
 Errors: `403 forbidden` (no `pipelines.edit`), `403 own_scope`, `404 not_found`.
 
@@ -504,7 +504,7 @@ Permission: `pipelines.edit`, with the Own rule of disable (since 2026-10-30). E
 Permission: `pipelines.view`. Fetches the pipeline's repository from the host and returns its YAML file at the head of `?branch=` (the default branch when absent, with or without `refs/heads/`).
 
 ```json
-{"branch": "main", "commit": "3f2a…", "path": "ci/build.yml", "exists": true, "yaml": "trigger:\n  - main\n…"}
+{"branch": "main", "commit": "3f2aÃ¢â‚¬Â¦", "path": "ci/build.yml", "exists": true, "yaml": "trigger:\n  - main\nÃ¢â‚¬Â¦"}
 ```
 
 `commit` is the branch head the file was read at; an edit sends it back. A branch without the file is `exists: false` with `yaml` empty, so the editor can create it. Errors: `400 bad_request` (a branch name that breaks the rule), `404 not_found` (no such pipeline, or no such branch on the host), `422 unprocessable` (the path is not a file, or it is over the YAML size limit), `502 host_unreachable` (the fetch failed).
@@ -514,7 +514,7 @@ Permission: `pipelines.view`. Fetches the pipeline's repository from the host an
 Permission: `pipelines.edit`. Commits the pipeline's YAML file to a branch of its repository and pushes the commit with the connection's token.
 
 ```json
-{"branch": "main", "commit": "3f2a…", "yaml": "trigger:\n  - main\n…", "message": "Run the tests on Linux"}
+{"branch": "main", "commit": "3f2aÃ¢â‚¬Â¦", "yaml": "trigger:\n  - main\nÃ¢â‚¬Â¦", "message": "Run the tests on Linux"}
 ```
 
 `commit` is the full SHA the editor read the file at; the new commit's parent is that commit and the push is a fast-forward, so a branch that has new commits since is `409 conflict` and nothing on the host changes. `branch` defaults to the default branch. `message` defaults to "Update `<yamlPath>`", at most 2,000 bytes. `yaml` is at most the YAML size limit; it is not compiled first. The commit's author and committer are the caller: their display name, else their username, and their email, else `<username>@ci.invalid`. The host's branch policies apply: a protected branch or a token without write access refuses the push, which is `502 bad_gateway` with the host's reason ([TD-144](../tech-debt.md#register)). The push fires the host's webhook like any push, so the triggers it matches start runs; a commit to the default branch also queues a rules refresh. Response `200 OK` with `{"branch": "main", "commit": "<new SHA>"}`. Audited as `pipeline.yaml.commit`, with the project, the name, the repository, the branch, the path and the commit.
@@ -531,8 +531,8 @@ Permission: `templates.view`. The libraries the caller can see, by name, in `ite
 
 ```json
 {"items": [{"id": 4, "name": "ci-templates", "description": "Shared steps", "allProjects": false, "projects": ["api", "web"],
-  "createdAt": "2026-10-28T09:00:00Z", "head": 3, "headId": "9b1c…", "headAt": "2026-10-28T10:12:00Z",
-  "sync": {"project": "web", "connection": "templates-repo", "repo": "platform/ci-templates", "branch": "main", "folder": "ci", "syncedAt": "2026-10-28T10:13:00Z", "commit": "41aa…"}}],
+  "createdAt": "2026-10-28T09:00:00Z", "head": 3, "headId": "9b1cÃ¢â‚¬Â¦", "headAt": "2026-10-28T10:12:00Z",
+  "sync": {"project": "web", "connection": "templates-repo", "repo": "platform/ci-templates", "branch": "main", "folder": "ci", "syncedAt": "2026-10-28T10:13:00Z", "commit": "41aaÃ¢â‚¬Â¦"}}],
  "nextCursor": null}
 ```
 
@@ -544,11 +544,11 @@ Permission: `templates.create`. Body `{"name": "ci-templates", "description": "S
 
 ### GET /api/templates/{id}
 
-Permission: `templates.view`. The library as in the list, plus `tags: [{"name": "v1.0.0", "version": 2, "id": "…"}]` by name. Errors: `404 not_found`.
+Permission: `templates.view`. The library as in the list, plus `tags: [{"name": "v1.0.0", "version": 2, "id": "Ã¢â‚¬Â¦"}]` by name. Errors: `404 not_found`.
 
 ### PATCH /api/templates/{id}
 
-Permission: `templates.edit`. Body `{"description": "…", "allProjects": false, "projects": ["web"]}`; a field left out keeps its value. Adding a project needs `pipelines.edit` in it, and turning `allProjects` on needs `templates.edit` and `pipelines.edit` both at All on the global role; taking projects away, or turning `allProjects` off, needs nothing more. Changing where a library applies makes the pipelines of a project it no longer applies to fail to compile on their next run. Response `200 OK` with the library as `GET` returns it. Audited as `template.update` with the changed fields; a body that changes nothing is not audited. Errors: as for `POST`, and `404 not_found`.
+Permission: `templates.edit`. Body `{"description": "Ã¢â‚¬Â¦", "allProjects": false, "projects": ["web"]}`; a field left out keeps its value. Adding a project needs `pipelines.edit` in it, and turning `allProjects` on needs `templates.edit` and `pipelines.edit` both at All on the global role; taking projects away, or turning `allProjects` off, needs nothing more. Changing where a library applies makes the pipelines of a project it no longer applies to fail to compile on their next run. Response `200 OK` with the library as `GET` returns it. Audited as `template.update` with the changed fields; a body that changes nothing is not audited. Errors: as for `POST`, and `404 not_found`.
 
 ### DELETE /api/templates/{id}
 
@@ -560,17 +560,17 @@ Permission: `templates.view`. The history, newest first, 50 at a time; `?before=
 
 ### GET /api/templates/{id}/versions/{version}
 
-Permission: `templates.view`. One version with its files, `{"files": {"steps/build.yml": "…"}}` added to the history fields. `{version}` is a number, a version id or `head`. Errors: `404 not_found`.
+Permission: `templates.view`. One version with its files, `{"files": {"steps/build.yml": "Ã¢â‚¬Â¦"}}` added to the history fields. `{version}` is a number, a version id or `head`. Errors: `404 not_found`.
 
 ### POST /api/templates/{id}/versions
 
 Permission: `templates.edit`. Adds a version on top of the head. Either changes:
 
 ```json
-{"base": "9b1c…", "changes": {"steps/build.yml": "steps:\n  - script: make\n", "old.yml": null}, "message": "Build with make"}
+{"base": "9b1cÃ¢â‚¬Â¦", "changes": {"steps/build.yml": "steps:\n  - script: make\n", "old.yml": null}, "message": "Build with make"}
 ```
 
-or a restore, `{"base": "9b1c…", "restore": 1}`, which makes the files of version 1 the new head. `base` is the id of the head the change started from, `""` for a library without versions; another head is `409 conflict` and nothing changes. A `null` content deletes the path. `message` defaults to "Update `<paths>`" or "Restore version `<n>`", at most 2,000 bytes. A path is relative, of letters, digits, `.`, `_` and `-` segments, ending in `.yml` or `.yaml`, at most 256 bytes; a version holds at most 200 files of at most 256 KB each and 4 MB in all. A folder exists only through the paths of its files. The version id is SHA-256 over the parent id and the files, cut to 40 hex digits. Response `201 Created` with the new version without files. Audited as `template.version.create` with the paths or the restored number.
+or a restore, `{"base": "9b1cÃ¢â‚¬Â¦", "restore": 1}`, which makes the files of version 1 the new head. `base` is the id of the head the change started from, `""` for a library without versions; another head is `409 conflict` and nothing changes. A `null` content deletes the path. `message` defaults to "Update `<paths>`" or "Restore version `<n>`", at most 2,000 bytes. A path is relative, of letters, digits, `.`, `_` and `-` segments, ending in `.yml` or `.yaml`, at most 256 bytes; a version holds at most 200 files of at most 256 KB each and 4 MB in all. A folder exists only through the paths of its files. The version id is SHA-256 over the parent id and the files, cut to 40 hex digits. Response `201 Created` with the new version without files. Audited as `template.version.create` with the paths or the restored number.
 
 Errors: `400 bad_request` (neither or both of `changes` and `restore`, a bad `base`, files equal to the head, or a path that is both a file and the folder of another path, such as `a.yml` and `a.yml/b.yml`, which git cannot hold), `404 not_found` (a restore of a version that does not exist), `409 conflict` (the head moved), `422 unprocessable` (a path or size limit).
 
@@ -612,7 +612,7 @@ A branch with no YAML files is `{"folders": [], "truncated": false}`. Errors: as
 
 ### GET /api/projects/{p}/templates
 
-Permission: `pipelines.view` in `{p}`, with no Own rule. The libraries that apply to `{p}`, by name, for pickers: `{"items": [{"name": "ci-templates", "description": "Shared steps", "head": 3, "headId": "9b1c…"}], "nextCursor": null}`. It shows no files, sync settings or applicability; read those with `GET /api/templates/{id}`.
+Permission: `pipelines.view` in `{p}`, with no Own rule. The libraries that apply to `{p}`, by name, for pickers: `{"items": [{"name": "ci-templates", "description": "Shared steps", "head": 3, "headId": "9b1cÃ¢â‚¬Â¦"}], "nextCursor": null}`. It shows no files, sync settings or applicability; read those with `GET /api/templates/{id}`.
 
 ### PUT and DELETE /api/projects/{p}/pipelines/{id}/favourite
 
@@ -653,9 +653,9 @@ Permission: `runs.view`; the pipeline must also be visible under `pipelines.view
 ```json
 {
   "items": [
-    {"name": "Build", "run": {"id": 1234, "…": "…", "buildNumber": "20261020.3"}, "status": "completed",
+    {"name": "Build", "run": {"id": 1234, "Ã¢â‚¬Â¦": "Ã¢â‚¬Â¦", "buildNumber": "20261020.3"}, "status": "completed",
      "result": "Succeeded", "startedAt": "2026-10-20T08:30:02Z", "finishedAt": "2026-10-20T08:31:40Z"},
-    {"name": "Deploy_production", "run": {"id": 1230, "…": "…"}, "status": "waiting",
+    {"name": "Deploy_production", "run": {"id": 1230, "Ã¢â‚¬Â¦": "Ã¢â‚¬Â¦"}, "status": "waiting",
      "result": null, "startedAt": null, "finishedAt": null},
     {"name": "Cleanup", "run": null, "status": null, "result": null, "startedAt": null, "finishedAt": null}
   ],
@@ -670,7 +670,7 @@ The server takes the pipeline's latest 50 runs that the caller sees under `runs.
 Permission: `runs.view`; the pipeline must also be visible under `pipelines.view`. The newest run of each branch of the pipeline, among the runs the caller sees, newest first (since M14b). Each item is a run item, as in [`GET /api/runs`](#get-apiruns) without `stages`. One page, `nextCursor` always `null`.
 
 ```json
-{"items": [{"id": 1234, "…": "…", "sourceBranch": "refs/heads/main"}, {"id": 1229, "…": "…", "sourceBranch": "refs/pull/41/head"}], "nextCursor": null}
+{"items": [{"id": 1234, "Ã¢â‚¬Â¦": "Ã¢â‚¬Â¦", "sourceBranch": "refs/heads/main"}, {"id": 1229, "Ã¢â‚¬Â¦": "Ã¢â‚¬Â¦", "sourceBranch": "refs/pull/41/head"}], "nextCursor": null}
 ```
 
 ### GET /api/projects/{p}/pipelines/{id}/analytics
@@ -722,7 +722,7 @@ Response `201 Created`:
   "result": null,
   "reason": "Manual",
   "sourceBranch": "refs/heads/main",
-  "sourceSha": "9f1c2e7…",
+  "sourceSha": "9f1c2e7Ã¢â‚¬Â¦",
   "isRedeploy": false,
   "redeployOfRunId": null,
   "requestedBy": "Dev Tan",
@@ -747,7 +747,7 @@ GET /api/projects/platform/pipelines/12/parameters?branch=main
 ```json
 {
   "branch": "refs/heads/main",
-  "sha": "9f1c2e7…",
+  "sha": "9f1c2e7Ã¢â‚¬Â¦",
   "parameters": [
     {"name": "target", "displayName": "Target host", "type": "string", "default": null, "values": [], "required": true},
     {"name": "workers", "displayName": "workers", "type": "number", "default": "1", "values": ["1", "2"], "required": false},
@@ -780,10 +780,10 @@ Permission: a signed-in caller. The connection kinds with the text the UI shows,
 ```json
 {
   "items": [
-    {"kind": "github", "label": "…", "description": "…", "git": true, "listsRepositories": true},
+    {"kind": "github", "label": "Ã¢â‚¬Â¦", "description": "Ã¢â‚¬Â¦", "git": true, "listsRepositories": true},
     {"kind": "generic-git", "label": "Generic git", "description": "Any git server reachable over https, with a token, a user name and password, or nothing.",
      "git": true, "listsRepositories": false},
-    {"kind": "registry", "label": "Container registry", "description": "…", "git": false, "listsRepositories": false}
+    {"kind": "registry", "label": "Container registry", "description": "Ã¢â‚¬Â¦", "git": false, "listsRepositories": false}
   ],
   "nextCursor": null
 }
@@ -811,7 +811,7 @@ Permission: a signed-in caller. One starter with its YAML.
 
 ```json
 {"id": "starter", "title": "Starter pipeline", "description": "A minimal pipeline: a checkout and two script steps.",
- "icon": "terminal", "order": 6, "content": "stages:\n  - stage: Build\n    …"}
+ "icon": "terminal", "order": 6, "content": "stages:\n  - stage: Build\n    Ã¢â‚¬Â¦"}
 ```
 
 `content` is `""` for `existing`. An unknown id is `404 not_found`. The starters name the pool `linux`, which the user renames to a pool of their own before they commit the file. A test compiles every starter, so none can rot.
@@ -853,7 +853,7 @@ Permission: `pipelines.create` in the connection's project, and the connection m
 
 Permission: `pipelines.create` in `{p}`. Checks what the wizard is about to register. It writes nothing. The body takes one of three shapes; any other mix is `400 bad_request`.
 
-**Text.** `{"yaml": "…"}` compiles the text as a pipeline file and answers `{"ok": true, "diagnostics": []}`. `ok` is `true` when it compiles. Pools, environments and connections are looked up in `{p}` as a run would. Without a connection the compile has no repository, so a repository resource or a template from another repository shows a diagnostic. `{"yaml": "…", "connection": "app-repos"}` names the pipeline's connection: repository resources that use it (no `endpoint`, or that `endpoint`) are pinned and read from the host as a run does, so a pipeline with templates compiles as it will run. A connection the caller cannot see is `404`.
+**Text.** `{"yaml": "Ã¢â‚¬Â¦"}` compiles the text as a pipeline file and answers `{"ok": true, "diagnostics": []}`. `ok` is `true` when it compiles. Pools, environments and connections are looked up in `{p}` as a run would. Without a connection the compile has no repository, so a repository resource or a template from another repository shows a diagnostic. `{"yaml": "Ã¢â‚¬Â¦", "connection": "app-repos"}` names the pipeline's connection: repository resources that use it (no `endpoint`, or that `endpoint`) are pinned and read from the host as a run does, so a pipeline with templates compiles as it will run. A connection the caller cannot see is `404`.
 
 **Repository.** `{"connection": "app-repos", "repo": "platform/orders-api"}` runs `git ls-remote` against the repository, without a clone:
 
@@ -868,8 +868,8 @@ Permission: `pipelines.create` in `{p}`. Checks what the wizard is about to regi
 ```json
 {
   "ok": true,
-  "sha": "9f1c2e7…",
-  "content": "stages:\n  - stage: Build\n    …",
+  "sha": "9f1c2e7Ã¢â‚¬Â¦",
+  "content": "stages:\n  - stage: Build\n    Ã¢â‚¬Â¦",
   "diagnostics": [],
   "candidates": [".ci/pipeline.yml", "deploy/build-pipeline.yaml", "pipeline.yml"]
 }
@@ -939,7 +939,7 @@ A filter text over 200 bytes is `400 bad_request`. The filters combine with AND.
   "items": [
     {"id": 1234, "project": "platform", "pipelineId": 12, "number": 3, "buildNumber": "20261020.3",
      "name": "20261020.3 Fix login redirect", "status": "running", "result": null, "reason": "Manual",
-     "sourceBranch": "refs/heads/main", "sourceSha": "9f1c2e7…", "isRedeploy": false, "redeployOfRunId": null,
+     "sourceBranch": "refs/heads/main", "sourceSha": "9f1c2e7Ã¢â‚¬Â¦", "isRedeploy": false, "redeployOfRunId": null,
      "requestedBy": "Dev Tan", "requestedFor": "Dev Tan", "attempt": 1,
      "createdAt": "2026-10-20T08:30:00Z", "waitingReason": "approval",
      "cancelRequested": false, "sourceMessage": "Fix login redirect",
@@ -985,7 +985,7 @@ Permission: `runs.view` in the run's project. A run the caller cannot see is `40
   "result": null,
   "reason": "IndividualCI",
   "sourceBranch": "refs/heads/main",
-  "sourceSha": "9f1c2e7…",
+  "sourceSha": "9f1c2e7Ã¢â‚¬Â¦",
   "isRedeploy": false,
   "redeployOfRunId": null,
   "requestedBy": "Jane Doe",
@@ -995,28 +995,28 @@ Permission: `runs.view` in the run's project. A run the caller cannot see is `40
   "cancelRequested": false,
   "sourceMessage": "Fix login redirect",
   "resources": {
-    "self": {"repository": 7, "sha": "9f1c2e7…", "ref": "refs/heads/main"},
-    "templates": {"repository": 9, "sha": "a41d03b…", "ref": "refs/tags/v3.2.0"},
+    "self": {"repository": 7, "sha": "9f1c2e7Ã¢â‚¬Â¦", "ref": "refs/heads/main"},
+    "templates": {"repository": 9, "sha": "a41d03bÃ¢â‚¬Â¦", "ref": "refs/tags/v3.2.0"},
     "api": {"pipeline": 4, "run": 1180}
   },
   "parameters": {"maxParallel": "1"},
   "pullRequest": null,
-  "plan": {"stages": [ "…" ]},
+  "plan": {"stages": [ "Ã¢â‚¬Â¦" ]},
   "diagnostics": [],
   "startedAt": "2026-10-20T08:30:02Z",
   "finishedAt": null,
   "firstFinishedAt": null,
   "attemptStartedAt": null,
   "gitStatus": [
-    {"target": "commit", "sha": "9f1c2e7…", "name": "minzo/dotnet-iis-app", "state": "running",
+    {"target": "commit", "sha": "9f1c2e7Ã¢â‚¬Â¦", "name": "minzo/dotnet-iis-app", "state": "running",
      "description": "Running", "delivery": "delivered", "lastError": null}
   ],
   "artifacts": [
-    {"name": "drop", "size": 48213377, "sha256": "5f1c0d…e9", "createdAt": "2026-10-20T08:31:10Z", "pruned": false, "stage": "Build", "attempt": 1}
+    {"name": "drop", "size": 48213377, "sha256": "5f1c0dÃ¢â‚¬Â¦e9", "createdAt": "2026-10-20T08:31:10Z", "pruned": false, "stage": "Build", "attempt": 1}
   ],
   "repositories": [
-    {"alias": "self", "path": "platform/orders-api", "connection": "app-repos", "ref": "refs/heads/main", "sha": "9f1c2e7…"},
-    {"alias": "templates", "path": "platform/pipeline-templates", "connection": "app-repos", "ref": "refs/tags/v3.2.0", "sha": "a41d03b…"}
+    {"alias": "self", "path": "platform/orders-api", "connection": "app-repos", "ref": "refs/heads/main", "sha": "9f1c2e7Ã¢â‚¬Â¦"},
+    {"alias": "templates", "path": "platform/pipeline-templates", "connection": "app-repos", "ref": "refs/tags/v3.2.0", "sha": "a41d03bÃ¢â‚¬Â¦"}
   ]
 }
 ```
@@ -1093,7 +1093,7 @@ Permission: `runs.view` in the run's project. A run the caller cannot see is `40
         ]},
        {"id": 902, "name": "Test", "instance": "windows", "kind": "job", "status": "completed", "result": "Succeeded",
         "dispatches": [
-          {"id": 90208, "hook": "job", "agent": "win-build-01", "status": "completed", "result": "Succeeded", "steps": [ … ]}
+          {"id": 90208, "hook": "job", "agent": "win-build-01", "status": "completed", "result": "Succeeded", "steps": [ Ã¢â‚¬Â¦ ]}
         ]}
      ]},
     {"id": 502, "name": "Deploy_staging", "status": "running", "result": null,
@@ -1102,7 +1102,7 @@ Permission: `runs.view` in the run's project. A run the caller cannot see is `40
        {"id": 903, "name": "DeployIIS", "kind": "deployment", "status": "running", "result": null,
         "dispatches": [
           {"id": 90211, "hook": "lifecycle", "batchNo": 1, "resource": "web-01", "agent": "web-01",
-           "status": "completed", "result": "Succeeded", "steps": [ … ]},
+           "status": "completed", "result": "Succeeded", "steps": [ Ã¢â‚¬Â¦ ]},
           {"id": 90212, "hook": "lifecycle", "batchNo": 2, "resource": "web-02", "agent": "web-02",
            "status": "running", "result": null,
            "steps": [
@@ -1219,7 +1219,7 @@ Response `201 Created` with the new run:
   "result": null,
   "reason": "Redeploy",
   "sourceBranch": "refs/heads/main",
-  "sourceSha": "9f1c2e7…",
+  "sourceSha": "9f1c2e7Ã¢â‚¬Â¦",
   "isRedeploy": true,
   "redeployOfRunId": 1180,
   "requestedBy": "Lee Release",
@@ -1242,7 +1242,7 @@ The new run gets its own `number` and its own `buildNumber`, from the stored `na
 | None of those artifacts was pruned | `run 1020 cannot be redeployed: artifact 'drop' of run 1020 was pruned by retention` |
 | This server can rewrite the stored Plan | `run 1180 cannot be redeployed: its Plan has version 0, which this server cannot rewrite` |
 | The Plan has a deployment job | `run 1170 cannot be redeployed: it has no deployment job` |
-| Each pinned commit the deployment hooks check out can still be fetched | `run 1180 cannot be redeployed: the commit a41d03b… of repository 'templates' can no longer be fetched: <error>` |
+| Each pinned commit the deployment hooks check out can still be fetched | `run 1180 cannot be redeployed: the commit a41d03bÃ¢â‚¬Â¦ of repository 'templates' can no longer be fetched: <error>` |
 | Each repository the deployment hooks check out was pinned | `run 1180 cannot be redeployed: repository 'tools' was not pinned by the run` |
 | Each run its pipeline resources pinned still exists | `run 1180 cannot be redeployed: run 1102, which its pipeline resources pinned, was deleted with its pipeline` |
 
@@ -1269,7 +1269,7 @@ Response `202 Accepted` with the run object as it is now, plus the stage's new a
 ```json
 {
   "id": 1234, "project": "platform", "status": "running", "result": null, "finishedAt": null, "attempt": 2,
-  "…": "…",
+  "Ã¢â‚¬Â¦": "Ã¢â‚¬Â¦",
   "stage": {"name": "Deploy_staging", "attempt": 2},
   "cascaded": ["Smoke_test"]
 }
@@ -1328,7 +1328,7 @@ The pipeline's run counter stays: the deleted run's number is never used again. 
 | Case | Response |
 |---|---|
 | The run has not finished | `409 active_run`: cancel it or wait until it finishes |
-| The run holds a pin | `409 retained`: release the pin first ([DELETE …/leases/{leaseId}](#delete-apirunsidleasesleaseid)) |
+| The run holds a pin | `409 retained`: release the pin first ([DELETE Ã¢â‚¬Â¦/leases/{leaseId}](#delete-apirunsidleasesleaseid)) |
 | A redeploy run names it as its source | `409 redeploy_source`: delete those runs first |
 | A run of another pipeline that pinned it is unfinished or a redeploy source | `409 downstream_active`: it still reads the artifacts; wait, or delete its redeploy runs first (the rule retention prunes by) |
 | Its `run_finished` event is not handled yet | `409 run_finishing`: try again in a moment, so the downstream runs that event starts are not lost |
@@ -1817,13 +1817,13 @@ Permission: `environments.view` in the environment's project (since the deployme
 {
   "items": [
     {"pipelineId": 12, "pipeline": "dotnet-iis-app",
-     "live": {"runId": 1250, "buildNumber": "20261023.5", "sourceBranch": "refs/heads/main", "sourceSha": "9f1c2e7…",
+     "live": {"runId": 1250, "buildNumber": "20261023.5", "sourceBranch": "refs/heads/main", "sourceSha": "9f1c2e7Ã¢â‚¬Â¦",
               "requestedBy": "Ana Lim", "startedAt": "2026-10-23T09:02:11Z", "finishedAt": "2026-10-23T09:09:40Z",
               "isRedeploy": true, "redeployOfBuildNumber": "20261023.3"},
      "sourceRunId": 1241,
      "artifacts": ["drop"], "approvers": ["lee.release"],
      "mixed": null,
-     "rollbackTo": {"runId": 1180, "buildNumber": "20261018.1", "sourceSha": "a41d03b…", "finishedAt": "2026-10-18T14:21:30Z"}}
+     "rollbackTo": {"runId": 1180, "buildNumber": "20261018.1", "sourceSha": "a41d03bÃ¢â‚¬Â¦", "finishedAt": "2026-10-18T14:21:30Z"}}
   ]
 }
 ```
@@ -1869,12 +1869,12 @@ Permission: `runs.view` in project `{p}`. At Own, the answer keeps only the cell
   "items": [
     {"pipelineId": 12, "pipeline": "dotnet-iis-app", "cells": {
       "staging": {
-        "live": {"runId": 1250, "buildNumber": "20261023.5", "sourceBranch": "refs/heads/main", "sourceSha": "9f1c2e7…",
+        "live": {"runId": 1250, "buildNumber": "20261023.5", "sourceBranch": "refs/heads/main", "sourceSha": "9f1c2e7Ã¢â‚¬Â¦",
                  "requestedBy": "Ana Lim", "startedAt": "2026-10-23T09:02:11Z", "finishedAt": "2026-10-23T09:09:40Z",
                  "isRedeploy": true, "redeployOfBuildNumber": "20261023.3"},
         "mixed": null},
       "production": {
-        "live": {"runId": 1180, "buildNumber": "20261018.1", "sourceBranch": "refs/heads/main", "sourceSha": "a41d03b…",
+        "live": {"runId": 1180, "buildNumber": "20261018.1", "sourceBranch": "refs/heads/main", "sourceSha": "a41d03bÃ¢â‚¬Â¦",
                  "requestedBy": "Lee Release", "startedAt": "2026-10-18T14:00:05Z", "finishedAt": "2026-10-18T14:21:30Z",
                  "isRedeploy": false, "redeployOfBuildNumber": null},
         "mixed": {"count": 1, "total": 3, "runId": 1249, "buildNumber": "20261023.4"}}
@@ -1965,6 +1965,76 @@ Permission: `agents.view`, global role. Lists the files of the server's agents f
 ```
 
 `serverUrl` is `CI_PUBLIC_URL`, or `""` when unset. `arch` and `version` are left out for the install scripts; the Linux package carries the Linux binary's version. A binary's `version` is its `.version` file, else the server's own version. `sha256` is hashed by the server and re-read when the file's size or modification time changes.
+
+Each name is resolved exactly as `GET /download/{name}` resolves it: the newest uploaded version ([ADR 0058](../adr/0058-uploaded-agent-versions.md)), and the copy in `CI_AGENT_DIR` only when nothing is uploaded under that name. For an uploaded file, `sha256` and `size` are the values recorded when the server stored it.
+
+### GET /api/agent-versions
+
+Permission: `agents.view`, global role. Lists the uploaded agent versions with their files (since 2026-11-21, [ADR 0058](../adr/0058-uploaded-agent-versions.md)). Not paginated; newest upload first.
+
+```json
+{
+  "items": [
+    {
+      "version": "1.5.0",
+      "createdBy": "ops.wong",
+      "createdAt": "2026-11-20T11:02:03Z",
+      "running": 22,
+      "updating": 2,
+      "failed": 0,
+      "files": [
+        {"version": "1.5.0", "name": "minzo-client-linux-amd64", "os": "linux", "arch": "amd64",
+         "kind": "binary", "size": 12582912, "sha256": "9f2c..."},
+        {"version": "1.5.0", "name": "install-agent.sh", "os": "linux", "kind": "script", "size": 9214, "sha256": "41ab..."}
+      ]
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `running` | How many agents report this version |
+| `updating` | How many agents have been asked for it and have not installed it yet |
+| `failed` | How many agents last failed an update to it. Anything above zero means the uploaded binary did not run on those agents; do not roll it out further |
+| `kind` | `binary` (what a self-updating agent downloads, one per version and platform), `package` or `script` |
+
+`running`, `updating` and `failed` are counted when the list is read; none of them is stored, because every heartbeat would change it.
+
+### POST /api/agent-versions/{name}
+
+Permission: `agents.versions`, global role, **session only**. Stores the request body as the agent file `{name}`, which carries the version (since 2026-11-21, [ADR 0058](../adr/0058-uploaded-agent-versions.md)). The body is the file itself, not a form or JSON. Answers `201` with the stored file's row.
+
+`{name}` must be one of these five, and the version must be one to four dotted numbers with an optional alphanumeric suffix holding no dot, at most 40 characters:
+
+| Name | Kind | Platform | Must start with |
+|---|---|---|---|
+| `minzo-client-linux-amd64-<version>` | binary | linux/amd64 | `ELF` |
+| `minzo-client-windows-amd64-<version>.exe` | binary | windows/amd64 | `MZ` |
+| `minzo-client-linux-amd64-<version>.tar.gz` | package | linux/amd64 | `Â‹` |
+| `install-agent-<version>.sh` | script | linux | valid UTF-8 |
+| `install-agent-<version>.ps1` | script | windows | valid UTF-8 |
+
+**The server cannot check that a binary is the version its name claims.** The agent binaries are built without ldflags, so nothing in the file carries the version. The server checks the name, the leading bytes and the size; the agent is what verifies a binary, by running `<new binary> version` before it swaps it in and refusing a mismatch, keeping its old binary and reporting `failed`. Until an agent has done that, the version on a row is only what the uploader called the file.
+
+| Answer | When |
+|---|---|
+| `400 bad_request` | The name is not one of the five, or its version is not in the grammar |
+| `409 exists` | That version already holds that file. A stored file is never replaced, because an agent part-way through downloading it would fail its checksum. Upload a new version instead |
+| `413 too_large` | Over 256 MiB, which is the limit the agent's own downloader reads with |
+| `422 unprocessable` | The bytes do not start as the name's kind must, or an install script is not valid UTF-8 |
+| `503 unavailable` | The server has no object store configured |
+
+### DELETE /api/agent-versions/{version}
+
+Permission: `agents.versions`, global role, **session only**. Deletes a version and queues its files for deletion from the bucket in the same transaction (since 2026-11-21, [ADR 0058](../adr/0058-uploaded-agent-versions.md)). Answers `204`.
+
+| Answer | When |
+|---|---|
+| `404 not_found` | No such version |
+| `409 in_use` | An agent reports the version or has it requested. The message names both counts |
+
+Deleting the newest version is allowed: which version is current is derived from what agents report, not stored, so a rule against it would leave a bad upload undeletable. Agents already running a version that is deleted keep running; they just cannot be sent back to it.
 
 ### GET /api/agents
 
@@ -2145,8 +2215,8 @@ X-Requested-With: ci
   "name": "platform-github",
   "kind": "github",
   "url": "https://github.com",
-  "auth": {"token": "…"},
-  "webhookSecret": "…",
+  "auth": {"token": "Ã¢â‚¬Â¦"},
+  "webhookSecret": "Ã¢â‚¬Â¦",
   "triggerMode": "both",
   "pollIntervalSeconds": 60,
   "reportStatus": true
@@ -2186,13 +2256,13 @@ X-Requested-With: ci
 
 | Kind | `auth` |
 |---|---|
-| `github`, `gitlab`, `ms-git-repos` | `{"token": "…"}` |
-| `generic-git` | `{"token": "…"}`, or `{"username": "…", "password": "…"}`, or `{}` for a public repository |
-| `registry` | `{"username": "…", "password": "…"}` |
-| `package-feed` | `{"token": "…"}`, or `{"username": "…", "password": "…"}` |
-| `kubernetes` | `{"kubeconfig": "…"}`, a whole kubeconfig file; or `{"token": "…"}` with an optional `"caCert": "…"`, the API server's CA certificate in PEM, or `"insecure": true` to skip the server certificate check, not both. `kubeconfig`, `caCert` and `insecure` are refused on every other kind |
-| `ssh` | `{"username": "…", "privateKey": "…"}` with an optional `"passphrase": "…"`, the private key in PEM or OpenSSH text; or `{"username": "…", "password": "…"}`, not both. Either takes an optional `"knownHosts": "…"`, one or more `known_hosts` lines that pin the host key. `privateKey`, `passphrase` and `knownHosts` are refused on every other kind. The remote-login tasks that read it run only while `CI_ALLOW_REMOTE_LOGIN_TASKS` is on ([../configuration.md](../configuration.md#environment-variables)) |
-| `generic` | `{"token": "…"}`, or `{"username": "…", "password": "…"}` |
+| `github`, `gitlab`, `ms-git-repos` | `{"token": "Ã¢â‚¬Â¦"}` |
+| `generic-git` | `{"token": "Ã¢â‚¬Â¦"}`, or `{"username": "Ã¢â‚¬Â¦", "password": "Ã¢â‚¬Â¦"}`, or `{}` for a public repository |
+| `registry` | `{"username": "Ã¢â‚¬Â¦", "password": "Ã¢â‚¬Â¦"}` |
+| `package-feed` | `{"token": "Ã¢â‚¬Â¦"}`, or `{"username": "Ã¢â‚¬Â¦", "password": "Ã¢â‚¬Â¦"}` |
+| `kubernetes` | `{"kubeconfig": "Ã¢â‚¬Â¦"}`, a whole kubeconfig file; or `{"token": "Ã¢â‚¬Â¦"}` with an optional `"caCert": "Ã¢â‚¬Â¦"`, the API server's CA certificate in PEM, or `"insecure": true` to skip the server certificate check, not both. `kubeconfig`, `caCert` and `insecure` are refused on every other kind |
+| `ssh` | `{"username": "Ã¢â‚¬Â¦", "privateKey": "Ã¢â‚¬Â¦"}` with an optional `"passphrase": "Ã¢â‚¬Â¦"`, the private key in PEM or OpenSSH text; or `{"username": "Ã¢â‚¬Â¦", "password": "Ã¢â‚¬Â¦"}`, not both. Either takes an optional `"knownHosts": "Ã¢â‚¬Â¦"`, one or more `known_hosts` lines that pin the host key. `privateKey`, `passphrase` and `knownHosts` are refused on every other kind. The remote-login tasks that read it run only while `CI_ALLOW_REMOTE_LOGIN_TASKS` is on ([../configuration.md](../configuration.md#environment-variables)) |
+| `generic` | `{"token": "Ã¢â‚¬Â¦"}`, or `{"username": "Ã¢â‚¬Â¦", "password": "Ã¢â‚¬Â¦"}` |
 
 Git connection fields. They exist on `github`, `gitlab`, `ms-git-repos` and `generic-git`; sending one for `registry`, `package-feed`, `kubernetes`, `ssh` or `generic` is `400 bad_request`.
 
@@ -2215,7 +2285,7 @@ Git connection fields. They exist on `github`, `gitlab`, `ms-git-repos` and `gen
 | `lastPollAt` | The oldest last poll of the connection's repositories |
 | `nextPollAt` | The earliest next poll |
 | `lastResult` | The worst last result: `error`, then `rate_limited`, `baseline`, `changed` and `unchanged` |
-| `lastError` | The newest error, prefixed with the repository path: `platform/app: …` |
+| `lastError` | The newest error, prefixed with the repository path: `platform/app: Ã¢â‚¬Â¦` |
 
 `statusState` fields. The create, list and `PATCH` answers of the git kinds carry it. There is no route that reads one connection.
 
@@ -2245,7 +2315,7 @@ Permission: `notifications.view` to list, `notifications.edit` for every change 
 
 | Route | Does |
 |---|---|
-| `GET /api/projects/{p}/notifications/channels` | Lists the project's channels in id order, with the state of their deliveries. Answers `{"items": […], "emailConfigured": bool}`; `emailConfigured` is `false` until `CI_SMTP_HOST` is set |
+| `GET /api/projects/{p}/notifications/channels` | Lists the project's channels in id order, with the state of their deliveries. Answers `{"items": [Ã¢â‚¬Â¦], "emailConfigured": bool}`; `emailConfigured` is `false` until `CI_SMTP_HOST` is set |
 | `POST /api/projects/{p}/notifications/channels` | Creates a channel. `201 Created` with the channel |
 | `PATCH /api/projects/{p}/notifications/channels/{id}` | Changes a channel. `200 OK` with the channel |
 | `DELETE /api/projects/{p}/notifications/channels/{id}` | Deletes the channel with its subscriptions and queued deliveries. `204 No Content` |
@@ -2257,7 +2327,7 @@ Permission: `notifications.view` to list, `notifications.edit` for every change 
 
 ```json
 POST /api/projects/platform/notifications/channels
-{"kind": "teams", "name": "Release chat", "url": "https://example.webhook.office.com/webhookb2/…"}
+{"kind": "teams", "name": "Release chat", "url": "https://example.webhook.office.com/webhookb2/Ã¢â‚¬Â¦"}
 ```
 
 ```json
@@ -2277,7 +2347,7 @@ An email channel has `"kind": "email"` and `"recipients": ["dev@example.com"]` i
 - The test route answers `200` with `{"ok": true}` or `{"ok": false, "error": "the webhook answered 400: invalid_payload"}`: a refusal by the receiver is a result, not an API error. It sends one `Test notification` message in the channel's kind. Each user may test 10 times a minute (`429 rate_limited`).
 - A subscription is `{"channelId": 3, "pipelineId": null, "events": ["run.failed", "approval.waiting"]}`. `pipelineId: null` is the whole project; a pipeline id narrows it to that pipeline of the project. A channel has at most one subscription for each scope (`409 conflict`; change its `events` instead). `channelId` and `pipelineId` that name nothing in the project are `422 unprocessable`.
 - `events` names one or more of `run.failed`, `run.succeeded` (opt-in: nothing sends it unless named), `approval.waiting`, `deployment.finished` and `agent.offline`; anything else is `400 bad_request`. `agent.offline` applies to the whole project (see [ADR 0036](../adr/0036-notifications.md)): it cannot be named on a pipeline subscription.
-- Writes are audited as `notification.channel.create`, `notification.channel.update`, `notification.channel.delete`, `notification.channel.test` and `notification.subscription.create`, `…update` and `…delete`. A webhook URL and a bot token are audited as `"***"`.
+- Writes are audited as `notification.channel.create`, `notification.channel.update`, `notification.channel.delete`, `notification.channel.test` and `notification.subscription.create`, `Ã¢â‚¬Â¦update` and `Ã¢â‚¬Â¦delete`. A webhook URL and a bot token are audited as `"***"`.
 - Breaking change in migration 0031: `format` is gone. A `webhook` channel of format `slack` or `teams` became a channel of that kind, one of format `json` stayed `webhook`.
 
 ### /api/variable-groups
@@ -2297,7 +2367,7 @@ POST /api/variable-groups
   "project": "platform",
   "name": "docker-api-secrets",
   "variables": {
-    "REGISTRY_TOKEN": {"value": "…", "isSecret": true},
+    "REGISTRY_TOKEN": {"value": "Ã¢â‚¬Â¦", "isSecret": true},
     "REGISTRY_HOST": {"value": "registry.internal", "isSecret": false}
   }
 }
@@ -2310,7 +2380,7 @@ POST /api/variable-groups
 
 - A secret variable appears in every response as `{"isSecret": true}` with no value. No route returns a secret value.
 - `name` is 1 to 100 characters, unique in the project in any letter case (`409 conflict`), and cannot change. Variable names must not be empty and must differ in more than letter case (`422 unprocessable`).
-- `PATCH` takes `{"variables": {…}}` and replaces the whole map. A secret sent as `{"isSecret": true}` without a value keeps its stored value; a new secret without a value is `422 unprocessable`, and nothing changes.
+- `PATCH` takes `{"variables": {Ã¢â‚¬Â¦}}` and replaces the whole map. A secret sent as `{"isSecret": true}` without a value keeps its stored value; a new secret without a value is `422 unprocessable`, and nothing changes.
 - Writes are audited as `variablegroup.create`, `variablegroup.update` and `variablegroup.delete`, with the variable names, plain values, and `***` for each secret.
 - There is no route that reads one group and no `?project=` filter: each list item carries every field and its project.
 
@@ -2408,7 +2478,7 @@ POST /api/users
 
 ```json
 HTTP/1.1 201 Created
-{"user": {"id": 3, "username": "rm.lee", "mustChangePassword": true, …}, "oneTimePassword": "…"}
+{"user": {"id": 3, "username": "rm.lee", "mustChangePassword": true, Ã¢â‚¬Â¦}, "oneTimePassword": "Ã¢â‚¬Â¦"}
 ```
 
 - A username is 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, unique in any letter case (`409 conflict` otherwise). A display name is at most 100 characters, an email at most 254.
@@ -2416,7 +2486,7 @@ HTTP/1.1 201 Created
 - The one-time password is shown once. The user must replace it at first sign-in.
 - In `PATCH`, an absent field stays as it is, and `"roles": []` removes every role. Since M14b, `PATCH` changes the profile and the role assignments only: a body with `disabled` is `400 bad_request`, as an unknown field. Use the disable and enable routes.
 - Disabling a user ends their sessions and deletes their API tokens; enabling them brings none back. Disabling or enabling a user who already is so answers `200` and writes no audit row.
-- A password reset returns `{"oneTimePassword": "…"}`, ends the user's sessions and deletes their API tokens.
+- A password reset returns `{"oneTimePassword": "Ã¢â‚¬Â¦"}`, ends the user's sessions and deletes their API tokens.
 - A delete keeps the user's row, so runs, approvals, leases and audit entries keep naming the user ([ADR 0052](../adr/0052-delete-user-and-users-tabs.md)): the row is marked deleted and disabled, its email and password are cleared, and its roles, sessions, API tokens, sign-in identities, second factor, stars and personal notification channels are deleted. A deleted user is `404` on every `/api/users/{id}` route and leaves the list. The username stays taken (`409 conflict` on a create). A `confirm` that is not the username exactly is `400 confirm_mismatch`; deleting yourself is `409 own_account`.
 - Audited as `user.create`, `user.update` (the changed profile fields), `role.assign` and `role.revoke` (one row per assignment added or removed), `user.disable`, `user.enable`, `user.delete` (the username and roles) and `user.password_reset`.
 
@@ -2448,7 +2518,7 @@ GET /api/roles
      "grants": {"dashboard.view": "all", "pipelines.view": "all", "runs.view": "all", "guide.view": "all"},
      "holders": [{"userId": 7, "username": "ana.lim", "project": null},
                  {"userId": 9, "username": "dev.tan", "project": "platform"}]},
-    {"id": "own", "name": "Own", "description": "", "grants": {"pipelines.view": "own", "runs.view": "own", "…": "…"}, "holders": []}
+    {"id": "own", "name": "Own", "description": "", "grants": {"pipelines.view": "own", "runs.view": "own", "Ã¢â‚¬Â¦": "Ã¢â‚¬Â¦"}, "holders": []}
   ],
   "nextCursor": null
 }
@@ -2535,7 +2605,7 @@ Since M14b the rows form a SHA-256 hash chain that the database will not let any
   "state": "verified",
   "checkedAt": "2026-10-23T10:02:11.418Z",
   "count": 88213,
-  "head": {"seq": 88213, "hash": "9c1f…e4", "at": "2026-10-23T10:01:58.002Z"},
+  "head": {"seq": 88213, "hash": "9c1fÃ¢â‚¬Â¦e4", "at": "2026-10-23T10:01:58.002Z"},
   "break": null,
   "unsealed": 2,
   "oldestUnsealedAt": "2026-10-23T10:02:10.950Z"
@@ -2558,7 +2628,7 @@ Since M14b the rows form a SHA-256 hash chain that the database will not let any
 Permission: `audit.verify`, global role. Walks the whole chain in sequence order, stops at the first break and returns the result, `200 OK` with the body above. The body is optional:
 
 ```json
-{"anchor": "88000:3b7f…a1"}
+{"anchor": "88000:3b7fÃ¢â‚¬Â¦a1"}
 ```
 
 `anchor` is `<seq>:<hash>`, a sequence from 1 and 64 hex digits, taken from an `audit head` server log line or an earlier verify. With it, the verify also fails with `anchor missing` when the chain no longer holds that row with that hash. Only a verify without an anchor stores its result for [GET /api/audit/chain](#get-apiauditchain); an anchored one only returns it. A malformed anchor is `400 bad_request`: `anchor must be <sequence>:<64 hex digits>`.
@@ -2584,10 +2654,10 @@ Permission: `guide.view`, judged on the widest scope of any role the caller hold
      "purpose": "Downloads artifacts from the current run, from a pipeline resource, or from a chosen run of another pipeline, and checks each one against its stored sha256."}
   ],
   "references": [
-    {"page": "yaml-reference", "title": "…"},
-    {"page": "expressions", "title": "…"},
-    {"page": "variables", "title": "…"},
-    {"page": "logging-commands", "title": "…"}
+    {"page": "yaml-reference", "title": "Ã¢â‚¬Â¦"},
+    {"page": "expressions", "title": "Ã¢â‚¬Â¦"},
+    {"page": "variables", "title": "Ã¢â‚¬Â¦"},
+    {"page": "logging-commands", "title": "Ã¢â‚¬Â¦"}
   ]
 }
 ```
@@ -2613,9 +2683,9 @@ Permission: `guide.view`. One page: its id, the text of its level-1 heading, and
   "blocks": [
     {"type": "quote", "blocks": [{"type": "paragraph", "inlines": [{"type": "text", "text": "Status: implemented in milestone M12."}]}]},
     {"type": "heading", "level": 2, "id": "purpose", "inlines": [{"type": "text", "text": "Purpose"}]},
-    {"type": "paragraph", "inlines": [{"type": "text", "text": "… "}, {"type": "link", "page": "expressions", "anchor": "status-functions",
+    {"type": "paragraph", "inlines": [{"type": "text", "text": "Ã¢â‚¬Â¦ "}, {"type": "link", "page": "expressions", "anchor": "status-functions",
                                             "children": [{"type": "text", "text": "Status functions"}]}]},
-    {"type": "code", "lang": "yaml", "text": "steps:\n  - task: FileCopy@1\n    …"}
+    {"type": "code", "lang": "yaml", "text": "steps:\n  - task: FileCopy@1\n    Ã¢â‚¬Â¦"}
   ]
 }
 ```
@@ -2651,7 +2721,7 @@ No session, no API token, no `X-Requested-With`. The route sits outside the rout
 |---|---|---|---|
 | `github` | `X-Hub-Signature-256: sha256=<hex>`: HMAC-SHA256 of the raw body with the webhook secret | `X-GitHub-Delivery` | `push`; `pull_request` with action `opened`, `reopened`, `synchronize`, `closed`, `ready_for_review`, `converted_to_draft`, or `edited` with a new base |
 | `gitlab` | `X-Gitlab-Token`, equal to the secret | `Idempotency-Key`, else `X-Gitlab-Event-UUID` | `Push Hook`, `Tag Push Hook`; `Merge Request Hook` with action `open`, `reopen`, `update`, `close` or `merge` |
-| `ms-git-repos` | `Authorization: Basic …` whose password is the secret; the user name is ignored | The payload's `id` | `git.push`; `git.pullrequest.created`, `git.pullrequest.updated` and `git.pullrequest.merged`, except pull requests from forks ([TD-31](../tech-debt.md#register)) |
+| `ms-git-repos` | `Authorization: Basic Ã¢â‚¬Â¦` whose password is the secret; the user name is ignored | The payload's `id` | `git.push`; `git.pullrequest.created`, `git.pullrequest.updated` and `git.pullrequest.merged`, except pull requests from forks ([TD-31](../tech-debt.md#register)) |
 | `generic-git` | `X-Signature-256: sha256=<hex>`: HMAC-SHA256 of the raw body with the webhook secret | `X-Delivery-Id`, optional | A push only (below) |
 
 `gitlab` and `ms-git-repos` are verified from the headers before the body is read. `github` and `generic-git` sign the body, so it is read first, up to 25 MiB.
@@ -2670,10 +2740,10 @@ Example:
 POST /api/hooks/5
 Content-Type: application/json
 X-GitHub-Event: push
-X-GitHub-Delivery: 5c1e7a10-…
-X-Hub-Signature-256: sha256=3b7f…
+X-GitHub-Delivery: 5c1e7a10-Ã¢â‚¬Â¦
+X-Hub-Signature-256: sha256=3b7fÃ¢â‚¬Â¦
 
-{"ref": "refs/heads/main", "after": "9f1c2e7…", …}
+{"ref": "refs/heads/main", "after": "9f1c2e7Ã¢â‚¬Â¦", Ã¢â‚¬Â¦}
 ```
 
 | Response | When |
@@ -2739,7 +2809,7 @@ Permission: `retention.edit` in the project. Replaces the project's override wit
 
 ### POST /api/projects/{p}/retention/preview
 
-Permission: `retention.view` in the project. The dry run: which finished runs of the project the leader would delete now. The body is optional; `{"policy": {…}}` previews that policy as if it were the project's override, without saving it (the server stores it in a transaction it rolls back, then runs the very query the pruner runs, so the list is what the next pass deletes). Without a body the stored policy is read. Nothing is deleted and no audit row is written.
+Permission: `retention.view` in the project. The dry run: which finished runs of the project the leader would delete now. The body is optional; `{"policy": {Ã¢â‚¬Â¦}}` previews that policy as if it were the project's override, without saving it (the server stores it in a transaction it rolls back, then runs the very query the pruner runs, so the list is what the next pass deletes). Without a body the stored policy is read. Nothing is deleted and no audit row is written.
 
 ```json
 {"count": 12, "capped": false, "artifactBytes": 48211093,
@@ -2796,7 +2866,7 @@ Permission: `backups.view`. Read-only: the database's size and every table of th
 
 ```json
 {"database": "ci", "totalBytes": 48234496, "postgresVersion": "16.4",
- "tables": [{"name": "log_lines", "totalBytes": 20971520, "tableBytes": 15728640, "indexBytes": 5193728, "estimatedRows": 81234}, …]}
+ "tables": [{"name": "log_lines", "totalBytes": 20971520, "tableBytes": 15728640, "indexBytes": 5193728, "estimatedRows": 81234}, Ã¢â‚¬Â¦]}
 ```
 
 `tables` is sorted by `totalBytes` (the table, its indexes and TOAST: `pg_total_relation_size`), largest first. `tableBytes` is `pg_relation_size` and `indexBytes` `pg_indexes_size`. `estimatedRows` is the planner's estimate (`reltuples`), or the live-row count of `pg_stat_user_tables` for a table never analysed. Tables of other schemas are not listed ([TD-282](../tech-debt.md#register)).
@@ -2845,7 +2915,7 @@ Permission: none. Needs `X-Requested-With: ci`. The sign-in page's buttons: `{"p
 
 ### POST /api/auth/oidc/{id}/start
 
-Permission: none. Needs `X-Requested-With: ci`. Body `{"next": "/p/web"}` (optional; a path on this site, anything else becomes `/`). Sets the cookie `__Host-ci_oidc` (`SameSite=Lax`, ten minutes) that seals the state, nonce and PKCE verifier, and answers `{"url": "https://idp…/authorize?…"}` for the browser to go to. `404` for an unknown or disabled provider, `409 no_public_url` without `CI_PUBLIC_URL`, `502 provider_unreachable` when discovery fails.
+Permission: none. Needs `X-Requested-With: ci`. Body `{"next": "/p/web"}` (optional; a path on this site, anything else becomes `/`). Sets the cookie `__Host-ci_oidc` (`SameSite=Lax`, ten minutes) that seals the state, nonce and PKCE verifier, and answers `{"url": "https://idpÃ¢â‚¬Â¦/authorize?Ã¢â‚¬Â¦"}` for the browser to go to. `404` for an unknown or disabled provider, `409 no_public_url` without `CI_PUBLIC_URL`, `502 provider_unreachable` when discovery fails.
 
 ### GET /api/auth/oidc/callback
 
@@ -2853,7 +2923,7 @@ Permission: none; the provider redirects the browser here, so no `X-Requested-Wi
 
 ### POST /api/auth/mfa
 
-Permission: none. Needs `X-Requested-With: ci`. Body `{"token": "…", "code": "123456"}`; `code` is a 6-digit TOTP code or a recovery code (`abcd-efgh-ijkl-mnop`, case and dashes ignored). Counts against the login limits. Answers like a login: `200` with the session cookie and `{"user": …}`. A code works once. `401 unauthorized` for a wrong or used code, `401 mfa_expired` for an expired or forged token or one from before a password change, `429 rate_limited`.
+Permission: none. Needs `X-Requested-With: ci`. Body `{"token": "Ã¢â‚¬Â¦", "code": "123456"}`; `code` is a 6-digit TOTP code or a recovery code (`abcd-efgh-ijkl-mnop`, case and dashes ignored). Counts against the login limits. Answers like a login: `200` with the session cookie and `{"user": Ã¢â‚¬Â¦}`. A code works once. `401 unauthorized` for a wrong or used code, `401 mfa_expired` for an expired or forged token or one from before a password change, `429 rate_limited`.
 
 Since 2026-11-11 ([ADR 0051](../adr/0051-two-step-resync-and-self-reset.md)) the body may add `"code2"`: then `code` and `code2` are two consecutive TOTP codes, the second the one the app shows now, and the call resyncs the device's clock (up to 10 minutes either way) and signs in. Codes at or before the last accepted one are refused with `401 unauthorized`. The audit row is `auth.login` with `"mfa": "resync"`.
 
@@ -2875,7 +2945,7 @@ Permission: `auth.manage`. Users and their links stay; role assignments the prov
 
 ### POST /api/auth/providers/{id}/test
 
-Permission: `auth.manage`. Fetches the discovery document afresh: `{"ok": true, "authorizationEndpoint", "tokenEndpoint", "jwksUri"}` or `{"ok": false, "error": "…"}`.
+Permission: `auth.manage`. Fetches the discovery document afresh: `{"ok": true, "authorizationEndpoint", "tokenEndpoint", "jwksUri"}` or `{"ok": false, "error": "Ã¢â‚¬Â¦"}`.
 
 ### GET /api/auth/settings
 
@@ -2915,15 +2985,15 @@ Permission: a signed-in caller. `{"enabled": true, "required": false, "recoveryC
 
 ### POST /api/me/mfa
 
-Permission: a signed-in session. Starts the set-up with a new secret: `{"secret": "BASE32…", "uri": "otpauth://totp/Minzo%20Dev:rm.lee?secret=…&issuer=Minzo+Dev"}`. Not in force until confirmed. `409 conflict` when a second factor is on, `409 sso_account` for an account without a password.
+Permission: a signed-in session. Starts the set-up with a new secret: `{"secret": "BASE32Ã¢â‚¬Â¦", "uri": "otpauth://totp/Minzo%20Dev:rm.lee?secret=Ã¢â‚¬Â¦&issuer=Minzo+Dev"}`. Not in force until confirmed. `409 conflict` when a second factor is on, `409 sso_account` for an account without a password.
 
 ### POST /api/me/mfa/confirm
 
-Permission: a signed-in session. Body `{"code": "123456"}`. Turns the second factor on and answers `{"recoveryCodes": ["abcd-efgh-ijkl-mnop", …]}`, ten codes, shown once. `400 bad_request` for a wrong code, `409 conflict` without a started set-up.
+Permission: a signed-in session. Body `{"code": "123456"}`. Turns the second factor on and answers `{"recoveryCodes": ["abcd-efgh-ijkl-mnop", Ã¢â‚¬Â¦]}`, ten codes, shown once. `400 bad_request` for a wrong code, `409 conflict` without a started set-up.
 
 ### DELETE /api/me/mfa
 
-Permission: a signed-in session. Body `{"code": "…"}`, a current code or a recovery code. Counts against the username login limits. `204`, `400 bad_code` for a wrong code (not 401, which would end the session), `409 mfa_required` while the setting requires a second factor.
+Permission: a signed-in session. Body `{"code": "Ã¢â‚¬Â¦"}`, a current code or a recovery code. Counts against the username login limits. `204`, `400 bad_code` for a wrong code (not 401, which would end the session), `409 mfa_required` while the setting requires a second factor.
 
 ### POST /api/me/mfa/resync
 
@@ -2931,7 +3001,7 @@ Permission: a signed-in session. Body `{"code1": "123456", "code2": "234567"}`, 
 
 ### POST /api/me/mfa/reset
 
-Permission: a signed-in session. Body `{"password": "…", "code": "…"}`, the current password and a current code or an unused recovery code. Removes the second factor and recovery codes and ends the caller's other sessions. Allowed while the setting requires a second factor: the caller must then set one up again. Counts against the username login limits. `204`, `403 forbidden` (`bad_password`) for a wrong password (checked first, so no code is spent), `400 bad_code` for a wrong code, `409 sso_account` for an account without a password. Audit `user.mfa_self_reset`.
+Permission: a signed-in session. Body `{"password": "Ã¢â‚¬Â¦", "code": "Ã¢â‚¬Â¦"}`, the current password and a current code or an unused recovery code. Removes the second factor and recovery codes and ends the caller's other sessions. Allowed while the setting requires a second factor: the caller must then set one up again. Counts against the username login limits. `204`, `403 forbidden` (`bad_password`) for a wrong password (checked first, so no code is spent), `400 bad_code` for a wrong code, `409 sso_account` for an account without a password. Audit `user.mfa_self_reset`.
 
 ### POST /api/users/{id}/mfa-reset
 

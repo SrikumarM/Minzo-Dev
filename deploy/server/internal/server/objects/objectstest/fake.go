@@ -228,3 +228,13 @@ func S3(t testing.TB) *objects.S3 {
 	}
 	return s
 }
+
+// Upload streams r into key and returns its size, as the S3 store's Upload does.
+func (f *Fake) Upload(_ context.Context, key string, r io.Reader) (int64, error) {
+	b, err := io.ReadAll(r)
+	if err != nil {
+		return 0, err
+	}
+	f.Put(key, b)
+	return int64(len(b)), nil
+}

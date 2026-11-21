@@ -4,18 +4,12 @@ package cli
 
 import (
 	"context"
-	"crypto/sha256"
 	"crypto/tls"
-	"encoding/hex"
 	"errors"
-	"fmt"
-	"io"
 	"log/slog"
 	"net"
 	"net/http"
-	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -206,7 +200,6 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 	pollStop, endPolls := context.WithCancel(context.Background())
 	defer endPolls()
 	mux := http.NewServeMux()
-	mux.Handle("GET /download/{name}", downloads(cfg.AgentDir))
 	// Outside the API's gates: the dispatch's job token is the proxy's only credential (ADR 0002).
 	mux.Handle(gitproxy.Pattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if backups.Maintenance() {
@@ -216,11 +209,16 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 		proxy.ServeHTTP(w, r)
 	}))
 	mux.Handle("/", web.Handler())
-	mux.Handle("/api/", api.New(pool, roles, api.Options{SessionTTL: cfg.SessionTTL, TrustedProxies: cfg.TrustedProxies, Log: log,
+	srvAPI := api.New(pool, roles, api.Options{SessionTTL: cfg.SessionTTL, TrustedProxies: cfg.TrustedProxies, Log: log,
 		Hub: hub, PollStop: pollStop, Sealer: sealer, OIDC: &auth.OIDC{Client: oidcClient}, Wake: worker.Wake, PublicURL: cfg.PublicURL, Mirrors: mirrors, Runs: creator,
 		Objects: objs, Tasks: comp.Tasks(), AgentDir: cfg.AgentDir, AgentVersion: version.Version, Notifier: sender,
 		ArtifactKeepRuns: cfg.ArtifactKeepRuns, ArtifactRetentionDays: cfg.ArtifactRetentionDays, LogRetentionDays: cfg.LogRetentionDays,
-		Backups: backups, StopLoops: stopLoops, Restart: func() { restartOnce.Do(func() { close(restart) }) }}))
+		Backups: backups, StopLoops: stopLoops, Restart: func() { restartOnce.Do(func() { close(restart) }) }})
+	mux.Handle("/api/", srvAPI)
+	// Mounted here and not in the API's route table: it is served without sign-in, so a new
+	// machine can fetch the agent before it has any credential, and a row in that table would
+	// have to carry a permission (docs/agents.md, ADR 0058).
+	mux.Handle("GET /download/{name}", srvAPI.Downloads())
 	// No WriteTimeout: a proxied checkout streams for as long as the pack takes.
 	srv := &http.Server{
 		Handler:           mux,
@@ -266,45 +264,6 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 	}
 	log.Info("stopped")
 	return nil
-}
-
-// downloads serves the files of api.AgentFiles in dir without sign-in, so a new machine can fetch the
-// agent before it has any credential (docs/agents.md).
-func downloads(dir string) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		name := r.PathValue("name")
-		checksum := strings.HasSuffix(name, ".sha256")
-		lookup := strings.TrimSuffix(name, ".sha256")
-		file, ok := api.AgentFiles[lookup]
-		if !ok {
-			http.NotFound(w, r)
-			return
-		}
-		f, err := os.Open(filepath.Join(dir, file))
-		if err != nil {
-			http.NotFound(w, r)
-			return
-		}
-		defer f.Close()
-		st, err := f.Stat()
-		if err != nil || !st.Mode().IsRegular() {
-			http.NotFound(w, r)
-			return
-		}
-		if checksum {
-			h := sha256.New()
-			if _, err := io.Copy(h, f); err != nil {
-				http.Error(w, "checksum failed", http.StatusInternalServerError)
-				return
-			}
-			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-			fmt.Fprintf(w, "%s  %s\n", hex.EncodeToString(h.Sum(nil)), lookup)
-			return
-		}
-		w.Header().Set("Content-Type", "application/octet-stream")
-		w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
-		http.ServeContent(w, r, name, st.ModTime(), f)
-	})
 }
 
 // logTemplateRenames warns once per template library that migration 0022 renamed when libraries

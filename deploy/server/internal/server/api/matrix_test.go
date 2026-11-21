@@ -242,6 +242,24 @@ func matrixRows() []matrixRow {
 		}},
 		{"GET", "/api/agents", "yyyynnyn", static("/api/agents", nil)},
 		{"GET", "/api/agent-packages", "yyyynnyn", static("/api/agent-packages", nil)},
+		{"GET", "/api/agent-versions", "yyyynnyn", static("/api/agent-versions", nil)},
+		{"POST", "/api/agent-versions/{name}", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
+			if f.e.s.opts.Objects == nil {
+				f.e.s.opts.Objects = objectstest.New(f.e.t)
+			}
+			// A fresh version per call, because a stored file is never replaced.
+			return "/api/agent-versions/minzo-client-linux-amd64-1.0." + f.next(), elf
+		}},
+		{"DELETE", "/api/agent-versions/{version}", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
+			// A version of its own per call: the admin's call deletes the one it is given.
+			v := "9.9." + f.next()
+			store.InTx(ctx, f.e.pool, func(tx pgx.Tx) error {
+				return store.InsertAgentVersionFile(ctx, tx, store.AgentVersionFile{Version: v,
+					Name: "minzo-client-linux-amd64", OS: "linux", Arch: "amd64", Kind: "binary",
+					ObjectKey: "agent-versions/" + v + "/k/minzo-client-linux-amd64", Size: 1, SHA256: "aa"}, 0)
+			})
+			return "/api/agent-versions/" + v, nil
+		}},
 		{"GET", "/api/agents/{id}/jobs", "yyyynnyn", func(f *fixtures, _ store.User) (string, any) {
 			id, _ := f.agent()
 			return "/api/agents/" + itoa(id) + "/jobs", nil

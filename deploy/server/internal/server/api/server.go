@@ -14,13 +14,11 @@ import (
 	"net/http"
 	"net/netip"
 	"slices"
-	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"minzo.dev/minzo/internal/protocol"
 	"minzo.dev/minzo/internal/server/auth"
 	"minzo.dev/minzo/internal/server/backup"
 	"minzo.dev/minzo/internal/server/dispatcher"
@@ -46,13 +44,10 @@ type Server struct {
 	disp    *dispatcher.Dispatcher
 	opts    Options
 	oidc    *auth.OIDC
-	// Release metadata is calculated once: listing a fleet must not reread and hash the binaries
-	// for every agent. Publishing a new release requires the same server restart that changes
-	// AgentVersion.
-	releaseOnce   sync.Once
-	agentReleases map[string]protocol.AgentUpdate
-	releaseErrors map[string]error
-	hashes        hashCache
+	// hashes keeps the digest of each file in CI_AGENT_DIR until that file changes, so listing a
+	// fleet does not rehash the binaries. The uploaded versions carry their own digest, taken as
+	// the upload streamed through the server, so they are not in here (ADR 0058).
+	hashes hashCache
 	// authPolicy caches the sign-in policy for authPolicyTTL, because a policy value is read on
 	// nearly every request (ADR 0057). setAuthSettings clears it on this replica.
 	authPolicy atomic.Pointer[cachedPolicy]
@@ -260,6 +255,9 @@ func (s *Server) table() []route {
 		r("DELETE", "/api/pools/{id}", rbac.PoolsDelete, s.deletePool),
 		r("GET", "/api/agents", rbac.AgentsView, s.agents),
 		r("GET", "/api/agent-packages", rbac.AgentsView, s.agentPackageList),
+		r("GET", "/api/agent-versions", rbac.AgentsView, s.agentVersions),
+		sessionOnly(r("POST", "/api/agent-versions/{name}", rbac.AgentsVersions, s.uploadAgentVersion)),
+		sessionOnly(r("DELETE", "/api/agent-versions/{version}", rbac.AgentsVersions, s.deleteAgentVersion)),
 		r("GET", "/api/tasks", rbac.TasksView, s.listTasks),
 		r("POST", "/api/tasks/import", rbac.TasksImport, s.importTask),
 		r("PATCH", "/api/agents/{id}", rbac.AgentsEdit, s.updateAgent),

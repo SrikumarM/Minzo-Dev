@@ -43,6 +43,7 @@ const (
 	AgentsEdit                Permission = "agents.edit"
 	AgentsUpdate              Permission = "agents.update"
 	AgentsDelete              Permission = "agents.delete"
+	AgentsVersions            Permission = "agents.versions"
 	RegTokensView             Permission = "regtokens.view"
 	RegTokensCreate           Permission = "regtokens.create"
 	RegTokensRevoke           Permission = "regtokens.revoke"
@@ -186,6 +187,7 @@ var Catalogue = []Entry{
 	{AgentsEdit, "Agents", "Pools and agents", "Enable, disable and edit agents", Global, true},
 	{AgentsUpdate, "Agents", "Pools and agents", "Update agents to the build the server offers", Global, true},
 	{AgentsDelete, "Agents", "Pools and agents", "Delete agents", Global, true},
+	{AgentsVersions, "Agents", "Pools and agents", "Upload and delete agent versions", Global, false},
 	{RegTokensView, "Tokens", "Tokens", "View registration tokens", Global, true},
 	{RegTokensCreate, "Tokens", "Tokens", "Create and edit registration tokens", Global, false},
 	{RegTokensRevoke, "Tokens", "Tokens", "Revoke registration tokens", Global, true},

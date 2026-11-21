@@ -9,22 +9,21 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"sync"
 	"testing"
 
 	"minzo.dev/minzo/internal/protocol"
 	"minzo.dev/minzo/internal/server/store"
 )
 
-func TestAgentReleaseIsHashedAndCached(t *testing.T) {
+func TestAgentReleaseFromDiskAndUpload(t *testing.T) {
 	dir := t.TempDir()
 	name := "minzo-client-linux-amd64"
 	contents := []byte("release one")
 	if err := os.WriteFile(filepath.Join(dir, name), contents, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{opts: Options{AgentDir: dir, AgentVersion: "1.2.3"}}
-	release, err := s.agentRelease("Linux", "X64", "")
+	e := newEnvWith(t, Options{AgentDir: dir, AgentVersion: "1.2.3"})
+	release, err := e.s.agentRelease(ctx, "Linux", "X64", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,12 +31,21 @@ func TestAgentReleaseIsHashedAndCached(t *testing.T) {
 	if release.Version != "1.2.3" || release.URL != "/download/"+name || release.SHA256 != hex.EncodeToString(h[:]) {
 		t.Fatalf("unexpected release: %+v", release)
 	}
-	if err := os.WriteFile(filepath.Join(dir, name), []byte("changed without restart"), 0o755); err != nil {
-		t.Fatal(err)
+	// The disk copy answers only the newest ask; it has no version row, so it cannot be asked for
+	// by version and nothing can delete it.
+	if _, err := e.s.agentRelease(ctx, "linux", "amd64", "9.9.9"); err == nil {
+		t.Fatal("a version the server does not hold was published")
 	}
-	cached, err := s.agentRelease("linux", "amd64", "")
-	if err != nil || cached != release {
-		t.Fatalf("cached release = %+v, %v; want %+v", cached, err, release)
+
+	// An upload is offered without restarting the server, under its versioned name, and it wins
+	// over the copy on disk.
+	uploadFile(t, e, "minzo-client-linux-amd64-1.6.0", "\x7fELF binary")
+	up, err := e.s.agentRelease(ctx, "linux", "amd64", "")
+	if err != nil || up.Version != "1.6.0" || up.URL != "/download/minzo-client-linux-amd64-1.6.0" {
+		t.Fatalf("after an upload the offer is %+v, %v", up, err)
+	}
+	if _, err := e.s.agentRelease(ctx, "linux", "amd64", "1.2.3"); err == nil {
+		t.Fatal("the disk copy was still offered by version once an upload existed")
 	}
 }
 
@@ -46,14 +54,14 @@ func TestAgentReleaseVersionComesFromSidecar(t *testing.T) {
 	name := "minzo-client-windows-amd64.exe"
 	os.WriteFile(filepath.Join(dir, name), []byte("exe"), 0o755)
 	os.WriteFile(filepath.Join(dir, name+".version"), []byte("1.4.0\n"), 0o644)
-	s := &Server{opts: Options{AgentDir: dir, AgentVersion: "1.0.0"}}
-	if r, err := s.agentRelease("windows", "x64", ""); err != nil || r.Version != "1.4.0" {
+	e := newEnvWith(t, Options{AgentDir: dir, AgentVersion: "1.0.0"})
+	if r, err := e.s.agentRelease(ctx, "windows", "x64", ""); err != nil || r.Version != "1.4.0" {
 		t.Fatalf("release = %+v, %v; want version 1.4.0", r, err)
 	}
-	if _, err := s.agentRelease("linux", "amd64", ""); err == nil {
+	if _, err := e.s.agentRelease(ctx, "linux", "amd64", ""); err == nil {
 		t.Fatal("a missing linux binary was published")
 	}
-	if _, err := s.agentRelease("darwin", "arm64", ""); err == nil {
+	if _, err := e.s.agentRelease(ctx, "darwin", "arm64", ""); err == nil {
 		t.Fatal("a platform with no central binary was published")
 	}
 }
@@ -180,7 +188,6 @@ func publishAgentRelease(e *env, version string) {
 	os.WriteFile(filepath.Join(dir, "minzo-client-linux-amd64"), []byte("release"), 0o755)
 	os.WriteFile(filepath.Join(dir, "minzo-client-linux-amd64.version"), []byte(version), 0o644)
 	e.s.opts.AgentDir = dir
-	e.s.releaseOnce = sync.Once{} // an earlier GET /api/agents cached the missing binary
 }
 
 // TestHeartbeatOffersTheRequestedVersion covers the bug that blocked rollback (ADR 0058): the

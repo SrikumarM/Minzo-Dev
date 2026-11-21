@@ -3,8 +3,7 @@
 package api
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
+	"context"
 	"errors"
 	"net/http"
 	"os"
@@ -69,39 +68,81 @@ func releaseName(osName, arch string) string {
 // newest published build; a version asks for exactly that one, and a build that is not held is
 // an error rather than a different version, because the agent checks the offer's checksum and
 // then that the new binary reports the version it was asked for (ADR 0058).
-func (s *Server) agentRelease(osName, arch, version string) (protocol.AgentUpdate, error) {
+//
+// This reads the database rather than a process cache, so an upload is offered without restarting
+// the server and every replica offers the same thing. It costs one indexed read, and only for an
+// agent that has an update pending or a page that lists the fleet.
+func (s *Server) agentRelease(ctx context.Context, osName, arch, version string) (protocol.AgentUpdate, error) {
 	name := releaseName(osName, arch)
 	if name == "" {
 		return protocol.AgentUpdate{}, badRequest("no centrally published Minzo Dev binary for %s/%s", osName, arch)
 	}
-	s.releaseOnce.Do(func() {
-		s.agentReleases = make(map[string]protocol.AgentUpdate, 2)
-		s.releaseErrors = make(map[string]error, 2)
-		for _, releaseName := range []string{"minzo-client-linux-amd64", "minzo-client-windows-amd64.exe"} {
-			b, err := os.ReadFile(filepath.Join(s.opts.AgentDir, releaseName))
-			if err != nil {
-				s.releaseErrors[releaseName] = &apiError{status: http.StatusServiceUnavailable, code: "agent_binary_missing", msg: "the server has no published " + releaseName}
-				continue
-			}
-			h := sha256.Sum256(b)
-			// build-agents.sh writes the binary's version beside it; without that file the binary
-			// is taken to be the server's own build, as the server image ships them.
-			v := s.opts.AgentVersion
-			if vb, err := os.ReadFile(filepath.Join(s.opts.AgentDir, releaseName+".version")); err == nil {
-				v = strings.TrimSpace(string(vb))
-			}
-			s.agentReleases[releaseName] = protocol.AgentUpdate{Version: v, URL: "/download/" + releaseName, SHA256: hex.EncodeToString(h[:])}
-		}
-	})
-	if err := s.releaseErrors[name]; err != nil {
+	f, err := s.agentFile(ctx, name, version)
+	if err == nil {
+		// The versioned name, not the plain one: the plain name resolves to the newest upload, so
+		// offering it for a rollback would hand the agent bytes its checksum does not match.
+		return protocol.AgentUpdate{Version: f.Version, URL: "/download/" + versionedName(f), SHA256: f.SHA256}, nil
+	}
+	if !errors.Is(err, store.ErrNotFound) {
 		return protocol.AgentUpdate{}, err
 	}
-	rel := s.agentReleases[name]
+	// Nothing uploaded under this name: fall back to the copy the server image ships.
+	rel, err := s.agentDirRelease(name)
+	if err != nil {
+		return protocol.AgentUpdate{}, err
+	}
 	if version != "" && version != rel.Version {
 		return protocol.AgentUpdate{}, &apiError{status: http.StatusNotFound, code: "no_such_version",
 			msg: "the server holds no " + name + " of version " + version}
 	}
 	return rel, nil
+}
+
+// agentDirRelease describes the copy of name in CI_AGENT_DIR. hashCache keeps the digest until the
+// file's size or modification time changes, so listing a fleet does not rehash the binaries.
+func (s *Server) agentDirRelease(name string) (protocol.AgentUpdate, error) {
+	missing := &apiError{status: http.StatusServiceUnavailable, code: "agent_binary_missing",
+		msg: "the server has no published " + name}
+	path := filepath.Join(s.opts.AgentDir, name)
+	st, err := os.Stat(path)
+	if err != nil || !st.Mode().IsRegular() {
+		return protocol.AgentUpdate{}, missing
+	}
+	sum, err := s.hashes.sum(path, st.Size(), st.ModTime())
+	if err != nil {
+		return protocol.AgentUpdate{}, missing
+	}
+	// build-agents.sh writes the binary's version beside it; without that file the binary is taken
+	// to be the server's own build, as the server image ships them together.
+	v := s.opts.AgentVersion
+	if vb, err := os.ReadFile(path + ".version"); err == nil {
+		v = strings.TrimSpace(string(vb))
+	}
+	return protocol.AgentUpdate{Version: v, URL: "/download/" + name, SHA256: sum}, nil
+}
+
+// agentReleases is the offer for each centrally published platform, keyed by release name and
+// read once for a request that judges a whole fleet. agentRelease reads the database, so asking
+// it per agent would be a query per row, and inside RequestPoolUpdate it would run while that
+// function still holds a cursor open on its transaction.
+func (s *Server) agentReleases(ctx context.Context, version string) map[string]protocol.AgentUpdate {
+	out := map[string]protocol.AgentUpdate{}
+	for _, v := range versionedFiles {
+		if v.kind != "binary" {
+			continue
+		}
+		if rel, err := s.agentRelease(ctx, v.os, v.arch, version); err == nil {
+			out[v.name] = rel
+		}
+	}
+	return out
+}
+
+// release is the offer for an agent's platform out of a map agentReleases built. The agent's own
+// names for its platform (linux/x64) resolve through releaseName, as everywhere else.
+func release(m map[string]protocol.AgentUpdate, osName, arch string) (protocol.AgentUpdate, bool) {
+	rel, ok := m[releaseName(osName, arch)]
+	return rel, ok
 }
 
 // olderVersion reports whether agent version have is older than want, comparing the leading
@@ -174,11 +215,14 @@ func (s *Server) agents(c *call) error {
 	if err != nil {
 		return err
 	}
+	// One map for the whole page: agentRelease reads the database, so asking it per agent would be
+	// a query per row.
+	rels := s.agentReleases(c.ctx(), "")
 	items := make([]agentJSON, len(as))
 	for i, a := range as {
 		items[i] = toAgent(a)
-		rel, releaseErr := s.agentRelease(a.OS, a.Arch, "")
-		items[i].UpdateAvailable = releaseErr == nil && olderVersion(a.Version, rel.Version)
+		rel, ok := release(rels, a.OS, a.Arch)
+		items[i].UpdateAvailable = ok && olderVersion(a.Version, rel.Version)
 	}
 	writeJSON(c.w, http.StatusOK, paged(items, limit, func(a agentJSON) int64 { return a.ID }))
 	return nil
@@ -288,27 +332,63 @@ func (s *Server) deleteAgent(c *call) error {
 	return nil
 }
 
+// updateVersionBody reads the optional {"version": "1.4.0"} of an update request. No body at all
+// keeps the behaviour the UI and any existing script already rely on: update to the newest build.
+func updateVersionBody(c *call) (string, error) {
+	if c.r.ContentLength == 0 {
+		return "", nil
+	}
+	var b struct{ Version string }
+	if err := decode(c, &b); err != nil {
+		return "", err
+	}
+	if b.Version == "" {
+		return "", nil
+	}
+	if _, _, err := parseAgentFileName("minzo-client-linux-amd64-" + b.Version); err != nil {
+		return "", badRequest("version %q is not a version this server can hold", b.Version)
+	}
+	return b.Version, nil
+}
+
+// requestAgentUpdate asks one agent to install a version. With a version named it may be a
+// downgrade: that is the rollback, and it is why the check below is skipped for an explicit
+// version while the no-body call still refuses to move an agent backwards by accident.
 func (s *Server) requestAgentUpdate(c *call) error {
 	id, err := pathID(c, "id")
 	if err != nil {
 		return notFound("agent")
+	}
+	want, err := updateVersionBody(c)
+	if err != nil {
+		return err
 	}
 	err = s.tx(c, func(tx pgx.Tx) error {
 		a, err := store.AgentByID(c.ctx(), tx, id)
 		if err != nil {
 			return err
 		}
-		rel, err := s.agentRelease(a.OS, a.Arch, "")
+		rel, err := s.agentRelease(c.ctx(), a.OS, a.Arch, want)
 		if err != nil {
 			return err
 		}
-		if !olderVersion(a.Version, rel.Version) {
+		// FOR SHARE on the version row, which delete takes FOR UPDATE, so a delete cannot commit
+		// between the check that this version exists and the agents being pointed at it. Only an
+		// uploaded version has a row; the disk fallback has none and nothing can delete it.
+		if err := store.LockAgentVersion(c.ctx(), tx, rel.Version); err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		if want == "" && !olderVersion(a.Version, rel.Version) {
 			return conflictErr("agent %q already runs %s or newer", a.Name, rel.Version)
+		}
+		if want != "" && a.Version == rel.Version {
+			return conflictErr("agent %q already runs %s", a.Name, rel.Version)
 		}
 		if err := store.RequestAgentUpdate(c.ctx(), tx, id, rel.Version); err != nil {
 			return err
 		}
-		return c.audit(tx, "agent.update.request", "agent", itoa(id), map[string]any{"version": rel.Version})
+		return c.audit(tx, "agent.update.request", "agent", itoa(id), map[string]any{"version": rel.Version,
+			"from": a.Version, "rollback": olderVersion(rel.Version, a.Version)})
 	})
 	if errors.Is(err, store.ErrNotFound) {
 		return notFound("agent")
@@ -325,21 +405,45 @@ func (s *Server) requestPoolUpdate(c *call) error {
 	if err != nil {
 		return notFound("pool")
 	}
+	want, err := updateVersionBody(c)
+	if err != nil {
+		return err
+	}
+	// Resolved before the transaction opens its cursor: RequestPoolUpdate calls this back while
+	// its rows are still open, and agentRelease queries the database.
+	rels := s.agentReleases(c.ctx(), want)
+	if want != "" && len(rels) == 0 {
+		return notFound("agent version " + want)
+	}
 	var n int64
 	err = s.tx(c, func(tx pgx.Tx) error {
 		if _, err := store.PoolNameByID(c.ctx(), tx, id); err != nil {
 			return err
 		}
+		if want != "" {
+			if err := store.LockAgentVersion(c.ctx(), tx, want); err != nil && !errors.Is(err, store.ErrNotFound) {
+				return err
+			}
+		}
 		// A pool may contain mixed operating systems; only centrally published platforms are queued.
 		var err error
 		n, err = store.RequestPoolUpdate(c.ctx(), tx, id, func(osName, arch, v string) (string, bool) {
-			rel, err := s.agentRelease(osName, arch, "")
-			return rel.Version, err == nil && olderVersion(v, rel.Version)
+			rel, ok := release(rels, osName, arch)
+			if !ok {
+				return "", false
+			}
+			// A named version is installed on every agent not already running it, including a
+			// downgrade; without one only agents that are behind are asked.
+			if want != "" {
+				return rel.Version, v != rel.Version
+			}
+			return rel.Version, olderVersion(v, rel.Version)
 		})
 		if err != nil {
 			return err
 		}
-		return c.audit(tx, "agent.update.pool.request", "pool", itoa(id), map[string]any{"agents": n})
+		return c.audit(tx, "agent.update.pool.request", "pool", itoa(id),
+			map[string]any{"agents": n, "version": want})
 	})
 	if errors.Is(err, store.ErrNotFound) {
 		return notFound("pool")

@@ -5,6 +5,7 @@ package api
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -12,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"minzo.dev/minzo/internal/server/store"
 )
 
 // AgentFiles maps each name served under /download/ to its file in the agents folder (ADR 0041).
@@ -84,11 +87,21 @@ func (h *hashCache) sum(path string, size int64, mod time.Time) (string, error) 
 	return e.sum, nil
 }
 
-// agentPackageList lists the files of the agents folder that exist, with the details the downloads
-// page shows. serverUrl is CI_PUBLIC_URL, empty when unset (the page then uses its own origin).
+// agentPackageList lists the files the downloads page offers, with the details it shows.
+// serverUrl is CI_PUBLIC_URL, empty when unset (the page then uses its own origin).
+//
+// Each name is resolved the same way /download/<name> resolves it: the newest upload, and the copy
+// in CI_AGENT_DIR only when nothing is uploaded under that name. Reading the disk here while the
+// download served an upload would show a size and a checksum belonging to a file nobody can get.
 func (s *Server) agentPackageList(c *call) error {
 	items := []packageJSON{}
 	for _, p := range agentPackages {
+		if f, err := s.agentFile(c.ctx(), p.name, ""); err == nil {
+			items = append(items, packageJSON{p.name, p.os, p.arch, f.Version, f.Size, f.SHA256})
+			continue
+		} else if !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
 		path := filepath.Join(s.opts.AgentDir, p.name)
 		st, err := os.Stat(path)
 		if err != nil || !st.Mode().IsRegular() {

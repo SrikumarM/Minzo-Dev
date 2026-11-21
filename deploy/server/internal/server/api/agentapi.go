@@ -295,7 +295,7 @@ func (s *Server) heartbeat(c *agentCall) error {
 	if b.Status == protocol.StatusIdle && res.UpdateVersion != "" && res.UpdateVersion != b.Version && (res.UpdateStatus == "pending" || res.UpdateStatus == "updating") {
 		// The version asked for, not the newest: an agent handed a build it was not asked for
 		// never matches update_requested_version and stays drained for ever (ADR 0058).
-		if rel, e := s.agentRelease(c.key.OS, c.key.Arch, res.UpdateVersion); e == nil {
+		if rel, e := s.agentRelease(c.r.Context(), c.key.OS, c.key.Arch, res.UpdateVersion); e == nil {
 			out.Update = &rel
 		}
 	}
