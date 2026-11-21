@@ -220,3 +220,65 @@ func TestRunEndsWithErrUpdateReady(t *testing.T) {
 		t.Fatalf("Run = %v, want ErrUpdateReady", err)
 	}
 }
+
+// TestDownloadUpdateAcceptsVersionedNames covers the names the server offers once agent versions
+// can be uploaded (ADR 0058). The grammar the server validates an upload against was chosen so
+// that every name it can produce passes this agent's own guard, which is what stops a tampered
+// update row from turning the agent into a general downloader.
+//
+// This says nothing about agents installed before the rename to Minzo Dev: those accept only
+// /download/agenthall-client-* and refuse every minzo-client name, versioned or not, so the whole
+// fleet has to be reinstalled once by hand. That is a consequence of the rename, not of versions.
+func TestDownloadUpdateAcceptsVersionedNames(t *testing.T) {
+	var served atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		served.Add(1)
+		w.Write([]byte("body of " + r.URL.Path))
+	}))
+	defer srv.Close()
+	c := NewClient(srv.URL, "")
+
+	// Every self-update target the server's five patterns can produce for a binary. The install
+	// scripts and the .tar.gz are never self-update targets, so they are not here: the agent
+	// downloads a bare binary and swaps it in.
+	for _, name := range []string{
+		"minzo-client-linux-amd64-1.4.0",
+		"minzo-client-linux-amd64-2",
+		"minzo-client-linux-amd64-1.2.3.4",
+		"minzo-client-linux-amd64-1.4.0-rc1",
+		"minzo-client-windows-amd64-1.4.0.exe",
+		"minzo-client-linux-amd64", // the unversioned name still works
+	} {
+		var got strings.Builder
+		if err := c.DownloadUpdate(context.Background(), "/download/"+name, &got); err != nil {
+			t.Errorf("DownloadUpdate(/download/%s) = %v", name, err)
+			continue
+		}
+		if got.String() != "body of /download/"+name {
+			t.Errorf("DownloadUpdate(/download/%s) read %q", name, got.String())
+		}
+	}
+
+	// The guard still refuses everything it refused before: another origin, another folder, a
+	// name that is not an agent binary, and the escapes a crafted update row would reach for.
+	before := served.Load()
+	for _, path := range []string{
+		"https://evil.example.com/download/minzo-client-linux-amd64-1.4.0",
+		"/download/../minzo-client-linux-amd64-1.4.0",
+		"/download/minzo-client-linux-amd64-1.4.0/../../etc/passwd",
+		"/download/minzo-client-linux-amd64-1.4.0%2f..",
+		"/download/minzo-client-linux-amd64-1.4.0?x=1",
+		"/download/minzo-client-linux-amd64-1.4.0#f",
+		"/etc/passwd",
+		"/download/install-agent-1.4.0.sh",
+		"/download/minzo-server",
+	} {
+		var got strings.Builder
+		if err := c.DownloadUpdate(context.Background(), path, &got); err == nil {
+			t.Errorf("DownloadUpdate(%q) was accepted and read %q", path, got.String())
+		}
+	}
+	if n := served.Load(); n != before {
+		t.Errorf("%d refused paths still reached the server", n-before)
+	}
+}
