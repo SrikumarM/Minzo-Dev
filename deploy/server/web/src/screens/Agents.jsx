@@ -9,6 +9,7 @@ import { api } from '../lib/api.js';
 import { capabilitiesText, parseCapabilities } from '../lib/admin.js';
 import { useAction, usePoll } from '../hooks.js';
 import { updateChip } from '../lib/agentUpdate.js';
+import { compareVersions } from '../lib/agentVersions.js';
 import { Chip } from '../ui/Chip.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
@@ -260,20 +261,55 @@ function AgentDetail({ agent, edit, canUpdate, onUpdate, onSaved, onClose }) {
   );
 }
 
-// UpdateAgent asks before it tells one agent to update; the agent restarts when it does.
+// UpdateAgent asks before it tells one agent to update; the agent restarts when it does. With
+// uploaded versions to choose from it is also how an agent is rolled back, so the version is a
+// Select defaulting to the newest and the dialog says which direction it is going (ADR 0058).
 function UpdateAgent({ agent, onClose }) {
   const act = useAction();
+  const versions = usePoll(() => api('/api/agent-versions'), 0);
+  // Only versions with a binary for this agent's platform; the list is newest first already.
+  const choices = (versions.data?.items ?? []).filter((v) =>
+    v.files.some((f) => f.kind === 'binary' && f.os === agent.os.toLowerCase() && f.arch === arch(agent.arch)),
+  );
+  const [version, setVersion] = useState('');
+  const chosen = version || choices[0]?.version || '';
+  const back = chosen && compareVersions(chosen, agent.version) < 0;
   const submit = async () => {
-    if (await act.run(() => api(`/api/agents/${agent.id}/update`, { method: 'POST' }))) onClose(true);
+    const body = version ? { version } : undefined;
+    if (await act.run(() => api(`/api/agents/${agent.id}/update`, { method: 'POST', body }))) onClose(true);
   };
   return (
-    <Dialog size="sm" title={`Update agent ${agent.name}?`} onClose={() => onClose(false)} onSubmit={submit} submitLabel="Update agent" busy={act.busy} error={act.error}>
+    <Dialog
+      size="sm"
+      title={choices.length > 1 ? `Update or roll back agent ${agent.name}?` : `Update agent ${agent.name}?`}
+      onClose={() => onClose(false)}
+      onSubmit={submit}
+      submitLabel={back ? 'Roll back agent' : 'Update agent'}
+      busy={act.busy}
+      error={act.error}
+    >
       <p>
-        {agent.name} runs {agent.version} and is asked to update minzo-client to the server's version. It restarts when it does.
+        {agent.name} runs {agent.version}. It restarts when it installs the version it is given, and runs no job until then.
       </p>
+      {choices.length > 1 && (
+        <Field label="Version" hint="The newest uploaded version by default. An older one rolls the agent back.">
+          <select value={chosen} onChange={(e) => setVersion(e.target.value)}>
+            {choices.map((v) => (
+              <option key={v.version} value={v.version}>
+                {v.version}
+                {v.failed > 0 ? ` - ${v.failed} agents failed on it` : ''}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
+      {back && <p className="text-ink-2">This is older than {agent.version}, so the agent is rolled back.</p>}
     </Dialog>
   );
 }
+
+// arch maps what an agent reports to the architecture an uploaded file names.
+const arch = (a) => (String(a).toLowerCase() === 'x64' ? 'amd64' : String(a).toLowerCase());
 
 function CapsTable({ label, map }) {
   const entries = Object.entries(map ?? {});

@@ -27,7 +27,7 @@ const GROUPS = [
       { screen: 'Pools and agents', icon: 'agents', path: '/agents', without: ['agents.view', '/pools'], routes: ['agents', 'pools'] },
       { screen: 'Tokens', icon: 'tokens', path: '/admin/regtokens', routes: ['regtokens'] },
       // Agent packages and install commands (ADR 0041); judged by agents.view, which the catalogue files under Pools and agents.
-      { screen: 'Downloads', perm: 'agents.view', icon: 'downloads', path: '/agents/downloads', routes: ['downloads'] },
+      { screen: 'Downloads', perm: 'agents.view', icon: 'downloads', path: '/agents/downloads', routes: ['downloads', 'downloads-versions'] },
     ],
   },
   {

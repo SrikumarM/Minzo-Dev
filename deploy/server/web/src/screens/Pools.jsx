@@ -227,16 +227,46 @@ function NewPool({ onClose }) {
   );
 }
 
-// UpdateAll asks before it tells every agent of the pool to update; an agent restarts when it does.
+// UpdateAll asks before it tells every agent of the pool to update; an agent restarts when it
+// does. A named version also rolls the pool back, and then every agent not already running it is
+// asked, not only the ones that are behind (ADR 0058).
 function UpdateAll({ pool, onClose }) {
   const act = useAction();
+  const versions = usePoll(() => api('/api/agent-versions'), 0);
+  const choices = (versions.data?.items ?? []).filter((v) => v.files.some((f) => f.kind === 'binary'));
+  const [version, setVersion] = useState('');
   const submit = async () => {
-    const r = await act.run(() => api(`/api/pools/${pool.id}/agents/update`, { method: 'POST' }));
+    const body = version ? { version } : undefined;
+    const r = await act.run(() => api(`/api/pools/${pool.id}/agents/update`, { method: 'POST', body }));
     if (r) onClose(r.value?.agents ?? 0);
   };
   return (
-    <Dialog size="sm" title={`Update all agents in ${pool.name}?`} onClose={() => onClose(null)} onSubmit={submit} submitLabel="Update agents" busy={act.busy} error={act.error}>
-      <p>Every agent of the pool {pool.name} that runs an older version is asked to update minzo-client to the server's version.</p>
+    <Dialog
+      size="sm"
+      title={choices.length > 1 ? `Update or roll back all agents in ${pool.name}?` : `Update all agents in ${pool.name}?`}
+      onClose={() => onClose(null)}
+      onSubmit={submit}
+      submitLabel="Update agents"
+      busy={act.busy}
+      error={act.error}
+    >
+      <p>
+        {version
+          ? `Every agent of the pool ${pool.name} that is not already running ${version} is asked to install it, including the ones running something newer.`
+          : `Every agent of the pool ${pool.name} that runs an older version is asked to update minzo-client to the newest one this server holds.`}
+      </p>
+      {choices.length > 1 && (
+        <Field label="Version" hint="The newest uploaded version by default. An older one rolls the pool back.">
+          <select value={version || choices[0]?.version || ''} onChange={(e) => setVersion(e.target.value)}>
+            {choices.map((v) => (
+              <option key={v.version} value={v.version}>
+                {v.version}
+                {v.failed > 0 ? ` - ${v.failed} agents failed on it` : ''}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
     </Dialog>
   );
 }

@@ -34,7 +34,7 @@ import Environment from './screens/Environment.jsx';
 import Agents from './screens/Agents.jsx';
 import Pools from './screens/Pools.jsx';
 import Tokens from './screens/Tokens.jsx';
-import Downloads from './screens/Downloads.jsx';
+import Downloads, { AgentVersions } from './screens/Downloads.jsx';
 import Connections from './screens/Connections.jsx';
 import Library from './screens/Library.jsx';
 import Notifications from './screens/Notifications.jsx';
@@ -80,6 +80,7 @@ const SCREENS = {
   pools: Pools,
   regtokens: Tokens,
   downloads: Downloads,
+  'downloads-versions': AgentVersions,
   connections: Connections,
   library: Library,
   notifications: Notifications,

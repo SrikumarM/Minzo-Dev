@@ -23,6 +23,7 @@ const ROUTES = {
   approvals: '/approvals',
   agents: '/agents',
   downloads: '/agents/downloads',
+  'downloads-versions': '/agents/downloads/versions',
   pools: '/pools',
   templates: '/templates',
   template: '/templates/:id',

@@ -10,4 +10,11 @@ test('updateChip', () => {
   assert.equal(updateChip({ updateStatus: 'updating' }).lamp, 'running');
   assert.deepEqual(updateChip({ updateAvailable: true }), { lamp: 'waiting', label: 'Available' });
   assert.deepEqual(updateChip({}), { lamp: null, label: 'Current' });
+  // A pending or running update to an older version is a rollback.
+  assert.equal(updateChip({ updateStatus: 'pending', version: '1.5.0', updateVersion: '1.4.0' }).label, 'Rolling back');
+  assert.equal(updateChip({ updateStatus: 'updating', version: '1.5.0', updateVersion: '1.4.0' }).label, 'Rolling back');
+  assert.equal(updateChip({ updateStatus: 'updating', version: '1.5.0', updateVersion: '1.4.0' }).lamp, 'running');
+  assert.equal(updateChip({ updateStatus: 'pending', version: '1.4.0', updateVersion: '1.5.0' }).label, 'Pending');
+  // A finished update keeps its own word, whichever direction it went.
+  assert.equal(updateChip({ updateStatus: 'failed', version: '1.5.0', updateVersion: '1.4.0' }).label, 'Failed');
 });
