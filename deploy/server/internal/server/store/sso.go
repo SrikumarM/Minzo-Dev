@@ -142,18 +142,17 @@ func SetAuthSettings(ctx context.Context, db DB, s AuthSettings) error {
 	return err
 }
 
-// SeedSessionIdle writes minutes into session_idle_minutes, so the CI_SESSION_TTL of the server
-// that first applies migration 0036 becomes the stored policy. The database value wins from then
-// on (docs/configuration.md), and a value outside the column's range is left alone rather than
-// stopping the server.
-func SeedSessionIdle(ctx context.Context, db DB, idle time.Duration) error {
-	m := int(idle / time.Minute)
+// SeedSessionIdle writes idle into session_idle_minutes, so the CI_SESSION_TTL of the server that
+// first applies migration 0036 becomes the stored policy. The database value wins from then on
+// (docs/configuration.md). It returns the minutes written, which is idle clamped into the column's
+// range rather than the column's default: a server set to CI_SESSION_TTL=2m must not come back
+// from the upgrade with a 12-hour idle timeout, which would be the one thing this feature's floors
+// exist to prevent.
+func SeedSessionIdle(ctx context.Context, db DB, idle time.Duration) (int, error) {
 	r := AuthRanges[slices.IndexFunc(AuthRanges, func(r AuthRange) bool { return r.Key == "sessionIdleMinutes" })]
-	if m < r.Min || m > r.Max {
-		return nil
-	}
+	m := min(max(int(idle/time.Minute), r.Min), r.Max)
 	_, err := db.Exec(ctx, "UPDATE auth_settings SET session_idle_minutes = $1, updated_at = now()", m)
-	return err
+	return m, err
 }
 
 // GroupRole maps an identity provider group to a role, global (Project "") or in one project.

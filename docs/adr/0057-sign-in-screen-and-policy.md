@@ -39,14 +39,14 @@ Two-step tab is gated by the `users.view` and `users.resetpassword` its own rout
 A `policy.edit` of its own would be a boundary its subject can walk around, since anyone who can
 change `requireSso` can already change how an account signs in.
 
-**The policy is nine columns on the existing one-row `auth_settings` table** (migration
+**The policy is eight new columns on the existing one-row `auth_settings` table**, beside the two switches that were already there (migration
 `0036_auth_policy.sql`), each defaulting to the value the code enforced before, so an upgrade
 changes nothing.
 
 | Setting | Column | Default | Range |
 |---|---|---|---|
 | `passwordMinLength` | `password_min_length` | 12 | 12 to 128 |
-| `sessionIdleMinutes` | `session_idle_minutes` | 720, then `CI_SESSION_TTL` | 5 to 10080 |
+| `sessionIdleMinutes` | `session_idle_minutes` | `CI_SESSION_TTL`, clamped into the range; else 720 | 5 to 10080 |
 | `sessionAbsoluteHours` | `session_absolute_hours` | 168 | 1 to 720 |
 | `tokenDefaultDays` | `token_default_days` | 90 | 1 to 365, and not above the maximum |
 | `tokenMaxDays` | `token_max_days` | 365 | 1 to 365 |
@@ -84,16 +84,21 @@ wrong for two of them:
   read of the same one-row table would not pay for itself.
 
 **The 5-second TTL is the staleness bound of the feature.** `setAuthSettings` clears the cache on
-the replica that served the save, so that replica is correct at once; every other replica keeps
-enforcing the previous policy for at most 5 seconds. Raising the password minimum, tightening the
-login limit or shortening the idle timeout therefore has a 5-second window in which one replica
-still allows the old value. That is stated here because it is a security property, not an
+the replica that served the save, so that replica normally answers from the new policy on the next
+request — but not provably: a request that read the row just before the commit can store its older
+copy again afterwards. So the honest statement, everywhere, is **within 5 seconds**, on the saving
+replica as much as on the others. Raising the password minimum, tightening the login limit or
+shortening the idle timeout therefore has a 5-second window in which a replica still allows the old
+value. That is stated here because it is a security property, not an
 implementation detail: anyone who needs a change to be instant everywhere must not rely on this
 screen alone.
 
 `CI_SESSION_TTL` keeps existing. The server that first applies migration 0036 writes its value into
 `session_idle_minutes` once, so an operator who had set a non-default idle timeout keeps it; after
-that the database value wins and the variable is ignored.
+that the database value wins and the variable is ignored. A value outside the column's range is
+**clamped to the nearer end, not dropped**: a server running `CI_SESSION_TTL=2m` must come out of
+the upgrade at the 5-minute floor, not at the 12-hour default, or the upgrade itself would be the
+loosening this feature's floors exist to prevent.
 
 ## Consequences
 
@@ -104,7 +109,10 @@ that the database value wins and the variable is ignored.
   was reachable at `/admin/users/mfa` before.
 - **The policy is one row, so it is global.** There is no per-project or per-role policy, and none
   is planned: sign-in is not scoped to a project.
-- **A replica can enforce a policy up to 5 seconds old**, as above.
+- **A replica can enforce a policy up to 5 seconds old**, as above, the saving replica included.
+- **Migration 0036 only adds columns with defaults**, so unlike migration 0035 it is safe for a
+  rolling upgrade: an old replica reads the two columns it knows and stamps sessions with the old
+  7-day constant until it is replaced.
 - **Loosening is now possible where it was not.** An administrator can raise the login limits or
   the idle timeout within their ranges, which is the point of the feature and also a way to make
   the platform weaker in one click. It is audited with its actor and the keys changed, and the

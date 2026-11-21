@@ -2907,7 +2907,7 @@ Each number has a range it must be inside, and `400 bad_request` names the first
 | `loginLimitUserAddress` | 5 | 1 to 100 | Sign-in attempts a minute for one user from one address |
 | `loginLimitUser` | 50 | 1 to 1000 | Sign-in attempts a minute for one user from anywhere |
 
-A saved change applies on the replica that served the call at once and on every other replica within 5 seconds. The `auth.settings_update` audit row carries `data.changed`, the keys that changed.
+A saved change applies within 5 seconds on every replica, the one that served the call included: the numbers are read from a 5-second cache. The `auth.settings_update` audit row carries `data.changed`, the keys that changed.
 
 ### GET /api/me/mfa
 

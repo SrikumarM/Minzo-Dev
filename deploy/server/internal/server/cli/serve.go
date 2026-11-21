@@ -100,10 +100,12 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 		// This server's CI_SESSION_TTL becomes the stored idle timeout once; the database value
 		// wins from then on (ADR 0057).
 		if name == "0036_auth_policy.sql" {
-			if err := store.SeedSessionIdle(ctx, pool, cfg.SessionTTL); err != nil {
+			m, err := store.SeedSessionIdle(ctx, pool, cfg.SessionTTL)
+			if err != nil {
 				return err
 			}
-			log.Info("seeded the sign-in policy's idle timeout from CI_SESSION_TTL", "idle", cfg.SessionTTL)
+			log.Info("seeded the sign-in policy's idle timeout from CI_SESSION_TTL",
+				"ci_session_ttl", cfg.SessionTTL, "idleMinutes", m)
 		}
 	}
 	roles, err := rbac.NewCache(ctx, pool)

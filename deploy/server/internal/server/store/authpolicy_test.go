@@ -132,22 +132,31 @@ func TestSetAuthSettingsRoundTrip(t *testing.T) {
 	}
 }
 
-// TestSeedSessionIdle covers the one-time write of CI_SESSION_TTL into the row; a value the column
-// would refuse is left alone rather than stopping the server.
+// TestSeedSessionIdle covers the one-time write of CI_SESSION_TTL into the row. A value the column
+// would refuse is clamped to the nearest end of the range, never dropped: a server set to a
+// stricter timeout than the default must not come back from the upgrade with a looser one.
 func TestSeedSessionIdle(t *testing.T) {
 	pool := storetest.New(t)
-	if err := store.SeedSessionIdle(ctx, pool, 30*time.Minute); err != nil {
-		t.Fatal(err)
-	}
-	if st, _ := store.GetAuthSettings(ctx, pool); st.SessionIdleMinutes != 30 {
-		t.Errorf("idle = %d, want 30", st.SessionIdleMinutes)
-	}
-	for _, d := range []time.Duration{0, time.Second, 400 * 24 * time.Hour} {
-		if err := store.SeedSessionIdle(ctx, pool, d); err != nil {
+	for _, c := range []struct {
+		idle time.Duration
+		want int
+	}{
+		{30 * time.Minute, 30},
+		{2 * time.Minute, 5},          // stricter than the floor: the floor, not the 720 default
+		{0, 5},                        // unset
+		{400 * 24 * time.Hour, 10080}, // looser than the ceiling: the ceiling
+		{7 * 24 * time.Hour, 10080},   // exactly the ceiling
+	} {
+		got, err := store.SeedSessionIdle(ctx, pool, c.idle)
+		if err != nil {
 			t.Fatal(err)
 		}
-		if st, _ := store.GetAuthSettings(ctx, pool); st.SessionIdleMinutes != 30 {
-			t.Errorf("%v: idle = %d, want it left at 30", d, st.SessionIdleMinutes)
+		st, err := store.GetAuthSettings(ctx, pool)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != c.want || st.SessionIdleMinutes != c.want {
+			t.Errorf("%v: seeded %d and stored %d, want %d", c.idle, got, st.SessionIdleMinutes, c.want)
 		}
 	}
 }
