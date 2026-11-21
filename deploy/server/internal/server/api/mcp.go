@@ -4,6 +4,8 @@ package api
 
 import (
 	"context"
+	"maps"
+	"slices"
 
 	"minzo.dev/minzo/internal/server/auth"
 	"minzo.dev/minzo/internal/server/mcp"
@@ -51,10 +53,30 @@ func (s *Server) mcpCall(c *call) error {
 func (s *Server) auditTool(c *call) mcp.AuditFunc {
 	return func(tool, route string, args map[string]any, status int) {
 		ev := store.Event{ActorID: c.p.User.ID, Action: "mcp.tool", TargetType: "tool", TargetID: tool,
-			Data: map[string]any{"route": route, "arguments": args, "status": status}}
+			Data: map[string]any{"route": route, "arguments": auditArgs(args), "status": status}}
 		// WithoutCancel: the row must survive a client that hung up on a call it already made.
 		if err := store.Audit(context.WithoutCancel(c.ctx()), s.pool, ev); err != nil {
 			s.log.Error("audit mcp.tool", "tool", tool, "err", err)
 		}
 	}
+}
+
+// auditArgs records an object-valued argument as its sorted keys and never its values.
+// queue_run's variables and parameters are the only such arguments, and a run variable may hold a
+// secret; run.queue itself records neither, and the audit log is a hash chain, so a value written
+// here could never be taken out again.
+func auditArgs(args map[string]any) map[string]any {
+	out := make(map[string]any, len(args))
+	for k, v := range args {
+		if m, ok := v.(map[string]any); ok {
+			keys := slices.Sorted(maps.Keys(m))
+			if keys == nil {
+				keys = []string{}
+			}
+			out[k] = keys
+			continue
+		}
+		out[k] = v
+	}
+	return out
 }

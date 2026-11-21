@@ -4,6 +4,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -224,5 +225,28 @@ func TestMCPAuditsActionsOnly(t *testing.T) {
 	args, _ := rows[0].Data["arguments"].(map[string]any)
 	if args["runId"] != float64(999999) {
 		t.Errorf("arguments %v", rows[0].Data["arguments"])
+	}
+}
+
+// TestAuditArgsKeepsNoObjectValues: a run variable may be a secret, and the audit log is a hash
+// chain, so the row carries the names of an object argument and never its values.
+func TestAuditArgsKeepsNoObjectValues(t *testing.T) {
+	got := auditArgs(map[string]any{
+		"project":    "pay",
+		"pipelineId": int64(3),
+		"variables":  map[string]any{"deployKey": "s3cret", "apiToken": "also-secret"},
+		"parameters": map[string]any{},
+	})
+	if s := fmt.Sprint(got["variables"]); s != "[apiToken deployKey]" {
+		t.Errorf("variables %v", got["variables"])
+	}
+	if s := fmt.Sprint(got["parameters"]); s != "[]" {
+		t.Errorf("parameters %v", got["parameters"])
+	}
+	if got["project"] != "pay" || got["pipelineId"] != int64(3) {
+		t.Errorf("a plain argument must be kept: %v", got)
+	}
+	if strings.Contains(fmt.Sprint(got), "s3cret") {
+		t.Errorf("a value leaked into the row: %v", got)
 	}
 }
