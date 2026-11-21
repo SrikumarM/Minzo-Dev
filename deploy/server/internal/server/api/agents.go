@@ -53,14 +53,25 @@ func toAgent(a store.Agent) agentJSON {
 	return out
 }
 
-func (s *Server) agentRelease(osName, arch string) (protocol.AgentUpdate, error) {
-	var name string
+// releaseName is the published binary an agent of this platform self-updates to, or "" for a
+// platform nothing is published for.
+func releaseName(osName, arch string) string {
 	switch strings.ToLower(osName) + "/" + strings.ToLower(arch) {
 	case "linux/x64", "linux/amd64":
-		name = "minzo-client-linux-amd64"
+		return "minzo-client-linux-amd64"
 	case "windows/x64", "windows/amd64":
-		name = "minzo-client-windows-amd64.exe"
-	default:
+		return "minzo-client-windows-amd64.exe"
+	}
+	return ""
+}
+
+// agentRelease is the update offer for an agent of this platform. An empty version asks for the
+// newest published build; a version asks for exactly that one, and a build that is not held is
+// an error rather than a different version, because the agent checks the offer's checksum and
+// then that the new binary reports the version it was asked for (ADR 0058).
+func (s *Server) agentRelease(osName, arch, version string) (protocol.AgentUpdate, error) {
+	name := releaseName(osName, arch)
+	if name == "" {
 		return protocol.AgentUpdate{}, badRequest("no centrally published Minzo Dev binary for %s/%s", osName, arch)
 	}
 	s.releaseOnce.Do(func() {
@@ -85,7 +96,12 @@ func (s *Server) agentRelease(osName, arch string) (protocol.AgentUpdate, error)
 	if err := s.releaseErrors[name]; err != nil {
 		return protocol.AgentUpdate{}, err
 	}
-	return s.agentReleases[name], nil
+	rel := s.agentReleases[name]
+	if version != "" && version != rel.Version {
+		return protocol.AgentUpdate{}, &apiError{status: http.StatusNotFound, code: "no_such_version",
+			msg: "the server holds no " + name + " of version " + version}
+	}
+	return rel, nil
 }
 
 // olderVersion reports whether agent version have is older than want, comparing the leading
@@ -161,7 +177,7 @@ func (s *Server) agents(c *call) error {
 	items := make([]agentJSON, len(as))
 	for i, a := range as {
 		items[i] = toAgent(a)
-		rel, releaseErr := s.agentRelease(a.OS, a.Arch)
+		rel, releaseErr := s.agentRelease(a.OS, a.Arch, "")
 		items[i].UpdateAvailable = releaseErr == nil && olderVersion(a.Version, rel.Version)
 	}
 	writeJSON(c.w, http.StatusOK, paged(items, limit, func(a agentJSON) int64 { return a.ID }))
@@ -282,7 +298,7 @@ func (s *Server) requestAgentUpdate(c *call) error {
 		if err != nil {
 			return err
 		}
-		rel, err := s.agentRelease(a.OS, a.Arch)
+		rel, err := s.agentRelease(a.OS, a.Arch, "")
 		if err != nil {
 			return err
 		}
@@ -317,7 +333,7 @@ func (s *Server) requestPoolUpdate(c *call) error {
 		// A pool may contain mixed operating systems; only centrally published platforms are queued.
 		var err error
 		n, err = store.RequestPoolUpdate(c.ctx(), tx, id, func(osName, arch, v string) (string, bool) {
-			rel, err := s.agentRelease(osName, arch)
+			rel, err := s.agentRelease(osName, arch, "")
 			return rel.Version, err == nil && olderVersion(v, rel.Version)
 		})
 		if err != nil {

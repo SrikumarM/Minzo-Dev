@@ -24,7 +24,7 @@ func TestAgentReleaseIsHashedAndCached(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := &Server{opts: Options{AgentDir: dir, AgentVersion: "1.2.3"}}
-	release, err := s.agentRelease("Linux", "X64")
+	release, err := s.agentRelease("Linux", "X64", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func TestAgentReleaseIsHashedAndCached(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, name), []byte("changed without restart"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	cached, err := s.agentRelease("linux", "amd64")
+	cached, err := s.agentRelease("linux", "amd64", "")
 	if err != nil || cached != release {
 		t.Fatalf("cached release = %+v, %v; want %+v", cached, err, release)
 	}
@@ -47,13 +47,13 @@ func TestAgentReleaseVersionComesFromSidecar(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, name), []byte("exe"), 0o755)
 	os.WriteFile(filepath.Join(dir, name+".version"), []byte("1.4.0\n"), 0o644)
 	s := &Server{opts: Options{AgentDir: dir, AgentVersion: "1.0.0"}}
-	if r, err := s.agentRelease("windows", "x64"); err != nil || r.Version != "1.4.0" {
+	if r, err := s.agentRelease("windows", "x64", ""); err != nil || r.Version != "1.4.0" {
 		t.Fatalf("release = %+v, %v; want version 1.4.0", r, err)
 	}
-	if _, err := s.agentRelease("linux", "amd64"); err == nil {
+	if _, err := s.agentRelease("linux", "amd64", ""); err == nil {
 		t.Fatal("a missing linux binary was published")
 	}
-	if _, err := s.agentRelease("darwin", "arm64"); err == nil {
+	if _, err := s.agentRelease("darwin", "arm64", ""); err == nil {
 		t.Fatal("a platform with no central binary was published")
 	}
 }
@@ -181,4 +181,43 @@ func publishAgentRelease(e *env, version string) {
 	os.WriteFile(filepath.Join(dir, "minzo-client-linux-amd64.version"), []byte(version), 0o644)
 	e.s.opts.AgentDir = dir
 	e.s.releaseOnce = sync.Once{} // an earlier GET /api/agents cached the missing binary
+}
+
+// TestHeartbeatOffersTheRequestedVersion covers the bug that blocked rollback (ADR 0058): the
+// heartbeat used to answer with the newest published build whatever version the agent had been
+// asked for, so an agent asked for an older one installed the newest, never matched
+// update_requested_version and stayed drained for ever.
+func TestHeartbeatOffersTheRequestedVersion(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "minzo-client-linux-amd64"), []byte("release"), 0o755)
+	os.WriteFile(filepath.Join(dir, "minzo-client-linux-amd64.version"), []byte("1.5.0"), 0o644)
+	e := newEnvWith(t, Options{AgentDir: dir, AgentVersion: "1.5.0"})
+	store.CreatePool(ctx, e.pool, "linux", "", false)
+	rt := e.regToken(store.RegToken{Name: "t", AllowedPools: []string{"linux"}})
+	id, secret := e.agent(rt, "a1", "linux")
+	idle := protocol.HeartbeatRequest{Status: protocol.StatusIdle, Version: "1.3.0"}
+	e.heartbeat(secret, idle).want(http.StatusOK)
+
+	beat := func() protocol.HeartbeatResponse {
+		var out protocol.HeartbeatResponse
+		if err := json.Unmarshal(e.heartbeat(secret, idle).want(http.StatusOK).Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	// 1.4.0 is requested while 1.5.0 is the published build: nothing is offered, because offering
+	// 1.5.0 would install a version the agent was not asked for.
+	if err := store.RequestAgentUpdate(ctx, e.pool, id, "1.4.0"); err != nil {
+		t.Fatal(err)
+	}
+	if got := beat().Update; got != nil {
+		t.Fatalf("an agent asked for 1.4.0 was offered %+v", got)
+	}
+	// The same agent asked for the version the server holds is offered exactly that one.
+	if err := store.RequestAgentUpdate(ctx, e.pool, id, "1.5.0"); err != nil {
+		t.Fatal(err)
+	}
+	if got := beat().Update; got == nil || got.Version != "1.5.0" {
+		t.Fatalf("an agent asked for 1.5.0 was offered %+v", got)
+	}
 }
