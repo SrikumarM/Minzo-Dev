@@ -3,6 +3,7 @@
 package auth
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -36,8 +37,10 @@ type Caller struct {
 
 // Authenticator finds the caller of a request.
 type Authenticator struct {
-	DB   store.DB
-	Idle time.Duration // CI_SESSION_TTL
+	DB store.DB
+	// Idle reports the idle timeout a session is judged by: the sign-in policy's
+	// session_idle_minutes, which an administrator changes without a restart (ADR 0057).
+	Idle func(context.Context) time.Duration
 }
 
 // Authenticate returns the caller of r, ErrUnauthenticated, or a store error. When an
@@ -60,7 +63,7 @@ func (a *Authenticator) Authenticate(r *http.Request) (Caller, error) {
 		return Caller{}, ErrUnauthenticated
 	}
 	hash := Hash(c.Value)
-	u, err := store.SessionUser(r.Context(), a.DB, hash, a.Idle)
+	u, err := store.SessionUser(r.Context(), a.DB, hash, a.Idle(r.Context()))
 	if err != nil {
 		return Caller{}, unauthenticated(err)
 	}

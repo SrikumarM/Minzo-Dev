@@ -279,6 +279,30 @@ func (s *Server) testOIDCProvider(c *call) error {
 	return nil
 }
 
+// authPolicyTTL is how long a replica may answer from its cached sign-in policy. It is the
+// staleness bound of the whole feature: a policy saved on one replica reaches the others within
+// it (ADR 0057).
+const authPolicyTTL = 5 * time.Second
+
+type cachedPolicy struct {
+	settings store.AuthSettings
+	read     time.Time
+}
+
+// policy returns the sign-in policy, from this replica's cache while it is younger than
+// authPolicyTTL. The policy is read on nearly every request, so it is not fetched each time.
+func (s *Server) policy(ctx context.Context) (store.AuthSettings, error) {
+	if c := s.authPolicy.Load(); c != nil && time.Since(c.read) < authPolicyTTL {
+		return c.settings, nil
+	}
+	st, err := store.GetAuthSettings(ctx, s.pool)
+	if err != nil {
+		return store.AuthSettings{}, err
+	}
+	s.authPolicy.Store(&cachedPolicy{settings: st, read: time.Now()})
+	return st, nil
+}
+
 func (s *Server) authSettings(c *call) error {
 	st, err := store.GetAuthSettings(c.ctx(), s.pool)
 	if err != nil {
@@ -288,20 +312,36 @@ func (s *Server) authSettings(c *call) error {
 	return nil
 }
 
+// setAuthSettings saves the sign-in settings and the policy. The body is decoded onto the stored
+// row, so a call that names one key leaves the rest alone. Every number is refused outside the
+// range store.AuthRanges gives it: these settings replaced constants a holder of auth.manage
+// could not weaken, and none of them may be switched off or widened without limit.
 func (s *Server) setAuthSettings(c *call) error {
-	var b store.AuthSettings
+	before, err := store.GetAuthSettings(c.ctx(), s.pool)
+	if err != nil {
+		return err
+	}
+	b := before
 	if err := decode(c, &b); err != nil {
 		return err
 	}
-	err := s.tx(c, func(tx pgx.Tx) error {
+	if err := store.CheckAuthSettings(b); err != nil {
+		return badRequest("%s", err.Error())
+	}
+	changed := store.AuthChanges(before, b)
+	err = s.tx(c, func(tx pgx.Tx) error {
 		if err := store.SetAuthSettings(c.ctx(), tx, b); err != nil {
 			return err
 		}
-		return c.audit(tx, "auth.settings_update", "auth_settings", "", map[string]any{"requireSso": b.RequireSSO, "requireMfa": b.RequireMFA})
+		return c.audit(tx, "auth.settings_update", "auth_settings", "", map[string]any{"requireSso": b.RequireSSO,
+			"requireMfa": b.RequireMFA, "changed": changed})
 	})
 	if err != nil {
 		return err
 	}
+	// This replica stops answering from the old policy at once; the others follow within
+	// authPolicyTTL.
+	s.authPolicy.Store(nil)
 	writeJSON(c.w, http.StatusOK, b)
 	return nil
 }

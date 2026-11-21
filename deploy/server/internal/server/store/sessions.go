@@ -7,9 +7,6 @@ import (
 	"time"
 )
 
-// SessionLifetime is how long a session lasts after login, however active it is.
-const SessionLifetime = 7 * 24 * time.Hour
-
 // CreateSession stores a session for user, keyed by the SHA-256 of its cookie value.
 func CreateSession(ctx context.Context, db DB, userID int64, hash []byte) error {
 	return createSession(ctx, db, userID, hash, "password")
@@ -21,9 +18,12 @@ func CreateSSOSession(ctx context.Context, db DB, userID int64, hash []byte) err
 	return createSession(ctx, db, userID, hash, "oidc")
 }
 
+// createSession reads the absolute lifetime from the sign-in policy in the same statement
+// (ADR 0057), so every replica stamps the current value on a new session with no cache to go
+// stale and no extra round trip.
 func createSession(ctx context.Context, db DB, userID int64, hash []byte, via string) error {
 	_, err := db.Exec(ctx, `INSERT INTO sessions (id_hash, user_id, expires_at, via)
-		VALUES ($1, $2, now() + $3::bigint * interval '1 second', $4)`, hash, userID, int64(SessionLifetime/time.Second), via)
+		VALUES ($1, $2, now() + (SELECT session_absolute_hours FROM auth_settings) * interval '1 hour', $3)`, hash, userID, via)
 	return err
 }
 

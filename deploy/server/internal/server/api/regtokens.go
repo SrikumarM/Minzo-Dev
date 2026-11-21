@@ -105,9 +105,13 @@ func (s *Server) createRegToken(c *call) error {
 	if err != nil {
 		return err
 	}
+	st, err := s.policy(c.ctx())
+	if err != nil {
+		return err
+	}
 	now := time.Now()
-	if b.ExpiresAt == nil || !b.ExpiresAt.After(now) || b.ExpiresAt.After(now.AddDate(0, 0, 365)) {
-		return badRequest("expiresAt must be a time in the next 365 days")
+	if b.ExpiresAt == nil || !b.ExpiresAt.After(now) || b.ExpiresAt.After(now.AddDate(0, 0, st.TokenMaxDays)) {
+		return badRequest("expiresAt must be a time in the next %d days", st.TokenMaxDays)
 	}
 	t.AutoCreate, t.ExpiresAt = b.AutoCreate, *b.ExpiresAt
 	value, hash := auth.NewRegToken()
@@ -195,16 +199,20 @@ func (s *Server) editRegToken(c *call) error {
 	return nil
 }
 
-// rotateRegToken gives the token a new value and a fresh 365-day expiry; the old value stops at
-// once, and the agents it registered keep their own secrets (plan R36). A revoked token stays
-// revoked.
+// rotateRegToken gives the token a new value and a fresh expiry, the sign-in policy's maximum
+// token lifetime; the old value stops at once, and the agents it registered keep their own
+// secrets (plan R36). A revoked token stays revoked.
 func (s *Server) rotateRegToken(c *call) error {
 	id, err := pathID(c, "id")
 	if err != nil {
 		return notFound("registration token")
 	}
+	st, err := s.policy(c.ctx())
+	if err != nil {
+		return err
+	}
 	value, hash := auth.NewRegToken()
-	expires := time.Now().AddDate(0, 0, 365)
+	expires := time.Now().AddDate(0, 0, st.TokenMaxDays)
 	var t store.RegToken
 	err = s.tx(c, func(tx pgx.Tx) error {
 		if err := c.hold(tx); err != nil {

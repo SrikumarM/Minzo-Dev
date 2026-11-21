@@ -17,6 +17,14 @@ import (
 	"minzo.dev/minzo/internal/server/store"
 )
 
+// requireMFA is the default sign-in policy with the two-step switch set: every policy number is
+// outside its range in the zero value, which the table's CHECK constraints refuse (ADR 0057).
+func requireMFA(on bool) store.AuthSettings {
+	st := store.AuthDefaults
+	st.RequireMFA = on
+	return st
+}
+
 // ssoMatrixRows are the matrix rows of the sign-in routes; matrixRows appends them. The provider
 // routes use an issuer on loopback without "allow private", so Test never leaves the host.
 func ssoMatrixRows() []matrixRow {
@@ -208,10 +216,10 @@ func TestOIDCSignIn(t *testing.T) {
 	}
 
 	// An SSO session is not asked for the local second factor, even when it is required.
-	store.SetAuthSettings(ctx, e.pool, store.AuthSettings{RequireMFA: true})
+	store.SetAuthSettings(ctx, e.pool, requireMFA(true))
 	_, c := e.signIn("/", nil)
 	e.do(req{method: "GET", path: "/api/projects", cookie: c}).want(http.StatusOK)
-	store.SetAuthSettings(ctx, e.pool, store.AuthSettings{})
+	store.SetAuthSettings(ctx, e.pool, requireMFA(false))
 
 	// An open redirect in next is dropped.
 	if res, _ := e.signIn("//evil.example/x", nil); res.Header.Get("Location") != "/" {
@@ -485,7 +493,7 @@ func TestRequireMFAAndReset(t *testing.T) {
 		t.Fatalf("reset rows %+v", es)
 	}
 	// Not required: turning off needs a valid code.
-	store.SetAuthSettings(ctx, e.pool, store.AuthSettings{})
+	store.SetAuthSettings(ctx, e.pool, requireMFA(false))
 	secret, _ = enrol(e, c)
 	e.do(req{method: "DELETE", path: "/api/me/mfa", cookie: c, csrf: true, body: map[string]string{"code": "000000"}}).want(http.StatusBadRequest)
 	e.do(req{method: "DELETE", path: "/api/me/mfa", cookie: c, csrf: true, body: map[string]string{"code": auth.TOTPCode(secret, time.Now().Add(30*time.Second))}}).want(http.StatusNoContent)
@@ -590,7 +598,7 @@ func TestMFASelfReset(t *testing.T) {
 	c := e.session(u)
 	other := e.session(u)
 	secret, codes := enrol(e, c)
-	store.SetAuthSettings(ctx, e.pool, store.AuthSettings{RequireMFA: true})
+	store.SetAuthSettings(ctx, e.pool, requireMFA(true))
 	reset := func(pw, code string) resp {
 		return e.do(req{method: "POST", path: "/api/me/mfa/reset", cookie: c, csrf: true, body: map[string]string{"password": pw, "code": code}})
 	}

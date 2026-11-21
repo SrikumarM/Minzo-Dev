@@ -105,12 +105,14 @@ func badName(field string) error {
 	return badRequest("%s must be 1 to 64 characters from A-Z, a-z, 0-9, '.', '_' and '-', starting with a letter or digit", field)
 }
 
-func checkPassword(field, p string) error {
+// checkPassword refuses a password shorter than min, which is the sign-in policy's
+// password_min_length (at least 12, ADR 0057), or longer than 256.
+func checkPassword(field, p string, min int) error {
 	if !utf8.ValidString(p) {
 		return badRequest("%s must be valid UTF-8", field)
 	}
-	if n := utf8.RuneCountInString(p); n < 12 || n > 256 {
-		return badRequest("%s must be 12 to 256 characters", field)
+	if n := utf8.RuneCountInString(p); n < min || n > 256 {
+		return badRequest("%s must be %d to 256 characters", field, min)
 	}
 	return nil
 }

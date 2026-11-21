@@ -37,7 +37,11 @@ func (s *Server) changePassword(c *call) error {
 	if err := decode(c, &b); err != nil {
 		return err
 	}
-	if err := checkPassword("newPassword", b.NewPassword); err != nil {
+	st, err := s.policy(c.ctx())
+	if err != nil {
+		return err
+	}
+	if err := checkPassword("newPassword", b.NewPassword, st.PasswordMinLength); err != nil {
 		return err
 	}
 	if b.NewPassword == b.CurrentPassword {

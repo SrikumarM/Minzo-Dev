@@ -60,16 +60,20 @@ func (s *Server) createToken(c *call) error {
 	if n := utf8.RuneCountInString(b.Name); n < 1 || n > 100 {
 		return badRequest("name must be 1 to 100 characters")
 	}
-	days := 90
+	st, err := s.policy(c.ctx())
+	if err != nil {
+		return err
+	}
+	days := st.TokenDefaultDays
 	if b.ExpiresInDays != nil {
 		days = *b.ExpiresInDays
 	}
-	if days < 1 || days > 365 {
-		return badRequest("expiresInDays must be 1 to 365")
+	if days < 1 || days > st.TokenMaxDays {
+		return badRequest("expiresInDays must be 1 to %d", st.TokenMaxDays)
 	}
 	value, hash := auth.NewToken()
 	var t store.Token
-	err := s.tx(c, func(tx pgx.Tx) (err error) {
+	err = s.tx(c, func(tx pgx.Tx) (err error) {
 		if err := c.hold(tx); err != nil {
 			return err
 		}

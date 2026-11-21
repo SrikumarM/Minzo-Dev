@@ -97,6 +97,14 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 		if name == "0022_global_template_libraries.sql" {
 			logTemplateRenames(ctx, pool, log)
 		}
+		// This server's CI_SESSION_TTL becomes the stored idle timeout once; the database value
+		// wins from then on (ADR 0057).
+		if name == "0036_auth_policy.sql" {
+			if err := store.SeedSessionIdle(ctx, pool, cfg.SessionTTL); err != nil {
+				return err
+			}
+			log.Info("seeded the sign-in policy's idle timeout from CI_SESSION_TTL", "idle", cfg.SessionTTL)
+		}
 	}
 	roles, err := rbac.NewCache(ctx, pool)
 	if err != nil {
@@ -178,7 +186,13 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				if err := store.DeleteExpired(ctx, pool, cfg.SessionTTL); err != nil && ctx.Err() == nil {
+				// The stored idle timeout, not CI_SESSION_TTL: housekeeping must not delete a
+				// session the policy still accepts (ADR 0057).
+				idle := cfg.SessionTTL
+				if st, err := store.GetAuthSettings(ctx, pool); err == nil {
+					idle = st.Idle()
+				}
+				if err := store.DeleteExpired(ctx, pool, idle); err != nil && ctx.Err() == nil {
 					log.Error("housekeeping", "err", err)
 				}
 			}

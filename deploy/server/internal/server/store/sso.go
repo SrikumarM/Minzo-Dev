@@ -13,22 +13,146 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// AuthSettings are the sign-in settings (ADR 0048).
+// AuthSettings are the sign-in settings and the sign-in policy (ADR 0048, ADR 0057): the one row
+// of auth_settings. The numbers were constants in the binary until ADR 0057; each one now has a
+// range it may move in, which AuthRanges holds and the table's CHECK constraints repeat.
 type AuthSettings struct {
 	RequireSSO bool `json:"requireSso"`
 	RequireMFA bool `json:"requireMfa"`
+
+	PasswordMinLength     int `json:"passwordMinLength"`
+	SessionIdleMinutes    int `json:"sessionIdleMinutes"`
+	SessionAbsoluteHours  int `json:"sessionAbsoluteHours"`
+	TokenDefaultDays      int `json:"tokenDefaultDays"`
+	TokenMaxDays          int `json:"tokenMaxDays"`
+	LoginLimitAddress     int `json:"loginLimitAddress"`
+	LoginLimitUserAddress int `json:"loginLimitUserAddress"`
+	LoginLimitUser        int `json:"loginLimitUser"`
 }
 
-// GetAuthSettings returns the sign-in settings.
+// AuthDefaults is the policy a fresh database holds: the value each number had as a constant
+// before ADR 0057, so an upgrade changes nothing. TestAuthDefaultsMatchMigration checks it against
+// the column defaults.
+var AuthDefaults = AuthSettings{
+	PasswordMinLength: 12, SessionIdleMinutes: 720, SessionAbsoluteHours: 168,
+	TokenDefaultDays: 90, TokenMaxDays: 365,
+	LoginLimitAddress: 5, LoginLimitUserAddress: 5, LoginLimitUser: 50,
+}
+
+// Idle is the idle timeout of a session.
+func (s AuthSettings) Idle() time.Duration { return time.Duration(s.SessionIdleMinutes) * time.Minute }
+
+// Lifetime is how long a session lasts after login, however active it is.
+func (s AuthSettings) Lifetime() time.Duration {
+	return time.Duration(s.SessionAbsoluteHours) * time.Hour
+}
+
+// AuthRange is one policy number: its JSON key, its column, the range it may move in, and the
+// field it names. Min is a floor, not a suggestion: the settings replaced constants a holder of
+// auth.manage could not weaken, so none of them may be switched off or widened without limit.
+type AuthRange struct {
+	Key, Column string
+	Min, Max    int
+	Field       func(*AuthSettings) *int
+}
+
+// AuthRanges is every policy number, in the order the Policy tab shows them.
+var AuthRanges = []AuthRange{
+	{"passwordMinLength", "password_min_length", 12, 128, func(s *AuthSettings) *int { return &s.PasswordMinLength }},
+	{"sessionIdleMinutes", "session_idle_minutes", 5, 10080, func(s *AuthSettings) *int { return &s.SessionIdleMinutes }},
+	{"sessionAbsoluteHours", "session_absolute_hours", 1, 720, func(s *AuthSettings) *int { return &s.SessionAbsoluteHours }},
+	{"tokenDefaultDays", "token_default_days", 1, 365, func(s *AuthSettings) *int { return &s.TokenDefaultDays }},
+	{"tokenMaxDays", "token_max_days", 1, 365, func(s *AuthSettings) *int { return &s.TokenMaxDays }},
+	{"loginLimitAddress", "login_limit_address", 1, 100, func(s *AuthSettings) *int { return &s.LoginLimitAddress }},
+	{"loginLimitUserAddress", "login_limit_user_address", 1, 100, func(s *AuthSettings) *int { return &s.LoginLimitUserAddress }},
+	{"loginLimitUser", "login_limit_user", 1, 1000, func(s *AuthSettings) *int { return &s.LoginLimitUser }},
+}
+
+// ErrAuthRange reports a policy number outside its range; Range names which.
+type ErrAuthRange struct {
+	Range AuthRange
+	Value int
+}
+
+func (e *ErrAuthRange) Error() string {
+	return fmt.Sprintf("%s must be %d to %d", e.Range.Key, e.Range.Min, e.Range.Max)
+}
+
+// CheckAuthSettings reports the first policy number outside its range, or a default longer than
+// the maximum, which would make every token creation fail. The table's CHECK constraints refuse
+// the same values, so a writer that skips this still cannot store them.
+func CheckAuthSettings(s AuthSettings) error {
+	for _, r := range AuthRanges {
+		if v := *r.Field(&s); v < r.Min || v > r.Max {
+			return &ErrAuthRange{Range: r, Value: v}
+		}
+	}
+	if s.TokenDefaultDays > s.TokenMaxDays {
+		return errors.New("tokenDefaultDays must not be more than tokenMaxDays")
+	}
+	return nil
+}
+
+// AuthChanges names the keys that differ between before and after, in AuthRanges order with the
+// two switches first; the auth.settings_update audit row carries them.
+func AuthChanges(before, after AuthSettings) []string {
+	keys := []string{}
+	if before.RequireSSO != after.RequireSSO {
+		keys = append(keys, "requireSso")
+	}
+	if before.RequireMFA != after.RequireMFA {
+		keys = append(keys, "requireMfa")
+	}
+	for _, r := range AuthRanges {
+		if *r.Field(&before) != *r.Field(&after) {
+			keys = append(keys, r.Key)
+		}
+	}
+	return keys
+}
+
+var authCols = func() string {
+	cols := "require_sso, require_mfa"
+	for _, r := range AuthRanges {
+		cols += ", " + r.Column
+	}
+	return cols
+}()
+
+// GetAuthSettings returns the sign-in settings and the policy.
 func GetAuthSettings(ctx context.Context, db DB) (AuthSettings, error) {
 	var s AuthSettings
-	err := db.QueryRow(ctx, "SELECT require_sso, require_mfa FROM auth_settings").Scan(&s.RequireSSO, &s.RequireMFA)
+	dest := []any{&s.RequireSSO, &s.RequireMFA}
+	for _, r := range AuthRanges {
+		dest = append(dest, r.Field(&s))
+	}
+	err := db.QueryRow(ctx, "SELECT "+authCols+" FROM auth_settings").Scan(dest...)
 	return s, err
 }
 
-// SetAuthSettings replaces the sign-in settings.
+// SetAuthSettings replaces the sign-in settings and the policy. A value outside its range is
+// refused by the table's CHECK constraints.
 func SetAuthSettings(ctx context.Context, db DB, s AuthSettings) error {
-	_, err := db.Exec(ctx, "UPDATE auth_settings SET require_sso = $1, require_mfa = $2, updated_at = now()", s.RequireSSO, s.RequireMFA)
+	set, args := "require_sso = $1, require_mfa = $2", []any{s.RequireSSO, s.RequireMFA}
+	for _, r := range AuthRanges {
+		args = append(args, *r.Field(&s))
+		set += fmt.Sprintf(", %s = $%d", r.Column, len(args))
+	}
+	_, err := db.Exec(ctx, "UPDATE auth_settings SET "+set+", updated_at = now()", args...)
+	return err
+}
+
+// SeedSessionIdle writes minutes into session_idle_minutes, so the CI_SESSION_TTL of the server
+// that first applies migration 0036 becomes the stored policy. The database value wins from then
+// on (docs/configuration.md), and a value outside the column's range is left alone rather than
+// stopping the server.
+func SeedSessionIdle(ctx context.Context, db DB, idle time.Duration) error {
+	m := int(idle / time.Minute)
+	r := AuthRanges[slices.IndexFunc(AuthRanges, func(r AuthRange) bool { return r.Key == "sessionIdleMinutes" })]
+	if m < r.Min || m > r.Max {
+		return nil
+	}
+	_, err := db.Exec(ctx, "UPDATE auth_settings SET session_idle_minutes = $1, updated_at = now()", m)
 	return err
 }
 

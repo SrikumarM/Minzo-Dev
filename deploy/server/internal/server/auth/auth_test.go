@@ -19,6 +19,11 @@ import (
 
 var ctx = context.Background()
 
+// fixedIdle is an Authenticator.Idle that ignores the sign-in policy.
+func fixedIdle(d time.Duration) func(context.Context) time.Duration {
+	return func(context.Context) time.Duration { return d }
+}
+
 func TestPassword(t *testing.T) {
 	h, err := auth.HashPassword(ctx, "correct horse battery")
 	if err != nil {
@@ -134,7 +139,7 @@ func TestAuthenticate(t *testing.T) {
 	token, th := auth.NewToken()
 	store.CreateSession(ctx, pool, u.ID, sh)
 	tok, _ := store.CreateToken(ctx, pool, u.ID, "ci", th, 90)
-	a := &auth.Authenticator{DB: pool, Idle: time.Hour}
+	a := &auth.Authenticator{DB: pool, Idle: fixedIdle(time.Hour)}
 
 	req := func(authz, sess string) *http.Request {
 		r := httptest.NewRequest("GET", "/api/me", nil)
@@ -170,7 +175,7 @@ func TestAuthenticate(t *testing.T) {
 	}
 
 	// A bearer value without the prefix is refused before the database is asked.
-	closed := &auth.Authenticator{DB: storetest.New(t), Idle: time.Hour}
+	closed := &auth.Authenticator{DB: storetest.New(t), Idle: fixedIdle(time.Hour)}
 	closed.DB.(interface{ Close() }).Close()
 	if _, err := closed.Authenticate(req("Bearer junk", "")); !errors.Is(err, auth.ErrUnauthenticated) {
 		t.Fatalf("junk bearer on a closed pool: %v", err)

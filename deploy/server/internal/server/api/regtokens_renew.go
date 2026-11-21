@@ -28,8 +28,12 @@ func (s *Server) renewRegToken(c *call) error {
 	if err := decode(c, &b); err != nil {
 		return err
 	}
-	if b.Days < 1 || b.Days > 365 {
-		return badRequest("days must be from 1 to 365")
+	st, err := s.policy(c.ctx())
+	if err != nil {
+		return err
+	}
+	if b.Days < 1 || b.Days > st.TokenMaxDays {
+		return badRequest("days must be from 1 to %d", st.TokenMaxDays)
 	}
 	expires := time.Now().AddDate(0, 0, b.Days)
 	var out store.RegToken

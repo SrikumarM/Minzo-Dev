@@ -104,14 +104,18 @@ func (s *Server) login(c *call) error {
 // username: one address adds at most 5 a minute to a user's count and cannot lock that user out.
 // The address key is skipped for password changes, which count against the username limits only.
 func (s *Server) limit(ctx context.Context, userID int64, username, addr string, withAddr bool) error {
+	st, err := s.policy(ctx)
+	if err != nil {
+		return err
+	}
 	name, from := strings.ToLower(username), limitAddr(addr)
 	keys := []struct {
 		kind, key string
 		max       int
 	}{
-		{"address", "a:" + from, 5},
-		{"user_address", "ua:" + name + "|" + from, 5},
-		{"user", "u:" + name, 50},
+		{"address", "a:" + from, st.LoginLimitAddress},
+		{"user_address", "ua:" + name + "|" + from, st.LoginLimitUserAddress},
+		{"user", "u:" + name, st.LoginLimitUser},
 	}
 	for _, k := range keys {
 		if k.kind == "address" && !withAddr {

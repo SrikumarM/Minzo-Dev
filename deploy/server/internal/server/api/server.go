@@ -15,6 +15,7 @@ import (
 	"net/netip"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -52,6 +53,9 @@ type Server struct {
 	agentReleases map[string]protocol.AgentUpdate
 	releaseErrors map[string]error
 	hashes        hashCache
+	// authPolicy caches the sign-in policy for authPolicyTTL, because a policy value is read on
+	// nearly every request (ADR 0057). setAuthSettings clears it on this replica.
+	authPolicy atomic.Pointer[cachedPolicy]
 	// checkSlots bounds the pipeline checks that reach a git host at once on this replica.
 	checkSlots chan struct{}
 }
@@ -168,9 +172,17 @@ func newServer(pool *pgxpool.Pool, roles *rbac.Cache, o Options, extra ...route)
 	if o.LostClaim == 0 {
 		o.LostClaim = 30 * time.Second
 	}
-	s := &Server{pool: pool, rbac: roles, authn: &auth.Authenticator{DB: pool, Idle: o.SessionTTL},
+	s := &Server{pool: pool, rbac: roles,
 		proxies: o.TrustedProxies, log: o.Log, mux: http.NewServeMux(), disp: dispatcher.New(pool, o.Hub, o.Log, o.Sealer), opts: o, oidc: o.OIDC,
 		checkSlots: make(chan struct{}, maxChecksRunning)}
+	// The idle timeout is the sign-in policy's; CI_SESSION_TTL stands in only while the policy
+	// cannot be read, which is a database the next statement would fail on anyway (ADR 0057).
+	s.authn = &auth.Authenticator{DB: pool, Idle: func(ctx context.Context) time.Duration {
+		if st, err := s.policy(ctx); err == nil {
+			return st.Idle()
+		}
+		return o.SessionTTL
+	}}
 	s.routes = append(s.table(), extra...)
 	for _, rt := range s.routes {
 		s.mux.HandleFunc(rt.Method+" "+rt.Pattern, s.handle(rt))
