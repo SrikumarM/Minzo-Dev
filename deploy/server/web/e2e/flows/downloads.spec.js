@@ -51,3 +51,41 @@ test('a package row shows platform, version, size, SHA-256 with Copy, and a Down
   // The commands use the configured server address from the listing.
   await expect(page.getByLabel('Linux (run as root) install commands', { exact: true })).toContainText('https://ci.example.test/download/install-agent.sh');
 });
+
+// The Versions tab (ADR 0058): a real upload against the harness server, which has an object
+// store, so the whole path is exercised -- the browser's own name check, the stored file, the row
+// with its fleet counts, and the delete.
+test('the Versions tab uploads an agent file, lists it and deletes it', async ({ page }) => {
+  await page.goto('/agents/downloads');
+  await page.getByRole('navigation', { name: 'Downloads' }).getByRole('link', { name: 'Versions' }).click();
+  await expect(page).toHaveURL(/\/agents\/downloads\/versions$/);
+  await expect(page.getByText('No agent version has been uploaded.')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Upload version' }).click();
+  const dialog = page.getByRole('dialog');
+  // A name that is not one of the five is refused in the browser, so nothing is sent.
+  await dialog.locator('input[type=file]').setInputFiles({ name: 'minzo-server', mimeType: 'application/octet-stream', buffer: Buffer.from('nope') });
+  await expect(dialog).toContainText('is not one of');
+  await expect(dialog.getByRole('button', { name: 'Upload' })).toBeDisabled();
+
+  // A real Linux binary name with an ELF header goes through.
+  const elf = Buffer.concat([Buffer.from([0x7f]), Buffer.from('ELF'), Buffer.from('e2e binary')]);
+  await dialog.locator('input[type=file]').setInputFiles({ name: 'minzo-client-linux-amd64-9.9.0', mimeType: 'application/octet-stream', buffer: elf });
+  await expect(dialog.getByRole('row', { name: /minzo-client-linux-amd64-9\.9\.0/ })).toContainText('9.9.0');
+  await dialog.getByRole('button', { name: 'Upload' }).click();
+
+  const row = page.getByRole('row', { name: /9\.9\.0/ });
+  await expect(row).toContainText('minzo-client-linux-amd64');
+  await expect(row).toContainText('0 running');
+  // It is served under its versioned name, streamed from the bucket rather than redirected.
+  const got = await page.request.get('/download/minzo-client-linux-amd64-9.9.0', { maxRedirects: 0 });
+  expect(got.status()).toBe(200);
+  expect(Buffer.from(await got.body()).equals(elf)).toBe(true);
+
+  // The 409 on a re-upload is not driven here: the refused request logs a console error, which
+  // this harness treats as a failure. It is covered by TestUploadAgentVersion.
+
+  await row.getByRole('button', { name: 'Delete version 9.9.0' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete version' }).click();
+  await expect(page.getByText('No agent version has been uploaded.')).toBeVisible();
+});
