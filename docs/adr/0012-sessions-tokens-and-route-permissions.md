@@ -32,7 +32,7 @@ changing sign-in, or running more than one replica. The roles and the permission
 
 - A browser signs in with `POST /api/auth/login` and gets the cookie `__Host-ci_session`
   (`Path=/`, `HttpOnly`, `Secure`, `SameSite=Strict`). The cookie holds 32 random bytes; the
-  `sessions` row holds their SHA-256. A session ends `CI_SESSION_TTL` after the last request
+  `sessions` row holds their SHA-256. A session ends `MZ_SESSION_TTL` after the last request
   (default `12h`), 7 days after login, at logout, when the user is disabled or an admin resets
   their password, or when the user changes their password in another session.
 - A script sends `Authorization: Bearer mzt_<43 characters>`. The `api_tokens` row holds the
@@ -49,7 +49,7 @@ changing sign-in, or running more than one replica. The roles and the permission
   username from all addresses, counted in that order and stopping at the first limit passed, so a
   refused attempt never counts against the username and one address cannot lock another user out.
   An IPv6 client is counted by its /64. The client address is the TCP peer, or, when the peer
-  is in `CI_TRUSTED_PROXIES`, the rightmost `X-Forwarded-For` entry outside that list.
+  is in `MZ_TRUSTED_PROXIES`, the rightmost `X-Forwarded-For` entry outside that list.
 
 **Permissions**
 
@@ -111,7 +111,7 @@ changing sign-in, or running more than one replica. The roles and the permission
 - Handlers on project-scoped routes without `{p}` in the path must call `Principal.Can` themselves;
   a missing call is caught only by the matrix test's project-only caller.
 - User creation and password reset cannot be scripted with a token.
-- Behind a proxy, `CI_TRUSTED_PROXIES` must be set, or every caller shares the proxy's login limit.
+- Behind a proxy, `MZ_TRUSTED_PROXIES` must be set, or every caller shares the proxy's login limit.
 
 ## Revisit when
 

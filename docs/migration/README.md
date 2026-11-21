@@ -213,7 +213,7 @@ What the tool does per tier:
 | T2, T3 | Same | Runs: every T2 and T3 task has shipped |
 | Cloud | Same, plus a `# TODO(ci-migrate):` noting that it needs a cloud provider adapter (backlog) | Compile error until an adapter exists |
 | Svc | Same, plus a TODO naming the platform service it needs (the Note column of [task-map.md](task-map.md)) | Compile error until that service exists |
-| Gated | Same, plus a TODO warning that it logs in to another machine | Rejected unless an admin sets `CI_ALLOW_REMOTE_LOGIN_TASKS=true` |
+| Gated | Same, plus a TODO warning that it logs in to another machine | Rejected unless an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true` |
 | Dep | Rename to the deprecated twin **and** add a TODO naming the replacement task when the Note column of [task-map.md](task-map.md) names one ("use ..."), else saying it is not planned | Compile error (not planned) |
 
 A TODO left in the output makes the exit code `2`.
@@ -285,7 +285,7 @@ done
 - **No hosted agents.** Every `vmImage` needs a self-hosted pool.
 - **Unsupported features stay unsupported**: canary, Kubernetes environment resources, `resources.builds|packages|webhooks`, `checkout.lfs`, Windows container jobs.
 - **Tiers.** Tasks that map to Cloud, Svc or Dep names do not compile; Gated tasks compile only
-  when an admin sets `CI_ALLOW_REMOTE_LOGIN_TASKS=true`. Every T1, T2 and T3 task runs.
+  when an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`. Every T1, T2 and T3 task runs.
 - **Source versions.** Inputs are cloned from the latest source version. An input that only an
   older version had fails at compile time.
 - **Formatting.** The output is written by a YAML encoder. Comments, key order and block-scalar

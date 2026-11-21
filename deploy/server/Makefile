@@ -14,7 +14,7 @@ build:
 	go build -ldflags "$(LDFLAGS)" -o bin/ ./cmd/...
 
 test:
-	@[ -n "$$CI_TEST_DATABASE_URL" ] || echo "NOTE: CI_TEST_DATABASE_URL is not set, so the database tests, including the RBAC matrix, are SKIPPED. Run scripts/testdb.sh start first." >&2
+	@[ -n "$$MZ_TEST_DATABASE_URL" ] || echo "NOTE: MZ_TEST_DATABASE_URL is not set, so the database tests, including the RBAC matrix, are SKIPPED. Run scripts/testdb.sh start first." >&2
 	go test ./...
 
 lint:

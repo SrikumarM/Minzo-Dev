@@ -18,8 +18,8 @@ import (
 	"minzo.dev/minzo/migrations"
 )
 
-// ErrMasterKey refuses a backup made under another CI_MASTER_KEY until the caller acknowledges it.
-var ErrMasterKey = errors.New("this backup was made with a different CI_MASTER_KEY: connection credentials, secrets and secure files in it will not decrypt with this server's key")
+// ErrMasterKey refuses a backup made under another MZ_MASTER_KEY until the caller acknowledges it.
+var ErrMasterKey = errors.New("this backup was made with a different MZ_MASTER_KEY: connection credentials, secrets and secure files in it will not decrypt with this server's key")
 
 // Check refuses a backup this server cannot restore: one with a newer schema, or, unless
 // acknowledged, one made under another master key. masterKey empty skips the master key check.

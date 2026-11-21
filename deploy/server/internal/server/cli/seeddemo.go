@@ -39,16 +39,16 @@ func seedDemo(ctx context.Context, args []string, getenv func(string) string, st
 	if err != nil {
 		return exit(log, err)
 	}
-	key, err := base64.StdEncoding.DecodeString(getenv("CI_MASTER_KEY"))
+	key, err := base64.StdEncoding.DecodeString(getenv("MZ_MASTER_KEY"))
 	if err != nil || len(key) != 32 {
-		return exit(log, fmt.Errorf("CI_MASTER_KEY must be 32 random bytes in base64, such as the output of openssl rand -base64 32"))
+		return exit(log, fmt.Errorf("MZ_MASTER_KEY must be 32 random bytes in base64, such as the output of openssl rand -base64 32"))
 	}
 	pool, err := store.Open(ctx, cfg.DatabaseURL, dbWait)
 	if err != nil {
 		return exit(log, err)
 	}
 	defer pool.Close()
-	reasons, err := demoseed.Check(ctx, pool, *long, getenv("CI_PUBLIC_URL"))
+	reasons, err := demoseed.Check(ctx, pool, *long, getenv("MZ_PUBLIC_URL"))
 	if err != nil {
 		return exit(log, fmt.Errorf("check the database: %w (run minzo-server migrate and bootstrap-admin first)", err))
 	}
@@ -59,7 +59,7 @@ func seedDemo(ctx context.Context, args []string, getenv func(string) string, st
 	if _, err := store.Migrate(ctx, pool, migrations.FS); err != nil {
 		return exit(log, err)
 	}
-	res, err := demoseed.Seed(ctx, pool, demoseed.Options{MasterKey: key, Password: getenv("CI_DEMO_PASSWORD")})
+	res, err := demoseed.Seed(ctx, pool, demoseed.Options{MasterKey: key, Password: getenv("MZ_DEMO_PASSWORD")})
 	if err != nil {
 		return exit(log, err)
 	}

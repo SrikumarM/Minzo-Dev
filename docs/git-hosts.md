@@ -67,7 +67,7 @@ Each connection has a `triggerMode` ([api/rest.md](api/rest.md#apiconnections)).
 
 | Mode | How changes arrive | Use when |
 |---|---|---|
-| `webhook` (default) | The host calls `POST /api/hooks/{connectionId}`. Runs start within seconds. No API calls. | The host can reach `CI_PUBLIC_URL`. |
+| `webhook` (default) | The host calls `POST /api/hooks/{connectionId}`. Runs start within seconds. No API calls. | The host can reach `MZ_PUBLIC_URL`. |
 | `poll` | The server asks the host every `pollIntervalSeconds`, over outbound HTTPS only. | Nothing inbound is allowed, for example a server on an internal network and a cloud-hosted git host. |
 | `both` | Webhooks start runs; polling catches the changes whose webhooks were lost. | Webhooks work, but runs must not be lost while the server is down or a delivery fails. |
 
@@ -78,7 +78,7 @@ Rules:
 - In `webhook` mode a delivery that never arrives is lost, unless the host redelivers it or a user queues the run by hand. This is [TD-21](tech-debt.md#register). `both` mode closes the gap.
 - A run started from a poll is the same as one started from a webhook: same filters, same `Build.Reason`, same variables. The only differences are latency and batching ([section 3.4](#34-polling-compared-with-webhooks)).
 
-A `webhook` connection that has a pipeline older than 15 minutes and has never received a verified delivery is flagged "No webhook received" on the Connections screen ([ADR 0044](adr/0044-silent-webhook-connections-warn-and-suggest-poll.md)). It usually means the host cannot reach `CI_PUBLIC_URL`: a cloud host and a server on an internal network. Edit the connection and choose `poll` (or `both`, once the host can reach the server). Poll health then shows the last poll or its error. Remember the baseline ([section 3.3](#33-baseline-on-the-first-poll)): switching from `webhook` to `poll` records the refs as they are and builds nothing, so push again after the first poll.
+A `webhook` connection that has a pipeline older than 15 minutes and has never received a verified delivery is flagged "No webhook received" on the Connections screen ([ADR 0044](adr/0044-silent-webhook-connections-warn-and-suggest-poll.md)). It usually means the host cannot reach `MZ_PUBLIC_URL`: a cloud host and a server on an internal network. Edit the connection and choose `poll` (or `both`, once the host can reach the server). Poll health then shows the last poll or its error. Remember the baseline ([section 3.3](#33-baseline-on-the-first-poll)): switching from `webhook` to `poll` records the refs as they are and builds nothing, so push again after the first poll.
 
 When the host cannot reach the server, the preferred fix is a reverse proxy that publishes only the webhook path ([section 8](#8-reaching-the-server-through-a-dmz-proxy)). It keeps runs starting within seconds and costs no API calls. Use `poll` only where no inbound path is allowed.
 
@@ -179,7 +179,7 @@ Path filters on a repository resource's `trigger` follow the push rows of the ta
 ### 3.5 Interval and rate limits
 
 - `pollIntervalSeconds` defaults to 60. The floor is 30; the API rejects a lower value.
-- `CI_GIT_POLL_WORKERS` (default 4, 1 to 64) caps concurrent polls per replica ([configuration.md](configuration.md)).
+- `MZ_GIT_POLL_WORKERS` (default 4, 1 to 64) caps concurrent polls per replica ([configuration.md](configuration.md)).
 - Each poll of a repository costs one `git ls-remote` and, on hosts with pull requests, one pull request list call.
 
 | Host | Budget | Effect at the 60 s default |
@@ -248,7 +248,7 @@ For each run on a `github`, `gitlab` or `ms-git-repos` connection with `reportSt
 | Uniqueness | `statusName` is unique among the pipelines that build the same host repository through a `github`, `gitlab` or `ms-git-repos` connection, whether or not that connection reports. Repositories and names are compared after normalizing: lowercase host, path and `statusName`, no trailing `.git`. A pipeline create, or a connection URL change, that collides returns `409 conflict`, so two pipelines never write one required check, even after reporting is switched on later |
 | Commit | A pull request run reports on the pull request's head commit, `System.PullRequest.SourceCommitId` ([variables.md](variables.md)). Every other run reports on the commit it built, `Build.SourceVersion`. A run without a commit, and a redeploy run, is never reported |
 | Repository | The pipeline's own repository only. Repository resources get no status |
-| Link | `<CI_PUBLIC_URL>/runs/<id>`, the run page of the run that owns the status ([web-ui.md](web-ui.md#6-run)). A neutral pass has no link |
+| Link | `<MZ_PUBLIC_URL>/runs/<id>`, the run page of the run that owns the status ([web-ui.md](web-ui.md#6-run)). A neutral pass has no link |
 | Description | A fixed template: `Queued`, `Running`, `Waiting for approval: <environment>`, `Waiting for lock: <environment>`, `Succeeded`, `Succeeded with issues`, `Failed: <stage>`, `Failed`, `Canceled`, `Approval expired`, `Compile failed`, `No changed path matched the filters`. Never variable values, parameters or log text. Cut to 140 characters (GitHub's limit: **TBD**; GitLab allows 255). The approval and lock descriptions are posted since M10 |
 
 `statusName` cannot be changed after creation. To rename the check, register a new pipeline and update the branch protection with it.

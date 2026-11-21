@@ -4,11 +4,11 @@
 # and puts its folder first on PSModulePath, so a bundle runs Import-Module TaskSdk. It has the
 # surface of the Node SDK: it reads the environment contract and writes ##ci[...] logging commands.
 
-# Secrets reach the process as CI_SECRET_<NAME>. They are captured and deleted on import, so a
+# Secrets reach the process as MZ_SECRET_<NAME>. They are captured and deleted on import, so a
 # child process the task starts does not inherit them.
 $script:Secrets = @{}
-foreach ($item in @(Get-ChildItem Env: | Where-Object { $_.Name -like 'CI_SECRET_*' })) {
-    $script:Secrets[$item.Name.Substring('CI_SECRET_'.Length).ToUpperInvariant()] = $item.Value
+foreach ($item in @(Get-ChildItem Env: | Where-Object { $_.Name -like 'MZ_SECRET_*' })) {
+    $script:Secrets[$item.Name.Substring('MZ_SECRET_'.Length).ToUpperInvariant()] = $item.Value
     Remove-Item -LiteralPath ('Env:' + $item.Name)
 }
 
@@ -62,7 +62,7 @@ function Get-TaskVariable {
     param([Parameter(Mandatory)][string]$Name)
     $key = ConvertTo-TaskEnvKey $Name
     if ($script:Secrets.ContainsKey($key)) { return $script:Secrets[$key] }
-    return [Environment]::GetEnvironmentVariable('CI_VAR_' + $key)
+    return [Environment]::GetEnvironmentVariable('MZ_VAR_' + $key)
 }
 
 function Set-TaskVariable {
@@ -80,7 +80,7 @@ function Set-TaskSecret {
 # Data (the others) keyed by the lower-cased field name, such as Auth.token and Data.username.
 function Get-TaskConnection {
     param([Parameter(Mandatory)][Alias('Input')][string]$InputName)
-    $prefix = "CI_CONNECTION_$(ConvertTo-TaskEnvKey $InputName)_"
+    $prefix = "MZ_CONNECTION_$(ConvertTo-TaskEnvKey $InputName)_"
     $url = [Environment]::GetEnvironmentVariable($prefix + 'URL')
     if ($null -eq $url) { throw "the input $InputName names no connection this step received" }
     $conn = [pscustomobject]@{ Url = $url; Scheme = "$([Environment]::GetEnvironmentVariable($prefix + 'SCHEME'))"; Auth = @{}; Data = @{} }

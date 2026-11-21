@@ -74,8 +74,8 @@ func TestApprovalAcceptance(t *testing.T) {
 	l.Close()
 	t.Cleanup(func() { gitCA, hostClient, objectStore = "", http.DefaultClient, nil })
 	gitCA, hostClient, objectStore = host.CAFile, host.Client(), objectstest.New(t)
-	s := startServe(t, map[string]string{"CI_DATABASE_URL": dbURL, "CI_LISTEN": addr, "CI_GIT_CACHE_DIR": t.TempDir(),
-		"CI_PUBLIC_URL": "http://" + addr, "CI_MASTER_KEY": masterKey, "CI_S3_BUCKET": "ci-artifacts"})
+	s := startServe(t, map[string]string{"MZ_DATABASE_URL": dbURL, "MZ_LISTEN": addr, "MZ_GIT_CACHE_DIR": t.TempDir(),
+		"MZ_PUBLIC_URL": "http://" + addr, "MZ_MASTER_KEY": masterKey, "MZ_S3_BUCKET": "ci-artifacts"})
 	e := &gitE2E{t: t, s: s, db: db, host: host, token: tokenOf("admin")}
 	post := func(e *gitE2E, path string, body, out any, want int) {
 		t.Helper()

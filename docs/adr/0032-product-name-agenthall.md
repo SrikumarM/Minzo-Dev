@@ -8,7 +8,7 @@ The product is **AgentHall**. User-facing prose and the web wordmark use that sp
 programs are `agenthall-client`, `agenthall-server` and `agenthall-migrate`; service, account, image and
 configuration-directory identifiers that must be lower case use `agenthall`.
 
-The existing compatibility surface is not renamed: `CI_*` environment settings, `##ci[` logging
+The existing compatibility surface is not renamed: `MZ_*` environment settings, `##ci[` logging
 commands, `ci.agent` container labels and the Go module path then in use stay
 unchanged. The server continues to answer the former `ci-agent-*` download names, and an upgraded
 agent falls back to its former `ci-agent` configuration directory when no AgentHall configuration

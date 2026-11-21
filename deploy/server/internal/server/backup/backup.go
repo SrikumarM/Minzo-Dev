@@ -36,7 +36,7 @@ type Service struct {
 	// S3 is the artifact store's settings: Endpoint and Region are a destination's defaults, and
 	// Bucket is refused as a destination.
 	S3 objects.S3Options
-	// Dir is CI_BACKUP_DIR, the folder local destinations are folders in.
+	// Dir is MZ_BACKUP_DIR, the folder local destinations are folders in.
 	Dir string
 	Log *slog.Logger
 	// Tick is the time between passes [15 s].

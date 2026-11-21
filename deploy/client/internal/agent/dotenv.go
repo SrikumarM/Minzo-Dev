@@ -39,7 +39,7 @@ func CreateDotEnv(dir string) error {
 
 // ParseDotEnv reads KEY=VALUE lines. Blank lines and lines that start with # are skipped, one pair of
 // surrounding quotes is stripped from a value, and nothing is expanded. A line it refuses is named in
-// problems by its number and key, never by its value. A key that starts with CI_ is refused: those
+// problems by its number and key, never by its value. A key that starts with MZ_ is refused: those
 // are the agent's own settings, such as its server and its credentials.
 func ParseDotEnv(text string) (keys []string, env map[string]string, problems []string) {
 	env = map[string]string{}
@@ -57,7 +57,7 @@ func ParseDotEnv(text string) (keys []string, env map[string]string, problems []
 		case !envKey.MatchString(k):
 			problems = append(problems, fmt.Sprintf("line %d: %q is not a variable name", i+1, k))
 			continue
-		case strings.HasPrefix(strings.ToUpper(k), "CI_"):
+		case strings.HasPrefix(strings.ToUpper(k), "MZ_"):
 			problems = append(problems, fmt.Sprintf("line %d: %s is an agent setting and cannot be set here", i+1, k))
 			continue
 		}

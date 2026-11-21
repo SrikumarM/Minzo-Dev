@@ -369,7 +369,7 @@ A change reaches a replica within 5 seconds, which is the policy cache's TTL.
 
 The limits are counted in the order of the table, and counting stops at the first one passed: the server answers `429 rate_limited` without checking the password, and writes one `auth.rate_limited` row (`data.limit`, `data.address`, and the user as target when the username exists) when a limit is first passed in its minute. A refused attempt therefore never counts against the username, so one address adds at most 5 a minute to a user's count and cannot lock that user out. An IPv6 client is counted by its /64. Password changes count against the two username limits.
 
-The client address is the TCP peer, or, when the peer is a trusted proxy (`CI_TRUSTED_PROXIES`, see [configuration.md](configuration.md)), the rightmost `X-Forwarded-For` entry that is not a trusted proxy.
+The client address is the TCP peer, or, when the peer is a trusted proxy (`MZ_TRUSTED_PROXIES`, see [configuration.md](configuration.md)), the rightmost `X-Forwarded-For` entry that is not a trusted proxy.
 
 ### Sessions
 
@@ -381,7 +381,7 @@ A successful login sets a session cookie. Its id is a row in `sessions`.
 | `HttpOnly` | yes: scripts cannot read it |
 | `Secure` | yes: sent over HTTPS only |
 | `SameSite` | `Strict` |
-| Idle timeout | `CI_SESSION_TTL`, default 12 h (see [configuration.md](configuration.md)) |
+| Idle timeout | `MZ_SESSION_TTL`, default 12 h (see [configuration.md](configuration.md)) |
 | Lifetime | 7 days after login, whatever the activity |
 
 The cookie value is 32 random bytes; the `sessions` row stores only its SHA-256. Expiry is decided by the database clock, so every replica agrees. `POST /api/auth/logout` deletes the session. Disabling a user or resetting their password ends all of their sessions.
@@ -492,4 +492,4 @@ Git host settings use the existing events ([git-hosts.md](git-hosts.md#2-trigger
 
 ## Open items
 
-None. Milestone M4 settled the eight items this page listed: project roles lower global ones, the API token endpoints and lifetime, the `CI_SESSION_TTL` default, the CSRF rule for tokens, the forced first password change, the argon2id parameters, the audit read endpoint and the cookie name. See [ADR 0012](adr/0012-sessions-tokens-and-route-permissions.md).
+None. Milestone M4 settled the eight items this page listed: project roles lower global ones, the API token endpoints and lifetime, the `MZ_SESSION_TTL` default, the CSRF rule for tokens, the forced first password change, the argon2id parameters, the audit read endpoint and the cookie name. See [ADR 0012](adr/0012-sessions-tokens-and-route-permissions.md).

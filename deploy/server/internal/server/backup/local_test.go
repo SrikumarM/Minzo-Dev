@@ -67,7 +67,7 @@ func TestLocal(t *testing.T) {
 	if err := (Local{Base: base, Sub: "../x"}).Put(ctx, "k", nil); err == nil {
 		t.Fatal("wrote outside the base")
 	}
-	if err := (Local{Base: filepath.Join(base, "missing"), Sub: "x"}).Put(ctx, "k", nil); err == nil || !strings.Contains(err.Error(), "CI_BACKUP_DIR") {
+	if err := (Local{Base: filepath.Join(base, "missing"), Sub: "x"}).Put(ctx, "k", nil); err == nil || !strings.Contains(err.Error(), "MZ_BACKUP_DIR") {
 		t.Fatal(err)
 	}
 }

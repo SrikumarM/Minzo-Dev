@@ -98,7 +98,7 @@ func (s *Server) agentRelease(ctx context.Context, osName, arch, version string)
 	return rel, nil
 }
 
-// agentDirRelease describes the copy of name in CI_AGENT_DIR. hashCache keeps the digest until the
+// agentDirRelease describes the copy of name in MZ_AGENT_DIR. hashCache keeps the digest until the
 // file's size or modification time changes, so listing a fleet does not rehash the binaries.
 func (s *Server) agentDirRelease(name string) (protocol.AgentUpdate, error) {
 	missing := &apiError{status: http.StatusServiceUnavailable, code: "agent_binary_missing",
@@ -354,7 +354,7 @@ func updateVersionBody(c *call) (string, error) {
 // lockOffer share-locks the uploaded version an offer came from, so a delete cannot remove it
 // between the offer being resolved and the agents being pointed at it.
 //
-// An offer from CI_AGENT_DIR has no row to lock, and nothing can delete it either; it is told
+// An offer from MZ_AGENT_DIR has no row to lock, and nothing can delete it either; it is told
 // apart by its URL, which is the plain name, while an upload's URL always carries its version. A
 // missing row for an uploaded version therefore means a delete won the race, and the caller is
 // refused rather than left asking agents for a version that is gone.

@@ -8,7 +8,7 @@ This record explains how M11 stores variable groups and secure files, how a grou
 
 ## Context
 
-- ADR 0014 added the sealer: AES-256-GCM under `CI_MASTER_KEY`, a version byte, and a purpose string as additional data. It seals `connection.auth`, and since M8 `runVariable.value`. Every replica has it: `serve` refuses to start without the key.
+- ADR 0014 added the sealer: AES-256-GCM under `MZ_MASTER_KEY`, a version byte, and a purpose string as additional data. It seals `connection.auth`, and since M8 `runVariable.value`. Every replica has it: `serve` refuses to start without the key.
 - ADR 0016 masks on the agent only. The masker is seeded with `msg.Secrets`, the job token and the agent secret, and the server stores lines as sent (TD-03). Secret output variables are sealed in `run_variables` but never reach a later job.
 - The job message has carried an empty `secrets` map since M7. `dispatches.message` stores it in plain JSON, and the claim returns it with the envelope added.
 - The compiler already parses `- group: <name>` into `plan.Variable{Group}`; `mergeVariables` skips it. A fork run's dispatch is marked by `fork_environments IS NOT NULL` (ADR 0018).

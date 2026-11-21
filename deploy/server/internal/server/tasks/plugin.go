@@ -73,7 +73,7 @@ var Handlers = []string{"process", "node", "pwsh", "powershell"}
 var Platforms = []string{"linux-x64", "linux-arm64", "windows-x64", "darwin-x64", "darwin-arm64"}
 
 // pluginConnectionKinds are the connection kinds a plugin input may take: those the claim delivers
-// to a step. ssh is left out: remote login stays behind CI_ALLOW_REMOTE_LOGIN_TASKS.
+// to a step. ssh is left out: remote login stays behind MZ_ALLOW_REMOTE_LOGIN_TASKS.
 var pluginConnectionKinds = []string{"registry", "package-feed", "kubernetes", "generic", "git"}
 
 var (

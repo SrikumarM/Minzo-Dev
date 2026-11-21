@@ -24,7 +24,7 @@ anyone working on checkout, service connections or the git proxy.
 ## Decision
 
 - Git credentials are stored only on the server, encrypted (`connections.auth_enc`).
-- The server keeps bare mirrors in `CI_GIT_CACHE_DIR` and exposes them through a smart-HTTP proxy
+- The server keeps bare mirrors in `MZ_GIT_CACHE_DIR` and exposes them through a smart-HTTP proxy
   at `/api/agent/v1/git/{dispatchId}/{alias}.git/...`, implemented with `git http-backend` over
   `net/http/cgi`.
 - The proxy authenticates with the dispatch's **job token**. It serves `upload-pack` only (read),

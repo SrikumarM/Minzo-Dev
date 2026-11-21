@@ -205,17 +205,17 @@ func (f *Fake) Hold() (release func()) {
 	}
 }
 
-// S3 returns a store on a new bucket of the S3-compatible service named by CI_TEST_S3_ENDPOINT
+// S3 returns a store on a new bucket of the S3-compatible service named by MZ_TEST_S3_ENDPOINT
 // (scripts/testdb.sh starts one). Without that variable the test is skipped, unless
-// CI_REQUIRE_S3=1, which scripts/dev.sh sets while the service runs.
+// MZ_REQUIRE_S3=1, which scripts/dev.sh sets while the service runs.
 func S3(t testing.TB) *objects.S3 {
 	t.Helper()
-	endpoint := os.Getenv("CI_TEST_S3_ENDPOINT")
+	endpoint := os.Getenv("MZ_TEST_S3_ENDPOINT")
 	if endpoint == "" {
-		if os.Getenv("CI_REQUIRE_S3") == "1" {
-			t.Fatal("CI_REQUIRE_S3=1 but CI_TEST_S3_ENDPOINT is not set")
+		if os.Getenv("MZ_REQUIRE_S3") == "1" {
+			t.Fatal("MZ_REQUIRE_S3=1 but MZ_TEST_S3_ENDPOINT is not set")
 		}
-		t.Skip("CI_TEST_S3_ENDPOINT is not set; run scripts/testdb.sh start, then the tests through scripts/dev.sh")
+		t.Skip("MZ_TEST_S3_ENDPOINT is not set; run scripts/testdb.sh start, then the tests through scripts/dev.sh")
 	}
 	b := make([]byte, 6)
 	_, _ = rand.Read(b)

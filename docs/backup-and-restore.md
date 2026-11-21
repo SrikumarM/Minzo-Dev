@@ -26,17 +26,17 @@ rather than guessing.
 
 A backup holds the whole database, written by `pg_dump --format=custom`. That includes projects,
 pipelines, runs and their logs, users, roles, sessions, API tokens, the audit log, connections,
-variable groups and secure files (still sealed with `CI_MASTER_KEY`), and the backup settings and
+variable groups and secure files (still sealed with `MZ_MASTER_KEY`), and the backup settings and
 history themselves.
 
 A backup does **not** hold:
 
-- **Artifacts and pipeline caches.** They live in the artifact bucket (`CI_S3_BUCKET`). A restored
+- **Artifacts and pipeline caches.** They live in the artifact bucket (`MZ_S3_BUCKET`). A restored
   run can point at an artifact that retention deleted after the backup was taken. Its download then
   fails, and it cannot be redeployed. Protect that bucket with the storage provider's own
   versioning or replication.
-- **The git mirrors** in `CI_GIT_CACHE_DIR`. The server fetches them again.
-- **Settings in `.env`**, the TLS files and `CI_MASTER_KEY`. Keep a copy of `.env` somewhere safe and
+- **The git mirrors** in `MZ_GIT_CACHE_DIR`. The server fetches them again.
+- **Settings in `.env`**, the TLS files and `MZ_MASTER_KEY`. Keep a copy of `.env` somewhere safe and
   separate.
 
 Who can do what: `backups.view` sees the two screens, `backups.manage` changes destinations and
@@ -75,7 +75,7 @@ Go to **Administration > Database backups > Destinations > Add destination** and
   storage. A lifecycle rule or object lock on it is a good second line of defence.
 - **Prefix** (optional): a folder in the bucket, for example `minzo/prod`.
 - **Region** and **Endpoint** (optional): only when the bucket is somewhere other than the
-  artifact store. Empty uses `CI_S3_REGION` and `CI_S3_ENDPOINT`.
+  artifact store. Empty uses `MZ_S3_REGION` and `MZ_S3_ENDPOINT`.
 
 The server reaches the bucket with the **same credentials as the artifact store**
 (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, or the instance role). Grant those credentials
@@ -87,12 +87,12 @@ No credential is entered in the UI or stored in the database.
 ### Local folder
 
 Since 2026-11-10 ([ADR 0050](adr/0050-local-backup-destinations.md)). A local destination is a
-folder on the server's host, under `CI_BACKUP_DIR` (default `/var/lib/ci/backups`, the `backups`
+folder on the server's host, under `MZ_BACKUP_DIR` (default `/var/lib/ci/backups`, the `backups`
 volume in `docker-compose.yml`).
 
-- **Folder**: a relative path under `CI_BACKUP_DIR`, for example `prod` or `minzo/prod`: up to
+- **Folder**: a relative path under `MZ_BACKUP_DIR`, for example `prod` or `minzo/prod`: up to
   200 letters, digits, `.`, `_`, `-` and `/`. A path that starts with `/`, has a `.` or `..`
-  segment, or leads out of `CI_BACKUP_DIR` through a symlink is refused.
+  segment, or leads out of `MZ_BACKUP_DIR` through a symlink is refused.
 
 The server creates the folders with mode `0700` and the backup files with mode `0600`, owned by the
 server user (uid 65532). Each file is written to a temporary name, synced and renamed, so a file
@@ -130,7 +130,7 @@ server image includes. It dumps the PostgreSQL 16 of the compose file.
 
 Use this path after losing the database or the host, or to move to a new one. You need the
 backup's object key from the job history, or the audit log, or the bucket's listing. You also need
-the private key file, and the old `.env` (at least `CI_MASTER_KEY`).
+the private key file, and the old `.env` (at least `MZ_MASTER_KEY`).
 
 1. Put the old `.env` in place and start **only** the database:
 
@@ -192,17 +192,17 @@ were running are as the backup recorded them, and their agents' reports are refu
 
 ## The master key
 
-Connection credentials, secrets and secure files are sealed with `CI_MASTER_KEY`, and the backup
+Connection credentials, secrets and secure files are sealed with `MZ_MASTER_KEY`, and the backup
 holds them sealed. Each backup records a fingerprint (an HMAC) of the master key, never the key
 itself.
 
 - **Same key:** the restore goes ahead.
 - **Different key:** the UI asks you to acknowledge, and `restore` needs
   `--accept-master-key-mismatch`. After such a restore, every sealed value fails to open. You can
-  either set the old `CI_MASTER_KEY` back and restart, or enter every credential, secret and file
+  either set the old `MZ_MASTER_KEY` back and restart, or enter every credential, secret and file
   again.
 
-Keep `CI_MASTER_KEY` with your `.env` backup. It is not in the database backup.
+Keep `MZ_MASTER_KEY` with your `.env` backup. It is not in the database backup.
 
 ## Troubleshooting
 

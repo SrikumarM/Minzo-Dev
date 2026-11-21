@@ -78,7 +78,7 @@ export default function Notifications({ project, session }) {
             <>
               {d.items.some((c) => c.kind === 'email') && !d.emailConfigured && (
                 <p className={WARN} role="status">
-                  This server has no mail settings, so email channels cannot send. An administrator sets CI_SMTP_HOST and CI_SMTP_FROM.
+                  This server has no mail settings, so email channels cannot send. An administrator sets MZ_SMTP_HOST and MZ_SMTP_FROM.
                 </p>
               )}
               <Table label="Channels" head={['Name', 'Sends to', 'Status', ...(edit ? [''] : [])]}>

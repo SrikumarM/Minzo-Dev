@@ -57,13 +57,13 @@ func agentName(n int) string { return fmt.Sprintf("%s%d", agentPrefix, n) }
 // layer, so a restarted container resumes as the same agent.
 func agentSpec(n int, token string) map[string]any {
 	const run = `a=/usr/share/ci/agents/ci-agent-linux-amd64
-[ -f "$CI_AGENT_CONFIG_DIR/agent.json" ] || "$a" configure --url http://server:8080 --insecure-dev --token "$E2E_TOKEN" \
+[ -f "$MZ_AGENT_CONFIG_DIR/agent.json" ] || "$a" configure --url http://server:8080 --insecure-dev --token "$E2E_TOKEN" \
   --pool linux-docker-builds --name "$E2E_NAME" --work /tmp/agent/work --environment shop/production --tags docker,orders || exit 1
 exec "$a" run`
 	return map[string]any{
 		"Image":      image(),
 		"Entrypoint": []string{"sh", "-c", run},
-		"Env": []string{"CI_AGENT_CONFIG_DIR=/tmp/agent/config", "HOME=/tmp/agent",
+		"Env": []string{"MZ_AGENT_CONFIG_DIR=/tmp/agent/config", "HOME=/tmp/agent",
 			"E2E_TOKEN=" + token, fmt.Sprintf("E2E_NAME=e2e-agent-%d", n)},
 		"Labels":     map[string]string{e2eLabel: "1"},
 		"HostConfig": map[string]any{"NetworkMode": e2eNetwork},
@@ -72,7 +72,7 @@ exec "$a" run`
 
 // image is the server image run.sh built.
 func image() string {
-	if v := os.Getenv("CI_E2E_IMAGE"); v != "" {
+	if v := os.Getenv("MZ_E2E_IMAGE"); v != "" {
 		return v
 	}
 	return "pipelines-e2e-server:local"

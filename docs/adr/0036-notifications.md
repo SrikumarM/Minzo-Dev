@@ -23,11 +23,11 @@ are `notifications.view` and `notifications.edit`, judged in the project and not
 migration grants them to the roles that hold `connections.view` and `connections.edit` at All.
 Every change is audited, and a test send is audited with its result.
 
-**Secrets.** A webhook URL is sealed with `CI_MASTER_KEY` (purpose `notification.url`) and no
+**Secrets.** A webhook URL is sealed with `MZ_MASTER_KEY` (purpose `notification.url`) and no
 route, log line, error text or audit row shows it; the API says `urlSet: true`. An error from the
 receiver is stored with the URL, its path and its query replaced by `***`, since a receiver may
 echo what it was called on. Email recipients are plain text: they are the visible configuration,
-not a credential. The SMTP password comes from the environment only (`CI_SMTP_*`,
+not a credential. The SMTP password comes from the environment only (`MZ_SMTP_*`,
 [configuration.md](../configuration.md#environment-variables)) and is never stored or logged.
 
 **Enqueue is one statement inside the event's transaction.** The scheduler writes a notification in
@@ -62,8 +62,8 @@ is at most 64 KiB, with every text field clipped. A user may test-send 10 times 
 **Email** uses the standard library's `net/smtp`: `starttls` (default; the send fails when the
 server does not offer it), `tls` (implicit, port 465) or `none` (a trusted relay; `PLAIN` login is
 then refused unless the server is on the same host). The certificate is checked against
-`CI_SMTP_HOST`. Subject and body are encoded, so a pipeline name with a line break cannot add a
-header; recipients are validated twice, at save and at send. Without `CI_SMTP_HOST` email channels can be
+`MZ_SMTP_HOST`. Subject and body are encoded, so a pipeline name with a line break cannot add a
+header; recipients are validated twice, at save and at send. Without `MZ_SMTP_HOST` email channels can be
 saved and their sends fail with a message that names the setting; the screen warns.
 
 **Agent offline and projects.** Agents and pools are global and a pool has no project, so an
@@ -91,7 +91,7 @@ deployment sends one per instance.
 | One subscription row per event | More rows and more unique-key cases. One row per channel and scope with an `events` array keeps the fan-out a plain `ANY` |
 | A dedicated notification service or an external queue | A new moving part for a table of a few rows a minute. The outbox pattern already runs in this server |
 | Webhook URL in plain text, masked in the API | A database dump would hold working credentials. Sealing costs one call |
-| Allowlist of webhook hosts (`CI_NOTIFY_HOSTS`) | Strongest SSRF control, but every new chat tool needs a server change. The address guard plus no redirects covers the cases that matter without a setting; see TD-248 |
+| Allowlist of webhook hosts (`MZ_NOTIFY_HOSTS`) | Strongest SSRF control, but every new chat tool needs a server change. The address guard plus no redirects covers the cases that matter without a setting; see TD-248 |
 
 ## Consequences
 

@@ -71,7 +71,7 @@ func TestExecutorAcceptance(t *testing.T) {
 	if _, err := store.CreateToken(ctx, db, admin.ID, "e2e", hash, 1); err != nil {
 		t.Fatal(err)
 	}
-	// The job message's git proxy URLs start with CI_PUBLIC_URL, so it must be the listen address.
+	// The job message's git proxy URLs start with MZ_PUBLIC_URL, so it must be the listen address.
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -81,8 +81,8 @@ func TestExecutorAcceptance(t *testing.T) {
 	// Restored after serve stops, since cleanups run last first.
 	t.Cleanup(func() { gitCA, hostClient = "", http.DefaultClient })
 	gitCA, hostClient = host.CAFile, host.Client()
-	s := startServe(t, map[string]string{"CI_DATABASE_URL": dbURL, "CI_LISTEN": addr, "CI_GIT_CACHE_DIR": t.TempDir(),
-		"CI_PUBLIC_URL": "http://" + addr, "CI_MASTER_KEY": masterKey, "CI_S3_BUCKET": "ci-artifacts"})
+	s := startServe(t, map[string]string{"MZ_DATABASE_URL": dbURL, "MZ_LISTEN": addr, "MZ_GIT_CACHE_DIR": t.TempDir(),
+		"MZ_PUBLIC_URL": "http://" + addr, "MZ_MASTER_KEY": masterKey, "MZ_S3_BUCKET": "ci-artifacts"})
 	e := &gitE2E{t: t, s: s, db: db, host: host, token: apiToken}
 	for path, body := range map[string]any{"/api/pools": map[string]string{"name": "linux-docker-builds"},
 		"/api/projects": map[string]string{"name": "shop"}} {

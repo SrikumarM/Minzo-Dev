@@ -121,7 +121,7 @@ The server serves the agent binaries of its own version without sign-in, so a ma
 | `GET /download/minzo-client-linux-amd64.tar.gz` | Linux package: the binary, `minzo.service` and `install-agent.sh` |
 | `GET /download/install-agent.sh`, `GET /download/install-agent.ps1` | The install scripts (Linux, Windows) |
 
-The server image carries both in `/usr/share/ci/agents` (`CI_AGENT_DIR`), copied from its `agents/` folder at build time. `Range` requests are supported for a file served from that folder, but not for an uploaded version, which is streamed out of the bucket ([ADR 0058](adr/0058-uploaded-agent-versions.md)). A missing file, or any other name, is `404`. Signed-in users with `agents.view` find these files, with their version, size and SHA-256 and the install commands, on **Downloads** in the sidebar ([ADR 0041](adr/0041-agent-downloads-page.md)); only files present in the folder are listed. [Building and publishing agent binaries](#building-and-publishing-agent-binaries) says how that folder is filled.
+The server image carries both in `/usr/share/ci/agents` (`MZ_AGENT_DIR`), copied from its `agents/` folder at build time. `Range` requests are supported for a file served from that folder, but not for an uploaded version, which is streamed out of the bucket ([ADR 0058](adr/0058-uploaded-agent-versions.md)). A missing file, or any other name, is `404`. Signed-in users with `agents.view` find these files, with their version, size and SHA-256 and the install commands, on **Downloads** in the sidebar ([ADR 0041](adr/0041-agent-downloads-page.md)); only files present in the folder are listed. [Building and publishing agent binaries](#building-and-publishing-agent-binaries) says how that folder is filled.
 
 ## Registration tokens
 
@@ -145,7 +145,7 @@ Create a token:
 
 ```bash
 curl -sS https://ci.example.internal/api/regtokens \
-  -H "Authorization: Bearer $CI_API_TOKEN" -H "X-Requested-With: ci" \
+  -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: ci" \
   -H "Content-Type: application/json" \
   -d '{
         "name": "iis-prod-fleet-2026-10",
@@ -179,9 +179,9 @@ List tokens (never with their values) and revoke one:
 
 ```bash
 curl -sS https://ci.example.internal/api/regtokens \
-  -H "Authorization: Bearer $CI_API_TOKEN"
+  -H "Authorization: Bearer $MZ_API_TOKEN"
 curl -sS -X POST https://ci.example.internal/api/regtokens/4/revoke \
-  -H "Authorization: Bearer $CI_API_TOKEN" -H "X-Requested-With: ci"
+  -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: ci"
 ```
 
 Creating a token that names a pool or environment that does not exist answers `400`, naming it, so a typo cannot make a token for nothing.
@@ -285,20 +285,20 @@ write_files:
     permissions: '0600'
     owner: root:root
     content: |
-      CI_URL=https://ci.example.internal
-      CI_REG_TOKEN=mz_REPLACE_ME
-      CI_POOL=linux-docker-prod
-      CI_ENVIRONMENT=production
-      CI_TAGS=docker,orders
+      MZ_URL=https://ci.example.internal
+      MZ_REG_TOKEN=mz_REPLACE_ME
+      MZ_POOL=linux-docker-prod
+      MZ_ENVIRONMENT=production
+      MZ_TAGS=docker,orders
 runcmd:
   - set -eu
   - set -a; . /etc/minzo/bootstrap.env; set +a
-  - curl -fsSL "$CI_URL/download/minzo-client-linux-amd64" -o /usr/local/bin/minzo-client
+  - curl -fsSL "$MZ_URL/download/minzo-client-linux-amd64" -o /usr/local/bin/minzo-client
   - chmod 0755 /usr/local/bin/minzo-client
   - install -d -o minzo -g minzo -m 0750 /var/lib/minzo
   - >-
-    minzo-client configure --url "$CI_URL" --token "$CI_REG_TOKEN"
-    --pool "$CI_POOL" --environment "$CI_ENVIRONMENT" --tags "$CI_TAGS"
+    minzo-client configure --url "$MZ_URL" --token "$MZ_REG_TOKEN"
+    --pool "$MZ_POOL" --environment "$MZ_ENVIRONMENT" --tags "$MZ_TAGS"
     --work /var/lib/minzo
   - shred -u /etc/minzo/bootstrap.env
   - minzo-client service install
@@ -426,7 +426,7 @@ mkdir -p ~/bin && cp minzo-client-darwin-arm64 ~/bin/minzo-client
 
 `minzo-client service install` refuses to run as root. It:
 
-1. Writes `~/Library/LaunchAgents/minzo.plist`. The plist runs `<binary> run` with `CI_AGENT_CONFIG_DIR` set to the config folder and `PATH` as it was during install, because launchd's own `PATH` lacks folders such as Homebrew's. It starts at load and restarts after a failure exit, at most once a minute. On a stop launchd sends SIGTERM and, after 300 s, SIGKILL, which gives a running job its stop grace ([Running jobs](#running-jobs)). `ProcessType` `Interactive` keeps macOS from throttling builds as background work. Standard error goes to `~/Library/Logs/minzo.log`.
+1. Writes `~/Library/LaunchAgents/minzo.plist`. The plist runs `<binary> run` with `MZ_AGENT_CONFIG_DIR` set to the config folder and `PATH` as it was during install, because launchd's own `PATH` lacks folders such as Homebrew's. It starts at load and restarts after a failure exit, at most once a minute. On a stop launchd sends SIGTERM and, after 300 s, SIGKILL, which gives a running job its stop grace ([Running jobs](#running-jobs)). `ProcessType` `Interactive` keeps macOS from throttling builds as background work. Standard error goes to `~/Library/Logs/minzo.log`.
 2. Boots out a loaded `minzo` and runs `launchctl bootstrap gui/<uid>` on the plist, which starts the agent.
 
 Running it again rewrites the plist and restarts the agent. `minzo-client service uninstall` boots the agent out and deletes the plist; without a plist it does nothing. The agent runs only while the user is logged in. launchd cannot spare one exit code, so after a refused secret (exit `3`) the agent starts again once a minute until you run `configure` again or uninstall it ([TD-210](tech-debt.md#register)).
@@ -447,7 +447,7 @@ On macOS the installers `InstallGo@1`, `InstallNode@1`, `InstallDotNet@1`, `Inst
 
 ## Credentials storage
 
-`configure` writes two files to the config folder: `/etc/minzo` on Linux, `C:\ProgramData\minzo` on Windows, `~/minzo` on macOS. `CI_AGENT_CONFIG_DIR` overrides it, for containers and tests. Each file is written to a temporary file and renamed into place.
+`configure` writes two files to the config folder: `/etc/minzo` on Linux, `C:\ProgramData\minzo` on Windows, `~/minzo` on macOS. `MZ_AGENT_CONFIG_DIR` overrides it, for containers and tests. Each file is written to a temporary file and renamed into place.
 
 | File | Contents | Protection |
 |---|---|---|
@@ -456,7 +456,7 @@ On macOS the installers `InstallGo@1`, `InstallNode@1`, `InstallDotNet@1`, `Inst
 | `env.json` | Configure-time PATH and variables explicitly selected with repeatable `--env`; `--no-env` removes it | Mode `0600`; service account only (SYSTEM and Administrators on Windows) |
 | `.env` | Variables the operator adds for every job, one `NAME=value` per line. `configure` creates it empty when it is missing and never writes into it or overwrites it | Mode `0644`; owned by the service account |
 
-**`.env`.** Edit the file beside `agent.json` to give every job an environment variable, such as a `PATH` with custom tool folders or a `LANG`. Blank lines and lines that start with `#` are skipped; one pair of single or double quotes around a value is removed; nothing is expanded, so `$HOME` stays the text `$HOME`. At start the agent sets each variable in its own environment, over the service's, so every job inherits it; a `PATH` here replaces the whole `PATH`. The log names the variables it loaded and never their values. A line with no `=`, a name that is not letters, digits and `_` (not starting with a digit), or a name that starts with `CI_` (the agent's own settings, such as its server and its credentials) is ignored with a warning. The file is read once at start, so restart the agent after a change. `.env` is the file to edit; `env.json` is only the snapshot `configure` took, and it is applied first, so a variable in `.env` wins.
+**`.env`.** Edit the file beside `agent.json` to give every job an environment variable, such as a `PATH` with custom tool folders or a `LANG`. Blank lines and lines that start with `#` are skipped; one pair of single or double quotes around a value is removed; nothing is expanded, so `$HOME` stays the text `$HOME`. At start the agent sets each variable in its own environment, over the service's, so every job inherits it; a `PATH` here replaces the whole `PATH`. The log names the variables it loaded and never their values. A line with no `=`, a name that is not letters, digits and `_` (not starting with a digit), or a name that starts with `MZ_` (the agent's own settings, such as its server and its credentials) is ignored with a warning. The file is read once at start, so restart the agent after a change. `.env` is the file to edit; `env.json` is only the snapshot `configure` took, and it is applied first, so a variable in `.env` wins.
 
 On Linux, `configure` run as root gives `agent.key` to `minzo` when that user exists; otherwise `service install` does it. A legacy `credentials.json` is exchanged for a key at the next start and then removed. `agent.json` records both `pool` and `poolId`.
 
@@ -503,7 +503,7 @@ into the same version again answers `409`, because overwriting an object an agen
 through downloading would break that agent's checksum. Upload a new version instead.
 
 > **Upload the version your fleet runs today before you upload a newer one.** The copy in
-> `CI_AGENT_DIR` is only a fallback, and only while *nothing* is uploaded under that name. The
+> `MZ_AGENT_DIR` is only a fallback, and only while *nothing* is uploaded under that name. The
 > first upload of `minzo-client-linux-amd64-<version>` makes the image's own Linux binary
 > unreachable, so there is no way to roll agents back to it.
 
@@ -602,7 +602,7 @@ The agent runs two loops. It starts polling only after its first heartbeat is ac
 
 **Watchdog** (one server replica, the leader, every 15 s):
 
-- An agent with no heartbeat for 45 s (`CI_HEARTBEAT_TIMEOUT`) is marked `offline`. A heartbeat makes it online again.
+- An agent with no heartbeat for 45 s (`MZ_HEARTBEAT_TIMEOUT`) is marked `offline`. A heartbeat makes it online again.
 - Every running dispatch of an offline agent fails with `result=Failed` and the issue `AgentLost`. In a rolling deployment this triggers the halt rule. See [deployment-strategies.md](deployment-strategies.md#7-agent-lost-during-a-deployment).
 - Queued dispatches pinned to an agent that has been offline for 5 minutes fail with `AgentLost`. Outcome hooks (`on.failure`, `on.success`) are exempt: each waits for its agent for one job timeout after it was queued, and the scheduler then expires it.
 - Queued deployment lifecycle dispatches pinned to a disabled agent fail with `AgentDisabled`. Queued dispatches whose deployment target is no longer a resource of the agent they are pinned to fail with `TargetRemoved`.
@@ -622,7 +622,7 @@ A network partition that cuts every agent off from every replica still marks the
 | Poll and first-heartbeat back-off on errors | 1 s up to 60 s, ±20% jitter | agent |
 | `configure` retries | up to 5 attempts | agent |
 | `complete` and report retries | back-off as above until the job token's longest life, the stop deadline or a kill | agent |
-| Offline threshold | 45 s (`CI_HEARTBEAT_TIMEOUT`) | server |
+| Offline threshold | 45 s (`MZ_HEARTBEAT_TIMEOUT`) | server |
 | Watchdog tick | 15 s | server |
 | Watchdog grace after a gap | one heartbeat timeout | server |
 | Lost claim, requeued or failed | 30 s after the claim or the start | server |
@@ -754,7 +754,7 @@ Stopping a step that runs in a container ends its `docker exec` client; a proces
 
 ## Externals
 
-Not in v1 ([TD-101](tech-debt.md#register)). v1 has no externals route and no `CI_EXTERNALS_DIR`, and the agent downloads nothing at startup, so a Windows agent needs Git for Windows on `PATH` ([Windows install](#windows-install)). The design: at startup the agent downloads any missing externals from the server:
+Not in v1 ([TD-101](tech-debt.md#register)). v1 has no externals route and no `MZ_EXTERNALS_DIR`, and the agent downloads nothing at startup, so a Windows agent needs Git for Windows on `PATH` ([Windows install](#windows-install)). The design: at startup the agent downloads any missing externals from the server:
 
 | Name | Used for |
 |---|---|
@@ -762,7 +762,7 @@ Not in v1 ([TD-101](tech-debt.md#register)). v1 has no externals route and no `C
 
 Plugin tasks do not use externals: the `node` handler takes a Node.js 24 verified from the upstream mirror, from the tool cache or downloaded there ([plugin-sdk.md](plugin-sdk.md#execution-handlers)).
 
-Endpoint (post-v1): `GET /api/agent/v1/externals/{name}`, served from `CI_EXTERNALS_DIR`. Agents would then need no internet access. See [configuration.md](configuration.md).
+Endpoint (post-v1): `GET /api/agent/v1/externals/{name}`, served from `MZ_EXTERNALS_DIR`. Agents would then need no internet access. See [configuration.md](configuration.md).
 
 ## Re-registration and secret rotation
 
@@ -820,7 +820,7 @@ If a secret may have leaked, first disable the agent (`PATCH /api/agents/{id}` w
 | Checkout fails with `checkout needs git 2.31 or later` | Old git on the agent | Install a newer git; a sparse checkout needs 2.35 |
 | Dispatch failed with `the agent stopped before the job finished` | The agent was stopped or restarted during the job | Expected after a service stop; re-run the job |
 | Job warning `N log lines were not uploaded` | The server could not be reached before the report deadline | Check the agent's connection to the server; the step results are still recorded |
-| Artifact upload or download hangs | Agent cannot reach the object-storage endpoint | Allow outbound HTTPS to the `CI_S3_ENDPOINT` host |
+| Artifact upload or download hangs | Agent cannot reach the object-storage endpoint | Allow outbound HTTPS to the `MZ_S3_ENDPOINT` host |
 | Artifact download fails sha256 verification | Object changed or damaged in storage | Do not bypass. Investigate the bucket (versioning, object lock) |
 | Checkout fails with `401` / `403` from the git proxy | Job token expired, or the SHA is not pinned in the run | Check the job timeout. Only SHAs pinned at compile time can be fetched |
 | `BashScript@1` never runs on a Windows agent | Missing `bash` capability: Git for Windows is not installed | Install Git for Windows and restart the agent, or put a `bash.exe` on `PATH`. WSL bash is not used |

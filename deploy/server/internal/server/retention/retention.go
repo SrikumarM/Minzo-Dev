@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package retention deletes the log lines and secret variables of dispatches that finished more
-// than CI_LOG_RETENTION_DAYS ago (R31, KTD16 of
+// than MZ_LOG_RETENTION_DAYS ago (R31, KTD16 of
 // docs/plans/2026-10-22-0937-feat-agent-executor-plan.md), and prunes artifacts and deletes their
 // objects (ADR 0017). Only the leader runs it.
 package retention

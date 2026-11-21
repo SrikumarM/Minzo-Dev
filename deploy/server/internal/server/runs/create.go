@@ -34,7 +34,7 @@ type Creator struct {
 	Compiler  *compiler.Compiler
 	Mirrors   *gitprovider.Mirrors
 	Sealer    *secrets.Sealer
-	PublicURL string // CI_PUBLIC_URL, for System.ServerUri
+	PublicURL string // MZ_PUBLIC_URL, for System.ServerUri
 
 	now func() time.Time // the clock of run names; tests fix it
 }

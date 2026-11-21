@@ -27,7 +27,7 @@ The two credentials are independent:
 - Admin, or a global role with `regtokens.view`, `regtokens.create`, `regtokens.revoke`, `regtokens.renew`, `regtokens.rotate`, `agents.view`, `agents.edit` and `agents.delete`. At Own scope you can act only on the tokens you created and the agents they registered.
 - Write access to wherever the token is stored: cloud-init templates, Windows user-data, launch templates, the secret store.
 - Root or Administrator on the agent host, for secret rotation.
-- An API token in `CI_API_TOKEN`. Creating, extending and revoking a registration token accepts an API token.
+- An API token in `MZ_API_TOKEN`. Creating, extending and revoking a registration token accepts an API token.
 - A signed-in browser session to edit or rotate a token: both refuse API tokens, because an edit widens what an existing value reaches and a rotate mints a new one. Use the **Tokens** screen.
 
 ## Steps
@@ -38,7 +38,7 @@ The two credentials are independent:
 
    ```bash
    curl -sS https://ci.example.internal/api/regtokens \
-     -H "Authorization: Bearer $CI_API_TOKEN" -H "X-Requested-With: ci" \
+     -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: ci" \
      -H "Content-Type: application/json" \
      -d '{"name": "linux-docker-prod-2026-11", "allowedPools": ["linux-docker-prod"],
           "allowedEnvironments": ["platform/production"], "autoCreate": false,
@@ -48,7 +48,7 @@ The two credentials are independent:
    The response shows the token once, in `token`. Put it straight into the secret store. Note its `id`.
 
 2. **Update every place that uses the token:**
-   - `CI_REG_TOKEN` in `deploy/client/cloud-init.yaml`-based templates
+   - `MZ_REG_TOKEN` in `deploy/client/cloud-init.yaml`-based templates
    - `$token` in `deploy/client/user-data.ps1`-based templates
    - launch templates and autoscaling configuration
 
@@ -56,14 +56,14 @@ The two credentials are independent:
 
    ```bash
    curl -sS "https://ci.example.internal/api/agents?pool=linux-docker-prod" \
-     -H "Authorization: Bearer $CI_API_TOKEN"
+     -H "Authorization: Bearer $MZ_API_TOKEN"
    ```
 
 4. **Revoke the old token.** Find its id with `GET /api/regtokens`, then:
 
    ```bash
    curl -sS -X POST https://ci.example.internal/api/regtokens/3/revoke \
-     -H "Authorization: Bearer $CI_API_TOKEN" -H "X-Requested-With: ci"
+     -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: ci"
    ```
 
    The answer is `204`, also when it was revoked before. Running agents keep working.
@@ -105,7 +105,7 @@ The two credentials are independent:
 
    ```bash
    curl -sS -X PATCH https://ci.example.internal/api/agents/57 \
-     -H "Authorization: Bearer $CI_API_TOKEN" -H "X-Requested-With: ci" \
+     -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: ci" \
      -H "Content-Type: application/json" -d '{"enabled": true}'
    ```
 
@@ -115,7 +115,7 @@ The two credentials are independent:
 
    ```bash
    curl -sS -X PATCH https://ci.example.internal/api/agents/57 \
-     -H "Authorization: Bearer $CI_API_TOKEN" -H "X-Requested-With: ci" \
+     -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: ci" \
      -H "Content-Type: application/json" -d '{"enabled": false}'
    ```
 
@@ -125,7 +125,7 @@ The two credentials are independent:
 
    ```bash
    curl -sS -X DELETE https://ci.example.internal/api/agents/57 \
-     -H "Authorization: Bearer $CI_API_TOKEN" -H "X-Requested-With: ci"
+     -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: ci"
    ```
 
 2. **Registration token leaked:** revoke it (procedure A, step 4), then create a new one. Anyone who held it could have registered new agents, or re-registered an existing agent name in its pools.
@@ -135,7 +135,7 @@ The two credentials are independent:
 
    ```bash
    curl -sS "https://ci.example.internal/api/audit?action=agent.reregister" \
-     -H "Authorization: Bearer $CI_API_TOKEN"
+     -H "Authorization: Bearer $MZ_API_TOKEN"
    ```
 
 ### D. Rotate the token an autoscaler holds
@@ -150,7 +150,7 @@ If the value is clean and only its date is near, use **Extend expiry** instead: 
 
    ```bash
    curl -sS "https://ci.example.internal/api/agents?registeredBy=7" \
-     -H "Authorization: Bearer $CI_API_TOKEN"
+     -H "Authorization: Bearer $MZ_API_TOKEN"
    ```
 
 4. A VM that still holds the old value fails `configure` with `401 unauthorized`. Recycle it after the secret store holds the new value.

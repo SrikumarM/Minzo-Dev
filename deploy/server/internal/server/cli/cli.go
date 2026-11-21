@@ -179,7 +179,7 @@ func taskImport(ctx context.Context, getenv func(string) string, path string, st
 		return err
 	}
 	if cfg.S3Bucket == "" {
-		return errors.New("CI_S3_BUCKET is required: bundles are kept in the object store")
+		return errors.New("MZ_S3_BUCKET is required: bundles are kept in the object store")
 	}
 	data, err := plugins.Read(path)
 	if err != nil {

@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// TestGatedTasks: a Gated task fails the compile, naming CI_ALLOW_REMOTE_LOGIN_TASKS, until the
+// TestGatedTasks: a Gated task fails the compile, naming MZ_ALLOW_REMOTE_LOGIN_TASKS, until the
 // setting is on. CommandLine stands in for a Gated task, so the test needs no Gated manifest.
 func TestGatedTasks(t *testing.T) {
 	cat := newCompiler(t).Tasks()
@@ -23,7 +23,7 @@ func TestGatedTasks(t *testing.T) {
 	res := compileFiles(t, files)
 	found := false
 	for _, d := range res.Diagnostics {
-		found = found || strings.Contains(d.String(), "task 'CommandLine@1' logs in to another machine; an admin must set CI_ALLOW_REMOTE_LOGIN_TASKS=true")
+		found = found || strings.Contains(d.String(), "task 'CommandLine@1' logs in to another machine; an admin must set MZ_ALLOW_REMOTE_LOGIN_TASKS=true")
 	}
 	if res.Plan != nil || !found {
 		t.Fatalf("setting off: diagnostics %v", res.Diagnostics)

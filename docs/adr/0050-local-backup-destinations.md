@@ -11,10 +11,10 @@ host. They asked for a **Local** type next to **S3 bucket** in the destination f
 - A backup destination has a `type`: `s3` (the default, every destination so far) or `local`.
   Migration 0032 adds `type` and `path`. The S3 columns keep their `''` default and are empty for a
   local destination, and one check per type replaces the bucket length check of 0029.
-- A local destination is a folder, `path`, under one base folder set by `CI_BACKUP_DIR` (default
+- A local destination is a folder, `path`, under one base folder set by `MZ_BACKUP_DIR` (default
   `/var/lib/ci/backups`). `path` is relative: 1 to 200 letters, digits, `.`, `_`, `-` and `/`, with
   no `.` or `..` segment. The API checks it on save.
-- Every file operation opens `CI_BACKUP_DIR` as an `os.Root`. The root refuses a path or symlink
+- Every file operation opens `MZ_BACKUP_DIR` as an `os.Root`. The root refuses a path or symlink
   that leads out of the base, at the moment of the open, so a symlink planted after the save
   cannot redirect a write. Folders are made `0700` and files `0600`. The server runs as uid 65532.
 - A local destination implements the same four calls as the S3 store (`Upload`, `Get`, `Put`,
@@ -26,7 +26,7 @@ host. They asked for a **Local** type next to **S3 bucket** in the destination f
 - The image creates `/var/lib/ci/backups` owned by 65532, mode `0700`. Both compose files mount a
   named volume `backups` there.
 - The base folder is opened on use, not at start. An install with S3 destinations only needs no
-  folder. A missing folder fails the backup or the Test with an error that names `CI_BACKUP_DIR`.
+  folder. A missing folder fails the backup or the Test with an error that names `MZ_BACKUP_DIR`.
 
 ## Options considered
 

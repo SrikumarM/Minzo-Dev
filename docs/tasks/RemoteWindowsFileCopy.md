@@ -1,10 +1,10 @@
 # RemoteWindowsFileCopy@1
 
-> Status: implemented after v1, in batch Gated ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)). The server rejects it unless an admin sets `CI_ALLOW_REMOTE_LOGIN_TASKS=true`.
+> Status: implemented after v1, in batch Gated ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)). The server rejects it unless an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`.
 
-> Tier: Gated. Logs in to remote machines, so it is off unless an admin sets `CI_ALLOW_REMOTE_LOGIN_TASKS=true`.
+> Tier: Gated. Logs in to remote machines, so it is off unless an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`.
 
-> **Warning:** this task logs in to another machine with stored credentials, which breaks the platform's pull-only model. The server rejects it unless an admin sets `CI_ALLOW_REMOTE_LOGIN_TASKS=true`. Prefer a deployment job that runs on the target's own agent.
+> **Warning:** this task logs in to another machine with stored credentials, which breaks the platform's pull-only model. The server rejects it unless an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`. Prefer a deployment job that runs on the target's own agent.
 
 ## Purpose
 
@@ -18,7 +18,7 @@ SMB with `robocopy`.
 | Platforms | Windows agents only, with Windows PowerShell 5.1 and `robocopy`. Other agents fail the task. The targets share the destination drive or folder over SMB. |
 | Automatic demands | `Agent.OS -equals Windows`. |
 | Pool | Agent pools. Not available in `pool: server`. |
-| Server setting | `CI_ALLOW_REMOTE_LOGIN_TASKS=true`. |
+| Server setting | `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`. |
 
 ## Inputs
 
@@ -41,7 +41,7 @@ None.
 
 ## Behaviour
 
-1. The compiler rejects the pipeline unless `CI_ALLOW_REMOTE_LOGIN_TASKS` is `true`, and the
+1. The compiler rejects the pipeline unless `MZ_ALLOW_REMOTE_LOGIN_TASKS` is `true`, and the
    scheduler checks the setting again when the job starts. On an agent that is not Windows, the
    task fails.
 2. The agent checks that `SourcePath` exists, then writes one Windows PowerShell script into

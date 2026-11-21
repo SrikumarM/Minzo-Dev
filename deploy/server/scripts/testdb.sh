@@ -6,16 +6,16 @@
 #   scripts/testdb.sh stop
 #
 # The data lives on tmpfs inside the containers, so nothing is written to the host and every start
-# is empty. While they run, scripts/dev.sh joins their network and sets CI_TEST_DATABASE_URL,
-# CI_REQUIRE_DB=1, CI_TEST_S3_ENDPOINT and CI_REQUIRE_S3=1 for the command it runs.
+# is empty. While they run, scripts/dev.sh joins their network and sets MZ_TEST_DATABASE_URL,
+# MZ_REQUIRE_DB=1, MZ_TEST_S3_ENDPOINT and MZ_REQUIRE_S3=1 for the command it runs.
 set -euo pipefail
 export MSYS_NO_PATHCONV=1 # stops Git Bash from rewriting container paths such as /var/lib
 
 name=pipelines-testdb
 s3=pipelines-tests3
 network=pipelines-dev
-image="${CI_TESTDB_IMAGE:-postgres:16-alpine}"
-s3image="${CI_TESTS3_IMAGE:-chrislusf/seaweedfs:3.97}"
+image="${MZ_TESTDB_IMAGE:-postgres:16-alpine}"
+s3image="${MZ_TESTS3_IMAGE:-chrislusf/seaweedfs:3.97}"
 
 case "${1:-}" in
 start)

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package secrets seals values stored in the database with the server master key
-// (CI_MASTER_KEY, AES-256-GCM).
+// (MZ_MASTER_KEY, AES-256-GCM).
 package secrets
 
 import (

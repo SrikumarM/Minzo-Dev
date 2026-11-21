@@ -96,7 +96,7 @@ Every task below has a full reference page now. The tier decides when it is impl
 | T3 | built after v1 | 39 |
 | Cloud | provider-pluggable via a `cloud` connection; backlog | 40 |
 | Svc | needs a platform service that does not exist yet (feeds, test plans, symbols, code scanning, work items); backlog | 11 |
-| Gated | logs in to remote machines; built after v1 (batch Gated), and rejected unless an admin sets `CI_ALLOW_REMOTE_LOGIN_TASKS=true` | 6 |
+| Gated | logs in to remote machines; built after v1 (batch Gated), and rejected unless an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true` | 6 |
 | Dep | deprecated at the source; spec only, not planned | 20 |
 
 A task ships once it is built, whatever its tier: it then has a manifest and the agent or the
@@ -141,7 +141,7 @@ Tier 3 is built the same way. These batches are built:
 - Gated: `SshCommand@1` and `SshFileCopy@1` over a new `ssh` connection kind, and
   `RemotePowerShell@1`, `RemoteWindowsFileCopy@1`, `IISRemoteDeploy@1` and
   `SqlRemoteDacpacDeploy@1` over PowerShell remoting on Windows agents. The server rejects them
-  unless an admin sets `CI_ALLOW_REMOTE_LOGIN_TASKS=true`.
+  unless an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`.
 
 Some inputs of these tasks are still compile errors; each page says which and why.
 

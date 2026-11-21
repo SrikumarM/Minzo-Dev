@@ -13,7 +13,7 @@ Background: [../deployment-strategies.md](../deployment-strategies.md#7-agent-lo
 
 How the platform reacts to a lost agent:
 
-- No heartbeat for 45 s (`CI_HEARTBEAT_TIMEOUT`): at the next watchdog pass, within 15 s, the agent becomes `offline`, and its running dispatch fails with `AgentLost`. After a server or database outage, or a new leader, the watchdog first waits one heartbeat timeout, so this can take longer.
+- No heartbeat for 45 s (`MZ_HEARTBEAT_TIMEOUT`): at the next watchdog pass, within 15 s, the agent becomes `offline`, and its running dispatch fails with `AgentLost`. After a server or database outage, or a new leader, the watchdog first waits one heartbeat timeout, so this can take longer.
 - A dispatch also fails with `AgentLost` when its agent is deleted or re-registered while running it, or when the agent comes back and no longer reports a job it had started.
 - Queued dispatches pinned to the agent fail with `AgentLost` once it has been offline for 5 minutes.
 - The halt rule applies: later batches are skipped.
@@ -39,7 +39,7 @@ How the platform reacts to a lost agent:
 
    ```bash
    curl -sS "https://ci.example.internal/api/agents?pool=windows-iis-prod&status=offline" \
-     -H "Authorization: Bearer $CI_API_TOKEN"
+     -H "Authorization: Bearer $MZ_API_TOKEN"
    ```
 
    On the host:
@@ -58,7 +58,7 @@ How the platform reacts to a lost agent:
    Get-Service minzo
    Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='minzo'} -MaxEvents 50
    Get-WinEvent -LogName System -MaxEvents 50 | Where-Object Message -match 'minzo-client|restart|shutdown'
-   Test-NetConnection ci.example.internal -Port 443     # or the port of CI_PUBLIC_URL
+   Test-NetConnection ci.example.internal -Port 443     # or the port of MZ_PUBLIC_URL
    ```
 
    A service that stopped with exit code 3 had its credential refused: the agent was deleted or re-registered elsewhere. It does not restart on its own; run `configure` again ([rotate-registration-token-and-agent-secret.md](rotate-registration-token-and-agent-secret.md)).
@@ -81,15 +81,15 @@ How the platform reacts to a lost agent:
    ```bash
    # find the environment id, then the resource id
    curl -sS https://ci.example.internal/api/environments \
-     -H "Authorization: Bearer $CI_API_TOKEN"
+     -H "Authorization: Bearer $MZ_API_TOKEN"
    curl -sS https://ci.example.internal/api/environments/7/resources \
-     -H "Authorization: Bearer $CI_API_TOKEN"
+     -H "Authorization: Bearer $MZ_API_TOKEN"
    # remove it from the environment
    curl -sS -X DELETE https://ci.example.internal/api/environments/7/resources/34 \
-     -H "Authorization: Bearer $CI_API_TOKEN" -H "X-Requested-With: ci"
+     -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: ci"
    # disable the agent so it takes no work if it reappears
    curl -sS -X PATCH https://ci.example.internal/api/agents/60 \
-     -H "Authorization: Bearer $CI_API_TOKEN" -H "X-Requested-With: ci" \
+     -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: ci" \
      -H "Content-Type: application/json" -d '{"enabled": false}'
    ```
 

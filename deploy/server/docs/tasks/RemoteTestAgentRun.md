@@ -7,7 +7,7 @@
 > Kept for completeness. Use `TestPlatformRun@1` instead, in a deployment job that runs on an
 > agent installed on each test machine.
 
-> **Warning:** this task logs in to another machine with stored credentials, which breaks the platform's pull-only model. The server rejects it unless an admin sets `CI_ALLOW_REMOTE_LOGIN_TASKS=true`.
+> **Warning:** this task logs in to another machine with stored credentials, which breaks the platform's pull-only model. The server rejects it unless an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`.
 
 ## Purpose
 
@@ -55,7 +55,7 @@ None.
 ## Behaviour
 
 1. At compile time, the server rejects the pipeline unless an admin sets
-   `CI_ALLOW_REMOTE_LOGIN_TASKS=true`.
+   `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`.
 2. Resolve the machine lists in `testMachineGroup` and `autMachineGroup`.
 3. Pick the tests: the assemblies that `sourcefilters` and `testFilterCriteria` select under
    `dropLocation`, or the tests of `testPlan`, `testSuite` and `testConfiguration`.

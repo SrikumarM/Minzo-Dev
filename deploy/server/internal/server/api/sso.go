@@ -373,7 +373,7 @@ func (s *Server) oidcStart(c *call) error {
 		return err
 	}
 	if s.opts.PublicURL == "" {
-		return refusal(http.StatusConflict, "no_public_url", "single sign-on needs CI_PUBLIC_URL, the address the provider redirects back to")
+		return refusal(http.StatusConflict, "no_public_url", "single sign-on needs MZ_PUBLIC_URL, the address the provider redirects back to")
 	}
 	ctx, cancel := context.WithTimeout(c.ctx(), 20*time.Second)
 	defer cancel()
@@ -428,7 +428,7 @@ func (s *Server) oidcCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	value, hash := auth.NewSessionID()
 	// shortcut: the session is not checked with the provider again, so a person removed there keeps
-	// it until CI_SESSION_TTL or the 7-day lifetime; add back-channel logout or a periodic refresh
+	// it until MZ_SESSION_TTL or the 7-day lifetime; add back-channel logout or a periodic refresh
 	// check when offboarding must end sessions at once (TD-277)
 	err = store.InTx(r.Context(), s.pool, func(tx pgx.Tx) error {
 		if err := store.CreateSSOSession(r.Context(), tx, u.ID, hash); err != nil {

@@ -49,8 +49,8 @@ This record explains how M14d answers ten requests from the first demo of the M1
 **Seed data**
 
 - `ci-server seed-demo --i-understand-this-is-demo-data`, in `cli/seeddemo.go` over a non-test package `internal/server/demoseed`. It writes through the store, backdates run history, and needs no agent and no git host: projects `Demo-Shop` and `Demo-Platform`, pools and agents in every state, tokens in every state (one expiring tomorrow), robots, users and a custom role, connections under the reserved `.invalid` domain, pipelines in folders (including empty folder records), runs in queued, running, waiting for approval, succeeded, failed and canceled with plans made by the real compiler, approvals, environments with checks and deployments, variable groups, secure-file placeholders, a few log lines per job and audit rows written through `store.Audit`, so the chain still verifies.
-- It refuses, before writing, unless all hold: the long flag is given; an enabled global Admin exists; the database has no run, pipeline or project outside the demo projects (a `Demo-` project whose `project.create` audit row carries `demo: true`; a `Demo-` project a user made does not count); and `CI_PUBLIC_URL`, when set, names a loopback host. `serve` never imports it (a test checks). It is idempotent by natural key and has no reset, since audit rows cannot be deleted. Demo names carry the `Demo-`, `demo-` and `demo.` prefixes.
-- Running and waiting runs depend on a live-looking agent; the demo server starts with `CI_HEARTBEAT_TIMEOUT=720h`. A test runs one scheduler and watchdog pass over a seeded database and asserts every seeded state is unchanged.
+- It refuses, before writing, unless all hold: the long flag is given; an enabled global Admin exists; the database has no run, pipeline or project outside the demo projects (a `Demo-` project whose `project.create` audit row carries `demo: true`; a `Demo-` project a user made does not count); and `MZ_PUBLIC_URL`, when set, names a loopback host. `serve` never imports it (a test checks). It is idempotent by natural key and has no reset, since audit rows cannot be deleted. Demo names carry the `Demo-`, `demo-` and `demo.` prefixes.
+- Running and waiting runs depend on a live-looking agent; the demo server starts with `MZ_HEARTBEAT_TIMEOUT=720h`. A test runs one scheduler and watchdog pass over a seeded database and asserts every seeded state is unchanged.
 
 **Smaller decisions (settled in the design)**
 
@@ -106,7 +106,7 @@ This record explains how M14d answers ten requests from the first demo of the M1
 - The edge canonicaliser is a convention. A new query that compares a user-typed name with `=` and skips the edge breaks mixed-case names; the all-routes upper-case test and a code-review rule are the guard.
 - Three more catalogue permissions, four routes and a migration to document, and three drift tests that fail until `docs/rbac.md` has their rows.
 - Run history in `seed-demo` is inserted by SQL, so it can drift from the real lifecycle when a table changes. The scheduler-pass test and the list-route test fail first.
-- Demo agents look alive only while the server runs with a long `CI_HEARTBEAT_TIMEOUT`.
+- Demo agents look alive only while the server runs with a long `MZ_HEARTBEAT_TIMEOUT`.
 - Collapse and rail state is per browser, not per account.
 - The migration cannot be undone by an older server, as with 0011.
 

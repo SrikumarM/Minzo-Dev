@@ -57,11 +57,11 @@ export function RetentionDefault({ session }) {
             These apply to the logs and artifacts of the runs a policy keeps. A project cannot override them.
           </p>
           <dl className="grid max-w-[64ch] grid-cols-[1fr_auto] gap-y-1.5 border-t-2 border-ink pt-2">
-            <dt>Log lines are purged after (CI_LOG_RETENTION_DAYS)</dt>
+            <dt>Log lines are purged after (MZ_LOG_RETENTION_DAYS)</dt>
             <dd className="num font-semibold tabular-nums">{env.logRetentionDays === 0 ? 'never' : `${env.logRetentionDays} days`}</dd>
-            <dt>Artifacts are pruned after (CI_ARTIFACT_RETENTION_DAYS)</dt>
+            <dt>Artifacts are pruned after (MZ_ARTIFACT_RETENTION_DAYS)</dt>
             <dd className="num font-semibold tabular-nums">{env.artifactRetentionDays === 0 ? 'never' : `${env.artifactRetentionDays} days`}</dd>
-            <dt>Newest successful runs that keep artifacts (CI_ARTIFACT_KEEP_RUNS)</dt>
+            <dt>Newest successful runs that keep artifacts (MZ_ARTIFACT_KEEP_RUNS)</dt>
             <dd className="num font-semibold tabular-nums">{env.artifactKeepRuns}</dd>
           </dl>
         </Panel>

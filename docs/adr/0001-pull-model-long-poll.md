@@ -51,7 +51,7 @@ model.
 - Works through NAT and standard HTTP forward proxies.
 - Server replicas are interchangeable for agents; any replica can answer a poll.
 - Push-into-target tasks (SSH, WinRM file copy, remote PowerShell) are documented but **Gated**:
-  the server rejects them unless an admin sets `CI_ALLOW_REMOTE_LOGIN_TASKS=true`. The preferred
+  the server rejects them unless an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`. The preferred
   equivalent is a deployment job on the target's own agent.
 
 **Negative**

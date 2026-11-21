@@ -56,7 +56,7 @@ A typical script call:
 
 ```bash
 curl -sS -X POST https://ci.example.internal/api/runs/1234/cancel \
-  -H "Authorization: Bearer $CI_API_TOKEN" \
+  -H "Authorization: Bearer $MZ_API_TOKEN" \
   -H "X-Requested-With: ci"
 ```
 
@@ -1375,11 +1375,11 @@ Permission: `runs.view` in the run's project (since M14e). Why the run keeps its
 | `id` | The pin's id, for `DELETE`. `null` on a derived lease |
 | `holder` | Who holds it: the user's name, the environment, the pipeline, or `#N` for the run that holds it |
 | `holderRunId` | The id of the run that holds a `redeploy_source` or `pinned_resource` lease, only when the caller may view that run (`runs.view` in its project, and at Own a run they requested). `null` otherwise; `holder` is then `""` and the `label` says `Source of a redeploy` or `Pinned as a resource by another run`, without its number |
-| `label` | The sentence the UI shows: `Retained by <user>`, `Deployed to <environment>`, `Source of redeploy #N`, `Pinned as a resource by run #N`, `One of the N newest successful runs of <pipeline>` (`The newest successful run of <pipeline>` when `CI_ARTIFACT_KEEP_RUNS` is 1) |
+| `label` | The sentence the UI shows: `Retained by <user>`, `Deployed to <environment>`, `Source of redeploy #N`, `Pinned as a resource by run #N`, `One of the N newest successful runs of <pipeline>` (`The newest successful run of <pipeline>` when `MZ_ARTIFACT_KEEP_RUNS` is 1) |
 | `note`, `createdAt`, `createdBy`, `createdByUserId` | A pin's note (left out when empty), creation time, the user's display name, else user name, and the user's id. Display names are not unique, so the UI finds the caller's own pin by `createdByUserId`. `null` on a derived lease |
 | `releasable` | `true` on a pin the caller may release ([below](#delete-apirunsidleasesleaseid)). Always `false` on a derived lease |
 | `retained` | `true` when `items` is not empty |
-| `keep`, `retentionDays` | The server's `CI_ARTIFACT_KEEP_RUNS` and `CI_ARTIFACT_RETENTION_DAYS` |
+| `keep`, `retentionDays` | The server's `MZ_ARTIFACT_KEEP_RUNS` and `MZ_ARTIFACT_RETENTION_DAYS` |
 
 Items come in priority order: pins (oldest first), `environment`, `redeploy_source`, `pinned_resource`, `recent`. The UI shows the first as the retention banner. The derived kinds are computed by the same query that the retention pruner uses ([../artifacts-and-redeploy.md](../artifacts-and-redeploy.md#retention-leases)), so this list cannot disagree with what the pruner does.
 
@@ -1510,7 +1510,7 @@ At most 200 line numbers come back, and `more` is `true` when other lines match.
 
 `GET /api/dispatches/{id}/logs?format=raw` answers `200` with `Content-Type: text/plain; charset=utf-8`, `Content-Disposition: attachment; filename="dispatch-90211.log"` (`dispatch-90211-step-3.log` with `step=3`) and `Cache-Control: no-store`: the masked lines in step and line order, one per line, with no JSON. With `ts=1` each line starts with its time as RFC 3339 with nanoseconds and a space. The server reads 1,000 lines at a time and never holds more than one page. The permission and the Own rules are the paged route's. A failure after the first byte ends the download without a JSON body.
 
-A dispatch stores at most 1,000,000 lines; the server refuses lines past that cap ([agent-protocol.md](agent-protocol.md#job-report-answers)). The server deletes a dispatch's lines `CI_LOG_RETENTION_DAYS` days after it finished (default 30, [../configuration.md](../configuration.md#server)); after that the route returns an empty page.
+A dispatch stores at most 1,000,000 lines; the server refuses lines past that cap ([agent-protocol.md](agent-protocol.md#job-report-answers)). The server deletes a dispatch's lines `MZ_LOG_RETENTION_DAYS` days after it finished (default 30, [../configuration.md](../configuration.md#server)); after that the route returns an empty page.
 
 ### GET /api/dispatches/{id}/logs?stream=1 (SSE)
 
@@ -1965,9 +1965,9 @@ Permission: `agents.view`, global role. Lists the files of the server's agents f
 }
 ```
 
-`serverUrl` is `CI_PUBLIC_URL`, or `""` when unset. `arch` and `version` are left out for the install scripts; the Linux package carries the Linux binary's version. A binary's `version` is its `.version` file, else the server's own version. `sha256` is hashed by the server and re-read when the file's size or modification time changes.
+`serverUrl` is `MZ_PUBLIC_URL`, or `""` when unset. `arch` and `version` are left out for the install scripts; the Linux package carries the Linux binary's version. A binary's `version` is its `.version` file, else the server's own version. `sha256` is hashed by the server and re-read when the file's size or modification time changes.
 
-Each name is resolved exactly as `GET /download/{name}` resolves it: the newest uploaded version ([ADR 0058](../adr/0058-uploaded-agent-versions.md)), and the copy in `CI_AGENT_DIR` only when nothing is uploaded under that name. For an uploaded file, `sha256` and `size` are the values recorded when the server stored it.
+Each name is resolved exactly as `GET /download/{name}` resolves it: the newest uploaded version ([ADR 0058](../adr/0058-uploaded-agent-versions.md)), and the copy in `MZ_AGENT_DIR` only when nothing is uploaded under that name. For an uploaded file, `sha256` and `size` are the values recorded when the server stored it.
 
 ### GET /api/agent-versions
 
@@ -2265,9 +2265,9 @@ X-Requested-With: ci
 }
 ```
 
-`url` is the host's base address, not a repository: pipelines and repository resources name the repository path under it, so one connection serves every repository its token can read ([../git-hosts.md](../git-hosts.md#1-capabilities-by-connection-kind)). On `ms-git-repos` it is the organization's address. `webhookUrl` is built from `CI_PUBLIC_URL`. The `registry`, `package-feed`, `kubernetes`, `ssh` and `generic` kinds return none of the git fields.
+`url` is the host's base address, not a repository: pipelines and repository resources name the repository path under it, so one connection serves every repository its token can read ([../git-hosts.md](../git-hosts.md#1-capabilities-by-connection-kind)). On `ms-git-repos` it is the organization's address. `webhookUrl` is built from `MZ_PUBLIC_URL`. The `registry`, `package-feed`, `kubernetes`, `ssh` and `generic` kinds return none of the git fields.
 
-`auth` and `webhookSecret` are encrypted at rest with `CI_MASTER_KEY` and never returned, logged or written to the audit log; a change of either is audited as `"***"`.
+`auth` and `webhookSecret` are encrypted at rest with `MZ_MASTER_KEY` and never returned, logged or written to the audit log; a change of either is audited as `"***"`.
 
 | Field | Rule |
 |---|---|
@@ -2286,7 +2286,7 @@ X-Requested-With: ci
 | `registry` | `{"username": "…", "password": "…"}` |
 | `package-feed` | `{"token": "…"}`, or `{"username": "…", "password": "…"}` |
 | `kubernetes` | `{"kubeconfig": "…"}`, a whole kubeconfig file; or `{"token": "…"}` with an optional `"caCert": "…"`, the API server's CA certificate in PEM, or `"insecure": true` to skip the server certificate check, not both. `kubeconfig`, `caCert` and `insecure` are refused on every other kind |
-| `ssh` | `{"username": "…", "privateKey": "…"}` with an optional `"passphrase": "…"`, the private key in PEM or OpenSSH text; or `{"username": "…", "password": "…"}`, not both. Either takes an optional `"knownHosts": "…"`, one or more `known_hosts` lines that pin the host key. `privateKey`, `passphrase` and `knownHosts` are refused on every other kind. The remote-login tasks that read it run only while `CI_ALLOW_REMOTE_LOGIN_TASKS` is on ([../configuration.md](../configuration.md#environment-variables)) |
+| `ssh` | `{"username": "…", "privateKey": "…"}` with an optional `"passphrase": "…"`, the private key in PEM or OpenSSH text; or `{"username": "…", "password": "…"}`, not both. Either takes an optional `"knownHosts": "…"`, one or more `known_hosts` lines that pin the host key. `privateKey`, `passphrase` and `knownHosts` are refused on every other kind. The remote-login tasks that read it run only while `MZ_ALLOW_REMOTE_LOGIN_TASKS` is on ([../configuration.md](../configuration.md#environment-variables)) |
 | `generic` | `{"token": "…"}`, or `{"username": "…", "password": "…"}` |
 
 Git connection fields. They exist on `github`, `gitlab`, `ms-git-repos` and `generic-git`; sending one for `registry`, `package-feed`, `kubernetes`, `ssh` or `generic` is `400 bad_request`.
@@ -2297,7 +2297,7 @@ Git connection fields. They exist on `github`, `gitlab`, `ms-git-repos` and `gen
 | `pollIntervalSeconds` | `60` | Used in `poll` and `both`. Minimum 30. A lower value returns `400 bad_request` |
 | `reportStatus` | `true`; `false` on `generic-git` | Post run statuses to the git host ([../git-hosts.md](../git-hosts.md#51-what-is-reported)). Always `false` on `generic-git`. Setting it `true` there returns `400 bad_request` |
 | `webhookSecret` | none | Write-only. A string, or `null`. Needed for deliveries in `webhook` and `both` modes. A connection without it accepts no delivery |
-| `webhookUrl` | read-only | `<CI_PUBLIC_URL>/api/hooks/{id}`, the address to give the git host |
+| `webhookUrl` | read-only | `<MZ_PUBLIC_URL>/api/hooks/{id}`, the address to give the git host |
 | `pollState` | read-only | A summary over the connection's polled repositories ([../git-hosts.md](../git-hosts.md#3-polling)), below |
 | `webhookLastAt` | read-only | When a verified webhook delivery last arrived; absent until one has |
 | `webhookSilent` | read-only | `true` in `webhook` mode when a pipeline older than 15 minutes uses the connection and no delivery ever arrived ([ADR 0044](../adr/0044-silent-webhook-connections-warn-and-suggest-poll.md)); absent otherwise |
@@ -2340,7 +2340,7 @@ Permission: `notifications.view` to list, `notifications.edit` for every change 
 
 | Route | Does |
 |---|---|
-| `GET /api/projects/{p}/notifications/channels` | Lists the project's channels in id order, with the state of their deliveries. Answers `{"items": […], "emailConfigured": bool}`; `emailConfigured` is `false` until `CI_SMTP_HOST` is set |
+| `GET /api/projects/{p}/notifications/channels` | Lists the project's channels in id order, with the state of their deliveries. Answers `{"items": […], "emailConfigured": bool}`; `emailConfigured` is `false` until `MZ_SMTP_HOST` is set |
 | `POST /api/projects/{p}/notifications/channels` | Creates a channel. `201 Created` with the channel |
 | `PATCH /api/projects/{p}/notifications/channels/{id}` | Changes a channel. `200 OK` with the channel |
 | `DELETE /api/projects/{p}/notifications/channels/{id}` | Deletes the channel with its subscriptions and queued deliveries. `204 No Content` |
@@ -2364,7 +2364,7 @@ POST /api/projects/platform/notifications/channels
 An email channel has `"kind": "email"` and `"recipients": ["dev@example.com"]` in place of `url`. A Telegram channel has `"botToken"` (write-only) and `"chatId"` in place of `url`.
 
 - `kind` is `email`, `slack`, `teams`, `discord`, `googlechat`, `telegram` or `webhook` and cannot change. `name` is 1 to 100 characters and unique in the project in any letter case (`409 conflict`). Each kind sends that app's own message ([../notifications.md](../notifications.md)); `webhook` posts the event itself as JSON.
-- Every kind but `email` and `telegram` needs `url`. The `url` must be `https`, at most 2048 characters, with a host that is not a loopback, link-local, unspecified or multicast address, and with no user info or fragment; a query is allowed. A chat kind's URL must also be on that app's host: `hooks.slack.com` (slack); a subdomain of `webhook.office.com`, `logic.azure.com` or `powerplatform.com` (teams); `discord.com` or `discordapp.com` (discord); `chat.googleapis.com` (googlechat), on port 443. Anything else is `400 bad_request`. The host rule applies when a URL is set: a channel that migration 0031 converted from a webhook keeps the URL it had. The URL is a credential: it is sealed with `CI_MASTER_KEY`, and **no response, log or audit row shows it**. A channel shows `"urlSet": true` instead, and `PATCH` with a `url` replaces it. An edit without `url` keeps it.
+- Every kind but `email` and `telegram` needs `url`. The `url` must be `https`, at most 2048 characters, with a host that is not a loopback, link-local, unspecified or multicast address, and with no user info or fragment; a query is allowed. A chat kind's URL must also be on that app's host: `hooks.slack.com` (slack); a subdomain of `webhook.office.com`, `logic.azure.com` or `powerplatform.com` (teams); `discord.com` or `discordapp.com` (discord); `chat.googleapis.com` (googlechat), on port 443. Anything else is `400 bad_request`. The host rule applies when a URL is set: a channel that migration 0031 converted from a webhook keeps the URL it had. The URL is a credential: it is sealed with `MZ_MASTER_KEY`, and **no response, log or audit row shows it**. A channel shows `"urlSet": true` instead, and `PATCH` with a `url` replaces it. An edit without `url` keeps it.
 - A Telegram channel needs `botToken` (the `digits:letters` token BotFather gives) and `chatId` (a chat number such as `-1001234567890`, or `@channelname`). The token is sealed like a URL and never shown (`"urlSet": true`); `chatId` is shown.
 - An email channel needs `recipients`: 1 to 20 plain addresses (no display name), repeats in another letter case dropped. A field of another kind (`url`, `botToken`, `chatId`, `recipients`) is `400 bad_request`.
 - `enabled` (default `true`): a disabled channel gets no new events, and the deliveries it still holds are given up.
@@ -2807,7 +2807,7 @@ Reads answer this body, where `policy` is the level's own fields, `inherited` wh
 
 ### GET /api/retention/default
 
-Permission: `retention.view` anywhere. The global default policy, plus `environment`, the server settings that also shape retention and no policy overrides: `{"logRetentionDays": 30, "artifactRetentionDays": 30, "artifactKeepRuns": 10}` (`CI_LOG_RETENTION_DAYS`, `CI_ARTIFACT_RETENTION_DAYS`, `CI_ARTIFACT_KEEP_RUNS`).
+Permission: `retention.view` anywhere. The global default policy, plus `environment`, the server settings that also shape retention and no policy overrides: `{"logRetentionDays": 30, "artifactRetentionDays": 30, "artifactKeepRuns": 10}` (`MZ_LOG_RETENTION_DAYS`, `MZ_ARTIFACT_RETENTION_DAYS`, `MZ_ARTIFACT_KEEP_RUNS`).
 
 ### PUT /api/retention/default
 
@@ -2863,11 +2863,11 @@ While a restore runs, every API call answers `503` with code `maintenance` until
 
 ### GET /api/backups/destinations
 
-Permission: `backups.view`. `{"items": [...]}`, each `{"id", "name", "type", "path", "bucket", "prefix", "region", "endpoint", "jobs", "updatedAt"}`, by name. `type` is `s3` or `local` ([ADR 0050](../adr/0050-local-backup-destinations.md)); a local destination has only `path`, its folder under `CI_BACKUP_DIR`, and empty S3 fields. `jobs` counts the jobs that use it. No credential is stored: a destination is reached with the artifact store's (`AWS_*`); an empty `region` or `endpoint` uses `CI_S3_REGION` or `CI_S3_ENDPOINT`.
+Permission: `backups.view`. `{"items": [...]}`, each `{"id", "name", "type", "path", "bucket", "prefix", "region", "endpoint", "jobs", "updatedAt"}`, by name. `type` is `s3` or `local` ([ADR 0050](../adr/0050-local-backup-destinations.md)); a local destination has only `path`, its folder under `MZ_BACKUP_DIR`, and empty S3 fields. `jobs` counts the jobs that use it. No credential is stored: a destination is reached with the artifact store's (`AWS_*`); an empty `region` or `endpoint` uses `MZ_S3_REGION` or `MZ_S3_ENDPOINT`.
 
 ### POST /api/backups/destinations
 
-Permission: `backups.manage`. Body `{"name", "type", "bucket", "prefix", "region", "endpoint"}` for an S3 bucket, or `{"name", "type": "local", "path"}` for a folder; `type` defaults to `s3`, and `prefix`, `region` and `endpoint` are optional. A local destination ignores the S3 fields, and `400 bad_request` refuses a `path` that is empty, longer than 200 characters, absolute, or has a character other than letters, digits, `.`, `_`, `-` and `/` or a `.` or `..` segment; a type other than `s3` or `local` is refused too. `400 bad_request` for a name of more than 100 characters, a bucket that is not an S3 bucket name or is `CI_S3_BUCKET`, a region that is not a region name, or an endpoint that is not an absolute http or https URL. `409 conflict` for a taken name. Answers `201` with the destination.
+Permission: `backups.manage`. Body `{"name", "type", "bucket", "prefix", "region", "endpoint"}` for an S3 bucket, or `{"name", "type": "local", "path"}` for a folder; `type` defaults to `s3`, and `prefix`, `region` and `endpoint` are optional. A local destination ignores the S3 fields, and `400 bad_request` refuses a `path` that is empty, longer than 200 characters, absolute, or has a character other than letters, digits, `.`, `_`, `-` and `/` or a `.` or `..` segment; a type other than `s3` or `local` is refused too. `400 bad_request` for a name of more than 100 characters, a bucket that is not an S3 bucket name or is `MZ_S3_BUCKET`, a region that is not a region name, or an endpoint that is not an absolute http or https URL. `409 conflict` for a taken name. Answers `201` with the destination.
 
 ### PUT /api/backups/destinations/{id}
 
@@ -2879,7 +2879,7 @@ Permission: `backups.manage`. `409 in_use` while a job uses it. Answers `204`.
 
 ### POST /api/backups/destinations/{id}/test
 
-Permission: `backups.manage`. Writes and deletes the object `<prefix>/.minzo-probe`, or the file `.minzo-probe` in a local destination's folder; a folder that leads out of `CI_BACKUP_DIR` through a symlink fails the test. Answers `200` with `{"ok": true}` or `{"ok": false, "error": "..."}`.
+Permission: `backups.manage`. Writes and deletes the object `<prefix>/.minzo-probe`, or the file `.minzo-probe` in a local destination's folder; a folder that leads out of `MZ_BACKUP_DIR` through a symlink fails the test. Answers `200` with `{"ok": true}` or `{"ok": false, "error": "..."}`.
 
 ### GET /api/backups/jobs
 
@@ -2926,7 +2926,7 @@ Permission: `backups.restore`. Replaces the whole database with a succeeded back
 | The row did not succeed | `409 not_restorable` |
 | The key is not a private key, is not the job's key, or the backup does not decrypt | `400 bad_request` |
 | The backup's schema is newer than this server | `400 bad_request` |
-| The backup was made under another `CI_MASTER_KEY`, and `acknowledgeMasterKey` is not `true` | `409 master_key_mismatch` |
+| The backup was made under another `MZ_MASTER_KEY`, and `acknowledgeMasterKey` is not `true` | `409 master_key_mismatch` |
 
 Otherwise it answers `202 {"status": "restoring", "backup": {header}}`. The server enters maintenance mode, stops its background work, takes a safety backup to the job's destination, restores in one transaction, migrates and exits so its restart policy starts it again. A failed restore leaves the data as it was; the server restarts either way.
 
@@ -2940,11 +2940,11 @@ Permission: none. Needs `X-Requested-With: ci`. The sign-in page's buttons: `{"p
 
 ### POST /api/auth/oidc/{id}/start
 
-Permission: none. Needs `X-Requested-With: ci`. Body `{"next": "/p/web"}` (optional; a path on this site, anything else becomes `/`). Sets the cookie `__Host-ci_oidc` (`SameSite=Lax`, ten minutes) that seals the state, nonce and PKCE verifier, and answers `{"url": "https://idp…/authorize?…"}` for the browser to go to. `404` for an unknown or disabled provider, `409 no_public_url` without `CI_PUBLIC_URL`, `502 provider_unreachable` when discovery fails.
+Permission: none. Needs `X-Requested-With: ci`. Body `{"next": "/p/web"}` (optional; a path on this site, anything else becomes `/`). Sets the cookie `__Host-ci_oidc` (`SameSite=Lax`, ten minutes) that seals the state, nonce and PKCE verifier, and answers `{"url": "https://idp…/authorize?…"}` for the browser to go to. `404` for an unknown or disabled provider, `409 no_public_url` without `MZ_PUBLIC_URL`, `502 provider_unreachable` when discovery fails.
 
 ### GET /api/auth/oidc/callback
 
-Permission: none; the provider redirects the browser here, so no `X-Requested-With` is needed. The redirect URI to register with the provider is `CI_PUBLIC_URL` followed by `/api/auth/oidc/callback`. On success it starts a session and answers `303` to `next`. On failure it answers `303` to `/login?sso_error=<code>`, where code is `expired` (state cookie missing, old or not matching), `denied` (the provider returned an error), `provider` (discovery or the code exchange failed), `token` (the ID token failed a check), `domain` (no verified email in an allowed domain), `no_account` (no linked user and auto-create is off), `disabled` or `internal`. Never the provider's or the token's text.
+Permission: none; the provider redirects the browser here, so no `X-Requested-With` is needed. The redirect URI to register with the provider is `MZ_PUBLIC_URL` followed by `/api/auth/oidc/callback`. On success it starts a session and answers `303` to `next`. On failure it answers `303` to `/login?sso_error=<code>`, where code is `expired` (state cookie missing, old or not matching), `denied` (the provider returned an error), `provider` (discovery or the code exchange failed), `token` (the ID token failed a check), `domain` (no verified email in an allowed domain), `no_account` (no linked user and auto-create is off), `disabled` or `internal`. Never the provider's or the token's text.
 
 ### POST /api/auth/mfa
 
@@ -2994,7 +2994,7 @@ Each number has a range it must be inside, and `400 bad_request` names the first
 | Key | Default | Range | What it decides |
 |---|---|---|---|
 | `passwordMinLength` | 12 | 12 to 128 | Shortest password `POST /api/me/password` accepts |
-| `sessionIdleMinutes` | `CI_SESSION_TTL`, else 720 | 5 to 10080 | A session unused for this long ends |
+| `sessionIdleMinutes` | `MZ_SESSION_TTL`, else 720 | 5 to 10080 | A session unused for this long ends |
 | `sessionAbsoluteHours` | 168 | 1 to 720 | A session ends this long after sign-in, however active |
 | `tokenDefaultDays` | 90 | 1 to 365, not above `tokenMaxDays` | `expiresInDays` of a new API token when the body names none |
 | `tokenMaxDays` | 365 | 1 to 365 | Longest lifetime of an API token, and of a registration token's `expiresAt`, `/renew` and `/rotate` |
@@ -3042,7 +3042,7 @@ Since 2026-11-21 ([ADR 0059](../adr/0059-mcp-endpoint.md)). One route, which spe
 
 ### POST /api/mcp
 
-Permission: a signed-in caller holding an **API token**. A browser session is refused with `403 forbidden` and the reason `token_only`, as a session-only route refuses a token with `session_only`. Streamable HTTP, stateless, answering JSON: send `Content-Type: application/json` and an `Accept` header holding both `application/json` and `text/event-stream`. Any other method on this address is an unserved route, so it answers `404 not_found`, and so does this one while `CI_MCP_ENABLED` is `false`.
+Permission: a signed-in caller holding an **API token**. A browser session is refused with `403 forbidden` and the reason `token_only`, as a session-only route refuses a token with `session_only`. Streamable HTTP, stateless, answering JSON: send `Content-Type: application/json` and an `Accept` header holding both `application/json` and `text/event-stream`. Any other method on this address is an unserved route, so it answers `404 not_found`, and so does this one while `MZ_MCP_ENABLED` is `false`.
 
 The body and the answer are JSON-RPC 2.0 as the protocol defines them; `initialize`, `tools/list` and `tools/call` are the methods a client uses. Each tool is a loopback: it builds a request for one fixed route on this page and runs it through the same gates, so a tool does exactly what the token could do with `curl`, with that route's permission and that route's audit row. There is no MCP permission and no MCP token kind.
 

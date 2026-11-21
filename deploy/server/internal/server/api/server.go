@@ -46,7 +46,7 @@ type Server struct {
 	disp    *dispatcher.Dispatcher
 	opts    Options
 	oidc    *auth.OIDC
-	// hashes keeps the digest of each file in CI_AGENT_DIR until that file changes, so listing a
+	// hashes keeps the digest of each file in MZ_AGENT_DIR until that file changes, so listing a
 	// fleet does not rehash the binaries. The uploaded versions carry their own digest, taken as
 	// the upload streamed through the server, so they are not in here (ADR 0058).
 	hashes hashCache
@@ -82,7 +82,7 @@ type Options struct {
 	// Wake wakes this replica's trigger queue workers after a webhook delivery or a new pipeline
 	// queued an event; nil: none.
 	Wake func()
-	// PublicURL is CI_PUBLIC_URL, the base of each connection's webhookUrl.
+	// PublicURL is MZ_PUBLIC_URL, the base of each connection's webhookUrl.
 	PublicURL string
 	// Mirrors are this replica's git mirrors; registering a pipeline asks the host through them.
 	Mirrors *gitprovider.Mirrors
@@ -97,10 +97,10 @@ type Options struct {
 	AgentDir, AgentVersion string
 	// Notifier sends the test messages of the notification channels (ADR 0036); nil: a sender with no email.
 	Notifier *notify.Sender
-	// ArtifactKeepRuns and ArtifactRetentionDays are CI_ARTIFACT_KEEP_RUNS and
-	// CI_ARTIFACT_RETENTION_DAYS, which the run leases route reports and words its labels with.
+	// ArtifactKeepRuns and ArtifactRetentionDays are MZ_ARTIFACT_KEEP_RUNS and
+	// MZ_ARTIFACT_RETENTION_DAYS, which the run leases route reports and words its labels with.
 	ArtifactKeepRuns, ArtifactRetentionDays int
-	// LogRetentionDays is CI_LOG_RETENTION_DAYS, which the retention routes report beside the policy.
+	// LogRetentionDays is MZ_LOG_RETENTION_DAYS, which the retention routes report beside the policy.
 	LogRetentionDays int
 	// Backups runs the database backups and restores (ADR 0047); nil: one with no bucket settings.
 	Backups *backup.Service
@@ -111,7 +111,7 @@ type Options struct {
 	// HTTP client.
 	OIDC *auth.OIDC
 	// MCPDisabled turns the MCP endpoint off: the route stays in the table, so it stays
-	// documented and gated, and answers 404 (CI_MCP_ENABLED, ADR 0059). It is inverted so the
+	// documented and gated, and answers 404 (MZ_MCP_ENABLED, ADR 0059). It is inverted so the
 	// zero value is what production runs.
 	MCPDisabled bool
 }
@@ -178,7 +178,7 @@ func newServer(pool *pgxpool.Pool, roles *rbac.Cache, o Options, extra ...route)
 	s := &Server{pool: pool, rbac: roles,
 		proxies: o.TrustedProxies, log: o.Log, mux: http.NewServeMux(), disp: dispatcher.New(pool, o.Hub, o.Log, o.Sealer), opts: o, oidc: o.OIDC,
 		checkSlots: make(chan struct{}, maxChecksRunning)}
-	// The idle timeout is the sign-in policy's; CI_SESSION_TTL stands in only while the policy
+	// The idle timeout is the sign-in policy's; MZ_SESSION_TTL stands in only while the policy
 	// cannot be read, which is a database the next statement would fail on anyway (ADR 0057).
 	s.authn = &auth.Authenticator{DB: pool, Idle: func(ctx context.Context) time.Duration {
 		if st, err := s.policy(ctx); err == nil {

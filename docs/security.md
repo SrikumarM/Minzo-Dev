@@ -27,7 +27,7 @@ Related: [rbac.md](rbac.md), [agents.md](agents.md), [artifacts-and-redeploy.md]
 
 ## Design principles
 
-- **Pull, never push.** Agents make outbound HTTPS calls only. The server holds no SSH keys or remote-management passwords for targets (ADR 0001). The one exception is the Gated remote-login tasks, off unless an admin sets `CI_ALLOW_REMOTE_LOGIN_TASKS=true` ([Remote-login tasks](#remote-login-tasks)).
+- **Pull, never push.** Agents make outbound HTTPS calls only. The server holds no SSH keys or remote-management passwords for targets (ADR 0001). The one exception is the Gated remote-login tasks, off unless an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true` ([Remote-login tasks](#remote-login-tasks)).
 - **Credentials stay on the server.** Git credentials and object-storage credentials never reach agents. Agents use a job-token git proxy and presigned URLs (ADR 0002, ADR 0003). The one exception is a separate git connection that a task input of type `connection:git` names, which never polls or reports status and never reaches a run from a fork (T3-4, [git-hosts.md](git-hosts.md#71-tokens)).
 - **Gates live on the server.** Environment checks and the redeploy guard are server-side. A YAML edit cannot remove them (ADR 0004, ADR 0005).
 - **Least data per job.** A job receives only the secrets and connections it references.
@@ -60,9 +60,9 @@ ADRs: [adr/](adr/).
 | Web UI framed by another site | `frame-ancestors 'none'` in the CSP: no other page can frame the UI to trick a click on Approve |
 | Revoked session reads a live log | A log stream checks the session when it opens, not while it runs. The server ends every stream after 5 minutes, and the reconnect passes the gates again, so a signed-out, disabled or reset user can read a live log for up to 5 minutes |
 | Secret left in browser storage | The web UI keeps only `ci.lastProject` (the last project's name) in browser storage. It never stores a token, a password or a secret value there; the session lives in the `HttpOnly` cookie, which scripts cannot read. A new API token, registration token value or one-time password shows once and is gone when its dialog closes |
-| Remote-login credentials | The Gated tasks (SSH, WinRM, remote PowerShell) run only while `CI_ALLOW_REMOTE_LOGIN_TASKS=true`: otherwise the compiler refuses their steps and the scheduler fails a job that holds one when it starts. An `ssh` connection's key, passphrase and password are sealed like any connection auth, never returned by the API, reach only a job whose step names the connection, and are masked. There is no `winrm` connection kind: WinRM credentials are step inputs, normally secret variables ([Remote-login tasks](#remote-login-tasks)) |
+| Remote-login credentials | The Gated tasks (SSH, WinRM, remote PowerShell) run only while `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`: otherwise the compiler refuses their steps and the scheduler fails a job that holds one when it starts. An `ssh` connection's key, passphrase and password are sealed like any connection auth, never returned by the API, reach only a job whose step names the connection, and are masked. There is no `winrm` connection kind: WinRM credentials are step inputs, normally secret variables ([Remote-login tasks](#remote-login-tasks)) |
 | Job token sent to third parties | v1 sets no `System.AccessToken` variable, so `HttpRequest@1` cannot send the job token. `FunctionInvoke@1` and callback mode are post-v1 |
-| Transport interception | TLS must be provided (`CI_TLS_CERT` / `CI_TLS_KEY`, or a reverse proxy); without both settings the server serves plain HTTP. The agent refuses `http://` unless `--insecure-dev` |
+| Transport interception | TLS must be provided (`MZ_TLS_CERT` / `MZ_TLS_KEY`, or a reverse proxy); without both settings the server serves plain HTTP. The agent refuses `http://` unless `--insecure-dev` |
 | Agent pushes to git through the proxy | The proxy serves `upload-pack` only. `receive-pack` is refused with `403`, and `git http-backend` runs with `http.receivepack=false` |
 | Agent fetches code it should not see | The proxy serves only the commit pinned for each alias of the run and its history. It requires protocol v2, answers `ls-refs` with an empty list, and checks every line of a fetch against a fixed list: a `want` of another SHA is `403`, and `filter`, `want-ref`, `deepen-relative`, `deepen-since`, `deepen-not`, a `deepen` above 99,999,999 and every other command are `400`. `git http-backend` runs with `http.getanyfile=false`, so no raw repository file is served ([ADR 0014](adr/0014-git-mirrors-proxy-and-trigger-queue.md)) |
 | A pipeline file reads another team's repository | A repository resource can name any repository that a connection of the pipeline's project can read, and a pull request author can edit the file. Limit each connection token to the repositories its pipelines need, and keep repositories that only some pipelines may read on a connection in a project of their own ([git-hosts.md](git-hosts.md#71-tokens)) |
@@ -104,7 +104,7 @@ flowchart LR
 
 - Secret variables, secure files, connection auth and webhook secrets are encrypted with **AES-256-GCM**. Connection auth and webhook secrets are sealed since M6 (`connections.auth_enc`, `connections.webhook_secret_enc`). Since M11 the secret variables of a variable group are sealed together as one JSON object per group (`variable_groups.secrets`), while its plain values and the names of its secrets stay readable (`variable_groups.variables`), and each secure file is sealed whole (`secure_files.content`, at most 1 MiB, [TD-65](tech-debt.md#register)).
 - A sealed value is one version byte, a 12-byte random nonce and the GCM ciphertext. The additional data is a purpose string (`connection.auth`, `connection.webhookSecret`, `runVariable.value`, `variableGroup.secrets`, `secureFile.content`), so a value copied from one column into another does not open. `auth` is sealed as the JSON of its fields.
-- The master key comes from `CI_MASTER_KEY`: 32 bytes, base64. `minzo-server serve` refuses to start without a valid key, and no error message quotes it. A KMS is a later option.
+- The master key comes from `MZ_MASTER_KEY`: 32 bytes, base64. `minzo-server serve` refuses to start without a valid key, and no error message quotes it. A KMS is a later option.
 - A credential is opened only in memory, just before a git or host call. It reaches git through the environment (`http.extraHeader` through `GIT_CONFIG_COUNT`), never through a command argument or a URL, and git's error text is scrubbed of URL user info.
 - Secrets set at runtime (`##ci[task.setvariable …;isSecret=true]`) are stored encrypted in `run_variables`.
 - The output variables an agent reports with `complete` are stored in plain text with the dispatch and are read by later jobs and conditions, so they carry no secrets. A secret output variable goes only through `POST /dispatches/{id}/variables`, into `run_variables`. A later job that maps it with `$[ dependencies… ]` receives it as a secret when its agent claims it ([variables.md](variables.md#output-variables), [api/agent-protocol.md](api/agent-protocol.md#post-dispatchesidcomplete)).
@@ -129,7 +129,7 @@ Non-secret variables are mapped automatically: uppercase, and every character ot
 
 The job token and the agent's own secret are never in a step's environment or on any command line. Checkout passes the job token to git through `GIT_CONFIG_*` environment variables of the git process only ([api/agent-protocol.md](api/agent-protocol.md#git-smart-http-proxy)).
 
-Plugin tasks (built after v1, [ADR 0029](adr/0029-plugin-tasks-import-and-agent-runtime.md)) follow the same rule: a secret variable reaches one only when its `env:` maps it, and then also as `CI_SECRET_<NAME>`, which the SDK reads and deletes from the process environment when it loads. Plugin tasks get no job token either. See [plugin-sdk.md](plugin-sdk.md#environment-contract).
+Plugin tasks (built after v1, [ADR 0029](adr/0029-plugin-tasks-import-and-agent-runtime.md)) follow the same rule: a secret variable reaches one only when its `env:` maps it, and then also as `MZ_SECRET_<NAME>`, which the SDK reads and deletes from the process environment when it loads. Plugin tasks get no job token either. See [plugin-sdk.md](plugin-sdk.md#environment-contract).
 
 Plugin task bundles are code that runs on every agent, so only an Admin imports one (`tasks.import`, or the CLI on the server host). The import refuses a zip over 100 MiB, over 500 MiB unzipped or 5,000 entries, an entry name that is absolute, holds `..`, a backslash or a drive colon, a link or other special entry, and names that differ only in case. A version is never replaced. A folder import leaves out every dot entry, such as `.git`, `.env` and `.npmrc`. Any enabled agent may download any bundle, which holds no secret. The agent checks the cached zip against the sha256 the job message pins on every use and extracts it, with the same path and link rules as every other extraction, into the job's temp folder for that step only, so no job can change the code a later job runs. The `node` handler runs only a Node.js downloaded from the upstream mirror with a verified sha256.
 
@@ -202,11 +202,11 @@ Since M9 agents publish and download artifacts with presigned URLs ([artifacts-a
 break the pull model on purpose: the target must accept inbound SSH or WinRM, and its credentials
 live in this server. They are off by default ([configuration.md](configuration.md#environment-variables)).
 
-- **The switch.** While `CI_ALLOW_REMOTE_LOGIN_TASKS` is `false`, a pipeline that names one fails
+- **The switch.** While `MZ_ALLOW_REMOTE_LOGIN_TASKS` is `false`, a pipeline that names one fails
   to compile, and a job that holds one fails when it starts, so turning the setting off stops runs
   compiled before. Set the same value on every replica.
 - **SSH credentials.** An `ssh` connection holds a username with a private key (and its optional
-  passphrase) or a password, sealed with `CI_MASTER_KEY` and never returned by the API. The claim
+  passphrase) or a password, sealed with `MZ_MASTER_KEY` and never returned by the API. The claim
   delivers it only to a job whose step input names it, and the agent masks the key, its lines,
   the passphrase and the password. The agent uses the OpenSSH client on the step's `PATH`, writes
   the key to a file readable by the agent's user only in `Agent.TempDirectory`, never on a command
@@ -223,7 +223,7 @@ live in this server. They are off by default ([configuration.md](configuration.m
 
 ## Transport and TLS
 
-- TLS is required. Either the server terminates it with `CI_TLS_CERT` and `CI_TLS_KEY`, or a reverse proxy in front of it does. Without both settings the server itself serves plain HTTP. Default listen address: `:8443` (`CI_LISTEN`).
+- TLS is required. Either the server terminates it with `MZ_TLS_CERT` and `MZ_TLS_KEY`, or a reverse proxy in front of it does. Without both settings the server itself serves plain HTTP. Default listen address: `:8443` (`MZ_LISTEN`).
 - The agent refuses an `http://` server URL unless `--insecure-dev` is set. Never use that flag outside development.
 - Self-update trusts the server. A holder of `agents.update` can have every agent of a pool install a build this server holds, and the SHA-256 that checks the download comes from the same server. It catches a damaged download, not a file replaced at the source. Limit who can write the server's `agents/` folder, who holds `agents.update`, and who holds `agents.versions`.
 - **`agents.versions` ships code every agent will execute.** An uploaded agent binary is run by every agent that updates to it, as that agent's service account, on every machine in the fleet. It is the same power `tasks.import` has and is granted alongside it ([ADR 0058](adr/0058-uploaded-agent-versions.md)). Upload and delete are session only, so a leaked API token cannot publish a binary; uploads cannot be scripted as a result.
@@ -232,7 +232,7 @@ live in this server. They are off by default ([configuration.md](configuration.m
 - **`agents.update` can downgrade.** With uploaded versions to choose from, a holder of `agents.update` can send agents to any version still uploaded, including an older one with a known problem. The bound is which versions exist, so delete a version nobody should return to rather than relying on the permission.
 - `/download/` always streams from this server. It never redirects and never hands out a presigned URL, because the agent refuses a redirect and will not follow an address off this server; an update offer therefore cannot be pointed at a third party.
 - Agents need outbound HTTPS to:
-  - the server (`CI_PUBLIC_URL`)
+  - the server (`MZ_PUBLIC_URL`)
   - the object-storage endpoint, for presigned artifact URLs
 - Agents need no inbound ports.
 - Session cookies are `Secure` and use the `__Host-` prefix, so they are never sent over plain HTTP and no sibling host can set them.
@@ -259,7 +259,7 @@ Registration, agent-access and job-token bearer values are 32 random bytes in ba
 ## MCP endpoint
 
 Since 2026-11-21 `POST /api/mcp` lets an assistant read this server and queue, cancel or rerun
-work ([api/mcp.md](api/mcp.md), [ADR 0059](adr/0059-mcp-endpoint.md)). `CI_MCP_ENABLED=false`
+work ([api/mcp.md](api/mcp.md), [ADR 0059](adr/0059-mcp-endpoint.md)). `MZ_MCP_ENABLED=false`
 turns it off.
 
 - **It adds no authority.** Every tool builds a request for one fixed REST route and runs it
@@ -340,14 +340,14 @@ The connection kind identifier `ms-git-repos` is pending open item O2.
 
 Projects send notifications to email and webhook channels ([ADR 0036](adr/0036-notifications.md)). The server posts to addresses a user typed, so this feature is the one place where the server makes an outbound call to a destination chosen by a user with `notifications.edit`. The rules:
 
-- **The webhook URL is a credential.** Teams and Slack URLs carry the right to post to a channel. It is sealed with `CI_MASTER_KEY` under the purpose `notification.url`, opened only in memory when a message is sent, and never returned: the API shows `urlSet: true`, the screen shows "Set" with Replace, and the audit log shows `"***"`. A replacement needs the new URL; there is no way to read the old one back.
-- **No URL in any message.** Errors from a receiver are stored on the delivery and shown on the channel. Before they are stored, the URL, its path and its query are replaced by `***`, since a receiver may echo them, and the `*url.Error` that Go's HTTP client returns, which holds the URL, is reduced to its cause. The log lines of a failed delivery name the delivery, the channel id and the kind, never the URL. `CI_SMTP_PASSWORD` is read from the environment and appears in no error, log line, API response or database row.
+- **The webhook URL is a credential.** Teams and Slack URLs carry the right to post to a channel. It is sealed with `MZ_MASTER_KEY` under the purpose `notification.url`, opened only in memory when a message is sent, and never returned: the API shows `urlSet: true`, the screen shows "Set" with Replace, and the audit log shows `"***"`. A replacement needs the new URL; there is no way to read the old one back.
+- **No URL in any message.** Errors from a receiver are stored on the delivery and shown on the channel. Before they are stored, the URL, its path and its query are replaced by `***`, since a receiver may echo them, and the `*url.Error` that Go's HTTP client returns, which holds the URL, is reduced to its cause. The log lines of a failed delivery name the delivery, the channel id and the kind, never the URL. `MZ_SMTP_PASSWORD` is read from the environment and appears in no error, log line, API response or database row.
 - **Scheme and shape.** `https` only (the same rule as connection URLs, so there is no `http` exception), at most 2048 characters, a host, no user info, no fragment. A query is allowed. A send that finds a stored URL which no longer passes (for example after a rule change) is refused without a call.
 - **Address guard (SSRF).** The dialer refuses loopback, link-local (which holds cloud metadata services at `169.254.169.254`), unspecified and multicast addresses. The check runs on the address the resolver returned, at connection time, so a hostname that resolves to one, or is rebound to one after the URL was saved, is refused as well; an IP literal of those ranges is also refused when the URL is saved. Private ranges (`10/8`, `172.16/12`, `192.168/16`) are allowed, because the receivers of an internal installation usually live there; an operator who must forbid them does so with egress rules on the server's network. With `HTTPS_PROXY` set, the dial goes to the proxy and the guard judges the proxy, not the receiver ([TD-248](tech-debt.md#register)).
 - **No redirects.** A `3xx` answer is a failed delivery, so a receiver cannot send the server to another host.
 - **Limits.** 20 s per send, 64 KiB per body with every text field clipped to 300 characters, 8 attempts per delivery, and 10 test sends per user per minute.
 - **Slack text** is escaped (`&`, `<`, `>`) so a pipeline or branch name cannot add a mention or a link; the Teams card and the JSON body carry names as data.
-- **Email.** `starttls` fails the send when the server does not offer it, rather than sending in clear text; `tls` encrypts from the first byte; `none` is for a trusted relay, and the `PLAIN` login is then refused unless the server is on the same host. The server certificate is checked against `CI_SMTP_HOST`. Subject, recipients and body cannot add headers: recipients are checked as plain addresses at save and at send, and the subject and body are encoded.
+- **Email.** `starttls` fails the send when the server does not offer it, rather than sending in clear text; `tls` encrypts from the first byte; `none` is for a trusted relay, and the `PLAIN` login is then refused unless the server is on the same host. The server certificate is checked against `MZ_SMTP_HOST`. Subject, recipients and body cannot add headers: recipients are checked as plain addresses at save and at send, and the subject and body are encoded.
 - **Who may use it.** `notifications.view` lists channels, with no secret; `notifications.edit` creates, changes, deletes and tests them, in the project only. A channel is reached through its own project's path, so a project's editor cannot touch another project's channel.
 
 ## Database backups
@@ -356,19 +356,19 @@ The server backs up its database to S3 buckets ([ADR 0047](adr/0047-database-bac
 
 - **Public key only on the server.** Each job stores an X25519 public key. A backup seals a random 32-byte file key to it with HPKE (DHKEM X25519, HKDF-SHA256, AES-256-GCM, Go's `crypto/hpke`), and the dump is encrypted with AES-256-GCM under that file key in 64 KiB chunks. The private key is made by `minzo-server backup keygen` on the operator's machine and kept offline, so a stolen server, database or bucket does not open any backup.
 - **Integrity.** Each chunk's nonce is a counter plus a final-chunk flag, and its additional data is the hash of the cleartext header, which is also the HPKE context. A dropped, reordered, cut-off or changed chunk, and a changed header, fail the decryption; a restore stops at the first bad chunk inside its transaction, which then rolls back.
-- **Header.** The cleartext header names the format, the recipient key's fingerprint, the server version, the schema version and an HMAC-SHA256 fingerprint of `CI_MASTER_KEY` (keyed by the master key, over a fixed label). It never holds the master key or anything sealed by it.
+- **Header.** The cleartext header names the format, the recipient key's fingerprint, the server version, the schema version and an HMAC-SHA256 fingerprint of `MZ_MASTER_KEY` (keyed by the master key, over a fixed label). It never holds the master key or anything sealed by it.
 - **Restore.** The private key is supplied at restore time: a file read by `minzo-server restore`, or uploaded in the restore dialog and kept in the request's memory and the restore's, never written to the database, a log line or an audit row. Restoring needs `backups.restore` and the database name typed again, and takes a safety backup first.
 - **Credentials.** Destinations hold no credential. The server uses the artifact store's (`AWS_*` or the instance role), and refuses the artifact bucket itself as a destination. The database password reaches `pg_dump`, `pg_restore` and `psql` in `PGPASSWORD`, not on their command line.
-- **What stays sealed.** Connection credentials, secrets and secure files are in the backup still sealed with `CI_MASTER_KEY`; a restore under another master key needs an explicit acknowledgement, and those values then do not open.
+- **What stays sealed.** Connection credentials, secrets and secure files are in the backup still sealed with `MZ_MASTER_KEY`; a restore under another master key needs an explicit acknowledgement, and those values then do not open.
 
 ## Single sign-on and two-step sign-in
 
 People can sign in through OpenID Connect providers, and local accounts can add a TOTP second factor ([ADR 0048](adr/0048-oidc-sso-and-totp-mfa.md), [sso.md](sso.md)).
 
-- **Flow.** Authorization Code with PKCE (S256), `state` and `nonce`, run by the server. The state, nonce and code verifier are sealed with `CI_MASTER_KEY` into the cookie `__Host-ci_oidc` (`SameSite=Lax`, so it survives the provider's redirect back; ten minutes), and checked in constant time on the callback. The post-sign-in path is kept only when it is a path on this site.
+- **Flow.** Authorization Code with PKCE (S256), `state` and `nonce`, run by the server. The state, nonce and code verifier are sealed with `MZ_MASTER_KEY` into the cookie `__Host-ci_oidc` (`SameSite=Lax`, so it survives the provider's redirect back; ten minutes), and checked in constant time on the callback. The post-sign-in path is kept only when it is a path on this site.
 - **ID tokens.** Checked with the Go standard library only: RS256, PS256 or ES256 by a key from the provider's JWKS; `none` and HMAC algorithms are refused, the algorithm must fit the key, and `jku`, `jwk` and `x5u` headers are ignored. `iss` must equal the configured issuer, which must equal the discovery document's; `aud` must contain the client id and `azp` must be it; `exp` and `iat` allow 60 seconds of skew; `nonce` must match. An unknown `kid` refetches the JWKS at most once a minute.
 - **Outbound calls.** Discovery, JWKS and the token endpoint are https only, with timeouts, no redirects and no environment proxy. The dial guard refuses link-local, multicast and unspecified addresses always, and loopback and private addresses unless the provider's "allow private" box is ticked.
-- **Secrets.** The client secret is sealed with `CI_MASTER_KEY` (purpose `oidc.clientSecret`), never returned by the API and never audited. Provider error descriptions and token contents never reach a URL, a page or the audit log; failures record a reason code.
+- **Secrets.** The client secret is sealed with `MZ_MASTER_KEY` (purpose `oidc.clientSecret`), never returned by the API and never audited. Provider error descriptions and token contents never reach a URL, a page or the audit log; failures record a reason code.
 - **Accounts.** A person is matched by issuer and subject. Linking to an existing user by email needs the admin's opt-in and a verified email, and an email two users share links neither. An account the server creates has no password. Group mappings change only the role assignments they made; the last enabled global Admin is never removed.
 - **Require SSO.** Password sign-in can be refused to everyone but global Admins, who keep it as break-glass.
 ### Sign-in policy
@@ -420,21 +420,21 @@ limits stop the compile as soon as they are passed, so an oversized pipeline is 
 **Server**
 
 - [ ] TLS on, with a certificate your agents trust. No `--insecure-dev` anywhere outside development.
-- [ ] `CI_MASTER_KEY` generated from a secure random source (`openssl rand -base64 32`). Store it apart from database backups, and back it up: without it, stored secrets cannot be decrypted.
-- [ ] `CI_GIT_CACHE_DIR` on a volume that only the server user can read: it holds a copy of every connected repository.
+- [ ] `MZ_MASTER_KEY` generated from a secure random source (`openssl rand -base64 32`). Store it apart from database backups, and back it up: without it, stored secrets cannot be decrypted.
+- [ ] `MZ_GIT_CACHE_DIR` on a volume that only the server user can read: it holds a copy of every connected repository.
 - [ ] PostgreSQL reached over TLS, with a dedicated least-privilege user. Encrypt database backups.
 - [ ] The server's own host and environment variables readable by the service account only.
-- [ ] Behind a reverse proxy, `CI_TRUSTED_PROXIES` lists exactly the proxies, so the login limit counts real client addresses.
+- [ ] Behind a reverse proxy, `MZ_TRUSTED_PROXIES` lists exactly the proxies, so the login limit counts real client addresses.
 - [ ] Generic connections that `pool: server` `HttpRequest@1` steps use point only at endpoints the server may call, since any pipeline of the project can name them.
-- [ ] `CI_LOG_RETENTION_DAYS` set to your policy.
+- [ ] `MZ_LOG_RETENTION_DAYS` set to your policy.
 
 **Object storage**
 
 - [ ] A dedicated bucket, not public.
 - [ ] Bucket versioning and object lock on, with a lifecycle rule that expires noncurrent versions and delete markers, so pruned objects leave storage.
 - [ ] Credentials for the server only, preferably an instance role. No storage keys on agents.
-- [ ] Agents allowed to reach the storage endpoint (`CI_S3_PUBLIC_ENDPOINT`) over HTTPS (for presigned URLs), nothing more.
-- [ ] `CI_ARTIFACT_RETENTION_DAYS` and `CI_ARTIFACT_KEEP_RUNS` long enough for every build you may roll back to.
+- [ ] Agents allowed to reach the storage endpoint (`MZ_S3_PUBLIC_ENDPOINT`) over HTTPS (for presigned URLs), nothing more.
+- [ ] `MZ_ARTIFACT_RETENTION_DAYS` and `MZ_ARTIFACT_KEEP_RUNS` long enough for every build you may roll back to.
 
 **Access**
 
@@ -442,7 +442,7 @@ limits stop the compile as soon as they are passed, so an oversized pipeline is 
 - [ ] Custom roles reviewed before they are assigned, and Own used for people who should reach only their own pipelines, runs and approvals ([rbac.md](rbac.md#scopes-all-and-own)). Own is not an isolation boundary between teams: projects, pools and environment checks are.
 - [ ] `minzo-server bootstrap-admin --force` only from the server host, only to recover access, and followed by a review of its `auth.bootstrap_admin` row.
 - [ ] API tokens with a short expiry. Review `last_used_at` and delete stale tokens. After a suspected compromise, change the password and revoke the user's tokens: a password change by the user keeps them.
-- [ ] `CI_MCP_ENABLED=false` unless someone is meant to drive this server from an assistant. On, the token given to the assistant belongs to an account with the roles that work needs — not an administrator's — and is revoked when the work is done ([MCP endpoint](#mcp-endpoint)).
+- [ ] `MZ_MCP_ENABLED=false` unless someone is meant to drive this server from an assistant. On, the token given to the assistant belongs to an account with the roles that work needs — not an administrator's — and is revoked when the work is done ([MCP endpoint](#mcp-endpoint)).
 - [ ] Release Managers separate from the people who write the pipelines, where the team is large enough.
 
 **Library**
@@ -497,9 +497,9 @@ Report suspected vulnerabilities privately. Do **not** open a public issue.
 ## Open items
 
 - **TBD:** security contact, `SECURITY.md`, disclosure timelines.
-- **TBD:** rotation procedure for `CI_MASTER_KEY` (re-encryption of stored secrets).
+- **TBD:** rotation procedure for `MZ_MASTER_KEY` (re-encryption of stored secrets).
 - **TBD:** the identifier of the `ms-git-repos` kind (O2).
-- **TBD (post-v1):** a `System.AccessToken` / `CI_ACCESS_TOKEN` variable and what it may call. v1 sets neither; only the agent uses the job token.
+- **TBD (post-v1):** a `System.AccessToken` / `MZ_ACCESS_TOKEN` variable and what it may call. v1 sets neither; only the agent uses the job token.
 - **TBD:** whether GitLab needs the Maintainer role to post statuses on protected branches. Developers reportedly get `403` ([git-hosts.md](git-hosts.md#12-open-items)).
 - **TBD:** the source address ranges of the `ms-git-repos` cloud host, for the DMZ allowlist ([git-hosts.md](git-hosts.md#12-open-items)).
 - **TBD:** whether the `ms-git-repos` policy reset applies to a pull request status posted without an iteration ([TD-31](tech-debt.md#register)).

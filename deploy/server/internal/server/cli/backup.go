@@ -54,12 +54,12 @@ func restore(ctx context.Context, args []string, getenv func(string) string, std
 	fs := flag.NewFlagSet("restore", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	from := fs.String("destination-url", "", "s3://bucket/key of the backup")
-	file := fs.String("file", "", "a backup file, such as one of a local destination under CI_BACKUP_DIR, instead of --destination-url")
+	file := fs.String("file", "", "a backup file, such as one of a local destination under MZ_BACKUP_DIR, instead of --destination-url")
 	keyFile := fs.String("key", "", "the private key file")
-	endpoint := fs.String("endpoint", "", "the destination's S3 endpoint, when it overrides CI_S3_ENDPOINT")
-	region := fs.String("region", "", "the destination's region, when it overrides CI_S3_REGION")
+	endpoint := fs.String("endpoint", "", "the destination's S3 endpoint, when it overrides MZ_S3_ENDPOINT")
+	region := fs.String("region", "", "the destination's region, when it overrides MZ_S3_REGION")
 	force := fs.Bool("force", false, "restore over a database that already has tables")
-	accept := fs.Bool("accept-master-key-mismatch", false, "restore a backup made under another CI_MASTER_KEY")
+	accept := fs.Bool("accept-master-key-mismatch", false, "restore a backup made under another MZ_MASTER_KEY")
 	if err := fs.Parse(args); err != nil || fs.NArg() > 0 || *keyFile == "" || (*from == "") == (*file == "") {
 		fmt.Fprint(stderr, usage)
 		return 2
@@ -86,7 +86,7 @@ func restore(ctx context.Context, args []string, getenv func(string) string, std
 		if err != nil {
 			return err
 		}
-		if err := backup.Check(h, getenv("CI_MASTER_KEY"), *accept); errors.Is(err, backup.ErrMasterKey) {
+		if err := backup.Check(h, getenv("MZ_MASTER_KEY"), *accept); errors.Is(err, backup.ErrMasterKey) {
 			return fmt.Errorf("%w; add --accept-master-key-mismatch to restore anyway", err)
 		} else if err != nil {
 			return err

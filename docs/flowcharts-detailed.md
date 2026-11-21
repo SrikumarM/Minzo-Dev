@@ -55,10 +55,10 @@ flowchart LR
     subgraph Replica["Every minzo-server replica"]
         Listen["HTTP listener<br/>/api, /download, git proxy, SPA"]
         Hook["Webhook receiver<br/>POST /api/hooks/id"]
-        Poll["Poller<br/>CI_GIT_POLL_WORKERS loops"]
+        Poll["Poller<br/>MZ_GIT_POLL_WORKERS loops"]
         QW["Trigger queue workers<br/>2 loops"]
         SW["Status workers<br/>2 loops"]
-        Mir["Git mirror cache<br/>CI_GIT_CACHE_DIR"]
+        Mir["Git mirror cache<br/>MZ_GIT_CACHE_DIR"]
         Hub["Wake-up hub<br/>LISTEN ci_dispatch"]
     end
 
@@ -942,7 +942,7 @@ then daily. Follows `internal/server/store/leases.go`, `internal/server/store/pr
 flowchart TD
     subgraph Lease["Why a run is kept"]
         L1["pin: row in run_leases<br/>POST /api/runs/id/leases (runs.retain),<br/>one per user, 100 per pipeline,<br/>run must be completed"]
-        L2["recent: the newest CI_ARTIFACT_KEEP_RUNS<br/>Succeeded runs of the pipeline"]
+        L2["recent: the newest MZ_ARTIFACT_KEEP_RUNS<br/>Succeeded runs of the pipeline"]
         L3["environment: the newest run whose deployments<br/>to an environment all passed, and the run of each<br/>resource's newest passed lifecycle dispatch"]
         L4["redeploy_source: a redeploy run points to it"]
         L5["pinned_resource: a kept, redeploy-source<br/>or unfinished run pins it as a pipeline resource"]
@@ -955,7 +955,7 @@ flowchart TD
     L5 --> HELD["Run is held"]
 
     subgraph ArtPass["Artifact pruner (leader, daily)"]
-        A1["PruneCandidates: runs finished more than<br/>CI_ARTIFACT_RETENTION_DAYS ago with unpruned artifacts,<br/>not held, no pin, run completed"] --> A2["Per run: transaction, LockRun"]
+        A1["PruneCandidates: runs finished more than<br/>MZ_ARTIFACT_RETENTION_DAYS ago with unpruned artifacts,<br/>not held, no pin, run completed"] --> A2["Per run: transaction, LockRun"]
         A2 --> A3{"Pin, redeploy source, or pinned by an<br/>unfinished or redeploy-source run? (read again under the lock)"}
         A3 -- "yes" --> A4(["skip"])
         A3 -- "no" --> A5["PruneRun: admin_prune sets pruned_at<br/>(the only update the trigger allows),<br/>object_deletions rows due now"]
@@ -965,7 +965,7 @@ flowchart TD
 
     HELD -. "blocks" .-> A1
 
-    subgraph LogPass["Log purge (leader, daily, needs CI_LOG_RETENTION_DAYS)"]
+    subgraph LogPass["Log purge (leader, daily, needs MZ_LOG_RETENTION_DAYS)"]
         P1["PurgeCandidates: dispatches finished before the cutoff,<br/>logs_purged_at NULL, run has no pin"] --> P2["DeleteLogChunk: 10000 lines per statement"]
         P2 --> P3["FinishPurge: if the run is completed,<br/>delete run_variables and set logs_purged_at"]
     end
@@ -1041,7 +1041,7 @@ flowchart TD
     Q1 -- "other user route" --> A1["Authenticate"]
     A1 --> A2{"Credential"}
     A2 -- "Bearer mzt_ or mzt_ token" --> A3["Token hash lookup, ViaToken"]
-    A2 -- "cookie __Host-ci_session" --> A4["Session hash lookup, idle limit CI_SESSION_TTL,<br/>7 days at most, ViaSession"]
+    A2 -- "cookie __Host-ci_session" --> A4["Session hash lookup, idle limit MZ_SESSION_TTL,<br/>7 days at most, ViaSession"]
     A2 -- "none or invalid" --> E401(["401"])
     A3 --> P1
     A4 --> P1["Principal: user with role assignments,<br/>judged by the cached role matrix"]
@@ -1823,8 +1823,8 @@ erDiagram
 PNG: [flowcharts-detailed-16a-topology-single-host.png](diagrams/flowcharts-detailed-16a-topology-single-host.png)
 
 Shows the smallest deployment, the one in `deploy/server/docker-compose.yml`: one server, PostgreSQL 16
-and an object store on one host. The server can terminate TLS itself with `CI_TLS_CERT` and
-`CI_TLS_KEY`. With one replica, that replica is always the leader. Agents run on other machines and
+and an object store on one host. The server can terminate TLS itself with `MZ_TLS_CERT` and
+`MZ_TLS_KEY`. With one replica, that replica is always the leader. Agents run on other machines and
 dial the server's address and the object store's public address.
 
 ```mermaid
@@ -1833,10 +1833,10 @@ flowchart LR
     Hosts(["Git host"])
 
     subgraph One["One host"]
-        Srv["minzo-server<br/>:8443 (CI_LISTEN), TLS in the process<br/>leader and every other role"]
+        Srv["minzo-server<br/>:8443 (MZ_LISTEN), TLS in the process<br/>leader and every other role"]
         PG[("PostgreSQL 16")]
         Obj[("Object store")]
-        Cache[("Git mirror cache volume<br/>CI_GIT_CACHE_DIR")]
+        Cache[("Git mirror cache volume<br/>MZ_GIT_CACHE_DIR")]
     end
 
     subgraph Targets["Target machines (no inbound ports)"]
@@ -1845,15 +1845,15 @@ flowchart LR
     end
 
     User -- "HTTPS" --> Srv
-    Hosts -- "HTTPS webhook to CI_PUBLIC_URL" --> Srv
+    Hosts -- "HTTPS webhook to MZ_PUBLIC_URL" --> Srv
     Srv -- "HTTPS out: mirror fetch, poll, status" --> Hosts
     Srv --> PG
     Srv --> Cache
-    Srv -- "presign (CI_S3_ENDPOINT, internal)" --> Obj
+    Srv -- "presign (MZ_S3_ENDPOINT, internal)" --> Obj
     A1 -- "HTTPS out" --> Srv
     A2 -- "HTTPS out" --> Srv
-    A1 -- "presigned URL to CI_S3_PUBLIC_ENDPOINT" --> Obj
-    A2 -- "presigned URL to CI_S3_PUBLIC_ENDPOINT" --> Obj
+    A1 -- "presigned URL to MZ_S3_PUBLIC_ENDPOINT" --> Obj
+    A2 -- "presigned URL to MZ_S3_PUBLIC_ENDPOINT" --> Obj
 ```
 
 ## 16b. Topology: several replicas
@@ -1878,7 +1878,7 @@ flowchart TD
         AG["minzo-client x N<br/>dial the public URL, outbound only"]
     end
 
-    LB["Reverse proxy or load balancer<br/>TLS, idle and read timeout 60 s or more,<br/>no buffering of text/event-stream,<br/>large bodies on /api/agent/v1/git/<br/>CI_TRUSTED_PROXIES for client addresses"]
+    LB["Reverse proxy or load balancer<br/>TLS, idle and read timeout 60 s or more,<br/>no buffering of text/event-stream,<br/>large bodies on /api/agent/v1/git/<br/>MZ_TRUSTED_PROXIES for client addresses"]
 
     subgraph Rep["minzo-server replicas"]
         R1["Replica 1 (leader)<br/>API, polls, git proxy, SSE<br/>poller, queue, status workers<br/>scheduler, watchdog, cron, retention, sealer"]
@@ -1890,7 +1890,7 @@ flowchart TD
     end
 
     PG[("PostgreSQL 16<br/>direct or session connections only:<br/>advisory locks 1 to 4 and LISTEN")]
-    Obj[("Object store<br/>reachable from agents at CI_S3_PUBLIC_ENDPOINT")]
+    Obj[("Object store<br/>reachable from agents at MZ_S3_PUBLIC_ENDPOINT")]
 
     User -- "HTTPS" --> LB
     Hosts -- "HTTPS webhook" --> LB

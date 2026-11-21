@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package storetest gives each test its own PostgreSQL database on the server named by
-// CI_TEST_DATABASE_URL (scripts/testdb.sh starts one). Without that variable the test is skipped,
-// unless CI_REQUIRE_DB=1, which scripts/dev.sh sets while the test database runs.
+// MZ_TEST_DATABASE_URL (scripts/testdb.sh starts one). Without that variable the test is skipped,
+// unless MZ_REQUIRE_DB=1, which scripts/dev.sh sets while the test database runs.
 package storetest
 
 import (
@@ -51,12 +51,12 @@ func New(t testing.TB) *pgxpool.Pool {
 // test ends; register later cleanups that use it after this call, so they run first.
 func Database(t testing.TB, migrated bool) string {
 	t.Helper()
-	base := os.Getenv("CI_TEST_DATABASE_URL")
+	base := os.Getenv("MZ_TEST_DATABASE_URL")
 	if base == "" {
-		if os.Getenv("CI_REQUIRE_DB") == "1" {
-			t.Fatal("CI_REQUIRE_DB=1 but CI_TEST_DATABASE_URL is not set")
+		if os.Getenv("MZ_REQUIRE_DB") == "1" {
+			t.Fatal("MZ_REQUIRE_DB=1 but MZ_TEST_DATABASE_URL is not set")
 		}
-		t.Skip("CI_TEST_DATABASE_URL is not set; run scripts/testdb.sh start, then the tests through scripts/dev.sh")
+		t.Skip("MZ_TEST_DATABASE_URL is not set; run scripts/testdb.sh start, then the tests through scripts/dev.sh")
 	}
 	ctx := context.Background()
 	admin, err := pgx.Connect(ctx, base)

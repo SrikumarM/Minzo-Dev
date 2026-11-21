@@ -457,7 +457,7 @@ func TestSendMailRefusals(t *testing.T) {
 	}
 
 	err = sendMail(context.Background(), SMTP{}, []string{"a@example.com"}, "s", "b")
-	if !errors.As(err, &se) || !se.Permanent || !strings.Contains(se.Msg, "CI_SMTP_HOST") {
+	if !errors.As(err, &se) || !se.Permanent || !strings.Contains(se.Msg, "MZ_SMTP_HOST") {
 		t.Errorf("no SMTP settings: %v", err)
 	}
 	err = sendMail(context.Background(), f.smtp(t, nil), []string{"a@example.com\r\nRCPT TO:<x@example.com>"}, "s", "b")

@@ -300,7 +300,7 @@ After a cancel no new outcome hook is created, not even for a target that failed
 
 ## 7. Agent lost during a deployment
 
-The watchdog marks an agent `offline` when it has sent no heartbeat for 45 s (`CI_HEARTBEAT_TIMEOUT`). Its running dispatches get `result=Failed` with the issue `AgentLost`. See [agents.md](agents.md#heartbeat-long-poll-and-the-watchdog).
+The watchdog marks an agent `offline` when it has sent no heartbeat for 45 s (`MZ_HEARTBEAT_TIMEOUT`). Its running dispatches get `result=Failed` with the issue `AgentLost`. See [agents.md](agents.md#heartbeat-long-poll-and-the-watchdog).
 
 For a rolling deployment:
 

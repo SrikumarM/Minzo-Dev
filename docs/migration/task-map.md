@@ -29,7 +29,7 @@ uses it to rename tasks. It is the only place, together with
   | T3 | backlog |
   | Cloud | provider-pluggable through a cloud connection kind; backlog |
   | Svc | needs a platform service that does not exist yet (feeds, test plans, symbols, code scanning, work items); backlog |
-  | Gated | logs in to remote machines; off unless an admin sets `CI_ALLOW_REMOTE_LOGIN_TASKS=true` |
+  | Gated | logs in to remote machines; off unless an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true` |
   | Dep | deprecated at the source; spec only, not planned |
 - **Source versions** are the latest the reference lists. A writer who finds a newer one
   corrects the row.

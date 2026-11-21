@@ -22,7 +22,7 @@ type Facts struct {
 	Flag         bool   // --i-understand-this-is-demo-data was given
 	EnabledAdmin bool   // an enabled global Admin exists
 	Foreign      int    // projects, pipelines and runs outside the Demo- projects
-	PublicURL    string // CI_PUBLIC_URL; "": unset
+	PublicURL    string // MZ_PUBLIC_URL; "": unset
 }
 
 // Refusals returns why seed-demo must not write, one sentence each; nil: it may.
@@ -41,7 +41,7 @@ func Refusals(f Facts) []string {
 		out = append(out, "the database holds projects, pipelines or runs that are not demo data")
 	}
 	if f.PublicURL != "" && !Loopback(f.PublicURL) {
-		out = append(out, "CI_PUBLIC_URL does not name a loopback host, so this looks like a shared server")
+		out = append(out, "MZ_PUBLIC_URL does not name a loopback host, so this looks like a shared server")
 	}
 	return out
 }

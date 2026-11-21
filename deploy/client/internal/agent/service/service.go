@@ -178,7 +178,7 @@ func Plist(exe, config, path, log string) string {
 	</array>
 	<key>EnvironmentVariables</key>
 	<dict>
-		<key>CI_AGENT_CONFIG_DIR</key>
+		<key>MZ_AGENT_CONFIG_DIR</key>
 		<string>` + xmlText(config) + `</string>
 		<key>PATH</key>
 		<string>` + xmlText(path) + `</string>

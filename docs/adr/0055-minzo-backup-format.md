@@ -50,7 +50,7 @@ the errors of `ParsePublic` and `ParsePrivate` name only the new prefix, because
 Minzo label for format 2. A single unconditional label would have been smaller code, and was
 rejected: each format 1 header already holds the output of the old label, so judging those headers
 with the new one would report every backup taken before the rename as made under a different
-`CI_MASTER_KEY`, sending an operator to `--accept-master-key-mismatch` for a key that in fact
+`MZ_MASTER_KEY`, sending an operator to `--accept-master-key-mismatch` for a key that in fact
 matches. `Service.header` passes the format it writes, `Check` passes the header's own format, and
 there is no third call site.
 

@@ -142,7 +142,7 @@ function DestinationForm({ dest, onClose }) {
       {local ? (
         <>
           <p className={WARN_BOX}>A local backup sits on the same host as the database, so it does not survive losing that host. Copy the folder to another place.</p>
-          <Field label="Folder" hint="A folder under the server's CI_BACKUP_DIR, such as prod or minzo/prod.">
+          <Field label="Folder" hint="A folder under the server's MZ_BACKUP_DIR, such as prod or minzo/prod.">
             <input required maxLength={200} spellCheck={false} value={form.path} onChange={set('path')} />
           </Field>
         </>

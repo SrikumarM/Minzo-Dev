@@ -16,7 +16,7 @@ Copies files from the agent to a blob container in cloud storage, or through tha
 |---|---|
 | Platforms | Windows only, as at the source. Linux support: TBD. |
 | Connection | A `connection:cloud` connection. Its provider adapter makes the cloud calls. |
-| Remote login | The `CloudVMs` destination logs in to the machines over WinRM, so the server rejects it unless an admin sets `CI_ALLOW_REMOTE_LOGIN_TASKS=true` (same rule as the Gated tier). `CloudBlob` is not affected. |
+| Remote login | The `CloudVMs` destination logs in to the machines over WinRM, so the server rejects it unless an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true` (same rule as the Gated tier). `CloudBlob` is not affected. |
 | Automatic demands | The cloud provider's PowerShell module and its storage copy tool on the agent. |
 | Pool | Agent pools. Not available in `pool: server`. |
 

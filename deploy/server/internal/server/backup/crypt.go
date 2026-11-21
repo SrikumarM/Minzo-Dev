@@ -116,7 +116,7 @@ func Fingerprint(k *ecdh.PublicKey) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-// MasterKeyFingerprint tells whether two servers share CI_MASTER_KEY without recording it: an HMAC
+// MasterKeyFingerprint tells whether two servers share MZ_MASTER_KEY without recording it: an HMAC
 // keyed by the master key, of a label belonging to the backup format. It is not the master key and
 // cannot be turned back into it.
 func MasterKeyFingerprint(masterKey string) string {

@@ -25,7 +25,7 @@ Every message carries:
   took;
 - an **Open in Minzo Dev** link to the run.
 
-The link starts with `CI_PUBLIC_URL` ([configuration.md](configuration.md)). Set it to the
+The link starts with `MZ_PUBLIC_URL` ([configuration.md](configuration.md)). Set it to the
 address people open, or the links will point to the wrong host.
 
 **Send test** posts a test message at once and shows the app's answer. Each user may send 10 tests
@@ -36,7 +36,7 @@ a minute.
 A webhook URL and a Telegram bot token work like passwords: anyone who has one can post to your
 channel. Minzo Dev protects them as follows:
 
-- They are encrypted with `CI_MASTER_KEY` before they are stored.
+- They are encrypted with `MZ_MASTER_KEY` before they are stored.
 - No screen, API response or audit row shows them. The screen says **set**, and the audit row
   says `***`.
 - An error message never repeats them.
@@ -118,7 +118,7 @@ name shows as a `<`.
 
 ## Email
 
-Email needs the server's SMTP settings (`CI_SMTP_*`, [configuration.md](configuration.md)). Until
+Email needs the server's SMTP settings (`MZ_SMTP_*`, [configuration.md](configuration.md)). Until
 they are set, an email channel shows a warning, and a test send says what to set.
 
 ## Generic webhook

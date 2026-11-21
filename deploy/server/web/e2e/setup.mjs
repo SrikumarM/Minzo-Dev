@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Shared by the flows. The default export is the global setup: it fetches the harness's seed once,
-// hands it to the workers in CI_SEED, and saves the session the harness made for each seeded user
+// hands it to the workers in MZ_SEED, and saves the session the harness made for each seeded user
 // for as(user), because the server allows 5 sign-ins a minute from one address. Flows import test and
 // expect from here, so each fails on a console error, a page error, a browser dialog or a visible
 // Retry button. A flow that expects a Retry panel sets test.use({ allowRetry: true }); one that
@@ -19,7 +19,7 @@ const out = (path) => fileURLToPath(new URL(`out/${path}`, import.meta.url));
 export default async function globalSetup() {
   const res = await fetch(CONTROL + '/seed');
   if (!res.ok) throw new Error(`GET /seed: ${res.status} ${await res.text()}`);
-  process.env.CI_SEED = await res.text();
+  process.env.MZ_SEED = await res.text();
   await mkdir(out('state'), { recursive: true });
   const { sessions, sessionCookie } = seed();
   for (const [username, value] of Object.entries(sessions)) {
@@ -30,7 +30,7 @@ export default async function globalSetup() {
 
 // seed returns the answer of /seed: users (name to password), sessions, projects, pipelines, runs,
 // approvals and environments by name, agents with their control index, and web-git's webhook secret.
-export const seed = () => JSON.parse(process.env.CI_SEED);
+export const seed = () => JSON.parse(process.env.MZ_SEED);
 
 // as is the storage state of a signed-in user, for test.use({ storageState: as('relmgr') }).
 export const as = (user) => out(`state/${user}.json`);

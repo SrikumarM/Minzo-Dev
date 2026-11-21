@@ -22,7 +22,7 @@ This record explains how M12 adds the eleven remaining Tier 1 tasks, how a job g
 - Every Tier 1 task is a native runner over what the standard library or the host already has. File tasks walk with `filepath.WalkDir` and a shared minimatch-style matcher (lines applied in order, `!` removes). FileArchive and FileExtract use `archive/zip`, `archive/tar` and `compress/gzip`; FileExtract decides the format from the file header and reuses `checkEntry` so no entry leaves the destination.
 - ContainerImage and ComposeServices build `docker` and `docker compose` command lines with pure functions and run them with `s.exec`. Each job gets its own `DOCKER_CONFIG` under the agent temp folder, which the agent already wipes at job end, so a registry login never reaches another job.
 - The IIS tasks build `appcmd.exe` command lines with pure functions, tested on every platform; the runners that execute them are built only for Windows.
-- ConfigTransform is a Go engine: JSON and XML variable substitution, and XDT over a small order-preserving DOM. Locators take an XPath subset (child steps, `*`, `.`, `..`, and `[@a='v']`, `[@a]`, `[n]` predicates joined with `and`/`or`); anything else, and `xdt:Import`, fails the task by name. `CI_ALLOW_UNSAFE_XDT` is dropped. IISSiteDeploy calls the same engine.
+- ConfigTransform is a Go engine: JSON and XML variable substitution, and XDT over a small order-preserving DOM. Locators take an XPath subset (child steps, `*`, `.`, `..`, and `[@a='v']`, `[@a]`, `[n]` predicates joined with `and`/`or`); anything else, and `xdt:Import`, fails the task by name. `MZ_ALLOW_UNSAFE_XDT` is dropped. IISSiteDeploy calls the same engine.
 - A runner may queue a post-job action. The executor runs the queue after the last step, newest first, only while the job is still succeeding, each as its own timeline record.
 
 **Inputs a v1 runner cannot honour**
@@ -63,7 +63,7 @@ This record explains how M12 adds the eleven remaining Tier 1 tasks, how a job g
 | Full XPath 1.0 | High | A library-sized effort for locators that use simple paths in practice (TD row). |
 | Docker Engine API client | High | A new dependency; the task pages say the tasks wrap the CLI. |
 | IIS through COM or a PowerShell module | Medium | Not testable off Windows; `appcmd` ships with IIS and its argv is testable everywhere. |
-| Keep `CI_ALLOW_UNSAFE_XDT` | Low | The Go engine cannot load external transform code, so the switch would unlock nothing. |
+| Keep `MZ_ALLOW_UNSAFE_XDT` | Low | The Go engine cannot load external transform code, so the switch would unlock nothing. |
 
 ## Consequences
 

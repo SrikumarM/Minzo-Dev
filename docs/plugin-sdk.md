@@ -48,7 +48,7 @@ minimumAgentVersion: 1.0.0
 demands: []
 inputs:
   - name: webhook
-    type: connection:generic                 # resolved to CI_CONNECTION_WEBHOOK_* env vars
+    type: connection:generic                 # resolved to MZ_CONNECTION_WEBHOOK_* env vars
     label: Webhook connection
     required: true
   - name: message
@@ -120,10 +120,10 @@ Outputs are set at runtime with `setVariable(name, value, {output: true})`. Late
 | `pickList` | One key of `options`, matched without case | `INPUT_<NAME>`, the key as `options` declares it |
 | `filePath` | Path, relative to the working directory or absolute | `INPUT_<NAME>`; read with `getPathInput` |
 | `int` | Integer | `INPUT_<NAME>` |
-| `secureFile` | Name of a secure file in the library | `INPUT_<NAME>` holds the path of the file, which the agent downloads to `CI_TEMP` before the task starts, readable by the agent's user only |
-| `connection:<kind>` | Name of a service connection of that kind | `INPUT_<NAME>` plus `CI_CONNECTION_<INPUTNAME>_*` |
+| `secureFile` | Name of a secure file in the library | `INPUT_<NAME>` holds the path of the file, which the agent downloads to `MZ_TEMP` before the task starts, readable by the agent's user only |
+| `connection:<kind>` | Name of a service connection of that kind | `INPUT_<NAME>` plus `MZ_CONNECTION_<INPUTNAME>_*` |
 
-A plugin input takes `connection:registry`, `connection:package-feed`, `connection:kubernetes`, `connection:generic` or `connection:git` (any git host with an API), the kinds the claim delivers to a step. `connection:ssh` is refused: remote login stays behind `CI_ALLOW_REMOTE_LOGIN_TASKS`. A connection input names one connection; a comma-separated list is a compile error. A `connection:git` input takes a `github`, `gitlab` or `ms-git-repos` connection, and the agent checks the kind again when the step starts. A secure file or connection name must be known when the job starts, as for built-in tasks ([TD-67](tech-debt.md#register), [TD-75](tech-debt.md#register)).
+A plugin input takes `connection:registry`, `connection:package-feed`, `connection:kubernetes`, `connection:generic` or `connection:git` (any git host with an API), the kinds the claim delivers to a step. `connection:ssh` is refused: remote login stays behind `MZ_ALLOW_REMOTE_LOGIN_TASKS`. A connection input names one connection; a comma-separated list is a compile error. A `connection:git` input takes a `github`, `gitlab` or `ms-git-repos` connection, and the agent checks the kind again when the step starts. A secure file or connection name must be known when the job starts, as for built-in tasks ([TD-67](tech-debt.md#register), [TD-75](tech-debt.md#register)).
 
 Connection kinds:
 
@@ -133,7 +133,7 @@ Connection kinds:
 | `registry` | Container registries |
 | `package-feed` | npm, NuGet, Maven, Gradle, pip, twine and cargo feeds |
 | `kubernetes` | A kubeconfig or cluster token |
-| `ssh` | A machine reached over SSH: a username with a private key or a password, and optional `known_hosts` lines. Remote-login tasks only (Gated tier, `CI_ALLOW_REMOTE_LOGIN_TASKS`) |
+| `ssh` | A machine reached over SSH: a username with a private key or a password, and optional `known_hosts` lines. Remote-login tasks only (Gated tier, `MZ_ALLOW_REMOTE_LOGIN_TASKS`) |
 | `winrm` | Not built: the WinRM tasks of the Gated tier take their user name and password as step inputs |
 | `cloud` | Cloud-provider tasks. A provider adapter decides the service (backlog) |
 | `code-quality` | A code-quality server |
@@ -150,7 +150,7 @@ Connection kinds:
 | `process` | `process: { target: bin/notify, platforms: [linux-x64, windows-x64] }` | The target file. `platforms` lists where it runs: `linux-x64`, `linux-arm64`, `windows-x64`, `darwin-x64`, `darwin-arm64` |
 | `native` | `native: {}` | Built into the agent. Built-in tasks only; an import refuses it |
 
-- `target` is relative to the bundle root (`CI_TASK_DIR`), must be a file of the bundle, and must stay inside it.
+- `target` is relative to the bundle root (`MZ_TASK_DIR`), must be a file of the bundle, and must stay inside it.
 - When a manifest lists several handlers, the server pins them all and the agent picks one at run time in a fixed order: `process` when its `platforms` list the agent's `<os>-<arch>`, then `node`, then `pwsh` when `pwsh` is on `PATH`, then `powershell` on a Windows agent. A step whose bundle has no handler the agent can run fails and names the handlers.
 - A `process` target runs as written. On Windows, a target without an extension runs as `<target>.exe` when that file exists. On Linux and macOS the agent sets the execute bits, so a bundle zipped on Windows works.
 - The process starts in `System.DefaultWorkingDirectory`, with the [environment contract](#environment-contract).
@@ -165,23 +165,23 @@ Connection kinds:
 | Variable | Contents |
 |---|---|
 | `INPUT_<NAME>` | Input value, with the task's defaults applied. A name is upper-cased, with every character other than `A-Z`, `0-9` and `_` (such as `.` and a space) as `_`; the same rule maps every name below |
-| `CI_VAR_<NAME>` | Each non-secret variable, such as `CI_VAR_BUILD_BUILDNUMBER` |
-| `CI_SECRET_<NAME>` | Each secret variable the step's `env:` maps, by the variable's name. A secret never reaches a step on its own ([variables.md](variables.md#secret-variables)); `env: { TOKEN: $(deployToken) }` sets `TOKEN` and `CI_SECRET_DEPLOYTOKEN`. The SDK reads and deletes these on load. Their values are masked |
-| `CI_CONNECTION_<INPUTNAME>_URL` | URL of the connection selected in a `connection:<kind>` input |
-| `CI_CONNECTION_<INPUTNAME>_SCHEME` | Its auth scheme, by the auth fields the connection has ([api/rest.md](api/rest.md#apiconnections)): `token`, `basic` (a username and password), `kubeconfig` or `none` |
-| `CI_CONNECTION_<INPUTNAME>_AUTH_<KEY>` | Each secret auth value: `TOKEN`, `PASSWORD`, `KUBECONFIG`. Masked like every connection secret ([api/agent-protocol.md](api/agent-protocol.md#connections)) |
-| `CI_CONNECTION_<INPUTNAME>_DATA_<KEY>` | Each other auth value: `USERNAME`, `CACERT`, `INSECURE` (`true`) |
-| `CI_TASK_DIR` | Bundle folder on the agent |
-| `CI_WORKSPACE` | `$(Pipeline.Workspace)` |
-| `CI_TEMP` | Agent temp folder for this job |
-| `CI_SERVER_URI` | Server URL, `$(System.ServerUri)` |
-| `CI_AGENT_VERSION` | Agent version |
+| `MZ_VAR_<NAME>` | Each non-secret variable, such as `MZ_VAR_BUILD_BUILDNUMBER` |
+| `MZ_SECRET_<NAME>` | Each secret variable the step's `env:` maps, by the variable's name. A secret never reaches a step on its own ([variables.md](variables.md#secret-variables)); `env: { TOKEN: $(deployToken) }` sets `TOKEN` and `MZ_SECRET_DEPLOYTOKEN`. The SDK reads and deletes these on load. Their values are masked |
+| `MZ_CONNECTION_<INPUTNAME>_URL` | URL of the connection selected in a `connection:<kind>` input |
+| `MZ_CONNECTION_<INPUTNAME>_SCHEME` | Its auth scheme, by the auth fields the connection has ([api/rest.md](api/rest.md#apiconnections)): `token`, `basic` (a username and password), `kubeconfig` or `none` |
+| `MZ_CONNECTION_<INPUTNAME>_AUTH_<KEY>` | Each secret auth value: `TOKEN`, `PASSWORD`, `KUBECONFIG`. Masked like every connection secret ([api/agent-protocol.md](api/agent-protocol.md#connections)) |
+| `MZ_CONNECTION_<INPUTNAME>_DATA_<KEY>` | Each other auth value: `USERNAME`, `CACERT`, `INSECURE` (`true`) |
+| `MZ_TASK_DIR` | Bundle folder on the agent |
+| `MZ_WORKSPACE` | `$(Pipeline.Workspace)` |
+| `MZ_TEMP` | Agent temp folder for this job |
+| `MZ_SERVER_URI` | Server URL, `$(System.ServerUri)` |
+| `MZ_AGENT_VERSION` | Agent version |
 | `NODE_PATH` | The agent's SDK folder `node_modules` first, so `require('@ci/task-sdk')` works |
 | `PSModulePath` | The agent's SDK folder first, so `Import-Module TaskSdk` works |
 
 The rest of the step's environment is as for any step ([variables.md](variables.md#environment-variable-mapping)): the non-secret variables by their environment names, and the step's `env:`.
 
-There is no `CI_ACCESS_TOKEN`: the job token never enters a step's environment ([security.md](security.md#3-into-the-step)), and what a token for steps may call is still open ([security.md](security.md#open-items)).
+There is no `MZ_ACCESS_TOKEN`: the job token never enters a step's environment ([security.md](security.md#3-into-the-step)), and what a token for steps may call is still open ([security.md](security.md#open-items)).
 
 Example for the webhook-notify step below:
 
@@ -189,12 +189,12 @@ Example for the webhook-notify step below:
 INPUT_WEBHOOK=release-chat
 INPUT_MESSAGE=orders-api 20261020.3 deployed to production
 INPUT_SEVERITY=info
-CI_CONNECTION_WEBHOOK_URL=https://chat.example.internal/hooks/release
-CI_VAR_BUILD_BUILDNUMBER=20261020.3
-CI_CONNECTION_WEBHOOK_SCHEME=token
-CI_CONNECTION_WEBHOOK_AUTH_TOKEN=***
-CI_TASK_DIR=/var/lib/minzo/_work/_temp/task-WebhookNotify-3141592653
-CI_AGENT_VERSION=1.0.0
+MZ_CONNECTION_WEBHOOK_URL=https://chat.example.internal/hooks/release
+MZ_VAR_BUILD_BUILDNUMBER=20261020.3
+MZ_CONNECTION_WEBHOOK_SCHEME=token
+MZ_CONNECTION_WEBHOOK_AUTH_TOKEN=***
+MZ_TASK_DIR=/var/lib/minzo/_work/_temp/task-WebhookNotify-3141592653
+MZ_AGENT_VERSION=1.0.0
 ```
 
 ## Node SDK
@@ -221,10 +221,10 @@ which(tool: string, required?: boolean): string | undefined
 | `getInput` | `INPUT_<NAME>`; an empty value is `undefined`. With `required: true`, a missing value throws, which fails the task |
 | `getBoolInput` | `INPUT_<NAME>` parsed as a boolean: `true` in any case is true |
 | `getPathInput` | `INPUT_<NAME>` resolved against the working directory |
-| `getVariable` | `CI_VAR_<NAME>`, or a secret captured from `CI_SECRET_<NAME>` at load |
+| `getVariable` | `MZ_VAR_<NAME>`, or a secret captured from `MZ_SECRET_<NAME>` at load |
 | `setVariable` | Writes `##ci[task.setvariable variable=<name>;isSecret=…;isOutput=…]<value>` |
 | `setSecret` | Writes `##ci[task.setsecret]<value>`; the value is masked from then on |
-| `getConnection` | `CI_CONNECTION_<INPUT>_URL`, `_SCHEME`, `_AUTH_*`, `_DATA_*`; `auth` and `data` are keyed by the lower-cased field, such as `auth.token`. Throws when the step received no such connection |
+| `getConnection` | `MZ_CONNECTION_<INPUT>_URL`, `_SCHEME`, `_AUTH_*`, `_DATA_*`; `auth` and `data` are keyed by the lower-cased field, such as `auth.token`. Throws when the step received no such connection |
 | `logIssue` | Writes `##ci[task.logissue type=…;sourcepath=…;linenumber=…;columnnumber=…;code=…]<message>` |
 | `setResult` | Writes `##ci[task.complete result=…]<message>` |
 | `which` | Searches `PATH`, with `PATHEXT` on Windows. With `required: true`, a missing tool throws |
@@ -398,8 +398,8 @@ Settled when the plugin tasks were built after v1 ([ADR 0029](adr/0029-plugin-ta
 - **SDK delivery:** the agent provides both SDKs, embedded in its binary, on `NODE_PATH` and `PSModulePath`; bundles need not vendor them but must ship every other dependency. The PowerShell module is imported as `Import-Module TaskSdk`.
 - **Import rules:** the bundle and manifest rules of [Importing a bundle](#importing-a-bundle); an existing (id, version) is refused.
 - **Agent older than `minimumAgentVersion`:** the step fails with `task <name> needs agent <v> or later; this agent is <v>`; a `dev` agent passes.
-- **`CI_VAR_<NAME>`:** upper-cased, with `.`, space and every other character outside `A-Z`, `0-9` and `_` as `_`.
-- **`CI_CONNECTION_<INPUTNAME>_SCHEME`:** `token`, `basic`, `kubeconfig` or `none`, by the connection's auth fields.
+- **`MZ_VAR_<NAME>`:** upper-cased, with `.`, space and every other character outside `A-Z`, `0-9` and `_` as `_`.
+- **`MZ_CONNECTION_<INPUTNAME>_SCHEME`:** `token`, `basic`, `kubeconfig` or `none`, by the connection's auth fields.
 - **Result:** a non-zero exit fails the step even after `setResult('Succeeded')`; `task.complete result=Failed` fails it even after exit 0; `SucceededWithIssues` with exit 0 gives `SucceededWithIssues`.
 - **`category` and help text:** `category` is free text, the built-in list a recommendation; `label` is optional and `helpMarkDown` accepted and ignored.
 - **PowerShell SDK names:** the names in the table above are final.
@@ -408,4 +408,4 @@ Settled when the plugin tasks were built after v1 ([ADR 0029](adr/0029-plugin-ta
 - **Bundle download:** any enabled agent may download any imported task with its agent access token, without the job token: a bundle holds no secret ([api/agent-protocol.md](api/agent-protocol.md#get-tasksidversionzip)). The agent caches the checked zip, checks it again on every use and extracts it for each step under the job's temp folder.
 - **Node.js:** only a copy from `https://nodejs.org/dist` whose sha256 was verified.
 - **Older agents:** no server-side routing by agent version. An agent built before plugin tasks ignores `task.id` and fails the step with `the task <name>@<version> is not available on this agent`. The server does not route plugin steps by agent version, and `minimumAgentVersion` is checked only by the agent that runs the step.
-- **`CI_ACCESS_TOKEN`:** not set, unlike the first design: the job token never enters a step's environment.
+- **`MZ_ACCESS_TOKEN`:** not set, unlike the first design: the job token never enters a step's environment.

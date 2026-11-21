@@ -10,13 +10,13 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// BackupDestination is an S3 bucket (ADR 0047) or a folder under CI_BACKUP_DIR (ADR 0050) that
+// BackupDestination is an S3 bucket (ADR 0047) or a folder under MZ_BACKUP_DIR (ADR 0050) that
 // backups go to. It holds no credential.
 type BackupDestination struct {
 	ID       int64     `json:"id"`
 	Name     string    `json:"name"`
 	Type     string    `json:"type"` // s3 or local
-	Path     string    `json:"path"` // local: the folder under CI_BACKUP_DIR
+	Path     string    `json:"path"` // local: the folder under MZ_BACKUP_DIR
 	Bucket   string    `json:"bucket"`
 	Prefix   string    `json:"prefix"`
 	Region   string    `json:"region"`

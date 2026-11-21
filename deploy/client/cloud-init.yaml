@@ -23,26 +23,26 @@ write_files:
     permissions: '0600'
     owner: root:root
     content: |
-      CI_URL=https://ci.example.internal
-      CI_REG_TOKEN=mz_REPLACE_ME
-      CI_POOL=linux-docker-prod
-      CI_ENVIRONMENT=production
-      CI_TAGS=docker,orders
+      MZ_URL=https://ci.example.internal
+      MZ_REG_TOKEN=mz_REPLACE_ME
+      MZ_POOL=linux-docker-prod
+      MZ_ENVIRONMENT=production
+      MZ_TAGS=docker,orders
 
 runcmd:
   - set -eu
   - set -a; . /etc/minzo/bootstrap.env; set +a
   - install -d -o minzo -g minzo -m 0755 /opt/minzo
-  - curl -fsSL "$CI_URL/download/minzo-client-linux-amd64" -o /opt/minzo/minzo-client
+  - curl -fsSL "$MZ_URL/download/minzo-client-linux-amd64" -o /opt/minzo/minzo-client
   - >-
     test "$(sha256sum /opt/minzo/minzo-client | awk '{print $1}')" =
-    "$(curl -fsSL "$CI_URL/download/minzo-client-linux-amd64.sha256" | awk '{print $1}')"
+    "$(curl -fsSL "$MZ_URL/download/minzo-client-linux-amd64.sha256" | awk '{print $1}')"
   - chmod 0755 /opt/minzo/minzo-client
   - chown minzo:minzo /opt/minzo/minzo-client
   - install -d -o minzo -g minzo -m 0750 /var/lib/minzo
   - >-
-    /opt/minzo/minzo-client configure --url "$CI_URL" --token "$CI_REG_TOKEN"
-    --pool "$CI_POOL" --environment "$CI_ENVIRONMENT" --tags "$CI_TAGS"
+    /opt/minzo/minzo-client configure --url "$MZ_URL" --token "$MZ_REG_TOKEN"
+    --pool "$MZ_POOL" --environment "$MZ_ENVIRONMENT" --tags "$MZ_TAGS"
     --work /var/lib/minzo
   - shred -u /etc/minzo/bootstrap.env
   # configure gives agent.key to the minzo user created above (agent.json stays root's);

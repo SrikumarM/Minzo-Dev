@@ -13,7 +13,7 @@ keys. It is for anyone working on artifacts, caching or plugin bundles.
 
 - Artifacts must be immutable and must survive for redeploys.
 - Storage is S3-compatible: a cloud service or a self-hosted server. Endpoint, bucket and region
-  come from `CI_S3_ENDPOINT`, `CI_S3_BUCKET`, `CI_S3_REGION`; credentials come from the standard
+  come from `MZ_S3_ENDPOINT`, `MZ_S3_BUCKET`, `MZ_S3_REGION`; credentials come from the standard
   SDK environment or an instance role.
 - Agents run on many machines. Storage keys on agents could overwrite or delete artifacts and
   defeat immutability.
@@ -33,7 +33,7 @@ keys. It is for anyone working on artifacts, caching or plugin bundles.
 - **Download:** the agent asks `POST /artifacts/resolve` which run and artifacts its inputs select
   (ADR 0017), then gets a presigned GET per artifact, verifies the sha256 and extracts to
   `$(Pipeline.Workspace)/<artifact>`.
-- Object keys: `<project>/<pipeline>/<runId>/<artifact>/<dispatchId>.tar.gz` in `CI_S3_BUCKET`.
+- Object keys: `<project>/<pipeline>/<runId>/<artifact>/<dispatchId>.tar.gz` in `MZ_S3_BUCKET`.
   The dispatch id was added in M9 (ADR 0017), so a late upload from a lost dispatch cannot
   overwrite another dispatch's object. A second publish with the same name in the same run fails.
 
@@ -64,7 +64,7 @@ keys. It is for anyone working on artifacts, caching or plugin bundles.
 - The server checks the size on commit but stores the sha256 that the agent reports; integrity is
   verified on download.
 - The agent needs free disk for one archive while it publishes or downloads.
-- Agents dial the storage endpoint by the host the URL signs: set `CI_S3_PUBLIC_ENDPOINT` when
+- Agents dial the storage endpoint by the host the URL signs: set `MZ_S3_PUBLIC_ENDPOINT` when
   agents reach the store under another name than the server.
 
 Settled in M9 ([ADR 0017](0017-artifact-records-resolve-and-redeploy-runs.md)):

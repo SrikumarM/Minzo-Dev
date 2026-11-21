@@ -119,7 +119,7 @@ timers; the Windows service install is a manual check. Reference: [agents.md](ag
 ### M6: Connections, git mirror, proxy, webhooks, compiler to runs
 
 1. `0003_git.sql`; connection kinds, the connection and pipeline API, and `auth` and webhook
-   secrets sealed with `CI_MASTER_KEY`.
+   secrets sealed with `MZ_MASTER_KEY`.
 2. Mirror cache: one bare repository per repository (`git init --bare`, `gc.auto=0`), fetched
    on demand; read with `cat-file`, `rev-parse`, `diff`, `merge-base` and `log`
    ([ADR 0014](adr/0014-git-mirrors-proxy-and-trigger-queue.md)).
@@ -219,7 +219,7 @@ Done. What shipped:
 4. Every masked line spooled to `<work>/_spool`, then sent in batches of one step; step records
    and secret variables through the job routes; at most 1,000,000 lines per dispatch. The server
    stores them in `timeline`, `log_lines` and `run_variables`, serves the logs and the step
-   records through the REST API, and deletes logs after `CI_LOG_RETENTION_DAYS`.
+   records through the REST API, and deletes logs after `MZ_LOG_RETENTION_DAYS`.
 5. Checkout through the proxy, with the job token in git's environment only; `clean`,
    `fetchDepth`, sparse checkout, `persistCredentials`, `workspaceRepo` and `s/<alias>`.
 6. Process trees: a process group on Linux (SIGTERM, SIGKILL after 5 s), a Job Object on
@@ -252,8 +252,8 @@ Done. What shipped:
    commit and resolve routes for agents, insert-only `artifacts` rows (a trigger lets only
    `admin_prune` set `pruned_at`), and object keys that carry the dispatch id
    ([ADR 0017](adr/0017-artifact-records-resolve-and-redeploy-runs.md)). Settings:
-   `CI_S3_ENDPOINT`, `CI_S3_PUBLIC_ENDPOINT`, `CI_S3_BUCKET`, `CI_S3_REGION`,
-   `CI_ARTIFACT_RETENTION_DAYS` and `CI_ARTIFACT_KEEP_RUNS` ([configuration.md](configuration.md)).
+   `MZ_S3_ENDPOINT`, `MZ_S3_PUBLIC_ENDPOINT`, `MZ_S3_BUCKET`, `MZ_S3_REGION`,
+   `MZ_ARTIFACT_RETENTION_DAYS` and `MZ_ARTIFACT_KEEP_RUNS` ([configuration.md](configuration.md)).
 2. `ArtifactPublish@1`, `ArtifactDownload@1` and the deploy-hook auto-download on the agent:
    archives spooled to a temporary file, sha256 checked before extraction, every entry checked
    before any file is written, and the artifact folder emptied first.
@@ -281,7 +281,7 @@ remains. `TestRedeployAcceptance` (`internal/server/cli/artifacts_e2e_test.go`) 
 an agent: three runs on three commits publish different bytes, and a redeploy of the oldest runs
 no build stage, deploys exactly its bytes, checked against the stored sha256, and checks out its
 pinned template commit after the template branch moved. It uses the SeaweedFS test container of
-`scripts/testdb.sh` when `CI_TEST_S3_ENDPOINT` is set, else an in-memory fake store.
+`scripts/testdb.sh` when `MZ_TEST_S3_ENDPOINT` is set, else an in-memory fake store.
 
 ### M10: Environment checks and approvals
 
@@ -336,7 +336,7 @@ included.
 
 Done. What shipped:
 
-1. The envelope is the existing `CI_MASTER_KEY` sealer (AES-256-GCM, a version byte and a purpose
+1. The envelope is the existing `MZ_MASTER_KEY` sealer (AES-256-GCM, a version byte and a purpose
    as additional data), with the purposes `variableGroup.secrets` and `secureFile.content`
    ([ADR 0019](adr/0019-secrets-variable-groups-and-secure-files.md)). Key rotation stays
    [TD-07](tech-debt.md#register).
@@ -359,7 +359,7 @@ Done. What shipped:
    ([tasks/SecureFileDownload.md](tasks/SecureFileDownload.md); runtime `secureFile`,
    `retryCount` and `socketTimeout` are [TD-67](tech-debt.md#register)). Pipeline-settings
    variables cannot be secret ([TD-66](tech-debt.md#register)).
-6. Deferred: resolved connections in the job message and `CI_SECRET_<NAME>` for plugin tasks
+6. Deferred: resolved connections in the job message and `MZ_SECRET_<NAME>` for plugin tasks
    (M12), and the Library page of the web UI (M14).
 
 **Accept when:** end-to-end, a search for the secret value in `log_lines`, the Plan and the
@@ -411,7 +411,7 @@ Done. What shipped:
    and branch scope for 7 days after their save
    ([api/agent-protocol.md](api/agent-protocol.md#cache-restore-save-and-commit); no purge route,
    [TD-73](tech-debt.md#register)).
-6. `CI_ALLOW_UNSAFE_XDT` is dropped: `xdt:Import` is always refused.
+6. `MZ_ALLOW_UNSAFE_XDT` is dropped: `xdt:Import` is always refused.
 
 **Accept when:** each task has unit tests (Windows-only IIS tasks run under a `windows`-tagged
 test against a temporary site, or are skipped with a reason). Reference:
@@ -475,7 +475,7 @@ Done. What shipped:
 **Accept when:** the browser test flows pass (see [UI checks](#ui-checks)).
 
 How it is met: `scripts/web.sh e2e` builds the bundle, starts `TestWebHarness`
-(`internal/server/cli/web_e2e_test.go`, only with `CI_WEB_E2E=1`) in process with in-process
+(`internal/server/cli/web_e2e_test.go`, only with `MZ_WEB_E2E=1`) in process with in-process
 agents on the real agent protocol, a gittest repository and seeded projects, users and pipelines,
 on the `pipelines-testdb` and `pipelines-tests3` containers, and runs the Playwright flows in
 `web/e2e/flows/` with Chromium in the harness's network namespace. The flows cover each UI check
@@ -641,7 +641,7 @@ room for them. Until an item is built, the compiler rejects its keys with a "not
 | Container jobs: `container`, `services`, `resources.containers`, step `target` (old M13) | [yaml-reference.md](yaml-reference.md#container-jobs), [agents.md](agents.md#container-jobs) | Built 2026-10-29 ([ADR 0030](adr/0030-container-jobs-same-path-mounts.md)): Linux agents with Docker, the job network, registry logins in the job's docker config, health-checked services, the job and target containers with same-path mounts, `docker exec` with values passed by name, and cleanup at the job's end and the agent's start. Deployments to VM resources run no containers ([TD-223](tech-debt.md#register)); Windows container jobs stay open (O6) |
 | Plugin SDK: `task.yaml` import, node/pwsh/process handlers, `sdk/node`, `sdk/powershell`, node externals | [plugin-sdk.md](plugin-sdk.md) | Built 2026-10-29 ([ADR 0029](adr/0029-plugin-tasks-import-and-agent-runtime.md)): import by CLI and API, compile-time pinning, the agent's bundle cache, handlers and SDKs (`deploy/client/sdk/`), and the Guide's Import button. Node comes from the tool cache instead of externals (TD-101 stays open) |
 | `minzo-migrate` tool (old M15 step 1) | [migration/README.md](migration/README.md) | Built 2026-10-29: `tools/migrate/`, a separate Go module, with its task map and input renames generated from `migration/` and golden tests |
-| Tier 2 and Tier 3 tasks | [tasks/README.md](tasks/README.md), [ADR 0028](adr/0028-tier2-tasks-ship-by-manifest.md) | In progress since 2026-10-28, batch by batch: every T2 task is built (T2-1 to T2-6, 2026-10-28): the tool cache, the `package-feed` connection kind and the test-results store with the run page's Tests tab came with them. Tier 3 batches T3-1 to T3-5 are built (36 of 39 tasks, with the `kubernetes` connection kind and git connections in task inputs), and batch macOS builds the other three, `XcodeBuild`, `InstallSigningCertificate` and `InstallProvisioningProfile`, with macOS agent support; neither those tasks nor the macOS agent have run on a real Mac yet ([TD-212](tech-debt.md#register)). The six Gated remote-login tasks are built, with the `ssh` connection kind and `CI_ALLOW_REMOTE_LOGIN_TASKS`; the Cloud and Svc tiers are not planned for now |
+| Tier 2 and Tier 3 tasks | [tasks/README.md](tasks/README.md), [ADR 0028](adr/0028-tier2-tasks-ship-by-manifest.md) | In progress since 2026-10-28, batch by batch: every T2 task is built (T2-1 to T2-6, 2026-10-28): the tool cache, the `package-feed` connection kind and the test-results store with the run page's Tests tab came with them. Tier 3 batches T3-1 to T3-5 are built (36 of 39 tasks, with the `kubernetes` connection kind and git connections in task inputs), and batch macOS builds the other three, `XcodeBuild`, `InstallSigningCertificate` and `InstallProvisioningProfile`, with macOS agent support; neither those tasks nor the macOS agent have run on a real Mac yet ([TD-212](tech-debt.md#register)). The six Gated remote-login tasks are built, with the `ssh` connection kind and `MZ_ALLOW_REMOTE_LOGIN_TASKS`; the Cloud and Svc tiers are not planned for now |
 | Cloud, Svc and Dep tier tasks (71 of the 160) | [tasks/README.md](tasks/README.md), [migration/task-map.md](migration/task-map.md) | Cloud needs provider adapters and Svc needs platform services, and neither is planned for now; Dep is not planned |
 
 ## Verification

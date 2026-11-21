@@ -58,7 +58,7 @@ test.describe('as admin', () => {
     await expect(page.getByRole('status').filter({ hasText: `e2e-${suffix} is reachable` })).toBeVisible();
   });
 
-  test('a local destination shows only its folder, refuses a path out of CI_BACKUP_DIR and passes the test', async ({ page }) => {
+  test('a local destination shows only its folder, refuses a path out of MZ_BACKUP_DIR and passes the test', async ({ page }) => {
     await page.goto('/admin/backups/destinations');
     await page.getByRole('button', { name: 'Add destination' }).first().click();
     const dialog = page.getByRole('dialog', { name: 'Add destination' });

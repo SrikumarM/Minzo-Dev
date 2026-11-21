@@ -13,7 +13,7 @@ minimumAgentVersion: 1.0.0
 demands: []
 inputs:
   - name: webhook
-    type: connection:generic                 # resolved to CI_CONNECTION_WEBHOOK_* env vars
+    type: connection:generic                 # resolved to MZ_CONNECTION_WEBHOOK_* env vars
     label: Webhook connection
     required: true
   - name: message

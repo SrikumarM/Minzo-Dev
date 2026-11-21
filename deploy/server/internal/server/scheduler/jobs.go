@@ -129,7 +129,7 @@ func (rc *runCtx) forkEnvironments(ctx context.Context, in *instance) ([]int64, 
 // checkConnections re-checks the connections that the inputs of the enabled task steps of steps
 // name, one or a comma-separated list each, $(macros) expanded with vars (R28): a connection that is missing, a git connection that
 // now polls or reports status, or one of another kind (connection:git takes any git kind) fails in with the rule text of run
-// creation; ok is false then. A Gated task step fails in too while CI_ALLOW_REMOTE_LOGIN_TASKS is
+// creation; ok is false then. A Gated task step fails in too while MZ_ALLOW_REMOTE_LOGIN_TASKS is
 // off (ADR 0028, Gated). Without a task catalogue there is nothing to check against.
 func (rc *runCtx) checkConnections(ctx context.Context, in *instance, steps []*plan.Step, vars map[string]string) (ok bool, err error) {
 	if rc.o.Tasks == nil {

@@ -177,7 +177,7 @@ func TestBackupRoutes(t *testing.T) {
 	do("DELETE", "/api/backups/jobs/"+id, nil).want(http.StatusNoContent)
 	do("DELETE", "/api/backups/destinations/"+itoa(dest), nil).want(http.StatusNoContent)
 
-	// local destinations (ADR 0050): a folder under CI_BACKUP_DIR, never outside it
+	// local destinations (ADR 0050): a folder under MZ_BACKUP_DIR, never outside it
 	for _, p := range []string{"", "/etc", "../x", "a/../../x", "a/./b"} {
 		do("POST", "/api/backups/destinations", map[string]any{"name": "loc", "type": "local", "path": p}).want(http.StatusBadRequest)
 	}

@@ -157,7 +157,7 @@ func TestHeaderFormatMustMatchMagic(t *testing.T) {
 }
 
 // TestMasterKeyFingerprint pins the label: it is an input to every header already written, so a
-// change would make each of those backups look like one made under another CI_MASTER_KEY.
+// change would make each of those backups look like one made under another MZ_MASTER_KEY.
 func TestMasterKeyFingerprint(t *testing.T) {
 	if got := MasterKeyFingerprint("k1"); got != "bc7895f49f05703c" {
 		t.Errorf("fingerprint of k1 = %q", got)

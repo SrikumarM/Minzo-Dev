@@ -8,7 +8,7 @@ This record explains why each connection can poll its git host for pushes and pu
 
 ## Context
 
-- Triggers depend on webhooks today, and a webhook needs the git host to reach `CI_PUBLIC_URL` ([configuration.md](../configuration.md)).
+- Triggers depend on webhooks today, and a webhook needs the git host to reach `MZ_PUBLIC_URL` ([configuration.md](../configuration.md)).
 - Many teams run the server on an internal network while their git host is in the cloud. The host cannot reach the server, so pushes never start runs.
 - A webhook that arrives while the server is down is lost unless the host redelivers it ([TD-21](../tech-debt.md#register)).
 - Outbound HTTPS from the server to the git host is already required: the server fetches mirrors and serves the git proxy from them ([ADR 0002](0002-git-creds-job-token-proxy.md)).

@@ -17,7 +17,7 @@ import (
 func TestPlist(t *testing.T) {
 	p := Plist("/Users/ci/bin/minzo-client", "/Users/ci/minzo", "/opt/homebrew/bin:/usr/bin", "/Users/ci/Library/Logs/a&b.log")
 	for _, want := range []string{"<string>minzo</string>", "<string>/Users/ci/bin/minzo-client</string>\n\t\t<string>run</string>",
-		"<key>CI_AGENT_CONFIG_DIR</key>\n\t\t<string>/Users/ci/minzo</string>", "<key>PATH</key>\n\t\t<string>/opt/homebrew/bin:/usr/bin</string>",
+		"<key>MZ_AGENT_CONFIG_DIR</key>\n\t\t<string>/Users/ci/minzo</string>", "<key>PATH</key>\n\t\t<string>/opt/homebrew/bin:/usr/bin</string>",
 		"<key>RunAtLoad</key>\n\t<true/>", "<key>SuccessfulExit</key>\n\t\t<false/>", "<key>ExitTimeOut</key>\n\t<integer>300</integer>",
 		"<key>ProcessType</key>\n\t<string>Interactive</string>", "<string>/Users/ci/Library/Logs/a&amp;b.log</string>"} {
 		if !strings.Contains(p, want) {

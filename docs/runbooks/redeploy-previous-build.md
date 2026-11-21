@@ -26,7 +26,7 @@ Do **not** use it to deploy new code (queue a normal run), or for a run whose ar
   - artifacts still present (not pruned by retention), its own or in the runs its pipeline resources pinned
   - template commits it pinned still on the git host or the server's mirror
 - Every target agent of the environment is online. An enabled offline target fails the job before batch 1.
-- For the API path: an API token in `CI_API_TOKEN`.
+- For the API path: an API token in `MZ_API_TOKEN`.
 
 ## Steps
 
@@ -36,7 +36,7 @@ Do **not** use it to deploy new code (queue a normal run), or for a run whose ar
 
    ```bash
    curl -sS https://ci.example.internal/api/runs/1180 \
-     -H "Authorization: Bearer $CI_API_TOKEN"
+     -H "Authorization: Bearer $MZ_API_TOKEN"
    ```
 
    Confirm `"result": "Succeeded"`, `"isRedeploy": false`, `"pullRequest": null`, and that `artifacts` lists the package (for example `drop`) with a `sha256` and `"pruned": false`. Note the sha256.
@@ -49,7 +49,7 @@ Do **not** use it to deploy new code (queue a normal run), or for a run whose ar
 
    ```bash
    curl -sS -X POST https://ci.example.internal/api/runs/1180/redeploy \
-     -H "Authorization: Bearer $CI_API_TOKEN" -H "X-Requested-With: ci"
+     -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: ci"
    ```
 
    ```json
@@ -80,14 +80,14 @@ Do **not** use it to deploy new code (queue a normal run), or for a run whose ar
 
   ```bash
   curl -sS -X POST https://ci.example.internal/api/runs/1240/cancel \
-    -H "Authorization: Bearer $CI_API_TOKEN" -H "X-Requested-With: ci"
+    -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: ci"
   ```
 
 ## Escalation
 
 | Situation | Escalate to |
 |---|---|
-| `409 conflict` on the redeploy: source not `Succeeded`, a pull request run, a redeploy, no artifacts, or an artifact pruned | Pick another run, or the run the message names. If every good run was pruned: platform admin (`CI_ARTIFACT_RETENTION_DAYS`, `CI_ARTIFACT_KEEP_RUNS`) |
+| `409 conflict` on the redeploy: source not `Succeeded`, a pull request run, a redeploy, no artifacts, or an artifact pruned | Pick another run, or the run the message names. If every good run was pruned: platform admin (`MZ_ARTIFACT_RETENTION_DAYS`, `MZ_ARTIFACT_KEEP_RUNS`) |
 | sha256 verification fails | **Stop.** Possible tampering or storage damage. Platform admin and security. Do not work around it |
 | No second approver available | Release Manager on duty, or an Admin. Do not change `allowRequester` as a shortcut: that is an audited change to a production control |
 | Deploy step fails because a variable that came from the build stage is empty | Template owners. A redeploy removes the build stage, so its output variables read as `''`; deploy inputs must come from the artifact or from parameters. See [../artifacts-and-redeploy.md](../artifacts-and-redeploy.md#what-still-runs) |

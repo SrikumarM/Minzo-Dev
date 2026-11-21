@@ -52,10 +52,10 @@ This record explains how an agent runs a claimed job and how its results reach t
 
 **Server**
 
-- New tables: `timeline` (step records, key dispatch and seq), `log_lines` (key dispatch, step and line), and `run_variables` (secret values sealed with `CI_MASTER_KEY`). `dispatches` gains a `requeues` count.
+- New tables: `timeline` (step records, key dispatch and seq), `log_lines` (key dispatch, step and line), and `run_variables` (secret values sealed with `MZ_MASTER_KEY`). `dispatches` gains a `requeues` count.
 - The three job routes share one gate: a running dispatch of the calling agent whose job token matches, else `401 job_token_invalid`. Each write is one statement whose first part locks that dispatch row (`FOR NO KEY UPDATE`, since the log write also raises the dispatch's line count), so a `complete` that commits first leaves the write nothing to store.
 - `GET /api/dispatches/{id}/logs` returns stored lines in pages to readers of the run's project. `GET /api/runs/{id}/timeline` adds each dispatch's step records.
-- The leader deletes the log lines of dispatches that finished more than `CI_LOG_RETENTION_DAYS` ago, once a day.
+- The leader deletes the log lines of dispatches that finished more than `MZ_LOG_RETENTION_DAYS` ago, once a day.
 - A claim that was requeued 3 times without starting fails `AgentLost` on its next loss, so a job message that crashes agents stops cycling through the pool.
 
 ## Alternatives considered

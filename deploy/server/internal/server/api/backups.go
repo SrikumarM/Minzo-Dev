@@ -92,15 +92,15 @@ func (s *Server) saveBackupDestination(c *call) error {
 	case !bucketRule.MatchString(d.Bucket):
 		return badRequest("bucket must be an S3 bucket name: 3 to 63 lowercase letters, digits, '.' and '-'")
 	case d.Bucket == s.opts.Backups.S3.Bucket:
-		return badRequest("bucket %s is the artifact bucket (CI_S3_BUCKET); give backups a bucket of their own", d.Bucket)
+		return badRequest("bucket %s is the artifact bucket (MZ_S3_BUCKET); give backups a bucket of their own", d.Bucket)
 	case len(d.Prefix) > 200:
 		return badRequest("prefix must be at most 200 characters")
 	case !regionRule.MatchString(d.Region):
-		return badRequest("region must be a region name such as eu-west-1, or empty for CI_S3_REGION")
+		return badRequest("region must be a region name such as eu-west-1, or empty for MZ_S3_REGION")
 	}
 	if d.Endpoint != "" {
 		if u, err := url.Parse(d.Endpoint); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || len(d.Endpoint) > 300 {
-			return badRequest("endpoint must be an absolute http or https URL, or empty for CI_S3_ENDPOINT")
+			return badRequest("endpoint must be an absolute http or https URL, or empty for MZ_S3_ENDPOINT")
 		}
 	}
 	return s.storeBackupDestination(c, d)

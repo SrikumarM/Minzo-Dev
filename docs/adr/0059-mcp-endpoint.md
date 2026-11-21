@@ -159,7 +159,7 @@ is replaced by roughly 250 lines of standard-library JSON-RPC — `initialize`, 
 rules, the request building and the result cap are each covered by tests that touch no SDK type, so
 that rewrite would have something to rewrite against.
 
-### `CI_MCP_ENABLED`
+### `MZ_MCP_ENABLED`
 
 Default true. Disabled, the handler answers 404 from inside, so the route **stays in the table**
 and stays documented, matrix-tested and gated; a route that disappeared from the table under a

@@ -76,8 +76,8 @@ This record explains how M14 builds the SPA and ships it inside `ci-server`, how
 
 **Browser tests**
 
-- `TestWebHarness` in `internal/server/cli` runs only with `CI_WEB_E2E=1`. It starts `ci-server` in process on `:8080` from the working tree with the embedded bundle, on `pipelines-testdb` and `pipelines-tests3`, with in-process agents on the real agent protocol, a gittest host and seeded data. A control API on `:9000` offers `/seed`, `/agents/{n}/stop` and `/done`.
-- Playwright runs in its own container with `--network container:pipelines-webe2e`, so it reaches the server on `http://localhost`, where Chromium accepts the `Secure` `__Host-` cookie. One server per run, one worker. `scripts/web.sh e2e` runs it all; `scripts/dev.sh` gains `CI_DEV_ARGS`.
+- `TestWebHarness` in `internal/server/cli` runs only with `MZ_WEB_E2E=1`. It starts `ci-server` in process on `:8080` from the working tree with the embedded bundle, on `pipelines-testdb` and `pipelines-tests3`, with in-process agents on the real agent protocol, a gittest host and seeded data. A control API on `:9000` offers `/seed`, `/agents/{n}/stop` and `/done`.
+- Playwright runs in its own container with `--network container:pipelines-webe2e`, so it reaches the server on `http://localhost`, where Chromium accepts the `Secure` `__Host-` cookie. One server per run, one worker. `scripts/web.sh e2e` runs it all; `scripts/dev.sh` gains `MZ_DEV_ARGS`.
 - The flows are the roadmap's UI checks plus one admin smoke flow over every navigation screen. Each flow fails on a console error, a page error or a Retry panel. Pure SPA logic has `node:test` self-checks that run before every build.
 
 **Deferred**
@@ -123,7 +123,7 @@ This record explains how M14 builds the SPA and ships it inside `ci-server`, how
 - Each open log viewer costs two queries a second, and a line can take up to about 2.2 s to arrive.
 - A revoked session can read a live log for up to 5 minutes.
 - `deployments/current` reads the project's whole deployment-job history on each call (TD-88).
-- Builds and browser tests need Docker; the browser tests run only with `CI_WEB_E2E=1`.
+- Builds and browser tests need Docker; the browser tests run only with `MZ_WEB_E2E=1`.
 - Ten section 16 additions and the open item 18.5 refresh stay deferred (TD-76 to TD-85).
 
 ## Revisit when

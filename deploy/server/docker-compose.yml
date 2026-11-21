@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # minzo-server with PostgreSQL 16 and an S3-compatible bucket, for one host.
-# Default: the bucket lives in AWS S3 or OCI Object Storage (set the CI_S3_* lines in .env).
+# Default: the bucket lives in AWS S3 or OCI Object Storage (set the MZ_S3_* lines in .env).
 # On-premises with no cloud bucket: uncomment the three blocks marked "ON-PREM ONLY" below (the
 # SeaweedFS store, its bucket creation, the server's depends_on, and the objects-data volume) and use the
 # on-prem values listed in .env.template.
@@ -9,10 +9,10 @@
 #   docker compose up -d --build
 #   docker compose run --rm server bootstrap-admin --username admin
 # Settings are in .env; .env.template lists every one. Needs Docker with Compose v2, and the two
-# agent binaries in ./agents (see Dockerfile). Reachable ports: CI_PORT (people and agents), and
-# every agent must reach the bucket (CI_S3_PUBLIC_ENDPOINT; with the on-prem store, CI_S3_PORT).
+# agent binaries in ./agents (see Dockerfile). Reachable ports: MZ_PORT (people and agents), and
+# every agent must reach the bucket (MZ_S3_PUBLIC_ENDPOINT; with the on-prem store, MZ_S3_PORT).
 # To run it beside another stack, give it its own project name and ports:
-#   COMPOSE_PROJECT_NAME=ci-test CI_PORT=18443 CI_S3_PORT=18333 docker compose up -d --build
+#   COMPOSE_PROJECT_NAME=ci-test MZ_PORT=18443 MZ_S3_PORT=18333 docker compose up -d --build
 name: ADO
 services:
   postgres:
@@ -30,17 +30,17 @@ services:
       retries: 20
 
   # ON-PREM ONLY (1 of 3): the S3-compatible store. Not needed with AWS S3 or OCI.
-  # Artifacts and caches. Agents upload and download through presigned URLs on CI_S3_PORT (8333
-  # unless changed), so that port must be reachable from every agent (CI_S3_PUBLIC_ENDPOINT in .env).
+  # Artifacts and caches. Agents upload and download through presigned URLs on MZ_S3_PORT (8333
+  # unless changed), so that port must be reachable from every agent (MZ_S3_PUBLIC_ENDPOINT in .env).
   # objects:
   #   image: chrislusf/seaweedfs:3.97
   #   restart: unless-stopped
   #   command: server -s3 -dir=/data
   #   environment:
   #     AWS_ACCESS_KEY_ID: ci
-  #     AWS_SECRET_ACCESS_KEY: ${CI_S3_SECRET:?run ./setup.sh or fill .env}
+  #     AWS_SECRET_ACCESS_KEY: ${MZ_S3_SECRET:?run ./setup.sh or fill .env}
   #   ports:
-  #     - "${CI_S3_PORT:-8333}:8333"
+  #     - "${MZ_S3_PORT:-8333}:8333"
   #   volumes:
   #     - objects-data:/data
   #
@@ -65,9 +65,9 @@ services:
   #   restart: on-failure
 
   server:
-    # Use a prebuilt image when CI_SERVER_IMAGE is loaded (docker load -i minzo-server-image.tar),
+    # Use a prebuilt image when MZ_SERVER_IMAGE is loaded (docker load -i minzo-server-image.tar),
     # otherwise build it from this folder.
-    image: ${CI_SERVER_IMAGE:-minzo-server:local}
+    image: ${MZ_SERVER_IMAGE:-minzo-server:local}
     build:
       context: .
       dockerfile: Dockerfile
@@ -79,29 +79,29 @@ services:
       # objects:
       #   condition: service_started
     ports:
-      - "${CI_PORT:-8443}:${CI_PORT:-8443}"
+      - "${MZ_PORT:-8443}:${MZ_PORT:-8443}"
     environment:
-      CI_DATABASE_URL: postgres://ci:${POSTGRES_PASSWORD}@postgres:5432/ci?sslmode=disable
-      CI_LISTEN: ":${CI_PORT:-8443}"
-      CI_PUBLIC_URL: ${CI_PUBLIC_URL:?run ./setup.sh or fill .env}
+      MZ_DATABASE_URL: postgres://ci:${POSTGRES_PASSWORD}@postgres:5432/ci?sslmode=disable
+      MZ_LISTEN: ":${MZ_PORT:-8443}"
+      MZ_PUBLIC_URL: ${MZ_PUBLIC_URL:?run ./setup.sh or fill .env}
       # Both set (files under ./tls, mounted by docker-compose.tls.yml), or both empty behind a reverse
       # proxy that terminates TLS.
-      CI_TLS_CERT: ${CI_TLS_CERT:-}
-      CI_TLS_KEY: ${CI_TLS_KEY:-}
-      CI_MASTER_KEY: ${CI_MASTER_KEY:?run ./setup.sh or fill .env}
+      MZ_TLS_CERT: ${MZ_TLS_CERT:-}
+      MZ_TLS_KEY: ${MZ_TLS_KEY:-}
+      MZ_MASTER_KEY: ${MZ_MASTER_KEY:?run ./setup.sh or fill .env}
       # The bucket. AWS S3: leave both endpoints empty (or the regional one). OCI: the compat URL,
       # https://<namespace>.compat.objectstorage.<region>.oraclecloud.com, for both. On-prem store:
       # http://objects:8333 and the address agents dial. A presigned URL signs the public host.
-      CI_S3_ENDPOINT: ${CI_S3_ENDPOINT:-}
-      CI_S3_PUBLIC_ENDPOINT: ${CI_S3_PUBLIC_ENDPOINT:-}
-      CI_S3_BUCKET: ${CI_S3_BUCKET:?run ./setup.sh or fill .env}
-      CI_S3_REGION: ${CI_S3_REGION:-us-east-1}
-      # Empty on AWS with an instance role. OCI: a Customer Secret Key. On-prem store: ci and CI_S3_SECRET.
-      AWS_ACCESS_KEY_ID: ${CI_S3_ACCESS_KEY:-}
-      AWS_SECRET_ACCESS_KEY: ${CI_S3_SECRET:-}
+      MZ_S3_ENDPOINT: ${MZ_S3_ENDPOINT:-}
+      MZ_S3_PUBLIC_ENDPOINT: ${MZ_S3_PUBLIC_ENDPOINT:-}
+      MZ_S3_BUCKET: ${MZ_S3_BUCKET:?run ./setup.sh or fill .env}
+      MZ_S3_REGION: ${MZ_S3_REGION:-us-east-1}
+      # Empty on AWS with an instance role. OCI: a Customer Secret Key. On-prem store: ci and MZ_S3_SECRET.
+      AWS_ACCESS_KEY_ID: ${MZ_S3_ACCESS_KEY:-}
+      AWS_SECRET_ACCESS_KEY: ${MZ_S3_SECRET:-}
     volumes:
       - git-cache:/var/lib/ci/git
-      # Local backup destinations (CI_BACKUP_DIR). A backup here is on the database's host: copy it off it.
+      # Local backup destinations (MZ_BACKUP_DIR). A backup here is on the database's host: copy it off it.
       - backups:/var/lib/ci/backups
 
 volumes:

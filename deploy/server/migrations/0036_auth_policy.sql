@@ -5,8 +5,8 @@
 -- Sign-in > Policy without a restart.
 --
 -- Every default is the value the code enforced before this migration, so an upgrade changes
--- nothing. session_idle_minutes defaults to 720, which is the CI_SESSION_TTL default of 12h; a
--- server whose CI_SESSION_TTL differs writes its own value into this row once, the first time it
+-- nothing. session_idle_minutes defaults to 720, which is the MZ_SESSION_TTL default of 12h; a
+-- server whose MZ_SESSION_TTL differs writes its own value into this row once, the first time it
 -- starts with this migration applied, after which the database value wins
 -- (docs/configuration.md).
 --

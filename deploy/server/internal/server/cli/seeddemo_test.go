@@ -36,8 +36,8 @@ const seedFlag = "--i-understand-this-is-demo-data"
 // seed-demo reads; the demo server it stands for runs on this machine.
 func seedEnv(t *testing.T) (map[string]string, *pgxpool.Pool) {
 	t.Helper()
-	env := map[string]string{"CI_DATABASE_URL": storetest.Database(t, true), "CI_MASTER_KEY": masterKey, "CI_PUBLIC_URL": "http://localhost:8080"}
-	pool := connect(t, env["CI_DATABASE_URL"])
+	env := map[string]string{"MZ_DATABASE_URL": storetest.Database(t, true), "MZ_MASTER_KEY": masterKey, "MZ_PUBLIC_URL": "http://localhost:8080"}
+	pool := connect(t, env["MZ_DATABASE_URL"])
 	if _, err := bootstrap(ctx, pool, "admin", false); err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +190,7 @@ func TestSeedDemoGuards(t *testing.T) {
 		{"a project that is not demo data", func(t *testing.T, db *pgxpool.Pool) { foreignFixture(t, db, false) }, nil, []string{seedFlag}, 2, "not demo data"},
 		{"a run in a project that is not demo data", func(t *testing.T, db *pgxpool.Pool) { foreignFixture(t, db, true) }, nil, []string{seedFlag}, 2, "not demo data"},
 		{"a Demo- project a user made, with a pipeline", func(t *testing.T, db *pgxpool.Pool) { foreignProject(t, db, "Demo-Mine", true) }, nil, []string{seedFlag}, 2, "not demo data"},
-		{"a remote public URL", nil, map[string]string{"CI_PUBLIC_URL": "https://example.com"}, []string{seedFlag}, 2, "loopback"},
+		{"a remote public URL", nil, map[string]string{"MZ_PUBLIC_URL": "https://example.com"}, []string{seedFlag}, 2, "loopback"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			env, pool := seedEnv(t)
@@ -213,9 +213,9 @@ func TestSeedDemoGuards(t *testing.T) {
 	// A database whose guards hold runs, with the public URL unset or on this machine.
 	for _, public := range []string{"", "http://localhost:8080"} {
 		env, _ := seedEnv(t)
-		env["CI_PUBLIC_URL"] = public
+		env["MZ_PUBLIC_URL"] = public
 		if code, out, errs := run(t, env, "seed-demo", seedFlag); code != 0 || !strings.HasPrefix(out, "seeded the demo data") {
-			t.Errorf("CI_PUBLIC_URL %q: code %d, stdout %q, stderr %q", public, code, out, errs)
+			t.Errorf("MZ_PUBLIC_URL %q: code %d, stdout %q, stderr %q", public, code, out, errs)
 		}
 	}
 }
@@ -224,20 +224,20 @@ func TestSeedDemoGuards(t *testing.T) {
 // the demo password is the one given, and no existing user's password is touched.
 func TestSeedDemoTwice(t *testing.T) {
 	env, pool := seedEnv(t)
-	env["CI_DEMO_PASSWORD"] = "demo-password-from-the-environment"
+	env["MZ_DEMO_PASSWORD"] = "demo-password-from-the-environment"
 	code, out, errs := run(t, env, "seed-demo", seedFlag)
-	if code != 0 || strings.Contains(out, env["CI_DEMO_PASSWORD"]) || !strings.HasPrefix(out, "seeded the demo data: ") {
+	if code != 0 || strings.Contains(out, env["MZ_DEMO_PASSWORD"]) || !strings.HasPrefix(out, "seeded the demo data: ") {
 		t.Fatalf("first run: code %d, stdout %q, stderr %q", code, out, errs)
 	}
 	u, err := store.UserByName(ctx, pool, "demo.admin")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, _ := auth.CheckPassword(ctx, u.PasswordHash, env["CI_DEMO_PASSWORD"]); !ok || u.MustChangePassword || u.Roles[0].Role != "admin" {
+	if ok, _ := auth.CheckPassword(ctx, u.PasswordHash, env["MZ_DEMO_PASSWORD"]); !ok || u.MustChangePassword || u.Roles[0].Role != "admin" {
 		t.Fatalf("demo.admin %+v, password ok %v", u, ok)
 	}
 	before := counts(t, pool)
-	env["CI_DEMO_PASSWORD"] = "another-password-that-must-not-apply"
+	env["MZ_DEMO_PASSWORD"] = "another-password-that-must-not-apply"
 	if code, out, errs := run(t, env, "seed-demo", seedFlag); code != 0 || out != "already seeded\n" {
 		t.Fatalf("second run: code %d, stdout %q, stderr %q", code, out, errs)
 	}
@@ -272,7 +272,7 @@ func TestSeedDemoAuditVerifies(t *testing.T) {
 // rows, runs and agents show every state, and the expiring token renews.
 func TestSeedDemoListRoutes(t *testing.T) {
 	env, pool, _ := seeded(t)
-	env["CI_LISTEN"], env["CI_S3_BUCKET"] = "127.0.0.1:0", "ci-artifacts"
+	env["MZ_LISTEN"], env["MZ_S3_BUCKET"] = "127.0.0.1:0", "ci-artifacts"
 	s := startServe(t, env)
 	demo, err := store.UserByName(ctx, pool, "demo.admin")
 	if err != nil {

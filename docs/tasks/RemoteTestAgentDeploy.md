@@ -8,7 +8,7 @@
 > machines to an environment, and run `InstallTestPlatform@1` and `TestPlatformRun@1` in a
 > deployment job there.
 
-> **Warning:** this task logs in to another machine with stored credentials, which breaks the platform's pull-only model. The server rejects it unless an admin sets `CI_ALLOW_REMOTE_LOGIN_TASKS=true`.
+> **Warning:** this task logs in to another machine with stored credentials, which breaks the platform's pull-only model. The server rejects it unless an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`.
 
 ## Purpose
 
@@ -50,7 +50,7 @@ None.
 ## Behaviour
 
 1. At compile time, the server rejects the pipeline unless an admin sets
-   `CI_ALLOW_REMOTE_LOGIN_TASKS=true`.
+   `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`.
 2. Open a WinRM session to each machine in `testMachines`, with `adminUserName` and
    `adminPassword`, over `winRmProtocol`.
 3. Copy the test agent installer from `agentLocation`, or download the `testPlatform`

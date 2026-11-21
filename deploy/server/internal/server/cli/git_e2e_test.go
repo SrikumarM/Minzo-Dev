@@ -27,18 +27,18 @@ import (
 )
 
 // TestMain doubles as the post-receive hook of the acceptance test's repositories: git runs this
-// test binary with CI_E2E_HOOK set (see installHook).
+// test binary with MZ_E2E_HOOK set (see installHook).
 func TestMain(m *testing.M) {
-	if os.Getenv("CI_E2E_HOOK") != "" {
+	if os.Getenv("MZ_E2E_HOOK") != "" {
 		os.Exit(postReceive())
 	}
 	os.Exit(m.Run())
 }
 
-// postReceive posts one signed generic-git delivery to CI_E2E_HOOK for each "<old> <new> <ref>"
-// line git writes to the hook, and appends "<ref> <status>" to CI_E2E_LOG.
+// postReceive posts one signed generic-git delivery to MZ_E2E_HOOK for each "<old> <new> <ref>"
+// line git writes to the hook, and appends "<ref> <status>" to MZ_E2E_LOG.
 func postReceive() int {
-	log, err := os.OpenFile(os.Getenv("CI_E2E_LOG"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	log, err := os.OpenFile(os.Getenv("MZ_E2E_LOG"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
@@ -46,10 +46,10 @@ func postReceive() int {
 	defer log.Close()
 	for sc := bufio.NewScanner(os.Stdin); sc.Scan(); {
 		f := strings.Fields(sc.Text())
-		body, _ := json.Marshal(map[string]string{"repository": os.Getenv("CI_E2E_REPO"), "ref": f[2], "before": f[0], "after": f[1]})
-		mac := hmac.New(sha256.New, []byte(os.Getenv("CI_E2E_SECRET")))
+		body, _ := json.Marshal(map[string]string{"repository": os.Getenv("MZ_E2E_REPO"), "ref": f[2], "before": f[0], "after": f[1]})
+		mac := hmac.New(sha256.New, []byte(os.Getenv("MZ_E2E_SECRET")))
 		mac.Write(body)
-		r, _ := http.NewRequest("POST", os.Getenv("CI_E2E_HOOK"), bytes.NewReader(body))
+		r, _ := http.NewRequest("POST", os.Getenv("MZ_E2E_HOOK"), bytes.NewReader(body))
 		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("X-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 		resp, err := http.DefaultClient.Do(r)
@@ -123,7 +123,7 @@ func (e *gitE2E) installHook(repo *gittest.Repo, name string, conn int64, secret
 		e.t.Fatal(err)
 	}
 	log := filepath.Join(e.t.TempDir(), "hook.log")
-	script := fmt.Sprintf("#!/bin/sh\nexec env CI_E2E_HOOK='%s/api/hooks/%d' CI_E2E_SECRET='%s' CI_E2E_REPO='team/%s' CI_E2E_LOG='%s' '%s'\n",
+	script := fmt.Sprintf("#!/bin/sh\nexec env MZ_E2E_HOOK='%s/api/hooks/%d' MZ_E2E_SECRET='%s' MZ_E2E_REPO='team/%s' MZ_E2E_LOG='%s' '%s'\n",
 		e.s.base, conn, secret, name, log, bin)
 	if err := os.WriteFile(filepath.Join(repo.Path, "hooks", "post-receive"), []byte(script), 0o755); err != nil {
 		e.t.Fatal(err)
@@ -203,8 +203,8 @@ func TestGitAcceptance(t *testing.T) {
 	// Restored after serve stops, since cleanups run last first.
 	t.Cleanup(func() { gitCA, hostClient = "", http.DefaultClient })
 	gitCA, hostClient = host.CAFile, host.Client()
-	s := startServe(t, map[string]string{"CI_DATABASE_URL": url, "CI_LISTEN": "127.0.0.1:0", "CI_GIT_CACHE_DIR": t.TempDir(),
-		"CI_PUBLIC_URL": publicURL, "CI_MASTER_KEY": masterKey, "CI_S3_BUCKET": "ci-artifacts"})
+	s := startServe(t, map[string]string{"MZ_DATABASE_URL": url, "MZ_LISTEN": "127.0.0.1:0", "MZ_GIT_CACHE_DIR": t.TempDir(),
+		"MZ_PUBLIC_URL": publicURL, "MZ_MASTER_KEY": masterKey, "MZ_S3_BUCKET": "ci-artifacts"})
 	e := &gitE2E{t: t, s: s, db: db, host: host, token: token}
 	for path, body := range map[string]any{"/api/pools": map[string]string{"name": "linux"}, "/api/projects": map[string]string{"name": "shop"}} {
 		if code := e.call("POST", path, body, nil); code != http.StatusCreated {

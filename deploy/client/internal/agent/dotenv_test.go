@@ -24,15 +24,15 @@ func TestParseDotEnv(t *testing.T) {
 		}
 	}
 	if len(problems) != 4 {
-		t.Fatalf("problems %q, want the line with no =, the bad name and the two CI_ lines", problems)
+		t.Fatalf("problems %q, want the line with no =, the bad name and the two MZ_ lines", problems)
 	}
 	for _, p := range problems {
 		if strings.Contains(p, "evil") || strings.Contains(p, "/x") {
 			t.Errorf("a problem names a value: %q", p)
 		}
 	}
-	if _, ok := env["CI_AGENT_CONFIG_DIR"]; ok {
-		t.Error("CI_ setting was loaded")
+	if _, ok := env["MZ_AGENT_CONFIG_DIR"]; ok {
+		t.Error("MZ_ setting was loaded")
 	}
 }
 
@@ -68,8 +68,8 @@ func TestApplyDotEnvOverridesLogsNamesAndNotValues(t *testing.T) {
 	if os.Getenv("DOTENV_TEST_A") != "from-dotenv" || os.Getenv("DOTENV_TEST_B") != "secret-value" {
 		t.Errorf("environment A=%q B=%q", os.Getenv("DOTENV_TEST_A"), os.Getenv("DOTENV_TEST_B"))
 	}
-	if os.Getenv("CI_URL") != "" {
-		t.Error("CI_URL was set")
+	if os.Getenv("MZ_URL") != "" {
+		t.Error("MZ_URL was set")
 	}
 	out := logs.String()
 	if !strings.Contains(out, "DOTENV_TEST_A,DOTENV_TEST_B") || strings.Contains(out, "secret-value") || strings.Contains(out, "from-dotenv") {

@@ -32,7 +32,7 @@ Agents never hold object-storage credentials ([ADR 0003](adr/0003-presigned-obje
 
 ## Storage layout
 
-One artifact is one object in the bucket `CI_S3_BUCKET`. A folder is a gzipped tar:
+One artifact is one object in the bucket `MZ_S3_BUCKET`. A folder is a gzipped tar:
 
 ```
 <project>/<pipeline>/<runId>/<artifact>/<dispatchId>.tar.gz
@@ -137,7 +137,7 @@ Rules:
 - **Links.** The archive keeps links that stay inside `targetPath`. A link whose target is absolute or leaves `targetPath` fails the step, naming the link.
 - **Caps.** A dispatch may start at most 100 uploads, a run may hold at most 1,000 artifacts, `properties` may hold at most 16 KiB, and one archive may be at most 5 GiB ([TD-15](tech-debt.md#register)). Each refusal names the cap.
 
-Agents reach the object-storage endpoint (`CI_S3_PUBLIC_ENDPOINT`) directly with the presigned URL. Allow outbound HTTPS from agents to that endpoint as well as to the server.
+Agents reach the object-storage endpoint (`MZ_S3_PUBLIC_ENDPOINT`) directly with the presigned URL. Allow outbound HTTPS from agents to that endpoint as well as to the server.
 
 ## Download
 
@@ -220,10 +220,10 @@ A rerun ([api/rest.md](api/rest.md#post-apirunsidstagesnamererun), since M14e) g
 
 Once a day, and at the start of each leader term, the leader prunes artifacts:
 
-- It looks at runs that finished more than `CI_ARTIFACT_RETENTION_DAYS` days ago (default 30; `0` never prunes).
+- It looks at runs that finished more than `MZ_ARTIFACT_RETENTION_DAYS` days ago (default 30; `0` never prunes).
 - It keeps the artifacts of every run that holds a lease ([Retention leases](#retention-leases)):
   - **redeploy sources**: runs that a redeploy run points at;
-  - the newest `CI_ARTIFACT_KEEP_RUNS` (default 10; `0` keeps none by count) `Succeeded` runs of each pipeline that are neither pull request runs nor redeploy runs;
+  - the newest `MZ_ARTIFACT_KEEP_RUNS` (default 10; `0` keeps none by count) `Succeeded` runs of each pipeline that are neither pull request runs nor redeploy runs;
   - runs that one of those, or a run that has not completed, pinned as a pipeline resource;
   - the newest run of each pipeline whose deployments to an environment all passed, and the run of each environment resource's newest passed lifecycle deployment;
   - runs a person retained with a pin.
@@ -252,7 +252,7 @@ A lease is a reason a run keeps its artifacts. Since M14e each reason has a name
 | `environment` | no | it is the newest run of its pipeline whose started deployment jobs to an environment all passed, or the run of an environment resource's newest passed lifecycle deployment | `Deployed to <environment>` |
 | `redeploy_source` | no | another run is a redeploy of it | `Source of redeploy #N` |
 | `pinned_resource` | no | a run that is kept, a redeploy source, or has not completed pins it as a pipeline resource | `Pinned as a resource by run #N` |
-| `recent` | no | it is one of the newest `CI_ARTIFACT_KEEP_RUNS` successful runs of its pipeline | `One of the N newest successful runs of <pipeline>` |
+| `recent` | no | it is one of the newest `MZ_ARTIFACT_KEEP_RUNS` successful runs of its pipeline | `One of the N newest successful runs of <pipeline>` |
 
 The list is in that priority order, with `pin` first, then `environment`, `redeploy_source`, `pinned_resource` and `recent`. A run can hold several.
 
@@ -262,14 +262,14 @@ The list is in that priority order, with `pin` first, then `environment`, `redep
 
 - `POST /api/runs/{id}/leases` retains a finished run with an optional note of up to 200 characters. Each user has one pin per run, a repeat changes nothing, and a pipeline holds at most 100 pins at once (`409 too_many_pins`; the count and the insert run under a lock of the pipeline).
 - A pin never expires. `DELETE /api/runs/{id}/leases/{leaseId}` releases it. Its creator and a holder of `runs.retain` at All may release it ([rbac.md](rbac.md#retention-pins)). Releasing a pin prunes nothing at once: the run is then kept or pruned by its other leases and its age.
-- A pin keeps the run's artifacts and its logs. The prune pass leaves a pinned run alone, and the log purge by dispatch age skips the dispatches of a pinned run. The derived kinds keep artifacts only: the logs of a run that is kept by a derived lease still go `CI_LOG_RETENTION_DAYS` after its dispatches finished.
+- A pin keeps the run's artifacts and its logs. The prune pass leaves a pinned run alone, and the log purge by dispatch age skips the dispatches of a pinned run. The derived kinds keep artifacts only: the logs of a run that is kept by a derived lease still go `MZ_LOG_RETENTION_DAYS` after its dispatches finished.
 - The prune pass checks for a pin again under the run's row lock, as it does for a redeploy, so a pin made while the pass runs keeps the run.
 
 **The keep rule is per pipeline, not per branch.** The reference keeps recent runs for each branch. Here one number bounds storage for a pipeline, so one-off pull request branches cannot multiply it ([TD-128](tech-debt.md#register)).
 
-Rollback reach is `CI_ARTIFACT_RETENTION_DAYS` on a busy pipeline. `CI_ARTIFACT_KEEP_RUNS` extends it for pipelines that build rarely. Set both long enough for every build you may need to roll back to.
+Rollback reach is `MZ_ARTIFACT_RETENTION_DAYS` on a busy pipeline. `MZ_ARTIFACT_KEEP_RUNS` extends it for pipelines that build rarely. Set both long enough for every build you may need to roll back to.
 
-Log retention is a separate setting (`CI_LOG_RETENTION_DAYS`, see [configuration.md](configuration.md)).
+Log retention is a separate setting (`MZ_LOG_RETENTION_DAYS`, see [configuration.md](configuration.md)).
 
 ### Retention policy
 
@@ -286,22 +286,22 @@ Since 2026-11-01 ([ADR 0037](adr/0037-retention-policy-and-pruner.md)) the leade
 
 | Variable | Purpose |
 |---|---|
-| `CI_S3_ENDPOINT` | S3-compatible endpoint URL the server calls. Empty means the default service endpoint |
-| `CI_S3_PUBLIC_ENDPOINT` | Endpoint the agents dial; presigned URLs sign this host. Defaults to `CI_S3_ENDPOINT` |
-| `CI_S3_BUCKET` | Bucket for artifacts. Required by `serve`. The server does not create it |
-| `CI_S3_REGION` | Region. Default `us-east-1` |
-| `CI_ARTIFACT_RETENTION_DAYS`, `CI_ARTIFACT_KEEP_RUNS` | [Retention](#retention) |
+| `MZ_S3_ENDPOINT` | S3-compatible endpoint URL the server calls. Empty means the default service endpoint |
+| `MZ_S3_PUBLIC_ENDPOINT` | Endpoint the agents dial; presigned URLs sign this host. Defaults to `MZ_S3_ENDPOINT` |
+| `MZ_S3_BUCKET` | Bucket for artifacts. Required by `serve`. The server does not create it |
+| `MZ_S3_REGION` | Region. Default `us-east-1` |
+| `MZ_ARTIFACT_RETENTION_DAYS`, `MZ_ARTIFACT_KEEP_RUNS` | [Retention](#retention) |
 | Credentials | From the standard S3 SDK chain: environment variables, shared files or an instance role. They are never sent to agents |
 
 Self-hosted SeaweedFS, as in the compose file ([deploy/server/docker-compose.yml](../deploy/server/docker-compose.yml)), where an `objects-init` service creates the bucket:
 
 ```bash
-CI_S3_ENDPOINT=http://objects:8333
-CI_S3_PUBLIC_ENDPOINT=http://localhost:8333   # what agents outside the compose network dial
-CI_S3_BUCKET=ci-artifacts
-CI_S3_REGION=us-east-1
+MZ_S3_ENDPOINT=http://objects:8333
+MZ_S3_PUBLIC_ENDPOINT=http://localhost:8333   # what agents outside the compose network dial
+MZ_S3_BUCKET=ci-artifacts
+MZ_S3_REGION=us-east-1
 AWS_ACCESS_KEY_ID=ci
-AWS_SECRET_ACCESS_KEY=…            # server only; CI_S3_SECRET in the compose file
+AWS_SECRET_ACCESS_KEY=…            # server only; MZ_S3_SECRET in the compose file
 ```
 
 On a cloud VM with an instance role, leave the key variables unset. See [configuration.md](configuration.md).
@@ -499,7 +499,7 @@ What changed:
 ## Open items
 
 - **O3 (settled in M9):** template-repo checkout at the pinned commit on redeploy. "Zero git on redeploy" is not built.
-- **Settled in M9:** URL lifetime (15 minutes); spooling to a temporary file; the auto-name format; `properties` stored with the artifact; a pipeline resource's `version` is the build number; cross-project downloads are refused; a redeploy gets its own build number and counters; `SucceededWithIssues` is not eligible; the request has no body; outputs of removed stages read as `''`; `Build.RedeployOfBuildId` is empty in a normal run; retention through `CI_ARTIFACT_RETENTION_DAYS` (30) and `CI_ARTIFACT_KEEP_RUNS` (10).
+- **Settled in M9:** URL lifetime (15 minutes); spooling to a temporary file; the auto-name format; `properties` stored with the artifact; a pipeline resource's `version` is the build number; cross-project downloads are refused; a redeploy gets its own build number and counters; `SucceededWithIssues` is not eligible; the request has no body; outputs of removed stages read as `''`; `Build.RedeployOfBuildId` is empty in a normal run; retention through `MZ_ARTIFACT_RETENTION_DAYS` (30) and `MZ_ARTIFACT_KEEP_RUNS` (10).
 - **Settled in M14e:** artifacts per stage attempt with the newest attempt winning by name; retention leases, the pin, and one rule for the pruner and the leases screen; an environment's newest successful deployment is kept ([Attempts](#attempts), [Retention leases](#retention-leases)).
 - **TD-118:** the check that refuses a rerun whose inputs are gone is per stage, not per artifact. See [tech-debt.md](tech-debt.md#register).
 - **TD-128:** leases are per pipeline, not per branch. See [tech-debt.md](tech-debt.md#register).

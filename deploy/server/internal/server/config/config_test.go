@@ -22,7 +22,7 @@ func env(m map[string]string) func(string) string {
 }
 
 func TestDefaults(t *testing.T) {
-	c, err := Load(env(map[string]string{"CI_DATABASE_URL": dbURL}))
+	c, err := Load(env(map[string]string{"MZ_DATABASE_URL": dbURL}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,9 +35,9 @@ func TestDefaults(t *testing.T) {
 }
 
 func TestLoadServe(t *testing.T) {
-	c, err := LoadServe(env(map[string]string{"CI_DATABASE_URL": dbURL, "CI_PUBLIC_URL": "https://ci.example.internal",
-		"CI_MASTER_KEY": masterKey, "CI_GIT_CACHE_DIR": "/data/git", "CI_BACKUP_DIR": "/data/backups", "CI_GIT_POLL_WORKERS": "64", "CI_LOG_RETENTION_DAYS": "0",
-		"CI_S3_BUCKET": "ci-artifacts", "CI_S3_ENDPOINT": "http://objects:8333", "CI_ARTIFACT_KEEP_RUNS": "0", "CI_ARTIFACT_RETENTION_DAYS": "3650"}))
+	c, err := LoadServe(env(map[string]string{"MZ_DATABASE_URL": dbURL, "MZ_PUBLIC_URL": "https://ci.example.internal",
+		"MZ_MASTER_KEY": masterKey, "MZ_GIT_CACHE_DIR": "/data/git", "MZ_BACKUP_DIR": "/data/backups", "MZ_GIT_POLL_WORKERS": "64", "MZ_LOG_RETENTION_DAYS": "0",
+		"MZ_S3_BUCKET": "ci-artifacts", "MZ_S3_ENDPOINT": "http://objects:8333", "MZ_ARTIFACT_KEEP_RUNS": "0", "MZ_ARTIFACT_RETENTION_DAYS": "3650"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,20 +54,20 @@ func TestServeErrors(t *testing.T) {
 	for _, tc := range []struct {
 		url, key, want string
 	}{
-		{"", masterKey, "CI_PUBLIC_URL is required"},
-		{"ci.example.internal", masterKey, "CI_PUBLIC_URL must be an absolute http or https URL"},
-		{"/ci", masterKey, "CI_PUBLIC_URL must be an absolute http or https URL"},
-		{"ftp://ci.example.internal", masterKey, "CI_PUBLIC_URL must be an absolute http or https URL"},
-		{"https://ci.example.internal", "", "CI_MASTER_KEY is required"},
-		{"https://ci.example.internal", "s3cret!key#not-base64", "CI_MASTER_KEY must be 32 random bytes in base64"},
-		{"https://ci.example.internal", short, "CI_MASTER_KEY must be 32 random bytes in base64"},
-		{"https://ci.example.internal", masterKey, "CI_S3_BUCKET is required"},
+		{"", masterKey, "MZ_PUBLIC_URL is required"},
+		{"ci.example.internal", masterKey, "MZ_PUBLIC_URL must be an absolute http or https URL"},
+		{"/ci", masterKey, "MZ_PUBLIC_URL must be an absolute http or https URL"},
+		{"ftp://ci.example.internal", masterKey, "MZ_PUBLIC_URL must be an absolute http or https URL"},
+		{"https://ci.example.internal", "", "MZ_MASTER_KEY is required"},
+		{"https://ci.example.internal", "s3cret!key#not-base64", "MZ_MASTER_KEY must be 32 random bytes in base64"},
+		{"https://ci.example.internal", short, "MZ_MASTER_KEY must be 32 random bytes in base64"},
+		{"https://ci.example.internal", masterKey, "MZ_S3_BUCKET is required"},
 	} {
 		bucket := "ci-artifacts"
-		if tc.want == "CI_S3_BUCKET is required" {
+		if tc.want == "MZ_S3_BUCKET is required" {
 			bucket = ""
 		}
-		_, err := LoadServe(env(map[string]string{"CI_DATABASE_URL": dbURL, "CI_PUBLIC_URL": tc.url, "CI_MASTER_KEY": tc.key, "CI_S3_BUCKET": bucket}))
+		_, err := LoadServe(env(map[string]string{"MZ_DATABASE_URL": dbURL, "MZ_PUBLIC_URL": tc.url, "MZ_MASTER_KEY": tc.key, "MZ_S3_BUCKET": bucket}))
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%q %q: got %v, want %q", tc.url, tc.key, err, tc.want)
 		}
@@ -78,7 +78,7 @@ func TestServeErrors(t *testing.T) {
 }
 
 func TestTrustedProxies(t *testing.T) {
-	c, err := Load(env(map[string]string{"CI_DATABASE_URL": dbURL, "CI_TRUSTED_PROXIES": "10.0.0.0/8, 192.168.1.7 ,::1"}))
+	c, err := Load(env(map[string]string{"MZ_DATABASE_URL": dbURL, "MZ_TRUSTED_PROXIES": "10.0.0.0/8, 192.168.1.7 ,::1"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,25 +98,25 @@ func TestErrors(t *testing.T) {
 		env  map[string]string
 		want string
 	}{
-		{map[string]string{}, "CI_DATABASE_URL is required"},
-		{map[string]string{"CI_DATABASE_URL": "mysql://x"}, "must be a postgres:// URL"},
-		{map[string]string{"CI_DATABASE_URL": dbURL, "CI_TLS_CERT": "/c.pem"}, "set both CI_TLS_CERT and CI_TLS_KEY"},
-		{map[string]string{"CI_DATABASE_URL": dbURL, "CI_TLS_KEY": "/k.pem"}, "set both CI_TLS_CERT and CI_TLS_KEY"},
-		{map[string]string{"CI_DATABASE_URL": dbURL, "CI_SESSION_TTL": "0"}, "CI_SESSION_TTL \"0\" must be a positive duration"},
-		{map[string]string{"CI_DATABASE_URL": dbURL, "CI_SESSION_TTL": "abc"}, "CI_SESSION_TTL \"abc\""},
-		{map[string]string{"CI_DATABASE_URL": dbURL, "CI_TRUSTED_PROXIES": "10.0.0.0/33"}, "\"10.0.0.0/33\" is not an address or CIDR"},
-		{map[string]string{"CI_DATABASE_URL": dbURL, "CI_HEARTBEAT_TIMEOUT": "abc"}, "CI_HEARTBEAT_TIMEOUT \"abc\" must be a duration of at least 15s"},
-		{map[string]string{"CI_DATABASE_URL": dbURL, "CI_HEARTBEAT_TIMEOUT": "0s"}, "CI_HEARTBEAT_TIMEOUT \"0s\" must be a duration of at least 15s"},
-		{map[string]string{"CI_DATABASE_URL": dbURL, "CI_HEARTBEAT_TIMEOUT": "10s"}, "CI_HEARTBEAT_TIMEOUT \"10s\""},
-		{map[string]string{"CI_DATABASE_URL": dbURL, "CI_GIT_POLL_WORKERS": "0"}, "CI_GIT_POLL_WORKERS \"0\" must be an integer from 1 to 64"},
-		{map[string]string{"CI_DATABASE_URL": dbURL, "CI_GIT_POLL_WORKERS": "65"}, "CI_GIT_POLL_WORKERS \"65\" must be an integer from 1 to 64"},
-		{map[string]string{"CI_DATABASE_URL": dbURL, "CI_GIT_POLL_WORKERS": "x"}, "CI_GIT_POLL_WORKERS \"x\" must be an integer from 1 to 64"},
-		{map[string]string{"CI_DATABASE_URL": dbURL, "CI_LOG_RETENTION_DAYS": "-1"}, "CI_LOG_RETENTION_DAYS \"-1\" must be an integer from 0 to 3650"},
-		{map[string]string{"CI_DATABASE_URL": dbURL, "CI_LOG_RETENTION_DAYS": "abc"}, "CI_LOG_RETENTION_DAYS \"abc\" must be an integer from 0 to 3650"},
-		{map[string]string{"CI_DATABASE_URL": dbURL, "CI_LOG_RETENTION_DAYS": "3651"}, "CI_LOG_RETENTION_DAYS \"3651\" must be an integer from 0 to 3650"},
-		{map[string]string{"CI_DATABASE_URL": dbURL, "CI_ARTIFACT_RETENTION_DAYS": "4000"}, "CI_ARTIFACT_RETENTION_DAYS \"4000\" must be an integer from 0 to 3650"},
-		{map[string]string{"CI_DATABASE_URL": dbURL, "CI_ARTIFACT_KEEP_RUNS": "-1"}, "CI_ARTIFACT_KEEP_RUNS \"-1\" must be an integer from 0 to 1000"},
-		{map[string]string{"CI_DATABASE_URL": dbURL, "CI_S3_PUBLIC_ENDPOINT": "objects:8333"}, "CI_S3_PUBLIC_ENDPOINT must be an absolute http or https URL"},
+		{map[string]string{}, "MZ_DATABASE_URL is required"},
+		{map[string]string{"MZ_DATABASE_URL": "mysql://x"}, "must be a postgres:// URL"},
+		{map[string]string{"MZ_DATABASE_URL": dbURL, "MZ_TLS_CERT": "/c.pem"}, "set both MZ_TLS_CERT and MZ_TLS_KEY"},
+		{map[string]string{"MZ_DATABASE_URL": dbURL, "MZ_TLS_KEY": "/k.pem"}, "set both MZ_TLS_CERT and MZ_TLS_KEY"},
+		{map[string]string{"MZ_DATABASE_URL": dbURL, "MZ_SESSION_TTL": "0"}, "MZ_SESSION_TTL \"0\" must be a positive duration"},
+		{map[string]string{"MZ_DATABASE_URL": dbURL, "MZ_SESSION_TTL": "abc"}, "MZ_SESSION_TTL \"abc\""},
+		{map[string]string{"MZ_DATABASE_URL": dbURL, "MZ_TRUSTED_PROXIES": "10.0.0.0/33"}, "\"10.0.0.0/33\" is not an address or CIDR"},
+		{map[string]string{"MZ_DATABASE_URL": dbURL, "MZ_HEARTBEAT_TIMEOUT": "abc"}, "MZ_HEARTBEAT_TIMEOUT \"abc\" must be a duration of at least 15s"},
+		{map[string]string{"MZ_DATABASE_URL": dbURL, "MZ_HEARTBEAT_TIMEOUT": "0s"}, "MZ_HEARTBEAT_TIMEOUT \"0s\" must be a duration of at least 15s"},
+		{map[string]string{"MZ_DATABASE_URL": dbURL, "MZ_HEARTBEAT_TIMEOUT": "10s"}, "MZ_HEARTBEAT_TIMEOUT \"10s\""},
+		{map[string]string{"MZ_DATABASE_URL": dbURL, "MZ_GIT_POLL_WORKERS": "0"}, "MZ_GIT_POLL_WORKERS \"0\" must be an integer from 1 to 64"},
+		{map[string]string{"MZ_DATABASE_URL": dbURL, "MZ_GIT_POLL_WORKERS": "65"}, "MZ_GIT_POLL_WORKERS \"65\" must be an integer from 1 to 64"},
+		{map[string]string{"MZ_DATABASE_URL": dbURL, "MZ_GIT_POLL_WORKERS": "x"}, "MZ_GIT_POLL_WORKERS \"x\" must be an integer from 1 to 64"},
+		{map[string]string{"MZ_DATABASE_URL": dbURL, "MZ_LOG_RETENTION_DAYS": "-1"}, "MZ_LOG_RETENTION_DAYS \"-1\" must be an integer from 0 to 3650"},
+		{map[string]string{"MZ_DATABASE_URL": dbURL, "MZ_LOG_RETENTION_DAYS": "abc"}, "MZ_LOG_RETENTION_DAYS \"abc\" must be an integer from 0 to 3650"},
+		{map[string]string{"MZ_DATABASE_URL": dbURL, "MZ_LOG_RETENTION_DAYS": "3651"}, "MZ_LOG_RETENTION_DAYS \"3651\" must be an integer from 0 to 3650"},
+		{map[string]string{"MZ_DATABASE_URL": dbURL, "MZ_ARTIFACT_RETENTION_DAYS": "4000"}, "MZ_ARTIFACT_RETENTION_DAYS \"4000\" must be an integer from 0 to 3650"},
+		{map[string]string{"MZ_DATABASE_URL": dbURL, "MZ_ARTIFACT_KEEP_RUNS": "-1"}, "MZ_ARTIFACT_KEEP_RUNS \"-1\" must be an integer from 0 to 1000"},
+		{map[string]string{"MZ_DATABASE_URL": dbURL, "MZ_S3_PUBLIC_ENDPOINT": "objects:8333"}, "MZ_S3_PUBLIC_ENDPOINT must be an absolute http or https URL"},
 	} {
 		_, err := Load(env(tc.env))
 		if err == nil || !strings.Contains(err.Error(), tc.want) {

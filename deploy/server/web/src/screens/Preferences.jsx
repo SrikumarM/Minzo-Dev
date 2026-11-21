@@ -255,7 +255,7 @@ function PersonalNotifications() {
           <>
             {d.items.some((c) => c.kind === 'email') && !d.emailConfigured && (
               <p className="mb-3.5 rounded-ctl bg-warn-tint px-3 py-2 text-sm text-warn" role="status">
-                This server has no mail settings, so email cannot send. An administrator sets CI_SMTP_HOST and CI_SMTP_FROM.
+                This server has no mail settings, so email cannot send. An administrator sets MZ_SMTP_HOST and MZ_SMTP_FROM.
               </p>
             )}
             <Table label="Notification destinations" head={['Name', 'Sends to', 'When', 'Status', '']}>

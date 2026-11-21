@@ -80,7 +80,7 @@ func TestBackupAndRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := (&Service{Pool: pool, DatabaseURL: url, MasterKey: "mk", S3: objects.S3Options{Endpoint: os.Getenv("CI_TEST_S3_ENDPOINT"), Region: "us-east-1"}}).Init()
+	s := (&Service{Pool: pool, DatabaseURL: url, MasterKey: "mk", S3: objects.S3Options{Endpoint: os.Getenv("MZ_TEST_S3_ENDPOINT"), Region: "us-east-1"}}).Init()
 
 	backupOnce := func() store.BackupRun {
 		if _, err := store.QueueBackup(ctx, pool, job, "manual", nil, nil); err != nil {

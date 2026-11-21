@@ -66,11 +66,11 @@ const (
 	FolderSDDL = "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
 )
 
-// ConfigDir returns the config directory configure writes: CI_AGENT_CONFIG_DIR when set, else
+// ConfigDir returns the config directory configure writes: MZ_AGENT_CONFIG_DIR when set, else
 // /etc/minzo, %ProgramData%\minzo, or on macOS ~/minzo, because there the agent runs as
 // the build user.
 func ConfigDir(getenv func(string) string) string {
-	if d := getenv("CI_AGENT_CONFIG_DIR"); d != "" {
+	if d := getenv("MZ_AGENT_CONFIG_DIR"); d != "" {
 		return d
 	}
 	return defaultDir(getenv, "minzo")
@@ -314,7 +314,7 @@ func ApplyEnv(dir string) error {
 		return fmt.Errorf("%s: %w", filepath.Join(dir, EnvFile), err)
 	}
 	for k, v := range env {
-		if strings.EqualFold(k, "CI_AGENT_CONFIG_DIR") {
+		if strings.EqualFold(k, "MZ_AGENT_CONFIG_DIR") {
 			continue
 		}
 		if err := os.Setenv(k, v); err != nil {

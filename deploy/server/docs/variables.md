@@ -137,7 +137,7 @@ Available in jobs that run on an agent. Not available in `pool: server` jobs.
 
 | Name | Example value | Compile time | Description |
 |---|---|---|---|
-| `System.ServerUri` | `https://ci.example.internal/` | yes | Public URL of the server: `CI_PUBLIC_URL` with one trailing `/`. |
+| `System.ServerUri` | `https://ci.example.internal/` | yes | Public URL of the server: `MZ_PUBLIC_URL` with one trailing `/`. |
 | `System.Project` | `retail` | yes | Project name. |
 | `System.ProjectId` | `3` | yes | Project id. Not set yet. |
 | `System.DefinitionId` | `7` | yes | Pipeline id. |

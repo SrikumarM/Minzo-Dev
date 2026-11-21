@@ -236,10 +236,10 @@ type webAgentRef struct {
 // agents and a git host. Its control API on 127.0.0.1:9000 answers GET /seed once the seeded runs
 // are where the flows need them, stops an agent on POST /agents/{n}/stop and ends the test on
 // POST /done. It has no authentication and the passwords are known, so it exists only in test
-// code and listens only on 127.0.0.1. scripts/web.sh e2e runs it with CI_WEB_E2E=1.
+// code and listens only on 127.0.0.1. scripts/web.sh e2e runs it with MZ_WEB_E2E=1.
 func TestWebHarness(t *testing.T) {
-	if os.Getenv("CI_WEB_E2E") != "1" {
-		t.Skip("the browser tests' server; scripts/web.sh e2e runs it with CI_WEB_E2E=1")
+	if os.Getenv("MZ_WEB_E2E") != "1" {
+		t.Skip("the browser tests' server; scripts/web.sh e2e runs it with MZ_WEB_E2E=1")
 	}
 	objs := objectstest.S3(t)
 	host := gittest.New(t, "")
@@ -253,9 +253,9 @@ func TestWebHarness(t *testing.T) {
 		"preferred_username": "sso.user", "name": "Sso User"})
 	oidcClient = idp.Client()
 	// localhost, not 127.0.0.1: Chromium keeps the Secure __Host- cookie on http://localhost only.
-	s := startServe(t, map[string]string{"CI_DATABASE_URL": dbURL, "CI_LISTEN": "127.0.0.1:8080", "CI_GIT_CACHE_DIR": t.TempDir(), "CI_BACKUP_DIR": t.TempDir(),
-		"CI_PUBLIC_URL": "http://localhost:8080", "CI_MASTER_KEY": masterKey, "CI_S3_BUCKET": "ci-artifacts",
-		"CI_HEARTBEAT_TIMEOUT": "15s", "CI_S3_ENDPOINT": os.Getenv("CI_TEST_S3_ENDPOINT")})
+	s := startServe(t, map[string]string{"MZ_DATABASE_URL": dbURL, "MZ_LISTEN": "127.0.0.1:8080", "MZ_GIT_CACHE_DIR": t.TempDir(), "MZ_BACKUP_DIR": t.TempDir(),
+		"MZ_PUBLIC_URL": "http://localhost:8080", "MZ_MASTER_KEY": masterKey, "MZ_S3_BUCKET": "ci-artifacts",
+		"MZ_HEARTBEAT_TIMEOUT": "15s", "MZ_S3_ENDPOINT": os.Getenv("MZ_TEST_S3_ENDPOINT")})
 	seedBackups(t, db)
 
 	// A second server, on its own fresh database, has no project, for the first-run flows. Its users
@@ -628,8 +628,8 @@ func dbVoid(t *testing.T) string {
 	dbURL := storetest.Database(t, true)
 	voidDB = connect(t, dbURL)
 	url := "http://localhost:8081"
-	startServe(t, map[string]string{"CI_DATABASE_URL": dbURL, "CI_LISTEN": "127.0.0.1:8081", "CI_GIT_CACHE_DIR": t.TempDir(),
-		"CI_PUBLIC_URL": url, "CI_MASTER_KEY": masterKey, "CI_S3_BUCKET": "ci-artifacts", "CI_HEARTBEAT_TIMEOUT": "15s"})
+	startServe(t, map[string]string{"MZ_DATABASE_URL": dbURL, "MZ_LISTEN": "127.0.0.1:8081", "MZ_GIT_CACHE_DIR": t.TempDir(),
+		"MZ_PUBLIC_URL": url, "MZ_MASTER_KEY": masterKey, "MZ_S3_BUCKET": "ci-artifacts", "MZ_HEARTBEAT_TIMEOUT": "15s"})
 	return url
 }
 
@@ -668,7 +668,7 @@ func voidUsers(t *testing.T, out webSeed, hash string) {
 // seeded with one succeeded backup whose object is missing: the restore dialog can then be driven
 // to the server's refusal, which never touches the database.
 func seedBackups(t *testing.T, db *pgxpool.Pool) {
-	b, err := objects.NewS3(ctx, objects.S3Options{Endpoint: os.Getenv("CI_TEST_S3_ENDPOINT"), Bucket: "ci-backups", Region: "us-east-1"})
+	b, err := objects.NewS3(ctx, objects.S3Options{Endpoint: os.Getenv("MZ_TEST_S3_ENDPOINT"), Bucket: "ci-backups", Region: "us-east-1"})
 	if err == nil {
 		err = b.EnsureBucket(ctx)
 	}

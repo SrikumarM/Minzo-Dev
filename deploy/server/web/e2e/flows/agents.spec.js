@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The Agents screens (plan U11): Pools and agents shows an agent Offline once it stops talking to
-// the server (the harness runs with CI_HEARTBEAT_TIMEOUT=15s, and the screen polls every 15 s);
+// the server (the harness runs with MZ_HEARTBEAT_TIMEOUT=15s, and the screen polls every 15 s);
 // Tokens picks pools and environments from the API's lists, shows a new value once and names what
 // it revokes; a token marked "only its own agents" takes over no other token's agent names, lists
 // the agents it registered, is edited, rotates and is revoked by name (R33-R39, F2, AE8, ADR 0056).

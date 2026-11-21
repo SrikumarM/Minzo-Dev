@@ -13,8 +13,8 @@ Admin holds them by default, because Admin holds every catalogue permission.
 - **Backup destinations** are S3 buckets set up in the UI (`backup_destinations`, migration
   `0029`). Each has a name, a bucket, an optional key prefix, and an optional region and endpoint
   override. They use the same credentials as the artifact store: the SDK chain the server already
-  reads (`AWS_*`), with `CI_S3_ENDPOINT` and `CI_S3_REGION` as defaults. No credential is stored
-  in the database or shown. A bucket equal to `CI_S3_BUCKET` is refused, so that a backup never
+  reads (`AWS_*`), with `MZ_S3_ENDPOINT` and `MZ_S3_REGION` as defaults. No credential is stored
+  in the database or shown. A bucket equal to `MZ_S3_BUCKET` is refused, so that a backup never
   shares a lifecycle with artifacts. **Test** writes a small probe object and deletes it again.
 - **Backup jobs** (`backup_jobs`) bind to one destination. Each has a five-field cron, a "keep last
   N" count, an enabled flag and a recipient public key. **Run now** queues a run. The history
@@ -23,7 +23,7 @@ Admin holds them by default, because Admin holds every catalogue permission.
 **Running a backup.** A cron match and **Run now** both insert a `queued` row. The cron match is
 deduplicated by `(job_id, scheduled_for)`. A leader-term loop claims the queued rows while it holds
 the one-key advisory lock `LockBackup` (5) on a dedicated connection, so only one backup runs in
-the cluster at a time. The data path is a stream: `pg_dump --format=custom` of `CI_DATABASE_URL`,
+the cluster at a time. The data path is a stream: `pg_dump --format=custom` of `MZ_DATABASE_URL`,
 then the encryptor, then an S3 multipart upload in 8 MiB parts. The dump is never written to
 disk. The password goes to `pg_dump` in `PGPASSWORD`, not in its arguments. The upload completes
 only after `pg_dump` has exited 0 and the final chunk is written. Any error aborts the multipart
@@ -45,7 +45,7 @@ key, except during a restore, when it is held only in memory. Only the Go standa
   final-chunk flag, and the header's SHA-256 is the additional data. Reordering, dropping or
   truncating a chunk, or editing the header, therefore fails the decryption.
 - The header records the format version, the recipient key fingerprint, the server version, the
-  schema version (the last applied migration), and an HMAC fingerprint of `CI_MASTER_KEY`. It
+  schema version (the last applied migration), and an HMAC fingerprint of `MZ_MASTER_KEY`. It
   never records the key itself.
 - `agenthall-server backup keygen --out <file>` writes a new private key with mode 0600 and prints
   the public key.

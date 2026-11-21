@@ -75,7 +75,7 @@ test('a personal destination is added with its events, test-sent and deleted', a
   await expect(row).toContainText('A run I queued failed, A run I queued is waiting for approval');
   // The harness has no mail server: the test send answers with what to set.
   await row.getByRole('button', { name: 'Send a test message to e2e-me' }).click();
-  await expect(row.getByRole('status')).toContainText('CI_SMTP_HOST');
+  await expect(row.getByRole('status')).toContainText('MZ_SMTP_HOST');
   await row.getByRole('button', { name: 'More actions for e2e-me' }).click();
   await page.getByRole('menuitem', { name: 'Delete' }).click();
   await page.getByRole('dialog', { name: 'Delete destination e2e-me?' }).getByRole('button', { name: 'Delete destination' }).click();

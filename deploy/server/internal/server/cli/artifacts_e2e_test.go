@@ -59,7 +59,7 @@ stages:
 // TestRedeployAcceptance is the M9 roadmap acceptance (Success Criteria, F1 to F3): three runs on
 // three commits publish different bytes; a redeploy of the oldest deploys exactly its bytes,
 // downloaded and checked against the stored sha256, with its pinned template commit, and runs no
-// build stage. It uses the S3-compatible test store when CI_TEST_S3_ENDPOINT is set, else the fake.
+// build stage. It uses the S3-compatible test store when MZ_TEST_S3_ENDPOINT is set, else the fake.
 func TestRedeployAcceptance(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs real jobs")
@@ -68,7 +68,7 @@ func TestRedeployAcceptance(t *testing.T) {
 		t.Skip("git is not on PATH")
 	}
 	var objs objects.Store
-	if os.Getenv("CI_TEST_S3_ENDPOINT") != "" || os.Getenv("CI_REQUIRE_S3") == "1" {
+	if os.Getenv("MZ_TEST_S3_ENDPOINT") != "" || os.Getenv("MZ_REQUIRE_S3") == "1" {
 		objs = objectstest.S3(t)
 	} else {
 		objs = objectstest.New(t)
@@ -93,8 +93,8 @@ func TestRedeployAcceptance(t *testing.T) {
 	l.Close()
 	t.Cleanup(func() { gitCA, hostClient, objectStore = "", http.DefaultClient, nil })
 	gitCA, hostClient, objectStore = host.CAFile, host.Client(), objs
-	s := startServe(t, map[string]string{"CI_DATABASE_URL": dbURL, "CI_LISTEN": addr, "CI_GIT_CACHE_DIR": t.TempDir(),
-		"CI_PUBLIC_URL": "http://" + addr, "CI_MASTER_KEY": masterKey, "CI_S3_BUCKET": "ci-artifacts"})
+	s := startServe(t, map[string]string{"MZ_DATABASE_URL": dbURL, "MZ_LISTEN": addr, "MZ_GIT_CACHE_DIR": t.TempDir(),
+		"MZ_PUBLIC_URL": "http://" + addr, "MZ_MASTER_KEY": masterKey, "MZ_S3_BUCKET": "ci-artifacts"})
 	e := &gitE2E{t: t, s: s, db: db, host: host, token: apiToken}
 	for path, body := range map[string]any{"/api/pools": map[string]string{"name": "linux-docker-builds"},
 		"/api/projects": map[string]string{"name": "shop"}} {

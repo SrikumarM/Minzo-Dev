@@ -20,7 +20,7 @@ CREATE TABLE oidc_providers (
 	name            text NOT NULL UNIQUE CHECK (length(name) BETWEEN 1 AND 100),
 	issuer          text NOT NULL CHECK (length(issuer) BETWEEN 9 AND 500),
 	client_id       text NOT NULL CHECK (length(client_id) BETWEEN 1 AND 500),
-	-- sealed with CI_MASTER_KEY, purpose oidc.clientSecret
+	-- sealed with MZ_MASTER_KEY, purpose oidc.clientSecret
 	client_secret   bytea NOT NULL,
 	scopes          text NOT NULL DEFAULT 'openid profile email' CHECK (length(scopes) <= 500),
 	button_label    text NOT NULL DEFAULT '' CHECK (length(button_label) <= 100),
@@ -57,7 +57,7 @@ ALTER TABLE user_roles ADD COLUMN source text NOT NULL DEFAULT '';
 
 CREATE TABLE user_mfa (
 	user_id      bigint PRIMARY KEY REFERENCES users ON DELETE CASCADE,
-	-- sealed with CI_MASTER_KEY, purpose mfa.totp
+	-- sealed with MZ_MASTER_KEY, purpose mfa.totp
 	secret       bytea NOT NULL,
 	-- null until the user confirms enrolment with a first code
 	confirmed_at timestamptz,

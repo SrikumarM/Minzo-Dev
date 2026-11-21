@@ -198,7 +198,7 @@ A disabled agent still heartbeats and gets `200`. A deleted agent, an old access
 - requeues it when it was never started: the claim response was lost, so no work ran. It goes back to the queue, still pinned if it was pinned, and gets a new job token at its next claim. Since M7 a dispatch that was never started ends `Canceled` instead, with a warning, when it or its run has a cancel request, so no agent claims a canceled run's work again. Since M8 a claim that was already requeued 3 times fails with `AgentLost` and `the job was claimed 4 times and never started`, so a job message that crashes agents stops cycling through the pool.
 - fails it with `AgentLost` when it was started more than 30 s before, so the server never runs it twice.
 
-Without a heartbeat for 45 s (`CI_HEARTBEAT_TIMEOUT`) the watchdog marks the agent `offline` and fails its running dispatches with `AgentLost`. See [../agents.md](../agents.md#heartbeat-long-poll-and-the-watchdog).
+Without a heartbeat for 45 s (`MZ_HEARTBEAT_TIMEOUT`) the watchdog marks the agent `offline` and fails its running dispatches with `AgentLost`. See [../agents.md](../agents.md#heartbeat-long-poll-and-the-watchdog).
 
 ## GET /jobs/next (long-poll)
 
@@ -520,7 +520,7 @@ A dispatch stores at most 1,000 variables. A body that would take it past that i
 
 The agent sends a secret variable once the step that set it ends, from its last attempt. It does not send one with a name or step name outside 1 to 256 characters, or a value over 64 KiB: it adds a job warning instead, so the variable cannot take the others of its post with it.
 
-- Values are stored encrypted with `CI_MASTER_KEY` in `run_variables`. They are deleted with the dispatch's logs, once its run is completed ([../configuration.md](../configuration.md#environment-variables), `CI_LOG_RETENTION_DAYS`).
+- Values are stored encrypted with `MZ_MASTER_KEY` in `run_variables`. They are deleted with the dispatch's logs, once its run is completed ([../configuration.md](../configuration.md#environment-variables), `MZ_LOG_RETENTION_DAYS`).
 - A later job that maps a secret output receives it in `secrets` at its claim. The server's second masking pass masks every value stored here in the run's later reports.
 
 ## POST /dispatches/{id}/secure-file
@@ -580,7 +580,7 @@ Response: `204 No Content`.
 
 A dispatch stores at most 200 test runs and coverage summaries together. A report past that is `413 too_large`. The agent drops failed cases from the end of a run until its body fits one post (768 KiB), so a report it sends is never refused for its size.
 
-- The rows live in `test_runs` and `test_coverage` (`migrations/0016_test_results.sql`). Log retention deletes them with the dispatch's log lines, once its run is completed, and a run that holds a pin keeps them ([../configuration.md](../configuration.md#environment-variables), `CI_LOG_RETENTION_DAYS`). The attached artifacts follow artifact retention.
+- The rows live in `test_runs` and `test_coverage` (`migrations/0016_test_results.sql`). Log retention deletes them with the dispatch's log lines, once its run is completed, and a run that holds a pin keeps them ([../configuration.md](../configuration.md#environment-variables), `MZ_LOG_RETENTION_DAYS`). The attached artifacts follow artifact retention.
 - The agent posts a report with the retries of an artifact call ([Errors, retries and back-off](#errors-retries-and-back-off)). A failure is the step's to handle: `TestResultsPublish@1` warns unless `failTaskOnFailureToPublishResults` is set, and `CoveragePublish@1` fails.
 
 ## Job report answers

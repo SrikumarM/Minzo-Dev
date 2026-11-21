@@ -8,7 +8,7 @@
 # time, never copied in (docker-compose.yml mounts ./tls). The agent binaries for GET /download/
 # come from agents/ (minzo-client-linux-amd64 and minzo-client-windows-amd64.exe, built by
 # build-agents.sh in the client repository; they are not committed) and are in
-# /usr/share/ci/agents (CI_AGENT_DIR), with minzo-client-linux-amd64.tar.gz, install-agent.sh and
+# /usr/share/ci/agents (MZ_AGENT_DIR), with minzo-client-linux-amd64.tar.gz, install-agent.sh and
 # install-agent.ps1 when those are in agents/ too (the Downloads page lists what is there). Refresh them
 # there, then rebuild the image.
 
@@ -32,8 +32,8 @@ RUN CGO_ENABLED=0 go build -trimpath \
 	-o /out/minzo-server ./cmd/minzo-server
 
 # The same Debian release and git as the golang:1.27 build and test image. The server runs git
-# for its mirrors in /var/lib/ci/git (CI_GIT_CACHE_DIR), owned by the server user so a fresh
-# volume there is writable; /var/lib/ci/backups (CI_BACKUP_DIR) likewise, 0700, for local backup
+# for its mirrors in /var/lib/ci/git (MZ_GIT_CACHE_DIR), owned by the server user so a fresh
+# volume there is writable; /var/lib/ci/backups (MZ_BACKUP_DIR) likewise, 0700, for local backup
 # destinations (ADR 0050). postgresql-client (17 in trixie; it dumps and restores PostgreSQL 16)
 # gives the database backups pg_dump, pg_restore and psql (ADR 0047).
 FROM debian:trixie-slim

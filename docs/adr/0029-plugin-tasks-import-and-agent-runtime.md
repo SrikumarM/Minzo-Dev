@@ -29,7 +29,7 @@ This record answers the request to build the plugin SDK after v1: a team writes 
 
 **SDKs.** The agent embeds `@ci/task-sdk` (`deploy/client/sdk/node`, CommonJS, no dependencies) and the `TaskSdk` PowerShell module (`deploy/client/sdk/powershell/TaskSdk`), writes them once per agent version under `_work/_tasks/_sdk/<version>`, and puts them first on `NODE_PATH` and `PSModulePath`. A bundle ships every other dependency.
 
-**Environment.** `INPUT_*`, `CI_VAR_*` for non-secret variables, `CI_SECRET_*` only for the secret variables the step's `env:` maps, `CI_CONNECTION_<INPUT>_*` with `SCHEME` one of `token`, `basic`, `kubeconfig`, `none`, and a `secureFile` input as the path of the downloaded file. There is no `CI_ACCESS_TOKEN`, unlike the first design: the job token stays out of every step's environment.
+**Environment.** `INPUT_*`, `MZ_VAR_*` for non-secret variables, `MZ_SECRET_*` only for the secret variables the step's `env:` maps, `MZ_CONNECTION_<INPUT>_*` with `SCHEME` one of `token`, `basic`, `kubeconfig`, `none`, and a `secureFile` input as the path of the downloaded file. There is no `MZ_ACCESS_TOKEN`, unlike the first design: the job token stays out of every step's environment.
 
 **UI.** The Tasks screen was removed in M14d, so the Guide home lists the plugin tasks (a Plugin chip and the version) and shows **Import task** to holders of `tasks.import`.
 
@@ -44,7 +44,7 @@ This record answers the request to build the plugin SDK after v1: a team writes 
 | Serve Node from the server (externals) | Agents need no internet | TD-101 is a separate piece of work; the installer download already exists |
 | Bundle download only for a task the agent's running dispatch pins | Narrower | A lookup on every download, for code that is not secret |
 | Extract once into `_work/_tasks` and reuse the folder | One extraction per version | A job can rewrite the files a later job runs, and nothing checks them again |
-| `CI_ACCESS_TOKEN` with the job token, as first designed | Plugins could call the agent API | Breaks the rule that the job token never enters a step; what a step token may call is still open |
+| `MZ_ACCESS_TOKEN` with the job token, as first designed | Plugins could call the agent API | Breaks the rule that the job token never enters a step; what a step token may call is still open |
 
 ## Consequences
 

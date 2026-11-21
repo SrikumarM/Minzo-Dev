@@ -11,9 +11,9 @@
 # not copied back, switch to a bind mount once every developer host can share the repository
 # drive (TD-32).
 #
-# CI_DEV_ARGS adds docker run arguments, split on spaces; scripts/web.sh e2e names the container
-# and passes CI_WEB_E2E=1 with it:
-#   CI_DEV_ARGS='--name pipelines-webe2e -e CI_WEB_E2E=1' scripts/dev.sh go test ./internal/server/cli/
+# MZ_DEV_ARGS adds docker run arguments, split on spaces; scripts/web.sh e2e names the container
+# and passes MZ_WEB_E2E=1 with it:
+#   MZ_DEV_ARGS='--name pipelines-webe2e -e MZ_WEB_E2E=1' scripts/dev.sh go test ./internal/server/cli/
 set -euo pipefail
 export MSYS_NO_PATHCONV=1 # stops Git Bash from rewriting container paths such as /src
 
@@ -22,27 +22,27 @@ if [ "$#" -eq 0 ]; then
 	exit 2
 fi
 
-image="${CI_DEV_IMAGE:-golang:1.27}"
+image="${MZ_DEV_IMAGE:-golang:1.27}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 
 # While scripts/testdb.sh has the test database and store running, join their network so the
 # database and object-store tests run, and fail rather than skip if they cannot reach them. A
-# CI_DEV_ARGS that names its own --network (test/e2e/run.sh) keeps the command off theirs.
+# MZ_DEV_ARGS that names its own --network (test/e2e/run.sh) keeps the command off theirs.
 running() {
-	[[ "${CI_DEV_ARGS:-}" != *--network* ]] && [ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" = true ]
+	[[ "${MZ_DEV_ARGS:-}" != *--network* ]] && [ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" = true ]
 }
 db=()
 if running pipelines-testdb; then
 	db=(--network pipelines-dev
-		-e "CI_TEST_DATABASE_URL=postgres://ci:ci@pipelines-testdb:5432/ci?sslmode=disable"
-		-e CI_REQUIRE_DB=1)
+		-e "MZ_TEST_DATABASE_URL=postgres://ci:ci@pipelines-testdb:5432/ci?sslmode=disable"
+		-e MZ_REQUIRE_DB=1)
 fi
 if running pipelines-tests3; then
 	[ "${#db[@]}" -gt 0 ] || db=(--network pipelines-dev)
-	db+=(-e CI_TEST_S3_ENDPOINT=http://pipelines-tests3:8333
+	db+=(-e MZ_TEST_S3_ENDPOINT=http://pipelines-tests3:8333
 		-e AWS_ACCESS_KEY_ID=citest -e AWS_SECRET_ACCESS_KEY=citestsecret
 		-e AWS_EC2_METADATA_DISABLED=true
-		-e CI_REQUIRE_S3=1)
+		-e MZ_REQUIRE_S3=1)
 fi
 
 # In deploy/server or deploy/client the repository's docs/ and examples/ are two folders up; the
@@ -59,7 +59,7 @@ tar -C "$root" --anchored --exclude=./.git --exclude=./bin --exclude=docs/embed.
 		-v pipelines-gomod:/go/pkg/mod \
 		-v pipelines-gocache:/root/.cache/go-build \
 		${db[@]+"${db[@]}"} \
-		${CI_DEV_ARGS:-} \
+		${MZ_DEV_ARGS:-} \
 		"$image" sh -c '
 			mkdir -p /src && tar -xf - -C /src && touch /tmp/.start && cd /src || exit 125
 			"$@" 1>&2

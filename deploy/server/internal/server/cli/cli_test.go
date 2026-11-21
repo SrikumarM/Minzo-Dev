@@ -64,22 +64,22 @@ func TestUsageAndVersion(t *testing.T) {
 
 func TestConfigErrorStopsBeforeConnecting(t *testing.T) {
 	start := time.Now()
-	code, _, errs := run(t, map[string]string{"CI_DATABASE_URL": "postgres://ci:pw@192.0.2.1:5432/ci", "CI_TLS_CERT": "/x.crt"}, "serve")
-	if code != 1 || !strings.Contains(errs, "CI_TLS") || !strings.Contains(errs, "CI_PUBLIC_URL is required") ||
-		!strings.Contains(errs, "CI_MASTER_KEY is required") || time.Since(start) > 5*time.Second {
+	code, _, errs := run(t, map[string]string{"MZ_DATABASE_URL": "postgres://ci:pw@192.0.2.1:5432/ci", "MZ_TLS_CERT": "/x.crt"}, "serve")
+	if code != 1 || !strings.Contains(errs, "MZ_TLS") || !strings.Contains(errs, "MZ_PUBLIC_URL is required") ||
+		!strings.Contains(errs, "MZ_MASTER_KEY is required") || time.Since(start) > 5*time.Second {
 		t.Fatalf("code %d after %v, stderr %q", code, time.Since(start), errs)
 	}
 }
 
 // TestBootstrap covers the command half of AE3.
 func TestBootstrap(t *testing.T) {
-	env := map[string]string{"CI_DATABASE_URL": storetest.Database(t, false)}
+	env := map[string]string{"MZ_DATABASE_URL": storetest.Database(t, false)}
 	code, out, errs := run(t, env, "bootstrap-admin", "--username", "admin")
 	if code != 0 {
 		t.Fatalf("code %d, stderr %q", code, errs)
 	}
 	otp := strings.TrimSpace(out)
-	pool := connect(t, env["CI_DATABASE_URL"])
+	pool := connect(t, env["MZ_DATABASE_URL"])
 	u, err := store.UserByName(ctx, pool, "admin")
 	if err != nil {
 		t.Fatal(err)
@@ -100,8 +100,8 @@ func TestBootstrap(t *testing.T) {
 // head, against that head as anchor too; a bad anchor is a usage error; on a broken chain it
 // exits 1.
 func TestAuditVerify(t *testing.T) {
-	env := map[string]string{"CI_DATABASE_URL": storetest.Database(t, true)}
-	pool := connect(t, env["CI_DATABASE_URL"])
+	env := map[string]string{"MZ_DATABASE_URL": storetest.Database(t, true)}
+	pool := connect(t, env["MZ_DATABASE_URL"])
 	for range 3 {
 		if err := store.Audit(ctx, pool, store.Event{Action: "user.create", TargetType: "user", TargetID: "1"}); err != nil {
 			t.Fatal(err)
@@ -219,8 +219,8 @@ func TestBootstrapForce(t *testing.T) {
 }
 
 func TestServe(t *testing.T) {
-	env := map[string]string{"CI_DATABASE_URL": storetest.Database(t, false), "CI_LISTEN": "127.0.0.1:0",
-		"CI_PUBLIC_URL": publicURL, "CI_MASTER_KEY": masterKey, "CI_S3_BUCKET": "ci-artifacts"}
+	env := map[string]string{"MZ_DATABASE_URL": storetest.Database(t, false), "MZ_LISTEN": "127.0.0.1:0",
+		"MZ_PUBLIC_URL": publicURL, "MZ_MASTER_KEY": masterKey, "MZ_S3_BUCKET": "ci-artifacts"}
 	serveAndGet(t, env, "http", http.DefaultClient)
 }
 
@@ -228,8 +228,8 @@ func TestServeTLS(t *testing.T) {
 	dir := t.TempDir()
 	cert, key := filepath.Join(dir, "server.crt"), filepath.Join(dir, "server.key")
 	selfSigned(t, cert, key)
-	env := map[string]string{"CI_DATABASE_URL": storetest.Database(t, true), "CI_LISTEN": "127.0.0.1:0",
-		"CI_TLS_CERT": cert, "CI_TLS_KEY": key, "CI_PUBLIC_URL": publicURL, "CI_MASTER_KEY": masterKey, "CI_S3_BUCKET": "ci-artifacts"}
+	env := map[string]string{"MZ_DATABASE_URL": storetest.Database(t, true), "MZ_LISTEN": "127.0.0.1:0",
+		"MZ_TLS_CERT": cert, "MZ_TLS_KEY": key, "MZ_PUBLIC_URL": publicURL, "MZ_MASTER_KEY": masterKey, "MZ_S3_BUCKET": "ci-artifacts"}
 	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, ForceAttemptHTTP2: true}}
 	serveAndGet(t, env, "https", client)
 }

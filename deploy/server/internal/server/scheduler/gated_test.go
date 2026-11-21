@@ -34,7 +34,7 @@ func gatedJob(name string) *plan.Job {
 	return j
 }
 
-// TestGatedJobStart: with CI_ALLOW_REMOTE_LOGIN_TASKS off, the start of a job that holds a Gated
+// TestGatedJobStart: with MZ_ALLOW_REMOTE_LOGIN_TASKS off, the start of a job that holds a Gated
 // task fails it, even though its run compiled; with it on, the dispatch records the step's ssh
 // connection for the claim.
 func TestGatedJobStart(t *testing.T) {
@@ -48,7 +48,7 @@ func TestGatedJobStart(t *testing.T) {
 	off := f.newRun(newPlan(stage("Deploy", nil, gatedJob("Remote"))))
 	f.reconcile(off.ID)
 	f.wantFailed(f.instance(off.ID, "Remote", ""),
-		"step 'Remote': task 'CommandLine@1' logs in to another machine; an admin must set CI_ALLOW_REMOTE_LOGIN_TASKS=true")
+		"step 'Remote': task 'CommandLine@1' logs in to another machine; an admin must set MZ_ALLOW_REMOTE_LOGIN_TASKS=true")
 
 	f.s.o.Tasks.AllowRemoteLogin = true
 	on := f.newRun(newPlan(stage("Deploy", nil, gatedJob("Remote"))))

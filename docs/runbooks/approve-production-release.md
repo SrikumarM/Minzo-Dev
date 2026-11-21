@@ -39,7 +39,7 @@ Background: [../environments-and-approvals.md](../environments-and-approvals.md)
 
    ```bash
    curl -sS -X POST https://ci.example.internal/api/approvals/512/approve \
-     -H "Authorization: Bearer $CI_API_TOKEN" -H "X-Requested-With: ci" \
+     -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: ci" \
      -H "Content-Type: application/json" \
      -d '{"comment": "CAB-2291 approved. Releasing 20261020.3."}'
    ```
@@ -52,7 +52,7 @@ Background: [../environments-and-approvals.md](../environments-and-approvals.md)
 
    ```bash
    curl -sS -X POST https://ci.example.internal/api/approvals/512/reject \
-     -H "Authorization: Bearer $CI_API_TOKEN" -H "X-Requested-With: ci" \
+     -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: ci" \
      -H "Content-Type: application/json" \
      -d '{"comment": "CAB-2291 not approved yet."}'
    ```
@@ -70,7 +70,7 @@ Background: [../environments-and-approvals.md](../environments-and-approvals.md)
 
   ```bash
   curl -sS -X POST https://ci.example.internal/api/runs/1234/cancel \
-    -H "Authorization: Bearer $CI_API_TOKEN" -H "X-Requested-With: ci"
+    -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: ci"
   ```
 
 - **During deployment:** cancel the run the same way. Running dispatches receive the cancel flag in their next heartbeat. Check the dispatch grid afterwards: whether `on.failure` runs after a cancel is not yet decided.

@@ -54,17 +54,17 @@ type scenario struct {
 
 // TestScenario runs the seven steps of the plan's F1 in order, then step 8 (the M14e job log, rerun
 // and pin); the first failure ends it.
-// test/e2e/run.sh runs it with CI_E2E=1 inside the e2e network.
+// test/e2e/run.sh runs it with MZ_E2E=1 inside the e2e network.
 func TestScenario(t *testing.T) {
-	if os.Getenv("CI_E2E") != "1" {
-		t.Skip("the end-to-end scenario; test/e2e/run.sh runs it with CI_E2E=1")
+	if os.Getenv("MZ_E2E") != "1" {
+		t.Skip("the end-to-end scenario; test/e2e/run.sh runs it with MZ_E2E=1")
 	}
-	db, err := pgx.Connect(context.Background(), os.Getenv("CI_E2E_DATABASE_URL"))
+	db, err := pgx.Connect(context.Background(), os.Getenv("MZ_E2E_DATABASE_URL"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close(context.Background())
-	s := &scenario{base: os.Getenv("CI_E2E_SERVER"), db: db, users: map[string]caller{},
+	s := &scenario{base: os.Getenv("MZ_E2E_SERVER"), db: db, users: map[string]caller{},
 		hookKey: rand.Text(), secret: "e2e-" + rand.Text(), runs: map[string]int64{}, app: t.TempDir()}
 	for _, st := range []struct {
 		name string
@@ -82,7 +82,7 @@ func (s *scenario) setup(t *testing.T) {
 	if _, err := engine("GET", "/_ping", nil); err != nil {
 		t.Fatalf("%v; run.sh mounts /var/run/docker.sock into the driver", err)
 	}
-	s.admin = s.login(t, "admin", os.Getenv("CI_E2E_ADMIN_PASSWORD"))
+	s.admin = s.login(t, "admin", os.Getenv("MZ_E2E_ADMIN_PASSWORD"))
 	s.users["admin"] = caller{token: s.token(t, s.admin)}
 	admin := s.users["admin"]
 	s.post(t, admin, "/api/pools", map[string]string{"name": "linux-docker-builds"}, nil)

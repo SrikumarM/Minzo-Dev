@@ -101,7 +101,7 @@ func Emit(ctx context.Context, tx pgx.Tx, log *slog.Logger, event string, run, r
 // ErrGone says what a delivery is about no longer exists.
 var ErrGone = errors.New("the run, approval or agent the notification is about was deleted")
 
-// Resolve reads the facts of delivery d. publicURL is CI_PUBLIC_URL, the base of the links.
+// Resolve reads the facts of delivery d. publicURL is MZ_PUBLIC_URL, the base of the links.
 func Resolve(ctx context.Context, db store.DB, publicURL string, d store.Delivery) (Event, error) {
 	base := strings.TrimSuffix(publicURL, "/")
 	e := Event{Kind: d.Event, Time: time.Now().UTC(), Project: d.Channel.Project}

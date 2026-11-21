@@ -115,7 +115,7 @@ The share lock on the update side is load-bearing and subtle. The version is res
 transaction opens, because `RequestPoolUpdate` calls back while its own cursor is still open, so
 without the lock a delete can commit in between and the agent is left asking for a version that is
 gone — drained for ever, the very failure this ADR starts with. A missing row at lock time is
-therefore a `409`, not something to tolerate. An offer that came from `CI_AGENT_DIR` has no row and
+therefore a `409`, not something to tolerate. An offer that came from `MZ_AGENT_DIR` has no row and
 nothing can delete it; it is told apart by its URL, since an upload's URL always carries its
 version.
 
@@ -176,7 +176,7 @@ current.
   reaches a new replica; one that reaches an old replica is handed the wrong build and drains, which
   is exactly the bug this ADR opens with. An old replica also ignores uploads entirely and keeps
   serving the binaries its image was built with.
-- **`CI_AGENT_DIR` is now a fallback**, not the source. The claim in
+- **`MZ_AGENT_DIR` is now a fallback**, not the source. The claim in
   [configuration.md](../configuration.md) that the server hashes a binary once and must be
   restarted after a binary is replaced is no longer true of uploads, and the hash of a disk copy is
   re-read when its size or modification time changes.

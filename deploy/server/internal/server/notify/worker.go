@@ -36,7 +36,7 @@ type Options struct {
 	Lease time.Duration
 	// Idle is the wait before an idle worker looks for a due delivery again [2 s].
 	Idle time.Duration
-	// PublicURL is CI_PUBLIC_URL, the base of the links in messages.
+	// PublicURL is MZ_PUBLIC_URL, the base of the links in messages.
 	PublicURL string
 }
 

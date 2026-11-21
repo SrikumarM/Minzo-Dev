@@ -24,13 +24,13 @@ var files embed.FS
 // Catalog is every task in catalog.yaml, in file order.
 type Catalog struct {
 	tasks []*Task
-	// AllowRemoteLogin is CI_ALLOW_REMOTE_LOGIN_TASKS: without it Resolve refuses every Gated task.
+	// AllowRemoteLogin is MZ_ALLOW_REMOTE_LOGIN_TASKS: without it Resolve refuses every Gated task.
 	// The server sets it once, before the catalogue is shared.
 	AllowRemoteLogin bool
 }
 
 // ErrRemoteLogin is the error Resolve wraps for a Gated task while AllowRemoteLogin is off.
-var ErrRemoteLogin = errors.New("an admin must set CI_ALLOW_REMOTE_LOGIN_TASKS=true")
+var ErrRemoteLogin = errors.New("an admin must set MZ_ALLOW_REMOTE_LOGIN_TASKS=true")
 
 // removed maps each task that earlier catalogues listed to its replacement, so a pipeline that
 // still names it fails with the task to use instead of "unknown task" (ADR 0042).

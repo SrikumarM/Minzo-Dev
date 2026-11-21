@@ -123,15 +123,15 @@ func TestPluginProcessHandler(t *testing.T) {
 	}
 	script := `#!/bin/sh
 echo "input=$INPUT_GREETING"
-echo "var=$CI_VAR_BUILD_BUILDNUMBER"
-echo "secret=$CI_SECRET_MYSECRET"
-echo "unmapped=${CI_SECRET_OTHER:-none}"
-echo "secretvar=${CI_VAR_MYSECRET:-none}"
-echo "conn=$CI_CONNECTION_HOOK_URL $CI_CONNECTION_HOOK_SCHEME $CI_CONNECTION_HOOK_AUTH_TOKEN"
+echo "var=$MZ_VAR_BUILD_BUILDNUMBER"
+echo "secret=$MZ_SECRET_MYSECRET"
+echo "unmapped=${MZ_SECRET_OTHER:-none}"
+echo "secretvar=${MZ_VAR_MYSECRET:-none}"
+echo "conn=$MZ_CONNECTION_HOOK_URL $MZ_CONNECTION_HOOK_SCHEME $MZ_CONNECTION_HOOK_AUTH_TOKEN"
 echo "cert=$(cat "$INPUT_CERT")"
-echo "server=$CI_SERVER_URI"
-echo "dir=$CI_TASK_DIR"
-echo "vars=$CI_VAR_A_B"
+echo "server=$MZ_SERVER_URI"
+echo "dir=$MZ_TASK_DIR"
+echo "vars=$MZ_VAR_A_B"
 echo "oops" >&2
 echo "node_path=$NODE_PATH"
 echo "##ci[task.setvariable variable=out;isOutput=true]42"
@@ -160,7 +160,7 @@ echo "##ci[task.complete result=SucceededWithIssues]done"
 	// The bundle is extracted for the step under the job's temp folder, which the job empties.
 	i := slices.IndexFunc(out, func(l string) bool { return strings.HasPrefix(l, "dir=") })
 	if i < 0 || !strings.HasPrefix(out[i], "dir="+filepath.Join(work, "_temp", "task-Hello-")) {
-		t.Fatalf("CI_TASK_DIR line %d in %q", i, out)
+		t.Fatalf("MZ_TASK_DIR line %d in %q", i, out)
 	} else if _, err := os.Stat(strings.TrimPrefix(out[i], "dir=")); err == nil {
 		t.Errorf("the extracted bundle outlived its job")
 	}
@@ -351,7 +351,7 @@ func TestPluginGitConnection(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("a shell script target")
 	}
-	data := pluginZip(t, zipEntry{name: "run.sh", body: "#!/bin/sh\necho url=$CI_CONNECTION_REPO_URL\n"})
+	data := pluginZip(t, zipEntry{name: "run.sh", body: "#!/bin/sh\necho url=$MZ_CONNECTION_REPO_URL\n"})
 	step := func(conn string) map[string]any {
 		st := pluginStep(data, process("run.sh"), map[string]string{"repo": conn}, "condition", "always()")
 		task := st["task"].(protocol.StepTask)

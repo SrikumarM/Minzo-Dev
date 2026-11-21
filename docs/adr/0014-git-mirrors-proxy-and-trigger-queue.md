@@ -21,12 +21,12 @@ This record explains how the server keeps copies of git repositories, how an age
 
 **Secrets**
 
-- Connection credentials and webhook secrets are sealed with AES-256-GCM under `CI_MASTER_KEY` (32 bytes, base64). A sealed value is a version byte, a 12-byte random nonce and the ciphertext; the version byte leaves room for key rotation. The additional data is a purpose string, `connection.auth` or `connection.webhookSecret`, so a value sealed for one column never opens as the other. `ci-server serve` refuses to start without a valid key; `migrate` and `bootstrap-admin` do not need it.
+- Connection credentials and webhook secrets are sealed with AES-256-GCM under `MZ_MASTER_KEY` (32 bytes, base64). A sealed value is a version byte, a 12-byte random nonce and the ciphertext; the version byte leaves room for key rotation. The additional data is a purpose string, `connection.auth` or `connection.webhookSecret`, so a value sealed for one column never opens as the other. `ci-server serve` refuses to start without a valid key; `migrate` and `bootstrap-admin` do not need it.
 - The API never returns a sealed value. A credential is decrypted only in memory, just before a git or host call.
 
 **Mirrors**
 
-- Each replica keeps one bare repository per known repository at `CI_GIT_CACHE_DIR/<repositoryId>.git`, created with `git init --bare` and `gc.auto=0` so git never deletes a pinned commit's objects. It is built beside its place and renamed, so a crash never leaves a mirror without that setting. Branches and tags are fetched into their own names with `--prune`; a pull request head is fetched on demand into `refs/ci/pr/<number>`, from `refs/pull/<n>/head` on `github`, `refs/merge-requests/<n>/head` on `gitlab`, and the source branch on `ms-git-repos`, which documents no head ref.
+- Each replica keeps one bare repository per known repository at `MZ_GIT_CACHE_DIR/<repositoryId>.git`, created with `git init --bare` and `gc.auto=0` so git never deletes a pinned commit's objects. It is built beside its place and renamed, so a crash never leaves a mirror without that setting. Branches and tags are fetched into their own names with `--prune`; a pull request head is fetched on demand into `refs/ci/pr/<number>`, from `refs/pull/<n>/head` on `github`, `refs/merge-requests/<n>/head` on `gitlab`, and the source branch on `ms-git-repos`, which documents no head ref.
 - A replica that lacks a commit it needs (to compile, to read a file, or to serve the proxy) fetches it: first every branch and tag, then the run's pull request ref, then the commit by SHA if the host allows it. A commit the host no longer has is an error that names the repository and the SHA, not a silent substitute.
 - Every git command runs through the CLI with a timeout (10 min) and a per-repository lock on that replica for fetches. Reads run alongside fetches.
 - Credentials reach git only through the environment (`GIT_CONFIG_COUNT`, `http.extraHeader`), never in arguments or URLs, with `GIT_TERMINAL_PROMPT=0`, `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, `protocol.version=2` and an empty `credential.helper`. Error text is scrubbed of any URL user info before it is logged or returned. A SHA must be 40 lowercase hex characters, a ref must pass git's ref-name rules with no component starting with `-`, and every command puts `--end-of-options` before revisions and URLs.
@@ -89,11 +89,11 @@ This record explains how the server keeps copies of git repositories, how an age
 - Mirrors grow without bound until garbage collection exists ([TD-41](../tech-debt.md#register)); a commit force-pushed away on the host can still be served from an old mirror, and a fresh replica cannot fetch it at all (redeploys, [ADR 0002](0002-git-creds-job-token-proxy.md) O3).
 - Older git clients that cannot speak protocol v2 cannot check out through the proxy. A checkout cannot use a partial-clone `filter` and gets no tags.
 - A scheduled minute that falls in a leader gap is skipped.
-- Losing `CI_MASTER_KEY` makes every stored credential unreadable; connections must be re-entered.
+- Losing `MZ_MASTER_KEY` makes every stored credential unreadable; connections must be re-entered.
 
 ## Revisit when
 
 - Proxy bandwidth or upload-pack CPU limits a replica; add pack bitmaps, or serve from object storage.
 - Mirrors exceed the disk budget; add garbage collection that keeps SHAs pinned by runs a redeploy may still use.
 - One event fans out to hundreds of pipelines; split the event into per-pipeline work items.
-- `CI_MASTER_KEY` must be rotated; add a second key and re-seal under the version byte.
+- `MZ_MASTER_KEY` must be rotated; add a second key and re-seal under the version byte.

@@ -25,7 +25,7 @@ import (
 
 // Mirrors holds one replica's bare mirrors, one per repository, at Dir/<repositoryId>.git (KTD7).
 type Mirrors struct {
-	// Dir is CI_GIT_CACHE_DIR.
+	// Dir is MZ_GIT_CACHE_DIR.
 	Dir string
 	// Git is the git binary [git].
 	Git string

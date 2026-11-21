@@ -13,7 +13,7 @@ sign-in is the trust root, and a plugin would need the master key and the sessio
 **Providers.** Administration › Sign-in lists the providers (`oidc_providers`, migration `0030`) and
 holds the two sign-in settings (`auth_settings`, one row). Two new Global permissions,
 `auth.view` and `auth.manage`, are held by Admin only. A provider has a display name, an https
-issuer URL, a client id, a client secret sealed with `CI_MASTER_KEY` (purpose
+issuer URL, a client id, a client secret sealed with `MZ_MASTER_KEY` (purpose
 `oidc.clientSecret`, never returned), scopes, a button label, an enabled flag, allowed email
 domains, a group claim name, group-to-role mappings (an existing role, global or in one project),
 "create users on first sign-in", "link to an existing user by verified email", and "allow a

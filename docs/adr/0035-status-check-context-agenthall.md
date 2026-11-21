@@ -21,7 +21,7 @@ The check context is `agenthall/<statusName>`:
 `generic-git` still posts nothing. Everything else in ADR 0009 stands: one status per pipeline per
 commit, the run page as target URL, pending on queue, start and approval wait, an outbox with retry
 and backoff, and a failed post is logged and shown on the run, never failing it. The `gitStatus.name`
-the run API returns carries the new name. Wire names (`CI_*`, `##ci[`, `refs/ci/pr/<n>`) do not change.
+the run API returns carries the new name. Wire names (`MZ_*`, `##ci[`, `refs/ci/pr/<n>`) do not change.
 
 ## Consequences
 

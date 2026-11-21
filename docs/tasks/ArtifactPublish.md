@@ -80,9 +80,9 @@ Immutability rules:
   same run fails.
 - A published artifact is never overwritten. A redeploy of an older run downloads exactly the
   bytes that run published, checked against the stored sha256.
-- Artifacts of runs that serve as redeploy sources, and of the newest `CI_ARTIFACT_KEEP_RUNS`
+- Artifacts of runs that serve as redeploy sources, and of the newest `MZ_ARTIFACT_KEEP_RUNS`
   (default 10) successful runs of each pipeline, are never pruned. Other artifacts are pruned
-  `CI_ARTIFACT_RETENTION_DAYS` (default 30) days after their run finished
+  `MZ_ARTIFACT_RETENTION_DAYS` (default 30) days after their run finished
   ([../configuration.md](../configuration.md)).
 - Turn on bucket versioning and object lock as a second line of defence. See
   [../security.md](../security.md).

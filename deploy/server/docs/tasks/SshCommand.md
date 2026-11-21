@@ -1,10 +1,10 @@
 # SshCommand@1
 
-> Status: implemented after v1, in batch Gated ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)). The server rejects it unless an admin sets `CI_ALLOW_REMOTE_LOGIN_TASKS=true`.
+> Status: implemented after v1, in batch Gated ([ADR 0028](../adr/0028-tier2-tasks-ship-by-manifest.md)). The server rejects it unless an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`.
 
-> Tier: Gated. Logs in to remote machines, so it is off unless an admin sets `CI_ALLOW_REMOTE_LOGIN_TASKS=true`.
+> Tier: Gated. Logs in to remote machines, so it is off unless an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`.
 
-> **Warning:** this task logs in to another machine with stored credentials, which breaks the platform's pull-only model. The server rejects it unless an admin sets `CI_ALLOW_REMOTE_LOGIN_TASKS=true`. Prefer a deployment job that runs on the target's own agent.
+> **Warning:** this task logs in to another machine with stored credentials, which breaks the platform's pull-only model. The server rejects it unless an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`. Prefer a deployment job that runs on the target's own agent.
 
 ## Purpose
 
@@ -18,7 +18,7 @@ Runs shell commands, a script file or an inline script on a remote machine over 
 | Requirements | The OpenSSH client, `ssh` (and `scp` for `script` and `inline`), on the step's `PATH`. A connection with a passphrase or a password needs OpenSSH 8.4 or later, and on Windows Git for Windows' OpenSSH first on the `PATH` ([TD-204](../tech-debt.md#register)). |
 | Automatic demands | None. The task is built into the agent. |
 | Pool | Agent pools. Not available in `pool: server`. |
-| Server setting | `CI_ALLOW_REMOTE_LOGIN_TASKS=true`. |
+| Server setting | `MZ_ALLOW_REMOTE_LOGIN_TASKS=true`. |
 
 ## Inputs
 
@@ -65,7 +65,7 @@ folder of the step's own in `Agent.TempDirectory`, removed when the step ends, t
 No secret is on a command line, and the connection's key, passphrase and password are masked in
 the log.
 
-1. The compiler rejects the pipeline unless `CI_ALLOW_REMOTE_LOGIN_TASKS` is `true`, and the
+1. The compiler rejects the pipeline unless `MZ_ALLOW_REMOTE_LOGIN_TASKS` is `true`, and the
    scheduler checks the setting again when the job starts.
 2. Connect to the target with `sshEndpoint`. A connection or handshake that takes longer than
    `readyTimeout` milliseconds (`ConnectTimeout`, in whole seconds) fails the task.

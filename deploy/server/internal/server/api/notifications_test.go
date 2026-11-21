@@ -289,7 +289,7 @@ func TestNotificationTestSend(t *testing.T) {
 
 	mail := e.call("POST", notifBase+"channels", map[string]any{"kind": "email", "name": "Mail", "recipients": []string{"dev@example.com"}}).want(http.StatusCreated).json()
 	got = e.call("POST", notifBase+"channels/"+itoa(int64(mail["id"].(float64)))+"/test", nil).want(http.StatusOK).json()
-	if msg, _ := got["error"].(string); got["ok"] != false || !strings.Contains(msg, "CI_SMTP_HOST") {
+	if msg, _ := got["error"].(string); got["ok"] != false || !strings.Contains(msg, "MZ_SMTP_HOST") {
 		t.Errorf("an email test send without SMTP settings: %v", got)
 	}
 	a := e.audits("notification.channel.test")

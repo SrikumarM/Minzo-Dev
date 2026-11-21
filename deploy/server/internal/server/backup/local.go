@@ -29,7 +29,7 @@ var localPath = regexp.MustCompile(`^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$`)
 // relative path segments of letters, digits, '.', '_' and '-', none of them "." or "..".
 func CheckLocalPath(p string) error {
 	if len(p) > 200 || !localPath.MatchString(p) {
-		return errors.New("path must be a folder under CI_BACKUP_DIR: 1 to 200 characters of letters, digits, '.', '_', '-' and '/', not starting with '/'")
+		return errors.New("path must be a folder under MZ_BACKUP_DIR: 1 to 200 characters of letters, digits, '.', '_', '-' and '/', not starting with '/'")
 	}
 	for _, seg := range strings.Split(p, "/") {
 		if seg == "." || seg == ".." {
@@ -39,7 +39,7 @@ func CheckLocalPath(p string) error {
 	return nil
 }
 
-// Local is the folder Sub under Base (CI_BACKUP_DIR). Every operation opens Base as an os.Root,
+// Local is the folder Sub under Base (MZ_BACKUP_DIR). Every operation opens Base as an os.Root,
 // which refuses a path or symlink that leads out of it; folders are 0700 and files 0600, for the
 // server user only.
 // shortcut: the folder is on the leader replica's host, so another replica cannot test, list or restore
@@ -54,7 +54,7 @@ func (l Local) open(create bool) (*os.Root, error) {
 	}
 	base, err := os.OpenRoot(l.Base)
 	if err != nil {
-		return nil, fmt.Errorf("the backup folder CI_BACKUP_DIR: %w", err)
+		return nil, fmt.Errorf("the backup folder MZ_BACKUP_DIR: %w", err)
 	}
 	defer base.Close()
 	if create {

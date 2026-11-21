@@ -20,7 +20,7 @@ import (
 
 // PollerOptions are the poller's settings. The zero values take the defaults in brackets.
 type PollerOptions struct {
-	// Workers is how many polls run at once on this replica, CI_GIT_POLL_WORKERS [4].
+	// Workers is how many polls run at once on this replica, MZ_GIT_POLL_WORKERS [4].
 	Workers int
 	// Wake is called after a poll queued an event, to wake this replica's queue workers; nil:
 	// none.

@@ -46,11 +46,11 @@ console.log(JSON.stringify({
   strict: sdk.getBoolInput('strict'),
   number: sdk.getVariable('Build.BuildNumber'),
   secret: sdk.getVariable('deployToken'),
-  leaked: Object.keys(process.env).filter((k) => k.startsWith('CI_SECRET_')),
+  leaked: Object.keys(process.env).filter((k) => k.startsWith('MZ_SECRET_')),
 }));
 try { sdk.getInput('needed', true); } catch (e) { console.log(e.message); }
 `,
-    { INPUT_MESSAGE: 'hello', INPUT_STRICT: 'TRUE', CI_VAR_BUILD_BUILDNUMBER: '42', CI_SECRET_DEPLOYTOKEN: 's3cret' },
+    { INPUT_MESSAGE: 'hello', INPUT_STRICT: 'TRUE', MZ_VAR_BUILD_BUILDNUMBER: '42', MZ_SECRET_DEPLOYTOKEN: 's3cret' },
   );
   const [json, err] = out.trimEnd().split('\n');
   assert.deepEqual(JSON.parse(json), { message: 'hello', missing: null, strict: true, number: '42', secret: 's3cret', leaked: [] });
@@ -60,10 +60,10 @@ try { sdk.getInput('needed', true); } catch (e) { console.log(e.message); }
 test('getConnection reads a connection input, with auth and data keyed by lower-cased field', { skip }, () => {
   const out = run(`console.log(JSON.stringify(sdk.getConnection('webhook')));
 try { sdk.getConnection('other'); } catch (e) { console.log(e.message); }`, {
-    CI_CONNECTION_WEBHOOK_URL: 'https://chat.example/hook',
-    CI_CONNECTION_WEBHOOK_SCHEME: 'basic',
-    CI_CONNECTION_WEBHOOK_AUTH_PASSWORD: 'pw',
-    CI_CONNECTION_WEBHOOK_DATA_USERNAME: 'bot',
+    MZ_CONNECTION_WEBHOOK_URL: 'https://chat.example/hook',
+    MZ_CONNECTION_WEBHOOK_SCHEME: 'basic',
+    MZ_CONNECTION_WEBHOOK_AUTH_PASSWORD: 'pw',
+    MZ_CONNECTION_WEBHOOK_DATA_USERNAME: 'bot',
   });
   const [json, err] = out.trimEnd().split('\n');
   assert.deepEqual(JSON.parse(json), { url: 'https://chat.example/hook', scheme: 'basic', auth: { password: 'pw' }, data: { username: 'bot' } });

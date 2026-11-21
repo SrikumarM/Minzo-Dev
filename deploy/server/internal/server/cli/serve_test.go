@@ -86,8 +86,8 @@ func TestServeAgents(t *testing.T) {
 		t.Fatal(err)
 	}
 	url := storetest.Database(t, false)
-	s := startServe(t, map[string]string{"CI_DATABASE_URL": url, "CI_LISTEN": "127.0.0.1:0", "CI_AGENT_DIR": dir,
-		"CI_PUBLIC_URL": publicURL, "CI_MASTER_KEY": masterKey, "CI_S3_BUCKET": "ci-artifacts"})
+	s := startServe(t, map[string]string{"MZ_DATABASE_URL": url, "MZ_LISTEN": "127.0.0.1:0", "MZ_AGENT_DIR": dir,
+		"MZ_PUBLIC_URL": publicURL, "MZ_MASTER_KEY": masterKey, "MZ_S3_BUCKET": "ci-artifacts"})
 
 	r, _ := http.NewRequest("GET", s.base+"/download/minzo-client-linux-amd64", nil)
 	r.Header.Set("Range", "bytes=0-7")
@@ -222,8 +222,8 @@ func TestServeGit(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s := startServe(t, map[string]string{"CI_DATABASE_URL": url, "CI_LISTEN": "127.0.0.1:0", "CI_GIT_CACHE_DIR": t.TempDir(),
-		"CI_PUBLIC_URL": publicURL, "CI_MASTER_KEY": masterKey, "CI_S3_BUCKET": "ci-artifacts"})
+	s := startServe(t, map[string]string{"MZ_DATABASE_URL": url, "MZ_LISTEN": "127.0.0.1:0", "MZ_GIT_CACHE_DIR": t.TempDir(),
+		"MZ_PUBLIC_URL": publicURL, "MZ_MASTER_KEY": masterKey, "MZ_S3_BUCKET": "ci-artifacts"})
 	if code := post(t, s.base+"/api/hooks/999", "", map[string]string{}, nil); code != http.StatusUnauthorized {
 		t.Fatalf("POST /api/hooks/999: %d, want 401", code)
 	}

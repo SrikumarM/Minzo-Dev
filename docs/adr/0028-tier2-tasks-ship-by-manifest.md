@@ -172,10 +172,10 @@ Batch Gated ships the six tasks that log in from the agent to another machine: `
 `SqlRemoteDacpacDeploy@1`. They break the pull model of ADR 0001 on purpose, so they need a switch
 and, for SSH, a place for the target's credentials.
 
-**The switch.** `CI_ALLOW_REMOTE_LOGIN_TASKS`, a server setting that is `false` by default. While
+**The switch.** `MZ_ALLOW_REMOTE_LOGIN_TASKS`, a server setting that is `false` by default. While
 it is off, the task catalogue refuses to resolve a task of tier Gated, so every compile (run
 creation, the wizard's and editor's pipeline check) fails the step with "task 'SshCommand@1' logs in
-to another machine; an admin must set CI_ALLOW_REMOTE_LOGIN_TASKS=true". The scheduler checks
+to another machine; an admin must set MZ_ALLOW_REMOTE_LOGIN_TASKS=true". The scheduler checks
 again when a job or deployment starts, beside the connection re-check, and fails it with the same
 text: a run compiled while the setting was on must not run after a restart turned it off. The
 setting is read once at start, so each replica must have the same value. The tasks still appear

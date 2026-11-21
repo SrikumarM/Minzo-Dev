@@ -17,7 +17,7 @@ each of two permission families.
 a 12-character password minimum (`api/json.go`), a 7-day session lifetime (`store.SessionLifetime`),
 a 90-day default and 365-day maximum token lifetime, and the three login limits of 5, 5 and 50 a
 minute (`api/auth.go`). Changing any of them meant a new build. The idle timeout was already
-settable, as `CI_SESSION_TTL`, but only by editing the environment of every replica and restarting
+settable, as `MZ_SESSION_TTL`, but only by editing the environment of every replica and restarting
 them all — which is also why it could not be changed during an incident, when it is most likely to
 be wanted.
 
@@ -46,7 +46,7 @@ changes nothing.
 | Setting | Column | Default | Range |
 |---|---|---|---|
 | `passwordMinLength` | `password_min_length` | 12 | 12 to 128 |
-| `sessionIdleMinutes` | `session_idle_minutes` | `CI_SESSION_TTL`, clamped into the range; else 720 | 5 to 10080 |
+| `sessionIdleMinutes` | `session_idle_minutes` | `MZ_SESSION_TTL`, clamped into the range; else 720 | 5 to 10080 |
 | `sessionAbsoluteHours` | `session_absolute_hours` | 168 | 1 to 720 |
 | `tokenDefaultDays` | `token_default_days` | 90 | 1 to 365, and not above the maximum |
 | `tokenMaxDays` | `token_max_days` | 365 | 1 to 365 |
@@ -93,10 +93,10 @@ value. That is stated here because it is a security property, not an
 implementation detail: anyone who needs a change to be instant everywhere must not rely on this
 screen alone.
 
-`CI_SESSION_TTL` keeps existing. The server that first applies migration 0036 writes its value into
+`MZ_SESSION_TTL` keeps existing. The server that first applies migration 0036 writes its value into
 `session_idle_minutes` once, so an operator who had set a non-default idle timeout keeps it; after
 that the database value wins and the variable is ignored. A value outside the column's range is
-**clamped to the nearer end, not dropped**: a server running `CI_SESSION_TTL=2m` must come out of
+**clamped to the nearer end, not dropped**: a server running `MZ_SESSION_TTL=2m` must come out of
 the upgrade at the 5-minute floor, not at the 12-hour default, or the upgrade itself would be the
 loosening this feature's floors exist to prevent.
 
@@ -118,6 +118,6 @@ loosening this feature's floors exist to prevent.
   the platform weaker in one click. It is audited with its actor and the keys changed, and the
   ranges bound how far it can go.
 - **`store.SessionLifetime` is gone.** Anything reading that constant now reads the row.
-- `CI_SESSION_TTL` becomes a seed rather than the live value, which is a behaviour change for an
+- `MZ_SESSION_TTL` becomes a seed rather than the live value, which is a behaviour change for an
   operator who changes it after the upgrade and expects a restart to apply it; it is in
   [configuration.md](../configuration.md).

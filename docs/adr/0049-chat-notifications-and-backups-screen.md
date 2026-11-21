@@ -28,12 +28,12 @@ Three gaps were left after ADR 0036, ADR 0045 and ADR 0047:
   - **Telegram:** `sendMessage` with HTML parse mode. Every text is escaped with
     `html.EscapeString`.
 - Every message carries the pipeline, run number, run title (when it differs from the number),
-  status, branch, who queued the run, duration and a link to the run under `CI_PUBLIC_URL`.
+  status, branch, who queued the run, duration and a link to the run under `MZ_PUBLIC_URL`.
 - The approval-waiting event carries the stage, environment or job instead of a result.
 
 **2. Secrets stay sealed, and hosts are checked per kind.**
 
-- Each kind's URL is sealed with `CI_MASTER_KEY` under the existing `NotificationURLPurpose`,
+- Each kind's URL is sealed with `MZ_MASTER_KEY` under the existing `NotificationURLPurpose`,
   never returned (`urlSet: true`), and audited as `***`.
 - Telegram stores no URL from the user. It takes a bot token, checks its shape
   (`digits:[A-Za-z0-9_-]{20,}`, so the token cannot change the path or add a query), and seals the

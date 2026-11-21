@@ -49,7 +49,7 @@ func fakeRegister(t *testing.T, statuses ...int) (url string, calls *atomic.Int3
 
 func dirs(t *testing.T) (map[string]string, []string) {
 	root := t.TempDir()
-	env := map[string]string{"CI_AGENT_CONFIG_DIR": filepath.Join(root, "etc")}
+	env := map[string]string{"MZ_AGENT_CONFIG_DIR": filepath.Join(root, "etc")}
 	return env, []string{"--work", filepath.Join(root, "work"), "--insecure-dev", "--token", "mz_x", "--pool", "linux"}
 }
 
@@ -65,12 +65,12 @@ func TestConfigure(t *testing.T) {
 		len(got.Environments) != 1 || strings.Join(got.Environments[0].Tags, ",") != "iis,web" {
 		t.Fatalf("request %+v", got)
 	}
-	c, cr, err := agent.Load(env["CI_AGENT_CONFIG_DIR"])
+	c, cr, err := agent.Load(env["MZ_AGENT_CONFIG_DIR"])
 	if err != nil || c.URL != url || c.AgentID != 57 || c.Pool != "linux" || len(cr.PrivateKey) == 0 || c.Capabilities["docker"] != "no" {
 		t.Fatalf("files %+v %+v, %v", c, cr, err)
 	}
 	if runtime.GOOS != "windows" {
-		if st, _ := os.Stat(filepath.Join(env["CI_AGENT_CONFIG_DIR"], agent.KeyFile)); st.Mode().Perm() != 0o600 {
+		if st, _ := os.Stat(filepath.Join(env["MZ_AGENT_CONFIG_DIR"], agent.KeyFile)); st.Mode().Perm() != 0o600 {
 			t.Fatalf("agent.key mode %v", st.Mode().Perm())
 		}
 	}
@@ -99,7 +99,7 @@ func TestConfigureRefusals(t *testing.T) {
 		if code != wantCode || calls.Load() != c.calls || !strings.Contains(errs, c.stderr) {
 			t.Errorf("%s: code %d, %d calls, stderr %q", c.name, code, calls.Load(), errs)
 		}
-		if _, err := os.Stat(filepath.Join(env["CI_AGENT_CONFIG_DIR"], agent.KeyFile)); (err == nil) != (wantCode == 0) {
+		if _, err := os.Stat(filepath.Join(env["MZ_AGENT_CONFIG_DIR"], agent.KeyFile)); (err == nil) != (wantCode == 0) {
 			t.Errorf("%s: agent.key present: %v", c.name, err == nil)
 		}
 	}
@@ -109,7 +109,7 @@ func TestConfigureRefusals(t *testing.T) {
 func TestConfigureUnwritable(t *testing.T) {
 	url, calls, _ := fakeRegister(t)
 	env, args := dirs(t)
-	os.WriteFile(env["CI_AGENT_CONFIG_DIR"], nil, 0o644) // a file where the folder should be
+	os.WriteFile(env["MZ_AGENT_CONFIG_DIR"], nil, 0o644) // a file where the folder should be
 	if code, _, errs := run(env, append([]string{"configure", "--url", url, "--name", "a"}, args...)...); code != 1 || calls.Load() != 0 {
 		t.Fatalf("code %d, %d calls, stderr %q", code, calls.Load(), errs)
 	}
@@ -136,7 +136,7 @@ func TestUsage(t *testing.T) {
 			t.Errorf("%q: code %d, stderr %q", args, code, errs)
 		}
 	}
-	if code, _, errs := run(map[string]string{"CI_AGENT_CONFIG_DIR": t.TempDir()}, "run"); code != 1 || !strings.Contains(errs, "configure first") {
+	if code, _, errs := run(map[string]string{"MZ_AGENT_CONFIG_DIR": t.TempDir()}, "run"); code != 1 || !strings.Contains(errs, "configure first") {
 		t.Fatalf("run without files: %d %q", code, errs)
 	}
 }

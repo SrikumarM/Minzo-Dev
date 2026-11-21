@@ -43,7 +43,7 @@ This record explains how an agent joins the server, proves who it is, is woken w
 
 - The agent heartbeats every 10 s. The heartbeat sets `online` and the time in one statement.
 - One replica holds `pg_try_advisory_lock(1)` on a dedicated connection and runs the watchdog every 15 s. A failed ping of that connection ends its leadership; another replica retries every 5 s. The leader session sets `idle_session_timeout = '15s'` and pings every 5 s, so PostgreSQL also ends the session of a leader whose host died, and the lock moves within about 20 s.
-- The watchdog marks an agent offline when its last heartbeat is older than `CI_HEARTBEAT_TIMEOUT` (45 s) and fails its running dispatch with `AgentLost`. It fails queued dispatches pinned to an agent offline for 5 minutes, flags dispatches past their timeout for cancel, and fails those still running after their cancel grace.
+- The watchdog marks an agent offline when its last heartbeat is older than `MZ_HEARTBEAT_TIMEOUT` (45 s) and fails its running dispatch with `AgentLost`. It fails queued dispatches pinned to an agent offline for 5 minutes, flags dispatches past their timeout for cancel, and fails those still running after their cancel grace.
 - **Grace:** after any gap in its passes (its first pass, a new leader, or no successful pass for more than two ticks) the watchdog marks nobody offline until it has run without a gap for one heartbeat timeout. Agents that kept running through a server or database outage then get time to report. This closes TD-01.
 - Every watchdog statement compares with the database clock and is idempotent, so a new leader can repeat a pass safely.
 

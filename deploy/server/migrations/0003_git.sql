@@ -5,7 +5,7 @@
 -- describes the trigger rules; ADR 0014 records the mirror, proxy and queue design.
 
 -- A service connection of one project. url is the host's base address. auth_enc (the JSON of the
--- auth fields) and webhook_secret_enc are sealed with CI_MASTER_KEY and never stored in plain
+-- auth fields) and webhook_secret_enc are sealed with MZ_MASTER_KEY and never stored in plain
 -- text. trigger_mode, poll_interval_seconds and report_status are used on the git kinds only. A
 -- host rate limit applies to the token, so rate_limited_until holds back every repository of the
 -- connection.

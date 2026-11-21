@@ -22,7 +22,7 @@ This record explains how M9 stores, reads and keeps artifacts, and how a redeplo
 - The server uses the S3 SDK (`config`, `service/s3`) for presigning, `HeadObject` and `DeleteObject`, with the SDK's standard credential chain. Agents get only presigned URLs.
 - An object's key is `<project>/<pipeline>/<runId>/<artifact>/<dispatchId>.tar.gz`. A URL handed to a dispatch can write only that dispatch's key, so a late upload from a lost dispatch never overwrites an artifact another dispatch committed.
 - A presigned URL is valid for 15 minutes, for one object and one method. The server issues it only to the agent running the dispatch, under the dispatch's job token. A PUT URL also signs the archive's size, so the store refuses a body of another length.
-- `CI_S3_PUBLIC_ENDPOINT` names the endpoint the agents dial, when it differs from the server's `CI_S3_ENDPOINT`: a presigned URL signs its host.
+- `MZ_S3_PUBLIC_ENDPOINT` names the endpoint the agents dial, when it differs from the server's `MZ_S3_ENDPOINT`: a presigned URL signs its host.
 
 **Records**
 
@@ -61,7 +61,7 @@ This record explains how M9 stores, reads and keeps artifacts, and how a redeplo
 
 **Retention**
 
-- Once a day the leader prunes artifacts of runs finished more than `CI_ARTIFACT_RETENTION_DAYS` (default 30) days ago. It keeps redeploy sources and the newest `CI_ARTIFACT_KEEP_RUNS` (default 10) `Succeeded` runs of each pipeline.
+- Once a day the leader prunes artifacts of runs finished more than `MZ_ARTIFACT_RETENTION_DAYS` (default 30) days ago. It keeps redeploy sources and the newest `MZ_ARTIFACT_KEEP_RUNS` (default 10) `Succeeded` runs of each pipeline.
 - Each run is pruned in its own transaction, under the run's row lock, which a redeploy also takes on its source. A redeploy therefore never starts from artifacts that are being pruned.
 
 ## Alternatives considered

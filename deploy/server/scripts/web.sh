@@ -48,7 +48,7 @@ e2e)
 	"$0" build
 	docker rm -f "$harness" >/dev/null 2>&1 || true
 	trap 'docker rm -f "$harness" >/dev/null 2>&1 || true' EXIT
-	CI_DEV_ARGS="--name $harness -e CI_WEB_E2E=1" "$root/scripts/dev.sh" go test -tags integration ./internal/server/cli/ \
+	MZ_DEV_ARGS="--name $harness -e MZ_WEB_E2E=1" "$root/scripts/dev.sh" go test -tags integration ./internal/server/cli/ \
 		-run '^TestWebHarness$' -count=1 -v -timeout 30m >"$out/harness.log" 2>&1 &
 	harnessPID=$!
 	# /seed answers once the seeded runs are in place; curl fails until the container is up.

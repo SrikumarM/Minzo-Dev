@@ -87,10 +87,10 @@ func (h *hashCache) sum(path string, size int64, mod time.Time) (string, error) 
 }
 
 // agentPackageList lists the files the downloads page offers, with the details it shows.
-// serverUrl is CI_PUBLIC_URL, empty when unset (the page then uses its own origin).
+// serverUrl is MZ_PUBLIC_URL, empty when unset (the page then uses its own origin).
 //
 // Each name is resolved the same way /download/<name> resolves it: the newest upload, and the copy
-// in CI_AGENT_DIR only when nothing is uploaded under that name. Reading the disk here while the
+// in MZ_AGENT_DIR only when nothing is uploaded under that name. Reading the disk here while the
 // download served an upload would show a size and a checksum belonging to a file nobody can get.
 func (s *Server) agentPackageList(c *call) error {
 	items := []packageJSON{}

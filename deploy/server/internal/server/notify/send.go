@@ -220,7 +220,7 @@ func redact(s, raw string) string {
 	return strings.NewReplacer(pairs...).Replace(s)
 }
 
-// SMTP is the mail server settings (CI_SMTP_*). A zero Host means email is not configured.
+// SMTP is the mail server settings (MZ_SMTP_*). A zero Host means email is not configured.
 type SMTP struct {
 	Host, Username, Password, From string
 	Port                           int
@@ -237,11 +237,11 @@ func (s SMTP) Configured() bool { return s.Host != "" }
 // sendMail sends one message to the recipients through s.
 func sendMail(ctx context.Context, s SMTP, to []string, subject, body string) error {
 	if !s.Configured() {
-		return permanent("email is not configured on this server: set CI_SMTP_HOST and CI_SMTP_FROM")
+		return permanent("email is not configured on this server: set MZ_SMTP_HOST and MZ_SMTP_FROM")
 	}
 	from, err := mail.ParseAddress(s.From)
 	if err != nil {
-		return permanent("CI_SMTP_FROM is not an address")
+		return permanent("MZ_SMTP_FROM is not an address")
 	}
 	var rcpt, header []string
 	for _, r := range to {
@@ -273,7 +273,7 @@ func sendMail(ctx context.Context, s SMTP, to []string, subject, body string) er
 	defer c.Close()
 	if s.TLS == "starttls" {
 		if ok, _ := c.Extension("STARTTLS"); !ok {
-			return permanent("the mail server does not offer STARTTLS; set CI_SMTP_TLS=none to send unencrypted")
+			return permanent("the mail server does not offer STARTTLS; set MZ_SMTP_TLS=none to send unencrypted")
 		}
 		if err := c.StartTLS(cfg); err != nil {
 			return transient("STARTTLS failed: %v", err)

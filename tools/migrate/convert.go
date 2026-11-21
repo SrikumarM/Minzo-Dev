@@ -177,7 +177,7 @@ func (c *converter) task(step, ref *yaml.Node) {
 	case "Svc":
 		c.todo(step, name+" needs "+t.hint+", a platform service that does not exist yet; it will not compile yet.", "")
 	case "Gated":
-		c.todo(step, name+" logs in to another machine; it compiles only when an admin sets CI_ALLOW_REMOTE_LOGIN_TASKS=true.", "")
+		c.todo(step, name+" logs in to another machine; it compiles only when an admin sets MZ_ALLOW_REMOTE_LOGIN_TASKS=true.", "")
 	case "Dep":
 		if t.hint != "" {
 			c.todo(step, name+" is deprecated at the source and not planned; use "+t.hint+" instead.", "")

@@ -6,9 +6,9 @@ package executor
 
 // A real container job on the host's Docker daemon (ADR 0030). It needs the docker CLI, the
 // daemon's socket and:
-//   CI_CONTAINER_WORK  a folder at the same path here and on the Docker host, for the work folder
-//   CI_CONTAINER_JOB   the job image, with bash, tail and node (default node:24.21.0-trixie-slim)
-//   CI_CONTAINER_WEB   the service image, an HTTP server on port 80 (default httpd:2)
+//   MZ_CONTAINER_WORK  a folder at the same path here and on the Docker host, for the work folder
+//   MZ_CONTAINER_JOB   the job image, with bash, tail and node (default node:24.21.0-trixie-slim)
+//   MZ_CONTAINER_WEB   the service image, an HTTP server on port 80 (default httpd:2)
 // Pass images by digest when they are present, so the job's pulls download nothing.
 
 import (
@@ -23,9 +23,9 @@ import (
 )
 
 func TestRealContainerJob(t *testing.T) {
-	base := os.Getenv("CI_CONTAINER_WORK")
+	base := os.Getenv("MZ_CONTAINER_WORK")
 	if base == "" {
-		t.Skip("CI_CONTAINER_WORK is not set")
+		t.Skip("MZ_CONTAINER_WORK is not set")
 	}
 	img := func(name, def string) string {
 		if v := os.Getenv(name); v != "" {
@@ -51,9 +51,9 @@ echo "probe $DOCKER_PROBE"`},
 		fakeStep(map[string]string{"sh": "cat from-container.txt; id -u > from-host.txt"}, "target", "host"),
 	)
 	msg["secrets"] = map[string]string{"Secret": "real-s3cret"}
-	msg["container"] = map[string]any{"alias": "node", "image": img("CI_CONTAINER_JOB", "node:24.21.0-trixie-slim"),
+	msg["container"] = map[string]any{"alias": "node", "image": img("MZ_CONTAINER_JOB", "node:24.21.0-trixie-slim"),
 		"mountReadOnly": map[string]bool{"tools": true, "tasks": true}}
-	msg["services"] = map[string]any{"web": map[string]any{"alias": "web", "image": img("CI_CONTAINER_WEB", "httpd:2"),
+	msg["services"] = map[string]any{"web": map[string]any{"alias": "web", "image": img("MZ_CONTAINER_WEB", "httpd:2"),
 		"options": "--health-cmd true --health-interval 1s"}}
 	f := &fakeReports{}
 	req := runContainerJob(t, f, work, msg)

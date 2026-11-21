@@ -21,9 +21,9 @@ are in [api/rest.md](api/rest.md#single-sign-on-and-second-factor).
 
 ## Before you start
 
-- `CI_PUBLIC_URL` must be set to the address people open Minzo Dev at, such as
+- `MZ_PUBLIC_URL` must be set to the address people open Minzo Dev at, such as
   `https://ci.example.com`. The provider sends the browser back to
-  **`<CI_PUBLIC_URL>/api/auth/oidc/callback`**, for example
+  **`<MZ_PUBLIC_URL>/api/auth/oidc/callback`**, for example
   `https://ci.example.com/api/auth/oidc/callback`. Register exactly that redirect URI with the
   provider. Administration › Sign-in › Providers shows it with a Copy button.
 - The server must reach the provider's issuer URL over https. A provider on a private network or
@@ -41,7 +41,7 @@ On **Administration › Sign-in › Providers**, select **Add provider** and fil
 | --- | --- |
 | Name | A name for the list, such as Corp. |
 | Issuer URL | The provider's issuer: the https address that serves `/.well-known/openid-configuration`. It must match the `issuer` in that document exactly, trailing slash included. |
-| Client ID, Client secret | From the app registration at the provider. The secret is stored encrypted with `CI_MASTER_KEY` and never shown again; leave it empty when editing to keep it. |
+| Client ID, Client secret | From the app registration at the provider. The secret is stored encrypted with `MZ_MASTER_KEY` and never shown again; leave it empty when editing to keep it. |
 | Scopes | `openid profile email` by default. `openid` is required. |
 | Button label | Optional. Empty shows "Sign in with <Name>". |
 | Allowed email domains | Optional. When set, only a verified email in one of them signs in. |
@@ -117,7 +117,7 @@ provider with the same issuer again finds the same users.
 
 Disabling a user in Minzo Dev stops their sign-in through any provider. Removing a person at the
 provider stops new sign-ins; a session they already have lasts until it is idle for
-`CI_SESSION_TTL` or reaches its 7-day lifetime.
+`MZ_SESSION_TTL` or reaches its 7-day lifetime.
 
 ## Require single sign-on
 

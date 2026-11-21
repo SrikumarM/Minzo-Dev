@@ -97,7 +97,7 @@ mkdir -p tls   # then copy server.crt and server.key into it
 one-time password once. Lost it, or need to reset it later? See
 [Install, TLS and the admin password](#2-start-the-stack-and-get-the-first-admin-password).
 
-Sign in at `https://localhost:8443` (the default `CI_LISTEN` is `:8443`).
+Sign in at `https://localhost:8443` (the default `MZ_LISTEN` is `:8443`).
 
 **3. Create a registration token.** In the UI, open **Tokens**, create a token with
 **Auto-create** and the new pool `linux-docker-builds`, and copy it. The token (`mz_…`) is shown once. The API
@@ -232,7 +232,7 @@ terminal, once. Copy it at that moment.
 
 - Sign in at the URL you gave, user `admin`, with that password. The server makes you choose a new
   password before anything else.
-- Back up `.env`, above all `CI_MASTER_KEY`: it decrypts every stored secret, and a lost key cannot
+- Back up `.env`, above all `MZ_MASTER_KEY`: it decrypts every stored secret, and a lost key cannot
   be recovered.
 - Then create a named account for each person under **Administration > Users**, and keep `admin`
   for recovery only.
@@ -254,7 +254,7 @@ or your own database server): use `docker-compose.external-db.yml`, which runs o
 Create an empty PostgreSQL 16+ database owned by its user, then put its URL in `.env`:
 
 ```sh
-CI_DATABASE_URL=postgres://ci:<password>@<db-host>:5432/ci?sslmode=require
+MZ_DATABASE_URL=postgres://ci:<password>@<db-host>:5432/ci?sslmode=require
 ```
 
 URL-encode special characters in the password (`@` is `%40`). Then start it and create the admin:
@@ -313,8 +313,8 @@ Run them as `minzo-server <command>`, or in Docker as
 | `minzo-server seed-demo --i-understand-this-is-demo-data` | Fill a development database with sample data so every screen of the web UI has rows. Refuses with status 2, before it writes anything, unless every guard holds. **Development databases only; the data cannot be removed.** See [Demo data](docs/configuration.md#demo-data-seed-demo). |
 | `minzo-server version` | Print the version. |
 | `minzo-server backup keygen --out <file>` | Write a new database backup private key to `<file>` (mode 0600; an existing file is refused) and print its public key for a backup job. Needs no settings. See [backup-and-restore.md](docs/backup-and-restore.md#1-make-a-key-pair). |
-| `minzo-server restore --key <file> (--destination-url s3://<bucket>/<key> \| --file <path>) [--endpoint <url>] [--region <name>] [--force] [--accept-master-key-mismatch]` | Replace the database with an encrypted backup, then apply pending migrations. Run it before `serve`. Reads `CI_DATABASE_URL`, and `CI_S3_ENDPOINT`, `CI_S3_REGION` and the `AWS_*` credentials for `--destination-url`. Refuses a database that has tables unless `--force`, a backup from a newer server, and, when `CI_MASTER_KEY` is set and differs from the backup's, unless `--accept-master-key-mismatch`. Needs `pg_restore` and `psql`, which the image has. See [backup-and-restore.md](docs/backup-and-restore.md#restore-into-a-fresh-container). |
-| `minzo-server task import <dir\|zip>` | Import a plugin task bundle: check the folder or zip and its `task.yaml`, store the zip in the object store, record the task and write a `task.import` audit row. Reads the settings of `serve`, needs the object store (`CI_S3_BUCKET`), and applies pending migrations first, like `migrate`. Prints `imported <name> <version> (<name>@<major>)`. Exits 1 on any error, such as a refused bundle or a version imported already. See [plugin-sdk.md](docs/plugin-sdk.md#importing-a-bundle). |
+| `minzo-server restore --key <file> (--destination-url s3://<bucket>/<key> \| --file <path>) [--endpoint <url>] [--region <name>] [--force] [--accept-master-key-mismatch]` | Replace the database with an encrypted backup, then apply pending migrations. Run it before `serve`. Reads `MZ_DATABASE_URL`, and `MZ_S3_ENDPOINT`, `MZ_S3_REGION` and the `AWS_*` credentials for `--destination-url`. Refuses a database that has tables unless `--force`, a backup from a newer server, and, when `MZ_MASTER_KEY` is set and differs from the backup's, unless `--accept-master-key-mismatch`. Needs `pg_restore` and `psql`, which the image has. See [backup-and-restore.md](docs/backup-and-restore.md#restore-into-a-fresh-container). |
+| `minzo-server task import <dir\|zip>` | Import a plugin task bundle: check the folder or zip and its `task.yaml`, store the zip in the object store, record the task and write a `task.import` audit row. Reads the settings of `serve`, needs the object store (`MZ_S3_BUCKET`), and applies pending migrations first, like `migrate`. Prints `imported <name> <version> (<name>@<major>)`. Exits 1 on any error, such as a refused bundle or a version imported already. See [plugin-sdk.md](docs/plugin-sdk.md#importing-a-bundle). |
 
 ### Server settings (environment variables)
 
@@ -322,48 +322,48 @@ Set them in `deploy/server/.env` (written by `setup.sh`) or in your container pl
 
 | Variable | Default | Required | Description |
 |---|---|---|---|
-| `CI_DATABASE_URL` | — | Yes | PostgreSQL connection string (`postgres://` or `postgresql://`). Put TLS options (`sslmode`) here. Commands wait up to 30 s for the database at start. |
-| `CI_LISTEN` | `:8443` | No | Listen address. |
-| `CI_PUBLIC_URL` | — | Yes, for `serve` | External base URL, for example `https://ci.example.internal`: an absolute `http` or `https` URL. A trailing `/` is ignored. Used in UI links, in URLs handed to agents (git proxy), for each connection's `webhookUrl`, and as `System.ServerUri`. |
-| `CI_TLS_CERT` | empty | No* | Path to the TLS certificate (PEM). |
-| `CI_TLS_KEY` | empty | No* | Path to the TLS private key (PEM). |
-| `CI_MASTER_KEY` | — | Yes, for `serve` | Secrets master key: 32 random bytes in standard base64. Encrypts connection auth and webhook secrets, secret runtime variables, variable group secrets and secure files with AES-256-GCM ([security.md](docs/security.md#1-at-rest)). Losing it loses all of them. No error message quotes it. |
-| `CI_S3_ENDPOINT` | empty | No | S3-compatible endpoint URL the server calls: an absolute `http` or `https` URL. Empty means the default service endpoint. Requests use path-style addressing. |
-| `CI_S3_PUBLIC_ENDPOINT` | `CI_S3_ENDPOINT` | No | Endpoint the agents dial: an absolute `http` or `https` URL. Presigned URLs sign this host, so set it when agents reach the store under another name or port than the server, for example `http://localhost:8333` while the server uses `http://objects:8333`. |
-| `CI_S3_BUCKET` | — | Yes, for `serve` | Bucket for artifacts and `PipelineCache@1` entries. The server does not create the bucket; create it first. |
-| `CI_S3_REGION` | `us-east-1` | No | Bucket region. S3-compatible stores accept any value. |
-| `CI_ARTIFACT_RETENTION_DAYS` | `30` | No | Days to keep a finished run's artifacts. An integer from 0 to 3650; `0` never prunes. Redeploy sources, the newest `CI_ARTIFACT_KEEP_RUNS` runs, the runs they pin, the run an environment's newest successful deployment came from, and every run a person retained with a pin are kept ([artifacts-and-redeploy.md](docs/artifacts-and-redeploy.md#retention-leases)). A run that a rerun reopened is never pruned while it runs. |
-| `CI_ARTIFACT_KEEP_RUNS` | `10` | No | Newest `Succeeded` runs of each pipeline whose artifacts are kept whatever their age. An integer from 0 to 1000; `0` keeps none by count. Pull request runs and redeploy runs do not count. The count is per pipeline, not per branch ([TD-128](docs/tech-debt.md#register)). The leases route returns both settings ([api/rest.md](docs/api/rest.md#get-apirunsidleases)). |
-| `CI_GIT_CACHE_DIR` | `/var/lib/ci/git` | No | Bare git mirrors, one per repository, as `<repositoryId>.git`. Per replica; keep it across restarts. Needs space for every connected repo, and mirrors never shrink ([TD-41](docs/tech-debt.md#register)). The server image creates the default folder owned by uid 65532, the server user. |
-| `CI_GIT_POLL_WORKERS` | `4` | No | Concurrent git host polls per replica, for connections with `triggerMode` `poll` or `both`. An integer from 1 to 64. See [git-hosts.md](docs/git-hosts.md#35-interval-and-rate-limits). |
-| `CI_LOG_RETENTION_DAYS` | `30` | No | Days to keep a dispatch's log lines after the dispatch finished. An integer from 0 to 3650; `0` keeps them for ever. The leader deletes them once a day, and once at start. A run with a pin keeps its logs until the pin is released; the other retention leases keep artifacts only. A dispatch's secret variables go at the same time, but only once its run is completed, so a run that waits at a manual stage keeps the secret outputs its later stages read. |
-| `CI_HEARTBEAT_TIMEOUT` | `45s` | No | An agent with no heartbeat for this long is marked offline and its running dispatches fail with `AgentLost`. Also the length of the watchdog's grace after a gap ([agents.md](docs/agents.md#heartbeat-long-poll-and-the-watchdog)). A Go duration of at least `15s`. |
-| `CI_AGENT_DIR` | `/usr/share/ci/agents` | No | Folder holding `minzo-client-linux-amd64`, `minzo-client-windows-amd64.exe`, `minzo-client-linux-amd64.tar.gz`, `install-agent.sh` and `install-agent.ps1` (a missing one is not served), served without sign-in at `/download/<name>` with SHA-256 at `<name>.sha256`. A `<name>.version` file beside a binary sets the version offered for self-update; without it the server's own version is offered. The server reads each binary's SHA-256 once, at the first update offer, so restart it after replacing a binary. The server image copies in the `agents/` folder of `deploy/server` at build time ([agents.md](docs/agents.md#building-and-publishing-agent-binaries)). The Downloads page lists the files present (`GET /api/agent-packages`, [ADR 0041](docs/adr/0041-agent-downloads-page.md)). |
-| `CI_DEMO_PASSWORD` | generated | No | Password of every demo user, read by `seed-demo` only. Empty: `seed-demo` generates one and prints it once. Never applied to a demo user that already exists. |
-| `CI_SESSION_TTL` | `12h` | No | Idle timeout of a UI session: a session unused for this long ends. A positive Go duration such as `12h` or `30m`. Sessions also end 7 days after login, whatever this value. |
-| `CI_TRUSTED_PROXIES` | empty | No | Comma-separated CIDRs or addresses of the reverse proxies in front of the server. When the TCP peer is one of them, the client address for the login rate limit is the rightmost `X-Forwarded-For` entry that is not ([rbac.md](docs/rbac.md#login-rate-limit)). Empty means the peer is always the client. List only the proxies themselves: any host in the list can choose the address the limit counts. |
-| `CI_ALLOW_REMOTE_LOGIN_TASKS` | `false` | No | `true` lets steps use the Gated tasks, which log in to another machine over SSH or WinRM: `SshCommand@1`, `SshFileCopy@1`, `RemotePowerShell@1`, `RemoteWindowsFileCopy@1`, `IISRemoteDeploy@1` and `SqlRemoteDacpacDeploy@1` ([tasks/README.md](docs/tasks/README.md)). The value is read the way Go's `strconv.ParseBool` reads it: `true`, `True`, `TRUE`, `t`, `T` or `1` turns it on, `false`, `False`, `FALSE`, `f`, `F` or `0` leaves it off, and any other value stops the server at start. While it is `false` the compiler refuses such a step (`task 'SshCommand@1' logs in to another machine; an admin must set CI_ALLOW_REMOTE_LOGIN_TASKS=true`), and the scheduler fails a job that holds one when it starts, so a run compiled before a restart that turned it off does not run it. These tasks break the agent's pull-only model on purpose ([security.md](docs/security.md#remote-login-tasks)). Every replica must have the same value. |
-| `CI_SMTP_HOST` | — | No | Mail server for email notification channels ([ADR 0036](docs/adr/0036-notifications.md)). Empty leaves email off: an email channel can be saved, and its test send and deliveries fail with `email is not configured on this server`. Webhook channels need no mail server. |
-| `CI_SMTP_PORT` | `587`, or `465` with `CI_SMTP_TLS=tls` | No | The mail server's port, 1 to 65535. Read only when `CI_SMTP_HOST` is set. |
-| `CI_SMTP_TLS` | `starttls`, or `tls` when `CI_SMTP_PORT` is `465` | No | `starttls`: the connection upgrades to TLS before the login or the message, and the send fails when the server does not offer STARTTLS. `tls`: the connection is encrypted from the first byte (implicit TLS, usually port 465). `none`: no encryption, for a relay on a trusted network; with `CI_SMTP_USERNAME` set, the login is then refused unless the server is on the same host, since the password would cross the network in clear text. The server certificate is always checked against `CI_SMTP_HOST`. |
-| `CI_SMTP_USERNAME` | — | No | Login name (SMTP `AUTH PLAIN`). Set it together with `CI_SMTP_PASSWORD`, or neither. |
-| `CI_SMTP_PASSWORD` | — | No | Login password. Never written to a log, an error message or the audit log. |
-| `CI_SMTP_FROM` | — | When `CI_SMTP_HOST` is set | The sender address, such as `minzo@example.internal` or `Minzo Dev <minzo@example.internal>`. |
+| `MZ_DATABASE_URL` | — | Yes | PostgreSQL connection string (`postgres://` or `postgresql://`). Put TLS options (`sslmode`) here. Commands wait up to 30 s for the database at start. |
+| `MZ_LISTEN` | `:8443` | No | Listen address. |
+| `MZ_PUBLIC_URL` | — | Yes, for `serve` | External base URL, for example `https://ci.example.internal`: an absolute `http` or `https` URL. A trailing `/` is ignored. Used in UI links, in URLs handed to agents (git proxy), for each connection's `webhookUrl`, and as `System.ServerUri`. |
+| `MZ_TLS_CERT` | empty | No* | Path to the TLS certificate (PEM). |
+| `MZ_TLS_KEY` | empty | No* | Path to the TLS private key (PEM). |
+| `MZ_MASTER_KEY` | — | Yes, for `serve` | Secrets master key: 32 random bytes in standard base64. Encrypts connection auth and webhook secrets, secret runtime variables, variable group secrets and secure files with AES-256-GCM ([security.md](docs/security.md#1-at-rest)). Losing it loses all of them. No error message quotes it. |
+| `MZ_S3_ENDPOINT` | empty | No | S3-compatible endpoint URL the server calls: an absolute `http` or `https` URL. Empty means the default service endpoint. Requests use path-style addressing. |
+| `MZ_S3_PUBLIC_ENDPOINT` | `MZ_S3_ENDPOINT` | No | Endpoint the agents dial: an absolute `http` or `https` URL. Presigned URLs sign this host, so set it when agents reach the store under another name or port than the server, for example `http://localhost:8333` while the server uses `http://objects:8333`. |
+| `MZ_S3_BUCKET` | — | Yes, for `serve` | Bucket for artifacts and `PipelineCache@1` entries. The server does not create the bucket; create it first. |
+| `MZ_S3_REGION` | `us-east-1` | No | Bucket region. S3-compatible stores accept any value. |
+| `MZ_ARTIFACT_RETENTION_DAYS` | `30` | No | Days to keep a finished run's artifacts. An integer from 0 to 3650; `0` never prunes. Redeploy sources, the newest `MZ_ARTIFACT_KEEP_RUNS` runs, the runs they pin, the run an environment's newest successful deployment came from, and every run a person retained with a pin are kept ([artifacts-and-redeploy.md](docs/artifacts-and-redeploy.md#retention-leases)). A run that a rerun reopened is never pruned while it runs. |
+| `MZ_ARTIFACT_KEEP_RUNS` | `10` | No | Newest `Succeeded` runs of each pipeline whose artifacts are kept whatever their age. An integer from 0 to 1000; `0` keeps none by count. Pull request runs and redeploy runs do not count. The count is per pipeline, not per branch ([TD-128](docs/tech-debt.md#register)). The leases route returns both settings ([api/rest.md](docs/api/rest.md#get-apirunsidleases)). |
+| `MZ_GIT_CACHE_DIR` | `/var/lib/ci/git` | No | Bare git mirrors, one per repository, as `<repositoryId>.git`. Per replica; keep it across restarts. Needs space for every connected repo, and mirrors never shrink ([TD-41](docs/tech-debt.md#register)). The server image creates the default folder owned by uid 65532, the server user. |
+| `MZ_GIT_POLL_WORKERS` | `4` | No | Concurrent git host polls per replica, for connections with `triggerMode` `poll` or `both`. An integer from 1 to 64. See [git-hosts.md](docs/git-hosts.md#35-interval-and-rate-limits). |
+| `MZ_LOG_RETENTION_DAYS` | `30` | No | Days to keep a dispatch's log lines after the dispatch finished. An integer from 0 to 3650; `0` keeps them for ever. The leader deletes them once a day, and once at start. A run with a pin keeps its logs until the pin is released; the other retention leases keep artifacts only. A dispatch's secret variables go at the same time, but only once its run is completed, so a run that waits at a manual stage keeps the secret outputs its later stages read. |
+| `MZ_HEARTBEAT_TIMEOUT` | `45s` | No | An agent with no heartbeat for this long is marked offline and its running dispatches fail with `AgentLost`. Also the length of the watchdog's grace after a gap ([agents.md](docs/agents.md#heartbeat-long-poll-and-the-watchdog)). A Go duration of at least `15s`. |
+| `MZ_AGENT_DIR` | `/usr/share/ci/agents` | No | Folder holding `minzo-client-linux-amd64`, `minzo-client-windows-amd64.exe`, `minzo-client-linux-amd64.tar.gz`, `install-agent.sh` and `install-agent.ps1` (a missing one is not served), served without sign-in at `/download/<name>` with SHA-256 at `<name>.sha256`. A `<name>.version` file beside a binary sets the version offered for self-update; without it the server's own version is offered. The server reads each binary's SHA-256 once, at the first update offer, so restart it after replacing a binary. The server image copies in the `agents/` folder of `deploy/server` at build time ([agents.md](docs/agents.md#building-and-publishing-agent-binaries)). The Downloads page lists the files present (`GET /api/agent-packages`, [ADR 0041](docs/adr/0041-agent-downloads-page.md)). |
+| `MZ_DEMO_PASSWORD` | generated | No | Password of every demo user, read by `seed-demo` only. Empty: `seed-demo` generates one and prints it once. Never applied to a demo user that already exists. |
+| `MZ_SESSION_TTL` | `12h` | No | Idle timeout of a UI session: a session unused for this long ends. A positive Go duration such as `12h` or `30m`. Sessions also end 7 days after login, whatever this value. |
+| `MZ_TRUSTED_PROXIES` | empty | No | Comma-separated CIDRs or addresses of the reverse proxies in front of the server. When the TCP peer is one of them, the client address for the login rate limit is the rightmost `X-Forwarded-For` entry that is not ([rbac.md](docs/rbac.md#login-rate-limit)). Empty means the peer is always the client. List only the proxies themselves: any host in the list can choose the address the limit counts. |
+| `MZ_ALLOW_REMOTE_LOGIN_TASKS` | `false` | No | `true` lets steps use the Gated tasks, which log in to another machine over SSH or WinRM: `SshCommand@1`, `SshFileCopy@1`, `RemotePowerShell@1`, `RemoteWindowsFileCopy@1`, `IISRemoteDeploy@1` and `SqlRemoteDacpacDeploy@1` ([tasks/README.md](docs/tasks/README.md)). The value is read the way Go's `strconv.ParseBool` reads it: `true`, `True`, `TRUE`, `t`, `T` or `1` turns it on, `false`, `False`, `FALSE`, `f`, `F` or `0` leaves it off, and any other value stops the server at start. While it is `false` the compiler refuses such a step (`task 'SshCommand@1' logs in to another machine; an admin must set MZ_ALLOW_REMOTE_LOGIN_TASKS=true`), and the scheduler fails a job that holds one when it starts, so a run compiled before a restart that turned it off does not run it. These tasks break the agent's pull-only model on purpose ([security.md](docs/security.md#remote-login-tasks)). Every replica must have the same value. |
+| `MZ_SMTP_HOST` | — | No | Mail server for email notification channels ([ADR 0036](docs/adr/0036-notifications.md)). Empty leaves email off: an email channel can be saved, and its test send and deliveries fail with `email is not configured on this server`. Webhook channels need no mail server. |
+| `MZ_SMTP_PORT` | `587`, or `465` with `MZ_SMTP_TLS=tls` | No | The mail server's port, 1 to 65535. Read only when `MZ_SMTP_HOST` is set. |
+| `MZ_SMTP_TLS` | `starttls`, or `tls` when `MZ_SMTP_PORT` is `465` | No | `starttls`: the connection upgrades to TLS before the login or the message, and the send fails when the server does not offer STARTTLS. `tls`: the connection is encrypted from the first byte (implicit TLS, usually port 465). `none`: no encryption, for a relay on a trusted network; with `MZ_SMTP_USERNAME` set, the login is then refused unless the server is on the same host, since the password would cross the network in clear text. The server certificate is always checked against `MZ_SMTP_HOST`. |
+| `MZ_SMTP_USERNAME` | — | No | Login name (SMTP `AUTH PLAIN`). Set it together with `MZ_SMTP_PASSWORD`, or neither. |
+| `MZ_SMTP_PASSWORD` | — | No | Login password. Never written to a log, an error message or the audit log. |
+| `MZ_SMTP_FROM` | — | When `MZ_SMTP_HOST` is set | The sender address, such as `minzo@example.internal` or `Minzo Dev <minzo@example.internal>`. |
 
-\* TLS is required on every connection. Set both `CI_TLS_CERT` and `CI_TLS_KEY`, or neither and
+\* TLS is required on every connection. Set both `MZ_TLS_CERT` and `MZ_TLS_KEY`, or neither and
 terminate TLS at a reverse proxy in front of the server; setting only one stops the server at
 start. See [TLS](docs/configuration.md#tls).
 
-Only `serve` needs `CI_PUBLIC_URL`, `CI_MASTER_KEY` and `CI_S3_BUCKET`: it refuses to start when
+Only `serve` needs `MZ_PUBLIC_URL`, `MZ_MASTER_KEY` and `MZ_S3_BUCKET`: it refuses to start when
 one is missing or invalid, while `migrate`, `bootstrap-admin` and `audit verify` run without them.
-`seed-demo` needs `CI_MASTER_KEY` and reads `CI_PUBLIC_URL` as a guard.
-Error messages never show the password in `CI_DATABASE_URL` or the value of `CI_MASTER_KEY`.
+`seed-demo` needs `MZ_MASTER_KEY` and reads `MZ_PUBLIC_URL` as a guard.
+Error messages never show the password in `MZ_DATABASE_URL` or the value of `MZ_MASTER_KEY`.
 
-One setting of the design is post-v1, and no code reads it: `CI_EXTERNALS_DIR`, the folder
+One setting of the design is post-v1, and no code reads it: `MZ_EXTERNALS_DIR`, the folder
 of runtimes the server would serve to agents, such as `mingit-x64.zip`, together with the agent's
 externals route ([TD-101](docs/tech-debt.md#register)). Plugin tasks do not need it: their `node`
 handler takes a Node.js 24 verified from the upstream mirror, from the agent's tool cache or
-downloaded there. `CI_ALLOW_REMOTE_LOGIN_TASKS` is read since batch Gated, after
+downloaded there. `MZ_ALLOW_REMOTE_LOGIN_TASKS` is read since batch Gated, after
 v1 (ADR 0028).
 
 At start, `serve` finds `git-http-backend` through `git --exec-path` and exits when git is
@@ -375,7 +375,7 @@ connection that wakes held job polls, and one that holds or tries for the leader
 connect the server directly or use session pooling. The leader session sets
 `idle_session_timeout = '15s'` and pings every 5 s, so when the leader's host dies PostgreSQL ends
 its session and frees the lock within about 15 s, and another replica takes it within 5 s more. A
-new leader starts its watchdog in grace for one `CI_HEARTBEAT_TIMEOUT`, so after a leader change
+new leader starts its watchdog in grace for one `MZ_HEARTBEAT_TIMEOUT`, so after a leader change
 an agent lost at the same time shows offline that much later than the usual 60 s.
 
 **Object storage credentials** are not platform variables. The S3 client reads the standard SDK
@@ -426,13 +426,13 @@ minzo-client configure --url https://ci.example --token mz_xxx --pool windows-ii
 
 | Variable | Default | Required | Description |
 |---|---|---|---|
-| `CI_AGENT_CONFIG_DIR` | `/etc/minzo` on Linux, `C:\ProgramData\minzo` on Windows, `~/minzo` on macOS | No | Config folder holding `agent.json`, `agent.key` and `env.json`. An old `ci-agent` folder is still read for migration. |
+| `MZ_AGENT_CONFIG_DIR` | `/etc/minzo` on Linux, `C:\ProgramData\minzo` on Windows, `~/minzo` on macOS | No | Config folder holding `agent.json`, `agent.key` and `env.json`. |
 
-`minzo-client` reads no other `CI_` variable.
+`minzo-client` reads no other `MZ_` variable.
 
 Bootstrap scripts ([deploy/client/cloud-init.yaml](deploy/client/cloud-init.yaml),
-[deploy/client/user-data.ps1](deploy/client/user-data.ps1)) use shell variables such as `CI_URL`,
-`CI_REG_TOKEN`, `CI_POOL`, `CI_ENVIRONMENT` and `CI_TAGS`. They only feed the `configure` command
+[deploy/client/user-data.ps1](deploy/client/user-data.ps1)) use shell variables such as `MZ_URL`,
+`MZ_REG_TOKEN`, `MZ_POOL`, `MZ_ENVIRONMENT` and `MZ_TAGS`. They only feed the `configure` command
 line; `minzo-client` does not read them. The cloud-init example deletes its env file after
 `configure`. See [agents.md](docs/agents.md).
 
@@ -443,7 +443,7 @@ line; `minzo-client` does not read them. The cloud-init example deletes its env 
 | `env.json` | PATH plus repeatable `--env NAME` selections | Mode `0600`; service account only (SYSTEM and Administrators on Windows). |
 | `<work>/` | Job workspaces and the task cache | Linux: owned by `minzo`. Windows: owner Administrators, DACL `D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)`. |
 
-These files live in `/etc/minzo` on Linux, `C:\ProgramData\minzo` on Windows and `~/minzo` on macOS, or in `CI_AGENT_CONFIG_DIR`.
+These files live in `/etc/minzo` on Linux, `C:\ProgramData\minzo` on Windows and `~/minzo` on macOS, or in `MZ_AGENT_CONFIG_DIR`.
 
 ### Website menus
 
@@ -461,14 +461,14 @@ A menu shows only to a user whose role holds that screen's `.view` permission ([
 | Agents | **Downloads** | The agent files this server offers at `/download/...`, their SHA-256, and copy-paste install commands for Linux and Windows. |
 | Project settings | **Connections** | Git hosts (GitHub, GitLab, `ms-git-repos`, generic git), container registries, package feeds, Kubernetes, SSH and generic connections, with their credentials (encrypted, never shown again). Each git connection has a trigger mode: `webhook`, `poll` or `both`. **Test** checks the credentials. |
 | Project settings | **Library** | Variable groups (plain and secret values) and secure files (certificates, keys) that pipelines reference. |
-| Project settings | **Notifications** | Channels to email, Slack, Microsoft Teams, Discord, Google Chat, Telegram or any webhook, and the run, approval, deployment and agent events they receive. Each app gets its own message with the status, branch, who queued the run, duration and a link. URLs and bot tokens are encrypted and never shown again. Email needs the `CI_SMTP_*` settings. Set-up of each app: [docs/notifications.md](docs/notifications.md). |
+| Project settings | **Notifications** | Channels to email, Slack, Microsoft Teams, Discord, Google Chat, Telegram or any webhook, and the run, approval, deployment and agent events they receive. Each app gets its own message with the status, branch, who queued the run, duration and a link. URLs and bot tokens are encrypted and never shown again. Email needs the `MZ_SMTP_*` settings. Set-up of each app: [docs/notifications.md](docs/notifications.md). |
 | Project settings | **Retention** | How many runs and days this project keeps, and its cache limits. Inherits from Retention defaults. |
 | Administration | **Projects** | Create, rename and delete projects. |
 | Administration | **Users** | Tabs Users, MFA and SSO. Users: create users, assign roles globally or per project, disable, delete, reset a password. MFA: each user's two-step sign-in, with resync and reset. SSO: single sign-on (OIDC) providers and the sign-in settings: require SSO for non-admins, require two-step sign-in, link users by verified email, auto-create users, group-to-role mappings. See [Sign-in: SSO and two-step](#sign-in-sso-and-two-step). |
 | Administration | **Roles** | Define roles from the fixed permission catalogue; each grant covers **All** items or the user's **Own**. |
 | Administration | **Audit log** | Every security-relevant action, in a tamper-evident hash chain. Filter by actor, action, target and time, search, see before and after values, export CSV. |
 | Administration | **Retention defaults** | The global retention policy that projects and pipelines inherit. |
-| Administration | **Database backups** | Three tabs. **Overview**: the database size, the PostgreSQL version, the size of every table (data, indexes, estimated rows) and each job's last and next backup. **Jobs**: scheduled backups with a destination, a 5-field cron (UTC), how many to keep and the recipient **public key**; **Run now**, a history (size, duration, status), and **Restore** from a history row. **Destinations**: a **Type** of S3 bucket (name, bucket, optional prefix, endpoint and region, using the artifact store's credentials; the artifact bucket itself is refused) or Local folder (a folder under `CI_BACKUP_DIR`, on the database's host, so copy it off the host); **Test** writes and deletes a probe object. See [Database backup and restore](#database-backup-and-restore). |
+| Administration | **Database backups** | Three tabs. **Overview**: the database size, the PostgreSQL version, the size of every table (data, indexes, estimated rows) and each job's last and next backup. **Jobs**: scheduled backups with a destination, a 5-field cron (UTC), how many to keep and the recipient **public key**; **Run now**, a history (size, duration, status), and **Restore** from a history row. **Destinations**: a **Type** of S3 bucket (name, bucket, optional prefix, endpoint and region, using the artifact store's credentials; the artifact bucket itself is refused) or Local folder (a folder under `MZ_BACKUP_DIR`, on the database's host, so copy it off the host); **Test** writes and deletes a probe object. See [Database backup and restore](#database-backup-and-restore). |
 | (bottom) | **Guide** | The documentation of every task this server has, and the pipeline-writing references, inside the app. |
 | (bottom) | **My account** | Change your password, set up, resync, reset or turn off two-step sign-in (authenticator app and recovery codes), and preferences: theme, time zone, date and time format, animation, and **Notifications for runs I queued**: your own email, Slack, Teams, Discord, Google Chat or Telegram destinations, each with the events it gets (a run you queued failed, succeeded, or waits for approval). |
 
@@ -476,7 +476,7 @@ A menu shows only to a user whose role holds that screen's `.view` permission ([
 
 Full guide: [docs/backup-and-restore.md](docs/backup-and-restore.md). Design: [ADR 0047](docs/adr/0047-database-backup-and-restore.md).
 
-**What is backed up.** The whole PostgreSQL database: users, roles, projects, pipelines, runs, logs, connections, encrypted secrets and the audit log, as a `pg_dump` custom-format archive. **Not** backed up: artifacts and cache entries in the object store, and `CI_MASTER_KEY`. Back those up separately.
+**What is backed up.** The whole PostgreSQL database: users, roles, projects, pipelines, runs, logs, connections, encrypted secrets and the audit log, as a `pg_dump` custom-format archive. **Not** backed up: artifacts and cache entries in the object store, and `MZ_MASTER_KEY`. Back those up separately.
 
 **Encryption.** Each backup is encrypted for one X25519 **public key**, with AES-256-GCM in chunks, so a cut or changed file is detected. The server stores only the public key; only the holder of the **private key** can read a backup. If the private key is lost, nobody can restore those backups, the server included. Keep two offline copies.
 
@@ -487,7 +487,7 @@ Full guide: [docs/backup-and-restore.md](docs/backup-and-restore.md). Design: [A
    docker run --rm -v "$PWD:/k" minzo-server:local backup keygen --out /k/backup.key
    # prints the public key; backup.key is the private key (mode 0600)
    ```
-2. **Administration > Database backups > Destinations > Add**: an S3 bucket other than `CI_S3_BUCKET`, or a local folder under `CI_BACKUP_DIR` (it sits on the same host as the database, so copy it off the host). **Test** it.
+2. **Administration > Database backups > Destinations > Add**: an S3 bucket other than `MZ_S3_BUCKET`, or a local folder under `MZ_BACKUP_DIR` (it sits on the same host as the database, so copy it off the host). **Test** it.
 3. **Administration > Database backups > Jobs > Add**: the destination, a cron such as `0 2 * * *` (02:00 UTC every day), keep the last `14`, and paste the public key. Click **Run now** once and check that the history row says succeeded.
 
 **Restore into a fresh container** (a new server, or disaster recovery). The database must be empty: the command refuses a database that has tables unless `--force` is given.
@@ -500,7 +500,7 @@ docker compose run --rm -v "$PWD/backup.key:/k/backup.key:ro" server \
 docker compose up -d                     # start the server
 ```
 
-Use `--file <path>` instead of `--destination-url` for a local file. Run the server with the same `CI_MASTER_KEY` as when the backup was made, or the stored secrets will not decrypt; the restore refuses a different key unless `--accept-master-key-mismatch` is given. After the restore, the server applies its newer migrations. A backup from a **newer** server is refused.
+Use `--file <path>` instead of `--destination-url` for a local file. Run the server with the same `MZ_MASTER_KEY` as when the backup was made, or the stored secrets will not decrypt; the restore refuses a different key unless `--accept-master-key-mismatch` is given. After the restore, the server applies its newer migrations. A backup from a **newer** server is refused.
 
 **Restore on a running server** (Database backups > Jobs > history row > **Restore**; needs the `backups.restore` permission):
 
@@ -523,7 +523,7 @@ Full guide: [docs/sso.md](docs/sso.md). Design: [ADR 0048](docs/adr/0048-oidc-ss
 | Display name, button label | The text of the button on the sign-in page. |
 | Issuer URL | The provider's issuer, `https://` only. **Test** reads its discovery document. |
 | Client ID, client secret | From the app you register at the provider. The secret is encrypted and never shown again. |
-| Redirect URI | Shown on the screen: `<CI_PUBLIC_URL>/api/auth/oidc/callback`. Register exactly this at the provider. |
+| Redirect URI | Shown on the screen: `<MZ_PUBLIC_URL>/api/auth/oidc/callback`. Register exactly this at the provider. |
 | Scopes | Default `openid email profile`. Add your provider's group scope to use group mappings. |
 | Allowed email domains | Only these domains may sign in. Empty: any domain. |
 | Group claim, group mappings | The ID-token claim that holds the groups, and which group gives which role, globally or in a project. Applied again at every sign-in. Roles you assigned by hand are never touched. |

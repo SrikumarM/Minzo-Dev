@@ -132,7 +132,7 @@ func TestSetAuthSettingsRoundTrip(t *testing.T) {
 	}
 }
 
-// TestSeedSessionIdle covers the one-time write of CI_SESSION_TTL into the row. A value the column
+// TestSeedSessionIdle covers the one-time write of MZ_SESSION_TTL into the row. A value the column
 // would refuse is clamped to the nearest end of the range, never dropped: a server set to a
 // stricter timeout than the default must not come back from the upgrade with a looser one.
 func TestSeedSessionIdle(t *testing.T) {

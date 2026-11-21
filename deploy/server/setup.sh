@@ -6,22 +6,22 @@
 # It writes .env with random secrets (kept if it exists), starts PostgreSQL and minzo-server, and
 # prints the one-time password of the first admin. Put TLS files in ./tls first (server.crt,
 # server.key), or pass --no-tls to run plain HTTP behind a reverse proxy.
-# The bucket comes from the environment (see .env.template): CI_S3_ENDPOINT, CI_S3_PUBLIC_ENDPOINT,
-# CI_S3_BUCKET, CI_S3_REGION, CI_S3_ACCESS_KEY, CI_S3_SECRET. AWS S3 with an instance role needs only
-# CI_S3_BUCKET and CI_S3_REGION. For the on-prem store, uncomment the ON-PREM ONLY blocks in
+# The bucket comes from the environment (see .env.template): MZ_S3_ENDPOINT, MZ_S3_PUBLIC_ENDPOINT,
+# MZ_S3_BUCKET, MZ_S3_REGION, MZ_S3_ACCESS_KEY, MZ_S3_SECRET. AWS S3 with an instance role needs only
+# MZ_S3_BUCKET and MZ_S3_REGION. For the on-prem store, uncomment the ON-PREM ONLY blocks in
 # docker-compose.yml first, then:
-#   CI_S3_ENDPOINT=http://objects:8333 CI_S3_PUBLIC_ENDPOINT=http://ci.internal.lan:8333 \
-#   CI_S3_ACCESS_KEY=ci ./setup.sh https://ci.internal.lan:8443
+#   MZ_S3_ENDPOINT=http://objects:8333 MZ_S3_PUBLIC_ENDPOINT=http://ci.internal.lan:8333 \
+#   MZ_S3_ACCESS_KEY=ci ./setup.sh https://ci.internal.lan:8443
 # To run a second stack on the same host (a test, say), pass its own Compose project name and
 # on-prem object-store port; the server port comes from the URL:
 #   ./setup.sh http://localhost:18443 --no-tls --project ci-test --s3-port 18333
-# COMPOSE_PROJECT_NAME and CI_S3_PORT in the environment do the same.
+# COMPOSE_PROJECT_NAME and MZ_S3_PORT in the environment do the same.
 set -euo pipefail
 cd "$(dirname "$0")"
 
 url=""
 tls=1
-s3port="${CI_S3_PORT:-8333}"
+s3port="${MZ_S3_PORT:-8333}"
 while [ "$#" -gt 0 ]; do
 	case "$1" in
 	--no-tls) tls=0 ;;
@@ -55,33 +55,33 @@ if [ ! -f .env ]; then
 	umask 077
 	# the on-prem store has no keys of its own, so give it a random secret
 	s3secret=
-	[ "${CI_S3_ENDPOINT:-}" != http://objects:8333 ] || s3secret=$(openssl rand -hex 20)
+	[ "${MZ_S3_ENDPOINT:-}" != http://objects:8333 ] || s3secret=$(openssl rand -hex 20)
 	cat >.env <<ENV
-CI_PUBLIC_URL=$url
-CI_PORT=$port
-CI_S3_PORT=$s3port
-CI_S3_ENDPOINT=${CI_S3_ENDPOINT:-}
-CI_S3_PUBLIC_ENDPOINT=${CI_S3_PUBLIC_ENDPOINT:-${CI_S3_ENDPOINT:-}}
-CI_S3_BUCKET=${CI_S3_BUCKET:-ci-artifacts}
-CI_S3_REGION=${CI_S3_REGION:-us-east-1}
-CI_S3_ACCESS_KEY=${CI_S3_ACCESS_KEY:-}
-CI_TLS_CERT=$cert
-CI_TLS_KEY=$key
+MZ_PUBLIC_URL=$url
+MZ_PORT=$port
+MZ_S3_PORT=$s3port
+MZ_S3_ENDPOINT=${MZ_S3_ENDPOINT:-}
+MZ_S3_PUBLIC_ENDPOINT=${MZ_S3_PUBLIC_ENDPOINT:-${MZ_S3_ENDPOINT:-}}
+MZ_S3_BUCKET=${MZ_S3_BUCKET:-ci-artifacts}
+MZ_S3_REGION=${MZ_S3_REGION:-us-east-1}
+MZ_S3_ACCESS_KEY=${MZ_S3_ACCESS_KEY:-}
+MZ_TLS_CERT=$cert
+MZ_TLS_KEY=$key
 POSTGRES_PASSWORD=$(openssl rand -hex 16)
-CI_S3_SECRET=${CI_S3_SECRET:-$s3secret}
-CI_MASTER_KEY=$(openssl rand -base64 32)
+MZ_S3_SECRET=${MZ_S3_SECRET:-$s3secret}
+MZ_MASTER_KEY=$(openssl rand -base64 32)
 ENV
 	# kept in .env so a later docker compose command in this folder finds the same project and files
 	[ "$tls" = 0 ] || printf 'COMPOSE_PATH_SEPARATOR=:
 COMPOSE_FILE=docker-compose.yml:docker-compose.tls.yml
 ' >>.env
 	[ -z "${COMPOSE_PROJECT_NAME:-}" ] || echo "COMPOSE_PROJECT_NAME=$COMPOSE_PROJECT_NAME" >>.env
-	echo "wrote .env (back it up: CI_MASTER_KEY decrypts every stored secret); scheme $scheme"
+	echo "wrote .env (back it up: MZ_MASTER_KEY decrypts every stored secret); scheme $scheme"
 fi
 
 if [ -f minzo-server-image.tar ]; then
 	docker load -i minzo-server-image.tar
-	grep -q '^CI_SERVER_IMAGE=' .env || echo 'CI_SERVER_IMAGE=minzo-server:local' >>.env
+	grep -q '^MZ_SERVER_IMAGE=' .env || echo 'MZ_SERVER_IMAGE=minzo-server:local' >>.env
 	docker compose up -d
 else
 	docker compose up -d --build

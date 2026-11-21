@@ -59,7 +59,7 @@ func (p *ArtifactPruner) Run(ctx context.Context) {
 // pageSize is the rows one query of a pass reads.
 const pageSize = 1000
 
-// shortcut: Days and Keep are the global CI_ARTIFACT_* settings, not per project, move them into retention_policies when a project needs its own (TD-251)
+// shortcut: Days and Keep are the global MZ_ARTIFACT_* settings, not per project, move them into retention_policies when a project needs its own (TD-251)
 // cacheDays is how long a cache entry is kept after its save when no retention policy says (R14, ADR 0037).
 const cacheDays = 7
 

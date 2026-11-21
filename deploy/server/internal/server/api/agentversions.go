@@ -189,7 +189,7 @@ func pickVersion(files []store.AgentVersionFile, version string) (store.AgentVer
 
 // agentFile resolves one served file: the uploaded version asked for, or the newest upload when
 // version is "". ErrNotFound means nothing is uploaded under that name at all, and the caller
-// falls back to the copy in CI_AGENT_DIR; a name that has uploads but not this version is a
+// falls back to the copy in MZ_AGENT_DIR; a name that has uploads but not this version is a
 // no_such_version error instead, so the server never answers with a different build than the one
 // it was asked for.
 func (s *Server) agentFile(ctx context.Context, name, version string) (store.AgentVersionFile, error) {
@@ -295,7 +295,7 @@ func (s *Server) serveUploadedFile(w http.ResponseWriter, r *http.Request, name 
 	}
 }
 
-// serveAgentDirFile streams the copy of file in CI_AGENT_DIR, the fallback for a server whose
+// serveAgentDirFile streams the copy of file in MZ_AGENT_DIR, the fallback for a server whose
 // bucket holds no uploads yet: the binaries the server image was built with.
 func (s *Server) serveAgentDirFile(w http.ResponseWriter, r *http.Request, name string, checksum bool, file string) {
 	path, ok := AgentFiles[file]

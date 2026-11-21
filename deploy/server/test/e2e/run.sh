@@ -124,9 +124,9 @@ docker exec pipelines-e2e-githost curl -sf http://127.0.0.1/ca.pem >"$out/ca.pem
 
 # The server's mirrors run Debian git, which trusts only the system bundle (ADR 0023).
 docker create --name pipelines-e2e-server --label "$label" --network "$net" --network-alias server \
-	-e CI_DATABASE_URL="$dbURL" -e CI_LISTEN=:8080 -e CI_PUBLIC_URL=http://server:8080 \
-	-e CI_MASTER_KEY="$(head -c 32 /dev/urandom | base64)" -e CI_HEARTBEAT_TIMEOUT=25s \
-	-e CI_S3_ENDPOINT=http://s3:8333 -e CI_S3_BUCKET=ci-e2e \
+	-e MZ_DATABASE_URL="$dbURL" -e MZ_LISTEN=:8080 -e MZ_PUBLIC_URL=http://server:8080 \
+	-e MZ_MASTER_KEY="$(head -c 32 /dev/urandom | base64)" -e MZ_HEARTBEAT_TIMEOUT=25s \
+	-e MZ_S3_ENDPOINT=http://s3:8333 -e MZ_S3_BUCKET=ci-e2e \
 	-e AWS_ACCESS_KEY_ID=e2e -e AWS_SECRET_ACCESS_KEY=e2e-secret-key "$image" >/dev/null
 docker cp pipelines-e2e-server:/etc/ssl/certs/ca-certificates.crt "$out/ca-bundle.crt"
 cat "$out/ca.pem" >>"$out/ca-bundle.crt"
@@ -139,9 +139,9 @@ docker exec pipelines-e2e-server /ci-server bootstrap-admin --username admin | t
 echo "e2e: running the scenario" >&2
 step=scenario
 rc=0
-CI_DEV_ARGS="--name $driver --label $label --network $net -v /var/run/docker.sock:/var/run/docker.sock
-	-e CI_E2E=1 -e CI_E2E_ADMIN_PASSWORD=$(cat "$out/admin-password") -e CI_E2E_IMAGE=$image
-	-e CI_E2E_SERVER=http://server:8080 -e CI_E2E_DATABASE_URL=$dbURL" \
+MZ_DEV_ARGS="--name $driver --label $label --network $net -v /var/run/docker.sock:/var/run/docker.sock
+	-e MZ_E2E=1 -e MZ_E2E_ADMIN_PASSWORD=$(cat "$out/admin-password") -e MZ_E2E_IMAGE=$image
+	-e MZ_E2E_SERVER=http://server:8080 -e MZ_E2E_DATABASE_URL=$dbURL" \
 	"$root/scripts/dev.sh" go test ./test/e2e/ -run '^TestScenario$' -count=1 -v -timeout 15m 2>&1 |
 	tee "$out/driver.log" || rc=$?
 if [ "$rc" -ne 0 ]; then

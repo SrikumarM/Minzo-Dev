@@ -8,12 +8,12 @@
 const fs = require('fs');
 const path = require('path');
 
-// Secrets reach the process as CI_SECRET_<NAME>. They are captured and deleted on load, so a child
+// Secrets reach the process as MZ_SECRET_<NAME>. They are captured and deleted on load, so a child
 // process the task starts does not inherit them.
 const secrets = {};
 for (const key of Object.keys(process.env)) {
-  if (key.startsWith('CI_SECRET_')) {
-    secrets[key.slice('CI_SECRET_'.length)] = process.env[key];
+  if (key.startsWith('MZ_SECRET_')) {
+    secrets[key.slice('MZ_SECRET_'.length)] = process.env[key];
     delete process.env[key];
   }
 }
@@ -65,7 +65,7 @@ function getPathInput(name, required) {
 
 function getVariable(name) {
   const key = envKey(name);
-  return key in secrets ? secrets[key] : process.env['CI_VAR_' + key];
+  return key in secrets ? secrets[key] : process.env['MZ_VAR_' + key];
 }
 
 function setVariable(name, value, opts) {
@@ -81,7 +81,7 @@ function setSecret(value) {
 // values and data the others, keyed by the lower-cased field name, such as auth.token and
 // data.username.
 function getConnection(input) {
-  const prefix = `CI_CONNECTION_${envKey(input)}_`;
+  const prefix = `MZ_CONNECTION_${envKey(input)}_`;
   const url = process.env[prefix + 'URL'];
   if (url === undefined) throw new Error(`the input ${input} names no connection this step received`);
   const conn = { url, scheme: process.env[prefix + 'SCHEME'] || '', auth: {}, data: {} };

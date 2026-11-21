@@ -240,7 +240,7 @@ func (s *stepRun) pluginEnv(ctx context.Context, dir string) ([]string, error) {
 	t := s.step.Task
 	env := slices.Clone(s.env)
 	add := func(k, v string) { env = append(env, k+"="+v) } // a later entry wins when the process starts
-	ci := func(k, v string) { add("CI_"+k, v) }
+	ci := func(k, v string) { add("MZ_"+k, v) }
 	inputs := maps.Clone(s.inputs)
 	for _, name := range slices.Sorted(maps.Keys(t.InputTypes)) {
 		typ, value := t.InputTypes[name], inputs[name]
@@ -300,7 +300,7 @@ func (s *stepRun) pluginEnv(ctx context.Context, dir string) ([]string, error) {
 	return env, nil
 }
 
-// connectionEnv is a connection as the CI_CONNECTION_<INPUTNAME>_ variables after the prefix: URL,
+// connectionEnv is a connection as the MZ_CONNECTION_<INPUTNAME>_ variables after the prefix: URL,
 // SCHEME (token, basic, kubeconfig or none, by the auth fields it has), AUTH_<FIELD> for each
 // secret auth field and DATA_<FIELD> for the others. The job masks every secret field from its
 // start.

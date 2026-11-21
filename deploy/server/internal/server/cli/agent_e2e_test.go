@@ -38,8 +38,8 @@ func TestAgentAcceptance(t *testing.T) {
 	}
 
 	url := storetest.Database(t, false)
-	env := map[string]string{"CI_DATABASE_URL": url, "CI_LISTEN": "127.0.0.1:0", "CI_AGENT_DIR": t.TempDir(),
-		"CI_PUBLIC_URL": publicURL, "CI_MASTER_KEY": masterKey, "CI_S3_BUCKET": "ci-artifacts"}
+	env := map[string]string{"MZ_DATABASE_URL": url, "MZ_LISTEN": "127.0.0.1:0", "MZ_AGENT_DIR": t.TempDir(),
+		"MZ_PUBLIC_URL": publicURL, "MZ_MASTER_KEY": masterKey, "MZ_S3_BUCKET": "ci-artifacts"}
 	if code, _, errs := run(t, env, "bootstrap-admin", "--username", "admin"); code != 0 {
 		t.Fatalf("bootstrap-admin: %s", errs)
 	}
@@ -66,7 +66,7 @@ func TestAgentAcceptance(t *testing.T) {
 		"expiresAt": time.Now().Add(time.Hour), "maxUses": 1}, &rt)
 
 	root := t.TempDir()
-	agentEnv := []string{"CI_AGENT_CONFIG_DIR=" + filepath.Join(root, "etc"), "PATH=/usr/bin:/bin"}
+	agentEnv := []string{"MZ_AGENT_CONFIG_DIR=" + filepath.Join(root, "etc"), "PATH=/usr/bin:/bin"}
 	configure := exec.Command(bin, "configure", "--url", s.base, "--token", rt.Token, "--pool", "linux", "--name", "e2e-01",
 		"--environment", "shop/production", "--tags", "web", "--work", filepath.Join(root, "work"), "--insecure-dev")
 	configure.Env = agentEnv

@@ -142,10 +142,10 @@ func SetAuthSettings(ctx context.Context, db DB, s AuthSettings) error {
 	return err
 }
 
-// SeedSessionIdle writes idle into session_idle_minutes, so the CI_SESSION_TTL of the server that
+// SeedSessionIdle writes idle into session_idle_minutes, so the MZ_SESSION_TTL of the server that
 // first applies migration 0036 becomes the stored policy. The database value wins from then on
 // (docs/configuration.md). It returns the minutes written, which is idle clamped into the column's
-// range rather than the column's default: a server set to CI_SESSION_TTL=2m must not come back
+// range rather than the column's default: a server set to MZ_SESSION_TTL=2m must not come back
 // from the upgrade with a 12-hour idle timeout, which would be the one thing this feature's floors
 // exist to prevent.
 func SeedSessionIdle(ctx context.Context, db DB, idle time.Duration) (int, error) {

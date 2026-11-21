@@ -21,9 +21,9 @@ import (
 
 // Options are the settings Seed needs.
 type Options struct {
-	// MasterKey seals the demo connection, variable group and secure file secrets (CI_MASTER_KEY).
+	// MasterKey seals the demo connection, variable group and secure file secrets (MZ_MASTER_KEY).
 	MasterKey []byte
-	// Password is every demo user's password; "": a generated one, returned once (CI_DEMO_PASSWORD).
+	// Password is every demo user's password; "": a generated one, returned once (MZ_DEMO_PASSWORD).
 	Password string
 }
 

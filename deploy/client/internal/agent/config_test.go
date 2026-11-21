@@ -106,7 +106,7 @@ func TestCleanWork(t *testing.T) {
 
 func TestConfigDir(t *testing.T) {
 	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
-	if d := ConfigDir(env(map[string]string{"CI_AGENT_CONFIG_DIR": "/tmp/x"})); d != "/tmp/x" {
+	if d := ConfigDir(env(map[string]string{"MZ_AGENT_CONFIG_DIR": "/tmp/x"})); d != "/tmp/x" {
 		t.Fatalf("override: %s", d)
 	}
 	if runtime.GOOS == "linux" && (ConfigDir(env(nil)) != "/etc/minzo" || !strings.HasSuffix(DefaultWork(env(nil)), "/_work")) {
