@@ -47,7 +47,8 @@ func auditOf(ctx context.Context) AuditFunc {
 func New(rest http.Handler, version string) http.Handler {
 	return sdk.NewStreamableHTTPHandler(func(r *http.Request) *sdk.Server {
 		return toolServer(rest, version, r)
-	}, &sdk.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+		// 1 MiB is the REST routes' own body limit; the SDK would allow 4 MiB.
+	}, &sdk.StreamableHTTPOptions{Stateless: true, JSONResponse: true, MaxRequestBodyBytes: 1 << 20})
 }
 
 // toolServer builds the tool set bound to one inbound request. It is built per request rather

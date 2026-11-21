@@ -23,6 +23,7 @@ import (
 	"minzo.dev/minzo/internal/server/backup"
 	"minzo.dev/minzo/internal/server/dispatcher"
 	"minzo.dev/minzo/internal/server/gitprovider"
+	"minzo.dev/minzo/internal/server/mcp"
 	"minzo.dev/minzo/internal/server/notify"
 	"minzo.dev/minzo/internal/server/objects"
 	"minzo.dev/minzo/internal/server/rbac"
@@ -30,6 +31,7 @@ import (
 	"minzo.dev/minzo/internal/server/secrets"
 	"minzo.dev/minzo/internal/server/store"
 	"minzo.dev/minzo/internal/server/tasks"
+	"minzo.dev/minzo/internal/version"
 )
 
 // Server serves the API.
@@ -53,6 +55,8 @@ type Server struct {
 	authPolicy atomic.Pointer[cachedPolicy]
 	// checkSlots bounds the pipeline checks that reach a git host at once on this replica.
 	checkSlots chan struct{}
+	// mcp serves POST /api/mcp. Its tools loop back through this server, so it is built after it.
+	mcp http.Handler
 }
 
 // Options are the settings the API needs.
@@ -106,6 +110,10 @@ type Options struct {
 	// OIDC is the OpenID Connect client of single sign-on (ADR 0048); nil: one with the guarded
 	// HTTP client.
 	OIDC *auth.OIDC
+	// MCPDisabled turns the MCP endpoint off: the route stays in the table, so it stays
+	// documented and gated, and answers 404 (CI_MCP_ENABLED, ADR 0059). It is inverted so the
+	// zero value is what production runs.
+	MCPDisabled bool
 }
 
 // route is a declared route with its handler.
@@ -192,6 +200,8 @@ func newServer(pool *pgxpool.Pool, roles *rbac.Cache, o Options, extra ...route)
 	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, notFound("route").(*apiError))
 	})
+	// Built last and over s itself: every MCP tool runs its REST route through these same gates.
+	s.mcp = mcp.New(s, version.Version)
 	return s
 }
 
@@ -311,7 +321,7 @@ func (s *Server) table() []route {
 		project(r("POST", "/api/approvals/{id}/reject", rbac.ApprovalsView, s.reject)),
 	}, s.roleRoutes(), s.regTokenRoutes(), s.auditRoutes(), s.guideRoutes(), s.historyRoutes(), s.environmentRoutes(),
 		s.renewRoutes(), s.folderRoutes(), s.rerunRoutes(), s.leaseRoutes(), s.favouriteRoutes(), s.changeRoutes(), s.wizardRoutes(), s.templateRoutes(), s.notificationRoutes(), s.myNotificationRoutes(), s.retentionRoutes(),
-		s.backupRoutes(), s.ssoRoutes())
+		s.backupRoutes(), s.ssoRoutes(), s.mcpRoutes())
 }
 
 func (s *Server) handle(rt route) http.HandlerFunc {

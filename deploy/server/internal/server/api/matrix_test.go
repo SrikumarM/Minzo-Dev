@@ -480,7 +480,7 @@ func matrixRows() []matrixRow {
 		}},
 	}, roleMatrixRows(), regTokenMatrixRows(), auditMatrixRows(), guideMatrixRows(), historyMatrixRows(), environmentMatrixRows(),
 		rerunMatrixRows(), leaseMatrixRows(), favouriteMatrixRows(), changeMatrixRows(), wizardMatrixRows(), templateMatrixRows(), notificationMatrixRows(), retentionMatrixRows(),
-		backupMatrixRows(), ssoMatrixRows())
+		backupMatrixRows(), ssoMatrixRows(), mcpMatrixRows())
 }
 
 // TestRoutePermissions covers plan R16: every route needs one catalogue permission, a signed-in

@@ -43,6 +43,8 @@ type Config struct {
 	ArtifactKeepRuns int
 	// AllowRemoteLoginTasks lets steps use the Gated tasks, which log in to another machine.
 	AllowRemoteLoginTasks bool
+	// MCPEnabled serves the Model Context Protocol endpoint, POST /api/mcp (ADR 0059).
+	MCPEnabled bool
 	// SMTP* send the email notifications (ADR 0036); SMTPHost "": email is not configured. SMTPTLS is starttls, tls or none.
 	SMTPHost, SMTPUsername, SMTPPassword, SMTPFrom, SMTPTLS string
 	SMTPPort                                                int
@@ -130,6 +132,9 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if c.AllowRemoteLoginTasks, err = strconv.ParseBool(or(getenv("CI_ALLOW_REMOTE_LOGIN_TASKS"), "false")); err != nil {
 		errs = append(errs, errors.New("CI_ALLOW_REMOTE_LOGIN_TASKS must be true or false"))
+	}
+	if c.MCPEnabled, err = strconv.ParseBool(or(getenv("CI_MCP_ENABLED"), "true")); err != nil {
+		errs = append(errs, errors.New("CI_MCP_ENABLED must be true or false"))
 	}
 	errs = append(errs, loadSMTP(getenv, &c)...)
 	for _, e := range []struct{ name, v string }{{"CI_S3_ENDPOINT", c.S3Endpoint}, {"CI_S3_PUBLIC_ENDPOINT", c.S3PublicEndpoint}} {
