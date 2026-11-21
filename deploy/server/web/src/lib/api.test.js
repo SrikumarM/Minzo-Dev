@@ -18,8 +18,8 @@ test('every call sends X-Requested-With: minzo, a GET and a POST', async () => {
   const calls = stub({ status: 200, body: { items: [] } });
   assert.deepEqual(await api('/api/projects'), { items: [] });
   await api('/api/me/tokens', { method: 'POST', body: { name: 'ci' } });
-  assert.equal(calls[0].init.headers['X-Requested-With'], 'ci');
-  assert.equal(calls[1].init.headers['X-Requested-With'], 'ci');
+  assert.equal(calls[0].init.headers['X-Requested-With'], 'minzo');
+  assert.equal(calls[1].init.headers['X-Requested-With'], 'minzo');
   assert.equal(calls[1].init.method, 'POST');
   assert.equal(calls[1].init.body, '{"name":"ci"}');
 });
