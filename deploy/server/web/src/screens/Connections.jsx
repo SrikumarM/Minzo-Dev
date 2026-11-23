@@ -31,6 +31,28 @@ const dash = <span className="text-ink-2">-</span>;
 // a sentence the form says about the choice above it: a warning, or a quiet hint
 const WARN = 'mb-3.5 rounded-ctl bg-warn-tint px-3 py-2 text-sm text-warn';
 const HINT = '-mt-1.5 mb-3.5 text-sm text-ink-2';
+// What the reader calls each kind. The stored kind is an identifier, not a label: four of the
+// nine read as jargon in a menu, and the four git kinds look like four products when they are one
+// choice with four hosts, so they are grouped. ms-git-repos keeps its identifier as its name,
+// because only gitprovider/kinds.go may name that product (docs/TRADEMARKS.md).
+const KIND_LABELS = {
+  github: 'GitHub',
+  gitlab: 'GitLab',
+  'ms-git-repos': 'Hosted git organisation (ms-git-repos)',
+  'generic-git': 'Any other git server',
+  registry: 'Container registry',
+  'package-feed': 'Package feed',
+  kubernetes: 'Kubernetes cluster',
+  ssh: 'SSH machine',
+  generic: 'Other service',
+};
+const kindLabel = (k) => KIND_LABELS[k] ?? k;
+// The menu's two groups, so the git hosts read as one choice. Kinds are listed in AUTH order.
+const KIND_GROUPS = [
+  ['Git repositories', GIT_KINDS],
+  ['Other services', KINDS.filter((k) => !GIT_KINDS.includes(k))],
+];
+
 // what each kind connects to and what pipelines use it for, shown under the Kind choice
 const KIND_NOTES = {
   github: 'A GitHub or GitHub Enterprise account. Pipelines check out its repositories, start on its pushes and pull requests, and post their result back on each commit.',
@@ -78,7 +100,7 @@ export default function Connections({ project, session }) {
                     <span className="font-semibold">{c.name}</span>
                     <span className="block text-[12.5px] break-all text-ink-2">{c.url}</span>
                   </td>
-                  <td>{c.kind}</td>
+                  <td>{kindLabel(c.kind)}</td>
                   <td>
                     <span className="grid justify-items-start gap-1">
                       {c.triggerMode ?? dash}
@@ -246,17 +268,40 @@ function ConnectionForm({ conn, project, onClose }) {
     >
       {conn ? (
         <>
-          <p className="mb-1.5 text-ink-2">Kind {conn.kind}. The kind cannot change.</p>
+          <p className="mb-1.5 text-ink-2">Kind {kindLabel(conn.kind)}. The kind cannot change.</p>
           <p className={HINT.replace('-mt-1.5 ', '')}>{KIND_NOTES[conn.kind]}</p>
         </>
       ) : (
-        <Field label="Kind" hint={KIND_NOTES[f.kind]}>
-          <select value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value, method: AUTH[e.target.value][0], reportStatus: e.target.value !== 'generic-git' })}>
-            {KINDS.map((k) => (
-              <option key={k}>{k}</option>
-            ))}
-          </select>
-        </Field>
+        <>
+          <Field label="Kind" hint={KIND_NOTES[f.kind]}>
+            <select value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value, method: AUTH[e.target.value][0], reportStatus: e.target.value !== 'generic-git' })}>
+              {KIND_GROUPS.map(([group, kinds]) => (
+                <optgroup key={group} label={group}>
+                  {kinds.map((k) => (
+                    <option key={k} value={k}>
+                      {kindLabel(k)}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </Field>
+          {/* The hint above describes the kind in hand; this opens the whole list, so the choice
+              can be made by comparing rather than by selecting each one to read about it. It is a
+              native disclosure, not a tooltip: a tooltip cannot be read on a touch screen, and
+              this text is too long to hover over. */}
+          <details className="-mt-1.5 mb-3.5">
+            <summary className="w-fit cursor-pointer text-sm font-semibold text-live">Which kind do I need?</summary>
+            <dl className="mt-2 grid gap-x-3 gap-y-1.5 rounded-ctl bg-tint px-3 py-2.5 text-sm sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
+              {KINDS.map((k) => (
+                <div key={k} className="contents">
+                  <dt className="font-semibold">{kindLabel(k)}</dt>
+                  <dd className="mb-1.5 text-ink-2 sm:mb-0">{KIND_NOTES[k]}</dd>
+                </div>
+              ))}
+            </dl>
+          </details>
+        </>
       )}
       <Field label="Name">
         <input required maxLength={100} value={f.name} onChange={set('name')} />
