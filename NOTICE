@@ -46,8 +46,8 @@ text ships in its source; internal/lint checks this list against the modules act
 Third-party npm packages bundled into the web UI, with their licences. Each package's full
 licence text ships in its source; internal/lint checks this list against web/package-lock.json.
 
-- @fontsource-variable/archivo (OFL-1.1)
-- @fontsource-variable/jetbrains-mono (OFL-1.1)
+- @fontsource-variable/geist (OFL-1.1)
+- @fontsource-variable/geist-mono (OFL-1.1)
 - lucide-react (ISC)
 - react (MIT)
 - react-dom (MIT)
@@ -63,11 +63,10 @@ NOTICE text of github.com/aws/smithy-go:
 
   Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 
-Copyright lines and licence text of the Archivo and JetBrains Mono typefaces, bundled from
-@fontsource-variable/archivo and @fontsource-variable/jetbrains-mono:
+Copyright lines and licence text of the Geist and Geist Mono typefaces, bundled from
+@fontsource-variable/geist and @fontsource-variable/geist-mono:
 
-  Copyright 2020 The Archivo Project Authors (https://github.com/Omnibus-Type/Archivo)
-  Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
+  Copyright 2023 Vercel, Inc. (https://github.com/vercel/geist-font)
 
   This Font Software is licensed under the SIL Open Font License, Version 1.1.
   This license is copied below, and is also available with a FAQ at:

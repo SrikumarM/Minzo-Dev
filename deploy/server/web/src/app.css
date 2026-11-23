@@ -5,10 +5,12 @@
    its classes in the web/src/ui component that owns it, and screens carry layout utilities. */
 @layer theme, base, components, utilities;
 
-/* shortcut: only the subsets the font packages publish (Archivo: latin, latin-ext, vietnamese),
-   other scripts fall back to system faces, add a face once users need another script (TD-111). */
-@import '@fontsource-variable/archivo/standard.css';
-@import '@fontsource-variable/jetbrains-mono/wght.css';
+/* shortcut: only the subsets the font packages publish (Geist: latin, latin-ext),
+   other scripts fall back to system faces, add a face once users need another script (TD-111).
+   Self-hosted rather than the design boards' Google Fonts link: this server runs on-prem and must
+   not fetch a face from a third party at runtime. */
+@import '@fontsource-variable/geist/wght.css';
+@import '@fontsource-variable/geist-mono/wght.css';
 @import 'tailwindcss' source('.');
 
 /* Tokens, declared once per theme (docs/web-ui.md section 19). The light set is the reference
@@ -16,22 +18,24 @@
    meets 4.5:1 on paper, panel and its own tint, and edge meets 3:1 on panel and fog. */
 :root {
   color-scheme: light dark;
-  --fog: #dde3e9; /* the sidebar */
-  --paper: #f7f9fa; /* the canvas */
+  --fog: #ffffff; /* the sidebar: a surface, not a slab; the canvas carries the tone */
+  --paper: #f5f6f8; /* the canvas */
   --panel: #ffffff; /* dialogs, menus, fields, the jobs pane */
-  --ink: #1b2a4a; /* text, the primary fill, the active nav item */
-  --ink-2: #4a5a78; /* secondary text */
-  --rule: #cad2da; /* row rules */
-  --edge: #6a778a; /* field and secondary-button edges */
-  --tint: #edf1f4; /* row hover */
-  --on-ink: #ffffff; /* text on an ink or signal fill */
+  --ink: #0f1a2e; /* text */
+  --ink-2: #4f5d73; /* secondary text */
+  --ink-3: #5d697e; /* group headings and the quietest labels */
+  --brand: #1b2a4a; /* the one brand fill: the mark, a primary button, a filled toggle */
+  --rule: #e2e6eb; /* row rules */
+  --edge: #cfd6de; /* field and secondary-button edges */
+  --tint: #f0f2f5; /* row hover */
+  --on-ink: #ffffff; /* text on a brand or signal fill */
   --live: #1f4fd8; /* running, and only running; the focus ring */
   --ok: #137a52;
   --bad: #c42a40;
   --wait: #7048c6; /* waiting for a person or a lock */
   --warn: #9a6200; /* succeeded with issues */
   --idle: #636f7d; /* queued, canceled, skipped */
-  --live-tint: #e2e9fb;
+  --live-tint: #e7edfc;
   --ok-tint: #e3f3ea;
   --bad-tint: #fbe8eb;
   --wait-tint: #e9e1f7;
@@ -40,19 +44,23 @@
   --log-ink: #dfe6f3;
   --log-dim: #97a6cb; /* 4.5:1 on a tinted error or warning row */
   --scrim: rgb(27 42 74 / 0.5);
+  /* one hairline of depth; panels sit on the canvas rather than float above it */
+  --card: 0 1px 2px rgb(15 26 46 / 0.05), 0 1px 1px rgb(15 26 46 / 0.03);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --fog: #141c2e;
-    --paper: #0d1424;
-    --panel: #172036;
-    --ink: #e6ebf4;
-    --ink-2: #a9b5cb;
-    --rule: #2c3852;
-    --edge: #66769a;
-    --tint: #1c2740;
-    --on-ink: #0d1424;
+    --fog: #121a2c;
+    --paper: #0a0f1c;
+    --panel: #121a2c;
+    --ink: #e7ecf5;
+    --ink-2: #a8b4ca;
+    --ink-3: #94a1ba;
+    --brand: #e7ecf5;
+    --rule: #232f49;
+    --edge: #33415f;
+    --tint: #182239;
+    --on-ink: #0a0f1c;
     --live: #7fa2ff;
     --ok: #4cc38a;
     --bad: #ff7a8a;
@@ -60,7 +68,7 @@
     --warn: #e3b04b;
     --idle: #9aa6b4;
     --live-tint: #1b2a52;
-    --ok-tint: #133325;
+    --ok-tint: #123326;
     --bad-tint: #3d1c25;
     --wait-tint: #2c2347;
     --warn-tint: #3a2c10;
@@ -68,6 +76,7 @@
     --log-ink: #dfe6f3;
     --log-dim: #93a3c6;
     --scrim: rgb(0 0 0 / 0.6);
+    --card: none;
   }
 }
 :root[data-theme='light'] {
@@ -75,15 +84,17 @@
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --fog: #141c2e;
-  --paper: #0d1424;
-  --panel: #172036;
-  --ink: #e6ebf4;
-  --ink-2: #a9b5cb;
-  --rule: #2c3852;
-  --edge: #66769a;
-  --tint: #1c2740;
-  --on-ink: #0d1424;
+  --fog: #121a2c;
+  --paper: #0a0f1c;
+  --panel: #121a2c;
+  --ink: #e7ecf5;
+  --ink-2: #a8b4ca;
+  --ink-3: #94a1ba;
+  --brand: #e7ecf5;
+  --rule: #232f49;
+  --edge: #33415f;
+  --tint: #182239;
+  --on-ink: #0a0f1c;
   --live: #7fa2ff;
   --ok: #4cc38a;
   --bad: #ff7a8a;
@@ -91,7 +102,7 @@
   --warn: #e3b04b;
   --idle: #9aa6b4;
   --live-tint: #1b2a52;
-  --ok-tint: #133325;
+  --ok-tint: #123326;
   --bad-tint: #3d1c25;
   --wait-tint: #2c2347;
   --warn-tint: #3a2c10;
@@ -99,6 +110,7 @@
   --log-ink: #dfe6f3;
   --log-dim: #93a3c6;
   --scrim: rgb(0 0 0 / 0.6);
+  --card: none;
 }
 
 /* Tailwind's own palette, faces, sizes, radii, shadows and breakpoints are cleared, so the tokens
@@ -110,6 +122,8 @@
   --color-panel: var(--panel);
   --color-ink: var(--ink);
   --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-brand: var(--brand);
   --color-rule: var(--rule);
   --color-edge: var(--edge);
   --color-tint: var(--tint);
@@ -133,8 +147,8 @@
   --color-current: currentColor;
 
   --font-*: initial;
-  --font-sans: 'Archivo Variable', system-ui, sans-serif;
-  --font-mono: 'JetBrains Mono Variable', ui-monospace, Consolas, monospace;
+  --font-sans: 'Geist Variable', system-ui, sans-serif;
+  --font-mono: 'Geist Mono Variable', ui-monospace, Consolas, monospace;
 
   --text-*: initial;
   --text-xs: 12px;
@@ -158,6 +172,7 @@
   --radius-panel: 10px;
 
   --shadow-*: initial;
+  --shadow-card: var(--card);
   --shadow-float: 0 18px 60px rgb(27 42 74 / 0.35);
   --shadow-toast: 0 8px 28px rgb(27 42 74 / 0.3);
 
@@ -216,7 +231,7 @@
   }
   input[type='checkbox'],
   input[type='radio'] {
-    accent-color: var(--ink);
+    accent-color: var(--brand);
   }
   dialog::backdrop {
     background: var(--scrim);
@@ -274,12 +289,12 @@
     background: var(--tint);
   }
   button.primary {
-    border-color: var(--ink);
-    background: var(--ink);
+    border-color: var(--brand);
+    background: var(--brand);
     color: var(--on-ink);
   }
   button.primary:hover {
-    background: color-mix(in srgb, var(--ink) 86%, var(--live));
+    background: color-mix(in srgb, var(--brand) 86%, var(--live));
   }
   button.danger {
     border-color: var(--bad);
