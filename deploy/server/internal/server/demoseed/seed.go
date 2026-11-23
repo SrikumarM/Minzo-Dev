@@ -148,23 +148,27 @@ func (s *seeder) projects() {
 
 func (s *seeder) environments() {
 	approval := `{"approverRoles":["release_manager"],"minApprovals":1,"timeoutMinutes":1440,"instructions":"Check the change ticket before releasing."}`
+	// The order of this list is the delivery path each project's environment page draws, because
+	// CreateEnvironmentBy appends: Demo-Shop reads staging, vm-farm, Production.
 	for _, e := range []struct {
 		project, name string
+		production    bool
 		checks        []checks.Check
 	}{
-		{"Demo-Shop", "staging", []checks.Check{{Kind: checks.BranchControlKind, Config: json.RawMessage(`{"allowedBranches":["main","develop"]}`)}}},
-		{"Demo-Shop", "Production", []checks.Check{
+		{"Demo-Shop", "staging", false, []checks.Check{{Kind: checks.BranchControlKind, Config: json.RawMessage(`{"allowedBranches":["main","develop"]}`)}}},
+		{"Demo-Shop", "vm-farm", false, nil},
+		{"Demo-Shop", "Production", true, []checks.Check{
 			{Kind: checks.BranchControlKind, Config: json.RawMessage(`{"allowedBranches":["main"]}`)},
 			{Kind: checks.ApprovalKind, Config: json.RawMessage(approval)}}},
-		{"Demo-Shop", "vm-farm", nil},
-		{"Demo-Platform", "staging", nil},
+		{"Demo-Platform", "staging", false, nil},
 	} {
 		if !s.missing(`SELECT FROM environments e JOIN projects p ON p.id = e.project_id
 			WHERE p.name = $1 AND lower(e.name) = lower($2)`, e.project, e.name) {
 			continue
 		}
-		env := must(store.CreateEnvironmentBy(s.ctx, s.tx, e.project, e.name, &s.admin))
-		s.audit("environment.create", "environment", itoa(env.ID), map[string]any{"project": e.project, "name": e.name})
+		env := must(store.CreateEnvironmentBy(s.ctx, s.tx, e.project, e.name, &s.admin, e.production))
+		s.audit("environment.create", "environment", itoa(env.ID), map[string]any{"project": e.project, "name": e.name,
+			"position": env.Position, "production": e.production})
 		if len(e.checks) == 0 {
 			continue
 		}

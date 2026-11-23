@@ -4,6 +4,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -184,6 +185,53 @@ func TestEnvironmentDeployments(t *testing.T) {
 		t.Fatalf("ops.wong's staging lastDeployment %v", d)
 	}
 	e.do(req{method: "GET", path: "/api/environments/" + itoa(qa.ID+1000) + "/deployments", bearer: e.admin}).want(http.StatusNotFound)
+}
+
+// TestEnvironmentDeliveryPath covers the delivery path fields of migration 0039: create appends a
+// position inside the project, production comes from the body, the list reads both back, and a
+// client-chosen position is refused.
+func TestEnvironmentDeliveryPath(t *testing.T) {
+	e := newEnv(t)
+	tok := e.token(e.user("admin", global("admin")))
+	store.CreateProject(ctx, e.pool, "platform")
+	store.CreateProject(ctx, e.pool, "payments")
+	create := func(body map[string]any) resp {
+		t.Helper()
+		return e.do(req{method: "POST", path: "/api/environments", body: body, bearer: tok})
+	}
+	staging := create(map[string]any{"project": "platform", "name": "staging"}).want(http.StatusCreated).json()
+	if staging["position"] != float64(1) || staging["production"] != false {
+		t.Fatalf("staging %v", staging)
+	}
+	// A production environment named neither production nor prod: the flag says so, not the name.
+	live := create(map[string]any{"project": "platform", "name": "live", "production": true}).want(http.StatusCreated).json()
+	if live["position"] != float64(2) || live["production"] != true {
+		t.Fatalf("live %v", live)
+	}
+	// The path is per project, so payments starts at 1 again, and a second production environment
+	// of one project is allowed (regional production).
+	eu := create(map[string]any{"project": "payments", "name": "prod-eu", "production": true}).want(http.StatusCreated).json()
+	us := create(map[string]any{"project": "payments", "name": "prod-us", "production": true}).want(http.StatusCreated).json()
+	if eu["position"] != float64(1) || us["position"] != float64(2) || us["production"] != true {
+		t.Fatalf("payments %v %v", eu, us)
+	}
+	// The server appends; a position in the body is an unknown field.
+	if r := create(map[string]any{"project": "platform", "name": "qa", "position": 1}); r.want(http.StatusBadRequest).code() != "bad_request" {
+		t.Fatalf("a body with a position: %s", r.Body.String())
+	}
+	if r := create(map[string]any{"project": "platform", "name": "qa", "production": "yes"}); r.want(http.StatusBadRequest).code() != "bad_request" {
+		t.Fatalf("a production that is not a boolean: %s", r.Body.String())
+	}
+
+	var l struct{ Items []map[string]any }
+	json.Unmarshal(e.do(req{method: "GET", path: "/api/environments?project=platform", bearer: tok}).want(http.StatusOK).Body.Bytes(), &l)
+	var path []string
+	for _, it := range l.Items {
+		path = append(path, fmt.Sprintf("%s:%v:%v", it["name"], it["position"], it["production"]))
+	}
+	if got := fmt.Sprint(path); got != "[staging:1:false live:2:true]" {
+		t.Fatalf("platform delivery path %s", got)
+	}
 }
 
 // TestEnvironmentOwnership covers plan R18, R19 and R20 for environments: create records the

@@ -12,34 +12,44 @@ import (
 
 // Environment is a deployment target group inside a project.
 type Environment struct {
-	ID        int64
-	Project   string
-	Name      string
-	Resources int
-	CreatedBy *int64 // its owner by plan R18; nil: none
-	CreatedAt time.Time
+	ID      int64
+	Project string
+	Name    string
+	// Position is its place in the project's delivery path, from 1 (migration 0039). Two
+	// environments of a project may share one, so a reader breaks the tie on ID.
+	Position int
+	// Production reports that a deploy here is a production deploy. A project may have several,
+	// for regional production environments.
+	Production bool
+	Resources  int
+	CreatedBy  *int64 // its owner by plan R18; nil: none
+	CreatedAt  time.Time
 }
 
-const environmentCols = `e.id, p.name, e.name, (SELECT count(*) FROM environment_resources r WHERE r.environment_id = e.id),
+const environmentCols = `e.id, p.name, e.name, e.position, e.production,
+	(SELECT count(*) FROM environment_resources r WHERE r.environment_id = e.id),
 	e.created_by_user_id, e.created_at FROM environments e JOIN projects p ON p.id = e.project_id`
 
 func scanEnvironment(row pgx.Row) (Environment, error) {
 	var e Environment
-	err := row.Scan(&e.ID, &e.Project, &e.Name, &e.Resources, &e.CreatedBy, &e.CreatedAt)
+	err := row.Scan(&e.ID, &e.Project, &e.Name, &e.Position, &e.Production, &e.Resources, &e.CreatedBy, &e.CreatedAt)
 	return e, err
 }
 
-// CreateEnvironment is CreateEnvironmentBy with no creator.
+// CreateEnvironment is CreateEnvironmentBy with no creator, not production.
 func CreateEnvironment(ctx context.Context, db DB, project, name string) (Environment, error) {
-	return CreateEnvironmentBy(ctx, db, project, name, nil)
+	return CreateEnvironmentBy(ctx, db, project, name, nil, false)
 }
 
-// CreateEnvironmentBy inserts environment name in project, created by user by (nil: no one). A
-// missing project returns ErrNotFound and an existing name in it ErrConflict.
-func CreateEnvironmentBy(ctx context.Context, db DB, project, name string, by *int64) (Environment, error) {
-	e := Environment{Project: project, Name: name, CreatedBy: by}
-	err := db.QueryRow(ctx, `INSERT INTO environments (project_id, name, created_by_user_id) SELECT id, $2, $3 FROM projects
-		WHERE name = $1 RETURNING id, created_at`, project, name, by).Scan(&e.ID, &e.CreatedAt)
+// CreateEnvironmentBy inserts environment name in project, created by user by (nil: no one), as a
+// production environment or not. It goes last in the project's delivery path. A missing project
+// returns ErrNotFound and an existing name in it ErrConflict.
+func CreateEnvironmentBy(ctx context.Context, db DB, project, name string, by *int64, production bool) (Environment, error) {
+	e := Environment{Project: project, Name: name, Production: production, CreatedBy: by}
+	err := db.QueryRow(ctx, `INSERT INTO environments (project_id, name, created_by_user_id, production, position)
+		SELECT id, $2, $3, $4, coalesce((SELECT max(position) FROM environments WHERE project_id = projects.id), 0) + 1
+		FROM projects WHERE name = $1 RETURNING id, position, created_at`,
+		project, name, by, production).Scan(&e.ID, &e.Position, &e.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return e, ErrNotFound
 	}
@@ -47,7 +57,8 @@ func CreateEnvironmentBy(ctx context.Context, db DB, project, name string, by *i
 }
 
 // ListEnvironments returns up to limit environments that v shows, of project ("": any), with an
-// id above after, in id order.
+// id above after, in id order. The order stays id order because the page's cursor is the id; a
+// client that draws the delivery path sorts the items it got by (Position, ID).
 func ListEnvironments(ctx context.Context, db DB, v Visibility, project string, after int64, limit int) ([]Environment, error) {
 	where, args := v.Where("p.name", "e", OwnedEnvironmentSQL, 4)
 	rows, err := db.Query(ctx, "SELECT "+environmentCols+` WHERE e.id > $1 AND ($2 = '' OR p.name = $2) AND `+where+`

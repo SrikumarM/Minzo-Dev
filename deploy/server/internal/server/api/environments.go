@@ -13,18 +13,26 @@ import (
 )
 
 type environmentJSON struct {
-	ID        int64  `json:"id"`
-	Project   string `json:"project"`
-	Name      string `json:"name"`
-	Resources int    `json:"resources"`
-	CreatedAt string `json:"createdAt"`
+	ID      int64  `json:"id"`
+	Project string `json:"project"`
+	Name    string `json:"name"`
+	// Position is the environment's place in its project's delivery path, from 1. The list stays
+	// in id order, so a client that draws the path sorts by (position, id): two environments of a
+	// project may share a position.
+	Position int `json:"position"`
+	// Production marks an environment a deploy to which is a production deploy. A project may have
+	// several, for regional production environments.
+	Production bool   `json:"production"`
+	Resources  int    `json:"resources"`
+	CreatedAt  string `json:"createdAt"`
 	// LastDeployment is the newest deployment to it of a run the caller may see; nil: never
 	// deployed (plan R87).
 	LastDeployment *deploymentJSON `json:"lastDeployment"`
 }
 
 func toEnvironment(e store.Environment) environmentJSON {
-	return environmentJSON{ID: e.ID, Project: e.Project, Name: e.Name, Resources: e.Resources, CreatedAt: ts(e.CreatedAt)}
+	return environmentJSON{ID: e.ID, Project: e.Project, Name: e.Name, Position: e.Position, Production: e.Production,
+		Resources: e.Resources, CreatedAt: ts(e.CreatedAt)}
 }
 
 // deploymentJSON is one deployment job to an environment (plan R89).
@@ -136,7 +144,13 @@ func (s *Server) environmentDeployments(c *call) error {
 }
 
 func (s *Server) createEnvironment(c *call) error {
-	var b struct{ Project, Name string }
+	// production is the only new field a client may send. A position is not accepted: the server
+	// appends the environment to the project's delivery path, since at creation there is nothing to
+	// place it against, and decode rejects an unknown field, so a client that sends one gets 400.
+	var b struct {
+		Project, Name string
+		Production    bool
+	}
 	if err := decode(c, &b); err != nil {
 		return err
 	}
@@ -152,7 +166,7 @@ func (s *Server) createEnvironment(c *call) error {
 	}
 	var e store.Environment
 	err := s.tx(c, func(tx pgx.Tx) (err error) {
-		e, err = store.CreateEnvironmentBy(c.ctx(), tx, b.Project, b.Name, &c.p.User.ID)
+		e, err = store.CreateEnvironmentBy(c.ctx(), tx, b.Project, b.Name, &c.p.User.ID, b.Production)
 		switch {
 		case errors.Is(err, store.ErrNotFound):
 			return notFound("project")
@@ -161,7 +175,8 @@ func (s *Server) createEnvironment(c *call) error {
 		case err != nil:
 			return err
 		}
-		return c.audit(tx, "environment.create", "environment", itoa(e.ID), map[string]any{"project": e.Project, "name": e.Name})
+		return c.audit(tx, "environment.create", "environment", itoa(e.ID), map[string]any{"project": e.Project, "name": e.Name,
+			"position": e.Position, "production": e.Production})
 	})
 	if err != nil {
 		return err

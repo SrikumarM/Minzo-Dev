@@ -23,7 +23,7 @@ Related: [deployment-strategies.md](deployment-strategies.md), [agents.md](agent
 
 | Concept | Stored in | Notes |
 |---|---|---|
-| Environment | `environments` | A name, unique per project (`staging`, `production`). Pipelines reference it by name in a `deployment` job. Written `project/environment` where the project is not implied, for example in a registration token |
+| Environment | `environments` | A name, unique per project (`staging`, `production`), a `position` in the project's delivery path and a `production` flag. Pipelines reference it by name in a `deployment` job. Written `project/environment` where the project is not implied, for example in a registration token |
 | Resource | `environment_resources` | One VM: an agent plus a set of tags, named after the agent. Unique per (environment, agent), and its name unique per environment ignoring case |
 | Check | `environment_checks` | `kind` + `config` (JSON) + `ordinal`. Kinds: `branch_control`, `required_template`, `approval`, `exclusive_lock` |
 | Approval | `approvals`, `approval_decisions` | Created when a stage reaches an `approval` check |
@@ -37,14 +37,26 @@ Create an environment:
 curl -sS https://ci.example.internal/api/environments \
   -H "Authorization: Bearer $MZ_API_TOKEN" -H "X-Requested-With: minzo" \
   -H "Content-Type: application/json" \
-  -d '{"name": "production", "project": "platform"}'
+  -d '{"name": "production", "project": "platform", "production": true}'
 ```
 
 ```json
-{"id": 7, "project": "platform", "name": "production", "resources": 0, "createdAt": "2026-10-20T08:40:02Z"}
+{"id": 7, "project": "platform", "name": "production", "position": 2, "production": true,
+ "resources": 0, "createdAt": "2026-10-20T08:40:02Z"}
 ```
 
 The environment name follows the project name rule: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit. It keeps the case typed and is unique in its project without regard to case, so a job's `environment: Staging` finds the environment stored as `staging` and its run records that spelling. This answer carries no count of checks (TD-82).
+
+### The delivery path
+
+An environment carries two fields that describe where it sits in the project's deployment order, so that a page can draw the path left to right and count production deploys without reading names (migration 0039):
+
+- `position` is its place in that order, from 1. A new environment is appended: the server gives it one more than the highest position in its project, and a client cannot choose it. Two environments of a project may share a position, so the order is `(position, id)` and no reorder can collide halfway through. `GET /api/environments` stays in id order, because its page cursor is the id; a client sorts the items it received.
+- `production` says that a deploy here is a production deploy. It is set when the environment is created, with `environments.create`, and it is a flag rather than a name match because a project may call its production environment `prod`, `live` or anything in another language. It is a boolean, not a kind, so a project with regional production environments can mark several of them.
+
+On upgrade, migration 0039 backfills both. Positions follow creation order with the production environments last, which is right for the usual project that created production first and added staging afterwards. The production flag is set only where the name is exactly `production`, `prod`, `prd` or `live`, ignoring case: `preprod`, `pre-production`, `non-prod` and `prod-eu` are **not** flagged, because a wrong flag here would make the production deploys figure wrong and mislead a reader about what is live. A project whose environments match none of those names comes out of the upgrade with no production environment at all.
+
+Neither field can be changed after the environment is created: that needs a route which does not exist yet, so for now only SQL can correct a backfilled flag or reorder a path (see [Open items](#10-open-items)). An environment created after the upgrade is appended, which puts it after the project's production environment.
 
 ## 2. VM resources
 
@@ -488,5 +500,6 @@ Checks live on the environment, in server configuration (ADR 0004, see [adr/](ad
 - **Settled in M10:** the server follows `ordinal` as given and never reorders by kind; `POST /api/environments/{id}/checks` replaces the whole list and takes only the numeric id; the `approval` defaults and limits are in [section 3](#approval); `approverUsers` holds usernames; a run cancel cancels a pending approval; a lock wait has no timeout of its own; a pull request run passes `branch_control` only through an entry that matches `refs/pull/<n>/head`.
 - **Settled in M14e:** a rerun of a stage asks every check again, approvals and lock queue included ([Reruns](#reruns)); an earlier attempt's approvals and deployments stay in history with their attempt number.
 - **TBD:** creating an environment at agent registration. M5 refuses an environment that does not exist with `404`.
+- **TBD:** editing an environment's `position` and `production` flag after creation. Migration 0039 added both, `POST /api/environments` sets them and `GET /api/environments` returns them, but there is no route that updates an existing environment, so a project that upgraded with no matching production name, or that wants its path reordered, cannot say so through the API yet. A reorder should be a list of ids in one request, so that one transaction applies it and no reader sees half an order; the flag edit belongs on the same route. Neither fits `environments.checks.edit` or `environments.resources.edit`, so the route also needs a permission decision.
 - **TBD:** joining several environments from the CLI. M5's `minzo-client configure` takes one `--environment`; the register API takes a list.
 - **TBD:** the requester of a trigger-started run, for the self-approval rule: mapping a git host identity to a user (TD-59).

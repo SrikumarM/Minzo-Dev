@@ -26,6 +26,23 @@ func TestEnvironments(t *testing.T) {
 		t.Fatalf("payments only: %+v, %v", only, err)
 	}
 
+	// The delivery path (migration 0039): a new environment goes last in its own project, and the
+	// count is per project, so platform's first is 1 and both projects' second is 2.
+	if prod.Position != 1 || prod.Production {
+		t.Fatalf("first platform environment %+v", prod)
+	}
+	later, err := store.CreateEnvironmentBy(ctx, pool, "platform", "staging", nil, false)
+	if err != nil || later.Position != 2 {
+		t.Fatalf("appended environment %+v, %v", later, err)
+	}
+	live, err := store.CreateEnvironmentBy(ctx, pool, "payments", "live", nil, true)
+	if err != nil || live.Position != 2 || !live.Production {
+		t.Fatalf("payments live %+v, %v", live, err)
+	}
+	if got, err := store.EnvironmentByID(ctx, pool, live.ID); err != nil || got.Position != 2 || !got.Production {
+		t.Fatalf("read back %+v, %v", got, err)
+	}
+
 	mustPool(t, pool, "p")
 	tok := mustRegToken(t, pool, store.RegToken{Name: "t", AllowedPools: []string{"p"}, AllowedEnvironments: []string{"platform/production"}})
 	r, _ := mustRegister(t, pool, tok, "web-01", "p", env("production", "iis"))
