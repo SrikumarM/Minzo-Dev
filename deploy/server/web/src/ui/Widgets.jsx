@@ -3,11 +3,15 @@
 // Widgets for the all-projects Dashboard (ADR 0046): figures and two small charts drawn as inline
 // SVG, from the tokens, with no chart library. Colour is never the only signal: each chart has the
 // counts as text beside it and a spoken summary.
-// StatTiles({children}): the grid of tiles, a description list. StatTile({label, value, note, tone}):
-// one figure with its label and a line under it; tone is 'bad' or 'wait' to colour the value.
+// StatTiles({children}): the grid of tiles, a description list.
+// StatTile({label, value, note, tone, delta, trend, spark, format}): one figure with its label and a
+// line under it; tone is 'bad' or 'wait' to colour the value. delta and spark add the boards' second
+// row, the change against the window before and the shape of it; trend tints that row, and is the
+// caller's reading of the change rather than the sign of it ("52s faster" is good news).
 // TrendChart({days, capped}): stacked bars of succeeded, failed and other runs per day, oldest first
 // (days from lib/dashboard.js overviewStats). PoolHealth({pools}): one bar per agent pool.
 import { Loading, Skeleton } from './Skeleton.jsx';
+import { Spark } from './Spark.jsx';
 
 export function StatTiles({ children }) {
   return <dl className="mb-[34px] grid grid-cols-2 gap-3 sm:grid-cols-3 min-[1360px]:grid-cols-6">{children}</dl>;
@@ -24,12 +28,27 @@ export function StatTilesSkeleton() {
 }
 
 const TONE = { bad: 'text-bad', wait: 'text-wait' };
+// the delta chip's fill, the same tints Chip.jsx uses for a status
+const TREND = {
+  ok: 'bg-ok-tint text-ok',
+  bad: 'bg-bad-tint text-bad',
+  wait: 'bg-wait-tint text-wait',
+  warn: 'bg-warn-tint text-warn',
+  live: 'bg-live-tint text-live',
+  idle: 'bg-tint text-ink-2',
+};
 
-export function StatTile({ label, value, note, tone }) {
+export function StatTile({ label, value, note, tone, delta, trend, spark, format }) {
   return (
     <div className="min-w-0 rounded-panel border border-rule bg-panel px-4 py-3.5 shadow-card">
       <dt className="text-sm font-semibold text-ink-2">{label}</dt>
       <dd className={`mt-1.5 text-figure font-extrabold tracking-[-0.015em] tabular-nums [overflow-wrap:anywhere] font-stretch-[116%] ${TONE[tone] ?? ''}`}>{value}</dd>
+      {(delta || spark?.length > 0) && (
+        <dd className="mt-2 flex flex-wrap items-center justify-between gap-2">
+          {delta ? <span className={`rounded-full px-2 py-px text-xs font-semibold ${TREND[trend] ?? TREND.idle}`}>{delta}</span> : <span />}
+          {spark?.length > 0 && <Spark values={spark} label={label} tone={trend} format={format} />}
+        </dd>
+      )}
       <dd className="mt-1 text-sm text-ink-2">{note}</dd>
     </div>
   );
