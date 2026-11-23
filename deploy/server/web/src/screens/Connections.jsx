@@ -38,8 +38,8 @@ const HINT = '-mt-1.5 mb-3.5 text-sm text-ink-2';
 const KIND_LABELS = {
   github: 'GitHub',
   gitlab: 'GitLab',
-  'ms-git-repos': 'Hosted git organisation (ms-git-repos)',
-  'generic-git': 'Any other git server',
+  'ms-git-repos': 'Organisation git host, project/repo paths (ms-git-repos)',
+  'generic-git': 'Plain git server, clone and push only',
   registry: 'Container registry',
   'package-feed': 'Package feed',
   kubernetes: 'Kubernetes cluster',
@@ -57,8 +57,10 @@ const KIND_GROUPS = [
 const KIND_NOTES = {
   github: 'A GitHub or GitHub Enterprise account. Pipelines check out its repositories, start on its pushes and pull requests, and post their result back on each commit.',
   gitlab: 'A GitLab server (gitlab.com or your own). Same uses as GitHub: checkout, triggers on push and merge request, and result status on each commit.',
-  'ms-git-repos': 'A hosted git repos organisation (the ms-git-repos kind). Same uses: checkout, triggers on push and pull request, and result status on each commit.',
-  'generic-git': 'Any other git server, reached by its clone URL. Checkout and triggers by polling or webhook only; no result status, because a plain git server has no status API.',
+  'ms-git-repos':
+    'A git host whose repositories sit inside projects: the URL is the organisation, and a repository is named project/repo. Same uses as the two above: checkout, triggers on push and pull request, and result status on each commit.',
+  'generic-git':
+    'A git server with no host API, such as a self-hosted plain git service or a bare SSH remote. Checkout and triggers by polling or webhook only. It cannot list your repositories, start a run from a pull request, or report a result back, because there is no API to ask or tell. Choose one of the three above when your host is one of them.',
   registry: 'A container image registry. Used to log in before pulling or pushing images, in Container tasks and container jobs.',
   'package-feed': 'A package feed such as npm, NuGet, Maven or pip. Used by the feed sign-in tasks so builds can restore and publish packages.',
   kubernetes: 'A Kubernetes cluster, given by its kubeconfig. Used by the kubectl, Helm and manifest deploy tasks.',
