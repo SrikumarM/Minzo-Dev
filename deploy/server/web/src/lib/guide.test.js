@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { byCategory, filterTasks, plain, tiers } from './guide.js';
+import { byCategory, filterTasks, plain } from './guide.js';
 
 // Rows of GET /api/guide in README order: Utility first, then Build.
 const t = (name, category, tier, tierMeaning, available, purpose) => ({ name, page: name.split('@')[0], category, tier, tierMeaning, available, purpose });
@@ -21,10 +21,11 @@ test('text search matches name or purpose, ignoring case', () => {
   assert.deepEqual(filterTasks(TASKS, { text: 'nothing like it' }), []);
 });
 
-test('the tier filter narrows the text search', () => {
-  assert.deepEqual(names(filterTasks(TASKS, { tier: 'T1' })), ['FileCopy@1', 'CMakeBuild@1']);
-  assert.deepEqual(names(filterTasks(TASKS, { text: 'copy', tier: 'Gated' })), ['RemoteWindowsFileCopy@1']);
+test('no search keeps every task, and a tier is no longer a filter', () => {
   assert.equal(filterTasks(TASKS, {}).length, 5);
+  assert.equal(filterTasks(TASKS, { text: '' }).length, 5);
+  // the catalogue shows Task and Purpose only, so a stray tier key must not narrow anything
+  assert.equal(filterTasks(TASKS, { tier: 'T1' }).length, 5);
 });
 
 test('groups keep the README order of categories and of tasks inside each', () => {
@@ -36,15 +37,6 @@ test('groups keep the README order of categories and of tasks inside each', () =
     ],
   );
   assert.deepEqual(byCategory([]), []);
-});
-
-test('the tier filter lists each tier once, in the README Tiers order, with its meaning', () => {
-  assert.deepEqual(tiers(TASKS), [
-    { tier: 'T1', meaning: 'v1' },
-    { tier: 'T2', meaning: 'after the v1 core' },
-    { tier: 'Gated', meaning: 'logs in to remote machines' },
-    { tier: 'Dep', meaning: 'deprecated at the source' },
-  ]);
 });
 
 test('plain is the text of nested inlines without markup', () => {

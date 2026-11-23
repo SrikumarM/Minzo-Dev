@@ -2,7 +2,7 @@
 //
 // Guide (plan R49-R54, R58): the task catalogue and the authoring references, read-only and outside
 // any project. /guide is the home: the references, then every task grouped by category in README
-// order, with text search and the tier and availability filters. /guide/{page} renders one page
+// order, with text search. /guide/{page} renders one page
 // from the server's block tree (ADR 0022 "Guide"): each block becomes a React element and every
 // string React text, so markup in a page shows as text and no HTML string is ever parsed (R54).
 // Guide links are plain same-origin links, which the shell sends through navigate; a link to a
@@ -10,7 +10,7 @@
 // Import button for tasks.import (ADR 0029).
 import { useEffect, useState } from 'react';
 import { ApiError, api } from '../lib/api.js';
-import { byCategory, filterTasks, plain, tiers } from '../lib/guide.js';
+import { byCategory, filterTasks, plain } from '../lib/guide.js';
 import { goBack, useAction, usePoll } from '../hooks.js';
 import { Chip } from '../ui/Chip.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
@@ -23,15 +23,22 @@ import { RULE, Table } from '../ui/Table.jsx';
 import { Toolbar } from '../ui/Toolbar.jsx';
 import { useToast } from '../ui/Toast.jsx';
 
-// REGISTER lays out a task table of the Guide home and of Tasks: fixed columns, so the Guide's
-// category tables read as one table, and below 640px each task stacks: the name, then the middle
-// columns, then availability.
-export const REGISTER = [
-  '[&_table]:table-fixed [&_th:nth-child(1)]:w-[24%] [&_th:nth-child(2)]:w-[72px] [&_th:nth-child(4)]:w-[22%]',
-  '[&_td:first-child]:[overflow-wrap:anywhere] [&_td:first-child_a]:font-semibold [&_td:nth-child(2)]:text-ink-2',
+// Both task tables stack below 640px: the name on its own row, then the rest beside it.
+const STACK = [
   'max-sm:[&_thead]:hidden max-sm:[&_tr]:grid max-sm:[&_tr]:grid-cols-[48px_minmax(0,1fr)] max-sm:[&_tr]:gap-x-3 max-sm:[&_tr]:gap-y-1',
   'max-sm:[&_tr]:border-b max-sm:[&_tr]:border-rule max-sm:[&_tr]:py-3',
   'max-sm:[&_td]:border-0 max-sm:[&_td]:px-0 max-sm:[&_td]:py-0 max-sm:[&_td:first-child]:col-span-full max-sm:[&_td:last-child]:col-start-2',
+].join(' ');
+
+// CATALOGUE lays out the Guide home's category tables: Task and Purpose, with a fixed first
+// column so every category table lines up and the set reads as one table.
+const CATALOGUE = `[&_table]:table-fixed [&_th:nth-child(1)]:w-[24%] [&_td:first-child]:[overflow-wrap:anywhere] [&_td:first-child_a]:font-semibold ${STACK}`;
+
+// REGISTER lays out the plugin task table, which carries Kind and Version columns of its own.
+export const REGISTER = [
+  '[&_table]:table-fixed [&_th:nth-child(1)]:w-[24%] [&_th:nth-child(2)]:w-[72px] [&_th:nth-child(4)]:w-[22%]',
+  '[&_td:first-child]:[overflow-wrap:anywhere] [&_td:first-child_a]:font-semibold [&_td:nth-child(2)]:text-ink-2',
+  STACK,
 ].join(' ');
 
 const pagePath = (page, anchor) => '/guide/' + encodeURIComponent(page) + (anchor ? '#' + encodeURIComponent(anchor) : '');
@@ -43,18 +50,14 @@ export default function Guide({ page, session }) {
 function GuideHome({ session }) {
   const index = usePoll(() => api('/api/guide'));
   const [text, setText] = useState('');
-  const [tier, setTier] = useState('');
-  const clear = () => {
-    setText('');
-    setTier('');
-  };
+  const clear = () => setText('');
   return (
     <>
       <PageHeader title="Guide" description="Every task a pipeline step can call, and the references for writing a pipeline." />
       <Panel plain poll={index}>
         {(d) => {
           if (!d.tasks.length && !d.references.length) return <Empty>No pages in this build.</Empty>;
-          const shown = filterTasks(d.tasks, { text, tier });
+          const shown = filterTasks(d.tasks, { text });
           return (
             <>
               <section className="mb-[34px]" aria-labelledby="guide-refs">
@@ -72,29 +75,17 @@ function GuideHome({ session }) {
                 </ul>
               </section>
               {session?.can('tasks.view') && <PluginTasks mayImport={session.can('tasks.import')} />}
-              <Toolbar searchLabel="Search tasks" search={text} onSearch={setText} count={`${shown.length} of ${d.tasks.length} tasks`}>
-                <label className="w-[200px] max-sm:w-full">
-                  <span className="sr-only">Tier</span>
-                  <select value={tier} onChange={(e) => setTier(e.target.value)}>
-                    <option value="">All tiers</option>
-                    {tiers(d.tasks).map((t) => (
-                      <option key={t.tier} value={t.tier}>
-                        {t.tier}, {t.meaning}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </Toolbar>
+              <Toolbar searchLabel="Search tasks" search={text} onSearch={setText} count={`${shown.length} of ${d.tasks.length} tasks`} />
               {shown.length === 0 ? (
                 <div className={RULE}>
                   <Empty
                     action={
                       <button type="button" onClick={clear}>
-                        Clear search and filters
+                        Clear search
                       </button>
                     }
                   >
-                    No task matches this search and these filters.
+                    No task matches this search.
                   </Empty>
                 </div>
               ) : (
@@ -104,14 +95,13 @@ function GuideHome({ session }) {
                       {g.category}
                       <span className="ml-2 text-base font-semibold text-ink-2 tabular-nums font-stretch-100%">{g.tasks.length}</span>
                     </h2>
-                    <div className={`${REGISTER} ${RULE}`}>
-                      <Table label={`${g.category} tasks`} head={['Task', 'Tier', 'Purpose']}>
+                    <div className={`${CATALOGUE} ${RULE}`}>
+                      <Table label={`${g.category} tasks`} head={['Task', 'Purpose']}>
                         {g.tasks.map((t) => (
                           <tr key={t.name}>
                             <td>
                               <a href={pagePath(t.page)}>{t.name}</a>
                             </td>
-                            <td>{t.tier}</td>
                             <td>{t.purpose}</td>
                           </tr>
                         ))}
@@ -225,7 +215,7 @@ function jump(anchor) {
 
 function GuidePage({ page }) {
   const doc = usePoll(() => api('/api/guide/' + encodeURIComponent(page)), null, [page]);
-  // The index gives a task page its category and tier; a reference page has none.
+  // The index gives a task page its category; a reference page has none.
   const index = usePoll(() => api('/api/guide'));
   const task = index.data?.tasks.find((t) => t.page === page);
 
@@ -248,7 +238,7 @@ function GuidePage({ page }) {
             <a className="font-semibold" href="/guide">
               Guide
             </a>
-            {task && `, ${task.category} task, tier ${task.tier}`}
+            {task && `, ${task.category} task`}
           </>
         }
       />
