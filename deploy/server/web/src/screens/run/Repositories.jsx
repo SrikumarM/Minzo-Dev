@@ -14,7 +14,7 @@ const CELL = 'px-4 py-3 align-top max-sm:flex max-sm:gap-3 max-sm:px-4 max-sm:py
 export function Repositories({ run }) {
   const rows = repositoryRows(run);
   return (
-    <section id="resources" aria-labelledby="resources-title" className="mt-5 scroll-mt-4 overflow-hidden rounded-panel border border-rule bg-panel">
+    <section id="resources" aria-labelledby="resources-title" className="mt-5 scroll-mt-4 overflow-hidden rounded-panel border border-rule bg-panel shadow-card">
       <h2 id="resources-title" className="px-4 pt-4 pb-3 text-lg font-bold font-stretch-[112%]">
         Repositories
         <span className="ml-2 text-base font-semibold text-ink-2 tabular-nums font-stretch-100%">{rows.length}</span>

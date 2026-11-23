@@ -116,7 +116,7 @@ export function FileTree({ label, files, head, folders, open, onOpen, onChange, 
   );
 
   return (
-    <div className="min-w-0 border-t-2 border-ink">
+    <div className="min-w-0 border-t border-rule">
       <div className="flex min-h-9 items-center justify-between gap-1 border-b border-rule pl-2">
         <h2 className="text-xs font-semibold tracking-[0.06em] text-ink-2 uppercase">Files</h2>
         {mayEdit && (

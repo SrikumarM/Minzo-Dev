@@ -14,7 +14,7 @@ export function Tabs({ label, tabs, value, onChange }) {
           type="button"
           aria-pressed={t.id === value}
           onClick={() => onChange(t.id)}
-          className="min-h-8 border-transparent px-3 text-ink-2 hover:border-transparent aria-pressed:bg-ink aria-pressed:text-on-ink"
+          className="min-h-8 border-transparent px-3 text-ink-2 hover:border-transparent aria-pressed:bg-live-tint aria-pressed:text-live"
         >
           {t.label}
         </button>
@@ -31,7 +31,7 @@ export function LinkTabs({ label, tabs, value }) {
           key={t.id}
           href={t.href}
           aria-current={t.id === value ? 'page' : undefined}
-          className="inline-flex min-h-8 items-center rounded-ctl px-3 font-semibold text-ink-2 no-underline hover:bg-tint hover:text-ink aria-[current=page]:bg-ink aria-[current=page]:text-on-ink max-sm:min-h-11"
+          className="inline-flex min-h-8 items-center rounded-ctl px-3 font-semibold text-ink-2 no-underline hover:bg-tint hover:text-ink aria-[current=page]:bg-live-tint aria-[current=page]:text-live max-sm:min-h-11"
         >
           {t.label}
         </a>

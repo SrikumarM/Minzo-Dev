@@ -7,7 +7,6 @@
 // one figure with its label and a line under it; tone is 'bad' or 'wait' to colour the value.
 // TrendChart({days, capped}): stacked bars of succeeded, failed and other runs per day, oldest first
 // (days from lib/dashboard.js overviewStats). PoolHealth({pools}): one bar per agent pool.
-import { RULE } from './Table.jsx';
 import { Loading, Skeleton } from './Skeleton.jsx';
 
 export function StatTiles({ children }) {
@@ -28,7 +27,7 @@ const TONE = { bad: 'text-bad', wait: 'text-wait' };
 
 export function StatTile({ label, value, note, tone }) {
   return (
-    <div className="min-w-0 rounded-panel border border-rule bg-panel px-4 py-3.5">
+    <div className="min-w-0 rounded-panel border border-rule bg-panel px-4 py-3.5 shadow-card">
       <dt className="text-sm font-semibold text-ink-2">{label}</dt>
       <dd className={`mt-1.5 text-figure font-extrabold tracking-[-0.015em] tabular-nums [overflow-wrap:anywhere] font-stretch-[116%] ${TONE[tone] ?? ''}`}>{value}</dd>
       <dd className="mt-1 text-sm text-ink-2">{note}</dd>
@@ -102,7 +101,7 @@ const AGENTS = [
 
 export function PoolHealth({ pools }) {
   return (
-    <ul className={RULE}>
+    <ul>
       {pools.map((p) => {
         const a = { idle: 0, busy: 0, offline: 0, disabled: 0, ...p.agents };
         const total = AGENTS.reduce((n, [k]) => n + a[k], 0);

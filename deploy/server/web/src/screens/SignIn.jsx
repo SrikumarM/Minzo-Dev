@@ -160,7 +160,7 @@ function Switches({ d, manage, reload }) {
     }
   };
   return (
-    <div className="border-t-2 border-ink px-1.5 pt-3.5">
+    <>
       <label className={CHECK}>
         <input type="checkbox" disabled={!manage || act.busy} checked={d.requireSso} onChange={(e) => save({ requireSso: e.target.checked })} />
         Require single sign-on for everyone but global Admins
@@ -176,7 +176,7 @@ function Switches({ d, manage, reload }) {
         Users who sign in with a password must set up an authenticator app before anything else. Single sign-on users are not asked: their provider decides.
       </p>
       <Diagnostics error={act.error} />
-    </div>
+    </>
   );
 }
 

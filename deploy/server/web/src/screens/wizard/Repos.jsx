@@ -86,7 +86,12 @@ export default function Repos({ project, conn, conns, state, onConnection, onPic
 function Repositories({ list, q, onPick, onType }) {
   const [open, setOpen] = useState({}); // folder -> true or false; a folder not in it takes the default
   if (list.error && list.items.length === 0) return null; // the alert above says why
-  if (list.loading && list.items.length === 0) return <ListSkeleton rows={4} label="Loading repositories" />;
+  if (list.loading && list.items.length === 0)
+    return (
+      <div className={LIST}>
+        <ListSkeleton rows={4} label="Loading repositories" />
+      </div>
+    );
   const items = filterRepos(list.items, q);
   const truncated = list.truncated && (
     <p className="mt-4 text-ink-2" role="status">

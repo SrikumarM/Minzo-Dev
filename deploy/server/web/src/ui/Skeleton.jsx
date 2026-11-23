@@ -8,7 +8,6 @@
 // status region around blocks. ListSkeleton({rows}): ruled rows led by a lamp, for a list.
 // TableSkeleton({cols, rows}): the head and rows of a table. RunSkeleton(): the run page, with its
 // header, tabs, summary, stage cards and log area.
-import { RULE } from './Table.jsx';
 
 export function Skeleton({ className = '' }) {
   return <div aria-hidden="true" className={`skeleton ${className}`} />;
@@ -29,7 +28,7 @@ const widthOf = (i) => WIDTHS[i % WIDTHS.length];
 
 export function ListSkeleton({ rows = 5, label }) {
   return (
-    <Loading label={label} className={RULE}>
+    <Loading label={label}>
       {Array.from({ length: rows }, (_, i) => (
         <div key={i} className="flex items-center gap-3.5 border-b border-rule px-1.5 py-3.5">
           <Skeleton className="size-4 shrink-0 rounded-full" />
@@ -46,7 +45,7 @@ export function ListSkeleton({ rows = 5, label }) {
 
 export function TableSkeleton({ cols = 4, rows = 5, label }) {
   return (
-    <Loading label={label} className={RULE}>
+    <Loading label={label}>
       <div className="flex gap-6 border-b border-rule px-1.5 py-2.5">
         {Array.from({ length: cols }, (_, c) => (
           <Skeleton key={c} className="h-3 w-16 flex-1 max-w-[96px]" />
@@ -109,7 +108,7 @@ export function RunSkeleton({ label = 'Loading run' }) {
           </div>
         ))}
       </div>
-      <div className="mt-5 rounded-panel border border-rule bg-panel p-5 max-sm:p-3">
+      <div className="mt-5 rounded-panel border border-rule bg-panel p-5 shadow-card max-sm:p-3">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {Array.from({ length: 4 }, (_, i) => (
             <div key={i} className="rounded-ctl border border-rule p-3.5">

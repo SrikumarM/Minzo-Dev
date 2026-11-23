@@ -15,7 +15,7 @@ import { Icon } from '../ui/Icon.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { Status } from '../ui/Status.jsx';
-import { ROW, RULE, Table } from '../ui/Table.jsx';
+import { ROW, Table } from '../ui/Table.jsx';
 import { Duration, Time } from '../ui/Time.jsx';
 
 const EVERY = 15000;
@@ -60,7 +60,7 @@ function Failing({ p, project, className }) {
       emptyText="Every pipeline passed its last run on its default branch."
     >
       {(d) => (
-        <ul className={RULE}>
+        <ul>
           {d.map((f) => (
             <li key={f.id} className={ITEM}>
               <h3 className={TITLE}>
@@ -89,7 +89,7 @@ export function Reviews() {
   return (
     <Panel title="Waiting for your review" scroll count={poll.data?.length} poll={poll} empty={(d) => d.length === 0} emptyText="No approval waits for your decision.">
       {(d) => (
-        <ul className={RULE}>
+        <ul>
           {d.map((a) => {
             const left = expiry(a.expiresAt);
             return (
@@ -174,9 +174,9 @@ function Agents({ project, global }) {
             </Table>
           )}
           {d.targets.length === 0 ? (
-            <p className={`${d.pools.length ? '' : RULE} ${ROW} text-ink-2`}>No deployment target of this project is offline.</p>
+            <p className={`${ROW} text-ink-2`}>No deployment target of this project is offline.</p>
           ) : (
-            <ul className={d.pools.length ? undefined : RULE}>
+            <ul>
               {d.targets.map((t) => (
                 <li key={t.agentId} className={`flex items-center gap-2 font-semibold ${ROW}`}>
                   <Icon name="offline" />
@@ -221,7 +221,7 @@ function Recent({ p, project, link }) {
 // showProject each line also names the project, for a list that spans projects.
 export function RunList({ runs, showProject = false }) {
   return (
-    <ul className={RULE}>
+    <ul>
       {runs.map((r) => (
         <li key={r.id} className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3.5 gap-y-0.5 sm:grid-cols-[176px_minmax(0,1fr)_auto] ${ROW}`}>
           <Status status={r.status} result={r.result} reason={r.waitingReason} />

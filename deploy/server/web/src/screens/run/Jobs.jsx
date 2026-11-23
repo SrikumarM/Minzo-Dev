@@ -91,7 +91,7 @@ export function Jobs({ run, timeline, picked, onPick, pipeline, onBack, onArtifa
   const sub = pipeline ?? (run && shortBranch(run.sourceBranch));
   const where = { picked, open, fold, flip, live, soleJob };
   return (
-    <div className="grid h-[min(80dvh,820px)] min-h-[420px] overflow-hidden rounded-panel border border-rule bg-panel max-sm:h-[calc(100dvh-150px)] sm:grid-cols-[minmax(230px,320px)_minmax(0,1fr)]">
+    <div className="grid h-[min(80dvh,820px)] min-h-[420px] overflow-hidden rounded-panel border border-rule bg-panel shadow-card max-sm:h-[calc(100dvh-150px)] sm:grid-cols-[minmax(230px,320px)_minmax(0,1fr)]">
       <nav aria-label="Jobs" className={`min-h-0 overflow-y-auto border-rule py-3 sm:border-r ${pane ? 'max-sm:hidden' : ''}`} onKeyDown={keys}>
         <div className="mb-3 flex items-start gap-1 px-4">
           {onBack && (

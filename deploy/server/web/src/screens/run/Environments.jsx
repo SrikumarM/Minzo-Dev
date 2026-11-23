@@ -23,7 +23,7 @@ export function Environments({ run, timeline }) {
   const rows = deploymentRows(run, timeline, deployed.data);
   const link = (r) => (r.environmentId && session.can('environments.view', run.project) ? <a href={projectPath(run.project, `/environments/${r.environmentId}`)}>{r.environment}</a> : r.environment);
   return (
-    <section aria-label="Deployments of this run" className="overflow-hidden rounded-panel border border-rule bg-panel">
+    <section aria-label="Deployments of this run" className="overflow-hidden rounded-panel border border-rule bg-panel shadow-card">
       {deployed.error && (
         <p role="alert" className="px-4 pt-3 text-bad">
           {deployed.error.message}

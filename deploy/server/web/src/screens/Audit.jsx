@@ -217,7 +217,7 @@ export default function Audit({ session, query: params }) {
         <form
           id={`${base}-filters`}
           aria-label="Filter events"
-          className="mb-5 rounded-panel border border-rule bg-panel px-4 pt-4 pb-1"
+          className="mb-5 rounded-panel border border-rule bg-panel px-4 pt-4 pb-1 shadow-card"
           onSubmit={(e) => {
             e.preventDefault();
             apply(draft);

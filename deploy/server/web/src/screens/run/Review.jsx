@@ -43,7 +43,7 @@ export function Review({ project, approvals, onClose, onDecided }) {
     <Dialog title="Waiting for review" onClose={onClose} error={refused}>
       {pending.length === 0 && <p className="text-ink-2">No approval of this run waits for a decision.</p>}
       {[...groups].map(([name, list]) => (
-        <section key={name} className="mb-6 border-t-2 border-ink" aria-label={`Approvals for ${name}`}>
+        <section key={name} className="mb-6 border-t border-rule" aria-label={`Approvals for ${name}`}>
           {list.map((a) => (
             <Pending
               key={a.id}
@@ -61,7 +61,7 @@ export function Review({ project, approvals, onClose, onDecided }) {
           <h3 id="decided-approvals" className="mb-2 text-[14.5px] font-bold">
             Decided
           </h3>
-          <ul className="border-t-2 border-ink" aria-label="Decided approvals">
+          <ul className="border-t border-rule" aria-label="Decided approvals">
             {decided.map((a) => (
               <Decided key={a.id} a={a} />
             ))}

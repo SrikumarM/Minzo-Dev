@@ -31,7 +31,7 @@ export function SummaryCard({ run }) {
   const published = run.artifacts.length;
   const at = run.startedAt ?? run.createdAt;
   return (
-    <section aria-label="Run summary" className="rounded-panel border border-rule bg-panel px-5 py-[18px] max-sm:px-4">
+    <section aria-label="Run summary" className="rounded-panel border border-rule bg-panel px-5 py-[18px] shadow-card max-sm:px-4">
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
         <div className="min-w-0">
           <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xl font-semibold">
@@ -136,7 +136,7 @@ function ParametersDialog({ run, onClose }) {
       {params.length === 0 ? (
         <p className="text-ink-2">This run was queued without parameters.</p>
       ) : (
-        <dl className="grid grid-cols-[minmax(0,180px)_minmax(0,1fr)] border-t-2 border-ink max-sm:grid-cols-[110px_minmax(0,1fr)]">
+        <dl className="grid grid-cols-[minmax(0,180px)_minmax(0,1fr)] border-t border-rule max-sm:grid-cols-[110px_minmax(0,1fr)]">
           {params.map(([name, v]) => (
             <div key={name} className="contents">
               <dt className="border-b border-rule px-1.5 py-2.5 font-semibold text-ink-2 [overflow-wrap:anywhere]">{name}</dt>
@@ -187,11 +187,11 @@ export function Errors({ run, timeline, onOpen }) {
   const issues = errorIssues(timeline);
   if (compile.length === 0 && issues.length === 0) return null;
   return (
-    <section className="mt-5 rounded-panel border border-rule bg-panel px-5 py-4 max-sm:px-4" aria-labelledby="run-errors">
+    <section className="mt-5 rounded-panel border border-rule bg-panel px-5 py-4 shadow-card max-sm:px-4" aria-labelledby="run-errors">
       <h2 id="run-errors" className="mb-2 text-lg font-bold font-stretch-[112%]">
         Errors
       </h2>
-      <ul className="border-t-2 border-ink">
+      <ul className="border-t border-rule">
         {compile.map((d, i) => (
           <li key={`d${i}`} className={`${ROW} text-bad`}>
             <span className="font-mono text-xs">{`${d.file}:${d.line}:${d.col}`}</span>
@@ -220,11 +220,11 @@ export function Errors({ run, timeline, onOpen }) {
 export function GitStatus({ run }) {
   if (run.gitStatus.length === 0) return null;
   return (
-    <section className="mt-5 rounded-panel border border-rule bg-panel px-5 py-4 max-sm:px-4" aria-labelledby="run-git-status">
+    <section className="mt-5 rounded-panel border border-rule bg-panel px-5 py-4 shadow-card max-sm:px-4" aria-labelledby="run-git-status">
       <h2 id="run-git-status" className="mb-2 text-lg font-bold font-stretch-[112%]">
         Git status
       </h2>
-      <ul className="border-t-2 border-ink">
+      <ul className="border-t border-rule">
         {run.gitStatus.map((g, i) => (
           <li key={i} className={g.delivery === 'failed' ? `${ROW} text-bad` : ROW}>
             {g.name}

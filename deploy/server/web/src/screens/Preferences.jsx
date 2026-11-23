@@ -13,7 +13,7 @@ import { Chip } from '../ui/Chip.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
 import { OverflowMenu } from '../ui/OverflowMenu.jsx';
 import { Panel } from '../ui/Panel.jsx';
-import { Table } from '../ui/Table.jsx';
+import { RULE, Table } from '../ui/Table.jsx';
 import { Time } from '../ui/Time.jsx';
 import { normalize, use as applyPrefs } from '../lib/prefs.js';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
@@ -21,9 +21,9 @@ import { CHECK, Field } from '../ui/Field.jsx';
 import { H2 } from '../ui/Panel.jsx';
 import { useToast } from '../ui/Toast.jsx';
 
-const SECTION = 'mb-8 min-w-0';
+const SECTION = `mb-8 min-w-0 ${RULE}`;
 const PATH = '/api/me/notifications';
-const HEAD = `${H2} mb-3 border-t-2 border-ink pt-3`;
+const HEAD = `${H2} mb-3`;
 
 function Choice({ label, hint, value, options, onChange }) {
   return (

@@ -107,9 +107,7 @@ export default function Agents({ session, query: address }) {
             <Tabs label="Status" tabs={STATUS_TABS} value={filter.status} onChange={(status) => setFilter({ ...filter, status })} />
             <Diagnostics error={failed} />
             {rows.length === 0 && (
-              <div className="border-t-2 border-ink">
-                <Empty>No agents match this search and these filters.</Empty>
-              </div>
+              <Empty>No agents match this search and these filters.</Empty>
             )}
             {rows.length > 0 && (
               <Table label="Agents" head={['Name', 'Status', 'Pool', 'Version', 'Update', 'Last heartbeat', 'Environments', ...(edit || remove || canUpdate ? [''] : [])]}>
@@ -314,7 +312,7 @@ const arch = (a) => (String(a).toLowerCase() === 'x64' ? 'amd64' : String(a).toL
 
 function CapsTable({ label, map }) {
   const entries = Object.entries(map ?? {});
-  if (entries.length === 0) return <p className="border-t-2 border-ink py-2.5 text-ink-2">None.</p>;
+  if (entries.length === 0) return <p className="border-t border-rule py-2.5 text-ink-2">None.</p>;
   return (
     <Table label={label} head={['Name', 'Value']}>
       {entries.map(([k, v]) => (

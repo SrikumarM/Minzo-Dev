@@ -5,7 +5,7 @@
 // runs behind a filter bar), with one search box that filters Recent and All by name. The list
 // polls every 15 s (R74). The tree is the union of the folder records and the pipelines' folders
 // (ADR 0025), so a folder made with New folder shows before it holds a pipeline. RunHistory,
-// RunFilters, TriggerLine, useStars, Move, DeletePipeline, copyLink and the CARD style are also the
+// RunFilters, TriggerLine, useStars, Move, DeletePipeline and copyLink are also the
 // pipeline page's; EditPipeline is the YAML editor's Settings.
 // New pipeline is the wizard page (screens/NewPipeline.jsx). Props: see the route table in app.jsx.
 import { useEffect, useRef, useState } from 'react';
@@ -34,7 +34,7 @@ import { PipeGlyph } from '../ui/PipeGlyph.jsx';
 import { Select } from '../ui/Select.jsx';
 import { StageStrip } from '../ui/StageStrip.jsx';
 import { Status } from '../ui/Status.jsx';
-import { ROW, RULE } from '../ui/Table.jsx';
+import { ROW } from '../ui/Table.jsx';
 import { Tabs } from '../ui/Tabs.jsx';
 import { Duration, Time } from '../ui/Time.jsx';
 import { Toolbar } from '../ui/Toolbar.jsx';
@@ -50,8 +50,7 @@ const TABS = [
   { id: 'runs', label: 'Runs' },
 ];
 
-// The list card, the board's header row (phones hide it) and the row's parts.
-export const CARD = 'rounded-panel border border-edge bg-panel px-[22px] pt-4 pb-2 max-sm:px-3';
+// The board's header row (phones hide it) and the row's parts.
 const HEAD = 'border-b border-rule px-1.5 py-2 text-xs font-semibold text-ink-2 max-sm:hidden';
 const NAME = 'block truncate font-semibold no-underline hover:underline';
 const LINK = 'block truncate no-underline hover:underline';
@@ -161,7 +160,7 @@ export default function Pipelines({ project, query, session }) {
       ) : (
         <>
           <Toolbar searchLabel="Search pipelines" search={search} onSearch={setSearch} count={list.data && noun(shown.length)}>
-            <button type="button" aria-pressed={starredOnly} className="aria-pressed:bg-ink aria-pressed:text-on-ink" onClick={() => setStarredOnly(!starredOnly)}>
+            <button type="button" aria-pressed={starredOnly} className="aria-pressed:bg-brand aria-pressed:text-on-ink" onClick={() => setStarredOnly(!starredOnly)}>
               <PipeGlyph name="star" filled={starredOnly} />
               Starred only
             </button>
@@ -169,7 +168,6 @@ export default function Pipelines({ project, query, session }) {
           <Panel
             title={tab === 'recent' ? 'Recently run pipelines' : 'All pipelines'}
             actions={tab === 'all' && addFolder}
-            className={CARD}
             poll={list}
             empty={(d) => d.pipelines.length === 0 && d.folders.length === 0}
             emptyText={`No pipeline in ${project} yet. Create one to start running builds.`}
@@ -177,11 +175,9 @@ export default function Pipelines({ project, query, session }) {
           >
             {(d) =>
               shown.length === 0 && !(tab === 'all' && !filtering && d.folders.length > 0) ? (
-                <div className={RULE}>
-                  <Empty>
-                    {q ? `No pipeline name contains “${search.trim()}”.` : starredOnly ? 'No starred pipeline here. Star one from All.' : 'No pipeline has run yet. Open one from All and run it.'}
-                  </Empty>
-                </div>
+                <Empty>
+                  {q ? `No pipeline name contains “${search.trim()}”.` : starredOnly ? 'No starred pipeline here. Star one from All.' : 'No pipeline has run yet. Open one from All and run it.'}
+                </Empty>
               ) : tab === 'recent' ? (
                 <Recent project={project} pipelines={shown} stars={stars} />
               ) : (
@@ -296,7 +292,7 @@ function Recent({ project, pipelines, stars }) {
     );
   return (
     <div role="region" aria-label="Recent pipelines">
-      <div aria-hidden="true" className={`${RECENT} ${HEAD} border-t-2 border-ink`}>
+      <div aria-hidden="true" className={`${RECENT} ${HEAD}`}>
         <span />
         <span>Pipeline</span>
         <span>Last run</span>
@@ -354,7 +350,7 @@ function Tree({ project, node, open, stars, menu, onDelete }) {
   const [closed, setClosed] = useState(() => new Set());
   const toggle = (path) => setClosed((c) => new Set(c.has(path) ? [...c].filter((x) => x !== path) : [...c, path]));
   const level = (n, top) => (
-    <ul className={top ? RULE : 'pl-[22px]'}>
+    <ul className={top ? undefined : 'pl-[22px]'}>
       {n.folders.map((f) => {
         const expanded = open || !closed.has(f.path);
         return (
@@ -569,11 +565,11 @@ export function RunHistory({ project, pipelineId, names, fields, title, toggle =
           </button>
         </div>
       )}
-      {showBar && <div className="mb-3.5 rounded-panel border border-edge bg-panel px-4 pt-3.5 max-sm:hidden">{filterFields()}</div>}
-      <Panel title={title} className={CARD} poll={poll} empty={(d) => d.items.length === 0} emptyText={n > 0 ? 'No run matches the filters.' : emptyText}>
+      {showBar && <div className="mb-3.5 rounded-panel border border-rule bg-panel px-4 pt-3.5 shadow-card max-sm:hidden">{filterFields()}</div>}
+      <Panel title={title} poll={poll} empty={(d) => d.items.length === 0} emptyText={n > 0 ? 'No run matches the filters.' : emptyText}>
         {(d) => (
           <>
-            <div role="region" aria-label="Runs" className={title ? RULE : ''}>
+            <div role="region" aria-label="Runs">
               <div aria-hidden="true" className={`${cols} ${HEAD}`}>
                 <span />
                 <span>Description</span>

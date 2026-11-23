@@ -29,7 +29,7 @@ export default function PipelineEdit({ project, id, session }) {
   const list = usePoll(() => pipelinesOf(project), null, [project, id]);
   const p = list.data?.find((x) => x.id === id);
   return (
-    <Panel poll={list} empty={() => !p} emptyText={`No pipeline ${id} in ${project}. Pick one from Pipelines.`}>
+    <Panel plain poll={list} empty={() => !p} emptyText={`No pipeline ${id} in ${project}. Pick one from Pipelines.`}>
       {() => <Editor project={project} p={p} session={session} mayEdit={session.can('pipelines.edit', project)} onSaved={list.reload} />}
     </Panel>
   );

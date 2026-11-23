@@ -82,10 +82,8 @@ function AccountTab() {
   return (
     <>
       <Panel title="Password">
-        <div className="border-t-2 border-ink px-1.5 pt-3.5">
-          <p className="mb-3.5 max-w-[64ch] text-ink-2">Changing the password signs out your other sessions; API tokens keep working.</p>
-          <PasswordForm submitLabel="Change password" onDone={() => toast('Password changed. Your other sessions are signed out.')} />
-        </div>
+        <p className="mb-3.5 max-w-[64ch] text-ink-2">Changing the password signs out your other sessions; API tokens keep working.</p>
+        <PasswordForm submitLabel="Change password" onDone={() => toast('Password changed. Your other sessions are signed out.')} />
       </Panel>
       <TwoStep />
       <Panel
@@ -189,11 +187,9 @@ function TwoStep() {
   }
   return (
     <Panel title="Two-step sign-in" className="mt-[34px]">
-      <div className="border-t-2 border-ink px-1.5 pt-3.5">
-        <Diagnostics error={state.error} />
-        <p className="mb-3.5 max-w-[64ch] text-ink-2">{text}</p>
-        {action}
-      </div>
+      <Diagnostics error={state.error} />
+      <p className="mb-3.5 max-w-[64ch] text-ink-2">{text}</p>
+      {action}
       {open === 'enrol' && (
         <Dialog title="Set up two-step sign-in" onClose={() => close(null)}>
           <EnrolTwoStep onDone={() => close('Two-step sign-in is on')} />

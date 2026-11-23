@@ -14,13 +14,14 @@ import { H2, Panel } from '../../ui/Panel.jsx';
 import { Table } from '../../ui/Table.jsx';
 
 const n = (v) => v.toLocaleString('en-GB');
-const SECTION = 'mt-5 rounded-panel border border-rule bg-panel px-5 py-4 max-sm:px-4';
+const SECTION = 'mt-5 rounded-panel border border-rule bg-panel px-5 py-4 shadow-card max-sm:px-4';
 
 export function Tests({ run }) {
   const done = run.status === 'completed';
   const poll = usePoll(() => api(`/api/runs/${run.id}/tests`), done ? 0 : 3000, [run.id, done]);
   return (
     <Panel
+      plain
       poll={poll}
       empty={(d) => d.testRuns.length === 0 && d.coverage.length === 0}
       emptyText={
@@ -52,7 +53,7 @@ function Summary({ runs }) {
     ['Run time', ms(t.durationMs), ''],
   ];
   return (
-    <section aria-label="Test summary" className="rounded-panel border border-rule bg-panel px-5 py-[18px] max-sm:px-4">
+    <section aria-label="Test summary" className="rounded-panel border border-rule bg-panel px-5 py-[18px] shadow-card max-sm:px-4">
       <dl className="grid grid-cols-[repeat(auto-fit,minmax(110px,1fr))] gap-x-6 gap-y-3">
         {cells.map(([label, value, tone]) => (
           <div key={label}>
@@ -133,7 +134,7 @@ function Failures({ runId, r }) {
               Showing the first {n(f.length)} of {n(r.failed)} failed tests.
             </p>
           )}
-          <ul aria-label={`Failed tests of ${r.title}`} className="border-t-2 border-ink">
+          <ul aria-label={`Failed tests of ${r.title}`} className="border-t border-rule">
             {f.map((c, i) => (
               <li key={i} className="border-b border-rule">
                 <details>

@@ -14,7 +14,7 @@ import Configure from './wizard/Configure.jsx';
 import Connect from './wizard/Connect.jsx';
 import Repos from './wizard/Repos.jsx';
 import Review from './wizard/Review.jsx';
-import { Heading, StepBar } from './wizard/parts.jsx';
+import { Heading, LIST, StepBar } from './wizard/parts.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { ListSkeleton } from '../ui/Skeleton.jsx';
 
@@ -60,7 +60,11 @@ export default function NewPipeline({ project, query, session }) {
       </>
     );
   } else if (!data.data) {
-    body = <ListSkeleton />;
+    body = (
+      <div className={LIST}>
+        <ListSkeleton />
+      </div>
+    );
   } else if (step === 'connect') {
     body = <Connect project={project} conns={data.data.conns} kinds={data.data.kinds} here={here} mayAdd={session.can('connections.create', project)} onPick={(c) => go({ connection: c.name, step: 'select' })} />;
   } else if (step === 'select') {

@@ -222,7 +222,7 @@ export function BackupOverview() {
                       <td className="min-w-[24ch]">
                         <code>{t.name}</code>
                         <span className="mt-1 block h-1 rounded-full bg-tint" aria-hidden="true">
-                          <span className="block h-1 rounded-full bg-ink" style={{ width: `${sum ? Math.max((t.totalBytes / sum) * 100, 0.5) : 0}%` }} />
+                          <span className="block h-1 rounded-full bg-brand" style={{ width: `${sum ? Math.max((t.totalBytes / sum) * 100, 0.5) : 0}%` }} />
                         </span>
                       </td>
                       <td className="num font-semibold">{bytes(t.totalBytes)}</td>
@@ -231,7 +231,7 @@ export function BackupOverview() {
                       <td className="num">{t.estimatedRows.toLocaleString()}</td>
                     </tr>
                   ))}
-                  <tr className="border-t-2 border-ink">
+                  <tr className="border-t border-edge">
                     <td className="font-semibold">All {d.tables.length} tables</td>
                     <td className="num font-bold">{bytes(sum)}</td>
                     <td className="num">{bytes(total(d.tables, 'tableBytes'))}</td>

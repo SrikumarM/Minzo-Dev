@@ -9,11 +9,12 @@ import { STEPS, stepIndex } from '../../lib/wizard.js';
 import { Glyph } from '../../ui/Glyph.jsx';
 import { H1 } from '../../ui/PageHeader.jsx';
 import { Select } from '../../ui/Select.jsx';
+import { RULE } from '../../ui/Table.jsx';
 
 // A list row that is one big button: 56px tall at least, 44px of touch on a phone, no button chrome.
 export const ROW_BUTTON =
   'flex min-h-14 w-full items-center justify-start gap-4 rounded-none border-0 bg-transparent px-1.5 py-3 text-left font-normal whitespace-normal hover:bg-tint max-sm:gap-3';
-export const LIST = 'border-t-2 border-ink';
+export const LIST = RULE;
 export const ROW_RULE = 'border-b border-rule';
 
 // The fixed set of icon names a starter may name (GET /api/starters); an unknown one is a file.
@@ -45,7 +46,7 @@ export function StepBar({ step, onGo }) {
               {s.label}
             </span>
           );
-          const bar = <span className={`block h-1 rounded-chip ${i === at ? 'bg-ink' : i < at ? 'bg-edge' : 'bg-rule'}`} />;
+          const bar = <span className={`block h-1 rounded-chip ${i === at ? 'bg-brand' : i < at ? 'bg-edge' : 'bg-rule'}`} />;
           return (
             <li key={s.id} aria-current={i === at ? 'step' : undefined} className="min-w-0">
               {i < at ? (

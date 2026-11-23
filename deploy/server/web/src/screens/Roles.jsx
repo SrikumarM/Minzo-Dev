@@ -157,7 +157,7 @@ function RoleDialog({ kind, role, catalogue, onClose }) {
         {menus(catalogue).map((m) => (
           <div key={m.label ?? m.screens[0].screen} className="mt-5">
             {m.label && <h4 className="mb-2 text-sm font-semibold text-ink-2">{m.label}</h4>}
-            <div className="border-t-2 border-ink">
+            <div className="border-t border-rule">
               {m.screens.map((s) => (
                 <fieldset key={s.screen} className="m-0 min-w-0 border-0 border-b border-rule p-0 pb-1.5">
                   <legend className="flex items-center gap-2 px-1 pt-3.5 pb-1 text-[15px] font-bold font-stretch-[108%]">

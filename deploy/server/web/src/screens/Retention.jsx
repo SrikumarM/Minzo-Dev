@@ -56,7 +56,7 @@ export function RetentionDefault({ session }) {
           <p className="mb-2 max-w-[64ch] text-ink-2">
             These apply to the logs and artifacts of the runs a policy keeps. A project cannot override them.
           </p>
-          <dl className="grid max-w-[64ch] grid-cols-[1fr_auto] gap-y-1.5 border-t-2 border-ink pt-2">
+          <dl className="grid max-w-[64ch] grid-cols-[1fr_auto] gap-y-1.5 border-t border-rule pt-2">
             <dt>Log lines are purged after (MZ_LOG_RETENTION_DAYS)</dt>
             <dd className="num font-semibold tabular-nums">{env.logRetentionDays === 0 ? 'never' : `${env.logRetentionDays} days`}</dd>
             <dt>Artifacts are pruned after (MZ_ARTIFACT_RETENTION_DAYS)</dt>

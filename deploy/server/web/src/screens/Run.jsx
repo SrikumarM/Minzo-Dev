@@ -214,7 +214,7 @@ function RunPage({ id, session, query }) {
         <>
           <SummaryCard run={run} />
           <Errors run={run} timeline={timeline} onOpen={pick} />
-          <section aria-label="Stages and jobs" className="mt-5 rounded-panel border border-rule bg-panel">
+          <section aria-label="Stages and jobs" className="mt-5 rounded-panel border border-rule bg-panel shadow-card">
             <div className="border-b border-rule px-4 pt-3 [&>div]:mb-3">
               <Tabs label="Summary view" tabs={VIEWS} value={view} onChange={setView} />
             </div>

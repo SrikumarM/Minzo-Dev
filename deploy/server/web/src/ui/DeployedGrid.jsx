@@ -16,7 +16,7 @@ export function DeployedGrid({ data }) {
       <Table label="Deployed builds by environment" head={['Pipeline', ...data.environments.map((e) => e.name)]}>
         {data.items.map((row) => (
           <tr key={row.pipelineId} className="group [&>*]:min-w-36 [&>*]:align-top max-sm:block">
-            <th scope="row" className="bg-paper group-hover:bg-tint sm:sticky sm:left-0 sm:z-[1] max-sm:block">
+            <th scope="row" className="bg-panel group-hover:bg-tint sm:sticky sm:left-0 sm:z-[1] max-sm:block">
               {row.pipeline}
             </th>
             {data.environments.map((e) => (

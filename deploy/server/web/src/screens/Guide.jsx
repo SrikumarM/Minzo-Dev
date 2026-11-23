@@ -19,7 +19,7 @@ import { Field } from '../ui/Field.jsx';
 import { Glyph } from '../ui/Glyph.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
 import { H2, Panel } from '../ui/Panel.jsx';
-import { Table } from '../ui/Table.jsx';
+import { RULE, Table } from '../ui/Table.jsx';
 import { Toolbar } from '../ui/Toolbar.jsx';
 import { useToast } from '../ui/Toast.jsx';
 
@@ -51,7 +51,7 @@ function GuideHome({ session }) {
   return (
     <>
       <PageHeader title="Guide" description="Every task a pipeline step can call, and the references for writing a pipeline." />
-      <Panel poll={index}>
+      <Panel plain poll={index}>
         {(d) => {
           if (!d.tasks.length && !d.references.length) return <Empty>No pages in this build.</Empty>;
           const shown = filterTasks(d.tasks, { text, tier });
@@ -61,7 +61,7 @@ function GuideHome({ session }) {
                 <h2 id="guide-refs" className={`${H2} mb-2.5`}>
                   Writing pipelines
                 </h2>
-                <ul className="flex flex-wrap gap-x-6 gap-y-2 border-t-2 border-b border-ink border-b-rule px-1.5 py-3">
+                <ul className={`${RULE} flex flex-wrap gap-x-6 gap-y-2`}>
                   {d.references.map((r) => (
                     <li key={r.page}>
                       <a className="font-semibold" href={pagePath(r.page)}>
@@ -86,7 +86,7 @@ function GuideHome({ session }) {
                 </label>
               </Toolbar>
               {shown.length === 0 ? (
-                <div className="border-t-2 border-ink">
+                <div className={RULE}>
                   <Empty
                     action={
                       <button type="button" onClick={clear}>
@@ -104,7 +104,7 @@ function GuideHome({ session }) {
                       {g.category}
                       <span className="ml-2 text-base font-semibold text-ink-2 tabular-nums font-stretch-100%">{g.tasks.length}</span>
                     </h2>
-                    <div className={REGISTER}>
+                    <div className={`${REGISTER} ${RULE}`}>
                       <Table label={`${g.category} tasks`} head={['Task', 'Tier', 'Purpose']}>
                         {g.tasks.map((t) => (
                           <tr key={t.name}>
@@ -158,11 +158,11 @@ function PluginTasks({ mayImport }) {
         )}
       </div>
       {plugins.length === 0 ? (
-        <div className="border-t-2 border-ink">
+        <div className={RULE}>
           <Empty>No plugin task is imported. Import a bundle zip with task.yaml at its root.</Empty>
         </div>
       ) : (
-        <div className={REGISTER}>
+        <div className={`${REGISTER} ${RULE}`}>
           <Table label="Plugin tasks" head={['Task', 'Kind', 'Purpose', 'Version']}>
             {plugins.map((t) => (
               <tr key={`${t.name}@${t.version}`}>

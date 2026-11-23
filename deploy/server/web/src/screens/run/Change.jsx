@@ -29,7 +29,7 @@ export function ChangeDialog({ runId, onClose }) {
       <>
         <h3 className="text-base font-bold [overflow-wrap:anywhere]">{c.subject}</h3>
         {c.body && <p className="mt-2 text-ink-2 whitespace-pre-wrap [overflow-wrap:anywhere]">{c.body.trim()}</p>}
-        <dl className="mt-4 grid grid-cols-[88px_minmax(0,1fr)] border-t-2 border-ink text-sm">
+        <dl className="mt-4 grid grid-cols-[88px_minmax(0,1fr)] border-t border-rule text-sm">
           <dt className="border-b border-rule py-2 font-semibold text-ink-2">Author</dt>
           <dd className="border-b border-rule py-2 [overflow-wrap:anywhere]">{c.author}</dd>
           <dt className="border-b border-rule py-2 font-semibold text-ink-2">Commit</dt>
@@ -49,7 +49,7 @@ export function ChangeDialog({ runId, onClose }) {
           <p className="text-ink-2">This commit changed no files.</p>
         ) : (
           <>
-            <ul className="border-t-2 border-ink" aria-label="Changed files">
+            <ul className="border-t border-rule" aria-label="Changed files">
               {c.paths.map((p) => (
                 <li key={p} className="border-b border-rule py-1.5 font-mono text-xs [overflow-wrap:anywhere]">
                   {p}

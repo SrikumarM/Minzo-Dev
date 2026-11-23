@@ -40,12 +40,8 @@ export const listed = (l) =>
   ) : (
     <span className="text-ink-2">-</span>
   );
-// noMatch is a list's empty search, under the board's rule.
-export const noMatch = (text) => (
-  <div className="border-t-2 border-ink">
-    <Empty>{text}</Empty>
-  </div>
-);
+// noMatch is a list's empty search, inside the card its panel draws.
+export const noMatch = (text) => <Empty>{text}</Empty>;
 export const usesText = (t) => (t.maxUses == null ? t.uses : `${t.uses} of ${t.maxUses}`);
 export const counted = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 export const matches = (t, search) => t.name.toLowerCase().includes(search.trim().toLowerCase());
@@ -257,7 +253,7 @@ function RenewToken({ token, onClose, onRenewed, onStale }) {
           {PRESETS.map((d) => (
             <label
               key={d}
-              className="flex min-h-12 min-w-0 flex-1 cursor-pointer flex-col items-center justify-center rounded-chip leading-tight hover:bg-tint has-checked:bg-ink has-checked:text-on-ink has-checked:hover:bg-ink has-disabled:cursor-not-allowed has-disabled:text-ink-2 has-disabled:opacity-50 has-disabled:hover:bg-transparent has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-live max-sm:min-h-14"
+              className="flex min-h-12 min-w-0 flex-1 cursor-pointer flex-col items-center justify-center rounded-chip leading-tight hover:bg-tint has-checked:bg-brand has-checked:text-on-ink has-checked:hover:bg-brand has-disabled:cursor-not-allowed has-disabled:text-ink-2 has-disabled:opacity-50 has-disabled:hover:bg-transparent has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-live max-sm:min-h-14"
             >
               <input type="radio" name="days" className="sr-only" value={d} checked={days === d} disabled={!extends_(d)} onChange={() => setDays(d)} />
               <span className="text-base font-bold tabular-nums">{d}</span>
@@ -501,7 +497,7 @@ function TokenDetail({ token: t, onClose }) {
   ];
   return (
     <Dialog title={t.name} onClose={onClose}>
-      <dl className="grid grid-cols-[160px_minmax(0,1fr)] border-t-2 border-ink max-sm:grid-cols-[120px_minmax(0,1fr)]">
+      <dl className="grid grid-cols-[160px_minmax(0,1fr)] border-t border-rule max-sm:grid-cols-[120px_minmax(0,1fr)]">
         {facts.map(([k, v]) => (
           <Fragment key={k}>
             <dt className={`${KV} font-semibold text-ink-2`}>{k}</dt>

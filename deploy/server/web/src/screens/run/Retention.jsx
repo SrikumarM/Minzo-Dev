@@ -23,7 +23,7 @@ export function RetentionBanner({ leases, onView }) {
   const text = retentionText(leases);
   if (!text) return null;
   return (
-    <div className="mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 rounded-panel border border-rule bg-panel px-4 py-3">
+    <div className="mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 rounded-panel border border-rule bg-panel px-4 py-3 shadow-card">
       <p className="flex min-w-0 items-center gap-3">
         <Info size={18} strokeWidth={1.75} aria-hidden="true" className="shrink-0 text-live" />
         <span className="min-w-0 [overflow-wrap:anywhere]">{text}</span>
@@ -65,7 +65,7 @@ export function LeasesDialog({ runId, title, onClose, onChange }) {
         {leases.items.length === 0 ? (
           <p className="text-ink-2">No lease holds this run. Its artifacts follow the pruning period.</p>
         ) : (
-          <ul className="border-t-2 border-ink" aria-label="Retention leases">
+          <ul className="border-t border-rule" aria-label="Retention leases">
             {sortLeases(leases.items).map((l, i) => (
               <li key={l.id ?? `${l.kind}${i}`} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-rule py-3">
                 <div className="min-w-0 flex-1">

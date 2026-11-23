@@ -27,7 +27,7 @@ import { Table } from '../ui/Table.jsx';
 import { Tabs } from '../ui/Tabs.jsx';
 import { Duration, Time } from '../ui/Time.jsx';
 import { useToast } from '../ui/Toast.jsx';
-import { CARD, DeletePipeline, Move, PAUSED, RunHistory, copyLink, pipelinesOf, useStars } from './Pipelines.jsx';
+import { DeletePipeline, Move, PAUSED, RunHistory, copyLink, pipelinesOf, useStars } from './Pipelines.jsx';
 import { QueueDialog } from './QueueDialog.jsx';
 import { PipelineGraph } from './run/Graph.jsx';
 
@@ -179,7 +179,7 @@ export default function Pipeline({ project, id, session }) {
 function Stages({ base }) {
   const poll = usePoll(() => api(`${base}/stages`), 15000, [base]);
   return (
-    <Panel className={CARD} poll={poll} empty={(d) => d.items.length === 0} emptyText="No run of this pipeline has a stage yet.">
+    <Panel poll={poll} empty={(d) => d.items.length === 0} emptyText="No run of this pipeline has a stage yet.">
       {(d) => (
         <Table label="Stages" head={['Stage', 'Latest result', 'Run', 'Started', { label: 'Elapsed', num: true }]}>
           {d.items.map((s) => (
@@ -233,7 +233,7 @@ function Graph({ project, pipelineId }) {
     [project, pipelineId],
   );
   return (
-    <Panel className={CARD} poll={poll} empty={(d) => !d?.plan} emptyText="No run of this pipeline has a plan to draw yet. Run the pipeline to see its stages and jobs.">
+    <Panel poll={poll} empty={(d) => !d?.plan} emptyText="No run of this pipeline has a plan to draw yet. Run the pipeline to see its stages and jobs.">
       {(d) => (
         <>
           <p className="mb-3 flex flex-wrap items-center gap-x-2 text-sm text-ink-2">
@@ -251,7 +251,7 @@ function Graph({ project, pipelineId }) {
 function Branches({ base }) {
   const poll = usePoll(() => api(`${base}/branches`), 15000, [base]);
   return (
-    <Panel className={CARD} poll={poll} empty={(d) => d.items.length === 0} emptyText="No branch of this pipeline has run yet.">
+    <Panel poll={poll} empty={(d) => d.items.length === 0} emptyText="No branch of this pipeline has run yet.">
       {(d) => (
         <Table label="Branches" head={['Branch', 'Latest run', 'Requested by', { label: 'Started', num: true }, { label: 'Duration', num: true }]}>
           {d.items.map((r) => (
@@ -282,9 +282,9 @@ const runs = (n) => `${n} ${n === 1 ? 'run' : 'runs'}`;
 function Analytics({ base }) {
   const poll = usePoll(() => api(`${base}/analytics`), 15000, [base]);
   return (
-    <Panel className={CARD} poll={poll}>
+    <Panel poll={poll}>
       {(a) => (
-        <dl className="grid gap-x-11 border-t-2 border-ink sm:grid-cols-2">
+        <dl className="grid gap-x-11 sm:grid-cols-2">
           <div className="border-b border-rule px-1.5 py-4">
             <dt className="font-semibold text-ink-2">Pass rate</dt>
             <dd className={FIGURE}>{passRate(a) ?? '-'}</dd>

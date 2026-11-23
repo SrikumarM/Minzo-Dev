@@ -1,16 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Table: a ruled board under a 2px ink rule, in its own frame, which scrolls sideways when the
-// columns do not fit, so the page never does. Rows highlight on hover; no zebra, no band.
+// Table: a ruled board inside the card its panel draws, which scrolls sideways when the columns do
+// not fit, so the page never does. Rows highlight on hover; no zebra, no band.
 // Props: label (accessible name), head (array of column labels, or {label, num: true} for a
 // right-aligned numeric column), children (the <tr> rows; give numeric cells className="num").
 
-// The rule above a list, and a ruled row of one.
-export const RULE = 'border-t-2 border-ink';
+// RULE is the card every section and table sits in: the panel surface, a hairline edge and the one
+// hairline of depth, which dark mode drops. Panel draws it around its own body; a list that stands
+// on the canvas without a Panel carries it itself. ROW is a ruled row of such a list.
+export const RULE = 'rounded-panel border border-rule bg-panel px-5 py-4 shadow-card max-sm:px-4';
 export const ROW = 'border-b border-rule px-1.5 py-[11px] hover:bg-tint';
 
 const BOARD = [
-  'w-full border-collapse border-t-2 border-ink text-left',
+  'w-full border-collapse text-left',
   '[&_.num]:text-right [&_.num]:tabular-nums [&_tbody_tr:hover]:bg-tint',
   '[&_td]:border-b [&_td]:border-rule [&_td]:px-1.5 [&_td]:py-[11px] [&_td]:align-middle',
   '[&_tbody_th]:border-b [&_tbody_th]:border-rule [&_tbody_th]:px-1.5 [&_tbody_th]:py-[11px] [&_tbody_th]:font-semibold',

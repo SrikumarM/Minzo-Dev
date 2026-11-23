@@ -80,9 +80,7 @@ function Groups({ project, can, adding, added }) {
           <>
             <Toolbar searchLabel="Search variable groups" search={search} onSearch={setSearch} count={`${shown(d).length} of ${mine(d).length}`} />
             {shown(d).length === 0 && (
-              <div className="border-t-2 border-ink">
-                <Empty>No variable group matches {search.trim()}.</Empty>
-              </div>
+              <Empty>No variable group matches {search.trim()}.</Empty>
             )}
             {shown(d).map((g) => {
               const vars = Object.entries(g.variables);
@@ -102,7 +100,7 @@ function Groups({ project, can, adding, added }) {
                     </span>
                   </div>
                   {vars.length === 0 ? (
-                    <p className="border-t-2 border-ink px-1.5 py-[11px] text-ink-2">No variables.</p>
+                    <p className="border-t border-rule px-1.5 py-[11px] text-ink-2">No variables.</p>
                   ) : (
                     <Table label={`Variables of ${g.name}`} head={['Name', 'Value']}>
                       {vars.map(([name, v]) => (
