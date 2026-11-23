@@ -31,6 +31,10 @@ func newStatsEnv(t *testing.T) *statsEnv {
 		t.Fatal(err)
 	}
 	s := &statsEnv{env: e, today: time.Now().UTC().Truncate(24 * time.Hour)}
+	// The production deploys figure counts the deploys to an environment flagged production
+	// (migration 0039), so the project needs the rows: one flagged, one not.
+	s.environment("platform", "production", true)
+	s.environment("platform", "staging", false)
 	s.app, s.web = s.pipeline(c.ID, "app"), s.pipeline(c.ID, "web")
 	s.admin = e.session(e.user("stats.admin", global("admin")))
 	return s
@@ -68,8 +72,19 @@ func (e *statsEnv) run(pipeline int64, user int64, result string, created time.T
 	return r.ID
 }
 
-// deployed gives run a passed deployment job to environment, which is what the production tile counts.
-func (e *statsEnv) deployed(run int64, environment string) {
+// environment creates environment name in project, production or not, and returns its id.
+func (e *statsEnv) environment(project, name string, production bool) int64 {
+	e.t.Helper()
+	env, err := store.CreateEnvironmentBy(ctx, e.pool, project, name, nil, production)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return env.ID
+}
+
+// deployed gives run one passed deployment job per environment named. Which of them count as
+// production deploys is the environments' production flag, never their name.
+func (e *statsEnv) deployed(run int64, environments ...string) {
 	e.t.Helper()
 	if err := store.CreateStages(ctx, e.pool, run, []string{"Deploy"}); err != nil {
 		e.t.Fatal(err)
@@ -78,10 +93,12 @@ func (e *statsEnv) deployed(run int64, environment string) {
 	if err != nil {
 		e.t.Fatal(err)
 	}
-	if _, err := e.pool.Exec(ctx, `INSERT INTO run_jobs (run_id, stage_id, name, position, total, kind, environment,
-		status, result) VALUES ($1, $2, 'Ship', 0, 1, 'deployment', $3, 'completed', 'Succeeded')`,
-		run, st[0].ID, environment); err != nil {
-		e.t.Fatal(err)
+	for i, environment := range environments {
+		if _, err := e.pool.Exec(ctx, `INSERT INTO run_jobs (run_id, stage_id, name, position, total, kind, environment,
+			status, result) VALUES ($1, $2, $3, $4, 1, 'deployment', $5, 'completed', 'Succeeded')`,
+			run, st[0].ID, "Ship"+itoa(int64(i)), i, environment); err != nil {
+			e.t.Fatal(err)
+		}
 	}
 }
 
@@ -133,9 +150,14 @@ func TestRunStats(t *testing.T) {
 
 	got := e.stats("?project=platform")
 	w := got["window"].(map[string]any)
-	if w["days"] != float64(7) || w["timeZone"] != "UTC" || w["environment"] != "production" ||
+	if w["days"] != float64(7) || w["timeZone"] != "UTC" ||
 		w["to"] != e.today.Format(time.DateOnly) || w["from"] != d(-6, 0).Format(time.DateOnly) {
 		t.Fatalf("window %v", w)
+	}
+	// The figure follows the production flag, so the window names no environment and the route
+	// takes no environment parameter.
+	if _, ok := w["environment"]; ok {
+		t.Errorf("window carries an environment: %v", w)
 	}
 	cur := got["current"].(map[string]any)
 	if cur["runs"] != float64(6) || cur["succeeded"] != float64(4) || cur["failed"] != float64(2) ||
@@ -312,10 +334,51 @@ func TestRunStatsWindowAndZone(t *testing.T) {
 	if n := len(e.stats("?project=platform&days=30")["days"].([]any)); n != 60 {
 		t.Errorf("a 30 day window has %d buckets, want 60", n)
 	}
+	// The route takes no environment parameter any more: one sent anyway is ignored, not refused,
+	// and this value used to be the 400 for an over-long environment name.
+	e.stats("?project=platform&environment=" + strings.Repeat("z", 201))
 	for _, q := range []string{"?days=5", "?days=x", "?tz=Mars/Olympus", "?tz=" + strings.Repeat("z", 65)} {
 		if got := e.do(req{method: "GET", path: "/api/runs/stats" + q, cookie: e.admin, csrf: true}); got.Code != http.StatusBadRequest {
 			t.Errorf("%s answers %d, want 400: %s", q, got.Code, got.Body)
 		}
+	}
+}
+
+// TestRunStatsProductionDeploys covers what counts as a production deploy: a passed deploy to an
+// environment the project flagged production (migration 0039), whatever that environment is
+// called, and never one to an environment that is not flagged however production its name reads.
+// This is the figure a name match got wrong for every project that calls production something
+// else.
+func TestRunStatsProductionDeploys(t *testing.T) {
+	e := newStatsEnv(t)
+	at := e.today.Add(time.Hour)
+	// platform flags production (from the fixture) and live. Its regional is not flagged, though
+	// another project flags an environment of that name.
+	e.environment("platform", "live", true)
+	e.environment("platform", "regional", false)
+	store.CreateProject(ctx, e.pool, "payments")
+	e.environment("payments", "regional", true)
+
+	e.deployed(e.run(e.app.ID, 0, "Succeeded", at, 60), "staging")
+	e.deployed(e.run(e.app.ID, 0, "Succeeded", at, 60), "regional")
+	e.deployed(e.run(e.app.ID, 0, "Succeeded", at, 60), "live")
+	e.deployed(e.run(e.app.ID, 0, "Succeeded", at, 60), "production", "live")
+
+	// Two of the four runs: staging is not flagged; platform's regional is not flagged although
+	// payments flags that name, which is what the join inside the run's own project settles; and
+	// the run that reached two production environments counts once.
+	cur := e.stats("?project=platform")["current"].(map[string]any)
+	if cur["runs"] != float64(4) || cur["deploys"] != float64(2) {
+		t.Fatalf("current %v", cur)
+	}
+	// The flag is editable, so the figure follows it: flag staging and the first run joins them.
+	var staging int64
+	e.pool.QueryRow(ctx, "SELECT id FROM environments WHERE name = 'staging'").Scan(&staging)
+	if _, err := e.pool.Exec(ctx, "UPDATE environments SET production = true WHERE id = $1", staging); err != nil {
+		t.Fatal(err)
+	}
+	if cur := e.stats("?project=platform")["current"].(map[string]any); cur["deploys"] != float64(3) {
+		t.Fatalf("after flagging staging: %v", cur)
 	}
 }
 

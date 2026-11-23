@@ -16,19 +16,13 @@ import (
 // statsWindows are the windows the dashboard offers, in days.
 var statsWindows = []int{7, 30}
 
-// statsDefaultEnvironment is the environment a production deploy counts against when the caller
-// names none. Environments carry no production flag, so the dashboard's "production deploys" tile
-// is a count of deploys to an environment by name.
-const statsDefaultEnvironment = "production"
-
 // statsWindowJSON says which window the answer covers. from and to are local dates in timeZone,
 // the first and last day of the window; the day series reaches back one window further.
 type statsWindowJSON struct {
-	Days        int    `json:"days"`
-	From        string `json:"from"`
-	To          string `json:"to"`
-	TimeZone    string `json:"timeZone"`
-	Environment string `json:"environment"`
+	Days     int    `json:"days"`
+	From     string `json:"from"`
+	To       string `json:"to"`
+	TimeZone string `json:"timeZone"`
 }
 
 // statsBucketJSON sums the runs of one local day, or of a whole window, when it carries no date.
@@ -91,10 +85,15 @@ type runStatsJSON struct {
 // runStats answers the dashboard's run statistics: the window's totals, the totals of the window
 // before it, one bucket per local day over both windows, and then either the project's pipeline
 // health rows or, over every project, one row per project.
+//
+// The production deploys a bucket carries are the deploys to an environment flagged production
+// (migration 0039), so there is no environment parameter: the flag is the answer the route used to
+// take a name for, a name override would re-open the bug that a project calling production prod,
+// live or anything in another language counted nought, and one name could not express a project
+// that flags several.
 func (s *Server) runStats(c *call) error {
 	q := c.r.URL.Query()
-	w := store.StatsWindow{Project: q.Get("project"), Days: statsWindows[0], TimeZone: "UTC",
-		Environment: statsDefaultEnvironment}
+	w := store.StatsWindow{Project: q.Get("project"), Days: statsWindows[0], TimeZone: "UTC"}
 	if err := c.project(&w.Project); err != nil {
 		return err
 	}
@@ -111,12 +110,6 @@ func (s *Server) runStats(c *call) error {
 		}
 		w.TimeZone = v
 	}
-	if v := q.Get("environment"); v != "" {
-		if len(v) > 200 {
-			return badRequest("environment must be at most 200 bytes")
-		}
-		w.Environment = v
-	}
 	// Without a project the caller reads every project they hold runs.view in, which the
 	// visibility map already decides; with one, a project they cannot read does not exist.
 	if w.Project != "" && !c.p.Can(rbac.RunsView, w.Project) {
@@ -130,7 +123,7 @@ func (s *Server) runStats(c *call) error {
 	if err != nil {
 		return err
 	}
-	out := runStatsJSON{Window: statsWindowJSON{Days: w.Days, TimeZone: w.TimeZone, Environment: w.Environment},
+	out := runStatsJSON{Window: statsWindowJSON{Days: w.Days, TimeZone: w.TimeZone},
 		Current: statsBucket(st.Current), Previous: statsBucket(st.Previous),
 		Days: make([]statsBucketJSON, len(st.Days)), Pipelines: []statsPipelineJSON{}, Projects: []statsProjectJSON{}}
 	for i, b := range st.Days {

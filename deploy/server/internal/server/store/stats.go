@@ -36,8 +36,6 @@ type StatsWindow struct {
 	// TimeZone is the zone the day boundaries are cut on, as PostgreSQL names them (an IANA name
 	// such as Asia/Kuala_Lumpur, or UTC). A zone the server does not know is ErrUnknownTimeZone.
 	TimeZone string
-	// Environment is the environment name a production deploy targets, compared in any letter case.
-	Environment string
 }
 
 // StatsBucket sums the runs of one local day, or of a whole window when Day is nil. A bucket with
@@ -50,7 +48,7 @@ type StatsBucket struct {
 	Failed    int // of them, Failed
 	Canceled  int // of them, Canceled
 	Completed int // of them, completed; less the canceled ones, the runs a pass rate is measured over
-	Deploys   int // of them, those whose deployment to StatsWindow.Environment passed
+	Deploys   int // of them, those whose deployment to a production environment passed
 	// MedianSeconds and P95Seconds are the duration percentiles of the bucket's runs that started
 	// and finished; nil: none did, which is not the same as a run that took no time.
 	MedianSeconds *float64
@@ -129,8 +127,9 @@ const statsBucketCols = `SELECT d.day, d.current, count(s.id),
 // the runs of each day, the other pairs each failure with its fix. A window with no runs answers
 // zeroed buckets, not missing ones.
 //
-// shortcut: there is no index on runs.created_at, so the window is found by scanning the runs of
-// the projects it covers; add one, with a tech-debt row, when the sums pass 100 ms.
+// shortcut: the day sums seek runs_created_at_idx (migration 0040), but the fix pairing bounds its
+// runs on runs.finished_at, which has no index, so that pass still scans the runs of the projects
+// it covers; index finished_at, or bound the lookback tighter, when the sums pass 100 ms (TD-290).
 func RunStats(ctx context.Context, db DB, w StatsWindow, vis Visibility) (Stats, error) {
 	// Both queries read now() to find today in the caller's zone, so they run in one transaction:
 	// a request that crosses midnight must not sum the days of one date and the fixes of another.
@@ -149,17 +148,24 @@ func RunStats(ctx context.Context, db DB, w StatsWindow, vis Visibility) (Stats,
 	args = append([]any{w.Project, w.TimeZone, w.Days}, args...)
 	// A run sits in the bucket of the day it was created, so it is counted once however long it
 	// ran, and its duration is counted on the day it was asked for.
+	//
+	// A deploy is production when the environment the job named carries environments.production
+	// (migration 0039), never when its name looks like production: that is the bug the flag
+	// replaced. A project may flag several environments, and EXISTS counts the run once whichever
+	// of them it reached. The environment is matched inside the run's own project, ignoring case,
+	// because a job of a run created before ADR 0025 keeps the spelling its YAML typed.
 	rows, err := db.Query(ctx, `WITH `+statsBounds+`, `+statsDays+`,
 		seen AS (SELECT r.id, (r.created_at AT TIME ZONE $2)::date AS day, r.status, r.result,
 				extract(epoch FROM r.finished_at - r.started_at)::float8 AS secs,
-				EXISTS (SELECT FROM run_jobs j WHERE j.run_id = r.id AND j.kind = 'deployment'
-					AND j.superseded_at IS NULL AND lower(j.environment) = lower($7)
-					AND j.result IN ('Succeeded', 'SucceededWithIssues')) AS deployed`+runFrom+` CROSS JOIN bounds b
+				EXISTS (SELECT FROM run_jobs j JOIN environments ev ON ev.project_id = p.project_id
+						AND lower(ev.name) = lower(j.environment) AND ev.production
+					WHERE j.run_id = r.id AND j.kind = 'deployment' AND j.superseded_at IS NULL
+						AND j.result IN ('Succeeded', 'SucceededWithIssues')) AS deployed`+runFrom+` CROSS JOIN bounds b
 			WHERE ($1 = '' OR pj.name = $1)
 				AND r.created_at >= (b.prev_day::timestamp AT TIME ZONE $2)
 				AND r.created_at < ((b.today + 1)::timestamp AT TIME ZONE $2)
 				AND `+seen+`)
-		`+statsBucketCols, append(args, w.Environment)...)
+		`+statsBucketCols, args...)
 	if err != nil {
 		return Stats{}, err
 	}
@@ -270,8 +276,8 @@ func fileBucket(st *Stats, b StatsBucket, current bool) {
 // handed a gap where another user's run was.
 //
 // shortcut: PostgreSQL cannot push the row number's cap into the window, so the numbering reads the
-// project's whole run history although the answer is capped; narrow it, with a tech-debt row, when
-// a project's history makes this slow.
+// project's whole run history although the answer is capped; narrow it when a project's history
+// makes this slow (TD-291).
 func PipelineStats(ctx context.Context, db DB, project string, pipes, runs Visibility) ([]PipelineStat, error) {
 	seen, args := runs.Where("pj.name", "r", OwnedRunSQL, 2)
 	visible, pargs := pipes.Where("pj.name", "p", OwnedPipelineSQL, 5)

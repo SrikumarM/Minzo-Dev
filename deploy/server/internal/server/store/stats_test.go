@@ -71,7 +71,7 @@ func TestPipelineStatsOwnScope(t *testing.T) {
 // day on is named back to the caller instead of failing deep inside the aggregate.
 func TestRunStatsUnknownTimeZone(t *testing.T) {
 	pool := storetest.New(t)
-	w := store.StatsWindow{Days: 7, TimeZone: "Mars/Olympus", Environment: "production"}
+	w := store.StatsWindow{Days: 7, TimeZone: "Mars/Olympus"}
 	if _, err := store.RunStats(ctx, pool, w, store.Visibility{Global: "all"}); err != store.ErrUnknownTimeZone {
 		t.Errorf("RunStats in Mars/Olympus: %v, want ErrUnknownTimeZone", err)
 	}
