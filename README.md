@@ -209,7 +209,7 @@ sudo chmod 644 tls/server.crt
 ```
 
 Without this, the server stops at start with
-`open /etc/ci/tls/server.key: permission denied`.
+`open /etc/minzo/tls/server.key: permission denied`.
 
 **Renewing.** Replace both files (keep the owner and modes above), then restart the server:
 `docker compose restart server`. Check what the server presents with:
@@ -266,7 +266,7 @@ docker compose -f docker-compose.external-db.yml run --rm server bootstrap-admin
 
 Leave out `-f docker-compose.tls.yml` behind a TLS-terminating proxy. For `sslmode=verify-full`
 with a provider CA, mount its bundle (the commented `db-ca.pem` line in the file) and add
-`&sslrootcert=/etc/ci/db-ca.pem`. Connect directly or through session pooling; transaction
+`&sslrootcert=/etc/minzo/db-ca.pem`. Connect directly or through session pooling; transaction
 pooling breaks the server.
 
 ### 3. Reset a forgotten password

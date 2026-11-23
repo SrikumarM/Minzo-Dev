@@ -44,8 +44,8 @@ if [ ! -f .env ]; then
 	case "$port" in '' | *[!0-9]* | */*) port=8443 ;; esac
 	if [ "$tls" = 1 ]; then
 		[ -f tls/server.crt ] && [ -f tls/server.key ] || { echo "put server.crt and server.key in ./tls, or pass --no-tls" >&2; exit 1; }
-		cert=/etc/ci/tls/server.crt
-		key=/etc/ci/tls/server.key
+		cert=/etc/minzo/tls/server.crt
+		key=/etc/minzo/tls/server.key
 	else
 		cert=
 		key=

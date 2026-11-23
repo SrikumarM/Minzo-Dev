@@ -314,8 +314,8 @@ Example server environment file:
 MZ_DATABASE_URL=postgres://ci:change-me@postgres:5432/ci?sslmode=require
 MZ_LISTEN=:8443
 MZ_PUBLIC_URL=https://ci.example.internal
-MZ_TLS_CERT=/etc/ci/tls/server.crt
-MZ_TLS_KEY=/etc/ci/tls/server.key
+MZ_TLS_CERT=/etc/minzo/tls/server.crt
+MZ_TLS_KEY=/etc/minzo/tls/server.key
 MZ_MASTER_KEY=REPLACE_ME
 MZ_S3_ENDPOINT=https://objects.example.internal
 MZ_S3_BUCKET=minzo-artifacts

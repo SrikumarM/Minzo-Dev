@@ -26,7 +26,7 @@ services:
     environment:
       # postgres://<user>:<password>@<host>:5432/<database>?sslmode=require. sslmode=verify-full
       # also checks the certificate: the image trusts public CAs only, so for a provider's own CA
-      # mount its bundle (volumes below) and add &sslrootcert=/etc/ci/db-ca.pem.
+      # mount its bundle (volumes below) and add &sslrootcert=/etc/minzo/db-ca.pem.
       MZ_DATABASE_URL: ${MZ_DATABASE_URL:?set MZ_DATABASE_URL in .env}
       MZ_LISTEN: ":${MZ_PORT:-8443}"
       MZ_PUBLIC_URL: ${MZ_PUBLIC_URL:?run ./setup.sh or fill .env}
@@ -43,7 +43,7 @@ services:
       - git-cache:/var/lib/minzo/git
       # Local backup destinations (MZ_BACKUP_DIR). A backup here is on the database's host: copy it off it.
       - backups:/var/lib/minzo/backups
-      # - ./db-ca.pem:/etc/ci/db-ca.pem:ro
+      # - ./db-ca.pem:/etc/minzo/db-ca.pem:ro
 
 volumes:
   git-cache:
