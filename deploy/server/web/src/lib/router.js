@@ -102,7 +102,7 @@ export function landing(next, projects, last, prefs) {
 }
 
 // redirect is where a moved path goes, else null: the Approvals inbox became the Dashboard's
-// approvals panel, so /approvals opens the Dashboard of the last project (plan R81, KTD6), the
+// reviews tab, so /approvals opens the Dashboard of the last project on that tab (plan R81, KTD6), the
 // removed Tasks screen opens the Guide, which lists every task (M14d R20), and the project
 // Templates screens open the global ones, where a library keeps its id (ADR 0031).
 export function redirect(path, projects, last) {
@@ -112,7 +112,11 @@ export function redirect(path, projects, last) {
   if (path === '/admin/users/mfa') return '/admin/sign-in/two-step';
   const old = path.match(/^\/p\/[^/]+(\/templates(?:\/\d+)?)$/);
   if (old) return old[1];
-  return match(path).name === 'approvals' ? landing(null, projects, last) : null;
+  if (match(path).name !== 'approvals') return null;
+  // The Dashboard shows one section at a time, so the bookmark names the one it came for; a caller
+  // with no project at all lands nowhere to name.
+  const to = landing(null, projects, last);
+  return to === '/' ? to : to + '?tab=reviews';
 }
 
 // canonicalProject is path with its project spelled as the project is stored, when the path names

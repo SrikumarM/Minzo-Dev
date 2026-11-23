@@ -169,26 +169,43 @@ Run history, environment deployments and the audit log page with **Load more**. 
 
 Route `/p/{project}`. Permission: `dashboard.view`. This is the home screen.
 
-It answers four questions: what is broken, what is waiting for the user's decision, which build runs in which environment, and whether the agents can take work. Each panel loads and fails on its own, and polls every 15 s. Under Own scope the panels show the user's own pipelines, runs and approvals ([rbac.md](rbac.md#scopes-all-and-own)).
+It answers four questions: what is broken, what is waiting for the user's decision, which build runs in which environment, and whether the agents can take work. Each section loads and fails on its own, and polls every 15 s. Under Own scope the sections show the user's own pipelines, runs and approvals ([rbac.md](rbac.md#scopes-all-and-own)).
+
+The five sections are a tab strip, one open at a time over the full canvas width. The strip is the
+screen's summary line rather than chrome: a tab whose section needs attention carries a bubble with
+that count, so the state of the four closed sections is still readable without opening them. A tab
+with nothing to flag carries no bubble, and a zero is never drawn.
 
 ```
 ┌─ Dashboard · project: platform ──────────────────────────────────────────────────────┐
-│ Failing pipelines (2)                     │ Waiting for your review (1)              │
-│ FAILED orders-api 20261021.4              │ dotnet-iis-app 20261020.3                │
-│   Deploy_dev > SetUp: exit code 1         │   Environment production, stage Deploy,  │
-│   2 failed runs in a row, the first 10:12 │   project platform, requested by dev.tan │
-│                                           │   Expires in 6 h 58 min                  │
-├───────────────────────────────────────────┴──────────────────────────────────────────┤
-│ What's deployed where                                                                │
-│ Pipeline         │ staging                       │ production                        │
-│ dotnet-iis-app   │ 20261020.3 · 2 h ago          │ 20261018.1 · 3 d ago              │
-│ orders-api       │ 20261019.2 · 2 d ago          │ 20261019.2 · 2 d ago              │
-├───────────────────────────────────────────┬──────────────────────────────────────────┤
-│ Agents                                    │ Recent runs                              │
-│ windows-iis-prod  10 idle · 1 busy · 1 off│ OK     20261021.2 • Fix login  library-ci│
-│ OFFLINE TARGET web-04 (production)        │ FAILED 20261021.4 • Bump deps  orders-api│
-└───────────────────────────────────────────┴──────────────────────────────────────────┘
+│ [Recent runs] [Waiting for your review (1)] [Failing pipelines (2)] ...               │
+│               [What's deployed where] [Agents (1)]                                    │
+├──────────────────────────────────────────────────────────────────────────────────────┤
+│ Failing pipelines                                                                     │
+│ FAILED orders-api 20261021.4                                                          │
+│   Deploy_dev > SetUp: exit code 1                                                     │
+│   2 failed runs in a row, the first 10:12                                             │
+└──────────────────────────────────────────────────────────────────────────────────────┘
 ```
+
+| Tab | Bubble | Tone |
+|---|---|---|
+| Recent runs | none | — |
+| Waiting for your review | approvals this user can decide | `wait` |
+| Failing pipelines | failing pipelines | `bad` |
+| What's deployed where | none | — |
+| Agents | offline agents, or this project's offline deployment targets without `pools.view` | `warn` |
+
+Colour is never the only signal: the bubble's presence is the signal, its hue only names the kind,
+and the tab's accessible name says it in words ("Agents, 1 offline"). A section whose count could
+not be read shows a dim unknown mark rather than a stale or missing number.
+
+The open section is in the address as `?tab=`, replacing rather than pushing, so a reload or a
+pasted link keeps the section and five tab clicks do not fill the back button. The first section is
+the bare `/p/{project}`. A bookmark to `/approvals` redirects to `?tab=reviews` (R81).
+
+Reviews, failing pipelines and agents poll whether or not their tab is open, because their counts
+feed the strip; recent runs and the deployed grid poll only while open.
 
 ### Failing pipelines
 

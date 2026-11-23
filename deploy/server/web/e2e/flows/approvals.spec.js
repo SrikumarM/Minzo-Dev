@@ -17,9 +17,13 @@ test.describe('as relmgr, an approver', () => {
 
   test('AE23: a bookmark to /approvals opens the Dashboard, which counts and links both approvals', async ({ page }) => {
     await page.goto('/approvals');
-    await expect(page).toHaveURL(/\/p\/web$/);
+    // The Dashboard shows one section at a time, so the bookmark opens the tab it came for.
+    await expect(page).toHaveURL(/\/p\/web\?tab=reviews$/);
     await expect(page.getByRole('link', { name: /^Dashboard\s*,\s*2 approvals waiting for your review$/ })).toBeVisible();
+    const strip = page.getByRole('group', { name: 'Dashboard sections' });
+    await expect(strip.getByRole('button', { name: /^Waiting for your review\s*,\s*2 waiting$/ })).toHaveAttribute('aria-pressed', 'true');
     const panel = page.getByRole('region', { name: /^Waiting for your review/ });
+    // The card keeps its heading and its count for a screen reader; the tab is the visible one.
     await expect(panel.getByRole('heading')).toHaveText('Waiting for your review2');
     for (const key of ['inbox', 'dash-approve']) {
       await expect(panel.getByRole('link', { name: `${key} ${run(key).buildNumber}`, exact: true })).toHaveAttribute('href', `/runs/${run(key).id}`);

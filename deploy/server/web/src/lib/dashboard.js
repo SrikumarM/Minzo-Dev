@@ -49,6 +49,49 @@ export function offlineTargets(lists) {
   return [...byAgent.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
+// The Dashboard's five sections, shown one at a time behind a tab strip (docs/web-ui.md section 3).
+// Three of them can be in a state that needs a person, and their tab carries that number as a
+// bubble, so nothing a closed tab hides goes unnoticed. The other two have nothing to flag: a
+// window of ten recent runs has no total worth reading, and a failed run in it is already counted
+// by Failing pipelines, while an environment waiting on a deploy is not in the deployments answer.
+const SECTIONS = [
+  { id: 'recent', label: 'Recent runs' },
+  { id: 'reviews', label: 'Waiting for your review' },
+  { id: 'failing', label: 'Failing pipelines' },
+  { id: 'deployed', label: "What's deployed where" },
+  { id: 'agents', label: 'Agents' },
+];
+
+// bubble is what a section's tab shows beside its label: nothing while its poll loads or when
+// nothing needs a person, {count, unit, tone} above zero, and {failed} when the poll failed, which
+// is not the same as nothing - a count that could not be read must not read as a quiet section.
+// A zero is never shown: a strip of zeroes teaches a reader to stop looking at the numbers. The
+// tones are the ones the Overview's alert chips give these same three signals (lib/stats.js).
+const bubble = (tab, { data, error }, count, unit, tone) => (error ? { ...tab, failed: true } : data !== undefined && count > 0 ? { ...tab, count, unit, tone } : tab);
+
+// dashboardTabs is the Dashboard's tab strip: every section in reading order, each {id, label} plus
+// its bubble. polls are the three {data, error} of usePoll that feed one (a tab cannot count what
+// nothing polls, so the Dashboard holds those three itself). mayReview drops the reviews tab for a
+// user who can decide no approval anywhere (R85). pools is true when the caller may read every pool
+// (GET /api/pools is global, KTD5), which decides the agents number: every offline agent, as the
+// Overview's figure counts them, or, without that role, only this project's offline deployment
+// targets. The two are never added: a target is an agent of a pool, so the sum counts it twice.
+export function dashboardTabs({ reviews, failing, agents }, { mayReview, pools }) {
+  const [recent, review, failed, deployed, agent] = SECTIONS;
+  const offline = agents.data && (pools ? poolTotals(agents.data.pools).offline : agents.data.targets.length);
+  return [
+    recent,
+    mayReview && bubble(review, reviews, reviews.data?.length, 'waiting', 'wait'),
+    bubble(failed, failing, failing.data?.length, 'failing', 'bad'),
+    deployed,
+    bubble(agent, agents, offline, pools ? 'offline' : 'offline targets', 'warn'),
+  ].filter(Boolean);
+}
+
+// dashboardTab is the section ?tab= asks for, or Recent runs when it names none, an unknown one, or
+// one this caller does not get (an old link to the reviews tab without approvals.view).
+export const dashboardTab = (tabs, want) => (tabs.some((t) => t.id === want) ? want : SECTIONS[0].id);
+
 const STATUS = {
   pending: ['Pending approval', 'held'],
   approved: ['Approved', 'succeeded'],

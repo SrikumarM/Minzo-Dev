@@ -10,7 +10,7 @@ test.describe('as admin', () => {
 
   test('the grid shows deploy-ok live and deploy-halt mixed', async ({ page }) => {
     const { runs } = seed();
-    await page.goto('/p/web');
+    await page.goto('/p/web?tab=deployed');
     const grid = page.getByRole('region', { name: 'Deployed builds by environment' });
     const ok = grid.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'deploy-ok', exact: true }) });
     await expect(ok.getByRole('link', { name: runs['deploy-ok'].buildNumber, exact: true })).toHaveAttribute('href', `/runs/${runs['deploy-ok'].id}`);
@@ -35,7 +35,7 @@ test.describe('as admin at 360px', () => {
 
   test('the grid stacks every pipeline environment under its name, with no sideways scroll', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 740 });
-    await page.goto('/p/web');
+    await page.goto('/p/web?tab=deployed');
     const grid = page.getByRole('region', { name: 'Deployed builds by environment' });
     const ok = grid.getByRole('row').filter({ has: page.getByRole('rowheader', { name: 'deploy-ok', exact: true }) });
     const production = ok.locator('td[data-env="production"]');
@@ -57,7 +57,7 @@ test.describe('as viewer, a project Viewer only', () => {
   test.use({ storageState: as('viewer') });
 
   test('the Dashboard Agents panel shows the offline-targets line and no pool counts', async ({ page }) => {
-    await page.goto('/p/web');
+    await page.goto('/p/web?tab=agents');
     const agents = page.getByRole('region', { name: 'Agents', exact: true });
     await expect(agents).toContainText('No deployment target of this project is offline.');
     await expect(page.getByRole('region', { name: 'Agents by pool' })).toHaveCount(0);

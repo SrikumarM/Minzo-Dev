@@ -67,9 +67,9 @@ test('canonicalProject spells the project as stored and leaves other paths alone
 });
 
 test('AE23: /approvals redirects to the Dashboard of the last project, other paths stay', () => {
-  assert.equal(redirect('/approvals', ['web', 'api'], 'api'), '/p/api');
-  assert.equal(redirect('/approvals', ['web', 'api'], 'gone'), '/p/web');
-  assert.equal(redirect('/approvals', [], null), '/');
+  assert.equal(redirect('/approvals', ['web', 'api'], 'api'), '/p/api?tab=reviews', 'on the tab it came for');
+  assert.equal(redirect('/approvals', ['web', 'api'], 'gone'), '/p/web?tab=reviews');
+  assert.equal(redirect('/approvals', [], null), '/', 'with no project there is no tab to open');
   assert.equal(redirect('/tasks', ['web'], 'web'), '/guide', 'the removed Tasks screen opens the Guide');
   assert.equal(redirect('/admin/users/sso', ['web'], 'web'), '/admin/sign-in', 'the SSO tab became the Sign-in screen again');
   assert.equal(redirect('/admin/users/mfa', ['web'], 'web'), '/admin/sign-in/two-step', 'the MFA tab became the Two-step tab');

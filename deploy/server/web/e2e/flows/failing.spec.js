@@ -9,7 +9,7 @@ test.use({ storageState: as('admin') });
 test('broken is failing, and its error opens the log at the ##[error] line', async ({ page }) => {
   const run = seed().runs.broken;
   const error = 'Run unit tests: Unit tests failed: 3 of 120';
-  await page.goto('/p/web');
+  await page.goto('/p/web?tab=failing');
   const row = page.getByRole('region', { name: /^Failing pipelines/ }).getByRole('listitem').filter({ hasText: `broken ${run.buildNumber}` });
   await expect(row).toContainText(error);
   await row.getByRole('link', { name: `broken ${run.buildNumber}` }).click();

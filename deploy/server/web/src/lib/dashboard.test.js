@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allPages, approvalStatus, expiry, firstErrorText, offlineTargets } from './dashboard.js';
+import { allPages, approvalStatus, dashboardTab, dashboardTabs, expiry, firstErrorText, offlineTargets } from './dashboard.js';
 
 test('allPages follows nextCursor and asks for full pages', async () => {
   const asked = [];
@@ -59,4 +59,58 @@ test('approvalStatus gives every approval status a label and a lamp', () => {
   assert.deepEqual(approvalStatus('rejected'), { label: 'Rejected', lamp: 'failed' });
   assert.deepEqual(approvalStatus('expired'), { label: 'Expired', lamp: 'skipped' });
   assert.deepEqual(approvalStatus('canceled'), { label: 'Canceled', lamp: 'canceled' });
+});
+
+// The tab strip: the labels of the five sections, and a bubble only where something needs a person.
+const polls = (over = {}) => ({ reviews: { data: [] }, failing: { data: [] }, agents: { data: { pools: [], targets: [] } }, ...over });
+const ids = (tabs) => tabs.map((t) => t.id);
+const bubbles = (tabs) => tabs.filter((t) => t.count != null || t.failed).map((t) => ({ id: t.id, count: t.count, unit: t.unit, tone: t.tone, failed: t.failed }));
+
+test('dashboardTabs names every section and bubbles none of them while nothing needs a person', () => {
+  const tabs = dashboardTabs(polls(), { mayReview: true, pools: true });
+  assert.deepEqual(ids(tabs), ['recent', 'reviews', 'failing', 'deployed', 'agents']);
+  assert.deepEqual(
+    tabs.map((t) => t.label),
+    ['Recent runs', 'Waiting for your review', 'Failing pipelines', "What's deployed where", 'Agents'],
+  );
+  assert.deepEqual(bubbles(tabs), [], 'an empty section shows no zero');
+  // Loading is the same: no number until its poll answers.
+  assert.deepEqual(bubbles(dashboardTabs(polls({ failing: { data: undefined, error: null } }), { mayReview: true, pools: true })), []);
+});
+
+test('dashboardTabs bubbles the approvals waiting, the failing pipelines and the offline agents', () => {
+  const tabs = dashboardTabs(
+    polls({
+      reviews: { data: [{ id: 1 }, { id: 2 }] },
+      failing: { data: [{ id: 7 }] },
+      agents: { data: { pools: [{ agents: { idle: 2, busy: 0, offline: 3, disabled: 0 } }, { agents: { idle: 0, busy: 1, offline: 1, disabled: 0 } }], targets: [{ agentId: 60 }] } },
+    }),
+    { mayReview: true, pools: true },
+  );
+  assert.deepEqual(bubbles(tabs), [
+    { id: 'reviews', count: 2, unit: 'waiting', tone: 'wait', failed: undefined },
+    { id: 'failing', count: 1, unit: 'failing', tone: 'bad', failed: undefined },
+    // Every offline agent of every pool, as the Overview counts them, not that plus the one target.
+    { id: 'agents', count: 4, unit: 'offline', tone: 'warn', failed: undefined },
+  ]);
+});
+
+test('dashboardTabs counts offline deployment targets for a caller who may not read the pools', () => {
+  const data = { pools: [], targets: [{ agentId: 60 }, { agentId: 62 }] };
+  const tabs = dashboardTabs(polls({ agents: { data } }), { mayReview: false, pools: false });
+  assert.deepEqual(ids(tabs), ['recent', 'failing', 'deployed', 'agents'], 'no reviews tab without approvals.view');
+  assert.deepEqual(bubbles(tabs), [{ id: 'agents', count: 2, unit: 'offline targets', tone: 'warn', failed: undefined }]);
+});
+
+test('dashboardTabs marks a section whose count could not be read, not as a quiet one', () => {
+  const tabs = dashboardTabs(polls({ failing: { data: [{ id: 7 }], error: new Error('down') } }), { mayReview: true, pools: true });
+  assert.deepEqual(bubbles(tabs), [{ id: 'failing', count: undefined, unit: undefined, tone: undefined, failed: true }], 'the stale count is not shown either');
+});
+
+test('dashboardTab opens what ?tab= names, else Recent runs', () => {
+  const tabs = dashboardTabs(polls(), { mayReview: true, pools: true });
+  assert.equal(dashboardTab(tabs, 'agents'), 'agents');
+  assert.equal(dashboardTab(tabs, null), 'recent', 'no ?tab= at all');
+  assert.equal(dashboardTab(tabs, 'nope'), 'recent');
+  assert.equal(dashboardTab(dashboardTabs(polls(), { mayReview: false, pools: false }), 'reviews'), 'recent', 'a tab this caller does not get');
 });

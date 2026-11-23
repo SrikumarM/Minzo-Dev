@@ -51,7 +51,7 @@ test('a list panel loads as rows, not as the word Loading', async ({ page }) => 
     await gate;
     await route.continue();
   });
-  await page.goto('/p/web');
+  await page.goto('/p/web?tab=failing');
   const failing = page.getByRole('region', { name: 'Failing pipelines' });
   await expect(failing.getByRole('status')).toContainText('Loading');
   expect(await failing.locator('.skeleton').count()).toBeGreaterThan(5);
