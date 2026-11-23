@@ -302,6 +302,7 @@ func (s *Server) table() []route {
 		project(r("GET", "/api/projects/{p}/pipelines/{id}/parameters", rbac.RunsQueue, s.pipelineParameters)),
 		project(r("GET", "/api/projects/{p}/deployments/current", rbac.RunsView, s.currentDeployments)),
 		project(r("GET", "/api/runs", rbac.RunsView, s.listRuns)),
+		project(r("GET", "/api/runs/stats", rbac.RunsView, s.runStats)),
 		project(r("GET", "/api/runs/{id}", rbac.RunsView, s.run)),
 		project(r("DELETE", "/api/runs/{id}", rbac.RunsDelete, s.deleteRun)),
 		project(r("GET", "/api/runs/{id}/delete-preview", rbac.RunsDelete, s.runDeletePreview)),

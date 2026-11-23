@@ -970,6 +970,67 @@ Permission: `runs.view` in project `?project=` (since M14e). The values the Runs
 
 The values come from the project's newest 1,000 runs that the caller sees. Each list is sorted, holds at most 100 values, and has no repeats. `repositories` are repository paths, `requesters` are the runs' `requestedFor` texts, and `branches` are short names.
 
+### GET /api/runs/stats
+
+Permission: `runs.view` (since 2026-11-23). The run statistics the Dashboard draws: one call feeds a whole screen, so the tiles, the run-time chart and the health rows need no second request. `project` is optional: with it the answer covers that project and carries its pipeline health rows; without it the answer covers **every project the caller holds `runs.view` in** and carries one row per project instead. A caller who names a project they cannot read gets `404 not_found`; a caller with no role anywhere gets `403 forbidden`. At `runs.view` Own, every count, rate and percentile is measured over the caller's own runs alone.
+
+| Query | Rule |
+|---|---|
+| `project` | Optional. The project to cover. Left out: every project the caller sees |
+| `days` | Optional. `7` or `30`, the windows the Dashboard offers; the default is `7`. Another value is `400 bad_request` |
+| `tz` | Optional. The time zone the days are cut in, as PostgreSQL names it (an IANA name such as `Asia/Kuala_Lumpur`, or a zone abbreviation). The default is `UTC`. A zone the server does not know, or one over 64 bytes, is `400 bad_request` |
+| `environment` | Optional. The environment name the `deploys` count measures, compared in any letter case; the default is `production`. Over 200 bytes is `400 bad_request` |
+
+**The days are the caller's days, not the server's.** A bucket holds the runs created between midnight and midnight in `tz`, and the series ends with today in `tz`, so a browser that sends its own zone sees the same "last 7 days" the user would count. `from` and `to` are the first and last local date of the window.
+
+```json
+{
+  "window": {"days": 7, "from": "2026-11-17", "to": "2026-11-23", "timeZone": "Asia/Kuala_Lumpur",
+             "environment": "production"},
+  "current":  {"runs": 118, "succeeded": 107, "failed": 9, "canceled": 2, "completed": 118,
+               "successRate": 92.24, "medianSeconds": 425.0, "p95Seconds": 806.5,
+               "deploys": 4, "timeToFixSeconds": 5100.0},
+  "previous": {"runs": 109, "succeeded": 101, "failed": 6, "canceled": 2, "completed": 109,
+               "successRate": 94.39, "medianSeconds": 477.0, "p95Seconds": 851.0,
+               "deploys": 3, "timeToFixSeconds": 6240.0},
+  "days": [
+    {"date": "2026-11-10", "runs": 0, "succeeded": 0, "failed": 0, "canceled": 0, "completed": 0,
+     "successRate": null, "medianSeconds": null, "p95Seconds": null, "deploys": 0,
+     "timeToFixSeconds": null}
+  ],
+  "pipelines": [
+    {"id": 12, "name": "web-deploy", "folder": "release",
+     "runs": [{"status": "completed", "result": "Succeeded"},
+              {"status": "running", "result": null, "waitingReason": "approval"}],
+     "successRate": 91.0, "judged": 11, "medianSeconds": 723.0,
+     "lastRunAt": "2026-11-23T06:12:00Z"}
+  ],
+  "projects": []
+}
+```
+
+`current` sums the window and `previous` the window of the same length **before** it, which is what a tile's delta is measured against. `days` carries one bucket per local day over **both** windows, oldest first, so a 7-day window answers 14 buckets and a 30-day window 60: the last `days` of them are the window itself, and the whole series is what a sparkline or a daily bar chart is drawn from. A day nothing ran is still a bucket, with zero counts, so no chart has a gap.
+
+Each bucket, and each of `current` and `previous`, holds:
+
+| Field | Meaning |
+|---|---|
+| `runs` | Runs **created** in the bucket, whatever their status. A run is counted once, on the day it was asked for, however long it ran |
+| `succeeded`, `failed`, `canceled` | Of them, those that ended `Succeeded` or `SucceededWithIssues`, `Failed`, and `Canceled` |
+| `completed` | Of them, those that have completed |
+| `successRate` | `succeeded` out of `completed` **less** `canceled`, as a percentage; `null` when that is nought. A canceled run is nobody's failure, so it is out of the denominator, as it is in a health row and in the failure streaks the Pipelines screen counts. **Never 0 for an empty day**, because nought runs is not a failed day |
+| `medianSeconds`, `p95Seconds` | The 50th and 95th percentile of the durations of the bucket's runs that started and finished, from one `percentile_cont(ARRAY[0.5, 0.95])`. `null` when none did, which is not the same as a run that took no time |
+| `deploys` | Of them, those with a deployment job to `environment` that passed, counted once per run however many targets or matrix legs it deployed to |
+| `timeToFixSeconds` | The median time a failure took to be fixed, over the fixes that **landed** in the bucket; `null` when none did |
+
+**How a fix is paired.** The first failure of each failure streak is paired with the first later run of the same pipeline **and branch** that did not fail **and** finished after it, and the pair is filed under the day that fix finished. A streak is counted as the Pipelines screen counts one: completed runs that are not redeploys, did not end `Canceled`, and were not stopped by a check. A failure nothing has fixed yet is in no median, so this number never rises just because a pipeline is still broken; nor can it be negative, because a run that had already passed while the failure was still going, or before a [rerun](#post-apirunsidstagesnamererun) failed it again, never left the branch red. Two edges: a streak that began more than 30 days before the series is missed, and at `runs.view` Own the fix is the next success the **caller** can see, which is the only run they may be told about.
+
+`pipelines` is a health row per pipeline of `project` with a run the caller sees, newest run first, at most 100 rows. It is empty without `project`. `runs` is the pipeline's newest 12 runs **that the caller sees**, oldest first, each with the `status`, `result` and `waitingReason` a health lamp is drawn from; a screen that shows fewer takes the last of them. These are the pipeline's newest runs, not the window's, so a row may rest on runs older than `from`. `judged` is how many of them a rate was measured over (the completed ones that were not canceled) and `successRate` is their pass percentage, counting `SucceededWithIssues` as a pass; both are `null`/`0` when none was judged. A row also needs `pipelines.view` on the pipeline, as [`GET /api/projects/{p}/pipelines/{id}/analytics`](#get-apiprojectsppipelinesidanalytics) does, so at `pipelines.view` Own only pipelines the caller created have rows.
+
+`projects` is one row per project the caller sees with a run in the window, busiest first, at most 100 rows, each with `project`, `runs`, `succeeded`, `canceled`, `completed`, `successRate` and `medianSeconds` over the **current** window only, counted exactly as a bucket's. It is empty with `project`.
+
+The window is found by scanning the runs of the projects it covers, because `runs` has no index on `created_at`, and a health row numbers a project's whole run history although the answer is capped: both are marked `shortcut:` in `store/stats.go` and want a tech-debt row and an index of their own.
+
 ### GET /api/runs/{id}
 
 Permission: `runs.view` in the run's project. A run the caller cannot see is `404 not_found`. Returns the run, its pinned resources, its parameters, its plan and its git statuses. The UI draws the stage graph from the plan.

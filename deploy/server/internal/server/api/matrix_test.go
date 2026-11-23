@@ -402,6 +402,10 @@ func matrixRows() []matrixRow {
 			f.run(nil, false)
 			return "/api/runs?project=matrix", nil
 		}},
+		{"GET", "/api/runs/stats", "yyyynhyy", func(f *fixtures, _ store.User) (string, any) {
+			f.run(nil, false)
+			return "/api/runs/stats?project=matrix", nil
+		}},
 		{"GET", "/api/runs/{id}", "yyyynhyh", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/runs/" + itoa(f.run(nil, false)), nil
 		}},
