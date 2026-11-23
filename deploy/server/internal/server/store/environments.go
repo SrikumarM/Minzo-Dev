@@ -69,6 +69,39 @@ func ListEnvironments(ctx context.Context, db DB, v Visibility, project string, 
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Environment, error) { return scanEnvironment(row) })
 }
 
+// SetEnvironmentProduction sets whether a deploy to environment id is a production deploy, and
+// returns the environment as it now stands. A project may flag several, for regional production
+// environments, so this never clears the flag on the project's other rows.
+func SetEnvironmentProduction(ctx context.Context, db DB, id int64, production bool) (Environment, error) {
+	if err := affected(db.Exec(ctx, "UPDATE environments SET production = $2 WHERE id = $1", id, production)); err != nil {
+		return Environment{}, err
+	}
+	return EnvironmentByID(ctx, db, id)
+}
+
+// EnvironmentIDs returns the ids of every environment of project, in id order, whatever any
+// caller's visibility shows: a reorder names the whole delivery path, so it is checked against
+// all of it.
+func EnvironmentIDs(ctx context.Context, db DB, project string) ([]int64, error) {
+	rows, err := db.Query(ctx, `SELECT e.id FROM environments e JOIN projects p ON p.id = e.project_id
+		WHERE p.name = $1 ORDER BY e.id`, project)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[int64])
+}
+
+// SetEnvironmentOrder renumbers the environments of project from 1 in the order of ids, which the
+// caller has already checked names each of them exactly once. It is one UPDATE, so no reader ever
+// sees half a reorder, and since positions carry no unique constraint (migration 0039) the rows
+// need no particular update order. An id of another project matches no row and is ignored, which
+// is why the API refuses a list that is not the project's own.
+func SetEnvironmentOrder(ctx context.Context, db DB, project string, ids []int64) error {
+	return affected(db.Exec(ctx, `UPDATE environments e SET position = n.position
+		FROM (SELECT id, ordinality AS position FROM unnest($2::bigint[]) WITH ORDINALITY AS t(id, ordinality)) n
+		WHERE e.id = n.id AND e.project_id = (SELECT id FROM projects WHERE name = $1)`, project, ids))
+}
+
 // Deployment is one deployment job: the instances of a deployment job of one run's stage that
 // targeted an environment.
 type Deployment struct {

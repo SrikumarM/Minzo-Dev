@@ -541,7 +541,7 @@ func TestMigrateAttempts(t *testing.T) {
 	}
 	var after int64
 	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&after)
-	if after != version+9 { // 0013, 0014, 0015, 0021, 0023, 0024, 0025, 0035 and 0037 each bump it
+	if after != version+10 { // 0013, 0014, 0015, 0021, 0023, 0024, 0025, 0035, 0037 and 0041 each bump it
 		t.Errorf("rbac_state version %d, was %d", after, version)
 	}
 }
@@ -647,7 +647,7 @@ func TestMigrateTokensMerge(t *testing.T) {
 	var audits int
 	pool.QueryRow(ctx, `SELECT (SELECT version FROM rbac_state),
 		(SELECT count(*) FROM audit_log WHERE action = 'robot.create' AND target_type = 'robot')`).Scan(&after, &audits)
-	if after != version+2 || audits != 1 { // 0035 and 0037 each bump it
+	if after != version+3 || audits != 1 { // 0035, 0037 and 0041 each bump it
 		t.Errorf("rbac_state version %d, was %d; %d robot.create rows kept", after, version, audits)
 	}
 }
@@ -671,6 +671,35 @@ func TestMigrateAgentVersionsGrant(t *testing.T) {
 	got, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil || strings.Join(got, ", ") != "publisher all" {
 		t.Errorf("agents.versions grants %q, %v; want only publisher all", got, err)
+	}
+	var after int64
+	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&after)
+	if after != before+2 { // 0037 and 0041 each bump it
+		t.Errorf("rbac_state version %d, was %d; a new permission must bump it so replicas reload", after, before)
+	}
+}
+
+// TestMigrateEnvironmentsEditGrant covers migration 0041's grant path: environments.edit goes to
+// every role that holds environments.create, at the same scope, because whoever may add an
+// environment to a project's delivery path may also place it and flag it production. Admin needs
+// no row; it holds the whole catalogue.
+func TestMigrateEnvironmentsEditGrant(t *testing.T) {
+	pool, _ := migratedBefore(t, "0041")
+	if _, err := pool.Exec(ctx, `INSERT INTO roles (id, name) VALUES ('envs', 'Envs'), ('checks', 'Checks');
+		INSERT INTO role_grants VALUES ('envs', 'environments.create', 'own'),
+			('checks', 'environments.checks.edit', 'all')`); err != nil {
+		t.Fatal(err)
+	}
+	var before int64
+	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&before)
+	if _, err := store.Migrate(ctx, pool, migrations.FS); err != nil {
+		t.Fatal(err)
+	}
+	rows, _ := pool.Query(ctx, `SELECT role_id || ' ' || scope FROM role_grants
+		WHERE permission = 'environments.edit' ORDER BY role_id`)
+	got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || strings.Join(got, ", ") != "envs own" {
+		t.Errorf("environments.edit grants %q, %v; want only envs own", got, err)
 	}
 	var after int64
 	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&after)

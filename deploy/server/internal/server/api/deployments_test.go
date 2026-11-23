@@ -176,4 +176,22 @@ func TestCurrentDeployments(t *testing.T) {
 	if c := own.Items; len(c) != 1 || len(c[0].Cells) != 1 || c[0].Cells["production"].Live.RunID != r3.ID || c[0].Cells["production"].Mixed != nil {
 		t.Fatalf("dev.tan's answer %s", body)
 	}
+
+	// The columns follow the project's delivery path, not creation order: a reorder that puts
+	// production first is answered in that order, and the ids alone no longer decide it.
+	e.call("PUT", "/api/projects/platform/environments/order", map[string]any{"ids": []int64{production.ID, staging.ID}}).
+		want(http.StatusNoContent)
+	var after struct {
+		Environments []struct {
+			ID   int64
+			Name string
+		}
+	}
+	body = e.call("GET", "/api/projects/platform/deployments/current", nil).want(http.StatusOK).Body
+	if err := json.Unmarshal(body.Bytes(), &after); err != nil {
+		t.Fatal(err)
+	}
+	if n := after.Environments; len(n) != 2 || n[0].Name != "production" || n[1].Name != "staging" {
+		t.Fatalf("columns after the reorder %s", body)
+	}
 }

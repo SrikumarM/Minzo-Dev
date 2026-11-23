@@ -234,6 +234,115 @@ func TestEnvironmentDeliveryPath(t *testing.T) {
 	}
 }
 
+// TestEnvironmentEdit covers the two routes that change an environment after it was created: the
+// production flag of one environment, and a project's whole delivery path in one request. A
+// reorder is all or nothing, so every list that is not exactly the project's environments is
+// refused before a row is written.
+func TestEnvironmentEdit(t *testing.T) {
+	e := newEnv(t)
+	tok := e.token(e.user("admin", global("admin")))
+	store.CreateProject(ctx, e.pool, "platform")
+	store.CreateProject(ctx, e.pool, "payments")
+	create := func(project, name string) int64 {
+		t.Helper()
+		got := e.do(req{method: "POST", path: "/api/environments", body: map[string]any{"project": project, "name": name},
+			bearer: tok}).want(http.StatusCreated).json()
+		return int64(got["id"].(float64))
+	}
+	staging, release, qa := create("platform", "staging"), create("platform", "release"), create("platform", "qa")
+	other := create("payments", "prod-eu")
+
+	// The flag, on an environment whose name no backfill would have matched.
+	patch := func(id int64, body any) resp {
+		t.Helper()
+		return e.do(req{method: "PATCH", path: "/api/environments/" + itoa(id), body: body, bearer: tok})
+	}
+	if got := patch(release, map[string]any{"production": true}).want(http.StatusOK).json(); got["production"] != true ||
+		got["name"] != "release" || got["position"] != float64(2) {
+		t.Fatalf("release after the patch: %v", got)
+	}
+	// Setting one environment's flag leaves the project's others alone: a project may flag several.
+	if got := patch(qa, map[string]any{"production": true}).want(http.StatusOK).json(); got["production"] != true {
+		t.Fatalf("qa after the patch: %v", got)
+	}
+	if got := patch(release, map[string]any{"production": false}).want(http.StatusOK).json(); got["production"] != false {
+		t.Fatalf("release after clearing the flag: %v", got)
+	}
+	if r := patch(release, map[string]any{}); r.want(http.StatusBadRequest).code() != "bad_request" {
+		t.Fatalf("a patch with no production: %s", r.Body.String())
+	}
+	for _, body := range []any{map[string]any{"name": "renamed"}, map[string]any{"position": 1},
+		map[string]any{"production": "yes"}} {
+		if r := patch(release, body); r.want(http.StatusBadRequest).code() != "bad_request" {
+			t.Fatalf("patch %v: %s", body, r.Body.String())
+		}
+	}
+	e.do(req{method: "PATCH", path: "/api/environments/" + itoa(qa+1000), body: map[string]any{"production": true},
+		bearer: tok}).want(http.StatusNotFound)
+
+	// The reorder. The path was staging, release, qa; it becomes qa, staging, release.
+	order := func(ids ...int64) resp {
+		t.Helper()
+		return e.do(req{method: "PUT", path: "/api/projects/platform/environments/order",
+			body: map[string]any{"ids": ids}, bearer: tok})
+	}
+	order(qa, staging, release).want(http.StatusNoContent)
+	positions := func(project string) string {
+		t.Helper()
+		var l struct{ Items []map[string]any }
+		json.Unmarshal(e.do(req{method: "GET", path: "/api/environments?project=" + project, bearer: tok}).
+			want(http.StatusOK).Body.Bytes(), &l)
+		var out []string
+		for _, it := range l.Items {
+			out = append(out, fmt.Sprintf("%s:%v", it["name"], it["position"]))
+		}
+		return fmt.Sprint(out)
+	}
+	// The list stays in id order, because its page cursor is the id; the positions are the path.
+	if got := positions("platform"); got != "[staging:2 release:3 qa:1]" {
+		t.Fatalf("platform after the reorder: %s", got)
+	}
+	// Every refused list: a partial one, a duplicate, an id of another project, an empty list and
+	// a body with no ids at all. None of them moves a position.
+	for _, bad := range [][]int64{{staging, release}, {staging, release, release}, {staging, release, other},
+		{staging, release, qa, other}, {}} {
+		if r := order(bad...); r.want(http.StatusBadRequest).code() != "bad_request" {
+			t.Fatalf("order %v: %s", bad, r.Body.String())
+		}
+	}
+	if r := e.do(req{method: "PUT", path: "/api/projects/platform/environments/order", body: map[string]any{},
+		bearer: tok}); r.want(http.StatusBadRequest).code() != "bad_request" {
+		t.Fatalf("an order with no ids: %s", r.Body.String())
+	}
+	if got := positions("platform"); got != "[staging:2 release:3 qa:1]" {
+		t.Fatalf("a refused reorder moved a position: %s", got)
+	}
+	// A project with no environment has nothing to order, and the other project is untouched.
+	store.CreateProject(ctx, e.pool, "empty")
+	if r := e.do(req{method: "PUT", path: "/api/projects/empty/environments/order", body: map[string]any{"ids": []int64{}},
+		bearer: tok}); r.want(http.StatusBadRequest).code() != "bad_request" {
+		t.Fatalf("a project with no environment: %s", r.Body.String())
+	}
+	if got := positions("payments"); got != "[prod-eu:1]" {
+		t.Fatalf("payments after platform was reordered: %s", got)
+	}
+
+	// At Own there is no single environment to own: the whole path moves at once, so the reorder
+	// is refused, while the flag of an environment the caller created is theirs to set.
+	e.scopedRole("envedit", "environments.view all", "environments.create own", "environments.edit own")
+	own := e.token(e.user("ops.own", global("envedit")))
+	mine := e.do(req{method: "POST", path: "/api/environments", body: map[string]any{"project": "payments", "name": "prod-us"},
+		bearer: own}).want(http.StatusCreated).json()
+	if r := e.do(req{method: "PUT", path: "/api/projects/payments/environments/order",
+		body: map[string]any{"ids": []int64{other, int64(mine["id"].(float64))}}, bearer: own}); r.want(http.StatusForbidden).code() != "own_scope" {
+		t.Fatalf("a reorder at Own: %s", r.Body.String())
+	}
+	e.do(req{method: "PATCH", path: "/api/environments/" + itoa(int64(mine["id"].(float64))),
+		body: map[string]any{"production": true}, bearer: own}).want(http.StatusOK)
+	e.do(req{method: "PATCH", path: "/api/environments/" + itoa(other), body: map[string]any{"production": true},
+		bearer: own}).want(http.StatusForbidden)
+}
+
 // TestEnvironmentOwnership covers plan R18, R19 and R20 for environments: create records the
 // creator, and under environments.view at Own the list and reads hold only the caller's own.
 func TestEnvironmentOwnership(t *testing.T) {

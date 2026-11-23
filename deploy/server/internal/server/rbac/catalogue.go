@@ -30,6 +30,7 @@ const (
 	ApprovalsDecide           Permission = "approvals.decide"
 	EnvironmentsView          Permission = "environments.view"
 	EnvironmentsCreate        Permission = "environments.create"
+	EnvironmentsEdit          Permission = "environments.edit"
 	EnvironmentsChecksEdit    Permission = "environments.checks.edit"
 	EnvironmentsResourcesEdit Permission = "environments.resources.edit"
 	TemplatesView             Permission = "templates.view"
@@ -174,6 +175,7 @@ var Catalogue = []Entry{
 	{ApprovalsDecide, "Approvals", "Pipelines", "Approve or reject releases", Project, false},
 	{EnvironmentsView, "Environments", "Environments", "View environments", Project, true},
 	{EnvironmentsCreate, "Environments", "Environments", "Create environments", Project, true},
+	{EnvironmentsEdit, "Environments", "Environments", "Reorder the delivery path and set the production flag", Project, true},
 	{EnvironmentsChecksEdit, "Environments", "Environments", "Edit approvals and checks", Project, true},
 	{EnvironmentsResourcesEdit, "Environments", "Environments", "Edit and remove resources", Project, true},
 	{TemplatesView, "Templates", "Templates", "View template libraries and their history", Global, true},

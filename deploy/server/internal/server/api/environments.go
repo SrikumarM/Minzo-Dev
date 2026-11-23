@@ -5,6 +5,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 	"minzo.dev/minzo/internal/server/checks"
@@ -182,6 +183,95 @@ func (s *Server) createEnvironment(c *call) error {
 		return err
 	}
 	writeJSON(c.w, http.StatusCreated, toEnvironment(e))
+	return nil
+}
+
+// updateEnvironment sets an environment's production flag. That flag, not the environment's name,
+// is what the dashboard counts production deploys by, and migration 0039 could only guess it from
+// the name: a project whose production environment answers to none of the four names it knows came
+// out of the upgrade with the flag nowhere, and before this route only SQL could say so. The name
+// stays as created, and the position moves through the order route, which takes the whole path at
+// once.
+func (s *Server) updateEnvironment(c *call) error {
+	var b struct{ Production *bool }
+	if err := decode(c, &b); err != nil {
+		return err
+	}
+	if b.Production == nil {
+		return badRequest("send production")
+	}
+	e, err := s.pathEnvironment(c, rbac.EnvironmentsEdit)
+	if err != nil {
+		return err
+	}
+	var out store.Environment
+	err = s.tx(c, func(tx pgx.Tx) (err error) {
+		if out, err = store.SetEnvironmentProduction(c.ctx(), tx, e.ID, *b.Production); err != nil {
+			return err
+		}
+		return c.audit(tx, "environment.update", "environment", itoa(out.ID), map[string]any{"project": out.Project,
+			"name": out.Name, "production": out.Production})
+	})
+	if errors.Is(err, store.ErrNotFound) {
+		return notFound("environment")
+	}
+	if err != nil {
+		return err
+	}
+	writeJSON(c.w, http.StatusOK, toEnvironment(out))
+	return nil
+}
+
+// setEnvironmentOrder renumbers a project's delivery path from the posted ids, from 1 in the order
+// they are listed. The whole path travels in one request and one UPDATE applies it, so no reader
+// ever sees half a reorder.
+//
+// The list must name each of the project's environments exactly once. A partial list is refused
+// rather than renumbered, because the environments it leaves out would keep positions that mean
+// nothing next to the new ones; a duplicate id and an id of another project are refused for the
+// same reason, and an empty list has nothing to say. All four are 400: the ids are the caller's
+// own project's, so naming what is wrong with them tells them nothing they could not list.
+func (s *Server) setEnvironmentOrder(c *call) error {
+	var b struct{ IDs []int64 }
+	if err := decode(c, &b); err != nil {
+		return err
+	}
+	project := c.r.PathValue("p")
+	// The whole path moves at once, so there is no one item to own: a caller who holds
+	// environments.edit only at Own is refused rather than reordering a path they half own.
+	if err := access(c, rbac.EnvironmentsEdit, project, false, "project"); err != nil {
+		return err
+	}
+	err := s.tx(c, func(tx pgx.Tx) error {
+		// Read inside the transaction the UPDATE runs in, so the list is checked against the rows
+		// it will renumber.
+		ids, err := store.EnvironmentIDs(c.ctx(), tx, project)
+		if err != nil {
+			return err
+		}
+		if len(ids) == 0 {
+			return badRequest("project %q has no environment to order", project)
+		}
+		// ids comes back in id order, so a sorted copy of the body equals it only when the body
+		// names every environment once.
+		if !slices.Equal(ids, slices.Sorted(slices.Values(b.IDs))) {
+			return badRequest("ids must name each of the %d environments of project %q exactly once", len(ids), project)
+		}
+		if err := store.SetEnvironmentOrder(c.ctx(), tx, project, b.IDs); err != nil {
+			return err
+		}
+		// The row's target is the project, by its id as project.create records it, so the audit
+		// log's target filter finds both.
+		id, err := store.ProjectID(c.ctx(), tx, project)
+		if err != nil {
+			return err
+		}
+		return c.audit(tx, "environment.reorder", "project", itoa(id), map[string]any{"project": project, "ids": b.IDs})
+	})
+	if err != nil {
+		return err
+	}
+	c.w.WriteHeader(http.StatusNoContent)
 	return nil
 }
 

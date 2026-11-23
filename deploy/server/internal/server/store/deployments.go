@@ -24,13 +24,16 @@ type DeploymentCell struct {
 	TargetRuns []int64
 }
 
-// CurrentDeployments returns the environments of project in id order, its deployment cells by
+// CurrentDeployments returns the environments of project in delivery-path order, its deployment cells by
 // pipeline and environment id, and by id every run the cells name and the source run of each
 // redeploy among them. A deployment to an environment name the project has no row for is left out.
 // shortcut: groups the project's whole deployment history on each call, write a current-deployment
 // row on completion when p95 passes 100 ms (TD-88).
 func CurrentDeployments(ctx context.Context, db DB, project string) ([]Environment, []DeploymentCell, map[int64]Run, error) {
-	rows, err := db.Query(ctx, "SELECT "+environmentCols+" WHERE p.name = $1 ORDER BY e.id", project)
+	// (position, id): the client draws one column per environment in the order it gets them, and
+	// that is the project's delivery path (migration 0039). Two environments may share a position,
+	// so the id breaks the tie and the order is total.
+	rows, err := db.Query(ctx, "SELECT "+environmentCols+" WHERE p.name = $1 ORDER BY e.position, e.id", project)
 	if err != nil {
 		return nil, nil, nil, err
 	}
