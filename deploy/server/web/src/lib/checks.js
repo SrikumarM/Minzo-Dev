@@ -36,6 +36,31 @@ const initials = (name) =>
 
 const branch = (ref) => ref.replace(/^refs\/heads\//, '');
 
+// fullRef is the ref the server stores for an entry of a ref list: one without refs/ becomes
+// refs/heads/<entry>, as DecodeBranchControl does (internal/server/checks/checks.go). Letter case
+// is kept, since refs/heads/Main and refs/heads/main are two branches.
+export const fullRef = (ref) => (ref.trim().startsWith('refs/') ? ref.trim() : 'refs/heads/' + ref.trim());
+
+// mergeBranches adds branch names picked from a repository to the typed lines of allowedBranches,
+// each as the full ref the server would store, and returns the new lines. Every line the user
+// typed is left exactly as typed, so a glob such as refs/heads/release/* survives; a blank line is
+// filled before a line is appended, so the first pick replaces the empty line a new check starts
+// with. A name already in the list, typed short or in full, is not added again - but a glob that
+// would cover it is not read as having it, since only the server's matcher knows what it covers.
+export function mergeBranches(lines, picked) {
+  const out = [...(lines ?? [])];
+  const have = new Set(out.filter((l) => l.trim()).map(fullRef));
+  for (const name of picked) {
+    const ref = fullRef(name);
+    if (!name.trim() || have.has(ref)) continue;
+    have.add(ref);
+    const blank = out.findIndex((l) => !l.trim());
+    if (blank < 0) out.push(ref);
+    else out[blank] = ref;
+  }
+  return out;
+}
+
 // checkRow is a check's row of the "Check execution order" table (plan R91): display name, type,
 // timeout or a dash, and details; an approval lists its approvers (users, then roles by name from
 // roleName) with the first four as initials and the rest counted in more.

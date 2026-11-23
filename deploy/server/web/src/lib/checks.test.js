@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkErrors, checkRow, freeKinds, move, newCheck, toBody } from './checks.js';
+import { checkErrors, checkRow, freeKinds, fullRef, mergeBranches, move, newCheck, toBody } from './checks.js';
 
 test('a 422 from POST checks lands on the check it names, by position from 0', () => {
   // api.js capitalises the server message and ends it with a full stop.
@@ -89,4 +89,33 @@ test('Add new offers only the kinds the environment does not have yet, in catalo
   assert.deepEqual(freeKinds(have), ['required_template', 'exclusive_lock']);
   assert.deepEqual(freeKinds([]), ['branch_control', 'required_template', 'approval', 'exclusive_lock']);
   assert.deepEqual(freeKinds([...have, { kind: 'required_template' }, { kind: 'exclusive_lock' }]), []);
+});
+
+test('a picked branch joins the typed list as the full ref the server stores', () => {
+  // A new branch_control check starts with one empty line, which the first pick fills.
+  assert.deepEqual(mergeBranches(newCheck('branch_control').config.allowedBranches, ['main']), ['refs/heads/main']);
+  assert.deepEqual(mergeBranches(['refs/heads/main'], ['release/1.2']), ['refs/heads/main', 'refs/heads/release/1.2']);
+  assert.deepEqual(mergeBranches([], ['main', 'develop']), ['refs/heads/main', 'refs/heads/develop']);
+  // The server stores refs/heads/<name>, so the picker inserts what the user would have typed.
+  assert.equal(fullRef('main'), 'refs/heads/main');
+  assert.equal(fullRef(' release/1.2 '), 'refs/heads/release/1.2');
+  assert.equal(fullRef('refs/tags/v1'), 'refs/tags/v1');
+});
+
+test('a branch already in the list is not added a second time, however it was typed', () => {
+  assert.deepEqual(mergeBranches(['main'], ['main']), ['main']);
+  assert.deepEqual(mergeBranches([' main '], ['main']), [' main ']);
+  assert.deepEqual(mergeBranches(['refs/heads/main'], ['main']), ['refs/heads/main']);
+  assert.deepEqual(mergeBranches(['refs/heads/main'], ['main', 'main']), ['refs/heads/main']);
+  assert.deepEqual(mergeBranches([''], ['main', 'main']), ['refs/heads/main']);
+  // A ref is case-sensitive: Main and main are two branches.
+  assert.deepEqual(mergeBranches(['refs/heads/Main'], ['main']), ['refs/heads/Main', 'refs/heads/main']);
+});
+
+test('merging keeps every typed line, globs included, and fills a blank line first', () => {
+  // Only the server matches a glob, so release/1 is added beside the glob that may cover it.
+  assert.deepEqual(mergeBranches(['refs/heads/release/*'], ['release/1']), ['refs/heads/release/*', 'refs/heads/release/1']);
+  assert.deepEqual(mergeBranches(['main', '', 'refs/tags/v1'], ['develop']), ['main', 'refs/heads/develop', 'refs/tags/v1']);
+  assert.deepEqual(mergeBranches(['main'], []), ['main']);
+  assert.deepEqual(mergeBranches(['main'], ['']), ['main']);
 });

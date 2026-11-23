@@ -57,6 +57,7 @@ var anyCaseCalls = []anyCaseCall{
 	{"GET", "/api/runs/facets", "/api/runs/facets?project={P}", nil},
 	{"GET", "/api/runs/stats", "/api/runs/stats?project={P}", nil},
 	{"GET", "/api/environments", "/api/environments?project={P}", nil},
+	{"PUT", "/api/projects/{p}/environments/order", "/api/projects/{P}/environments/order", map[string]any{"ids": []int64{}}},
 	{"GET", "/api/projects/{p}/notifications/channels", "/api/projects/{P}/notifications/channels", nil},
 	{"POST", "/api/projects/{p}/notifications/channels", "/api/projects/{P}/notifications/channels", map[string]any{}},
 	{"PATCH", "/api/projects/{p}/notifications/channels/{id}", "/api/projects/{P}/notifications/channels/999", map[string]any{"enabled": false}},

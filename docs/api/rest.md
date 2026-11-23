@@ -97,7 +97,7 @@ Every error has the same body:
 | 409 | `pipeline_disabled` | A queue or redeploy on a disabled pipeline ([POST …/disable](#post-apiprojectsppipelinesiddisable)) |
 | 413 | `too_large` | A webhook delivery over 25 MiB ([Webhooks](#webhooks)), a secure file over 1 MiB ([/api/secure-files](#apisecure-files)) |
 | 422 | `unprocessable` | The request is valid JSON but cannot be processed: pipeline compile errors, a parameter value not allowed, a branch that cannot be queued, a pipeline's connection that is not a git kind, a repository that cannot be read, invalid check config, a secure file name that is not a valid file name or is all digits |
-| 429 | `rate_limited` | Login or password-change rate limit ([../rbac.md](../rbac.md#login-rate-limit)), or the repository list limit of the New pipeline wizard ([GET /api/connections/{id}/repositories](#get-apiconnectionsidrepositories)) |
+| 429 | `rate_limited` | Login or password-change rate limit ([../rbac.md](../rbac.md#login-rate-limit)), or the repository list limit of the New pipeline wizard ([GET /api/connections/{id}/repositories](#get-apiconnectionsidrepositories)), which the Branch control picker shares ([GET /api/environments/{id}/repositories](#get-apienvironmentsidrepositories)) |
 | 500 | `internal` | An unexpected failure. The body carries no detail; the server log has it |
 | 502 | `bad_gateway` | The fetch from the git host failed while a run was being queued |
 | 502 | `host_unreachable` | The git host did not answer a repository list or a pipeline check of the New pipeline wizard ([New pipeline wizard](#new-pipeline-wizard)) |
@@ -859,10 +859,10 @@ Permission: `pipelines.create` in `{p}`. Checks what the wizard is about to regi
 **Repository.** `{"connection": "app-repos", "repo": "platform/orders-api"}` runs `git ls-remote` against the repository, without a clone:
 
 ```json
-{"defaultBranch": "main", "branches": ["main", "release/1.0"]}
+{"defaultBranch": "main", "branches": ["main", "release/1.0"], "truncated": false}
 ```
 
-`branches` holds up to 50 short names, the default branch always among them. The default branch is the one the host's HEAD names; when it names none, `main`, then `master`, then the first branch. An empty repository answers `""` and `[]`.
+`branches` holds up to 50 short names, the default branch always among them, and `truncated` is `true` when the repository has more. The default branch is the one the host's HEAD names; when it names none, `main`, then `master`, then the first branch. An empty repository answers `""` and `[]`.
 
 **File.** `{"connection": "app-repos", "repo": "platform/orders-api", "branch": "main", "yamlPath": "pipeline.yml"}` fetches the branch into a throwaway mirror, reads the file at its head, and compiles it:
 
@@ -979,14 +979,14 @@ Permission: `runs.view` (since 2026-11-23). The run statistics the Dashboard dra
 | `project` | Optional. The project to cover. Left out: every project the caller sees |
 | `days` | Optional. `7` or `30`, the windows the Dashboard offers; the default is `7`. Another value is `400 bad_request` |
 | `tz` | Optional. The time zone the days are cut in, as PostgreSQL names it (an IANA name such as `Asia/Kuala_Lumpur`, or a zone abbreviation). The default is `UTC`. A zone the server does not know, or one over 64 bytes, is `400 bad_request` |
-| `environment` | Optional. The environment name the `deploys` count measures, compared in any letter case; the default is `production`. Over 200 bytes is `400 bad_request` |
+
+There is **no** `environment` parameter. `deploys` counts the deploys to the environments a project has flagged `production` ([POST /api/environments](#post-apienvironments), [PATCH /api/environments/{id}](#patch-apienvironmentsid)), so the figure follows the flag and not a name. The parameter and the `window.environment` it echoed were removed on 2026-11-23: a name override re-opened the bug the flag exists to close, where a project whose production environment is called `prod`, `live` or anything in another language counted nought, and one name cannot describe a project that flags several. A request that still sends `?environment=` is answered as if it had not; it is not refused.
 
 **The days are the caller's days, not the server's.** A bucket holds the runs created between midnight and midnight in `tz`, and the series ends with today in `tz`, so a browser that sends its own zone sees the same "last 7 days" the user would count. `from` and `to` are the first and last local date of the window.
 
 ```json
 {
-  "window": {"days": 7, "from": "2026-11-17", "to": "2026-11-23", "timeZone": "Asia/Kuala_Lumpur",
-             "environment": "production"},
+  "window": {"days": 7, "from": "2026-11-17", "to": "2026-11-23", "timeZone": "Asia/Kuala_Lumpur"},
   "current":  {"runs": 118, "succeeded": 107, "failed": 9, "canceled": 2, "completed": 118,
                "successRate": 92.24, "medianSeconds": 425.0, "p95Seconds": 806.5,
                "deploys": 4, "timeToFixSeconds": 5100.0},
@@ -1020,7 +1020,7 @@ Each bucket, and each of `current` and `previous`, holds:
 | `completed` | Of them, those that have completed |
 | `successRate` | `succeeded` out of `completed` **less** `canceled`, as a percentage; `null` when that is nought. A canceled run is nobody's failure, so it is out of the denominator, as it is in a health row and in the failure streaks the Pipelines screen counts. **Never 0 for an empty day**, because nought runs is not a failed day |
 | `medianSeconds`, `p95Seconds` | The 50th and 95th percentile of the durations of the bucket's runs that started and finished, from one `percentile_cont(ARRAY[0.5, 0.95])`. `null` when none did, which is not the same as a run that took no time |
-| `deploys` | Of them, those with a deployment job to `environment` that passed, counted once per run however many targets or matrix legs it deployed to |
+| `deploys` | Of them, those with a passed deployment job to an environment of the run's project flagged `production`, counted once per run however many production environments, targets or matrix legs it deployed to |
 | `timeToFixSeconds` | The median time a failure took to be fixed, over the fixes that **landed** in the bucket; `null` when none did |
 
 **How a fix is paired.** The first failure of each failure streak is paired with the first later run of the same pipeline **and branch** that did not fail **and** finished after it, and the pair is filed under the day that fix finished. A streak is counted as the Pipelines screen counts one: completed runs that are not redeploys, did not end `Canceled`, and were not stopped by a check. A failure nothing has fixed yet is in no median, so this number never rises just because a pipeline is still broken; nor can it be negative, because a run that had already passed while the failure was still going, or before a [rerun](#post-apirunsidstagesnamererun) failed it again, never left the branch red. Two edges: a streak that began more than 30 days before the series is missed, and at `runs.view` Own the fix is the next success the **caller** can see, which is the only run they may be told about.
@@ -1029,7 +1029,7 @@ Each bucket, and each of `current` and `previous`, holds:
 
 `projects` is one row per project the caller sees with a run in the window, busiest first, at most 100 rows, each with `project`, `runs`, `succeeded`, `canceled`, `completed`, `successRate` and `medianSeconds` over the **current** window only, counted exactly as a bucket's. It is empty with `project`.
 
-The window is found by scanning the runs of the projects it covers, because `runs` has no index on `created_at`, and a health row numbers a project's whole run history although the answer is capped: both are marked `shortcut:` in `store/stats.go` and want a tech-debt row and an index of their own.
+The day sums seek `runs_created_at_idx` (migration 0040), but the time-to-fix pairing bounds its runs on `runs.finished_at`, which has no index, so that pass still scans the runs of the projects it covers ([TD-290](../tech-debt.md#register)); and a health row numbers a project's whole run history although the answer is capped ([TD-291](../tech-debt.md#register)). Both are marked `shortcut:` in `store/stats.go`.
 
 ### GET /api/runs/{id}
 
@@ -1756,13 +1756,16 @@ An environment belongs to a project, so its permissions are judged in that proje
 Permission: `environments.view`, globally or in some project. The environments the caller sees, in the projects where they hold `environments.view`. Paginated, in id order. `?project=` (since M14b) lists only that project's environments.
 
 ```json
-{"items": [{"id": 7, "project": "platform", "name": "production", "resources": 12, "createdAt": "2026-10-20T08:40:02Z",
+{"items": [{"id": 7, "project": "platform", "name": "production", "position": 2, "production": true,
+            "resources": 12, "createdAt": "2026-10-20T08:40:02Z",
             "lastDeployment": {"id": 905, "runId": 1180, "buildNumber": "20261018.1", "sourceMessage": "Fix login redirect",
                                "pipeline": "dotnet-iis-app", "stage": "Deploy_production", "job": "DeployIIS",
                                "status": "completed", "result": "Succeeded", "requestedBy": "lee.release",
                                "startedAt": "2026-10-18T14:00:05Z", "finishedAt": "2026-10-18T14:21:30Z"}}],
  "nextCursor": null}
 ```
+
+`position` (since 2026-11-23) is an integer from 1: the environment's place in its project's delivery path. Two environments of a project may share one. The list stays in **id** order, because the page's cursor is the id, so a client that draws the path sorts the items it got by `(position, id)`. `production` (since 2026-11-23) is a boolean: a deploy to this environment is a production deploy, which is what the Dashboard's production deploys figure counts ([GET /api/runs/stats](#get-apirunsstats)). A project may have several production environments, for regional ones.
 
 `resources` counts the environment's resources. `lastDeployment` (since M14b) is the newest deployment to the environment of a run the caller sees under `runs.view`, as an item of [GET /api/environments/{id}/deployments](#get-apienvironmentsiddeployments), or `null` when there is none. There is no count of checks; the checks route lists them.
 
@@ -1771,10 +1774,36 @@ Permission: `environments.view`, globally or in some project. The environments t
 Permission: `environments.create` in the project. The caller becomes the environment's creator, so it is theirs at Own.
 
 ```json
-{"name": "production", "project": "platform"}
+{"name": "production", "project": "platform", "production": true}
 ```
 
-A name follows the project name rule: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit. It keeps the case typed and is unique in its project without regard to case. Response `201 Created` with the environment, `lastDeployment` `null`. Errors: `400 bad_request` (name), `403 forbidden` (the caller holds `environments.view` in the project but not `environments.create`), `404 not_found` (no such project, or one where the caller holds no `environments.view`), `409 conflict` (the name exists in the project in any case; names ignore case). Audited as `environment.create`.
+A name follows the project name rule: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit. It keeps the case typed and is unique in its project without regard to case. `production` (since 2026-11-23) is optional and `false` by default: a deploy to this environment is a production deploy, and a project may have several such environments. `position` is **not** accepted — the server appends the environment to the end of its project's delivery path, since at creation there is nothing to place it against, and a body that carries one is `400 bad_request`; [PUT /api/projects/{p}/environments/order](#put-apiprojectspenvironmentsorder) moves it afterwards.
+
+Response `201 Created` with the environment, carrying its `position` and `production` and `lastDeployment` `null`. Errors: `400 bad_request` (name, or an unexpected field such as `position`), `403 forbidden` (the caller holds `environments.view` in the project but not `environments.create`), `404 not_found` (no such project, or one where the caller holds no `environments.view`), `409 conflict` (the name exists in the project in any case; names ignore case). Audited as `environment.create`, whose details carry `project`, `name`, `position` and `production`.
+
+### PATCH /api/environments/{id}
+
+Permission: `environments.edit` in the environment's project (since 2026-11-23); at Own, only on an environment the caller created (else `403 own_scope`). Sets the environment's `production` flag, the one field of an existing environment this route changes.
+
+```json
+{"production": true}
+```
+
+`production` is required; a body without it is `400 bad_request`, and so is any other field. The flag is what the Dashboard's production deploys figure is counted by, and migration 0039 could only guess it from the name, so a project whose production environment is called `prod-eu`, `release` or anything in another language sets it here. Several environments of one project may carry it, and this route never clears it on the others. An environment's name does not change, and its `position` moves through [PUT /api/projects/{p}/environments/order](#put-apiprojectspenvironmentsorder), which takes the whole path at once.
+
+Response `200 OK` with the environment as [GET /api/environments](#get-apienvironments) returns it, `lastDeployment` `null`. Errors: `400 bad_request`, `403 forbidden`, `404 not_found` (no such environment, or one the caller cannot see). Audited as `environment.update`, whose details carry `project`, `name` and `production`.
+
+### PUT /api/projects/{p}/environments/order
+
+Permission: `environments.edit` in project `{p}` (since 2026-11-23). Renumbers the project's delivery path: the environments take `position` 1, 2, 3… in the order their ids are listed. One transaction applies the whole list, so no reader ever sees half a reorder. At Own the reorder is refused with `403 own_scope`: the whole path moves at once, so there is no single environment to own.
+
+```json
+{"ids": [12, 7, 9]}
+```
+
+The list must name **each** of the project's environments exactly once. A partial list, a duplicate id, an id of another project, an empty list and a missing `ids` are each `400 bad_request`, and nothing is written: the environments a partial list left out would keep positions that mean nothing beside the new ones.
+
+Response `204 No Content`; the caller already knows the order it sent. Errors: `400 bad_request`, `403 forbidden` (`own_scope` included), `404 not_found` (no such project, or one where the caller holds no `environments.view`). Audited as `environment.reorder` on the project, whose details carry `project` and the `ids` in their new order.
 
 ### GET /api/environments/{id}/checks
 
@@ -1807,6 +1836,34 @@ Permission: `environments.checks.edit` in the environment's project; at Own, onl
 ```
 
 Response `200 OK` with the stored list. The server fills the approval defaults (`minApprovals` 1, `allowRequester` false, `timeoutMinutes` 1440) and writes a `branch_control` entry without `refs/` as `refs/heads/<entry>`. Error: `422 unprocessable`, with the stored list unchanged, for an unknown `kind`, a `config` that breaks its kind's schema or has an unknown field, two checks of one kind, an `approval` with no `approverRoles` and no `approverUsers`, an `approverRoles` entry that names no role, an `approverUsers` entry that names no user, or `timeoutMinutes` outside 1 to 43200. Since roles can be created and deleted (M14b), `approverRoles` is checked against the roles that exist when the list is saved, and a role that an approval check names cannot be deleted ([DELETE /api/roles/{id}](#apiroles)). Every validation error here is `422`, a role id included; the M14b plan's R30 said `400` for an unknown role, but the checks contract stays `422`. Audited as `environment.checks.update` with the old and the new list. Config schemas: [../environments-and-approvals.md](../environments-and-approvals.md#3-checks).
+
+### GET /api/environments/{id}/repositories
+
+Permission: `environments.checks.edit` in the environment's project, at Own only on an environment the caller created, and the connection the query names must be in the same project and visible under `connections.view` (at Own, one the caller created). The Branch control picker browses with it, so the refs a check allows are chosen from the repositories a connection can see instead of typed from memory. `connection` is the connection's name and is required (`400 bad_request` without it); a connection the caller cannot see, or one of another project, is `404 not_found`.
+
+The query, the answer and the errors are those of [GET /api/connections/{id}/repositories](#get-apiconnectionsidrepositories), including `listable: false` for a kind with no list API, and the two share one limit of 30 list calls a minute per user.
+
+### POST /api/environments/{id}/branches
+
+Permission: that of [GET /api/environments/{id}/repositories](#get-apienvironmentsidrepositories) above. Answers the branches of one repository of the connection, read with `git ls-remote` and without a clone, so the repository need not have been used before. It writes nothing and pins nothing. Body:
+
+```json
+{"connection": "app-repos", "repo": "platform/orders-api"}
+```
+
+```json
+{"defaultBranch": "main", "branches": ["main", "release/1.0"], "truncated": false}
+```
+
+`branches` holds up to 50 short names, sorted, the default branch always among them, and `truncated` is `true` when the repository has more: a `release/*` branch can fall past the cut, and the picker then says so, since the textarea still takes a ref or a pattern the picker does not reach. The default branch is the one the host's HEAD names; when it names none, `main`, then `master`, then the first branch. An empty repository answers `""` and `[]`.
+
+| Status | When |
+|---|---|
+| `400 bad_request` | No `connection` or no `repo`, or a `repo` that is not a valid repository path |
+| `404 not_found` | No such environment, one the caller cannot see, or the project has no such connection |
+| `422 unprocessable` | The connection is not a git kind, or the repository cannot be read |
+| `429 rate_limited` | The same limit as [POST /api/projects/{p}/pipeline-checks](#post-apiprojectsppipeline-checks): 60 calls a minute per user that reach the git host, and 4 at once on one replica |
+| `502 host_unreachable` | The host did not answer |
 
 ### GET /api/environments/{id}/resources
 
@@ -1947,7 +2004,7 @@ Permission: `runs.view` in project `{p}`. At Own, the answer keeps only the cell
 
 | Field | Meaning |
 |---|---|
-| `environments` | The project's environments by id, which is creation order. A client draws its columns in this order |
+| `environments` | The project's environments in `(position, id)` order, which is its delivery path (since 2026-11-23; it was creation order before). A client draws its columns in this order |
 | `items` | One per pipeline of the project with a started deployment job, in pipeline id order. Its `cells` may be `{}` when nothing it deployed is live |
 | `cells` | By environment name. An environment with nothing live is left out |
 | `live` | The live run: `runId`, `buildNumber`, `sourceBranch`, `sourceSha`, `requestedBy`, `startedAt`, `finishedAt`, `isRedeploy`, and `redeployOfBuildNumber`, the source run's build number of a redeploy, else `null` |

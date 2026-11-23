@@ -5,10 +5,11 @@
 // environment lacks, Edit in a dialog, Move up and down, and Delete. Every save posts the whole
 // ordered list; a 422 shows in the dialog of the check it names, and any other refusal (such as the
 // server's own-scope 403) beside the action. Without the permission the table is read-only.
-// Props: id (environment id), env (its name), edit (holds environments.checks.edit), roles (GET
-// /api/roles items).
-import { useState } from 'react';
+// Props: id (environment id), env (its name), project (the environment's project, for the Branch
+// control picker), edit (holds environments.checks.edit), roles (GET /api/roles items).
+import { useRef, useState } from 'react';
 import { api } from '../lib/api.js';
+import BranchPicker from './BranchPicker.jsx';
 import { KINDS, checkErrors, checkRow, freeKinds, move, newCheck, toBody } from '../lib/checks.js';
 import { useAction, usePoll } from '../hooks.js';
 import { Dialog } from '../ui/Dialog.jsx';
@@ -20,7 +21,7 @@ import { MultiSelect } from '../ui/Select.jsx';
 import { Table } from '../ui/Table.jsx';
 import { useToast } from '../ui/Toast.jsx';
 
-export default function ChecksEditor({ id, env, edit, roles }) {
+export default function ChecksEditor({ id, env, project, edit, roles }) {
   // Loaded once and after each save, not polled, so the table never changes under an open menu.
   const stored = usePoll(() => api(`/api/environments/${id}/checks`), null, [id]);
   const [editing, setEditing] = useState(null); // {index, kind, config}
@@ -99,7 +100,9 @@ export default function ChecksEditor({ id, env, edit, roles }) {
       </Panel>
       {editing && (
         <CheckDialog
+          id={id}
           env={env}
+          project={project}
           check={editing}
           roles={roles}
           save={(c) => save(list.map((x, i) => (i === editing.index ? c : x)).concat(editing.index === list.length ? [c] : []))}
@@ -144,7 +147,7 @@ function Details({ row }) {
   );
 }
 
-function CheckDialog({ env, check, roles, save, onClose }) {
+function CheckDialog({ id, env, project, check, roles, save, onClose }) {
   const [config, setConfig] = useState(check.config);
   const act = useAction();
   const name = KINDS[check.kind] ?? check.kind;
@@ -160,7 +163,7 @@ function CheckDialog({ env, check, roles, save, onClose }) {
   }
   return (
     <Dialog title={`${name} check of ${env}`} onClose={() => onClose(false)} onSubmit={submit} submitLabel="Save check" busy={act.busy} error={error}>
-      <CheckForm kind={check.kind} config={config} roles={roles} onChange={setConfig} />
+      <CheckForm id={id} project={project} kind={check.kind} config={config} roles={roles} onChange={setConfig} />
     </Dialog>
   );
 }
@@ -178,18 +181,33 @@ function DeleteCheck({ env, label, save, onClose }) {
 }
 
 // Lines edits a list field as one entry per line; blank lines stay until the list is saved.
-function Lines({ label, hint, value, onChange }) {
+// inputRef, when given, reaches the textarea, so what writes into it can hand the focus back.
+function Lines({ label, hint, value, onChange, inputRef }) {
   return (
     <Field label={label} hint={hint}>
-      <textarea rows={3} value={(value ?? []).join('\n')} onChange={(e) => onChange(e.target.value.split('\n'))} />
+      <textarea ref={inputRef} rows={3} value={(value ?? []).join('\n')} onChange={(e) => onChange(e.target.value.split('\n'))} />
     </Field>
   );
 }
 
-function CheckForm({ kind, config: c, roles, onChange }) {
+function CheckForm({ id, project, kind, config: c, roles, onChange }) {
   const set = (k) => (v) => onChange({ ...c, [k]: v });
+  const allowed = useRef(null);
   if (kind === 'branch_control') {
-    return <Lines label="Allowed branches" hint="One per line, for example main or refs/heads/release/*." value={c.allowedBranches} onChange={set('allowedBranches')} />;
+    // The textarea is first, so the dialog opens with the focus on it, and the picker only adds to
+    // what it holds: a glob is typed there, since no picker can express one.
+    return (
+      <>
+        <Lines
+          label="Allowed branches"
+          hint="One per line, for example main or refs/heads/release/*."
+          value={c.allowedBranches}
+          onChange={set('allowedBranches')}
+          inputRef={allowed}
+        />
+        <BranchPicker id={id} project={project} lines={c.allowedBranches} onAdd={set('allowedBranches')} onFocusLines={() => allowed.current?.focus()} />
+      </>
+    );
   }
   if (kind === 'required_template') {
     return (

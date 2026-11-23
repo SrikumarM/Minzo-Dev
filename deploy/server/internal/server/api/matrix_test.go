@@ -96,6 +96,18 @@ func (f *fixtures) agent() (agent, environment int64) {
 	return out.AgentID, f.env
 }
 
+// environmentIDs returns the ids of every environment of project matrix, which a reorder must
+// name in full. It is read at call time because the POST /api/environments rows add to them as
+// the matrix runs.
+func (f *fixtures) environmentIDs() []int64 {
+	f.agent() // creates project matrix and its environment
+	ids, err := store.EnvironmentIDs(ctx, f.e.pool, "matrix")
+	if err != nil {
+		f.e.t.Fatal(err)
+	}
+	return ids
+}
+
 // resource returns a new resource of environment matrix/production and the environment's path.
 func (f *fixtures) resource() string {
 	agent, env := f.agent()
@@ -300,6 +312,13 @@ func matrixRows() []matrixRow {
 		{"POST", "/api/environments", "ynnnnhnn", func(f *fixtures, _ store.User) (string, any) {
 			f.agent() // creates project matrix
 			return "/api/environments", map[string]string{"project": "matrix", "name": "e" + f.next()}
+		}},
+		{"PATCH", "/api/environments/{id}", "ynnnnhnn", func(f *fixtures, _ store.User) (string, any) {
+			_, env := f.agent()
+			return "/api/environments/" + itoa(env), map[string]any{"production": true}
+		}},
+		{"PUT", "/api/projects/{p}/environments/order", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
+			return "/api/projects/matrix/environments/order", map[string]any{"ids": f.environmentIDs()}
 		}},
 		{"GET", "/api/environments/{id}/checks", "yyyynhyn", func(f *fixtures, _ store.User) (string, any) {
 			_, env := f.agent()

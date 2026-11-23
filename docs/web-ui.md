@@ -214,7 +214,7 @@ It answers four questions: what is broken, what is waiting for the user's decisi
 A grid: one row per pipeline that has a deployment job, one column per environment in the project.
 
 - **Rows:** every pipeline with a started deployment job, in pipeline order. A row whose deployments never succeeded shows `-` in each cell.
-- **Columns** are ordered by environment id, which is creation order ([open item 18.1](#18-open-items)). Create environments in promotion order (`dev`, `staging`, `production`). The pipeline column stays in place while the environment columns scroll; at 640px and below each pipeline stacks its environments.
+- **Columns** are ordered by the project's delivery path, `(position, id)`, which `deployments/current` already returns them in ([open item 18.1](#18-open-items)). A project that created its environments out of promotion order reorders the path with `PUT /api/projects/{p}/environments/order`. The pipeline column stays in place while the environment columns scroll; at 640px and below each pipeline stacks its environments.
 - **Live build in a cell.** The newest started deployment job of the pipeline to the environment decides how the cell is read:
   - **A job with VM targets** (a `targets` snapshot, `resourceType: virtualMachine`): each target of that job's run runs the build of its newest lifecycle dispatch of this pipeline that ended `Succeeded` or `SucceededWithIssues`. The cell shows the build that most targets run (the newer build on a tie). A target with no such dispatch, or whose resource was deleted, counts in the total but never wins.
   - **Any other job** (a pool deployment): the newest run in which every started deployment job targeting the environment ended `Succeeded` or `SucceededWithIssues`. A later stage of the same run that never ran (an approval expired, say) does not undo an earlier stage's deployment.
@@ -583,11 +583,12 @@ Route `/p/{project}/environments/{id}`. A back arrow to the list, the environmen
 
   | Kind | Fields |
   |---|---|
-  | `branch_control` | Allowed branches, one per line |
+  | `branch_control` | Allowed branches, one per line, and **Browse branches** under it |
   | `required_template` | Repository, paths, refs |
   | `approval` | Approver roles and approver users (searchable multi-selects of the roles and users), minimum approvals, "The person who requested the run may approve it", timeout in minutes, instructions |
   | `exclusive_lock` | None. Its config is `{}`. |
 
+- **Browse branches** (`branch_control`) finds correct ref names instead of remembering them: it opens a connection picker, then the repositories of the chosen connection ([`GET /api/environments/{id}/repositories`](api/rest.md#get-apienvironmentsidrepositories)), then that repository's branches as checkboxes ([`POST /api/environments/{id}/branches`](api/rest.md#post-apienvironmentsidbranches)), and **Add selected** writes them into the textarea as `refs/heads/<name>`. Nothing loads until Browse branches is pressed, and each list is read only when the user chooses the thing above it, since both reach the git host. The textarea stays the source of truth and the stored config does not change: the check is per environment, while a repository belongs to a pipeline, so the picker binds the check to nothing and a glob such as `refs/heads/release/*` is typed. A branch already in the list is checked and cannot be picked again, the focus returns to the textarea after a pick is added, and a failed call keeps a **Retry** of its own beside the typed list, which it never touches. Only a connection of a kind with a repository list API can be browsed; where the project has none, the picker says so and the textarea is the whole editor.
 - **Every save posts the whole ordered list:** `POST /api/environments/{id}/checks`. A `422` shows the message in the dialog, without the server's `check N (kind):` prefix; an unknown approver role is one.
 
 **Resources.** Data: `GET /api/environments/{id}/resources`, polled every 15 s. Each row has **History**, for every viewer, which opens a dialog with the deployments that reached that resource (its lifecycle dispatches, newest first, with result, run, who approved, commit and duration; [`GET /api/environments/{id}/resources/{resourceId}/deployments`](api/rest.md#get-apienvironmentsidresourcesresourceiddeployments)), and, with `environments.resources.edit`, **Edit tags** and **Remove**.
@@ -850,7 +851,7 @@ The connection, variable group and secure file shapes were settled in M6 and M11
 
 All five were settled in M14 ([ADR 0021](adr/0021-web-ui-spa-embed-and-live-logs.md)).
 
-- **18.1 Environment order.** Settled: no order field. Grid columns follow environment id, which is creation order, and `deployments/current` returns the environments in that order.
+- **18.1 Environment order.** Settled on 2026-11-23: an environment carries a `position` (migration 0039), `deployments/current` returns the environments in `(position, id)` order, and `PUT /api/projects/{p}/environments/order` renumbers the path. Grid columns follow the order the route gives them; no screen edits the path yet.
 - **18.2 Polling or a run-page stream.** Settled: polling stays (15 s lists, 3 s run page since M14e), and the run page has no SSE stream. Only the log viewer streams. Polling waits for the previous answer and stops while the tab is hidden.
 - **18.3 `SucceededWithIssues` on the Dashboard.** Settled: it passes. It does not count as failing, and a deployment that ended with it counts as deployed.
 - **18.4 Skipped by a condition or by an expired approval.** Settled: no new skip-reason field. The stage graph shows "Skipped", and adds a reason only when the timeline carries one, as an issue on the stage's job instances (an expired approval or a stopping check writes one; a false condition does not).

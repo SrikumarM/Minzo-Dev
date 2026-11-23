@@ -29,7 +29,9 @@ import (
 	"minzo.dev/minzo/internal/server/tasks"
 )
 
-// wizardRoutes declares the New pipeline wizard routes (ADR 0026); table appends them.
+// wizardRoutes declares the New pipeline wizard routes (ADR 0026) and the two the environment's
+// Branch control picker browses with, which serve the same repository list and branch list under
+// environments.checks.edit on the environment they are keyed by; table appends them.
 func (s *Server) wizardRoutes() []route {
 	r := func(method, pattern string, perm rbac.Permission, j rbac.Judged, h func(*call) error) route {
 		return route{Route: rbac.Route{Method: method, Pattern: pattern, Perm: perm, Judged: j}, h: h}
@@ -40,6 +42,8 @@ func (s *Server) wizardRoutes() []route {
 		r("GET", "/api/starters/{id}", rbac.Authenticated, rbac.Global, s.starter),
 		r("GET", "/api/connections/{id}/repositories", rbac.PipelinesCreate, rbac.Project, s.connectionRepositories),
 		r("POST", "/api/projects/{p}/pipeline-checks", rbac.PipelinesCreate, rbac.Project, s.pipelineChecks),
+		r("GET", "/api/environments/{id}/repositories", rbac.EnvironmentsChecksEdit, rbac.Project, s.environmentRepositories),
+		r("POST", "/api/environments/{id}/branches", rbac.EnvironmentsChecksEdit, rbac.Project, s.environmentBranches),
 	}
 }
 
@@ -142,16 +146,22 @@ func (s *Server) connectionRepositories(c *call) error {
 	if err := allowed(c, rbac.PipelinesCreate, conn.Project, true); err != nil {
 		return err
 	}
+	return s.repositories(c, conn)
+}
+
+// repositories answers the repository list of conn, with the query of whichever route reached it.
+func (s *Server) repositories(c *call, conn store.Connection) error {
 	if !gitprovider.IsGit(conn.Kind) {
 		return unprocessable(nil, "connection %q is a %s connection, not a git one", conn.Name, conn.Kind)
 	}
 	q := c.r.URL.Query()
 	limit := 25
 	if v := q.Get("limit"); v != "" {
-		if limit, err = strconv.Atoi(v); err != nil || limit < 1 {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
 			return badRequest("limit must be a whole number from 1")
 		}
-		limit = min(limit, 50)
+		limit = min(n, 50)
 	}
 	if n, err := strconv.Atoi(q.Get("cursor")); q.Get("cursor") != "" && (err != nil || n < 1) {
 		return badRequest("cursor must be one that an earlier page returned")
@@ -444,9 +454,17 @@ func (s *Server) pipelineChecks(c *call) error {
 	if b.Branch != "" {
 		return s.checkBranchFile(ctx, c, conn, remote, probe, branch, b.YAMLPath)
 	}
+	return s.writeBranches(ctx, c, b.Repo, probe)
+}
+
+// writeBranches answers the branches of the repository at probe, read by ls-remote: the host's
+// default branch, or the first of main, master and the list when the host named no usable HEAD;
+// at most maxCheckBranches names, the default branch among them, and truncated when the list was
+// cut, since a release/* branch can fall past the cut in a repository with many branches.
+func (s *Server) writeBranches(ctx context.Context, c *call, repo string, probe *gitprovider.Mirror) error {
 	def, branches, err := probe.Heads(ctx)
 	if err != nil {
-		return unprocessable(nil, "cannot read repository %s: %v", b.Repo, err)
+		return unprocessable(nil, "cannot read repository %s: %v", repo, err)
 	}
 	if !slices.Contains(branches, def) { // the host named no usable HEAD
 		def = ""
@@ -460,7 +478,8 @@ func (s *Server) pipelineChecks(c *call) error {
 			def = branches[0]
 		}
 	}
-	if len(branches) > maxCheckBranches { // the default branch stays in the list
+	truncated := len(branches) > maxCheckBranches
+	if truncated { // the default branch stays in the list
 		branches = branches[:maxCheckBranches]
 		if def != "" && !slices.Contains(branches, def) {
 			branches[maxCheckBranches-1] = def
@@ -472,8 +491,67 @@ func (s *Server) pipelineChecks(c *call) error {
 	writeJSON(c.w, http.StatusOK, struct {
 		DefaultBranch string   `json:"defaultBranch"`
 		Branches      []string `json:"branches"`
-	}{def, branches})
+		Truncated     bool     `json:"truncated"`
+	}{def, branches, truncated})
 	return nil
+}
+
+// environmentRepositories lists the repositories of a connection of the environment's project,
+// for the Branch control picker: environments.checks.edit on the environment (Own: one the caller
+// created) and connections.view on the connection, which must be in the same project. The answer
+// is that of GET /api/connections/{id}/repositories, and the two share one repository-list limit.
+func (s *Server) environmentRepositories(c *call) error {
+	e, err := s.pathEnvironment(c, rbac.EnvironmentsChecksEdit)
+	if err != nil {
+		return err
+	}
+	name := c.r.URL.Query().Get("connection")
+	if name == "" {
+		return badRequest("connection must name a connection of the project")
+	}
+	conn, err := s.checkConnection(c, e.Project, name)
+	if err != nil {
+		return err
+	}
+	return s.repositories(c, conn)
+}
+
+// environmentBranches answers the branches of one repository for the Branch control picker, which
+// offers them as refs to allow; it writes nothing and pins nothing. Its gates are those of
+// environmentRepositories, and it is admitted and timed out as a wizard check is.
+func (s *Server) environmentBranches(c *call) error {
+	var b struct{ Connection, Repo string }
+	if err := decode(c, &b); err != nil {
+		return err
+	}
+	if b.Connection == "" || b.Repo == "" {
+		return badRequest("send connection and repo")
+	}
+	e, err := s.pathEnvironment(c, rbac.EnvironmentsChecksEdit)
+	if err != nil {
+		return err
+	}
+	conn, err := s.checkConnection(c, e.Project, b.Connection)
+	if err != nil {
+		return err
+	}
+	auth, err := gitprovider.OpenAuth(s.opts.Sealer, conn)
+	if err != nil {
+		return err
+	}
+	remote, err := gitprovider.NewRemote(conn.Kind, conn.URL, b.Repo, auth)
+	if err != nil {
+		return badRequest("repo: %v", err)
+	}
+	release, err := s.admitCheck(c)
+	if err != nil {
+		return err
+	}
+	defer release()
+	ctx, cancel := context.WithTimeout(c.ctx(), 2*time.Minute)
+	defer cancel()
+	// ls-remote needs no mirror folder, so the repository may not exist yet: 0 names none.
+	return s.writeBranches(ctx, c, b.Repo, s.opts.Mirrors.Mirror(0, remote))
 }
 
 // checkConnection loads the git connection a check names, which the caller must be able to see.

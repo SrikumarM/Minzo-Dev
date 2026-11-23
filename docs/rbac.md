@@ -71,6 +71,7 @@ The catalogue is fixed by the product (`internal/server/rbac/catalogue.go`), in 
 | `approvals.decide` | Approvals | Approve or reject releases | Project |  | All |  |  |  | All |  |
 | `environments.view` | Environments | View environments | Project | yes | All | All | All |  | All | All |
 | `environments.create` | Environments | Create environments | Project | yes | All |  |  |  |  |  |
+| `environments.edit` | Environments | Reorder the delivery path and set the production flag | Project | yes | All |  |  |  |  |  |
 | `environments.checks.edit` | Environments | Edit approvals and checks | Project | yes | All |  |  |  |  |  |
 | `environments.resources.edit` | Environments | Edit and remove resources | Project | yes | All |  |  |  |  |  |
 | `templates.view` | Templates | View template libraries and their history | Global | yes | All | All | All | Own | All | All |
@@ -248,7 +249,10 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `GET /api/guide`, `GET /api/guide/{page}` | `guide.view` |
 | `GET /api/environments…` | `environments.view`, in the environment's project |
 | `POST /api/environments` | `environments.create` |
+| `PATCH /api/environments/{id}` | `environments.edit`; at Own, only an environment the caller created |
+| `PUT /api/projects/{p}/environments/order` | `environments.edit` in project `{p}`, at All: the whole delivery path moves at once, so Own is refused with `own_scope` |
 | `POST /api/environments/{id}/checks` | `environments.checks.edit` |
+| `GET /api/environments/{id}/repositories`, `POST /api/environments/{id}/branches` | `environments.checks.edit`, at Own only an environment the caller created, and the connection the call names must be in the same project and visible under `connections.view` (at Own, one the caller created). The Branch control picker browses a repository's branches with them; they read the git host and write nothing |
 | `PATCH` and `DELETE /api/environments/{id}/resources/{resourceId}` | `environments.resources.edit` |
 | `/api/connections` (`POST /api/connections/test` needs `connections.create`) | `connections.view`, `connections.create`, `connections.edit`, `connections.delete` |
 | `GET`, `POST`, `PATCH`, `DELETE /api/projects/{p}/notifications/…` | `notifications.view` for the lists, `notifications.edit` for every change and for a test send, in project `{p}` |
@@ -315,6 +319,8 @@ Migration `0011_access.sql` keeps `admin`, `release_manager`, `developer` and `v
 | `runs.redeploy` | `runs.redeploy` |
 
 Admin needs no rows: it holds every catalogue permission.
+
+`environments.edit` came later than this table (migration 0041) and is granted to every role that holds `environments.create`, at the same scope, so a role that once held `environments.manage` can reorder a delivery path and set the production flag as well. Of the built-in roles only Admin is affected.
 
 ## Retention pins
 
@@ -460,7 +466,7 @@ Example:
 
 A success row commits in the same transaction as the action it records, so there is never a row for an action that did not happen.
 
-Events. The auth, user, role, API token, project and denial events are written since milestone M4. The pool, agent, registration token and environment events, except `environment.checks.update`, are written since M5. The connection events, `pipeline.create` and `run.queue` are written since M6, `run.cancel`, `run.authorize` and `run.stage.start` since M7, `run.redeploy` since M9, `run.rerun`, `run.retain` and `run.release` since M14e, and `environment.checks.update`, `approval.approve`, `approval.reject` and `approval.expire` since M10, and the role events since M14b. Later milestones write the events of their areas.
+Events. The auth, user, role, API token, project and denial events are written since milestone M4. The pool, agent, registration token and environment events, except `environment.checks.update`, are written since M5. The connection events, `pipeline.create` and `run.queue` are written since M6, `run.cancel`, `run.authorize` and `run.stage.start` since M7, `run.redeploy` since M9, `run.rerun`, `run.retain` and `run.release` since M14e, and `environment.checks.update`, `approval.approve`, `approval.reject` and `approval.expire` since M10, the role events since M14b, and `environment.update` and `environment.reorder` since 2026-11-23. Later milestones write the events of their areas.
 
 | Area | Events |
 |---|---|
@@ -474,7 +480,7 @@ Events. The auth, user, role, API token, project and denial events are written s
 | Tasks | `task.import` (with the task id, name, version, sha256 and size; the CLI writes it with no actor) |
 | Pools and agents | `pool.create`, `pool.delete` (name, `force`, the agent count and the token names), `agent.register`, `agent.reregister`, `agent.update` (enable, disable, capabilities), `agent.delete` |
 | Registration tokens | `regtoken.create`, `regtoken.edit`, `regtoken.rotate`, `regtoken.revoke`, `regtoken.renew`. Rows written before the token merge also carry `robot.create`, `robot.edit`, `robot.rotate` and `robot.revoke`; the log is a hash chain, so they are never rewritten ([ADR 0056](adr/0056-tokens-merge-robots.md)) |
-| Environments | `environment.create`, `environment.checks.update`, `environment.resource.update`, `environment.resource.remove`, `environment.rollback` |
+| Environments | `environment.create`, `environment.update`, `environment.reorder`, `environment.checks.update`, `environment.resource.update`, `environment.resource.remove`, `environment.rollback` |
 | Pipelines | `pipeline.create`, `pipeline.update`, `pipeline.delete` (with `force: true` and the counts of runs, artifacts, bytes and retained runs on a force delete), `pipeline.disable`, `pipeline.resume`, `folder.create`, `folder.delete` |
 | Runs | `run.queue`, `run.cancel`, `run.authorize`, `run.stage.start`, `run.redeploy`, `run.rerun`, `run.retain`, `run.release`, `run.delete` (pipeline, run number, build number and counts) |
 | Approvals | `approval.approve`, `approval.reject`, `approval.expire` (system) |
@@ -486,7 +492,7 @@ Events. The auth, user, role, API token, project and denial events are written s
 
 `GET /api/audit` lists the log newest first, filtered by actor, action, target and time range ([api/rest.md](api/rest.md#audit-log)). It needs `audit.view`; at Own scope it lists only the rows whose actor is the caller.
 
-`connection.create` and `connection.update` record the fields the request set; `connection.create` also records the name, kind and URL. A changed `auth` or `webhookSecret`, cleared ones included, shows as `"***"`, so a secret change is visible without its value. `pipeline.create` records the names of the pipeline-settings variables, not their values. `run.queue` records the project, pipeline, run number, build number, branch and commit; only manual runs write it, because triggered runs have no actor. `run.cancel` and `run.authorize` record the project, pipeline and run number, and `run.stage.start` also the stage. `run.rerun` records the project, pipeline, run number, stage, mode, the stage's new attempt and the names of the cascaded stages. `run.retain` records the project, pipeline, run number, the pin's id and its note; `run.release` records them with the pin's id and kind, and the target of both is the run. `run.redeploy` records the project, pipeline, the new run's number and build number, and `redeployOfRunId`, the source run; its target is the new run. A repeated cancel writes no row, and neither does a `pr.autoCancel` cancel or a `runLatest` cancel, which have no actor. `environment.checks.update` records the project, the environment and the old and new lists. `approval.approve` and `approval.reject` record the run, project, pipeline, stage, the environment (or the job of a `ManualApproval@1` approval), the decision and the comment; the target is the approval. `approval.expire` has no actor. `variablegroup.create`, `variablegroup.update` and `variablegroup.delete` record the project and name, and the first two the variables, each secret as `"***"`. `securefile.upload` and `securefile.delete` record the project, name and size, never the content.
+`connection.create` and `connection.update` record the fields the request set; `connection.create` also records the name, kind and URL. A changed `auth` or `webhookSecret`, cleared ones included, shows as `"***"`, so a secret change is visible without its value. `pipeline.create` records the names of the pipeline-settings variables, not their values. `run.queue` records the project, pipeline, run number, build number, branch and commit; only manual runs write it, because triggered runs have no actor. `run.cancel` and `run.authorize` record the project, pipeline and run number, and `run.stage.start` also the stage. `run.rerun` records the project, pipeline, run number, stage, mode, the stage's new attempt and the names of the cascaded stages. `run.retain` records the project, pipeline, run number, the pin's id and its note; `run.release` records them with the pin's id and kind, and the target of both is the run. `run.redeploy` records the project, pipeline, the new run's number and build number, and `redeployOfRunId`, the source run; its target is the new run. A repeated cancel writes no row, and neither does a `pr.autoCancel` cancel or a `runLatest` cancel, which have no actor. `environment.create` records the project, the name, and the `position` and `production` the environment was created with. `environment.update` records the project, the environment's name and its new `production` flag; `environment.reorder` targets the project and records the project and the environment `ids` in their new order. `environment.checks.update` records the project, the environment and the old and new lists. `approval.approve` and `approval.reject` record the run, project, pipeline, stage, the environment (or the job of a `ManualApproval@1` approval), the decision and the comment; the target is the approval. `approval.expire` has no actor. `variablegroup.create`, `variablegroup.update` and `variablegroup.delete` record the project and name, and the first two the variables, each secret as `"***"`. `securefile.upload` and `securefile.delete` record the project, name and size, never the content.
 
 Git host settings use the existing events ([git-hosts.md](git-hosts.md#2-trigger-modes)). A change to a connection's `triggerMode`, `pollIntervalSeconds` or `reportStatus` is recorded as `connection.update`. `pipeline.update` records a folder move, the only pipeline edit (old and new folder). No new permission covers them: connection fields need `connections.edit`, and `statusName` is set when the pipeline is created (`pipelines.create`) and cannot be changed ([TD-79](tech-debt.md#register)).
 

@@ -29,6 +29,18 @@ func wizardMatrixRows() []matrixRow {
 			f.app()
 			return "/api/projects/matrix/pipeline-checks", map[string]string{"connection": "repos", "repo": "team/app"}
 		}},
+		// The Branch control picker: of the built-in roles only Admin holds environments.checks.edit,
+		// as on POST /api/environments/{id}/checks, and a caller who cannot see the environment gets 404.
+		{"GET", "/api/environments/{id}/repositories", "ynnnnhnn", func(f *fixtures, _ store.User) (string, any) {
+			conn := f.connection("b" + f.next())
+			_, env := f.agent()
+			return "/api/environments/" + itoa(env) + "/repositories?connection=" + conn.Name, nil
+		}},
+		{"POST", "/api/environments/{id}/branches", "ynnnnhnn", func(f *fixtures, _ store.User) (string, any) {
+			f.app()
+			_, env := f.agent()
+			return "/api/environments/" + itoa(env) + "/branches", map[string]string{"connection": "repos", "repo": "team/app"}
+		}},
 	}
 }
 
@@ -451,4 +463,55 @@ func TestPipelineChecksConcurrencyCap(t *testing.T) {
 	if len(e.s.checkSlots) != maxChecksRunning-1 {
 		t.Errorf("%d slots held after the check, want %d: it must free its slot", len(e.s.checkSlots), maxChecksRunning-1)
 	}
+}
+
+// TestEnvironmentBranchPicker covers the two routes the Branch control picker browses with: they
+// are judged on the environment under environments.checks.edit, at Own only on an environment the
+// caller created, and the connection they name must be one of that environment's project.
+func TestEnvironmentBranchPicker(t *testing.T) {
+	e := newGitEnv(t, "")
+	e.host.Repo(t, "team/app").Commit("main", "init", map[string]string{"pipeline.yml": minimalPipeline})
+	e.connection("repos", "generic-git", nil) // creates project platform
+	store.CreateProject(ctx, e.pool, "other")
+	elsewhere := e.call("POST", "/api/connections", map[string]any{"project": "other", "name": "theirs", "kind": "generic-git", "url": e.host.URL}).
+		want(http.StatusCreated).json()
+	theirs, err := store.CreateEnvironment(ctx, e.pool, "platform", "production")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.scopedRole("pickown", "environments.view all", "environments.create all", "environments.checks.edit own", "connections.view all")
+	tok := e.token(e.user("ops.lim", global("pickown")))
+	mine := e.do(req{method: "POST", path: "/api/environments", body: map[string]string{"project": "platform", "name": "dev"}, bearer: tok}).
+		want(http.StatusCreated).json()
+	at := "/api/environments/" + itoa(int64(mine["id"].(float64)))
+	own := func(method, path string, body any) resp {
+		return e.do(req{method: method, path: at + path, body: body, bearer: tok})
+	}
+	body := map[string]string{"connection": "repos", "repo": "team/app"}
+
+	// The environment the caller created: generic-git lists no repository, and ls-remote still
+	// reads the branches, so the picker works on a repository no pipeline uses.
+	if got := own("GET", "/repositories?all=true&connection=repos", nil).want(http.StatusOK).json(); got["listable"] != false || len(got["items"].([]any)) != 0 {
+		t.Errorf("repositories of a generic-git connection = %v", got)
+	}
+	if got := own("POST", "/branches", body).want(http.StatusOK).json(); got["defaultBranch"] != "main" ||
+		len(got["branches"].([]any)) != 1 || got["branches"].([]any)[0] != "main" || got["truncated"] != false {
+		t.Errorf("branches = %v", got)
+	}
+	// An environment the caller only views, at Own: refused, and the picker reaches no host.
+	if got := e.do(req{method: "POST", path: "/api/environments/" + itoa(theirs.ID) + "/branches", body: body, bearer: tok}).
+		want(http.StatusForbidden).code(); got != "own_scope" {
+		t.Errorf("code %q, want own_scope", got)
+	}
+	// A connection of another project is not reachable through this environment, nor is a missing one.
+	for _, name := range []string{"theirs", "nope"} {
+		own("GET", "/repositories?connection="+name, nil).want(http.StatusNotFound)
+		own("POST", "/branches", map[string]string{"connection": name, "repo": "team/app"}).want(http.StatusNotFound)
+	}
+	if elsewhere["project"] != "other" {
+		t.Errorf("the second connection is in %v", elsewhere["project"])
+	}
+	own("GET", "/repositories", nil).want(http.StatusBadRequest)
+	own("POST", "/branches", map[string]string{"connection": "repos"}).want(http.StatusBadRequest)
+	own("POST", "/branches", map[string]string{"connection": "repos", "repo": "team/gone"}).want(http.StatusUnprocessableEntity)
 }

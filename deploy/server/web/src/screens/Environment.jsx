@@ -56,7 +56,7 @@ export default function Environment({ project, id, session }) {
       </div>
       <Tabs label="Environment views" tabs={TABS} value={tab} onChange={setTab} />
       {tab === 'deployments' && <Deployments key={id} id={id} env={name} canRollback={session.can('runs.redeploy', project)} />}
-      {tab === 'checks' && <ChecksEditor key={id} id={id} env={name} edit={session.can('environments.checks.edit', project)} roles={session.roles} />}
+      {tab === 'checks' && <ChecksEditor key={id} id={id} env={name} project={project} edit={session.can('environments.checks.edit', project)} roles={session.roles} />}
       {tab === 'resources' && <Resources id={id} env={name} edit={session.can('environments.resources.edit', project)} />}
     </>
   );
