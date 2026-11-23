@@ -44,6 +44,10 @@ test('a count delta names the window it compares against and stays neutral', () 
   assert.equal(countDelta(0, 0, 7), null); // nothing in either window: no chip
   assert.equal(countDelta(5, null, 7), null);
   assert.deepEqual(countDelta(3, 9, 7, 'bad'), { text: '-6 vs last week', trend: 'bad' });
+  // an empty window before is not growth: a fresh install would otherwise claim a rising trend
+  // in the good-news tint for its whole first window, from one reading
+  assert.deepEqual(countDelta(28, 0, 30), { text: 'nothing vs the 30 days before', trend: 'idle' });
+  assert.deepEqual(countDelta(1, 0, 7, 'ok'), { text: 'nothing vs last week', trend: 'idle' });
 });
 
 test('a rate delta is in points, and up is the good news', () => {
@@ -71,6 +75,12 @@ test('a series keeps a quiet day as a gap, not as a zero', () => {
   assert.deepEqual(series(days, 'runs'), [4, 0, 2]);
   assert.deepEqual(series(days, 'successRate'), [100, null, 50]);
   assert.deepEqual(series(days, 'medianSeconds'), [300, null, 300]);
+
+  // a tile's line covers the window its value names, not the comparison window the answer also
+  // carries: the last N buckets, never all 2N
+  assert.deepEqual(series(days, 'runs', 2), [0, 2]);
+  assert.deepEqual(series(days, 'successRate', 1), [50]);
+  assert.deepEqual(series(days, 'runs', 99), [4, 0, 2]); // a window longer than the answer is all of it
 });
 
 test('a bucket date is read as local midnight, so its weekday is the local one', () => {

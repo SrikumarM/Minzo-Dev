@@ -42,6 +42,10 @@ export function countDelta(now, before, days, trend = 'idle') {
   if (!Number.isFinite(now) || !Number.isFinite(before)) return null;
   if (now === 0 && before === 0) return null; // nothing ran in either window: the note says so, a chip would not
   if (now === before) return { text: `no change ${vsWord(days)}`, trend: 'idle' };
+  // An empty window before is not growth. A server installed inside the window, or one idle until
+  // now, would otherwise read "+28 vs the 30 days before" in the good-news tint for its whole first
+  // window, which states a trend from a single reading. Say there is nothing to compare against.
+  if (before === 0) return { text: `nothing ${vsWord(days)}`, trend: 'idle' };
   return { text: `${signed(now - before)} ${vsWord(days)}`, trend };
 }
 
@@ -65,10 +69,12 @@ export function durationDelta(now, before, days) {
   return { text: `${span(Math.abs(d))} ${d < 0 ? 'faster' : 'slower'}`, trend: d < 0 ? 'ok' : 'bad' };
 }
 
-// series pulls one field out of every bucket as a sparkline's readings, nulls and all: a day with
-// no finished run is a gap in the line, not a zero on the floor. The whole answer is the series, so
-// one tile's line spans both windows and shows where the delta came from.
-export const series = (days, field) => days.map((d) => (d[field] == null ? null : d[field]));
+// series pulls one field out of the window's buckets as a sparkline's readings, nulls and all: a
+// day with no finished run is a gap in the line, not a zero on the floor. The answer carries twice
+// the window so the totals either side can be compared, but a tile's line covers the window its
+// value and its note name, and no more: a line silently twice as long as the stated period reads
+// as a trend that is half comparison. The delta chip already says what the window before did.
+export const series = (days, field, window = days.length) => days.slice(-window).map((d) => (d[field] == null ? null : d[field]));
 
 // trendDays turns the last `count` buckets into the bars of ui/Widgets.jsx TrendChart: succeeded,
 // failed, and everything else that was asked for that day (canceled, skipped, still running).

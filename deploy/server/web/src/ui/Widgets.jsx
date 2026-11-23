@@ -56,6 +56,10 @@ export function StatTile({ label, value, note, tone, delta, trend, spark, format
 
 // dayName reads "Mon" for a local-midnight time, and "Today" for the last day of the chart.
 const dayName = (at, last) => (last ? 'Today' : new Date(at).toLocaleDateString('en-GB', { weekday: 'short' }));
+// Over a week a weekday repeats and says nothing, and a label per day does not fit, so a longer
+// chart is ticked weekly by date, counting back from today so the last bar is always labelled.
+const dayDate = (at, last) => (last ? 'Today' : new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }));
+const WEEK = 7;
 const BARS = [
   ['ok', 'fill-ok', 'succeeded'],
   ['failed', 'fill-bad', 'failed'],
@@ -66,9 +70,12 @@ const HEIGHT = 100;
 // shortcut: days are the browser's calendar days, not the zone chosen in Preferences, change
 // overviewStats to take a zone when a user on a VDI in another zone needs the two to agree.
 export function TrendChart({ days, capped }) {
+  // past a week the label row thins out; the bars themselves scale through the viewBox already.
+  const dense = days.length > WEEK;
   const total = (d) => d.ok + d.failed + d.other;
   const max = Math.max(1, ...days.map(total));
-  const says = (d, i) => `${dayName(d.at, i === days.length - 1)}: ${d.ok} succeeded, ${d.failed} failed, ${d.other} other`;
+  // the spoken summary names a day the same way the labels do, so a weekday never repeats unread
+  const says = (d, i) => `${(dense ? dayDate : dayName)(d.at, i === days.length - 1)}: ${d.ok} succeeded, ${d.failed} failed, ${d.other} other`;
   return (
     <figure className="m-0">
       <div className="border-b border-rule">
@@ -88,13 +95,20 @@ export function TrendChart({ days, capped }) {
           })}
         </svg>
       </div>
-      <ol className="grid grid-cols-7 text-center text-xs text-ink-2 tabular-nums" aria-hidden="true">
-        {days.map((d, i) => (
-          <li key={d.at} className="pt-1.5">
-            <span className="block">{dayName(d.at, i === days.length - 1)}</span>
-            <b className="block text-sm font-semibold text-ink">{total(d)}</b>
-          </li>
-        ))}
+      <ol className="grid auto-cols-fr grid-flow-col text-center text-xs text-ink-2 tabular-nums" aria-hidden="true">
+        {days.map((d, i) => {
+          const last = i === days.length - 1;
+          // Short chart: every bar carries its weekday and its count. Long chart: a date every
+          // seventh bar and no counts, because thirty of either overlap into a grey smear. The
+          // reading is in the spoken summary and the per-bar title either way.
+          const tick = dense ? last || (days.length - 1 - i) % WEEK === 0 : true;
+          return (
+            <li key={d.at} className="pt-1.5">
+              {tick && <span className="block">{dense ? dayDate(d.at, last) : dayName(d.at, last)}</span>}
+              {!dense && <b className="block text-sm font-semibold text-ink">{total(d)}</b>}
+            </li>
+          );
+        })}
       </ol>
       <figcaption className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm text-ink-2">
         {BARS.map(([key, fill, word]) => (

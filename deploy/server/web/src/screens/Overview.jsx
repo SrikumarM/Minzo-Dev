@@ -35,9 +35,7 @@ const EVERY = 15000;
 // LIMIT runs are read from each project for what is in flight; the list shows the newest SHOWN.
 const LIMIT = 100;
 const SHOWN = 15;
-// The bar chart labels seven columns (ui/Widgets.jsx TrendChart), so it draws the last seven days of
-// the series whichever window the figures are over, and its heading says so.
-const BARS = 7;
+// The bar chart draws the window the toggle names, so the two never disagree on screen.
 const dash = <span className="text-ink-2">-</span>;
 // What a tile says when its own read failed; the panels below carry the error itself.
 const UNREAD = 'Could not be read.';
@@ -125,12 +123,12 @@ export default function Overview({ session }) {
       <Figures stats={stats} poll={poll} days={days} reviews={reviews} agents={agents} />
       <div className="grid items-start gap-[34px] lg:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] lg:gap-11">
         <Panel
-          title={`Run activity, last ${BARS} days`}
+          title={`Run activity, ${windowWord(days).toLowerCase()}`}
           poll={stats}
-          empty={(s) => activity((s.days ?? []).slice(-BARS)).runs === 0}
-          emptyText={`No run was made in the last ${BARS} days.`}
+          empty={(s) => activity((s.days ?? []).slice(-days)).runs === 0}
+          emptyText={`No run was made in the ${windowWord(days).toLowerCase().replace('last ', 'last ')}.`}
         >
-          {(s) => <Activity buckets={s.days} />}
+          {(s) => <Activity buckets={s.days} days={days} />}
         </Panel>
         {reviews ? <Reviews /> : pools}
       </div>
@@ -200,7 +198,7 @@ function Figures({ stats, poll, days, reviews, agents }) {
         note={now ? `${over}, ${now.failed} failed` : UNREAD}
         delta={runs?.text}
         trend={runs?.trend}
-        spark={series(buckets, 'runs')}
+        spark={series(buckets, 'runs', days)}
       />
       <StatTile
         label="Success rate"
@@ -209,7 +207,7 @@ function Figures({ stats, poll, days, reviews, agents }) {
         tone={now && now.successRate != null && now.successRate < 80 ? 'bad' : undefined}
         delta={rate?.text}
         trend={rate?.trend}
-        spark={series(buckets, 'successRate')}
+        spark={series(buckets, 'successRate', days)}
         format={rateText}
       />
       <StatTile
@@ -218,7 +216,7 @@ function Figures({ stats, poll, days, reviews, agents }) {
         note={now ? (now.p95Seconds == null ? `${over}, no run finished` : `95th percentile ${durText(now.p95Seconds)}`) : UNREAD}
         delta={median?.text}
         trend={median?.trend}
-        spark={series(buckets, 'medianSeconds')}
+        spark={series(buckets, 'medianSeconds', days)}
         format={durText}
       />
       <StatTile label="In progress" value={live ? live.active : dash} note={live ? `${live.running} running, ${live.queued} waiting` : UNREAD} />
@@ -238,13 +236,13 @@ function Figures({ stats, poll, days, reviews, agents }) {
   );
 }
 
-// Activity is the bar chart's three figures and the chart: the last BARS days of the series, so the
-// numbers and the bars are over the same days whichever window the tiles are over.
-function Activity({ buckets }) {
-  const shown = buckets.slice(-BARS);
+// Activity is the bar chart's three figures and the chart, both over the window the toggle names,
+// so the figures, the bars and the tiles above them never describe different spans.
+function Activity({ buckets, days }) {
+  const shown = buckets.slice(-days);
   const a = activity(shown);
   const figures = [
-    [a.runs, `runs in ${BARS} days`],
+    [a.runs, `runs in ${days} days`],
     [a.failed, a.failed === 1 ? 'failed' : 'failed runs'],
     [a.busiest ?? dash, a.busiest ? `busiest day, ${a.busiestRuns} runs` : 'busiest day'],
   ];
@@ -260,7 +258,7 @@ function Activity({ buckets }) {
           </li>
         ))}
       </ul>
-      <TrendChart days={trendDays(buckets, BARS)} />
+      <TrendChart days={trendDays(buckets, days)} />
     </>
   );
 }
