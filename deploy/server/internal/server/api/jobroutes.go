@@ -60,7 +60,15 @@ func jobError(err error) error {
 // write would only lose the agent's report.
 // shortcut: rebuilt on every agent write, cache it per dispatch when agent writes show up in
 // database load (TD-68).
-func (s *Server) masker(c *agentCall, id int64) (*mask.Masker, error) {
+func (s *Server) masker(c *agentCall, k store.JobKey) (*mask.Masker, error) {
+	// Authorize the job token against the dispatch before opening any secret: the store write below
+	// gates under lock, but the masker opens the dispatch's project's secrets first, so without this
+	// check an agent could make the server decrypt another dispatch's secrets by presenting any token
+	// for any id. It gets no value back - the write still fails - but the decryption must not run (AP4).
+	if err := store.VerifyJobKey(c.r.Context(), s.pool, k); err != nil {
+		return nil, jobError(err)
+	}
+	id := k.Dispatch
 	src, err := store.SecretSources(c.r.Context(), s.pool, id, nil)
 	if err != nil {
 		return nil, err
@@ -153,7 +161,7 @@ func (s *Server) timelineRecords(c *agentCall) error {
 			return badRequest("the result of a completed record must be Succeeded, SucceededWithIssues, Failed, Canceled or Skipped")
 		}
 	}
-	m, err := s.masker(c, k.Dispatch)
+	m, err := s.masker(c, k)
 	if err != nil {
 		return err
 	}
@@ -185,7 +193,7 @@ func (s *Server) logLines(c *agentCall) error {
 	case b.FromLine-1 > protocol.MaxDispatchLines-len(b.Lines):
 		return badRequest("line numbers end at %d", protocol.MaxDispatchLines)
 	}
-	m, err := s.masker(c, k.Dispatch)
+	m, err := s.masker(c, k)
 	if err != nil {
 		return err
 	}

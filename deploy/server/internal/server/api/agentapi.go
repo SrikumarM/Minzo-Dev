@@ -349,7 +349,7 @@ func (s *Server) complete(c *agentCall) error {
 		b.Issues = append(b.Issues, protocol.Issue{Type: protocol.IssueWarning, Code: protocol.IssueOutputsDropped,
 			Message: "the job's outputs were dropped: they must be a JSON object of strings of at most 64 KiB"})
 	}
-	m, err := s.masker(c, k.Dispatch)
+	m, err := s.masker(c, k)
 	if err != nil {
 		return err
 	}

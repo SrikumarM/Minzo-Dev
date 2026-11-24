@@ -195,7 +195,7 @@ func (s *Server) commitArtifact(c *agentCall) error {
 	}
 	// A step builds properties from expanded macros, which the agent does not mask (R20).
 	if len(req.Properties) > 0 && string(req.Properties) != "null" {
-		m, err := s.masker(c, k.Dispatch)
+		m, err := s.masker(c, k)
 		if err != nil {
 			return err
 		}

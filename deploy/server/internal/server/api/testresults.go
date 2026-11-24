@@ -32,7 +32,7 @@ func (s *Server) testReport(c *agentCall) error {
 	if err := checkTestReport(b); err != nil {
 		return err
 	}
-	m, err := s.masker(c, k.Dispatch)
+	m, err := s.masker(c, k)
 	if err != nil {
 		return err
 	}

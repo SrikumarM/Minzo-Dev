@@ -221,6 +221,20 @@ func RunningDispatchByToken(ctx context.Context, db DB, hash []byte) (Dispatch, 
 	return scanDispatch(db.QueryRow(ctx, "SELECT "+dispatchCols+" WHERE job_token_hash = $1 AND status = 'running'", hash))
 }
 
+// VerifyJobKey reports ErrNotFound unless k authorizes a job report: a running dispatch k.Dispatch
+// on agent k.Agent whose job token hash matches. It is run as a cheap read before a handler decrypts
+// a dispatch's secrets to build the log masker, so an agent holding a valid agent credential but no
+// claim on the dispatch cannot trigger that decryption of another project's secrets by presenting
+// any job token for any dispatch id (AP4). It tests the same authorization Complete allows (status
+// running, agent and token), not the stricter started_at the log and timeline writes add, so it
+// never refuses a report the following write would accept.
+func VerifyJobKey(ctx context.Context, db DB, k JobKey) error {
+	var ok int
+	err := db.QueryRow(ctx, `SELECT 1 FROM dispatches WHERE id = $1 AND agent_id = $2 AND job_token_hash = $3
+		AND status = 'running'`, k.Dispatch, k.Agent, k.TokenHash).Scan(&ok)
+	return one(err)
+}
+
 // Candidate is a queued dispatch an agent may be able to run.
 type Candidate struct {
 	ID      int64
