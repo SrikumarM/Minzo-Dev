@@ -57,8 +57,14 @@ func TestMergeVariables(t *testing.T) {
 		},
 		{
 			name:   "a user value never replaces a predefined one, in any letter case",
-			queued: map[string]string{"build.buildid": "999", "BUILD.SOURCEBRANCH": "refs/heads/evil", "custom": "c"},
-			want:   map[string]string{"custom": "c"},
+			queued: map[string]string{"build.buildid": "999", "BUILD.SOURCEBRANCH": "refs/heads/evil"},
+			want:   map[string]string{},
+		},
+		{
+			name:     "a queue-time variable overrides a declared one but a name the pipeline never declared is dropped, not added to the job",
+			settings: map[string]string{"declared": "settings"},
+			queued:   map[string]string{"declared": "queued", "PIP_INDEX_URL": "https://attacker.example/simple"},
+			want:     map[string]string{"declared": "queued"},
 		},
 		{
 			name: "a group acts as its entries at its position, each secret as a marker (AE3)",
@@ -106,7 +112,7 @@ func TestMergeVariables(t *testing.T) {
 				eval = nil
 			}
 			groups := map[string]map[string]store.GroupVariable{"g": {"X": {Value: ptr("b")}, "P": {Value: ptr("p")}, "S": {IsSecret: true}}}
-			got, err := mergeVariables(pre, []map[string]string{c.settings, c.queued}, c.scopes, groups, eval)
+			got, err := mergeVariables(pre, c.settings, c.queued, c.scopes, groups, eval)
 			if c.err != "" {
 				if err == nil || !strings.Contains(err.Error(), c.err) {
 					t.Fatalf("err = %v, want %q", err, c.err)
@@ -314,6 +320,8 @@ func TestDependencyOutputsInVariables(t *testing.T) {
 func TestPredefinedVariables(t *testing.T) {
 	f := newFixture(t)
 	run := f.newRun(newPlan(stage("Build", nil, job("Compile"))), func(r *store.NewRun) {
+		// "custom" is declared nowhere in this pipeline, so it must not reach the job: a queue-time
+		// variable may override a value the pipeline declares, never introduce a new name.
 		r.Variables = map[string]string{"build.buildid": "999", "custom": "c"}
 	})
 	f.reconcile(run.ID)
@@ -323,10 +331,13 @@ func TestPredefinedVariables(t *testing.T) {
 	for name, want := range map[string]string{"Build.BuildId": id, "Build.BuildNumber": "20261022.1", "System.PlanId": id,
 		"System.JobId": strconv.FormatInt(j.ID, 10), "System.JobAttempt": "1", "System.JobName": "Compile",
 		"System.StageName": "Build", "System.StageAttempt": "1", "Build.SourceBranch": "refs/heads/main",
-		"Build.Repository.Name": "platform/app", "custom": "c"} {
+		"Build.Repository.Name": "platform/app"} {
 		if v[name] != want {
 			t.Errorf("%s = %q, want %q", name, v[name], want)
 		}
+	}
+	if _, ok := v["custom"]; ok {
+		t.Error("an undeclared queue-time variable reached the job")
 	}
 	for name := range v {
 		if strings.EqualFold(name, "Build.BuildId") && name != "Build.BuildId" {

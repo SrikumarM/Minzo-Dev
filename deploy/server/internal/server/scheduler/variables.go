@@ -38,7 +38,7 @@ func (rc *runCtx) variables(ctx context.Context, in *instance, extra map[string]
 	n := &counters{ctx: ctx, tx: rc.tx, pipeline: rc.run.PipelineID, run: rc.run.ID}
 	c.counter = n
 	scopes := [][]plan.Variable{rc.plan.Variables, in.stage.Variables, in.job.Variables, legVariables(in)}
-	o, err := mergeVariables(pre, []map[string]string{rc.vars.settings, queueTime(rc.run)}, scopes, rc.vars.groups, c.text)
+	o, err := mergeVariables(pre, rc.vars.settings, queueTime(rc.run), scopes, rc.vars.groups, c.text)
 	switch {
 	case n.err != nil:
 		return nil, false, n.err
@@ -123,7 +123,7 @@ func predefinedOf(run store.Run, pl store.Pipeline, conn store.Connection, publi
 // conditionVars are the variables a condition sees: the run's base variables and those of scopes,
 // without the $[ ] values, which exist once their job starts (R7).
 func (s *snapshot) conditionVars(scopes ...[]plan.Variable) *expr.Object {
-	o, _ := mergeVariables(s.vars.pre, []map[string]string{s.vars.settings, queueTime(s.run)}, scopes, s.vars.groups, nil)
+	o, _ := mergeVariables(s.vars.pre, s.vars.settings, queueTime(s.run), scopes, s.vars.groups, nil)
 	return o
 }
 
@@ -134,7 +134,7 @@ func (s *snapshot) conditionVars(scopes ...[]plan.Variable) *expr.Object {
 // position, each secret as its marker (R10, KTD5); a missing group is an error. eval evaluates a
 // $[ ] value with the variables merged so far; a nil eval leaves such values out and skips a
 // missing group.
-func mergeVariables(pre map[string]string, plain []map[string]string, scopes [][]plan.Variable,
+func mergeVariables(pre, settings, queued map[string]string, scopes [][]plan.Variable,
 	groups map[string]map[string]store.GroupVariable, eval func(src string, vars *expr.Object) (string, error)) (*expr.Object, error) {
 	vars := expr.NewObject()
 	for _, k := range slices.Sorted(maps.Keys(pre)) {
@@ -148,9 +148,34 @@ func mergeVariables(pre map[string]string, plain []map[string]string, scopes [][
 		}
 		vars.Set(name, expr.String(value))
 	}
-	for _, m := range plain {
-		for _, k := range slices.Sorted(maps.Keys(m)) {
-			set(k, m[k])
+	// A queue-time variable may override a value the pipeline declares, but it may never introduce a
+	// new name. Without this, anyone with runs.queue - a Release Manager who holds no pipelines.edit,
+	// an Own-scope queuer, a variable-group editor - could add a name the pipeline never declared,
+	// such as PIP_INDEX_URL, GOFLAGS or MAVEN_OPTS, which the agent maps onto the step environment
+	// and which makes an interpreter or build tool run their code in a job they cannot edit. The
+	// declared names are the pipeline's settings, its scope variables, and the members of any group
+	// it references; the predefined names are already dropped by set() below.
+	declared := map[string]bool{}
+	for k := range settings {
+		declared[strings.ToLower(k)] = true
+	}
+	for _, scope := range scopes {
+		for _, v := range scope {
+			if v.Group != "" {
+				for name := range groups[strings.ToLower(v.Group)] {
+					declared[strings.ToLower(name)] = true
+				}
+			} else {
+				declared[strings.ToLower(v.Name)] = true
+			}
+		}
+	}
+	for _, k := range slices.Sorted(maps.Keys(settings)) {
+		set(k, settings[k])
+	}
+	for _, k := range slices.Sorted(maps.Keys(queued)) {
+		if declared[strings.ToLower(k)] {
+			set(k, queued[k])
 		}
 	}
 	for _, scope := range scopes {

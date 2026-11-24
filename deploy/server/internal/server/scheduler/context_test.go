@@ -74,7 +74,9 @@ func contextSnapshot() *snapshot {
 		},
 	}
 	pl := store.Pipeline{ID: 7, Name: "app", Project: "platform", Repo: "platform/app"}
-	s.vars = runVars{pre: predefinedOf(s.run, pl, store.Connection{}, "")}
+	// "queued" is a pipeline settings variable, so a queue-time value for it is a declared override
+	// a condition may read; a name the pipeline declares nowhere is dropped before it reaches here.
+	s.vars = runVars{pre: predefinedOf(s.run, pl, store.Connection{}, ""), settings: map[string]string{"queued": "base"}}
 	return s
 }
 
