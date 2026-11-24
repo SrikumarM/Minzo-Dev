@@ -22,3 +22,13 @@
 *.syso
 /tools/migrate/minzo-migrate*
 /tools/migrate/ci-migrate*
+
+# Browser-tooling leftovers: console logs and page dumps, never worth keeping.
+/.playwright-mcp/
+
+# The design canvas: the saved export is the source and is kept, but everything
+# `node extract.js` unpacks out of it is build output, 17 MB of it, and the
+# script deletes and rewrites all three every run (design/dashboard/README.md).
+/design/dashboard/boards/
+/design/dashboard/project/
+/design/dashboard/index.html
