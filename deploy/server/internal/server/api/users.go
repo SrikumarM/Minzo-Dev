@@ -25,13 +25,20 @@ func (s *Server) users(c *call) error {
 	if err != nil {
 		return err
 	}
-	ids := make([]int64, len(us))
-	for i, u := range us {
-		ids[i] = u.ID
-	}
-	mfa, err := store.ListMFAStatus(c.ctx(), s.pool, ids)
-	if err != nil {
-		return err
+	// Whether an account has a second factor, and how many recovery codes it has left, is told only
+	// to a caller who administers accounts (users.edit or users.resetpassword). users.view alone is
+	// held by every ordinary role, and that map of who lacks a second factor is target selection for
+	// an attacker, handed over with no administrative permission (F5).
+	mayReadMFA := c.p.Can(rbac.UsersEdit, "") || c.p.Can(rbac.UsersResetPassword, "")
+	mfa := map[int64]store.MFAStatus{}
+	if mayReadMFA {
+		ids := make([]int64, len(us))
+		for i, u := range us {
+			ids[i] = u.ID
+		}
+		if mfa, err = store.ListMFAStatus(c.ctx(), s.pool, ids); err != nil {
+			return err
+		}
 	}
 	items := make([]userJSON, len(us))
 	for i, u := range us {
@@ -262,6 +269,19 @@ func (s *Server) updateUser(c *call) error {
 		}
 		if b.Email != nil && *b.Email != email {
 			email, changed["email"] = *b.Email, *b.Email
+		}
+		if _, emailChanged := changed["email"]; emailChanged {
+			// Changing an account's email can hand the account to someone else: a provider with
+			// linkByEmail binds a fresh SSO identity to whatever account already holds the verified
+			// address (api/sso.go ssoNewUser), so an email change takes over the account exactly as a
+			// password reset does. Hold it to the same guards, so a user administrator cannot rewrite
+			// the email of an account more powerful than their own (ADR 0022 Guards).
+			if err := s.coversRoles(c, u.Roles); err != nil {
+				return err
+			}
+			if err := approverRole(c, tx, u.Roles); err != nil {
+				return err
+			}
 		}
 		if len(changed) > 0 {
 			if err := checkProfile(name, email); err != nil {

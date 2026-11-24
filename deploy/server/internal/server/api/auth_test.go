@@ -136,7 +136,7 @@ func TestLoginLimit(t *testing.T) {
 	r.want(http.StatusOK)
 
 	// 50 attempts for one username across addresses within a minute; the 51st is refused.
-	e.pool.Exec(ctx, "UPDATE login_attempts SET count = 50 WHERE key = 'u:dev.tan'")
+	e.pool.Exec(ctx, "UPDATE login_attempts SET count = 50 WHERE key = $1", "u:"+loginKeyHash("dev.tan"))
 	r, _ = e.login("dev.tan", password("dev.tan"), "192.0.2.3")
 	r.want(http.StatusTooManyRequests)
 }

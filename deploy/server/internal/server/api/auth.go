@@ -4,6 +4,8 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"net/http"
 	"net/netip"
@@ -98,6 +100,13 @@ func (s *Server) login(c *call) error {
 	return nil
 }
 
+// loginKeyHash folds a submitted username to lower case and returns its SHA-256 as hex, so the
+// rate-limit key groups a user's attempts without storing the submitted text.
+func loginKeyHash(username string) string {
+	sum := sha256.Sum256([]byte(strings.ToLower(username)))
+	return hex.EncodeToString(sum[:])
+}
+
 // limit counts one attempt from addr for the user named username (userID 0 when no such user
 // exists) and refuses it once a login limit is passed. The keys are counted widest first and
 // counting stops at the first key over its limit, so a refused attempt never counts against the
@@ -108,7 +117,11 @@ func (s *Server) limit(ctx context.Context, userID int64, username, addr string,
 	if err != nil {
 		return err
 	}
-	name, from := strings.ToLower(username), limitAddr(addr)
+	// The username keys hold a hash of the name, never the name itself: people sometimes type their
+	// password into the username field, and the raw key would then sit in login_attempts in clear
+	// for anyone with database or in-hour-backup access to read (F6). The hash still groups a user's
+	// attempts the same way, so the limit is unchanged; the address key carries no user input.
+	name, from := loginKeyHash(username), limitAddr(addr)
 	keys := []struct {
 		kind, key string
 		max       int

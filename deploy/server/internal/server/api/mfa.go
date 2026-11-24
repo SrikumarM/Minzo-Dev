@@ -28,6 +28,13 @@ const (
 var (
 	errMFADue = &apiError{status: http.StatusForbidden, code: "mfa_enrolment_required",
 		msg: "set up a second sign-in factor on My account first", reason: "mfa_enrolment_required"}
+	// errMFATokenBlocked refuses an API token of an account that must still enrol a second factor.
+	// Enrolment happens in a browser, so a token cannot clear it; without this an administrator who
+	// turns require_mfa on would lock every browser session to enrolment while the account's existing
+	// tokens kept full access until their own expiry - up to a year - which is not the gate the
+	// administrator believes they switched on.
+	errMFATokenBlocked = &apiError{status: http.StatusForbidden, code: "mfa_enrolment_required",
+		msg: "this account must set up two-step sign-in in a browser; its API tokens do not work until it does", reason: "mfa_enrolment_required_token"}
 	errBadCode = &apiError{status: http.StatusUnauthorized, code: "unauthorized", msg: "wrong or used code"}
 	// errWrongCode is errBadCode for a signed-in caller: a 401 would end the session (fail clears
 	// the cookie and the web app goes to the sign-in page), so a typo would sign the caller out.

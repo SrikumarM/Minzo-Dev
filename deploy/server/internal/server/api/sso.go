@@ -538,6 +538,14 @@ func (s *Server) ssoNewUser(ctx context.Context, tx pgx.Tx, p store.OIDCProvider
 	if p.LinkByEmail && verified {
 		u, err := store.UserByEmail(ctx, tx, email)
 		if err == nil {
+			// Never take over a privileged or MFA-protected account by an email match alone. Binding a
+			// fresh SSO identity to it hands a session as that account to whoever presents a verified
+			// claim for its address - and the session is via=oidc, so its local second factor is never
+			// asked for. Such an account must link an identity deliberately, not by a claimed email.
+			global := slices.ContainsFunc(u.Roles, func(a store.Assignment) bool { return a.Project == "" })
+			if global || u.MFAEnabled {
+				return store.User{}, &ssoFail{"link_refused", "link_refused_privileged"}
+			}
 			return u, store.Audit(ctx, tx, store.Event{ActorID: u.ID, Action: "user.identity_link", TargetType: "user", TargetID: itoa(u.ID),
 				Data: map[string]any{"provider": p.ID, "issuer": p.Issuer}})
 		}

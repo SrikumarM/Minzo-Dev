@@ -472,8 +472,13 @@ func TestRequireMFAAndReset(t *testing.T) {
 		t.Fatal(r.Body.String())
 	}
 	e.do(req{method: "GET", path: "/api/me", cookie: c}).want(http.StatusOK)
-	// API tokens are unaffected.
-	e.do(req{method: "GET", path: "/api/projects", bearer: e.token(u)}).want(http.StatusOK)
+	// An API token of an account that has not enrolled is refused too: enrolment is a browser action
+	// a token cannot perform, so a working token would be the gate the setting did not actually close
+	// (F2).
+	rt := e.do(req{method: "GET", path: "/api/projects", bearer: e.token(u)}).want(http.StatusForbidden)
+	if rt.code() != "mfa_enrolment_required" {
+		t.Fatal(rt.Body.String())
+	}
 	secret, _ := enrol(e, c)
 	e.do(req{method: "GET", path: "/api/projects", cookie: c}).want(http.StatusOK)
 	// Turning it off is refused while required.

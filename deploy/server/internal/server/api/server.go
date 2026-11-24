@@ -365,6 +365,12 @@ func (s *Server) gates(c *call) error {
 	if mfaDue(caller) && !c.rt.pending {
 		return errMFADue
 	}
+	// A token caller does not trip mfaDue (it is session-scoped), so an account under require_mfa that
+	// has not enrolled would keep full token access. Refuse its tokens too, since enrolment is a
+	// browser action a token cannot perform (F2).
+	if caller.Via == auth.ViaToken && caller.User.RequireMFA && !caller.User.MFAEnabled && !c.rt.pending {
+		return errMFATokenBlocked
+	}
 	if c.rt.SessionOnly && caller.Via != auth.ViaSession {
 		return forbidden("session_only", "this call needs a signed-in browser session, not an API token")
 	}
