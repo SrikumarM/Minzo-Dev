@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"minzo.dev/minzo/internal/server/objects/objectstest"
@@ -46,7 +47,9 @@ func (f *fixture) redeployOf(src int64) int64 {
 }
 
 func pruner(f *fixture, objs *objectstest.Fake, days, keep int) *ArtifactPruner {
-	return NewArtifactPruner(f.pool, objs, slog.New(slog.NewTextHandler(io.Discard, nil)), ArtifactOptions{Days: days, Keep: keep})
+	// Pause 1 ms, not the 100 ms default, so a pass over a handful of test runs does not sleep.
+	return NewArtifactPruner(f.pool, objs, slog.New(slog.NewTextHandler(io.Discard, nil)),
+		ArtifactOptions{Days: days, Keep: keep, Pause: time.Millisecond})
 }
 
 // due ages every deletion mark past the sweep's wait.
@@ -172,6 +175,41 @@ func TestArtifactRetentionPins(t *testing.T) {
 		if f.pruned(run) {
 			t.Errorf("run %d pruned", run)
 		}
+	}
+}
+
+// TestArtifactRetentionCap: a pass prunes at most PassRuns runs and reports how many it considered,
+// so the next pass takes the rest and one pass can never run unbounded (the per-pass cap).
+func TestArtifactRetentionCap(t *testing.T) {
+	f := newFixture(t)
+	objs := objectstest.New(t)
+	var runs []int64
+	for range 4 {
+		runs = append(runs, f.artifactRun(objs, 40))
+	}
+	pruned := func() (n int) {
+		for _, r := range runs {
+			if f.pruned(r) {
+				n++
+			}
+		}
+		return
+	}
+	// Keep 0 keeps no run, so all four finished-long-ago runs are candidates.
+	p := NewArtifactPruner(f.pool, objs, slog.New(slog.NewTextHandler(io.Discard, nil)),
+		ArtifactOptions{Days: 30, Keep: 0, PassRuns: 2, Pause: time.Millisecond})
+	n, err := p.pass(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 2 || pruned() != 2 {
+		t.Fatalf("first pass considered %d and pruned %d runs, want 2 and 2 (the cap)", n, pruned())
+	}
+	if _, err := p.pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if pruned() != 4 {
+		t.Fatalf("after the second pass %d of 4 runs pruned, want all", pruned())
 	}
 }
 

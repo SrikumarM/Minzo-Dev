@@ -162,6 +162,7 @@ func (p *RunPruner) deleteBatch(ctx context.Context, ids []int64) (int, int64, e
 			if err != nil {
 				return err
 			}
+			// shortcut: RunDeletionOf reads each run of the batch with three queries, hoist it into one set-based read that keeps downstreamActive's per-run pinner rule (which the under-lock re-check relies on) when a retention pass is slow (TD-294)
 			d, err := store.RunDeletionOf(ctx, tx, id)
 			if err != nil {
 				return err

@@ -13,14 +13,20 @@ import (
 	"minzo.dev/minzo/internal/server/store"
 )
 
-// ArtifactOptions are the artifact pruner's settings.
+// ArtifactOptions are the artifact pruner's settings. The zero values take the defaults in brackets.
 type ArtifactOptions struct {
 	// Days is how long a finished run's artifacts are kept; 0 keeps them for ever.
 	Days int
 	// Keep is how many newest selectable Succeeded runs of each pipeline keep their artifacts.
 	Keep int
-	// Tick is the time between passes [24 h].
+	// Tick is the time between passes [24 h]; a pass that hit PassRuns runs again after Backlog.
 	Tick time.Duration
+	// Backlog is the wait after a pass that stopped at its cap [1 min].
+	Backlog time.Duration
+	// PassRuns is the most runs one pass prunes [2,000], so a pass cannot run unbounded.
+	PassRuns int
+	// Pause is the wait between two prune transactions, so the pass leaves the database to the scheduler [100 ms].
+	Pause time.Duration
 }
 
 // ArtifactPruner prunes expired artifacts and deletes the objects of pruned artifacts and of
@@ -37,21 +43,34 @@ func NewArtifactPruner(pool *pgxpool.Pool, st objects.Store, log *slog.Logger, o
 	if o.Tick == 0 {
 		o.Tick = 24 * time.Hour
 	}
+	if o.Backlog == 0 {
+		o.Backlog = time.Minute
+	}
+	if o.PassRuns == 0 {
+		o.PassRuns = 2000
+	}
+	if o.Pause == 0 {
+		o.Pause = 100 * time.Millisecond
+	}
 	return &ArtifactPruner{pool: pool, objects: st, log: log, o: o}
 }
 
-// Run passes at once, then every tick, until ctx ends.
+// Run passes at once, then every tick, until ctx ends; a pass that hit its cap runs again after
+// Backlog. A ticker is not used: it would re-fire the moment a long pass returns, stacking passes
+// back to back instead of pausing between them.
 func (p *ArtifactPruner) Run(ctx context.Context) {
-	t := time.NewTicker(p.o.Tick)
-	defer t.Stop()
 	for {
-		if err := p.Pass(ctx); err != nil && ctx.Err() == nil {
+		wait := p.o.Tick
+		n, err := p.pass(ctx)
+		if err != nil && ctx.Err() == nil {
 			p.log.Error("artifact retention pass", "err", err)
+		} else if n >= p.o.PassRuns {
+			wait = p.o.Backlog
 		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-t.C:
+		case <-time.After(wait):
 		}
 	}
 }
@@ -66,16 +85,30 @@ const cacheDays = 7
 // Pass prunes the artifacts of every expired run that is not kept, each run in its own transaction
 // under its row lock, when Days is not 0. It deletes the cache entries saved more than cacheDays
 // ago, or as the policy says, and the least recently used entries beyond a cache size cap. Then it sweeps every deletion mark that is due, whatever Days says. A run or an object it
-// fails on is left for the next pass.
+// fails on is left for the next pass. It prunes at most PassRuns runs and pauses Pause between
+// transactions, so one pass cannot run unbounded or hog the database from the scheduler; the
+// candidates left over wait for the next tick (or Backlog, when Run drives it).
 func (p *ArtifactPruner) Pass(ctx context.Context) error {
-	var pruned int
+	_, err := p.pass(ctx)
+	return err
+}
+
+// pass is Pass, returning how many candidate runs it considered, so Run can tell a pass that
+// stopped at its cap (and should re-fire after Backlog) from one that drained the candidates.
+func (p *ArtifactPruner) pass(ctx context.Context) (int, error) {
+	var pruned, runs int
 	if p.o.Days > 0 {
 		var after int64
-		for {
-			ids, err := store.PruneCandidates(ctx, p.pool, p.o.Days, p.o.Keep, after, pageSize)
+		for runs < p.o.PassRuns {
+			limit := min(pageSize, p.o.PassRuns-runs)
+			ids, err := store.PruneCandidates(ctx, p.pool, p.o.Days, p.o.Keep, after, limit)
 			if err != nil {
-				return err
+				return runs, err
 			}
+			if len(ids) == 0 {
+				break
+			}
+			after = ids[len(ids)-1]
 			for _, id := range ids {
 				err := store.InTx(ctx, p.pool, func(tx pgx.Tx) error {
 					if _, err := store.LockRun(ctx, tx, id); err != nil {
@@ -86,32 +119,37 @@ func (p *ArtifactPruner) Pass(ctx context.Context) error {
 					return err
 				})
 				if err != nil {
-					return err
+					return runs, err
+				}
+				runs++
+				select {
+				case <-ctx.Done():
+					return runs, ctx.Err()
+				case <-time.After(p.o.Pause):
 				}
 			}
-			if len(ids) < pageSize {
+			if len(ids) < limit {
 				break
 			}
-			after = ids[len(ids)-1]
 		}
 	}
 	expired, err := store.ExpireCache(ctx, p.pool, cacheDays)
 	if err != nil {
-		return err
+		return runs, err
 	}
 	evicted, err := store.EvictCache(ctx, p.pool)
 	if err != nil {
-		return err
+		return runs, err
 	}
 	expired += evicted
 	deleted, failed, err := sweepDue(ctx, p.pool, p.objects, p.log)
 	if err != nil {
-		return err
+		return runs, err
 	}
 	if pruned > 0 || expired > 0 || deleted > 0 || failed > 0 {
 		p.log.Info("artifact retention", "pruned", pruned, "cacheExpired", expired, "swept", deleted, "failed", failed)
 	}
-	return nil
+	return runs, nil
 }
 
 // sweepDue deletes the object of every deletion mark that is due, in key order, page by page. An
