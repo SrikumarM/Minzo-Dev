@@ -458,6 +458,38 @@ func TestMFAFailuresCountTowardLockout(t *testing.T) {
 	}
 }
 
+// TestMFATOTPLockout checks the per-user lockout (F7): wrong 6-digit codes, each from a fresh
+// address so the per-address limit never fires, lock the factor after mfaFailLimit tries, yet a
+// recovery code still signs in while the lock holds.
+func TestMFATOTPLockout(t *testing.T) {
+	e := newEnv(t)
+	u := e.user("dev.tan")
+	_, codes := enrol(e, e.session(u))
+	r, _ := e.login("dev.tan", password("dev.tan"), "198.51.100.1")
+	tok := r.json()["mfaToken"].(string)
+	wrong := func(n int) resp {
+		return e.do(req{method: "POST", path: "/api/auth/mfa", csrf: true, addr: "198.51.100." + itoa(int64(n)),
+			body: map[string]string{"token": tok, "code": "000000"}})
+	}
+	for i := 1; i <= 5; i++ { // mfaFailLimit
+		if got := wrong(i); got.Code != http.StatusUnauthorized {
+			t.Fatalf("wrong code %d: status %d, want 401", i, got.Code)
+		}
+	}
+	if got := wrong(6); got.Code != http.StatusTooManyRequests {
+		t.Fatalf("after the limit: status %d, want 429", got.Code)
+	}
+	if locked := e.audits("auth.mfa_failed"); len(locked) == 0 || locked[len(locked)-1].Data["locked"] != true {
+		t.Fatal("want an auth.mfa_failed row marked locked")
+	}
+	// A recovery code is 80-bit, so it is not locked and still signs the owner in.
+	rr := e.do(req{method: "POST", path: "/api/auth/mfa", csrf: true, addr: "198.51.100.200",
+		body: map[string]string{"token": tok, "code": codes[0]}})
+	if rr.Code != http.StatusOK {
+		t.Fatalf("recovery code during lock: status %d, want 200", rr.Code)
+	}
+}
+
 func TestRequireMFAAndReset(t *testing.T) {
 	e := newEnv(t)
 	admin := e.user("root", global("admin"))

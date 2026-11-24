@@ -382,7 +382,7 @@ func GetMFA(ctx context.Context, db DB, userID int64) (MFA, error) {
 // one is not replaced: ErrConflict.
 func StartMFA(ctx context.Context, db DB, userID int64, sealed []byte) error {
 	tag, err := db.Exec(ctx, `INSERT INTO user_mfa (user_id, secret) VALUES ($1, $2)
-		ON CONFLICT (user_id) DO UPDATE SET secret = $2, last_step = 0, offset_steps = 0 WHERE user_mfa.confirmed_at IS NULL`, userID, sealed)
+		ON CONFLICT (user_id) DO UPDATE SET secret = $2, last_step = 0, offset_steps = 0, failed_attempts = 0, locked_until = NULL WHERE user_mfa.confirmed_at IS NULL`, userID, sealed)
 	if err != nil {
 		return err
 	}
@@ -393,17 +393,40 @@ func StartMFA(ctx context.Context, db DB, userID int64, sealed []byte) error {
 }
 
 // UseStep records time step as the user's last accepted one and reports whether it is later than
-// the previous; a code at or before it is a replay.
+// the previous; a code at or before it is a replay. A genuine step also clears the lockout counter
+// and any lock (MFAAttempt), because a right code proves the owner is present.
 func UseStep(ctx context.Context, db DB, userID, step int64) (bool, error) {
-	tag, err := db.Exec(ctx, "UPDATE user_mfa SET last_step = $2 WHERE user_id = $1 AND last_step < $2", userID, step)
+	tag, err := db.Exec(ctx, "UPDATE user_mfa SET last_step = $2, failed_attempts = 0, locked_until = NULL WHERE user_id = $1 AND last_step < $2", userID, step)
 	return tag.RowsAffected() == 1, err
+}
+
+// MFAAttempt records one wrong-code attempt against user's confirmed second factor and reports
+// whether the account is already locked out, in which case the caller must refuse the attempt
+// before it checks the code. It is one statement, so concurrent attempts cannot slip past the lock:
+// it increments failed_attempts only on a row that is confirmed and not currently locked, and when
+// the new count reaches threshold it locks the row for 2^(count-threshold) minutes, capped at
+// capMinutes, so a run of guesses slows to one try per cap. Zero rows updated means the account was
+// already locked (or has no confirmed factor). A right code (UseStep), an admin reset (DeleteMFA)
+// or a re-enrolment (StartMFA) clears the counter and the lock.
+func MFAAttempt(ctx context.Context, db DB, userID int64, threshold, capMinutes int) (blocked bool, err error) {
+	tag, err := db.Exec(ctx, `UPDATE user_mfa
+		SET failed_attempts = failed_attempts + 1,
+		    locked_until = CASE WHEN failed_attempts + 1 >= $2
+		        THEN now() + least(power(2, least(failed_attempts + 1 - $2, 30))::bigint, $3::bigint) * interval '1 minute'
+		        ELSE locked_until END
+		WHERE user_id = $1 AND confirmed_at IS NOT NULL AND (locked_until IS NULL OR locked_until <= now())`,
+		userID, threshold, capMinutes)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 0, nil
 }
 
 // ResyncMFA stores the drift of a confirmed second factor and records second as the last accepted
 // step, provided first is later than the last accepted one: codes already used cannot resync.
 // It reports whether it did.
 func ResyncMFA(ctx context.Context, db DB, userID, offset, first, second int64) (bool, error) {
-	tag, err := db.Exec(ctx, `UPDATE user_mfa SET offset_steps = $2, last_step = $4
+	tag, err := db.Exec(ctx, `UPDATE user_mfa SET offset_steps = $2, last_step = $4, failed_attempts = 0, locked_until = NULL
 		WHERE user_id = $1 AND confirmed_at IS NOT NULL AND last_step < $3`, userID, offset, first, second)
 	return tag.RowsAffected() == 1, err
 }

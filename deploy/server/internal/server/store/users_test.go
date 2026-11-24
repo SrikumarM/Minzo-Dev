@@ -114,6 +114,35 @@ func TestSetPassword(t *testing.T) {
 	}
 }
 
+func TestMFALockout(t *testing.T) {
+	pool := storetest.New(t)
+	u := mustUser(t, pool, "dev.tan")
+	if err := store.StartMFA(ctx, pool, u.ID, []byte("sealed")); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.InTx(ctx, pool, func(tx pgx.Tx) error { return store.ConfirmMFA(ctx, tx, u.ID, nil) }); err != nil {
+		t.Fatal(err)
+	}
+	// Up to and including the fifth wrong attempt the account is still open: the fifth arms the lock
+	// but is itself evaluated, so a right code on the fifth try still gets in.
+	for i := 1; i <= 5; i++ {
+		if blocked, err := store.MFAAttempt(ctx, pool, u.ID, 5, 1440); err != nil || blocked {
+			t.Fatalf("attempt %d: blocked=%v err=%v, want open", i, blocked, err)
+		}
+	}
+	// The sixth is refused before any code check.
+	if blocked, err := store.MFAAttempt(ctx, pool, u.ID, 5, 1440); err != nil || !blocked {
+		t.Fatalf("sixth attempt: blocked=%v err=%v, want blocked", blocked, err)
+	}
+	// A right code (UseStep advancing the step) clears the count and the lock.
+	if ok, err := store.UseStep(ctx, pool, u.ID, 1); err != nil || !ok {
+		t.Fatalf("UseStep: ok=%v err=%v", ok, err)
+	}
+	if blocked, err := store.MFAAttempt(ctx, pool, u.ID, 5, 1440); err != nil || blocked {
+		t.Fatalf("after a success: blocked=%v err=%v, want open", blocked, err)
+	}
+}
+
 func TestReplaceRoles(t *testing.T) {
 	pool := storetest.New(t)
 	u := mustUser(t, pool, "rm.lee")

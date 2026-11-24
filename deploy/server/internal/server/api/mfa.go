@@ -23,6 +23,14 @@ const (
 	mfaPendingPurpose = "mfa.pending"
 	mfaIssuer         = "Minzo Dev"
 	mfaPendingTTL     = 5 * time.Minute
+	// mfaFailLimit is how many wrong 6-digit codes in a row lock the second factor on the sign-in
+	// path; the lock then grows by 2^(n-mfaFailLimit) minutes, capped at mfaLockCapMinutes, so a run
+	// of guesses slows to one try a day while the per-minute login limit handles short bursts. Only
+	// the 6-digit code is locked: recovery codes are 80-bit and stay a way in, and a resync needs two
+	// valid codes. shortcut: fixed here, not a Policy setting; make them settings if an operator ever
+	// needs to tune the lockout.
+	mfaFailLimit      = 5
+	mfaLockCapMinutes = 24 * 60
 )
 
 var (
@@ -99,18 +107,35 @@ func (s *Server) mfaLogin(c *call) error {
 	if u.Disabled || subtle.ConstantTimeCompare(passFingerprint(u.PasswordHash), p.Pass) != 1 {
 		return &apiError{status: http.StatusUnauthorized, code: "mfa_expired", msg: "the sign-in has expired; enter your password again"}
 	}
+	target := strconv.FormatInt(u.ID, 10)
 	var via string
 	var ok bool
 	if b.Code2 != "" {
 		via = "resync"
 		_, ok, err = s.resyncTOTP(c, s.pool, u.ID, b.Code, b.Code2)
 	} else {
+		// A 6-digit code is a guess at the TOTP, so it counts toward the per-user lockout; a run of
+		// wrong codes locks the factor for a growing time even across addresses, which the per-minute
+		// limit above does not. A recovery code (not six digits) is 80-bit and is neither counted nor
+		// blocked, so the owner always keeps a way in (F7).
+		if len(strings.TrimSpace(b.Code)) == 6 {
+			blocked, lerr := store.MFAAttempt(c.ctx(), s.pool, u.ID, mfaFailLimit, mfaLockCapMinutes)
+			if lerr != nil {
+				return lerr
+			}
+			if blocked {
+				if err := store.Audit(c.ctx(), s.pool, store.Event{ActorID: u.ID, Action: "auth.mfa_failed", TargetType: "user",
+					TargetID: target, Data: map[string]any{"address": addr, "locked": true}}); err != nil {
+					return err
+				}
+				return errRateLimited
+			}
+		}
 		via, ok, err = s.checkSecondFactor(c, u.ID, b.Code)
 	}
 	if err != nil {
 		return err
 	}
-	target := strconv.FormatInt(u.ID, 10)
 	if !ok {
 		if err := store.Audit(c.ctx(), s.pool, store.Event{ActorID: u.ID, Action: "auth.mfa_failed", TargetType: "user", TargetID: target,
 			Data: map[string]any{"address": addr}}); err != nil {
