@@ -6,12 +6,14 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"minzo.dev/minzo/internal/mask"
+	"minzo.dev/minzo/internal/safedial"
 )
 
 // serve starts a test server that answers every request with h.
@@ -151,5 +153,26 @@ func TestBodyCutAtOneMiB(t *testing.T) {
 	r := do(t, map[string]string{"url": srv.URL, "successCriteria": "eq(length(root), 1048576)"}, nil)
 	if !r.Passed || len(r.Excerpt(mask.New())) != 4096 {
 		t.Fatalf("got %s with a %d-byte excerpt, want a pass on a 1 MiB root and a 4 KiB excerpt", r.Message, len(r.Excerpt(mask.New())))
+	}
+}
+
+// TestMain lets the request-building tests reach their loopback httptest servers: the production
+// dialer refuses loopback (that is the SSRF guard), which is exercised on its own in
+// TestDialerRefusesLoopback below.
+func TestMain(m *testing.M) {
+	safedial.SetForTest(true)
+	os.Exit(m.Run())
+}
+
+// TestDialerRefusesLoopback turns the real guard back on and checks that a pool: server
+// HttpRequest@1 cannot be steered at a loopback address - the server's own host or a sidecar
+// (SSRF finding 1).
+func TestDialerRefusesLoopback(t *testing.T) {
+	srv := serve(t, func(w http.ResponseWriter, _ *http.Request) {})
+	safedial.SetForTest(false)
+	t.Cleanup(func() { safedial.SetForTest(true) })
+	_, err := Do(context.Background(), map[string]string{"url": srv.URL}, nil)
+	if err == nil || !strings.Contains(err.Error(), "not allowed") {
+		t.Fatalf("Do to a loopback address: %v, want it refused", err)
 	}
 }

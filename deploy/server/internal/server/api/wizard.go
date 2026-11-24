@@ -20,6 +20,7 @@ import (
 
 	"minzo.dev/minzo/internal/pipeline/diag"
 	"minzo.dev/minzo/internal/pipeline/ytree"
+	"minzo.dev/minzo/internal/safedial"
 	"minzo.dev/minzo/internal/server/compiler"
 	"minzo.dev/minzo/internal/server/gitprovider"
 	"minzo.dev/minzo/internal/server/plugins"
@@ -113,11 +114,18 @@ func (s *Server) starter(c *call) error {
 	return notFound("starter")
 }
 
-// hostClient makes the host calls. Production uses the default client; a mirror CA file, which
+// hostClient makes the host calls that test a connection and list its repositories, both reachable
+// by a project administrator who names the URL. It refuses redirects and refuses dialing the
+// loopback, link-local, multicast or unspecified addresses: without the first a host could 302 the
+// server to the cloud metadata endpoint, and without the second the admin could name an internal
+// address directly, turning connection-test into an SSRF probe (finding 2). A mirror CA file, which
 // only tests set, is the one CA it trusts, as for git.
 func (s *Server) hostClient() (*http.Client, error) {
+	tr := &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: safedial.Dialer(10 * time.Second).DialContext,
+		DisableKeepAlives: true, TLSHandshakeTimeout: 10 * time.Second}
+	noRedirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	if s.opts.Mirrors == nil || s.opts.Mirrors.CAFile == "" {
-		return http.DefaultClient, nil
+		return &http.Client{Transport: tr, CheckRedirect: noRedirect, Timeout: 30 * time.Second}, nil
 	}
 	pem, err := os.ReadFile(s.opts.Mirrors.CAFile)
 	if err != nil {
@@ -125,7 +133,8 @@ func (s *Server) hostClient() (*http.Client, error) {
 	}
 	pool := x509.NewCertPool()
 	pool.AppendCertsFromPEM(pem)
-	return &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}, DisableKeepAlives: true}}, nil
+	tr.TLSClientConfig = &tls.Config{RootCAs: pool}
+	return &http.Client{Transport: tr, CheckRedirect: noRedirect, Timeout: 30 * time.Second}, nil
 }
 
 type repoJSON struct {

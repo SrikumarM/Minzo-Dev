@@ -17,6 +17,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
+
+	"minzo.dev/minzo/internal/safedial"
 
 	"minzo.dev/minzo/internal/mask"
 	"minzo.dev/minzo/internal/pipeline/expr"
@@ -78,8 +81,15 @@ func ConnectionInput(in map[string]string) string {
 	return "serviceConnection"
 }
 
-// client follows no redirect: a 3xx answer is the answer (R20).
-var client = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+// client follows no redirect: a 3xx answer is the answer (R20). Its dialer refuses the loopback,
+// link-local, multicast and unspecified addresses, because a pool: server job's HttpRequest@1 runs
+// inside the server and must not be steered at the server's own loopback or the cloud metadata
+// endpoint; a connection's host, the only other thing a step may name, cannot change the dialed
+// address (httptask.go refuses a urlSuffix that alters scheme, host or port).
+var client = &http.Client{
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	Transport:     &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: safedial.Dialer(30 * time.Second).DialContext},
+}
 
 // Do sends one attempt of the step whose expanded inputs are in (names as on the task page:
 // method, headers, body, url, urlSuffix, expectedStatus, successCriteria), against conn when

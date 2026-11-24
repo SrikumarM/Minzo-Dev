@@ -5,13 +5,16 @@ package api
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"minzo.dev/minzo/internal/safedial"
 	"minzo.dev/minzo/internal/server/backup"
 	"minzo.dev/minzo/internal/server/cronrunner"
 	"minzo.dev/minzo/internal/server/rbac"
@@ -99,8 +102,20 @@ func (s *Server) saveBackupDestination(c *call) error {
 		return badRequest("region must be a region name such as eu-west-1, or empty for MZ_S3_REGION")
 	}
 	if d.Endpoint != "" {
-		if u, err := url.Parse(d.Endpoint); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || len(d.Endpoint) > 300 {
+		u, err := url.Parse(d.Endpoint)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || len(d.Endpoint) > 300 {
 			return badRequest("endpoint must be an absolute http or https URL, or empty for MZ_S3_ENDPOINT")
+		}
+		// Refuse an endpoint that points at the loopback, link-local, multicast or unspecified
+		// address: the S3 probe dials it with the host's ambient credentials, so an unchecked endpoint
+		// such as http://169.254.169.254/ turns the test into an SSRF probe of the server's own host
+		// (finding 3). A private endpoint is allowed, because an on-prem object store lives on one.
+		if addrs, _ := net.LookupHost(u.Hostname()); len(addrs) > 0 {
+			for _, a := range addrs {
+				if ip, err := netip.ParseAddr(a); err == nil && safedial.Forbidden(ip) {
+					return badRequest("endpoint must not point at a loopback or link-local address")
+				}
+			}
 		}
 	}
 	return s.storeBackupDestination(c, d)
