@@ -173,6 +173,12 @@ func (s *Server) editRegToken(c *call) error {
 		if err != nil {
 			return err
 		}
+		// Gate the edit on the area's view scope, as rotate, revoke and renew do: without this a role
+		// holding regtokens.create (which is never Own) but no view in the token's area could walk ids,
+		// read a token it may not see, and widen its pools and environments (F4).
+		if err := access(c, rbac.RegTokensCreate, "", store.Owns(old.CreatedBy, c.p.User.ID), "registration token"); err != nil {
+			return err
+		}
 		if old.RevokedAt != nil {
 			return conflictErr("registration token %q is revoked; create a new token instead", old.Name)
 		}
