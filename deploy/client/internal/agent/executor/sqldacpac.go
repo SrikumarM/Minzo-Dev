@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -67,10 +68,19 @@ func sqlLogin(s *stepRun) bool {
 }
 
 // sqlPackageArgs is the SqlPackage command line that publishes dacpac to the target the inputs
-// name.
+// name. A target connection string or SQL login never goes on the command line, where any other
+// user of the machine could read it from the process list while the step runs. It travels in a
+// 0600 publish profile instead, merged into the user's profile when one is given, because
+// SqlPackage takes a single /Profile. Only a Windows-auth server, which carries no secret, and a
+// bare publish profile stay on the command line.
 func sqlPackageArgs(s *stepRun, exe, dacpac string) ([]string, error) {
 	in := s.inputs
 	a := []string{exe, "/Action:Publish", "/SourceFile:" + dacpac}
+	userProfile := ""
+	if p := in["PublishProfile"]; p != "" {
+		userProfile = s.underWorkDir(p)
+	}
+	var conn, profileDB string
 	switch pick(cmp.Or(in["TargetMethod"], "server"), "server", "connectionString", "publishProfile") {
 	case "connectionString":
 		if in["ConnectionString"] == "" {
@@ -78,22 +88,96 @@ func sqlPackageArgs(s *stepRun, exe, dacpac string) ([]string, error) {
 		}
 		// A connection string usually holds a password, so the whole of it is masked.
 		s.m.Add(in["ConnectionString"])
-		a = append(a, "/TargetConnectionString:"+in["ConnectionString"])
+		conn = in["ConnectionString"]
 	case "publishProfile":
 		if in["PublishProfile"] == "" {
 			return nil, errors.New("the input PublishProfile is required when TargetMethod = publishProfile")
 		}
 	default:
-		a = append(a, "/TargetServerName:"+cmp.Or(in["ServerName"], "localhost"), "/TargetDatabaseName:"+in["DatabaseName"])
 		if sqlLogin(s) {
-			a = append(a, "/TargetUser:"+in["SqlUsername"], "/TargetPassword:"+in["SqlPassword"])
+			conn = sqlConnString(cmp.Or(in["ServerName"], "localhost"), in["DatabaseName"], in["SqlUsername"], in["SqlPassword"])
+			profileDB = in["DatabaseName"]
+		} else {
+			a = append(a, "/TargetServerName:"+cmp.Or(in["ServerName"], "localhost"), "/TargetDatabaseName:"+in["DatabaseName"])
 		}
 	}
-	if p := in["PublishProfile"]; p != "" {
-		a = append(a, "/Profile:"+s.underWorkDir(p))
+	switch {
+	case conn != "":
+		prof, err := writeSqlProfile(s, conn, profileDB, userProfile)
+		if err != nil {
+			return nil, err
+		}
+		a = append(a, "/Profile:"+prof)
+	case userProfile != "":
+		a = append(a, "/Profile:"+userProfile)
 	}
 	extra, err := splitArgs(in["AdditionalArguments"])
 	return append(a, extra...), err
+}
+
+// sqlConnString is an ADO.NET connection string for SQL Server authentication against server/db.
+func sqlConnString(server, db, user, pass string) string {
+	return "Data Source=" + sqlConnValue(server) + ";Initial Catalog=" + sqlConnValue(db) +
+		";User ID=" + sqlConnValue(user) + ";Password=" + sqlConnValue(pass)
+}
+
+// sqlConnValue quotes v for a connection string: a value with a quote, a semicolon, an equals sign
+// or an edge space is wrapped in double quotes, each inner double quote doubled, so a password
+// survives whatever it holds.
+func sqlConnValue(v string) string {
+	if strings.ContainsAny(v, `"';=`) || v != strings.TrimSpace(v) {
+		return `"` + strings.ReplaceAll(v, `"`, `""`) + `"`
+	}
+	return v
+}
+
+var (
+	sqlProfileDecl = regexp.MustCompile(`(?is)^\s*<\?xml.*?\?>\s*`)
+	sqlProfileConn = regexp.MustCompile(`(?is)\s*<TargetConnectionString\b(?:[^>]*/>|[^>]*>.*?</TargetConnectionString>)`)
+	sqlProfileDB   = regexp.MustCompile(`(?is)\s*<TargetDatabaseName\b(?:[^>]*/>|[^>]*>.*?</TargetDatabaseName>)`)
+)
+
+// writeSqlProfile writes a 0600 SqlPackage publish profile in Agent.TempDirectory that sets the
+// target connection string, and the database name when db is set, and returns its path. When
+// userProfile is a path, its contents are merged in, its own TargetConnectionString (and
+// TargetDatabaseName, when db is set) removed first so one definition is left and precedence never
+// arises. The job empties the temp folder when it ends (executor.go), so the file lives no longer
+// than the step.
+func writeSqlProfile(s *stepRun, conn, db, userProfile string) (string, error) {
+	var set strings.Builder
+	set.WriteString("  <PropertyGroup>\n    <TargetConnectionString>" + xmlAttr(conn) + "</TargetConnectionString>\n")
+	if db != "" {
+		set.WriteString("    <TargetDatabaseName>" + xmlAttr(db) + "</TargetDatabaseName>\n")
+	}
+	set.WriteString("  </PropertyGroup>\n")
+
+	var doc string
+	if userProfile == "" {
+		doc = `<?xml version="1.0" encoding="utf-8"?>` + "\n" +
+			`<Project ToolsVersion="Current" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">` + "\n" +
+			set.String() + "</Project>\n"
+	} else {
+		b, err := os.ReadFile(userProfile)
+		if err != nil {
+			return "", fmt.Errorf("the publish profile cannot be read: %w", err)
+		}
+		// sqlText drops a BOM and decodes UTF-16, so the merged file is the utf-8 the new
+		// declaration below promises.
+		text := sqlProfileConn.ReplaceAllString(sqlProfileDecl.ReplaceAllString(sqlText(b), ""), "")
+		if db != "" {
+			text = sqlProfileDB.ReplaceAllString(text, "")
+		}
+		i := strings.LastIndex(text, "</Project>")
+		if i < 0 {
+			return "", fmt.Errorf("the publish profile %s has no </Project> element", userProfile)
+		}
+		doc = `<?xml version="1.0" encoding="utf-8"?>` + "\n" + text[:i] + "\n" + set.String() + "</Project>\n"
+	}
+	f, err := writeTemp(s.temp, "sqldacpac-*.xml", []byte(doc))
+	if err != nil {
+		return "", fmt.Errorf("write the publish profile: %w", err)
+	}
+	return f, nil
 }
 
 // sqlPackage is SqlPackage on the step's PATH, else the newest in the SQL Server DAC folders.

@@ -319,7 +319,7 @@ func TestDotNetCli(t *testing.T) {
 		"publish " + filepath.Join(app, "Web", "Web.csproj") + " -c Release --output " + filepath.Join("out", "Web"),
 		"", // restore: checked below
 		"pack " + filepath.Join(app, "Api", "Api.csproj") + " --output " + filepath.Join(src, "pkgs") + " --no-build -p:PackageVersion=2.4.1 -p:Authors=ci -p:Owners=ci --verbosity normal",
-		"nuget push " + filepath.Join(src, "pkgs", "Api.2.4.1.nupkg") + " --source push --api-key nuget-tok-a --timeout 2",
+		"nuget push " + filepath.Join(src, "pkgs", "Api.2.4.1.nupkg") + " --source push --api-key basic-auth --timeout 2",
 		"format --verify-no-changes",
 	}
 	if len(argv) != len(want) {
@@ -347,6 +347,9 @@ func TestDotNetCli(t *testing.T) {
 	}
 	wantLines(t, "restore", restore, "NuGetPackageSourceCredentials_feed=Username=token;Password=nuget-tok-a")
 	push := calls[6]
+	if strings.Contains(push[0], "nuget-tok-a") {
+		t.Errorf("the push command line exposes the token: %q", push[0])
+	}
 	wantLines(t, "push", push, "NuGetPackageSourceCredentials_push=Username=token;Password=nuget-tok-a",
 		`    <add key="push" value="https://feeds.example/nuget/a/v3/index.json" />`)
 	if !strings.HasPrefix(push[1], filepath.Join(work, "_temp", "nuget-")) {
@@ -367,6 +370,40 @@ func TestDotNetCli(t *testing.T) {
 		f := &fakeReports{}
 		runInWork(t, f, work, feedMessage(nil, installStep("DotNetCli", in)))
 		wantResults(t, f, protocol.Failed)
+	}
+}
+
+// TestPushSourceKey: a feed's push credential travels in the environment, not on the command
+// line, so the key is the "basic-auth" stand-in; nuget.org is the exception, since its API key
+// goes in a header no environment variable sets.
+func TestPushSourceKey(t *testing.T) {
+	for _, c := range []struct {
+		name, url, token, wantKey string
+	}{
+		{"token feed", "https://feeds.example/nuget/a/v3/index.json", "nuget-tok-a", "basic-auth"},
+		{"basic-auth feed", "https://nuget.partner.example/v3/index.json", "", "basic-auth"},
+		{"nuget.org v3", "https://api.nuget.org/v3/index.json", "org-key", "org-key"},
+		{"nuget.org push url", "https://www.nuget.org/api/v2/package", "org-key", "org-key"},
+	} {
+		s := &stepRun{temp: t.TempDir()}
+		feed := &protocol.Connection{URL: c.url, Auth: protocol.ConnectionAuth{Token: c.token}}
+		if c.token == "" {
+			feed.Auth = protocol.ConnectionAuth{Username: "pusher", Password: "nuget-pass-b"}
+		}
+		_, env, cleanup, key, err := pushSource(s, feed)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		cleanup()
+		if key != c.wantKey {
+			t.Errorf("%s: key %q, want %q", c.name, key, c.wantKey)
+		}
+		if len(env) != 1 || !strings.HasPrefix(env[0], nugetCredPrefix+nugetPushSource+"=") {
+			t.Errorf("%s: env %q", c.name, env)
+		}
+		if c.token != "" && c.wantKey == "basic-auth" && !strings.Contains(env[0], c.token) {
+			t.Errorf("%s: the token is not in the environment: %q", c.name, env)
+		}
 	}
 }
 

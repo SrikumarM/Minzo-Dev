@@ -7,6 +7,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -249,17 +250,34 @@ func pushFeed(s *stepRun) (*protocol.Connection, error) {
 }
 
 // pushSource writes a NuGet.Config whose one source, named nugetPushSource, is feed, and returns
-// it with the environment entry of its credentials, a cleanup and the API key: the token, or a
-// stand-in when the feed takes a user name and password, which NuGet then sends instead.
+// it with the environment entry of its credentials, a cleanup and the API key. The key is a
+// "basic-auth" stand-in: NuGet takes the real token or user name and password from the
+// NuGetPackageSourceCredentials_ variable, so the credential stays out of the command line, where
+// another user of the machine could read it from the process list.
 func pushSource(s *stepRun, feed *protocol.Connection) (cfg string, env []string, cleanup func(), key string, err error) {
 	if cfg, err = writeNuGetConfig(s, [][2]string{{nugetPushSource, feed.URL}}); err != nil {
 		return "", nil, func() {}, "", err
 	}
-	key = feed.Auth.Token
-	if key == "" {
-		key = "basic-auth"
+	key = "basic-auth"
+	// nuget.org authenticates a push with the API key in the X-NuGet-ApiKey header, which no
+	// NuGetPackageSourceCredentials_ variable can set, so a nuget.org push is the one feed whose
+	// token has to stay on the command line and be read by other users while it runs. Every other
+	// feed takes HTTP basic credentials from the environment, so its token or password never gets
+	// there. (TD-226)
+	if feed.Auth.Token != "" && isNuGetOrg(feed.URL) {
+		key = feed.Auth.Token
 	}
 	return cfg, []string{nugetCredPrefix + nugetPushSource + "=" + nugetCred(feed)}, func() { os.RemoveAll(filepath.Dir(cfg)) }, key, nil
+}
+
+// isNuGetOrg reports whether raw is a nuget.org URL, whose push needs the API key on argv.
+func isNuGetOrg(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	return host == "nuget.org" || strings.HasSuffix(host, ".nuget.org")
 }
 
 // nugetCred is the value NuGet reads from a NuGetPackageSourceCredentials_<name> variable. A

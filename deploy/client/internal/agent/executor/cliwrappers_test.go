@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"minzo.dev/minzo/internal/mask"
 	"minzo.dev/minzo/internal/protocol"
 )
 
@@ -307,7 +308,10 @@ func TestSqlDacpacDeploy(t *testing.T) {
 		return m
 	}
 	f := &fakeReports{}
-	runInWork(t, f, t.TempDir(), fakeMessage(workStep(`mkdir -p drop && touch drop/Orders.dacpac && printf 'SELECT 1\nGO\n' > q.sql`),
+	runInWork(t, f, t.TempDir(), fakeMessage(workStep(`mkdir -p drop && touch drop/Orders.dacpac && printf 'SELECT 1\nGO\n' > q.sql && `+
+		`printf '%s' '<?xml version="1.0" encoding="utf-8"?><Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">`+
+		`<PropertyGroup><TargetConnectionString>Server=old;Password=stale</TargetConnectionString><TargetDatabaseName>OldDb</TargetDatabaseName>`+
+		`<BlockOnPossibleDataLoss>True</BlockOnPossibleDataLoss></PropertyGroup></Project>' > prod.publish.xml`),
 		installStep("SqlDacpacDeploy", with("DacpacFile", "drop/*.dacpac", "AdditionalArguments", "/p:BlockOnPossibleDataLoss=true")),
 		installStep("SqlDacpacDeploy", with("TaskType", "sqlQuery", "SqlFile", "q.sql", "ExecuteInTransaction", "true",
 			"ExclusiveLock", "true", "AppLockName", "deploy's lock", "AdditionalArgumentsSql", "-QueryTimeout 600")),
@@ -317,8 +321,17 @@ func TestSqlDacpacDeploy(t *testing.T) {
 	wantResults(t, f, protocol.Succeeded, protocol.Succeeded, protocol.Succeeded, protocol.Succeeded, protocol.Failed)
 	wd := envLine(t, f, 1, "SYSTEM_DEFAULTWORKINGDIRECTORY")
 	dacpac := filepath.Join(wd, "drop", "Orders.dacpac")
-	wantCall(t, toolCalls(t, f, 2)[0], wd, "/Action:Publish", "/SourceFile:"+dacpac, "/TargetServerName:db1",
-		"/TargetDatabaseName:Orders", "/TargetUser:deploy", "/TargetPassword:***", "/p:BlockOnPossibleDataLoss=true")
+	// The SQL login and the connection string travel in a publish profile under the temp folder,
+	// not on the command line (the profile's contents are checked in TestSqlPackageArgsProfile).
+	// The user's profile is merged into the second one, so it is not referenced by its own path
+	// either.
+	prof2 := sqlProfileArg(t, toolCalls(t, f, 2)[0])
+	if !strings.Contains(prof2, "_temp") {
+		t.Errorf("the login profile is not in the temp folder: %q", prof2)
+	}
+	if !slices.Equal(toolCalls(t, f, 2)[0].args, []string{"/Action:Publish", "/SourceFile:" + dacpac, "/Profile:" + prof2, "/p:BlockOnPossibleDataLoss=true"}) {
+		t.Errorf("login call %q", toolCalls(t, f, 2)[0].args)
+	}
 	for _, want := range []string{"Invoke-Sqlcmd @p -QueryTimeout 600", "$p.Username = 'deploy'", "ServerInstance = 'db1'; Database = 'Orders'",
 		"PW=***", "SET XACT_ABORT ON;", "@Resource = N'deploy''s lock', @LockMode = 'Exclusive', @LockOwner = 'Transaction';",
 		"SELECT 1", "COMMIT TRANSACTION;"} {
@@ -329,11 +342,122 @@ func TestSqlDacpacDeploy(t *testing.T) {
 	if hasLine(t, f, 3, "pw-s3cret") || hasLine(t, f, 4, "cs-s3cret") {
 		t.Fatal("a password reached the log")
 	}
-	wantCall(t, toolCalls(t, f, 4)[0], wd, "/Action:Publish", "/SourceFile:"+dacpac, "/TargetConnectionString:***",
-		"/Profile:"+filepath.Join(wd, "prod.publish.xml"))
+	prof4 := sqlProfileArg(t, toolCalls(t, f, 4)[0])
+	if prof4 == filepath.Join(wd, "prod.publish.xml") {
+		t.Errorf("the user profile is referenced directly, so the connection string stayed on it unmerged: %q", prof4)
+	}
+	if !slices.Equal(toolCalls(t, f, 4)[0].args, []string{"/Action:Publish", "/SourceFile:" + dacpac, "/Profile:" + prof4}) {
+		t.Errorf("connection-string call %q", toolCalls(t, f, 4)[0].args)
+	}
 	if !issueWith(f, 5, "matches 0 files") {
 		t.Fatalf("issues %v", f.record(5).Issues)
 	}
+}
+
+// TestSqlPackageArgsProfile builds the SqlPackage command line directly, which the end-to-end
+// test cannot inspect because its recorder masks the argv. It proves the target credentials leave
+// the command line for a 0600 publish profile: the SQL login as a connection string, a given
+// connection string whole, merged into the user's profile with that profile's own connection
+// string dropped.
+func TestSqlPackageArgsProfile(t *testing.T) {
+	login := &stepRun{temp: t.TempDir(), m: mask.New(), inputs: map[string]string{
+		"AuthScheme": "sqlServerAuthentication", "ServerName": "db1", "DatabaseName": "Orders",
+		"SqlUsername": "deploy", "SqlPassword": `pw;s3cret`}}
+	argv, err := sqlPackageArgs(login, "sqlpackage", "app.dacpac")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range argv {
+		if strings.Contains(a, "pw;s3cret") {
+			t.Errorf("the password is on the command line: %q", a)
+		}
+	}
+	prof := profileOf(t, argv, login.temp)
+	// The semicolon forces the value to be quoted, then XML-escaped for the element, so it survives
+	// both the connection string and the profile.
+	fileHas(t, prof, `Data Source=db1`, `Initial Catalog=Orders`, `User ID=deploy`, `Password=&#34;pw;s3cret&#34;`, "<TargetDatabaseName>Orders</TargetDatabaseName>")
+
+	work := t.TempDir()
+	user := filepath.Join(work, "prod.publish.xml")
+	if err := os.WriteFile(user, []byte(`<?xml version="1.0" encoding="utf-16"?>`+"\n"+
+		`<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003"><PropertyGroup>`+
+		`<TargetConnectionString>Server=old;Password=stale</TargetConnectionString>`+
+		`<BlockOnPossibleDataLoss>True</BlockOnPossibleDataLoss></PropertyGroup></Project>`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cs := &stepRun{temp: t.TempDir(), workDir: work, m: mask.New(), inputs: map[string]string{
+		"TargetMethod": "connectionString", "ConnectionString": "Server=db2;Password=cs-s3cret", "PublishProfile": "prod.publish.xml"}}
+	argv, err = sqlPackageArgs(cs, "sqlpackage", "app.dacpac")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prof = profileOf(t, argv, cs.temp)
+	fileHas(t, prof, "cs-s3cret", "BlockOnPossibleDataLoss", `encoding="utf-8"`)
+	if b, _ := os.ReadFile(prof); strings.Contains(string(b), "Server=old;Password=stale") {
+		t.Errorf("the user profile's own connection string survived the merge:\n%s", b)
+	}
+}
+
+// profileOf is the one /Profile path of a SqlPackage argv, checked to be under temp with no target
+// credential beside it.
+func profileOf(t *testing.T, argv []string, temp string) string {
+	t.Helper()
+	prof := ""
+	for _, a := range argv {
+		for _, bad := range []string{"/TargetConnectionString:", "/TargetUser:", "/TargetPassword:", "/TargetServerName:"} {
+			if strings.HasPrefix(a, bad) {
+				t.Errorf("a target credential is on the command line: %q", a)
+			}
+		}
+		if v, ok := strings.CutPrefix(a, "/Profile:"); ok {
+			prof = v
+		}
+	}
+	if prof == "" {
+		t.Fatalf("no /Profile in %q", argv)
+	}
+	if filepath.Dir(prof) != filepath.Clean(temp) {
+		t.Errorf("the profile %q is not in the temp folder %q", prof, temp)
+	}
+	return prof
+}
+
+// fileHas fails unless the file holds every want.
+func fileHas(t *testing.T, path string, want ...string) {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range want {
+		if !strings.Contains(string(b), w) {
+			t.Errorf("no %q in %s:\n%s", w, path, b)
+		}
+	}
+}
+
+// sqlProfileArg is the one /Profile path of a sqlpackage call, after it has checked that no target
+// server, user, password or connection string is on the command line.
+func sqlProfileArg(t *testing.T, c toolCall) string {
+	t.Helper()
+	prof := ""
+	for _, a := range c.args {
+		for _, bad := range []string{"/TargetConnectionString:", "/TargetUser:", "/TargetPassword:", "/TargetServerName:"} {
+			if strings.HasPrefix(a, bad) {
+				t.Errorf("a target credential is on the command line: %q", a)
+			}
+		}
+		if v, ok := strings.CutPrefix(a, "/Profile:"); ok {
+			if prof != "" {
+				t.Errorf("more than one /Profile in %q", c.args)
+			}
+			prof = v
+		}
+	}
+	if prof == "" {
+		t.Errorf("no /Profile in %q", c.args)
+	}
+	return prof
 }
 
 func TestSqlText(t *testing.T) {
