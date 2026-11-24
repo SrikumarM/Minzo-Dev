@@ -144,15 +144,18 @@ func HoldCredential(ctx context.Context, tx pgx.Tx, userID int64, sessionHash []
 	return live, err
 }
 
-// SetPassword stores a new password hash. A reset (mustChange true) also deletes the user's
-// sessions and API tokens, so the old credentials stop working at once. It locks the user's row
-// before deleting, so a credential minted by a transaction that held the lock is deleted too.
+// SetPassword stores a new password hash and always revokes the user's API tokens, so a token
+// that may have leaked alongside the old password stops working the moment the password changes.
+// A reset (mustChange true) also deletes the user's sessions; a self-service change keeps them
+// here and the handler ends only the caller's other sessions, so the caller stays signed in. It
+// locks the user's row before deleting, so a credential minted by a transaction that held the
+// lock is deleted too.
 func SetPassword(ctx context.Context, tx pgx.Tx, id int64, hash string, mustChange bool) error {
 	if err := lockUser(ctx, tx, id); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, `WITH s AS (DELETE FROM sessions WHERE user_id = $1 AND $3),
-		t AS (DELETE FROM api_tokens WHERE user_id = $1 AND $3)
+		t AS (DELETE FROM api_tokens WHERE user_id = $1)
 		UPDATE users SET password_hash = $2, must_change_password = $3, updated_at = now() WHERE id = $1`,
 		id, hash, mustChange)
 	return err

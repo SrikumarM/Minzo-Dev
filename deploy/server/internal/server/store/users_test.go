@@ -95,12 +95,12 @@ func TestSetPassword(t *testing.T) {
 	store.CreateSession(ctx, pool, u.ID, []byte("s1"))
 	store.CreateToken(ctx, pool, u.ID, "ci", []byte("t1"), 90)
 
-	// A change by the user keeps credentials; a reset ends them.
+	// A change by the user keeps the sessions but revokes the API tokens; a reset ends both.
 	if err := store.InTx(ctx, pool, func(tx pgx.Tx) error { return store.SetPassword(ctx, tx, u.ID, "h2", false) }); err != nil {
 		t.Fatal(err)
 	}
-	if n := count(t, pool, "sessions") + count(t, pool, "api_tokens"); n != 2 {
-		t.Fatalf("%d credentials after a change, want 2", n)
+	if s, tk := count(t, pool, "sessions"), count(t, pool, "api_tokens"); s != 1 || tk != 0 {
+		t.Fatalf("after a change: %d sessions, %d tokens, want 1 and 0", s, tk)
 	}
 	if err := store.InTx(ctx, pool, func(tx pgx.Tx) error { return store.SetPassword(ctx, tx, u.ID, "h3", true) }); err != nil {
 		t.Fatal(err)

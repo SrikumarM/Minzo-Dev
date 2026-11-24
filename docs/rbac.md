@@ -355,7 +355,7 @@ Migration `0025_retention_policies.sql` adds the permissions [`retention.view`, 
 - A password is 12 to 256 characters. There are no other composition rules.
 - Login: `POST /api/auth/login` with username and password. An unknown username and a wrong password give the same `401 unauthorized` in comparable time. A disabled user gets the same answer.
 - An admin never sets a password. Creating a user and resetting a password return a one-time password, shown once. The user must replace it before doing anything else ([Enforcement](#enforcement)).
-- A user changes their own password with `POST /api/me/password`, sending the current one. This ends all of their other sessions. Their API tokens are kept: after a compromise, revoke them too.
+- A user changes their own password with `POST /api/me/password`, sending the current one. This ends all of their other sessions and revokes all of their API tokens, so a token that may have leaked with the old password stops working; the session they changed it from stays signed in.
 - An admin password reset ends the user's sessions and deletes their API tokens.
 
 ### Login rate limit

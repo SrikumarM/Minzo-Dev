@@ -464,7 +464,7 @@ switcher's **All projects** and the first tab are one page.
 
 **My account.** Route `/account`, with two tabs built on `ui/Tabs.jsx`: **Account** (the default) and **Preferences** (`/account?tab=preferences`). Needs only a signed-in user, so no role change can stop a user from changing their own password.
 
-- **Password:** current password and the new one twice, `POST /api/me/password`, which signs out the user's other sessions; their API tokens keep working.
+- **Password:** current password and the new one twice, `POST /api/me/password`, which signs out the user's other sessions and revokes their API tokens, so a leaked token cannot outlive the password it leaked with; new tokens must be created for scripts afterwards.
 - **API tokens:** name, created, expires, last used, and **Revoke** after a confirmation (`GET`, `POST` and `DELETE /api/me/tokens`). **Create token** asks for a name and an expiry in days (1 to 365, default 90). A new token's value is shown once, with a copy button.
 
 - **Preferences tab** ([ADR 0045](adr/0045-user-preferences.md)): one form with **Save preferences** (enabled once something changed) and **Discard changes**, over `GET` and `PUT /api/me/preferences`. Own preferences only; a PUT is audited. Sections and what each does:

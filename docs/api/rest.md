@@ -213,7 +213,7 @@ Permission: a signed-in caller. Works while a one-time password is pending. Coun
 {"currentPassword": "…", "newPassword": "…"}
 ```
 
-The new password is 12 to 256 characters and differs from the current one. The change ends the caller's other sessions and keeps their API tokens. Response: `204 No Content`.
+The new password is 12 to 256 characters and differs from the current one. The change ends the caller's other sessions and revokes all of their API tokens (the session it was sent from stays signed in), so a token that may have leaked with the old password stops working. Response: `204 No Content`.
 
 Errors: `400 bad_request` (new password too short, too long or unchanged), `403 forbidden` (wrong current password), `429 rate_limited`.
 

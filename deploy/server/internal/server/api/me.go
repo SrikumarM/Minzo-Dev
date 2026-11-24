@@ -30,8 +30,10 @@ func (s *Server) me(c *call) error {
 	return nil
 }
 
-// changePassword replaces the caller's password after checking the current one, and ends the
-// caller's other sessions. API tokens are kept.
+// changePassword replaces the caller's password after checking the current one, ends the
+// caller's other sessions and revokes the caller's API tokens (SetPassword), so a token that may
+// have leaked with the old password stops working. The caller keeps the session they changed it
+// from.
 func (s *Server) changePassword(c *call) error {
 	var b struct{ CurrentPassword, NewPassword string }
 	if err := decode(c, &b); err != nil {

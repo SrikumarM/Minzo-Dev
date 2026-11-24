@@ -191,15 +191,17 @@ func TestOneTimePassword(t *testing.T) {
 	}
 }
 
-func TestPasswordChangeEndsOtherSessions(t *testing.T) {
+func TestPasswordChangeEndsOtherSessionsAndTokens(t *testing.T) {
 	e := newEnv(t)
 	u := e.user("dev.tan")
 	keep, other, tok := e.session(u), e.session(u), e.token(u)
 	e.do(req{method: "POST", path: "/api/me/password", cookie: keep, csrf: true,
 		body: map[string]string{"currentPassword": password("dev.tan"), "newPassword": "another long password"}}).want(http.StatusNoContent)
+	// The session the change was sent from stays signed in; every other session ends.
 	e.do(req{method: "GET", path: "/api/me", cookie: keep}).want(http.StatusOK)
 	e.do(req{method: "GET", path: "/api/me", cookie: other}).want(http.StatusUnauthorized)
-	e.do(req{method: "GET", path: "/api/me", bearer: tok}).want(http.StatusOK)
+	// API tokens are revoked, so a token that may have leaked with the old password stops working.
+	e.do(req{method: "GET", path: "/api/me", bearer: tok}).want(http.StatusUnauthorized)
 }
 
 // TestCSRF covers AE5. POST /api/users is session-only (R6), so the bearer half uses

@@ -82,8 +82,8 @@ function AccountTab() {
   return (
     <>
       <Panel title="Password">
-        <p className="mb-3.5 max-w-[64ch] text-ink-2">Changing the password signs out your other sessions; API tokens keep working.</p>
-        <PasswordForm submitLabel="Change password" onDone={() => toast('Password changed. Your other sessions are signed out.')} />
+        <p className="mb-3.5 max-w-[64ch] text-ink-2">Changing the password signs out your other sessions and turns off your API tokens. Create new tokens for your scripts afterwards.</p>
+        <PasswordForm submitLabel="Change password" onDone={() => toast('Password changed. Your other sessions are signed out and your API tokens no longer work.')} />
       </Panel>
       <TwoStep />
       <Panel

@@ -441,7 +441,7 @@ limits stop the compile as soon as they are passed, so an oversized pipeline is 
 - [ ] Few admins. Name every account; do not share the bootstrap admin.
 - [ ] Custom roles reviewed before they are assigned, and Own used for people who should reach only their own pipelines, runs and approvals ([rbac.md](rbac.md#scopes-all-and-own)). Own is not an isolation boundary between teams: projects, pools and environment checks are.
 - [ ] `minzo-server bootstrap-admin --force` only from the server host, only to recover access, and followed by a review of its `auth.bootstrap_admin` row.
-- [ ] API tokens with a short expiry. Review `last_used_at` and delete stale tokens. After a suspected compromise, change the password and revoke the user's tokens: a password change by the user keeps them.
+- [ ] API tokens with a short expiry. Review `last_used_at` and delete stale tokens. A password change, by the user or an admin reset, now revokes that user's API tokens, so after a suspected compromise a password change closes the tokens too.
 - [ ] `MZ_MCP_ENABLED=false` unless someone is meant to drive this server from an assistant. On, the token given to the assistant belongs to an account with the roles that work needs — not an administrator's — and is revoked when the work is done ([MCP endpoint](#mcp-endpoint)).
 - [ ] Release Managers separate from the people who write the pipelines, where the team is large enough.
 
