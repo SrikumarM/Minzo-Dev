@@ -21,7 +21,7 @@
 // all-projects run route when a server holds hundreds of projects (TD-141).
 import { useState } from 'react';
 import { api } from '../lib/api.js';
-import { allPages, dashboardTab, everyPage, overviewRows, overviewStats, overviewTabs, poolTotals } from '../lib/dashboard.js';
+import { allPages, dashboardTab, everyPage, overviewRows, overviewStats, overviewTabs, poolTotals, seesApprovals } from '../lib/dashboard.js';
 import { projectPath } from '../lib/router.js';
 import { activeWords, activity, alerts, countDelta, durText, durationDelta, health, initials, rateDelta, rateText, rateTone, series, trendDays, windowWord, withFigures, WINDOWS } from '../lib/stats.js';
 import { zone } from '../lib/time.js';
@@ -47,8 +47,7 @@ const dash = <span className="text-ink-2">-</span>;
 const UNREAD = 'Could not be read.';
 
 export default function Overview({ query, session }) {
-  const { global, projects: grants } = session.me.effective;
-  const reviews = [global, ...Object.values(grants)].some((g) => g['approvals.view']);
+  const reviews = seesApprovals(session.me.effective);
   const viewPools = session.can('pools.view');
   const [days, setDays] = useState(WINDOWS[0]);
   // The days are cut in the user's own zone: the one chosen in Preferences, else the browser's.
@@ -57,23 +56,24 @@ export default function Overview({ query, session }) {
   // The window's figures, one call for the tiles, their sparklines, the bar chart and the project
   // rows. It polls on its own, so switching the window reloads nothing else, and a failure here
   // leaves the projects, the runs and the pools on the screen.
-  const stats = usePoll(() => api(`/api/runs/stats?days=${days}&tz=${encodeURIComponent(tz)}`), EVERY, [days, tz]);
+  const stats = usePoll((signal) => api(`/api/runs/stats?days=${days}&tz=${encodeURIComponent(tz)}`, { signal }), EVERY, [days, tz]);
   const poll = usePoll(
-    async () => {
+    async (signal) => {
+      const get = (u) => api(u, { signal });
       const lists = {};
       const runs = [];
       await Promise.all(
         session.projects.map(async (p) => {
           const e = encodeURIComponent(p);
-          lists[p] = await allPages(api, `/api/projects/${e}/pipelines`).catch(() => null); // no access: a dash
+          lists[p] = await allPages(get, `/api/projects/${e}/pipelines`).catch(() => null); // no access: a dash
           if (!lists[p]) return;
-          const items = await api(`/api/runs?project=${e}&limit=${LIMIT}`).then((r) => r.items, () => []);
+          const items = await get(`/api/runs?project=${e}&limit=${LIMIT}`).then((r) => r.items, () => []);
           runs.push(...items);
         }),
       );
       const [approvals, pools] = await Promise.all([
-        reviews ? everyPage('/api/approvals?decidable=true').then((d) => d.items, () => []) : [],
-        viewPools ? allPages(api, '/api/pools').catch(() => null) : null,
+        reviews ? everyPage('/api/approvals?decidable=true', signal).then((d) => d.items, () => []) : [],
+        viewPools ? allPages(get, '/api/pools').catch(() => null) : null,
       ]);
       const names = new Map(Object.values(lists).flatMap((l) => l ?? []).map((x) => [x.id, x.name]));
       runs.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));

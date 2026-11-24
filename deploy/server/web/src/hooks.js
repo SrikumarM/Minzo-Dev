@@ -49,27 +49,46 @@ export function useRoute() {
 export const SessionContext = createContext(null);
 export const useSession = () => useContext(SessionContext);
 
-// usePoll calls fn now and every ms (no ms: once), the next call only after the previous one
-// settles. It stops while the tab is hidden and calls once when the tab is visible again.
+// ApprovalsContext carries the one shared poll of the approvals the user may decide
+// (/api/approvals?decidable=true), so the sidebar badge, the Dashboard and the Overview read one
+// poll instead of three (P5). The value is a usePoll result; data is the items array, or null when
+// the user may decide no approval anywhere. The provider is in app.jsx Shell.
+export const ApprovalsContext = createContext(null);
+export const useApprovals = () => useContext(ApprovalsContext);
+
+// usePoll calls fn(signal) now and every ms (no ms: once), the next call only after the previous
+// one settles. It stops while the tab is hidden and calls once when the tab is visible again.
+// fn receives an AbortSignal that is aborted when the effect is cleaned up (a dep change or
+// unmount), so a superseded or abandoned fetch can cancel (M4); fn forwards it to api() to benefit.
 export function usePoll(fn, ms, deps = []) {
   const [state, setState] = useState({ data: undefined, error: null, loading: true });
   const [tick, setTick] = useState(0);
   const fnRef = useRef(fn);
   fnRef.current = fn;
+  const prevDeps = useRef(null);
   useEffect(() => {
+    // Clear to a skeleton only for a new query - when deps changed. A re-run triggered only by a
+    // reload (tick) or an interval change (ms, e.g. the Run page backing off, P5) keeps the data
+    // drawn, so Panel does not flash a skeleton on every post-action refresh (M5).
+    const sameQuery = prevDeps.current !== null && prevDeps.current.length === deps.length && prevDeps.current.every((v, i) => Object.is(v, deps[i]));
+    prevDeps.current = deps;
     let live = true;
     let busy = false;
     let timer = null;
-    setState({ data: undefined, error: null, loading: true });
+    const controller = new AbortController();
+    setState((s) => (sameQuery ? { data: s.data, error: s.error, loading: true } : { data: undefined, error: null, loading: true }));
     const run = async () => {
       busy = true;
       try {
-        const data = await fnRef.current();
+        const data = await fnRef.current(controller.signal);
         if (live) setState({ data, error: null, loading: false });
       } catch (error) {
+        // the abort is an efficiency fix, not an error: the live flag already discards its result
+        if (error?.name === 'AbortError') return;
         if (live) setState((s) => ({ data: s.data, error, loading: false }));
+      } finally {
+        busy = false;
       }
-      busy = false;
       if (live && ms && !document.hidden) timer = setTimeout(() => ((timer = null), document.hidden || run()), ms);
     };
     const shown = () => ms && !document.hidden && !busy && !timer && run();
@@ -77,6 +96,7 @@ export function usePoll(fn, ms, deps = []) {
     run();
     return () => {
       live = false;
+      controller.abort();
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', shown);
     };

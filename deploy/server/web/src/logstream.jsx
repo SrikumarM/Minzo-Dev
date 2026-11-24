@@ -11,12 +11,13 @@
 // and more(seq)}.
 import { useRef, useEffect, useState } from 'react';
 import { api } from './lib/api.js';
+import { capLines, pageGate } from './lib/logs.js';
 import { after } from './lib/run.js';
 
-// shortcut: the log viewer keeps only the newest 10,000 lines of a step while streaming; page or window the list when longer live logs must stay readable in full (TD-90)
+// shortcut: the log viewer keeps only the newest 10,000 lines of a step, streaming or paged; page or window the list when longer logs must stay readable in full (TD-90)
 const CAP = 10000;
 
-const EMPTY = { lines: [], cursor: undefined, busy: false, error: null };
+const EMPTY = { lines: [], cursor: undefined, busy: false, error: null, dropped: false };
 
 export function useDispatchLog(dispatch) {
   const id = dispatch.id;
@@ -28,15 +29,22 @@ export function useDispatchLog(dispatch) {
   const latest = useRef(store);
   latest.current = store;
   const asked = useRef(new Set());
+  const gate = useRef(pageGate());
 
   const patch = (seq, f) => setStore((s) => ({ ...s, [seq]: f(s[seq] ?? EMPTY) }));
   const load = async (seq, cursor) => {
+    if (!gate.current.take(seq, cursor)) return; // C1: this page is already being fetched
     patch(seq, (e) => ({ ...e, busy: true, error: null }));
     try {
       const res = await api(`/api/dispatches/${id}/logs?step=${seq}&limit=1000${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
-      patch(seq, (e) => ({ lines: [...e.lines, ...res.items], cursor: res.nextCursor, busy: false, error: null }));
+      patch(seq, (e) => {
+        const c = capLines(e.lines, res.items, CAP, e.dropped); // keep only the newest CAP lines, as the stream does
+        return { lines: c.lines, cursor: res.nextCursor, busy: false, error: null, dropped: c.dropped };
+      });
     } catch (error) {
       patch(seq, (e) => ({ ...e, busy: false, error }));
+    } finally {
+      gate.current.release(seq, cursor);
     }
   };
 
@@ -44,6 +52,7 @@ export function useDispatchLog(dispatch) {
     if (paged) return;
     let source = null;
     let timer = null;
+    let reopening = false;
     let flushing = null;
     let live = true;
     let last = null; // the id of the last line shown
@@ -93,6 +102,11 @@ export function useDispatchLog(dispatch) {
     // KTD13: once the session holds, a 404 or a 403 other than password_change_required on the log
     // means it is gone for good; any other answer retries.
     const reopen = async () => {
+      // M7: one reopen at a time. A reopen already scheduled (timer) or still probing (reopening)
+      // must not start another, or two overlapping ones would each open an EventSource and orphan
+      // one. timer is nulled when it fires, so a later reopen after a reconnect is not blocked.
+      if (timer || reopening) return;
+      reopening = true;
       try {
         await api('/api/me');
         await api(`/api/dispatches/${id}/logs?limit=1`);
@@ -102,8 +116,10 @@ export function useDispatchLog(dispatch) {
           if (live) setPhase('unavailable');
           return;
         }
+      } finally {
+        reopening = false;
       }
-      if (live) timer = setTimeout(open, 5000);
+      if (live) timer = setTimeout(() => ((timer = null), open()), 5000);
     };
     open();
     return () => {
@@ -127,9 +143,15 @@ export function useDispatchLog(dispatch) {
       asked.current.add(seq);
       load(seq, null);
     },
+    // more reads the next page; it returns true when it started a fetch, so the goal-seek walk can
+    // count the pages it has read and stop at its budget (JobPane) instead of walking the whole step.
     more(seq) {
       const e = latest.current[seq];
-      if (paged && e && !e.busy && e.cursor !== null) load(seq, e.cursor); // undefined: the first page failed, so retry it
+      if (paged && e && !e.busy && e.cursor !== null) {
+        load(seq, e.cursor); // undefined: the first page failed, so retry it
+        return true;
+      }
+      return false;
     },
   };
 }

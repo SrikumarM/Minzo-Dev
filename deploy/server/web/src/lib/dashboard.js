@@ -20,8 +20,14 @@ export async function allPages(get, path) {
   return items;
 }
 
-// everyPage reads every page of a list route, in the list answer's shape.
-export const everyPage = (path) => allPages(api, path).then((items) => ({ items, nextCursor: null }));
+// everyPage reads every page of a list route, in the list answer's shape. An AbortSignal is
+// forwarded to every page read, so a superseded poll's fan-out cancels (usePoll, lib/api.js).
+export const everyPage = (path, signal) => allPages(signal ? (u) => api(u, { signal }) : api, path).then((items) => ({ items, nextCursor: null }));
+
+// seesApprovals is true when a user may view approvals anywhere - globally or in any one project
+// (R85). The sidebar badge, the Dashboard and the Overview all gate the one shared approvals poll
+// on this, so a user who can decide no approval reads none.
+export const seesApprovals = (effective) => [effective.global, ...Object.values(effective.projects)].some((g) => g['approvals.view']);
 
 // firstErrorText reads a failing pipeline's firstError as "stage > job > step: message"; a
 // compile failure has no stage, and a job that failed before any step has no step.

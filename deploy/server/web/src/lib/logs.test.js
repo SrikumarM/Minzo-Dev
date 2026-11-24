@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCursor, lineKind, parseGroups, openByDefault, visibleRows, searchLines, splitHits, parseAnchor, anchorHash, clock, jobHeader, jobIssues } from './logs.js';
+import { parseCursor, lineKind, parseGroups, openByDefault, visibleRows, searchLines, splitHits, parseAnchor, anchorHash, clock, jobHeader, jobIssues, capLines, pageGate } from './logs.js';
 
 const L = (...texts) => texts.map((text, i) => ({ stepSeq: 1, lineNo: i + 1, ts: '2026-10-20T08:41:02.120Z', text }));
 
@@ -129,4 +129,31 @@ test('jobIssues joins job and step errors and warnings', () => {
   const job = { issues: [{ type: 'error', message: 'job failed' }, { type: 'info', message: 'x' }] };
   const d = { steps: [{ seq: 1, name: 'Build', issues: [{ type: 'warning', message: 'slow' }] }, { seq: 2, name: 'Test' }] };
   assert.deepEqual(jobIssues(job, d), [{ type: 'error', message: 'job failed' }, { type: 'warning', message: 'slow', seq: 1, step: 'Build' }]);
+});
+
+const nums = (ls) => ls.map((l) => l.lineNo);
+
+test('capLines keeps the newest cap lines and sets dropped once a page is cut', () => {
+  const page = (from, n) => Array.from({ length: n }, (_, i) => ({ stepSeq: 1, lineNo: from + i, text: 'x' }));
+  const under = capLines(page(1, 3), page(4, 2), 10);
+  assert.deepEqual(nums(under.lines), [1, 2, 3, 4, 5]);
+  assert.equal(under.dropped, false);
+  const over = capLines(page(1, 8), page(9, 5), 10);
+  assert.deepEqual(nums(over.lines), [4, 5, 6, 7, 8, 9, 10, 11, 12, 13], 'the oldest are dropped, the newest cap kept');
+  assert.equal(over.dropped, true);
+  // dropped is sticky: a later page that fits under the cap on its own does not clear the flag
+  const after = capLines(over.lines, page(14, 1), 10, over.dropped);
+  assert.equal(after.dropped, true);
+  assert.equal(capLines([], page(1, 2), 10).dropped, false);
+});
+
+test('pageGate fetches each cursor once and frees it on release, first page key shared by null/undefined', () => {
+  const g = pageGate();
+  assert.equal(g.take(2, null), true);
+  assert.equal(g.take(2, null), false, 'a second take while in flight is refused');
+  assert.equal(g.take(2, undefined), false, 'undefined (a first-page retry) is the same page as null');
+  assert.equal(g.take(2, 'c2'), true, 'a different cursor is its own key');
+  assert.equal(g.take(3, null), true, 'a different step is its own key');
+  g.release(2, null);
+  assert.equal(g.take(2, undefined), true, 'released, so a retry of the first page runs');
 });

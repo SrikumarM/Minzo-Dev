@@ -192,6 +192,15 @@ export function checksLine(stage, approvals) {
 // shows without a reload; a run that is not final is read at the poll's own pace.
 export const FINAL_RECHECK_MS = 30000;
 
+// How often the run page polls while the run is not final: every 3 s normally, but every 15 s once
+// the run is parked on a person (P5). The server sets waitingReason (approval, manual or fork) only
+// when nothing else is still running, so it alone marks a parked run - a run's own status is only
+// queued, running or completed, never 'waiting' (api/rest.md). A run parked for days then costs one
+// poll every 15 s, not four requests every 3 s. A final run is handled by finalFresh, not here.
+export const RUN_POLL_MS = 3000;
+export const WAITING_POLL_MS = 15000;
+export const runPollMs = (run) => (run?.waitingReason ? WAITING_POLL_MS : RUN_POLL_MS);
+
 // finalFresh says the page may keep what it drew: the run is completed, nothing marked it stale and
 // it was read less than FINAL_RECHECK_MS before now (ms). last is {run, stale, at} or null.
 export const finalFresh = (last, now) => !!last && !last.stale && last.run.status === 'completed' && now - last.at < FINAL_RECHECK_MS;

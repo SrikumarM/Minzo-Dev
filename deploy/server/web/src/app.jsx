@@ -7,7 +7,7 @@ import { NAV_KEY, can, parse, scopeOf, sidebar, stateValue, stored, toggleGroup,
 import { canonicalProject, landing, redirect } from './lib/router.js';
 import { use as applyPrefs } from './lib/prefs.js';
 import { read, write } from './lib/storage.js';
-import { SessionContext, navigate, usePoll, useRoute } from './hooks.js';
+import { ApprovalsContext, SessionContext, navigate, usePoll, useRoute } from './hooks.js';
 import { Diagnostics } from './ui/Diagnostics.jsx';
 import { Empty } from './ui/Empty.jsx';
 import { Glyph } from './ui/Glyph.jsx';
@@ -46,7 +46,7 @@ import Roles from './screens/Roles.jsx';
 import Projects, { NewProject } from './screens/Projects.jsx';
 import Audit from './screens/Audit.jsx';
 import Guide from './screens/Guide.jsx';
-import { everyPage } from './lib/dashboard.js';
+import { everyPage, seesApprovals } from './lib/dashboard.js';
 
 export const WORDMARK = 'Minzo Dev';
 // BRAND sets the wordmark beside the mark, in the sidebar and on the sign-in page: bold at the
@@ -210,17 +210,17 @@ export default function App() {
   );
 }
 
-// The sidebar turns into a rail only where it is a sidebar: at 901 pixels and wider (R19).
+// The sidebar turns into a rail only where it is a sidebar: at 901 pixels and wider (R19). The
+// subscribe and snapshot are module-scope constants, not fresh closures each render, so
+// useSyncExternalStore does not resubscribe matchMedia on every render (M6).
 const WIDE = '(min-width: 901px)';
-const useWide = () =>
-  useSyncExternalStore(
-    (changed) => {
-      const m = matchMedia(WIDE);
-      m.addEventListener('change', changed);
-      return () => m.removeEventListener('change', changed);
-    },
-    () => matchMedia(WIDE).matches,
-  );
+const wideSubscribe = (changed) => {
+  const m = matchMedia(WIDE);
+  m.addEventListener('change', changed);
+  return () => m.removeEventListener('change', changed);
+};
+const wideSnapshot = () => matchMedia(WIDE).matches;
+const useWide = () => useSyncExternalStore(wideSubscribe, wideSnapshot);
 
 // A nav link is a 36px row; in the rail it is a 40px icon button (M14e). The page being shown
 // carries the accent tint, not a filled slab (design/dashboard boards 03 and 04).
@@ -372,12 +372,12 @@ function Shell({ route, session, onSignedOut, children }) {
     return () => watch.disconnect();
   }, []);
 
-  // R85: the Dashboard item counts the approvals the user can decide, in every project, for a
-  // user who may view approvals anywhere.
-  const { global, projects: inProjects } = me.effective;
-  const seesApprovals = [global, ...Object.values(inProjects)].some((g) => g['approvals.view']);
-  const pending = usePoll(() => (seesApprovals ? everyPage('/api/approvals?decidable=true') : null), seesApprovals ? 15000 : null, [seesApprovals]);
-  const toDecide = pending.data?.items.length ?? 0;
+  // R85: the Dashboard item counts the approvals the user can decide, in every project, for a user
+  // who may view approvals anywhere. This is the one shared approvals poll (P5): the Dashboard and
+  // the Overview read it through ApprovalsContext rather than each polling the same route.
+  const canReview = seesApprovals(me.effective);
+  const approvals = usePoll((signal) => (canReview ? everyPage('/api/approvals?decidable=true', signal).then((d) => d.items) : null), canReview ? 15000 : null, [canReview]);
+  const toDecide = approvals.data?.length ?? 0;
 
   const signOut = async () => {
     setSignOutError(null);
@@ -405,6 +405,7 @@ function Shell({ route, session, onSignedOut, children }) {
   const fade = rail && (edges.top || edges.bottom);
 
   return (
+    <ApprovalsContext.Provider value={approvals}>
     <div className={`min-h-dvh shell:grid ${rail ? 'shell:grid-cols-[56px_minmax(0,1fr)]' : 'shell:grid-cols-[248px_minmax(0,1fr)]'}`}>
       {/* the phone's top bar: board 04's height, rule and canvas background, at the page's own gutter */}
       <header className="sticky top-0 z-30 flex h-[62px] items-center gap-3 border-b border-rule bg-paper px-4 shell:hidden">
@@ -530,6 +531,7 @@ function Shell({ route, session, onSignedOut, children }) {
         {children}
       </main>
     </div>
+    </ApprovalsContext.Provider>
   );
 }
 

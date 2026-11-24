@@ -23,13 +23,13 @@
 // link keeps it while six tab clicks do not fill the back button. Props: the route table in app.jsx.
 import { useState } from 'react';
 import { api } from '../lib/api.js';
-import { allPages, dashboardTab, dashboardTabs, deliveryPath, everyPage, expiry, firstErrorText, offlineTargets } from '../lib/dashboard.js';
+import { allPages, dashboardTab, dashboardTabs, deliveryPath, expiry, firstErrorText, offlineTargets, seesApprovals } from '../lib/dashboard.js';
 import { runTitle } from '../lib/pipelines.js';
 import { projectPath } from '../lib/router.js';
 import { shortBranch } from '../lib/run.js';
 import { countDelta, durationDelta, durText, failureBars, initials, projectChip, rateDelta, rateText, rateTone, runTimes, series, windowWord, WINDOWS } from '../lib/stats.js';
 import { zone } from '../lib/time.js';
-import { navigate, usePoll } from '../hooks.js';
+import { navigate, useApprovals, usePoll } from '../hooks.js';
 import { Chip } from '../ui/Chip.jsx';
 import { DeployedGrid } from '../ui/DeployedGrid.jsx';
 import { Icon } from '../ui/Icon.jsx';
@@ -54,8 +54,7 @@ export default function Dashboard({ project, query, session }) {
   const p = encodeURIComponent(project);
   const pipelinesLink = <a href={projectPath(project, '/pipelines')}>Open pipelines</a>;
   // As the sidebar's count: the reviews tab shows for a user who may view approvals in any project (R85).
-  const { global, projects } = session.me.effective;
-  const mayReview = [global, ...Object.values(projects)].some((g) => g['approvals.view']);
+  const mayReview = seesApprovals(session.me.effective);
   const pools = session.can('pools.view');
   // The delivery path needs the environment list, which is its own permission (as the run page's
   // Review panel reads it); without it the card says so rather than filling with a refusal.
@@ -64,16 +63,18 @@ export default function Dashboard({ project, query, session }) {
   // The window is cut in the user's own zone: the one chosen in Preferences, else the browser's.
   // Left to the server the days would be UTC days, and "today" would end at the wrong hour.
   const tz = zone() ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const reviews = usePoll(async () => (mayReview ? (await everyPage('/api/approvals?decidable=true')).items : null), mayReview ? EVERY : null, [mayReview]);
+  // the approvals the user can decide come from the one shared poll (P5), not a poll of our own
+  const reviews = useApprovals();
   const failing = usePoll(async () => (await api(`/api/projects/${p}/pipelines?failing=true`)).items, EVERY, [project]);
   const agents = usePoll(
     // Pool counts need a global role, because GET /api/pools is global (KTD5); offline targets come
     // from this project's environments, so every role sees them.
-    async () => {
-      const envs = (await allPages(api, '/api/environments')).filter((e) => e.project === project);
+    async (signal) => {
+      const get = (u) => api(u, { signal });
+      const envs = (await allPages(get, '/api/environments')).filter((e) => e.project === project);
       const [list, lists] = await Promise.all([
-        pools ? allPages(api, '/api/pools') : [],
-        Promise.all(envs.map(async (e) => ({ environment: e, resources: await allPages(api, `/api/environments/${e.id}/resources`) }))),
+        pools ? allPages(get, '/api/pools') : [],
+        Promise.all(envs.map(async (e) => ({ environment: e, resources: await allPages(get, `/api/environments/${e.id}/resources`) }))),
       ]);
       return { pools: list, targets: offlineTargets(lists) };
     },
@@ -509,13 +510,11 @@ function Failing({ poll }) {
 }
 
 // Reviews: every pending approval the user can decide, in every project they read, oldest first
-// as the server sends them, each linking to its run page, where it is decided (R85). The Dashboard
-// polls this list itself, because its tab bubbles the count and a tab cannot count what nothing
-// polls; the Overview's strip bubbles nothing here, so this section polls inside itself and only
-// while its tab is open.
+// as the server sends them, each linking to its run page, where it is decided (R85). It reads the
+// one shared approvals poll (P5), the same the sidebar badge and the Dashboard chip read, rather
+// than polling the route a third time.
 export function Reviews({ className }) {
-  const poll = usePoll(async () => (await everyPage('/api/approvals?decidable=true')).items, EVERY);
-  return <ReviewPanel poll={poll} className={className} />;
+  return <ReviewPanel poll={useApprovals()} className={className} />;
 }
 
 function ReviewPanel({ poll, className }) {

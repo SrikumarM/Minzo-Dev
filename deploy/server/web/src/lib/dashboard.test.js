@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allPages, approvalStatus, dashboardTab, dashboardTabs, deliveryPath, expiry, firstErrorText, offlineTargets, overviewTabs } from './dashboard.js';
+import { allPages, approvalStatus, dashboardTab, dashboardTabs, deliveryPath, expiry, firstErrorText, offlineTargets, overviewTabs, seesApprovals } from './dashboard.js';
+
+test('seesApprovals is true when approvals.view is held globally or in any project', () => {
+  assert.equal(seesApprovals({ global: { 'approvals.view': true }, projects: {} }), true);
+  assert.equal(seesApprovals({ global: {}, projects: { web: { 'runs.view': true }, ops: { 'approvals.view': true } } }), true);
+  assert.equal(seesApprovals({ global: {}, projects: { web: { 'runs.view': true } } }), false);
+  assert.equal(seesApprovals({ global: {}, projects: {} }), false);
+});
 
 test('allPages follows nextCursor and asks for full pages', async () => {
   const asked = [];

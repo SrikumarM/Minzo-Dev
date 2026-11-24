@@ -7,14 +7,15 @@
 // their log, or the stage and job graph of run/Graph.jsx), the Repositories table and the git status; Tests shows the published test runs and coverage
 // (run/Tests.jsx); Environments lists the run's deployment jobs.
 // The run, its timeline (every attempt once the run was rerun), its approvals and its leases poll
-// together every 3 s until the run is final (KTD6, R74), then every 30 s while the tab is visible. Props: see the route table in app.jsx.
+// together every 3 s until the run is final (KTD6, R74), then every 30 s while the tab is visible,
+// and every 15 s while the run is parked on a person (waitingReason set, P5). Props: see the route table in app.jsx.
 import { useRef, useState } from 'react';
 import { Workflow } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { allPages } from '../lib/dashboard.js';
 import { runTitle } from '../lib/pipelines.js';
 import { projectPath } from '../lib/router.js';
-import { autoPick, banner, canRedeploy, currentStages, finalFresh, myPin, withAttempt } from '../lib/run.js';
+import { autoPick, banner, canRedeploy, currentStages, finalFresh, myPin, runPollMs, withAttempt } from '../lib/run.js';
 import { statusOf } from '../lib/status.js';
 import { navigate, useAction, usePoll } from '../hooks.js';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
@@ -61,17 +62,18 @@ function RunPage({ id, session, query }) {
   const toast = useToast();
   // shortcut: gitStatus is not refreshed after the run is final, so a status delivered later shows only on reload; poll it on its own if that matters (TD-85)
   const poll = usePoll(
-    async () => {
+    async (signal) => {
       if (finalFresh(last.current, Date.now())) return last.current; // final: read again only every 30 s, for a rerun or pin by someone else
-      const run = await api(`/api/runs/${id}`);
+      const run = await api(`/api/runs/${id}`, { signal });
       // read after the run, so a final run gets its final timeline; a rerun run lists every attempt
-      const all = await api(`/api/runs/${id}/timeline${run.attempt > 1 ? '?attempts=all' : ''}`);
+      const all = await api(`/api/runs/${id}/timeline${run.attempt > 1 ? '?attempts=all' : ''}`, { signal });
       // R84: every approval of this run, pending and decided, through the run filter.
-      const approvals = session.can('approvals.view', run.project) ? await allPages(api, `/api/approvals?runId=${id}`) : [];
-      const leases = await api(`/api/runs/${id}/leases`);
+      const approvals = session.can('approvals.view', run.project) ? await allPages((u) => api(u, { signal }), `/api/approvals?runId=${id}`) : [];
+      const leases = await api(`/api/runs/${id}/leases`, { signal });
       return (last.current = { run, timeline: currentStages(all), history: all.stages, approvals, leases, at: Date.now() });
     },
-    3000,
+    // P5: 3 s while the run works, 15 s once it is parked on a person (runPollMs reads the last read run)
+    runPollMs(last.current?.run),
     [id],
   );
   // refresh reads the run again at once, also a final one: a rerun, a retain or a release changed it

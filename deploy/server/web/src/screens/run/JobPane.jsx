@@ -24,6 +24,11 @@ import { Table } from '../../ui/Table.jsx';
 import { gutter, PlainRow, StepLog } from './StepLog.jsx';
 import { settings } from '../../lib/prefs.js';
 
+// How many pages the goal-seek walk may read before it gives up (M1). CAP (10,000) / the 1,000-line
+// page: past this the cap starts dropping the walk's own first page, so there is nothing to gain
+// from reading further, and a link to a line far down a huge step must not load the whole step.
+const GOAL_PAGES = 10;
+
 // a button or link drawn on the log pane
 const ON_LOG = 'min-h-8 border-log-dim px-3 text-sm text-log-ink hover:border-log-ink hover:bg-log-ink/10 max-sm:min-h-11';
 const ICON = 'icon text-log-dim hover:bg-log-ink/10 hover:text-log-ink';
@@ -167,7 +172,9 @@ function StepPane({ run, dispatch, log, seq, line, target, multi, onBack }) {
   const input = useRef(null);
   const opener = useRef(null);
   const pane = useRef(null);
-  const onServer = log.paged && entry.cursor !== null && !loading;
+  // search goes to the server while pages remain (cursor), and also once lines have been dropped
+  // from the head (entry.dropped): a local scan would then miss matches in the lines no longer held
+  const onServer = log.paged && (entry.cursor !== null || entry.dropped) && !loading;
   useEffect(() => {
     setRemote(null);
     if (!searching || !query || !onServer) return;
@@ -197,7 +204,9 @@ function StepPane({ run, dispatch, log, seq, line, target, multi, onBack }) {
   const [mark, setMark] = useState(null);
   const [current, setCurrent] = useState(null);
   const [jump, setJump] = useState(null);
+  const [missing, setMissing] = useState(false); // the target is not among the lines loaded
   const resolved = useRef(-1);
+  const walked = useRef({ n: -1, count: 0 }); // pages the goal-seek walk has read for the current goal
   useEffect(() => {
     if (!goal || resolved.current === goal.n) return;
     let at;
@@ -208,17 +217,34 @@ function StepPane({ run, dispatch, log, seq, line, target, multi, onBack }) {
       at = lines.some((l) => l.lineNo === goal.lineNo) ? goal.lineNo : null;
     }
     if (at === undefined) {
-      if (log.paged && entry.cursor && !entry.busy && !entry.error) log.more(seq);
+      // the target is past the lines loaded: page forward, but at most GOAL_PAGES pages, then give
+      // up rather than walking the whole step to the end (M1). Count only pages a fetch started.
+      if (walked.current.n !== goal.n) {
+        walked.current = { n: goal.n, count: 0 };
+        setMissing(false);
+      }
+      // streaming waits for more SSE lines; a paged step waits while a page is loading or its first
+      // page is still unread (cursor undefined). cursor is never null here: that makes the step
+      // complete, so the target resolves to a line or to null above rather than to undefined.
+      if (!log.paged || entry.busy || entry.cursor === undefined) return;
+      if (walked.current.count < GOAL_PAGES && !entry.error) {
+        if (log.more(seq)) walked.current.count++;
+      } else {
+        resolved.current = goal.n; // budget spent, or a page failed: the line is not among those loaded
+        setMissing(true);
+      }
       return;
     }
     resolved.current = goal.n;
+    setMissing(at == null && entry.dropped); // null with a dropped head: the line was in the lines dropped
+    if (at == null) return;
     (goal.mark ? setMark : setCurrent)(at);
     if (at) {
       const path = tree.where.get(at) ?? [];
       if (path.length) setOverrides((m) => new Map([...m, ...path.map((k) => [k, true])]));
       setJump({ lineNo: at, seq, n: goal.n });
     }
-  }, [goal, lines, entry.cursor, entry.busy, entry.error, complete]);
+  }, [goal, lines, entry.cursor, entry.busy, entry.error, entry.dropped, complete]);
 
   const go = (i) => {
     if (!matches.length) return;
@@ -351,7 +377,15 @@ function StepPane({ run, dispatch, log, seq, line, target, multi, onBack }) {
             <p className="px-4 text-sm text-log-dim" role="status">
               {log.phase === 'reconnecting' ? 'Reconnecting' : log.phase === 'unavailable' ? 'This log is not available' : ''}
             </p>
-            {log.dropped && <p className="px-4 text-sm text-log-dim">Showing the newest 10,000 lines</p>}
+            {(log.dropped || entry.dropped) && (
+              // the stream keeps the newest lines; the paged reader keeps the newest it has loaded and dropped earlier ones
+              <p className="px-4 text-sm text-log-dim">{log.dropped ? 'Showing the newest 10,000 lines' : 'Earlier lines were dropped; showing the newest 10,000 loaded'}</p>
+            )}
+            {missing && (
+              <p className="px-4 text-sm text-log-dim" role="status">
+                {log.paged && entry.cursor ? 'This line has not been loaded yet. Select Load more to continue toward it.' : 'This line is not among the lines loaded.'}
+              </p>
+            )}
           </>
         }
         empty={empty ?? (loading ? 'Loading' : null)}

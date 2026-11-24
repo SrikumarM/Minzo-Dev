@@ -63,3 +63,15 @@ test('a 403 password_change_required asks for a new password', async () => {
   await api('/api/projects').catch(() => {});
   assert.equal(due, 1);
 });
+
+test('a signal is forwarded to fetch and an AbortError is not wrapped as a network error', async () => {
+  const calls = stub({ status: 200, body: { items: [] } });
+  const controller = new AbortController();
+  await api('/api/projects', { signal: controller.signal });
+  assert.equal(calls[0].init.signal, controller.signal, 'the signal reaches fetch');
+  // an aborted fetch throws a DOMException named AbortError; api() must rethrow it unchanged
+  const abort = new DOMException('aborted', 'AbortError');
+  stub(abort);
+  const err = await api('/api/projects', { signal: controller.signal }).catch((e) => e);
+  assert.equal(err, abort, 'the AbortError passes through, not an ApiError(0, network)');
+});

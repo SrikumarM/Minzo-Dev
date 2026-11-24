@@ -3,8 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   after, approvalsLine, approvalsOfAttempt, artifactsLine, attemptSpan, FINAL_RECHECK_MS, finalFresh, attemptLine, attemptsOf, autoPick, banner, bytes, canRedeploy, cardLine, checksLine, currentStages, deploymentRows, deploysTo,
-  dispatchGrid, errorIssues, isLastStage, jobName, jobsLine, locate, myPin, named, passedLine, path, repositoryRows, repositorySummary, rerunButtons, retentionText,
-  shortRef, shownAttempt, sortLeases, stageColumns, targetLine, track, when,
+  dispatchGrid, errorIssues, isLastStage, jobName, jobsLine, locate, myPin, named, passedLine, path, repositoryRows, repositorySummary, rerunButtons, retentionText, runPollMs,
+  shortRef, shownAttempt, sortLeases, stageColumns, targetLine, track, when, WAITING_POLL_MS, RUN_POLL_MS,
 } from './run.js';
 
 const st = (name, dependsOn = []) => ({ name, dependsOn, jobs: [] });
@@ -313,6 +313,14 @@ test('attemptSpan times the current attempt: a rerun clears finishedAt and moves
   assert.deepEqual(attemptSpan(rerun), { start: '2026-10-24T11:00:00Z', end: null }, 'open: counts from the rerun, not from the first start');
   assert.deepEqual(attemptSpan({ ...rerun, finishedAt: '2026-10-24T11:02:00Z' }), { start: '2026-10-24T11:00:00Z', end: '2026-10-24T11:02:00Z' });
   assert.deepEqual(attemptSpan({ startedAt: null, finishedAt: null }), { start: null, end: null });
+});
+
+test('runPollMs backs the poll off to 15 s for a run parked on a person, 3 s otherwise', () => {
+  assert.equal(runPollMs({ status: 'running' }), RUN_POLL_MS);
+  assert.equal(runPollMs({ status: 'running', waitingReason: 'approval' }), WAITING_POLL_MS);
+  assert.equal(runPollMs({ status: 'running', waitingReason: 'manual' }), WAITING_POLL_MS);
+  assert.equal(runPollMs({ status: 'queued' }), RUN_POLL_MS);
+  assert.equal(runPollMs(undefined), RUN_POLL_MS, 'before the first read');
 });
 
 test('finalFresh: a completed run is read again after 30 s, a stale or running one at once', () => {

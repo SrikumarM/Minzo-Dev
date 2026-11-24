@@ -35,14 +35,17 @@ export class ApiError extends Error {
 // sentence turns a server message ("missing permission x") into UI copy ("Missing permission x.").
 const sentence = (m) => m.charAt(0).toUpperCase() + m.slice(1) + (/[.!?]$/.test(m) ? '' : '.');
 
-export async function api(path, { method = 'GET', body } = {}) {
+export async function api(path, { method = 'GET', body, signal } = {}) {
   const headers = { 'X-Requested-With': 'minzo' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   let res;
   const sentAt = Date.now();
   try {
-    res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
-  } catch {
+    res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal });
+  } catch (e) {
+    // A caller (usePoll on cleanup) aborted this request: let the AbortError through so the poll
+    // swallows it quietly, rather than reporting it as a lost connection and offering Retry.
+    if (e?.name === 'AbortError' || signal?.aborted) throw e;
     throw new ApiError(0, 'network', 'Could not reach the server. Check the connection, then retry.');
   }
   const date = res.headers?.get?.('Date');

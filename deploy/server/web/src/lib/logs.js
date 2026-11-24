@@ -149,3 +149,33 @@ export function jobIssues(job, dispatch) {
   const steps = dispatch.steps.flatMap((s) => (s.issues ?? []).filter(keep).map((i) => ({ type: i.type, message: i.message, seq: s.seq, step: s.name })));
   return [...own, ...steps];
 }
+
+// capLines keeps the newest `cap` lines of a step, so the paged reader bounds its memory the way
+// the live stream does (TD-90) instead of growing without limit as pages are read (O(n^2) render).
+// existing is what is loaded, incoming the page just read; the forward-paged reader keeps the most
+// recent `cap`. dropped is sticky: once a cut threw lines away it stays set through later pages, so
+// the "earlier lines were dropped" notice does not flicker off.
+export function capLines(existing, incoming, cap, prevDropped = false) {
+  const all = existing.concat(incoming);
+  return { lines: all.slice(-cap), dropped: prevDropped || all.length > cap };
+}
+
+// pageGate dedupes paged log reads so one cursor is fetched once. take marks a (step, cursor) in
+// flight and returns false when it already is, so two loads of the same page in one commit (the
+// goal-seek walk and a "Load more" click) cannot both fetch and append it (C1); a ref holds the
+// gate, not render state, which only refreshes on render. release frees the key on settle, an
+// error included so a retry can run. null (the first page, via ensure) and undefined (a retry of a
+// failed first page, via more) name the same page, so they share one key.
+export function pageGate() {
+  const inflight = new Set();
+  const key = (seq, cursor) => `${seq}:${cursor ?? ''}`;
+  return {
+    take: (seq, cursor) => {
+      const k = key(seq, cursor);
+      if (inflight.has(k)) return false;
+      inflight.add(k);
+      return true;
+    },
+    release: (seq, cursor) => inflight.delete(key(seq, cursor)),
+  };
+}
