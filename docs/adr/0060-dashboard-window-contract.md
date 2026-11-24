@@ -102,4 +102,13 @@ not a third silent span.
 2. [x] `countDelta` answers neutrally when the window before is empty.
 3. [x] `TrendChart` ticks weekly past seven days; `Activity` and the panel heading take the window.
 4. [x] Tests for both helpers, including a window longer than the answer.
-5. [ ] Apply the same three rules to the project dashboard (board 02) when it is built.
+5. [x] Apply the same three rules to the project dashboard (board 02) when it is built. Its five
+   key figures slice every sparkline with `series(days, field, window)` and take their chips from
+   `countDelta`, `rateDelta` and `durationDelta`, so an empty window before still reports nothing
+   to compare. Its Run time chart takes `runTimes(days, window)`, which slices the same way: the
+   board itself drew 14 days under a toggle reading 7, and that is the one thing in it that was
+   not copied. The Pipeline health table carries the window in its `Success, n days` column header
+   and the other two panels in their headings, so every heading, axis and column on the screen
+   names the window the toggle does. The one mark that names no span is the lamp strip of
+   `pipelines[].runs`, whose column reads "Runs, oldest left": the answer does not say how many
+   runs it carries or over what period, so the heading claims neither.

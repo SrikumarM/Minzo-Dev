@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allPages, approvalStatus, dashboardTab, dashboardTabs, expiry, firstErrorText, offlineTargets } from './dashboard.js';
+import { allPages, approvalStatus, dashboardTab, dashboardTabs, deliveryPath, expiry, firstErrorText, offlineTargets, overviewTabs } from './dashboard.js';
 
 test('allPages follows nextCursor and asks for full pages', async () => {
   const asked = [];
@@ -61,17 +61,17 @@ test('approvalStatus gives every approval status a label and a lamp', () => {
   assert.deepEqual(approvalStatus('canceled'), { label: 'Canceled', lamp: 'canceled' });
 });
 
-// The tab strip: the labels of the five sections, and a bubble only where something needs a person.
+// The tab strip: the labels of the six sections, and a bubble only where something needs a person.
 const polls = (over = {}) => ({ reviews: { data: [] }, failing: { data: [] }, agents: { data: { pools: [], targets: [] } }, ...over });
 const ids = (tabs) => tabs.map((t) => t.id);
 const bubbles = (tabs) => tabs.filter((t) => t.count != null || t.failed).map((t) => ({ id: t.id, count: t.count, unit: t.unit, tone: t.tone, failed: t.failed }));
 
 test('dashboardTabs names every section and bubbles none of them while nothing needs a person', () => {
   const tabs = dashboardTabs(polls(), { mayReview: true, pools: true });
-  assert.deepEqual(ids(tabs), ['recent', 'reviews', 'failing', 'deployed', 'agents']);
+  assert.deepEqual(ids(tabs), ['recent', 'health', 'reviews', 'failing', 'deployed', 'agents']);
   assert.deepEqual(
     tabs.map((t) => t.label),
-    ['Recent runs', 'Waiting for your review', 'Failing pipelines', "What's deployed where", 'Agents'],
+    ['Recent runs', 'Pipeline health', 'Waiting for your review', 'Failing pipelines', "What's deployed where", 'Agents'],
   );
   assert.deepEqual(bubbles(tabs), [], 'an empty section shows no zero');
   // Loading is the same: no number until its poll answers.
@@ -98,7 +98,7 @@ test('dashboardTabs bubbles the approvals waiting, the failing pipelines and the
 test('dashboardTabs counts offline deployment targets for a caller who may not read the pools', () => {
   const data = { pools: [], targets: [{ agentId: 60 }, { agentId: 62 }] };
   const tabs = dashboardTabs(polls({ agents: { data } }), { mayReview: false, pools: false });
-  assert.deepEqual(ids(tabs), ['recent', 'failing', 'deployed', 'agents'], 'no reviews tab without approvals.view');
+  assert.deepEqual(ids(tabs), ['recent', 'health', 'failing', 'deployed', 'agents'], 'no reviews tab without approvals.view');
   assert.deepEqual(bubbles(tabs), [{ id: 'agents', count: 2, unit: 'offline targets', tone: 'warn', failed: undefined }]);
 });
 
@@ -113,4 +113,107 @@ test('dashboardTab opens what ?tab= names, else Recent runs', () => {
   assert.equal(dashboardTab(tabs, null), 'recent', 'no ?tab= at all');
   assert.equal(dashboardTab(tabs, 'nope'), 'recent');
   assert.equal(dashboardTab(dashboardTabs(polls(), { mayReview: false, pools: false }), 'reviews'), 'recent', 'a tab this caller does not get');
+});
+
+// The delivery path: three answers meet in one card, and each of them can disagree with the others.
+const envs = [
+  { id: 2, project: 'web', name: 'Production', position: 2, production: true, resources: 3, lastDeployment: { runId: 10, status: 'completed', result: 'Failed', sourceMessage: 'hotfix: promo rounding' } },
+  { id: 1, project: 'web', name: 'staging', position: 1, production: false, resources: 0, lastDeployment: { runId: 5, status: 'completed', result: 'Succeeded', sourceMessage: 'release 2.15' } },
+];
+const cell = (runId, buildNumber, extra = {}) => ({ live: { runId, buildNumber, sourceSha: 'cd5e0cd77f17eede', startedAt: '2026-11-24T02:18:21Z', finishedAt: null, ...extra }, mixed: null });
+
+test('deliveryPath orders the path by position and takes the live build from the deployments answer', () => {
+  const deployments = {
+    items: [
+      { pipelineId: 3, pipeline: 'dash-approve', cells: { staging: cell(5, '20261124.1', { finishedAt: '2026-11-24T02:18:22Z' }) } },
+      { pipelineId: 4, pipeline: 'deploy-halt', cells: { production: cell(8, '20261124.1', { finishedAt: '2026-11-24T02:18:23Z' }) } },
+    ],
+  };
+  const path = deliveryPath({ environments: envs, deployments, approvals: [], project: 'web' });
+  assert.deepEqual(
+    path.map((c) => [c.name, c.live.buildNumber, c.live.pipeline, c.status.label, c.targets, c.production]),
+    [
+      ['staging', '20261124.1', 'dash-approve', 'Deployed', 0, false],
+      // the last attempt on production failed, which the live build alone cannot say: the live
+      // build is by definition a deployment that succeeded, and it is an older run than run 10
+      ['Production', '20261124.1', 'deploy-halt', 'Last deploy failed', 3, true],
+    ],
+  );
+  // the message belongs to lastDeployment's run, so it only reads where that is the live run
+  assert.equal(path[0].message, 'release 2.15');
+  assert.equal(path[1].message, null, "another run's commit message is not hung under this build");
+});
+
+test('deliveryPath takes the newest live build of the pipelines that deploy to one environment', () => {
+  const deployments = {
+    items: [
+      { pipelineId: 7, pipeline: 'older', cells: { Staging: cell(4, '20261124.1', { finishedAt: '2026-11-24T01:00:00Z' }) } },
+      { pipelineId: 8, pipeline: 'newer', cells: { staging: cell(6, '20261124.3', { finishedAt: '2026-11-24T03:00:00Z' }) } },
+      { pipelineId: 9, pipeline: 'running', cells: { staging: cell(7, '20261124.4', { startedAt: '2026-11-24T02:00:00Z' }) } },
+    ],
+  };
+  const [staging] = deliveryPath({ environments: [envs[1]], deployments, approvals: [], project: 'web' });
+  // environment names ignore case, as the server compares them, and a cell with no finishedAt is
+  // judged on the time it started rather than falling to the bottom of the order
+  assert.equal(staging.live.pipeline, 'newer');
+});
+
+test('deliveryPath words every state an environment can be in, loudest first', () => {
+  const only = (environments, deployments, approvals = []) => deliveryPath({ environments, deployments, approvals, project: 'web' })[0];
+  const staging = (extra) => [{ ...envs[1], ...extra }];
+  const deployed = { items: [{ pipelineId: 1, pipeline: 'p', cells: { staging: cell(5, '1') } }] };
+  const waits = [{ id: 1, project: 'WEB', environment: 'STAGING', runId: 5 }];
+  assert.equal(only(staging(), deployed, waits).status.label, 'Waiting for approval');
+  assert.deepEqual(only(staging(), deployed, waits).waiting, waits, 'the strip only carries this environment of this project');
+  assert.deepEqual(only(staging(), deployed, [{ id: 2, project: 'other', environment: 'staging' }]).waiting, []);
+  assert.deepEqual(only(staging(), deployed, [{ id: 3, project: 'web', environment: null, job: 'Sign off' }]).waiting, [], 'a manual approval waits on a job, not here');
+  assert.equal(only(staging({ lastDeployment: { runId: 9, status: 'running', result: null } }), deployed).status.label, 'Running');
+  assert.equal(only(staging({ lastDeployment: { runId: 9, status: 'running', result: null, waitingReason: 'lock' } }), deployed).status.label, 'Waiting for lock');
+  assert.equal(only(staging({ lastDeployment: null }), deployed).status.label, 'Deployed');
+  assert.deepEqual(only(staging({ lastDeployment: null }), { items: [{ pipelineId: 1, pipeline: 'p', cells: { staging: { ...cell(5, '1'), mixed: { count: 1, total: 3 } } } }] }).status, {
+    lamp: 'issues',
+    label: 'Targets on different builds',
+  });
+  // nothing ever deployed here: idle, never the good-news green
+  assert.deepEqual(only(staging({ lastDeployment: null }), { items: [] }).status, { lamp: 'skipped', label: 'Nothing deployed' });
+  assert.equal(only(staging({ lastDeployment: null }), { items: [] }).live, null);
+});
+
+test('deliveryPath stands up to an answer that has not come back', () => {
+  assert.deepEqual(deliveryPath({ environments: [], deployments: undefined, approvals: [], project: 'web' }), []);
+  assert.deepEqual(deliveryPath({ project: 'web' }), []);
+  const [one] = deliveryPath({ environments: [envs[1]], deployments: { items: [] }, project: 'web' });
+  assert.deepEqual(one.waiting, []);
+});
+
+// The all-projects Overview's strip: the same bubble rule over one poll, and only one count.
+const over = (data, error = null) => overviewTabs({ poll: { data, error } }, { mayReview: true });
+
+test('overviewTabs names the Overview sections and bubbles nothing the chips above already say', () => {
+  const tabs = over({ pools: [] });
+  assert.deepEqual(ids(tabs), ['activity', 'reviews', 'projects', 'runs', 'pools']);
+  assert.deepEqual(
+    tabs.map((t) => t.label),
+    ['Run activity', 'Waiting for your review', 'Projects', 'Recent runs', 'Agent pools'],
+  );
+  // the failing pipelines and the waiting approvals are in the alert chips row, not here
+  assert.deepEqual(bubbles(tabs), []);
+  assert.deepEqual(bubbles(over(undefined)), [], 'nothing until the poll answers');
+  assert.equal(dashboardTab(tabs, null), 'activity', 'the bare /overview is the first section');
+  assert.equal(dashboardTab(tabs, 'pools'), 'pools');
+});
+
+test('overviewTabs bubbles the offline agents of every pool, and nothing for a caller who reads none', () => {
+  const pools = [{ agents: { idle: 2, busy: 0, offline: 3, disabled: 0 } }, { agents: { idle: 0, busy: 1, offline: 1, disabled: 0 } }];
+  assert.deepEqual(bubbles(over({ pools })), [{ id: 'pools', count: 4, unit: 'offline', tone: 'warn', failed: undefined }]);
+  // GET /api/pools is global (KTD5): without that role the screen reads no pool, which is not a
+  // count of nought offline agents, so the tab carries no number and its panel says why
+  assert.deepEqual(bubbles(over({ pools: null })), []);
+  assert.deepEqual(bubbles(over({ pools: [] }, new Error('down'))), [{ id: 'pools', count: undefined, unit: undefined, tone: undefined, failed: true }]);
+});
+
+test('overviewTabs drops the reviews tab for a user who can decide no approval anywhere', () => {
+  const tabs = overviewTabs({ poll: { data: { pools: [] }, error: null } }, { mayReview: false });
+  assert.deepEqual(ids(tabs), ['activity', 'projects', 'runs', 'pools']);
+  assert.equal(dashboardTab(tabs, 'reviews'), 'activity', 'an old link to a tab this caller does not get');
 });

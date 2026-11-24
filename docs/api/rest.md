@@ -1005,9 +1005,17 @@ There is **no** `environment` parameter. `deploys` counts the deploys to the env
      "successRate": 91.0, "judged": 11, "medianSeconds": 723.0,
      "lastRunAt": "2026-11-23T06:12:00Z"}
   ],
-  "projects": []
+  "projects": [],
+  "failures": [
+    {"pipeline": "e2e-booking", "pipelineId": 31, "stage": "Test", "failures": 9,
+     "reason": "Unit tests failed: 3 of 120"},
+    {"pipeline": "web-deploy", "pipelineId": 12, "stage": "Deploy_production", "failures": 2,
+     "reason": null}
+  ]
 }
 ```
+
+`failures` (since 2026-11-24) is **where runs fail**: the stages that failed most over the current window, worst first and at most **5** rows, so the dashboard can name the few stages worth fixing. It is answered with a project and without one: with one it covers that project, without one every project the caller sees, which makes a pipeline name on its own ambiguous — `pipelineId` is what identifies the pipeline. A stage counts one failure per failing run, however many of its jobs failed, so a matrix job that fans out to twenty does not score twenty; a stage that failed with no failed job of its own, such as a deployment skipped because an approval was rejected, is nobody's stage failure and is not counted, and neither is a job of a superseded attempt. `reason` is the commonest error message those failures recorded, taken from the failing job or, for work that failed on an agent, from the agent's own report, or `null` when none of them recorded one — `null` and not `""`, because no reason recorded is not a reason that is empty. A row names a pipeline, so it is held to `pipelines.view` as well as `runs.view`: a caller who may count a run but may not see its pipeline gets no row for it, although that run still counts in the day sums, which name nothing. There is no bar width: a row's bar is its `failures` against the first row's, which the client works out. An empty window answers `[]`.
 
 `current` sums the window and `previous` the window of the same length **before** it, which is what a tile's delta is measured against. `days` carries one bucket per local day over **both** windows, oldest first, so a 7-day window answers 14 buckets and a 30-day window 60: the last `days` of them are the window itself, and the whole series is what a sparkline or a daily bar chart is drawn from. A day nothing ran is still a bucket, with zero counts, so no chart has a gap.
 

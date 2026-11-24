@@ -23,7 +23,7 @@ test('newcomer chooses a password before anything else loads', async ({ page }) 
   await page.getByLabel(/^New password/).fill('newcomer-own-password');
   await page.getByLabel('Repeat new password').fill('newcomer-own-password');
   await page.getByRole('button', { name: 'Save password' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'web' })).toBeVisible();
   await expect(page).toHaveURL(/\/p\/web$/);
 
   // KTD10: the screen for an address the router does not know.
@@ -39,7 +39,7 @@ test('a remembered project in another case still lands, and a project path in an
   await page.addInitScript(() => localStorage.setItem('ci.lastProject', JSON.stringify('WEB')));
   await page.goto('/');
   await expect(page).toHaveURL(/\/p\/web$/);
-  await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'web' })).toBeVisible();
   // AE2: a path typed in another case becomes the stored spelling, query kept.
   await page.goto('/p/PLATFORM/pipelines?x=1');
   await expect(page).toHaveURL(/\/p\/platform\/pipelines\?x=1$/);

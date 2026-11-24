@@ -3,7 +3,8 @@
 // Widgets for the all-projects Dashboard (ADR 0046): figures and two small charts drawn as inline
 // SVG, from the tokens, with no chart library. Colour is never the only signal: each chart has the
 // counts as text beside it and a spoken summary.
-// StatTiles({children}): the grid of tiles, a description list.
+// StatTiles({cols, children}): the grid of tiles, a description list; cols is how many stand in a
+// row once there is room for them (6 on the all-projects Overview, 5 on a project's Dashboard).
 // StatTile({label, value, note, tone, delta, trend, spark, format}): one figure with its label and a
 // line under it; tone is 'bad' or 'wait' to colour the value. delta and spark add the boards' second
 // row, the change against the window before and the shape of it; trend tints that row, and is the
@@ -13,14 +14,22 @@
 import { Loading, Skeleton } from './Skeleton.jsx';
 import { Spark } from './Spark.jsx';
 
-export function StatTiles({ children }) {
-  return <dl className="mb-[34px] grid grid-cols-2 gap-3 sm:grid-cols-3 min-[1360px]:grid-cols-6">{children}</dl>;
+// Tailwind reads the class names out of the source, so the widest row is a lookup of whole classes
+// and never a template string: a built `grid-cols-${n}` would compile to no rule at all. Five tiles
+// get their row earlier than six, because five fit 1080px at the board's 190px each.
+const GRID = {
+  5: 'mb-[34px] grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5',
+  6: 'mb-[34px] grid grid-cols-2 gap-3 sm:grid-cols-3 min-[1360px]:grid-cols-6',
+};
+
+export function StatTiles({ cols = 6, children }) {
+  return <dl className={GRID[cols]}>{children}</dl>;
 }
 
-export function StatTilesSkeleton() {
+export function StatTilesSkeleton({ cols = 6 }) {
   return (
-    <Loading label="Loading figures" className="mb-[34px] grid grid-cols-2 gap-3 sm:grid-cols-3 min-[1360px]:grid-cols-6">
-      {Array.from({ length: 6 }, (_, i) => (
+    <Loading label="Loading figures" className={GRID[cols]}>
+      {Array.from({ length: cols }, (_, i) => (
         <Skeleton key={i} className="h-[112px] rounded-panel" />
       ))}
     </Loading>

@@ -18,7 +18,7 @@ async function refused(page, dialog, submit) {
 test('AE2: /p/MIXED-CASE becomes the stored spelling and the project loads', async ({ page }) => {
   await page.goto('/p/MIXED-CASE');
   await expect(page).toHaveURL(/\/p\/Mixed-Case$/);
-  await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Mixed-Case' })).toBeVisible();
   await page.getByRole('button', { name: 'Project: Mixed-Case' }).click();
   const here = page.getByRole('list', { name: 'Projects' }).getByRole('link', { name: 'Mixed-Case', exact: true });
   await expect(here).toHaveAttribute('href', '/p/Mixed-Case');

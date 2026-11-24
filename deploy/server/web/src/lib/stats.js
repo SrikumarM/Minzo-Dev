@@ -10,6 +10,7 @@
 // reader below answers null or NO_DATA for one, and never a number a reader would believe.
 import { span } from './time.js';
 import { sameName } from './names.js';
+import { path } from './run.js';
 
 // The windows GET /api/runs/stats takes. The board offers 24 hours as well; the route answers only
 // 7 and 30, so the Overview offers those two.
@@ -106,6 +107,36 @@ export function activity(days) {
 
 const weekday = (date) => new Date(localMidnight(date)).toLocaleDateString('en-GB', { weekday: 'short' });
 
+// runTimes turns the window's buckets into the readings of ui/Spark.jsx RunTimeChart: each day's
+// median and 95th percentile, oldest first, under the date the chart's tick row prints. It slices
+// to the window the toggle names, as a tile's sparkline does (ADR 0060 rule 3): the answer carries
+// twice the window, and a chart quietly covering 14 days under a toggle reading 7 is the very
+// disagreement that record was written about. A day on which no run finished is null in both
+// series, which the chart draws as a gap rather than a fall to zero.
+export const runTimes = (days, window = days.length) =>
+  days.slice(-window).map((d) => ({ label: dayDate(d.date), median: d.medianSeconds, p95: d.p95Seconds }));
+
+const dayDate = (date) => new Date(localMidnight(date)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+
+// failureBars reads the `failures` field of GET /api/runs/stats as the board's bar rows: where in
+// the project's pipelines the window's failures happened, worst first as the server orders them,
+// at most five. Only the wording is ours. Each bar is a share of the worst row, so the longest row
+// is always full and the rest are read against it rather than against a hidden scale; the share
+// never falls under 2, because a bar that renders as nothing reads as a row with no failures at
+// all. The implicit __default stage of a pipeline without stages is left out of the name
+// (lib/run.js path), and a reason the server did not record is absent rather than an empty quote.
+export function failureBars(failures) {
+  const rows = failures ?? [];
+  const worst = Math.max(1, ...rows.map((f) => f.failures));
+  return rows.map((f) => ({
+    key: `${f.pipelineId}\n${f.stage}`,
+    name: path(f.pipeline, f.stage),
+    failures: f.failures,
+    share: Math.max(2, Math.round((f.failures / worst) * 100)),
+    reason: f.reason || null,
+  }));
+}
+
 // alerts is the row of chips under the heading: what needs a look right now, each with the tone of
 // the thing it is about and the words a reader can act on. Nothing wrong anywhere answers [], and
 // the row is then left out rather than drawn empty. A count the caller cannot read is undefined,
@@ -118,6 +149,26 @@ export function alerts({ failing, waiting, pools }) {
   const off = worst?.agents?.offline ?? 0;
   if (off > 0) out.push({ key: 'offline', tone: 'warn', lamp: 'offline', text: `${off} ${off === 1 ? 'agent' : 'agents'} offline in ${worst.name}`, href: `/agents?pool=${encodeURIComponent(worst.name)}` });
   return out;
+}
+
+// projectChip is the one chip beside a project's name on its own Dashboard: the loudest thing that
+// needs a person, in the words and the order alerts() and health() already grade a project by, so
+// the project row on the Overview and the chip on the project's own screen never disagree.
+// `failing` and `waiting` are counts; undefined is a count that has not come back, which is not
+// zero, and the chip then says so rather than reading "nothing needs a look" while its polls are
+// still in flight; null is a count there is nothing to read (a user who can decide no approval
+// anywhere sees no approvals, which is not a claim that none wait for somebody else). `failed`
+// says a read came back refused, which is not the same as one still on its way: a chip reading
+// "still reading" for ever is a lie about a call that already ended. Anything already known to be
+// wrong is still said first, because a count that failed does not make a count that arrived
+// untrue. Quiet is the idle tint and never the good-news green: a dashboard with nothing wrong has
+// not achieved anything, it has only nothing to report.
+export function projectChip({ failing, waiting, failed }) {
+  const loudest = alerts({ failing, waiting })[0];
+  if (loudest) return { lamp: loudest.lamp, label: loudest.text };
+  if (failed) return { lamp: 'unknown', label: 'Could not be read' };
+  if (failing === undefined || waiting === undefined) return { lamp: 'unknown', label: 'Still reading' };
+  return { lamp: 'skipped', label: 'Nothing needs a look' };
 }
 
 // withFigures hangs each project's window figures (runs, success rate, median) on its Overview row.

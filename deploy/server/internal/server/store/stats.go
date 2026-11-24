@@ -21,6 +21,9 @@ const (
 	// StatsMaxRows caps the pipeline and project rows one answer carries, so neither list grows
 	// with the server.
 	StatsMaxRows = 100
+	// StatsMaxFailures caps the failing-stage rows one answer carries. The board draws the few
+	// stages worth fixing first, not every stage that failed once.
+	StatsMaxFailures = 5
 	// statsFixLookback is how many days before the earliest bucket a failure may have finished and
 	// still be paired with its fix. A streak that began before it is missed; thirty days covers
 	// the longest window the boards offer.
@@ -58,12 +61,28 @@ type StatsBucket struct {
 	FixSeconds *float64
 }
 
+// StageFailure is one stage of one pipeline that failed over the window: how often it failed and
+// the commonest reason recorded for those failures.
+type StageFailure struct {
+	Pipeline   string
+	PipelineID int64
+	Stage      string
+	Failures   int // the stage's failures over the current window, counted once per failing run
+	// Reason is the commonest error message the stage's failures recorded, taken from the failing
+	// job's own issues or, for work that failed on an agent, from the agent's report on the job's
+	// newest dispatch; nil: none of them recorded one, which is not the same as an empty reason.
+	Reason *string
+}
+
 // Stats is the run statistics of one window: its totals, the totals of the window before it, and
 // one bucket per local day over both windows, oldest first.
 type Stats struct {
 	Days     []StatsBucket
 	Current  StatsBucket
 	Previous StatsBucket
+	// Failures are the stages that failed most over the current window, worst first and at most
+	// StatsMaxFailures rows.
+	Failures []StageFailure
 }
 
 // PipelineStat is one pipeline's health row: its newest runs, its pass rate and its median
@@ -127,16 +146,20 @@ const statsBucketCols = `SELECT d.day, d.current, count(s.id),
 // the runs of each day, the other pairs each failure with its fix. A window with no runs answers
 // zeroed buckets, not missing ones.
 //
+// pipes is the pipelines the caller may see, and it narrows the stage failures alone: a failure row
+// names a pipeline and its id, so it is held to pipelines.view as every other row naming one is,
+// while the day sums count runs and name nothing.
+//
 // shortcut: the day sums seek runs_created_at_idx (migration 0040), but the fix pairing bounds its
 // runs on runs.finished_at, which has no index, so that pass still scans the runs of the projects
 // it covers; index finished_at, or bound the lookback tighter, when the sums pass 100 ms (TD-290).
-func RunStats(ctx context.Context, db DB, w StatsWindow, vis Visibility) (Stats, error) {
+func RunStats(ctx context.Context, db DB, w StatsWindow, vis, pipes Visibility) (Stats, error) {
 	// Both queries read now() to find today in the caller's zone, so they run in one transaction:
 	// a request that crosses midnight must not sum the days of one date and the fixes of another.
 	if pool, ok := db.(*pgxpool.Pool); ok {
 		var st Stats
 		err := InTx(ctx, pool, func(tx pgx.Tx) (err error) {
-			st, err = RunStats(ctx, tx, w, vis)
+			st, err = RunStats(ctx, tx, w, vis, pipes)
 			return err
 		})
 		return st, err
@@ -182,7 +205,63 @@ func RunStats(ctx context.Context, db DB, w StatsWindow, vis Visibility) (Stats,
 		st.Days[i].FixSeconds = fixes.Days[i].FixSeconds
 	}
 	st.Current.FixSeconds, st.Previous.FixSeconds = fixes.Current.FixSeconds, fixes.Previous.FixSeconds
+	st.Failures, err = stageFailures(ctx, db, w, vis, pipes)
+	if err != nil {
+		return Stats{}, err
+	}
 	return st, nil
+}
+
+// stageFailures returns the stages that failed most over the current window of w, over the runs vis
+// sees and the pipelines pipes sees, worst first and at most StatsMaxFailures rows. Both narrow it:
+// a row carries a pipeline's name and its id, which a caller without pipelines.view on that
+// pipeline may not read, even where they may read the runs that failed. It reads the same now() as the day sums,
+// because it is called inside their transaction.
+//
+// A stage failed when a job of it ended Failed, counted once per failing run however many of the
+// stage's jobs failed, so a matrix that fans out to twenty jobs is one failure and not twenty. A
+// stage whose own jobs did not fail is not counted, although the stage may read Failed: a
+// deployment skipped because an approval was rejected is the approval's answer, not a stage that
+// broke, and nothing about it tells the board where to look.
+func stageFailures(ctx context.Context, db DB, w StatsWindow, vis, pipes Visibility) ([]StageFailure, error) {
+	seen, args := vis.Where("pj.name", "r", OwnedRunSQL, 4)
+	visible, pargs := pipes.Where("pj.name", "p", OwnedPipelineSQL, 7)
+	args = append(append(append([]any{w.Project, w.TimeZone, w.Days}, args...), pargs...), StatsMaxFailures)
+	// One row per failing stage of a run, carrying that stage's first failed job's first error as
+	// the reason, so the commonest reason is taken over the failures counted and not over the jobs.
+	// An issue with no message, and a warning such as a job canceled before it started, is no
+	// reason: it is NULL, which mode() passes over, and which answers nil when every failure is one.
+	//
+	// The job's own issues hold what the server decided, such as a pool that does not exist or a
+	// check that stopped the job; what the agent reported reaches the job's newest dispatch and is
+	// never copied up (scheduler.advanceJob completes a job with its dispatch's result alone), so
+	// reading the job alone would answer no reason for the commonest failure there is, a job whose
+	// work failed on an agent.
+	rows, err := db.Query(ctx, `WITH `+statsBounds+`,
+		failed AS (SELECT DISTINCT ON (j.stage_id) p.id AS pipeline_id, p.name AS pipeline, s.name AS stage,
+				coalesce((SELECT nullif(i ->> 'message', '') FROM jsonb_array_elements(j.issues) WITH ORDINALITY x(i, n)
+						WHERE i ->> 'type' = 'error' ORDER BY n LIMIT 1),
+					(SELECT nullif(i ->> 'message', '') FROM dispatches d, jsonb_array_elements(d.issues)
+							WITH ORDINALITY x(i, n)
+						WHERE d.job_id = j.id AND i ->> 'type' = 'error' ORDER BY d.id DESC, n LIMIT 1)) AS reason`+runFrom+` CROSS JOIN bounds b
+				JOIN run_jobs j ON j.run_id = r.id AND j.superseded_at IS NULL AND j.result = 'Failed'
+				JOIN run_stages s ON s.id = j.stage_id
+			WHERE ($1 = '' OR pj.name = $1)
+				AND r.created_at >= (b.from_day::timestamp AT TIME ZONE $2)
+				AND r.created_at < ((b.today + 1)::timestamp AT TIME ZONE $2)
+				AND `+seen+` AND `+visible+`
+			ORDER BY j.stage_id, j.position, j.id)
+		SELECT f.pipeline, f.pipeline_id, f.stage, count(*), mode() WITHIN GROUP (ORDER BY f.reason)
+		FROM failed f GROUP BY f.pipeline, f.pipeline_id, f.stage
+		ORDER BY count(*) DESC, f.pipeline, f.stage, f.pipeline_id LIMIT $10`, args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (StageFailure, error) {
+		var f StageFailure
+		err := row.Scan(&f.Pipeline, &f.PipelineID, &f.Stage, &f.Failures, &f.Reason)
+		return f, err
+	})
 }
 
 // runFixTimes returns, in the FixSeconds of each bucket, the median time a failure took to be

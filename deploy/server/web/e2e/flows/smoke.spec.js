@@ -8,9 +8,10 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 import { test, expect, as, shot } from '../setup.mjs';
 
-// KTD9: the h1 of each R10 screen.
+// KTD9: the h1 of each R10 screen. The project Dashboard's is the project's name, because the
+// sidebar already says Dashboard and the name is what tells a reader which project they are on.
 const SCREENS = [
-  ['Dashboard', '/p/web'],
+  ['web', '/p/web'],
   ['Pipelines', '/p/web/pipelines'],
   ['Environments', '/p/web/environments'],
   ['Pools and agents', '/agents'],
@@ -104,8 +105,9 @@ test.describe('as admin', () => {
     await page.goto('/p/web/pipelines');
     await expect(page.getByRole('heading', { level: 1, name: 'Pipelines' })).toBeVisible();
     await page.goto('/approvals');
-    await expect(page).toHaveURL(/\/p\/web$/);
-    await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
+    // R81: the bookmark lands on the Dashboard's reviews tab, which is where the approvals went
+    await expect(page).toHaveURL(/\/p\/web\?tab=reviews$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'web' })).toBeVisible();
   });
 
   test('the dialog, the overflow menu and the multi-select work from the keyboard', async ({ page }) => {

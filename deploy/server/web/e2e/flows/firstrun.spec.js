@@ -65,7 +65,7 @@ test.describe('the global Admin, with no project', () => {
     await dialog.getByLabel(/^Name/).fill('first');
     await dialog.getByRole('button', { name: 'Create project' }).click();
     await expect(page).toHaveURL(at('/p/first'));
-    await expect(h1(page, 'Dashboard')).toBeVisible();
+    await expect(h1(page, 'first')).toBeVisible(); // a project Dashboard's h1 is the project's name
     await expect(page.getByRole('button', { name: 'Project: first' })).toBeVisible();
     await expect(nav(page).getByRole('link', { name: 'Pipelines', exact: true })).toBeVisible();
     await shot(page, 'firstrun-dashboard');

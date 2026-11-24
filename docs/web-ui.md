@@ -169,28 +169,123 @@ Run history, environment deployments and the audit log page with **Load more**. 
 
 Route `/p/{project}`. Permission: `dashboard.view`. This is the home screen.
 
-It answers four questions: what is broken, what is waiting for the user's decision, which build runs in which environment, and whether the agents can take work. Each section loads and fails on its own, and polls every 15 s. Under Own scope the sections show the user's own pipelines, runs and approvals ([rbac.md](rbac.md#scopes-all-and-own)).
+It answers four questions: what is broken, what is waiting for the user's decision, which build runs in which environment, and whether the agents can take work. Each region loads and fails on its own, and polls every 15 s. Under Own scope the sections show the user's own pipelines, runs and approvals ([rbac.md](rbac.md#scopes-all-and-own)).
 
-The five sections are a tab strip, one open at a time over the full canvas width. The strip is the
+Three regions stand above the strip and are always on screen, because together they are the
+screen's answer to "how is this project", and a reader should not have to open a tab to get it
+(design board 02). Everything on them obeys [ADR 0060](adr/0060-dashboard-window-contract.md): one
+span, the one the toggle names.
+
+### Project header
+
+A 52px monogram of the project's initials, the project's **name** as the screen's one `<h1>` (the
+sidebar already says Dashboard, and the name is what tells a reader they are on the right project),
+one status chip, a line of what the project holds, a link to its pipelines, and the 7/30-day window
+toggle that every figure below follows.
+
+- **The chip** is the loudest thing that needs a person, in the words and the order the Overview's
+  alert chips and project rows use (`lib/stats.js` `projectChip`, `alerts`, `health`): failing
+  pipelines first, then approvals this user can decide, else "Nothing needs a look" in the idle
+  tint. It is never a green that was not earned, a count still on its way reads "Still reading"
+  rather than quiet, and a user who can decide no approval anywhere is told nothing about
+  approvals they cannot see.
+- **The line** counts the pipelines and the environments of the project. The board's line also
+  carried a description, a repository and a default branch; a project in this app is an id, a name
+  and a time of creation, and a repository and a default branch belong to each pipeline, so those
+  three were dropped rather than invented.
+
+### Key figures
+
+Five tiles over the window, each with its value, a line under it, the change against the window
+before as a chip, and a sparkline **of that window only**.
+
+| Tile | Value | Note |
+|---|---|---|
+| Runs | `current.runs` | the window, and how many failed |
+| Success rate | `current.successRate` | how many runs it was measured over, or "nothing completed" |
+| Median run time | `current.medianSeconds` | the 95th percentile, or "no run finished" |
+| Production deploys | `current.deploys` | the window, or "No environment is marked production" |
+| Time to fix a failure | `current.timeToFixSeconds` | "median, last n days", or "no failure was fixed" |
+
+A null is never a zero: `successRate: null` means nothing completed, `medianSeconds: null` that no
+run finished, `timeToFixSeconds: null` that no failure was fixed, and each reads "No data". The
+production figure follows the `production` flag on an environment and not its name, so a project
+that has flagged none says so under the nought rather than letting it pose as a measurement.
+
+- **Data:** one call, `GET /api/runs/stats?project={p}&days={7|30}&tz=`, which also feeds the
+  Pipeline health tab. Switching the window reloads nothing else; a failure here leaves the rest of
+  the screen standing, and a failure after the first answer keeps the figures it already has.
+
+### Delivery path
+
+One card per environment of the project, in promotion order `(position, id)`, the order the
+environment list and the deployed grid already agree on. Each card: the environment's name (a link
+to its page), a status chip, the build **live** in it with its pipeline, the short commit SHA, who
+deployed it and when, how many deployment targets it has, and `production` when the flag is set.
+
+- **The build is a build number, not a version tag.** This app pins no versions to a run and the
+  decision not to add them is recorded ([TD-126](tech-debt.md#register)); the board's `v2.15.0-rc4`
+  is the one thing in it that is not built.
+- **Three answers meet in one card and none of them alone is it.** The environment list knows the
+  name, the place, the flag, the target count and the newest deployment *attempt*, which may have
+  failed. `deployments/current` knows what is actually live, which is a different run whenever the
+  last attempt failed or halted part way. The commit message belongs to the attempt, so it only
+  shows where the attempt and the live build are the same run: hanging one run's message under
+  another run's build number would state a fact that is not true.
+- **The chip**, loudest first: "Waiting for approval", the attempt's own status while it is still
+  running or waiting for a lock, "Last deploy failed", "Targets on different builds", "Deployed",
+  and "Nothing deployed" in the idle tint for an environment nothing ever reached.
+- **The waiting strip**, in the waiting tint, shows only for an approval **this user may decide**,
+  naming the run, the stage and the time left, with **Approve** and **Review**. Both are links:
+  Approve opens the run page, where the decision is made with its comment box, eligibility reason
+  and refusal ([section 7](#7-approvals-on-the-run-page), R85), and Review opens the environment.
+  The Dashboard does not decide approvals itself, so there is one decision path, not two.
+- **Empty state:** "This project has no environment yet, so nothing deploys anywhere.", or, for a
+  user without `environments.view`, "The delivery path shows for a user who may view environments."
+- **Data:** every page of `GET /api/environments?project={p}`, `GET /api/projects/{p}/deployments/current`
+  and every page of `GET /api/projects/{p}/pipelines` (for the header's count), in parallel, folded
+  by `lib/dashboard.js` `deliveryPath`. The target count is the `resources` field the environment
+  list already carries, so no `GET /api/environments/{id}/resources` is read per environment here.
+  The pending approvals come from the reviews poll the strip already holds, so the cards and the
+  Waiting for your review tab never disagree.
+
+### The tab strip
+
+The six sections are a tab strip, one open at a time over the full canvas width. The strip is the
 screen's summary line rather than chrome: a tab whose section needs attention carries a bubble with
-that count, so the state of the four closed sections is still readable without opening them. A tab
+that count, so the state of the five closed sections is still readable without opening them. A tab
 with nothing to flag carries no bubble, and a zero is never drawn.
 
 ```
-┌─ Dashboard · project: platform ──────────────────────────────────────────────────────┐
-│ [Recent runs] [Waiting for your review (1)] [Failing pipelines (2)] ...               │
-│               [What's deployed where] [Agents (1)]                                    │
-├──────────────────────────────────────────────────────────────────────────────────────┤
-│ Failing pipelines                                                                     │
-│ FAILED orders-api 20261021.4                                                          │
-│   Deploy_dev > SetUp: exit code 1                                                     │
-│   2 failed runs in a row, the first 10:12                                             │
-└──────────────────────────────────────────────────────────────────────────────────────┘
++- Dashboard . project: web ----------------------------------------------------------+
+| [WE] web   (!) 3 pipelines failing        [Open pipelines]      [7 days] [30 days]   |
+|      9 pipelines, 2 environments                                                     |
+| +- Runs ----++- Success --++- Median run++- Production++- Time to fix a failure --+  |
+| | 118     ~ || 91.0%    ~ || 7m 05s   ~ || deploys  4 || 1h 25m                 ~ |  |
+| +-----------++------------++------------++------------++--------------------------+  |
+| Delivery path                                                          Environments  |
+| +- staging  (=) Deployed -++- production  (!) Waiting for approval -+                |
+| | 20261124.1  web-ci      || 20261123.4  web-deploy                 |                |
+| | cd5e0cd fix seat map    || a91f0c2                                |                |
+| | by nadia . 2 targets    || by nadia . 4 targets . production      |                |
+| |                         || +- web-deploy 20261124.1 waits ------+ |                |
+| |                         || | [Approve] [Review]                 | |                |
+| +-------------------------++----------------------------------------+                |
++--------------------------------------------------------------------------------------+
+| [Recent runs] [Pipeline health] [Waiting for your review (1)] [Failing pipelines (2)] |
+|               [What's deployed where] [Agents (1)]                                    |
++--------------------------------------------------------------------------------------+
+| Failing pipelines                                                                     |
+| FAILED orders-api 20261021.4                                                          |
+|   Deploy_dev > SetUp: exit code 1                                                     |
+|   2 failed runs in a row, the first 10:12                                             |
++--------------------------------------------------------------------------------------+
 ```
 
 | Tab | Bubble | Tone |
 |---|---|---|
 | Recent runs | none | — |
+| Pipeline health | none | — |
 | Waiting for your review | approvals this user can decide | `wait` |
 | Failing pipelines | failing pipelines | `bad` |
 | What's deployed where | none | — |
@@ -201,11 +296,14 @@ and the tab's accessible name says it in words ("Agents, 1 offline"). A section 
 not be read shows a dim unknown mark rather than a stale or missing number.
 
 The open section is in the address as `?tab=`, replacing rather than pushing, so a reload or a
-pasted link keeps the section and five tab clicks do not fill the back button. The first section is
-the bare `/p/{project}`. A bookmark to `/approvals` redirects to `?tab=reviews` (R81).
+pasted link keeps the section and six tab clicks do not fill the back button. The first section is
+the bare `/p/{project}`, which is why Pipeline health was added second rather than first: no saved
+link moves. A bookmark to `/approvals` redirects to `?tab=reviews` (R81).
 
 Reviews, failing pipelines and agents poll whether or not their tab is open, because their counts
-feed the strip; recent runs and the deployed grid poll only while open.
+feed the strip, and the key figures and the delivery path poll at screen level because they are
+always on screen; recent runs and the deployed grid poll only while open. Pipeline health needs no
+poll of its own: it reads the stats answer the key figures already hold.
 
 ### Failing pipelines
 
@@ -251,6 +349,28 @@ A grid: one row per pipeline that has a deployment job, one column per environme
 - **Click** the build number to open the live run.
 - **Data:** `GET /api/projects/{p}/deployments/current` ([api/rest.md](api/rest.md#get-apiprojectspdeploymentscurrent)). It is a separate endpoint because the client cannot rebuild the grid from paginated history: a pipeline last deployed months ago would need every page. The server picks the live build and the mixed line; the SPA only renders them.
 
+### Pipeline health
+
+Three panels over the window the toggle names, all three reading the key figures' stats answer.
+
+- **Pipeline health** table, one row per pipeline that ran in the window: its name and folder, its
+  runs as status lamps **oldest left**, its success rate over the window graded at 90 and 80
+  (`lib/stats.js` `rateTone`) with how many runs it was measured over, its median, and when it last
+  ran. The lamps are the app's own status lamps, each with its own shape and its own hover and
+  spoken label, so colour is never the only signal. 100% of one run and 100% of forty are not the
+  same claim, which is why the count stands under the rate.
+- **Run time:** the median (solid) and the 95th percentile (dashed) per day over the window, from
+  `days[].medianSeconds` and `days[].p95Seconds`. A day on which no run finished is a gap in both
+  lines, not a fall to zero, and both series are restated as words under the chart.
+- **Where runs fail:** up to five bar rows, worst first, from the `failures` field of the same
+  answer: the pipeline and stage, how many runs failed there, and the reason the server recorded.
+  Each bar is a share of the worst row, the count stands beside it in words, and a failure with no
+  recorded reason shows none rather than an empty quotation. The implicit `__default` stage of a
+  pipeline without stages is left out of the name.
+- **Empty states:** "No pipeline of this project ran in the last n days.", "No run finished in the
+  last n days.", "No run failed in the last n days."
+- **Data:** `GET /api/runs/stats?project={p}&days={7|30}&tz=`, the same call as the key figures.
+
 ### Agents
 
 - **Agents by pool:** idle, busy, offline and disabled counts per pool, each pool linking to Pools and agents filtered to it. Shown only to a user with `pools.view`, which is judged globally.
@@ -268,13 +388,64 @@ A grid: one row per pipeline that has a deployment job, one column per environme
 
 Route `/overview`, opened from **All projects** in the project switcher. It saves opening each project's Dashboard in turn. It polls every 15 s.
 
-- **Figures**, six tiles above everything else, each a label, a number and a line under it: **Runs today** (runs made since local midnight; the line says how many failed), **Success rate** (Succeeded and Succeeded with issues over those and Failed, for the last 7 days; canceled and skipped runs are in neither), **Median duration** (of the same runs), **Running or queued** (runs in progress now; the line splits running from waiting), **Agents online** (idle plus busy agents of all pools, "n of m"; offline agents colour it red and the line counts them) and **Waiting for review** (approvals the user can decide, in the waiting colour when above 0). A user who may not view agent pools, or approvals, sees a dash and the line "Needs access to agents" or "Needs access to approvals". While the first read runs the tiles are skeletons.
-- **Runs, last 7 days**: a stacked bar per local day, oldest first, today last. Each bar stacks Succeeded (green), Failed (red) and other runs (grey) and carries a hover title; the total sits under it, a legend gives the counts, and the chart has a spoken summary of every day. It is inline SVG drawn from the status tokens. Only the newest 100 runs of each project are read, so a busy project's older days may be short; a line under the chart says so when that happens.
-- **Agent pools**, for a user who holds `pools.view`: a row per pool with a bar of its idle, busy, offline and disabled agents, "n of m online", and the counts in words. The pool's name links to its agents.
-- **Projects** table, one row per project the user can read: the project's name (a link to its Dashboard), **Pipelines**, **Last run failed** (pipelines whose newest run failed, in red), **Running or queued**, **Waiting for review** (approvals the user can decide) and **Latest run** (its status, number and time). A dash stands for 0, or for a value the user cannot read. Projects with failed pipelines come first, then those with reviews waiting, then by name.
+Its shape is a project's Dashboard: what needs a look stays on screen, and the sections are one
+strip of tabs over one open section. The 7/30-day window toggle sits on the heading's line and
+every figure under it follows the window it names ([ADR 0060](adr/0060-dashboard-window-contract.md)).
+
+- **Alert chips** under the heading: the failing pipelines, the approvals waiting for this user and
+  the pool with the most offline agents, each with its lamp. Nothing wrong draws no row, and a
+  count the screen could not read makes no chip either way.
+- **Figures**, six tiles above the strip, each a label, a number, the change against the window
+  before, a sparkline of that window and a line under it: **Runs** (the line says how many failed),
+  **Success rate** (Succeeded and Succeeded with issues over those and Failed; canceled and skipped
+  runs are in neither), **Median run time** (the line gives the 95th percentile), **In progress**
+  (runs in flight now; the line splits running from waiting), **Agents online** (idle plus busy
+  agents of all pools, "n of m"; offline agents colour it red and the line counts them) and
+  **Waiting for review** (approvals the user can decide, in the waiting colour when above 0). A
+  user who may not view agent pools, or approvals, sees a dash and the line "Needs access to
+  agents" or "Needs access to approvals". While the first reads run the tiles are skeletons.
+
+| Tab | Bubble | Tone |
+|---|---|---|
+| Run activity | none | — |
+| Waiting for your review | none | — |
+| Projects | none | — |
+| Recent runs | none | — |
+| Agent pools | offline agents of every pool | `warn` |
+
+Only Agent pools bubbles. The chips above the strip already report the failing pipelines and the
+waiting approvals of every project, and the same count twice on one screen teaches a reader to read
+neither. The bubble rule is otherwise the project Dashboard's: never a zero, never the length of a
+list, and a dim unknown mark where a count could not be read. The open section is in the address as
+`?tab=`, replaced rather than pushed, and the first section is the bare `/overview`, so the
+switcher's **All projects** and the first tab are one page.
+
+- **Run activity**: a stacked bar per local day over the window, oldest first, today last. Each bar
+  stacks Succeeded (green), Failed (red) and other runs (grey) and carries a hover title; three
+  figures above it name the window, a legend gives the counts, and the chart has a spoken summary
+  of every day. It is inline SVG drawn from the status tokens. Past seven days the label row thins
+  to a weekly date tick. Only the newest 100 runs of each project are read, so a busy project's
+  older days may be short; a line under the chart says so when that happens.
+- **Waiting for your review**, as on a project's Dashboard, for a user who holds `approvals.view`
+  somewhere. It polls inside itself and only while its tab is open, because its count is in the
+  chips above and nothing in the strip needs it.
+- **Projects** table, one row per project the user can read: the project's name (a link to its
+  Dashboard) and how many pipelines it holds, its **Health** chip, and over the window its
+  **Success**, **Runs** and **Median**, then what is **In flight** and its **Latest run**. A
+  project with no run in the window has no figures and its cells say so rather than reading nought
+  runs at nought per cent. Projects with failed pipelines come first, then those with reviews
+  waiting, then by name.
 - **Recent runs**: the newest 15 runs across the projects, each with its project and pipeline.
-- **Waiting for your review**, as on a project's Dashboard, for a user who holds `approvals.view` somewhere.
-- **Data:** for each project, every page of `GET /api/projects/{p}/pipelines` and `GET /api/runs?project={p}&limit=100`, in parallel; `GET /api/approvals?decidable=true`; and every page of `GET /api/pools` for a user who holds `pools.view`. The figures fold these in `lib/dashboard.js` (`overviewStats`, `poolTotals`). A project whose list fails shows dashes. The reads grow with the number of projects ([TD-141](tech-debt.md#register)). No endpoint was added ([ADR 0046](adr/0046-ui-refresh-full-width-skeletons-overview-widgets-audit-explorer.md)).
+- **Agent pools**, for a user who holds `pools.view`: a row per pool with a bar of its idle, busy,
+  offline and disabled agents, "n of m online", and the counts in words. The pool's name links to
+  its agents. Without that role the tab stays and its card says so.
+- **Data:** `GET /api/runs/stats?days={7|30}&tz=` for every window figure, its sparklines, the bar
+  chart and the project rows, in one call cut into the browser's own days; and, for the counters of
+  right now, every page of `GET /api/projects/{p}/pipelines` and `GET /api/runs?project={p}&limit=100`
+  per project in parallel, `GET /api/approvals?decidable=true`, and every page of `GET /api/pools`
+  for a user who holds `pools.view`. Both polls stay at screen level: the chips, the figures and
+  the one bubble need them whichever tab is open. A project whose list fails shows dashes. The
+  per-project reads grow with the number of projects ([TD-141](tech-debt.md#register), [ADR 0046](adr/0046-ui-refresh-full-width-skeletons-overview-widgets-audit-explorer.md)).
 
 ## 4. Login and My account
 

@@ -2,10 +2,16 @@
 //
 // Overview: the Dashboard of every project at once, opened from "All projects" in the project
 // switcher (docs/web-ui.md section 3, ADR 0046, design board 01-overview). What needs a look comes
-// first: the chips under the heading, then six figures with the change against the window before and
-// the shape of it, then the runs of the window as bars beside the reviews the user can decide; below
-// them one row per project (its health, its success rate, its runs and median, what is in flight)
-// which opens that project's Dashboard, then the newest runs of every project and the agent pools.
+// first and stays on screen: the chips under the heading and six figures with the change against
+// the window before and the shape of it. Under them the sections are one strip of tabs over one
+// open section, the strip a project's Dashboard already uses (lib/dashboard.js overviewTabs), so
+// the two screens read and behave the same way: the runs of the window as bars, the reviews the
+// user can decide, one row per project which opens that project's Dashboard, the newest runs of
+// every project, and the agent pools.
+//
+// Only Agent pools can bubble here. The chips above the strip already report the failing pipelines
+// and the waiting approvals of every project, and the same count twice on one screen teaches a
+// reader to read neither.
 //
 // The window figures come from one call, GET /api/runs/stats, cut into the browser's own days, so
 // "today" is the user's today and the series is not capped by how many runs a list read returns.
@@ -15,11 +21,11 @@
 // all-projects run route when a server holds hundreds of projects (TD-141).
 import { useState } from 'react';
 import { api } from '../lib/api.js';
-import { allPages, everyPage, overviewRows, overviewStats, poolTotals } from '../lib/dashboard.js';
+import { allPages, dashboardTab, everyPage, overviewRows, overviewStats, overviewTabs, poolTotals } from '../lib/dashboard.js';
 import { projectPath } from '../lib/router.js';
 import { activeWords, activity, alerts, countDelta, durText, durationDelta, health, initials, rateDelta, rateText, rateTone, series, trendDays, windowWord, withFigures, WINDOWS } from '../lib/stats.js';
 import { zone } from '../lib/time.js';
-import { usePoll } from '../hooks.js';
+import { navigate, usePoll } from '../hooks.js';
 import { Chip } from '../ui/Chip.jsx';
 import { Icon } from '../ui/Icon.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
@@ -29,7 +35,7 @@ import { Table } from '../ui/Table.jsx';
 import { Tabs } from '../ui/Tabs.jsx';
 import { Time } from '../ui/Time.jsx';
 import { PoolHealth, StatTile, StatTiles, StatTilesSkeleton, TrendChart } from '../ui/Widgets.jsx';
-import { Reviews, RunList } from './Dashboard.jsx';
+import { HEAD, pill, Reviews, RunList } from './Dashboard.jsx';
 
 const EVERY = 15000;
 // LIMIT runs are read from each project for what is in flight; the list shows the newest SHOWN.
@@ -40,7 +46,7 @@ const dash = <span className="text-ink-2">-</span>;
 // What a tile says when its own read failed; the panels below carry the error itself.
 const UNREAD = 'Could not be read.';
 
-export default function Overview({ session }) {
+export default function Overview({ query, session }) {
   const { global, projects: grants } = session.me.effective;
   const reviews = [global, ...Object.values(grants)].some((g) => g['approvals.view']);
   const viewPools = session.can('pools.view');
@@ -92,20 +98,13 @@ export default function Overview({ session }) {
   const counted = [`${session.projects.length} ${session.projects.length === 1 ? 'project' : 'projects'}`];
   if (d) counted.push(`${d.pipelines} ${d.pipelines === 1 ? 'pipeline' : 'pipelines'}`);
   if (agents) counted.push(`${agents.total} ${agents.total === 1 ? 'agent' : 'agents'}`);
-  // One panel, placed beside the chart for a user with no reviews to decide and beside the recent
-  // runs for one who has them, so neither row is left half empty.
-  const pools = (
-    <Panel
-      title="Agent pools"
-      scroll
-      poll={poll}
-      empty={(x) => !x.pools?.length}
-      emptyText={viewPools ? 'No agent pool exists yet.' : 'Agent pools show for a user who may view agents.'}
-      emptyAction={viewPools ? <a href="/agents">Open agents</a> : null}
-    >
-      {(x) => <PoolHealth pools={x.pools} />}
-    </Panel>
-  );
+  // The strip: every section in reading order, with the one bubble this screen draws. The tab is
+  // the open section's heading, so each card's own heading is left to screen readers (HEAD), which
+  // is how a project's Dashboard words the same strip.
+  const tabs = overviewTabs({ poll }, { mayReview: reviews });
+  const tab = dashboardTab(tabs, query.get('tab'));
+  // The first section is the bare /overview, so the switcher's "All projects" and this are one page.
+  const show = (id) => navigate(id === tabs[0].id ? '/overview' : `/overview?tab=${id}`, { replace: true });
   return (
     <>
       <PageHeader
@@ -121,28 +120,53 @@ export default function Overview({ session }) {
       />
       <Alerts failing={d?.failing} waiting={reviews ? d?.approvals : undefined} pools={d?.pools} />
       <Figures stats={stats} poll={poll} days={days} reviews={reviews} agents={agents} />
-      <div className="grid items-start gap-[34px] lg:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] lg:gap-11">
+      <Tabs label="Overview sections" tabs={tabs.map(pill)} value={tab} onChange={show} />
+      {tab === 'activity' && (
         <Panel
+          className={HEAD}
           title={`Run activity, ${windowWord(days).toLowerCase()}`}
           poll={stats}
           empty={(s) => activity((s.days ?? []).slice(-days)).runs === 0}
-          emptyText={`No run was made in the ${windowWord(days).toLowerCase().replace('last ', 'last ')}.`}
+          emptyText={`No run was made in the ${windowWord(days).toLowerCase()}.`}
         >
+          {/* the window is in the three figures above the chart and in its spoken summary, so
+              hiding the heading does not hide which span is drawn (ADR 0060 rule 3) */}
           {(s) => <Activity buckets={s.days} days={days} />}
         </Panel>
-        {reviews ? <Reviews /> : pools}
-      </div>
-      <Panel className="mt-[34px]" title="Projects" actions={<span className="text-sm text-ink-2">Sorted by what needs a look</span>} scroll poll={poll} shape="table" empty={(x) => x.rows.length === 0} emptyText="You can see no project yet.">
-        {/* no ?? [] : an answer that has not come back leaves the figures undefined, which says
-            nothing about a project, where an empty list would call every one of them quiet */}
-        {(x) => <Projects rows={withFigures(x.rows, stats.data?.projects)} days={days} />}
-      </Panel>
-      <div className="mt-[34px] grid items-start gap-[34px] lg:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] lg:gap-11">
-        <Panel title="Recent runs" scroll poll={poll} empty={(x) => x.runs.length === 0} emptyText="No run has started in any project yet.">
+      )}
+      {tab === 'reviews' && <Reviews className={HEAD} />}
+      {tab === 'projects' && (
+        <Panel className={HEAD} title="Projects" scroll poll={poll} shape="table" empty={(x) => x.rows.length === 0} emptyText="You can see no project yet.">
+          {/* no ?? [] : an answer that has not come back leaves the figures undefined, which says
+              nothing about a project, where an empty list would call every one of them quiet */}
+          {(x) => (
+            <>
+              {/* the order is not obvious from the rows, and the hidden heading can no longer
+                  carry the note, so it stands at the top of the card instead */}
+              <p className="mb-2.5 text-sm text-ink-2">Sorted by what needs a look.</p>
+              <Projects rows={withFigures(x.rows, stats.data?.projects)} days={days} />
+            </>
+          )}
+        </Panel>
+      )}
+      {tab === 'runs' && (
+        <Panel className={HEAD} title="Recent runs" scroll poll={poll} empty={(x) => x.runs.length === 0} emptyText="No run has started in any project yet.">
           {(x) => <RunList runs={x.runs} showProject />}
         </Panel>
-        {reviews && pools}
-      </div>
+      )}
+      {tab === 'pools' && (
+        <Panel
+          className={HEAD}
+          title="Agent pools"
+          scroll
+          poll={poll}
+          empty={(x) => !x.pools?.length}
+          emptyText={viewPools ? 'No agent pool exists yet.' : 'Agent pools show for a user who may view agents.'}
+          emptyAction={viewPools ? <a href="/agents">Open agents</a> : null}
+        >
+          {(x) => <PoolHealth pools={x.pools} />}
+        </Panel>
+      )}
     </>
   );
 }

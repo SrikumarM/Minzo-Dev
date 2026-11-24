@@ -72,6 +72,19 @@ type statsProjectJSON struct {
 	MedianSeconds *float64 `json:"medianSeconds"`
 }
 
+// statsFailureJSON is one stage that failed over the window, which the dashboard draws as a named
+// row and a bar: the bar's width is the count against the worst row's, so it is the caller's to
+// work out and is not sent. reason is the commonest error the stage's failures recorded, whether
+// the server recorded it on the job or an agent reported it, and null when none of them recorded
+// one: no reason recorded is not a reason that is empty.
+type statsFailureJSON struct {
+	Pipeline   string  `json:"pipeline"`
+	PipelineID int64   `json:"pipelineId"`
+	Stage      string  `json:"stage"`
+	Failures   int     `json:"failures"`
+	Reason     *string `json:"reason"`
+}
+
 // runStatsJSON is the whole answer: one call feeds a dashboard screen.
 type runStatsJSON struct {
 	Window    statsWindowJSON     `json:"window"`
@@ -80,11 +93,13 @@ type runStatsJSON struct {
 	Days      []statsBucketJSON   `json:"days"`
 	Pipelines []statsPipelineJSON `json:"pipelines"`
 	Projects  []statsProjectJSON  `json:"projects"`
+	Failures  []statsFailureJSON  `json:"failures"`
 }
 
 // runStats answers the dashboard's run statistics: the window's totals, the totals of the window
-// before it, one bucket per local day over both windows, and then either the project's pipeline
-// health rows or, over every project, one row per project.
+// before it, one bucket per local day over both windows, the stages that failed most over the
+// window, and then either the project's pipeline health rows or, over every project, one row per
+// project.
 //
 // The production deploys a bucket carries are the deploys to an environment flagged production
 // (migration 0039), so there is no environment parameter: the flag is the answer the route used to
@@ -116,7 +131,9 @@ func (s *Server) runStats(c *call) error {
 		return notFound("project")
 	}
 	vis := c.p.Visibility(rbac.RunsView)
-	st, err := store.RunStats(c.ctx(), s.pool, w, vis)
+	// The stage failures name a pipeline, so RunStats is handed pipelines.view as well; the day
+	// sums are unaffected by it.
+	st, err := store.RunStats(c.ctx(), s.pool, w, vis, c.p.Visibility(rbac.PipelinesView))
 	if errors.Is(err, store.ErrUnknownTimeZone) {
 		return badRequest("tz must be a time zone the server knows, such as UTC or Asia/Kuala_Lumpur")
 	}
@@ -125,9 +142,15 @@ func (s *Server) runStats(c *call) error {
 	}
 	out := runStatsJSON{Window: statsWindowJSON{Days: w.Days, TimeZone: w.TimeZone},
 		Current: statsBucket(st.Current), Previous: statsBucket(st.Previous),
-		Days: make([]statsBucketJSON, len(st.Days)), Pipelines: []statsPipelineJSON{}, Projects: []statsProjectJSON{}}
+		Days: make([]statsBucketJSON, len(st.Days)), Pipelines: []statsPipelineJSON{}, Projects: []statsProjectJSON{},
+		Failures: []statsFailureJSON{}}
 	for i, b := range st.Days {
 		out.Days[i] = statsBucket(b)
+	}
+	// Where runs fail is drawn with or without a project, so it is filled before either branch.
+	for _, f := range st.Failures {
+		out.Failures = append(out.Failures, statsFailureJSON{Pipeline: f.Pipeline, PipelineID: f.PipelineID,
+			Stage: f.Stage, Failures: f.Failures, Reason: f.Reason})
 	}
 	// The series covers both windows, so the current one starts halfway along it.
 	if n := len(out.Days); n > 0 {

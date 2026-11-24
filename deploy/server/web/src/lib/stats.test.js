@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { activeWords, activity, alerts, countDelta, durText, durationDelta, health, initials, localMidnight, rateDelta, rateText, rateTone, series, trendDays, withFigures } from './stats.js';
+import { activeWords, activity, alerts, countDelta, durText, durationDelta, failureBars, health, initials, localMidnight, projectChip, rateDelta, rateText, rateTone, runTimes, series, trendDays, withFigures } from './stats.js';
 
 // bucket is one day of GET /api/runs/stats, with the nulls the route really sends for a quiet day.
 const bucket = (date, runs = 0, succeeded = 0, failed = 0, extra = {}) => ({
@@ -165,4 +165,77 @@ test('activeWords says what is in flight without claiming to know what it cannot
   assert.equal(activeWords({ readable: true, active: 0 }), 'Idle');
   assert.equal(activeWords({ readable: true, active: 3 }), '3 running or queued');
   assert.equal(activeWords({ readable: false, active: 0 }), 'No data');
+});
+
+test('runTimes slices to the window the toggle names, not to the whole answer', () => {
+  // the answer carries twice the window; a chart over 14 days under a toggle reading 7 is the
+  // disagreement ADR 0060 was written about
+  const days = Array.from({ length: 14 }, (_, i) => ({ ...bucket(`2026-11-${String(11 + i).padStart(2, '0')}`), medianSeconds: 60 + i, p95Seconds: 200 + i }));
+  const points = runTimes(days, 7);
+  assert.equal(points.length, 7);
+  assert.deepEqual(
+    points.map((p) => [p.median, p.p95]),
+    [
+      [67, 207],
+      [68, 208],
+      [69, 209],
+      [70, 210],
+      [71, 211],
+      [72, 212],
+      [73, 213],
+    ],
+  );
+  assert.match(points[0].label, /18 Nov/);
+  // a window longer than the answer takes what there is, and no window takes all of it
+  assert.equal(runTimes(days, 30).length, 14);
+  assert.equal(runTimes(days).length, 14);
+});
+
+test('runTimes keeps a day with no finished run as a gap in both series', () => {
+  const [one] = runTimes([bucket('2026-11-24')], 1);
+  assert.equal(one.median, null, 'no run finished is not a run that took no time');
+  assert.equal(one.p95, null);
+});
+
+test('failureBars reads the worst stage first and measures every bar against it', () => {
+  const rows = failureBars([
+    { pipeline: 'e2e-booking', pipelineId: 12, stage: 'Test', failures: 9, reason: 'The payment step times out against the sandbox' },
+    { pipeline: 'web-deploy', pipelineId: 3, stage: 'Production', failures: 2, reason: null },
+    { pipeline: 'broken', pipelineId: 5, stage: '__default', failures: 1, reason: null },
+  ]);
+  assert.deepEqual(
+    rows.map((f) => [f.name, f.failures, f.share, f.reason]),
+    [
+      ['e2e-booking > Test', 9, 100, 'The payment step times out against the sandbox'],
+      ['web-deploy > Production', 2, 22, null],
+      // the implicit stage of a pipeline without stages is left out of the name, and a share of a
+      // ninth still draws, because a bar that renders as nothing reads as no failures at all
+      ['broken', 1, 11, null],
+    ],
+  );
+  assert.equal(new Set(rows.map((f) => f.key)).size, 3, 'each row keys on its own pipeline and stage');
+});
+
+test('failureBars treats a field that has not landed as nothing to show', () => {
+  assert.deepEqual(failureBars(undefined), []);
+  assert.deepEqual(failureBars(null), []);
+  assert.deepEqual(failureBars([]), []);
+  // an empty reason is an absence, never an empty quotation under the bar
+  assert.equal(failureBars([{ pipeline: 'p', pipelineId: 1, stage: 'Test', failures: 1, reason: '' }])[0].reason, null);
+});
+
+test('projectChip says the loudest thing, and never a green it has not earned', () => {
+  assert.deepEqual(projectChip({ failing: 2, waiting: 1 }), { lamp: 'failed', label: '2 pipelines failing' });
+  assert.deepEqual(projectChip({ failing: 0, waiting: 1 }), { lamp: 'held', label: '1 approval waiting for you' });
+  assert.deepEqual(projectChip({ failing: 0, waiting: 0 }), { lamp: 'skipped', label: 'Nothing needs a look' });
+  // a user who can decide no approval anywhere has nothing to read there, which is not a count
+  assert.deepEqual(projectChip({ failing: 0, waiting: null }), { lamp: 'skipped', label: 'Nothing needs a look' });
+  // a count still on its way is not a zero, and the chip must not call the project quiet yet
+  assert.deepEqual(projectChip({ failing: undefined, waiting: 0 }), { lamp: 'unknown', label: 'Still reading' });
+  assert.deepEqual(projectChip({ failing: 0, waiting: undefined }), { lamp: 'unknown', label: 'Still reading' });
+  // but something already known to be wrong is said at once, whatever the other count is doing
+  assert.deepEqual(projectChip({ failing: 1, waiting: undefined }), { lamp: 'failed', label: '1 pipeline failing' });
+  // a read that came back refused is not one still on its way, and must not read as either
+  assert.deepEqual(projectChip({ failing: undefined, waiting: 0, failed: true }), { lamp: 'unknown', label: 'Could not be read' });
+  assert.deepEqual(projectChip({ failing: 2, waiting: undefined, failed: true }), { lamp: 'failed', label: '2 pipelines failing' });
 });

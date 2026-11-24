@@ -102,6 +102,56 @@ func (e *statsEnv) deployed(run int64, environments ...string) {
 	}
 }
 
+// failed gives run one stage named stage whose single job failed, recording reason as its error
+// issue ("": the job records none).
+func (e *statsEnv) failed(run int64, stage, reason string) {
+	e.t.Helper()
+	if err := store.CreateStages(ctx, e.pool, run, []string{stage}); err != nil {
+		e.t.Fatal(err)
+	}
+	st, err := store.StagesOfRun(ctx, e.pool, run)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	for _, s := range st {
+		if s.Name != stage {
+			continue
+		}
+		if _, err := e.pool.Exec(ctx, `INSERT INTO run_jobs (run_id, stage_id, name, position, total, kind, status,
+				result, issues)
+			VALUES ($1, $2, 'Unit', 0, 1, 'job', 'completed', 'Failed',
+				CASE WHEN $3 = '' THEN '[]'::jsonb
+					ELSE jsonb_build_array(jsonb_build_object('type', 'error', 'message', $3::text)) END)`,
+			run, s.ID, reason); err != nil {
+			e.t.Fatal(err)
+		}
+		return
+	}
+	e.t.Fatalf("no stage %s on run %d", stage, run)
+}
+
+// otherPipeline creates project name with one pipeline called api and returns it, for the aggregates
+// that must cover every project the caller sees and no other.
+func (e *statsEnv) otherPipeline(name string) store.Pipeline {
+	e.t.Helper()
+	store.CreateProject(ctx, e.pool, name) // may exist already
+	c, err := store.CreateConnection(ctx, e.pool, store.Connection{Project: name, Name: "repos", Kind: "generic-git",
+		URL: "https://git.example", Auth: []byte("sealed"), TriggerMode: "webhook", PollIntervalSeconds: 60})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	repo, err := store.UpsertRepository(ctx, e.pool, c.ID, name+"/api")
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	p, err := store.CreatePipeline(ctx, e.pool, store.NewPipeline{Project: name, Name: "api", RepositoryID: repo.ID,
+		DefaultBranch: "main", YAMLPath: "pipeline.yml", StatusName: "api"})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return p
+}
+
 // stats calls the route as the global admin with query and returns the answer.
 func (e *statsEnv) stats(query string) map[string]any {
 	e.t.Helper()
@@ -309,6 +359,61 @@ func TestRunStatsAllProjects(t *testing.T) {
 	}
 }
 
+// TestRunStatsFailures covers board 02's "Where runs fail" rows on the route: the stages that
+// failed most over the window, worst first, each naming its pipeline and carrying the commonest
+// reason its failures recorded, or null when none did. The rows are answered with a project and
+// without one, and never carry a project the caller cannot read.
+func TestRunStatsFailures(t *testing.T) {
+	e := newStatsEnv(t)
+	h := e.today.Add(time.Hour)
+	// payments is a project the one-project caller below holds no role in, and it fails more often
+	// than any stage of platform, so a leak would take the top row.
+	api := e.otherPipeline("payments")
+	for range 4 {
+		e.failed(e.run(api.ID, 0, "Failed", h, 10), "Test", "the sandbox timed out")
+	}
+	// web's Test fails three times, twice for one reason; app's Deploy fails once recording none.
+	e.failed(e.run(e.web.ID, 0, "Failed", h, 10), "Test", "the payment step timed out")
+	e.failed(e.run(e.web.ID, 0, "Failed", h, 10), "Test", "the payment step timed out")
+	e.failed(e.run(e.web.ID, 0, "Failed", h, 10), "Test", "a flake")
+	e.failed(e.run(e.app.ID, 0, "Failed", h, 10), "Deploy", "")
+
+	rows := e.stats("")["failures"].([]any) // every project, as the global admin
+	if len(rows) != 3 {
+		t.Fatalf("%d failure rows, want 3: %v", len(rows), rows)
+	}
+	first := rows[0].(map[string]any)
+	if first["pipeline"] != "api" || first["pipelineId"] != float64(api.ID) || first["stage"] != "Test" ||
+		first["failures"] != float64(4) || first["reason"] != "the sandbox timed out" {
+		t.Errorf("worst row %v", first)
+	}
+	second := rows[1].(map[string]any)
+	if second["pipeline"] != "web" || second["stage"] != "Test" || second["failures"] != float64(3) ||
+		second["reason"] != "the payment step timed out" {
+		t.Errorf("second row %v, want web / Test failing three times for the commonest of its reasons", second)
+	}
+	// A failure that recorded no error is null, not "": no reason recorded is not an empty reason.
+	third := rows[2].(map[string]any)
+	if third["pipeline"] != "app" || third["stage"] != "Deploy" || third["failures"] != float64(1) ||
+		third["reason"] != nil {
+		t.Errorf("third row %v, want app / Deploy with a null reason", third)
+	}
+	// With a project the rows cover that project alone.
+	if rows = e.stats("?project=platform")["failures"].([]any); len(rows) != 2 ||
+		rows[0].(map[string]any)["pipeline"] != "web" {
+		t.Errorf("?project=platform answers %v, want platform's two rows", rows)
+	}
+	// And a caller with a role only in platform is answered the same, without naming a project
+	// they cannot read, whether or not they ask for one.
+	only := e.user("one.project.fails", store.Assignment{Role: "developer", Project: "platform"})
+	got := e.do(req{method: "GET", path: "/api/runs/stats", cookie: e.session(only), csrf: true}).
+		want(http.StatusOK).json()
+	if rows = got["failures"].([]any); len(rows) != 2 || rows[0].(map[string]any)["pipeline"] != "web" ||
+		rows[1].(map[string]any)["pipeline"] != "app" {
+		t.Errorf("a caller with one project is answered %v", rows)
+	}
+}
+
 // TestRunStatsWindowAndZone covers the window toggle and the day boundary: the days are cut in the
 // zone the caller names, not the server's, so "the last 7 days" means the same on both; a window
 // or a zone the server does not offer is refused rather than silently changed.
@@ -401,6 +506,10 @@ func TestRunStatsEmptyWindow(t *testing.T) {
 	}
 	if len(got["pipelines"].([]any)) != 0 {
 		t.Errorf("pipelines %v, want none: no pipeline has a run", got["pipelines"])
+	}
+	// An empty list, not null: nothing failed, which a client must be able to iterate.
+	if f, ok := got["failures"].([]any); !ok || len(f) != 0 {
+		t.Errorf("failures %v, want []", got["failures"])
 	}
 }
 

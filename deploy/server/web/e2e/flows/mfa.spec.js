@@ -45,7 +45,8 @@ async function signIn(browser, code, codes) {
     await page.getByLabel('Next code').fill(codes[1]);
     await page.getByRole('button', { name: 'Resync and sign in' }).click();
   }
-  await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
+  await expect(page).toHaveURL(/\/p\/[^/]+$/); // signed in, on the Dashboard of a project
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await context.close();
 }
 

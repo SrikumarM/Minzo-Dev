@@ -155,7 +155,7 @@ test.describe('as admin', () => {
     await page.goto('/p/web');
     const button = switcher(page);
     await expect(button).toHaveText('web');
-    const [above, title] = await Promise.all([button.boundingBox(), page.getByRole('heading', { level: 1, name: 'Dashboard' }).boundingBox()]);
+    const [above, title] = await Promise.all([button.boundingBox(), page.getByRole('heading', { level: 1, name: 'web' }).boundingBox()]);
     expect(above.y + above.height).toBeLessThanOrEqual(title.y);
     await expect(page.getByRole('main').getByRole('link', { name: 'web', exact: true })).toHaveCount(0);
     for (const path of ['/agents', '/admin/users', '/admin/roles', '/admin/audit']) {
@@ -186,7 +186,7 @@ test.describe('as admin', () => {
     await switcher(page).click();
     await page.getByRole('link', { name: 'All projects' }).click();
     await expect(page).toHaveURL(/\/overview$/);
-    await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible();
   });
 
   test('the switcher of a run goes to the Dashboard of the project chosen', async ({ page }) => {
@@ -194,7 +194,7 @@ test.describe('as admin', () => {
     await switcher(page).click();
     await choices(page).filter({ hasText: /^platform$/ }).click();
     await expect(page).toHaveURL(/\/p\/platform$/);
-    await expect(page.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'platform' })).toBeVisible();
   });
 
   test('the switcher works from the keyboard: Enter opens it, arrows move, Escape returns to the button', async ({ page }) => {

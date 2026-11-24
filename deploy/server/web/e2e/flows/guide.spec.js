@@ -64,11 +64,13 @@ test('AE14: a task not in this build is left out, and /tasks opens the Guide, wh
   await page.goto('/guide');
   await expect(page.getByLabel('Availability')).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'CloudCli@1', exact: true })).toHaveCount(0);
-  await page.getByLabel('Tier').selectOption('T1');
-  await expect(taskRow(page, 'FileCopy@1').getByRole('cell').nth(1)).toHaveText('T1');
+  // The catalogue is Task and Purpose alone: the tier column and its filter are gone (cc4b7d3),
+  // so the second cell of a row is what the task is for, not a grade.
+  await expect(page.getByLabel('Tier')).toHaveCount(0);
+  await expect(taskRow(page, 'FileCopy@1').getByRole('cell').nth(1)).not.toHaveText(/^T\d$/);
   await page.getByRole('searchbox', { name: 'Search tasks' }).fill('no task has this');
-  await expect(page.getByText('No task matches this search and these filters.')).toBeVisible();
-  await page.getByRole('button', { name: 'Clear search and filters' }).click();
+  await expect(page.getByText('No task matches this search.')).toBeVisible();
+  await page.getByRole('button', { name: 'Clear search' }).click();
   await expect(page.getByText('89 of 89 tasks')).toBeVisible();
 
 

@@ -28,6 +28,18 @@ test.describe('as relmgr, an approver', () => {
     for (const key of ['inbox', 'dash-approve']) {
       await expect(panel.getByRole('link', { name: `${key} ${run(key).buildNumber}`, exact: true })).toHaveAttribute('href', `/runs/${run(key).id}`);
     }
+    // The delivery path above the strip carries the same approvals, one per environment, with
+    // both ways on as links: the decision itself is made on the run page (R85), never here.
+    const production = page
+      .getByRole('list', { name: 'Environments in promotion order' })
+      .getByRole('listitem')
+      .filter({ has: page.getByRole('heading', { level: 3, name: 'production' }) });
+    await expect(production).toContainText('Waiting for approval');
+    await expect(production).toContainText('waits for your decision at stage Deploy_production');
+    for (const key of ['inbox', 'dash-approve']) {
+      await expect(production.getByRole('link', { name: `Approve ${key} ${run(key).buildNumber} on its run page` })).toHaveAttribute('href', `/runs/${run(key).id}`);
+    }
+    await expect(production.getByRole('link', { name: 'Review the production environment' }).first()).toHaveAttribute('href', /^\/p\/web\/environments\/\d+$/);
     await shot(page, 'dashboard-review');
   });
 });
