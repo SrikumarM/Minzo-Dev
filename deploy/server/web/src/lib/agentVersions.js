@@ -19,7 +19,7 @@ export const VERSION_MAX = 40;
 export const MAX_UPLOAD = 256 * 1024 * 1024;
 
 // NAMES are the five accepted names, each anchored on the whole file name.
-export const NAMES = [
+const NAMES = [
   { prefix: 'minzo-client-linux-amd64-', suffix: '', name: 'minzo-client-linux-amd64', os: 'linux', arch: 'amd64', kind: 'binary' },
   { prefix: 'minzo-client-windows-amd64-', suffix: '.exe', name: 'minzo-client-windows-amd64.exe', os: 'windows', arch: 'amd64', kind: 'binary' },
   { prefix: 'minzo-client-linux-amd64-', suffix: '.tar.gz', name: 'minzo-client-linux-amd64.tar.gz', os: 'linux', arch: 'amd64', kind: 'package' },

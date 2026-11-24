@@ -24,8 +24,8 @@ export function lineKind(text) {
   return { kind: CAP.test(text) ? 'cap' : 'plain', text };
 }
 
-export const MAX_DEPTH = 4; // groups nest this deep; a deeper ##[group] shows as a plain heading
-export const AUTO_COLLAPSE = 15; // a group with more lines than this starts collapsed
+const MAX_DEPTH = 4; // groups nest this deep; a deeper ##[group] shows as a plain heading
+const AUTO_COLLAPSE = 15; // a group with more lines than this starts collapsed
 
 // parseGroups folds one step's lines into a tree. A node is {type: 'line', line, kind, text, depth}
 // or {type: 'group', key (the header's lineNo), line, title, children, count (lines inside, nested

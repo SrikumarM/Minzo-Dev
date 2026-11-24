@@ -232,7 +232,7 @@ export function encode(text, mask) {
 const FINDER = [1, 0, 1, 1, 1, 0, 1, 0, 0, 0, 0];
 
 // penalty scores a masked symbol by the four rules of ISO/IEC 18004 7.8.3; lower is better.
-export function penalty(m) {
+function penalty(m) {
   const size = m.length;
   let s = 0;
   let dark = 0;

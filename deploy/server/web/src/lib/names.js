@@ -4,7 +4,7 @@
 // (ADR 0025 "Names that ignore case"): letters, digits, dots, underscores and hyphens, starting with
 // a letter or digit, up to 64 characters. The server keeps the case typed and compares without it.
 
-export const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 export const NAME_HINT = 'Letters, digits, dots, underscores and hyphens, starting with a letter or digit. Names ignore case.';
 export const validName = (s) => NAME_RE.test(s);
 

@@ -237,7 +237,7 @@ export function overviewRows(projects, lists, approvals) {
   return rows.sort((a, b) => b.failed - a.failed || b.waiting - a.waiting || a.project.localeCompare(b.project, undefined, { sensitivity: 'base' }));
 }
 
-export const TREND_DAYS = 7;
+const TREND_DAYS = 7;
 
 // median is the middle of xs (the mean of the two middle ones for an even count), null for none.
 export function median(xs) {

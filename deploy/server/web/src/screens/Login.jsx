@@ -22,7 +22,7 @@ const LOGIN_ERRORS = {
 };
 
 // The codes GET /api/auth/oidc/callback puts in ?sso_error, in plain words.
-export const SSO_ERRORS = {
+const SSO_ERRORS = {
   expired: 'The sign-in took too long or was started in another tab. Try again.',
   denied: 'The sign-in provider did not let you in. Try again, or ask an administrator.',
   provider: 'The sign-in provider could not be reached or refused the request. Try again, or ask an administrator.',

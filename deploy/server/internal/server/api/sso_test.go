@@ -597,7 +597,7 @@ func TestMFASelfReset(t *testing.T) {
 	u := e.user("dev.tan", global("developer"))
 	c := e.session(u)
 	other := e.session(u)
-	secret, codes := enrol(e, c)
+	_, codes := enrol(e, c)
 	store.SetAuthSettings(ctx, e.pool, requireMFA(true))
 	reset := func(pw, code string) resp {
 		return e.do(req{method: "POST", path: "/api/me/mfa/reset", cookie: c, csrf: true, body: map[string]string{"password": pw, "code": code}})
@@ -624,6 +624,6 @@ func TestMFASelfReset(t *testing.T) {
 	// Until a new enrolment, the reset route is closed like every other.
 	reset(password("dev.tan"), codes[1]).want(http.StatusForbidden)
 	// With a current code it works too.
-	secret, _ = enrol(e, c)
+	secret, _ := enrol(e, c)
 	reset(password("dev.tan"), auth.TOTPCode(secret, time.Now().Add(30*time.Second))).want(http.StatusNoContent)
 }

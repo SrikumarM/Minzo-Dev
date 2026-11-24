@@ -101,7 +101,7 @@ export function starFirst(pipelines, favourite = (p) => p.favourite) {
 }
 
 // RUN_FILTERS are the Runs filters in the order the bar shows them, with the query parameter each sends.
-export const RUN_FILTERS = ['q', 'state', 'repository', 'requestedFor', 'branch'];
+const RUN_FILTERS = ['q', 'state', 'repository', 'requestedFor', 'branch'];
 
 // filterQuery is the "&q=..&state=.." tail of GET /api/runs for the filters set; blank ones are left out.
 export function filterQuery(filters) {

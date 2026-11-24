@@ -87,7 +87,7 @@ export const Heading = forwardRef(function Heading({ title }, ref) {
 
 // useBranches lists the branches of a repository through the checks route, with the current branch
 // always among them; a failed call leaves just the current one.
-export function useBranches(project, connection, repo, branch) {
+function useBranches(project, connection, repo, branch) {
   const [list, setList] = useState([]);
   useEffect(() => {
     let live = true;

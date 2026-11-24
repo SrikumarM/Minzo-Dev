@@ -71,8 +71,6 @@ type previewBody struct {
 	}
 }
 
-func pi(n int) *int { return &n }
-
 // TestRetentionRoutes covers ADR 0037: who may view and edit the project, pipeline and global
 // levels, validation, inheritance in the answer, the audit row with before and after, the dry run
 // with a proposed policy and the storage usage.

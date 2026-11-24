@@ -15,12 +15,12 @@ import { path } from './run.js';
 // The windows GET /api/runs/stats takes. The board offers 24 hours as well; the route answers only
 // 7 and 30, so the Overview offers those two.
 export const WINDOWS = [7, 30];
-export const NO_DATA = 'No data';
+const NO_DATA = 'No data';
 
 // windowWord names a window in a label ("Last 7 days"); vsWord names the one before it, which is
 // what every delta compares against.
 export const windowWord = (days) => (days === 7 ? 'Last 7 days' : `Last ${days} days`);
-export const vsWord = (days) => (days === 7 ? 'vs last week' : `vs the ${days} days before`);
+const vsWord = (days) => (days === 7 ? 'vs last week' : `vs the ${days} days before`);
 
 // rateText reads a success rate, which the route sends as a percentage (92.24), not a fraction. One
 // decimal, so a rate that moved by a fifth of a point still shows it.

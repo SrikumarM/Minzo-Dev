@@ -41,8 +41,8 @@ export const listed = (l) =>
     <span className="text-ink-2">-</span>
   );
 // noMatch is a list's empty search, inside the card its panel draws.
-export const noMatch = (text) => <Empty>{text}</Empty>;
-export const usesText = (t) => (t.maxUses == null ? t.uses : `${t.uses} of ${t.maxUses}`);
+const noMatch = (text) => <Empty>{text}</Empty>;
+const usesText = (t) => (t.maxUses == null ? t.uses : `${t.uses} of ${t.maxUses}`);
 export const counted = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 export const matches = (t, search) => t.name.toLowerCase().includes(search.trim().toLowerCase());
 
@@ -285,7 +285,7 @@ function RenewToken({ token, onClose, onRenewed, onStale }) {
 const HINT = '-mt-2 mb-3.5 text-sm text-ink-2';
 const CHECK = 'mb-3.5 flex items-center gap-2';
 
-export function TargetFields({ form, setForm, autoCreate = false }) {
+function TargetFields({ form, setForm, autoCreate = false }) {
   const [fresh, setFresh] = useState('');
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
   const add = () => {
@@ -346,7 +346,7 @@ export function TargetFields({ form, setForm, autoCreate = false }) {
 }
 
 // targetBody turns the shared fields into the create body.
-export function targetBody(form) {
+function targetBody(form) {
   const body = {
     name: form.name,
     allowedPools: form.pools,
@@ -358,9 +358,9 @@ export function targetBody(form) {
   return body;
 }
 
-export const blankTargets = { name: '', pools: [], environments: [], startDisabled: false, ownAgentsOnly: false, maxUses: '' };
+const blankTargets = { name: '', pools: [], environments: [], startDisabled: false, ownAgentsOnly: false, maxUses: '' };
 
-export const noPool = (form) => (form.pools.length ? null : 'Choose at least one pool.');
+const noPool = (form) => (form.pools.length ? null : 'Choose at least one pool.');
 
 function CreateToken({ onClose }) {
   const [form, setForm] = useState({ ...blankTargets, autoCreate: false, days: '7' });

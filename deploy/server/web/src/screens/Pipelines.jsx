@@ -65,7 +65,7 @@ export const PAUSED = 'The pipeline is disabled. Resume it to run it.';
 export const pipelinesOf = (project) => allPages(api, `/api/projects/${encodeURIComponent(project)}/pipelines`);
 
 // foldersOf reads the project's folder records ({path, ...}); the route answers a page like the other lists.
-export const foldersOf = (project) => allPages(api, `/api/projects/${encodeURIComponent(project)}/folders`);
+const foldersOf = (project) => allPages(api, `/api/projects/${encodeURIComponent(project)}/folders`);
 
 // copyLink copies the absolute address of path and says so; a browser without clipboard access says that instead.
 export async function copyLink(path, toast) {
@@ -234,7 +234,7 @@ const pipeHref = (project, p) => projectPath(project, `/pipelines/${p.id}`);
 // TriggerLine is a run's trigger as the lists show it: the trigger glyph and label, the requester's
 // avatar (and name unless the caller only wants the avatar), then the branch. children go last,
 // for the commit and the pin of a run row.
-export function TriggerLine({ run, avatarOnly = false, children }) {
+function TriggerLine({ run, avatarOnly = false, children }) {
   const who = requesterOf(run);
   return (
     <span className={SUB}>
@@ -430,7 +430,7 @@ const STATES = ['queued', 'running', 'waiting', 'succeeded', 'failed', 'canceled
 // and a picker for each of fields (state, repository, requestedFor, branch), fed by the project's
 // facets, then a button that clears them all. filters is {q, state, repository, requestedFor,
 // branch}; onChange gets the whole object.
-export function RunFilters({ project, filters, onChange, fields, className = '' }) {
+function RunFilters({ project, filters, onChange, fields, className = '' }) {
   const facets = usePoll(() => api(`/api/runs/facets?project=${encodeURIComponent(project)}`), null, [project]);
   const values = {
     state: STATES.map((s) => s[0].toUpperCase() + s.slice(1)).map((label, i) => ({ value: STATES[i], label })),

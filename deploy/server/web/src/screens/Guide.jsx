@@ -35,7 +35,7 @@ const STACK = [
 const CATALOGUE = `[&_table]:table-fixed [&_th:nth-child(1)]:w-[24%] [&_td:first-child]:[overflow-wrap:anywhere] [&_td:first-child_a]:font-semibold ${STACK}`;
 
 // REGISTER lays out the plugin task table, which carries Kind and Version columns of its own.
-export const REGISTER = [
+const REGISTER = [
   '[&_table]:table-fixed [&_th:nth-child(1)]:w-[24%] [&_th:nth-child(2)]:w-[72px] [&_th:nth-child(4)]:w-[22%]',
   '[&_td:first-child]:[overflow-wrap:anywhere] [&_td:first-child_a]:font-semibold [&_td:nth-child(2)]:text-ink-2',
   STACK,
