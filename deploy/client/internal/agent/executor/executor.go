@@ -480,6 +480,13 @@ func (j *job) attempt(s *stepRun, run taskRunner) (string, error) {
 	}
 	done := make(chan answer, 1)
 	go func() {
+		// A panic in a task would otherwise kill the whole agent process and every job sharing it,
+		// skipping deferred secret cleanup; turn it into a failed step instead (F5).
+		defer func() {
+			if p := recover(); p != nil {
+				done <- answer{protocol.Failed, fmt.Errorf("the task panicked: %v", p)}
+			}
+		}()
 		r, err := run(ctx, s)
 		done <- answer{r, err}
 	}()

@@ -592,6 +592,16 @@ func (x *xdt) apply(t *xnode, path, parent []xstep, transform string) (bool, err
 		}
 		return true, nil
 	}
+	// These operations move a node within its parent; the document root has none, so acting on it
+	// would nil-dereference n.parent and panic the agent (F5). Refuse it with a task error instead.
+	switch fn {
+	case "Replace", "Remove", "RemoveAll", "InsertBefore", "InsertAfter":
+		for _, n := range targets {
+			if n.parent == nil {
+				return true, fmt.Errorf("the transform %s of %s targets the document root, which has no parent", fn, x.where(t))
+			}
+		}
+	}
 	switch fn {
 	case "Replace":
 		n := x.clone(t)

@@ -78,6 +78,22 @@ func TestXDTWarnsAndRefuses(t *testing.T) {
 	}
 }
 
+// TestXDTDocumentRootDoesNotPanic covers F5: a transform that targets the parentless document
+// node must fail with a task error, not nil-dereference and panic the whole agent.
+func TestXDTDocumentRootDoesNotPanic(t *testing.T) {
+	doc := "<configuration/>"
+	for _, xf := range []string{
+		`<configuration ` + xdtDecl + ` xdt:Transform="Remove" xdt:Locator="XPath(/.)"/>`,
+		`<configuration ` + xdtDecl + ` xdt:Transform="RemoveAll" xdt:Locator="XPath(/.)"/>`,
+		`<configuration ` + xdtDecl + ` xdt:Transform="Replace" xdt:Locator="XPath(/.)"/>`,
+	} {
+		_, _, err := transformText(t, doc, xf)
+		if err == nil || !strings.Contains(err.Error(), "document root") {
+			t.Errorf("%s: %v, want a document-root error", xf, err)
+		}
+	}
+}
+
 // TestXPathSubset covers the predicates of the subset: [@a], and binding tighter than or, a
 // position, and the . and .. steps.
 func TestXPathSubset(t *testing.T) {
