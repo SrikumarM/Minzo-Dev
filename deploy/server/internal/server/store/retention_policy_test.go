@@ -278,11 +278,20 @@ func TestProjectStorage(t *testing.T) {
 	publish(t, pool, reporting(t, pool, &r.ID, 1), "drop", sha1, 1234)
 	pool.Exec(ctx, `UPDATE dispatches SET log_line_count = 40 WHERE run_id = $1`, r.ID)
 	pool.Exec(ctx, `INSERT INTO cache_entries (pipeline_id, scope, key, object_key, size) VALUES ($1, 's', 'k', 'ok', 500)`, pl.ID)
-	rows, err := store.ProjectStorage(ctx, pool, project)
+	rows, err := store.ProjectStorage(ctx, pool, project, store.Visibility{Global: "all"})
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("%v %v", rows, err)
 	}
 	if u := rows[0]; u.Runs != 1 || u.ArtifactBytes != 1234 || u.CacheBytes != 500 || u.LogLines != 40 {
 		t.Errorf("usage %+v", u)
+	}
+	// Own-scope visibility for a user who owns none of these runs hides the run-based figures (F32);
+	// cache is pipeline-keyed so it stays.
+	own, err := store.ProjectStorage(ctx, pool, project, store.Visibility{Global: "own", User: 999999})
+	if err != nil || len(own) != 1 {
+		t.Fatalf("%v %v", own, err)
+	}
+	if u := own[0]; u.Runs != 0 || u.ArtifactBytes != 0 || u.LogLines != 0 {
+		t.Errorf("unscoped run figures leaked: %+v", u)
 	}
 }

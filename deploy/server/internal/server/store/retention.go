@@ -208,23 +208,30 @@ type CandidateRun struct {
 	ArtifactBytes int64
 }
 
-// CandidateRuns describes the runs of list, oldest first, and sums the bytes of the unpruned
-// artifacts of all ids.
-func CandidateRuns(ctx context.Context, db DB, ids, list []int64) ([]CandidateRun, int64, error) {
+// CandidateRuns describes the runs of list the caller may see, oldest first, sums the bytes of the
+// unpruned artifacts of the ids they may see, and returns how many of ids they may see. retention.view
+// alone does not grant sight of other users' runs, so the caller's runs.view visibility is applied
+// here as every other run-returning read does (F32).
+func CandidateRuns(ctx context.Context, db DB, ids, list []int64, vis Visibility) ([]CandidateRun, int64, int, error) {
+	where, va := vis.Where("pj.name", "r", OwnedRunSQL, 2)
 	rows, err := db.Query(ctx, `SELECT r.id, pj.name, p.name, r.number, r.build_number, coalesce(r.result, ''), r.finished_at,
 			coalesce((SELECT sum(size) FROM artifacts WHERE run_id = r.id AND pruned_at IS NULL), 0)::bigint
 		FROM runs r JOIN pipelines p ON p.id = r.pipeline_id JOIN projects pj ON pj.id = p.project_id
-		WHERE r.id = ANY($1) ORDER BY r.id`, list)
+		WHERE r.id = ANY($1) AND (`+where+`) ORDER BY r.id`, append([]any{list}, va...)...)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, 0, err
 	}
 	out, err := pgx.CollectRows(rows, pgx.RowToStructByPos[CandidateRun])
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, 0, err
 	}
 	var total int64
-	err = db.QueryRow(ctx, `SELECT coalesce(sum(size), 0)::bigint FROM artifacts WHERE run_id = ANY($1) AND pruned_at IS NULL`, ids).Scan(&total)
-	return out, total, err
+	var count int
+	err = db.QueryRow(ctx, `SELECT coalesce(sum(a.size), 0)::bigint, count(DISTINCT r.id)
+		FROM runs r JOIN pipelines p ON p.id = r.pipeline_id JOIN projects pj ON pj.id = p.project_id
+		LEFT JOIN artifacts a ON a.run_id = r.id AND a.pruned_at IS NULL
+		WHERE r.id = ANY($1) AND (`+where+`)`, append([]any{ids}, va...)...).Scan(&total, &count)
+	return out, total, count, err
 }
 
 // ExpireCache deletes the cache entries saved more than their pipeline's cache_days ago
@@ -277,15 +284,20 @@ type PipelineStorage struct {
 }
 
 // shortcut: sums per request and sizes a log line at LogLineBytes, keep a usage row the writers update and measure octet_length daily when the sums are slow (TD-252)
-// ProjectStorage returns the storage of every pipeline of project id, by name.
-func ProjectStorage(ctx context.Context, db DB, project int64) ([]PipelineStorage, error) {
+// ProjectStorage returns the storage of every pipeline of project id, by name. The run count,
+// artifact bytes and log lines are scoped to the caller's runs.view visibility, so retention.view
+// alone does not expose the volume of other users' runs (F32). Cache entries are keyed by pipeline,
+// not by run, so cache bytes carry no run identity and stay unscoped.
+func ProjectStorage(ctx context.Context, db DB, project int64, vis Visibility) ([]PipelineStorage, error) {
+	where, va := vis.Where("pj.name", "r", OwnedRunSQL, 2)
 	rows, err := db.Query(ctx, `SELECT p.id, p.name,
-			(SELECT count(*) FROM runs WHERE pipeline_id = p.id),
-			coalesce((SELECT sum(a.size) FROM artifacts a JOIN runs r ON r.id = a.run_id WHERE r.pipeline_id = p.id AND a.pruned_at IS NULL), 0)::bigint,
+			(SELECT count(*) FROM runs r JOIN projects pj ON pj.id = p.project_id WHERE r.pipeline_id = p.id AND (`+where+`)),
+			coalesce((SELECT sum(a.size) FROM artifacts a JOIN runs r ON r.id = a.run_id JOIN projects pj ON pj.id = p.project_id
+				WHERE r.pipeline_id = p.id AND a.pruned_at IS NULL AND (`+where+`)), 0)::bigint,
 			coalesce((SELECT sum(size) FROM cache_entries WHERE pipeline_id = p.id), 0)::bigint,
-			coalesce((SELECT sum(d.log_line_count) FROM dispatches d JOIN runs r ON r.id = d.run_id
-				WHERE r.pipeline_id = p.id AND d.logs_purged_at IS NULL), 0)::bigint
-		FROM pipelines p WHERE p.project_id = $1 ORDER BY lower(p.name), p.id`, project)
+			coalesce((SELECT sum(d.log_line_count) FROM dispatches d JOIN runs r ON r.id = d.run_id JOIN projects pj ON pj.id = p.project_id
+				WHERE r.pipeline_id = p.id AND d.logs_purged_at IS NULL AND (`+where+`)), 0)::bigint
+		FROM pipelines p WHERE p.project_id = $1 ORDER BY lower(p.name), p.id`, append([]any{project}, va...)...)
 	if err != nil {
 		return nil, err
 	}

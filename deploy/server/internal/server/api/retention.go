@@ -130,7 +130,7 @@ func (s *Server) retentionProject(c *call) error {
 	if err != nil {
 		return err
 	}
-	rows, err := store.ProjectStorage(c.ctx(), s.pool, id)
+	rows, err := store.ProjectStorage(c.ctx(), s.pool, id, c.p.Visibility(rbac.RunsView))
 	if err != nil {
 		return err
 	}
@@ -296,7 +296,7 @@ func (s *Server) previewRetention(c *call, scope store.RetentionScope) error {
 		return err
 	}
 	list := ids[:min(len(ids), previewItems)]
-	runs, bytes, err := store.CandidateRuns(c.ctx(), s.pool, ids, list)
+	runs, bytes, count, err := store.CandidateRuns(c.ctx(), s.pool, ids, list, c.p.Visibility(rbac.RunsView))
 	if err != nil {
 		return err
 	}
@@ -309,7 +309,7 @@ func (s *Server) previewRetention(c *call, scope store.RetentionScope) error {
 		Capped        bool            `json:"capped"` // more than previewMax runs match; count is previewMax
 		ArtifactBytes int64           `json:"artifactBytes"`
 		Items         []candidateJSON `json:"items"`
-	}{len(ids), len(ids) >= previewMax, bytes, items})
+	}{count, len(ids) >= previewMax, bytes, items})
 	return nil
 }
 
