@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"minzo.dev/minzo/internal/server/gitprovider"
 	"minzo.dev/minzo/internal/server/store"
 )
 
@@ -168,6 +169,53 @@ func TestPipelineTriggers(t *testing.T) {
 		if res := resourcesOf(t, got[0]); res["build"] != (entry{Pipeline: app.ID, Run: src}) || res["self"] != tc.self {
 			t.Fatalf("%s: resources %+v", tc.pl.Name, res)
 		}
+	}
+}
+
+// TestPipelineTriggerCrossProjectRefused covers F26: a pipeline trigger that names another project
+// starts no run, so finishing that project's run cannot disclose its existence, id, result or stages
+// to whoever controls the triggered pipeline's file.
+func TestPipelineTriggerCrossProjectRefused(t *testing.T) {
+	f := newFixture(t)
+	w := f.worker()
+	// A pipeline in platform triggers on 'finance/secret', a project the file's author cannot see.
+	f.host.Repo(t, "team/watcher").Commit("main", "w", map[string]string{
+		"pipeline.yml": "resources:\n  pipelines:\n    - pipeline: build\n      source: secret\n      project: finance\n      trigger: true\n" + minimal})
+	watcher := f.pipelineAt("watcher", "team/watcher.git", "pipeline.yml")
+	f.refresh(w, watcher)
+
+	// The source pipeline 'secret' lives in another project, finance.
+	if _, err := store.CreateProject(ctx, f.pool, "finance"); err != nil {
+		t.Fatal(err)
+	}
+	fc, err := store.CreateConnection(ctx, f.pool, store.Connection{Project: "finance", Name: "repos", Kind: gitprovider.GenericGit,
+		URL: f.host.URL, Auth: gitprovider.SealAuth(f.c.Sealer, gitprovider.Auth{}), TriggerMode: "webhook", PollIntervalSeconds: 60})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fr, err := store.UpsertRepository(ctx, f.pool, fc.ID, "team/secret.git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret, err := store.CreatePipeline(ctx, f.pool, store.NewPipeline{Project: "finance", Name: "secret", RepositoryID: fr.ID,
+		DefaultBranch: "main", YAMLPath: "pipeline.yml"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.InTx(ctx, f.pool, func(tx pgx.Tx) error {
+		run, err := store.CreateRun(ctx, tx, store.NewRun{PipelineID: secret.ID, Reason: "Manual", SourceBranch: "refs/heads/main",
+			SourceSHA: "0000000000000000000000000000000000000000", Result: "Succeeded"})
+		if err != nil {
+			return err
+		}
+		return Finished(ctx, tx, run.ID)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	drain(t, w)
+	if got := f.runsOf(watcher.ID); len(got) != 0 {
+		t.Fatalf("a cross-project trigger started %d run(s): %s", len(got), summary(got))
 	}
 }
 

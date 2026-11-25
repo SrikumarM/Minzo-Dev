@@ -59,11 +59,11 @@ type Request struct {
 	Pipelines      map[string]int64
 	TriggerEventID int64       // 0: none
 	User           *store.User // who queued a manual run; nil for every other run
-	// AllowProject reports whether the requester may view pipelines in a project other than the
-	// pipeline's own, for a pipeline resource that names one (F26). nil (a trigger, schedule or CI
-	// run, which has no interactive requester) forbids resolving such a resource, so the run cannot
-	// be used to probe projects the requester cannot see. A resource pinned through Pipelines is a
-	// trigger the target pipeline's own rule opted in to, and is resolved regardless.
+	// AllowProject reports whether the requester may fully see a project other than the pipeline's
+	// own, for a pipeline resource that names one (F26). nil (a trigger, schedule or CI run, which
+	// has no interactive requester) forbids resolving such a resource, so the run cannot be used to
+	// probe projects the requester cannot see. Same-project resources never consult it. Pins in
+	// Pipelines are always same-project (finished.go), so a cross-project pin cannot slip through.
 	AllowProject func(project string) bool
 	Parameters   map[string]string
 	Variables    map[string]string // queue-time variables
@@ -209,13 +209,13 @@ func (c *Creator) finish(ctx context.Context, p *Prepared, vars map[string]strin
 		}
 	}
 	for _, r := range p.Plan.Resources.Pipelines {
-		_, pinned := p.Pipelines[r.Alias]
 		rawProject := cmp.Or(r.Project, p.Pipeline.Project)
-		// F26: resolve a cross-project pipeline resource only for a trigger-supplied pin (the target
-		// pipeline's own downstream rule opted in) or a requester allowed to view that project.
-		// Otherwise warn with the typed name and touch no database, so a missing, present-but-
-		// inaccessible or present-and-accessible target are indistinguishable and no run id leaks.
-		if !pinned && !strings.EqualFold(rawProject, p.Pipeline.Project) && (p.AllowProject == nil || !p.AllowProject(rawProject)) {
+		// F26: resolve a cross-project pipeline resource only for a requester allowed to see that
+		// project (AllowProject; nil for a trigger, schedule or CI run, which has no requester, and
+		// whose pins are always same-project). Otherwise warn with the typed name and touch no
+		// database, so a missing, present-but-inaccessible and present-and-accessible target are
+		// indistinguishable and no run id leaks.
+		if !strings.EqualFold(rawProject, p.Pipeline.Project) && (p.AllowProject == nil || !p.AllowProject(rawProject)) {
 			l.Warnf(at, "pipeline resource '%s': project '%s' is not available", r.Alias, rawProject)
 			continue
 		}

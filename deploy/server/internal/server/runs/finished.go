@@ -151,7 +151,11 @@ func (w *Worker) downstream(ctx context.Context, e store.TriggerEvent, run store
 		}
 		pins := map[string]int64{}
 		for _, t := range met {
-			if strings.EqualFold(cmp.Or(t.Project, pl.Project), run.Project) {
+			// F26: pin only a same-project trigger. A trigger naming another project would pin that
+			// project's run into this one, disclosing its existence, id, result and stages to whoever
+			// controls this pipeline's file; no grant authorizes that yet (TD-57, TD-59). With no pin
+			// the rule is skipped, which looks the same as a pipeline that does not exist.
+			if strings.EqualFold(cmp.Or(t.Project, pl.Project), pl.Project) && strings.EqualFold(pl.Project, run.Project) {
 				pins[t.Alias] = run.ID
 			}
 		}

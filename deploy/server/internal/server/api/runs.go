@@ -227,10 +227,12 @@ func (s *Server) queueRun(c *call) error {
 	}
 	prep, err := s.opts.Runs.Prepare(c.ctx(), runs.Request{Pipeline: p, Reason: "Manual", Branch: b.Branch, User: &c.p.User,
 		Parameters: params, Variables: b.Variables,
-		// F26: a cross-project pipeline resource resolves only against a project the queuer may view.
+		// F26: a cross-project pipeline resource discloses a pipeline's existence and a run id, so
+		// resolve one only for a queuer who sees all of that project's pipelines and runs, not an
+		// Own-scoped viewer who can see only their own.
 		AllowProject: func(project string) bool {
 			name, err := store.ProjectName(c.ctx(), s.pool, project)
-			return err == nil && c.p.Can(rbac.PipelinesView, name)
+			return err == nil && c.p.Scope(rbac.PipelinesView, name) == rbac.All && c.p.Scope(rbac.RunsView, name) == rbac.All
 		}})
 	if errors.Is(err, runs.ErrHost) {
 		return badGateway("%v", err)
