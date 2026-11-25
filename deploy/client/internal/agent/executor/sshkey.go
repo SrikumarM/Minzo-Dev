@@ -69,6 +69,16 @@ func runSshKeySetup(ctx context.Context, s *stepRun) (string, error) {
 	if config && (alias == "" || hostname == "") {
 		return "", errors.New("the inputs configHostAlias and configHostname are required when addEntryToConfig = true")
 	}
+	// A line break in any config input would add arbitrary ssh directives (ProxyCommand, Match exec)
+	// to the shared ~/.ssh/config that later steps and jobs read, so refuse it (F11).
+	if config {
+		for name, v := range map[string]string{"configHostAlias": alias, "configHostname": hostname,
+			"configUser": s.inputs["configUser"], "configPort": s.inputs["configPort"]} {
+			if strings.ContainsAny(v, "\r\n") {
+				return "", fmt.Errorf("the input %s %q holds a line break", name, v)
+			}
+		}
+	}
 	agentExe, err := stepLookPath(s, "ssh-agent")
 	if err != nil {
 		return "", err
