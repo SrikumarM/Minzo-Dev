@@ -16,6 +16,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"minzo.dev/minzo/internal/pipeline/diag"
 	"minzo.dev/minzo/internal/server/compiler"
 	"minzo.dev/minzo/internal/server/gitprovider"
 	"minzo.dev/minzo/internal/server/gitprovider/gittest"
@@ -462,14 +463,16 @@ func TestPipelineResourceVersion(t *testing.T) {
 	}
 	app := f.pipeline(f.conn, "app", "team/app.git")
 	repo := f.host.Repo(t, "team/app")
-	compile := func(resources string) (store.Run, *Prepared) {
+	compile := func(resources string, allow func(string) bool) (store.Run, *Prepared) {
 		head := repo.Commit("main", "change", map[string]string{"pipeline.yml": "resources:\n  pipelines:\n" + resources + minimal})
-		return f.create(Request{Pipeline: app, Reason: "Manual", SHA: head})
+		return f.create(Request{Pipeline: app, Reason: "Manual", SHA: head, AllowProject: allow})
 	}
+	yes := func(string) bool { return true }
+	no := func(string) bool { return false }
 
-	run, p := compile("    - pipeline: api\n      source: orders-api\n      version: 20261020.1\n" +
-		"    - pipeline: tagged\n      source: orders-api\n      version: 20261021.1\n      tags: [ prod ]\n" +
-		"    - pipeline: lib\n      source: lib\n      project: other\n")
+	run, p := compile("    - pipeline: api\n      source: orders-api\n      version: 20261020.1\n"+
+		"    - pipeline: tagged\n      source: orders-api\n      version: 20261021.1\n      tags: [ prod ]\n"+
+		"    - pipeline: lib\n      source: lib\n      project: other\n", yes)
 	if res := resourcesOf(t, run); p.Plan == nil || res["api"] != (entry{Pipeline: up.ID, Run: first}) || res["tagged"] != (entry{Pipeline: up.ID}) {
 		t.Fatalf("resources %+v, diagnostics %v", res, p.Diagnostics)
 	}
@@ -477,10 +480,25 @@ func TestPipelineResourceVersion(t *testing.T) {
 		t.Errorf("diagnostics %v", p.Diagnostics)
 	}
 	for _, version := range []string{"20261099.9", "20261022.9"} {
-		_, p = compile("    - pipeline: api\n      source: orders-api\n      version: " + version + "\n")
+		_, p = compile("    - pipeline: api\n      source: orders-api\n      version: "+version+"\n", yes)
 		if p.Plan != nil || len(p.Diagnostics) != 1 || !strings.Contains(p.Diagnostics[0].Message, "pipeline resource 'api'") ||
 			!strings.Contains(p.Diagnostics[0].Message, version) {
 			t.Errorf("version %s: %v", version, p.Diagnostics)
+		}
+	}
+
+	// F26: a requester who cannot view the target project gets the same build-safe warning and no
+	// pin whether the project and pipeline exist ('other/lib') or not ('nowhere/ghost'), so the run
+	// reveals nothing about a project they cannot see.
+	for _, res := range []string{"    - pipeline: lib\n      source: lib\n      project: other\n",
+		"    - pipeline: lib\n      source: ghost\n      project: nowhere\n"} {
+		run, p := compile(res, no)
+		if p.Plan == nil || len(p.Diagnostics) != 1 || p.Diagnostics[0].Severity != diag.Warning ||
+			!strings.Contains(p.Diagnostics[0].Message, "is not available") {
+			t.Errorf("unauthorized %q: plan %v, diagnostics %v", res, p.Plan != nil, p.Diagnostics)
+		}
+		if _, ok := resourcesOf(t, run)["lib"]; ok {
+			t.Errorf("unauthorized %q pinned a run", res)
 		}
 	}
 }

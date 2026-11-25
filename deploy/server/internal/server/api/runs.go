@@ -226,7 +226,12 @@ func (s *Server) queueRun(c *call) error {
 		params[k] = v
 	}
 	prep, err := s.opts.Runs.Prepare(c.ctx(), runs.Request{Pipeline: p, Reason: "Manual", Branch: b.Branch, User: &c.p.User,
-		Parameters: params, Variables: b.Variables})
+		Parameters: params, Variables: b.Variables,
+		// F26: a cross-project pipeline resource resolves only against a project the queuer may view.
+		AllowProject: func(project string) bool {
+			name, err := store.ProjectName(c.ctx(), s.pool, project)
+			return err == nil && c.p.Can(rbac.PipelinesView, name)
+		}})
 	if errors.Is(err, runs.ErrHost) {
 		return badGateway("%v", err)
 	}
