@@ -219,9 +219,18 @@ function GuidePage({ page }) {
   const index = usePoll(() => api('/api/guide'));
   const task = index.data?.tasks.find((t) => t.page === page);
 
-  // A link from another page to a heading here lands once the page has loaded.
+  // A link from another page to a heading here lands once the page has loaded. A malformed
+  // percent-escape in the fragment would throw a URIError; ignore it rather than crash the app,
+  // which has no error boundary (F28).
   useEffect(() => {
-    if (doc.data && location.hash) jump(decodeURIComponent(location.hash.slice(1)));
+    if (!doc.data || !location.hash) return;
+    let target;
+    try {
+      target = decodeURIComponent(location.hash.slice(1));
+    } catch {
+      return;
+    }
+    jump(target);
   }, [doc.data]);
 
   return (
