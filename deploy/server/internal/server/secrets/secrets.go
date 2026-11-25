@@ -7,6 +7,8 @@ package secrets
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 )
@@ -27,7 +29,8 @@ const version = 1
 
 // Sealer seals and opens values with one master key. It is safe for concurrent use.
 type Sealer struct {
-	aead cipher.AEAD
+	aead   cipher.AEAD
+	macKey []byte
 }
 
 // New returns a Sealer for a 32-byte key.
@@ -44,7 +47,20 @@ func New(key []byte) (*Sealer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Sealer{aead: aead}, nil
+	// A MAC subkey distinct from the AES key, so MAC output never interacts with sealed values.
+	macKey := sha256.Sum256(append([]byte("minzo.mac.v1\x00"), key...))
+	return &Sealer{aead: aead, macKey: macKey[:]}, nil
+}
+
+// MAC returns HMAC-SHA256 of data under a subkey of the master key, binding the purpose. It is a
+// keyed, deterministic digest: unlike a bare hash, a reader of the output alone cannot brute-force
+// the input offline without the master key.
+func (s *Sealer) MAC(purpose string, data []byte) []byte {
+	m := hmac.New(sha256.New, s.macKey)
+	m.Write([]byte(purpose))
+	m.Write([]byte{0})
+	m.Write(data)
+	return m.Sum(nil)
 }
 
 // Seal encrypts plain. The purpose, such as connection.auth, is authenticated with it, so a
