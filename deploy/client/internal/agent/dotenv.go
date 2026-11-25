@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 )
 
@@ -80,12 +81,22 @@ func ParseDotEnv(text string) (keys []string, env map[string]string, problems []
 // refused, never a value. A missing file is fine. The file is read at start, so a change takes effect
 // when the agent restarts.
 func ApplyDotEnv(dir string, log *slog.Logger) error {
-	b, err := os.ReadFile(filepath.Join(dir, DotEnvFile))
+	path := filepath.Join(dir, DotEnvFile)
+	b, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return err
+	}
+	// Tighten a .env an older agent created world-readable, so existing installs stop leaking the
+	// operator's job credentials to other local users (F30). The service owns the file.
+	if runtime.GOOS != "windows" {
+		if fi, serr := os.Stat(path); serr == nil && fi.Mode().Perm()&0o077 != 0 {
+			if cerr := os.Chmod(path, 0o600); cerr != nil {
+				log.Warn(".env could not be made private", "err", cerr.Error())
+			}
+		}
 	}
 	keys, env, problems := ParseDotEnv(string(b))
 	for _, p := range problems {

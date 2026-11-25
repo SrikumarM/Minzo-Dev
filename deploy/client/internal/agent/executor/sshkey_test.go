@@ -25,4 +25,9 @@ func TestSshKeySetupRejectsLineBreakInConfig(t *testing.T) {
 			t.Errorf("%s: got %v, want a line-break error", field, err)
 		}
 	}
+	// A line break in the known_hosts entry is refused too, so it cannot add a second directive.
+	s := &stepRun{inputs: map[string]string{"knownHostsEntry": "example.com ssh-ed25519 AAAA\n@cert-authority * EVIL", "sshKeySecureFile": "key"}}
+	if _, err := runSshKeySetup(context.Background(), s); err == nil || !strings.Contains(err.Error(), "single host key line") {
+		t.Errorf("knownHostsEntry: got %v, want a single-line error", err)
+	}
 }

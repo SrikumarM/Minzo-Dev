@@ -156,6 +156,16 @@ func TestExtractRefusesForwardLinkChain(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(dest, "payload")); !os.IsNotExist(err) {
 		t.Fatalf("the escaping link was written: %v", err)
 	}
+
+	// An entry under an already-seen link is refused as well, not resolved through it.
+	writeBytes(t, filepath.Join(work, "under.tgz"), tarGz(t,
+		tarEntry{name: "l", typ: tar.TypeSymlink, body: "."},
+		file("l/x", "x")))
+	f2 := &fakeReports{}
+	runInWork(t, f2, work, fakeMessage(
+		fileStep("FileExtract", map[string]string{"archiveFilePatterns": filepath.Join(work, "under.tgz"), "destinationFolder": dest})))
+	wantResults(t, f2, protocol.Failed)
+	wantIssue(t, f2, 1, `lies under the link "l"`)
 }
 
 // TestExtractFormats covers KTD3: a zip with \ names extracts into folders, and a .zip that

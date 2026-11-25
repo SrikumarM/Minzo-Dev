@@ -69,6 +69,24 @@ func TestCreateDotEnvIsEmptyAndNeverOverwritten(t *testing.T) {
 	}
 }
 
+func TestApplyDotEnvTightensWorldReadableFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("unix file modes only")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, DotEnvFile)
+	if err := os.WriteFile(path, []byte("LANG=C\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := ApplyDotEnv(dir, slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(path)
+	if err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("mode %v, %v; want 0600", fi.Mode().Perm(), err)
+	}
+}
+
 func TestApplyDotEnvOverridesLogsNamesAndNotValues(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("DOTENV_TEST_A", "service")

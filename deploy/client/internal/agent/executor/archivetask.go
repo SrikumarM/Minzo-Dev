@@ -14,6 +14,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -348,8 +349,15 @@ func extractInto(ctx context.Context, s *stepRun, p string, root *os.Root, overw
 		if err := checkEntry(h); err != nil {
 			return err
 		}
+		slash := strings.TrimSuffix(h.Name, "/")
+		// An entry under a link already seen would be written through that link; refuse it as the
+		// whole-archive scan does, rather than silently resolving it (F12).
+		for dir := path.Dir(slash); dir != "."; dir = path.Dir(dir) {
+			if _, ok := links[dir]; ok {
+				return fmt.Errorf("the archive entry %q lies under the link %q", h.Name, dir)
+			}
+		}
 		if h.Typeflag == tar.TypeSymlink {
-			slash := strings.TrimSuffix(h.Name, "/")
 			if _, dup := links[slash]; !dup {
 				order = append(order, slash)
 			}

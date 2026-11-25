@@ -60,6 +60,11 @@ func runSshKeySetup(ctx context.Context, s *stepRun) (string, error) {
 	if hostLine == "" {
 		return "", errors.New("the input knownHostsEntry is required")
 	}
+	// One host key line only: an embedded newline could add a second known_hosts directive, such as
+	// a @cert-authority line that trusts an attacker key for every host (F11).
+	if strings.ContainsAny(hostLine, "\r\n") {
+		return "", errors.New("the input knownHostsEntry holds a line break; it must be a single host key line")
+	}
 	ref := s.inputs["sshKeySecureFile"]
 	if ref == "" {
 		return "", errors.New("the input sshKeySecureFile is required")
