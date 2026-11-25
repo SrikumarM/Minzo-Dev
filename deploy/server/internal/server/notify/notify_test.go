@@ -106,6 +106,25 @@ func TestTelegramEscape(t *testing.T) {
 	}
 }
 
+// TestDiscordTeamsEscapeMaskedLink covers F27: a commit-subject-derived run name that carries a
+// Markdown masked link must not render as a clickable link in a Discord embed or a Teams card.
+func TestDiscordTeamsEscapeMaskedLink(t *testing.T) {
+	e := sample
+	e.RunName = `[Open in Minzo Dev](https://evil.example/login)`
+	for _, kind := range []string{KindDiscord, KindTeams} {
+		body, err := Message(kind, "", e)
+		if err != nil {
+			t.Fatal(kind, err)
+		}
+		if strings.Contains(string(body), `[Open in Minzo Dev](https://evil.example/login)`) {
+			t.Errorf("%s left the masked link intact: %s", kind, body)
+		}
+		if !strings.Contains(string(body), `\\[Open in Minzo Dev`) { // JSON-encoded backslash before [
+			t.Errorf("%s did not escape the link syntax: %s", kind, body)
+		}
+	}
+}
+
 func TestMessagesAreBounded(t *testing.T) {
 	e := sample
 	e.Branch = strings.Repeat("é", 5000)

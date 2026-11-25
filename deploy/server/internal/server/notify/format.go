@@ -113,11 +113,11 @@ func Message(kind, chat string, e Event) ([]byte, error) {
 		}
 		v = map[string]any{"text": toneEmoji[t] + " " + slackEscape(title), "attachments": []any{att}}
 	case KindTeams:
-		body := []any{map[string]any{"type": "TextBlock", "text": toneEmoji[t] + " " + title, "weight": "Bolder", "size": "Medium",
+		body := []any{map[string]any{"type": "TextBlock", "text": toneEmoji[t] + " " + mdEscape(title), "weight": "Bolder", "size": "Medium",
 			"color": toneCard[t], "wrap": true}}
 		var set []any
 		for _, f := range facts(e) {
-			set = append(set, map[string]string{"title": f[0], "value": f[1]})
+			set = append(set, map[string]string{"title": f[0], "value": mdEscape(f[1])})
 		}
 		if set != nil {
 			body = append(body, map[string]any{"type": "FactSet", "facts": set})
@@ -132,9 +132,9 @@ func Message(kind, chat string, e Event) ([]byte, error) {
 	case KindDiscord:
 		var fields []any
 		for _, f := range facts(e) {
-			fields = append(fields, map[string]any{"name": f[0], "value": f[1], "inline": true})
+			fields = append(fields, map[string]any{"name": f[0], "value": mdEscape(f[1]), "inline": true})
 		}
-		embed := map[string]any{"title": title, "color": toneRGB[t], "fields": fields, "footer": map[string]string{"text": "Minzo Dev"}}
+		embed := map[string]any{"title": mdEscape(title), "color": toneRGB[t], "fields": fields, "footer": map[string]string{"text": "Minzo Dev"}}
 		if e.URL != "" {
 			embed["url"] = e.URL
 		}
@@ -172,6 +172,16 @@ func Message(kind, chat string, e Event) ([]byte, error) {
 // slackEscape escapes the three characters the markup of Slack and Google Chat reads.
 func slackEscape(s string) string {
 	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)
+}
+
+// mdEscape backslash-escapes the Markdown-significant characters that Discord embeds and Teams
+// adaptive cards render, so untrusted text such as a commit subject cannot plant a masked link
+// ([text](url)) or other markup in a notification (F27).
+func mdEscape(s string) string {
+	return strings.NewReplacer(
+		`\`, `\\`, "`", "\\`", "*", `\*`, "_", `\_`, "~", `\~`, "|", `\|`,
+		"[", `\[`, "]", `\]`, "(", `\(`, ")", `\)`,
+	).Replace(s)
 }
 
 // TelegramEscape escapes text for Telegram's HTML parse mode, which refuses a message with a bare
