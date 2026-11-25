@@ -31,6 +31,9 @@ func (s *stepRun) endgroup()          { s.log("##[endgroup]") }
 func (s *stepRun) command(argv []string) {
 	args := make([]string, len(argv))
 	for i, a := range argv {
+		// Mask before quoting: command() escapes an inner " to \", a form the masker does not hold,
+		// so a secret containing a double quote would otherwise survive MaskLine and reach the log (F13).
+		a = s.m.Mask(a)
 		if a == "" || strings.ContainsAny(a, " \t\"'") {
 			a = `"` + strings.ReplaceAll(a, `"`, `\"`) + `"`
 		}

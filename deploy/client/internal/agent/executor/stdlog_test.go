@@ -57,6 +57,23 @@ func TestStdlogHelpers(t *testing.T) {
 	}
 }
 
+// TestCommandMasksSecretWithQuote covers F13: a secret containing a double quote must not survive
+// command()'s quoting; masking now runs before the " is escaped to \", which the masker never held.
+func TestCommandMasksSecretWithQuote(t *testing.T) {
+	f := &fakeReports{}
+	r, _ := startReporter(t, f)
+	const secret = `sup"ersecret`
+	m := mask.New(secret)
+	s := &stepRun{j: &job{rep: r, m: m}, step: &messageStep{Seq: 1}, m: m, once: map[string]bool{}}
+	s.command([]string{"helm", "--set", "pass=" + secret})
+	flushed(t, r)
+	for _, l := range f.stepLines(t, 1) {
+		if strings.Contains(l, secret) || strings.Contains(l, `sup\"ersecret`) {
+			t.Fatalf("the secret leaked into %q", l)
+		}
+	}
+}
+
 func TestTransferProgressThrottle(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
