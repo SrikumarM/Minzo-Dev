@@ -217,6 +217,11 @@ live in this server. They are off by default ([configuration.md](configuration.m
 - **WinRM credentials.** The WinRM tasks take a user name and password as step inputs. Keep the
   password in a secret variable: the agent passes it to PowerShell through the environment, never
   the command line, and masks it.
+- **WinRM certificate.** Over HTTPS the session validates the target's certificate by default.
+  `RemotePowerShell@1` skips the CA, name and revocation checks only when
+  `NewPsSessionOptionArguments` is set to include `-SkipCACheck`; `IISRemoteDeploy@1` and
+  `SqlRemoteDacpacDeploy@1` only when `TestCertificate` is `true`. Skipping gets the step a warning,
+  since the channel then proves nothing about the target.
 - **Who can use them.** Anyone who can change a pipeline's YAML in a project with an `ssh`
   connection can run commands on that machine as the connection's user. Give that user only what
   the deployment needs, and keep such connections in projects whose pipelines you trust.

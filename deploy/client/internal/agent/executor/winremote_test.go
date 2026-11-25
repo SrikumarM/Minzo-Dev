@@ -104,7 +104,7 @@ func TestRemotePowerShell(t *testing.T) {
 	s1 := calls[0].script
 	wantScript(t, "inline", s1, "New-PSSession @p", "Invoke-Command @ic", "ConvertTo-SecureString $env:REMOTE_TASK_PASSWORD -AsPlainText -Force",
 		`$cred = New-TaskCredential 'EXAMPLE\deploy'`, "$useSSL = $true", "$auth = 'Credssp'",
-		"$opt = New-PSSessionOption -SkipCACheck -IdleTimeout 7200000 -OperationTimeout 0 -OutputBufferingMode Block",
+		"$opt = New-PSSessionOption -IdleTimeout 7200000 -OperationTimeout 0 -OutputBufferingMode Block",
 		"@{ Name = 'app01.example:5986'; Host = 'app01.example'; Port = 5986 }", "@{ Name = 'app02.example'; Host = 'app02.example'; Port = 0 }",
 		"@{ Name = 'app03.example'; Host = 'app03.example'; Port = 0 }", "$ErrorActionPreference = ''Stop''",
 		"Restart-Service -Name ''Orders''", "throw \"the script exited with code $LASTEXITCODE\"", "$parallel = $true")
@@ -116,8 +116,9 @@ func TestRemotePowerShell(t *testing.T) {
 	if in := runningInputs(t, f, 1); in["UserPassword"] != "***" || in["UserName"] != `EXAMPLE\deploy` {
 		t.Errorf("the running record shows the inputs %v", in)
 	}
-	if !issueWith(f, 1, "skip checks of the machines' HTTPS certificates") || issueWith(f, 2, "HTTPS certificates") {
-		t.Errorf("certificate warning: %q / %q", issueTexts(f.record(1).Issues), issueTexts(f.record(2).Issues))
+	// The default session options now validate the certificate, so no skip warning is emitted (F7, F16).
+	if issueWith(f, 1, "HTTPS certificates") || issueWith(f, 2, "HTTPS certificates") {
+		t.Errorf("certificate warning on a validating default: %q / %q", issueTexts(f.record(1).Issues), issueTexts(f.record(2).Issues))
 	}
 
 	s2 := calls[1].script
@@ -213,7 +214,7 @@ func TestIISRemoteDeploy(t *testing.T) {
 	f := &fakeReports{}
 	runInWork(t, f, t.TempDir(), fakeMessage(
 		installStep("IISRemoteDeploy", map[string]string{"EnvironmentName": "web01.example:5986,web02.example", "MachineFilter": "web02.example",
-			"AdminUserName": `EXAMPLE\deploy`, "AdminPassword": "iis-Secret1", "WinRMProtocol": "Https",
+			"AdminUserName": `EXAMPLE\deploy`, "AdminPassword": "iis-Secret1", "WinRMProtocol": "Https", "TestCertificate": "true",
 			"WebDeployPackage": `D:\drops\Orders.zip`, "WebDeployParamFile": `D:\drops\Orders.SetParameters.xml`, "OverRideParams": "Db=prod\nMode = fast\n\"Log Level\" = \"warn\"",
 			"CreateWebSite": "true", "WebSiteName": "Orders", "WebSitePhysicalPath": `D:\sites\Orders`, "WebSitePhysicalPathAuth": "WebSiteWindowsAuth",
 			"WebSiteAuthUserName": `EXAMPLE\site`, "WebSiteAuthUserPassword": "site-Secret2", "Protocol": "http", "Port": "8080", "HostNameWithHttp": "orders.example",

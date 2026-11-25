@@ -33,7 +33,7 @@ session to each one and runs `SqlPackage` there.
 | `AdminUserName` | — | string | — | — | No | Admin account on the targets, as `domain\user` or `user@domain`. Empty means the agent's own account. |
 | `AdminPassword` | — | string | — | — | No | Password of that account. Pass it as a secret variable. |
 | `Protocol` | — | pickList | — | `Http`, `Https` | No | WinRM transport to the targets. Empty means `Http`. |
-| `TestCertificate` | — | boolean | `true` | — | No. Shown when `Protocol` = `Https` | Skip the trust check of the target's HTTPS certificate. |
+| `TestCertificate` | — | boolean | `false` | — | No. Shown when `Protocol` = `Https` | Skip the trust check of the target's HTTPS certificate. |
 | `DacpacFile` | — | filePath | — | — | Yes | Path of the `.dacpac` file, as seen from the targets. |
 | `TargetMethod` | — | pickList | `server` | `server`, `connectionString`, `publishProfile` | Yes | How the target database is given: by `server` and database name, a `connectionString`, or a `publishProfile`. |
 | `ServerName` | — | string | `localhost` | — | When `TargetMethod` = `server` | SQL Server instance, such as `localhost` or `host\instance`. |
@@ -65,8 +65,8 @@ None.
 4. The script opens a WinRM session to each target with `New-PSSession`, with `AdminUserName`
    and the password turned into a credential by `ConvertTo-SecureString`, over `Protocol`
    (`-UseSSL` for `Https`; the port of a `host:port` entry, otherwise 5986 for HTTPS and 5985 for
-   HTTP). With `Https` and `TestCertificate: true`, the session skips the CA, name and revocation
-   checks of the certificate, and the step gets a warning. All sessions open before any target changes, so a machine that
+   HTTP). With `Https` the session validates the certificate unless `TestCertificate: true`, which
+   skips the CA, name and revocation checks and gets the step a warning. All sessions open before any target changes, so a machine that
    cannot be reached fails the task before anything is deployed.
 5. On each target, through `Invoke-Command`, it finds `SqlPackage.exe` on the target's `PATH`,
    else the newest in `%ProgramFiles%\Microsoft SQL Server\<n>\DAC\bin` (also under

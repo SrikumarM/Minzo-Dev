@@ -289,7 +289,8 @@ if ($failed) { [Console]::Error.WriteLine('the task failed on: ' + (@($failed) -
 `
 
 // winTestCertificate is the New-PSSessionOption arguments that skip the checks of the target's
-// HTTPS certificate when skip is set.
+// HTTPS certificate when skip is set. The callers default skip to false, so an HTTPS WinRM session
+// validates the target certificate unless the pipeline opts out (F29).
 func winTestCertificate(skip bool) string {
 	if skip {
 		return "-SkipCACheck -SkipCNCheck -SkipRevocationCheck"
@@ -316,8 +317,10 @@ func runRemotePowerShell(_ context.Context, s *stepRun) (string, error) {
 		return "", fmt.Errorf("the input AuthenticationMechanism is %q: use Default or Credssp", in["AuthenticationMechanism"])
 	}
 	w.credential(in["UserName"], in["UserPassword"])
+	// The default validates the target certificate over HTTPS WinRM; an operator who must talk to a
+	// self-signed target adds -SkipCACheck themselves (F7, F16).
 	w.sessions(strings.EqualFold(cmp.Or(in["CommunicationProtocol"], "Https"), "Https"), strings.TrimPrefix(auth, "Default"),
-		cmp.Or(in["NewPsSessionOptionArguments"], "-SkipCACheck -IdleTimeout 7200000 -OperationTimeout 0 -OutputBufferingMode Block"))
+		cmp.Or(in["NewPsSessionOptionArguments"], "-IdleTimeout 7200000 -OperationTimeout 0 -OutputBufferingMode Block"))
 	w.machines(ms)
 	w.block(body)
 	return w.run(boolInput(s, "RunPowershellInParallel", true), psWinRMDriver)

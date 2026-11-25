@@ -38,7 +38,7 @@ Runs a PowerShell script on a list of remote Windows machines through PowerShell
 | `SessionVariables` | — | string | — | — | No. Shown when `ScriptType` = `FilePath` | PowerShell assignments, such as `$region = 'eu'`, that set variables for both the initialization script and the main script. |
 | `CommunicationProtocol` | — | pickList | `Https` | `Http`, `Https` | No | WinRM transport for the session. |
 | `AuthenticationMechanism` | — | pickList | `Default` | `Default`, `Credssp` | No | WinRM authentication. `Credssp` lets the remote script use the credentials for a second hop. |
-| `NewPsSessionOptionArguments` | — | string | `-SkipCACheck -IdleTimeout 7200000 -OperationTimeout 0 -OutputBufferingMode Block` | — | No | Arguments for `New-PSSessionOption`, such as timeouts and certificate checks. |
+| `NewPsSessionOptionArguments` | — | string | `-IdleTimeout 7200000 -OperationTimeout 0 -OutputBufferingMode Block` | — | No | Arguments for `New-PSSessionOption`, such as timeouts and certificate checks. |
 | `ErrorActionPreference` | — | pickList | `stop` | `stop`, `continue`, `silentlyContinue` | No | Value of `$ErrorActionPreference` at the top of the script. |
 | `failOnStderr` | — | boolean | `false` | — | No | Fail when the script writes to the error stream. |
 | `ignoreLASTEXITCODE` | — | boolean | `false` | — | No | Do not fail when `$LASTEXITCODE` is non-zero at the end of the script. |
@@ -63,9 +63,9 @@ None.
    credential (or the agent's own account when `UserName` is empty), over
    `CommunicationProtocol` (`-UseSSL` for `Https`; the port of a `host:port` entry, otherwise
    5986 for HTTPS and 5985 for HTTP), with `AuthenticationMechanism` and the options of
-   `New-PSSessionOption <NewPsSessionOptionArguments>`. Over HTTPS, options that skip certificate
-   checks (`-SkipCACheck`, the default, `-SkipCNCheck`, `-SkipRevocationCheck`) give the step a
-   warning. All sessions open before any script runs,
+   `New-PSSessionOption <NewPsSessionOptionArguments>`. The default validates the target's HTTPS
+   certificate; adding options that skip certificate checks (`-SkipCACheck`, `-SkipCNCheck`,
+   `-SkipRevocationCheck`) gives the step a warning. All sessions open before any script runs,
    so a machine that cannot be reached fails the task before anything runs anywhere.
 4. In each session, through `Invoke-Command`, it sets `ErrorActionPreference`, changes to
    `WorkingDirectory`, then sets `SessionVariables`, dot-sources `InitializationScript` and runs

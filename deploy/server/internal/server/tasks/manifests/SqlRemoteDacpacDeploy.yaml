@@ -21,7 +21,7 @@ inputs:
     options: [Http, Https]
   - name: TestCertificate
     type: boolean
-    default: 'true'
+    default: 'false'
   - name: DacpacFile
     type: filePath
     required: true

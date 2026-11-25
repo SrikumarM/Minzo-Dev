@@ -33,7 +33,7 @@ create or update the site, its binding and its app pool on each machine first.
 | `AdminUserName` | — | string | — | — | No | Admin account on the targets, as `domain\user` or `user@domain`. Empty means the agent's own account. |
 | `AdminPassword` | — | string | — | — | No | Password of that account. Pass it as a secret variable. |
 | `WinRMProtocol` | — | pickList | — | `Http`, `Https` | No | WinRM transport to the targets. Empty means `Http`. |
-| `TestCertificate` | — | boolean | `true` | — | No. Shown when `WinRMProtocol` = `Https` | Skip the trust check of the target's HTTPS certificate. |
+| `TestCertificate` | — | boolean | `false` | — | No. Shown when `WinRMProtocol` = `Https` | Skip the trust check of the target's HTTPS certificate. |
 | `WebDeployPackage` | — | filePath | — | — | Yes | Web Deploy zip package, as seen from the targets. |
 | `WebDeployParamFile` | — | filePath | — | — | No | Parameters file applied to the package, as seen from the targets. |
 | `OverRideParams` | — | multiLine | — | — | No | Parameter values that win over the parameters file, one `name=value` per line. |
@@ -83,8 +83,8 @@ None.
 4. The script opens a WinRM session to each target with `New-PSSession`, with `AdminUserName`
    and the password turned into a credential by `ConvertTo-SecureString`, over `WinRMProtocol`
    (`-UseSSL` for `Https`; the port of a `host:port` entry, otherwise 5986 for HTTPS and 5985 for
-   HTTP). With `Https` and `TestCertificate: true`, the session skips the CA, name and revocation
-   checks of the certificate, and the step gets a warning. All sessions open before any target changes, so a machine that
+   HTTP). With `Https` the session validates the certificate unless `TestCertificate: true`, which
+   skips the CA, name and revocation checks and gets the step a warning. All sessions open before any target changes, so a machine that
    cannot be reached fails the task before anything is deployed.
 5. On each target, through `Invoke-Command`, with `appcmd.exe` from `%windir%\system32\inetsrv`:
    - with `CreateAppPool: true`, create the app pool, or update the settings the step gives on

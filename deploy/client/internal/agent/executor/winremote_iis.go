@@ -102,7 +102,7 @@ func runIISRemoteDeploy(_ context.Context, s *stepRun) (string, error) {
 	}
 	ssl := strings.EqualFold(in["WinRMProtocol"], "Https")
 	w.credential(in["AdminUserName"], in["AdminPassword"])
-	w.sessions(ssl, "", winTestCertificate(ssl && in.is("TestCertificate", true)))
+	w.sessions(ssl, "", winTestCertificate(ssl && in.is("TestCertificate", false)))
 	w.machines(ms)
 	w.block(body)
 	return w.run(in.is("DeployInParallel", true), psWinRMDriver)
@@ -241,7 +241,7 @@ func runSqlRemoteDacpacDeploy(_ context.Context, s *stepRun) (string, error) {
 	}
 	ssl := strings.EqualFold(in["Protocol"], "Https")
 	w.credential(in["AdminUserName"], in["AdminPassword"])
-	w.sessions(ssl, "", winTestCertificate(ssl && in.is("TestCertificate", true)))
+	w.sessions(ssl, "", winTestCertificate(ssl && in.is("TestCertificate", false)))
 	w.machines(ms)
 	w.block(psRemoteTools + psSqlPackage + "Invoke-Tool $sqlpackage " + psArray(args) + "\n")
 	return w.run(in.is("DeployInParallel", true), psWinRMDriver)

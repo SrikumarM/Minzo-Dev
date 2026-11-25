@@ -43,7 +43,7 @@ inputs:
     options: [Default, Credssp]
   - name: NewPsSessionOptionArguments
     type: string
-    default: -SkipCACheck -IdleTimeout 7200000 -OperationTimeout 0 -OutputBufferingMode Block
+    default: -IdleTimeout 7200000 -OperationTimeout 0 -OutputBufferingMode Block
   - name: ErrorActionPreference
     type: pickList
     default: stop
