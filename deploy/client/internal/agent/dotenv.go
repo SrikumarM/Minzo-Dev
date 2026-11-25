@@ -24,7 +24,9 @@ var envKey = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 // touched, and nothing is ever written into it.
 func CreateDotEnv(dir string) error {
 	path := filepath.Join(dir, DotEnvFile)
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	// Private like env.json: an operator may put job credentials here, and a 0644 file let any local
+	// user on a shared host read them (F30).
+	f, err := createPrivate(path)
 	if errors.Is(err, fs.ErrExist) {
 		return nil
 	}

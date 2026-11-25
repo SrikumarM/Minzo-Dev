@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -37,22 +38,34 @@ func TestParseDotEnv(t *testing.T) {
 }
 
 func TestCreateDotEnvIsEmptyAndNeverOverwritten(t *testing.T) {
+	// An existing .env is never overwritten. Pre-create it with a plain writable file so the check
+	// does not write through the private permissions CreateDotEnv now sets (F30).
 	dir := t.TempDir()
-	if err := CreateDotEnv(dir); err != nil {
-		t.Fatal(err)
-	}
-	fi, err := os.Stat(filepath.Join(dir, DotEnvFile))
-	if err != nil || fi.Size() != 0 {
-		t.Fatalf("stat %v, %v; want an empty file", fi, err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, DotEnvFile), []byte("LANG=C\n"), 0o644); err != nil {
+	path := filepath.Join(dir, DotEnvFile)
+	if err := os.WriteFile(path, []byte("LANG=C\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := CreateDotEnv(dir); err != nil {
 		t.Fatal(err)
 	}
-	if b, _ := os.ReadFile(filepath.Join(dir, DotEnvFile)); string(b) != "LANG=C\n" {
+	if b, _ := os.ReadFile(path); string(b) != "LANG=C\n" {
 		t.Errorf("an existing .env was changed to %q", b)
+	}
+
+	// A fresh config dir gets an empty, private .env, so operator secrets in it are not world-readable.
+	fresh := t.TempDir()
+	if err := CreateDotEnv(fresh); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(filepath.Join(fresh, DotEnvFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Size() != 0 {
+		t.Fatalf("size %d; want an empty file", fi.Size())
+	}
+	if runtime.GOOS != "windows" && fi.Mode().Perm() != 0o600 {
+		t.Errorf("mode %v; want 0600", fi.Mode().Perm())
 	}
 }
 
