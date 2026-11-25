@@ -302,7 +302,7 @@ func TestPostDelivers(t *testing.T) {
 		got.Unlock()
 	})
 	body, _ := Message(KindSlack, "", sample)
-	if err := post(context.Background(), hc, url, body); err != nil {
+	if err := post(context.Background(), hc, url, body, false); err != nil {
 		t.Fatal(err)
 	}
 	got.Lock()
@@ -318,21 +318,26 @@ func TestPostFailures(t *testing.T) {
 		handler   http.HandlerFunc
 		permanent bool
 		want      string
+		absent    string // body text the error must not echo (F4)
 	}{
-		{"server error", func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "boom", 502) }, false, "answered 502: boom"},
-		{"rate limited", func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "slow down", 429) }, false, "answered 429"},
-		{"bad request", func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "invalid_payload", 400) }, true, "answered 400: invalid_payload"},
-		{"gone", func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "no_service", 404) }, true, "answered 404"},
-		{"redirect", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "https://other.example/x", 302) }, true, "redirects are not followed"},
-		// The receiver echoes the URL it was called on; the error must not repeat it.
-		{"echo", func(w http.ResponseWriter, r *http.Request) { http.Error(w, "bad path "+r.URL.String(), 400) }, true, "answered 400"},
+		{"server error", func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "boom", 502) }, false, "answered 502", "boom"},
+		{"rate limited", func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "slow down", 429) }, false, "answered 429", "slow down"},
+		{"bad request", func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "invalid_payload", 400) }, true, "answered 400", "invalid_payload"},
+		{"gone", func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "no_service", 404) }, true, "answered 404", "no_service"},
+		{"redirect", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "https://other.example/x", 302) }, true, "redirects are not followed", ""},
+		// The receiver echoes the URL it was called on; the error must not repeat it or the body.
+		{"echo", func(w http.ResponseWriter, r *http.Request) { http.Error(w, "bad path "+r.URL.String(), 400) }, true, "answered 400", "bad path"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			url, hc := hook(t, c.handler)
-			err := post(context.Background(), hc, url, []byte("{}"))
+			// The generic webhook kind never echoes the body (F4); the absent field asserts it.
+			err := post(context.Background(), hc, url, []byte("{}"), false)
 			var se *SendError
 			if !errors.As(err, &se) || se.Permanent != c.permanent || !strings.Contains(se.Msg, c.want) {
 				t.Fatalf("error %v, want permanent=%v containing %q", err, c.permanent, c.want)
+			}
+			if c.absent != "" && strings.Contains(se.Msg, c.absent) {
+				t.Errorf("the error echoes the receiver's response body %q: %v", c.absent, err)
 			}
 			if strings.Contains(err.Error(), "secret-token") || strings.Contains(err.Error(), "also-secret") {
 				t.Errorf("the error repeats the webhook URL: %v", err)
@@ -344,12 +349,12 @@ func TestPostFailures(t *testing.T) {
 func TestPostUnreachableHidesURL(t *testing.T) {
 	url, hc := hook(t, func(http.ResponseWriter, *http.Request) {})
 	hc.Transport = &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) { return nil, errors.New("dial refused") }}
-	err := post(context.Background(), hc, url, []byte("{}"))
+	err := post(context.Background(), hc, url, []byte("{}"), false)
 	var se *SendError
 	if !errors.As(err, &se) || se.Permanent || !strings.Contains(se.Msg, "dial refused") || strings.Contains(se.Msg, "secret-token") {
 		t.Errorf("error %v", err)
 	}
-	if err := post(context.Background(), hc, url, make([]byte, maxBody+1)); err == nil {
+	if err := post(context.Background(), hc, url, make([]byte, maxBody+1), false); err == nil {
 		t.Error("an oversize body was sent")
 	}
 }

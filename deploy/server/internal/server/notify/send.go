@@ -167,8 +167,11 @@ func NewClient() *http.Client {
 	}
 }
 
-// post sends body as JSON to the webhook at raw, a checked URL, with hc.
-func post(ctx context.Context, hc *http.Client, raw string, body []byte) error {
+// post sends body as JSON to the webhook at raw, a checked URL, with hc. echoBody reflects the
+// receiver's error body into the returned error; it must be false for the generic webhook kind,
+// whose host is user-chosen and unrestricted, so the body cannot become an SSRF oracle (F4). It is
+// true for the provider kinds, whose host is allowlisted, where the body is a useful diagnostic.
+func post(ctx context.Context, hc *http.Client, raw string, body []byte, echoBody bool) error {
 	if len(body) > maxBody {
 		return permanent("the message is larger than %d bytes", maxBody)
 	}
@@ -191,13 +194,15 @@ func post(ctx context.Context, hc *http.Client, raw string, body []byte) error {
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		return nil
 	}
-	reply, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 	msg := fmt.Sprintf("the webhook answered %d", resp.StatusCode)
 	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
 		msg += " (redirects are not followed)"
 	}
-	if s := strings.TrimSpace(redact(string(reply), raw)); s != "" && !strings.ContainsAny(s, "\r\n\x00") {
-		msg += ": " + s
+	if echoBody {
+		reply, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		if s := strings.TrimSpace(redact(string(reply), raw)); s != "" && !strings.ContainsAny(s, "\r\n\x00") {
+			msg += ": " + s
+		}
 	}
 	// 408 and 429 and the server errors may pass; any other refusal will repeat.
 	if resp.StatusCode == http.StatusRequestTimeout || resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
@@ -374,7 +379,7 @@ func (s *Sender) Send(ctx context.Context, ch store.NotificationChannel, e Event
 	if _, err := CheckWebhookURL(string(raw)); err != nil {
 		return permanent("%v", err)
 	}
-	return post(ctx, s.hc, string(raw), body)
+	return post(ctx, s.hc, string(raw), body, ch.Kind != KindWebhook)
 }
 
 // UseClient replaces the HTTP client of webhook posts. Tests point it at a test receiver; the
