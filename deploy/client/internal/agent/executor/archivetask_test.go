@@ -3,10 +3,12 @@
 package executor
 
 import (
+	"archive/tar"
 	"archive/zip"
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -131,6 +133,28 @@ func TestExtractRefuses(t *testing.T) {
 	wantIssue(t, f, 3, "no archive")
 	if _, err := os.Stat(filepath.Join(work, "deep", "escaped")); !os.IsNotExist(err) {
 		t.Fatalf("an entry escaped: %v", err)
+	}
+}
+
+// TestExtractRefusesForwardLinkChain covers F12: a link whose target resolves through another
+// link defined LATER in the same archive must be refused by the whole-archive scan, not written
+// for a later step to follow out of the destination.
+func TestExtractRefusesForwardLinkChain(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a Windows agent refuses every link")
+	}
+	work := t.TempDir()
+	dest := filepath.Join(work, "dest")
+	writeBytes(t, filepath.Join(work, "chain.tgz"), tarGz(t,
+		tarEntry{name: "payload", typ: tar.TypeSymlink, body: "link/../secret"},
+		tarEntry{name: "link", typ: tar.TypeSymlink, body: "."}))
+	f := &fakeReports{}
+	runInWork(t, f, work, fakeMessage(
+		fileStep("FileExtract", map[string]string{"archiveFilePatterns": filepath.Join(work, "chain.tgz"), "destinationFolder": dest})))
+	wantResults(t, f, protocol.Failed)
+	wantIssue(t, f, 1, "through another link of the archive")
+	if _, err := os.Lstat(filepath.Join(dest, "payload")); !os.IsNotExist(err) {
+		t.Fatalf("the escaping link was written: %v", err)
 	}
 }
 

@@ -335,6 +335,12 @@ func extractInto(ctx context.Context, s *stepRun, p string, root *os.Root, overw
 	}
 	var entries, size int64
 	n := 0
+	// Links are deferred: a symlink written as it is read can be made to point through another link
+	// that comes LATER in the archive, which the on-disk check cannot yet see. Collect every link
+	// first, then run the whole-archive throughLink guard (as scanArchive does) before creating any,
+	// so the streaming path has the artifact/cache path's guarantee (F12).
+	links := map[string]string{} // link name (slash) -> target
+	var order []string           // creation order, deterministic
 	each := func(h *tar.Header, r io.Reader) error {
 		if entries++; entries > archiveCaps.entries {
 			return fmt.Errorf("the archive holds more than %d entries", archiveCaps.entries)
@@ -342,61 +348,109 @@ func extractInto(ctx context.Context, s *stepRun, p string, root *os.Root, overw
 		if err := checkEntry(h); err != nil {
 			return err
 		}
+		if h.Typeflag == tar.TypeSymlink {
+			slash := strings.TrimSuffix(h.Name, "/")
+			if _, dup := links[slash]; !dup {
+				order = append(order, slash)
+			}
+			links[slash] = h.Linkname
+			return nil
+		}
 		wrote, err := writeEntry(ctx, s, root, h, &capReader{r: r, n: &size}, overwrite)
 		if wrote {
 			n++
 		}
 		return err
 	}
-	switch kind {
-	case "zip":
-		fi, err := f.Stat()
-		if err != nil {
-			return 0, err
-		}
-		zr, err := zip.NewReader(f, fi.Size())
-		if err != nil && !errors.Is(err, zip.ErrInsecurePath) {
-			return 0, fmt.Errorf("the archive cannot be read: %w", err)
-		}
-		for _, zf := range zr.File {
-			if err := ctx.Err(); err != nil {
-				return n, err
-			}
-			if err := eachZip(zf, each); err != nil {
-				return n, err
-			}
-		}
-		return n, nil
-	case "gzip", "bzip2", "tar":
-		var r io.Reader = f
+	read := func() error {
 		switch kind {
-		case "gzip":
-			gz, err := gzip.NewReader(f)
+		case "zip":
+			fi, err := f.Stat()
 			if err != nil {
-				return 0, fmt.Errorf("the archive cannot be read: %w", err)
+				return err
 			}
-			r = gz
-		case "bzip2":
-			r = bzip2.NewReader(f)
+			zr, err := zip.NewReader(f, fi.Size())
+			if err != nil && !errors.Is(err, zip.ErrInsecurePath) {
+				return fmt.Errorf("the archive cannot be read: %w", err)
+			}
+			for _, zf := range zr.File {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				if err := eachZip(zf, each); err != nil {
+					return err
+				}
+			}
+			return nil
+		case "gzip", "bzip2", "tar":
+			var r io.Reader = f
+			switch kind {
+			case "gzip":
+				gz, err := gzip.NewReader(f)
+				if err != nil {
+					return fmt.Errorf("the archive cannot be read: %w", err)
+				}
+				r = gz
+			case "bzip2":
+				r = bzip2.NewReader(f)
+			}
+			tr := tar.NewReader(r)
+			for {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				h, err := tr.Next()
+				if err == io.EOF {
+					return nil
+				}
+				if err != nil && !errors.Is(err, tar.ErrInsecurePath) {
+					return fmt.Errorf("the archive cannot be read: %w", err)
+				}
+				if err := each(h, tr); err != nil {
+					return err
+				}
+			}
 		}
-		tr := tar.NewReader(r)
-		for {
-			if err := ctx.Err(); err != nil {
-				return n, err
-			}
-			h, err := tr.Next()
-			if err == io.EOF {
-				return n, nil
-			}
-			if err != nil && !errors.Is(err, tar.ErrInsecurePath) {
-				return n, fmt.Errorf("the archive cannot be read: %w", err)
-			}
-			if err := each(h, tr); err != nil {
-				return n, err
-			}
+		return fmt.Errorf("the file is not a zip, tar, or gzip- or bzip2-compressed tar archive")
+	}
+	if err := read(); err != nil {
+		return n, err
+	}
+	isLink := func(p string) bool { _, ok := links[p]; return ok }
+	for _, name := range order {
+		if throughLink(name, links[name], isLink) {
+			return n, fmt.Errorf("the archive link %q points to %q, through another link of the archive", name, links[name])
 		}
 	}
-	return 0, fmt.Errorf("the file is not a zip, tar, or gzip- or bzip2-compressed tar archive")
+	for _, name := range order {
+		wrote, err := writeLink(s, root, name, links[name], overwrite)
+		if wrote {
+			n++
+		}
+		if err != nil {
+			return n, err
+		}
+	}
+	return n, nil
+}
+
+// writeLink creates one deferred symlink. The whole-archive throughLink guard in extractInto has
+// already run, so this does not repeat the on-disk check; it only honours overwrite and the parent.
+func writeLink(s *stepRun, root *os.Root, slash, target string, overwrite bool) (bool, error) {
+	name := filepath.FromSlash(slash)
+	if dir := filepath.Dir(name); dir != "." {
+		if err := root.MkdirAll(dir, 0o755); err != nil {
+			return false, err
+		}
+	}
+	if _, err := root.Lstat(name); err == nil && !overwrite {
+		s.log("Skipped " + slash + ": it exists and overwriteExistingFiles is not set")
+		return false, nil
+	}
+	if err := root.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return false, err
+	}
+	return true, root.Symlink(filepath.FromSlash(target), name)
 }
 
 // eachZip calls each with a zip entry as a tar header: \ in its name read as /, and a link's
@@ -459,19 +513,7 @@ func writeEntry(ctx context.Context, s *stepRun, root *os.Root, h *tar.Header, r
 		s.log("Skipped " + slash + ": it exists and overwriteExistingFiles is not set")
 		return false, nil
 	}
-	if h.Typeflag == tar.TypeSymlink {
-		onDisk := func(p string) bool {
-			fi, err := root.Lstat(filepath.FromSlash(p))
-			return err == nil && fi.Mode()&fs.ModeSymlink != 0
-		}
-		if throughLink(slash, h.Linkname, onDisk) {
-			return false, fmt.Errorf("the archive link %q points to %q, through a link in the target folder", h.Name, h.Linkname)
-		}
-		if err := root.Remove(name); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return false, err
-		}
-		return true, root.Symlink(filepath.FromSlash(h.Linkname), name)
-	}
+	// Symlinks are deferred and created by writeLink after extractInto's whole-archive link guard.
 	flags := os.O_CREATE | os.O_WRONLY | os.O_TRUNC
 	if !overwrite {
 		flags = os.O_CREATE | os.O_WRONLY | os.O_EXCL
