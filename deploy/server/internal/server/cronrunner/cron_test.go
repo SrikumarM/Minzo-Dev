@@ -71,6 +71,20 @@ func TestMatches(t *testing.T) {
 	}
 }
 
+func TestParseHugeStepDoesNotOverflow(t *testing.T) {
+	// A step past the field span must not wrap v negative and panic on 1<<v; it hits only lo.
+	s, err := Parse("* * */9223372036854775807 * *")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.Matches(at("2026-10-01 00:00")) { // day of month 1 (the field min) matches
+		t.Fatal("day 1 must match")
+	}
+	if s.Matches(at("2026-10-02 00:00")) {
+		t.Fatal("day 2 must not match")
+	}
+}
+
 func TestMatchesUsesUTC(t *testing.T) {
 	s, err := Parse("0 2 * * *")
 	if err != nil {

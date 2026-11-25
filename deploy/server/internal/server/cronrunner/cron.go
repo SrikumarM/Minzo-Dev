@@ -104,6 +104,9 @@ func parseField(text string, min, max int) (uint64, error) {
 			if n, err = strconv.Atoi(step); err != nil || n < 1 {
 				return 0, fmt.Errorf("step '%s' must be a whole number of at least 1", step)
 			}
+			if n > max-min {
+				n = max - min + 1 // a step past the field span hits only lo; cap it so v += n cannot overflow and shift 1<<v negative
+			}
 		}
 		for v := lo; v <= hi; v += n {
 			bits |= 1 << v
