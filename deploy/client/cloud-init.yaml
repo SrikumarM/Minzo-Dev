@@ -24,7 +24,7 @@ write_files:
     owner: root:root
     content: |
       MZ_URL=https://ci.example.internal
-      MZ_REG_TOKEN=mz_REPLACE_ME
+      MINZO_TOKEN=mz_REPLACE_ME
       MZ_POOL=linux-docker-prod
       MZ_ENVIRONMENT=production
       MZ_TAGS=docker,orders
@@ -40,8 +40,9 @@ runcmd:
   - chmod 0755 /opt/minzo/minzo-client
   - chown minzo:minzo /opt/minzo/minzo-client
   - install -d -o minzo -g minzo -m 0750 /var/lib/minzo
+  # MINZO_TOKEN is already exported from bootstrap.env above, so the token stays out of argv.
   - >-
-    /opt/minzo/minzo-client configure --url "$MZ_URL" --token "$MZ_REG_TOKEN"
+    /opt/minzo/minzo-client configure --url "$MZ_URL"
     --pool "$MZ_POOL" --environment "$MZ_ENVIRONMENT" --tags "$MZ_TAGS"
     --work /var/lib/minzo
   - shred -u /etc/minzo/bootstrap.env

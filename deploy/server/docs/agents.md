@@ -206,7 +206,7 @@ Good practice:
 
 ### Tokens for an autoscaler
 
-An autoscaling group boots machines for as long as it runs, and each new VM runs `minzo-client configure --token` with the same value. Such a token wants two things that an ordinary rollout token does not:
+An autoscaling group boots machines for as long as it runs, and each new VM runs `minzo-client configure` with the same value, supplied through `MINZO_TOKEN` or `--token-file` so it stays out of `/proc/<pid>/cmdline`. Such a token wants two things that an ordinary rollout token does not:
 
 - **Only its own agents** (`ownAgentsOnly`). The token re-registers an existing agent name only when that agent was last registered by the same token. Any other re-registration is refused with the same `401` as an unknown token, so the answer does not reveal which names exist, and the server logs a warning `agent registration refused` with the name, the pool and the client address. Without it, whoever holds a long-lived token for a pool can take over any agent name in it. A hostname recycled by the cloud provider hits this rule when the old agent was registered by another token: delete that agent, or configure each VM with a unique `--name`. The rule is judged inside the registration's upsert, on the locked agent row, so two concurrent registrations of one name cannot slip past it.
 - **A plan for the expiry.** Every token expires within 365 days; there is no never-expiring token. Before that date, **Extend expiry** moves it without changing the value, so no secret store is touched, or **Rotate value** issues a new value with a fresh 365 days. The Tokens screen flags a token as **Expiring soon** for its last 14 days.
@@ -222,7 +222,8 @@ The agents one token registered are listed by `GET /api/agents?registeredBy={id}
 ## minzo-client commands and configure flags
 
 ```
-minzo-client configure --url URL --token TOKEN --pool POOL [--name NAME] [--work DIR]
+minzo-client configure --url URL --pool POOL (--token TOKEN | --token-file FILE | MINZO_TOKEN env)
+                    [--name NAME] [--work DIR]
                     [--environment ENV [--tags a,b]] [--capability key=value ...]
                     [--env NAME ... | --no-env] [--insecure-dev]
 minzo-client run                  # foreground: heartbeat and job poll until stopped
@@ -236,7 +237,9 @@ minzo-client version
 | Flag | Required | Meaning |
 |---|---|---|
 | `--url` | yes | Server URL. Must be `https://` |
-| `--token` | yes | Registration token (`mz_…`) |
+| `--token` | one of these three | Registration token (`mz_…`) on the command line. Readable by any local user through `/proc/<pid>/cmdline` and logged by sudo, so prefer `--token-file` or `MINZO_TOKEN` |
+| `--token-file` | one of these three | Read the token from this file, trimming surrounding whitespace |
+| `MINZO_TOKEN` (env) | one of these three | The token, read from the environment when neither flag is given. `/proc/<pid>/environ` is owner-only |
 | `--pool` | yes | Pool to join. Must be in the token's `allowedPools` |
 | `--name` | no | Agent name, unique per pool ignoring case: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`. Also the resource name in environments. Default: the host name |
 | `--work` | no | Work folder. Default: `_work` beside the minzo-client executable; relative values are resolved beside it |
@@ -247,7 +250,7 @@ minzo-client version
 
 What `configure` does:
 
-1. Checks the flags. It refuses an `http://` URL without `--insecure-dev`, and a host name that breaks the name rule when `--name` is not given.
+1. Resolves the token: `--token` if set, else `--token-file`, else `MINZO_TOKEN`. Checks the flags. It refuses an `http://` URL without `--insecure-dev`, and a host name that breaks the name rule when `--name` is not given.
 2. Creates the config folder and the work folder, and checks that it can write the config folder. A failure here stops it before it spends a token use. On Windows it also protects both folders ([Credentials storage](#credentials-storage)).
 3. Calls `POST /api/agent/v1/register`. A network error or a `5xx` answer is retried, up to 5 attempts, waiting 1 s and doubling. Any other error stops it with the server's message.
 4. Writes `agent.json`, `agent.key` and `env.json`, and creates an empty `.env` unless one exists. If this fails after registration, configure again.
@@ -285,7 +288,7 @@ write_files:
     owner: root:root
     content: |
       MZ_URL=https://ci.example.internal
-      MZ_REG_TOKEN=mz_REPLACE_ME
+      MINZO_TOKEN=mz_REPLACE_ME
       MZ_POOL=linux-docker-prod
       MZ_ENVIRONMENT=production
       MZ_TAGS=docker,orders
@@ -295,8 +298,9 @@ runcmd:
   - curl -fsSL "$MZ_URL/download/minzo-client-linux-amd64" -o /usr/local/bin/minzo-client
   - chmod 0755 /usr/local/bin/minzo-client
   - install -d -o minzo -g minzo -m 0750 /var/lib/minzo
+  # MINZO_TOKEN is exported from bootstrap.env, so the token stays out of argv.
   - >-
-    minzo-client configure --url "$MZ_URL" --token "$MZ_REG_TOKEN"
+    minzo-client configure --url "$MZ_URL"
     --pool "$MZ_POOL" --environment "$MZ_ENVIRONMENT" --tags "$MZ_TAGS"
     --work /var/lib/minzo
   - shred -u /etc/minzo/bootstrap.env
@@ -330,7 +334,7 @@ sudo journalctl -u minzo -f
 sudo systemctl restart minzo
 ```
 
-Manual install on an existing host follows the same steps: download the binary, run `minzo-client configure` as root, then `minzo-client service install` and `systemctl enable --now minzo`. Either order of `configure` and `service install` leaves the secret readable by the service. `deploy/client/install-agent.sh` does these steps in one run, run as root: `install-agent.sh <server url> <registration token> <pool> [agent name]`.
+Manual install on an existing host follows the same steps: download the binary, run `minzo-client configure` as root, then `minzo-client service install` and `systemctl enable --now minzo`. Either order of `configure` and `service install` leaves the secret readable by the service. `deploy/client/install-agent.sh` does these steps in one run, run as root: `install-agent.sh <server url> <registration token> <pool> [agent name]`. Pass the token as `-` to read it from stdin instead of argv (`echo "$MZ_TOKEN" | sudo ./install-agent.sh <server url> - <pool>`); `install-agent.ps1` reads `$env:MINZO_TOKEN` when `-Token` is omitted.
 
 Linux prerequisites:
 
@@ -359,7 +363,8 @@ $agentDir = 'C:\Program Files\Minzo'
 New-Item -ItemType Directory -Force -Path $agentDir | Out-Null
 Invoke-WebRequest -UseBasicParsing "$url/download/minzo-client-windows-amd64.exe" -OutFile "$agentDir\minzo-client.exe"
 
-& "$agentDir\minzo-client.exe" configure --url $url --token $token `
+$env:MINZO_TOKEN = $token   # keep the token out of the command line
+& "$agentDir\minzo-client.exe" configure --url $url `
     --pool windows-iis-prod --environment production --tags 'iis,web' `
     --work 'D:\ci\_work'
 if ($LASTEXITCODE -ne 0) { throw "minzo-client configure failed ($LASTEXITCODE)" }

@@ -63,7 +63,7 @@ Both fields can be changed afterwards, with `environments.edit` (since 2026-11-2
 A VM joins an environment when its agent registers. The agent stays a member of its pool; the environment resource is an extra membership. Registration never creates an environment; create it first.
 
 ```bash
-minzo-client configure --url https://ci.example.internal --token mz_xxx \
+MINZO_TOKEN=mz_xxx minzo-client configure --url https://ci.example.internal \
   --pool windows-iis-prod --name web-01 \
   --environment production --tags iis,web
 ```

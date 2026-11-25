@@ -33,7 +33,8 @@ func configure(args []string, stdout, stderr io.Writer, getenv func(string) stri
 	fs := flag.NewFlagSet("configure", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	server := fs.String("url", "", "server URL, https://")
-	token := fs.String("token", "", "registration token (mz_...)")
+	token := fs.String("token", "", "registration token (mz_...); prefer --token-file or MINZO_TOKEN so it is not in the process arguments")
+	tokenFile := fs.String("token-file", "", "read the registration token from this file instead of --token")
 	pool := fs.String("pool", "", "pool to join")
 	name := fs.String("name", "", "agent name (default: the host name)")
 	work := fs.String("work", agent.DefaultWork(getenv), "work folder")
@@ -62,12 +63,27 @@ func configure(args []string, stdout, stderr io.Writer, getenv func(string) stri
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
 	}
+	// A registration token on the command line is readable by any local user through
+	// /proc/<pid>/cmdline and is logged by sudo, so prefer a 0600 file or MINZO_TOKEN; --token stays
+	// for compatibility (F15, F31).
+	tok := strings.TrimSpace(*token)
+	if tok == "" && *tokenFile != "" {
+		b, err := os.ReadFile(*tokenFile)
+		if err != nil {
+			fmt.Fprintf(stderr, "minzo-client configure: cannot read --token-file: %v\n", err)
+			return exitUsage
+		}
+		tok = strings.TrimSpace(string(b))
+	}
+	if tok == "" {
+		tok = strings.TrimSpace(getenv("MINZO_TOKEN"))
+	}
 	switch {
 	case fs.NArg() > 0:
 		fmt.Fprintf(stderr, "minzo-client configure: unexpected argument %q\n", fs.Arg(0))
 		return exitUsage
-	case *server == "" || *token == "" || *pool == "":
-		fmt.Fprintln(stderr, "minzo-client configure: --url, --token and --pool are required")
+	case *server == "" || tok == "" || *pool == "":
+		fmt.Fprintln(stderr, "minzo-client configure: --url, a token (--token, --token-file or MINZO_TOKEN) and --pool are required")
 		return exitUsage
 	case *tags != "" && *environment == "":
 		fmt.Fprintln(stderr, "minzo-client configure: --tags needs --environment")
@@ -111,7 +127,7 @@ func configure(args []string, stdout, stderr io.Writer, getenv func(string) stri
 	if err != nil {
 		return fail("create agent key: %v", err)
 	}
-	req := protocol.RegisterRequest{Token: *token, Name: *name, Pool: *pool, OS: agent.OSName(), Arch: agent.Arch(),
+	req := protocol.RegisterRequest{Token: tok, Name: *name, Pool: *pool, OS: agent.OSName(), Arch: agent.Arch(),
 		Version: version.Version, Capabilities: agent.Capabilities(*name, caps), PublicKey: base64.RawStdEncoding.EncodeToString(public)}
 	if *environment != "" {
 		var ts []string

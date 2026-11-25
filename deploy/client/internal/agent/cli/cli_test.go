@@ -126,6 +126,70 @@ func TestConfigureHostName(t *testing.T) {
 	}
 }
 
+// TestConfigureTokenSources covers F15 and F31: the token is taken from --token, then --token-file,
+// then MINZO_TOKEN, and a missing or unreadable source is a usage error that spends no token use.
+func TestConfigureTokenSources(t *testing.T) {
+	base := func(t *testing.T) (string, *atomic.Int32, *protocol.RegisterRequest, map[string]string, string) {
+		url, calls, got := fakeRegister(t)
+		root := t.TempDir()
+		return url, calls, got, map[string]string{"MZ_AGENT_CONFIG_DIR": filepath.Join(root, "etc")}, filepath.Join(root, "work")
+	}
+	common := func(url, work string, rest ...string) []string {
+		return append([]string{"configure", "--url", url, "--name", "a", "--insecure-dev", "--pool", "linux", "--work", work}, rest...)
+	}
+	writeTok := func(t *testing.T, body string) string {
+		p := filepath.Join(t.TempDir(), "tok")
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	t.Run("file", func(t *testing.T) {
+		url, calls, got, env, work := base(t)
+		if code, _, errs := run(env, common(url, work, "--token-file", writeTok(t, "  mz_fromfile\n"))...); code != 0 {
+			t.Fatalf("code %d, stderr %q", code, errs)
+		}
+		if calls.Load() != 1 || got.Token != "mz_fromfile" {
+			t.Fatalf("token %q", got.Token)
+		}
+	})
+	t.Run("env", func(t *testing.T) {
+		url, calls, got, env, work := base(t)
+		env["MINZO_TOKEN"] = "mz_fromenv"
+		if code, _, errs := run(env, common(url, work)...); code != 0 {
+			t.Fatalf("code %d, stderr %q", code, errs)
+		}
+		if calls.Load() != 1 || got.Token != "mz_fromenv" {
+			t.Fatalf("token %q", got.Token)
+		}
+	})
+	t.Run("flag beats file and env", func(t *testing.T) {
+		url, _, got, env, work := base(t)
+		env["MINZO_TOKEN"] = "mz_fromenv"
+		if code, _, errs := run(env, common(url, work, "--token", "mz_flag", "--token-file", writeTok(t, "mz_fromfile"))...); code != 0 {
+			t.Fatalf("code %d, stderr %q", code, errs)
+		}
+		if got.Token != "mz_flag" {
+			t.Fatalf("token %q", got.Token)
+		}
+	})
+	t.Run("unreadable file", func(t *testing.T) {
+		url, calls, _, env, work := base(t)
+		code, _, errs := run(env, common(url, work, "--token-file", filepath.Join(t.TempDir(), "nope"))...)
+		if code != 2 || calls.Load() != 0 || !strings.Contains(errs, "token-file") {
+			t.Fatalf("code %d, %d calls, stderr %q", code, calls.Load(), errs)
+		}
+	})
+	t.Run("no token", func(t *testing.T) {
+		url, calls, _, env, work := base(t)
+		code, _, errs := run(env, common(url, work)...)
+		if code != 2 || calls.Load() != 0 || !strings.Contains(errs, "token") {
+			t.Fatalf("code %d, %d calls, stderr %q", code, calls.Load(), errs)
+		}
+	})
+}
+
 func TestUsage(t *testing.T) {
 	if code, out, _ := run(nil, "version"); code != 0 || out != "minzo-client 1.0.0\n" {
 		t.Fatalf("version: %d %q", code, out)

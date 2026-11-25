@@ -429,16 +429,20 @@ secret (run `configure` again). Neither service restarts on `3`.
 ### `configure` flags
 
 ```sh
-minzo-client configure --url https://ci.example --token mz_xxx --pool windows-iis-prod \
+MINZO_TOKEN=mz_xxx minzo-client configure --url https://ci.example --pool windows-iis-prod \
                    [--name web-01] [--work D:\ci\_work] \
                     [--environment production [--tags iis,web]] [--capability key=value ...]
                     [--env NAME ... | --no-env]
 ```
 
+The token comes from `--token`, then `--token-file`, then the `MINZO_TOKEN` environment variable.
+
 | Flag | Required | Description |
 |---|---|---|
 | `--url` | Yes | Server URL. Must be `https://` unless `--insecure-dev` is set. |
-| `--token` | Yes | Registration token (`mz_...`). Tokens are scoped to pools and environments, expire, may have a use limit, and can be revoked. |
+| `--token` | One of the three | Registration token (`mz_...`) on the command line. Readable by any local user via `/proc/<pid>/cmdline` and logged by sudo, so prefer `--token-file` or `MINZO_TOKEN`. Tokens are scoped to pools and environments, expire, may have a use limit, and can be revoked. |
+| `--token-file` | One of the three | Read the token from this file (whitespace trimmed). |
+| `MINZO_TOKEN` (env) | One of the three | The token, read from the environment when neither flag is given. |
 | `--pool` | Yes | Pool to join. The token must allow it. If the token has `autoCreate`, a missing pool is created. |
 | `--name` | No | Agent name, unique within the pool ignoring case: 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`. Default: the host name. |
 | `--work` | No | Work folder. Default: `_work` beside the minzo-client executable. A relative path is resolved beside the executable. |
@@ -471,9 +475,9 @@ Behaviour:
 
 Bootstrap scripts ([deploy/client/cloud-init.yaml](../deploy/client/cloud-init.yaml),
 [deploy/client/user-data.ps1](../deploy/client/user-data.ps1)) use shell variables such as `MZ_URL`,
-`MZ_REG_TOKEN`, `MZ_POOL`, `MZ_ENVIRONMENT` and `MZ_TAGS`. They only feed the `configure` command
-line; `minzo-client` does not read them. The cloud-init example deletes its env file after
-`configure`. See [agents.md](agents.md).
+`MINZO_TOKEN`, `MZ_POOL`, `MZ_ENVIRONMENT` and `MZ_TAGS`. `minzo-client` reads only `MINZO_TOKEN`
+(the token source when `--token`/`--token-file` are absent); the rest feed the `configure` command
+line. The cloud-init example deletes its env file after `configure`. See [agents.md](agents.md).
 
 ### Agent file locations
 

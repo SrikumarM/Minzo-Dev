@@ -4,12 +4,13 @@
 # elevated PowerShell, from this folder (it uses minzo-client-windows-amd64.exe next to it or in dist\,
 # or downloads it from the server):
 #   .\install-agent.ps1 -Url https://ci.internal.lan -Token mz_... -Pool windows
+# Set $env:MINZO_TOKEN instead of -Token to keep the token out of the command line.
 # Build the binaries first with build-agents.sh, as the top of install-agent.sh shows (it writes
 # minzo-client-linux-amd64 and minzo-client-windows-amd64.exe next to go.mod).
 # Git for Windows 2.31 or later must be on PATH (checkout, and bash for BashScript@1).
 param(
     [Parameter(Mandatory)][string]$Url,
-    [Parameter(Mandatory)][string]$Token,
+    [string]$Token = $env:MINZO_TOKEN,
     [Parameter(Mandatory)][string]$Pool,
     [string]$Name = $env:COMPUTERNAME,
     [string]$Work = 'C:\ProgramData\minzo\work',
@@ -22,6 +23,7 @@ $ErrorActionPreference = 'Stop'
 
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) { throw 'Run this script in an elevated PowerShell (Run as administrator).' }
+if (-not $Token) { throw 'Pass -Token or set $env:MINZO_TOKEN with the registration token.' }
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) { Write-Warning 'git is not on PATH: install Git for Windows 2.31 or later.' }
 
 # Only Administrators can write under Program Files, so no other user can replace the binary the
@@ -39,11 +41,17 @@ else {
     if ($actual -ne $expected) { Remove-Item -LiteralPath $exe -Force; throw 'Minzo Dev download checksum mismatch.' }
 }
 
-$cfg = @('configure', '--url', $Url, '--token', $Token, '--pool', $Pool, '--name', $Name, '--work', $Work)
+# MINZO_TOKEN keeps the token out of configure's command line; clear it again when configure returns.
+$cfg = @('configure', '--url', $Url, '--pool', $Pool, '--name', $Name, '--work', $Work)
 if ($Environment) { $cfg += @('--environment', $Environment) }
 if ($Tags) { $cfg += @('--tags', $Tags) }
 if ($InsecureDev) { $cfg += '--insecure-dev' }
-& $exe @cfg
+try {
+    $env:MINZO_TOKEN = $Token
+    & $exe @cfg
+} finally {
+    Remove-Item Env:MINZO_TOKEN -ErrorAction SilentlyContinue
+}
 if ($LASTEXITCODE -ne 0) { throw "minzo-client configure failed ($LASTEXITCODE)" }
 
 & $exe service install

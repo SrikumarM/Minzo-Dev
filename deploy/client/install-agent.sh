@@ -5,6 +5,8 @@
 # from this folder (it uses minzo-client-linux-amd64 next to it or in dist/, or downloads it from the
 # server):
 #   sudo ./install-agent.sh https://ci.internal.lan mz_... linux-pool [agent-name]
+# Pass the token as "-" to read it from stdin instead, so it is not in the process arguments or the
+# sudo log (echo "$MZ_TOKEN" | sudo ./install-agent.sh https://ci.internal.lan - linux-pool).
 # Build the binaries first with build-agents.sh in this folder (static, no cgo, version 1.0.0 unless
 # VERSION is set; the Windows one carries its version details):
 #   docker run --rm -v "$PWD:/src" -w /src golang:1.27 sh build-agents.sh
@@ -16,6 +18,7 @@ set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }
 url="${1%/}"
 token="$2"
+[ "$token" = - ] && IFS= read -r token   # read the token from stdin: keep it out of argv and sudo logs
 pool="$3"
 name="${4:-$(hostname)}"
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -39,7 +42,8 @@ else
 	chmod 0755 "$install_dir/minzo-client"
 fi
 
-"$install_dir/minzo-client" configure --url "$url" --token "$token" --pool "$pool" --name "$name"
+# MINZO_TOKEN keeps the token out of configure's argv (/proc/<pid>/cmdline is world-readable).
+MINZO_TOKEN="$token" "$install_dir/minzo-client" configure --url "$url" --pool "$pool" --name "$name"
 "$install_dir/minzo-client" service install
 # The service account may replace only this product directory during a verified self-update.
 chown minzo:minzo "$install_dir"

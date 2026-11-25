@@ -23,9 +23,15 @@ $expected = ((Invoke-WebRequest -UseBasicParsing "$url/download/minzo-client-win
 $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $agentExe).Hash.ToLowerInvariant()
 if ($actual -ne $expected) { Remove-Item -LiteralPath $agentExe -Force; throw 'Minzo Dev download checksum mismatch.' }
 
-& $agentExe configure --url $url --token $token `
-    --pool windows-iis-prod --environment production --tags 'iis,web' `
-    --work 'D:\ci\_work'
+# MINZO_TOKEN keeps the token out of configure's command line; clear it again when configure returns.
+try {
+    $env:MINZO_TOKEN = $token
+    & $agentExe configure --url $url `
+        --pool windows-iis-prod --environment production --tags 'iis,web' `
+        --work 'D:\ci\_work'
+} finally {
+    Remove-Item Env:MINZO_TOKEN -ErrorAction SilentlyContinue
+}
 if ($LASTEXITCODE -ne 0) { throw "minzo-client configure failed ($LASTEXITCODE)" }
 
 & $agentExe service install

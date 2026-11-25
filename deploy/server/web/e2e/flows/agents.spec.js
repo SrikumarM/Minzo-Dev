@@ -120,7 +120,7 @@ test('an own-agents-only token shows its value once, lists its agents, is edited
   await expect(row).toContainText('Only its own agents');
   await expect(row).toContainText('Active');
 
-  // An autoscaled VM registers through the token, as minzo-client configure --token does.
+  // An autoscaled VM registers through the token, as minzo-client configure does with MINZO_TOKEN.
   const res = await page.request.post('/api/agent/v1/register', {
     data: { token: created.value, name: 'scaled-vm-01', pool: 'spare', os: 'linux', arch: 'amd64', version: 'e2e', capabilities: {} },
   });

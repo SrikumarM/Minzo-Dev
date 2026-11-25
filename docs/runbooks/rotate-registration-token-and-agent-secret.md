@@ -48,7 +48,7 @@ The two credentials are independent:
    The response shows the token once, in `token`. Put it straight into the secret store. Note its `id`.
 
 2. **Update every place that uses the token:**
-   - `MZ_REG_TOKEN` in `deploy/client/cloud-init.yaml`-based templates
+   - `MINZO_TOKEN` in `deploy/client/cloud-init.yaml`-based templates
    - `$token` in `deploy/client/user-data.ps1`-based templates
    - launch templates and autoscaling configuration
 
@@ -82,9 +82,13 @@ The two credentials are independent:
 
    ```bash
    sudo systemctl stop minzo
-   sudo minzo-client configure --url https://ci.example.internal --token mz_NEW \
+   # --token-file keeps the new value out of argv and the sudo log (a sudo MINZO_TOKEN=... prefix
+   # would be logged); the file is root-only and shredded right after.
+   ( umask 077; printf '%s' 'mz_NEW' | sudo tee /root/.mztok >/dev/null )
+   sudo minzo-client configure --url https://ci.example.internal --token-file /root/.mztok \
      --pool linux-docker-prod --name orders-03 \
      --environment production --tags docker,orders --work /var/lib/minzo
+   sudo shred -u /root/.mztok
    sudo systemctl start minzo
    ```
 
@@ -92,8 +96,10 @@ The two credentials are independent:
 
    ```powershell
    Stop-Service minzo
-   & 'C:\Program Files\Minzo\minzo-client.exe' configure --url https://ci.example.internal --token 'mz_NEW' `
+   $env:MINZO_TOKEN = 'mz_NEW'
+   & 'C:\Program Files\Minzo\minzo-client.exe' configure --url https://ci.example.internal `
        --pool windows-iis-prod --name web-01 --environment production --tags 'iis,web' --work 'D:\ci\_work'
+   Remove-Item Env:MINZO_TOKEN
    Start-Service minzo
    ```
 
