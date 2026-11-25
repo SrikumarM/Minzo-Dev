@@ -120,6 +120,16 @@ func TestAgentUpdateRequest(t *testing.T) {
 	if n := len(e.audits("agent.update.request")); n != 0 {
 		t.Fatalf("%d update requests were recorded for refused calls", n)
 	}
+	// agents.update at own scope cannot update an agent the caller does not own (F8), nor a whole
+	// pool, which has no per-user owner and so needs all scope (F9).
+	customRole(t, e, "own-updater", map[string]string{"agents.view": "all", "agents.update": "own"})
+	owner := e.token(e.user("odette", global("own-updater")))
+	post(agentPath, owner).want(http.StatusForbidden)
+	post(poolPath, owner).want(http.StatusForbidden)
+	if n := len(e.audits("agent.update.request")); n != 0 {
+		t.Fatalf("%d update requests recorded for own-scope refusals", n)
+	}
+
 	post("/api/agents/999/update", admin).want(http.StatusNotFound)
 
 	// An agent already on the published version cannot be asked to update.

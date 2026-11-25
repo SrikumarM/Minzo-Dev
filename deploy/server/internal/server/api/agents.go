@@ -388,6 +388,10 @@ func (s *Server) requestAgentUpdate(c *call) error {
 		if err != nil {
 			return err
 		}
+		// agents.update is Ownable, so an Own-scoped caller may update only their own agents.
+		if err := access(c, rbac.AgentsUpdate, "", store.Owns(a.Owner, c.p.User.ID), "agent"); err != nil {
+			return err
+		}
 		rel, err := s.agentRelease(c.ctx(), a.OS, a.Arch, want)
 		if err != nil {
 			return err
@@ -429,6 +433,11 @@ func (s *Server) requestPoolUpdate(c *call) error {
 	}
 	want, err := updateVersionBody(c)
 	if err != nil {
+		return err
+	}
+	// A pool has no per-user owner, and this updates every owner's agents in it, so require
+	// agents.update at All scope; an Own-scoped grant is 403 own_scope (F9).
+	if err := allowed(c, rbac.AgentsUpdate, "", false); err != nil {
 		return err
 	}
 	// Resolved before the transaction opens its cursor: RequestPoolUpdate calls this back while
