@@ -337,6 +337,24 @@ func TestOIDCProviderAdmin(t *testing.T) {
 	}
 }
 
+// TestOIDCProviderMappingNoEscalation checks that a group-to-role mapping is held to the same
+// escalation guard as assigning the role to a user: an auth.manage holder cannot map a group to a
+// role whose grants they do not themselves hold (F2).
+func TestOIDCProviderMappingNoEscalation(t *testing.T) {
+	e := newSSOEnv(t)
+	e.role("authmgr", map[string]string{"auth.manage": "all", "auth.view": "all"})
+	e.role("authviewer", map[string]string{"auth.view": "all"})
+	c := e.session(e.user("mgr", global("authmgr")))
+	// Mapping a group to admin grants Admin on sign-in; the caller cannot cover it.
+	e.do(req{method: "POST", path: "/api/auth/providers", cookie: c, csrf: true, body: map[string]any{
+		"name": "Corp2", "issuer": "https://idp2.example", "clientId": "c", "clientSecret": "s", "enabled": true,
+		"groupClaim": "g", "groupRoles": []map[string]string{{"group": "x", "role": "admin"}}}}).want(http.StatusForbidden)
+	// A role whose only grant the caller holds (auth.view) is allowed.
+	e.do(req{method: "POST", path: "/api/auth/providers", cookie: c, csrf: true, body: map[string]any{
+		"name": "Corp3", "issuer": "https://idp3.example", "clientId": "c", "clientSecret": "s", "enabled": true,
+		"groupClaim": "g", "groupRoles": []map[string]string{{"group": "x", "role": "authviewer"}}}}).want(http.StatusCreated)
+}
+
 func TestRequireSSO(t *testing.T) {
 	e := newSSOEnv(t)
 	dev := e.user("dev.tan")

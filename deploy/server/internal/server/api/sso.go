@@ -198,12 +198,25 @@ func (s *Server) saveOIDCProvider(c *call) error {
 	} else if id == 0 {
 		return badRequest("client secret is required")
 	}
+	// A group-to-role mapping grants that role to whoever signs in with the group, so hold it to the
+	// same escalation and approver guards as assigning the role to a user (ADR 0022). Without this an
+	// auth.manage holder could map a group they control to admin and self-provision Admin.
+	var mapped []store.Assignment
+	for _, g := range p.GroupRoles {
+		mapped = append(mapped, store.Assignment{Role: g.Role, Project: g.Project})
+	}
+	if err := s.coversRoles(c, mapped); err != nil {
+		return err
+	}
 	var old store.OIDCProvider
 	err = s.tx(c, func(tx pgx.Tx) (err error) {
 		if id != 0 {
 			if old, err = store.GetOIDCProvider(c.ctx(), tx, id); err != nil {
 				return err
 			}
+		}
+		if err = approverRole(c, tx, mapped); err != nil {
+			return err
 		}
 		if p.ID, err = store.SaveOIDCProvider(c.ctx(), tx, p); err != nil {
 			return err
