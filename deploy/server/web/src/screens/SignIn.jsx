@@ -130,8 +130,8 @@ export default function SignIn({ session }) {
   );
 }
 
-// SignInPolicy is Sign-in > Policy: the two switches, which save on change, and the policy
-// numbers, which save together. The server refuses a number outside its range whatever the form
+// SignInPolicy is Sign-in > Policy: the two switches and the policy numbers, each group saved
+// together by its own button. The server refuses a number outside its range whatever the form
 // allows (ADR 0057); the form's own min and max only save a round trip.
 export function SignInPolicy({ session }) {
   const poll = usePoll(() => api('/api/auth/settings'), null);
@@ -141,7 +141,7 @@ export function SignInPolicy({ session }) {
       <PageHeader title="Sign-in" description={SIGN_IN_HEADER} />
       <SignInTabs current="policy" session={session} />
       <Panel title="Settings" poll={poll}>
-        {(d) => <Switches d={d} manage={manage} reload={poll.reload} />}
+        {(d) => <Switches key={`${d.requireSso}${d.requireMfa}`} d={d} manage={manage} reload={poll.reload} />}
       </Panel>
       <Panel title="Policy" poll={poll} className="mt-9">
         {(d) => <PolicyForm key={JSON.stringify(d)} d={d} manage={manage} reload={poll.reload} />}
@@ -151,32 +151,39 @@ export function SignInPolicy({ session }) {
 }
 
 function Switches({ d, manage, reload }) {
+  const [form, setForm] = useState({ requireSso: d.requireSso, requireMfa: d.requireMfa });
   const act = useAction();
   const toast = useToast();
-  const save = async (change) => {
-    if (await act.run(() => api('/api/auth/settings', { method: 'PUT', body: change }))) {
-      toast('Sign-in settings saved');
-      reload();
-    }
+  const dirty = form.requireSso !== d.requireSso || form.requireMfa !== d.requireMfa;
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!dirty || !(await act.run(() => api('/api/auth/settings', { method: 'PUT', body: form })))) return;
+    toast('Sign-in settings saved');
+    reload();
   };
   return (
-    <>
+    <form onSubmit={submit} noValidate>
       <label className={CHECK}>
-        <input type="checkbox" disabled={!manage || act.busy} checked={d.requireSso} onChange={(e) => save({ requireSso: e.target.checked })} />
+        <input type="checkbox" disabled={!manage || act.busy} checked={form.requireSso} onChange={(e) => setForm({ ...form, requireSso: e.target.checked })} />
         Require single sign-on for everyone but global Admins
       </label>
       <p className="-mt-2 mb-3.5 ml-6 max-w-[72ch] text-sm text-ink-2">
         While a provider is enabled, other users cannot sign in with a password. Admins keep their password for when the provider is down.
       </p>
       <label className={CHECK}>
-        <input type="checkbox" disabled={!manage || act.busy} checked={d.requireMfa} onChange={(e) => save({ requireMfa: e.target.checked })} />
+        <input type="checkbox" disabled={!manage || act.busy} checked={form.requireMfa} onChange={(e) => setForm({ ...form, requireMfa: e.target.checked })} />
         Require two-step sign-in for local accounts
       </label>
       <p className="-mt-2 mb-3.5 ml-6 max-w-[72ch] text-sm text-ink-2">
         Users who sign in with a password must set up an authenticator app before anything else. Single sign-on users are not asked: their provider decides.
       </p>
       <Diagnostics error={act.error} />
-    </>
+      {manage && (
+        <button type="submit" className="primary" disabled={act.busy || !dirty}>
+          Save settings
+        </button>
+      )}
+    </form>
   );
 }
 
