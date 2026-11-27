@@ -77,8 +77,8 @@ type previewBody struct {
 func TestRetentionRoutes(t *testing.T) {
 	e, _, _ := queueEnv(t)
 	e.s.opts.LogRetentionDays, e.s.opts.ArtifactRetentionDays, e.s.opts.ArtifactKeepRuns = 30, 20, 10
-	e.scopedRole("ret-view", "retention.view all", "pipelines.view all")
-	e.scopedRole("ret-edit", "retention.view all", "retention.edit all", "pipelines.view all")
+	e.scopedRole("ret-view", "retention.view all", "pipelines.view all", "runs.view all")
+	e.scopedRole("ret-edit", "retention.view all", "retention.edit all", "pipelines.view all", "runs.view all")
 	viewer := e.token(e.user("rv", store.Assignment{Role: "ret-view", Project: "platform"}))
 	editor := e.token(e.user("re", store.Assignment{Role: "ret-edit", Project: "platform"}))
 	outsider := e.token(e.user("ro", store.Assignment{Role: "admin", Project: "other"}))
