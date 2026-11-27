@@ -75,6 +75,10 @@ const BARS = [
   ['other', 'fill-idle', 'other'],
 ];
 const HEIGHT = 100;
+// Headroom: bars scale into HEIGHT-TOP so the busiest day meets a faint gridline at TOP rather than
+// kissing the panel edge. preserveAspectRatio="none" stretches the box, so the rule carries
+// vector-effect (as in Spark.jsx) and the peak figure is HTML, not SVG text that would stretch.
+const TOP = 16;
 
 // shortcut: days are the browser's calendar days, not the zone chosen in Preferences, change
 // overviewStats to take a zone when a user on a VDI in another zone needs the two to agree.
@@ -82,20 +86,29 @@ export function TrendChart({ days, capped }) {
   // past a week the label row thins out; the bars themselves scale through the viewBox already.
   const dense = days.length > WEEK;
   const total = (d) => d.ok + d.failed + d.other;
-  const max = Math.max(1, ...days.map(total));
+  const peak = Math.max(0, ...days.map(total));
+  const max = Math.max(1, peak);
   // the spoken summary names a day the same way the labels do, so a weekday never repeats unread
   const says = (d, i) => `${(dense ? dayDate : dayName)(d.at, i === days.length - 1)}: ${d.ok} succeeded, ${d.failed} failed, ${d.other} other`;
   return (
     <figure className="m-0">
-      <div className="border-b border-rule">
+      <div className="relative border-b border-rule">
+        {peak > 0 && (
+          <span className="pointer-events-none absolute right-0 -translate-y-full text-xs tabular-nums text-ink-3" style={{ top: `${TOP}%` }} aria-hidden="true">
+            Peak {peak}
+          </span>
+        )}
         <svg role="img" aria-label={`Runs per day, last ${days.length} days. ${days.map(says).join('. ')}.`} viewBox={`0 0 ${days.length} ${HEIGHT}`} preserveAspectRatio="none" className="block h-36 w-full">
+          {peak > 0 && <line x1="0" y1={TOP} x2={days.length} y2={TOP} strokeWidth="1" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" className="stroke-rule" />}
           {days.map((d, i) => {
             let y = HEIGHT;
             return (
-              <g key={d.at}>
+              <g key={d.at} className="group">
                 <title>{says(d, i)}</title>
+                {/* a full-column backdrop so pointing anywhere in the day lifts it and shows its title */}
+                <rect x={i} y={0} width={1} height={HEIGHT} className="fill-idle opacity-0 group-hover:opacity-10" />
                 {BARS.map(([key, fill]) => {
-                  const h = (d[key] / max) * HEIGHT;
+                  const h = (d[key] / max) * (HEIGHT - TOP);
                   y -= h;
                   return h > 0 ? <rect key={key} x={i + 0.18} y={y} width={0.64} height={h} className={fill} /> : null;
                 })}
