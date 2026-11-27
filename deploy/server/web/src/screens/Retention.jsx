@@ -19,7 +19,21 @@ import { Table } from '../ui/Table.jsx';
 import { Time } from '../ui/Time.jsx';
 import { useToast } from '../ui/Toast.jsx';
 
-const KEPT = 'Pinned runs, an environment’s current deployment, redeploy sources, runs another run uses, unfinished runs and the newest successful run of a pipeline are always kept.';
+const KEPT =
+  'Pinned runs, an environment’s current deployment and its newest kept releases, redeploy sources, runs another run uses, unfinished runs and the newest successful run of a pipeline are always kept.';
+
+// prodMax caps the "Production environments keep" field (ADR 0061).
+const prodMax = 1000;
+
+// parseProd reads the prod-releases field: {value} with null for empty, or {error}. 0 is off, not
+// "no limit", so it has its own parser rather than joining the shared policy FIELDS.
+function parseProd(text) {
+  const t = String(text ?? '').trim();
+  if (t === '') return { value: null };
+  const n = Number(t);
+  if (!Number.isInteger(n) || n < 0 || n > prodMax) return { error: `Production environments keep must be a whole number from 0 to ${prodMax}, or empty to inherit.` };
+  return { value: n };
+}
 
 export default function Retention({ project, session }) {
   const base = `/api/projects/${encodeURIComponent(project)}/retention`;
@@ -32,6 +46,7 @@ export default function Retention({ project, session }) {
         base={base}
         canEdit={session.can('retention.edit', project)}
         clearable
+        prodReleases
         intro="Leave a field empty to inherit it from the default policy. 0 means no limit."
         onSaved={data.reload}
       />
@@ -50,7 +65,7 @@ export function RetentionDefault({ session }) {
   return (
     <>
       <PageHeader title="Retention defaults" description="The policy every project and pipeline inherits until it sets its own." />
-      <PolicyPanel title="Default policy" base="/api/retention/default" canEdit={session.can('retention.defaults.edit')} intro="Runs are kept for ever until a limit is set here or in a project. 0 means no limit." />
+      <PolicyPanel title="Default policy" base="/api/retention/default" canEdit={session.can('retention.defaults.edit')} prodReleases intro="Runs are kept for ever until a limit is set here or in a project. 0 means no limit." />
       {env && (
         <Panel title="Set by the server environment" className="mt-9">
           <p className="mb-2 max-w-[64ch] text-ink-2">
@@ -72,33 +87,49 @@ export function RetentionDefault({ session }) {
 
 // PolicyPanel is the form of the policy at base (GET and PUT base, POST base/preview). canEdit
 // shows Save; clearable adds Remove override for a level that can inherit everything.
-export function PolicyPanel({ title, base, canEdit, clearable, intro, onSaved }) {
+export function PolicyPanel({ title, base, canEdit, clearable, prodReleases, intro, onSaved }) {
   const poll = usePoll(() => api(base), null, [base]);
   return (
     <Panel title={title} poll={poll}>
-      {(d) => <PolicyForm key={JSON.stringify(d.policy)} base={base} d={d} canEdit={canEdit} clearable={clearable} intro={intro} reload={() => (poll.reload(), onSaved?.())} />}
+      {(d) => (
+        <PolicyForm
+          key={JSON.stringify(d.policy)}
+          base={base}
+          d={d}
+          canEdit={canEdit}
+          clearable={clearable}
+          prodReleases={prodReleases}
+          intro={intro}
+          reload={() => (poll.reload(), onSaved?.())}
+        />
+      )}
     </Panel>
   );
 }
 
-function PolicyForm({ base, d, canEdit, clearable, intro, reload }) {
+function PolicyForm({ base, d, canEdit, clearable, prodReleases, intro, reload }) {
   const [form, setForm] = useState(toForm(d.policy));
+  const [prod, setProd] = useState(d.policy.keepProdReleases == null ? '' : String(d.policy.keepProdReleases));
   const [preview, setPreview] = useState(null);
   const save = useAction();
   const dry = useAction();
   const toast = useToast();
   const parsed = toBody(form);
+  const parsedProd = prodReleases ? parseProd(prod) : { value: undefined };
+  const error = parsed.error || parsedProd.error;
   const set = (key) => (e) => {
     setForm({ ...form, [key]: e.target.value });
     setPreview(null);
   };
+  // the policy body: the four shared fields, plus keepProdReleases on the levels that carry it.
+  const body = () => (error ? null : prodReleases ? { ...parsed.body, keepProdReleases: parsedProd.value } : parsed.body);
   // what applies if the form were saved: its own fields over what the level inherits
   const applied = Object.fromEntries(FIELDS.map((f) => [f.key, parsed.body?.[f.key] ?? d.inherited[f.key]]));
 
-  const submit = async (e, body = parsed.body) => {
+  const submit = async (e, b = body()) => {
     e.preventDefault();
-    if (!body || !(await save.run(() => api(base, { method: 'PUT', body })))) return;
-    toast(clearable && Object.values(body).every((v) => v === null) ? 'Override removed' : 'Retention policy saved');
+    if (!b || !(await save.run(() => api(base, { method: 'PUT', body: b })))) return;
+    toast(clearable && Object.values(b).every((v) => v === null) ? 'Override removed' : 'Retention policy saved');
     reload();
   };
   const run = async () => {
@@ -122,22 +153,34 @@ function PolicyForm({ base, d, canEdit, clearable, intro, reload }) {
             />
           </Field>
         ))}
+        {prodReleases && (
+          <Field label="Production environments keep" hint="newest passing releases per production environment">
+            <input
+              type="text"
+              inputMode="numeric"
+              disabled={!canEdit}
+              value={prod}
+              placeholder={`Inherits ${d.inherited.keepProdReleases ?? 1}`}
+              onChange={(e) => (setProd(e.target.value), setPreview(null))}
+            />
+          </Field>
+        )}
       </div>
       <p className="mb-1 max-w-[64ch]" role="status">
-        {parsed.error ? <span className="text-bad">{parsed.error}</span> : describe(applied)}
+        {error ? <span className="text-bad">{error}</span> : describe(applied)}
       </p>
       <p className="mb-3.5 max-w-[64ch] text-sm text-ink-2">{KEPT}</p>
       <Diagnostics error={save.error || dry.error} />
       <div className="flex flex-wrap gap-2">
         {canEdit && (
-          <button type="submit" className="primary" disabled={save.busy || Boolean(parsed.error)}>
+          <button type="submit" className="primary" disabled={save.busy || Boolean(error)}>
             Save policy
           </button>
         )}
         <button type="button" disabled={dry.busy || Boolean(parsed.error)} onClick={run}>
           Preview deletions
         </button>
-        {canEdit && clearable && !Object.values(d.policy).every((v) => v == null) && (
+        {canEdit && clearable && Object.values(d.policy).some((v) => v != null) && (
           <button type="button" className="text" disabled={save.busy} onClick={(e) => submit(e, {})}>
             Remove override
           </button>

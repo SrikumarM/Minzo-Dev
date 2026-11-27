@@ -24,15 +24,19 @@ type Environment struct {
 	Resources  int
 	CreatedBy  *int64 // its owner by plan R18; nil: none
 	CreatedAt  time.Time
+	// KeepReleases is how many of the newest passing releases to this environment are kept, history
+	// and artifacts, past the time and count limits (ADR 0061). nil inherits (the production default
+	// or the built-in 1); 0 keeps nothing beyond the other leases.
+	KeepReleases *int
 }
 
 const environmentCols = `e.id, p.name, e.name, e.position, e.production,
 	(SELECT count(*) FROM environment_resources r WHERE r.environment_id = e.id),
-	e.created_by_user_id, e.created_at FROM environments e JOIN projects p ON p.id = e.project_id`
+	e.created_by_user_id, e.created_at, e.keep_releases FROM environments e JOIN projects p ON p.id = e.project_id`
 
 func scanEnvironment(row pgx.Row) (Environment, error) {
 	var e Environment
-	err := row.Scan(&e.ID, &e.Project, &e.Name, &e.Position, &e.Production, &e.Resources, &e.CreatedBy, &e.CreatedAt)
+	err := row.Scan(&e.ID, &e.Project, &e.Name, &e.Position, &e.Production, &e.Resources, &e.CreatedBy, &e.CreatedAt, &e.KeepReleases)
 	return e, err
 }
 
@@ -77,6 +81,13 @@ func SetEnvironmentProduction(ctx context.Context, db DB, id int64, production b
 		return Environment{}, err
 	}
 	return EnvironmentByID(ctx, db, id)
+}
+
+// SetEnvironmentKeepReleases sets how many of the newest passing releases to environment id are
+// kept (ADR 0061); nil clears the override so the environment inherits again. ErrNotFound: no such
+// environment.
+func SetEnvironmentKeepReleases(ctx context.Context, db DB, id int64, keep *int) error {
+	return affected(db.Exec(ctx, "UPDATE environments SET keep_releases = $2 WHERE id = $1", id, keep))
 }
 
 // EnvironmentIDs returns the ids of every environment of project, in id order, whatever any

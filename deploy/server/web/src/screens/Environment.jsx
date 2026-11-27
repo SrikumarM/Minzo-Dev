@@ -27,18 +27,20 @@ import { list, rollbackFor, sourceRunId } from '../lib/deployments.js';
 import { shortSha } from '../lib/pipelines.js';
 import { shortBranch } from '../lib/run.js';
 
-const TABS = [
-  { id: 'deployments', label: 'Deployments' },
-  { id: 'checks', label: 'Approvals and checks' },
-  { id: 'resources', label: 'Resources' },
-];
-
 const dash = <span className="text-ink-2">-</span>;
 
 export default function Environment({ project, id, session }) {
-  // No route reads one environment, so its name comes from the project's list.
+  // No route reads one environment, so it comes from the project's list.
   const envs = usePoll(() => everyPage(`/api/environments?project=${encodeURIComponent(project)}`), null, [project, id]);
-  const name = envs.data?.items.find((e) => e.id === id)?.name ?? `Environment ${id}`;
+  const env = envs.data?.items.find((e) => e.id === id);
+  const name = env?.name ?? `Environment ${id}`;
+  const canEdit = session.can('environments.edit', project);
+  const tabs = [
+    { id: 'deployments', label: 'Deployments' },
+    { id: 'checks', label: 'Approvals and checks' },
+    { id: 'resources', label: 'Resources' },
+    ...(canEdit ? [{ id: 'settings', label: 'Settings' }] : []),
+  ];
   const [tab, setTab] = useState('deployments');
   return (
     <>
@@ -54,11 +56,54 @@ export default function Environment({ project, id, session }) {
           <PageHeader title={name} />
         </div>
       </div>
-      <Tabs label="Environment views" tabs={TABS} value={tab} onChange={setTab} />
+      <Tabs label="Environment views" tabs={tabs} value={tab} onChange={setTab} />
       {tab === 'deployments' && <Deployments key={id} id={id} env={name} canRollback={session.can('runs.redeploy', project)} />}
       {tab === 'checks' && <ChecksEditor key={id} id={id} env={name} project={project} edit={session.can('environments.checks.edit', project)} roles={session.roles} />}
       {tab === 'resources' && <Resources id={id} env={name} edit={session.can('environments.resources.edit', project)} />}
+      {tab === 'settings' && <Settings key={id} id={id} env={env} onSaved={envs.reload} />}
     </>
+  );
+}
+
+// Settings edits the environment's retention: how many of the newest passing releases to it are
+// kept, their history and artifacts, past the time limit (ADR 0061). Empty inherits the production
+// default; 0 keeps nothing beyond the other leases. The tab shows only to environments.edit.
+function Settings({ id, env, onSaved }) {
+  const [keep, setKeep] = useState(env?.keepReleases == null ? '' : String(env.keepReleases));
+  const act = useAction();
+  const toast = useToast();
+  const text = keep.trim();
+  const n = Number(text);
+  const invalid = text !== '' && (!Number.isInteger(n) || n < 0 || n > 1000);
+  const save = async (e) => {
+    e.preventDefault();
+    if (invalid) return;
+    const ok = await act.run(() => api(`/api/environments/${id}`, { method: 'PATCH', body: { keepReleases: text === '' ? null : n } }));
+    if (ok) {
+      toast('Environment settings saved');
+      onSaved?.();
+    }
+  };
+  return (
+    <Panel title="Retention">
+      <form onSubmit={save} noValidate className="max-w-[48ch]">
+        <Field
+          label="Keep releases"
+          hint="Keep this many of the newest passing releases to this environment — their history and artifacts are kept even past the time limit. Empty inherits the production default; 0 keeps nothing beyond the other leases."
+        >
+          <input type="text" inputMode="numeric" value={keep} placeholder="Inherit" onChange={(e) => setKeep(e.target.value)} />
+        </Field>
+        {invalid && (
+          <p className="mb-1 text-bad" role="alert">
+            Keep releases must be a whole number from 0 to 1000, or empty to inherit.
+          </p>
+        )}
+        <Diagnostics error={act.error} />
+        <button type="submit" className="primary" disabled={act.busy || invalid}>
+          Save settings
+        </button>
+      </form>
+    </Panel>
   );
 }
 

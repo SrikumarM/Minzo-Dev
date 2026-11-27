@@ -226,6 +226,7 @@ Once a day, and at the start of each leader term, the leader prunes artifacts:
   - the newest `MZ_ARTIFACT_KEEP_RUNS` (default 10; `0` keeps none by count) `Succeeded` runs of each pipeline that are neither pull request runs nor redeploy runs;
   - runs that one of those, or a run that has not completed, pinned as a pipeline resource;
   - the newest run of each pipeline whose deployments to an environment all passed, and the run of each environment resource's newest passed lifecycle deployment;
+  - the next newest such runs of an environment, up to its configured **keep releases** count (ADR 0061);
   - runs a person retained with a pin.
 - It never prunes a run that has not completed. A run that a rerun reopened keeps its artifacts while it runs.
 - It prunes the others. Pruning sets `pruned_at` and schedules the object for deletion. A pruned artifact cannot be downloaded, and its run cannot be redeployed.
@@ -244,17 +245,18 @@ The pass deletes each object more than 5 minutes past due, then its row. A key t
 
 ### Retention leases
 
-A lease is a reason a run keeps its artifacts. Since M14e each reason has a name, `GET /api/runs/{id}/leases` lists them, and the run page shows the first in its retention banner ([api/rest.md](api/rest.md#get-apirunsidleases)). There are five kinds:
+A lease is a reason a run keeps its artifacts. Since M14e each reason has a name, `GET /api/runs/{id}/leases` lists them, and the run page shows the first in its retention banner ([api/rest.md](api/rest.md#get-apirunsidleases)). There are six kinds:
 
 | Kind | Stored | The run is kept because | Shown as |
 |---|---|---|---|
 | `pin` | yes, one row per user and run | a person retained it with Retain | `Retained by <user>` |
 | `environment` | no | it is the newest run of its pipeline whose started deployment jobs to an environment all passed, or the run of an environment resource's newest passed lifecycle deployment | `Deployed to <environment>` |
+| `environment_keep` | no | it is one of the next newest such runs, within the environment's **keep releases** count (ADR 0061) | `One of the N newest releases to <environment>` |
 | `redeploy_source` | no | another run is a redeploy of it | `Source of redeploy #N` |
 | `pinned_resource` | no | a run that is kept, a redeploy source, or has not completed pins it as a pipeline resource | `Pinned as a resource by run #N` |
 | `recent` | no | it is one of the newest `MZ_ARTIFACT_KEEP_RUNS` successful runs of its pipeline | `One of the N newest successful runs of <pipeline>` |
 
-The list is in that priority order, with `pin` first, then `environment`, `redeploy_source`, `pinned_resource` and `recent`. A run can hold several.
+The list is in that priority order, with `pin` first, then `environment`, `environment_keep`, `redeploy_source`, `pinned_resource` and `recent`. A run can hold several. The effective keep-releases count is the environment's own `keep_releases`, else the project or global `keep_prod_releases` default when the environment is production, else 1 (the current deployment); so N = 1 keeps exactly today's current deployment and adds no `environment_keep` rows.
 
 **The screen and the pruner share one rule.** The derived kinds are computed by one query that both the daily prune pass and the leases route run, so the lease list cannot say a run is kept while the pruner would prune it, or the other way round. A test runs both over the same data.
 

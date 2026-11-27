@@ -349,8 +349,11 @@ Four settings stay environment variables and keep their meaning: `MZ_LOG_RETENTI
 | `keepDays`: days a run is kept after it finishes | `0`, no limit | new |
 | `cacheDays`: days a cache entry is kept after its save | `7` | the fixed 7 days of the cache expiry |
 | `cacheMaxMb`: size one pipeline's cache may reach | `0`, no limit | new; the least recently used entries go first |
+| `keepProdReleases`: newest passing releases a production environment keeps (project and global only) | `1`, the current deployment | new (ADR 0061, migration 0046) |
 
 An upgrade changes nothing until a policy sets a limit: runs are kept for ever and cache entries expire after 7 days, as before. A run is deleted only when it is beyond the newest `keepRuns` of its pipeline **and** older than `keepDays` (a field at `0` does not limit); pins, an environment's current deployment, redeploy sources, runs another run reads, unfinished runs and the newest successful run of each pipeline are never deleted ([artifacts-and-redeploy.md](artifacts-and-redeploy.md#retention-policy)). The environment variables above still apply to the logs and artifacts of the runs the policy keeps; the policy cannot override them per project. The Retention defaults screen shows their values read-only.
+
+**Keep releases per environment (ADR 0061, migration 0046).** Besides the current deployment, an environment keeps the newest `keepReleases` passing releases — their run history **and** their artifacts — past both limits above. It is set per environment (Environment settings), empty to inherit. The inherited value is `keepProdReleases` at the project then the global level when the environment is production, else the built-in floor `1`, so an upgraded server keeps exactly today's current deployment until an operator raises it; `0` keeps nothing beyond the other leases. A release is a run whose started deployment jobs to the environment all passed.
 
 ### Database backups (migration 0029)
 

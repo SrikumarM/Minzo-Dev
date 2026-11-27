@@ -309,7 +309,7 @@ export const artifactsLine = (n) => (n > 0 ? count(n, 'artifact', 'artifacts') :
 
 // --- retention leases (design 4)
 
-const LEASE_ORDER = ['pin', 'environment', 'redeploy_source', 'pinned_resource', 'recent'];
+const LEASE_ORDER = ['pin', 'environment', 'environment_keep', 'redeploy_source', 'pinned_resource', 'recent'];
 
 // sortLeases puts leases in priority order (the server already does; this keeps the banner right if it changes).
 export const sortLeases = (items) => [...items].sort((a, b) => LEASE_ORDER.indexOf(a.kind) - LEASE_ORDER.indexOf(b.kind));

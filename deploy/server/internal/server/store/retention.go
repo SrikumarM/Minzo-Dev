@@ -17,12 +17,17 @@ type Policy struct {
 	KeepDays   *int // days after its finish a run is kept
 	CacheDays  *int // days after its save a cache entry is kept
 	CacheMaxMB *int // size a pipeline's cache may grow to; the least recently used entries go first
+	// KeepProdReleases is the project- and global-level default for the newest passing releases a
+	// production environment keeps (ADR 0061); an environment's own keep_releases overrides it. It
+	// has no meaning at the pipeline level. 0 is "off"; the built-in default is 1.
+	KeepProdReleases *int
 }
 
 func intp(n int) *int { return &n }
 
-// DefaultPolicy is below the global row: runs are kept for ever, a cache entry 7 days (R14).
-var DefaultPolicy = Policy{KeepRuns: intp(0), KeepDays: intp(0), CacheDays: intp(7), CacheMaxMB: intp(0)}
+// DefaultPolicy is below the global row: runs are kept for ever, a cache entry 7 days (R14), and a
+// production environment keeps its current deployment (KeepProdReleases 1, ADR 0061).
+var DefaultPolicy = Policy{KeepRuns: intp(0), KeepDays: intp(0), CacheDays: intp(7), CacheMaxMB: intp(0), KeepProdReleases: intp(1)}
 
 // Over returns p with each nil field taken from parent.
 func (p Policy) Over(parent Policy) Policy {
@@ -33,12 +38,12 @@ func (p Policy) Over(parent Policy) Policy {
 		return b
 	}
 	return Policy{pick(p.KeepRuns, parent.KeepRuns), pick(p.KeepDays, parent.KeepDays), pick(p.CacheDays, parent.CacheDays),
-		pick(p.CacheMaxMB, parent.CacheMaxMB)}
+		pick(p.CacheMaxMB, parent.CacheMaxMB), pick(p.KeepProdReleases, parent.KeepProdReleases)}
 }
 
 // Empty reports whether p sets nothing.
 func (p Policy) Empty() bool {
-	return p.KeepRuns == nil && p.KeepDays == nil && p.CacheDays == nil && p.CacheMaxMB == nil
+	return p.KeepRuns == nil && p.KeepDays == nil && p.CacheDays == nil && p.CacheMaxMB == nil && p.KeepProdReleases == nil
 }
 
 // RetentionScope names the level of a policy: the zero value is the global default, Project alone a
@@ -65,8 +70,8 @@ func (s RetentionScope) key() int64 {
 // PolicyAt returns the policy stored at scope, empty when none is.
 func PolicyAt(ctx context.Context, db DB, s RetentionScope) (Policy, error) {
 	var p Policy
-	err := db.QueryRow(ctx, `SELECT keep_runs, keep_days, cache_days, cache_max_mb FROM retention_policies WHERE `+s.where(), s.key()).
-		Scan(&p.KeepRuns, &p.KeepDays, &p.CacheDays, &p.CacheMaxMB)
+	err := db.QueryRow(ctx, `SELECT keep_runs, keep_days, cache_days, cache_max_mb, keep_prod_releases FROM retention_policies WHERE `+s.where(), s.key()).
+		Scan(&p.KeepRuns, &p.KeepDays, &p.CacheDays, &p.CacheMaxMB, &p.KeepProdReleases)
 	if one(err) == ErrNotFound {
 		return Policy{}, nil
 	}
@@ -93,11 +98,11 @@ func SetPolicy(ctx context.Context, db DB, s RetentionScope, p Policy, user int6
 	if user != 0 {
 		by = &user
 	}
-	_, err := db.Exec(ctx, `INSERT INTO retention_policies (project_id, pipeline_id, keep_runs, keep_days, cache_days, cache_max_mb, updated_by_user_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT `+target+` DO UPDATE SET keep_runs = excluded.keep_runs,
+	_, err := db.Exec(ctx, `INSERT INTO retention_policies (project_id, pipeline_id, keep_runs, keep_days, cache_days, cache_max_mb, keep_prod_releases, updated_by_user_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT `+target+` DO UPDATE SET keep_runs = excluded.keep_runs,
 		keep_days = excluded.keep_days, cache_days = excluded.cache_days, cache_max_mb = excluded.cache_max_mb,
-		updated_at = now(), updated_by_user_id = excluded.updated_by_user_id`,
-		project, pipeline, p.KeepRuns, p.KeepDays, p.CacheDays, p.CacheMaxMB, by)
+		keep_prod_releases = excluded.keep_prod_releases, updated_at = now(), updated_by_user_id = excluded.updated_by_user_id`,
+		project, pipeline, p.KeepRuns, p.KeepDays, p.CacheDays, p.CacheMaxMB, p.KeepProdReleases, by)
 	return err
 }
 

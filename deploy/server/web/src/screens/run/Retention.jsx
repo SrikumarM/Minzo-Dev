@@ -35,7 +35,7 @@ export function RetentionBanner({ leases, onView }) {
   );
 }
 
-const KIND = { pin: 'Pin', environment: 'Environment', redeploy_source: 'Redeploy', pinned_resource: 'Resource', recent: 'Recent runs' };
+const KIND = { pin: 'Pin', environment: 'Environment', environment_keep: 'Kept release', redeploy_source: 'Redeploy', pinned_resource: 'Resource', recent: 'Recent runs' };
 
 export function LeasesDialog({ runId, title, onClose, onChange }) {
   const session = useSession();

@@ -31,7 +31,7 @@ const maxPinNote = 200
 // leaseJSON is one reason a run keeps its artifacts and logs. ID is null for a derived lease.
 type leaseJSON struct {
 	ID          *int64  `json:"id"`
-	Kind        string  `json:"kind"` // pin, recent, environment, redeploy_source or pinned_resource
+	Kind        string  `json:"kind"` // pin, recent, environment, environment_keep, redeploy_source or pinned_resource
 	Holder      string  `json:"holder"`
 	HolderRunID *int64  `json:"holderRunId"` // the run that holds a redeploy_source or pinned_resource lease
 	Label       string  `json:"label"`
@@ -56,6 +56,8 @@ func leaseLabel(l store.Lease, r store.Run, keep int, seen bool) (holder, label 
 		return r.Pipeline, fmt.Sprintf("One of the %d newest successful runs of %s", keep, r.Pipeline)
 	case store.LeaseEnvironment:
 		return l.Ref, "Deployed to " + l.Ref
+	case store.LeaseEnvironmentKeep:
+		return l.Ref, fmt.Sprintf("One of the %d newest releases to %s", l.Keep, l.Ref)
 	case store.LeaseRedeploySource:
 		if !seen {
 			return "", "Source of a redeploy"

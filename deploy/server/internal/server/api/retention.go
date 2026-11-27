@@ -32,20 +32,24 @@ func (s *Server) retentionRoutes() []route {
 
 // Limits of a policy field.
 const (
-	maxKeepRuns   = 100_000
-	maxDays       = 3650
-	maxCacheMaxMB = 10_000_000
+	maxKeepRuns       = 100_000
+	maxDays           = 3650
+	maxCacheMaxMB     = 10_000_000
+	maxKeepProdReleas = 1000
 	// previewMax is the most candidates the dry run counts; previewItems the most it lists.
 	previewMax   = 10_000
 	previewItems = 100
 )
 
-// policyJSON is a policy level: null inherits, 0 is no limit.
+// policyJSON is a policy level: null inherits, 0 is no limit (keepProdReleases: 0 is off).
 type policyJSON struct {
 	KeepRuns   *int `json:"keepRuns"`
 	KeepDays   *int `json:"keepDays"`
 	CacheDays  *int `json:"cacheDays"`
 	CacheMaxMB *int `json:"cacheMaxMb"`
+	// KeepProdReleases is the default newest passing releases a production environment keeps (ADR
+	// 0061). It lives on the project and global levels only; a pipeline body may not set it.
+	KeepProdReleases *int `json:"keepProdReleases"`
 }
 
 func (p policyJSON) store() store.Policy { return store.Policy(p) }
@@ -57,7 +61,8 @@ func (p policyJSON) validate() error {
 		name string
 		v    *int
 		max  int
-	}{{"keepRuns", p.KeepRuns, maxKeepRuns}, {"keepDays", p.KeepDays, maxDays}, {"cacheDays", p.CacheDays, maxDays}, {"cacheMaxMb", p.CacheMaxMB, maxCacheMaxMB}} {
+	}{{"keepRuns", p.KeepRuns, maxKeepRuns}, {"keepDays", p.KeepDays, maxDays}, {"cacheDays", p.CacheDays, maxDays},
+		{"cacheMaxMb", p.CacheMaxMB, maxCacheMaxMB}, {"keepProdReleases", p.KeepProdReleases, maxKeepProdReleas}} {
 		if f.v != nil && (*f.v < 0 || *f.v > f.max) {
 			return badRequest("%s must be an integer from 0 to %d; leave it out to inherit", f.name, f.max)
 		}
@@ -212,6 +217,10 @@ func (s *Server) setRetention(c *call, scope store.RetentionScope, target string
 	}
 	if err := b.validate(); err != nil {
 		return err
+	}
+	// keepProdReleases is a production-environment default; a pipeline has no such setting.
+	if scope.Pipeline != 0 && b.KeepProdReleases != nil {
+		return badRequest("keepProdReleases is set on the project or the default policy, not a pipeline")
 	}
 	err := s.tx(c, func(tx pgx.Tx) error {
 		before, err := store.PolicyAt(c.ctx(), tx, scope)

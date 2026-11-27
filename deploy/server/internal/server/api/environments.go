@@ -3,15 +3,20 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"minzo.dev/minzo/internal/server/checks"
 	"minzo.dev/minzo/internal/server/rbac"
 	"minzo.dev/minzo/internal/server/store"
 )
+
+// maxKeepReleases caps a per-environment keep_releases (ADR 0061).
+const maxKeepReleases = 1000
 
 type environmentJSON struct {
 	ID      int64  `json:"id"`
@@ -26,6 +31,9 @@ type environmentJSON struct {
 	Production bool   `json:"production"`
 	Resources  int    `json:"resources"`
 	CreatedAt  string `json:"createdAt"`
+	// KeepReleases is how many of the newest passing releases to this environment are kept (ADR
+	// 0061); null inherits, 0 is off.
+	KeepReleases *int `json:"keepReleases"`
 	// LastDeployment is the newest deployment to it of a run the caller may see; nil: never
 	// deployed (plan R87).
 	LastDeployment *deploymentJSON `json:"lastDeployment"`
@@ -33,7 +41,7 @@ type environmentJSON struct {
 
 func toEnvironment(e store.Environment) environmentJSON {
 	return environmentJSON{ID: e.ID, Project: e.Project, Name: e.Name, Position: e.Position, Production: e.Production,
-		Resources: e.Resources, CreatedAt: ts(e.CreatedAt)}
+		Resources: e.Resources, CreatedAt: ts(e.CreatedAt), KeepReleases: e.KeepReleases}
 }
 
 // deploymentJSON is one deployment job to an environment (plan R89).
@@ -186,19 +194,36 @@ func (s *Server) createEnvironment(c *call) error {
 	return nil
 }
 
-// updateEnvironment sets an environment's production flag. That flag, not the environment's name,
-// is what the dashboard counts production deploys by, and migration 0039 could only guess it from
-// the name: a project whose production environment answers to none of the four names it knows came
-// out of the upgrade with the flag nowhere, and before this route only SQL could say so. The name
-// stays as created, and the position moves through the order route, which takes the whole path at
-// once.
+// updateEnvironment sets an environment's production flag and its keep_releases (ADR 0061), each
+// optional; the body must carry at least one. production, not the environment's name, is what the
+// dashboard counts production deploys by, and migration 0039 could only guess it from the name: a
+// project whose production environment answers to none of the four names it knows came out of the
+// upgrade with the flag nowhere, and before this route only SQL could say so. keepReleases is a
+// raw message so an absent key (leave it alone) is told apart from null (inherit) and a number.
+// The name stays as created, and the position moves through the order route, which takes the whole
+// path at once.
 func (s *Server) updateEnvironment(c *call) error {
-	var b struct{ Production *bool }
+	var b struct {
+		Production   *bool            `json:"production"`
+		KeepReleases *json.RawMessage `json:"keepReleases"`
+	}
 	if err := decode(c, &b); err != nil {
 		return err
 	}
-	if b.Production == nil {
-		return badRequest("send production")
+	var keep *int
+	keepSet := b.KeepReleases != nil
+	if keepSet && strings.TrimSpace(string(*b.KeepReleases)) != "null" {
+		var n int
+		if err := json.Unmarshal(*b.KeepReleases, &n); err != nil {
+			return badRequest("keepReleases must be a whole number or null")
+		}
+		if n < 0 || n > maxKeepReleases {
+			return badRequest("keepReleases must be an integer from 0 to %d, or null to inherit", maxKeepReleases)
+		}
+		keep = &n
+	}
+	if b.Production == nil && !keepSet {
+		return badRequest("send production or keepReleases")
 	}
 	e, err := s.pathEnvironment(c, rbac.EnvironmentsEdit)
 	if err != nil {
@@ -206,11 +231,21 @@ func (s *Server) updateEnvironment(c *call) error {
 	}
 	var out store.Environment
 	err = s.tx(c, func(tx pgx.Tx) (err error) {
-		if out, err = store.SetEnvironmentProduction(c.ctx(), tx, e.ID, *b.Production); err != nil {
+		if b.Production != nil {
+			if _, err = store.SetEnvironmentProduction(c.ctx(), tx, e.ID, *b.Production); err != nil {
+				return err
+			}
+		}
+		if keepSet {
+			if err = store.SetEnvironmentKeepReleases(c.ctx(), tx, e.ID, keep); err != nil {
+				return err
+			}
+		}
+		if out, err = store.EnvironmentByID(c.ctx(), tx, e.ID); err != nil {
 			return err
 		}
 		return c.audit(tx, "environment.update", "environment", itoa(out.ID), map[string]any{"project": out.Project,
-			"name": out.Name, "production": out.Production})
+			"name": out.Name, "production": out.Production, "keepReleases": out.KeepReleases})
 	})
 	if errors.Is(err, store.ErrNotFound) {
 		return notFound("environment")

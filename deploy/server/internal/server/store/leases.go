@@ -18,11 +18,12 @@ var ErrTooMany = errors.New("too many")
 
 // Lease kinds. A pin is stored in run_leases; the others are derived by derivedLeases.
 const (
-	LeasePin            = "pin"
-	LeaseRecent         = "recent"
-	LeaseEnvironment    = "environment"
-	LeaseRedeploySource = "redeploy_source"
-	LeasePinnedResource = "pinned_resource"
+	LeasePin             = "pin"
+	LeaseRecent          = "recent"
+	LeaseEnvironment     = "environment"
+	LeaseEnvironmentKeep = "environment_keep"
+	LeaseRedeploySource  = "redeploy_source"
+	LeasePinnedResource  = "pinned_resource"
 )
 
 // derivedLeases is the one definition of why a run keeps its artifacts and logs besides a pin,
@@ -34,11 +35,18 @@ const (
 //
 //   - recent: the newest $2 selectable Succeeded runs of the pipeline (R31).
 //   - environment: ref is the environment; the newest run of its pipeline whose started deployment
-//     jobs to it all passed, and for each environment resource the run of its newest passed
-//     lifecycle dispatch.
+//     jobs to it all passed (rank 1, the current deployment), and for each environment resource the
+//     run of its newest passed lifecycle dispatch.
+//   - environment_keep: ranks 2..N of the same ranking, the extra releases ADR 0061 keeps. n is the
+//     effective N per (pipeline, environment): environments.keep_releases, else keep_prod_releases
+//     at the project then the global level when the environment is production, else 1. Rank 1 is
+//     always included (as environment), so N=1 (the default) yields no environment_keep rows and
+//     the pre-ADR behaviour is unchanged; N=0 still keeps the current deployment.
 //   - redeploy_source: by_run_id is the redeploy run.
 //   - pinned_resource: by_run_id is the kept, redeploy-source or unfinished run that pins it as a
 //     pipeline resource.
+//
+// held has a fifth column n: the effective N on an environment_keep row, NULL otherwise.
 func derivedLeases(one string) string {
 	pipeline, after := "", ""
 	eq := func(string) string { return "true" }
@@ -51,21 +59,29 @@ func derivedLeases(one string) string {
 			FROM runs r WHERE r.result = 'Succeeded' AND ` + selectable + pipeline + `) k WHERE n <= $2),
 		guard AS (SELECT id FROM keep UNION SELECT redeploy_of_run_id FROM runs WHERE redeploy_of_run_id IS NOT NULL
 			UNION SELECT id FROM runs WHERE status <> 'completed'),
+		env_rel AS (
+			SELECT ok.run_id, ok.env,
+				row_number() OVER (PARTITION BY ok.pipeline_id, ok.env ORDER BY ok.run_id DESC) AS rn,
+				coalesce(en.keep_releases, CASE WHEN en.production THEN coalesce(jp.keep_prod_releases, gp.keep_prod_releases) END, 1) AS keep_n
+			FROM (
+				SELECT j.run_id, r.pipeline_id, j.environment AS env FROM run_jobs j JOIN runs r ON r.id = j.run_id
+				WHERE j.kind = 'deployment' AND j.started_at IS NOT NULL AND j.superseded_at IS NULL` + pipeline + `
+				GROUP BY j.run_id, r.pipeline_id, j.environment
+				HAVING bool_and(coalesce(j.result IN ('Succeeded', 'SucceededWithIssues'), false))) ok
+			JOIN pipelines pl ON pl.id = ok.pipeline_id
+			LEFT JOIN environments en ON en.project_id = pl.project_id AND en.name = ok.env
+			LEFT JOIN retention_policies jp ON jp.project_id = pl.project_id
+			LEFT JOIN retention_policies gp ON gp.project_id IS NULL AND gp.pipeline_id IS NULL),
 		held AS (
-			SELECT id AS run_id, 'recent' AS kind, NULL::bigint AS by_run_id, NULL::text AS ref FROM keep WHERE ` + eq("id") + `
-			UNION ALL SELECT redeploy_of_run_id, 'redeploy_source', id, NULL FROM runs
+			SELECT id AS run_id, 'recent' AS kind, NULL::bigint AS by_run_id, NULL::text AS ref, NULL::bigint AS n FROM keep WHERE ` + eq("id") + `
+			UNION ALL SELECT redeploy_of_run_id, 'redeploy_source', id, NULL, NULL FROM runs
 				WHERE redeploy_of_run_id IS NOT NULL AND ` + eq("redeploy_of_run_id") + `
-			UNION ALL SELECT (e.value ->> 'run')::bigint, 'pinned_resource', p.id, NULL
+			UNION ALL SELECT (e.value ->> 'run')::bigint, 'pinned_resource', p.id, NULL, NULL
 				FROM runs p JOIN guard g ON g.id = p.id, jsonb_each(p.resources) e
 				WHERE jsonb_typeof(e.value -> 'run') = 'number' AND ` + eq("(e.value ->> 'run')::bigint") + after + `
-			UNION ALL SELECT x.run_id, 'environment', NULL, x.env FROM (
-				SELECT DISTINCT ON (pipeline_id, environment) run_id, environment AS env FROM (
-					SELECT j.run_id, r.pipeline_id, j.environment FROM run_jobs j JOIN runs r ON r.id = j.run_id
-					WHERE j.kind = 'deployment' AND j.started_at IS NOT NULL AND j.superseded_at IS NULL` + pipeline + `
-					GROUP BY j.run_id, r.pipeline_id, j.environment
-					HAVING bool_and(coalesce(j.result IN ('Succeeded', 'SucceededWithIssues'), false))) ok
-				ORDER BY pipeline_id, environment, run_id DESC) x WHERE ` + eq("x.run_id") + `
-			UNION ALL SELECT l.run_id, 'environment', NULL, en.name FROM environment_resources er
+			UNION ALL SELECT run_id, CASE WHEN rn = 1 THEN 'environment' ELSE 'environment_keep' END, NULL, env, keep_n
+				FROM env_rel WHERE (rn = 1 OR rn <= keep_n) AND ` + eq("run_id") + `
+			UNION ALL SELECT l.run_id, 'environment', NULL, en.name, NULL FROM environment_resources er
 				JOIN environments en ON en.id = er.environment_id,
 				LATERAL (SELECT d.run_id FROM dispatches d WHERE d.environment_resource_id = er.id AND d.hook = 'lifecycle'
 					AND d.result IN ('Succeeded', 'SucceededWithIssues') AND d.run_id IS NOT NULL ORDER BY d.id DESC LIMIT 1) l
@@ -78,19 +94,20 @@ type Lease struct {
 	Kind      string
 	ByRunID   int64      // redeploy_source and pinned_resource: the run that holds it
 	ByNumber  int64      // that run's number in its pipeline
-	Ref       string     // environment: its name
+	Ref       string     // environment and environment_keep: its name
 	CreatedAt *time.Time // a pin's
 	UserID    int64      // a pin's creator
 	User      string     // that user's display name, else username
 	Note      string
+	Keep      int64 // environment_keep: the effective N kept for the environment (ADR 0061); 0 otherwise
 }
 
 const pinCols = `SELECT l.id, 'pin', 0, 0, '', l.created_at, l.created_by_user_id,
-	coalesce(nullif(u.display_name, ''), u.username), l.note FROM run_leases l JOIN users u ON u.id = l.created_by_user_id`
+	coalesce(nullif(u.display_name, ''), u.username), l.note, 0 FROM run_leases l JOIN users u ON u.id = l.created_by_user_id`
 
 func scanLease(row pgx.CollectableRow) (Lease, error) {
 	var l Lease
-	err := row.Scan(&l.ID, &l.Kind, &l.ByRunID, &l.ByNumber, &l.Ref, &l.CreatedAt, &l.UserID, &l.User, &l.Note)
+	err := row.Scan(&l.ID, &l.Kind, &l.ByRunID, &l.ByNumber, &l.Ref, &l.CreatedAt, &l.UserID, &l.User, &l.Note, &l.Keep)
 	return l, err
 }
 
@@ -107,9 +124,9 @@ func RunLeases(ctx context.Context, db DB, id int64, keep int) ([]Lease, error) 
 	}
 	rows, err = db.Query(ctx, `WITH `+derivedLeases("$1::bigint")+`
 		SELECT NULL::bigint, h.kind, coalesce(h.by_run_id, 0), coalesce(b.number, 0), coalesce(h.ref, ''),
-			NULL::timestamptz, 0::bigint, '', ''
+			NULL::timestamptz, 0::bigint, '', '', coalesce(h.n, 0)
 		FROM held h LEFT JOIN runs b ON b.id = h.by_run_id WHERE h.run_id = $1
-		ORDER BY array_position(ARRAY['environment', 'redeploy_source', 'pinned_resource', 'recent'], h.kind), h.by_run_id, h.ref`,
+		ORDER BY array_position(ARRAY['environment', 'environment_keep', 'redeploy_source', 'pinned_resource', 'recent'], h.kind), h.by_run_id, h.ref`,
 		id, keep)
 	if err != nil {
 		return nil, err

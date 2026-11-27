@@ -71,7 +71,7 @@ The catalogue is fixed by the product (`internal/server/rbac/catalogue.go`), in 
 | `approvals.decide` | Approvals | Approve or reject releases | Project |  | All |  |  |  | All |  |
 | `environments.view` | Environments | View environments | Project | yes | All | All | All |  | All | All |
 | `environments.create` | Environments | Create environments | Project | yes | All |  |  |  |  |  |
-| `environments.edit` | Environments | Reorder the delivery path and set the production flag | Project | yes | All |  |  |  |  |  |
+| `environments.edit` | Environments | Reorder the delivery path, set the production flag, and set an environment's keep-releases count | Project | yes | All |  |  |  |  |  |
 | `environments.checks.edit` | Environments | Edit approvals and checks | Project | yes | All |  |  |  |  |  |
 | `environments.resources.edit` | Environments | Edit and remove resources | Project | yes | All |  |  |  |  |  |
 | `templates.view` | Templates | View template libraries and their history | Global | yes | All | All | All | Own | All | All |
@@ -294,7 +294,7 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `GET /api/retention/default` | `retention.view` anywhere |
 | `PUT /api/retention/default`, `POST /api/retention/default/preview` | `retention.defaults.edit`, judged on a global assignment only |
 | `GET /api/projects/{p}/retention`, `POST …/retention/preview`, and the same under `…/pipelines/{id}` | `retention.view` in `{p}`; a pipeline route also needs the pipeline visible under `pipelines.view` |
-| `PUT /api/projects/{p}/retention`, `PUT …/pipelines/{id}/retention` | `retention.edit` in `{p}`; every change writes `retention.update` to the audit log |
+| `PUT /api/projects/{p}/retention`, `PUT …/pipelines/{id}/retention` | `retention.edit` in `{p}`; every change writes `retention.update` to the audit log. `keepProdReleases` (ADR 0061) joins the project and global bodies under the same permissions; a pipeline body may not set it |
 
 ## Migration from M14
 
@@ -321,6 +321,8 @@ Migration `0011_access.sql` keeps `admin`, `release_manager`, `developer` and `v
 Admin needs no rows: it holds every catalogue permission.
 
 `environments.edit` came later than this table (migration 0041) and is granted to every role that holds `environments.create`, at the same scope, so a role that once held `environments.manage` can reorder a delivery path and set the production flag as well. Of the built-in roles only Admin is affected.
+
+Per-environment release retention (ADR 0061) adds **no permission**: an environment's keep-releases count reuses `environments.edit`, and the production `keepProdReleases` default reuses `retention.edit` (project) and `retention.defaults.edit` (global).
 
 ## Retention pins
 
