@@ -436,6 +436,174 @@
   }
 }
 
+/* ---- The dashboard's run-trend chart (ui/Widgets.jsx TrendChart): HTML flex bars with rounded
+   gradient tops, a dashed peak line with headroom above the busiest day, and a hover/focus tooltip,
+   all from the tokens. Each series is a gradient from its signal colour to a darker shade, so a bar
+   reads in both themes; colour is never the only signal (the tooltip and legend carry the counts as
+   text). The base layer's reduced-motion rules already turn off the rise and the hover moves. ---- */
+@layer components {
+  .trend-plot {
+    position: relative;
+    height: 210px;
+  }
+  @media (max-width: 559.98px) {
+    .trend-plot {
+      height: 180px;
+    }
+  }
+  /* the dashed line the busiest day meets, with its figure at the right end */
+  .trend-gridline {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 14%;
+    border-top: 1px dashed var(--edge);
+    pointer-events: none;
+  }
+  .trend-gridline span {
+    position: absolute;
+    right: 0;
+    bottom: 4px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ink-3);
+    font-variant-numeric: tabular-nums;
+  }
+  .trend-baseline {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    border-top: 1px solid var(--edge);
+  }
+  .trend-bars {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+  }
+  .trend-col {
+    position: relative;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    border-radius: var(--radius-panel);
+  }
+  /* a faint full-column backdrop, so pointing or focusing anywhere in the day lifts it */
+  .trend-col::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: var(--radius-panel);
+    background: var(--ink);
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+  .trend-col:hover::before,
+  .trend-col:focus-visible::before {
+    opacity: 0.045;
+  }
+  .trend-stack {
+    position: relative;
+    width: clamp(6px, 58%, 30px);
+    display: flex;
+    flex-direction: column-reverse;
+    border-radius: 8px 8px 3px 3px;
+    overflow: hidden;
+    transform-origin: bottom;
+    /* backwards, not both: both would pin transform at scaleY(1) and swallow the hover lift */
+    animation: trend-rise 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+    animation-delay: calc(var(--i) * 14ms);
+    transition: transform 0.15s, filter 0.15s;
+  }
+  .trend-col:hover .trend-stack,
+  .trend-col:focus-visible .trend-stack {
+    transform: translateY(-2px);
+    filter: saturate(1.15) brightness(1.04);
+  }
+  .trend-stack.trend-empty {
+    height: 3px !important;
+    background: var(--tint);
+    border-radius: 99px;
+    animation: none;
+  }
+  .trend-stack > div {
+    min-height: 0;
+  }
+  /* a hairline the panel colour between two stacked segments; it points down, into the segment that
+     painted first, because column-reverse flips the layout but not the paint order */
+  .trend-stack > div + div {
+    box-shadow: 0 1.5px 0 var(--panel);
+  }
+  .trend-seg-ok {
+    background: linear-gradient(180deg, var(--ok), color-mix(in srgb, var(--ok) 72%, #000));
+  }
+  .trend-seg-bad {
+    background: linear-gradient(180deg, var(--bad), color-mix(in srgb, var(--bad) 72%, #000));
+  }
+  .trend-seg-other {
+    background: linear-gradient(180deg, var(--idle), color-mix(in srgb, var(--idle) 72%, #000));
+  }
+  .trend-today .trend-stack {
+    box-shadow: 0 0 0 1.5px var(--live), 0 6px 18px -4px color-mix(in srgb, var(--live) 55%, transparent);
+  }
+  @keyframes trend-rise {
+    from {
+      transform: scaleY(0);
+      opacity: 0.4;
+    }
+    to {
+      transform: scaleY(1);
+      opacity: 1;
+    }
+  }
+  /* the hover/focus tooltip, edge-clamped to the left for the first two days and the right for the
+     last two so it never spills past the plot */
+  .trend-tip {
+    position: absolute;
+    bottom: calc(100% + 8px);
+    left: 50%;
+    transform: translate(-50%, 4px);
+    z-index: 5;
+    min-width: 138px;
+    padding: 10px 12px;
+    border-radius: var(--radius-panel);
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.12s, transform 0.12s;
+    background: var(--panel);
+    border: 1px solid var(--edge);
+    box-shadow: var(--shadow-float);
+    font-size: 12px;
+    color: var(--ink-2);
+    text-align: left;
+    white-space: nowrap;
+  }
+  .trend-tip-l .trend-tip {
+    left: 0;
+    transform: translate(0, 4px);
+  }
+  .trend-tip-r .trend-tip {
+    left: auto;
+    right: 0;
+    transform: translate(0, 4px);
+  }
+  .trend-col:hover .trend-tip,
+  .trend-col:focus-visible .trend-tip {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+  .trend-tip-l:hover .trend-tip,
+  .trend-tip-l:focus-visible .trend-tip {
+    transform: translate(0, 0);
+  }
+  .trend-tip-r:hover .trend-tip,
+  .trend-tip-r:focus-visible .trend-tip {
+    transform: translate(0, 0);
+  }
+}
+
 /* ---- The log pane (M14e, jobs view): tokens and classes for screens/run/JobPane.jsx and StepLog.jsx.
    The pane is dark in both themes, so these hold one value for both. ---- */
 :root {

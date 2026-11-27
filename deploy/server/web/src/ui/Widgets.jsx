@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Widgets for the all-projects Dashboard (ADR 0046): figures and two small charts drawn as inline
-// SVG, from the tokens, with no chart library. Colour is never the only signal: each chart has the
-// counts as text beside it and a spoken summary.
+// Widgets for the all-projects Dashboard (ADR 0046): figures, the trend chart as HTML/CSS flex bars
+// (its look lives in app.css) and a pool bar as inline SVG, all from the tokens with no chart
+// library. Colour is never the only signal: each chart has the counts as text beside it and a
+// spoken summary.
 // StatTiles({cols, children}): the grid of tiles, a description list; cols is how many stand in a
 // row once there is room for them (6 on the all-projects Overview, 5 on a project's Dashboard).
 // StatTile({label, value, note, tone, delta, trend, spark, format}): one figure with its label and a
@@ -69,76 +70,87 @@ const dayName = (at, last) => (last ? 'Today' : new Date(at).toLocaleDateString(
 // chart is ticked weekly by date, counting back from today so the last bar is always labelled.
 const dayDate = (at, last) => (last ? 'Today' : new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }));
 const WEEK = 7;
-const BARS = [
-  ['ok', 'fill-ok', 'succeeded'],
-  ['failed', 'fill-bad', 'failed'],
-  ['other', 'fill-idle', 'other'],
+// [data key, word, the token dot shared by the tooltip and the legend, the segment's gradient class]
+const SERIES = [
+  ['ok', 'succeeded', 'bg-ok', 'trend-seg-ok'],
+  ['failed', 'failed', 'bg-bad', 'trend-seg-bad'],
+  ['other', 'other', 'bg-idle', 'trend-seg-other'],
 ];
-const HEIGHT = 100;
-// Headroom: bars scale into HEIGHT-TOP so the busiest day meets a faint gridline at TOP rather than
-// kissing the panel edge. preserveAspectRatio="none" stretches the box, so the rule carries
-// vector-effect (as in Spark.jsx) and the peak figure is HTML, not SVG text that would stretch.
-const TOP = 16;
+// Headroom: the busiest day fills 86% of the plot, so its bar meets the dashed peak line (14% from
+// the top, in app.css) rather than the panel edge; every other day scales to the same rule.
+const FILL = 86;
+const cap = (w) => w[0].toUpperCase() + w.slice(1);
 
 // shortcut: days are the browser's calendar days, not the zone chosen in Preferences, change
 // overviewStats to take a zone when a user on a VDI in another zone needs the two to agree.
 export function TrendChart({ days, capped }) {
-  // past a week the label row thins out; the bars themselves scale through the viewBox already.
+  // past a week the label row thins out; the bars themselves scale to the plot's height already.
   const dense = days.length > WEEK;
   const total = (d) => d.ok + d.failed + d.other;
   const peak = Math.max(0, ...days.map(total));
-  const max = Math.max(1, peak);
+  const scale = FILL / Math.max(1, peak);
   // the spoken summary names a day the same way the labels do, so a weekday never repeats unread
   const says = (d, i) => `${(dense ? dayDate : dayName)(d.at, i === days.length - 1)}: ${d.ok} succeeded, ${d.failed} failed, ${d.other} other`;
   return (
     <figure className="m-0">
-      <div className="relative border-b border-rule">
+      <div className="trend-plot">
+        {/* the consolidated reading of every day, for a screen reader and the Overview e2e; the bars
+            below carry it again one day at a time, so a keyboard can tab through the days */}
+        <span role="img" className="sr-only" aria-label={`Runs per day, last ${days.length} days. ${days.map(says).join('. ')}.`} />
         {peak > 0 && (
-          <span className="pointer-events-none absolute right-0 -translate-y-full text-xs tabular-nums text-ink-3" style={{ top: `${TOP}%` }} aria-hidden="true">
-            Peak {peak}
-          </span>
+          <div className="trend-gridline" aria-hidden="true">
+            <span>Peak {peak}</span>
+          </div>
         )}
-        <svg role="img" aria-label={`Runs per day, last ${days.length} days. ${days.map(says).join('. ')}.`} viewBox={`0 0 ${days.length} ${HEIGHT}`} preserveAspectRatio="none" className="block h-36 w-full">
-          {peak > 0 && <line x1="0" y1={TOP} x2={days.length} y2={TOP} strokeWidth="1" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" className="stroke-rule" />}
+        <div className="trend-baseline" aria-hidden="true" />
+        <div className="trend-bars">
           {days.map((d, i) => {
-            let y = HEIGHT;
+            const last = i === days.length - 1;
+            const t = total(d);
+            // the tooltip clamps to the plot edge for the first two and last two days
+            const side = i < 2 ? 'trend-tip-l' : i >= days.length - 2 ? 'trend-tip-r' : '';
             return (
-              <g key={d.at} className="group">
-                <title>{says(d, i)}</title>
-                {/* a full-column backdrop so pointing anywhere in the day lifts it and shows its title */}
-                <rect x={i} y={0} width={1} height={HEIGHT} className="fill-idle opacity-0 group-hover:opacity-10" />
-                {BARS.map(([key, fill]) => {
-                  const h = (d[key] / max) * (HEIGHT - TOP);
-                  y -= h;
-                  return h > 0 ? <rect key={key} x={i + 0.18} y={y} width={0.64} height={h} className={fill} /> : null;
-                })}
-              </g>
+              <div key={d.at} role="img" tabIndex={0} aria-label={says(d, i)} className={`trend-col ${side} ${last ? 'trend-today' : ''}`}>
+                <div className="trend-tip" aria-hidden="true">
+                  <b className="mb-1.5 block text-ink">{(dense ? dayDate : dayName)(d.at, last)}</b>
+                  {SERIES.map(([key, word, dot]) => (
+                    <span key={key} className="flex items-center justify-between gap-4 leading-5">
+                      <span className="inline-flex items-center gap-1.5">
+                        <i className={`inline-block size-2 shrink-0 rounded-full ${dot}`} />
+                        {cap(word)}
+                      </span>
+                      <b className="font-semibold text-ink tabular-nums">{d[key]}</b>
+                    </span>
+                  ))}
+                </div>
+                <div className={`trend-stack${t === 0 ? ' trend-empty' : ''}`} style={{ '--i': i, height: t === 0 ? undefined : `${t * scale}%` }}>
+                  {t > 0 && SERIES.map(([key, , , seg]) => (d[key] > 0 ? <div key={key} className={seg} style={{ flex: `${d[key]} 0 0` }} /> : null))}
+                </div>
+              </div>
             );
           })}
-        </svg>
+        </div>
       </div>
-      <ol className="grid auto-cols-fr grid-flow-col text-center text-xs text-ink-2 tabular-nums" aria-hidden="true">
+      <ol className="grid auto-cols-fr grid-flow-col text-center text-xs text-ink-3 tabular-nums" aria-hidden="true">
         {days.map((d, i) => {
           const last = i === days.length - 1;
           // Short chart: every bar carries its weekday and its count. Long chart: a date every
           // seventh bar and no counts, because thirty of either overlap into a grey smear. The
-          // reading is in the spoken summary and the per-bar title either way.
+          // reading is in the spoken summary and the per-day tooltip either way.
           const tick = dense ? last || (days.length - 1 - i) % WEEK === 0 : true;
           return (
-            <li key={d.at} className="pt-1.5">
+            <li key={d.at} className={`pt-1.5 ${last ? 'font-bold text-live' : ''}`}>
               {tick && <span className="block">{dense ? dayDate(d.at, last) : dayName(d.at, last)}</span>}
-              {!dense && <b className="block text-sm font-semibold text-ink">{total(d)}</b>}
+              {!dense && <b className="mt-0.5 block text-sm font-bold text-ink">{total(d)}</b>}
             </li>
           );
         })}
       </ol>
-      <figcaption className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm text-ink-2">
-        {BARS.map(([key, fill, word]) => (
-          <span key={key} className="inline-flex items-center gap-1.5">
-            <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-              <rect width="10" height="10" rx="2" className={fill} />
-            </svg>
-            {word[0].toUpperCase() + word.slice(1)} {days.reduce((n, d) => n + d[key], 0)}
+      <figcaption className="mt-3 flex flex-wrap gap-2 text-sm text-ink-2">
+        {SERIES.map(([key, word, dot]) => (
+          <span key={key} className="inline-flex items-center gap-1.5 rounded-full bg-tint px-2.5 py-1">
+            <i className={`inline-block size-2 rounded-full ${dot}`} aria-hidden="true" />
+            {cap(word)} <b className="font-bold text-ink tabular-nums">{days.reduce((n, d) => n + d[key], 0)}</b>
           </span>
         ))}
       </figcaption>
