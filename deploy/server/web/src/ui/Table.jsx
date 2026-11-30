@@ -13,7 +13,7 @@ export const ROW = 'border-b border-rule px-1.5 py-[11px] hover:bg-tint';
 
 const BOARD = [
   'w-full border-collapse text-left',
-  '[&_.num]:text-right [&_.num]:tabular-nums [&_tbody_tr:hover]:bg-tint',
+  '[&_.num]:text-right [&_.num]:tabular-nums [&_.num]:whitespace-nowrap [&_tbody_tr:hover]:bg-tint',
   '[&_td]:border-b [&_td]:border-rule [&_td]:px-1.5 [&_td]:py-[11px] [&_td]:align-middle',
   '[&_tbody_th]:border-b [&_tbody_th]:border-rule [&_tbody_th]:px-1.5 [&_tbody_th]:py-[11px] [&_tbody_th]:font-semibold',
 ].join(' ');
