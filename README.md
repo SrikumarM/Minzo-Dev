@@ -95,7 +95,7 @@ mkdir -p tls   # then copy server.crt and server.key into it
 
 **2. Note the admin password.** `setup.sh` creates the first admin, `admin`, and prints its
 one-time password once. Lost it, or need to reset it later? See
-[Install, TLS and the admin password](#2-start-the-stack-and-get-the-first-admin-password).
+[Deploy the server](#4-get-the-first-admin-password).
 
 Sign in at `https://localhost:8443` (the default `MZ_LISTEN` is `:8443`).
 
@@ -154,11 +154,44 @@ Next steps: a production deployment with a rolling strategy and an approval gate
 [examples/templates-repo/](examples/templates-repo/). Environment checks are described in
 [docs/environments-and-approvals.md](docs/environments-and-approvals.md).
 
-## Install, TLS and the admin password
+## Deploy the server
 
-Everything below runs on the server host, in `deploy/server`, with Docker and Compose v2.
+Everything below runs on the server host, in `deploy/server`, with Docker and Compose v2. Deploy in
+order: choose what runs, make the TLS certificate, start the stack, then get the first admin
+password.
 
-### 1. Make the TLS certificate
+### 1. Choose what runs: COMPOSE_PROFILES
+
+One `docker-compose.yml` serves every deployment. `COMPOSE_PROFILES` in `.env` decides which
+built-in services run; leave a profile out to point at an external service instead. The four
+combinations:
+
+| `COMPOSE_PROFILES` | Database | Object store |
+|---|---|---|
+| `local-db,local-s3` | built-in PostgreSQL | built-in SeaweedFS |
+| `local-db` | built-in PostgreSQL | external S3 (AWS, OCI, …) |
+| `local-s3` | external PostgreSQL | built-in SeaweedFS |
+| *(empty)* | external PostgreSQL | external S3 |
+
+`setup.sh` sets this for you from the environment: `local-db` unless `MZ_DATABASE_URL` already
+names an external database, plus `local-s3` when `MZ_S3_ENDPOINT=http://objects:8333`. So the
+default `./setup.sh <url>` (step 3) runs everything on one host (`local-db,local-s3`).
+
+**Database.** `MZ_DATABASE_URL` is always required. A built-in database (`local-db`) reaches the
+container at `postgres:5432` with `sslmode=disable`, and the `ci` user and `POSTGRES_PASSWORD` must
+match the URL. For external or managed PostgreSQL (Amazon RDS, Azure Database for PostgreSQL, Cloud
+SQL, OCI, or your own server), drop `local-db`, create an empty PostgreSQL 16+ database owned by its
+user, and set `MZ_DATABASE_URL=postgres://ci:<password>@<db-host>:5432/ci?sslmode=require`.
+URL-encode special characters in the password (`@` is `%40`). For `sslmode=verify-full` with a
+provider CA, put its bundle at `./tls/db-ca.pem` and add `&sslrootcert=/etc/minzo/tls/db-ca.pem`.
+Connect directly or through session pooling; transaction pooling breaks the server.
+
+**Object store.** With `local-s3` the built-in SeaweedFS store runs and `objects-init` creates the
+bucket; set `MZ_S3_ENDPOINT=http://objects:8333`, `MZ_S3_PUBLIC_ENDPOINT` to the host agents dial,
+`MZ_S3_ACCESS_KEY=ci` and `MZ_S3_SECRET`. Without `local-s3`, point `MZ_S3_ENDPOINT`/`MZ_S3_BUCKET`
+at AWS S3 or OCI Object Storage; create the bucket first. See [.env.template](deploy/server/.env.template).
+
+### 2. Make the TLS certificate
 
 The server only serves HTTPS (or plain HTTP behind a reverse proxy that does TLS, with
 `./setup.sh <url> --no-tls`). It reads two PEM files from `deploy/server/tls/`, a folder git
@@ -219,56 +252,26 @@ openssl s_client -connect ci.example.internal:8443 -servername ci.example.intern
   | openssl x509 -noout -subject -ext subjectAltName -enddate
 ```
 
-### 2. Start the stack and get the first admin password
+**TLS settings in `.env`.** Set `MZ_TLS_CERT`/`MZ_TLS_KEY` to the two files in `./tls`, or leave
+both empty behind a TLS-terminating proxy (nginx, a managed/GoDaddy certificate). `./tls` is always
+mounted, so it also carries the database CA as `./tls/db-ca.pem` when the URL needs it (step 1).
+
+### 3. Start the stack
+
+The quickest path writes `.env` with random secrets and starts everything:
 
 ```sh
 cd deploy/server
 ./setup.sh https://ci.example.internal:8443
 ```
 
-`setup.sh` writes `.env` with random secrets, builds and starts the stack, waits for the server,
-then creates the first global Admin, `admin`, and prints its **one-time password** on the
-terminal, once. Copy it at that moment.
+Add `--no-tls` to run plain HTTP behind a reverse proxy. `setup.sh` builds and starts the stack,
+waits for the server, then prints the first admin's one-time password (step 4).
 
-- Sign in at the URL you gave, user `admin`, with that password. The server makes you choose a new
-  password before anything else.
-- Back up `.env`, above all `MZ_MASTER_KEY`: it decrypts every stored secret, and a lost key cannot
-  be recovered.
-- Then create a named account for each person under **Administration > Users**, and keep `admin`
-  for recovery only.
-
-If you ran the stack without `setup.sh`, or the password scrolled away before you copied it
-(and no one has signed in as `admin` yet), create the admin by hand:
-
-```sh
-docker compose run --rm server bootstrap-admin --username admin
-```
-
-The command refuses while an enabled global Admin exists:
-`an enabled global Admin exists; sign in as that Admin, or run bootstrap-admin with --force to recover access`. Use the steps below
-in that case.
-
-### Choosing what runs: COMPOSE_PROFILES
-
-One `docker-compose.yml` serves every deployment. `COMPOSE_PROFILES` in `.env` decides which
-built-in services run; leave a profile out to point at an external service instead. The four
-combinations:
-
-| `COMPOSE_PROFILES` | Database | Object store |
-|---|---|---|
-| `local-db,local-s3` | built-in PostgreSQL | built-in SeaweedFS |
-| `local-db` | built-in PostgreSQL | external S3 (AWS, OCI, …) |
-| `local-s3` | external PostgreSQL | built-in SeaweedFS |
-| *(empty)* | external PostgreSQL | external S3 |
-
-`setup.sh` sets this for you from the environment: `local-db` unless `MZ_DATABASE_URL` already
-names an external database, plus `local-s3` when `MZ_S3_ENDPOINT=http://objects:8333`. So the
-default `./setup.sh <url>` runs everything on one host (`local-db,local-s3`).
-
-**Deploying by hand, or with an existing `.env`.** `setup.sh` writes `.env` only when none exists,
-so an existing `.env` must already carry `COMPOSE_PROFILES` **and** `MZ_DATABASE_URL`, or the
-build fails with `required variable MZ_DATABASE_URL is missing a value`. Set the profiles and the
-matching settings, then build and start. Built-in database, external S3, for example:
+**By hand, or with an existing `.env`.** `setup.sh` writes `.env` only when none exists, so an
+existing `.env` must already carry `COMPOSE_PROFILES` **and** `MZ_DATABASE_URL` (step 1), or the
+build fails with `required variable MZ_DATABASE_URL is missing a value`. Set them and the matching
+settings, then build and start. Built-in database, external S3, for example:
 
 ```sh
 # .env
@@ -279,30 +282,33 @@ POSTGRES_PASSWORD=<password>    # must match the password in MZ_DATABASE_URL
 
 ```sh
 docker compose up -d --build
+```
+
+### 4. Get the first admin password
+
+`setup.sh` creates the first global Admin, `admin`, and prints its **one-time password** on the
+terminal, once. Copy it at that moment. If you started the stack by hand, or the password scrolled
+away before you copied it (and no one has signed in as `admin` yet), create the admin and print a
+password with:
+
+```sh
 docker compose run --rm server bootstrap-admin --username admin
 ```
 
-`MZ_DATABASE_URL` is always required. A built-in database (`local-db`) reaches the container at
-`postgres:5432` with `sslmode=disable`, and the `ci` user and `POSTGRES_PASSWORD` must match the
-URL. Without `local-db` there is no `postgres` container, so point the URL at your own server.
+The command refuses while an enabled global Admin exists:
+`an enabled global Admin exists; sign in as that Admin, or run bootstrap-admin with --force to recover access`. Use step 5
+in that case.
 
-**External or managed PostgreSQL** (Amazon RDS, Azure Database for PostgreSQL, Cloud SQL, OCI, or
-your own server): drop `local-db` from `COMPOSE_PROFILES`, create an empty PostgreSQL 16+ database
-owned by its user, and set `MZ_DATABASE_URL=postgres://ci:<password>@<db-host>:5432/ci?sslmode=require`.
-URL-encode special characters in the password (`@` is `%40`). For `sslmode=verify-full` with a
-provider CA, put its bundle at `./tls/db-ca.pem` and add `&sslrootcert=/etc/minzo/tls/db-ca.pem`.
-Connect directly or through session pooling; transaction pooling breaks the server.
+Then:
 
-**Object store.** With `local-s3` the built-in SeaweedFS store runs and `objects-init` creates the
-bucket; set `MZ_S3_ENDPOINT=http://objects:8333`, `MZ_S3_PUBLIC_ENDPOINT` to the host agents dial,
-`MZ_S3_ACCESS_KEY=ci` and `MZ_S3_SECRET`. Without `local-s3`, point `MZ_S3_ENDPOINT`/`MZ_S3_BUCKET`
-at AWS S3 or OCI Object Storage; create the bucket first. See [.env.template](deploy/server/.env.template).
+- Sign in at the URL you gave, user `admin`, with that password. The server makes you choose a new
+  password before anything else.
+- Back up `.env`, above all `MZ_MASTER_KEY`: it decrypts every stored secret, and a lost key cannot
+  be recovered.
+- Create a named account for each person under **Administration > Users**, and keep `admin` for
+  recovery only.
 
-**TLS.** Put `server.crt`/`server.key` in `./tls` and set `MZ_TLS_CERT`/`MZ_TLS_KEY`, or leave both
-empty behind a TLS-terminating proxy (nginx, a managed/GoDaddy certificate). `./tls` is always
-mounted, so it also carries the database CA as `./tls/db-ca.pem` when the URL needs it.
-
-### 3. Reset a forgotten password
+### 5. Reset a forgotten password
 
 **One user, while an admin can still sign in:** **Administration > Users**, open the user,
 **Reset password**. The screen shows a new one-time password once; give it to the user, who must
