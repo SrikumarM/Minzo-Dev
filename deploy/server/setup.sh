@@ -8,10 +8,12 @@
 # server.key), or pass --no-tls to run plain HTTP behind a reverse proxy.
 # The bucket comes from the environment (see .env.template): MZ_S3_ENDPOINT, MZ_S3_PUBLIC_ENDPOINT,
 # MZ_S3_BUCKET, MZ_S3_REGION, MZ_S3_ACCESS_KEY, MZ_S3_SECRET. AWS S3 with an instance role needs only
-# MZ_S3_BUCKET and MZ_S3_REGION. For the on-prem store, uncomment the ON-PREM ONLY blocks in
-# docker-compose.yml first, then:
+# MZ_S3_BUCKET and MZ_S3_REGION. For the built-in store, set MZ_S3_ENDPOINT=http://objects:8333 and
+# setup.sh adds the local-s3 profile for you:
 #   MZ_S3_ENDPOINT=http://objects:8333 MZ_S3_PUBLIC_ENDPOINT=http://ci.internal.lan:8333 \
 #   MZ_S3_ACCESS_KEY=ci ./setup.sh https://ci.internal.lan:8443
+# For an external database, set MZ_DATABASE_URL and setup.sh leaves the local-db profile out:
+#   MZ_DATABASE_URL='postgres://user:pass@db.host:5432/ci?sslmode=require' ./setup.sh https://ci.internal.lan:8443
 # To run a second stack on the same host (a test, say), pass its own Compose project name and
 # on-prem object-store port; the server port comes from the URL:
 #   ./setup.sh http://localhost:18443 --no-tls --project ci-test --s3-port 18333
@@ -53,13 +55,28 @@ if [ ! -f .env ]; then
 	scheme=http
 	[ "$tls" = 1 ] && scheme=https
 	umask 077
-	# the on-prem store has no keys of its own, so give it a random secret
+	pgpass=$(openssl rand -hex 16)
+	# Database: built-in (profile local-db) unless MZ_DATABASE_URL in the environment names an external one.
+	dburl="${MZ_DATABASE_URL:-}"
+	profiles=""
+	if [ -z "$dburl" ]; then
+		profiles="local-db"
+		dburl="postgres://ci:$pgpass@postgres:5432/ci?sslmode=disable"
+	fi
+	# Object store: built-in (profile local-s3) only when the endpoint points at the in-stack service;
+	# it has no keys of its own, so give it a random secret.
 	s3secret=
-	[ "${MZ_S3_ENDPOINT:-}" != http://objects:8333 ] || s3secret=$(openssl rand -hex 20)
+	if [ "${MZ_S3_ENDPOINT:-}" = http://objects:8333 ]; then
+		profiles="${profiles:+$profiles,}local-s3"
+		s3secret=$(openssl rand -hex 20)
+	fi
 	cat >.env <<ENV
+# Which built-in services run: local-db (PostgreSQL), local-s3 (SeaweedFS), both, or neither.
+COMPOSE_PROFILES=$profiles
 MZ_PUBLIC_URL=$url
 MZ_PORT=$port
 MZ_S3_PORT=$s3port
+MZ_DATABASE_URL=$dburl
 MZ_S3_ENDPOINT=${MZ_S3_ENDPOINT:-}
 MZ_S3_PUBLIC_ENDPOINT=${MZ_S3_PUBLIC_ENDPOINT:-${MZ_S3_ENDPOINT:-}}
 MZ_S3_BUCKET=${MZ_S3_BUCKET:-minzo-artifacts}
@@ -67,16 +84,12 @@ MZ_S3_REGION=${MZ_S3_REGION:-us-east-1}
 MZ_S3_ACCESS_KEY=${MZ_S3_ACCESS_KEY:-}
 MZ_TLS_CERT=$cert
 MZ_TLS_KEY=$key
-POSTGRES_PASSWORD=$(openssl rand -hex 16)
+POSTGRES_PASSWORD=$pgpass
 MZ_S3_SECRET=${MZ_S3_SECRET:-$s3secret}
 MZ_MASTER_KEY=$(openssl rand -base64 32)
 ENV
-	# kept in .env so a later docker compose command in this folder finds the same project and files
-	[ "$tls" = 0 ] || printf 'COMPOSE_PATH_SEPARATOR=:
-COMPOSE_FILE=docker-compose.yml:docker-compose.tls.yml
-' >>.env
 	[ -z "${COMPOSE_PROJECT_NAME:-}" ] || echo "COMPOSE_PROJECT_NAME=$COMPOSE_PROJECT_NAME" >>.env
-	echo "wrote .env (back it up: MZ_MASTER_KEY decrypts every stored secret); scheme $scheme"
+	echo "wrote .env (back it up: MZ_MASTER_KEY decrypts every stored secret); scheme $scheme, profiles [${profiles:-none}]"
 fi
 
 if [ -f minzo-server-image.tar ]; then

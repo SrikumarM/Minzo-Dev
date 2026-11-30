@@ -244,30 +244,30 @@ If you ran the stack without `setup.sh`, or the password scrolled away before yo
 docker compose run --rm server bootstrap-admin --username admin
 ```
 
-With the external database file, add `-f docker-compose.external-db.yml` after `docker compose`.
 The command refuses while an enabled global Admin exists:
 `an enabled global Admin exists; sign in as that Admin, or run bootstrap-admin with --force to recover access`. Use the steps below
 in that case.
 
 **External or managed PostgreSQL** (Amazon RDS, Azure Database for PostgreSQL, Cloud SQL, OCI,
-or your own database server): use `docker-compose.external-db.yml`, which runs only the server.
-Create an empty PostgreSQL 16+ database owned by its user, then put its URL in `.env`:
+or your own database server): leave `local-db` out of `COMPOSE_PROFILES` in `.env`, so no database
+container runs. Create an empty PostgreSQL 16+ database owned by its user, then set in `.env`:
 
 ```sh
+COMPOSE_PROFILES=            # or local-s3 alone, if you also run the built-in store
 MZ_DATABASE_URL=postgres://ci:<password>@<db-host>:5432/ci?sslmode=require
 ```
 
 URL-encode special characters in the password (`@` is `%40`). Then start it and create the admin:
 
 ```sh
-docker compose -f docker-compose.external-db.yml -f docker-compose.tls.yml up -d --build
-docker compose -f docker-compose.external-db.yml run --rm server bootstrap-admin --username admin
+docker compose up -d --build
+docker compose run --rm server bootstrap-admin --username admin
 ```
 
-Leave out `-f docker-compose.tls.yml` behind a TLS-terminating proxy. For `sslmode=verify-full`
-with a provider CA, mount its bundle (the commented `db-ca.pem` line in the file) and add
-`&sslrootcert=/etc/minzo/db-ca.pem`. Connect directly or through session pooling; transaction
-pooling breaks the server.
+For TLS at the server put `server.crt`/`server.key` in `./tls` and set `MZ_TLS_CERT`/`MZ_TLS_KEY`;
+leave them empty behind a TLS-terminating proxy. For `sslmode=verify-full` with a provider CA, put
+its bundle at `./tls/db-ca.pem` and add `&sslrootcert=/etc/minzo/tls/db-ca.pem`. Connect directly
+or through session pooling; transaction pooling breaks the server.
 
 ### 3. Reset a forgotten password
 

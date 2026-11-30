@@ -365,7 +365,7 @@ Migration 0030 adds the sign-in providers, the sign-in settings, provider links,
 
 ### Local backup destinations (migration 0032)
 
-Migration 0032 gives a backup destination a `type`, `s3` (every existing destination) or `local`, and a `path`, the folder of a local destination under `MZ_BACKUP_DIR` ([ADR 0050](adr/0050-local-backup-destinations.md)). One check per type replaces the bucket length check of 0029. Mount a volume at `MZ_BACKUP_DIR` before adding a local destination; the compose files do. Forward only, like every migration.
+Migration 0032 gives a backup destination a `type`, `s3` (every existing destination) or `local`, and a `path`, the folder of a local destination under `MZ_BACKUP_DIR` ([ADR 0050](adr/0050-local-backup-destinations.md)). One check per type replaces the bucket length check of 0029. Mount a volume at `MZ_BACKUP_DIR` before adding a local destination; the compose file does. Forward only, like every migration.
 
 ### Two-step sign-in clock drift (migration 0033)
 
