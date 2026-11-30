@@ -215,6 +215,7 @@ export function BackupOverview() {
                 </dl>
                 <Table
                   label="Table sizes"
+                  scroll
                   head={['Table', { label: 'Total', num: true }, { label: 'Data', num: true }, { label: 'Indexes', num: true }, { label: 'Rows (estimate)', num: true }]}
                 >
                   {d.tables.map((t) => (

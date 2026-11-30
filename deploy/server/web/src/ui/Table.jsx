@@ -3,7 +3,8 @@
 // Table: a ruled board inside the card its panel draws, which scrolls sideways when the columns do
 // not fit, so the page never does. Rows highlight on hover; no zebra, no band.
 // Props: label (accessible name), head (array of column labels, or {label, num: true} for a
-// right-aligned numeric column), children (the <tr> rows; give numeric cells className="num").
+// right-aligned numeric column), children (the <tr> rows; give numeric cells className="num"),
+// scroll (cap the height so a long table scrolls inside the card, both ways, under a sticky head).
 
 // RULE is the card every section and table sits in: the panel surface, a hairline edge and the one
 // hairline of depth, which dark mode drops. Panel draws it around its own body; a list that stands
@@ -18,9 +19,14 @@ const BOARD = [
   '[&_tbody_th]:border-b [&_tbody_th]:border-rule [&_tbody_th]:px-1.5 [&_tbody_th]:py-[11px] [&_tbody_th]:font-semibold',
 ].join(' ');
 
-export function Table({ label, head, children }) {
+export function Table({ label, head, children, scroll }) {
+  // scroll: one container scrolls both ways (so the sticky head is not nested inside a second
+  // scroller, which would stop it sticking) with a capped height and an opaque head.
+  const wrap = scroll
+    ? 'max-h-[440px] overflow-auto overscroll-contain [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-[1] [&_thead_th]:bg-panel'
+    : 'overflow-x-auto';
   return (
-    <div className="overflow-x-auto" role="region" aria-label={label} tabIndex={0}>
+    <div className={wrap} role="region" aria-label={label} tabIndex={0}>
       <table className={BOARD}>
         <thead>
           <tr>
