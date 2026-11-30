@@ -32,7 +32,7 @@ export function installCommands(base) {
     linux: [`curl -fsSL ${url}/download/install-agent.sh -o install-agent.sh`, `sudo bash install-agent.sh ${url} <TOKEN> <POOL>`].join('\n'),
     windows: [
       `Invoke-WebRequest -UseBasicParsing ${url}/download/install-agent.ps1 -OutFile install-agent.ps1`,
-      `.\install-agent.ps1 -Url ${url} -Token <TOKEN> -Pool <POOL>`,
+      `.\\install-agent.ps1 -Url ${url} -Token <TOKEN> -Pool <POOL>`,
     ].join('\n'),
   };
 }

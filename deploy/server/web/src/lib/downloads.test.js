@@ -33,6 +33,8 @@ test('installCommands fill the server address, drop a trailing slash and keep th
   assert.equal(c.linux.split('\n')[1], 'sudo bash install-agent.sh https://ci.example.test <TOKEN> <POOL>');
   assert.match(c.windows, /-Url https:\/\/ci\.example\.test -Token <TOKEN> -Pool <POOL>$/);
   assert.match(c.windows, /download\/install-agent\.ps1 -OutFile/);
+  // The run line must keep the .\ prefix so PowerShell runs it from the current directory.
+  assert.equal(c.windows.split('\n')[1], '.\\install-agent.ps1 -Url https://ci.example.test -Token <TOKEN> -Pool <POOL>');
 });
 
 test('the route is /agents/downloads', () => {
