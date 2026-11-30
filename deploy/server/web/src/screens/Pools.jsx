@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { api } from '../lib/api.js';
 import { useAction, usePoll, useSession } from '../hooks.js';
 import { Confirm } from '../ui/Confirm.jsx';
+import { CopyButton } from '../ui/Copy.jsx';
 import { DangerDelete } from '../ui/DangerDelete.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
 import { Field } from '../ui/Field.jsx';
@@ -83,9 +84,12 @@ export default function Pools({ session }) {
             {d.items.map((p) => (
               <tr key={p.id}>
                 <td>
-                  <button type="button" className="text font-semibold no-underline hover:underline" onClick={() => setOpen(p)}>
-                    {p.name}
-                  </button>
+                  <span className="inline-flex items-center gap-1.5">
+                    <button type="button" className="text font-semibold no-underline hover:underline" onClick={() => setOpen(p)}>
+                      {p.name}
+                    </button>
+                    <CopyButton text={p.name} label={`Copy pool name ${p.name}`} icon />
+                  </span>
                   {p.description && <div className={SUB}>{p.description}</div>}
                 </td>
                 <td>
