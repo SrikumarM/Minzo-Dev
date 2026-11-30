@@ -65,8 +65,10 @@ function RunPage({ id, session, query }) {
     async (signal) => {
       if (finalFresh(last.current, Date.now())) return last.current; // final: read again only every 30 s, for a rerun or pin by someone else
       const run = await api(`/api/runs/${id}`, { signal });
-      // read after the run, so a final run gets its final timeline; a rerun run lists every attempt
-      const all = await api(`/api/runs/${id}/timeline${run.attempt > 1 ? '?attempts=all' : ''}`, { signal });
+      // Always read every attempt, so a stage rerun's earlier attempts (which do not bump the run's
+      // own attempt) load too and their logs stay reachable; a run with no reruns returns the same
+      // rows. currentStages keeps the shown timeline to the current attempt (ADR 0026).
+      const all = await api(`/api/runs/${id}/timeline?attempts=all`, { signal });
       // R84: every approval of this run, pending and decided, through the run filter.
       const approvals = session.can('approvals.view', run.project) ? await allPages((u) => api(u, { signal }), `/api/approvals?runId=${id}`) : [];
       const leases = await api(`/api/runs/${id}/leases`, { signal });

@@ -145,7 +145,7 @@ Approval buttons need more than the permission (approver lists, self-approval). 
 | Screen | How it refreshes |
 |---|---|
 | Dashboard, lists, the pipeline page | Poll every 15 s. |
-| Run page | Poll `GET /api/runs/{id}`, `GET /api/runs/{id}/timeline` (with `?attempts=all` once the run was rerun), the run's approvals (`GET /api/approvals?runId=`) and its leases (`GET /api/runs/{id}/leases`) together every 3 s until the run is `completed`; the timeline carries no run status. A completed run is read again every 30 s while the tab is visible, so a rerun, pin or approval change by another user shows without a reload, and at once after the user's own rerun, retain or release. |
+| Run page | Poll `GET /api/runs/{id}`, `GET /api/runs/{id}/timeline?attempts=all` (always, so a stage rerun's earlier attempts load even when the run's own attempt is still 1), the run's approvals (`GET /api/approvals?runId=`) and its leases (`GET /api/runs/{id}/leases`) together every 3 s until the run is `completed`; the timeline carries no run status. A completed run is read again every 30 s while the tab is visible, so a rerun, pin or approval change by another user shows without a reload, and at once after the user's own rerun, retain or release. |
 | Log pane | A completed dispatch is read one step at a time. Any other dispatch streams over SSE, `GET /api/dispatches/{id}/logs?stream=1`, resumed after the last line received until the log is final or lost ([section 6](#jobs-view-and-log-pane)). |
 | Environment Deployments and checks, Guide | Read once when opened, and the checks again after each save. |
 
@@ -602,7 +602,7 @@ A dialog, "Run `<pipeline>`".
 
 ## 6. Run
 
-Route `/runs/{id}`. Permission: `runs.view` in the run's project; under Own scope, a run the user requested or of a pipeline they own. Data, polled together every 3 s until the run is final and then every 30 s ([Refresh](#refresh)): `GET /api/runs/{id}` (run, pinned resources, repositories, plan), `GET /api/runs/{id}/timeline` (with `?attempts=all` once the run was rerun), `GET /api/runs/{id}/leases` and, for a user with `approvals.view`, every page of `GET /api/approvals?runId={id}`.
+Route `/runs/{id}`. Permission: `runs.view` in the run's project; under Own scope, a run the user requested or of a pipeline they own. Data, polled together every 3 s until the run is final and then every 30 s ([Refresh](#refresh)): `GET /api/runs/{id}` (run, pinned resources, repositories, plan), `GET /api/runs/{id}/timeline?attempts=all` (always, so an earlier stage attempt's jobs and logs stay reachable even when only a stage, not the whole run, was rerun), `GET /api/runs/{id}/leases` and, for a user with `approvals.view`, every page of `GET /api/approvals?runId={id}`.
 
 ### Header
 
