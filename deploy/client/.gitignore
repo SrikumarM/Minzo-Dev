@@ -1,10 +1,10 @@
 # Build output, the agent binaries built by build-agents.sh, and its Windows resource file.
+# Covers the fixed names and the version-stamped copies made for upload (e.g.
+# minzo-client-linux-amd64-1.0.0, install-agent-1.0.0.ps1). The committed install-agent.sh /
+# install-agent.ps1 (no version in the name) stay tracked.
 /bin/
 /dist/
-/minzo-client-linux-amd64
-/minzo-client-windows-amd64.exe
-/minzo-client-linux-amd64.sha256
-/minzo-client-windows-amd64.exe.sha256
-/minzo-client-*.version
-/minzo-client-linux-amd64.tar.gz
+/minzo-client-*
+/install-agent-*.sh
+/install-agent-*.ps1
 *.syso
