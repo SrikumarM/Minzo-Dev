@@ -581,8 +581,8 @@ The pipeline YAML editor and the Templates file editor share one code editor (Co
 
 A dialog, "Run `<pipeline>`".
 
-1. **Branch.** Defaults to the pipeline's default branch. A short name or a full `refs/heads/` ref.
-2. **Runtime parameters.** The form loads the parameters that the root file declares at the head of that branch from [`GET /api/projects/{p}/pipelines/{id}/parameters?branch=`](api/rest.md#get-apiprojectsppipelinesidparameters), when the dialog opens and again when the user leaves the branch field or presses Enter, never per keystroke, because each load fetches from the git host. The call needs `runs.queue`. A `422` lists its diagnostics under the branch. One field per parameter, labelled with `displayName`:
+1. **Branch.** A picker of the repository's live branches, from [`GET /api/projects/{p}/pipelines/{id}/ref-branches`](api/rest.md#get-apiprojectsppipelinesidref-branches), defaulting to the pipeline's default branch. When that host list cannot be read the control falls back to a free-text field that takes a short name or a full `refs/heads/` ref.
+2. **Runtime parameters.** The form loads the parameters that the root file declares at the head of that branch from [`GET /api/projects/{p}/pipelines/{id}/parameters?branch=`](api/rest.md#get-apiprojectsppipelinesidparameters), when the dialog opens and again when the branch changes, never per keystroke, because each load fetches from the git host. The call needs `runs.queue`. A `422` lists its diagnostics under the branch. One field per parameter, labelled with `displayName`:
 
    | Parameter | Field |
    |---|---|

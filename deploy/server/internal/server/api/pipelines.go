@@ -4,6 +4,7 @@ package api
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -11,6 +12,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -369,6 +371,38 @@ func (s *Server) pipelineParameters(c *call) error {
 	}
 	writeJSON(c.w, http.StatusOK, got)
 	return nil
+}
+
+// pipelineRefBranches lists the live branches of the pipeline's repository, read by ls-remote, for
+// the Run dialog's branch picker. Same gate as queuing and parameters (runs.queue), because it
+// reaches the git host; it is admitted and timed out like a wizard check so the picker cannot
+// hammer the host. The answer is writeBranches' {defaultBranch, branches, truncated}.
+func (s *Server) pipelineRefBranches(c *call) error {
+	p, err := s.projectPipeline(c, rbac.RunsQueue)
+	if err != nil {
+		return err
+	}
+	conn, err := store.ConnectionByID(c.ctx(), s.pool, p.ConnectionID)
+	if err != nil {
+		return err
+	}
+	auth, err := gitprovider.OpenAuth(s.opts.Sealer, conn)
+	if err != nil {
+		return err
+	}
+	remote, err := gitprovider.NewRemote(conn.Kind, conn.URL, p.Repo, auth)
+	if err != nil {
+		return badRequest("repo: %v", err)
+	}
+	release, err := s.admitCheck(c)
+	if err != nil {
+		return err
+	}
+	defer release()
+	ctx, cancel := context.WithTimeout(c.ctx(), 2*time.Minute)
+	defer cancel()
+	// ls-remote needs no mirror folder, so the repository may not exist yet: 0 names none.
+	return s.writeBranches(ctx, c, p.Repo, s.opts.Mirrors.Mirror(0, remote))
 }
 
 // historyRoutes declares the run history routes (plan R59-R75, ADR 0022); table appends them (plan

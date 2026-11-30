@@ -410,6 +410,9 @@ func matrixRows() []matrixRow {
 		{"POST", "/api/projects/{p}/pipelines/{id}/runs", "yyynnnyh", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/projects/matrix/pipelines/" + itoa(f.app().ID) + "/runs", map[string]any{}
 		}},
+		{"GET", "/api/projects/{p}/pipelines/{id}/ref-branches", "yyynnnyh", func(f *fixtures, _ store.User) (string, any) {
+			return "/api/projects/matrix/pipelines/" + itoa(f.app().ID) + "/ref-branches", nil
+		}},
 		{"GET", "/api/projects/{p}/pipelines/{id}/parameters", "yyynnnyh", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/projects/matrix/pipelines/" + itoa(f.app().ID) + "/parameters", nil
 		}},

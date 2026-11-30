@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// QueueDialog: queue a manual run in a dialog (docs/web-ui.md section 5). The branch's parameters load when
-// the dialog opens and when the branch field is left or Enter is pressed, never per keystroke,
-// because each load fetches from the git host (KTD12). A 422 keeps every input.
+// QueueDialog: queue a manual run in a dialog (docs/web-ui.md section 5). The branch is chosen from
+// the repository's live branches (GET .../ref-branches); if that host list cannot be read the field
+// falls back to free text. The branch's parameters load when the dialog opens and when the branch
+// changes, never per keystroke, because each load fetches from the git host (KTD12). A 422 keeps
+// every input.
 // Props: project, pipeline (an item of GET /api/projects/{p}/pipelines), from ({branch, parameters}
 // of a run, for Run new), onClose.
 import { useEffect, useRef, useState } from 'react';
@@ -16,10 +18,12 @@ import { Field, LABEL } from '../ui/Field.jsx';
 export function QueueDialog({ project, pipeline, from, onClose }) {
   const base = `/api/projects/${encodeURIComponent(project)}/pipelines/${pipeline.id}`;
   const [branch, setBranch] = useState(from?.branch ?? pipeline.defaultBranch);
+  const [branches, setBranches] = useState(null); // string[] once loaded, [] when the host list is unavailable
   const [params, setParams] = useState(null); // {branch, list} once loaded
   const [values, setValues] = useState({});
   const [rows, setRows] = useState([]);
   const load = useAction();
+  const loadBranches = useAction();
   const act = useAction();
   const wanted = useRef(null);
 
@@ -35,7 +39,16 @@ export function QueueDialog({ project, pipeline, from, onClose }) {
   };
   useEffect(() => {
     loadParams(branch);
+    (async () => {
+      const res = await loadBranches.run(() => api(`${base}/ref-branches`));
+      setBranches(res ? res.value.branches : []); // [] falls back to the free-text field
+    })();
   }, []);
+
+  const pickBranch = (b) => {
+    setBranch(b);
+    loadParams(b);
+  };
 
   const submit = async () => {
     const body = queueBody(branch, params?.list ?? [], values, rows);
@@ -51,19 +64,37 @@ export function QueueDialog({ project, pipeline, from, onClose }) {
 
   return (
     <Dialog title={`Run ${pipeline.name}`} onClose={onClose} onSubmit={submit} submitLabel="Queue run" busy={act.busy || load.busy} error={act.error}>
-      <Field label="Branch" hint="Leave the field or press Enter to load the branch's parameters.">
-        <input
-          required
-          value={branch}
-          onChange={(e) => setBranch(e.target.value)}
-          onBlur={() => loadParams(branch.trim())}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              loadParams(branch.trim());
-            }
-          }}
-        />
+      <Field
+        label="Branch"
+        hint={branches && branches.length ? 'Pick the branch to run.' : "Leave the field or press Enter to load the branch's parameters."}
+      >
+        {branches === null ? (
+          <select disabled aria-label="Branch">
+            <option>Loading branches…</option>
+          </select>
+        ) : branches.length ? (
+          <select value={branch} onChange={(e) => pickBranch(e.target.value)}>
+            {!branches.includes(branch) && <option value={branch}>{branch}</option>}
+            {branches.map((b) => (
+              <option key={b} value={b}>
+                {b}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <input
+            required
+            value={branch}
+            onChange={(e) => setBranch(e.target.value)}
+            onBlur={() => loadParams(branch.trim())}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                loadParams(branch.trim());
+              }
+            }}
+          />
+        )}
       </Field>
 
       <h3 className="mt-1 mb-2 text-[14.5px] font-bold">Parameters</h3>

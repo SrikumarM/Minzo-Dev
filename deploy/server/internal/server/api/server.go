@@ -302,6 +302,8 @@ func (s *Server) table() []route {
 		project(r("POST", "/api/projects/{p}/pipelines/{id}/runs", rbac.RunsQueue, s.queueRun)),
 		// runs.queue, not runs.view: the answer fetches from the git host (ADR 0021).
 		project(r("GET", "/api/projects/{p}/pipelines/{id}/parameters", rbac.RunsQueue, s.pipelineParameters)),
+		// The Run dialog's branch picker; like parameters it reads the git host, so runs.queue.
+		project(r("GET", "/api/projects/{p}/pipelines/{id}/ref-branches", rbac.RunsQueue, s.pipelineRefBranches)),
 		project(r("GET", "/api/projects/{p}/deployments/current", rbac.RunsView, s.currentDeployments)),
 		project(r("GET", "/api/runs", rbac.RunsView, s.listRuns)),
 		project(r("GET", "/api/runs/stats", rbac.RunsView, s.runStats)),

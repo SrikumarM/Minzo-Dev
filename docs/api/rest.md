@@ -770,6 +770,26 @@ A declared default is not checked against its type here; queueing still checks i
 
 Errors: `403 forbidden` (no `runs.queue` in `{p}`), `404 not_found` (no such pipeline in project `{p}`), `422 unprocessable`, `502 bad_gateway` (the fetch from the git host failed). A tag, a SHA or a pull request ref as `branch` gets the queue route's `422` with no `diagnostics`. A branch the repository does not have, a missing or unreadable pipeline file, or a bad declaration gets `422` with the message `pipeline parameters could not be read` and the same `diagnostics` that queueing would return.
 
+### GET /api/projects/{p}/pipelines/{id}/ref-branches
+
+Permission: `runs.queue`, like `parameters`, because the answer reads the git host. At Own, only on a pipeline the caller created. The repository's live branches, read by `ls-remote`, for the queue dialog's branch picker ([../web-ui.md](../web-ui.md#queue-dialog)). The call is admitted and timed out like a wizard check, so the picker cannot hammer the host.
+
+```json
+{
+  "defaultBranch": "main",
+  "branches": ["main", "release/1.0", "dev"],
+  "truncated": false
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `defaultBranch` | The host's default branch when it is in the list, else the first of `main`, `master` and the list; empty only when the repository has no branches |
+| `branches` | Branch names (no `refs/heads/` prefix), always a list. Cut to a fixed maximum, the default branch kept in it |
+| `truncated` | `true` when the list was cut |
+
+Errors: `403 forbidden` (no `runs.queue` in `{p}`), `404 not_found` (no such pipeline in project `{p}`), `422 unprocessable` (`cannot read repository …`: the host is unreachable or refused the connection's token).
+
 ## New pipeline wizard
 
 The New pipeline page ([../web-ui.md](../web-ui.md#21-the-new-pipeline-wizard)) uses five routes, all since M14e ([ADR 0026](../adr/0026-stage-attempts-retention-leases-structured-job-logs-and-new-pipeline-wizard.md)). They read the git host and the server's own files. None of them stores anything, writes an audit row or writes to a repository: the user commits the pipeline file, and the wizard checks the file the host holds. Creating the pipeline is the existing [`POST /api/projects/{p}/pipelines`](#post-apiprojectsppipelines).
