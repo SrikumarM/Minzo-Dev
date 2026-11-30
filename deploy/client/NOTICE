@@ -9,3 +9,11 @@ Third-party Go modules linked into the binaries, with their licences. Each modul
 text ships in its source.
 
 - golang.org/x/sys (BSD-3-Clause)
+
+The Windows binary embeds MinGit from Git for Windows, so a Windows agent can run git checkout with
+no separate Git install. MinGit is distributed under the GNU General Public License, version 2. The
+corresponding source is the git-for-windows release tag v2.56.1.windows.1, available at
+https://github.com/git-for-windows/git/releases/tag/v2.56.1.windows.1 (GPLv2 section 3 written
+offer). Replace this tag when build-agents.sh's MINGIT_VERSION changes.
+
+- MinGit / Git for Windows, v2.56.1.windows.1 (GPL-2.0)

@@ -400,7 +400,7 @@ Restart-Service minzo
 Get-WinEvent -FilterHashtable @{LogName='Application'; ProviderName='minzo'} -MaxEvents 50
 ```
 
-Keep the binary in `C:\Program Files\Minzo`: only Administrators can write there, so no other user can replace what the service runs. `deploy/client/install-agent.ps1` does these steps from an elevated PowerShell (`-Url`, `-Token` and `-Pool` are required; `-Name`, `-Work`, `-Environment`, `-Tags` and `-InsecureDev` are optional). v1 has no externals download ([TD-101](tech-debt.md#register)), so install Git for Windows 2.31 or later (2.35 for a sparse checkout) and put it on `PATH`. It also gives `BashScript@1` its bash, which the agent finds and reports as the `bash` capability. WSL bash is not used.
+Keep the binary in `C:\Program Files\Minzo`: only Administrators can write there, so no other user can replace what the service runs. `deploy/client/install-agent.ps1` does these steps from an elevated PowerShell (`-Url`, `-Token` and `-Pool` are required; `-Name`, `-Work`, `-Environment`, `-Tags` and `-InsecureDev` are optional). The Windows binary **embeds MinGit** ([ADR 0034](adr/0034-agent-self-update.md), [TD-101](tech-debt.md#register)): when no `git` is on `PATH`, the agent unpacks the bundled git under `<work>/_externals` and puts it on `PATH` at startup, so checkout works with no Git install. A `git` already on `PATH` wins. The bundled git supplies no `bash`, so install Git for Windows 2.31 or later (2.35 for a sparse checkout) only to run `BashScript@1`, whose bash the agent finds and reports as the `bash` capability. WSL bash is not used.
 
 The service accepts Stop and Shutdown. A Stop is a stop signal: while a job winds down, the service reports `StopPending` with a checkpoint every 10 s, so the service manager keeps waiting. Shutdown kills the running job at once and sends one `complete` attempt.
 
@@ -477,12 +477,12 @@ It writes these files into `deploy/client`:
 | File | What it is |
 |---|---|
 | `minzo-client-linux-amd64` | Linux x64 agent, static, no cgo |
-| `minzo-client-windows-amd64.exe` | Windows x64 agent, with version details and the Minzo Dev icon (`cmd/minzo-client/minzo.ico`) |
+| `minzo-client-windows-amd64.exe` | Windows x64 agent, with version details, the Minzo Dev icon (`cmd/minzo-client/minzo.ico`) and **embedded MinGit** for checkout ([Externals](#externals)) |
 | `minzo-client-linux-amd64.sha256`, `minzo-client-windows-amd64.exe.sha256` | SHA-256 of each binary, to check a copy by hand. The server computes the checksum it serves itself |
 | `minzo-client-linux-amd64.version`, `minzo-client-windows-amd64.exe.version` | The version the server offers for that binary |
 | `minzo-client-linux-amd64.tar.gz` | Linux package: a folder `minzo-client/` with the binary, `minzo.service` and `install-agent.sh`. The server serves it, once copied into its `agents/` folder (below) |
 
-`VERSION` sets the version stamped into both binaries, for example `-e VERSION=1.0.1` on the `docker run` line. The default is `1.0.0`; it may hold letters, digits, `.`, `+` and `-`. The leading numbers also set the Windows file version. The script checks that the Linux binary reports `minzo-client <VERSION>`.
+`VERSION` sets the version stamped into both binaries, for example `-e VERSION=1.0.2` on the `docker run` line. The default is `1.0.1`; it may hold letters, digits, `.`, `+` and `-`. The leading numbers also set the Windows file version. The script checks that the Linux binary reports `minzo-client <VERSION>`. For the Windows binary it downloads MinGit (pinned version and sha256 in `build-agents.sh`, kept equal to `gitBundleVersion` in `internal/agent/mingit.go` and the git-for-windows source tag in `NOTICE`) and builds with `-tags mingit` to embed it, so the build machine needs outbound HTTPS to the git-for-windows release; a plain `go build` without the tag embeds nothing.
 
 ### Publishing a build by uploading it
 
@@ -758,15 +758,11 @@ Stopping a step that runs in a container ends its `docker exec` client; a proces
 
 ## Externals
 
-Not in v1 ([TD-101](tech-debt.md#register)). v1 has no externals route and no `MZ_EXTERNALS_DIR`, and the agent downloads nothing at startup, so a Windows agent needs Git for Windows on `PATH` ([Windows install](#windows-install)). The design: at startup the agent downloads any missing externals from the server:
+**Git on Windows is built in.** The Windows binary embeds MinGit (git-for-windows), downloaded and verified against its sha256 by `build-agents.sh` at build time and linked in with `//go:embed` on a `-tags mingit` build. At startup, when the host has no `git` on `PATH`, the agent unpacks the bundled git once under `<work>/_externals/mingit-<version>` (reused after, keyed by version) and prepends only its `cmd` folder to `PATH`, so checkout and the `git` capability work with no Git install and no network. A `git` already on `PATH` wins, and only `cmd` is added, so MinGit's own bash does not become the agent's `bash` capability. The Linux binary embeds nothing and uses the distribution's git.
 
-| Name | Used for |
-|---|---|
-| `mingit-x64.zip` | git on Windows |
+No other externals ship this way yet ([TD-101](tech-debt.md#register)). Plugin tasks do not use externals: the `node` handler takes a Node.js 24 verified from the upstream mirror, from the tool cache or downloaded there ([plugin-sdk.md](plugin-sdk.md#execution-handlers)).
 
-Plugin tasks do not use externals: the `node` handler takes a Node.js 24 verified from the upstream mirror, from the tool cache or downloaded there ([plugin-sdk.md](plugin-sdk.md#execution-handlers)).
-
-Endpoint (post-v1): `GET /api/agent/v1/externals/{name}`, served from `MZ_EXTERNALS_DIR`. Agents would then need no internet access. See [configuration.md](configuration.md).
+A server-hosted externals mirror stays a later design (post-v1): `GET /api/agent/v1/externals/{name}`, served from `MZ_EXTERNALS_DIR`, would let agents fetch other tools without internet. See [configuration.md](configuration.md).
 
 ## Re-registration and secret rotation
 
@@ -843,6 +839,6 @@ Milestone M5 settled the hold-until-enabled flag (`startDisabled`), the re-regis
 - **TBD:** joining several environments from the command line (the register API takes a list), and creating an environment at registration.
 - **TBD:** ARM64 agent builds and their downloads.
 - Settled after v1 (2026-10-29), with container jobs: Linux only, by the demand `containerJobs`; the agent's folders mounted at their own paths; `mapDockerSocket` off by default; values passed to `docker` by name ([Container jobs](#container-jobs), [ADR 0030](adr/0030-container-jobs-same-path-mounts.md)).
-- Settled in M15: v1 has no externals download; Windows agents need Git for Windows on `PATH`. Dashboard self-update and checksums were added after v1 ([ADR 0034](adr/0034-agent-self-update.md)).
+- Settled in M15, revised after v1: the Windows binary now embeds MinGit, so a Windows agent runs checkout with no Git for Windows install ([Externals](#externals), [TD-101](tech-debt.md#register)); Git for Windows is still needed only for `BashScript@1`. Dashboard self-update and checksums were added after v1 ([ADR 0034](adr/0034-agent-self-update.md)).
 - Settled in M8: the temp, tools and spool folders ([Workspace layout](#workspace-layout)); steps run as the agent's service account ([security.md](security.md#pipeline-code-on-the-agent)); the stop grace, the report deadline and the requeue cap.
 - Tracked in [tech-debt.md](tech-debt.md): TD-05 (Node runtime must track a supported LTS line), TD-13 (no automated Windows end-to-end run, elevated `configure` and the service mode included), TD-19 (one job per agent), TD-38 (claims read 100 candidates), TD-39 (a dispatch wakes every poll of its pool), TD-40 (a fleet-wide partition marks every agent offline), TD-54 (no submodules), TD-55 (a process that leaves its process group escapes the kill on Linux), TD-210 (the macOS LaunchAgent restarts after a refused secret), TD-212 (macOS support never run on a real Mac), TD-223 (no containers in a deployment to VM resources), TD-224 (a stopped container step's process runs until the job ends), TD-225 (the agent's user has no name in a container image). TD-01 (watchdog grace), TD-16 (agent self-update) and TD-37 (placeholder runner) are resolved.

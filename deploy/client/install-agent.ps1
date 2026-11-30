@@ -7,7 +7,8 @@
 # Set $env:MINZO_TOKEN instead of -Token to keep the token out of the command line.
 # Build the binaries first with build-agents.sh, as the top of install-agent.sh shows (it writes
 # minzo-client-linux-amd64 and minzo-client-windows-amd64.exe next to go.mod).
-# Git for Windows 2.31 or later must be on PATH (checkout, and bash for BashScript@1).
+# The agent embeds MinGit, so checkout works with no Git install. Install Git for Windows 2.31+ only
+# if you want BashScript@1 (its bash), or to use your own git instead of the bundled one.
 param(
     [Parameter(Mandatory)][string]$Url,
     [string]$Token = $env:MINZO_TOKEN,
@@ -24,7 +25,7 @@ $ErrorActionPreference = 'Stop'
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) { throw 'Run this script in an elevated PowerShell (Run as administrator).' }
 if (-not $Token) { throw 'Pass -Token or set $env:MINZO_TOKEN with the registration token.' }
-if (-not (Get-Command git -ErrorAction SilentlyContinue)) { Write-Warning 'git is not on PATH: install Git for Windows 2.31 or later.' }
+if (-not (Get-Command git -ErrorAction SilentlyContinue)) { Write-Host 'No git on PATH; the agent will use its bundled MinGit for checkout. Install Git for Windows 2.31+ only for BashScript@1.' }
 
 # Only Administrators can write under Program Files, so no other user can replace the binary the
 # LocalSystem service runs.

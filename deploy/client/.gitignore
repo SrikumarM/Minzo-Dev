@@ -4,6 +4,8 @@
 # install-agent.ps1 (no version in the name) stay tracked.
 /bin/
 /dist/
+# MinGit, downloaded by build-agents.sh and embedded into the Windows build; never committed.
+/internal/agent/mingit.zip
 /minzo-client-*
 /install-agent-*.sh
 /install-agent-*.ps1

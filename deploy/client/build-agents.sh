@@ -6,11 +6,14 @@
 # The Windows one carries its version details (cmd/minzo-client/versioninfo.rc.in) and, when
 # cmd/minzo-client/minzo.ico exists, its icon. Run it in the golang:1.27 image from this folder:
 #   docker run --rm -v "$PWD:/src" -w /src golang:1.27 sh build-agents.sh
-# VERSION (default 1.0.0) is stamped into both, for example -e VERSION=1.0.1; its leading numbers
+# VERSION (default 1.0.1) is stamped into both, for example -e VERSION=1.0.2; its leading numbers
 # make the Windows file version.
+# The Windows binary embeds MinGit (git-for-windows), so a Windows agent runs checkout with no
+# separate Git for Windows install. This script downloads MinGit, checks its sha256, and builds the
+# Windows binary with -tags mingit; the Linux binary embeds nothing (docs/agents.md "Externals").
 set -eu
 cd "$(dirname "$0")"
-VERSION="${VERSION:-1.0.0}"
+VERSION="${VERSION:-1.0.1}"
 case "$VERSION" in '' | *[!0-9A-Za-z.+-]*)
 	echo "VERSION must be letters, digits, '.', '+' and '-'" >&2
 	exit 2
@@ -24,7 +27,21 @@ fi
 dir="$PWD/cmd/minzo-client"
 syso="$dir/rsrc_windows_amd64.syso"
 rc="$(mktemp)"
-trap 'rm -f "$syso" "$rc"' EXIT
+mingit="$PWD/internal/agent/mingit.zip" # embedded into the Windows build by //go:embed
+trap 'rm -f "$syso" "$rc" "$mingit"' EXIT
+
+# MinGit (git-for-windows), embedded into the Windows binary so an agent needs no Git install. Pin
+# both the version and the sha256; keep MINGIT_VERSION equal to gitBundleVersion in
+# internal/agent/mingit.go, and update the NOTICE git-for-windows source tag together with them.
+MINGIT_VERSION=2.56.1
+MINGIT_SHA256=4a92850b6e917da4fd010669b614b55dccf5b0ec333a534cc4be4700dfefdafd
+MINGIT_URL="https://github.com/git-for-windows/git/releases/download/v${MINGIT_VERSION}.windows.1/MinGit-${MINGIT_VERSION}-64-bit.zip"
+if ! command -v curl >/dev/null; then
+	apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates >/dev/null
+fi
+echo "downloading MinGit $MINGIT_VERSION..."
+curl -fsSL "$MINGIT_URL" -o "$mingit"
+echo "$MINGIT_SHA256  $mingit" | sha256sum -c - >/dev/null || { echo "MinGit sha256 mismatch" >&2; exit 1; }
 # 1.2.3-rc1 gives 1,2,3,0; a version with no leading number, such as dev, gives 0,0,0,0.
 set -- $(echo "${VERSION%%[!0-9.]*}" | tr . ' ') 0 0 0 0
 icon=""
@@ -37,7 +54,7 @@ x86_64-w64-mingw32-windres --preprocessor=cpp -O coff -i "$rc" -o "$syso"
 
 ldflags="-s -w -X minzo.dev/minzo/internal/version.Version=$VERSION"
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$ldflags" -o minzo-client-linux-amd64 ./cmd/minzo-client
-CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$ldflags" -o minzo-client-windows-amd64.exe ./cmd/minzo-client
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -tags mingit -trimpath -ldflags "$ldflags" -o minzo-client-windows-amd64.exe ./cmd/minzo-client
 test "$(./minzo-client-linux-amd64 version)" = "minzo-client $VERSION"
 x86_64-w64-mingw32-objdump -x minzo-client-windows-amd64.exe | grep -q '\.rsrc'
 strings -el minzo-client-windows-amd64.exe | grep -q 'Minzo Dev'

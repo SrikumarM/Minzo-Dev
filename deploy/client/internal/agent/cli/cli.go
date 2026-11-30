@@ -95,6 +95,10 @@ func runAgent(sig <-chan service.Signal, log *slog.Logger, getenv func(string) s
 	if err := agent.CleanWork(c.Work); err != nil {
 		log.Warn("the work folder's _temp and _spool could not be emptied", "err", err)
 	}
+	// On a Windows release build (-tags mingit) with no git on PATH, put the bundled MinGit there, so
+	// checkout and the git capability work without a separate Git for Windows install. A no-op on
+	// Linux and macOS, and when a git is already on PATH. Before Capabilities, so git is detected.
+	agent.EnsureBundledGit(c.Work, log)
 	if exe, err := os.Executable(); err == nil {
 		// The binary a self-update replaced (ADR 0034); the new one started, so it is not needed.
 		if exe, err = filepath.EvalSymlinks(exe); err == nil {
