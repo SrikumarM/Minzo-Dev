@@ -248,26 +248,59 @@ The command refuses while an enabled global Admin exists:
 `an enabled global Admin exists; sign in as that Admin, or run bootstrap-admin with --force to recover access`. Use the steps below
 in that case.
 
-**External or managed PostgreSQL** (Amazon RDS, Azure Database for PostgreSQL, Cloud SQL, OCI,
-or your own database server): leave `local-db` out of `COMPOSE_PROFILES` in `.env`, so no database
-container runs. Create an empty PostgreSQL 16+ database owned by its user, then set in `.env`:
+### Choosing what runs: COMPOSE_PROFILES
+
+One `docker-compose.yml` serves every deployment. `COMPOSE_PROFILES` in `.env` decides which
+built-in services run; leave a profile out to point at an external service instead. The four
+combinations:
+
+| `COMPOSE_PROFILES` | Database | Object store |
+|---|---|---|
+| `local-db,local-s3` | built-in PostgreSQL | built-in SeaweedFS |
+| `local-db` | built-in PostgreSQL | external S3 (AWS, OCI, …) |
+| `local-s3` | external PostgreSQL | built-in SeaweedFS |
+| *(empty)* | external PostgreSQL | external S3 |
+
+`setup.sh` sets this for you from the environment: `local-db` unless `MZ_DATABASE_URL` already
+names an external database, plus `local-s3` when `MZ_S3_ENDPOINT=http://objects:8333`. So the
+default `./setup.sh <url>` runs everything on one host (`local-db,local-s3`).
+
+**Deploying by hand, or with an existing `.env`.** `setup.sh` writes `.env` only when none exists,
+so an existing `.env` must already carry `COMPOSE_PROFILES` **and** `MZ_DATABASE_URL`, or the
+build fails with `required variable MZ_DATABASE_URL is missing a value`. Set the profiles and the
+matching settings, then build and start. Built-in database, external S3, for example:
 
 ```sh
-COMPOSE_PROFILES=            # or local-s3 alone, if you also run the built-in store
-MZ_DATABASE_URL=postgres://ci:<password>@<db-host>:5432/ci?sslmode=require
+# .env
+COMPOSE_PROFILES=local-db
+MZ_DATABASE_URL=postgres://ci:<password>@postgres:5432/ci?sslmode=disable
+POSTGRES_PASSWORD=<password>    # must match the password in MZ_DATABASE_URL
 ```
-
-URL-encode special characters in the password (`@` is `%40`). Then start it and create the admin:
 
 ```sh
 docker compose up -d --build
 docker compose run --rm server bootstrap-admin --username admin
 ```
 
-For TLS at the server put `server.crt`/`server.key` in `./tls` and set `MZ_TLS_CERT`/`MZ_TLS_KEY`;
-leave them empty behind a TLS-terminating proxy. For `sslmode=verify-full` with a provider CA, put
-its bundle at `./tls/db-ca.pem` and add `&sslrootcert=/etc/minzo/tls/db-ca.pem`. Connect directly
-or through session pooling; transaction pooling breaks the server.
+`MZ_DATABASE_URL` is always required. A built-in database (`local-db`) reaches the container at
+`postgres:5432` with `sslmode=disable`, and the `ci` user and `POSTGRES_PASSWORD` must match the
+URL. Without `local-db` there is no `postgres` container, so point the URL at your own server.
+
+**External or managed PostgreSQL** (Amazon RDS, Azure Database for PostgreSQL, Cloud SQL, OCI, or
+your own server): drop `local-db` from `COMPOSE_PROFILES`, create an empty PostgreSQL 16+ database
+owned by its user, and set `MZ_DATABASE_URL=postgres://ci:<password>@<db-host>:5432/ci?sslmode=require`.
+URL-encode special characters in the password (`@` is `%40`). For `sslmode=verify-full` with a
+provider CA, put its bundle at `./tls/db-ca.pem` and add `&sslrootcert=/etc/minzo/tls/db-ca.pem`.
+Connect directly or through session pooling; transaction pooling breaks the server.
+
+**Object store.** With `local-s3` the built-in SeaweedFS store runs and `objects-init` creates the
+bucket; set `MZ_S3_ENDPOINT=http://objects:8333`, `MZ_S3_PUBLIC_ENDPOINT` to the host agents dial,
+`MZ_S3_ACCESS_KEY=ci` and `MZ_S3_SECRET`. Without `local-s3`, point `MZ_S3_ENDPOINT`/`MZ_S3_BUCKET`
+at AWS S3 or OCI Object Storage; create the bucket first. See [.env.template](deploy/server/.env.template).
+
+**TLS.** Put `server.crt`/`server.key` in `./tls` and set `MZ_TLS_CERT`/`MZ_TLS_KEY`, or leave both
+empty behind a TLS-terminating proxy (nginx, a managed/GoDaddy certificate). `./tls` is always
+mounted, so it also carries the database CA as `./tls/db-ca.pem` when the URL needs it.
 
 ### 3. Reset a forgotten password
 
