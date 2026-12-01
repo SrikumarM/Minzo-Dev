@@ -13,7 +13,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { parseAnchor } from '../../lib/logs.js';
-import { dispatchGrid, jobName, named, shortBranch } from '../../lib/run.js';
+import { attemptsOf, dispatchGrid, firstLog, jobName, named, shortBranch } from '../../lib/run.js';
+import { statusOf } from '../../lib/status.js';
 import { Glyph } from '../../ui/Glyph.jsx';
 import { Status } from '../../ui/Status.jsx';
 import { Duration } from '../../ui/Time.jsx';
@@ -39,7 +40,7 @@ function find(timeline, dispatchId) {
 // the pane's title: the job, with its dispatch's part when the job has several
 const labelOf = (job, d) => (job.dispatches.length > 1 ? `${jobName(job)}, ${HOOKS[d.hook] ?? d.hook}${d.resource ? ` on ${d.resource}` : ''}` : jobName(job));
 
-export function Jobs({ run, timeline, picked, onPick, pipeline, onBack, onArtifacts }) {
+export function Jobs({ run, timeline, history = [], picked, onPick, pipeline, onBack, onArtifacts }) {
   const all = timeline.stages.flatMap((s) => s.jobs.flatMap((j) => j.dispatches));
   const multi = all.length > 1;
   const soleJob = timeline.stages.reduce((n, s) => n + s.jobs.length, 0) === 1;
@@ -112,15 +113,41 @@ export function Jobs({ run, timeline, picked, onPick, pipeline, onBack, onArtifa
           <p className="px-4 text-ink-2">The run has not started a stage yet.</p>
         ) : (
           <ul>
-            {timeline.stages.map((s) => (
+            {timeline.stages.map((s) => {
+              // every attempt of this stage (ADR 0026); more than one means it was rerun.
+              const atts = attemptsOf(history, s.name);
+              const multiAtt = atts.length > 1;
+              // Switch the jobs shown for this stage to the chosen attempt by opening that attempt's
+              // first log: onPick sets sel.dispatchId, and withAttempt swaps this stage's jobs in.
+              const switchTo = (n) => {
+                const row = atts.find((a) => (a.attempt ?? 1) === n);
+                const job = row?.jobs.find((j) => j.dispatches.length);
+                const f = job && firstLog(job);
+                if (f) onPick(f);
+              };
+              return (
               <li key={s.id} className="mt-3 first:mt-0">
-                {timeline.stages.length > 1 && (
-                  <p className="flex items-center gap-2 px-4 pb-1 text-sm font-bold">
+                {(timeline.stages.length > 1 || multiAtt) && (
+                  <div className="flex items-center gap-2 px-4 pb-1 text-sm font-bold">
                     <Status status={s.status} result={s.result} reason={s.waitingReason} compact />
-                    <span className="min-w-0 truncate" title={named(s.name)}>
+                    <span className="min-w-0 flex-1 truncate" title={named(s.name)}>
                       {named(s.name)}
                     </span>
-                  </p>
+                    {multiAtt && (
+                      <select
+                        className="min-h-7 w-auto shrink-0 py-0.5 text-xs font-normal"
+                        value={s.attempt ?? 1}
+                        aria-label={`Attempt of ${named(s.name)}`}
+                        onChange={(e) => switchTo(Number(e.target.value))}
+                      >
+                        {atts.map((a) => (
+                          <option key={a.attempt} value={a.attempt}>
+                            Attempt {a.attempt}, {statusOf(a).label}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
                 )}
                 <ul>
                   {s.jobs.map((j) => (
@@ -128,7 +155,8 @@ export function Jobs({ run, timeline, picked, onPick, pipeline, onBack, onArtifa
                   ))}
                 </ul>
               </li>
-            ))}
+              );
+            })}
           </ul>
         )}
       </nav>

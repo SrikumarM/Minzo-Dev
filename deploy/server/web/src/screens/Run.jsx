@@ -245,6 +245,7 @@ function RunPage({ id, session, query }) {
                 <Jobs
                   run={run}
                   timeline={withAttempt(timeline, history, sel?.dispatchId)}
+                  history={history}
                   picked={sel}
                   onPick={pick}
                   pipeline={pipeline?.name}

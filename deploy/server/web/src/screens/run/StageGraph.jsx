@@ -143,9 +143,10 @@ function Station({ p, plan, s: current, attempts, focused, approvals: all, artif
   useEffect(() => {
     if (focused) card.current?.scrollIntoView({ block: 'center' });
   }, [focused]);
-  const [picked, setPicked] = useState(null); // an earlier attempt the card shows
   const [rerunning, setRerunning] = useState(null); // {mode, label} of the confirm dialog
-  const s = attempts.length ? shownAttempt(attempts, picked) : current;
+  // The card always shows the newest attempt; switching to an earlier attempt's jobs moved to the
+  // Jobs view's per-stage attempt select.
+  const s = attempts.length ? shownAttempt(attempts, null) : current;
   const approvals = approvalsOfAttempt(all, s.attempt); // a card shows the approvals of the attempt it shows
   const { lamp } = statusOf(s);
   const attempt = attemptLine(attempts, s);
@@ -226,18 +227,6 @@ function Station({ p, plan, s: current, attempts, focused, approvals: all, artif
         {skipReason && <p>{skipReason}</p>}
       </div>
       <div id={id} hidden={!open} className="border-t border-rule px-3.5 py-3">
-        {attempts.length > 1 && (
-          <label className="mb-2.5 flex items-center gap-2 text-[12.5px] font-semibold">
-            <span>Show</span>
-            <select className="min-h-8 w-auto py-0.5 text-[12.5px]" value={s.attempt ?? 1} aria-label={`Attempt of ${named(p.name)}`} onChange={(e) => setPicked(Number(e.target.value))}>
-              {attempts.map((a) => (
-                <option key={a.attempt} value={a.attempt}>
-                  Attempt {a.attempt}, {statusOf(a).label}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
         <ul className="grid gap-1.5 text-[12.5px]" aria-label={`Jobs of ${named(p.name)}`}>
           {jobs.map((j, i) => {
             const log = j.id && firstLog(j);
