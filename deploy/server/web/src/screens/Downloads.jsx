@@ -54,7 +54,8 @@ export default function Downloads() {
       >
         {(d) => (
           <Table label="Agent packages" head={['Package', 'Platform', 'Version', { label: 'Size', num: true }, 'SHA-256', '']}>
-            {d.items.map((p) => (
+            {/* Install scripts are hidden here; the Quick install section below fetches them. */}
+            {d.items.filter((p) => kind(p.name) !== 'Install script').map((p) => (
               <tr key={p.name}>
                 <td>
                   <div className="font-semibold [overflow-wrap:anywhere]">{p.name}</div>
@@ -125,28 +126,36 @@ export function AgentVersions({ session }) {
         emptyText="No agent version has been uploaded. The server offers the binaries its image was built with until one is."
       >
         {(d) => (
-          <Table label="Agent versions" head={['Version', 'Files', 'Fleet', 'Uploaded', '']}>
+          <Table label="Agent versions" head={['Version', 'Files', 'Fleet', 'Uploaded']}>
             {d.items.map((v) => (
               <tr key={v.version}>
-                <td className="font-semibold">{v.version}</td>
+                <td className="align-top font-semibold">{v.version}</td>
                 <td>
-                  <div className="text-sm text-ink-2">
-                    {v.files.map((f) => f.name).join(', ') || 'none'}
-                  </div>
+                  {v.files.length === 0 ? (
+                    <span className="text-sm text-ink-2">none</span>
+                  ) : (
+                    <ul className="space-y-1">
+                      {v.files.map((f) => (
+                        <li key={f.name} className="flex items-center gap-2">
+                          <span className="text-sm text-ink-2 [overflow-wrap:anywhere]">{f.name}</span>
+                          {manage && (
+                            <IconButton icon="trash" danger label={`Delete ${f.name} of version ${v.version}`} onClick={() => setDeleting({ version: v.version, file: f })} />
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </td>
-                <td>
+                <td className="align-top">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="whitespace-nowrap">{v.running} running</span>
                     {v.updating > 0 && <Chip lamp="running">{v.updating} updating</Chip>}
                     {v.failed > 0 && <Chip lamp="failed">{v.failed} failed</Chip>}
                   </div>
                 </td>
-                <td className="whitespace-nowrap">
+                <td className="align-top whitespace-nowrap">
                   <Time at={v.createdAt} />
                   {v.createdBy && <div className="text-sm text-ink-2">{v.createdBy}</div>}
-                </td>
-                <td className="w-px text-right">
-                  {manage && <IconButton icon="trash" danger label={`Delete version ${v.version}`} onClick={() => setDeleting(v)} />}
                 </td>
               </tr>
             ))}
@@ -164,12 +173,12 @@ export function AgentVersions({ session }) {
       )}
       {deleting && (
         <Confirm
-          title={`Delete agent version ${deleting.version}?`}
-          label="Delete version"
-          path={`/api/agent-versions/${encodeURIComponent(deleting.version)}`}
+          title={`Delete ${deleting.file.name}?`}
+          label="Delete file"
+          path={`/api/agent-versions/${encodeURIComponent(deleting.version)}/${encodeURIComponent(deleting.file.name)}`}
           text={
-            `Its files are removed from this server, so no agent can be updated or rolled back to ${deleting.version} again. ` +
-            `Agents already running it keep running. This cannot be undone.`
+            `${deleting.file.name} is removed from version ${deleting.version}, so agents of that platform can no longer be ` +
+            `updated or rolled back to it. Agents already running it keep running. This cannot be undone.`
           }
           onClose={(done) => {
             setDeleting(null);

@@ -2183,6 +2183,17 @@ Permission: `agents.versions`, global role, **session only**. Deletes a version 
 
 Deleting the newest version is allowed: which version is current is derived from what agents report, not stored, so a rule against it would leave a bad upload undeletable. Agents already running a version that is deleted keep running; they just cannot be sent back to it.
 
+### DELETE /api/agent-versions/{version}/{name}
+
+Permission: `agents.versions`, global role, **session only**. Deletes one file (one platform) of a version and queues its object for deletion in the same transaction, leaving the version's other files in place (since 2026-12-01, [ADR 0058](../adr/0058-uploaded-agent-versions.md)). The version row goes once its last file is deleted. Answers `204`.
+
+| Answer | When |
+|---|---|
+| `404 not_found` | No such version, or no such file in it |
+| `409 in_use` | The file is a binary and an agent of its own os/arch reports the version or has it requested. The message names both counts |
+
+A script or package file is never held back, because no agent runs it. A binary is held only by an agent of its own platform, so one platform's file can be deleted while another platform's agents keep running the same version.
+
 ### GET /api/agents
 
 Permission: `agents.view`, global role. Paginated, in id order. At Own, only the caller's own agents are listed.

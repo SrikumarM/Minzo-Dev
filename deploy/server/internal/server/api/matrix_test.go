@@ -272,6 +272,17 @@ func matrixRows() []matrixRow {
 			})
 			return "/api/agent-versions/" + v, nil
 		}},
+		{"DELETE", "/api/agent-versions/{version}/{name}", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
+			// A version of its own per call, with one file: the admin's call deletes that file.
+			v := "8.8." + f.next()
+			name := "minzo-client-linux-amd64"
+			store.InTx(ctx, f.e.pool, func(tx pgx.Tx) error {
+				return store.InsertAgentVersionFile(ctx, tx, store.AgentVersionFile{Version: v,
+					Name: name, OS: "linux", Arch: "amd64", Kind: "binary",
+					ObjectKey: "agent-versions/" + v + "/k/" + name, Size: 1, SHA256: "aa"}, 0)
+			})
+			return "/api/agent-versions/" + v + "/" + name, nil
+		}},
 		{"GET", "/api/agents/{id}/jobs", "yyyynnyn", func(f *fixtures, _ store.User) (string, any) {
 			id, _ := f.agent()
 			return "/api/agents/" + itoa(id) + "/jobs", nil

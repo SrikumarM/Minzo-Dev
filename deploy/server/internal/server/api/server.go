@@ -268,6 +268,7 @@ func (s *Server) table() []route {
 		r("GET", "/api/agent-versions", rbac.AgentsView, s.agentVersions),
 		sessionOnly(r("POST", "/api/agent-versions/{name}", rbac.AgentsVersions, s.uploadAgentVersion)),
 		sessionOnly(r("DELETE", "/api/agent-versions/{version}", rbac.AgentsVersions, s.deleteAgentVersion)),
+		sessionOnly(r("DELETE", "/api/agent-versions/{version}/{name}", rbac.AgentsVersions, s.deleteAgentVersionFile)),
 		r("GET", "/api/tasks", rbac.TasksView, s.listTasks),
 		r("POST", "/api/tasks/import", rbac.TasksImport, s.importTask),
 		r("PATCH", "/api/agents/{id}", rbac.AgentsEdit, s.updateAgent),

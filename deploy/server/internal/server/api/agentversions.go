@@ -165,6 +165,33 @@ func (s *Server) deleteAgentVersion(c *call) error {
 	return nil
 }
 
+// deleteAgentVersionFile removes one file (one platform) of a version and queues its object, keeping
+// the version's other files. A binary is refused while an agent of its own platform reports or has
+// requested the version; the version row goes once its last file is deleted.
+func (s *Server) deleteAgentVersionFile(c *call) error {
+	version := c.r.PathValue("version")
+	name := c.r.PathValue("name")
+	var use store.AgentVersionInUse
+	err := s.tx(c, func(tx pgx.Tx) error {
+		var err error
+		if use, err = store.DeleteAgentVersionFile(c.ctx(), tx, version, name); err != nil {
+			return err
+		}
+		return c.audit(tx, "agent.version.file.delete", "agentVersion", version, map[string]any{"name": name})
+	})
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return notFound("agent version file")
+	case errors.Is(err, store.ErrConflict):
+		return refused(http.StatusConflict, "in_use", "%s of version %s is in use: %d agents of that platform "+
+			"report it and %d have it requested", name, version, use.Running, use.Requested)
+	case err != nil:
+		return err
+	}
+	c.w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
 // pickVersion returns the file of the given version, or the newest upload when version is "". The
 // newest is chosen with the same version comparison the update button uses, so the version list,
 // the download, the update offer and the downloads page never disagree about which file is

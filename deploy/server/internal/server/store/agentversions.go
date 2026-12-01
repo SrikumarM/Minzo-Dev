@@ -162,3 +162,51 @@ func DeleteAgentVersion(ctx context.Context, tx pgx.Tx, version string) (AgentVe
 	_, err := tx.Exec(ctx, "DELETE FROM agent_versions WHERE version = $1", version)
 	return use, err
 }
+
+// DeleteAgentVersionFile deletes one file (one platform) of a version and queues its object, leaving
+// the version's other files in place; the version row is dropped only when its last file goes. The
+// version row is taken FOR UPDATE first, the same row an update request share-locks. A binary is
+// blocked by an agent of its own os/arch that reports or has requested this version; a script or
+// package is never in use, because no agent runs it. ErrNotFound when the version or the file is
+// unknown, ErrConflict when it is in use.
+func DeleteAgentVersionFile(ctx context.Context, tx pgx.Tx, version, name string) (AgentVersionInUse, error) {
+	var use AgentVersionInUse
+	var v string
+	if err := one(tx.QueryRow(ctx, "SELECT version FROM agent_versions WHERE version = $1 FOR UPDATE", version).Scan(&v)); err != nil {
+		return use, err
+	}
+	var f AgentVersionFile
+	if err := one(tx.QueryRow(ctx, "SELECT os, arch, kind, object_key FROM agent_version_files WHERE version = $1 AND name = $2",
+		version, name).Scan(&f.OS, &f.Arch, &f.Kind, &f.ObjectKey)); err != nil {
+		return use, err
+	}
+	if f.Kind == "binary" {
+		if err := tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE version = $1),
+			count(*) FILTER (WHERE update_requested_version = $1)
+			FROM agents WHERE os = $2 AND arch = $3`, version, f.OS, f.Arch).
+			Scan(&use.Running, &use.Requested); err != nil {
+			return use, err
+		}
+		if use.Running > 0 || use.Requested > 0 {
+			return use, ErrConflict
+		}
+	}
+	// now(): the object is reachable only through the row going away in this transaction.
+	if _, err := tx.Exec(ctx, `INSERT INTO object_deletions (object_key, due_at) VALUES ($1, now())
+		ON CONFLICT (object_key) DO UPDATE SET due_at = least(object_deletions.due_at, now())`, f.ObjectKey); err != nil {
+		return use, err
+	}
+	if _, err := tx.Exec(ctx, "DELETE FROM agent_version_files WHERE version = $1 AND name = $2", version, name); err != nil {
+		return use, err
+	}
+	// Drop the now-empty version so the list never shows a version with no files.
+	var left int
+	if err := tx.QueryRow(ctx, "SELECT count(*) FROM agent_version_files WHERE version = $1", version).Scan(&left); err != nil {
+		return use, err
+	}
+	if left == 0 {
+		_, err := tx.Exec(ctx, "DELETE FROM agent_versions WHERE version = $1", version)
+		return use, err
+	}
+	return use, nil
+}
