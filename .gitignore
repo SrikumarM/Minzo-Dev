@@ -32,3 +32,6 @@
 /design/dashboard/boards/
 /design/dashboard/project/
 /design/dashboard/index.html
+
+# Local design working files, kept out of the published repo.
+/design/dashboard/
