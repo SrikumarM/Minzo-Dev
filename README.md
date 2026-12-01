@@ -2,39 +2,35 @@
 
 # Minzo Dev
 
-> Status: v1 is implemented (milestones M1-M15). Features marked post-v1 are designed but not built.
+**Self-hosted CI/CD that your build and deployment machines pull work from — no inbound ports and no
+stored SSH keys or WinRM passwords on your targets.** Published under Apache-2.0.
 
-This page explains what the platform is, why it exists, how to use it, and where
-every design document lives. Start here if you are evaluating, building or contributing to it.
-
-The product name is **Minzo Dev**. The binaries are `minzo-server`, `minzo-client` and
-`minzo-migrate`, and the Go module remains
-`minzo.dev/minzo`.
+Minzo Dev receives git webhooks, compiles YAML pipelines, enforces access control and approval
+gates, schedules work across pull-based agents, keeps immutable build artifacts, and ships a web UI.
+Pipelines use the stage / job / step / deployment YAML style many teams already know — the same
+keywords, templates, expressions and deployment strategies — implemented independently under
+vendor-neutral names ([docs/TRADEMARKS.md](docs/TRADEMARKS.md)).
 
 ## What it is
-
-The platform is a self-hosted CI/CD engine, published under Apache-2.0. It has two parts:
 
 | Part | What it does |
 |---|---|
 | `minzo-server` (Go) | Receives git webhooks, compiles YAML pipelines, enforces access control and approval gates, schedules work, stores state in PostgreSQL and artifacts in S3-compatible storage. Serves the web UI. |
-| `minzo-client` (Go) | Runs on build machines and deployment targets (Linux and Windows; macOS too, not yet run on a real Mac). Pulls jobs from the server over outbound HTTPS, runs the steps, streams logs back. |
-| `minzo-migrate` (Go, separate module) | One-time converter for existing pipeline YAML. See [docs/migration/README.md](docs/migration/README.md). |
+| `minzo-client` (Go) | Runs on build machines and deployment targets (Linux, Windows and macOS). Pulls jobs from the server over outbound HTTPS, runs the steps, streams logs back. |
+| `minzo-migrate` (Go) | One-time converter for existing pipeline YAML. See [docs/migration/README.md](docs/migration/README.md). |
 
-Pipelines use the stage / job / step / deployment YAML style that many teams already know: the
-same keywords, the template system, the expression syntax and the deployment strategies. The
-platform implements that language independently under its own vendor-neutral names. See
-[docs/TRADEMARKS.md](docs/TRADEMARKS.md).
+The binaries are `minzo-server`, `minzo-client` and `minzo-migrate`; the Go module path is
+`minzo.dev/minzo`.
 
 ## Why
 
 | Problem | How the platform addresses it |
 |---|---|
-| Deploy tools that push into servers need stored SSH keys or WinRM passwords. | Agents **pull** work over outbound HTTPS. Targets open no inbound ports, and the server stores no credentials for them. ([ADR 0001](docs/adr/0001-pull-model-long-poll.md)) |
+| Deploy tools that push into servers need stored SSH keys or WinRM passwords. | Agents **pull** work over outbound HTTPS. Targets open no inbound ports, and the server stores no credentials for them. |
 | Pipeline logic copied into every app repo drifts. | App repos stay thin and `extends` a central template repo through `resources.repositories`, pinned to a tag or SHA. Scripts (`.ps1`/`.sh`) live in git. |
-| A YAML edit can remove a production gate. | Approvals, branch control, required templates and locks are configured on the **environment**, never in YAML. ([ADR 0004](docs/adr/0004-checks-on-environments.md)) |
+| A YAML edit can remove a production gate. | Approvals, branch control, required templates and locks are configured on the **environment**, never in YAML. |
 | Fleet deploys break everything at once. | `rolling` deployments with `maxParallel` as a count or a percentage. Rolling halts on the first failed batch and runs the `on.failure` rollback hook. |
-| Rebuilding to roll back gives a different binary. | Artifacts are immutable. A redeploy of a historic run never builds or checks out app source; it deploys the stored package. ([ADR 0005](docs/adr/0005-redeploy-guard-plan-rewrite.md)) |
+| Rebuilding to roll back gives a different binary. | Artifacts are immutable. A redeploy of a historic run never builds or checks out app source; it deploys the stored package. |
 
 ## Features
 
@@ -60,10 +56,9 @@ platform implements that language independently under its own vendor-neutral nam
   [docs/artifacts-and-redeploy.md](docs/artifacts-and-redeploy.md).
 - **Git hosts.** GitHub, GitLab, `ms-git-repos` and generic git, chosen per service connection.
   Git credentials stay on the server; agents fetch through a job-token proxy.
-- **Container jobs** on Linux agents (built after v1): `container`, `services`,
-  `resources.containers`, step `target`. See [docs/agents.md](docs/agents.md#container-jobs).
-- **Native task catalogue** (all versions start at `@1`): the 20 Tier 1 tasks run in v1. A plugin
-  SDK for Node, PowerShell and native processes is built after v1. See
+- **Container jobs** on Linux agents: `container`, `services`, `resources.containers`, step
+  `target`. See [docs/agents.md](docs/agents.md#container-jobs).
+- **Native task catalogue**, plus a plugin SDK for Node, PowerShell and native processes. See
   [docs/tasks/README.md](docs/tasks/README.md) and [docs/plugin-sdk.md](docs/plugin-sdk.md).
 - **Database backups.** Scheduled, encrypted (public/private key) PostgreSQL backups to an S3
   bucket or a local folder on the server's host, configured in the website, with restore into a fresh container or a running server.
@@ -423,17 +418,17 @@ Set them in `deploy/server/.env` (written by `setup.sh`) or in your container pl
 | `MZ_S3_BUCKET` | — | Yes, for `serve` | Bucket for artifacts and `PipelineCache@1` entries. The server does not create the bucket; create it first. |
 | `MZ_S3_REGION` | `us-east-1` | No | Bucket region. S3-compatible stores accept any value. |
 | `MZ_ARTIFACT_RETENTION_DAYS` | `30` | No | Days to keep a finished run's artifacts. An integer from 0 to 3650; `0` never prunes. Redeploy sources, the newest `MZ_ARTIFACT_KEEP_RUNS` runs, the runs they pin, the run an environment's newest successful deployment came from, and every run a person retained with a pin are kept ([artifacts-and-redeploy.md](docs/artifacts-and-redeploy.md#retention-leases)). A run that a rerun reopened is never pruned while it runs. |
-| `MZ_ARTIFACT_KEEP_RUNS` | `10` | No | Newest `Succeeded` runs of each pipeline whose artifacts are kept whatever their age. An integer from 0 to 1000; `0` keeps none by count. Pull request runs and redeploy runs do not count. The count is per pipeline, not per branch ([TD-128](docs/tech-debt.md#register)). The leases route returns both settings ([api/rest.md](docs/api/rest.md#get-apirunsidleases)). |
-| `MZ_GIT_CACHE_DIR` | `/var/lib/minzo/git` | No | Bare git mirrors, one per repository, as `<repositoryId>.git`. Per replica; keep it across restarts. Needs space for every connected repo, and mirrors never shrink ([TD-41](docs/tech-debt.md#register)). The server image creates the default folder owned by uid 65532, the server user. |
+| `MZ_ARTIFACT_KEEP_RUNS` | `10` | No | Newest `Succeeded` runs of each pipeline whose artifacts are kept whatever their age. An integer from 0 to 1000; `0` keeps none by count. Pull request runs and redeploy runs do not count. The count is per pipeline, not per branch. The leases route returns both settings ([api/rest.md](docs/api/rest.md#get-apirunsidleases)). |
+| `MZ_GIT_CACHE_DIR` | `/var/lib/minzo/git` | No | Bare git mirrors, one per repository, as `<repositoryId>.git`. Per replica; keep it across restarts. Needs space for every connected repo, and mirrors never shrink. The server image creates the default folder owned by uid 65532, the server user. |
 | `MZ_GIT_POLL_WORKERS` | `4` | No | Concurrent git host polls per replica, for connections with `triggerMode` `poll` or `both`. An integer from 1 to 64. See [git-hosts.md](docs/git-hosts.md#35-interval-and-rate-limits). |
 | `MZ_LOG_RETENTION_DAYS` | `30` | No | Days to keep a dispatch's log lines after the dispatch finished. An integer from 0 to 3650; `0` keeps them for ever. The leader deletes them once a day, and once at start. A run with a pin keeps its logs until the pin is released; the other retention leases keep artifacts only. A dispatch's secret variables go at the same time, but only once its run is completed, so a run that waits at a manual stage keeps the secret outputs its later stages read. |
 | `MZ_HEARTBEAT_TIMEOUT` | `45s` | No | An agent with no heartbeat for this long is marked offline and its running dispatches fail with `AgentLost`. Also the length of the watchdog's grace after a gap ([agents.md](docs/agents.md#heartbeat-long-poll-and-the-watchdog)). A Go duration of at least `15s`. |
-| `MZ_AGENT_DIR` | `/usr/share/minzo/agents` | No | Folder holding `minzo-client-linux-amd64`, `minzo-client-windows-amd64.exe`, `minzo-client-linux-amd64.tar.gz`, `install-agent.sh` and `install-agent.ps1` (a missing one is not served), served without sign-in at `/download/<name>` with SHA-256 at `<name>.sha256`. A `<name>.version` file beside a binary sets the version offered for self-update; without it the server's own version is offered. The server reads each binary's SHA-256 once, at the first update offer, so restart it after replacing a binary. The server image copies in the `agents/` folder of `deploy/server` at build time ([agents.md](docs/agents.md#building-and-publishing-agent-binaries)). The Downloads page lists the files present (`GET /api/agent-packages`, [ADR 0041](docs/adr/0041-agent-downloads-page.md)). |
+| `MZ_AGENT_DIR` | `/usr/share/minzo/agents` | No | Folder holding `minzo-client-linux-amd64`, `minzo-client-windows-amd64.exe`, `minzo-client-linux-amd64.tar.gz`, `install-agent.sh` and `install-agent.ps1` (a missing one is not served), served without sign-in at `/download/<name>` with SHA-256 at `<name>.sha256`. A `<name>.version` file beside a binary sets the version offered for self-update; without it the server's own version is offered. The server reads each binary's SHA-256 once, at the first update offer, so restart it after replacing a binary. The server image copies in the `agents/` folder of `deploy/server` at build time ([agents.md](docs/agents.md#building-and-publishing-agent-binaries)). The Downloads page lists the files present (`GET /api/agent-packages`). |
 | `MZ_DEMO_PASSWORD` | generated | No | Password of every demo user, read by `seed-demo` only. Empty: `seed-demo` generates one and prints it once. Never applied to a demo user that already exists. |
 | `MZ_SESSION_TTL` | `12h` | No | Idle timeout of a UI session: a session unused for this long ends. A positive Go duration such as `12h` or `30m`. Sessions also end 7 days after login, whatever this value. |
 | `MZ_TRUSTED_PROXIES` | empty | No | Comma-separated CIDRs or addresses of the reverse proxies in front of the server. When the TCP peer is one of them, the client address for the login rate limit is the rightmost `X-Forwarded-For` entry that is not ([rbac.md](docs/rbac.md#login-rate-limit)). Empty means the peer is always the client. List only the proxies themselves: any host in the list can choose the address the limit counts. |
 | `MZ_ALLOW_REMOTE_LOGIN_TASKS` | `false` | No | `true` lets steps use the Gated tasks, which log in to another machine over SSH or WinRM: `SshCommand@1`, `SshFileCopy@1`, `RemotePowerShell@1`, `RemoteWindowsFileCopy@1`, `IISRemoteDeploy@1` and `SqlRemoteDacpacDeploy@1` ([tasks/README.md](docs/tasks/README.md)). The value is read the way Go's `strconv.ParseBool` reads it: `true`, `True`, `TRUE`, `t`, `T` or `1` turns it on, `false`, `False`, `FALSE`, `f`, `F` or `0` leaves it off, and any other value stops the server at start. While it is `false` the compiler refuses such a step (`task 'SshCommand@1' logs in to another machine; an admin must set MZ_ALLOW_REMOTE_LOGIN_TASKS=true`), and the scheduler fails a job that holds one when it starts, so a run compiled before a restart that turned it off does not run it. These tasks break the agent's pull-only model on purpose ([security.md](docs/security.md#remote-login-tasks)). Every replica must have the same value. |
-| `MZ_SMTP_HOST` | — | No | Mail server for email notification channels ([ADR 0036](docs/adr/0036-notifications.md)). Empty leaves email off: an email channel can be saved, and its test send and deliveries fail with `email is not configured on this server`. Webhook channels need no mail server. |
+| `MZ_SMTP_HOST` | — | No | Mail server for email notification channels. Empty leaves email off: an email channel can be saved, and its test send and deliveries fail with `email is not configured on this server`. Webhook channels need no mail server. |
 | `MZ_SMTP_PORT` | `587`, or `465` with `MZ_SMTP_TLS=tls` | No | The mail server's port, 1 to 65535. Read only when `MZ_SMTP_HOST` is set. |
 | `MZ_SMTP_TLS` | `starttls`, or `tls` when `MZ_SMTP_PORT` is `465` | No | `starttls`: the connection upgrades to TLS before the login or the message, and the send fails when the server does not offer STARTTLS. `tls`: the connection is encrypted from the first byte (implicit TLS, usually port 465). `none`: no encryption, for a relay on a trusted network; with `MZ_SMTP_USERNAME` set, the login is then refused unless the server is on the same host, since the password would cross the network in clear text. The server certificate is always checked against `MZ_SMTP_HOST`. |
 | `MZ_SMTP_USERNAME` | — | No | Login name (SMTP `AUTH PLAIN`). Set it together with `MZ_SMTP_PASSWORD`, or neither. |
@@ -448,13 +443,6 @@ Only `serve` needs `MZ_PUBLIC_URL`, `MZ_MASTER_KEY` and `MZ_S3_BUCKET`: it refus
 one is missing or invalid, while `migrate`, `bootstrap-admin` and `audit verify` run without them.
 `seed-demo` needs `MZ_MASTER_KEY` and reads `MZ_PUBLIC_URL` as a guard.
 Error messages never show the password in `MZ_DATABASE_URL` or the value of `MZ_MASTER_KEY`.
-
-One setting of the design is post-v1, and no code reads it: `MZ_EXTERNALS_DIR`, the folder
-of runtimes the server would serve to agents, such as `mingit-x64.zip`, together with the agent's
-externals route ([TD-101](docs/tech-debt.md#register)). Plugin tasks do not need it: their `node`
-handler takes a Node.js 24 verified from the upstream mirror, from the agent's tool cache or
-downloaded there. `MZ_ALLOW_REMOTE_LOGIN_TASKS` is read since batch Gated, after
-v1 (ADR 0028).
 
 At start, `serve` finds `git-http-backend` through `git --exec-path` and exits when git is
 missing. The server image ships git 2.47 on `debian:trixie-slim`.
@@ -471,7 +459,7 @@ an agent lost at the same time shows offline that much later than the usual 60 s
 **Object storage credentials** are not platform variables. The S3 client reads the standard SDK
 environment variables (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`), the
 shared credential files or an instance role. Only the server needs them; agents use presigned URLs
-([ADR 0003](docs/adr/0003-presigned-object-storage-urls.md)). The server presigns, reads object sizes
+. The server presigns, reads object sizes
 and deletes objects, so the credentials need `PutObject`, `GetObject` and `DeleteObject` on the
 bucket. On a versioned bucket, add a lifecycle rule that expires noncurrent versions and delete
 markers, or pruned and swept objects keep using space.
@@ -547,8 +535,7 @@ A menu shows only to a user whose role holds that screen's `.view` permission ([
 | Agents | **Templates** | Template libraries: versioned pipeline templates synced from git, tagged, and shared with chosen projects or all of them. |
 | Agents | **Pools and agents** | Agent pools and their agents: online state, version, capabilities and current job. Enable, disable and delete agents. **Update** moves an agent to the server's own build (self-update). |
 | Agents | **Tokens** | Registration tokens (`mz_...`) that let a new machine join a pool or environment: scope, expiry, use limit, edit, extend, rotate, revoke. |
-| Agents | **Robots** | Robot accounts and their API tokens for scripts and other systems; a robot holds a role like a user. |
-| Agents | **Downloads** | The agent files this server offers at `/download/...`, their SHA-256, and copy-paste install commands for Linux and Windows. |
+| Agents | **Downloads** | Two tabs. **Packages**: the agent binaries this server offers at `/download/...`, their SHA-256, and copy-paste install commands for Linux and Windows. **Versions**: uploaded agent versions with how many agents run each, with upload, per-file delete and rollback. |
 | Project settings | **Connections** | Git hosts (GitHub, GitLab, `ms-git-repos`, generic git), container registries, package feeds, Kubernetes, SSH and generic connections, with their credentials (encrypted, never shown again). Each git connection has a trigger mode: `webhook`, `poll` or `both`. **Test** checks the credentials. |
 | Project settings | **Library** | Variable groups (plain and secret values) and secure files (certificates, keys) that pipelines reference. |
 | Project settings | **Notifications** | Channels to email, Slack, Microsoft Teams, Discord, Google Chat, Telegram or any webhook, and the run, approval, deployment and agent events they receive. Each app gets its own message with the status, branch, who queued the run, duration and a link. URLs and bot tokens are encrypted and never shown again. Email needs the `MZ_SMTP_*` settings. Set-up of each app: [docs/notifications.md](docs/notifications.md). |
@@ -564,7 +551,7 @@ A menu shows only to a user whose role holds that screen's `.view` permission ([
 
 ### Database backup and restore
 
-Full guide: [docs/backup-and-restore.md](docs/backup-and-restore.md). Design: [ADR 0047](docs/adr/0047-database-backup-and-restore.md).
+Full guide: [docs/backup-and-restore.md](docs/backup-and-restore.md).
 
 **What is backed up.** The whole PostgreSQL database: users, roles, projects, pipelines, runs, logs, connections, encrypted secrets and the audit log, as a `pg_dump` custom-format archive. **Not** backed up: artifacts and cache entries in the object store, and `MZ_MASTER_KEY`. Back those up separately.
 
@@ -604,7 +591,7 @@ What happens to the current data: it is **replaced** by the backup's, users and 
 
 ### Sign-in: SSO and two-step
 
-Full guide: [docs/sso.md](docs/sso.md). Design: [ADR 0048](docs/adr/0048-oidc-sso-and-totp-mfa.md).
+Full guide: [docs/sso.md](docs/sso.md).
 
 **Single sign-on (OIDC)** works with Microsoft Entra ID, Keycloak, Okta, Google and any OpenID Connect provider. Add a provider in **Administration > Users > SSO > Add provider**:
 
@@ -628,7 +615,7 @@ Settings on the same screen:
 | Link by verified email | An SSO user whose verified email matches an existing local user signs in as that user. |
 | Require two-step sign-in | Every local account must set up an authenticator app before it can use anything else. |
 
-**Two-step sign-in (TOTP)** for local accounts: open **My account > Two-step sign-in > Set up**, scan the QR code with an authenticator app (Microsoft Authenticator, Google Authenticator, 1Password and others), enter a code, and **save the 10 recovery codes**. They are shown once, and each works once. At sign-in, a code step follows the password. Codes refused because the phone's clock is off: **Resync** with two codes in a row, on **My account** or on the code step. Lost or replaced phone: **My account > Two-step sign-in > Reset** with your password and a code or recovery code. An admin can resync or reset a user's two-step sign-in under **Users** ([ADR 0051](docs/adr/0051-two-step-resync-and-self-reset.md)). SSO users skip this step because their provider enforces MFA. API tokens are not affected.
+**Two-step sign-in (TOTP)** for local accounts: open **My account > Two-step sign-in > Set up**, scan the QR code with an authenticator app (Microsoft Authenticator, Google Authenticator, 1Password and others), enter a code, and **save the 10 recovery codes**. They are shown once, and each works once. At sign-in, a code step follows the password. Codes refused because the phone's clock is off: **Resync** with two codes in a row, on **My account** or on the code step. Lost or replaced phone: **My account > Two-step sign-in > Reset** with your password and a code or recovery code. An admin can resync or reset a user's two-step sign-in under **Users**. SSO users skip this step because their provider enforces MFA. API tokens are not affected.
 
 ## Repository layout
 
@@ -736,16 +723,13 @@ docker run --rm -v "$PWD:/w" -w /w/tools/migrate golang:1.27 go test ./...   # f
 
 ## Documentation
 
-**Design**
+**Design & internals**
 
 | Document | Contents |
 |---|---|
-| [docs/architecture.md](docs/architecture.md) | Requirements, components, end-to-end flow, storage, trade-offs, scale and failure modes |
-| [docs/flowcharts.md](docs/flowcharts.md), [docs/flowcharts-detailed.md](docs/flowcharts-detailed.md) | Flowcharts as Mermaid diagrams with PNG copies: an overview, and detailed ones drawn from the code ([PNG index](docs/diagrams/README.md)) |
-| [docs/adr/](docs/adr/) | Architecture decision records: [0001 pull model](docs/adr/0001-pull-model-long-poll.md), [0002 git proxy](docs/adr/0002-git-creds-job-token-proxy.md), [0003 presigned URLs](docs/adr/0003-presigned-object-storage-urls.md), [0004 checks on environments](docs/adr/0004-checks-on-environments.md), [0005 redeploy guard](docs/adr/0005-redeploy-guard-plan-rewrite.md), [0006 scheduler leader](docs/adr/0006-scheduler-leader-skip-locked.md), [0007 task catalogue](docs/adr/0007-native-task-catalogue-plugin-sdk.md), [0008 shorthands](docs/adr/0008-shorthands-compile-to-tasks.md), [0009 git host status](docs/adr/0009-report-run-status-to-git-hosts.md), [0010 trigger polling](docs/adr/0010-poll-git-hosts-for-triggers.md), [0011 Plan format](docs/adr/0011-plan-format.md), [0012 sessions, tokens and route permissions](docs/adr/0012-sessions-tokens-and-route-permissions.md), [0013 agent registration, claims and liveness](docs/adr/0013-agent-registration-claims-and-liveness.md), [0014 git mirrors, proxy and trigger queue](docs/adr/0014-git-mirrors-proxy-and-trigger-queue.md), [0015 scheduler, deployments and status outbox](docs/adr/0015-scheduler-reconcile-deployments-and-status-outbox.md), and 0016 to 0048 in the folder |
+| [docs/architecture.md](docs/architecture.md) | Components, end-to-end flow, storage, trade-offs, scale and failure modes |
+| [docs/flowcharts.md](docs/flowcharts.md) | Flowcharts as Mermaid diagrams with PNG copies |
 | [docs/security.md](docs/security.md) | Threat model, secrets, masking, transport |
-| [docs/roadmap.md](docs/roadmap.md) | Phase A, milestones M1–M15, post-v1 items, open items |
-| [docs/tech-debt.md](docs/tech-debt.md) | Deliberate shortcuts and their remediation plan |
 
 **Pipeline authors**
 
@@ -775,7 +759,7 @@ docker run --rm -v "$PWD:/w" -w /w/tools/migrate golang:1.27 go test ./...   # f
 | [docs/web-ui.md](docs/web-ui.md) | Web UI screens, the Dashboard, and the API each screen calls |
 | [docs/api/rest.md](docs/api/rest.md) | REST API used by the UI and scripts |
 | [docs/api/agent-protocol.md](docs/api/agent-protocol.md) | Agent ⇄ server protocol (`/api/agent/v1`) |
-| [docs/plugin-sdk.md](docs/plugin-sdk.md) | Writing task plugins (`task.yaml`, Node and PowerShell SDKs; built after v1) |
+| [docs/plugin-sdk.md](docs/plugin-sdk.md) | Writing task plugins (`task.yaml`, Node and PowerShell SDKs) |
 
 **Examples**
 
@@ -798,12 +782,11 @@ interoperability belong to their owners; see [docs/TRADEMARKS.md](docs/TRADEMARK
 
 ## Contributing
 
-v1 is done; the post-v1 items are in [docs/roadmap.md](docs/roadmap.md). Comments on the design
-are welcome as issues. Before you send code:
+Issues and pull requests are welcome. Before you send code:
 
 - Follow the naming rules in [docs/TRADEMARKS.md](docs/TRADEMARKS.md). The brand lint test
   enforces them.
 - Put an SPDX header (`SPDX-License-Identifier: Apache-2.0`) on every source file.
 - Use only dependencies under Apache-2.0, MIT, BSD or ISC licenses.
-- Record every deliberate shortcut (a `shortcut:` code comment) in
-  [docs/tech-debt.md](docs/tech-debt.md).
+
+Design decisions are recorded as ADRs under [docs/adr/](docs/adr/).
