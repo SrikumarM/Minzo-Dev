@@ -333,6 +333,57 @@ no admin can pass two-step sign-in, recover with a new user name, which creates 
 without it: `bootstrap-admin --username recovery --force`. Then reset the others from **Users**
 and disable `recovery`.
 
+## Build and release the agent
+
+The server hands machines the agent binaries it was built with, but you build those binaries
+yourself and choose how to distribute them: bake them into the server image, upload them in the
+dashboard, or publish them as a GitHub release for people to download by hand.
+
+### 1. Build the binaries
+
+Run `build-agents.sh` in the Go toolchain image from `deploy/client`. `VERSION` is stamped into the
+binaries and into the file names; it defaults to `1.0.1`.
+
+```sh
+cd deploy/client
+docker run --rm -e VERSION=1.2.0 -v "$PWD:/src" -w /src golang:1.27 sh build-agents.sh
+```
+
+The Windows binary embeds MinGit, so a Windows agent runs `checkout` with no separate Git install;
+the build downloads MinGit and verifies its SHA-256, so the build machine needs outbound HTTPS. The
+script writes two sets of files into `deploy/client`:
+
+| Set | Files | Use |
+|---|---|---|
+| Unversioned | `minzo-client-linux-amd64`, `minzo-client-windows-amd64.exe`, `minzo-client-linux-amd64.tar.gz`, plus `.sha256` and `.version` sidecars | Copy into the server image's `agents/` folder, or keep as the `MZ_AGENT_DIR` fallback |
+| Versioned | `minzo-client-linux-amd64-<VERSION>`, `minzo-client-windows-amd64-<VERSION>.exe`, `minzo-client-linux-amd64-<VERSION>.tar.gz`, `install-agent-<VERSION>.sh`, `install-agent-<VERSION>.ps1` | A GitHub release, or **Downloads > Versions** in the dashboard — the server parses the version out of the name |
+
+### 2. Publish a GitHub release
+
+Attach the versioned files to a tagged release so anyone can download them from the release page:
+
+```sh
+cd deploy/client
+gh release create v1.2.0 \
+  minzo-client-linux-amd64-1.2.0 \
+  minzo-client-windows-amd64-1.2.0.exe \
+  minzo-client-linux-amd64-1.2.0.tar.gz \
+  install-agent-1.2.0.sh install-agent-1.2.0.ps1 \
+  --title "Agent 1.2.0" --notes "minzo-client 1.2.0"
+```
+
+Users then download the binary for their platform from
+`https://github.com/<owner>/<repo>/releases`, make it executable, and run `minzo-client configure`
+([docs/agents.md](docs/agents.md#minzo-client-commands-and-configure-flags)). The `.sha256`
+sidecars let them verify a download.
+
+### 3. Or publish through the running server
+
+To let a machine fetch the agent from the server itself (no GitHub access needed), either copy the
+unversioned files into `deploy/server/agents/` and rebuild the image, or upload the versioned files
+on **Downloads > Versions**, which needs no rebuild and supports rollback. See
+[docs/agents.md](docs/agents.md#building-and-publishing-agent-binaries).
+
 ## Reference: every option
 
 This section lists every command, setting and screen, with what each one does. The same tables,
