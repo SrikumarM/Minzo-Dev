@@ -519,10 +519,11 @@ binary and reports the failure, which appears as a failure count on the version 
 count before updating the rest of the fleet.** Nothing verifies the install scripts or the
 `.tar.gz` at any point — see [security.md](security.md).
 
-A version is deleted from the same screen when no agent reports it and none has it requested;
-otherwise the delete answers `409` naming both counts. Deleting the newest is allowed, so a bad
-upload can always be removed. Agents already running a deleted version keep running; they simply
-cannot be sent back to it.
+Each file (one platform) is deleted on its own from the same screen: a binary when no agent of its
+os/arch reports or has requested that version, a script or package at any time. The version row goes
+once its last file is deleted. A delete blocked by an agent answers `409` naming the counts.
+Deleting the newest is allowed, so a bad upload can always be removed. Agents already running a
+deleted version keep running; they simply cannot be sent back to it.
 
 ### Publishing a build through the server image
 
