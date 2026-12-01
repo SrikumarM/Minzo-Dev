@@ -9,6 +9,9 @@
 !/tls/.gitkeep
 /minzo-server-image.tar
 /ci-server-image.tar
+# Deploy source bundle built by make-deploy-bundle.ps1.
+/minzo-src.tar.gz
+/minzo-src.tar/
 # The agent binaries are built from the client repository (see build-agents.sh there).
 /agents/*
 !/agents/.gitkeep
