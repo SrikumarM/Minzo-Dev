@@ -36,6 +36,11 @@ type server struct {
 
 func startServe(t *testing.T, env map[string]string) *server {
 	t.Helper()
+	// Keep the first-run setup token out of the host's /var/lib (ADR 0062): a test that starts on
+	// an empty database mints one and writes it.
+	if env["MZ_STATE_DIR"] == "" {
+		env["MZ_STATE_DIR"] = t.TempDir()
+	}
 	sctx, stop := context.WithCancel(ctx)
 	s := &server{stop: stop, done: make(chan error, 1)}
 	addr := make(chan string, 1)

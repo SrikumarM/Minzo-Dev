@@ -31,6 +31,9 @@ type Config struct {
 	GitCacheDir string
 	// BackupDir is the folder local backup destinations are folders in (ADR 0050).
 	BackupDir string
+	// StateDir holds the small files the server writes for an operator to read, so far only the
+	// first-run setup token (ADR 0062).
+	StateDir string
 	// GitPollWorkers is how many git host polls run at once on this replica.
 	GitPollWorkers int
 	// LogRetentionDays is how many days log lines are kept after their dispatch finished; 0: for ever.
@@ -88,6 +91,7 @@ func Load(getenv func(string) string) (Config, error) {
 		AgentDir:    or(getenv("MZ_AGENT_DIR"), "/usr/share/minzo/agents"),
 		GitCacheDir: or(getenv("MZ_GIT_CACHE_DIR"), "/var/lib/minzo/git"),
 		BackupDir:   or(getenv("MZ_BACKUP_DIR"), "/var/lib/minzo/backups"),
+		StateDir:    or(getenv("MZ_STATE_DIR"), "/var/lib/minzo"),
 		S3Endpoint:  getenv("MZ_S3_ENDPOINT"),
 		S3Bucket:    getenv("MZ_S3_BUCKET"),
 		// The SDK refuses an empty region; S3-compatible stores accept any.
