@@ -207,12 +207,11 @@ test('a github connection lists its repositories: filter, clear and select', asy
   }
 });
 
-test('More options adds a connection kind and the empty state offers the same', async ({ page }) => {
+test('one link adds a connection, not a menu of kinds on every row', async ({ page }) => {
   await page.goto(NEW);
-  await page.getByRole('button', { name: 'More options' }).click();
-  const item = page.getByRole('menuitem', { name: 'GitHub' });
-  await expect(item).toHaveAttribute('href', /^\/p\/Mixed-Case\/connections\?new=github&next=%2Fp%2FMixed-Case%2Fpipelines%2Fnew$/);
-  await page.keyboard.press('Escape');
+  const add = page.getByRole('link', { name: 'Add new connection' });
+  await expect(add).toHaveCount(1);
+  await expect(add).toHaveAttribute('href', '/p/Mixed-Case/connections');
 });
 
 test('a Viewer cannot open the wizard', async ({ browser }) => {

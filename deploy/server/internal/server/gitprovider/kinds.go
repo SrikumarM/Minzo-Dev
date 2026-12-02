@@ -103,7 +103,7 @@ var KindInfos = []KindInfo{
 	{GitLab, "GitLab", "Projects on a hosted or self-managed server, read with an access token.",
 		"A GitLab server (gitlab.com or your own). Same uses as GitHub: checkout, triggers on push and merge request, and result status on each commit."},
 	{MSGit, "Azure Repos", "Repositories of an organization, read with a personal access token.",
-		"Azure Repos, the git service of Azure DevOps. The URL is the organization and a repository is named project/repo. Same uses as the two above: checkout, triggers on push and pull request, and result status on each commit."},
+		"Azure Repos. The URL is the organization and a repository is named project/repo. Same uses as the two above: checkout, triggers on push and pull request, and result status on each commit."},
 	{GenericGit, "Generic git", "Any git server reachable over https, with a token, a user name and password, or nothing.",
 		"A git server with no host API, such as a self-hosted plain git service or a bare SSH remote. Checkout and triggers by polling or webhook only. It cannot list your repositories, start a run from a pull request, or report a result back, because there is no API to ask or tell. Choose one of the three above when your host is one of them."},
 	{"registry", "Container registry", "A container image registry, with a user name and password.",

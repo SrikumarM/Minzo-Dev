@@ -284,7 +284,7 @@ function ConnectionForm({ conn, project, kinds, onClose }) {
         </>
       ) : (
         <>
-          <Field label="Kind" hint={kindOf(kinds, f.kind).details}>
+          <Field label="Kind" hint={kindOf(kinds, f.kind).description}>
             <select value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value, method: AUTH[e.target.value][0], reportStatus: e.target.value !== 'generic-git' })}>
               {kindGroups(choices).map(([group, groupKinds]) => (
                 <optgroup key={group} label={group}>
