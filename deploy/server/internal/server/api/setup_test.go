@@ -239,3 +239,30 @@ func TestSetupTokenRows(t *testing.T) {
 		t.Fatalf("after a rotation: %v", err)
 	}
 }
+
+// TestSetupUnderRequireMFA covers R8: a policy that requires a second factor does not lock the new
+// administrator out. The account signs in, and every route but enrolment answers
+// mfa_enrolment_required, which is what sends the web UI to the enrolment screen - the same handling
+// an administrator who turns the policy on gets.
+func TestSetupUnderRequireMFA(t *testing.T) {
+	e, token := setupEnv(t, Options{})
+	if err := store.SetAuthSettings(ctx, e.pool, requireMFA(true)); err != nil {
+		t.Fatal(err)
+	}
+	got := e.do(req{method: "POST", path: "/api/setup", body: claim(token, "mfa.admin"), csrf: true, addr: "10.6.0.1"}).want(http.StatusOK)
+	cookie := ""
+	for _, c := range got.Result().Cookies() {
+		if c.Name == auth.CookieName {
+			cookie = c.Value
+		}
+	}
+	me := e.do(req{method: "GET", path: "/api/me", cookie: cookie}).want(http.StatusOK).json()
+	if me["mfaEnrolmentRequired"] != true {
+		t.Fatalf("GET /api/me says %v for mfaEnrolmentRequired", me["mfaEnrolmentRequired"])
+	}
+	// The enrolment route is open to that session; an ordinary route is not.
+	e.do(req{method: "GET", path: "/api/me/mfa", cookie: cookie}).want(http.StatusOK)
+	if refused := e.do(req{method: "GET", path: "/api/projects", cookie: cookie}); refused.Code != http.StatusForbidden || refused.code() != "mfa_enrolment_required" {
+		t.Fatalf("GET /api/projects: status %d code %q", refused.Code, refused.code())
+	}
+}
