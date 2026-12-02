@@ -182,9 +182,10 @@ const (
 //
 // Issuer is the identity namespace of the accounts the provider signs in (user_identities), and
 // outlives the row. For KindOIDC it is the issuer URL the admin typed. For KindOAuth2 there is no
-// issuer, so the server sets it to "oauth2:" + the userinfo URL at creation and keeps it from then
-// on: it can never equal an https issuer, so no userinfo subject can reach an account linked to an
-// OpenID Connect provider.
+// issuer, so the server sets it to "oauth2:" + the userinfo URL, which can never equal an https
+// issuer: no userinfo subject can reach an account linked to an OpenID Connect provider. Either
+// way the namespace is the address that answers who a person is, so changing that address makes
+// the provider's next sign-ins new people, as it does for an issuer.
 type OIDCProvider struct {
 	ID             int64       `json:"id"`
 	Kind           string      `json:"kind"`
@@ -278,8 +279,6 @@ func SaveOIDCProvider(ctx context.Context, db DB, p OIDCProvider) (int64, error)
 			p.NameClaim, p.UsernameClaim, p.TrustEmail).Scan(&p.ID)
 		return p.ID, conflict(err)
 	}
-	// The issuer of an OAuth 2.0 row is never changed by the caller: it namespaces the accounts
-	// already linked to it, so a new value would unlink every one of them.
 	tag, err := db.Exec(ctx, `UPDATE oidc_providers SET kind = $2, name = $3, issuer = $4, client_id = $5,
 		client_secret = coalesce($6, client_secret), scopes = $7, button_label = $8, enabled = $9, allowed_domains = $10,
 		group_claim = $11, group_roles = $12, auto_create = $13, link_by_email = $14, allow_private = $15, auth_url = $16,

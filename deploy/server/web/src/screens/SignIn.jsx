@@ -405,7 +405,7 @@ function ProviderForm({ provider, session, onClose }) {
           <Field label="Token URL" hint="Where the authorization code is exchanged, such as https://portal.example/oauth/token.">
             <input type="url" required spellCheck={false} value={form.tokenUrl} onChange={set('tokenUrl')} />
           </Field>
-          <Field label="Userinfo URL" hint="Where the signed-in account is read with the access token. It also names the accounts this provider linked, so keep it as it is once people have signed in.">
+          <Field label="Userinfo URL" hint="Where the signed-in account is read with the access token. It also names the accounts this provider has linked, so changing it later makes the next sign-ins new people.">
             <input type="url" required spellCheck={false} value={form.userinfoUrl} onChange={set('userinfoUrl')} />
           </Field>
           <Field label="Client authentication" hint="How the client secret reaches the token endpoint. Use the header unless the provider asks for the form.">

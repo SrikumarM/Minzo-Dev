@@ -89,9 +89,11 @@ Two things to know before you rely on it.
 
 **The userinfo URL names the accounts.** A person signed in by an OAuth 2.0 provider is recorded
 under `oauth2:<userinfo URL>` and their account id field, which is why that address cannot collide
-with an OpenID Connect issuer. The server keeps the recorded value when you edit the provider, so
-existing people stay linked; but if you point a provider at a genuinely different userinfo address,
-expect its accounts to be new people.
+with an OpenID Connect issuer. Change the userinfo URL and the provider's next sign-ins are new
+people, because they are looked up under the new address. That is deliberate, and it is what
+changing an OpenID Connect issuer does too: the address that answers who someone is has to be the
+address their account is filed under. If it were not, anyone who can edit providers could point
+userinfo at a server of their own and be let in as the people the real provider had linked.
 
 **An email is unverified unless you say otherwise.** A userinfo response rarely says whether the
 address is confirmed. Allowed email domains and "Link to an existing user with the same verified

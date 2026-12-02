@@ -115,7 +115,11 @@ var (
 )
 
 // checkKind checks the fields that belong to p's kind, and gives an OAuth 2.0 provider the
-// identity namespace of its accounts, which an admin never types.
+// identity namespace of its accounts, which an admin never types. The namespace follows the
+// userinfo URL on every save, exactly as an OpenID Connect namespace follows the issuer: the
+// address that answers who a person is must be the address their account is recorded under, or a
+// holder of auth.manage could repoint userinfo at a server of their own and keep the namespace of
+// the accounts the real provider linked, which hands them a session as any of those people.
 func checkKind(p *store.OIDCProvider) error {
 	if !p.OAuth2() {
 		if err := auth.CheckIssuer(p.Issuer); err != nil {
@@ -308,10 +312,6 @@ func (s *Server) saveOIDCProvider(c *call) error {
 				// cannot share one: an OAuth 2.0 subject must never reach an account an OpenID
 				// Connect token linked. A changed kind is therefore a new provider.
 				return badRequest("the kind of a provider cannot be changed; add a provider of the other kind instead")
-			}
-			if p.OAuth2() {
-				// keep the namespace the linked accounts were stored under, whatever the body said
-				p.Issuer = old.Issuer
 			}
 		}
 		if err = approverRole(c, tx, mapped); err != nil {

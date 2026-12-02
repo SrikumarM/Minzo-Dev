@@ -812,3 +812,49 @@ func TestOAuth2Refusals(t *testing.T) {
 		t.Fatalf("default kind %v", m)
 	}
 }
+
+// TestOAuth2NamespaceFollowsUserinfo: the accounts of an OAuth 2.0 provider are recorded under the
+// address that answers who a person is, so a changed userinfo URL means new people. Without that
+// binding a holder of auth.manage could repoint userinfo at a server of their own, answer the
+// subject of an account the real provider had linked, and be let in as that person -- including a
+// global Admin, whom the link guard would otherwise refuse.
+func TestOAuth2NamespaceFollowsUserinfo(t *testing.T) {
+	e := newOAuth2Env(t)
+	c := e.session(e.admin)
+	e.idp.SetUser(map[string]any{"id": "u-1", "mail": "ana@corp.example", "full_name": "Ana Lim", "login": "ana"})
+	if _, cookie := e.signIn("/", nil); cookie == "" {
+		t.Fatal("the first sign-in failed")
+	}
+	first, err := store.IdentityUser(ctx, e.pool, "oauth2:"+e.idp.UserinfoEndpoint(), "u-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The same fake answers at the same path, so only the stored address changes.
+	moved := e.idp.UserinfoEndpoint() + "?v=2"
+	e.do(req{method: "PUT", path: "/api/auth/providers/" + itoa(e.id), cookie: c, csrf: true, body: map[string]any{
+		"kind": "oauth2", "name": "Portal", "clientId": "minzo", "enabled": true, "allowPrivate": true, "scopes": "profile email",
+		"authUrl": e.idp.AuthEndpoint(), "tokenUrl": e.idp.TokenEndpoint(), "userinfoUrl": moved,
+		"subClaim": "id", "emailClaim": "mail", "nameClaim": "full_name", "usernameClaim": "login", "trustEmail": true,
+		"autoCreate": true,
+	}}).want(http.StatusOK)
+	if p, _ := store.GetOIDCProvider(ctx, e.pool, e.id); p.Issuer != "oauth2:"+moved {
+		t.Fatalf("the namespace did not follow the userinfo URL: %q", p.Issuer)
+	}
+
+	// The same subject from the new address is a different person, not the one already linked.
+	if _, cookie := e.signIn("/", nil); cookie == "" {
+		t.Fatal("the sign-in after the change failed")
+	}
+	second, err := store.IdentityUser(ctx, e.pool, "oauth2:"+moved, "u-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.ID == first.ID {
+		t.Fatal("a repointed userinfo URL signed in as the account the old address had linked")
+	}
+	// The first account keeps its link under the old address.
+	if again, err := store.IdentityUser(ctx, e.pool, "oauth2:"+e.idp.UserinfoEndpoint(), "u-1"); err != nil || again.ID != first.ID {
+		t.Fatalf("the first link changed: %+v %v", again, err)
+	}
+}

@@ -3123,7 +3123,7 @@ For `"oauth2"`: `authUrl`, `tokenUrl` and `userinfoUrl` are required and must ea
 
 ### PUT /api/auth/providers/{id}
 
-Permission: `auth.manage`. Replaces the provider; an empty or absent `clientSecret` keeps the stored one. A `kind` other than the stored one is `400 bad_request`: the provider's accounts are recorded under it. For `"oauth2"` the stored account namespace is kept whatever `userinfoUrl` becomes, so the people already linked stay linked. Answers `200`.
+Permission: `auth.manage`. Replaces the provider; an empty or absent `clientSecret` keeps the stored one. A `kind` other than the stored one is `400 bad_request`: the provider's accounts are recorded under it. For `"oauth2"` the account namespace follows `userinfoUrl`, so a new `userinfoUrl` means the provider's next sign-ins are new people, as a new `issuer` does for `"oidc"`. Answers `200`.
 
 ### DELETE /api/auth/providers/{id}
 
