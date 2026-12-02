@@ -28,7 +28,7 @@ func TestDefaults(t *testing.T) {
 	}
 	if c.Listen != ":8443" || c.SessionTTL != 12*time.Hour || c.TLSCert != "" || len(c.TrustedProxies) != 0 ||
 		c.HeartbeatTimeout != 45*time.Second || c.AgentDir != "/usr/share/minzo/agents" ||
-		c.GitCacheDir != "/var/lib/minzo/git" || c.GitPollWorkers != 4 || c.LogRetentionDays != 30 ||
+		c.GitCacheDir != "/var/lib/minzo/git" || c.StateDir != "/var/lib/minzo" || c.GitPollWorkers != 4 || c.LogRetentionDays != 30 ||
 		c.S3Region != "us-east-1" || c.ArtifactRetentionDays != 30 || c.ArtifactKeepRuns != 10 || c.S3PublicEndpoint != "" {
 		t.Fatalf("defaults: %+v", c)
 	}

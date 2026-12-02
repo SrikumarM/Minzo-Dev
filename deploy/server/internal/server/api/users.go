@@ -189,8 +189,8 @@ func (s *Server) createUser(c *call) error {
 	if err := decode(c, &b); err != nil {
 		return err
 	}
-	if !usernameRule.MatchString(b.Username) {
-		return badRequest("username must be 1 to 64 characters from A-Z, a-z, 0-9, '.', '_' and '-'")
+	if !auth.UsernameRule.MatchString(b.Username) {
+		return badRequest("%s", auth.UsernameHelp)
 	}
 	if err := checkProfile(b.DisplayName, b.Email); err != nil {
 		return err

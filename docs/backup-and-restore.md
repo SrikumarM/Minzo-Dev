@@ -164,6 +164,16 @@ server has started once against the new database, its migrations created tables,
 `--force`. It also refuses a backup made by a newer server than the image. After restoring, it
 applies this server's migrations, so a backup from an older server works.
 
+> **A restored install that has no enabled global Admin can be claimed by whoever reaches it
+> first.** The restored database carries its users, so this is normally not the case. But if you
+> restored a backup taken before the first administrator existed, or an empty one, the server mints
+> a first-run setup token at start and `/signup` hands a global Admin to anyone holding it
+> ([configuration.md](configuration.md#first-run-setup), [security.md](security.md#first-run-setup)).
+>
+> So on such a restore: keep the server off the network until you have claimed it, claim it at once,
+> and then check that `auth.setup_admin` in the audit log names your account and no other. The same
+> exposure has always existed through `bootstrap-admin`, but that one needed a shell on the host.
+
 ## Restore in the running server
 
 1. Open **Administration > Database backups > Jobs**, click the job, and choose **Restore** on a succeeded row.

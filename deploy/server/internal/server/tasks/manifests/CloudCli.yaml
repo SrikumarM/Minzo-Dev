@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/CloudCli.md. Keep the two in step.
+name: CloudCli
+version: 1.0.0
+friendlyName: Cloud CLI
+description: Signs the provider's CLI in with a cloud connection (AWS, Azure or OCI), then runs a bash, pwsh, PowerShell or batch script that uses it.
+category: Deploy
+pools: [agent]
+inputs:
+  - name: cloudConnection
+    type: connection:cloud
+    required: true
+  - name: region
+    type: string
+  - name: scriptType
+    type: pickList
+    options: [bash, pscore, ps, batch]
+    required: true
+  - name: scriptLocation
+    type: pickList
+    default: scriptPath
+    options: [inlineScript, scriptPath]
+    required: true
+  - name: scriptPath
+    type: filePath
+    requiredWhen: scriptLocation = scriptPath
+  - name: inlineScript
+    type: multiLine
+    requiredWhen: scriptLocation = inlineScript
+  - name: arguments
+    aliases: [scriptArguments]
+    type: string
+  - name: workingDirectory
+    aliases: [cwd]
+    type: filePath
+  - name: failOnStandardError
+    type: boolean
+    default: 'false'
+  - name: useGlobalConfig
+    type: boolean
+    default: 'false'
+  - name: exposeCredentials
+    type: boolean
+    default: 'false'
+  - name: visibleCliLogin
+    type: boolean
+    default: 'true'
+  - name: keepCliSessionActive
+    type: boolean
+    default: 'false'

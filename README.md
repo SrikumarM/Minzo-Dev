@@ -88,11 +88,10 @@ mkdir -p tls   # then copy server.crt and server.key into it
 ./setup.sh https://localhost:8443   # writes .env with random secrets and starts the stack
 ```
 
-**2. Note the admin password.** `setup.sh` creates the first admin, `admin`, and prints its
-one-time password once. Lost it, or need to reset it later? See
-[Deploy the server](#4-get-the-first-admin-password).
-
-Sign in at `https://localhost:8443` (the default `MZ_LISTEN` is `:8443`).
+**2. Create the first admin.** `setup.sh` prints a **setup token** once, at the end. Open
+`https://localhost:8443/signup` (the default `MZ_LISTEN` is `:8443`), paste the token, and choose the
+first administrator's name, email and password. Lost the token, or need it again? See
+[Deploy the server](#4-create-the-first-admin).
 
 **3. Create a registration token.** In the UI, open **Tokens**, create a token with
 **Auto-create** and the new pool `linux-docker-builds`, and copy it. The token (`mz_…`) is shown once. The API
@@ -261,7 +260,7 @@ cd deploy/server
 ```
 
 Add `--no-tls` to run plain HTTP behind a reverse proxy. `setup.sh` builds and starts the stack,
-waits for the server, then prints the first admin's one-time password (step 4).
+waits for the server, then prints the first-run setup token (step 4).
 
 **By hand, or with an existing `.env`.** `setup.sh` writes `.env` only when none exists, so an
 existing `.env` must already carry `COMPOSE_PROFILES` **and** `MZ_DATABASE_URL` (step 1), or the
@@ -279,29 +278,51 @@ POSTGRES_PASSWORD=<password>    # must match the password in MZ_DATABASE_URL
 docker compose up -d --build
 ```
 
-### 4. Get the first admin password
+### 4. Create the first admin
 
-`setup.sh` creates the first global Admin, `admin`, and prints its **one-time password** on the
-terminal, once. Copy it at that moment. If you started the stack by hand, or the password scrolled
-away before you copied it (and no one has signed in as `admin` yet), create the admin and print a
-password with:
+An install with nobody in it prints a **setup token** when the server starts, and `/signup` turns
+that token into the first global Admin. `setup.sh` prints the token as its last line; a stack you
+started by hand logs it:
+
+```
+level=INFO msg="first-run setup token: mzt_… - open /signup to create the first administrator"
+```
+
+Open `<your URL>/signup`, paste the token, and fill in the username, email, display name and
+password you want. You are signed in straight away: there is no one-time password to replace.
+
+Scrolled past it, or the log is not to hand? The token is also in `setup-token` in the server's
+`MZ_STATE_DIR`, and either of these prints it:
+
+```sh
+docker compose exec server /minzo-server setup-token            # the current token
+docker compose exec server /minzo-server setup-token --rotate   # a new one, when the old is gone or expired
+```
+
+Use `exec`, not `run`: the file is inside the running server's container, and `run` would start a
+second one that cannot see it.
+
+The token lasts 24 hours and works once. From the first claim on, `/signup` and the setup routes
+answer `404`, and `setup-token` refuses: use step 5 to recover an install instead.
+
+**Without a browser** - an unattended install, or a server the browser cannot reach yet - make the
+admin on the host as before:
 
 ```sh
 docker compose run --rm server bootstrap-admin --username admin
 ```
 
-The command refuses while an enabled global Admin exists:
+It prints a one-time password, which the server makes you replace at the first sign-in, and it
+refuses while an enabled global Admin exists:
 `an enabled global Admin exists; sign in as that Admin, or run bootstrap-admin with --force to recover access`. Use step 5
 in that case.
 
 Then:
 
-- Sign in at the URL you gave, user `admin`, with that password. The server makes you choose a new
-  password before anything else.
 - Back up `.env`, above all `MZ_MASTER_KEY`: it decrypts every stored secret, and a lost key cannot
   be recovered.
-- Create a named account for each person under **Administration > Users**, and keep `admin` for
-  recovery only.
+- Create a named account for each person under **Administration > Users**, and keep the first
+  account for recovery only.
 
 ### 5. Reset a forgotten password
 
@@ -394,6 +415,7 @@ Run them as `minzo-server <command>`, or in Docker as
 | `minzo-server serve` | Run the server (API, webhooks, agent API, git proxy, agent downloads, UI; the git poller and the trigger queue workers on every replica; watchdog, cron runner and scheduler when leader). Applies pending migrations first, then listens. Stops gracefully on `SIGINT` or `SIGTERM`: held job polls end at once with `204`, and other requests get up to 10 s to finish. |
 | `minzo-server migrate` | Apply the embedded SQL migrations from `migrations/` and exit. Each file runs once, in its own transaction, under a database lock, so replicas starting together apply it once. A failed file leaves the database at the last applied migration; the command exits 1 naming the file. A database with a migration this binary does not have is refused. |
 | `minzo-server bootstrap-admin --username admin [--force]` | Create the first global Admin, or re-enable that user as one, and print a one-time password on stdout. Refused while an enabled global Admin exists, unless `--force` is given to recover access. See [rbac.md](docs/rbac.md#bootstrap-admin). |
+| `minzo-server setup-token [--rotate]` | Print the first-run setup token of an install that has no administrator yet, for `/signup`; `--rotate` expires it and mints a new one. Both refused once an enabled global Admin exists. See [rbac.md](docs/rbac.md#first-run-setup). |
 | `minzo-server audit verify [--anchor <seq>:<hash>]` | Walk the audit hash chain and print `verified` with the row count and head, or `broken` with the first break, then the unsealed rows. With `--anchor`, also fail when the chain no longer holds that row with that hash. Stores the result for the Audit log screen. Exits 0 when verified, 1 when broken and 2 on any error. Applies pending migrations first, like `migrate`. See [security.md](docs/security.md#audit-log-integrity). |
 | `minzo-server seed-demo --i-understand-this-is-demo-data` | Fill a development database with sample data so every screen of the web UI has rows. Refuses with status 2, before it writes anything, unless every guard holds. **Development databases only; the data cannot be removed.** See [Demo data](docs/configuration.md#demo-data-seed-demo). |
 | `minzo-server version` | Print the version. |
@@ -625,7 +647,7 @@ The server and the agent are two Go modules that share the module path
 ```
 LICENSE  NOTICE  README.md
 deploy/server/        the server module and its install folder
-  cmd/minzo-server/   serve | migrate | bootstrap-admin | audit verify | version
+  cmd/minzo-server/   serve | migrate | bootstrap-admin | setup-token | audit verify | version
   internal/pipeline/      schema, template, expr, plan, cron
   internal/protocol/      agent <-> server DTOs (versioned "v1"), also in deploy/client
   internal/mask/          secret masker, also in deploy/client

@@ -329,7 +329,7 @@ A lifecycle dispatch of a VM deployment target:
 
 ### Connections
 
-`connections` maps each registry, package-feed, kubernetes, ssh or generic connection name that a task input of the job names, as written after the `$(var)` macros known at dispatch are expanded, to its details:
+`connections` maps each registry, package-feed, kubernetes, ssh, cloud or generic connection name that a task input of the job names, as written after the `$(var)` macros known at dispatch are expanded, to its details:
 
 ```json
 "connections": {
@@ -342,8 +342,10 @@ A lifecycle dispatch of a VM deployment target:
 
 | Field | Meaning |
 |---|---|
-| `kind` | `registry`, `package-feed`, `kubernetes`, `ssh`, `generic`, or a git kind (`github`, `gitlab`, `ms-git-repos`, `generic-git`). The claim delivers a connection only when its kind is the one the input expects. A git connection is delivered only for a `connection:git` input, which takes `github`, `gitlab` and `ms-git-repos` but not `generic-git` (no host API), and only while it neither polls nor reports status ([../git-hosts.md](../git-hosts.md#71-tokens)). Checkout never receives a token |
-| `url` | The connection's URL. A registry URL may omit the scheme. An `ssh` URL is `ssh://<host>` or `ssh://<host>:<port>` |
+| `kind` | `registry`, `package-feed`, `kubernetes`, `ssh`, `cloud`, `generic`, or a git kind (`github`, `gitlab`, `ms-git-repos`, `generic-git`). The claim delivers a connection only when its kind is the one the input expects. A git connection is delivered only for a `connection:git` input, which takes `github`, `gitlab` and `ms-git-repos` but not `generic-git` (no host API), and only while it neither polls nor reports status ([../git-hosts.md](../git-hosts.md#71-tokens)). Checkout never receives a token |
+| `url` | The connection's URL. A registry URL may omit the scheme. An `ssh` URL is `ssh://<host>` or `ssh://<host>:<port>`. Empty on a `cloud` connection |
+| `provider`, `region` | On a `cloud` connection: the provider (`aws`, `azure`, `oci`) and the connection's default region (a task's `region` input overrides it). The CloudCommand and CloudCli tasks read them with `auth.cloud` to build the CLI environment |
+| `auth.cloud` | On a `cloud` connection: the provider's credentials. The secret fields (`secretAccessKey`, `sessionToken`, `clientSecret`, the OCI `privateKey`) are masked; `accessKeyId`, `roleArn`, `tenantId`, `clientId`, `userOcid`, `tenancyOcid`, `fingerprint`, `subscriptionId` and `ambient` are not. The agent exposes them as `MZ_CONNECTION_<name>_` variables (`SCHEME=cloud`, `DATA_PROVIDER`, `DATA_REGION`, `AUTH_*` for secrets, `DATA_*` for the rest) |
 | `auth.token` | A token, when the connection has one. `HttpRequest@1` sends it as a Bearer token |
 | `auth.username`, `auth.password` | A user name and password, when the connection has them. `HttpRequest@1` sends them as Basic auth; the container tasks write them into the job's docker config |
 | `auth.kubeconfig` | A whole kubeconfig file, on a `kubernetes` connection that holds one. The Kubernetes tasks write it to a 0600 file in `Agent.TempDirectory`, name it in `KUBECONFIG` and delete it when the step ends |
@@ -351,7 +353,7 @@ A lifecycle dispatch of a VM deployment target:
 | `auth.privateKey`, `auth.passphrase` | On an `ssh` connection, with `auth.username`: the private key in PEM or OpenSSH text and its optional passphrase. An `ssh` connection has this pair or `auth.password`, never both. The SSH tasks write the key to a 0600 file in `Agent.TempDirectory` and delete it when the step ends |
 | `auth.knownHosts` | On an `ssh` connection, optional: `known_hosts` lines that pin the host key. Not a secret |
 
-The stored job message keeps `connections: {}`; the dispatch keeps only the names and kinds. The agent adds each token, each password, each `username:password`, each ssh private key and passphrase (a multi-line key line by line too) and the credential values of a kubeconfig (`token`, `client-key-data`, `password`, `id-token`, `refresh-token`, `client-secret`) to its masker before the first step runs, with their base64 forms, so a Basic auth header is masked too. The server's masking pass hides the same values in every text the agent sends ([../security.md](../security.md#5-masking-pass-2-server)). A step whose input names a connection the job did not receive fails, naming the input and the connection. A name that only a step sets at run time is not delivered ([TD-75](../tech-debt.md#register)).
+The stored job message keeps `connections: {}`; the dispatch keeps only the names and kinds. The agent adds each token, each password, each `username:password`, each ssh private key and passphrase (a multi-line key line by line too), the credential values of a kubeconfig (`token`, `client-key-data`, `password`, `id-token`, `refresh-token`, `client-secret`) and a cloud connection's secret fields to its masker before the first step runs, with their base64 forms, so a Basic auth header is masked too. The server's masking pass hides the same values in every text the agent sends ([../security.md](../security.md#5-masking-pass-2-server)). A step whose input names a connection the job did not receive fails, naming the input and the connection. A name that only a step sets at run time is not delivered ([TD-75](../tech-debt.md#register)).
 
 ### Containers
 

@@ -69,13 +69,14 @@ function RunPage({ id, session, query }) {
       // own attempt) load too and their logs stay reachable; a run with no reruns returns the same
       // rows. currentStages keeps the shown timeline to the current attempt (ADR 0026).
       const all = await api(`/api/runs/${id}/timeline?attempts=all`, { signal });
-      // R84: every approval of this run, pending and decided, through the run filter.
-      const approvals = session.can('approvals.view', run.project) ? await allPages((u) => api(u, { signal }), `/api/approvals?runId=${id}`) : [];
+      // R84: every approval of this run, pending and decided, through the run filter; null when the
+      // caller may not read them, which runPollMs must not take for "none pending".
+      const approvals = session.can('approvals.view', run.project) ? await allPages((u) => api(u, { signal }), `/api/approvals?runId=${id}`) : null;
       const leases = await api(`/api/runs/${id}/leases`, { signal });
       return (last.current = { run, timeline: currentStages(all), history: all.stages, approvals, leases, at: Date.now() });
     },
     // P5: 3 s while the run works, 15 s once it is parked on a person (runPollMs reads the last read run)
-    runPollMs(last.current?.run),
+    runPollMs(last.current?.run, last.current?.approvals),
     [id],
   );
   // refresh reads the run again at once, also a final one: a rerun, a retain or a release changed it
@@ -107,7 +108,8 @@ function RunPage({ id, session, query }) {
     );
   }
 
-  const { run, timeline, history, approvals, leases } = d;
+  const { run, timeline, history, leases } = d;
+  const approvals = d.approvals ?? []; // null: the user may not read them, the panels show none
   const can = (perm) => session.can(perm, run.project);
   const pipeline = pipes.data?.find((p) => p.id === run.pipelineId);
   const done = run.status === 'completed';

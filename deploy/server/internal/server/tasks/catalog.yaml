@@ -88,6 +88,7 @@ tasks:
   - {name: AppConfigImport, major: 1, tier: Cloud, category: Deploy}
   - {name: AppConfigSnapshot, major: 1, tier: Cloud, category: Deploy}
   - {name: CloudCli, major: 1, tier: Cloud, category: Deploy}
+  - {name: CloudCommand, major: 1, tier: Cloud, category: Deploy}
   - {name: CloudFileCopy, major: 1, tier: Cloud, category: Deploy}
   - {name: CloudMySqlDeploy, major: 1, tier: Cloud, category: Deploy}
   - {name: CloudPowerShell, major: 1, tier: Cloud, category: Deploy}

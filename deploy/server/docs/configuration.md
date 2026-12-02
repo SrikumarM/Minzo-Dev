@@ -15,13 +15,44 @@ This page lists every setting of `minzo-server` and `minzo-client`: server envir
 |---|---|
 | `minzo-server serve` | Run the server (API, webhooks, agent API, git proxy, agent downloads, UI; the git poller and the trigger queue workers on every replica; watchdog, cron runner and scheduler when leader). Applies pending migrations first, then listens. Stops gracefully on `SIGINT` or `SIGTERM`: held job polls end at once with `204`, and other requests get up to 10 s to finish. |
 | `minzo-server migrate` | Apply the embedded SQL migrations from `migrations/` and exit. Each file runs once, in its own transaction, under a database lock, so replicas starting together apply it once. A failed file leaves the database at the last applied migration; the command exits 1 naming the file. A database with a migration this binary does not have is refused. |
-| `minzo-server bootstrap-admin --username admin [--force]` | Create the first global Admin, or re-enable that user as one, and print a one-time password on stdout. Refused while an enabled global Admin exists, unless `--force` is given to recover access. See [rbac.md](rbac.md#bootstrap-admin). |
+| `minzo-server bootstrap-admin --username admin [--force]` | Create the first global Admin, or re-enable that user as one, and print a one-time password on stdout. Refused while an enabled global Admin exists, unless `--force` is given to recover access. Since 2026-12-02 the ordinary first-run path is the browser ([First-run setup](#first-run-setup)); this command stays as the recovery and scripting path. See [rbac.md](rbac.md#bootstrap-admin). |
+| `minzo-server setup-token [--rotate]` | Print the first-run setup token of an install that has no administrator yet, for `/signup`. Without `--rotate` it prints the current token, which it reads from `<MZ_STATE_DIR>/setup-token`: only the hash is in the database, so a host that has lost that file is told to rotate instead. `--rotate` expires the current token, mints a new one, rewrites the file and prints the new value. Both are refused, with status 1, once an enabled global Admin exists. Applies pending migrations first, like `migrate`. See [First-run setup](#first-run-setup). |
 | `minzo-server audit verify [--anchor <seq>:<hash>]` | Walk the audit hash chain and print `verified` with the row count and head, or `broken` with the first break, then the unsealed rows. With `--anchor`, also fail when the chain no longer holds that row with that hash. Stores the result for the Audit log screen. Exits 0 when verified, 1 when broken and 2 on any error. Applies pending migrations first, like `migrate`. See [security.md](security.md#audit-log-integrity). |
 | `minzo-server seed-demo --i-understand-this-is-demo-data` | Fill a development database with sample data so every screen of the web UI has rows. Refuses with status 2, before it writes anything, unless every guard holds. **Development databases only; the data cannot be removed.** See [Demo data](#demo-data-seed-demo). |
 | `minzo-server version` | Print the version. |
 | `minzo-server backup keygen --out <file>` | Write a new database backup private key to `<file>` (mode 0600; an existing file is refused) and print its public key for a backup job. Needs no settings. See [backup-and-restore.md](backup-and-restore.md#1-make-a-key-pair). |
 | `minzo-server restore --key <file> (--destination-url s3://<bucket>/<key> \| --file <path>) [--endpoint <url>] [--region <name>] [--force] [--accept-master-key-mismatch]` | Replace the database with an encrypted backup, then apply pending migrations. Run it before `serve`. Reads `MZ_DATABASE_URL`, and `MZ_S3_ENDPOINT`, `MZ_S3_REGION` and the `AWS_*` credentials for `--destination-url`. Refuses a database that has tables unless `--force`, a backup from a newer server, and, when `MZ_MASTER_KEY` is set and differs from the backup's, unless `--accept-master-key-mismatch`. Needs `pg_restore` and `psql`, which the image has. See [backup-and-restore.md](backup-and-restore.md#restore-into-a-fresh-container). |
 | `minzo-server task import <dir\|zip>` | Import a plugin task bundle: check the folder or zip and its `task.yaml`, store the zip in the object store, record the task and write a `task.import` audit row. Reads the settings of `serve`, needs the object store (`MZ_S3_BUCKET`), and applies pending migrations first, like `migrate`. Prints `imported <name> <version> (<name>@<major>)`. Exits 1 on any error, such as a refused bundle or a version imported already. See [plugin-sdk.md](plugin-sdk.md#importing-a-bundle). |
+
+### First-run setup
+
+An install with no enabled global Admin cannot let anyone in, so `serve` mints a **setup token** at
+start and tells you where to use it:
+
+```
+level=INFO msg="first-run setup token: mzt_… - open /signup to create the first administrator"
+```
+
+Open `/signup`, paste the token, and fill in the first administrator's username, email, display name
+and password. That account is an enabled global Admin and adds everyone else from Administration >
+Users. There is no one-time password to replace: you chose this one.
+
+The token is also written to `setup-token` in `MZ_STATE_DIR` (`/var/lib/minzo/setup-token` by
+default) at mode `0600`, and deleted the moment it is claimed. It lasts 24 hours and works once.
+
+- Missed the log line, and the file is there: `minzo-server setup-token`. Under Docker run it in the
+  server's own container - `docker compose exec server /minzo-server setup-token` - because the file
+  is in that container, not in a new one `docker compose run` would start.
+- The file is gone - a container with no volume mounted at `MZ_STATE_DIR`, for example - or the token
+  has expired: `minzo-server setup-token --rotate` prints a new one.
+- A restart does **not** change the token while it is unexpired and unclaimed, so a restart loop
+  does not leave you chasing values; the value is logged only by the start that minted it.
+
+From the first claim on, `/signup` and all three `/api/setup` routes answer `404`, and `serve` mints
+nothing and logs nothing ([rbac.md](rbac.md#first-run-setup), [security.md](security.md#first-run-setup)).
+
+`bootstrap-admin` is still there for an install whose browser cannot reach it yet, for provisioning
+scripts, and to recover an install whose administrators are locked out.
 
 ### Demo data (`seed-demo`)
 
@@ -255,6 +286,7 @@ and migration `0035_tokens_merge_robots.sql` converts them ([ADR 0056](adr/0056-
 | `MZ_ARTIFACT_RETENTION_DAYS` | `30` | No | Days to keep a finished run's artifacts. An integer from 0 to 3650; `0` never prunes. Redeploy sources, the newest `MZ_ARTIFACT_KEEP_RUNS` runs, the runs they pin, the run an environment's newest successful deployment came from, and every run a person retained with a pin are kept ([artifacts-and-redeploy.md](artifacts-and-redeploy.md#retention-leases)). A run that a rerun reopened is never pruned while it runs. |
 | `MZ_ARTIFACT_KEEP_RUNS` | `10` | No | Newest `Succeeded` runs of each pipeline whose artifacts are kept whatever their age. An integer from 0 to 1000; `0` keeps none by count. Pull request runs and redeploy runs do not count. The count is per pipeline, not per branch ([TD-128](tech-debt.md#register)). The leases route returns both settings ([api/rest.md](api/rest.md#get-apirunsidleases)). |
 | `MZ_GIT_CACHE_DIR` | `/var/lib/minzo/git` | No | Bare git mirrors, one per repository, as `<repositoryId>.git`. Per replica; keep it across restarts. Needs space for every connected repo, and mirrors never shrink ([TD-41](tech-debt.md#register)). The server image creates the default folder owned by uid 65532, the server user. |
+| `MZ_STATE_DIR` | `/var/lib/minzo` | No | Folder for the small files the server writes for an operator to read, so far only `setup-token`, the first-run setup token of an install with no administrator (mode `0600`, deleted when claimed; [First-run setup](#first-run-setup)). Written only while the install has no enabled global Admin, so on every other install the folder is never touched. A missing or read-only folder is a warning at start, not a refusal: the token is in the log line too. The server image creates the default folder owned by uid 65532, the server user. |
 | `MZ_BACKUP_DIR` | `/var/lib/minzo/backups` | No | Folder that local backup destinations are folders in ([ADR 0050](adr/0050-local-backup-destinations.md), [backup-and-restore.md](backup-and-restore.md#local-folder)). Read when a backup, test or restore uses a local destination, not at start, so an install with S3 destinations only needs no folder. The server image creates the default folder owned by uid 65532 with mode `0700`, and `docker-compose.yml` mounts the volume `backups` there. A local backup sits on the same host as the database, so it does not survive losing that host: copy it off the host. With several replicas the folder is the leader's only ([TD-284](tech-debt.md#register)). |
 | `MZ_GIT_POLL_WORKERS` | `4` | No | Concurrent git host polls per replica, for connections with `triggerMode` `poll` or `both`. An integer from 1 to 64. See [git-hosts.md](git-hosts.md#35-interval-and-rate-limits). |
 | `MZ_LOG_RETENTION_DAYS` | `30` | No | Days to keep a dispatch's log lines after the dispatch finished. An integer from 0 to 3650; `0` keeps them for ever. The leader deletes them once a day, and once at start. A run with a pin keeps its logs until the pin is released; the other retention leases keep artifacts only. A dispatch's secret variables go at the same time, but only once its run is completed, so a run that waits at a manual stage keeps the secret outputs its later stages read. |
@@ -324,6 +356,7 @@ MZ_ARTIFACT_RETENTION_DAYS=30
 MZ_ARTIFACT_KEEP_RUNS=10
 MZ_GIT_CACHE_DIR=/var/lib/minzo/git
 MZ_BACKUP_DIR=/var/lib/minzo/backups
+MZ_STATE_DIR=/var/lib/minzo
 MZ_GIT_POLL_WORKERS=4
 MZ_HEARTBEAT_TIMEOUT=45s
 MZ_AGENT_DIR=/usr/share/minzo/agents

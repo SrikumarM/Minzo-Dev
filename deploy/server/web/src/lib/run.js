@@ -199,7 +199,20 @@ export const FINAL_RECHECK_MS = 30000;
 // poll every 15 s, not four requests every 3 s. A final run is handled by finalFresh, not here.
 export const RUN_POLL_MS = 3000;
 export const WAITING_POLL_MS = 15000;
-export const runPollMs = (run) => (run?.waitingReason ? WAITING_POLL_MS : RUN_POLL_MS);
+
+// runPollMs picks the cadence from the last read run. approvals are that run's approvals, or null
+// when the caller may not read them. A run whose waitingReason is still 'approval' once every
+// approval it shows is decided is no longer parked: deciding does not move the stage, the next
+// scheduler sweep does, and store.TickRunIDs keeps an approval wait on that 2 s sweep. Backing off
+// there left the header and the stage card on the held lamp, "Pending approval", for up to 15 s
+// after the approval while the jobs already ran. An empty list is not "all decided": the approvals
+// were unread, filtered away at approvals.view Own (R18), or not written yet, so it stays parked.
+// shortcut: an Own viewer who sees only an earlier stage's decided approval polls at 3 s while a later stage waits on one hidden from them; match approvals to the waiting stage when that costs real requests (TD-297)
+export const runPollMs = (run, approvals = null) => {
+  if (!run?.waitingReason) return RUN_POLL_MS;
+  if (run.waitingReason === 'approval' && approvals?.length && approvals.every((a) => a.status !== 'pending')) return RUN_POLL_MS;
+  return WAITING_POLL_MS;
+};
 
 // finalFresh says the page may keep what it drew: the run is completed, nothing marked it stale and
 // it was read less than FINAL_RECHECK_MS before now (ms). last is {run, stale, at} or null.

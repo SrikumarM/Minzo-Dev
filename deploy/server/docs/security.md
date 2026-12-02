@@ -16,6 +16,7 @@ Related: [rbac.md](rbac.md), [agents.md](agents.md), [artifacts-and-redeploy.md]
 - [Pull requests from forks](#pull-requests-from-forks)
 - [Transport and TLS](#transport-and-tls)
 - [Token types and lifetimes](#token-types-and-lifetimes)
+- [First-run setup](#first-run-setup)
 - [MCP endpoint](#mcp-endpoint)
 - [Audit log integrity](#audit-log-integrity)
 - [Webhook verification](#webhook-verification)
@@ -77,6 +78,7 @@ ADRs: [adr/](adr/).
 | Feed credentials stay on the agent after a job | npm credentials go into a user config of the job's own in `Agent.TempDirectory`, passed through `NPM_CONFIG_USERCONFIG`; NuGet credentials go only into `NuGetPackageSourceCredentials_<source>` environment variables, never a file. No task writes the project's `.npmrc` or `NuGet.Config`, and the agent empties `Agent.TempDirectory` when the job ends. `NpmFeedAuth@1` and `NuGetFeedAuth@1` hand the credentials to every later step of the job, script steps too, so a pipeline that runs untrusted code after them exposes the feed; both masking passes hide the values ([tasks/NpmFeedAuth.md](tasks/NpmFeedAuth.md#behaviour), [tasks/NuGetFeedAuth.md](tasks/NuGetFeedAuth.md#behaviour)) |
 | Registry login leaks to the host or another job | `Container@1`, `ComposeServices@1` and a container job's `Initialize containers` step run no `docker login`. They write a registry connection's login into a docker config of the job's own, under its temp folder, which starts without the host's logins and credential helpers; the agent deletes it when the job ends ([tasks/Container.md](tasks/Container.md#behaviour)) |
 | Cluster credentials stay on the agent or show in a process list | `KubectlRun@1`, `HelmRun@1` and `K8sManifest@1` write a kubernetes connection to a kubeconfig in `Agent.TempDirectory`, readable by the agent's user only, pass it in `KUBECONFIG`, never on the command line, and delete it when the step ends; `KubectlRun@1`'s `login` keeps it for the job, and the agent empties the folder when the job ends. A pull secret's registry password goes to `kubectl` in a docker config file of the same kind, never as an argument. Both masking passes hide the token and the credential values of a kubeconfig. A kubeconfig may name an `exec` credential plugin, which then runs on the agent: register only kubeconfigs whose plugins the agents are meant to run. So a user who holds `connections.create` or `connections.edit` in a project can run a command on that project's agents ([rbac.md](rbac.md)). A secret an `exec` plugin carries in its `env` list or its `args` is not masked: a step that prints the kubeconfig, or a plugin that echoes its input, shows it in the log |
+| Cloud credentials leak or cross providers | A `cloud` connection's credentials are sealed with `MZ_MASTER_KEY` like any connection auth, never returned by the API, and reach only a job whose step names the connection. The provider is a stored column chosen at creation, never sent in YAML and never changed, so a pipeline cannot hand one provider's secret to another provider's CLI. The secret fields (AWS secret access key and session token, Azure client secret, OCI private key) are masked in both passes; the key identifiers and scope fields are not secrets. `ambient` credentials store nothing and take the agent's own instance identity. `CloudCommand@1` and `CloudCli@1` sign the CLI in through a private `0600` config directory under `Agent.TempDirectory`, removed when the step ends, so the credentials are not written to the agent's shared CLI config and a later job cannot read them: AWS and OCI read them from a credentials file, not the command line. The exception is `az login`, which takes the service principal secret as a command-line argument; it is masked in the log but is visible in the agent host's process list while `az` runs ([tasks/CloudCommand.md](tasks/CloudCommand.md#behaviour)) |
 | Cache poisoned by untrusted code | A cache entry is scoped by pipeline and branch, never changes after its save, and the first save of a key wins. A run from a fork makes no cache request and the server refuses one, so a fork neither reads what trusted runs cached nor plants an entry they restore. A pull request run saves only under `refs/pull/<n>/head`, which the default branch never reads ([tasks/PipelineCache.md](tasks/PipelineCache.md#behaviour)) |
 | Job code runs on targets | Anyone who can change the YAML that deploys to an environment can run code on its targets. `branch_control` and `required_template` limit which YAML may deploy; `approval` adds a human |
 | Template library changed in the web UI | Library files are read by every pipeline that names the library at `main`, in every project the library applies to: libraries are global ([ADR 0031](adr/0031-global-template-libraries.md)), so one change reaches all of them, and only global-role holders of `templates.edit` make it. Pin production pipelines to a tag or a version id; every version is kept and audited (`template.version.create`, `template.tag.set`), and a `required_template` check names a library as `library:<name>`, so a library never passes for a git repository of the same name. Push and pull use a connection of a project the caller names and can view there, and are audited (`template.push`, `template.pull`); changing where a library applies is audited as `template.update` |
@@ -254,12 +256,32 @@ live in this server. They are off by default ([configuration.md](configuration.m
 | Session | `__Host-mz_session` cookie, 32 random bytes | Server, at login | SPA calls | SHA-256 (`sessions.id_hash`) | `sessionIdleMinutes` idle (12 h default); `sessionAbsoluteHours` at most (7 days default). An open, visible web UI tab keeps it in use | Logout; expiry; the user is disabled, their password is reset, or they change it in another session |
 | API token | `mzt_…` + 43 characters | User, from a signed-in session | `Authorization: Bearer` on `/api/*` | SHA-256 (`api_tokens.token_hash`) | `tokenDefaultDays` (90) by default, at most `tokenMaxDays` (365) | Delete the token; the user is disabled or their password is reset |
 | One-time password | random text | Server, at user creation, password reset or `bootstrap-admin` | First sign-in only: every other call is refused until it is replaced | argon2id, like any password | Until replaced | A new reset |
+| Setup token | `mzt_` + 43 characters | Server, at start, only while no enabled global Admin exists | `POST /api/setup/verify` and `POST /api/setup` only, to create the first administrator | SHA-256 (`setup_token.token_hash`) | 24 hours, single use | The first claim; `minzo-server setup-token --rotate`; any other route to an administrator, which makes every setup route `404` |
 | Presigned URL | URL | Server, at presign, to the agent running the dispatch under its job token | One PUT or GET of one object; a PUT URL also signs the size | Not stored; the agent masks it in the job's logs | 15 min | Expiry |
 | Webhook secret | per connection | Admin | Verify webhook deliveries | AES-GCM (`connections.webhook_secret_enc`) | Until changed | Change it, or remove it with `webhookSecret: null` |
 
 A job token covers one dispatch, the SHAs pinned in its run, its own uploads, and the artifacts its run may read ([Artifacts](#artifacts)). It is not valid for another dispatch.
 
 Registration, agent-access and job-token bearer values are 32 random bytes in base64url after their prefix. Their values and agent private keys never appear in the audit log or server logs; a refused registration is logged with the agent name, pool and client address only.
+
+## First-run setup
+
+An install with no enabled global Admin has no way to let anyone in, so it mints one credential that can: the **setup token**, which `/signup` exchanges for the first administrator ([ADR 0062](adr/0062-first-run-admin-setup.md), [rbac.md](rbac.md#first-run-setup)).
+
+Its lifecycle, every step of which is a deliberate limit:
+
+- **Minted** at start, inside the bootstrap advisory lock, and only while `CountEnabledGlobalAdmins` is zero. An unexpired, unclaimed token is reused rather than replaced, so the value printed once stays the value.
+- **Stored** as its SHA-256 only, like every other credential here. It cannot be read back out of the database, which is why `minzo-server setup-token` reads it from the file and `--rotate` is the way on when the file is gone.
+- **Shown** twice and no more: one `INFO` line at start, alone on the line, and `<MZ_STATE_DIR>/setup-token` at mode `0600`. A later start that reuses the token repeats where to use it but **not** the value.
+- **Compared** with `subtle.ConstantTimeCompare` against the stored hash. A wrong token is `401 bad_token` with no hint of how close it was.
+- **Rate limited** by client address on both `POST`s, through the login limiter. The token carries 256 random bits, so guessing is not the threat; the limit keeps an unclaimed install from being a free hashing oracle.
+- **Expires** after 24 hours, which bounds how long a token scraped out of a shipped log file is worth anything, and is single use.
+- **Deleted** - the file - the moment the token is claimed, and every setup route answers `404` from then on.
+
+Two exposures are worth stating plainly:
+
+- **The token reaches the operator through a log line or a file**, so both deserve the care any credential does. Ship logs to a place you trust, and claim the install promptly: an unclaimed install is an install anyone holding that line can claim.
+- **A restored or emptied database with no enabled global Admin can be claimed over the network by whoever reaches it first**, which is the same exposure `bootstrap-admin` always had on such a host, but no longer needs a shell. Keep a restored install unreachable until you have claimed it ([backup-and-restore.md](backup-and-restore.md)).
 
 ## MCP endpoint
 
@@ -446,6 +468,7 @@ limits stop the compile as soon as they are passed, so an oversized pipeline is 
 - [ ] Few admins. Name every account; do not share the bootstrap admin.
 - [ ] Custom roles reviewed before they are assigned, and Own used for people who should reach only their own pipelines, runs and approvals ([rbac.md](rbac.md#scopes-all-and-own)). Own is not an isolation boundary between teams: projects, pools and environment checks are.
 - [ ] `minzo-server bootstrap-admin --force` only from the server host, only to recover access, and followed by a review of its `auth.bootstrap_admin` row.
+- [ ] A fresh install is claimed at `/signup` **before** it is reachable by anyone else, and its `auth.setup_admin` row names the account you expect ([First-run setup](#first-run-setup)).
 - [ ] API tokens with a short expiry. Review `last_used_at` and delete stale tokens. A password change, by the user or an admin reset, now revokes that user's API tokens, so after a suspected compromise a password change closes the tokens too.
 - [ ] `MZ_MCP_ENABLED=false` unless someone is meant to drive this server from an assistant. On, the token given to the assistant belongs to an account with the roles that work needs — not an administrator's — and is revoked when the work is done ([MCP endpoint](#mcp-endpoint)).
 - [ ] Release Managers separate from the people who write the pipelines, where the team is large enough.
@@ -488,6 +511,7 @@ limits stop the compile as soon as they are passed, so an oversized pipeline is 
 
 **Monitoring**
 
+- [ ] Alert on `auth.setup_admin`: on a healthy install it happens once, ever, and a second one means a database was restored or emptied and claimed again.
 - [ ] Alert on `access.denied` (above all with `data.reason` `escalation`, `self_assignment`, `approver_role` or `last_admin`), `auth.login_failed` bursts, `auth.rate_limited`, `auth.bootstrap_admin`, `regtoken.create`, `regtoken.edit`, `regtoken.rotate`, `role.create`, `role.update`, `environment.checks.update`, `variablegroup.update`, `securefile.upload`, `agent.register` and `agent.reregister` in the audit log. Watch registrations per hour through one token against the autoscaler's usual rate ([architecture.md](architecture.md#11-monitoring-and-alerting-to-add)). Rules written before the token merge must also cover the new action names ([configuration.md](configuration.md#upgrading-across-the-token-merge)).
 - [ ] Keep the hourly audit head lines in your log store and verify against one after any database restore (`minzo-server audit verify --anchor <seq>:<hash>`). Run a verify on a schedule and alert when it reports broken ([Audit log integrity](#audit-log-integrity)).
 

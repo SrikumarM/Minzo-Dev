@@ -117,6 +117,16 @@ func TestValidSHA(t *testing.T) {
 	}
 }
 
+// The web UI holds none of this text (ADR 0026): it prints what GET /api/connection-kinds serves,
+// so a kind with an empty field leaves a picker or the kinds page with nothing to show.
+func TestKindInfosAreComplete(t *testing.T) {
+	for _, k := range KindInfos {
+		if k.Kind == "" || k.Label == "" || k.Description == "" || k.Details == "" {
+			t.Errorf("connection kind %+v has an empty field", k)
+		}
+	}
+}
+
 func TestCheckAuth(t *testing.T) {
 	token, userPass, none := Auth{Token: "t"}, Auth{Username: "u", Password: "p"}, Auth{}
 	tests := []struct {

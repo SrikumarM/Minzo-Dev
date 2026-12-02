@@ -152,7 +152,46 @@ export const AUTH = {
   'package-feed': ['token', 'basic'],
   kubernetes: ['kubeconfig', 'token'],
   ssh: ['sshkey', 'basic'],
+  cloud: ['cloud'],
   generic: ['token', 'basic'],
+};
+
+// The kind pickers print what GET /api/connection-kinds serves, so no kind label and no host name
+// is written here (ADR 0026). kindOf finds one kind's entry; while the list is still loading, and
+// for a kind the server no longer lists, the stored kind stands in for its label.
+export const kindOf = (kinds, kind) => kinds.find((k) => k.kind === kind) ?? { kind, label: kind, description: '', details: '' };
+
+// kindGroups is the two groups a picker shows, so the git hosts read as one choice and not as four
+// products. It splits on the git flag the API returns, so a kind added to the server appears
+// without a change here, and an unknown kind lands in Other services rather than vanishing.
+export const kindGroups = (kinds) => [
+  ['Git repositories', kinds.filter((k) => k.git)],
+  ['Other services', kinds.filter((k) => !k.git)],
+];
+
+// filterKinds keeps the kinds the search text appears in: the stored kind, its label or its notes.
+export function filterKinds(kinds, text) {
+  const q = text.trim().toLowerCase();
+  return q ? kinds.filter((k) => `${k.kind} ${k.label} ${k.description} ${k.details}`.toLowerCase().includes(q)) : kinds;
+}
+
+// The cloud providers. Plain-text labels, no logos (design D9). Each lists the credential fields
+// its form shows; ambient (the agent's instance identity) replaces all of them.
+export const CLOUD_PROVIDERS = ['aws', 'azure', 'oci'];
+export const PROVIDER_LABELS = { aws: 'AWS', azure: 'Azure', oci: 'OCI' };
+export const PROVIDER_FIELDS = {
+  aws: ['accessKeyId', 'secretAccessKey', 'sessionToken', 'roleArn', 'externalId'],
+  azure: ['tenantId', 'clientId', 'clientSecret', 'subscriptionId'],
+  oci: ['userOcid', 'tenancyOcid', 'fingerprint', 'privateKey'],
+};
+
+const trimmed = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== '' && v != null));
+
+// cloudCreds builds a cloud connection's auth from the form: ambient, or the chosen provider's
+// fields with the empty ones dropped.
+const cloudCreds = (f) => {
+  if (f.ambient) return { ambient: true };
+  return trimmed(Object.fromEntries((PROVIDER_FIELDS[f.provider] ?? []).map((k) => [k, f[k]])));
 };
 
 // A kubernetes token may carry the API server's CA certificate, or insecure instead.
@@ -163,6 +202,7 @@ const clusterToken = (f) => ({ token: f.token, ...(f.caCert ? { caCert: f.caCert
 const sshAuth = (f, a) => ({ username: f.username, ...a, ...(f.knownHosts ? { knownHosts: f.knownHosts } : {}) });
 
 const auth = (f) => {
+  if (f.kind === 'cloud') return { cloud: cloudCreds(f) };
   if (f.method === 'kubeconfig') return { kubeconfig: f.kubeconfig };
   if (f.method === 'token') return f.kind === 'kubernetes' ? clusterToken(f) : { token: f.token };
   if (f.method === 'sshkey') return sshAuth(f, { privateKey: f.privateKey, ...(f.passphrase ? { passphrase: f.passphrase } : {}) });
@@ -174,10 +214,18 @@ const auth = (f) => {
 // form changed. Secrets go only on create or when the person chose Replace.
 export function connectionBody(conn, f, project) {
   const git = GIT_KINDS.includes(f.kind);
+  const cloud = f.kind === 'cloud';
   const report = f.kind !== 'generic-git' && f.reportStatus;
   const secretUsed = f.triggerMode !== 'poll';
   if (!conn) {
-    const body = { project, kind: f.kind, name: f.name, url: f.url, auth: auth(f) };
+    const body = { project, kind: f.kind, name: f.name, auth: auth(f) };
+    if (cloud) {
+      body.provider = f.provider;
+      const region = (f.defaultRegion ?? '').trim();
+      if (region) body.defaultRegion = region;
+      return body;
+    }
+    body.url = f.url;
     if (!git) return body;
     Object.assign(body, { triggerMode: f.triggerMode, pollIntervalSeconds: Number(f.pollIntervalSeconds), reportStatus: report });
     if (secretUsed && f.webhookSecret) body.webhookSecret = f.webhookSecret;
@@ -185,8 +233,13 @@ export function connectionBody(conn, f, project) {
   }
   const body = {};
   if (f.name !== conn.name) body.name = f.name;
-  if (f.url !== conn.url) body.url = f.url;
+  if (!cloud && f.url !== conn.url) body.url = f.url;
   if (f.replaceAuth) body.auth = auth(f);
+  if (cloud) {
+    const region = (f.defaultRegion ?? '').trim();
+    if (region !== (conn.defaultRegion ?? '')) body.defaultRegion = region; // provider is immutable; never sent
+    return body;
+  }
   if (!git) return body;
   if (f.triggerMode !== conn.triggerMode) body.triggerMode = f.triggerMode;
   if (Number(f.pollIntervalSeconds) !== conn.pollIntervalSeconds) body.pollIntervalSeconds = Number(f.pollIntervalSeconds);

@@ -96,10 +96,8 @@ func pathID(c *call, name string) (int64, error) {
 
 func ts(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 
-var (
-	usernameRule = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
-	nameRule     = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
-)
+// The account name rule is auth.UsernameRule, shared with bootstrap-admin.
+var nameRule = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 
 func badName(field string) error {
 	return badRequest("%s must be 1 to 64 characters from A-Z, a-z, 0-9, '.', '_' and '-', starting with a letter or digit", field)
