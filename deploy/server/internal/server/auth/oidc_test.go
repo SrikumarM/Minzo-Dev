@@ -264,7 +264,7 @@ func TestExchange(t *testing.T) {
 	o := &OIDC{Client: srv.Client()}
 	d := Discovery{TokenEndpoint: srv.URL}
 	tok, err := o.Exchange(context.Background(), d, false, "id:1", "s&cret", "c1", "v1", "https://ci/cb")
-	if err != nil || tok != "a.b.c" || user != "id%3A1" || pass != "s%26cret" || got.Get("code_verifier") != "v1" || got.Get("client_secret") != "" {
+	if err != nil || tok.IDToken != "a.b.c" || user != "id%3A1" || pass != "s%26cret" || got.Get("code_verifier") != "v1" || got.Get("client_secret") != "" {
 		t.Fatal(tok, err, user, pass, got)
 	}
 	d.TokenAuthMethods = []string{"client_secret_post"}
@@ -311,5 +311,118 @@ func TestRecoveryCodes(t *testing.T) {
 			t.Fatalf("code %q", c)
 		}
 		seen[c] = true
+	}
+}
+
+// TestAuthURLWithoutNonce: a plain OAuth 2.0 request has no ID token to bind a nonce to, so it
+// sends none; the state and the PKCE challenge still go.
+func TestAuthURLWithoutNonce(t *testing.T) {
+	l := NewLogin(7, "/", now0)
+	l.Nonce = ""
+	u, _ := url.Parse(l.AuthURL(Discovery{AuthorizationEndpoint: "https://idp/auth"}, "c", "profile", "https://ci/cb"))
+	q := u.Query()
+	if _, sent := q["nonce"]; sent || q.Get("state") != l.State || q.Get("code_challenge") != l.Challenge() {
+		t.Fatal(u)
+	}
+}
+
+// TestExchangeAccessToken: an OAuth 2.0 provider answers no ID token, so the exchange must hand
+// back the access token it did answer rather than refuse it.
+func TestExchangeAccessToken(t *testing.T) {
+	body := `{"access_token":"at-1","token_type":"Bearer"}`
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(body)) }))
+	defer srv.Close()
+	o := &OIDC{Client: srv.Client()}
+	d := Discovery{TokenEndpoint: srv.URL}
+	tok, err := o.Exchange(context.Background(), d, false, "id", "sec", "c1", "v1", "https://ci/cb")
+	if err != nil || tok.AccessToken != "at-1" || tok.IDToken != "" || !tok.Bearer() {
+		t.Fatal(tok, err)
+	}
+	// Neither token: there is nothing to sign in with.
+	body = `{"scope":"profile"}`
+	if _, err := o.Exchange(context.Background(), d, false, "id", "sec", "c1", "v1", "https://ci/cb"); err == nil {
+		t.Fatal("a response without a token was accepted")
+	}
+	for tt, want := range map[string]bool{"": true, "Bearer": true, "bearer": true, "BEARER": true, "mac": false, "dpop": false} {
+		if got := (Token{TokenType: tt}).Bearer(); got != want {
+			t.Errorf("Bearer(%q) = %v", tt, got)
+		}
+	}
+}
+
+func TestUserInfo(t *testing.T) {
+	var auth string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth = r.Header.Get("Authorization")
+		switch r.URL.Path {
+		case "/me":
+			w.Write([]byte(`{"id":12345,"mail":"ana@corp.example","full_name":"Ana Lim","groups":["dev"]}`))
+		case "/text":
+			w.Write([]byte(`"not an object"`))
+		default:
+			w.WriteHeader(http.StatusUnauthorized)
+		}
+	}))
+	defer srv.Close()
+	o := &OIDC{Client: srv.Client()}
+	c, err := o.UserInfo(context.Background(), false, srv.URL+"/me", "at-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if auth != "Bearer at-1" {
+		t.Fatalf("authorization header %q", auth)
+	}
+	// A numeric subject is read as its digits, not dropped.
+	if c.String("id") != "12345" || c.String("mail") != "ana@corp.example" {
+		t.Fatalf("claims %+v", c)
+	}
+	if g, ok := c.Strings("groups"); !ok || len(g) != 1 || g[0] != "dev" {
+		t.Fatalf("groups %+v %v", g, ok)
+	}
+	if _, err := o.UserInfo(context.Background(), false, srv.URL+"/nope", "at-1"); err == nil {
+		t.Fatal("HTTP 401 was accepted")
+	}
+	if _, err := o.UserInfo(context.Background(), false, srv.URL+"/text", "at-1"); err == nil {
+		t.Fatal("a JSON string was accepted as the account")
+	}
+	if _, err := o.UserInfo(context.Background(), false, "http://"+srv.Listener.Addr().String()+"/me", "at-1"); err == nil {
+		t.Fatal("a plain http userinfo address was called")
+	}
+}
+
+func TestClaimMapApply(t *testing.T) {
+	m := ClaimMap{Subject: "id", Email: "mail", Name: "full_name", Username: "login"}
+	raw := Claims{"id": json.Number("12345"), "mail": "ana@corp.example", "full_name": "Ana Lim", "login": "ana",
+		"groups": []any{"dev"}, "email": "someone.else@corp.example"}
+	c, err := m.Apply(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The mapping is the only source of the five names: a field it does not name is empty even
+	// when the response carries one under the OpenID Connect name.
+	if c.String("sub") != "12345" || c.String("email") != "ana@corp.example" || c.String("name") != "Ana Lim" ||
+		c.String("preferred_username") != "ana" {
+		t.Fatalf("claims %+v", c)
+	}
+	if g, ok := c.Strings("groups"); !ok || g[0] != "dev" {
+		t.Fatalf("the group claim was lost: %+v", c)
+	}
+	// Without a word from the provider the email is unverified, so the allowed domains and the
+	// link-by-email match refuse the sign-in; the switch is what trusts it.
+	if c.Bool("email_verified") {
+		t.Fatal("an unconfirmed email counted as verified")
+	}
+	if c, _ := (ClaimMap{Subject: "id", Email: "mail", TrustEmail: true}).Apply(raw); !c.Bool("email_verified") {
+		t.Fatal("the trust switch did not verify the email")
+	}
+	if c, _ := m.Apply(Claims{"id": "u-1", "email_verified": true}); !c.Bool("email_verified") {
+		t.Fatal("the provider's own email_verified was dropped")
+	}
+	// No subject: there is no account to sign in.
+	if _, err := m.Apply(Claims{"mail": "ana@corp.example"}); err == nil || !errors.Is(err, ErrToken) {
+		t.Fatalf("a response without a subject was accepted: %v", err)
+	}
+	if _, err := m.Apply(Claims{"id": map[string]any{"x": 1}}); err == nil {
+		t.Fatal("an object subject was accepted")
 	}
 }

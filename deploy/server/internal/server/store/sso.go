@@ -162,10 +162,32 @@ type GroupRole struct {
 	Project string `json:"project"`
 }
 
-// OIDCProvider is one OpenID Connect provider. Secret is the sealed client secret; it never leaves
-// the server.
+// Provider kinds (ADR 0060): KindOIDC is found by its issuer's discovery document and identifies
+// the user with a signed ID token; KindOAuth2 has neither, so its endpoints are stored and the
+// user comes from its userinfo response.
+const (
+	KindOIDC   = "oidc"
+	KindOAuth2 = "oauth2"
+)
+
+// Token endpoint client authentication of an OAuth 2.0 provider; an OIDC provider reads it from
+// the discovery document instead.
+const (
+	AuthBasic = "client_secret_basic"
+	AuthPost  = "client_secret_post"
+)
+
+// OIDCProvider is one sign-in provider, of either kind. Secret is the sealed client secret; it
+// never leaves the server.
+//
+// Issuer is the identity namespace of the accounts the provider signs in (user_identities), and
+// outlives the row. For KindOIDC it is the issuer URL the admin typed. For KindOAuth2 there is no
+// issuer, so the server sets it to "oauth2:" + the userinfo URL at creation and keeps it from then
+// on: it can never equal an https issuer, so no userinfo subject can reach an account linked to an
+// OpenID Connect provider.
 type OIDCProvider struct {
 	ID             int64       `json:"id"`
+	Kind           string      `json:"kind"`
 	Name           string      `json:"name"`
 	Issuer         string      `json:"issuer"`
 	ClientID       string      `json:"clientId"`
@@ -179,15 +201,37 @@ type OIDCProvider struct {
 	AutoCreate     bool        `json:"autoCreate"`
 	LinkByEmail    bool        `json:"linkByEmail"`
 	AllowPrivate   bool        `json:"allowPrivate"`
-	Updated        time.Time   `json:"updatedAt"`
+
+	// KindOAuth2 only: the endpoints, how the token endpoint is authenticated, which userinfo
+	// fields carry the account, and whether its email counts as verified.
+	AuthURL       string `json:"authUrl"`
+	TokenURL      string `json:"tokenUrl"`
+	UserinfoURL   string `json:"userinfoUrl"`
+	TokenAuth     string `json:"tokenAuth"`
+	SubClaim      string `json:"subClaim"`
+	EmailClaim    string `json:"emailClaim"`
+	NameClaim     string `json:"nameClaim"`
+	UsernameClaim string `json:"usernameClaim"`
+	TrustEmail    bool   `json:"trustEmail"`
+
+	Updated time.Time `json:"updatedAt"`
 }
 
-const providerCols = `id, name, issuer, client_id, client_secret, scopes, button_label, enabled, allowed_domains,
-	group_claim, group_roles, auto_create, link_by_email, allow_private, updated_at`
+// OAuth2 reports whether p is a plain OAuth 2.0 provider.
+func (p OIDCProvider) OAuth2() bool { return p.Kind == KindOAuth2 }
+
+// OAuth2Issuer is the identity namespace of an OAuth 2.0 provider whose userinfo endpoint is url.
+// It is not a URL, so it can never collide with an OpenID Connect issuer.
+func OAuth2Issuer(url string) string { return "oauth2:" + url }
+
+const providerCols = `id, kind, name, issuer, client_id, client_secret, scopes, button_label, enabled, allowed_domains,
+	group_claim, group_roles, auto_create, link_by_email, allow_private, auth_url, token_url, userinfo_url, token_auth,
+	sub_claim, email_claim, name_claim, username_claim, trust_email, updated_at`
 
 func scanProvider(r pgx.Row) (p OIDCProvider, err error) {
-	err = r.Scan(&p.ID, &p.Name, &p.Issuer, &p.ClientID, &p.Secret, &p.Scopes, &p.ButtonLabel, &p.Enabled, &p.AllowedDomains,
-		&p.GroupClaim, &p.GroupRoles, &p.AutoCreate, &p.LinkByEmail, &p.AllowPrivate, &p.Updated)
+	err = r.Scan(&p.ID, &p.Kind, &p.Name, &p.Issuer, &p.ClientID, &p.Secret, &p.Scopes, &p.ButtonLabel, &p.Enabled, &p.AllowedDomains,
+		&p.GroupClaim, &p.GroupRoles, &p.AutoCreate, &p.LinkByEmail, &p.AllowPrivate, &p.AuthURL, &p.TokenURL, &p.UserinfoURL,
+		&p.TokenAuth, &p.SubClaim, &p.EmailClaim, &p.NameClaim, &p.UsernameClaim, &p.TrustEmail, &p.Updated)
 	return p, err
 }
 
@@ -215,19 +259,35 @@ func SaveOIDCProvider(ctx context.Context, db DB, p OIDCProvider) (int64, error)
 	if p.GroupRoles == nil {
 		p.GroupRoles = []GroupRole{}
 	}
+	if p.Kind == "" {
+		p.Kind = KindOIDC
+	}
+	if p.TokenAuth == "" {
+		p.TokenAuth = AuthBasic
+	}
+	if p.SubClaim == "" {
+		p.SubClaim = "sub"
+	}
 	if p.ID == 0 {
-		err := db.QueryRow(ctx, `INSERT INTO oidc_providers (name, issuer, client_id, client_secret, scopes, button_label, enabled,
-			allowed_domains, group_claim, group_roles, auto_create, link_by_email, allow_private)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id`,
-			p.Name, p.Issuer, p.ClientID, p.Secret, p.Scopes, p.ButtonLabel, p.Enabled, p.AllowedDomains, p.GroupClaim, p.GroupRoles,
-			p.AutoCreate, p.LinkByEmail, p.AllowPrivate).Scan(&p.ID)
+		err := db.QueryRow(ctx, `INSERT INTO oidc_providers (kind, name, issuer, client_id, client_secret, scopes, button_label, enabled,
+			allowed_domains, group_claim, group_roles, auto_create, link_by_email, allow_private, auth_url, token_url, userinfo_url,
+			token_auth, sub_claim, email_claim, name_claim, username_claim, trust_email)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23) RETURNING id`,
+			p.Kind, p.Name, p.Issuer, p.ClientID, p.Secret, p.Scopes, p.ButtonLabel, p.Enabled, p.AllowedDomains, p.GroupClaim, p.GroupRoles,
+			p.AutoCreate, p.LinkByEmail, p.AllowPrivate, p.AuthURL, p.TokenURL, p.UserinfoURL, p.TokenAuth, p.SubClaim, p.EmailClaim,
+			p.NameClaim, p.UsernameClaim, p.TrustEmail).Scan(&p.ID)
 		return p.ID, conflict(err)
 	}
-	tag, err := db.Exec(ctx, `UPDATE oidc_providers SET name = $2, issuer = $3, client_id = $4, client_secret = coalesce($5, client_secret),
-		scopes = $6, button_label = $7, enabled = $8, allowed_domains = $9, group_claim = $10, group_roles = $11, auto_create = $12,
-		link_by_email = $13, allow_private = $14, updated_at = now() WHERE id = $1`,
-		p.ID, p.Name, p.Issuer, p.ClientID, p.Secret, p.Scopes, p.ButtonLabel, p.Enabled, p.AllowedDomains, p.GroupClaim, p.GroupRoles,
-		p.AutoCreate, p.LinkByEmail, p.AllowPrivate)
+	// The issuer of an OAuth 2.0 row is never changed by the caller: it namespaces the accounts
+	// already linked to it, so a new value would unlink every one of them.
+	tag, err := db.Exec(ctx, `UPDATE oidc_providers SET kind = $2, name = $3, issuer = $4, client_id = $5,
+		client_secret = coalesce($6, client_secret), scopes = $7, button_label = $8, enabled = $9, allowed_domains = $10,
+		group_claim = $11, group_roles = $12, auto_create = $13, link_by_email = $14, allow_private = $15, auth_url = $16,
+		token_url = $17, userinfo_url = $18, token_auth = $19, sub_claim = $20, email_claim = $21, name_claim = $22,
+		username_claim = $23, trust_email = $24, updated_at = now() WHERE id = $1`,
+		p.ID, p.Kind, p.Name, p.Issuer, p.ClientID, p.Secret, p.Scopes, p.ButtonLabel, p.Enabled, p.AllowedDomains, p.GroupClaim,
+		p.GroupRoles, p.AutoCreate, p.LinkByEmail, p.AllowPrivate, p.AuthURL, p.TokenURL, p.UserinfoURL, p.TokenAuth, p.SubClaim,
+		p.EmailClaim, p.NameClaim, p.UsernameClaim, p.TrustEmail)
 	if err != nil {
 		return 0, conflict(err)
 	}

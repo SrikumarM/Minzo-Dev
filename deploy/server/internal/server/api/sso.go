@@ -21,7 +21,12 @@ import (
 	"minzo.dev/minzo/internal/server/store"
 )
 
-// The OpenID Connect sign-in (ADR 0048).
+// The single sign-on sign-in: OpenID Connect (ADR 0048) and plain OAuth 2.0 (ADR 0060). The two
+// kinds share this file because they share everything but how the provider is found and how the
+// user is identified: OpenID Connect reads the issuer's discovery document and verifies a signed
+// ID token, OAuth 2.0 uses the endpoints an admin typed and reads the account from the userinfo
+// response. The authorization code exchange with PKCE, the state cookie, the user and group
+// handling and the session are the same for both.
 const (
 	oidcSecretPurpose = "oidc.clientSecret"
 	oidcLoginPurpose  = "oidc.login"
@@ -109,10 +114,60 @@ var (
 	scopeRule  = regexp.MustCompile(`^[\x21\x23-\x5B\x5D-\x7E]+( [\x21\x23-\x5B\x5D-\x7E]+)*$`)
 )
 
+// checkKind checks the fields that belong to p's kind, and gives an OAuth 2.0 provider the
+// identity namespace of its accounts, which an admin never types.
+func checkKind(p *store.OIDCProvider) error {
+	if !p.OAuth2() {
+		if err := auth.CheckIssuer(p.Issuer); err != nil {
+			return badRequest("%v", err)
+		}
+		if !slices.Contains(strings.Fields(p.Scopes), "openid") {
+			return badRequest("the scopes of an OpenID Connect provider must include openid")
+		}
+		return nil
+	}
+	for _, u := range []string{p.AuthURL, p.TokenURL, p.UserinfoURL} {
+		if err := auth.CheckEndpoint(u); err != nil {
+			return badRequest("%v", err)
+		}
+	}
+	if p.TokenAuth != store.AuthBasic && p.TokenAuth != store.AuthPost {
+		return badRequest("token endpoint authentication must be %q or %q", store.AuthBasic, store.AuthPost)
+	}
+	if !claimRule.MatchString(p.SubClaim) {
+		return badRequest("the subject field must be a claim name of letters, digits and _ . : / -")
+	}
+	for _, name := range []string{p.EmailClaim, p.NameClaim, p.UsernameClaim} {
+		if name != "" && !claimRule.MatchString(name) {
+			return badRequest("each userinfo field must be a claim name of letters, digits and _ . : / -")
+		}
+	}
+	p.Issuer = store.OAuth2Issuer(p.UserinfoURL)
+	return nil
+}
+
+// endpoints says where p's authorization and token endpoints are: for an OpenID Connect provider
+// the issuer's discovery document, fetched and cached; for an OAuth 2.0 provider the stored
+// endpoints, so nothing is fetched before the browser is sent anywhere.
+func (s *Server) endpoints(ctx context.Context, p store.OIDCProvider) (auth.Discovery, error) {
+	if p.OAuth2() {
+		return auth.Discovery{AuthorizationEndpoint: p.AuthURL, TokenEndpoint: p.TokenURL,
+			TokenAuthMethods: []string{p.TokenAuth}}, nil
+	}
+	return s.oidc.Discover(ctx, p.Issuer, p.AllowPrivate)
+}
+
+// claimMap is p's userinfo field names.
+func claimMap(p store.OIDCProvider) auth.ClaimMap {
+	return auth.ClaimMap{Subject: p.SubClaim, Email: p.EmailClaim, Name: p.NameClaim,
+		Username: p.UsernameClaim, TrustEmail: p.TrustEmail}
+}
+
 // saveOIDCProvider creates a provider (POST) or replaces one (PUT). An empty clientSecret on PUT
 // keeps the stored one.
 func (s *Server) saveOIDCProvider(c *call) error {
 	var b struct {
+		Kind           string            `json:"kind"`
 		Name           string            `json:"name"`
 		Issuer         string            `json:"issuer"`
 		ClientID       string            `json:"clientId"`
@@ -126,15 +181,45 @@ func (s *Server) saveOIDCProvider(c *call) error {
 		AutoCreate     bool              `json:"autoCreate"`
 		LinkByEmail    bool              `json:"linkByEmail"`
 		AllowPrivate   bool              `json:"allowPrivate"`
+
+		AuthURL       string `json:"authUrl"`
+		TokenURL      string `json:"tokenUrl"`
+		UserinfoURL   string `json:"userinfoUrl"`
+		TokenAuth     string `json:"tokenAuth"`
+		SubClaim      string `json:"subClaim"`
+		EmailClaim    string `json:"emailClaim"`
+		NameClaim     string `json:"nameClaim"`
+		UsernameClaim string `json:"usernameClaim"`
+		TrustEmail    bool   `json:"trustEmail"`
 	}
 	if err := decode(c, &b); err != nil {
 		return err
 	}
-	p := store.OIDCProvider{Name: strings.TrimSpace(b.Name), Issuer: strings.TrimSpace(b.Issuer), ClientID: strings.TrimSpace(b.ClientID),
-		Scopes: strings.Join(strings.Fields(b.Scopes), " "), ButtonLabel: strings.TrimSpace(b.ButtonLabel), Enabled: b.Enabled,
-		GroupClaim: strings.TrimSpace(b.GroupClaim), AutoCreate: b.AutoCreate, LinkByEmail: b.LinkByEmail, AllowPrivate: b.AllowPrivate}
-	if p.Scopes == "" {
+	p := store.OIDCProvider{Kind: strings.TrimSpace(b.Kind), Name: strings.TrimSpace(b.Name), Issuer: strings.TrimSpace(b.Issuer),
+		ClientID: strings.TrimSpace(b.ClientID), Scopes: strings.Join(strings.Fields(b.Scopes), " "),
+		ButtonLabel: strings.TrimSpace(b.ButtonLabel), Enabled: b.Enabled, GroupClaim: strings.TrimSpace(b.GroupClaim),
+		AutoCreate: b.AutoCreate, LinkByEmail: b.LinkByEmail, AllowPrivate: b.AllowPrivate,
+		AuthURL: strings.TrimSpace(b.AuthURL), TokenURL: strings.TrimSpace(b.TokenURL), UserinfoURL: strings.TrimSpace(b.UserinfoURL),
+		TokenAuth: strings.TrimSpace(b.TokenAuth), SubClaim: strings.TrimSpace(b.SubClaim), EmailClaim: strings.TrimSpace(b.EmailClaim),
+		NameClaim: strings.TrimSpace(b.NameClaim), UsernameClaim: strings.TrimSpace(b.UsernameClaim), TrustEmail: b.TrustEmail}
+	// A body that names no kind is an OpenID Connect provider: that is what every provider was
+	// before ADR 0060, and what the fields of such a body describe.
+	if p.Kind == "" {
+		p.Kind = store.KindOIDC
+	}
+	if p.Kind != store.KindOIDC && p.Kind != store.KindOAuth2 {
+		return badRequest("kind must be %q or %q", store.KindOIDC, store.KindOAuth2)
+	}
+	if p.Scopes == "" && !p.OAuth2() {
 		p.Scopes = "openid profile email"
+	}
+	if p.OAuth2() {
+		if p.TokenAuth == "" {
+			p.TokenAuth = store.AuthBasic
+		}
+		if p.SubClaim == "" {
+			p.SubClaim = "sub"
+		}
 	}
 	for _, d := range b.AllowedDomains {
 		d = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(d), "@"))
@@ -146,14 +231,12 @@ func (s *Server) saveOIDCProvider(c *call) error {
 	switch {
 	case p.Name == "" || len(p.Name) > 100:
 		return badRequest("name must be 1 to 100 characters")
-	case auth.CheckIssuer(p.Issuer) != nil:
-		return badRequest("%v", auth.CheckIssuer(p.Issuer))
 	case p.ClientID == "" || len(p.ClientID) > 500:
 		return badRequest("client id must be 1 to 500 characters")
 	case len(b.ClientSecret) > 1000:
 		return badRequest("client secret must be at most 1000 characters")
-	case !scopeRule.MatchString(p.Scopes) || len(p.Scopes) > 500 || !slices.Contains(strings.Fields(p.Scopes), "openid"):
-		return badRequest("scopes must be space-separated and include openid")
+	case !scopeRule.MatchString(p.Scopes) || len(p.Scopes) > 500:
+		return badRequest("scopes must be space-separated")
 	case len(p.ButtonLabel) > 100:
 		return badRequest("button label must be at most 100 characters")
 	case p.GroupClaim != "" && !claimRule.MatchString(p.GroupClaim):
@@ -162,6 +245,9 @@ func (s *Server) saveOIDCProvider(c *call) error {
 		return badRequest("at most 50 allowed domains and 200 group mappings")
 	case len(b.GroupRoles) > 0 && p.GroupClaim == "":
 		return badRequest("group mappings need a group claim name")
+	}
+	if err := checkKind(&p); err != nil {
+		return err
 	}
 	roles, _, err := store.Matrix(c.ctx(), s.pool)
 	if err != nil {
@@ -214,6 +300,16 @@ func (s *Server) saveOIDCProvider(c *call) error {
 			if old, err = store.GetOIDCProvider(c.ctx(), tx, id); err != nil {
 				return err
 			}
+			if old.Kind != p.Kind {
+				// The issuer namespaces the accounts linked to this provider, and the two kinds
+				// cannot share one: an OAuth 2.0 subject must never reach an account an OpenID
+				// Connect token linked. A changed kind is therefore a new provider.
+				return badRequest("the kind of a provider cannot be changed; add a provider of the other kind instead")
+			}
+			if p.OAuth2() {
+				// keep the namespace the linked accounts were stored under, whatever the body said
+				p.Issuer = old.Issuer
+			}
 		}
 		if err = approverRole(c, tx, mapped); err != nil {
 			return err
@@ -223,7 +319,7 @@ func (s *Server) saveOIDCProvider(c *call) error {
 		}
 		action := map[bool]string{true: "auth.oidc_provider_create", false: "auth.oidc_provider_update"}[id == 0]
 		// the secret is never audited; only whether it changed
-		return c.audit(tx, action, "oidc_provider", itoa(p.ID), map[string]any{"name": p.Name, "issuer": p.Issuer,
+		return c.audit(tx, action, "oidc_provider", itoa(p.ID), map[string]any{"kind": p.Kind, "name": p.Name, "issuer": p.Issuer,
 			"clientId": p.ClientID, "enabled": p.Enabled, "secretChanged": b.ClientSecret != "", "autoCreate": p.AutoCreate,
 			"linkByEmail": p.LinkByEmail, "allowPrivate": p.AllowPrivate, "groupRoles": len(p.GroupRoles)})
 	})
@@ -269,7 +365,10 @@ func (s *Server) deleteOIDCProvider(c *call) error {
 	return nil
 }
 
-// testOIDCProvider fetches the provider's discovery document afresh and reports its endpoints.
+// testOIDCProvider fetches the provider's discovery document afresh and reports its endpoints. An
+// OAuth 2.0 provider has no discovery document, so it answers the stored endpoints and says that
+// nothing was fetched: the authorization and token endpoints cannot be called without a user's
+// code, and calling userinfo without one proves nothing.
 func (s *Server) testOIDCProvider(c *call) error {
 	id, _ := strconv.ParseInt(c.r.PathValue("id"), 10, 64)
 	p, err := store.GetOIDCProvider(c.ctx(), s.pool, id)
@@ -279,6 +378,11 @@ func (s *Server) testOIDCProvider(c *call) error {
 	if err != nil {
 		return err
 	}
+	if p.OAuth2() {
+		writeJSON(c.w, http.StatusOK, map[string]any{"ok": true, "kind": p.Kind, "fetched": false,
+			"authorizationEndpoint": p.AuthURL, "tokenEndpoint": p.TokenURL, "userinfoUrl": p.UserinfoURL})
+		return nil
+	}
 	s.oidc.Forget(p.Issuer)
 	ctx, cancel := context.WithTimeout(c.ctx(), 20*time.Second)
 	defer cancel()
@@ -287,8 +391,8 @@ func (s *Server) testOIDCProvider(c *call) error {
 		writeJSON(c.w, http.StatusOK, map[string]any{"ok": false, "error": err.Error()})
 		return nil
 	}
-	writeJSON(c.w, http.StatusOK, map[string]any{"ok": true, "authorizationEndpoint": d.AuthorizationEndpoint,
-		"tokenEndpoint": d.TokenEndpoint, "jwksUri": d.JWKSURI})
+	writeJSON(c.w, http.StatusOK, map[string]any{"ok": true, "kind": p.Kind, "fetched": true,
+		"authorizationEndpoint": d.AuthorizationEndpoint, "tokenEndpoint": d.TokenEndpoint, "jwksUri": d.JWKSURI})
 	return nil
 }
 
@@ -390,12 +494,17 @@ func (s *Server) oidcStart(c *call) error {
 	}
 	ctx, cancel := context.WithTimeout(c.ctx(), 20*time.Second)
 	defer cancel()
-	d, err := s.oidc.Discover(ctx, p.Issuer, p.AllowPrivate)
+	d, err := s.endpoints(ctx, p)
 	if err != nil {
 		s.log.Warn("oidc discovery failed", "provider", p.ID, "err", err)
 		return &apiError{status: http.StatusBadGateway, code: "provider_unreachable", msg: "the sign-in provider cannot be reached; try again or ask an administrator"}
 	}
 	l := auth.NewLogin(p.ID, safeNext(b.Next), time.Now())
+	if p.OAuth2() {
+		// the nonce binds an ID token to this attempt; a plain OAuth 2.0 sign-in has none, and the
+		// state and the PKCE verifier bind it instead
+		l.Nonce = ""
+	}
 	raw, _ := json.Marshal(l)
 	http.SetCookie(c.w, &http.Cookie{Name: oidcCookie, Value: b64url(s.opts.Sealer.Seal(oidcLoginPurpose, raw)), Path: "/",
 		MaxAge: 600, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
@@ -498,7 +607,7 @@ func (s *Server) oidcFinish(r *http.Request) (l auth.Login, p store.OIDCProvider
 	}
 	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	d, err := s.oidc.Discover(cctx, p.Issuer, p.AllowPrivate)
+	d, err := s.endpoints(cctx, p)
 	if err != nil {
 		s.log.Warn("oidc discovery failed", "provider", p.ID, "err", err)
 		return l, p, u, &ssoFail{"provider", "discovery"}
@@ -508,13 +617,47 @@ func (s *Server) oidcFinish(r *http.Request) (l auth.Login, p store.OIDCProvider
 		s.log.Warn("oidc code exchange failed", "provider", p.ID, "err", err)
 		return l, p, u, &ssoFail{"provider", "exchange"}
 	}
-	claims, err := s.oidc.Verify(cctx, d, p.AllowPrivate, tok, p.ClientID, l.Nonce)
+	claims, err := s.ssoClaims(cctx, p, l, d, tok)
 	if err != nil {
-		s.log.Warn("oidc id token rejected", "provider", p.ID, "err", err)
-		return l, p, u, &ssoFail{"token", "id_token"}
+		return l, p, u, err
 	}
 	u, err = s.ssoUser(ctx, p, claims)
 	return l, p, u, err
+}
+
+// ssoClaims identifies the person the token belongs to, each kind its own way: an OpenID Connect
+// provider's ID token is verified against the issuer's keys, this client and this attempt's nonce;
+// an OAuth 2.0 provider has no token to verify, so the access token is presented at the userinfo
+// endpoint and the fields it names are read under the provider's claim mapping. Neither token is
+// logged.
+func (s *Server) ssoClaims(ctx context.Context, p store.OIDCProvider, l auth.Login, d auth.Discovery, tok auth.Token) (auth.Claims, error) {
+	if !p.OAuth2() {
+		if tok.IDToken == "" {
+			s.log.Warn("oidc token endpoint answered no id token", "provider", p.ID)
+			return nil, &ssoFail{"token", "no_id_token"}
+		}
+		claims, err := s.oidc.Verify(ctx, d, p.AllowPrivate, tok.IDToken, p.ClientID, l.Nonce)
+		if err != nil {
+			s.log.Warn("oidc id token rejected", "provider", p.ID, "err", err)
+			return nil, &ssoFail{"token", "id_token"}
+		}
+		return claims, nil
+	}
+	if tok.AccessToken == "" || !tok.Bearer() {
+		s.log.Warn("oauth2 token endpoint answered no bearer access token", "provider", p.ID)
+		return nil, &ssoFail{"token", "no_access_token"}
+	}
+	raw, err := s.oidc.UserInfo(ctx, p.AllowPrivate, p.UserinfoURL, tok.AccessToken)
+	if err != nil {
+		s.log.Warn("oauth2 userinfo failed", "provider", p.ID, "err", err)
+		return nil, &ssoFail{"provider", "userinfo"}
+	}
+	claims, err := claimMap(p).Apply(raw)
+	if err != nil {
+		s.log.Warn("oauth2 userinfo rejected", "provider", p.ID, "err", err)
+		return nil, &ssoFail{"token", "userinfo_subject"}
+	}
+	return claims, nil
 }
 
 // ssoUser finds, links or creates the user of a verified ID token and applies the group mappings.

@@ -125,6 +125,16 @@ func CheckIssuer(raw string) error {
 	return nil
 }
 
+// CheckEndpoint checks an OAuth 2.0 endpoint URL an admin typed: https, a host, no user info and
+// no fragment. A query is allowed, because some providers carry a tenant in one.
+func CheckEndpoint(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || len(raw) > 400 || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
+		return errors.New("each endpoint must be an https URL of at most 400 characters without user info or a fragment")
+	}
+	return nil
+}
+
 func (o *OIDC) getJSON(ctx context.Context, hc *http.Client, raw string, out any) error {
 	if u, err := url.Parse(raw); err != nil || u.Scheme != "https" {
 		return fmt.Errorf("the provider named a URL that is not https")
@@ -306,10 +316,16 @@ func parseJWK(k jwk) (crypto.PublicKey, error) {
 // Claims are a verified ID token's claims.
 type Claims map[string]any
 
-// String returns the string claim name, or "".
+// String returns the string claim name, or "". A number reads as its digits: a userinfo response
+// may carry the subject as one.
 func (c Claims) String(name string) string {
-	s, _ := c[name].(string)
-	return s
+	switch v := c[name].(type) {
+	case string:
+		return v
+	case json.Number:
+		return v.String()
+	}
+	return ""
 }
 
 // Bool returns a boolean claim; some providers send "true" as a string.
@@ -470,10 +486,14 @@ func (l Login) Challenge() string {
 	return base64.RawURLEncoding.EncodeToString(s[:])
 }
 
-// AuthURL returns the authorization request URL.
+// AuthURL returns the authorization request URL. A login without a nonce (a plain OAuth 2.0
+// provider, which has no ID token to bind it to) sends none.
 func (l Login) AuthURL(d Discovery, clientID, scopes, redirect string) string {
 	q := url.Values{"response_type": {"code"}, "client_id": {clientID}, "redirect_uri": {redirect}, "scope": {scopes},
-		"state": {l.State}, "nonce": {l.Nonce}, "code_challenge": {l.Challenge()}, "code_challenge_method": {"S256"}}
+		"state": {l.State}, "code_challenge": {l.Challenge()}, "code_challenge_method": {"S256"}}
+	if l.Nonce != "" {
+		q.Set("nonce", l.Nonce)
+	}
 	sep := "?"
 	if strings.Contains(d.AuthorizationEndpoint, "?") {
 		sep = "&"
@@ -481,10 +501,25 @@ func (l Login) AuthURL(d Discovery, clientID, scopes, redirect string) string {
 	return d.AuthorizationEndpoint + sep + q.Encode()
 }
 
-// Exchange trades an authorization code for the ID token at the token endpoint. The client
+// Token is what the token endpoint answered. An OpenID Connect sign-in uses IDToken; a plain
+// OAuth 2.0 sign-in uses AccessToken at the userinfo endpoint. Neither is ever logged or audited.
+type Token struct {
+	IDToken     string `json:"id_token"`
+	AccessToken string `json:"access_token"`
+	TokenType   string `json:"token_type"`
+}
+
+// Bearer reports whether the access token is a bearer token, which is the only type the userinfo
+// call can present. An endpoint that names no type is taken at its word (RFC 6749 requires it,
+// and some providers omit it).
+func (t Token) Bearer() bool {
+	return t.TokenType == "" || strings.EqualFold(t.TokenType, "bearer")
+}
+
+// Exchange trades an authorization code for the tokens at the token endpoint. The client
 // authenticates with HTTP Basic (client_secret_basic, the default) unless the provider lists only
 // client_secret_post.
-func (o *OIDC) Exchange(ctx context.Context, d Discovery, allowPrivate bool, clientID, secret, code, verifier, redirect string) (string, error) {
+func (o *OIDC) Exchange(ctx context.Context, d Discovery, allowPrivate bool, clientID, secret, code, verifier, redirect string) (Token, error) {
 	form := url.Values{"grant_type": {"authorization_code"}, "code": {code}, "redirect_uri": {redirect}, "code_verifier": {verifier}}
 	post := len(d.TokenAuthMethods) > 0 && !slices.Contains(d.TokenAuthMethods, "client_secret_basic") && slices.Contains(d.TokenAuthMethods, "client_secret_post")
 	if post {
@@ -493,7 +528,7 @@ func (o *OIDC) Exchange(ctx context.Context, d Discovery, allowPrivate bool, cli
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, d.TokenEndpoint, strings.NewReader(form.Encode()))
 	if err != nil {
-		return "", err
+		return Token{}, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
@@ -503,20 +538,87 @@ func (o *OIDC) Exchange(ctx context.Context, d Discovery, allowPrivate bool, cli
 	}
 	res, err := o.client(allowPrivate).Do(req)
 	if err != nil {
-		return "", fmt.Errorf("could not reach the token endpoint: %w", unwrapURL(err))
+		return Token{}, fmt.Errorf("could not reach the token endpoint: %w", unwrapURL(err))
 	}
 	defer res.Body.Close()
 	var body struct {
-		IDToken string `json:"id_token"`
-		Error   string `json:"error"`
+		Token
+		Error string `json:"error"`
 	}
 	json.NewDecoder(io.LimitReader(res.Body, maxBody)).Decode(&body)
-	if res.StatusCode != http.StatusOK || body.IDToken == "" {
+	if res.StatusCode != http.StatusOK || (body.IDToken == "" && body.AccessToken == "") {
 		// the error code is a fixed word from RFC 6749 5.2; the description is not used
 		if body.Error != "" && len(body.Error) < 64 {
-			return "", fmt.Errorf("the token endpoint refused the code (%s)", body.Error)
+			return Token{}, fmt.Errorf("the token endpoint refused the code (%s)", body.Error)
 		}
-		return "", fmt.Errorf("the token endpoint answered HTTP %d without an ID token", res.StatusCode)
+		return Token{}, fmt.Errorf("the token endpoint answered HTTP %d without a token", res.StatusCode)
 	}
-	return body.IDToken, nil
+	return body.Token, nil
+}
+
+// UserInfo reads the account of a plain OAuth 2.0 sign-in from the provider's userinfo endpoint,
+// presenting the access token as a bearer token. It is the identity of an OAuth 2.0 provider, in
+// place of the ID token OpenID Connect verifies: the call goes to the stored endpoint over https
+// through the same guarded client, so a provider cannot redirect it elsewhere. Numbers stay
+// json.Number, so a numeric subject still reads as a string.
+func (o *OIDC) UserInfo(ctx context.Context, allowPrivate bool, raw, accessToken string) (Claims, error) {
+	if !isHTTPS(raw) {
+		return nil, errors.New("the userinfo address is not an https URL")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+accessToken)
+	req.Header.Set("Accept", "application/json")
+	res, err := o.client(allowPrivate).Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("could not reach the userinfo endpoint: %w", unwrapURL(err))
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("the userinfo endpoint answered HTTP %d", res.StatusCode)
+	}
+	dec := json.NewDecoder(io.LimitReader(res.Body, maxBody))
+	dec.UseNumber()
+	var c Claims
+	if err := dec.Decode(&c); err != nil || c == nil {
+		return nil, errors.New("the userinfo endpoint did not answer a JSON object")
+	}
+	return c, nil
+}
+
+// ClaimMap names the fields of an OAuth 2.0 provider's userinfo response that carry the account
+// (ADR 0060). Providers disagree on the names, so an admin gives them per provider.
+type ClaimMap struct {
+	// Subject is the field holding the account's stable id; it is required.
+	Subject string
+	// Email, Name and Username may be empty, which leaves that detail unset.
+	Email, Name, Username string
+	// TrustEmail counts the address as verified although the response did not say so. With it off
+	// an unconfirmed address is unverified, so the allowed domains and the link-by-email match
+	// refuse the sign-in rather than trust the provider.
+	TrustEmail bool
+}
+
+// Apply reads raw under m's names and returns the claims under the OpenID Connect names the rest
+// of the server reads: sub, email, email_verified, name and preferred_username. Every other field
+// of raw is kept, so a group claim is still found under its own name. The mapping is the only
+// source of the five: a field the mapping does not name is left empty even when raw carries one
+// under the OpenID Connect name. ErrToken wraps the error when the subject is missing.
+func (m ClaimMap) Apply(raw Claims) (Claims, error) {
+	sub := raw.String(m.Subject)
+	if sub == "" {
+		return nil, fmt.Errorf("%w: the userinfo response carries no %q", ErrToken, m.Subject)
+	}
+	out := Claims{}
+	for k, v := range raw {
+		out[k] = v
+	}
+	out["sub"] = sub
+	out["email"] = raw.String(m.Email)
+	out["name"] = raw.String(m.Name)
+	out["preferred_username"] = raw.String(m.Username)
+	out["email_verified"] = m.TrustEmail || raw.Bool("email_verified")
+	return out, nil
 }
