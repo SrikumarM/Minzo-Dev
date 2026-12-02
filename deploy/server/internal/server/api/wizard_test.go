@@ -58,8 +58,8 @@ func TestConnectionKinds(t *testing.T) {
 	got := map[string]map[string]any{}
 	for _, k := range items(t, e.do(req{method: "GET", path: "/api/connection-kinds", bearer: e.token(e.user("anyone"))}).want(http.StatusOK)) {
 		got[k["kind"].(string)] = k
-		if k["label"] == "" || k["description"] == "" {
-			t.Errorf("kind %v has no label or description", k)
+		if k["label"] == "" || k["description"] == "" || k["details"] == "" {
+			t.Errorf("kind %v has no label, description or details", k)
 		}
 	}
 	for _, kind := range connectionKinds {

@@ -91,21 +91,33 @@ var authShapes = map[string]string{
 }
 
 // KindInfo names and describes a connection kind for the pickers, so the web UI holds no host
-// names (ADR 0026).
-type KindInfo struct{ Kind, Label, Description string }
+// names (ADR 0026). Description is the line under the picker; Details says what the kind connects
+// to and what pipelines use it for, for the kinds reference page. Both live here, because only
+// this file may name a host product.
+type KindInfo struct{ Kind, Label, Description, Details string }
 
 // KindInfos lists every connection kind in menu order.
 var KindInfos = []KindInfo{
-	{GitHub, "GitHub", "Repositories on a hosted or self-managed server, read with an access token."},
-	{GitLab, "GitLab", "Projects on a hosted or self-managed server, read with an access token."},
-	{MSGit, "Azure Repos", "Repositories of an organization, read with a personal access token."},
-	{GenericGit, "Generic git", "Any git server reachable over https, with a token, a user name and password, or nothing."},
-	{"registry", "Container registry", "A container image registry, with a user name and password."},
-	{"package-feed", "Package feed", "An npm or NuGet feed, with a token or a user name and password."},
-	{"kubernetes", "Kubernetes", "A cluster's API server, with a kubeconfig, or a token and the server's CA certificate."},
-	{"ssh", "SSH", "A machine the remote-login tasks reach over SSH, with a user name and a private key or password."},
-	{"cloud", "Cloud provider", "AWS, Azure or OCI, for the cloud CLI tasks. The provider is chosen when the connection is made."},
-	{"generic", "Generic", "Any other service, with a token or a user name and password."},
+	{GitHub, "GitHub", "Repositories on a hosted or self-managed server, read with an access token.",
+		"A GitHub or GitHub Enterprise account. Pipelines check out its repositories, start on its pushes and pull requests, and post their result back on each commit."},
+	{GitLab, "GitLab", "Projects on a hosted or self-managed server, read with an access token.",
+		"A GitLab server (gitlab.com or your own). Same uses as GitHub: checkout, triggers on push and merge request, and result status on each commit."},
+	{MSGit, "Azure Repos", "Repositories of an organization, read with a personal access token.",
+		"Azure Repos, the git service of Azure DevOps. The URL is the organization and a repository is named project/repo. Same uses as the two above: checkout, triggers on push and pull request, and result status on each commit."},
+	{GenericGit, "Generic git", "Any git server reachable over https, with a token, a user name and password, or nothing.",
+		"A git server with no host API, such as a self-hosted plain git service or a bare SSH remote. Checkout and triggers by polling or webhook only. It cannot list your repositories, start a run from a pull request, or report a result back, because there is no API to ask or tell. Choose one of the three above when your host is one of them."},
+	{"registry", "Container registry", "A container image registry, with a user name and password.",
+		"A container image registry. Used to log in before pulling or pushing images, in Container tasks and container jobs."},
+	{"package-feed", "Package feed", "An npm or NuGet feed, with a token or a user name and password.",
+		"A package feed such as npm, NuGet, Maven or pip. Used by the feed sign-in tasks so builds can restore and publish packages."},
+	{"kubernetes", "Kubernetes", "A cluster's API server, with a kubeconfig, or a token and the server's CA certificate.",
+		"A Kubernetes cluster, given by its kubeconfig. Used by the kubectl, Helm and manifest deploy tasks."},
+	{"ssh", "SSH", "A machine the remote-login tasks reach over SSH, with a user name and a private key or password.",
+		"A machine reached over SSH with a username and key. Used by the SSH command and file copy tasks, for targets that run no agent."},
+	{"cloud", "Cloud provider", "AWS, Azure or OCI, for the cloud CLI tasks. The provider is chosen when the connection is made.",
+		"A cloud account on AWS, Azure or OCI. Used by the CloudCommand and CloudCli tasks to sign in before running that provider's CLI. The provider is chosen now and cannot change."},
+	{"generic", "Generic", "Any other service, with a token or a user name and password.",
+		"Any other service: a URL with an optional username, password or token. Used by tasks such as HttpRequest."},
 }
 
 // CheckAuth reports whether a has the shape kind takes (R2). Unknown JSON fields are the
