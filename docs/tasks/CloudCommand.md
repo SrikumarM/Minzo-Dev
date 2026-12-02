@@ -41,15 +41,27 @@ None.
 1. The agent expands `$(var)` macros in the inputs.
 2. It reads `cloudConnection` and picks the CLI from the connection's provider: `aws`, `az` or
    `oci`. When that CLI is not on the step's `PATH`, the task fails, naming it.
-3. It builds the CLI's environment from the connection's credentials and the region (`region`, or
-   the connection's default). Secrets are set as environment variables, never on the command line,
-   and are masked in the log. On OCI the private key is written to a `0600` file and passed by
-   path; the file is deleted when the step ends. An `ambient` connection sets no secret and the
-   CLI takes the agent's own instance identity.
+3. It signs the CLI in with the connection, into a private configuration directory under
+   `$(Agent.TempDirectory)` so a later job on the agent cannot read it or inherit the sign-in:
+   - **AWS** — the keys go into a `0600` credentials file, and the region and, for a `roleARN`
+     connection, an assume-role profile into a config file; `AWS_SHARED_CREDENTIALS_FILE`,
+     `AWS_CONFIG_FILE` and `AWS_PROFILE` point at them. No key is set as an environment variable.
+   - **OCI** — the private key goes into a `0600` file, and the user, tenancy, fingerprint, region
+     and key path into a `0600` config file named by `OCI_CLI_CONFIG_FILE`.
+   - **Azure** — the agent runs `az login` (service principal, or `--identity` for an `ambient`
+     connection) into a private `AZURE_CONFIG_DIR`, then selects the subscription when the
+     connection names one.
+   - An `ambient` connection writes no secret and signs in with the agent's own instance identity.
 4. It runs `<cli> <command> <arguments>` in `workingDirectory`, with no shell: `command` and
    `arguments` are split into words, and each word is one argument.
 5. A non-zero exit code fails the task; so does any standard-error output when
    `failOnStandardError` is `true`.
+6. The private configuration directory is removed when the step ends, whether it passed or failed.
+
+The secret is masked in the log everywhere, the credentials files are `0600`, and the CLI reads
+credentials from files, not the command line — with one exception: `az login` takes the service
+principal secret as a command-line argument, so on Azure the secret is visible in the agent host's
+process list while `az` runs. See [security.md](../security.md).
 
 ## Examples
 

@@ -316,11 +316,21 @@ test('attemptSpan times the current attempt: a rerun clears finishedAt and moves
 });
 
 test('runPollMs backs the poll off to 15 s for a run parked on a person, 3 s otherwise', () => {
+  const held = { status: 'running', waitingReason: 'approval' };
   assert.equal(runPollMs({ status: 'running' }), RUN_POLL_MS);
-  assert.equal(runPollMs({ status: 'running', waitingReason: 'approval' }), WAITING_POLL_MS);
-  assert.equal(runPollMs({ status: 'running', waitingReason: 'manual' }), WAITING_POLL_MS);
+  assert.equal(runPollMs(held, [{ status: 'pending' }]), WAITING_POLL_MS);
+  assert.equal(runPollMs(held, [{ status: 'approved' }, { status: 'pending' }]), WAITING_POLL_MS, 'another stage still waits');
+  assert.equal(runPollMs({ status: 'running', waitingReason: 'manual' }, []), WAITING_POLL_MS, 'no approval moves a manual start');
   assert.equal(runPollMs({ status: 'queued' }), RUN_POLL_MS);
   assert.equal(runPollMs(undefined), RUN_POLL_MS, 'before the first read');
+});
+
+test('runPollMs stays at 3 s between the last approval and the sweep that starts the stage', () => {
+  const held = { status: 'running', waitingReason: 'approval' };
+  assert.equal(runPollMs(held, [{ status: 'approved' }]), RUN_POLL_MS, 'the held lamp must not sit there for 15 s');
+  assert.equal(runPollMs(held, [{ status: 'rejected' }]), RUN_POLL_MS);
+  assert.equal(runPollMs(held, null), WAITING_POLL_MS, 'approvals unread: the run is still parked');
+  assert.equal(runPollMs(held, []), WAITING_POLL_MS, 'none shown at approvals.view Own is not none pending');
 });
 
 test('finalFresh: a completed run is read again after 30 s, a stale or running one at once', () => {

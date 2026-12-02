@@ -94,7 +94,7 @@ Every task below has a full reference page now. The tier decides when it is impl
 | T1 | v1 | 20 |
 | T2 | after the v1 core | 24 |
 | T3 | built after v1 | 39 |
-| Cloud | provider-pluggable via a `cloud` connection; backlog | 40 |
+| Cloud | provider-pluggable via a `cloud` connection; backlog | 41 |
 | Svc | needs a platform service that does not exist yet (feeds, test plans, symbols, code scanning, work items); backlog | 11 |
 | Gated | logs in to remote machines; built after v1 (batch Gated), and rejected unless an admin sets `MZ_ALLOW_REMOTE_LOGIN_TASKS=true` | 6 |
 | Dep | deprecated at the source; spec only, not planned | 20 |
@@ -246,6 +246,7 @@ Some inputs of these tasks are still compile errors; each page says which and wh
 | [`AppConfigImport@1`](AppConfigImport.md) | Cloud | Imports settings from a JSON, YAML or properties file into a hosted configuration store, with an optional prefix, label, content type and tags. |
 | [`AppConfigSnapshot@1`](AppConfigSnapshot.md) | Cloud | Creates a named, read-only snapshot of selected key-values in a hosted configuration store. |
 | [`CloudCli@1`](CloudCli.md) | Cloud | Signs the cloud provider's CLI in with a cloud connection, then runs a script that uses it: bash or pwsh on Linux, and PowerShell, pwsh or a batch file on Windows. |
+| [`CloudCommand@1`](CloudCommand.md) | Cloud | Signs in to a cloud connection (AWS, Azure or OCI) and runs that provider's CLI with an argument list, with no shell. |
 | [`CloudFileCopy@1`](CloudFileCopy.md) | Cloud | Copies files from the agent to a blob container in cloud storage, or through that storage onto the cloud's Windows virtual machines. |
 | [`CloudMySqlDeploy@1`](CloudMySqlDeploy.md) | Cloud | Runs a MySQL script, from a file or inline, against a managed MySQL server in the cloud. |
 | [`CloudPowerShell@1`](CloudPowerShell.md) | Cloud | Signs the cloud provider's PowerShell module in with a cloud connection, then runs a PowerShell script, from a file or inline, in that session. |
