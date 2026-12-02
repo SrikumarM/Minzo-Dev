@@ -59,8 +59,9 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
   const message = e.message ? sentence(e.message) : `The server answered HTTP ${res.status}. Retry in a moment.`;
   const err = new ApiError(res.status, e.code ?? '', message, e.diagnostics ?? []);
   const here = handlers.here();
-  // the sign-in calls answer 401 for a wrong password or code, which is not a lost session
-  const signingIn = /^\/api\/auth\/(login|mfa|sso|oidc\/)/.test(path);
+  // the sign-in calls answer 401 for a wrong password or code, which is not a lost session, and
+  // neither is a wrong first-run setup token (ADR 0062)
+  const signingIn = /^\/api\/(auth\/(login|mfa|sso|oidc\/)|setup)/.test(path);
   if (res.status === 401 && !signingIn && !here.startsWith('/login')) {
     handlers.navigate('/login?next=' + encodeURIComponent(here));
   }

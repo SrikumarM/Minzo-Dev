@@ -18,6 +18,7 @@ import { ListSkeleton } from './ui/Skeleton.jsx';
 import { Tip } from './ui/Tip.jsx';
 import { Toasts } from './ui/Toast.jsx';
 import Login, { ChoosePassword, SetUpTwoStep } from './screens/Login.jsx';
+import Signup from './screens/Signup.jsx';
 import Account from './screens/Account.jsx';
 import NotFound from './screens/NotFound.jsx';
 import Dashboard from './screens/Dashboard.jsx';
@@ -158,7 +159,7 @@ export default function App() {
   // Where a fresh session or a moved path goes: sign-in lands on next or the last project, and
   // /approvals opens the Dashboard (R81).
   let away = null;
-  if (signedIn && (route.name === 'login' || (route.name === 'home' && session.projects.length > 0))) {
+  if (signedIn && (route.name === 'login' || route.name === 'signup' || (route.name === 'home' && session.projects.length > 0))) {
     away = landing(route.query.get('next'), session.projects, remembered(), session.prefs);
   } else if (signedIn) {
     away = redirect(route.path, session.projects, remembered());
@@ -180,6 +181,9 @@ export default function App() {
       </main>
     );
   }
+  // The first-run setup screen is the one page that needs no session, and must show before /api/me
+  // has even answered: on a fresh install it answers 401 (ADR 0062).
+  if (!session && route.name === 'signup') return <Signup onCreated={load} />;
   if (session === undefined || away)
     return (
       <main className="mx-auto max-w-[720px] px-4 py-16">
