@@ -56,6 +56,18 @@ test('a 401 navigates to /login?next= with the current page, except on the login
   assert.equal(went.length, 1);
 });
 
+test('a 401 on the setup screen stays there: a fresh install answers it to GET /api/me', async () => {
+  const went = [];
+  configure({ navigate: (p) => went.push(p), here: () => '/signup' });
+  stub({ status: 401, body: { error: { code: 'unauthorized', message: 'sign in first' } } });
+  assert.equal((await api('/api/me').catch((e) => e)).status, 401);
+  // a wrong setup token is a refused credential, not a lost session, wherever it is sent from
+  configure({ here: () => '/login' });
+  stub({ status: 401, body: { error: { code: 'bad_token', message: 'that is not the setup token' } } });
+  assert.equal((await api('/api/setup/verify', { method: 'POST', body: {} }).catch((e) => e)).code, 'bad_token');
+  assert.deepEqual(went, []);
+});
+
 test('a 403 password_change_required asks for a new password', async () => {
   let due = 0;
   configure({ passwordDue: () => due++ });
