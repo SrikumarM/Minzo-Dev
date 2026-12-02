@@ -589,7 +589,7 @@ func (o *OIDC) UserInfo(ctx context.Context, allowPrivate bool, raw, accessToken
 }
 
 // ClaimMap names the fields of an OAuth 2.0 provider's userinfo response that carry the account
-// (ADR 0060). Providers disagree on the names, so an admin gives them per provider.
+// (ADR 0062). Providers disagree on the names, so an admin gives them per provider.
 type ClaimMap struct {
 	// Subject is the field holding the account's stable id; it is required.
 	Subject string

@@ -1,14 +1,27 @@
 # Single sign-on and two-step sign-in
 
 Minzo Dev can sign people in through an OpenID Connect provider, such as Microsoft Entra ID,
-Keycloak, Okta or Google, and can ask local accounts for a code from an authenticator app after the
-password. Both are built into the server ([ADR 0048](adr/0048-oidc-sso-and-totp-mfa.md)). The routes
-are in [api/rest.md](api/rest.md#single-sign-on-and-second-factor).
+Keycloak, Okta or Google, or through a provider that speaks plain OAuth 2.0 with no OpenID Connect
+at all, and can ask local accounts for a code from an authenticator app after the password. All of
+it is built into the server ([ADR 0048](adr/0048-oidc-sso-and-totp-mfa.md),
+[ADR 0062](adr/0062-oauth2-provider-kind.md)). The routes are in
+[api/rest.md](api/rest.md#single-sign-on-and-second-factor).
+
+Every provider has a **protocol**, chosen when you add it:
+
+| Protocol | When to choose it | What you enter |
+| --- | --- | --- |
+| OpenID Connect | The provider serves `/.well-known/openid-configuration` and signs an ID token. Most do. | One issuer URL. |
+| OAuth 2.0 | The provider has no discovery document and returns no ID token. It gives an access token to read the account with. | Three endpoints and the names of the fields its userinfo response carries. |
+
+A provider's protocol cannot be changed once it is added: the accounts linked to it are recorded
+under it. Add a provider of the other protocol instead.
 
 ## Contents
 
 - [Before you start](#before-you-start)
 - [Add a provider](#add-a-provider)
+- [A provider without OpenID Connect](#a-provider-without-openid-connect)
 - [Microsoft Entra ID](#microsoft-entra-id)
 - [Keycloak](#keycloak)
 - [Okta](#okta)
@@ -26,9 +39,9 @@ are in [api/rest.md](api/rest.md#single-sign-on-and-second-factor).
   **`<MZ_PUBLIC_URL>/api/auth/oidc/callback`**, for example
   `https://ci.example.com/api/auth/oidc/callback`. Register exactly that redirect URI with the
   provider. Administration › Sign-in › Providers shows it with a Copy button.
-- The server must reach the provider's issuer URL over https. A provider on a private network or
-  on the same host is refused unless its "Allow an issuer on a private or loopback address" box is
-  ticked. Link-local addresses (cloud metadata) are always refused. Provider calls do not use
+- The server must reach the provider's issuer URL, or an OAuth 2.0 provider's three endpoints,
+  over https. A provider on a private network or on the same host is refused unless its "Allow an
+  issuer on a private or loopback address" box is ticked. Link-local addresses (cloud metadata) are always refused. Provider calls do not use
   `HTTPS_PROXY`.
 - Administration › Sign-in › Providers needs `auth.view` to see and `auth.manage` to change. Only Admin holds
   them by default.
@@ -40,17 +53,55 @@ On **Administration › Sign-in › Providers**, select **Add provider** and fil
 | Field | What to enter |
 | --- | --- |
 | Name | A name for the list, such as Corp. |
+| Protocol | OpenID Connect, or OAuth 2.0 for a provider without a discovery document; see [A provider without OpenID Connect](#a-provider-without-openid-connect). |
 | Issuer URL | The provider's issuer: the https address that serves `/.well-known/openid-configuration`. It must match the `issuer` in that document exactly, trailing slash included. |
 | Client ID, Client secret | From the app registration at the provider. The secret is stored encrypted with `MZ_MASTER_KEY` and never shown again; leave it empty when editing to keep it. |
-| Scopes | `openid profile email` by default. `openid` is required. |
+| Scopes | `openid profile email` by default. `openid` is required for OpenID Connect; an OAuth 2.0 provider asks for whatever it needs instead, such as `profile email`. |
 | Button label | Optional. Empty shows "Sign in with <Name>". |
 | Allowed email domains | Optional. When set, only a verified email in one of them signs in. |
 | Create a user on first sign-in | Makes an account for someone the provider signs in who has none here yet. Off: an admin must create or link the account first. |
 | Link to an existing user with the same verified email | On a person's first sign-in, links them to the one local user with that email. Only when the provider says the email is verified. |
 | Group claim and group mappings | Optional. See [Users, links and roles](#users-links-and-roles). |
 
-Then select **Test** in the row's menu. It fetches the discovery document and reports the sign-in,
-token and key addresses, or the reason it failed. Sign out and check the button on the sign-in page.
+Then select **Test** in the row's menu. For an OpenID Connect provider it fetches the discovery
+document and reports the sign-in, token and key addresses, or the reason it failed. For an OAuth 2.0
+provider it reports the endpoints you entered and says that nothing was fetched: there is no
+discovery document, and calling the endpoints without a person's sign-in proves nothing. Sign out
+and check the button on the sign-in page.
+
+## A provider without OpenID Connect
+
+Choose the protocol **OAuth 2.0** for a provider that has no discovery document and returns no ID
+token. Instead of one issuer you enter where each step happens, and which fields of the provider's
+userinfo response carry the account:
+
+| Field | What to enter |
+| --- | --- |
+| Authorization URL | Where the browser is sent to sign in, such as `https://portal.example/oauth/authorize`. |
+| Token URL | Where the authorization code is exchanged, such as `https://portal.example/oauth/token`. |
+| Userinfo URL | Where the signed-in account is read with the access token. |
+| Client authentication | How the client secret reaches the token endpoint: the `Authorization` header (`client_secret_basic`, the usual) or the form body (`client_secret_post`). |
+| Account id field | Required. The field that never changes for a person, such as `sub` or `id`. A number is read as its digits. |
+| Email field, Display name field, Username field | The fields holding those details, such as `mail`, `full_name`, `login`. Leave one empty and that detail is not read. |
+| Count the email this provider sends as verified | See below. Off by default. |
+
+Two things to know before you rely on it.
+
+**The userinfo URL names the accounts.** A person signed in by an OAuth 2.0 provider is recorded
+under `oauth2:<userinfo URL>` and their account id field, which is why that address cannot collide
+with an OpenID Connect issuer. The server keeps the recorded value when you edit the provider, so
+existing people stay linked; but if you point a provider at a genuinely different userinfo address,
+expect its accounts to be new people.
+
+**An email is unverified unless you say otherwise.** A userinfo response rarely says whether the
+address is confirmed. Allowed email domains and "Link to an existing user with the same verified
+email" both need a verified address, so with the switch off they refuse the sign-in. Turn the switch
+on only for a provider that sends addresses it has confirmed itself: whoever can set their own
+address at the provider can otherwise claim the matching user here.
+
+Everything else is the same as for an OpenID Connect provider: the sign-in uses the authorization
+code flow with PKCE, the group field and group mappings work the same way (read from the userinfo
+response), and the users, links, roles and sessions are the same.
 
 ## Microsoft Entra ID
 

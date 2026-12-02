@@ -683,7 +683,7 @@ func TestMFASelfReset(t *testing.T) {
 	reset(password("dev.tan"), auth.TOTPCode(secret, time.Now().Add(30*time.Second))).want(http.StatusNoContent)
 }
 
-// newOAuth2Env configures the same fake provider as a plain OAuth 2.0 one (ADR 0060): its three
+// newOAuth2Env configures the same fake provider as a plain OAuth 2.0 one (ADR 0062): its three
 // endpoints by hand, no issuer, and the account read from the userinfo response under names that
 // are not the OpenID Connect ones, which is what a provider without OIDC support looks like.
 func newOAuth2Env(t *testing.T) *ssoEnv {

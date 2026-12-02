@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Administration > Sign-in (ADR 0048, ADR 0057, ADR 0060; it was the SSO tab of Users under ADR
+// Administration > Sign-in (ADR 0048, ADR 0057, ADR 0062; it was the SSO tab of Users under ADR
 // 0052): one
 // screen with the tabs Providers, Two-step and Policy. Providers holds the single sign-on
 // providers, Two-step each user's second factor, and Policy the sign-in policy, which was a set of
@@ -33,7 +33,7 @@ import { Toolbar } from '../ui/Toolbar.jsx';
 import { ResyncTwoStep } from './Account.jsx';
 import { useToast } from '../ui/Toast.jsx';
 
-// KINDS are the protocols a provider can speak (ADR 0060), in the order the dropdown shows them.
+// KINDS are the protocols a provider can speak (ADR 0062), in the order the dropdown shows them.
 // SCOPES is what each one starts with: openid is required of the first and meaningless to the
 // second.
 const KINDS = [

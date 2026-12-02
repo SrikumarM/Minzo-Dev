@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 --
--- Plain OAuth 2.0 sign-in beside OpenID Connect (ADR 0060). An OIDC provider is found by its
+-- Plain OAuth 2.0 sign-in beside OpenID Connect (ADR 0062). An OIDC provider is found by its
 -- issuer's discovery document and identifies the user with a signed ID token; an OAuth 2.0
 -- provider has no discovery and no ID token, so its three endpoints are typed by hand and the
 -- user's details come from its userinfo response, under the claim names the admin gives.

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package oidctest is a fake provider for tests (ADR 0048, ADR 0060): discovery, an authorization
+// Package oidctest is a fake provider for tests (ADR 0048, ADR 0062): discovery, an authorization
 // endpoint that signs in a chosen user at once, a token endpoint that checks the client secret and
 // the PKCE verifier, a JWKS with one RSA key, and a userinfo endpoint that answers the chosen
 // user's claims to the access token the exchange issued. It serves both provider kinds: an OpenID

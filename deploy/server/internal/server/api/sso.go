@@ -21,7 +21,7 @@ import (
 	"minzo.dev/minzo/internal/server/store"
 )
 
-// The single sign-on sign-in: OpenID Connect (ADR 0048) and plain OAuth 2.0 (ADR 0060). The two
+// The single sign-on sign-in: OpenID Connect (ADR 0048) and plain OAuth 2.0 (ADR 0062). The two
 // kinds share this file because they share everything but how the provider is found and how the
 // user is identified: OpenID Connect reads the issuer's discovery document and verifies a signed
 // ID token, OAuth 2.0 uses the endpoints an admin typed and reads the account from the userinfo
@@ -206,7 +206,7 @@ func (s *Server) saveOIDCProvider(c *call) error {
 		TokenAuth: strings.TrimSpace(b.TokenAuth), SubClaim: strings.TrimSpace(b.SubClaim), EmailClaim: strings.TrimSpace(b.EmailClaim),
 		NameClaim: strings.TrimSpace(b.NameClaim), UsernameClaim: strings.TrimSpace(b.UsernameClaim), TrustEmail: b.TrustEmail}
 	// A body that names no kind is an OpenID Connect provider: that is what every provider was
-	// before ADR 0060, and what the fields of such a body describe.
+	// before ADR 0062, and what the fields of such a body describe.
 	if p.Kind == "" {
 		p.Kind = store.KindOIDC
 	}

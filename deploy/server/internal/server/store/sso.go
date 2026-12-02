@@ -162,7 +162,7 @@ type GroupRole struct {
 	Project string `json:"project"`
 }
 
-// Provider kinds (ADR 0060): KindOIDC is found by its issuer's discovery document and identifies
+// Provider kinds (ADR 0062): KindOIDC is found by its issuer's discovery document and identifies
 // the user with a signed ID token; KindOAuth2 has neither, so its endpoints are stored and the
 // user comes from its userinfo response.
 const (
