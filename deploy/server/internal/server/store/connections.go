@@ -103,7 +103,7 @@ func ConnectionByName(ctx context.Context, db DB, project, name string) (Connect
 // for a git connection. A ref whose connection is gone, or now has another kind, is left out
 // (R25, KTD5).
 func DispatchConnections(ctx context.Context, db DB, dispatch int64) (map[string]Connection, error) {
-	rows, err := db.Query(ctx, `SELECT e.name, c.id, pr.name, c.name, c.kind, c.url, c.auth_enc, c.trigger_mode, c.report_status
+	rows, err := db.Query(ctx, `SELECT e.name, c.id, pr.name, c.name, c.kind, c.provider, c.default_region, c.url, c.auth_enc, c.trigger_mode, c.report_status
 		FROM dispatches d JOIN runs r ON r.id = d.run_id JOIN pipelines p ON p.id = r.pipeline_id
 			JOIN projects pr ON pr.id = p.project_id
 			CROSS JOIN jsonb_each_text(d.connection_refs) e(name, kind)
@@ -118,7 +118,7 @@ func DispatchConnections(ctx context.Context, db DB, dispatch int64) (map[string
 	for rows.Next() {
 		var ref string
 		var c Connection
-		if err := rows.Scan(&ref, &c.ID, &c.Project, &c.Name, &c.Kind, &c.URL, &c.Auth, &c.TriggerMode, &c.ReportStatus); err != nil {
+		if err := rows.Scan(&ref, &c.ID, &c.Project, &c.Name, &c.Kind, &c.Provider, &c.DefaultRegion, &c.URL, &c.Auth, &c.TriggerMode, &c.ReportStatus); err != nil {
 			return nil, err
 		}
 		out[ref] = c

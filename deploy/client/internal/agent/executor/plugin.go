@@ -307,6 +307,9 @@ func (s *stepRun) pluginEnv(ctx context.Context, dir string) ([]string, error) {
 func connectionEnv(c protocol.Connection) map[string]string {
 	a := c.Auth
 	out := map[string]string{"URL": c.URL, "SCHEME": "none"}
+	if c.Provider != "" { // a cloud connection (design/cloud-tasks-plan.md)
+		return cloudConnectionEnv(c)
+	}
 	switch {
 	case a.Kubeconfig != "":
 		out["SCHEME"] = "kubeconfig"
@@ -323,6 +326,36 @@ func connectionEnv(c protocol.Connection) map[string]string {
 	}
 	if a.Insecure {
 		out["DATA_INSECURE"] = "true"
+	}
+	return out
+}
+
+// cloudConnectionEnv is a cloud connection as the MZ_CONNECTION_<INPUTNAME>_ variables: SCHEME
+// cloud, DATA_PROVIDER and DATA_REGION, AUTH_<FIELD> for each secret credential and DATA_<FIELD>
+// for each identifier or scope. The CloudCommand and CloudCli tasks read these to build the CLI's
+// own environment; the job masks every AUTH_ value from its start.
+func cloudConnectionEnv(c protocol.Connection) map[string]string {
+	cl := c.Auth.Cloud
+	if cl == nil {
+		cl = &protocol.CloudAuth{}
+	}
+	out := map[string]string{"URL": c.URL, "SCHEME": "cloud", "DATA_PROVIDER": c.Provider}
+	if c.Region != "" {
+		out["DATA_REGION"] = c.Region
+	}
+	if cl.Ambient {
+		out["DATA_AMBIENT"] = "true"
+	}
+	for k, v := range map[string]string{
+		"AUTH_SECRETACCESSKEY": cl.SecretAccessKey, "AUTH_SESSIONTOKEN": cl.SessionToken,
+		"AUTH_CLIENTSECRET": cl.ClientSecret, "AUTH_PRIVATEKEY": cl.PrivateKey,
+		"DATA_ACCESSKEYID": cl.AccessKeyID, "DATA_ROLEARN": cl.RoleARN, "DATA_EXTERNALID": cl.ExternalID,
+		"DATA_TENANTID": cl.TenantID, "DATA_CLIENTID": cl.ClientID, "DATA_SUBSCRIPTIONID": cl.SubscriptionID,
+		"DATA_USEROCID": cl.UserOCID, "DATA_TENANCYOCID": cl.TenancyOCID, "DATA_FINGERPRINT": cl.Fingerprint,
+	} {
+		if v != "" {
+			out[k] = v
+		}
 	}
 	return out
 }

@@ -315,6 +315,50 @@ func TestConnectionEnv(t *testing.T) {
 	}
 }
 
+func TestCloudConnectionEnv(t *testing.T) {
+	for _, tc := range []struct {
+		conn protocol.Connection
+		want string
+	}{
+		{protocol.Connection{Kind: "cloud", Provider: "aws", Region: "ap-southeast-1",
+			Auth: protocol.ConnectionAuth{Cloud: &protocol.CloudAuth{AccessKeyID: "AKIA", SecretAccessKey: "S", SessionToken: "ST"}}},
+			"AUTH_SECRETACCESSKEY=S AUTH_SESSIONTOKEN=ST DATA_ACCESSKEYID=AKIA DATA_PROVIDER=aws DATA_REGION=ap-southeast-1 SCHEME=cloud URL="},
+		{protocol.Connection{Kind: "cloud", Provider: "azure",
+			Auth: protocol.ConnectionAuth{Cloud: &protocol.CloudAuth{Ambient: true}}},
+			"DATA_AMBIENT=true DATA_PROVIDER=azure SCHEME=cloud URL="},
+		{protocol.Connection{Kind: "cloud", Provider: "oci", Region: "us-ashburn-1",
+			Auth: protocol.ConnectionAuth{Cloud: &protocol.CloudAuth{UserOCID: "u", TenancyOCID: "tn", Fingerprint: "fp", PrivateKey: "KEY"}}},
+			"AUTH_PRIVATEKEY=KEY DATA_FINGERPRINT=fp DATA_PROVIDER=oci DATA_REGION=us-ashburn-1 DATA_TENANCYOCID=tn DATA_USEROCID=u SCHEME=cloud URL="},
+	} {
+		env := connectionEnv(tc.conn)
+		var got []string
+		for _, k := range slices.Sorted(maps.Keys(env)) {
+			got = append(got, k+"="+env[k])
+		}
+		if strings.Join(got, " ") != tc.want {
+			t.Errorf("%s: %q, want %q", tc.conn.Provider, strings.Join(got, " "), tc.want)
+		}
+	}
+}
+
+// TestCloudConnectionMasking: a cloud connection's credential values are masked, its identifiers
+// are not.
+func TestCloudConnectionMasking(t *testing.T) {
+	a := protocol.ConnectionAuth{Cloud: &protocol.CloudAuth{AccessKeyID: "AKIAID", SecretAccessKey: "sekret", SessionToken: "sess",
+		ClientSecret: "csec", PrivateKey: "pem", TenantID: "tid"}}
+	secrets := a.Secrets()
+	for _, want := range []string{"sekret", "sess", "csec", "pem"} {
+		if !slices.Contains(secrets, want) {
+			t.Errorf("Secrets() missing %q: %v", want, secrets)
+		}
+	}
+	for _, notSecret := range []string{"AKIAID", "tid"} {
+		if slices.Contains(secrets, notSecret) {
+			t.Errorf("Secrets() masks identifier %q: %v", notSecret, secrets)
+		}
+	}
+}
+
 // TestPluginNodeHandler runs a node handler with the agent's SDK, when node is on PATH: the tool
 // cache gets that node as 24.0.0, so nothing is downloaded.
 func TestPluginNodeHandler(t *testing.T) {

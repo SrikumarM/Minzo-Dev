@@ -232,9 +232,14 @@ const MaxTaskBundle = 100 << 20
 // for a connection:git input, ADR 0028 T3-4). Only the claim's answer
 // holds it.
 type Connection struct {
-	Kind string         `json:"kind"`
-	URL  string         `json:"url"`
-	Auth ConnectionAuth `json:"auth"`
+	Kind string `json:"kind"`
+	URL  string `json:"url"`
+	// Provider and Region are set on a cloud connection (design/cloud-tasks-plan.md): the provider
+	// (aws|azure|oci) the agent builds the CLI environment for, and the connection's default region,
+	// which a task's region input overrides. Empty on every other kind.
+	Provider string         `json:"provider,omitempty"`
+	Region   string         `json:"region,omitempty"`
+	Auth     ConnectionAuth `json:"auth"`
 }
 
 // ConnectionAuth is a connection's credentials: a token, or a username and password. A

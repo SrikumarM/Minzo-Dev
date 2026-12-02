@@ -174,7 +174,14 @@ func (d *Dispatcher) addConnections(ctx context.Context, tx pgx.Tx, c *store.Cla
 			c.Message = nil
 			return store.FailClaimed(ctx, tx, c.ID, protocol.IssueConnectionMissing, fmt.Sprintf("connection '%s': %s", name, problem))
 		}
-		out[name] = protocol.Connection{Kind: conn.Kind, URL: conn.URL, Auth: protocol.ConnectionAuth(a)}
+		pc := protocol.Connection{Kind: conn.Kind, URL: conn.URL, Auth: protocol.ConnectionAuth(a)}
+		if conn.Provider != nil {
+			pc.Provider = *conn.Provider
+		}
+		if conn.DefaultRegion != nil {
+			pc.Region = *conn.DefaultRegion
+		}
+		out[name] = pc
 	}
 	return setField(c, "connections", out)
 }

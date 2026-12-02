@@ -232,9 +232,14 @@ const MaxTaskBundle = 100 << 20
 // for a connection:git input, ADR 0028 T3-4). Only the claim's answer
 // holds it.
 type Connection struct {
-	Kind string         `json:"kind"`
-	URL  string         `json:"url"`
-	Auth ConnectionAuth `json:"auth"`
+	Kind string `json:"kind"`
+	URL  string `json:"url"`
+	// Provider and Region are set on a cloud connection (design/cloud-tasks-plan.md): the provider
+	// (aws|azure|oci) the agent builds the CLI environment for, and the connection's default region,
+	// which a task's region input overrides. Empty on every other kind.
+	Provider string         `json:"provider,omitempty"`
+	Region   string         `json:"region,omitempty"`
+	Auth     ConnectionAuth `json:"auth"`
 }
 
 // ConnectionAuth is a connection's credentials: a token, or a username and password. A
@@ -251,6 +256,34 @@ type ConnectionAuth struct {
 	PrivateKey string `json:"privateKey,omitempty"`
 	Passphrase string `json:"passphrase,omitempty"`
 	KnownHosts string `json:"knownHosts,omitempty"`
+	// A cloud connection's credentials (design/cloud-tasks-plan.md); nil for every other kind. The
+	// connection's provider, carried on Connection, decides which fields apply.
+	Cloud *CloudAuth `json:"cloud,omitempty"`
+}
+
+// CloudAuth is a cloud connection's credentials. The provider on Connection decides which fields
+// apply; CloudSecrets is the single source of truth for which of these are masked in logs.
+type CloudAuth struct {
+	AccessKeyID     string `json:"accessKeyId,omitempty"`     // aws
+	SecretAccessKey string `json:"secretAccessKey,omitempty"` // aws, secret
+	SessionToken    string `json:"sessionToken,omitempty"`    // aws, secret
+	RoleARN         string `json:"roleArn,omitempty"`         // aws
+	ExternalID      string `json:"externalId,omitempty"`      // aws
+	TenantID        string `json:"tenantId,omitempty"`        // azure
+	ClientID        string `json:"clientId,omitempty"`        // azure
+	ClientSecret    string `json:"clientSecret,omitempty"`    // azure, secret
+	SubscriptionID  string `json:"subscriptionId,omitempty"`  // azure
+	UserOCID        string `json:"userOcid,omitempty"`        // oci
+	TenancyOCID     string `json:"tenancyOcid,omitempty"`     // oci
+	Fingerprint     string `json:"fingerprint,omitempty"`     // oci
+	PrivateKey      string `json:"privateKey,omitempty"`      // oci, secret
+	Ambient         bool   `json:"ambient,omitempty"`         // any provider: take the agent's instance identity
+}
+
+// CloudSecrets are the credential-bearing values of a cloud auth that both masking passes hide,
+// never an identifier or a scope. Keep it in step with CloudAuth.
+func (a CloudAuth) CloudSecrets() []string {
+	return []string{a.SecretAccessKey, a.SessionToken, a.ClientSecret, a.PrivateKey}
 }
 
 // kubeconfigSecret finds a credential value in a kubeconfig, written as YAML or JSON.
@@ -267,6 +300,9 @@ func (a ConnectionAuth) Secrets() []string {
 	}
 	for _, m := range kubeconfigSecret.FindAllStringSubmatch(a.Kubeconfig, -1) {
 		out = append(out, m[2])
+	}
+	if a.Cloud != nil {
+		out = append(out, a.Cloud.CloudSecrets()...)
 	}
 	return out
 }
