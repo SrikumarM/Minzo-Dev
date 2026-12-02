@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  auditAction, auditRows, bytes, capabilitiesText, connectionBody, groupBody, groupRows, parseCapabilities, policyBody, policyForm, POLICY_FIELDS, rolesBody, rolesForm, rowCursor, splitList, renewExpiry, tokenState,
+  auditAction, auditRows, bytes, capabilitiesText, connectionBody, filterKinds, groupBody, groupRows, kindGroups, kindOf, parseCapabilities, policyBody, policyForm, POLICY_FIELDS, rolesBody, rolesForm, rowCursor, splitList, renewExpiry, tokenState,
 } from './admin.js';
 
 test('an action ending in * is an area the browser filters; any other action goes to the server', () => {
@@ -148,4 +148,38 @@ test('the sign-in policy form refuses a value outside its range before the serve
   }
   // A default lifetime longer than the maximum would make every token creation fail.
   assert.match(policyBody({ ...form, tokenDefaultDays: '90', tokenMaxDays: '30' }).error, /not be longer/);
+});
+
+// The kinds come from GET /api/connection-kinds; this is what the pickers and the kinds page make
+// of that list.
+const KINDS = [
+  { kind: 'github', label: 'GitHub', description: 'one line', details: 'the longer note', git: true },
+  { kind: 'ms-git-repos', label: 'A host product', description: 'organization repositories', details: 'project/repo paths', git: true },
+  { kind: 'registry', label: 'Container registry', description: 'images', details: 'log in before a push', git: false },
+];
+
+test('a kind the list has not reached yet stands in for its own label', () => {
+  assert.equal(kindOf(KINDS, 'ms-git-repos').label, 'A host product');
+  assert.equal(kindOf(KINDS, 'ms-git-repos').details, 'project/repo paths');
+  assert.equal(kindOf([], 'ms-git-repos').label, 'ms-git-repos');
+  assert.equal(kindOf([], 'ms-git-repos').details, '');
+});
+
+test('the picker groups split on the git flag, so a new kind needs no change here', () => {
+  assert.deepEqual(kindGroups(KINDS).map(([name, ks]) => [name, ks.map((k) => k.kind)]), [
+    ['Git repositories', ['github', 'ms-git-repos']],
+    ['Other services', ['registry']],
+  ]);
+  // A kind nobody here has heard of is still offered, under Other services.
+  const next = [...KINDS, { kind: 'queue', label: 'Message queue', git: false }];
+  assert.deepEqual(kindGroups(next)[1][1].map((k) => k.kind), ['registry', 'queue']);
+  assert.deepEqual(kindGroups([]), [['Git repositories', []], ['Other services', []]]);
+});
+
+test('the kinds search reads the label and both notes, and empty text keeps every kind', () => {
+  assert.deepEqual(filterKinds(KINDS, 'host product').map((k) => k.kind), ['ms-git-repos']);
+  assert.deepEqual(filterKinds(KINDS, 'LONGER NOTE').map((k) => k.kind), ['github']);
+  assert.deepEqual(filterKinds(KINDS, 'images').map((k) => k.kind), ['registry']);
+  assert.equal(filterKinds(KINDS, '   ').length, 3);
+  assert.deepEqual(filterKinds(KINDS, 'nothing'), []);
 });

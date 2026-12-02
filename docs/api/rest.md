@@ -850,16 +850,16 @@ Permission: a signed-in caller. The connection kinds with the text the UI shows,
 ```json
 {
   "items": [
-    {"kind": "github", "label": "…", "description": "…", "git": true, "listsRepositories": true},
+    {"kind": "github", "label": "…", "description": "…", "details": "…", "git": true, "listsRepositories": true},
     {"kind": "generic-git", "label": "Generic git", "description": "Any git server reachable over https, with a token, a user name and password, or nothing.",
-     "git": true, "listsRepositories": false},
-    {"kind": "registry", "label": "Container registry", "description": "…", "git": false, "listsRepositories": false}
+     "details": "…", "git": true, "listsRepositories": false},
+    {"kind": "registry", "label": "Container registry", "description": "…", "details": "…", "git": false, "listsRepositories": false}
   ],
   "nextCursor": null
 }
 ```
 
-The list holds `github`, `gitlab`, `ms-git-repos`, `generic-git`, `registry`, `package-feed`, `kubernetes`, `ssh`, `cloud` and `generic`, in that order. `git` is `true` for the four git kinds. `listsRepositories` is `true` for `github`, `gitlab` and `ms-git-repos`, the kinds with a repository list API ([GET /api/connections/{id}/repositories](#get-apiconnectionsidrepositories)). `nextCursor` is always `null`.
+The list holds `github`, `gitlab`, `ms-git-repos`, `generic-git`, `registry`, `package-feed`, `kubernetes`, `ssh`, `cloud` and `generic`, in that order. `description` is the one line a picker shows under the choice; `details` is the longer note, what the kind connects to and what pipelines use it for, shown by the Connections dialog and the kinds reference page ([web-ui.md](../web-ui.md#connection-kinds-reference)). Both are always set. `git` is `true` for the four git kinds. `listsRepositories` is `true` for `github`, `gitlab` and `ms-git-repos`, the kinds with a repository list API ([GET /api/connections/{id}/repositories](#get-apiconnectionsidrepositories)). `nextCursor` is always `null`.
 
 ### GET /api/starters
 

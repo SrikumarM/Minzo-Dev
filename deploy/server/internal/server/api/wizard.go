@@ -76,16 +76,17 @@ type kindJSON struct {
 	Kind              string `json:"kind"`
 	Label             string `json:"label"`
 	Description       string `json:"description"`
+	Details           string `json:"details"`
 	Git               bool   `json:"git"`
 	ListsRepositories bool   `json:"listsRepositories"`
 }
 
 // connectionKinds lists the connection kinds with the labels the web UI shows, so the UI holds no
-// host names.
+// host names. details is the longer note the Connections dialog and the kinds reference page show.
 func (s *Server) connectionKinds(c *call) error {
 	items := make([]kindJSON, len(gitprovider.KindInfos))
 	for i, k := range gitprovider.KindInfos {
-		items[i] = kindJSON{k.Kind, k.Label, k.Description, gitprovider.IsGit(k.Kind), gitprovider.Listable(k.Kind)}
+		items[i] = kindJSON{k.Kind, k.Label, k.Description, k.Details, gitprovider.IsGit(k.Kind), gitprovider.Listable(k.Kind)}
 	}
 	writeJSON(c.w, http.StatusOK, list{Items: items})
 	return nil
