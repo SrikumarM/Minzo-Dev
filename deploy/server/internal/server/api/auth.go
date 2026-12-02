@@ -134,6 +134,11 @@ func (s *Server) limit(ctx context.Context, userID int64, username, addr string,
 		if k.kind == "address" && !withAddr {
 			continue
 		}
+		// No user to count against: the first-run setup routes have no username to send (R5). One
+		// shared key for them all would let a few addresses lock the setup window for everyone.
+		if k.kind != "address" && username == "" {
+			continue
+		}
 		n, err := store.RecordAttempt(ctx, s.pool, k.key)
 		if err != nil {
 			return err

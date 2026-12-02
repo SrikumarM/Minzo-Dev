@@ -110,6 +110,9 @@ type Options struct {
 	// OIDC is the OpenID Connect client of single sign-on (ADR 0048); nil: one with the guarded
 	// HTTP client.
 	OIDC *auth.OIDC
+	// SetupTokenFile is the file the first-run setup token was written to, deleted when the token
+	// is claimed (ADR 0062); "": none, and the claim deletes nothing.
+	SetupTokenFile string
 	// MCPDisabled turns the MCP endpoint off: the route stays in the table, so it stays
 	// documented and gated, and answers 404 (MZ_MCP_ENABLED, ADR 0059). It is inverted so the
 	// zero value is what production runs.
@@ -325,7 +328,7 @@ func (s *Server) table() []route {
 		project(r("GET", "/api/approvals", rbac.ApprovalsView, s.approvals)),
 		project(r("POST", "/api/approvals/{id}/approve", rbac.ApprovalsView, s.approve)),
 		project(r("POST", "/api/approvals/{id}/reject", rbac.ApprovalsView, s.reject)),
-	}, s.roleRoutes(), s.regTokenRoutes(), s.auditRoutes(), s.guideRoutes(), s.historyRoutes(), s.environmentRoutes(),
+	}, s.setupRoutes(), s.roleRoutes(), s.regTokenRoutes(), s.auditRoutes(), s.guideRoutes(), s.historyRoutes(), s.environmentRoutes(),
 		s.renewRoutes(), s.folderRoutes(), s.rerunRoutes(), s.leaseRoutes(), s.favouriteRoutes(), s.changeRoutes(), s.wizardRoutes(), s.templateRoutes(), s.notificationRoutes(), s.myNotificationRoutes(), s.retentionRoutes(),
 		s.backupRoutes(), s.ssoRoutes(), s.mcpRoutes())
 }
