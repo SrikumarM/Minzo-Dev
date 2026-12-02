@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: Apache-2.0
+
+# Written from docs/tasks/CloudCommand.md. Keep the two in step.
+name: CloudCommand
+version: 1.0.0
+friendlyName: Cloud command
+description: Signs in to a cloud connection (AWS, Azure or OCI) and runs that provider's CLI with an argument list, with no shell.
+category: Deploy
+pools: [agent]
+inputs:
+  - name: cloudConnection
+    type: connection:cloud
+    required: true
+  - name: region
+    type: string
+  - name: command
+    type: string
+    required: true
+  - name: arguments
+    type: string
+  - name: workingDirectory
+    type: filePath
+  - name: failOnStandardError
+    type: boolean
+    default: 'false'

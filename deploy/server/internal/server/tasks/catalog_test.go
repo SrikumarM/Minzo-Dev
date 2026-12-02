@@ -24,8 +24,8 @@ func load(t *testing.T) *Catalog {
 
 func TestLoad(t *testing.T) {
 	c := load(t)
-	if len(c.tasks) != 160 {
-		t.Errorf("catalogue has %d tasks, want 160", len(c.tasks))
+	if len(c.tasks) != 161 {
+		t.Errorf("catalogue has %d tasks, want 161", len(c.tasks))
 	}
 	tiers := map[string]int{}
 	for _, task := range c.tasks {
@@ -35,7 +35,7 @@ func TestLoad(t *testing.T) {
 		}
 	}
 	// docs/tasks/README.md
-	want := map[string]int{"T1": 20, "T2": 24, "T3": 39, "Cloud": 40, "Svc": 11, "Gated": 6, "Dep": 20}
+	want := map[string]int{"T1": 20, "T2": 24, "T3": 39, "Cloud": 41, "Svc": 11, "Gated": 6, "Dep": 20}
 	for tier, n := range want {
 		if tiers[tier] != n {
 			t.Errorf("tier %s has %d tasks, want %d", tier, tiers[tier], n)
@@ -57,7 +57,7 @@ func TestList(t *testing.T) {
 		}
 	}
 	got := c.List()
-	if len(got) != 89 || len(got) != len(want) {
+	if len(got) != 90 || len(got) != len(want) {
 		t.Fatalf("List has %d tasks, want the 20 T1 tasks and 3 T2 tasks", len(got))
 	}
 	for i := range got {
