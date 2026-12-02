@@ -439,10 +439,24 @@ function Shell({ route, session, onSignedOut, children }) {
       >
         <div className={`flex shrink-0 items-center ${rail ? 'flex-col gap-1' : 'justify-between gap-2'}`}>
           {rail ? (
-            <Tip label={WORDMARK}>
-              <a className="grid h-9 w-10 place-items-center rounded-ctl text-ink no-underline" href="/" aria-label={WORDMARK}>
-                <Glyph name="mark" />
-              </a>
+            // The mark is the rail's expand control: a second button under it read as another nav
+            // icon. Hover or focus swaps the mark for the panel glyph, so the affordance is there
+            // without a row of its own. The rail keeps no home link; its Dashboard icon is the
+            // first thing under this one (lib/nav.js group 'top').
+            <Tip label="Expand sidebar">
+              <button
+                type="button"
+                className="icon group size-10 min-h-10 w-10"
+                aria-label="Expand sidebar"
+                onClick={() => change(toggleRail(navState))}
+              >
+                <span className="grid place-items-center group-hover:hidden group-focus-visible:hidden">
+                  <Glyph name="mark" />
+                </span>
+                <span className="hidden place-items-center group-hover:grid group-focus-visible:grid">
+                  <Glyph name="panel-right" size={22} />
+                </span>
+              </button>
             </Tip>
           ) : (
             <a className={`${BRAND} no-underline`} href="/">
@@ -455,18 +469,11 @@ function Shell({ route, session, onSignedOut, children }) {
               <Glyph name="close" />
             </button>
           )}
-          {wide &&
-            (rail ? (
-              <Tip label="Expand sidebar">
-                <button type="button" className="icon size-10 min-h-10 w-10" aria-label="Expand sidebar" onClick={() => change(toggleRail(navState))}>
-                  <Glyph name="panel-right" />
-                </button>
-              </Tip>
-            ) : (
-              <button type="button" className="icon" aria-label="Collapse sidebar" title="Collapse sidebar" onClick={() => change(toggleRail(navState))}>
-                <Glyph name="panel-left" />
-              </button>
-            ))}
+          {wide && !rail && (
+            <button type="button" className="icon" aria-label="Collapse sidebar" title="Collapse sidebar" onClick={() => change(toggleRail(navState))}>
+              <Glyph name="panel-left" />
+            </button>
+          )}
         </div>
         <div
           ref={scroller}
