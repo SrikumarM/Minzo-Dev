@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"regexp"
 	"strconv"
 
 	"github.com/jackc/pgx/v5"
@@ -18,8 +17,6 @@ import (
 	"minzo.dev/minzo/internal/server/config"
 	"minzo.dev/minzo/internal/server/store"
 )
-
-var usernameRule = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 
 // errAdminExists refuses a bootstrap while an enabled global Admin exists.
 var errAdminExists = errors.New("an enabled global Admin exists; sign in as that Admin, or run bootstrap-admin with --force to recover access")
@@ -33,8 +30,8 @@ func bootstrapAdmin(ctx context.Context, args []string, getenv func(string) stri
 		fmt.Fprint(stderr, usage)
 		return 2
 	}
-	if !usernameRule.MatchString(*username) {
-		fmt.Fprintln(stderr, "username must be 1 to 64 characters from A-Z, a-z, 0-9, '.', '_' and '-'")
+	if !auth.UsernameRule.MatchString(*username) {
+		fmt.Fprintln(stderr, auth.UsernameHelp)
 		return 2
 	}
 	cfg, err := config.Load(getenv)
