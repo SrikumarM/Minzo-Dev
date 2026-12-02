@@ -12,7 +12,7 @@ import (
 	"minzo.dev/minzo/internal/server/store"
 )
 
-const tgToken = "123456789:AAEhBOweik6ad9r_QvJXbqK5-fakeTOKEN0"
+const tgToken = "123456789:FAKE-not-a-real-telegram-token"
 
 // TestPersonalNotifications (ADR 0049): a user's own destinations are theirs alone, keep their
 // secrets sealed, take the run events only, and send a test like a project channel.
