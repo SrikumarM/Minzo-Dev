@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Administration > Sign-in (ADR 0048, ADR 0057; it was the SSO tab of Users under ADR 0052): one
+// Administration > Sign-in (ADR 0048, ADR 0057, ADR 0060; it was the SSO tab of Users under ADR
+// 0052): one
 // screen with the tabs Providers, Two-step and Policy. Providers holds the single sign-on
 // providers, Two-step each user's second factor, and Policy the sign-in policy, which was a set of
 // constants in the server binary until ADR 0057.
 // Design: the Backups pattern, nothing new: a page header with the tab's action, panels, icon
-// buttons on a row, and a Dialog for a form. The redirect URI sits above the providers with Copy,
+// buttons on a row, and a Dialog for a form. Protocol is the first field of the provider form
+// and decides which fields follow it: an OpenID Connect provider is one issuer, an OAuth 2.0
+// provider three endpoints and the names of the fields its userinfo response carries. A provider's
+// protocol cannot be changed once it is added, so an edit shows it as text. The redirect URI sits above the providers with Copy,
 // because it is the one value an admin must carry to the provider's console. The Policy tab is the
 // Retention form: labelled number fields and one Save.
 import { useState } from 'react';
@@ -29,6 +33,16 @@ import { Toolbar } from '../ui/Toolbar.jsx';
 import { ResyncTwoStep } from './Account.jsx';
 import { useToast } from '../ui/Toast.jsx';
 
+// KINDS are the protocols a provider can speak (ADR 0060), in the order the dropdown shows them.
+// SCOPES is what each one starts with: openid is required of the first and meaningless to the
+// second.
+const KINDS = [
+  { id: 'oidc', label: 'OpenID Connect', hint: 'The provider publishes a discovery document and signs an ID token. Most do: Entra ID, Okta, Google, Keycloak.' },
+  { id: 'oauth2', label: 'OAuth 2.0', hint: 'The provider has no discovery document and no ID token. You give its three endpoints, and the account comes from its userinfo response.' },
+];
+const SCOPES = { oidc: 'openid profile email', oauth2: 'profile email' };
+const kindLabel = (id) => KINDS.find((k) => k.id === id)?.label ?? id;
+
 const SIGN_IN_HEADER = 'How people sign in: the single sign-on providers, two-step sign-in and the sign-in policy.';
 
 // SignInTabs: Providers and Policy for a holder of auth.view, Two-step for a holder of users.view,
@@ -51,7 +65,9 @@ export default function SignIn({ session }) {
   const test = async (p) => {
     try {
       const r = await api(`/api/auth/providers/${p.id}/test`, { method: 'POST' });
-      toast(r.ok ? `${p.name} answered: its discovery document names the sign-in, token and key addresses` : `${p.name} failed the test: ${r.error}`);
+      if (!r.ok) toast(`${p.name} failed the test: ${r.error}`);
+      else if (r.fetched) toast(`${p.name} answered: its discovery document names the sign-in, token and key addresses`);
+      else toast(`${p.name} is set up with its own endpoints; nothing was fetched, because an OAuth 2.0 provider publishes no discovery document`);
     } catch (e) {
       toast(e.message);
     }
@@ -75,11 +91,12 @@ export default function SignIn({ session }) {
       )}
       <Panel title="Providers" poll={list} empty={(d) => d.items.length === 0} emptyText="No providers. People sign in with local passwords only." emptyAction={add}>
         {(d) => (
-          <Table label="Providers" head={['Name', 'Issuer', 'Client ID', 'Users', 'State', ...(manage ? [''] : [])]}>
+          <Table label="Providers" head={['Name', 'Protocol', 'Address', 'Client ID', 'Users', 'State', ...(manage ? [''] : [])]}>
             {d.items.map((p) => (
               <tr key={p.id}>
                 <td className="font-semibold">{p.name}</td>
-                <td className="[overflow-wrap:anywhere]">{p.issuer}</td>
+                <td className="text-sm whitespace-nowrap text-ink-2">{kindLabel(p.kind)}</td>
+                <td className="[overflow-wrap:anywhere]">{p.kind === 'oauth2' ? p.userinfoUrl : p.issuer}</td>
                 <td className="[overflow-wrap:anywhere]">{p.clientId}</td>
                 <td className="text-sm text-ink-2">{[p.autoCreate && 'Created on first sign-in', p.linkByEmail && 'Linked by email', p.groupRoles.length > 0 && `${p.groupRoles.length} group mappings`].filter(Boolean).join(', ') || 'Existing links only'}</td>
                 <td>{p.enabled ? <Chip lamp="succeeded">Enabled</Chip> : <Chip lamp="disabled">Disabled</Chip>}</td>
@@ -312,11 +329,21 @@ const lines = (s) =>
 
 function ProviderForm({ provider, session, onClose }) {
   const [form, setForm] = useState({
+    kind: 'oidc',
     name: '',
     issuer: '',
     clientId: '',
     clientSecret: '',
-    scopes: 'openid profile email',
+    scopes: SCOPES.oidc,
+    authUrl: '',
+    tokenUrl: '',
+    userinfoUrl: '',
+    tokenAuth: 'client_secret_basic',
+    subClaim: 'sub',
+    emailClaim: 'email',
+    nameClaim: 'name',
+    usernameClaim: 'preferred_username',
+    trustEmail: false,
     buttonLabel: '',
     enabled: true,
     groupClaim: '',
@@ -328,12 +355,21 @@ function ProviderForm({ provider, session, onClose }) {
     groupRoles: provider.groupRoles ?? [],
   });
   const act = useAction();
+  const oauth2 = form.kind === 'oauth2';
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  // Changing the protocol swaps the scopes only while they are the other one's default, so a list
+  // the admin typed is never thrown away.
+  const setKind = (e) => {
+    const kind = e.target.value;
+    setForm({ ...form, kind, scopes: Object.values(SCOPES).includes(form.scopes) ? SCOPES[kind] : form.scopes });
+  };
   const check = (k) => (e) => setForm({ ...form, [k]: e.target.checked });
   const setMap = (i, k) => (e) => setForm({ ...form, groupRoles: form.groupRoles.map((g, j) => (j === i ? { ...g, [k]: e.target.value } : g)) });
   const submit = async () => {
-    const { name, issuer, clientId, clientSecret, scopes, buttonLabel, enabled, groupClaim, autoCreate, linkByEmail, allowPrivate } = form;
-    const body = { name, issuer, clientId, clientSecret, scopes, buttonLabel, enabled, groupClaim, autoCreate, linkByEmail, allowPrivate,
+    const { kind, name, issuer, clientId, clientSecret, scopes, buttonLabel, enabled, groupClaim, autoCreate, linkByEmail, allowPrivate } = form;
+    const { authUrl, tokenUrl, userinfoUrl, tokenAuth, subClaim, emailClaim, nameClaim, usernameClaim, trustEmail } = form;
+    const body = { kind, name, issuer, clientId, clientSecret, scopes, buttonLabel, enabled, groupClaim, autoCreate, linkByEmail, allowPrivate,
+      authUrl, tokenUrl, userinfoUrl, tokenAuth, subClaim, emailClaim, nameClaim, usernameClaim, trustEmail,
       allowedDomains: lines(form.domains), groupRoles: form.groupRoles.filter((g) => g.group.trim()) };
     const call = provider.id ? api(`/api/auth/providers/${provider.id}`, { method: 'PUT', body }) : api('/api/auth/providers', { method: 'POST', body });
     if (await act.run(() => call)) onClose(true);
@@ -343,21 +379,85 @@ function ProviderForm({ provider, session, onClose }) {
       <Field label="Name">
         <input required maxLength={100} value={form.name} onChange={set('name')} />
       </Field>
-      <Field label="Issuer URL" hint="The https address that serves /.well-known/openid-configuration, such as https://login.microsoftonline.com/<tenant>/v2.0.">
-        <input type="url" required spellCheck={false} value={form.issuer} onChange={set('issuer')} />
+      <Field label="Protocol" hint={provider.id ? 'The protocol of a provider cannot be changed. Add a provider of the other protocol instead.' : KINDS.find((k) => k.id === form.kind)?.hint}>
+        {provider.id ? (
+          <input readOnly value={kindLabel(form.kind)} />
+        ) : (
+          <select value={form.kind} onChange={setKind}>
+            {KINDS.map((k) => (
+              <option key={k.id} value={k.id}>
+                {k.label}
+              </option>
+            ))}
+          </select>
+        )}
       </Field>
+      {!oauth2 && (
+        <Field label="Issuer URL" hint="The https address that serves /.well-known/openid-configuration, such as https://login.microsoftonline.com/<tenant>/v2.0.">
+          <input type="url" required spellCheck={false} value={form.issuer} onChange={set('issuer')} />
+        </Field>
+      )}
+      {oauth2 && (
+        <>
+          <Field label="Authorization URL" hint="Where the browser is sent to sign in, such as https://portal.example/oauth/authorize.">
+            <input type="url" required spellCheck={false} value={form.authUrl} onChange={set('authUrl')} />
+          </Field>
+          <Field label="Token URL" hint="Where the authorization code is exchanged, such as https://portal.example/oauth/token.">
+            <input type="url" required spellCheck={false} value={form.tokenUrl} onChange={set('tokenUrl')} />
+          </Field>
+          <Field label="Userinfo URL" hint="Where the signed-in account is read with the access token. It also names the accounts this provider linked, so keep it as it is once people have signed in.">
+            <input type="url" required spellCheck={false} value={form.userinfoUrl} onChange={set('userinfoUrl')} />
+          </Field>
+          <Field label="Client authentication" hint="How the client secret reaches the token endpoint. Use the header unless the provider asks for the form.">
+            <select value={form.tokenAuth} onChange={set('tokenAuth')}>
+              <option value="client_secret_basic">Authorization header (client_secret_basic)</option>
+              <option value="client_secret_post">Form body (client_secret_post)</option>
+            </select>
+          </Field>
+        </>
+      )}
       <Field label="Client ID">
         <input required spellCheck={false} value={form.clientId} onChange={set('clientId')} />
       </Field>
       <Field label="Client secret" hint={provider.id ? 'Leave empty to keep the stored secret. It is never shown again.' : 'Stored encrypted; it is never shown again.'}>
         <input type="password" autoComplete="new-password" required={!provider.id} value={form.clientSecret} onChange={set('clientSecret')} />
       </Field>
-      <Field label="Scopes" hint="Space-separated. openid is required; add groups if the provider needs it for the group claim.">
+      <Field label="Scopes" hint={oauth2 ? 'Space-separated, at least one. Ask for whatever the provider needs to answer the fields below, such as profile email.' : 'Space-separated. openid is required; add groups if the provider needs it for the group claim.'}>
         <input required spellCheck={false} value={form.scopes} onChange={set('scopes')} />
       </Field>
       <Field label="Button label" hint={`Empty shows "Sign in with ${form.name || 'name'}".`}>
         <input maxLength={100} value={form.buttonLabel} onChange={set('buttonLabel')} />
       </Field>
+      {oauth2 && (
+        <fieldset className="mt-2 mb-3 border-t border-rule pt-3">
+          <legend className="pr-2 text-sm font-semibold">Userinfo fields</legend>
+          <p className="mb-3 max-w-[64ch] text-sm text-ink-2">
+            Which fields of the provider's userinfo response carry the account. The names below are the OpenID Connect ones; a provider that uses its own
+            names, such as id or mail, needs them here.
+          </p>
+          <Field label="Account id field" hint="Required. The field that never changes for a person, such as sub or id. A number is read as its digits.">
+            <input required spellCheck={false} maxLength={100} value={form.subClaim} onChange={set('subClaim')} />
+          </Field>
+          <Field label="Email field" hint="Empty: no email is read.">
+            <input spellCheck={false} maxLength={100} value={form.emailClaim} onChange={set('emailClaim')} />
+          </Field>
+          <Field label="Display name field" hint="Empty: no display name is read.">
+            <input spellCheck={false} maxLength={100} value={form.nameClaim} onChange={set('nameClaim')} />
+          </Field>
+          <Field label="Username field" hint="The first username of a created user; empty uses the email instead.">
+            <input spellCheck={false} maxLength={100} value={form.usernameClaim} onChange={set('usernameClaim')} />
+          </Field>
+          <label className={CHECK}>
+            <input type="checkbox" checked={form.trustEmail} onChange={check('trustEmail')} />
+            Count the email this provider sends as verified
+          </label>
+          <p className="-mt-2 mb-1 ml-6 max-w-[72ch] text-sm text-ink-2">
+            A userinfo response rarely says whether the address is confirmed, and both the allowed domains below and linking to an existing user need a
+            verified one. Leave this off unless the provider only ever sends addresses it has confirmed: whoever can set an address at the provider can
+            otherwise claim the matching user here.
+          </p>
+        </fieldset>
+      )}
       <Field label="Allowed email domains" hint="Optional, comma-separated. When set, only a verified email in one of them signs in.">
         <input spellCheck={false} value={form.domains} onChange={set('domains')} />
       </Field>
@@ -375,14 +475,14 @@ function ProviderForm({ provider, session, onClose }) {
       </label>
       <label className={CHECK}>
         <input type="checkbox" checked={form.allowPrivate} onChange={check('allowPrivate')} />
-        Allow an issuer on a private or loopback address
+        {oauth2 ? 'Allow endpoints on a private or loopback address' : 'Allow an issuer on a private or loopback address'}
       </label>
       <fieldset className="mt-2 border-t border-rule pt-3">
         <legend className="pr-2 text-sm font-semibold">Group mappings</legend>
         <p className="mb-3 max-w-[64ch] text-sm text-ink-2">
           Each sign-in gives the role of the first mapping, per scope, whose group the token names, and removes roles a mapping gave when the group is gone. Roles an admin gave by hand are kept.
         </p>
-        <Field label="Group claim" hint="The ID token claim that lists the groups, such as groups or roles.">
+        <Field label="Group claim" hint={oauth2 ? 'The userinfo field that lists the groups, such as groups or roles.' : 'The ID token claim that lists the groups, such as groups or roles.'}>
           <input spellCheck={false} value={form.groupClaim} onChange={set('groupClaim')} />
         </Field>
         {form.groupRoles.map((g, i) => (

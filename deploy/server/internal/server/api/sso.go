@@ -124,6 +124,9 @@ func checkKind(p *store.OIDCProvider) error {
 		if !slices.Contains(strings.Fields(p.Scopes), "openid") {
 			return badRequest("the scopes of an OpenID Connect provider must include openid")
 		}
+		// An OpenID Connect row holds none of the OAuth 2.0 fields, whatever the body sent: a
+		// stored endpoint nothing reads would mislead the next reader of the row.
+		p.AuthURL, p.TokenURL, p.UserinfoURL, p.TrustEmail = "", "", "", false
 		return nil
 	}
 	for _, u := range []string{p.AuthURL, p.TokenURL, p.UserinfoURL} {
