@@ -35,3 +35,10 @@
 
 # Local design working files, kept out of the published repo.
 /design/dashboard/
+
+# Internal implementation docs: kept locally, not published to GitHub.
+/docs/adr/
+/docs/plans/
+/design/cloud-tasks-plan.md
+/docs/roadmap.md
+/docs/tech-debt.md
