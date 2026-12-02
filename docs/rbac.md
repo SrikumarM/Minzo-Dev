@@ -198,7 +198,7 @@ Environments belong to a project, so their routes are judged in the environment'
 
 ## Enforcement
 
-- Every `/api/*` route is declared in one table with the catalogue permission it needs, or that it needs only a signed-in caller, and whether it is judged globally or in a project. Login is the only public route.
+- Every `/api/*` route is declared in one table with the catalogue permission it needs, or that it needs only a signed-in caller, and whether it is judged globally or in a project. The public routes are login, the sign-in routes a signed-out browser needs (the provider list, the single sign-on start and the second-factor step) and the three first-run setup routes.
 - Every request passes the same gates, in this order:
   1. authentication: no valid session or token gives `401 unauthorized`. The user read also returns the role version, and a replica whose cached roles are older reloads them before judging the request
   2. the CSRF header, for a mutation authenticated by the session cookie ([CSRF header](#csrf-header))
@@ -420,16 +420,30 @@ Authorization: Bearer <api token>
 
 ### Bootstrap admin
 
-On a fresh install there are no users. Create the first admin on the server host:
+On a fresh install there are no users. The ordinary way to make the first one is the browser: open `/signup` and paste the setup token the server printed at start ([First-run setup](#first-run-setup)). Then create named accounts for each operator and stop using that account for daily work.
+
+`bootstrap-admin` is the way in when the browser is not: an install behind a proxy that is not up yet, an automated provisioning script, or an install whose administrators are all locked out.
 
 ```bash
 minzo-server bootstrap-admin --username admin
 # prints a one-time password
 ```
 
-Log in with the one-time password and choose your own. Then create named accounts for each operator and stop using the bootstrap account for daily work.
+Log in with the one-time password and choose your own.
 
 The command refuses while any enabled global Admin exists. When every admin is locked out or has forgotten their password, run it on the host with `--force`: it makes the named user an enabled global Admin with a new one-time password, keeps their project roles, and ends their sessions and API tokens. The `auth.bootstrap_admin` row records `"forced": true`.
+
+### First-run setup
+
+An install with no enabled global Admin mints a **setup token** at start, logs it once, and leaves it in `<MZ_STATE_DIR>/setup-token` (mode `0600`). `/signup` turns that token into the first global Admin, who then adds everyone else from Administration > Users, exactly as before. `minzo-server setup-token` prints the current token and `setup-token --rotate` replaces it ([configuration.md](configuration.md#commands), [ADR 0062](adr/0062-first-run-admin-setup.md)).
+
+The three routes it uses (`GET /api/setup`, `POST /api/setup/verify`, `POST /api/setup`) are **outside RBAC by design**: there is no account yet to hold a permission, which is the whole problem they solve. They carry a different guard instead, and only that guard:
+
+- Each answers `404 not_found` from the moment an enabled global Admin exists - not `403`, so the route's existence says nothing about the install. The check runs before the body is read and before the rate limit counts an attempt.
+- The claim re-reads both the administrator count and the token inside one transaction holding the bootstrap lock (the same lock `bootstrap-admin` takes), so two browsers, or a browser racing `bootstrap-admin`, cannot both win.
+- The window therefore shuts on the first claim and never reopens, because the last-Admin rule above guarantees an enabled global Admin always exists from then on.
+
+The claim writes an `auth.setup_admin` audit row with the new account as actor; there is no other actor it could have.
 
 ### Single sign-on
 
