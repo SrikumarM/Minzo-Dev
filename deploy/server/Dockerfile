@@ -34,13 +34,15 @@ RUN CGO_ENABLED=0 go build -trimpath \
 # The same Debian release and git as the golang:1.27 build and test image. The server runs git
 # for its mirrors in /var/lib/minzo/git (MZ_GIT_CACHE_DIR), owned by the server user so a fresh
 # volume there is writable; /var/lib/minzo/backups (MZ_BACKUP_DIR) likewise, 0700, for local backup
-# destinations (ADR 0050). postgresql-client (17 in trixie; it dumps and restores PostgreSQL 16)
-# gives the database backups pg_dump, pg_restore and psql (ADR 0047).
+# destinations (ADR 0050). Their parent is MZ_STATE_DIR and is owned by the server user too, so an
+# install with no administrator can leave the setup token there (ADR 0062). postgresql-client (17 in
+# trixie; it dumps and restores PostgreSQL 16) gives the database backups pg_dump, pg_restore and
+# psql (ADR 0047).
 FROM debian:trixie-slim
 RUN apt-get update && \
 	apt-get install -y --no-install-recommends git ca-certificates postgresql-client && \
 	rm -rf /var/lib/apt/lists/* && \
-	install -d -o 65532 -g 65532 /var/lib/minzo/git && 	install -d -o 65532 -g 65532 -m 0700 /var/lib/minzo/backups
+	install -d -o 65532 -g 65532 /var/lib/minzo /var/lib/minzo/git && 	install -d -o 65532 -g 65532 -m 0700 /var/lib/minzo/backups
 COPY --from=build /out/minzo-server /minzo-server
 COPY agents/ /usr/share/minzo/agents/
 USER 65532:65532

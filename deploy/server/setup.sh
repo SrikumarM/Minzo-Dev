@@ -4,7 +4,7 @@
 # One-time server setup on a host with Docker (run it in Git Bash on Windows):
 #   ./setup.sh https://ci.internal.lan:8443
 # It writes .env with random secrets (kept if it exists), starts PostgreSQL and minzo-server, and
-# prints the one-time password of the first admin. Put TLS files in ./tls first (server.crt,
+# prints the first-run setup token, which /signup turns into the first admin. Put TLS files in ./tls first (server.crt,
 # server.key), or pass --no-tls to run plain HTTP behind a reverse proxy.
 # The bucket comes from the environment (see .env.template): MZ_S3_ENDPOINT, MZ_S3_PUBLIC_ENDPOINT,
 # MZ_S3_BUCKET, MZ_S3_REGION, MZ_S3_ACCESS_KEY, MZ_S3_SECRET. AWS S3 with an instance role needs only
@@ -108,5 +108,7 @@ for _ in $(seq 1 60); do
 done
 sleep 5
 
-echo "creating the first admin (the password is shown once):"
-docker compose run --rm server bootstrap-admin --username admin
+# exec, not run: only the hash is in the database, so the token the server just logged can be read
+# only from the file inside the running server container, as the user that owns it.
+echo "the first-run setup token (open /signup with it to create the first admin):"
+docker compose exec -T server /minzo-server setup-token

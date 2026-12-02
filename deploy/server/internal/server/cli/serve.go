@@ -102,6 +102,11 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 				"mz_session_ttl", cfg.SessionTTL, "idleMinutes", m)
 		}
 	}
+	// Before anything listens, so the token is in the log above the "listening" line an operator
+	// watches for.
+	if err := ensureSetupToken(ctx, pool, cfg.StateDir, log); err != nil {
+		return err
+	}
 	roles, err := rbac.NewCache(ctx, pool)
 	if err != nil {
 		return err
@@ -214,7 +219,7 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 		Objects: objs, Tasks: comp.Tasks(), AgentDir: cfg.AgentDir, AgentVersion: version.Version, Notifier: sender,
 		ArtifactKeepRuns: cfg.ArtifactKeepRuns, ArtifactRetentionDays: cfg.ArtifactRetentionDays, LogRetentionDays: cfg.LogRetentionDays,
 		Backups: backups, StopLoops: stopLoops, Restart: func() { restartOnce.Do(func() { close(restart) }) },
-		MCPDisabled: !cfg.MCPEnabled})
+		MCPDisabled: !cfg.MCPEnabled, SetupTokenFile: filepath.Join(cfg.StateDir, setupTokenName)})
 	mux.Handle("/api/", srvAPI)
 	// Mounted here and not in the API's route table: it is served without sign-in, so a new
 	// machine can fetch the agent before it has any credential, and a row in that table would

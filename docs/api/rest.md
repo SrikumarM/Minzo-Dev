@@ -142,6 +142,55 @@ GET /api/agents?limit=50&cursor=eyJpZCI6NTd9
 
 ## Auth
 
+### First-run setup
+
+Three routes exist **only while the install has no enabled global Admin** ([ADR 0062](../adr/0062-first-run-admin-setup.md)). Every one of them answers `404 not_found` from the moment one exists, so on an install that has been set up they are not there at all. None needs a session; all need `X-Requested-With: minzo`. The two `POST`s are rate limited by client address, like login ([../rbac.md](../rbac.md#login-rate-limit)).
+
+### GET /api/setup
+
+Permission: none. Lets the sign-in screen offer the setup link.
+
+```json
+{"required": true}
+```
+
+Errors: `404 not_found` (the install has an administrator - the normal answer).
+
+### POST /api/setup/verify
+
+Permission: none. Checks the setup token so the screen can refuse a wrong one before the account form is filled in. It is not the security boundary: `POST /api/setup` carries the token again and checks everything.
+
+```http
+POST /api/setup/verify
+Content-Type: application/json
+X-Requested-With: minzo
+
+{"token": "…"}
+```
+
+Response: `204 No Content`.
+
+Errors: `400 bad_request`, `401 bad_token` (wrong, expired or already claimed, all with the same body), `404 not_found`, `429 rate_limited`.
+
+### POST /api/setup
+
+Permission: none. Creates the first global Admin from the setup token and signs them in. `username` and `password` are required; `email` and `displayName` may be empty. The account is created with `mustChangePassword` false: the operator chose this password.
+
+```http
+POST /api/setup
+Content-Type: application/json
+X-Requested-With: minzo
+
+{"token": "…", "username": "admin", "email": "admin@example.internal",
+ "displayName": "A. Admin", "password": "…"}
+```
+
+The answer is the body of `POST /api/auth/login` with the same session cookie: `{"user": {…}}`.
+
+The whole claim is one transaction under the bootstrap lock, which re-reads both the administrator count and the token inside it, so two browsers cannot both win: the second gets `404`.
+
+Errors: `400 bad_request` (username against the rule, password under the sign-in policy's `passwordMinLength`, or a field too long), `401 bad_token`, `404 not_found`, `409 conflict` (the username is taken), `429 rate_limited`.
+
 ### POST /api/auth/login
 
 Permission: none. Needs `X-Requested-With: minzo`. Rate limited ([../rbac.md](../rbac.md#login-rate-limit)). The username matches in any letter case.

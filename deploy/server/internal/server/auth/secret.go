@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"strings"
+	"time"
 )
 
 // TokenPrefix starts every API token, so a leaked one is easy to recognise and a bearer value
@@ -57,6 +58,11 @@ func NewToken() (value string, hash []byte) { return prefixed(TokenPrefix) }
 
 // OneTimePassword returns a password for a new or reset account; the user must replace it.
 func OneTimePassword() string { return rand.Text() }
+
+// SetupTokenTTL is how long the first-run setup token stays usable (ADR 0062). It bounds how long
+// a token scraped from a shipped log file is worth anything; an install that sat unclaimed for a
+// day mints a new one on its next start.
+const SetupTokenTTL = 24 * time.Hour
 
 // Hash returns the SHA-256 of a session id or API token. The values carry 256 random bits, so a
 // fast hash is enough: there is nothing to guess.

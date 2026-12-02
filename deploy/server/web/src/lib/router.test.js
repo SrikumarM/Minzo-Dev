@@ -26,6 +26,7 @@ test('match finds every route of docs/web-ui.md section 1 and the extra routes',
     ['/p/web/pipelines/3', 'pipeline', { project: 'web', id: 3 }],
     ['/p/web/environments/4', 'environment', { project: 'web', id: 4 }],
     ['/login', 'login', {}],
+    ['/signup', 'signup', {}],
     ['/account', 'account', {}],
     ['/', 'home', {}],
   ];
@@ -38,10 +39,10 @@ test('match sends an unknown path to Not found', () => {
   }
 });
 
-test('safeNext accepts a known path and refuses other sites, scripts and /login', () => {
+test('safeNext accepts a known path and refuses other sites, scripts, /login and /signup', () => {
   assert.equal(safeNext('/runs/12'), '/runs/12');
   assert.equal(safeNext('/p/web/pipelines?branch=main'), '/p/web/pipelines?branch=main');
-  for (const next of ['//x', 'https://x', '/\\x', 'javascript:alert(1)', '/login', '/login?next=/runs/1', '/nope', null]) {
+  for (const next of ['//x', 'https://x', '/\\x', 'javascript:alert(1)', '/login', '/login?next=/runs/1', '/signup', '/nope', null]) {
     assert.equal(safeNext(next), null, String(next));
   }
 });

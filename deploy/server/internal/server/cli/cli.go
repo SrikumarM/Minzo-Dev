@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package cli runs the minzo-server commands: serve, migrate, bootstrap-admin, audit verify,
-// seed-demo, task import, backup keygen, restore and version (docs/configuration.md).
+// Package cli runs the minzo-server commands: serve, migrate, bootstrap-admin, setup-token, audit
+// verify, seed-demo, task import, backup keygen, restore and version (docs/configuration.md).
 package cli
 
 import (
@@ -34,6 +34,10 @@ commands:
   bootstrap-admin --username <name>     create the first global Admin, or re-enable one,
                   [--force]             and print a one-time password; --force also works
                                         while an enabled Admin exists
+  setup-token [--rotate]                print the first-run setup token of an install that has
+                                        no administrator yet, for /signup; --rotate expires it
+                                        and mints a new one. Both are refused once an enabled
+                                        Admin exists
   audit verify [--anchor <seq>:<hash>]  verify the audit hash chain, against a head line kept
                                         outside the database when given; exits 0 when
                                         verified, 1 when broken and 2 on error
@@ -79,6 +83,8 @@ func Run(args []string, stdout, stderr io.Writer, getenv func(string) string) in
 		return exit(log, migrate(ctx, getenv, stdout))
 	case cmd == "bootstrap-admin":
 		return bootstrapAdmin(ctx, rest, getenv, stdout, stderr, log)
+	case cmd == "setup-token":
+		return setupToken(ctx, rest, getenv, stdout, stderr, log)
 	case cmd == "seed-demo":
 		return seedDemo(ctx, rest, getenv, stdout, stderr, log)
 	case cmd == "audit" && len(rest) > 0 && rest[0] == "verify":

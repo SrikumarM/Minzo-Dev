@@ -7,6 +7,7 @@ import { stored } from './nav.js';
 const ROUTES = {
   home: '/',
   login: '/login',
+  signup: '/signup',
   account: '/account',
   overview: '/overview',
   dashboard: '/p/:project',
@@ -68,11 +69,12 @@ export function match(path) {
 }
 
 // safeNext returns next when it is a path on this site that the router knows, else null, so a
-// crafted sign-in link cannot send a fresh session to another site.
+// crafted sign-in link cannot send a fresh session to another site. The sign-in and first-run setup
+// screens are refused as well: landing a fresh session back on either is a loop, not a page.
 export function safeNext(next) {
   if (typeof next !== 'string' || !next.startsWith('/') || next.startsWith('//') || next.startsWith('/\\')) return null;
   const name = match(next.split(/[?#]/)[0]).name;
-  return name === 'notfound' || name === 'login' ? null : next;
+  return name === 'notfound' || name === 'login' || name === 'signup' ? null : next;
 }
 
 // backTarget is the path a Back button goes to: none (history back) when the app navigated here

@@ -41,8 +41,8 @@ const POINTS = [
 ];
 
 // Page is the split card outside the shell: the form on the left, the product on the right; on a
-// phone the product panel drops under the form.
-function Page({ title, children }) {
+// phone the product panel drops under the form. The first-run setup screen wears it too (ADR 0062).
+export function Page({ title, children }) {
   return (
     <main className="grid min-h-dvh place-items-center bg-fog px-4 py-10">
       <div className="grid w-full max-w-[1040px] overflow-hidden rounded-[22px] border border-rule bg-panel shadow-toast shell:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
@@ -85,6 +85,7 @@ export default function Login({ onSignedIn }) {
   const [password, setPassword] = useState('');
   const [pending, setPending] = useState(null); // the token of the code step
   const [providers, setProviders] = useState([]);
+  const [setupNeeded, setSetupNeeded] = useState(false);
   const act = useAction();
   const sso = useAction();
   const query = new URLSearchParams(location.search);
@@ -94,6 +95,11 @@ export default function Login({ onSignedIn }) {
     api('/api/auth/sso')
       .then((r) => setProviders(r.providers))
       .catch(() => {}); // an older server or a failure leaves the password form alone
+    // 200 only on an install with no administrator yet, which is the only time there is anything to
+    // offer; the 404 of every other install is the normal answer and changes nothing (ADR 0062).
+    api('/api/setup')
+      .then(() => setSetupNeeded(true))
+      .catch(() => {});
   }, []);
 
   if (pending) return <CodeStep token={pending} onSignedIn={onSignedIn} onRestart={() => setPending(null)} />;
@@ -111,6 +117,14 @@ export default function Login({ onSignedIn }) {
   };
   return (
     <Page title="Sign in">
+      {setupNeeded && (
+        <div className="mb-5 rounded-xl border border-rule bg-fog px-4 py-3">
+          <b className="block font-semibold">Set up this server</b>
+          <p className="!mb-0 text-sm text-ink-2">
+            Nobody administers this install yet. <a href="/signup">Create the first administrator</a> with the setup token from the server log.
+          </p>
+        </div>
+      )}
       {providers.length > 0 && (
         <div className="mb-5 flex flex-col gap-2">
           {providers.map((p) => (

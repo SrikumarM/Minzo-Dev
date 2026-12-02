@@ -451,7 +451,8 @@ switcher's **All projects** and the first tab are one page.
 
 **Login.** Route `/login`. Permission: none.
 
-- **Form:** username and password. The first admin is created with `minzo-server bootstrap-admin` ([README](../README.md#5-minute-quick-start-target-ux)).
+- **Form:** username and password. The first admin is created at `/signup` (**First-run setup** below), or with `minzo-server bootstrap-admin` ([README](../README.md#5-minute-quick-start-target-ux)).
+- **Set up this server.** On load the screen calls `GET /api/setup` once. On `200` - an install with no administrator yet - a panel above the form offers **Create the first administrator**, linking to `/signup`. On the `404` every set-up install answers, nothing changes.
 - **Submit:** `POST /api/auth/login`, then `GET /api/me`, `GET /api/permissions`, `GET /api/roles` and the projects, then the return URL or the last project's Dashboard.
 - **One-time password.** When the login answer has `mustChangePassword: true` (a new account, a reset or `bootstrap-admin`), the SPA shows a **Choose a password** form before anything else: current password, new password twice, `POST /api/me/password`. Every other call answers `403 password_change_required` until then.
 
@@ -461,6 +462,20 @@ switcher's **All projects** and the first tab are one page.
 | `429` | "Too many attempts. Wait one minute and try again." |
 
 - **Sign out** in the user row calls `POST /api/auth/logout` and returns to Login.
+
+**First-run setup.** Route `/signup`. Permission: none, and the route is only reachable in the sense that anything is: on an install that has an administrator every call it makes answers `404` and the screen says so ([ADR 0062](adr/0062-first-run-admin-setup.md)). It sits outside the shell and wears the sign-in screen's split card. Two steps, because the operator is copying a token out of a terminal in the first and choosing an account in the second, and a wrong token should be said so before anyone types a password:
+
+1. **Setup token.** One field, **Continue**, `POST /api/setup/verify`. The token stays in component state only: never in browser storage, never in the address, so it is gone with the screen. A wrong token reads "That is not the setup token."
+2. **Create the first administrator.** Username (required, the account-name rule), email (optional, with a line saying why it is worth filling in), display name (optional), password twice (required, 12 to 256 characters). **Create administrator and sign in** sends `POST /api/setup`, which creates the account, makes it a global Admin and opens the session, so the SPA goes on to its ordinary signed-in load - including the two-step enrolment screen, when the sign-in policy requires a second factor.
+
+| Response | Message |
+|---|---|
+| `401 bad_token` | "That is not the setup token. Check the server log, or ask for a new token." |
+| `404` | "This server has already been set up. Sign in instead." - with a **Go to sign in** link, and no form |
+| `409` | "That username is taken. Choose another." |
+| `429` | "Too many attempts. Wait one minute and try again." |
+
+`/signup` is refused as a `next` target, the way `/login` is: landing a fresh session back on it would be a loop, not a page. The field rules live in `lib/setup.js` and are unit-tested there; the server checks every one of them again.
 
 **My account.** Route `/account`, with two tabs built on `ui/Tabs.jsx`: **Account** (the default) and **Preferences** (`/account?tab=preferences`). Needs only a signed-in user, so no role change can stop a user from changing their own password.
 

@@ -59,9 +59,12 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
   const message = e.message ? sentence(e.message) : `The server answered HTTP ${res.status}. Retry in a moment.`;
   const err = new ApiError(res.status, e.code ?? '', message, e.diagnostics ?? []);
   const here = handlers.here();
-  // the sign-in calls answer 401 for a wrong password or code, which is not a lost session
-  const signingIn = /^\/api\/auth\/(login|mfa|sso|oidc\/)/.test(path);
-  if (res.status === 401 && !signingIn && !here.startsWith('/login')) {
+  // the sign-in calls answer 401 for a wrong password or code, which is not a lost session, and
+  // neither is a wrong first-run setup token (ADR 0062)
+  const signingIn = /^\/api\/(auth\/(login|mfa|sso|oidc\/)|setup)/.test(path);
+  // /signup is the other screen a 401 is expected on: a fresh install answers it to GET /api/me,
+  // and navigating away would replace the setup screen the install instructions point at.
+  if (res.status === 401 && !signingIn && !here.startsWith('/login') && !here.startsWith('/signup')) {
     handlers.navigate('/login?next=' + encodeURIComponent(here));
   }
   if (res.status === 403 && err.code === 'password_change_required') handlers.passwordDue();

@@ -191,6 +191,11 @@ func matrixRows() []matrixRow {
 			t, _ := store.CreateToken(ctx, f.e.pool, u.ID, "matrix", h, 1)
 			return "/api/me/tokens/" + itoa(t.ID), nil
 		}},
+		// The first-run setup routes are 404 for everyone here: the fixtures include an enabled
+		// global Admin, which is what shuts them (ADR 0062).
+		{"GET", "/api/setup", "hhhhhhhh", static("/api/setup", nil)},
+		{"POST", "/api/setup/verify", "hhhhhhhh", static("/api/setup/verify", map[string]string{"token": "mzt_no"})},
+		{"POST", "/api/setup", "hhhhhhhh", static("/api/setup", map[string]string{"token": "mzt_no", "username": "m.setup", "password": "password-of-m.setup"})},
 		{"GET", "/api/permissions", "yyyyyyyy", static("/api/permissions", nil)},
 		{"GET", "/api/roles", "yyyyyyyy", static("/api/roles", nil)},
 		{"GET", "/api/projects", "yyyyyyyy", static("/api/projects", nil)},
@@ -619,6 +624,8 @@ func TestMatrix(t *testing.T) {
 			want = http.StatusOK
 		case "/api/auth/oidc/{id}/start":
 			want = http.StatusNotFound
+		case "/api/setup", "/api/setup/verify":
+			want = http.StatusNotFound // an administrator exists, so setup is over for anonymous callers too
 		case "/api/auth/mfa":
 			want = http.StatusBadRequest
 		}
