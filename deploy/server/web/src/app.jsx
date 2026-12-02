@@ -36,6 +36,7 @@ import Pools from './screens/Pools.jsx';
 import Tokens from './screens/Tokens.jsx';
 import Downloads, { AgentVersions } from './screens/Downloads.jsx';
 import Connections from './screens/Connections.jsx';
+import ConnectionKinds from './screens/ConnectionKinds.jsx';
 import Library from './screens/Library.jsx';
 import Notifications from './screens/Notifications.jsx';
 import Retention, { RetentionDefault } from './screens/Retention.jsx';
@@ -83,6 +84,7 @@ const SCREENS = {
   downloads: Downloads,
   'downloads-versions': AgentVersions,
   connections: Connections,
+  'connection-kinds': ConnectionKinds,
   library: Library,
   notifications: Notifications,
   retention: Retention,

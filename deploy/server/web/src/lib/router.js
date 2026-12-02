@@ -41,6 +41,9 @@ const ROUTES = {
   'backup-jobs': '/admin/backups/jobs',
   guide: '/guide',
   guidePage: '/guide/:page',
+  // The kinds reference the Connections dialog opens in a new tab: a reference, so it is global
+  // and carries no project.
+  'connection-kinds': '/connections/kinds',
   run: '/runs/:id',
 };
 

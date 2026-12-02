@@ -878,6 +878,10 @@ Git kinds (`github`, `gitlab`, `ms-git-repos`, `generic-git`) add these fields (
 - A row with a poll or status error shows the error with a warning label. [git-hosts.md](git-hosts.md#9-failure-modes) lists the causes and fixes.
 - Host setup (tokens, required checks, DMZ proxy) is in [git-hosts.md](git-hosts.md#7-host-setup).
 
+### Connection kinds reference
+
+Route `/connections/kinds`. Permission: any signed-in user; the page holds no project's data and is not a sidebar item. The dialog's **Which kind do I need?** link opens it in a new tab. It lists every kind in the dialog's two groups, each with its label, its stored kind (the name the YAML and the API use), the line the picker shows and the longer note, and a search box over all of that. Data: [`GET /api/connection-kinds`](api/rest.md#get-apiconnection-kinds), read once. It writes down no kind of its own, so a kind added to the server appears here with no change to the SPA; it is not a Guide page, because Guide pages are built from markdown the server embeds.
+
 ## 12. Library
 
 Route `/p/{project}/library`. Two tabs, **Variable groups** (default) and **Secure files**. Under Own scope a user sees and edits the groups they created and the files they uploaded.
