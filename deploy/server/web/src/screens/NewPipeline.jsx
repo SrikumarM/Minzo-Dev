@@ -48,7 +48,6 @@ export default function NewPipeline({ project, query, session }) {
   }, [step]);
 
   const title = STEPS.find((s) => s.id === step).title;
-  const here = base + build({ ...state, step });
   let body;
   if (data.error) {
     body = (
@@ -66,7 +65,7 @@ export default function NewPipeline({ project, query, session }) {
       </div>
     );
   } else if (step === 'connect') {
-    body = <Connect project={project} conns={data.data.conns} kinds={data.data.kinds} here={here} mayAdd={session.can('connections.create', project)} onPick={(c) => go({ connection: c.name, step: 'select' })} />;
+    body = <Connect project={project} conns={data.data.conns} kinds={data.data.kinds} mayAdd={session.can('connections.create', project)} onPick={(c) => go({ connection: c.name, step: 'select' })} />;
   } else if (step === 'select') {
     body = (
       <Repos
