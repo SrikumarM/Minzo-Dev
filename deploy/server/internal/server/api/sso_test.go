@@ -682,3 +682,179 @@ func TestMFASelfReset(t *testing.T) {
 	secret, _ := enrol(e, c)
 	reset(password("dev.tan"), auth.TOTPCode(secret, time.Now().Add(30*time.Second))).want(http.StatusNoContent)
 }
+
+// newOAuth2Env configures the same fake provider as a plain OAuth 2.0 one (ADR 0062): its three
+// endpoints by hand, no issuer, and the account read from the userinfo response under names that
+// are not the OpenID Connect ones, which is what a provider without OIDC support looks like.
+func newOAuth2Env(t *testing.T) *ssoEnv {
+	idp := oidctest.New("minzo", "s3cret:&")
+	t.Cleanup(idp.Close)
+	e := newEnvWith(t, Options{PublicURL: "https://ci.example", OIDC: &auth.OIDC{Client: idp.Client()}})
+	admin := e.user("root", global("admin"))
+	store.CreateProject(ctx, e.pool, "web")
+	r := e.do(req{method: "POST", path: "/api/auth/providers", cookie: e.session(admin), csrf: true, body: map[string]any{
+		"kind": "oauth2", "name": "Portal", "clientId": "minzo", "clientSecret": "s3cret:&", "enabled": true, "allowPrivate": true,
+		"scopes": "profile email", "authUrl": idp.AuthEndpoint(), "tokenUrl": idp.TokenEndpoint(), "userinfoUrl": idp.UserinfoEndpoint(),
+		"subClaim": "id", "emailClaim": "mail", "nameClaim": "full_name", "usernameClaim": "login", "trustEmail": true,
+		"groupClaim": "roles", "autoCreate": true,
+		"groupRoles": []map[string]string{{"group": "ci-admins", "role": "admin"}, {"group": "web-devs", "role": "developer", "project": "WEB"}},
+	}}).want(http.StatusCreated)
+	m := r.json()
+	if strings.Contains(r.Body.String(), "s3cret") {
+		t.Fatal("the client secret came back:", r.Body.String())
+	}
+	// The identity namespace is the server's own, never an https issuer: an OAuth 2.0 subject must
+	// not be able to reach an account an OpenID Connect token linked.
+	if m["issuer"] != "oauth2:"+idp.UserinfoEndpoint() || m["kind"] != "oauth2" {
+		t.Fatalf("stored as %v / %v", m["kind"], m["issuer"])
+	}
+	return &ssoEnv{env: e, idp: idp, id: int64(m["id"].(float64)), admin: admin}
+}
+
+func TestOAuth2SignIn(t *testing.T) {
+	e := newOAuth2Env(t)
+
+	// The authorization request goes to the stored endpoint and carries no nonce: there is no ID
+	// token to bind one to. The state cookie and the PKCE verifier bind the attempt.
+	start := e.do(req{method: "POST", path: "/api/auth/oidc/" + itoa(e.id) + "/start", csrf: true,
+		body: map[string]string{"next": "/runs"}}).want(http.StatusOK).json()
+	u, err := url.Parse(start["url"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.String()[:len(e.idp.AuthEndpoint())] != e.idp.AuthEndpoint() {
+		t.Fatalf("authorization URL %s", u)
+	}
+	if _, sent := u.Query()["nonce"]; sent || u.Query().Get("code_challenge_method") != "S256" ||
+		u.Query().Get("scope") != "profile email" {
+		t.Fatalf("authorization query %v", u.Query())
+	}
+
+	// A sign-in reads the account from userinfo under the mapped names. The subject is a number
+	// there, as a provider that keys accounts by a numeric id sends it.
+	e.idp.SetUser(map[string]any{"id": 7001, "mail": "Ana@corp.example", "full_name": "Ana Lim", "login": "ana@corp.example",
+		"roles": []string{"web-devs", "ci-admins"}})
+	res, cookie := e.signIn("/runs?x=1", nil)
+	if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/runs?x=1" || cookie == "" {
+		t.Fatalf("callback %d %s", res.StatusCode, res.Header.Get("Location"))
+	}
+	me := e.do(req{method: "GET", path: "/api/me", cookie: cookie}).want(http.StatusOK).Body.String()
+	if !strings.Contains(me, `"username":"ana"`) || !strings.Contains(me, `"role":"admin"`) || !strings.Contains(me, `"project":"web"`) {
+		t.Fatal(me)
+	}
+	user, err := store.UserByName(ctx, e.pool, "ana")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The address is kept as the provider wrote it, as an OpenID Connect sign-in keeps it.
+	if user.Email != "Ana@corp.example" || user.DisplayName != "Ana Lim" {
+		t.Fatalf("user %+v", user)
+	}
+	// The account is linked under the server's namespace and the numeric subject as digits.
+	if linked, err := store.IdentityUser(ctx, e.pool, "oauth2:"+e.idp.UserinfoEndpoint(), "7001"); err != nil || linked.ID != user.ID {
+		t.Fatalf("identity %+v %v", linked, err)
+	}
+
+	// The second sign-in is the same person, not a new account.
+	if _, c := e.signIn("/", nil); c == "" {
+		t.Fatal("the second sign-in failed")
+	}
+	if n := e.audits("user.create"); len(n) != 1 {
+		t.Fatalf("user.create rows %d", len(n))
+	}
+
+	// Test reports the stored endpoints and says it fetched nothing: there is no discovery
+	// document to fetch.
+	m := e.do(req{method: "POST", path: "/api/auth/providers/" + itoa(e.id) + "/test", cookie: e.session(e.admin), csrf: true}).
+		want(http.StatusOK).json()
+	if m["ok"] != true || m["fetched"] != false || m["userinfoUrl"] != e.idp.UserinfoEndpoint() {
+		t.Fatalf("test %v", m)
+	}
+}
+
+func TestOAuth2Refusals(t *testing.T) {
+	e := newOAuth2Env(t)
+	c := e.session(e.admin)
+	path := "/api/auth/providers/" + itoa(e.id)
+
+	// A userinfo response without the subject field signs nobody in.
+	e.idp.SetUser(map[string]any{"mail": "ghost@corp.example"})
+	if res, cookie := e.signIn("/", nil); cookie != "" || res.Header.Get("Location") != "/login?sso_error=token" {
+		t.Fatalf("got %s, cookie %q", res.Header.Get("Location"), cookie)
+	}
+
+	// The kind of a provider cannot be changed: the accounts linked to it are namespaced by it.
+	e.do(req{method: "PUT", path: path, cookie: c, csrf: true, body: map[string]any{"kind": "oidc", "name": "Portal",
+		"issuer": e.idp.URL, "clientId": "minzo", "scopes": "openid"}}).want(http.StatusBadRequest)
+
+	// An OAuth 2.0 provider needs all three endpoints, and they must be https.
+	for _, body := range []map[string]any{
+		{"kind": "oauth2", "name": "p1", "clientId": "c", "clientSecret": "s", "scopes": "profile",
+			"authUrl": e.idp.AuthEndpoint(), "tokenUrl": e.idp.TokenEndpoint()},
+		{"kind": "oauth2", "name": "p2", "clientId": "c", "clientSecret": "s", "scopes": "profile",
+			"authUrl": "http://idp.example/a", "tokenUrl": e.idp.TokenEndpoint(), "userinfoUrl": e.idp.UserinfoEndpoint()},
+		{"kind": "oauth2", "name": "p3", "clientId": "c", "clientSecret": "s", "scopes": "profile", "authUrl": e.idp.AuthEndpoint(),
+			"tokenUrl": e.idp.TokenEndpoint(), "userinfoUrl": e.idp.UserinfoEndpoint(), "subClaim": "not a claim"},
+		{"kind": "oauth2", "name": "p4", "clientId": "c", "clientSecret": "s", "authUrl": e.idp.AuthEndpoint(),
+			"tokenUrl": e.idp.TokenEndpoint(), "userinfoUrl": e.idp.UserinfoEndpoint()},
+		{"kind": "saml", "name": "p5", "clientId": "c", "clientSecret": "s", "issuer": "https://idp.example"},
+	} {
+		e.do(req{method: "POST", path: "/api/auth/providers", cookie: c, csrf: true, body: body}).want(http.StatusBadRequest)
+	}
+
+	// An OpenID Connect provider still needs its issuer and the openid scope; a body that names no
+	// kind is one, which is what every provider was before this feature.
+	e.do(req{method: "POST", path: "/api/auth/providers", cookie: c, csrf: true, body: map[string]any{"name": "p6",
+		"clientId": "c", "clientSecret": "s", "issuer": e.idp.URL, "scopes": "profile email"}}).want(http.StatusBadRequest)
+	m := e.do(req{method: "POST", path: "/api/auth/providers", cookie: c, csrf: true, body: map[string]any{"name": "p7",
+		"clientId": "c", "clientSecret": "s", "issuer": e.idp.URL}}).want(http.StatusCreated).json()
+	if m["kind"] != "oidc" || m["scopes"] != "openid profile email" {
+		t.Fatalf("default kind %v", m)
+	}
+}
+
+// TestOAuth2NamespaceFollowsUserinfo: the accounts of an OAuth 2.0 provider are recorded under the
+// address that answers who a person is, so a changed userinfo URL means new people. Without that
+// binding a holder of auth.manage could repoint userinfo at a server of their own, answer the
+// subject of an account the real provider had linked, and be let in as that person -- including a
+// global Admin, whom the link guard would otherwise refuse.
+func TestOAuth2NamespaceFollowsUserinfo(t *testing.T) {
+	e := newOAuth2Env(t)
+	c := e.session(e.admin)
+	e.idp.SetUser(map[string]any{"id": "u-1", "mail": "ana@corp.example", "full_name": "Ana Lim", "login": "ana"})
+	if _, cookie := e.signIn("/", nil); cookie == "" {
+		t.Fatal("the first sign-in failed")
+	}
+	first, err := store.IdentityUser(ctx, e.pool, "oauth2:"+e.idp.UserinfoEndpoint(), "u-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The same fake answers at the same path, so only the stored address changes.
+	moved := e.idp.UserinfoEndpoint() + "?v=2"
+	e.do(req{method: "PUT", path: "/api/auth/providers/" + itoa(e.id), cookie: c, csrf: true, body: map[string]any{
+		"kind": "oauth2", "name": "Portal", "clientId": "minzo", "enabled": true, "allowPrivate": true, "scopes": "profile email",
+		"authUrl": e.idp.AuthEndpoint(), "tokenUrl": e.idp.TokenEndpoint(), "userinfoUrl": moved,
+		"subClaim": "id", "emailClaim": "mail", "nameClaim": "full_name", "usernameClaim": "login", "trustEmail": true,
+		"autoCreate": true,
+	}}).want(http.StatusOK)
+	if p, _ := store.GetOIDCProvider(ctx, e.pool, e.id); p.Issuer != "oauth2:"+moved {
+		t.Fatalf("the namespace did not follow the userinfo URL: %q", p.Issuer)
+	}
+
+	// The same subject from the new address is a different person, not the one already linked.
+	if _, cookie := e.signIn("/", nil); cookie == "" {
+		t.Fatal("the sign-in after the change failed")
+	}
+	second, err := store.IdentityUser(ctx, e.pool, "oauth2:"+moved, "u-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.ID == first.ID {
+		t.Fatal("a repointed userinfo URL signed in as the account the old address had linked")
+	}
+	// The first account keeps its link under the old address.
+	if again, err := store.IdentityUser(ctx, e.pool, "oauth2:"+e.idp.UserinfoEndpoint(), "u-1"); err != nil || again.ID != first.ID {
+		t.Fatalf("the first link changed: %+v %v", again, err)
+	}
+}

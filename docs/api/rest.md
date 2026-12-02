@@ -3141,7 +3141,7 @@ Otherwise it answers `202 {"status": "restoring", "backup": {header}}`. The serv
 
 ## Single sign-on and second factor
 
-Since 2026-11-06 ([ADR 0048](../adr/0048-oidc-sso-and-totp-mfa.md)). Sign-in through OpenID Connect providers, and a TOTP second factor for local accounts. The set-up guide is [../sso.md](../sso.md). The provider and settings routes are global and need `auth.view` or `auth.manage`; only Admin holds them by default ([../rbac.md](../rbac.md)). Audit rows: `auth.oidc_provider_create`, `auth.oidc_provider_update`, `auth.oidc_provider_delete`, `auth.settings_update`, `auth.login` (with `"via": "oidc"`), `auth.login_failed`, `auth.mfa_failed`, `user.identity_link`, `user.mfa_enrol`, `user.mfa_disable`, `user.mfa_reset`.
+Since 2026-11-06 ([ADR 0048](../adr/0048-oidc-sso-and-totp-mfa.md)); since 2026-12-02 a provider may speak plain OAuth 2.0 instead ([ADR 0062](../adr/0062-oauth2-provider-kind.md)). Sign-in through OpenID Connect or OAuth 2.0 providers, and a TOTP second factor for local accounts. The set-up guide is [../sso.md](../sso.md). The provider and settings routes are global and need `auth.view` or `auth.manage`; only Admin holds them by default ([../rbac.md](../rbac.md)). Audit rows: `auth.oidc_provider_create`, `auth.oidc_provider_update`, `auth.oidc_provider_delete`, `auth.settings_update`, `auth.login` (with `"via": "oidc"`), `auth.login_failed`, `auth.mfa_failed`, `user.identity_link`, `user.mfa_enrol`, `user.mfa_disable`, `user.mfa_reset`.
 
 ### GET /api/auth/sso
 
@@ -3149,11 +3149,11 @@ Permission: none. Needs `X-Requested-With: minzo`. The sign-in page's buttons: `
 
 ### POST /api/auth/oidc/{id}/start
 
-Permission: none. Needs `X-Requested-With: minzo`. Body `{"next": "/p/web"}` (optional; a path on this site, anything else becomes `/`). Sets the cookie `__Host-mz_oidc` (`SameSite=Lax`, ten minutes) that seals the state, nonce and PKCE verifier, and answers `{"url": "https://idp…/authorize?…"}` for the browser to go to. `404` for an unknown or disabled provider, `409 no_public_url` without `MZ_PUBLIC_URL`, `502 provider_unreachable` when discovery fails.
+Permission: none. Needs `X-Requested-With: minzo`. Body `{"next": "/p/web"}` (optional; a path on this site, anything else becomes `/`). Sets the cookie `__Host-mz_oidc` (`SameSite=Lax`, ten minutes) that seals the state, nonce (`"oidc"` providers only) and PKCE verifier, and answers `{"url": "https://idp…/authorize?…"}` for the browser to go to. `404` for an unknown or disabled provider, `409 no_public_url` without `MZ_PUBLIC_URL`, `502 provider_unreachable` when discovery fails.
 
 ### GET /api/auth/oidc/callback
 
-Permission: none; the provider redirects the browser here, so no `X-Requested-With` is needed. The redirect URI to register with the provider is `MZ_PUBLIC_URL` followed by `/api/auth/oidc/callback`. On success it starts a session and answers `303` to `next`. On failure it answers `303` to `/login?sso_error=<code>`, where code is `expired` (state cookie missing, old or not matching), `denied` (the provider returned an error), `provider` (discovery or the code exchange failed), `token` (the ID token failed a check), `domain` (no verified email in an allowed domain), `no_account` (no linked user and auto-create is off), `disabled` or `internal`. Never the provider's or the token's text.
+Permission: none; the provider redirects the browser here, so no `X-Requested-With` is needed. The redirect URI to register with the provider is `MZ_PUBLIC_URL` followed by `/api/auth/oidc/callback`. On success it starts a session and answers `303` to `next`. On failure it answers `303` to `/login?sso_error=<code>`, where code is `expired` (state cookie missing, old or not matching), `denied` (the provider returned an error), `provider` (discovery, the code exchange or the userinfo call failed), `token` (the ID token failed a check, or the userinfo response carried no account id), `domain` (no verified email in an allowed domain), `no_account` (no linked user and auto-create is off), `disabled` or `internal`. Never the provider's or the token's text.
 
 ### POST /api/auth/mfa
 
@@ -3163,15 +3163,19 @@ Since 2026-11-11 ([ADR 0051](../adr/0051-two-step-resync-and-self-reset.md)) the
 
 ### GET /api/auth/providers
 
-Permission: `auth.view`. `{"items": [...], "redirectUri": "https://ci.example.com/api/auth/oidc/callback"}`, each `{"id", "name", "issuer", "clientId", "scopes", "buttonLabel", "enabled", "allowedDomains", "groupClaim", "groupRoles": [{"group", "role", "project"}], "autoCreate", "linkByEmail", "allowPrivate", "updatedAt"}`. The client secret is never returned.
+Permission: `auth.view`. `{"items": [...], "redirectUri": "https://ci.example.com/api/auth/oidc/callback"}`, each `{"id", "kind", "name", "issuer", "clientId", "scopes", "buttonLabel", "enabled", "allowedDomains", "groupClaim", "groupRoles": [{"group", "role", "project"}], "autoCreate", "linkByEmail", "allowPrivate", "authUrl", "tokenUrl", "userinfoUrl", "tokenAuth", "subClaim", "emailClaim", "nameClaim", "usernameClaim", "trustEmail", "updatedAt"}`. The client secret is never returned. `kind` is `"oidc"` or `"oauth2"`; the nine fields from `authUrl` on belong to `"oauth2"` and are empty or at their defaults otherwise.
 
 ### POST /api/auth/providers
 
-Permission: `auth.manage`. Body as an item plus `"clientSecret"`, without `id` and `updatedAt`. `issuer` must be https without user info, query or fragment; `scopes` must include `openid` (default `openid profile email`); `groupRoles` need a `groupClaim`, an existing role and, for `project`, an existing project; `allowedDomains` are domain names. `400 bad_request` otherwise, `409 conflict` for a taken name. Answers `201` with the provider.
+Permission: `auth.manage`. Body as an item plus `"clientSecret"`, without `id` and `updatedAt`. `kind` is `"oidc"` (the default when absent) or `"oauth2"`; `scopes` must be space-separated; `groupRoles` need a `groupClaim`, an existing role and, for `project`, an existing project; `allowedDomains` are domain names. `400 bad_request` otherwise, `409 conflict` for a taken name. Answers `201` with the provider.
+
+For `"oidc"`: `issuer` must be https without user info, query or fragment, and `scopes` must include `openid` (default `openid profile email`). The `authUrl`, `tokenUrl`, `userinfoUrl` and `trustEmail` of the body are ignored and stored empty.
+
+For `"oauth2"`: `authUrl`, `tokenUrl` and `userinfoUrl` are required and must each be https with a host, no user info and no fragment (a query is allowed); `tokenAuth` is `"client_secret_basic"` (default) or `"client_secret_post"`; `subClaim` (default `"sub"`) and any of `emailClaim`, `nameClaim`, `usernameClaim` that is set must be claim names of letters, digits and `_ . : / -`; `issuer` is ignored, because the server records the provider's accounts under `oauth2:<userinfoUrl>`.
 
 ### PUT /api/auth/providers/{id}
 
-Permission: `auth.manage`. Replaces the provider; an empty or absent `clientSecret` keeps the stored one. Answers `200`.
+Permission: `auth.manage`. Replaces the provider; an empty or absent `clientSecret` keeps the stored one. A `kind` other than the stored one is `400 bad_request`: the provider's accounts are recorded under it. For `"oauth2"` the account namespace follows `userinfoUrl`, so a new `userinfoUrl` means the provider's next sign-ins are new people, as a new `issuer` does for `"oidc"`. Answers `200`.
 
 ### DELETE /api/auth/providers/{id}
 
@@ -3179,7 +3183,7 @@ Permission: `auth.manage`. Users and their links stay; role assignments the prov
 
 ### POST /api/auth/providers/{id}/test
 
-Permission: `auth.manage`. Fetches the discovery document afresh: `{"ok": true, "authorizationEndpoint", "tokenEndpoint", "jwksUri"}` or `{"ok": false, "error": "…"}`.
+Permission: `auth.manage`. For an `"oidc"` provider it fetches the discovery document afresh: `{"ok": true, "kind": "oidc", "fetched": true, "authorizationEndpoint", "tokenEndpoint", "jwksUri"}` or `{"ok": false, "error": "…"}`. For an `"oauth2"` provider nothing is fetched, because there is no discovery document: `{"ok": true, "kind": "oauth2", "fetched": false, "authorizationEndpoint", "tokenEndpoint", "userinfoUrl"}`.
 
 ### GET /api/auth/settings
 

@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
-// Package oidctest is a fake OpenID Connect provider for tests (ADR 0048): discovery, an
-// authorization endpoint that signs in a chosen user at once, a token endpoint that checks the
-// client secret and the PKCE verifier, and a JWKS with one RSA key.
+// Package oidctest is a fake provider for tests (ADR 0048, ADR 0062): discovery, an authorization
+// endpoint that signs in a chosen user at once, a token endpoint that checks the client secret and
+// the PKCE verifier, a JWKS with one RSA key, and a userinfo endpoint that answers the chosen
+// user's claims to the access token the exchange issued. It serves both provider kinds: an OpenID
+// Connect sign-in reads the ID token, a plain OAuth 2.0 one the userinfo response.
 package oidctest
 
 import (
@@ -16,6 +18,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 )
@@ -25,11 +28,18 @@ type Provider struct {
 	*httptest.Server
 	ClientID, Secret string
 
-	mu    sync.Mutex
-	user  map[string]any
-	key   *rsa.PrivateKey
-	codes map[string]grant
+	mu     sync.Mutex
+	user   map[string]any
+	key    *rsa.PrivateKey
+	codes  map[string]grant
+	access map[string]map[string]any
 }
+
+// AuthEndpoint, TokenEndpoint and UserinfoEndpoint are the addresses an OAuth 2.0 provider row
+// holds, which an admin types by hand because there is no discovery document.
+func (p *Provider) AuthEndpoint() string     { return p.URL + "/authorize" }
+func (p *Provider) TokenEndpoint() string    { return p.URL + "/token" }
+func (p *Provider) UserinfoEndpoint() string { return p.URL + "/userinfo" }
 
 type grant struct {
 	challenge, nonce, redirect string
@@ -40,7 +50,7 @@ var b64 = base64.RawURLEncoding.EncodeToString
 
 // New starts a provider over TLS; its Client() trusts it. Close it when done.
 func New(clientID, secret string) *Provider {
-	p := &Provider{ClientID: clientID, Secret: secret, codes: map[string]grant{}}
+	p := &Provider{ClientID: clientID, Secret: secret, codes: map[string]grant{}, access: map[string]map[string]any{}}
 	p.key, _ = rsa.GenerateKey(rand.Reader, 2048)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
@@ -51,6 +61,7 @@ func New(clientID, secret string) *Provider {
 		json.NewEncoder(w).Encode(map[string]any{"keys": []map[string]string{{"kty": "RSA", "kid": "k1", "use": "sig",
 			"n": b64(p.key.N.Bytes()), "e": b64(big.NewInt(int64(p.key.E)).Bytes())}}})
 	})
+	mux.HandleFunc("GET /userinfo", p.userinfo)
 	mux.HandleFunc("GET /authorize", p.authorize)
 	mux.HandleFunc("POST /token", p.token)
 	p.Server = httptest.NewTLSServer(mux)
@@ -86,9 +97,13 @@ func (p *Provider) authorize(w http.ResponseWriter, r *http.Request) {
 
 func (p *Provider) token(w http.ResponseWriter, r *http.Request) {
 	r.ParseForm()
-	id, secret, _ := r.BasicAuth()
+	id, secret, basic := r.BasicAuth()
 	id, _ = url.QueryUnescape(id)
 	secret, _ = url.QueryUnescape(secret)
+	if !basic {
+		// client_secret_post, which a provider row may ask for
+		id, secret = r.PostForm.Get("client_id"), r.PostForm.Get("client_secret")
+	}
 	code := r.PostForm.Get("code")
 	p.mu.Lock()
 	g, ok := p.codes[code]
@@ -105,7 +120,25 @@ func (p *Provider) token(w http.ResponseWriter, r *http.Request) {
 		c[k] = v
 	}
 	c["iss"], c["aud"], c["nonce"], c["iat"], c["exp"] = p.URL, p.ClientID, g.nonce, time.Now().Unix(), time.Now().Add(5*time.Minute).Unix()
-	json.NewEncoder(w).Encode(map[string]string{"id_token": p.sign(c), "token_type": "Bearer", "access_token": "unused"})
+	at := b64(random(16))
+	p.mu.Lock()
+	p.access[at] = g.claims
+	p.mu.Unlock()
+	json.NewEncoder(w).Encode(map[string]string{"id_token": p.sign(c), "token_type": "Bearer", "access_token": at})
+}
+
+// userinfo answers the signed-in user's claims, as the provider holds them, to the access token
+// the exchange issued. Any other token is refused, so a sign-in that presents none gets nothing.
+func (p *Provider) userinfo(w http.ResponseWriter, r *http.Request) {
+	at, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	p.mu.Lock()
+	c, known := p.access[at]
+	p.mu.Unlock()
+	if !bearer || !known {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	json.NewEncoder(w).Encode(c)
 }
 
 func (p *Provider) sign(claims map[string]any) string {
