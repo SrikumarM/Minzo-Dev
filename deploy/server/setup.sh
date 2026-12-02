@@ -108,7 +108,7 @@ for _ in $(seq 1 60); do
 done
 sleep 5
 
-# --rotate, not a plain read: the setup token the server minted is only hashed in the database, and
-# its file is inside the server container, so this one-off container cannot read that value back.
-echo "the first-run setup token (shown once; open /signup with it to create the first admin):"
-docker compose run --rm server setup-token --rotate
+# exec, not run: only the hash is in the database, so the token the server just logged can be read
+# only from the file inside the running server container, as the user that owns it.
+echo "the first-run setup token (open /signup with it to create the first admin):"
+docker compose exec -T server /minzo-server setup-token

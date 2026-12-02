@@ -40,7 +40,9 @@ Users. There is no one-time password to replace: you chose this one.
 The token is also written to `setup-token` in `MZ_STATE_DIR` (`/var/lib/minzo/setup-token` by
 default) at mode `0600`, and deleted the moment it is claimed. It lasts 24 hours and works once.
 
-- Missed the log line, and the file is there: `minzo-server setup-token`.
+- Missed the log line, and the file is there: `minzo-server setup-token`. Under Docker run it in the
+  server's own container - `docker compose exec server /minzo-server setup-token` - because the file
+  is in that container, not in a new one `docker compose run` would start.
 - The file is gone - a container with no volume mounted at `MZ_STATE_DIR`, for example - or the token
   has expired: `minzo-server setup-token --rotate` prints a new one.
 - A restart does **not** change the token while it is unexpired and unclaimed, so a restart loop

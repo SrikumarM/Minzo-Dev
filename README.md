@@ -295,9 +295,12 @@ Scrolled past it, or the log is not to hand? The token is also in `setup-token` 
 `MZ_STATE_DIR`, and either of these prints it:
 
 ```sh
-docker compose run --rm server setup-token            # the current token
-docker compose run --rm server setup-token --rotate   # a new one, when the old is gone or expired
+docker compose exec server /minzo-server setup-token            # the current token
+docker compose exec server /minzo-server setup-token --rotate   # a new one, when the old is gone or expired
 ```
+
+Use `exec`, not `run`: the file is inside the running server's container, and `run` would start a
+second one that cannot see it.
 
 The token lasts 24 hours and works once. From the first claim on, `/signup` and the setup routes
 answer `404`, and `setup-token` refuses: use step 5 to recover an install instead.

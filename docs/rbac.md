@@ -486,7 +486,7 @@ Events. The auth, user, role, API token, project and denial events are written s
 
 | Area | Events |
 |---|---|
-| Auth | `auth.login`, `auth.login_failed` (`data.reason`: `unknown_user`, `bad_password` or `disabled`), `auth.logout`, `auth.rate_limited`, `auth.bootstrap_admin` (`data.forced`), `auth.password_change`, `user.preferences_update` |
+| Auth | `auth.login`, `auth.login_failed` (`data.reason`: `unknown_user`, `bad_password` or `disabled`), `auth.logout`, `auth.rate_limited`, `auth.bootstrap_admin` (`data.forced`), `auth.setup_admin`, `auth.password_change`, `user.preferences_update` |
 | Users and roles | `user.create`, `user.update` (display name or email), `user.disable`, `user.enable`, `user.password_reset`, `role.assign`, `role.revoke` (one row per changed assignment), `role.create`, `role.update` (old and new grants), `role.delete` |
 | API tokens | `apitoken.create`, `apitoken.revoke` |
 | Projects | `project.create` |
