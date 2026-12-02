@@ -34,7 +34,9 @@ func cloudSession(s *stepRun, bin, provider string, a protocol.CloudAuth, region
 	done = func() {}
 	extra := map[string]string{}
 	var dir string
-	if private && !a.Ambient {
+	// A private config dir isolates the sign-in (Azure's token cache included) and is removed at the
+	// step's end. Ambient AWS/OCI write nothing into it, but Azure's managed-identity login does.
+	if private {
 		if dir, err = os.MkdirTemp(s.temp, "cloud-*"); err != nil {
 			return nil, done, false, fmt.Errorf("make the CLI config dir: %w", err)
 		}

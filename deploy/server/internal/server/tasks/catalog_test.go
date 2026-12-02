@@ -57,7 +57,7 @@ func TestList(t *testing.T) {
 		}
 	}
 	got := c.List()
-	if len(got) != 90 || len(got) != len(want) {
+	if len(got) != 91 || len(got) != len(want) {
 		t.Fatalf("List has %d tasks, want the 20 T1 tasks and 3 T2 tasks", len(got))
 	}
 	for i := range got {
@@ -75,7 +75,9 @@ func TestResolve(t *testing.T) {
 		{"FileCopy@1", "FileCopy", ""},
 		{"filecopy@1", "FileCopy", ""},
 		{"Wait@1", "Wait", ""},
-		{"CloudCli@1", "", "task 'CloudCli@1' is tier Cloud: task not implemented yet"},
+		{"CloudCommand@1", "CloudCommand", ""},
+		{"CloudCli@1", "CloudCli", ""},
+		{"CloudFileCopy@1", "", "task 'CloudFileCopy@1' is tier Cloud: task not implemented yet"},
 		{"CopyFile@1", "", "unknown task 'CopyFile@1'; did you mean 'FileCopy@1'?"},
 		{"FileCopy@2", "", "unknown task 'FileCopy@2'; did you mean 'FileCopy@1'?"},
 		{"Kubernetes@1", "", "unknown task 'Kubernetes@1'"},

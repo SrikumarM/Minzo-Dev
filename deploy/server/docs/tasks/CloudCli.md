@@ -1,22 +1,23 @@
 # CloudCli@1
 
-> Status: not in v1 (post-v1). A pipeline that uses this task fails to compile.
+> Status: implemented (design/cloud-tasks-plan.md). Needs a cloud connection (AWS, Azure or OCI).
 
-> Tier: Cloud. Provider-pluggable through a cloud connection kind; backlog.
->
-> Provider-pluggable: the `cloud` connection's provider adapter decides which cloud service is called. Adapters are backlog; no provider ships in v1.
+> Tier: Cloud.
 
 ## Purpose
 
-Signs the cloud provider's CLI in with a cloud connection, then runs a script that uses it: bash or pwsh on Linux, and PowerShell, pwsh or a batch file on Windows.
+Signs the provider's CLI in with a cloud connection, then runs a script that uses it: `bash` or
+`pwsh` on Linux, and Windows PowerShell, `pwsh` or a batch file on Windows. The script runs through
+a shell, so it may pipe, loop and call the CLI several times. For a single command with an argument
+list and no shell, use `CloudCommand@1`.
 
 ## Platforms & demands
 
 | Item | Value |
 |---|---|
 | Platforms | Linux and Windows |
-| Connection | A `connection:cloud` connection. Its provider adapter makes the cloud calls. |
-| Automatic demands | The provider's CLI on the agent, as the adapter names it. Exact demand: TBD. |
+| Requirements | The provider's CLI on the agent's `PATH`: `aws`, `az` or `oci`. The shell for `scriptType`: `bash`, `pwsh`, Windows PowerShell or `cmd`. |
+| Automatic demands | None |
 | Pool | Agent pools. Not available in `pool: server`. |
 
 ## Inputs
@@ -26,23 +27,19 @@ Signs the cloud provider's CLI in with a cloud connection, then runs a script th
 
 | Input | Aliases | Type | Default | Allowed values | Required | Description |
 |---|---|---|---|---|---|---|
-| `connectionType` | — | `pickList` | `cloudRM` | `cloudRM`, `ciServer` | Yes | Sign in with a cloud connection (`cloudRM`), or with the CI server's own workload identity connection (`ciServer`). |
-| `cloudConnection` | — | `connection:cloud` | — | — | Yes. Shown when `connectionType` = `cloudRM` | Cloud connection the CLI signs in with. |
-| `ciServerConnection` | — | `connection:generic` | — | — | Yes. Shown when `connectionType` = `ciServer` | CI server connection whose workload identity the CLI signs in with. |
-| `scriptType` | — | `pickList` | — | `ps`, `pscore`, `batch`, `bash` | Yes | Shell: `ps` (Windows PowerShell), `pscore` (pwsh), `batch` (cmd) or `bash`. Linux agents support `bash` and `pscore`. |
-| `scriptLocation` | — | `pickList` | `scriptPath` | `inlineScript`, `scriptPath` | Yes | Run a script file or an inline script. |
-| `scriptPath` | — | `filePath` | — | — | Yes. Shown when `scriptLocation` = `scriptPath` | Path to the script: `.ps1`, `.bat`, `.cmd` or `.sh`. |
-| `inlineScript` | — | `multiLine` | — | — | Yes. Shown when `scriptLocation` = `inlineScript` | Script text. |
-| `arguments` | `scriptArguments` | `string` | — | — | No | Arguments passed to the script. |
-| `powerShellErrorActionPreference` | — | `pickList` | `stop` | `stop`, `continue`, `silentlyContinue` | No. Shown when `scriptType` = `ps` or `scriptType` = `pscore` | Value of `$ErrorActionPreference` set at the top of a PowerShell script. |
-| `addSpnToEnvironment` | — | `boolean` | `false` | — | No | Give the script the connection's client ID, secret or federated token, and tenant ID, as environment variables. |
-| `useGlobalConfig` | — | `boolean` | `false` | — | No | Use the agent's shared CLI configuration folder, not a private one for this step. |
-| `workingDirectory` | `cwd` | `filePath` | — | — | No | Folder the script runs in. Defaults to `$(System.DefaultWorkingDirectory)`. |
-| `failOnStandardError` | — | `boolean` | `false` | — | No | Fail the step when anything is written to stderr. |
-| `powerShellIgnoreLASTEXITCODE` | — | `boolean` | `false` | — | No. Shown when `scriptType` = `ps` or `scriptType` = `pscore` | Do not end a PowerShell script with its last exit code. |
-| `visibleCliLogin` | — | `boolean` | `true` | — | No | Show the CLI sign-in output in the log. |
-| `allowNoSubscriptions` | — | `boolean` | `false` | — | No | Allow an identity that can see no subscriptions, and do not select one. |
-| `keepCliSessionActive` | — | `boolean` | `false` | — | No | Experimental. Sign in again while the script runs, so long scripts do not hit token expiry. |
+| `cloudConnection` | — | connection:cloud | — | — | Yes | A cloud connection of the project. Its provider decides which CLI is signed in: `aws`, `az` or `oci`. |
+| `region` | — | string | — | — | No | Region for the session. Overrides the connection's default region. |
+| `scriptType` | — | pickList | — | `bash`, `pscore`, `ps`, `batch` | Yes | Shell: `bash`, `pscore` (pwsh), `ps` (Windows PowerShell) or `batch` (cmd). Linux agents support `bash` and `pscore`. |
+| `scriptLocation` | — | pickList | `scriptPath` | `inlineScript`, `scriptPath` | Yes | Run a script file or an inline script. |
+| `scriptPath` | — | filePath | — | — | Shown when `scriptLocation` = `scriptPath` | Path to the script, relative to `$(System.DefaultWorkingDirectory)`. |
+| `inlineScript` | — | multiLine | — | — | Shown when `scriptLocation` = `inlineScript` | Script text. |
+| `arguments` | `scriptArguments` | string | — | — | No | Arguments passed to the script. |
+| `workingDirectory` | `cwd` | filePath | — | — | No | Folder the script runs in, relative to `$(System.DefaultWorkingDirectory)`. Defaults to the repository root. |
+| `failOnStandardError` | — | boolean | `false` | `true`, `false` | No | Fail the step when the script writes anything to standard error. |
+| `useGlobalConfig` | — | boolean | `false` | `true`, `false` | No | Reuse the agent's own CLI configuration instead of a private one for this step. The step then does not sign in; the agent's existing session is used. |
+| `exposeCredentials` | — | boolean | `false` | `true`, `false` | No | Also give the script the connection's credentials as environment variables, for a script that authenticates an SDK itself. Not a security boundary: the script runs as the same account and can read the sign-in either way. |
+| `visibleCliLogin` | — | boolean | `true` | `true`, `false` | No | Show the sign-in command's output in the log. |
+| `keepCliSessionActive` | — | boolean | `false` | `true`, `false` | No | Reserved. Sign in again while the script runs, so a long script does not hit token expiry. No effect with the current credential sign-in. |
 
 ## Outputs
 
@@ -50,37 +47,45 @@ None.
 
 ## Behaviour
 
-1. Resolve the cloud connection and pass the request to its provider adapter. With no adapter installed, the task fails before it changes anything.
-2. Give the step a private CLI configuration folder, unless `useGlobalConfig` is `true`.
-3. Sign the CLI in with the connection: a secret, a certificate or a federated token, as the connection holds. With `allowNoSubscriptions: false`, select the connection's subscription.
-4. Run the script with `scriptType`, in `workingDirectory`, with `arguments`. With `addSpnToEnvironment`, add the credential variables to its environment.
-5. A non-zero exit code fails the step. With `failOnStandardError`, so does any stderr output.
-6. Sign out and delete the private configuration folder, whether the script passed or failed.
+1. The agent expands `$(var)` macros in the inputs.
+2. It reads `cloudConnection`, picks the CLI from the connection's provider, and fails the step,
+   naming the CLI, when it is not on the step's `PATH`.
+3. It signs the CLI in with the connection, into a private configuration directory under
+   `$(Agent.TempDirectory)` as `CloudCommand@1` does — AWS and OCI through `0600` credentials and
+   config files, Azure through `az login` — unless `useGlobalConfig` is `true`, when it reuses the
+   agent's own CLI configuration and signs in nothing. With `exposeCredentials` the credentials are
+   also set as environment variables for the script. The secret is masked in the log; `az login`
+   takes it as an argument, so on Azure it is visible in the host's process list while `az` runs.
+4. It runs the script with `scriptType`, in `workingDirectory`, with `arguments`.
+5. A non-zero exit code fails the step; so does any standard-error output when
+   `failOnStandardError` is `true`.
+6. The private configuration directory is removed when the step ends, whether it passed or failed.
 
 ## Examples
 
-Run an inline bash script:
+Run an inline bash script against an AWS connection:
 
 ```yaml
 steps:
   - task: CloudCli@1
+    displayName: List the buckets
     inputs:
-      cloudConnection: prod-cloud
+      cloudConnection: prod-aws
       scriptType: bash
       scriptLocation: inlineScript
       inlineScript: |
         set -e
-        ./scripts/print-resources.sh rg-web-prod
+        aws s3 ls | sort
 ```
 
-Run a pwsh script file with arguments:
+Run a pwsh script file with arguments against an Azure connection:
 
 ```yaml
 steps:
   - task: CloudCli@1
+    displayName: Rotate the keys
     inputs:
-      connectionType: cloudRM
-      cloudConnection: prod-cloud
+      cloudConnection: prod-azure
       scriptType: pscore
       scriptLocation: scriptPath
       scriptPath: scripts/rotate-keys.ps1
