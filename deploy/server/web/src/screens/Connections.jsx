@@ -5,7 +5,7 @@
 // never a value.
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api.js';
-import { AUTH, CLOUD_PROVIDERS, GIT_KINDS, PROVIDER_FIELDS, PROVIDER_LABELS, connectionBody } from '../lib/admin.js';
+import { AUTH, CLOUD_PROVIDERS, GIT_KINDS, PROVIDER_FIELDS, PROVIDER_LABELS, connectionBody, kindGroups, kindOf } from '../lib/admin.js';
 import { useAction, usePoll } from '../hooks.js';
 import { CopyButton } from '../ui/Copy.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
@@ -22,7 +22,6 @@ import { useToast } from '../ui/Toast.jsx';
 import { Toolbar } from '../ui/Toolbar.jsx';
 import { everyPage } from '../lib/dashboard.js';
 
-const KINDS = Object.keys(AUTH);
 const METHODS = { token: 'Token', basic: 'Username and password', none: 'None, a public repository', kubeconfig: 'Kubeconfig', sshkey: 'Username and private key' };
 // the kinds the server can test before saving: those with a repository list (gitprovider.Listable)
 const TESTABLE = ['github', 'gitlab', 'ms-git-repos'];
@@ -31,23 +30,6 @@ const dash = <span className="text-ink-2">-</span>;
 // a sentence the form says about the choice above it: a warning, or a quiet hint
 const WARN = 'mb-3.5 rounded-ctl bg-warn-tint px-3 py-2 text-sm text-warn';
 const HINT = '-mt-1.5 mb-3.5 text-sm text-ink-2';
-// What the reader calls each kind. The stored kind is an identifier, not a label: four of the
-// nine read as jargon in a menu, and the four git kinds look like four products when they are one
-// choice with four hosts, so they are grouped. ms-git-repos keeps its identifier as its name,
-// because only gitprovider/kinds.go may name that product (docs/TRADEMARKS.md).
-const KIND_LABELS = {
-  github: 'GitHub',
-  gitlab: 'GitLab',
-  'ms-git-repos': 'Organisation git host, project/repo paths (ms-git-repos)',
-  'generic-git': 'Plain git server, clone and push only',
-  registry: 'Container registry',
-  'package-feed': 'Package feed',
-  kubernetes: 'Kubernetes cluster',
-  ssh: 'SSH machine',
-  cloud: 'Cloud provider',
-  generic: 'Other service',
-};
-const kindLabel = (k) => KIND_LABELS[k] ?? k;
 const providerLabel = (p) => PROVIDER_LABELS[p] ?? p;
 
 // The cloud credential fields, in form order per provider. privateKey is a key, shown as a textarea.
@@ -66,30 +48,13 @@ const CLOUD_FIELDS = {
   fingerprint: { label: 'Key fingerprint' },
   privateKey: { label: 'Private key', secret: true, area: true, hint: 'The API signing key in PEM.' },
 };
-// The menu's two groups, so the git hosts read as one choice. Kinds are listed in AUTH order.
-const KIND_GROUPS = [
-  ['Git repositories', GIT_KINDS],
-  ['Other services', KINDS.filter((k) => !GIT_KINDS.includes(k))],
-];
-
-// what each kind connects to and what pipelines use it for, shown under the Kind choice
-const KIND_NOTES = {
-  github: 'A GitHub or GitHub Enterprise account. Pipelines check out its repositories, start on its pushes and pull requests, and post their result back on each commit.',
-  gitlab: 'A GitLab server (gitlab.com or your own). Same uses as GitHub: checkout, triggers on push and merge request, and result status on each commit.',
-  'ms-git-repos':
-    'A git host whose repositories sit inside projects: the URL is the organisation, and a repository is named project/repo. Same uses as the two above: checkout, triggers on push and pull request, and result status on each commit.',
-  'generic-git':
-    'A git server with no host API, such as a self-hosted plain git service or a bare SSH remote. Checkout and triggers by polling or webhook only. It cannot list your repositories, start a run from a pull request, or report a result back, because there is no API to ask or tell. Choose one of the three above when your host is one of them.',
-  registry: 'A container image registry. Used to log in before pulling or pushing images, in Container tasks and container jobs.',
-  'package-feed': 'A package feed such as npm, NuGet, Maven or pip. Used by the feed sign-in tasks so builds can restore and publish packages.',
-  kubernetes: 'A Kubernetes cluster, given by its kubeconfig. Used by the kubectl, Helm and manifest deploy tasks.',
-  ssh: 'A machine reached over SSH with a username and key. Used by the SSH command and file copy tasks, for targets that run no agent.',
-  cloud: 'A cloud account on AWS, Azure or OCI. Used by the CloudCommand and CloudCli tasks to sign in before running that provider’s CLI. The provider is chosen now and cannot change.',
-  generic: 'Any other service: a URL with an optional username, password or token. Used by tasks such as HttpRequest.',
-};
 
 export default function Connections({ project, session }) {
   const list = usePoll(() => everyPage('/api/connections'), 15000);
+  // Every kind's label and notes come from the server, which is the only side allowed to name a
+  // host product (ADR 0026); the list loads once and a kind stands in for its own label until it
+  // arrives.
+  const kinds = usePoll(() => api('/api/connection-kinds')).data?.items ?? [];
   const [editing, setEditing] = useState(null); // {} for a new connection
   const [deleting, setDeleting] = useState(null);
   const [search, setSearch] = useState('');
@@ -123,7 +88,7 @@ export default function Connections({ project, session }) {
                     <span className="block text-[12.5px] break-all text-ink-2">{c.url}</span>
                   </td>
                   <td>
-                    {kindLabel(c.kind)}
+                    {kindOf(kinds, c.kind).label}
                     {c.provider && <span className="block text-[12.5px] text-ink-2">{providerLabel(c.provider)}</span>}
                   </td>
                   <td>
@@ -188,6 +153,7 @@ export default function Connections({ project, session }) {
         <ConnectionForm
           conn={editing.id ? editing : null}
           project={project}
+          kinds={kinds}
           onClose={(name) => {
             setEditing(null);
             if (name) {
@@ -232,7 +198,7 @@ function Problem({ label, text }) {
   );
 }
 
-function ConnectionForm({ conn, project, onClose }) {
+function ConnectionForm({ conn, project, kinds, onClose }) {
   const [f, setF] = useState(() => ({
     kind: conn?.kind ?? 'github',
     name: conn?.name ?? '',
@@ -279,6 +245,10 @@ function ConnectionForm({ conn, project, onClose }) {
   }, [f.kind, f.url, f.method, f.token, f.username, f.password]); // eslint-disable-line react-hooks/exhaustive-deps
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
   const git = GIT_KINDS.includes(f.kind);
+  // The kinds this form can offer: a kind the server lists needs its credential fields written
+  // here (AUTH) before it can be created, and with no list at hand the stored kinds stand in for
+  // themselves, so a failed kinds read still leaves a usable form.
+  const choices = kinds.length ? kinds.filter((k) => AUTH[k.kind]) : Object.keys(AUTH).map((kind) => ({ kind, label: kind, git: GIT_KINDS.includes(kind) }));
   const fromWebhook = conn && conn.triggerMode === 'webhook' && f.triggerMode !== 'webhook';
   const urlHint = git
     ? "The host's base address, not a repository, for example https://git.example.internal."
@@ -309,39 +279,33 @@ function ConnectionForm({ conn, project, onClose }) {
     >
       {conn ? (
         <>
-          <p className="mb-1.5 text-ink-2">Kind {kindLabel(conn.kind)}. The kind cannot change.</p>
-          <p className={HINT.replace('-mt-1.5 ', '')}>{KIND_NOTES[conn.kind]}</p>
+          <p className="mb-1.5 text-ink-2">Kind {kindOf(kinds, conn.kind).label}. The kind cannot change.</p>
+          <p className={HINT.replace('-mt-1.5 ', '')}>{kindOf(kinds, conn.kind).details}</p>
         </>
       ) : (
         <>
-          <Field label="Kind" hint={KIND_NOTES[f.kind]}>
+          <Field label="Kind" hint={kindOf(kinds, f.kind).details}>
             <select value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value, method: AUTH[e.target.value][0], reportStatus: e.target.value !== 'generic-git' })}>
-              {KIND_GROUPS.map(([group, kinds]) => (
+              {kindGroups(choices).map(([group, groupKinds]) => (
                 <optgroup key={group} label={group}>
-                  {kinds.map((k) => (
-                    <option key={k} value={k}>
-                      {kindLabel(k)}
+                  {groupKinds.map((k) => (
+                    <option key={k.kind} value={k.kind}>
+                      {k.label}
                     </option>
                   ))}
                 </optgroup>
               ))}
             </select>
           </Field>
-          {/* The hint above describes the kind in hand; this opens the whole list, so the choice
-              can be made by comparing rather than by selecting each one to read about it. It is a
-              native disclosure, not a tooltip: a tooltip cannot be read on a touch screen, and
-              this text is too long to hover over. */}
-          <details className="-mt-1.5 mb-3.5">
-            <summary className="w-fit cursor-pointer text-sm font-semibold text-live">Which kind do I need?</summary>
-            <dl className="mt-2 grid gap-x-3 gap-y-1.5 rounded-ctl bg-tint px-3 py-2.5 text-sm sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
-              {KINDS.map((k) => (
-                <div key={k} className="contents">
-                  <dt className="font-semibold">{kindLabel(k)}</dt>
-                  <dd className="mb-1.5 text-ink-2 sm:mb-0">{KIND_NOTES[k]}</dd>
-                </div>
-              ))}
-            </dl>
-          </details>
+          {/* The hint above describes the kind in hand; the whole list is a page of its own, so the
+              choice can be made by comparing rather than by selecting each kind to read about it.
+              It opens in a new tab because this form may already hold typed credentials, which
+              leaving the page would throw away. */}
+          <p className="-mt-1.5 mb-3.5 text-sm">
+            <a className="font-semibold text-live" href="/connections/kinds" target="_blank" rel="noopener noreferrer">
+              Which kind do I need? <span className="font-normal text-ink-2">(opens in a new tab)</span>
+            </a>
+          </p>
         </>
       )}
       <Field label="Name">

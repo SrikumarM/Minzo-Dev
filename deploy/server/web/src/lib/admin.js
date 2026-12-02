@@ -156,6 +156,25 @@ export const AUTH = {
   generic: ['token', 'basic'],
 };
 
+// The kind pickers print what GET /api/connection-kinds serves, so no kind label and no host name
+// is written here (ADR 0026). kindOf finds one kind's entry; while the list is still loading, and
+// for a kind the server no longer lists, the stored kind stands in for its label.
+export const kindOf = (kinds, kind) => kinds.find((k) => k.kind === kind) ?? { kind, label: kind, description: '', details: '' };
+
+// kindGroups is the two groups a picker shows, so the git hosts read as one choice and not as four
+// products. It splits on the git flag the API returns, so a kind added to the server appears
+// without a change here, and an unknown kind lands in Other services rather than vanishing.
+export const kindGroups = (kinds) => [
+  ['Git repositories', kinds.filter((k) => k.git)],
+  ['Other services', kinds.filter((k) => !k.git)],
+];
+
+// filterKinds keeps the kinds the search text appears in: the stored kind, its label or its notes.
+export function filterKinds(kinds, text) {
+  const q = text.trim().toLowerCase();
+  return q ? kinds.filter((k) => `${k.kind} ${k.label} ${k.description} ${k.details}`.toLowerCase().includes(q)) : kinds;
+}
+
 // The cloud providers. Plain-text labels, no logos (design D9). Each lists the credential fields
 // its form shows; ambient (the agent's instance identity) replaces all of them.
 export const CLOUD_PROVIDERS = ['aws', 'azure', 'oci'];
