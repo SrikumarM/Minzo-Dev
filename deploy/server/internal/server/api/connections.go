@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
+	"minzo.dev/minzo/internal/protocol"
 	"minzo.dev/minzo/internal/server/gitprovider"
 	"minzo.dev/minzo/internal/server/rbac"
 	"minzo.dev/minzo/internal/server/store"
@@ -43,6 +44,8 @@ type connectionJSON struct {
 	Project             string           `json:"project"`
 	Name                string           `json:"name"`
 	Kind                string           `json:"kind"`
+	Provider            *string          `json:"provider,omitempty"`      // a cloud connection's provider (aws|azure|oci)
+	DefaultRegion       *string          `json:"defaultRegion,omitempty"` // a cloud connection's optional default region
 	URL                 string           `json:"url"`
 	WebhookURL          string           `json:"webhookUrl,omitempty"`
 	TriggerMode         string           `json:"triggerMode,omitempty"`
@@ -57,7 +60,8 @@ type connectionJSON struct {
 
 // toConnection returns c as the API shows it, with the delivery state of its statuses read from db.
 func (s *Server) toConnection(ctx context.Context, db store.DB, c store.Connection) (connectionJSON, error) {
-	out := connectionJSON{ID: c.ID, Project: c.Project, Name: c.Name, Kind: c.Kind, URL: c.URL, CreatedAt: ts(c.CreatedAt)}
+	out := connectionJSON{ID: c.ID, Project: c.Project, Name: c.Name, Kind: c.Kind, Provider: c.Provider,
+		DefaultRegion: c.DefaultRegion, URL: c.URL, CreatedAt: ts(c.CreatedAt)}
 	if gitprovider.IsGit(c.Kind) {
 		out.WebhookURL = strings.TrimSuffix(s.opts.PublicURL, "/") + "/api/hooks/" + itoa(c.ID)
 		out.TriggerMode, out.PollIntervalSeconds, out.ReportStatus = c.TriggerMode, c.PollIntervalSeconds, &c.ReportStatus
@@ -93,6 +97,8 @@ func optTS(t *time.Time) *string {
 // its value; webhookSecret null or "" clears the secret.
 type connectionFields struct {
 	Name                *string
+	Provider            *string // cloud only, set once on create; an edit may not change it
+	DefaultRegion       *string // cloud only, editable; "" or null clears it
 	URL                 *string
 	Auth                *gitprovider.Auth
 	WebhookSecret       json.RawMessage
@@ -101,7 +107,7 @@ type connectionFields struct {
 	ReportStatus        *bool
 }
 
-var connectionKinds = []string{gitprovider.GitHub, gitprovider.GitLab, gitprovider.MSGit, gitprovider.GenericGit, "registry", "package-feed", "kubernetes", "ssh", "generic"}
+var connectionKinds = []string{gitprovider.GitHub, gitprovider.GitLab, gitprovider.MSGit, gitprovider.GenericGit, "registry", "package-feed", "kubernetes", "ssh", "cloud", "generic"}
 
 // apply checks b against the rules of docs/api/rest.md (/api/connections) and writes it over c,
 // sealing the secrets. A c without an ID is a new connection, whose auth is checked even when b
@@ -125,19 +131,59 @@ func (s *Server) apply(c *store.Connection, b connectionFields) (map[string]any,
 		}
 		c.URL, data["url"] = *b.URL, *b.URL
 	}
-	if c.Kind == "ssh" {
+	switch c.Kind {
+	case "ssh":
 		if _, err := gitprovider.CheckSSHURL(c.URL); err != nil {
 			return nil, badRequest("url must be ssh://<host> or ssh://<host>:<port>")
 		}
-	} else if _, err := gitprovider.CheckConnectionURL(c.URL); err != nil {
-		return nil, badRequest("url must be an https URL without user info, query or fragment")
+	case "cloud":
+		// A cloud connection has no URL; its region is a task input (design D3).
+		c.URL = ""
+	default:
+		if _, err := gitprovider.CheckConnectionURL(c.URL); err != nil {
+			return nil, badRequest("url must be an https URL without user info, query or fragment")
+		}
+	}
+	if c.Kind == "cloud" {
+		if c.ID == 0 { // create: the provider is required and fixed from here on
+			if b.Provider == nil || !gitprovider.CheckCloudProvider(*b.Provider) {
+				return nil, badRequest("a cloud connection needs a provider: one of aws, azure, oci")
+			}
+			c.Provider, data["provider"] = b.Provider, *b.Provider
+		} else if b.Provider != nil && (c.Provider == nil || *b.Provider != *c.Provider) {
+			return nil, badRequest("a connection's provider cannot change")
+		}
+		if b.DefaultRegion != nil {
+			if r := strings.TrimSpace(*b.DefaultRegion); r != "" {
+				c.DefaultRegion, data["defaultRegion"] = &r, r
+			} else {
+				c.DefaultRegion, data["defaultRegion"] = nil, ""
+			}
+		}
+	} else if b.Provider != nil || b.DefaultRegion != nil {
+		return nil, badRequest("provider and defaultRegion exist on the cloud kind only")
 	}
 	if b.Auth != nil || c.ID == 0 {
 		a := gitprovider.Auth{}
 		if b.Auth != nil {
 			a = *b.Auth
 		}
-		if err := gitprovider.CheckAuth(c.Kind, a); err != nil {
+		if c.Kind == "cloud" {
+			if (a != gitprovider.Auth{Cloud: a.Cloud}) {
+				return nil, badRequest("a cloud connection's auth has only cloud fields")
+			}
+			ca := protocol.CloudAuth{}
+			if a.Cloud != nil {
+				ca = *a.Cloud
+			}
+			provider := ""
+			if c.Provider != nil {
+				provider = *c.Provider
+			}
+			if err := gitprovider.CheckCloudAuth(provider, ca); err != nil {
+				return nil, badRequest("%v", err)
+			}
+		} else if err := gitprovider.CheckAuth(c.Kind, a); err != nil {
 			return nil, badRequest("%v", err)
 		}
 		c.Auth, data["auth"] = gitprovider.SealAuth(s.opts.Sealer, a), true

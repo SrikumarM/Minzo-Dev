@@ -810,7 +810,7 @@ Permission: a signed-in caller. The connection kinds with the text the UI shows,
 }
 ```
 
-The list holds `github`, `gitlab`, `ms-git-repos`, `generic-git`, `registry`, `package-feed`, `kubernetes`, `ssh` and `generic`, in that order. `git` is `true` for the four git kinds. `listsRepositories` is `true` for `github`, `gitlab` and `ms-git-repos`, the kinds with a repository list API ([GET /api/connections/{id}/repositories](#get-apiconnectionsidrepositories)). `nextCursor` is always `null`.
+The list holds `github`, `gitlab`, `ms-git-repos`, `generic-git`, `registry`, `package-feed`, `kubernetes`, `ssh`, `cloud` and `generic`, in that order. `git` is `true` for the four git kinds. `listsRepositories` is `true` for `github`, `gitlab` and `ms-git-repos`, the kinds with a repository list API ([GET /api/connections/{id}/repositories](#get-apiconnectionsidrepositories)). `nextCursor` is always `null`.
 
 ### GET /api/starters
 
@@ -2377,14 +2377,14 @@ Repeated pools or environments are stored once. `autoCreate` lets registration c
 
 ### /api/connections
 
-Permission: `connections.view` to list, `connections.create`, `connections.edit` and `connections.delete` in the connection's project to write. A connection belongs to one project and is the caller's own when they created it. A caller who cannot see it under `connections.view`, in its project or at Own because it is not theirs, gets `404 not_found` for it; an edit or delete held only at Own on a visible connection that is not theirs is `403 own_scope`. Creating in a project without `connections.view` there is `404 not_found` for the project. Kinds: `github`, `gitlab`, `ms-git-repos`, `generic-git`, `registry`, `package-feed`, `kubernetes`, `generic`. A `package-feed` connection is an npm or NuGet feed that the feed tasks read ([../tasks/NpmCli.md](../tasks/NpmCli.md), [../tasks/NuGetCli.md](../tasks/NuGetCli.md)); its `url` is the registry or the NuGet service index. A `kubernetes` connection is a cluster that `KubectlRun@1`, `HelmRun@1` and `K8sManifest@1` reach ([../tasks/KubectlRun.md](../tasks/KubectlRun.md)); its `url` is the API server, which a token connection uses and a kubeconfig connection only names, because the kubeconfig's own current context decides where the tools go.
+Permission: `connections.view` to list, `connections.create`, `connections.edit` and `connections.delete` in the connection's project to write. A connection belongs to one project and is the caller's own when they created it. A caller who cannot see it under `connections.view`, in its project or at Own because it is not theirs, gets `404 not_found` for it; an edit or delete held only at Own on a visible connection that is not theirs is `403 own_scope`. Creating in a project without `connections.view` there is `404 not_found` for the project. Kinds: `github`, `gitlab`, `ms-git-repos`, `generic-git`, `registry`, `package-feed`, `kubernetes`, `cloud`, `generic`. A `package-feed` connection is an npm or NuGet feed that the feed tasks read ([../tasks/NpmCli.md](../tasks/NpmCli.md), [../tasks/NuGetCli.md](../tasks/NuGetCli.md)); its `url` is the registry or the NuGet service index. A `kubernetes` connection is a cluster that `KubectlRun@1`, `HelmRun@1` and `K8sManifest@1` reach ([../tasks/KubectlRun.md](../tasks/KubectlRun.md)); its `url` is the API server, which a token connection uses and a kubeconfig connection only names, because the kubeconfig's own current context decides where the tools go. A `cloud` connection is an AWS, Azure or OCI account that `CloudCommand@1` and `CloudCli@1` sign in to; it carries a `provider` chosen at creation and no `url`.
 
 | Route | Does |
 |---|---|
 | `GET /api/connections` | Lists the connections the caller sees, in id order. Paginated |
 | `POST /api/connections` | Creates a connection. Response `201 Created` with the connection |
-| `POST /api/connections/test` | Checks a connection that is not saved: asks the host for one repository with the `url` and `auth` in the body (`project`, `kind`, `url`, `auth`). Needs `connections.create` in the project. Response `200 OK` `{"ok": true, "tested": true}`; `502 host_unreachable` when the host refuses the url or credentials, `429 rate_limited` after 30 calls a minute. A kind without a repository list (`generic-git`, `registry`, `package-feed`, `kubernetes`, `generic`) answers `{"ok": false, "tested": false}` without calling anything. It stores nothing and writes no audit row |
-| `PATCH /api/connections/{id}` | Changes `name`, `url`, `auth`, `webhookSecret`, `triggerMode`, `pollIntervalSeconds` or `reportStatus`. Response `200 OK` with the connection |
+| `POST /api/connections/test` | Checks a connection that is not saved: asks the host for one repository with the `url` and `auth` in the body (`project`, `kind`, `url`, `auth`). Needs `connections.create` in the project. Response `200 OK` `{"ok": true, "tested": true}`; `502 host_unreachable` when the host refuses the url or credentials, `429 rate_limited` after 30 calls a minute. A kind without a repository list (`generic-git`, `registry`, `package-feed`, `kubernetes`, `cloud`, `generic`) answers `{"ok": false, "tested": false}` without calling anything. It stores nothing and writes no audit row |
+| `PATCH /api/connections/{id}` | Changes `name`, `url`, `auth`, `webhookSecret`, `triggerMode`, `pollIntervalSeconds`, `reportStatus` or (cloud only) `defaultRegion`. The `provider` and `kind` never change. Response `200 OK` with the connection |
 | `DELETE /api/connections/{id}` | Deletes a connection that no pipeline uses. Response `204 No Content` |
 
 ```http
@@ -2422,7 +2422,7 @@ X-Requested-With: minzo
 }
 ```
 
-`url` is the host's base address, not a repository: pipelines and repository resources name the repository path under it, so one connection serves every repository its token can read ([../git-hosts.md](../git-hosts.md#1-capabilities-by-connection-kind)). On `ms-git-repos` it is the organization's address. `webhookUrl` is built from `MZ_PUBLIC_URL`. The `registry`, `package-feed`, `kubernetes`, `ssh` and `generic` kinds return none of the git fields.
+`url` is the host's base address, not a repository: pipelines and repository resources name the repository path under it, so one connection serves every repository its token can read ([../git-hosts.md](../git-hosts.md#1-capabilities-by-connection-kind)). On `ms-git-repos` it is the organization's address. `webhookUrl` is built from `MZ_PUBLIC_URL`. The `registry`, `package-feed`, `kubernetes`, `ssh`, `cloud` and `generic` kinds return none of the git fields. A `cloud` connection has no `url` (it returns `""`); it returns `provider` and, when set, `defaultRegion`.
 
 `auth` and `webhookSecret` are encrypted at rest with `MZ_MASTER_KEY` and never returned, logged or written to the audit log; a change of either is audited as `"***"`.
 
@@ -2430,8 +2430,10 @@ X-Requested-With: minzo
 |---|---|
 | `project` | Create only. The project's name. It cannot change |
 | `kind` | Create only. It cannot change |
+| `provider` | `cloud` only, create only. One of `aws`, `azure`, `oci`. Required on a cloud connection, refused on every other kind, and never changes: it decides which `auth.cloud` fields mean anything |
+| `defaultRegion` | `cloud` only. Optional default region; a task's `region` input overrides it. `""` or `null` clears it. Refused on every other kind |
 | `name` | 1 to 100 characters, unique in the project in any letter case, without a comma: a feed task input lists connection names separated by commas ([TD-157](../tech-debt.md#register)) |
-| `url` | `https://` with a host, and no user info, query or fragment, on every kind but `ssh`. On `ssh` it is `ssh://<host>` or `ssh://<host>:<port>` (port 1 to 65535, default 22), with nothing else, and a host that does not start with `-` |
+| `url` | `https://` with a host, and no user info, query or fragment, on every kind but `ssh` and `cloud`. On `ssh` it is `ssh://<host>` or `ssh://<host>:<port>` (port 1 to 65535, default 22), with nothing else, and a host that does not start with `-`. A `cloud` connection has no `url`; any value sent is ignored and stored as `""` |
 | `auth` | Write-only. Its shape depends on the kind (below); on create, a missing `auth` counts as `{}`. Any other field, or a missing required one, is `400 bad_request` |
 
 `auth` per kind:
@@ -2444,9 +2446,10 @@ X-Requested-With: minzo
 | `package-feed` | `{"token": "…"}`, or `{"username": "…", "password": "…"}` |
 | `kubernetes` | `{"kubeconfig": "…"}`, a whole kubeconfig file; or `{"token": "…"}` with an optional `"caCert": "…"`, the API server's CA certificate in PEM, or `"insecure": true` to skip the server certificate check, not both. `kubeconfig`, `caCert` and `insecure` are refused on every other kind |
 | `ssh` | `{"username": "…", "privateKey": "…"}` with an optional `"passphrase": "…"`, the private key in PEM or OpenSSH text; or `{"username": "…", "password": "…"}`, not both. Either takes an optional `"knownHosts": "…"`, one or more `known_hosts` lines that pin the host key. `privateKey`, `passphrase` and `knownHosts` are refused on every other kind. The remote-login tasks that read it run only while `MZ_ALLOW_REMOTE_LOGIN_TASKS` is on ([../configuration.md](../configuration.md#environment-variables)) |
+| `cloud` | `{"cloud": {…}}`, the provider's credentials, judged against the connection's `provider`. **aws:** `accessKeyId` and `secretAccessKey` (optional `sessionToken`); or `roleArn` alone (optional `externalId`); or `ambient`. **azure:** `tenantId`, `clientId` and `clientSecret` (optional `subscriptionId`); or `ambient`. **oci:** `userOcid`, `tenancyOcid`, `fingerprint` and `privateKey`; or `ambient`. `ambient: true` stores no secret and takes the agent's own instance identity. A field of another provider, or a non-cloud field, is refused. `cloud` is refused on every other kind |
 | `generic` | `{"token": "…"}`, or `{"username": "…", "password": "…"}` |
 
-Git connection fields. They exist on `github`, `gitlab`, `ms-git-repos` and `generic-git`; sending one for `registry`, `package-feed`, `kubernetes`, `ssh` or `generic` is `400 bad_request`.
+Git connection fields. They exist on `github`, `gitlab`, `ms-git-repos` and `generic-git`; sending one for `registry`, `package-feed`, `kubernetes`, `ssh`, `cloud` or `generic` is `400 bad_request`.
 
 | Field | Default | Rule |
 |---|---|---|

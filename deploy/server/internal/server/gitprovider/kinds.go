@@ -21,6 +21,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"minzo.dev/minzo/internal/protocol"
 )
 
 // The git connection kinds.
@@ -61,6 +63,12 @@ type Auth struct {
 	PrivateKey string `json:"privateKey,omitempty"`
 	Passphrase string `json:"passphrase,omitempty"`
 	KnownHosts string `json:"knownHosts,omitempty"`
+	// A cloud connection's (design/cloud-tasks-plan.md). The connection's provider column, not any
+	// field here, decides which of these apply; validate with CheckCloudAuth. The type is defined in
+	// protocol because it is also the wire shape sent to the agent, and so that Auth converts to
+	// protocol.ConnectionAuth whole. A nil pointer keeps Auth comparable by == and equal to the zero
+	// Auth.
+	Cloud *protocol.CloudAuth `json:"cloud,omitempty"`
 }
 
 // authShapes describes the auth each connection kind takes (R2).
@@ -77,6 +85,9 @@ var authShapes = map[string]string{
 	"kubernetes": "a kubeconfig, or a token with an optional PEM caCert or insecure, not both",
 	// A machine reached over SSH by the remote-login tasks (ADR 0028, Gated).
 	"ssh": "a username with a privateKey (and an optional passphrase) or a password, not both, and optional knownHosts",
+	// A cloud provider (design/cloud-tasks-plan.md). Validated per provider by CheckCloudAuth; the
+	// shape here is only for a kind-level message.
+	"cloud": "a provider's credentials, checked against the connection's provider",
 }
 
 // KindInfo names and describes a connection kind for the pickers, so the web UI holds no host
@@ -93,6 +104,7 @@ var KindInfos = []KindInfo{
 	{"package-feed", "Package feed", "An npm or NuGet feed, with a token or a user name and password."},
 	{"kubernetes", "Kubernetes", "A cluster's API server, with a kubeconfig, or a token and the server's CA certificate."},
 	{"ssh", "SSH", "A machine the remote-login tasks reach over SSH, with a user name and a private key or password."},
+	{"cloud", "Cloud provider", "AWS, Azure or OCI, for the cloud CLI tasks. The provider is chosen when the connection is made."},
 	{"generic", "Generic", "Any other service, with a token or a user name and password."},
 }
 
@@ -121,6 +133,10 @@ func CheckAuth(kind string, a Auth) error {
 	case "ssh":
 		ok = a.Token == "" && !k8s && a.Username != "" &&
 			(a.PrivateKey != "") != (a.Password != "") && (a.Passphrase == "" || a.PrivateKey != "")
+	case "cloud":
+		// A cloud connection's auth depends on its provider, which Auth does not carry. The
+		// connections API validates it with CheckCloudAuth once it knows the provider.
+		return fmt.Errorf("a cloud connection's auth is checked per provider with CheckCloudAuth")
 	default:
 		return fmt.Errorf("unknown connection kind %q", kind)
 	}

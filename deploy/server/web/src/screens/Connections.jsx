@@ -5,7 +5,7 @@
 // never a value.
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api.js';
-import { AUTH, GIT_KINDS, connectionBody } from '../lib/admin.js';
+import { AUTH, CLOUD_PROVIDERS, GIT_KINDS, PROVIDER_FIELDS, PROVIDER_LABELS, connectionBody } from '../lib/admin.js';
 import { useAction, usePoll } from '../hooks.js';
 import { CopyButton } from '../ui/Copy.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
@@ -44,9 +44,28 @@ const KIND_LABELS = {
   'package-feed': 'Package feed',
   kubernetes: 'Kubernetes cluster',
   ssh: 'SSH machine',
+  cloud: 'Cloud provider',
   generic: 'Other service',
 };
 const kindLabel = (k) => KIND_LABELS[k] ?? k;
+const providerLabel = (p) => PROVIDER_LABELS[p] ?? p;
+
+// The cloud credential fields, in form order per provider. privateKey is a key, shown as a textarea.
+const CLOUD_FIELDS = {
+  accessKeyId: { label: 'Access key ID' },
+  secretAccessKey: { label: 'Secret access key', secret: true },
+  sessionToken: { label: 'Session token', secret: true, hint: 'Optional, for temporary credentials.' },
+  roleArn: { label: 'Role ARN', hint: 'Optional. Assume this role; leave the keys empty to assume it with the agent’s own credentials.' },
+  externalId: { label: 'External ID', hint: 'Optional, paired with a role ARN.' },
+  tenantId: { label: 'Tenant ID' },
+  clientId: { label: 'Client ID' },
+  clientSecret: { label: 'Client secret', secret: true },
+  subscriptionId: { label: 'Subscription ID', hint: 'Optional default subscription.' },
+  userOcid: { label: 'User OCID' },
+  tenancyOcid: { label: 'Tenancy OCID' },
+  fingerprint: { label: 'Key fingerprint' },
+  privateKey: { label: 'Private key', secret: true, area: true, hint: 'The API signing key in PEM.' },
+};
 // The menu's two groups, so the git hosts read as one choice. Kinds are listed in AUTH order.
 const KIND_GROUPS = [
   ['Git repositories', GIT_KINDS],
@@ -65,6 +84,7 @@ const KIND_NOTES = {
   'package-feed': 'A package feed such as npm, NuGet, Maven or pip. Used by the feed sign-in tasks so builds can restore and publish packages.',
   kubernetes: 'A Kubernetes cluster, given by its kubeconfig. Used by the kubectl, Helm and manifest deploy tasks.',
   ssh: 'A machine reached over SSH with a username and key. Used by the SSH command and file copy tasks, for targets that run no agent.',
+  cloud: 'A cloud account on AWS, Azure or OCI. Used by the CloudCommand and CloudCli tasks to sign in before running that provider’s CLI. The provider is chosen now and cannot change.',
   generic: 'Any other service: a URL with an optional username, password or token. Used by tasks such as HttpRequest.',
 };
 
@@ -102,7 +122,10 @@ export default function Connections({ project, session }) {
                     <span className="font-semibold">{c.name}</span>
                     <span className="block text-[12.5px] break-all text-ink-2">{c.url}</span>
                   </td>
-                  <td>{kindLabel(c.kind)}</td>
+                  <td>
+                    {kindLabel(c.kind)}
+                    {c.provider && <span className="block text-[12.5px] text-ink-2">{providerLabel(c.provider)}</span>}
+                  </td>
                   <td>
                     <span className="grid justify-items-start gap-1">
                       {c.triggerMode ?? dash}
@@ -224,6 +247,22 @@ function ConnectionForm({ conn, project, onClose }) {
     privateKey: '',
     passphrase: '',
     knownHosts: '',
+    // cloud
+    provider: conn?.provider ?? 'aws',
+    defaultRegion: conn?.defaultRegion ?? '',
+    ambient: false,
+    accessKeyId: '',
+    secretAccessKey: '',
+    sessionToken: '',
+    roleArn: '',
+    externalId: '',
+    tenantId: '',
+    clientId: '',
+    clientSecret: '',
+    subscriptionId: '',
+    userOcid: '',
+    tenancyOcid: '',
+    fingerprint: '',
     replaceAuth: !conn,
     webhookSecret: '',
     replaceSecret: !conn,
@@ -308,9 +347,30 @@ function ConnectionForm({ conn, project, onClose }) {
       <Field label="Name">
         <input required maxLength={100} value={f.name} onChange={set('name')} />
       </Field>
-      <Field label="URL" hint={urlHint}>
-        <input type="url" required value={f.url} onChange={set('url')} />
-      </Field>
+      {f.kind === 'cloud' ? (
+        <>
+          {conn ? (
+            <p className="mb-3.5 text-ink-2">Provider {providerLabel(conn.provider)}. The provider cannot change.</p>
+          ) : (
+            <Field label="Provider" hint="Which cloud this connects to. It cannot change later: the credentials below are read for this provider.">
+              <select value={f.provider} onChange={set('provider')}>
+                {CLOUD_PROVIDERS.map((p) => (
+                  <option key={p} value={p}>
+                    {providerLabel(p)}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
+          <Field label="Default region" hint="Optional. A task's region input overrides it.">
+            <input autoComplete="off" value={f.defaultRegion} onChange={set('defaultRegion')} />
+          </Field>
+        </>
+      ) : (
+        <Field label="URL" hint={urlHint}>
+          <input type="url" required value={f.url} onChange={set('url')} />
+        </Field>
+      )}
 
       {f.replaceAuth ? (
         <AuthFields f={f} set={set} />
@@ -392,6 +452,32 @@ function Secret({ label, onReplace }) {
 
 function AuthFields({ f, set }) {
   const methods = AUTH[f.kind];
+  if (f.kind === 'cloud') {
+    return (
+      <>
+        <label className={CHECK}>
+          <input type="checkbox" checked={f.ambient} onChange={set('ambient')} />
+          Use the agent's own cloud identity (instance role or managed identity)
+        </label>
+        {f.ambient ? (
+          <p className={HINT}>No credentials are stored. The agent must run where it already has a {providerLabel(f.provider)} identity.</p>
+        ) : (
+          (PROVIDER_FIELDS[f.provider] ?? []).map((k) => {
+            const c = CLOUD_FIELDS[k];
+            return (
+              <Field key={k} label={c.label} hint={c.hint}>
+                {c.area ? (
+                  <textarea rows={6} autoComplete="off" spellCheck={false} value={f[k]} onChange={set(k)} />
+                ) : (
+                  <input type={c.secret ? 'password' : 'text'} autoComplete="off" value={f[k]} onChange={set(k)} />
+                )}
+              </Field>
+            );
+          })
+        )}
+      </>
+    );
+  }
   return (
     <>
       {methods.length > 1 && (

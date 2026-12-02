@@ -17,6 +17,8 @@ type Connection struct {
 	Project             string
 	Name                string
 	Kind                string
+	Provider            *string // a cloud connection's provider (aws|azure|oci); nil for every other kind
+	DefaultRegion       *string // a cloud connection's optional default region; nil when none
 	URL                 string
 	Auth                []byte
 	WebhookSecret       []byte // nil: none
@@ -40,7 +42,7 @@ type PollState struct {
 	LastError  *string    // the newest, prefixed with the repository path
 }
 
-const connectionCols = `c.id, p.name, c.name, c.kind, c.url, c.auth_enc, c.webhook_secret_enc, c.trigger_mode,
+const connectionCols = `c.id, p.name, c.name, c.kind, c.provider, c.default_region, c.url, c.auth_enc, c.webhook_secret_enc, c.trigger_mode,
 	c.poll_interval_seconds, c.report_status, c.rate_limited_until, s.last_poll_at, s.next_poll_at, s.last_result,
 	s.last_error, c.webhook_last_at, (SELECT min(pl.created_at) FROM pipelines pl JOIN repositories r ON r.id = pl.repository_id
 		WHERE r.connection_id = c.id), c.created_by_user_id, c.created_at
@@ -54,7 +56,7 @@ const connectionCols = `c.id, p.name, c.name, c.kind, c.url, c.auth_enc, c.webho
 
 func scanConnection(row pgx.Row) (Connection, error) {
 	var c Connection
-	err := row.Scan(&c.ID, &c.Project, &c.Name, &c.Kind, &c.URL, &c.Auth, &c.WebhookSecret, &c.TriggerMode,
+	err := row.Scan(&c.ID, &c.Project, &c.Name, &c.Kind, &c.Provider, &c.DefaultRegion, &c.URL, &c.Auth, &c.WebhookSecret, &c.TriggerMode,
 		&c.PollIntervalSeconds, &c.ReportStatus, &c.RateLimitedUntil, &c.Poll.LastPollAt, &c.Poll.NextPollAt,
 		&c.Poll.LastResult, &c.Poll.LastError, &c.WebhookLastAt, &c.FirstPipelineAt, &c.CreatedBy, &c.CreatedAt)
 	return c, err
@@ -63,10 +65,10 @@ func scanConnection(row pgx.Row) (Connection, error) {
 // CreateConnection inserts c in project c.Project, created by c.CreatedBy. A missing project returns ErrNotFound and a
 // name taken in it, in any case, ErrConflict.
 func CreateConnection(ctx context.Context, db DB, c Connection) (Connection, error) {
-	err := db.QueryRow(ctx, `INSERT INTO connections (project_id, name, kind, url, auth_enc, webhook_secret_enc,
+	err := db.QueryRow(ctx, `INSERT INTO connections (project_id, name, kind, provider, default_region, url, auth_enc, webhook_secret_enc,
 			trigger_mode, poll_interval_seconds, report_status, created_by_user_id)
-		SELECT id, $2, $3, $4, $5, $6, $7, $8, $9, $10 FROM projects WHERE name = $1 RETURNING id, created_at`,
-		c.Project, c.Name, c.Kind, c.URL, c.Auth, c.WebhookSecret, c.TriggerMode, c.PollIntervalSeconds,
+		SELECT id, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12 FROM projects WHERE name = $1 RETURNING id, created_at`,
+		c.Project, c.Name, c.Kind, c.Provider, c.DefaultRegion, c.URL, c.Auth, c.WebhookSecret, c.TriggerMode, c.PollIntervalSeconds,
 		c.ReportStatus, c.CreatedBy).Scan(&c.ID, &c.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return c, ErrNotFound
@@ -158,11 +160,12 @@ func ListConnections(ctx context.Context, db DB, v Visibility, after int64, limi
 // name or a status key is taken; the transaction is then aborted. Sync the poll set afterwards.
 func UpdateConnection(ctx context.Context, tx pgx.Tx, c Connection) error {
 	var moved bool
+	// provider is immutable (design D8) and is not in the SET; default_region is editable.
 	err := tx.QueryRow(ctx, `UPDATE connections c SET name = $2, url = $3, auth_enc = $4, webhook_secret_enc = $5,
-			trigger_mode = $6, poll_interval_seconds = $7, report_status = $8
+			trigger_mode = $6, poll_interval_seconds = $7, report_status = $8, default_region = $9
 		FROM (SELECT url FROM connections WHERE id = $1 FOR UPDATE) old WHERE c.id = $1
 		RETURNING old.url <> c.url`, c.ID, c.Name, c.URL, c.Auth, c.WebhookSecret, c.TriggerMode, c.PollIntervalSeconds,
-		c.ReportStatus).Scan(&moved)
+		c.ReportStatus, c.DefaultRegion).Scan(&moved)
 	if err = conflict(one(err)); err != nil || !moved {
 		return err
 	}
