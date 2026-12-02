@@ -1,4 +1,4 @@
-# ADR 0062: Sign in with a plain OAuth 2.0 provider, beside OpenID Connect
+# ADR 0063: Sign in with a plain OAuth 2.0 provider, beside OpenID Connect
 
 **Status:** Accepted (2026-12-02). Extends [ADR 0048](0048-oidc-sso-and-totp-mfa.md) (OpenID Connect sign-in and the TOTP second factor) and keeps its sign-in policy from [ADR 0057](0057-sign-in-screen-and-policy.md). Guide: [sso.md](../sso.md). Routes: [api/rest.md](../api/rest.md#single-sign-on-and-second-factor).
 

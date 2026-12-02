@@ -390,7 +390,7 @@ The server backs up its database to S3 buckets ([ADR 0047](adr/0047-database-bac
 
 ## Single sign-on and two-step sign-in
 
-People can sign in through OpenID Connect providers or plain OAuth 2.0 providers, and local accounts can add a TOTP second factor ([ADR 0048](adr/0048-oidc-sso-and-totp-mfa.md), [ADR 0062](adr/0062-oauth2-provider-kind.md), [sso.md](sso.md)).
+People can sign in through OpenID Connect providers or plain OAuth 2.0 providers, and local accounts can add a TOTP second factor ([ADR 0048](adr/0048-oidc-sso-and-totp-mfa.md), [ADR 0063](adr/0063-oauth2-provider-kind.md), [sso.md](sso.md)).
 
 - **Flow.** Authorization Code with PKCE (S256), `state` and, for an OpenID Connect provider, `nonce`, run by the server. An OAuth 2.0 provider has no ID token to bind a nonce to, so none is sent and the state cookie and the code verifier bind the attempt. The state, nonce and code verifier are sealed with `MZ_MASTER_KEY` into the cookie `__Host-mz_oidc` (`SameSite=Lax`, so it survives the provider's redirect back; ten minutes), and checked in constant time on the callback. The post-sign-in path is kept only when it is a path on this site.
 - **ID tokens.** Checked with the Go standard library only: RS256, PS256 or ES256 by a key from the provider's JWKS; `none` and HMAC algorithms are refused, the algorithm must fit the key, and `jku`, `jwk` and `x5u` headers are ignored. `iss` must equal the configured issuer, which must equal the discovery document's; `aud` must contain the client id and `azp` must be it; `exp` and `iat` allow 60 seconds of skew; `nonce` must match. An unknown `kid` refetches the JWKS at most once a minute.

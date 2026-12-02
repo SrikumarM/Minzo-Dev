@@ -4,7 +4,7 @@ Minzo Dev can sign people in through an OpenID Connect provider, such as Microso
 Keycloak, Okta or Google, or through a provider that speaks plain OAuth 2.0 with no OpenID Connect
 at all, and can ask local accounts for a code from an authenticator app after the password. All of
 it is built into the server ([ADR 0048](adr/0048-oidc-sso-and-totp-mfa.md),
-[ADR 0062](adr/0062-oauth2-provider-kind.md)). The routes are in
+[ADR 0063](adr/0063-oauth2-provider-kind.md)). The routes are in
 [api/rest.md](api/rest.md#single-sign-on-and-second-factor).
 
 Every provider has a **protocol**, chosen when you add it:

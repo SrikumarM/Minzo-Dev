@@ -3141,7 +3141,7 @@ Otherwise it answers `202 {"status": "restoring", "backup": {header}}`. The serv
 
 ## Single sign-on and second factor
 
-Since 2026-11-06 ([ADR 0048](../adr/0048-oidc-sso-and-totp-mfa.md)); since 2026-12-02 a provider may speak plain OAuth 2.0 instead ([ADR 0062](../adr/0062-oauth2-provider-kind.md)). Sign-in through OpenID Connect or OAuth 2.0 providers, and a TOTP second factor for local accounts. The set-up guide is [../sso.md](../sso.md). The provider and settings routes are global and need `auth.view` or `auth.manage`; only Admin holds them by default ([../rbac.md](../rbac.md)). Audit rows: `auth.oidc_provider_create`, `auth.oidc_provider_update`, `auth.oidc_provider_delete`, `auth.settings_update`, `auth.login` (with `"via": "oidc"`), `auth.login_failed`, `auth.mfa_failed`, `user.identity_link`, `user.mfa_enrol`, `user.mfa_disable`, `user.mfa_reset`.
+Since 2026-11-06 ([ADR 0048](../adr/0048-oidc-sso-and-totp-mfa.md)); since 2026-12-02 a provider may speak plain OAuth 2.0 instead ([ADR 0063](../adr/0063-oauth2-provider-kind.md)). Sign-in through OpenID Connect or OAuth 2.0 providers, and a TOTP second factor for local accounts. The set-up guide is [../sso.md](../sso.md). The provider and settings routes are global and need `auth.view` or `auth.manage`; only Admin holds them by default ([../rbac.md](../rbac.md)). Audit rows: `auth.oidc_provider_create`, `auth.oidc_provider_update`, `auth.oidc_provider_delete`, `auth.settings_update`, `auth.login` (with `"via": "oidc"`), `auth.login_failed`, `auth.mfa_failed`, `user.identity_link`, `user.mfa_enrol`, `user.mfa_disable`, `user.mfa_reset`.
 
 ### GET /api/auth/sso
 
