@@ -170,7 +170,7 @@ func TestCheckChannelURL(t *testing.T) {
 }
 
 func TestTelegramURL(t *testing.T) {
-	const tok = "123456789:AAEhBOweik6ad9r_QvJXbqK5-fakeTOKEN0"
+	const tok = "123456789:FAKE-not-a-real-telegram-token"
 	if u, err := TelegramURL(tok); err != nil || u != "https://api.telegram.org/bot"+tok+"/sendMessage" {
 		t.Errorf("url %q, %v", u, err)
 	}
@@ -190,7 +190,7 @@ func TestTelegramURL(t *testing.T) {
 // TestSendTelegram posts through a fake Bot API: the sealed URL holds the token, the body names
 // the chat, and a refusal does not repeat the token.
 func TestSendTelegram(t *testing.T) {
-	const tok = "123456789:AAEhBOweik6ad9r_QvJXbqK5-fakeTOKEN0"
+	const tok = "123456789:FAKE-not-a-real-telegram-token"
 	var path, chat string
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var m map[string]any
