@@ -120,9 +120,10 @@ export default function Login({ onSignedIn }) {
       {setupNeeded && (
         <div className="mb-5 rounded-xl border border-rule bg-fog px-4 py-3">
           <b className="block font-semibold">Set up this server</b>
-          <p className="!mb-0 text-sm text-ink-2">
-            Nobody administers this install yet. <a href="/signup">Create the first administrator</a> with the setup token from the server log.
+          <p className="mb-3 text-sm text-ink-2">
+            Nobody administers this install yet. Create the first administrator with the setup token from the server log.
           </p>
+          <a className="button inline-block" href="/signup">Create the first administrator</a>
         </div>
       )}
       {providers.length > 0 && (
