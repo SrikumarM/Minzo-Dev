@@ -4,11 +4,13 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // User is one account. PasswordHash is an argon2id PHC string.
@@ -83,8 +85,9 @@ func UserByName(ctx context.Context, db DB, name string) (User, error) {
 	return u, one(err)
 }
 
-// AnyUserByName is UserByName that also finds a deleted user, for the bootstrap command, which
-// brings a deleted account of that name back (ADR 0052).
+// AnyUserByName is UserByName that also finds a deleted user. A deleted account's username is
+// suffixed with "#<id>" (see DeleteUser), so this no longer matches a deleted account by its old
+// plain name; the bootstrap command that uses it then creates the account afresh.
 func AnyUserByName(ctx context.Context, db DB, name string) (User, error) {
 	u, err := scanUser(db.QueryRow(ctx, "SELECT "+userCols+" FROM users u WHERE lower(u.username) = lower($1)", name))
 	return u, one(err)
@@ -222,11 +225,14 @@ func CountEnabledGlobalAdmins(ctx context.Context, db DB) (int, error) {
 	return n, err
 }
 
-// DeleteUser deletes a user and keeps the row (ADR 0052): the runs, approvals, leases and audit
-// rows that name the user keep their history. The row is marked deleted and disabled, its email
-// and password are cleared, and its roles, sessions, API tokens, sign-in identities, second
-// factor, stars and personal notification channels are deleted. The username stays taken. It
-// locks the user's row first, as SetPassword does.
+// DeleteUser deletes a user and frees the username for reuse. First it clears the user's own rows
+// (roles, sessions, API tokens, sign-in identities, second factor, stars and personal notification
+// channels), then it removes the users row outright. A user that history names - runs, approvals,
+// leases or audit rows, all RESTRICT foreign keys that must keep pointing somewhere - cannot be
+// removed, so that row is kept as a tombstone instead (ADR 0052): marked deleted and disabled, with
+// its email and password cleared and its username suffixed with "#<id>" so the plain name is free.
+// Either way the name a new user can take is released. Disable (SetDisabled) stays the reversible
+// path; a deleted account is not revived by name. It locks the user's row first, as SetPassword does.
 func DeleteUser(ctx context.Context, tx pgx.Tx, id int64) error {
 	if err := lockUser(ctx, tx, id); err != nil {
 		return err
@@ -245,9 +251,30 @@ func DeleteUser(ctx context.Context, tx pgx.Tx, id int64) error {
 			return err
 		}
 	}
-	// '!' is no argon2id PHC string, so no password matches it
+	// Try to remove the row outright, inside a savepoint: a failed statement aborts the whole
+	// transaction otherwise, and we want to fall back to a tombstone when history pins the row.
+	sp, err := tx.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	tag, derr := sp.Exec(ctx, "DELETE FROM users WHERE id = $1 AND deleted_at IS NULL", id)
+	if derr == nil {
+		if tag.RowsAffected() == 0 {
+			_ = sp.Rollback(ctx)
+			return ErrNotFound
+		}
+		return sp.Commit(ctx)
+	}
+	_ = sp.Rollback(ctx)
+	var pe *pgconn.PgError
+	if !errors.As(derr, &pe) || pe.Code != "23503" { // not a foreign-key violation: a real error
+		return derr
+	}
+	// History pins the row. Keep it as a tombstone and free the username. '!' is no argon2id PHC
+	// string, so no password matches it.
 	return affected(tx.Exec(ctx, `UPDATE users SET deleted_at = now(), disabled = true, email = '', password_hash = '!',
-		must_change_password = false, updated_at = now() WHERE id = $1 AND deleted_at IS NULL`, id))
+		must_change_password = false, username = username || '#' || id, updated_at = now()
+		WHERE id = $1 AND deleted_at IS NULL`, id))
 }
 
 // MFAStatus is a user's second factor as the Users > Two-step tab lists it.

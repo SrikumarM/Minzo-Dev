@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -50,6 +51,51 @@ func TestCreateUserCaseConflict(t *testing.T) {
 		t.Fatalf("missing user: err = %v", err)
 	}
 }
+
+// TestDeleteUserFreesName: a user with no history is removed outright; a user that history pins is
+// kept as a tombstone with its username suffixed. Either way the plain name frees for a new user.
+func TestDeleteUserFreesName(t *testing.T) {
+	pool := storetest.New(t)
+	del := func(id int64) {
+		t.Helper()
+		if err := store.InTx(ctx, pool, func(tx pgx.Tx) error { return store.DeleteUser(ctx, tx, id) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// No history: the row is removed, and the name is free for a new, distinct user.
+	stub := mustUser(t, pool, "stub")
+	del(stub.ID)
+	if _, err := store.AnyUserByName(ctx, pool, "stub"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("hard-deleted user still found: %v", err)
+	}
+	if again := mustUser(t, pool, "stub"); again.ID == stub.ID {
+		t.Fatal("reused the deleted id")
+	}
+
+	// History pins the row (an audit row names the user as actor): it is tombstoned, not removed.
+	pinned := mustUser(t, pool, "actor")
+	if err := store.Audit(ctx, pool, store.Event{ActorID: pinned.ID, Action: "x", TargetType: "user", TargetID: "1"}); err != nil {
+		t.Fatal(err)
+	}
+	del(pinned.ID)
+	if _, err := store.UserByName(ctx, pool, "actor"); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("tombstoned name still live: %v", err)
+	}
+	var name string
+	var deleted *time.Time
+	if err := pool.QueryRow(ctx, "SELECT username, deleted_at FROM users WHERE id = $1", pinned.ID).Scan(&name, &deleted); err != nil {
+		t.Fatalf("tombstone row gone: %v", err)
+	}
+	if deleted == nil || name != "actor#"+itoa(pinned.ID) {
+		t.Fatalf("tombstone = %q, deleted_at %v", name, deleted)
+	}
+	if reused := mustUser(t, pool, "actor"); reused.ID == pinned.ID {
+		t.Fatal("reused the tombstoned id")
+	}
+}
+
+func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 
 func TestListUsersCursor(t *testing.T) {
 	pool := storetest.New(t)

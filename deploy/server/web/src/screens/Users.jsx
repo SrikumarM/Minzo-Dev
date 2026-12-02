@@ -126,8 +126,9 @@ export default function Users({ session }) {
           title={`Delete ${open.user.username}?`}
           name={open.user.username}
           items={[
-            `The account ${open.user.username}: it cannot sign in, and it leaves this list. Runs, approvals and audit entries keep its name.`,
+            `The account ${open.user.username}: it cannot sign in, and it leaves this list. The username is freed for a new account.`,
             'Its roles, sessions, API tokens, single sign-on links, two-step sign-in, stars and personal notifications.',
+            'Runs, approvals and audit entries that name the user are kept. To keep the account but stop sign-in, disable it instead.',
           ]}
           path={`/api/users/${open.user.id}`}
           label="Delete user"
