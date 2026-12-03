@@ -44,7 +44,6 @@ export default function Projects({ session }) {
         poll={projects}
         empty={(d) => shown(d).length === 0}
         emptyText={q ? 'No project matches the search.' : 'No projects yet. Create one to hold pipelines, environments and connections.'}
-        emptyAction={!q && newProject}
       >
         {(d) => (
           <Table label="Projects" head={['Name', { label: 'Created', num: true }]}>

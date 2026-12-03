@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: Apache-2.0
+
+package api
+
+import (
+	"encoding/json"
+	"strconv"
+
+	"minzo.dev/minzo/internal/server/store"
+)
+
+// seedLogo gives the install a one-pixel PNG so the public logo route answers 200.
+func seedLogo(f *fixtures) {
+	f.e.pool.Exec(ctx, "UPDATE org_settings SET logo = $1, logo_type = 'image/png' WHERE id", []byte("\x89PNG\r\n\x1a\n"))
+}
+
+// orgMatrixRows covers the organization tier routes (rebrand R2–R4): the public identity and logo,
+// and the settings and brandings only a holder of the org permissions may reach.
+func orgMatrixRows() []matrixRow {
+	minzoID := func(f *fixtures) int64 {
+		var id int64
+		if err := f.e.pool.QueryRow(ctx, "SELECT id FROM brandings WHERE lower(name) = 'minzo default'").Scan(&id); err != nil {
+			f.e.t.Fatal(err)
+		}
+		return id
+	}
+	custom := func(f *fixtures) int64 {
+		id, err := store.CreateBranding(ctx, f.e.pool,
+			store.Branding{Name: "cust" + f.next(), AppName: "Cust App", Font: "geist", Radius: "10px", Light: json.RawMessage("{}"), Dark: json.RawMessage("{}")}, f.target.ID)
+		if err != nil {
+			f.e.t.Fatal(err)
+		}
+		return id
+	}
+	settingsBody := func(f *fixtures) map[string]any {
+		id := strconv.FormatInt(minzoID(f), 10)
+		return map[string]any{"appName": "Minzo Dev", "activeBrandingId": id, "defaultBrandingId": id,
+			"defaults": map[string]any{}, "locks": map[string]any{}}
+	}
+	brandBody := func(f *fixtures) map[string]any {
+		return map[string]any{"name": "nb" + f.next(), "appName": "NB App", "font": "geist", "radius": "10px", "light": map[string]any{}, "dark": map[string]any{}}
+	}
+	return []matrixRow{
+		{"GET", "/api/org/identity", "yyyyyyyy", static("/api/org/identity", nil)},
+		{"GET", "/api/org/logo", "yyyyyyyy", func(f *fixtures, _ store.User) (string, any) { seedLogo(f); return "/api/org/logo", nil }},
+		{"GET", "/api/org/settings", "ynnnnnnn", static("/api/org/settings", nil)},
+		{"PUT", "/api/org/settings", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) { return "/api/org/settings", settingsBody(f) }},
+		// a JSON body is not a valid image, so admin gets 400 past the gates; everyone else 403
+		{"POST", "/api/org/logo", "vnnnnnnn", static("/api/org/logo", map[string]string{"not": "an image"})},
+		{"DELETE", "/api/org/logo", "ynnnnnnn", static("/api/org/logo", nil)},
+		{"GET", "/api/org/brandings", "ynnnnnnn", static("/api/org/brandings", nil)},
+		{"POST", "/api/org/brandings", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) { return "/api/org/brandings", brandBody(f) }},
+		{"PUT", "/api/org/brandings/{id}", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
+			return "/api/org/brandings/" + itoa(custom(f)), brandBody(f)
+		}},
+		{"DELETE", "/api/org/brandings/{id}", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
+			return "/api/org/brandings/" + itoa(custom(f)), nil
+		}},
+		{"GET", "/api/org/brandings/{id}/logo", "yyyyyyyy", func(f *fixtures, _ store.User) (string, any) {
+			id := custom(f)
+			f.e.pool.Exec(ctx, "UPDATE brandings SET logo = $1, logo_type = 'image/png' WHERE id = $2", []byte("\x89PNG\r\n\x1a\n"), id)
+			return "/api/org/brandings/" + itoa(id) + "/logo", nil
+		}},
+		// a JSON body is not a valid image, so admin gets 400 past the gates; everyone else 403
+		{"POST", "/api/org/brandings/{id}/logo", "vnnnnnnn", func(f *fixtures, _ store.User) (string, any) {
+			return "/api/org/brandings/" + itoa(custom(f)) + "/logo", map[string]string{"not": "an image"}
+		}},
+		{"DELETE", "/api/org/brandings/{id}/logo", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
+			return "/api/org/brandings/" + itoa(custom(f)) + "/logo", nil
+		}},
+	}
+}

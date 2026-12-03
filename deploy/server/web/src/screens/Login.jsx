@@ -13,7 +13,8 @@ import { useAction } from '../hooks.js';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Field } from '../ui/Field.jsx';
 import { Glyph } from '../ui/Glyph.jsx';
-import { BRAND, WORDMARK } from '../app.jsx';
+import { BRAND } from '../app.jsx';
+import { useIdentity } from '../lib/identity.js';
 import { CodePair, EnrolTwoStep, PasswordForm } from './Account.jsx';
 
 const LOGIN_ERRORS = {
@@ -43,24 +44,25 @@ const POINTS = [
 // Page is the split card outside the shell: the form on the left, the product on the right; on a
 // phone the product panel drops under the form. The first-run setup screen wears it too (ADR 0062).
 export function Page({ title, children }) {
+  const { appName, logoUrl } = useIdentity();
   return (
     <main className="grid min-h-dvh place-items-center bg-fog px-4 py-10">
       <div className="grid w-full max-w-[1040px] overflow-hidden rounded-[22px] border border-rule bg-panel shadow-toast shell:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
         <section className="flex flex-col justify-center px-7 py-10 sm:px-12 sm:py-14 [&_form>button]:mt-1 [&_form>button]:w-full [&>p]:mb-4 [&>p]:text-ink-2">
           <p className={`${BRAND} mb-8 !px-0`}>
-            <Glyph name="mark" />
-            {WORDMARK}
+            {logoUrl ? <img src={logoUrl} alt="" className="size-[22px] rounded-[5px] object-cover" /> : <Glyph name="mark" />}
+            {appName}
           </p>
           <p className="!mb-2 text-xs font-bold tracking-[0.2em] !text-live uppercase">Self-hosted CI/CD</p>
           <h1 className="mb-6 text-[30px] leading-tight font-extrabold tracking-[-0.015em] font-stretch-[116%]">{title}</h1>
           {children}
         </section>
-        <aside className="relative isolate flex flex-col justify-end overflow-hidden bg-log px-8 py-10 text-log-ink sm:px-12 sm:py-14" aria-label={`About ${WORDMARK}`}>
+        <aside className="relative isolate flex flex-col justify-end overflow-hidden bg-log px-8 py-10 text-log-ink sm:px-12 sm:py-14" aria-label={`About ${appName}`}>
           {/* rings drawn behind the text, as pipeline stages radiating out */}
           <div aria-hidden="true" className="absolute -top-24 -right-24 -z-10 size-[420px] rounded-full border border-log-ink/15" />
           <div aria-hidden="true" className="absolute -top-8 -right-8 -z-10 size-[290px] rounded-full border border-log-ink/15" />
           <div aria-hidden="true" className="absolute top-8 right-8 -z-10 size-[160px] rounded-full border border-log-ink/20" />
-          <p className="mb-3 text-xs font-bold tracking-[0.2em] text-log-dim uppercase">{WORDMARK}</p>
+          <p className="mb-3 text-xs font-bold tracking-[0.2em] text-log-dim uppercase">{appName}</p>
           <p className="mb-4 text-[34px] leading-[1.08] font-extrabold tracking-[-0.02em] font-stretch-[116%] max-sm:text-[28px]">Build, test and deploy on hardware you own.</p>
           <p className="mb-8 max-w-[44ch] text-log-dim">One place to run your pipelines, watch every job live and release with approvals.</p>
           <ul className="grid gap-4">

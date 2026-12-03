@@ -171,7 +171,6 @@ export default function Pipelines({ project, query, session }) {
             poll={list}
             empty={(d) => d.pipelines.length === 0 && d.folders.length === 0}
             emptyText={`No pipeline in ${project} yet. Create one to start running builds.`}
-            emptyAction={add}
           >
             {(d) =>
               shown.length === 0 && !(tab === 'all' && !filtering && d.folders.length > 0) ? (

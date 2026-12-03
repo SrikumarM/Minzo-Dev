@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"minzo.dev/minzo/internal/server/store"
@@ -103,14 +104,46 @@ func badName(field string) error {
 	return badRequest("%s must be 1 to 64 characters from A-Z, a-z, 0-9, '.', '_' and '-', starting with a letter or digit", field)
 }
 
-// checkPassword refuses a password shorter than min, which is the sign-in policy's
-// password_min_length (at least 12, ADR 0057), or longer than 256.
-func checkPassword(field, p string, min int) error {
+// checkPassword enforces the sign-in policy on a password a person chose (ADR 0057, rebrand): the
+// length band, the fewest distinct characters, and any required character classes. A symbol is a
+// Unicode punctuation or symbol rune, so a space is not a symbol. The server message is shown to the
+// user, so each rule names itself.
+func checkPassword(field, p string, st store.AuthSettings) error {
 	if !utf8.ValidString(p) {
 		return badRequest("%s must be valid UTF-8", field)
 	}
-	if n := utf8.RuneCountInString(p); n < min || n > 256 {
-		return badRequest("%s must be %d to 256 characters", field, min)
+	if n := utf8.RuneCountInString(p); n < st.PasswordMinLength || n > st.PasswordMaxLength {
+		return badRequest("%s must be %d to %d characters", field, st.PasswordMinLength, st.PasswordMaxLength)
+	}
+	var upper, lower, digit, symbol bool
+	seen := map[rune]bool{}
+	for _, r := range p {
+		seen[r] = true
+		switch {
+		case unicode.IsUpper(r):
+			upper = true
+		case unicode.IsLower(r):
+			lower = true
+		case unicode.IsDigit(r):
+			digit = true
+		case unicode.IsPunct(r) || unicode.IsSymbol(r):
+			symbol = true
+		}
+	}
+	if len(seen) < st.PasswordMinUnique {
+		return badRequest("%s must use at least %d different characters", field, st.PasswordMinUnique)
+	}
+	if st.PasswordRequireUpper && !upper {
+		return badRequest("%s must include an uppercase letter", field)
+	}
+	if st.PasswordRequireLower && !lower {
+		return badRequest("%s must include a lowercase letter", field)
+	}
+	if st.PasswordRequireDigit && !digit {
+		return badRequest("%s must include a digit", field)
+	}
+	if st.PasswordRequireSymbol && !symbol {
+		return badRequest("%s must include a symbol, for example ! ? # or -", field)
 	}
 	return nil
 }

@@ -12,7 +12,7 @@ export default function Connect({ project, conns, kinds, mayAdd, onPick }) {
   // the Connections screen owns every kind's form. It is sent no kind and no return address,
   // because that screen reads neither; coming back to the wizard afterwards is work of its own.
   const add = mayAdd && (
-    <a className="font-semibold" href={projectPath(project, '/connections')}>
+    <a className="button" href={projectPath(project, '/connections')}>
       Add new connection
     </a>
   );

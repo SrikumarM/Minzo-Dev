@@ -316,7 +316,7 @@ function Resources({ id, env, edit }) {
         poll={list}
         empty={(d) => d.items.length === 0}
         emptyText="No resources. An agent joins this environment when it registers with --environment and a registration token that allows it."
-        emptyAction={<a href="/admin/regtokens">Registration tokens</a>}
+        emptyAction={<a href="/agents/tokens">Registration tokens</a>}
       >
         {(d) => (
           <Table label="Resources" head={['Name', 'Agent status', 'Enabled', 'Tags', '']}>

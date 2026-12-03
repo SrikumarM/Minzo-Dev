@@ -21,7 +21,7 @@ test.describe('as admin', () => {
   test('one sidebar item opens the Overview, with the table sizes and the jobs', async ({ page }) => {
     await page.goto('/p/web');
     await nav(page).getByRole('link', { name: 'Database backups', exact: true }).click();
-    await expect(page).toHaveURL(/\/admin\/backups$/);
+    await expect(page).toHaveURL(/\/organization\/backups$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Database backups' })).toBeVisible();
     const tabs = page.getByRole('navigation', { name: 'Database backups' });
     await expect(tabs.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
@@ -30,14 +30,14 @@ test.describe('as admin', () => {
     await expect(sizes.getByRole('row').filter({ hasText: 'notification_channels' })).toBeVisible();
     await expect(sizes.getByRole('row').filter({ hasText: /^All \d+ tables/ })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Last and next backups' }).getByRole('row').filter({ hasText: 'seeded-nightly' })).toBeVisible();
-    // The old addresses are the tabs.
+    // Each tab has its own address.
     await tabs.getByRole('link', { name: 'Jobs' }).click();
-    await expect(page).toHaveURL(/\/admin\/backups\/jobs$/);
+    await expect(page).toHaveURL(/\/organization\/backups\/jobs$/);
     await expect(nav(page).getByRole('link', { name: 'Database backups', exact: true })).toHaveAttribute('aria-current', 'page');
   });
 
   test('add and test a destination; the artifact bucket is refused', async ({ page }) => {
-    await page.goto('/admin/backups/destinations');
+    await page.goto('/organization/backups/destinations');
     await expect(page.getByRole('heading', { level: 1, name: 'Database backups' })).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Database backups' }).getByRole('link', { name: 'Destinations' })).toHaveAttribute('aria-current', 'page');
     await expect(page.getByRole('row').filter({ hasText: 'ci-backups' }).first()).toBeVisible();
@@ -59,7 +59,7 @@ test.describe('as admin', () => {
   });
 
   test('a local destination shows only its folder, refuses a path out of MZ_BACKUP_DIR and passes the test', async ({ page }) => {
-    await page.goto('/admin/backups/destinations');
+    await page.goto('/organization/backups/destinations');
     await page.getByRole('button', { name: 'Add destination' }).first().click();
     const dialog = page.getByRole('dialog', { name: 'Add destination' });
     await dialog.getByLabel('Name', { exact: true }).fill(`e2e-local-${suffix}`);
@@ -86,7 +86,7 @@ test.describe('as admin', () => {
   });
 
   test('add a job, run it now, and see the run in its history', async ({ page }) => {
-    await page.goto('/admin/backups/jobs');
+    await page.goto('/organization/backups/jobs');
     await expect(page.getByRole('heading', { level: 1, name: 'Database backups' })).toBeVisible();
     await expect(page.getByRole('columnheader', { name: 'Schedule (UTC)' })).toBeVisible();
 
@@ -120,7 +120,7 @@ test.describe('as admin', () => {
   });
 
   test('the restore dialog waits for the key and the database name, and the server checks the backup first', async ({ page }) => {
-    await page.goto('/admin/backups/jobs');
+    await page.goto('/organization/backups/jobs');
     await page.getByRole('button', { name: 'seeded-nightly', exact: true }).click();
     const history = page.getByRole('dialog', { name: 'seeded-nightly history' });
     await history.getByRole('button', { name: 'Restore' }).click();

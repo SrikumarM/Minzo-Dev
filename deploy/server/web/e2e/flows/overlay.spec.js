@@ -81,7 +81,7 @@ test.describe('AE7: menus and selects close on their own', () => {
   });
 
   test('a select in a dialog closes the same four ways and leaves the dialog open', async ({ page }) => {
-    await page.goto('/admin/users');
+    await page.goto('/user-management/users');
     await page.getByRole('button', { name: 'New user' }).click();
     const dialog = page.getByRole('dialog', { name: 'New user' });
     const role = dialog.getByRole('combobox', { name: 'Global role', exact: true });
@@ -105,7 +105,7 @@ test.describe('AE7: menus and selects close on their own', () => {
 for (const size of [{ width: 1280, height: 800 }, { width: 360, height: 740 }]) {
   test(`AE8: a list in a dialog is as wide as its field and inside the viewport at ${size.width}px`, async ({ page }) => {
     await page.setViewportSize(size);
-    await page.goto('/admin/users');
+    await page.goto('/user-management/users');
     await page.getByRole('button', { name: 'New user' }).click();
     const dialog = page.getByRole('dialog', { name: 'New user' });
     const role = dialog.getByRole('combobox', { name: 'Global role', exact: true });
@@ -126,7 +126,7 @@ for (const size of [{ width: 1280, height: 800 }, { width: 360, height: 740 }]) 
 
 test('AE8: on a short viewport the list opens above its field, inside the viewport', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 520 });
-  await page.goto('/admin/users');
+  await page.goto('/user-management/users');
   await page.getByRole('button', { name: 'New user' }).click();
   const dialog = page.getByRole('dialog', { name: 'New user' });
   await dialog.getByRole('button', { name: 'Add a project role' }).click();

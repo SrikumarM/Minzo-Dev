@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Dialog: the only modal (ADR 0025 "Overlay layer"). It opens centred over the scrim, in one of
-// three widths by purpose: sm (440px) for a confirmation, md (560px) for a form, lg (720px) for the
-// roles matrix and the variable group editor. It has a header (with a Close button on a form; a
+// widths by purpose: sm (440px) for a confirmation, md (560px) for a form, lg (720px) for the
+// roles matrix and the variable group editor, full (the viewport but a margin) for My account. It has a header (with a Close button on a form; a
 // dialog with only Close keeps that button in its footer), a body that scrolls and a footer that stays. Below 640px a form (md, lg) fills the screen while a
 // confirmation (sm) stays a centred card. It fades in with a small rise (off under reduced motion).
 // Render it only while open. It takes focus on its first field, traps Tab and Shift+Tab, closes on
@@ -11,7 +11,9 @@
 // Props: title, size ('sm', 'md' default or 'lg'), onClose, onSubmit (leave out for a dialog with
 // only Close), submitLabel, busy (disables submit while its call runs), submitDisabled (disables
 // submit alone, while the form cannot be sent yet), error (shown beside the
-// buttons), danger (red submit), children (the fields).
+// buttons), danger (red submit), children (the fields). plain wraps the body in a div, not a form, for
+// a container whose children carry their own forms (My account): a nested form tag is dropped by the
+// parser, so its controls and submit would wrongly bind to the outer form.
 import { useEffect, useId, useRef } from 'react';
 import { Diagnostics } from './Diagnostics.jsx';
 import { Glyph } from './Glyph.jsx';
@@ -23,9 +25,11 @@ const SIZES = {
   sm: 'w-[min(440px,calc(100vw-32px))] rounded-panel',
   md: 'w-[min(560px,calc(100vw-32px))] rounded-panel max-sm:h-dvh max-sm:max-h-dvh max-sm:w-screen max-sm:rounded-none',
   lg: 'w-[min(720px,calc(100vw-32px))] rounded-panel max-sm:h-dvh max-sm:max-h-dvh max-sm:w-screen max-sm:rounded-none',
+  // full fills the viewport but for a 24px margin, for a page-sized popup such as My account.
+  full: 'h-[calc(100dvh-48px)] w-[calc(100vw-48px)] rounded-panel max-sm:h-dvh max-sm:max-h-dvh max-sm:w-screen max-sm:rounded-none',
 };
 
-export function Dialog({ title, onClose, onSubmit, submitLabel, busy = false, submitDisabled = false, error, danger = false, size = 'md', children }) {
+export function Dialog({ title, onClose, onSubmit, submitLabel, busy = false, submitDisabled = false, error, danger = false, size = 'md', plain = false, children }) {
   const ref = useRef(null);
   const id = useId();
   const closeRef = useRef(onClose);
@@ -54,6 +58,36 @@ export function Dialog({ title, onClose, onSubmit, submitLabel, busy = false, su
     }
   };
 
+  const cls = `flex max-h-[calc(100dvh-32px)] flex-col ${size === 'sm' ? '' : 'max-sm:h-full max-sm:max-h-none'}`;
+  const inner = (
+    <>
+      <header className="flex items-center justify-between gap-3 border-b border-rule px-[22px] pt-5 pb-3">
+        <h2 id={id} className="text-xl font-extrabold font-stretch-[112%]">
+          {title}
+        </h2>
+        {(onSubmit || plain) && (
+          <button type="button" className="icon -mr-2" aria-label="Close" onClick={onClose} disabled={busy}>
+            <Glyph name="close" />
+          </button>
+        )}
+      </header>
+      <div data-body className="min-h-0 flex-1 overflow-y-auto px-[22px] py-3 [&>p]:mb-3 [&>p]:max-w-[64ch]">
+        {children}
+        <Diagnostics error={error} />
+      </div>
+      <div className="flex flex-wrap gap-2 border-t border-rule px-[22px] py-4">
+        {onSubmit && (
+          <button type="submit" className={danger ? 'danger' : 'primary'} disabled={busy || submitDisabled}>
+            {submitLabel}
+          </button>
+        )}
+        <button type="button" onClick={onClose} disabled={busy}>
+          {onSubmit ? 'Cancel' : 'Close'}
+        </button>
+      </div>
+    </>
+  );
+
   return (
     <dialog
       ref={ref}
@@ -66,38 +100,19 @@ export function Dialog({ title, onClose, onSubmit, submitLabel, busy = false, su
       }}
       onClose={() => closeRef.current()}
     >
-      <form
-        className={`flex max-h-[calc(100dvh-32px)] flex-col ${size === 'sm' ? '' : 'max-sm:h-full max-sm:max-h-none'}`}
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (onSubmit && !busy) onSubmit();
-        }}
-      >
-        <header className="flex items-center justify-between gap-3 border-b border-rule px-[22px] pt-5 pb-3">
-          <h2 id={id} className="text-xl font-extrabold font-stretch-[112%]">
-            {title}
-          </h2>
-          {onSubmit && (
-            <button type="button" className="icon -mr-2" aria-label="Close" onClick={onClose} disabled={busy}>
-              <Glyph name="close" />
-            </button>
-          )}
-        </header>
-        <div data-body className="min-h-0 flex-1 overflow-y-auto px-[22px] py-3 [&>p]:mb-3 [&>p]:max-w-[64ch]">
-          {children}
-          <Diagnostics error={error} />
-        </div>
-        <div className="flex flex-wrap gap-2 border-t border-rule px-[22px] py-4">
-          {onSubmit && (
-            <button type="submit" className={danger ? 'danger' : 'primary'} disabled={busy || submitDisabled}>
-              {submitLabel}
-            </button>
-          )}
-          <button type="button" onClick={onClose} disabled={busy}>
-            {onSubmit ? 'Cancel' : 'Close'}
-          </button>
-        </div>
-      </form>
+      {plain ? (
+        <div className={cls}>{inner}</div>
+      ) : (
+        <form
+          className={cls}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (onSubmit && !busy) onSubmit();
+          }}
+        >
+          {inner}
+        </form>
+      )}
     </dialog>
   );
 }

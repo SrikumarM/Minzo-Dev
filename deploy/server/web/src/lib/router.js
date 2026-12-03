@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The SPA's routes (docs/web-ui.md section 1, plus sign-in, account and the item pages) and the
+// The SPA's routes (docs/web-ui.md section 1, plus sign-in and the item pages) and the
 // rules for where a fresh session may land (KTD5). Pure: no DOM, so node --test loads it.
 import { stored } from './nav.js';
 
@@ -8,7 +8,6 @@ const ROUTES = {
   home: '/',
   login: '/login',
   signup: '/signup',
-  account: '/account',
   overview: '/overview',
   dashboard: '/p/:project',
   pipelines: '/p/:project/pipelines',
@@ -28,18 +27,22 @@ const ROUTES = {
   pools: '/pools',
   templates: '/templates',
   template: '/templates/:id',
-  regtokens: '/admin/regtokens',
-  users: '/admin/users',
-  'sign-in': '/admin/sign-in',
-  'sign-in-two-step': '/admin/sign-in/two-step',
-  'sign-in-policy': '/admin/sign-in/policy',
-  audit: '/admin/audit',
-  roles: '/admin/roles',
-  projects: '/admin/projects',
-  'retention-default': '/admin/retention',
-  backups: '/admin/backups',
-  'backup-destinations': '/admin/backups/destinations',
-  'backup-jobs': '/admin/backups/jobs',
+  // Global admin screens live under the menu they sit in (rebrand R1): Tokens in Agents, Users and
+  // Roles in User management, everything installation-wide in Organization. The old /admin/* paths
+  // redirect (moved, below). The API routes are unchanged: /api/regtokens and the rest keep their names.
+  regtokens: '/agents/tokens',
+  users: '/user-management/users',
+  organization: '/organization',
+  'sign-in': '/organization/sign-in',
+  'sign-in-two-step': '/organization/sign-in/two-step',
+  'sign-in-policy': '/organization/sign-in/policy',
+  audit: '/organization/audit',
+  roles: '/user-management/roles',
+  projects: '/organization/projects',
+  'retention-default': '/organization/retention',
+  backups: '/organization/backups',
+  'backup-destinations': '/organization/backups/destinations',
+  'backup-jobs': '/organization/backups/jobs',
   guide: '/guide',
   guidePage: '/guide/:page',
   // The kinds reference the Connections dialog opens in a new tab: a reference, so it is global
@@ -106,15 +109,37 @@ export function landing(next, projects, last, prefs) {
   return safeNext(next) ?? (prefs?.landingPage === 'overview' ? '/overview' : projectPath(p, page ?? ''));
 }
 
-// redirect is where a moved path goes, else null: the Approvals inbox became the Dashboard's
-// reviews tab, so /approvals opens the Dashboard of the last project on that tab (plan R81, KTD6), the
-// removed Tasks screen opens the Guide, which lists every task (M14d R20), and the project
-// Templates screens open the global ones, where a library keeps its id (ADR 0031).
+// MOVED maps a retired address to its current one (path only, no query): the global admin screens
+// left the single /admin/* namespace for the menu they sit in (rebrand R1), and the two Users tab
+// addresses ADR 0052 gave Sign-in open its folded-in tabs under Organization preferences (ADR 0057).
+// My account became a popup (rebrand), so its old page and ?tab=preferences link open the home route.
+const MOVED = {
+  '/account': '/',
+  '/admin/regtokens': '/agents/tokens',
+  '/admin/users': '/user-management/users',
+  '/admin/roles': '/user-management/roles',
+  '/admin/organization': '/organization',
+  '/admin/sign-in': '/organization/sign-in',
+  '/admin/sign-in/two-step': '/organization/sign-in/two-step',
+  '/admin/sign-in/policy': '/organization/sign-in/policy',
+  '/admin/retention': '/organization/retention',
+  '/admin/backups': '/organization/backups',
+  '/admin/backups/jobs': '/organization/backups/jobs',
+  '/admin/backups/destinations': '/organization/backups/destinations',
+  '/admin/projects': '/organization/projects',
+  '/admin/audit': '/organization/audit',
+  '/admin/users/sso': '/organization/sign-in',
+  '/admin/users/mfa': '/organization/sign-in/two-step',
+};
+
+// redirect is where a moved path goes, else null: a retired address goes to its current one (MOVED),
+// the Approvals inbox became the Dashboard's reviews tab, so /approvals opens the Dashboard of the
+// last project on that tab (plan R81, KTD6), the removed Tasks screen opens the Guide, which lists
+// every task (M14d R20), and the project Templates screens open the global ones, where a library
+// keeps its id (ADR 0031).
 export function redirect(path, projects, last) {
   if (path === '/tasks') return '/guide';
-  // Sign-in is a screen again, so the two tab addresses ADR 0052 gave it redirect back (ADR 0057).
-  if (path === '/admin/users/sso') return '/admin/sign-in';
-  if (path === '/admin/users/mfa') return '/admin/sign-in/two-step';
+  if (MOVED[path]) return MOVED[path];
   const old = path.match(/^\/p\/[^/]+(\/templates(?:\/\d+)?)$/);
   if (old) return old[1];
   if (match(path).name !== 'approvals') return null;

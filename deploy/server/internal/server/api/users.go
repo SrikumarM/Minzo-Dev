@@ -41,11 +41,17 @@ func (s *Server) users(c *call) error {
 		}
 	}
 	items := make([]userJSON, len(us))
+	zero := 0
 	for i, u := range us {
 		items[i] = toUser(u)
 		if m, ok := mfa[u.ID]; ok {
 			left := m.RecoveryLeft
 			items[i].MFAEnrolledAt, items[i].RecoveryCodesLeft = optTS(m.EnrolledAt), &left
+		} else if mayReadMFA {
+			// A caller who may read two-step sees an unenrolled user as "Off", not blank; one who
+			// may not sees both fields omitted, so the column stays empty and never leaks who lacks a
+			// second factor (F5).
+			items[i].RecoveryCodesLeft = &zero
 		}
 	}
 	writeJSON(c.w, http.StatusOK, paged(items, limit, func(u userJSON) int64 { return u.ID }))

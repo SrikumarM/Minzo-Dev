@@ -54,7 +54,7 @@ ADRs: [adr/](adr/).
 | Privilege escalation | RBAC on every route, declared in one route table and tested for every role. Self-approval blocked. A user can grant, through a role edit or an assignment, only permissions they hold at the same or wider scope (`403 escalation`), a user who is not a global Admin cannot change their own assignments (`403 self_assignment`), and no one can give a role that an approval check names, or reset or disable one of its holders, without holding that role (`403 approver_role`), so no one can make themselves an approver or take over one. The API refuses to disable or demote the last enabled global Admin (`409 last_admin`). Audit log for every privileged action and every refused mutation ([rbac.md](rbac.md#guards)) |
 | Own scope taken as an isolation boundary | Own narrows what a user sees and acts on through the API: items outside it answer `404`, as if they did not exist. It does not narrow what their pipelines' runs use: a run receives every variable group, secure file and connection its pipeline names, and deploys to any environment whose checks pass, whoever queued it ([rbac.md](rbac.md#scopes-all-and-own)). Keep projects, pools and environment checks as the boundary between teams |
 | Audit log edited or deleted | The database refuses UPDATE, DELETE and TRUNCATE on audit rows, and a sealer chains every row with SHA-256, so verify finds a sealed row that was changed or removed. A database superuser, or the server's own database credential, can rewrite the whole chain; only an anchor kept outside the database detects that ([Audit log integrity](#audit-log-integrity)) |
-| Password guessing | argon2id hashes. Login limited per username and address, per address, and per username across all addresses, so one address cannot lock another user out. Unknown and wrong usernames get the same answer in comparable time. The limits and the shortest password allowed are sign-in policy settings with floors a holder of `auth.manage` cannot go below ([Sign-in policy](#sign-in-policy)) |
+| Password guessing | argon2id hashes. Login limited per username and address, per address, and per username across all addresses, so one address cannot lock another user out. Unknown and wrong usernames get the same answer in comparable time. The limits, the password rules (length band, distinct characters, required character classes) and an optional account lockout are sign-in policy settings; the limits and the shortest password have floors a holder of `auth.manage` cannot go below ([Sign-in policy](#sign-in-policy)) |
 | Stolen session or API token | Stored only as SHA-256 hashes. Sessions end after the policy's idle timeout (12 h by default) and 7 days after login; tokens expire (90 days by default). Both lifetimes are sign-in policy settings and neither can be switched off ([Sign-in policy](#sign-in-policy)). A token cannot create a token, create a user or reset a password. Disabling a user or resetting their password ends both at once. A visible web UI tab polls every 15 s, which counts as use, so a tab left open keeps its session alive up to the 7-day limit; a hidden tab stops polling. Sign out, or a password reset, still ends it |
 | Cross-site request forgery | `SameSite=Strict` session cookie, plus `X-Requested-With: minzo` on login and every cookie-authenticated mutation. The web UI sends the header on every call |
 | Script injected through log lines, names or messages | The web UI's page, its placeholder and its assets carry `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`, with `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`. `index.html` has no inline script or style. Server text, log lines included, renders as React text children, never as HTML, so a line such as `<img src=x onerror=alert(1)>` shows as text ([ADR 0021](adr/0021-web-ui-spa-embed-and-live-logs.md)). API JSON keeps `no-store` |
@@ -404,18 +404,31 @@ People can sign in through OpenID Connect providers or plain OAuth 2.0 providers
 
 The shortest password allowed, the two session lifetimes, the token lifetimes and the three login
 limits were fixed in the server binary until [ADR 0057](adr/0057-sign-in-screen-and-policy.md). They
-are now one row, edited on Administration > Sign-in > Policy by a holder of `auth.manage`, with the
-old values as the defaults.
+are now one row, edited by a holder of `auth.manage` on Administration > Sign-in under three
+groups — Password policy, Session policy and API Policies — with the old values as the defaults.
 
 Each one carries the range it may move in, refused by the route with `400` and again by the table's
 `CHECK` constraints: `passwordMinLength` 12 to 128, `sessionIdleMinutes` 5 to 10080,
 `sessionAbsoluteHours` 1 to 720 (30 days), `tokenDefaultDays` and `tokenMaxDays` 1 to 365,
-`loginLimitAddress` and `loginLimitUserAddress` 1 to 100, `loginLimitUser` 1 to 1000. Nothing can be
-set to "never" and nothing can be widened without limit, because a setting with no ceiling would be
+`loginLimitAddress` and `loginLimitUserAddress` 1 to 100, `loginLimitUser` 1 to 1000. These cannot
+be set to "never" and cannot be widened without limit, because a setting with no ceiling would be
 a weaker control than the constant it replaced: whoever holds `auth.manage`, or takes such a
 session, could otherwise leave the platform looking configured and defended with a decade-long
-session and a limit a brute force would not notice. Every save is audited as
-`auth.settings_update`, with the keys that changed.
+session and a limit a brute force would not notice.
+
+The rebrand added stricter options on top of these, which an administrator turns on. They are not
+floors over a former constant, so unlike the settings above they default to off: `passwordMaxLength`
+(16 to 256), `passwordMinUnique` (1 to 64) and the four `passwordRequire*` booleans (an uppercase
+letter, a lowercase letter, a digit, a symbol) tighten what a new password must be;
+`lockoutThreshold` (0 to 100, `0` = off) locks an account for `lockoutMinutes` (1 to 10080) after
+that many wrong passwords. Lockout counts the password step only, never a wrong MFA code, and a
+correct password, an admin password reset and re-enabling a disabled account each clear the
+counters. **A global Admin is never locked**, as a global Admin keeps password sign-in under Require
+SSO: a known Admin username must not be usable to lock every administrator out. A locked account
+returns the same `401` as a wrong password and the hash is checked either way, so the response
+neither enumerates users nor times differently; only the `auth.login_failed` audit row, with
+`reason: "locked"`, records it. Every save is audited as `auth.settings_update`, with the keys that
+changed.
 
 A replica reads the policy from a 5-second cache, so a tightened policy can be up to 5 seconds late
 on a replica that did not serve the save. Two values have no such window: a new session's absolute

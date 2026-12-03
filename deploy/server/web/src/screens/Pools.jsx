@@ -77,7 +77,6 @@ export default function Pools({ session }) {
         poll={pools}
         empty={(d) => d.items.length === 0}
         emptyText="No pools. Create one, or let a registration token with auto-create make it."
-        emptyAction={newPool}
       >
         {(d) => (
           <Table label="Pools" head={['Name', 'Agents', '']}>

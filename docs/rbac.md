@@ -128,6 +128,9 @@ The catalogue is fixed by the product (`internal/server/rbac/catalogue.go`), in 
 | `backups.restore` | Backups | Restore the database from a backup, replacing all current data | Global |  | All |  |  |  |  |  |
 | `auth.view` | Sign-in | View the single sign-on providers and the sign-in settings | Global |  | All |  |  |  |  |  |
 | `auth.manage` | Sign-in | Add, change, delete and test single sign-on providers, and change the sign-in settings | Global |  | All |  |  |  |  |  |
+| `org.view` | Organization | View the organization identity, defaults and brandings | Global |  | All |  |  |  |  |  |
+| `org.settings.manage` | Organization | Change the application name and logo, the appearance and regional defaults and their locks | Global |  | All |  |  |  |  |  |
+| `org.branding.manage` | Organization | Create, edit, apply and delete brandings | Global |  | All |  |  |  |  |  |
 | `guide.view` | Guide | Read the Guide | Any |  | All | All | All | All | All | All |
 
 Notes:

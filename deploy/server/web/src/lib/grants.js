@@ -27,8 +27,9 @@ export function menus(catalogue) {
       label: g.label,
       screens: g.items
         .map((i) => {
+          const scr = [i.screen, ...(i.also ?? [])];
           const areas = [];
-          for (const entry of catalogue.filter((x) => x.screen === i.label)) {
+          for (const entry of catalogue.filter((x) => scr.includes(x.screen))) {
             const at = areas.find((a) => a.area === entry.area);
             if (at) at.entries.push(entry);
             else areas.push({ area: entry.area, entries: [entry] });
@@ -64,12 +65,12 @@ export function grant(catalogue, grants, perm, scope) {
 // reach is what a role with grants opens, as the sidebar it would see: [{label, items: [{label,
 // icon, own}]}], where own marks a screen whose granted views are all at Own scope.
 export function reach(catalogue, grants) {
-  const own = (screen) => {
-    const views = catalogue.filter((e) => e.screen === screen && e.id.endsWith('.view') && grants[e.id]);
+  const own = (screens) => {
+    const views = catalogue.filter((e) => screens.includes(e.screen) && e.id.endsWith('.view') && grants[e.id]);
     return views.length > 0 && views.every((e) => grants[e.id] === 'own');
   };
   return groups(catalogue, grants)
-    .map((g) => ({ label: g.label, items: g.items.map((i) => ({ label: i.label, icon: i.icon, own: own(i.label) })) }))
+    .map((g) => ({ label: g.label, items: g.items.map((i) => ({ label: i.label, icon: i.icon, own: own([i.screen, ...(i.also ?? [])]) })) }))
     .filter((g) => g.items.length);
 }
 

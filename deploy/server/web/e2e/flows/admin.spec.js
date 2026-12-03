@@ -26,7 +26,7 @@ test.describe('as admin', () => {
   test.use({ storageState: as('admin'), allowCalls: ['403 /api/users/', '409 /api/users/', '409 /api/roles/'] });
 
   test('F1: an admin clones Own as Contractor, assigns it in web, and the contractor sees only those screens', async ({ page }) => {
-    await page.goto('/admin/users');
+    await page.goto('/user-management/users');
     await page.getByRole('button', { name: 'New user' }).click();
     const create = page.getByRole('dialog', { name: 'New user' });
     await create.getByLabel(/^Username/).fill('contractor.lim');
@@ -35,7 +35,7 @@ test.describe('as admin', () => {
     const otp = await once.getByLabel('One-time password for contractor.lim').inputValue();
     await once.getByRole('button', { name: 'Close' }).click();
 
-    await page.goto('/admin/roles');
+    await page.goto('/user-management/roles');
     await page.getByRole('button', { name: 'Clone Own' }).click();
     const dialog = page.getByRole('dialog', { name: 'Clone Own' });
     await dialog.getByLabel(/^Name/).fill('Contractor');
@@ -48,8 +48,9 @@ test.describe('as admin', () => {
     await dialog.getByRole('button', { name: 'Create role' }).click();
     await expect(toast(page, 'Role Contractor created')).toBeVisible();
 
-    await page.goto('/admin/users');
-    await page.getByRole('button', { name: 'Edit contractor.lim' }).click();
+    await page.goto('/user-management/users');
+    await page.getByRole('button', { name: 'More actions for contractor.lim' }).click();
+    await page.getByRole('menuitem', { name: 'Edit contractor.lim' }).click();
     const edit = page.getByRole('dialog', { name: 'Edit contractor.lim' });
     await edit.getByRole('button', { name: 'Add a project role' }).click();
     await pick(edit, 'Project', 'web');
@@ -57,20 +58,22 @@ test.describe('as admin', () => {
     await edit.getByRole('button', { name: 'Save user' }).click();
     await expect(toast(page, 'User contractor.lim saved')).toBeVisible();
     await expect(page.getByRole('row').filter({ hasText: 'contractor.lim' })).toContainText('Contractor in web');
-    // Row actions are icon buttons, each named by its aria-label and its tooltip (ADR 0052).
+    // Row actions live behind a three-dots menu, each named by its aria-label (rebrand).
     for (const button of await page.getByRole('row').getByRole('button').all()) {
       await expect(button).toHaveAttribute('aria-label', /\S/);
-      await expect(button).toHaveAttribute('data-tip', /\S/);
     }
     await shot(page, 'users');
 
-    await firstSignIn(page, 'contractor.lim', otp, '/account');
-    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveText(['Minzo Dev', 'Dashboard', 'Pipelines', 'Guide', 'My account']); // Templates is global (ADR 0031)
+    await firstSignIn(page, 'contractor.lim', otp, '/guide');
+    // My account and Guide left the sidebar for the top-right bar (rebrand), so the nav links are only
+    // the brand and the project screens the role reaches.
+    await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link')).toHaveText(['Minzo Dev', 'Dashboard', 'Pipelines']); // Templates is global (ADR 0031)
   });
 
   test('AE5: the last Admin cannot set their own global role to Viewer, and nothing changes', async ({ page }) => {
-    await page.goto('/admin/users');
-    await page.getByRole('button', { name: 'Edit admin' }).click();
+    await page.goto('/user-management/users');
+    await page.getByRole('button', { name: 'More actions for admin' }).click();
+    await page.getByRole('menuitem', { name: 'Edit admin' }).click();
     const edit = page.getByRole('dialog', { name: 'Edit admin' });
     await pick(edit, 'Global role', 'Viewer');
     await edit.getByRole('button', { name: 'Save user' }).click();
@@ -82,7 +85,7 @@ test.describe('as admin', () => {
   });
 
   test('AE6 and R22: Release Manager cannot go while production names it, and Admin says why it is locked', async ({ page }) => {
-    await page.goto('/admin/roles');
+    await page.goto('/user-management/roles');
     const admin = page.getByRole('row').filter({ hasText: 'Admin holds every permission' });
     await expect(admin).toContainText('It cannot be edited or deleted, so no role change can lock everyone out.');
     await expect(admin.getByRole('button', { name: 'Edit Admin' })).toHaveCount(0);
@@ -97,7 +100,7 @@ test.describe('as admin', () => {
   });
 
   test('a project created on Projects joins the project switcher', async ({ page }) => {
-    await page.goto('/admin/projects');
+    await page.goto('/organization/projects');
     await page.getByRole('button', { name: 'New project' }).click();
     const dialog = page.getByRole('dialog', { name: 'New project' });
     await dialog.getByLabel(/^Name/).fill('e2e-admin');
@@ -111,7 +114,7 @@ test.describe('as admin', () => {
   });
 
   test('Verify on the Audit log shows Verified with the count and head', async ({ page }) => {
-    await page.goto('/admin/audit');
+    await page.goto('/organization/audit');
     await page.getByRole('button', { name: 'Verify', exact: true }).click();
     await expect(toast(page, 'Audit chain verified')).toBeVisible();
     await expect(page.getByTestId('audit-chain')).toContainText(/^Verified [\d,]+ sealed rows, head [\d,]+ [0-9a-f]{12} sealed .+\. Checked .+\./);
@@ -119,26 +122,30 @@ test.describe('as admin', () => {
     await shot(page, 'audit');
   });
 
-  test('My account shows the password form and the API tokens', async ({ page }) => {
-    await page.goto('/account');
-    await expect(page.getByRole('heading', { level: 1, name: 'My account' })).toBeVisible();
-    await expect(page.getByLabel(/^Current password/)).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'API tokens' })).toBeVisible();
+  test('My account opens as a popup with the password form and the API tokens', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: /^Account menu/ }).click();
+    await page.getByRole('button', { name: 'My account' }).click();
+    const dialog = page.getByRole('dialog', { name: 'My account' });
+    await expect(dialog.getByText(/^Signed in as /)).toBeVisible();
+    await expect(dialog.getByLabel(/^Current password/)).toBeVisible();
+    await expect(dialog.getByRole('heading', { name: 'API tokens' })).toBeVisible();
     await shot(page, 'account');
   });
 
   test('AE4: assigning a role with a permission the caller lacks shows the server message, and the dialog stays open', async ({ page }) => {
     // lee may edit users and read roles, and holds nothing else.
-    await page.goto('/admin/users');
+    await page.goto('/user-management/users');
     const otp = await page.evaluate(async () => {
       const post = (path, body) =>
         fetch(path, { method: 'POST', headers: { 'X-Requested-With': 'minzo', 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
       await post('/api/roles', { id: 'user_admin', name: 'User admin', grants: { 'users.view': 'all', 'users.edit': 'all', 'roles.view': 'all' } });
       return (await post('/api/users', { username: 'lee', roles: [{ role: 'user_admin', project: null }] })).oneTimePassword;
     });
-    await firstSignIn(page, 'lee', otp, '/admin/users');
+    await firstSignIn(page, 'lee', otp, '/user-management/users');
 
-    await page.getByRole('button', { name: 'Edit viewer' }).click();
+    await page.getByRole('button', { name: 'More actions for viewer' }).click();
+    await page.getByRole('menuitem', { name: 'Edit viewer' }).click();
     const edit = page.getByRole('dialog', { name: 'Edit viewer' });
     await pick(edit, 'Role in web', 'Release Manager');
     await edit.getByRole('button', { name: 'Save user' }).click();
@@ -146,13 +153,17 @@ test.describe('as admin', () => {
     await expect(edit).toBeVisible();
   });
   test('deleting a user asks for the username, and the user leaves the list; your own row has no delete', async ({ page }) => {
-    await page.goto('/admin/users');
+    await page.goto('/user-management/users');
     await page.evaluate(() =>
       fetch('/api/users', { method: 'POST', headers: { 'X-Requested-With': 'minzo', 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'leaver.ong' }) }),
     );
     await page.reload();
-    await expect(page.getByRole('button', { name: 'Delete admin' })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Delete leaver.ong' }).click();
+    // your own row cannot be deleted: its menu has no Delete item
+    await page.getByRole('button', { name: 'More actions for admin' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Delete admin' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'More actions for leaver.ong' }).click();
+    await page.getByRole('menuitem', { name: 'Delete leaver.ong' }).click();
     const ask = page.getByRole('dialog', { name: 'Delete leaver.ong?' });
     const submit = ask.getByRole('button', { name: 'Delete user' });
     await expect(submit).toBeDisabled();

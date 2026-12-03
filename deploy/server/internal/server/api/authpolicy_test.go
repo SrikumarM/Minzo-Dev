@@ -169,6 +169,92 @@ func TestAuthPolicyAppliesToLoginLimit(t *testing.T) {
 	}
 }
 
+// TestAuthPolicyPasswordComplexity: the required character classes, the distinct-character floor
+// and the length ceiling are all enforced by the stored policy on a password the user chooses.
+func TestAuthPolicyPasswordComplexity(t *testing.T) {
+	e := newEnv(t)
+	c := e.session(e.user("root", global("admin")))
+	change := func(pw string) resp {
+		return e.do(req{method: "POST", path: "/api/me/password", cookie: c, csrf: true,
+			body: map[string]string{"currentPassword": password("root"), "newPassword": pw}})
+	}
+	e.putPolicy(c, map[string]any{"passwordMaxLength": 20, "passwordMinUnique": 6,
+		"passwordRequireUpper": true, "passwordRequireLower": true,
+		"passwordRequireDigit": true, "passwordRequireSymbol": true}).want(http.StatusOK)
+	for _, bad := range []struct{ pw, want string }{
+		{"aaaaaaaaaaaaA1!", "at least 6 different characters"}, // 4 distinct, below the floor
+		{"abcdefghijkl1!", "uppercase letter"},
+		{"ABCDEFGHIJKL1!", "lowercase letter"},
+		{"Abcdefghijklmn!", "digit"},
+		{"Abcdefghijkl123", "symbol"},
+		{"Abcdefghijklmnopqr1!", "12 to 20 characters"}, // 20 runes ok; 21 is over
+	} {
+		pw := bad.pw
+		if bad.want == "12 to 20 characters" {
+			pw = "Abcdefghijklmnopqrs1!" // 21 runes
+		}
+		r := change(pw)
+		if r.Code != http.StatusBadRequest || !strings.Contains(r.Body.String(), bad.want) {
+			t.Errorf("%q: status %d, want 400 naming %q: %s", pw, r.Code, bad.want, r.Body.String())
+		}
+	}
+	change("Abcdefghijk1!").want(http.StatusNoContent) // 13 runes, all four classes, 13 distinct
+}
+
+// TestAuthPolicyLockout: after lockoutThreshold wrong passwords an ordinary account is locked, and
+// then even the correct password is refused with the same error a wrong one gives; a global Admin
+// is never locked; clearing the counters lets the account back in.
+func TestAuthPolicyLockout(t *testing.T) {
+	e, c := policyEnv(t)
+	// A high login limit so the rate limiter does not fire before lockout does.
+	e.putPolicy(c, map[string]any{"lockoutThreshold": 3, "loginLimitAddress": 50, "loginLimitUserAddress": 50, "loginLimitUser": 100}).want(http.StatusOK)
+	u := e.user("mallory")
+	addr := "203.0.113.9"
+	for i := 0; i < 3; i++ {
+		if r, _ := e.login("mallory", "wrong", addr); r.Code != http.StatusUnauthorized {
+			t.Fatalf("wrong-password attempt %d: status %d, want 401", i+1, r.Code)
+		}
+	}
+	// The correct password is now refused, with the same 401 as a wrong one (no user enumeration).
+	if r, cookie := e.login("mallory", password("mallory"), addr); r.Code != http.StatusUnauthorized || cookie != "" {
+		t.Fatalf("locked account with the right password: status %d, cookie %q", r.Code, cookie)
+	}
+	// The audit trail, not the response, records the lock.
+	rows := e.audits("auth.login_failed")
+	if last := rows[len(rows)-1]; last.Data["reason"] != "locked" {
+		t.Errorf("last failure reason = %v, want locked", last.Data["reason"])
+	}
+	// Clearing the counters (as an admin reset or re-enable does) lets the account sign in again.
+	if err := store.ClearLoginFailures(ctx, e.pool, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	if r, cookie := e.login("mallory", password("mallory"), addr); r.Code != http.StatusOK || cookie == "" {
+		t.Fatalf("after the reset: status %d, cookie %q: %s", r.Code, cookie, r.Body.String())
+	}
+
+	// A correct sign-in clears the counters through the login route itself: two wrong, one right,
+	// two wrong again still signs in (the count never reaches 3).
+	e.user("carol")
+	for _, c := range []struct {
+		pw   string
+		want int
+	}{{"wrong", http.StatusUnauthorized}, {"wrong", http.StatusUnauthorized}, {password("carol"), http.StatusOK},
+		{"wrong", http.StatusUnauthorized}, {"wrong", http.StatusUnauthorized}, {password("carol"), http.StatusOK}} {
+		if r, _ := e.login("carol", c.pw, "203.0.113.20"); r.Code != c.want {
+			t.Fatalf("carol %q: status %d, want %d", c.pw, r.Code, c.want)
+		}
+	}
+
+	// A global Admin is exempt: wrong passwords past the threshold never lock the account.
+	e.user("boss", global("admin"))
+	for i := 0; i < 5; i++ {
+		e.login("boss", "wrong", "203.0.113.10")
+	}
+	if r, cookie := e.login("boss", password("boss"), "203.0.113.10"); r.Code != http.StatusOK || cookie == "" {
+		t.Fatalf("admin after %d wrong passwords: status %d, cookie %q", 5, r.Code, cookie)
+	}
+}
+
 // TestAuthPolicyCacheTTL: a policy written straight into the database, as another replica's call
 // would, is picked up within authPolicyTTL and no later.
 func TestAuthPolicyCacheTTL(t *testing.T) {

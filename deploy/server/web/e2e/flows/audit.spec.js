@@ -25,7 +25,7 @@ const mockAudit = (page, items = events(), nextCursor = null) =>
 
 test('a row shows the time relative and absolute, and opens to the changes, the other data and the raw JSON', async ({ page }) => {
   await mockAudit(page);
-  await page.goto('/admin/audit');
+  await page.goto('/organization/audit');
   const table = page.getByRole('region', { name: 'Audit events' });
   const row = table.getByRole('row').filter({ hasText: 'pipeline.update' });
   await expect(row.locator('time')).toBeVisible();
@@ -60,7 +60,7 @@ test('a row shows the time relative and absolute, and opens to the changes, the 
 
 test('search keeps the loaded events whose action, actor, target or data match every word', async ({ page }) => {
   await mockAudit(page);
-  await page.goto('/admin/audit');
+  await page.goto('/organization/audit');
   const table = page.getByRole('region', { name: 'Audit events' });
   const search = page.getByRole('searchbox', { name: 'Search loaded events' });
   await search.fill('build-all web'); // words found in the data
@@ -84,7 +84,7 @@ test('Load more appends the next page', async ({ page }) => {
       body: JSON.stringify(second ? { items: [events()[1]], nextCursor: null } : { items: [events()[0]], nextCursor: 'abc' }),
     });
   });
-  await page.goto('/admin/audit');
+  await page.goto('/organization/audit');
   await expect(page.getByText('1 events loaded, more available')).toBeVisible();
   await page.getByRole('button', { name: 'Load more' }).click();
   await expect(page.getByRole('row').filter({ hasText: 'agent.offline' })).toBeVisible();
@@ -93,7 +93,7 @@ test('Load more appends the next page', async ({ page }) => {
 });
 
 test('the filters and the quick ranges go to the server as query parameters', async ({ page }) => {
-  await page.goto('/admin/audit');
+  await page.goto('/organization/audit');
   await page.getByRole('button', { name: 'Filters', exact: true }).click();
   const form = page.getByRole('form', { name: 'Filter events' });
   await form.getByLabel(/^Actor/).selectOption('admin');
@@ -121,7 +121,7 @@ test('the filters and the quick ranges go to the server as query parameters', as
 });
 
 test('Export CSV downloads the filtered events with a header line', async ({ page }) => {
-  await page.goto('/admin/audit');
+  await page.goto('/organization/audit');
   await expect(page.getByRole('region', { name: 'Audit events' })).toBeVisible();
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Export CSV' }).click()]);
   expect(download.suggestedFilename()).toMatch(/^audit-\d{8}-\d{4}\.csv$/);
@@ -136,7 +136,7 @@ test('Export CSV downloads the filtered events with a header line', async ({ pag
 test('the filter panel and the details fit a phone, with 44px targets', async ({ page }) => {
   await mockAudit(page);
   await page.setViewportSize({ width: 360, height: 740 });
-  await page.goto('/admin/audit');
+  await page.goto('/organization/audit');
   await page.getByRole('button', { name: 'Filters', exact: true }).click();
   const form = page.getByRole('form', { name: 'Filter events' });
   await expect(form).toBeVisible();

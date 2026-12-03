@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// My account, Preferences tab (docs/web-ui.md section 4, ADR 0045): the signed-in user's own
+// My account popup, Preferences tab (docs/web-ui.md section 4, ADR 0045): the signed-in user's own
 // settings, kept on the server so they follow the user to any browser. One form, one Save; the
 // look (theme, motion) and the displays (times, logs, lists) apply at once after Save. Props:
 // session.
@@ -55,22 +55,54 @@ const zones = (saved) => {
   return [...new Set(['UTC', ...all, ...(saved ? [saved] : [])])];
 };
 
+// A locked field is set for the whole organization (rebrand R2): the control is read-only and shows
+// the effective value instead of a picker. optLabel finds an option's display text.
+const optLabel = (options, value) => options.find(([v]) => String(v) === String(value))?.[1] ?? String(value ?? '');
+
+function Locked({ label, hint, text }) {
+  return (
+    <Field label={label} hint={hint}>
+      <input type="text" value={text} readOnly disabled aria-describedby="org-locked" />
+      <span id="org-locked" className="text-sm text-ink-2">
+        Set by your organization
+      </span>
+    </Field>
+  );
+}
+
+// Preferences reads the user's own overrides and the organization locks; the form edits the
+// overrides (the look applies after Save). The appearance and landing fields offer an "Organization
+// default" choice, and the regional fields are read-only where the organization locks them.
 export function Preferences({ session }) {
-  const [saved, setSaved] = useState(session.prefs);
-  const [f, setF] = useState(session.prefs);
+  const poll = usePoll(() => api('/api/me/preferences'), null);
+  return <Panel poll={poll}>{(d) => <PreferencesForm session={session} data={d} />}</Panel>;
+}
+
+function PreferencesForm({ session, data }) {
+  const locked = data.locked || {};
+  const [saved, setSaved] = useState(data.overrides);
+  const [f, setF] = useState(data.overrides);
   const act = useAction();
   const toast = useToast();
   const set = (k) => (v) => setF({ ...f, [k]: v });
   const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const dirty = JSON.stringify(f) !== JSON.stringify(saved);
 
+  // choice renders an editable picker, or a read-only note when the organization locks the field.
+  // org adds an "Organization default" option (the follow-org sentinel) for an overridable field.
+  const choice = (field, label, options, opts = {}) => {
+    if (locked[field]) return <Locked label={label} hint={opts.hint} text={optLabel(options, data[field])} />;
+    const full = opts.org ? [['org', 'Organization default'], ...options] : options;
+    return <Choice label={label} hint={opts.hint} value={f[field]} onChange={set(field)} options={full} />;
+  };
+
   const submit = async (e) => {
     e.preventDefault();
     const done = await act.run(() => api('/api/me/preferences', { method: 'PUT', body: f }));
     if (!done) return;
-    const next = applyPrefs(normalize(done.value));
-    setSaved(next);
-    setF(next);
+    setSaved(done.value.overrides);
+    setF(done.value.overrides);
+    applyPrefs(normalize(done.value)); // done.value carries the effective flat fields
     toast('Preferences saved');
     session.reload();
   };
@@ -82,16 +114,16 @@ export function Preferences({ session }) {
           <h2 id="pref-look" className={HEAD}>
             Appearance
           </h2>
-          <Choice
-            label="Theme"
-            value={f.theme}
-            onChange={set('theme')}
-            options={[
-              ['system', 'Follow the system'],
-              ['light', 'Light'],
-              ['dark', 'Dark'],
-            ]}
-          />
+          {choice('theme', 'Theme', [
+            ['system', 'Follow the system'],
+            ['light', 'Light'],
+            ['dark', 'Dark'],
+          ], { org: true })}
+          {choice('font', 'Font', [
+            ['geist', 'Geist'],
+            ['montserrat', 'Montserrat'],
+            ['system', 'System sans'],
+          ], { org: true })}
           <Choice
             label="Animation"
             hint="Windows with Show animations turned off asks browsers for reduced motion. Choose On to see the running spinner anyway."
@@ -110,59 +142,33 @@ export function Preferences({ session }) {
           <h2 id="pref-time" className={HEAD}>
             Time and date
           </h2>
-          <Choice
-            label="Time zone"
-            value={f.timeZone}
-            onChange={set('timeZone')}
-            options={[['', `The browser's zone (${browserZone})`], ...zones(f.timeZone).map((z) => [z, z])]}
-          />
-          <Choice
-            label="Clock"
-            value={f.timeFormat}
-            onChange={set('timeFormat')}
-            options={[
-              ['auto', 'Automatic (24-hour)'],
-              ['12h', '12-hour'],
-              ['24h', '24-hour'],
-            ]}
-          />
-          <Choice
-            label="Times in lists"
-            hint="Relative reads 12 min ago. The exact time is always on hover."
-            value={f.timestamps}
-            onChange={set('timestamps')}
-            options={[
-              ['relative', 'Relative'],
-              ['absolute', 'Exact'],
-            ]}
-          />
-          <Choice
-            label="Date format"
-            value={f.dateFormat}
-            onChange={set('dateFormat')}
-            options={[
-              ['medium', '15 Oct 2026'],
-              ['iso', '2026-10-15'],
-              ['dmy', '15/10/2026'],
-              ['mdy', '10/15/2026'],
-            ]}
-          />
+          {choice('timeZone', 'Time zone', [['', `The browser's zone (${browserZone})`], ...zones(f.timeZone).map((z) => [z, z])])}
+          {choice('timeFormat', 'Clock', [
+            ['auto', 'Automatic (24-hour)'],
+            ['12h', '12-hour'],
+            ['24h', '24-hour'],
+          ])}
+          {choice('timestamps', 'Times in lists', [
+            ['relative', 'Relative'],
+            ['absolute', 'Exact'],
+          ], { hint: 'Relative reads 12 min ago. The exact time is always on hover.' })}
+          {choice('dateFormat', 'Date format', [
+            ['medium', '15 Oct 2026'],
+            ['iso', '2026-10-15'],
+            ['dmy', '15/10/2026'],
+            ['mdy', '10/15/2026'],
+          ])}
         </section>
 
         <section className={SECTION} aria-labelledby="pref-start">
           <h2 id="pref-start" className={HEAD}>
             After sign-in and lists
           </h2>
-          <Choice
-            label="Landing page"
-            value={f.landingPage}
-            onChange={set('landingPage')}
-            options={[
-              ['dashboard', 'Dashboard'],
-              ['pipelines', 'Pipelines'],
-              ['overview', 'Overview of all projects'],
-            ]}
-          />
+          {choice('landingPage', 'Landing page', [
+            ['dashboard', 'Dashboard'],
+            ['pipelines', 'Pipelines'],
+            ['overview', 'Overview of all projects'],
+          ], { org: true })}
           <Choice
             label="Default project"
             hint="Sign-in opens this project. Without one it opens the project you used last."

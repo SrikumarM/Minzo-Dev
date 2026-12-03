@@ -14,7 +14,7 @@
 // Retention form: labelled number fields and one Save.
 import { useState } from 'react';
 import { api } from '../lib/api.js';
-import { POLICY_FIELDS, policyBody, policyForm } from '../lib/admin.js';
+import { POLICY_GROUPS, policyBody, policyForm } from '../lib/admin.js';
 import { everyPage } from '../lib/dashboard.js';
 import { useAction, usePoll } from '../hooks.js';
 import { Chip } from '../ui/Chip.jsx';
@@ -49,14 +49,16 @@ const SIGN_IN_HEADER = 'How people sign in: the single sign-on providers, two-st
 // which is what the two tabs' routes need (ADR 0057).
 function SignInTabs({ current, session }) {
   const tabs = [
-    session.can('auth.view') && { id: 'providers', label: 'Providers', href: '/admin/sign-in' },
-    session.can('users.view') && { id: 'two-step', label: 'Two-step', href: '/admin/sign-in/two-step' },
-    session.can('auth.view') && { id: 'policy', label: 'Policy', href: '/admin/sign-in/policy' },
+    session.can('auth.view') && { id: 'providers', label: 'Providers', href: '/organization/sign-in' },
+    session.can('users.view') && { id: 'two-step', label: 'Two-step', href: '/organization/sign-in/two-step' },
+    session.can('auth.view') && { id: 'policy', label: 'Policy', href: '/organization/sign-in/policy' },
   ].filter(Boolean);
   return tabs.length > 1 ? <LinkTabs label="Sign-in" tabs={tabs} value={current} /> : null;
 }
 
-export default function SignIn({ session }) {
+// embedded drops the page header and the Sign-in tab bar, so the Providers panel can sit inside an
+// Organization preferences tab (rebrand R1); the add button then moves to a row above the panel.
+export default function SignIn({ session, embedded }) {
   const list = usePoll(() => api('/api/auth/providers'), 30000);
   const [editing, setEditing] = useState(null); // {} for a new one
   const [deleting, setDeleting] = useState(null);
@@ -80,8 +82,15 @@ export default function SignIn({ session }) {
   const redirect = list.data?.redirectUri;
   return (
     <>
-      <PageHeader title="Sign-in" description={SIGN_IN_HEADER} actions={add} />
-      <SignInTabs current="providers" session={session} />
+      {embedded ? (
+        add && <div className="mb-4 flex justify-end">{add}</div>
+      ) : (
+        <>
+          <PageHeader title="Single sign-on" description={SIGN_IN_HEADER} actions={add} />
+          <SignInTabs current="providers" session={session} />
+        </>
+      )}
+      <RequireSsoSetting session={session} />
       {redirect && (
         <p className="mt-[34px] mb-2 flex flex-wrap items-center gap-2 text-ink-2">
           Register this redirect URI with each provider:
@@ -89,7 +98,7 @@ export default function SignIn({ session }) {
           <CopyButton text={redirect} label="Copy the redirect URI" />
         </p>
       )}
-      <Panel title="Providers" poll={list} empty={(d) => d.items.length === 0} emptyText="No providers. People sign in with local passwords only." emptyAction={add}>
+      <Panel title="Providers" poll={list} empty={(d) => d.items.length === 0} emptyText="No providers. People sign in with local passwords only.">
         {(d) => (
           <Table label="Providers" head={['Name', 'Protocol', 'Address', 'Client ID', 'Users', 'State', ...(manage ? [''] : [])]}>
             {d.items.map((p) => (
@@ -147,105 +156,144 @@ export default function SignIn({ session }) {
   );
 }
 
-// SignInPolicy is Sign-in > Policy: the two switches and the policy numbers, each group saved
-// together by its own button. The server refuses a number outside its range whatever the form
-// allows (ADR 0057); the form's own min and max only save a round trip.
-export function SignInPolicy({ session }) {
+// SignInPolicy is the Security tab (ADR 0057): the sign-in policy split into Password, Session and API
+// groups, each saved on its own. The server refuses a number outside its range whatever the form
+// allows; the form's own min and max only save a round trip. The two sign-in requirement switches
+// moved out to their own tabs (rebrand): requireSso to Single sign-on, requireMfa to MFA.
+export function SignInPolicy({ session, embedded }) {
   const poll = usePoll(() => api('/api/auth/settings'), null);
   const manage = session.can('auth.manage');
   return (
     <>
-      <PageHeader title="Sign-in" description={SIGN_IN_HEADER} />
-      <SignInTabs current="policy" session={session} />
-      <Panel title="Settings" poll={poll}>
-        {(d) => <Switches key={`${d.requireSso}${d.requireMfa}`} d={d} manage={manage} reload={poll.reload} />}
-      </Panel>
-      <Panel title="Policy" poll={poll} className="mt-9">
-        {(d) => <PolicyForm key={JSON.stringify(d)} d={d} manage={manage} reload={poll.reload} />}
-      </Panel>
+      {!embedded && (
+        <>
+          <PageHeader title="Single sign-on" description={SIGN_IN_HEADER} />
+          <SignInTabs current="policy" session={session} />
+        </>
+      )}
+      {POLICY_GROUPS.map((g, i) => (
+        <Panel key={g.id} title={g.title} poll={poll} className={i ? 'mt-9' : ''}>
+          {(d) => <PolicyGroupForm key={g.id} group={g} d={d} manage={manage} reload={poll.reload} />}
+        </Panel>
+      ))}
     </>
   );
 }
 
-function Switches({ d, manage, reload }) {
-  const [form, setForm] = useState({ requireSso: d.requireSso, requireMfa: d.requireMfa });
+// PolicyGroupForm saves one group's slice. A partial PUT merges onto the row (api/sso.go), so each
+// group saves alone without touching the others.
+function PolicyGroupForm({ group, d, manage, reload }) {
+  const [form, setForm] = useState(policyForm(d, group.fields));
   const act = useAction();
   const toast = useToast();
-  const dirty = form.requireSso !== d.requireSso || form.requireMfa !== d.requireMfa;
+  const parsed = policyBody(form, group.fields);
   const submit = async (e) => {
     e.preventDefault();
-    if (!dirty || !(await act.run(() => api('/api/auth/settings', { method: 'PUT', body: form })))) return;
+    if (!parsed.body || !(await act.run(() => api('/api/auth/settings', { method: 'PUT', body: parsed.body })))) return;
+    toast(`${group.title} saved`);
+    reload();
+  };
+  const numbers = group.fields.filter((f) => !f.bool);
+  const bools = group.fields.filter((f) => f.bool);
+  return (
+    <form onSubmit={submit} noValidate>
+      {group.intro && <p className="mb-3.5 max-w-[72ch] text-ink-2">{group.intro}</p>}
+      {numbers.length > 0 && (
+        <div className="grid gap-x-6 sm:grid-cols-2">
+          {numbers.map((f) => (
+            <Field key={f.key} label={f.label} hint={`${f.unit}, ${f.min} to ${f.max}`}>
+              <input type="text" inputMode="numeric" disabled={!manage} value={form[f.key]} onChange={(e) => setForm({ ...form, [f.key]: e.target.value })} />
+            </Field>
+          ))}
+        </div>
+      )}
+      {bools.map((f) => (
+        <label key={f.key} className={CHECK}>
+          <input type="checkbox" disabled={!manage || act.busy} checked={form[f.key]} onChange={(e) => setForm({ ...form, [f.key]: e.target.checked })} />
+          {f.label}
+        </label>
+      ))}
+      {parsed.error && (
+        <p className="mt-1 mb-1 max-w-[72ch] text-bad" role="status">
+          {parsed.error}
+        </p>
+      )}
+      <Diagnostics error={act.error} />
+      {manage && (
+        <button type="submit" className="primary mt-1" disabled={act.busy || Boolean(parsed.error)}>
+          Save {group.title.toLowerCase()}
+        </button>
+      )}
+    </form>
+  );
+}
+
+// RequireToggle is one sign-in requirement switch, saved on its own with a partial PUT.
+function RequireToggle({ field, value, label, hint, manage, reload }) {
+  const [on, setOn] = useState(value);
+  const act = useAction();
+  const toast = useToast();
+  const submit = async (e) => {
+    e.preventDefault();
+    if (on === value || !(await act.run(() => api('/api/auth/settings', { method: 'PUT', body: { [field]: on } })))) return;
     toast('Sign-in settings saved');
     reload();
   };
   return (
     <form onSubmit={submit} noValidate>
       <label className={CHECK}>
-        <input type="checkbox" disabled={!manage || act.busy} checked={form.requireSso} onChange={(e) => setForm({ ...form, requireSso: e.target.checked })} />
-        Require single sign-on for everyone but global Admins
+        <input type="checkbox" disabled={!manage || act.busy} checked={on} onChange={(e) => setOn(e.target.checked)} />
+        {label}
       </label>
-      <p className="-mt-2 mb-3.5 ml-6 max-w-[72ch] text-sm text-ink-2">
-        While a provider is enabled, other users cannot sign in with a password. Admins keep their password for when the provider is down.
-      </p>
-      <label className={CHECK}>
-        <input type="checkbox" disabled={!manage || act.busy} checked={form.requireMfa} onChange={(e) => setForm({ ...form, requireMfa: e.target.checked })} />
-        Require two-step sign-in for local accounts
-      </label>
-      <p className="-mt-2 mb-3.5 ml-6 max-w-[72ch] text-sm text-ink-2">
-        Users who sign in with a password must set up an authenticator app before anything else. Single sign-on users are not asked: their provider decides.
-      </p>
+      <p className="-mt-2 mb-3.5 ml-6 max-w-[72ch] text-sm text-ink-2">{hint}</p>
       <Diagnostics error={act.error} />
       {manage && (
-        <button type="submit" className="primary" disabled={act.busy || !dirty}>
-          Save settings
+        <button type="submit" className="primary" disabled={act.busy || on === value}>
+          Save
         </button>
       )}
     </form>
   );
 }
 
-function PolicyForm({ d, manage, reload }) {
-  const [form, setForm] = useState(policyForm(d));
-  const act = useAction();
-  const toast = useToast();
-  const parsed = policyBody(form);
-  const submit = async (e) => {
-    e.preventDefault();
-    if (!parsed.body || !(await act.run(() => api('/api/auth/settings', { method: 'PUT', body: parsed.body })))) return;
-    toast('Sign-in policy saved');
-    reload();
-  };
+// RequireSsoSetting sits on the Single sign-on tab (rebrand): the requireSso switch that was on the
+// old Policy tab.
+export function RequireSsoSetting({ session }) {
+  const poll = usePoll(() => api('/api/auth/settings'), null);
   return (
-    <form onSubmit={submit} noValidate>
-      <p className="mb-3.5 max-w-[72ch] text-ink-2">
-        These apply to every account at once, from the next request. Each has a smallest and largest value the server accepts: they replaced fixed values, and
-        none of them can be switched off.
-      </p>
-      <div className="grid gap-x-6 sm:grid-cols-2">
-        {POLICY_FIELDS.map((f) => (
-          <Field key={f.key} label={f.label} hint={`${f.unit}, ${f.min} to ${f.max}`}>
-            <input
-              type="text"
-              inputMode="numeric"
-              disabled={!manage}
-              value={form[f.key]}
-              onChange={(e) => setForm({ ...form, [f.key]: e.target.value })}
-            />
-          </Field>
-        ))}
-      </div>
-      {parsed.error && (
-        <p className="mb-1 max-w-[72ch] text-bad" role="status">
-          {parsed.error}
-        </p>
+    <Panel title="Sign-in requirement" poll={poll} className="mb-9">
+      {(d) => (
+        <RequireToggle
+          key={String(d.requireSso)}
+          field="requireSso"
+          value={d.requireSso}
+          manage={session.can('auth.manage')}
+          reload={poll.reload}
+          label="Require single sign-on for everyone but global Admins"
+          hint="While a provider is enabled, other users cannot sign in with a password. Admins keep their password for when the provider is down."
+        />
       )}
-      <Diagnostics error={act.error} />
-      {manage && (
-        <button type="submit" className="primary" disabled={act.busy || Boolean(parsed.error)}>
-          Save policy
-        </button>
+    </Panel>
+  );
+}
+
+// RequireMfaSetting sits on the MFA tab (rebrand): the requireMfa switch that was on the old Policy tab.
+export function RequireMfaSetting({ session }) {
+  const poll = usePoll(() => api('/api/auth/settings'), null);
+  return (
+    <Panel title="MFA requirement" poll={poll} className="mb-9">
+      {(d) => (
+        <RequireToggle
+          key={String(d.requireMfa)}
+          field="requireMfa"
+          value={d.requireMfa}
+          manage={session.can('auth.manage')}
+          reload={poll.reload}
+          label="Require two-step sign-in for local accounts"
+          hint="Users who sign in with a password must set up an authenticator app before anything else. Single sign-on users are not asked: their provider decides."
+        />
       )}
-    </form>
+    </Panel>
   );
 }
 
@@ -253,7 +301,7 @@ function PolicyForm({ d, manage, reload }) {
 // up, the recovery codes left, and Resync and Reset for a holder of users.resetpassword. Your own
 // row has no action: the server refuses the admin paths on your own factor (409 own_account), so
 // My account does it.
-export function SignInTwoStep({ session }) {
+export function SignInTwoStep({ session, embedded }) {
   const users = usePoll(() => everyPage('/api/users'), 15000);
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState(null); // {kind, user}
@@ -270,8 +318,13 @@ export function SignInTwoStep({ session }) {
   const on = (d) => d.items.filter((u) => u.mfaEnabled).length;
   return (
     <>
-      <PageHeader title="Sign-in" description={SIGN_IN_HEADER} />
-      <SignInTabs current="two-step" session={session} />
+      {!embedded && (
+        <>
+          <PageHeader title="Single sign-on" description={SIGN_IN_HEADER} />
+          <SignInTabs current="two-step" session={session} />
+        </>
+      )}
+      {session.can('auth.view') && <RequireMfaSetting session={session} />}
       <Toolbar searchLabel="Search users" search={search} onSearch={setSearch} count={users.data && `${on(users.data)} of ${users.data.items.length} users use two-step sign-in`} />
       <Panel poll={users} empty={(d) => shown(d).length === 0} emptyText="No user matches the search.">
         {(d) => (

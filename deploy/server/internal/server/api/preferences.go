@@ -4,6 +4,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"regexp"
 	"slices"
@@ -15,15 +16,18 @@ import (
 )
 
 // preferences is a user's own settings (ADR 0045). A field the stored document or a PUT leaves
-// out keeps its default, so a new field needs no migration.
+// out keeps its default, so a new field needs no migration. Theme, font and landingPage take the
+// sentinel "org" to mean "follow the organization default" (rebrand R2); the effective value is
+// resolved against the org defaults and locks on the read path.
 type preferences struct {
-	Theme            string `json:"theme"`       // system, light or dark
+	Theme            string `json:"theme"`       // org, system, light or dark
+	Font             string `json:"font"`        // org, geist, montserrat or system
 	Motion           string `json:"motion"`      // system, reduce (animation off) or full (animation on)
-	TimeZone         string `json:"timeZone"`    // "": the browser's, else an IANA name
+	TimeZone         string `json:"timeZone"`    // "": follow org, else an IANA name
 	TimeFormat       string `json:"timeFormat"`  // auto, 12h or 24h
 	Timestamps       string `json:"timestamps"`  // relative or absolute
 	DateFormat       string `json:"dateFormat"`  // medium (15 Oct 2026), iso, dmy or mdy
-	LandingPage      string `json:"landingPage"` // dashboard, pipelines or overview
+	LandingPage      string `json:"landingPage"` // org, dashboard, pipelines or overview
 	DefaultProject   string `json:"defaultProject"`
 	LogWrap          bool   `json:"logWrap"`
 	LogTimestamps    bool   `json:"logTimestamps"`
@@ -34,8 +38,75 @@ type preferences struct {
 }
 
 func defaultPreferences() preferences {
-	return preferences{Theme: "system", Motion: "system", TimeFormat: "auto", Timestamps: "relative", DateFormat: "medium",
-		LandingPage: "dashboard", LogWrap: true, LogFontSize: "normal", PageSize: 50}
+	return preferences{Theme: "org", Font: "org", Motion: "system", TimeFormat: "auto", Timestamps: "relative", DateFormat: "medium",
+		LandingPage: "org", LogWrap: true, LogFontSize: "normal", PageSize: 50}
+}
+
+// orgDefaults is the appearance and regional defaults document stored on org_settings; a missing
+// field falls back to the shipped default.
+type orgDefaults struct {
+	Theme       string `json:"theme"`
+	Font        string `json:"font"`
+	LandingPage string `json:"landingPage"`
+	TimeZone    string `json:"timeZone"`
+	TimeFormat  string `json:"timeFormat"`
+	DateFormat  string `json:"dateFormat"`
+	Timestamps  string `json:"timestamps"`
+}
+
+// overridable are the fields a user may set for themselves when the org leaves them unlocked; the
+// rest of the appearance/regional set is org-only. Each maps to its "follow org" sentinel.
+var overridable = map[string]string{"theme": "org", "font": "org", "landingPage": "org"}
+
+// resolve returns the effective preferences (org defaults under the user's own overrides, honouring
+// the locks) and the lock map the account screen shows. Locked fields always take the org value.
+func resolve(user preferences, def orgDefaults, locks map[string]bool) (preferences, map[string]bool) {
+	eff := user
+	pick := func(field, userVal, orgVal, sentinel string) string {
+		if locks[field] || userVal == sentinel {
+			return orgVal
+		}
+		return userVal
+	}
+	eff.Theme = pick("theme", user.Theme, orDefault(def.Theme, "system"), "org")
+	eff.Font = pick("font", user.Font, orDefault(def.Font, "org"), "org")
+	eff.LandingPage = pick("landingPage", user.LandingPage, orDefault(def.LandingPage, "dashboard"), "org")
+	eff.TimeZone = pick("timeZone", user.TimeZone, def.TimeZone, "")
+	eff.TimeFormat = pick("timeFormat", user.TimeFormat, orDefault(def.TimeFormat, "auto"), "")
+	eff.DateFormat = pick("dateFormat", user.DateFormat, orDefault(def.DateFormat, "medium"), "")
+	eff.Timestamps = pick("timestamps", user.Timestamps, orDefault(def.Timestamps, "relative"), "")
+	lockMap := map[string]bool{}
+	for _, f := range []string{"theme", "font", "landingPage", "timeZone", "timeFormat", "dateFormat", "timestamps"} {
+		lockMap[f] = locks[f]
+	}
+	return eff, lockMap
+}
+
+func orDefault(v, d string) string {
+	if v == "" {
+		return d
+	}
+	return v
+}
+
+// orgPrefContext reads the org appearance/regional defaults and their locks; a brand-new install
+// with no settings row falls back to the shipped defaults with timezone and format locked.
+func (s *Server) orgPrefContext(c *call) (orgDefaults, map[string]bool, error) {
+	var def orgDefaults
+	locks := map[string]bool{"timeZone": true, "timeFormat": true, "dateFormat": true, "timestamps": true}
+	set, err := store.GetOrgSettings(c.ctx(), s.pool)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return def, locks, nil
+		}
+		return def, nil, err
+	}
+	_ = json.Unmarshal(set.Defaults, &def)
+	parsed := map[string]bool{}
+	if json.Unmarshal(set.Locks, &parsed) == nil {
+		locks = parsed
+	}
+	return def, locks, nil
 }
 
 // ianaZone is the shape of a zone name; the browser's Intl judges whether it exists, since the
@@ -47,9 +118,10 @@ func (p preferences) check() error {
 		got  string
 		want []string
 	}{
-		"theme": {p.Theme, []string{"system", "light", "dark"}}, "motion": {p.Motion, []string{"system", "reduce", "full"}},
+		"theme": {p.Theme, []string{"org", "system", "light", "dark"}}, "font": {p.Font, []string{"org", "geist", "montserrat", "system"}},
+		"motion":     {p.Motion, []string{"system", "reduce", "full"}},
 		"timeFormat": {p.TimeFormat, []string{"auto", "12h", "24h"}}, "timestamps": {p.Timestamps, []string{"relative", "absolute"}},
-		"dateFormat": {p.DateFormat, []string{"medium", "iso", "dmy", "mdy"}}, "landingPage": {p.LandingPage, []string{"dashboard", "pipelines", "overview"}},
+		"dateFormat": {p.DateFormat, []string{"medium", "iso", "dmy", "mdy"}}, "landingPage": {p.LandingPage, []string{"org", "dashboard", "pipelines", "overview"}},
 		"logFontSize": {p.LogFontSize, []string{"small", "normal", "large"}},
 	}
 	for name, e := range enum {
@@ -69,17 +141,32 @@ func (p preferences) check() error {
 	return nil
 }
 
-// myPreferences returns the caller's preferences with the defaults under what is stored.
+// prefsResponse is the read shape (rebrand R2): the flat fields are the effective values the whole
+// SPA reads; overrides is the user's own stored choices (with the "org" sentinel) for the account
+// editor; locked says which appearance/regional fields the organization locks.
+type prefsResponse struct {
+	preferences
+	Overrides preferences     `json:"overrides"`
+	Locked    map[string]bool `json:"locked"`
+}
+
+// myPreferences returns the caller's effective preferences (org defaults under their own
+// overrides), their raw overrides and the org lock map.
 func (s *Server) myPreferences(c *call) error {
-	p := defaultPreferences()
+	stored := defaultPreferences()
 	raw, err := store.UserPreferences(c.ctx(), s.pool, c.p.User.ID)
 	if err != nil {
 		return err
 	}
 	if raw != nil {
-		_ = json.Unmarshal(raw, &p) // a document this server wrote; a field it no longer knows is dropped
+		_ = json.Unmarshal(raw, &stored) // a document this server wrote; a field it no longer knows is dropped
 	}
-	writeJSON(c.w, http.StatusOK, p)
+	def, locks, err := s.orgPrefContext(c)
+	if err != nil {
+		return err
+	}
+	eff, lockMap := resolve(stored, def, locks)
+	writeJSON(c.w, http.StatusOK, prefsResponse{preferences: eff, Overrides: stored, Locked: lockMap})
 	return nil
 }
 
@@ -93,9 +180,30 @@ func (s *Server) setMyPreferences(c *call) error {
 	if err := p.check(); err != nil {
 		return err
 	}
+	// A locked field cannot be made a personal override: force it back to its sentinel so a save
+	// never freezes the current org value as the user's own (the account screen hides these anyway).
+	_, locks, err := s.orgPrefContext(c)
+	if err != nil {
+		return err
+	}
+	for field, sentinel := range overridable {
+		if locks[field] {
+			switch field {
+			case "theme":
+				p.Theme = sentinel
+			case "font":
+				p.Font = sentinel
+			case "landingPage":
+				p.LandingPage = sentinel
+			}
+		}
+	}
+	if locks["timeZone"] {
+		p.TimeZone = ""
+	}
 	raw, _ := json.Marshal(p)
 	id := c.p.User.ID
-	err := s.tx(c, func(tx pgx.Tx) error {
+	err = s.tx(c, func(tx pgx.Tx) error {
 		if err := c.hold(tx); err != nil {
 			return err
 		}
@@ -107,6 +215,11 @@ func (s *Server) setMyPreferences(c *call) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(c.w, http.StatusOK, p)
+	def, _, err := s.orgPrefContext(c)
+	if err != nil {
+		return err
+	}
+	eff, lockMap := resolve(p, def, locks)
+	writeJSON(c.w, http.StatusOK, prefsResponse{preferences: eff, Overrides: p, Locked: lockMap})
 	return nil
 }

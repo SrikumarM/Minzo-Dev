@@ -30,7 +30,7 @@ async function shownOnce(page, title, label) {
 }
 
 test('a new token picks existing pools, refuses 400 days, shows once and is revoked by name', async ({ page }) => {
-  await page.goto('/admin/regtokens');
+  await page.goto('/agents/tokens');
   await page.getByRole('button', { name: 'Create token' }).click();
   const form = page.getByRole('dialog', { name: 'Create token' });
   await form.getByLabel(/^Name/).fill('e2e-fleet');
@@ -82,7 +82,7 @@ test('a new token picks existing pools, refuses 400 days, shows once and is revo
 });
 
 test('a token with auto-create also takes a pool name that does not exist yet', async ({ page }) => {
-  await page.goto('/admin/regtokens');
+  await page.goto('/agents/tokens');
   await page.getByRole('button', { name: 'Create token' }).click();
   const form = page.getByRole('dialog', { name: 'Create token' });
   await form.getByLabel(/^Name/).fill('e2e-autoscale');
@@ -101,7 +101,7 @@ test('a token with auto-create also takes a pool name that does not exist yet', 
 });
 
 test('an own-agents-only token shows its value once, lists its agents, is edited, rotates and is revoked by name', async ({ page }) => {
-  await page.goto('/admin/regtokens');
+  await page.goto('/agents/tokens');
   await page.getByRole('button', { name: 'Create token' }).first().click(); // the empty state offers it too
   const form = page.getByRole('dialog', { name: 'Create token' });
   await form.getByLabel(/^Name/).fill('e2e-autoscaler');

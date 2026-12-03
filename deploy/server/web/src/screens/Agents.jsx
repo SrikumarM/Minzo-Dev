@@ -89,14 +89,9 @@ export default function Agents({ session, query: address }) {
     <>
       <PageHeader title="Pools and agents" description="A job runs on an idle agent of the pool its pipeline names." />
       <AgentTabs session={session} current="agents" />
-      <Panel
-        title="Agents"
-        count={agents.data && rows.length}
-        poll={agents}
-        empty={(d) => !filtered && d.items.length === 0}
-        emptyText="No agents. An agent appears here when it registers with a registration token."
-        emptyAction={<a href="/admin/regtokens">Tokens</a>}
-      >
+      {/* The search, pool and status controls stay even with no agents, so the filters read the same
+          whether a pool has agents or not; the inline empty below says which case it is. */}
+      <Panel title="Agents" count={agents.data && rows.length} poll={agents}>
         {() => (
           <>
             <Toolbar searchLabel="Search agents" search={search} onSearch={setSearch}>
@@ -106,9 +101,12 @@ export default function Agents({ session, query: address }) {
             </Toolbar>
             <Tabs label="Status" tabs={STATUS_TABS} value={filter.status} onChange={(status) => setFilter({ ...filter, status })} />
             <Diagnostics error={failed} />
-            {rows.length === 0 && (
-              <Empty>No agents match this search and these filters.</Empty>
-            )}
+            {rows.length === 0 &&
+              (filtered ? (
+                <Empty>No agents match this search and these filters.</Empty>
+              ) : (
+                <Empty action={<a href="/agents/tokens">Tokens</a>}>No agents. An agent appears here when it registers with a registration token.</Empty>
+              ))}
             {rows.length > 0 && (
               <Table label="Agents" head={['Name', 'Status', 'Pool', 'Version', 'Update', 'Last heartbeat', 'Environments', ...(edit || remove || canUpdate ? [''] : [])]}>
                 {rows.map((a) => (

@@ -31,7 +31,7 @@ test('the sidebar item opens the page, which shows an empty state and the instal
   await expect(linux).toContainText(`${base}/download/install-agent.sh`);
   await expect(linux).toContainText('<TOKEN>');
   await expect(page.getByLabel('Windows (elevated PowerShell) install commands', { exact: true })).toContainText(`-Url ${base} -Token <TOKEN>`);
-  await expect(page.getByRole('link', { name: 'Tokens', exact: true }).last()).toHaveAttribute('href', '/admin/regtokens');
+  await expect(page.getByRole('link', { name: 'Tokens', exact: true }).last()).toHaveAttribute('href', '/agents/tokens');
   await page.getByRole('button', { name: 'Copy Linux (run as root) install commands' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Copied' })).toBeVisible();
 });

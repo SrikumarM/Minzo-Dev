@@ -21,7 +21,7 @@ test.describe('the global Admin, with no project', () => {
     await expect(link).toBeVisible();
     await expect(nav(page).getByRole('heading', { level: 2 })).toHaveText(['Agents', 'Administration']);
     await link.click();
-    await expect(page).toHaveURL(at('/admin/projects'));
+    await expect(page).toHaveURL(at('/organization/projects'));
     await expect(h1(page, 'Projects')).toBeVisible();
     await expect(page.getByText('No projects yet. Create one to hold pipelines')).toBeVisible();
     await expect(page.getByRole('button', { name: 'New project' }).first()).toBeVisible();
@@ -40,14 +40,13 @@ test.describe('the global Admin, with no project', () => {
   test('every screen the Admin can reach renders with no project', async ({ page }) => {
     const screens = [
       ['/agents', 'Pools and agents'],
-      ['/admin/regtokens', 'Tokens'],
-      ['/admin/users', 'Users'],
-      ['/admin/sign-in', 'Sign-in'],
-      ['/admin/roles', 'Roles'],
-      ['/admin/projects', 'Projects'],
-      ['/admin/audit', 'Audit log'],
+      ['/agents/tokens', 'Tokens'],
+      ['/user-management/users', 'Users'],
+      ['/organization/sign-in', 'Sign-in'],
+      ['/user-management/roles', 'Roles'],
+      ['/organization/projects', 'Projects'],
+      ['/organization/audit', 'Audit log'],
       ['/guide', 'Guide'],
-      ['/account', 'My account'],
     ];
     for (const [path, title] of screens) {
       await page.goto(at(path));
@@ -81,7 +80,8 @@ test.describe('a user with no role', () => {
     await expect(page.getByText('Ask an administrator to give your account a role in a project.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'New project' })).toHaveCount(0);
     await expect(nav(page).getByRole('link', { name: 'Projects', exact: true })).toHaveCount(0);
-    await expect(nav(page).getByRole('link', { name: 'My account' })).toBeVisible();
+    // My account moved to the account menu at the top-right bar (rebrand), out of the nav.
+    await expect(page.getByRole('button', { name: /^Account menu/ })).toBeVisible();
     await shot(page, 'firstrun-noaccess');
   });
 });

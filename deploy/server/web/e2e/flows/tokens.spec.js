@@ -31,7 +31,7 @@ test.describe('as admin', () => {
   test.use({ storageState: as('admin'), allowCalls: ['409 /api/regtokens/'] });
 
   test('AE5, F1: an expired token renews for 30 days, keeps its row and shows Active', async ({ page }) => {
-    await page.goto('/admin/regtokens');
+    await page.goto('/agents/tokens');
     await expect(row(page, 'e2e-expired')).toContainText('Expired');
     const dialog = await renew(page, 'e2e-expired');
     await expectCentred(page, dialog);
@@ -54,7 +54,7 @@ test.describe('as admin', () => {
   });
 
   test('a preset that would not extend a token is unavailable and the first one that does is chosen', async ({ page }) => {
-    await page.goto('/admin/regtokens');
+    await page.goto('/agents/tokens');
     const dialog = await renew(page, 'e2e-far'); // expires in 200 days
     for (const days of ['7 days', '30 days', '90 days']) await expect(dialog.getByRole('radio', { name: days })).toBeDisabled();
     await expect(dialog.getByRole('radio', { name: '365 days' })).toBeChecked();
@@ -66,7 +66,7 @@ test.describe('as admin', () => {
   });
 
   test('a used-up token says the extension changes its date only', async ({ page }) => {
-    await page.goto('/admin/regtokens');
+    await page.goto('/agents/tokens');
     await expect(row(page, 'e2e-spent')).toContainText('Used up');
     const dialog = await renew(page, 'e2e-spent');
     await expect(dialog.getByText(/used all 1 of its registrations.*date only.*stays used up/)).toBeVisible();
@@ -75,7 +75,7 @@ test.describe('as admin', () => {
   });
 
   test('a revoked token has no actions at all', async ({ page }) => {
-    await page.goto('/admin/regtokens');
+    await page.goto('/agents/tokens');
     await expect(row(page, 'e2e-revoked')).toContainText('Revoked');
     await expect(menu(page, 'e2e-revoked')).toHaveCount(0);
   });
@@ -83,7 +83,7 @@ test.describe('as admin', () => {
   // ADR 0056: a token inside 14 days of its expiry carries the flag beside its state, which is
   // still Active, and the filter matches the flag rather than a label of its own.
   test('a token inside a fortnight of expiry is flagged Expiring soon and still Active', async ({ page }) => {
-    await page.goto('/admin/regtokens');
+    await page.goto('/agents/tokens');
     const soon = row(page, 'e2e-tomorrow');
     await expect(soon).toContainText('Active');
     await expect(soon).toContainText('Expiring soon');
@@ -100,7 +100,7 @@ test.describe('as admin', () => {
   });
 
   test('a revoke that wins the race stays in the dialog as an error and the row turns Revoked', async ({ page, playwright }) => {
-    await page.goto('/admin/regtokens');
+    await page.goto('/agents/tokens');
     const dialog = await renew(page, 'e2e-tomorrow');
     const admin = await asAdmin(playwright);
     const res = await admin.post(`/api/regtokens/${seed().tokens.tomorrow}/revoke`);
@@ -121,7 +121,7 @@ test.describe('with Own scope', () => {
   test.use({ storageState: as('dev.tokens') });
 
   test('AE6: a caller sees and renews only the token they created', async ({ page }) => {
-    await page.goto('/admin/regtokens');
+    await page.goto('/agents/tokens');
     await expect(row(page, 'e2e-own')).toContainText('Active');
     await expect(row(page, 'e2e-expired')).toHaveCount(0);
     await expect(page.getByRole('button', { name: /^More actions for / })).toHaveCount(1);

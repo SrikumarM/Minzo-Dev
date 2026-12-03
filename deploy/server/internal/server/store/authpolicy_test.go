@@ -38,7 +38,13 @@ func TestCheckAuthSettings(t *testing.T) {
 		t.Error("the zero value is accepted")
 	}
 	for _, r := range store.AuthRanges {
-		for _, bad := range []int{r.Min - 1, r.Max + 1, 0, -1} {
+		// r.Min-1 and r.Max+1 are always out of range; 0 and -1 are only invalid for a field whose
+		// floor is above 0 (lockoutThreshold's floor is 0, where 0 means "off").
+		bads := []int{r.Min - 1, r.Max + 1}
+		if r.Min > 0 {
+			bads = append(bads, 0, -1)
+		}
+		for _, bad := range bads {
 			st := store.AuthDefaults
 			*r.Field(&st) = bad
 			err := store.CheckAuthSettings(st)
@@ -67,6 +73,12 @@ func TestCheckAuthSettings(t *testing.T) {
 	st.TokenDefaultDays, st.TokenMaxDays = 90, 30
 	if err := store.CheckAuthSettings(st); err == nil {
 		t.Error("tokenDefaultDays above tokenMaxDays is accepted")
+	}
+	// The shortest password allowed must not be longer than the longest.
+	st = store.AuthDefaults
+	st.PasswordMinLength, st.PasswordMaxLength = 128, 100
+	if err := store.CheckAuthSettings(st); err == nil {
+		t.Error("passwordMinLength above passwordMaxLength is accepted")
 	}
 }
 
@@ -158,6 +170,60 @@ func TestSeedSessionIdle(t *testing.T) {
 		if got != c.want || st.SessionIdleMinutes != c.want {
 			t.Errorf("%v: seeded %d and stored %d, want %d", c.idle, got, st.SessionIdleMinutes, c.want)
 		}
+	}
+}
+
+// TestLoginFailureLockout covers the lockout counters: a failure below the threshold does not lock,
+// reaching it locks for the given minutes, a clear unlocks, and threshold 0 never locks.
+func TestLoginFailureLockout(t *testing.T) {
+	pool := storetest.New(t)
+	u := mustUser(t, pool, "lock.user")
+	for i := 0; i < 2; i++ {
+		if err := store.RecordLoginFailure(ctx, pool, u.ID, 3, 15); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if until, err := store.LockedUntil(ctx, pool, u.ID); err != nil || until.After(time.Now()) {
+		t.Fatalf("locked below the threshold: %v, %v", until, err)
+	}
+	if err := store.RecordLoginFailure(ctx, pool, u.ID, 3, 15); err != nil {
+		t.Fatal(err)
+	}
+	until, err := store.LockedUntil(ctx, pool, u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Until(until); d < 14*time.Minute || d > 16*time.Minute {
+		t.Errorf("locked for %v, want about 15 minutes", d)
+	}
+	if err := store.ClearLoginFailures(ctx, pool, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	if until, _ := store.LockedUntil(ctx, pool, u.ID); until.After(time.Now()) {
+		t.Error("still locked after a clear")
+	}
+	// An expired lock is a fresh start: lock, let the lock expire, and one more failure must not
+	// re-lock (the count resets), so a user gets the full threshold again after a lock ends.
+	for i := 0; i < 3; i++ {
+		store.RecordLoginFailure(ctx, pool, u.ID, 3, 15)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE users SET locked_until = now() - interval '1 minute' WHERE id = $1", u.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RecordLoginFailure(ctx, pool, u.ID, 3, 15); err != nil {
+		t.Fatal(err)
+	}
+	if until, _ := store.LockedUntil(ctx, pool, u.ID); until.After(time.Now()) {
+		t.Error("re-locked by the first failure after a lock expired")
+	}
+	store.ClearLoginFailures(ctx, pool, u.ID)
+	for i := 0; i < 5; i++ {
+		if err := store.RecordLoginFailure(ctx, pool, u.ID, 0, 15); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if until, _ := store.LockedUntil(ctx, pool, u.ID); until.After(time.Now()) {
+		t.Error("locked with threshold 0 (lockout off)")
 	}
 }
 

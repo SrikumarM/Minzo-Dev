@@ -10,36 +10,37 @@ test.use({ storageState: as('admin') });
 
 test('an admin adds a provider and a new person signs in with it', async ({ page, browser }) => {
   try {
-    // the tab address of ADR 0052 opens the screen again
+    // the retired Users tab address of ADR 0052 opens the Sign-in tab under Organization preferences
     await page.goto('/admin/users/sso');
-    await expect(page).toHaveURL(/\/admin\/sign-in$/);
+    await expect(page).toHaveURL(/\/organization\/sign-in$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Sign-in' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Providers' })).toHaveAttribute('aria-current', 'page');
     await expect(page.getByRole('link', { name: 'Two-step' })).toBeVisible();
     await expect(page.getByText('/api/auth/oidc/callback')).toBeVisible();
 
-    // Policy: each number says its range, a value under a floor never leaves the page, and a
-    // change inside the range saves. Only the per-user login limit is moved and put back, because
-    // the policy is one row every other flow signs in against.
+    // Policy: three groups (Password, Session, API), each saved on its own (rebrand). A number under
+    // a floor never leaves its group, and a change inside the range saves. Only the per-user login
+    // limit is moved and put back, because the policy is one row every other flow signs in against.
+    // The two requirement switches moved off Policy to their own tabs, so they are not here.
     await page.getByRole('link', { name: 'Policy' }).click();
-    await expect(page).toHaveURL(/\/admin\/sign-in\/policy$/);
-    await expect(page.getByLabel('Require two-step sign-in for local accounts')).not.toBeChecked();
+    await expect(page).toHaveURL(/\/organization\/sign-in\/policy$/);
+    await expect(page.getByLabel('Require two-step sign-in for local accounts')).toHaveCount(0);
     const shortest = page.getByLabel('Shortest password allowed');
     await expect(shortest).toHaveValue('12');
     await shortest.fill('8');
     await expect(page.getByText('Shortest password allowed must be a whole number from 12 to 128.')).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Save policy' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Save password policy' })).toBeDisabled();
     await shortest.fill('12');
     const attempts = page.getByLabel('Sign-in attempts a minute for one user from anywhere');
     await attempts.fill('60');
-    await page.getByRole('button', { name: 'Save policy' }).click();
-    await expect(page.getByText('Sign-in policy saved')).toBeVisible();
+    await page.getByRole('button', { name: 'Save session policy' }).click();
+    await expect(page.getByText('Session policy saved')).toBeVisible();
     await shot(page, 'sign-in-policy');
     await page.getByLabel('Sign-in attempts a minute for one user from anywhere').fill('50');
-    await page.getByRole('button', { name: 'Save policy' }).click();
+    await page.getByRole('button', { name: 'Save session policy' }).click();
     await expect(page.getByRole('link', { name: 'Providers' })).toBeVisible();
     await page.getByRole('link', { name: 'Providers' }).click();
-    await expect(page).toHaveURL(/\/admin\/sign-in$/);
+    await expect(page).toHaveURL(/\/organization\/sign-in$/);
     // the header's button; the empty list repeats it
     await page.getByRole('button', { name: 'Add provider' }).first().click();
     const form = page.getByRole('dialog', { name: 'Add provider' });
@@ -71,7 +72,7 @@ test('an admin adds a provider and a new person signs in with it', async ({ page
     await expect(visitor.getByRole('navigation').getByText('Sso User')).toBeVisible();
     await context.close();
 
-    await page.goto('/admin/users');
+    await page.goto('/user-management/users');
     await expect(page.getByText('sso.user', { exact: true })).toBeVisible();
   } finally {
     // the other flows expect a sign-in page without provider buttons

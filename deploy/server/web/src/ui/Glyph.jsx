@@ -9,6 +9,7 @@ import {
   Ban,
   Bell,
   BookOpen,
+  Building2,
   Archive,
   Cable,
   Check,
@@ -58,6 +59,7 @@ import {
 const GLYPHS = {
   retention: Archive,
   'retention-defaults': Settings2,
+  organization: Building2,
   backups: DatabaseBackup,
   'sign-in': LockKeyhole,
   dashboard: LayoutDashboard,

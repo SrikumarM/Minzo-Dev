@@ -87,7 +87,7 @@ export default function Downloads() {
           Quick install
         </h2>
         <p className="mb-3 max-w-[72ch] text-ink-2">
-          Replace &lt;TOKEN&gt; with a registration token from <a href="/admin/regtokens">Tokens</a> and &lt;POOL&gt; with the pool it allows. The script
+          Replace &lt;TOKEN&gt; with a registration token from <a href="/agents/tokens">Tokens</a> and &lt;POOL&gt; with the pool it allows. The script
           downloads the agent from this server and checks its SHA-256.
         </p>
         {[['Linux (run as root)', cmds.linux], ['Windows (elevated PowerShell)', cmds.windows]].map(([title, text]) => (

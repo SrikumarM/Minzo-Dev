@@ -130,7 +130,7 @@ func (s *Server) claimSetup(c *call) error {
 	if err != nil {
 		return err
 	}
-	if err := checkPassword("password", b.Password, st.PasswordMinLength); err != nil {
+	if err := checkPassword("password", b.Password, st); err != nil {
 		return err
 	}
 	hash, err := auth.HashPassword(c.ctx(), b.Password)

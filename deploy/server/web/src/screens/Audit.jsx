@@ -6,7 +6,7 @@
 // both relative and absolute, a row that opens to the event's details (the changes as a before/after
 // table, the other data, the raw JSON), Load more, and Export CSV of everything the filters keep.
 // Only an action area (approval.*) and the search are applied by the SPA, to the pages loaded.
-// /admin/audit?row=<id> opens the list at that row, the chain's first broken row.
+// /organization/audit?row=<id> opens the list at that row, the chain's first broken row.
 import { Fragment, useId, useState } from 'react';
 import { api } from '../lib/api.js';
 import { auditAction, auditRows, rowCursor } from '../lib/admin.js';
@@ -80,7 +80,7 @@ function Chain({ chain }) {
         <>
           <Chip lamp="failed">Broken</Chip> {c.break.kind[0].toUpperCase() + c.break.kind.slice(1)}
           {c.break.seq != null && ` at sequence ${n(c.break.seq)}`}.{' '}
-          {c.break.rowId != null && <a href={`/admin/audit?row=${c.break.rowId}`}>Show the first broken row</a>} Checked <Time iso={c.checkedAt} />.
+          {c.break.rowId != null && <a href={`/organization/audit?row=${c.break.rowId}`}>Show the first broken row</a>} Checked <Time iso={c.checkedAt} />.
         </>
       )}
       {c.state === 'unchecked' && (
@@ -269,7 +269,7 @@ export default function Audit({ session, query: params }) {
       )}
       {row && (
         <p className="mb-3 text-ink-2">
-          Showing events from row {row} down. <a href="/admin/audit">Show the newest</a>
+          Showing events from row {row} down. <a href="/organization/audit">Show the newest</a>
         </p>
       )}
       <Panel

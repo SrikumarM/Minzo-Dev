@@ -43,7 +43,7 @@ func (s *Server) changePassword(c *call) error {
 	if err != nil {
 		return err
 	}
-	if err := checkPassword("newPassword", b.NewPassword, st.PasswordMinLength); err != nil {
+	if err := checkPassword("newPassword", b.NewPassword, st); err != nil {
 		return err
 	}
 	if b.NewPassword == b.CurrentPassword {

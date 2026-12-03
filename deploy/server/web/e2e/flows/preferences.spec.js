@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// My account > Preferences (ADR 0045): the choices are saved on the server and applied at once and
+// My account popup > Preferences (ADR 0045): the choices are saved on the server and applied at once and
 // after a reload; the animation choice brings the running spinner back when the system asks for
 // reduced motion; the landing page and default project decide where sign-in lands; times follow
 // the chosen zone and style. Every test puts the admin's preferences back to the defaults, since
@@ -41,8 +41,21 @@ async function openJobs(page) {
 }
 const animation = (el) => el.evaluate((x) => getComputedStyle(x).animationName);
 
+// My account is a popup (rebrand), opened from the account menu at the top-right; openPrefs also
+// switches it to the Preferences tab.
+async function openAccount(page) {
+  await page.goto('/');
+  await page.getByRole('button', { name: /^Account menu/ }).click();
+  await page.getByRole('button', { name: 'My account' }).click();
+  await expect(page.getByRole('dialog', { name: 'My account' })).toBeVisible();
+}
+async function openPrefs(page) {
+  await openAccount(page);
+  await page.getByRole('group', { name: 'Account views' }).getByRole('button', { name: 'Preferences' }).click();
+}
+
 test('the Preferences tab saves, applies the theme and survives a reload', async ({ page }) => {
-  await page.goto('/account?tab=preferences');
+  await openPrefs(page);
   const form = page.getByRole('form', { name: 'Preferences' });
   await expect(form.getByRole('button', { name: 'Save preferences' })).toBeDisabled();
   await form.getByLabel('Theme').selectOption('dark');
@@ -51,16 +64,17 @@ test('the Preferences tab saves, applies the theme and survives a reload', async
   await expect(page.getByText('Preferences saved')).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.reload();
+  // The choice is saved on the server, so it holds after a reload closes the popup.
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  // Reopening the popup lands on the Account tab (its default), where the API tokens show.
+  await openAccount(page);
+  await expect(page.getByRole('heading', { name: 'API tokens' })).toBeVisible();
   await page.getByRole('group', { name: 'Account views' }).getByRole('button', { name: 'Preferences' }).click();
   await expect(page.getByLabel('Theme')).toHaveValue('dark');
-  // The Account tab is still the default address.
-  await page.goto('/account');
-  await expect(page.getByRole('heading', { name: 'API tokens' })).toBeVisible();
 });
 
 test('a personal destination is added with its events, test-sent and deleted', async ({ page }) => {
-  await page.goto('/account?tab=preferences');
+  await openPrefs(page);
   const section = page.getByRole('region', { name: 'Notifications for runs I queued' });
   await expect(section).not.toContainText('nothing is sent');
   await section.getByRole('button', { name: 'Add destination' }).click();

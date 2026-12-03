@@ -33,7 +33,7 @@ test('AE2: /p/MIXED-CASE becomes the stored spelling and the project loads', asy
 });
 
 test('AE1: a project that differs only by case is refused, and its hint says names ignore case', async ({ page }) => {
-  await page.goto('/admin/projects');
+  await page.goto('/organization/projects');
   await page.getByRole('button', { name: 'New project' }).click();
   const dialog = page.getByRole('dialog', { name: 'New project' });
   await expect(dialog.getByText('Names ignore case')).toBeVisible();
@@ -61,7 +61,7 @@ test('an environment that differs only by case is refused', async ({ page }) => 
 });
 
 test('searching Projects finds Mixed-Case by mixed', async ({ page }) => {
-  await page.goto('/admin/projects');
+  await page.goto('/organization/projects');
   await page.getByRole('searchbox', { name: 'Search projects' }).fill('mixed');
   const table = page.getByRole('region', { name: 'Projects' });
   await expect(table.getByRole('link')).toHaveText(['Mixed-Case']);

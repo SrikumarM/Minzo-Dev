@@ -35,7 +35,7 @@ const labels = ({ groups, bottom }) => [
   ...bottom.map((i) => `-: ${i.label}`),
 ];
 
-test('AE20: Own in web sees Dashboard, Pipelines, Guide and My account only', () => {
+test('AE20: Own in web sees Dashboard, Pipelines and Guide only', () => {
   // GET /api/me effective for a user whose only assignment is the built-in Own role in web.
   const effective = {
     global: { 'guide.view': 'all' },
@@ -51,12 +51,12 @@ test('AE20: Own in web sees Dashboard, Pipelines, Guide and My account only', ()
     },
   };
   const nav = sidebar(CATALOGUE, effective, 'web');
-  assert.deepEqual(labels(nav), ['-: Dashboard', 'Delivery: Pipelines', '-: Guide', '-: My account']);
+  assert.deepEqual(labels(nav), ['-: Dashboard', 'Delivery: Pipelines', '-: Guide']);
   assert.deepEqual(
     nav.groups.flatMap((g) => g.items.map((i) => i.href)),
     ['/p/web', '/p/web/pipelines'],
   );
-  assert.equal(nav.groups.some((g) => ['Agents', 'Project settings', 'Administration'].includes(g.label)), false);
+  assert.equal(nav.groups.some((g) => ['Agents', 'Project settings', 'User management', 'Organization'].includes(g.label)), false);
 });
 
 test('a Viewer sees the Agents group with Pools and agents only, and every other screen', () => {
@@ -70,13 +70,12 @@ test('a Viewer sees the Agents group with Pools and agents only, and every other
     'Agents: Downloads',
     'Project settings: Connections',
     'Project settings: Library',
-    'Administration: Projects',
-    'Administration: Users',
-    'Administration: Sign-in',
-    'Administration: Roles',
-    'Administration: Audit log',
+    'User management: Users',
+    'User management: Roles',
+    'Organization: Organization preferences',
+    'Organization: Projects',
+    'Organization: Audit log',
     '-: Guide',
-    '-: My account',
   ]);
   assert.deepEqual(
     nav.groups.find((g) => g.label === 'Agents').items.map((i) => i.href),
@@ -85,11 +84,11 @@ test('a Viewer sees the Agents group with Pools and agents only, and every other
   assert.equal(labels(nav).some((l) => l.includes('Tasks')), false, 'the Tasks screen is gone');
 });
 
-test('group ids and order: the Dashboard, Delivery, Agents, Project settings, Administration; no Projects group', () => {
+test('group ids and order: Dashboard, Delivery, Agents, Project settings, User management, Organization; no Projects group', () => {
   const nav = sidebar(CATALOGUE, { global: all(VIEWS), projects: {} }, 'web');
   assert.deepEqual(
     nav.groups.map((g) => [g.id, g.label]),
-    [['top', null], ['delivery', 'Delivery'], ['agents', 'Agents'], ['settings', 'Project settings'], ['admin', 'Administration']],
+    [['top', null], ['delivery', 'Delivery'], ['agents', 'Agents'], ['settings', 'Project settings'], ['user-management', 'User management'], ['organization', 'Organization']],
   );
   assert.equal(labels(nav).some((l) => l.includes('All projects')), false);
   assert.deepEqual(nav.groups.find((g) => g.id === 'delivery').items[0].routes, ['pipelines', 'pipelines-new', 'pipeline', 'pipeline-edit']);
@@ -136,20 +135,19 @@ test('a global Admin with no project still reaches Projects, and no project scre
     'Agents: Pools and agents',
     'Agents: Tokens',
     'Agents: Downloads',
-    'Administration: Projects',
-    'Administration: Users',
-    'Administration: Sign-in',
-    'Administration: Roles',
-    'Administration: Audit log',
+    'User management: Users',
+    'User management: Roles',
+    'Organization: Organization preferences',
+    'Organization: Projects',
+    'Organization: Audit log',
     '-: Guide',
-    '-: My account',
   ]);
-  const projects = nav.groups.find((g) => g.id === 'admin').items[0];
-  assert.deepEqual([projects.href, projects.routes], ['/admin/projects', ['projects']]);
+  const projects = nav.groups.find((g) => g.id === 'organization').items.find((i) => i.href === '/organization/projects');
+  assert.deepEqual([projects.href, projects.routes], ['/organization/projects', ['projects']]);
 });
 
 test('Projects needs projects.view: create alone, or a role in one project, does not show it', () => {
-  const admin = (effective) => labels(sidebar(CATALOGUE, effective, 'web')).includes('Administration: Projects');
+  const admin = (effective) => labels(sidebar(CATALOGUE, effective, 'web')).includes('Organization: Projects');
   assert.equal(admin({ global: all(['projects.view']), projects: {} }), true);
   assert.equal(admin({ global: all(['projects.create']), projects: {} }), false);
   assert.equal(admin({ global: {}, projects: { web: all(['projects.view', 'pipelines.view']) } }), false, 'projects.view is judged globally');
@@ -165,7 +163,7 @@ test('parse keeps only what it understands: bad JSON, unknown ids and wrong type
   const none = { rail: false, closed: [] };
   for (const raw of [null, undefined, 'not json', '{', 7, [], { closed: 'delivery' }]) assert.deepEqual(parse(raw), none, String(raw));
   assert.deepEqual(parse({ v: 1, rail: true, closed: ['delivery', 'nope', 'delivery', 'top', 'projects'] }), { rail: true, closed: ['delivery'] });
-  assert.deepEqual(parse('{"rail":true,"closed":["admin"]}'), { rail: true, closed: ['admin'] });
+  assert.deepEqual(parse('{"rail":true,"closed":["organization"]}'), { rail: true, closed: ['organization'] });
   assert.deepEqual(parse({ rail: 'yes' }), none);
 });
 
@@ -181,9 +179,9 @@ test('toggleGroup and toggleRail round-trip, and an unknown id changes nothing',
   assert.deepEqual(toggleRail(toggleRail(s0)), s0);
 });
 
-test('a user with no assignment sees no Guide and still sees My account', () => {
+test('a user with no assignment sees an empty nav (My account is the account card, not a nav item)', () => {
   const nav = sidebar(CATALOGUE, { global: {}, projects: {} }, undefined);
-  assert.deepEqual(labels(nav), ['-: My account']);
+  assert.deepEqual(labels(nav), []);
 });
 
 test('project screens follow the project assignment over the global one, and need a project', () => {
@@ -194,23 +192,24 @@ test('project screens follow the project assignment over the global one, and nee
   assert.equal(items('web').includes('Delivery: Pipelines'), true);
   assert.equal(items('api').includes('Delivery: Environments'), true);
   // Global screens stay on the global assignment.
-  assert.equal(items('web').includes('Administration: Users'), true);
+  assert.equal(items('web').includes('User management: Users'), true);
   // With no project there is no project screen to link to.
   assert.equal(items(undefined).includes('Delivery: Pipelines'), false);
 });
 
-test('auth.view alone shows Sign-in; users.view alone shows it on the Two-step tab', () => {
+test('auth.view or users.view reaches Organization preferences, where Single sign-on and Two-step are folded in as tabs', () => {
+  // Sign-in is no longer a sidebar item; its catalogue screen is owned by Organization preferences
+  // through `also` (rebrand R1). auth.view alone, or users.view alone (the Two-step tab), reaches it.
   const cat = [...CATALOGUE, { id: 'auth.view', screen: 'Sign-in', judged: 'global' }];
   const items = (effective) => sidebar(cat, effective, undefined).groups.flatMap((g) => g.items).map((i) => [i.label, i.href]);
-  assert.deepEqual(items({ global: { 'auth.view': 'all' }, projects: {} }), [['Sign-in', '/admin/sign-in']]);
-  // users.view reaches the Two-step tab only, so the item opens there.
+  assert.deepEqual(items({ global: { 'auth.view': 'all' }, projects: {} }), [['Organization preferences', '/organization']]);
   assert.deepEqual(items({ global: { 'users.view': 'all' }, projects: {} }), [
-    ['Users', '/admin/users'],
-    ['Sign-in', '/admin/sign-in/two-step'],
+    ['Users', '/user-management/users'],
+    ['Organization preferences', '/organization'],
   ]);
   assert.deepEqual(items({ global: { 'auth.view': 'all', 'users.view': 'all' }, projects: {} }), [
-    ['Users', '/admin/users'],
-    ['Sign-in', '/admin/sign-in'],
+    ['Users', '/user-management/users'],
+    ['Organization preferences', '/organization'],
   ]);
 });
 

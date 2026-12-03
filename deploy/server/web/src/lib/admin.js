@@ -109,34 +109,63 @@ export function tokenState(t, now) {
 // expiry plus days, which is the server's rule too).
 export const renewExpiry = (days, now) => new Date(now + days * 86400000).toISOString();
 
-// POLICY_FIELDS are the sign-in policy's numbers (Administration > Sign-in > Policy, ADR 0057),
-// in the order the tab shows them. min and max repeat store.AuthRanges, which the route refuses
-// outside and the table's CHECK constraints refuse again: the form only saves the person a round
-// trip. Each one replaced a constant nobody could weaken, so min is a floor, not a suggestion.
-export const POLICY_FIELDS = [
+// The sign-in policy's settings (Organization preferences > Security, ADR 0057), split into three
+// groups each saved on its own: passwords, sessions and sign-ins, and API tokens. A field is a number
+// (min/max from store.AuthRanges, which the route and the table's CHECK constraints refuse outside) or
+// a bool (a toggle). min/max repeat the server's floors so the form only saves a round trip.
+export const PASSWORD_FIELDS = [
   { key: 'passwordMinLength', label: 'Shortest password allowed', unit: 'characters', min: 12, max: 128 },
+  { key: 'passwordMaxLength', label: 'Longest password allowed', unit: 'characters', min: 16, max: 256 },
+  { key: 'passwordMinUnique', label: 'Fewest distinct characters', unit: 'characters, 1 turns the check off', min: 1, max: 64 },
+  { key: 'passwordRequireUpper', label: 'Require an uppercase letter', bool: true },
+  { key: 'passwordRequireLower', label: 'Require a lowercase letter', bool: true },
+  { key: 'passwordRequireDigit', label: 'Require a digit', bool: true },
+  { key: 'passwordRequireSymbol', label: 'Require a symbol', bool: true },
+];
+export const SESSION_FIELDS = [
   { key: 'sessionIdleMinutes', label: 'Sign out after no use for', unit: 'minutes', min: 5, max: 10080 },
   { key: 'sessionAbsoluteHours', label: 'Sign out after sign-in, however active', unit: 'hours', min: 1, max: 720 },
-  { key: 'tokenDefaultDays', label: 'A new token expires after', unit: 'days, unless another lifetime is asked for', min: 1, max: 365 },
-  { key: 'tokenMaxDays', label: 'Longest token lifetime', unit: 'days', min: 1, max: 365 },
+  { key: 'lockoutThreshold', label: 'Lock an account after failed sign-ins', unit: 'attempts, 0 turns lockout off', min: 0, max: 100 },
+  { key: 'lockoutMinutes', label: 'Keep a locked account locked for', unit: 'minutes', min: 1, max: 10080 },
   { key: 'loginLimitAddress', label: 'Sign-in attempts a minute from one address', unit: 'attempts', min: 1, max: 100 },
   { key: 'loginLimitUserAddress', label: 'Sign-in attempts a minute for one user from one address', unit: 'attempts', min: 1, max: 100 },
   { key: 'loginLimitUser', label: 'Sign-in attempts a minute for one user from anywhere', unit: 'attempts', min: 1, max: 1000 },
 ];
+export const API_FIELDS = [
+  { key: 'tokenDefaultDays', label: 'A new token expires after', unit: 'days, unless another lifetime is asked for', min: 1, max: 365 },
+  { key: 'tokenMaxDays', label: 'Longest token lifetime', unit: 'days', min: 1, max: 365 },
+];
 
-// policyForm is the form text of the settings answer.
-export const policyForm = (settings) => Object.fromEntries(POLICY_FIELDS.map((f) => [f.key, String(settings?.[f.key] ?? '')]));
+export const POLICY_GROUPS = [
+  { id: 'password', title: 'Password policy', intro: 'Rules every password must meet, checked when a password is chosen or changed.', fields: PASSWORD_FIELDS },
+  { id: 'session', title: 'Session policy', intro: 'How sign-ins, lockout and sessions behave. These apply to every account from the next request.', fields: SESSION_FIELDS },
+  { id: 'api', title: 'API policy', intro: 'The lifetime of API tokens.', fields: API_FIELDS },
+];
 
-// policyBody reads the form: {body} of the numbers, or {error} naming the first field outside its
-// range.
-export function policyBody(form) {
+// POLICY_FIELDS is the flat list of every field, kept for callers that read all of them.
+export const POLICY_FIELDS = [...PASSWORD_FIELDS, ...SESSION_FIELDS, ...API_FIELDS];
+
+// policyForm is the form state for a group's fields (a bool stays a bool, a number becomes its text).
+export const policyForm = (settings, fields = POLICY_FIELDS) =>
+  Object.fromEntries(fields.map((f) => [f.key, f.bool ? Boolean(settings?.[f.key]) : String(settings?.[f.key] ?? '')]));
+
+// policyBody reads a group's form: {body} of its values, or {error} naming the first number outside its
+// range. A cross-field check runs only when both of its fields are in this group.
+export function policyBody(form, fields = POLICY_FIELDS) {
   const body = {};
-  for (const f of POLICY_FIELDS) {
+  for (const f of fields) {
+    if (f.bool) {
+      body[f.key] = Boolean(form[f.key]);
+      continue;
+    }
     const n = Number(String(form[f.key] ?? '').trim());
     if (!Number.isInteger(n) || n < f.min || n > f.max) return { error: `${f.label} must be a whole number from ${f.min} to ${f.max}.` };
     body[f.key] = n;
   }
-  if (body.tokenDefaultDays > body.tokenMaxDays) return { error: 'A new token’s lifetime must not be longer than the longest token lifetime.' };
+  if (body.tokenDefaultDays != null && body.tokenMaxDays != null && body.tokenDefaultDays > body.tokenMaxDays)
+    return { error: 'A new token’s lifetime must not be longer than the longest token lifetime.' };
+  if (body.passwordMinLength != null && body.passwordMaxLength != null && body.passwordMinLength > body.passwordMaxLength)
+    return { error: 'The shortest password allowed must not be longer than the longest.' };
   return { body };
 }
 

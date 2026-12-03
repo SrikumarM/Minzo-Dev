@@ -32,8 +32,13 @@ func TestMyPreferences(t *testing.T) {
 	if saved["theme"] != "dark" || saved["pageSize"] != float64(100) {
 		t.Fatalf("saved %v", saved)
 	}
-	if g := get(alice); g["motion"] != "full" || g["timeZone"] != "Asia/Jakarta" || g["landingPage"] != "pipelines" || g["logWrap"] != true {
+	// timeZone is an organization-locked field (rebrand R2): a user's save of it is ignored, so the
+	// effective value stays the org default (empty here). landingPage and motion are not locked.
+	if g := get(alice); g["motion"] != "full" || g["timeZone"] != "" || g["landingPage"] != "pipelines" || g["logWrap"] != true {
 		t.Fatalf("alice reads %v", g)
+	}
+	if locked := get(alice)["locked"].(map[string]any); locked["timeZone"] != true || locked["landingPage"] != false {
+		t.Fatalf("lock map %v", locked)
 	}
 	if g := get(bob); g["theme"] != "system" || g["defaultProject"] != "" {
 		t.Fatalf("bob reads alice's preferences: %v", g)

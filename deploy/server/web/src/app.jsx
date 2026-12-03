@@ -19,7 +19,7 @@ import { Tip } from './ui/Tip.jsx';
 import { Toasts } from './ui/Toast.jsx';
 import Login, { ChoosePassword, SetUpTwoStep } from './screens/Login.jsx';
 import Signup from './screens/Signup.jsx';
-import Account from './screens/Account.jsx';
+import { MyAccount } from './screens/Account.jsx';
 import NotFound from './screens/NotFound.jsx';
 import Dashboard from './screens/Dashboard.jsx';
 import Overview from './screens/Overview.jsx';
@@ -44,11 +44,13 @@ import Retention, { RetentionDefault } from './screens/Retention.jsx';
 import BackupJobs, { BackupDestinations, BackupOverview } from './screens/Backups.jsx';
 import SignIn, { SignInPolicy, SignInTwoStep } from './screens/SignIn.jsx';
 import Users from './screens/Users.jsx';
+import OrgPreferences from './screens/OrgPreferences.jsx';
 import Roles from './screens/Roles.jsx';
 import Projects, { NewProject } from './screens/Projects.jsx';
 import Audit from './screens/Audit.jsx';
 import Guide from './screens/Guide.jsx';
 import { everyPage, seesApprovals } from './lib/dashboard.js';
+import { useIdentity } from './lib/identity.js';
 
 export const WORDMARK = 'Minzo Dev';
 // BRAND sets the wordmark beside the mark, in the sidebar and on the sign-in page: bold at the
@@ -67,7 +69,6 @@ export const BRAND = 'flex items-center gap-2.5 px-2 text-lg font-bold tracking-
 //            so a new project reaches the sidebar and a changed role the menus
 // useSession() returns the same session object.
 const SCREENS = {
-  account: Account,
   overview: Overview,
   dashboard: Dashboard,
   pipelines: Pipelines,
@@ -94,6 +95,7 @@ const SCREENS = {
   'backup-destinations': BackupDestinations,
   'backup-jobs': BackupJobs,
   users: Users,
+  organization: OrgPreferences,
   'sign-in': SignIn,
   'sign-in-two-step': SignInTwoStep,
   'sign-in-policy': SignInPolicy,
@@ -165,6 +167,9 @@ export default function App() {
     away = landing(route.query.get('next'), session.projects, remembered(), session.prefs);
   } else if (signedIn) {
     away = redirect(route.path, session.projects, remembered());
+    // A relocated address keeps its query and hash (e.g. /admin/audit?row=5 → /organization/audit?row=5);
+    // the /approvals redirect builds its own ?tab=reviews, so leave a result that already has a query.
+    if (away && !away.includes('?') && away !== '/') away += location.search + location.hash;
     // A project typed in another case becomes its stored spelling before any screen reads it (R4).
     const spelled = canonicalProject(route.path, session.projects);
     if (!away && spelled !== route.path) away = spelled + location.search + location.hash;
@@ -235,6 +240,13 @@ const ROW =
 const ROW_OPEN = `${ROW} justify-between px-2.5 py-1`;
 const ROW_RAIL = `${ROW} mx-auto size-10 justify-center p-0`;
 // the initials of a name: the first letters of its first and last word, or the first two of a single word
+// Mark is the product mark beside the wordmark: the uploaded logo when the organization set one
+// (rebrand R3), else the house-drawn Minzo mark.
+function Mark({ logoUrl }) {
+  if (logoUrl) return <img src={logoUrl} alt="" className="size-[22px] rounded-[5px] object-cover" />;
+  return <Glyph name="mark" />;
+}
+
 const initials = (name) => {
   const words = name.trim().split(/\s+/);
   return (words.length > 1 ? [...words[0]][0] + [...words.at(-1)][0] : [...words[0]].slice(0, 2).join('')).toUpperCase();
@@ -320,6 +332,7 @@ function NavGroup({ group, rail, first, open, onToggle, route, count }) {
 
 function Shell({ route, session, onSignedOut, children }) {
   const { me, projects, catalogue } = session;
+  const { appName, logoUrl } = useIdentity();
   const [picked, setPicked] = useState(remembered);
   const [navOpen, setNavOpen] = useState(false);
   // A user who never moved the sidebar gets the starting state they chose in Preferences.
@@ -328,7 +341,7 @@ function Shell({ route, session, onSignedOut, children }) {
     return kept ? parse(kept) : { ...parse(null), rail: session.prefs.sidebarCollapsed };
   });
   const [signOutError, setSignOutError] = useState(null);
-  const [userMenu, setUserMenu] = useState(false);
+  const [myAccount, setMyAccount] = useState(false);
   const [edges, setEdges] = useState({ top: false, bottom: false });
   const mainRef = useRef(null);
   const [maintenance, setMaintenance] = useState(false);
@@ -339,7 +352,6 @@ function Shell({ route, session, onSignedOut, children }) {
   }, []);
   const menuRef = useRef(null);
   const scroller = useRef(null);
-  const userRef = useRef(null);
   const first = useRef(true);
   const wide = useWide();
   const rail = navState.rail && wide;
@@ -420,9 +432,10 @@ function Shell({ route, session, onSignedOut, children }) {
         </button>
         {/* not a link: Tab from Menu goes straight into the opened sidebar, which has the home link */}
         <span className={BRAND}>
-          <Glyph name="mark" />
-          {WORDMARK}
+          <Mark logoUrl={logoUrl} />
+          {appName}
         </span>
+        <RightControls className="ml-auto" name={name} onAccount={() => setMyAccount(true)} onSignOut={signOut} signOutError={signOutError} />
       </header>
       {navOpen && <div className="fixed inset-0 z-40 bg-scrim shell:hidden" onClick={closeNav} />}
       <nav
@@ -439,29 +452,23 @@ function Shell({ route, session, onSignedOut, children }) {
       >
         <div className={`flex shrink-0 items-center ${rail ? 'flex-col gap-1' : 'justify-between gap-2'}`}>
           {rail ? (
-            // The mark is the rail's expand control: a second button under it read as another nav
-            // icon. Hover or focus swaps the mark for the panel glyph, so the affordance is there
-            // without a row of its own. The rail keeps no home link; its Dashboard icon is the
-            // first thing under this one (lib/nav.js group 'top').
+            // A dedicated, always-visible expand control (rebrand): the panel-right icon, not the mark
+            // that swaps on hover. The rail keeps no home link; its Dashboard icon is the first thing
+            // under this one (lib/nav.js group 'top').
             <Tip label="Expand sidebar">
               <button
                 type="button"
-                className="icon group size-10 min-h-10 w-10"
+                className="icon size-10 min-h-10 w-10"
                 aria-label="Expand sidebar"
                 onClick={() => change(toggleRail(navState))}
               >
-                <span className="grid place-items-center group-hover:hidden group-focus-visible:hidden">
-                  <Glyph name="mark" />
-                </span>
-                <span className="hidden place-items-center group-hover:grid group-focus-visible:grid">
-                  <Glyph name="panel-right" size={22} />
-                </span>
+                <Glyph name="panel-right" size={22} />
               </button>
             </Tip>
           ) : (
             <a className={`${BRAND} no-underline`} href="/">
-              <Glyph name="mark" />
-              {WORDMARK}
+              <Mark logoUrl={logoUrl} />
+              {appName}
             </a>
           )}
           {navOpen && (
@@ -487,64 +494,86 @@ function Shell({ route, session, onSignedOut, children }) {
             <NavGroup key={g.id} group={g} rail={rail} first={i === 0} open={!navState.closed.includes(g.id)} onToggle={(id) => change(toggleGroup(navState, id))} route={route} count={toDecide} />
           ))}
         </div>
-        <div className={`flex shrink-0 flex-col ${rail ? 'gap-2' : 'gap-3'}`}>
-          <ul className={`flex flex-col ${rail ? 'gap-1' : 'gap-0.5'}`}>
-            {nav.bottom.map((item) => (
-              <NavLink key={item.label} item={item} rail={rail} route={route} count={toDecide} />
-            ))}
-          </ul>
-          {rail ? (
-            <div className="flex justify-center border-t border-rule pt-2">
-              <Tip label={name}>
-                <button
-                  ref={userRef}
-                  type="button"
-                  aria-label={`Account menu, ${name}`}
-                  aria-haspopup="true"
-                  aria-expanded={userMenu}
-                  className="grid size-10 min-h-10 place-items-center rounded-full border-transparent bg-tint p-0 text-xs font-bold text-ink hover:border-transparent hover:bg-panel"
-                  onClick={() => setUserMenu(!userMenu)}
-                >
-                  {initials(name)}
-                </button>
-              </Tip>
-              <Popover open={userMenu} anchor={userRef} onClose={() => setUserMenu(false)} aria-label="Account" className="w-56 p-3">
-                <p className="truncate font-semibold">{name}</p>
-                <button type="button" className="mt-2 w-full" onClick={signOut}>
-                  <Glyph name="signout" />
-                  Sign out
-                </button>
-                <Diagnostics error={signOutError} />
-              </Popover>
-            </div>
-          ) : (
-            <>
-              {/* the account block is a tinted card, not a ruled-off row (board 03) */}
-              <div className="flex items-center gap-2.5 rounded-panel bg-tint p-2.5">
-                <span aria-hidden="true" className="grid size-[30px] shrink-0 place-items-center rounded-full bg-live-tint font-semibold text-live">
-                  {initials(name)}
-                </span>
-                <span className="min-w-0 flex-1 truncate font-semibold">{name}</span>
-                <button type="button" className="text text-sm no-underline" onClick={signOut}>
-                  Sign out
-                </button>
-              </div>
-              <Diagnostics error={signOutError} />
-            </>
-          )}
-        </div>
       </nav>
-      <main ref={mainRef} tabIndex={-1} inert={navOpen || undefined} className="w-full min-w-0 px-4 pt-7 pb-16 sm:px-[clamp(16px,3.2vw,44px)]">
+      <div className="flex min-w-0 flex-col">
+        {/* the desktop top bar: Guide and the account menu sit at the top-right (rebrand); the phone
+            carries the same controls in its own top bar above */}
+        {/* the desktop top bar: the project switcher at the left, Guide and the account menu at the
+            right (rebrand); the phone carries the controls in its own top bar and the switcher in main */}
+        <header className="sticky top-0 z-20 hidden h-[62px] shrink-0 items-center justify-between gap-3 border-b border-rule bg-paper px-4 shell:flex sm:px-[clamp(16px,3.2vw,44px)]">
+          {route.params.project || route.name === 'overview' ? <div className="flex min-w-0"><ProjectSwitch project={route.params.project ?? null} /></div> : <span />}
+          <RightControls name={name} onAccount={() => setMyAccount(true)} onSignOut={signOut} signOutError={signOutError} />
+        </header>
+        <main ref={mainRef} tabIndex={-1} inert={navOpen || undefined} className="w-full min-w-0 px-4 pt-7 pb-16 sm:px-[clamp(16px,3.2vw,44px)]">
         {maintenance && (
           <p role="status" className="mb-4 rounded-ctl bg-warn-tint px-3.5 py-[11px] font-semibold text-warn">
             The database is being restored from a backup. Minzo Dev restarts when it is done; reload the page in a few minutes.
           </p>
         )}
-        {(route.params.project || route.name === 'overview') && <ProjectSwitch project={route.params.project ?? null} />}
+        {(route.params.project || route.name === 'overview') && (
+          <div className="shell:hidden">
+            <ProjectSwitch project={route.params.project ?? null} />
+          </div>
+        )}
         {children}
       </main>
+      </div>
+      {myAccount && <MyAccount session={session} onClose={() => setMyAccount(false)} />}
     </div>
     </ApprovalsContext.Provider>
+  );
+}
+
+// RightControls is the top-right of every top bar (rebrand): the Guide, as a book icon that opens the
+// guide in a new tab, and the account menu, a round button of the user's initials that opens My account
+// or signs out. It keeps its own open state and anchor, so a bar can render its own instance.
+function RightControls({ name, onAccount, onSignOut, signOutError, className = '' }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  return (
+    <div className={`flex items-center gap-3 ${className}`}>
+      <Tip label="Guide">
+        <a
+          href="/guide"
+          target="_blank"
+          rel="noopener"
+          aria-label="Guide"
+          className="grid size-9 min-h-9 place-items-center rounded-full border-transparent bg-tint p-0 text-ink no-underline hover:border-transparent hover:bg-fog"
+        >
+          <Glyph name="guide" />
+        </a>
+      </Tip>
+      <button
+        ref={ref}
+        type="button"
+        aria-label={`Account menu, ${name}`}
+        aria-haspopup="true"
+        aria-expanded={open}
+        className="grid size-9 min-h-9 place-items-center rounded-full border-transparent bg-live-tint p-0 text-xs font-bold text-live hover:border-transparent hover:brightness-95"
+        onClick={() => setOpen(!open)}
+      >
+        {initials(name)}
+      </button>
+      <Popover open={open} anchor={ref} onClose={() => setOpen(false)} align="end" aria-label="Account" className="w-56 p-3">
+        <p className="truncate font-semibold">{name}</p>
+        <button
+          type="button"
+          className="mt-2 w-full justify-start"
+          onClick={() => {
+            setOpen(false);
+            onAccount();
+          }}
+        >
+          <Glyph name="account" />
+          My account
+        </button>
+        <button type="button" className="mt-1 w-full" onClick={onSignOut}>
+          <Glyph name="signout" />
+          Sign out
+        </button>
+        <Diagnostics error={signOutError} />
+      </Popover>
+    </div>
   );
 }
 

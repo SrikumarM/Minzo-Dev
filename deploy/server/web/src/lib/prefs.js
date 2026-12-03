@@ -4,9 +4,11 @@
 // them: `settings` is the one live copy, set when the session loads and when Preferences saves.
 // Pure but for apply(), which writes the root element's attributes; node --test loads the rest.
 import { read, write } from './storage.js';
+import { fontFamily } from './branding.js';
 
 export const DEFAULTS = {
   theme: 'system',
+  font: 'org',
   motion: 'system',
   timeZone: '',
   timeFormat: 'auto',
@@ -24,6 +26,7 @@ export const DEFAULTS = {
 // The values each choice may take; the server refuses any other, and normalize drops one it meets.
 export const CHOICES = {
   theme: ['system', 'light', 'dark'],
+  font: ['org', 'geist', 'montserrat', 'system'],
   motion: ['system', 'reduce', 'full'],
   timeFormat: ['auto', '12h', '24h'],
   timestamps: ['relative', 'absolute'],
@@ -85,4 +88,8 @@ function apply(p) {
     else root.removeAttribute(k);
   }
   root.style.setProperty('--log-size', LOG_PX[p.logFontSize]);
+  // A personal font overrides the branding's; "org" (the default) leaves the branding font in place.
+  const fam = p.font && p.font !== 'org' ? fontFamily(p.font) : null;
+  if (fam) root.style.setProperty('--font-sans', fam);
+  else root.style.removeProperty('--font-sans');
 }

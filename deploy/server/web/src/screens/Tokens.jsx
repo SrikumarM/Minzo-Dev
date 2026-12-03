@@ -89,7 +89,6 @@ export default function Tokens({ session }) {
         poll={list}
         empty={(d) => d.items.length === 0}
         emptyText="No registration tokens. Create one to register an agent."
-        emptyAction={create}
       >
         {() =>
           rows.length === 0 ? (

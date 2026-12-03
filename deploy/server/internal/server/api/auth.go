@@ -8,8 +8,10 @@ import (
 	"errors"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"minzo.dev/minzo/internal/server/auth"
@@ -33,6 +35,24 @@ func (s *Server) login(c *call) error {
 	if err := s.limit(c.ctx(), u.ID, b.Username, addr, true); err != nil {
 		return err
 	}
+	// Account lockout (rebrand): after lockoutThreshold failed password sign-ins an account is locked
+	// for lockoutMinutes. Global Admins are exempt (as with requireSso), so a known username cannot be
+	// used to lock every admin out; lockout is off while lockoutThreshold is 0.
+	pol, err := s.policy(c.ctx())
+	if err != nil {
+		return err
+	}
+	admin := slices.Contains(u.Roles, globalAdmin)
+	locked := false
+	if u.ID != 0 && pol.LockoutThreshold > 0 && !admin {
+		until, err := store.LockedUntil(c.ctx(), s.pool, u.ID)
+		if err != nil {
+			return err
+		}
+		locked = until.After(time.Now())
+	}
+	// The hash is checked whether or not the account is locked, so a locked account answers in the
+	// same time as a wrong password and cannot be used as a timing oracle.
 	ok, err := auth.CheckPassword(c.ctx(), u.PasswordHash, b.Password)
 	if err != nil {
 		return err
@@ -41,14 +61,23 @@ func (s *Server) login(c *call) error {
 	switch {
 	case u.ID == 0:
 		reason = "unknown_user"
+	case locked:
+		reason = "locked"
 	case !ok:
 		reason = "bad_password"
 	case u.Disabled:
 		reason = "disabled"
 	}
 	if reason != "" {
+		// A wrong password counts toward lockout (a locked, unknown or disabled account does not).
+		if reason == "bad_password" && pol.LockoutThreshold > 0 && !admin {
+			if err := store.RecordLoginFailure(c.ctx(), s.pool, u.ID, pol.LockoutThreshold, pol.LockoutMinutes); err != nil {
+				return err
+			}
+		}
 		// The submitted name of an unknown user is not stored: people sometimes type their
-		// password into the username field.
+		// password into the username field. A locked account returns the same error as a wrong
+		// password; only the audit row says it was locked, so the response cannot enumerate users.
 		ev := store.Event{ActorID: u.ID, Action: "auth.login_failed", Data: map[string]any{"reason": reason, "address": addr}}
 		if u.ID != 0 {
 			ev.TargetType, ev.TargetID = "user", strconv.FormatInt(u.ID, 10)
@@ -57,6 +86,11 @@ func (s *Server) login(c *call) error {
 			return err
 		}
 		return errBadLogin
+	}
+	// A correct password clears the lockout counters, including for an MFA user who still has the code
+	// step ahead: the password step is what lockout counts.
+	if err := store.ClearLoginFailures(c.ctx(), s.pool, u.ID); err != nil {
+		return err
 	}
 	required, err := s.ssoRequired(c.ctx(), u)
 	if err != nil {

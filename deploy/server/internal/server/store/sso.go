@@ -20,9 +20,19 @@ type AuthSettings struct {
 	RequireSSO bool `json:"requireSso"`
 	RequireMFA bool `json:"requireMfa"`
 
+	// Password complexity toggles (rebrand). Each off by default so an upgrade changes nothing.
+	PasswordRequireUpper  bool `json:"passwordRequireUpper"`
+	PasswordRequireLower  bool `json:"passwordRequireLower"`
+	PasswordRequireDigit  bool `json:"passwordRequireDigit"`
+	PasswordRequireSymbol bool `json:"passwordRequireSymbol"`
+
 	PasswordMinLength     int `json:"passwordMinLength"`
+	PasswordMaxLength     int `json:"passwordMaxLength"`
+	PasswordMinUnique     int `json:"passwordMinUnique"`
 	SessionIdleMinutes    int `json:"sessionIdleMinutes"`
 	SessionAbsoluteHours  int `json:"sessionAbsoluteHours"`
+	LockoutThreshold      int `json:"lockoutThreshold"`
+	LockoutMinutes        int `json:"lockoutMinutes"`
 	TokenDefaultDays      int `json:"tokenDefaultDays"`
 	TokenMaxDays          int `json:"tokenMaxDays"`
 	LoginLimitAddress     int `json:"loginLimitAddress"`
@@ -30,11 +40,27 @@ type AuthSettings struct {
 	LoginLimitUser        int `json:"loginLimitUser"`
 }
 
+// authBools are the boolean policy fields, handled like RequireSSO/RequireMFA (column + scan + args +
+// change list), beside the numeric AuthRanges.
+var authBools = []struct {
+	Key, Column string
+	Field       func(*AuthSettings) *bool
+}{
+	{"requireSso", "require_sso", func(s *AuthSettings) *bool { return &s.RequireSSO }},
+	{"requireMfa", "require_mfa", func(s *AuthSettings) *bool { return &s.RequireMFA }},
+	{"passwordRequireUpper", "password_require_upper", func(s *AuthSettings) *bool { return &s.PasswordRequireUpper }},
+	{"passwordRequireLower", "password_require_lower", func(s *AuthSettings) *bool { return &s.PasswordRequireLower }},
+	{"passwordRequireDigit", "password_require_digit", func(s *AuthSettings) *bool { return &s.PasswordRequireDigit }},
+	{"passwordRequireSymbol", "password_require_symbol", func(s *AuthSettings) *bool { return &s.PasswordRequireSymbol }},
+}
+
 // AuthDefaults is the policy a fresh database holds: the value each number had as a constant
 // before ADR 0057, so an upgrade changes nothing. TestAuthDefaultsMatchMigration checks it against
 // the column defaults.
 var AuthDefaults = AuthSettings{
-	PasswordMinLength: 12, SessionIdleMinutes: 720, SessionAbsoluteHours: 168,
+	PasswordMinLength: 12, PasswordMaxLength: 256, PasswordMinUnique: 1,
+	SessionIdleMinutes: 720, SessionAbsoluteHours: 168,
+	LockoutThreshold: 0, LockoutMinutes: 15,
 	TokenDefaultDays: 90, TokenMaxDays: 365,
 	LoginLimitAddress: 5, LoginLimitUserAddress: 5, LoginLimitUser: 50,
 }
@@ -59,8 +85,12 @@ type AuthRange struct {
 // AuthRanges is every policy number, in the order the Policy tab shows them.
 var AuthRanges = []AuthRange{
 	{"passwordMinLength", "password_min_length", 12, 128, func(s *AuthSettings) *int { return &s.PasswordMinLength }},
+	{"passwordMaxLength", "password_max_length", 16, 256, func(s *AuthSettings) *int { return &s.PasswordMaxLength }},
+	{"passwordMinUnique", "password_min_unique", 1, 64, func(s *AuthSettings) *int { return &s.PasswordMinUnique }},
 	{"sessionIdleMinutes", "session_idle_minutes", 5, 10080, func(s *AuthSettings) *int { return &s.SessionIdleMinutes }},
 	{"sessionAbsoluteHours", "session_absolute_hours", 1, 720, func(s *AuthSettings) *int { return &s.SessionAbsoluteHours }},
+	{"lockoutThreshold", "lockout_threshold", 0, 100, func(s *AuthSettings) *int { return &s.LockoutThreshold }},
+	{"lockoutMinutes", "lockout_minutes", 1, 10080, func(s *AuthSettings) *int { return &s.LockoutMinutes }},
 	{"tokenDefaultDays", "token_default_days", 1, 365, func(s *AuthSettings) *int { return &s.TokenDefaultDays }},
 	{"tokenMaxDays", "token_max_days", 1, 365, func(s *AuthSettings) *int { return &s.TokenMaxDays }},
 	{"loginLimitAddress", "login_limit_address", 1, 100, func(s *AuthSettings) *int { return &s.LoginLimitAddress }},
@@ -90,6 +120,9 @@ func CheckAuthSettings(s AuthSettings) error {
 	if s.TokenDefaultDays > s.TokenMaxDays {
 		return errors.New("tokenDefaultDays must not be more than tokenMaxDays")
 	}
+	if s.PasswordMinLength > s.PasswordMaxLength {
+		return errors.New("passwordMinLength must not be more than passwordMaxLength")
+	}
 	return nil
 }
 
@@ -97,11 +130,10 @@ func CheckAuthSettings(s AuthSettings) error {
 // two switches first; the auth.settings_update audit row carries them.
 func AuthChanges(before, after AuthSettings) []string {
 	keys := []string{}
-	if before.RequireSSO != after.RequireSSO {
-		keys = append(keys, "requireSso")
-	}
-	if before.RequireMFA != after.RequireMFA {
-		keys = append(keys, "requireMfa")
+	for _, b := range authBools {
+		if *b.Field(&before) != *b.Field(&after) {
+			keys = append(keys, b.Key)
+		}
 	}
 	for _, r := range AuthRanges {
 		if *r.Field(&before) != *r.Field(&after) {
@@ -112,7 +144,13 @@ func AuthChanges(before, after AuthSettings) []string {
 }
 
 var authCols = func() string {
-	cols := "require_sso, require_mfa"
+	cols := ""
+	for _, b := range authBools {
+		if cols != "" {
+			cols += ", "
+		}
+		cols += b.Column
+	}
 	for _, r := range AuthRanges {
 		cols += ", " + r.Column
 	}
@@ -122,7 +160,10 @@ var authCols = func() string {
 // GetAuthSettings returns the sign-in settings and the policy.
 func GetAuthSettings(ctx context.Context, db DB) (AuthSettings, error) {
 	var s AuthSettings
-	dest := []any{&s.RequireSSO, &s.RequireMFA}
+	var dest []any
+	for _, b := range authBools {
+		dest = append(dest, b.Field(&s))
+	}
 	for _, r := range AuthRanges {
 		dest = append(dest, r.Field(&s))
 	}
@@ -133,10 +174,20 @@ func GetAuthSettings(ctx context.Context, db DB) (AuthSettings, error) {
 // SetAuthSettings replaces the sign-in settings and the policy. A value outside its range is
 // refused by the table's CHECK constraints.
 func SetAuthSettings(ctx context.Context, db DB, s AuthSettings) error {
-	set, args := "require_sso = $1, require_mfa = $2", []any{s.RequireSSO, s.RequireMFA}
+	var set string
+	var args []any
+	add := func(col string, v any) {
+		args = append(args, v)
+		if set != "" {
+			set += ", "
+		}
+		set += fmt.Sprintf("%s = $%d", col, len(args))
+	}
+	for _, b := range authBools {
+		add(b.Column, *b.Field(&s))
+	}
 	for _, r := range AuthRanges {
-		args = append(args, *r.Field(&s))
-		set += fmt.Sprintf(", %s = $%d", r.Column, len(args))
+		add(r.Column, *r.Field(&s))
 	}
 	_, err := db.Exec(ctx, "UPDATE auth_settings SET "+set+", updated_at = now()", args...)
 	return err

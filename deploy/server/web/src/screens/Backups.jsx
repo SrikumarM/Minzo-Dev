@@ -56,7 +56,7 @@ export function BackupDestinations({ session }) {
         actions={create}
       />
       <BackupTabs current="destinations" />
-      <Panel poll={list} empty={(d) => d.items.length === 0} emptyText="No destinations. Add a bucket or folder for backups first, then a backup job." emptyAction={create}>
+      <Panel poll={list} empty={(d) => d.items.length === 0} emptyText="No destinations. Add a bucket or folder for backups first, then a backup job.">
         {(d) => (
           <Table label="Backup destinations" head={['Name', 'Type', 'Location', 'Prefix', 'Region', 'Endpoint', { label: 'Jobs', num: true }, ...(manage ? [''] : [])]}>
             {d.items.map((x) => (
@@ -170,12 +170,12 @@ const STATUS = { queued: ['queued', 'Queued'], running: ['running', 'Running'], 
 const RunChip = ({ run }) => (run ? <Chip lamp={STATUS[run.status][0]}>{STATUS[run.status][1]}</Chip> : <span className="text-ink-2">Never run</span>);
 
 // BackupTabs are the three tabs of Database backups; each is its own address, so the old
-// /admin/backups/jobs and /admin/backups/destinations links land on their tab.
+// /organization/backups/jobs and /organization/backups/destinations links land on their tab.
 function BackupTabs({ current }) {
   const tabs = [
-    { id: 'overview', label: 'Overview', href: '/admin/backups' },
-    { id: 'jobs', label: 'Jobs', href: '/admin/backups/jobs' },
-    { id: 'destinations', label: 'Destinations', href: '/admin/backups/destinations' },
+    { id: 'overview', label: 'Overview', href: '/organization/backups' },
+    { id: 'jobs', label: 'Jobs', href: '/organization/backups/jobs' },
+    { id: 'destinations', label: 'Destinations', href: '/organization/backups/destinations' },
   ];
   return <LinkTabs label="Database backups" tabs={tabs} value={current} />;
 }
@@ -249,7 +249,7 @@ export function BackupOverview() {
           poll={jobs}
           empty={(d) => d.items.length === 0}
           emptyText="No backup jobs yet. Add a destination, then a job, to back the database up on a schedule."
-          emptyAction={<a href="/admin/backups/jobs">Open Jobs</a>}
+          emptyAction={<a href="/organization/backups/jobs">Open Jobs</a>}
         >
           {(d) => (
             <Table label="Last and next backups" head={['Job', 'Last backup', { label: 'Size', num: true }, 'Next run (UTC)']}>
@@ -307,7 +307,6 @@ export default function BackupJobs({ session }) {
         poll={jobs}
         empty={(d) => d.items.length === 0}
         emptyText={dests.data?.items.length === 0 ? 'No backup jobs. Add a backup destination first.' : 'No backup jobs. Add one to back up the database on a schedule.'}
-        emptyAction={create}
       >
         {(d) => (
           <Table label="Backup jobs" head={['Name', 'Destination', 'Schedule (UTC)', { label: 'Keep', num: true }, 'State', 'Last backup', '']}>

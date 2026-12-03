@@ -1,17 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Users (docs/web-ui.md section 14): every account and the roles it holds. Create and edit in a
-// dialog with role and project pickers; edit, reset password, API tokens, disable or enable, and
-// delete are icon buttons on the row (plan R6, R7, R29). Two-step sign-in and single sign-on are
-// Administration > Sign-in, which is a screen again (ADR 0057). Each action shows only with its
-// catalogue permission; the server checks every call. A one-time password lives only in its
-// dialog's state and is gone when the dialog closes.
+// dialog with role and project pickers; edit, reset password, two-step reset and resync, API tokens,
+// disable or enable, and delete live behind a three-dots menu on the row (plan R6, R7, R29). On your
+// own row the menu opens the My account popup instead of the admin actions the server refuses on self. A
+// Two-step column shows each account's enrolment at a glance (rebrand R1); single sign-on is
+// Organization > Single sign-on. Each action shows only with its catalogue permission; the server
+// checks every call. A one-time password lives only in its dialog's state and is gone when the
+// dialog closes.
 import { useState } from 'react';
 import { api } from '../lib/api.js';
 import { rolesBody, rolesForm } from '../lib/admin.js';
 import { everyPage } from '../lib/dashboard.js';
 import { useAction, usePoll } from '../hooks.js';
 import { Chip } from '../ui/Chip.jsx';
+import { Confirm } from '../ui/Confirm.jsx';
 import { ShownOnce } from '../ui/Copy.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
@@ -19,6 +22,7 @@ import { Field } from '../ui/Field.jsx';
 import { Glyph } from '../ui/Glyph.jsx';
 import { DangerDelete } from '../ui/DangerDelete.jsx';
 import { IconButton } from '../ui/IconButton.jsx';
+import { OverflowMenu } from '../ui/OverflowMenu.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { Select } from '../ui/Select.jsx';
@@ -26,6 +30,7 @@ import { Table } from '../ui/Table.jsx';
 import { Time } from '../ui/Time.jsx';
 import { useToast } from '../ui/Toast.jsx';
 import { Toolbar } from '../ui/Toolbar.jsx';
+import { MyAccount, ResyncTwoStep } from './Account.jsx';
 
 function State({ user }) {
   if (user.disabled) return <Chip lamp="disabled">Disabled</Chip>;
@@ -59,23 +64,33 @@ export default function Users({ session }) {
     </button>
   );
   const mine = (u) => u.id === session.me.id;
-  const actions = (u) =>
-    [
-      may('users.edit') && { icon: 'rename', label: `Edit ${u.username}`, kind: 'edit' },
-      may('users.resetpassword') && { icon: 'reset-password', label: `Reset the password of ${u.username}`, kind: 'reset' },
-      may('users.tokens') && { icon: 'tokens', label: `API tokens of ${u.username}`, kind: 'tokens' },
+  // open sets the dialog for a kind; the menu item names the action on this row.
+  const pick = (kind, user) => () => setOpen({ kind, user });
+  const actions = (u) => {
+    const self = mine(u);
+    // admin two-step reset and resync act on another user's factor (not your own: the server refuses
+    // that), and only when the user has one enrolled; they share the reset-password permission.
+    const mfaOn = u.mfaEnrolledAt && may('users.resetpassword') && !self;
+    return [
+      may('users.edit') && { label: `Edit ${u.username}`, onSelect: pick('edit', u) },
+      self && { label: 'My account', onSelect: pick('account', u) },
+      !self && may('users.resetpassword') && { label: `Reset the password of ${u.username}`, onSelect: pick('reset', u) },
+      mfaOn && { label: `Resync two-step sign-in of ${u.username}`, onSelect: pick('mfaResync', u) },
+      !self && may('users.tokens') && { label: `API tokens of ${u.username}`, onSelect: pick('tokens', u) },
+      mfaOn && { label: `Reset two-step sign-in of ${u.username}`, danger: true, onSelect: pick('mfaReset', u) },
       may('users.disable') &&
-        (u.disabled ? { icon: 'enable', label: `Enable ${u.username}`, kind: 'enable' } : { icon: 'ban', label: `Disable ${u.username}`, kind: 'disable', danger: true }),
-      may('users.disable') && !mine(u) && { icon: 'trash', label: `Delete ${u.username}`, kind: 'delete', danger: true },
+        (u.disabled ? { label: `Enable ${u.username}`, onSelect: pick('enable', u) } : { label: `Disable ${u.username}`, danger: true, onSelect: pick('disable', u) }),
+      may('users.disable') && !self && { label: `Delete ${u.username}`, danger: true, onSelect: pick('delete', u) },
     ].filter(Boolean);
+  };
 
   return (
     <>
       <PageHeader title="Users" description={USERS_HEADER} actions={newUser} />
       <Toolbar searchLabel="Search users" search={search} onSearch={setSearch} count={users.data && `${shown(users.data).length} of ${users.data.items.length} users`} />
-      <Panel poll={users} empty={(d) => shown(d).length === 0} emptyText={q ? 'No user matches the search.' : 'No users yet. Create one to give someone access.'} emptyAction={!q && newUser}>
+      <Panel poll={users} empty={(d) => shown(d).length === 0} emptyText={q ? 'No user matches the search.' : 'No users yet. Create one to give someone access.'}>
         {(d) => (
-          <Table label="Users" head={['User', 'Roles', 'State', '']}>
+          <Table label="Users" head={['User', 'Roles', 'Two-step', 'State', '']}>
             {shown(d).map((u) => {
               return (
                 <tr key={u.id}>
@@ -94,23 +109,45 @@ export default function Users({ session }) {
                     </span>
                   </td>
                   <td>
+                    {u.mfaEnrolledAt ? (
+                      <Chip lamp="succeeded">On</Chip>
+                    ) : u.recoveryCodesLeft != null ? (
+                      <Chip lamp="disabled">Off</Chip>
+                    ) : (
+                      <span className="text-ink-2">—</span>
+                    )}
+                  </td>
+                  <td>
                     <State user={u} />
                   </td>
-                  <td className="w-px text-right">
-                    <span className="inline-flex items-center gap-0.5 whitespace-nowrap">
-                      {actions(u).map((a) => (
-                        <IconButton key={a.kind} icon={a.icon} label={a.label} danger={a.danger} onClick={() => setOpen({ kind: a.kind, user: u })} />
-                      ))}
-                    </span>
-                  </td>
+                  <td className="w-px text-right">{actions(u).length > 0 && <OverflowMenu label={`More actions for ${u.username}`} items={actions(u)} />}</td>
                 </tr>
               );
             })}
           </Table>
         )}
       </Panel>
+      {open?.kind === 'account' && <MyAccount session={session} onClose={() => setOpen(null)} />}
       {(open?.kind === 'new' || open?.kind === 'edit') && <UserDialog user={open.user} roles={roleList} session={session} onClose={done} />}
       {open?.kind === 'reset' && <ResetPassword user={open.user} onClose={done} />}
+      {open?.kind === 'mfaResync' && (
+        <ResyncTwoStep
+          title={`Resync two-step sign-in of ${open.user.username}?`}
+          path={`/api/users/${open.user.id}/mfa-resync`}
+          intro={`Ask ${open.user.username} to read out the code their app shows now, then the next one. Check who is asking first.`}
+          onClose={(ok) => done(ok ? `Two-step sign-in of ${open.user.username} resynced` : null)}
+        />
+      )}
+      {open?.kind === 'mfaReset' && (
+        <Confirm
+          title={`Reset two-step sign-in of ${open.user.username}?`}
+          label="Reset two-step sign-in"
+          path={`/api/users/${open.user.id}/mfa-reset`}
+          method="POST"
+          text={`This turns two-step sign-in off: ${open.user.username} signs in with the password alone until they set up an authenticator app again, and their sessions end. Do this only after checking who is asking, for a user who lost the device and the recovery codes.`}
+          onClose={(ok) => done(ok ? `Two-step sign-in of ${open.user.username} reset` : null)}
+        />
+      )}
       {open?.kind === 'tokens' && <UserTokens user={open.user} onClose={() => setOpen(null)} />}
       {open?.kind === 'disable' && (
         <Ask

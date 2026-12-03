@@ -95,7 +95,7 @@ test('the pipeline edit screen carries the pipeline override; the global default
   await expect(page.getByRole('dialog').getByRole('heading', { name: 'Retention', exact: true })).toBeVisible();
   await expect(page.getByText(/Overrides the policy of web for this pipeline/)).toBeVisible();
 
-  await page.goto('/admin/retention');
+  await page.goto('/organization/retention');
   await expect(page.getByRole('heading', { level: 1, name: 'Retention defaults' })).toBeVisible();
   await expect(page.getByText('MZ_LOG_RETENTION_DAYS', { exact: false })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save policy' })).toBeVisible();

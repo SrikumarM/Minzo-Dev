@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// ADR 0048 and 0051: mfa.user sets up two-step sign-in on My account, signs in with a code and then
-// with a recovery code, resyncs a fast app clock on My account and at the code step, an admin
+// ADR 0048 and 0051: mfa.user sets up two-step sign-in in the My account popup, signs in with a code and then
+// with a recovery code, resyncs a fast app clock in the My account popup and at the code step, an admin
 // resyncs it, mfa.user resets it and sets it up again, and an admin resets it. The login attempts
 // are cleared before each group of sign-ins, which stay inside the 5-a-minute limit per address.
 import { createHmac } from 'node:crypto';
@@ -50,7 +50,16 @@ async function signIn(browser, code, codes) {
   await context.close();
 }
 
-// enrol sets up two-step sign-in on the My account page me and returns the key and recovery codes.
+// openAccount opens the My account popup from the account menu at the top-right (rebrand: it is no
+// longer a page). The popup stays open; its inner flows open as dialogs stacked over it.
+async function openAccount(me) {
+  await me.goto('/');
+  await me.getByRole('button', { name: /^Account menu/ }).click();
+  await me.getByRole('button', { name: 'My account' }).click();
+  await expect(me.getByRole('dialog', { name: 'My account' })).toBeVisible();
+}
+
+// enrol sets up two-step sign-in in the My account popup me and returns the key and recovery codes.
 async function enrol(me) {
   const panel = me.getByRole('region', { name: 'Two-step sign-in' });
   await expect(panel.getByText(/^Off\./)).toBeVisible();
@@ -73,7 +82,7 @@ async function enrol(me) {
 test('set up two-step sign-in, sign in, resync, reset it yourself, and an admin resyncs and resets it', async ({ page, browser }) => {
   await control('/login-attempts/clear'); // two sign-ins of two attempts each below
   const me = page;
-  await me.goto('/account');
+  await openAccount(me);
   const panel = me.getByRole('region', { name: 'Two-step sign-in' });
   const { secret, codes } = await enrol(me);
 
@@ -81,7 +90,7 @@ test('set up two-step sign-in, sign in, resync, reset it yourself, and an admin 
   await signIn(browser, totp(secret, Date.now() + 30000));
   await signIn(browser, codes[0]);
 
-  // Resync on My account: the app runs 3 minutes fast.
+  // Resync in the My account popup: the app runs 3 minutes fast.
   await panel.getByRole('button', { name: 'Resync' }).click();
   let dialog = me.getByRole('dialog', { name: 'Resync your authenticator app' });
   let [c1, c2] = pair(secret, 180000);
@@ -99,7 +108,7 @@ test('set up two-step sign-in, sign in, resync, reset it yourself, and an admin 
   const admin = await browser.newContext({ storageState: as('admin') });
   const a = await admin.newPage();
   // Sign-in > Two-step lists it: on, with its set-up date and the recovery codes left.
-  await a.goto('/admin/sign-in/two-step');
+  await a.goto('/organization/sign-in/two-step');
   const mfaRow = a.getByRole('row').filter({ hasText: 'mfa.user' });
   await expect(mfaRow.getByText('On', { exact: true })).toBeVisible();
   await a.getByRole('button', { name: 'Resync two-step sign-in of mfa.user' }).click();

@@ -3192,7 +3192,11 @@ Permission: `auth.view`. The sign-in settings and the sign-in policy ([ADR 0057]
 ```json
 {
   "requireSso": false, "requireMfa": false,
-  "passwordMinLength": 12, "sessionIdleMinutes": 720, "sessionAbsoluteHours": 168,
+  "passwordMinLength": 12, "passwordMaxLength": 256, "passwordMinUnique": 1,
+  "passwordRequireUpper": false, "passwordRequireLower": false,
+  "passwordRequireDigit": false, "passwordRequireSymbol": false,
+  "sessionIdleMinutes": 720, "sessionAbsoluteHours": 168,
+  "lockoutThreshold": 0, "lockoutMinutes": 15,
   "tokenDefaultDays": 90, "tokenMaxDays": 365,
   "loginLimitAddress": 5, "loginLimitUserAddress": 5, "loginLimitUser": 50
 }
@@ -3202,20 +3206,101 @@ Permission: `auth.view`. The sign-in settings and the sign-in policy ([ADR 0057]
 
 Permission: `auth.manage`. Body as the answer, and any subset of it: a key left out keeps its stored value. Answers the whole row. `requireSso` refuses password sign-in to users who are not global Admins while a provider is enabled. `requireMfa` makes local accounts set up a second factor before anything else.
 
-Each number has a range it must be inside, and `400 bad_request` names the first one that is not. None can be switched off, and none can be widened without limit: they replaced values that were fixed in the server binary ([ADR 0057](../adr/0057-sign-in-screen-and-policy.md)).
+Each number has a range it must be inside, and `400 bad_request` names the first one that is not. The settings that replaced a value once fixed in the server binary cannot be switched off or widened without limit. The rebrand added stricter options on top of those — more password rules, and account lockout — and those an administrator turns on: a boolean defaults `false`, and `lockoutThreshold` is `0` for "off" ([ADR 0057](../adr/0057-sign-in-screen-and-policy.md)).
 
-| Key | Default | Range | What it decides |
-|---|---|---|---|
-| `passwordMinLength` | 12 | 12 to 128 | Shortest password `POST /api/me/password` accepts |
-| `sessionIdleMinutes` | `MZ_SESSION_TTL`, else 720 | 5 to 10080 | A session unused for this long ends |
-| `sessionAbsoluteHours` | 168 | 1 to 720 | A session ends this long after sign-in, however active |
-| `tokenDefaultDays` | 90 | 1 to 365, not above `tokenMaxDays` | `expiresInDays` of a new API token when the body names none |
-| `tokenMaxDays` | 365 | 1 to 365 | Longest lifetime of an API token, and of a registration token's `expiresAt`, `/renew` and `/rotate` |
-| `loginLimitAddress` | 5 | 1 to 100 | Sign-in attempts a minute from one address ([rbac.md](../rbac.md#login-rate-limit)) |
-| `loginLimitUserAddress` | 5 | 1 to 100 | Sign-in attempts a minute for one user from one address |
-| `loginLimitUser` | 50 | 1 to 1000 | Sign-in attempts a minute for one user from anywhere |
+| Key | Type | Default | Range | What it decides |
+|---|---|---|---|---|
+| `passwordMinLength` | int | 12 | 12 to 128 | Shortest password `POST /api/me/password` accepts; never above `passwordMaxLength` |
+| `passwordMaxLength` | int | 256 | 16 to 256 | Longest password accepted (argon2id, so the length is not a cost limit) |
+| `passwordMinUnique` | int | 1 | 1 to 64 | Fewest distinct characters a password must use |
+| `passwordRequireUpper` | bool | `false` | — | Require an uppercase letter |
+| `passwordRequireLower` | bool | `false` | — | Require a lowercase letter |
+| `passwordRequireDigit` | bool | `false` | — | Require a digit |
+| `passwordRequireSymbol` | bool | `false` | — | Require a symbol (any Unicode punctuation or symbol; a space is not one) |
+| `sessionIdleMinutes` | int | `MZ_SESSION_TTL`, else 720 | 5 to 10080 | A session unused for this long ends |
+| `sessionAbsoluteHours` | int | 168 | 1 to 720 | A session ends this long after sign-in, however active |
+| `lockoutThreshold` | int | 0 | 0 to 100 | Wrong-password sign-ins that lock an account; `0` turns lockout off. Global Admins are never locked |
+| `lockoutMinutes` | int | 15 | 1 to 10080 | How long a locked account stays locked |
+| `tokenDefaultDays` | int | 90 | 1 to 365, not above `tokenMaxDays` | `expiresInDays` of a new API token when the body names none |
+| `tokenMaxDays` | int | 365 | 1 to 365 | Longest lifetime of an API token, and of a registration token's `expiresAt`, `/renew` and `/rotate` |
+| `loginLimitAddress` | int | 5 | 1 to 100 | Sign-in attempts a minute from one address ([rbac.md](../rbac.md#login-rate-limit)) |
+| `loginLimitUserAddress` | int | 5 | 1 to 100 | Sign-in attempts a minute for one user from one address |
+| `loginLimitUser` | int | 50 | 1 to 1000 | Sign-in attempts a minute for one user from anywhere |
+
+A locked account answers a correct password with the same `401` as a wrong one; only the `auth.login_failed` audit row, with `reason: "locked"`, records the lock, so the response cannot be used to tell which usernames exist. The hash is checked whether or not the account is locked, so a locked account answers in the same time as a wrong password. A correct password, an administrator password reset and re-enabling a disabled account all clear the counters.
 
 A saved change applies within 5 seconds on every replica, the one that served the call included: the numbers are read from a 5-second cache. The `auth.settings_update` audit row carries `data.changed`, the keys that changed.
+
+## Organization
+
+The organization tier (rebrand R2–R4): the application identity, the appearance and regional defaults with their per-field locks, and the brandings. The identity and the logo are public so the sign-in page and the browser tab can read them before any session exists; everything else needs an organization permission.
+
+### GET /api/org/identity
+
+Public, no session. The application name, the logo URL (`null` when none is set), and the tokens of the active branding, so the sign-in page and the browser tab paint the right name and look. The name and logo come from the active branding (each branding carries its own), so switching the active branding switches them with the palette:
+
+```json
+{ "appName": "Minzo Dev", "logoUrl": "/api/org/brandings/1/logo",
+  "branding": { "font": "geist", "radius": "10px", "light": {}, "dark": {} } }
+```
+
+It exposes only the name, the logo and token values, never counts, user lists or anything sensitive.
+
+### GET /api/org/logo
+
+Public, no session. The stored logo bytes with their media type and an `ETag`; `304` on a matching `If-None-Match`, `404` when no logo is set. Served same-origin because the Content-Security-Policy's `img-src` allows only `'self'`.
+
+### GET /api/org/settings
+
+Permission: `org.view`. The identity, defaults, locks and the active and default branding ids:
+
+```json
+{ "appName": "Minzo Dev", "hasLogo": false, "activeBrandingId": "1", "defaultBrandingId": "1",
+  "defaults": { "theme": "system", "font": "org", "landingPage": "dashboard",
+    "timeZone": "", "timeFormat": "auto", "dateFormat": "medium", "timestamps": "relative" },
+  "locks": { "timeZone": true, "timeFormat": true, "dateFormat": true, "timestamps": true,
+    "theme": false, "font": false, "landingPage": false } }
+```
+
+### PUT /api/org/settings
+
+Permission: `org.settings.manage`. Body as the answer (without `hasLogo`). `appName` is 1 to 60 characters; the defaults are validated with the same enums as a user's preferences; `activeBrandingId` and `defaultBrandingId` must name brandings. Answers the whole row. A locked field stops users overriding that preference on their own account.
+
+### POST /api/org/logo
+
+Permission: `org.settings.manage`. The request body is the raw image bytes; the type is read from the magic bytes and must be PNG, JPEG or WebP (SVG is refused), at most 256 KB. Answers `{"logoUrl": "/api/org/logo", "logoType": "image/png"}`.
+
+### DELETE /api/org/logo
+
+Permission: `org.settings.manage`. Clears the logo; the wordmark falls back to the product mark. `204`.
+
+### GET /api/org/brandings
+
+Permission: `org.view`. `{"items": [ ... ]}`, the seeded brandings first, each `{id, name, appName, isSeeded, hasLogo, font, radius, light, dark}` where `appName` is the application name this branding shows, `hasLogo` says whether it has its own logo, and `light` and `dark` are the token overrides the branding writes onto the shipped app.css variables.
+
+### POST /api/org/brandings
+
+Permission: `org.branding.manage`. Body `{name, appName, font, radius, light, dark}`: `name` and `appName` each 1 to 60 characters (`name` unique without regard to case), `font` one of `geist`, `montserrat` or `system`, `radius` a pixel value such as `8px`, `light` and `dark` objects of token name to colour (at most 40 each). `201` with the new row, or `409 name_taken`. The logo is set separately with `POST /api/org/brandings/{id}/logo`.
+
+### PUT /api/org/brandings/{id}
+
+Permission: `org.branding.manage`. Body as the create. Edits any branding, seeded ones included. `200`, `404` for an unknown id, or `409 name_taken`.
+
+### DELETE /api/org/brandings/{id}
+
+Permission: `org.branding.manage`. Deletes a custom branding; a seeded one is `409 seeded`. If it was the active or default branding, that selection falls back to Minzo default. `204`.
+
+### GET /api/org/brandings/{id}/logo
+
+Public, no session. The branding's logo bytes with their media type and an `ETag`; `304` on a matching `If-None-Match`, `404` when the branding has no logo. Served same-origin because the Content-Security-Policy's `img-src` allows only `'self'`.
+
+### POST /api/org/brandings/{id}/logo
+
+Permission: `org.branding.manage`. The request body is the raw image bytes; the type is read from the magic bytes and must be PNG, JPEG or WebP (SVG is refused), at most 256 KB. Answers `{"logoUrl": "/api/org/brandings/{id}/logo", "logoType": "image/png"}`; `404` for an unknown id.
+
+### DELETE /api/org/brandings/{id}/logo
+
+Permission: `org.branding.manage`. Clears the branding's logo; its mark falls back to the product mark. `204`, or `404` for an unknown id.
 
 ### GET /api/me/mfa
 

@@ -11,6 +11,8 @@
    not fetch a face from a third party at runtime. */
 @import '@fontsource-variable/geist/wght.css';
 @import '@fontsource-variable/geist-mono/wght.css';
+/* Montserrat for the Batik Air branding and any org/user that picks it (rebrand R4). */
+@import '@fontsource-variable/montserrat/wght.css';
 @import 'tailwindcss' source('.');
 
 /* Tokens, declared once per theme (docs/web-ui.md section 19). The light set is the reference

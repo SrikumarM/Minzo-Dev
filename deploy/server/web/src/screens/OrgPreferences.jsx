@@ -1,0 +1,381 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Organization preferences (rebrand R2–R4): the one screen that sets the application identity, the
+// appearance and regional defaults with their locks, and the brandings. Tabs switch the view in
+// place; each is a small form that PUTs the whole settings row (a save merges its slice onto the
+// rest) or works the brandings list. A change to the name, logo or active branding is applied to
+// the running shell at once by re-reading the public identity endpoint.
+import { useRef, useState } from 'react';
+import { api } from '../lib/api.js';
+import { useAction, usePoll } from '../hooks.js';
+import { apply as applyIdentity } from '../lib/identity.js';
+import { Chip } from '../ui/Chip.jsx';
+import { Confirm } from '../ui/Confirm.jsx';
+import { Diagnostics } from '../ui/Diagnostics.jsx';
+import { Dialog } from '../ui/Dialog.jsx';
+import { CHECK, Field } from '../ui/Field.jsx';
+import { Glyph } from '../ui/Glyph.jsx';
+import { IconButton } from '../ui/IconButton.jsx';
+import { PageHeader } from '../ui/PageHeader.jsx';
+import { Panel } from '../ui/Panel.jsx';
+import { Tabs } from '../ui/Tabs.jsx';
+import { useToast } from '../ui/Toast.jsx';
+import SignIn, { SignInPolicy, SignInTwoStep } from './SignIn.jsx';
+
+const THEMES = [['system', 'Follow the system'], ['light', 'Light'], ['dark', 'Dark']];
+const FONTS = [['org', 'Branding font'], ['geist', 'Geist'], ['montserrat', 'Montserrat'], ['system', 'System sans']];
+const LANDINGS = [['dashboard', 'Dashboard'], ['pipelines', 'Pipelines'], ['overview', 'All projects overview']];
+const TIME_FORMATS = [['auto', 'Automatic'], ['12h', '12-hour'], ['24h', '24-hour']];
+const DATE_FORMATS = [['medium', '15 Oct 2026'], ['iso', '2026-10-15'], ['dmy', '15/10/2026'], ['mdy', '10/15/2026']];
+const TIMESTAMPS = [['relative', 'Relative (2 hours ago)'], ['absolute', 'Absolute']];
+
+// refreshIdentity re-reads the public identity so the wordmark, logo, title and branding of the
+// running shell match a just-saved change.
+const refreshIdentity = () => api('/api/org/identity').then(applyIdentity).catch(() => {});
+
+function Select({ value, onChange, options, disabled }) {
+  return (
+    <select value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
+      {options.map(([v, label]) => (
+        <option key={v} value={v}>
+          {label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+export default function OrgPreferences({ session }) {
+  const canOrg = session.can('org.view');
+  const canAuth = session.can('auth.view');
+  const canTwoStep = session.can('users.view');
+  const manage = session.can('org.settings.manage');
+  const brandingManage = session.can('org.branding.manage');
+  // The sign-in providers, each user's two-step and the sign-in policy are folded in here as tabs
+  // (rebrand R1), each shown only to the permission that opens its own screen. Identity (which now
+  // holds the branding list too), Appearance and Regional need org.view, which is also the only
+  // permission that may read the settings row, so a caller with only auth.view or users.view sees
+  // just the sign-in tabs.
+  const tabs = [
+    canOrg && { id: 'branding', label: 'Branding' },
+    canOrg && { id: 'appearance', label: 'Appearance defaults' },
+    canAuth && { id: 'sso', label: 'Single sign-on' },
+    canTwoStep && { id: 'twostep', label: 'MFA' },
+    canAuth && { id: 'security', label: 'Security' },
+  ].filter(Boolean);
+  const [tab, setTab] = useState(tabs[0]?.id);
+  const settings = usePoll(() => (canOrg ? api('/api/org/settings') : Promise.resolve(null)), null);
+  return (
+    <>
+      <PageHeader title="Organization preferences" description="The identity, defaults, single sign-on and security everyone in this organization shares." />
+      <Tabs label="Organization preferences" tabs={tabs} value={tab} onChange={setTab} />
+      {tab === 'branding' && <Branding manage={brandingManage} settings={settings} />}
+      {tab === 'appearance' && (
+        <Panel poll={settings}>{(d) => <Appearance key={JSON.stringify(d.defaults) + JSON.stringify(d.locks)} d={d} manage={manage} reload={settings.reload} />}</Panel>
+      )}
+      {tab === 'sso' && <SignIn session={session} embedded />}
+      {tab === 'twostep' && <SignInTwoStep session={session} embedded />}
+      {tab === 'security' && <SignInPolicy session={session} embedded />}
+    </>
+  );
+}
+
+// putSettings sends the whole row with patch merged in, because PUT replaces.
+const putSettings = (d, patch) =>
+  api('/api/org/settings', {
+    method: 'PUT',
+    body: {
+      appName: d.appName,
+      activeBrandingId: d.activeBrandingId,
+      defaultBrandingId: d.defaultBrandingId,
+      defaults: d.defaults,
+      locks: d.locks,
+      ...patch,
+    },
+  });
+
+function Appearance({ d, manage, reload }) {
+  const [def, setDef] = useState(d.defaults);
+  const [locks, setLocks] = useState(d.locks);
+  const act = useAction();
+  const toast = useToast();
+  const set = (k, v) => setDef({ ...def, [k]: v });
+  const lock = (k, v) => setLocks({ ...locks, [k]: v });
+  const save = async (e) => {
+    e.preventDefault();
+    // Regional values stay organization-wide (rebrand: folded in here from the Regional tab), so force
+    // their locks on top of whatever the appearance rows set.
+    const merged = { ...locks, timeZone: true, timeFormat: true, dateFormat: true, timestamps: true };
+    if (!(await act.run(() => putSettings(d, { defaults: def, locks: merged })))) return;
+    await refreshIdentity();
+    toast('Defaults saved');
+    reload();
+  };
+  const row = (k, label, options) => (
+    <div className="mb-4">
+      <Field label={label}>
+        <Select value={def[k] ?? options[0][0]} onChange={(v) => set(k, v)} options={options} disabled={!manage || act.busy} />
+      </Field>
+      <label className={CHECK}>
+        <input type="checkbox" disabled={!manage || act.busy} checked={!locks[k]} onChange={(e) => lock(k, !e.target.checked)} />
+        Users may change this on their own account
+      </label>
+    </div>
+  );
+  return (
+    <form onSubmit={save} noValidate className="max-w-[560px]">
+      <p className="mb-4 max-w-[72ch] text-sm text-ink-2">The starting look for everyone. Where you allow it, a user can override the value on their own account; where you do not, it stays the organization's.</p>
+      {row('theme', 'Default theme', THEMES)}
+      {row('font', 'Default font', FONTS)}
+      {row('landingPage', 'First landing page', LANDINGS)}
+      <h3 className="mt-6 mb-1 text-base font-bold">Regional</h3>
+      <p className="mb-3.5 max-w-[72ch] text-sm text-ink-2">
+        Run timestamps, audit entries and schedules read the same for everyone, so these are organization-wide and users cannot change them.
+      </p>
+      <Field label="Timezone" hint="An IANA name, or leave it blank to use each browser's zone.">
+        <input type="text" value={def.timeZone ?? ''} placeholder="Asia/Kuala_Lumpur" disabled={!manage || act.busy} onChange={(e) => set('timeZone', e.target.value)} />
+      </Field>
+      <Field label="Time format">
+        <Select value={def.timeFormat ?? 'auto'} onChange={(v) => set('timeFormat', v)} options={TIME_FORMATS} disabled={!manage || act.busy} />
+      </Field>
+      <Field label="Date format">
+        <Select value={def.dateFormat ?? 'medium'} onChange={(v) => set('dateFormat', v)} options={DATE_FORMATS} disabled={!manage || act.busy} />
+      </Field>
+      <Field label="Timestamps">
+        <Select value={def.timestamps ?? 'relative'} onChange={(v) => set('timestamps', v)} options={TIMESTAMPS} disabled={!manage || act.busy} />
+      </Field>
+      <Diagnostics error={act.error} />
+      {manage && (
+        <button type="submit" className="primary" disabled={act.busy}>
+          Save defaults
+        </button>
+      )}
+    </form>
+  );
+}
+
+// --- Branding tab ---
+
+const hex = (h) => /^#[0-9a-fA-F]{6}$/.test(h);
+function mix(h, t, up) {
+  const n = (i) => parseInt(h.slice(i, i + 2), 16);
+  const [r, g, b] = [n(1), n(3), n(5)];
+  const f = (c) => Math.round(up ? c + (255 - c) * t : c * (1 - t));
+  return `rgb(${f(r)} ${f(g)} ${f(b)})`;
+}
+
+function Branding({ manage, settings }) {
+  const list = usePoll(() => api('/api/org/brandings'), null);
+  const [editing, setEditing] = useState(null); // {} for new, a row for edit
+  const [deleting, setDeleting] = useState(null);
+  const act = useAction();
+  const toast = useToast();
+  const d = settings.data;
+  const apply = async (id, which) => {
+    if (!d) return;
+    const patch = which === 'default' ? { defaultBrandingId: id } : { activeBrandingId: id };
+    if (!(await act.run(() => putSettings(d, patch)))) return;
+    if (which !== 'default') await refreshIdentity();
+    toast(which === 'default' ? 'Default branding set' : 'Branding applied');
+    settings.reload();
+  };
+  return (
+    <>
+      <div className="mb-4 flex items-center justify-between gap-3">
+        <p className="max-w-[72ch] text-sm text-ink-2">Pick the look for everyone, or build your own. Applying a branding re-skins every screen at once; Minzo default is the look shipped with the product.</p>
+        {manage && (
+          <button type="button" className="primary shrink-0" onClick={() => setEditing({})}>
+            Create branding
+          </button>
+        )}
+      </div>
+      <Diagnostics error={act.error} />
+      <Panel poll={list} plain>
+        {(data) => (
+          <ul className="grid gap-3">
+            {data.items.map((b) => {
+              const active = d && String(b.id) === String(d.activeBrandingId);
+              const isDefault = d && String(b.id) === String(d.defaultBrandingId);
+              const swatches = ['brand', 'live', 'accent', 'ok', 'bad'];
+              return (
+                <li key={b.id} className="flex flex-wrap items-center gap-3 rounded-panel border border-rule bg-panel p-3.5">
+                  <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-ctl font-bold text-white" style={{ background: b.light?.brand || 'var(--brand)' }}>
+                    {b.hasLogo ? <img src={`/api/org/brandings/${b.id}/logo`} alt="" className="size-full object-cover" /> : b.name.charAt(0)}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 font-semibold">
+                      {b.name}
+                      {isDefault && <Chip lamp="disabled">Org default</Chip>}
+                      {b.isSeeded && <span className="text-sm font-normal text-ink-3">built-in</span>}
+                    </div>
+                    <div className="mt-1 flex items-center gap-1.5">
+                      {swatches.map((c) => (
+                        <span key={c} className="size-4 rounded-[4px] border border-rule" style={{ background: b.light?.[c] || `var(--${c})` }} />
+                      ))}
+                      <span className="ml-2 text-sm text-ink-2">{b.font === 'montserrat' ? 'Montserrat' : b.font === 'system' ? 'System' : 'Geist'} · {b.appName}</span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {active ? <Chip lamp="succeeded">Active</Chip> : <button type="button" className="text" disabled={!manage || act.busy} onClick={() => apply(b.id)}>Apply</button>}
+                    {manage && !isDefault && (
+                      <button type="button" className="text" disabled={act.busy} onClick={() => apply(b.id, 'default')}>
+                        Set default
+                      </button>
+                    )}
+                    {manage && <IconButton icon="rename" label="Edit" onClick={() => setEditing(b)} />}
+                    {manage && !b.isSeeded && <IconButton icon="trash" label="Delete" danger onClick={() => setDeleting(b)} />}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Panel>
+      {editing && (
+        <BrandingDialog
+          row={editing}
+          onClose={(result) => {
+            const row = editing;
+            setEditing(null);
+            if (result === 'delete') {
+              setDeleting(row);
+              return;
+            }
+            if (result) {
+              list.reload();
+              refreshIdentity();
+              settings.reload();
+            }
+          }}
+        />
+      )}
+      {deleting && (
+        <Confirm
+          title={`Delete ${deleting.name}?`}
+          label="Delete"
+          path={`/api/org/brandings/${deleting.id}`}
+          text="The branding is removed. If it is the active or default branding, that falls back to Minzo default."
+          onClose={(ok) => {
+            setDeleting(null);
+            if (ok) {
+              toast(`Deleted ${deleting.name}`);
+              list.reload();
+              settings.reload();
+              refreshIdentity();
+            }
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+// BrandingDialog creates or edits a branding from a brand colour, an accent and a font; it derives
+// the light and dark token overrides the way the prototype did, so an admin need not hand-pick
+// every token. A seeded row is edited in place; a new one starts from these two colours.
+function BrandingDialog({ row, onClose }) {
+  const edit = Boolean(row.id);
+  const [name, setName] = useState(row.name || 'New branding');
+  const [appName, setAppName] = useState(row.appName || '');
+  const [brand, setBrand] = useState(row.light?.brand && hex(row.light.brand) ? row.light.brand : '#af0061');
+  const [accent, setAccent] = useState(row.light?.accent && hex(row.light.accent) ? row.light.accent : '#f7aa54');
+  const [font, setFont] = useState(row.font || 'montserrat');
+  const [radius, setRadius] = useState(row.radius || '8px');
+  // The logo is staged here and sent after the branding is saved, because the upload endpoint needs
+  // the branding's id (which a new branding gets only on create).
+  const fileRef = useRef(null);
+  const [logoFile, setLogoFile] = useState(null);
+  const [logoCleared, setLogoCleared] = useState(false);
+  const act = useAction();
+  const toast = useToast();
+  const hasExisting = edit && row.hasLogo && !logoCleared;
+  const preview = logoFile ? URL.createObjectURL(logoFile) : hasExisting ? `/api/org/brandings/${row.id}/logo` : null;
+  const submit = async () => {
+    const light = { brand, live: brand, accent, 'live-tint': mix(brand, 0.86, true) };
+    const dark = { brand: mix(brand, 0.35, true), live: mix(brand, 0.35, true), accent };
+    const body = { name, appName, font, radius, light: { ...(row.light || {}), ...light }, dark: { ...(row.dark || {}), ...dark } };
+    const res = await act.run(() => api(edit ? `/api/org/brandings/${row.id}` : '/api/org/brandings', { method: edit ? 'PUT' : 'POST', body }));
+    if (!res) return;
+    const id = edit ? row.id : res.id;
+    if (logoFile) {
+      const ok = await act.run(async () => {
+        const r = await fetch(`/api/org/brandings/${id}/logo`, { method: 'POST', headers: { 'X-Requested-With': 'minzo', 'Content-Type': logoFile.type }, body: logoFile });
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).message || 'The logo could not be saved');
+        return true;
+      });
+      if (!ok) return; // the branding saved; the logo did not. Keep the dialog open with the error.
+    } else if (edit && logoCleared && row.hasLogo) {
+      if (!(await act.run(() => api(`/api/org/brandings/${id}/logo`, { method: 'DELETE' })))) return;
+    }
+    toast(edit ? 'Branding saved' : 'Branding created');
+    onClose(true);
+  };
+  return (
+    <Dialog
+      title={edit ? `Edit ${row.name}` : 'Create branding'}
+      onClose={() => onClose(false)}
+      onSubmit={submit}
+      submitLabel={edit ? 'Save branding' : 'Create branding'}
+      busy={act.busy}
+      submitDisabled={!name.trim() || !appName.trim()}
+      error={act.error}
+    >
+      <Field label="Name" hint="How this branding is listed here.">
+        <input type="text" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
+      </Field>
+      <Field label="Application name" hint="Shown in the sidebar, on the sign-in page and in the browser tab while this branding is active.">
+        <input type="text" value={appName} maxLength={60} placeholder="Minzo Dev" onChange={(e) => setAppName(e.target.value)} />
+      </Field>
+      <fieldset className="mb-3.5">
+        <legend className="text-sm font-semibold">Application logo</legend>
+        <p className="mb-2 text-sm text-ink-2">Replaces the mark beside the name and the browser-tab icon. PNG, JPEG or WebP, up to 256 KB.</p>
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="grid size-11 place-items-center overflow-hidden rounded-ctl text-on-ink" style={{ background: hex(brand) ? brand : 'var(--brand)' }}>
+            {preview ? <img src={preview} alt="" className="size-full object-cover" /> : <Glyph name="mark" />}
+          </span>
+          <button type="button" disabled={act.busy} onClick={() => fileRef.current?.click()}>
+            {preview ? 'Replace logo' : 'Upload logo'}
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            hidden
+            onChange={(e) => {
+              if (e.target.files[0]) {
+                setLogoFile(e.target.files[0]);
+                setLogoCleared(false);
+              }
+            }}
+          />
+          {preview && (
+            <button type="button" className="text" disabled={act.busy} onClick={() => { setLogoFile(null); setLogoCleared(true); }}>
+              Use the mark
+            </button>
+          )}
+        </div>
+      </fieldset>
+      <div className="flex gap-4">
+        <Field label="Brand colour">
+          <input type="color" value={hex(brand) ? brand : '#af0061'} onChange={(e) => setBrand(e.target.value)} className="h-9 w-16 p-1" />
+        </Field>
+        <Field label="Accent colour">
+          <input type="color" value={hex(accent) ? accent : '#f7aa54'} onChange={(e) => setAccent(e.target.value)} className="h-9 w-16 p-1" />
+        </Field>
+      </div>
+      <Field label="Font">
+        <Select value={font} onChange={setFont} options={[['geist', 'Geist'], ['montserrat', 'Montserrat'], ['system', 'System sans']]} />
+      </Field>
+      <Field label="Corner radius">
+        <Select value={radius} onChange={setRadius} options={[['6px', '6px'], ['8px', '8px'], ['10px', '10px'], ['14px', '14px']]} />
+      </Field>
+      {edit && !row.isSeeded && (
+        <div className="mt-5 border-t border-rule pt-4">
+          <button type="button" className="danger" disabled={act.busy} onClick={() => onClose('delete')}>
+            Delete this branding
+          </button>
+        </div>
+      )}
+    </Dialog>
+  );
+}

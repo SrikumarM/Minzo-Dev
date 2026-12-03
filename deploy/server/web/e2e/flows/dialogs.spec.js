@@ -8,15 +8,16 @@ import { test, expect, as, expectCentred, settled, shot } from '../setup.mjs';
 test.use({ storageState: as('admin') });
 
 const openForm = async (page) => {
-  await page.goto('/admin/users');
+  await page.goto('/user-management/users');
   const opener = page.getByRole('button', { name: 'New user' });
   await opener.click();
   return { opener, dialog: page.getByRole('dialog', { name: 'New user' }) };
 };
 
 const openConfirmation = async (page) => {
-  await page.goto('/admin/users');
-  await page.getByRole('button', { name: 'Reset the password of relmgr' }).click();
+  await page.goto('/user-management/users');
+  await page.getByRole('button', { name: 'More actions for relmgr' }).click();
+  await page.getByRole('menuitem', { name: 'Reset the password of relmgr' }).click();
   return page.getByRole('dialog', { name: 'Reset the password of relmgr?' });
 };
 

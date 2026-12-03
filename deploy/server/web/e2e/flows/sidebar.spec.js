@@ -41,7 +41,8 @@ test.describe('as admin', () => {
     await expect(nav(page).getByRole('button', { name: 'Delivery' })).toHaveCount(0);
     await expect(pipelines).toBeVisible();
     await expect(pipelines).toHaveAttribute('title', 'Pipelines');
-    for (const name of [/^Dashboard/, 'Tokens', 'Audit log', 'Guide', 'My account']) await expect(nav(page).getByRole('link', { name, exact: typeof name === 'string' })).toBeVisible();
+    // Guide and the account menu are not rail links any more: they moved to the top-right bar (rebrand).
+    for (const name of [/^Dashboard/, 'Tokens', 'Audit log']) await expect(nav(page).getByRole('link', { name, exact: typeof name === 'string' })).toBeVisible();
     await page.reload();
     expect((await nav(page).boundingBox()).width).toBe(56);
 
@@ -58,7 +59,9 @@ test.describe('as admin', () => {
     await expect(nav(page).getByRole('link', { name: 'All projects' })).toHaveCount(0);
     await expect(nav(page).getByRole('link', { name: 'platform', exact: true })).toHaveCount(0);
     await expect(nav(page).getByRole('link', { name: 'Pipelines', exact: true })).toHaveAttribute('aria-current', 'page');
-    await expect(nav(page).getByRole('button', { name: 'Sign out' })).toBeVisible();
+    // Sign out left the sidebar for the account menu in the top-right bar (rebrand).
+    await expect(nav(page).getByRole('button', { name: 'Sign out' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Account menu/ })).toBeVisible();
     // a stored state that still closes the removed category is ignored
     await page.evaluate(() => localStorage.setItem('ci.nav', JSON.stringify({ v: 1, rail: false, closed: ['projects'] })));
     await page.reload();
@@ -68,16 +71,14 @@ test.describe('as admin', () => {
 
   test('the rail has no scrollbar, fits 1215px and keeps 40px icons 4px apart', async ({ page }) => {
     await page.addInitScript(RAIL);
-    // 1215: the admin's rail holds 20 screens since Sign-in joined the sidebar (ADR 0048); it was 1170 for 19, 1080 for 17 and 880 for 13
+    // 1215: the admin's rail holds 19 screens since Guide left the sidebar for the top bar (rebrand); Sign-in joined it earlier (ADR 0048)
     await page.setViewportSize({ width: 1280, height: 1215 });
     await page.goto('/p/web');
     await expect(nav(page).getByRole('button', { name: 'Expand sidebar' })).toBeVisible();
     const scroller = scrollerOf(page);
     const m = await scroller.evaluate((el) => ({ bar: getComputedStyle(el).scrollbarWidth, wide: el.scrollWidth - el.clientWidth, tall: el.scrollHeight - el.clientHeight, nav: el.closest('nav').scrollHeight - el.closest('nav').clientHeight }));
+    // nav: 0 proves the whole rail fits the 1215px window with no scroll.
     expect(m).toEqual({ bar: 'none', wide: 0, tall: 0, nav: 0 });
-    // brand mark, expand button, the scroller, Guide and My account, the user: all inside the 1215px
-    const bottom = await nav(page).getByRole('button', { name: /^Account menu/ }).boundingBox();
-    expect(bottom.y + bottom.height).toBeLessThanOrEqual(1215);
     const boxes = [];
     for (const name of ['Pipelines', 'Environments']) boxes.push(await nav(page).getByRole('link', { name, exact: true }).boundingBox());
     expect(boxes.map((b) => [b.width, b.height])).toEqual([[40, 40], [40, 40]]);
@@ -85,9 +86,10 @@ test.describe('as admin', () => {
     // a category is a hairline, with no heading and no fold button
     await expect(nav(page).getByRole('heading')).toHaveCount(0);
     await expect(nav(page).getByRole('button', { name: 'Collapse sidebar' })).toHaveCount(0);
-    // order: mark, expand, items, Guide, My account, user
+    // order: expand button (the mark), then the screen icons from Dashboard down (Guide and the account
+    // menu left the rail for the top bar; rebrand)
     const ys = [];
-    for (const l of [nav(page).getByRole('link', { name: 'Minzo Dev', exact: true }), nav(page).getByRole('button', { name: 'Expand sidebar' }), nav(page).getByRole('link', { name: 'Dashboard' }), nav(page).getByRole('link', { name: 'Guide' }), nav(page).getByRole('link', { name: 'My account' }), nav(page).getByRole('button', { name: /^Account menu/ })]) ys.push((await l.boundingBox()).y);
+    for (const l of [nav(page).getByRole('button', { name: 'Expand sidebar' }), nav(page).getByRole('link', { name: 'Dashboard' }), nav(page).getByRole('link', { name: 'Pipelines', exact: true })]) ys.push((await l.boundingBox()).y);
     expect([...ys].sort((a, b) => a - b)).toEqual(ys);
     await shot(page, 'sidebar-rail');
   });
@@ -130,10 +132,11 @@ test.describe('as admin', () => {
     await shot(page, 'sidebar-rail-tooltip');
   });
 
-  test('the user button of the rail opens the sign-out menu and Escape closes it', async ({ page }) => {
+  test('the account menu button in the top bar opens the sign-out menu and Escape closes it', async ({ page }) => {
     await page.addInitScript(RAIL);
     await page.goto('/p/web');
-    const user = nav(page).getByRole('button', { name: /^Account menu/ });
+    // The account menu moved from the rail foot to the top-right bar (rebrand), so it is page-scoped.
+    const user = page.getByRole('button', { name: /^Account menu/ });
     await expect(user).toHaveText(/^[A-Z]{1,2}$/);
     await user.click();
     const menu = page.getByLabel('Account', { exact: true });
@@ -158,7 +161,7 @@ test.describe('as admin', () => {
     const [above, title] = await Promise.all([button.boundingBox(), page.getByRole('heading', { level: 1, name: 'web' }).boundingBox()]);
     expect(above.y + above.height).toBeLessThanOrEqual(title.y);
     await expect(page.getByRole('main').getByRole('link', { name: 'web', exact: true })).toHaveCount(0);
-    for (const path of ['/agents', '/admin/users', '/admin/roles', '/admin/audit']) {
+    for (const path of ['/agents', '/user-management/users', '/user-management/roles', '/organization/audit']) {
       await page.goto(path);
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
       await expect(switcher(page), path).toHaveCount(0);
@@ -181,7 +184,7 @@ test.describe('as admin', () => {
     await expect(switcher(page)).toHaveText('platform');
     await expect(nav(page).getByRole('link', { name: 'Pipelines', exact: true })).toHaveAttribute('aria-current', 'page');
     // the choice is remembered: a global page keeps it
-    await page.goto('/admin/users');
+    await page.goto('/user-management/users');
     await page.goto('/p/web/environments');
     await switcher(page).click();
     await page.getByRole('link', { name: 'All projects' }).click();
@@ -294,7 +297,9 @@ test.describe('as admin', () => {
     await expect(nav(page).getByRole('link', { name: /^Dashboard/ })).toContainText('Dashboard');
     await expect(nav(page).getByRole('button', { name: 'Collapse sidebar' })).toHaveCount(0);
     await expect(nav(page).getByRole('list', { name: 'Projects' })).toHaveCount(0);
-    await expect(nav(page).getByRole('button', { name: 'Sign out' })).toHaveText('Sign out');
+    // Sign out left the drawer for the account menu in the phone's top bar (rebrand).
+    await expect(nav(page).getByRole('button', { name: 'Sign out' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Account menu/ })).toBeVisible();
     await nav(page).getByRole('button', { name: 'Delivery' }).click();
     await expect(nav(page).getByRole('link', { name: 'Pipelines', exact: true })).toBeHidden();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);

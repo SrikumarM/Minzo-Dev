@@ -41,9 +41,24 @@ test('menus groups the catalogue by sidebar menu, screen and area, in sidebar or
         ],
       ],
       ['Agents', [['Pools and agents', [['Pools', ['pools.view']], ['Agents', ['agents.view']]]]]],
-      ['Administration', [['Roles', [['Roles', ['roles.view', 'roles.edit']]]]]],
+      ['User management', [['Roles', [['Roles', ['roles.view', 'roles.edit']]]]]],
       [null, [['Guide', [['Guide', ['guide.view']]]]]],
     ],
+  );
+});
+
+test('a screen folded into another sidebar item still appears in the editor, through `also`', () => {
+  // Sign-in has no sidebar item of its own (rebrand R1): Organization preferences owns its catalogue
+  // screen through `also: ['Sign-in']`. So its auth.* permissions must still appear in the editor,
+  // under Organization > Organization preferences.
+  const cat = [e('auth.view', 'Providers', 'Sign-in', 'global', false)];
+  assert.deepEqual(
+    menus(cat).map((m) => [m.label, m.screens.map((s) => s.screen)]),
+    [['Organization', ['Organization preferences']]],
+  );
+  assert.deepEqual(
+    reach(cat, { 'auth.view': 'all' }).map((m) => [m.label, m.items.map((i) => i.label)]),
+    [['Organization', ['Organization preferences']]],
   );
 });
 
@@ -71,17 +86,16 @@ test('narrowing a view to Own narrows the ownable actions of its area, and a non
 test('reach lists the screens a grant set opens, by menu, marking the screens limited to own items', () => {
   const own = { 'dashboard.view': 'own', 'pipelines.view': 'own', 'runs.view': 'own', 'guide.view': 'all' };
   const flat = (r) => r.flatMap((m) => m.items.map((i) => `${i.label}${i.own ? ' (own)' : ''}`));
-  assert.deepEqual(flat(reach(CATALOGUE, own)), ['Dashboard (own)', 'Pipelines (own)', 'Guide', 'My account']);
+  assert.deepEqual(flat(reach(CATALOGUE, own)), ['Dashboard (own)', 'Pipelines (own)', 'Guide']);
   // One view at All among the screen's views is enough for the screen to reach every item.
   assert.deepEqual(flat(reach(CATALOGUE, { 'pools.view': 'all', 'agents.view': 'own', 'roles.view': 'all' })), [
     'Pools and agents',
     'Downloads',
     'Roles',
-    'My account',
   ]);
   assert.deepEqual(
     reach(CATALOGUE, { 'roles.view': 'all' }).map((m) => m.label),
-    ['Administration', null],
+    ['User management'],
   );
 });
 

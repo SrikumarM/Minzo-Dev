@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// My account (docs/web-ui.md section 4): change password, two-step sign-in (ADR 0048) and API tokens. It needs only a
-// signed-in user (plan R17). A new token's value lives only in the dialog's state and is gone when
-// the dialog closes.
+// My account (docs/web-ui.md section 4): change password, two-step sign-in (ADR 0048), API tokens and
+// preferences. It is a popup (rebrand), not a page: it opens from the account card at the sidebar foot
+// (everyone) and from your own row's three-dots menu on Users (admins). Its parent renders MyAccount
+// while open, never the OverflowMenu, whose popover unmounts on select. The inner flows (enrol
+// two-step, create token, edit a notification) are their own modals that stack over this one, so the
+// shell wraps the body in a div, not a form (Dialog plain). A new token's value lives only in the
+// dialog's state and is gone when it closes.
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api.js';
 import { useAction, usePoll } from '../hooks.js';
@@ -13,7 +17,6 @@ import { Dialog } from '../ui/Dialog.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Field } from '../ui/Field.jsx';
-import { PageHeader } from '../ui/PageHeader.jsx';
 import { Tabs } from '../ui/Tabs.jsx';
 import { Preferences } from './Preferences.jsx';
 import { Panel } from '../ui/Panel.jsx';
@@ -42,8 +45,8 @@ export function PasswordForm({ submitLabel, onDone }) {
       <Field label="Current password">
         <input type="password" autoComplete="current-password" required value={form.current} onChange={set('current')} />
       </Field>
-      <Field label="New password" hint="12 to 256 characters.">
-        <input type="password" autoComplete="new-password" required minLength={12} maxLength={256} value={form.next} onChange={set('next')} />
+      <Field label="New password" hint="Must meet the organization's password policy.">
+        <input type="password" autoComplete="new-password" required maxLength={256} value={form.next} onChange={set('next')} />
       </Field>
       <Field label="Repeat new password">
         <input type="password" autoComplete="new-password" required value={form.again} onChange={set('again')} />
@@ -61,15 +64,15 @@ const TABS = [
   { id: 'preferences', label: 'Preferences' },
 ];
 
-// The address /account?tab=preferences opens the Preferences tab.
-export default function Account({ session, query }) {
-  const [tab, setTab] = useState(query?.get('tab') === 'preferences' ? 'preferences' : 'account');
+// MyAccount is the popup: the Account tab (password, two-step, API tokens) and the Preferences tab.
+export function MyAccount({ session, onClose }) {
+  const [tab, setTab] = useState('account');
   return (
-    <>
-      <PageHeader title="My account" description={`Signed in as ${session.me.username}.`} />
+    <Dialog plain size="full" title="My account" onClose={onClose}>
+      <p className="text-ink-2">Signed in as {session.me.username}.</p>
       <Tabs label="Account views" tabs={TABS} value={tab} onChange={setTab} />
       {tab === 'preferences' ? <Preferences session={session} /> : <AccountTab />}
-    </>
+    </Dialog>
   );
 }
 

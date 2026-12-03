@@ -16,6 +16,7 @@ import { OverflowMenu } from '../ui/OverflowMenu.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { Table } from '../ui/Table.jsx';
+import { Tabs } from '../ui/Tabs.jsx';
 import { Time } from '../ui/Time.jsx';
 import { useToast } from '../ui/Toast.jsx';
 
@@ -40,6 +41,18 @@ export default function Notifications({ project, session }) {
   const edit = session.can('notifications.edit', project);
   const items = channels.data?.items ?? [];
   const named = (id) => items.find((c) => c.id === id)?.name ?? `Channel ${id}`;
+  const [tab, setTab] = useState('channels');
+  const TABS = [{ id: 'channels', label: 'Channels' }, { id: 'subscriptions', label: 'Subscriptions' }];
+  const newChannel = edit && (
+    <button type="button" className="primary" onClick={() => setEditing({})}>
+      New channel
+    </button>
+  );
+  const newSubscription = edit && (
+    <button type="button" className="primary" disabled={items.length === 0} title={items.length === 0 ? 'Add a channel first' : undefined} onClick={() => setSubscribing({})}>
+      New subscription
+    </button>
+  );
 
   const test = async (c) => {
     setTests((t) => ({ ...t, [c.id]: { busy: true } }));
@@ -58,21 +71,14 @@ export default function Notifications({ project, session }) {
       <PageHeader
         title="Notifications"
         description={`Tell people when something in ${project} needs them: by email, in Slack, Teams, Discord, Google Chat or Telegram, or in any system that takes a webhook.`}
-        actions={
-          edit && (
-            <button type="button" className="primary" onClick={() => setEditing({})}>
-              New channel
-            </button>
-          )
-        }
+        actions={tab === 'channels' ? newChannel : newSubscription}
       />
-      <div className="grid gap-9">
+      <Tabs label="Notifications" tabs={TABS} value={tab} onChange={setTab} />
+      {tab === 'channels' && (
         <Panel
-          title="Channels"
           poll={channels}
           empty={(d) => d.items.length === 0}
           emptyText={`${project} has no channels yet. Add one, then subscribe it to the events it should hear about.`}
-          emptyAction={edit && <button type="button" onClick={() => setEditing({})}>New channel</button>}
         >
           {(d) => (
             <>
@@ -133,17 +139,10 @@ export default function Notifications({ project, session }) {
             </>
           )}
         </Panel>
-
+      )}
+      {tab === 'subscriptions' && (
         <Panel
-          title="Subscriptions"
           poll={subs}
-          actions={
-            edit && (
-              <button type="button" disabled={items.length === 0} title={items.length === 0 ? 'Add a channel first' : undefined} onClick={() => setSubscribing({})}>
-                New subscription
-              </button>
-            )
-          }
           empty={(d) => d.items.length === 0}
           emptyText="Nothing is sent yet. A subscription picks the events a channel hears about, for the whole project or for one pipeline."
         >
@@ -180,7 +179,7 @@ export default function Notifications({ project, session }) {
             </Table>
           )}
         </Panel>
-      </div>
+      )}
 
       {editing && (
         <ChannelForm

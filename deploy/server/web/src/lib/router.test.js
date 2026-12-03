@@ -11,13 +11,13 @@ test('match finds every route of docs/web-ui.md section 1 and the extra routes',
     ['/p/web/environments', 'environments', { project: 'web' }],
     ['/agents', 'agents', {}],
     ['/pools', 'pools', {}],
-    ['/admin/regtokens', 'regtokens', {}],
+    ['/agents/tokens', 'regtokens', {}],
     ['/p/web/connections', 'connections', { project: 'web' }],
     ['/p/web/library', 'library', { project: 'web' }],
-    ['/admin/users', 'users', {}],
-    ['/admin/audit', 'audit', {}],
-    ['/admin/roles', 'roles', {}],
-    ['/admin/projects', 'projects', {}],
+    ['/user-management/users', 'users', {}],
+    ['/organization/audit', 'audit', {}],
+    ['/user-management/roles', 'roles', {}],
+    ['/organization/projects', 'projects', {}],
     ['/guide', 'guide', {}],
     ['/guide/yaml-reference', 'guidePage', { page: 'yaml-reference' }],
     ['/connections/kinds', 'connection-kinds', {}],
@@ -28,14 +28,13 @@ test('match finds every route of docs/web-ui.md section 1 and the extra routes',
     ['/p/web/environments/4', 'environment', { project: 'web', id: 4 }],
     ['/login', 'login', {}],
     ['/signup', 'signup', {}],
-    ['/account', 'account', {}],
     ['/', 'home', {}],
   ];
   for (const [path, name, params] of cases) assert.deepEqual(match(path), { name, params }, path);
 });
 
 test('match sends an unknown path to Not found', () => {
-  for (const path of ['/nope', '/guide/', '/guide/a/b', '/runs/x', '/p/web/pipelines/3/x', '/agents/', '/tasks', '/p/%E0%A4%A/pipelines']) {
+  for (const path of ['/nope', '/guide/', '/guide/a/b', '/runs/x', '/p/web/pipelines/3/x', '/agents/', '/tasks', '/account', '/p/%E0%A4%A/pipelines']) {
     assert.equal(match(path).name, 'notfound', path);
   }
 });
@@ -73,11 +72,17 @@ test('AE23: /approvals redirects to the Dashboard of the last project, other pat
   assert.equal(redirect('/approvals', ['web', 'api'], 'gone'), '/p/web?tab=reviews');
   assert.equal(redirect('/approvals', [], null), '/', 'with no project there is no tab to open');
   assert.equal(redirect('/tasks', ['web'], 'web'), '/guide', 'the removed Tasks screen opens the Guide');
-  assert.equal(redirect('/admin/users/sso', ['web'], 'web'), '/admin/sign-in', 'the SSO tab became the Sign-in screen again');
-  assert.equal(redirect('/admin/users/mfa', ['web'], 'web'), '/admin/sign-in/two-step', 'the MFA tab became the Two-step tab');
-  assert.equal(redirect('/admin/sign-in', ['web'], 'web'), null, 'Sign-in is a screen, not a redirect');
-  assert.equal(match('/admin/sign-in/two-step').name, 'sign-in-two-step');
-  assert.equal(match('/admin/sign-in/policy').name, 'sign-in-policy');
+  assert.equal(redirect('/account', ['web'], 'web'), '/', 'My account became a popup; its old page opens home');
+  assert.equal(redirect('/admin/users/sso', ['web'], 'web'), '/organization/sign-in', 'the old SSO tab opens the Sign-in tab under Organization preferences');
+  assert.equal(redirect('/admin/users/mfa', ['web'], 'web'), '/organization/sign-in/two-step', 'the old MFA tab opens the Two-step tab');
+  // The global admin screens left the single /admin/* namespace for the menu they sit in (rebrand R1); the old paths redirect.
+  assert.equal(redirect('/admin/regtokens', ['web'], 'web'), '/agents/tokens', 'Tokens moved under Agents');
+  assert.equal(redirect('/admin/users', ['web'], 'web'), '/user-management/users', 'Users moved under User management');
+  assert.equal(redirect('/admin/backups/jobs', ['web'], 'web'), '/organization/backups/jobs', 'a sub-path moves with its screen');
+  assert.equal(redirect('/admin/sign-in', ['web'], 'web'), '/organization/sign-in', 'the old Sign-in path redirects into Organization');
+  assert.equal(redirect('/organization/sign-in', ['web'], 'web'), null, 'Sign-in is a screen, not a redirect');
+  assert.equal(match('/organization/sign-in/two-step').name, 'sign-in-two-step');
+  assert.equal(match('/organization/sign-in/policy').name, 'sign-in-policy');
   for (const path of ['/p/web', '/agents', '/nope']) assert.equal(redirect(path, ['web'], 'web'), null, path);
   // A bookmark still survives sign-in, and then redirects.
   assert.equal(safeNext('/approvals'), '/approvals');
@@ -92,7 +97,7 @@ test('switchPath keeps the screen in another project, drops an object id, and se
     ['/p/A/environments/3', 'B', '/p/B/environments'],
     ['/p/A/library', 'my proj', '/p/my%20proj/library'],
     ['/runs/12', 'B', '/p/B'],
-    ['/admin/users', 'B', '/p/B'],
+    ['/user-management/users', 'B', '/p/B'],
   ];
   for (const [path, to, want] of cases) assert.equal(switchPath(path, to), want, path);
 });

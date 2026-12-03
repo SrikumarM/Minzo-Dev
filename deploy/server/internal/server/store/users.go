@@ -157,9 +157,11 @@ func SetPassword(ctx context.Context, tx pgx.Tx, id int64, hash string, mustChan
 	if err := lockUser(ctx, tx, id); err != nil {
 		return err
 	}
+	// Setting a password clears the lockout counters: an admin reset unlocks a locked-out user, and a
+	// self-change after a lockout expires starts clean.
 	_, err := tx.Exec(ctx, `WITH s AS (DELETE FROM sessions WHERE user_id = $1 AND $3),
 		t AS (DELETE FROM api_tokens WHERE user_id = $1)
-		UPDATE users SET password_hash = $2, must_change_password = $3, updated_at = now() WHERE id = $1`,
+		UPDATE users SET password_hash = $2, must_change_password = $3, failed_logins = 0, locked_until = NULL, updated_at = now() WHERE id = $1`,
 		id, hash, mustChange)
 	return err
 }
@@ -171,9 +173,49 @@ func SetDisabled(ctx context.Context, tx pgx.Tx, id int64, disabled bool) error 
 	if err := lockUser(ctx, tx, id); err != nil {
 		return err
 	}
+	// Enabling clears the lockout counters, so a lockout never outlives a deliberate re-enable.
 	_, err := tx.Exec(ctx, `WITH s AS (DELETE FROM sessions WHERE user_id = $1 AND $2),
 		t AS (DELETE FROM api_tokens WHERE user_id = $1 AND $2)
-		UPDATE users SET disabled = $2, deleted_at = CASE WHEN $2 THEN deleted_at END, updated_at = now() WHERE id = $1`, id, disabled)
+		UPDATE users SET disabled = $2, deleted_at = CASE WHEN $2 THEN deleted_at END,
+			failed_logins = CASE WHEN $2 THEN failed_logins ELSE 0 END,
+			locked_until = CASE WHEN $2 THEN locked_until ELSE NULL END,
+			updated_at = now() WHERE id = $1`, id, disabled)
+	return err
+}
+
+// LockedUntil returns when a user's account is locked until, or the zero time when it is not locked.
+func LockedUntil(ctx context.Context, db DB, id int64) (time.Time, error) {
+	var t *time.Time
+	err := db.QueryRow(ctx, "SELECT locked_until FROM users WHERE id = $1", id).Scan(&t)
+	if err != nil || t == nil {
+		return time.Time{}, err
+	}
+	return *t, nil
+}
+
+// RecordLoginFailure counts one failed password sign-in and, when threshold > 0 and the count reaches
+// it, locks the account for lockMinutes. One atomic statement, so concurrent attempts cannot miss a
+// count. An expired lock is a fresh start: the count resets to 0 before this failure is added, so a
+// user gets threshold new attempts after a lock ends rather than being re-locked by the next typo.
+// The caller gates this on threshold > 0 and a non-admin account.
+func RecordLoginFailure(ctx context.Context, db DB, id int64, threshold, lockMinutes int) error {
+	_, err := db.Exec(ctx, `UPDATE users SET
+		failed_logins = (CASE WHEN locked_until <= now() THEN 0 ELSE failed_logins END) + 1,
+		locked_until = CASE
+			WHEN $2 > 0 AND (CASE WHEN locked_until <= now() THEN 0 ELSE failed_logins END) + 1 >= $2 THEN now() + make_interval(mins => $3)
+			WHEN locked_until <= now() THEN NULL
+			ELSE locked_until END
+		WHERE id = $1`, id, threshold, lockMinutes)
+	return err
+}
+
+// ClearLoginFailures resets a user's lockout counters: on a correct password, an admin password reset
+// and an enable.
+func ClearLoginFailures(ctx context.Context, db DB, id int64) error {
+	// Runs on every successful sign-in; the guard makes it a no-op write for the common case of an
+	// account with nothing to clear.
+	_, err := db.Exec(ctx, `UPDATE users SET failed_logins = 0, locked_until = NULL
+		WHERE id = $1 AND (failed_logins <> 0 OR locked_until IS NOT NULL)`, id)
 	return err
 }
 

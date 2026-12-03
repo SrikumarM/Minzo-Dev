@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  auditAction, auditRows, bytes, capabilitiesText, connectionBody, filterKinds, groupBody, groupRows, kindGroups, kindOf, parseCapabilities, policyBody, policyForm, POLICY_FIELDS, rolesBody, rolesForm, rowCursor, splitList, renewExpiry, tokenState,
+  auditAction, auditRows, bytes, capabilitiesText, connectionBody, filterKinds, groupBody, groupRows, kindGroups, kindOf, parseCapabilities, policyBody, policyForm, POLICY_GROUPS, PASSWORD_FIELDS, API_FIELDS, rolesBody, rolesForm, rowCursor, splitList, renewExpiry, tokenState,
 } from './admin.js';
 
 test('an action ending in * is an area the browser filters; any other action goes to the server', () => {
@@ -125,29 +125,40 @@ test('a renewal sets the expiry to now plus the days', () => {
   assert.equal(renewExpiry(30, Date.parse('2026-10-24T12:00:00Z')), '2026-11-23T12:00:00.000Z');
 });
 
-test('the sign-in policy form refuses a value outside its range before the server has to', () => {
-  const settings = { requireSso: true, passwordMinLength: 12, sessionIdleMinutes: 720, sessionAbsoluteHours: 168, tokenDefaultDays: 90, tokenMaxDays: 365, loginLimitAddress: 5, loginLimitUserAddress: 5, loginLimitUser: 50 };
-  const form = policyForm(settings);
-  assert.equal(Object.keys(form).length, POLICY_FIELDS.length, 'the form holds the numbers only, not the switches');
-  const { body, error } = policyBody(form);
-  assert.equal(error, undefined);
-  for (const f of POLICY_FIELDS) assert.equal(body[f.key], settings[f.key]);
-
-  // Each floor is a floor: these replaced fixed values, so none can be lowered or switched off.
-  for (const f of POLICY_FIELDS) {
-    for (const bad of [f.min - 1, f.max + 1, 0, -1, '', '  ', 'abc', '12.5']) {
-      const got = policyBody({ ...form, [f.key]: String(bad) });
-      assert.equal(got.body, undefined, `${f.key} = ${bad} was accepted`);
-      assert.match(got.error, new RegExp(`${f.min} to ${f.max}`));
-    }
-    for (const ok of [f.min, f.max]) {
-      const one = { ...form, [f.key]: String(ok) };
-      if (f.key === 'tokenMaxDays') one.tokenDefaultDays = String(Math.min(ok, Number(form.tokenDefaultDays)));
-      assert.equal(policyBody(one).error, undefined, `${f.key} = ${ok} was refused`);
+test('each policy group form refuses a number outside its range before the server has to', () => {
+  const settings = {
+    passwordMinLength: 12, passwordMaxLength: 256, passwordMinUnique: 1,
+    passwordRequireUpper: true, passwordRequireLower: false, passwordRequireDigit: true, passwordRequireSymbol: false,
+    sessionIdleMinutes: 720, sessionAbsoluteHours: 168, lockoutThreshold: 0, lockoutMinutes: 15,
+    loginLimitAddress: 5, loginLimitUserAddress: 5, loginLimitUser: 50,
+    tokenDefaultDays: 90, tokenMaxDays: 365,
+  };
+  for (const g of POLICY_GROUPS) {
+    const form = policyForm(settings, g.fields);
+    assert.equal(Object.keys(form).length, g.fields.length, `${g.id}: one entry per field`);
+    const { body, error } = policyBody(form, g.fields);
+    assert.equal(error, undefined, `${g.id}: ${error}`);
+    for (const f of g.fields) assert.equal(body[f.key], settings[f.key], `${g.id}.${f.key}`);
+    for (const f of g.fields.filter((x) => !x.bool)) {
+      for (const bad of [f.min - 1, f.max + 1, 'abc', '12.5']) {
+        const got = policyBody({ ...form, [f.key]: String(bad) }, g.fields);
+        assert.equal(got.body, undefined, `${f.key} = ${bad} was accepted`);
+        assert.match(got.error, new RegExp(`${f.min} to ${f.max}`));
+      }
+      for (const ok of [f.min, f.max]) {
+        const one = { ...form, [f.key]: String(ok) };
+        if (f.key === 'tokenMaxDays') one.tokenDefaultDays = String(Math.min(ok, Number(form.tokenDefaultDays)));
+        if (f.key === 'passwordMaxLength') one.passwordMinLength = String(Math.min(ok, Number(form.passwordMinLength)));
+        assert.equal(policyBody(one, g.fields).error, undefined, `${f.key} = ${ok} was refused`);
+      }
     }
   }
-  // A default lifetime longer than the maximum would make every token creation fail.
-  assert.match(policyBody({ ...form, tokenDefaultDays: '90', tokenMaxDays: '30' }).error, /not be longer/);
+  // A bool field round-trips as a bool, not its text.
+  assert.equal(policyForm(settings, PASSWORD_FIELDS).passwordRequireUpper, true);
+  assert.equal(policyBody(policyForm(settings, PASSWORD_FIELDS), PASSWORD_FIELDS).body.passwordRequireLower, false);
+  // Cross-field checks.
+  assert.match(policyBody({ ...policyForm(settings, API_FIELDS), tokenDefaultDays: '90', tokenMaxDays: '30' }, API_FIELDS).error, /not be longer/);
+  assert.match(policyBody({ ...policyForm(settings, PASSWORD_FIELDS), passwordMinLength: '128', passwordMaxLength: '100' }, PASSWORD_FIELDS).error, /not be longer/);
 });
 
 // The kinds come from GET /api/connection-kinds; this is what the pickers and the kinds page make

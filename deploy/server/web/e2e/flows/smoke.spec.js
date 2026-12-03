@@ -15,17 +15,16 @@ const SCREENS = [
   ['Pipelines', '/p/web/pipelines'],
   ['Environments', '/p/web/environments'],
   ['Pools and agents', '/agents'],
-  ['Tokens', '/admin/regtokens'],
+  ['Tokens', '/agents/tokens'],
   ['Connections', '/p/web/connections'],
   ['Library', '/p/web/library'],
   ['Notifications', '/p/web/notifications'],
-  ['Users', '/admin/users'],
-  ['Sign-in', '/admin/sign-in'],
-  ['Roles', '/admin/roles'],
-  ['Projects', '/admin/projects'],
-  ['Audit log', '/admin/audit'],
+  ['Users', '/user-management/users'],
+  ['Sign-in', '/organization/sign-in'],
+  ['Roles', '/user-management/roles'],
+  ['Projects', '/organization/projects'],
+  ['Audit log', '/organization/audit'],
   ['Guide', '/guide'],
-  ['My account', '/account'],
 ];
 const PHONE = { width: 360, height: 740 };
 
@@ -86,19 +85,16 @@ test.describe('as admin', () => {
     await expect(menu).toBeFocused();
   });
 
-  test('the user block stays inside the viewport: at 1280x800 and in the 360x640 drawer', async ({ page }) => {
-    // toBeInViewport counts a clipped element as outside, so a nav that scrolls the block away fails.
+  test('the account menu and Guide sit in the top-right bar at desktop and phone widths', async ({ page }) => {
+    // The account and Guide left the sidebar for the top bar (rebrand), which is sticky at both widths.
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/p/web');
-    const nav = page.getByRole('navigation', { name: 'Main' });
-    await expect(nav.getByRole('button', { name: 'Sign out' })).toBeInViewport({ ratio: 1 });
-    await expect(nav.getByRole('link', { name: /^My account/ })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('button', { name: /^Account menu/ })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('link', { name: 'Guide' })).toBeInViewport({ ratio: 1 });
 
     await page.setViewportSize({ width: 360, height: 640 });
-    await page.getByRole('button', { name: 'Menu' }).click();
-    await expect(nav).toBeVisible();
-    await expect(nav.getByRole('button', { name: 'Sign out' })).toBeInViewport({ ratio: 1 });
-    await expect(nav.getByRole('link', { name: /^My account/ })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('button', { name: /^Account menu/ })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('link', { name: 'Guide' })).toBeInViewport({ ratio: 1 });
   });
 
   test('AE23: /approvals opens the Dashboard of the last project', async ({ page }) => {

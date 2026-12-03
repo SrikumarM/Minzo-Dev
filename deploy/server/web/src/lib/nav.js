@@ -25,7 +25,7 @@ const GROUPS = [
       { screen: 'Templates', icon: 'templates', path: '/templates', routes: ['templates', 'template'] },
       // Pools and agents opens the pools tab for a caller who cannot view agents (R7).
       { screen: 'Pools and agents', icon: 'agents', path: '/agents', without: ['agents.view', '/pools'], routes: ['agents', 'pools'] },
-      { screen: 'Tokens', icon: 'tokens', path: '/admin/regtokens', routes: ['regtokens'] },
+      { screen: 'Tokens', icon: 'tokens', path: '/agents/tokens', routes: ['regtokens'] },
       // Agent packages and install commands (ADR 0041); judged by agents.view, which the catalogue files under Pools and agents.
       { screen: 'Downloads', perm: 'agents.view', icon: 'downloads', path: '/agents/downloads', routes: ['downloads', 'downloads-versions'] },
     ],
@@ -41,26 +41,39 @@ const GROUPS = [
     ],
   },
   {
-    id: 'admin',
-    label: 'Administration',
+    // The people who can sign in and what they may do (rebrand R1). Users and Roles leave the old
+    // Administration menu for a menu of their own.
+    id: 'user-management',
+    label: 'User management',
     items: [
-      // Projects (list and New project) is reachable with no project at all, which the switcher is not.
-      { screen: 'Projects', icon: 'projects', path: '/admin/projects', routes: ['projects'] },
-      { screen: 'Users', icon: 'users', path: '/admin/users', routes: ['users'] },
-      // Sign-in is its own screen again, with the tabs Providers, Two-step and Policy (ADR 0057);
-      // a holder of users.view but not auth.view sees it, opening on Two-step.
-      { screen: 'Sign-in', icon: 'sign-in', path: '/admin/sign-in', or: 'users.view', without: ['auth.view', '/admin/sign-in/two-step'], routes: ['sign-in', 'sign-in-two-step', 'sign-in-policy'] },
-      { screen: 'Roles', icon: 'roles', path: '/admin/roles', routes: ['roles'] },
-      { screen: 'Audit log', icon: 'audit', path: '/admin/audit', routes: ['audit'] },
+      { screen: 'Users', icon: 'users', path: '/user-management/users', routes: ['users'] },
+      { screen: 'Roles', icon: 'roles', path: '/user-management/roles', routes: ['roles'] },
+    ],
+  },
+  {
+    // Everything that governs the whole installation (rebrand R1). A later stage adds the
+    // Organization preferences screen (identity, branding, defaults) at the top of this menu.
+    id: 'organization',
+    label: 'Organization',
+    items: [
+      // Organization preferences (rebrand R2–R4): identity, appearance and regional defaults and the
+      // branding engine (org.view), and—folded in as tabs, no longer a sidebar item of their own—the
+      // single sign-on providers (auth.view), each user's two-step (users.view) and the sign-in
+      // policy (auth.view). `also` lists the extra catalogue screens this one item owns, so those
+      // permissions stay grantable in the role editor; `or` lets a users.view holder reach the
+      // Two-step tab. The sign-in routes stay mounted as a fallback and keep this item current.
+      { screen: 'Organization preferences', also: ['Sign-in'], icon: 'organization', path: '/organization', or: 'users.view', routes: ['organization', 'sign-in', 'sign-in-two-step', 'sign-in-policy'] },
       // The global default policy: shown to a holder of retention.defaults.edit, which has no .view of its own.
-      { screen: 'Retention defaults', icon: 'retention-defaults', path: '/admin/retention', perm: 'retention.defaults.edit', routes: ['retention-default'] },
+      { screen: 'Retention defaults', label: 'Data retention defaults', icon: 'retention-defaults', path: '/organization/retention', perm: 'retention.defaults.edit', routes: ['retention-default'] },
       // Database backups (ADR 0047, ADR 0049): one screen, tabs Overview, Jobs and Destinations, for a holder of backups.view.
-      { screen: 'Database backups', icon: 'backups', path: '/admin/backups', perm: 'backups.view', routes: ['backups', 'backup-jobs', 'backup-destinations'] },
+      { screen: 'Database backups', icon: 'backups', path: '/organization/backups', perm: 'backups.view', routes: ['backups', 'backup-jobs', 'backup-destinations'] },
+      // Projects (list and New project) is reachable with no project at all, which the switcher is not.
+      { screen: 'Projects', icon: 'projects', path: '/organization/projects', routes: ['projects'] },
+      { screen: 'Audit log', icon: 'audit', path: '/organization/audit', routes: ['audit'] },
     ],
   },
 ];
 const GUIDE = { screen: 'Guide', icon: 'guide', path: '/guide', routes: ['guide', 'guidePage'] };
-const ACCOUNT = { label: 'My account', icon: 'account', href: '/account', routes: ['account'] };
 
 // A caller with more projects than this gets a filter in the project switcher (R16).
 export const MAX_PROJECTS = 8;
@@ -87,10 +100,12 @@ export const can = (catalogue, effective, perm, project) => Boolean(scopeOf(cata
 // ignore case (R3), so a remembered or typed spelling still finds its project.
 export const stored = (projects, name) => (name ? projects.find((p) => p.toLowerCase() === String(name).toLowerCase()) : undefined);
 
-const shows = (catalogue, effective, { screen, rest, perm, or }, project) =>
+const shows = (catalogue, effective, { screen, also, rest, perm, or }, project) =>
   (rest === undefined || project != null) &&
   ((or && can(catalogue, effective, or, project)) ||
-    (perm ? can(catalogue, effective, perm, project) : catalogue.some((e) => e.screen === screen && e.id.endsWith('.view') && can(catalogue, effective, e.id, project))));
+    (perm
+      ? can(catalogue, effective, perm, project)
+      : catalogue.some((e) => [screen, ...(also ?? [])].includes(e.screen) && e.id.endsWith('.view') && can(catalogue, effective, e.id, project))));
 
 const byName = (a, b) => a.toLowerCase().localeCompare(b.toLowerCase()) || (a < b ? -1 : a > b ? 1 : 0);
 
@@ -102,10 +117,11 @@ export function sidebar(catalogue, effective, project) {
   const ok = (i) => shows(catalogue, effective, i, project);
   const item = (i) => {
     const swapped = i.without && !can(catalogue, effective, i.without[0], project);
-    return { label: i.screen, icon: i.icon, href: swapped ? i.without[1] : (i.path ?? '/p/' + encodeURIComponent(project) + i.rest), routes: i.routes };
+    return { screen: i.screen, also: i.also, label: i.label ?? i.screen, icon: i.icon, href: swapped ? i.without[1] : (i.path ?? '/p/' + encodeURIComponent(project) + i.rest), routes: i.routes };
   };
   const groups = GROUPS.map(({ id, label, items }) => ({ id, label, items: items.filter(ok).map(item) })).filter((g) => g.items.length);
-  return { groups, bottom: [...(ok(GUIDE) ? [item(GUIDE)] : []), ACCOUNT] };
+  // My account left the nav (rebrand): it is the account card at the sidebar's foot (app.jsx).
+  return { groups, bottom: ok(GUIDE) ? [item(GUIDE)] : [] };
 }
 
 // switchList is what the project switcher shows: {items, more}. Projects are in name order without
@@ -125,7 +141,7 @@ export function switchList(projects, current, query = '') {
 // Stored sidebar state (KTD5): which categories are closed and whether the sidebar is a rail. It
 // lives in browser storage as {v, rail, closed}; parse reads whatever was stored and keeps only
 // what it understands, so a bad value is the default of everything open and no rail.
-const TOGGLES = ['delivery', 'agents', 'settings', 'admin'];
+const TOGGLES = ['delivery', 'agents', 'settings', 'user-management', 'organization'];
 export const NAV_KEY = 'ci.nav';
 
 export function parse(raw) {

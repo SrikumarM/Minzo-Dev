@@ -64,7 +64,7 @@ export function RetentionDefault({ session }) {
   const env = info.data?.environment;
   return (
     <>
-      <PageHeader title="Retention defaults" description="The policy every project and pipeline inherits until it sets its own." />
+      <PageHeader title="Data retention defaults" description="The policy every project and pipeline inherits until it sets its own." />
       <PolicyPanel title="Default policy" base="/api/retention/default" canEdit={session.can('retention.defaults.edit')} prodReleases intro="Runs are kept for ever until a limit is set here or in a project. 0 means no limit." />
       {env && (
         <Panel title="Set by the server environment" className="mt-9">

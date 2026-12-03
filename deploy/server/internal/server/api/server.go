@@ -125,6 +125,10 @@ type route struct {
 	h func(*call) error
 	// pending routes stay open to a user who must still change their one-time password.
 	pending bool
+	// image routes are public GETs the browser loads as an <img> or favicon, which cannot set the
+	// X-Requested-With header, so they are exempt from the CSRF-header requirement below. Safe: they
+	// are read-only and return only an image.
+	image bool
 }
 
 // call is one request on its way through the gates.
@@ -330,7 +334,7 @@ func (s *Server) table() []route {
 		project(r("POST", "/api/approvals/{id}/reject", rbac.ApprovalsView, s.reject)),
 	}, s.setupRoutes(), s.roleRoutes(), s.regTokenRoutes(), s.auditRoutes(), s.guideRoutes(), s.historyRoutes(), s.environmentRoutes(),
 		s.renewRoutes(), s.folderRoutes(), s.rerunRoutes(), s.leaseRoutes(), s.favouriteRoutes(), s.changeRoutes(), s.wizardRoutes(), s.templateRoutes(), s.notificationRoutes(), s.myNotificationRoutes(), s.retentionRoutes(),
-		s.backupRoutes(), s.ssoRoutes(), s.mcpRoutes())
+		s.backupRoutes(), s.ssoRoutes(), s.mcpRoutes(), s.orgRoutes())
 }
 
 func (s *Server) handle(rt route) http.HandlerFunc {
@@ -346,7 +350,7 @@ func (s *Server) handle(rt route) http.HandlerFunc {
 func (s *Server) gates(c *call) error {
 	csrf := c.r.Header.Get("X-Requested-With") == "minzo"
 	if c.rt.Perm == rbac.Public {
-		if !csrf {
+		if !csrf && !c.rt.image {
 			return forbidden("csrf", "send the header X-Requested-With: minzo")
 		}
 		return c.rt.h(c)

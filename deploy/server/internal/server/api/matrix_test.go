@@ -522,7 +522,7 @@ func matrixRows() []matrixRow {
 		}},
 	}, roleMatrixRows(), regTokenMatrixRows(), auditMatrixRows(), guideMatrixRows(), historyMatrixRows(), environmentMatrixRows(),
 		rerunMatrixRows(), leaseMatrixRows(), favouriteMatrixRows(), changeMatrixRows(), wizardMatrixRows(), templateMatrixRows(), notificationMatrixRows(), retentionMatrixRows(),
-		backupMatrixRows(), ssoMatrixRows(), mcpMatrixRows())
+		backupMatrixRows(), ssoMatrixRows(), mcpMatrixRows(), orgMatrixRows())
 }
 
 // TestRoutePermissions covers plan R16: every route needs one catalogue permission, a signed-in
@@ -619,14 +619,16 @@ func TestMatrix(t *testing.T) {
 		}
 		got := call(row, nil)
 		want := http.StatusUnauthorized
-		switch row.pattern {
-		case "/api/auth/login", "/api/auth/sso":
+		// Keyed by method and pattern: /api/org/logo is a public GET but an admin-only POST and
+		// DELETE, so the pattern alone cannot say what an anonymous caller should get.
+		switch row.method + " " + row.pattern {
+		case "POST /api/auth/login", "GET /api/auth/sso", "GET /api/org/identity", "GET /api/org/logo", "GET /api/org/brandings/{id}/logo":
 			want = http.StatusOK
-		case "/api/auth/oidc/{id}/start":
+		case "POST /api/auth/oidc/{id}/start":
 			want = http.StatusNotFound
-		case "/api/setup", "/api/setup/verify":
+		case "GET /api/setup", "POST /api/setup/verify", "POST /api/setup":
 			want = http.StatusNotFound // an administrator exists, so setup is over for anonymous callers too
-		case "/api/auth/mfa":
+		case "POST /api/auth/mfa":
 			want = http.StatusBadRequest
 		}
 		if got.Code != want {
