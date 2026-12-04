@@ -2,8 +2,11 @@
 //
 // CodeEditor: a YAML code editor on CodeMirror 6 (ADR 0027). Highlighting, line numbers, folding,
 // bracket matching, search and replace, multiple cursors, undo, comment toggling and Tab indentation
-// come from its basic setup; this file adds column (box) selection on the keyboard and the mouse
-// (Ctrl+Alt drag or click), Tab to accept a completion, the VS Code and Notepad++ line keys, indent
+// come from the setup below (the codemirror package's basicSetup, copied and adjusted: no
+// rectangularSelection and no crosshairCursor, so box selection has one trigger, Alt+Shift, not also
+// plain Alt-drag, and plain Alt no longer turns the pointer into a "+"). This file adds column (box)
+// selection on the keyboard and the mouse (Alt+Shift drag or click), Tab to accept a completion, the
+// VS Code and Notepad++ line keys, indent
 // guides, a visible-whitespace toggle, a status bar and a link to the keyboard-shortcuts page
 // (/shortcuts, lib/editorkeys.js lists every binding). Lint marks are the YAML parser's errors as the
 // text changes, plus the server's diagnostics for this file after Validate. Ctrl+S calls onSave;
@@ -16,14 +19,14 @@
 // docs turn on — the TemplateLibrary editor passes none, so it is unchanged), tasks (the GET
 // /api/tasks list, for task-name and input completion).
 import { useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { basicSetup, EditorView } from 'codemirror';
+import { EditorView } from 'codemirror';
 import { Annotation, Compartment, EditorSelection, EditorState, Prec, RangeSetBuilder, StateEffect, StateField, Transaction } from '@codemirror/state';
-import { Decoration, drawSelection, highlightWhitespace, hoverTooltip, keymap, ViewPlugin } from '@codemirror/view';
-import { acceptCompletion } from '@codemirror/autocomplete';
-import { copyLineDown, deleteToLineStart, indentSelection, indentWithTab, redoSelection, selectLine, undoSelection } from '@codemirror/commands';
-import { foldAll, getIndentUnit, HighlightStyle, indentUnit, syntaxHighlighting, unfoldAll } from '@codemirror/language';
-import { forceLinting, linter, lintGutter } from '@codemirror/lint';
-import { gotoLine, openSearchPanel, selectMatches, selectSelectionMatches } from '@codemirror/search';
+import { Decoration, drawSelection, dropCursor, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, highlightWhitespace, hoverTooltip, keymap, lineNumbers, ViewPlugin } from '@codemirror/view';
+import { acceptCompletion, autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from '@codemirror/autocomplete';
+import { copyLineDown, defaultKeymap, deleteToLineStart, history, historyKeymap, indentSelection, indentWithTab, redoSelection, selectLine, undoSelection } from '@codemirror/commands';
+import { bracketMatching, defaultHighlightStyle, foldAll, foldGutter, foldKeymap, getIndentUnit, HighlightStyle, indentOnInput, indentUnit, syntaxHighlighting, unfoldAll } from '@codemirror/language';
+import { forceLinting, linter, lintGutter, lintKeymap } from '@codemirror/lint';
+import { gotoLine, highlightSelectionMatches, openSearchPanel, searchKeymap, selectMatches, selectSelectionMatches } from '@codemirror/search';
 import { yaml } from '@codemirror/lang-yaml';
 import { tags } from '@lezer/highlight';
 import { boxMove, boxRanges } from '../lib/editorbox.js';
@@ -194,13 +197,13 @@ function boxBetween(doc, aPos, hPos) {
   return { aLine: a.number - 1, aCol: aPos - a.from, hLine: h.number - 1, hCol: hPos - h.from };
 }
 
-// mouseBox handles Ctrl+Alt with the mouse (rebrand): a drag boxes from where the drag started to
-// the pointer; a click with no drag boxes from the previous cursor to the clicked point, so you
-// click a start, then Ctrl+Alt+click an end, and every line between is selected without dragging.
-// Returning true takes the event over, so the Alt-only rectangular drag in basicSetup does not also
-// run on the same Ctrl+Alt press. Alt alone falls through to that built-in rectangular selection.
+// mouseBox handles Alt+Shift with the mouse: a drag boxes from where the drag started to the pointer;
+// a click with no drag boxes from the previous cursor to the clicked point, so you click a start,
+// then Alt+Shift+click an end, and every line between is selected without dragging. Alt+Shift is used
+// (not Ctrl+Alt) because Ctrl+Alt is AltGr on many keyboard layouts and never reached this handler.
+// Returning true takes the event over so nothing else handles the same press.
 function mouseBox(view, event) {
-  if (event.button !== 0 || !(event.altKey && event.ctrlKey)) return false;
+  if (event.button !== 0 || !(event.altKey && event.shiftKey)) return false;
   const start = view.posAtCoords({ x: event.clientX, y: event.clientY });
   if (start == null) return false;
   const prior = view.state.selection.main.anchor;
@@ -280,6 +283,28 @@ function stats(state) {
   return { ln: line.number, col: main.head - line.from + 1, sel: ranges.reduce((n, r) => n + r.to - r.from, 0), cursors: ranges.length };
 }
 
+// setup is the codemirror package's basicSetup array, copied per its docs and adjusted: no
+// rectangularSelection and no crosshairCursor. Box selection then has a single trigger (Alt+Shift,
+// wired below), not also plain Alt-drag, and plain Alt no longer shows a "+" pointer.
+const setup = [
+  lineNumbers(),
+  highlightActiveLineGutter(),
+  highlightSpecialChars(),
+  history(),
+  foldGutter(),
+  drawSelection(),
+  dropCursor(),
+  EditorState.allowMultipleSelections.of(true),
+  indentOnInput(),
+  syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
+  bracketMatching(),
+  closeBrackets(),
+  autocompletion(),
+  highlightActiveLine(),
+  highlightSelectionMatches(),
+  keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, ...completionKeymap, ...lintKeymap]),
+];
+
 export function CodeEditor({ value, onChange, label, readOnly = false, diagnostics = null, onSave, onFormatError, ref, minHeight = '60vh', schema, tasks }) {
   const host = useRef(null);
   const view = useRef(null);
@@ -324,7 +349,8 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
         // Tab accepts the open autocomplete suggestion (the world-standard key); acceptCompletion
         // returns false when no suggestion is open, so Tab then falls through to indent as before.
         { key: 'Tab', run: acceptCompletion },
-        ...['Left', 'Right', 'Up', 'Down'].flatMap((d) => ['Shift-Alt-', 'Mod-Shift-Alt-'].map((p) => ({ key: `${p}Arrow${d}`, run: (v) => columnSelect(v, d), preventDefault: true }))),
+        // One box-selection trigger, Alt+Shift+Arrow, matching the Alt+Shift mouse box (no second combo).
+        ...['Left', 'Right', 'Up', 'Down'].map((d) => ({ key: `Shift-Alt-Arrow${d}`, run: (v) => columnSelect(v, d), preventDefault: true })),
         { key: 'Mod-s', preventDefault: true, run: () => (props.current.onSave?.(), true) },
         { key: 'Shift-Alt-f', preventDefault: true, run: (ev) => !ev.state.readOnly && runFormat(ev) },
         { key: 'Mod-Shift-f', preventDefault: true, run: indentSelection },
@@ -402,7 +428,7 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
         doc: value,
         extensions: [
           keys,
-          basicSetup,
+          setup,
           keymap.of([indentWithTab]),
           yamlLang,
           schemaExtensions,
