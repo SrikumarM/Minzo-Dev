@@ -82,26 +82,32 @@ func redact(v any) any {
 }
 
 // AuditFilter selects audit rows. Zero fields do not filter; Actor, Action, TargetType and TargetID
-// each match a case-insensitive substring (likeContains). Since is inclusive and Until exclusive.
-// Before is the id cursor: only rows with a
-// smaller id are returned. Owner, when not 0, keeps only the rows that user owns: a caller with
-// audit.view at Own (plan R18).
+// each match a case-insensitive substring (likeContains), and Query matches every one of its words
+// against any of those four columns (the free-text search). Since is inclusive and Until exclusive.
+// Before is the id cursor and the page-stability anchor: only rows with a smaller id are returned.
+// After, when not 0, keeps only rows with a larger id (used to count rows newer than an anchor).
+// Owner, when not 0, keeps only the rows that user owns: a caller with audit.view at Own (plan R18).
+// Limit and Offset page the result (Offset only with Limit).
 type AuditFilter struct {
 	Actor      string
 	Action     string
 	TargetType string
 	TargetID   string
+	Query      string
 	Since      time.Time
 	Until      time.Time
 	Before     int64
+	After      int64
 	Owner      int64
 	Limit      int
+	Offset     int
 }
 
-// ListAudit returns audit rows newest first. The WHERE clause is built from only the filters that are
-// set, so each ILIKE predicate is unconditional and the trigram GIN indexes (migration 0054) can serve
-// it; an `($n = ” OR col ILIKE $n)` guard would force a sequential scan under a generic plan.
-func ListAudit(ctx context.Context, db DB, f AuditFilter) ([]Event, error) {
+// auditWhere builds the WHERE conditions and their args from only the filters that are set, so each
+// ILIKE predicate is unconditional and the trigram GIN indexes (migration 0054) can serve it; an
+// `($n = ” OR col ILIKE $n)` guard would force a sequential scan under a generic plan. It never
+// appends LIMIT or OFFSET, so ListAudit and CountAudit share the same filtered set.
+func auditWhere(f AuditFilter) ([]string, []any) {
 	var where []string
 	var args []any
 	add := func(cond string, arg any) {
@@ -120,6 +126,13 @@ func ListAudit(ctx context.Context, db DB, f AuditFilter) ([]Event, error) {
 	if p := likeContains(f.TargetID); p != "" {
 		add("a.target_id ILIKE $%d", p)
 	}
+	// Each search word must appear in at least one of the four text columns (an AND of ORs). The same
+	// pattern placeholder is reused across the four columns, so a word costs one bind.
+	for _, w := range strings.Fields(f.Query) {
+		args = append(args, likeContains(w))
+		n := len(args)
+		where = append(where, fmt.Sprintf("(u.username ILIKE $%d OR a.action ILIKE $%d OR a.target_type ILIKE $%d OR a.target_id ILIKE $%d)", n, n, n, n))
+	}
 	if !f.Since.IsZero() {
 		add("a.at >= $%d", f.Since)
 	}
@@ -129,18 +142,35 @@ func ListAudit(ctx context.Context, db DB, f AuditFilter) ([]Event, error) {
 	if f.Before != 0 {
 		add("a.id < $%d", f.Before)
 	}
+	if f.After != 0 {
+		add("a.id > $%d", f.After)
+	}
 	if f.Owner != 0 {
 		args = append(args, f.Owner)
 		where = append(where, OwnedAuditSQL("a", fmt.Sprintf("$%d", len(args))))
 	}
-	args = append(args, f.Limit)
+	return where, args
+}
+
+func whereClause(where []string) string {
+	if len(where) == 0 {
+		return ""
+	}
+	return " WHERE " + strings.Join(where, " AND ")
+}
+
+// ListAudit returns audit rows newest first, one page of Limit rows from Offset.
+func ListAudit(ctx context.Context, db DB, f AuditFilter) ([]Event, error) {
+	where, args := auditWhere(f)
 	q := `SELECT a.id, a.at, coalesce(a.actor_user_id, 0), coalesce(u.username, ''),
 			a.action, a.target_type, a.target_id, a.data
-		FROM audit_log a LEFT JOIN users u ON u.id = a.actor_user_id`
-	if len(where) > 0 {
-		q += "\n\t\tWHERE " + strings.Join(where, " AND ")
+		FROM audit_log a LEFT JOIN users u ON u.id = a.actor_user_id` + whereClause(where) + "\n\t\tORDER BY a.id DESC"
+	args = append(args, f.Limit)
+	q += fmt.Sprintf(" LIMIT $%d", len(args))
+	if f.Offset > 0 {
+		args = append(args, f.Offset)
+		q += fmt.Sprintf(" OFFSET $%d", len(args))
 	}
-	q += fmt.Sprintf("\n\t\tORDER BY a.id DESC LIMIT $%d", len(args))
 	rows, err := db.Query(ctx, q, args...)
 	if err != nil {
 		return nil, err
@@ -155,6 +185,35 @@ func ListAudit(ctx context.Context, db DB, f AuditFilter) ([]Event, error) {
 		es = append(es, e)
 	}
 	return es, rows.Err()
+}
+
+// AuditMaxID returns the largest id matching f, ignoring Before, After, Offset and Limit; 0 when
+// none match. It is the page-stability anchor the server pins when the caller sends none, so later
+// pages of the same view do not shift as new events arrive.
+func AuditMaxID(ctx context.Context, db DB, f AuditFilter) (int64, error) {
+	f.Before, f.After = 0, 0
+	where, args := auditWhere(f)
+	var id int64
+	err := db.QueryRow(ctx, "SELECT coalesce(max(a.id), 0) FROM audit_log a LEFT JOIN users u ON u.id = a.actor_user_id"+whereClause(where), args...).Scan(&id)
+	return id, err
+}
+
+// AuditCountCap bounds CountAudit: audit_log is unbounded (docs/security.md), so a count stops here
+// and reports that the real total is higher, rather than scanning the whole table for a page number.
+const AuditCountCap = 10000
+
+// CountAudit returns how many rows match f, ignoring its Limit and Offset, capped at AuditCountCap;
+// capped is true when the real total is higher. It is used for the page count and the newer-rows
+// badge, so it shares auditWhere with ListAudit.
+func CountAudit(ctx context.Context, db DB, f AuditFilter) (n int64, capped bool, err error) {
+	where, args := auditWhere(f)
+	args = append(args, AuditCountCap+1)
+	q := "SELECT count(*) FROM (SELECT 1 FROM audit_log a LEFT JOIN users u ON u.id = a.actor_user_id" +
+		whereClause(where) + fmt.Sprintf(" LIMIT $%d) t", len(args))
+	if err = db.QueryRow(ctx, q, args...).Scan(&n); err != nil {
+		return 0, false, err
+	}
+	return min(n, AuditCountCap), n > AuditCountCap, nil
 }
 
 // ChainRow is one audit_log row as the hash chain covers it (plan R41): ActorID 0 is no actor,

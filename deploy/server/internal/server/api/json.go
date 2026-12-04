@@ -87,6 +87,14 @@ func paged[T any](items []T, limit int, lastID func(T) int64) list {
 	return l
 }
 
+// intParam reads an optional whole-number query value: "" is 0, a bad value is an error.
+func intParam(s string) (int64, error) {
+	if s == "" {
+		return 0, nil
+	}
+	return strconv.ParseInt(s, 10, 64)
+}
+
 func pathID(c *call, name string) (int64, error) {
 	id, err := strconv.ParseInt(c.r.PathValue(name), 10, 64)
 	if err != nil || id < 1 {

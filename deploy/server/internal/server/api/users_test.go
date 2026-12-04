@@ -3,6 +3,7 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 	"testing"
 
@@ -242,6 +243,24 @@ func TestAuditList(t *testing.T) {
 		t.Fatalf("targetId=1 %d, want 1", n)
 	}
 	get("?since=yesterday").want(http.StatusBadRequest)
+
+	// Numbered pages: the auditPage body (total, page, anchor), the q search, and ?row opening the
+	// page that holds a row. Oldest-first, "a" is the last row, so with two per page it is on page 2.
+	pg := get("?page=1&limit=2").want(http.StatusOK).json()
+	if len(pg["items"].([]any)) != 2 || pg["total"].(float64) != 3 || pg["page"].(float64) != 1 || pg["anchor"].(float64) == 0 {
+		t.Fatalf("page body %v", pg)
+	}
+	if n := len(items(get("?page=2&limit=2").want(http.StatusOK))); n != 1 {
+		t.Fatalf("page 2 count %d, want 1", n)
+	}
+	if n := len(items(get("?page=1&limit=10&q=project").want(http.StatusOK))); n != 3 {
+		t.Fatalf("q search %d, want 3", n)
+	}
+	aID := int64(all[2].(map[string]any)["id"].(float64))
+	if p := get(fmt.Sprintf("?row=%d&limit=2", aID)).want(http.StatusOK).json()["page"].(float64); p != 2 {
+		t.Fatalf("row page = %v, want 2", p)
+	}
+	get("?page=-1").want(http.StatusBadRequest)
 
 	projectOnly := e.user("pay.admin", store.Assignment{Role: "admin", Project: "a"})
 	e.do(req{method: "GET", path: "/api/audit", bearer: e.token(projectOnly)}).want(http.StatusForbidden)

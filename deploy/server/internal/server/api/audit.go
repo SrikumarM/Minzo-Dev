@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"net/url"
 	"sync"
 	"time"
 
@@ -24,9 +25,24 @@ type eventJSON struct {
 	Data       map[string]any `json:"data"`
 }
 
-// audit lists audit rows newest first. Filters: actor (username), action, targetType with
-// targetId, since (inclusive) and until (exclusive) as RFC 3339 times. At Own scope it lists only
-// the caller's own rows (plan R18).
+// auditPage is the numbered-page body the Audit log uses: a page of items, the total matching rows
+// within the anchor (capped, see store.AuditCountCap), how many newer rows arrived above the anchor
+// since paging began, and which page this is. The CSV export uses the cursor body (paged) instead.
+type auditPage struct {
+	Items    []eventJSON `json:"items"`
+	Total    int64       `json:"total"`
+	Capped   bool        `json:"capped"`
+	Newer    int64       `json:"newer"`
+	Anchor   int64       `json:"anchor"`
+	Page     int         `json:"page"`
+	PageSize int         `json:"pageSize"`
+}
+
+// audit lists audit rows newest first. Filters: actor (username), action, targetType with targetId,
+// q (free-text search over those four columns), since (inclusive) and until (exclusive) as RFC 3339
+// times. At Own scope it lists only the caller's own rows (plan R18). With ?page (numbered pages) or
+// ?row (open at a row) it returns auditPage, stabilised by ?anchor (the newest id when paging began);
+// otherwise it returns a cursor page for the CSV export.
 func (s *Server) audit(c *call) error {
 	limit, before, err := page(c)
 	if err != nil {
@@ -34,7 +50,7 @@ func (s *Server) audit(c *call) error {
 	}
 	q := c.r.URL.Query()
 	f := store.AuditFilter{Actor: q.Get("actor"), Action: q.Get("action"), TargetType: q.Get("targetType"),
-		TargetID: q.Get("targetId"), Before: before, Limit: limit}
+		TargetID: q.Get("targetId"), Query: q.Get("q"), Before: before, Limit: limit}
 	if c.p.Scope(rbac.AuditView, "") == rbac.Own {
 		f.Owner = c.p.User.ID
 	}
@@ -45,10 +61,79 @@ func (s *Server) audit(c *call) error {
 			}
 		}
 	}
+	paging := q.Get("page") != "" || q.Get("row") != ""
+	if paging {
+		return s.auditPaged(c, f, q)
+	}
 	es, err := store.ListAudit(c.ctx(), s.pool, f)
 	if err != nil {
 		return err
 	}
+	writeJSON(c.w, http.StatusOK, paged(auditItems(es), limit, func(e eventJSON) int64 { return e.ID }))
+	return nil
+}
+
+// auditPaged serves the numbered-page body. The anchor fixes the top of the set (id <= anchor) so
+// new events do not shift rows between pages; when the caller sends none, the server pins the current
+// head and returns it. ?row lands on the page that holds that row. base keeps the filters without any
+// paging, so the anchor, newer and row-offset counts all read the same filtered set.
+func (s *Server) auditPaged(c *call, f store.AuditFilter, q url.Values) error {
+	base := f // filters only, no Before/After/Offset
+	anchor, err := intParam(q.Get("anchor"))
+	if err != nil {
+		return badRequest("anchor must be a whole number")
+	}
+	if anchor == 0 {
+		if anchor, err = store.AuditMaxID(c.ctx(), s.pool, base); err != nil {
+			return err
+		}
+	}
+	if anchor > 0 {
+		f.Before = anchor + 1 // id < anchor+1 keeps the anchor row itself
+	}
+	page64, err := intParam(q.Get("page"))
+	if err != nil || page64 < 0 {
+		return badRequest("page must be a whole number from 1")
+	}
+	pageNum := int(page64)
+	if pageNum == 0 {
+		pageNum = 1
+	}
+	if row, err := intParam(q.Get("row")); err != nil {
+		return badRequest("row must be a whole number")
+	} else if row > 0 {
+		above := base
+		above.Before, above.After = f.Before, row // rows between the anchor and the one asked for
+		n, _, err := store.CountAudit(c.ctx(), s.pool, above)
+		if err != nil {
+			return err
+		}
+		pageNum = int(n)/f.Limit + 1
+	}
+	f.Offset = (pageNum - 1) * f.Limit
+	total, capped, err := store.CountAudit(c.ctx(), s.pool, f)
+	if err != nil {
+		return err
+	}
+	var newer int64
+	if anchor > 0 {
+		above := base
+		above.After = anchor
+		if newer, _, err = store.CountAudit(c.ctx(), s.pool, above); err != nil {
+			return err
+		}
+	}
+	es, err := store.ListAudit(c.ctx(), s.pool, f)
+	if err != nil {
+		return err
+	}
+	writeJSON(c.w, http.StatusOK, auditPage{Items: auditItems(es), Total: total, Capped: capped,
+		Newer: newer, Anchor: anchor, Page: pageNum, PageSize: f.Limit})
+	return nil
+}
+
+// auditItems maps store rows to the JSON shape, the actor pointer nil for a system action.
+func auditItems(es []store.Event) []eventJSON {
 	items := make([]eventJSON, len(es))
 	for i, e := range es {
 		items[i] = eventJSON{ID: e.ID, At: e.At.UTC().Format(time.RFC3339Nano), Action: e.Action,
@@ -57,8 +142,7 @@ func (s *Server) audit(c *call) error {
 			items[i].Actor = &es[i].Actor
 		}
 	}
-	writeJSON(c.w, http.StatusOK, paged(items, limit, func(e eventJSON) int64 { return e.ID }))
-	return nil
+	return items
 }
 
 // auditRoutes declares the audit chain routes (plan R45, R48); table appends them (plan KTD3).

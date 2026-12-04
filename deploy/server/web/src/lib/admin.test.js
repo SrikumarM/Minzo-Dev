@@ -2,14 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  auditAction, auditRows, bytes, capabilitiesText, connectionBody, filterKinds, groupBody, groupRows, kindGroups, kindOf, parseCapabilities, policyBody, policyForm, POLICY_GROUPS, PASSWORD_FIELDS, API_FIELDS, rolesBody, rolesForm, rowCursor, splitList, renewExpiry, tokenState,
+  auditRows, bytes, capabilitiesText, connectionBody, filterKinds, groupBody, groupRows, kindGroups, kindOf, parseCapabilities, policyBody, policyForm, POLICY_GROUPS, PASSWORD_FIELDS, API_FIELDS, rolesBody, rolesForm, splitList, renewExpiry, tokenState,
 } from './admin.js';
-
-test('an action ending in * is an area the browser filters; any other action goes to the server', () => {
-  assert.deepEqual(auditAction(' approval.* '), { action: '', area: 'approval.' });
-  assert.deepEqual(auditAction('user.create'), { action: 'user.create', area: null });
-  assert.deepEqual(auditAction(''), { action: '', area: null });
-});
 
 test('auditRows joins the loaded pages once each and keeps only the area', () => {
   const a = { id: 3, action: 'approval.approve' };
@@ -61,12 +55,6 @@ test('roles map between the API list and the editor form', () => {
   const rows = [{ project: 'platform', role: 'developer' }, { project: 'web', role: '' }, { project: '', role: 'viewer' }];
   assert.deepEqual(rolesBody({ global: '', projects: rows }), [{ role: 'developer', project: 'platform' }]);
   assert.deepEqual(rolesBody(form), api);
-});
-
-test('rowCursor opens the audit list at a row: the API cursor of the row after it', () => {
-  // The API's cursor is base64url JSON {"id": n} and lists the rows below n (docs/api/rest.md).
-  assert.equal(rowCursor(812), 'eyJpZCI6ODEzfQ');
-  assert.deepEqual(JSON.parse(atob(rowCursor(5000))), { id: 5001 });
 });
 
 test('bytes reads file sizes in the largest whole unit', () => {

@@ -1,16 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Pure helpers for the Audit log's explorer (docs/web-ui.md section 15, ADR 0046): the free-text
-// match, the details of an event as fields or as a before/after diff, the quick date ranges and the
-// CSV export. The filters the server applies are in lib/admin.js (auditAction, auditRows).
+// Pure helpers for the Audit log's explorer (docs/web-ui.md section 15, ADR 0046): the numbered-page
+// list, the details of an event as fields or as a before/after diff, the quick date ranges and the
+// CSV export. The server applies the field filters and the free-text search (store.CountAudit).
 
-// auditMatches is true when every word of text appears in the event's action, actor ("system" for
-// none), target or data, ignoring case.
-export function auditMatches(e, text) {
-  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return true;
-  const hay = [e.action, e.actor ?? 'system', e.targetType, e.targetId, e.data ? JSON.stringify(e.data) : ''].join('\n').toLowerCase();
-  return words.every((w) => hay.includes(w));
+// pageList is the page numbers a numbered pager shows: the first and last page, the current page and
+// its neighbours, with '…' standing in for a run that is left out. One page returns []; small counts
+// return every page.
+export function pageList(page, pages) {
+  if (pages <= 1) return [];
+  const want = [...new Set([1, pages, page - 1, page, page + 1])].filter((n) => n >= 1 && n <= pages).sort((a, b) => a - b);
+  const out = [];
+  let prev = 0;
+  for (const n of want) {
+    if (n - prev > 1) out.push('…');
+    out.push(n);
+    prev = n;
+  }
+  return out;
 }
 
 const plain = (v) => v != null && typeof v === 'object' && !Array.isArray(v);

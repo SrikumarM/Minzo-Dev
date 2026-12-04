@@ -4,15 +4,8 @@
 // row cursor, list and capability fields, variable group rows, role assignments, file sizes and
 // connection bodies.
 
-// auditAction: an action ending in "*" (approval.*) is an area the SPA filters over the loaded
-// pages, because the API matches one action name; any other action goes to the server.
-export function auditAction(input) {
-  const a = input.trim();
-  if (a.endsWith('*')) return { action: '', area: a.slice(0, -1) };
-  return { action: a, area: null };
-}
-
-// auditRows joins loaded pages (a later poll can repeat a row) and keeps the rows in area.
+// auditRows joins loaded pages (a later poll can repeat a row) and keeps the rows in area; the CSV
+// export uses it to flatten and de-duplicate its cursor pages (area null).
 export function auditRows(pages, area) {
   const seen = new Set();
   return pages.flat().filter((e) => !seen.has(e.id) && seen.add(e.id) && (area == null || e.action.startsWith(area)));
@@ -76,11 +69,6 @@ export function rolesBody(form) {
   for (const { project, role } of form.projects) if (project && role) out.push({ role, project });
   return out;
 }
-
-// rowCursor is the GET /api/audit cursor that lists rows from id down, so the chain's first broken
-// row opens at the top of the list (plan R48).
-// shortcut: builds the API's list cursor (base64url {"id": n}) that docs/api/rest.md calls opaque, add an id filter to GET /api/audit when the cursor format changes (TD-98)
-export const rowCursor = (id) => btoa(JSON.stringify({ id: id + 1 })).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
 
 export function bytes(n) {
   if (n < 1024) return `${n} bytes`;

@@ -2,19 +2,20 @@
 //
 // Audit log (docs/web-ui.md section 15, ADR 0046): the chain state and Verify in the header (plan
 // R48), a filter bar of per-field popover buttons (actor, action, target type and id, date with quick
-// ranges) with removable chips, a search box over the events loaded so far, then the events newest
-// first with the time both relative and absolute, a row that opens to the event's details (the changes
-// as a before/after table, the other data, the raw JSON), Load more, and Export CSV of everything the
-// filters keep. The server matches each text field as a case-insensitive substring (store.likeContains,
-// trigram-indexed); an explicit action area (approval.*) and the search are applied by the SPA, to the
-// pages loaded. /organization/audit?row=<id> opens the list at that row, the chain's first broken row.
+// ranges) with removable chips, a free-text search, then the events newest first with the time both
+// relative and absolute, a row that opens to the event's details, numbered pages, and Export CSV of
+// everything the filters keep. The server pages the result (store.CountAudit/ListAudit) and matches
+// each field and the search as a case-insensitive substring (trigram-indexed). A page is stabilised
+// by an anchor (the newest id when paging began) so new events do not shift rows between pages; the
+// "new events" link jumps back to the newest. /organization/audit?row=<id> opens the page that holds
+// that row, the chain's first broken row.
 import { Fragment, useEffect, useId, useState } from 'react';
 import { api } from '../lib/api.js';
-import { auditAction, auditRows, rowCursor } from '../lib/admin.js';
-import { RANGES, auditCsv, auditMatches, localInput } from '../lib/audit.js';
-import { everyPage } from '../lib/dashboard.js';
+import { auditRows } from '../lib/admin.js';
+import { RANGES, auditCsv, localInput } from '../lib/audit.js';
 import { settings } from '../lib/prefs.js';
 import { absolute } from '../lib/time.js';
+import { everyPage } from '../lib/dashboard.js';
 import { useAction, usePoll } from '../hooks.js';
 import { Chip } from '../ui/Chip.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
@@ -22,6 +23,7 @@ import { Field } from '../ui/Field.jsx';
 import { FilterBar, FilterButton } from '../ui/FilterBar.jsx';
 import { Glyph } from '../ui/Glyph.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
+import { PageNav } from '../ui/PageNav.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { Table } from '../ui/Table.jsx';
 import { Time } from '../ui/Time.jsx';
@@ -56,22 +58,31 @@ function TextFilter({ label, field, hint, applied, onApply }) {
 }
 
 const EMPTY = { actor: '', action: '', targetType: '', targetId: '', since: '', until: '' };
-const PAGE = 100;
 // Export reads pages of EXPORT_PAGE until the filtered history ends or EXPORT_MAX rows are in.
 // shortcut: the export is built in the browser from the list route, stop at 20,000 rows; add a
 // streaming export route when a log needs more in one file.
 const EXPORT_PAGE = 200;
 const EXPORT_MAX = 20000;
 
-// query builds the server filters; datetime-local values are the browser's zone, sent as UTC.
-function query(f, { limit = PAGE, cursor } = {}) {
-  const q = new URLSearchParams({ limit: String(limit) });
-  const { action } = auditAction(f.action);
-  for (const [k, v] of Object.entries({ actor: f.actor.trim(), action, targetType: f.targetType.trim(), targetId: f.targetId.trim() })) if (v) q.set(k, v);
-  if (f.since) q.set('since', new Date(f.since).toISOString());
-  if (f.until) q.set('until', new Date(f.until).toISOString());
-  if (cursor) q.set('cursor', cursor);
-  return q.toString();
+// filterParams adds the server filter values (fields, search, dates) to a query string; datetime-local
+// values are the browser's zone, sent as UTC.
+function filterParams(p, f, q) {
+  for (const [k, v] of Object.entries({ actor: f.actor.trim(), action: f.action.trim(), targetType: f.targetType.trim(), targetId: f.targetId.trim() })) if (v) p.set(k, v);
+  if (q.trim()) p.set('q', q.trim());
+  if (f.since) p.set('since', new Date(f.since).toISOString());
+  if (f.until) p.set('until', new Date(f.until).toISOString());
+  return p;
+}
+
+// pageQuery builds the numbered-page request: the filters plus the page, size and the stability anchor,
+// or row to open the page that holds a given row.
+function pageQuery(f, q, { page, size, anchor, row }) {
+  const p = new URLSearchParams({ limit: String(size) });
+  filterParams(p, f, q);
+  if (anchor) p.set('anchor', String(anchor));
+  if (row) p.set('row', String(row));
+  else p.set('page', String(page));
+  return p.toString();
 }
 
 function Target({ e }) {
@@ -144,27 +155,69 @@ export default function Audit({ session, query: params }) {
   const [applied, setApplied] = useState(EMPTY);
   const [size, setSize] = useState(SIZES.includes(settings.pageSize) ? settings.pageSize : 10);
   const [search, setSearch] = useState('');
+  const [q, setQ] = useState(''); // the applied search; `search` is the input, debounced into this
+  const [pageNum, setPageNum] = useState(1);
+  const [anchor, setAnchor] = useState(null); // the newest id when paging began; null until pinned
+  const [jumpRow, setJumpRow] = useState(row); // open the page that holds this row, then clear
   const [open, setOpen] = useState(() => new Set());
   const [exported, setExported] = useState(null); // rows read so far while an export runs
   const base = useId();
-  const qs = query(applied, { limit: size, cursor: row && rowCursor(row) });
-  const { area } = auditAction(applied.action);
+
+  const qs = pageQuery(applied, q, { page: pageNum, size, anchor, row: jumpRow });
   const first = usePoll(() => api(`/api/audit?${qs}`), 15000, [qs]);
   const chain = usePoll(() => api('/api/audit/chain'), 15000);
   const actors = usePoll(() => (session.can('users.view') ? everyPage('/api/users') : null), null);
-  const [more, setMore] = useState({ qs: '', pages: [], cursor: null });
-  const act = useAction();
   const verify = useAction();
   const save = useAction();
   const toast = useToast();
-  const extra = more.qs === qs ? more : { pages: [], cursor: null };
-  const next = extra.pages.length ? extra.cursor : first.data?.nextCursor;
-  const rows = (d) => auditRows([d.items, ...extra.pages], area).filter((e) => auditMatches(e, search));
 
-  const loadMore = async () => {
-    const res = await act.run(() => api(`/api/audit?${qs}&cursor=${encodeURIComponent(next)}`));
-    if (res) setMore({ qs, pages: [...extra.pages, res.value.items], cursor: res.value.nextCursor });
+  // Pin the anchor from the first response, and follow the server's page when opening at a row.
+  useEffect(() => {
+    const d = first.data;
+    if (!d) return;
+    setAnchor((a) => (a == null ? d.anchor || null : a));
+    if (jumpRow != null) {
+      setPageNum(d.page);
+      setJumpRow(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [first.data]);
+
+  // reset re-pins to the newest and returns to page 1, then runs change (a filter/size/search edit).
+  const reset = (change) => {
+    setAnchor(null);
+    setPageNum(1);
+    change?.();
   };
+  const apply = (f) => {
+    reset(() => setApplied(f));
+    setOpen(new Set());
+  };
+  const applyField = (field, val) => apply({ ...applied, [field]: val });
+  const range = (ms) => apply({ ...applied, since: localInput(Date.now() - ms), until: '' });
+  const chooseSize = (s) => reset(() => setSize(s));
+  const toPage = (p) => setPageNum(p);
+  const toggle = (id) =>
+    setOpen((s) => {
+      const t = new Set(s);
+      t.has(id) ? t.delete(id) : t.add(id);
+      return t;
+    });
+
+  // Debounce the search box into the applied query, re-pinning to the newest page.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      if (search.trim() !== q) reset(() => setQ(search.trim()));
+    }, 300);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search]);
+
+  const data = first.data;
+  const total = data?.total ?? 0;
+  const pages = Math.max(1, Math.ceil(total / size));
+  const newer = data?.newer ?? 0;
+
   const runVerify = async () => {
     const res = await verify.run(() => api('/api/audit/verify', { method: 'POST' }));
     if (!res) return;
@@ -176,12 +229,15 @@ export default function Audit({ session, query: params }) {
       const all = [];
       let cursor = null;
       do {
-        const page = await api(`/api/audit?${query(applied, { limit: EXPORT_PAGE, cursor })}`);
+        const p = new URLSearchParams({ limit: String(EXPORT_PAGE) });
+        filterParams(p, applied, q);
+        if (cursor) p.set('cursor', cursor);
+        const page = await api(`/api/audit?${p.toString()}`);
         all.push(...page.items);
         cursor = page.nextCursor;
         setExported(all.length);
       } while (cursor && all.length < EXPORT_MAX);
-      return { events: auditRows([all], area).filter((e) => auditMatches(e, search)), cut: cursor != null };
+      return { events: auditRows([all], null), cut: cursor != null };
     });
     setExported(null);
     if (!res) return;
@@ -189,30 +245,13 @@ export default function Audit({ session, query: params }) {
     download(`audit-${new Date().toISOString().slice(0, 16).replace(/[-:]/g, '').replace('T', '-')}.csv`, auditCsv(events));
     toast(`Exported ${n(events.length)} events${cut ? `, the newest ${n(EXPORT_MAX)}; narrow the filters for the rest` : ''}`);
   };
-  const apply = (f) => {
-    setApplied(f);
-    setOpen(new Set());
-  };
-  const applyField = (field, val) => apply({ ...applied, [field]: val });
-  const range = (ms) => apply({ ...applied, since: localInput(Date.now() - ms), until: '' });
-  const toggle = (id) =>
-    setOpen((s) => {
-      const t = new Set(s);
-      t.has(id) ? t.delete(id) : t.add(id);
-      return t;
-    });
 
-  const filtered = Object.values(applied).some(Boolean);
+  const filtered = Object.values(applied).some(Boolean) || q.trim() !== '';
   const CHIP = { actor: 'Actor', action: 'Action', targetType: 'Target type', targetId: 'Target id' };
   const chips = [
     ...['actor', 'action', 'targetType', 'targetId'].filter((k) => applied[k]).map((k) => ({ key: k, label: `${CHIP[k]}: ${applied[k]}`, onRemove: () => applyField(k, '') })),
     (applied.since || applied.until) && { key: 'date', label: 'Date range', onRemove: () => apply({ ...applied, since: '', until: '' }) },
   ];
-  const moreButton = next && (
-    <button type="button" disabled={act.busy} onClick={loadMore}>
-      {act.busy ? 'Loading' : 'Load more'}
-    </button>
-  );
   const verifyButton = session.can('audit.verify') && (
     <button type="button" className="primary" disabled={verify.busy} onClick={runVerify}>
       {verify.busy ? 'Verifying' : 'Verify'}
@@ -223,17 +262,25 @@ export default function Audit({ session, query: params }) {
       <PageHeader title="Audit log" description={<Chain chain={chain} />} actions={verifyButton} />
       <Diagnostics error={verify.error} />
       <FilterBar
-        searchLabel="Search loaded events"
+        searchLabel="Search events"
         search={search}
         onSearch={setSearch}
         chips={chips}
-        onClear={() => apply(EMPTY)}
+        onClear={() => {
+          setSearch('');
+          apply(EMPTY);
+        }}
         right={
           <>
-            {first.data && <span className="text-sm text-ink-2">{`${rows(first.data).length} events${next ? ' loaded, more available' : ''}`}</span>}
+            {data && (
+              <span className="text-sm text-ink-2">
+                {n(total)}
+                {data.capped ? '+' : ''} {total === 1 ? 'event' : 'events'}
+              </span>
+            )}
             <label className="flex items-center gap-2 whitespace-nowrap text-sm text-ink-2">
               Rows
-              <select value={size} onChange={(e) => setSize(Number(e.target.value))} aria-label="Rows per page">
+              <select value={size} onChange={(e) => chooseSize(Number(e.target.value))} aria-label="Rows per page">
                 {SIZES.map((s) => (
                   <option key={s} value={s}>
                     {s}
@@ -241,7 +288,7 @@ export default function Audit({ session, query: params }) {
                 ))}
               </select>
             </label>
-            <button type="button" disabled={save.busy || !first.data} onClick={exportCsv}>
+            <button type="button" disabled={save.busy || !data} onClick={exportCsv}>
               <Glyph name="export" />
               {save.busy ? `Exporting ${n(exported ?? 0)} events` : 'Export CSV'}
             </button>
@@ -304,24 +351,29 @@ export default function Audit({ session, query: params }) {
         </FilterButton>
       </FilterBar>
       <Diagnostics error={save.error} />
+      {newer > 0 && (
+        <p className="mb-3 text-ink-2">
+          {n(newer)} newer {newer === 1 ? 'event has' : 'events have'} arrived since this view opened.{' '}
+          <button type="button" className="text" onClick={() => reset()}>
+            Show newest
+          </button>
+        </p>
+      )}
       {row && (
         <p className="mb-3 text-ink-2">
-          Showing events from row {row} down. <a href="/organization/audit">Show the newest</a>
+          Showing the page with row {row}. <a href="/organization/audit">Show the newest</a>
         </p>
       )}
       <Panel
         poll={first}
         shape="table"
-        empty={(d) => rows(d).length === 0}
-        emptyText={
-          next ? 'No event in the loaded pages matches. Load more to search older events.' : filtered || search.trim() ? 'No events match these filters.' : 'No events yet.'
-        }
-        emptyAction={moreButton}
+        empty={(d) => d.items.length === 0}
+        emptyText={filtered ? 'No events match these filters.' : 'No events yet.'}
       >
         {(d) => (
           <>
             <Table label="Audit events" head={['Time', 'Actor', 'Action', 'Target', 'Details']}>
-              {rows(d).map((e) => {
+              {d.items.map((e) => {
                 const shown = open.has(e.id);
                 const panelId = `${base}-e${e.id}`;
                 return (
@@ -362,8 +414,7 @@ export default function Audit({ session, query: params }) {
                 );
               })}
             </Table>
-            {moreButton && <div className="mt-3.5 flex gap-2">{moreButton}</div>}
-            <Diagnostics error={act.error} />
+            <PageNav page={d.page} pages={pages} onPage={toPage} />
           </>
         )}
       </Panel>

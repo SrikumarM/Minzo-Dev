@@ -185,6 +185,8 @@ func TestListAuditFilters(t *testing.T) {
 		"unknown actor":    {store.AuditFilter{Actor: "nobody"}, nil},
 		"owner":            {store.AuditFilter{Owner: a.ID}, []string{"user.update/2", "user.create/1"}},
 		"owner and actor":  {store.AuditFilter{Owner: a.ID, Actor: "b"}, nil},
+		"search one word":  {store.AuditFilter{Query: "project"}, []string{"project.create/2"}},
+		"search two words": {store.AuditFilter{Query: "user create"}, []string{"user.create/2", "user.create/1"}},
 	} {
 		if got := ids(c.f); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: got %v, want %v", name, got, c.want)
@@ -195,5 +197,21 @@ func TestListAuditFilters(t *testing.T) {
 	next, _ := store.ListAudit(ctx, pool, store.AuditFilter{Limit: 2, Before: page[1].ID})
 	if len(next) != 2 || next[0].Action != "user.update" {
 		t.Fatalf("second page = %+v", next)
+	}
+
+	// Numbered paging: Offset, the capped count and the stability anchor.
+	total, capped, err := store.CountAudit(ctx, pool, store.AuditFilter{})
+	if err != nil || total != 4 || capped {
+		t.Fatalf("CountAudit = %d, %v, %v", total, capped, err)
+	}
+	p2, _ := store.ListAudit(ctx, pool, store.AuditFilter{Limit: 2, Offset: 2})
+	if len(p2) != 2 || p2[0].Action != "user.update" {
+		t.Fatalf("offset page = %+v", p2)
+	}
+	if n, _, _ := store.CountAudit(ctx, pool, store.AuditFilter{Query: "user create"}); n != 2 {
+		t.Fatalf("CountAudit search = %d, want 2", n)
+	}
+	if max, err := store.AuditMaxID(ctx, pool, store.AuditFilter{}); err != nil || max != page[0].ID {
+		t.Fatalf("AuditMaxID = %d, %v, want %d", max, err, page[0].ID)
 	}
 }

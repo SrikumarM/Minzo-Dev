@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The Audit log explorer (ADR 0046): the per-field filter bar sending server filters as query
-// parameters, quick ranges, search over the loaded events, the relative and absolute time, a row that
-// opens to its details with a before/after table and the raw JSON, Load more, Export CSV, and the
+// parameters, quick ranges, the server-side search (q), the relative and absolute time, a row that
+// opens to its details with a before/after table and the raw JSON, numbered pages, Export CSV, and the
 // filter bar at phone width.
 import { readFile } from 'node:fs/promises';
 import { test, expect, as } from '../setup.mjs';
@@ -21,8 +21,18 @@ const events = () => [
   },
   { id: 501, at: '2026-11-02T08:00:00Z', actor: null, action: 'agent.offline', targetType: 'agent', targetId: '3', data: null },
 ];
-const mockAudit = (page, items = events(), nextCursor = null) =>
-  page.route(/\/api\/audit\?/, (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items, nextCursor }) }));
+// The view uses the numbered-page body (page/row); the CSV export uses the cursor body.
+const mockAudit = (page, items = events(), over = {}) =>
+  page.route(/\/api\/audit\?/, (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    if (!params.has('page') && !params.has('row'))
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items, nextCursor: null }) });
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ items, total: items.length, capped: false, newer: 0, anchor: items[0]?.id ?? 0, page: 1, pageSize: 10, ...over }),
+    });
+  });
 
 test('a row shows the time relative and absolute, and opens to the changes, the other data and the raw JSON', async ({ page }) => {
   await mockAudit(page);
@@ -59,38 +69,32 @@ test('a row shows the time relative and absolute, and opens to the changes, the 
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 });
 
-test('search keeps the loaded events whose action, actor, target or data match every word', async ({ page }) => {
+test('the search box sends q to the server and resets to the first page', async ({ page }) => {
   await mockAudit(page);
   await page.goto('/organization/audit');
-  const table = page.getByRole('region', { name: 'Audit events' });
-  const search = page.getByRole('searchbox', { name: 'Search loaded events' });
-  await search.fill('build-all web'); // words found in the data
-  await expect(table.getByRole('row').filter({ hasText: 'pipeline.update' })).toBeVisible();
-  await expect(table.getByRole('row').filter({ hasText: 'agent.offline' })).toHaveCount(0);
-  await search.fill('system');
-  await expect(table.getByRole('row').filter({ hasText: 'agent.offline' })).toBeVisible();
-  await search.fill('nothing like this');
-  await expect(page.getByText('No events match these filters.')).toBeVisible();
+  const search = page.getByRole('searchbox', { name: 'Search events' });
+  const sent = page.waitForRequest((r) => /\/api\/audit\?/.test(r.url()) && new URL(r.url()).searchParams.get('q') === 'build-all web');
+  await search.fill('build-all web'); // debounced into the q parameter
+  const q = new URL((await sent).url()).searchParams;
+  expect(q.get('q')).toBe('build-all web');
+  expect(q.get('page')).toBe('1');
 });
 
-test('Load more appends the next page', async ({ page }) => {
-  let calls = 0;
+test('numbered pages step through the server pages', async ({ page }) => {
   await page.route(/\/api\/audit\?/, (route) => {
-    const url = new URL(route.request().url());
-    const second = url.searchParams.has('cursor');
-    calls++;
+    const pageNum = Number(new URL(route.request().url()).searchParams.get('page') || 1);
+    const item = { ...events()[0], id: 600 + pageNum, action: `page.${pageNum}` };
     return route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify(second ? { items: [events()[1]], nextCursor: null } : { items: [events()[0]], nextCursor: 'abc' }),
+      body: JSON.stringify({ items: [item], total: 250, capped: false, newer: 0, anchor: 999, page: pageNum, pageSize: 10 }),
     });
   });
   await page.goto('/organization/audit');
-  await expect(page.getByText('1 events loaded, more available')).toBeVisible();
-  await page.getByRole('button', { name: 'Load more' }).click();
-  await expect(page.getByRole('row').filter({ hasText: 'agent.offline' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Load more' })).toHaveCount(0);
-  expect(calls).toBeGreaterThanOrEqual(2);
+  await expect(page.getByRole('row').filter({ hasText: 'page.1' })).toBeVisible();
+  await page.getByRole('button', { name: 'Page 2' }).click();
+  await expect(page.getByRole('row').filter({ hasText: 'page.2' })).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: 'page.1' })).toHaveCount(0);
 });
 
 test('the per-field filters and the quick ranges go to the server as query parameters', async ({ page }) => {
@@ -102,7 +106,7 @@ test('the per-field filters and the quick ranges go to the server as query param
     await input.fill(value);
     await input.press('Enter');
   };
-  await setText('Action', 'user.*'); // an area: filtered in the browser, not sent
+  await setText('Action', 'user.update'); // a contains filter, sent to the server
   await setText('Target type', 'user');
   await setText('Target id', '1');
   const sent = page.waitForRequest((r) => /\/api\/audit\?/.test(r.url()) && r.url().includes('actor=admin'));
@@ -111,7 +115,7 @@ test('the per-field filters and the quick ranges go to the server as query param
   const q = new URL((await sent).url()).searchParams;
   expect(q.get('targetType')).toBe('user');
   expect(q.get('targetId')).toBe('1');
-  expect(q.has('action')).toBe(false);
+  expect(q.get('action')).toBe('user.update');
   await expect(page.getByText('Target type: user')).toBeVisible(); // a removable chip per active filter
   await expect(page.getByText('Target id: 1')).toBeVisible();
 

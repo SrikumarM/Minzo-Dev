@@ -1,17 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { auditCsv, auditDetails, auditMatches, flatten, localInput } from './audit.js';
+import { auditCsv, auditDetails, flatten, localInput, pageList } from './audit.js';
 
 const ev = (over = {}) => ({ id: 7, at: '2026-11-02T09:05:00Z', actor: 'dev.tan', action: 'pipeline.update', targetType: 'pipeline', targetId: '12', data: { project: 'web' }, ...over });
 
-test('search needs every word, in the action, actor, target or data, ignoring case', () => {
-  assert.equal(auditMatches(ev(), ''), true);
-  assert.equal(auditMatches(ev(), 'DEV pipeline'), true);
-  assert.equal(auditMatches(ev(), 'web'), true); // in the data
-  assert.equal(auditMatches(ev(), 'web nothing'), false);
-  assert.equal(auditMatches(ev({ actor: null, data: null }), 'system'), true);
-  assert.equal(auditMatches(ev({ data: null }), 'web'), false);
+test('pageList prints every page when few, and elides runs around the current page when many', () => {
+  assert.deepEqual(pageList(1, 1), []); // one page: no pager
+  assert.deepEqual(pageList(1, 3), [1, 2, 3]);
+  assert.deepEqual(pageList(1, 10), [1, 2, '…', 10]);
+  assert.deepEqual(pageList(5, 10), [1, '…', 4, 5, 6, '…', 10]);
+  assert.deepEqual(pageList(10, 10), [1, '…', 9, 10]);
 });
 
 test('flatten gives one leaf per dotted path and keeps lists and empty objects whole', () => {
