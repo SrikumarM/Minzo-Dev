@@ -13,7 +13,7 @@ import { Chip } from '../ui/Chip.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
 import { Glyph } from '../ui/Glyph.jsx';
 import { Icon } from '../ui/Icon.jsx';
-import { OverflowMenu } from '../ui/OverflowMenu.jsx';
+import { IconButton } from '../ui/IconButton.jsx';
 import { Popover } from '../ui/Popover.jsx';
 import { CHECK, Field, LABEL } from '../ui/Field.jsx';
 import { Empty } from '../ui/Empty.jsx';
@@ -123,13 +123,9 @@ export default function Connections({ project, session }) {
                   </td>
                   {(edit || remove) && (
                     <td className="text-right">
-                      <span className="inline-flex items-center gap-1">
-                        {edit && (
-                          <button type="button" className="text" aria-label={`Edit ${c.name}`} onClick={() => setEditing(c)}>
-                            Edit
-                          </button>
-                        )}
-                        {remove && <OverflowMenu label={`More actions for ${c.name}`} items={[{ label: 'Delete', danger: true, onSelect: () => setDeleting(c) }]} />}
+                      <span className="inline-flex items-center justify-end gap-1">
+                        {edit && <IconButton icon="rename" label={`Edit ${c.name}`} onClick={() => setEditing(c)} />}
+                        {remove && <IconButton icon="trash" label={`Delete ${c.name}`} danger onClick={() => setDeleting(c)} />}
                       </span>
                     </td>
                   )}
