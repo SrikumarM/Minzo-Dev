@@ -76,10 +76,13 @@ export default function Downloads() {
                     <CopyButton text={p.sha256} label={`Copy SHA-256 of ${p.name}`} icon />
                   </div>
                 </td>
-                <td className="w-px text-right">
-                  <a className="icon h-8 min-h-8 w-8" href={'/download/' + p.name} download aria-label={`Download ${p.name}`} title={`Download ${p.name}`}>
-                    <Glyph name="downloads" />
-                  </a>
+                <td className="w-px text-right whitespace-nowrap">
+                  <span className="inline-flex items-center justify-end gap-1">
+                    <CopyButton text={`${location.origin}/download/${p.name}`} label={`Copy download URL of ${p.name}`} icon />
+                    <a className="icon h-8 min-h-8 w-8" href={'/download/' + p.name} download aria-label={`Download ${p.name}`} title={`Download ${p.name}`}>
+                      <Glyph name="downloads" />
+                    </a>
+                  </span>
                 </td>
               </tr>
             ))}
