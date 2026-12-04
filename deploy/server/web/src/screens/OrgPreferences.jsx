@@ -9,6 +9,7 @@ import { useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 import { useAction, usePoll } from '../hooks.js';
 import { apply as applyIdentity } from '../lib/identity.js';
+import { use as applyPrefs } from '../lib/prefs.js';
 import { Confirm } from '../ui/Confirm.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
@@ -70,6 +71,7 @@ export default function OrgPreferences({ session }) {
   const tabs = [
     canBranding && { id: 'branding', label: 'Branding' },
     canOrg && { id: 'appearance', label: 'Appearance defaults' },
+    canOrg && { id: 'email', label: 'Email' },
     canAuth && { id: 'sso', label: 'Single sign-on' },
     canMfa && { id: 'twostep', label: 'MFA' },
     canSecurity && { id: 'security', label: 'Security' },
@@ -85,6 +87,7 @@ export default function OrgPreferences({ session }) {
       {tab === 'appearance' && (
         <Panel poll={settings}>{(d) => <Appearance key={JSON.stringify(d.defaults) + JSON.stringify(d.locks)} d={d} manage={manage} reload={settings.reload} />}</Panel>
       )}
+      {tab === 'email' && <Email manage={manage} />}
       {tab === 'sso' && <SignIn session={session} embedded />}
       {tab === 'twostep' && <SignInTwoStep session={session} embedded />}
       {tab === 'security' && <SignInPolicy session={session} embedded />}
@@ -121,6 +124,9 @@ function Appearance({ d, manage, reload }) {
     const merged = { ...locks, timeZone: true, timeFormat: true, dateFormat: true, timestamps: true };
     if (!(await act.run(() => putSettings(d, { defaults: def, locks: merged })))) return;
     await refreshIdentity();
+    // Re-apply the signed-in user's effective preferences so a changed default theme/font/etc. shows
+    // at once, without a reload; prefs.use normalizes and sets the root data-theme/font.
+    applyPrefs(await api('/api/me/preferences'));
     toast('Defaults saved');
     reload();
   };
@@ -180,6 +186,109 @@ function Appearance({ d, manage, reload }) {
         <button type="submit" className="primary" disabled={act.busy}>
           Save defaults
         </button>
+      )}
+    </form>
+  );
+}
+
+// --- Email tab ---
+
+const TLS_MODES = [['starttls', 'STARTTLS (port 587)'], ['tls', 'TLS (port 465)'], ['none', 'None']];
+
+// Email is the organization's outgoing-email (SMTP) settings, which every notification email uses.
+// It reads and writes GET/PUT /api/org/smtp; the password is write-only and never read back.
+function Email({ manage }) {
+  const poll = usePoll(() => api('/api/org/smtp'), null);
+  return (
+    <Panel poll={poll}>{(d) => <EmailForm key={JSON.stringify(d)} d={d} manage={manage} reload={poll.reload} />}</Panel>
+  );
+}
+
+function EmailForm({ d, manage, reload }) {
+  const [host, setHost] = useState(d.host);
+  const [port, setPort] = useState(String(d.port));
+  const [tls, setTls] = useState(d.tls);
+  const [from, setFrom] = useState(d.from);
+  const [username, setUsername] = useState(d.username);
+  const [password, setPassword] = useState('');
+  const [clearPassword, setClearPassword] = useState(false);
+  const [to, setTo] = useState('');
+  const act = useAction();
+  const test = useAction();
+  const toast = useToast();
+  const disabled = !manage || act.busy;
+  const save = async (e) => {
+    e.preventDefault();
+    const body = { host, port: Number(port), tls, from, username };
+    if (clearPassword) body.clearPassword = true;
+    else if (password) body.password = password;
+    if (!(await act.run(() => api('/api/org/smtp', { method: 'PUT', body })))) return;
+    setPassword('');
+    setClearPassword(false);
+    toast('Email settings saved');
+    reload();
+  };
+  // The test endpoint answers 200 with {ok:false, error} when the message cannot be sent, so turn a
+  // non-ok answer into a thrown error for Diagnostics to show.
+  const sendTest = async () => {
+    const ran = await test.run(async () => {
+      const r = await api('/api/org/smtp/test', { method: 'POST', body: { to } });
+      if (!r.ok) throw new Error(r.error || 'The test message could not be sent');
+      return r;
+    });
+    if (ran) toast(`Test email sent to ${to}`);
+  };
+  return (
+    <form onSubmit={save} noValidate className="max-w-[560px]">
+      <p className="mb-4 max-w-[72ch] text-sm text-ink-2">
+        The SMTP server notification emails are sent through. Leave the host blank to turn email off. Changes take effect at once, with no restart.
+      </p>
+      <Field label="SMTP host" hint="Leave blank to turn email off.">
+        <input type="text" value={host} placeholder="smtp.example.internal" disabled={disabled} onChange={(e) => setHost(e.target.value)} />
+      </Field>
+      <div className="flex gap-4">
+        <Field label="Port">
+          <input type="number" min="1" max="65535" value={port} disabled={disabled} onChange={(e) => setPort(e.target.value)} className="w-28" />
+        </Field>
+        <Field label="Encryption">
+          <Select value={tls} onChange={setTls} options={TLS_MODES} disabled={disabled} />
+        </Field>
+      </div>
+      <Field label="From address" hint="The address notification emails come from.">
+        <input type="email" value={from} placeholder="minzo@example.internal" disabled={disabled} onChange={(e) => setFrom(e.target.value)} />
+      </Field>
+      <Field label="Username" hint="Leave blank for a server that needs no sign-in.">
+        <input type="text" value={username} autoComplete="off" disabled={disabled} onChange={(e) => setUsername(e.target.value)} />
+      </Field>
+      <Field label="Password" hint={d.hasPassword ? 'A password is stored. Leave blank to keep it.' : 'The password for the username, if any.'}>
+        <input type="password" value={password} autoComplete="new-password" disabled={disabled || clearPassword} onChange={(e) => setPassword(e.target.value)} />
+      </Field>
+      {d.hasPassword && (
+        <label className={CHECK}>
+          <input type="checkbox" disabled={disabled} checked={clearPassword} onChange={(e) => setClearPassword(e.target.checked)} />
+          Remove the stored password (sign in with none)
+        </label>
+      )}
+      <Diagnostics error={act.error} />
+      {manage && (
+        <button type="submit" className="primary" disabled={act.busy}>
+          Save email settings
+        </button>
+      )}
+      {manage && (
+        <fieldset className="mt-6 border-t border-rule pt-4">
+          <legend className="text-sm font-semibold">Send a test email</legend>
+          <p className="mb-2 text-sm text-ink-2">Uses the settings last saved. Save first if you have changed anything above.</p>
+          <div className="flex flex-wrap items-end gap-3">
+            <Field label="To">
+              <input type="email" value={to} placeholder="you@example.internal" disabled={test.busy} onChange={(e) => setTo(e.target.value)} />
+            </Field>
+            <button type="button" disabled={test.busy || !to} onClick={sendTest}>
+              Send test
+            </button>
+          </div>
+          <Diagnostics error={test.error} />
+        </fieldset>
       )}
     </form>
   );
