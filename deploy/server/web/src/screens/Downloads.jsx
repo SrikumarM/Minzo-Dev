@@ -18,6 +18,7 @@ import { Confirm } from '../ui/Confirm.jsx';
 import { CopyButton } from '../ui/Copy.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
+import { Glyph } from '../ui/Glyph.jsx';
 import { IconButton } from '../ui/IconButton.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
 import { H3, Panel } from '../ui/Panel.jsx';
@@ -72,12 +73,12 @@ export default function Downloads() {
                     <code className="text-sm" title={p.sha256}>
                       {p.sha256.slice(0, 12)}
                     </code>
-                    <CopyButton text={p.sha256} label={`Copy SHA-256 of ${p.name}`} />
+                    <CopyButton text={p.sha256} label={`Copy SHA-256 of ${p.name}`} icon />
                   </div>
                 </td>
                 <td className="w-px text-right">
-                  <a className="button" href={'/download/' + p.name} download aria-label={`Download ${p.name}`}>
-                    Download
+                  <a className="icon h-8 min-h-8 w-8" href={'/download/' + p.name} download aria-label={`Download ${p.name}`} title={`Download ${p.name}`}>
+                    <Glyph name="downloads" />
                   </a>
                 </td>
               </tr>
