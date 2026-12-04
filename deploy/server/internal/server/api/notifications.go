@@ -85,7 +85,7 @@ func (s *Server) notificationChannels(c *call) error {
 	for i, ch := range cs {
 		items[i] = toChannel(ch)
 	}
-	writeJSON(c.w, http.StatusOK, map[string]any{"items": items, "emailConfigured": s.opts.Notifier.EmailConfigured()})
+	writeJSON(c.w, http.StatusOK, map[string]any{"items": items, "emailConfigured": s.opts.Notifier.EmailConfigured(c.ctx())})
 	return nil
 }
 

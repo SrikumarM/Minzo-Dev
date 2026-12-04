@@ -214,7 +214,7 @@ func TestSendTelegram(t *testing.T) {
 		t.Fatal(err)
 	}
 	u, _ := TelegramURL(tok)
-	s := NewSender(sealer, SMTP{})
+	s := NewSender(sealer, nil)
 	s.UseClient(hc)
 	ch := store.NotificationChannel{Kind: KindTelegram, ChatID: "-100", URLEnc: sealer.Seal(secrets.NotificationURLPurpose, []byte(u))}
 	if err := s.Send(context.Background(), ch, sample); err != nil {
@@ -481,7 +481,7 @@ func TestSendMailRefusals(t *testing.T) {
 	}
 
 	err = sendMail(context.Background(), SMTP{}, []string{"a@example.com"}, "s", "b")
-	if !errors.As(err, &se) || !se.Permanent || !strings.Contains(se.Msg, "MZ_SMTP_HOST") {
+	if !errors.As(err, &se) || !se.Permanent || !strings.Contains(se.Msg, "Organization preferences") {
 		t.Errorf("no SMTP settings: %v", err)
 	}
 	err = sendMail(context.Background(), f.smtp(t, nil), []string{"a@example.com\r\nRCPT TO:<x@example.com>"}, "s", "b")

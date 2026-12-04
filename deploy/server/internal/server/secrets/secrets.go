@@ -21,6 +21,8 @@ const (
 	SecureFilePurpose    = "secureFile.content"
 	// NotificationURLPurpose seals a notification webhook channel's URL (ADR 0036).
 	NotificationURLPurpose = "notification.url"
+	// SMTPPasswordPurpose seals the outgoing-email password stored in email_settings (migration 0060).
+	SMTPPasswordPurpose = "smtp.password"
 )
 
 // version is the first byte of a sealed value. A random 12-byte nonce and the GCM ciphertext

@@ -3374,6 +3374,39 @@ Permission: `org.view`. The identity, defaults, locks and the active and default
 
 Permission: `org.settings.manage`. Body as the answer (without `hasLogo`). `appName` is 1 to 60 characters; the defaults are validated with the same enums as a user's preferences; `activeBrandingId` and `defaultBrandingId` must name brandings. Answers the whole row. A locked field stops users overriding that preference on their own account.
 
+### GET /api/org/smtp
+
+Permission: `org.view`. The organization's outgoing-email (SMTP) settings, which every notification email uses. The password is never returned; `hasPassword` says whether one is stored:
+
+```json
+{ "host": "smtp.example.internal", "port": 587, "tls": "starttls",
+  "from": "minzo@example.internal", "username": "minzo", "hasPassword": true }
+```
+
+An empty `host` means email is off. `tls` is `starttls`, `tls` or `none`. The row is seeded once at startup from the legacy `MZ_SMTP_*` environment variables when it is still unset and those variables are present; after that the server reads only this row, so changes here take effect with no restart.
+
+### PUT /api/org/smtp
+
+Permission: `org.settings.manage`. Body as the answer, with an extra write-only `password` and `clearPassword`:
+
+```json
+{ "host": "smtp.example.internal", "port": 587, "tls": "starttls",
+  "from": "minzo@example.internal", "username": "minzo",
+  "password": "…", "clearPassword": false }
+```
+
+When `host` is not empty, `port` is 1 to 65535, `tls` is one of the three values, and `from` is an email address. `password` is write-only: an empty value keeps the stored password, a value replaces it, and `clearPassword: true` removes it (the server then authenticates with none). The password is sealed before it is stored. Answers the row as `GET /api/org/smtp` does. Audited as `org.smtp_update`.
+
+### POST /api/org/smtp/test
+
+Permission: `org.settings.manage`. Sends a test email, using the stored settings, to one address:
+
+```json
+{ "to": "someone@example.internal" }
+```
+
+Answers `200` with `{"ok": true}` on success, or `{"ok": false, "error": "why"}` when the message could not be sent. A malformed `to` is `400`.
+
 ### POST /api/org/logo
 
 Permission: `org.settings.manage`. The request body is the raw image bytes; the type is read from the magic bytes and must be PNG, JPEG or WebP (SVG is refused), at most 256 KB. Answers `{"logoUrl": "/api/org/logo", "logoType": "image/png"}`.

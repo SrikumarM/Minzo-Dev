@@ -54,7 +54,7 @@ func newRig(t *testing.T) *rig {
 		w.WriteHeader(r.status)
 	}))
 	t.Cleanup(srv.Close)
-	s := NewSender(sealer, SMTP{})
+	s := NewSender(sealer, nil)
 	s.UseClient(&http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
 		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, network, srv.Listener.Addr().String())

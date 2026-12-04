@@ -225,7 +225,8 @@ func redact(s, raw string) string {
 	return strings.NewReplacer(pairs...).Replace(s)
 }
 
-// SMTP is the mail server settings (MZ_SMTP_*). A zero Host means email is not configured.
+// SMTP is the mail server settings, loaded from the email_settings row (migration 0060). A zero
+// Host means email is not configured.
 type SMTP struct {
 	Host, Username, Password, From string
 	Port                           int
@@ -242,11 +243,11 @@ func (s SMTP) Configured() bool { return s.Host != "" }
 // sendMail sends one message to the recipients through s.
 func sendMail(ctx context.Context, s SMTP, to []string, subject, body string) error {
 	if !s.Configured() {
-		return permanent("email is not configured on this server: set MZ_SMTP_HOST and MZ_SMTP_FROM")
+		return permanent("email is not configured: set it in Organization preferences, Email")
 	}
 	from, err := mail.ParseAddress(s.From)
 	if err != nil {
-		return permanent("MZ_SMTP_FROM is not an address")
+		return permanent("the email From address is not valid: set it in Organization preferences, Email")
 	}
 	var rcpt, header []string
 	for _, r := range to {
@@ -278,7 +279,7 @@ func sendMail(ctx context.Context, s SMTP, to []string, subject, body string) er
 	defer c.Close()
 	if s.TLS == "starttls" {
 		if ok, _ := c.Extension("STARTTLS"); !ok {
-			return permanent("the mail server does not offer STARTTLS; set MZ_SMTP_TLS=none to send unencrypted")
+			return permanent("the mail server does not offer STARTTLS; set the encryption to None in Organization preferences, Email to send unencrypted")
 		}
 		if err := c.StartTLS(cfg); err != nil {
 			return transient("STARTTLS failed: %v", err)
@@ -351,22 +352,59 @@ func message(from *mail.Address, to []string, subject, body string) string {
 type Sender struct {
 	sealer *secrets.Sealer
 	hc     *http.Client
-	smtp   SMTP
+	db     store.DB
 }
 
-// NewSender returns a Sender that opens webhook URLs with s and sends email through smtp.
-func NewSender(s *secrets.Sealer, smtp SMTP) *Sender {
-	return &Sender{sealer: s, hc: NewClient(), smtp: smtp}
+// NewSender returns a Sender that opens webhook URLs with s and reads the SMTP settings from db on
+// each send. db may be nil for a sender that only posts webhooks (tests).
+func NewSender(s *secrets.Sealer, db store.DB) *Sender {
+	return &Sender{sealer: s, hc: NewClient(), db: db}
+}
+
+// smtpConfig loads the current SMTP settings from the database and opens the sealed password.
+func (s *Sender) smtpConfig(ctx context.Context) (SMTP, error) {
+	if s.db == nil {
+		return SMTP{}, nil
+	}
+	es, err := store.GetEmailSettings(ctx, s.db)
+	if err != nil {
+		return SMTP{}, err
+	}
+	cfg := SMTP{Host: es.Host, Port: es.Port, From: es.From, Username: es.Username, TLS: es.TLS}
+	if len(es.PasswordEnc) > 0 {
+		pw, err := s.sealer.Open(secrets.SMTPPasswordPurpose, es.PasswordEnc)
+		if err != nil {
+			return SMTP{}, err
+		}
+		cfg.Password = string(pw)
+	}
+	return cfg, nil
 }
 
 // EmailConfigured reports whether channels of kind email can send.
-func (s *Sender) EmailConfigured() bool { return s.smtp.Configured() }
+func (s *Sender) EmailConfigured(ctx context.Context) bool {
+	cfg, err := s.smtpConfig(ctx)
+	return err == nil && cfg.Configured()
+}
+
+// SendTest sends a fixed test message to one address through the current SMTP settings.
+func (s *Sender) SendTest(ctx context.Context, to string) error {
+	cfg, err := s.smtpConfig(ctx)
+	if err != nil {
+		return permanent("the email settings could not be read: %v", err)
+	}
+	return sendMail(ctx, cfg, []string{to}, "Minzo test email", "This is a test email from Minzo. Your outgoing-email settings work.")
+}
 
 // Send sends e to channel ch.
 func (s *Sender) Send(ctx context.Context, ch store.NotificationChannel, e Event) error {
 	if ch.Kind == KindEmail {
+		cfg, err := s.smtpConfig(ctx)
+		if err != nil {
+			return permanent("the email settings could not be read: %v", err)
+		}
 		subject, body := Mail(e)
-		return sendMail(ctx, s.smtp, ch.Recipients, subject, body)
+		return sendMail(ctx, cfg, ch.Recipients, subject, body)
 	}
 	raw, err := s.sealer.Open(secrets.NotificationURLPurpose, ch.URLEnc)
 	if err != nil {

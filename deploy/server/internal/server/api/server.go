@@ -157,7 +157,7 @@ func newServer(pool *pgxpool.Pool, roles *rbac.Cache, o Options, extra ...route)
 		o.PollStop = context.Background()
 	}
 	if o.Notifier == nil {
-		o.Notifier = notify.NewSender(o.Sealer, notify.SMTP{})
+		o.Notifier = notify.NewSender(o.Sealer, pool)
 	}
 	if o.Wake == nil {
 		o.Wake = func() {}

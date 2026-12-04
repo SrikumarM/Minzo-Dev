@@ -127,8 +127,10 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 	creator := &runs.Creator{DB: pool, Compiler: comp, Mirrors: mirrors, Sealer: sealer, PublicURL: cfg.PublicURL}
 	worker := runs.NewWorker(pool, creator, log, runs.Options{})
 	statuses := gitprovider.NewStatusWorker(pool, sealer, hostClient, log, gitprovider.StatusOptions{})
-	sender := notify.NewSender(sealer, notify.SMTP{Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername,
-		Password: cfg.SMTPPassword, From: cfg.SMTPFrom, TLS: cfg.SMTPTLS})
+	if err := seedSMTP(ctx, pool, sealer, cfg); err != nil {
+		return err
+	}
+	sender := notify.NewSender(sealer, pool)
 	recompute := func(ctx context.Context, tx pgx.Tx, pipeline int64, sha string) error {
 		return gitprovider.Recompute(ctx, tx, cfg.PublicURL, pipeline, sha)
 	}
@@ -290,4 +292,28 @@ func logTemplateRenames(ctx context.Context, db store.DB, log *slog.Logger) {
 		log.Warn("template library renamed: names are global now; change the pipelines of the project that name it",
 			"library", r.LibraryID, "project", r.Project, "old", r.OldName, "new", r.NewName)
 	}
+}
+
+// seedSMTP does the one-time import of the legacy MZ_SMTP_* environment values into the database, so
+// a deployment that configured email on the host keeps working after the move to the Email tab. It
+// runs only while the email_settings row has never been written (store.InitEmailSettingsFromEnv
+// guards on the initialized flag), so a later restart never undoes an admin's change, and two
+// replicas starting at once import at most once.
+func seedSMTP(ctx context.Context, db store.DB, sealer *secrets.Sealer, cfg config.Config) error {
+	if cfg.SMTPHost == "" {
+		return nil
+	}
+	es := store.EmailSettings{Host: cfg.SMTPHost, Port: cfg.SMTPPort, TLS: cfg.SMTPTLS, From: cfg.SMTPFrom, Username: cfg.SMTPUsername}
+	if es.Port == 0 {
+		es.Port = 587 // the column's CHECK needs a valid port even when the env left it unset
+	}
+	if es.TLS == "" {
+		es.TLS = "starttls"
+	}
+	var enc []byte
+	if cfg.SMTPPassword != "" {
+		enc = sealer.Seal(secrets.SMTPPasswordPurpose, []byte(cfg.SMTPPassword))
+	}
+	_, err := store.InitEmailSettingsFromEnv(ctx, db, es, enc)
+	return err
 }

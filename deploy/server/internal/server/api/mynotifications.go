@@ -66,7 +66,7 @@ func (s *Server) myNotifications(c *call) error {
 		items[i] = toChannel(ch)
 		items[i].Events = nonNilStrings(events[ch.ID])
 	}
-	writeJSON(c.w, http.StatusOK, map[string]any{"items": items, "emailConfigured": s.opts.Notifier.EmailConfigured(),
+	writeJSON(c.w, http.StatusOK, map[string]any{"items": items, "emailConfigured": s.opts.Notifier.EmailConfigured(c.ctx()),
 		"events": personalEvents})
 	return nil
 }

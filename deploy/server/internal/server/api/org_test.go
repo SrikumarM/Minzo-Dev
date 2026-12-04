@@ -45,6 +45,10 @@ func orgMatrixRows() []matrixRow {
 		{"GET", "/api/org/logo", "yyyyyyyy", func(f *fixtures, _ store.User) (string, any) { seedLogo(f); return "/api/org/logo", nil }},
 		{"GET", "/api/org/settings", "ynnnnnnn", static("/api/org/settings", nil)},
 		{"PUT", "/api/org/settings", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) { return "/api/org/settings", settingsBody(f) }},
+		{"GET", "/api/org/smtp", "ynnnnnnn", static("/api/org/smtp", nil)},
+		{"PUT", "/api/org/smtp", "ynnnnnnn", static("/api/org/smtp", map[string]any{"host": "", "port": 587, "tls": "starttls", "from": "", "username": ""})},
+		// email is off here, so admin gets 200 {"ok": false}; everyone else 403 at the gate
+		{"POST", "/api/org/smtp/test", "ynnnnnnn", static("/api/org/smtp/test", map[string]string{"to": "dev@example.com"})},
 		// a JSON body is not a valid image, so admin gets 400 past the gates; everyone else 403
 		{"POST", "/api/org/logo", "vnnnnnnn", static("/api/org/logo", map[string]string{"not": "an image"})},
 		{"DELETE", "/api/org/logo", "ynnnnnnn", static("/api/org/logo", nil)},
