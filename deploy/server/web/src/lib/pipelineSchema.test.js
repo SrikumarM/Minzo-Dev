@@ -87,13 +87,13 @@ test('completionsAt offers a task’s inputs by name', () => {
   );
 });
 
-test('completionsAt offers task names with their version', () => {
-  const tasks = [{ name: 'InstallNode', versions: ['1'] }, { name: 'PythonRun', versions: ['2'] }];
+test('completionsAt offers task names with their major version only', () => {
+  const tasks = [{ name: 'InstallNode', versions: ['1'] }, { name: 'PythonRun', versions: ['2'] }, { name: 'InstallDocker', versions: ['1.0.0'] }];
   const text = 'steps:\n  - task: ';
   const { options } = completionsAt(text, text.length, {}, tasks);
   assert.deepEqual(
     options.map((o) => o.label),
-    ['InstallNode@1', 'PythonRun@2'],
+    ['InstallNode@1', 'PythonRun@2', 'InstallDocker@1'],
   );
 });
 
