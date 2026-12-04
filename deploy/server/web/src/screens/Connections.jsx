@@ -199,8 +199,8 @@ function StatusHealth({ c }) {
   return <Chip lamp="succeeded">Delivering</Chip>;
 }
 
-// Problem: an error's short label in the red status tone with a "!" button; clicking it opens a
-// popover with the full message and an X to close, so a long error never crowds the row.
+// Problem: a red "!" icon alone; clicking it opens a popover with the error's label, the full
+// message and an X to close, so a long error never crowds the row.
 function Problem({ label, text }) {
   const btn = useRef(null);
   const [open, setOpen] = useState(false);
@@ -209,13 +209,12 @@ function Problem({ label, text }) {
       <button
         ref={btn}
         type="button"
-        className="inline-flex items-center gap-1 text-sm font-semibold text-bad"
+        className="inline-flex items-center text-bad"
         aria-label={`${label}. Show the error`}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        <Glyph name="alert" size={15} />
-        {label}
+        <Glyph name="alert" size={18} />
       </button>
       <Popover open={open} anchor={btn} onClose={() => setOpen(false)} align="start" limit={320} className="max-w-sm p-3">
         <div className="flex items-start justify-between gap-2">
