@@ -62,18 +62,22 @@ export default function Retention({ project, session }) {
 export function RetentionDefault({ session }) {
   const info = usePoll(() => api('/api/retention/default'), null, []);
   const env = info.data?.environment;
+  const canEdit = session.can('retentiondefaults.edit');
   return (
     <>
       <PageHeader title="Data retention defaults" description="The policy every project and pipeline inherits until it sets its own." />
-      <PolicyPanel title="Default policy" base="/api/retention/default" canEdit={session.can('retentiondefaults.edit')} prodReleases intro="Runs are kept for ever until a limit is set here or in a project. 0 means no limit." />
+      <PolicyPanel title="Default policy" base="/api/retention/default" canEdit={canEdit} prodReleases intro="Runs are kept for ever until a limit is set here or in a project. 0 means no limit." />
+      {env && (
+        <Panel title="Log retention" className="mt-9">
+          <LogRetentionForm days={env.logRetentionDays} canEdit={canEdit} onSaved={info.reload} />
+        </Panel>
+      )}
       {env && (
         <Panel title="Set by the server environment" className="mt-9">
           <p className="mb-2 max-w-[64ch] text-ink-2">
-            These apply to the logs and artifacts of the runs a policy keeps. A project cannot override them.
+            These apply to the artifacts of the runs a policy keeps. A project cannot override them.
           </p>
           <dl className="grid max-w-[64ch] grid-cols-[1fr_auto] gap-y-1.5 border-t border-rule pt-2">
-            <dt>Log lines are purged after (MZ_LOG_RETENTION_DAYS)</dt>
-            <dd className="num font-semibold tabular-nums">{env.logRetentionDays === 0 ? 'never' : `${env.logRetentionDays} days`}</dd>
             <dt>Artifacts are pruned after (MZ_ARTIFACT_RETENTION_DAYS)</dt>
             <dd className="num font-semibold tabular-nums">{env.artifactRetentionDays === 0 ? 'never' : `${env.artifactRetentionDays} days`}</dd>
             <dt>Newest successful runs that keep artifacts (MZ_ARTIFACT_KEEP_RUNS)</dt>
@@ -82,6 +86,44 @@ export function RetentionDefault({ session }) {
         </Panel>
       )}
     </>
+  );
+}
+
+// LogRetentionForm sets how long the log lines of finished runs are kept (PUT /api/retention/logs).
+// 0 keeps them for ever. It trims the logs of runs a policy keeps, so it bounds the biggest growing
+// table on an install that keeps its runs.
+function LogRetentionForm({ days, canEdit, onSaved }) {
+  const [text, setText] = useState(String(days));
+  const save = useAction();
+  const toast = useToast();
+  const n = Number(text.trim());
+  const error = text.trim() === '' || !Number.isInteger(n) || n < 0 || n > 3650 ? 'Enter a whole number of days from 0 to 3650. 0 keeps log lines for ever.' : null;
+  const submit = async (e) => {
+    e.preventDefault();
+    if (error || !(await save.run(() => api('/api/retention/logs', { method: 'PUT', body: { logRetentionDays: n } })))) return;
+    toast(n === 0 ? 'Log lines are now kept for ever' : `Log lines are purged after ${n} days`);
+    onSaved();
+  };
+  return (
+    <form onSubmit={submit} noValidate>
+      <p className="mb-3.5 max-w-[64ch] text-ink-2">
+        The log lines of a finished run are purged this many days after it finishes, even when the run itself is kept. 0 keeps them for ever. Until set here, it follows MZ_LOG_RETENTION_DAYS.
+      </p>
+      <div className="max-w-[64ch]">
+        <Field label="Purge log lines after" hint="days">
+          <input type="text" inputMode="numeric" disabled={!canEdit} value={text} onChange={(e) => setText(e.target.value)} />
+        </Field>
+      </div>
+      <p className="mb-1 max-w-[64ch]" role="status">
+        {error ? <span className="text-bad">{error}</span> : n === 0 ? 'Log lines are kept for ever.' : `Log lines are purged ${n} days after a run finishes.`}
+      </p>
+      <Diagnostics error={save.error} />
+      {canEdit && (
+        <button type="submit" className="primary" disabled={save.busy || Boolean(error)}>
+          Save log retention
+        </button>
+      )}
+    </form>
   );
 }
 

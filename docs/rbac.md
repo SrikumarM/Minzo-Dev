@@ -298,6 +298,7 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `GET /api/approvals`, `POST /api/approvals/{id}/approve`, `…/reject` | `approvals.view`, then the approval rules above in the handler |
 | `GET /api/retention/default` | `retentiondefaults.view`, judged on a global assignment only |
 | `PUT /api/retention/default`, `POST /api/retention/default/preview` | `retentiondefaults.edit`, judged on a global assignment only |
+| `PUT /api/retention/logs` | `retentiondefaults.edit`, judged on a global assignment only; sets the log-retention window |
 | `GET /api/projects/{p}/retention`, `POST …/retention/preview`, and the same under `…/pipelines/{id}` | `retention.view` in `{p}`; a pipeline route also needs the pipeline visible under `pipelines.view` |
 | `PUT /api/projects/{p}/retention`, `PUT …/pipelines/{id}/retention` | `retention.edit` in `{p}`; every change writes `retention.update` to the audit log. `keepProdReleases` (ADR 0061) joins the project and global bodies under the same permissions; a pipeline body may not set it |
 

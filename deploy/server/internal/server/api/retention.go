@@ -20,6 +20,7 @@ func (s *Server) retentionRoutes() []route {
 	return []route{
 		r("GET", "/api/retention/default", rbac.RetentionDefaultsView, rbac.Global, s.retentionDefault),
 		r("PUT", "/api/retention/default", rbac.RetentionDefaultsEdit, rbac.Global, s.setRetentionDefault),
+		r("PUT", "/api/retention/logs", rbac.RetentionDefaultsEdit, rbac.Global, s.setLogRetentionDefault),
 		r("POST", "/api/retention/default/preview", rbac.RetentionDefaultsEdit, rbac.Global, s.previewRetentionDefault),
 		r("GET", proj, rbac.RetentionView, rbac.Project, s.retentionProject),
 		r("PUT", proj, rbac.RetentionEdit, rbac.Project, s.setRetentionProject),
@@ -87,10 +88,18 @@ func (s *Server) retentionLevel(c *call, scope store.RetentionScope) (retentionJ
 }
 
 // retentionDefault returns the global default with the server settings that also shape retention.
+// logRetentionDays is the admin setting when set, else the MZ_LOG_RETENTION_DAYS fallback; the
+// artifact settings stay env-only (read-only here).
 func (s *Server) retentionDefault(c *call) error {
 	lv, err := s.retentionLevel(c, store.RetentionScope{})
 	if err != nil {
 		return err
+	}
+	logDays := s.opts.LogRetentionDays
+	if d, set, err := store.LogRetentionDays(c.ctx(), s.pool); err != nil {
+		return err
+	} else if set {
+		logDays = d
 	}
 	writeJSON(c.w, http.StatusOK, struct {
 		retentionJSON
@@ -103,7 +112,32 @@ func (s *Server) retentionDefault(c *call) error {
 		LogRetentionDays      int `json:"logRetentionDays"`
 		ArtifactRetentionDays int `json:"artifactRetentionDays"`
 		ArtifactKeepRuns      int `json:"artifactKeepRuns"`
-	}{s.opts.LogRetentionDays, s.opts.ArtifactRetentionDays, s.opts.ArtifactKeepRuns}})
+	}{logDays, s.opts.ArtifactRetentionDays, s.opts.ArtifactKeepRuns}})
+	return nil
+}
+
+// setLogRetentionDefault stores the admin log-retention window (days 0..3650; 0 keeps log lines
+// for ever). The log retention purger reads it each pass, so a change takes effect within a tick.
+func (s *Server) setLogRetentionDefault(c *call) error {
+	var b struct {
+		Days *int `json:"logRetentionDays"`
+	}
+	if err := decode(c, &b); err != nil {
+		return err
+	}
+	if b.Days == nil || *b.Days < 0 || *b.Days > 3650 {
+		return badRequest("logRetentionDays must be an integer from 0 to 3650; 0 keeps log lines for ever")
+	}
+	err := s.tx(c, func(tx pgx.Tx) error {
+		if err := store.SetLogRetentionDays(c.ctx(), tx, *b.Days, c.p.User.ID); err != nil {
+			return err
+		}
+		return c.audit(tx, "retention.update", "retention", "logs", map[string]any{"logRetentionDays": *b.Days})
+	})
+	if err != nil {
+		return err
+	}
+	writeJSON(c.w, http.StatusOK, b)
 	return nil
 }
 

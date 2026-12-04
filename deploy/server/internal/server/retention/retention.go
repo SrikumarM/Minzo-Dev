@@ -16,7 +16,8 @@ import (
 
 // Options are the purger's settings. The zero durations and sizes take the defaults in brackets.
 type Options struct {
-	// Days is how long log lines are kept after their dispatch finished; 0 keeps them for ever.
+	// Days is the fallback log-retention window (MZ_LOG_RETENTION_DAYS); 0 keeps log lines for
+	// ever. The admin setting in the log_retention table overrides it when set (store.LogRetentionDays).
 	Days int
 	// Tick is the time between passes [24 h].
 	Tick time.Duration
@@ -42,11 +43,9 @@ func New(db store.DB, log *slog.Logger, o Options) *Purger {
 	return &Purger{db: db, log: log, o: o}
 }
 
-// Run passes at once, then every tick, until ctx ends. With Days 0 it returns at once.
+// Run passes at once, then every tick, until ctx ends. It always loops, so a window an admin sets
+// later takes effect even when MZ_LOG_RETENTION_DAYS is 0; each pass resolves the current window.
 func (p *Purger) Run(ctx context.Context) {
-	if p.o.Days == 0 {
-		return
-	}
 	t := time.NewTicker(p.o.Tick)
 	defer t.Stop()
 	for {
@@ -61,17 +60,27 @@ func (p *Purger) Run(ctx context.Context) {
 	}
 }
 
-// Pass purges every finished dispatch older than Days, one at a time: its log lines in chunks,
-// each its own short statement, then its variables and the purged mark once its run is
+// days resolves the window for this pass: the admin setting when set, else MZ_LOG_RETENTION_DAYS.
+func (p *Purger) days(ctx context.Context) int {
+	if d, set, err := store.LogRetentionDays(ctx, p.db); err == nil && set {
+		return d
+	}
+	return p.o.Days
+}
+
+// Pass purges every finished dispatch older than the window, one at a time: its log lines in
+// chunks, each its own short statement, then its variables and the purged mark once its run is
 // completed. A dispatch whose run still waits keeps its variables and is visited again next pass.
+// A window of 0 keeps log lines for ever, so the pass does nothing.
 func (p *Purger) Pass(ctx context.Context) error {
-	if p.o.Days == 0 {
+	days := p.days(ctx)
+	if days == 0 {
 		return nil
 	}
 	var lines, purged int64
 	var after int64
 	for {
-		ids, err := store.PurgeCandidates(ctx, p.db, p.o.Days, after, 1000)
+		ids, err := store.PurgeCandidates(ctx, p.db, days, after, 1000)
 		if err != nil {
 			return err
 		}

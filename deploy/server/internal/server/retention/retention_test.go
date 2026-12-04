@@ -159,8 +159,37 @@ func TestDisabled(t *testing.T) {
 	if err := p.Pass(ctx); err != nil {
 		t.Fatal(err)
 	}
-	p.Run(ctx) // returns at once
 	if f.lines(old) != 5 || f.vars(old) != 1 {
 		t.Fatalf("%d lines, %d variables", f.lines(old), f.vars(old))
+	}
+}
+
+// TestOverride covers the admin log-retention setting (rebrand): it overrides MZ_LOG_RETENTION_DAYS
+// both ways. It purges when the env fallback is 0 (keep for ever), and 0 keeps logs for ever even
+// when the fallback would purge.
+func TestOverride(t *testing.T) {
+	f := newFixture(t)
+	done := f.newRun(true)
+	old := f.dispatch(done, "31 days", 5)
+	if err := store.SetLogRetentionDays(ctx, f.pool, 30, 0); err != nil {
+		t.Fatal(err)
+	}
+	p := New(f.pool, slog.New(slog.NewTextHandler(io.Discard, nil)), Options{Chunk: 10_000}) // env fallback 0
+	if err := p.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if f.lines(old) != 0 {
+		t.Fatalf("the admin setting did not override the env fallback of 0: %d lines left", f.lines(old))
+	}
+	if err := store.SetLogRetentionDays(ctx, f.pool, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	kept := f.dispatch(done, "31 days", 5)
+	p2 := New(f.pool, slog.New(slog.NewTextHandler(io.Discard, nil)), Options{Days: 30, Chunk: 10_000})
+	if err := p2.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if f.lines(kept) != 5 {
+		t.Fatalf("the admin setting of 0 did not keep logs over the env fallback of 30: %d lines left", f.lines(kept))
 	}
 }

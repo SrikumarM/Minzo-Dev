@@ -3040,15 +3040,19 @@ Reads answer this body, where `policy` is the level's own fields, `inherited` wh
 
 ### GET /api/retention/default
 
-Permission: `retention.view` anywhere. The global default policy, plus `environment`, the server settings that also shape retention and no policy overrides: `{"logRetentionDays": 30, "artifactRetentionDays": 30, "artifactKeepRuns": 10}` (`MZ_LOG_RETENTION_DAYS`, `MZ_ARTIFACT_RETENTION_DAYS`, `MZ_ARTIFACT_KEEP_RUNS`).
+Permission: `retentiondefaults.view`, global. The global default policy, plus `environment`: `{"logRetentionDays": 30, "artifactRetentionDays": 30, "artifactKeepRuns": 10}`. `logRetentionDays` is the admin setting (`PUT /api/retention/logs`) when one is set, else the `MZ_LOG_RETENTION_DAYS` fallback; `artifactRetentionDays` and `artifactKeepRuns` stay env-only (`MZ_ARTIFACT_RETENTION_DAYS`, `MZ_ARTIFACT_KEEP_RUNS`).
 
 ### PUT /api/retention/default
 
-Permission: `retention.defaults.edit`, global. Replaces the default with the body (a policy object). `400 bad_request` for a value out of range or an unknown field. Audit row `retention.update`, target `retention` `global`, with `before` and `after`. Answers `200` with the new level.
+Permission: `retentiondefaults.edit`, global. Replaces the default with the body (a policy object). `400 bad_request` for a value out of range or an unknown field. Audit row `retention.update`, target `retention` `global`, with `before` and `after`. Answers `200` with the new level.
+
+### PUT /api/retention/logs
+
+Permission: `retentiondefaults.edit`, global. Sets how long the log lines of finished runs are kept, overriding `MZ_LOG_RETENTION_DAYS`. Body `{"logRetentionDays": N}` with `N` an integer from 0 to 3650; 0 keeps log lines for ever. `400 bad_request` out of range. Audit row `retention.update`, target `retention` `logs`. The log retention purger reads the value each pass, so a change takes effect within a tick. Answers `200` with the body.
 
 ### POST /api/retention/default/preview
 
-Permission: `retention.defaults.edit`, global. The dry run over every project: see [the preview body](#post-apiprojectspretentionpreview).
+Permission: `retentiondefaults.edit`, global. The dry run over every project: see [the preview body](#post-apiprojectspretentionpreview).
 
 ### GET /api/projects/{p}/retention
 

@@ -106,6 +106,28 @@ func SetPolicy(ctx context.Context, db DB, s RetentionScope, p Policy, user int6
 	return err
 }
 
+// LogRetentionDays returns the admin-set log-retention window and whether one is set. When it is
+// not (no row), the caller falls back to MZ_LOG_RETENTION_DAYS. 0 means keep log lines for ever.
+func LogRetentionDays(ctx context.Context, db DB) (days int, set bool, err error) {
+	err = db.QueryRow(ctx, "SELECT days FROM log_retention WHERE one").Scan(&days)
+	if one(err) == ErrNotFound {
+		return 0, false, nil
+	}
+	return days, err == nil, err
+}
+
+// SetLogRetentionDays stores the log-retention window (days >= 0; 0 keeps log lines for ever).
+func SetLogRetentionDays(ctx context.Context, db DB, days int, user int64) error {
+	var by *int64
+	if user != 0 {
+		by = &user
+	}
+	_, err := db.Exec(ctx, `INSERT INTO log_retention (one, days, updated_by_user_id) VALUES (true, $1, $2)
+		ON CONFLICT (one) DO UPDATE SET days = excluded.days, updated_at = now(), updated_by_user_id = excluded.updated_by_user_id`,
+		days, by)
+	return err
+}
+
 // EffectivePolicy returns the policy that applies at scope: its own fields over the wider levels
 // over DefaultPolicy. inherited ignores the level's own fields: what clearing them would give.
 func EffectivePolicy(ctx context.Context, db DB, s RetentionScope) (effective, inherited Policy, err error) {

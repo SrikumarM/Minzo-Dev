@@ -21,6 +21,9 @@ func retentionMatrixRows() []matrixRow {
 	return []matrixRow{
 		{"GET", "/api/retention/default", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) { return "/api/retention/default", nil }},
 		{"PUT", "/api/retention/default", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) { return "/api/retention/default", map[string]any{} }},
+		{"PUT", "/api/retention/logs", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
+			return "/api/retention/logs", map[string]any{"logRetentionDays": 30}
+		}},
 		{"POST", "/api/retention/default/preview", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/retention/default/preview", nil
 		}},
@@ -187,4 +190,14 @@ func TestRetentionRoutes(t *testing.T) {
 		t.Fatalf("audit rows %d: %+v", len(a), a)
 	}
 	do("POST", "/api/retention/default/preview", editor, nil).want(http.StatusForbidden)
+
+	// Log retention is its own admin setting (rebrand): retentiondefaults.edit sets it, a project
+	// viewer cannot, a bad value is refused, and the default view reports the effective value.
+	do("PUT", "/api/retention/logs", viewer, map[string]any{"logRetentionDays": 30}).want(http.StatusForbidden)
+	do("PUT", "/api/retention/logs", admin, map[string]any{"logRetentionDays": -1}).want(http.StatusBadRequest)
+	do("PUT", "/api/retention/logs", admin, map[string]any{"logRetentionDays": 45}).want(http.StatusOK)
+	decodeBody(t, do("GET", "/api/retention/default", admin, nil).want(http.StatusOK), &def)
+	if def.Environment.LogRetentionDays != 45 {
+		t.Fatalf("log retention after PUT %+v", def.Environment)
+	}
 }
