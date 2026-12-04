@@ -67,13 +67,19 @@ export default function Users({ session }) {
   const mine = (u) => u.id === session.me.id;
   // open sets the dialog for a kind; the menu item names the action on this row.
   const pick = (kind, user) => () => setOpen({ kind, user });
-  // The two actions used most often sit as icons in the row, like the Roles screen; the rest stay
-  // behind the row's three-dots menu. Edit and Delete never apply to your own row from here (the
-  // server refuses them on self), so your row shows only the menu, which opens My account.
+  // The everyday actions sit as icons in the row; the rest stay behind the row's three-dots menu.
+  // Your own row shows Edit and My account (the server refuses disable and delete on self), another
+  // user's row shows Edit, Disable or Enable, and Delete.
   const rowIcons = (u) => {
     const self = mine(u);
     return [
-      !self && may('users.edit') && { icon: 'rename', label: `Edit ${u.username}`, kind: 'edit' },
+      may('users.edit') && { icon: 'rename', label: `Edit ${u.username}`, kind: 'edit' },
+      self && { icon: 'account', label: 'My account', kind: 'account' },
+      !self &&
+        may('users.disable') &&
+        (u.disabled
+          ? { icon: 'enable', label: `Enable ${u.username}`, kind: 'enable' }
+          : { icon: 'ban', label: `Disable ${u.username}`, kind: 'disable', danger: true }),
       !self && may('users.disable') && { icon: 'trash', label: `Delete ${u.username}`, kind: 'delete', danger: true },
     ].filter(Boolean);
   };
@@ -83,14 +89,10 @@ export default function Users({ session }) {
     // that), and only when the user has one enrolled; they share the reset-password permission.
     const mfaOn = u.mfaEnrolledAt && may('users.resetpassword') && !self;
     return [
-      self && may('users.edit') && { label: `Edit ${u.username}`, onSelect: pick('edit', u) },
-      self && { label: 'My account', onSelect: pick('account', u) },
       !self && may('users.resetpassword') && { label: `Reset the password of ${u.username}`, onSelect: pick('reset', u) },
       mfaOn && { label: `Resync two-step sign-in of ${u.username}`, onSelect: pick('mfaResync', u) },
       !self && may('users.tokens') && { label: `API tokens of ${u.username}`, onSelect: pick('tokens', u) },
       mfaOn && { label: `Reset two-step sign-in of ${u.username}`, danger: true, onSelect: pick('mfaReset', u) },
-      may('users.disable') &&
-        (u.disabled ? { label: `Enable ${u.username}`, onSelect: pick('enable', u) } : { label: `Disable ${u.username}`, danger: true, onSelect: pick('disable', u) }),
     ].filter(Boolean);
   };
 
