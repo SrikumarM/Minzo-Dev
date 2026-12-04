@@ -59,13 +59,13 @@ export default function Retention({ project, session }) {
 
 // RetentionDefault is the global default policy, under Organization; a holder of
 // retentiondefaults.view reads it, only a holder of retentiondefaults.edit changes it.
-export function RetentionDefault({ session }) {
+export function RetentionDefault({ session, embedded }) {
   const info = usePoll(() => api('/api/retention/default'), null, []);
   const s = info.data?.settings;
   const canEdit = session.can('retentiondefaults.edit');
   return (
     <>
-      <PageHeader title="Data retention defaults" description="The policy every project and pipeline inherits until it sets its own." />
+      {!embedded && <PageHeader title="Data retention defaults" description="The policy every project and pipeline inherits until it sets its own." />}
       <PolicyPanel title="Default policy" base="/api/retention/default" canEdit={canEdit} prodReleases intro="Runs are kept for ever until a limit is set here or in a project. 0 means no limit." />
       {s && (
         <Panel title="Log retention" className="mt-9">

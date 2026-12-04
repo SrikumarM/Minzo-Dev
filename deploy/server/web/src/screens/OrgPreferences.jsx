@@ -20,6 +20,7 @@ import { PageHeader } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { Tabs } from '../ui/Tabs.jsx';
 import { useToast } from '../ui/Toast.jsx';
+import { RetentionDefault } from './Retention.jsx';
 import SignIn, { SignInPolicy, SignInTwoStep } from './SignIn.jsx';
 
 const THEMES = [['system', 'Follow the system'], ['light', 'Light'], ['dark', 'Dark']];
@@ -58,6 +59,7 @@ export default function OrgPreferences({ session }) {
   const canOrg = session.can('org.view');
   const canAuth = session.can('auth.view');
   const canTwoStep = session.can('users.view');
+  const canRetention = session.can('retentiondefaults.view');
   const manage = session.can('org.settings.manage');
   const brandingManage = session.can('org.branding.manage');
   // The sign-in providers, each user's two-step and the sign-in policy are folded in here as tabs
@@ -71,12 +73,13 @@ export default function OrgPreferences({ session }) {
     canAuth && { id: 'sso', label: 'Single sign-on' },
     canTwoStep && { id: 'twostep', label: 'MFA' },
     canAuth && { id: 'security', label: 'Security' },
+    canRetention && { id: 'housekeeping', label: 'Housekeeping' },
   ].filter(Boolean);
   const [tab, setTab] = useState(tabs[0]?.id);
   const settings = usePoll(() => (canOrg ? api('/api/org/settings') : Promise.resolve(null)), null);
   return (
     <>
-      <PageHeader title="Organization preferences" description="The identity, defaults, single sign-on and security everyone in this organization shares." />
+      <PageHeader title="Organization preferences" description="The identity, defaults, single sign-on, security and housekeeping everyone in this organization shares." />
       <Tabs label="Organization preferences" tabs={tabs} value={tab} onChange={setTab} />
       {tab === 'branding' && <Branding manage={brandingManage} settings={settings} />}
       {tab === 'appearance' && (
@@ -85,6 +88,7 @@ export default function OrgPreferences({ session }) {
       {tab === 'sso' && <SignIn session={session} embedded />}
       {tab === 'twostep' && <SignInTwoStep session={session} embedded />}
       {tab === 'security' && <SignInPolicy session={session} embedded />}
+      {tab === 'housekeeping' && <RetentionDefault session={session} embedded />}
     </>
   );
 }
