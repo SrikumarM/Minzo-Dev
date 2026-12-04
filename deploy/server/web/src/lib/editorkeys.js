@@ -10,7 +10,8 @@ export const KEY_GROUPS = [
     name: 'Selection',
     rows: [
       { keys: ['Alt+Shift+Arrows', 'Mod+Shift+Alt+Arrows'], what: 'Column (box) selection' },
-      { keys: ['Alt+drag', 'Alt+Shift+drag'], what: 'Box selection with the mouse' },
+      { keys: ['Ctrl+Alt+drag', 'Alt+drag'], what: 'Box selection with the mouse' },
+      { keys: ['Ctrl+Alt+click'], what: 'Box from the cursor to the click, no dragging' },
       { keys: ['Mod+D'], what: 'Select the next occurrence' },
       { keys: ['Mod+Shift+L', 'Alt+Enter'], what: 'Select all occurrences' },
       { keys: ['Mod+L'], mac: ['Ctrl+L'], what: 'Select the line; repeat to extend' },
@@ -62,6 +63,15 @@ export const KEY_GROUPS = [
       { keys: ['F3', 'Shift+F3'], what: 'Next or previous match' },
       { keys: ['Mod+G'], what: 'Go to line' },
       { keys: ['Mod+Shift+\\'], what: 'Jump to the matching bracket' },
+    ],
+  },
+  {
+    name: 'Completion',
+    rows: [
+      { keys: ['Ctrl+Space'], what: 'Open the suggestions' },
+      { keys: ['Tab', 'Enter'], what: 'Accept the highlighted suggestion' },
+      { keys: ['Up', 'Down'], what: 'Move through the suggestions' },
+      { keys: ['Esc'], what: 'Close the suggestions' },
     ],
   },
   {

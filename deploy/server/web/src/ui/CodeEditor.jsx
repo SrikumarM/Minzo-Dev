@@ -2,9 +2,10 @@
 //
 // CodeEditor: a YAML code editor on CodeMirror 6 (ADR 0027). Highlighting, line numbers, folding,
 // bracket matching, search and replace, multiple cursors, undo, comment toggling and Tab indentation
-// come from its basic setup; this file adds column (box) selection on the keyboard, the VS Code and
-// Notepad++ line keys, indent guides, a visible-whitespace toggle, a status bar and a key help
-// popover (lib/editorkeys.js lists every binding). Lint marks are the YAML parser's errors as the
+// come from its basic setup; this file adds column (box) selection on the keyboard and the mouse
+// (Ctrl+Alt drag or click), Tab to accept a completion, the VS Code and Notepad++ line keys, indent
+// guides, a visible-whitespace toggle, a status bar and a link to the keyboard-shortcuts page
+// (/shortcuts, lib/editorkeys.js lists every binding). Lint marks are the YAML parser's errors as the
 // text changes, plus the server's diagnostics for this file after Validate. Ctrl+S calls onSave;
 // Shift+Alt+F formats the document (one undo reverts it). Esc then Tab leaves the editor, since Tab
 // indents. The editor lives in an open shadow root.
@@ -14,10 +15,11 @@
 // GET /api/pipeline-schema; when passed, keys/step-kinds/task-name/input autocomplete and key hover
 // docs turn on — the TemplateLibrary editor passes none, so it is unchanged), tasks (the GET
 // /api/tasks list, for task-name and input completion).
-import { useEffect, useId, useImperativeHandle, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { basicSetup, EditorView } from 'codemirror';
 import { Annotation, Compartment, EditorSelection, EditorState, Prec, RangeSetBuilder, StateEffect, StateField, Transaction } from '@codemirror/state';
 import { Decoration, drawSelection, highlightWhitespace, hoverTooltip, keymap, ViewPlugin } from '@codemirror/view';
+import { acceptCompletion } from '@codemirror/autocomplete';
 import { copyLineDown, deleteToLineStart, indentSelection, indentWithTab, redoSelection, selectLine, undoSelection } from '@codemirror/commands';
 import { foldAll, getIndentUnit, HighlightStyle, indentUnit, syntaxHighlighting, unfoldAll } from '@codemirror/language';
 import { forceLinting, linter, lintGutter } from '@codemirror/lint';
@@ -25,11 +27,9 @@ import { gotoLine, openSearchPanel, selectMatches, selectSelectionMatches } from
 import { yaml } from '@codemirror/lang-yaml';
 import { tags } from '@lezer/highlight';
 import { boxMove, boxRanges } from '../lib/editorbox.js';
-import { KEY_GROUPS, formatKeys, isMac } from '../lib/editorkeys.js';
 import { activeGuide, guideLevels } from '../lib/indentguides.js';
 import { format, problems } from '../lib/yamlformat.js';
 import { completionsAt, contextAt } from '../lib/pipelineSchema.js';
-import { Popover } from './Popover.jsx';
 
 // Indent guides are drawn as a background on each .cm-line (a class per level count and per active
 // guide, since the CSP refuses style attributes); levels past MAX_GUIDES share the last class.
@@ -50,7 +50,9 @@ const theme = EditorView.theme({
   '.cm-gutters': { backgroundColor: 'var(--paper)', color: 'var(--ink-2)', borderRight: '1px solid var(--rule)' },
   '.cm-activeLine': { backgroundColor: 'color-mix(in srgb, var(--tint) 70%, transparent)' },
   '.cm-activeLineGutter': { backgroundColor: 'var(--tint)', color: 'var(--ink)' },
-  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': { backgroundColor: 'var(--live-tint)' },
+  // A clearly visible selection: a 32% wash of the accent, not the faint --live-tint, so it reads as
+  // selected in both themes while the text underneath stays legible. Still the accent, so branding keeps it.
+  '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': { backgroundColor: 'color-mix(in srgb, var(--live) 32%, transparent)' },
   '.cm-selectionMatch': { backgroundColor: 'var(--warn-tint)' },
   '.cm-matchingBracket': { outline: '1px solid var(--edge)' },
   '.cm-foldPlaceholder': { backgroundColor: 'var(--tint)', color: 'var(--ink-2)', border: '1px solid var(--rule)' },
@@ -165,12 +167,56 @@ function columnSelect(view, dir) {
     box = { aLine: a.line, aCol: a.col, hLine: h.line, hCol: h.col };
   }
   box = boxMove(box, dir, lens);
+  selectBox(view, box);
+  return true;
+}
+
+// selectBox selects the span of box on every line it covers and remembers it (setBox), so the
+// keyboard column keys can grow it further. Shared by the keyboard (columnSelect) and the mouse.
+function selectBox(view, box) {
+  const doc = view.state.doc;
+  const lens = [];
+  for (let i = 1; i <= doc.lines; i++) lens.push(doc.line(i).length);
   const spans = boxRanges(box, lens);
   const sel = EditorSelection.create(
     spans.map((s) => EditorSelection.range(doc.line(s.line + 1).from + s.anchor, doc.line(s.line + 1).from + s.head)),
     box.hLine - Math.min(box.aLine, box.hLine),
   );
   view.dispatch({ selection: sel, effects: setBox.of(box), scrollIntoView: true, userEvent: 'select' });
+}
+
+// boxBetween builds the box {aLine,aCol,hLine,hCol} from two document positions, for the mouse.
+function boxBetween(doc, aPos, hPos) {
+  const a = doc.lineAt(aPos);
+  const h = doc.lineAt(hPos);
+  return { aLine: a.number - 1, aCol: aPos - a.from, hLine: h.number - 1, hCol: hPos - h.from };
+}
+
+// mouseBox handles Ctrl+Alt with the mouse (rebrand): a drag boxes from where the drag started to
+// the pointer; a click with no drag boxes from the previous cursor to the clicked point, so you
+// click a start, then Ctrl+Alt+click an end, and every line between is selected without dragging.
+// Returning true takes the event over, so the Alt-only rectangular drag in basicSetup does not also
+// run on the same Ctrl+Alt press. Alt alone falls through to that built-in rectangular selection.
+function mouseBox(view, event) {
+  if (event.button !== 0 || !(event.altKey && event.ctrlKey)) return false;
+  const start = view.posAtCoords({ x: event.clientX, y: event.clientY });
+  if (start == null) return false;
+  const prior = view.state.selection.main.anchor;
+  let moved = false;
+  view.focus();
+  const move = (me) => {
+    const p = view.posAtCoords({ x: me.clientX, y: me.clientY });
+    if (p == null) return;
+    moved = true;
+    selectBox(view, boxBetween(view.state.doc, start, p));
+  };
+  const up = () => {
+    window.removeEventListener('mousemove', move);
+    window.removeEventListener('mouseup', up);
+    if (!moved) selectBox(view, boxBetween(view.state.doc, prior, start));
+  };
+  window.addEventListener('mousemove', move);
+  window.addEventListener('mouseup', up);
   return true;
 }
 
@@ -232,36 +278,6 @@ function stats(state) {
   return { ln: line.number, col: main.head - line.from + 1, sel: ranges.reduce((n, r) => n + r.to - r.from, 0), cursors: ranges.length };
 }
 
-function KeyHelp({ open, anchor, onClose, id }) {
-  const mac = isMac();
-  return (
-    <Popover open={open} anchor={anchor} onClose={onClose} align="end" limit={640} id={id} role="group" aria-label="Editor keyboard shortcuts" className="w-[min(860px,94vw)] p-4">
-      <div className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
-        {KEY_GROUPS.map((g) => (
-          <section key={g.name}>
-            <h3 className="mb-1 text-xs font-semibold tracking-wide text-ink-2 uppercase">{g.name}</h3>
-            <dl>
-              {g.rows.map((r) => (
-                <div key={r.keys.join()} className="flex items-baseline justify-between gap-3 py-0.5 text-sm">
-                  <dt className="min-w-0">{r.what}</dt>
-                  <dd className="flex shrink-0 flex-wrap justify-end gap-x-1 text-right">
-                    {(mac && r.mac ? r.mac : r.keys).map((k, i) => (
-                      <span key={k}>
-                        {i > 0 && <span className="text-ink-2"> / </span>}
-                        <kbd className="rounded-sm border border-rule bg-paper px-1 font-mono text-xs whitespace-nowrap">{formatKeys(k, mac)}</kbd>
-                      </span>
-                    ))}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          </section>
-        ))}
-      </div>
-    </Popover>
-  );
-}
-
 export function CodeEditor({ value, onChange, label, readOnly = false, diagnostics = null, onSave, onFormatError, ref, minHeight = '60vh', schema, tasks }) {
   const host = useRef(null);
   const view = useRef(null);
@@ -275,9 +291,6 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
   const spaces = useRef(new Compartment());
   const [stat, setStat] = useState({ ln: 1, col: 1, sel: 0, cursors: 1 });
   const [showSpaces, setShowSpaces] = useState(false);
-  const [help, setHelp] = useState(false);
-  const helpButton = useRef(null);
-  const helpId = useId();
 
   const runFormat = (v) => {
     const text = v.state.doc.toString();
@@ -306,6 +319,9 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
     // "copy line"; duplicate line is Ctrl+Shift+D instead. Mod is Ctrl, or Cmd on macOS.
     const keys = Prec.high(
       keymap.of([
+        // Tab accepts the open autocomplete suggestion (the world-standard key); acceptCompletion
+        // returns false when no suggestion is open, so Tab then falls through to indent as before.
+        { key: 'Tab', run: acceptCompletion },
         ...['Left', 'Right', 'Up', 'Down'].flatMap((d) => ['Shift-Alt-', 'Mod-Shift-Alt-'].map((p) => ({ key: `${p}Arrow${d}`, run: (v) => columnSelect(v, d), preventDefault: true }))),
         { key: 'Mod-s', preventDefault: true, run: () => (props.current.onSave?.(), true) },
         { key: 'Shift-Alt-f', preventDefault: true, run: (ev) => !ev.state.readOnly && runFormat(ev) },
@@ -391,6 +407,7 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
           indentUnit.of('  '),
           EditorState.tabSize.of(2),
           boxField,
+          EditorView.domEventHandlers({ mousedown: (e, view) => mouseBox(view, e) }),
           indentGuides,
           stillCursor() ? drawSelection({ cursorBlinkRate: 0 }) : [],
           spaces.current.of([]),
@@ -457,10 +474,9 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
         <button type="button" className="text" aria-pressed={showSpaces} onClick={() => setShowSpaces((s) => !s)}>
           Show whitespace
         </button>
-        <button ref={helpButton} type="button" className="text" aria-expanded={help} aria-controls={helpId} onClick={() => setHelp((h) => !h)}>
+        <a className="text no-underline" href="/shortcuts" target="_blank" rel="noopener noreferrer">
           Keyboard shortcuts
-        </button>
-        <KeyHelp open={help} anchor={helpButton} onClose={() => setHelp(false)} id={helpId} />
+        </a>
       </div>
       <div ref={host} data-editor="yaml" />
       <div role="group" aria-label="Editor status" className="mt-1 flex flex-wrap items-center gap-x-4 text-xs text-ink-2 tabular-nums">

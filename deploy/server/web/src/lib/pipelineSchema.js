@@ -167,7 +167,9 @@ export function completionsAt(text, pos, schema, tasks) {
   const from = pos - (ctx.word ? ctx.word.length : 0);
   if (ctx.kind === 'none') return null;
   if (ctx.kind === 'stepKind') return { from, options: labels(schema?.stepKinds, 'keyword') };
-  if (ctx.kind === 'taskName') return { from, options: labels((tasks ?? []).map((t) => t.name), 'class') };
+  // A task is called as Name@version in YAML, so the completion inserts the version too (the newest
+  // the server lists), or the user is left with a task line the compiler rejects for its missing @ver.
+  if (ctx.kind === 'taskName') return { from, options: (tasks ?? []).map((t) => ({ label: `${t.name}@${t.versions?.[0] ?? t.version ?? '1'}`, type: 'class' })) };
   if (ctx.kind === 'inputName') {
     const task = (tasks ?? []).find((t) => t.name === ctx.task);
     return { from, options: labels((task?.inputs ?? []).map((i) => i.name), 'property') };

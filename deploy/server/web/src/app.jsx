@@ -38,6 +38,7 @@ import Tokens from './screens/Tokens.jsx';
 import Downloads, { AgentVersions, QuickInstall } from './screens/Downloads.jsx';
 import Connections from './screens/Connections.jsx';
 import ConnectionKinds from './screens/ConnectionKinds.jsx';
+import Shortcuts from './screens/Shortcuts.jsx';
 import Library from './screens/Library.jsx';
 import Notifications from './screens/Notifications.jsx';
 import Retention, { RetentionDefault } from './screens/Retention.jsx';
@@ -88,6 +89,7 @@ const SCREENS = {
   'binaries-install': QuickInstall,
   connections: Connections,
   'connection-kinds': ConnectionKinds,
+  shortcuts: Shortcuts,
   library: Library,
   notifications: Notifications,
   retention: Retention,

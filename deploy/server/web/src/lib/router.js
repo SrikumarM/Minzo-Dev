@@ -49,6 +49,8 @@ const ROUTES = {
   // The kinds reference the Connections dialog opens in a new tab: a reference, so it is global
   // and carries no project.
   'connection-kinds': '/connections/kinds',
+  // The editor's keyboard-shortcuts reference, opened in a new tab from the YAML editor; global.
+  shortcuts: '/shortcuts',
   run: '/runs/:id',
 };
 

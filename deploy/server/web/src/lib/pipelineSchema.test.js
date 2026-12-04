@@ -87,6 +87,16 @@ test('completionsAt offers a task’s inputs by name', () => {
   );
 });
 
+test('completionsAt offers task names with their version', () => {
+  const tasks = [{ name: 'InstallNode', versions: ['1'] }, { name: 'PythonRun', versions: ['2'] }];
+  const text = 'steps:\n  - task: ';
+  const { options } = completionsAt(text, text.length, {}, tasks);
+  assert.deepEqual(
+    options.map((o) => o.label),
+    ['InstallNode@1', 'PythonRun@2'],
+  );
+});
+
 test('completionsAt returns null where nothing applies', () => {
   const text = 'trigger:\n  branches:\n    include:\n      - |';
   assert.equal(completionsAt(text, text.length, {}, []), null);
