@@ -47,6 +47,7 @@ function Editor({ project, p, session, mayEdit, onSaved }) {
   const [saving, setSaving] = useState(false);
   const [settings, setSettings] = useState(false);
   const [retention, setRetention] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
   const [tab, setTab] = useState('edit');
   const [assistant, setAssistant] = useState(false);
   const [liveOff, setLiveOff] = useState(false); // the live check hit a 403 (no pipelines.create); stop auto-checking
@@ -156,6 +157,11 @@ function Editor({ project, p, session, mayEdit, onSaved }) {
           <button type="button" disabled={validate.busy || !file.data} onClick={runCheck}>
             Validate
           </button>
+          {mayEdit && dirty && (
+            <button type="button" onClick={() => setDiscarding(true)}>
+              Discard edits
+            </button>
+          )}
           {mayEdit && (
             <button type="button" className="primary" disabled={!dirty || !file.data} onClick={() => setSaving(true)}>
               Save
@@ -167,11 +173,6 @@ function Editor({ project, p, session, mayEdit, onSaved }) {
         <div className="w-[260px] max-w-full">
           <BranchPicker project={project} state={{ connection: p.connection, repo: p.repo, branch }} onPick={setBranch} />
         </div>
-        {dirty && (
-          <button type="button" className="text mb-1" onClick={() => change(null)}>
-            Discard edits
-          </button>
-        )}
       </div>
       {/* The result of Validate sits under the buttons, above the editor, where it is seen. */}
       <div className="mb-3 empty:hidden">
@@ -241,6 +242,21 @@ function Editor({ project, p, session, mayEdit, onSaved }) {
             file.reload();
           }}
         />
+      )}
+      {discarding && (
+        <Dialog
+          size="sm"
+          title="Discard your edits?"
+          onClose={() => setDiscarding(false)}
+          onSubmit={() => {
+            change(null);
+            setDiscarding(false);
+          }}
+          submitLabel="Discard edits"
+          danger
+        >
+          <p>Your unsaved changes to this pipeline are removed and the file returns to the last saved version. This cannot be undone.</p>
+        </Dialog>
       )}
       {settings && <EditPipeline project={project} pipeline={p} onClose={() => setSettings(false)} onSaved={onSaved} />}
       {retention && (
