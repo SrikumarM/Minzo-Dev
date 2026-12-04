@@ -98,7 +98,7 @@ export default function Connections({ project, session }) {
                     {c.provider && <span className="block text-[12.5px] text-ink-2">{providerLabel(c.provider)}</span>}
                   </td>
                   <td>
-                    <span className="grid justify-items-start gap-1">
+                    <span className="inline-flex items-center gap-1.5">
                       {c.triggerMode ?? dash}
                       {c.webhookSilent && (
                         <Problem label="No webhook received" text="The host has not called this server since a pipeline was added. If the host cannot reach it, for example a cloud host and an internal server, edit the connection and choose poll." />
@@ -209,12 +209,12 @@ function Problem({ label, text }) {
       <button
         ref={btn}
         type="button"
-        className="inline-flex items-center text-bad"
+        className="text text-bad align-middle"
         aria-label={`${label}. Show the error`}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        <Glyph name="alert" size={18} />
+        <Glyph name="alert" size={15} />
       </button>
       <Popover open={open} anchor={btn} onClose={() => setOpen(false)} align="start" limit={320} className="max-w-sm p-3">
         <div className="flex items-start justify-between gap-2">
