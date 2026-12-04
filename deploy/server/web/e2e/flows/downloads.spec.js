@@ -17,29 +17,17 @@ const LISTING = {
   ],
 };
 
-test('the sidebar item opens the page, which shows an empty state and the install commands', async ({ page }) => {
+test('the sidebar item opens the page; an empty server shows the empty state and hides Quick install', async ({ page }) => {
   await page.goto('/p/web');
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Agent binaries' }).click();
   await expect(page).toHaveURL(/\/agents\/binaries$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Agent binaries' })).toBeVisible();
   await expect(page.getByText('The server has no agent packages.')).toBeVisible();
-
-  // The commands live on the Quick install tab, carrying the server's configured address, else this
-  // page's origin, and a token placeholder.
-  await page.getByRole('navigation', { name: 'Agent binaries' }).getByRole('link', { name: 'Quick install' }).click();
-  await expect(page).toHaveURL(/\/agents\/binaries\/install$/);
-  const listing = await (await page.request.get('/api/agent-packages')).json();
-  const base = listing.serverUrl || new URL(page.url()).origin;
-  const linux = page.getByLabel('Linux (run as root) install commands', { exact: true });
-  await expect(linux).toContainText(`${base}/download/install-agent.sh`);
-  await expect(linux).toContainText('<TOKEN>');
-  await expect(page.getByLabel('Windows (elevated PowerShell) install commands', { exact: true })).toContainText(`-Url ${base} -Token <TOKEN>`);
-  await expect(page.getByRole('link', { name: 'Tokens', exact: true }).last()).toHaveAttribute('href', '/agents/tokens');
-  await page.getByRole('button', { name: 'Copy Linux (run as root) install commands' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'Copied' })).toBeVisible();
+  // The harness has no agents folder, so there is no binary to install: the Quick install tab is hidden.
+  await expect(page.getByRole('navigation', { name: 'Agent binaries' }).getByRole('link', { name: 'Quick install' })).toHaveCount(0);
 });
 
-test('a package row shows platform, version, size, SHA-256 with Copy, and a Download link', async ({ page }) => {
+test('a package row shows platform, version, size, SHA-256 with Copy, and a Download link, and Quick install shows its commands', async ({ page }) => {
   await page.route(/\/api\/agent-packages$/, (route) => route.fulfill({ json: LISTING }));
   await page.goto('/agents/binaries');
   const row = page.getByRole('row', { name: /minzo-client-linux-amd64/ });
@@ -52,9 +40,19 @@ test('a package row shows platform, version, size, SHA-256 with Copy, and a Down
   await expect(row.getByRole('status')).toHaveText('Copied');
   // The install scripts are fetched by the Quick install commands, so the table lists binaries only.
   await expect(page.getByRole('row', { name: /install-agent\.ps1/ })).toHaveCount(0);
-  // The commands on the Quick install tab use the configured server address from the same listing.
-  await page.goto('/agents/binaries/install');
-  await expect(page.getByLabel('Linux (run as root) install commands', { exact: true })).toContainText('https://ci.example.test/download/install-agent.sh');
+
+  // The listing holds a binary, so the Quick install tab shows; its commands carry the configured
+  // server address and the token placeholder.
+  await page.getByRole('navigation', { name: 'Agent binaries' }).getByRole('link', { name: 'Quick install' }).click();
+  await expect(page).toHaveURL(/\/agents\/binaries\/install$/);
+  const base = 'https://ci.example.test';
+  const linux = page.getByLabel('Linux (run as root) install commands', { exact: true });
+  await expect(linux).toContainText(`${base}/download/install-agent.sh`);
+  await expect(linux).toContainText('<TOKEN>');
+  await expect(page.getByLabel('Windows (elevated PowerShell) install commands', { exact: true })).toContainText(`-Url ${base} -Token <TOKEN>`);
+  await expect(page.getByRole('link', { name: 'Tokens', exact: true }).last()).toHaveAttribute('href', '/agents/tokens');
+  await page.getByRole('button', { name: 'Copy Linux (run as root) install commands' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Copied' })).toBeVisible();
 });
 
 // The Versions tab (ADR 0058): a real upload against the harness server, which has an object

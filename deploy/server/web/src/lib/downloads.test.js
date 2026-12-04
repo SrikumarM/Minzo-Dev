@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { installCommands, kind, platform, sizeText } from './downloads.js';
+import { hasBinaries, installCommands, kind, platform, sizeText } from './downloads.js';
 import { match } from './router.js';
 
 test('platform names the OS and architecture, or the OS alone for a script', () => {
@@ -17,6 +17,14 @@ test('kind tells binaries, the Linux package and install scripts apart', () => {
   assert.equal(kind('minzo-client-linux-amd64.tar.gz'), 'Linux package');
   assert.equal(kind('install-agent.sh'), 'Install script');
   assert.equal(kind('install-agent.ps1'), 'Install script');
+});
+
+test('hasBinaries is true only when a binary or package is offered, not just install scripts', () => {
+  assert.equal(hasBinaries(undefined), false);
+  assert.equal(hasBinaries([]), false);
+  assert.equal(hasBinaries([{ name: 'install-agent.sh' }, { name: 'install-agent.ps1' }]), false);
+  assert.equal(hasBinaries([{ name: 'install-agent.sh' }, { name: 'minzo-client-linux-amd64' }]), true);
+  assert.equal(hasBinaries([{ name: 'minzo-client-linux-amd64.tar.gz' }]), true);
 });
 
 test('sizeText uses binary units', () => {

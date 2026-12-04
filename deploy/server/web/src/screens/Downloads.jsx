@@ -11,7 +11,7 @@
 import { useRef, useState } from 'react';
 import { api, ApiError } from '../lib/api.js';
 import { namesHelp, parseName, uploadError } from '../lib/agentVersions.js';
-import { installCommands, kind, platform, sizeText } from '../lib/downloads.js';
+import { hasBinaries, installCommands, kind, platform, sizeText } from '../lib/downloads.js';
 import { usePoll } from '../hooks.js';
 import { Chip } from '../ui/Chip.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
@@ -28,26 +28,28 @@ import { Time } from '../ui/Time.jsx';
 const CODE = 'mb-3 overflow-x-auto rounded-ctl bg-tint px-3.5 py-[11px] font-mono text-sm whitespace-pre';
 const HEADER = 'Agent packages this server offers. Install one on a machine to run jobs on it.';
 
-function DownloadTabs({ current }) {
-  return (
-    <LinkTabs
-      label="Agent binaries"
-      value={current}
-      tabs={[
-        { id: 'packages', label: 'Packages', href: '/agents/binaries' },
-        { id: 'install', label: 'Quick install', href: '/agents/binaries/install' },
-        { id: 'versions', label: 'Versions', href: '/agents/binaries/versions' },
-      ]}
-    />
-  );
+// showInstall gates the Quick install tab: it is left out when the server offers no binaries to
+// install (its commands would fetch one this server lacks). Undefined keeps it, so the tab does not
+// flicker while the packages list is still loading.
+function DownloadTabs({ current, showInstall = true }) {
+  const tabs = [
+    { id: 'packages', label: 'Packages', href: '/agents/binaries' },
+    showInstall && { id: 'install', label: 'Quick install', href: '/agents/binaries/install' },
+    { id: 'versions', label: 'Versions', href: '/agents/binaries/versions' },
+  ].filter(Boolean);
+  return <LinkTabs label="Agent binaries" value={current} tabs={tabs} />;
 }
+
+// installable reports whether to show the Quick install tab from a packages poll: true until the
+// list has loaded, then only when it holds a binary (not just install scripts).
+const installable = (list) => (list.data ? hasBinaries(list.data.items) : true);
 
 export default function Downloads() {
   const list = usePoll(() => api('/api/agent-packages'), 60000);
   return (
     <>
       <PageHeader title="Agent binaries" description={HEADER} />
-      <DownloadTabs current="packages" />
+      <DownloadTabs current="packages" showInstall={installable(list)} />
       <Panel
         poll={list}
         empty={(d) => d.items.length === 0}
@@ -92,12 +94,20 @@ export default function Downloads() {
 // tab polls it even though it lists nothing.
 export function QuickInstall() {
   const list = usePoll(() => api('/api/agent-packages'), 60000);
+  const show = installable(list);
   const cmds = installCommands(list.data?.serverUrl || location.origin);
   return (
     <>
       <PageHeader title="Agent binaries" description={HEADER} />
-      <DownloadTabs current="install" />
+      <DownloadTabs current="install" showInstall={show} />
       <h2 className={H3}>Quick install</h2>
+      {!show && list.data ? (
+        <p className="max-w-[72ch] text-ink-2">
+          This server offers no agent binary to install yet, so there is nothing to install. Upload one on the <a href="/agents/binaries/versions">Versions</a>{' '}
+          tab, then the install commands appear here.
+        </p>
+      ) : (
+        <>
       <p className="mb-3 max-w-[72ch] text-ink-2">
         Replace &lt;TOKEN&gt; with a registration token from <a href="/agents/tokens">Tokens</a> and &lt;POOL&gt; with the pool it allows. The script
         downloads the agent from this server and checks its SHA-256.
@@ -111,6 +121,8 @@ export function QuickInstall() {
           </p>
         </div>
       ))}
+        </>
+      )}
     </>
   );
 }
@@ -119,6 +131,7 @@ export function QuickInstall() {
 // the upload and delete actions for a holder of binaries.manage.
 export function AgentVersions({ session }) {
   const list = usePoll(() => api('/api/agent-versions'), 15000);
+  const packages = usePoll(() => api('/api/agent-packages'), 60000); // only to gate the Quick install tab
   const [uploading, setUploading] = useState(false);
   const [deleting, setDeleting] = useState(null);
   const manage = session.can('binaries.manage');
@@ -130,7 +143,7 @@ export function AgentVersions({ session }) {
   return (
     <>
       <PageHeader title="Agent binaries" description={HEADER} actions={add} />
-      <DownloadTabs current="versions" />
+      <DownloadTabs current="versions" showInstall={installable(packages)} />
       <Panel
         poll={list}
         empty={(d) => d.items.length === 0}

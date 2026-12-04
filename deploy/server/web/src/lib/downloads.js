@@ -12,6 +12,11 @@ export const platform = (p) => [OS[p.os] ?? p.os, ARCH[p.arch] ?? p.arch].filter
 // kind tells a binary, the Linux package and an install script apart by file name.
 export const kind = (name) => (name.endsWith('.tar.gz') ? 'Linux package' : /^install-agent\./.test(name) ? 'Install script' : 'Agent binary');
 
+// hasBinaries is true when the server offers at least one agent binary or package to install, not
+// just install scripts. The Quick install tab is pointless without one: its commands fetch a
+// binary this server would not have.
+export const hasBinaries = (items) => (items ?? []).some((p) => kind(p.name) !== 'Install script');
+
 export function sizeText(n) {
   if (n < 1024) return n + ' B';
   const units = ['KiB', 'MiB', 'GiB'];
