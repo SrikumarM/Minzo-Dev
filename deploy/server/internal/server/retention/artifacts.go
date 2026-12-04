@@ -13,12 +13,10 @@ import (
 	"minzo.dev/minzo/internal/server/store"
 )
 
-// ArtifactOptions are the artifact pruner's settings. The zero values take the defaults in brackets.
+// ArtifactOptions are the artifact pruner's settings. The zero values take the defaults in
+// brackets. The retention window and kept-runs count are not here: they are admin settings read
+// from retention_settings each pass (store.ArtifactRetention), with a built-in default.
 type ArtifactOptions struct {
-	// Days is how long a finished run's artifacts are kept; 0 keeps them for ever.
-	Days int
-	// Keep is how many newest selectable Succeeded runs of each pipeline keep their artifacts.
-	Keep int
 	// Tick is the time between passes [24 h]; a pass that hit PassRuns runs again after Backlog.
 	Tick time.Duration
 	// Backlog is the wait after a pass that stopped at its cap [1 min].
@@ -78,12 +76,12 @@ func (p *ArtifactPruner) Run(ctx context.Context) {
 // pageSize is the rows one query of a pass reads.
 const pageSize = 1000
 
-// shortcut: Days and Keep are the global MZ_ARTIFACT_* settings, not per project, move them into retention_policies when a project needs its own (TD-251)
+// shortcut: the retention window and kept-runs count are global admin settings, not per project, move them into retention_policies when a project needs its own (TD-251)
 // cacheDays is how long a cache entry is kept after its save when no retention policy says (R14, ADR 0037).
 const cacheDays = 7
 
 // Pass prunes the artifacts of every expired run that is not kept, each run in its own transaction
-// under its row lock, when Days is not 0. It deletes the cache entries saved more than cacheDays
+// under its row lock, when the window is not 0. It deletes the cache entries saved more than cacheDays
 // ago, or as the policy says, and the least recently used entries beyond a cache size cap. Then it sweeps every deletion mark that is due, whatever Days says. A run or an object it
 // fails on is left for the next pass. It prunes at most PassRuns runs and pauses Pause between
 // transactions, so one pass cannot run unbounded or hog the database from the scheduler; the
@@ -97,11 +95,15 @@ func (p *ArtifactPruner) Pass(ctx context.Context) error {
 // stopped at its cap (and should re-fire after Backlog) from one that drained the candidates.
 func (p *ArtifactPruner) pass(ctx context.Context) (int, error) {
 	var pruned, runs int
-	if p.o.Days > 0 {
+	days, keep, err := store.ArtifactRetention(ctx, p.pool)
+	if err != nil {
+		return 0, err
+	}
+	if days > 0 {
 		var after int64
 		for runs < p.o.PassRuns {
 			limit := min(pageSize, p.o.PassRuns-runs)
-			ids, err := store.PruneCandidates(ctx, p.pool, p.o.Days, p.o.Keep, after, limit)
+			ids, err := store.PruneCandidates(ctx, p.pool, days, keep, after, limit)
 			if err != nil {
 				return runs, err
 			}

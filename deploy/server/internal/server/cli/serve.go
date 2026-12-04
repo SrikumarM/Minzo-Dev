@@ -157,10 +157,7 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 			var term sync.WaitGroup
 			term.Go(func() { cronrunner.New(pool, log, cronrunner.Options{}).Run(ctx) })
 			term.Go(func() { retention.New(pool, log, retention.Options{Days: cfg.LogRetentionDays}).Run(ctx) })
-			term.Go(func() {
-				retention.NewArtifactPruner(pool, objs, log, retention.ArtifactOptions{Days: cfg.ArtifactRetentionDays,
-					Keep: cfg.ArtifactKeepRuns}).Run(ctx)
-			})
+			term.Go(func() { retention.NewArtifactPruner(pool, objs, log, retention.ArtifactOptions{}).Run(ctx) })
 			term.Go(func() { retention.NewRunPruner(pool, objs, log, retention.RunOptions{}).Run(ctx) })
 			term.Go(func() {
 				scheduler.New(pool, log, scheduler.Options{Recompute: recompute, StatusWake: statuses.Wake, Tasks: comp.Tasks(),
@@ -217,8 +214,8 @@ func serve(ctx context.Context, getenv func(string) string, log *slog.Logger, re
 	srvAPI := api.New(pool, roles, api.Options{SessionTTL: cfg.SessionTTL, TrustedProxies: cfg.TrustedProxies, Log: log,
 		Hub: hub, PollStop: pollStop, Sealer: sealer, OIDC: &auth.OIDC{Client: oidcClient}, Wake: worker.Wake, PublicURL: cfg.PublicURL, Mirrors: mirrors, Runs: creator,
 		Objects: objs, Tasks: comp.Tasks(), AgentDir: cfg.AgentDir, AgentVersion: version.Version, Notifier: sender,
-		ArtifactKeepRuns: cfg.ArtifactKeepRuns, ArtifactRetentionDays: cfg.ArtifactRetentionDays, LogRetentionDays: cfg.LogRetentionDays,
-		Backups: backups, StopLoops: stopLoops, Restart: func() { restartOnce.Do(func() { close(restart) }) },
+		LogRetentionDays: cfg.LogRetentionDays,
+		Backups:          backups, StopLoops: stopLoops, Restart: func() { restartOnce.Do(func() { close(restart) }) },
 		MCPDisabled: !cfg.MCPEnabled, SetupTokenFile: filepath.Join(cfg.StateDir, setupTokenName)})
 	mux.Handle("/api/", srvAPI)
 	// Mounted here and not in the API's route table: it is served without sign-in, so a new

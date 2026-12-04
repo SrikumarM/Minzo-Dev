@@ -97,10 +97,8 @@ type Options struct {
 	AgentDir, AgentVersion string
 	// Notifier sends the test messages of the notification channels (ADR 0036); nil: a sender with no email.
 	Notifier *notify.Sender
-	// ArtifactKeepRuns and ArtifactRetentionDays are MZ_ARTIFACT_KEEP_RUNS and
-	// MZ_ARTIFACT_RETENTION_DAYS, which the run leases route reports and words its labels with.
-	ArtifactKeepRuns, ArtifactRetentionDays int
 	// LogRetentionDays is MZ_LOG_RETENTION_DAYS, which the retention routes report beside the policy.
+	// (Artifact retention and kept-runs are admin settings in retention_settings, not here.)
 	LogRetentionDays int
 	// Backups runs the database backups and restores (ADR 0047); nil: one with no bucket settings.
 	Backups *backup.Service

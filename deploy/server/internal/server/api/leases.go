@@ -96,14 +96,18 @@ func (s *Server) leases(c *call) error {
 	if err != nil {
 		return err
 	}
-	ls, err := store.RunLeases(c.ctx(), s.pool, r.ID, s.opts.ArtifactKeepRuns)
+	artDays, keep, err := store.ArtifactRetention(c.ctx(), s.pool)
+	if err != nil {
+		return err
+	}
+	ls, err := store.RunLeases(c.ctx(), s.pool, r.ID, keep)
 	if err != nil {
 		return err
 	}
 	items := make([]leaseJSON, len(ls))
 	for i, l := range ls {
 		seen := l.ByRunID != 0 && s.canSeeRun(c, l.ByRunID)
-		holder, label := leaseLabel(l, r, s.opts.ArtifactKeepRuns, seen)
+		holder, label := leaseLabel(l, r, keep, seen)
 		items[i] = leaseJSON{ID: l.ID, Kind: l.Kind, Holder: holder, Label: label, Note: l.Note, CreatedAt: optTS(l.CreatedAt)}
 		if seen {
 			items[i].HolderRunID = &l.ByRunID
@@ -117,7 +121,7 @@ func (s *Server) leases(c *call) error {
 		Retained      bool        `json:"retained"`
 		Keep          int         `json:"keep"`
 		RetentionDays int         `json:"retentionDays"`
-	}{items, len(items) > 0, s.opts.ArtifactKeepRuns, s.opts.ArtifactRetentionDays})
+	}{items, len(items) > 0, keep, artDays})
 	return nil
 }
 
@@ -157,7 +161,11 @@ func (s *Server) retainRun(c *call) error {
 	if created {
 		status = http.StatusCreated
 	}
-	holder, label := leaseLabel(pin, r, s.opts.ArtifactKeepRuns, false)
+	_, keep, err := store.ArtifactRetention(c.ctx(), s.pool)
+	if err != nil {
+		return err
+	}
+	holder, label := leaseLabel(pin, r, keep, false)
 	writeJSON(c.w, status, leaseJSON{ID: pin.ID, Kind: pin.Kind, Holder: holder, Label: label, Note: pin.Note,
 		CreatedAt: optTS(pin.CreatedAt), CreatedBy: &pin.User, CreatedByUserID: &pin.UserID, Releasable: true})
 	return nil

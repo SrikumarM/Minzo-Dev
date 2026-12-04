@@ -21,6 +21,7 @@ func (s *Server) retentionRoutes() []route {
 		r("GET", "/api/retention/default", rbac.RetentionDefaultsView, rbac.Global, s.retentionDefault),
 		r("PUT", "/api/retention/default", rbac.RetentionDefaultsEdit, rbac.Global, s.setRetentionDefault),
 		r("PUT", "/api/retention/logs", rbac.RetentionDefaultsEdit, rbac.Global, s.setLogRetentionDefault),
+		r("PUT", "/api/retention/artifacts", rbac.RetentionDefaultsEdit, rbac.Global, s.setArtifactRetentionDefault),
 		r("POST", "/api/retention/default/preview", rbac.RetentionDefaultsEdit, rbac.Global, s.previewRetentionDefault),
 		r("GET", proj, rbac.RetentionView, rbac.Project, s.retentionProject),
 		r("PUT", proj, rbac.RetentionEdit, rbac.Project, s.setRetentionProject),
@@ -87,9 +88,10 @@ func (s *Server) retentionLevel(c *call, scope store.RetentionScope) (retentionJ
 	return retentionJSON{toPolicy(own), toPolicy(inh), toPolicy(eff)}, err
 }
 
-// retentionDefault returns the global default with the server settings that also shape retention.
-// logRetentionDays is the admin setting when set, else the MZ_LOG_RETENTION_DAYS fallback; the
-// artifact settings stay env-only (read-only here).
+// retentionDefault returns the global default with the housekeeping settings that also shape
+// retention: the log-retention window (the admin setting when set, else the MZ_LOG_RETENTION_DAYS
+// fallback) and the artifact window and kept-runs count (admin settings with a built-in default,
+// no env var). All three are editable here (PUT /api/retention/logs and /api/retention/artifacts).
 func (s *Server) retentionDefault(c *call) error {
 	lv, err := s.retentionLevel(c, store.RetentionScope{})
 	if err != nil {
@@ -101,18 +103,22 @@ func (s *Server) retentionDefault(c *call) error {
 	} else if set {
 		logDays = d
 	}
+	artDays, keep, err := store.ArtifactRetention(c.ctx(), s.pool)
+	if err != nil {
+		return err
+	}
 	writeJSON(c.w, http.StatusOK, struct {
 		retentionJSON
-		Environment struct {
+		Settings struct {
 			LogRetentionDays      int `json:"logRetentionDays"`
 			ArtifactRetentionDays int `json:"artifactRetentionDays"`
 			ArtifactKeepRuns      int `json:"artifactKeepRuns"`
-		} `json:"environment"`
+		} `json:"settings"`
 	}{lv, struct {
 		LogRetentionDays      int `json:"logRetentionDays"`
 		ArtifactRetentionDays int `json:"artifactRetentionDays"`
 		ArtifactKeepRuns      int `json:"artifactKeepRuns"`
-	}{logDays, s.opts.ArtifactRetentionDays, s.opts.ArtifactKeepRuns}})
+	}{logDays, artDays, keep}})
 	return nil
 }
 
@@ -133,6 +139,37 @@ func (s *Server) setLogRetentionDefault(c *call) error {
 			return err
 		}
 		return c.audit(tx, "retention.update", "retention", "logs", map[string]any{"logRetentionDays": *b.Days})
+	})
+	if err != nil {
+		return err
+	}
+	writeJSON(c.w, http.StatusOK, b)
+	return nil
+}
+
+// setArtifactRetentionDefault stores the admin artifact-retention window (days 0..3650; 0 keeps
+// artifacts for ever) and the newest successful runs per pipeline that keep their artifacts
+// (0..maxKeepRuns). The artifact pruner reads them each pass, so a change takes effect within a tick.
+func (s *Server) setArtifactRetentionDefault(c *call) error {
+	var b struct {
+		Days *int `json:"artifactRetentionDays"`
+		Keep *int `json:"artifactKeepRuns"`
+	}
+	if err := decode(c, &b); err != nil {
+		return err
+	}
+	if b.Days == nil || *b.Days < 0 || *b.Days > maxDays {
+		return badRequest("artifactRetentionDays must be an integer from 0 to %d; 0 keeps artifacts for ever", maxDays)
+	}
+	if b.Keep == nil || *b.Keep < 0 || *b.Keep > maxKeepRuns {
+		return badRequest("artifactKeepRuns must be an integer from 0 to %d", maxKeepRuns)
+	}
+	err := s.tx(c, func(tx pgx.Tx) error {
+		if err := store.SetArtifactRetention(c.ctx(), tx, *b.Days, *b.Keep, c.p.User.ID); err != nil {
+			return err
+		}
+		return c.audit(tx, "retention.update", "retention", "artifacts",
+			map[string]any{"artifactRetentionDays": *b.Days, "artifactKeepRuns": *b.Keep})
 	})
 	if err != nil {
 		return err

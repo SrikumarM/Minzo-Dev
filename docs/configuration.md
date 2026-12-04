@@ -283,8 +283,6 @@ and migration `0035_tokens_merge_robots.sql` converts them ([ADR 0056](adr/0056-
 | `MZ_S3_PUBLIC_ENDPOINT` | `MZ_S3_ENDPOINT` | No | Endpoint the agents dial: an absolute `http` or `https` URL. Presigned URLs sign this host, so set it when agents reach the store under another name or port than the server, for example `http://localhost:8333` while the server uses `http://objects:8333`. |
 | `MZ_S3_BUCKET` | — | Yes, for `serve` | Bucket for artifacts and `PipelineCache@1` entries. The server does not create the bucket; create it first. |
 | `MZ_S3_REGION` | `us-east-1` | No | Bucket region. S3-compatible stores accept any value. |
-| `MZ_ARTIFACT_RETENTION_DAYS` | `30` | No | Days to keep a finished run's artifacts. An integer from 0 to 3650; `0` never prunes. Redeploy sources, the newest `MZ_ARTIFACT_KEEP_RUNS` runs, the runs they pin, the run an environment's newest successful deployment came from, and every run a person retained with a pin are kept ([artifacts-and-redeploy.md](artifacts-and-redeploy.md#retention-leases)). A run that a rerun reopened is never pruned while it runs. |
-| `MZ_ARTIFACT_KEEP_RUNS` | `10` | No | Newest `Succeeded` runs of each pipeline whose artifacts are kept whatever their age. An integer from 0 to 1000; `0` keeps none by count. Pull request runs and redeploy runs do not count. The count is per pipeline, not per branch ([TD-128](tech-debt.md#register)). The leases route returns both settings ([api/rest.md](api/rest.md#get-apirunsidleases)). |
 | `MZ_GIT_CACHE_DIR` | `/var/lib/minzo/git` | No | Bare git mirrors, one per repository, as `<repositoryId>.git`. Per replica; keep it across restarts. Needs space for every connected repo, and mirrors never shrink ([TD-41](tech-debt.md#register)). The server image creates the default folder owned by uid 65532, the server user. |
 | `MZ_STATE_DIR` | `/var/lib/minzo` | No | Folder for the small files the server writes for an operator to read, so far only `setup-token`, the first-run setup token of an install with no administrator (mode `0600`, deleted when claimed; [First-run setup](#first-run-setup)). Written only while the install has no enabled global Admin, so on every other install the folder is never touched. A missing or read-only folder is a warning at start, not a refusal: the token is in the log line too. The server image creates the default folder owned by uid 65532, the server user. |
 | `MZ_BACKUP_DIR` | `/var/lib/minzo/backups` | No | Folder that local backup destinations are folders in ([ADR 0050](adr/0050-local-backup-destinations.md), [backup-and-restore.md](backup-and-restore.md#local-folder)). Read when a backup, test or restore uses a local destination, not at start, so an install with S3 destinations only needs no folder. The server image creates the default folder owned by uid 65532 with mode `0700`, and `docker-compose.yml` mounts the volume `backups` there. A local backup sits on the same host as the database, so it does not survive losing that host: copy it off the host. With several replicas the folder is the leader's only ([TD-284](tech-debt.md#register)). |
@@ -352,8 +350,6 @@ MZ_MASTER_KEY=REPLACE_ME
 MZ_S3_ENDPOINT=https://objects.example.internal
 MZ_S3_BUCKET=minzo-artifacts
 MZ_S3_REGION=us-east-1
-MZ_ARTIFACT_RETENTION_DAYS=30
-MZ_ARTIFACT_KEEP_RUNS=10
 MZ_GIT_CACHE_DIR=/var/lib/minzo/git
 MZ_BACKUP_DIR=/var/lib/minzo/backups
 MZ_STATE_DIR=/var/lib/minzo
@@ -374,7 +370,7 @@ openssl rand -base64 32
 
 ### Retention policy (migration 0025)
 
-Four settings stay environment variables and keep their meaning: `MZ_LOG_RETENTION_DAYS` (log lines), `MZ_ARTIFACT_RETENTION_DAYS` and `MZ_ARTIFACT_KEEP_RUNS` (artifacts). They prune the *contents* of finished runs, for every project alike. Since 2026-11-01 ([ADR 0037](adr/0037-retention-policy-and-pruner.md)) a separate, database-held policy decides which whole runs are deleted, and how long and how large a pipeline's cache may be. It is set in the web UI or the API ([api/rest.md](api/rest.md#retention)), globally (Administration, Retention defaults), per project (Project settings, Retention) and per pipeline (the pipeline's edit screen), each field inheriting from the next wider level:
+Three housekeeping windows prune the *contents* of finished runs, for every project alike, and are set in the web UI or the API, not by environment variable (Organization, Data retention defaults; [api/rest.md](api/rest.md#retention)): the log-retention window (log lines), the artifact-retention window and the kept-runs count (artifacts). The log window still has an `MZ_LOG_RETENTION_DAYS` fallback until an admin sets it; the artifact window and kept-runs count have no env var and fall back to a built-in default (30 days, 10 runs). Since 2026-11-01 ([ADR 0037](adr/0037-retention-policy-and-pruner.md)) a separate, database-held policy decides which whole runs are deleted, and how long and how large a pipeline's cache may be. It is set the same way, globally (Organization, Data retention defaults), per project (Project settings, Retention) and per pipeline (the pipeline's edit screen), each field inheriting from the next wider level:
 
 | Policy field | Built-in default | Replaces |
 |---|---|---|
@@ -436,7 +432,7 @@ These values have no setting in v1. They are listed so operators know what to ex
 | Template limits | 100 files, depth 100, 20 MB |
 | Job timeout | `timeoutInMinutes` default 60; 0 means the maximum, 360 |
 | Job cancel timeout | `cancelTimeoutInMinutes` default 5 |
-| Artifact retention pass | Leader only, at each leader term start and then daily. It prunes as `MZ_ARTIFACT_RETENTION_DAYS` and `MZ_ARTIFACT_KEEP_RUNS` say, then deletes due objects |
+| Artifact retention pass | Leader only, at each leader term start and then daily. It prunes as the artifact-retention window and kept-runs count say (admin settings, Data retention defaults; built-in default 30 days, 10 runs), then deletes due objects |
 | Run retention pass | Leader only, at each leader term start and then hourly (every minute while a backlog is left). It deletes at most 2,000 runs per pass, 20 to a transaction with 100 ms between transactions, through the run delete path, then sweeps due objects. It does nothing while no policy sets `keepRuns` or `keepDays`. Each pass is logged, and each deleted run is audited as `run.delete` with `by: retention` |
 | Presigned artifact URL | Valid 15 min, for one object and one method |
 | Uncommitted upload | Due for deletion 15 min + max(1 h, its size at 1 MiB/s) after the presign. The first daily pass more than 5 min after that deletes the object |

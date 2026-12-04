@@ -29,7 +29,7 @@ func TestDefaults(t *testing.T) {
 	if c.Listen != ":8443" || c.SessionTTL != 12*time.Hour || c.TLSCert != "" || len(c.TrustedProxies) != 0 ||
 		c.HeartbeatTimeout != 45*time.Second || c.AgentDir != "/usr/share/minzo/agents" ||
 		c.GitCacheDir != "/var/lib/minzo/git" || c.StateDir != "/var/lib/minzo" || c.GitPollWorkers != 4 || c.LogRetentionDays != 30 ||
-		c.S3Region != "us-east-1" || c.ArtifactRetentionDays != 30 || c.ArtifactKeepRuns != 10 || c.S3PublicEndpoint != "" {
+		c.S3Region != "us-east-1" || c.S3PublicEndpoint != "" {
 		t.Fatalf("defaults: %+v", c)
 	}
 }
@@ -37,13 +37,13 @@ func TestDefaults(t *testing.T) {
 func TestLoadServe(t *testing.T) {
 	c, err := LoadServe(env(map[string]string{"MZ_DATABASE_URL": dbURL, "MZ_PUBLIC_URL": "https://ci.example.internal",
 		"MZ_MASTER_KEY": masterKey, "MZ_GIT_CACHE_DIR": "/data/git", "MZ_BACKUP_DIR": "/data/backups", "MZ_GIT_POLL_WORKERS": "64", "MZ_LOG_RETENTION_DAYS": "0",
-		"MZ_S3_BUCKET": "minzo-artifacts", "MZ_S3_ENDPOINT": "http://objects:8333", "MZ_ARTIFACT_KEEP_RUNS": "0", "MZ_ARTIFACT_RETENTION_DAYS": "3650"}))
+		"MZ_S3_BUCKET": "minzo-artifacts", "MZ_S3_ENDPOINT": "http://objects:8333"}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if c.PublicURL != "https://ci.example.internal" || len(c.MasterKey) != 32 || c.MasterKey[0] != 0 || c.MasterKey[31] != 31 ||
 		c.GitCacheDir != "/data/git" || c.BackupDir != "/data/backups" || c.GitPollWorkers != 64 || c.LogRetentionDays != 0 ||
-		c.S3Bucket != "minzo-artifacts" || c.S3PublicEndpoint != "http://objects:8333" || c.ArtifactKeepRuns != 0 || c.ArtifactRetentionDays != 3650 {
+		c.S3Bucket != "minzo-artifacts" || c.S3PublicEndpoint != "http://objects:8333" {
 		t.Fatalf("config: %+v", c)
 	}
 }
@@ -114,8 +114,6 @@ func TestErrors(t *testing.T) {
 		{map[string]string{"MZ_DATABASE_URL": dbURL, "MZ_LOG_RETENTION_DAYS": "-1"}, "MZ_LOG_RETENTION_DAYS \"-1\" must be an integer from 0 to 3650"},
 		{map[string]string{"MZ_DATABASE_URL": dbURL, "MZ_LOG_RETENTION_DAYS": "abc"}, "MZ_LOG_RETENTION_DAYS \"abc\" must be an integer from 0 to 3650"},
 		{map[string]string{"MZ_DATABASE_URL": dbURL, "MZ_LOG_RETENTION_DAYS": "3651"}, "MZ_LOG_RETENTION_DAYS \"3651\" must be an integer from 0 to 3650"},
-		{map[string]string{"MZ_DATABASE_URL": dbURL, "MZ_ARTIFACT_RETENTION_DAYS": "4000"}, "MZ_ARTIFACT_RETENTION_DAYS \"4000\" must be an integer from 0 to 3650"},
-		{map[string]string{"MZ_DATABASE_URL": dbURL, "MZ_ARTIFACT_KEEP_RUNS": "-1"}, "MZ_ARTIFACT_KEEP_RUNS \"-1\" must be an integer from 0 to 1000"},
 		{map[string]string{"MZ_DATABASE_URL": dbURL, "MZ_S3_PUBLIC_ENDPOINT": "objects:8333"}, "MZ_S3_PUBLIC_ENDPOINT must be an absolute http or https URL"},
 	} {
 		_, err := Load(env(tc.env))

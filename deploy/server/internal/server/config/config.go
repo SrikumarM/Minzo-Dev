@@ -40,10 +40,6 @@ type Config struct {
 	LogRetentionDays int
 	// S3 locates the artifact bucket; S3PublicEndpoint is the endpoint agents dial, when it differs.
 	S3Endpoint, S3PublicEndpoint, S3Bucket, S3Region string
-	// ArtifactRetentionDays is how many days a finished run's artifacts are kept; 0: for ever.
-	ArtifactRetentionDays int
-	// ArtifactKeepRuns is how many newest successful runs of each pipeline keep their artifacts.
-	ArtifactKeepRuns int
 	// AllowRemoteLoginTasks lets steps use the Gated tasks, which log in to another machine.
 	AllowRemoteLoginTasks bool
 	// MCPEnabled serves the Model Context Protocol endpoint, POST /api/mcp (ADR 0059).
@@ -125,14 +121,6 @@ func Load(getenv func(string) string) (Config, error) {
 	lr := or(getenv("MZ_LOG_RETENTION_DAYS"), "30")
 	if c.LogRetentionDays, err = strconv.Atoi(lr); err != nil || c.LogRetentionDays < 0 || c.LogRetentionDays > 3650 {
 		errs = append(errs, fmt.Errorf("MZ_LOG_RETENTION_DAYS %q must be an integer from 0 to 3650", lr))
-	}
-	ar := or(getenv("MZ_ARTIFACT_RETENTION_DAYS"), "30")
-	if c.ArtifactRetentionDays, err = strconv.Atoi(ar); err != nil || c.ArtifactRetentionDays < 0 || c.ArtifactRetentionDays > 3650 {
-		errs = append(errs, fmt.Errorf("MZ_ARTIFACT_RETENTION_DAYS %q must be an integer from 0 to 3650", ar))
-	}
-	ak := or(getenv("MZ_ARTIFACT_KEEP_RUNS"), "10")
-	if c.ArtifactKeepRuns, err = strconv.Atoi(ak); err != nil || c.ArtifactKeepRuns < 0 || c.ArtifactKeepRuns > 1000 {
-		errs = append(errs, fmt.Errorf("MZ_ARTIFACT_KEEP_RUNS %q must be an integer from 0 to 1000", ak))
 	}
 	if c.AllowRemoteLoginTasks, err = strconv.ParseBool(or(getenv("MZ_ALLOW_REMOTE_LOGIN_TASKS"), "false")); err != nil {
 		errs = append(errs, errors.New("MZ_ALLOW_REMOTE_LOGIN_TASKS must be true or false"))

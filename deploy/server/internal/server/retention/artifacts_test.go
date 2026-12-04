@@ -47,9 +47,12 @@ func (f *fixture) redeployOf(src int64) int64 {
 }
 
 func pruner(f *fixture, objs *objectstest.Fake, days, keep int) *ArtifactPruner {
+	// The window and kept-runs count are admin settings now, read from the DB each pass.
+	if err := store.SetArtifactRetention(ctx, f.pool, days, keep, 0); err != nil {
+		f.t.Fatal(err)
+	}
 	// Pause 1 ms, not the 100 ms default, so a pass over a handful of test runs does not sleep.
-	return NewArtifactPruner(f.pool, objs, slog.New(slog.NewTextHandler(io.Discard, nil)),
-		ArtifactOptions{Days: days, Keep: keep, Pause: time.Millisecond})
+	return NewArtifactPruner(f.pool, objs, slog.New(slog.NewTextHandler(io.Discard, nil)), ArtifactOptions{Pause: time.Millisecond})
 }
 
 // due ages every deletion mark past the sweep's wait.
@@ -91,6 +94,28 @@ func TestArtifactRetention(t *testing.T) {
 	}
 }
 
+// TestArtifactRetentionSetting: with no row the built-in defaults apply (30 days, 10 runs), and an
+// admin value overrides either field independently, including a later log-retention write leaving
+// the artifact columns alone.
+func TestArtifactRetentionSetting(t *testing.T) {
+	f := newFixture(t)
+	if d, k, err := store.ArtifactRetention(ctx, f.pool); err != nil || d != store.DefaultArtifactRetentionDays || k != store.DefaultArtifactKeepRuns {
+		t.Fatalf("default: %d, %d, %v", d, k, err)
+	}
+	if err := store.SetArtifactRetention(ctx, f.pool, 0, 5, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetLogRetentionDays(ctx, f.pool, 7, 0); err != nil { // must not clobber the artifact columns
+		t.Fatal(err)
+	}
+	if d, k, err := store.ArtifactRetention(ctx, f.pool); err != nil || d != 0 || k != 5 {
+		t.Fatalf("override: %d, %d, %v", d, k, err)
+	}
+	if d, set, err := store.LogRetentionDays(ctx, f.pool); err != nil || !set || d != 7 {
+		t.Fatalf("log days: %d, %v, %v", d, set, err)
+	}
+}
+
 // TestArtifactSweep: with Days 0 nothing is pruned, but an expired upload is still deleted; a
 // committed object never is; a failed delete is retried next pass; a fresh mark waits.
 func TestArtifactSweep(t *testing.T) {
@@ -102,7 +127,10 @@ func TestArtifactSweep(t *testing.T) {
 	f.exec("INSERT INTO object_deletions VALUES ('orphan', now() - interval '1 hour'), ('fresh', now() - interval '1 minute'), ($1, now() - interval '1 hour')",
 		fmt.Sprint("k/", run))
 	failing := &failingStore{Fake: objs, fail: 1}
-	p := NewArtifactPruner(f.pool, failing, slog.New(slog.NewTextHandler(io.Discard, nil)), ArtifactOptions{Days: 0, Keep: 10})
+	if err := store.SetArtifactRetention(ctx, f.pool, 0, 10, 0); err != nil {
+		t.Fatal(err)
+	}
+	p := NewArtifactPruner(f.pool, failing, slog.New(slog.NewTextHandler(io.Discard, nil)), ArtifactOptions{})
 	if err := p.Pass(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -196,8 +224,11 @@ func TestArtifactRetentionCap(t *testing.T) {
 		return
 	}
 	// Keep 0 keeps no run, so all four finished-long-ago runs are candidates.
+	if err := store.SetArtifactRetention(ctx, f.pool, 30, 0, 0); err != nil {
+		t.Fatal(err)
+	}
 	p := NewArtifactPruner(f.pool, objs, slog.New(slog.NewTextHandler(io.Discard, nil)),
-		ArtifactOptions{Days: 30, Keep: 0, PassRuns: 2, Pause: time.Millisecond})
+		ArtifactOptions{PassRuns: 2, Pause: time.Millisecond})
 	n, err := p.pass(ctx)
 	if err != nil {
 		t.Fatal(err)

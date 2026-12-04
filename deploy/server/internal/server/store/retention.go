@@ -106,26 +106,73 @@ func SetPolicy(ctx context.Context, db DB, s RetentionScope, p Policy, user int6
 	return err
 }
 
+// Built-in artifact-retention defaults, used when the admin has not set them. There is no artifact
+// env var: a NULL column in retention_settings means these apply. (Log retention keeps its
+// MZ_LOG_RETENTION_DAYS fallback, resolved by the caller.)
+const (
+	DefaultArtifactRetentionDays = 30
+	DefaultArtifactKeepRuns      = 10
+)
+
 // LogRetentionDays returns the admin-set log-retention window and whether one is set. When it is
-// not (no row), the caller falls back to MZ_LOG_RETENTION_DAYS. 0 means keep log lines for ever.
+// not (NULL or no row), the caller falls back to MZ_LOG_RETENTION_DAYS. 0 means keep log lines for
+// ever.
 func LogRetentionDays(ctx context.Context, db DB) (days int, set bool, err error) {
-	err = db.QueryRow(ctx, "SELECT days FROM log_retention WHERE one").Scan(&days)
+	var d *int
+	err = db.QueryRow(ctx, "SELECT days FROM retention_settings WHERE one").Scan(&d)
 	if one(err) == ErrNotFound {
 		return 0, false, nil
 	}
-	return days, err == nil, err
+	if err != nil || d == nil {
+		return 0, false, err
+	}
+	return *d, true, nil
 }
 
-// SetLogRetentionDays stores the log-retention window (days >= 0; 0 keeps log lines for ever).
+// SetLogRetentionDays stores the log-retention window (days >= 0; 0 keeps log lines for ever). It
+// leaves the artifact columns untouched.
 func SetLogRetentionDays(ctx context.Context, db DB, days int, user int64) error {
-	var by *int64
-	if user != 0 {
-		by = &user
-	}
-	_, err := db.Exec(ctx, `INSERT INTO log_retention (one, days, updated_by_user_id) VALUES (true, $1, $2)
+	_, err := db.Exec(ctx, `INSERT INTO retention_settings (one, days, updated_by_user_id) VALUES (true, $1, $2)
 		ON CONFLICT (one) DO UPDATE SET days = excluded.days, updated_at = now(), updated_by_user_id = excluded.updated_by_user_id`,
-		days, by)
+		days, by(user))
 	return err
+}
+
+// ArtifactRetention returns the artifact-retention window (days; 0 keeps artifacts for ever) and
+// the number of newest successful runs per pipeline that keep their artifacts. Either falls back to
+// its built-in default when the admin has not set it (NULL or no row).
+func ArtifactRetention(ctx context.Context, db DB) (days, keep int, err error) {
+	var d, k *int
+	err = db.QueryRow(ctx, "SELECT artifact_days, artifact_keep_runs FROM retention_settings WHERE one").Scan(&d, &k)
+	if err != nil && one(err) != ErrNotFound {
+		return 0, 0, err
+	}
+	days, keep = DefaultArtifactRetentionDays, DefaultArtifactKeepRuns
+	if d != nil {
+		days = *d
+	}
+	if k != nil {
+		keep = *k
+	}
+	return days, keep, nil
+}
+
+// SetArtifactRetention stores the artifact-retention window and kept-runs count. It leaves the log
+// column untouched.
+func SetArtifactRetention(ctx context.Context, db DB, days, keep int, user int64) error {
+	_, err := db.Exec(ctx, `INSERT INTO retention_settings (one, artifact_days, artifact_keep_runs, updated_by_user_id) VALUES (true, $1, $2, $3)
+		ON CONFLICT (one) DO UPDATE SET artifact_days = excluded.artifact_days, artifact_keep_runs = excluded.artifact_keep_runs,
+			updated_at = now(), updated_by_user_id = excluded.updated_by_user_id`,
+		days, keep, by(user))
+	return err
+}
+
+// by is the updater's id as a nullable column value: nil for the system (user 0).
+func by(user int64) *int64 {
+	if user == 0 {
+		return nil
+	}
+	return &user
 }
 
 // EffectivePolicy returns the policy that applies at scope: its own fields over the wider levels

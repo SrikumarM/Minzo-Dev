@@ -61,28 +61,20 @@ export default function Retention({ project, session }) {
 // retentiondefaults.view reads it, only a holder of retentiondefaults.edit changes it.
 export function RetentionDefault({ session }) {
   const info = usePoll(() => api('/api/retention/default'), null, []);
-  const env = info.data?.environment;
+  const s = info.data?.settings;
   const canEdit = session.can('retentiondefaults.edit');
   return (
     <>
       <PageHeader title="Data retention defaults" description="The policy every project and pipeline inherits until it sets its own." />
       <PolicyPanel title="Default policy" base="/api/retention/default" canEdit={canEdit} prodReleases intro="Runs are kept for ever until a limit is set here or in a project. 0 means no limit." />
-      {env && (
+      {s && (
         <Panel title="Log retention" className="mt-9">
-          <LogRetentionForm days={env.logRetentionDays} canEdit={canEdit} onSaved={info.reload} />
+          <LogRetentionForm days={s.logRetentionDays} canEdit={canEdit} onSaved={info.reload} />
         </Panel>
       )}
-      {env && (
-        <Panel title="Set by the server environment" className="mt-9">
-          <p className="mb-2 max-w-[64ch] text-ink-2">
-            These apply to the artifacts of the runs a policy keeps. A project cannot override them.
-          </p>
-          <dl className="grid max-w-[64ch] grid-cols-[1fr_auto] gap-y-1.5 border-t border-rule pt-2">
-            <dt>Artifacts are pruned after (MZ_ARTIFACT_RETENTION_DAYS)</dt>
-            <dd className="num font-semibold tabular-nums">{env.artifactRetentionDays === 0 ? 'never' : `${env.artifactRetentionDays} days`}</dd>
-            <dt>Newest successful runs that keep artifacts (MZ_ARTIFACT_KEEP_RUNS)</dt>
-            <dd className="num font-semibold tabular-nums">{env.artifactKeepRuns}</dd>
-          </dl>
+      {s && (
+        <Panel title="Artifact retention" className="mt-9">
+          <ArtifactRetentionForm key={`${s.artifactRetentionDays}/${s.artifactKeepRuns}`} days={s.artifactRetentionDays} keepRuns={s.artifactKeepRuns} canEdit={canEdit} onSaved={info.reload} />
         </Panel>
       )}
     </>
@@ -121,6 +113,52 @@ function LogRetentionForm({ days, canEdit, onSaved }) {
       {canEdit && (
         <button type="submit" className="primary" disabled={save.busy || Boolean(error)}>
           Save log retention
+        </button>
+      )}
+    </form>
+  );
+}
+
+// ArtifactRetentionForm sets how long a finished run's artifacts are kept (0 keeps them for ever)
+// and how many newest successful runs of each pipeline keep their artifacts whatever the window.
+// These are admin settings with a built-in default (30 days, 10 runs); there is no env var.
+function ArtifactRetentionForm({ days, keepRuns, canEdit, onSaved }) {
+  const [daysText, setDaysText] = useState(String(days));
+  const [keepText, setKeepText] = useState(String(keepRuns));
+  const save = useAction();
+  const toast = useToast();
+  const d = Number(daysText.trim());
+  const k = Number(keepText.trim());
+  const daysError = daysText.trim() === '' || !Number.isInteger(d) || d < 0 || d > 3650 ? 'Enter a whole number of days from 0 to 3650. 0 keeps artifacts for ever.' : null;
+  const keepError = keepText.trim() === '' || !Number.isInteger(k) || k < 0 || k > 100000 ? 'Enter a whole number from 0 to 100000.' : null;
+  const error = daysError || keepError;
+  const submit = async (e) => {
+    e.preventDefault();
+    if (error || !(await save.run(() => api('/api/retention/artifacts', { method: 'PUT', body: { artifactRetentionDays: d, artifactKeepRuns: k } })))) return;
+    toast(d === 0 ? 'Artifacts are now kept for ever' : `Artifacts are pruned after ${d} days`);
+    onSaved();
+  };
+  return (
+    <form onSubmit={submit} noValidate>
+      <p className="mb-3.5 max-w-[64ch] text-ink-2">
+        The artifacts of a finished run are pruned this many days after it finishes. 0 keeps them for ever. The newest successful runs of each pipeline keep their artifacts whatever the window.
+      </p>
+      <div className="max-w-[64ch]">
+        <Field label="Prune artifacts after" hint="days">
+          <input type="text" inputMode="numeric" disabled={!canEdit} value={daysText} onChange={(e) => setDaysText(e.target.value)} />
+        </Field>
+        {daysError && daysText.trim() !== '' && <p className="mb-1 text-bad">{daysError}</p>}
+        <Field label="Newest successful runs that keep artifacts" hint="per pipeline">
+          <input type="text" inputMode="numeric" disabled={!canEdit} value={keepText} onChange={(e) => setKeepText(e.target.value)} />
+        </Field>
+      </div>
+      <p className="mb-1 max-w-[64ch]" role="status">
+        {error ? <span className="text-bad">{error}</span> : d === 0 ? `Artifacts are kept for ever; the ${k} newest successful runs per pipeline keep theirs.` : `Artifacts are pruned ${d} days after a run finishes; the ${k} newest successful runs per pipeline keep theirs.`}
+      </p>
+      <Diagnostics error={save.error} />
+      {canEdit && (
+        <button type="submit" className="primary" disabled={save.busy || Boolean(error)}>
+          Save artifact retention
         </button>
       )}
     </form>

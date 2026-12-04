@@ -478,7 +478,7 @@ limits stop the compile as soon as they are passed, so an oversized pipeline is 
 - [ ] Bucket versioning and object lock on, with a lifecycle rule that expires noncurrent versions and delete markers, so pruned objects leave storage.
 - [ ] Credentials for the server only, preferably an instance role. No storage keys on agents.
 - [ ] Agents allowed to reach the storage endpoint (`MZ_S3_PUBLIC_ENDPOINT`) over HTTPS (for presigned URLs), nothing more.
-- [ ] `MZ_ARTIFACT_RETENTION_DAYS` and `MZ_ARTIFACT_KEEP_RUNS` long enough for every build you may roll back to.
+- [ ] Artifact retention window and kept-runs count (Data retention defaults) long enough for every build you may roll back to.
 
 **Access**
 

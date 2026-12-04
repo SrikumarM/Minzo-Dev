@@ -64,7 +64,9 @@ type leaseList struct {
 // both, 404 for what the caller does not see, and the audit rows.
 func TestLeaseRoutes(t *testing.T) {
 	e, _, _ := queueEnv(t)
-	e.s.opts.ArtifactKeepRuns, e.s.opts.ArtifactRetentionDays = 2, 30
+	if err := store.SetArtifactRetention(ctx, e.pool, 30, 2, 0); err != nil {
+		t.Fatal(err)
+	}
 	e.scopedRole("retain-all", "runs.view all", "runs.retain all")
 	e.scopedRole("retain-own", "runs.view own", "runs.retain own")
 	e.scopedRole("view-only", "runs.view all")

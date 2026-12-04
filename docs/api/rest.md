@@ -1550,7 +1550,7 @@ Permission: `runs.view` in the run's project (since M14e). Why the run keeps its
 | `note`, `createdAt`, `createdBy`, `createdByUserId` | A pin's note (left out when empty), creation time, the user's display name, else user name, and the user's id. Display names are not unique, so the UI finds the caller's own pin by `createdByUserId`. `null` on a derived lease |
 | `releasable` | `true` on a pin the caller may release ([below](#delete-apirunsidleasesleaseid)). Always `false` on a derived lease |
 | `retained` | `true` when `items` is not empty |
-| `keep`, `retentionDays` | The server's `MZ_ARTIFACT_KEEP_RUNS` and `MZ_ARTIFACT_RETENTION_DAYS` |
+| `keep`, `retentionDays` | The artifact kept-runs count and retention window (admin settings, Data retention defaults; built-in default 10 runs, 30 days) |
 
 Items come in priority order: pins (oldest first), `environment`, `redeploy_source`, `pinned_resource`, `recent`. The UI shows the first as the retention banner. The derived kinds are computed by the same query that the retention pruner uses ([../artifacts-and-redeploy.md](../artifacts-and-redeploy.md#retention-leases)), so this list cannot disagree with what the pruner does.
 
@@ -3068,7 +3068,7 @@ Reads answer this body, where `policy` is the level's own fields, `inherited` wh
 
 ### GET /api/retention/default
 
-Permission: `retentiondefaults.view`, global. The global default policy, plus `environment`: `{"logRetentionDays": 30, "artifactRetentionDays": 30, "artifactKeepRuns": 10}`. `logRetentionDays` is the admin setting (`PUT /api/retention/logs`) when one is set, else the `MZ_LOG_RETENTION_DAYS` fallback; `artifactRetentionDays` and `artifactKeepRuns` stay env-only (`MZ_ARTIFACT_RETENTION_DAYS`, `MZ_ARTIFACT_KEEP_RUNS`).
+Permission: `retentiondefaults.view`, global. The global default policy, plus `settings`: `{"logRetentionDays": 30, "artifactRetentionDays": 30, "artifactKeepRuns": 10}`. All three are admin settings edited here (`PUT /api/retention/logs` and `PUT /api/retention/artifacts`). `logRetentionDays` falls back to the `MZ_LOG_RETENTION_DAYS` env var until set; `artifactRetentionDays` and `artifactKeepRuns` have no env var and fall back to a built-in default (30 days, 10 runs).
 
 ### PUT /api/retention/default
 
@@ -3077,6 +3077,10 @@ Permission: `retentiondefaults.edit`, global. Replaces the default with the body
 ### PUT /api/retention/logs
 
 Permission: `retentiondefaults.edit`, global. Sets how long the log lines of finished runs are kept, overriding `MZ_LOG_RETENTION_DAYS`. Body `{"logRetentionDays": N}` with `N` an integer from 0 to 3650; 0 keeps log lines for ever. `400 bad_request` out of range. Audit row `retention.update`, target `retention` `logs`. The log retention purger reads the value each pass, so a change takes effect within a tick. Answers `200` with the body.
+
+### PUT /api/retention/artifacts
+
+Permission: `retentiondefaults.edit`, global. Sets the artifact-retention window and the kept-runs count, which have no env var (built-in default 30 days, 10 runs). Body `{"artifactRetentionDays": D, "artifactKeepRuns": K}` with `D` an integer from 0 to 3650 (0 keeps artifacts for ever) and `K` an integer from 0 to 100000 (newest successful runs per pipeline that keep their artifacts whatever the window). `400 bad_request` out of range. Audit row `retention.update`, target `retention` `artifacts`. The artifact pruner reads both each pass, so a change takes effect within a tick. Answers `200` with the body.
 
 ### POST /api/retention/default/preview
 

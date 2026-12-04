@@ -24,6 +24,9 @@ func retentionMatrixRows() []matrixRow {
 		{"PUT", "/api/retention/logs", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/retention/logs", map[string]any{"logRetentionDays": 30}
 		}},
+		{"PUT", "/api/retention/artifacts", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
+			return "/api/retention/artifacts", map[string]any{"artifactRetentionDays": 30, "artifactKeepRuns": 10}
+		}},
 		{"POST", "/api/retention/default/preview", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/retention/default/preview", nil
 		}},
@@ -60,7 +63,7 @@ type retentionBody struct {
 		Name string
 		Runs int64
 	}
-	Environment struct{ LogRetentionDays, ArtifactRetentionDays, ArtifactKeepRuns int }
+	Settings struct{ LogRetentionDays, ArtifactRetentionDays, ArtifactKeepRuns int }
 }
 
 type previewBody struct {
@@ -79,7 +82,7 @@ type previewBody struct {
 // with a proposed policy and the storage usage.
 func TestRetentionRoutes(t *testing.T) {
 	e, _, _ := queueEnv(t)
-	e.s.opts.LogRetentionDays, e.s.opts.ArtifactRetentionDays, e.s.opts.ArtifactKeepRuns = 30, 20, 10
+	e.s.opts.LogRetentionDays = 30
 	e.scopedRole("ret-view", "retention.view all", "pipelines.view all", "runs.view all")
 	e.scopedRole("ret-edit", "retention.view all", "retention.edit all", "pipelines.view all", "runs.view all")
 	viewer := e.token(e.user("rv", store.Assignment{Role: "ret-view", Project: "platform"}))
@@ -169,7 +172,8 @@ func TestRetentionRoutes(t *testing.T) {
 	var def retentionBody
 	do("GET", "/api/retention/default", viewer, nil).want(http.StatusForbidden)
 	decodeBody(t, do("GET", "/api/retention/default", admin, nil).want(http.StatusOK), &def)
-	if def.Environment.LogRetentionDays != 30 || def.Environment.ArtifactRetentionDays != 20 || def.Environment.ArtifactKeepRuns != 10 {
+	// The artifact settings have no env var: unset, they report the built-in defaults (30 days, 10 runs).
+	if def.Settings.LogRetentionDays != 30 || def.Settings.ArtifactRetentionDays != 30 || def.Settings.ArtifactKeepRuns != 10 {
 		t.Fatalf("default %+v", def)
 	}
 	do("PUT", "/api/retention/default", editor, map[string]any{"keepDays": 365}).want(http.StatusForbidden)
@@ -197,7 +201,17 @@ func TestRetentionRoutes(t *testing.T) {
 	do("PUT", "/api/retention/logs", admin, map[string]any{"logRetentionDays": -1}).want(http.StatusBadRequest)
 	do("PUT", "/api/retention/logs", admin, map[string]any{"logRetentionDays": 45}).want(http.StatusOK)
 	decodeBody(t, do("GET", "/api/retention/default", admin, nil).want(http.StatusOK), &def)
-	if def.Environment.LogRetentionDays != 45 {
-		t.Fatalf("log retention after PUT %+v", def.Environment)
+	if def.Settings.LogRetentionDays != 45 {
+		t.Fatalf("log retention after PUT %+v", def.Settings)
+	}
+
+	// Artifact retention is its own admin setting (rebrand): same permissions, both fields validated,
+	// and a PUT of one leaves the log window alone.
+	do("PUT", "/api/retention/artifacts", viewer, map[string]any{"artifactRetentionDays": 30, "artifactKeepRuns": 10}).want(http.StatusForbidden)
+	do("PUT", "/api/retention/artifacts", admin, map[string]any{"artifactRetentionDays": -1, "artifactKeepRuns": 10}).want(http.StatusBadRequest)
+	do("PUT", "/api/retention/artifacts", admin, map[string]any{"artifactRetentionDays": 90, "artifactKeepRuns": 5}).want(http.StatusOK)
+	decodeBody(t, do("GET", "/api/retention/default", admin, nil).want(http.StatusOK), &def)
+	if def.Settings.ArtifactRetentionDays != 90 || def.Settings.ArtifactKeepRuns != 5 || def.Settings.LogRetentionDays != 45 {
+		t.Fatalf("artifact retention after PUT %+v", def.Settings)
 	}
 }
