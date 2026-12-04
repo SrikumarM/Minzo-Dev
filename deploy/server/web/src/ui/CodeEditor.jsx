@@ -218,7 +218,18 @@ function mouseBox(view, event) {
   const up = () => {
     window.removeEventListener('mousemove', move);
     window.removeEventListener('mouseup', up);
-    if (!moved) selectBox(view, boxBetween(view.state.doc, prior, start));
+    if (moved) return;
+    // A click with no drag extends the box. While a box is live (boxField), keep its original anchor
+    // and move only the head to the click, so clicking 6, then line 15, then line 16 keeps the start
+    // at 6 (6-16), as VS Code and Notepad++ do. With no live box, box from the previous cursor.
+    const doc = view.state.doc;
+    const box = view.state.field(boxField);
+    if (box) {
+      const h = doc.lineAt(start);
+      selectBox(view, { aLine: box.aLine, aCol: box.aCol, hLine: h.number - 1, hCol: start - h.from });
+    } else {
+      selectBox(view, boxBetween(doc, prior, start));
+    }
   };
   window.addEventListener('mousemove', move);
   window.addEventListener('mouseup', up);
