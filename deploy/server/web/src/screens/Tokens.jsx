@@ -216,7 +216,7 @@ export default function Tokens({ session }) {
   );
 }
 
-// The day presets of a renewal: the create form's default is 7 days and its maximum 365; the server
+// The day presets of a renewal: the create form's default is 365 days and its maximum 365; the server
 // takes any whole number from 1 to 365.
 const PRESETS = [7, 30, 90, 365];
 const DEFAULT_DAYS = 30;
@@ -367,7 +367,7 @@ const blankTargets = { name: '', pools: [], environments: [], startDisabled: fal
 const noPool = (form) => (form.pools.length ? null : 'Choose at least one pool.');
 
 function CreateToken({ onClose }) {
-  const [form, setForm] = useState({ ...blankTargets, autoCreate: false, days: '7' });
+  const [form, setForm] = useState({ ...blankTargets, autoCreate: false, days: '365' });
   const [created, setCreated] = useState(null);
   const [tried, setTried] = useState(false);
   const act = useAction();
