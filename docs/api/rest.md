@@ -70,7 +70,7 @@ Every error has the same body:
 
 | HTTP | `code` | When |
 |---|---|---|
-| 400 | `confirm_mismatch` | A force delete whose `confirm` is not the exact name of the pipeline or pool ([DELETE …/pipelines/{id}](#delete-apiprojectsppipelinesid), [DELETE /api/pools/{id}](#delete-apipoolsid)) |
+| 400 | `confirm_mismatch` | A force delete whose `confirm` is not the exact name of the pipeline, pool or project ([DELETE …/pipelines/{id}](#delete-apiprojectsppipelinesid), [DELETE /api/pools/{id}](#delete-apipoolsid), [DELETE /api/projects/{id}](#delete-apiprojectsid)) |
 | 400 | `bad_request` | Malformed JSON, missing field, unknown field, invalid query parameter, a connection field that breaks its rule ([/api/connections](#apiconnections)), a pool or environment that does not exist ([Registration tokens](#registration-tokens)) |
 | 401 | `unauthorized` | No session or token, expired session or token, wrong login, a webhook delivery that failed verification or reached a connection that takes no webhooks |
 | 403 | `forbidden` | Permission missing, `X-Requested-With` missing, an API token on a session-only route, a wrong current password, or the user is not an approver for this check |
@@ -90,10 +90,11 @@ Every error has the same body:
 | 409 | `too_many_pins` | A run is retained while its pipeline holds 100 pins ([POST /api/runs/{id}/leases](#post-apirunsidleases)) |
 | 409 | `too_many_favourites` | A pipeline is starred while the caller stars 200 ([favourite](#put-and-delete-apiprojectsppipelinesidfavourite)) |
 | 409 | `busy` | An audit chain verify is already running in this server process ([POST /api/audit/verify](#post-apiauditverify)) |
-| 409 | `active_runs`, `active_run` | A pipeline force delete while a run of the pipeline has not finished, a run delete of an unfinished run ([DELETE …/pipelines/{id}](#delete-apiprojectsppipelinesid), [DELETE /api/runs/{id}](#delete-apirunsid)) |
+| 409 | `active_runs`, `active_run` | A pipeline or project force delete while a run of it has not finished, a run delete of an unfinished run ([DELETE …/pipelines/{id}](#delete-apiprojectsppipelinesid), [DELETE /api/projects/{id}](#delete-apiprojectsid), [DELETE /api/runs/{id}](#delete-apirunsid)) |
 | 409 | `retained`, `redeploy_source` | A run delete of a pinned run, or of the source of a redeploy run ([DELETE /api/runs/{id}](#delete-apirunsid)) |
 | 409 | `pool_in_use`, `active_dispatches` | A pool delete while agents, tokens or jobs use the pool ([DELETE /api/pools/{id}](#delete-apipoolsid)) |
-| 409 | `downstream_active`, `run_finishing` | A run delete or pipeline force delete while a run of another pipeline still reads the artifacts, or while a run's `run_finished` event is not handled yet ([DELETE /api/runs/{id}](#delete-apirunsid)) |
+| 409 | `project_in_use` | A project delete, without force, while anything at all is inside the project ([DELETE /api/projects/{id}](#delete-apiprojectsid)) |
+| 409 | `downstream_active`, `run_finishing` | A run, pipeline or project force delete while a run elsewhere still reads the artifacts, or while a run's `run_finished` event is not handled yet ([DELETE /api/runs/{id}](#delete-apirunsid), [DELETE /api/projects/{id}](#delete-apiprojectsid)) |
 | 409 | `pipeline_disabled` | A queue or redeploy on a disabled pipeline ([POST …/disable](#post-apiprojectsppipelinesiddisable)) |
 | 413 | `too_large` | A webhook delivery over 25 MiB ([Webhooks](#webhooks)), a secure file over 1 MiB ([/api/secure-files](#apisecure-files)) |
 | 422 | `unprocessable` | The request is valid JSON but cannot be processed: pipeline compile errors, a parameter value not allowed, a branch that cannot be queued, a pipeline's connection that is not a git kind, a repository that cannot be read, invalid check config, a secure file name that is not a valid file name or is all digits |
@@ -372,6 +373,33 @@ Permission: `projects.create`, global role.
 ```
 
 A name is 1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-`, starting with a letter or digit, and cannot be changed. It keeps the case typed (`Mixed-Case` is stored and shown as typed) and is unique without regard to case. Response: `201 Created` with the project. A name in use in any case is `409 conflict`, "names ignore case". `{p}` in the routes below is the project name, in any case: the server uses the stored spelling, and permissions are checked against that project. Existing names keep their spelling.
+
+### DELETE /api/projects/{id}
+
+Permission: `projects.delete`, global role (since 2026-12-04). Keyed by the project's id, not its name. Deletes a project that holds nothing. A project that holds anything — pipelines, runs, environments, connections, variable groups, secure files, pipeline folders, notification channels, users with a role in it, template libraries applied to it or SSO group mappings naming it — is `409 project_in_use`; the message lists each.
+
+With `?force=true` and the project's exact name in the body, `{"confirm": "platform"}`, the project goes with everything inside it, in one transaction: every pipeline with all its runs, logs, artifacts, caches, test results and deployment history, as [DELETE …/pipelines/{id}?force=true](#delete-apiprojectsppipelinesid) does for one; every pipeline folder; every connection with its repositories and its sealed credentials; every environment with its approval checks, locks and resources, so the global agents attached to them lose those deployment targets; every variable group and secure file with their sealed secrets; every notification channel of the project with its subscriptions (a personal channel, which has no project, is untouched); every role assignment in the project, so a user whose only role was here loses all access; and every group mapping of an SSO provider that names the project. A template library applied to the project loses that link, and one whose git sync reads a connection of the project loses its sync. The project also leaves the `allowedEnvironments` of every registration token, revoked and expired ones too, so a project later created with the same name does not inherit those grants — the same housekeeping a pool delete does for `allowedPools`. **This cannot be undone; there is no archive.** The audit log keeps the project's history.
+
+Three things block the delete whatever is asked, force included: an unfinished run (`409 active_runs`), a run of another project that pinned one of this project's runs as a pipeline resource and is unfinished or a redeploy source (`409 downstream_active`), and a run whose `run_finished` event is not handled yet (`409 run_finishing`).
+
+The caller needs, at All, the permission that guards each kind of child the project actually holds: `pipelines.delete`, `runs.delete`, `connections.delete`, `environments.edit`, `environments.resources.edit`, `variablegroups.delete`, `securefiles.delete`, `pipelines.folders.delete` and `notifications.edit` **in that project**, and `users.edit` and `templates.edit` globally; otherwise `403 forbidden` names the missing one. A project role replaces the caller's global role even when it is lower ([rbac.md](../rbac.md)), so a global Admin who holds only Viewer in the project is refused.
+
+Response `204 No Content`. Audited as `project.delete`, with the name, `force`, the counts of each kind of child, `artifactBytes`, `cacheBytes` and `onlyHereUsers`. Errors: `400 confirm_mismatch`, `403 forbidden`, `404 not_found`, `409 project_in_use`, `409 active_runs`, `409 downstream_active`, `409 run_finishing`.
+
+### GET /api/projects/{id}/delete-preview
+
+Permission: `projects.delete`, global role (since 2026-12-04). What the project holds, for the confirmation dialog:
+
+```json
+{"pipelines": 4, "runs": 812, "environments": 2,
+ "resources": [{"environment": "production", "agent": "web-01", "name": "web-01"}],
+ "connections": 1, "variableGroups": 2, "secureFiles": 0, "folders": 3, "channels": 1,
+ "artifactBytes": 10485760, "cacheBytes": 2097152,
+ "roleUsers": 5, "onlyHereUsers": ["c.tan"], "libraries": 1, "syncConnections": ["shared-templates"],
+ "ssoMappings": 1, "activeRuns": 0, "downstreamActive": 0, "finishing": 0}
+```
+
+`resources` are the environment resources of the project's environments, the mirror of a pool preview's: the agents that lose a deployment target. `onlyHereUsers` are the users of `roleUsers` who hold no other role, so the delete leaves them with no access at all. `libraries` counts the template libraries applied to the project and `syncConnections` names the libraries whose git sync reads one of its connections. `ssoMappings` counts the `groupRoles` entries of all providers that name the project. `activeRuns`, `downstreamActive` and `finishing` are the three blockers; the run count and the byte totals are the same figures the retention screen shows.
 
 ## Pipelines
 

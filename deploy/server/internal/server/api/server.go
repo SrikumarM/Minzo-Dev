@@ -254,6 +254,8 @@ func (s *Server) table() []route {
 		r("GET", "/api/roles", rbac.Authenticated, s.roles),
 		r("GET", "/api/projects", rbac.Authenticated, s.projects),
 		r("POST", "/api/projects", rbac.ProjectsCreate, s.createProject),
+		r("GET", "/api/projects/{id}/delete-preview", rbac.ProjectsDelete, s.projectDeletePreview),
+		r("DELETE", "/api/projects/{id}", rbac.ProjectsDelete, s.deleteProject),
 		r("GET", "/api/users", rbac.UsersView, s.users),
 		sessionOnly(r("POST", "/api/users", rbac.UsersCreate, s.createUser)),
 		r("GET", "/api/users/{id}", rbac.UsersView, s.user),

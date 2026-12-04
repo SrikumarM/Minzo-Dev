@@ -64,6 +64,15 @@ type fixtures struct {
 
 func (f *fixtures) next() string { f.n++; return fmt.Sprint(f.n) }
 
+// emptyProject creates a project with nothing in it and returns its id.
+func (f *fixtures) emptyProject() int64 {
+	p, err := store.CreateProject(ctx, f.e.pool, "del"+f.next())
+	if err != nil {
+		f.e.t.Fatal(err)
+	}
+	return p.ID
+}
+
 // extraPipeline creates another pipeline of project matrix on app's repository, with no creator,
 // and returns its id.
 func (f *fixtures) extraPipeline() int64 {
@@ -201,6 +210,14 @@ func matrixRows() []matrixRow {
 		{"GET", "/api/projects", "yyyyyyyy", static("/api/projects", nil)},
 		{"POST", "/api/projects", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/projects", map[string]string{"name": "p" + f.next()}
+		}},
+		{"GET", "/api/projects/{id}/delete-preview", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
+			return "/api/projects/" + itoa(f.emptyProject()) + "/delete-preview", nil
+		}},
+		// An empty project, so projects.delete alone is enough: the per-child permissions are only
+		// asked for what the project holds (TestProjectDelete covers those).
+		{"DELETE", "/api/projects/{id}", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
+			return "/api/projects/" + itoa(f.emptyProject()), nil
 		}},
 		{"GET", "/api/users", "yyyynnyn", static("/api/users", nil)},
 		{"POST", "/api/users", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {

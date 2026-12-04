@@ -71,7 +71,7 @@ The catalogue is fixed by the product (`internal/server/rbac/catalogue.go`), in 
 | `approvals.decide` | Approvals | Approve or reject releases | Project |  | All |  |  |  | All |  |
 | `environments.view` | Environments | View environments | Project | yes | All | All | All |  | All | All |
 | `environments.create` | Environments | Create environments | Project | yes | All |  |  |  |  |  |
-| `environments.edit` | Environments | Reorder the delivery path, set the production flag, and set an environment's keep-releases count | Project | yes | All |  |  |  |  |  |
+| `environments.edit` | Environments | Reorder the delivery path, set the production flag, set an environment's keep-releases count, and remove environments with a project | Project | yes | All |  |  |  |  |  |
 | `environments.checks.edit` | Environments | Edit approvals and checks | Project | yes | All |  |  |  |  |  |
 | `environments.resources.edit` | Environments | Edit and remove resources | Project | yes | All |  |  |  |  |  |
 | `templates.view` | Templates | View template libraries and their history | Global | yes | All | All | All | Own | All | All |
@@ -117,6 +117,7 @@ The catalogue is fixed by the product (`internal/server/rbac/catalogue.go`), in 
 | `roles.delete` | Roles | Delete roles | Global |  | All |  |  |  |  |  |
 | `projects.view` | Projects | View projects | Global |  | All | All | All |  | All | All |
 | `projects.create` | Projects | Create projects | Global |  | All |  |  |  |  |  |
+| `projects.delete` | Projects | Delete projects, and with force everything inside them | Global |  | All |  |  |  |  |  |
 | `audit.view` | Audit log | View the audit log | Global | yes | All | All | All |  | All | All |
 | `audit.verify` | Audit log | Verify the audit chain | Global | yes | All | All | All |  | All | All |
 | `tasks.view` | Tasks | View installed tasks | Global |  | All | All | All | All | All | All |
@@ -234,6 +235,7 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `GET /api/roles` | signed-in; the grants of each role only with `roles.view` |
 | `/api/roles` (writes) | `roles.create`, `roles.edit`, `roles.delete` |
 | `POST /api/projects` | `projects.create` |
+| `DELETE /api/projects/{id}`, `GET /api/projects/{id}/delete-preview` | `projects.delete`; a forced delete also needs, at All, the permission of every kind of child the project holds — `pipelines.delete`, `runs.delete`, `connections.delete`, `environments.edit`, `environments.resources.edit`, `variablegroups.delete`, `securefiles.delete`, `pipelines.folders.delete` and `notifications.edit` **in that project**, and `users.edit` and `templates.edit` globally |
 | `GET /api/users`, `GET /api/users/{id}` | `users.view` |
 | `POST /api/users` | `users.create` |
 | `PATCH /api/users/{id}` (profile and assignments) | `users.edit` |
@@ -497,7 +499,7 @@ Events. The auth, user, role, API token, project and denial events are written s
 | Auth | `auth.login`, `auth.login_failed` (`data.reason`: `unknown_user`, `bad_password` or `disabled`), `auth.logout`, `auth.rate_limited`, `auth.bootstrap_admin` (`data.forced`), `auth.setup_admin`, `auth.password_change`, `user.preferences_update` |
 | Users and roles | `user.create`, `user.update` (display name or email), `user.disable`, `user.enable`, `user.password_reset`, `role.assign`, `role.revoke` (one row per changed assignment), `role.create`, `role.update` (old and new grants), `role.delete` |
 | API tokens | `apitoken.create`, `apitoken.revoke` |
-| Projects | `project.create` |
+| Projects | `project.create`, `project.delete` (name, `force`, the count of each kind of child, the artifact and cache bytes, and the users left with no role) |
 | Connections | `connection.create`, `connection.update`, `connection.delete` |
 | Notifications | `notification.channel.create`, `notification.channel.update`, `notification.channel.delete`, `notification.channel.test` (with `ok` and the error), `notification.subscription.create`, `notification.subscription.update`, `notification.subscription.delete`. A webhook URL is audited as `"***"` |
 | Secrets | `variablegroup.create`, `variablegroup.update`, `variablegroup.delete`, `securefile.upload`, `securefile.delete` |

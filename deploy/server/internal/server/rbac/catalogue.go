@@ -76,6 +76,7 @@ const (
 	RolesDelete               Permission = "roles.delete"
 	ProjectsView              Permission = "projects.view"
 	ProjectsCreate            Permission = "projects.create"
+	ProjectsDelete            Permission = "projects.delete"
 	AuditView                 Permission = "audit.view"
 	AuditVerify               Permission = "audit.verify"
 	TasksView                 Permission = "tasks.view"
@@ -180,7 +181,7 @@ var Catalogue = []Entry{
 	{ApprovalsDecide, "Approvals", "Pipelines", "Approve or reject releases", Project, false},
 	{EnvironmentsView, "Environments", "Environments", "View environments", Project, true},
 	{EnvironmentsCreate, "Environments", "Environments", "Create environments", Project, true},
-	{EnvironmentsEdit, "Environments", "Environments", "Reorder the delivery path and set the production flag", Project, true},
+	{EnvironmentsEdit, "Environments", "Environments", "Reorder the delivery path, set the production flag, and remove environments with a project", Project, true},
 	{EnvironmentsChecksEdit, "Environments", "Environments", "Edit approvals and checks", Project, true},
 	{EnvironmentsResourcesEdit, "Environments", "Environments", "Edit and remove resources", Project, true},
 	{TemplatesView, "Templates", "Templates", "View template libraries and their history", Global, true},
@@ -226,6 +227,7 @@ var Catalogue = []Entry{
 	{RolesDelete, "Roles", "Roles", "Delete roles", Global, false},
 	{ProjectsView, "Projects", "Projects", "View projects", Global, false},
 	{ProjectsCreate, "Projects", "Projects", "Create projects", Global, false},
+	{ProjectsDelete, "Projects", "Projects", "Delete projects, and with force everything inside them", Global, false},
 	{AuditView, "Audit log", "Audit log", "View the audit log", Global, true},
 	{AuditVerify, "Audit log", "Audit log", "Verify the audit chain", Global, true},
 	{TasksView, "Tasks", "Tasks", "View installed tasks", Global, false},

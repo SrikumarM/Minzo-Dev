@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"minzo.dev/minzo/internal/protocol"
 	"minzo.dev/minzo/internal/server/store"
 )
@@ -503,4 +504,256 @@ func TestPoolDelete(t *testing.T) {
 	dev := e.token(e.user("dev", global("developer")))
 	p, _ := store.CreatePool(ctx, e.pool, "kept", "", false)
 	e.do(req{method: "DELETE", path: "/api/pools/" + itoa(p.ID), bearer: dev}).want(http.StatusForbidden)
+}
+
+// TestProjectDelete: the preview counts one of every child a project can hold; a plain delete of a
+// project that holds anything is refused with what it holds; a force delete needs the exact name,
+// the permission that guards each kind of child at All in that project, and no unfinished or
+// downstream-read run; then the project goes with everything inside it, its artifact and cache
+// objects are queued for the sweeper, its SSO group mappings are stripped, and a sibling project
+// and the detached agent are left alone.
+func TestProjectDelete(t *testing.T) {
+	e, _, _ := queueEnv(t)
+	app, err := store.PipelineByName(ctx, e.pool, "platform", "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, err := store.CreateEnvironment(ctx, e.pool, "platform", "production")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r1, d1 := richRun(t, e, app.ID, env.ID, "production")
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := e.pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	exec(`INSERT INTO cache_entries (pipeline_id, scope, key, object_key, size) VALUES ($1, 'refs/heads/main', 'k', 'cache/app', 5)`, app.ID)
+	group := func(project, name string) {
+		t.Helper()
+		if _, err := store.CreateVariableGroup(ctx, e.pool, store.VariableGroup{Project: project, Name: name,
+			Variables: map[string]store.GroupVariable{}, Secrets: []byte{0}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	group("platform", "shared")
+	if err := store.InTx(ctx, e.pool, func(tx pgx.Tx) error {
+		for _, path := range []string{"Web", "Web/Frontend"} { // nested: the child goes too
+			if _, err := store.CreateFolder(ctx, tx, "platform", path, 0); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateSecureFile(ctx, e.pool, store.SecureFile{Project: "platform", Name: "cert.pem", Size: 1,
+		Content: []byte{0}}, e.userID("admin")); err != nil {
+		t.Fatal(err)
+	}
+	ch, err := store.CreateChannel(ctx, e.pool, store.NotificationChannel{Project: "platform", Name: "team", Kind: "webhook",
+		URLEnc: []byte{1}, Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(`INSERT INTO notification_subscriptions (channel_id, pipeline_id, events) VALUES ($1, $2, '{run.failed}')`, ch.ID, app.ID)
+	// An agent of the global pool with a resource in the project's environment: it is detached, not deleted.
+	var agent int64
+	if err := e.pool.QueryRow(ctx, `INSERT INTO agents (pool_id, name, enabled, secret_hash)
+		SELECT id, 'web-01', true, '\x00'::bytea FROM pools WHERE name = 'linux' RETURNING id`).Scan(&agent); err != nil {
+		t.Fatal(err)
+	}
+	exec(`INSERT INTO environment_resources (environment_id, agent_id, name) VALUES ($1, $2, 'web-01')`, env.ID, agent)
+	// A sibling project with the same kinds of rows: nothing below may touch it.
+	store.CreateProject(ctx, e.pool, "payments")
+	if _, err := store.CreateEnvironment(ctx, e.pool, "payments", "production"); err != nil {
+		t.Fatal(err)
+	}
+	group("payments", "shared")
+	// A library applied to both projects, syncing from a connection of platform: it keeps its row,
+	// loses the link to the deleted project and loses its sync.
+	var lib int64
+	if err := store.InTx(ctx, e.pool, func(tx pgx.Tx) error {
+		l, err := store.CreateTemplateLibrary(ctx, tx, store.TemplateLibrary{Name: "shared-templates",
+			Projects: []string{"platform", "payments"}})
+		lib = l.ID
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	exec(`UPDATE template_libraries SET sync_connection_id = (SELECT c.id FROM connections c JOIN projects p ON p.id = c.project_id
+		WHERE p.name = 'platform') WHERE id = $1`, lib)
+	exec(`INSERT INTO oidc_providers (name, issuer, client_id, client_secret, group_claim, group_roles)
+		VALUES ('idp', 'https://idp', 'c', '\x00', 'groups', $1::jsonb)`, `[{"group":"g1","role":"user","project":"PLATFORM"},
+			{"group":"g2","role":"user","project":"payments"}]`)
+	// c.tan holds a role only here, so the delete leaves them with no access at all.
+	e.user("c.tan", store.Assignment{Role: "user", Project: "platform"})
+
+	id := int64(e.count("SELECT id FROM projects WHERE name = 'platform'"))
+	base := "/api/projects/" + itoa(id)
+	got := e.call("GET", base+"/delete-preview", nil).want(http.StatusOK).json()
+	if got["pipelines"] != float64(1) || got["runs"] != float64(1) || got["environments"] != float64(1) ||
+		got["connections"] != float64(1) || got["variableGroups"] != float64(1) || got["secureFiles"] != float64(1) ||
+		got["folders"] != float64(2) || got["roleUsers"] != float64(1) ||
+		got["channels"] != float64(1) || got["libraries"] != float64(1) || got["ssoMappings"] != float64(1) ||
+		got["artifactBytes"] != float64(3) || got["cacheBytes"] != float64(5) {
+		t.Fatalf("preview %v", got)
+	}
+	if fmt.Sprint(got["resources"]) != "[map[agent:web-01 environment:production name:web-01]]" ||
+		fmt.Sprint(got["onlyHereUsers"]) != "[c.tan]" || fmt.Sprint(got["syncConnections"]) != "[shared-templates]" {
+		t.Fatalf("preview lists %v %v %v", got["resources"], got["onlyHereUsers"], got["syncConnections"])
+	}
+	if got["activeRuns"] != float64(0) || got["downstreamActive"] != float64(0) || got["finishing"] != float64(0) {
+		t.Errorf("blockers %v", got)
+	}
+
+	// Without force: 409 listing what it holds.
+	r := e.call("DELETE", base, nil).want(http.StatusConflict)
+	if r.code() != "project_in_use" || !strings.Contains(r.Body.String(), "1 pipelines") ||
+		!strings.Contains(r.Body.String(), "1 SSO group mappings") {
+		t.Errorf("in use: %s", r.Body)
+	}
+	for _, confirm := range []string{"", "PLATFORM", "platform "} {
+		if c := e.call("DELETE", base+"?force=true", map[string]string{"confirm": confirm}).want(http.StatusBadRequest).code(); c != "confirm_mismatch" {
+			t.Errorf("confirm %q: code %q", confirm, c)
+		}
+	}
+	// The three run blockers refuse a forced delete too.
+	active := createRun(t, e.pool, app.ID, nil, true)
+	if c := e.call("DELETE", base+"?force=true", map[string]string{"confirm": "platform"}).want(http.StatusConflict).code(); c != "active_runs" {
+		t.Errorf("active run: code %q", c)
+	}
+	exec("UPDATE runs SET status = 'completed', result = 'Canceled', finished_at = now() WHERE id = $1", active.ID)
+	// A run of the sibling project that pinned one of this project's runs and is still running.
+	down := redeploySource(t, e.pool, consumerPipeline(t, e, "payments").ID)
+	exec("UPDATE runs SET resources = $2, status = 'running', result = NULL, finished_at = NULL WHERE id = $1", down,
+		fmt.Sprintf(`{"build": {"pipeline": %d, "run": %d}}`, app.ID, r1))
+	if c := e.call("DELETE", base+"?force=true", map[string]string{"confirm": "platform"}).want(http.StatusConflict).code(); c != "downstream_active" {
+		t.Errorf("downstream running: code %q", c)
+	}
+	exec("UPDATE runs SET status = 'completed', result = 'Succeeded', finished_at = now() WHERE id = $1", down)
+	var ev int64
+	e.pool.QueryRow(ctx, "INSERT INTO trigger_events (kind, run_id) VALUES ('run_finished', $1) RETURNING id", active.ID).Scan(&ev)
+	if c := e.call("DELETE", base+"?force=true", map[string]string{"confirm": "platform"}).want(http.StatusConflict).code(); c != "run_finishing" {
+		t.Errorf("unhandled event: code %q", c)
+	}
+	exec("UPDATE trigger_events SET processed_at = now() WHERE id = $1", ev)
+
+	// projects.delete alone does not reach the children: each kind needs its permission at All.
+	customRole(t, e.env, "project-deleter", map[string]string{"projects.view": "all", "projects.delete": "all", "runs.view": "all",
+		"runs.delete": "own", "pipelines.view": "all", "pipelines.delete": "all"})
+	deleter := e.token(e.user("p.del", global("project-deleter")))
+	r = e.do(req{method: "DELETE", path: base + "?force=true", body: map[string]string{"confirm": "platform"},
+		bearer: deleter}).want(http.StatusForbidden)
+	if !strings.Contains(r.Body.String(), "runs.delete") {
+		t.Errorf("own-scope runs.delete: %s", r.Body)
+	}
+	// A project role replaces the global one even when it is lower (rbac/principal.go), so a global
+	// Admin who is only a Viewer in this project is refused.
+	lowered := e.token(e.user("v.wong", global("admin"), store.Assignment{Role: "viewer", Project: "platform"}))
+	e.do(req{method: "DELETE", path: base + "?force=true", body: map[string]string{"confirm": "platform"},
+		bearer: lowered}).want(http.StatusForbidden)
+
+	e.call("DELETE", base+"?force=true", map[string]string{"confirm": "platform"}).want(http.StatusNoContent)
+	wantNoRows(t, runRows(e, []int64{r1, active.ID}, []int64{d1}))
+	for table, sql := range map[string]string{
+		"projects":                  "SELECT count(*) FROM projects WHERE id = $1",
+		"pipelines":                 "SELECT count(*) FROM pipelines WHERE project_id = $1",
+		"pipeline_folders":          "SELECT count(*) FROM pipeline_folders WHERE project_id = $1",
+		"connections":               "SELECT count(*) FROM connections WHERE project_id = $1",
+		"variable_groups":           "SELECT count(*) FROM variable_groups WHERE project_id = $1",
+		"secure_files":              "SELECT count(*) FROM secure_files WHERE project_id = $1",
+		"notification_channels":     "SELECT count(*) FROM notification_channels WHERE project_id = $1",
+		"user_roles":                "SELECT count(*) FROM user_roles WHERE project_id = $1",
+		"environments":              "SELECT count(*) FROM environments WHERE project_id = $1",
+		"retention_policies":        "SELECT count(*) FROM retention_policies WHERE project_id = $1",
+		"template_library_projects": "SELECT count(*) FROM template_library_projects WHERE project_id = $1",
+		"cache_entries":             "SELECT count(*) FROM cache_entries c JOIN pipelines p ON p.id = c.pipeline_id WHERE p.project_id = $1",
+		"repositories":              "SELECT count(*) FROM repositories r JOIN connections c ON c.id = r.connection_id WHERE c.project_id = $1",
+	} {
+		if n := e.count(sql, id); n != 0 {
+			t.Errorf("%d rows of %s remain", n, table)
+		}
+	}
+	// The environments are gone, so their children are counted by the id the test kept: a subquery
+	// over environments would be empty and would pass whatever rows those tables still hold.
+	for _, table := range []string{"environment_resources", "environment_checks", "environment_locks"} {
+		if n := e.count("SELECT count(*) FROM "+table+" WHERE environment_id = $1", env.ID); n != 0 {
+			t.Errorf("%d rows of %s remain", n, table)
+		}
+	}
+	if n := e.count("SELECT count(*) FROM object_deletions WHERE object_key = ANY($1) AND due_at <= now()",
+		[]string{fmt.Sprint("k/", r1), "cache/app"}); n != 2 {
+		t.Errorf("%d objects queued for deletion, want 2", n)
+	}
+	// The sibling project, the detached agent and the personal channel are untouched; the library
+	// keeps its row and loses only the project link and the sync.
+	sibling := int64(e.count("SELECT id FROM projects WHERE name = 'payments'"))
+	if n := e.count("SELECT count(*) FROM environments WHERE project_id = $1", sibling) +
+		e.count("SELECT count(*) FROM variable_groups WHERE project_id = $1", sibling) +
+		e.count("SELECT count(*) FROM template_library_projects WHERE project_id = $1", sibling); n != 3 {
+		t.Errorf("the sibling project lost rows: %d of 3 remain", n)
+	}
+	if n := e.count("SELECT count(*) FROM agents WHERE id = $1", agent); n != 1 {
+		t.Error("the agent went with the environment resource it held")
+	}
+	if n := e.count("SELECT count(*) FROM template_libraries WHERE id = $1 AND sync_connection_id IS NULL",
+		lib); n != 1 {
+		t.Error("the library went, or kept a sync connection of the deleted project")
+	}
+	var mappings []store.GroupRole
+	var raw []byte
+	if err := e.pool.QueryRow(ctx, "SELECT group_roles FROM oidc_providers WHERE name = 'idp'").Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &mappings); err != nil {
+		t.Fatal(err)
+	}
+	if len(mappings) != 1 || mappings[0].Project != "payments" {
+		t.Errorf("group_roles %v: the PLATFORM mapping was not stripped, or payments was", mappings)
+	}
+	if n := e.count("SELECT count(*) FROM user_roles ur JOIN users u ON u.id = ur.user_id WHERE u.username = 'c.tan'"); n != 0 {
+		t.Error("c.tan kept a role in the deleted project")
+	}
+	a := e.audits("project.delete")
+	// Two runs by now: the rich one and the cancelled one the active_runs case added.
+	if len(a) != 1 || a[0].Data["force"] != true || a[0].Data["pipelines"] != float64(1) || a[0].Data["runs"] != float64(2) ||
+		fmt.Sprint(a[0].Data["onlyHereUsers"]) != "[c.tan]" {
+		t.Errorf("audit %+v", a)
+	}
+	// An empty project needs nothing but projects.delete, and a second delete is 404.
+	fresh := e.call("POST", "/api/projects", map[string]string{"name": "fresh"}).want(http.StatusCreated).json()
+	path := "/api/projects/" + itoa(int64(fresh["id"].(float64)))
+	e.call("DELETE", path, nil).want(http.StatusNoContent)
+	e.call("DELETE", path, nil).want(http.StatusNotFound)
+	e.call("GET", path+"/delete-preview", nil).want(http.StatusNotFound)
+
+	// projects.delete is Admin only by default (migration 0057 gives it to the projects.create holders).
+	kept, _ := store.CreateProject(ctx, e.pool, "kept")
+	dev := e.token(e.user("w.chong", global("developer")))
+	e.do(req{method: "DELETE", path: "/api/projects/" + itoa(kept.ID), bearer: dev}).want(http.StatusForbidden)
+}
+
+// consumerPipeline creates a pipeline in project, on a connection and repository of its own, so a
+// run of it can pin a run of another project. The repository must be the project's own: a pipeline
+// names a repository by foreign key, and a connection delete is refused while a pipeline is on one
+// of its repositories, which is what keeps a project delete from reaching across projects.
+func consumerPipeline(t *testing.T, e *gitEnv, project string) store.Pipeline {
+	t.Helper()
+	conn, err := store.CreateConnection(ctx, e.pool, store.Connection{Project: project, Name: "repos", Kind: "generic-git",
+		URL: e.host.URL, Auth: []byte{0}, TriggerMode: "poll", PollIntervalSeconds: 60})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo, err := store.UpsertRepository(ctx, e.pool, conn.ID, "team/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := store.CreatePipeline(ctx, e.pool, store.NewPipeline{Project: project, Name: "consumer", RepositoryID: repo.ID,
+		DefaultBranch: "main", YAMLPath: "pipeline.yml", StatusName: "consumer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
 }
