@@ -13,6 +13,7 @@ const CATALOGUE = [
   ['environments.view', 'Environments', 'project'],
   ['pools.view', 'Pools and agents', 'global'],
   ['agents.view', 'Pools and agents', 'global'],
+  ['binaries.view', 'Agent binaries', 'global'],
   ['regtokens.view', 'Tokens', 'global'],
   ['connections.view', 'Connections', 'project'],
   ['variablegroups.view', 'Library', 'project'],

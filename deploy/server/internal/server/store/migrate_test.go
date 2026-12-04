@@ -541,7 +541,7 @@ func TestMigrateAttempts(t *testing.T) {
 	}
 	var after int64
 	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&after)
-	if after != version+10 { // 0013, 0014, 0015, 0021, 0023, 0024, 0025, 0035, 0037 and 0041 each bump it
+	if after != version+11 { // 0013, 0014, 0015, 0021, 0023, 0024, 0025, 0035, 0037, 0041 and 0055 each bump it
 		t.Errorf("rbac_state version %d, was %d", after, version)
 	}
 }
@@ -647,14 +647,15 @@ func TestMigrateTokensMerge(t *testing.T) {
 	var audits int
 	pool.QueryRow(ctx, `SELECT (SELECT version FROM rbac_state),
 		(SELECT count(*) FROM audit_log WHERE action = 'robot.create' AND target_type = 'robot')`).Scan(&after, &audits)
-	if after != version+3 || audits != 1 { // 0035, 0037 and 0041 each bump it
+	if after != version+4 || audits != 1 { // 0035, 0037, 0041 and 0055 each bump it
 		t.Errorf("rbac_state version %d, was %d; %d robot.create rows kept", after, version, audits)
 	}
 }
 
-// TestMigrateAgentVersionsGrant covers migration 0037's only grant path (ADR 0058):
-// agents.versions goes to every role that holds tasks.import, because both ship code that agents
-// execute as their service account. Admin needs no row; it holds the whole catalogue.
+// TestMigrateAgentVersionsGrant covers migration 0037's only grant path (ADR 0058): the upload
+// permission goes to every role that holds tasks.import, because both ship code that agents
+// execute as their service account. Admin needs no row; it holds the whole catalogue. 0055 later
+// renames that permission agents.versions -> binaries.manage, so the end state names the new id.
 func TestMigrateAgentVersionsGrant(t *testing.T) {
 	pool, _ := migratedBefore(t, "0037")
 	if _, err := pool.Exec(ctx, `INSERT INTO roles (id, name) VALUES ('publisher', 'Publisher'), ('other', 'Other');
@@ -667,14 +668,14 @@ func TestMigrateAgentVersionsGrant(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows, _ := pool.Query(ctx, `SELECT role_id || ' ' || scope FROM role_grants
-		WHERE permission = 'agents.versions' ORDER BY role_id`)
+		WHERE permission = 'binaries.manage' ORDER BY role_id`)
 	got, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil || strings.Join(got, ", ") != "publisher all" {
-		t.Errorf("agents.versions grants %q, %v; want only publisher all", got, err)
+		t.Errorf("binaries.manage grants %q, %v; want only publisher all", got, err)
 	}
 	var after int64
 	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&after)
-	if after != before+2 { // 0037 and 0041 each bump it
+	if after != before+3 { // 0037, 0041 and 0055 each bump it
 		t.Errorf("rbac_state version %d, was %d; a new permission must bump it so replicas reload", after, before)
 	}
 }
@@ -703,7 +704,7 @@ func TestMigrateEnvironmentsEditGrant(t *testing.T) {
 	}
 	var after int64
 	pool.QueryRow(ctx, "SELECT version FROM rbac_state").Scan(&after)
-	if after != before+1 {
+	if after != before+2 { // 0041 and 0055 each bump it
 		t.Errorf("rbac_state version %d, was %d; a new permission must bump it so replicas reload", after, before)
 	}
 }

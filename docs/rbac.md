@@ -85,7 +85,8 @@ The catalogue is fixed by the product (`internal/server/rbac/catalogue.go`), in 
 | `agents.edit` | Agents | Enable, disable and edit agents | Global | yes | All |  |  |  |  |  |
 | `agents.update` | Agents | Update agents to the build the server offers | Global | yes | All |  |  |  |  |  |
 | `agents.delete` | Agents | Delete agents | Global | yes | All |  |  |  |  |  |
-| `agents.versions` | Agents | Upload and delete agent versions | Global |  | All |  |  |  |  |  |
+| `binaries.view` | Agent binaries | View agent packages, install commands and uploaded versions | Global |  | All | All | All |  | All | All |
+| `binaries.manage` | Agent binaries | Upload and delete agent versions | Global |  | All |  |  |  |  |  |
 | `regtokens.view` | Tokens | View registration tokens | Global | yes | All |  |  |  |  |  |
 | `regtokens.create` | Tokens | Create and edit registration tokens | Global |  | All |  |  |  |  |  |
 | `regtokens.revoke` | Tokens | Revoke registration tokens | Global | yes | All |  |  |  |  |  |
@@ -122,7 +123,8 @@ The catalogue is fixed by the product (`internal/server/rbac/catalogue.go`), in 
 | `tasks.import` | Tasks | Import task bundles | Global |  | All |  |  |  |  |  |
 | `retention.view` | Retention | View retention policies, storage usage and the dry run | Project |  | All | All | All |  | All | All |
 | `retention.edit` | Retention | Change a project or pipeline retention policy | Project |  | All |  |  |  |  |  |
-| `retention.defaults.edit` | Retention | Change the global default retention policy | Global |  | All |  |  |  |  |  |
+| `retentiondefaults.view` | Retention defaults | View the global default retention policy | Global |  | All |  |  |  |  |  |
+| `retentiondefaults.edit` | Retention defaults | Change the global default retention policy | Global |  | All |  |  |  |  |  |
 | `backups.view` | Backups | View backup destinations, backup jobs and their history | Global |  | All |  |  |  |  |  |
 | `backups.manage` | Backups | Create, change, delete and test backup destinations, and create, change, delete and run backup jobs | Global |  | All |  |  |  |  |  |
 | `backups.restore` | Backups | Restore the database from a backup, replacing all current data | Global |  | All |  |  |  |  |  |
@@ -245,8 +247,8 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `DELETE /api/pools/{id}`, `GET /api/pools/{id}/delete-preview` | `pools.delete`; a delete that removes agents or registration tokens also needs `agents.delete` or `regtokens.revoke` at All |
 | `GET /api/agents`, `PATCH /api/agents/{id}`, `DELETE /api/agents/{id}` | `agents.view`, `agents.edit`, `agents.delete` |
 | `POST /api/agents/{id}/update`, `POST /api/pools/{id}/agents/update` | `agents.update` |
-| `GET /api/agent-packages`, `GET /api/agent-versions` | `agents.view` |
-| `POST /api/agent-versions/{name}`, `DELETE /api/agent-versions/{version}` | `agents.versions`; session only, so an API token cannot publish a binary the fleet will run ([ADR 0058](adr/0058-uploaded-agent-versions.md)) |
+| `GET /api/agent-packages`, `GET /api/agent-versions` | `binaries.view` |
+| `POST /api/agent-versions/{name}`, `DELETE /api/agent-versions/{version}` | `binaries.manage`; session only, so an API token cannot publish a binary the fleet will run ([ADR 0058](adr/0058-uploaded-agent-versions.md)) |
 | `GET /api/tasks` | `tasks.view` |
 | `POST /api/tasks/import` | `tasks.import` |
 | `GET /api/guide`, `GET /api/guide/{page}` | `guide.view` |
@@ -294,8 +296,8 @@ Route to permission, in short (full list in [api/rest.md](api/rest.md)):
 | `GET /api/connections/{id}/repositories` | `pipelines.create`, and the connection must be visible under `connections.view` (at Own, one the caller created) |
 | `POST /api/projects/{p}/pipeline-checks` | `pipelines.create` |
 | `GET /api/approvals`, `POST /api/approvals/{id}/approve`, `…/reject` | `approvals.view`, then the approval rules above in the handler |
-| `GET /api/retention/default` | `retention.view` anywhere |
-| `PUT /api/retention/default`, `POST /api/retention/default/preview` | `retention.defaults.edit`, judged on a global assignment only |
+| `GET /api/retention/default` | `retentiondefaults.view`, judged on a global assignment only |
+| `PUT /api/retention/default`, `POST /api/retention/default/preview` | `retentiondefaults.edit`, judged on a global assignment only |
 | `GET /api/projects/{p}/retention`, `POST …/retention/preview`, and the same under `…/pipelines/{id}` | `retention.view` in `{p}`; a pipeline route also needs the pipeline visible under `pipelines.view` |
 | `PUT /api/projects/{p}/retention`, `PUT …/pipelines/{id}/retention` | `retention.edit` in `{p}`; every change writes `retention.update` to the audit log. `keepProdReleases` (ADR 0061) joins the project and global bodies under the same permissions; a pipeline body may not set it |
 
@@ -325,7 +327,7 @@ Admin needs no rows: it holds every catalogue permission.
 
 `environments.edit` came later than this table (migration 0041) and is granted to every role that holds `environments.create`, at the same scope, so a role that once held `environments.manage` can reorder a delivery path and set the production flag as well. Of the built-in roles only Admin is affected.
 
-Per-environment release retention (ADR 0061) adds **no permission**: an environment's keep-releases count reuses `environments.edit`, and the production `keepProdReleases` default reuses `retention.edit` (project) and `retention.defaults.edit` (global).
+Per-environment release retention (ADR 0061) adds **no permission**: an environment's keep-releases count reuses `environments.edit`, and the production `keepProdReleases` default reuses `retention.edit` (project) and `retentiondefaults.edit` (global).
 
 ## Retention pins
 
@@ -350,7 +352,9 @@ A library applying to a project changes what that project's pipelines may run, s
 
 ## Migration 0025 (retention policies)
 
-Migration `0025_retention_policies.sql` adds the permissions [`retention.view`, `retention.edit` and `retention.defaults.edit`](#permission-matrix) ([ADR 0037](adr/0037-retention-policy-and-pruner.md)). It grants `retention.view` at All to every role that holds `runs.view` at All (`release_manager`, `developer`, `viewer`, `user` and custom roles with that grant; not `own`). `retention.edit` and `retention.defaults.edit` have no default grant: only Admin, which holds the whole catalogue, changes a retention policy until an admin gives the permission to a role. A role with `retention.edit` in one project changes that project's and its pipelines' policies; the global default needs `retention.defaults.edit` in a global assignment. Then it raises `rbac_state.version`.
+Migration `0025_retention_policies.sql` adds the permissions `retention.view`, `retention.edit` and the global-default edit ([ADR 0037](adr/0037-retention-policy-and-pruner.md)). It grants `retention.view` at All to every role that holds `runs.view` at All (`release_manager`, `developer`, `viewer`, `user` and custom roles with that grant; not `own`). The retention-edit permissions have no default grant: only Admin, which holds the whole catalogue, changes a retention policy until an admin gives the permission to a role. A role with `retention.edit` in one project changes that project's and its pipelines' policies; the global default needs `retentiondefaults.edit` in a global assignment. Then it raises `rbac_state.version`.
+
+Migration `0055_split_borrowed_perms.sql` (rebrand part B) splits two features off a borrowed permission so a role can grant each on its own. The view cascade (`rbac.View`) takes a permission's area from its first dot-segment, so each split uses a new first segment: Agent binaries moves from `agents.view`/`agents.versions` to [`binaries.view`/`binaries.manage`](#permission-matrix), and the global default retention policy moves from `retention.defaults.edit` (an edit permission with no view, whose `retention` segment also mis-cascaded into the project `retention.view`) to [`retentiondefaults.view`/`retentiondefaults.edit`](#permission-matrix). The migration renames the action grants in place and gives the new view to every role that already held the host permission, so no one loses access. The Two-step tab keeps `users.view`: it is a lens over `GET /api/users` and `users.resetpassword`, not a feature that could stand on a permission of its own.
 
 ## Authentication
 

@@ -87,10 +87,10 @@ test('reach lists the screens a grant set opens, by menu, marking the screens li
   const own = { 'dashboard.view': 'own', 'pipelines.view': 'own', 'runs.view': 'own', 'guide.view': 'all' };
   const flat = (r) => r.flatMap((m) => m.items.map((i) => `${i.label}${i.own ? ' (own)' : ''}`));
   assert.deepEqual(flat(reach(CATALOGUE, own)), ['Dashboard (own)', 'Pipelines (own)', 'Guide']);
-  // One view at All among the screen's views is enough for the screen to reach every item.
+  // One view at All among the screen's views is enough for the screen to reach every item. Agent
+  // binaries rides its own binaries.view now (rebrand part B), so agents.view alone does not open it.
   assert.deepEqual(flat(reach(CATALOGUE, { 'pools.view': 'all', 'agents.view': 'own', 'roles.view': 'all' })), [
     'Pools and agents',
-    'Agent binaries',
     'Roles',
   ]);
   assert.deepEqual(

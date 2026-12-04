@@ -120,7 +120,7 @@ The server serves the agent binaries of its own version without sign-in, so a ma
 | `GET /download/minzo-client-linux-amd64.tar.gz` | Linux package: the binary, `minzo.service` and `install-agent.sh` |
 | `GET /download/install-agent.sh`, `GET /download/install-agent.ps1` | The install scripts (Linux, Windows) |
 
-The server image carries both in `/usr/share/minzo/agents` (`MZ_AGENT_DIR`), copied from its `agents/` folder at build time. `Range` requests are supported for a file served from that folder, but not for an uploaded version, which is streamed out of the bucket ([ADR 0058](adr/0058-uploaded-agent-versions.md)). A missing file, or any other name, is `404`. Signed-in users with `agents.view` find these files, with their version, size and SHA-256 and the install commands, on **Downloads** in the sidebar ([ADR 0041](adr/0041-agent-downloads-page.md)); only files present in the folder are listed. [Building and publishing agent binaries](#building-and-publishing-agent-binaries) says how that folder is filled.
+The server image carries both in `/usr/share/minzo/agents` (`MZ_AGENT_DIR`), copied from its `agents/` folder at build time. `Range` requests are supported for a file served from that folder, but not for an uploaded version, which is streamed out of the bucket ([ADR 0058](adr/0058-uploaded-agent-versions.md)). A missing file, or any other name, is `404`. Signed-in users with `binaries.view` find these files, with their version, size and SHA-256 and the install commands, on **Agent binaries** in the sidebar ([ADR 0041](adr/0041-agent-downloads-page.md)); only files present in the folder are listed. [Building and publishing agent binaries](#building-and-publishing-agent-binaries) says how that folder is filled.
 
 ## Registration tokens
 
@@ -487,8 +487,8 @@ It writes these files into `deploy/client`:
 ### Publishing a build by uploading it
 
 Since 2026-11-21 a build is published in the dashboard, with no server rebuild and no restart
-([ADR 0058](adr/0058-uploaded-agent-versions.md)). A holder of `agents.versions` opens
-**Downloads > Versions**, drops in the files of one version, and the server keeps them in the
+([ADR 0058](adr/0058-uploaded-agent-versions.md)). A holder of `binaries.manage` opens
+**Agent binaries > Versions**, drops in the files of one version, and the server keeps them in the
 artifact bucket. Each file carries its version in its name; rename the `build-agents.sh` output
 accordingly, where `<version>` is one to four dotted numbers with an optional alphanumeric suffix
 holding no dot, such as `1.4.0` or `1.4.0-rc1`:

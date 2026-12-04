@@ -18,7 +18,7 @@ func (s *Server) retentionRoutes() []route {
 	}
 	const proj, pipe = "/api/projects/{p}/retention", "/api/projects/{p}/pipelines/{id}/retention"
 	return []route{
-		r("GET", "/api/retention/default", rbac.RetentionView, rbac.Project, s.retentionDefault),
+		r("GET", "/api/retention/default", rbac.RetentionDefaultsView, rbac.Global, s.retentionDefault),
 		r("PUT", "/api/retention/default", rbac.RetentionDefaultsEdit, rbac.Global, s.setRetentionDefault),
 		r("POST", "/api/retention/default/preview", rbac.RetentionDefaultsEdit, rbac.Global, s.previewRetentionDefault),
 		r("GET", proj, rbac.RetentionView, rbac.Project, s.retentionProject),

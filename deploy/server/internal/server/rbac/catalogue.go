@@ -44,7 +44,8 @@ const (
 	AgentsEdit                Permission = "agents.edit"
 	AgentsUpdate              Permission = "agents.update"
 	AgentsDelete              Permission = "agents.delete"
-	AgentsVersions            Permission = "agents.versions"
+	BinariesView              Permission = "binaries.view"
+	BinariesManage            Permission = "binaries.manage"
 	RegTokensView             Permission = "regtokens.view"
 	RegTokensCreate           Permission = "regtokens.create"
 	RegTokensRevoke           Permission = "regtokens.revoke"
@@ -81,7 +82,8 @@ const (
 	TasksImport               Permission = "tasks.import"
 	RetentionView             Permission = "retention.view"
 	RetentionEdit             Permission = "retention.edit"
-	RetentionDefaultsEdit     Permission = "retention.defaults.edit"
+	RetentionDefaultsView     Permission = "retentiondefaults.view"
+	RetentionDefaultsEdit     Permission = "retentiondefaults.edit"
 	BackupsView               Permission = "backups.view"
 	BackupsManage             Permission = "backups.manage"
 	BackupsRestore            Permission = "backups.restore"
@@ -192,7 +194,8 @@ var Catalogue = []Entry{
 	{AgentsEdit, "Agents", "Pools and agents", "Enable, disable and edit agents", Global, true},
 	{AgentsUpdate, "Agents", "Pools and agents", "Update agents to the build the server offers", Global, true},
 	{AgentsDelete, "Agents", "Pools and agents", "Delete agents", Global, true},
-	{AgentsVersions, "Agents", "Pools and agents", "Upload and delete agent versions", Global, false},
+	{BinariesView, "Binaries", "Agent binaries", "View agent packages, install commands and uploaded versions", Global, false},
+	{BinariesManage, "Binaries", "Agent binaries", "Upload and delete agent versions", Global, false},
 	{RegTokensView, "Tokens", "Tokens", "View registration tokens", Global, true},
 	{RegTokensCreate, "Tokens", "Tokens", "Create and edit registration tokens", Global, false},
 	{RegTokensRevoke, "Tokens", "Tokens", "Revoke registration tokens", Global, true},
@@ -229,7 +232,8 @@ var Catalogue = []Entry{
 	{TasksImport, "Tasks", "Tasks", "Import task bundles", Global, false},
 	{RetentionView, "Retention", "Retention", "View retention policies, storage usage and the dry run", Project, false},
 	{RetentionEdit, "Retention", "Retention", "Change a project or pipeline retention policy", Project, false},
-	{RetentionDefaultsEdit, "Retention", "Retention", "Change the global default retention policy", Global, false},
+	{RetentionDefaultsView, "Retention defaults", "Retention defaults", "View the global default retention policy", Global, false},
+	{RetentionDefaultsEdit, "Retention defaults", "Retention defaults", "Change the global default retention policy", Global, false},
 	{BackupsView, "Backups", "Backups", "View backup destinations, backup jobs and their history", Global, false},
 	{BackupsManage, "Backups", "Backups", "Create, change, delete and test backup destinations, and create, change, delete and run backup jobs", Global, false},
 	{BackupsRestore, "Backups", "Backups", "Restore the database from a backup, replacing all current data", Global, false},

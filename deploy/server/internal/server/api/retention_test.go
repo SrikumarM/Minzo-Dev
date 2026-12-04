@@ -19,7 +19,7 @@ func retentionMatrixRows() []matrixRow {
 		return "/api/projects/matrix/pipelines/" + itoa(f.app().ID) + "/retention" + tail
 	}
 	return []matrixRow{
-		{"GET", "/api/retention/default", "yyyynyyn", func(f *fixtures, _ store.User) (string, any) { return "/api/retention/default", nil }},
+		{"GET", "/api/retention/default", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) { return "/api/retention/default", nil }},
 		{"PUT", "/api/retention/default", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) { return "/api/retention/default", map[string]any{} }},
 		{"POST", "/api/retention/default/preview", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/retention/default/preview", nil
@@ -159,9 +159,13 @@ func TestRetentionRoutes(t *testing.T) {
 	}
 	do("GET", "/api/projects/platform/pipelines/999999/retention", viewer, nil).want(http.StatusNotFound)
 
-	// The global default: everyone with retention.view reads it, only an admin writes it.
+	// The global default has its own permissions (rebrand part B): a holder of retentiondefaults.view
+	// reads it and retentiondefaults.edit writes it, both held by admin only here. A project
+	// retention.view holder no longer reaches the org default route; it learns the inherited value
+	// from its own project response instead (asserted below).
 	var def retentionBody
-	decodeBody(t, do("GET", "/api/retention/default", viewer, nil).want(http.StatusOK), &def)
+	do("GET", "/api/retention/default", viewer, nil).want(http.StatusForbidden)
+	decodeBody(t, do("GET", "/api/retention/default", admin, nil).want(http.StatusOK), &def)
 	if def.Environment.LogRetentionDays != 30 || def.Environment.ArtifactRetentionDays != 20 || def.Environment.ArtifactKeepRuns != 10 {
 		t.Fatalf("default %+v", def)
 	}

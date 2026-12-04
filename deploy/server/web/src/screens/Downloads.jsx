@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Downloads (ADR 0041, ADR 0058): two tabs on one screen, both already judged by agents.view and
-// already in the nav. Packages lists what the server offers now (GET /api/agent-packages) with the
+// Downloads (ADR 0041, ADR 0058): two tabs on one screen, both judged by binaries.view (rebrand
+// part B, split off agents.view) and in the nav. Packages lists what the server offers now (GET /api/agent-packages) with the
 // install commands; Versions lists the uploaded versions (GET /api/agent-versions) and is where a
 // new agent build is published, which used to mean rebuilding the server image (TD-270).
 // Design: nothing new. The Tokens pattern -- a page header with the tab's action, a Panel with a
@@ -105,12 +105,12 @@ export default function Downloads() {
 }
 
 // AgentVersions is the Versions tab: every uploaded version with what the fleet does with it, and
-// the upload and delete actions for a holder of agents.versions.
+// the upload and delete actions for a holder of binaries.manage.
 export function AgentVersions({ session }) {
   const list = usePoll(() => api('/api/agent-versions'), 15000);
   const [uploading, setUploading] = useState(false);
   const [deleting, setDeleting] = useState(null);
-  const manage = session.can('agents.versions');
+  const manage = session.can('binaries.manage');
   const add = manage && (
     <button type="button" className="primary" onClick={() => setUploading(true)}>
       Upload version

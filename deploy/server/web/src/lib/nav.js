@@ -26,9 +26,10 @@ const GROUPS = [
       // Pools and agents opens the pools tab for a caller who cannot view agents (R7).
       { screen: 'Pools and agents', icon: 'agents', path: '/agents', without: ['agents.view', '/pools'], routes: ['agents', 'pools'] },
       { screen: 'Tokens', icon: 'tokens', path: '/agents/tokens', routes: ['regtokens'] },
-      // Agent packages, install commands and uploaded agent versions (ADR 0041, ADR 0058); judged by
-      // agents.view, which the catalogue files under Pools and agents.
-      { screen: 'Downloads', label: 'Agent binaries', perm: 'agents.view', icon: 'downloads', path: '/agents/binaries', routes: ['binaries', 'binaries-versions'] },
+      // Agent packages, install commands and uploaded agent versions (ADR 0041, ADR 0058); its own
+      // binaries.view/binaries.manage, split off agents.view so a role can grant it without exposing
+      // the agent fleet (rebrand part B).
+      { screen: 'Agent binaries', perm: 'binaries.view', icon: 'downloads', path: '/agents/binaries', routes: ['binaries', 'binaries-versions'] },
     ],
   },
   {
@@ -64,8 +65,10 @@ const GROUPS = [
       // permissions stay grantable in the role editor; `or` lets a users.view holder reach the
       // Two-step tab. The sign-in routes stay mounted as a fallback and keep this item current.
       { screen: 'Organization preferences', also: ['Sign-in'], icon: 'organization', path: '/organization', or: 'users.view', routes: ['organization', 'sign-in', 'sign-in-two-step', 'sign-in-policy'] },
-      // The global default policy: shown to a holder of retention.defaults.edit, which has no .view of its own.
-      { screen: 'Retention defaults', label: 'Data retention defaults', icon: 'retention-defaults', path: '/organization/retention', perm: 'retention.defaults.edit', routes: ['retention-default'] },
+      // The global default policy: its own retentiondefaults.view/retentiondefaults.edit (rebrand
+      // part B), split off retention.defaults.edit so a read-only holder can see it and so the view
+      // cascade no longer mis-grants the project retention.view.
+      { screen: 'Retention defaults', label: 'Data retention defaults', icon: 'retention-defaults', path: '/organization/retention', perm: 'retentiondefaults.view', routes: ['retention-default'] },
       // Database backups (ADR 0047, ADR 0049): one screen, tabs Overview, Jobs and Destinations, for a holder of backups.view.
       { screen: 'Database backups', icon: 'backups', path: '/organization/backups', perm: 'backups.view', routes: ['backups', 'backup-jobs', 'backup-destinations'] },
       // Projects (list and New project) is reachable with no project at all, which the switcher is not.

@@ -42,7 +42,7 @@ func TestUploadAgentVersion(t *testing.T) {
 	fake := objectstest.New(t)
 	e := newEnvWith(t, Options{Objects: fake})
 	admin := e.session(e.user("admin", global("admin")))
-	// A role with agents.update but not agents.versions may roll agents forward but not publish
+	// A role with agents.update but not binaries.manage may roll agents forward but not publish
 	// the code they will run.
 	if _, err := e.pool.Exec(ctx, `INSERT INTO roles (id, name) VALUES ('updater', 'Updater');
 		INSERT INTO role_grants VALUES ('updater', 'agents.view', 'all'), ('updater', 'agents.update', 'all');
