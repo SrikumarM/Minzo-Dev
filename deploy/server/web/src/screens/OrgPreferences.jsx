@@ -9,7 +9,6 @@ import { useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 import { useAction, usePoll } from '../hooks.js';
 import { apply as applyIdentity } from '../lib/identity.js';
-import { Chip } from '../ui/Chip.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
@@ -18,6 +17,7 @@ import { Glyph } from '../ui/Glyph.jsx';
 import { IconButton } from '../ui/IconButton.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
+import { Table } from '../ui/Table.jsx';
 import { Tabs } from '../ui/Tabs.jsx';
 import { useToast } from '../ui/Toast.jsx';
 import { RetentionDefault } from './Retention.jsx';
@@ -226,43 +226,60 @@ function Branding({ manage }) {
       <Diagnostics error={act.error} />
       <Panel poll={list} plain>
         {(data) => (
-          <ul className="grid gap-3">
+          <Table label="Brandings" head={['Branding', 'Look', { label: 'Active', num: true }, { label: 'Default', num: true }, '']}>
             {data.items.map((b) => {
               const active = d && String(b.id) === String(d.activeBrandingId);
               const isDefault = d && String(b.id) === String(d.defaultBrandingId);
               const swatches = ['brand', 'live', 'accent', 'ok', 'bad'];
               return (
-                <li key={b.id} className="flex flex-wrap items-center gap-3 rounded-panel border border-rule bg-panel p-3.5">
-                  <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-ctl font-bold text-white" style={{ background: b.light?.brand || 'var(--brand)' }}>
-                    <LogoThumb src={b.hasLogo ? `/api/org/brandings/${b.id}/logo` : null} fallback={b.name.charAt(0)} className="size-full object-cover" />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2 font-semibold">
-                      {b.name}
-                      {isDefault && <Chip lamp="disabled">Org default</Chip>}
-                      {b.isSeeded && <span className="text-sm font-normal text-ink-3">built-in</span>}
-                    </div>
-                    <div className="mt-1 flex items-center gap-1.5">
+                <tr key={b.id}>
+                  <th scope="row" className="text-left">
+                    <span className="flex items-center gap-3">
+                      <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-ctl font-bold text-white" style={{ background: b.light?.brand || 'var(--brand)' }}>
+                        <LogoThumb src={b.hasLogo ? `/api/org/brandings/${b.id}/logo` : null} fallback={b.name.charAt(0)} className="size-full object-cover" />
+                      </span>
+                      <span className="flex items-center gap-2 font-semibold">
+                        {b.name}
+                        {b.isSeeded && <span className="text-sm font-normal text-ink-3">built-in</span>}
+                      </span>
+                    </span>
+                  </th>
+                  <td>
+                    <span className="flex items-center gap-1.5">
                       {swatches.map((c) => (
                         <span key={c} className="size-4 rounded-[4px] border border-rule" style={{ background: b.light?.[c] || `var(--${c})` }} />
                       ))}
-                      <span className="ml-2 text-sm text-ink-2">{b.font === 'montserrat' ? 'Montserrat' : b.font === 'system' ? 'System' : 'Geist'} · {b.appName}</span>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1">
-                    {active ? <Chip lamp="succeeded">Active</Chip> : <button type="button" className="text" disabled={!manage || act.busy} onClick={() => apply(b.id)}>Apply</button>}
-                    {manage && !isDefault && (
-                      <button type="button" className="text" disabled={act.busy} onClick={() => apply(b.id, 'default')}>
-                        Set default
-                      </button>
-                    )}
+                      <span className="ml-2 whitespace-nowrap text-sm text-ink-2">{b.font === 'montserrat' ? 'Montserrat' : b.font === 'system' ? 'System' : 'Geist'} · {b.appName}</span>
+                    </span>
+                  </td>
+                  <td className="num">
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      aria-label={active ? `${b.name} is the active look` : `Apply ${b.name} to everyone`}
+                      checked={active}
+                      disabled={!manage || act.busy || active}
+                      onChange={() => apply(b.id)}
+                    />
+                  </td>
+                  <td className="num">
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      aria-label={isDefault ? `${b.name} is the org default` : `Make ${b.name} the org default`}
+                      checked={isDefault}
+                      disabled={!manage || act.busy || isDefault}
+                      onChange={() => apply(b.id, 'default')}
+                    />
+                  </td>
+                  <td className="w-px text-right whitespace-nowrap">
                     {manage && <IconButton icon="rename" label="Edit" onClick={() => setEditing(b)} />}
                     {manage && !b.isSeeded && <IconButton icon="trash" label="Delete" danger onClick={() => setDeleting(b)} />}
-                  </div>
-                </li>
+                  </td>
+                </tr>
               );
             })}
-          </ul>
+          </Table>
         )}
       </Panel>
       {editing && (
