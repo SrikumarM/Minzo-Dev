@@ -3,7 +3,8 @@
 // Users (docs/web-ui.md section 14): every account and the roles it holds. Create and edit in a
 // dialog with role and project pickers; edit, reset password, two-step reset and resync, API tokens,
 // disable or enable, and delete live behind a three-dots menu on the row (plan R6, R7, R29). On your
-// own row the menu opens the My account popup instead of the admin actions the server refuses on self. A
+// own row the menu opens the My account popup; a global Admin may also disable their own account, but
+// only while another enabled global Admin remains, and never delete it (the server enforces both). A
 // Two-step column shows each account's enrolment at a glance (rebrand R1); single sign-on is
 // Organization > Single sign-on. Each action shows only with its catalogue permission; the server
 // checks every call. A one-time password lives only in its dialog's state and is gone when the
@@ -50,6 +51,10 @@ export default function Users({ session }) {
   const may = (perm) => session.can(perm);
   const roleList = roles.data?.items ?? [];
   const roleName = (id) => roleList.find((r) => r.id === id)?.name ?? id;
+  const isGlobalAdmin = (u) => u.roles.some((r) => r.role === 'admin' && r.project == null);
+  // How many accounts can still administer the org. A global Admin may disable their own account
+  // only while another enabled one remains; "initial user" is read as the signed-in admin.
+  const enabledGlobalAdmins = (users.data?.items ?? []).filter((u) => !u.disabled && isGlobalAdmin(u)).length;
   // done closes the open dialog; a text is the toast of a change, which reloads the list.
   const done = (text) => {
     setOpen(null);
@@ -68,13 +73,18 @@ export default function Users({ session }) {
   // open sets the dialog for a kind; the menu item names the action on this row.
   const pick = (kind, user) => () => setOpen({ kind, user });
   // The everyday actions sit as icons in the row; the rest stay behind the row's three-dots menu.
-  // Your own row shows Edit and My account (the server refuses disable and delete on self), another
-  // user's row shows Edit, Disable or Enable, and Delete.
+  // Your own row shows Edit and My account; a global Admin with another enabled admin left also gets
+  // Disable (self-disable signs you out), never Delete. Another user's row shows Edit, Disable or
+  // Enable, and Delete.
   const rowIcons = (u) => {
     const self = mine(u);
     return [
       may('users.edit') && { icon: 'rename', label: `Edit ${u.username}`, kind: 'edit' },
       self && { icon: 'account', label: 'My account', kind: 'account' },
+      self &&
+        may('users.disable') &&
+        isGlobalAdmin(u) &&
+        enabledGlobalAdmins >= 2 && { icon: 'ban', label: 'Disable my account', kind: 'disable', danger: true },
       !self &&
         may('users.disable') &&
         (u.disabled
@@ -177,7 +187,11 @@ export default function Users({ session }) {
           user={open.user}
           verb="disable"
           danger
-          text={`${open.user.username} cannot sign in until enabled again. Their sessions end and their API tokens are deleted.`}
+          text={
+            mine(open.user)
+              ? 'Your account cannot sign in until another admin enables it again. You are signed out at once and your API tokens are deleted. Another admin must re-enable you.'
+              : `${open.user.username} cannot sign in until enabled again. Their sessions end and their API tokens are deleted.`
+          }
           onClose={done}
         />
       )}
