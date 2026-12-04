@@ -12,7 +12,7 @@ import { ApiError, api } from '../lib/api.js';
 import { everyPage } from '../lib/dashboard.js';
 import { changes, fileDiffs } from '../lib/templates.js';
 import { groupRepos } from '../lib/wizard.js';
-import { navigate, useAction, usePoll } from '../hooks.js';
+import { useAction, usePoll } from '../hooks.js';
 import { BranchSelect } from '../ui/BranchSelect.jsx';
 import { CodeEditor } from '../ui/CodeEditor.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
@@ -21,7 +21,6 @@ import { Empty } from '../ui/Empty.jsx';
 import { Field } from '../ui/Field.jsx';
 import { FileTree } from '../ui/FileTree.jsx';
 import { Glyph } from '../ui/Glyph.jsx';
-import { OverflowMenu } from '../ui/OverflowMenu.jsx';
 import { H1 } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { Select } from '../ui/Select.jsx';
@@ -29,7 +28,7 @@ import { Table } from '../ui/Table.jsx';
 import { Tabs } from '../ui/Tabs.jsx';
 import { Time } from '../ui/Time.jsx';
 import { useToast } from '../ui/Toast.jsx';
-import { Applicability, AppliesTo, templatesPath } from './Templates.jsx';
+import { AppliesTo, templatesPath } from './Templates.jsx';
 
 const TABS = [
   { id: 'files', label: 'Files' },
@@ -92,10 +91,6 @@ function Library({ session, base, l, reload, can, view: { tab, setTab, open, set
     discard();
     reload();
   };
-  const menu = [
-    { label: 'Copy library name', onSelect: () => navigator.clipboard?.writeText(l.name).then(() => toast('Library name copied')) },
-    ...(can('templates.delete') ? [{ label: 'Delete library', danger: true, onSelect: () => setDialog({ kind: 'delete' }) }] : []),
-  ];
 
   return (
     <>
@@ -109,11 +104,6 @@ function Library({ session, base, l, reload, can, view: { tab, setTab, open, set
             {l.description && <span>{l.description}</span>}
             <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
               Applies to <AppliesTo l={l} />
-              {mayEdit && (
-                <button type="button" className="text" aria-label="Edit where the library applies" onClick={() => setDialog({ kind: 'applies' })}>
-                  Edit
-                </button>
-              )}
             </span>
             <span>
               {l.head > 0 ? (
@@ -147,7 +137,6 @@ function Library({ session, base, l, reload, can, view: { tab, setTab, open, set
               Save
             </button>
           )}
-          <OverflowMenu label={`More actions for library ${l.name}`} items={menu} />
         </div>
       </header>
       <Usage name={l.name} tags={l.tags} />
@@ -207,27 +196,11 @@ function Library({ session, base, l, reload, can, view: { tab, setTab, open, set
       {dialog?.kind === 'save' && (
         <SaveDialog base={base} head={head.data} pending={pending} onClose={() => setDialog(null)} onSaved={(v) => saved(`Saved version ${v.number}`)} />
       )}
-      {dialog?.kind === 'applies' && <AppliesDialog base={base} l={l} projects={session.projects} onClose={() => setDialog(null)} onSaved={() => saved('Where the library applies is saved')} />}
       {dialog?.kind === 'restore' && (
         <RestoreDialog base={base} headId={l.headId} v={dialog.v} onClose={() => setDialog(null)} onSaved={(v) => saved(`Restored as version ${v.number}`)} />
       )}
       {dialog?.kind === 'tag' && <TagDialog base={base} l={l} onClose={() => setDialog(null)} onSaved={(t) => saved(`Tag ${t.name} points at version ${t.version}`)} />}
       {dialog?.kind === 'sync' && <SyncDialog projects={session.projects} base={base} l={l} dirty={dirty} onClose={() => setDialog(null)} onDone={saved} />}
-      {dialog?.kind === 'delete' && (
-        <Confirm
-          title={`Delete template library ${l.name}?`}
-          label="Delete library"
-          path={base}
-          text={`Every version and tag of ${l.name} goes. Pipelines that use it fail to compile on their next run.`}
-          onClose={(done) => {
-            setDialog(null);
-            if (done) {
-              toast(`Template library ${l.name} deleted`);
-              navigate('/templates');
-            }
-          }}
-        />
-      )}
     </>
   );
 }
@@ -399,25 +372,6 @@ function SaveDialog({ base, head, pending, onClose, onSaved }) {
       <Field label="Message">
         <textarea required rows={3} maxLength={2000} value={message} onChange={(e) => setMessage(e.target.value)} />
       </Field>
-    </Dialog>
-  );
-}
-
-// AppliesDialog changes the projects library l applies to.
-function AppliesDialog({ base, l, projects, onClose, onSaved }) {
-  const [where, setWhere] = useState({ allProjects: l.allProjects, projects: l.projects });
-  const act = useAction();
-  const submit = async () => {
-    const res = await act.run(() => api(base, { method: 'PATCH', body: where }));
-    if (res) {
-      onSaved();
-      onClose();
-    }
-  };
-  return (
-    <Dialog title={`Where ${l.name} applies`} onClose={onClose} onSubmit={submit} submitLabel="Save" busy={act.busy} error={act.error}>
-      <Applicability value={where} onChange={setWhere} projects={projects} />
-      <p className="text-sm text-ink-2">A pipeline of a project the library no longer applies to fails to compile on its next run.</p>
     </Dialog>
   );
 }

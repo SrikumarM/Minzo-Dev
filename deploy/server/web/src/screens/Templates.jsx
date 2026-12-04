@@ -7,25 +7,35 @@
 import { useState } from 'react';
 import { api } from '../lib/api.js';
 import { navigate, useAction, usePoll } from '../hooks.js';
+import { Confirm } from '../ui/Confirm.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
 import { CHECK, Field } from '../ui/Field.jsx';
+import { OverflowMenu } from '../ui/OverflowMenu.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
 import { Pager } from '../ui/Pager.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { MultiSelect } from '../ui/Select.jsx';
 import { Table } from '../ui/Table.jsx';
 import { Time } from '../ui/Time.jsx';
+import { useToast } from '../ui/Toast.jsx';
 
 export const templatesPath = '/api/templates';
 
 export default function Templates({ session }) {
   const list = usePoll(() => api(templatesPath).then((d) => d.items), 15000, []);
   const [adding, setAdding] = useState(false);
+  const [dialog, setDialog] = useState(null); // {kind: 'applies' | 'delete', l}
+  const toast = useToast();
   const add = session.can('templates.create') && (
     <button type="button" className="primary" onClick={() => setAdding(true)}>
       New template
     </button>
   );
+  const rowMenu = (l) => [
+    { label: 'Copy library name', onSelect: () => navigator.clipboard?.writeText(l.name).then(() => toast('Library name copied')) },
+    ...(session.can('templates.edit') ? [{ label: 'Edit where it applies', onSelect: () => setDialog({ kind: 'applies', l }) }] : []),
+    ...(session.can('templates.delete') ? [{ label: 'Delete library', danger: true, onSelect: () => setDialog({ kind: 'delete', l }) }] : []),
+  ];
   return (
     <>
       <PageHeader
@@ -37,7 +47,7 @@ export default function Templates({ session }) {
         {(d) => (
           <Pager items={d} pkey="templates">
             {(rows) => (
-          <Table label="Template libraries" head={['Name', 'Applies to', 'Version', 'Changed', 'Synced with']}>
+          <Table label="Template libraries" head={['Name', 'Applies to', 'Version', 'Changed', 'Synced with', '']}>
             {rows.map((l) => (
               <tr key={l.id}>
                 <th scope="row" className="text-left">
@@ -56,6 +66,9 @@ export default function Templates({ session }) {
                 <td className="font-mono text-[12.5px] break-all">
                   {l.sync ? `${l.sync.repo}@${l.sync.branch}${l.sync.folder ? `/${l.sync.folder}` : ''}` : <span className="font-sans text-ink-2">-</span>}
                 </td>
+                <td className="text-right">
+                  <OverflowMenu label={`More actions for library ${l.name}`} items={rowMenu(l)} />
+                </td>
               </tr>
             ))}
           </Table>
@@ -64,7 +77,53 @@ export default function Templates({ session }) {
         )}
       </Panel>
       {adding && <NewLibrary projects={session.projects} onClose={() => setAdding(false)} />}
+      {dialog?.kind === 'applies' && (
+        <AppliesDialog
+          base={`${templatesPath}/${dialog.l.id}`}
+          l={dialog.l}
+          projects={session.projects}
+          onClose={() => setDialog(null)}
+          onSaved={() => {
+            toast('Where the library applies is saved');
+            list.reload();
+          }}
+        />
+      )}
+      {dialog?.kind === 'delete' && (
+        <Confirm
+          title={`Delete template library ${dialog.l.name}?`}
+          label="Delete library"
+          path={`${templatesPath}/${dialog.l.id}`}
+          text={`Every version and tag of ${dialog.l.name} goes. Pipelines that use it fail to compile on their next run.`}
+          onClose={(done) => {
+            setDialog(null);
+            if (done) {
+              toast(`Template library ${dialog.l.name} deleted`);
+              list.reload();
+            }
+          }}
+        />
+      )}
     </>
+  );
+}
+
+// AppliesDialog changes the projects library l applies to (shared with the library page).
+export function AppliesDialog({ base, l, projects, onClose, onSaved }) {
+  const [where, setWhere] = useState({ allProjects: l.allProjects, projects: l.projects });
+  const act = useAction();
+  const submit = async () => {
+    const res = await act.run(() => api(base, { method: 'PATCH', body: where }));
+    if (res) {
+      onSaved();
+      onClose();
+    }
+  };
+  return (
+    <Dialog title={`Where ${l.name} applies`} onClose={onClose} onSubmit={submit} submitLabel="Save" busy={act.busy} error={act.error}>
+      <Applicability value={where} onChange={setWhere} projects={projects} />
+      <p className="text-sm text-ink-2">A pipeline of a project the library no longer applies to fails to compile on its next run.</p>
+    </Dialog>
   );
 }
 
