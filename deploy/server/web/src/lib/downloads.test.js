@@ -37,7 +37,7 @@ test('installCommands fill the server address, drop a trailing slash and keep th
   assert.equal(c.windows.split('\n')[1], '.\\install-agent.ps1 -Url https://ci.example.test -Token <TOKEN> -Pool <POOL>');
 });
 
-test('the route is /agents/downloads', () => {
-  assert.equal(match('/agents/downloads').name, 'downloads');
+test('the route is /agents/binaries', () => {
+  assert.equal(match('/agents/binaries').name, 'binaries');
   assert.equal(match('/agents').name, 'agents');
 });

@@ -22,8 +22,8 @@ const ROUTES = {
   retention: '/p/:project/retention',
   approvals: '/approvals',
   agents: '/agents',
-  downloads: '/agents/downloads',
-  'downloads-versions': '/agents/downloads/versions',
+  binaries: '/agents/binaries',
+  'binaries-versions': '/agents/binaries/versions',
   pools: '/pools',
   templates: '/templates',
   template: '/templates/:id',
@@ -130,6 +130,9 @@ const MOVED = {
   '/admin/audit': '/organization/audit',
   '/admin/users/sso': '/organization/sign-in',
   '/admin/users/mfa': '/organization/sign-in/two-step',
+  // The agent binaries screen was "Downloads" at /agents/downloads (rebrand); keep the old links working.
+  '/agents/downloads': '/agents/binaries',
+  '/agents/downloads/versions': '/agents/binaries/versions',
 };
 
 // redirect is where a moved path goes, else null: a retired address goes to its current one (MOVED),

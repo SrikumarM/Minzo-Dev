@@ -67,7 +67,7 @@ test('a Viewer sees the Agents group with Pools and agents only, and every other
     'Delivery: Pipelines',
     'Delivery: Environments',
     'Agents: Pools and agents',
-    'Agents: Downloads',
+    'Agents: Agent binaries',
     'Project settings: Connections',
     'Project settings: Library',
     'User management: Users',
@@ -79,7 +79,7 @@ test('a Viewer sees the Agents group with Pools and agents only, and every other
   ]);
   assert.deepEqual(
     nav.groups.find((g) => g.label === 'Agents').items.map((i) => i.href),
-    ['/agents', '/agents/downloads'],
+    ['/agents', '/agents/binaries'],
   );
   assert.equal(labels(nav).some((l) => l.includes('Tasks')), false, 'the Tasks screen is gone');
 });
@@ -134,7 +134,7 @@ test('a global Admin with no project still reaches Projects, and no project scre
   assert.deepEqual(labels(nav), [
     'Agents: Pools and agents',
     'Agents: Tokens',
-    'Agents: Downloads',
+    'Agents: Agent binaries',
     'User management: Users',
     'User management: Roles',
     'Organization: Organization preferences',

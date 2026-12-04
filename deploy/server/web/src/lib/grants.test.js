@@ -90,7 +90,7 @@ test('reach lists the screens a grant set opens, by menu, marking the screens li
   // One view at All among the screen's views is enough for the screen to reach every item.
   assert.deepEqual(flat(reach(CATALOGUE, { 'pools.view': 'all', 'agents.view': 'own', 'roles.view': 'all' })), [
     'Pools and agents',
-    'Downloads',
+    'Agent binaries',
     'Roles',
   ]);
   assert.deepEqual(

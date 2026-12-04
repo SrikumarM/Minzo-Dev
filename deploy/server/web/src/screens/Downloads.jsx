@@ -30,11 +30,11 @@ const HEADER = 'Agent packages this server offers. Install one on a machine to r
 function DownloadTabs({ current }) {
   return (
     <LinkTabs
-      label="Downloads"
+      label="Agent binaries"
       value={current}
       tabs={[
-        { id: 'packages', label: 'Packages', href: '/agents/downloads' },
-        { id: 'versions', label: 'Versions', href: '/agents/downloads/versions' },
+        { id: 'packages', label: 'Packages', href: '/agents/binaries' },
+        { id: 'versions', label: 'Versions', href: '/agents/binaries/versions' },
       ]}
     />
   );
@@ -45,7 +45,7 @@ export default function Downloads() {
   const cmds = installCommands(list.data?.serverUrl || location.origin);
   return (
     <>
-      <PageHeader title="Downloads" description={HEADER} />
+      <PageHeader title="Agent binaries" description={HEADER} />
       <DownloadTabs current="packages" />
       <Panel
         poll={list}
@@ -118,7 +118,7 @@ export function AgentVersions({ session }) {
   );
   return (
     <>
-      <PageHeader title="Downloads" description={HEADER} actions={add} />
+      <PageHeader title="Agent binaries" description={HEADER} actions={add} />
       <DownloadTabs current="versions" />
       <Panel
         poll={list}

@@ -19,9 +19,9 @@ const LISTING = {
 
 test('the sidebar item opens the page, which shows an empty state and the install commands', async ({ page }) => {
   await page.goto('/p/web');
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Downloads' }).click();
-  await expect(page).toHaveURL(/\/agents\/downloads$/);
-  await expect(page.getByRole('heading', { level: 1, name: 'Downloads' })).toBeVisible();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Agent binaries' }).click();
+  await expect(page).toHaveURL(/\/agents\/binaries$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Agent binaries' })).toBeVisible();
   await expect(page.getByText('The server has no agent packages.')).toBeVisible();
 
   // The commands carry the server's configured address, else this page's origin, and a token placeholder.
@@ -38,7 +38,7 @@ test('the sidebar item opens the page, which shows an empty state and the instal
 
 test('a package row shows platform, version, size, SHA-256 with Copy, and a Download link', async ({ page }) => {
   await page.route(/\/api\/agent-packages$/, (route) => route.fulfill({ json: LISTING }));
-  await page.goto('/agents/downloads');
+  await page.goto('/agents/binaries');
   const row = page.getByRole('row', { name: /minzo-client-linux-amd64/ });
   await expect(row).toContainText('Linux x64');
   await expect(row).toContainText('1.4.2');
@@ -56,9 +56,9 @@ test('a package row shows platform, version, size, SHA-256 with Copy, and a Down
 // store, so the whole path is exercised -- the browser's own name check, the stored file, the row
 // with its fleet counts, and the delete.
 test('the Versions tab uploads an agent file, lists it and deletes it', async ({ page }) => {
-  await page.goto('/agents/downloads');
-  await page.getByRole('navigation', { name: 'Downloads' }).getByRole('link', { name: 'Versions' }).click();
-  await expect(page).toHaveURL(/\/agents\/downloads\/versions$/);
+  await page.goto('/agents/binaries');
+  await page.getByRole('navigation', { name: 'Agent binaries' }).getByRole('link', { name: 'Versions' }).click();
+  await expect(page).toHaveURL(/\/agents\/binaries\/versions$/);
   await expect(page.getByText('No agent version has been uploaded.')).toBeVisible();
 
   await page.getByRole('button', { name: 'Upload version' }).click();
