@@ -5,6 +5,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"minzo.dev/minzo/internal/server/rbac"
@@ -20,6 +21,7 @@ func (s *Server) folderRoutes() []route {
 	return []route{
 		r("GET", rbac.PipelinesView, s.folders),
 		r("POST", rbac.PipelinesFoldersCreate, s.createFolder),
+		r("PATCH", rbac.PipelinesMove, s.renameFolder),
 		r("DELETE", rbac.PipelinesFoldersDelete, s.deleteFolder),
 	}
 }
@@ -94,8 +96,66 @@ func (s *Server) createFolder(c *call) error {
 	return nil
 }
 
+// renameFolder changes the last segment of the folder at ?path= to the body's name, cascading the
+// new path to the records and the pipelines in it. It rewrites the folder of pipelines the caller may
+// not own, so it needs pipelines.move for every pipeline (All scope), as the force delete of a
+// pipeline needs runs.delete at All.
+func (s *Server) renameFolder(c *call) error {
+	path := c.r.URL.Query().Get("path")
+	if path == "" {
+		return badRequest("send ?path=")
+	}
+	var b struct{ Name string }
+	if err := decode(c, &b); err != nil {
+		return err
+	}
+	name := strings.TrimSpace(b.Name)
+	project := c.r.PathValue("p")
+	// Without pipelines.view the caller must not learn paths from the 404 or 409 text.
+	if err := access(c, rbac.PipelinesMove, project, true, "project"); err != nil {
+		return err
+	}
+	if c.p.Scope(rbac.PipelinesMove, project) != rbac.All {
+		return forbidden("own_scope", "renaming a folder moves pipelines you may not own; it needs pipelines.move for all pipelines of the project")
+	}
+	if name == "" {
+		return badRequest("send name")
+	}
+	if !nameRule.MatchString(name) {
+		return badRequest("name must be 1 to 64 characters from A-Z, a-z, 0-9, '.', '_' and '-' starting with a letter or digit")
+	}
+	newPath := name
+	if i := strings.LastIndex(path, "/"); i >= 0 {
+		newPath = path[:i+1] + name
+	}
+	if err := checkFolder(newPath); err != nil {
+		return err
+	}
+	var out string
+	err := s.tx(c, func(tx pgx.Tx) error {
+		if err := c.hold(tx); err != nil {
+			return err
+		}
+		var err error
+		switch out, err = store.RenameFolder(c.ctx(), tx, project, path, name); {
+		case errors.Is(err, store.ErrNotFound):
+			return notFound("folder")
+		case errors.Is(err, store.ErrConflict):
+			return conflictErr("folder %q exists in project %q; names ignore case", newPath, project)
+		case err != nil:
+			return err
+		}
+		return c.audit(tx, "folder.rename", "folder", path, map[string]any{"project": project, "from": path, "to": out})
+	})
+	if err != nil {
+		return err
+	}
+	writeJSON(c.w, http.StatusOK, map[string]any{"path": out})
+	return nil
+}
+
 // deleteFolder removes the record at ?path= when no pipeline and no other record is in or below
-// it. shortcut: only an empty folder is deleted, and a folder is neither renamed nor moved; add a
+// it. shortcut: only an empty folder is deleted, and a folder is not moved into another folder; add a
 // parent id and a move route when users reorganise trees (TD-113).
 func (s *Server) deleteFolder(c *call) error {
 	path := c.r.URL.Query().Get("path")

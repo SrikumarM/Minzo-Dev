@@ -176,7 +176,11 @@ test('AE13, F4: New folder makes Web/Frontend, web/frontend/api merges under it,
   await expect(folder('Web')).toBeVisible();
   await expect(folder('Frontend')).toBeVisible();
   await expect(actions('Web/Frontend')).toBeVisible();
-  await expect(actions('Web')).toHaveCount(0); // only a parent of the record, so nothing to delete
+  // An implied parent (no record of its own) still has a menu, but without Delete folder.
+  await actions('Web').click();
+  await expect(page.getByRole('menuitem', { name: 'Rename' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Delete folder' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await shot(page, 'pipelines-folders');
 
   // The same path in other letters is the same folder: it stores under the first spelling.
@@ -207,6 +211,52 @@ test('AE13, F4: New folder makes Web/Frontend, web/frontend/api merges under it,
     await expect(page.getByRole('status').filter({ hasText: `Folder ${path} deleted` })).toBeVisible();
   }
   await expect(folder('Web')).toHaveCount(0);
+});
+
+test('the folder menu renames a folder, adds a subfolder, and New pipeline presets the folder', async ({ page }) => {
+  const main = page.getByRole('main');
+  const folder = (path) => main.getByRole('button', { name: path, exact: true });
+  const actions = (path) => page.getByRole('button', { name: `More actions for folder ${path}`, exact: true });
+  await page.goto('/p/web/pipelines?tab=all');
+
+  await page.getByRole('button', { name: 'New folder', exact: true }).click();
+  let dialog = page.getByRole('dialog', { name: 'New folder' });
+  await dialog.getByLabel(/^Path/).fill('Infra');
+  await dialog.getByRole('button', { name: 'Create folder' }).click();
+  await expect(folder('Infra')).toBeVisible();
+
+  // Rename Infra -> Platform; the row follows.
+  await actions('Infra').click();
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
+  dialog = page.getByRole('dialog', { name: 'Rename folder Infra' });
+  await dialog.getByLabel(/^Name/).fill('Platform');
+  await dialog.getByRole('button', { name: 'Rename folder' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Folder renamed to Platform' })).toBeVisible();
+  await expect(folder('Platform')).toBeVisible();
+  await expect(folder('Infra')).toHaveCount(0);
+
+  // New folder from the menu prefills the parent path.
+  await actions('Platform').click();
+  await page.getByRole('menuitem', { name: 'New folder' }).click();
+  dialog = page.getByRole('dialog', { name: 'New folder' });
+  await expect(dialog.getByLabel(/^Path/)).toHaveValue('Platform/');
+  await dialog.getByLabel(/^Path/).fill('Platform/Api');
+  await dialog.getByRole('button', { name: 'Create folder' }).click();
+  await expect(folder('Api')).toBeVisible();
+
+  // New pipeline from the menu lands on the wizard with the folder carried in the address.
+  await actions('Platform').click();
+  await page.getByRole('menuitem', { name: 'New pipeline' }).click();
+  await expect(page).toHaveURL(/\/pipelines\/new\?folder=Platform$/);
+
+  // Clean up, deepest first.
+  await page.goto('/p/web/pipelines?tab=all');
+  for (const path of ['Platform/Api', 'Platform']) {
+    await actions(path).click();
+    await page.getByRole('menuitem', { name: 'Delete folder' }).click();
+    await page.getByRole('dialog', { name: `Delete folder ${path}?` }).getByRole('button', { name: 'Delete folder' }).click();
+    await expect(page.getByRole('status').filter({ hasText: `Folder ${path} deleted` })).toBeVisible();
+  }
 });
 
 test('New pipeline opens the wizard page instead of a dialog', async ({ page }) => {

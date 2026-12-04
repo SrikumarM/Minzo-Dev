@@ -117,7 +117,8 @@ export default function Pipelines({ project, query, session }) {
   const [tab, setTab] = useState(TABS.some((t) => t.id === query.get('tab')) ? query.get('tab') : 'recent');
   const [search, setSearch] = useState('');
   const [starredOnly, setStarredOnly] = useState(false);
-  const [addingFolder, setAddingFolder] = useState(false);
+  const [newFolderAt, setNewFolderAt] = useState(null); // null closed, '' root, 'parent/' a subfolder
+  const [renamingFolder, setRenamingFolder] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [running, setRunning] = useState(null);
   const [moving, setMoving] = useState(null);
@@ -133,12 +134,16 @@ export default function Pipelines({ project, query, session }) {
       New pipeline
     </button>
   );
-  const addFolder = session.can('pipelines.folders.create', project) && (
-    <button type="button" onClick={() => setAddingFolder(true)}>
+  const canCreateFolder = session.can('pipelines.folders.create', project);
+  const addFolder = canCreateFolder && (
+    <button type="button" onClick={() => setNewFolderAt('')}>
       New folder
     </button>
   );
   const canDelete = session.can('pipelines.folders.delete', project);
+  // Rename moves the folders of pipelines the caller may not own, so it needs pipelines.move at All,
+  // the same bar the server sets (DeletePipeline's force delete needs runs.delete at All likewise).
+  const canRenameFolder = session.scope('pipelines.move', project) === 'all';
   const q = search.trim().toLowerCase();
   const found = (list.data?.pipelines ?? []).filter((p) => p.name.toLowerCase().includes(q) && (!starredOnly || stars.isFav(p)));
   const filtering = q !== '' || starredOnly;
@@ -150,6 +155,15 @@ export default function Pipelines({ project, query, session }) {
     session.can('pipelines.move', project) && { label: 'Move to folder', onSelect: () => setMoving(p) },
     { label: 'Copy link', onSelect: () => copyLink(pipeHref(project, p), toast) },
     session.can('pipelines.delete', project) && { label: 'Delete', danger: true, onSelect: () => setRemoving(p) },
+  ].filter(Boolean);
+  // A folder's menu (R61 enriched): Rename and a New folder under it, New pipeline into it, and Delete
+  // for an empty record-backed folder. Each item is gated on its own, so a caller may see some and not
+  // others; a folder with none shows no menu.
+  const folderMenu = (f) => [
+    canRenameFolder && { label: 'Rename', onSelect: () => setRenamingFolder(f.path) },
+    session.can('pipelines.create', project) && { label: 'New pipeline', href: projectPath(project, '/pipelines/new') + '?folder=' + encodeURIComponent(f.path) },
+    canCreateFolder && { label: 'New folder', onSelect: () => setNewFolderAt(f.path + '/') },
+    f.record && canDelete && { label: 'Delete folder', danger: true, onSelect: () => setDeleting(f.path) },
   ].filter(Boolean);
   return (
     <>
@@ -180,7 +194,7 @@ export default function Pipelines({ project, query, session }) {
               ) : tab === 'recent' ? (
                 <Recent project={project} pipelines={shown} stars={stars} />
               ) : (
-                <Tree project={project} node={folderTree(shown, filtering ? [] : d.folders)} open={filtering} stars={stars} menu={menu} onDelete={canDelete ? setDeleting : null} />
+                <Tree project={project} node={folderTree(shown, filtering ? [] : d.folders)} open={filtering} stars={stars} menu={menu} folderMenu={folderMenu} />
               )
             }
           </Panel>
@@ -198,13 +212,26 @@ export default function Pipelines({ project, query, session }) {
           }}
         />
       )}
-      {addingFolder && (
+      {newFolderAt !== null && (
         <NewFolder
           project={project}
-          onClose={() => setAddingFolder(false)}
+          initial={newFolderAt}
+          onClose={() => setNewFolderAt(null)}
           onCreated={(path) => {
-            setAddingFolder(false);
+            setNewFolderAt(null);
             toast(`Folder ${path} created`);
+            list.reload();
+          }}
+        />
+      )}
+      {renamingFolder !== null && (
+        <RenameFolder
+          project={project}
+          path={renamingFolder}
+          onClose={() => setRenamingFolder(null)}
+          onRenamed={(path) => {
+            setRenamingFolder(null);
+            toast(`Folder renamed to ${path}`);
             list.reload();
           }}
         />
@@ -342,10 +369,10 @@ function RecentRow({ project, p }) {
 }
 
 // Tree: the All tab's folders, each a disclosure button, then its pipelines with a star and a menu
-// (R61). open shows every folder, as while searching. A folder a record backs has a menu with Delete
-// when onDelete is set; one that exists only through its pipelines has none (ADR 0025). menu(p) is
-// the pipeline's menu items.
-function Tree({ project, node, open, stars, menu, onDelete }) {
+// (R61). open shows every folder, as while searching. folderMenu(f) is the folder's menu items and
+// menu(p) the pipeline's; a folder whose menu comes back empty shows none. Delete folder is in the
+// folder menu only for a record-backed folder (ADR 0025).
+function Tree({ project, node, open, stars, menu, folderMenu }) {
   const [closed, setClosed] = useState(() => new Set());
   const toggle = (path) => setClosed((c) => new Set(c.has(path) ? [...c].filter((x) => x !== path) : [...c, path]));
   const level = (n, top) => (
@@ -365,9 +392,7 @@ function Tree({ project, node, open, stars, menu, onDelete }) {
                 <Glyph name="folder" />
                 {f.name}
               </button>
-              {f.record && onDelete && (
-                <OverflowMenu label={`More actions for folder ${f.path}`} items={[{ label: 'Delete folder', danger: true, onSelect: () => onDelete(f.path) }]} />
-              )}
+              {folderMenu(f).length > 0 && <OverflowMenu label={`More actions for folder ${f.path}`} items={folderMenu(f)} />}
             </div>
             {expanded && level(f)}
           </li>
@@ -665,8 +690,8 @@ function RunRow({ run: r, names, cols, pinned, items }) {
 
 // NewFolder makes a folder record by path; it exists before any pipeline uses it. The server
 // answers the stored spelling, and a 400 or 409 shows in the dialog.
-function NewFolder({ project, onClose, onCreated }) {
-  const [path, setPath] = useState('');
+function NewFolder({ project, initial = '', onClose, onCreated }) {
+  const [path, setPath] = useState(initial);
   const act = useAction();
   const submit = async () => {
     const res = await act.run(() => api(`/api/projects/${encodeURIComponent(project)}/folders`, { method: 'POST', body: { path: path.trim() } }));
@@ -676,6 +701,27 @@ function NewFolder({ project, onClose, onCreated }) {
     <Dialog title="New folder" onClose={onClose} onSubmit={submit} submitLabel="Create folder" busy={act.busy} error={act.error}>
       <Field label="Path" hint={`Names separated by /, such as web/frontend, up to 8 levels. ${NAME_HINT}`}>
         <input required maxLength={255} value={path} onChange={(e) => setPath(e.target.value)} />
+      </Field>
+    </Dialog>
+  );
+}
+
+// RenameFolder renames the last segment of a folder. The parent stays put (it is a rename, not a
+// move), so only the leaf name is editable; the server moves the records and pipelines in the folder.
+function RenameFolder({ project, path, onClose, onRenamed }) {
+  const parent = path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : '';
+  const [name, setName] = useState(path.slice(parent.length));
+  const act = useAction();
+  const submit = async () => {
+    const res = await act.run(() =>
+      api(`/api/projects/${encodeURIComponent(project)}/folders?path=${encodeURIComponent(path)}`, { method: 'PATCH', body: { name: name.trim() } }),
+    );
+    if (res) onRenamed(res.value?.path ?? parent + name.trim());
+  };
+  return (
+    <Dialog title={`Rename folder ${path}`} onClose={onClose} onSubmit={submit} submitLabel="Rename folder" busy={act.busy} error={act.error}>
+      <Field label="Name" hint={parent ? `The new last name of the folder; it stays under ${parent.slice(0, -1)}. ${NAME_HINT}` : `The new folder name. ${NAME_HINT}`}>
+        <input required maxLength={64} value={name} onChange={(e) => setName(e.target.value)} />
       </Field>
     </Dialog>
   );

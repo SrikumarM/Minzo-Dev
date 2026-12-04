@@ -427,6 +427,20 @@ func matrixRows() []matrixRow {
 			f.agent()
 			return "/api/projects/matrix/folders", map[string]string{"path": "p" + f.next()}
 		}},
+		// Rename needs pipelines.move at All (it moves pipelines the caller may not own), so an Own-scoped
+		// caller is refused past the gate, not hidden.
+		{"PATCH", "/api/projects/{p}/folders", "ynynnnyn", func(f *fixtures, _ store.User) (string, any) {
+			f.agent()
+			path := "r" + f.next()
+			err := store.InTx(ctx, f.e.pool, func(tx pgx.Tx) error {
+				_, err := store.CreateFolder(ctx, tx, "matrix", path, 0)
+				return err
+			})
+			if err != nil {
+				f.e.t.Fatal(err)
+			}
+			return "/api/projects/matrix/folders?path=" + path, map[string]string{"name": "r" + f.next()}
+		}},
 		// The record has no creator, so a caller who sees only their own folders does not see it.
 		{"DELETE", "/api/projects/{p}/folders", "ynynnnyh", func(f *fixtures, _ store.User) (string, any) {
 			f.agent()

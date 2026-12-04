@@ -723,9 +723,21 @@ Permission: `pipelines.folders.create`. Stores a folder record.
 
 Errors: `400 bad_request` (a path that breaks the rule, or the project already holds 1,000 records), `403 forbidden` (no `pipelines.folders.create`), `404 not_found` (no such project, or the caller holds no `pipelines.view` in it, so a create can neither write a folder nor probe paths through the `409` text), `409 conflict` (the path exists in any case; names ignore case).
 
+### PATCH /api/projects/{p}/folders?path=
+
+Permission: `pipelines.move`, and at **All** scope — renaming moves the folders of pipelines the caller may not own, so an Own-scoped grant is refused, as the force delete of a pipeline needs `runs.delete` at All. `path` is a query parameter because it holds `/`; the case typed does not matter. Renames the last segment of the folder to the body's `name`, so the new path is the folder's parent plus `name`: a rename, never a move into another folder, which rules out moving a folder into its own subtree.
+
+```json
+{"name": "Platform"}
+```
+
+`name` is one segment, following the pipeline `folder` segment rule (1 to 64 characters from `A-Z`, `a-z`, `0-9`, `.`, `_` and `-` starting with a letter or digit). The rename cascades in one transaction, under the project row's lock, to the folder's own record, the descendant records, and the `folder` of every pipeline at or below the path (matched without case). It works on a folder that only pipelines use, with no record. A rename that only respells the path in another case is allowed. Response `200 OK` with `{"path": "<new path>"}` in the stored spelling. Audited as `folder.rename` (project, from and to).
+
+Errors: `400 bad_request` (no `path`, no `name`, a `name` that breaks the rule, or the new path breaks the folder rule), `403 forbidden` (no `pipelines.move`), `403 own_scope` (`pipelines.move` is held only at Own), `404 not_found` (no record, pipeline or descendant at `path`, or the caller holds no `pipelines.view` in the project), `409 conflict` (a record or pipeline already sits at or below the new path; names ignore case).
+
 ### DELETE /api/projects/{p}/folders?path=
 
-Permission: `pipelines.folders.delete`. Deletes the record at `path`, which is a query parameter because it holds `/`; the case typed does not matter. Only an empty folder is deleted: no pipeline in or below it, and no other record below it. Response `204 No Content`. Audited as `folder.delete` (project and path). A folder cannot be renamed or moved, and one that holds pipelines cannot be deleted ([TD-113](../tech-debt.md#register)).
+Permission: `pipelines.folders.delete`. Deletes the record at `path`, which is a query parameter because it holds `/`; the case typed does not matter. Only an empty folder is deleted: no pipeline in or below it, and no other record below it. Response `204 No Content`. Audited as `folder.delete` (project and path). A folder is renamed with [PATCH](#patch-apiprojectspfolderspath) but not moved into another folder, and one that holds pipelines cannot be deleted ([TD-113](../tech-debt.md#register)).
 
 Errors: `400 bad_request` (no `path`), `403 forbidden` (no `pipelines.folders.delete`), `403 own_scope` (`pipelines.view` is All and `pipelines.folders.delete` is Own, and the record is another user's: the caller sees it but may not delete it), `404 not_found` (no record at `path`, such as a folder only a pipeline uses, or `pipelines.view` is Own and the record is another user's), `409 folder_not_empty` (a pipeline or a child record is below the path).
 

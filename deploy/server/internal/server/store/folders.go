@@ -97,6 +97,63 @@ func DeleteFolder(ctx context.Context, db DB, id int64) error {
 	return affected(db.Exec(ctx, "DELETE FROM pipeline_folders WHERE id = $1", id))
 }
 
+// RenameFolder changes the last segment of folder path to name, so the new path is its parent plus
+// name: a rename, never a move into another folder, which rules out moving a folder into its own
+// subtree. It cascades to the records and the pipelines at or below the path, in the project row's
+// lock so a concurrent create cannot race it (TD-122). Matching ignores case and treats the path as
+// text, not a pattern, like FolderInUse. ErrNotFound: no record, pipeline or descendant record at
+// path. ErrConflict: a record or pipeline already sits at or below the new path, unless the rename
+// only respells the same path in another case. Returns the new path.
+func RenameFolder(ctx context.Context, tx pgx.Tx, project, path, name string) (string, error) {
+	var pid int64
+	if err := tx.QueryRow(ctx, "SELECT id FROM projects WHERE name = $1 FOR NO KEY UPDATE", project).Scan(&pid); err != nil {
+		return "", one(err)
+	}
+	newPath := name
+	if i := strings.LastIndex(path, "/"); i >= 0 {
+		newPath = path[:i+1] + name
+	}
+	// The folder must exist: a record at the path, or a pipeline or a descendant record at or below it.
+	var exists bool
+	if err := tx.QueryRow(ctx, `SELECT
+			EXISTS (SELECT FROM pipeline_folders WHERE project_id = $1 AND lower(path) = lower($2))
+			OR EXISTS (SELECT FROM pipelines WHERE project_id = $1 AND (lower(folder) = lower($2) OR starts_with(lower(folder), lower($2) || '/')))
+			OR EXISTS (SELECT FROM pipeline_folders WHERE project_id = $1 AND starts_with(lower(path), lower($2) || '/'))`,
+		pid, path).Scan(&exists); err != nil {
+		return "", err
+	}
+	if !exists {
+		return "", ErrNotFound
+	}
+	// Unless this only respells the path (same path ignoring case), nothing may already sit at or
+	// below the new path. The '/' guard keeps a sibling with a shared prefix (web vs webapp) clear.
+	if !strings.EqualFold(path, newPath) {
+		var clash bool
+		if err := tx.QueryRow(ctx, `SELECT
+				EXISTS (SELECT FROM pipeline_folders WHERE project_id = $1 AND (lower(path) = lower($2) OR starts_with(lower(path), lower($2) || '/')))
+				OR EXISTS (SELECT FROM pipelines WHERE project_id = $1 AND (lower(folder) = lower($2) OR starts_with(lower(folder), lower($2) || '/')))`,
+			pid, newPath).Scan(&clash); err != nil {
+			return "", err
+		}
+		if clash {
+			return "", ErrConflict
+		}
+	}
+	// Cascade. length(path) is the byte length; nameRule allows ASCII only, so it is the character
+	// count too, and substr(col, length(path)+1) keeps the '/' and the rest after the renamed prefix.
+	for _, q := range []string{
+		`UPDATE pipeline_folders SET path = $2 WHERE project_id = $1 AND lower(path) = lower($3)`,
+		`UPDATE pipeline_folders SET path = $2 || substr(path, length($3) + 1) WHERE project_id = $1 AND starts_with(lower(path), lower($3) || '/')`,
+		`UPDATE pipelines SET folder = $2 WHERE project_id = $1 AND lower(folder) = lower($3)`,
+		`UPDATE pipelines SET folder = $2 || substr(folder, length($3) + 1) WHERE project_id = $1 AND starts_with(lower(folder), lower($3) || '/')`,
+	} {
+		if _, err := tx.Exec(ctx, q, pid, newPath, path); err != nil {
+			return "", err
+		}
+	}
+	return newPath, nil
+}
+
 // CanonicalFolder returns folder with each segment in the first spelling the project uses for
 // that path without case: its folder records first, then the folders of its pipelines. A segment
 // with no such path stays as typed (ADR 0025).

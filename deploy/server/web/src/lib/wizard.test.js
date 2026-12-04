@@ -10,7 +10,7 @@ const q = (s) => new URLSearchParams(s);
 
 test('the query is the state: parse and build round-trip, and the first step has no step key', () => {
   const s = parse(q('step=configure&connection=web-git&repo=team%2Fweb&branch=main'));
-  assert.deepEqual(s, { step: 'configure', connection: 'web-git', repo: 'team/web', branch: 'main', template: '', path: '' });
+  assert.deepEqual(s, { step: 'configure', connection: 'web-git', repo: 'team/web', branch: 'main', template: '', path: '', folder: '' });
   assert.equal(build(s), '?step=configure&connection=web-git&repo=team%2Fweb&branch=main');
   assert.equal(build(parse(q(''))), '');
   assert.equal(parse(q('step=nonsense')).step, 'connect');
@@ -31,11 +31,16 @@ test('guard shows the furthest step what is chosen allows', () => {
 
 test('choosing an earlier value clears what depended on it, a branch keeps the template', () => {
   const s = parse(q('step=review&connection=a&repo=r&branch=main&template=existing&path=x.yml'));
-  assert.deepEqual(choose(s, { connection: 'b' }), { step: 'review', connection: 'b', repo: '', branch: '', template: '', path: '' });
-  assert.deepEqual(choose(s, { repo: 'r2', branch: 'dev' }), { step: 'review', connection: 'a', repo: 'r2', branch: 'dev', template: '', path: '' });
+  assert.deepEqual(choose(s, { connection: 'b' }), { step: 'review', connection: 'b', repo: '', branch: '', template: '', path: '', folder: '' });
+  assert.deepEqual(choose(s, { repo: 'r2', branch: 'dev' }), { step: 'review', connection: 'a', repo: 'r2', branch: 'dev', template: '', path: '', folder: '' });
   assert.equal(choose(s, { branch: 'dev' }).template, 'existing');
   assert.equal(choose(s, { template: 'go' }).path, '');
   assert.equal(choose(s, { connection: 'a' }).repo, 'r'); // the same value clears nothing
+  // folder is carried in the address and never cleared by a connection or repo change.
+  const withFolder = parse(q('folder=Platform'));
+  assert.equal(withFolder.folder, 'Platform');
+  assert.equal(build(withFolder), '?folder=Platform');
+  assert.equal(choose(withFolder, { connection: 'b', repo: 'r' }).folder, 'Platform');
 });
 
 test('the pipeline name defaults to the repository name, 1 to 100 characters', () => {

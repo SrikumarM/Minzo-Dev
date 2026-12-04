@@ -24,7 +24,7 @@ export default function Review({ project, state, pipelines, mayQueue, onBranch }
   const existing = state.template === 'existing';
   const [path, setPath] = useState(existing ? state.path : DEFAULT_PATH);
   const [name, setName] = useState(() => defaultName(state.repo));
-  const [folder, setFolder] = useState('');
+  const [folder, setFolder] = useState(state.folder || '');
   const key = editKey(project, state.template, existing ? state.path : DEFAULT_PATH);
   const [edited, setEdited] = useState(() => loadEdit(key));
   const [editing, setEditing] = useState(false);
@@ -138,7 +138,7 @@ export default function Review({ project, state, pipelines, mayQueue, onBranch }
             {saving.error.message}
           </p>
         )}
-        <FolderPicker project={project} value="" onChange={setFolder} pipelines={pipelines} />
+        <FolderPicker project={project} value={state.folder || ''} onChange={setFolder} pipelines={pipelines} />
         <Field label="YAML path" hint={existing ? 'The file to run, from the root of the repository.' : 'Where you will commit the file.'}>
           <input value={path} autoComplete="off" spellCheck={false} onChange={(e) => setPath(e.target.value)} />
         </Field>

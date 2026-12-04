@@ -13,8 +13,10 @@ export const STEPS = [
 
 // The chosen values in the order they depend on each other: a change to one clears those after it
 // in CLEARS (a new connection means another repository), but a new branch keeps the template.
-const KEYS = ['connection', 'repo', 'branch', 'template', 'path'];
-const CLEARS = { connection: KEYS.slice(1), repo: KEYS.slice(2), template: ['path'] };
+// folder is carried along (so "New pipeline" from a folder's menu lands with that folder preset in
+// the Review step) but it gates no step and nothing clears it, so it stays out of CLEARS and reached.
+const KEYS = ['connection', 'repo', 'branch', 'template', 'path', 'folder'];
+const CLEARS = { connection: ['repo', 'branch', 'template', 'path'], repo: ['branch', 'template', 'path'], template: ['path'] };
 
 // parse reads the address's query into the wizard's state; a missing value is ''.
 export function parse(query) {
