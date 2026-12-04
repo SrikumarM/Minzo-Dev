@@ -13,6 +13,7 @@ import {
   Archive,
   Cable,
   Check,
+  CircleAlert,
   ChevronDown,
   ChevronRight,
   Copy,
@@ -81,6 +82,7 @@ const GLYPHS = {
   account: CircleUser,
   search: Search,
   more: Ellipsis,
+  alert: CircleAlert,
   close: X,
   menu: Menu,
   // the sidebar's rail switch: panel-left narrows it to the rail, panel-right widens it again

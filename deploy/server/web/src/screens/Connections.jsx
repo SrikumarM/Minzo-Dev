@@ -3,7 +3,7 @@
 // Connections (docs/web-ui.md section 11): the project's connections, created and edited in a
 // dialog. auth and the webhook secret are write-only: the edit form shows "Set" with Replace and
 // never a value.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 import { AUTH, CLOUD_PROVIDERS, GIT_KINDS, PROVIDER_FIELDS, PROVIDER_LABELS, connectionBody, kindGroups, kindOf } from '../lib/admin.js';
 import { useAction, usePoll } from '../hooks.js';
@@ -11,7 +11,10 @@ import { CopyButton } from '../ui/Copy.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
 import { Chip } from '../ui/Chip.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
+import { Glyph } from '../ui/Glyph.jsx';
+import { Icon } from '../ui/Icon.jsx';
 import { OverflowMenu } from '../ui/OverflowMenu.jsx';
+import { Popover } from '../ui/Popover.jsx';
 import { CHECK, Field, LABEL } from '../ui/Field.jsx';
 import { Empty } from '../ui/Empty.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
@@ -106,7 +109,7 @@ export default function Connections({ project, session }) {
                     {webhooked(c.triggerMode) ? (
                       <span className="grid justify-items-start gap-1">
                         <span className="font-mono text-xs break-all">{c.webhookUrl}</span>
-                        <CopyButton text={c.webhookUrl} label={`Copy webhook URL of ${c.name}`} />
+                        <CopyButton text={c.webhookUrl} label={`Copy webhook URL of ${c.name}`} icon />
                       </span>
                     ) : (
                       dash
@@ -177,8 +180,10 @@ function PollHealth({ c }) {
   if (!s || c.triggerMode === 'webhook') return dash;
   if (s.lastError) return <Problem label="Poll failed" text={s.lastError} />;
   if (!s.lastPollAt) return <span className="text-ink-2">Not polled yet</span>;
+  // Healthy: a green lamp beside the time, so success reads at a glance (the colour never stands alone).
   return (
-    <span className="text-sm whitespace-nowrap">
+    <span className="inline-flex items-center gap-1.5 text-sm whitespace-nowrap">
+      <Icon name="succeeded" size={13} />
       Last poll <Time iso={s.lastPollAt} />
     </span>
   );
@@ -191,15 +196,37 @@ function StatusHealth({ c }) {
     const stopped = s.stopped ? ` ${s.stopped} ${s.stopped === 1 ? 'status' : 'statuses'} stopped.` : '';
     return <Problem label="Status post failed" text={s.lastError + stopped} />;
   }
-  return <span>Delivering</span>;
+  return <Chip lamp="succeeded">Delivering</Chip>;
 }
 
+// Problem: an error's short label in the red status tone with a "!" button; clicking it opens a
+// popover with the full message and an X to close, so a long error never crowds the row.
 function Problem({ label, text }) {
+  const btn = useRef(null);
+  const [open, setOpen] = useState(false);
   return (
-    <span className="grid justify-items-start gap-1">
-      <Chip lamp="issues">{label}</Chip>
-      <span className="font-mono text-xs break-words text-ink-2">{text}</span>
-    </span>
+    <>
+      <button
+        ref={btn}
+        type="button"
+        className="inline-flex items-center gap-1 text-sm font-semibold text-bad"
+        aria-label={`${label}. Show the error`}
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        <Glyph name="alert" size={15} />
+        {label}
+      </button>
+      <Popover open={open} anchor={btn} onClose={() => setOpen(false)} align="start" limit={320} className="max-w-sm p-3">
+        <div className="flex items-start justify-between gap-2">
+          <span className="font-semibold text-bad">{label}</span>
+          <button type="button" className="icon" aria-label="Close" onClick={() => setOpen(false)}>
+            <Glyph name="close" />
+          </button>
+        </div>
+        <p className="mt-1.5 font-mono text-xs break-words whitespace-pre-wrap text-ink-2">{text}</p>
+      </Popover>
+    </>
   );
 }
 
