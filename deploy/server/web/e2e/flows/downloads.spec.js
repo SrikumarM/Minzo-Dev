@@ -50,7 +50,8 @@ test('a package row shows platform, version, size, SHA-256 with Copy, and a Down
   await expect(row.getByRole('link', { name: 'Download minzo-client-linux-amd64' })).toHaveAttribute('href', '/download/minzo-client-linux-amd64');
   await row.getByRole('button', { name: 'Copy SHA-256 of minzo-client-linux-amd64' }).click();
   await expect(row.getByRole('status')).toHaveText('Copied');
-  await expect(page.getByRole('row', { name: /install-agent\.ps1/ })).toContainText('Windows');
+  // The install scripts are fetched by the Quick install commands, so the table lists binaries only.
+  await expect(page.getByRole('row', { name: /install-agent\.ps1/ })).toHaveCount(0);
   // The commands on the Quick install tab use the configured server address from the same listing.
   await page.goto('/agents/binaries/install');
   await expect(page.getByLabel('Linux (run as root) install commands', { exact: true })).toContainText('https://ci.example.test/download/install-agent.sh');
@@ -89,7 +90,7 @@ test('the Versions tab uploads an agent file, lists it and deletes it', async ({
   // The 409 on a re-upload is not driven here: the refused request logs a console error, which
   // this harness treats as a failure. It is covered by TestUploadAgentVersion.
 
-  await row.getByRole('button', { name: 'Delete version 9.9.0' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Delete version' }).click();
+  await row.getByRole('button', { name: 'Delete minzo-client-linux-amd64 of version 9.9.0' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete file' }).click();
   await expect(page.getByText('No agent version has been uploaded.')).toBeVisible();
 });
