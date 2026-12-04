@@ -217,6 +217,65 @@ export function poolDeletionBlocker(u, scope) {
     .join(' ');
 }
 
+// projectDeletionItems are the sentences of what deleting a project destroys, from its delete
+// preview, each left out when its count is zero; size reads a byte count.
+export function projectDeletionItems(u, size) {
+  const stored = [u.artifactBytes > 0 && `artifacts ${size(u.artifactBytes)}`, u.cacheBytes > 0 && `caches ${size(u.cacheBytes)}`].filter(Boolean);
+  const targets = u.resources.map((r) => `${r.environment}/${r.name}`);
+  return [
+    u.pipelines > 0 &&
+      `${count(u.pipelines, 'pipeline')} with ${count(u.runs, 'run')}, their logs, test results and deployment history${stored.length > 0 ? ` (${names(stored)})` : ''}`,
+    u.environments > 0 && `${count(u.environments, 'environment')} with their approval checks and locks`,
+    targets.length > 0 && `Deployment ${targets.length === 1 ? 'target' : 'targets'} ${names(targets)}: the ${count(targets.length, 'agent')} ${targets.length === 1 ? 'keeps' : 'keep'} running, without ${targets.length === 1 ? 'that target' : 'those targets'}`,
+    u.connections > 0 && `${count(u.connections, 'connection')} with their repositories and sealed credentials`,
+    u.variableGroups > 0 && `${count(u.variableGroups, 'variable group')} with their secrets`,
+    u.secureFiles > 0 && `${count(u.secureFiles, 'secure file')}`,
+    u.folders > 0 && `${count(u.folders, 'pipeline folder')}`,
+    u.channels > 0 && `${count(u.channels, 'notification channel')} of this project, with their subscriptions`,
+    u.roleUsers > 0 &&
+      `${count(u.roleUsers, 'user')} ${u.roleUsers === 1 ? 'loses' : 'lose'} their role here` +
+        (u.onlyHereUsers.length > 0 ? `; ${names(u.onlyHereUsers)} ${u.onlyHereUsers.length === 1 ? 'holds' : 'hold'} no other role and ${u.onlyHereUsers.length === 1 ? 'loses' : 'lose'} all access` : ''),
+    u.libraries > 0 && `${count(u.libraries, 'template library')} ${u.libraries === 1 ? 'stops' : 'stop'} applying to this project`,
+    u.syncConnections.length > 0 &&
+      `Template ${u.syncConnections.length === 1 ? 'library' : 'libraries'} ${names(u.syncConnections)} ${u.syncConnections.length === 1 ? 'loses' : 'lose'} the git sync that read a connection of this project`,
+    u.ssoMappings > 0 && `${count(u.ssoMappings, 'SSO group mapping')} naming this project`,
+    'The audit log keeps the history of all of it',
+  ].filter(Boolean);
+}
+
+// projectDeletionBlocker says what keeps a project's delete from running, or '' when nothing does:
+// an unfinished run, a run elsewhere still reading its artifacts, a run that has just finished, or
+// a permission at All scope the delete needs. It is the server's rule (api/projects.go), so the
+// dialog refuses before the call: scope(perm, project) is the caller's scope there, and a project
+// role replaces the global one, so the project must be passed for the project-judged ones.
+export function projectDeletionBlocker(u, scope, project) {
+  const needs = [
+    [u.pipelines, 'pipelines.delete', project],
+    [u.runs, 'runs.delete', project],
+    [u.connections, 'connections.delete', project],
+    [u.environments, 'environments.edit', project],
+    [u.resources.length, 'environments.resources.edit', project],
+    [u.variableGroups, 'variablegroups.delete', project],
+    [u.secureFiles, 'securefiles.delete', project],
+    [u.folders, 'pipelines.folders.delete', project],
+    [u.channels, 'notifications.edit', project],
+    [u.roleUsers, 'users.edit', undefined],
+    [u.libraries + u.syncConnections.length, 'templates.edit', undefined],
+  ]
+    .filter(([n, perm, where]) => n > 0 && scope(perm, where) !== 'all')
+    .map(([, perm]) => perm);
+  return [
+    u.activeRuns > 0 &&
+      `${u.activeRuns === 1 ? '1 run of this project has' : `${u.activeRuns} runs of this project have`} not finished. Cancel ${u.activeRuns === 1 ? 'it or wait until it finishes' : 'them or wait until they finish'}, then delete the project.`,
+    u.downstreamActive > 0 &&
+      `${count(u.downstreamActive, 'run')} of other projects still ${u.downstreamActive === 1 ? 'reads' : 'read'} its artifacts (unfinished, or a redeploy source). Wait until ${u.downstreamActive === 1 ? 'it finishes' : 'they finish'}, or delete their redeploy runs first.`,
+    u.finishing > 0 && 'A run of this project has just finished. Try again in a moment.',
+    needs.length > 0 && `Deleting this project needs ${names(needs)} at All scope, which you do not hold.`,
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
 // runDeletionItems are the sentences of what deleting one run loses, from its delete preview; size
 // reads a byte count.
 export function runDeletionItems(d, size) {

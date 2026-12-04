@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deletionItems, pipelineDeletionBlocker, poolDeletionBlocker, poolDeletionItems, poolInUse, runDeletionBlocker, runDeletionItems } from './pipelines.js';
+import { deletionItems, pipelineDeletionBlocker, poolDeletionBlocker, poolDeletionItems, poolInUse, projectDeletionBlocker, projectDeletionItems, runDeletionBlocker, runDeletionItems } from './pipelines.js';
 
 const size = (n) => `${n} B`;
 
@@ -104,4 +104,85 @@ test('runDeletionBlocker says what to do for each blocker', () => {
   assert.equal(runDeletionBlocker({ ...bare, redeployRuns: [5, 7] }), 'Redeploy runs #5, #7 were made from this run. Delete them first.');
   assert.match(runDeletionBlocker({ ...bare, downstreamActive: true }), /^Runs of other pipelines still read its artifacts/);
   assert.equal(runDeletionBlocker({ ...bare, finishing: true }), 'The run has just finished. Try again in a moment.');
+});
+
+const bareProject = {
+  pipelines: 0,
+  runs: 0,
+  environments: 0,
+  resources: [],
+  connections: 0,
+  variableGroups: 0,
+  secureFiles: 0,
+  folders: 0,
+  channels: 0,
+  artifactBytes: 0,
+  cacheBytes: 0,
+  roleUsers: 0,
+  onlyHereUsers: [],
+  libraries: 0,
+  syncConnections: [],
+  ssoMappings: 0,
+  activeRuns: 0,
+  downstreamActive: 0,
+  finishing: 0,
+};
+
+test('projectDeletionItems lists only what the preview counts, and always the audit log', () => {
+  assert.deepEqual(projectDeletionItems(bareProject, size), ['The audit log keeps the history of all of it']);
+  const items = projectDeletionItems(
+    {
+      ...bareProject,
+      pipelines: 2,
+      runs: 7,
+      artifactBytes: 10,
+      cacheBytes: 5,
+      environments: 1,
+      resources: [{ environment: 'production', agent: 'web-01', name: 'web-01' }],
+      connections: 1,
+      variableGroups: 2,
+      secureFiles: 1,
+      folders: 3,
+      channels: 1,
+      roleUsers: 2,
+      onlyHereUsers: ['c.tan'],
+      libraries: 1,
+      syncConnections: ['shared-templates'],
+      ssoMappings: 1,
+    },
+    size,
+  );
+  assert.deepEqual(items, [
+    '2 pipelines with 7 runs, their logs, test results and deployment history (artifacts 10 B, caches 5 B)',
+    '1 environment with their approval checks and locks',
+    'Deployment target production/web-01: the 1 agent keeps running, without that target',
+    '1 connection with their repositories and sealed credentials',
+    '2 variable groups with their secrets',
+    '1 secure file',
+    '3 pipeline folders',
+    '1 notification channel of this project, with their subscriptions',
+    '2 users lose their role here; c.tan holds no other role and loses all access',
+    '1 template library stops applying to this project',
+    'Template library shared-templates loses the git sync that read a connection of this project',
+    '1 SSO group mapping naming this project',
+    'The audit log keeps the history of all of it',
+  ]);
+});
+
+test('projectDeletionBlocker names the run blockers and the permissions missing at All', () => {
+  const all = () => 'all';
+  assert.equal(projectDeletionBlocker({ ...bareProject, pipelines: 1, runs: 2, roleUsers: 1 }, all, 'platform'), '');
+  assert.match(projectDeletionBlocker({ ...bareProject, activeRuns: 1 }, all, 'platform'), /^1 run of this project has not finished/);
+  const both = projectDeletionBlocker({ ...bareProject, downstreamActive: 2, finishing: 1 }, all, 'platform');
+  assert.match(both, /^2 runs of other projects still read its artifacts/);
+  assert.match(both, /A run of this project has just finished\./);
+  // A project role replaces the global one, so the project-judged permissions are asked in the project.
+  const scope = (perm, where) => (perm === 'runs.delete' && where === 'platform' ? 'own' : perm === 'users.edit' ? undefined : 'all');
+  assert.equal(
+    projectDeletionBlocker({ ...bareProject, pipelines: 1, runs: 1, roleUsers: 1 }, scope, 'platform'),
+    'Deleting this project needs runs.delete, users.edit at All scope, which you do not hold.',
+  );
+  // users.edit and templates.edit are judged globally: the project must not be passed for them.
+  const global = (perm, where) => (perm === 'users.edit' || perm === 'templates.edit' ? (where === undefined ? 'all' : 'none') : 'all');
+  assert.equal(projectDeletionBlocker({ ...bareProject, roleUsers: 1, libraries: 1 }, global, 'platform'), '');
 });

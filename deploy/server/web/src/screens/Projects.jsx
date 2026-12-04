@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Projects (plan R13): every project the caller can see, and New project in a dialog. A new
-// project reaches the project switcher at once, because the session is read again. NewProject is
-// also the dialog of the "No projects yet" page.
+// Projects (plan R13): every project the caller can see, New project in a dialog, and Delete
+// project in each row's menu. A new or deleted project reaches the project switcher at once,
+// because the session is read again. NewProject is also the dialog of the "No projects yet" page.
 import { useState } from 'react';
 import { api } from '../lib/api.js';
 import { everyPage } from '../lib/dashboard.js';
 import { NAME_HINT } from '../lib/names.js';
-import { useAction, usePoll } from '../hooks.js';
+import { projectDeletionBlocker, projectDeletionItems } from '../lib/pipelines.js';
+import { bytes } from '../lib/run.js';
+import { useAction, usePoll, useSession } from '../hooks.js';
+import { DangerDelete } from '../ui/DangerDelete.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
 import { Field } from '../ui/Field.jsx';
+import { OverflowMenu } from '../ui/OverflowMenu.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
 import { Pager } from '../ui/Pager.jsx';
 import { Panel } from '../ui/Panel.jsx';
@@ -22,7 +26,9 @@ export default function Projects({ session }) {
   const projects = usePoll(() => everyPage('/api/projects'), 15000);
   const [search, setSearch] = useState('');
   const [creating, setCreating] = useState(false);
+  const [removing, setRemoving] = useState(null);
   const toast = useToast();
+  const canDelete = session.can('projects.delete');
   const q = search.trim().toLowerCase();
   const shown = (d) => d.items.filter((p) => p.name.toLowerCase().includes(q));
   const newProject = session.can('projects.create') && (
@@ -49,7 +55,7 @@ export default function Projects({ session }) {
         {(d) => (
           <Pager items={shown(d)} pkey="projects">
             {(rows) => (
-          <Table label="Projects" head={['Name', { label: 'Created', num: true }]}>
+          <Table label="Projects" head={['Name', { label: 'Created', num: true }, '']}>
             {rows.map((p) => (
               <tr key={p.id}>
                 <td>
@@ -60,6 +66,11 @@ export default function Projects({ session }) {
                 <td className="num text-sm text-ink-2">
                   <Time iso={p.createdAt} />
                 </td>
+                <td className="w-px text-right whitespace-nowrap">
+                  {canDelete && (
+                    <OverflowMenu label={`More actions for project ${p.name}`} items={[{ label: 'Delete project', danger: true, onSelect: () => setRemoving(p) }]} />
+                  )}
+                </td>
               </tr>
             ))}
           </Table>
@@ -68,7 +79,49 @@ export default function Projects({ session }) {
         )}
       </Panel>
       {creating && <NewProject onClose={created} />}
+      {removing && (
+        <DeleteProject
+          project={removing}
+          onClose={(done) => {
+            setRemoving(null);
+            if (!done) return;
+            toast(`Project ${removing.name} deleted`);
+            projects.reload();
+            session.reload();
+          }}
+        />
+      )}
     </>
+  );
+}
+
+// DeleteProject reads what the project holds first, then asks for its name. Unlike a pool there is
+// no plain confirmation even for an empty project: a project delete is the widest destruction in
+// the product, so it always confirms by name. Unfinished runs, a run elsewhere still reading its
+// artifacts and a missing All-scope permission all block it, and a preview that fails shows its error.
+function DeleteProject({ project, onClose }) {
+  const session = useSession();
+  const path = `/api/projects/${project.id}`;
+  const preview = usePoll(() => api(`${path}/delete-preview`), undefined, [path]);
+  if (preview.loading) return null;
+  const u = preview.data;
+  if (!u) {
+    return (
+      <Dialog size="sm" title={`Delete project ${project.name}?`} onClose={() => onClose(false)} error={preview.error}>
+        <p>What the delete would remove could not be read.</p>
+      </Dialog>
+    );
+  }
+  return (
+    <DangerDelete
+      title={`Delete project ${project.name} and everything in it`}
+      name={project.name}
+      items={projectDeletionItems(u, bytes)}
+      blocker={projectDeletionBlocker(u, (perm, where) => session.scope(perm, where), project.name)}
+      path={path}
+      label="Delete project"
+      onClose={onClose}
+    />
   );
 }
 
