@@ -434,6 +434,7 @@ function SyncDialog({ projects, base, l, dirty, onClose, onDone }) {
   // The branch's folders that hold YAML files; a pull picks one of them, a push may also name a new one.
   const [found, setFound] = useState({ state: 'idle', folders: [] });
   const [pullFolder, setPullFolder] = useState(l.sync ? l.sync.folder : null); // null: none chosen; '' is the root
+  const [folderOpen, setFolderOpen] = useState(false); // push: the inline folder-suggestion list is showing
   const act = useAction();
   const set = (patch) => setForm({ ...form, ...patch });
   const project = form.project;
@@ -588,16 +589,45 @@ function SyncDialog({ projects, base, l, dirty, onClose, onDone }) {
       )}
       {push ? (
         <Field label="Folder" hint="An existing folder or a new one. Leave empty for the root.">
-          <input className="font-mono" list="sync-folders" value={form.folder} placeholder="ci" onChange={(e) => set({ folder: e.target.value })} />
-          <datalist id="sync-folders">
-            {found.folders
-              .filter((f) => f.path)
-              .map((f) => (
-                <option key={f.path} value={f.path}>
-                  {files(f.files)}
-                </option>
-              ))}
-          </datalist>
+          <div className="relative">
+            <input
+              className="font-mono"
+              value={form.folder}
+              placeholder="ci"
+              autoComplete="off"
+              onChange={(e) => {
+                set({ folder: e.target.value });
+                setFolderOpen(true);
+              }}
+              onFocus={() => setFolderOpen(true)}
+              onBlur={() => setFolderOpen(false)}
+            />
+            {folderOpen &&
+              (() => {
+                const q = form.folder.trim().toLowerCase();
+                const hits = found.folders.filter((f) => f.path && f.path.toLowerCase().includes(q));
+                return hits.length ? (
+                  <ul className="mt-1 max-h-44 overflow-y-auto rounded-ctl border border-edge bg-panel p-1" role="listbox" aria-label="Existing folders">
+                    {hits.map((f) => (
+                      <li key={f.path}>
+                        <button
+                          type="button"
+                          className="flex w-full items-center justify-between gap-2 rounded-chip px-2.5 py-1.5 text-left font-mono text-sm hover:bg-tint"
+                          onMouseDown={(e) => e.preventDefault()} // keep focus so the click lands before blur
+                          onClick={() => {
+                            set({ folder: f.path });
+                            setFolderOpen(false);
+                          }}
+                        >
+                          <span className="break-all">{f.path}</span>
+                          <span className="shrink-0 font-sans text-ink-2">{files(f.files)}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null;
+              })()}
+          </div>
         </Field>
       ) : found.state === 'ready' && found.folders.length > 0 ? (
         <div className="mb-3.5">
