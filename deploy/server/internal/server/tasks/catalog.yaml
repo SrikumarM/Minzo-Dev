@@ -48,7 +48,7 @@ tasks:
   - {name: InstallTaskNodeRunner, major: 1, tier: Dep, category: Utility}
   - {name: LoadBalancerMembership, major: 1, tier: Dep, category: Utility}
   - {name: ComposeServices, major: 1, tier: T1, category: Build}
-  - {name: Container, major: 1, tier: T1, category: Build}
+  - {name: Docker, major: 1, tier: T1, category: Build}
   - {name: DotNetCli, major: 1, tier: T2, category: Build}
   - {name: GoCli, major: 1, tier: T2, category: Build}
   - {name: GradleBuild, major: 1, tier: T2, category: Build}

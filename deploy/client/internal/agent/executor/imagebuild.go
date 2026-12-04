@@ -15,7 +15,7 @@ import (
 )
 
 // ImageBuild@1 and ImageStructureTest@1 of batch T3-2 (docs/tasks/ImageBuild.md and
-// ImageStructureTest.md, ADR 0028). Both log in as Container@1 does: the registry
+// ImageStructureTest.md, ADR 0028). Both log in as Docker@1 does: the registry
 // connection's entry goes into the job's docker config, and no docker login runs (docker.go).
 func init() {
 	taskRunners["ImageBuild@1"] = runImageBuild

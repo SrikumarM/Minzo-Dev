@@ -51,7 +51,7 @@ uses it to rename tasks. It is the only place, together with
 | 8 | AzureIoTEdge@2 | EdgeModules@1 | Build | Cloud | |
 | 9 | CMake@1 | CMakeBuild@1 | Build | T3 | |
 | 10 | ContainerBuild@0 | ImageBuild@1 | Build | T3 | |
-| 11 | Docker@2 | Container@1 | Build | T1 | |
+| 11 | Docker@2 | Docker@1 | Build | T1 | |
 | 12 | DockerCompose@1 | ComposeServices@1 | Build | T1 | |
 | 13 | DownloadGitHubNugetPackage@1 | GitHostNuGetDownload@1 | Build | Dep | use `NuGetCli@1` |
 | 14 | Go@0 | GoCli@1 | Build | T2 | |

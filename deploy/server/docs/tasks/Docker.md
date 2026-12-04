@@ -1,11 +1,11 @@
-# Container@1
+# Docker@1
 
 > Status: implemented in milestone M12.
 
 > Tier: T1. Implemented in v1.
 
-> Formerly `ContainerImage@1`. That name still compiles, as `Container@1` with a warning
-> (ADR 0053).
+> Formerly `Container@1` (ADR 0064), and before that `ContainerImage@1` (ADR 0053). `ContainerImage@1`
+> still compiles, as `Docker@1` with a warning; `Container@1` does not.
 
 ## Purpose
 
@@ -91,7 +91,7 @@ jobs:
   - job: Image
     pool: linux-docker-builds
     steps:
-      - task: Container@1
+      - task: Docker@1
         displayName: Build & push
         inputs:
           command: buildAndPush
@@ -107,7 +107,7 @@ Build with a build argument, then push in a separate step:
 
 ```yaml
 steps:
-  - task: Container@1
+  - task: Docker@1
     displayName: Build
     inputs:
       command: build
@@ -117,7 +117,7 @@ steps:
       buildContext: src
       arguments: --build-arg APP_VERSION=$(Build.BuildNumber)
       tags: $(Build.BuildNumber)
-  - task: Container@1
+  - task: Docker@1
     displayName: Push
     inputs:
       command: push
@@ -130,13 +130,13 @@ Stop and start a container on a deployment target:
 
 ```yaml
 steps:
-  - task: Container@1
+  - task: Docker@1
     displayName: Stop worker
     inputs:
       command: stop
       container: orders-worker
   - bash: ./migrate.sh
-  - task: Container@1
+  - task: Docker@1
     displayName: Start worker
     inputs:
       command: start

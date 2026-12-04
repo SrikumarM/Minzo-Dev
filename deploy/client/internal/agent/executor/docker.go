@@ -23,7 +23,7 @@ import (
 	"minzo.dev/minzo/internal/protocol"
 )
 
-// Container@1 and ComposeServices@1 drive the docker and docker compose CLIs (R15 to R17).
+// Docker@1 and ComposeServices@1 drive the docker and docker compose CLIs (R15 to R17).
 // Every command line comes from a pure builder (KTD1), and every command runs with the job's own
 // docker config (KTD8).
 

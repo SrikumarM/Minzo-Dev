@@ -7,7 +7,7 @@
 ## Purpose
 
 Puts a chosen version of the docker CLI on the agent, so later steps in the job, such as
-`Container@1`, use that client. It installs the client only, not a docker daemon.
+`Docker@1`, use that client. It installs the client only, not a docker daemon.
 
 ## Platforms & demands
 
@@ -56,7 +56,7 @@ None.
    complete, so a partial copy is never used. The engine and its helpers in the same archive
    are left out.
 6. Prepend the folder that holds `docker` to `PATH` for the later steps of the job.
-   `Container@1`, `ComposeServices@1`, `ImageBuild@1` and `ImageStructureTest@1` look
+   `Docker@1`, `ComposeServices@1`, `ImageBuild@1` and `ImageStructureTest@1` look
    `docker` up on the step's `PATH`, so they run this client.
 7. The task fails when the version does not exist in the channel, when `nightly` is asked for
    on Windows, or when the download fails.

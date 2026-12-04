@@ -154,7 +154,7 @@ func notationVersion(ctx context.Context, s *stepRun, spec string) (string, erro
 
 // verifyImages runs notation verify for each of artifactRefs with a notation configuration of the
 // step's own, which holds trustPolicy and trustStore. Registry credentials come from the docker
-// config in DOCKER_CONFIG, which Container@1 login sets for the rest of the job, or the
+// config in DOCKER_CONFIG, which Docker@1 login sets for the rest of the job, or the
 // agent user's own.
 func verifyImages(s *stepRun) (string, error) {
 	var refs []string
@@ -168,7 +168,7 @@ func verifyImages(s *stepRun) (string, error) {
 	}
 	if len(refs) == 0 {
 		// shortcut: the image of an earlier push is not used, because the agent does not record
-		// pushes; record ImageBuild@1 and Container@1 push digests when pipelines need it (TD-201)
+		// pushes; record ImageBuild@1 and Docker@1 push digests when pipelines need it (TD-201)
 		return "", errors.New("artifactRefs is required: the agent does not track image pushes")
 	}
 	policy, err := inputPath(s, "trustPolicy")

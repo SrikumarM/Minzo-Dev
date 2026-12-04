@@ -47,7 +47,9 @@ var removed = map[string]string{
 // renamed maps each task name that earlier catalogues used to its current name, so a pipeline
 // that still names it compiles as the new task, with a warning (ADR 0053).
 var renamed = map[string]string{
-	"ContainerImage": "Container",
+	// Container@1 became Docker@1 (ADR 0064); its own former name ContainerImage@1 (ADR 0053) now
+	// resolves straight to Docker. Container@1 itself is not aliased: it no longer compiles.
+	"ContainerImage": "Docker",
 }
 
 // Task is one catalogue entry.

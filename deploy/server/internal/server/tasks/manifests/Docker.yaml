@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
-# Written from docs/tasks/Container.md. Keep the two in step.
-name: Container
+# Written from docs/tasks/Docker.md. Keep the two in step.
+name: Docker
 version: 1.0.0
-friendlyName: Container images
+friendlyName: Docker
 description: Wraps the docker CLI to build, push, start and stop images and containers, and to log in to a registry through a registry connection.
 category: Build
 pools: [agent]

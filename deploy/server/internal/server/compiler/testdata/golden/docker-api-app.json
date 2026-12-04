@@ -79,7 +79,7 @@
               "enabled": true,
               "timeoutInMinutes": 0,
               "retryCountOnTaskFailure": 0,
-              "task": "Container",
+              "task": "Docker",
               "major": 1,
               "version": "1.0.0",
               "inputs": {

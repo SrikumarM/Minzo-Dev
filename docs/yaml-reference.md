@@ -767,7 +767,7 @@ Demands are matched against each agent's capabilities: the detected ones, values
 [agents.md](agents.md#concepts), which lists the detected capabilities). Names, the `-equals`
 operator and values ignore case. A demand in any other form never matches.
 Some tasks add demands on their own, as their pages list under "Automatic demands": `bash` for
-`BashScript@1`, `docker` for `Container@1` and `ComposeServices@1`, and
+`BashScript@1`, `docker` for `Docker@1` and `ComposeServices@1`, and
 `Agent.OS -equals Windows` for `IISSiteDeploy@1` and `IISSiteManage@1`. Since M12 the server adds
 them to every dispatch of the job that any agent of the pool may claim. A dispatch pinned to one
 deployment target or hook agent gets none, so a wrong target fails at the step instead of

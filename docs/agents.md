@@ -71,7 +71,7 @@ Demands come from three places:
    ```
 
 2. Task manifests (`demands:` in `task.yaml`). See [plugin-sdk.md](plugin-sdk.md).
-3. Automatic demands from the task manifests: `bash` for `BashScript@1` (Git for Windows on Windows), `docker` for `Container@1` and `ComposeServices@1`, and `Agent.OS -equals Windows` for the IIS tasks. Since M12 the server adds them to every dispatch that any agent of the pool may claim; a dispatch pinned to one deployment target or hook agent gets none. A demand that depends on an input value, such as `pwsh`, is not added ([TD-74](tech-debt.md#register)), so list it in `pool.demands` on a mixed pool. See [tasks/README.md](tasks/README.md#calling-a-task).
+3. Automatic demands from the task manifests: `bash` for `BashScript@1` (Git for Windows on Windows), `docker` for `Docker@1` and `ComposeServices@1`, and `Agent.OS -equals Windows` for the IIS tasks. Since M12 the server adds them to every dispatch that any agent of the pool may claim; a dispatch pinned to one deployment target or hook agent gets none. A demand that depends on an input value, such as `pwsh`, is not added ([TD-74](tech-debt.md#register)), so list it in `pool.demands` on a mixed pool. See [tasks/README.md](tasks/README.md#calling-a-task).
 
 A demand is `name` (the capability exists) or `name -equals value` (it exists and equals the value). Names, the operator and values ignore case; the value is the rest of the text, trimmed. A demand that does not parse never matches, and the server logs it once per dispatch.
 
@@ -735,7 +735,7 @@ Requirements:
 What the agent does, in the `Initialize containers` step the server puts first in the job message (a record of kind `init`, after `Initialize job`). Every network and container gets the labels `mz.agent=<install id>` and `mz.dispatch=<dispatch id>`. Below, `<p>` is `mz_<install>_<dispatch>`, where `<install>` is the first 8 hex digits of the install id:
 
 1. `docker network create <p>`.
-2. The registry login of each `endpoint` into the job's docker config, `<Agent.TempDirectory>/docker`, as `Container@1` does.
+2. The registry login of each `endpoint` into the job's docker config, `<Agent.TempDirectory>/docker`, as `Docker@1` does.
 3. `docker pull` of each image, once.
 4. For each service, by name: `docker run -e NAME … -d --name <p>_<name> --network <p> --network-alias <name> <ports> <volumes> <options> <image>`. When the service has a health check, from its image or its `options`, the agent waits until it reports `healthy`, at most 5 minutes; `unhealthy` or the time limit fails the step.
 5. The job container: `docker create -e NAME … --name <p>_job --network <p> -v <work>:<work> -v <tools>:<tools>:ro -v <work>/_tasks:<work>/_tasks:ro <ports> <volumes> <options> --entrypoint tail <image> -f /dev/null`, then `docker start`. A step target other than the job container starts the same way as `<p>_job.<alias>`. `mountReadOnly` sets `:ro` per folder; `mapDockerSocket: true` adds `-v /var/run/docker.sock:/var/run/docker.sock`.
@@ -748,10 +748,10 @@ Where each step runs, unless its `target` says otherwise:
 
 | Runs | Steps |
 |---|---|
-| In the container | Script steps (`script`, `bash`, `pwsh`, `powershell`, `PythonRun@1`) and every other task that starts a process: the CLI tasks (`GoCli@1`, `NpmCli@1`, `Container@1`, `KubectlRun@1`, …) and the `process`, `node` and `pwsh` handlers of plugin tasks. The agent looks a tool up on the container's `PATH` (`sh -c 'command -v <tool>'`), not its own. A tool an installer task put in the tool cache runs from the same path in the container, if the image's C library suits it. The feed tasks (`MavenFeedAuth@1`, `GradleFeedAuth@1`, `NpmFeedAuth@1`) write the user files under the step's `HOME`, which the container sees |
+| In the container | Script steps (`script`, `bash`, `pwsh`, `powershell`, `PythonRun@1`) and every other task that starts a process: the CLI tasks (`GoCli@1`, `NpmCli@1`, `Docker@1`, `KubectlRun@1`, …) and the `process`, `node` and `pwsh` handlers of plugin tasks. The agent looks a tool up on the container's `PATH` (`sh -c 'command -v <tool>'`), not its own. A tool an installer task put in the tool cache runs from the same path in the container, if the image's C library suits it. The feed tasks (`MavenFeedAuth@1`, `GradleFeedAuth@1`, `NpmFeedAuth@1`) write the user files under the step's `HOME`, which the container sees |
 | On the host | `checkout`; `SshKeySetup@1`, which changes the agent account's `~/.ssh`; the built-in installer tasks (`InstallNode@1`, `InstallPython@1`, `InstallRuby@1` and every other `Install…@1` task), because they write the tool cache, which a container mounts read-only by default; and the tasks that run inside the agent and start no process: `FileCopy@1`, `FileDelete@1`, `FileArchive@1`, `FileExtract@1`, `ConfigTransform@1`, `ArtifactPublish@1`, `ArtifactDownload@1`, `PipelineCache@1`, `SecureFileDownload@1`, `HttpRequest@1` and the other in-process tasks. They read and write the same-path files the container sees |
 
-`Container@1` and `ComposeServices@1` in a container need the `docker` CLI in the image and `mapDockerSocket: true`; give them `target: host` to use the agent's own Docker instead.
+`Docker@1` and `ComposeServices@1` in a container need the `docker` CLI in the image and `mapDockerSocket: true`; give them `target: host` to use the agent's own Docker instead.
 
 Stopping a step that runs in a container ends its `docker exec` client; a process it started inside the container may run on until the job's end removes the container ([TD-224](tech-debt.md#register)).
 
