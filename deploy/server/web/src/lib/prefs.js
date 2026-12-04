@@ -20,7 +20,7 @@ export const DEFAULTS = {
   logTimestamps: false,
   logFontSize: 'normal',
   sidebarCollapsed: false,
-  pageSize: 50,
+  pageSize: 10,
 };
 
 // The values each choice may take; the server refuses any other, and normalize drops one it meets.
@@ -33,7 +33,7 @@ export const CHOICES = {
   dateFormat: ['medium', 'iso', 'dmy', 'mdy'],
   landingPage: ['dashboard', 'pipelines', 'overview'],
   logFontSize: ['small', 'normal', 'large'],
-  pageSize: [25, 50, 100],
+  pageSize: [10, 50, 100],
 };
 
 const LOG_PX = { small: '11.5px', normal: '12.5px', large: '14.5px' };

@@ -59,7 +59,7 @@ test('the Preferences tab saves, applies the theme and survives a reload', async
   const form = page.getByRole('form', { name: 'Preferences' });
   await expect(form.getByRole('button', { name: 'Save preferences' })).toBeDisabled();
   await form.getByLabel('Theme').selectOption('dark');
-  await form.getByLabel('Rows per page in run lists').selectOption('25');
+  await form.getByLabel('Rows per page in lists').selectOption('50');
   await form.getByRole('button', { name: 'Save preferences' }).click();
   await expect(page.getByText('Preferences saved')).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');

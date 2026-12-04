@@ -15,6 +15,7 @@ import { Field } from '../ui/Field.jsx';
 import { Glyph } from '../ui/Glyph.jsx';
 import { OverflowMenu } from '../ui/OverflowMenu.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
+import { Pager } from '../ui/Pager.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { Status } from '../ui/Status.jsx';
 import { Table } from '../ui/Table.jsx';
@@ -319,8 +320,10 @@ function Resources({ id, env, edit }) {
         emptyAction={<a href="/agents/tokens">Registration tokens</a>}
       >
         {(d) => (
+          <Pager items={d.items} pkey="env-resources">
+            {(rows) => (
           <Table label="Resources" head={['Name', 'Agent status', 'Enabled', 'Tags', '']}>
-            {d.items.map((r) => (
+            {rows.map((r) => (
               <tr key={r.id}>
                 <td className="font-semibold">{r.name}</td>
                 <td>
@@ -346,6 +349,8 @@ function Resources({ id, env, edit }) {
               </tr>
             ))}
           </Table>
+            )}
+          </Pager>
         )}
       </Panel>
       {history && <ResourceHistory env={id} resource={history} onClose={() => setHistory(null)} />}

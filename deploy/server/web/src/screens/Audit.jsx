@@ -1,30 +1,59 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Audit log (docs/web-ui.md section 15, ADR 0046): the chain state and Verify in the header (plan
-// R48), a filter panel (actor, action, target type and id, from and to, quick ranges) that the server
-// applies, a search box over the events loaded so far, then the events newest first with the time
-// both relative and absolute, a row that opens to the event's details (the changes as a before/after
-// table, the other data, the raw JSON), Load more, and Export CSV of everything the filters keep.
-// Only an action area (approval.*) and the search are applied by the SPA, to the pages loaded.
-// /organization/audit?row=<id> opens the list at that row, the chain's first broken row.
-import { Fragment, useId, useState } from 'react';
+// R48), a filter bar of per-field popover buttons (actor, action, target type and id, date with quick
+// ranges) with removable chips, a search box over the events loaded so far, then the events newest
+// first with the time both relative and absolute, a row that opens to the event's details (the changes
+// as a before/after table, the other data, the raw JSON), Load more, and Export CSV of everything the
+// filters keep. The server matches each text field as a case-insensitive substring (store.likeContains,
+// trigram-indexed); an explicit action area (approval.*) and the search are applied by the SPA, to the
+// pages loaded. /organization/audit?row=<id> opens the list at that row, the chain's first broken row.
+import { Fragment, useEffect, useId, useState } from 'react';
 import { api } from '../lib/api.js';
 import { auditAction, auditRows, rowCursor } from '../lib/admin.js';
 import { RANGES, auditCsv, auditMatches, localInput } from '../lib/audit.js';
 import { everyPage } from '../lib/dashboard.js';
+import { settings } from '../lib/prefs.js';
 import { absolute } from '../lib/time.js';
 import { useAction, usePoll } from '../hooks.js';
 import { Chip } from '../ui/Chip.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Field } from '../ui/Field.jsx';
+import { FilterBar, FilterButton } from '../ui/FilterBar.jsx';
 import { Glyph } from '../ui/Glyph.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { Table } from '../ui/Table.jsx';
 import { Time } from '../ui/Time.jsx';
 import { useToast } from '../ui/Toast.jsx';
-import { Toolbar } from '../ui/Toolbar.jsx';
 import { Details } from './audit/Details.jsx';
+
+const SIZES = [10, 50, 100];
+
+// TextFilter is one free-text audit field in a popover; it applies the (trimmed) value as the popover
+// closes or on Enter, so each keystroke does not re-poll. It reseeds from the applied value, so
+// removing the field's chip empties the input too.
+function TextFilter({ label, field, hint, applied, onApply }) {
+  const [v, setV] = useState(applied[field]);
+  useEffect(() => setV(applied[field]), [applied, field]);
+  return (
+    <FilterButton label={label} value={applied[field]} onClose={() => onApply(field, v.trim())}>
+      {(close) => (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            onApply(field, v.trim());
+            close();
+          }}
+        >
+          <Field label={label} hint={hint}>
+            <input autoFocus value={v} onChange={(e) => setV(e.target.value)} placeholder={`Contains…`} autoComplete="off" />
+          </Field>
+        </form>
+      )}
+    </FilterButton>
+  );
+}
 
 const EMPTY = { actor: '', action: '', targetType: '', targetId: '', since: '', until: '' };
 const PAGE = 100;
@@ -113,13 +142,12 @@ function download(name, text) {
 export default function Audit({ session, query: params }) {
   const row = Number(params.get('row')) || null;
   const [applied, setApplied] = useState(EMPTY);
-  const [draft, setDraft] = useState(EMPTY);
-  const [panel, setPanel] = useState(false);
+  const [size, setSize] = useState(SIZES.includes(settings.pageSize) ? settings.pageSize : 10);
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState(() => new Set());
   const [exported, setExported] = useState(null); // rows read so far while an export runs
   const base = useId();
-  const qs = query(applied, { cursor: row && rowCursor(row) });
+  const qs = query(applied, { limit: size, cursor: row && rowCursor(row) });
   const { area } = auditAction(applied.action);
   const first = usePoll(() => api(`/api/audit?${qs}`), 15000, [qs]);
   const chain = usePoll(() => api('/api/audit/chain'), 15000);
@@ -162,11 +190,11 @@ export default function Audit({ session, query: params }) {
     toast(`Exported ${n(events.length)} events${cut ? `, the newest ${n(EXPORT_MAX)}; narrow the filters for the rest` : ''}`);
   };
   const apply = (f) => {
-    setDraft(f);
     setApplied(f);
     setOpen(new Set());
   };
-  const range = (ms) => apply({ ...draft, since: localInput(Date.now() - ms), until: '' });
+  const applyField = (field, val) => apply({ ...applied, [field]: val });
+  const range = (ms) => apply({ ...applied, since: localInput(Date.now() - ms), until: '' });
   const toggle = (id) =>
     setOpen((s) => {
       const t = new Set(s);
@@ -174,8 +202,12 @@ export default function Audit({ session, query: params }) {
       return t;
     });
 
-  const count = Object.values(applied).filter(Boolean).length;
-  const filtered = count > 0;
+  const filtered = Object.values(applied).some(Boolean);
+  const CHIP = { actor: 'Actor', action: 'Action', targetType: 'Target type', targetId: 'Target id' };
+  const chips = [
+    ...['actor', 'action', 'targetType', 'targetId'].filter((k) => applied[k]).map((k) => ({ key: k, label: `${CHIP[k]}: ${applied[k]}`, onRemove: () => applyField(k, '') })),
+    (applied.since || applied.until) && { key: 'date', label: 'Date range', onRemove: () => apply({ ...applied, since: '', until: '' }) },
+  ];
   const moreButton = next && (
     <button type="button" disabled={act.busy} onClick={loadMore}>
       {act.busy ? 'Loading' : 'Load more'}
@@ -186,47 +218,48 @@ export default function Audit({ session, query: params }) {
       {verify.busy ? 'Verifying' : 'Verify'}
     </button>
   );
-  const set = (k) => (e) => setDraft({ ...draft, [k]: e.target.value });
-
   return (
     <>
       <PageHeader title="Audit log" description={<Chain chain={chain} />} actions={verifyButton} />
       <Diagnostics error={verify.error} />
-      <Toolbar
+      <FilterBar
         searchLabel="Search loaded events"
         search={search}
         onSearch={setSearch}
-        count={first.data && `${rows(first.data).length} events${next ? ' loaded, more available' : ''}`}
+        chips={chips}
+        onClear={() => apply(EMPTY)}
+        right={
+          <>
+            {first.data && <span className="text-sm text-ink-2">{`${rows(first.data).length} events${next ? ' loaded, more available' : ''}`}</span>}
+            <label className="flex items-center gap-2 whitespace-nowrap text-sm text-ink-2">
+              Rows
+              <select value={size} onChange={(e) => setSize(Number(e.target.value))} aria-label="Rows per page">
+                {SIZES.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button type="button" disabled={save.busy || !first.data} onClick={exportCsv}>
+              <Glyph name="export" />
+              {save.busy ? `Exporting ${n(exported ?? 0)} events` : 'Export CSV'}
+            </button>
+          </>
+        }
       >
-        <button type="button" aria-expanded={panel} aria-controls={`${base}-filters`} onClick={() => setPanel(!panel)}>
-          <Glyph name={panel ? 'chevron' : 'next'} />
-          {count ? `Filters (${count})` : 'Filters'}
-        </button>
-        {filtered && (
-          <button type="button" className="text" onClick={() => apply(EMPTY)}>
-            Clear filters
-          </button>
-        )}
-        <button type="button" disabled={save.busy || !first.data} onClick={exportCsv}>
-          <Glyph name="export" />
-          {save.busy ? `Exporting ${n(exported ?? 0)} events` : 'Export CSV'}
-        </button>
-      </Toolbar>
-      <Diagnostics error={save.error} />
-      {panel && (
-        <form
-          id={`${base}-filters`}
-          aria-label="Filter events"
-          className="mb-5 rounded-panel border border-rule bg-panel px-4 pt-4 pb-1 shadow-card"
-          onSubmit={(e) => {
-            e.preventDefault();
-            apply(draft);
-          }}
-        >
-          <div className="grid gap-x-4 sm:grid-cols-2 lg:grid-cols-3">
-            <Field label="Actor" hint="Who did it. Leave empty for every actor.">
-              {actors.data ? (
-                <select value={draft.actor} onChange={set('actor')}>
+        {actors.data ? (
+          <FilterButton label="Actor" value={applied.actor}>
+            {(close) => (
+              <Field label="Actor" hint="Who did it. Leave empty for every actor.">
+                <select
+                  autoFocus
+                  value={applied.actor}
+                  onChange={(e) => {
+                    applyField('actor', e.target.value);
+                    close();
+                  }}
+                >
                   <option value="">Every actor</option>
                   {actors.data.items.map((u) => (
                     <option key={u.username} value={u.username}>
@@ -234,39 +267,43 @@ export default function Audit({ session, query: params }) {
                     </option>
                   ))}
                 </select>
-              ) : (
-                <input value={draft.actor} onChange={set('actor')} autoComplete="off" />
-              )}
-            </Field>
-            <Field label="Action" hint="An action such as role.update, or an area such as approval.*">
-              <input value={draft.action} onChange={set('action')} autoComplete="off" />
-            </Field>
-            <Field label="Target type" hint="Such as user, role or run.">
-              <input value={draft.targetType} onChange={set('targetType')} autoComplete="off" />
-            </Field>
-            <Field label="Target id" hint="Needs a target type.">
-              <input value={draft.targetId} onChange={set('targetId')} autoComplete="off" />
-            </Field>
-            <Field label="From">
-              <input type="datetime-local" value={draft.since} onChange={set('since')} />
-            </Field>
-            <Field label="To">
-              <input type="datetime-local" value={draft.until} onChange={set('until')} />
-            </Field>
-          </div>
-          <div className="mb-4 flex flex-wrap items-center gap-2">
-            <button type="submit" className="primary">
-              Apply filters
-            </button>
-            <span className="ml-2 text-sm text-ink-2">Quick range</span>
-            {RANGES.map((r) => (
-              <button key={r.label} type="button" onClick={() => range(r.ms)}>
-                {r.label}
-              </button>
-            ))}
-          </div>
-        </form>
-      )}
+              </Field>
+            )}
+          </FilterButton>
+        ) : (
+          <TextFilter label="Actor" field="actor" hint="Who did it. Matches part of the name." applied={applied} onApply={applyField} />
+        )}
+        <TextFilter label="Action" field="action" hint="An action such as role.update, or an area such as approval." applied={applied} onApply={applyField} />
+        <TextFilter label="Target type" field="targetType" hint="Such as user, role or run." applied={applied} onApply={applyField} />
+        <TextFilter label="Target id" field="targetId" hint="The id of the target." applied={applied} onApply={applyField} />
+        <FilterButton label="Date" value={applied.since || applied.until ? 'range' : ''}>
+          {(close) => (
+            <div className="flex flex-col gap-3">
+              <Field label="From">
+                <input type="datetime-local" value={applied.since} onChange={(e) => apply({ ...applied, since: e.target.value })} />
+              </Field>
+              <Field label="To">
+                <input type="datetime-local" value={applied.until} onChange={(e) => apply({ ...applied, until: e.target.value })} />
+              </Field>
+              <div className="flex flex-wrap gap-2">
+                {RANGES.map((r) => (
+                  <button
+                    key={r.label}
+                    type="button"
+                    onClick={() => {
+                      range(r.ms);
+                      close();
+                    }}
+                  >
+                    {r.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </FilterButton>
+      </FilterBar>
+      <Diagnostics error={save.error} />
       {row && (
         <p className="mb-3 text-ink-2">
           Showing events from row {row} down. <a href="/organization/audit">Show the newest</a>

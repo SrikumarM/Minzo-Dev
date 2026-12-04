@@ -442,6 +442,7 @@ func checkDefaults(raw json.RawMessage) error {
 	}
 	var d struct {
 		Theme, Font, LandingPage, TimeFormat, DateFormat, Timestamps, TimeZone string
+		PageSize                                                               int
 	}
 	_ = json.Unmarshal(raw, &d)
 	enum := map[string]struct {
@@ -459,6 +460,10 @@ func checkDefaults(raw json.RawMessage) error {
 	}
 	if d.TimeZone != "" && !ianaZone.MatchString(d.TimeZone) {
 		return badRequest("defaults.timeZone must be empty or a zone name such as Asia/Jakarta")
+	}
+	// 0 means "unset" (falls back to the shipped default of 10); otherwise one of the offered sizes.
+	if !slices.Contains([]int{0, 10, 50, 100}, d.PageSize) {
+		return badRequest("defaults.pageSize must be 10, 50 or 100")
 	}
 	return nil
 }

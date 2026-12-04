@@ -17,6 +17,7 @@ import { Empty } from '../ui/Empty.jsx';
 import { Field, LABEL } from '../ui/Field.jsx';
 import { OverflowMenu } from '../ui/OverflowMenu.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
+import { Pager } from '../ui/Pager.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { MultiSelect } from '../ui/Select.jsx';
 import { Status } from '../ui/Status.jsx';
@@ -94,6 +95,8 @@ export default function Tokens({ session }) {
           rows.length === 0 ? (
             noMatch('No token matches this search.')
           ) : (
+            <Pager items={rows} pkey="tokens">
+              {(page) => (
             <Table
               label="Registration tokens"
               head={[
@@ -107,7 +110,7 @@ export default function Tokens({ session }) {
                 ...(edit || rotate || revoke || renew ? [''] : []),
               ]}
             >
-              {rows.map((t) => {
+              {page.map((t) => {
                 const { lamp, label, renewable, soon } = tokenState(t, now);
                 const menu = [
                   edit && !t.revokedAt && { label: 'Edit token', onSelect: () => setEditing(t) },
@@ -146,6 +149,8 @@ export default function Tokens({ session }) {
                 );
               })}
             </Table>
+              )}
+            </Pager>
           )
         }
       </Panel>

@@ -38,9 +38,6 @@ func (s *Server) audit(c *call) error {
 	if c.p.Scope(rbac.AuditView, "") == rbac.Own {
 		f.Owner = c.p.User.ID
 	}
-	if f.TargetID != "" && f.TargetType == "" {
-		return badRequest("targetId needs targetType")
-	}
 	for name, dst := range map[string]*time.Time{"since": &f.Since, "until": &f.Until} {
 		if v := q.Get(name); v != "" {
 			if *dst, err = time.Parse(time.RFC3339, v); err != nil {

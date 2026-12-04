@@ -18,6 +18,7 @@ import { Empty } from '../ui/Empty.jsx';
 import { Field } from '../ui/Field.jsx';
 import { OverflowMenu } from '../ui/OverflowMenu.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
+import { Pager } from '../ui/Pager.jsx';
 import { H3, Panel } from '../ui/Panel.jsx';
 import { Select } from '../ui/Select.jsx';
 import { Status } from '../ui/Status.jsx';
@@ -108,8 +109,10 @@ export default function Agents({ session, query: address }) {
                 <Empty action={<a href="/agents/tokens">Tokens</a>}>No agents. An agent appears here when it registers with a registration token.</Empty>
               ))}
             {rows.length > 0 && (
+              <Pager items={rows} pkey="agents">
+                {(page) => (
               <Table label="Agents" head={['Name', 'Status', 'Pool', 'Version', 'Update', 'Last heartbeat', 'Environments', ...(edit || remove || canUpdate ? [''] : [])]}>
-                {rows.map((a) => (
+                {page.map((a) => (
                   <tr key={a.id}>
                     <td className="whitespace-nowrap">
                       <button type="button" className="text no-underline hover:underline" onClick={() => setOpen(a.id)}>
@@ -151,6 +154,8 @@ export default function Agents({ session, query: address }) {
                   </tr>
                 ))}
               </Table>
+                )}
+              </Pager>
             )}
           </>
         )}

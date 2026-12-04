@@ -275,8 +275,13 @@ Permission: a signed-in caller; the route takes no user id, so it reads the call
 ```json
 {"theme": "system", "motion": "system", "timeZone": "", "timeFormat": "auto", "timestamps": "relative",
  "dateFormat": "medium", "landingPage": "dashboard", "defaultProject": "", "logWrap": false,
- "logTimestamps": false, "logFontSize": "normal", "sidebarCollapsed": false, "pageSize": 50}
+ "logTimestamps": false, "logFontSize": "normal", "sidebarCollapsed": false, "pageSize": 10}
 ```
+
+The flat fields are the **effective** values (the organization defaults under the caller's own
+overrides). The response also carries `overrides` (the caller's raw choices, with the `"org"`/`0`
+"follow the organization" sentinels) and `locked` (which appearance, regional and page-size fields
+the organization locks).
 
 ### PUT /api/me/preferences
 
@@ -295,7 +300,7 @@ Permission: a signed-in caller, own preferences only (a session needs `X-Request
 | `logWrap`, `logTimestamps` | Whether a step log starts with long lines wrapped, and with timestamps |
 | `logFontSize` | `small`, `normal`, `large` |
 | `sidebarCollapsed` | The sidebar starts as a rail until the user changes it |
-| `pageSize` | `25`, `50`, `100`: rows per page of run lists |
+| `pageSize` | `0` (follow the organization default), `10`, `50`, `100`: the default rows per page for every list |
 
 Notifications for the runs a user queued are not preferences: they are the caller's own destinations under [/api/me/notifications](#personal-notifications). The `notifyRunFailed`, `notifyRunSucceeded` and `notifyEmail` fields of earlier versions became a personal email destination when the server upgraded (migration 0031), and a `PUT` that names them is `400 bad_request`.
 
@@ -2816,11 +2821,15 @@ Permission: a signed-in caller (since M14b). The permission catalogue, in sideba
 
 Permission: `audit.view`, global role. Newest first. Paginated. At Own, only the rows whose actor is the caller are listed.
 
+All four text filters match a **case-insensitive substring** (rebrand), served by trigram indexes
+(migration 0054, [../security.md](../security.md#audit-log-integrity)); `%` and `_` in a value match
+literally, and each field filters on its own (`targetId` no longer needs `targetType`).
+
 | Query | Filter |
 |---|---|
-| `actor` | Username of the actor, any letter case |
-| `action` | Event name, for example `user.create` |
-| `targetType`, `targetId` | What was acted on. `targetId` needs `targetType` |
+| `actor` | Part of the actor's username |
+| `action` | Part of the event name, for example `role.` or `user.create` |
+| `targetType`, `targetId` | Part of what was acted on |
 | `since`, `until` | RFC 3339 times; `since` is inclusive, `until` exclusive |
 
 ```json
@@ -3256,10 +3265,10 @@ Permission: `org.view`. The identity, defaults, locks and the active and default
 
 ```json
 { "appName": "Minzo Dev", "hasLogo": false, "activeBrandingId": "1", "defaultBrandingId": "1",
-  "defaults": { "theme": "system", "font": "org", "landingPage": "dashboard",
+  "defaults": { "theme": "system", "font": "org", "landingPage": "dashboard", "pageSize": 10,
     "timeZone": "", "timeFormat": "auto", "dateFormat": "medium", "timestamps": "relative" },
   "locks": { "timeZone": true, "timeFormat": true, "dateFormat": true, "timestamps": true,
-    "theme": false, "font": false, "landingPage": false } }
+    "theme": false, "font": false, "landingPage": false, "pageSize": false } }
 ```
 
 ### PUT /api/org/settings

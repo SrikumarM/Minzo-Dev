@@ -22,7 +22,7 @@ test('a global template library keeps versions, tags and restores, and is delete
   await page.goto('/p/web/pipelines');
   await page.getByRole('link', { name: 'Templates', exact: true }).click();
   await expect(page).toHaveURL('/templates');
-  await page.getByRole('button', { name: 'New library' }).click();
+  await page.getByRole('button', { name: 'New template' }).click();
   const create = page.getByRole('dialog', { name: 'New template library' });
   await create.getByLabel('Name').fill('shared-steps');
   await create.getByLabel('Description').fill('Steps every app runs');

@@ -24,6 +24,7 @@ import { DangerDelete } from '../ui/DangerDelete.jsx';
 import { IconButton } from '../ui/IconButton.jsx';
 import { OverflowMenu } from '../ui/OverflowMenu.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
+import { Pager } from '../ui/Pager.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { Select } from '../ui/Select.jsx';
 import { Table } from '../ui/Table.jsx';
@@ -90,8 +91,10 @@ export default function Users({ session }) {
       <Toolbar searchLabel="Search users" search={search} onSearch={setSearch} count={users.data && `${shown(users.data).length} of ${users.data.items.length} users`} />
       <Panel poll={users} empty={(d) => shown(d).length === 0} emptyText={q ? 'No user matches the search.' : 'No users yet. Create one to give someone access.'}>
         {(d) => (
+          <Pager items={shown(d)} pkey="users">
+            {(rows) => (
           <Table label="Users" head={['User', 'Roles', 'Two-step', 'State', '']}>
-            {shown(d).map((u) => {
+            {rows.map((u) => {
               return (
                 <tr key={u.id}>
                   <td>
@@ -125,6 +128,8 @@ export default function Users({ session }) {
               );
             })}
           </Table>
+            )}
+          </Pager>
         )}
       </Panel>
       {open?.kind === 'account' && <MyAccount session={session} onClose={() => setOpen(null)} />}

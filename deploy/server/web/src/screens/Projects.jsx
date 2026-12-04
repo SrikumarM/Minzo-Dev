@@ -11,6 +11,7 @@ import { useAction, usePoll } from '../hooks.js';
 import { Dialog } from '../ui/Dialog.jsx';
 import { Field } from '../ui/Field.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
+import { Pager } from '../ui/Pager.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { Table } from '../ui/Table.jsx';
 import { Time } from '../ui/Time.jsx';
@@ -46,8 +47,10 @@ export default function Projects({ session }) {
         emptyText={q ? 'No project matches the search.' : 'No projects yet. Create one to hold pipelines, environments and connections.'}
       >
         {(d) => (
+          <Pager items={shown(d)} pkey="projects">
+            {(rows) => (
           <Table label="Projects" head={['Name', { label: 'Created', num: true }]}>
-            {shown(d).map((p) => (
+            {rows.map((p) => (
               <tr key={p.id}>
                 <td>
                   <a className="font-semibold no-underline hover:underline" href={`/p/${encodeURIComponent(p.name)}`}>
@@ -60,6 +63,8 @@ export default function Projects({ session }) {
               </tr>
             ))}
           </Table>
+            )}
+          </Pager>
         )}
       </Panel>
       {creating && <NewProject onClose={created} />}

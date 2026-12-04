@@ -2,7 +2,7 @@
 //
 // Templates (docs/templates.md): the template libraries, each a set of YAML files with a version
 // history that pipelines read through a repository resource of type library. A library is global,
-// like a pool (ADR 0031), and applies to every project or to the projects it lists. New library
+// like a pool (ADR 0031), and applies to every project or to the projects it lists. New template
 // creates one; a row opens its page (TemplateLibrary.jsx).
 import { useState } from 'react';
 import { api } from '../lib/api.js';
@@ -10,6 +10,7 @@ import { navigate, useAction, usePoll } from '../hooks.js';
 import { Dialog } from '../ui/Dialog.jsx';
 import { CHECK, Field } from '../ui/Field.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
+import { Pager } from '../ui/Pager.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { MultiSelect } from '../ui/Select.jsx';
 import { Table } from '../ui/Table.jsx';
@@ -22,7 +23,7 @@ export default function Templates({ session }) {
   const [adding, setAdding] = useState(false);
   const add = session.can('templates.create') && (
     <button type="button" className="primary" onClick={() => setAdding(true)}>
-      New library
+      New template
     </button>
   );
   return (
@@ -34,8 +35,10 @@ export default function Templates({ session }) {
       />
       <Panel poll={list} empty={(d) => d.length === 0} emptyText="No template libraries yet.">
         {(d) => (
+          <Pager items={d} pkey="templates">
+            {(rows) => (
           <Table label="Template libraries" head={['Name', 'Applies to', 'Version', 'Changed', 'Synced with']}>
-            {d.map((l) => (
+            {rows.map((l) => (
               <tr key={l.id}>
                 <th scope="row" className="text-left">
                   <a className="font-semibold" href={`/templates/${l.id}`}>
@@ -56,6 +59,8 @@ export default function Templates({ session }) {
               </tr>
             ))}
           </Table>
+            )}
+          </Pager>
         )}
       </Panel>
       {adding && <NewLibrary projects={session.projects} onClose={() => setAdding(false)} />}

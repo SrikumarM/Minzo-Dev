@@ -3,9 +3,44 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 	"testing"
 )
+
+// TestResolvePageSize: the effective page size follows the org default when the user leaves it at the
+// 0 sentinel, a user override wins when unlocked, and a lock forces the org value (rebrand).
+func TestResolvePageSize(t *testing.T) {
+	base := defaultPreferences() // user PageSize 0 = follow org
+	if eff, _ := resolve(base, orgDefaults{}, nil); eff.PageSize != 10 {
+		t.Errorf("no org default: %d, want the shipped 10", eff.PageSize)
+	}
+	if eff, _ := resolve(base, orgDefaults{PageSize: 50}, nil); eff.PageSize != 50 {
+		t.Errorf("org default: %d, want 50", eff.PageSize)
+	}
+	over := base
+	over.PageSize = 100
+	if eff, _ := resolve(over, orgDefaults{PageSize: 50}, nil); eff.PageSize != 100 {
+		t.Errorf("unlocked user override: %d, want 100", eff.PageSize)
+	}
+	if eff, lk := resolve(over, orgDefaults{PageSize: 50}, map[string]bool{"pageSize": true}); eff.PageSize != 50 || !lk["pageSize"] {
+		t.Errorf("locked: size %d lock %v, want 50 and locked", eff.PageSize, lk["pageSize"])
+	}
+}
+
+// TestCheckDefaultsPageSize: the org appearance defaults accept only the offered page sizes.
+func TestCheckDefaultsPageSize(t *testing.T) {
+	for _, v := range []int{0, 10, 50, 100} {
+		if err := checkDefaults([]byte(fmt.Sprintf(`{"pageSize":%d}`, v))); err != nil {
+			t.Errorf("pageSize %d rejected: %v", v, err)
+		}
+	}
+	for _, v := range []int{1, 7, 25, 200} {
+		if err := checkDefaults([]byte(fmt.Sprintf(`{"pageSize":%d}`, v))); err == nil {
+			t.Errorf("pageSize %d accepted", v)
+		}
+	}
+}
 
 // Preferences are the caller's own: the route has no user id, a stranger sees the defaults, a
 // signed-out caller is refused, and every value is checked on the way in.
@@ -22,7 +57,8 @@ func TestMyPreferences(t *testing.T) {
 
 	e.do(req{method: "GET", path: "/api/me/preferences"}).want(http.StatusUnauthorized)
 	e.do(req{method: "PUT", path: "/api/me/preferences", body: map[string]any{}}).want(http.StatusUnauthorized)
-	if g := get(alice); g["theme"] != "system" || g["pageSize"] != float64(50) || g["timestamps"] != "relative" || g["motion"] != "system" {
+	// pageSize has no org setting here, so it resolves to the shipped default of 10 (rebrand).
+	if g := get(alice); g["theme"] != "system" || g["pageSize"] != float64(10) || g["timestamps"] != "relative" || g["motion"] != "system" {
 		t.Fatalf("defaults %v", g)
 	}
 
@@ -44,7 +80,7 @@ func TestMyPreferences(t *testing.T) {
 		t.Fatalf("bob reads alice's preferences: %v", g)
 	}
 	// A PUT replaces: a field left out is back at its default.
-	if g := put(alice, map[string]any{"theme": "light"}).want(http.StatusOK).json(); g["pageSize"] != float64(50) || g["motion"] != "system" {
+	if g := put(alice, map[string]any{"theme": "light"}).want(http.StatusOK).json(); g["pageSize"] != float64(10) || g["motion"] != "system" {
 		t.Fatalf("replaced %v", g)
 	}
 	var audited int

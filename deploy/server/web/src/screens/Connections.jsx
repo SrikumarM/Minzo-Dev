@@ -15,6 +15,7 @@ import { OverflowMenu } from '../ui/OverflowMenu.jsx';
 import { CHECK, Field, LABEL } from '../ui/Field.jsx';
 import { Empty } from '../ui/Empty.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
+import { Pager } from '../ui/Pager.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { Table } from '../ui/Table.jsx';
 import { Time } from '../ui/Time.jsx';
@@ -80,8 +81,10 @@ export default function Connections({ project, session }) {
         {(d) => (
           <>
             <Toolbar searchLabel="Search connections" search={search} onSearch={setSearch} count={`${shown(d).length} of ${mine(d).length}`} />
+            <Pager items={shown(d)} pkey="connections">
+              {(rows) => (
             <Table label="Connections" head={['Name', 'Kind', 'Trigger mode', 'Webhook URL', 'Poll health', 'Status health', ...(edit || remove ? [''] : [])]}>
-              {shown(d).map((c) => (
+              {rows.map((c) => (
                 <tr key={c.id}>
                   <td>
                     <span className="font-semibold">{c.name}</span>
@@ -130,6 +133,8 @@ export default function Connections({ project, session }) {
                 </tr>
               ))}
             </Table>
+              )}
+            </Pager>
             {shown(d).length === 0 && <Empty>No connection matches {search.trim()}.</Empty>}
           </>
         )}

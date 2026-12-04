@@ -33,13 +33,14 @@ type preferences struct {
 	LogTimestamps    bool   `json:"logTimestamps"`
 	LogFontSize      string `json:"logFontSize"` // small, normal or large
 	SidebarCollapsed bool   `json:"sidebarCollapsed"`
-	PageSize         int    `json:"pageSize"` // 25, 50 or 100
+	PageSize         int    `json:"pageSize"` // 0 (follow org), 10, 50 or 100
 	// Notifications for the runs a user queued are personal channels (/api/me/notifications, ADR 0049).
 }
 
 func defaultPreferences() preferences {
+	// PageSize 0 is the "follow the organization default" sentinel, like "org" for the string fields.
 	return preferences{Theme: "org", Font: "org", Motion: "system", TimeFormat: "auto", Timestamps: "relative", DateFormat: "medium",
-		LandingPage: "org", LogWrap: true, LogFontSize: "normal", PageSize: 50}
+		LandingPage: "org", LogWrap: true, LogFontSize: "normal", PageSize: 0}
 }
 
 // orgDefaults is the appearance and regional defaults document stored on org_settings; a missing
@@ -52,6 +53,7 @@ type orgDefaults struct {
 	TimeFormat  string `json:"timeFormat"`
 	DateFormat  string `json:"dateFormat"`
 	Timestamps  string `json:"timestamps"`
+	PageSize    int    `json:"pageSize"`
 }
 
 // overridable are the fields a user may set for themselves when the org leaves them unlocked; the
@@ -75,8 +77,14 @@ func resolve(user preferences, def orgDefaults, locks map[string]bool) (preferen
 	eff.TimeFormat = pick("timeFormat", user.TimeFormat, orDefault(def.TimeFormat, "auto"), "")
 	eff.DateFormat = pick("dateFormat", user.DateFormat, orDefault(def.DateFormat, "medium"), "")
 	eff.Timestamps = pick("timestamps", user.Timestamps, orDefault(def.Timestamps, "relative"), "")
+	// PageSize is an int: 0 (or a locked field) follows the org default, which itself falls back to 10.
+	if locks["pageSize"] || user.PageSize == 0 {
+		eff.PageSize = orDefaultInt(def.PageSize, 10)
+	} else {
+		eff.PageSize = user.PageSize
+	}
 	lockMap := map[string]bool{}
-	for _, f := range []string{"theme", "font", "landingPage", "timeZone", "timeFormat", "dateFormat", "timestamps"} {
+	for _, f := range []string{"theme", "font", "landingPage", "timeZone", "timeFormat", "dateFormat", "timestamps", "pageSize"} {
 		lockMap[f] = locks[f]
 	}
 	return eff, lockMap
@@ -84,6 +92,13 @@ func resolve(user preferences, def orgDefaults, locks map[string]bool) (preferen
 
 func orDefault(v, d string) string {
 	if v == "" {
+		return d
+	}
+	return v
+}
+
+func orDefaultInt(v, d int) int {
+	if v == 0 {
 		return d
 	}
 	return v
@@ -129,8 +144,9 @@ func (p preferences) check() error {
 			return badRequest("%s must be one of %v", name, e.want)
 		}
 	}
-	if !slices.Contains([]int{25, 50, 100}, p.PageSize) {
-		return badRequest("pageSize must be 25, 50 or 100")
+	// 0 follows the organization default; otherwise one of the offered sizes.
+	if !slices.Contains([]int{0, 10, 50, 100}, p.PageSize) {
+		return badRequest("pageSize must be 0 (organization default), 10, 50 or 100")
 	}
 	if p.TimeZone != "" && !ianaZone.MatchString(p.TimeZone) {
 		return badRequest("timeZone must be empty or a zone name such as Asia/Jakarta")

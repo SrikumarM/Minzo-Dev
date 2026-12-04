@@ -14,6 +14,7 @@ import { Field } from '../ui/Field.jsx';
 import { Icon } from '../ui/Icon.jsx';
 import { OverflowMenu } from '../ui/OverflowMenu.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
+import { Pager } from '../ui/Pager.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { Table } from '../ui/Table.jsx';
 import { LinkTabs, Tabs } from '../ui/Tabs.jsx';
@@ -79,8 +80,10 @@ export default function Pools({ session }) {
         emptyText="No pools. Create one, or let a registration token with auto-create make it."
       >
         {(d) => (
+          <Pager items={d.items} pkey="pools">
+            {(rows) => (
           <Table label="Pools" head={['Name', 'Agents', '']}>
-            {d.items.map((p) => (
+            {rows.map((p) => (
               <tr key={p.id}>
                 <td>
                   <span className="inline-flex items-center gap-1.5">
@@ -110,6 +113,8 @@ export default function Pools({ session }) {
               </tr>
             ))}
           </Table>
+            )}
+          </Pager>
         )}
       </Panel>
       {open && <PoolDetail pool={open} onClose={() => setOpen(null)} />}

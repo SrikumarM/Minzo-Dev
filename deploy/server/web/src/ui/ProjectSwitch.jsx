@@ -14,7 +14,7 @@ import { navigate, useRoute, useSession } from '../hooks.js';
 import { Glyph } from './Glyph.jsx';
 import { Popover } from './Popover.jsx';
 
-const NAME = 'inline-flex min-h-8 max-w-full items-center gap-1.5 text-sm font-semibold text-ink-2';
+const NAME = 'inline-flex min-h-8 max-w-full items-center gap-1.5 text-sm font-semibold text-ink-2 whitespace-nowrap';
 const ITEM = 'flex min-h-8 items-center justify-between gap-2 rounded-chip px-2.5 py-1 text-ink no-underline hover:bg-tint aria-[current=true]:font-bold max-sm:min-h-11';
 
 export function ProjectSwitch({ project }) {
@@ -45,7 +45,7 @@ export function ProjectSwitch({ project }) {
       <div className="mb-2 flex">
         <span className={NAME}>
           <Glyph name="projects" />
-          <span className="truncate">{project ?? 'All projects'}</span>
+          <span>{project ?? 'All projects'}</span>
         </span>
       </div>
     );
@@ -63,7 +63,7 @@ export function ProjectSwitch({ project }) {
         onClick={() => setOpen(!open)}
       >
         <Glyph name="projects" />
-        <span className="truncate">{project ?? 'All projects'}</span>
+        <span>{project ?? 'All projects'}</span>
         <Glyph name="chevron" size={14} />
       </button>
       <Popover
@@ -72,7 +72,7 @@ export function ProjectSwitch({ project }) {
         anchor={button}
         onClose={close}
         limit={400}
-        className="w-[min(288px,calc(100vw-32px))] p-1"
+        className="w-auto min-w-[240px] max-w-[calc(100vw-32px)] p-1"
         onKeyDown={arrows}
         onOpen={(p) => (p.querySelector('input') ?? p.querySelector('a[aria-current]') ?? p.querySelector('a[href]'))?.focus()}
       >
@@ -91,7 +91,7 @@ export function ProjectSwitch({ project }) {
           {items.map((p) => (
             <li key={p}>
               <a href={href(p)} aria-current={p === project ? 'true' : undefined} className={ITEM}>
-                <span className="min-w-0 truncate">{p}</span>
+                <span className="whitespace-nowrap">{p}</span>
                 {p === project && <Glyph name="check" />}
               </a>
             </li>

@@ -12,6 +12,7 @@ import { Empty } from '../ui/Empty.jsx';
 import { Field } from '../ui/Field.jsx';
 import { Icon } from '../ui/Icon.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
+import { Pager } from '../ui/Pager.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { Table } from '../ui/Table.jsx';
 import { Time } from '../ui/Time.jsx';
@@ -43,8 +44,10 @@ export default function Environments({ project, session }) {
         {(d) => (
           <>
             <Toolbar searchLabel="Search environments" search={search} onSearch={setSearch} count={`${shown(d).length} of ${d.items.length}`} />
+            <Pager items={shown(d)} pkey="environments">
+              {(rows) => (
             <Table label="Environments" head={['Name', 'Last deployment', 'Deployed', { label: 'Resources', num: true }]}>
-              {shown(d).map((e) => (
+              {rows.map((e) => (
                 <tr key={e.id}>
                   <td>
                     <a className="font-bold no-underline hover:underline" href={projectPath(project, `/environments/${e.id}`)}>
@@ -61,6 +64,8 @@ export default function Environments({ project, session }) {
                 </tr>
               ))}
             </Table>
+              )}
+            </Pager>
             {shown(d).length === 0 && <Empty>No environment matches {search.trim()}.</Empty>}
           </>
         )}

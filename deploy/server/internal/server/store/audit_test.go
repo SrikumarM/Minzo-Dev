@@ -55,6 +55,49 @@ func TestAuditRedacts(t *testing.T) {
 	}
 }
 
+// TestAuditFilterContains: the filter matches a case-insensitive substring of actor, action, target
+// type and target id (rebrand), and the LIKE metacharacters in a value match literally.
+func TestAuditFilterContains(t *testing.T) {
+	pool := storetest.New(t)
+	alice := mustUser(t, pool, "alice.wong")
+	bob := mustUser(t, pool, "bob.lee")
+	for _, e := range []store.Event{
+		{ActorID: alice.ID, Action: "role.update", TargetType: "role", TargetID: "admin"},
+		{ActorID: bob.ID, Action: "user.create", TargetType: "user", TargetID: "42"},
+		{ActorID: alice.ID, Action: "auth.login", TargetType: "user", TargetID: "7"},
+	} {
+		if err := store.Audit(ctx, pool, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	count := func(f store.AuditFilter) int {
+		f.Limit = 50
+		es, err := store.ListAudit(ctx, pool, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(es)
+	}
+	for _, c := range []struct {
+		what string
+		f    store.AuditFilter
+		want int
+	}{
+		{"action substring", store.AuditFilter{Action: "rol"}, 1},
+		{"action case-insensitive", store.AuditFilter{Action: "USER"}, 1},
+		{"actor substring", store.AuditFilter{Actor: "wong"}, 2},
+		{"targetType substring", store.AuditFilter{TargetType: "ser"}, 2},
+		{"targetId substring", store.AuditFilter{TargetID: "4"}, 1},
+		{"no filter", store.AuditFilter{}, 3},
+		{"percent is literal", store.AuditFilter{Action: "%"}, 0},
+		{"underscore is literal", store.AuditFilter{TargetID: "_"}, 0},
+	} {
+		if n := count(c.f); n != c.want {
+			t.Errorf("%s: %d rows, want %d", c.what, n, c.want)
+		}
+	}
+}
+
 // TestAuditLogGuard covers U1 (R40, R44): the database refuses every change to an audit row except
 // the sealer's one write of all three chain fields on an unsealed row.
 func TestAuditLogGuard(t *testing.T) {

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// The Audit log explorer (ADR 0046): server filters sent as query parameters, quick ranges, search over
-// the loaded events, the relative and absolute time, a row that opens to its details with a before/after
-// table and the raw JSON, Load more, Export CSV, and the filter panel at phone width.
+// The Audit log explorer (ADR 0046): the per-field filter bar sending server filters as query
+// parameters, quick ranges, search over the loaded events, the relative and absolute time, a row that
+// opens to its details with a before/after table and the raw JSON, Load more, Export CSV, and the
+// filter bar at phone width.
 import { readFile } from 'node:fs/promises';
 import { test, expect, as } from '../setup.mjs';
 
@@ -92,32 +93,40 @@ test('Load more appends the next page', async ({ page }) => {
   expect(calls).toBeGreaterThanOrEqual(2);
 });
 
-test('the filters and the quick ranges go to the server as query parameters', async ({ page }) => {
+test('the per-field filters and the quick ranges go to the server as query parameters', async ({ page }) => {
   await page.goto('/organization/audit');
-  await page.getByRole('button', { name: 'Filters', exact: true }).click();
-  const form = page.getByRole('form', { name: 'Filter events' });
-  await form.getByLabel(/^Actor/).selectOption('admin');
-  await form.getByLabel(/^Action/).fill('user.*'); // an area: filtered in the browser, not sent
-  await form.getByLabel(/^Target type/).fill('user');
-  await form.getByLabel(/^Target id/).fill('1');
+  // Each text field is a pill that opens a popover; the value applies when the form submits (Enter).
+  const setText = async (label, value) => {
+    await page.getByRole('button', { name: label, exact: true }).click();
+    const input = page.getByRole('textbox', { name: label });
+    await input.fill(value);
+    await input.press('Enter');
+  };
+  await setText('Action', 'user.*'); // an area: filtered in the browser, not sent
+  await setText('Target type', 'user');
+  await setText('Target id', '1');
   const sent = page.waitForRequest((r) => /\/api\/audit\?/.test(r.url()) && r.url().includes('actor=admin'));
-  await form.getByRole('button', { name: 'Apply filters' }).click();
+  await page.getByRole('button', { name: 'Actor', exact: true }).click();
+  await page.getByLabel('Actor', { exact: true }).selectOption('admin'); // applies and closes the popover
   const q = new URL((await sent).url()).searchParams;
   expect(q.get('targetType')).toBe('user');
   expect(q.get('targetId')).toBe('1');
   expect(q.has('action')).toBe(false);
-  await expect(page.getByRole('button', { name: 'Filters (4)' })).toBeVisible();
+  await expect(page.getByText('Target type: user')).toBeVisible(); // a removable chip per active filter
+  await expect(page.getByText('Target id: 1')).toBeVisible();
 
   const ranged = page.waitForRequest((r) => /\/api\/audit\?/.test(r.url()) && r.url().includes('since='));
-  await form.getByRole('button', { name: 'Last 24 hours' }).click();
+  await page.getByRole('button', { name: /^Date/ }).click();
+  await page.getByRole('button', { name: 'Last 24 hours' }).click();
   const since = new URL((await ranged).url()).searchParams.get('since');
   expect(Date.now() - Date.parse(since)).toBeGreaterThan(23 * 3600e3);
   expect(Date.now() - Date.parse(since)).toBeLessThan(25 * 3600e3);
 
   const cleared = page.waitForRequest((r) => /\/api\/audit\?/.test(r.url()) && !r.url().includes('actor='));
-  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await page.getByRole('button', { name: 'Clear all' }).click();
   await cleared;
-  await expect(page.getByRole('button', { name: 'Filters', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Clear all' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Actor', exact: true })).toBeVisible();
 });
 
 test('Export CSV downloads the filtered events with a header line', async ({ page }) => {
@@ -133,16 +142,16 @@ test('Export CSV downloads the filtered events with a header line', async ({ pag
   await expect(page.getByText(/^Exported [\d,]+ events/)).toBeVisible();
 });
 
-test('the filter panel and the details fit a phone, with 44px targets', async ({ page }) => {
+test('the filter bar and the details fit a phone, with a 44px Export target', async ({ page }) => {
   await mockAudit(page);
   await page.setViewportSize({ width: 360, height: 740 });
   await page.goto('/organization/audit');
-  await page.getByRole('button', { name: 'Filters', exact: true }).click();
-  const form = page.getByRole('form', { name: 'Filter events' });
-  await expect(form).toBeVisible();
-  for (const b of [form.getByRole('button', { name: 'Apply filters' }), form.getByRole('button', { name: 'Last hour' }), page.getByRole('button', { name: 'Export CSV' })]) {
-    expect((await b.boundingBox()).height).toBeGreaterThanOrEqual(44);
-  }
+  await expect(page.getByRole('button', { name: 'Actor', exact: true })).toBeVisible();
+  const date = page.getByRole('button', { name: /^Date/ });
+  await date.click();
+  expect((await page.getByRole('button', { name: 'Last hour' }).boundingBox()).height).toBeGreaterThanOrEqual(44);
+  await date.click(); // close the popover
+  expect((await page.getByRole('button', { name: 'Export CSV' }).boundingBox()).height).toBeGreaterThanOrEqual(44);
   await page.getByRole('button', { name: /^Show details of pipeline.update/ }).click();
   await expect(page.getByRole('region', { name: 'Changes', exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);

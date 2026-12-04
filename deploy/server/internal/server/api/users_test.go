@@ -237,7 +237,10 @@ func TestAuditList(t *testing.T) {
 	get("?limit=500").want(http.StatusOK)
 	get("?limit=0").want(http.StatusBadRequest)
 	get("?cursor=garbage").want(http.StatusBadRequest)
-	get("?targetId=1").want(http.StatusBadRequest)
+	// targetId filters independently of targetType and matches a substring (no guard any more).
+	if n := len(items(get("?targetId=1").want(http.StatusOK))); n != 1 {
+		t.Fatalf("targetId=1 %d, want 1", n)
+	}
 	get("?since=yesterday").want(http.StatusBadRequest)
 
 	projectOnly := e.user("pay.admin", store.Assignment{Role: "admin", Project: "a"})

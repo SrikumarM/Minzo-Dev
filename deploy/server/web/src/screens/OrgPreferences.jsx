@@ -33,6 +33,15 @@ const TIMESTAMPS = [['relative', 'Relative (2 hours ago)'], ['absolute', 'Absolu
 // running shell match a just-saved change.
 const refreshIdentity = () => api('/api/org/identity').then(applyIdentity).catch(() => {});
 
+// LogoThumb shows a logo image, falling back to `fallback` (the mark, or the name's initial) when
+// there is no src or the image fails to load, so a branding whose logo is missing shows the mark
+// rather than a broken-image icon. The src is keyed so a changed logo retries the load.
+function LogoThumb({ src, fallback, className }) {
+  const [bad, setBad] = useState(false);
+  if (!src || bad) return fallback;
+  return <img key={src} src={src} alt="" className={className} onError={() => setBad(true)} />;
+}
+
 function Select({ value, onChange, options, disabled }) {
   return (
     <select value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
@@ -128,6 +137,24 @@ function Appearance({ d, manage, reload }) {
       {row('theme', 'Default theme', THEMES)}
       {row('font', 'Default font', FONTS)}
       {row('landingPage', 'First landing page', LANDINGS)}
+      <div className="mb-4">
+        <Field label="Rows per page in lists">
+          <Select
+            value={String(def.pageSize ?? 10)}
+            onChange={(v) => set('pageSize', Number(v))}
+            options={[
+              ['10', '10'],
+              ['50', '50'],
+              ['100', '100'],
+            ]}
+            disabled={!manage || act.busy}
+          />
+        </Field>
+        <label className={CHECK}>
+          <input type="checkbox" disabled={!manage || act.busy} checked={!locks.pageSize} onChange={(e) => lock('pageSize', !e.target.checked)} />
+          Users may change this on their own account
+        </label>
+      </div>
       <h3 className="mt-6 mb-1 text-base font-bold">Regional</h3>
       <p className="mb-3.5 max-w-[72ch] text-sm text-ink-2">
         Run timestamps, audit entries and schedules read the same for everyone, so these are organization-wide and users cannot change them.
@@ -200,7 +227,7 @@ function Branding({ manage, settings }) {
               return (
                 <li key={b.id} className="flex flex-wrap items-center gap-3 rounded-panel border border-rule bg-panel p-3.5">
                   <span className="grid size-10 shrink-0 place-items-center overflow-hidden rounded-ctl font-bold text-white" style={{ background: b.light?.brand || 'var(--brand)' }}>
-                    {b.hasLogo ? <img src={`/api/org/brandings/${b.id}/logo`} alt="" className="size-full object-cover" /> : b.name.charAt(0)}
+                    <LogoThumb src={b.hasLogo ? `/api/org/brandings/${b.id}/logo` : null} fallback={b.name.charAt(0)} className="size-full object-cover" />
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 font-semibold">
@@ -331,7 +358,7 @@ function BrandingDialog({ row, onClose }) {
         <p className="mb-2 text-sm text-ink-2">Replaces the mark beside the name and the browser-tab icon. PNG, JPEG or WebP, up to 256 KB.</p>
         <div className="flex flex-wrap items-center gap-3">
           <span className="grid size-11 place-items-center overflow-hidden rounded-ctl text-on-ink" style={{ background: hex(brand) ? brand : 'var(--brand)' }}>
-            {preview ? <img src={preview} alt="" className="size-full object-cover" /> : <Glyph name="mark" />}
+            <LogoThumb src={preview} fallback={<Glyph name="mark" />} className="size-full object-cover" />
           </span>
           <button type="button" disabled={act.busy} onClick={() => fileRef.current?.click()}>
             {preview ? 'Replace logo' : 'Upload logo'}

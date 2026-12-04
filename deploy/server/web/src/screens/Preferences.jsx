@@ -177,11 +177,13 @@ function PreferencesForm({ session, data }) {
             options={[['', 'The last project used'], ...session.projects.map((p) => [p, p])]}
           />
           <Choice
-            label="Rows per page in run lists"
+            label="Rows per page in lists"
+            hint="The default page size for every list. You can still change it per list."
             value={f.pageSize}
             onChange={set('pageSize')}
             options={[
-              [25, '25'],
+              [0, 'Organization default'],
+              [10, '10'],
               [50, '50'],
               [100, '100'],
             ]}

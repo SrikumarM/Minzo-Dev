@@ -495,7 +495,8 @@ export function RunHistory({ project, pipelineId, names, fields, title, toggle =
     addEventListener('popstate', back);
     return () => removeEventListener('popstate', back);
   }, []);
-  const base = `/api/runs?project=${encodeURIComponent(project)}${pipelineId ? `&pipelineId=${pipelineId}` : ''}${filterQuery(applied)}&limit=${settings.pageSize}`;
+  const [size, setSize] = useState([10, 50, 100].includes(settings.pageSize) ? settings.pageSize : 10);
+  const base = `/api/runs?project=${encodeURIComponent(project)}${pipelineId ? `&pipelineId=${pipelineId}` : ''}${filterQuery(applied)}&limit=${size}`;
   const poll = usePoll(() => api(base), 15000, [base]);
   const [older, setOlder] = useState({ base, items: [], cursor: undefined });
   const more = useAction();
@@ -583,13 +584,23 @@ export function RunHistory({ project, pipelineId, names, fields, title, toggle =
                 ))}
               </ul>
             </div>
-            {next && (
-              <div className="my-3.5">
+            <div className="my-3.5 flex flex-wrap items-center gap-3">
+              {next && (
                 <button type="button" onClick={loadMore} disabled={more.busy}>
                   Load more
                 </button>
-              </div>
-            )}
+              )}
+              <label className="ml-auto flex items-center gap-2 whitespace-nowrap text-sm text-ink-2">
+                Rows per page
+                <select value={size} onChange={(e) => setSize(Number(e.target.value))} aria-label="Rows per page">
+                  {[10, 50, 100].map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
             <Diagnostics error={more.error} />
           </>
         )}

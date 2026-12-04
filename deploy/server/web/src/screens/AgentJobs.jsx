@@ -18,7 +18,8 @@ import { Duration, Time } from '../ui/Time.jsx';
 import { settings } from '../lib/prefs.js';
 
 export function JobsTable({ path, pool = false }) {
-  const base = `${path}?limit=${settings.pageSize}`;
+  const [size, setSize] = useState([10, 50, 100].includes(settings.pageSize) ? settings.pageSize : 10);
+  const base = `${path}?limit=${size}`;
   const poll = usePoll(() => api(base), 10000, [base]);
   const [older, setOlder] = useState({ base, items: [], cursor: undefined });
   const more = useAction();
@@ -61,13 +62,23 @@ export function JobsTable({ path, pool = false }) {
               </tr>
             ))}
           </Table>
-          {next && (
-            <div className="my-3.5">
+          <div className="my-3.5 flex flex-wrap items-center gap-3">
+            {next && (
               <button type="button" onClick={loadMore} disabled={more.busy}>
                 Load more
               </button>
-            </div>
-          )}
+            )}
+            <label className="ml-auto flex items-center gap-2 whitespace-nowrap text-sm text-ink-2">
+              Rows per page
+              <select value={size} onChange={(e) => setSize(Number(e.target.value))} aria-label="Rows per page">
+                {[10, 50, 100].map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
           <Diagnostics error={more.error} />
         </>
       )}

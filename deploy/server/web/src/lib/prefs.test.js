@@ -17,7 +17,7 @@ test('normalize keeps good values and defaults a missing, mistyped or unknown on
   assert.equal(got.motion, 'system'); // not a choice
   assert.equal(got.timeZone, ''); // not a string
   assert.equal('extra' in got, false);
-  assert.equal(normalize({ pageSize: 7 }).pageSize, 50);
+  assert.equal(normalize({ pageSize: 7 }).pageSize, 10);
   for (const [k, list] of Object.entries(CHOICES)) assert.ok(list.includes(DEFAULTS[k]), `${k} default is a choice`);
 });
 
@@ -58,11 +58,11 @@ test('the log clock follows the zone and the 12-hour choice', () => {
 });
 
 test('use updates the live settings and returns a copy', () => {
-  const got = use({ pageSize: 25, logFontSize: 'large' });
-  assert.equal(settings.pageSize, 25);
+  const got = use({ pageSize: 100, logFontSize: 'large' });
+  assert.equal(settings.pageSize, 100);
   assert.equal(got.logFontSize, 'large');
   got.pageSize = 1;
-  assert.equal(settings.pageSize, 25);
+  assert.equal(settings.pageSize, 100);
   reset();
 });
 

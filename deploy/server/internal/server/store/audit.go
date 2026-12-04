@@ -5,10 +5,23 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 )
+
+// likeContains turns a user filter value into a case-insensitive ILIKE "contains" pattern, escaping
+// the LIKE metacharacters so % and _ match literally. An empty value returns "" so the caller's
+// empty-string guard (the $n = empty test) skips the filter. The pattern is served by the trigram
+// GIN indexes (migration 0054).
+func likeContains(s string) string {
+	if s == "" {
+		return ""
+	}
+	return "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s) + "%"
+}
 
 // Event is one audit_log row. Actor is the acting user's username, or "" for the system.
 type Event struct {
@@ -68,8 +81,9 @@ func redact(v any) any {
 	return v
 }
 
-// AuditFilter selects audit rows. Zero fields do not filter. TargetID applies only with
-// TargetType. Since is inclusive and Until exclusive. Before is the id cursor: only rows with a
+// AuditFilter selects audit rows. Zero fields do not filter; Actor, Action, TargetType and TargetID
+// each match a case-insensitive substring (likeContains). Since is inclusive and Until exclusive.
+// Before is the id cursor: only rows with a
 // smaller id are returned. Owner, when not 0, keeps only the rows that user owns: a caller with
 // audit.view at Own (plan R18).
 type AuditFilter struct {
@@ -84,28 +98,50 @@ type AuditFilter struct {
 	Limit      int
 }
 
-// ListAudit returns audit rows newest first.
+// ListAudit returns audit rows newest first. The WHERE clause is built from only the filters that are
+// set, so each ILIKE predicate is unconditional and the trigram GIN indexes (migration 0054) can serve
+// it; an `($n = ” OR col ILIKE $n)` guard would force a sequential scan under a generic plan.
 func ListAudit(ctx context.Context, db DB, f AuditFilter) ([]Event, error) {
-	var since, until *time.Time
+	var where []string
+	var args []any
+	add := func(cond string, arg any) {
+		args = append(args, arg)
+		where = append(where, fmt.Sprintf(cond, len(args)))
+	}
+	if p := likeContains(f.Actor); p != "" {
+		add("u.username ILIKE $%d", p)
+	}
+	if p := likeContains(f.Action); p != "" {
+		add("a.action ILIKE $%d", p)
+	}
+	if p := likeContains(f.TargetType); p != "" {
+		add("a.target_type ILIKE $%d", p)
+	}
+	if p := likeContains(f.TargetID); p != "" {
+		add("a.target_id ILIKE $%d", p)
+	}
 	if !f.Since.IsZero() {
-		since = &f.Since
+		add("a.at >= $%d", f.Since)
 	}
 	if !f.Until.IsZero() {
-		until = &f.Until
+		add("a.at < $%d", f.Until)
 	}
-	rows, err := db.Query(ctx, `SELECT a.id, a.at, coalesce(a.actor_user_id, 0), coalesce(u.username, ''),
+	if f.Before != 0 {
+		add("a.id < $%d", f.Before)
+	}
+	if f.Owner != 0 {
+		args = append(args, f.Owner)
+		where = append(where, OwnedAuditSQL("a", fmt.Sprintf("$%d", len(args))))
+	}
+	args = append(args, f.Limit)
+	q := `SELECT a.id, a.at, coalesce(a.actor_user_id, 0), coalesce(u.username, ''),
 			a.action, a.target_type, a.target_id, a.data
-		FROM audit_log a LEFT JOIN users u ON u.id = a.actor_user_id
-		WHERE ($1 = '' OR lower(u.username) = lower($1))
-			AND ($2 = '' OR a.action = $2)
-			AND ($3 = '' OR a.target_type = $3)
-			AND ($4 = '' OR a.target_id = $4)
-			AND ($5::timestamptz IS NULL OR a.at >= $5)
-			AND ($6::timestamptz IS NULL OR a.at < $6)
-			AND ($7::bigint = 0 OR a.id < $7)
-			AND ($9::bigint = 0 OR `+OwnedAuditSQL("a", "$9")+`)
-		ORDER BY a.id DESC LIMIT $8`,
-		f.Actor, f.Action, f.TargetType, f.TargetID, since, until, f.Before, f.Limit, f.Owner)
+		FROM audit_log a LEFT JOIN users u ON u.id = a.actor_user_id`
+	if len(where) > 0 {
+		q += "\n\t\tWHERE " + strings.Join(where, " AND ")
+	}
+	q += fmt.Sprintf("\n\t\tORDER BY a.id DESC LIMIT $%d", len(args))
+	rows, err := db.Query(ctx, q, args...)
 	if err != nil {
 		return nil, err
 	}
