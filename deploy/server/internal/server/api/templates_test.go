@@ -77,6 +77,12 @@ func templateMatrixRows() []matrixRow {
 		{"POST", "/api/templates/{id}/folders", "ynynnnyh", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/templates/" + itoa(lib(f)) + "/folders", sync(f)
 		}},
+		{"POST", "/api/templates/{id}/branches", "ynynnnyh", func(f *fixtures, _ store.User) (string, any) {
+			allowPush(f.e.t, f.g.host.Root+"/team/app.git")
+			// The branch-picker route takes only project, connection and repo; branch and folder are
+			// rejected as unknown fields.
+			return "/api/templates/" + itoa(lib(f)) + "/branches", map[string]string{"project": "matrix", "connection": "repos", "repo": "team/app"}
+		}},
 		// The pickers' list is judged by pipelines.view in the project, with no Own rule.
 		{"GET", "/api/projects/{p}/templates", "yyyynnyy", func(f *fixtures, _ store.User) (string, any) {
 			lib(f)
