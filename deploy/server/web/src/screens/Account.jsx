@@ -18,7 +18,7 @@ import { Confirm } from '../ui/Confirm.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Field } from '../ui/Field.jsx';
 import { Tabs } from '../ui/Tabs.jsx';
-import { Preferences } from './Preferences.jsx';
+import { Preferences, PersonalNotifications } from './Preferences.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { Table } from '../ui/Table.jsx';
 import { Time } from '../ui/Time.jsx';
@@ -62,16 +62,18 @@ export function PasswordForm({ submitLabel, onDone }) {
 const TABS = [
   { id: 'account', label: 'Account' },
   { id: 'preferences', label: 'Preferences' },
+  { id: 'notifications', label: 'Notifications' },
 ];
 
-// MyAccount is the popup: the Account tab (password, two-step, API tokens) and the Preferences tab.
+// MyAccount is the popup: the Account tab (password, two-step, API tokens), the Preferences tab and
+// the Notifications tab (the destinations for the runs the user queues).
 export function MyAccount({ session, onClose }) {
   const [tab, setTab] = useState('account');
   return (
     <Dialog plain size="full" title="My account" onClose={onClose}>
       <p className="text-ink-2">Signed in as {session.me.username}.</p>
       <Tabs label="Account views" tabs={TABS} value={tab} onChange={setTab} />
-      {tab === 'preferences' ? <Preferences session={session} /> : <AccountTab />}
+      {tab === 'preferences' ? <Preferences session={session} /> : tab === 'notifications' ? <PersonalNotifications /> : <AccountTab />}
     </Dialog>
   );
 }

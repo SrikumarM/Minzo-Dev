@@ -220,15 +220,14 @@ function PreferencesForm({ session, data }) {
           </div>
         </div>
       </form>
-      <PersonalNotifications />
     </>
   );
 }
 
 // PersonalNotifications lists the user's own destinations (ADR 0049): each gets the chosen events of
-// the runs the user queued, through the same queue and retries as a project channel. It sits
-// outside the preferences form, since its dialogs are forms of their own.
-function PersonalNotifications() {
+// the runs the user queued, through the same queue and retries as a project channel. It is its own
+// tab of the account popup, since its dialogs are forms of their own.
+export function PersonalNotifications() {
   const list = usePoll(() => api(PATH), 15000);
   const [editing, setEditing] = useState(null); // a destination, or {} for a new one
   const [deleting, setDeleting] = useState(null);
