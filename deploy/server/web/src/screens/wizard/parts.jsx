@@ -25,12 +25,29 @@ export function StarterGlyph({ name }) {
   return <Lucide size={24} strokeWidth={1.5} aria-hidden="true" focusable="false" className="shrink-0 text-ink" />;
 }
 
-export const RepoGlyph = () => <BookMarked size={24} strokeWidth={1.5} aria-hidden="true" focusable="false" className="shrink-0 text-ink" />;
+// IconTile frames a repository or folder glyph in a soft rounded square, so the picker reads as a
+// modern grouped list rather than a column of flat line icons. tone carries the tile's background and
+// the glyph's colour: the repository leaf (the thing a click picks) takes the live accent, the folder
+// that only groups them stays a quiet neutral, so the eye lands on the repositories.
+const IconTile = ({ tone, children }) => (
+  <span aria-hidden="true" className={`grid size-9 shrink-0 place-items-center rounded-ctl ${tone}`}>
+    {children}
+  </span>
+);
+export const RepoGlyph = () => (
+  <IconTile tone="bg-live-tint text-live">
+    <BookMarked size={18} strokeWidth={1.75} focusable="false" />
+  </IconTile>
+);
 export const FolderGlyph = ({ open }) => {
   const Lucide = open ? FolderOpen : Folder;
-  return <Lucide size={24} strokeWidth={1.5} aria-hidden="true" focusable="false" className="shrink-0 text-ink" />;
+  return (
+    <IconTile tone="bg-tint text-ink-2">
+      <Lucide size={18} strokeWidth={1.75} focusable="false" />
+    </IconTile>
+  );
 };
-export const BranchGlyph = ({ size = 24 }) => <GitBranch size={size} strokeWidth={1.5} aria-hidden="true" focusable="false" className="shrink-0 text-ink" />;
+export const BranchGlyph = ({ size = 24 }) => <GitBranch size={size} strokeWidth={1.5} aria-hidden="true" focusable="false" className="shrink-0 text-ink-2" />;
 
 // StepBar: four underline bars, a tick on a finished step, the active bar in ink. A finished step
 // is a button that goes back to it; the others are text.
