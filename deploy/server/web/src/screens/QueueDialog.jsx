@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 import { fieldFor, initialValues, queueBody } from '../lib/queue.js';
 import { navigate, useAction } from '../hooks.js';
+import { BranchSelect } from '../ui/BranchSelect.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
 import { Field, LABEL } from '../ui/Field.jsx';
@@ -64,38 +65,15 @@ export function QueueDialog({ project, pipeline, from, onClose }) {
 
   return (
     <Dialog title={`Run ${pipeline.name}`} onClose={onClose} onSubmit={submit} submitLabel="Queue run" busy={act.busy || load.busy} error={act.error}>
-      <Field
-        label="Branch"
-        hint={branches && branches.length ? 'Pick the branch to run.' : "Leave the field or press Enter to load the branch's parameters."}
-      >
-        {branches === null ? (
+      {branches === null ? (
+        <Field label="Branch" hint="Loading branches…">
           <select disabled aria-label="Branch">
             <option>Loading branches…</option>
           </select>
-        ) : branches.length ? (
-          <select value={branch} onChange={(e) => pickBranch(e.target.value)}>
-            {!branches.includes(branch) && <option value={branch}>{branch}</option>}
-            {branches.map((b) => (
-              <option key={b} value={b}>
-                {b}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <input
-            required
-            value={branch}
-            onChange={(e) => setBranch(e.target.value)}
-            onBlur={() => loadParams(branch.trim())}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                loadParams(branch.trim());
-              }
-            }}
-          />
-        )}
-      </Field>
+        </Field>
+      ) : (
+        <BranchSelect value={branch} branches={branches} onChange={pickBranch} />
+      )}
 
       <h3 className="mt-1 mb-2 text-[14.5px] font-bold">Parameters</h3>
       <Diagnostics error={load.error} />

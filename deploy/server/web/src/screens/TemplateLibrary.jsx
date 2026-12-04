@@ -13,6 +13,7 @@ import { everyPage } from '../lib/dashboard.js';
 import { changes, fileDiffs } from '../lib/templates.js';
 import { groupRepos } from '../lib/wizard.js';
 import { navigate, useAction, usePoll } from '../hooks.js';
+import { BranchSelect } from '../ui/BranchSelect.jsx';
 import { CodeEditor } from '../ui/CodeEditor.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
@@ -474,6 +475,7 @@ function SyncDialog({ projects, base, l, dirty, onClose, onDone }) {
     message: '',
   });
   const [repos, setRepos] = useState([]); // groupRepos of every repository the connection lists
+  const [branchList, setBranchList] = useState(null); // {branches, defaultBranch, truncated} | null while loading or before a repo
   const [group, setGroup] = useState(() => (l.sync?.repo ?? '').replace(/\/[^/]*$/, ''));
   // The branch's folders that hold YAML files; a pull picks one of them, a push may also name a new one.
   const [found, setFound] = useState({ state: 'idle', folders: [] });
@@ -499,6 +501,25 @@ function SyncDialog({ projects, base, l, dirty, onClose, onDone }) {
       live = false;
     };
   }, [conn?.id]);
+
+  // The branch is chosen from the repository's live branches (R7), through a route gated like the
+  // sync itself; an unreachable or unlistable host leaves the stored branch as the only option. The
+  // push can only commit to an existing branch (the server resolves its head), so there is no
+  // free-text entry and no new-branch option here (TD-144).
+  useEffect(() => {
+    if (!form.connection || !form.repo.trim()) {
+      setBranchList(null);
+      return undefined;
+    }
+    let live = true;
+    setBranchList(null);
+    api(`${base}/branches`, { method: 'POST', body: { project, connection: form.connection, repo: form.repo.trim() } })
+      .then((d) => live && setBranchList(d))
+      .catch(() => live && setBranchList({ branches: [], defaultBranch: '', truncated: false }));
+    return () => {
+      live = false;
+    };
+  }, [project, form.connection, form.repo]);
 
   // Refetch the folders when the branch changes, after typing pauses.
   const target = form.connection && form.repo.trim() && form.branch.trim() ? [project, form.connection, form.repo.trim(), form.branch.trim()] : null;
@@ -602,9 +623,15 @@ function SyncDialog({ projects, base, l, dirty, onClose, onDone }) {
           <input required className="font-mono" value={form.repo} onChange={(e) => set({ repo: e.target.value })} />
         </Field>
       )}
-      <Field label="Branch">
-        <input required className="font-mono" value={form.branch} onChange={(e) => set({ branch: e.target.value })} />
-      </Field>
+      {branchList === null ? (
+        <Field label="Branch" hint={form.connection && form.repo.trim() ? 'Loading branches…' : 'Choose a connection and repository first.'}>
+          <select disabled aria-label="Branch">
+            <option>{form.connection && form.repo.trim() ? 'Loading branches…' : '—'}</option>
+          </select>
+        </Field>
+      ) : (
+        <BranchSelect value={form.branch} branches={branchList.branches} truncated={branchList.truncated} onChange={(b) => set({ branch: b })} />
+      )}
       {push ? (
         <Field label="Folder" hint="An existing folder or a new one. Leave empty for the root.">
           <input className="font-mono" list="sync-folders" value={form.folder} placeholder="ci" onChange={(e) => set({ folder: e.target.value })} />

@@ -4,6 +4,7 @@ package api
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -60,6 +61,7 @@ func (s *Server) templateRoutes() []route {
 		r("POST", "/api/templates/{id}/push", rbac.TemplatesEdit, s.pushTemplates),
 		r("POST", "/api/templates/{id}/pull", rbac.TemplatesEdit, s.pullTemplates),
 		r("POST", "/api/templates/{id}/folders", rbac.TemplatesEdit, s.templateFolders),
+		r("POST", "/api/templates/{id}/branches", rbac.TemplatesEdit, s.templateBranches),
 		{Route: rbac.Route{Method: "GET", Pattern: "/api/projects/{p}/templates", Perm: rbac.PipelinesView, Judged: rbac.Project}, h: s.projectTemplateLibraries},
 	}
 }
@@ -730,6 +732,61 @@ func (t *syncTarget) record(commit string) store.TemplateSync {
 }
 
 type syncBody struct{ Project, Connection, Repo, Branch, Folder, Message string }
+
+// templateBranches answers the branches of a git repository for the Sync dialog's branch picker, so
+// a branch is chosen from the host's refs rather than typed. It reads only: ls-remote, no mirror
+// fetch and no pin, admitted and timed out as a wizard check is. Its gates are the connection side
+// of a sync: templates.edit on the library (the route) and connections.view on the connection of the
+// project the body names.
+func (s *Server) templateBranches(c *call) error {
+	var b struct{ Project, Connection, Repo string }
+	if err := decode(c, &b); err != nil {
+		return err
+	}
+	if _, err := s.pathLibrary(c, rbac.TemplatesEdit); err != nil {
+		return err
+	}
+	project := b.Project
+	if err := c.project(&project); err != nil {
+		return err
+	}
+	repo := strings.Trim(strings.TrimSpace(b.Repo), "/")
+	switch {
+	case project == "":
+		return badRequest("project must name the project of the git connection")
+	case b.Connection == "" || repo == "":
+		return badRequest("send connection and repo")
+	}
+	if s.opts.Mirrors == nil || s.opts.Sealer == nil {
+		return badGateway("this server reads no git repository")
+	}
+	conn, err := store.ConnectionByName(c.ctx(), s.pool, project, b.Connection)
+	if errors.Is(err, store.ErrNotFound) {
+		return notFound("connection")
+	}
+	if err != nil {
+		return err
+	}
+	if err := access(c, rbac.ConnectionsView, project, store.Owns(conn.CreatedBy, c.p.User.ID), "connection"); err != nil {
+		return err
+	}
+	if !gitprovider.IsGit(conn.Kind) {
+		return badRequest("connection %q is a %s connection, not a git connection", conn.Name, conn.Kind)
+	}
+	remote, err := gitprovider.RemoteOf(s.opts.Sealer, conn, repo)
+	if err != nil {
+		return badRequest("%v", err)
+	}
+	release, err := s.admitCheck(c)
+	if err != nil {
+		return err
+	}
+	defer release()
+	ctx, cancel := context.WithTimeout(c.ctx(), 2*time.Minute)
+	defer cancel()
+	// ls-remote needs no mirror folder, so the repository may not exist yet: 0 names none.
+	return s.writeBranches(ctx, c, repo, s.opts.Mirrors.Mirror(0, remote))
+}
 
 // pushTemplates commits the library's head version into the folder of a branch as one commit by
 // the caller, so the folder's .yml and .yaml files are then exactly the library's files. A push to

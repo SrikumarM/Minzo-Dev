@@ -20,6 +20,7 @@ import { Avatar } from '../ui/Avatar.jsx';
 import { Chip } from '../ui/Chip.jsx';
 import { Confirm } from '../ui/Confirm.jsx';
 import { DangerDelete } from '../ui/DangerDelete.jsx';
+import { BranchSelect } from '../ui/BranchSelect.jsx';
 import { Diagnostics } from '../ui/Diagnostics.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
 import { Empty } from '../ui/Empty.jsx';
@@ -734,6 +735,7 @@ export function EditPipeline({ project, pipeline, onClose, onSaved }) {
   const [name, setName] = useState(pipeline.name);
   const [yamlPath, setYamlPath] = useState(pipeline.yamlPath);
   const [defaultBranch, setDefaultBranch] = useState(pipeline.defaultBranch);
+  const refs = usePoll(() => api(`/api/projects/${encodeURIComponent(project)}/pipelines/${pipeline.id}/ref-branches`), undefined, [project, pipeline.id]);
   const act = useAction();
   const toast = useToast();
   const submit = async () => {
@@ -752,9 +754,14 @@ export function EditPipeline({ project, pipeline, onClose, onSaved }) {
       <Field label="YAML path" hint="Path of the pipeline file in the repository, any file name.">
         <input required maxLength={255} value={yamlPath} onChange={(e) => setYamlPath(e.target.value)} />
       </Field>
-      <Field label="Default branch" hint={`The status check stays minzo/${pipeline.statusName}.`}>
-        <input required value={defaultBranch} onChange={(e) => setDefaultBranch(e.target.value)} />
-      </Field>
+      <BranchSelect
+        label="Default branch"
+        value={defaultBranch}
+        branches={refs.data?.branches ?? []}
+        truncated={refs.data?.truncated}
+        hint={`The status check stays minzo/${pipeline.statusName}.`}
+        onChange={setDefaultBranch}
+      />
     </Dialog>
   );
 }
