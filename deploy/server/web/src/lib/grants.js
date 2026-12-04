@@ -62,6 +62,15 @@ export function grant(catalogue, grants, perm, scope) {
   return out;
 }
 
+// setPerms grants (on true) or clears (on false) every id in ids, each through grant() so views,
+// scopes and the area cascade stay consistent. It backs the editor's "grant whole menu/screen" toggles.
+export function setPerms(catalogue, grants, ids, on) {
+  return ids.reduce((g, id) => grant(catalogue, g, id, on ? 'all' : null), grants);
+}
+
+// heldCount is how many of ids the grant set holds, at any scope: 0 none, ids.length all.
+export const heldCount = (grants, ids) => ids.filter((id) => grants[id]).length;
+
 // reach is what a role with grants opens, as the sidebar it would see: [{label, items: [{label,
 // icon, own}]}], where own marks a screen whose granted views are all at Own scope.
 export function reach(catalogue, grants) {

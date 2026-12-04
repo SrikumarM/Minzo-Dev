@@ -5,9 +5,9 @@
 // menu, screen and action with a scope per ownable grant, and beside it the sidebar the role
 // reaches. Admin is locked and the screen says why. The server refuses a grant the caller does not
 // hold, and a delete while the role is in use; its message shows where the action was taken.
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { api } from '../lib/api.js';
-import { grant, menus, reach, roleId } from '../lib/grants.js';
+import { grant, heldCount, menus, reach, roleId, setPerms } from '../lib/grants.js';
 import { useAction, usePoll } from '../hooks.js';
 import { Chip } from '../ui/Chip.jsx';
 import { Dialog } from '../ui/Dialog.jsx';
@@ -22,6 +22,20 @@ import { Toolbar } from '../ui/Toolbar.jsx';
 
 const ADMIN = 'admin';
 const LOCKED = 'Admin holds every permission, including those later releases add. It cannot be edited or deleted, so no role change can lock everyone out.';
+
+// screenIds is every permission id shown under one editor screen (across its areas).
+const screenIds = (s) => s.areas.flatMap((a) => a.entries.map((e) => e.id));
+
+// Bulk grants every id when any is missing, else clears them all: the "grant whole menu/screen"
+// (and whole-role) toggle. Inside the view dialog's disabled fieldset it is disabled with the rest.
+function Bulk({ catalogue, grants, ids, setGrants }) {
+  const on = heldCount(grants, ids) < ids.length;
+  return (
+    <button type="button" className="text text-xs font-semibold" onClick={() => setGrants(setPerms(catalogue, grants, ids, on))}>
+      {on ? 'Grant all' : 'Clear'}
+    </button>
+  );
+}
 
 export default function Roles({ session }) {
   const roles = usePoll(() => api('/api/roles'), 15000);
@@ -106,6 +120,9 @@ function RoleDialog({ kind, role, catalogue, onClose }) {
   // The id follows the name until the person types an id of their own.
   const setName = (name) => setF({ ...f, name, ...(creating && !idTyped ? { id: roleId(name) } : {}) });
   const setGrant = (perm, scope) => setF({ ...f, grants: grant(catalogue, f.grants, perm, scope) });
+  const setGrants = (grants) => setF({ ...f, grants });
+  const tree = menus(catalogue);
+  const allIds = catalogue.map((e) => e.id);
 
   const submit = async () => {
     const body = { name: f.name, description: f.description, grants: f.grants };
@@ -152,33 +169,55 @@ function RoleDialog({ kind, role, catalogue, onClose }) {
           <input maxLength={500} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} />
         </Field>
         <Reach catalogue={catalogue} grants={f.grants} />
-        <h3 className="text-base font-bold">Permissions</h3>
-        <p className="mt-0.5 text-sm text-ink-2">An action also grants the view of its area; clearing a view clears the area. Own limits a grant to the user's own items.</p>
-        {menus(catalogue).map((m) => (
-          <div key={m.label ?? m.screens[0].screen} className="mt-5">
-            {m.label && <h4 className="mb-2 text-sm font-semibold text-ink-2">{m.label}</h4>}
-            <div className="border-t border-rule">
-              {m.screens.map((s) => (
-                <fieldset key={s.screen} className="m-0 min-w-0 border-0 border-b border-rule p-0 pb-1.5">
-                  <legend className="flex items-center gap-2 px-1 pt-3.5 pb-1 text-[15px] font-bold font-stretch-[108%]">
-                    <span className="text-ink-2">
-                      <Glyph name={s.icon} />
-                    </span>
-                    {s.screen}
-                  </legend>
-                  {s.areas.map((a) => (
-                    <div key={a.area}>
-                      {(s.areas.length > 1 || a.area !== s.screen) && <p className="px-1 pt-1.5 text-xs text-ink-2">{a.area}</p>}
-                      {a.entries.map((e) => (
-                        <Permission key={e.id} entry={e} scope={f.grants[e.id]} onChange={setGrant} />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-base font-bold">Permissions</h3>
+          <Bulk catalogue={catalogue} grants={f.grants} ids={allIds} setGrants={setGrants} />
+        </div>
+        <p className="mt-0.5 text-sm text-ink-2">
+          Grant a whole menu or screen with its toggle, or tick single features. An action also grants the view of its area; clearing a view clears the area. Own limits a
+          grant to the user's own items.
+        </p>
+        {tree.map((m) => {
+          const label = m.label ?? m.screens[0].screen;
+          const menuIds = m.screens.flatMap(screenIds);
+          return (
+            <section key={label} className="mt-5">
+              <div className="mb-1 flex items-center justify-between gap-2 border-b border-rule pb-1">
+                <h4 className="text-sm font-semibold text-ink-2">{label}</h4>
+                <Bulk catalogue={catalogue} grants={f.grants} ids={menuIds} setGrants={setGrants} />
+              </div>
+              {m.screens.map((s) => {
+                const sids = screenIds(s);
+                return (
+                  <fieldset key={s.screen} className="m-0 min-w-0 border-0 border-b border-rule p-0 pb-2">
+                    <legend className="flex w-full items-center gap-2 px-1 pt-3 pb-1">
+                      <span className="text-ink-2">
+                        <Glyph name={s.icon} />
+                      </span>
+                      <span className="text-[15px] font-bold font-stretch-[108%]">{s.screen}</span>
+                      <span className="ml-auto flex items-center gap-2.5 text-xs text-ink-2">
+                        <span className="tabular-nums">
+                          {heldCount(f.grants, sids)}/{sids.length}
+                        </span>
+                        <Bulk catalogue={catalogue} grants={f.grants} ids={sids} setGrants={setGrants} />
+                      </span>
+                    </legend>
+                    <div className="grid gap-x-6 sm:grid-cols-2">
+                      {s.areas.map((a) => (
+                        <Fragment key={a.area}>
+                          {(s.areas.length > 1 || a.area !== s.screen) && <p className="col-span-full px-1 pt-1.5 text-xs text-ink-2">{a.area}</p>}
+                          {a.entries.map((e) => (
+                            <Permission key={e.id} entry={e} scope={f.grants[e.id]} onChange={setGrant} />
+                          ))}
+                        </Fragment>
                       ))}
                     </div>
-                  ))}
-                </fieldset>
-              ))}
-            </div>
-          </div>
-        ))}
+                  </fieldset>
+                );
+              })}
+            </section>
+          );
+        })}
       </fieldset>
     </Dialog>
   );

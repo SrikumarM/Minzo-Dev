@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { grant, menus, reach, roleId } from './grants.js';
+import { grant, heldCount, menus, reach, roleId, setPerms } from './grants.js';
 
 // A slice of GET /api/permissions, in its order.
 const e = (id, area, screen, judged, ownable) => ({ id, area, screen, label: id, judged, ownable });
@@ -97,6 +97,16 @@ test('reach lists the screens a grant set opens, by menu, marking the screens li
     reach(CATALOGUE, { 'roles.view': 'all' }).map((m) => m.label),
     ['User management'],
   );
+});
+
+test('setPerms grants or clears a whole group of permissions, through grant()', () => {
+  const ids = ['runs.view', 'runs.cancel', 'runs.stage.start'];
+  const on = setPerms(CATALOGUE, {}, ids, true);
+  assert.deepEqual(on, { 'runs.view': 'all', 'runs.cancel': 'all', 'runs.stage.start': 'all' });
+  assert.equal(heldCount(on, ids), 3);
+  // Clearing the group clears the view too, so nothing is left.
+  assert.deepEqual(setPerms(CATALOGUE, on, ids, false), {});
+  assert.equal(heldCount({ 'runs.view': 'all' }, ids), 1);
 });
 
 test('a role name proposes its id', () => {
