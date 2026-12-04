@@ -324,6 +324,35 @@ func TestLastAdmin(t *testing.T) {
 	}
 }
 
+// TestSelfDisable: a global Admin may disable their own account while another enabled global Admin
+// remains, but the last one cannot (plan R28). The Users screen offers self-disable only when two
+// or more enabled global admins exist; this proves the server guard that backs that gate.
+func TestSelfDisable(t *testing.T) {
+	e := newEnv(t)
+	admin := e.user("admin", global("admin"))
+	admin2 := e.user("admin2", global("admin"))
+	tok := e.token(admin)
+	tok2 := e.token(admin2)
+
+	// With two enabled admins, admin disables their own account.
+	r := e.do(req{method: "POST", path: "/api/users/" + itoa(admin.ID) + "/disable", bearer: tok}).want(http.StatusOK)
+	if r.json()["disabled"] != true {
+		t.Fatalf("self-disable %s", r.Body.String())
+	}
+	if u, _ := store.UserByID(ctx, e.pool, admin.ID); !u.Disabled {
+		t.Fatalf("admin not disabled: %+v", u)
+	}
+
+	// admin2 is now the last enabled Admin: disabling self is refused.
+	r = e.do(req{method: "POST", path: "/api/users/" + itoa(admin2.ID) + "/disable", bearer: tok2}).want(http.StatusConflict)
+	if r.code() != "last_admin" {
+		t.Fatalf("refusal %s", r.Body.String())
+	}
+	if u, _ := store.UserByID(ctx, e.pool, admin2.ID); u.Disabled {
+		t.Fatalf("admin2 disabled: %+v", u)
+	}
+}
+
 // TestRoleLocked covers R22: admin is neither editable nor deletable.
 func TestRoleLocked(t *testing.T) {
 	e := newEnv(t)
