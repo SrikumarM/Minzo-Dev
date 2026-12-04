@@ -58,14 +58,14 @@ const GROUPS = [
     id: 'organization',
     label: 'Organization',
     items: [
-      // Organization preferences (rebrand R2–R4): identity, appearance and regional defaults and the
-      // branding engine (org.view), and—folded in as tabs, no longer sidebar items of their own—the
-      // single sign-on providers (auth.view), each user's two-step (users.view), the sign-in policy
-      // (auth.view) and the data retention defaults as a Housekeeping tab (retentiondefaults.view).
-      // `also` lists the extra catalogue screens this one item owns, so those permissions stay
-      // grantable in the role editor; `or` lets a users.view holder reach the Two-step tab. The
-      // sign-in and retention routes stay mounted as a fallback and keep this item current.
-      { screen: 'Organization preferences', also: ['Sign-in', 'Retention defaults'], icon: 'organization', path: '/organization', or: 'users.view', routes: ['organization', 'sign-in', 'sign-in-two-step', 'sign-in-policy', 'retention-default'] },
+      // Organization preferences (rebrand R2–R4): appearance and regional defaults (org.view) and
+      // brandings (branding.view), and—folded in as tabs, no longer sidebar items of their own—the
+      // single sign-on providers (auth.view), each user's two-step (mfa.view), the sign-in policy
+      // (security.view) and the data retention defaults as a Housekeeping tab (retentiondefaults.view).
+      // `also` lists the extra catalogue screens this one item owns (Sign-in holds auth/security/mfa),
+      // so those permissions stay grantable in the role editor and any of their views opens the item.
+      // The sign-in and retention routes stay mounted as a fallback and keep this item current.
+      { screen: 'Organization preferences', also: ['Sign-in', 'Retention defaults'], icon: 'organization', path: '/organization', routes: ['organization', 'sign-in', 'sign-in-two-step', 'sign-in-policy', 'retention-default'] },
       // Database backups (ADR 0047, ADR 0049): one screen, tabs Overview, Jobs and Destinations, for a holder of backups.view.
       { screen: 'Database backups', icon: 'backups', path: '/organization/backups', perm: 'backups.view', routes: ['backups', 'backup-jobs', 'backup-destinations'] },
       // Projects (list and New project) is reachable with no project at all, which the switcher is not.

@@ -129,11 +129,16 @@ The catalogue is fixed by the product (`internal/server/rbac/catalogue.go`), in 
 | `backups.view` | Backups | View backup destinations, backup jobs and their history | Global |  | All |  |  |  |  |  |
 | `backups.manage` | Backups | Create, change, delete and test backup destinations, and create, change, delete and run backup jobs | Global |  | All |  |  |  |  |  |
 | `backups.restore` | Backups | Restore the database from a backup, replacing all current data | Global |  | All |  |  |  |  |  |
-| `auth.view` | Sign-in | View the single sign-on providers and the sign-in settings | Global |  | All |  |  |  |  |  |
-| `auth.manage` | Sign-in | Add, change, delete and test single sign-on providers, and change the sign-in settings | Global |  | All |  |  |  |  |  |
-| `org.view` | Organization | View the organization identity, defaults and brandings | Global |  | All |  |  |  |  |  |
-| `org.settings.manage` | Organization | Change the application name and logo, the appearance and regional defaults and their locks | Global |  | All |  |  |  |  |  |
-| `org.branding.manage` | Organization | Create, edit, apply and delete brandings | Global |  | All |  |  |  |  |  |
+| `auth.view` | Sign-in | View the single sign-on providers and the single sign-on requirement | Global |  | All |  |  |  |  |  |
+| `auth.manage` | Sign-in | Add, change, delete and test single sign-on providers, and change the single sign-on requirement | Global |  | All |  |  |  |  |  |
+| `security.view` | Sign-in | View the sign-in policy (password, session and API limits) and the MFA requirement | Global |  | All |  |  |  |  |  |
+| `security.manage` | Sign-in | Change the sign-in policy | Global |  | All |  |  |  |  |  |
+| `mfa.view` | Sign-in | View each user's two-step sign-in status and the MFA requirement | Global |  | All |  |  |  |  |  |
+| `mfa.manage` | Sign-in | Reset and resync other users' two-step sign-in | Global |  | All |  |  |  |  |  |
+| `org.view` | Organization | View the organization identity and appearance defaults | Global |  | All |  |  |  |  |  |
+| `org.settings.manage` | Organization | Change the application name and logo, and the appearance and regional defaults and their locks | Global |  | All |  |  |  |  |  |
+| `branding.view` | Organization | View brandings | Global |  | All |  |  |  |  |  |
+| `branding.manage` | Organization | Create, edit, apply and delete brandings, and set the organization default | Global |  | All |  |  |  |  |  |
 | `guide.view` | Guide | Read the Guide | Any |  | All | All | All | All | All | All |
 
 Notes:
@@ -144,6 +149,7 @@ Notes:
 - A Release Manager cannot change environment checks. The people who pass the gate cannot move it.
 - Viewing shows masked logs. The agent masks them before upload, and the server masks them again before it stores them ([security.md](security.md#5-masking-pass-2-server)). Secret values and secure file content are write-only through the API; no read endpoint returns them, and a reader sees a group's plain values and the names of its secrets.
 - My account (own password and own API tokens), the sidebar's project list, `GET /api/me` and `GET /api/permissions` need only a signed-in user, so no role edit can stop a user from changing their own password.
+- `security.view` and `security.manage` guard no route of their own: `GET` and `PUT /api/auth/settings` are signed-in routes that each Organization-preferences sign-in tab reaches, and the handlers judge each field (the single sign-on requirement needs `auth.manage`, the MFA requirement `mfa.manage`, the policy fields `security.manage`), as `GET /api/roles` judges `roles.view` (rebrand).
 
 ## Scopes: All and Own
 
@@ -357,7 +363,9 @@ A library applying to a project changes what that project's pipelines may run, s
 
 Migration `0025_retention_policies.sql` adds the permissions `retention.view`, `retention.edit` and the global-default edit ([ADR 0037](adr/0037-retention-policy-and-pruner.md)). It grants `retention.view` at All to every role that holds `runs.view` at All (`release_manager`, `developer`, `viewer`, `user` and custom roles with that grant; not `own`). The retention-edit permissions have no default grant: only Admin, which holds the whole catalogue, changes a retention policy until an admin gives the permission to a role. A role with `retention.edit` in one project changes that project's and its pipelines' policies; the global default needs `retentiondefaults.edit` in a global assignment. Then it raises `rbac_state.version`.
 
-Migration `0055_split_borrowed_perms.sql` (rebrand part B) splits two features off a borrowed permission so a role can grant each on its own. The view cascade (`rbac.View`) takes a permission's area from its first dot-segment, so each split uses a new first segment: Agent binaries moves from `agents.view`/`agents.versions` to [`binaries.view`/`binaries.manage`](#permission-matrix), and the global default retention policy moves from `retention.defaults.edit` (an edit permission with no view, whose `retention` segment also mis-cascaded into the project `retention.view`) to [`retentiondefaults.view`/`retentiondefaults.edit`](#permission-matrix). The migration renames the action grants in place and gives the new view to every role that already held the host permission, so no one loses access. The Two-step tab keeps `users.view`: it is a lens over `GET /api/users` and `users.resetpassword`, not a feature that could stand on a permission of its own.
+Migration `0055_split_borrowed_perms.sql` (rebrand part B) splits two features off a borrowed permission so a role can grant each on its own. The view cascade (`rbac.View`) takes a permission's area from its first dot-segment, so each split uses a new first segment: Agent binaries moves from `agents.view`/`agents.versions` to [`binaries.view`/`binaries.manage`](#permission-matrix), and the global default retention policy moves from `retention.defaults.edit` (an edit permission with no view, whose `retention` segment also mis-cascaded into the project `retention.view`) to [`retentiondefaults.view`/`retentiondefaults.edit`](#permission-matrix). The migration renames the action grants in place and gives the new view to every role that already held the host permission, so no one loses access.
+
+Migration `0059_split_org_pref_perms.sql` (rebrand) gives each Organization-preferences tab its own permission, so a role can grant them apart. Following the same first-segment rule: Branding moves from `org.branding.manage` to [`branding.view`/`branding.manage`](#permission-matrix) (applying a branding and setting the default move to the narrow routes `PUT /api/org/active-branding` and `PUT /api/org/default-branding`); the sign-in policy moves off `auth.*` to [`security.view`/`security.manage`](#permission-matrix); and the MFA tab stops borrowing `users.view`, becoming [`mfa.view`](#permission-matrix) (the list route `GET /api/mfa/users`) and [`mfa.manage`](#permission-matrix) (another user's two-step reset and resync, off `users.resetpassword`). The migration renames the branding action in place and gives `branding.view` and `security.*` to every role that already held the host permission; `mfa.view`/`mfa.manage` are seeded to no role, so only Admin administers two-step until an admin grants them, which is who could before. Then it raises `rbac_state.version`.
 
 ## Authentication
 

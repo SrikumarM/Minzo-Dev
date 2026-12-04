@@ -572,11 +572,16 @@ func TestRoutePermissions(t *testing.T) {
 }
 
 // TestCatalogueRoutes covers plan R16 and U15: every catalogue permission guards at least one
-// route, except the three that guard only a screen (ADR 0022, Permission catalogue) and the two a
+// route, except the three that guard only a screen (ADR 0022, Permission catalogue) and the ones a
 // handler judges behind a wider route gate: approvals.decide in eligibility() behind approvals.view,
-// and roles.view, which adds grants and holders to the signed-in GET /api/roles.
+// roles.view, which adds grants and holders to the signed-in GET /api/roles, and security.view and
+// security.manage, which the Authenticated /api/auth/settings handlers judge per field (rebrand).
 func TestCatalogueRoutes(t *testing.T) {
-	exempt := []rbac.Permission{rbac.DashboardView, rbac.ProjectsView, rbac.TasksImport, rbac.ApprovalsDecide, rbac.RolesView}
+	exempt := []rbac.Permission{rbac.DashboardView, rbac.ProjectsView, rbac.TasksImport, rbac.ApprovalsDecide, rbac.RolesView,
+		// security.view and security.manage judge the sign-in policy inside the Authenticated
+		// /api/auth/settings handlers (shared with auth.* and mfa.*), so they guard no route of their
+		// own, like roles.view (rebrand).
+		rbac.SecurityView, rbac.SecurityManage}
 	guarded := map[rbac.Permission]bool{}
 	for _, rt := range (&Server{}).table() {
 		guarded[rt.Perm] = true

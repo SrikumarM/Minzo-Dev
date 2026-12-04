@@ -49,6 +49,12 @@ func orgMatrixRows() []matrixRow {
 		{"POST", "/api/org/logo", "vnnnnnnn", static("/api/org/logo", map[string]string{"not": "an image"})},
 		{"DELETE", "/api/org/logo", "ynnnnnnn", static("/api/org/logo", nil)},
 		{"GET", "/api/org/brandings", "ynnnnnnn", static("/api/org/brandings", nil)},
+		{"PUT", "/api/org/active-branding", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
+			return "/api/org/active-branding", map[string]any{"brandingId": strconv.FormatInt(custom(f), 10)}
+		}},
+		{"PUT", "/api/org/default-branding", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
+			return "/api/org/default-branding", map[string]any{"brandingId": strconv.FormatInt(custom(f), 10)}
+		}},
 		{"POST", "/api/org/brandings", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) { return "/api/org/brandings", brandBody(f) }},
 		{"PUT", "/api/org/brandings/{id}", "ynnnnnnn", func(f *fixtures, _ store.User) (string, any) {
 			return "/api/org/brandings/" + itoa(custom(f)), brandBody(f)

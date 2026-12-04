@@ -693,6 +693,16 @@ Permission and checks as for pull. Body as for pull; `folder` is ignored. Lists 
 
 A branch with no YAML files is `{"folders": [], "truncated": false}`. Errors: as for pull, with `404 not_found` for a branch that does not exist. Not audited.
 
+### POST /api/templates/{id}/branches
+
+Permission: `templates.edit`, plus `connections.view` on the connection, judged in the connection's project. Body `{"project": "web", "connection": "templates-repo", "repo": "platform/ci-templates"}`, as for pull without `branch` or `folder`. Lists the repository's branches with `git ls-remote`, for the Sync dialog's branch picker, so the user never types a branch name. Response `200 OK`:
+
+```json
+{"defaultBranch": "main", "branches": ["main", "release/1.0"], "truncated": false}
+```
+
+`truncated` is `true` when more branches exist than were returned. Errors: `400 bad_request` (no `project`, no `connection` or `repo`, or a connection that is not a git connection), `404 not_found` (no such connection in the project, or one the caller cannot view), `422 unprocessable` (the repository could not be read), `502 bad_gateway` (this server reads no git repository). Not audited.
+
 ### GET /api/projects/{p}/templates
 
 Permission: `pipelines.view` in `{p}`, with no Own rule. The libraries that apply to `{p}`, by name, for pickers: `{"items": [{"name": "ci-templates", "description": "Shared steps", "head": 3, "headId": "9b1c…"}], "nextCursor": null}`. It shows no files, sync settings or applicability; read those with `GET /api/templates/{id}`.
@@ -3259,7 +3269,7 @@ Permission: `auth.manage`. For an `"oidc"` provider it fetches the discovery doc
 
 ### GET /api/auth/settings
 
-Permission: `auth.view`. The sign-in settings and the sign-in policy ([ADR 0057](../adr/0057-sign-in-screen-and-policy.md)):
+Permission: any of `auth.view`, `security.view` or `mfa.view`. The row backs three Organization-preferences tabs with three permissions (Single sign-on, Security, MFA), so the route is only signed-in and the handler admits any of the three and refuses a caller with none, as `GET /api/roles` does for `roles.view` (rebrand). The sign-in settings and the sign-in policy ([ADR 0057](../adr/0057-sign-in-screen-and-policy.md)):
 
 ```json
 {
@@ -3276,7 +3286,7 @@ Permission: `auth.view`. The sign-in settings and the sign-in policy ([ADR 0057]
 
 ### PUT /api/auth/settings
 
-Permission: `auth.manage`. Body as the answer, and any subset of it: a key left out keeps its stored value. Answers the whole row. `requireSso` refuses password sign-in to users who are not global Admins while a provider is enabled. `requireMfa` makes local accounts set up a second factor before anything else.
+Permission: the route is only signed-in and the handler judges each changed field (rebrand). A caller with none of `auth.manage`, `security.manage` or `mfa.manage` is refused outright, so a no-op write (which still audits) needs a manage. Then each changed key needs its own: `requireSso` needs `auth.manage`, `requireMfa` needs `mfa.manage`, and every policy field needs `security.manage`; a changed key whose permission is not held is `403`, and nothing is written. Body as the answer, and any subset of it: a key left out keeps its stored value. Answers the whole row. `requireSso` refuses password sign-in to users who are not global Admins while a provider is enabled. `requireMfa` makes local accounts set up a second factor before anything else.
 
 Each number has a range it must be inside, and `400 bad_request` names the first one that is not. The settings that replaced a value once fixed in the server binary cannot be switched off or widened without limit. The rebrand added stricter options on top of those — more password rules, and account lockout — and those an administrator turns on: a boolean defaults `false`, and `lockoutThreshold` is `0` for "off" ([ADR 0057](../adr/0057-sign-in-screen-and-policy.md)).
 
@@ -3348,19 +3358,27 @@ Permission: `org.settings.manage`. Clears the logo; the wordmark falls back to t
 
 ### GET /api/org/brandings
 
-Permission: `org.view`. `{"items": [ ... ]}`, the seeded brandings first, each `{id, name, appName, isSeeded, hasLogo, font, radius, light, dark}` where `appName` is the application name this branding shows, `hasLogo` says whether it has its own logo, and `light` and `dark` are the token overrides the branding writes onto the shipped app.css variables.
+Permission: `branding.view`. `{"items": [ ... ], "activeBrandingId": "1", "defaultBrandingId": "1"}`, the seeded brandings first, each `{id, name, appName, isSeeded, hasLogo, font, radius, light, dark}` where `appName` is the application name this branding shows, `hasLogo` says whether it has its own logo, and `light` and `dark` are the token overrides the branding writes onto the shipped app.css variables. The active and default ids ride here too, so the Branding tab marks and applies a branding with `branding.view` alone, never needing `org.view` to read the settings row (rebrand).
+
+### PUT /api/org/active-branding
+
+Permission: `branding.manage`. Body `{"brandingId": "3"}`. Points the active branding at that id, re-skinning every screen; a narrow write so applying a branding is a branding action, not an org-settings one (rebrand). Answers the settings row. `400 bad_request` when `brandingId` is not a branding.
+
+### PUT /api/org/default-branding
+
+Permission: `branding.manage`. Body `{"brandingId": "3"}`. Sets the organization default branding (the one a reset falls back to). Answers the settings row. `400 bad_request` when `brandingId` is not a branding.
 
 ### POST /api/org/brandings
 
-Permission: `org.branding.manage`. Body `{name, appName, font, radius, light, dark}`: `name` and `appName` each 1 to 60 characters (`name` unique without regard to case), `font` one of `geist`, `montserrat` or `system`, `radius` a pixel value such as `8px`, `light` and `dark` objects of token name to colour (at most 40 each). `201` with the new row, or `409 name_taken`. The logo is set separately with `POST /api/org/brandings/{id}/logo`.
+Permission: `branding.manage`. Body `{name, appName, font, radius, light, dark}`: `name` and `appName` each 1 to 60 characters (`name` unique without regard to case), `font` one of `geist`, `montserrat` or `system`, `radius` a pixel value such as `8px`, `light` and `dark` objects of token name to colour (at most 40 each). `201` with the new row, or `409 name_taken`. The logo is set separately with `POST /api/org/brandings/{id}/logo`.
 
 ### PUT /api/org/brandings/{id}
 
-Permission: `org.branding.manage`. Body as the create. Edits any branding, seeded ones included. `200`, `404` for an unknown id, or `409 name_taken`.
+Permission: `branding.manage`. Body as the create. Edits any branding, seeded ones included. `200`, `404` for an unknown id, or `409 name_taken`.
 
 ### DELETE /api/org/brandings/{id}
 
-Permission: `org.branding.manage`. Deletes a custom branding; a seeded one is `409 seeded`. If it was the active or default branding, that selection falls back to Minzo default. `204`.
+Permission: `branding.manage`. Deletes a custom branding; a seeded one is `409 seeded`. If it was the active or default branding, that selection falls back to Minzo default. `204`.
 
 ### GET /api/org/brandings/{id}/logo
 
@@ -3368,11 +3386,15 @@ Public, no session. The branding's logo bytes with their media type and an `ETag
 
 ### POST /api/org/brandings/{id}/logo
 
-Permission: `org.branding.manage`. The request body is the raw image bytes; the type is read from the magic bytes and must be PNG, JPEG or WebP (SVG is refused), at most 256 KB. Answers `{"logoUrl": "/api/org/brandings/{id}/logo", "logoType": "image/png"}`; `404` for an unknown id.
+Permission: `branding.manage`. The request body is the raw image bytes; the type is read from the magic bytes and must be PNG, JPEG or WebP (SVG is refused), at most 256 KB. Answers `{"logoUrl": "/api/org/brandings/{id}/logo", "logoType": "image/png"}`; `404` for an unknown id.
 
 ### DELETE /api/org/brandings/{id}/logo
 
-Permission: `org.branding.manage`. Clears the branding's logo; its mark falls back to the product mark. `204`, or `404` for an unknown id.
+Permission: `branding.manage`. Clears the branding's logo; its mark falls back to the product mark. `204`, or `404` for an unknown id.
+
+### GET /api/mfa/users
+
+Permission: `mfa.view`. Every user's two-step sign-in status for the MFA tab of Organization preferences (rebrand): a paged `{"items": [ ... ]}` of `{id, username, displayName, mfaEnabled, mfaEnrolledAt, recoveryCodesLeft, ...}`, the same shape as `GET /api/users` but always carrying `mfaEnrolledAt` and `recoveryCodesLeft` (an unenrolled user reads `0`), because `mfa.view` is itself the administrative permission `GET /api/users` withholds that map behind. Its own route and permission, split off `users.view`, so two-step can be administered without the user directory. Lists everyone, never owner-scoped.
 
 ### GET /api/me/mfa
 
@@ -3400,11 +3422,11 @@ Permission: a signed-in session. Body `{"password": "…", "code": "…"}`, the 
 
 ### POST /api/users/{id}/mfa-reset
 
-Permission: `users.resetpassword`, a signed-in session, with the guards of a password reset. Removes the user's second factor and recovery codes and ends the user's sessions. `204`, `404` when the user has none, `409 own_account` for the caller's own account (use `POST /api/me/mfa/reset`).
+Permission: `mfa.manage`, a signed-in session, with the guards of a password reset. Removes the user's second factor and recovery codes and ends the user's sessions. `204`, `404` when the user has none, `409 own_account` for the caller's own account (use `POST /api/me/mfa/reset`).
 
 ### POST /api/users/{id}/mfa-resync
 
-Permission: `users.resetpassword`, a signed-in session, with the guards of a password reset. Body as `POST /api/me/mfa/resync`, with codes the user reads out. Counts against the user's login limits, after the guards. `204`, `400 bad_code` when no drift fits, `409 own_account` for the caller's own account. Audit `user.mfa_resync` with the admin as actor.
+Permission: `mfa.manage`, a signed-in session, with the guards of a password reset. Body as `POST /api/me/mfa/resync`, with codes the user reads out. Counts against the user's login limits, after the guards. `204`, `400 bad_code` when no drift fits, `409 own_account` for the caller's own account. Audit `user.mfa_resync` with the admin as actor.
 
 ## MCP
 

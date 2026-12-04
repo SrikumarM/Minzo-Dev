@@ -37,15 +37,20 @@ func (s *Server) orgRoutes() []route {
 		r("PUT", "/api/org/settings", rbac.OrgSettingsManage, s.setOrgSettings),
 		r("POST", "/api/org/logo", rbac.OrgSettingsManage, s.uploadOrgLogo),
 		r("DELETE", "/api/org/logo", rbac.OrgSettingsManage, s.deleteOrgLogo),
-		r("GET", "/api/org/brandings", rbac.OrgView, s.listBrandings),
-		r("POST", "/api/org/brandings", rbac.OrgBrandingManage, s.createBranding),
-		r("PUT", "/api/org/brandings/{id}", rbac.OrgBrandingManage, s.updateBranding),
-		r("DELETE", "/api/org/brandings/{id}", rbac.OrgBrandingManage, s.deleteBranding),
+		// Applying a branding and setting the organization default are branding actions, not
+		// org-settings ones (rebrand): their own narrow routes under branding.manage, so a role can
+		// manage brandings without the appearance and regional defaults.
+		r("PUT", "/api/org/active-branding", rbac.BrandingManage, s.setActiveBranding),
+		r("PUT", "/api/org/default-branding", rbac.BrandingManage, s.setDefaultBranding),
+		r("GET", "/api/org/brandings", rbac.BrandingView, s.listBrandings),
+		r("POST", "/api/org/brandings", rbac.BrandingManage, s.createBranding),
+		r("PUT", "/api/org/brandings/{id}", rbac.BrandingManage, s.updateBranding),
+		r("DELETE", "/api/org/brandings/{id}", rbac.BrandingManage, s.deleteBranding),
 		// Each branding carries its own logo (served same-origin, like the org logo). The GET is
 		// public so the active branding's mark paints on the sign-in page before any session.
 		img(r("GET", "/api/org/brandings/{id}/logo", rbac.Public, s.brandingLogo)),
-		r("POST", "/api/org/brandings/{id}/logo", rbac.OrgBrandingManage, s.uploadBrandingLogo),
-		r("DELETE", "/api/org/brandings/{id}/logo", rbac.OrgBrandingManage, s.deleteBrandingLogo),
+		r("POST", "/api/org/brandings/{id}/logo", rbac.BrandingManage, s.uploadBrandingLogo),
+		r("DELETE", "/api/org/brandings/{id}/logo", rbac.BrandingManage, s.deleteBrandingLogo),
 	}
 }
 
@@ -195,13 +200,53 @@ func (s *Server) deleteOrgLogo(c *call) error {
 	return nil
 }
 
+// listBrandings carries the active and default branding ids beside the list, so the Branding tab
+// marks the active and default rows and applies a branding with branding.view alone, never needing
+// org.view to read the settings row (rebrand).
 func (s *Server) listBrandings(c *call) error {
 	list, err := store.ListBrandings(c.ctx(), s.pool)
 	if err != nil {
 		return err
 	}
-	writeJSON(c.w, http.StatusOK, map[string]any{"items": list})
+	set, err := store.GetOrgSettings(c.ctx(), s.pool)
+	if err != nil {
+		return err
+	}
+	writeJSON(c.w, http.StatusOK, map[string]any{"items": list, "activeBrandingId": set.ActiveBrandingID, "defaultBrandingId": set.DefaultBrandingID})
 	return nil
+}
+
+// setActiveBranding applies a branding, re-skinning every screen; setDefaultBranding sets the
+// organization default. Both are branding.manage actions (rebrand): a narrow write of the one id,
+// so applying a branding is not an org-settings change. An id that is not a branding trips the
+// foreign key.
+func (s *Server) setActiveBranding(c *call) error  { return s.setBrandingSelection(c, false) }
+func (s *Server) setDefaultBranding(c *call) error { return s.setBrandingSelection(c, true) }
+
+func (s *Server) setBrandingSelection(c *call, def bool) error {
+	var b struct {
+		BrandingID int64 `json:"brandingId,string"`
+	}
+	if err := decode(c, &b); err != nil {
+		return err
+	}
+	action, write := "org.active_branding_update", store.SetActiveBranding
+	if def {
+		action, write = "org.default_branding_update", store.SetDefaultBranding
+	}
+	err := s.tx(c, func(tx pgx.Tx) error {
+		if e := write(c.ctx(), tx, b.BrandingID, c.p.User.ID); e != nil {
+			return e
+		}
+		return c.audit(tx, action, "org", "settings", map[string]any{"brandingId": b.BrandingID})
+	})
+	if fkViolation(err) {
+		return badRequest("brandingId is not a branding")
+	}
+	if err != nil {
+		return err
+	}
+	return s.orgSettings(c)
 }
 
 // brandingInput is what a create or edit sends: no id, is-seeded or timestamps, which the server owns.

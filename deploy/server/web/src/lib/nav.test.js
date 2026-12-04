@@ -23,6 +23,7 @@ const CATALOGUE = [
   ['projects.view', 'Projects', 'global'],
   ['projects.create', 'Projects', 'global'],
   ['audit.view', 'Audit log', 'global'],
+  ['org.view', 'Organization preferences', 'global'],
   ['tasks.view', 'Tasks', 'global'],
   ['guide.view', 'Guide', 'any'],
 ].map(([id, screen, judged]) => ({ id, screen, judged }));
@@ -200,20 +201,15 @@ test('project screens follow the project assignment over the global one, and nee
   assert.equal(items(undefined).includes('Delivery: Pipelines'), false);
 });
 
-test('auth.view or users.view reaches Organization preferences, where Single sign-on and Two-step are folded in as tabs', () => {
+test('auth.view or mfa.view reaches Organization preferences, where the sign-in tabs are folded in', () => {
   // Sign-in is no longer a sidebar item; its catalogue screen is owned by Organization preferences
-  // through `also` (rebrand R1). auth.view alone, or users.view alone (the Two-step tab), reaches it.
-  const cat = [...CATALOGUE, { id: 'auth.view', screen: 'Sign-in', judged: 'global' }];
+  // through `also` (rebrand). Each Sign-in tab is its own permission now: auth.view (Single sign-on),
+  // mfa.view (MFA) or security.view (Security) opens the item; users.view no longer does.
+  const cat = [...CATALOGUE, { id: 'auth.view', screen: 'Sign-in', judged: 'global' }, { id: 'mfa.view', screen: 'Sign-in', judged: 'global' }];
   const items = (effective) => sidebar(cat, effective, undefined).groups.flatMap((g) => g.items).map((i) => [i.label, i.href]);
   assert.deepEqual(items({ global: { 'auth.view': 'all' }, projects: {} }), [['Organization preferences', '/organization']]);
-  assert.deepEqual(items({ global: { 'users.view': 'all' }, projects: {} }), [
-    ['Users', '/user-management/users'],
-    ['Organization preferences', '/organization'],
-  ]);
-  assert.deepEqual(items({ global: { 'auth.view': 'all', 'users.view': 'all' }, projects: {} }), [
-    ['Users', '/user-management/users'],
-    ['Organization preferences', '/organization'],
-  ]);
+  assert.deepEqual(items({ global: { 'mfa.view': 'all' }, projects: {} }), [['Organization preferences', '/organization']]);
+  assert.deepEqual(items({ global: { 'users.view': 'all' }, projects: {} }), [['Users', '/user-management/users']]);
 });
 
 test('can judges a permission like the server: project role first, global-only on the global role', () => {

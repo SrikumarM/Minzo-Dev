@@ -103,6 +103,63 @@ func TestAuthPolicyNamesChangedKeys(t *testing.T) {
 	}
 }
 
+// TestAuthSettingsPerKeyPermission: the one route backs three tabs, so setAuthSettings judges each
+// changed key on its own manage. A holder of a single manage writes only the keys that manage
+// covers and is refused (403) on the rest; a caller with a view but no manage cannot write even a
+// no-op. This per-key gate is the route's only authorization, so it carries real weight (rebrand).
+func TestAuthSettingsPerKeyPermission(t *testing.T) {
+	e := newEnv(t)
+	e.scopedRole("secmgr", "security.manage all")
+	e.scopedRole("authmgr", "auth.manage all")
+	e.scopedRole("mfamgr", "mfa.manage all")
+	sec := e.session(e.user("sam", global("secmgr")))
+	authm := e.session(e.user("alex", global("authmgr")))
+	mfam := e.session(e.user("mimi", global("mfamgr")))
+
+	// A policy field needs security.manage, the single sign-on requirement auth.manage, the MFA
+	// requirement mfa.manage. First the writes that must be refused: a holder of one manage is turned
+	// away on the other two keys. Each refusal asserts the body names the permission the gate wants,
+	// not merely a 403, so a later 403 for another reason cannot hide a broken per-key check. These
+	// run while every key is still at its default, so each body is a real change the gate must judge
+	// (an unchanged key is no change, so it would never be refused).
+	for _, tc := range []struct {
+		who  string
+		c    string
+		body map[string]any
+		want string // the permission the refusal must name
+	}{
+		{"security.manage cannot require SSO", sec, map[string]any{"requireSso": true}, "auth.manage"},
+		{"security.manage cannot require MFA", sec, map[string]any{"requireMfa": true}, "mfa.manage"},
+		{"auth.manage cannot change a policy field", authm, map[string]any{"passwordMinLength": 20}, "security.manage"},
+		{"auth.manage cannot require MFA", authm, map[string]any{"requireMfa": true}, "mfa.manage"},
+		{"mfa.manage cannot require SSO", mfam, map[string]any{"requireSso": true}, "auth.manage"},
+		{"mfa.manage cannot change a policy field", mfam, map[string]any{"passwordMinLength": 24}, "security.manage"},
+	} {
+		if r := e.putPolicy(tc.c, tc.body); r.Code != http.StatusForbidden ||
+			!strings.Contains(r.Body.String(), "missing permission "+tc.want) {
+			t.Errorf("%s: status %d, want 403 naming %q: %s", tc.who, r.Code, tc.want, r.Body.String())
+		}
+	}
+	// Nothing above changed: the defaults stand.
+	if got, _ := store.GetAuthSettings(ctx, e.pool); got != store.AuthDefaults {
+		t.Errorf("a refused key changed the row: %+v", got)
+	}
+	// A caller with a view but no manage cannot write even a no-op: the floor refuses it, naming a
+	// manage.
+	e.scopedRole("secview", "security.view all")
+	view := e.session(e.user("vic", global("secview")))
+	if r := e.putPolicy(view, map[string]any{"passwordMinLength": 16}); r.Code != http.StatusForbidden ||
+		!strings.Contains(r.Body.String(), "missing permission security.manage") {
+		t.Errorf("a view-only caller was not refused by the floor: status %d: %s", r.Code, r.Body.String())
+	}
+	// Now the writes that must succeed, each a real change its holder's manage covers. Requiring SSO
+	// gates only new logins, not an open session; requiring MFA is last, because once stored it
+	// blocks every non-enrolled session.
+	e.putPolicy(sec, map[string]any{"passwordMinLength": 16}).want(http.StatusOK)
+	e.putPolicy(authm, map[string]any{"requireSso": true}).want(http.StatusOK)
+	e.putPolicy(mfam, map[string]any{"requireMfa": true}).want(http.StatusOK)
+}
+
 // TestAuthPolicyAppliesToPasswords: the stored minimum, not the old constant, decides. The policy
 // is saved through the route, which clears this replica's cache, so the next call sees it.
 func TestAuthPolicyAppliesToPasswords(t *testing.T) {

@@ -187,6 +187,29 @@ func UpdateOrgSettings(ctx context.Context, db DB, s OrgSettings, byUser int64) 
 	return nil
 }
 
+// SetActiveBranding points the active branding at id, re-skinning every screen; SetDefaultBranding
+// sets the organization default. Each is a narrow write of the one column (rebrand), so a holder of
+// branding.manage can apply a branding without touching the appearance and regional defaults. col is
+// a fixed literal, never caller input.
+func SetActiveBranding(ctx context.Context, db DB, id, byUser int64) error {
+	return setBranding(ctx, db, "active_branding_id", id, byUser)
+}
+
+func SetDefaultBranding(ctx context.Context, db DB, id, byUser int64) error {
+	return setBranding(ctx, db, "default_branding_id", id, byUser)
+}
+
+func setBranding(ctx context.Context, db DB, col string, id, byUser int64) error {
+	tag, err := db.Exec(ctx, `UPDATE org_settings SET `+col+` = $1, updated_at = now(), updated_by_user_id = $2 WHERE id`, id, byUser)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // Logo returns the stored logo bytes and its media type, both empty when none is set.
 func Logo(ctx context.Context, db DB) ([]byte, string, error) {
 	var data []byte

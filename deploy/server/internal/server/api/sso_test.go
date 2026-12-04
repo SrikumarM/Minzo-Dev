@@ -68,6 +68,7 @@ func ssoMatrixRows() []matrixRow {
 		}},
 		{"GET", "/api/auth/settings", "ynnnnnnn", static("/api/auth/settings", nil)},
 		{"PUT", "/api/auth/settings", "ynnnnnnn", static("/api/auth/settings", map[string]bool{"requireSso": false, "requireMfa": false})},
+		{"GET", "/api/mfa/users", "ynnnnnnn", static("/api/mfa/users", nil)},
 		{"GET", "/api/me/mfa", "yyyyyyyy", static("/api/me/mfa", nil)},
 		{"POST", "/api/me/mfa", "yyyyyyyy", func(f *fixtures, u store.User) (string, any) {
 			f.e.pool.Exec(ctx, "DELETE FROM user_mfa WHERE user_id = $1", u.ID)

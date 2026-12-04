@@ -90,9 +90,14 @@ const (
 	BackupsRestore            Permission = "backups.restore"
 	AuthView                  Permission = "auth.view"
 	AuthManage                Permission = "auth.manage"
+	SecurityView              Permission = "security.view"
+	SecurityManage            Permission = "security.manage"
+	MfaView                   Permission = "mfa.view"
+	MfaManage                 Permission = "mfa.manage"
 	OrgView                   Permission = "org.view"
 	OrgSettingsManage         Permission = "org.settings.manage"
-	OrgBrandingManage         Permission = "org.branding.manage"
+	BrandingView              Permission = "branding.view"
+	BrandingManage            Permission = "branding.manage"
 	GuideView                 Permission = "guide.view"
 )
 
@@ -239,11 +244,16 @@ var Catalogue = []Entry{
 	{BackupsView, "Backups", "Backups", "View backup destinations, backup jobs and their history", Global, false},
 	{BackupsManage, "Backups", "Backups", "Create, change, delete and test backup destinations, and create, change, delete and run backup jobs", Global, false},
 	{BackupsRestore, "Backups", "Backups", "Restore the database from a backup, replacing all current data", Global, false},
-	{AuthView, "Sign-in", "Sign-in", "View the single sign-on providers and the sign-in settings", Global, false},
-	{AuthManage, "Sign-in", "Sign-in", "Add, change, delete and test single sign-on providers, and change the sign-in settings", Global, false},
-	{OrgView, "Organization", "Organization preferences", "View the organization identity, defaults and brandings", Global, false},
-	{OrgSettingsManage, "Organization", "Organization preferences", "Change the application name and logo, the appearance and regional defaults and their locks", Global, false},
-	{OrgBrandingManage, "Organization", "Organization preferences", "Create, edit, apply and delete brandings", Global, false},
+	{AuthView, "Sign-in", "Sign-in", "View the single sign-on providers and the single sign-on requirement", Global, false},
+	{AuthManage, "Sign-in", "Sign-in", "Add, change, delete and test single sign-on providers, and change the single sign-on requirement", Global, false},
+	{SecurityView, "Security", "Sign-in", "View the sign-in policy (password, session and API limits) and the MFA requirement", Global, false},
+	{SecurityManage, "Security", "Sign-in", "Change the sign-in policy", Global, false},
+	{MfaView, "MFA", "Sign-in", "View each user's two-step sign-in status and the MFA requirement", Global, false},
+	{MfaManage, "MFA", "Sign-in", "Reset and resync other users' two-step sign-in", Global, false},
+	{OrgView, "Organization", "Organization preferences", "View the organization identity and appearance defaults", Global, false},
+	{OrgSettingsManage, "Organization", "Organization preferences", "Change the application name and logo, and the appearance and regional defaults and their locks", Global, false},
+	{BrandingView, "Branding", "Organization preferences", "View brandings", Global, false},
+	{BrandingManage, "Branding", "Organization preferences", "Create, edit, apply and delete brandings, and set the organization default", Global, false},
 	{GuideView, "Guide", "Guide", "Read the Guide", Any, false},
 }
 

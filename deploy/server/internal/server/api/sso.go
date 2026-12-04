@@ -56,16 +56,21 @@ func (s *Server) ssoRoutes() []route {
 		r("PUT", prov+"/{id}", rbac.AuthManage, s.saveOIDCProvider),
 		r("DELETE", prov+"/{id}", rbac.AuthManage, s.deleteOIDCProvider),
 		r("POST", prov+"/{id}/test", rbac.AuthManage, s.testOIDCProvider),
-		r("GET", "/api/auth/settings", rbac.AuthView, s.authSettings),
-		r("PUT", "/api/auth/settings", rbac.AuthManage, s.setAuthSettings),
+		// The sign-in settings row backs three tabs with three permissions (SSO, Security, MFA), so
+		// the route cannot name one: it is Authenticated and each handler judges per field, as GET
+		// /api/roles does for roles.view (rebrand). GET admits any of the three views; PUT needs a
+		// manage to write at all, then each changed key its own manage.
+		r("GET", "/api/auth/settings", rbac.Authenticated, s.authSettings),
+		r("PUT", "/api/auth/settings", rbac.Authenticated, s.setAuthSettings),
+		r("GET", "/api/mfa/users", rbac.MfaView, s.mfaUsers),
 		pending(r("GET", "/api/me/mfa", rbac.Authenticated, s.myMFA)),
 		pending(sessionOnly(r("POST", "/api/me/mfa", rbac.Authenticated, s.startMFA))),
 		pending(sessionOnly(r("POST", "/api/me/mfa/confirm", rbac.Authenticated, s.confirmMFA))),
 		sessionOnly(r("DELETE", "/api/me/mfa", rbac.Authenticated, s.disableMFA)),
 		sessionOnly(r("POST", "/api/me/mfa/resync", rbac.Authenticated, s.resyncMyMFA)),
 		sessionOnly(r("POST", "/api/me/mfa/reset", rbac.Authenticated, s.resetMyMFA)),
-		sessionOnly(r("POST", "/api/users/{id}/mfa-resync", rbac.UsersResetPassword, s.adminResyncMFA)),
-		sessionOnly(r("POST", "/api/users/{id}/mfa-reset", rbac.UsersResetPassword, s.resetMFA)),
+		sessionOnly(r("POST", "/api/users/{id}/mfa-resync", rbac.MfaManage, s.adminResyncMFA)),
+		sessionOnly(r("POST", "/api/users/{id}/mfa-reset", rbac.MfaManage, s.resetMFA)),
 	}
 }
 
@@ -424,6 +429,11 @@ func (s *Server) policy(ctx context.Context) (store.AuthSettings, error) {
 }
 
 func (s *Server) authSettings(c *call) error {
+	// The route is Authenticated; the three tabs that read this row each hold a different view, so
+	// admit any of them and refuse a caller with none (rebrand).
+	if !c.p.Can(rbac.AuthView, "") && !c.p.Can(rbac.SecurityView, "") && !c.p.Can(rbac.MfaView, "") {
+		return missing(rbac.SecurityView)
+	}
 	st, err := store.GetAuthSettings(c.ctx(), s.pool)
 	if err != nil {
 		return err
@@ -449,6 +459,26 @@ func (s *Server) setAuthSettings(c *call) error {
 		return badRequest("%s", err.Error())
 	}
 	changed := store.AuthChanges(before, b)
+	// The route is Authenticated; each field of this row belongs to a different tab and permission.
+	// A floor first: only a sign-in manager writes at all, so a caller with no manage cannot store a
+	// no-op (which still writes and audits). Then each changed key needs its own manage: the single
+	// sign-on requirement needs auth.manage, the MFA requirement mfa.manage, every policy field
+	// security.manage (rebrand). Enforced before the write, so a refused key changes nothing.
+	if !c.p.Can(rbac.AuthManage, "") && !c.p.Can(rbac.SecurityManage, "") && !c.p.Can(rbac.MfaManage, "") {
+		return missing(rbac.SecurityManage)
+	}
+	for _, k := range changed {
+		need := rbac.SecurityManage
+		switch k {
+		case "requireSso":
+			need = rbac.AuthManage
+		case "requireMfa":
+			need = rbac.MfaManage
+		}
+		if !c.p.Can(need, "") {
+			return missing(need)
+		}
+	}
 	err = s.tx(c, func(tx pgx.Tx) error {
 		if err := store.SetAuthSettings(c.ctx(), tx, b); err != nil {
 			return err

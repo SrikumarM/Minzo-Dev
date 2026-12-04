@@ -45,13 +45,14 @@ const kindLabel = (id) => KINDS.find((k) => k.id === id)?.label ?? id;
 
 const SIGN_IN_HEADER = 'How people sign in: the single sign-on providers, two-step sign-in and the sign-in policy.';
 
-// SignInTabs: Providers and Policy for a holder of auth.view, Two-step for a holder of users.view,
-// which is what the two tabs' routes need (ADR 0057).
+// SignInTabs: Providers for a holder of auth.view, Two-step for a holder of mfa.view, Policy for a
+// holder of security.view, which is what each tab's routes need (rebrand; each tab is its own
+// permission now).
 function SignInTabs({ current, session }) {
   const tabs = [
     session.can('auth.view') && { id: 'providers', label: 'Providers', href: '/organization/sign-in' },
-    session.can('users.view') && { id: 'two-step', label: 'Two-step', href: '/organization/sign-in/two-step' },
-    session.can('auth.view') && { id: 'policy', label: 'Policy', href: '/organization/sign-in/policy' },
+    session.can('mfa.view') && { id: 'two-step', label: 'Two-step', href: '/organization/sign-in/two-step' },
+    session.can('security.view') && { id: 'policy', label: 'Policy', href: '/organization/sign-in/policy' },
   ].filter(Boolean);
   return tabs.length > 1 ? <LinkTabs label="Sign-in" tabs={tabs} value={current} /> : null;
 }
@@ -162,7 +163,7 @@ export default function SignIn({ session, embedded }) {
 // moved out to their own tabs (rebrand): requireSso to Single sign-on, requireMfa to MFA.
 export function SignInPolicy({ session, embedded }) {
   const poll = usePoll(() => api('/api/auth/settings'), null);
-  const manage = session.can('auth.manage');
+  const manage = session.can('security.manage');
   return (
     <>
       {!embedded && (
@@ -287,7 +288,7 @@ export function RequireMfaSetting({ session }) {
           key={String(d.requireMfa)}
           field="requireMfa"
           value={d.requireMfa}
-          manage={session.can('auth.manage')}
+          manage={session.can('mfa.manage')}
           reload={poll.reload}
           label="Require two-step sign-in for local accounts"
           hint="Users who sign in with a password must set up an authenticator app before anything else. Single sign-on users are not asked: their provider decides."
@@ -302,11 +303,13 @@ export function RequireMfaSetting({ session }) {
 // row has no action: the server refuses the admin paths on your own factor (409 own_account), so
 // My account does it.
 export function SignInTwoStep({ session, embedded }) {
-  const users = usePoll(() => everyPage('/api/users'), 15000);
+  // Its own list route and permission (mfa.view), split off users.view so two-step can be
+  // administered without the user directory (rebrand); resync and reset need mfa.manage.
+  const users = usePoll(() => everyPage('/api/mfa/users'), 15000);
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState(null); // {kind, user}
   const toast = useToast();
-  const manage = session.can('users.resetpassword');
+  const manage = session.can('mfa.manage');
   const done = (text) => {
     setOpen(null);
     if (!text) return;
@@ -324,7 +327,7 @@ export function SignInTwoStep({ session, embedded }) {
           <SignInTabs current="two-step" session={session} />
         </>
       )}
-      {session.can('auth.view') && <RequireMfaSetting session={session} />}
+      {session.can('mfa.view') && <RequireMfaSetting session={session} />}
       <Toolbar searchLabel="Search users" search={search} onSearch={setSearch} count={users.data && `${on(users.data)} of ${users.data.items.length} users use two-step sign-in`} />
       <Panel poll={users} empty={(d) => shown(d).length === 0} emptyText="No user matches the search.">
         {(d) => (

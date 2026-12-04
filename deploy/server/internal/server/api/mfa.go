@@ -193,6 +193,45 @@ func (s *Server) checkSecondFactor(c *call, userID int64, code string) (string, 
 	return "recovery_code", ok, err
 }
 
+// mfaUsers lists every user's two-step sign-in status for the MFA tab of Organization preferences
+// (rebrand). It carries its own permission, mfa.view, split off users.view so a role can administer
+// two-step sign-in without seeing or editing the user directory. Unlike GET /api/users it always
+// includes the enrolment time and recovery-code count, because mfa.view is itself the administrative
+// permission that endpoint withholds that map behind (F5); and it lists everyone, never owner-scoped.
+func (s *Server) mfaUsers(c *call) error {
+	limit, after, err := page(c)
+	if err != nil {
+		return err
+	}
+	us, err := store.ListUsers(c.ctx(), s.pool, nil, after, limit)
+	if err != nil {
+		return err
+	}
+	ids := make([]int64, len(us))
+	for i, u := range us {
+		ids[i] = u.ID
+	}
+	mfa, err := store.ListMFAStatus(c.ctx(), s.pool, ids)
+	if err != nil {
+		return err
+	}
+	items := make([]userJSON, len(us))
+	zero := 0
+	for i, u := range us {
+		items[i] = toUser(u)
+		if m, ok := mfa[u.ID]; ok {
+			left := m.RecoveryLeft
+			items[i].MFAEnrolledAt, items[i].RecoveryCodesLeft = optTS(m.EnrolledAt), &left
+		} else {
+			// Not enrolled shows as "Off" with zero codes, never a blank the column would mistake for
+			// unknown.
+			items[i].RecoveryCodesLeft = &zero
+		}
+	}
+	writeJSON(c.w, http.StatusOK, paged(items, limit, func(u userJSON) int64 { return u.ID }))
+	return nil
+}
+
 // myMFA reports the caller's second factor.
 func (s *Server) myMFA(c *call) error {
 	m, err := store.GetMFA(c.ctx(), s.pool, c.p.User.ID)

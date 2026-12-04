@@ -57,22 +57,22 @@ function Select({ value, onChange, options, disabled }) {
 
 export default function OrgPreferences({ session }) {
   const canOrg = session.can('org.view');
+  const canBranding = session.can('branding.view');
   const canAuth = session.can('auth.view');
-  const canTwoStep = session.can('users.view');
+  const canSecurity = session.can('security.view');
+  const canMfa = session.can('mfa.view');
   const canRetention = session.can('retentiondefaults.view');
   const manage = session.can('org.settings.manage');
-  const brandingManage = session.can('org.branding.manage');
-  // The sign-in providers, each user's two-step and the sign-in policy are folded in here as tabs
-  // (rebrand R1), each shown only to the permission that opens its own screen. Identity (which now
-  // holds the branding list too), Appearance and Regional need org.view, which is also the only
-  // permission that may read the settings row, so a caller with only auth.view or users.view sees
-  // just the sign-in tabs.
+  const brandingManage = session.can('branding.manage');
+  // Every tab is its own permission now (rebrand), so a role can hold any one apart: Branding on
+  // branding.view, Appearance on org.view (the only one that reads the settings row), Single sign-on
+  // on auth.view, MFA on mfa.view, Security on security.view, Housekeeping on retentiondefaults.view.
   const tabs = [
-    canOrg && { id: 'branding', label: 'Branding' },
+    canBranding && { id: 'branding', label: 'Branding' },
     canOrg && { id: 'appearance', label: 'Appearance defaults' },
     canAuth && { id: 'sso', label: 'Single sign-on' },
-    canTwoStep && { id: 'twostep', label: 'MFA' },
-    canAuth && { id: 'security', label: 'Security' },
+    canMfa && { id: 'twostep', label: 'MFA' },
+    canSecurity && { id: 'security', label: 'Security' },
     canRetention && { id: 'housekeeping', label: 'Housekeeping' },
   ].filter(Boolean);
   const [tab, setTab] = useState(tabs[0]?.id);
@@ -81,7 +81,7 @@ export default function OrgPreferences({ session }) {
     <>
       <PageHeader title="Organization preferences" description="The identity, defaults, single sign-on, security and housekeeping everyone in this organization shares." />
       <Tabs label="Organization preferences" tabs={tabs} value={tab} onChange={setTab} />
-      {tab === 'branding' && <Branding manage={brandingManage} settings={settings} />}
+      {tab === 'branding' && <Branding manage={brandingManage} />}
       {tab === 'appearance' && (
         <Panel poll={settings}>{(d) => <Appearance key={JSON.stringify(d.defaults) + JSON.stringify(d.locks)} d={d} manage={manage} reload={settings.reload} />}</Panel>
       )}
@@ -195,20 +195,23 @@ function mix(h, t, up) {
   return `rgb(${f(r)} ${f(g)} ${f(b)})`;
 }
 
-function Branding({ manage, settings }) {
+function Branding({ manage }) {
+  // The list carries the active and default branding ids, so applying a branding needs branding.view
+  // alone, never org.view to read the settings row (rebrand).
   const list = usePoll(() => api('/api/org/brandings'), null);
   const [editing, setEditing] = useState(null); // {} for new, a row for edit
   const [deleting, setDeleting] = useState(null);
   const act = useAction();
   const toast = useToast();
-  const d = settings.data;
+  const d = list.data;
+  // Applying a branding and setting the default are branding.manage actions on their own narrow
+  // routes, not an org-settings PUT (rebrand).
   const apply = async (id, which) => {
-    if (!d) return;
-    const patch = which === 'default' ? { defaultBrandingId: id } : { activeBrandingId: id };
-    if (!(await act.run(() => putSettings(d, patch)))) return;
+    const path = which === 'default' ? '/api/org/default-branding' : '/api/org/active-branding';
+    if (!(await act.run(() => api(path, { method: 'PUT', body: { brandingId: String(id) } })))) return;
     if (which !== 'default') await refreshIdentity();
     toast(which === 'default' ? 'Default branding set' : 'Branding applied');
-    settings.reload();
+    list.reload();
   };
   return (
     <>
@@ -275,7 +278,6 @@ function Branding({ manage, settings }) {
             if (result) {
               list.reload();
               refreshIdentity();
-              settings.reload();
             }
           }}
         />
@@ -291,7 +293,6 @@ function Branding({ manage, settings }) {
             if (ok) {
               toast(`Deleted ${deleting.name}`);
               list.reload();
-              settings.reload();
               refreshIdentity();
             }
           }}
