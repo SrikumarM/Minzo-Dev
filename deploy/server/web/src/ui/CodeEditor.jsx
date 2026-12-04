@@ -48,7 +48,9 @@ const theme = EditorView.theme({
   '.cm-content': { caretColor: 'var(--ink)' },
   '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--ink)' },
   '.cm-gutters': { backgroundColor: 'var(--paper)', color: 'var(--ink-2)', borderRight: '1px solid var(--rule)' },
-  '.cm-activeLine': { backgroundColor: 'color-mix(in srgb, var(--tint) 70%, transparent)' },
+  // No active-line background: it paints on the .cm-line, above the selection layer, so on the caret
+  // line it would cover the selection and that line would look unselected. The gutter still marks the
+  // caret's line.
   '.cm-activeLineGutter': { backgroundColor: 'var(--tint)', color: 'var(--ink)' },
   // A clearly visible selection: a 32% wash of the accent, not the faint --live-tint, so it reads as
   // selected in both themes while the text underneath stays legible. Still the accent, so branding keeps it.
