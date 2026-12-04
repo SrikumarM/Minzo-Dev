@@ -898,6 +898,25 @@ Errors: `403 forbidden` (no `runs.queue` in `{p}`), `404 not_found` (no such pip
 
 The New pipeline page ([../web-ui.md](../web-ui.md#21-the-new-pipeline-wizard)) uses five routes, all since M14e ([ADR 0026](../adr/0026-stage-attempts-retention-leases-structured-job-logs-and-new-pipeline-wizard.md)). They read the git host and the server's own files. None of them stores anything, writes an audit row or writes to a repository: the user commits the pipeline file, and the wizard checks the file the host holds. Creating the pipeline is the existing [`POST /api/projects/{p}/pipelines`](#post-apiprojectsppipelines).
 
+### GET /api/pipeline-schema
+
+Permission: a signed-in caller. The pipeline YAML schema the editor's completion and hover use, so completion never offers a key the validator rejects. Static per server build.
+
+```json
+{
+  "keys": {
+    "root": ["name", "trigger", "stages", "jobs", "steps", "…"],
+    "stage": ["stage", "displayName", "dependsOn", "jobs", "…"],
+    "job": ["job", "displayName", "dependsOn", "steps", "…"],
+    "task": ["displayName", "condition", "env", "inputs", "target", "…"]
+  },
+  "stepKinds": ["script", "bash", "pwsh", "powershell", "publish", "download", "checkout", "task"],
+  "rejected": {"pool.vmImage": "there are no hosted agents; use 'pool.name'"}
+}
+```
+
+`keys` maps each context to the keys it accepts, by the names the editor derives from the YAML tree (`root`, `stage`, `job`, `deployment`, `pool`, `container`, each step kind, and so on); a step kind's list already folds in the common step keys and `target`, as a step takes them. `stepKinds` are the kinds a step may be, offered after `- ` in a `steps` list. `rejected` maps `<context>.<key>` to the reason the validator refuses that key, so hover can explain it. The payload changes only when the server is rebuilt.
+
 ### GET /api/connection-kinds
 
 Permission: a signed-in caller. The connection kinds with the text the UI shows, so the UI holds no host names. Git kinds come first, in menu order.
@@ -979,6 +998,8 @@ Permission: `pipelines.create` in the connection's project, and the connection m
 Permission: `pipelines.create` in `{p}`. Checks what the wizard is about to register. It writes nothing. The body takes one of three shapes; any other mix is `400 bad_request`.
 
 **Text.** `{"yaml": "…"}` compiles the text as a pipeline file and answers `{"ok": true, "diagnostics": []}`. `ok` is `true` when it compiles. Pools, environments and connections are looked up in `{p}` as a run would. Without a connection the compile has no repository, so a repository resource or a template from another repository shows a diagnostic. `{"yaml": "…", "connection": "app-repos"}` names the pipeline's connection: repository resources that use it (no `endpoint`, or that `endpoint`) are pinned and read from the host as a run does, so a pipeline with templates compiles as it will run. A connection the caller cannot see is `404`.
+
+Only the text check carries `graph`, the reduced stage and job DAG the editor's Visualize view draws: `{"graph": {"stages": [{"name": "Build", "displayName": "Build", "dependsOn": [], "jobs": [{"name": "compile", "displayName": "Compile", "kind": "job", "dependsOn": []}]}]}}`. Each stage has `name`, `displayName`, `dependsOn` and `jobs`; each job `name`, `displayName`, `kind` and `dependsOn`. It is absent when the text did not compile (`ok: false`), so the editor keeps the last good graph and marks it stale. It carries no resolved step inputs, so it never leaks a secret.
 
 **Repository.** `{"connection": "app-repos", "repo": "platform/orders-api"}` runs `git ls-remote` against the repository, without a clone:
 
@@ -2697,9 +2718,13 @@ Permission: `tasks.view`, global role (since M14). Lists the tasks the compiler 
 ```json
 {
   "items": [
-    {"name": "PythonRun", "versions": ["1.0.0"], "builtIn": true},
+    {"name": "PythonRun", "versions": ["1.0.0"], "builtIn": true,
+     "inputs": [{"name": "script", "type": "multiLine", "required": true},
+                {"name": "pythonInterpreter", "type": "string", "default": "python"}]},
     {"name": "WebhookNotify", "versions": ["1.2.0"], "builtIn": false, "plugin": true, "version": "1.2.0",
-     "friendlyName": "Webhook notify", "description": "Post a JSON message to an incoming-webhook URL held in a generic connection.", "category": "Utility"}
+     "friendlyName": "Webhook notify", "description": "Post a JSON message to an incoming-webhook URL held in a generic connection.", "category": "Utility",
+     "inputs": [{"name": "connection", "type": "connection", "required": true},
+                {"name": "method", "type": "pickList", "default": "POST", "options": ["POST", "PUT"]}]}
   ],
   "nextCursor": null
 }
@@ -2712,8 +2737,9 @@ Permission: `tasks.view`, global role (since M14). Lists the tasks the compiler 
 | `builtIn` | `true` for a task that ships with the server, `false` for a plugin task |
 | `plugin` | `true` for an imported plugin task; absent otherwise |
 | `version`, `friendlyName`, `description`, `category` | A plugin task's version and what its `task.yaml` says of it; absent on a built-in task |
+| `inputs` | The task's inputs, for the YAML editor's completion and task assistant ([GET /api/pipeline-schema](#get-apipipeline-schema)). Each has `name`, and `type`, `required`, `default` and `options` when set. Inputs the agent does not support, and the unsupported values of an option list, are left out; `omitempty`, so a task with no inputs has no `inputs` key. A plugin task's `options` are its option keys, sorted |
 
-Since M14b the items carry no `inputs`: a built-in task's inputs are on its page in the [Guide](#guide), and a plugin task has no Guide page yet ([TD-220](../tech-debt.md#register)).
+The fuller input docs stay on a built-in task's page in the [Guide](#guide); a plugin task still has no Guide page ([TD-220](../tech-debt.md#register)).
 
 Items have no `id`: a plugin task is named by its name, as in YAML, and an import is never undone ([TD-218](../tech-debt.md#register)).
 

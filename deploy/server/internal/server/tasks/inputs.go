@@ -157,6 +157,36 @@ func supportedOptions(def *Input) []string {
 	return out
 }
 
+// InputView is one task input as GET /api/tasks serves it to the YAML editor's completion and task
+// assistant (plan A4): only the five fields they need.
+type InputView struct {
+	Name     string   `json:"name"`
+	Type     string   `json:"type,omitempty"`
+	Required bool     `json:"required,omitempty"`
+	Default  string   `json:"default,omitempty"`
+	Options  []string `json:"options,omitempty"`
+}
+
+// InputViews are t's inputs for the API, with the inputs the agent does not support left out and
+// the unsupported values dropped from each option list, so the editor never offers one the
+// validator would reject. Both built-in and plugin tasks reach here as []Input (Plugin.Task maps
+// PluginInput to Input), so there is one shape to serve.
+func (t *Task) InputViews() []InputView {
+	var out []InputView
+	for i := range t.Inputs {
+		in := &t.Inputs[i]
+		if in.Unsupported != "" {
+			continue
+		}
+		var opts []string
+		if len(in.Options) > 0 {
+			opts = supportedOptions(in)
+		}
+		out = append(out, InputView{Name: in.Name, Type: in.Type, Required: in.Required, Default: in.Default, Options: opts})
+	}
+	return out
+}
+
 // input returns the input that name or one of its aliases matches, or nil.
 func input(ins []Input, name string) *Input {
 	for i := range ins {

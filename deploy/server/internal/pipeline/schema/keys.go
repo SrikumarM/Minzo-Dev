@@ -48,3 +48,55 @@ var rejected = map[string]string{
 	"checkout.fetchFilter": "the git proxy serves only the pinned commit, not a partial clone",
 	"hook.pool":            "all hooks of a target run on one agent; set 'pool' on the deployment",
 }
+
+// Keys returns the keys each editor context accepts, for the YAML editor's schema completion
+// (plan A0, GET /api/pipeline-schema). The context names are what the web completion source derives
+// from the YAML tree. The step kinds fold in the common step keys and "target" the way decode.go's
+// step() composes them, so completion never offers a key the validator would reject.
+func Keys() map[string][]string {
+	step := func(extra ...string) []string {
+		return append(append(append([]string{}, commonStepKeys...), extra...), "target")
+	}
+	return map[string][]string{
+		"root":       rootKeys,
+		"stepsRoot":  stepsRootKeys,
+		"stage":      stageKeys,
+		"job":        jobKeys,
+		"deployment": deploymentKeys,
+		"matrix":     matrixKeys,
+		"runOnce":    runOnceKeys,
+		"rolling":    rollingKeys,
+		"on":         onKeys,
+		"hook":       hookKeys,
+		"pool":       poolKeys,
+		"env":        envKeys,
+		"workspace":  workspaceKeys,
+		"variable":   varItemKeys,
+		"resources":  resourceKeys,
+		"repository": repoKeys,
+		"container":  containerKeys,
+		"mount":      mountKeys,
+		"pipeline":   pipelineKeys,
+		"pipeTrig":   pipeTrigKeys,
+		"trigger":    triggerKeys,
+		"pr":         prKeys,
+		"schedule":   scheduleKeys,
+		"filter":     filterKeys,
+		"script":     step(scriptKeys...),
+		"bash":       step(scriptKeys...),
+		"pwsh":       step(psKeys...),
+		"powershell": step(psKeys...),
+		"publish":    step("artifact"),
+		"download":   step("artifact", "patterns"),
+		"task":       step("inputs"),
+		// checkout always runs on the host, so it takes no 'target'.
+		"checkout": append(append([]string{}, commonStepKeys...), checkoutKeys...),
+	}
+}
+
+// StepKinds are the kinds a step may take, offered after "- " in a steps list.
+func StepKinds() []string { return stepKinds }
+
+// Rejected maps "<level>.<key>" to the reason the validator rejects it, for the editor's hover
+// docs, so a user sees why a key is refused.
+func Rejected() map[string]string { return rejected }

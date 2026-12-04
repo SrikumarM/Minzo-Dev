@@ -17,6 +17,7 @@ import (
 // wizardMatrixRows are the matrix rows of this unit's routes; matrixRows appends them (plan KTD3).
 func wizardMatrixRows() []matrixRow {
 	return []matrixRow{
+		{"GET", "/api/pipeline-schema", "yyyyyyyy", static("/api/pipeline-schema", nil)},
 		{"GET", "/api/connection-kinds", "yyyyyyyy", static("/api/connection-kinds", nil)},
 		{"GET", "/api/starters", "yyyyyyyy", static("/api/starters", nil)},
 		{"GET", "/api/starters/{id}", "yyyyyyyy", static("/api/starters/go", nil)},

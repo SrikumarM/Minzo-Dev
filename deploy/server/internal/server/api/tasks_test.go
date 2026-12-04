@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"reflect"
-	"strings"
 	"testing"
 
 	"minzo.dev/minzo/internal/server/tasks"
@@ -22,7 +21,7 @@ func catalog(t *testing.T) *tasks.Catalog {
 }
 
 // TestListTasks covers R40 and KTD15: every T1 task once, built in; no task of another tier. Since
-// M14b no task carries its inputs, which the Guide shows (plan R53).
+// plan A4 each task carries its inputs, for the YAML editor's completion and task assistant.
 func TestListTasks(t *testing.T) {
 	e := newEnvWith(t, Options{Tasks: catalog(t)})
 	viewer := e.token(e.user("viewer", global("viewer")))
@@ -31,6 +30,10 @@ func TestListTasks(t *testing.T) {
 			Name     string
 			Versions []string
 			BuiltIn  bool
+			Inputs   []struct {
+				Name     string
+				Required bool
+			}
 		}
 		NextCursor *string
 	}
@@ -42,8 +45,10 @@ func TestListTasks(t *testing.T) {
 		t.Fatalf("%d tasks, nextCursor %v; want the 89 shipped tasks and no cursor", len(body.Items), body.NextCursor)
 	}
 	seen := map[string]int{}
+	inputs := map[string]int{}
 	for _, it := range body.Items {
 		seen[it.Name]++
+		inputs[it.Name] = len(it.Inputs)
 		if !it.BuiltIn || !reflect.DeepEqual(it.Versions, []string{"1.0.0"}) {
 			t.Errorf("task %s: builtIn %v, versions %v", it.Name, it.BuiltIn, it.Versions)
 		}
@@ -56,8 +61,8 @@ func TestListTasks(t *testing.T) {
 	if seen["BuildArtifactDownload"] != 1 || seen["CloudCli"] != 0 {
 		t.Error("the shipped T2 task BuildArtifactDownload is missing, or the Cloud task CloudCli is listed")
 	}
-
-	if strings.Contains(got.Body.String(), `"inputs"`) {
-		t.Error("GET /api/tasks still lists inputs")
+	// PythonRun takes a script, so its inputs must be served now (plan A4).
+	if inputs["PythonRun"] == 0 {
+		t.Error("GET /api/tasks serves no inputs for PythonRun")
 	}
 }

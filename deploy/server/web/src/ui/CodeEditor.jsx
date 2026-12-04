@@ -10,11 +10,14 @@
 // indents. The editor lives in an open shadow root.
 // Props: value, onChange(text), label (the text box's accessible name), readOnly, diagnostics
 // ([{line, col, message, severity}] of this file, or null), onSave, onFormatError(message),
-// ref (receives {format()}), minHeight (CSS length, default 60vh).
+// ref (receives {format()}), minHeight (CSS length, default 60vh), schema (the pipeline schema from
+// GET /api/pipeline-schema; when passed, keys/step-kinds/task-name/input autocomplete and key hover
+// docs turn on — the TemplateLibrary editor passes none, so it is unchanged), tasks (the GET
+// /api/tasks list, for task-name and input completion).
 import { useEffect, useId, useImperativeHandle, useRef, useState } from 'react';
 import { basicSetup, EditorView } from 'codemirror';
 import { Annotation, Compartment, EditorSelection, EditorState, Prec, RangeSetBuilder, StateEffect, StateField, Transaction } from '@codemirror/state';
-import { Decoration, drawSelection, highlightWhitespace, keymap, ViewPlugin } from '@codemirror/view';
+import { Decoration, drawSelection, highlightWhitespace, hoverTooltip, keymap, ViewPlugin } from '@codemirror/view';
 import { copyLineDown, deleteToLineStart, indentSelection, indentWithTab, redoSelection, selectLine, undoSelection } from '@codemirror/commands';
 import { foldAll, getIndentUnit, HighlightStyle, indentUnit, syntaxHighlighting, unfoldAll } from '@codemirror/language';
 import { forceLinting, linter, lintGutter } from '@codemirror/lint';
@@ -25,6 +28,7 @@ import { boxMove, boxRanges } from '../lib/editorbox.js';
 import { KEY_GROUPS, formatKeys, isMac } from '../lib/editorkeys.js';
 import { activeGuide, guideLevels } from '../lib/indentguides.js';
 import { format, problems } from '../lib/yamlformat.js';
+import { completionsAt, contextAt } from '../lib/pipelineSchema.js';
 import { Popover } from './Popover.jsx';
 
 // Indent guides are drawn as a background on each .cm-line (a class per level count and per active
@@ -258,12 +262,15 @@ function KeyHelp({ open, anchor, onClose, id }) {
   );
 }
 
-export function CodeEditor({ value, onChange, label, readOnly = false, diagnostics = null, onSave, onFormatError, ref, minHeight = '60vh' }) {
+export function CodeEditor({ value, onChange, label, readOnly = false, diagnostics = null, onSave, onFormatError, ref, minHeight = '60vh', schema, tasks }) {
   const host = useRef(null);
   const view = useRef(null);
   // The latest props, read by the editor's callbacks, which are made once.
   const props = useRef({});
-  props.current = { onChange, onSave, onFormatError, diagnostics };
+  props.current = { onChange, onSave, onFormatError, diagnostics, schema, tasks };
+  // Whether this editor opted into schema completion and hover, fixed at mount: the pipeline editor
+  // passes a schema prop (null until it loads), the template editor passes none.
+  const schemaOn = useRef(schema !== undefined);
   const editable = useRef(new Compartment());
   const spaces = useRef(new Compartment());
   const [stat, setStat] = useState({ ln: 1, col: 1, sel: 0, cursors: 1 });
@@ -319,6 +326,54 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
         { key: 'Mod-k Mod-j', preventDefault: true, run: unfoldAll },
       ]),
     );
+    // The YAML language instance, reused so schema completion can hang off its language data (the
+    // CSP-safe way the plan requires: one autocomplete source on the language, not a second
+    // autocompletion() extension).
+    const yamlLang = yaml();
+    // Schema completion and hover, only when the caller opted in. The source reads the live schema
+    // and task list from props.current, since both load after the editor is built.
+    const schemaExtensions = schemaOn.current
+      ? [
+          yamlLang.language.data.of({
+            autocomplete: (cx) => {
+              const s = props.current.schema;
+              if (!s) return null;
+              const word = cx.matchBefore(/[\w.$-]*/);
+              if (!cx.explicit && word && word.from === word.to) return null; // don't pop up on empty
+              const res = completionsAt(cx.state.doc.toString(), cx.pos, s, props.current.tasks);
+              if (!res || res.options.length === 0) return null;
+              return { from: res.from, options: res.options, validFor: /^[\w.$-]*$/ };
+            },
+          }),
+          hoverTooltip((v, pos) => {
+            const s = props.current.schema;
+            if (!s) return null;
+            const line = v.state.doc.lineAt(pos);
+            const m = /^(\s*)(?:-\s+)?([\w.$-]+):/.exec(line.text);
+            if (!m) return null;
+            const from = line.from + line.text.indexOf(m[2], m[1].length);
+            const to = from + m[2].length;
+            if (pos < from || pos > to) return null;
+            const key = m[2];
+            const ctx = contextAt(v.state.doc.toString(), from + key.length);
+            if (ctx.kind !== 'keys') return null;
+            const reason = s.rejected?.[`${ctx.context}.${key}`];
+            const known = (s.keys?.[ctx.context] ?? []).includes(key);
+            if (!reason && !known) return null;
+            return {
+              pos: from,
+              end: to,
+              create: () => {
+                const dom = document.createElement('div');
+                dom.style.padding = '4px 8px'; // element.style is CSSOM, which the CSP allows
+                dom.style.maxWidth = '340px';
+                dom.textContent = reason ? `${key}: not allowed here — ${reason}` : `${key} — valid in a ${ctx.context}`;
+                return { dom };
+              },
+            };
+          }),
+        ]
+      : [];
     // In a shadow root CodeMirror styles itself with constructed style sheets instead of a <style>
     // element, which the server's Content-Security-Policy (style-src 'self') refuses.
     const root = host.current.shadowRoot ?? host.current.attachShadow({ mode: 'open' });
@@ -331,7 +386,8 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
           keys,
           basicSetup,
           keymap.of([indentWithTab]),
-          yaml(),
+          yamlLang,
+          schemaExtensions,
           indentUnit.of('  '),
           EditorState.tabSize.of(2),
           boxField,
@@ -379,7 +435,21 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
     if (view.current) forceLinting(view.current);
   }, [diagnostics]);
 
-  useImperativeHandle(ref, () => ({ format: () => view.current && !readOnly && runFormat(view.current) }), [readOnly]);
+  useImperativeHandle(
+    ref,
+    () => ({
+      format: () => view.current && !readOnly && runFormat(view.current),
+      // insert drops snippet at the cursor (the task assistant uses it), then focuses the editor.
+      insert: (snippet) => {
+        const v = view.current;
+        if (!v || readOnly) return;
+        const pos = v.state.selection.main.head;
+        v.dispatch({ changes: { from: pos, insert: snippet }, selection: { anchor: pos + snippet.length }, userEvent: 'input' });
+        v.focus();
+      },
+    }),
+    [readOnly],
+  );
 
   return (
     <div>

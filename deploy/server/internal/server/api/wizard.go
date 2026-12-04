@@ -19,6 +19,8 @@ import (
 	"unicode/utf8"
 
 	"minzo.dev/minzo/internal/pipeline/diag"
+	"minzo.dev/minzo/internal/pipeline/plan"
+	"minzo.dev/minzo/internal/pipeline/schema"
 	"minzo.dev/minzo/internal/pipeline/ytree"
 	"minzo.dev/minzo/internal/safedial"
 	"minzo.dev/minzo/internal/server/compiler"
@@ -38,6 +40,7 @@ func (s *Server) wizardRoutes() []route {
 		return route{Route: rbac.Route{Method: method, Pattern: pattern, Perm: perm, Judged: j}, h: h}
 	}
 	return []route{
+		r("GET", "/api/pipeline-schema", rbac.Authenticated, rbac.Global, s.pipelineSchema),
 		r("GET", "/api/connection-kinds", rbac.Authenticated, rbac.Global, s.connectionKinds),
 		r("GET", "/api/starters", rbac.Authenticated, rbac.Global, s.starters),
 		r("GET", "/api/starters/{id}", rbac.Authenticated, rbac.Global, s.starter),
@@ -395,6 +398,57 @@ type checkJSON struct {
 	Candidates  []string          `json:"candidates,omitempty"`
 	// CandidatesTruncated says the branch has more YAML files than the maxCheckFiles listed.
 	CandidatesTruncated bool `json:"candidatesTruncated,omitempty"`
+	// Graph is the editor's Visualize view: the stage and job DAG of the compiled plan, set on the
+	// text check only (plan A5). It is nil when the text did not compile, so the editor keeps the
+	// last good graph and marks it stale.
+	Graph *graphJSON `json:"graph,omitempty"`
+}
+
+// graphJSON is the reduced plan the Visualize view draws: stages and jobs with their dependencies,
+// not the resolved steps the full plan carries.
+type graphJSON struct {
+	Stages []graphStage `json:"stages"`
+}
+
+type graphStage struct {
+	Name        string     `json:"name"`
+	DisplayName string     `json:"displayName,omitempty"`
+	DependsOn   []string   `json:"dependsOn,omitempty"`
+	Jobs        []graphJob `json:"jobs"`
+}
+
+type graphJob struct {
+	Name        string   `json:"name"`
+	DisplayName string   `json:"displayName,omitempty"`
+	Kind        string   `json:"kind,omitempty"`
+	DependsOn   []string `json:"dependsOn,omitempty"`
+}
+
+// planGraph projects p onto the reduced graph; nil for a nil plan (a compile that failed).
+func planGraph(p *plan.Plan) *graphJSON {
+	if p == nil {
+		return nil
+	}
+	g := &graphJSON{Stages: make([]graphStage, len(p.Stages))}
+	for i, st := range p.Stages {
+		gs := graphStage{Name: st.Name, DisplayName: st.DisplayName, DependsOn: st.DependsOn, Jobs: make([]graphJob, len(st.Jobs))}
+		for j, jb := range st.Jobs {
+			gs.Jobs[j] = graphJob{Name: jb.Name, DisplayName: jb.DisplayName, Kind: jb.Kind, DependsOn: jb.DependsOn}
+		}
+		g.Stages[i] = gs
+	}
+	return g
+}
+
+// pipelineSchema serves the keys each context accepts, the step kinds and the rejected keys, so the
+// editor's completion and hover never offer or misexplain a key (plan A0). Static per build.
+func (s *Server) pipelineSchema(c *call) error {
+	writeJSON(c.w, http.StatusOK, struct {
+		Keys      map[string][]string `json:"keys"`
+		StepKinds []string            `json:"stepKinds"`
+		Rejected  map[string]string   `json:"rejected"`
+	}{schema.Keys(), schema.StepKinds(), schema.Rejected()})
+	return nil
 }
 
 // compile compiles file of src at sha, a commit of ref, with the resolver res.
@@ -627,7 +681,7 @@ func (s *Server) checkText(c *call, project, text, connection string) error {
 	if err != nil {
 		return err
 	}
-	writeJSON(c.w, http.StatusOK, checkJSON{OK: out.Plan != nil, Diagnostics: out.Diagnostics})
+	writeJSON(c.w, http.StatusOK, checkJSON{OK: out.Plan != nil, Diagnostics: out.Diagnostics, Graph: planGraph(out.Plan)})
 	return nil
 }
 

@@ -20,14 +20,15 @@ import (
 // (plan R53). A plugin task (ADR 0029) also has plugin, its version and what its task.yaml says
 // of it.
 type taskJSON struct {
-	Name         string   `json:"name"`
-	Versions     []string `json:"versions"`
-	BuiltIn      bool     `json:"builtIn"`
-	Plugin       bool     `json:"plugin,omitempty"`
-	Version      string   `json:"version,omitempty"`
-	FriendlyName string   `json:"friendlyName,omitempty"`
-	Description  string   `json:"description,omitempty"`
-	Category     string   `json:"category,omitempty"`
+	Name         string            `json:"name"`
+	Versions     []string          `json:"versions"`
+	BuiltIn      bool              `json:"builtIn"`
+	Plugin       bool              `json:"plugin,omitempty"`
+	Version      string            `json:"version,omitempty"`
+	FriendlyName string            `json:"friendlyName,omitempty"`
+	Description  string            `json:"description,omitempty"`
+	Category     string            `json:"category,omitempty"`
+	Inputs       []tasks.InputView `json:"inputs,omitempty"`
 }
 
 // listTasks lists the built-in tasks that ship, in catalogue order, then the highest imported
@@ -36,7 +37,7 @@ func (s *Server) listTasks(c *call) error {
 	ts := s.opts.Tasks.List()
 	items := make([]taskJSON, len(ts))
 	for i, t := range ts {
-		items[i] = taskJSON{Name: t.Name, Versions: []string{t.Version}, BuiltIn: true}
+		items[i] = taskJSON{Name: t.Name, Versions: []string{t.Version}, BuiltIn: true, Inputs: t.InputViews()}
 	}
 	ps, err := store.LatestPluginTasks(c.ctx(), s.pool)
 	if err != nil {
@@ -48,7 +49,7 @@ func (s *Server) listTasks(c *call) error {
 			return err
 		}
 		items = append(items, taskJSON{Name: row.Name, Versions: []string{row.Version}, Plugin: true, Version: row.Version,
-			FriendlyName: p.FriendlyName, Description: p.Description, Category: p.Category})
+			FriendlyName: p.FriendlyName, Description: p.Description, Category: p.Category, Inputs: p.Task("").InputViews()})
 	}
 	writeJSON(c.w, http.StatusOK, list{Items: items})
 	return nil

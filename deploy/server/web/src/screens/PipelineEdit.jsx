@@ -20,6 +20,7 @@ import { Glyph } from '../ui/Glyph.jsx';
 import { Icon } from '../ui/Icon.jsx';
 import { H1 } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
+import { Tabs } from '../ui/Tabs.jsx';
 import { useToast } from '../ui/Toast.jsx';
 import { EditPipeline, pipelinesOf } from './Pipelines.jsx';
 import { BranchPicker } from './wizard/parts.jsx';
@@ -40,13 +41,24 @@ function Editor({ project, p, session, mayEdit, onSaved }) {
   const [branch, setBranch] = useState(p.defaultBranch);
   const file = usePoll(() => api(`${base}/pipelines/${p.id}/yaml?branch=${encodeURIComponent(branch)}`), null, [p.id, p.yamlPath, branch]);
   const [edited, setEdited] = useState(null); // null: the file as read; kept across a branch change
-  const [check, setCheck] = useState(null); // {ok, diagnostics}
+  const [check, setCheck] = useState(null); // {ok, diagnostics, graph}
+  const [graph, setGraph] = useState(null); // last good stage/job DAG, kept when a later edit fails
+  const [graphStale, setGraphStale] = useState(false);
   const [saving, setSaving] = useState(false);
   const [settings, setSettings] = useState(false);
   const [retention, setRetention] = useState(false);
+  const [tab, setTab] = useState('edit');
+  const [assistant, setAssistant] = useState(false);
+  const [liveOff, setLiveOff] = useState(false); // the live check hit a 403 (no pipelines.create); stop auto-checking
   const validate = useAction();
   const toast = useToast();
   const editor = useRef(null);
+  const liveToken = useRef(0);
+  // The schema and task catalogue drive the editor's completion, hover and the task assistant. Both
+  // are static per build; a caller without tasks.view gets no task list and the assistant stays empty.
+  const schema = usePoll(() => api('/api/pipeline-schema'), null);
+  const taskList = usePoll(() => api('/api/tasks'), null);
+  const tasks = taskList.data?.items ?? [];
   const original = file.data?.yaml ?? '';
   const text = edited ?? original;
   const dirty = edited !== null && edited !== original;
@@ -59,13 +71,50 @@ function Editor({ project, p, session, mayEdit, onSaved }) {
     return () => window.removeEventListener('beforeunload', stop);
   }, [dirty]);
 
+  // applyCheck records a check result: its diagnostics, and its graph when the text compiled; a text
+  // that did not compile keeps the last good graph but marks it stale.
+  const applyCheck = (res) => {
+    setCheck(res);
+    if (res.graph) {
+      setGraph(res.graph);
+      setGraphStale(false);
+    } else if (graph) {
+      setGraphStale(true);
+    }
+  };
+
+  // Live validation: on a pause in typing, check the text as a run would (plan A2). One request in
+  // flight, stale answers ignored; a 429 (rate limit) keeps the last result; a 403 (no
+  // pipelines.create) stops auto-checking, leaving the manual Validate button.
+  useEffect(() => {
+    if (liveOff || !file.data || text === '') return undefined;
+    const mine = ++liveToken.current;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await api(`${base}/pipeline-checks`, { method: 'POST', body: { yaml: text, connection: p.connection } });
+        if (mine === liveToken.current) applyCheck(res);
+      } catch (e) {
+        if (e.status === 403) setLiveOff(true);
+        // 429 and transient errors: keep the last result; the manual Validate reports a real failure.
+      }
+    }, 900);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text, p.connection, file.data, liveOff]);
+
   const runCheck = async () => {
     const res = await validate.run(() => api(`${base}/pipeline-checks`, { method: 'POST', body: { yaml: text, connection: p.connection } }));
-    if (res) setCheck(res.value);
+    if (res) applyCheck(res.value);
   };
   const change = (v) => {
     setEdited(v);
-    setCheck(null);
+    if (liveOff) setCheck(null); // no live check to refresh it, so don't leave a stale verdict
+  };
+  const insertTask = (t) => {
+    const req = (t.inputs ?? []).filter((i) => i.required);
+    const lines = req.map((i) => `    ${i.name}: ${i.default ?? ''}`);
+    const snippet = `- task: ${t.name}@${(t.versions?.[0] ?? '1').split('.')[0]}\n${lines.length ? `  inputs:\n${lines.join('\n')}\n` : ''}`;
+    editor.current?.insert(snippet);
   };
 
   return (
@@ -92,6 +141,11 @@ function Editor({ project, p, session, mayEdit, onSaved }) {
           {session.can('retention.view', project) && (
             <button type="button" onClick={() => setRetention(true)}>
               Retention
+            </button>
+          )}
+          {mayEdit && tasks.length > 0 && (
+            <button type="button" aria-pressed={assistant} disabled={!file.data} onClick={() => setAssistant((a) => !a)}>
+              Task assistant
             </button>
           )}
           {mayEdit && (
@@ -132,24 +186,44 @@ function Editor({ project, p, session, mayEdit, onSaved }) {
             <Diagnostics error={{ message: 'The YAML does not compile.', diagnostics: check.diagnostics }} />
           ))}
       </div>
+      <Tabs
+        label="Editor views"
+        tabs={[
+          { id: 'edit', label: 'Edit' },
+          { id: 'visualize', label: 'Visualize' },
+        ]}
+        value={tab}
+        onChange={setTab}
+      />
       <Panel poll={file}>
         {(f) => (
           <>
-            {!f.exists && (
+            {!f.exists && tab === 'edit' && (
               <p className="mb-2 text-sm text-ink-2">
                 {p.yamlPath} is not on {f.branch} yet. {mayEdit ? 'Save creates it.' : ''}
               </p>
             )}
-            <CodeEditor
-              ref={editor}
-              label={`YAML of ${p.yamlPath}`}
-              readOnly={!mayEdit}
-              value={text}
-              onChange={change}
-              diagnostics={check && !check.ok ? check.diagnostics.filter((d) => !String(d.file).includes('@')) : null}
-              onSave={() => mayEdit && dirty && setSaving(true)}
-              onFormatError={(m) => toast(m)}
-            />
+            {tab === 'visualize' ? (
+              <Visualize graph={graph} stale={graphStale} />
+            ) : (
+              <div className="flex flex-wrap items-start gap-4">
+                <div className="min-w-0 flex-[1_1_480px]">
+                  <CodeEditor
+                    ref={editor}
+                    label={`YAML of ${p.yamlPath}`}
+                    readOnly={!mayEdit}
+                    value={text}
+                    onChange={change}
+                    diagnostics={check && !check.ok ? check.diagnostics.filter((d) => !String(d.file).includes('@')) : null}
+                    onSave={() => mayEdit && dirty && setSaving(true)}
+                    onFormatError={(m) => toast(m)}
+                    schema={schema.data}
+                    tasks={tasks}
+                  />
+                </div>
+                {assistant && mayEdit && <TaskAssistant tasks={tasks} onInsert={insertTask} onClose={() => setAssistant(false)} />}
+              </div>
+            )}
           </>
         )}
       </Panel>
@@ -181,6 +255,114 @@ function Editor({ project, p, session, mayEdit, onSaved }) {
         </Dialog>
       )}
     </>
+  );
+}
+
+// stageDepth is a stage's dependency depth: 0 with no dependsOn, else one past its deepest
+// dependency. It lays the DAG out in columns, left to right in execution order. A dependency the
+// plan does not name (a filtered or missing stage) counts as depth 0, and a cycle is broken by the
+// seen set, so the layout is always finite.
+function stageColumns(stages) {
+  const byName = {};
+  stages.forEach((s) => (byName[s.name] = s));
+  const memo = {};
+  const depth = (name, seen) => {
+    if (name in memo) return memo[name];
+    const s = byName[name];
+    if (!s || !s.dependsOn?.length || seen.has(name)) return 0;
+    seen.add(name);
+    const d = 1 + Math.max(...s.dependsOn.map((n) => depth(n, seen)));
+    seen.delete(name);
+    memo[name] = d;
+    return d;
+  };
+  const cols = [];
+  stages.forEach((s) => {
+    const d = depth(s.name, new Set());
+    (cols[d] ??= []).push(s);
+  });
+  return cols.filter(Boolean);
+}
+
+// Visualize draws the compiled stage and job DAG: one column per dependency depth (so execution
+// runs left to right), each stage a card listing its jobs as nodes, with the stages it waits for
+// named under it. Hand-rolled with the app's tokens, no external graph library (the CSP refuses
+// their injected styles and workers).
+// shortcut: dependencies are shown as "after: …" labels, not drawn arrows; add measured SVG edges
+// between the cards when a visual DAG with lines is wanted (needs ref measurement under the CSP).
+function Visualize({ graph, stale }) {
+  if (!graph || graph.stages.length === 0) {
+    return <p className="text-ink-2">Validate the pipeline, or fix the errors, to see its stages and jobs here.</p>;
+  }
+  const cols = stageColumns(graph.stages);
+  return (
+    <div>
+      {stale && <p className="mb-3 text-sm text-warn">The YAML does not compile right now, so this shows the last version that did.</p>}
+      <div className="flex gap-6 overflow-x-auto pb-2">
+        {cols.map((col, i) => (
+          <div key={i} className="flex min-w-[200px] flex-col gap-4">
+            {col.map((s) => (
+              <div key={s.name} className="rounded-panel border border-rule bg-panel p-3 shadow-card">
+                <div className="font-semibold break-words">{s.displayName || s.name}</div>
+                <ul className="mt-2 flex flex-col gap-1">
+                  {s.jobs.map((j) => (
+                    <li key={j.name} className="rounded-ctl bg-tint px-2 py-1 text-sm break-words">
+                      {j.displayName || j.name}
+                      {j.kind === 'deployment' && <span className="ml-1.5 text-xs text-ink-2">deployment</span>}
+                    </li>
+                  ))}
+                  {s.jobs.length === 0 && <li className="text-sm text-ink-2">No jobs</li>}
+                </ul>
+                {s.dependsOn?.length > 0 && <div className="mt-2 text-xs text-ink-2">after: {s.dependsOn.join(', ')}</div>}
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// TaskAssistant lists the tasks by category; clicking one inserts a "- task:" snippet at the cursor,
+// with its required inputs stubbed. It is searchable, and reads the same served task list that
+// feeds the editor's completion.
+function TaskAssistant({ tasks, onInsert, onClose }) {
+  const [q, setQ] = useState('');
+  const term = q.trim().toLowerCase();
+  const shown = tasks.filter((t) => [t.name, t.friendlyName, t.category].some((v) => v && v.toLowerCase().includes(term)));
+  const groups = {};
+  shown.forEach((t) => (groups[t.category || 'Tasks'] ??= []).push(t));
+  return (
+    <aside className="flex w-[280px] max-w-full flex-col rounded-panel border border-rule bg-panel shadow-card">
+      <div className="flex items-center justify-between border-b border-rule px-3 py-2">
+        <h2 className="text-sm font-semibold">Task assistant</h2>
+        <button type="button" className="icon" aria-label="Close the task assistant" onClick={onClose}>
+          <Glyph name="close" />
+        </button>
+      </div>
+      <div className="p-3">
+        <input type="search" placeholder="Search tasks" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search tasks" className="w-full" />
+      </div>
+      <div className="max-h-[60vh] overflow-auto px-3 pb-3">
+        {Object.keys(groups)
+          .sort()
+          .map((cat) => (
+            <section key={cat} className="mb-3">
+              <h3 className="mb-1 text-xs font-semibold tracking-wide text-ink-2 uppercase">{cat}</h3>
+              <ul className="flex flex-col gap-1">
+                {groups[cat].map((t) => (
+                  <li key={t.name}>
+                    <button type="button" className="w-full text-left" onClick={() => onInsert(t)} title={t.description || `Insert ${t.name}`}>
+                      {t.friendlyName || t.name}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        {shown.length === 0 && <p className="text-sm text-ink-2">No task matches.</p>}
+      </div>
+    </aside>
   );
 }
 
