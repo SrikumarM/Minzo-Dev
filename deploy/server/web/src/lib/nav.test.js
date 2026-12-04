@@ -93,6 +93,8 @@ test('group ids and order: Dashboard, Delivery, Agents, Project settings, User m
   );
   assert.equal(labels(nav).some((l) => l.includes('All projects')), false);
   assert.deepEqual(nav.groups.find((g) => g.id === 'delivery').items[0].routes, ['pipelines', 'pipelines-new', 'pipeline', 'pipeline-edit']);
+  // Agent binaries stays current on all three of its tabs.
+  assert.deepEqual(nav.groups.find((g) => g.id === 'agents').items.find((i) => i.label === 'Agent binaries').routes, ['binaries', 'binaries-versions', 'binaries-install']);
 });
 
 const names = (n) => Array.from({ length: n }, (_, i) => `p${String(i + 1).padStart(2, '0')}`);

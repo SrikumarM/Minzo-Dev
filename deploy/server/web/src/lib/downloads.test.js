@@ -39,5 +39,6 @@ test('installCommands fill the server address, drop a trailing slash and keep th
 
 test('the route is /agents/binaries', () => {
   assert.equal(match('/agents/binaries').name, 'binaries');
+  assert.equal(match('/agents/binaries/install').name, 'binaries-install');
   assert.equal(match('/agents').name, 'agents');
 });

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Downloads (ADR 0041, ADR 0058): two tabs on one screen, both judged by binaries.view (rebrand
-// part B, split off agents.view) and in the nav. Packages lists what the server offers now (GET /api/agent-packages) with the
-// install commands; Versions lists the uploaded versions (GET /api/agent-versions) and is where a
-// new agent build is published, which used to mean rebuilding the server image (TD-270).
+// Downloads (ADR 0041, ADR 0058): three tabs on one screen, all judged by binaries.view (rebrand
+// part B, split off agents.view) and in the nav. Packages lists what the server offers now (GET /api/agent-packages);
+// Quick install holds the install commands with this server's address; Versions lists the uploaded
+// versions (GET /api/agent-versions) and is where a new agent build is published, which used to mean
+// rebuilding the server image (TD-270).
 // Design: nothing new. The Tokens pattern -- a page header with the tab's action, a Panel with a
 // Table, a Dialog for the form, Confirm for the delete -- plus the drop zone, which is the only
 // new shape on the screen and is backed by a real file input so it is not the only way in.
@@ -34,6 +35,7 @@ function DownloadTabs({ current }) {
       value={current}
       tabs={[
         { id: 'packages', label: 'Packages', href: '/agents/binaries' },
+        { id: 'install', label: 'Quick install', href: '/agents/binaries/install' },
         { id: 'versions', label: 'Versions', href: '/agents/binaries/versions' },
       ]}
     />
@@ -42,7 +44,6 @@ function DownloadTabs({ current }) {
 
 export default function Downloads() {
   const list = usePoll(() => api('/api/agent-packages'), 60000);
-  const cmds = installCommands(list.data?.serverUrl || location.origin);
   return (
     <>
       <PageHeader title="Agent binaries" description={HEADER} />
@@ -54,7 +55,7 @@ export default function Downloads() {
       >
         {(d) => (
           <Table label="Agent packages" head={['Package', 'Platform', 'Version', { label: 'Size', num: true }, 'SHA-256', '']}>
-            {/* Install scripts are hidden here; the Quick install section below fetches them. */}
+            {/* Install scripts are hidden here; the commands on the Quick install tab fetch them. */}
             {d.items.filter((p) => kind(p.name) !== 'Install script').map((p) => (
               <tr key={p.name}>
                 <td>
@@ -82,24 +83,34 @@ export default function Downloads() {
           </Table>
         )}
       </Panel>
-      <section className="mt-8" aria-labelledby="quick-install">
-        <h2 id="quick-install" className={H3}>
-          Quick install
-        </h2>
-        <p className="mb-3 max-w-[72ch] text-ink-2">
-          Replace &lt;TOKEN&gt; with a registration token from <a href="/agents/tokens">Tokens</a> and &lt;POOL&gt; with the pool it allows. The script
-          downloads the agent from this server and checks its SHA-256.
-        </p>
-        {[['Linux (run as root)', cmds.linux], ['Windows (elevated PowerShell)', cmds.windows]].map(([title, text]) => (
-          <div key={title}>
-            <h3 className="mb-1 font-semibold">{title}</h3>
-            <pre className={CODE} aria-label={title + ' install commands'}>{text}</pre>
-            <p className="mb-5">
-              <CopyButton text={text} label={`Copy ${title} install commands`} />
-            </p>
-          </div>
-        ))}
-      </section>
+    </>
+  );
+}
+
+// QuickInstall is the Quick install tab: the documented install flow with this server's address
+// filled in, which is all a new machine needs. The address comes from the packages listing, so the
+// tab polls it even though it lists nothing.
+export function QuickInstall() {
+  const list = usePoll(() => api('/api/agent-packages'), 60000);
+  const cmds = installCommands(list.data?.serverUrl || location.origin);
+  return (
+    <>
+      <PageHeader title="Agent binaries" description={HEADER} />
+      <DownloadTabs current="install" />
+      <h2 className={H3}>Quick install</h2>
+      <p className="mb-3 max-w-[72ch] text-ink-2">
+        Replace &lt;TOKEN&gt; with a registration token from <a href="/agents/tokens">Tokens</a> and &lt;POOL&gt; with the pool it allows. The script
+        downloads the agent from this server and checks its SHA-256.
+      </p>
+      {[['Linux (run as root)', cmds.linux], ['Windows (elevated PowerShell)', cmds.windows]].map(([title, text]) => (
+        <div key={title}>
+          <h3 className="mb-1 font-semibold">{title}</h3>
+          <pre className={CODE} aria-label={title + ' install commands'}>{text}</pre>
+          <p className="mb-5">
+            <CopyButton text={text} label={`Copy ${title} install commands`} />
+          </p>
+        </div>
+      ))}
     </>
   );
 }

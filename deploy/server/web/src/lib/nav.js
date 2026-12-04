@@ -29,7 +29,7 @@ const GROUPS = [
       // Agent packages, install commands and uploaded agent versions (ADR 0041, ADR 0058); its own
       // binaries.view/binaries.manage, split off agents.view so a role can grant it without exposing
       // the agent fleet (rebrand part B).
-      { screen: 'Agent binaries', perm: 'binaries.view', icon: 'downloads', path: '/agents/binaries', routes: ['binaries', 'binaries-versions'] },
+      { screen: 'Agent binaries', perm: 'binaries.view', icon: 'downloads', path: '/agents/binaries', routes: ['binaries', 'binaries-versions', 'binaries-install'] },
     ],
   },
   {

@@ -24,7 +24,10 @@ test('the sidebar item opens the page, which shows an empty state and the instal
   await expect(page.getByRole('heading', { level: 1, name: 'Agent binaries' })).toBeVisible();
   await expect(page.getByText('The server has no agent packages.')).toBeVisible();
 
-  // The commands carry the server's configured address, else this page's origin, and a token placeholder.
+  // The commands live on the Quick install tab, carrying the server's configured address, else this
+  // page's origin, and a token placeholder.
+  await page.getByRole('navigation', { name: 'Agent binaries' }).getByRole('link', { name: 'Quick install' }).click();
+  await expect(page).toHaveURL(/\/agents\/binaries\/install$/);
   const listing = await (await page.request.get('/api/agent-packages')).json();
   const base = listing.serverUrl || new URL(page.url()).origin;
   const linux = page.getByLabel('Linux (run as root) install commands', { exact: true });
@@ -48,7 +51,8 @@ test('a package row shows platform, version, size, SHA-256 with Copy, and a Down
   await row.getByRole('button', { name: 'Copy SHA-256 of minzo-client-linux-amd64' }).click();
   await expect(row.getByRole('status')).toHaveText('Copied');
   await expect(page.getByRole('row', { name: /install-agent\.ps1/ })).toContainText('Windows');
-  // The commands use the configured server address from the listing.
+  // The commands on the Quick install tab use the configured server address from the same listing.
+  await page.goto('/agents/binaries/install');
   await expect(page.getByLabel('Linux (run as root) install commands', { exact: true })).toContainText('https://ci.example.test/download/install-agent.sh');
 });
 

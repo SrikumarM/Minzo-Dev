@@ -24,6 +24,7 @@ const ROUTES = {
   agents: '/agents',
   binaries: '/agents/binaries',
   'binaries-versions': '/agents/binaries/versions',
+  'binaries-install': '/agents/binaries/install',
   pools: '/pools',
   templates: '/templates',
   template: '/templates/:id',

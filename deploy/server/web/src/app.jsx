@@ -35,7 +35,7 @@ import Environment from './screens/Environment.jsx';
 import Agents from './screens/Agents.jsx';
 import Pools from './screens/Pools.jsx';
 import Tokens from './screens/Tokens.jsx';
-import Downloads, { AgentVersions } from './screens/Downloads.jsx';
+import Downloads, { AgentVersions, QuickInstall } from './screens/Downloads.jsx';
 import Connections from './screens/Connections.jsx';
 import ConnectionKinds from './screens/ConnectionKinds.jsx';
 import Library from './screens/Library.jsx';
@@ -85,6 +85,7 @@ const SCREENS = {
   regtokens: Tokens,
   binaries: Downloads,
   'binaries-versions': AgentVersions,
+  'binaries-install': QuickInstall,
   connections: Connections,
   'connection-kinds': ConnectionKinds,
   library: Library,
