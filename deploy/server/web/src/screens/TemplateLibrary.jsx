@@ -144,22 +144,24 @@ function Library({ session, base, l, reload, can, view: { tab, setTab, open, set
       {tab === 'files' && (
         <Panel poll={head}>
           {() => (
-            <div className="grid gap-4 min-[720px]:grid-cols-[264px_minmax(0,1fr)]">
+            <div className="grid items-start gap-4 min-[720px]:grid-cols-[264px_minmax(0,1fr)]">
               <div className="min-w-0">
-                <FileTree
-                  label={`Files of ${l.name}`}
-                  files={files}
-                  head={head.data.files}
-                  folders={folders}
-                  open={current}
-                  onOpen={setOpen}
-                  onChange={(next) => {
-                    edit(next.files);
-                    setFolders(next.folders);
-                  }}
-                  mayEdit={mayEdit}
-                  storageKey={`ci.templates.${l.id}`}
-                />
+                <div className="min-[720px]:max-h-[75vh] min-[720px]:overflow-y-auto">
+                  <FileTree
+                    label={`Files of ${l.name}`}
+                    files={files}
+                    head={head.data.files}
+                    folders={folders}
+                    open={current}
+                    onOpen={setOpen}
+                    onChange={(next) => {
+                      edit(next.files);
+                      setFolders(next.folders);
+                    }}
+                    mayEdit={mayEdit}
+                    storageKey={`ci.templates.${l.id}`}
+                  />
+                </div>
                 {mayEdit && dirty && (
                   <button type="button" className="text mt-2.5 ml-2" onClick={discard}>
                     Discard edits
