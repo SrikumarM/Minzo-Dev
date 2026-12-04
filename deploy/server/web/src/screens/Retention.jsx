@@ -16,6 +16,7 @@ import { Field } from '../ui/Field.jsx';
 import { PageHeader } from '../ui/PageHeader.jsx';
 import { Panel } from '../ui/Panel.jsx';
 import { Table } from '../ui/Table.jsx';
+import { Tabs } from '../ui/Tabs.jsx';
 import { Time } from '../ui/Time.jsx';
 import { useToast } from '../ui/Toast.jsx';
 
@@ -35,24 +36,34 @@ function parseProd(text) {
   return { value: n };
 }
 
+const RETENTION_TABS = [
+  { id: 'policy', label: 'Policy' },
+  { id: 'storage', label: 'Storage' },
+];
+
 export default function Retention({ project, session }) {
   const base = `/api/projects/${encodeURIComponent(project)}/retention`;
   const data = usePoll(() => api(base), null, [project]);
+  const [tab, setTab] = useState('policy');
   return (
     <>
       <PageHeader title="Retention" description={`How long ${project} keeps finished runs and its build cache, and what it stores now.`} />
-      <PolicyPanel
-        title="Project policy"
-        base={base}
-        canEdit={session.can('retention.edit', project)}
-        clearable
-        prodReleases
-        intro="Leave a field empty to inherit it from the default policy. 0 means no limit."
-        onSaved={data.reload}
-      />
-      <Panel title="Storage" poll={data} className="mt-9" empty={(d) => d.pipelines.length === 0} emptyText={`${project} has no pipelines yet.`}>
-        {(d) => <Usage project={project} d={d} />}
-      </Panel>
+      <Tabs label="Retention views" tabs={RETENTION_TABS} value={tab} onChange={setTab} />
+      {tab === 'storage' ? (
+        <Panel title="Storage" poll={data} empty={(d) => d.pipelines.length === 0} emptyText={`${project} has no pipelines yet.`}>
+          {(d) => <Usage project={project} d={d} />}
+        </Panel>
+      ) : (
+        <PolicyPanel
+          title="Project policy"
+          base={base}
+          canEdit={session.can('retention.edit', project)}
+          clearable
+          prodReleases
+          intro="Leave a field empty to inherit it from the default policy. 0 means no limit."
+          onSaved={data.reload}
+        />
+      )}
     </>
   );
 }
