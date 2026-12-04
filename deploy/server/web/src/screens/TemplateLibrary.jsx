@@ -146,7 +146,7 @@ function Library({ session, base, l, reload, can, view: { tab, setTab, open, set
           {() => (
             <div className="grid items-start gap-4 min-[720px]:grid-cols-[264px_minmax(0,1fr)]">
               <div className="min-w-0">
-                <div className="min-[720px]:max-h-[75vh] min-[720px]:overflow-y-auto">
+                <div className="min-[720px]:max-h-[calc(75vh+2.75rem)] min-[720px]:scroll-pt-9 min-[720px]:overflow-y-auto">
                   <FileTree
                     label={`Files of ${l.name}`}
                     files={files}
@@ -180,7 +180,7 @@ function Library({ session, base, l, reload, can, view: { tab, setTab, open, set
                       onChange={(text) => edit({ ...files, [current]: text })}
                       onSave={() => mayEdit && dirty && setDialog({ kind: 'save' })}
                       onFormatError={(m) => toast(m)}
-                      minHeight="50vh"
+                      minHeight="calc(75vh - 2px)"
                     />
                     <p className="mt-1.5 text-xs text-ink-2">Shift+Alt+F formats the file, Ctrl+F searches, Ctrl+S saves the library.</p>
                   </>
