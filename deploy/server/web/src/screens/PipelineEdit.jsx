@@ -7,7 +7,7 @@
 // that was read, so a newer push on the host is never overwritten (409). Settings is the name, YAML
 // path and default branch dialog. Without pipelines.edit the file is read-only.
 // Props: see the route table in app.jsx.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api.js';
 import { outline } from '../lib/outline.js';
 import { projectPath } from '../lib/router.js';
@@ -307,39 +307,107 @@ function stageColumns(stages) {
 }
 
 // Visualize draws the compiled stage and job DAG: one column per dependency depth (so execution
-// runs left to right), each stage a card listing its jobs as nodes, with the stages it waits for
-// named under it. Hand-rolled with the app's tokens, no external graph library (the CSP refuses
-// their injected styles and workers).
-// shortcut: dependencies are shown as "after: …" labels, not drawn arrows; add measured SVG edges
-// between the cards when a visual DAG with lines is wanted (needs ref measurement under the CSP).
+// runs left to right), each stage a card listing its jobs as nodes, with curved SVG arrows from each
+// stage to the stages that depend on it. Hand-rolled with the app's tokens, no external graph library
+// (the CSP refuses their injected styles and workers). The arrows are measured from the cards' laid-
+// out positions; the "after: …" line under each card stays as the text fallback and for screen
+// readers, since the arrows are visual only.
 function Visualize({ graph, stale }) {
-  if (!graph || graph.stages.length === 0) {
+  const inner = useRef(null);
+  const cards = useRef({}); // stage name -> card element
+  const [edges, setEdges] = useState([]);
+  // useId yields an id with colons, which are invalid in an SVG url(#id) reference; strip them.
+  const markerId = `arrow-${useId().replace(/:/g, '')}`;
+  const stages = graph?.stages ?? [];
+
+  // Measure the arrows from the cards' positions after layout, and again whenever the box resizes
+  // (a window resize, a font load, the panel opening). Positions are taken relative to the inner box,
+  // so the horizontal scroll never shifts them.
+  useLayoutEffect(() => {
+    const el = inner.current;
+    if (!el) return undefined;
+    const measure = () => {
+      const base = el.getBoundingClientRect();
+      const next = [];
+      for (const s of stages) {
+        for (const dep of s.dependsOn ?? []) {
+          const a = cards.current[dep];
+          const b = cards.current[s.name];
+          if (!a || !b) continue; // a dependency on a stage not in the graph: no arrow
+          const ra = a.getBoundingClientRect();
+          const rb = b.getBoundingClientRect();
+          next.push({
+            key: `${dep}->${s.name}`,
+            x1: ra.right - base.left,
+            y1: ra.top + ra.height / 2 - base.top,
+            x2: rb.left - base.left,
+            y2: rb.top + rb.height / 2 - base.top,
+          });
+        }
+      }
+      setEdges(next);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [graph]);
+
+  if (!graph || stages.length === 0) {
     return <p className="text-ink-2">Validate the pipeline, or fix the errors, to see its stages and jobs here.</p>;
   }
-  const cols = stageColumns(graph.stages);
+  const cols = stageColumns(stages);
   return (
     <div>
       {stale && <p className="mb-3 text-sm text-warn">The YAML does not compile right now, so this shows the last version that did.</p>}
-      <div className="flex gap-6 overflow-x-auto pb-2">
-        {cols.map((col, i) => (
-          <div key={i} className="flex min-w-[200px] flex-col gap-4">
-            {col.map((s) => (
-              <div key={s.name} className="rounded-panel border border-rule bg-panel p-3 shadow-card">
-                <div className="font-semibold break-words">{s.displayName || s.name}</div>
-                <ul className="mt-2 flex flex-col gap-1">
-                  {s.jobs.map((j) => (
-                    <li key={j.name} className="rounded-ctl bg-tint px-2 py-1 text-sm break-words">
-                      {j.displayName || j.name}
-                      {j.kind === 'deployment' && <span className="ml-1.5 text-xs text-ink-2">deployment</span>}
-                    </li>
-                  ))}
-                  {s.jobs.length === 0 && <li className="text-sm text-ink-2">No jobs</li>}
-                </ul>
-                {s.dependsOn?.length > 0 && <div className="mt-2 text-xs text-ink-2">after: {s.dependsOn.join(', ')}</div>}
+      <div className="overflow-x-auto pb-2">
+        <div ref={inner} className="relative w-max">
+          <svg className="pointer-events-none absolute inset-0 h-full w-full overflow-visible text-ink-3" aria-hidden="true">
+            <defs>
+              <marker id={markerId} markerWidth="9" markerHeight="9" refX="7.5" refY="4.5" orient="auto">
+                <path d="M0 0 L9 4.5 L0 9 z" fill="currentColor" />
+              </marker>
+            </defs>
+            {edges.map((e) => (
+              <path
+                key={e.key}
+                d={`M ${e.x1} ${e.y1} C ${e.x1 + 40} ${e.y1}, ${e.x2 - 40} ${e.y2}, ${e.x2} ${e.y2}`}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                markerEnd={`url(#${markerId})`}
+              />
+            ))}
+          </svg>
+          <div className="flex gap-10">
+            {cols.map((col, i) => (
+              <div key={i} className="flex min-w-[200px] flex-col gap-4">
+                {col.map((s) => (
+                  <div
+                    key={s.name}
+                    ref={(el) => {
+                      if (el) cards.current[s.name] = el;
+                      else delete cards.current[s.name];
+                    }}
+                    className="rounded-panel border border-rule bg-panel p-3 shadow-card"
+                  >
+                    <div className="font-semibold break-words">{s.displayName || s.name}</div>
+                    <ul className="mt-2 flex flex-col gap-1">
+                      {s.jobs.map((j) => (
+                        <li key={j.name} className="rounded-ctl bg-tint px-2 py-1 text-sm break-words">
+                          {j.displayName || j.name}
+                          {j.kind === 'deployment' && <span className="ml-1.5 text-xs text-ink-2">deployment</span>}
+                        </li>
+                      ))}
+                      {s.jobs.length === 0 && <li className="text-sm text-ink-2">No jobs</li>}
+                    </ul>
+                    {s.dependsOn?.length > 0 && <div className="mt-2 text-xs text-ink-2">after: {s.dependsOn.join(', ')}</div>}
+                  </div>
+                ))}
               </div>
             ))}
           </div>
-        ))}
+        </div>
       </div>
     </div>
   );
