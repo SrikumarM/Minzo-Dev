@@ -575,7 +575,8 @@ A run row's **Retain**, **Release my pin** and **View retention leases** are as 
 
 Route `/p/{project}/pipelines/{id}/edit`, opened by **Edit**. It shows the pipeline's YAML file at the head of a branch and commits a change to the repository, as the user, through the connection's token.
 
-- **Header:** a back arrow to the pipeline page, the name, the repository and the YAML path, then **Settings**, **Format**, **Validate** and **Save** (primary).
+- **Header:** a back arrow to the pipeline page, the name, the repository and the YAML path, then **Settings**, **Retention**, **Task assistant**, **Outline**, **Format**, **Validate** and **Save** (primary). An **Edit** / **Visualize** tab pair sits above the editor; Visualize draws the compiled stage and job graph.
+- **Outline** opens a side panel beside the editor listing the stages, jobs and steps of the current text (following unsaved edits); clicking one jumps the editor to its line. It shares the side column with the Task assistant, so opening one closes the other.
 - **Branch** select, fed by the repository's branches (the default branch first). Edits stay when the branch changes: Save writes them to the branch now chosen. A branch without the file says "`<path>` is not on `<branch>` yet. Save creates it."
 - **Editor:** the code editor ([Code editor](#code-editor)) with the file as the server read it (`GET .../yaml`). **Discard edits** shows once the text differs. Leaving the page with unsaved edits asks first.
 - **Format** (or `Shift+Alt+F`) re-prints the text at two-space indentation, keeping comments, key order and `${{ }}` expressions; text the YAML parser rejects is not changed and a toast says why. One undo reverts it.

@@ -7,8 +7,9 @@
 // that was read, so a newer push on the host is never overwritten (409). Settings is the name, YAML
 // path and default branch dialog. Without pipelines.edit the file is read-only.
 // Props: see the route table in app.jsx.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../lib/api.js';
+import { outline } from '../lib/outline.js';
 import { projectPath } from '../lib/router.js';
 import { failure } from '../lib/wizard.js';
 import { useAction, usePoll } from '../hooks.js';
@@ -49,7 +50,8 @@ function Editor({ project, p, session, mayEdit, onSaved }) {
   const [retention, setRetention] = useState(false);
   const [discarding, setDiscarding] = useState(false);
   const [tab, setTab] = useState('edit');
-  const [assistant, setAssistant] = useState(false);
+  const [panel, setPanel] = useState(null); // 'assistant' | 'outline' | null; the two share the side column
+  const toggle = (which) => setPanel((p) => (p === which ? null : which));
   const [liveOff, setLiveOff] = useState(false); // the live check hit a 403 (no pipelines.create); stop auto-checking
   const validate = useAction();
   const toast = useToast();
@@ -145,10 +147,13 @@ function Editor({ project, p, session, mayEdit, onSaved }) {
             </button>
           )}
           {mayEdit && tasks.length > 0 && (
-            <button type="button" aria-pressed={assistant} disabled={!file.data} onClick={() => setAssistant((a) => !a)}>
+            <button type="button" aria-pressed={panel === 'assistant'} disabled={!file.data} onClick={() => toggle('assistant')}>
               Task assistant
             </button>
           )}
+          <button type="button" aria-pressed={panel === 'outline'} disabled={!file.data} onClick={() => toggle('outline')}>
+            Outline
+          </button>
           {mayEdit && (
             <button type="button" disabled={!file.data} onClick={() => editor.current?.format()} title="Shift+Alt+F">
               Format
@@ -222,7 +227,8 @@ function Editor({ project, p, session, mayEdit, onSaved }) {
                     tasks={tasks}
                   />
                 </div>
-                {assistant && mayEdit && <TaskAssistant tasks={tasks} onInsert={insertTask} onClose={() => setAssistant(false)} />}
+                {panel === 'assistant' && mayEdit && <TaskAssistant tasks={tasks} onInsert={insertTask} onClose={() => setPanel(null)} />}
+                {panel === 'outline' && <OutlinePanel text={text} onGoto={(line) => editor.current?.goto(line)} onClose={() => setPanel(null)} />}
               </div>
             )}
           </>
@@ -379,6 +385,54 @@ function TaskAssistant({ tasks, onInsert, onClose }) {
         {shown.length === 0 && <p className="text-sm text-ink-2">No task matches.</p>}
       </div>
     </aside>
+  );
+}
+
+// OutlinePanel shows the stage/job/step tree of the current text (lib/outline.js); clicking a node
+// jumps the editor to its line. It reads the editor's text, so it follows unsaved edits, and sits in
+// the same side column as the task assistant (only one shows at a time).
+function OutlinePanel({ text, onGoto, onClose }) {
+  const tree = useMemo(() => outline(text), [text]);
+  return (
+    <aside className="flex w-[280px] max-w-full flex-col rounded-panel border border-rule bg-panel shadow-card">
+      <div className="flex items-center justify-between border-b border-rule px-3 py-2">
+        <h2 className="text-sm font-semibold">Outline</h2>
+        <button type="button" className="icon" aria-label="Close the outline" onClick={onClose}>
+          <Glyph name="close" />
+        </button>
+      </div>
+      <div className="max-h-[60vh] overflow-auto p-2">
+        {tree.length === 0 ? (
+          <p className="px-1 py-2 text-sm text-ink-2">No stages, jobs or steps yet. The outline fills in as you add them.</p>
+        ) : (
+          <OutlineNodes nodes={tree} onGoto={onGoto} depth={0} />
+        )}
+      </div>
+    </aside>
+  );
+}
+
+// OutlineNodes renders one level of the outline and recurses, indenting each level. The kind's
+// initial (S, J or a step glyph) marks what a row is without taking the width a word would.
+function OutlineNodes({ nodes, onGoto, depth }) {
+  return (
+    <ul>
+      {nodes.map((n) => (
+        <li key={`${n.line}:${n.kind}:${n.label}`}>
+          <button
+            type="button"
+            className="flex w-full items-center gap-2 rounded-ctl py-1 pr-2 text-left text-sm hover:bg-tint"
+            style={{ paddingLeft: `${depth * 14 + 8}px` }}
+            title={`Go to line ${n.line}`}
+            onClick={() => onGoto(n.line)}
+          >
+            <span className="w-4 shrink-0 text-center text-xs font-semibold text-ink-3 uppercase">{n.kind === 'step' ? '·' : n.kind[0]}</span>
+            <span className="min-w-0 flex-1 truncate">{n.label}</span>
+          </button>
+          {n.children.length > 0 && <OutlineNodes nodes={n.children} onGoto={onGoto} depth={depth + 1} />}
+        </li>
+      ))}
+    </ul>
   );
 }
 

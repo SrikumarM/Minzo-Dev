@@ -555,6 +555,15 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
         v.dispatch({ changes: { from: pos, insert: snippet }, selection: { anchor: pos + snippet.length }, userEvent: 'input' });
         v.focus();
       },
+      // goto puts the cursor at the start of a 1-based line and scrolls it into view (the outline
+      // panel uses it); the line is clamped to the document.
+      goto: (line) => {
+        const v = view.current;
+        if (!v) return;
+        const pos = v.state.doc.line(Math.min(Math.max(1, line), v.state.doc.lines)).from;
+        v.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: 'start' }) });
+        v.focus();
+      },
     }),
     [readOnly],
   );
