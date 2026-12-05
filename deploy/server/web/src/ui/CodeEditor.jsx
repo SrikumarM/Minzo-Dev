@@ -46,7 +46,9 @@ for (let i = 1; i <= MAX_GUIDES; i++) {
 
 // The look follows the app's tokens (app.css), so it is right in both themes.
 const theme = EditorView.theme({
-  '&': { backgroundColor: 'var(--panel)', color: 'var(--ink)', fontSize: '12.5px', border: '1px solid var(--edge)', borderRadius: '6px', maxHeight: '75vh' },
+  // No maxHeight here: the height compartment (heightExt) sets it in both modes and is added after
+  // this theme, where an equal-specificity rule here would otherwise win and cap full screen at 75vh.
+  '&': { backgroundColor: 'var(--panel)', color: 'var(--ink)', fontSize: '12.5px', border: '1px solid var(--edge)', borderRadius: '6px' },
   '&.cm-focused': { outline: '2px solid var(--live)', outlineOffset: '1px' },
   '.cm-scroller': { overflow: 'auto', fontFamily: "'JetBrains Mono Variable', ui-monospace, monospace", lineHeight: '20px' },
   '.cm-content': { caretColor: 'var(--ink)' },
@@ -509,7 +511,9 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
   useEffect(() => {
     if (!full) return undefined;
     const onKey = (e) => {
-      if (e.key === 'Escape' && !e.defaultPrevented) setFull(false);
+      // Let an open dialog (Save, Discard) or anything in the editor (a completion, the search panel)
+      // take Escape first; only a bare Escape leaves full screen.
+      if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('dialog[open]')) setFull(false);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -535,7 +539,7 @@ export function CodeEditor({ value, onChange, label, readOnly = false, diagnosti
   );
 
   return (
-    <div className={full ? 'fixed inset-0 z-50 flex flex-col bg-paper p-4' : undefined}>
+    <div className={full ? 'fixed inset-0 z-[55] flex flex-col bg-paper p-4' : undefined}>
       <div className="mb-1.5 flex items-center justify-end gap-4 text-sm">
         <button type="button" className="text" aria-pressed={showSpaces} onClick={() => setShowSpaces((s) => !s)}>
           Show whitespace
